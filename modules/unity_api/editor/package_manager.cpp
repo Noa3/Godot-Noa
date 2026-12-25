@@ -61,7 +61,8 @@ Dictionary PackageManager::_read_manifest() {
 
 Error PackageManager::_write_manifest(const Dictionary &p_manifest) {
 	Dictionary deps = p_manifest["dependencies"];
-	if (deps.is_empty() && !FileAccess::exists(_manifest_path())) {
+	Dictionary exts = p_manifest.get("extensions", Dictionary());
+	if (deps.is_empty() && exts.is_empty() && !FileAccess::exists(_manifest_path())) {
 		return OK;
 	}
 	Ref<FileAccess> f = FileAccess::open(_manifest_path(), FileAccess::WRITE);

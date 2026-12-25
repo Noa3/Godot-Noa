@@ -43,6 +43,7 @@
 // Every call returns a Dictionary with "error" (an Error code), "message" and, where it fits, "name".
 class PackageManager : public Object {
 	GDCLASS(PackageManager, Object);
+	friend class ExtensionCatalog;
 
 	static String _manifest_path();
 	static Dictionary _read_manifest();

@@ -32,6 +32,7 @@
 
 #include "package_manager_dialog.h"
 
+#include "extension_catalog_dialog.h"
 #include "package_manager.h"
 
 #include "core/object/callable_mp.h"
@@ -149,6 +150,10 @@ void PackageManagerPlugin::_remove_confirmed() {
 	_show_result(PackageManager::remove(remove_name));
 }
 
+void PackageManagerPlugin::_extensions_pressed() {
+	extensions_dialog->open();
+}
+
 void PackageManagerPlugin::_restore_pressed() {
 	_show_result(PackageManager::restore());
 }
@@ -173,6 +178,7 @@ PackageManagerPlugin::PackageManagerPlugin() {
 		{ TTRC("Update"), TTRC("Fetches the selected package again."), &PackageManagerPlugin::_update_pressed },
 		{ TTRC("Update All"), TTRC("Fetches all Git and folder packages again."), &PackageManagerPlugin::_update_all_pressed },
 		{ TTRC("Remove"), TTRC("Deletes the selected package."), &PackageManagerPlugin::_remove_pressed },
+		{ TTRC("Extensions..."), TTRC("Downloadable extensions, such as platform SDK bindings."), &PackageManagerPlugin::_extensions_pressed },
 		{ TTRC("Restore Missing"), TTRC("Installs the packages of packages.json that are not in the project yet."), &PackageManagerPlugin::_restore_pressed },
 	};
 	for (const auto &e : entries) {
@@ -234,6 +240,9 @@ PackageManagerPlugin::PackageManagerPlugin() {
 	remove_dialog->set_title(TTR("Remove Package"));
 	remove_dialog->connect(SceneStringName(confirmed), callable_mp(this, &PackageManagerPlugin::_remove_confirmed));
 	EditorNode::get_singleton()->get_gui_base()->add_child(remove_dialog);
+
+	extensions_dialog = memnew(ExtensionCatalogDialog);
+	EditorNode::get_singleton()->get_gui_base()->add_child(extensions_dialog);
 
 	add_tool_menu_item(TTRC("Package Manager..."), callable_mp(this, &PackageManagerPlugin::_open));
 }

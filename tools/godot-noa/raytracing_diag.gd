@@ -5,7 +5,8 @@
 #
 # Run (needs a window; on a headless box use xvfb-run):
 #   godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_diag.gd
-# Optional environment variables: MODE=0|1|2 (off, ray tracing, path tracing), OUT=<png path>.
+# Optional environment variables: MODE=0|1|2 (off, ray tracing, path tracing), OUT=<png path>,
+# TRACE=1 to print the counters every frame.
 #
 # Expected for this scene: TLAS instances >= 2 and triangles built > 0. If both are 0 while the
 # mode is not Off, the acceleration structure is empty and the image will only show the sky.
@@ -40,7 +41,8 @@ func _initialize() -> void:
 	var sky := Sky.new()
 	sky.sky_material = ProceduralSkyMaterial.new()
 	env.sky = sky
-	env.pathtracing_enabled = true
+	# Deliberately NOT setting env.pathtracing_enabled or root.use_pathtracing: the project setting
+	# rendering/raytracing/enabled plus the mode must be enough.
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	holder.add_child(world_env)
@@ -48,7 +50,6 @@ func _initialize() -> void:
 	cam.position = Vector3(0, 2.5, 5)
 	cam.rotation_degrees = Vector3(-20, 0, 0)
 	holder.add_child(cam)
-	root.use_pathtracing = true
 	var mode := 2
 	if OS.get_environment("MODE") != "":
 		mode = int(OS.get_environment("MODE"))
@@ -58,6 +59,9 @@ func _initialize() -> void:
 
 func _process(_delta: float) -> bool:
 	_frames += 1
+	if OS.get_environment("TRACE") != "":
+		var tv := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE
+		print("frame ", _frames, ": TLAS instances=", RenderingServer.viewport_get_render_info(_vp, tv, RenderingServer.VIEWPORT_RENDER_INFO_RT_TLAS_INSTANCES), " pending=", RenderingServer.viewport_get_render_info(_vp, tv, RenderingServer.VIEWPORT_RENDER_INFO_RT_PENDING_SURFACES), " blas builds=", RenderingServer.viewport_get_render_info(_vp, tv, RenderingServer.VIEWPORT_RENDER_INFO_RT_BLAS_BUILDS))
 	if _frames == 60:
 		var t := RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE
 		print("TLAS instances=", RenderingServer.viewport_get_render_info(_vp, t, RenderingServer.VIEWPORT_RENDER_INFO_RT_TLAS_INSTANCES))

@@ -39,7 +39,9 @@
 #include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/effects/taa.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
+#ifndef RAYTRACING_DISABLED
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing.h"
+#endif // RAYTRACING_DISABLED
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/pipeline_cache_rd.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
@@ -63,11 +65,18 @@
 #define RB_TEX_OIT_REVEAL SNAME("oit_reveal")
 namespace RendererSceneRenderImplementation {
 
+#ifdef RAYTRACING_DISABLED
+// The path tracer is not part of this build; only opaque forward declarations remain.
+struct RTProceduralState;
+#endif // RAYTRACING_DISABLED
+
 class RenderForwardClustered : public RendererSceneRenderRD {
 	friend SceneShaderForwardClustered;
+#ifndef RAYTRACING_DISABLED
 	friend SceneShaderRaytracing;
 	friend class RenderRaytracing;
 	friend class RTTlasBuilder;
+#endif // RAYTRACING_DISABLED
 
 protected:
 	enum {

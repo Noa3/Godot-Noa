@@ -2056,6 +2056,10 @@ RendererSceneRenderRD::~RendererSceneRenderRD() {
 
 	memdelete(bokeh_dof);
 	memdelete(copy_effects);
+	if (depth_reconstruct) {
+		memdelete(depth_reconstruct);
+		depth_reconstruct = nullptr;
+	}
 	memdelete(debug_effects);
 	memdelete(luminance);
 	memdelete(smaa);

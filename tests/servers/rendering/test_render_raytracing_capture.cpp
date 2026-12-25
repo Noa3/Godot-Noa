@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#ifndef RAYTRACING_DISABLED
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_render_raytracing_capture)
@@ -566,3 +567,5 @@ TEST_CASE("[SceneShaderRaytracing] Instance uniforms and samplers are not materi
 } // namespace TestRenderRaytracingCapture
 
 #endif // RD_ENABLED
+
+#endif // RAYTRACING_DISABLED

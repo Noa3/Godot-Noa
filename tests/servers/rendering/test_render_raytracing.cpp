@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#ifndef RAYTRACING_DISABLED
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_render_raytracing)
@@ -744,3 +745,5 @@ TEST_CASE("[RTDynamicGeometryDebug] The tracker keeps idle built dynamic BLASes 
 } // namespace TestRenderRaytracing
 
 #endif // RD_ENABLED
+
+#endif // RAYTRACING_DISABLED

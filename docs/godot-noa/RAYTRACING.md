@@ -76,3 +76,35 @@ Touch points and rough size:
 Open questions: how much of the path tracer's material evaluation (closest-hit shading for
 reflections) can be reused with ray queries only, and a vendor-neutral denoiser for reflections.
 Effort: several days of focused work plus GPU testing on AMD and NVIDIA.
+
+## Build ohne Raytracing (`raytracing=no`)
+
+Mit `scons raytracing=no` fehlen `RenderForwardClusteredPT`, `SceneShaderRaytracing`, `RenderRaytracing`
+und alle Raytracing-Shader im Binary (geprüft mit `nm`: 0 Symbole). Die ClassDB-Eigenschaften
+`Environment.pathtracing_*`, `Viewport.use_pathtracing`, `Light3D.shadow_renderers` und
+`VisualInstance3D.rt_blas_update` werden dann nicht registriert.
+
+Bewusst im Binary geblieben (klein, für Szenen-/API-Kompatibilität): die `RenderingServer`-API
+(`set_raytracing_mode` usw., meldet dann `is_raytracing_available() == false`), die BLAS-Hooks und
+Buffer-Flags im Mesh-Storage sowie die C++-Member von `Environment`, `Viewport` und `Light3D`.
+Szenen, die diese Eigenschaften gespeichert haben, laden weiterhin; die Werte werden ignoriert.
+
+## Async-Shaderkompilierung
+
+`rendering/pathtracing/async_shader_compilation` ist jetzt standardmäßig `false`, damit Objekte nicht
+verspätet erscheinen. Bei `true` bleiben Oberflächen aus dem TLAS, bis ihre Hit-Group kompiliert ist;
+`RenderingServer.get_rendering_not_ready_reasons()` eignet sich dann für Ladebildschirme.
+
+## Helligkeit
+
+Der Path Tracer ist physikalisch plausibel: eine weiße Fläche unter Sonne (Energie 1, 40° Einfall)
+liefert linear ca. 0,77. Der Raster-Renderer ist dunkler. Für Testszenen daher lieber mittelgrauen
+Albedo verwenden.
+
+## Testskripte
+
+```
+xvfb-run -a godot --rendering-driver vulkan --path <Projekt mit rendering/raytracing/enabled=true> \
+  -s tools/godot-noa/raytracing_diag.gd      # Zähler + Screenshot (TRACE=1: pro Frame)
+  -s tools/godot-noa/raytracing_modes_scene.gd  # Off / Ray Tracing / Path Tracing im Vergleich
+```

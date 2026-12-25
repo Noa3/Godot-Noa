@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#ifndef RAYTRACING_DISABLED
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_render_raytracing_plan)
@@ -312,3 +313,5 @@ TEST_CASE("[RTPlan] rt_plan_lookup finds only the current instance's valid recor
 } // namespace TestRenderRaytracingPlan
 
 #endif // RD_ENABLED
+
+#endif // RAYTRACING_DISABLED

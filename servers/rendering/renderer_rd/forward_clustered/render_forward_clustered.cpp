@@ -5275,6 +5275,7 @@ void RenderForwardClustered::GeometryInstanceForwardClustered::_renew_rt_surface
 	rt_surfaces_version = ++RenderForwardClustered::get_singleton()->geometry_instance_rt_surfaces_version;
 }
 
+#ifndef RAYTRACING_DISABLED
 RTProceduralState *RenderForwardClustered::GeometryInstanceForwardClustered::_ensure_procedural_state() {
 	if (!rt_procedural) {
 		rt_procedural = memnew(RTProceduralState);
@@ -5320,6 +5321,21 @@ void RenderForwardClustered::GeometryInstanceForwardClustered::_free_procedural_
 	rt_procedural = nullptr;
 	_renew_rt_surfaces_version();
 }
+#else
+// Built with raytracing=no: procedural ray tracing geometry is not supported.
+RTProceduralState *RenderForwardClustered::GeometryInstanceForwardClustered::_ensure_procedural_state() {
+	return nullptr;
+}
+
+void RenderForwardClustered::GeometryInstanceForwardClustered::set_rt_procedural(bool p_procedural, const AABB &p_aabb) {
+}
+
+void RenderForwardClustered::GeometryInstanceForwardClustered::set_rt_procedural_bounds(const Vector<float> &p_aabb_data, bool p_expose_bounds) {
+}
+
+void RenderForwardClustered::GeometryInstanceForwardClustered::_free_procedural_state() {
+}
+#endif // RAYTRACING_DISABLED
 
 void RenderForwardClustered::geometry_instance_free(RenderGeometryInstance *p_geometry_instance) {
 	GeometryInstanceForwardClustered *ginstance = static_cast<GeometryInstanceForwardClustered *>(p_geometry_instance);

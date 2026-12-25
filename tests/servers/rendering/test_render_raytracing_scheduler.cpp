@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#ifndef RAYTRACING_DISABLED
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_render_raytracing_scheduler)
@@ -428,3 +429,5 @@ TEST_CASE("[RTDynamicScheduler] CPU estimator ranks by apparent size") {
 } // namespace TestRenderRaytracingScheduler
 
 #endif // RD_ENABLED
+
+#endif // RAYTRACING_DISABLED

@@ -1505,6 +1505,7 @@ void Environment::_bind_methods() {
 
 	// Pathtracing
 
+#ifndef RAYTRACING_DISABLED
 	ClassDB::bind_method(D_METHOD("set_pathtracing_enabled", "enabled"), &Environment::set_pathtracing_enabled);
 	ClassDB::bind_method(D_METHOD("is_pathtracing_enabled"), &Environment::is_pathtracing_enabled);
 	ClassDB::bind_method(D_METHOD("set_pathtracing_debug_mode", "mode"), &Environment::set_pathtracing_debug_mode);
@@ -1518,7 +1519,9 @@ void Environment::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_pathtracing_sky_shader_enabled", "enabled"), &Environment::set_pathtracing_sky_shader_enabled);
 	ClassDB::bind_method(D_METHOD("is_pathtracing_sky_shader_enabled"), &Environment::is_pathtracing_sky_shader_enabled);
 	GLOBAL_DEF("rendering/pathtracing/use_simple_shadows", false);
+#endif // RAYTRACING_DISABLED
 
+#ifndef RAYTRACING_DISABLED
 	ADD_GROUP("Pathtracing", "pathtracing_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "pathtracing_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_pathtracing_enabled", "is_pathtracing_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "pathtracing_debug_mode", PROPERTY_HINT_ENUM, "Disabled,Mirror Reflection,Geometry Normals,Final Normals,Normal Map,Tangent,Bitangent,UV,Albedo,ORM,Diffuse Albedo,Specular Albedo,Normal+Roughness,Specular Hit Dist,Metalness,Roughness,View Normals,Diffuse+Specular,Fresnel F0,Front/Back Face,Depth,Emissive,BRDF Rejection,Transparency Layers,Timing Heatmap,Volumetric Fog,Volumetric Fog Transmittance,Directional Shadow Blocker,Decal Overlap,Dynamic Geometry"), "set_pathtracing_debug_mode", "get_pathtracing_debug_mode");
@@ -1526,6 +1529,7 @@ void Environment::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "pathtracing_max_bounces", PROPERTY_HINT_RANGE, "0,8,1"), "set_pathtracing_max_bounces", "get_pathtracing_max_bounces");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "pathtracing_denoiser", PROPERTY_HINT_ENUM, "None,DLSS Ray Reconstruction"), "set_pathtracing_denoiser", "get_pathtracing_denoiser");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "pathtracing_sky_shader_enabled"), "set_pathtracing_sky_shader_enabled", "is_pathtracing_sky_shader_enabled");
+#endif // RAYTRACING_DISABLED
 
 	// Glow
 
@@ -1723,6 +1727,7 @@ void Environment::_bind_methods() {
 	BIND_ENUM_CONSTANT(GLOW_BLEND_MODE_REPLACE);
 	BIND_ENUM_CONSTANT(GLOW_BLEND_MODE_MIX);
 
+#ifndef RAYTRACING_DISABLED
 	BIND_ENUM_CONSTANT(RT_DEBUG_DISABLED);
 	BIND_ENUM_CONSTANT(RT_DEBUG_MIRROR_REFLECTION);
 	BIND_ENUM_CONSTANT(RT_DEBUG_GEOMETRY_NORMALS);
@@ -1753,6 +1758,7 @@ void Environment::_bind_methods() {
 	BIND_ENUM_CONSTANT(RT_DEBUG_DIRECTIONAL_SHADOW_BLOCKER);
 	BIND_ENUM_CONSTANT(RT_DEBUG_DECAL_OVERLAP);
 	BIND_ENUM_CONSTANT(RT_DEBUG_DYNAMIC_GEOMETRY);
+#endif // RAYTRACING_DISABLED
 
 	BIND_ENUM_CONSTANT(FOG_MODE_EXPONENTIAL);
 	BIND_ENUM_CONSTANT(FOG_MODE_DEPTH);

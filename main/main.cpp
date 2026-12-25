@@ -3494,6 +3494,15 @@ Error Main::setup2(bool p_show_boot_logo) {
 			uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
 			unregister_server_types();
 
+			if (streamline) {
+				memdelete(streamline);
+				streamline = nullptr;
+			}
+			if (aftermath) {
+				memdelete(aftermath);
+				aftermath = nullptr;
+			}
+
 			memdelete(input);
 			input = nullptr;
 			memdelete(tsman);
@@ -5475,6 +5484,15 @@ void Main::cleanup(bool p_force) {
 	OS::get_singleton()->finalize();
 
 	finalize_display();
+
+	if (streamline) {
+		memdelete(streamline);
+		streamline = nullptr;
+	}
+	if (aftermath) {
+		memdelete(aftermath);
+		aftermath = nullptr;
+	}
 
 	memdelete(input);
 	input = nullptr;

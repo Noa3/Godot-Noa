@@ -318,6 +318,10 @@ void SurfaceWeather::_notification(int p_what) {
 			}
 			get_tree()->connect("node_added", callable_mp(this, &SurfaceWeather::_node_added));
 			get_tree()->connect("node_removed", callable_mp(this, &SurfaceWeather::_node_removed));
+			if (is_ready()) {
+				// Added to the tree again after remove_child(): the first entry is covered by NOTIFICATION_READY, this one is not.
+				refresh();
+			}
 		} break;
 		case NOTIFICATION_READY: {
 			refresh();

@@ -23,7 +23,11 @@ Der Knoten setzt auf jedem Mesh das `material_overlay` (eine zweite, durchschein
 
 ## Test
 
-`tests/weather`, Argumente `--wet=`, `--snow=`, `--off`, `--fade`, `--out=`. Geprüft mit Software-Vulkan und Software-OpenGL (Forward+, Mobile, Compatibility): trocken, nass 0,3 und 0,8, Schnee 0,4 bis 1,0, nass mit Schnee, Übergang mit `transition_to`. Nicht geprüft: echte GPU, Bildzeit bei vielen Meshes, MultiMesh-Gras.
+`tests/weather`, Argumente `--wet=`, `--snow=`, `--off`, `--fade`, `--reparent`, `--out=`. Geprüft mit Software-Vulkan und Software-OpenGL (Forward+, Mobile, Compatibility): trocken, nass 0,3 und 0,8, Schnee 0,4 bis 1,0, nass mit Schnee, Übergang mit `transition_to`. `--reparent` entfernt den Knoten mit `remove_child` und fügt ihn wieder ein: danach tragen wieder alle 8 Meshes das Overlay (vorher 0 von 8, Fehler im PC-Test). Nicht geprüft: MultiMesh-Gras.
+
+## Kosten
+
+Gemessen auf Noas PC (RTX 3080, 3 Renderer, Szene mit 1500 Meshes): etwa +0,3 bis +0,5 ms, solange nass oder Schnee größer als 0 ist. Bei trockenem Wetter ist das Overlay abgenommen und das Bild pixelgleich wie ohne den Knoten, es kostet nichts.
 
 ## Grenzen
 

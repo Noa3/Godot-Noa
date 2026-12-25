@@ -9,6 +9,7 @@ extends Node3D
 #   --frames=<n>      frames to wait before the screenshot (default 60)
 #   --time=<s>        advance animation time (ripples) by waiting this many seconds (default 0)
 #   --layer           give the rocks a SurfaceLayerMaterial overlay first (needs the surface_layers module)
+#   --reparent        remove the weather node with remove_child and add it again, then print how many meshes have the overlay
 #   --fade            use transition_to over 0.2 s instead of setting values directly
 
 func _ready() -> void:
@@ -18,6 +19,7 @@ func _ready() -> void:
 	var out := "user://shot.png"
 	var frames := 60
 	var fade := false
+	var reparent := false
 	var layer := false
 	var use_std := false
 	for a in OS.get_cmdline_user_args():
@@ -31,6 +33,8 @@ func _ready() -> void:
 			out = a.substr(6)
 		elif a.begins_with("--frames="):
 			frames = int(a.substr(9))
+		elif a == "--reparent":
+			reparent = true
 		elif a == "--fade":
 			fade = true
 		elif a == "--layer":
@@ -121,6 +125,26 @@ func _ready() -> void:
 		else:
 			w.wetness = wet
 			w.snow = snow
+
+	if reparent and not off:
+		var node := get_child(get_child_count() - 1)
+		await get_tree().process_frame
+		remove_child(node)
+		await get_tree().process_frame
+		var dry := 0
+		for c in get_node("World").get_children():
+			if c is MeshInstance3D and c.material_overlay:
+				dry += 1
+		add_child(node)
+		await get_tree().process_frame
+		var wet_n := 0
+		var total := 0
+		for c in get_node("World").get_children():
+			if c is MeshInstance3D:
+				total += 1
+				if c.material_overlay:
+					wet_n += 1
+		print("REPARENT overlays while removed: ", dry, ", after add_child: ", wet_n, " of ", total)
 
 	for i in frames:
 		await get_tree().process_frame

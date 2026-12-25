@@ -31,12 +31,27 @@ Das Original des Entwicklers wird dabei nicht verändert, wenn man das nicht aus
 - jede `.gdextension`: fehlende Pflichtfelder, `compatibility_minimum` neuer als diese Version, `compatibility_maximum` älter als diese Version, keine Bibliothek für dieses System, Bibliotheksdatei fehlt
 - Klassen in `.tscn`/`.tres`, die dieser Build nicht kennt (zum Beispiel weil sie aus einem Build ohne das Modul stammen). Hat das Projekt GDExtensions, ist das nur eine Info, weil deren Klassen im Projektmanager nicht geladen sind.
 
+Wurde eine Klasse in Godot 4 umbenannt (Tabelle des 3→4-Konverters), steht der neue Name in der Meldung, z. B. „`AudioStreamRandomPitch` … neuer Name `AudioStreamRandomizer`“. Klassen ohne Nachfolger (z. B. `FontData` aus frühen 4.0-Vorabversionen) bekommen nur die Meldung „nicht vorhanden“.
+
 Aufruf im Projektmanager: Projekt wählen → Öffnen → im Dialog „Check Compatibility“ (erscheint, wenn das Projekt umgewandelt oder aktualisiert werden müsste).
 Aufruf auf der Kommandozeile (Exit-Code 1 bei Fehlern, sonst 0):
 
 ```bash
 bin/godot.linuxbsd.editor.x86_64 --headless --check-project-compat /pfad/zum/projekt
 ```
+
+## GDExtension-API-Prüfung (`validate_extension_api.sh`) richtig laufen lassen
+
+`misc/scripts/validate_extension_api.sh bin/<editor>` vergleicht die API des Builds mit den Referenzdateien von 4.0 bis 4.8. Das Ergebnis taugt nur mit einem Build, der so konfiguriert ist wie der von Upstream-CI:
+
+```bash
+scons platform=linuxbsd target=editor dev_mode=yes module_text_server_fb_enabled=yes
+```
+
+- **Alle Standard-Module müssen drin sein.** Fehlt ein Modul (z. B. durch `modules_enabled_by_default=no` oder ein Slim-Build), meldet das Skript für jede seiner Klassen „API was removed: classes/…“. Bei einem Testbuild mit nur 8 Modulen waren das über 2000 Zeilen, dazu `Performance.MONITOR_MAX` „60 → 59“, weil Monitore der fehlenden Module fehlen.
+- **`TextServerFallback`:** In Upstream 4.9-dev ist `module_text_server_fb` standardmäßig **aus** (`modules/text_server_fb/config.py`, `is_enabled()` gibt `False` zurück). Upstream-CI schaltet es deshalb in `.github/workflows/linux_builds.yml` ausdrücklich mit `module_text_server_fb_enabled=yes` ein. Ohne dieses Flag kommt „API was removed: classes/TextServerFallback“ für 4.7 und 4.8. Das liegt nicht am Fork.
+- **Der Fork entfernt keine API:** Der Vergleich Upstream-Stand beim Fork-Start gegen `master` zeigt keine entfernten Bindings (`D_METHOD`, `ADD_PROPERTY`, `ADD_SIGNAL`, `BIND_ENUM_CONSTANT`, …) außerhalb der eigenen Module. Änderungen an der API sind nur Zusätze (neue Klassen wie `Timeline`, `BBMeshInstance`, `NodeTags`).
+- Fehler für 4.0 bis 4.6, die nicht „API was removed“ lauten, sind mit einem vollständigen Build noch nicht nachgeprüft. Wenn nach einem Lauf mit den obigen Flags noch Zeilen übrig sind, die Ausgabe ablegen und mit einem Upstream-Build gleicher Konfiguration vergleichen, erst dann dem Fork zuschreiben.
 
 ## Was die Fork-Änderungen an normalen Projekten ändern
 

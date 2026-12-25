@@ -41,6 +41,7 @@
 #include "core/templates/hash_map.h"
 #include "core/version.h"
 #include "editor/project_manager/project_list.h"
+#include "editor/project_upgrade/renames_map_3_to_4.h"
 
 struct ProjectCompatCheck::Scan {
 	String project_path;
@@ -280,6 +281,18 @@ void ProjectCompatCheck::_collect_classes(const String &p_file, const String &p_
 	}
 }
 
+String ProjectCompatCheck::get_renamed_class_hint(const String &p_class) {
+#ifndef DISABLE_DEPRECATED
+	// Same table the Godot 3 -> 4 converter uses.
+	for (unsigned int i = 0; RenamesMap3To4::class_renames[i][0]; i++) {
+		if (p_class == RenamesMap3To4::class_renames[i][0]) {
+			return RenamesMap3To4::class_renames[i][1];
+		}
+	}
+#endif // DISABLE_DEPRECATED
+	return String();
+}
+
 ProjectCompatCheck::Result ProjectCompatCheck::check(const String &p_project_path) {
 	Result result;
 	_check_project_file(p_project_path, result);
@@ -320,7 +333,12 @@ ProjectCompatCheck::Result ProjectCompatCheck::check(const String &p_project_pat
 		if (files.size() > 3) {
 			examples += vformat(TTR(", +%d more"), files.size() - 3);
 		}
-		result.findings.push_back({ missing_severity, vformat(TTR("The class \"%s\" (used in %s) is not available in this build."), class_name, examples) });
+		String text = vformat(TTR("The class \"%s\" (used in %s) is not available in this build."), class_name, examples);
+		const String renamed = get_renamed_class_hint(class_name);
+		if (!renamed.is_empty()) {
+			text += " " + vformat(TTR("It was renamed in Godot 4, the new name is \"%s\"."), renamed);
+		}
+		result.findings.push_back({ missing_severity, text });
 	}
 
 	return result;

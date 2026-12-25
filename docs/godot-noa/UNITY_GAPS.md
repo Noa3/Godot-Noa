@@ -1,0 +1,50 @@
+# Unity → Godot-Noa: Lückenanalyse
+
+Ziel: Wer von Unity kommt, soll sich in Godot-Noa zurechtfinden. Grundlage ist
+die Gliederung des öffentlichen Unity-Handbuchs (Konzepte und Verhalten, kein
+Unity-Code, keine Unity-Assets, kein kopierter Doku-Text). Alles Neue wird als
+eigenes, abschaltbares Modul gebaut (`module_<name>_enabled=no`), damit es aus
+Exporten und Builds herausfallen kann und Upstream-Merges einfach bleiben.
+
+Layout, Toolbar, Scene/Game-Tabs und Inspector gehören zum Thread
+„Editor wie Unity aufbauen“, der Projekt-Import zu „Unity-Projekte im Fork
+öffnen“. Hier geht es um **Features und APIs**.
+
+Legende: ✅ vorhanden (anderer Name), 🟡 teilweise, ❌ fehlt.
+Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
+
+| Unity-Konzept | Godot heute | Status | Prio | Plan |
+|---|---|---|---|---|
+| GameObject + Components | Node + Skripte, Szenen | 🟡 Denkmodell anders | A | Doku-Mapping (siehe unten); `GetComponent`-artiger Helfer als Modul `unity_api` |
+| Prefabs (Overrides, Variants, nested) | Vererbte/instanzierte Szenen | 🟡 Overrides ja, Variants über „Neue geerbte Szene“, UI anders | A | Prefab-Workflow im Editor (Thread Editor) + Doku |
+| ScriptableObject | Resource | ✅ | – | Doku-Mapping |
+| MonoBehaviour-Lifecycle (Awake/Start/Update/FixedUpdate/LateUpdate/OnEnable) | `_init/_ready/_process/_physics_process/_enter_tree`, kein LateUpdate | 🟡 | A | `process_priority`-Doku; LateUpdate-Äquivalent prüfen |
+| Coroutines (`yield return`) | `await` | ✅ | – | Doku-Mapping |
+| `Mathf` (SmoothDamp, Repeat, DeltaAngle, MoveTowardsAngle …) | `@GlobalScope`-Mathe, kein SmoothDamp | 🟡 | B | **erledigt**: Modul `unity_api`, Klasse `Mathf` |
+| Tags & Layers (Tag-Liste, Layer-Manager) | Gruppen, Layer-Namen je Typ | 🟡 | B | Einheitlicher Tag/Layer-Editor in Project Settings |
+| Animator (State Machine, Parameter, Transitions) | AnimationTree + StateMachine | 🟡 vorhanden, Bedienung anders | B | Editor-Ansicht angleichen |
+| Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
+| Cinemachine | Camera2D/3D, keine Virtual Cameras | ❌ | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt) |
+| UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |
+| Input System (Actions, Maps, Rebinding) | InputMap | ✅ | – | Doku-Mapping |
+| Physics (Rigidbody, Collider, Layer-Matrix) | CharacterBody/RigidBody/Area, Layer-Bitmasken | 🟡 | B | Layer-Collision-Matrix im Editor |
+| Particle System (Module-Inspector) | GPUParticles/CPUParticles | ✅ | – | |
+| Terrain | nur Community | ❌ | B | später |
+| ProBuilder / Grayboxing | CSG-Nodes | 🟡 | C | |
+| Package Manager | Asset Library, keine Versionsabhängigkeiten | ❌ | B | Manifest-Format + Fenster |
+| Asset Store | Asset Library | 🟡 | C | |
+| Addressables / AssetBundles | PCK/DLC-Pakete | 🟡 | C | |
+| Console (Collapse, Clear on Play, Filter) | Output/Debugger | 🟡 | B | Editor-Thread |
+| Profiler / Frame Debugger | Debugger-Profiler, kein Frame Debugger | 🟡 | C | |
+| Build Profiles / Build Settings (Szenenliste) | Export-Presets | 🟡 | A | Build-Settings-Dialog im Unity-Stil; Verknüpfung zu „Ungenutzte Teile weglassen“ |
+| Editor-Skripting (`[MenuItem]`, CustomEditor, Gizmos, `[ExecuteInEditMode]`) | EditorPlugin, `@tool` | ✅ | – | Doku-Mapping |
+
+## Reihenfolge
+
+1. **Mathf-Helfer** (`unity_api`, erledigt in diesem PR): kleiner, sicherer Einstieg, zeigt das Modulmuster.
+2. Doku-Mapping „Unity → Godot-Noa“ (Begriffe, Lifecycle-Tabelle, Code-Beispiele).
+3. Build-Settings-Dialog (A), danach Prefab-Workflow (A).
+4. Tags & Layers, Layer-Matrix, Console-Verbesserungen (B).
+5. Timeline, Virtual Cameras, Package Manager (B, größere Module).
+
+Jede dieser Stufen wird ein eigener PR auf einem eigenen Branch.

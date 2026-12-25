@@ -1401,6 +1401,21 @@ void EditorNode::_fs_changed() {
 
 	_mark_unsaved_scenes();
 
+	// Godot-Noa: --detect-build-profile. Needs the first scan so that all resources are imported.
+	if (!detect_build_profile_path.is_empty() && !EditorFileSystem::get_singleton()->is_scanning()) {
+		const String out_path = detect_build_profile_path;
+		detect_build_profile_path = "";
+		Error detect_err = build_profile_manager->detect_and_save(out_path);
+		if (detect_err != OK) {
+			ERR_PRINT(vformat("Failed to write detected build profile to '%s'.", out_path));
+			_exit_editor(EXIT_FAILURE);
+			return;
+		}
+		print_line(vformat("Godot-Noa: Wrote build profile to '%s'.", out_path));
+		_exit_editor(EXIT_SUCCESS);
+		return;
+	}
+
 	// FIXME: Move this to a cleaner location, it's hacky to do this in _fs_changed.
 	String export_error;
 	Error err = OK;
@@ -6464,6 +6479,11 @@ void EditorNode::_begin_first_scan() {
 		return;
 	}
 	requested_first_scan = true;
+}
+
+void EditorNode::detect_build_profile_and_exit(const String &p_path) {
+	detect_build_profile_path = p_path;
+	cmdline_mode = true;
 }
 
 Error EditorNode::export_preset(const String &p_preset, const String &p_path, bool p_debug, bool p_pack_only, bool p_android_build_template, bool p_patch, const Vector<String> &p_patches) {

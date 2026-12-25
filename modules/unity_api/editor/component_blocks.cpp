@@ -250,10 +250,10 @@ public:
 		p_host->connect("child_order_changed", callable_mp(this, &ComponentPanel::_children_changed), CONNECT_ONE_SHOT | CONNECT_DEFERRED);
 
 		Label *header = memnew(Label);
-		header->set_text(vformat(TTR("Components (%d)"), p_host->get_child_count()));
+		header->set_text(vformat(TTR("Components (%d)"), p_host->get_child_count(false)));
 		add_child(header);
-		for (int i = 0; i < p_host->get_child_count(); i++) {
-			add_child(memnew(ComponentBlock(p_host->get_child(i), i, p_host->get_child_count())));
+		for (int i = 0; i < p_host->get_child_count(false); i++) {
+			add_child(memnew(ComponentBlock(p_host->get_child(i), i, p_host->get_child_count(false))));
 		}
 	}
 };
@@ -266,7 +266,7 @@ void ComponentBlocksPlugin::register_classes() {
 bool ComponentBlocksInspectorPlugin::can_handle(Object *p_object) {
 	Node *node = Object::cast_to<Node>(p_object);
 	// Only nodes of the edited scene, and only if they have children to show.
-	return node && node->get_child_count() > 0 && (node->get_owner() != nullptr || node == EditorNode::get_singleton()->get_edited_scene());
+	return node && node->get_child_count(false) > 0 && (node->get_owner() != nullptr || node == EditorNode::get_singleton()->get_edited_scene());
 }
 
 void ComponentBlocksInspectorPlugin::parse_end(Object *p_object) {

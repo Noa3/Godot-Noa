@@ -52,9 +52,54 @@ bool _is_override_candidate(const PropertyInfo &p_info) {
 	return p_info.name != "name" && p_info.name != "scene_file_path" && p_info.name != "owner";
 }
 
-// Properties of the instance root that differ from a fresh instance of its source scene.
-Vector<Pair<StringName, Variant>> _find_overrides(Node *p_instance, Ref<PackedScene> *r_source = nullptr) {
-	Vector<Pair<StringName, Variant>> result;
+struct Override {
+	NodePath path; // Relative to the instance root, "." for the root itself.
+	StringName property;
+	Variant value;
+};
+
+static void _diff_node(Node *p_instance, Node *p_fresh, Node *p_node, Vector<Override> &r_result) {
+	NodePath rel = p_instance->get_path_to(p_node);
+	Node *other = p_fresh->get_node_or_null(rel);
+	if (!other || other->get_class() != p_node->get_class()) {
+		return;
+	}
+	List<PropertyInfo> props;
+	p_node->get_property_list(&props);
+	for (const PropertyInfo &pi : props) {
+		if (!_is_override_candidate(pi)) {
+			continue;
+		}
+		bool valid = false;
+		Variant fresh_value = other->get(pi.name, &valid);
+		if (!valid) {
+			continue;
+		}
+		Variant value = p_node->get(pi.name);
+		if (value != fresh_value) {
+			Override o;
+			o.path = rel;
+			o.property = pi.name;
+			o.value = value;
+			r_result.push_back(o);
+		}
+	}
+}
+
+static void _diff_subtree(Node *p_instance, Node *p_fresh, Node *p_node, Vector<Override> &r_result) {
+	_diff_node(p_instance, p_fresh, p_node, r_result);
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Node *child = p_node->get_child(i);
+		// Only nodes that belong to the prefab; nodes added in the scene are not overrides.
+		if (child->get_owner() == p_instance) {
+			_diff_subtree(p_instance, p_fresh, child, r_result);
+		}
+	}
+}
+
+// Properties of the instance and its prefab-owned children that differ from a fresh instance of its source scene.
+Vector<Override> _find_overrides(Node *p_instance, Ref<PackedScene> *r_source = nullptr) {
+	Vector<Override> result;
 	Ref<PackedScene> source = ResourceLoader::load(p_instance->get_scene_file_path());
 	if (source.is_null()) {
 		return result;
@@ -66,22 +111,7 @@ Vector<Pair<StringName, Variant>> _find_overrides(Node *p_instance, Ref<PackedSc
 	if (!fresh) {
 		return result;
 	}
-	List<PropertyInfo> props;
-	p_instance->get_property_list(&props);
-	for (const PropertyInfo &pi : props) {
-		if (!_is_override_candidate(pi)) {
-			continue;
-		}
-		bool valid = false;
-		Variant fresh_value = fresh->get(pi.name, &valid);
-		if (!valid) {
-			continue;
-		}
-		Variant value = p_instance->get(pi.name);
-		if (value != fresh_value) {
-			result.push_back(Pair<StringName, Variant>(pi.name, value));
-		}
-	}
+	_diff_subtree(p_instance, fresh, p_instance, result);
 	memdelete(fresh);
 	return result;
 }
@@ -156,7 +186,7 @@ void PrefabToolsPlugin::_revert_overrides() {
 		return;
 	}
 	Ref<PackedScene> source;
-	Vector<Pair<StringName, Variant>> overrides = _find_overrides(instance, &source);
+	Vector<Override> overrides = _find_overrides(instance, &source);
 	if (source.is_null()) {
 		EditorNode::get_singleton()->show_warning(TTR("Could not load the prefab of the selected instance."));
 		return;
@@ -167,9 +197,14 @@ void PrefabToolsPlugin::_revert_overrides() {
 	Node *fresh = source->instantiate();
 	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
 	ur->create_action(TTR("Revert Prefab Overrides"));
-	for (const Pair<StringName, Variant> &o : overrides) {
-		ur->add_do_property(instance, o.first, fresh->get(o.first));
-		ur->add_undo_property(instance, o.first, o.second);
+	for (const Override &o : overrides) {
+		Node *target = instance->get_node_or_null(o.path);
+		Node *original = fresh->get_node_or_null(o.path);
+		if (!target || !original) {
+			continue;
+		}
+		ur->add_do_property(target, o.property, original->get(o.property));
+		ur->add_undo_property(target, o.property, o.value);
 	}
 	ur->commit_action();
 	memdelete(fresh);
@@ -182,7 +217,7 @@ void PrefabToolsPlugin::_apply_overrides() {
 		return;
 	}
 	apply_target = instance;
-	apply_dialog->set_text(vformat(TTR("Write the property overrides of this instance's root node into \"%s\"?\nAll other instances of that prefab change too. This cannot be undone with Ctrl+Z."), instance->get_scene_file_path()));
+	apply_dialog->set_text(vformat(TTR("Write the property overrides of this instance and its prefab nodes into \"%s\"?\nAll other instances of that prefab change too. This cannot be undone with Ctrl+Z."), instance->get_scene_file_path()));
 	apply_dialog->popup_centered();
 }
 
@@ -193,7 +228,7 @@ void PrefabToolsPlugin::_apply_confirmed() {
 		return;
 	}
 	Ref<PackedScene> source;
-	Vector<Pair<StringName, Variant>> overrides = _find_overrides(instance, &source);
+	Vector<Override> overrides = _find_overrides(instance, &source);
 	if (source.is_null() || overrides.is_empty()) {
 		return;
 	}
@@ -202,8 +237,11 @@ void PrefabToolsPlugin::_apply_confirmed() {
 	if (!root) {
 		return;
 	}
-	for (const Pair<StringName, Variant> &o : overrides) {
-		root->set(o.first, o.second);
+	for (const Override &o : overrides) {
+		Node *target = root->get_node_or_null(o.path);
+		if (target) {
+			target->set(o.property, o.value);
+		}
 	}
 	Ref<PackedScene> packed;
 	packed.instantiate();

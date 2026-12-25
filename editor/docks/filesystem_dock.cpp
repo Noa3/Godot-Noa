@@ -1681,6 +1681,18 @@ void FileSystemDock::_try_move_item(const FileOrFolder &p_item, const String &p_
 			}
 		}
 
+		// Files that belong to this one and are named after it (see EditorFileSystem).
+		if (p_item.is_file) {
+			for (const String &extension : EditorFileSystem::get_companion_extensions()) {
+				if (FileAccess::exists(old_path + extension)) {
+					err = da->rename(old_path + extension, new_path + extension);
+					if (err != OK) {
+						EditorNode::get_singleton()->add_io_error(TTR("Error moving:") + "\n" + old_path + extension + "\n");
+					}
+				}
+			}
+		}
+
 		// Update scene if it is open.
 		for (int i = 0; i < file_changed_paths.size(); ++i) {
 			String new_item_path = p_item.is_file ? new_path : file_changed_paths[i].replace_first(old_path, new_path);

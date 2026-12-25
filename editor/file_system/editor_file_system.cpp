@@ -1629,6 +1629,18 @@ void EditorFileSystem::_scan_fs_changes(EditorFileSystemDirectory *p_dir, ScanPr
 	nb_files_total = MAX(nb_files_total + diff_nb_files, 0);
 }
 
+static Vector<String> companion_extensions;
+
+void EditorFileSystem::add_companion_extension(const String &p_extension) {
+	if (!companion_extensions.has(p_extension)) {
+		companion_extensions.push_back(p_extension);
+	}
+}
+
+const Vector<String> &EditorFileSystem::get_companion_extensions() {
+	return companion_extensions;
+}
+
 void EditorFileSystem::_delete_internal_files(const String &p_file) {
 	if (FileAccess::exists(p_file + ".import")) {
 		List<String> paths;
@@ -1641,6 +1653,11 @@ void EditorFileSystem::_delete_internal_files(const String &p_file) {
 	}
 	if (FileAccess::exists(p_file + ".uid")) {
 		DirAccess::remove_absolute(p_file + ".uid");
+	}
+	for (const String &extension : companion_extensions) {
+		if (FileAccess::exists(p_file + extension)) {
+			DirAccess::remove_absolute(p_file + extension);
+		}
 	}
 }
 

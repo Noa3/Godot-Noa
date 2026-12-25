@@ -384,6 +384,12 @@ public:
 
 	static EditorFileSystem *get_singleton() { return singleton; }
 
+	// Companion files are files that belong to one file and share its fate, like the `.uid`
+	// and `.import` files do: `player.gd.layout` is moved, renamed and deleted together with
+	// `player.gd`. Modules register the extension they use, with the dot (".layout").
+	static void add_companion_extension(const String &p_extension);
+	static const Vector<String> &get_companion_extensions();
+
 	EditorFileSystemDirectory *get_filesystem();
 	bool is_scanning() const;
 	bool is_importing() const { return importing; }

@@ -34,6 +34,7 @@
 #include "../graph_script_nodes.h"
 #include "../graph_script_reader.h"
 #include "graph_script_add_dialog.h"
+#include "graph_script_graph_edit.h"
 
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -1087,7 +1088,7 @@ GraphScriptView::GraphScriptView() {
 	member_list->connect("item_activated", callable_mp(this, &GraphScriptView::_member_activated));
 	split->add_child(member_list);
 
-	graph = memnew(GraphEdit);
+	graph = memnew(GraphScriptGraphEdit);
 	graph->set_h_size_flags(SIZE_EXPAND_FILL);
 	graph->set_right_disconnects(true);
 	graph->connect("node_selected", callable_mp(this, &GraphScriptView::_node_selected));

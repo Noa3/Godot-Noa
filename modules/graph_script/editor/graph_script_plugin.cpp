@@ -74,6 +74,12 @@ void GraphScriptContextMenu::get_options(const OptionsData &p_data) {
 	add_context_menu_item(TTR("Open as Visual Graph"), callable_mp(this, &GraphScriptContextMenu::_open), icon);
 }
 
+void GraphScriptPlugin::open_in_graph(const String &p_path) {
+	if (singleton) {
+		singleton->_open_script(p_path);
+	}
+}
+
 void GraphScriptPlugin::_open_script(const String &p_path) {
 	view->show_script(p_path);
 	make_bottom_panel_item_visible(view);
@@ -82,23 +88,26 @@ void GraphScriptPlugin::_open_script(const String &p_path) {
 void GraphScriptPlugin::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-			add_context_menu_plugin(EditorContextMenuPlugin::CONTEXT_SLOT_FILESYSTEM, file_menu);
 			add_context_menu_plugin(EditorContextMenuPlugin::CONTEXT_SLOT_SCRIPT_EDITOR, script_menu);
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
-			remove_context_menu_plugin(file_menu);
 			remove_context_menu_plugin(script_menu);
 		} break;
 	}
 }
 
+GraphScriptPlugin::~GraphScriptPlugin() {
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}
+
 GraphScriptPlugin::GraphScriptPlugin() {
+	singleton = this;
 	view = memnew(GraphScriptView);
 	add_control_to_bottom_panel(view, TTR("Visual Script"));
 
-	file_menu.instantiate();
-	file_menu->set_open_callback(callable_mp(this, &GraphScriptPlugin::_open_script));
 	script_menu.instantiate();
 	script_menu->set_open_callback(callable_mp(this, &GraphScriptPlugin::_open_script));
 }

@@ -35,8 +35,8 @@
 
 class GraphScriptView;
 
-// Adds "Open as Visual Graph" to the right-click menu of .gd files (FileSystem dock and
-// script editor tabs).
+// Adds "Open as Visual Graph" to the right-click menu of script editor tabs. The
+// FileSystem dock lists the same entry right below "Open" (see FileSystemDock).
 class GraphScriptContextMenu : public EditorContextMenuPlugin {
 	GDCLASS(GraphScriptContextMenu, EditorContextMenuPlugin);
 
@@ -55,8 +55,9 @@ class GraphScriptPlugin : public EditorPlugin {
 	GDCLASS(GraphScriptPlugin, EditorPlugin);
 
 	GraphScriptView *view = nullptr;
-	Ref<GraphScriptContextMenu> file_menu;
 	Ref<GraphScriptContextMenu> script_menu;
+
+	static inline GraphScriptPlugin *singleton = nullptr;
 
 	void _open_script(const String &p_path);
 
@@ -64,5 +65,9 @@ protected:
 	void _notification(int p_what);
 
 public:
+	// Opens a script in the Visual Script panel (used by the FileSystem dock's menu).
+	static void open_in_graph(const String &p_path);
+
 	GraphScriptPlugin();
+	~GraphScriptPlugin();
 };

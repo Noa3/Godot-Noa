@@ -1,7 +1,7 @@
 # Visuelle Programmierung in Godot-Noa
 
 **Die `.gd`-Datei bleibt die Quelle. Der Graph ist eine zweite Ansicht auf dieselbe Datei.**
-Im FileSystem-Dock (und im Reiter des Skript-Editors) gibt es per Rechtsklick auf ein Skript den Eintrag **Open as Visual Graph**. Wer lieber Text schreibt, öffnet das Skript wie bisher im Code-Editor. Beide Ansichten zeigen dasselbe Skript.
+Rechtsklick auf ein `.gd` im FileSystem-Dock zeigt das normale Kontextmenü mit der Auswahl, was getan werden soll: **Open** (Code-Editor) und direkt darunter **Open as Visual Graph**. Im Reiter des Skript-Editors steht derselbe Eintrag im Rechtsklick-Menü. Beide Ansichten zeigen dasselbe Skript.
 
 ## Stand
 

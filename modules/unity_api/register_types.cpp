@@ -55,6 +55,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_CLASS(BuildProfilesExportPlugin);
 		GDREGISTER_CLASS(BuildProfilesDialog);
+		GDREGISTER_CLASS(LayerMatrixDialog);
 		EditorPlugins::add_by_type<BuildProfilesPlugin>();
 		EditorPlugins::add_by_type<LayerMatrixPlugin>();
 	}

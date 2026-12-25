@@ -3227,6 +3227,10 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::ENV_SDFGI_UPDATE_LIGHT_IN_16_FRAMES);
 	BIND_ENUM_CONSTANT(RSE::ENV_SDFGI_UPDATE_LIGHT_MAX);
 
+	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_OFF);
+	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_RAYTRACED);
+	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_PATHTRACED);
+
 	BIND_ENUM_CONSTANT(RSE::PT_DENOISER_NONE);
 	BIND_ENUM_CONSTANT(RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION);
 
@@ -3580,6 +3584,12 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_video_adapter_type"), &RenderingServer::get_video_adapter_type);
 	ClassDB::bind_method(D_METHOD("get_video_adapter_api_version"), &RenderingServer::get_video_adapter_api_version);
 
+	ClassDB::bind_method(D_METHOD("set_raytracing_mode", "mode"), &RenderingServer::set_raytracing_mode);
+	ClassDB::bind_method(D_METHOD("get_raytracing_mode"), &RenderingServer::get_raytracing_mode);
+	ClassDB::bind_method(D_METHOD("get_effective_raytracing_mode"), &RenderingServer::get_effective_raytracing_mode);
+	ClassDB::bind_method(D_METHOD("is_raytracing_available"), &RenderingServer::is_raytracing_available);
+	ClassDB::bind_method(D_METHOD("is_raytracing_player_switch_allowed"), &RenderingServer::is_raytracing_player_switch_allowed);
+
 	ClassDB::bind_method(D_METHOD("get_current_rendering_driver_name"), &RenderingServer::get_current_rendering_driver_name);
 	ClassDB::bind_method(D_METHOD("get_current_rendering_method"), &RenderingServer::get_current_rendering_method);
 
@@ -3714,6 +3724,31 @@ RenderingServer::RenderingServer() {
 	//ERR_FAIL_COND(singleton);
 
 	singleton = this;
+}
+
+void RenderingServer::set_raytracing_mode(RSE::RaytracingMode p_mode) {
+	ERR_FAIL_INDEX(int(p_mode), 3);
+	raytracing_mode.set(int(p_mode));
+}
+
+RSE::RaytracingMode RenderingServer::get_raytracing_mode() const {
+	return RSE::RaytracingMode(raytracing_mode.get());
+}
+
+bool RenderingServer::is_raytracing_available() const {
+	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
+		return false;
+	}
+	RenderingDevice *rd = RenderingDevice::get_singleton();
+	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
+}
+
+RSE::RaytracingMode RenderingServer::get_effective_raytracing_mode() const {
+	return is_raytracing_available() ? get_raytracing_mode() : RSE::RAYTRACING_MODE_OFF;
+}
+
+bool RenderingServer::is_raytracing_player_switch_allowed() const {
+	return is_raytracing_available() && GLOBAL_GET("rendering/raytracing/allow_player_switch");
 }
 
 TypedArray<StringName> RenderingServer::_global_shader_parameter_get_list() const {
@@ -3882,6 +3917,12 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/spatial_indexer/threaded_cull_minimum_instances", PROPERTY_HINT_RANGE, "32,65536,1"), 1000);
 
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/limits/cluster_builder/max_clustered_elements", PROPERTY_HINT_RANGE, "32,8192,1"), 512);
+	// Ray tracing master switch (developer) and player options. The build profile detects
+	// rendering/raytracing/enabled to decide whether the ray tracing code stays in the export template.
+	GLOBAL_DEF_RST("rendering/raytracing/enabled", false);
+	GLOBAL_DEF("rendering/raytracing/allow_player_switch", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing,Path Tracing"), 2);
+	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_max_ticks", PROPERTY_HINT_RANGE, "1,10000000,1,or_greater"), 100000.0);

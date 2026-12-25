@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/image.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/rid.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/variant.h"
@@ -67,6 +68,7 @@ class RenderingServer : public Object {
 	static RenderingServer *singleton;
 
 	int mm_policy = 0;
+	SafeNumeric<int> raytracing_mode;
 	bool render_loop_enabled = true;
 
 	Array _get_array_from_surface(uint64_t p_format, Vector<uint8_t> p_vertex_data, Vector<uint8_t> p_attrib_data, Vector<uint8_t> p_skin_data, int p_vertex_len, Vector<uint8_t> p_index_data, int p_index_len, const AABB &p_aabb, const Vector4 &p_uv_scale) const;
@@ -1014,6 +1016,14 @@ public:
 	virtual String get_video_adapter_name() const = 0;
 	virtual String get_video_adapter_vendor() const = 0;
 	virtual RenderingDeviceEnums::DeviceType get_video_adapter_type() const = 0;
+
+	// Ray tracing mode switch. Does nothing unless the developer enabled
+	// rendering/raytracing/enabled and the GPU supports ray tracing pipelines.
+	void set_raytracing_mode(RSE::RaytracingMode p_mode);
+	RSE::RaytracingMode get_raytracing_mode() const;
+	RSE::RaytracingMode get_effective_raytracing_mode() const; // Mode actually used by the renderer (OFF if unavailable).
+	bool is_raytracing_available() const;
+	bool is_raytracing_player_switch_allowed() const;
 	virtual String get_video_adapter_api_version() const = 0;
 
 	virtual void set_frame_profiling_enabled(bool p_enable) = 0;
@@ -1187,6 +1197,7 @@ VARIANT_ENUM_CAST_EXT(RSE::EnvironmentSDFGIRayCount, RenderingServer::Environmen
 VARIANT_ENUM_CAST_EXT(RSE::EnvironmentSDFGIFramesToUpdateLight, RenderingServer::EnvironmentSDFGIFramesToUpdateLight);
 VARIANT_ENUM_CAST_EXT(RSE::EnvironmentSDFGIYScale, RenderingServer::EnvironmentSDFGIYScale);
 VARIANT_ENUM_CAST_EXT(RSE::PathtracingDenoiser, RenderingServer::PathtracingDenoiser);
+VARIANT_ENUM_CAST_EXT(RSE::RaytracingMode, RenderingServer::RaytracingMode);
 VARIANT_ENUM_CAST_EXT(RSE::SubSurfaceScatteringQuality, RenderingServer::SubSurfaceScatteringQuality);
 VARIANT_ENUM_CAST_EXT(RSE::DOFBlurQuality, RenderingServer::DOFBlurQuality);
 VARIANT_ENUM_CAST_EXT(RSE::DOFBokehShape, RenderingServer::DOFBokehShape);

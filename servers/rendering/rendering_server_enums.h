@@ -793,6 +793,14 @@ enum EnvironmentVolumetricFogSampling {
 	ENV_VOLUMETRIC_FOG_SAMPLING_MAX,
 };
 
+// Global ray tracing mode. The developer enables the feature with the project setting
+// rendering/raytracing/enabled; the player (or a script) then picks the mode at runtime.
+enum RaytracingMode {
+	RAYTRACING_MODE_OFF = 0, // Plain rasterization.
+	RAYTRACING_MODE_RAYTRACED = 1, // Fast ray tracing: one sample per pixel and at most one bounce.
+	RAYTRACING_MODE_PATHTRACED = 2, // Full path tracing with the settings of the Environment.
+};
+
 enum PathtracingDenoiser {
 	PT_DENOISER_NONE = 0,
 	PT_DENOISER_DLSS_RAY_RECONSTRUCTION = 1,

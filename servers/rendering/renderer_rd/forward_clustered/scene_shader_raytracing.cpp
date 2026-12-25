@@ -733,6 +733,11 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 
 		sample_count = MAX(1, env_storage->environment_get_pathtracing_samples_per_pixel(p_environment));
 		max_bounces = MAX(0, env_storage->environment_get_pathtracing_max_bounces(p_environment));
+		if (RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED) {
+			// Fast ray tracing mode: one sample and at most one bounce.
+			sample_count = 1;
+			max_bounces = MIN(max_bounces, 1);
+		}
 		if (get_effective_denoiser(p_environment) == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION) {
 			flags |= RT_FLAG_DLSS_RR_ENABLED;
 		}

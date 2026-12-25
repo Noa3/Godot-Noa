@@ -38,6 +38,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/build_profiles.h"
+#include "editor/error_pause.h"
 #include "editor/layer_matrix_editor.h"
 #include "editor/prefab_tools.h"
 #include "editor/plugins/editor_plugin.h"
@@ -60,6 +61,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(BuildProfilesDialog);
 		GDREGISTER_CLASS(LayerMatrixDialog);
 		EditorPlugins::add_by_type<BuildProfilesPlugin>();
+		EditorPlugins::add_by_type<ErrorPausePlugin>();
 		EditorPlugins::add_by_type<LayerMatrixPlugin>();
 		EditorPlugins::add_by_type<PrefabToolsPlugin>();
 	}

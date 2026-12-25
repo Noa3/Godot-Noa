@@ -1,6 +1,6 @@
 # Smaller Android and Web exports
 
-Rule: measure first, then optimise. Everything here is optional and switchable per export preset, and
+Rule: measure first, then optimize. Everything here is optional and switchable per export preset, and
 never changes the project files (only the exported output).
 
 ## 1. Measure
@@ -27,7 +27,7 @@ page's loader unpacks them while downloading with the browser's `DecompressionSt
 
 - Works on any static host, with no server settings (no `Content-Encoding` rules, no `.gz`/`.br` file
   mapping). The Godot "Run in Browser" server and a plain `python -m http.server` work too.
-- The loader recognises compressed files by their gzip magic bytes (`1f 8b`; a wasm module or pck never
+- The loader recognizes compressed files by their gzip magic bytes (`1f 8b`; a wasm module or pck never
   starts with them). Plain files, files a server already decompressed, and files compressed a second time
   by a server all load correctly (tested in Chromium).
 - The download progress bar counts the bytes that really travel over the network (the export writes the

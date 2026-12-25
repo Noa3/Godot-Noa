@@ -28,7 +28,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	}
 
 	// Godot-Noa: the editor can store the wasm and pck files gzip-compressed under their normal names
-	// (export option "Godot Noa > Compress Download"). Files are recognised by the gzip magic bytes
+	// (export option "Godot Noa > Compress Download"). Files are recognized by the gzip magic bytes
 	// (0x1f 0x8b), which neither a wasm module nor a pck starts with, so no extra configuration is needed
 	// and plain files, or files a server already decompressed, keep working. Download progress counts the
 	// bytes that really travel over the network.

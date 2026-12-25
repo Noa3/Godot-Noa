@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Godot-Noa: show where the size of an exported game goes.
 
-Measure first, then optimise: this prints a breakdown for
+Measure first, then optimize: this prints a breakdown for
 
   * Android packages (.apk / .aab / .aar): native libraries per architecture, code (dex), resources,
     assets (the game's .pck), signature, other.

@@ -1,14 +1,12 @@
 {
 	"id": "xbox-godot-sample",
 	"name": "Xbox on PC (Microsoft GDK)",
-	"kind": "gdextension",
 	"status": "source_only",
 	"description": "Microsoft's MIT-licensed sample extension for GDK, Xbox services and PlayFab (Xbox on PC only).",
 	"license": "MIT (wrapper); GDK and PlayFab have their own terms",
 	"homepage": "https://developer.microsoft.com/en-us/games/articles/2026/07/xbox-godot-sample-v0-2-0/",
 	"source": "https://github.com/microsoft/XBOX-Godot-Sample",
-	"install_to": "addons/xbox",
-	"godot_min": "4.5",
+	"install_to": "res://addons/xbox",
 	"notes": [
 		"Source-only reference sample, no set update cadence (Microsoft). Tested by Microsoft with Godot 4.7.1; nothing is known for 4.9-dev.",
 		"Needs the Microsoft GDK (October 2025 Update 1 or newer), installed and accepted by the developer. Xbox on PC only, no consoles.",

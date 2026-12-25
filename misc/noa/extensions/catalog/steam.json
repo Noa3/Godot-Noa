@@ -1,25 +1,21 @@
 {
 	"id": "godotsteam",
 	"name": "GodotSteam (Steam)",
-	"kind": "gdextension",
 	"description": "Steamworks for Godot: achievements, stats, tickets, inventory, workshop, lobbies.",
 	"license": "MIT",
 	"homepage": "https://godotsteam.com",
 	"source": "https://codeberg.org/godotsteam/godotsteam",
-	"source_branch": "godot4",
-	"releases": "https://codeberg.org/godotsteam/godotsteam/releases",
-	"install_to": "addons/godotsteam",
-	"godot_min": "4.4",
+	"install_to": "res://addons/godotsteam",
 	"notes": [
 		"Downloaded on demand from the upstream release page on the developer's computer; nothing of it is stored in the Godot-Noa repository.",
 		"The Valve Steamworks SDK (steam_api library) is not part of Godot-Noa. The developer needs a Steam developer account and must accept Valve's Steamworks SDK Access Agreement themselves before using or shipping it.",
-		"Release asset names and the exact steam_api library layout have not been verified here (the host was not reachable); the package manager must resolve them from the release page."
+		"Release asset names and the exact steam_api library layout have not been verified here (the host was not reachable); the package manager must resolve them from the release page.",
+		"INCOMPLETE: no download_url and no sha256 yet. Both must come from the real official release file (codeberg.org was not reachable from the build environment), never guessed. Not in index.json until filled in. Needs Godot 4.4 or newer per upstream; 4.9-dev unverified."
 	],
 	"requires_user_consent": {
 		"title": "Steamworks SDK terms",
 		"text": "GodotSteam needs Valve's Steamworks SDK. You need a Steam developer account and must accept the Steamworks SDK Access Agreement yourself. Godot-Noa does not ship or download the SDK for you."
 	},
-	"release_api": "https://codeberg.org/api/v1/repos/godotsteam/godotsteam/releases/latest",
-	"asset_pattern": "*.zip",
-	"status": "available"
+	"status": "incomplete",
+	"version": "4.24"
 }

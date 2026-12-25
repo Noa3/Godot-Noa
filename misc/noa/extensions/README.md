@@ -35,10 +35,13 @@ Beide haben Katalogdateien (`discord.json`, `xbox.json`) mit `status`, stehen ab
 - **Discord:** Die Social-SDK-Bedingungen (gültig ab 2025-03-17) erlauben Nutzung und Weitergabe nur eingebunden in die eigene Anwendung und verbieten Kopieren, Weitergeben und Verändern des SDK. Eine Erweiterung mit SDK-Binärdateien von uns wäre Weitergabe. Der Community-Wrapper `DiscordGodot/SocialSDK` hat nur einen Commit "init" (2026-07), keine lesbare Lizenz und keine Versionsangabe. Deshalb nicht aufgenommen.
 - **Xbox:** Microsofts `XBOX-Godot-Sample` ist MIT (Wrapper), eine GDExtension für GDK, Xbox-Dienste und PlayFab, nur Xbox auf PC, von Microsoft mit Godot 4.7.1 getestet, ausdrücklich Beispielcode ohne Update-Rhythmus. Es ist nur als Quellcode veröffentlicht; ein fertiges Release zum Herunterladen ist nicht bekannt. Aufnahme erst, wenn es Release-Dateien gibt oder Noa einen Build-Schritt will.
 
-## Katalogformat (abgestimmt mit dem Paketmanager)
+## Katalogformat (wie im Paketmanager, PR 99, docs/godot-noa/PACKAGES.md)
 
-`catalog/index.json` listet die Einträge (`{"entries": ["steam.json"]}`). Pro Eintrag: `id`, `name`, `install_to`,
-`requires_user_consent {title,text}`, `release_api` (Gitea/GitHub-API für das neueste Release) und `asset_pattern`
-(Glob auf den Dateinamen) oder `download_url`. Das zip wird nach `install_to` entpackt. Der Paketmanager liest den
-Katalog von `raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/catalog/`, also muss dieser PR in master sein.
-Ob die Binärdateien in Godot-Noa 4.9-dev laden, ist **nicht geprüft** und ein PC-Test.
+`catalog/index.json` listet die Einträge (`{"entries": ["steam.json"]}`), pro Eintrag eine JSON-Datei mit `id`, `name`, `version`,
+`description`, `install_to` (`res://addons/<ordner>`), `download_url` (nur https, fester Link auf das Zip), `sha256` (Hash der Zip-Datei)
+und `requires_user_consent {title,text}`. Ohne gültigen `sha256` wird nichts installiert; `release_api` gibt es nicht mehr.
+Der Hash muss aus der echten offiziellen Datei berechnet werden, nie geraten.
+
+**Stand:** `index.json` ist leer. `steam.json` ist unvollständig (`"status": "incomplete"`): `download_url` und `sha256` fehlen, weil
+`codeberg.org` aus der Build-Umgebung nicht erreichbar war. Sie werden eingetragen, sobald jemand mit Zugriff die Release-Datei von GodotSteam lädt
+(`sha256sum`), danach kommt `steam.json` in den Index. Ob die Binärdateien in Godot-Noa 4.9-dev laden, ist **nicht geprüft** (PC-Test).

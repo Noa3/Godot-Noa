@@ -61,6 +61,10 @@ protected:
 public:
 	static String get_packages_dir() { return "res://packages"; }
 
+	static bool is_valid_name(const String &p_name);
+	static bool is_valid_ref(const String &p_ref);
+	static bool is_allowed_git_source(const String &p_url);
+
 	// Entries: name, display_name, version, source ("git", "folder" or "addon"), path, url, ref, installed.
 	static Array list_installed();
 	static Dictionary add_from_git(const String &p_url, const String &p_ref = String());

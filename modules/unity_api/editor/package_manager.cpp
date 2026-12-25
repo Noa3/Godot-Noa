@@ -131,21 +131,130 @@ Error PackageManager::_run_git(const Vector<String> &p_args, String *r_output) {
 	return exit_code == 0 ? OK : FAILED;
 }
 
+// Package names become folder names below res://packages and res://addons: letters, digits, dot,
+// underscore and dash only, no leading dot or dash, so they can never leave those folders.
+bool PackageManager::is_valid_name(const String &p_name) {
+	if (p_name.is_empty() || p_name.length() > 64 || p_name.begins_with(".") || p_name.begins_with("-") || p_name.contains("..")) {
+		return false;
+	}
+	for (int i = 0; i < p_name.length(); i++) {
+		const char32_t c = p_name[i];
+		const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+		if (!ok) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Only https, ssh (also the scp-like git@host:path form) and existing local folders are accepted as Git sources.
+// Everything else (http, git://, ext::, file transports with options, a leading dash that git would read as an option) is refused.
+bool PackageManager::is_allowed_git_source(const String &p_url) {
+	const String url = p_url.strip_edges();
+	if (url.is_empty() || url.begins_with("-") || url.contains("::") || url.contains(" ") || url.contains("\n") || url.contains("\t")) {
+		return false;
+	}
+	if (url.begins_with("https://") || url.begins_with("ssh://")) {
+		return url.find("/", url.find("://") + 3) > 0;
+	}
+	if (url.is_absolute_path() && !url.begins_with("res://") && !url.begins_with("user://")) {
+		return DirAccess::dir_exists_absolute(url);
+	}
+	// scp-like address: user@host:path
+	const int at = url.find("@");
+	const int colon = url.find(":");
+	return at > 0 && colon > at + 1 && colon < url.length() - 1 && !url.contains("//");
+}
+
+// A branch or tag name: no leading dash, no characters that git or a shell could read specially.
+bool PackageManager::is_valid_ref(const String &p_ref) {
+	if (p_ref.is_empty()) {
+		return true;
+	}
+	if (p_ref.length() > 100 || p_ref.begins_with("-") || p_ref.contains("..")) {
+		return false;
+	}
+	for (int i = 0; i < p_ref.length(); i++) {
+		const char32_t c = p_ref[i];
+		const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' || c == '/';
+		if (!ok) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool _is_commit_id(const String &p_rev) {
+	if (p_rev.length() < 7 || p_rev.length() > 64) {
+		return false;
+	}
+	for (int i = 0; i < p_rev.length(); i++) {
+		const char32_t c = p_rev[i];
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Removes symbolic links below a folder, so that a package cannot pull in files from outside of itself.
+static void _strip_links(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	da->list_dir_begin();
+	String n = da->get_next();
+	Vector<String> links, dirs;
+	while (!n.is_empty()) {
+		if (n != "." && n != "..") {
+			if (da->is_link(n)) {
+				links.push_back(n);
+			} else if (da->current_is_dir()) {
+				dirs.push_back(n);
+			}
+		}
+		n = da->get_next();
+	}
+	da->list_dir_end();
+	for (const String &l : links) {
+		DirAccess::remove_absolute(p_dir.path_join(l));
+	}
+	for (const String &d : dirs) {
+		_strip_links(p_dir.path_join(d));
+	}
+}
+
 String PackageManager::_name_from_url(const String &p_url) {
 	String name = p_url.trim_suffix("/").trim_suffix(".git");
 	name = name.get_file();
 	if (name.contains(":")) {
 		name = name.get_slice(":", name.get_slice_count(":") - 1).get_file();
 	}
-	return name.validate_filename();
+	return is_valid_name(name) ? name : String();
 }
 
 // Clones into a temporary folder and removes the .git folder. r_dir is the folder with the files.
 Dictionary PackageManager::_clone(const String &p_url, const String &p_ref, const String &p_rev, String &r_dir, String &r_rev) {
 	const String tmp = _temp_dir();
 	r_dir = tmp.path_join("repo");
+	if (!is_allowed_git_source(p_url)) {
+		return _result(ERR_INVALID_PARAMETER, "This address is not allowed. Use https://, ssh:// or git@host:path, or a local folder.");
+	}
+	if (!is_valid_ref(p_ref)) {
+		return _result(ERR_INVALID_PARAMETER, "Invalid branch or tag name.");
+	}
+	if (!p_rev.is_empty() && !_is_commit_id(p_rev)) {
+		return _result(ERR_INVALID_PARAMETER, "Invalid commit id in packages.json.");
+	}
+	// Never ask for credentials on a terminal the editor cannot show.
+	OS::get_singleton()->set_environment("GIT_TERMINAL_PROMPT", "0");
 	Vector<String> args;
+	// No transport helpers (ext::), no templates (and so no hooks), no submodules: only the files of the repository.
+	args.push_back("-c");
+	args.push_back("protocol.ext.allow=never");
 	args.push_back("clone");
+	args.push_back("--template=");
 	if (p_rev.is_empty()) {
 		args.push_back("--depth");
 		args.push_back("1");
@@ -154,6 +263,7 @@ Dictionary PackageManager::_clone(const String &p_url, const String &p_ref, cons
 			args.push_back(p_ref);
 		}
 	}
+	args.push_back("--");
 	args.push_back(p_url);
 	args.push_back(r_dir);
 	String output;
@@ -166,12 +276,15 @@ Dictionary PackageManager::_clone(const String &p_url, const String &p_ref, cons
 		co.push_back("-C");
 		co.push_back(r_dir);
 		co.push_back("checkout");
+		co.push_back("--detach");
 		co.push_back(p_rev);
+		co.push_back("--");
 		err = _run_git(co, &output);
 		if (err != OK) {
 			return _result(err, "git checkout failed: " + output);
 		}
 	}
+	_strip_links(r_dir);
 	Vector<String> rp;
 	rp.push_back("-C");
 	rp.push_back(r_dir);
@@ -196,8 +309,13 @@ Dictionary PackageManager::_install_dir(const String &p_source_dir, const String
 			name = p_name_hint;
 		}
 	}
-	name = name.validate_filename();
-	ERR_FAIL_COND_V(name.is_empty(), _result(ERR_INVALID_DATA, "Could not find a name for the package."));
+	if (!is_valid_name(name)) {
+		// The package's own name is not usable as a folder name: fall back to the hint.
+		name = p_name_hint;
+	}
+	if (!is_valid_name(name)) {
+		return _result(ERR_INVALID_DATA, "The package name is empty or contains characters that are not allowed (letters, digits, . _ - only).");
+	}
 
 	const String target = get_packages_dir().path_join(name);
 	DirAccess::make_dir_recursive_absolute(ProjectSettings::get_singleton()->globalize_path(get_packages_dir()));
@@ -223,7 +341,9 @@ Dictionary PackageManager::_install_dir(const String &p_source_dir, const String
 }
 
 Dictionary PackageManager::add_from_git(const String &p_url, const String &p_ref) {
-	ERR_FAIL_COND_V(p_url.strip_edges().is_empty(), _result(ERR_INVALID_PARAMETER, "No Git address given."));
+	if (p_url.strip_edges().is_empty()) {
+		return _result(ERR_INVALID_PARAMETER, "No Git address given.");
+	}
 	String dir, rev;
 	Dictionary res = _clone(p_url.strip_edges(), p_ref, String(), dir, rev);
 	if (int(res["error"]) != OK) {
@@ -241,7 +361,9 @@ Dictionary PackageManager::add_from_git(const String &p_url, const String &p_ref
 
 Dictionary PackageManager::add_from_folder(const String &p_folder) {
 	const String folder = ProjectSettings::get_singleton()->globalize_path(p_folder);
-	ERR_FAIL_COND_V(!DirAccess::dir_exists_absolute(folder), _result(ERR_FILE_NOT_FOUND, "Folder not found: " + p_folder));
+	if (!DirAccess::dir_exists_absolute(folder)) {
+		return _result(ERR_FILE_NOT_FOUND, "Folder not found: " + p_folder);
+	}
 	Dictionary entry;
 	entry["source"] = "folder";
 	entry["path"] = folder;
@@ -249,6 +371,9 @@ Dictionary PackageManager::add_from_folder(const String &p_folder) {
 }
 
 Dictionary PackageManager::update(const String &p_name) {
+	if (!is_valid_name(p_name)) {
+		return _result(ERR_INVALID_PARAMETER, "Invalid package name.");
+	}
 	Dictionary manifest = _read_manifest();
 	Dictionary deps = manifest["dependencies"];
 	if (!deps.has(p_name)) {
@@ -275,7 +400,9 @@ Dictionary PackageManager::update(const String &p_name) {
 }
 
 Dictionary PackageManager::remove(const String &p_name) {
-	ERR_FAIL_COND_V(p_name.is_empty() || p_name.contains("/") || p_name.contains(".."), _result(ERR_INVALID_PARAMETER, "Invalid package name."));
+	if (!is_valid_name(p_name)) {
+		return _result(ERR_INVALID_PARAMETER, "Invalid package name.");
+	}
 	const String listed_dir = get_packages_dir().path_join(p_name);
 	const String addon_dir = String("res://addons").path_join(p_name);
 	Dictionary manifest = _read_manifest();
@@ -308,6 +435,10 @@ Dictionary PackageManager::restore() {
 	String failures;
 	for (const KeyValue<Variant, Variant> &kv : deps) {
 		const String name = kv.key;
+		if (!is_valid_name(name)) {
+			failures += "Skipped an entry with an invalid name.\n";
+			continue;
+		}
 		if (DirAccess::dir_exists_absolute(ProjectSettings::get_singleton()->globalize_path(get_packages_dir().path_join(name)))) {
 			continue;
 		}
@@ -343,6 +474,9 @@ Array PackageManager::list_installed() {
 	HashSet<String> seen;
 	for (const KeyValue<Variant, Variant> &kv : deps) {
 		const String name = kv.key;
+		if (!is_valid_name(name)) {
+			continue;
+		}
 		Dictionary entry = kv.value;
 		const String dir = get_packages_dir().path_join(name);
 		const bool installed = DirAccess::dir_exists_absolute(ProjectSettings::get_singleton()->globalize_path(dir));
@@ -390,6 +524,8 @@ void PackageManager::_bind_methods() {
 	ClassDB::bind_static_method("PackageManager", D_METHOD("update", "name"), &PackageManager::update);
 	ClassDB::bind_static_method("PackageManager", D_METHOD("remove", "name"), &PackageManager::remove);
 	ClassDB::bind_static_method("PackageManager", D_METHOD("restore"), &PackageManager::restore);
+	ClassDB::bind_static_method("PackageManager", D_METHOD("is_valid_name", "name"), &PackageManager::is_valid_name);
+	ClassDB::bind_static_method("PackageManager", D_METHOD("is_allowed_git_source", "url"), &PackageManager::is_allowed_git_source);
 }
 
 #endif // TOOLS_ENABLED

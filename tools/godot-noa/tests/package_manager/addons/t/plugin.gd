@@ -41,6 +41,33 @@ func _enter_tree():
 	r = PackageManager.add_from_git("/nonexistent/repo")
 	print("bad git: ", r)
 	ok = ok and r.error != 0
+	# Hostile input.
+	for bad in ["--upload-pack=touch /tmp/pm_pwned", "-x", "ext::sh -c touch% /tmp/pm_pwned", "http://example.com/a.git", "file:///etc", "git://example.com/a.git", "https://", "a b", ""]:
+		r = PackageManager.add_from_git(bad)
+		print("hostile url ", bad, " -> ", r.error)
+		ok = ok and r.error != 0
+	r = PackageManager.add_from_git(repo, "--output=/tmp/pm_pwned")
+	ok = ok and r.error != 0
+	for bad_name in ["../escape", "..", "-rf", ".hidden", "a/b", "a b", "x;y", ""]:
+		ok = ok and not PackageManager.is_valid_name(bad_name)
+	ok = ok and PackageManager.is_valid_name("good-name_1.2")
+	ok = ok and not FileAccess.file_exists("/tmp/pm_pwned")
+	# A repository whose package.json names a folder outside packages/, and that holds a symlink.
+	var evil := base.path_join("evil_repo")
+	DirAccess.make_dir_recursive_absolute(evil)
+	OS.execute("sh", ["-c", "cd '%s' && git init -q . && git config user.email a@b.c && git config user.name t && printf '{\"name\":\"../../escaped\",\"version\":\"1\"}' > package.json && ln -s /etc/passwd link.txt && git add -A && git commit -qm e" % evil])
+	r = PackageManager.add_from_git(evil)
+	print("evil name: ", r)
+	ok = ok and r.error == 0 and r.name == "evil_repo"
+	ok = ok and not FileAccess.file_exists("res://packages/evil_repo/link.txt")
+	ok = ok and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://escaped"))
+	# A packages.json from an untrusted project with a hostile entry name.
+	var f := FileAccess.open("res://packages.json", FileAccess.WRITE)
+	f.store_string('{"dependencies": {"../../escaped": {"source": "git", "url": "https://example.invalid/x.git"}}}')
+	f.close()
+	r = PackageManager.restore()
+	ok = ok and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://escaped"))
+	ok = ok and PackageManager.remove("../../escaped").error != 0
 	OS.execute("rm", ["-rf", base])
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	get_tree().quit()

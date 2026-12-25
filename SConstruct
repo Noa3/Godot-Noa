@@ -621,8 +621,6 @@ if not env["deprecated"]:
 if env["precision"] == "double":
     env.Append(CPPDEFINES=["REAL_T_IS_DOUBLE"])
 
-if not env["raytracing"]:
-    env.Append(CPPDEFINES=["RAYTRACING_DISABLED"])
 
 if env["use_streamline"]:
     if env["platform"] == "windows":
@@ -718,6 +716,10 @@ if env["build_profile"] != "":
     except FileNotFoundError:
         print_error(f'Feature build profile not found at: "{env["build_profile"]}"')
         Exit(255)
+
+# Must come after the build profile is applied, which can turn raytracing off.
+if not env["raytracing"]:
+    env.Append(CPPDEFINES=["RAYTRACING_DISABLED"])
 
 # 'dev_mode' and 'production' are aliases to set default options if they haven't been
 # set manually by the user.

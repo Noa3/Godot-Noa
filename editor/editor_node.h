@@ -148,6 +148,9 @@ public:
 	enum UnityMenuOptions {
 		UNITY_NEW_NODE,
 		UNITY_INSTANTIATE_SCENE,
+		UNITY_TOGGLE_EDITOR_HIDDEN,
+		UNITY_ISOLATE_SELECTION,
+		UNITY_SHOW_ALL_HIDDEN,
 		UNITY_ADD_SCRIPT,
 		UNITY_WINDOW_2D,
 		UNITY_WINDOW_3D,
@@ -768,6 +771,7 @@ private:
 	void _build_settings_menu(bool p_dark_mode);
 	void _build_help_menu(bool p_dark_mode);
 	void _build_unity_menus();
+	void _editor_hidden_changed();
 	void _unity_menu_option(int p_option);
 	void _focus_main_screen(const String &p_name);
 

@@ -31,12 +31,13 @@ copies and substantial portions.
 Without prior written permission of the Licensor, the Noa Additions MUST NOT be:
 
 1. used to train, pre-train, fine-tune, distil or otherwise improve a machine
-   learning model, in particular a large language model (LLM) or code model;
-2. included in, or used to create, a dataset, corpus, benchmark or index meant
-   for such training or improvement;
-3. scraped, crawled or bulk-copied by automated systems for these purposes;
-4. reproduced, reworded or redistributed by an AI system as its own output,
-   other than as in section 4.
+   learning model, in particular a large language model (LLM) or other AI;
+2. included in, or used to create, a dataset, corpus or index meant for such
+   training;
+3. scraped or crawled for the purpose of collecting training data.
+
+Copying, studying, evaluating and reusing the Noa Additions by humans is not
+restricted by this section.
 
 Machine-readable opt-out: the Licensor reserves all rights regarding text and
 data mining (e.g. under Art. 4 of EU Directive 2019/790 and §44b UrhG) for the

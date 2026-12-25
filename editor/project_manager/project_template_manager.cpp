@@ -116,7 +116,7 @@ bool ProjectTemplateManager::_is_safe_path(const String &p_path) {
 }
 
 bool ProjectTemplateManager::_is_online_allowed() const {
-	return EditorSettings::get_singleton() && int(EDITOR_GET("network/connection/network_mode")) == EditorSettings::NETWORK_ONLINE;
+	return force_online || (EditorSettings::get_singleton() && int(EDITOR_GET("network/connection/network_mode")) == EditorSettings::NETWORK_ONLINE);
 }
 
 bool ProjectTemplateManager::_parse_index(const Variant &p_data, Vector<Template> &r_templates, String &r_error) const {

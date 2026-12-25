@@ -65,6 +65,7 @@
 #include "editor/docks/import_dock.h"
 #include "editor/docks/inspector_dock.h"
 #include "editor/docks/scene_tree_dock.h"
+#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
@@ -450,6 +451,10 @@ void EditorNode::shortcut_input(const Ref<InputEvent> &p_event) {
 			_open_command_palette();
 		} else if (ED_IS_SHORTCUT("editor/toggle_last_opened_bottom_panel", p_event)) {
 			bottom_panel->toggle_last_opened_bottom_panel();
+		} else if (ED_IS_SHORTCUT("editor/toggle_selected_nodes_editor_hidden", p_event)) {
+			EditorHiddenNodes::get_singleton()->toggle_hidden(editor_selection->get_top_selected_node_list());
+		} else if (ED_IS_SHORTCUT("editor/isolate_selected_nodes", p_event)) {
+			EditorHiddenNodes::get_singleton()->isolate(editor_selection->get_top_selected_node_list());
 		} else if (ED_IS_SHORTCUT("editor/toggle_selected_nodes_visibility", p_event)) {
 			EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 			undo_redo->create_action(TTR("Toggle Selected Node(s) Visibility"));
@@ -4940,7 +4945,7 @@ void EditorNode::_set_current_scene_nocheck(int p_idx, bool p_ignore_state) {
 		EditorUndoRedoManager::get_singleton()->clear_history(editor_data.get_scene_history_id(p_idx), false);
 	}
 	resource_count.clear();
-	SceneTreeDock::get_singleton()->get_tree_editor()->update_tree();
+	SceneTreeDock::get_singleton()->get_tree_editor()->clear_cache();
 
 	_update_title();
 
@@ -8452,6 +8457,10 @@ void EditorNode::_build_unity_menus() {
 	gameobject_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
 	gameobject_menu->add_item(TTRC("Create Node..."), UNITY_NEW_NODE);
 	gameobject_menu->add_item(TTRC("Instantiate Child Scene..."), UNITY_INSTANTIATE_SCENE);
+	gameobject_menu->add_separator();
+	gameobject_menu->add_shortcut(ED_GET_SHORTCUT("editor/toggle_selected_nodes_editor_hidden"), UNITY_TOGGLE_EDITOR_HIDDEN);
+	gameobject_menu->add_shortcut(ED_GET_SHORTCUT("editor/isolate_selected_nodes"), UNITY_ISOLATE_SELECTION);
+	gameobject_menu->add_item(TTRC("Show All Hidden Nodes"), UNITY_SHOW_ALL_HIDDEN);
 	_add_to_main_menu(TTRC("GameObject"), gameobject_menu);
 
 	// Component: attach scripts to the selected node.
@@ -8471,6 +8480,10 @@ void EditorNode::_build_unity_menus() {
 	_add_to_main_menu(TTRC("Window"), window_menu);
 }
 
+void EditorNode::_editor_hidden_changed() {
+	SceneTreeDock::get_singleton()->get_tree_editor()->clear_cache();
+}
+
 void EditorNode::_focus_main_screen(const String &p_name) {
 	EditorDock *dock = editor_main_screen->get_dock_by_name(p_name);
 	if (dock) {
@@ -8485,6 +8498,15 @@ void EditorNode::_unity_menu_option(int p_option) {
 		} break;
 		case UNITY_INSTANTIATE_SCENE: {
 			SceneTreeDock::get_singleton()->request_instantiate_scene();
+		} break;
+		case UNITY_TOGGLE_EDITOR_HIDDEN: {
+			EditorHiddenNodes::get_singleton()->toggle_hidden(editor_selection->get_top_selected_node_list());
+		} break;
+		case UNITY_ISOLATE_SELECTION: {
+			EditorHiddenNodes::get_singleton()->isolate(editor_selection->get_top_selected_node_list());
+		} break;
+		case UNITY_SHOW_ALL_HIDDEN: {
+			EditorHiddenNodes::get_singleton()->show_all();
 		} break;
 		case UNITY_ADD_SCRIPT: {
 			SceneTreeDock::get_singleton()->attach_script_to_selected(false);
@@ -8794,6 +8816,9 @@ EditorNode::EditorNode() {
 	ED_SHORTCUT("editor/group_selected_nodes", TTRC("Group Selected Node(s)"), KeyModifierMask::CMD_OR_CTRL | Key::G);
 	ED_SHORTCUT("editor/ungroup_selected_nodes", TTRC("Ungroup Selected Node(s)"), KeyModifierMask::CMD_OR_CTRL | KeyModifierMask::SHIFT | Key::G);
 	ED_SHORTCUT("editor/toggle_selected_nodes_visibility", TTRC("Toggle Selected Node(s) Visibility"), Key::H);
+	// Editor-only hiding (Unity's Scene Visibility). Bound to H and Shift+H by the Unity shortcut preset.
+	ED_SHORTCUT("editor/toggle_selected_nodes_editor_hidden", TTRC("Hide/Show Selected Node(s) in Editor"), Key::NONE);
+	ED_SHORTCUT("editor/isolate_selected_nodes", TTRC("Isolate Selected Node(s) in Editor"), Key::NONE);
 
 	FileAccess::set_backup_save(EDITOR_GET("filesystem/on_save/safe_save_on_backup_then_rename"));
 
@@ -10092,6 +10117,11 @@ EditorNode::EditorNode() {
 	}
 
 	UnityShortcutPreset::apply();
+
+	// Editor-only hiding of nodes (H / Shift+H).
+	EditorHiddenNodes *hidden_nodes = memnew(EditorHiddenNodes);
+	add_child(hidden_nodes);
+	hidden_nodes->connect("hidden_changed", callable_mp(this, &EditorNode::_editor_hidden_changed));
 
 	_update_layouts_menu();
 }

@@ -2270,6 +2270,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		OS::get_singleton()->_verbose_stdout = GLOBAL_GET("debug/settings/stdout/verbose_stdout");
 	}
 
+	// Paths of .gdextension files that must not be loaded or exported. Managed from Project Settings > GDExtension.
+	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::PACKED_STRING_ARRAY, "gdextension/disabled_extensions"), PackedStringArray());
+
 	register_early_core_singletons();
 	initialize_modules(MODULE_INITIALIZATION_LEVEL_CORE);
 	register_core_extensions(); // core extensions must be registered after globals setup and before display

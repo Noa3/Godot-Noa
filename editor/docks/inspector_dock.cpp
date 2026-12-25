@@ -36,6 +36,7 @@
 #include "editor/debugger/editor_debugger_inspector.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/docks/scene_tree_dock.h"
 #include "editor/editor_main_screen.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -48,6 +49,33 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/check_box.h"
+
+void InspectorDock::_active_toggled(bool p_pressed) {
+	// Unity-style "active" checkbox: toggles the visibility of the edited node.
+	if (!current || !current->is_class("Node")) {
+		return;
+	}
+	bool valid = false;
+	current->get("visible", &valid);
+	if (!valid) {
+		return;
+	}
+	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+	ur->create_action(p_pressed ? TTR("Activate") : TTR("Deactivate"));
+	ur->add_do_property(current, "visible", p_pressed);
+	ur->add_undo_property(current, "visible", !p_pressed);
+	ur->commit_action();
+}
+
+void InspectorDock::_add_component_option(int p_id) {
+	// Unity-style "Add Component": in Godot a component is a script or a child node.
+	if (p_id == 0) {
+		SceneTreeDock::get_singleton()->attach_script_to_selected(false);
+	} else {
+		SceneTreeDock::get_singleton()->request_new_node();
+	}
+}
 
 void InspectorDock::_prepare_menu() {
 	PopupMenu *menu = object_menu->get_popup();
@@ -584,6 +612,19 @@ void InspectorDock::update(Object *p_object) {
 	const bool is_node = is_object && p_object->is_class("Node");
 
 	object_menu->set_disabled(!is_object || is_text_file);
+	{
+		bool has_visible = false;
+		if (is_node) {
+			bool valid = false;
+			const Variant v = p_object->get("visible", &valid);
+			has_visible = valid && v.get_type() == Variant::BOOL;
+			if (has_visible) {
+				active_check->set_pressed_no_signal(v);
+			}
+		}
+		active_check->set_visible(has_visible);
+		add_component_button->set_visible(is_node);
+	}
 	search->set_editable(is_object && !is_text_file);
 	resource_save_button->set_disabled(!is_resource || is_text_file);
 	resource_save_button->set_visible(is_resource || is_text_file);
@@ -788,6 +829,12 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	object_selector = memnew(EditorObjectSelector(EditorNode::get_singleton()->get_editor_selection_history()));
 	object_selector->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	object_selector->set_theme_type_variation("FlatMenuButton");
+	active_check = memnew(CheckBox);
+	active_check->set_tooltip_text(TTRC("Active: show or hide the selected node."));
+	active_check->set_visible(false);
+	active_check->connect("toggled", callable_mp(this, &InspectorDock::_active_toggled));
+	general_options_hb->add_child(active_check);
+
 	general_options_hb->add_child(object_selector);
 
 	resource_save_button = memnew(Button);
@@ -896,6 +943,15 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	inspector = EditorInspector::create_default_inspector(search);
 	mc->add_child(inspector);
 	inspector->connect("resource_selected", callable_mp(this, &InspectorDock::_resource_selected));
+
+	add_component_button = memnew(MenuButton);
+	add_component_button->set_text(TTRC("Add Component"));
+	add_component_button->set_flat(false);
+	add_component_button->set_visible(false);
+	add_component_button->get_popup()->add_item(TTRC("Script..."), 0);
+	add_component_button->get_popup()->add_item(TTRC("Child Node..."), 1);
+	add_component_button->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &InspectorDock::_add_component_option));
+	main_vb->add_child(add_component_button);
 
 	FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &InspectorDock::_files_moved));
 

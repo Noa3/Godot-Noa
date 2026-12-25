@@ -42,6 +42,7 @@
 #include "editor/gui/editor_bottom_panel.h"
 #include "editor/gui/editor_quick_open_dialog.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/run/game_view_plugin.h"
 #include "editor/run/editor_run_native.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
@@ -97,6 +98,7 @@ void EditorRunBar::_notification(int p_what) {
 			_update_play_buttons();
 			profiler_autostart_indicator->set_button_icon(get_editor_theme_icon(SNAME("ProfilerAutostartWarning")));
 			pause_button->set_button_icon(get_editor_theme_icon(SNAME("Pause")));
+			step_button->set_button_icon(get_editor_theme_icon(SNAME("DebugNext")));
 			stop_button->set_button_icon(get_editor_theme_icon(SNAME("Stop")));
 
 			if (is_movie_maker_enabled()) {
@@ -114,6 +116,20 @@ void EditorRunBar::_notification(int p_what) {
 			write_movie_button->set_button_icon(get_editor_theme_icon(SNAME("MainMovieWrite")));
 
 		} break;
+	}
+}
+
+void EditorRunBar::_pause_toggled(bool p_pressed) {
+	step_button->set_disabled(!p_pressed);
+}
+
+void EditorRunBar::_step_pressed() {
+	ScriptEditorDebugger *dbg = EditorDebuggerNode::get_singleton()->get_current_debugger();
+	if (dbg && dbg->is_breaked()) {
+		// Stopped in the script debugger (error or breakpoint): step one line.
+		EditorDebuggerNode::get_singleton()->debug_next();
+	} else if (GameView::get_singleton()) {
+		GameView::get_singleton()->step_frame(); // Advance exactly one frame.
 	}
 }
 
@@ -638,6 +654,17 @@ EditorRunBar::EditorRunBar() {
 	ED_SHORTCUT("editor/pause_running_project", TTRC("Pause Running Project"), Key::F7);
 	ED_SHORTCUT_OVERRIDE("editor/pause_running_project", "macos", KeyModifierMask::META | KeyModifierMask::CTRL | Key::Y);
 	pause_button->set_shortcut(ED_GET_SHORTCUT("editor/pause_running_project"));
+	pause_button->connect("toggled", callable_mp(this, &EditorRunBar::_pause_toggled));
+
+	// Unity-style Step button: advance execution while paused.
+	step_button = memnew(Button);
+	main_hbox->add_child(step_button);
+	step_button->set_theme_type_variation("RunBarButton");
+	step_button->set_tooltip_text(TTRC("Step the paused project's execution."));
+	step_button->set_disabled(true);
+	ED_SHORTCUT("editor/step_running_project", TTRC("Step Running Project"), KeyModifierMask::SHIFT | Key::F7);
+	step_button->set_shortcut(ED_GET_SHORTCUT("editor/step_running_project"));
+	step_button->connect(SceneStringName(pressed), callable_mp(this, &EditorRunBar::_step_pressed));
 
 	stop_button = memnew(Button);
 	main_hbox->add_child(stop_button);

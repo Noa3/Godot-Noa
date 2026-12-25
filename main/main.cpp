@@ -127,6 +127,7 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/progress_dialog.h"
+#include "editor/project_manager/project_compat_check.h"
 #include "editor/project_manager/project_manager.h"
 #include "editor/register_editor_types.h"
 #include "editor/settings/editor_settings.h"
@@ -287,6 +288,8 @@ static bool dump_extension_api = false;
 static bool include_docs_in_extension_api_dump = false;
 static bool validate_extension_api = false;
 static String validate_extension_api_file;
+static bool check_project_compat = false;
+static String check_project_compat_path;
 #endif
 bool profile_gpu = false;
 
@@ -654,6 +657,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--export-pack <preset> <path>", "Export the project data only using the given preset and output path. The <path> extension determines whether it will be in PCK or ZIP format.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--export-patch <preset> <path>", "Export pack with changed files only. See --export-pack description for other considerations.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--patches <paths>", "List of patches to use with --export-patch. The list is comma-separated.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--detect-build-profile <path>", "Scan the project for used engine classes and features, write the result as an engine build profile to <path> and exit. Use the profile with the `build_profile` SCons option to compile slim export templates (see tools/godot-noa/build_slim_template.py).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--install-android-build-template", "Install the Android build template. Used in conjunction with --export-release or --export-debug.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifndef DISABLE_DEPRECATED
 	// Commands are long; split the description to a second line.
@@ -675,6 +679,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--dump-extension-api-with-docs", "Generate JSON dump of the Godot API like the previous option, but including documentation.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--validate-extension-api <path>", "Validate an extension API file dumped (with one of the two previous options) from a previous version of the engine to ensure API compatibility.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("", "If incompatibilities or errors are detected, the exit code will be non-zero.\n");
+	print_help_option("--check-project-compat <path>", "Check an existing project folder for problems when opening it with this version (GDExtensions, missing classes, version). Does not modify the project. If errors are found, the exit code will be non-zero.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark", "Benchmark the run time and print it to console.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark-file <path>", "Benchmark the run time and save it to a given file in JSON format. The path should be absolute.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #endif // TOOLS_ENABLED
@@ -1647,13 +1652,29 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				OS::get_singleton()->print("Missing file to load argument after --validate-extension-api, aborting.");
 				goto error;
 			}
+		} else if (arg == "--check-project-compat") {
+			editor = true;
+			cmdline_tool = true;
+			check_project_compat = true;
+			// Same hack as for --validate-extension-api.
+			main_args.push_back(arg);
+
+			if (N) {
+				check_project_compat_path = N->get();
+
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing project path after --check-project-compat, aborting.");
+				goto error;
+			}
 		} else if (arg == "--import") {
 			editor = true;
 			cmdline_tool = true;
 			wait_for_import = true;
 			quit_after = 1;
 		} else if (arg == "--export-release" || arg == "--export-debug" ||
-				arg == "--export-pack" || arg == "--export-patch") { // Export project
+				arg == "--export-pack" || arg == "--export-patch" ||
+				arg == "--detect-build-profile") { // Export project (Godot-Noa: or detect a build profile).
 			// Actually handling is done in start().
 			editor = true;
 			cmdline_tool = true;
@@ -2269,6 +2290,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	if (!OS::get_singleton()->_verbose_stdout) { // Not manually overridden.
 		OS::get_singleton()->_verbose_stdout = GLOBAL_GET("debug/settings/stdout/verbose_stdout");
 	}
+
+	// Paths of .gdextension files that must not be loaded or exported. Managed from Project Settings > GDExtension.
+	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::PACKED_STRING_ARRAY, "gdextension/disabled_extensions"), PackedStringArray());
 
 	register_early_core_singletons();
 	initialize_modules(MODULE_INITIALIZATION_LEVEL_CORE);
@@ -4081,6 +4105,7 @@ int Main::start() {
 	bool doc_tool_implicit_cwd = false;
 	BitField<DocTools::GenerateFlags> gen_flags = {};
 	String _export_preset;
+	String detect_build_profile_path; // Godot-Noa
 	Vector<String> patches;
 	bool export_debug = false;
 	bool export_pack_only = false;
@@ -4189,6 +4214,10 @@ int Main::start() {
 				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE, "Please provide a valid project path when exporting, aborting.");
 				editor = true; //needs editor
 				_export_preset = E->next()->get();
+			} else if (E->get() == "--detect-build-profile") {
+				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE, "Please provide a valid project path when detecting a build profile, aborting.");
+				editor = true;
+				detect_build_profile_path = E->next()->get();
 			} else if (E->get() == "--export-debug") {
 				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE, "Please provide a valid project path when exporting, aborting.");
 				editor = true; //needs editor
@@ -4356,6 +4385,18 @@ int Main::start() {
 			Engine::get_singleton()->set_editor_hint(true); // "extension_api.json" should always contains editor singletons.
 			bool valid = GDExtensionAPIDump::validate_extension_json_file(validate_extension_api_file) == OK;
 			return valid ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+
+		if (check_project_compat) {
+			String project_path = check_project_compat_path;
+			if (project_path.is_relative_path()) {
+				project_path = DirAccess::create(DirAccess::ACCESS_FILESYSTEM)->get_current_dir().path_join(project_path);
+			}
+			project_path = project_path.simplify_path();
+			const ProjectCompatCheck::Result compat_result = ProjectCompatCheck::check(project_path);
+			print_line(vformat("Project: %s", project_path));
+			print_line(compat_result.to_text());
+			return compat_result.has_errors() ? EXIT_FAILURE : EXIT_SUCCESS;
 		}
 	}
 
@@ -4666,6 +4707,10 @@ int Main::start() {
 			editor_node = memnew(EditorNode);
 			sml->get_root()->add_child(editor_node);
 
+			if (!detect_build_profile_path.is_empty()) {
+				editor_node->detect_build_profile_and_exit(detect_build_profile_path);
+				game_path = ""; // Do not load anything.
+			}
 			if (!_export_preset.is_empty()) {
 				editor_node->export_preset(_export_preset, positional_arg, export_debug, export_pack_only, install_android_build_template, export_patch, patches);
 				game_path = ""; // Do not load anything.
@@ -5331,6 +5376,11 @@ void Main::cleanup(bool p_force) {
 	OS::get_singleton()->_local_clipboard = "";
 
 	ResourceLoader::clear_translation_remaps();
+
+	if (rendering_server) {
+		// exit_languages_threads below can hang if rendering runs on WTP, has a frame in progress, and is posting tasks
+		RenderingServer::get_singleton()->sync();
+	}
 
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 

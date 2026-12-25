@@ -357,6 +357,8 @@ public:
 
 	void _focus_node();
 
+	void request_new_node() { _tool_selected(TOOL_NEW); }
+	void request_instantiate_scene() { _tool_selected(TOOL_INSTANTIATE); }
 	void add_root_node(Node *p_node);
 	void set_edited_scene(Node *p_scene);
 	void instantiate(const String &p_file);

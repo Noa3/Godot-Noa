@@ -738,7 +738,9 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 			sample_count = 1;
 			max_bounces = MIN(max_bounces, 1);
 		}
-		if (get_effective_denoiser(p_environment) == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION) {
+		// Both denoisers read the guide buffers that this flag makes the trace write.
+		const RSE::PathtracingDenoiser denoiser = get_effective_denoiser(p_environment);
+		if (denoiser == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION || denoiser == RSE::PT_DENOISER_BUILTIN) {
 			flags |= RT_FLAG_DLSS_RR_ENABLED;
 		}
 	}

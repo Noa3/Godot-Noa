@@ -43,6 +43,7 @@ namespace UnityEngine
                 if (!Late)
                 {
                     Time.InternalBeginFrame((float)delta);
+                    Input.InternalTick((float)delta);
                     foreach (var p in pendingAdds) if (Tree.CurrentScene != null) Tree.CurrentScene.AddChild(p);
                     pendingAdds.RemoveAll(p => p.GetParent() != null);
                     for (int i = delayed.Count - 1; i >= 0; i--)

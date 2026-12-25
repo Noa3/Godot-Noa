@@ -88,8 +88,23 @@ namespace UnityEngine
         {
             if (typeof(T) == typeof(Transform)) return transform as T;
             foreach (var c in components) if (c is T t) return t;
-            return null;
+            return CreateBuiltin(typeof(T)) as T;
         }
+
+        // Wraps the matching Godot node for built-in Unity components on first access.
+        Component CreateBuiltin(Type t)
+        {
+            Component c = null;
+            if (typeof(Rigidbody).IsAssignableFrom(t) && node is Godot.RigidBody3D) c = new Rigidbody();
+            else if (typeof(Camera).IsAssignableFrom(t) && (node is Godot.Camera3D || HasChild<Godot.Camera3D>())) c = new Camera();
+            else if (typeof(Collider).IsAssignableFrom(t) && HasChild<Godot.CollisionShape3D>()) c = new Collider();
+            if (c == null) return null;
+            c.Attach(this);
+            components.Add(c);
+            return c;
+        }
+        bool HasChild<N>() where N : Godot.Node { foreach (var ch in node.GetChildren()) if (ch is N) return true; return false; }
+        internal T AddBuiltin<T>() where T : Component, new() { var c = new T(); c.Attach(this); components.Add(c); return c; }
         public bool TryGetComponent<T>(out T component) where T : class { component = GetComponent<T>(); return component != null; }
         public T GetComponentInChildren<T>() where T : class
         {

@@ -74,6 +74,8 @@ public:
 	LoadStatus reload_extension(const String &p_path);
 	LoadStatus unload_extension(const String &p_path);
 	bool is_extension_loaded(const String &p_path) const;
+	static PackedStringArray get_disabled_extensions();
+	static bool is_extension_disabled(const String &p_path);
 	Vector<String> get_loaded_extensions() const;
 	Ref<GDExtension> get_extension(const String &p_path);
 

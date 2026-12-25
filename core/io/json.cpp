@@ -149,7 +149,7 @@ void JSON::_stringify(String &r_result, const Variant &p_var, const String &p_in
 			return;
 		}
 		case Variant::DICTIONARY: {
-			Dictionary d = p_var;
+			const Dictionary d = p_var;
 			if (p_markers.has(d.id())) {
 				r_result += "\"{...}\"";
 				ERR_FAIL_MSG("Converting circular structure to JSON.");

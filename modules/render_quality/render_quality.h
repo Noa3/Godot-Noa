@@ -77,7 +77,9 @@ public:
 		bool ssr_half_size = true;
 		int sss_quality = 1; // RSE::SubSurfaceScatteringQuality
 		int sdfgi_ray_count = 1; // RSE::EnvironmentSDFGIRayCount
-		int sdfgi_frames_to_converge = 0; // RSE::EnvironmentSDFGIFramesToConverge
+		// The same for every level: when this changes, the engine throws SDFGI away and builds it again, which
+		// must not happen when switching between levels while the game runs.
+		int sdfgi_frames_to_converge = 1; // RSE::EnvironmentSDFGIFramesToConverge (10 frames)
 		int volumetric_fog_size = 64;
 		int volumetric_fog_depth = 64;
 

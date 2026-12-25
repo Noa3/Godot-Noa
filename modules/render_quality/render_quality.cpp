@@ -135,7 +135,6 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.ssr_half_size = false;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_HIGH;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_64;
-			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_10_FRAMES;
 			p.volumetric_fog_size = 96;
 			p.volumetric_fog_depth = 96;
 		} break;

@@ -207,6 +207,35 @@ func _churn_step() -> void:
 		_churn_add_us += Time.get_ticks_usec() - t2
 
 
+# Compile time of scripts (parse, analyze, compile): n generated scripts of ~400 lines, loaded one by one
+# and then (second pass, fresh copies) with the threaded loader.
+func _setup_load_scripts() -> void:
+	DirAccess.make_dir_recursive_absolute("user://bench_scripts")
+	var count := int(max(1, n))
+	var lines := 0
+	for pass_index in 2:
+		for i in count:
+			var src := "class_name Gen%d_%d\nextends Node2D\n\nsignal done(a: int)\n@export var speed: float = 3.0\n@export var hp: int = 10\nvar items: Array[int] = []\nvar cache := {}\n\n" % [pass_index, i]
+			for f in 30:
+				src += "func fn%d(a: int, b: float) -> float:\n\tvar r := 0.0\n\tfor j in range(a):\n\t\tr += sin(b * j) * speed\n\t\tif r > 100.0:\n\t\t\titems.append(j)\n\t\t\temit_signal(\"done\", j)\n\tcache[a] = r\n\tmatch a:\n\t\t0: return r\n\t\t1: return r * 2.0\n\t\t_: return r + float(hp)\n\n" % f
+			var file := FileAccess.open("user://bench_scripts/g%d_%d.gd" % [pass_index, i], FileAccess.WRITE)
+			file.store_string(src)
+			lines += src.count("\n")
+	var t := Time.get_ticks_usec()
+	for i in count:
+		ResourceLoader.load("user://bench_scripts/g0_%d.gd" % i, "", ResourceLoader.CACHE_MODE_IGNORE)
+	var serial := (Time.get_ticks_usec() - t) / 1000.0
+	t = Time.get_ticks_usec()
+	for i in count:
+		ResourceLoader.load_threaded_request("user://bench_scripts/g1_%d.gd" % i)
+	for i in count:
+		ResourceLoader.load_threaded_get("user://bench_scripts/g1_%d.gd" % i)
+	var threaded := (Time.get_ticks_usec() - t) / 1000.0
+	_extra = {"scripts": count, "lines_each": lines / (2.0 * count), "serial_ms": serial, "serial_ms_each": serial / count, "threaded_ms": threaded}
+	frames = 1
+	warmup = 0
+
+
 # Tear down a big scene: free one parent holding n processing nodes (scene change, level unload).
 func _setup_teardown() -> void:
 	_teardown(false)

@@ -33,6 +33,7 @@ FULL = {
     "teardown_grouped": (20000, 1),
     "signals_groups": (5000, 300),
     "load_scene": (20000, 1),
+    "load_scripts": (100, 1),
 }
 QUICK = {k: (max(1, v[0] // 10), max(1, v[1] // 3) if v[1] > 1 else 1) for k, v in FULL.items()}
 

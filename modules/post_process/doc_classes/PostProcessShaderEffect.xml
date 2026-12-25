@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessShaderEffect" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A post-processing effect you build yourself as a shader, usually as a graph in the visual shader editor.
+	</brief_description>
+	<description>
+		Add a [PostProcessShaderEffect] to a [PostProcessProfile] to run your own effect. The [member material] holds a spatial shader that is drawn as one full-screen triangle over the 3D view. A new effect made in the editor already contains a visual shader with this setup: the vertex part puts the triangle over the whole screen, and the fragment part reads the screen colour and writes it to [b]Albedo[/b]. Build your effect between those two nodes.
+		In the graph you can read the screen colour, the depth ([VisualShaderNodeLinearSceneDepth], [VisualShaderNodeWorldPositionFromDepth]) and the normals ([VisualShaderNodeScreenNormalWorldSpace]) with the usual nodes.
+		A float parameter named [code]intensity[/code] receives the blended intensity of the volumes. The template connects it to [b]Alpha[/b], so the effect fades in and out at the edge of a [PostProcessVolume3D]. Other shader parameters are blended between overlapping volumes by their weight: numbers, colors and vectors are mixed, everything else switches at half.
+		Shader effects are drawn before tone mapping, in linear colour, and work with every renderer. Several effects in one profile are drawn one after the other.
+		[b]Note:[/b] Each camera that shows shader effects uses one of the render layers 21 to 24 for them, so at most four cameras can show shader effects at the same time. Avoid these layers in your own cull masks.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_template_shader" qualifiers="static">
+			<return type="Shader" />
+			<description>
+				Returns a new visual shader with the full-screen setup and a "screen colour to albedo" graph, ready to be extended. Returns [code]null[/code] if the build has no visual shader module.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="material" type="ShaderMaterial" setter="set_material" getter="get_material">
+			The material with the effect's shader and parameters.
+		</member>
+	</members>
+</class>

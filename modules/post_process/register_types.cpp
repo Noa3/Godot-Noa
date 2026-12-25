@@ -34,6 +34,7 @@
 #include "post_process_compositor.h"
 #include "post_process_overrides.h"
 #include "post_process_profile.h"
+#include "post_process_shader_effect.h"
 #include "post_process_volume.h"
 
 #include "core/config/engine.h"
@@ -41,9 +42,19 @@
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/plugins/editor_plugin.h"
+#include "editor/post_process_editor_plugin.h"
+#endif
+
 static PostProcess *post_process = nullptr;
 
 void initialize_post_process_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		EditorPlugins::add_by_type<PostProcessEditorPlugin>();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
@@ -52,6 +63,7 @@ void initialize_post_process_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(PostProcessVignette);
 	GDREGISTER_CLASS(PostProcessChromaticAberration);
 	GDREGISTER_CLASS(PostProcessFilmGrain);
+	GDREGISTER_CLASS(PostProcessShaderEffect);
 	GDREGISTER_CLASS(PostProcessProfile);
 	GDREGISTER_CLASS(PostProcessVolume3D);
 	GDREGISTER_CLASS(PostProcess);

@@ -34,22 +34,36 @@ Modul. Was den Renderer-Ablauf ändert (zum Beispiel ein neues Gebuffer), gehör
    Priorität, Gewicht), `PostProcessProfile` mit `PostProcessVignette`, `PostProcessChromaticAberration`
    und `PostProcessFilmGrain`. Ein Compute-Durchlauf als `CompositorEffect` nach den transparenten Objekten,
    vor dem Tonemapping. Singleton `PostProcess` zum An- und Ausschalten (Optionsmenü des Spiels).
-2. **Eigene Effekte visuell bauen**: neue Shader-Art `post_process` (Compute, nach dem Muster der
-   Partikel-Shader), neuer Modus im VisualShader-Editor mit Knoten für Bildfarbe, Tiefe, Normalen und
-   Bildschirm-UV. Ein `PostProcessShaderOverride` hängt so einen Graph in ein Profil. Größter Brocken,
-   weil er `ShaderTypes`, den Shader-Compiler und die RD-Materialspeicher berührt.
-3. **Partikel Richtung VFX Graph**: Lücken im Partikel-Graph schließen (Turbulenz und Rauschfelder,
+2. **Editor-Vorschau und Gizmo** (Stufe 2a, erledigt): Schalter „Post-Processing“ in der Werkzeugleiste der
+   3D-Ansicht (an oder aus, wird pro Projekt gemerkt). Die Volumes der bearbeiteten Szene wirken dann in den
+   3D-Ansichten des Editors, nicht nur im Spiel. `PostProcessVolume3D` zeigt ihre Box, den Auslaufbereich der
+   Überblendung und Griffe zum Ändern der Größe.
+3. **Eigene Effekte visuell bauen** (Stufe 2b, erledigt): `PostProcessShaderEffect` im Profil. Der Effekt ist ein
+   normaler Spatial-Shader (VisualShader oder Text), der als ein Vollbild-Quad über die 3D-Ansicht gezeichnet
+   wird. Ein neuer Effekt im Editor enthält schon einen VisualShader mit dem Vollbild-Aufbau (Vertex: Matrizen
+   auf Einheit, Fragment: Bildfarbe nach Albedo, Alpha aus dem Parameter `intensity`). Der Nutzer baut seinen Effekt
+   zwischen „Screen“-Textur und „Albedo“. Tiefe, Normalen und Weltposition aus der Tiefe gibt es mit den vorhandenen
+   Knoten. Die Parameter werden zwischen Volumes nach Gewicht gemischt.
+   Warum so und nicht als neue Shader-Art: Es braucht keine Änderung an Compiler, Renderer oder Shader-Modus, hält
+   Upstream-Merges einfach, läuft in allen drei Renderern und der Editor-Graph ist der vorhandene. Preis: der Effekt
+   läuft im Transparent-Durchgang (linear, vor dem Tonemapping) statt als Compute-Durchlauf, und jede Kamera mit
+   Shader-Effekten belegt eine der Render-Ebenen 21 bis 24 (höchstens vier Kameras gleichzeitig). Eine eigene
+   Shader-Art `post_process` (Compute, Zugriff auf Zwischenpuffer, Effekte nach dem Tonemapping) bleibt für später,
+   wenn sich zeigt, dass das gebraucht wird.
+4. **Partikel Richtung VFX Graph**: Lücken im Partikel-Graph schließen (Turbulenz und Rauschfelder,
    Kollision, Trails, Kräfte-Knoten, Vorlagen für Feuer, Rauch, Funken).
-4. **Vorlagen und Qualitätsstufen**: Profile wie „Kino“, „Retro“, „Traum“ als herunterladbare Vorlagen;
+5. **Vorlagen und Qualitätsstufen**: Profile wie „Kino“, „Retro“, „Traum“ als herunterladbare Vorlagen;
    `RenderQuality` schaltet teure Effekte auf niedriger Stufe ab; Vorschau im Editor-Viewport.
 
 Die visuelle Programmiersprache ist ein eigener Thread.
 
-## Stufe 1: so benutzt man es
+## So benutzt man es
 
 1. Eine `PostProcessVolume3D` in die Szene legen, `profile` auf „Neues PostProcessProfile“ setzen.
 2. In `overrides` die gewünschten Effekte hinzufügen (jeder Effekt hat `active` und `intensity`).
-3. Für einen Bereich statt der ganzen Szene `global` ausschalten, `size` und `blend_distance` setzen.
+3. Eigener Effekt: in `overrides` ein `PostProcessShaderEffect` hinzufügen. Sein `material` zeigt einen VisualShader
+   mit Vollbild-Aufbau; im Shader-Editor Knoten zwischen „Screen“ und „Albedo“ einfügen.
+4. Für einen Bereich statt der ganzen Szene `global` ausschalten, `size` und `blend_distance` setzen.
    Die Kamera blendet am Rand über `blend_distance` weich ein. Überlappen Volumes, gewinnt die höhere `priority`.
 
 ```gdscript
@@ -67,8 +81,8 @@ Spieler-Option: `PostProcess.enabled = false`. Für das ganze Projekt: Projektei
 
 ## Grenzen von Stufe 1 (ehrlich)
 
-- Nur Forward+ und Mobile. Mit dem Compatibility-Renderer gibt es eine Warnung und keine Wirkung.
-- Wirkt im laufenden Spiel, noch nicht im Editor-Viewport (kein Gizmo für die Box, keine Vorschau).
+- Die eingebauten Effekte brauchen Forward+ oder Mobile. Shader-Effekte laufen auch im Compatibility-Renderer.
+- Vorschau im Editor nur in den 3D-Ansichten (nicht im 2D-Tab, nicht in Material-Vorschauen).
 - Die Effekte laufen vor dem Tonemapping (linear, HDR). Das passt für diese drei Effekte; Filmkorn nach dem
   Tonemapping ist für Stufe 2 vorgemerkt.
 - Zusätzlich zu `Environment`-Effekten (Glow, DoF, Farbkorrektur) gibt es hier bewusst keine Dopplungen.

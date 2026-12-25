@@ -33,6 +33,7 @@
 #include "../post_process.h"
 #include "../post_process_overrides.h"
 #include "../post_process_profile.h"
+#include "../post_process_shader_effect.h"
 #include "../post_process_volume.h"
 
 #include "scene/main/scene_tree.h"
@@ -127,6 +128,22 @@ TEST_CASE("[SceneTree][PostProcess] higher priority wins where volumes overlap")
 
 	memdelete(low);
 	memdelete(high);
+}
+
+TEST_CASE("[PostProcessProfile] blend_values mixes numbers and colors and steps for the rest") {
+	CHECK(float(PostProcessProfile::blend_values(1.0f, 3.0f, 0.25f)) == doctest::Approx(1.5f));
+	CHECK(Color(PostProcessProfile::blend_values(Color(0, 0, 0), Color(1, 1, 1), 0.5f)).is_equal_approx(Color(0.5f, 0.5f, 0.5f)));
+	CHECK(Vector3(PostProcessProfile::blend_values(Vector3(0, 0, 0), Vector3(2, 4, 6), 0.5f)).is_equal_approx(Vector3(1, 2, 3)));
+	CHECK(String(PostProcessProfile::blend_values(String("a"), String("b"), 0.4f)) == "a");
+	CHECK(String(PostProcessProfile::blend_values(String("a"), String("b"), 0.5f)) == "b");
+	CHECK(int(PostProcessProfile::blend_values(1.0f, 2, 0.9f)) == 2); // Different types: no mixing.
+}
+
+TEST_CASE("[PostProcessProfile] shader effects are not part of the neutral profile") {
+	Ref<PostProcessProfile> profile;
+	profile.instantiate();
+	profile->reset_to_neutral();
+	CHECK(profile->get_override("PostProcessShaderEffect").is_null());
 }
 
 } // namespace TestPostProcess

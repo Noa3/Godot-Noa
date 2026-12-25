@@ -1928,6 +1928,7 @@ static Ref<Script> _get_category_script(const PropertyInfo &p_info) {
 }
 
 void EditorInspectorCategory::_bind_methods() {
+	ADD_SIGNAL(MethodInfo("folded_changed", PropertyInfo(Variant::BOOL, "folded")));
 	ADD_SIGNAL(MethodInfo("unfavorite_all"));
 }
 
@@ -1992,6 +1993,17 @@ void EditorInspectorCategory::_notification(int p_what) {
 
 			int hs = theme_cache.horizontal_separation;
 			int icon_size = theme_cache.class_icon_size;
+
+			if (!is_favorite) {
+				Ref<Texture2D> arrow = folded ? theme_cache.icon_arrow_collapsed : theme_cache.icon_arrow;
+				if (arrow.is_valid()) {
+					Point2 arrow_pos = Point2(sb->get_content_margin(SIDE_LEFT) + hs, (get_size().height - arrow->get_height()) / 2).round();
+					if (is_layout_rtl()) {
+						arrow_pos.x = get_size().width - arrow_pos.x - arrow->get_width();
+					}
+					draw_texture(arrow, arrow_pos, theme_cache.font_color);
+				}
+			}
 
 			int w = font->get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
 			if (icon.is_valid()) {
@@ -2214,8 +2226,23 @@ void EditorInspectorCategory::_theme_changed() {
 	_update_icon();
 }
 
+void EditorInspectorCategory::set_folded(bool p_folded) {
+	if (folded == p_folded) {
+		return;
+	}
+	folded = p_folded;
+	queue_redraw();
+}
+
 void EditorInspectorCategory::gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventMouseButton> &mb = p_event;
+	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::LEFT && !is_favorite) {
+		// Unity-style foldout: clicking the header collapses the block.
+		set_folded(!folded);
+		emit_signal(SNAME("folded_changed"), folded);
+		accept_event();
+		return;
+	}
 	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::RIGHT) {
 		_popup_context_menu(get_screen_position() + mb->get_position());
 	}
@@ -4118,6 +4145,8 @@ void EditorInspector::initialize_category_theme(EditorInspectorCategory::ThemeCa
 	p_cache.icon_favorites = p_control->get_editor_theme_icon(SNAME("Favorites"));
 	p_cache.icon_unfavorite = p_control->get_editor_theme_icon(SNAME("Unfavorite"));
 	p_cache.icon_help = p_control->get_editor_theme_icon(SNAME("Help"));
+	p_cache.icon_arrow = p_control->get_theme_icon(SNAME("arrow"), SNAME("Tree"));
+	p_cache.icon_arrow_collapsed = p_control->get_theme_icon(SNAME("arrow_collapsed"), SNAME("Tree"));
 
 	p_cache.background = p_control->get_theme_stylebox(SNAME("bg"), SNAME("EditorInspectorCategory"));
 
@@ -4665,6 +4694,7 @@ void EditorInspector::update_tree() {
 			category->set_property_info(p);
 			category->set_color_level(category_color_level);
 			main_vbox->add_child(category);
+			category->connect("folded_changed", callable_mp(this, &EditorInspector::_category_folded).bind(category));
 			category_vbox = nullptr; // Reset.
 
 			// Set the category info.
@@ -5423,8 +5453,47 @@ void EditorInspector::update_tree() {
 	}
 	use_folding = old_use_folding_state;
 
+	_apply_category_folds();
+
 	// The minimum size of the properties could have changed.
 	update_minimum_size();
+}
+
+void EditorInspector::_category_folded(bool p_folded, EditorInspectorCategory *p_category) {
+	if (p_folded) {
+		folded_categories.insert(p_category->label);
+	} else {
+		folded_categories.erase(p_category->label);
+	}
+	_apply_category_folds();
+	update_minimum_size();
+}
+
+void EditorInspector::_apply_category_folds() {
+	// Collapses everything between a folded category and the next one (Unity-style component blocks).
+	bool section_folded = false;
+	for (int i = 0; i < main_vbox->get_child_count(); i++) {
+		Control *c = Object::cast_to<Control>(main_vbox->get_child(i));
+		if (!c) {
+			continue;
+		}
+		EditorInspectorCategory *category = Object::cast_to<EditorInspectorCategory>(c);
+		if (category) {
+			// While searching, show everything.
+			section_folded = (!search_box || search_box->get_text().is_empty()) && !category->is_favorite && folded_categories.has(category->label);
+			category->set_folded(section_folded);
+			continue;
+		}
+		if (section_folded) {
+			if (!c->has_meta(SNAME("_fold_prev_visible"))) {
+				c->set_meta(SNAME("_fold_prev_visible"), c->is_visible());
+			}
+			c->hide();
+		} else if (c->has_meta(SNAME("_fold_prev_visible"))) {
+			c->set_visible(c->get_meta(SNAME("_fold_prev_visible")));
+			c->remove_meta(SNAME("_fold_prev_visible"));
+		}
+	}
 }
 
 void EditorInspector::update_property(const String &p_prop) {

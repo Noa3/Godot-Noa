@@ -28,3 +28,12 @@ profile last opened in the editor for that.
 Add a SCons option (default on), then a `BUILD_OPTION_*` entry in `editor/settings/editor_build_profile.cpp`
 (identifier = SCons option name) and register the project setting that turns it on in `build_option_settings`.
 It is then dropped automatically when the project does not enable it.
+
+## Checking new modules and features (everyone adding code, please run this)
+
+    python3 tools/godot-noa/check_slim_build.py --editor bin/godot.linuxbsd.editor.x86_64
+
+Builds a template from the profile of an empty project (everything optional disabled) and lists compile
+and link errors. If you add a module or feature, it must be switchable (SCons option or
+`module_<name>_enabled`, with `#ifdef` guards at every use outside the module) so that this check passes.
+Typical failure: core/scene/editor code that references a disabled module's classes without a guard.

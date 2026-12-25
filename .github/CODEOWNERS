@@ -168,9 +168,6 @@
 /modules/basis_universal/                     @godotengine/asset-pipeline
 /modules/basis_universal/**/*.py              @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/basis_universal/**/SCsub             @godotengine/asset-pipeline @godotengine/buildsystem
-/modules/bb_mesh/                             @Noa3
-/modules/bb_mesh/**/*.py                      @Noa3 @godotengine/buildsystem
-/modules/bb_mesh/**/SCsub                      @Noa3 @godotengine/buildsystem
 /modules/bcdec/                               @godotengine/asset-pipeline
 /modules/bcdec/**/*.py                        @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/bcdec/**/SCsub                       @godotengine/asset-pipeline @godotengine/buildsystem
@@ -527,5 +524,12 @@
 /thirdparty/                                  @godotengine/buildsystem
 /thirdparty/jolt_physics/                     @godotengine/buildsystem @godotengine/jolt-physics
 
-# Godot-Noa fork
-/docs/godot-noa/                              @Noa3
+# Godot-Noa (fork-only paths; Noa3 as fallback owner)
+
+/modules/unity_import/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/bb_mesh/                             @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/rust_support/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/timeline/                            @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/unity_compat/                                @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/tools/godot-noa/                             @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/docs/godot-noa/                              @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor

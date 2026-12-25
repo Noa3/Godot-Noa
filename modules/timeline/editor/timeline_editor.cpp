@@ -328,7 +328,14 @@ public:
 				if (track->get_track_type() == TimelineTrack::TRACK_ANIMATION && clip->get_animation().is_valid()) {
 					String clip_name = clip->get_animation()->get_name();
 					if (clip_name.is_empty()) {
-						clip_name = clip->get_animation()->get_path().get_file();
+						const String path = clip->get_animation()->get_path();
+						if (!path.is_empty() && !path.contains("::")) {
+							clip_name = path.get_file().get_basename();
+						} else if (track->get_target().get_name_count() > 0) {
+							clip_name = String(track->get_target().get_name(track->get_target().get_name_count() - 1));
+						} else {
+							clip_name = TTR("Animation");
+						}
 					}
 					draw_string(font, Vector2(r.position.x + 4 * EDSCALE, r.position.y + r.size.y * 0.7), clip_name, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 6 * EDSCALE, font_size, text_color);
 				}

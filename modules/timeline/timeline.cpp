@@ -144,7 +144,10 @@ void Timeline::seek(double p_time) {
 }
 
 double Timeline::get_time() const {
-	return player ? player->get_current_animation_position() : 0.0;
+	if (!player || player->get_current_animation().is_empty()) {
+		return 0.0;
+	}
+	return player->get_current_animation_position();
 }
 
 double Timeline::get_duration() const {

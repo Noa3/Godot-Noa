@@ -39,18 +39,43 @@
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/script/script_editor_base.h"
+#include "editor/script/script_editor_plugin.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
+#include "scene/gui/dialogs.h"
 #include "scene/gui/graph_edit.h"
 #include "scene/gui/graph_node.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
+#include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/popup_menu.h"
+#include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
+#include "scene/gui/text_edit.h"
+#include "scene/main/timer.h"
 
 namespace {
 constexpr int PORT_TYPE_EXEC = 0;
 constexpr int PORT_TYPE_DATA = 1;
+
+constexpr int ADD_CUSTOM = 1000;
+
+struct Snippet {
+	const char *label;
+	const char *code;
+};
+
+// Statements that can be added from the Add menu. Tabs mean one level of indentation.
+const Snippet SNIPPETS[] = {
+	{ "Print", "print(\"Hello\")" },
+	{ "Variable", "var new_variable := 0" },
+	{ "If", "if true:\n\tpass" },
+	{ "For Loop", "for i in range(10):\n\tpass" },
+	{ "Wait One Frame", "await get_tree().process_frame" },
+	{ "Return", "return" },
+};
 } // namespace
 
 Color GraphScriptView::_port_color(const String &p_type, bool p_exec) {
@@ -89,7 +114,8 @@ void GraphScriptView::_clear_graph() {
 	}
 	selected_line = -1;
 	selected_column = -1;
-	code_button->set_disabled(true);
+	selected_node = -1;
+	_update_buttons();
 }
 
 void GraphScriptView::_build_graph(int p_function) {
@@ -108,6 +134,7 @@ void GraphScriptView::_build_graph(int p_function) {
 		gn->set_name("n" + itos(node.id));
 		gn->set_title(node.title);
 		gn->set_tooltip_text(node.category + (node.detail.is_empty() || node.is_code_block ? String() : "\n" + node.detail));
+		gn->set_meta("gs_id", node.id);
 		gn->set_meta("gs_line", node.range.start_line);
 		gn->set_meta("gs_column", node.range.start_column);
 		gn->set_position_offset(node.position * EDSCALE + margin);
@@ -178,15 +205,55 @@ void GraphScriptView::_function_selected(int p_index) {
 	_build_graph(p_index);
 }
 
+const GraphScriptFunction *GraphScriptView::_get_current_function() const {
+	const int index = function_picker->get_selected();
+	if (index < 0 || index >= result.functions.size()) {
+		return nullptr;
+	}
+	return &result.functions[index];
+}
+
+const GraphScriptNode *GraphScriptView::_get_selected_node() const {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func || selected_node < 0) {
+		return nullptr;
+	}
+	const int index = func->find_node(selected_node);
+	return index >= 0 ? &func->nodes[index] : nullptr;
+}
+
+void GraphScriptView::_update_buttons() {
+	const GraphScriptNode *node = _get_selected_node();
+	const bool has_node = node && node->range.is_valid() && node->kind != GraphScriptNode::KIND_ENTRY;
+	edit_button->set_disabled(!has_node);
+	delete_button->set_disabled(!(has_node && node->kind == GraphScriptNode::KIND_STATEMENT));
+	code_button->set_disabled(!(node && node->range.is_valid()));
+	add_button->set_disabled(_get_current_function() == nullptr);
+
+	TextEdit *te = _find_text_edit();
+	undo_button->set_disabled(!te || !te->has_undo());
+	redo_button->set_disabled(!te || !te->has_redo());
+}
+
 void GraphScriptView::_node_selected(Node *p_node) {
 	if (!p_node || !p_node->has_meta("gs_line")) {
 		return;
 	}
+	selected_node = p_node->get_meta("gs_id");
 	selected_line = p_node->get_meta("gs_line");
 	selected_column = p_node->get_meta("gs_column");
-	code_button->set_disabled(selected_line < 1);
 	if (selected_line >= 1 && selected_line <= source_lines.size()) {
-		status_label->set_text(vformat(TTR("Line %d: %s"), selected_line, source_lines[selected_line - 1].strip_edges()));
+		_set_status(vformat(TTR("Line %d: %s"), selected_line, source_lines[selected_line - 1].strip_edges()), false);
+	}
+	_update_buttons();
+}
+
+void GraphScriptView::_node_deselected(Node *p_node) {
+	if (p_node && p_node->has_meta("gs_id") && int(p_node->get_meta("gs_id")) == selected_node) {
+		selected_node = -1;
+		selected_line = -1;
+		selected_column = -1;
+		_update_buttons();
 	}
 }
 
@@ -211,20 +278,340 @@ void GraphScriptView::_goto_line(int p_line, int p_column) {
 	}
 }
 
+void GraphScriptView::_set_status(const String &p_text, bool p_error) {
+	status_label->set_text(p_text);
+	if (p_error) {
+		status_label->add_theme_color_override(SceneStringName(font_color), Color(1.0, 0.55, 0.45));
+	} else {
+		status_label->remove_theme_color_override(SceneStringName(font_color));
+	}
+}
+
+void GraphScriptView::_fail(const String &p_message) {
+	_set_status(p_message, true);
+	EditorToaster::get_singleton()->popup_str(p_message, EditorToaster::SEVERITY_WARNING);
+}
+
+// Finding and following the script editor's text.
+
+TextEdit *GraphScriptView::_find_text_edit() const {
+	ScriptEditor *script_editor = ScriptEditor::get_singleton();
+	if (!script_editor || script_path.is_empty()) {
+		return nullptr;
+	}
+	const Array editors = script_editor->call("get_open_script_editors");
+	for (int i = 0; i < editors.size(); i++) {
+		ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(editors[i]);
+		if (!seb) {
+			continue;
+		}
+		Ref<Resource> res = seb->get_edited_resource();
+		if (res.is_valid() && res->get_path() == script_path) {
+			return Object::cast_to<TextEdit>(seb->get_base_editor());
+		}
+	}
+	return nullptr;
+}
+
+TextEdit *GraphScriptView::_ensure_text_edit() {
+	TextEdit *te = _find_text_edit();
+	if (te) {
+		return te;
+	}
+	Ref<Script> script = ResourceLoader::load(script_path);
+	if (script.is_valid() && ScriptEditor::get_singleton()) {
+		// Opens the script in the background tab, without taking the focus.
+		ScriptEditor::get_singleton()->edit(script, false);
+	}
+	te = _find_text_edit();
+	_attach_editor(te);
+	return te;
+}
+
+void GraphScriptView::_attach_editor(TextEdit *p_edit) {
+	const ObjectID new_id = p_edit ? p_edit->get_instance_id() : ObjectID();
+	if (new_id == attached_editor) {
+		return;
+	}
+	TextEdit *old_edit = ObjectDB::get_instance<TextEdit>(attached_editor);
+	if (old_edit && old_edit->is_connected("text_changed", callable_mp(this, &GraphScriptView::_text_changed))) {
+		old_edit->disconnect("text_changed", callable_mp(this, &GraphScriptView::_text_changed));
+	}
+	attached_editor = new_id;
+	if (p_edit) {
+		p_edit->connect("text_changed", callable_mp(this, &GraphScriptView::_text_changed));
+	}
+}
+
+void GraphScriptView::_text_changed() {
+	refresh_timer->start();
+	_update_buttons();
+}
+
+void GraphScriptView::_refresh_timeout() {
+	TextEdit *te = _find_text_edit();
+	if (!te || te->get_text() == source_text) {
+		return;
+	}
+	_reload();
+}
+
+// Editing. Every edit is planned, checked, then applied to the script editor's text.
+
+bool GraphScriptView::_prepare_edit(String &r_current) {
+	TextEdit *te = _ensure_text_edit();
+	if (!te) {
+		_fail(TTR("The script could not be opened in the script editor."));
+		return false;
+	}
+	r_current = te->get_text();
+	if (r_current != source_text) {
+		_reload();
+		_fail(TTR("The script changed. The graph was updated, please try again."));
+		return false;
+	}
+	return true;
+}
+
+bool GraphScriptView::_apply_change(const GraphScriptChange &p_change, const String &p_new_source, bool p_reload) {
+	TextEdit *te = _find_text_edit();
+	if (!te) {
+		_fail(TTR("The script could not be opened in the script editor."));
+		return false;
+	}
+	te->begin_complex_operation();
+	if (p_change.start_line != p_change.end_line || p_change.start_column != p_change.end_column) {
+		te->remove_text(p_change.start_line, p_change.start_column, p_change.end_line, p_change.end_column);
+	}
+	if (!p_change.text.is_empty()) {
+		te->insert_text(p_change.text, p_change.start_line, p_change.start_column);
+	}
+	te->end_complex_operation();
+
+	if (te->get_text() != p_new_source) {
+		// Should not happen. Take the edit back instead of leaving a wrong script.
+		te->undo();
+		_fail(TTR("The edit did not give the expected text and was undone."));
+		return false;
+	}
+	source_text = p_new_source;
+	if (p_reload) {
+		_reload();
+		_set_status(TTR("Changed the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), false);
+	}
+	return true;
+}
+
+void GraphScriptView::_connection_request(const StringName &p_from, int p_from_port, const StringName &p_to, int p_to_port) {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	String current;
+	if (!_prepare_edit(current)) {
+		return;
+	}
+	// Names are "n<id>". Look the function up again: _prepare_edit may have rebuilt the graph.
+	func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	const int from_id = String(p_from).substr(1).to_int();
+	const int to_id = String(p_to).substr(1).to_int();
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	if (!GraphScriptEdit::plan_connect(current, *func, from_id, p_from_port, to_id, p_to_port, change, error) || !GraphScriptEdit::check_change(current, change, new_source, error)) {
+		_fail(error);
+		return;
+	}
+	_apply_change(change, new_source);
+}
+
+void GraphScriptView::_disconnection_request(const StringName &p_from, int p_from_port, const StringName &p_to, int p_to_port) {
+	_fail(TTR("To change or remove a value, use Edit Code or connect another value to the input."));
+}
+
+void GraphScriptView::_delete_nodes_request(const Array &p_nodes) {
+	_delete_selected();
+}
+
+void GraphScriptView::_delete_selected() {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	// The statements that are selected, bottom first so that the lines above stay valid.
+	Vector<int> ids;
+	for (int i = 0; i < graph->get_child_count(); i++) {
+		GraphNode *gn = Object::cast_to<GraphNode>(graph->get_child(i));
+		if (gn && gn->is_selected() && gn->has_meta("gs_id")) {
+			const int index = func->find_node(gn->get_meta("gs_id"));
+			if (index >= 0 && func->nodes[index].kind == GraphScriptNode::KIND_STATEMENT && func->nodes[index].range.is_valid()) {
+				ids.push_back(func->nodes[index].id);
+			}
+		}
+	}
+	if (ids.is_empty()) {
+		_fail(TTR("Select a statement to delete. Values go away when the statement that uses them changes."));
+		return;
+	}
+	// Bottom statement first, so that the lines of the others stay valid.
+	for (int i = 0; i < ids.size(); i++) {
+		for (int j = i + 1; j < ids.size(); j++) {
+			if (func->nodes[func->find_node(ids[j])].range.start_line > func->nodes[func->find_node(ids[i])].range.start_line) {
+				SWAP(ids.write[i], ids.write[j]);
+			}
+		}
+	}
+
+	String current;
+	if (!_prepare_edit(current)) {
+		return;
+	}
+	// _prepare_edit leaves the graph unchanged when it succeeds, so func is still valid.
+	int deleted = 0;
+	for (int id : ids) {
+		GraphScriptChange change;
+		String new_source;
+		String error;
+		const GraphScriptNode &node = func->nodes[func->find_node(id)];
+		if (!GraphScriptEdit::delete_statement(current, node, change, new_source, error)) {
+			_fail(error);
+			break;
+		}
+		if (!_apply_change(change, new_source, false)) {
+			break;
+		}
+		current = new_source;
+		deleted++;
+	}
+	if (deleted > 0) {
+		_reload();
+		_set_status(TTR("Deleted from the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), false);
+	}
+}
+
+void GraphScriptView::_edit_code() {
+	const GraphScriptNode *node = _get_selected_node();
+	if (!node || !node->range.is_valid() || node->kind == GraphScriptNode::KIND_ENTRY) {
+		return;
+	}
+	dialog_mode = DIALOG_EDIT;
+	code_dialog->set_title(TTR("Edit Code"));
+	code_edit->set_text(GraphScriptReader::get_range_text(source_lines, node->range));
+	code_dialog->popup_centered(Size2(560, 260) * EDSCALE);
+	code_edit->grab_focus();
+}
+
+void GraphScriptView::_code_dialog_confirmed() {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	String current;
+	if (!_prepare_edit(current)) {
+		return;
+	}
+	func = _get_current_function();
+	const GraphScriptNode *node = _get_selected_node();
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	const String text = code_edit->get_text();
+
+	if (dialog_mode == DIALOG_EDIT) {
+		if (!node || !GraphScriptEdit::plan_replace(current, node->range, text, change, error)) {
+			_fail(error.is_empty() ? TTR("Select a node first.") : error);
+			return;
+		}
+	} else {
+		bool planned = false;
+		if (node && node->kind == GraphScriptNode::KIND_VALUE) {
+			_fail(TTR("Select a statement (or nothing, to add at the start of the function)."));
+			return;
+		}
+		if (node && node->kind == GraphScriptNode::KIND_STATEMENT) {
+			planned = GraphScriptEdit::plan_insert_after(current, *node, text, change, error);
+		} else {
+			// Nothing or the function's start selected: add at the top of the function body.
+			for (const GraphScriptNode &n : func->nodes) {
+				if (n.kind == GraphScriptNode::KIND_STATEMENT && n.range.is_valid()) {
+					planned = GraphScriptEdit::plan_insert_before(current, n, text, change, error);
+					break;
+				}
+			}
+		}
+		if (!planned) {
+			_fail(error.is_empty() ? TTR("There is no place to add code here.") : error);
+			return;
+		}
+	}
+	if (!GraphScriptEdit::check_change(current, change, new_source, error)) {
+		_fail(error);
+		return;
+	}
+	_apply_change(change, new_source);
+}
+
+void GraphScriptView::_add_menu_pressed(int p_id) {
+	if (p_id == ADD_CUSTOM) {
+		dialog_mode = DIALOG_INSERT;
+		code_dialog->set_title(TTR("Add Code"));
+		code_edit->set_text(String());
+		code_dialog->popup_centered(Size2(560, 260) * EDSCALE);
+		code_edit->grab_focus();
+		return;
+	}
+	if (p_id < 0 || p_id >= int(sizeof(SNIPPETS) / sizeof(SNIPPETS[0]))) {
+		return;
+	}
+	code_edit->set_text(String::utf8(SNIPPETS[p_id].code));
+	dialog_mode = DIALOG_INSERT;
+	_code_dialog_confirmed();
+}
+
+void GraphScriptView::_undo() {
+	TextEdit *te = _find_text_edit();
+	if (te) {
+		te->undo();
+		_reload();
+	}
+}
+
+void GraphScriptView::_redo() {
+	TextEdit *te = _find_text_edit();
+	if (te) {
+		te->redo();
+		_reload();
+	}
+}
+
 void GraphScriptView::_reload() {
 	if (script_path.is_empty()) {
 		return;
 	}
-	Error err = OK;
-	const String source = FileAccess::get_file_as_string(script_path, &err);
-	if (err != OK) {
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("Could not read %s."), script_path), EditorToaster::SEVERITY_ERROR);
-		return;
+	TextEdit *te = _find_text_edit();
+	_attach_editor(te);
+
+	String source;
+	if (te) {
+		// The open script editor is the truth, including text that is not saved yet.
+		source = te->get_text();
+	} else {
+		Error err = OK;
+		source = FileAccess::get_file_as_string(script_path, &err);
+		if (err != OK) {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("Could not read %s."), script_path), EditorToaster::SEVERITY_ERROR);
+			return;
+		}
+		source = source.replace("\r\n", "\n");
 	}
 
 	const String previous_function = function_picker->get_selected() >= 0 ? function_picker->get_item_text(function_picker->get_selected()) : String();
 
-	source_lines = source.replace("\r\n", "\n").split("\n", true);
+	source_text = source;
+	source_lines = source.split("\n", true);
 	GraphScriptReader::read(source, script_path, result);
 	path_label->set_text(script_path);
 	_fill_functions();
@@ -242,12 +629,13 @@ void GraphScriptView::_reload() {
 	_build_graph(result.functions.is_empty() ? -1 : select);
 
 	if (!result.errors.is_empty()) {
-		status_label->set_text(vformat(TTR("The script has errors, so the graph may be incomplete. First error at %s"), result.errors[0]));
+		_set_status(vformat(TTR("The script has errors, so the graph may be incomplete and editing is off until they are fixed. First error at %s"), result.errors[0]), true);
 	} else if (result.functions.is_empty()) {
-		status_label->set_text(TTR("This script has no functions."));
+		_set_status(TTR("This script has no functions."), false);
 	} else {
-		status_label->set_text(vformat(TTR("%d functions. Read-only view: editing the graph comes in a later stage. Select a node to see its line."), result.functions.size()));
+		_set_status(vformat(TTR("%d functions. Select a node to see its line. Edits go into the script text and can be undone in the script editor."), result.functions.size()), false);
 	}
+	_update_buttons();
 }
 
 void GraphScriptView::show_script(const String &p_path) {
@@ -261,6 +649,15 @@ void GraphScriptView::_notification(int p_what) {
 			if (code_button) {
 				code_button->set_button_icon(get_editor_theme_icon(SNAME("Script")));
 				reload_button->set_button_icon(get_editor_theme_icon(SNAME("Reload")));
+				undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
+				redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
+				delete_button->set_button_icon(get_editor_theme_icon(SNAME("Remove")));
+				add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
+				edit_button->set_button_icon(get_editor_theme_icon(SNAME("Edit")));
+				Ref<Font> font = get_theme_font(SNAME("source"), EditorStringName(EditorFonts));
+				if (font.is_valid()) {
+					code_edit->add_theme_font_override(SceneStringName(font), font);
+				}
 			}
 		} break;
 	}
@@ -285,7 +682,7 @@ GraphScriptView::GraphScriptView() {
 
 	reload_button = memnew(Button);
 	reload_button->set_text(TTR("Reload"));
-	reload_button->set_tooltip_text(TTR("Read the script file again"));
+	reload_button->set_tooltip_text(TTR("Read the script again"));
 	reload_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_reload));
 	toolbar->add_child(reload_button);
 
@@ -295,6 +692,48 @@ GraphScriptView::GraphScriptView() {
 	code_button->set_disabled(true);
 	code_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_show_in_code));
 	toolbar->add_child(code_button);
+
+	toolbar->add_child(memnew(VSeparator));
+
+	add_button = memnew(MenuButton);
+	add_button->set_text(TTR("Add"));
+	add_button->set_tooltip_text(TTR("Add a statement after the selected statement (or at the start of the function)"));
+	PopupMenu *add_popup = add_button->get_popup();
+	for (int i = 0; i < int(sizeof(SNIPPETS) / sizeof(SNIPPETS[0])); i++) {
+		add_popup->add_item(TTR(String::utf8(SNIPPETS[i].label)), i);
+	}
+	add_popup->add_separator();
+	add_popup->add_item(TTR("Custom Code..."), ADD_CUSTOM);
+	add_popup->connect("id_pressed", callable_mp(this, &GraphScriptView::_add_menu_pressed));
+	toolbar->add_child(add_button);
+
+	edit_button = memnew(Button);
+	edit_button->set_text(TTR("Edit Code"));
+	edit_button->set_tooltip_text(TTR("Change the code of the selected node"));
+	edit_button->set_disabled(true);
+	edit_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_edit_code));
+	toolbar->add_child(edit_button);
+
+	delete_button = memnew(Button);
+	delete_button->set_text(TTR("Delete"));
+	delete_button->set_tooltip_text(TTR("Delete the selected statements from the script"));
+	delete_button->set_disabled(true);
+	delete_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_delete_selected));
+	toolbar->add_child(delete_button);
+
+	undo_button = memnew(Button);
+	undo_button->set_text(TTR("Undo"));
+	undo_button->set_tooltip_text(TTR("Undo in the script editor"));
+	undo_button->set_disabled(true);
+	undo_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_undo));
+	toolbar->add_child(undo_button);
+
+	redo_button = memnew(Button);
+	redo_button->set_text(TTR("Redo"));
+	redo_button->set_tooltip_text(TTR("Redo in the script editor"));
+	redo_button->set_disabled(true);
+	redo_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_redo));
+	toolbar->add_child(redo_button);
 
 	HSplitContainer *split = memnew(HSplitContainer);
 	split->set_v_size_flags(SIZE_EXPAND_FILL);
@@ -310,9 +749,29 @@ GraphScriptView::GraphScriptView() {
 	graph->set_h_size_flags(SIZE_EXPAND_FILL);
 	graph->set_right_disconnects(false);
 	graph->connect("node_selected", callable_mp(this, &GraphScriptView::_node_selected));
+	graph->connect("node_deselected", callable_mp(this, &GraphScriptView::_node_deselected));
+	graph->connect("connection_request", callable_mp(this, &GraphScriptView::_connection_request));
+	graph->connect("disconnection_request", callable_mp(this, &GraphScriptView::_disconnection_request));
+	graph->connect("delete_nodes_request", callable_mp(this, &GraphScriptView::_delete_nodes_request));
 	split->add_child(graph);
 
 	status_label = memnew(Label);
 	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	add_child(status_label);
+
+	code_dialog = memnew(ConfirmationDialog);
+	code_dialog->set_ok_button_text(TTR("Apply"));
+	code_dialog->connect("confirmed", callable_mp(this, &GraphScriptView::_code_dialog_confirmed));
+	add_child(code_dialog);
+
+	code_edit = memnew(TextEdit);
+	code_edit->set_custom_minimum_size(Size2(520, 200) * EDSCALE);
+	code_edit->set_tooltip_text(TTR("The text goes into the script as it is. Use tabs for indentation inside blocks."));
+	code_dialog->add_child(code_edit);
+
+	refresh_timer = memnew(Timer);
+	refresh_timer->set_one_shot(true);
+	refresh_timer->set_wait_time(0.5);
+	refresh_timer->connect("timeout", callable_mp(this, &GraphScriptView::_refresh_timeout));
+	add_child(refresh_timer);
 }

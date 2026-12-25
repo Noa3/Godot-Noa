@@ -90,13 +90,23 @@ public:
 
 	// Node helpers.
 
-	static GraphScriptRange range_of(const GP::Node *p_node) {
+	// The parser's ranges of blocks run one column past the last character (they include
+	// the line break) and the last function can end at column 1 of the next line.
+	// Normalize so that the end always points just behind the last real character.
+	GraphScriptRange range_of(const GP::Node *p_node) const {
 		GraphScriptRange r;
-		if (p_node && p_node->start_line > 0) {
+		if (p_node && p_node->start_line > 0 && p_node->end_line >= p_node->start_line) {
 			r.start_line = p_node->start_line;
 			r.start_column = p_node->start_column;
 			r.end_line = p_node->end_line;
 			r.end_column = p_node->end_column;
+			if (r.end_column <= 1 && r.end_line > r.start_line) {
+				r.end_line--;
+				r.end_column = INT32_MAX;
+			}
+			if (r.end_line >= 1 && r.end_line <= lines.size()) {
+				r.end_column = MIN(r.end_column, lines[r.end_line - 1].length() + 1);
+			}
 		}
 		return r;
 	}
@@ -140,11 +150,12 @@ public:
 		return fn->nodes[p_node].inputs.size() - 1;
 	}
 
-	int add_output(int p_node, const String &p_name, const String &p_type = String(), bool p_exec = false) {
+	int add_output(int p_node, const String &p_name, const String &p_type = String(), bool p_exec = false, bool p_variable = false) {
 		GraphScriptPort port;
 		port.name = p_name;
 		port.type = p_type;
 		port.exec = p_exec;
+		port.is_variable = p_variable;
 		fn->nodes.write[p_node].outputs.push_back(port);
 		return fn->nodes[p_node].outputs.size() - 1;
 	}
@@ -166,6 +177,7 @@ public:
 	void feed(const GP::ExpressionNode *p_expr, int p_to_node, int p_to_port) {
 		if (p_expr) {
 			connect(read_expr(p_expr), p_to_node, p_to_port, false);
+			fn->nodes.write[p_to_node].inputs.write[p_to_port].range = range_of(p_expr);
 		}
 	}
 
@@ -608,7 +620,7 @@ public:
 				const int in = add_input(n, "value");
 				feed(var->initializer, n, in);
 				add_output(n, "Next", String(), true);
-				const int out = add_output(n, name, type_text(var->datatype_specifier));
+				const int out = add_output(n, name, type_text(var->datatype_specifier), false, true);
 				last_exec = PortRef{ n, 0 };
 				declare(var->identifier->name, PortRef{ n, out });
 			} break;
@@ -649,7 +661,7 @@ public:
 				feed(node->list, n, list);
 				const int body = add_output(n, "Loop Body", String(), true);
 				const int done = add_output(n, "Done", String(), true);
-				const int item = add_output(n, var_name, type_text(node->datatype_specifier));
+				const int item = add_output(n, var_name, type_text(node->datatype_specifier), false, true);
 				last_exec = PortRef{ n, body };
 				push_scope();
 				if (node->variable) {
@@ -750,7 +762,7 @@ public:
 			if (!param || !param->identifier) {
 				continue;
 			}
-			const int port = add_output(entry, String(param->identifier->name), type_text(param->datatype_specifier));
+			const int port = add_output(entry, String(param->identifier->name), type_text(param->datatype_specifier), false, true);
 			declare(param->identifier->name, PortRef{ entry, port });
 		}
 		last_exec = PortRef{ entry, 0 };

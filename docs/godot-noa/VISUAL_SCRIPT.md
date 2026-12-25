@@ -8,9 +8,29 @@ Im FileSystem-Dock (und im Reiter des Skript-Editors) gibt es per Rechtsklick au
 | Stufe | Inhalt | Stand |
 |---|---|---|
 | 1 | Skript als Graph lesen (nur ansehen), automatische Anordnung, Code-Blöcke, Sprung zur Zeile | **dieses PR** |
-| 2 | Im Graph bearbeiten: Knoten verschieben, verbinden, neu anlegen. Geschrieben wird nur der geänderte Bereich der `.gd`-Datei | geplant |
+| 2 | Im Graph bearbeiten: Code eines Knotens ändern, Anweisungen löschen und hinzufügen, Werte verbinden. Geschrieben wird nur der geänderte Bereich, mit Prüfung und Undo | **PR auf PR 55** |
 | 3 | Debugging: Haltepunkt und aktuelle Zeile im Graph hervorheben | geplant |
 | 4 | Zustandsgraph (State Machine) und Ereignis-Knoten wie bei Unity Visual Scripting | offen |
+
+## Bearbeiten (Stufe 2)
+
+Oben im Panel **Visual Script**:
+
+- **Edit Code**: öffnet den Text des gewählten Knotens (Wert, Anweisung oder ganzer Block) und ersetzt genau diesen Bereich.
+- **Add**: fügt eine Anweisung nach dem gewählten Knoten ein (ohne Auswahl: am Anfang der Funktion). Fertige Bausteine (Print, Variable, If, For, Warten, Return) oder **Custom Code...**. Tabs im Text sind Einrückebenen, sie werden in die Einrückung des Skripts umgesetzt (Tabs oder Leerzeichen).
+- **Delete** (auch Entf-Taste): entfernt die gewählten Anweisungen samt ihrer Zeilen. Ist es die einzige Anweisung eines Blocks, steht dort danach `pass`.
+- **Wert verbinden**: Ausgang eines Knotens auf den Eingang eines anderen ziehen. Im Code wird der Ausdruck des Eingangs durch den Namen der Variable oder den Text des Wertes ersetzt (bei Rechnungen in Klammern, damit sich die Rangfolge nicht ändert). Wer den Wert vorher lieferte, verschwindet mit dem Text.
+- **Undo / Redo**: gehen über den Skript-Editor (Strg+Z auch dort).
+
+**Sicherheit.** Der Graph schreibt nie die Datei. Jede Änderung wird als eine Textänderung geplant und vor dem Anwenden geprüft (`GraphScriptEdit::check_change`):
+
+1. Das Skript darf vorher keine Fehler haben, nachher auch keine (Parser). Die Typanalyse darf nicht schlechter werden (zum Beispiel ein Name, der an dieser Stelle nicht bekannt ist).
+2. Außerhalb des Bereichs bleibt alles Zeichen für Zeichen gleich. Jede andere Funktion und jedes andere Mitglied muss danach genau denselben Text haben, die Liste der Funktionen bleibt gleich.
+3. Besteht eine Prüfung nicht, passiert nichts. Eine Meldung nennt den Grund.
+
+Die geprüfte Änderung geht in den **Text des offenen Skript-Editors** (nicht in die Datei). Deshalb gelten dessen Undo und Redo, und ungespeicherter Text wird nie überschrieben: Der Graph liest den Editor-Text, auch den ungespeicherten, und baut sich neu auf, wenn man tippt. Ist das Skript noch nicht offen, wird es im Hintergrund geöffnet. Gespeichert wird erst mit Strg+S. Weicht der Text vom Stand des Graphen ab, wird der Graph erst aktualisiert und die Änderung abgelehnt, statt auf veraltetem Stand zu schreiben.
+
+**Noch nicht im Graph**: Reihenfolge der Anweisungen ändern (Ablaufdrähte ziehen), Werte trennen, Knoten verschieben mit gemerkter Position (`.layout`-Datei). Das geht weiterhin im Code.
 
 ## Warum diese Richtung
 
@@ -60,7 +80,7 @@ Jeder Knoten kennt den Bereich im Text (Zeile und Spalte von bis), aus dem er ge
 
 ## Wohin mit den Positionen
 
-Positionen gehören nicht in den Code. Vorschlag für Stufe 2: eine kleine Textdatei **neben dem Skript** (`player.gd.layout`), eine sortierte Zeile pro Knoten. Der Schlüssel ist die Stelle im Code (`_ready/2/1` = Funktion, 3. Anweisung, 2. Teil), nicht eine Zufallszahl. So gibt es bei Git-Merges kaum Konflikte, die Datei darf auch fehlen, und für Knoten ohne Eintrag gilt die **automatische Anordnung** (ist schon in Stufe 1 drin: Ablauf läuft links nach rechts, Werte sitzen links neben dem Knoten, der sie braucht).
+Positionen gehören nicht in den Code. Vorschlag für Stufe 3: eine kleine Textdatei **neben dem Skript** (`player.gd.layout`), eine sortierte Zeile pro Knoten. Der Schlüssel ist die Stelle im Code (`_ready/2/1` = Funktion, 3. Anweisung, 2. Teil), nicht eine Zufallszahl. So gibt es bei Git-Merges kaum Konflikte, die Datei darf auch fehlen, und für Knoten ohne Eintrag gilt die **automatische Anordnung** (ist schon in Stufe 1 drin: Ablauf läuft links nach rechts, Werte sitzen links neben dem Knoten, der sie braucht).
 
 ## Eigene Knoten für Nutzer
 
@@ -76,11 +96,10 @@ Aus der öffentlichen Dokumentation übernehmen wir den Arbeitsablauf, nicht den
 
 Das Modul `modules/graph_script` ist **nur im Editor** (`env.editor_build`). Export-Templates und fertige Spiele enthalten davon nichts, und es gibt keine Laufzeitteile. Was läuft, ist das normale GDScript.
 
-## Grenzen von Stufe 1
+## Grenzen
 
-- Nur ansehen, nichts wird geschrieben.
-- Noch nicht auf Noas PC ausprobiert. Der Parser-Teil hat Tests (`tests/test_graph_script.h`).
+- Noch nicht auf Noas PC ausprobiert. Der Parser-Teil und das Bearbeiten haben Tests (`tests/test_graph_script.h`, `tests/test_graph_script_edit.h`).
 - Typen der Anschlüsse stammen nur aus dem, was im Code steht (`: int`, `as T`), nicht aus der Typanalyse des Compilers.
 - Port-Namen von Aufrufen sind `arg0`, `arg1`, ... Die echten Parameternamen kommen mit der Klassen-Datenbank.
-- Die Ansicht lädt die Datei beim Öffnen und über **Reload** neu. Sie folgt dem Code-Editor noch nicht live.
+- Die Ansicht folgt dem Text im Skript-Editor (kurz nach dem Tippen). Gelesen wird nur ein Skript ohne Fehler zum Bearbeiten.
 - `match`, Lambdas und innere Funktionen von Lambdas erscheinen als Code-Block.

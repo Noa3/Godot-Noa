@@ -56,6 +56,8 @@ struct GraphScriptPort {
 	String name;
 	String type; // Declared or obvious type, empty when unknown.
 	bool exec = false; // Execution flow port (white), otherwise a data port.
+	bool is_variable = false; // Output that is a named variable (parameter, local, loop variable).
+	GraphScriptRange range; // Input: the source text of the expression that feeds this port.
 };
 
 struct GraphScriptNode {

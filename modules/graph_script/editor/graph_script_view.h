@@ -30,26 +30,44 @@
 
 #pragma once
 
+#include "../graph_script_edit.h"
 #include "../graph_script_model.h"
 
 #include "scene/gui/box_container.h"
 
 class Button;
+class ConfirmationDialog;
 class GraphEdit;
 class ItemList;
 class Label;
+class MenuButton;
 class OptionButton;
+class TextEdit;
+class Timer;
 
-// Shows one GDScript file as graphs, one graph per function. Read-only: the script file
-// is never written. Code that has no matching node is shown as a code block.
+// Shows one GDScript file as graphs, one graph per function, and edits it.
+//
+// The script text stays the only source. The view reads the open script editor's text
+// (including unsaved changes) and follows it while you type. Every edit made in the graph
+// is checked first (see GraphScriptEdit) and then applied to the script editor's text, so
+// undo and redo of the script editor work and nothing is written to disk until you save.
+// Code that has no matching node is shown as a code block.
 class GraphScriptView : public VBoxContainer {
 	GDCLASS(GraphScriptView, VBoxContainer);
 
 	String script_path;
 	GraphScriptResult result;
 	Vector<String> source_lines;
+	String source_text; // The text the graph was built from (line breaks are "\n").
 	int selected_line = -1;
 	int selected_column = -1;
+	int selected_node = -1;
+	ObjectID attached_editor;
+	enum DialogMode {
+		DIALOG_EDIT,
+		DIALOG_INSERT,
+	};
+	DialogMode dialog_mode = DIALOG_EDIT;
 
 	Label *path_label = nullptr;
 	OptionButton *function_picker = nullptr;
@@ -58,6 +76,14 @@ class GraphScriptView : public VBoxContainer {
 	ItemList *member_list = nullptr;
 	GraphEdit *graph = nullptr;
 	Label *status_label = nullptr;
+	Button *edit_button = nullptr;
+	Button *delete_button = nullptr;
+	Button *undo_button = nullptr;
+	Button *redo_button = nullptr;
+	MenuButton *add_button = nullptr;
+	ConfirmationDialog *code_dialog = nullptr;
+	TextEdit *code_edit = nullptr;
+	Timer *refresh_timer = nullptr;
 
 	static Color _port_color(const String &p_type, bool p_exec);
 
@@ -67,9 +93,33 @@ class GraphScriptView : public VBoxContainer {
 	void _build_graph(int p_function);
 	void _clear_graph();
 	void _node_selected(Node *p_node);
+	void _node_deselected(Node *p_node);
 	void _member_activated(int p_index);
 	void _show_in_code();
 	void _goto_line(int p_line, int p_column);
+
+	// Editing.
+	TextEdit *_find_text_edit() const;
+	TextEdit *_ensure_text_edit();
+	void _attach_editor(TextEdit *p_edit);
+	void _text_changed();
+	void _refresh_timeout();
+	bool _prepare_edit(String &r_current);
+	bool _apply_change(const GraphScriptChange &p_change, const String &p_new_source, bool p_reload = true);
+	void _fail(const String &p_message);
+	void _update_buttons();
+	const GraphScriptFunction *_get_current_function() const;
+	const GraphScriptNode *_get_selected_node() const;
+	void _connection_request(const StringName &p_from, int p_from_port, const StringName &p_to, int p_to_port);
+	void _disconnection_request(const StringName &p_from, int p_from_port, const StringName &p_to, int p_to_port);
+	void _delete_nodes_request(const Array &p_nodes);
+	void _delete_selected();
+	void _edit_code();
+	void _code_dialog_confirmed();
+	void _add_menu_pressed(int p_id);
+	void _undo();
+	void _redo();
+	void _set_status(const String &p_text, bool p_error);
 
 protected:
 	void _notification(int p_what);

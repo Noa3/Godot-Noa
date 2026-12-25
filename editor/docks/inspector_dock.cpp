@@ -36,6 +36,7 @@
 #include "editor/debugger/editor_debugger_inspector.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/docks/pinned_inspector.h"
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/editor_main_screen.h"
 #include "editor/editor_node.h"
@@ -487,6 +488,8 @@ void InspectorDock::_notification(int p_what) {
 		}
 		case NOTIFICATION_THEME_CHANGED:
 		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED: {
+			lock_button->set_button_icon(get_editor_theme_icon(SNAME("Lock")));
+			new_inspector_button->set_button_icon(get_editor_theme_icon(SNAME("MakeFloating")));
 			resource_save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
 			resource_extra_button->set_button_icon(get_editor_theme_icon(SNAME("GuiTabMenuHl")));
 
@@ -594,6 +597,41 @@ void InspectorDock::set_info(const String &p_button_text, const String &p_messag
 }
 
 void InspectorDock::clear() {
+}
+
+void InspectorDock::_lock_toggled(bool p_pressed) {
+	if (p_pressed) {
+		if (!current) {
+			lock_button->set_pressed_no_signal(false);
+			return;
+		}
+		locked_inspector = memnew(PinnedInspector);
+		locked_inspector->connect("object_gone", callable_mp(this, &InspectorDock::_unlock));
+		inspector_container->add_child(locked_inspector);
+		locked_inspector->edit(current);
+		inspector->hide();
+	} else {
+		_unlock();
+	}
+}
+
+void InspectorDock::_unlock() {
+	if (locked_inspector) {
+		locked_inspector->queue_free();
+		locked_inspector = nullptr;
+	}
+	inspector->show();
+	lock_button->set_pressed_no_signal(false);
+}
+
+void InspectorDock::_open_new_inspector() {
+	if (!current) {
+		return;
+	}
+	InspectorWindow *window = memnew(InspectorWindow);
+	EditorNode::get_singleton()->get_gui_base()->add_child(window);
+	window->edit(current);
+	window->popup_centered_clamped(Size2(420, 700) * EDSCALE);
 }
 
 void InspectorDock::update(Object *p_object) {
@@ -828,6 +866,19 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	backward_popup->connect("about_to_popup", callable_mp(this, &InspectorDock::_prepare_history));
 	backward_popup->connect(SceneStringName(id_pressed), callable_mp(this, &InspectorDock::_select_history));
 
+	lock_button = memnew(Button);
+	lock_button->set_theme_type_variation(SceneStringName(FlatButton));
+	lock_button->set_toggle_mode(true);
+	lock_button->set_tooltip_text(TTRC("Lock the Inspector to the current object.\nThe selection can change without changing what is shown here."));
+	lock_button->connect(SceneStringName(toggled), callable_mp(this, &InspectorDock::_lock_toggled));
+	button_hb->add_child(lock_button);
+
+	new_inspector_button = memnew(Button);
+	new_inspector_button->set_theme_type_variation(SceneStringName(FlatButton));
+	new_inspector_button->set_tooltip_text(TTRC("Open the current object in a new Inspector window."));
+	new_inspector_button->connect(SceneStringName(pressed), callable_mp(this, &InspectorDock::_open_new_inspector));
+	button_hb->add_child(new_inspector_button);
+
 	forward_button = memnew(Button);
 	forward_button->set_theme_type_variation(SceneStringName(FlatButton));
 	forward_button->set_tooltip_text(TTRC("Go to next edited object in history."));
@@ -949,6 +1000,7 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	mc->set_theme_type_variation("NoBorderBottomPanel");
 	mc->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 
+	inspector_container = mc;
 	inspector = EditorInspector::create_default_inspector(search);
 	mc->add_child(inspector);
 	inspector->connect("resource_selected", callable_mp(this, &InspectorDock::_resource_selected));

@@ -36,7 +36,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Addressables / AssetBundles | PCK/DLC-Pakete | 🟡 | C | |
 | Console (Collapse, Clear on Play, Filter) | Output/Debugger | 🟡 | B | Editor-Thread |
 | Profiler / Frame Debugger | Debugger-Profiler, kein Frame Debugger | 🟡 | C | |
-| Build Profiles (Szenenliste, Plattform, Overrides) | Export-Presets | 🟡 | A | Build-Settings-Dialog im Unity-Stil; Verknüpfung zu „Ungenutzte Teile weglassen“ |
+| Build Profiles (Szenenliste, Plattform, Overrides) | Export-Presets | 🟡 | A | **Stufe 1 erledigt**: Dialog Projekt → Tools → Build Profiles (Szenenliste, Export-Presets), Export nimmt nur Szenen der Liste plus Abhängigkeiten und Hauptszene. Offen: Unity-Overrides je Profil, Abschnitt „ungenutzten Code weglassen“ (Export-Thread) |
 | Editor-Skripting (`[MenuItem]`, CustomEditor, Gizmos, `[ExecuteInEditMode]`) | EditorPlugin, `@tool` | ✅ | – | Doku-Mapping |
 
 ## Prüfstatus gegen die Unity-Doku

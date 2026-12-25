@@ -1,0 +1,330 @@
+/**************************************************************************/
+/*  build_profiles.cpp                                                    */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#ifdef TOOLS_ENABLED
+
+#include "build_profiles.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_uid.h"
+#include "core/object/callable_mp.h"
+#include "editor/themes/editor_scale.h"
+#include "editor/editor_node.h"
+#include "editor/export/editor_export.h"
+#include "editor/export/editor_export_preset.h"
+#include "editor/gui/editor_file_dialog.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
+#include "scene/gui/item_list.h"
+#include "scene/gui/label.h"
+#include "scene/gui/split_container.h"
+#include "scene/gui/tree.h"
+
+const char *BuildProfiles::SETTING_SCENES = "godot_noa/build/scenes_in_build";
+
+void BuildProfiles::register_settings() {
+	GLOBAL_DEF(PropertyInfo(Variant::ARRAY, SETTING_SCENES, PROPERTY_HINT_ARRAY_TYPE, "Dictionary"), Array());
+}
+
+Vector<BuildProfiles::SceneEntry> BuildProfiles::get_scenes() {
+	Vector<SceneEntry> result;
+	Array arr = GLOBAL_GET(SETTING_SCENES);
+	for (int i = 0; i < arr.size(); i++) {
+		Dictionary d = arr[i];
+		SceneEntry e;
+		e.path = d.get("path", "");
+		e.enabled = d.get("enabled", true);
+		if (!e.path.is_empty()) {
+			result.push_back(e);
+		}
+	}
+	return result;
+}
+
+void BuildProfiles::set_scenes(const Vector<SceneEntry> &p_scenes) {
+	Array arr;
+	for (const SceneEntry &e : p_scenes) {
+		Dictionary d;
+		d["path"] = e.path;
+		d["enabled"] = e.enabled;
+		arr.push_back(d);
+	}
+	ProjectSettings::get_singleton()->set_setting(SETTING_SCENES, arr);
+	ProjectSettings::get_singleton()->save();
+}
+
+static void _collect(const String &p_path, HashSet<String> &r_set) {
+	if (p_path.is_empty() || r_set.has(p_path)) {
+		return;
+	}
+	r_set.insert(p_path);
+	List<String> deps;
+	ResourceLoader::get_dependencies(p_path, &deps);
+	for (const String &dep : deps) {
+		// Format: "uid://...::type::path" or just a path.
+		Vector<String> parts = dep.split("::");
+		String path = parts[parts.size() - 1];
+		if (path.begins_with("uid://")) {
+			ResourceUID::ID id = ResourceUID::get_singleton()->text_to_id(path);
+			if (!ResourceUID::get_singleton()->has_id(id)) {
+				continue;
+			}
+			path = ResourceUID::get_singleton()->get_id_path(id);
+		}
+		_collect(path, r_set);
+	}
+}
+
+HashSet<String> BuildProfiles::compute_included_files() {
+	HashSet<String> result;
+	for (const SceneEntry &e : get_scenes()) {
+		if (e.enabled) {
+			_collect(e.path, result);
+		}
+	}
+	String main_scene = GLOBAL_GET("application/run/main_scene");
+	if (!main_scene.is_empty()) {
+		if (main_scene.begins_with("uid://")) {
+			ResourceUID::ID id = ResourceUID::get_singleton()->text_to_id(main_scene);
+			if (ResourceUID::get_singleton()->has_id(id)) {
+				main_scene = ResourceUID::get_singleton()->get_id_path(id);
+			}
+		}
+		_collect(main_scene, result);
+	}
+	return result;
+}
+
+void BuildProfilesExportPlugin::_export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) {
+	included.clear();
+	bool any = false;
+	for (const BuildProfiles::SceneEntry &e : BuildProfiles::get_scenes()) {
+		any = any || e.enabled;
+	}
+	active = any;
+	if (active) {
+		included = BuildProfiles::compute_included_files();
+	}
+}
+
+void BuildProfilesExportPlugin::_export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) {
+	if (active && p_type == "PackedScene" && !included.has(p_path)) {
+		skip();
+	}
+}
+
+void BuildProfilesDialog::_notification(int p_what) {
+}
+
+void BuildProfilesDialog::_refresh_tree() {
+	scene_tree->clear();
+	TreeItem *root = scene_tree->create_item();
+	for (int i = 0; i < entries.size(); i++) {
+		TreeItem *item = scene_tree->create_item(root);
+		item->set_cell_mode(0, TreeItem::CELL_MODE_CHECK);
+		item->set_editable(0, true);
+		item->set_checked(0, entries[i].enabled);
+		item->set_text(1, entries[i].path);
+		item->set_text(2, itos(i));
+		item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
+	}
+}
+
+void BuildProfilesDialog::_sync_from_tree() {
+	TreeItem *root = scene_tree->get_root();
+	if (!root) {
+		return;
+	}
+	int i = 0;
+	for (TreeItem *item = root->get_first_child(); item && i < entries.size(); item = item->get_next(), i++) {
+		entries.write[i].enabled = item->is_checked(0);
+	}
+}
+
+void BuildProfilesDialog::_add_open_scenes() {
+	_sync_from_tree();
+	EditorData &data = EditorNode::get_editor_data();
+	for (int i = 0; i < data.get_edited_scene_count(); i++) {
+		String path = data.get_scene_path(i);
+		if (path.is_empty()) {
+			continue;
+		}
+		bool exists = false;
+		for (const BuildProfiles::SceneEntry &e : entries) {
+			exists = exists || e.path == path;
+		}
+		if (!exists) {
+			BuildProfiles::SceneEntry e;
+			e.path = path;
+			entries.push_back(e);
+		}
+	}
+	_refresh_tree();
+}
+
+void BuildProfilesDialog::_remove_selected() {
+	_sync_from_tree();
+	TreeItem *sel = scene_tree->get_selected();
+	if (!sel) {
+		return;
+	}
+	entries.remove_at(sel->get_index());
+	_refresh_tree();
+}
+
+void BuildProfilesDialog::_move_selected(int p_dir) {
+	_sync_from_tree();
+	TreeItem *sel = scene_tree->get_selected();
+	if (!sel) {
+		return;
+	}
+	int from = sel->get_index();
+	int to = from + p_dir;
+	if (to < 0 || to >= entries.size()) {
+		return;
+	}
+	SWAP(entries.write[from], entries.write[to]);
+	_refresh_tree();
+	scene_tree->get_root()->get_child(to)->select(1);
+}
+
+void BuildProfilesDialog::_open_export() {
+	_confirmed();
+	hide();
+	EditorNode::get_singleton()->trigger_menu_option(EditorNode::PROJECT_EXPORT, true);
+}
+
+void BuildProfilesDialog::_confirmed() {
+	_sync_from_tree();
+	BuildProfiles::set_scenes(entries);
+}
+
+void BuildProfilesDialog::popup_dialog() {
+	entries = BuildProfiles::get_scenes();
+	_refresh_tree();
+
+	platform_list->clear();
+	EditorExport *ee = EditorExport::get_singleton();
+	for (int i = 0; i < ee->get_export_preset_count(); i++) {
+		Ref<EditorExportPreset> preset = ee->get_export_preset(i);
+		platform_list->add_item(preset->get_name() + " (" + preset->get_platform()->get_name() + ")");
+	}
+	if (platform_list->get_item_count() == 0) {
+		platform_list->add_item(TTR("No export presets yet. Use \"Open Export Dialog\" to add one."), Ref<Texture2D>(), false);
+	}
+	popup_centered_clamped(Size2(900, 560) * EDSCALE);
+}
+
+BuildProfilesDialog::BuildProfilesDialog() {
+	set_title(TTR("Build Profiles"));
+	set_ok_button_text(TTR("Save"));
+	connect(SceneStringName(confirmed), callable_mp(this, &BuildProfilesDialog::_confirmed));
+
+	HSplitContainer *split = memnew(HSplitContainer);
+	add_child(split);
+
+	VBoxContainer *left = memnew(VBoxContainer);
+	left->set_custom_minimum_size(Size2(220, 0) * EDSCALE);
+	split->add_child(left);
+	Label *plat_label = memnew(Label);
+	plat_label->set_text(TTR("Platforms (export presets)"));
+	left->add_child(plat_label);
+	platform_list = memnew(ItemList);
+	platform_list->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	left->add_child(platform_list);
+	Button *export_button = memnew(Button);
+	export_button->set_text(TTR("Open Export Dialog..."));
+	export_button->connect(SceneStringName(pressed), callable_mp(this, &BuildProfilesDialog::_open_export));
+	left->add_child(export_button);
+
+	VBoxContainer *right = memnew(VBoxContainer);
+	right->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	split->add_child(right);
+	Label *scene_label = memnew(Label);
+	scene_label->set_text(TTR("Scenes In Build"));
+	right->add_child(scene_label);
+	Label *hint = memnew(Label);
+	hint->set_text(TTR("Empty list: all scenes are exported. Otherwise only enabled scenes, their dependencies and the main scene are."));
+	hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	right->add_child(hint);
+
+	scene_tree = memnew(Tree);
+	scene_tree->set_columns(3);
+	scene_tree->set_hide_root(true);
+	scene_tree->set_column_titles_visible(true);
+	scene_tree->set_column_title(0, "");
+	scene_tree->set_column_title(1, TTR("Scene"));
+	scene_tree->set_column_title(2, TTR("Index"));
+	scene_tree->set_column_expand(0, false);
+	scene_tree->set_column_expand(2, false);
+	scene_tree->set_column_custom_minimum_width(2, 60 * EDSCALE);
+	scene_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	right->add_child(scene_tree);
+
+	HBoxContainer *buttons = memnew(HBoxContainer);
+	right->add_child(buttons);
+	Button *add = memnew(Button);
+	add->set_text(TTR("Add Open Scenes"));
+	add->connect(SceneStringName(pressed), callable_mp(this, &BuildProfilesDialog::_add_open_scenes));
+	buttons->add_child(add);
+	Button *remove = memnew(Button);
+	remove->set_text(TTR("Remove"));
+	remove->connect(SceneStringName(pressed), callable_mp(this, &BuildProfilesDialog::_remove_selected));
+	buttons->add_child(remove);
+	Button *up = memnew(Button);
+	up->set_text(TTR("Up"));
+	up->connect(SceneStringName(pressed), callable_mp(this, &BuildProfilesDialog::_move_selected).bind(-1));
+	buttons->add_child(up);
+	Button *down = memnew(Button);
+	down->set_text(TTR("Down"));
+	down->connect(SceneStringName(pressed), callable_mp(this, &BuildProfilesDialog::_move_selected).bind(1));
+	buttons->add_child(down);
+}
+
+void BuildProfilesPlugin::_open() {
+	dialog->popup_dialog();
+}
+
+BuildProfilesPlugin::BuildProfilesPlugin() {
+	dialog = memnew(BuildProfilesDialog);
+	EditorNode::get_singleton()->get_gui_base()->add_child(dialog);
+	add_tool_menu_item(TTRC("Build Profiles..."), callable_mp(this, &BuildProfilesPlugin::_open));
+
+	export_plugin.instantiate();
+	add_export_plugin(export_plugin);
+}
+
+BuildProfilesPlugin::~BuildProfilesPlugin() {
+	remove_export_plugin(export_plugin);
+	remove_tool_menu_item(TTRC("Build Profiles..."));
+}
+
+#endif // TOOLS_ENABLED

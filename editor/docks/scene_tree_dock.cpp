@@ -43,6 +43,7 @@
 #include "editor/docks/groups_dock.h"
 #include "editor/docks/hierarchy_create_menu.h"
 #include "editor/docks/inspector_dock.h"
+#include "editor/docks/prefab_breadcrumb.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_main_screen.h"
 #include "editor/editor_node.h"
@@ -1977,6 +1978,8 @@ void SceneTreeDock::_node_strip_signal_inheritance(Node *p_node) {
 }
 
 void SceneTreeDock::_load_request(const String &p_path) {
+	Node *edited = editor_data->get_edited_scene_root();
+	PrefabBreadcrumb::remember_origin(edited ? edited->get_scene_file_path() : String(), p_path);
 	EditorNode::get_singleton()->open_scene(p_path);
 	_local_tree_selected();
 }
@@ -5335,6 +5338,8 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 
 	VBoxContainer *main_vbox = memnew(VBoxContainer);
 	add_child(main_vbox);
+
+	main_vbox->add_child(memnew(PrefabBreadcrumb));
 
 	HBoxContainer *filter_hbc = memnew(HBoxContainer);
 	filter_hbc->add_theme_constant_override("separate", 0);

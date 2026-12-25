@@ -29,6 +29,16 @@ Add a SCons option (default on), then a `BUILD_OPTION_*` entry in `editor/settin
 (identifier = SCons option name) and register the project setting that turns it on in `build_option_settings`.
 It is then dropped automatically when the project does not enable it.
 
+## Export option (Windows and Linux presets)
+
+Tick "Godot Noa > Slim Template" in the export preset. On export the editor scans the project, builds
+the slim template with SCons (first time: 10 to 40 minutes, the editor is blocked meanwhile) and caches it
+by profile/platform/arch/version in the editor cache folder. A manually set Custom Template wins.
+
+Needs on the developer machine: the Godot-Noa source (same version as the editor; set editor setting
+"Export > Godot Noa > Engine Source Path" or env `GODOT_NOA_SOURCE`), Python with SCons, and a C++ toolchain
+(MSVC Build Tools on Windows, g++/clang++ on Linux). Missing parts are reported in the export dialog.
+
 ## Checking new modules and features (everyone adding code, please run this)
 
     python3 tools/godot-noa/check_slim_build.py --editor bin/godot.linuxbsd.editor.x86_64

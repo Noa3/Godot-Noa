@@ -1363,6 +1363,10 @@ void ShaderPreprocessor::_prepare_state(ShaderPreprocessor::State &rp_state, con
 		insert_builtin_define("RENDERER_MOBILE", _MKSTR(1), rp_state);
 		insert_builtin_define("RENDERER_FORWARD_PLUS", _MKSTR(2), rp_state);
 	}
+
+	for (const Pair<String, String> &def : custom_defines) {
+		insert_builtin_define(def.first, def.second, rp_state);
+	}
 }
 
 Error ShaderPreprocessor::preprocess(const String &p_code, const String &p_filename, String &r_result, HashSet<Ref<ShaderInclude>> *r_includes) {

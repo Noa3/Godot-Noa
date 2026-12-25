@@ -1180,16 +1180,16 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 
 	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
 
+	uint32_t current_index = fog->light_density_map_current_idx;
 	if (p_settings.ray_query_shadows) {
 		const VolumetricFogRayQueryShadows *rq = p_settings.ray_query_shadows;
 		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, rq->pipeline);
-		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, fog->gi_dependent_sets.process_uniform_set_density, 0);
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, fog->gi_dependent_sets.process_uniform_set_density[current_index], 0);
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rq->uniform_set, 1);
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rq->bindless_uniform_set, 2);
 	} else {
 		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, volumetric_fog.process_pipelines[using_sdfgi ? VolumetricFogShader::VOLUMETRIC_FOG_PROCESS_SHADER_DENSITY_WITH_SDFGI : VolumetricFogShader::VOLUMETRIC_FOG_PROCESS_SHADER_DENSITY].get_rid());
 
-	uint32_t current_index = fog->light_density_map_current_idx;
 	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, fog->gi_dependent_sets.process_uniform_set_density[current_index], 0);
 
 		if (using_sdfgi) {

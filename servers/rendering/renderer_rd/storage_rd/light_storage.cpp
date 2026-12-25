@@ -1170,14 +1170,14 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			light_data.cos_spot_angle = MIN(Math::floor(Math::log2(MAX(MIN(texture_size.x, texture_size.y), 1.0f))), texture_storage->area_light_atlas_get_mipmaps()) - 1.0f; // max mipmaps
 		}
 
-		const bool has_shadow = light->has_shadow_in(p_render_data->shadow_renderer);
-		const bool ray_query_shadow = p_render_data->shadows_from_ray_queries && p_using_shadows && has_shadow;
+		const bool light_casts_shadow = light->has_shadow_in(p_render_data->shadow_renderer);
+		const bool ray_query_shadow = p_render_data->shadows_from_ray_queries && p_using_shadows && light_casts_shadow;
 		const bool needs_shadow =
 				!ray_query_shadow &&
 				p_using_shadows &&
 				owns_shadow_atlas(p_shadow_atlas) &&
 				shadow_atlas_owns_light_instance(p_shadow_atlas, light_instance->self) &&
-				has_shadow;
+				light_casts_shadow;
 
 		bool in_shadow_range = true;
 		if ((needs_shadow || ray_query_shadow) && light->distance_fade) {

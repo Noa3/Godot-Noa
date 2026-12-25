@@ -29,7 +29,7 @@ void apply() {
 	const int32_t S = (int32_t)KeyModifierMask::SHIFT;
 	const int32_t A = (int32_t)KeyModifierMask::ALT;
 
-	// Play, Pause, Step: Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P (Unity manual, "Hotkeys").
+	// Play, Pause, Step: Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P (Unity 6.5 default profile).
 	_set("editor/run_project", C | (int32_t)Key::P);
 	_set("editor/pause_running_project", C | S | (int32_t)Key::P);
 	_set("editor/step_running_project", C | A | (int32_t)Key::P);
@@ -44,14 +44,21 @@ void apply() {
 	_set("scene_tree/add_child_node", C | S | (int32_t)Key::N);
 	_set("editor/new_inherited_scene", C | S | A | (int32_t)Key::N);
 
-	// Windows: Ctrl+1 Scene, Ctrl+2 Game, Ctrl+3 Inspector, Ctrl+4 Hierarchy, Ctrl+5 Project, Ctrl+Shift+C Console.
+	// Windows (Unity 6.5 default profile): Ctrl+1 Scene, 2 Game, 3 Inspector, 4 Hierarchy, 5 Project, 6 Animation,
+	// 7 Profiler, 8 Audio Mixer, Ctrl+Shift+C Console, Ctrl+U Undo History.
 	_set("editor/editor_3d", C | (int32_t)Key::KEY_1);
 	_set("editor/editor_game", C | (int32_t)Key::KEY_2);
 	_set("docks/open_inspector", C | (int32_t)Key::KEY_3);
 	_set("docks/open_scene", C | (int32_t)Key::KEY_4);
 	_set("docks/open_filesystem", C | (int32_t)Key::KEY_5);
 	_set("bottom_panels/toggle_output_bottom_panel", C | S | (int32_t)Key::C);
-	_set("editor/editor_asset_store", C | (int32_t)Key::KEY_9);
+	_set("bottom_panels/toggle_animation_bottom_panel", C | (int32_t)Key::KEY_6); // Animation
+	_set("bottom_panels/toggle_debugger_bottom_panel", C | (int32_t)Key::KEY_7); // Profiler lives in the debugger.
+	_set("bottom_panels/toggle_audio_bottom_panel", C | (int32_t)Key::KEY_8); // Audio Mixer
+	_set("docks/open_history", C | (int32_t)Key::U); // Undo History
+
+	// Context: the same key creates a folder when the Project window has focus (Unity Project Browser).
+	_set("filesystem_dock/new_folder", C | S | (int32_t)Key::N);
 }
 
 } // namespace UnityShortcutPreset

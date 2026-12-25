@@ -49,6 +49,7 @@
 #include "core/string/print_string.h"
 #include "core/string/translation_server.h"
 #include "core/version.h"
+#include "editor/blazium_module_menu.h"
 #include "editor/animation/animation_player_editor_plugin.h"
 #include "editor/asset_library/asset_library_editor_plugin.h"
 #include "editor/audio/audio_stream_editor_plugin.h"
@@ -9367,6 +9368,9 @@ EditorNode::EditorNode() {
 	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	_add_to_main_menu(TTRC("Editor"), settings_menu);
 
+	blazium_module_menu = memnew(BlaziumModuleMenu);
+	_add_to_main_menu(TTRC("Modules"), blazium_module_menu->get_menu());
+
 	help_menu = memnew(PopupMenu);
 	help_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	_add_to_main_menu(TTRC("Help"), help_menu);
@@ -9974,6 +9978,10 @@ EditorNode::EditorNode() {
 }
 
 EditorNode::~EditorNode() {
+	if (blazium_module_menu) {
+		memdelete(blazium_module_menu);
+		blazium_module_menu = nullptr;
+	}
 	EditorInspector::cleanup_plugins();
 	EditorTranslationParser::get_singleton()->clean_parsers();
 	ResourceImporterScene::clean_up_importer_plugins();

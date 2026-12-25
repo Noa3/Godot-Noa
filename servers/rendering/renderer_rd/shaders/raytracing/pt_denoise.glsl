@@ -31,7 +31,7 @@ layout(push_constant, std430) uniform Params {
 	float max_history; // Frames of history at most.
 	float luminance_sigma;
 	float spatial_strength; // 0 disables the a-trous filter.
-	float pad0;
+	int kernel_radius; // A-trous footprint: 1 (3x3) or 2 (5x5).
 }
 params;
 
@@ -287,12 +287,16 @@ void main() {
 		float zy = texelFetch(linear_depth_tex, clamp(p + ivec2(0, 1), ivec2(0), params.size - 1), 0).r - texelFetch(linear_depth_tex, clamp(p - ivec2(0, 1), ivec2(0), params.size - 1), 0).r;
 		vec2 zgrad = 0.5 * vec2(zx, zy);
 
-		const float kernel[3] = float[](3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0);
-		vec3 sum = center.rgb * kernel[0] * kernel[0];
-		float var_sum = center.a * kernel[0] * kernel[0];
-		float wsum = kernel[0] * kernel[0];
-		for (int y = -2; y <= 2; y++) {
-			for (int x = -2; x <= 2; x++) {
+		// B3 spline: 5 taps for radius 2, the 3 tap binomial for radius 1.
+		const float kernel5[3] = float[](3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0);
+		const float kernel3[3] = float[](1.0 / 2.0, 1.0 / 4.0, 0.0);
+		const int radius = params.kernel_radius;
+		const float k0 = radius == 1 ? kernel3[0] : kernel5[0];
+		vec3 sum = center.rgb * k0 * k0;
+		float var_sum = center.a * k0 * k0;
+		float wsum = k0 * k0;
+		for (int y = -radius; y <= radius; y++) {
+			for (int x = -radius; x <= radius; x++) {
 				if (x == 0 && y == 0) {
 					continue;
 				}
@@ -311,7 +315,9 @@ void main() {
 				float w_n = pow(max(dot(nr.xyz, nq), 0.0), 64.0);
 				float w_z = exp(-abs(z - zq) / (abs(dot(zgrad, vec2(off))) * 3.0 + 0.003 * z + 1e-4));
 				float w_l = exp(-abs(l_c - luma(s.rgb)) / l_denom);
-				float w = kernel[abs(x)] * kernel[abs(y)] * w_n * w_z * w_l;
+				float kx = radius == 1 ? kernel3[abs(x)] : kernel5[abs(x)];
+				float ky = radius == 1 ? kernel3[abs(y)] : kernel5[abs(y)];
+				float w = kx * ky * w_n * w_z * w_l;
 				sum += w * s.rgb;
 				var_sum += w * w * s.a;
 				wsum += w;

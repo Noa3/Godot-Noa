@@ -169,6 +169,8 @@
 /modules/basis_universal/**/*.py              @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/basis_universal/**/SCsub             @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/bb_mesh/                             @Noa3
+/modules/bb_mesh/**/*.py                      @Noa3 @godotengine/buildsystem
+/modules/bb_mesh/**/SCsub                      @Noa3 @godotengine/buildsystem
 /modules/bcdec/                               @godotengine/asset-pipeline
 /modules/bcdec/**/*.py                        @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/bcdec/**/SCsub                       @godotengine/asset-pipeline @godotengine/buildsystem

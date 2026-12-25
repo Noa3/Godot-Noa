@@ -34,6 +34,249 @@
 			}
 		},
 		{
+			"id": "2d_platformer",
+			"name": "2D platformer starter",
+			"description": "A short platformer level at sunset with everything a first game needs: a character with forgiving jumping (coyote time, jump buffer, variable jump height), squash and stretch, a camera that follows smoothly, a moving platform, spikes, checkpoint flags, collectible gems with a counter, and a goal flag. Keyboard and gamepad work through the Input Map (move_left, move_right, jump). The scripts are short and commented. The project uses no 3D, so the exported game can leave the 3D parts of the engine out.",
+			"renderer": "mobile",
+			"settings": {
+				"application/run/main_scene": "\"res://main.tscn\"",
+				"display/window/size/viewport_width": "1920",
+				"display/window/size/viewport_height": "1080",
+				"display/window/stretch/mode": "\"canvas_items\"",
+				"rendering/viewport/hdr_2d": "true",
+				"rendering/anti_aliasing/quality/msaa_2d": "1",
+				"input/move_left": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":65,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194319,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":0,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/move_right": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":68,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194321,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":0,\"axis_value\":1.0,\"script\":null)]\n}",
+				"input/jump": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":32,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":87,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194320,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":0,\"pressed\":false,\"pressure\":0.0,\"script\":null)]\n}"
+			},
+			"files": [
+				{
+					"path": "main.tscn",
+					"size": 44837,
+					"sha256": "3716ded613cb55a5de50562fb9faed06a72ebd32963d7de26bb499c509351e49"
+				},
+				{
+					"path": "scripts/checkpoint.gd",
+					"size": 469,
+					"sha256": "7aec8545e34ab5845ded0af15d58ceac86508784ccb72b2d41d28494860b6c23"
+				},
+				{
+					"path": "scripts/gem.gd",
+					"size": 561,
+					"sha256": "7a2848c61ef820b9d266964f1a5c42d417c8f6e22f36997ce71176906f13f23e"
+				},
+				{
+					"path": "scripts/goal.gd",
+					"size": 353,
+					"sha256": "eec4c13b9ade82e7354b6d757e77e4c5b022907524ba448418bc9c5e8600bc87"
+				},
+				{
+					"path": "scripts/hazard.gd",
+					"size": 346,
+					"sha256": "931a2a0605135c0e99f4c5ebdd5cdcb5faccdeb7c919a69f0f47fd1d0d0f8cfe"
+				},
+				{
+					"path": "scripts/moving_platform.gd",
+					"size": 555,
+					"sha256": "df6fd69d9f9e578ae7be82be1e63f59d0e47741915090a2f48f11041717b70a6"
+				},
+				{
+					"path": "scripts/player.gd",
+					"size": 2726,
+					"sha256": "33d9dc8a6de81a5eab8ed11912890d5a810adc04edca14cd30cea5e1de08fa7e"
+				},
+				{
+					"path": "scripts/ui.gd",
+					"size": 868,
+					"sha256": "fc1132a0dc630dc075dbbf672d86d56eaf349746ef8fa8b1c160eecc06c8ebae"
+				}
+			],
+			"preview": {
+				"path": "preview.png",
+				"size": 25312,
+				"sha256": "a18f265c5cdfbe13b39aef798ca4666f2babb6ac114055cfc1deb7088ec6aa35"
+			}
+		},
+		{
+			"id": "3d_first_person",
+			"name": "3D first person starter",
+			"description": "A small playground for a first person game: mouse and gamepad look, walk, sprint and jump with coyote time, head bob, a flashlight (F) with shadows, a ramp, a platform, jumping stones and crates to climb, collectible orbs, and a pause menu with a graphics quality switch. The input actions (move_forward, jump, sprint, flashlight and so on) are already set up in the Input Map. The scripts are short and commented. Forward+ renderer, High quality level, in the look of the 3D high quality template.",
+			"renderer": "forward_plus",
+			"settings": {
+				"application/run/main_scene": "\"res://main.tscn\"",
+				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+				"rendering/quality/level": "3",
+				"rendering/anti_aliasing/quality/msaa_3d": "1",
+				"rendering/anti_aliasing/quality/screen_space_aa": "2",
+				"rendering/textures/default_filters/anisotropic_filtering_level": "3",
+				"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality": "3",
+				"rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality": "3",
+				"input/move_forward": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":87,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194320,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":1,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/move_back": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":83,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194322,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":1,\"axis_value\":1.0,\"script\":null)]\n}",
+				"input/move_left": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":65,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194319,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":0,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/move_right": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":68,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194321,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":0,\"axis_value\":1.0,\"script\":null)]\n}",
+				"input/jump": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":32,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":0,\"pressed\":false,\"pressure\":0.0,\"script\":null)]\n}",
+				"input/sprint": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194325,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":7,\"pressed\":false,\"pressure\":0.0,\"script\":null)]\n}",
+				"input/look_left": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":2,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/look_right": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":2,\"axis_value\":1.0,\"script\":null)]\n}",
+				"input/look_up": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/look_down": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":1.0,\"script\":null)]\n}",
+				"input/flashlight": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":70,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":3,\"pressed\":false,\"pressure\":0.0,\"script\":null)]\n}"
+			},
+			"files": [
+				{
+					"path": "default_env.tres",
+					"size": 1448,
+					"sha256": "0baab5ee1c0e2b2cbe193d60811c25340b6aa07896cfaaee06598632efb212da"
+				},
+				{
+					"path": "main.tscn",
+					"size": 65655,
+					"sha256": "8a413d411a21ff8e5cad35ff39b2aee016f19dd2651af86bc0bfdfdef7b10e1f"
+				},
+				{
+					"path": "scripts/orb.gd",
+					"size": 585,
+					"sha256": "50639acaf5582f364956775f72619a37650429258d3a6ebe8ae3e1d989a6e315"
+				},
+				{
+					"path": "scripts/player.gd",
+					"size": 3152,
+					"sha256": "c36e74a171c5f019f6ec200b651354b3685db2e3afb21197094e5fef635c6780"
+				},
+				{
+					"path": "scripts/ui.gd",
+					"size": 1933,
+					"sha256": "59c612d97a94a90e64f8c3334f03d6dcbfec1525b8ffc55df307802176512c14"
+				},
+				{
+					"path": "textures/floor_tiles_albedo.png",
+					"size": 247559,
+					"sha256": "9de489e4fa9784cad77d498d83c3eb8487c85e2189e34e7487788deb49b3d0d0"
+				},
+				{
+					"path": "textures/floor_tiles_albedo.png.import",
+					"size": 547,
+					"sha256": "f2808a28242f12f224fdb7e8ff6b72e9353c0f632113ca66ab0fd8ec558175d6"
+				},
+				{
+					"path": "textures/floor_tiles_normal.png",
+					"size": 235451,
+					"sha256": "c9758a5d818caaf4814ed7924c8f00ae9c9f20d8fce8b6a3990510d5207aca42"
+				},
+				{
+					"path": "textures/floor_tiles_normal.png.import",
+					"size": 547,
+					"sha256": "44a7c708718fbb47ea9ebd7c5f068a6a82fab114da9ef73f2f7e9b346199792a"
+				},
+				{
+					"path": "textures/floor_tiles_roughness.png",
+					"size": 132830,
+					"sha256": "1b8c42b026b57f46106a17cbcc5d55da2c565f3cd0d92738ad9c87721fbb4ecc"
+				},
+				{
+					"path": "textures/floor_tiles_roughness.png.import",
+					"size": 550,
+					"sha256": "33c7585ec00ce5f975cb63ab2360a63a1631a09686586ce8f46a74929340d1e5"
+				},
+				{
+					"path": "textures/grass_albedo.png",
+					"size": 358570,
+					"sha256": "bde3037170c60b03f11552703a692f551562efe220659e9c2fddb31d3b3b06c8"
+				},
+				{
+					"path": "textures/grass_albedo.png.import",
+					"size": 541,
+					"sha256": "84f2e3c0fb92cf524eb53c95123bfead7706caef1b07ec045d77c935ed8edf12"
+				},
+				{
+					"path": "textures/grass_normal.png",
+					"size": 606619,
+					"sha256": "c646c1a847295ce8d1b81c39695027343fd4afdb6ba2a45c687578990b369280"
+				},
+				{
+					"path": "textures/grass_normal.png.import",
+					"size": 541,
+					"sha256": "4dab549bf2fb1b760f64963e913652875437876a664305a7c909b423f8a2b2df"
+				},
+				{
+					"path": "textures/grass_roughness.png",
+					"size": 121032,
+					"sha256": "6af3d894c3b143474107546aff958d69384580e17bf92e6c84d7d981b317d971"
+				},
+				{
+					"path": "textures/grass_roughness.png.import",
+					"size": 544,
+					"sha256": "f0e77fe0e25bc8f75a92dc349adf8684d9f1e5b777c76dda19173b6bfb4de2bb"
+				},
+				{
+					"path": "textures/rock_albedo.png",
+					"size": 421107,
+					"sha256": "87bb980fd3ac42491261f22aa094fabce186ef96f358abb5e2138003935ee043"
+				},
+				{
+					"path": "textures/rock_albedo.png.import",
+					"size": 540,
+					"sha256": "560c3ba56129219551a37ee09c8fe302dc5df345109c8ed000b4960e05b1fd9d"
+				},
+				{
+					"path": "textures/rock_normal.png",
+					"size": 580912,
+					"sha256": "defc4edc5fd6122cd7714603e3cf94ecaf8693981fa66ba38a5c9a7860cc025f"
+				},
+				{
+					"path": "textures/rock_normal.png.import",
+					"size": 540,
+					"sha256": "729860dcb73ea8e520cc1079d8232ac0ee956d01e281058a475e8d0070b17610"
+				},
+				{
+					"path": "textures/rock_roughness.png",
+					"size": 134500,
+					"sha256": "7a9b6a50513cc737586469dc29b1399486f20c9fdacb2b6a4eef0e466abe740f"
+				},
+				{
+					"path": "textures/rock_roughness.png.import",
+					"size": 543,
+					"sha256": "8500e412038d4c9001a7e212dfea41795f342fc09848682b306b280f3cdaa369"
+				},
+				{
+					"path": "textures/wood_albedo.png",
+					"size": 308196,
+					"sha256": "68824fd9bd0b8a0210cec7a8b2d5d1703abad77fdf844e66efd40b5cedde14a3"
+				},
+				{
+					"path": "textures/wood_albedo.png.import",
+					"size": 540,
+					"sha256": "79455e240fb5cad9a349eb2ca1c8dcf73b827665a92f0cf67e13d0adb6697160"
+				},
+				{
+					"path": "textures/wood_normal.png",
+					"size": 340860,
+					"sha256": "8952538e96e5d11e120d5f9257d8a2ff51a0db521830d868e7949a22c472240d"
+				},
+				{
+					"path": "textures/wood_normal.png.import",
+					"size": 540,
+					"sha256": "44234b725f838573da4c7d6acdf18736ca4f9e300f65442521c3941c3b9735dc"
+				},
+				{
+					"path": "textures/wood_roughness.png",
+					"size": 142363,
+					"sha256": "fd9616ba5c464168e1a06148849c9ec9e228f467cc72ec5ca5a2313ea63559d3"
+				},
+				{
+					"path": "textures/wood_roughness.png.import",
+					"size": 543,
+					"sha256": "433288235cfed4bf3275df032d50d2e402ae92155eb780ccd52f5d9b231540e1"
+				}
+			],
+			"preview": {
+				"path": "preview.png",
+				"size": 106470,
+				"sha256": "6a70abf3e1b14a11315b126e26238c64e48debace7d5968799acc017178feea4"
+			}
+		},
+		{
 			"id": "3d_high",
 			"name": "3D (high quality)",
 			"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; High adds SDFGI global illumination, and Ultra adds more rays, temporal anti-aliasing and full-resolution screen-space effects.",
@@ -476,6 +719,189 @@
 				"path": "preview.png",
 				"size": 128968,
 				"sha256": "925832841ee8c202f084f53c35278517371912390629dbd9b3f03c4fc0465e03"
+			}
+		},
+		{
+			"id": "3d_third_person",
+			"name": "3D third person starter",
+			"description": "A small playground with a controllable third person character (a figure made of simple shapes, easy to swap for your own model). Orbit camera on a spring arm that never clips into walls, mouse and gamepad look, walk, sprint and jump with coyote time, a ramp, a platform, jumping stones and crates to climb, collectible orbs, and a pause menu with a graphics quality switch. The input actions (move_forward, jump, sprint, look_left and so on) are already set up in the Input Map. The scripts are short and commented. Forward+ renderer, High quality level, in the look of the 3D high quality template.",
+			"renderer": "forward_plus",
+			"settings": {
+				"application/run/main_scene": "\"res://main.tscn\"",
+				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+				"rendering/quality/level": "3",
+				"rendering/anti_aliasing/quality/msaa_3d": "1",
+				"rendering/anti_aliasing/quality/screen_space_aa": "2",
+				"rendering/textures/default_filters/anisotropic_filtering_level": "3",
+				"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality": "3",
+				"rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality": "3",
+				"input/move_forward": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":87,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194320,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":1,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/move_back": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":83,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194322,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":1,\"axis_value\":1.0,\"script\":null)]\n}",
+				"input/move_left": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":65,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194319,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":0,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/move_right": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":68,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194321,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":0,\"axis_value\":1.0,\"script\":null)]\n}",
+				"input/jump": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":32,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":0,\"pressed\":false,\"pressure\":0.0,\"script\":null)]\n}",
+				"input/sprint": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":4194325,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":7,\"pressed\":false,\"pressure\":0.0,\"script\":null)]\n}",
+				"input/look_left": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":2,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/look_right": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":2,\"axis_value\":1.0,\"script\":null)]\n}",
+				"input/look_up": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":-1.0,\"script\":null)]\n}",
+				"input/look_down": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":1.0,\"script\":null)]\n}"
+			},
+			"files": [
+				{
+					"path": "default_env.tres",
+					"size": 1448,
+					"sha256": "0baab5ee1c0e2b2cbe193d60811c25340b6aa07896cfaaee06598632efb212da"
+				},
+				{
+					"path": "main.tscn",
+					"size": 68373,
+					"sha256": "dc40bae07e1c2b4da4e1dfe3e442cec430eb9ebe7a838fc271bc768505d5ba58"
+				},
+				{
+					"path": "scripts/camera_rig.gd",
+					"size": 1344,
+					"sha256": "4f3f9da758d3ca4a85d653482aa6bde21c89b5b1567bdb3b1f7cb90b28eda2d8"
+				},
+				{
+					"path": "scripts/orb.gd",
+					"size": 585,
+					"sha256": "50639acaf5582f364956775f72619a37650429258d3a6ebe8ae3e1d989a6e315"
+				},
+				{
+					"path": "scripts/player.gd",
+					"size": 2947,
+					"sha256": "46aea85a81a57b23374c5ca8d959609784ffaa315eb57c1b311ea4dcefddd1c6"
+				},
+				{
+					"path": "scripts/ui.gd",
+					"size": 1918,
+					"sha256": "99fa46ea00b8b0c35898ce02d2058a2cdbd818ac0d967ec7cafe7443216044f8"
+				},
+				{
+					"path": "textures/floor_tiles_albedo.png",
+					"size": 247559,
+					"sha256": "9de489e4fa9784cad77d498d83c3eb8487c85e2189e34e7487788deb49b3d0d0"
+				},
+				{
+					"path": "textures/floor_tiles_albedo.png.import",
+					"size": 547,
+					"sha256": "f2808a28242f12f224fdb7e8ff6b72e9353c0f632113ca66ab0fd8ec558175d6"
+				},
+				{
+					"path": "textures/floor_tiles_normal.png",
+					"size": 235451,
+					"sha256": "c9758a5d818caaf4814ed7924c8f00ae9c9f20d8fce8b6a3990510d5207aca42"
+				},
+				{
+					"path": "textures/floor_tiles_normal.png.import",
+					"size": 547,
+					"sha256": "44a7c708718fbb47ea9ebd7c5f068a6a82fab114da9ef73f2f7e9b346199792a"
+				},
+				{
+					"path": "textures/floor_tiles_roughness.png",
+					"size": 132830,
+					"sha256": "1b8c42b026b57f46106a17cbcc5d55da2c565f3cd0d92738ad9c87721fbb4ecc"
+				},
+				{
+					"path": "textures/floor_tiles_roughness.png.import",
+					"size": 550,
+					"sha256": "33c7585ec00ce5f975cb63ab2360a63a1631a09686586ce8f46a74929340d1e5"
+				},
+				{
+					"path": "textures/grass_albedo.png",
+					"size": 358570,
+					"sha256": "bde3037170c60b03f11552703a692f551562efe220659e9c2fddb31d3b3b06c8"
+				},
+				{
+					"path": "textures/grass_albedo.png.import",
+					"size": 541,
+					"sha256": "84f2e3c0fb92cf524eb53c95123bfead7706caef1b07ec045d77c935ed8edf12"
+				},
+				{
+					"path": "textures/grass_normal.png",
+					"size": 606619,
+					"sha256": "c646c1a847295ce8d1b81c39695027343fd4afdb6ba2a45c687578990b369280"
+				},
+				{
+					"path": "textures/grass_normal.png.import",
+					"size": 541,
+					"sha256": "4dab549bf2fb1b760f64963e913652875437876a664305a7c909b423f8a2b2df"
+				},
+				{
+					"path": "textures/grass_roughness.png",
+					"size": 121032,
+					"sha256": "6af3d894c3b143474107546aff958d69384580e17bf92e6c84d7d981b317d971"
+				},
+				{
+					"path": "textures/grass_roughness.png.import",
+					"size": 544,
+					"sha256": "f0e77fe0e25bc8f75a92dc349adf8684d9f1e5b777c76dda19173b6bfb4de2bb"
+				},
+				{
+					"path": "textures/rock_albedo.png",
+					"size": 421107,
+					"sha256": "87bb980fd3ac42491261f22aa094fabce186ef96f358abb5e2138003935ee043"
+				},
+				{
+					"path": "textures/rock_albedo.png.import",
+					"size": 540,
+					"sha256": "560c3ba56129219551a37ee09c8fe302dc5df345109c8ed000b4960e05b1fd9d"
+				},
+				{
+					"path": "textures/rock_normal.png",
+					"size": 580912,
+					"sha256": "defc4edc5fd6122cd7714603e3cf94ecaf8693981fa66ba38a5c9a7860cc025f"
+				},
+				{
+					"path": "textures/rock_normal.png.import",
+					"size": 540,
+					"sha256": "729860dcb73ea8e520cc1079d8232ac0ee956d01e281058a475e8d0070b17610"
+				},
+				{
+					"path": "textures/rock_roughness.png",
+					"size": 134500,
+					"sha256": "7a9b6a50513cc737586469dc29b1399486f20c9fdacb2b6a4eef0e466abe740f"
+				},
+				{
+					"path": "textures/rock_roughness.png.import",
+					"size": 543,
+					"sha256": "8500e412038d4c9001a7e212dfea41795f342fc09848682b306b280f3cdaa369"
+				},
+				{
+					"path": "textures/wood_albedo.png",
+					"size": 308196,
+					"sha256": "68824fd9bd0b8a0210cec7a8b2d5d1703abad77fdf844e66efd40b5cedde14a3"
+				},
+				{
+					"path": "textures/wood_albedo.png.import",
+					"size": 540,
+					"sha256": "79455e240fb5cad9a349eb2ca1c8dcf73b827665a92f0cf67e13d0adb6697160"
+				},
+				{
+					"path": "textures/wood_normal.png",
+					"size": 340860,
+					"sha256": "8952538e96e5d11e120d5f9257d8a2ff51a0db521830d868e7949a22c472240d"
+				},
+				{
+					"path": "textures/wood_normal.png.import",
+					"size": 540,
+					"sha256": "44234b725f838573da4c7d6acdf18736ca4f9e300f65442521c3941c3b9735dc"
+				},
+				{
+					"path": "textures/wood_roughness.png",
+					"size": 142363,
+					"sha256": "fd9616ba5c464168e1a06148849c9ec9e228f467cc72ec5ca5a2313ea63559d3"
+				},
+				{
+					"path": "textures/wood_roughness.png.import",
+					"size": 543,
+					"sha256": "433288235cfed4bf3275df032d50d2e402ae92155eb780ccd52f5d9b231540e1"
+				}
+			],
+			"preview": {
+				"path": "preview.png",
+				"size": 124052,
+				"sha256": "1bc4e6cafe244905dbfd26842858848c572188e4d2ff215e6cd148981f651637"
 			}
 		}
 	]

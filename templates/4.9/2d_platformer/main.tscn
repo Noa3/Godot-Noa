@@ -1,0 +1,882 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/moving_platform.gd" id="script_moving_platform"]
+[ext_resource type="Script" path="res://scripts/hazard.gd" id="script_hazard"]
+[ext_resource type="Script" path="res://scripts/checkpoint.gd" id="script_checkpoint"]
+[ext_resource type="Script" path="res://scripts/goal.gd" id="script_goal"]
+[ext_resource type="Script" path="res://scripts/gem.gd" id="script_gem"]
+[ext_resource type="Script" path="res://scripts/player.gd" id="script_player"]
+[ext_resource type="Script" path="res://scripts/ui.gd" id="script_ui"]
+
+[sub_resource type="Environment" id="Env_2d"]
+background_mode = 3
+glow_enabled = true
+glow_intensity = 1.0
+glow_blend_mode = 1
+glow_hdr_threshold = 0.95
+adjustment_enabled = true
+adjustment_saturation = 1.1
+
+
+[sub_resource type="Gradient" id="Grad_sky"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(0.16, 0.22, 0.5, 1, 0.62, 0.45, 0.62, 1, 0.98, 0.7, 0.5, 1)
+
+
+[sub_resource type="GradientTexture2D" id="Tex_sky"]
+gradient = SubResource("Grad_sky")
+width = 16
+height = 512
+fill_from = Vector2(0.5, 0)
+fill_to = Vector2(0.5, 1)
+
+
+[sub_resource type="Gradient" id="Grad_light"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
+
+
+[sub_resource type="GradientTexture2D" id="Tex_light"]
+gradient = SubResource("Grad_light")
+width = 256
+height = 256
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_1500_160"]
+size = Vector2(1500, 160)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_1220_160"]
+size = Vector2(1220, 160)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_1080_160"]
+size = Vector2(1080, 160)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_40_1400"]
+size = Vector2(40, 1400)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_300_40"]
+size = Vector2(300, 40)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_180_34"]
+size = Vector2(180, 34)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_110_28"]
+size = Vector2(110, 28)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_70_140"]
+size = Vector2(70, 140)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_40_50"]
+size = Vector2(40, 50)
+
+
+[sub_resource type="RectangleShape2D" id="Rect_44_70"]
+size = Vector2(44, 70)
+
+
+[node name="Main" type="Node2D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_2d")
+
+[node name="CanvasModulate" type="CanvasModulate" parent="."]
+color = Color(0.86, 0.84, 0.98, 1)
+
+[node name="Background" type="CanvasLayer" parent="."]
+layer = -2
+
+[node name="Sky" type="TextureRect" parent="Background"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+texture = SubResource("Tex_sky")
+expand_mode = 1
+
+[node name="Sun" type="Polygon2D" parent="Background"]
+position = Vector2(1400, 640)
+modulate = Color(1.5, 1.1, 0.75, 1)
+polygon = PackedVector2Array(80, 0, 79.0151, 12.5148, 76.0845, 24.7214, 71.2805, 36.3192, 64.7214, 47.0228, 56.5685, 56.5685, 47.0228, 64.7214, 36.3192, 71.2805, 24.7214, 76.0845, 12.5148, 79.0151, 0, 80, -12.5148, 79.0151, -24.7214, 76.0845, -36.3192, 71.2805, -47.0228, 64.7214, -56.5685, 56.5685, -64.7214, 47.0228, -71.2805, 36.3192, -76.0845, 24.7214, -79.0151, 12.5148, -80, 0, -79.0151, -12.5148, -76.0845, -24.7214, -71.2805, -36.3192, -64.7214, -47.0228, -56.5685, -56.5685, -47.0228, -64.7214, -36.3192, -71.2805, -24.7214, -76.0845, -12.5148, -79.0151, 0, -80, 12.5148, -79.0151, 24.7214, -76.0845, 36.3192, -71.2805, 47.0228, -64.7214, 56.5685, -56.5685, 64.7214, -47.0228, 71.2805, -36.3192, 76.0845, -24.7214, 79.0151, -12.5148)
+
+[node name="Parallax" type="ParallaxBackground" parent="."]
+layer = -1
+
+[node name="Far" type="ParallaxLayer" parent="Parallax"]
+motion_scale = Vector2(0.15, 1)
+motion_mirroring = Vector2(2400, 0)
+
+[node name="Hills" type="Polygon2D" parent="Parallax/Far"]
+color = Color(0.52, 0.42, 0.64, 1)
+polygon = PackedVector2Array(0, 1200, 0, 760, 50, 739.175, 100, 720.5679, 150, 706.0754, 200, 697, 250, 693.8672, 300, 696.3604, 350, 703.3823, 400, 713.2346, 450, 723.8871, 500, 733.2958, 550, 739.7216, 600, 742, 650, 739.7216, 700, 733.2958, 750, 723.8871, 800, 713.2346, 850, 703.3823, 900, 696.3604, 950, 693.8672, 1000, 697, 1050, 706.0754, 1100, 720.5679, 1150, 739.175, 1200, 760, 1250, 780.825, 1300, 799.4321, 1350, 813.9246, 1400, 823, 1450, 826.1328, 1500, 823.6396, 1550, 816.6177, 1600, 806.7654, 1650, 796.1129, 1700, 786.7042, 1750, 780.2784, 1800, 778, 1850, 780.2784, 1900, 786.7042, 1950, 796.1129, 2000, 806.7654, 2050, 816.6177, 2100, 823.6396, 2150, 826.1328, 2200, 823, 2250, 813.9246, 2300, 799.4321, 2350, 780.825, 2400, 760, 2400, 1200)
+
+[node name="Mid" type="ParallaxLayer" parent="Parallax"]
+motion_scale = Vector2(0.35, 1)
+motion_mirroring = Vector2(2400, 0)
+
+[node name="Hills" type="Polygon2D" parent="Parallax/Mid"]
+color = Color(0.32, 0.31, 0.54, 1)
+polygon = PackedVector2Array(0, 1200, 0, 792.8287, 50, 817.8474, 100, 830.9613, 150, 829.7151, 200, 818.8216, 250, 807.9279, 300, 807.2778, 350, 823.0866, 400, 854.5672, 450, 893.8639, 500, 928.9478, 550, 948.3009, 600, 945.4735, 650, 921.6444, 700, 885.1325, 750, 848.0634, 800, 821.5597, 850, 811.4303, 900, 816.1202, 950, 827.7444, 1000, 835.7522, 1050, 831.6788, 1100, 812.9959, 1150, 784.4428, 1200, 756.2715, 1250, 740.115, 1300, 744.1799, 1350, 769.7509, 1400, 810.4574, 1450, 854.6207, 1500, 889.7297, 1550, 907.2207, 1600, 905.6116, 1650, 890.7223, 1700, 872.9185, 1750, 862.5405, 1800, 865.4262, 1850, 880.3932, 1900, 899.7263, 1950, 912.4706, 2000, 909.1613, 2050, 886.0211, 2100, 846.8723, 2150, 801.9483, 2200, 764.0691, 2250, 743.7349, 2300, 745.1378, 2350, 764.7159, 2400, 792.8287, 2400, 1200)
+
+[node name="Near" type="ParallaxLayer" parent="Parallax"]
+motion_scale = Vector2(0.6, 1)
+motion_mirroring = Vector2(2400, 0)
+
+[node name="Hills" type="Polygon2D" parent="Parallax/Near"]
+color = Color(0.2, 0.25, 0.4, 1)
+polygon = PackedVector2Array(0, 1200, 0, 916.5918, 50, 927.4619, 100, 960.9441, 150, 999.6286, 200, 1017.5566, 250, 999.8765, 300, 954.5897, 350, 907.1783, 400, 882.1809, 450, 885.9042, 500, 903.5053, 550, 912.4225, 600, 901.3674, 650, 879.8139, 700, 870.4597, 750, 890.5782, 800, 936.9868, 850, 986.6251, 900, 1012.5818, 950, 1003.3354, 1000, 970.4321, 1050, 938.7944, 1100, 927.3454, 1150, 935.0898, 1200, 943.4082, 1250, 932.5381, 1300, 899.0559, 1350, 860.3714, 1400, 842.4434, 1450, 860.1235, 1500, 905.4103, 1550, 952.8217, 1600, 977.8191, 1650, 974.0958, 1700, 956.4947, 1750, 947.5775, 1800, 958.6326, 1850, 980.1861, 1900, 989.5403, 1950, 969.4218, 2000, 923.0132, 2050, 873.3749, 2100, 847.4182, 2150, 856.6646, 2200, 889.5679, 2250, 921.2056, 2300, 932.6546, 2350, 924.9102, 2400, 916.5918, 2400, 1200)
+
+[node name="Level" type="Node2D" parent="."]
+
+[node name="Ground1" type="StaticBody2D" parent="Level"]
+position = Vector2(750, 1020)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Ground1"]
+shape = SubResource("Rect_1500_160")
+
+[node name="Outline" type="Polygon2D" parent="Level/Ground1"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(740, -84, 744.3262, -83.3148, 748.229, -81.3262, 751.3262, -78.229, 753.3148, -74.3262, 754, -70, 754, 70, 753.3148, 74.3262, 751.3262, 78.229, 748.229, 81.3262, 744.3262, 83.3148, 740, 84, -740, 84, -744.3262, 83.3148, -748.229, 81.3262, -751.3262, 78.229, -753.3148, 74.3262, -754, 70, -754, -70, -753.3148, -74.3262, -751.3262, -78.229, -748.229, -81.3262, -744.3262, -83.3148, -740, -84)
+
+[node name="Body" type="Polygon2D" parent="Level/Ground1"]
+color = Color(0.52, 0.38, 0.33, 1)
+polygon = PackedVector2Array(738, -80, 741.7082, -79.4127, 745.0534, -77.7082, 747.7082, -75.0534, 749.4127, -71.7082, 750, -68, 750, 68, 749.4127, 71.7082, 747.7082, 75.0534, 745.0534, 77.7082, 741.7082, 79.4127, 738, 80, -738, 80, -741.7082, 79.4127, -745.0534, 77.7082, -747.7082, 75.0534, -749.4127, 71.7082, -750, 68, -750, -68, -749.4127, -71.7082, -747.7082, -75.0534, -745.0534, -77.7082, -741.7082, -79.4127, -738, -80)
+
+[node name="Top" type="Polygon2D" parent="Level/Ground1"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(738, -80, 741.7082, -79.4127, 745.0534, -77.7082, 747.7082, -75.0534, 749.4127, -71.7082, 750, -68, 750, -66, 749.4127, -66, 747.7082, -66, 745.0534, -66, 741.7082, -66, 738, -66, -738, -66, -741.7082, -66, -745.0534, -66, -747.7082, -66, -749.4127, -66, -750, -66, -750, -68, -749.4127, -71.7082, -747.7082, -75.0534, -745.0534, -77.7082, -741.7082, -79.4127, -738, -80)
+
+[node name="Ground2" type="StaticBody2D" parent="Level"]
+position = Vector2(2390, 1020)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Ground2"]
+shape = SubResource("Rect_1220_160")
+
+[node name="Outline" type="Polygon2D" parent="Level/Ground2"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(600, -84, 604.3262, -83.3148, 608.229, -81.3262, 611.3262, -78.229, 613.3148, -74.3262, 614, -70, 614, 70, 613.3148, 74.3262, 611.3262, 78.229, 608.229, 81.3262, 604.3262, 83.3148, 600, 84, -600, 84, -604.3262, 83.3148, -608.229, 81.3262, -611.3262, 78.229, -613.3148, 74.3262, -614, 70, -614, -70, -613.3148, -74.3262, -611.3262, -78.229, -608.229, -81.3262, -604.3262, -83.3148, -600, -84)
+
+[node name="Body" type="Polygon2D" parent="Level/Ground2"]
+color = Color(0.52, 0.38, 0.33, 1)
+polygon = PackedVector2Array(598, -80, 601.7082, -79.4127, 605.0534, -77.7082, 607.7082, -75.0534, 609.4127, -71.7082, 610, -68, 610, 68, 609.4127, 71.7082, 607.7082, 75.0534, 605.0534, 77.7082, 601.7082, 79.4127, 598, 80, -598, 80, -601.7082, 79.4127, -605.0534, 77.7082, -607.7082, 75.0534, -609.4127, 71.7082, -610, 68, -610, -68, -609.4127, -71.7082, -607.7082, -75.0534, -605.0534, -77.7082, -601.7082, -79.4127, -598, -80)
+
+[node name="Top" type="Polygon2D" parent="Level/Ground2"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(598, -80, 601.7082, -79.4127, 605.0534, -77.7082, 607.7082, -75.0534, 609.4127, -71.7082, 610, -68, 610, -66, 609.4127, -66, 607.7082, -66, 605.0534, -66, 601.7082, -66, 598, -66, -598, -66, -601.7082, -66, -605.0534, -66, -607.7082, -66, -609.4127, -66, -610, -66, -610, -68, -609.4127, -71.7082, -607.7082, -75.0534, -605.0534, -77.7082, -601.7082, -79.4127, -598, -80)
+
+[node name="Ground3" type="StaticBody2D" parent="Level"]
+position = Vector2(4260, 1020)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Ground3"]
+shape = SubResource("Rect_1080_160")
+
+[node name="Outline" type="Polygon2D" parent="Level/Ground3"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(530, -84, 534.3262, -83.3148, 538.229, -81.3262, 541.3262, -78.229, 543.3148, -74.3262, 544, -70, 544, 70, 543.3148, 74.3262, 541.3262, 78.229, 538.229, 81.3262, 534.3262, 83.3148, 530, 84, -530, 84, -534.3262, 83.3148, -538.229, 81.3262, -541.3262, 78.229, -543.3148, 74.3262, -544, 70, -544, -70, -543.3148, -74.3262, -541.3262, -78.229, -538.229, -81.3262, -534.3262, -83.3148, -530, -84)
+
+[node name="Body" type="Polygon2D" parent="Level/Ground3"]
+color = Color(0.52, 0.38, 0.33, 1)
+polygon = PackedVector2Array(528, -80, 531.7082, -79.4127, 535.0534, -77.7082, 537.7082, -75.0534, 539.4127, -71.7082, 540, -68, 540, 68, 539.4127, 71.7082, 537.7082, 75.0534, 535.0534, 77.7082, 531.7082, 79.4127, 528, 80, -528, 80, -531.7082, 79.4127, -535.0534, 77.7082, -537.7082, 75.0534, -539.4127, 71.7082, -540, 68, -540, -68, -539.4127, -71.7082, -537.7082, -75.0534, -535.0534, -77.7082, -531.7082, -79.4127, -528, -80)
+
+[node name="Top" type="Polygon2D" parent="Level/Ground3"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(528, -80, 531.7082, -79.4127, 535.0534, -77.7082, 537.7082, -75.0534, 539.4127, -71.7082, 540, -68, 540, -66, 539.4127, -66, 537.7082, -66, 535.0534, -66, 531.7082, -66, 528, -66, -528, -66, -531.7082, -66, -535.0534, -66, -537.7082, -66, -539.4127, -66, -540, -66, -540, -68, -539.4127, -71.7082, -537.7082, -75.0534, -535.0534, -77.7082, -531.7082, -79.4127, -528, -80)
+
+[node name="WallLeft" type="StaticBody2D" parent="Level"]
+position = Vector2(-20, 540)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/WallLeft"]
+shape = SubResource("Rect_40_1400")
+
+[node name="WallRight" type="StaticBody2D" parent="Level"]
+position = Vector2(4820, 540)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/WallRight"]
+shape = SubResource("Rect_40_1400")
+
+[node name="Platform1" type="StaticBody2D" parent="Level"]
+position = Vector2(600, 800)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Platform1"]
+shape = SubResource("Rect_300_40")
+
+[node name="Outline" type="Polygon2D" parent="Level/Platform1"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(140, -24, 144.3262, -23.3148, 148.229, -21.3262, 151.3262, -18.229, 153.3148, -14.3262, 154, -10, 154, 10, 153.3148, 14.3262, 151.3262, 18.229, 148.229, 21.3262, 144.3262, 23.3148, 140, 24, -140, 24, -144.3262, 23.3148, -148.229, 21.3262, -151.3262, 18.229, -153.3148, 14.3262, -154, 10, -154, -10, -153.3148, -14.3262, -151.3262, -18.229, -148.229, -21.3262, -144.3262, -23.3148, -140, -24)
+
+[node name="Body" type="Polygon2D" parent="Level/Platform1"]
+color = Color(0.42, 0.4, 0.58, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, 8, 149.4127, 11.7082, 147.7082, 15.0534, 145.0534, 17.7082, 141.7082, 19.4127, 138, 20, -138, 20, -141.7082, 19.4127, -145.0534, 17.7082, -147.7082, 15.0534, -149.4127, 11.7082, -150, 8, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Top" type="Polygon2D" parent="Level/Platform1"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, -6, 149.4127, -6, 147.7082, -6, 145.0534, -6, 141.7082, -6, 138, -6, -138, -6, -141.7082, -6, -145.0534, -6, -147.7082, -6, -149.4127, -6, -150, -6, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Platform2" type="StaticBody2D" parent="Level"]
+position = Vector2(1000, 660)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Platform2"]
+shape = SubResource("Rect_300_40")
+
+[node name="Outline" type="Polygon2D" parent="Level/Platform2"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(140, -24, 144.3262, -23.3148, 148.229, -21.3262, 151.3262, -18.229, 153.3148, -14.3262, 154, -10, 154, 10, 153.3148, 14.3262, 151.3262, 18.229, 148.229, 21.3262, 144.3262, 23.3148, 140, 24, -140, 24, -144.3262, 23.3148, -148.229, 21.3262, -151.3262, 18.229, -153.3148, 14.3262, -154, 10, -154, -10, -153.3148, -14.3262, -151.3262, -18.229, -148.229, -21.3262, -144.3262, -23.3148, -140, -24)
+
+[node name="Body" type="Polygon2D" parent="Level/Platform2"]
+color = Color(0.42, 0.4, 0.58, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, 8, 149.4127, 11.7082, 147.7082, 15.0534, 145.0534, 17.7082, 141.7082, 19.4127, 138, 20, -138, 20, -141.7082, 19.4127, -145.0534, 17.7082, -147.7082, 15.0534, -149.4127, 11.7082, -150, 8, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Top" type="Polygon2D" parent="Level/Platform2"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, -6, 149.4127, -6, 147.7082, -6, 145.0534, -6, 141.7082, -6, 138, -6, -138, -6, -141.7082, -6, -145.0534, -6, -147.7082, -6, -149.4127, -6, -150, -6, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Platform3" type="StaticBody2D" parent="Level"]
+position = Vector2(1400, 780)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Platform3"]
+shape = SubResource("Rect_300_40")
+
+[node name="Outline" type="Polygon2D" parent="Level/Platform3"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(140, -24, 144.3262, -23.3148, 148.229, -21.3262, 151.3262, -18.229, 153.3148, -14.3262, 154, -10, 154, 10, 153.3148, 14.3262, 151.3262, 18.229, 148.229, 21.3262, 144.3262, 23.3148, 140, 24, -140, 24, -144.3262, 23.3148, -148.229, 21.3262, -151.3262, 18.229, -153.3148, 14.3262, -154, 10, -154, -10, -153.3148, -14.3262, -151.3262, -18.229, -148.229, -21.3262, -144.3262, -23.3148, -140, -24)
+
+[node name="Body" type="Polygon2D" parent="Level/Platform3"]
+color = Color(0.42, 0.4, 0.58, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, 8, 149.4127, 11.7082, 147.7082, 15.0534, 145.0534, 17.7082, 141.7082, 19.4127, 138, 20, -138, 20, -141.7082, 19.4127, -145.0534, 17.7082, -147.7082, 15.0534, -149.4127, 11.7082, -150, 8, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Top" type="Polygon2D" parent="Level/Platform3"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, -6, 149.4127, -6, 147.7082, -6, 145.0534, -6, 141.7082, -6, 138, -6, -138, -6, -141.7082, -6, -145.0534, -6, -147.7082, -6, -149.4127, -6, -150, -6, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Platform4" type="StaticBody2D" parent="Level"]
+position = Vector2(2240, 760)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Platform4"]
+shape = SubResource("Rect_300_40")
+
+[node name="Outline" type="Polygon2D" parent="Level/Platform4"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(140, -24, 144.3262, -23.3148, 148.229, -21.3262, 151.3262, -18.229, 153.3148, -14.3262, 154, -10, 154, 10, 153.3148, 14.3262, 151.3262, 18.229, 148.229, 21.3262, 144.3262, 23.3148, 140, 24, -140, 24, -144.3262, 23.3148, -148.229, 21.3262, -151.3262, 18.229, -153.3148, 14.3262, -154, 10, -154, -10, -153.3148, -14.3262, -151.3262, -18.229, -148.229, -21.3262, -144.3262, -23.3148, -140, -24)
+
+[node name="Body" type="Polygon2D" parent="Level/Platform4"]
+color = Color(0.42, 0.4, 0.58, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, 8, 149.4127, 11.7082, 147.7082, 15.0534, 145.0534, 17.7082, 141.7082, 19.4127, 138, 20, -138, 20, -141.7082, 19.4127, -145.0534, 17.7082, -147.7082, 15.0534, -149.4127, 11.7082, -150, 8, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Top" type="Polygon2D" parent="Level/Platform4"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, -6, 149.4127, -6, 147.7082, -6, 145.0534, -6, 141.7082, -6, 138, -6, -138, -6, -141.7082, -6, -145.0534, -6, -147.7082, -6, -149.4127, -6, -150, -6, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Platform5" type="StaticBody2D" parent="Level"]
+position = Vector2(2640, 620)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Platform5"]
+shape = SubResource("Rect_300_40")
+
+[node name="Outline" type="Polygon2D" parent="Level/Platform5"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(140, -24, 144.3262, -23.3148, 148.229, -21.3262, 151.3262, -18.229, 153.3148, -14.3262, 154, -10, 154, 10, 153.3148, 14.3262, 151.3262, 18.229, 148.229, 21.3262, 144.3262, 23.3148, 140, 24, -140, 24, -144.3262, 23.3148, -148.229, 21.3262, -151.3262, 18.229, -153.3148, 14.3262, -154, 10, -154, -10, -153.3148, -14.3262, -151.3262, -18.229, -148.229, -21.3262, -144.3262, -23.3148, -140, -24)
+
+[node name="Body" type="Polygon2D" parent="Level/Platform5"]
+color = Color(0.42, 0.4, 0.58, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, 8, 149.4127, 11.7082, 147.7082, 15.0534, 145.0534, 17.7082, 141.7082, 19.4127, 138, 20, -138, 20, -141.7082, 19.4127, -145.0534, 17.7082, -147.7082, 15.0534, -149.4127, 11.7082, -150, 8, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Top" type="Polygon2D" parent="Level/Platform5"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, -6, 149.4127, -6, 147.7082, -6, 145.0534, -6, 141.7082, -6, 138, -6, -138, -6, -141.7082, -6, -145.0534, -6, -147.7082, -6, -149.4127, -6, -150, -6, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Platform6" type="StaticBody2D" parent="Level"]
+position = Vector2(4050, 780)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Platform6"]
+shape = SubResource("Rect_300_40")
+
+[node name="Outline" type="Polygon2D" parent="Level/Platform6"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(140, -24, 144.3262, -23.3148, 148.229, -21.3262, 151.3262, -18.229, 153.3148, -14.3262, 154, -10, 154, 10, 153.3148, 14.3262, 151.3262, 18.229, 148.229, 21.3262, 144.3262, 23.3148, 140, 24, -140, 24, -144.3262, 23.3148, -148.229, 21.3262, -151.3262, 18.229, -153.3148, 14.3262, -154, 10, -154, -10, -153.3148, -14.3262, -151.3262, -18.229, -148.229, -21.3262, -144.3262, -23.3148, -140, -24)
+
+[node name="Body" type="Polygon2D" parent="Level/Platform6"]
+color = Color(0.42, 0.4, 0.58, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, 8, 149.4127, 11.7082, 147.7082, 15.0534, 145.0534, 17.7082, 141.7082, 19.4127, 138, 20, -138, 20, -141.7082, 19.4127, -145.0534, 17.7082, -147.7082, 15.0534, -149.4127, 11.7082, -150, 8, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Top" type="Polygon2D" parent="Level/Platform6"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, -6, 149.4127, -6, 147.7082, -6, 145.0534, -6, 141.7082, -6, 138, -6, -138, -6, -141.7082, -6, -145.0534, -6, -147.7082, -6, -149.4127, -6, -150, -6, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Platform7" type="StaticBody2D" parent="Level"]
+position = Vector2(4400, 640)
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Platform7"]
+shape = SubResource("Rect_300_40")
+
+[node name="Outline" type="Polygon2D" parent="Level/Platform7"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(140, -24, 144.3262, -23.3148, 148.229, -21.3262, 151.3262, -18.229, 153.3148, -14.3262, 154, -10, 154, 10, 153.3148, 14.3262, 151.3262, 18.229, 148.229, 21.3262, 144.3262, 23.3148, 140, 24, -140, 24, -144.3262, 23.3148, -148.229, 21.3262, -151.3262, 18.229, -153.3148, 14.3262, -154, 10, -154, -10, -153.3148, -14.3262, -151.3262, -18.229, -148.229, -21.3262, -144.3262, -23.3148, -140, -24)
+
+[node name="Body" type="Polygon2D" parent="Level/Platform7"]
+color = Color(0.42, 0.4, 0.58, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, 8, 149.4127, 11.7082, 147.7082, 15.0534, 145.0534, 17.7082, 141.7082, 19.4127, 138, 20, -138, 20, -141.7082, 19.4127, -145.0534, 17.7082, -147.7082, 15.0534, -149.4127, 11.7082, -150, 8, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="Top" type="Polygon2D" parent="Level/Platform7"]
+color = Color(0.45, 0.78, 0.4, 1)
+polygon = PackedVector2Array(138, -20, 141.7082, -19.4127, 145.0534, -17.7082, 147.7082, -15.0534, 149.4127, -11.7082, 150, -8, 150, -6, 149.4127, -6, 147.7082, -6, 145.0534, -6, 141.7082, -6, 138, -6, -138, -6, -141.7082, -6, -145.0534, -6, -147.7082, -6, -149.4127, -6, -150, -6, -150, -8, -149.4127, -11.7082, -147.7082, -15.0534, -145.0534, -17.7082, -141.7082, -19.4127, -138, -20)
+
+[node name="MovingPlatform" type="AnimatableBody2D" parent="Level"]
+position = Vector2(3150, 960)
+sync_to_physics = true
+script = ExtResource("script_moving_platform")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/MovingPlatform"]
+shape = SubResource("Rect_180_34")
+
+[node name="Outline" type="Polygon2D" parent="Level/MovingPlatform"]
+color = Color(0.1, 0.08, 0.14, 1)
+polygon = PackedVector2Array(80, -21, 84.3262, -20.3148, 88.229, -18.3262, 91.3262, -15.229, 93.3148, -11.3262, 94, -7, 94, 7, 93.3148, 11.3262, 91.3262, 15.229, 88.229, 18.3262, 84.3262, 20.3148, 80, 21, -80, 21, -84.3262, 20.3148, -88.229, 18.3262, -91.3262, 15.229, -93.3148, 11.3262, -94, 7, -94, -7, -93.3148, -11.3262, -91.3262, -15.229, -88.229, -18.3262, -84.3262, -20.3148, -80, -21)
+
+[node name="Body" type="Polygon2D" parent="Level/MovingPlatform"]
+color = Color(0.55, 0.4, 0.3, 1)
+polygon = PackedVector2Array(78, -17, 81.7082, -16.4127, 85.0534, -14.7082, 87.7082, -12.0534, 89.4127, -8.7082, 90, -5, 90, 5, 89.4127, 8.7082, 87.7082, 12.0534, 85.0534, 14.7082, 81.7082, 16.4127, 78, 17, -78, 17, -81.7082, 16.4127, -85.0534, 14.7082, -87.7082, 12.0534, -89.4127, 8.7082, -90, 5, -90, -5, -89.4127, -8.7082, -87.7082, -12.0534, -85.0534, -14.7082, -81.7082, -16.4127, -78, -17)
+
+[node name="Top" type="Polygon2D" parent="Level/MovingPlatform"]
+color = Color(0.95, 0.75, 0.35, 1)
+polygon = PackedVector2Array(78, -17, 81.7082, -16.4127, 85.0534, -14.7082, 87.7082, -12.0534, 89.4127, -8.7082, 90, -5, 90, -3, 89.4127, -3, 87.7082, -3, 85.0534, -3, 81.7082, -3, 78, -3, -78, -3, -81.7082, -3, -85.0534, -3, -87.7082, -3, -89.4127, -3, -90, -3, -90, -5, -89.4127, -8.7082, -87.7082, -12.0534, -85.0534, -14.7082, -81.7082, -16.4127, -78, -17)
+
+[node name="Spikes0" type="Area2D" parent="Level"]
+position = Vector2(2060, 940)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_hazard")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Spikes0"]
+position = Vector2(0, -14)
+shape = SubResource("Rect_110_28")
+
+[node name="Spike0" type="Polygon2D" parent="Level/Spikes0"]
+position = Vector2(-36, 0)
+color = Color(0.85, 0.88, 0.95, 1)
+polygon = PackedVector2Array(-18, 0, 0, -46, 18, 0)
+
+[node name="Spike1" type="Polygon2D" parent="Level/Spikes0"]
+position = Vector2(0, 0)
+color = Color(0.85, 0.88, 0.95, 1)
+polygon = PackedVector2Array(-18, 0, 0, -46, 18, 0)
+
+[node name="Spike2" type="Polygon2D" parent="Level/Spikes0"]
+position = Vector2(36, 0)
+color = Color(0.85, 0.88, 0.95, 1)
+polygon = PackedVector2Array(-18, 0, 0, -46, 18, 0)
+
+[node name="Spikes1" type="Area2D" parent="Level"]
+position = Vector2(3980, 940)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_hazard")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Spikes1"]
+position = Vector2(0, -14)
+shape = SubResource("Rect_110_28")
+
+[node name="Spike0" type="Polygon2D" parent="Level/Spikes1"]
+position = Vector2(-36, 0)
+color = Color(0.85, 0.88, 0.95, 1)
+polygon = PackedVector2Array(-18, 0, 0, -46, 18, 0)
+
+[node name="Spike1" type="Polygon2D" parent="Level/Spikes1"]
+position = Vector2(0, 0)
+color = Color(0.85, 0.88, 0.95, 1)
+polygon = PackedVector2Array(-18, 0, 0, -46, 18, 0)
+
+[node name="Spike2" type="Polygon2D" parent="Level/Spikes1"]
+position = Vector2(36, 0)
+color = Color(0.85, 0.88, 0.95, 1)
+polygon = PackedVector2Array(-18, 0, 0, -46, 18, 0)
+
+[node name="Checkpoint1" type="Area2D" parent="Level" groups=["checkpoints"]]
+position = Vector2(1860, 940)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_checkpoint")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Checkpoint1"]
+position = Vector2(0, -60)
+shape = SubResource("Rect_70_140")
+
+[node name="Pole" type="Polygon2D" parent="Level/Checkpoint1"]
+color = Color(0.82, 0.82, 0.9, 1)
+polygon = PackedVector2Array(-3, 0, 3, 0, 3, -120, -3, -120)
+
+[node name="Cloth" type="Polygon2D" parent="Level/Checkpoint1"]
+color = Color(0.5, 0.5, 0.6, 1)
+polygon = PackedVector2Array(3, -120, 3, -80, 56, -100)
+
+[node name="Checkpoint2" type="Area2D" parent="Level" groups=["checkpoints"]]
+position = Vector2(3790, 940)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_checkpoint")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Checkpoint2"]
+position = Vector2(0, -60)
+shape = SubResource("Rect_70_140")
+
+[node name="Pole" type="Polygon2D" parent="Level/Checkpoint2"]
+color = Color(0.82, 0.82, 0.9, 1)
+polygon = PackedVector2Array(-3, 0, 3, 0, 3, -120, -3, -120)
+
+[node name="Cloth" type="Polygon2D" parent="Level/Checkpoint2"]
+color = Color(0.5, 0.5, 0.6, 1)
+polygon = PackedVector2Array(3, -120, 3, -80, 56, -100)
+
+[node name="Goal" type="Area2D" parent="Level" groups=["goal"]]
+position = Vector2(4650, 940)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_goal")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Goal"]
+position = Vector2(0, -60)
+shape = SubResource("Rect_70_140")
+
+[node name="Pole" type="Polygon2D" parent="Level/Goal"]
+color = Color(0.82, 0.82, 0.9, 1)
+polygon = PackedVector2Array(-3, 0, 3, 0, 3, -120, -3, -120)
+
+[node name="Cloth" type="Polygon2D" parent="Level/Goal"]
+color = Color(0.5, 0.5, 0.6, 1)
+polygon = PackedVector2Array(3, -120, 3, -80, 56, -100)
+
+[node name="Gem0" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(600, 730)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem0"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem0"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem0"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem1" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(1000, 590)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem1"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem1"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem1"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem2" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(1400, 710)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem2"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem2"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem2"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem3" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(1640, 820)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem3"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem3"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem3"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem4" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(2240, 690)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem4"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem4"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem4"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem5" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(2640, 550)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem5"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem5"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem5"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem6" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(3150, 800)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem6"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem6"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem6"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem7" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(3450, 700)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem7"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem7"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem7"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem8" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(4050, 710)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem8"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem8"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem8"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Gem9" type="Area2D" parent="Level" groups=["gems"]]
+position = Vector2(4400, 570)
+collision_layer = 0
+collision_mask = 2
+script = ExtResource("script_gem")
+
+[node name="Collision" type="CollisionShape2D" parent="Level/Gem9"]
+shape = SubResource("Rect_40_50")
+
+[node name="Shape" type="Polygon2D" parent="Level/Gem9"]
+modulate = Color(2.6, 1.3, 0.4, 1)
+polygon = PackedVector2Array(0, -24, 16, 0, 0, 24, -16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Gem9"]
+position = Vector2(0, 0)
+color = Color(1, 0.65, 0.25, 1)
+energy = 0.8
+texture = SubResource("Tex_light")
+texture_scale = 1.4
+
+[node name="Crystal0" type="Polygon2D" parent="Level"]
+position = Vector2(180, 940)
+modulate = Color(0.8, 1.6, 2.2, 1)
+polygon = PackedVector2Array(-14, 0, -8, -44, 0, -70, 8, -40, 16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Crystal0"]
+position = Vector2(0, -30)
+color = Color(0.45, 0.8, 1, 1)
+energy = 0.7
+texture = SubResource("Tex_light")
+texture_scale = 2.2
+
+[node name="Crystal1" type="Polygon2D" parent="Level"]
+position = Vector2(860, 940)
+modulate = Color(0.8, 1.6, 2.2, 1)
+polygon = PackedVector2Array(-14, 0, -8, -44, 0, -70, 8, -40, 16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Crystal1"]
+position = Vector2(0, -30)
+color = Color(0.45, 0.8, 1, 1)
+energy = 0.7
+texture = SubResource("Tex_light")
+texture_scale = 2.2
+
+[node name="Crystal2" type="Polygon2D" parent="Level"]
+position = Vector2(1300, 940)
+modulate = Color(0.8, 1.6, 2.2, 1)
+polygon = PackedVector2Array(-14, 0, -8, -44, 0, -70, 8, -40, 16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Crystal2"]
+position = Vector2(0, -30)
+color = Color(0.45, 0.8, 1, 1)
+energy = 0.7
+texture = SubResource("Tex_light")
+texture_scale = 2.2
+
+[node name="Crystal3" type="Polygon2D" parent="Level"]
+position = Vector2(2100, 940)
+modulate = Color(0.8, 1.6, 2.2, 1)
+polygon = PackedVector2Array(-14, 0, -8, -44, 0, -70, 8, -40, 16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Crystal3"]
+position = Vector2(0, -30)
+color = Color(0.45, 0.8, 1, 1)
+energy = 0.7
+texture = SubResource("Tex_light")
+texture_scale = 2.2
+
+[node name="Crystal4" type="Polygon2D" parent="Level"]
+position = Vector2(2500, 940)
+modulate = Color(0.8, 1.6, 2.2, 1)
+polygon = PackedVector2Array(-14, 0, -8, -44, 0, -70, 8, -40, 16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Crystal4"]
+position = Vector2(0, -30)
+color = Color(0.45, 0.8, 1, 1)
+energy = 0.7
+texture = SubResource("Tex_light")
+texture_scale = 2.2
+
+[node name="Crystal6" type="Polygon2D" parent="Level"]
+position = Vector2(4200, 940)
+modulate = Color(0.8, 1.6, 2.2, 1)
+polygon = PackedVector2Array(-14, 0, -8, -44, 0, -70, 8, -40, 16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Crystal6"]
+position = Vector2(0, -30)
+color = Color(0.45, 0.8, 1, 1)
+energy = 0.7
+texture = SubResource("Tex_light")
+texture_scale = 2.2
+
+[node name="Crystal7" type="Polygon2D" parent="Level"]
+position = Vector2(4500, 940)
+modulate = Color(0.8, 1.6, 2.2, 1)
+polygon = PackedVector2Array(-14, 0, -8, -44, 0, -70, 8, -40, 16, 0)
+
+[node name="Glow" type="PointLight2D" parent="Level/Crystal7"]
+position = Vector2(0, -30)
+color = Color(0.45, 0.8, 1, 1)
+energy = 0.7
+texture = SubResource("Tex_light")
+texture_scale = 2.2
+
+[node name="Fireflies" type="CPUParticles2D" parent="."]
+position = Vector2(2400, 600)
+amount = 90
+lifetime = 7.0
+preprocess = 7.0
+local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(2400, 360)
+direction = Vector2(0, -1)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 6.0
+initial_velocity_max = 22.0
+scale_amount_min = 2.0
+scale_amount_max = 4.0
+color = Color(2.2, 2, 0.8, 1)
+
+[node name="Player" type="CharacterBody2D" parent="."]
+position = Vector2(200, 900)
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("script_player")
+
+[node name="Collision" type="CollisionShape2D" parent="Player"]
+shape = SubResource("Rect_44_70")
+
+[node name="Visual" type="Node2D" parent="Player"]
+position = Vector2(0, 35)
+
+[node name="Outline" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(0, -35)
+color = Color(0.05, 0.08, 0.16, 1)
+polygon = PackedVector2Array(3, -39, 11.0344, -37.7275, 18.2824, -34.0344, 24.0344, -28.2824, 27.7275, -21.0344, 29, -13, 29, 13, 27.7275, 21.0344, 24.0344, 28.2824, 18.2824, 34.0344, 11.0344, 37.7275, 3, 39, -3, 39, -11.0344, 37.7275, -18.2824, 34.0344, -24.0344, 28.2824, -27.7275, 21.0344, -29, 13, -29, -13, -27.7275, -21.0344, -24.0344, -28.2824, -18.2824, -34.0344, -11.0344, -37.7275, -3, -39)
+
+[node name="Body" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(0, -35)
+color = Color(0.32, 0.72, 1, 1)
+polygon = PackedVector2Array(3, -35, 9.7984, -33.9232, 15.9313, -30.7984, 20.7984, -25.9313, 23.9232, -19.7984, 25, -13, 25, 13, 23.9232, 19.7984, 20.7984, 25.9313, 15.9313, 30.7984, 9.7984, 33.9232, 3, 35, -3, 35, -9.7984, 33.9232, -15.9313, 30.7984, -20.7984, 25.9313, -23.9232, 19.7984, -25, 13, -25, -13, -23.9232, -19.7984, -20.7984, -25.9313, -15.9313, -30.7984, -9.7984, -33.9232, -3, -35)
+
+[node name="Belly" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(0, -26)
+color = Color(0.7, 0.9, 1, 1)
+polygon = PackedVector2Array(1, -17, 5.3262, -16.3148, 9.229, -14.3262, 12.3262, -11.229, 14.3148, -7.3262, 15, -3, 15, 3, 14.3148, 7.3262, 12.3262, 11.229, 9.229, 14.3262, 5.3262, 16.3148, 1, 17, -1, 17, -5.3262, 16.3148, -9.229, 14.3262, -12.3262, 11.229, -14.3148, 7.3262, -15, 3, -15, -3, -14.3148, -7.3262, -12.3262, -11.229, -9.229, -14.3262, -5.3262, -16.3148, -1, -17)
+
+[node name="EyeL" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(-9, -50)
+color = Color(1, 1, 1, 1)
+polygon = PackedVector2Array(8, 0, 7.6085, 2.4721, 6.4721, 4.7023, 4.7023, 6.4721, 2.4721, 7.6085, 0, 8, -2.4721, 7.6085, -4.7023, 6.4721, -6.4721, 4.7023, -7.6085, 2.4721, -8, 0, -7.6085, -2.4721, -6.4721, -4.7023, -4.7023, -6.4721, -2.4721, -7.6085, 0, -8, 2.4721, -7.6085, 4.7023, -6.4721, 6.4721, -4.7023, 7.6085, -2.4721)
+
+[node name="EyeR" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(11, -50)
+color = Color(1, 1, 1, 1)
+polygon = PackedVector2Array(8, 0, 7.6085, 2.4721, 6.4721, 4.7023, 4.7023, 6.4721, 2.4721, 7.6085, 0, 8, -2.4721, 7.6085, -4.7023, 6.4721, -6.4721, 4.7023, -7.6085, 2.4721, -8, 0, -7.6085, -2.4721, -6.4721, -4.7023, -4.7023, -6.4721, -2.4721, -7.6085, 0, -8, 2.4721, -7.6085, 4.7023, -6.4721, 6.4721, -4.7023, 7.6085, -2.4721)
+
+[node name="PupilL" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(-7, -50)
+color = Color(0.05, 0.08, 0.2, 1)
+polygon = PackedVector2Array(4, 0, 3.6039, 1.7355, 2.494, 3.1273, 0.8901, 3.8997, -0.8901, 3.8997, -2.494, 3.1273, -3.6039, 1.7355, -4, 0, -3.6039, -1.7355, -2.494, -3.1273, -0.8901, -3.8997, 0.8901, -3.8997, 2.494, -3.1273, 3.6039, -1.7355)
+
+[node name="PupilR" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(13, -50)
+color = Color(0.05, 0.08, 0.2, 1)
+polygon = PackedVector2Array(4, 0, 3.6039, 1.7355, 2.494, 3.1273, 0.8901, 3.8997, -0.8901, 3.8997, -2.494, 3.1273, -3.6039, 1.7355, -4, 0, -3.6039, -1.7355, -2.494, -3.1273, -0.8901, -3.8997, 0.8901, -3.8997, 2.494, -3.1273, 3.6039, -1.7355)
+
+[node name="Antenna" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(0, -72)
+color = Color(0.05, 0.08, 0.16, 1)
+polygon = PackedVector2Array(-2, 0, 2, 0, 3, -14, -3, -14)
+
+[node name="Bulb" type="Polygon2D" parent="Player/Visual"]
+position = Vector2(0, -88)
+modulate = Color(2.4, 1.5, 0.5, 1)
+polygon = PackedVector2Array(6, 0, 5.5433, 2.2961, 4.2426, 4.2426, 2.2961, 5.5433, 0, 6, -2.2961, 5.5433, -4.2426, 4.2426, -5.5433, 2.2961, -6, 0, -5.5433, -2.2961, -4.2426, -4.2426, -2.2961, -5.5433, 0, -6, 2.2961, -5.5433, 4.2426, -4.2426, 5.5433, -2.2961)
+
+[node name="Light" type="PointLight2D" parent="Player"]
+position = Vector2(0, -10)
+color = Color(0.7, 0.88, 1, 1)
+energy = 1
+texture = SubResource("Tex_light")
+texture_scale = 3.2
+
+[node name="Camera" type="Camera2D" parent="Player"]
+position_smoothing_enabled = true
+position_smoothing_speed = 7.0
+limit_left = 0
+limit_top = 0
+limit_right = 4800
+limit_bottom = 1080
+
+[node name="UI" type="CanvasLayer" parent="."]
+script = ExtResource("script_ui")
+
+[node name="Hint" type="Label" parent="UI"]
+offset_left = 24.0
+offset_top = 16.0
+offset_right = 1300.0
+offset_bottom = 60.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 28
+
+[node name="GemCount" type="Label" parent="UI"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -360.0
+offset_top = 16.0
+offset_right = -24.0
+offset_bottom = 60.0
+grow_horizontal = 0
+horizontal_alignment = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 28
+
+[node name="Message" type="Label" parent="UI"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -500.0
+offset_top = -60.0
+offset_right = 500.0
+offset_bottom = 60.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+visible = false
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 56

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  godot_noa_script_strip.h                                              */
+/*  godot_noa_strip_unused.h                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -35,40 +35,58 @@
 #include "core/templates/vector.h"
 #include "editor/export/editor_export_plugin.h"
 
-// Godot-Noa: leave scripts out of an export that nothing in the project can reach.
+// Godot-Noa: leave scripts and files out of an export that nothing in the project can reach.
 //
-// A GDScript file is kept when it is referenced by path, by uid or by its global class name from anything that is
-// exported (scenes, resources, project settings, import settings) or from another kept script. Strings that only
-// name a folder or the start of a path ("res://levels/level_") keep every script below it, because the rest of the
-// path is built while the game runs. The project files are never changed, only the exported output.
-class GodotNoaScriptStrip {
+// Starting from what is always needed (project settings, GDExtensions, addons, files the preset includes, patterns the
+// developer lists) the analysis follows every reference it can find: paths, uids, global class names, relative file
+// names, name fragments, and strings that are only the start of a path or a folder (the rest is built while the game
+// runs). Whatever is not reached can be left out. Project files are never changed, only the exported output.
+class GodotNoaStripUnused {
 public:
 	struct Input {
 		// All .gd files of the project ("res://...").
 		Vector<String> scripts;
-		// path -> source text, for every file in `scripts`.
-		HashMap<String, String> script_sources;
-		// Text of everything else that is exported and can name a script (scenes, resources, project.godot, .import files).
-		Vector<String> root_texts;
-		// Paths reported directly by the resource loader for binary resources.
-		Vector<String> root_paths;
+		// All other files of the project that the exporter knows about.
+		Vector<String> files;
+		// All folders, as "res://dir/" (with the trailing slash).
+		HashSet<String> dirs;
 		// Global class name -> script path.
 		HashMap<String, String> class_to_path;
-		// All other existing files and folders of the project, to tell a path from the start of a path.
-		HashSet<String> existing_paths;
-		// Wildcard patterns ("res://addons/mods/*") for scripts that must stay.
+		// Paths that are always needed and are read for references (project.godot, addons, GDExtensions, ...).
+		Vector<String> root_paths;
+		// Wildcard patterns ("res://addons/mods/*") for files that must stay.
 		Vector<String> keep_patterns;
+		// Whether unreached scripts / other files are candidates for leaving out. What is not a candidate is a root.
+		bool strip_scripts = true;
+		bool strip_files = false;
+		// How a file could be read.
+		enum ReadKind {
+			READ_OK,
+			READ_RAW, // Unknown binary format: only the readable strings in it were scanned.
+			READ_UNANALYZED, // Too large or unreadable: nothing could be scanned.
+		};
+		// Returns everything in a file that can name another file: its text, the dependencies the resource loader
+		// reports (for any format), its import settings, or the readable strings of an unknown binary file.
+		String (*read_text)(const String &p_path, ReadKind &r_kind) = nullptr;
 		// Turns "uid://..." into a path (empty if unknown).
 		String (*resolve_uid)(const String &p_uid) = nullptr;
 	};
 
 	struct Result {
 		HashSet<String> kept;
-		HashSet<String> stripped;
+		HashSet<String> stripped_scripts;
+		HashSet<String> stripped_files;
 		// Scripts that load things with a path that is not a plain string, with what was done about it.
 		Vector<String> dynamic_load_notes;
 		// Scripts that name the bare project root "res://" and so might scan the whole project.
 		Vector<String> root_scan_notes;
+		// Kept files that were scanned only for readable strings (unknown binary format), and kept files that could not
+		// be read at all. Leaving things out is only a guess while the second list is not empty.
+		Vector<String> raw_scanned;
+		Vector<String> unanalyzed;
+		// True when a script loads with a computed path or names the whole project root, so what it loads cannot be followed.
+		// Leaving out files is then only a guess.
+		bool unknown_targets = false;
 	};
 
 	static Result analyze(const Input &p_input);
@@ -78,29 +96,37 @@ private:
 		HashSet<String> paths; // Every "res://..." string.
 		HashSet<String> uids;
 		HashSet<String> classes; // Global class names used.
-		HashSet<String> gd_names; // "something.gd" file names, for relative paths.
+		HashSet<String> strings; // Other string literals that can be a (relative) file name or path.
 		bool dynamic_load = false;
-		bool names_project_root = false;
 	};
 
 	static void _scan_text(const String &p_text, const HashMap<String, String> &p_classes, Scan &r_scan);
 };
 
-class GodotNoaScriptStripPlugin : public EditorExportPlugin {
-	GDSOFTCLASS(GodotNoaScriptStripPlugin, EditorExportPlugin);
+class GodotNoaStripUnusedPlugin : public EditorExportPlugin {
+	GDSOFTCLASS(GodotNoaStripUnusedPlugin, EditorExportPlugin);
 
 public:
-	static constexpr const char *OPTION_ENABLED = "godot_noa/strip_unused_scripts";
-	static constexpr const char *OPTION_KEEP = "godot_noa/keep_scripts";
+	enum FilesMode {
+		FILES_OFF,
+		FILES_REPORT_ONLY,
+		FILES_LEAVE_OUT,
+	};
+
+	static constexpr const char *OPTION_SCRIPTS = "godot_noa/strip_unused_scripts";
+	static constexpr const char *OPTION_FILES = "godot_noa/strip_unused_files";
+	static constexpr const char *OPTION_FORCE = "godot_noa/strip_unused_files_force";
+	static constexpr const char *OPTION_KEEP = "godot_noa/keep_files";
 
 private:
-	bool active = false;
+	bool leave_out_scripts = false;
+	bool leave_out_files = false;
 	HashSet<String> stripped;
 
 protected:
 	// Export plugins run sorted by name. This one has to come before "GDScript", which converts a script and saves the
 	// result right away, so that a script that is left out is skipped first.
-	String get_name() const override { return "AA_GodotNoaScriptStrip"; }
+	String get_name() const override { return "AA_GodotNoaStripUnused"; }
 
 	void _get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const override;
 	void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override;

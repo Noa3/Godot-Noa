@@ -5,7 +5,7 @@ config_version=5
 
 [application]
 
-config/name="StripScriptsTest"
+config/name="StripUnusedTest"
 run/main_scene="res://scenes/main.tscn"
 
 [autoload]

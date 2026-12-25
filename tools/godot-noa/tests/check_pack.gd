@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Usage: godot --headless --script check_pack.gd -- <pack.pck>
-# Prints every .gd/.gdc file inside the pack, one per line, prefixed with "PACK:".
+# Prints every project file inside the pack (not engine internals), one per line, prefixed with "PACK:".
 
 func _walk(dir_path: String, out: Array) -> void:
 	var d := DirAccess.open(dir_path)
@@ -13,7 +13,7 @@ func _walk(dir_path: String, out: Array) -> void:
 		if d.current_is_dir():
 			if not name.begins_with("."):
 				_walk(dir_path.path_join(name), out)
-		elif name.ends_with(".gd") or name.ends_with(".gdc") or name.ends_with(".gd.remap"):
+		else:
 			out.append(dir_path.path_join(name))
 		name = d.get_next()
 

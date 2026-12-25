@@ -110,6 +110,7 @@ class InspectorDock : public EditorDock {
 	EditorPropertyNameProcessor::Style property_name_style;
 	List<Pair<StringName, Variant>> stored_properties;
 
+	Object *_get_target() const;
 	void _lock_toggled(bool p_pressed);
 	void _unlock();
 	void _open_new_inspector();

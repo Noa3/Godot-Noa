@@ -54,23 +54,34 @@
 
 void InspectorDock::_active_toggled(bool p_pressed) {
 	// Unity-style "active" checkbox: toggles the visibility of the edited node.
-	if (!current || !current->is_class("Node")) {
+	Object *target = _get_target();
+	if (!target || !target->is_class("Node")) {
 		return;
 	}
 	bool valid = false;
-	current->get("visible", &valid);
+	target->get("visible", &valid);
 	if (!valid) {
 		return;
 	}
 	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
 	ur->create_action(p_pressed ? TTR("Activate") : TTR("Deactivate"));
-	ur->add_do_property(current, "visible", p_pressed);
-	ur->add_undo_property(current, "visible", !p_pressed);
+	ur->add_do_property(target, "visible", p_pressed);
+	ur->add_undo_property(target, "visible", !p_pressed);
 	ur->commit_action();
 }
 
 void InspectorDock::_add_component_option(int p_id) {
 	// Unity-style "Add Component": in Godot a component is a script or a child node.
+	// While the Inspector is locked it acts on the locked node, so that node becomes the selection first.
+	if (locked_inspector) {
+		Node *locked_node = Object::cast_to<Node>(locked_inspector->get_edited());
+		if (!locked_node) {
+			return;
+		}
+		EditorSelection *selection = EditorNode::get_singleton()->get_editor_selection();
+		selection->clear();
+		selection->add_node(locked_node);
+	}
 	if (p_id == 0) {
 		SceneTreeDock::get_singleton()->attach_script_to_selected(false);
 	} else {
@@ -599,6 +610,10 @@ void InspectorDock::set_info(const String &p_button_text, const String &p_messag
 void InspectorDock::clear() {
 }
 
+Object *InspectorDock::_get_target() const {
+	return locked_inspector ? locked_inspector->get_edited() : current;
+}
+
 void InspectorDock::_lock_toggled(bool p_pressed) {
 	if (p_pressed) {
 		if (!current) {
@@ -610,6 +625,7 @@ void InspectorDock::_lock_toggled(bool p_pressed) {
 		inspector_container->add_child(locked_inspector);
 		locked_inspector->edit(current);
 		inspector->hide();
+		update(current);
 	} else {
 		_unlock();
 	}
@@ -622,6 +638,7 @@ void InspectorDock::_unlock() {
 	}
 	inspector->show();
 	lock_button->set_pressed_no_signal(false);
+	update(current);
 }
 
 void InspectorDock::_open_new_inspector() {
@@ -651,17 +668,19 @@ void InspectorDock::update(Object *p_object) {
 
 	object_menu->set_disabled(!is_object || is_text_file);
 	{
+		Object *shown = _get_target();
+		const bool shown_is_node = shown && shown->is_class("Node");
 		bool has_visible = false;
-		if (is_node) {
+		if (shown_is_node) {
 			bool valid = false;
-			const Variant v = p_object->get("visible", &valid);
+			const Variant v = shown->get("visible", &valid);
 			has_visible = valid && v.get_type() == Variant::BOOL;
 			if (has_visible) {
 				active_check->set_pressed_no_signal(v);
 			}
 		}
 		active_check->set_visible(has_visible);
-		add_component_button->set_visible(is_node);
+		add_component_button->set_visible(shown_is_node);
 	}
 	search->set_editable(is_object && !is_text_file);
 	resource_save_button->set_disabled(!is_resource || is_text_file);

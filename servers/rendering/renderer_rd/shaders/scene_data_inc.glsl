@@ -85,4 +85,6 @@ struct SceneData {
 	float IBL_exposure_normalization;
 	uint camera_visible_layers;
 	float pass_alpha_multiplier;
+	float fog_sky_affect;
+	uint frame_number; // Monotonic, unlike taa_frame_count which wraps with the jitter cycle.
 };

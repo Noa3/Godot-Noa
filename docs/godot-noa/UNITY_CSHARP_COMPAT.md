@@ -20,9 +20,10 @@ third-party plugins will not compile without manual work. These coverage numbers
 1. **Types.** `UnityEngine.Vector3/Quaternion/Mathf/...` are own structs with Unity's semantics (left-handed, Y up,
    Z forward, Euler order Z-X-Y). Conversion to `Godot.Vector3` etc. happens only at the boundary and flips Z
    (same rule as the scene importer: position `(x,y,-z)`, rotation `(-x,-y,z,w)`).
-2. **MonoBehaviour.** `class MonoBehaviour : Godot.Node` (script attached to a node).
-   Unity allows several scripts per GameObject, Godot one script per node: the importer creates one child node per extra
-   script. `gameObject`/`transform` resolve to the owning GameObject node (parent when the script sits on a helper child).
+2. **MonoBehaviour.** A plain C# class (not a Godot class), so user scripts need no `partial` keyword and no `[Export]`
+   (Godot's source generators would otherwise reject unchanged Unity scripts). A Godot node `UnityBehaviourHost`
+   (child of the GameObject's `Node3D`) creates the user's type by file name, injects the serialized fields and drives it.
+   One host node per script handles Unity's several-scripts-per-GameObject. `gameObject`/`transform` resolve to the parent node.
 3. **Lifecycle mapping.**
    Awake/OnEnable -> `_EnterTree` (after field injection), Start -> first `_Process` before Update,
    Update -> `_Process`, FixedUpdate -> `_PhysicsProcess`, LateUpdate -> deferred at end of frame,
@@ -44,9 +45,17 @@ third-party plugins will not compile without manual work. These coverage numbers
 - The Godot-bound layer (MonoBehaviour, Transform wrapper, Input, Physics) is not written yet.
 - Behaviour details (e.g. exact Euler angles output, `Time.deltaTime` in FixedUpdate) must be verified against real Unity projects.
 
+## Status of the Godot layer
+
+`unity_compat/UnityEngine.Godot` contains GameObject, Transform, MonoBehaviour (lifecycle by reflection, coroutines, Invoke),
+the single frame driver and `UnityBehaviourHost`. **It has not been compiled yet**: generating the GodotSharp bindings in the
+cloud container did not finish (the mono build itself works). It needs the C# build on Noa's PC.
+Missing: Input, Physics, Rigidbody/Collider/Camera/Light component wrappers, object references in serialized fields,
+importer step that creates the host nodes from `unity_components`.
+
 ## Done so far
 
-- `unity_compat/UnityEngine.Core`: Mathf, Vector3, Quaternion (ZXY Euler, LookRotation, Slerp, RotateTowards).
+- `unity_compat/UnityEngine.Core`: Mathf, Vector2/3, Quaternion (ZXY Euler, LookRotation, Slerp, RotateTowards), Color, Time, Debug, Random.
   Tested with `unity_compat/UnityEngine.Core.Tests` (`dotnet run`): all checks pass.
 
 ## Next (in this order)

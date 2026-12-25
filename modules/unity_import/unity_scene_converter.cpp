@@ -36,10 +36,10 @@
 #include "core/io/resource_loader.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/camera_3d.h"
-#include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/light_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/area_3d.h"
+#include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/3d/world_environment.h"
@@ -48,13 +48,13 @@
 #include "scene/resources/3d/concave_polygon_shape_3d.h"
 #include "scene/resources/3d/convex_polygon_shape_3d.h"
 #include "scene/resources/3d/primitive_meshes.h"
+#include "scene/resources/3d/sky_material.h"
 #include "scene/resources/3d/sphere_shape_3d.h"
+#include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/sky.h"
-#include "scene/resources/3d/sky_material.h"
-#include "scene/resources/audio/audio_stream.h"
 
 namespace {
 
@@ -1050,7 +1050,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 		}
 	}
 
-	// Honour the scene's own root ordering when available.
+	// Honor the scene's own root ordering when available.
 	for (const UnityYAML::Document &d : docs) {
 		if (d.class_id == CLASS_SCENE_ROOTS && d.data.has("m_Roots") && d.data["m_Roots"].get_type() == Variant::ARRAY) {
 			Array r = d.data["m_Roots"];

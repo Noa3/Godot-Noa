@@ -43,6 +43,17 @@ static class Tests
         Check(Near(p, 10f, 0.01f), "smoothdamp converges");
         Check(Mathf.Approximately(0.1f + 0.2f, 0.3f), "approximately");
 
+        Check(Near(Vector2.Angle(Vector2.right, Vector2.up), 90f), "vec2 angle");
+        Check((Vector3)new Vector2(1, 2) == new Vector3(1, 2, 0), "vec2->vec3");
+        Check(Color.Lerp(Color.black, Color.white, 0.5f) == new Color(0.5f, 0.5f, 0.5f, 1f), "color lerp");
+        Time.timeScale = 0.5f; Time.InternalBeginFrame(0.02f);
+        Check(Near(Time.deltaTime, 0.01f) && Near(Time.unscaledDeltaTime, 0.02f) && Time.frameCount == 1, "time scale");
+        UnityEngine.Random.InitState(1);
+        bool inRange = true;
+        for (int i = 0; i < 1000; i++) { int r = UnityEngine.Random.Range(0, 3); float f = UnityEngine.Random.Range(2f, 4f); inRange &= r >= 0 && r < 3 && f >= 2f && f <= 4f; }
+        Check(inRange, "random ranges");
+        Check(UnityEngine.Random.onUnitSphere.magnitude > 0.99f, "unit sphere");
+
         Console.WriteLine(failures == 0 ? "ALL OK" : failures + " FAILED");
         return failures;
     }

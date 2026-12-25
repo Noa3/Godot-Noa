@@ -1064,7 +1064,7 @@ void FileSystemDock::_search(EditorFileSystemDirectory *p_path, List<FileInfo> *
 	for (int i = 0; i < p_path->get_file_count(); i++) {
 		String file = p_path->get_file(i);
 
-		if (_matches_all_search_tokens(file)) {
+		if (_matches_all_search_tokens(file, p_path->get_file_type(i))) {
 			FileInfo file_info;
 			file_info.name = file;
 			file_info.type = p_path->get_file_type(i);
@@ -1192,7 +1192,7 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 					file_info.modified_time = 0;
 				}
 
-				if (searched_tokens.is_empty() || _matches_all_search_tokens(file_info.name)) {
+				if (searched_tokens.is_empty() || _matches_all_search_tokens(file_info.name, file_info.type)) {
 					file_list.push_back(file_info);
 				}
 			}
@@ -3067,12 +3067,26 @@ void FileSystemDock::_search_changed(const String &p_text, const Control *p_from
 	}
 }
 
-bool FileSystemDock::_matches_all_search_tokens(const String &p_text) {
+bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const String &p_type) {
 	if (searched_tokens.is_empty()) {
 		return false;
 	}
 	const String s = p_text.to_lower();
 	for (const String &t : searched_tokens) {
+		if (t.begins_with("t:")) {
+			// Unity-style type filter, e.g. "t:texture" or "t:scene". Matches the file type and its parent classes.
+			const String wanted = t.substr(2).to_lower();
+			bool type_match = wanted.is_empty();
+			StringName cls = p_type;
+			while (!type_match && cls != StringName()) {
+				type_match = String(cls).to_lower().contains(wanted);
+				cls = ClassDB::get_parent_class(cls);
+			}
+			if (!type_match) {
+				return false;
+			}
+			continue;
+		}
 		if (!s.contains(t) && !s.matchn(t)) {
 			return false;
 		}

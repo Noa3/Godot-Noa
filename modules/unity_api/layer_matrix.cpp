@@ -33,8 +33,12 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
+#ifndef PHYSICS_2D_DISABLED
 #include "scene/2d/physics/collision_object_2d.h"
+#endif
+#ifndef PHYSICS_3D_DISABLED
 #include "scene/3d/physics/collision_object_3d.h"
+#endif
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 
@@ -107,6 +111,7 @@ struct Hook : public Object {
 		if (p_node->has_meta("ignore_layer_matrix")) {
 			return;
 		}
+#ifndef PHYSICS_2D_DISABLED
 		if (enabled_2d) {
 			CollisionObject2D *co = Object::cast_to<CollisionObject2D>(p_node);
 			if (co) {
@@ -114,12 +119,15 @@ struct Hook : public Object {
 				return;
 			}
 		}
+#endif
+#ifndef PHYSICS_3D_DISABLED
 		if (enabled_3d) {
 			CollisionObject3D *co = Object::cast_to<CollisionObject3D>(p_node);
 			if (co) {
 				co->set_collision_mask(LayerMatrix::mask_for(rows_3d, co->get_collision_layer(), co->get_collision_mask()));
 			}
 		}
+#endif
 	}
 	void apply_all(Node *p_node) {
 		on_node_added(p_node);

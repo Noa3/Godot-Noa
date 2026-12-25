@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #include "bb_mesh_data.h"
 
 #include "core/math/math_funcs.h"
@@ -49,7 +48,7 @@ struct Cluster {
 	float parent[5] = { 0, 0, 0, 0, FLT_MAX };
 };
 
-// Teilt Dreiecke in Meshlets, liefert globale Indizes je Meshlet.
+// Splits triangles into meshlets and returns global indices per meshlet.
 void split_into_clusters(const unsigned int *p_indices, size_t p_count, const float *p_pos, size_t p_vcount, Vector<Cluster> &r_out, const float p_self[5]) {
 	size_t max_m = meshopt_buildMeshletsBound(p_count, MESHLET_MAX_VERTICES, MESHLET_MAX_TRIANGLES);
 	Vector<meshopt_Meshlet> meshlets;
@@ -122,7 +121,7 @@ Ref<BBMeshData> BBMeshData::build_from_mesh(const Ref<Mesh> &p_mesh, int p_surfa
 	const float mesh_scale = meshopt_simplifyScale(pos, vcount, sizeof(float) * 3);
 
 	Vector<Cluster> all;
-	Vector<int> current; // Indizes in `all` des aktuellen Levels.
+	Vector<int> current; // Indices into `all` for the current level.
 	{
 		float zero[5] = { 0, 0, 0, 0, 0 };
 		Vector<unsigned int> idx;
@@ -143,7 +142,7 @@ Ref<BBMeshData> BBMeshData::build_from_mesh(const Ref<Mesh> &p_mesh, int p_surfa
 
 	int levels = 1;
 	while (current.size() > 1) {
-		// 1. Cluster in raeumlich zusammenhaengende Gruppen einteilen.
+		// 1. Partition clusters into spatially connected groups.
 		Vector<unsigned int> cat;
 		Vector<unsigned int> counts;
 		for (int ci : current) {
@@ -160,7 +159,7 @@ Ref<BBMeshData> BBMeshData::build_from_mesh(const Ref<Mesh> &p_mesh, int p_surfa
 			groups.write[part[i]].push_back(current[i]);
 		}
 
-		// 2. Jede Gruppe zusammenfuehren, auf die Haelfte vereinfachen, neu in Cluster teilen.
+		// 2. Merge each group, simplify to half, and split into new clusters.
 		Vector<int> next;
 		for (int g = 0; g < groups.size(); g++) {
 			const Vector<int> &members = groups[g];
@@ -187,7 +186,7 @@ Ref<BBMeshData> BBMeshData::build_from_mesh(const Ref<Mesh> &p_mesh, int p_surfa
 			simp.resize(simp_count);
 
 			if (simp_count >= (size_t)(merged.size() * 0.95f)) {
-				// Nicht vereinfachbar (Rand gesperrt): Mitglieder bleiben im naechsten Level unveraendert.
+				// Cannot be simplified (border locked): members carry over unchanged.
 				for (int m : members) {
 					next.push_back(m);
 				}
@@ -210,7 +209,7 @@ Ref<BBMeshData> BBMeshData::build_from_mesh(const Ref<Mesh> &p_mesh, int p_surfa
 			}
 		}
 		if (next.size() >= current.size()) {
-			break; // Kein Fortschritt mehr; uebrige Cluster sind die Spitze.
+			break; // No more progress; the remaining clusters form the top.
 		}
 		current = next;
 		levels++;
@@ -294,7 +293,7 @@ int BBMeshData::count_selected_triangles(const Vector3 &p_camera_local, float p_
 }
 
 float BBMeshData::find_threshold_for_budget(const Vector3 &p_camera_local, float p_pixel_factor, int p_triangle_budget) const {
-	// Dreieckszahl sinkt mit steigender Schwelle; kleinste Schwelle suchen, die ins Budget passt.
+	// The triangle count falls as the threshold rises; find the smallest threshold that fits the budget.
 	float lo = 0.001f, hi = 100000.0f;
 	if (count_selected_triangles(p_camera_local, p_pixel_factor, lo) <= p_triangle_budget) {
 		return lo;
@@ -315,7 +314,7 @@ int BBMeshData::get_full_index_count() const {
 	const int n = get_cluster_count();
 	for (int i = 0; i < n; i++) {
 		if (bounds[i * BOUNDS_STRIDE + 4] == 0.0f && bounds[i * BOUNDS_STRIDE + 3] >= 0.0f && ranges[i * 2 + 1] > 0 && bounds[i * BOUNDS_STRIDE + 4] == 0.0f) {
-			// Level-0-Cluster haben Fehler 0.
+			// Level-0 clusters have error 0.
 			total += ranges[i * 2 + 1];
 		}
 	}

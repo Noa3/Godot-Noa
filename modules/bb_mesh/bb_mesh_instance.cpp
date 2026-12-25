@@ -28,12 +28,11 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #include "bb_mesh_instance.h"
 
 #include "core/object/class_db.h"
-#include "scene/main/viewport.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/main/viewport.h"
 
 void BBMeshInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_cluster_data", "data"), &BBMeshInstance::set_cluster_data);
@@ -70,7 +69,7 @@ void BBMeshInstance::update_now(const Vector3 &p_camera_world, float p_pixel_fac
 	float thr = triangle_budget > 0 ? cluster_data->find_threshold_for_budget(local, p_pixel_factor, triangle_budget) : error_threshold_px;
 	PackedInt32Array idx = cluster_data->select_indices(local, p_pixel_factor, thr);
 	uint32_t h = idx.size();
-	// Billiger Hash ueber die Indizes; erkennt geaenderte Auswahl.
+	// Cheap hash over the indices; detects a changed selection.
 	for (int i = 0; i < idx.size(); i += 7) {
 		h = h * 16777619u ^ (uint32_t)idx[i];
 	}
@@ -104,7 +103,7 @@ void BBMeshInstance::_update_selection() {
 	if (cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE) {
 		pixel_factor = vp->get_visible_rect().size.y / (2.0f * Math::tan(Math::deg_to_rad(cam->get_fov()) * 0.5f));
 	} else {
-		pixel_factor = 1e9f; // Orthogonal: feinste Stufe.
+		pixel_factor = 1e9f; // Orthogonal: finest level.
 	}
 	update_now(cam->get_global_transform().origin, pixel_factor);
 }

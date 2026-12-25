@@ -28,15 +28,14 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #pragma once
 
 #include "core/io/resource.h"
 #include "scene/resources/mesh.h"
 
-// Hierarchie aus Dreiecks-Clustern (Nanite-artiges Cluster-LOD, nach oeffentlich
-// bekannten Verfahren: Meshlets, Gruppierung, Vereinfachung mit gesperrtem Rand).
-// Alle Cluster verweisen auf dieselben Original-Vertices; es gibt nur neue Indizes.
+// Hierarchy of triangle clusters (cluster LOD built from publicly known methods:
+// meshlets, grouping, simplification with a locked border).
+// All clusters reference the same original vertices; only the indices differ.
 class BBMeshData : public Resource {
 	GDCLASS(BBMeshData, Resource);
 
@@ -45,9 +44,9 @@ public:
 	static constexpr int BOUNDS_STRIDE = 10;
 
 private:
-	Array surface_arrays; // Vertexdaten ohne ARRAY_INDEX.
-	PackedInt32Array indices; // Indizes aller Cluster hintereinander.
-	PackedInt32Array ranges; // Je Cluster: Offset, Indexanzahl.
+	Array surface_arrays; // Vertex data without ARRAY_INDEX.
+	PackedInt32Array indices; // Indices of all clusters, one after another.
+	PackedInt32Array ranges; // Per cluster: offset, index count.
 	PackedFloat32Array bounds;
 	int level_count = 0;
 
@@ -68,15 +67,15 @@ public:
 
 	int get_cluster_count() const { return ranges.size() / 2; }
 
-	// Baut die Hierarchie aus einer Mesh-Surface (nur Dreiecke).
+	// Builds the hierarchy from a mesh surface (triangles only).
 	static Ref<BBMeshData> build_from_mesh(const Ref<Mesh> &p_mesh, int p_surface = 0);
 
-	// Waehlt Cluster fuer eine Kamera (lokale Koordinaten). `p_pixel_factor` =
-	// Viewporthoehe / (2 * tan(fov / 2)). Ergebnis: zusammengesetzter Indexpuffer.
+	// Selects clusters for a camera (local coordinates). `p_pixel_factor` =
+	// viewport height / (2 * tan(fov / 2)). Returns the combined index buffer.
 	PackedInt32Array select_indices(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px) const;
 
-	// Budget-Modus: waehlt die feinste Stufe, deren Dreiecksanzahl <= p_triangle_budget bleibt
-	// (Binaersuche ueber die Pixelschwelle). Gibt die verwendete Schwelle zurueck.
+	// Budget mode: picks the finest level whose triangle count stays <= p_triangle_budget
+	// (binary search over the pixel threshold). Returns the threshold used.
 	float find_threshold_for_budget(const Vector3 &p_camera_local, float p_pixel_factor, int p_triangle_budget) const;
 	int count_selected_triangles(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px) const;
 

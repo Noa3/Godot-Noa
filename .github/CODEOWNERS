@@ -168,6 +168,7 @@
 /modules/basis_universal/                     @godotengine/asset-pipeline
 /modules/basis_universal/**/*.py              @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/basis_universal/**/SCsub             @godotengine/asset-pipeline @godotengine/buildsystem
+/modules/bb_mesh/                             @Noa3
 /modules/bcdec/                               @godotengine/asset-pipeline
 /modules/bcdec/**/*.py                        @godotengine/asset-pipeline @godotengine/buildsystem
 /modules/bcdec/**/SCsub                       @godotengine/asset-pipeline @godotengine/buildsystem
@@ -523,3 +524,6 @@
 
 /thirdparty/                                  @godotengine/buildsystem
 /thirdparty/jolt_physics/                     @godotengine/buildsystem @godotengine/jolt-physics
+
+# Godot-Noa fork
+/docs/godot-noa/                              @Noa3

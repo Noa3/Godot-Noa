@@ -28,22 +28,21 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #pragma once
 
 #include "bb_mesh_data.h"
 
 #include "scene/3d/mesh_instance_3d.h"
 
-// Zeigt ein BBMeshData an. Jedes Frame (alle `update_interval` Sekunden)
-// werden die Cluster gewaehlt, deren projizierter Fehler unter der Schwelle liegt.
-// Prototyp: Auswahl auf der CPU, Index-Puffer wird neu gebaut, wenn sich die Auswahl aendert.
+// Displays a BBMeshData. Every `update_interval` seconds the clusters whose projected
+// error is below the threshold are selected.
+// Prototype: selection runs on the CPU; the index buffer is rebuilt when the selection changes.
 class BBMeshInstance : public MeshInstance3D {
 	GDCLASS(BBMeshInstance, MeshInstance3D);
 
 	Ref<BBMeshData> cluster_data;
 	float error_threshold_px = 1.0f;
-	int triangle_budget = 0; // 0 = aus, sonst gilt das Dreiecksbudget statt der Pixelschwelle.
+	int triangle_budget = 0; // 0 = off, otherwise the triangle budget replaces the pixel threshold.
 	float update_interval = 0.1f;
 	float time_since_update = 0.0f;
 	int last_selected = -1;
@@ -60,9 +59,15 @@ protected:
 public:
 	void set_cluster_data(const Ref<BBMeshData> &p_data);
 	Ref<BBMeshData> get_cluster_data() const { return cluster_data; }
-	void set_error_threshold_px(float p_v) { error_threshold_px = MAX(p_v, 0.01f); last_hash = 0; }
+	void set_error_threshold_px(float p_v) {
+		error_threshold_px = MAX(p_v, 0.01f);
+		last_hash = 0;
+	}
 	float get_error_threshold_px() const { return error_threshold_px; }
-	void set_triangle_budget(int p_v) { triangle_budget = MAX(p_v, 0); last_hash = 0; }
+	void set_triangle_budget(int p_v) {
+		triangle_budget = MAX(p_v, 0);
+		last_hash = 0;
+	}
 	int get_triangle_budget() const { return triangle_budget; }
 	void set_update_interval(float p_v) { update_interval = MAX(p_v, 0.0f); }
 	float get_update_interval() const { return update_interval; }

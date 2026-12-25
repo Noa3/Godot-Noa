@@ -3,8 +3,8 @@ def can_build(env, platform):
 
 
 def is_enabled():
-    # Godot-Noa: BBMesh (Budget Based Mesh, Cluster-LOD mit Dreiecksbudget) ist standardmaessig AUS
-    # und wird dann auch nicht kompiliert. Aktivieren mit: module_bb_mesh_enabled=yes
+    # Godot-Noa: BBMesh (Budget Based Mesh, cluster LOD with a triangle budget) is OFF by default
+    # and is then not compiled at all. Enable with: module_bb_mesh_enabled=yes
     return False
 
 

@@ -3470,7 +3470,8 @@ void RTMaterialTable::_grow(uint32_t p_size) {
 		entries.push_back(rt_material_data_no_material());
 		dirty.push_back(0);
 	}
-	const RT_MaterialData default_data = rt_material_data_default();
+	// Entries that have no material yet are drawn like a surface without one, as the rasterizer would.
+	const RT_MaterialData default_data = rt_material_data_no_material();
 	while (entries.size() < p_size) {
 		entries.push_back(default_data);
 	}

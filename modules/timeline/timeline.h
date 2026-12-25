@@ -42,6 +42,7 @@ class Timeline : public Node {
 
 	Ref<TimelineAsset> asset;
 	bool autoplay = false;
+	bool seeking = false;
 	bool loop = false;
 	float speed_scale = 1.0;
 
@@ -49,6 +50,7 @@ class Timeline : public Node {
 
 	void _rebuild();
 	void _animation_finished(const StringName &p_name);
+	void _timeline_fire(const String &p_target, const StringName &p_method, const Array &p_args);
 
 protected:
 	void _notification(int p_what);

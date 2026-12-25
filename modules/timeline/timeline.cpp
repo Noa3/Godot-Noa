@@ -52,6 +52,27 @@ void Timeline::_rebuild() {
 	anim->set_loop_mode(loop ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
 	Ref<AnimationLibrary> library;
 	library.instantiate();
+	// Signal clips are not called by the animation directly: they go through _timeline_fire(), which
+	// ignores them while the position is set by seek(). (Muting the tracks instead would rebuild the
+	// animation caches and stop audio that is playing.)
+	for (int t = 0; t < anim->get_track_count(); t++) {
+		if (anim->track_get_type(t) != Animation::TYPE_METHOD) {
+			continue;
+		}
+		const String target = String(anim->track_get_path(t));
+		for (int k = 0; k < anim->track_get_key_count(t); k++) {
+			Dictionary key = anim->track_get_key_value(t, k);
+			Array args;
+			args.push_back(target);
+			args.push_back(key.get("method", StringName()));
+			args.push_back(key.get("args", Array()));
+			Dictionary relay;
+			relay["method"] = SNAME("_timeline_fire");
+			relay["args"] = args;
+			anim->track_set_key_value(t, k, relay);
+		}
+		anim->track_set_path(t, NodePath(get_name()));
+	}
 	library->add_animation(TIMELINE_ANIMATION, anim);
 	player->add_animation_library(StringName(), library);
 	player->set_speed_scale(speed_scale);
@@ -63,10 +84,14 @@ void Timeline::_animation_finished(const StringName &p_name) {
 
 void Timeline::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_PATH_RENAMED: {
+			_rebuild();
+		} break;
 		case NOTIFICATION_READY: {
 			player = memnew(AnimationPlayer);
 			// Track paths are relative to the parent of this node (like AnimationPlayer.root_node).
 			player->set_root_node(NodePath("../.."));
+			player->set_callback_mode_method(AnimationMixer::ANIMATION_CALLBACK_MODE_METHOD_IMMEDIATE);
 			add_child(player, false, INTERNAL_MODE_FRONT);
 			player->connect("animation_finished", callable_mp(this, &Timeline::_animation_finished));
 			_rebuild();
@@ -138,17 +163,8 @@ void Timeline::seek(double p_time) {
 	}
 	const bool was_playing = player->is_playing();
 	// Signal clips fire when playback passes them, never because of a seek: scrubbing and jumping
-	// must not run game logic. So the method tracks are muted while the position is set.
-	Ref<Animation> anim = player->get_animation(TIMELINE_ANIMATION);
-	Vector<int> muted;
-	if (anim.is_valid()) {
-		for (int t = 0; t < anim->get_track_count(); t++) {
-			if (anim->track_get_type(t) == Animation::TYPE_METHOD && anim->track_is_enabled(t)) {
-				anim->track_set_enabled(t, false);
-				muted.push_back(t);
-			}
-		}
-	}
+	// must not run game logic (see _timeline_fire).
+	seeking = true;
 	if (player->get_assigned_animation() != TIMELINE_ANIMATION) {
 		player->play(TIMELINE_ANIMATION);
 	}
@@ -156,10 +172,20 @@ void Timeline::seek(double p_time) {
 	if (!was_playing) {
 		player->pause();
 	}
-	if (anim.is_valid()) {
-		for (int t : muted) {
-			anim->track_set_enabled(t, true);
-		}
+	seeking = false;
+}
+
+void Timeline::_timeline_fire(const String &p_target, const StringName &p_method, const Array &p_args) {
+	if (seeking) {
+		return;
+	}
+	Node *base = get_parent();
+	Node *node = base ? (p_target.is_empty() ? base : base->get_node_or_null(NodePath(p_target))) : nullptr;
+	if (node) {
+		Array call_args;
+		call_args.push_back(p_method);
+		call_args.append_array(p_args);
+		node->callv(SNAME("call_deferred"), call_args);
 	}
 }
 
@@ -203,6 +229,7 @@ bool Timeline::is_playing() const {
 }
 
 void Timeline::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("_timeline_fire", "target", "method", "args"), &Timeline::_timeline_fire);
 	ClassDB::bind_method(D_METHOD("set_asset", "asset"), &Timeline::set_asset);
 	ClassDB::bind_method(D_METHOD("get_asset"), &Timeline::get_asset);
 	ClassDB::bind_method(D_METHOD("set_autoplay", "autoplay"), &Timeline::set_autoplay);

@@ -34,6 +34,7 @@
 #include "../timeline_asset.h"
 
 #include "core/object/message_queue.h"
+#include "scene/animation/animation_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_macros.h"
@@ -191,12 +192,15 @@ protected:
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("first"), &SignalTarget::first);
 		ClassDB::bind_method(D_METHOD("second"), &SignalTarget::second);
+		ClassDB::bind_method(D_METHOD("touched"), &SignalTarget::touched);
 	}
 
 public:
 	Vector<String> calls;
 	void first() { calls.push_back("first"); }
 	void second() { calls.push_back("second"); }
+	int touches = 0;
+	void touched() { touches++; }
 };
 
 // A parent node with a target and a timeline that has two signal clips at 1 s and 3 s.
@@ -274,6 +278,29 @@ TEST_CASE("[SceneTree][Timeline] playing past a signal clip calls it once") {
 	f.timeline->seek(3.5);
 	f.settle();
 	CHECK(f.target->calls.size() == 1);
+}
+
+TEST_CASE("[SceneTree][Timeline] seeking while playing keeps the animation caches (audio keeps playing)") {
+	SignalFixture f;
+	AnimationPlayer *ap = Object::cast_to<AnimationPlayer>(f.timeline->get_child(0, true));
+	REQUIRE(ap != nullptr);
+	Ref<Animation> anim = ap->get_animation("timeline");
+	REQUIRE(anim.is_valid());
+	anim->connect("changed", Callable(f.target, "touched"));
+	f.timeline->play();
+	SceneTree::get_singleton()->process(0.1);
+	f.timeline->seek(1.6);
+	f.timeline->seek(0.2);
+	f.timeline->seek(2.5);
+	f.settle();
+	// Changing the animation would clear the mixer caches and stop audio that is playing.
+	CHECK(f.target->touches == 0);
+	CHECK(f.timeline->is_playing());
+	CHECK(f.target->calls.is_empty());
+	SceneTree::get_singleton()->process(0.6);
+	f.settle();
+	CHECK(f.target->calls.size() == 1);
+	CHECK(f.target->calls[0] == "second");
 }
 
 TEST_CASE("[SceneTree][Timeline] tracks with a wrong target are reported") {

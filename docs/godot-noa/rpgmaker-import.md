@@ -50,14 +50,15 @@ nutzen Ruby-Marshal, 2000/2003 eigene Binärformate. Dafür braucht es später e
 | Autotiles A1 bis A4 (Boden, Wand, Wasserfall) | fertig; Formen nach Datenformat umgesetzt, Echt-Bild-Vergleich auf Noas PC offen |
 | Wasser-Animation | fehlt (erstes Bild) |
 | Schatten, Regionen, Stern-Kacheln | fertig |
-| Passierbarkeit | Flags liegen als Custom Data vor, Auswertung (Kollision) fehlt |
-| Events | Daten und Figurenbild der ersten Seite; keine Ausführung |
+| Passierbarkeit | Stufe 2: Durchgang je Kachel und Richtung wird beim Import aus den Flags berechnet (Ebenen von oben nach unten, Sterne zählen nicht), Laufzeit prüft beide Seiten, Kartenrand und versperrende Events |
+| Spieler, Kamera, Kartenwechsel | Stufe 2: Pfeiltasten, Aktionstaste (`ui_accept`), Kamera mit Kartenrändern |
+| Events | Stufe 2: Seitenwahl nach Bedingungen; Ausloeser Aktion, Berührung, Autostart, Parallel; Eventbefehle siehe README (Kernmenge) |
 | Datenbank | `database.res` mit allen Tabellen |
 | Assets kopieren | ja, ohne Standard-Assets (wenn Ordner angegeben) und ohne verschlüsselte Dateien |
-| Eventbefehle ausführen, Kampf, Menüs, Plugins | Stufe 2 und später |
+| Kampf, Menüs, Speichern, Bewegungsrouten, Bilder/Effekte, Plugins | später |
 
 ## Mögliche nächste Stufen
 
-1. Kollision aus `rpgm_flags` (TileSet-Physikebene), Spielerfigur und Kartenwechsel.
-2. Interpreter für die häufigsten Eventbefehle (Text, Schalter, Variablen, Kartenwechsel, Bedingungen) als Laufzeitskript in `runtime/`.
-3. VX-Ace-Leser; MV/MZ-Kampfsystem als Vorlage.
+1. Bewegungsrouten und Zufallsbewegung für Events (Befehl 205, Bewegungstyp), Bilder und Bildschirmeffekte.
+2. Menü, Speichern, Kampfsystem als Vorlage.
+3. VX-Ace-Leser.

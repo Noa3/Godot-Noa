@@ -12,6 +12,9 @@ extends RefCounted
 ##   IMPORT_REPORT.md
 
 const COPY_FOLDERS := ["img", "audio"]
+## Skripte, die zur Laufzeit gebraucht werden und in <dst>/runtime/ kopiert werden.
+const RUNTIME_SCRIPTS := ["rpgm_database.gd", "rpgm_state.gd", "rpgm_character.gd", "rpgm_event.gd",
+	"rpgm_player.gd", "rpgm_message.gd", "rpgm_interpreter.gd", "rpgm_map.gd"]
 const DB_TABLES := ["Actors", "Classes", "Skills", "Items", "Weapons", "Armors", "Enemies", "Troops",
 	"States", "Animations", "CommonEvents", "System", "Tilesets", "MapInfos"]
 
@@ -47,8 +50,10 @@ func import_project(src_dir: String, dst_dir: String, options: Dictionary = {}) 
 	if options.get("copy_assets", true):
 		_copy_assets(project, license, dst_abs)
 
-	var runtime_event := _install_runtime_script("rpgm_event.gd", dst_abs)
-	var runtime_db := _install_runtime_script("rpgm_database.gd", dst_abs)
+	var runtime_scripts := {}
+	for f in RUNTIME_SCRIPTS:
+		runtime_scripts[f] = _install_runtime_script(f, dst_abs)
+	var runtime_db: String = runtime_scripts["rpgm_database.gd"]
 
 	# Karten einlesen, Kacheln sammeln.
 	var map_infos: Array = RpgmProject.read_json(project.data_dir.path_join("MapInfos.json")) if FileAccess.file_exists(project.data_dir.path_join("MapInfos.json")) else []
@@ -76,6 +81,10 @@ func import_project(src_dir: String, dst_dir: String, options: Dictionary = {}) 
 		prepared.append({"id": map_id, "name": str(info.get("name", "")), "json": map_json,
 			"cells": _collect_cells(map_json, builders[ts_id])})
 
+	var map_paths: Dictionary = {}
+	for m in prepared:
+		map_paths[m.id] = dst_dir.path_join("maps/%s.tscn" % _node_name("Map%03d_%s" % [m.id, m.name]))
+
 	# TileSets speichern.
 	var tilesets: Dictionary = {}
 	for ts_id in builders:
@@ -93,27 +102,27 @@ func import_project(src_dir: String, dst_dir: String, options: Dictionary = {}) 
 		stats.tilesets += 1
 
 	# Szenen schreiben.
-	var map_paths: Dictionary = {}
+	var written_paths: Dictionary = {}
 	var characters_dir := dst_dir.path_join("img/characters")
 	for m in prepared:
 		var ts_id := int(m.json.get("tilesetId", 1))
 		if not tilesets.has(ts_id):
 			continue
-		var path := _write_map_scene(m, tilesets[ts_id], dst_dir, runtime_event, characters_dir, project.tile_size)
+		var path := _write_map_scene(m, tilesets[ts_id], dst_dir, runtime_scripts, characters_dir, project.tile_size, map_paths)
 		if path != "":
-			map_paths[m.id] = path
+			written_paths[m.id] = path
 			stats.maps += 1
 
 	_write_database(project, dst_dir, runtime_db)
 
 	var main_scene := ""
 	if options.get("set_main_scene", false):
-		main_scene = _set_main_scene(project, map_paths)
+		main_scene = _set_main_scene(project, written_paths)
 
 	var report_path := dst_dir.path_join("IMPORT_REPORT.md")
 	_write_report(project, report_path, main_scene, license)
 	return {"ok": true, "message": "Import fertig: %d Karten, %d Events, %d TileSets." % [stats.maps, stats.events, stats.tilesets],
-		"report": report_path, "maps": map_paths, "warnings": warnings}
+		"report": report_path, "maps": written_paths, "warnings": warnings}
 
 # ---------------------------------------------------------------- Dateien
 
@@ -168,7 +177,8 @@ func _collect_cells(map_json: Dictionary, builder: RpgmTilesetBuilder) -> Dictio
 	var above := {"name": "Ueber_Figuren", "above": true, "cells": PackedInt32Array()}
 	if data.size() < w * h * 6:
 		warnings.append("Karte mit unvollstaendigen Daten (%d statt %d Werte)." % [data.size(), w * h * 6])
-		return {"layers": layers, "above": above, "regions": PackedInt32Array()}
+		return {"layers": layers, "above": above, "regions": PackedInt32Array(),
+			"passable": PackedByteArray(), "cell_flags": PackedInt32Array()}
 	for z in 4:
 		var layer := {"name": "Ebene%d" % z, "above": false, "cells": PackedInt32Array()}
 		for y in h:
@@ -191,9 +201,49 @@ func _collect_cells(map_json: Dictionary, builder: RpgmTilesetBuilder) -> Dictio
 				shadow.cells.append_array(PackedInt32Array([x, y, builder.request(-bits)]))
 			regions[y * w + x] = int(data[(5 * h + y) * w + x])
 	layers.append(shadow)
-	return {"layers": layers, "above": above, "regions": regions}
+	var pass_data := _passability(data, w, h, builder.flags)
+	return {"layers": layers, "above": above, "regions": regions,
+		"passable": pass_data.passable, "cell_flags": pass_data.cell_flags}
 
-func _write_map_scene(m: Dictionary, ts: TileSet, dst_dir: String, runtime_event: String, characters_dir: String, tile_size: int) -> String:
+## Durchgang je Kachel und Richtung nach den Kachel-Flags (Ebenen von oben nach unten, Sterne
+## zaehlen nicht): Bit 0..3 der Flags sperren unten, links, rechts, oben.
+func _passability(data: Array, w: int, h: int, flags: Array) -> Dictionary:
+	var passable := PackedByteArray()
+	passable.resize(w * h)
+	var cell_flags := PackedInt32Array()
+	cell_flags.resize(w * h)
+	for y in h:
+		for x in w:
+			var mask := 0
+			var bits_or := 0
+			var terrain := 0
+			for bit in [1, 2, 4, 8]:
+				var ok := false
+				for z in [3, 2, 1, 0]:
+					var id := int(data[(z * h + y) * w + x])
+					if id == 0:
+						continue  # leere Ebene: im Editor ist Kachel 0 mit dem Stern-Flag belegt
+					var f := int(flags[id]) if id >= 0 and id < flags.size() else 0
+					if f & 0x10 != 0:
+						continue
+					if f & bit == 0:
+						ok = true
+						break
+					if f & bit == bit:
+						break
+				if ok:
+					mask |= bit
+			for z in 4:
+				var id := int(data[(z * h + y) * w + x])
+				var f := int(flags[id]) if id >= 0 and id < flags.size() else 0
+				bits_or |= f & 0x0FF0
+				if (f >> 12) != 0:
+					terrain = f >> 12
+			passable[y * w + x] = mask
+			cell_flags[y * w + x] = bits_or | (terrain << 16)
+	return {"passable": passable, "cell_flags": cell_flags}
+
+func _write_map_scene(m: Dictionary, ts: TileSet, dst_dir: String, runtime: Dictionary, characters_dir: String, tile_size: int, map_paths: Dictionary) -> String:
 	var json: Dictionary = m.json
 	var root := Node2D.new()
 	root.name = _node_name("Map%03d_%s" % [m.id, m.name])
@@ -208,6 +258,19 @@ func _write_map_scene(m: Dictionary, ts: TileSet, dst_dir: String, runtime_event
 		if json.has(key):
 			root.set_meta("rpgm_" + key, RpgmProject.intify(json[key]))
 	root.set_meta("rpgm_regions", m.cells.regions)
+	var map_script := load(runtime["rpgm_map.gd"]) as Script
+	if map_script != null:
+		root.set_script(map_script)
+		root.set("map_id", m.id)
+		root.set("map_width", int(json.get("width", 0)))
+		root.set("map_height", int(json.get("height", 0)))
+		root.set("tile_size", tile_size)
+		root.set("characters_dir", characters_dir)
+		root.set("audio_dir", dst_dir.path_join("audio"))
+		root.set("database_path", dst_dir.path_join("database.res"))
+		root.set("map_paths", map_paths)
+		root.set("passable", m.cells.passable)
+		root.set("cell_flags", m.cells.cell_flags)
 
 	for layer in m.cells.layers:
 		_add_layer(root, layer, ts, 0)
@@ -218,7 +281,7 @@ func _write_map_scene(m: Dictionary, ts: TileSet, dst_dir: String, runtime_event
 	events_root.z_index = 5
 	root.add_child(events_root)
 	events_root.owner = root
-	var script := load(runtime_event) as Script
+	var script := load(runtime["rpgm_event.gd"]) as Script
 	for ev in json.get("events", []):
 		if ev == null:
 			continue
@@ -298,6 +361,10 @@ func _set_main_scene(project: RpgmProject, map_paths: Dictionary) -> String:
 		warnings.append("Startkarte %d wurde nicht importiert; Hauptszene bleibt unveraendert." % start_id)
 		return ""
 	ProjectSettings.set_setting("application/run/main_scene", map_paths[start_id])
+	var adv: Dictionary = project.system.get("advanced", {})
+	ProjectSettings.set_setting("display/window/size/viewport_width", int(adv.get("screenWidth", 816)))
+	ProjectSettings.set_setting("display/window/size/viewport_height", int(adv.get("screenHeight", 624)))
+	ProjectSettings.set_setting("display/window/stretch/mode", "canvas_items")
 	ProjectSettings.save()
 	return map_paths[start_id]
 
@@ -330,13 +397,15 @@ func _write_report(project: RpgmProject, path: String, main_scene: String, licen
 	lines.append("## Was uebernommen wurde")
 	lines.append("- Karten als Szenen: Ebenen 1 bis 4 als TileMapLayer, Schatten, Kacheln mit Stern ueber den Figuren, Regionen als Meta `rpgm_regions`.")
 	lines.append("- Autotiles (A1 bis A4) werden aus den Viertelkacheln zusammengesetzt; Wasser-Animation fehlt (erstes Bild).")
-	lines.append("- Passierbarkeits-Flags je Kachel als Custom Data `rpgm_flags`, ursprüngliche Kachel-ID als `rpgm_tile_id`.")
-	lines.append("- Events als Knoten mit allen Seiten (Bedingungen, Bild, Befehlsliste) als Daten; angezeigt wird das Figurenbild der ersten Seite.")
+	lines.append("- Passierbarkeits-Flags je Kachel als Custom Data `rpgm_flags`, ursprüngliche Kachel-ID als `rpgm_tile_id`; Durchgang je Kachel und Richtung steht in der Karte (`passable`).")
+	lines.append("- Spielbar: Spielerfigur (erster Held der Startgruppe) mit Pfeiltasten, Aktionstaste (ui_accept), Kollision mit Kacheln und Events, Kartenwechsel, Kamera.")
+	lines.append("- Events mit Seitenwahl nach Schaltern, Variablen, Selbstschaltern und Items; Ausloeser Aktionstaste, Spielerberuehrung, Autostart, Parallel.")
+	lines.append("- Eventbefehle: Text, Auswahl, Bedingungen, Schleifen, Marken, Schalter, Variablen, Selbstschalter, Gold, Items, Waffen, Ruestungen, Gruppe, Kartenwechsel, Ereignis versetzen/loeschen, Warten, Gemeinsames Event, BGM/BGS/SE.")
 	lines.append("- Datenbank (Actors, Items, Skills, ...) in `database.res`.")
 	lines.append("")
 	lines.append("## Noch nicht umgesetzt")
-	lines.append("- Ausfuehrung der Eventbefehle (Dialoge, Schalter, Variablen, Kampf), Bewegungsrouten, Animationen, Menues.")
-	lines.append("- Plugins, Skripte, Kollision aus `rpgm_flags` (Daten sind da, Auswertung fehlt).")
+	lines.append("- Kampf, Menues, Bewegungsrouten und automatische Bewegung von Events, Bilder/Animationen/Bildschirmeffekte (werden uebersprungen), Fahrzeuge, Speichern.")
+	lines.append("- Plugins und Skriptbefehle (JavaScript). Nicht unterstuetzte Eventbefehle werden einmal als Warnung ausgegeben und uebersprungen.")
 	lines.append("")
 	if not warnings.is_empty():
 		lines.append("## Warnungen")

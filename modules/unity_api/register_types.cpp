@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "animators.h"
 #include "components.h"
 #include "layer_matrix.h"
 #include "mathf.h"
@@ -39,6 +40,7 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/animator_parameters.h"
 #include "editor/asset_labels.h"
 #include "editor/build_profiles.h"
 #include "editor/component_blocks.h"
@@ -50,6 +52,8 @@
 
 void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDREGISTER_ABSTRACT_CLASS(Animators);
+		Animators::register_helper_classes();
 		GDREGISTER_ABSTRACT_CLASS(Mathf);
 		GDREGISTER_ABSTRACT_CLASS(Components);
 		GDREGISTER_ABSTRACT_CLASS(NodeTags);
@@ -67,7 +71,9 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(BuildProfilesExportPlugin);
 		GDREGISTER_CLASS(BuildProfilesDialog);
 		GDREGISTER_CLASS(LayerMatrixDialog);
+		AnimatorParametersPlugin::register_classes();
 		ComponentBlocksPlugin::register_classes();
+		EditorPlugins::add_by_type<AnimatorParametersPlugin>();
 		EditorPlugins::add_by_type<BuildProfilesPlugin>();
 		EditorPlugins::add_by_type<ComponentBlocksPlugin>();
 		EditorPlugins::add_by_type<ErrorPausePlugin>();

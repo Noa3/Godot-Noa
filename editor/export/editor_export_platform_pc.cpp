@@ -33,10 +33,13 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/script_encryption_key_markers.h"
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
 #include "core/os/shared_object.h"
 #include "scene/resources/image_texture.h" // IWYU pragma: keep. Misdetection of `logo`.
+
+#include <cstring>
 
 void EditorExportPlatformPC::get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const {
 	if (p_preset->get("texture_format/s3tc_bptc")) {
@@ -70,9 +73,19 @@ void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) c
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "texture_format/etc2_astc"), false));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false));
+
+	// Godot-Noa: off by default. Only meaningful together with "Encrypt
+	// Exported PCK" in the Resources tab; see get_export_option_warning().
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/auto_protect_script_key"), false));
 }
 
 String EditorExportPlatformPC::get_export_option_warning(const EditorExportPreset *p_preset, const StringName &p_name) const {
+	if (p_name == "binary_format/auto_protect_script_key" && bool(p_preset->get("binary_format/auto_protect_script_key"))) {
+		if (!p_preset->get_enc_pck()) {
+			return TTR("This has no effect unless \"Encrypt Exported PCK\" is also enabled, in the Resources tab.");
+		}
+		return TTR("The project's script encryption key will be written into the exported binary automatically, so no custom-built export template is needed. This only obscures the game's scripts and assets against casual viewing; it does not make the game unbreakable, and a determined person can still extract the key from the binary. Do not enable this for projects that must support third-party mods or DLC added after export, since those files won't be encrypted with the same key by default.");
+	}
 	if (p_name == "shader_baker/enabled" && bool(p_preset->get("shader_baker/enabled"))) {
 		String export_renderer = GLOBAL_GET("rendering/renderer/rendering_method");
 		if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
@@ -186,10 +199,78 @@ Error EditorExportPlatformPC::export_project(const Ref<EditorExportPreset> &p_pr
 	if (err == OK) {
 		err = modify_template(p_preset, p_debug, p_path, p_flags);
 	}
+	if (err == OK && p_preset->get_enc_pck() && bool(p_preset->get("binary_format/auto_protect_script_key"))) {
+		Vector<uint8_t> key = p_preset->resolve_script_encryption_key();
+		if (key.size() != GodotNoaExportKey::KEY_SIZE) {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Script Encryption Key"),
+					TTR("\"Insert key into exported binary automatically\" is on, but no valid 256-bit encryption key is set. Nothing was patched; the exported PCK will still be encrypted with whatever key the template already has compiled in (zero by default), which will not match and will fail to load."));
+		} else {
+			Error patch_err = _patch_script_encryption_key(p_path, key);
+			if (patch_err == ERR_SKIP) {
+				add_message(EXPORT_MESSAGE_WARNING, TTR("Script Encryption Key"),
+						TTR("Could not find the default key location in this export template; it may predate this feature, or already be a custom-built template. The key was NOT written into the exported binary automatically. If the binary doesn't already have this exact key compiled in, the exported game will fail to start."));
+			} else if (patch_err != OK) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Script Encryption Key"), TTR("Failed to write the project's encryption key into the exported binary."));
+				err = patch_err;
+			}
+		}
+	}
 	if (err == OK) {
 		err = export_project_data(p_preset, p_debug, p_path, p_flags);
 	}
 
+	return err;
+}
+
+Error EditorExportPlatformPC::_patch_script_encryption_key(const String &p_path, const Vector<uint8_t> &p_key) const {
+	ERR_FAIL_COND_V(p_key.size() != GodotNoaExportKey::KEY_SIZE, ERR_INVALID_PARAMETER);
+
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ_WRITE);
+	if (f.is_null()) {
+		return ERR_CANT_OPEN;
+	}
+
+	const uint64_t file_len = f->get_length();
+	// The binary is read whole to search for the marker block; export
+	// template binaries are tens of MB, an acceptable one-time cost at
+	// export time (this does not run at game runtime).
+	Vector<uint8_t> data;
+	data.resize(file_len);
+	if (file_len > 0) {
+		f->seek(0);
+		f->get_buffer(data.ptrw(), file_len);
+	}
+
+	constexpr int64_t block_size = GodotNoaExportKey::BLOCK_SIZE;
+	constexpr int64_t key_size = GodotNoaExportKey::KEY_SIZE;
+	constexpr int64_t marker_size = GodotNoaExportKey::MARKER_SIZE;
+	const uint8_t *bytes = data.ptr();
+
+	int64_t found_at = -1;
+	for (int64_t i = 0; i + block_size <= (int64_t)file_len; i++) {
+		if (memcmp(bytes + i, GodotNoaExportKey::MARKER_BEGIN, marker_size) != 0) {
+			continue;
+		}
+		if (memcmp(bytes + i + marker_size + key_size, GodotNoaExportKey::MARKER_END, marker_size) != 0) {
+			continue;
+		}
+		if (found_at != -1) {
+			// Found more than once in the same binary; refuse to guess which
+			// one is the real one rather than silently patch the wrong copy.
+			return ERR_FILE_CORRUPT;
+		}
+		found_at = i;
+	}
+
+	if (found_at == -1) {
+		return ERR_SKIP;
+	}
+
+	f->seek(found_at + marker_size);
+	f->store_buffer(p_key.ptr(), key_size);
+
+	Error err = f->get_error();
+	f.unref();
 	return err;
 }
 

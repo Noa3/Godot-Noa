@@ -334,7 +334,11 @@ public:
 
 VARIANT_ENUM_CAST(ScriptLanguage::ScriptNameCasing);
 
-extern uint8_t script_encryption_key[32];
+// Godot-Noa: changed from a plain array to a pointer into a larger, marker-
+// wrapped block (see core/io/script_encryption_key_markers.h) so an official
+// export template can have its key patched in place without recompiling.
+// Existing callers are unaffected since they only ever take its address.
+extern uint8_t *script_encryption_key;
 
 class PlaceHolderScriptInstance : public ScriptInstance {
 	Object *owner = nullptr;

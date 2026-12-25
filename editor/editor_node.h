@@ -146,6 +146,17 @@ public:
 		ACTION_ON_STOP_CLOSE_BUTTOM_PANEL,
 	};
 
+	enum UnityMenuOptions {
+		UNITY_NEW_NODE,
+		UNITY_INSTANTIATE_SCENE,
+		UNITY_ADD_SCRIPT,
+		UNITY_WINDOW_2D,
+		UNITY_WINDOW_3D,
+		UNITY_WINDOW_GAME,
+		UNITY_WINDOW_SCRIPT,
+		UNITY_WINDOW_ASSET_STORE,
+	};
+
 	enum MenuOptions {
 		// Scene menu.
 		SCENE_NEW_SCENE,
@@ -264,6 +275,9 @@ private:
 		Vector<String> patches;
 	} export_defer;
 
+	// Godot-Noa: Path set by --detect-build-profile. Handled once the first scan finished.
+	String detect_build_profile_path;
+
 	static EditorNode *singleton;
 
 	EditorData editor_data;
@@ -360,6 +374,9 @@ private:
 	PopupMenu *debug_menu = nullptr;
 	PopupMenu *settings_menu = nullptr;
 	PopupMenu *help_menu = nullptr;
+	PopupMenu *gameobject_menu = nullptr; // Unity-style menus (Godot-Noa).
+	PopupMenu *component_menu = nullptr;
+	PopupMenu *window_menu = nullptr;
 	PopupMenu *tool_menu = nullptr;
 	PopupMenu *export_as_menu = nullptr;
 	Button *export_button = nullptr;
@@ -750,6 +767,9 @@ private:
 	void _build_project_menu(bool p_dark_mode);
 	void _build_settings_menu(bool p_dark_mode);
 	void _build_help_menu(bool p_dark_mode);
+	void _build_unity_menus();
+	void _unity_menu_option(int p_option);
+	void _focus_main_screen(const String &p_name);
 
 	void _update_main_menu_type();
 	void _add_to_main_menu(const String &p_name, PopupMenu *p_menu);
@@ -1006,6 +1026,7 @@ public:
 
 	void _copy_warning(const String &p_str);
 
+	void detect_build_profile_and_exit(const String &p_path);
 	Error export_preset(const String &p_preset, const String &p_path, bool p_debug, bool p_pack_only, bool p_android_build_template, bool p_patch, const Vector<String> &p_patches);
 	bool is_project_exporting() const;
 

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/extension/gdextension_library_loader.h"
+#include "core/extension/gdextension_manager.h"
 #include "editor/export/editor_export_plugin.h"
 
 class GDExtensionExportPlugin : public EditorExportPlugin {
@@ -51,6 +52,11 @@ void GDExtensionExportPlugin::_export_file(const String &p_path, const String &p
 
 	Error err = config->load(p_path);
 	ERR_FAIL_COND_MSG(err, "Failed to load GDExtension file: " + p_path);
+
+	// Extensions disabled in the project settings are never exported (they aren't loaded either).
+	if (GDExtensionManager::is_extension_disabled(p_path)) {
+		return; // We can't skip() since the .gdextension file is referenced in the project settings.
+	}
 
 	// Check whether this GDExtension should be exported.
 	bool android_aar_plugin = config->get_value("configuration", "android_aar_plugin", false);

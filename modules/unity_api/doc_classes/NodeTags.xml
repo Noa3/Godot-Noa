@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NodeTags" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		One-tag-per-node helpers built on groups.
+	</brief_description>
+	<description>
+		Gives each [Node] at most one tag, as known from other engines. A tag is stored as a group named [code]tag:name[/code], so it works with the normal group system and appears in the Node dock. A node without a tag has the tag [code]"Untagged"[/code]. All methods are static. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="compare_tag" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="tag" type="String" />
+			<description>
+				Returns [code]true[/code] if [param node] has the given tag.
+			</description>
+		</method>
+		<method name="find_all_with_tag" qualifiers="static">
+			<return type="Node[]" />
+			<param index="0" name="tree" type="SceneTree" />
+			<param index="1" name="tag" type="String" />
+			<description>
+				Returns all nodes in [param tree] with the given tag.
+			</description>
+		</method>
+		<method name="find_with_tag" qualifiers="static">
+			<return type="Node" />
+			<param index="0" name="tree" type="SceneTree" />
+			<param index="1" name="tag" type="String" />
+			<description>
+				Returns the first node in [param tree] with the given tag, or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_tag" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Returns the tag of [param node], or [code]"Untagged"[/code].
+			</description>
+		</method>
+		<method name="set_tag" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="tag" type="String" />
+			<description>
+				Sets the tag of [param node], replacing its previous tag. An empty string or [code]"Untagged"[/code] removes the tag.
+			</description>
+		</method>
+	</methods>
+</class>

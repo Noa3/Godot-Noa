@@ -146,6 +146,7 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_layouts_dialog.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/unity_shortcut_preset.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/settings/project_settings_editor.h"
 #include "editor/shader/editor_native_shader_source_visualizer.h"
@@ -1401,6 +1402,21 @@ void EditorNode::_fs_changed() {
 	}
 
 	_mark_unsaved_scenes();
+
+	// Godot-Noa: --detect-build-profile. Needs the first scan so that all resources are imported.
+	if (!detect_build_profile_path.is_empty() && !EditorFileSystem::get_singleton()->is_scanning()) {
+		const String out_path = detect_build_profile_path;
+		detect_build_profile_path = "";
+		Error detect_err = build_profile_manager->detect_and_save(out_path);
+		if (detect_err != OK) {
+			ERR_PRINT(vformat("Failed to write detected build profile to '%s'.", out_path));
+			_exit_editor(EXIT_FAILURE);
+			return;
+		}
+		print_line(vformat("Godot-Noa: Wrote build profile to '%s'.", out_path));
+		_exit_editor(EXIT_SUCCESS);
+		return;
+	}
 
 	// FIXME: Move this to a cleaner location, it's hacky to do this in _fs_changed.
 	String export_error;
@@ -3258,7 +3274,7 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 	bool info_is_warning = false;
 
 	if (current_obj->call(SNAME("_is_read_only")).operator bool()) {
-		editable_info = TTR("This object is marked as read-only, so it's not editable.");
+		editable_info = TTRC("This object is marked as read-only, so it's not editable.");
 	}
 
 	if (is_resource) {
@@ -3284,13 +3300,13 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 						info_is_warning = true;
 					}
 				}
-				editable_info = TTR("This resource belongs to a scene that was imported, so it's not editable.\nPlease read the documentation relevant to importing scenes to better understand this workflow.");
+				editable_info = TTRC("This resource belongs to a scene that was imported, so it's not editable.\nPlease read the documentation relevant to importing scenes to better understand this workflow.");
 			} else if ((!get_edited_scene() || get_edited_scene()->get_scene_file_path() != base_path) && ResourceLoader::get_resource_type(base_path) == "PackedScene") {
-				editable_info = TTR("This resource belongs to a scene that was instantiated or inherited.\nChanges to it must be made inside the original scene.");
+				editable_info = TTRC("This resource belongs to a scene that was instantiated or inherited.\nChanges to it must be made inside the original scene.");
 			}
 		} else if (current_res->get_path().is_resource_file()) {
 			if (FileAccess::exists(current_res->get_path() + ".import")) {
-				editable_info = TTR("This resource was imported, so it's not editable. Change its settings in the import panel and then re-import.");
+				editable_info = TTRC("This resource was imported, so it's not editable. Change its settings in the import panel and then re-import.");
 			}
 		}
 	} else if (is_node) {
@@ -3315,7 +3331,7 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 		if (get_edited_scene() && !get_edited_scene()->get_scene_file_path().is_empty()) {
 			String source_scene = get_edited_scene()->get_scene_file_path();
 			if (FileAccess::exists(source_scene + ".import")) {
-				editable_info = TTR("This scene was imported, so changes to it won't be kept.\nInstantiating or inheriting it will allow you to make changes to it.\nPlease read the documentation relevant to importing scenes to better understand this workflow.");
+				editable_info = TTRC("This scene was imported, so changes to it won't be kept.\nInstantiating or inheriting it will allow you to make changes to it.\nPlease read the documentation relevant to importing scenes to better understand this workflow.");
 				info_is_warning = true;
 			}
 		}
@@ -3362,7 +3378,7 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 	}
 
 	InspectorDock::get_singleton()->set_info(
-			info_is_warning ? TTR("Changes may be lost!") : TTR("This object is read-only."),
+			info_is_warning ? TTRC("Changes may be lost!") : TTRC("This object is read-only."),
 			editable_info,
 			info_is_warning);
 
@@ -6467,6 +6483,11 @@ void EditorNode::_begin_first_scan() {
 	requested_first_scan = true;
 }
 
+void EditorNode::detect_build_profile_and_exit(const String &p_path) {
+	detect_build_profile_path = p_path;
+	cmdline_mode = true;
+}
+
 Error EditorNode::export_preset(const String &p_preset, const String &p_path, bool p_debug, bool p_pack_only, bool p_android_build_template, bool p_patch, const Vector<String> &p_patches) {
 	export_defer.preset = p_preset;
 	export_defer.path = p_path;
@@ -8402,6 +8423,67 @@ void EditorNode::_build_settings_menu(bool p_dark_mode) {
 #endif
 }
 
+void EditorNode::_build_unity_menus() {
+	// GameObject: create nodes in the Hierarchy.
+	gameobject_menu = memnew(PopupMenu);
+	gameobject_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	gameobject_menu->add_item(TTRC("Create Node..."), UNITY_NEW_NODE);
+	gameobject_menu->add_item(TTRC("Instantiate Child Scene..."), UNITY_INSTANTIATE_SCENE);
+	_add_to_main_menu(TTRC("GameObject"), gameobject_menu);
+
+	// Component: attach scripts to the selected node.
+	component_menu = memnew(PopupMenu);
+	component_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	component_menu->add_item(TTRC("Add Script..."), UNITY_ADD_SCRIPT);
+	_add_to_main_menu(TTRC("Component"), component_menu);
+
+	// Window: switch between the main views.
+	window_menu = memnew(PopupMenu);
+	window_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	window_menu->add_item(TTRC("Scene 2D"), UNITY_WINDOW_2D);
+	window_menu->add_item(TTRC("Scene 3D"), UNITY_WINDOW_3D);
+	window_menu->add_item(TTRC("Game"), UNITY_WINDOW_GAME);
+	window_menu->add_item(TTRC("Script"), UNITY_WINDOW_SCRIPT);
+	window_menu->add_item(TTRC("Asset Store"), UNITY_WINDOW_ASSET_STORE);
+	_add_to_main_menu(TTRC("Window"), window_menu);
+}
+
+void EditorNode::_focus_main_screen(const String &p_name) {
+	EditorDock *dock = editor_main_screen->get_dock_by_name(p_name);
+	if (dock) {
+		editor_dock_manager->force_focus_dock(dock);
+	}
+}
+
+void EditorNode::_unity_menu_option(int p_option) {
+	switch (p_option) {
+		case UNITY_NEW_NODE: {
+			SceneTreeDock::get_singleton()->request_new_node();
+		} break;
+		case UNITY_INSTANTIATE_SCENE: {
+			SceneTreeDock::get_singleton()->request_instantiate_scene();
+		} break;
+		case UNITY_ADD_SCRIPT: {
+			SceneTreeDock::get_singleton()->attach_script_to_selected(false);
+		} break;
+		case UNITY_WINDOW_2D: {
+			_focus_main_screen("2D");
+		} break;
+		case UNITY_WINDOW_3D: {
+			_focus_main_screen("3D");
+		} break;
+		case UNITY_WINDOW_GAME: {
+			_focus_main_screen("Game");
+		} break;
+		case UNITY_WINDOW_SCRIPT: {
+			_focus_main_screen("Script");
+		} break;
+		case UNITY_WINDOW_ASSET_STORE: {
+			_focus_main_screen("Asset Store");
+		} break;
+	}
+}
+
 void EditorNode::_build_help_menu(bool p_dark_mode) {
 	if (!help_menu) {
 		return;
@@ -9170,7 +9252,6 @@ EditorNode::EditorNode() {
 
 	editor_main_screen = memnew(EditorMainScreen);
 	srt->add_child(editor_main_screen);
-	title_bar->set_center_control(editor_main_screen->get_internal_container());
 
 	editor_dock_manager->register_dock_slot(editor_main_screen);
 
@@ -9357,19 +9438,21 @@ EditorNode::EditorNode() {
 	file_menu = memnew(PopupMenu);
 	file_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	file_menu->connect("about_to_popup", callable_mp(this, &EditorNode::_update_file_menu_opened));
-	_add_to_main_menu(TTRC("Scene"), file_menu);
+	_add_to_main_menu(TTRC("File"), file_menu);
+
+	settings_menu = memnew(PopupMenu);
+	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
+	_add_to_main_menu(TTRC("Edit"), settings_menu);
 
 	project_menu = memnew(PopupMenu);
 	project_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	_add_to_main_menu(TTRC("Project"), project_menu);
 
+	_build_unity_menus();
+
 	debug_menu = memnew(PopupMenu);
 	// Options are added and handled by DebuggerEditorPlugin, do not rebuild.
 	_add_to_main_menu(TTRC("Debug"), debug_menu);
-
-	settings_menu = memnew(PopupMenu);
-	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
-	_add_to_main_menu(TTRC("Editor"), settings_menu);
 
 	help_menu = memnew(PopupMenu);
 	help_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
@@ -9393,23 +9476,27 @@ EditorNode::EditorNode() {
 	project_title->set_visible(can_expand && menu_type == MENU_TYPE_GLOBAL);
 	left_spacer->add_child(project_title);
 
-	// Spacer to center 2D / 3D / Script buttons.
+	// Unity-style: the Play / Pause / Stop buttons are centered in the title bar.
+	project_run_bar = memnew(EditorRunBar);
+	project_run_bar->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	title_bar->add_child(project_run_bar);
+	title_bar->set_center_control(project_run_bar);
+	project_run_bar->connect("play_pressed", callable_mp(this, &EditorNode::_project_run_started));
+	project_run_bar->connect("stop_pressed", callable_mp(this, &EditorNode::_project_run_stopped));
+
+	// Spacer to keep the run bar centered.
 	right_spacer = memnew(Control);
 	right_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	right_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	title_bar->add_child(right_spacer);
 
-	project_run_bar = memnew(EditorRunBar);
-	project_run_bar->set_mouse_filter(Control::MOUSE_FILTER_STOP);
-	title_bar->add_child(project_run_bar);
-	project_run_bar->connect("play_pressed", callable_mp(this, &EditorNode::_project_run_started));
-	project_run_bar->connect("stop_pressed", callable_mp(this, &EditorNode::_project_run_stopped));
-
 	right_menu_hb = memnew(HBoxContainer);
 	right_menu_hb->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	title_bar->add_child(right_menu_hb);
 
-	title_bar->move_child(editor_main_screen->get_internal_container(), left_spacer->get_index());
+	// The 2D / 3D / Script / Game tabs live on the left, next to the menus.
+	editor_main_screen->get_internal_container()->reparent(left_spacer);
+	left_spacer->move_child(editor_main_screen->get_internal_container(), 0);
 
 	renderer = memnew(OptionButton);
 	renderer->set_flat(true);
@@ -9927,8 +10014,9 @@ EditorNode::EditorNode() {
 	{
 		const String filesystem_key = filesystem_dock->get_effective_layout_key();
 		const String history_key = history_dock->get_effective_layout_key();
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR), vformat("%s,%s", filesystem_key, history_key));
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR) + "_selected_tab_idx", 0);
+		const String console_key = log->get_effective_layout_key();
+		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L), vformat("%s,%s,%s", filesystem_key, console_key, history_key));
+		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L) + "_selected_tab_idx", 0);
 	}
 	{
 		const String inspector_key = InspectorDock::get_singleton()->get_effective_layout_key();
@@ -9973,6 +10061,8 @@ EditorNode::EditorNode() {
 		offsets[sprite_frames_key] = -350;
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
 	}
+
+	UnityShortcutPreset::apply();
 
 	_update_layouts_menu();
 }

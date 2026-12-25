@@ -31,6 +31,7 @@
 #include "gdextension_manager.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/extension/gdextension_function_loader.h"
 #include "core/extension/gdextension_library_loader.h"
 #include "core/extension/gdextension_special_compat_hashes.h"
@@ -128,8 +129,24 @@ GDExtensionManager::LoadStatus GDExtensionManager::load_extension_from_function(
 	return load_extension_with_loader(p_path, func_loader);
 }
 
+PackedStringArray GDExtensionManager::get_disabled_extensions() {
+	if (!ProjectSettings::get_singleton()) {
+		return PackedStringArray();
+	}
+	return ProjectSettings::get_singleton()->get_setting("gdextension/disabled_extensions", PackedStringArray());
+}
+
+bool GDExtensionManager::is_extension_disabled(const String &p_path) {
+	return get_disabled_extensions().has(p_path);
+}
+
 GDExtensionManager::LoadStatus GDExtensionManager::load_extension_with_loader(const String &p_path, const Ref<GDExtensionLoader> &p_loader) {
 	DEV_ASSERT(p_loader.is_valid());
+
+	if (is_extension_disabled(p_path)) {
+		// Disabled in the project settings: don't open the library at all.
+		return LOAD_STATUS_NOT_LOADED;
+	}
 
 	if (gdextension_map.has(p_path)) {
 		return LOAD_STATUS_ALREADY_LOADED;
@@ -373,7 +390,7 @@ bool GDExtensionManager::ensure_extensions_loaded(const HashSet<String> &p_exten
 	Vector<String> extensions_removed;
 
 	for (const String &E : p_extensions) {
-		if (!is_extension_loaded(E)) {
+		if (!is_extension_loaded(E) && !is_extension_disabled(E)) {
 			extensions_added.push_back(E);
 		}
 	}

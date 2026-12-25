@@ -3736,11 +3736,15 @@ RSE::RaytracingMode RenderingServer::get_raytracing_mode() const {
 }
 
 bool RenderingServer::is_raytracing_available() const {
+#ifdef RAYTRACING_DISABLED
+	return false; // Built with raytracing=no.
+#else
 	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
 		return false;
 	}
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
+#endif // RAYTRACING_DISABLED
 }
 
 RSE::RaytracingMode RenderingServer::get_effective_raytracing_mode() const {

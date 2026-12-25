@@ -4300,7 +4300,7 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
 	}
 
 	// SDFGI is incompatible with raytracing -- disable entirely when RT is active.
-	bool rt_active = p_environment.is_valid() && environment_get_pathtracing_enabled(p_environment);
+	bool rt_active = p_environment.is_valid() && (environment_get_pathtracing_enabled(p_environment) || RS::get_singleton()->get_effective_raytracing_mode() != RSE::RAYTRACING_MODE_OFF);
 	bool needs_sdfgi = !rt_active && p_environment.is_valid() && environment_get_sdfgi_enabled(p_environment);
 	bool needs_reset = sdfgi.is_valid() ? sdfgi->version != gi.sdfgi_current_version : false;
 

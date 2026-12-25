@@ -664,7 +664,8 @@ BitField<RSE::RenderingNotReadyReason> RenderForwardClusteredPT::get_not_ready_r
 }
 
 bool RenderForwardClusteredPT::pathtracing_is_used(RID p_env, RID p_viewport) const {
-	return p_env.is_valid() && environment_get_pathtracing_enabled(p_env) &&
+	// The developer's project setting plus the global mode decide; the Environment flag is not needed on top.
+	return p_env.is_valid() &&
 			RS::get_singleton()->get_effective_raytracing_mode() != RSE::RAYTRACING_MODE_OFF &&
 			(p_viewport.is_null() || RSG::viewport->viewport_get_use_pathtracing(p_viewport)) &&
 			RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE);

@@ -54,7 +54,10 @@ Vorlagen). Kein Unity-Code, keine Assets.
   Geschwindigkeit addiert wird) und `ParticleAge` (Alter 0 bis 1 und „alive“ für den Active-Port, setzt beim
   Neustart zurück, nutzt `CUSTOM.y`). Im Lauftest mit Software-Vulkan: Graph kompiliert, die Turbulenz biegt den
   Strahl, Partikel enden und starten neu. Kein Test auf echter GPU und nicht im Compatibility-Renderer.
-- Schritt 2 (Vorlagen) und 3 (Vorschau) sind offen.
+- Schritt 3 (Vorschau) ist gebaut (lokal): Im Shader-Editor spielt das Vorschaufenster rechts einen Partikel-Shader
+  live ab (kleines Partikelsystem mit weichem Rundsprite, Farbe aus `COLOR`), und startet neu, sobald sich der
+  Shader ändert. Das gilt auch für die Vorschau eines `ShaderMaterial` mit Partikel-Shader im Inspektor.
+- Schritt 2 (Vorlagen) und der Effekt-Asset (4) sind offen.
 
 Schritt 1 und 2 sind der erste Bauabschnitt: sie brauchen keine Renderer-Änderung, nur neue Knoten im
 `visual_shader`-Modul und Vorlagen. Die Vorschau (3) ist der zweite Abschnitt.

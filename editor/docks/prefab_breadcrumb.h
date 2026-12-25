@@ -6,6 +6,7 @@
 
 #include "core/templates/hash_map.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
 
 class Button;
 
@@ -19,12 +20,10 @@ class PrefabBreadcrumb : public HBoxContainer {
 
 	Button *back_button = nullptr;
 	HBoxContainer *path_box = nullptr;
-	Button *overrides_button = nullptr;
 
 	void _update();
 	void _open(const String &p_path);
 	void _back_pressed();
-	void _overrides_pressed();
 	Vector<String> _get_chain() const; // From the outermost origin to the current scene.
 
 protected:
@@ -35,4 +34,18 @@ public:
 	static void remember_origin(const String &p_from, const String &p_opened);
 
 	PrefabBreadcrumb();
+};
+
+// Icon button next to the Hierarchy filter: opens the Overrides dialog for the selected prefab instance.
+// It is always there (no show/hide with the selection), so the layout of the Hierarchy stays the same.
+class PrefabOverridesButton : public Button {
+	GDCLASS(PrefabOverridesButton, Button);
+
+	void _pressed();
+
+protected:
+	void _notification(int p_what);
+
+public:
+	PrefabOverridesButton();
 };

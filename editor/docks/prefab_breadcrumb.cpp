@@ -47,12 +47,6 @@ void PrefabBreadcrumb::_open(const String &p_path) {
 	EditorNode::get_singleton()->open_scene(p_path);
 }
 
-void PrefabBreadcrumb::_overrides_pressed() {
-#ifdef MODULE_UNITY_API_ENABLED
-	PrefabToolsPlugin::show_overrides_dialog();
-#endif
-}
-
 void PrefabBreadcrumb::_back_pressed() {
 	const Vector<String> chain = _get_chain();
 	if (chain.size() >= 2) {
@@ -65,16 +59,7 @@ void PrefabBreadcrumb::_update() {
 	const bool has_path = chain.size() >= 2;
 	back_button->set_visible(has_path);
 
-	// The Overrides button is for an instance of another scene that is selected in the Hierarchy.
-	bool instance_selected = false;
-#ifdef MODULE_UNITY_API_ENABLED
-	Node *root = EditorNode::get_singleton()->get_edited_scene();
-	const List<Node *> &selected = EditorNode::get_singleton()->get_editor_selection()->get_top_selected_node_list();
-	instance_selected = root && selected.size() == 1 && selected.front()->get() != root && selected.front()->get()->is_instance();
-#endif
-	overrides_button->set_visible(instance_selected);
-	set_visible(has_path || instance_selected);
-
+	set_visible(has_path);
 	for (int i = path_box->get_child_count() - 1; i >= 0; i--) {
 		Node *c = path_box->get_child(i);
 		path_box->remove_child(c);
@@ -108,7 +93,6 @@ void PrefabBreadcrumb::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			EditorNode::get_singleton()->connect("scene_changed", callable_mp(this, &PrefabBreadcrumb::_update));
-			EditorNode::get_singleton()->get_editor_selection()->connect("selection_changed", callable_mp(this, &PrefabBreadcrumb::_update));
 			_update();
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {
@@ -128,10 +112,27 @@ PrefabBreadcrumb::PrefabBreadcrumb() {
 	path_box->set_h_size_flags(SIZE_EXPAND_FILL);
 	add_child(path_box);
 
-	overrides_button = memnew(Button);
-	overrides_button->set_text(TTR("Overrides"));
-	overrides_button->set_tooltip_text(TTRC("Show what differs from the prefab in the selected instance. Apply or revert each change."));
-	overrides_button->connect(SceneStringName(pressed), callable_mp(this, &PrefabBreadcrumb::_overrides_pressed));
-	add_child(overrides_button);
 	set_visible(false);
+}
+
+void PrefabOverridesButton::_pressed() {
+#ifdef MODULE_UNITY_API_ENABLED
+	PrefabToolsPlugin::show_overrides_dialog();
+#endif
+}
+
+void PrefabOverridesButton::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_READY: {
+			connect(SceneStringName(pressed), callable_mp(this, &PrefabOverridesButton::_pressed));
+		} break;
+		case NOTIFICATION_THEME_CHANGED: {
+			set_button_icon(get_editor_theme_icon(SNAME("Reload")));
+		} break;
+	}
+}
+
+PrefabOverridesButton::PrefabOverridesButton() {
+	set_theme_type_variation("FlatMenuButton");
+	set_tooltip_text(TTRC("Overrides: show what differs from the prefab in the selected instance. Apply or revert each change."));
 }

@@ -73,6 +73,14 @@ Skripte). Beschädigte Einträge werden erkannt (Prüfsumme) und neu gemacht; al
 dem Export gelöscht. Das Protokoll sagt, wie viele Skripte aus dem Cache kamen, neu gemacht wurden oder normal exportiert
 wurden.
 
+Messung (60 Skripte à ca. 360 Zeilen, Linux-Release-Vorlage ohne Optimierung, Laden aller Skripte): 1020 ms ohne, 392 ms mit
+vorkompilierten Daten (2,6-mal schneller). Die PCK wächst von 448 KB auf 627 KB (die Daten sind zstd-komprimiert). Mit
+optimierter Vorlage sind die absoluten Zeiten kleiner, das Verhältnis wird auf Noas PC gemessen.
+
+Noch nicht vorkompiliert werden: Skripte, die Autoloads direkt ansprechen (Editor und Spiel sehen Autoloads verschieden;
+der Editor-Bytecode wäre im Spiel falsch, deshalb wird er abgelehnt), und Skripte mit Objekten als Konstanten. Sie werden
+normal exportiert und im Protokoll genannt.
+
 Grenzen: 32-Bit-Ziele werden übersprungen. Die Export-Vorlage muss aus demselben Quellstand wie der Editor gebaut sein
 (Versions-Hash), sonst ignoriert das Spiel die Dateien still. Indizes in das globale Array (Autoloads, Singletons) sind
 von Prozess zu Prozess verschieden und werden deshalb als Namen gespeichert und beim Laden neu aufgelöst; fehlt ein Name,

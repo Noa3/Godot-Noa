@@ -36,6 +36,7 @@
 
 #include "core/config/engine.h"
 #include "core/crypto/crypto_core.h"
+#include "core/io/compression.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/os/os.h"
@@ -232,8 +233,15 @@ Error GDScriptPrecompiled::save(const GDScript *p_root, uint32_t p_source_hash, 
 	// Scripts that functions refer to are stored as paths. `load()` gets them through `GDScriptCache::get_shallow_script()`,
 	// which records them as dependencies of this script, and `GDScriptCache::finish_compiling()` loads them in full.
 
+	// The payload is mostly lists of small numbers and compresses well. The check value covers the stored (compressed) bytes.
+	Vector<uint8_t> stored;
+	stored.resize(Compression::get_max_compressed_buffer_size(payload.data.size(), Compression::MODE_ZSTD));
+	const int64_t stored_size = Compression::compress(stored.ptrw(), payload.data.ptr(), payload.data.size(), Compression::MODE_ZSTD);
+	ERR_FAIL_COND_V(stored_size <= 0, ERR_BUG);
+	stored.resize(stored_size);
+
 	unsigned char hash[32];
-	ERR_FAIL_COND_V(CryptoCore::sha256(payload.data.ptr(), payload.data.size(), hash) != OK, ERR_BUG);
+	ERR_FAIL_COND_V(CryptoCore::sha256(stored.ptr(), stored.size(), hash) != OK, ERR_BUG);
 
 	Serializer::Writer header;
 	header.u32(MAGIC);
@@ -245,16 +253,20 @@ Error GDScriptPrecompiled::save(const GDScript *p_root, uint32_t p_source_hash, 
 	header.u32(Variant::VARIANT_MAX);
 	header.u32(Variant::OP_MAX);
 	header.u32(p_source_hash);
+	header.u32(stored.size());
 	header.u32(payload.data.size());
 	header.bytes(hash, 32);
-	header.bytes(payload.data.ptr(), payload.data.size());
+	header.bytes(stored.ptr(), stored.size());
 	r_data = header.data;
 	return OK;
 }
 
 #endif // TOOLS_ENABLED
 
-static Error _check_header(GDScriptFunctionSerializer::Reader &r, uint32_t p_source_hash, GDScriptFunctionSerializer::Reader &r_payload) {
+static constexpr uint32_t MAX_PAYLOAD_SIZE = 64 * 1024 * 1024;
+
+// `r_payload` covers the stored (compressed) bytes, `r_raw_size` is the size they must have after decompressing.
+static Error _check_header(GDScriptFunctionSerializer::Reader &r, uint32_t p_source_hash, GDScriptFunctionSerializer::Reader &r_payload, uint32_t &r_raw_size) {
 	if (r.u32() != MAGIC || r.failed) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
@@ -274,7 +286,8 @@ static Error _check_header(GDScriptFunctionSerializer::Reader &r, uint32_t p_sou
 		return ERR_INVALID_DATA; // The script changed after the data was made.
 	}
 	const uint32_t payload_size = r.u32();
-	if (r.failed || r.size - r.pos < 32 || (uint32_t)(r.size - r.pos - 32) != payload_size) {
+	r_raw_size = r.u32();
+	if (r.failed || r_raw_size > MAX_PAYLOAD_SIZE || r.size - r.pos < 32 || (uint32_t)(r.size - r.pos - 32) != payload_size) {
 		return ERR_FILE_CORRUPT;
 	}
 	unsigned char expected[32];
@@ -549,7 +562,8 @@ Error GDScriptPrecompiled::check(const Vector<uint8_t> &p_data, uint32_t p_sourc
 	file.data = p_data.ptr();
 	file.size = p_data.size();
 	GDScriptFunctionSerializer::Reader payload;
-	return _check_header(file, p_source_hash, payload);
+	uint32_t raw_size = 0;
+	return _check_header(file, p_source_hash, payload, raw_size);
 }
 
 Error GDScriptPrecompiled::load(GDScript *p_root, const Vector<uint8_t> &p_data, uint32_t p_source_hash) {
@@ -557,11 +571,20 @@ Error GDScriptPrecompiled::load(GDScript *p_root, const Vector<uint8_t> &p_data,
 	GDScriptFunctionSerializer::Reader file;
 	file.data = p_data.ptr();
 	file.size = p_data.size();
-	GDScriptFunctionSerializer::Reader payload;
-	Error err = _check_header(file, p_source_hash, payload);
+	GDScriptFunctionSerializer::Reader stored;
+	uint32_t raw_size = 0;
+	Error err = _check_header(file, p_source_hash, stored, raw_size);
 	if (err != OK) {
 		return err;
 	}
+	Vector<uint8_t> raw;
+	raw.resize(raw_size);
+	if (raw_size == 0 || Compression::decompress(raw.ptrw(), raw_size, stored.data, stored.size, Compression::MODE_ZSTD) != (int64_t)raw_size) {
+		return ERR_FILE_CORRUPT;
+	}
+	GDScriptFunctionSerializer::Reader payload;
+	payload.data = raw.ptr();
+	payload.size = raw.size();
 
 	p_root->_owner = nullptr;
 	Vector<GDScript *> scripts;

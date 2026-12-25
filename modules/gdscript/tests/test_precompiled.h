@@ -38,6 +38,7 @@
 #include "../gdscript_precompiled.h"
 
 #include "core/crypto/crypto_core.h"
+#include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -87,29 +88,73 @@ static void release_precompiled_test_script(const Ref<GDScript> &p_script) {
 	GDScriptCache::remove_static_script(p_script->get_fully_qualified_name());
 }
 
-// Writes the SHA-256 of the payload into the header again, so that damage inside the payload is not caught by the check value.
-static void fix_precompiled_check_value(Vector<uint8_t> &r_data) {
+// Positions in a saved file: where the sizes of the payload start and where the stored payload starts.
+static void find_precompiled_payload(const Vector<uint8_t> &p_data, int &r_sizes_pos, int &r_payload_pos) {
 	GDScriptFunctionSerializer::Reader r;
-	r.data = r_data.ptr();
-	r.size = r_data.size();
-	r.u32();
-	r.u32();
-	r.u8();
-	r.u8();
-	r.str();
-	r.u32();
-	r.u32();
-	r.u32();
-	r.u32();
-	r.u32();
-	const int payload_start = r.pos + 32;
-	REQUIRE(!r.failed);
-	REQUIRE(payload_start <= r_data.size());
-	unsigned char hash[32];
-	CryptoCore::sha256(r_data.ptr() + payload_start, r_data.size() - payload_start, hash);
-	for (int i = 0; i < 32; i++) {
-		r_data.write[payload_start - 32 + i] = hash[i];
+	r.data = p_data.ptr();
+	r.size = p_data.size();
+	r.u32(); // Magic.
+	r.u32(); // Format version.
+	r.u8(); // Pointer size.
+	r.u8(); // Size of real_t.
+	r.str(); // Engine version.
+	for (int i = 0; i < 4; i++) {
+		r.u32(); // Opcode, variant type and operator counts, hash of the script text.
 	}
+	r_sizes_pos = r.pos;
+	r.u32(); // Stored size.
+	r.u32(); // Size after decompressing.
+	r_payload_pos = r.pos + 32;
+	REQUIRE(!r.failed);
+	REQUIRE(r_payload_pos <= p_data.size());
+}
+
+// The data the file holds after decompressing.
+static Vector<uint8_t> unpack_precompiled_payload(const Vector<uint8_t> &p_data) {
+	int sizes_pos = 0;
+	int payload_pos = 0;
+	find_precompiled_payload(p_data, sizes_pos, payload_pos);
+	const uint32_t raw_size = decode_uint32(p_data.ptr() + sizes_pos + 4);
+	Vector<uint8_t> raw;
+	raw.resize(raw_size);
+	REQUIRE(Compression::decompress(raw.ptrw(), raw_size, p_data.ptr() + payload_pos, p_data.size() - payload_pos, Compression::MODE_ZSTD) == (int64_t)raw_size);
+	return raw;
+}
+
+// Makes a file with the header of `p_data` and another payload, with correct sizes and check value. This is what someone
+// does who changes the content and fixes the check value.
+static Vector<uint8_t> repack_precompiled_payload(const Vector<uint8_t> &p_data, const Vector<uint8_t> &p_raw) {
+	int sizes_pos = 0;
+	int payload_pos = 0;
+	find_precompiled_payload(p_data, sizes_pos, payload_pos);
+	Vector<uint8_t> stored;
+	stored.resize(Compression::get_max_compressed_buffer_size(p_raw.size(), Compression::MODE_ZSTD));
+	const int64_t stored_size = Compression::compress(stored.ptrw(), p_raw.ptr(), p_raw.size(), Compression::MODE_ZSTD);
+	REQUIRE(stored_size > 0);
+	stored.resize(stored_size);
+	unsigned char hash[32];
+	CryptoCore::sha256(stored.ptr(), stored.size(), hash);
+
+	Vector<uint8_t> result;
+	for (int i = 0; i < sizes_pos; i++) {
+		result.push_back(p_data[i]);
+	}
+	uint8_t number[4];
+	encode_uint32(stored.size(), number);
+	for (int i = 0; i < 4; i++) {
+		result.push_back(number[i]);
+	}
+	encode_uint32(p_raw.size(), number);
+	for (int i = 0; i < 4; i++) {
+		result.push_back(number[i]);
+	}
+	for (int i = 0; i < 32; i++) {
+		result.push_back(hash[i]);
+	}
+	for (int i = 0; i < stored.size(); i++) {
+		result.push_back(stored[i]);
+	}
+	return result;
 }
 
 TEST_SUITE("[Modules][GDScript][Precompiled]") {
@@ -188,28 +233,18 @@ TEST_SUITE("[Modules][GDScript][Precompiled]") {
 		Vector<uint8_t> data;
 		REQUIRE(GDScriptPrecompiled::save(script.ptr(), hash, data) == OK);
 
-		GDScriptFunctionSerializer::Reader r;
-		r.data = data.ptr();
-		r.size = data.size();
-		r.u32();
-		r.u32();
-		r.u8();
-		r.u8();
-		r.str();
-		for (int i = 0; i < 6; i++) {
-			r.u32();
-		}
-		const int payload_start = r.pos + 32;
-		REQUIRE(payload_start < data.size());
+		const Vector<uint8_t> raw = unpack_precompiled_payload(data);
+		// The unchanged content packed again must load, otherwise the test below proves nothing.
+		CHECK(GDScriptPrecompiled::load(script.ptr(), repack_precompiled_payload(data, raw), hash) == OK);
 
 		int rejected = 0;
 		int accepted = 0;
 		const uint8_t patterns[] = { 0xFF, 0x80, 0x01, 0x7F };
-		for (int index = payload_start; index < data.size(); index++) {
+		for (int index = 0; index < raw.size(); index++) {
 			for (const uint8_t pattern : patterns) {
-				Vector<uint8_t> manipulated = data;
-				manipulated.write[index] = (index % 3 == 0) ? pattern : (uint8_t)(manipulated[index] ^ pattern);
-				fix_precompiled_check_value(manipulated);
+				Vector<uint8_t> changed = raw;
+				changed.write[index] = (index % 3 == 0) ? pattern : (uint8_t)(changed[index] ^ pattern);
+				const Vector<uint8_t> manipulated = repack_precompiled_payload(data, changed);
 				ERR_PRINT_OFF;
 				const Error err = GDScriptPrecompiled::load(script.ptr(), manipulated, hash);
 				ERR_PRINT_ON;

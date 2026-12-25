@@ -57,8 +57,31 @@ class PostProcessCompositorEffect : public CompositorEffect {
 		float film_grain[4] = { 0, 0, 0, 0 };
 	};
 
+public:
+	// One user-made post_process shader, run after the built-in effects in the order given.
+	struct CustomPass {
+		RID material;
+		float intensity = 1.0f;
+	};
+
+private:
+	// Matches PassData in post_process_custom.glsl.
+	struct PassData {
+		float inv_projection[16];
+		float inv_view[16];
+		float size[2];
+		float pixel_size[2];
+		float time;
+		float intensity;
+		float pad[2];
+	};
+
 	Mutex mutex; // The profile is set on the main thread and read on the render thread.
 	Params params;
+	Vector<CustomPass> custom_passes;
+	LocalVector<RID> pass_buffers; // Render thread. One uniform buffer per pass and view.
+
+	static void _free_buffers(const Array &p_buffers);
 	bool warned_unsupported = false;
 
 	void _render(int p_effect_callback_type, const RenderData *p_render_data);
@@ -70,6 +93,9 @@ protected:
 public:
 	// Takes over the values of a blended profile. Returns true if any effect is visible.
 	bool set_profile(const Ref<PostProcessProfile> &p_profile);
+	// The user-made shaders, in the order they are applied. Returns true if there is anything to run.
+	bool set_custom_passes(const Vector<CustomPass> &p_passes);
+	~PostProcessCompositorEffect();
 
 	PostProcessCompositorEffect();
 };

@@ -66,60 +66,17 @@ Ref<ShaderMaterial> PostProcessShaderEffect::get_material() const {
 
 #ifdef MODULE_VISUAL_SHADER_ENABLED
 
-static int _find_port(const Ref<VisualShaderNode> &p_node, const String &p_name, bool p_input) {
-	const int count = p_input ? p_node->get_input_port_count() : p_node->get_output_port_count();
-	for (int i = 0; i < count; i++) {
-		if ((p_input ? p_node->get_input_port_name(i) : p_node->get_output_port_name(i)) == p_name) {
-			return i;
-		}
-	}
-	return -1;
-}
-
 Ref<Shader> PostProcessShaderEffect::create_template_shader() {
 	Ref<VisualShader> shader;
 	shader.instantiate();
-	shader->set_mode(Shader::MODE_SPATIAL);
-	shader->set("flags/unshaded", true);
-	shader->set("flags/depth_test_disabled", true);
-	shader->set("flags/fog_disabled", true);
-	shader->set("modes/cull", 2); // Disabled: the quad is seen from either side.
+	shader->set_mode(Shader::MODE_POST_PROCESS);
 
-	// Vertex: identity matrices put the quad straight into clip space, so it covers the whole screen.
-	Ref<VisualShaderNode> vertex_output = shader->get_node(VisualShader::TYPE_VERTEX, VisualShader::NODE_ID_OUTPUT);
-	const int modelview_port = _find_port(vertex_output, "Model View Matrix", true);
-	const int projection_port = _find_port(vertex_output, "Projection Matrix", true);
-	ERR_FAIL_COND_V(modelview_port < 0 || projection_port < 0, shader);
-
-	Ref<VisualShaderNodeTransformConstant> modelview;
-	modelview.instantiate();
-	shader->add_node(VisualShader::TYPE_VERTEX, modelview, Vector2(-300, 0), 2);
-	shader->connect_nodes(VisualShader::TYPE_VERTEX, 2, 0, VisualShader::NODE_ID_OUTPUT, modelview_port);
-
-	Ref<VisualShaderNodeTransformConstant> projection;
-	projection.instantiate();
-	shader->add_node(VisualShader::TYPE_VERTEX, projection, Vector2(-300, 200), 3);
-	shader->connect_nodes(VisualShader::TYPE_VERTEX, 3, 0, VisualShader::NODE_ID_OUTPUT, projection_port);
-
-	// Fragment: screen colour to albedo, faded by the "intensity" parameter.
-	Ref<VisualShaderNode> fragment_output = shader->get_node(VisualShader::TYPE_FRAGMENT, VisualShader::NODE_ID_OUTPUT);
-	const int albedo_port = _find_port(fragment_output, "Albedo", true);
-	const int alpha_port = _find_port(fragment_output, "Alpha", true);
-	ERR_FAIL_COND_V(albedo_port < 0 || alpha_port < 0, shader);
-
-	Ref<VisualShaderNodeTexture> screen;
-	screen.instantiate();
-	screen->set_source(VisualShaderNodeTexture::SOURCE_SCREEN);
-	shader->add_node(VisualShader::TYPE_FRAGMENT, screen, Vector2(-600, 0), 2);
-	shader->connect_nodes(VisualShader::TYPE_FRAGMENT, 2, 0, VisualShader::NODE_ID_OUTPUT, albedo_port);
-
-	Ref<VisualShaderNodeFloatParameter> intensity;
-	intensity.instantiate();
-	intensity->set_parameter_name("intensity");
-	intensity->set_default_value_enabled(true);
-	intensity->set_default_value(1.0f);
-	shader->add_node(VisualShader::TYPE_FRAGMENT, intensity, Vector2(-600, 300), 3);
-	shader->connect_nodes(VisualShader::TYPE_FRAGMENT, 3, 0, VisualShader::NODE_ID_OUTPUT, alpha_port);
+	// The image so far goes straight through; the user builds the effect between the two nodes.
+	Ref<VisualShaderNodeInput> color;
+	color.instantiate();
+	color->set_input_name("color");
+	shader->add_node(VisualShader::TYPE_POST_PROCESS, color, Vector2(-400, 0), 2);
+	shader->connect_nodes(VisualShader::TYPE_POST_PROCESS, 2, 0, VisualShader::NODE_ID_OUTPUT, 0);
 
 	return shader;
 }
@@ -127,7 +84,15 @@ Ref<Shader> PostProcessShaderEffect::create_template_shader() {
 #else
 
 Ref<Shader> PostProcessShaderEffect::create_template_shader() {
-	return Ref<Shader>();
+	Ref<Shader> shader;
+	shader.instantiate();
+	shader->set_code(R"(shader_type post_process;
+
+void process() {
+	// COLOR holds the image so far; change it to build the effect.
+}
+)");
+	return shader;
 }
 
 #endif // MODULE_VISUAL_SHADER_ENABLED
@@ -141,7 +106,6 @@ PostProcessShaderEffect::PostProcessShaderEffect() {
 			Ref<ShaderMaterial> new_material;
 			new_material.instantiate();
 			new_material->set_shader(shader);
-			new_material->set_render_priority(Material::RENDER_PRIORITY_MAX);
 			set_material(new_material);
 		}
 	}

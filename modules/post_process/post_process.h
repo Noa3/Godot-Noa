@@ -37,7 +37,6 @@
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "scene/3d/camera_3d.h"
-#include "scene/resources/3d/primitive_meshes.h"
 #include "scene/resources/compositor.h"
 #include "scene/resources/material.h"
 
@@ -53,20 +52,13 @@ class PostProcess : public Object {
 
 	static PostProcess *singleton;
 
-	// Layers 21 to 24 are free in the editor and in the default camera masks.
-	static constexpr uint32_t SHADER_LAYER_FIRST = 20;
-	static constexpr uint32_t SHADER_LAYER_COUNT = 4;
-
-	// One user-built shader effect on one camera: a full-screen quad drawn with the blended parameters.
+	// One user-made post_process shader on one camera, with the parameters blended from the volumes around it.
 	struct ShaderEntry {
 		Ref<Shader> shader;
 		Ref<ShaderMaterial> material;
-		RID instance;
-		RID scenario;
 		HashMap<StringName, Variant> params;
 		HashMap<StringName, Variant> applied;
 		float intensity = 0.0f;
-		bool has_intensity_uniform = false;
 		bool seen = false;
 	};
 
@@ -80,8 +72,7 @@ class PostProcess : public Object {
 		bool attached = false;
 		bool enabled = false;
 		HashMap<Shader *, ShaderEntry> shader_entries;
-		uint32_t layer_bit = 0; // Layer that only this camera sees its shader effects on (0 = none).
-		uint32_t applied_cull_mask = 0; // The camera's own cull mask when layer_bit was added.
+		LocalVector<Shader *> shader_order; // The order the shaders run in.
 	};
 
 	bool enabled = true;
@@ -93,13 +84,10 @@ class PostProcess : public Object {
 	HashMap<ObjectID, CameraState> cameras;
 
 	void _update();
-	Ref<QuadMesh> quad_mesh;
-	uint32_t used_layer_bits = 0;
 
 	void _update_camera(Camera3D *p_camera, const LocalVector<PostProcessVolume3D *> &p_volumes);
-	void _update_shader_effects(Camera3D *p_camera, CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted);
-	void _free_shader_entry(ShaderEntry &p_entry);
-	void _release_shader_effects(Camera3D *p_camera, CameraState &p_state);
+	bool _update_shader_effects(CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted);
+	void _release_shader_effects(CameraState &p_state);
 	void _release_camera(CameraState &p_state);
 	void _release_all();
 	bool _renderer_supported();

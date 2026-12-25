@@ -121,7 +121,7 @@ bool PostProcess::_renderer_supported() {
 		// Compatibility renderer or headless: compositor effects are not available.
 		if (!warned_renderer && !volumes.is_empty() && rs && DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() != "headless") {
 			warned_renderer = true;
-			WARN_PRINT("The built-in post-processing effects need the Forward+ or Mobile renderer. With the Compatibility renderer only shader effects work.");
+			WARN_PRINT("The built-in post-processing effects need the Forward+ or Mobile renderer. The same goes for shader effects.");
 		}
 		return false;
 	}
@@ -134,31 +134,14 @@ void PostProcess::idle_callback() {
 	}
 }
 
-void PostProcess::_free_shader_entry(ShaderEntry &p_entry) {
-	if (p_entry.instance.is_valid()) {
-		RS::get_singleton()->free_rid(p_entry.instance);
-		p_entry.instance = RID();
-	}
-}
-
-void PostProcess::_release_shader_effects(Camera3D *p_camera, CameraState &p_state) {
-	for (KeyValue<Shader *, ShaderEntry> &E : p_state.shader_entries) {
-		_free_shader_entry(E.value);
-	}
+void PostProcess::_release_shader_effects(CameraState &p_state) {
 	p_state.shader_entries.clear();
-
-	if (p_state.layer_bit != 0) {
-		if (p_camera) {
-			RS::get_singleton()->camera_set_cull_mask(p_camera->get_camera(), p_camera->get_cull_mask());
-		}
-		used_layer_bits &= ~p_state.layer_bit;
-		p_state.layer_bit = 0;
-	}
+	p_state.shader_order.clear();
 }
 
 void PostProcess::_release_camera(CameraState &p_state) {
 	Camera3D *camera = ObjectDB::get_instance<Camera3D>(p_state.camera_id);
-	_release_shader_effects(camera, p_state);
+	_release_shader_effects(p_state);
 	if (camera && p_state.attached) {
 		// Give the camera back what it had before.
 		Ref<Compositor> current = camera->get_compositor();
@@ -280,12 +263,24 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 	for (const PostProcessVolumeWeight &entry : weighted) {
 		state.blended->blend_towards(entry.volume->get_profile(), entry.weight);
 	}
-	_update_shader_effects(p_camera, state, weighted);
+	const bool custom_visible = _update_shader_effects(state, weighted);
 	if (!rd_supported) {
 		return;
 	}
 
-	const bool visible = state.effect->set_profile(state.blended);
+	Vector<PostProcessCompositorEffect::CustomPass> custom_passes;
+	if (custom_visible) {
+		for (Shader *shader : state.shader_order) {
+			ShaderEntry &entry = state.shader_entries[shader];
+			if (entry.material.is_valid() && entry.intensity > 0.001f) {
+				PostProcessCompositorEffect::CustomPass pass;
+				pass.material = entry.material->get_rid();
+				pass.intensity = CLAMP(entry.intensity, 0.0f, 1.0f);
+				custom_passes.push_back(pass);
+			}
+		}
+	}
+	const bool visible = state.effect->set_profile(state.blended) | state.effect->set_custom_passes(custom_passes);
 	if (visible != state.enabled) {
 		state.enabled = visible;
 		state.effect->set_enabled(visible);
@@ -317,7 +312,7 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 	}
 }
 
-void PostProcess::_update_shader_effects(Camera3D *p_camera, CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted) {
+bool PostProcess::_update_shader_effects(CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted) {
 	RenderingServer *rs = RenderingServer::get_singleton();
 
 	for (KeyValue<Shader *, ShaderEntry> &E : p_state.shader_entries) {
@@ -325,8 +320,10 @@ void PostProcess::_update_shader_effects(Camera3D *p_camera, CameraState &p_stat
 		E.value.intensity = 0.0f;
 		E.value.params.clear();
 	}
+	p_state.shader_order.clear();
 
-	// Blend the parameters of every shader effect, per shader, in priority order.
+	// Blend the parameters of every shader effect, per shader, in priority order. Effects run in the order
+	// they are met here: the lower priority volumes first, inside a profile top to bottom.
 	for (const PostProcessVolumeWeight &weighted : p_weighted) {
 		Ref<PostProcessProfile> profile = weighted.volume->get_profile();
 		TypedArray<PostProcessOverride> overrides = profile->get_overrides();
@@ -337,23 +334,21 @@ void PostProcess::_update_shader_effects(Camera3D *p_camera, CameraState &p_stat
 			}
 			Ref<ShaderMaterial> source = effect->get_material();
 			Ref<Shader> shader = source->get_shader();
-			if (shader.is_null()) {
+			if (shader.is_null() || shader->get_mode() != Shader::MODE_POST_PROCESS) {
 				continue;
 			}
 
 			ShaderEntry &entry = p_state.shader_entries[shader.ptr()];
 			entry.shader = shader;
+			if (!entry.seen) {
+				p_state.shader_order.push_back(shader.ptr());
+			}
 			entry.seen = true;
 			entry.intensity = Math::lerp(entry.intensity, effect->get_intensity(), weighted.weight);
 
 			List<PropertyInfo> uniforms;
 			shader->get_shader_uniform_list(&uniforms);
-			entry.has_intensity_uniform = false;
 			for (const PropertyInfo &pi : uniforms) {
-				if (pi.name == "intensity") {
-					entry.has_intensity_uniform = true;
-					continue; // Set from the blended intensity.
-				}
 				Variant value = source->get_shader_parameter(pi.name);
 				if (value.get_type() == Variant::NIL) {
 					value = rs->shader_get_parameter_default(shader->get_rid(), pi.name);
@@ -372,7 +367,6 @@ void PostProcess::_update_shader_effects(Camera3D *p_camera, CameraState &p_stat
 	LocalVector<Shader *> unused;
 	for (KeyValue<Shader *, ShaderEntry> &E : p_state.shader_entries) {
 		if (!E.value.seen) {
-			_free_shader_entry(E.value);
 			unused.push_back(E.key);
 		}
 	}
@@ -380,63 +374,11 @@ void PostProcess::_update_shader_effects(Camera3D *p_camera, CameraState &p_stat
 		p_state.shader_entries.erase(shader);
 	}
 
-	if (p_state.shader_entries.is_empty()) {
-		_release_shader_effects(p_camera, p_state);
-		return;
-	}
-
-	// Each camera with shader effects gets a layer of its own, so other cameras of the world do not draw them.
-	if (p_state.layer_bit == 0) {
-		for (uint32_t bit = SHADER_LAYER_FIRST; bit < SHADER_LAYER_FIRST + SHADER_LAYER_COUNT; bit++) {
-			if (!(used_layer_bits & (1u << bit))) {
-				p_state.layer_bit = 1u << bit;
-				used_layer_bits |= p_state.layer_bit;
-				break;
-			}
-		}
-		if (p_state.layer_bit == 0) {
-			WARN_PRINT_ONCE("Post-processing shader effects are limited to four cameras at the same time.");
-			for (KeyValue<Shader *, ShaderEntry> &E : p_state.shader_entries) {
-				_free_shader_entry(E.value);
-			}
-			return;
-		}
-		p_state.applied_cull_mask = ~p_camera->get_cull_mask();
-	}
-	if (p_state.applied_cull_mask != p_camera->get_cull_mask()) {
-		p_state.applied_cull_mask = p_camera->get_cull_mask();
-		rs->camera_set_cull_mask(p_camera->get_camera(), p_state.applied_cull_mask | p_state.layer_bit);
-	}
-
-	if (quad_mesh.is_null()) {
-		quad_mesh.instantiate();
-		quad_mesh->set_size(Size2(2, 2));
-		quad_mesh->set_center_offset(Vector3(0, 0, 1)); // Depth 1 is the near plane, where the full-screen quad sits.
-		quad_mesh->set_custom_aabb(AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6))); // Never culled.
-	}
-	Ref<World3D> world = p_camera->get_world_3d();
-	ERR_FAIL_COND(world.is_null());
-
 	for (KeyValue<Shader *, ShaderEntry> &E : p_state.shader_entries) {
 		ShaderEntry &entry = E.value;
 		if (entry.material.is_null()) {
 			entry.material.instantiate();
 			entry.material->set_shader(entry.shader);
-			entry.material->set_render_priority(Material::RENDER_PRIORITY_MAX);
-		}
-		if (entry.instance.is_valid() && entry.scenario != world->get_scenario()) {
-			_free_shader_entry(entry);
-		}
-		if (!entry.instance.is_valid()) {
-			entry.scenario = world->get_scenario();
-			entry.instance = rs->instance_create2(quad_mesh->get_rid(), entry.scenario);
-			rs->instance_set_layer_mask(entry.instance, p_state.layer_bit);
-			rs->instance_geometry_set_material_override(entry.instance, entry.material->get_rid());
-			rs->instance_geometry_set_cast_shadows_setting(entry.instance, RSE::SHADOW_CASTING_SETTING_OFF);
-		}
-
-		if (entry.has_intensity_uniform) {
-			entry.params["intensity"] = CLAMP(entry.intensity, 0.0f, 1.0f);
 		}
 		for (const KeyValue<StringName, Variant> &P : entry.params) {
 			HashMap<StringName, Variant>::Iterator old = entry.applied.find(P.key);
@@ -445,8 +387,8 @@ void PostProcess::_update_shader_effects(Camera3D *p_camera, CameraState &p_stat
 				entry.applied[P.key] = P.value;
 			}
 		}
-		rs->instance_set_visible(entry.instance, entry.intensity > 0.001f);
 	}
+	return !p_state.shader_entries.is_empty();
 }
 
 PostProcess::PostProcess() {

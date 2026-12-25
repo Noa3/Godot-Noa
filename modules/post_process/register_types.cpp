@@ -32,6 +32,7 @@
 
 #include "post_process.h"
 #include "post_process_compositor.h"
+#include "post_process_custom_shader.h"
 #include "post_process_overrides.h"
 #include "post_process_profile.h"
 #include "post_process_shader_effect.h"
@@ -71,6 +72,9 @@ void initialize_post_process_module(ModuleInitializationLevel p_level) {
 
 	GLOBAL_DEF_BASIC("rendering/post_process/enabled", true);
 
+	// Lets materials with a post_process shader compile on the RenderingDevice renderers.
+	PostProcessCustomRD::create();
+
 	post_process = memnew(PostProcess);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("PostProcess", PostProcess::get_singleton()));
 
@@ -88,4 +92,5 @@ void uninitialize_post_process_module(ModuleInitializationLevel p_level) {
 		memdelete(post_process);
 		post_process = nullptr;
 	}
+	PostProcessCustomRD::release();
 }

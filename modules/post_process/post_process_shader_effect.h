@@ -36,13 +36,14 @@
 
 class VisualShader;
 
-// A post-processing effect built by the user as a shader, usually as a graph in the visual shader editor.
+// A post-processing effect built by the user as a shader of type "post_process", usually as a graph in the visual
+// shader editor.
 //
-// The shader is a spatial shader that is drawn as one full-screen triangle over the 3D view. It can read the
-// screen colour, depth and normals with the usual nodes. The graph of a new effect already contains the
-// full-screen setup, so only the part between "screen colour" and "albedo" needs to be built.
-// A float uniform called "intensity" receives the blended intensity of the volumes, and the shader should use it
-// as its alpha so the effect fades in and out.
+// The shader runs for every pixel of the 3D view after everything (also transparent objects and particles) has been
+// drawn and before tone mapping. COLOR holds the image so far; the effect writes the result back to COLOR. Several
+// shader effects run one after the other in the order of the profile, each seeing the result of the one before.
+// The "intensity" of the effect (blended from the volumes) fades between the image before and after the shader.
+// Needs the Forward+ or Mobile renderer.
 class PostProcessShaderEffect : public PostProcessOverride {
 	GDCLASS(PostProcessShaderEffect, PostProcessOverride);
 
@@ -55,8 +56,8 @@ public:
 	void set_material(const Ref<ShaderMaterial> &p_material);
 	Ref<ShaderMaterial> get_material() const;
 
-	// A visual shader with the full-screen setup and a "screen colour to albedo" graph. Null when the
-	// visual shader module is not part of the build.
+	// A new shader for an effect: a visual shader that passes COLOR through (a text shader when the visual
+	// shader module is not part of the build).
 	static Ref<Shader> create_template_shader();
 
 	PostProcessShaderEffect();

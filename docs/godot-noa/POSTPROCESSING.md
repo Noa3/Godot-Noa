@@ -39,17 +39,20 @@ Modul. Was den Renderer-Ablauf ändert (zum Beispiel ein neues Gebuffer), gehör
    3D-Ansichten des Editors, nicht nur im Spiel. `PostProcessVolume3D` zeigt ihre Box, den Auslaufbereich der
    Überblendung und Griffe zum Ändern der Größe.
 3. **Eigene Effekte visuell bauen** (Stufe 2b, erledigt): `PostProcessShaderEffect` im Profil. Der Effekt ist ein
-   normaler Spatial-Shader (VisualShader oder Text), der als ein Vollbild-Quad über die 3D-Ansicht gezeichnet
-   wird. Ein neuer Effekt im Editor enthält schon einen VisualShader mit dem Vollbild-Aufbau (Vertex: Matrizen
-   auf Einheit, Fragment: Bildfarbe nach Albedo, Alpha aus dem Parameter `intensity`). Der Nutzer baut seinen Effekt
-   zwischen „Screen“-Textur und „Albedo“. Tiefe, Normalen und Weltposition aus der Tiefe gibt es mit den vorhandenen
-   Knoten. Die Parameter werden zwischen Volumes nach Gewicht gemischt.
-   Warum so und nicht als neue Shader-Art: Es braucht keine Änderung an Compiler, Renderer oder Shader-Modus, hält
-   Upstream-Merges einfach, läuft in allen drei Renderern und der Editor-Graph ist der vorhandene. Preis: der Effekt
-   läuft im Transparent-Durchgang (linear, vor dem Tonemapping) statt als Compute-Durchlauf, und jede Kamera mit
-   Shader-Effekten belegt eine der Render-Ebenen 21 bis 24 (höchstens vier Kameras gleichzeitig). Eine eigene
-   Shader-Art `post_process` (Compute, Zugriff auf Zwischenpuffer, Effekte nach dem Tonemapping) bleibt für später,
-   wenn sich zeigt, dass das gebraucht wird.
+   Shader der neuen Art `post_process` (VisualShader-Modus „PostProcess“ oder Text mit `shader_type post_process;`).
+   Er läuft als Compute-Durchlauf pro Pixel nach allem, auch nach Glas, Wasser und Partikeln, vor dem Tonemapping.
+   `COLOR` ist das Bild bisher (linear, HDR) und wird zurückgeschrieben. Lesbar sind außerdem `UV`, `SIZE`, `TIME`,
+   `DEPTH`, `LINEAR_DEPTH`, `VIEW_POSITION`, die Matrizen und `COLOR_TEXTURE`/`DEPTH_TEXTURE` (an beliebiger Stelle
+   abtastbar, für Unschärfe und Umrisse). Mehrere Effekte laufen nacheinander in der Reihenfolge des Profils und
+   sehen jeweils das Ergebnis des vorigen (Ping-Pong zwischen zwei Puffern). `intensity` blendet zwischen Bild vor
+   und nach dem Shader. Ein neuer Effekt im Editor enthält einen VisualShader, der `COLOR` durchreicht; der Nutzer
+   baut seinen Effekt zwischen „Color“-Eingang und „Color“-Ausgang. Parameter werden zwischen Volumes nach Gewicht
+   gemischt.
+   Warum eine neue Shader-Art: Der erste Versuch (Spatial-Shader als Vollbild-Quad) las die Bildkopie, die Godot
+   vor den transparenten Objekten anlegt. Glas, Wasser und Partikel wurden überschrieben, und mehrere Effekte
+   bauten nicht aufeinander auf (am Code und im Test bestätigt). Die Kern-Änderung ist klein und folgt dem
+   Vorbild `texture_blit`: ein Eintrag in den Shader-Listen, eine Zeile je Renderer-Tabelle, die Vorlage und der
+   Treiber liegen im Modul. Das Quad-Verfahren ist entfernt.
 4. **Partikel Richtung VFX Graph**: Lücken im Partikel-Graph schließen (Turbulenz und Rauschfelder,
    Kollision, Trails, Kräfte-Knoten, Vorlagen für Feuer, Rauch, Funken).
 5. **Vorlagen und Qualitätsstufen**: Profile wie „Kino“, „Retro“, „Traum“ als herunterladbare Vorlagen;
@@ -62,7 +65,8 @@ Die visuelle Programmiersprache ist ein eigener Thread.
 1. Eine `PostProcessVolume3D` in die Szene legen, `profile` auf „Neues PostProcessProfile“ setzen.
 2. In `overrides` die gewünschten Effekte hinzufügen (jeder Effekt hat `active` und `intensity`).
 3. Eigener Effekt: in `overrides` ein `PostProcessShaderEffect` hinzufügen. Sein `material` zeigt einen VisualShader
-   mit Vollbild-Aufbau; im Shader-Editor Knoten zwischen „Screen“ und „Albedo“ einfügen.
+   (Modus PostProcess), der `COLOR` durchreicht; im Shader-Editor Knoten zwischen „Color“-Eingang und
+   „Color“-Ausgang einfügen. Als Text: `shader_type post_process; void process() { COLOR.rgb = 1.0 - COLOR.rgb; }`.
 4. Für einen Bereich statt der ganzen Szene `global` ausschalten, `size` und `blend_distance` setzen.
    Die Kamera blendet am Rand über `blend_distance` weich ein. Überlappen Volumes, gewinnt die höhere `priority`.
 
@@ -81,7 +85,11 @@ Spieler-Option: `PostProcess.enabled = false`. Für das ganze Projekt: Projektei
 
 ## Grenzen von Stufe 1 (ehrlich)
 
-- Die eingebauten Effekte brauchen Forward+ oder Mobile. Shader-Effekte laufen auch im Compatibility-Renderer.
+- Die eingebauten Effekte und `post_process`-Shader brauchen Forward+ oder Mobile (Compositor-Effekte gibt es im
+  Compatibility-Renderer nicht). Dort werden sie übersprungen, mit einer Warnung. Ein Ersatz für Compatibility
+  wäre ein eigener Weg über `canvas_item` und wird nicht versprochen.
+- Tiefe (`DEPTH`) ist die rohe Tiefenpuffer-Zahl, `LINEAR_DEPTH` der Abstand vor der Kamera. Transparente Objekte
+  schreiben keine Tiefe, dort gilt die Tiefe dahinter. Normalen stehen in Version 1 nicht zur Verfügung.
 - Vorschau im Editor nur in den 3D-Ansichten (nicht im 2D-Tab, nicht in Material-Vorschauen).
 - Die Effekte laufen vor dem Tonemapping (linear, HDR). Das passt für diese drei Effekte; Filmkorn nach dem
   Tonemapping ist für Stufe 2 vorgemerkt.

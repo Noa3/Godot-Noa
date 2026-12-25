@@ -146,4 +146,22 @@ TEST_CASE("[PostProcessProfile] shader effects are not part of the neutral profi
 	CHECK(profile->get_override("PostProcessShaderEffect").is_null());
 }
 
+TEST_CASE("[PostProcess] post_process shaders are recognized by Shader") {
+	Ref<Shader> shader;
+	shader.instantiate();
+	shader->set_code("shader_type post_process;\nvoid process() { COLOR.rgb = vec3(1.0) - COLOR.rgb; }\n");
+	CHECK(shader->get_mode() == Shader::MODE_POST_PROCESS);
+
+	Ref<Shader> other;
+	other.instantiate();
+	other->set_code("shader_type spatial;\nvoid fragment() {}\n");
+	CHECK(other->get_mode() == Shader::MODE_SPATIAL);
+}
+
+TEST_CASE("[PostProcess] the template shader of an effect is a post_process shader") {
+	Ref<Shader> shader = PostProcessShaderEffect::create_template_shader();
+	REQUIRE(shader.is_valid());
+	CHECK(shader->get_mode() == Shader::MODE_POST_PROCESS);
+}
+
 } // namespace TestPostProcess

@@ -450,6 +450,7 @@ MaterialEditor::MaterialEditor() {
 		particles_draw_material->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);
 		particles_draw_material->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA);
 		particles_draw_material->set_billboard_mode(BaseMaterial3D::BILLBOARD_PARTICLES);
+		particles_draw_material->set_flag(BaseMaterial3D::FLAG_BILLBOARD_KEEP_SCALE, true);
 		particles_draw_material->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
 		particles_draw_material->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, sprite);
 

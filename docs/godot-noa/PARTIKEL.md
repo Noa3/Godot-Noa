@@ -57,7 +57,25 @@ Vorlagen). Kein Unity-Code, keine Assets.
 - Schritt 3 (Vorschau) ist gebaut (lokal): Im Shader-Editor spielt das Vorschaufenster rechts einen Partikel-Shader
   live ab (kleines Partikelsystem mit weichem Rundsprite, Farbe aus `COLOR`), und startet neu, sobald sich der
   Shader ändert. Das gilt auch für die Vorschau eines `ShaderMaterial` mit Partikel-Shader im Inspektor.
-- Schritt 2 (Vorlagen) und der Effekt-Asset (4) sind offen.
+- Schritt 2 (Vorlagen) und Schritt 4 (Effekt-Asset) sind gebaut (lokal), im neuen Modul `particle_effects`
+  (abschaltbar: `module_particle_effects_enabled=no`):
+  - `ParticleEffectEmitter` (Ressource): ein Emitter mit Prozess-Material (Partikel-Shader), Mesh, Menge,
+    Lebensdauer, Burst, Position.
+  - `ParticleEffect` (Ressource): mehrere Emitter als ein Asset. Im Inspektor lädt „Load Template“ Feuer, Rauch,
+    Funken oder Lagerfeuer (Flammen + Rauch + Funken) als Ausgangspunkt; dasselbe per
+    `ParticleEffect.create_from_template()`.
+  - `ParticleEffect3D` (Knoten): spielt ein Asset ab (ein `GPUParticles3D` pro Emitter als interne Kinder, auch im
+    Editor), `play()`, `stop()`, `restart()`, Signal `finished`. Die Shader-Parameter erscheinen im Inspektor unter
+    „Parameters“ und lassen sich per `set_parameter("speed", 2.0)` setzen. Jeder Knoten bekommt beim Setzen eine
+    eigene Kopie des Materials, geteilte Assets beeinflussen sich nicht.
+  - Die Vorlagen sind VisualShader-Graphen (Emitter, Kegel-Geschwindigkeit, Zufall, Alter, Turbulenz, Reibung,
+    Kraft, neuer Knoten `ParticleOverLife` für Farbe, Deckkraft und Größe über das Alter) und lassen sich im
+    Shader-Editor öffnen. Gemeinsame Parameter: `speed`, `turbulence`, `force`, `start_color`, `end_color`,
+    `opacity`. Die Texturen (Flamme, Rauchwolke, Funke) werden im Code erzeugt, es liegen keine Dateien bei.
+  - Ohne das Modul `visual_shader` gibt es keine Vorlagen (das Asset und der Knoten funktionieren trotzdem).
+- Fehler im Process-Ausgang behoben: Scale und Rotation setzten die Position des Partikels jede Frame auf null
+  (`TRANSFORM = mat4(...)`), die Partikel kamen nie vom Fleck. Jetzt bleibt die Position erhalten.
+- Billboard-Material der Vorlagen braucht „Billboard Keep Scale“, sonst ignoriert es die Größe aus dem Shader.
 
 Schritt 1 und 2 sind der erste Bauabschnitt: sie brauchen keine Renderer-Änderung, nur neue Knoten im
 `visual_shader`-Modul und Vorlagen. Die Vorschau (3) ist der zweite Abschnitt.

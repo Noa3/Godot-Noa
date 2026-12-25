@@ -165,3 +165,36 @@ String VisualShaderNodeParticleAge::generate_code(Shader::Mode p_mode, VisualSha
 	code += "	" + p_output_vars[1] + " = CUSTOM.y < 1.0;\n";
 	return code;
 }
+
+// Over life
+
+String VisualShaderNodeParticleOverLife::get_output_port_name(int p_port) const {
+	static const char *names[] = { "color", "alpha", "scale" };
+	ERR_FAIL_INDEX_V(p_port, 3, String());
+	return names[p_port];
+}
+
+String VisualShaderNodeParticleOverLife::generate_code(Shader::Mode p_mode, VisualShader::Type p_type, int p_id, const String *p_input_vars, const String *p_output_vars, bool p_for_preview) const {
+	String code;
+	code += "	{\n";
+	code += "		float __age = clamp(" + _in(0, p_input_vars) + ", 0.0, 1.0);\n";
+	code += "		float __fade_in = " + _in(5, p_input_vars) + ";\n";
+	code += "		float __fade_out = max(" + _in(6, p_input_vars) + ", 0.0001);\n";
+	code += "		" + p_output_vars[0] + " = mix(" + _in(1, p_input_vars) + ", " + _in(2, p_input_vars) + ", __age);\n";
+	code += "		" + p_output_vars[1] + " = (__fade_in > 0.0 ? clamp(__age / __fade_in, 0.0, 1.0) : 1.0) * (1.0 - smoothstep(1.0 - __fade_out, 1.0, __age)) * " + _in(7, p_input_vars) + ";\n";
+	code += "		" + p_output_vars[2] + " = mix(" + _in(3, p_input_vars) + ", " + _in(4, p_input_vars) + ", __age);\n";
+	code += "	}\n";
+	return code;
+}
+
+VisualShaderNodeParticleOverLife::VisualShaderNodeParticleOverLife() {
+	caption = "ParticleOverLife";
+	_add_input("age", PORT_TYPE_SCALAR, 0.0);
+	_add_input("start_color", PORT_TYPE_VECTOR_3D, Vector3(1, 1, 1));
+	_add_input("end_color", PORT_TYPE_VECTOR_3D, Vector3(1, 1, 1));
+	_add_input("start_size", PORT_TYPE_SCALAR, 1.0);
+	_add_input("end_size", PORT_TYPE_SCALAR, 1.0);
+	_add_input("fade_in", PORT_TYPE_SCALAR, 0.1);
+	_add_input("fade_out", PORT_TYPE_SCALAR, 0.5);
+	_add_input("opacity", PORT_TYPE_SCALAR, 1.0);
+}

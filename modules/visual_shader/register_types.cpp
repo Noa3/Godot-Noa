@@ -191,6 +191,7 @@ void initialize_visual_shader_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(VisualShaderNodeParticleVortex);
 		GDREGISTER_CLASS(VisualShaderNodeParticleAttractPoint);
 		GDREGISTER_CLASS(VisualShaderNodeParticleAge);
+		GDREGISTER_CLASS(VisualShaderNodeParticleOverLife);
 #ifdef TOOLS_ENABLED
 	} else if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		EditorNode::add_init_callback(_editor_init);

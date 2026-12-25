@@ -56,6 +56,7 @@ def get_doc_classes():
         "VisualShaderNodeParameterRef",
         "VisualShaderNodeParticleAccelerator",
         "VisualShaderNodeParticleAge",
+        "VisualShaderNodeParticleOverLife",
         "VisualShaderNodeParticleAttractPoint",
         "VisualShaderNodeParticleDrag",
         "VisualShaderNodeParticleForce",

@@ -151,3 +151,21 @@ public:
 
 	VisualShaderNodeParticleAge() { simple_decl = false; }
 };
+
+// Colour, opacity and size over the life of a particle, from the age (0 to 1). Meant for the Color, Alpha and
+// Scale ports of the process output.
+class VisualShaderNodeParticleOverLife : public VisualShaderNodeParticleForce {
+	GDCLASS(VisualShaderNodeParticleOverLife, VisualShaderNodeParticleForce);
+
+protected:
+	static void _bind_methods() {}
+
+public:
+	virtual int get_output_port_count() const override { return 3; }
+	virtual PortType get_output_port_type(int p_port) const override { return p_port == 0 ? PORT_TYPE_VECTOR_3D : PORT_TYPE_SCALAR; }
+	virtual String get_output_port_name(int p_port) const override;
+
+	virtual String generate_code(Shader::Mode p_mode, VisualShader::Type p_type, int p_id, const String *p_input_vars, const String *p_output_vars, bool p_for_preview = false) const override;
+
+	VisualShaderNodeParticleOverLife();
+};

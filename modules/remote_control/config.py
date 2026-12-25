@@ -1,3 +1,11 @@
+def is_enabled():
+    from SCons.Script import ARGUMENTS
+
+    # Godot-Noa: network servers are editor-only by default. Export templates
+    # only contain this module when built with module_remote_control_enabled=yes.
+    return ARGUMENTS.get("target", "editor") == "editor"
+
+
 def can_build(env, platform):
     env.module_add_dependencies("remote_control", ["httpserver"], False)
     # JustAMCP is a compile-time optional peer (mcp_status builtin) via

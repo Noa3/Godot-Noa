@@ -1,3 +1,11 @@
+def is_enabled():
+    from SCons.Script import ARGUMENTS
+
+    # Godot-Noa: network servers are editor-only by default. Export templates
+    # only contain this module when built with module_httpserver_enabled=yes.
+    return ARGUMENTS.get("target", "editor") == "editor"
+
+
 def can_build(env, platform):
     return True
 

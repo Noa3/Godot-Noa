@@ -25,3 +25,6 @@ Source: Unity 6.5 default profile. Mapped in `editor/settings/unity_shortcut_pre
 
 ## Scene Visibility (H, Shift+H)
 `editor/scene/editor_hidden_nodes.{h,cpp}`. H hides or shows the selected nodes in the 2D/3D viewports only. The `visible` property is never changed and nothing is saved in the scene file; the state lives in the editor session. Children of a hidden node are hidden too. Hidden nodes get a gold closed-eye button in the Hierarchy (click to show again). Shift+H isolates the selection (only its geometry/2D items stay visible, lights and cameras keep working); Shift+H again, or GameObject > Show All Hidden Nodes, leaves isolation. Technically the render layer mask of the node is set to 0 on the server, the node's own properties stay untouched. Godot's old H (toggles `visible`, undoable) moves to Ctrl+Alt+H in the Unity preset.
+
+## Scene and Game at the same time
+Godot's Game dock already allows the horizontal layout, so it can live in a bottom slot below the main area. The "Unity: 2 by 3" layout preset does exactly that: Scene (2D/3D) stays in the main area, Game sits below it. Making the main screens (2D, 3D, Script) freely dockable or splitting the main area is a large change (EditorMainScreen is its own tab container with plugin hooks) and would burden upstream merges, so it is not planned. Floating windows cover the rest.

@@ -118,6 +118,11 @@ class SceneTreeDock : public EditorDock {
 	RenameDialog *rename_dialog = nullptr;
 
 	Button *button_add = nullptr;
+	class HierarchyCreateMenu *create_menu = nullptr;
+	void _show_create_menu();
+	void _create_node_of_type(const String &p_type);
+	String forced_create_type; // Set while creating from the Hierarchy create menu.
+	Node *_instantiate_new_node();
 	Button *button_instance = nullptr;
 	Button *button_create_script = nullptr;
 	Button *button_detach_script = nullptr;

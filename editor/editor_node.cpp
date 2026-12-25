@@ -77,6 +77,7 @@
 #include "editor/export/editor_export.h"
 #include "editor/export/export_template_manager.h"
 #include "editor/export/gdextension_export_plugin.h"
+#include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -146,6 +147,7 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_layouts_dialog.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/unity_layout_presets.h"
 #include "editor/settings/unity_shortcut_preset.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/settings/project_settings_editor.h"
@@ -6894,6 +6896,11 @@ void EditorNode::_update_layouts_menu() {
 
 	editor_layouts->add_shortcut(ED_SHORTCUT("layout/default", overridden_default_layout ? TTRC("Default (Overridden)") : TTRC("Default")), LAYOUT_DEFAULT);
 
+	editor_layouts->add_separator();
+	for (int i = 0; i < UnityLayoutPresets::PRESET_MAX; i++) {
+		editor_layouts->add_item(UnityLayoutPresets::get_preset_name(i), LAYOUT_UNITY_PRESET_FIRST + i);
+	}
+
 	if (err != OK) {
 		return; // No config.
 	}
@@ -6934,6 +6941,26 @@ void EditorNode::_layout_menu_option(int p_id) {
 			}
 
 			editor_dock_manager->load_docks_from_config(default_layout, "docks");
+			_save_editor_layout();
+		} break;
+
+		case LAYOUT_UNITY_PRESET_FIRST:
+		case LAYOUT_UNITY_PRESET_FIRST + 1:
+		case LAYOUT_UNITY_PRESET_LAST: {
+			UnityLayoutPresets::DockKeys keys;
+			keys.hierarchy = SceneTreeDock::get_singleton()->get_effective_layout_key();
+			keys.project = FileSystemDock::get_singleton()->get_effective_layout_key();
+			keys.console = log->get_effective_layout_key();
+			keys.history = history_dock->get_effective_layout_key();
+			keys.inspector = InspectorDock::get_singleton()->get_effective_layout_key();
+			keys.import = ImportDock::get_singleton()->get_effective_layout_key();
+			keys.signals = SignalsDock::get_singleton()->get_effective_layout_key();
+			keys.groups = GroupsDock::get_singleton()->get_effective_layout_key();
+			if (GameView::get_dock()) {
+				keys.game = GameView::get_dock()->get_effective_layout_key();
+			}
+			Ref<ConfigFile> preset = UnityLayoutPresets::build(p_id - LAYOUT_UNITY_PRESET_FIRST, default_layout, keys);
+			editor_dock_manager->load_docks_from_config(preset, "docks");
 			_save_editor_layout();
 		} break;
 
@@ -9886,6 +9913,12 @@ EditorNode::EditorNode() {
 	dedicated_server_export_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(dedicated_server_export_plugin);
+
+	// Godot-Noa: leaves out unused scripts. Runs before the GDScript export plugin because of its name (see there).
+	Ref<GodotNoaStripUnusedPlugin> godot_noa_strip_unused_plugin;
+	godot_noa_strip_unused_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_strip_unused_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;

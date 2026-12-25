@@ -34,8 +34,24 @@
 
 #include "editor/plugins/editor_plugin.h"
 
+class AcceptDialog;
 class ConfirmationDialog;
 class EditorFileDialog;
+class Tree;
+class TreeItem;
+
+// One difference between a prefab instance and its source scene.
+struct PrefabOverride {
+	enum Kind {
+		PROPERTY, // A property value differs.
+		ADDED, // A node exists in the scene but not in the prefab.
+		REMOVED, // A node exists in the prefab but not in the scene.
+	};
+	Kind kind = PROPERTY;
+	NodePath path; // Relative to the instance root, "." for the root itself.
+	StringName property;
+	Variant value;
+};
 
 // Prefab-style helpers on top of Godot's scene instancing and scene inheritance:
 // create a variant (inherited scene) of a prefab, and revert or apply the property
@@ -48,6 +64,19 @@ class PrefabToolsPlugin : public EditorPlugin {
 	String variant_source;
 	Node *apply_target = nullptr;
 
+	AcceptDialog *overrides_dialog = nullptr;
+	Tree *overrides_tree = nullptr;
+	Node *overrides_instance = nullptr;
+	Vector<PrefabOverride> overrides_entries;
+
+	static PrefabToolsPlugin *singleton;
+
+	void _fill_overrides_dialog();
+	void _overrides_button_pressed(Object *p_item, int p_column, int p_id, int p_mouse_button);
+	void _overrides_custom_action(const String &p_action);
+	void _run_entries(const Vector<PrefabOverride> &p_entries, bool p_apply);
+	void _open_overrides_dialog();
+
 	static Node *_get_selected_instance();
 	void _create_variant();
 	void _variant_path_selected(const String &p_path);
@@ -56,6 +85,9 @@ class PrefabToolsPlugin : public EditorPlugin {
 	void _apply_confirmed();
 
 public:
+	// Opens the list of all overrides of the selected prefab instance, with Apply and Revert per entry.
+	static void show_overrides_dialog();
+
 	virtual String get_plugin_name() const override { return "GodotNoaPrefabTools"; }
 	PrefabToolsPlugin();
 	~PrefabToolsPlugin();

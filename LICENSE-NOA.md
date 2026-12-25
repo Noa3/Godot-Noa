@@ -13,11 +13,11 @@ that was newly written for Godot-Noa and whose rights are held by Noa
 They do **not** apply to:
 
 - Godot Engine code from upstream (MIT, see `LICENSE.txt`, `COPYRIGHT.txt`, `AUTHORS.md`),
-- third-party code in `thirdparty/` and other third-party components (their own licences),
+- third-party code in `thirdparty/` and other third-party components (their own licenses),
 - contributions of other people, unless their authors have agreed to these terms in writing.
 
-All existing licences and copyright notices stay in force and must be kept.
-Nothing here removes any right that the MIT licence or a third-party licence
+All existing licenses and copyright notices stay in force and must be kept.
+Nothing here removes any right that the MIT license or a third-party license
 grants for the material it covers.
 
 ## 2. Permission
@@ -63,20 +63,10 @@ agents that are operated by or on behalf of the Licensor.
 
 The Noa Additions are source-available under these terms. Because of section 3
 they are **not** "open source" in the sense of the OSI definition (no
-discrimination against fields of endeavour). Upstream Godot material remains MIT.
+discrimination against fields of endeavor). Upstream Godot material remains MIT.
 
 ## 7. Termination and warranty
 
 Breach of section 3 ends the permission in section 2 for the person in breach.
 THE NOA ADDITIONS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, AND THE
 LICENSOR IS NOT LIABLE FOR ANY CLAIM OR DAMAGE ARISING FROM THEIR USE.
-
----
-
-## Kurzfassung (Deutsch, nicht verbindlich)
-
-Gilt nur für Noas eigene Ergänzungen, nicht für Godot (MIT) oder Drittcode.
-Erlaubt: Nutzung, Änderung, Weitergabe, Spieleentwicklung (auch mit KI-Hilfe).
-Verboten: Training/Fine-Tuning/Destillation von KI-Modellen, Aufnahme in
-Datensätze, automatisches Massenkopieren und KI-Wiedergabe als eigener Output.
-Ausnahme: KI, die von Noa oder in Noas Auftrag betrieben wird.

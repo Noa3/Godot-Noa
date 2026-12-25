@@ -1,0 +1,14 @@
+{
+	"id": "2d",
+	"name": "2D platformer sample",
+	"description": "A 2D platformer scene at sunset: parallax hills, glowing gems and crystals, lights, fireflies and a small hero that squashes and stretches while it moves. HDR 2D and glow are on. The project uses no 3D, so the exported game can leave the 3D parts of the engine out.",
+	"renderer": "mobile",
+	"settings": {
+		"application/run/main_scene": "\"res://main.tscn\"",
+		"display/window/size/viewport_width": "1920",
+		"display/window/size/viewport_height": "1080",
+		"display/window/stretch/mode": "\"canvas_items\"",
+		"rendering/viewport/hdr_2d": "true",
+		"rendering/anti_aliasing/quality/msaa_2d": "1"
+	}
+}

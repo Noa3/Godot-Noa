@@ -46,6 +46,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/run/editor_run_bar.h"
+#include "editor/run/game_view_plugin.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
@@ -682,7 +683,14 @@ void EditorDebuggerNode::_paused() {
 	const bool paused = EditorRunBar::get_singleton()->get_pause_button()->is_pressed();
 	_for_all(tabs, [&](ScriptEditorDebugger *dbg) {
 		if (paused && !dbg->is_breaked()) {
-			dbg->debug_break();
+			if (GameView::get_singleton()) {
+				// Unity-style pause: freeze the game and allow stepping frame by frame.
+				GameView::get_singleton()->set_suspended(true);
+			} else {
+				dbg->debug_break();
+			}
+		} else if (!paused && !dbg->is_breaked() && GameView::get_singleton()) {
+			GameView::get_singleton()->set_suspended(false);
 		} else if (!paused && dbg->is_breaked()) {
 			dbg->debug_continue();
 		}

@@ -145,6 +145,17 @@ public:
 		ACTION_ON_STOP_CLOSE_BUTTOM_PANEL,
 	};
 
+	enum UnityMenuOptions {
+		UNITY_NEW_NODE,
+		UNITY_INSTANTIATE_SCENE,
+		UNITY_ADD_SCRIPT,
+		UNITY_WINDOW_2D,
+		UNITY_WINDOW_3D,
+		UNITY_WINDOW_GAME,
+		UNITY_WINDOW_SCRIPT,
+		UNITY_WINDOW_ASSET_STORE,
+	};
+
 	enum MenuOptions {
 		// Scene menu.
 		SCENE_NEW_SCENE,
@@ -205,6 +216,8 @@ public:
 		LAYOUT_SAVE,
 		LAYOUT_DELETE,
 		LAYOUT_DEFAULT,
+		LAYOUT_UNITY_PRESET_FIRST, // Godot-Noa: Unity layout presets (3 entries).
+		LAYOUT_UNITY_PRESET_LAST = LAYOUT_UNITY_PRESET_FIRST + 2,
 
 		// Help menu.
 		HELP_SEARCH,
@@ -361,6 +374,9 @@ private:
 	PopupMenu *debug_menu = nullptr;
 	PopupMenu *settings_menu = nullptr;
 	PopupMenu *help_menu = nullptr;
+	PopupMenu *gameobject_menu = nullptr; // Unity-style menus (Godot-Noa).
+	PopupMenu *component_menu = nullptr;
+	PopupMenu *window_menu = nullptr;
 	PopupMenu *tool_menu = nullptr;
 	PopupMenu *export_as_menu = nullptr;
 	Button *export_button = nullptr;
@@ -751,6 +767,9 @@ private:
 	void _build_project_menu(bool p_dark_mode);
 	void _build_settings_menu(bool p_dark_mode);
 	void _build_help_menu(bool p_dark_mode);
+	void _build_unity_menus();
+	void _unity_menu_option(int p_option);
+	void _focus_main_screen(const String &p_name);
 
 	void _update_main_menu_type();
 	void _add_to_main_menu(const String &p_name, PopupMenu *p_menu);

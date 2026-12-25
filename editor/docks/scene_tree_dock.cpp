@@ -41,6 +41,7 @@
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/groups_dock.h"
+#include "editor/docks/hierarchy_create_menu.h"
 #include "editor/docks/inspector_dock.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_main_screen.h"
@@ -1690,6 +1691,30 @@ void SceneTreeDock::_perform_property_drop(Node *p_node, const String &p_propert
 	undo_redo->commit_action();
 }
 
+void SceneTreeDock::_show_create_menu() {
+	if (!profile_allow_editing) {
+		return;
+	}
+	create_menu->set_position(button_add->get_screen_position() + Vector2(0, button_add->get_size().height));
+	create_menu->reset_size();
+	create_menu->popup();
+}
+
+void SceneTreeDock::_create_node_of_type(const String &p_type) {
+	// Reuses the regular "create node" path with a preset type, without opening the create dialog.
+	forced_create_type = p_type;
+	current_option = TOOL_NEW;
+	_create();
+	forced_create_type = String();
+}
+
+Node *SceneTreeDock::_instantiate_new_node() {
+	if (!forced_create_type.is_empty()) {
+		return Object::cast_to<Node>(ClassDB::instantiate(forced_create_type));
+	}
+	return create_dialog->instantiate_selected<Node>();
+}
+
 void SceneTreeDock::add_root_node(Node *p_node) {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action_for_history(TTR("New Scene Root"), editor_data->get_current_edited_scene_history_id());
@@ -3185,7 +3210,7 @@ void SceneTreeDock::_selection_changed() {
 }
 
 Node *SceneTreeDock::_do_create(Node *p_parent) {
-	Node *child = create_dialog->instantiate_selected<Node>();
+	Node *child = _instantiate_new_node();
 	ERR_FAIL_NULL_V(child, nullptr);
 
 	String new_name = child->get_name();
@@ -3232,8 +3257,7 @@ Node *SceneTreeDock::_do_create_multi(Ref<MultiNodeEdit> p_parent) {
 
 	for (int i = 0; i < p_parent->get_node_count(); i++) {
 		Node *parent = edited_scene->get_node(p_parent->get_node(i));
-		Variant c = create_dialog->instantiate_selected();
-		Node *child = Object::cast_to<Node>(c);
+		Node *child = _instantiate_new_node();
 		ERR_FAIL_NULL_V(child, nullptr);
 
 		String new_name = parent->validate_child_name(child);
@@ -5256,7 +5280,7 @@ Dictionary SceneTreeDock::_get_context_data(const List<Node *> &p_selected_nodes
 }
 
 SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selection, EditorData &p_editor_data) {
-	set_name(TTRC("Scene"));
+	set_name(TTRC("Hierarchy")); // Unity-style naming (Godot-Noa).
 	set_icon_name("PackedScene");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("docks/open_scene", TTRC("Open Scene Dock")));
 	set_default_slot(EditorDock::DOCK_SLOT_LEFT_UR);
@@ -5308,10 +5332,15 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 
 	button_add = memnew(Button);
 	button_add->set_theme_type_variation("FlatMenuButton");
-	button_add->connect(SceneStringName(pressed), callable_mp(this, &SceneTreeDock::_tool_selected).bind(TOOL_NEW, false));
+	button_add->connect(SceneStringName(pressed), callable_mp(this, &SceneTreeDock::_show_create_menu));
 	button_add->set_tooltip_text(TTRC("Add/Create a New Node."));
 	button_add->set_shortcut(ED_GET_SHORTCUT("scene_tree/add_child_node"));
 	filter_hbc->add_child(button_add);
+
+	create_menu = memnew(HierarchyCreateMenu);
+	add_child(create_menu);
+	create_menu->connect("node_type_selected", callable_mp(this, &SceneTreeDock::_create_node_of_type));
+	create_menu->connect("other_node_selected", callable_mp(this, &SceneTreeDock::_tool_selected).bind(TOOL_NEW, false));
 
 	button_instance = memnew(Button);
 	button_instance->set_theme_type_variation("FlatMenuButton");

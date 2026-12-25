@@ -76,6 +76,7 @@
 #include "editor/export/editor_export.h"
 #include "editor/export/export_template_manager.h"
 #include "editor/export/gdextension_export_plugin.h"
+#include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -145,6 +146,8 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_layouts_dialog.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/unity_layout_presets.h"
+#include "editor/settings/unity_shortcut_preset.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/settings/project_settings_editor.h"
 #include "editor/shader/editor_native_shader_source_visualizer.h"
@@ -6888,6 +6891,11 @@ void EditorNode::_update_layouts_menu() {
 
 	editor_layouts->add_shortcut(ED_SHORTCUT("layout/default", overridden_default_layout ? TTRC("Default (Overridden)") : TTRC("Default")), LAYOUT_DEFAULT);
 
+	editor_layouts->add_separator();
+	for (int i = 0; i < UnityLayoutPresets::PRESET_MAX; i++) {
+		editor_layouts->add_item(UnityLayoutPresets::get_preset_name(i), LAYOUT_UNITY_PRESET_FIRST + i);
+	}
+
 	if (err != OK) {
 		return; // No config.
 	}
@@ -6928,6 +6936,26 @@ void EditorNode::_layout_menu_option(int p_id) {
 			}
 
 			editor_dock_manager->load_docks_from_config(default_layout, "docks");
+			_save_editor_layout();
+		} break;
+
+		case LAYOUT_UNITY_PRESET_FIRST:
+		case LAYOUT_UNITY_PRESET_FIRST + 1:
+		case LAYOUT_UNITY_PRESET_LAST: {
+			UnityLayoutPresets::DockKeys keys;
+			keys.hierarchy = SceneTreeDock::get_singleton()->get_effective_layout_key();
+			keys.project = FileSystemDock::get_singleton()->get_effective_layout_key();
+			keys.console = log->get_effective_layout_key();
+			keys.history = history_dock->get_effective_layout_key();
+			keys.inspector = InspectorDock::get_singleton()->get_effective_layout_key();
+			keys.import = ImportDock::get_singleton()->get_effective_layout_key();
+			keys.signals = SignalsDock::get_singleton()->get_effective_layout_key();
+			keys.groups = GroupsDock::get_singleton()->get_effective_layout_key();
+			if (GameView::get_dock()) {
+				keys.game = GameView::get_dock()->get_effective_layout_key();
+			}
+			Ref<ConfigFile> preset = UnityLayoutPresets::build(p_id - LAYOUT_UNITY_PRESET_FIRST, default_layout, keys);
+			editor_dock_manager->load_docks_from_config(preset, "docks");
 			_save_editor_layout();
 		} break;
 
@@ -8418,6 +8446,67 @@ void EditorNode::_build_settings_menu(bool p_dark_mode) {
 #endif
 }
 
+void EditorNode::_build_unity_menus() {
+	// GameObject: create nodes in the Hierarchy.
+	gameobject_menu = memnew(PopupMenu);
+	gameobject_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	gameobject_menu->add_item(TTRC("Create Node..."), UNITY_NEW_NODE);
+	gameobject_menu->add_item(TTRC("Instantiate Child Scene..."), UNITY_INSTANTIATE_SCENE);
+	_add_to_main_menu(TTRC("GameObject"), gameobject_menu);
+
+	// Component: attach scripts to the selected node.
+	component_menu = memnew(PopupMenu);
+	component_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	component_menu->add_item(TTRC("Add Script..."), UNITY_ADD_SCRIPT);
+	_add_to_main_menu(TTRC("Component"), component_menu);
+
+	// Window: switch between the main views.
+	window_menu = memnew(PopupMenu);
+	window_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	window_menu->add_item(TTRC("Scene 2D"), UNITY_WINDOW_2D);
+	window_menu->add_item(TTRC("Scene 3D"), UNITY_WINDOW_3D);
+	window_menu->add_item(TTRC("Game"), UNITY_WINDOW_GAME);
+	window_menu->add_item(TTRC("Script"), UNITY_WINDOW_SCRIPT);
+	window_menu->add_item(TTRC("Asset Store"), UNITY_WINDOW_ASSET_STORE);
+	_add_to_main_menu(TTRC("Window"), window_menu);
+}
+
+void EditorNode::_focus_main_screen(const String &p_name) {
+	EditorDock *dock = editor_main_screen->get_dock_by_name(p_name);
+	if (dock) {
+		editor_dock_manager->force_focus_dock(dock);
+	}
+}
+
+void EditorNode::_unity_menu_option(int p_option) {
+	switch (p_option) {
+		case UNITY_NEW_NODE: {
+			SceneTreeDock::get_singleton()->request_new_node();
+		} break;
+		case UNITY_INSTANTIATE_SCENE: {
+			SceneTreeDock::get_singleton()->request_instantiate_scene();
+		} break;
+		case UNITY_ADD_SCRIPT: {
+			SceneTreeDock::get_singleton()->attach_script_to_selected(false);
+		} break;
+		case UNITY_WINDOW_2D: {
+			_focus_main_screen("2D");
+		} break;
+		case UNITY_WINDOW_3D: {
+			_focus_main_screen("3D");
+		} break;
+		case UNITY_WINDOW_GAME: {
+			_focus_main_screen("Game");
+		} break;
+		case UNITY_WINDOW_SCRIPT: {
+			_focus_main_screen("Script");
+		} break;
+		case UNITY_WINDOW_ASSET_STORE: {
+			_focus_main_screen("Asset Store");
+		} break;
+	}
+}
+
 void EditorNode::_build_help_menu(bool p_dark_mode) {
 	if (!help_menu) {
 		return;
@@ -9186,7 +9275,6 @@ EditorNode::EditorNode() {
 
 	editor_main_screen = memnew(EditorMainScreen);
 	srt->add_child(editor_main_screen);
-	title_bar->set_center_control(editor_main_screen->get_internal_container());
 
 	editor_dock_manager->register_dock_slot(editor_main_screen);
 
@@ -9373,19 +9461,21 @@ EditorNode::EditorNode() {
 	file_menu = memnew(PopupMenu);
 	file_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	file_menu->connect("about_to_popup", callable_mp(this, &EditorNode::_update_file_menu_opened));
-	_add_to_main_menu(TTRC("Scene"), file_menu);
+	_add_to_main_menu(TTRC("File"), file_menu);
+
+	settings_menu = memnew(PopupMenu);
+	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
+	_add_to_main_menu(TTRC("Edit"), settings_menu);
 
 	project_menu = memnew(PopupMenu);
 	project_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	_add_to_main_menu(TTRC("Project"), project_menu);
 
+	_build_unity_menus();
+
 	debug_menu = memnew(PopupMenu);
 	// Options are added and handled by DebuggerEditorPlugin, do not rebuild.
 	_add_to_main_menu(TTRC("Debug"), debug_menu);
-
-	settings_menu = memnew(PopupMenu);
-	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
-	_add_to_main_menu(TTRC("Editor"), settings_menu);
 
 	help_menu = memnew(PopupMenu);
 	help_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
@@ -9409,23 +9499,27 @@ EditorNode::EditorNode() {
 	project_title->set_visible(can_expand && menu_type == MENU_TYPE_GLOBAL);
 	left_spacer->add_child(project_title);
 
-	// Spacer to center 2D / 3D / Script buttons.
+	// Unity-style: the Play / Pause / Stop buttons are centered in the title bar.
+	project_run_bar = memnew(EditorRunBar);
+	project_run_bar->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	title_bar->add_child(project_run_bar);
+	title_bar->set_center_control(project_run_bar);
+	project_run_bar->connect("play_pressed", callable_mp(this, &EditorNode::_project_run_started));
+	project_run_bar->connect("stop_pressed", callable_mp(this, &EditorNode::_project_run_stopped));
+
+	// Spacer to keep the run bar centered.
 	right_spacer = memnew(Control);
 	right_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	right_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	title_bar->add_child(right_spacer);
 
-	project_run_bar = memnew(EditorRunBar);
-	project_run_bar->set_mouse_filter(Control::MOUSE_FILTER_STOP);
-	title_bar->add_child(project_run_bar);
-	project_run_bar->connect("play_pressed", callable_mp(this, &EditorNode::_project_run_started));
-	project_run_bar->connect("stop_pressed", callable_mp(this, &EditorNode::_project_run_stopped));
-
 	right_menu_hb = memnew(HBoxContainer);
 	right_menu_hb->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	title_bar->add_child(right_menu_hb);
 
-	title_bar->move_child(editor_main_screen->get_internal_container(), left_spacer->get_index());
+	// The 2D / 3D / Script / Game tabs live on the left, next to the menus.
+	editor_main_screen->get_internal_container()->reparent(left_spacer);
+	left_spacer->move_child(editor_main_screen->get_internal_container(), 0);
 
 	renderer = memnew(OptionButton);
 	renderer->set_flat(true);
@@ -9795,6 +9889,12 @@ EditorNode::EditorNode() {
 
 	EditorExport::get_singleton()->add_export_plugin(dedicated_server_export_plugin);
 
+	// Godot-Noa: leaves out unused scripts. Runs before the GDScript export plugin because of its name (see there).
+	Ref<GodotNoaStripUnusedPlugin> godot_noa_strip_unused_plugin;
+	godot_noa_strip_unused_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_strip_unused_plugin);
+
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;
 	shader_baker_export_plugin.instantiate();
@@ -9943,8 +10043,9 @@ EditorNode::EditorNode() {
 	{
 		const String filesystem_key = filesystem_dock->get_effective_layout_key();
 		const String history_key = history_dock->get_effective_layout_key();
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR), vformat("%s,%s", filesystem_key, history_key));
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR) + "_selected_tab_idx", 0);
+		const String console_key = log->get_effective_layout_key();
+		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L), vformat("%s,%s,%s", filesystem_key, console_key, history_key));
+		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L) + "_selected_tab_idx", 0);
 	}
 	{
 		const String inspector_key = InspectorDock::get_singleton()->get_effective_layout_key();
@@ -9989,6 +10090,8 @@ EditorNode::EditorNode() {
 		offsets[sprite_frames_key] = -350;
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
 	}
+
+	UnityShortcutPreset::apply();
 
 	_update_layouts_menu();
 }

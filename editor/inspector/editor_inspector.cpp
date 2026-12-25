@@ -2005,6 +2005,15 @@ void EditorInspectorCategory::_notification(int p_what) {
 				}
 			}
 
+			if (!is_favorite && theme_cache.icon_menu.is_valid()) {
+				const Ref<Texture2D> &dots = theme_cache.icon_menu;
+				Point2 dots_pos = Point2(get_size().width - sb->get_content_margin(SIDE_RIGHT) - hs - dots->get_width(), (get_size().height - dots->get_height()) / 2).round();
+				if (is_layout_rtl()) {
+					dots_pos.x = get_size().width - dots_pos.x - dots->get_width();
+				}
+				draw_texture(dots, dots_pos, theme_cache.font_color);
+			}
+
 			int w = font->get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
 			if (icon.is_valid()) {
 				w += hs + icon_size;
@@ -2075,7 +2084,7 @@ void EditorInspectorCategory::set_property_info(const PropertyInfo &p_info) {
 		}
 	}
 	if (label.is_empty()) {
-		label = info.name;
+		label = String(info.name).capitalize(); // Unity-style display name, e.g. "Mesh Instance 3D".
 	}
 	_update_icon();
 }
@@ -2148,6 +2157,23 @@ void EditorInspectorCategory::_handle_menu_option(int p_option) {
 			ur->commit_action();
 		} break;
 
+		case MENU_RESET_VALUES: {
+			EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+			ur->create_action(TTR("Reset category properties"));
+			for (EditorProperty *property : category_properties) {
+				if (property->is_read_only()) {
+					continue;
+				}
+				bool valid = false;
+				const Variant revert_value = EditorPropertyRevert::get_property_revert_value(property->get_edited_object(), property->get_edited_property(), &valid);
+				if (valid) {
+					ur->add_do_property(property->get_edited_object(), property->get_edited_property(), revert_value);
+					ur->add_undo_property(property->get_edited_object(), property->get_edited_property(), property->get_edited_property_value());
+				}
+			}
+			ur->commit_action();
+		} break;
+
 		case MENU_OPEN_DOCS: {
 			ScriptEditor::get_singleton()->goto_help("class:" + doc_class_name);
 			ScriptEditor::get_singleton()->focus_editor();
@@ -2168,6 +2194,7 @@ void EditorInspectorCategory::_popup_context_menu(const Point2i &p_position) {
 		} else {
 			menu->add_icon_item(theme_cache.icon_copy, TTRC("Copy Category Values"), MENU_COPY_VALUE);
 			menu->add_icon_item(theme_cache.icon_paste, TTRC("Paste Category Values"), MENU_PASTE_VALUE);
+			menu->add_item(TTRC("Reset"), MENU_RESET_VALUES);
 
 			if (!doc_class_name.is_empty()) {
 				menu->add_item(TTRC("Open Documentation"), MENU_OPEN_DOCS);
@@ -2237,6 +2264,12 @@ void EditorInspectorCategory::set_folded(bool p_folded) {
 void EditorInspectorCategory::gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventMouseButton> &mb = p_event;
 	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::LEFT && !is_favorite) {
+		// Three-dot button at the right edge opens the block menu (Unity-style).
+		if (theme_cache.icon_menu.is_valid() && mb->get_position().x > get_size().width - theme_cache.icon_menu->get_width() * 2) {
+			_popup_context_menu(get_screen_position() + mb->get_position());
+			accept_event();
+			return;
+		}
 		// Unity-style foldout: clicking the header collapses the block.
 		set_folded(!folded);
 		emit_signal(SNAME("folded_changed"), folded);
@@ -4145,6 +4178,7 @@ void EditorInspector::initialize_category_theme(EditorInspectorCategory::ThemeCa
 	p_cache.icon_favorites = p_control->get_editor_theme_icon(SNAME("Favorites"));
 	p_cache.icon_unfavorite = p_control->get_editor_theme_icon(SNAME("Unfavorite"));
 	p_cache.icon_help = p_control->get_editor_theme_icon(SNAME("Help"));
+	p_cache.icon_menu = p_control->get_editor_theme_icon(SNAME("GuiTabMenu"));
 	p_cache.icon_arrow = p_control->get_theme_icon(SNAME("arrow"), SNAME("Tree"));
 	p_cache.icon_arrow_collapsed = p_control->get_theme_icon(SNAME("arrow_collapsed"), SNAME("Tree"));
 

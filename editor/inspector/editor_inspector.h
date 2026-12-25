@@ -400,6 +400,7 @@ class EditorInspectorCategory : public Control {
 		MENU_PASTE_VALUE,
 		MENU_OPEN_DOCS,
 		MENU_UNFAVORITE_ALL,
+		MENU_RESET_VALUES,
 	};
 
 	struct ThemeCache {
@@ -418,6 +419,7 @@ class EditorInspectorCategory : public Control {
 		Ref<Texture2D> icon_unfavorite;
 		Ref<Texture2D> icon_help;
 		Ref<Texture2D> icon_arrow;
+		Ref<Texture2D> icon_menu;
 		Ref<Texture2D> icon_arrow_collapsed;
 
 		Ref<StyleBox> background;

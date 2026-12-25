@@ -51,6 +51,14 @@ class BBMeshInstance : public MeshInstance3D {
 	Ref<ArrayMesh> dynamic_mesh;
 
 	void _update_selection();
+	bool _get_view(Vector3 &r_camera_local, float &r_pixel_factor) const;
+
+	// View-wide triangle budget: one shared pixel threshold for all instances.
+	static Vector<BBMeshInstance *> instances;
+	static uint64_t global_frame;
+	static float global_threshold;
+	static int global_triangles;
+	static float _get_global_threshold(int p_budget);
 
 protected:
 	void _notification(int p_what);
@@ -71,6 +79,7 @@ public:
 	int get_triangle_budget() const { return triangle_budget; }
 	void set_update_interval(float p_v) { update_interval = MAX(p_v, 0.0f); }
 	float get_update_interval() const { return update_interval; }
+	static int get_view_triangle_count() { return global_triangles; }
 	int get_selected_triangle_count() const { return selected_indices / 3; }
 	void update_now(const Vector3 &p_camera_world, float p_pixel_factor);
 };

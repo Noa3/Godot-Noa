@@ -8,3 +8,11 @@ Disable at build time with `scons module_bb_mesh_enabled=no`; when off it is not
 - Sources: public papers and talks, plus meshoptimizer (MIT). No Unreal code and no code taken from Godotite.
 
 Known limits: selection runs on the CPU and the index buffer is rebuilt when the selection changes (no GPU-driven rendering); static triangle meshes only; vertices on UV or normal seams stay locked as border; node scale is ignored (error and distance cancel out for uniform scale). Ray tracing does not use the clusters; it should get a simplified mesh version per mesh (to be agreed with the NVIDIA ray tracing thread, entry point mesh_storage).
+
+## Budgets
+
+- `error_threshold_px` is the quality target. Budgets only cap the triangle count by raising the threshold; they never add detail beyond it.
+- `BBMeshInstance.triangle_budget`: cap per instance.
+- Project setting `rendering/bb_mesh/view_triangle_budget`: cap for the whole view, shared by all instances through one common pixel threshold, so distant or small objects lose detail first and frame times stay steady.
+
+Benchmark: `tests/bb_mesh_benchmark` (see `main.gd` header, `compare_shots.py` for the popping indicator).

@@ -30,12 +30,83 @@
 
 #include "bb_mesh_instance.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/main/viewport.h"
 
+Vector<BBMeshInstance *> BBMeshInstance::instances;
+uint64_t BBMeshInstance::global_frame = UINT64_MAX;
+float BBMeshInstance::global_threshold = 0.0f;
+int BBMeshInstance::global_triangles = 0;
+
+bool BBMeshInstance::_get_view(Vector3 &r_camera_local, float &r_pixel_factor) const {
+	Viewport *vp = get_viewport();
+	if (!vp) {
+		return false;
+	}
+	Camera3D *cam = vp->get_camera_3d();
+	if (!cam) {
+		return false;
+	}
+	if (cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE) {
+		r_pixel_factor = vp->get_visible_rect().size.y / (2.0f * Math::tan(Math::deg_to_rad(cam->get_fov()) * 0.5f));
+	} else {
+		r_pixel_factor = 1e9f; // Orthogonal: finest level.
+	}
+	r_camera_local = get_global_transform().affine_inverse().xform(cam->get_global_transform().origin);
+	return true;
+}
+
+// Finds the smallest shared pixel threshold such that all instances together stay within the budget.
+// Instances are weighted by their projected error automatically: far or small objects lose detail first.
+float BBMeshInstance::_get_global_threshold(int p_budget) {
+	const uint64_t frame = Engine::get_singleton()->get_process_frames();
+	if (frame == global_frame) {
+		return global_threshold;
+	}
+	global_frame = frame;
+	struct View {
+		BBMeshInstance *inst;
+		Vector3 local;
+		float factor;
+	};
+	Vector<View> views;
+	for (BBMeshInstance *inst : instances) {
+		View v;
+		v.inst = inst;
+		if (inst->cluster_data.is_valid() && inst->is_visible_in_tree() && inst->_get_view(v.local, v.factor)) {
+			views.push_back(v);
+		}
+	}
+	auto total_at = [&](float p_thr) {
+		int total = 0;
+		for (const View &v : views) {
+			total += v.inst->cluster_data->count_selected_triangles(v.local, v.factor, p_thr);
+		}
+		return total;
+	};
+	float lo = 0.001f, hi = 100000.0f;
+	if (total_at(lo) <= p_budget) {
+		hi = lo;
+	} else {
+		for (int i = 0; i < 24; i++) {
+			float mid = Math::sqrt(lo * hi);
+			if (total_at(mid) <= p_budget) {
+				hi = mid;
+			} else {
+				lo = mid;
+			}
+		}
+	}
+	global_threshold = hi;
+	global_triangles = total_at(hi);
+	return hi;
+}
+
 void BBMeshInstance::_bind_methods() {
+	ClassDB::bind_static_method("BBMeshInstance", D_METHOD("get_view_triangle_count"), &BBMeshInstance::get_view_triangle_count);
 	ClassDB::bind_method(D_METHOD("set_cluster_data", "data"), &BBMeshInstance::set_cluster_data);
 	ClassDB::bind_method(D_METHOD("get_cluster_data"), &BBMeshInstance::get_cluster_data);
 	ClassDB::bind_method(D_METHOD("set_error_threshold_px", "pixels"), &BBMeshInstance::set_error_threshold_px);
@@ -68,8 +139,19 @@ void BBMeshInstance::update_now(const Vector3 &p_camera_world, float p_pixel_fac
 	}
 	Vector3 local = get_global_transform().affine_inverse().xform(p_camera_world);
 	const bool enabled = GLOBAL_GET("rendering/bb_mesh/enabled");
-	float thr = !enabled ? 0.0001f : triangle_budget > 0 ? cluster_data->find_threshold_for_budget(local, p_pixel_factor, triangle_budget)
-														 : error_threshold_px;
+	// The pixel threshold is the quality target. Budgets only cap the triangle count by raising it.
+	float thr = error_threshold_px;
+	if (!enabled) {
+		thr = 0.0001f;
+	} else {
+		if (triangle_budget > 0) {
+			thr = MAX(thr, cluster_data->find_threshold_for_budget(local, p_pixel_factor, triangle_budget));
+		}
+		const int view_budget = GLOBAL_GET("rendering/bb_mesh/view_triangle_budget");
+		if (view_budget > 0) {
+			thr = MAX(thr, _get_global_threshold(view_budget));
+		}
+	}
 	PackedInt32Array idx = cluster_data->select_indices(local, p_pixel_factor, thr);
 	uint32_t h = idx.size();
 	// Cheap hash over the indices; detects a changed selection.
@@ -96,25 +178,22 @@ void BBMeshInstance::update_now(const Vector3 &p_camera_world, float p_pixel_fac
 }
 
 void BBMeshInstance::_update_selection() {
-	Viewport *vp = get_viewport();
-	ERR_FAIL_NULL(vp);
-	Camera3D *cam = vp->get_camera_3d();
-	if (!cam) {
+	Vector3 local;
+	float pixel_factor;
+	if (!_get_view(local, pixel_factor)) {
 		return;
 	}
-	float pixel_factor;
-	if (cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE) {
-		pixel_factor = vp->get_visible_rect().size.y / (2.0f * Math::tan(Math::deg_to_rad(cam->get_fov()) * 0.5f));
-	} else {
-		pixel_factor = 1e9f; // Orthogonal: finest level.
-	}
-	update_now(cam->get_global_transform().origin, pixel_factor);
+	update_now(get_global_transform().xform(local), pixel_factor);
 }
 
 void BBMeshInstance::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
+			instances.push_back(this);
 			set_process(cluster_data.is_valid());
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			instances.erase(this);
 		} break;
 		case NOTIFICATION_PROCESS: {
 			time_since_update += get_process_delta_time();

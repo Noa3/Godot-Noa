@@ -662,6 +662,8 @@ EditorRunBar::EditorRunBar() {
 	step_button->set_theme_type_variation("RunBarButton");
 	step_button->set_tooltip_text(TTRC("Step the paused project's execution."));
 	step_button->set_disabled(true);
+	ED_SHORTCUT("editor/step_running_project", TTRC("Step Running Project"), KeyModifierMask::SHIFT | Key::F7);
+	step_button->set_shortcut(ED_GET_SHORTCUT("editor/step_running_project"));
 	step_button->connect(SceneStringName(pressed), callable_mp(this, &EditorRunBar::_step_pressed));
 
 	stop_button = memnew(Button);

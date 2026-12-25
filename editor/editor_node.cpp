@@ -145,6 +145,7 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_layouts_dialog.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/unity_shortcut_preset.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/settings/project_settings_editor.h"
 #include "editor/shader/editor_native_shader_source_visualizer.h"
@@ -10036,6 +10037,8 @@ EditorNode::EditorNode() {
 		offsets[sprite_frames_key] = -350;
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
 	}
+
+	UnityShortcutPreset::apply();
 
 	_update_layouts_menu();
 }

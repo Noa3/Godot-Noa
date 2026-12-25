@@ -961,6 +961,29 @@ void EditorBuildProfileManager::_find_files(EditorFileSystemDirectory *p_dir, co
 	}
 }
 
+// Godot-Noa: true if the project contains C# code (the scan cannot see which classes it uses).
+static bool _project_has_csharp_files(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return false;
+	}
+	da->list_dir_begin();
+	String name = da->get_next();
+	while (!name.is_empty()) {
+		if (!name.begins_with(".")) {
+			if (da->current_is_dir()) {
+				if (_project_has_csharp_files(p_dir.path_join(name))) {
+					return true;
+				}
+			} else if (name.get_extension().to_lower() == "cs" || name.get_extension().to_lower() == "csproj") {
+				return true;
+			}
+		}
+		name = da->get_next();
+	}
+	return false;
+}
+
 void EditorBuildProfileManager::_detect_from_project() {
 	EditorNode::get_singleton()->progress_add_task("detect_classes_from_project", TTRC("Scanning Project for Used Classes"), 3, true);
 
@@ -1098,13 +1121,7 @@ void EditorBuildProfileManager::_detect_from_project() {
 
 	// Godot-Noa: remember all used classes for the module opt-out. C# code cannot be scanned, so the list is then incomplete
 	// and no optional module is left out.
-	bool scan_complete = true;
-	for (const KeyValue<String, DetectedFile> &E : updated_file_cache) {
-		if (E.key.get_extension().to_lower() == "cs") {
-			scan_complete = false;
-			break;
-		}
-	}
+	const bool scan_complete = !_project_has_csharp_files("res://");
 	edited->set_used_classes(all_used_classes, scan_complete);
 
 	LocalVector<StringName> all_classes;

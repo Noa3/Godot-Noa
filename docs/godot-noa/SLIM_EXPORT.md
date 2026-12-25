@@ -50,7 +50,17 @@ Typical failure: core/scene/editor code that references a disabled module's clas
 
 ## Modules that switch themselves off
 
-A Godot-Noa module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. When the build profile disables all classes listed in its `get_doc_classes()`, SCons leaves the module out of the build, so the developer does not have to know about it. The profile comes from the project scan, which disables every class the project does not use. Modules that also provide project settings, importers or other things without a class must not opt in. First user: `atmosphere`.
+A Godot-Noa module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. The project scan writes all classes it found into the build profile (`used_classes`, including `RefCounted` and `Object` classes, because the GDScript scan finds class names), and SCons leaves out an opt-in module when none of the classes in its `get_doc_classes()` is in that list. The developer does not have to think of it.
+
+What the scan cannot see, so these keep modules in:
+
+- **C# code:** a project with `.cs` or `.csproj` files is marked `scan_complete: false` and keeps all opt-in modules.
+- **Classes created from strings, loaded `.pck` files, GDExtensions that load other classes:** list the module in `keep_modules` of the profile. Ways to set it: the field "Modules to Keep" in the build profile dialog, the export option `godot_noa/keep_modules` (comma separated module names, like `sqlite3,json_module`), or `--keep-modules` of `build_slim_template.py`.
+- A profile without `used_classes` (made by an older version) falls back to the old rule: a module goes only when all its classes are disabled in the profile, so almost never. Make a new profile.
+
+Modules that also provide project settings, importers or other things without a class must not opt in. A module whose classes are used by the editor only is also kept in this way, because the check looks at the project, not at the editor.
+
+Checked with an editor build and four small projects (empty, GDScript using `SQLite`, a scene with `AtmosphereSkyMaterial`, a project with a `.cs` file): the empty project leaves out `sqlite3`, `json_module` and `dragonbones`, the `SQLite` project keeps `sqlite3`, the scene project keeps `atmosphere`, the C# project keeps everything, and `keep_modules` keeps what it names.
 
 ## Measured results (Noa's PC, Linux/Vulkan, 16 jobs)
 

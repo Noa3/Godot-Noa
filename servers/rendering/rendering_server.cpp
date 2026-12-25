@@ -3921,7 +3921,7 @@ void RenderingServer::init() {
 	// rendering/raytracing/enabled to decide whether the ray tracing code stays in the export template.
 	GLOBAL_DEF_RST("rendering/raytracing/enabled", false);
 	GLOBAL_DEF("rendering/raytracing/allow_player_switch", true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing,Path Tracing"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 2);
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true);

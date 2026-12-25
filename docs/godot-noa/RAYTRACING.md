@@ -19,7 +19,7 @@ not yet verified on a GPU.
 
 - `rendering/raytracing/enabled` (default false): developer master switch.
 - `rendering/raytracing/allow_player_switch` (default true): hint for game UIs, query it with `RenderingServer.is_raytracing_player_switch_allowed()`.
-- `rendering/raytracing/default_mode` (Off, Ray Tracing, Path Tracing; default Path Tracing).
+- `rendering/raytracing/default_mode` (Off, Ray Tracing (preview), Path Tracing; default Path Tracing).
 - Per scene: `Environment.pathtracing_enabled` and per viewport `use_pathtracing` still apply (NVIDIA's own switches).
 
 ## Player switch API
@@ -30,11 +30,9 @@ if RenderingServer.is_raytracing_available():
 ```
 
 - `RAYTRACING_MODE_OFF`: plain rasterization.
-- `RAYTRACING_MODE_RAYTRACED`: fast mode, one sample per pixel and at most one bounce.
+- `RAYTRACING_MODE_RAYTRACED` (**preview**): the path tracer with one sample per pixel and at most one bounce. This is not a real hybrid renderer, see stage 4 below.
 - `RAYTRACING_MODE_PATHTRACED`: uses the sample and bounce counts of the `Environment`.
 
-Note: NVIDIA's code has no separate hybrid raster-plus-ray-tracing renderer. The
-"Ray Tracing" mode is the path tracer with cheap settings. A real hybrid mode would be new work.
 
 ## AMD and Intel GPUs
 
@@ -54,3 +52,27 @@ python tools/godot-noa/fetch_streamline_runtime.py --zip Streamline-SDK.zip --de
 ```
 
 Without the DLLs the engine runs normally, DLSS is simply unavailable.
+
+## Stage 4 (planned): hybrid ray tracing for weaker GPUs
+
+Goal: the normal rasterizer plus ray-traced shadows, reflections and optionally ambient occlusion,
+vendor-neutral on `VK_KHR_ray_query` so it also runs on AMD and Intel. Not started. Starts only after
+the path tracer is verified on a GPU.
+
+What exists already in the fork: Vulkan ray query feature detection (`SUPPORTS_RAY_QUERY`), BLAS/TLAS
+creation and updates (`mesh_storage`, `RenderingDevice`), ray-queried shadows for volumetric fog and
+lights (`raytracing_shadow_query_inc.glsl`, `volumetric_fog_ray_query_inc.glsl`).
+
+Touch points and rough size:
+
+| Part | Files | Size |
+|---|---|---|
+| Acceleration structure for the raster path (TLAS per frame without the full path tracer state) | `render_forward_clustered.cpp`, `mesh_storage.cpp`, reuse of `render_raytracing` BLAS code | medium, 800 to 1500 lines |
+| Ray-traced shadows in the forward pass (replace shadow map lookup per light) | `scene_forward_clustered.glsl`, light UBO flags in `light_storage.cpp`, new include based on `raytracing_shadow_query_inc.glsl` | small to medium, 300 to 600 lines |
+| Ray-traced reflections (compute pass after depth/normal, blended into SSR slot) | new effect in `renderer_rd/effects`, new shader, hook next to SSR in `render_forward_clustered.cpp` | medium, 800 to 1200 lines plus a denoise step |
+| Optional ray-traced AO | new compute shader next to SSAO | small, 300 lines |
+| Settings and mode wiring | `RAYTRACING_MODE_HYBRID`, environment properties, project settings, build option stays `raytracing` | small |
+
+Open questions: how much of the path tracer's material evaluation (closest-hit shading for
+reflections) can be reused with ray queries only, and a vendor-neutral denoiser for reflections.
+Effort: several days of focused work plus GPU testing on AMD and NVIDIA.

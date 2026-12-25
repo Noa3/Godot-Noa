@@ -21,3 +21,6 @@ Menus: File, Edit, Assets, GameObject, Component, Services, Help, Window. Centre
 
 ## Unity shortcut preset: commands without a Godot counterpart
 Source: Unity 6.5 default profile. Mapped in `editor/settings/unity_shortcut_preset.cpp`. Not available in Godot (no equivalent function yet): Create Empty Parent (Ctrl+Shift+G), Cycle Tool Modes (G), Toggle Pivot Position (Z), Vertex Snapping (V, Shift+V), Hide/Isolate (H, Shift+H), Picking toggle (L), Prefab mode (P), Lock View to Selected (Shift+F), Toggle 2D mode (2), Scene View render-mode keys (Alt+1 to Alt+6), Scene View mouse bindings (Alt+left orbit, Alt+right zoom; Godot uses its own navigation presets), Shortcut conflict dialog and shortcut profiles (planned).
+
+## Scene and Game at the same time
+Godot's Game dock already allows the horizontal layout, so it can live in a bottom slot below the main area. The "Unity: 2 by 3" layout preset does exactly that: Scene (2D/3D) stays in the main area, Game sits below it. Making the main screens (2D, 3D, Script) freely dockable or splitting the main area is a large change (EditorMainScreen is its own tab container with plugin hooks) and would burden upstream merges, so it is not planned. Floating windows cover the rest.

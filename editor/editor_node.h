@@ -216,6 +216,8 @@ public:
 		LAYOUT_SAVE,
 		LAYOUT_DELETE,
 		LAYOUT_DEFAULT,
+		LAYOUT_UNITY_PRESET_FIRST, // Godot-Noa: Unity layout presets (3 entries).
+		LAYOUT_UNITY_PRESET_LAST = LAYOUT_UNITY_PRESET_FIRST + 2,
 
 		// Help menu.
 		HELP_SEARCH,

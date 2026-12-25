@@ -8398,6 +8398,67 @@ void EditorNode::_build_settings_menu(bool p_dark_mode) {
 #endif
 }
 
+void EditorNode::_build_unity_menus() {
+	// GameObject: create nodes in the Hierarchy.
+	gameobject_menu = memnew(PopupMenu);
+	gameobject_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	gameobject_menu->add_item(TTRC("Create Node..."), UNITY_NEW_NODE);
+	gameobject_menu->add_item(TTRC("Instantiate Child Scene..."), UNITY_INSTANTIATE_SCENE);
+	_add_to_main_menu(TTRC("GameObject"), gameobject_menu);
+
+	// Component: attach scripts to the selected node.
+	component_menu = memnew(PopupMenu);
+	component_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	component_menu->add_item(TTRC("Add Script..."), UNITY_ADD_SCRIPT);
+	_add_to_main_menu(TTRC("Component"), component_menu);
+
+	// Window: switch between the main views.
+	window_menu = memnew(PopupMenu);
+	window_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_unity_menu_option));
+	window_menu->add_item(TTRC("Scene 2D"), UNITY_WINDOW_2D);
+	window_menu->add_item(TTRC("Scene 3D"), UNITY_WINDOW_3D);
+	window_menu->add_item(TTRC("Game"), UNITY_WINDOW_GAME);
+	window_menu->add_item(TTRC("Script"), UNITY_WINDOW_SCRIPT);
+	window_menu->add_item(TTRC("Asset Store"), UNITY_WINDOW_ASSET_STORE);
+	_add_to_main_menu(TTRC("Window"), window_menu);
+}
+
+void EditorNode::_focus_main_screen(const String &p_name) {
+	EditorDock *dock = editor_main_screen->get_dock_by_name(p_name);
+	if (dock) {
+		editor_dock_manager->force_focus_dock(dock);
+	}
+}
+
+void EditorNode::_unity_menu_option(int p_option) {
+	switch (p_option) {
+		case UNITY_NEW_NODE: {
+			SceneTreeDock::get_singleton()->request_new_node();
+		} break;
+		case UNITY_INSTANTIATE_SCENE: {
+			SceneTreeDock::get_singleton()->request_instantiate_scene();
+		} break;
+		case UNITY_ADD_SCRIPT: {
+			SceneTreeDock::get_singleton()->attach_script_to_selected(false);
+		} break;
+		case UNITY_WINDOW_2D: {
+			_focus_main_screen("2D");
+		} break;
+		case UNITY_WINDOW_3D: {
+			_focus_main_screen("3D");
+		} break;
+		case UNITY_WINDOW_GAME: {
+			_focus_main_screen("Game");
+		} break;
+		case UNITY_WINDOW_SCRIPT: {
+			_focus_main_screen("Script");
+		} break;
+		case UNITY_WINDOW_ASSET_STORE: {
+			_focus_main_screen("Asset Store");
+		} break;
+	}
+}
+
 void EditorNode::_build_help_menu(bool p_dark_mode) {
 	if (!help_menu) {
 		return;
@@ -9352,19 +9413,21 @@ EditorNode::EditorNode() {
 	file_menu = memnew(PopupMenu);
 	file_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	file_menu->connect("about_to_popup", callable_mp(this, &EditorNode::_update_file_menu_opened));
-	_add_to_main_menu(TTRC("Scene"), file_menu);
+	_add_to_main_menu(TTRC("File"), file_menu);
+
+	settings_menu = memnew(PopupMenu);
+	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
+	_add_to_main_menu(TTRC("Edit"), settings_menu);
 
 	project_menu = memnew(PopupMenu);
 	project_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	_add_to_main_menu(TTRC("Project"), project_menu);
 
+	_build_unity_menus();
+
 	debug_menu = memnew(PopupMenu);
 	// Options are added and handled by DebuggerEditorPlugin, do not rebuild.
 	_add_to_main_menu(TTRC("Debug"), debug_menu);
-
-	settings_menu = memnew(PopupMenu);
-	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
-	_add_to_main_menu(TTRC("Editor"), settings_menu);
 
 	help_menu = memnew(PopupMenu);
 	help_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));

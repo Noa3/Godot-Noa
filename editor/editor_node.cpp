@@ -6570,6 +6570,7 @@ void EditorNode::_load_editor_layout() {
 			ep.step(TTR("Loading docks..."), 1, true);
 			// Initialize some default values.
 			bottom_panel->load_layout_from_config(default_layout, EDITOR_NODE_CONFIG_SECTION);
+			log->make_visible(); // Unity-style: the Console is visible on first start.
 		}
 	} else {
 		ep.step(TTR("Loading docks..."), 1, true);

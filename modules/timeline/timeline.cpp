@@ -65,8 +65,8 @@ void Timeline::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			player = memnew(AnimationPlayer);
-			// Track paths are relative to this node, the parent of the player.
-			player->set_root_node(NodePath(".."));
+			// Track paths are relative to the parent of this node (like AnimationPlayer.root_node).
+			player->set_root_node(NodePath("../.."));
 			add_child(player, false, INTERNAL_MODE_FRONT);
 			player->connect("animation_finished", callable_mp(this, &Timeline::_animation_finished));
 			_rebuild();

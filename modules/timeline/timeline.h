@@ -36,7 +36,7 @@
 
 class AnimationPlayer;
 
-// Plays a TimelineAsset. Track targets are NodePaths relative to this node.
+// Plays a TimelineAsset. Track targets are NodePaths relative to the parent of this node.
 class Timeline : public Node {
 	GDCLASS(Timeline, Node);
 

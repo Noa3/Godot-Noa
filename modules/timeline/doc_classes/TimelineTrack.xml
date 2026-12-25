@@ -21,7 +21,7 @@
 			What the track does. See [enum TrackType].
 		</member>
 		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;&quot;)">
-			The controlled node, relative to the [Timeline] node.
+			The controlled node, relative to the parent of the [Timeline] node.
 		</member>
 		<member name="clips" type="TimelineClip[]" setter="set_clips" getter="get_clips" default="[]">
 			The clips of the track.

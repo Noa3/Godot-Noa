@@ -58,7 +58,7 @@ public:
 	double get_animation_offset() const { return animation_offset; }
 };
 
-// A track targets one node (path relative to the Timeline node) and holds clips.
+// A track targets one node (path relative to the parent of the Timeline node) and holds clips.
 class TimelineTrack : public Resource {
 	GDCLASS(TimelineTrack, Resource);
 
@@ -104,6 +104,6 @@ public:
 	void set_tracks(const TypedArray<TimelineTrack> &p_tracks);
 	TypedArray<TimelineTrack> get_tracks() const { return tracks; }
 	double get_duration() const;
-	// Bakes all tracks into one Animation. Track paths are relative to the Timeline node.
+	// Bakes all tracks into one Animation. Track paths are relative to the parent of the Timeline node.
 	Ref<Animation> compile() const;
 };

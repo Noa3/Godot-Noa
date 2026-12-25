@@ -14,7 +14,7 @@
 			<param index="0" name="current" type="float" />
 			<param index="1" name="target" type="float" />
 			<description>
-				Returns the shortest signed difference in degrees from [param current] to [param target], in the range [-180, 180].
+				Returns the shortest signed difference in degrees from [param current] to [param target], in the range from [code]-180[/code] to [code]180[/code].
 			</description>
 		</method>
 		<method name="lerp_angle_degrees" qualifiers="static">
@@ -23,7 +23,7 @@
 			<param index="1" name="b" type="float" />
 			<param index="2" name="t" type="float" />
 			<description>
-				Interpolates between the angles [param a] and [param b] (in degrees) along the shortest path. [param t] is clamped to [0, 1].
+				Interpolates between the angles [param a] and [param b] (in degrees) along the shortest path. [param t] is clamped between [code]0[/code] and [code]1[/code].
 			</description>
 		</method>
 		<method name="move_towards_angle" qualifiers="static">
@@ -40,7 +40,7 @@
 			<param index="0" name="t" type="float" />
 			<param index="1" name="length" type="float" />
 			<description>
-				Wraps [param t] into the range [0, [param length]). Unlike [method @GlobalScope.fposmod], it is meant for animation-style looping values.
+				Wraps [param t] into the range from [code]0[/code] up to, but excluding, [param length].
 			</description>
 		</method>
 		<method name="smooth_damp" qualifiers="static">

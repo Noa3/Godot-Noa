@@ -131,6 +131,8 @@
 # Misc
 
 /misc/                                        @godotengine/buildsystem
+/docs/godot-noa/                              @godotengine/buildsystem
+/tools/godot-noa/                             @godotengine/buildsystem
 /misc/extension_api_validation/               @godotengine/gdextension @godotengine/dotnet
 
 # Modules
@@ -154,6 +156,7 @@
 /modules/theora/**/*.py                       @godotengine/audio @godotengine/buildsystem
 /modules/theora/**/SCsub                      @godotengine/audio @godotengine/buildsystem
 /modules/theora/doc_classes/                  @godotengine/audio @godotengine/documentation
+/modules/unity_api/                           @Noa3
 /modules/theora/editor/                       @godotengine/audio @godotengine/editor
 /modules/vorbis/                              @godotengine/audio
 /modules/vorbis/**/*.py                       @godotengine/audio @godotengine/buildsystem
@@ -274,6 +277,10 @@
 /modules/raycast/                             @godotengine/rendering
 /modules/raycast/**/*.py                      @godotengine/rendering @godotengine/buildsystem
 /modules/raycast/**/SCsub                     @godotengine/rendering @godotengine/buildsystem
+/modules/rust_support/                        @Noa3
+/modules/rust_support/**/*.py                 @Noa3 @godotengine/buildsystem
+/modules/rust_support/**/SCsub                @Noa3 @godotengine/buildsystem
+/modules/rust_support/editor/                 @Noa3 @godotengine/editor
 /modules/texture_streaming/                   @godotengine/rendering
 /modules/texture_streaming/**/*.py            @godotengine/rendering @godotengine/buildsystem
 /modules/texture_streaming/**/SCsub           @godotengine/rendering @godotengine/buildsystem

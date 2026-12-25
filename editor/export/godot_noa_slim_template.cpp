@@ -1,6 +1,32 @@
 /**************************************************************************/
 /*  godot_noa_slim_template.cpp                                           */
 /**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 
 #include "godot_noa_slim_template.h"
 
@@ -8,8 +34,12 @@
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
 #include "core/version.h"
+#include "editor/editor_node.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/export/editor_export_preset.h"
 #include "editor/file_system/editor_paths.h"
@@ -107,6 +137,102 @@ static String _scons_platform(const String &p_os_name) {
 	return p_os_name.to_lower();
 }
 
+// Runs the build without blocking the editor UI: output is read on helper threads, the main thread
+// updates a progress dialog (with cancel button) and polls the process.
+struct _BuildPipes {
+	Ref<FileAccess> pipe;
+	Mutex *mutex = nullptr;
+	String *log = nullptr;
+	String *last_line = nullptr;
+	int *compiled = nullptr;
+	SafeFlag *stop = nullptr;
+	Thread thread;
+};
+
+static void _read_pipe(void *p_ud) {
+	_BuildPipes *bp = static_cast<_BuildPipes *>(p_ud);
+	// Pipe reads do not reliably report EOF once the process is gone, so the main thread raises `stop`.
+	while (bp->pipe.is_valid() && !bp->pipe->eof_reached()) {
+		const String line = bp->pipe->get_line();
+		if (line.is_empty()) {
+			if (bp->stop->is_set()) {
+				break;
+			}
+			OS::get_singleton()->delay_usec(20000);
+			continue;
+		}
+		MutexLock lock(*bp->mutex);
+		*bp->log += line + "\n";
+		if (bp->log->length() > 20000) {
+			*bp->log = bp->log->substr(bp->log->length() - 10000);
+		}
+		*bp->last_line = line;
+		if (line.begins_with("Compiling ")) {
+			(*bp->compiled)++;
+		}
+	}
+}
+
+static bool _run_build(const String &p_exe, const List<String> &p_args, String &r_log, int &r_code, String &r_error) {
+	Dictionary d = OS::get_singleton()->execute_with_pipe(p_exe, p_args, false);
+	if (d.is_empty() || !d.has("pid")) {
+		r_error = TTR("Slim export: could not start SCons.");
+		return false;
+	}
+	const int64_t pid = d["pid"];
+
+	Mutex mutex;
+	String last_line;
+	int compiled = 0;
+	SafeFlag stop;
+	_BuildPipes out_pipe, err_pipe;
+	out_pipe.pipe = d["stdio"];
+	err_pipe.pipe = d["stderr"];
+	for (_BuildPipes *bp : { &out_pipe, &err_pipe }) {
+		bp->mutex = &mutex;
+		bp->log = &r_log;
+		bp->last_line = &last_line;
+		bp->compiled = &compiled;
+		bp->stop = &stop;
+		bp->thread.start(_read_pipe, bp);
+	}
+
+	// A normal full engine build compiles roughly this many files; only used to scale the progress bar.
+	constexpr int ESTIMATED_FILES = 2500;
+	const String task = "godot_noa_slim_template";
+	EditorNode::progress_add_task(task, TTR("Building slim export template"), ESTIMATED_FILES, true);
+
+	bool canceled = false;
+	while (OS::get_singleton()->is_process_running(pid)) {
+		String state;
+		int step;
+		{
+			MutexLock lock(mutex);
+			state = last_line.left(120);
+			step = MIN(compiled, ESTIMATED_FILES - 1);
+		}
+		if (EditorNode::progress_task_step(task, state.is_empty() ? TTR("Starting build...") : state, step, true)) {
+			canceled = true;
+			OS::get_singleton()->kill(pid);
+			break;
+		}
+		OS::get_singleton()->delay_usec(100000);
+	}
+	EditorNode::progress_end_task(task);
+
+	OS::get_singleton()->delay_usec(100000); // Let the readers drain what is left.
+	stop.set();
+	out_pipe.thread.wait_to_finish();
+	err_pipe.thread.wait_to_finish();
+
+	if (canceled) {
+		r_error = TTR("Slim export: the template build was canceled.");
+		return false;
+	}
+	r_code = OS::get_singleton()->get_process_exit_code(pid);
+	return true;
+}
+
 String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, String &r_error) {
 	const String req = check_requirements();
 	if (!req.is_empty()) {
@@ -171,8 +297,10 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	print_line("Godot-Noa: building slim export template. This can take a long time on the first export...");
 	String output;
 	int code = -1;
-	Error err = OS::get_singleton()->execute(exe, args, &output, &code, true);
-	if (err != OK || code != 0) {
+	if (!_run_build(exe, args, output, code, r_error)) {
+		return String();
+	}
+	if (code != 0) {
 		const String tail = output.length() > 1500 ? output.substr(output.length() - 1500) : output;
 		r_error = vformat(TTR("Slim export: the template build failed (exit code %d).\n%s"), code, tail);
 		return String();

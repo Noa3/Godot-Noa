@@ -10,7 +10,7 @@ Ein Knoten, der alle Meshes unter sich nass oder verschneit macht: dunklere, gl�
 
 ## Wie es funktioniert
 
-Der Knoten setzt auf jedem Mesh das `material_overlay` (eine zweite, durchscheinende Lage). Die Materialien der Meshes bleiben unverändert und können beliebig sein. Ein Mesh, das schon ein eigenes Overlay hat, wird nicht angefasst. Die Maske für Schnee und Pfützen entsteht aus der Weltposition und der Flächenrichtung, es werden keine Texturen oder UVs gebraucht.
+Der Knoten setzt auf jedem Mesh das `material_overlay` (eine zweite, durchscheinende Lage). Die Materialien der Meshes bleiben unverändert und können beliebig sein. Hat ein Mesh schon ein eigenes Overlay (zum Beispiel ein `SurfaceLayerMaterial`), hängt der Knoten das Wetter als letzte Lage an dessen `next_pass`-Kette: Moos und Schnee zeigen sich dann zusammen, und am Ende des Wetters wird die Lage wieder entfernt. Das Wetter hat `render_priority` 1, damit es über den Schichten des Entwicklers liegt. Die Maske für Schnee und Pfützen entsteht aus der Weltposition und der Flächenrichtung, es werden keine Texturen oder UVs gebraucht.
 
 - Läuft in Forward+, Mobile und Compatibility.
 - Sind `wetness` und `snow` 0, wird das Overlay von den Meshes genommen: ein trockenes Level kostet nichts (Bild ist pixelgleich zu einem Level ohne den Knoten).

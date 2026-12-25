@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Draws wet surfaces, puddles with rain ripples and snow cover over all meshes below [member target]. It uses the [member GeometryInstance3D.material_overlay] of the meshes, so their own materials are not changed and work with any material or shader. Snow lies on faces that look upwards, wet surfaces get darker and glossier, and flat ground collects mirror-like puddles.
-		Add the node as a child of the node that holds your level and set [member wetness] and [member snow], or call [method transition_to] to change the weather over time. While both are [code]0.0[/code] the overlay is taken off the meshes, so a dry level costs nothing. A mesh that already has a material overlay of its own is left alone.
+		Add the node as a child of the node that holds your level and set [member wetness] and [member snow], or call [method transition_to] to change the weather over time. While both are [code]0.0[/code] the overlay is taken off the meshes, so a dry level costs nothing. If a mesh already has a material overlay of its own, the weather is added as the last pass of that overlay's [member Material.next_pass] chain, so both show.
 		The weather is only applied while the game runs, not in the editor, so it is never saved into your scenes. It works in Forward+, Mobile and Compatibility. Rain itself (falling drops, sound) is not part of this node.
 		This node is part of an optional module. It does not change existing projects unless you add it.
 	</description>

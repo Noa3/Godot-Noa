@@ -168,6 +168,8 @@ void SurfaceWeather::_ensure_material() {
 	}
 	material.instantiate();
 	material->set_shader(shader);
+	// Drawn after the overlays of the developer (for example a SurfaceLayerMaterial), so the weather lies on top of them.
+	material->set_render_priority(1);
 	_push_parameters();
 }
 

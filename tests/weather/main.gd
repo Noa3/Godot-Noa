@@ -19,6 +19,7 @@ func _ready() -> void:
 	var frames := 60
 	var fade := false
 	var layer := false
+	var use_std := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--wet="):
 			wet = float(a.substr(6))
@@ -34,6 +35,9 @@ func _ready() -> void:
 			fade = true
 		elif a == "--layer":
 			layer = true
+		elif a == "--stdlayer":
+			layer = true
+			use_std = true
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -77,9 +81,13 @@ func _ready() -> void:
 		rock.material_override = grass if i % 2 == 0 else stone
 		rock.position = Vector3(-4 + i * 2.2, sphere.height * 0.4, -3 - (i % 2) * 1.5)
 		if layer:
-			var moss = ClassDB.instantiate("SurfaceLayerMaterial")
-			moss.albedo = Color(0.2, 0.5, 0.1)
-			moss.coverage = 0.7
+			var moss = ClassDB.instantiate("SurfaceLayerMaterial") if not use_std else StandardMaterial3D.new()
+			if use_std:
+				moss.albedo_color = Color(0.2, 0.5, 0.1, 0.5)
+				moss.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			else:
+				moss.albedo = Color(0.2, 0.5, 0.1)
+				moss.coverage = 0.7
 			rock.material_overlay = moss
 		world.add_child(rock)
 
@@ -116,6 +124,10 @@ func _ready() -> void:
 
 	for i in frames:
 		await get_tree().process_frame
+	if layer:
+		for c in get_node("World").get_children():
+			if c is MeshInstance3D and c.material_overlay:
+				print("overlay ", c.material_overlay, " next ", c.material_overlay.next_pass)
 	get_viewport().get_texture().get_image().save_png(out)
 	print("Saved ", out)
 	get_tree().quit()

@@ -1222,3 +1222,27 @@ msgstr ""
 msgid "e.g. Boss, Environment"
 msgstr ""
 
+#: editor/docks/project_quick_create.cpp
+msgid "C# Script"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "Folder"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "GDScript"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "Material"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "Scene (Prefab)"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "Shader"
+msgstr ""
+

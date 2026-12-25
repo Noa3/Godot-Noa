@@ -83,7 +83,7 @@ def main():
         path = os.path.join(OUT, name)
         have = parse_po_ids(path)
         new = [s for s in sorted(strings) if s not in have]
-        if not os.path.exists(path):
+        if not os.path.exists(path) or os.path.getsize(path) == 0:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(header(lang))
         if new:

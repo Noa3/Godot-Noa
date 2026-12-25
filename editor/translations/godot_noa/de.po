@@ -1,3 +1,11 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Godot-Noa editor texts\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
 #: modules/assettags/editor/asset_tags_dialog.cpp
 msgid "%d files selected. Only tags shared by all of them are listed; added or removed tags are applied to every file."
 msgstr "%d Dateien ausgewählt. Es werden nur Tags gezeigt, die alle haben; hinzugefügte oder entfernte Tags gelten für jede Datei."
@@ -1213,4 +1221,28 @@ msgstr "Daten"
 #: modules/unity_api/editor/asset_labels.cpp
 msgid "e.g. Boss, Environment"
 msgstr "z. B. Boss, Umgebung"
+
+#: editor/docks/project_quick_create.cpp
+msgid "C# Script"
+msgstr "C# Script"
+
+#: editor/docks/project_quick_create.cpp
+msgid "Folder"
+msgstr "Folder"
+
+#: editor/docks/project_quick_create.cpp
+msgid "GDScript"
+msgstr "GDScript"
+
+#: editor/docks/project_quick_create.cpp
+msgid "Material"
+msgstr "Material"
+
+#: editor/docks/project_quick_create.cpp
+msgid "Scene (Prefab)"
+msgstr "Scene (Prefab)"
+
+#: editor/docks/project_quick_create.cpp
+msgid "Shader"
+msgstr "Shader"
 

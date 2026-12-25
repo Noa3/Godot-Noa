@@ -274,6 +274,9 @@ private:
 		Vector<String> patches;
 	} export_defer;
 
+	// Godot-Noa: Path set by --detect-build-profile. Handled once the first scan finished.
+	String detect_build_profile_path;
+
 	static EditorNode *singleton;
 
 	EditorData editor_data;
@@ -1021,6 +1024,7 @@ public:
 
 	void _copy_warning(const String &p_str);
 
+	void detect_build_profile_and_exit(const String &p_path);
 	Error export_preset(const String &p_preset, const String &p_path, bool p_debug, bool p_pack_only, bool p_android_build_template, bool p_patch, const Vector<String> &p_patches);
 	bool is_project_exporting() const;
 

@@ -8337,6 +8337,9 @@ void EditorNode::_build_project_menu(bool p_dark_mode) {
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/engine_compilation_configuration_editor"), TOOLS_BUILD_PROFILE_MANAGER);
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/upgrade_project"), TOOLS_PROJECT_UPGRADE);
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/clear_project_cache"), TOOLS_CLEAR_PROJECT_CACHE);
+		// Modules add their windows and actions here (Project > Tools > Modules).
+		blazium_module_menu = memnew(BlaziumModuleMenu);
+		tool_menu->add_submenu_node_item(TTRC("Modules"), blazium_module_menu->get_menu(), TOOLS_CUSTOM);
 	}
 	project_menu->add_submenu_node_item(TTRC("Tools"), tool_menu);
 
@@ -9367,9 +9370,6 @@ EditorNode::EditorNode() {
 	settings_menu = memnew(PopupMenu);
 	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	_add_to_main_menu(TTRC("Editor"), settings_menu);
-
-	blazium_module_menu = memnew(BlaziumModuleMenu);
-	_add_to_main_menu(TTRC("Modules"), blazium_module_menu->get_menu());
 
 	help_menu = memnew(PopupMenu);
 	help_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));

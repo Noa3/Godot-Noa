@@ -24,3 +24,9 @@ Benchmark: `tests/bb_mesh_benchmark` (see `main.gd` header, `compare_shots.py` f
 - `rendering/bb_mesh/max_cluster_tests_per_frame` limits the work per frame; the instance that waited longest goes first.
 - Cluster tests use squared distances (no square root); budgets use a histogram over the threshold instead of repeated selection.
 - Benchmark: `BBMeshInstance.get_scheduler_time_ms()` is reported as `bbmesh_cpu_ms` in the JSON.
+
+## Ray tracing and path tracing
+
+Index updates of a mesh surface invalidate its acceleration structure (BLAS), and the path tracer reads the surface buffers directly. A camera dependent selection would therefore rebuild the BLAS whenever it changes.
+
+While ray tracing is active (`RenderingServer.get_effective_raytracing_mode() != OFF`), `BBMeshInstance` therefore shows a stable, camera independent version: the cut through the hierarchy whose error is at most `rendering/bb_mesh/rt_error_fraction` (default 0.001) times the mesh radius. It is built once (no padding triangles) and not touched again, so the BLAS stays cached. When ray tracing is switched off the instance returns to the camera dependent selection.

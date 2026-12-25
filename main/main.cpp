@@ -153,6 +153,9 @@
 
 #ifdef MODULE_GDSCRIPT_ENABLED
 #include "modules/gdscript/gdscript.h"
+#ifdef TOOLS_ENABLED
+#include "modules/gdscript/editor/gdscript_typing_report.h"
+#endif
 #if defined(TOOLS_ENABLED) && !defined(GDSCRIPT_NO_LSP)
 #include "modules/gdscript/language_server/gdscript_language_server.h"
 #endif // TOOLS_ENABLED && !GDSCRIPT_NO_LSP
@@ -667,6 +670,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--gdextension-docs", "Rather than dumping the engine API, generate API reference from all the GDExtensions loaded in the current project (used with --doctool).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifdef MODULE_GDSCRIPT_ENABLED
 	print_help_option("--gdscript-docs <path>", "Rather than dumping the engine API, generate API reference from the inline documentation in the GDScript files found in <path> (used with --doctool).\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--gdscript-typing-report <path>", "Print how much of the GDScript files in the project at <path> is statically typed (and so runs on the fast VM paths), then exit.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #endif
 	print_help_option("--build-solutions", "Build the scripting solutions (e.g. for C# projects). Implies --editor and requires a valid project to edit.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--dump-gdextension-interface", "Generate a GDExtension header file \"gdextension_interface.h\" in the current folder. This file is the base file required to implement a GDExtension.\n", CLI_OPTION_AVAILABILITY_EDITOR);
@@ -1727,6 +1731,19 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				quit_after = 1;
 			} else {
 				OS::get_singleton()->print("Missing relative or absolute path to project for --gdscript-docs, aborting.\n");
+				goto error;
+			}
+		} else if (arg == "--gdscript-typing-report") {
+			if (N) {
+				project_path = N->get();
+				// Will be handled in start()
+				main_args.push_back(arg);
+				main_args.push_back(N->get());
+				N = N->next();
+				// Autoloads are loaded so scripts can resolve them, which creates a main loop that must quit again.
+				quit_after = 1;
+			} else {
+				OS::get_singleton()->print("Missing relative or absolute path to project for --gdscript-typing-report, aborting.\n");
 				goto error;
 			}
 #endif // MODULE_GDSCRIPT_ENABLED
@@ -4088,6 +4105,7 @@ int Main::start() {
 	bool export_patch = false;
 #ifdef MODULE_GDSCRIPT_ENABLED
 	String gdscript_docs_path;
+	String gdscript_typing_report_path;
 #endif
 #ifndef DISABLE_DEPRECATED
 	bool converting_project = false;
@@ -4184,6 +4202,8 @@ int Main::start() {
 #ifdef MODULE_GDSCRIPT_ENABLED
 			} else if (E->get() == "--gdscript-docs") {
 				gdscript_docs_path = E->next()->get();
+			} else if (E->get() == "--gdscript-typing-report") {
+				gdscript_typing_report_path = E->next()->get();
 #endif
 			} else if (E->get() == "--export-release") {
 				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE, "Please provide a valid project path when exporting, aborting.");
@@ -4624,6 +4644,27 @@ int Main::start() {
 
 #ifdef TOOLS_ENABLED
 #ifdef MODULE_GDSCRIPT_ENABLED
+		if (!gdscript_typing_report_path.is_empty()) {
+			Vector<String> paths = get_files_with_extension(gdscript_typing_report_path, "gd");
+			ERR_FAIL_COND_V_MSG(paths.is_empty(), EXIT_FAILURE, "Couldn't find any GDScript files under the given directory: " + gdscript_typing_report_path);
+			paths.sort();
+
+			GDScriptTypingReport::Stats total;
+			int failed = 0;
+			for (const String &path : paths) {
+				GDScriptTypingReport::Stats stats;
+				if (GDScriptTypingReport::analyze_file(ProjectSettings::get_singleton()->localize_path(path), stats) != OK) {
+					print_line(vformat("%s: could not be analyzed (script has errors)", path));
+					failed++;
+					continue;
+				}
+				print_line(vformat("%s: %s", path, stats.to_string()));
+				total.add(stats);
+			}
+			print_line(vformat("TOTAL (%d scripts, %d failed): %s", paths.size() - failed, failed, total.to_string()));
+			return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+
 		if (!doc_tool_path.is_empty() && !gdscript_docs_path.is_empty()) {
 			DocTools docs;
 			Error err;

@@ -147,6 +147,7 @@ private:
 		EXTRA_FOCUS_PATH,
 		EXTRA_FOCUS_FILTER,
 
+		QUICK_CREATE_BASE = 800, // Unity-style create entries (project_quick_create.h).
 		CONVERT_BASE_ID = 1000,
 		CONVERT_NEW_BASE_ID = 1500,
 	};
@@ -259,6 +260,7 @@ private:
 
 	String current_path = "res://";
 	String select_after_scan;
+	String rename_after_scan;
 	String main_scene_path;
 	LocalVector<StringName> path_project_settings;
 
@@ -342,6 +344,7 @@ private:
 	void _folder_removed(const String &p_folder);
 
 	void _resource_created();
+	void _quick_create(int p_kind);
 	void _script_or_shader_created(const Ref<Resource> &p_resource);
 	void _make_scene_confirm();
 	void _rename_operation_confirm(bool p_from_tree);

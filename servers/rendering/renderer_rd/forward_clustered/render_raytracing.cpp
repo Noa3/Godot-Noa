@@ -4254,7 +4254,8 @@ private:
 	void _add_expanded_mm_surface(const PendingMMSurface &p_pending, const MMInstanceData &p_instance_data);
 
 	bool _hit_group_ready(const RTMaterialData *p_mat_data) const;
-	void _fill_surface_key(const ShaderData *p_shader, const RTMaterialData *p_mat_data, ShaderData::RTBlendClass p_blend_class, uint8_t p_tlas_mask,
+	// With p_fallback_hit_group the surface is traced with the default hit group until its own is compiled.
+	void _fill_surface_key(const ShaderData *p_shader, const RTMaterialData *p_mat_data, bool p_fallback_hit_group, ShaderData::RTBlendClass p_blend_class, uint8_t p_tlas_mask,
 			RTSurfaceGroupKey &r_key, uint32_t &r_material_flags) const;
 	uint32_t _push_tlas_instance(const Transform3D &p_transform, RID p_blas, const RTSurfaceGroupKey &p_key, bool p_transparent, bool p_raster_mirror);
 	void _push_tlas_entry(const RT_GeometryData &p_geometry, const RTGeometrySources &p_sources, uint32_t p_facing_flags, const RTMaterialData *p_mat_data,
@@ -4522,9 +4523,10 @@ void RTTlasBuilder::_gather_mm_surfaces(const Instance &p_inst, const InstanceMa
 		}
 
 		RTMaterialData *mat_data = rt._surface_material(mm_surf);
-		if (!_hit_group_ready(mat_data)) {
+		// Not compiled yet: trace it with the default hit group meanwhile. It stays counted as pending.
+		const bool fallback_hit_group = !_hit_group_ready(mat_data);
+		if (fallback_hit_group) {
 			pending_surface_count++;
-			continue;
 		}
 
 		PendingMMSurface pending;
@@ -4551,7 +4553,7 @@ void RTTlasBuilder::_gather_mm_surfaces(const Instance &p_inst, const InstanceMa
 		pending.aabb = p_inst.transformed_aabb;
 		pending.blas_update = rt_resolve_blas_update(p_inst.rt_blas_update, mm_surf->shader->rt_blas_update);
 		pending.mat_data = mat_data;
-		_fill_surface_key(mm_surf->shader, mat_data, blend_class, tlas_mask, pending.key, pending.material_flags);
+		_fill_surface_key(mm_surf->shader, mat_data, fallback_hit_group, blend_class, tlas_mask, pending.key, pending.material_flags);
 		pending.transparent = transparent;
 		pending.layer_mask = p_inst.layer_mask;
 		pending.instance_uniforms_ofs = uint32_t(p_inst.shader_uniforms_offset);
@@ -4663,10 +4665,12 @@ bool RTTlasBuilder::_plan_mesh_instance(const RTPlanContext &p_ctx, RTPlanScratc
 		if (!mat_data) {
 			return false;
 		}
-		if (!_hit_group_ready(mat_data)) {
+		// Not compiled yet: plan it with the default hit group meanwhile. It stays counted as pending, so the plan
+		// is made again every frame until the real hit group is live.
+		const bool fallback_hit_group = !_hit_group_ready(mat_data);
+		if (fallback_hit_group) {
 			all_hit_groups_ready = false;
 			record.pending_surfaces++;
-			continue;
 		}
 
 		records.resize(records.size() + 1);
@@ -4681,7 +4685,7 @@ bool RTTlasBuilder::_plan_mesh_instance(const RTPlanContext &p_ctx, RTPlanScratc
 		surface.surface_index = uint8_t(surf->surface_index);
 		surface.deformed_kind = _plan_deformed_kind(p_inst, surf);
 		surface.flags = uint8_t(transparent ? RT_PLAN_SURFACE_TRANSPARENT : 0);
-		_fill_surface_key(surf->shader, mat_data, blend_class, tlas_mask, rec.key, surface.material_flags);
+		_fill_surface_key(surf->shader, mat_data, fallback_hit_group, blend_class, tlas_mask, rec.key, surface.material_flags);
 		// Captured positions already include the billboard.
 		if (surf->shader && surface.deformed_kind != RT_PLAN_DEFORMED_CAPTURED) {
 			rec.key.billboard = surf->shader->billboard;
@@ -5011,11 +5015,12 @@ bool RTTlasBuilder::_hit_group_ready(const RTMaterialData *p_mat_data) const {
 	return p_mat_data->rt_sbt_offset == 0 || ctx.rt_shader->is_hg_ready_in_bundle(p_mat_data->rt_sbt_offset, ctx.rt_flags);
 }
 
-void RTTlasBuilder::_fill_surface_key(const ShaderData *p_shader, const RTMaterialData *p_mat_data, ShaderData::RTBlendClass p_blend_class, uint8_t p_tlas_mask,
+void RTTlasBuilder::_fill_surface_key(const ShaderData *p_shader, const RTMaterialData *p_mat_data, bool p_fallback_hit_group, ShaderData::RTBlendClass p_blend_class, uint8_t p_tlas_mask,
 		RTSurfaceGroupKey &r_key, uint32_t &r_material_flags) const {
-	const bool alpha_scissor = _rt_uses_alpha_scissor(p_shader, p_mat_data, rt_shader);
+	// The default hit group has no alpha test, so the fallback stays opaque until the real group is live.
+	const bool alpha_scissor = !p_fallback_hit_group && _rt_uses_alpha_scissor(p_shader, p_mat_data, rt_shader);
 	r_key.cull_mode = _rt_cull_mode(p_shader);
-	r_key.sbt_offset = p_mat_data->rt_sbt_offset;
+	r_key.sbt_offset = p_fallback_hit_group ? 0 : p_mat_data->rt_sbt_offset;
 	r_key.tlas_mask = p_tlas_mask;
 	r_key.opaque = !alpha_scissor;
 	r_material_flags = _rt_surface_mat_flags(p_shader, p_blend_class);

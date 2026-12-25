@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcess" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Global switch and queries for post-processing volumes.
+	</brief_description>
+	<description>
+		The singleton behind [PostProcessVolume3D]. Use it to let the player turn post-processing off, or to read the blended result at a position.
+		The project setting [code]rendering/post_process/enabled[/code] switches the whole system off for the project.
+		[codeblock]
+		func _on_effects_toggled(on):
+		    PostProcess.enabled = on
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_blended_profile" qualifiers="const">
+			<return type="PostProcessProfile" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Returns a new profile with the values of all volumes in the scene blended for a camera at [param position] (global position).
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], no post-processing volume has an effect.
+		</member>
+	</members>
+</class>

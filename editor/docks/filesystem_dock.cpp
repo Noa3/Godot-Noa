@@ -3080,7 +3080,8 @@ bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const Stri
 			StringName cls = p_type;
 			while (!type_match && cls != StringName()) {
 				type_match = String(cls).to_lower().contains(wanted);
-				cls = ClassDB::get_parent_class(cls);
+				// Some file types (e.g. TextFile) are not ClassDB classes and have no parent to ask for.
+				cls = ClassDB::class_exists(cls) ? ClassDB::get_parent_class(cls) : StringName();
 			}
 			if (!type_match) {
 				return false;

@@ -9,7 +9,8 @@ BRANCH="${1:-master}"
 git remote get-url upstream >/dev/null 2>&1 || git remote add upstream "$UPSTREAM_URL"
 git fetch upstream "$BRANCH"
 
-git checkout master
+TARGET="${TARGET_BRANCH:-master}"
+git checkout "$TARGET"
 git merge --no-ff -m "Merge upstream godotengine/godot $BRANCH" "upstream/$BRANCH"
 
 echo "Fertig. Bei Konflikten: lösen, 'git commit', dann pushen und lokal testen."

@@ -1,0 +1,182 @@
+/**************************************************************************/
+/*  timeline.cpp                                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "timeline.h"
+
+#include "core/config/engine.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "scene/animation/animation_player.h"
+#include "scene/resources/animation_library.h"
+
+#define TIMELINE_ANIMATION SNAME("timeline")
+
+void Timeline::_rebuild() {
+	if (!player) {
+		return;
+	}
+	if (player->has_animation_library(StringName())) {
+		player->remove_animation_library(StringName());
+	}
+	if (asset.is_null()) {
+		return;
+	}
+	Ref<Animation> anim = asset->compile();
+	anim->set_loop_mode(loop ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+	Ref<AnimationLibrary> library;
+	library.instantiate();
+	library->add_animation(TIMELINE_ANIMATION, anim);
+	player->add_animation_library(StringName(), library);
+	player->set_speed_scale(speed_scale);
+}
+
+void Timeline::_animation_finished(const StringName &p_name) {
+	emit_signal(SNAME("finished"));
+}
+
+void Timeline::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_READY: {
+			player = memnew(AnimationPlayer);
+			// Track paths are relative to this node, the parent of the player.
+			player->set_root_node(NodePath(".."));
+			add_child(player, false, INTERNAL_MODE_FRONT);
+			player->connect("animation_finished", callable_mp(this, &Timeline::_animation_finished));
+			_rebuild();
+			if (autoplay && !Engine::get_singleton()->is_editor_hint()) {
+				play();
+			}
+		} break;
+	}
+}
+
+void Timeline::set_asset(const Ref<TimelineAsset> &p_asset) {
+	if (asset.is_valid()) {
+		asset->disconnect_changed(callable_mp(this, &Timeline::_rebuild));
+	}
+	asset = p_asset;
+	if (asset.is_valid()) {
+		asset->connect_changed(callable_mp(this, &Timeline::_rebuild));
+	}
+	_rebuild();
+}
+
+void Timeline::set_autoplay(bool p_autoplay) {
+	autoplay = p_autoplay;
+}
+
+void Timeline::set_loop(bool p_loop) {
+	loop = p_loop;
+	_rebuild();
+}
+
+void Timeline::set_speed_scale(float p_speed) {
+	speed_scale = p_speed;
+	if (player) {
+		player->set_speed_scale(speed_scale);
+	}
+}
+
+void Timeline::play(bool p_from_start) {
+	ERR_FAIL_NULL_MSG(player, "The Timeline is not inside the scene tree yet.");
+	if (asset.is_null()) {
+		return;
+	}
+	if (p_from_start || player->get_current_animation() != TIMELINE_ANIMATION) {
+		player->play(TIMELINE_ANIMATION);
+	} else {
+		// Resume from the paused position.
+		player->play();
+	}
+}
+
+void Timeline::pause() {
+	if (player) {
+		player->pause();
+	}
+}
+
+void Timeline::stop() {
+	if (player) {
+		player->stop();
+	}
+}
+
+void Timeline::seek(double p_time) {
+	if (!player || asset.is_null()) {
+		return;
+	}
+	const bool was_playing = player->is_playing();
+	if (player->get_current_animation() != TIMELINE_ANIMATION) {
+		player->play(TIMELINE_ANIMATION);
+	}
+	player->seek(CLAMP(p_time, 0.0, get_duration()), true);
+	if (!was_playing) {
+		player->pause();
+	}
+}
+
+double Timeline::get_time() const {
+	return player ? player->get_current_animation_position() : 0.0;
+}
+
+double Timeline::get_duration() const {
+	return asset.is_valid() ? asset->get_duration() : 0.0;
+}
+
+bool Timeline::is_playing() const {
+	return player && player->is_playing() && player->get_current_animation() == TIMELINE_ANIMATION;
+}
+
+void Timeline::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_asset", "asset"), &Timeline::set_asset);
+	ClassDB::bind_method(D_METHOD("get_asset"), &Timeline::get_asset);
+	ClassDB::bind_method(D_METHOD("set_autoplay", "autoplay"), &Timeline::set_autoplay);
+	ClassDB::bind_method(D_METHOD("is_autoplay"), &Timeline::is_autoplay);
+	ClassDB::bind_method(D_METHOD("set_loop", "loop"), &Timeline::set_loop);
+	ClassDB::bind_method(D_METHOD("is_loop"), &Timeline::is_loop);
+	ClassDB::bind_method(D_METHOD("set_speed_scale", "speed_scale"), &Timeline::set_speed_scale);
+	ClassDB::bind_method(D_METHOD("get_speed_scale"), &Timeline::get_speed_scale);
+
+	ClassDB::bind_method(D_METHOD("play", "from_start"), &Timeline::play, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("pause"), &Timeline::pause);
+	ClassDB::bind_method(D_METHOD("stop"), &Timeline::stop);
+	ClassDB::bind_method(D_METHOD("seek", "time"), &Timeline::seek);
+	ClassDB::bind_method(D_METHOD("get_time"), &Timeline::get_time);
+	ClassDB::bind_method(D_METHOD("get_duration"), &Timeline::get_duration);
+	ClassDB::bind_method(D_METHOD("is_playing"), &Timeline::is_playing);
+
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "asset", PROPERTY_HINT_RESOURCE_TYPE, "TimelineAsset"), "set_asset", "get_asset");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "autoplay"), "set_autoplay", "is_autoplay");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "loop"), "set_loop", "is_loop");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "speed_scale", PROPERTY_HINT_RANGE, "0,4,0.001,or_greater"), "set_speed_scale", "get_speed_scale");
+
+	ADD_SIGNAL(MethodInfo("finished"));
+}

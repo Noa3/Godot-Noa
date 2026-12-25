@@ -1,7 +1,7 @@
 {
 	"id": "3d_high",
 	"name": "3D (high quality)",
-	"description": "A sample scene with sun, sky, soft shadows, ambient occlusion, reflections and glow, plus a free camera. Uses the Forward+ renderer and the High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra.",
+	"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; Ultra adds SDFGI global illumination.",
 	"renderer": "forward_plus",
 	"settings": {
 		"application/run/main_scene": "\"res://main.tscn\"",

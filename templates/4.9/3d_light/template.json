@@ -1,7 +1,7 @@
 {
 	"id": "3d_light",
 	"name": "3D (light, for weak hardware and mobile)",
-	"description": "The same sample scene with cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps, no screen-space effects. Runs on integrated graphics and phones. The player can still switch the quality level.",
+	"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can still switch the quality level.",
 	"renderer": "mobile",
 	"settings": {
 		"application/run/main_scene": "\"res://main.tscn\"",

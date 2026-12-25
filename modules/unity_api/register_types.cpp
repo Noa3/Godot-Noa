@@ -35,9 +35,11 @@
 #include "mathf.h"
 #include "node_tags.h"
 
+#include "core/config/engine.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/asset_labels.h"
 #include "editor/build_profiles.h"
 #include "editor/component_blocks.h"
 #include "editor/error_pause.h"
@@ -60,6 +62,8 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_CLASS(AssetLabels);
+		Engine::get_singleton()->add_singleton(Engine::Singleton("AssetLabels", memnew(AssetLabels)));
 		GDREGISTER_CLASS(BuildProfilesExportPlugin);
 		GDREGISTER_CLASS(BuildProfilesDialog);
 		GDREGISTER_CLASS(LayerMatrixDialog);
@@ -73,5 +77,12 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 #endif
 }
 
-void uninitialize_unity_api_module(ModuleInitializationLevel) {
+void uninitialize_unity_api_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR && AssetLabels::get_singleton()) {
+		AssetLabels *labels = AssetLabels::get_singleton();
+		Engine::get_singleton()->remove_singleton("AssetLabels");
+		memdelete(labels);
+	}
+#endif
 }

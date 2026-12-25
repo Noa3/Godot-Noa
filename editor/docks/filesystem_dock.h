@@ -132,6 +132,7 @@ private:
 		FILE_MENU_COPY_PATH,
 		FILE_MENU_COPY_ABSOLUTE_PATH,
 		FILE_MENU_COPY_UID,
+		FILE_MENU_EDIT_LABELS,
 		FILE_MENU_EXPAND_ALL,
 		FILE_MENU_COLLAPSE_ALL,
 		FILE_MENU_NEW_RESOURCE,
@@ -370,7 +371,7 @@ private:
 	void _split_dragged(int p_offset);
 
 	void _search_changed(const String &p_text, const Control *p_from);
-	bool _matches_all_search_tokens(const String &p_text, const String &p_type = String());
+	bool _matches_all_search_tokens(const String &p_text, const String &p_type = String(), const String &p_path = String());
 
 	MenuButton *_create_file_menu_button();
 	void _file_sort_popup(int p_id);

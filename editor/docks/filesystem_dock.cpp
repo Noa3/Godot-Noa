@@ -30,6 +30,7 @@
 
 #include "filesystem_dock.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/io/dir_access.h"
@@ -896,7 +897,7 @@ bool FileSystemDock::_update_filtered_items(TreeItem *p_tree_item) {
 	} else {
 		// res:// and favorites are always visible.
 		keep_visible = item == resources_item || item == favorites_item;
-		keep_visible = keep_visible || _matches_all_search_tokens(item->get_text(0));
+		keep_visible = keep_visible || _matches_all_search_tokens(item->get_text(0), String(), item->get_metadata(0));
 	}
 	item->set_visible(keep_visible);
 	return keep_visible;
@@ -1064,7 +1065,7 @@ void FileSystemDock::_search(EditorFileSystemDirectory *p_path, List<FileInfo> *
 	for (int i = 0; i < p_path->get_file_count(); i++) {
 		String file = p_path->get_file(i);
 
-		if (_matches_all_search_tokens(file, p_path->get_file_type(i))) {
+		if (_matches_all_search_tokens(file, p_path->get_file_type(i), p_path->get_file_path(i))) {
 			FileInfo file_info;
 			file_info.name = file;
 			file_info.type = p_path->get_file_type(i);
@@ -1192,7 +1193,7 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 					file_info.modified_time = 0;
 				}
 
-				if (searched_tokens.is_empty() || _matches_all_search_tokens(file_info.name, file_info.type)) {
+				if (searched_tokens.is_empty() || _matches_all_search_tokens(file_info.name, file_info.type, file_info.path)) {
 					file_list.push_back(file_info);
 				}
 			}
@@ -2835,6 +2836,13 @@ void FileSystemDock::_file_option(int p_option, const Vector<String> &p_selected
 			}
 		} break;
 
+		case FILE_MENU_EDIT_LABELS: {
+			Object *labels = Engine::get_singleton()->get_singleton_object("AssetLabels");
+			if (labels) {
+				labels->call("edit_labels", Vector<String>(p_selected));
+			}
+		} break;
+
 		case FILE_MENU_COPY_UID: {
 			if (!p_selected.is_empty()) {
 				ResourceUID::ID uid = ResourceLoader::get_resource_uid(p_selected[0]);
@@ -3067,7 +3075,7 @@ void FileSystemDock::_search_changed(const String &p_text, const Control *p_from
 	}
 }
 
-bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const String &p_type) {
+bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const String &p_type, const String &p_path) {
 	if (searched_tokens.is_empty()) {
 		return false;
 	}
@@ -3083,6 +3091,15 @@ bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const Stri
 				cls = ClassDB::get_parent_class(cls);
 			}
 			if (!type_match) {
+				return false;
+			}
+			continue;
+		}
+		if (t.begins_with("l:")) {
+			// Unity-style label filter, e.g. "l:boss". Labels come from the optional asset labels
+			// singleton (modules/unity_api); without it nothing matches.
+			Object *labels = Engine::get_singleton()->get_singleton_object("AssetLabels");
+			if (!labels || p_path.is_empty() || !labels->call("path_has_label", p_path, t.substr(2))) {
 				return false;
 			}
 			continue;
@@ -3758,6 +3775,11 @@ void FileSystemDock::_file_and_folders_fill_popup(PopupMenu *p_popup, const Vect
 			p_popup->add_icon_shortcut(get_editor_theme_icon(SNAME("Rename")), ED_GET_SHORTCUT("filesystem_dock/rename"), FILE_MENU_RENAME);
 			p_popup->add_icon_shortcut(get_editor_theme_icon(SNAME("Duplicate")), ED_GET_SHORTCUT("filesystem_dock/duplicate"), FILE_MENU_DUPLICATE);
 		}
+	}
+
+	// Asset labels (optional, provided by modules/unity_api).
+	if (root_path_not_selected && Engine::get_singleton()->has_singleton("AssetLabels")) {
+		p_popup->add_item(TTRC("Labels..."), FILE_MENU_EDIT_LABELS);
 	}
 
 	// Add the options that are only available when the root path is not selected.

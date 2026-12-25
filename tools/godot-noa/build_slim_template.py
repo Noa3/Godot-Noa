@@ -35,7 +35,9 @@ def main():
     ap.add_argument("--platform", default={"win32": "windows", "darwin": "macos"}.get(sys.platform, "linuxbsd"))
     ap.add_argument("--target", default="template_release", choices=["template_release", "template_debug"])
     ap.add_argument("--arch", default="auto")
-    ap.add_argument("--profile", help="Where to write the build profile (default: <project>/godot-noa-build-profile.json).")
+    ap.add_argument(
+        "--profile", help="Where to write the build profile (default: <project>/godot-noa-build-profile.json)."
+    )
     ap.add_argument("--keep-profile", action="store_true", help="Use an existing profile, skip the project scan.")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--export-preset", help="Also export the project with this preset using the slim template.")
@@ -58,8 +60,17 @@ def main():
 
     scons = shutil.which("scons") or sys.exit("scons not found (pip install scons).")
     run(
-        [scons, f"-j{args.jobs}", f"platform={args.platform}", f"target={args.target}", f"arch={args.arch}",
-         f"build_profile={profile}", "optimize=size", "debug_symbols=no", *args.scons_args],
+        [
+            scons,
+            f"-j{args.jobs}",
+            f"platform={args.platform}",
+            f"target={args.target}",
+            f"arch={args.arch}",
+            f"build_profile={profile}",
+            "optimize=size",
+            "debug_symbols=no",
+            *args.scons_args,
+        ],
         cwd=REPO,
     )
 
@@ -73,10 +84,12 @@ def main():
         if not args.export_path:
             sys.exit("--export-preset needs --export-path.")
         # Point the preset at the slim template through the custom_template feature of the export preset.
-        print(f"Set '{template}' as custom template of preset '{args.export_preset}' (Export dialog > Options > Custom Template),")
+        print(
+            f"Set '{template}' as custom template of preset '{args.export_preset}' (Export dialog > Options > Custom Template),"
+        )
         print("then run:")
         flag = "--export-debug" if args.target == "template_debug" else "--export-release"
-        print(f"  {args.editor} --headless --path {project} {flag} \"{args.export_preset}\" {args.export_path}")
+        print(f'  {args.editor} --headless --path {project} {flag} "{args.export_preset}" {args.export_path}')
 
 
 if __name__ == "__main__":

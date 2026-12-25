@@ -36,7 +36,7 @@ func make_sample(src: String) -> void:
 		DirAccess.make_dir_recursive_absolute(src.path_join(d))
 	FileAccess.open(src.path_join("Game.rpgproject"), FileAccess.WRITE).store_string("RPGMV 1.6.2")
 	write_json(src.path_join("data/System.json"), {"gameTitle": "TestGame", "startMapId": 1, "startX": 1, "startY": 1,
-		"hasEncryptedImages": false, "hasEncryptedAudio": false})
+		"hasEncryptedImages": false, "hasEncryptedAudio": false, "partyMembers": [1]})
 	write_json(src.path_join("data/MapInfos.json"), [null, {"id": 1, "name": "Dorf", "parentId": 0, "order": 1}])
 	var flags: Array = []
 	flags.resize(8192)
@@ -50,6 +50,8 @@ func make_sample(src: String) -> void:
 	var data: Array = []
 	data.resize(w * h * 6)
 	data.fill(0)
+	for i in range(4, w * h):
+		data[i] = 6   # Boden: B-Kachel 6 ohne Flags
 	data[0] = 2816 + 0   # Ebene 0, (0,0): A2 Form 0
 	data[1] = 2816 + 46  # (1,0): Form 46
 	data[2] = 2816 + 47  # (2,0): Form 47
@@ -64,7 +66,7 @@ func make_sample(src: String) -> void:
 		"events": [null, {"id": 1, "name": "Alte Frau", "note": "", "x": 2, "y": 1, "pages": [
 			{"conditions": {}, "image": {"characterName": "Actor1", "characterIndex": 2, "direction": 2, "pattern": 1, "tileId": 0},
 				"trigger": 0, "list": [{"code": 101, "indent": 0, "parameters": ["", 0, 0, 2]}, {"code": 401, "indent": 0, "parameters": ["Hallo!"]}, {"code": 0, "indent": 0, "parameters": []}]}]}]})
-	write_json(src.path_join("data/Actors.json"), [null, {"id": 1, "name": "Held", "classId": 1, "level": 1}])
+	write_json(src.path_join("data/Actors.json"), [null, {"id": 1, "name": "Held", "classId": 1, "level": 1, "characterName": "Actor1", "characterIndex": 0}])
 	FileAccess.open(src.path_join("js/plugins.js"), FileAccess.WRITE).store_string(
 		'// comment\nvar $plugins =\n[\n{"name":"Community_Basic","status":true,"description":"x","parameters":{}}\n];\n')
 	make_autotile_sheet(768, 576).save_png(src.path_join("img/tilesets/Test_A2.png"))
@@ -152,7 +154,7 @@ func _init() -> void:
 		check(root.get_node_or_null("Ueber_Figuren") is TileMapLayer, "Stern-Kacheln in eigener Ebene")
 		check(root.get_node_or_null("Schatten") is TileMapLayer, "Schattenebene vorhanden")
 		var l0 := root.get_node("Ebene0") as TileMapLayer
-		check(l0.get_used_cells().size() == 4, "Ebene0 hat 4 Kacheln")
+		check(l0.get_used_cells().size() == 16, "Ebene0 hat 16 Kacheln")
 		check(root.get_meta("rpgm_map_id") == 1, "Karten-Meta")
 		var regions: PackedInt32Array = root.get_meta("rpgm_regions")
 		check(regions[2 * 4 + 2] == 7, "Region 7 bei (2,2)")

@@ -17,17 +17,23 @@ Das Paket baut `tools/godot-noa/package_extension.sh rpgmaker_import`.
 - Karten als Szenen (`maps/*.tscn`): Ebenen 1 bis 4 als `TileMapLayer`, Schatten, Kacheln mit Stern über den Figuren, Regionen als Meta.
 - Tilesets als `TileSet` (`tilesets/*.res`): Autotiles A1 bis A4 werden aus den Viertelkacheln zusammengesetzt, nur benutzte Kacheln kommen hinein.
   Passierbarkeits-Flags stehen als Custom Data `rpgm_flags`.
-- Events als Knoten mit allen Seiten (Bedingungen, Bild, Befehlsliste) als Daten; das Figurenbild der ersten Seite wird angezeigt.
+- Events als Knoten mit allen Seiten (Bedingungen, Bild, Befehlsliste); zur Laufzeit wählt jedes Event die aktive Seite nach Schaltern, Variablen, Selbstschaltern und Items.
+- **Spielbar (Stufe 2):** Spielerfigur (erster Held der Startgruppe) mit Pfeiltasten und Aktionstaste (`ui_accept`), Kamera,
+  Kollision mit Kacheln (Flags der Kacheln, Tresen) und Events, Kartenwechsel. Ausloeser: Aktionstaste, Spielerberührung, Autostart, Parallel.
+- **Eventbefehle (Stufe 2):** Text (mit `\V[n]`, `\N[n]`, `\G`), Auswahl, Bedingungen (Schalter, Variable, Selbstschalter, Richtung, Gold, Items, Taste),
+  Schleifen, Marken/Sprung, Schalter, Variablen (Konstante, Variable, Zufall, Items/Gold/Karten-ID), Selbstschalter, Gold, Items/Waffen/Rüstungen,
+  Gruppe, Kartenwechsel, Event versetzen/löschen, Warten, Gemeinsame Events, BGM/BGS/SE (nur `.ogg`). Nicht unterstützte Befehle werden einmal als Warnung gemeldet und übersprungen.
 - Datenbank (Actors, Classes, Skills, Items, Weapons, Armors, Enemies, Troops, States, Animations, CommonEvents, System, Tilesets) in `database.res`.
 - `img/` und `audio/` des Projekts, `IMPORT_REPORT.md` mit Zählern, Plugins und Warnungen.
 
-Das Ergebnis läuft ohne das Plugin (die nötigen Hilfsskripte liegen in `runtime/`).
+Das Ergebnis läuft ohne das Plugin (die nötigen Hilfsskripte liegen in `runtime/`). Mit der Option "Startkarte als Hauptszene setzen"
+wird das Projekt direkt spielbar (Hauptszene, Fenstergröße aus `System.json`).
 
 ## Was nicht importiert wird
 
 - Fertige, verschlüsselte Spiele anderer werden **nicht entschlüsselt** (verschlüsselte Dateien werden übersprungen und im Bericht gemeldet).
 - Plugins (JavaScript) und RPG-Makers eigener Engine-Code werden nicht übernommen.
-- Ausführung der Eventbefehle (Dialoge, Schalter, Kampf, Menüs) fehlt noch: die Befehle liegen als Daten vor.
+- Kampf, Menüs, Speichern, Bewegungsrouten und automatische Bewegung von Events, Bilder/Animationen/Bildschirmeffekte, Fahrzeuge.
 - RPG Maker VX Ace, VX, XP, 2000/2003 (keine JSON-Daten) folgen später.
 
 ## Standard-Assets (RTP) und Lizenzen
@@ -38,7 +44,7 @@ im Projekt werden dann nicht kopiert. Details: `docs/godot-noa/rpgmaker-import.m
 
 ## Tests
 
-`tests/run_tests.gd` und `tests/check_sprite.gd` erzeugen ein kleines MV-Projekt und prüfen den Import ohne Fenster:
+`tests/run_tests.gd`, `tests/check_sprite.gd` und `tests/run_stage2.gd` erzeugen ein kleines MV-Projekt und prüfen den Import ohne Fenster:
 
 ```bash
 # Testprojekt mit Plugin und Testskripten anlegen
@@ -50,6 +56,7 @@ godot --headless --path . --import
 godot --headless --path . --script res://run_tests.gd
 godot --headless --path . --import          # importiert die kopierten Bilder
 godot --headless --path . --script res://check_sprite.gd
+godot --headless --path . --script res://run_stage2.gd   # Kollision, Spieler, Eventbefehle
 ```
 
 Geprüft mit Godot 4.5 (headless, Cloud). Lauf auf Godot-Noa 4.9-dev steht noch aus (Testplan im Pull Request).

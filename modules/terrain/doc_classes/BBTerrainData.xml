@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BBTerrainData" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The height map and the texture weights of a [BBTerrain].
+	</brief_description>
+	<description>
+		Holds one height per vertex and four texture weights per vertex for a square terrain. Vertex [code](x, z)[/code] lies at the local position [code](x * cell_size, height, z * cell_size)[/code], so a terrain with [member resolution] [code]513[/code] and [member cell_size] [code]2.0[/code] is 1024 meters wide.
+		Create the data with [method create] or by setting [member resolution], then fill the heights with [method set_height], [member heights] or [method import_heightmap]. After you changed values with [method set_height] or [method set_splat] in a loop, call [method notify_changed] once so the terrain updates its textures and its collision.
+		Save the resource as a [code].res[/code] file. The text format [code].tres[/code] works as well, but writes every height as text.
+		This class is part of an optional module. It does not change existing projects unless you use it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create">
+			<return type="void" />
+			<param index="0" name="resolution" type="int" />
+			<param index="1" name="cell_size" type="float" default="1.0" />
+			<param index="2" name="base_height" type="float" default="0.0" />
+			<description>
+				Creates a flat terrain with [param resolution] by [param resolution] vertices at the height [param base_height]. All earlier heights and texture weights are lost. The first texture layer gets the full weight everywhere. Resolutions of the form [code]2^n + 1[/code] (257, 513, 1025, 2049) are a good choice. The allowed range is [code]3[/code] to [code]8193[/code].
+			</description>
+		</method>
+		<method name="fill_splat">
+			<return type="void" />
+			<param index="0" name="layer" type="int" />
+			<description>
+				Gives the texture layer [param layer] (0 to 3) the full weight everywhere and the other layers none.
+			</description>
+		</method>
+		<method name="get_height" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="x" type="int" />
+			<param index="1" name="z" type="int" />
+			<description>
+				Returns the height of the vertex [param x], [param z]. Coordinates outside of the terrain are clamped to its border.
+			</description>
+		</method>
+		<method name="get_height_at_position" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="local_xz" type="Vector2" />
+			<description>
+				Returns the interpolated height at the local position [param local_xz] in meters, or [code]NAN[/code] if the position is outside of the terrain.
+			</description>
+		</method>
+		<method name="get_height_bilinear" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="cell" type="Vector2" />
+			<description>
+				Returns the interpolated height at the position [param cell], given in cells instead of meters.
+			</description>
+		</method>
+		<method name="get_height_image" qualifiers="const">
+			<return type="Image" />
+			<description>
+				Returns the heights as an image in the format [constant Image.FORMAT_RF], one pixel per vertex.
+			</description>
+		</method>
+		<method name="get_max_height">
+			<return type="float" />
+			<description>
+				Returns the highest height of the terrain.
+			</description>
+		</method>
+		<method name="get_min_height">
+			<return type="float" />
+			<description>
+				Returns the lowest height of the terrain.
+			</description>
+		</method>
+		<method name="get_normal" qualifiers="const">
+			<return type="Vector3" />
+			<param index="0" name="x" type="int" />
+			<param index="1" name="z" type="int" />
+			<description>
+				Returns the surface normal at the vertex [param x], [param z], calculated from the neighboring heights.
+			</description>
+		</method>
+		<method name="get_normal_image" qualifiers="const">
+			<return type="Image" />
+			<description>
+				Returns the normals as an image in the format [constant Image.FORMAT_RG8]. The red channel holds the x part and the green channel the z part of the normal, both mapped from [code]-1..1[/code] to [code]0..1[/code].
+			</description>
+		</method>
+		<method name="get_size" qualifiers="const">
+			<return type="Vector2" />
+			<description>
+				Returns the width and depth of the terrain in meters.
+			</description>
+		</method>
+		<method name="get_splat">
+			<return type="Color" />
+			<param index="0" name="x" type="int" />
+			<param index="1" name="z" type="int" />
+			<description>
+				Returns the texture weights of the vertex [param x], [param z]. The channels red, green, blue and alpha are the weights of the layers 0 to 3.
+			</description>
+		</method>
+		<method name="get_splat_image">
+			<return type="Image" />
+			<description>
+				Returns the texture weights as an image in the format [constant Image.FORMAT_RGBA8].
+			</description>
+		</method>
+		<method name="import_heightmap">
+			<return type="void" />
+			<param index="0" name="image" type="Image" />
+			<param index="1" name="min_height" type="float" />
+			<param index="2" name="max_height" type="float" />
+			<description>
+				Creates the terrain from a grey-scale image. The red channel of each pixel is mapped to a height between [param min_height] (black) and [param max_height] (white). The resolution becomes the longer side of the image, a non-square image is stretched to a square. The cell size stays as it is. The texture weights are reset to the first layer.
+			</description>
+		</method>
+		<method name="intersect_ray">
+			<return type="Vector3" />
+			<param index="0" name="origin" type="Vector3" />
+			<param index="1" name="direction" type="Vector3" />
+			<param index="2" name="max_distance" type="float" default="100000.0" />
+			<description>
+				Returns the first point where the ray hits the terrain, in local coordinates. All three components are [code]NAN[/code] if the ray hits nothing or starts below the surface. This uses the height map directly, so it works without physics and in the editor.
+			</description>
+		</method>
+		<method name="is_valid" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the data holds a height map.
+			</description>
+		</method>
+		<method name="notify_changed">
+			<return type="void" />
+			<description>
+				Tells every [BBTerrain] that uses this data that the heights or texture weights changed. Call it once after a batch of [method set_height] or [method set_splat] calls.
+			</description>
+		</method>
+		<method name="resize">
+			<return type="void" />
+			<param index="0" name="resolution" type="int" />
+			<description>
+				Changes the resolution and resamples the heights and texture weights. The size of the terrain in meters stays the same, so [member cell_size] changes.
+			</description>
+		</method>
+		<method name="set_height">
+			<return type="void" />
+			<param index="0" name="x" type="int" />
+			<param index="1" name="z" type="int" />
+			<param index="2" name="height" type="float" />
+			<description>
+				Sets the height of the vertex [param x], [param z]. The terrain only updates after [method notify_changed].
+			</description>
+		</method>
+		<method name="set_splat">
+			<return type="void" />
+			<param index="0" name="x" type="int" />
+			<param index="1" name="z" type="int" />
+			<param index="2" name="weights" type="Color" />
+			<description>
+				Sets the texture weights of the vertex [param x], [param z]. The channels red, green, blue and alpha are the weights of the layers 0 to 3. The weights are normalized when the terrain is drawn. The terrain only updates after [method notify_changed].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="cell_size" type="float" setter="set_cell_size" getter="get_cell_size" default="1.0">
+			The distance between two vertices in meters.
+		</member>
+		<member name="heights" type="PackedFloat32Array" setter="set_heights" getter="get_heights" default="PackedFloat32Array()">
+			The heights, row by row ([code]heights[z * resolution + x][/code]). The array must hold [code]resolution * resolution[/code] values. Setting it changes [member resolution] to match.
+		</member>
+		<member name="resolution" type="int" setter="set_resolution" getter="get_resolution" default="0">
+			The number of vertices along each side. Setting it on empty data creates a flat terrain. Setting it on existing data resamples the terrain and keeps its size in meters (see [method resize]).
+		</member>
+		<member name="splat" type="PackedByteArray" setter="set_splat_bytes" getter="get_splat_bytes" default="PackedByteArray()">
+			The texture weights, four bytes (red, green, blue, alpha) per vertex in the same order as [member heights].
+		</member>
+	</members>
+</class>

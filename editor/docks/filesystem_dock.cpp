@@ -45,6 +45,7 @@
 #include "core/templates/list.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/import_dock.h"
+#include "editor/docks/project_quick_create.h"
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
@@ -75,6 +76,7 @@
 #include "scene/gui/line_edit.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/slider.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
 #include "scene/resources/packed_scene.h"
 #include "servers/display/display_server.h"
@@ -1526,6 +1528,12 @@ void FileSystemDock::_fs_changed() {
 		_update_import_dock();
 	}
 
+	if (!rename_after_scan.is_empty()) {
+		const String path = rename_after_scan;
+		rename_after_scan.clear();
+		_start_inline_rename(path);
+	}
+
 	set_process(false);
 	if (had_focus) {
 		had_focus->grab_focus();
@@ -2359,7 +2367,64 @@ void FileSystemDock::_generic_rmb_option_selected(int p_option) {
 	}
 }
 
+void FileSystemDock::_edit_current_file_item() {
+	if (files->is_anything_selected()) {
+		files->edit_selected();
+	}
+}
+
+void FileSystemDock::_start_inline_rename(const String &p_path) {
+	to_rename.path = p_path;
+	to_rename.is_file = !p_path.ends_with("/");
+	to_move.clear();
+	to_move.push_back(to_rename);
+
+	if (display_mode != DISPLAY_MODE_TREE_ONLY) {
+		for (int i = 0; i < files->get_item_count(); i++) {
+			if (String(files->get_item_metadata(i)) == p_path) {
+				files->select(i);
+				files->set_current(i);
+				files->grab_focus();
+				// The list lays out its items in the next frame, the edit box needs that position.
+				files->ensure_current_is_visible();
+				get_tree()->connect("process_frame", callable_mp(this, &FileSystemDock::_edit_current_file_item), CONNECT_ONE_SHOT);
+				return;
+			}
+		}
+	}
+	TreeItem *item = tree->get_selected();
+	if (item) {
+		tree->grab_focus();
+		tree->edit_selected(true);
+		const String name = to_rename.is_file ? p_path.get_file() : p_path.left(-1).get_file();
+		tree->set_editor_selection(0, to_rename.is_file ? name.rfind_char('.') : name.length());
+	}
+}
+
+void FileSystemDock::_quick_create(int p_kind) {
+	String folder = current_path;
+	if (!folder.ends_with("/")) {
+		folder = folder.get_base_dir();
+	}
+	if (folder.is_empty() || folder == "Favorites") {
+		folder = "res://";
+	}
+	const String path = ProjectQuickCreate::create((ProjectQuickCreate::Kind)p_kind, folder);
+	if (path.is_empty()) {
+		EditorNode::get_singleton()->show_warning(TTR("Could not create the file."));
+		return;
+	}
+	// Show the new entry and start renaming it once the file system has been scanned.
+	select_after_scan = path;
+	rename_after_scan = path;
+	EditorFileSystem::get_singleton()->scan_changes();
+}
+
 void FileSystemDock::_file_option(int p_option, const Vector<String> &p_selected) {
+	if (p_option >= QUICK_CREATE_BASE && p_option < QUICK_CREATE_BASE + ProjectQuickCreate::KIND_MAX) {
+		_quick_create(p_option - QUICK_CREATE_BASE);
+		return;
+	}
 	// The first one should be the active item.
 
 	switch (p_option) {
@@ -3958,6 +4023,14 @@ void FileSystemDock::_add_create_options(PopupMenu *p_popup, const String &p_bas
 	p_popup->set_item_shortcut(-1, ED_GET_SHORTCUT("filesystem_dock/new_resource"));
 	p_popup->add_icon_item(get_editor_theme_icon(SNAME("TextFile")), prefix_new ? TTRC("New TextFile...") : TTRC("TextFile..."), FILE_MENU_NEW_TEXTFILE);
 	p_popup->set_item_shortcut(-1, ED_GET_SHORTCUT("filesystem_dock/new_textfile"));
+	// Unity-style entries: created at once with a default name, then renamed in place.
+	p_popup->add_separator();
+	for (int k = 0; k < ProjectQuickCreate::KIND_MAX; k++) {
+		const ProjectQuickCreate::Kind kind = (ProjectQuickCreate::Kind)k;
+		if (ProjectQuickCreate::is_available(kind)) {
+			p_popup->add_icon_item(get_editor_theme_icon(ProjectQuickCreate::get_icon(kind)), TTR(String(ProjectQuickCreate::get_label(kind))), QUICK_CREATE_BASE + k);
+		}
+	}
 	// Options for CONTEXT_SLOT_FILESYSTEM_CREATE are added with an offset, to avoid conflicts in case plugins add options for both FileSystem slots.
 	if (EditorContextMenuPluginManager::get_singleton()->has_plugins_for_slot(EditorContextMenuPlugin::CONTEXT_SLOT_FILESYSTEM_CREATE)) {
 		const String base_directory = prefix_new ? "res://" : p_base_folder;

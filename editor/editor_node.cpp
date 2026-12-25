@@ -1401,6 +1401,21 @@ void EditorNode::_fs_changed() {
 
 	_mark_unsaved_scenes();
 
+	// Godot-Noa: --detect-build-profile. Needs the first scan so that all resources are imported.
+	if (!detect_build_profile_path.is_empty() && !EditorFileSystem::get_singleton()->is_scanning()) {
+		const String out_path = detect_build_profile_path;
+		detect_build_profile_path = "";
+		Error detect_err = build_profile_manager->detect_and_save(out_path);
+		if (detect_err != OK) {
+			ERR_PRINT(vformat("Failed to write detected build profile to '%s'.", out_path));
+			_exit_editor(EXIT_FAILURE);
+			return;
+		}
+		print_line(vformat("Godot-Noa: Wrote build profile to '%s'.", out_path));
+		_exit_editor(EXIT_SUCCESS);
+		return;
+	}
+
 	// FIXME: Move this to a cleaner location, it's hacky to do this in _fs_changed.
 	String export_error;
 	Error err = OK;
@@ -3257,7 +3272,7 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 	bool info_is_warning = false;
 
 	if (current_obj->call(SNAME("_is_read_only")).operator bool()) {
-		editable_info = TTR("This object is marked as read-only, so it's not editable.");
+		editable_info = TTRC("This object is marked as read-only, so it's not editable.");
 	}
 
 	if (is_resource) {
@@ -3283,13 +3298,13 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 						info_is_warning = true;
 					}
 				}
-				editable_info = TTR("This resource belongs to a scene that was imported, so it's not editable.\nPlease read the documentation relevant to importing scenes to better understand this workflow.");
+				editable_info = TTRC("This resource belongs to a scene that was imported, so it's not editable.\nPlease read the documentation relevant to importing scenes to better understand this workflow.");
 			} else if ((!get_edited_scene() || get_edited_scene()->get_scene_file_path() != base_path) && ResourceLoader::get_resource_type(base_path) == "PackedScene") {
-				editable_info = TTR("This resource belongs to a scene that was instantiated or inherited.\nChanges to it must be made inside the original scene.");
+				editable_info = TTRC("This resource belongs to a scene that was instantiated or inherited.\nChanges to it must be made inside the original scene.");
 			}
 		} else if (current_res->get_path().is_resource_file()) {
 			if (FileAccess::exists(current_res->get_path() + ".import")) {
-				editable_info = TTR("This resource was imported, so it's not editable. Change its settings in the import panel and then re-import.");
+				editable_info = TTRC("This resource was imported, so it's not editable. Change its settings in the import panel and then re-import.");
 			}
 		}
 	} else if (is_node) {
@@ -3314,7 +3329,7 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 		if (get_edited_scene() && !get_edited_scene()->get_scene_file_path().is_empty()) {
 			String source_scene = get_edited_scene()->get_scene_file_path();
 			if (FileAccess::exists(source_scene + ".import")) {
-				editable_info = TTR("This scene was imported, so changes to it won't be kept.\nInstantiating or inheriting it will allow you to make changes to it.\nPlease read the documentation relevant to importing scenes to better understand this workflow.");
+				editable_info = TTRC("This scene was imported, so changes to it won't be kept.\nInstantiating or inheriting it will allow you to make changes to it.\nPlease read the documentation relevant to importing scenes to better understand this workflow.");
 				info_is_warning = true;
 			}
 		}
@@ -3361,7 +3376,7 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 	}
 
 	InspectorDock::get_singleton()->set_info(
-			info_is_warning ? TTR("Changes may be lost!") : TTR("This object is read-only."),
+			info_is_warning ? TTRC("Changes may be lost!") : TTRC("This object is read-only."),
 			editable_info,
 			info_is_warning);
 
@@ -6464,6 +6479,11 @@ void EditorNode::_begin_first_scan() {
 		return;
 	}
 	requested_first_scan = true;
+}
+
+void EditorNode::detect_build_profile_and_exit(const String &p_path) {
+	detect_build_profile_path = p_path;
+	cmdline_mode = true;
 }
 
 Error EditorNode::export_preset(const String &p_preset, const String &p_path, bool p_debug, bool p_pack_only, bool p_android_build_template, bool p_patch, const Vector<String> &p_patches) {

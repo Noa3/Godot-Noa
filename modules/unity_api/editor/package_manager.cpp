@@ -151,14 +151,18 @@ bool PackageManager::is_valid_name(const String &p_name) {
 // Everything else (http, git://, ext::, file transports with options, a leading dash that git would read as an option) is refused.
 bool PackageManager::is_allowed_git_source(const String &p_url) {
 	const String url = p_url.strip_edges();
-	if (url.is_empty() || url.begins_with("-") || url.contains("::") || url.contains(" ") || url.contains("\n") || url.contains("\t")) {
+	if (url.is_empty() || url.begins_with("-") || url.contains("\n") || url.contains("\r") || url.contains("\t")) {
+		return false;
+	}
+	// A local folder is passed to git as a separate argument after "--", so spaces in its path are harmless.
+	if (url.is_absolute_path() && !url.begins_with("res://") && !url.begins_with("user://")) {
+		return DirAccess::dir_exists_absolute(url);
+	}
+	if (url.contains("::") || url.contains(" ")) {
 		return false;
 	}
 	if (url.begins_with("https://") || url.begins_with("ssh://")) {
 		return url.find("/", url.find("://") + 3) > 0;
-	}
-	if (url.is_absolute_path() && !url.begins_with("res://") && !url.begins_with("user://")) {
-		return DirAccess::dir_exists_absolute(url);
 	}
 	// scp-like address: user@host:path
 	const int at = url.find("@");

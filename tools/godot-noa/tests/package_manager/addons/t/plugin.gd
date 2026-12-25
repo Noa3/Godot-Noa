@@ -5,7 +5,7 @@ func _enter_tree():
 	var ok := true
 	var base := OS.get_cache_dir().path_join("godot_noa_pm_test")
 	OS.execute("rm", ["-rf", base])
-	var repo := base.path_join("repo")
+	var repo := base.path_join("My Packages").path_join("repo")
 	var folder := base.path_join("folder")
 	DirAccess.make_dir_recursive_absolute(repo)
 	DirAccess.make_dir_recursive_absolute(folder.path_join("sub"))

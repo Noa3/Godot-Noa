@@ -129,6 +129,7 @@
 #include "editor/gui/progress_dialog.h"
 #include "editor/project_manager/project_compat_check.h"
 #include "editor/project_manager/project_manager.h"
+#include "editor/project_manager/project_template_test.h"
 #include "editor/register_editor_types.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/translations/editor_translation.h"
@@ -657,6 +658,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--export-pack <preset> <path>", "Export the project data only using the given preset and output path. The <path> extension determines whether it will be in PCK or ZIP format.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--export-patch <preset> <path>", "Export pack with changed files only. See --export-pack description for other considerations.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--patches <paths>", "List of patches to use with --export-patch. The list is comma-separated.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--test-templates <id|all> <path>", "Download the project template <id> (or all templates) from the template source, check the checksums, install it into <path> and exit. Prints one TEMPLATE-TEST line per step and exits with code 1 on failure. Needs no window.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--detect-build-profile <path>", "Scan the project for used engine classes and features, write the result as an engine build profile to <path> and exit. Use the profile with the `build_profile` SCons option to compile slim export templates (see tools/godot-noa/build_slim_template.py).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--install-android-build-template", "Install the Android build template. Used in conjunction with --export-release or --export-debug.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifndef DISABLE_DEPRECATED
@@ -1572,6 +1574,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			editor = true;
 		} else if (arg == "-p" || arg == "--project-manager") { // starts project manager
 			project_manager = true;
+		} else if (arg == "--test-templates") { // Godot-Noa: test the template download without the project manager window.
+			if (N && N->next()) {
+				ProjectTemplateTest::set_request(N->get(), N->next()->get());
+				project_manager = true;
+				N = N->next()->next();
+			} else {
+				OS::get_singleton()->print("Missing template id and destination path after --test-templates, aborting.\n");
+				goto error;
+			}
 		} else if (arg == "--recovery-mode") { // Enables recovery mode.
 			recovery_mode = true;
 		} else if (arg == "--debug-server") {
@@ -4236,6 +4247,11 @@ int Main::start() {
 				export_patch = true;
 			} else if (E->get() == "--patches") {
 				patches = E->next()->get().split(",", false);
+			} else if (E->get() == "--test-templates") {
+				// Handled in setup(), skip the id and the path.
+				if (E->next()->next()) {
+					E = E->next();
+				}
 #endif
 			} else {
 				// The parameter does not match anything known, don't skip the next argument
@@ -4913,11 +4929,16 @@ int Main::start() {
 				translation_server->get_editor_domain()->set_pseudolocalization_enabled(true);
 			}
 
-			ProjectManager *pmanager = memnew(ProjectManager);
-			ProgressDialog *progress_dialog = memnew(ProgressDialog);
-			pmanager->add_child(progress_dialog);
+			if (ProjectTemplateTest::is_requested()) {
+				// Godot-Noa: `--test-templates` runs the template download on the command line and quits.
+				sml->get_root()->add_child(memnew(ProjectTemplateTest));
+			} else {
+				ProjectManager *pmanager = memnew(ProjectManager);
+				ProgressDialog *progress_dialog = memnew(ProgressDialog);
+				pmanager->add_child(progress_dialog);
 
-			sml->get_root()->add_child(pmanager);
+				sml->get_root()->add_child(pmanager);
+			}
 			OS::get_singleton()->benchmark_end_measure("Startup", "Project Manager");
 		}
 

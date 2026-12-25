@@ -33,9 +33,11 @@
 #include "gdscript_analyzer.h"
 #include "gdscript_cache.h"
 #include "gdscript_compiler.h"
+#include "gdscript_function_serializer.h"
 #include "gdscript_helper.h"
 #include "gdscript_linter.h"
 #include "gdscript_parser.h"
+#include "gdscript_precompiled.h"
 #include "gdscript_tokenizer_buffer.h"
 #include "gdscript_warning.h"
 

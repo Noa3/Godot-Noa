@@ -34,6 +34,26 @@ Skriptquelle und die Hashes der Skripte, von denen es abhängt. Weicht etwas ab,
 Jede Funktion, die nicht serialisierbar ist (Lambdas mit Besonderheiten, unbekannte Opcodes), lässt das ganze Skript
 ohne Cache-Eintrag. Der Export meldet das im Protokoll.
 
+### Beschädigte oder manipulierte Dateien (Stufe 2, umgesetzt)
+
+Der Lader prüft in dieser Reihenfolge, und jede Abweichung führt zum normalen Kompilieren aus dem Quelltext (kein Absturz):
+
+1. Kopf: Magic, Format-Version, Zeigergröße, Godot-Version, Anzahl der Opcodes, Varianten-Typen und Operatoren, Hash des
+   Skripttexts, Länge. Dazu eine SHA-256-Prüfsumme über alle Daten. Jedes einzelne geänderte oder abgeschnittene Byte
+   wird dadurch erkannt (der Test probiert jedes Byte und jede Länge).
+2. Aufbau: Alle Zahlen und Längen liegen innerhalb der Daten, Zähler sind begrenzt, Namen und Tabellen sind eindeutig.
+3. Bytecode-Prüfer (`GDScriptFunctionSerializer::_verify`), auch gegen Dateien mit neu berechneter Prüfsumme: jeder Opcode
+   steht auf einer Liste mit genauer Operandenform (Whitelist, unbekannte Opcodes lehnen die Funktion ab); jede Adresse
+   zeigt auf einen vorhandenen Stack-, Konstanten- oder (nur wo erlaubt) Member-Platz; jeder Tabellenindex liegt in
+   seiner Tabelle; Argumentzahlen stimmen; Laufzeit-Cache-Felder sind 0; jedes Sprungziel und jeder Standardargument-
+   Einsprung ist der Anfang einer Anweisung; die Funktion endet mit `END`; `AWAIT` wird von `AWAIT_RESUME` gefolgt.
+
+Grenze, ehrlich: Der Prüfer stellt sicher, dass die VM keine Daten außerhalb ihrer Tabellen und ihres Stacks anfasst und
+nicht mitten in eine Anweisung springt. Er kann nicht beweisen, dass die Typen zu den „validated“-Anweisungen passen
+(das wäre eine zweite Typanalyse). Wer absichtlich gültigen, aber bösartigen Bytecode erzeugt, wird so nicht aufgehalten.
+Das ist derselbe Angreifer, der auch die Skripte selbst austauschen könnte. Darum liegen die Dateien im Export in der
+PCK und erben deren Verschlüsselung und Manipulationsschutz („Eigenes Spiel beim Build schützen“).
+
 ## Schalter
 
 Export-Voreinstellung `scripts/precompiled_cache` (Standard: aus). Nur der Export schreibt die Dateien, das Projekt
@@ -50,7 +70,7 @@ wie ohne.
 
 1. Fundament (erster PR): Zeiger-Beschreibungen im Bytecode-Generator, Speichern/Laden einer `GDScriptFunction`, Testmodus
    mit Rundlauf. Noch keine Auswirkung auf Projekte (aus).
-2. Skript-Zustand speichern/laden und der Lade-Hook in `GDScript::reload` mit Versionsprüfung und Rückfall.
+2. Skript-Zustand speichern/laden und der Lade-Hook in `GDScript::reload` mit Versionsprüfung, Prüfsumme, Bytecode-Prüfer und Rückfall (Tests mit beschädigten Dateien: `tests/test_precompiled.h`).
 3. Export-Plugin, Cache-Ordner, Schalter in der Export-Voreinstellung, Protokoll, GUI-Hinweis.
 
 ## Parser und Analyse aus dem Spiel nehmen (Bonus)

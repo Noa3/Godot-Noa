@@ -138,7 +138,9 @@ public:
 	static bool _write_type(Writer &r_writer, const GDScriptDataType &p_type);
 	static bool _write_variant(Writer &r_writer, const Variant &p_variant);
 #endif
-	static GDScriptFunction *_read_function(Reader &r_reader, GDScript *p_script);
+	static GDScriptFunction *_read_function(Reader &r_reader, GDScript *p_script, bool p_allow_members);
+	// Checks that the bytecode only does things the VM can safely do (see the comment above the implementation).
+	static bool _verify(const GDScriptFunction *p_function, const GDScript *p_script, bool p_allow_members);
 	static Ref<GDScript> _read_script(Reader &r_reader, GDScript *p_context);
 	static bool _read_type(Reader &r_reader, GDScript *p_context, GDScriptDataType &r_type);
 	static bool _read_variant(Reader &r_reader, GDScript *p_context, Variant &r_variant);
@@ -159,4 +161,7 @@ public:
 	// Loads a function for `p_script`. Returns null and sets `r_error` if the data is damaged, from another version or
 	// refers to something that no longer exists.
 	static GDScriptFunction *deserialize(const Vector<uint8_t> &p_data, GDScript *p_script, Error &r_error);
+
+	// Used by the tests to check a function without loading it.
+	static bool verify(const GDScriptFunction *p_function, const GDScript *p_script) { return _verify(p_function, p_script, true); }
 };

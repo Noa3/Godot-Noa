@@ -57,6 +57,14 @@ Jede Vorlage bringt außerdem die passenden Projekteinstellungen mit (Hauptszene
 
 Strahlen- und Path Tracing sind in allen Vorlagen aus (Standard). Ob ein Spiel 2D-Beleuchtung, 3D, Physik usw. enthält, entscheidet der schlanke Export ([SLIM_EXPORT.md](SLIM_EXPORT.md)) anhand des Projektinhalts: eine 2D-Vorlage enthält kein 3D, also fehlt es im Export.
 
+### Download ohne Fenster testen (`--test-templates`)
+
+```
+godot --headless --test-templates <id|all> <Zielordner>
+```
+
+Lädt die Vorlage (oder alle) von der Vorlagenquelle, prüft die SHA-256-Summen, installiert sie in den Zielordner (bei `all` je Vorlage ein Unterordner) und beendet sich. Jede Stufe gibt eine Zeile `TEMPLATE-TEST: ...` aus; Exit-Code 0 bedeutet Erfolg, 1 Fehler (unbekannte Vorlage, Prüfsumme falsch, Quelle nicht erreichbar ohne Cache). Der Netzwerkmodus des Editors wird dabei ignoriert, weil der Download ausdrücklich verlangt ist. Nur im Editor-Build vorhanden.
+
 ### Eine Vorlage hinzufügen oder ändern
 
 1. Ordner `templates/<Version>/<id>/` anlegen: Projektdateien (`main.tscn`, Skripte, ...) und eine `template.json` mit `name`, `description`, `renderer` und `settings`. Einstellungen stehen im Textformat von `project.godot`, z. B. `"rendering/quality/level": "3"` oder `"application/run/main_scene": "\"res://main.tscn\""`.

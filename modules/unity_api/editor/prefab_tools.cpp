@@ -209,6 +209,28 @@ Error _apply_to_prefab(Node *p_instance, Ref<PackedScene> p_source, const Vector
 	return err;
 }
 
+// Forgets removed-node paths ("_removed_nodes" metadata on the instance) once the nodes are back in the
+// instance or gone from the prefab. Adds its steps to the action that is currently being created.
+void _forget_removed_paths(Node *p_instance, const Vector<PrefabOverride> &p_entries) {
+	const Array old_removed = p_instance->get_meta(SNAME("_removed_nodes"), Array());
+	Array new_removed = old_removed.duplicate();
+	for (const PrefabOverride &o : p_entries) {
+		if (o.kind == PrefabOverride::REMOVED) {
+			new_removed.erase(o.path);
+		}
+	}
+	if (new_removed.size() == old_removed.size()) {
+		return;
+	}
+	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+	if (new_removed.is_empty()) {
+		ur->add_do_method(p_instance, "remove_meta", SNAME("_removed_nodes"));
+	} else {
+		ur->add_do_method(p_instance, "set_meta", SNAME("_removed_nodes"), new_removed);
+	}
+	ur->add_undo_method(p_instance, "set_meta", SNAME("_removed_nodes"), old_removed);
+}
+
 // Puts the instance back to the state of its prefab for the given overrides (one undo step).
 void _revert_in_scene(Node *p_instance, Ref<PackedScene> p_source, const Vector<PrefabOverride> &p_entries) {
 	Node *fresh = p_source->instantiate();
@@ -261,6 +283,7 @@ void _revert_in_scene(Node *p_instance, Ref<PackedScene> p_source, const Vector<
 			} break;
 		}
 	}
+	_forget_removed_paths(p_instance, p_entries);
 	ur->commit_action();
 	memdelete(fresh);
 }
@@ -394,6 +417,13 @@ void PrefabToolsPlugin::_run_entries(const Vector<PrefabOverride> &p_entries, bo
 	// now equal the prefab would keep being saved as overrides in the scene.
 	if (saved.is_valid()) {
 		instance->set_scene_instance_state(saved->get_state());
+	}
+	{
+		// Nodes that the prefab no longer has do not need to be listed as removed on the instance.
+		EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+		ur->create_action(TTR("Update Removed Prefab Nodes"));
+		_forget_removed_paths(instance, p_entries);
+		ur->commit_action();
 	}
 	// Nodes that were added in the scene now belong to the prefab; take them out of the instance so they do not appear twice after the prefab reloads.
 	Vector<PrefabOverride> added;

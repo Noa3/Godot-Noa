@@ -43,10 +43,14 @@ class GraphScriptReader {
 public:
 	// Parses the source and fills r_result. Returns ERR_PARSE_ERROR when the parser found
 	// errors; the result still holds everything that could be read.
-	static Error read(const String &p_source, const String &p_path, GraphScriptResult &r_result);
+	// With p_fold_simple, simple expressions that only read things (literals, members,
+	// constants, `a.b.c`, `Vector2(1, 2)`) are not turned into nodes: they stay as text in
+	// the input port (GraphScriptPort::inline_text) of the node that uses them.
+	static Error read(const String &p_source, const String &p_path, GraphScriptResult &r_result, bool p_fold_simple = false);
 
-	// Places the nodes of one function graph left to right: execution flow runs along
-	// the columns, value nodes sit directly left of the node that uses them.
+	// Places the nodes of one function graph. The execution flow runs left to right in one
+	// row per branch and is kept free: value nodes sit below the statement that uses them,
+	// to its left, so no flow wire runs behind a value.
 	static void auto_layout(GraphScriptFunction &r_function);
 
 	// Exact source text of a range (used for literals and code blocks).

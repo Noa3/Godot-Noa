@@ -34,6 +34,8 @@
 
 #include "core/input/shortcut.h"
 #include "core/object/callable_mp.h"
+#include "editor/docks/editor_dock.h"
+#include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/themes/editor_theme_manager.h"
@@ -82,7 +84,8 @@ void GraphScriptPlugin::open_in_graph(const String &p_path) {
 
 void GraphScriptPlugin::_open_script(const String &p_path) {
 	view->show_script(p_path);
-	make_bottom_panel_item_visible(view);
+	// The graph lives in the main area next to 2D, 3D and Script (it can be moved like any dock).
+	EditorDockManager::get_singleton()->force_focus_dock(dock);
 }
 
 void GraphScriptPlugin::_notification(int p_what) {
@@ -101,12 +104,28 @@ GraphScriptPlugin::~GraphScriptPlugin() {
 	if (singleton == this) {
 		singleton = nullptr;
 	}
+	// The dock may already be gone when the editor shuts down.
+	EditorDock *live_dock = ObjectDB::get_instance<EditorDock>(dock_id);
+	if (live_dock && EditorDockManager::get_singleton()) {
+		EditorDockManager::get_singleton()->remove_dock(live_dock);
+		memdelete(live_dock);
+	}
 }
 
 GraphScriptPlugin::GraphScriptPlugin() {
 	singleton = this;
 	view = memnew(GraphScriptView);
-	add_control_to_bottom_panel(view, TTR("Visual Script"));
+
+	dock = memnew(EditorDock);
+	dock->set_title(TTR("Visual Script"));
+	dock->set_layout_key("VisualScript");
+	dock->set_icon_name("GraphEdit");
+	dock->set_default_slot(EditorDock::DOCK_SLOT_MAIN_SCREEN);
+	dock->set_available_layouts(EditorDock::DOCK_LAYOUT_MAIN_SCREEN | EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_VERTICAL | EditorDock::DOCK_LAYOUT_FLOATING);
+	dock->add_child(view);
+	view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	dock_id = dock->get_instance_id();
+	EditorDockManager::get_singleton()->add_dock(dock);
 
 	script_menu.instantiate();
 	script_menu->set_open_callback(callable_mp(this, &GraphScriptPlugin::_open_script));

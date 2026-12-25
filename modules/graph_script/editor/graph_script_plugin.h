@@ -33,6 +33,7 @@
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/plugins/editor_plugin.h"
 
+class EditorDock;
 class GraphScriptView;
 
 // Adds "Open as Visual Graph" to the right-click menu of script editor tabs. The
@@ -55,6 +56,8 @@ class GraphScriptPlugin : public EditorPlugin {
 	GDCLASS(GraphScriptPlugin, EditorPlugin);
 
 	GraphScriptView *view = nullptr;
+	EditorDock *dock = nullptr;
+	ObjectID dock_id;
 	Ref<GraphScriptContextMenu> script_menu;
 
 	static inline GraphScriptPlugin *singleton = nullptr;

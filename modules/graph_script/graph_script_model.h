@@ -58,6 +58,9 @@ struct GraphScriptPort {
 	bool exec = false; // Execution flow port (white), otherwise a data port.
 	bool is_variable = false; // Output that is a named variable (parameter, local, loop variable).
 	GraphScriptRange range; // Input: the source text of the expression that feeds this port.
+	// Input: a simple expression (literal, member, constant, `a.b.c`, `Vector2(1, 2)`) that is
+	// shown as text inside the node instead of as nodes and wires. Empty when not folded.
+	String inline_text;
 };
 
 struct GraphScriptNode {

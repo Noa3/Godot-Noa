@@ -12,9 +12,19 @@ Rechtsklick auf ein `.gd` im FileSystem-Dock zeigt das normale Kontextmenü mit 
 | 3 | Debugging: Haltepunkt und aktuelle Zeile im Graph hervorheben | geplant |
 | 4 | Zustandsgraph (State Machine) und Ereignis-Knoten wie bei Unity Visual Scripting | offen |
 
+## So sieht der Graph aus
+
+Der Graph ist ein eigener Reiter im Hauptbereich (neben 2D, 3D und Skript, Name **Visual Script**). Er lässt sich wie jedes Dock verschieben, zum Beispiel nach unten oder in ein eigenes Fenster.
+
+- **Ablaufzeile frei.** Die Anweisungen einer Funktion stehen von links nach rechts in einer Zeile. Verzweigungen (True, False, Loop Body) bekommen darunter eine eigene Bahn. Wertknoten stehen **unter** der Anweisung, die sie benutzt, links davon, sodass kein weißer Ablaufdraht hinter einem Wert läuft.
+- **Einfache Werte eingeklappt.** Zahlen, Text, Mitglieder, Konstanten, Ketten wie `_platform_body.rotation` und Konstruktoren wie `Vector2(1, 2)` sind kein eigener Knoten, sondern ein Textfeld im Knoten, der sie benutzt. Das Feld lässt sich ändern (Enter übernimmt es, mit der üblichen Prüfung und Undo). Lokale Variablen bleiben Drähte. Mit **Fold simple values** aus sieht man wieder alles als Knoten.
+- **Farben.** Kopfzeile nach Art: Ereignis (Funktion) gold, Ablauf (If, For, Return) violett, Variable blau, Aufruf grün, Wert grau, Code-Block braun. Drähte und Anschlüsse nach Typ (bool rot, int blau, float grün, String gold, Vector/Color violett, Array/Dictionary orange).
+- **Ansicht.** Beim Öffnen passt sich der Zoom an (nicht kleiner als lesbar). **Fit** zeigt die ganze Funktion. Die Mitgliederliste links hat Symbole und ist breit genug für lange Namen.
+- Texte sind ins Deutsche übersetzt.
+
 ## Bearbeiten (Stufe 2)
 
-Oben im Panel **Visual Script**:
+Oben im Reiter **Visual Script**:
 
 - **Edit Code**: öffnet den Text des gewählten Knotens (Wert, Anweisung oder ganzer Block) und ersetzt genau diesen Bereich.
 - **Add...**: Dialog mit Suche. Fügt eine Anweisung nach dem gewählten Knoten ein (ohne Auswahl: am Anfang der Funktion). Fertige Bausteine (Print, Variable, If, For, Warten, Return), **Custom Code...** und die eigenen Funktionen (siehe unten). Tabs im Text sind Einrückebenen, sie werden in die Einrückung des Skripts umgesetzt (Tabs oder Leerzeichen).

@@ -30,7 +30,9 @@
 
 #include "graph_script_reader.h"
 
+#include "core/string/char_utils.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/pair.h"
 
 #include "modules/gdscript/gdscript_parser.h"
 
@@ -87,6 +89,7 @@ public:
 	GraphScriptFunction *fn = nullptr;
 	Vector<HashMap<StringName, PortRef>> scopes;
 	PortRef last_exec;
+	bool fold_simple = false;
 
 	// Node helpers.
 
@@ -173,10 +176,72 @@ public:
 		fn->edges.push_back(e);
 	}
 
+	// True for expressions that only read something and have no wire to draw: literals,
+	// members and constants (not local variables, they have an output to connect to),
+	// `a.b.c` chains on those, type constructors such as `Vector2(1, 2)` and simple
+	// arithmetic of them.
+	bool is_foldable(const GP::ExpressionNode *p_expr, int p_depth = 0) const {
+		if (!p_expr || p_depth > 6) {
+			return false;
+		}
+		switch (p_expr->type) {
+			case GP::Node::LITERAL:
+			case GP::Node::SELF:
+			case GP::Node::GET_NODE:
+			case GP::Node::PRELOAD:
+				return true;
+			case GP::Node::IDENTIFIER: {
+				PortRef found;
+				return !lookup(static_cast<const GP::IdentifierNode *>(p_expr)->name, found);
+			}
+			case GP::Node::UNARY_OPERATOR:
+				return is_foldable(static_cast<const GP::UnaryOpNode *>(p_expr)->operand, p_depth + 1);
+			case GP::Node::BINARY_OPERATOR: {
+				const GP::BinaryOpNode *op = static_cast<const GP::BinaryOpNode *>(p_expr);
+				return is_foldable(op->left_operand, p_depth + 1) && is_foldable(op->right_operand, p_depth + 1);
+			}
+			case GP::Node::SUBSCRIPT: {
+				const GP::SubscriptNode *sub = static_cast<const GP::SubscriptNode *>(p_expr);
+				if (sub->is_attribute) {
+					return sub->attribute && is_foldable(sub->base, p_depth + 1);
+				}
+				return is_foldable(sub->base, p_depth + 1) && is_foldable(sub->index, p_depth + 1);
+			}
+			case GP::Node::CALL: {
+				const GP::CallNode *call = static_cast<const GP::CallNode *>(p_expr);
+				if (!call->callee || call->callee->type != GP::Node::IDENTIFIER || call->is_super) {
+					return false;
+				}
+				const String name = String(static_cast<const GP::IdentifierNode *>(call->callee)->name);
+				if (name.is_empty() || !is_ascii_upper_case(name[0])) {
+					return false; // Only type constructors, a function call can do anything.
+				}
+				for (uint32_t i = 0; i < call->arguments.size(); i++) {
+					if (!is_foldable(call->arguments[i], p_depth + 1)) {
+						return false;
+					}
+				}
+				return true;
+			}
+			default:
+				return false;
+		}
+	}
+
 	// Reads an expression and connects its value to an input port of a node.
 	void feed(const GP::ExpressionNode *p_expr, int p_to_node, int p_to_port) {
 		if (p_expr) {
+			GraphScriptPort &port = fn->nodes.write[p_to_node].inputs.write[p_to_port];
+			if (fold_simple && is_foldable(p_expr)) {
+				const String code = text_of(p_expr);
+				if (code.length() <= 60 && code.find_char('\n') < 0) {
+					port.inline_text = code;
+					port.range = range_of(p_expr);
+					return;
+				}
+			}
 			connect(read_expr(p_expr), p_to_node, p_to_port, false);
+			// read_expr can add nodes, so look the port up again.
 			fn->nodes.write[p_to_node].inputs.write[p_to_port].range = range_of(p_expr);
 		}
 	}
@@ -355,7 +420,19 @@ public:
 		switch (p_expr->type) {
 			case GP::Node::LITERAL: {
 				const int n = add_node(GraphScriptNode::KIND_VALUE, "Literal", shorten(text_of(p_expr)), p_expr);
-				add_output(n, "value");
+				String type;
+				switch (static_cast<const GP::LiteralNode *>(p_expr)->value.get_type()) {
+					case Variant::BOOL:
+					case Variant::INT:
+					case Variant::FLOAT:
+					case Variant::STRING:
+					case Variant::STRING_NAME:
+						type = Variant::get_type_name(static_cast<const GP::LiteralNode *>(p_expr)->value.get_type());
+						break;
+					default:
+						break;
+				}
+				add_output(n, "value", type);
 				return PortRef{ n, 0 };
 			}
 			case GP::Node::IDENTIFIER: {
@@ -809,7 +886,7 @@ public:
 
 } // namespace
 
-Error GraphScriptReader::read(const String &p_source, const String &p_path, GraphScriptResult &r_result) {
+Error GraphScriptReader::read(const String &p_source, const String &p_path, GraphScriptResult &r_result, bool p_fold_simple) {
 	r_result = GraphScriptResult();
 
 	GP parser;
@@ -827,6 +904,7 @@ Error GraphScriptReader::read(const String &p_source, const String &p_path, Grap
 	Builder builder;
 	builder.lines = p_source.replace("\r\n", "\n").split("\n", true);
 	builder.result = &r_result;
+	builder.fold_simple = p_fold_simple;
 
 	String extends_class;
 	for (int i = 0; i < root->extends.size(); i++) {
@@ -845,112 +923,355 @@ Error GraphScriptReader::read(const String &p_source, const String &p_path, Grap
 	return err;
 }
 
+namespace {
+
+// Rough size of a node in the graph. The real size depends on fonts and theme, so this only
+// has to be close enough that nodes do not overlap.
+float estimate_node_width(const GraphScriptNode &p_node) {
+	const float char_width = 7.0f;
+	float width = p_node.title.length() * char_width + 56.0f;
+	const int rows = MAX(p_node.inputs.size(), p_node.outputs.size());
+	for (int r = 0; r < rows; r++) {
+		float chars = 0.0f;
+		if (r < p_node.inputs.size() && !p_node.inputs[r].exec) {
+			chars += p_node.inputs[r].name.length();
+			if (!p_node.inputs[r].inline_text.is_empty()) {
+				chars += p_node.inputs[r].inline_text.length() + 3;
+			}
+		}
+		if (r < p_node.outputs.size()) {
+			chars += p_node.outputs[r].name.length() + (p_node.outputs[r].type.is_empty() ? 0 : p_node.outputs[r].type.length() + 3);
+		}
+		width = MAX(width, chars * char_width + 64.0f);
+	}
+	if (p_node.is_code_block) {
+		int longest = 0;
+		for (const String &line : p_node.detail.split("\n")) {
+			longest = MAX(longest, line.length());
+		}
+		width = MAX(width, longest * char_width + 40.0f);
+	}
+	return CLAMP(width, 150.0f, 460.0f);
+}
+
+float estimate_node_height(const GraphScriptNode &p_node) {
+	const int rows = MAX(p_node.inputs.size(), p_node.outputs.size());
+	int detail_lines = 0;
+	if (p_node.is_code_block) {
+		detail_lines = MIN(p_node.detail.split("\n").size(), 12);
+	}
+	return 44.0f + rows * 32.0f + detail_lines * 18.0f;
+}
+
+struct LayoutValue {
+	int node = -1;
+	int depth = 1; // 1 = feeds the statement directly.
+	float y = 0.0f; // Below the statement's row.
+};
+
+struct FlowPlacer {
+	const Vector<int> *next_of = nullptr;
+	const Vector<Vector<int>> *branches_of = nullptr;
+	Vector<int> *column = nullptr;
+	Vector<int> *lane = nullptr;
+	int lane_count = 0;
+
+	// Follows the main flow along one lane. Every branch (True, False, Loop Body) starts a
+	// new lane below, one column to the right of the node it leaves.
+	void place_chain(int p_start, int p_column, int p_lane) {
+		int current = p_start;
+		int c = p_column;
+		while (current >= 0 && (*column)[current] < 0) {
+			column->write[current] = c;
+			lane->write[current] = p_lane;
+			for (int b : (*branches_of)[current]) {
+				if ((*column)[b] < 0) {
+					place_chain(b, c + 1, lane_count++);
+				}
+			}
+			current = (*next_of)[current];
+			c++;
+		}
+	}
+};
+
+} // namespace
+
 void GraphScriptReader::auto_layout(GraphScriptFunction &r_function) {
 	const int count = r_function.nodes.size();
 	if (count == 0) {
 		return;
 	}
+	const GraphScriptFunction &func = r_function;
 
-	// How tall the value tree feeding each node is. Statements get more room before
-	// them when their inputs are built from several nested value nodes.
-	Vector<int> value_depth;
-	value_depth.resize(count);
+	// Execution flow: the main continuation of each node and its branches.
+	Vector<int> next_of;
+	next_of.resize(count);
+	Vector<Vector<int>> branches_of;
+	branches_of.resize(count);
+	Vector<bool> has_exec_in;
+	has_exec_in.resize(count);
 	for (int i = 0; i < count; i++) {
-		value_depth.write[i] = 0;
+		next_of.write[i] = -1;
+		has_exec_in.write[i] = false;
 	}
-	for (int pass = 0; pass < count + 1; pass++) {
-		bool changed = false;
-		for (const GraphScriptEdge &e : r_function.edges) {
-			if (!e.exec && r_function.nodes[e.from_node].kind == GraphScriptNode::KIND_VALUE && value_depth[e.to_node] < value_depth[e.from_node] + 1) {
-				value_depth.write[e.to_node] = value_depth[e.from_node] + 1;
-				changed = true;
-			}
-		}
-		if (!changed) {
-			break;
-		}
-	}
-
-	// Longest path layering. Execution edges are longer so value nodes fit between statements.
-	Vector<int> column;
-	column.resize(count);
 	for (int i = 0; i < count; i++) {
-		column.write[i] = 0;
-	}
-	for (int pass = 0; pass < count + 1; pass++) {
-		bool changed = false;
-		for (const GraphScriptEdge &e : r_function.edges) {
-			const int weight = e.exec ? 1 + value_depth[e.to_node] : 1;
-			if (column[e.to_node] < column[e.from_node] + weight) {
-				column.write[e.to_node] = column[e.from_node] + weight;
-				changed = true;
-			}
+		const GraphScriptNode &node = func.nodes[i];
+		if (node.kind == GraphScriptNode::KIND_VALUE) {
+			continue;
 		}
-		if (!changed) {
-			break;
-		}
-	}
-	// Pull value nodes right, next to the node that uses them.
-	for (int pass = 0; pass < count + 1; pass++) {
-		bool changed = false;
-		for (int i = 0; i < count; i++) {
-			if (r_function.nodes[i].kind != GraphScriptNode::KIND_VALUE) {
+		int exec_ports = 0;
+		int continuation_port = -1;
+		for (int p = 0; p < node.outputs.size(); p++) {
+			if (!node.outputs[p].exec) {
 				continue;
 			}
-			int best = INT32_MAX;
-			for (const GraphScriptEdge &e : r_function.edges) {
-				if (e.from_node == i) {
-					best = MIN(best, column[e.to_node] - 1);
-				}
-			}
-			if (best != INT32_MAX && best > column[i]) {
-				column.write[i] = best;
-				changed = true;
+			exec_ports++;
+			if (node.outputs[p].name == "Next" || node.outputs[p].name == "Done") {
+				continuation_port = p;
 			}
 		}
-		if (!changed) {
-			break;
+		if (exec_ports == 1) {
+			for (int p = 0; p < node.outputs.size(); p++) {
+				if (node.outputs[p].exec) {
+					continuation_port = p;
+				}
+			}
+		} else if (continuation_port < 0) {
+			for (int p = 0; p < node.outputs.size(); p++) {
+				if (node.outputs[p].exec) {
+					continuation_port = p;
+				}
+			}
+		}
+		// Edges in port order, so that True comes before False.
+		Vector<Pair<int, int>> targets;
+		for (const GraphScriptEdge &e : func.edges) {
+			if (e.exec && e.from_node == i) {
+				targets.push_back(Pair<int, int>(e.from_port, e.to_node));
+			}
+		}
+		for (int a = 0; a < targets.size(); a++) {
+			for (int b = a + 1; b < targets.size(); b++) {
+				if (targets[b].first < targets[a].first) {
+					SWAP(targets.write[a], targets.write[b]);
+				}
+			}
+		}
+		for (const Pair<int, int> &t : targets) {
+			has_exec_in.write[t.second] = true;
+			if (t.first == continuation_port) {
+				next_of.write[i] = t.second;
+			} else {
+				branches_of.write[i].push_back(t.second);
+			}
 		}
 	}
 
+	Vector<int> column;
+	column.resize(count);
+	Vector<int> lane;
+	lane.resize(count);
+	for (int i = 0; i < count; i++) {
+		column.write[i] = -1;
+		lane.write[i] = -1;
+	}
+	FlowPlacer placer;
+	placer.next_of = &next_of;
+	placer.branches_of = &branches_of;
+	placer.column = &column;
+	placer.lane = &lane;
+	for (int i = 0; i < count; i++) {
+		if (func.nodes[i].kind != GraphScriptNode::KIND_VALUE && !has_exec_in[i] && column[i] < 0) {
+			placer.place_chain(i, 0, placer.lane_count++);
+		}
+	}
+	// Anything left (a cycle in odd input) goes in a lane of its own.
+	for (int i = 0; i < count; i++) {
+		if (func.nodes[i].kind != GraphScriptNode::KIND_VALUE && column[i] < 0) {
+			placer.place_chain(i, 0, placer.lane_count++);
+		}
+	}
+	const int lane_count = MAX(placer.lane_count, 1);
+
+	// Value trees: every value node hangs below the statement that finally uses it.
+	Vector<Vector<Pair<int, int>>> data_in; // per node: (to_port, from_node) of value nodes
+	data_in.resize(count);
+	for (const GraphScriptEdge &e : func.edges) {
+		if (!e.exec && func.nodes[e.from_node].kind == GraphScriptNode::KIND_VALUE) {
+			data_in.write[e.to_node].push_back(Pair<int, int>(e.to_port, e.from_node));
+		}
+	}
+	for (int i = 0; i < count; i++) {
+		Vector<Pair<int, int>> &list = data_in.write[i];
+		for (int a = 0; a < list.size(); a++) {
+			for (int b = a + 1; b < list.size(); b++) {
+				if (list[b].first < list[a].first) {
+					SWAP(list.write[a], list.write[b]);
+				}
+			}
+		}
+	}
+
+	Vector<Vector<LayoutValue>> values_of; // per statement, in drawing order
+	values_of.resize(count);
+	Vector<bool> placed_value;
+	placed_value.resize(count);
+	for (int i = 0; i < count; i++) {
+		placed_value.write[i] = false;
+	}
+	for (int s = 0; s < count; s++) {
+		if (func.nodes[s].kind == GraphScriptNode::KIND_VALUE) {
+			continue;
+		}
+		// Depth first, so that a value is followed by the values that feed it.
+		Vector<Pair<int, int>> stack; // (node, depth)
+		for (int k = data_in[s].size() - 1; k >= 0; k--) {
+			stack.push_back(Pair<int, int>(data_in[s][k].second, 1));
+		}
+		while (!stack.is_empty()) {
+			const Pair<int, int> item = stack[stack.size() - 1];
+			stack.resize(stack.size() - 1);
+			if (placed_value[item.first]) {
+				continue;
+			}
+			placed_value.write[item.first] = true;
+			LayoutValue v;
+			v.node = item.first;
+			v.depth = item.second;
+			values_of.write[s].push_back(v);
+			for (int k = data_in[item.first].size() - 1; k >= 0; k--) {
+				stack.push_back(Pair<int, int>(data_in[item.first][k].second, item.second + 1));
+			}
+		}
+	}
+	// Value nodes nothing uses (should not happen): give each a statement-less place at the end.
+	Vector<int> loose;
+	for (int i = 0; i < count; i++) {
+		if (func.nodes[i].kind == GraphScriptNode::KIND_VALUE && !placed_value[i]) {
+			loose.push_back(i);
+		}
+	}
+
+	// Sizes of the columns and of the value regions left of each statement.
 	int max_column = 0;
 	for (int i = 0; i < count; i++) {
 		max_column = MAX(max_column, column[i]);
 	}
+	const int columns = max_column + 1;
+	const float value_gap = 28.0f;
+	const float column_gap = 44.0f;
+	const float row_gap = 28.0f;
+	const float lane_gap = 56.0f;
 
-	const float column_width = 280.0f;
-	const float row_gap = 24.0f;
-	Vector<float> y;
-	y.resize(count);
-	for (int c = 0; c <= max_column; c++) {
-		float cursor = 0.0f;
-		for (int i = 0; i < count; i++) {
-			if (column[i] != c) {
-				continue;
+	Vector<float> statement_width;
+	statement_width.resize(columns);
+	Vector<Vector<float>> value_width; // [column][depth]
+	value_width.resize(columns);
+	for (int c = 0; c < columns; c++) {
+		statement_width.write[c] = 0.0f;
+	}
+	for (int s = 0; s < count; s++) {
+		if (func.nodes[s].kind == GraphScriptNode::KIND_VALUE || column[s] < 0) {
+			continue;
+		}
+		const int c = column[s];
+		statement_width.write[c] = MAX(statement_width[c], estimate_node_width(func.nodes[s]));
+		for (const LayoutValue &v : values_of[s]) {
+			Vector<float> &vw = value_width.write[c];
+			while (vw.size() <= v.depth) {
+				vw.push_back(0.0f);
 			}
-			GraphScriptNode &node = r_function.nodes.write[i];
-			// Prefer the height of the nodes this one gets its input from.
-			float wanted = cursor;
-			float sum = 0.0f;
-			int preds = 0;
-			for (const GraphScriptEdge &e : r_function.edges) {
-				if (e.to_node == i && column[e.from_node] < c) {
-					sum += y[e.from_node];
-					preds++;
+			vw.write[v.depth] = MAX(vw[v.depth], estimate_node_width(func.nodes[v.node]));
+		}
+	}
+	Vector<float> column_x;
+	column_x.resize(columns);
+	float cursor_x = 0.0f;
+	for (int c = 0; c < columns; c++) {
+		column_x.write[c] = cursor_x;
+		float slot = statement_width[c];
+		for (int d = 1; d < value_width[c].size(); d++) {
+			slot += value_width[c][d] + value_gap;
+		}
+		cursor_x += slot + column_gap;
+	}
+
+	// Heights of the lanes: the flow row, then the values below it.
+	Vector<float> flow_height;
+	flow_height.resize(lane_count);
+	Vector<float> stack_height;
+	stack_height.resize(lane_count);
+	for (int l = 0; l < lane_count; l++) {
+		flow_height.write[l] = 0.0f;
+		stack_height.write[l] = 0.0f;
+	}
+	for (int s = 0; s < count; s++) {
+		if (func.nodes[s].kind == GraphScriptNode::KIND_VALUE || lane[s] < 0) {
+			continue;
+		}
+		const int l = lane[s];
+		flow_height.write[l] = MAX(flow_height[l], estimate_node_height(func.nodes[s]));
+
+		// Stack the values of this statement: one cursor per depth, a value never starts
+		// above the value it feeds.
+		Vector<float> cursor;
+		Vector<float> parent_y;
+		float stack_total = 0.0f;
+		Vector<LayoutValue> &vals = values_of.write[s];
+		// Parent of each value in the list: the nearest earlier entry with a smaller depth.
+		for (int k = 0; k < vals.size(); k++) {
+			float wanted = 0.0f;
+			for (int j = k - 1; j >= 0; j--) {
+				if (vals[j].depth == vals[k].depth - 1) {
+					wanted = vals[j].y;
+					break;
 				}
 			}
-			if (preds > 0) {
-				wanted = MAX(cursor, sum / preds);
+			while (cursor.size() <= vals[k].depth) {
+				cursor.push_back(0.0f);
 			}
-			y.write[i] = wanted;
-			const int rows = MAX(node.inputs.size(), node.outputs.size());
-			int detail_lines = 0;
-			if (node.is_code_block) {
-				detail_lines = MIN(node.detail.split("\n").size(), 12);
-			}
-			const float height = 40.0f + rows * 26.0f + detail_lines * 18.0f;
-			node.position = Vector2(c * column_width, wanted);
-			cursor = wanted + height + row_gap;
+			vals.write[k].y = MAX(cursor[vals[k].depth], wanted);
+			const float h = estimate_node_height(func.nodes[vals[k].node]);
+			cursor.write[vals[k].depth] = vals[k].y + h + row_gap;
+			stack_total = MAX(stack_total, vals[k].y + h);
 		}
+		stack_height.write[l] = MAX(stack_height[l], stack_total);
+	}
+	Vector<float> lane_y;
+	lane_y.resize(lane_count);
+	float cursor_y = 0.0f;
+	for (int l = 0; l < lane_count; l++) {
+		lane_y.write[l] = cursor_y;
+		cursor_y += flow_height[l] + (stack_height[l] > 0.0f ? row_gap + stack_height[l] : 0.0f) + lane_gap;
+	}
+
+	// Final positions.
+	for (int s = 0; s < count; s++) {
+		if (func.nodes[s].kind == GraphScriptNode::KIND_VALUE || column[s] < 0) {
+			continue;
+		}
+		const int c = column[s];
+		const int l = lane[s];
+		float x_statement = column_x[c];
+		for (int d = 1; d < value_width[c].size(); d++) {
+			x_statement += value_width[c][d] + value_gap;
+		}
+		r_function.nodes.write[s].position = Vector2(x_statement, lane_y[l]);
+
+		const float values_top = lane_y[l] + flow_height[l] + row_gap;
+		for (const LayoutValue &v : values_of[s]) {
+			// Depth 1 sits right next to the statement, deeper values further left.
+			float x = x_statement;
+			for (int d = 1; d <= v.depth; d++) {
+				x -= value_width[c][d] + value_gap;
+			}
+			r_function.nodes.write[v.node].position = Vector2(x, values_top + v.y);
+		}
+	}
+	float loose_y = cursor_y;
+	for (int i : loose) {
+		r_function.nodes.write[i].position = Vector2(0.0f, loose_y);
+		loose_y += estimate_node_height(func.nodes[i]) + row_gap;
 	}
 }

@@ -36,6 +36,7 @@
 #include "scene/gui/box_container.h"
 
 class Button;
+class CheckBox;
 class ConfirmationDialog;
 class GraphScriptAddDialog;
 class GraphEdit;
@@ -72,6 +73,8 @@ class GraphScriptView : public VBoxContainer {
 	Label *path_label = nullptr;
 	OptionButton *function_picker = nullptr;
 	Button *reload_button = nullptr;
+	Button *fit_button = nullptr;
+	bool fit_pending = false;
 	Button *code_button = nullptr;
 	ItemList *member_list = nullptr;
 	GraphEdit *graph = nullptr;
@@ -81,17 +84,20 @@ class GraphScriptView : public VBoxContainer {
 	Button *undo_button = nullptr;
 	Button *redo_button = nullptr;
 	Button *add_button = nullptr;
+	CheckBox *fold_check = nullptr;
 	GraphScriptAddDialog *add_dialog = nullptr;
 	ConfirmationDialog *code_dialog = nullptr;
 	TextEdit *code_edit = nullptr;
 	Timer *refresh_timer = nullptr;
 
 	static Color _port_color(const String &p_type, bool p_exec);
+	static Color _header_color(const GraphScriptNode &p_node);
 
 	void _reload();
 	void _fill_functions();
 	void _function_selected(int p_index);
 	void _build_graph(int p_function);
+	void _fit_graph(bool p_readable);
 	void _clear_graph();
 	void _node_selected(Node *p_node);
 	void _node_deselected(Node *p_node);
@@ -115,6 +121,8 @@ class GraphScriptView : public VBoxContainer {
 	void _disconnection_request(const StringName &p_from, int p_from_port, const StringName &p_to, int p_to_port);
 	void _delete_nodes_request(const Array &p_nodes);
 	void _delete_selected();
+	void _inline_edited(const String &p_text, int p_node, int p_port);
+	void _fold_toggled(bool p_pressed);
 	void _edit_code();
 	void _code_dialog_confirmed();
 	void _add_pressed();

@@ -45,16 +45,20 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/graph_edit.h"
 #include "scene/gui/graph_node.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/text_edit.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
+#include "scene/resources/style_box_flat.h"
 
 namespace {
 constexpr int PORT_TYPE_EXEC = 0;
@@ -80,10 +84,35 @@ Color GraphScriptView::_port_color(const String &p_type, bool p_exec) {
 	if (p_type.begins_with("Vector") || p_type == "Color" || p_type == "Transform2D" || p_type == "Transform3D") {
 		return Color(0.8, 0.6, 0.95);
 	}
+	if (p_type == "Array" || p_type == "Dictionary" || p_type.begins_with("Packed")) {
+		return Color(0.95, 0.65, 0.4);
+	}
 	if (p_type.is_empty()) {
-		return Color(0.75, 0.75, 0.75);
+		return Color(0.72, 0.74, 0.78);
 	}
 	return Color(0.55, 0.7, 0.95);
+}
+
+// The colour of a node's header says what kind of node it is: an event (the function
+// itself), program flow, a variable, a call, a plain value, or code without a node.
+Color GraphScriptView::_header_color(const GraphScriptNode &p_node) {
+	if (p_node.is_code_block) {
+		return Color(0.52, 0.42, 0.18);
+	}
+	if (p_node.kind == GraphScriptNode::KIND_ENTRY) {
+		return Color(0.80, 0.60, 0.16);
+	}
+	const String &c = p_node.category;
+	if (c == "Flow") {
+		return Color(0.55, 0.32, 0.72);
+	}
+	if (c == "Call") {
+		return Color(0.20, 0.58, 0.40);
+	}
+	if (c == "Variable" || (c == "Property" && p_node.kind == GraphScriptNode::KIND_STATEMENT)) {
+		return Color(0.22, 0.50, 0.80);
+	}
+	return Color(0.34, 0.37, 0.43);
 }
 
 void GraphScriptView::_clear_graph() {
@@ -92,7 +121,9 @@ void GraphScriptView::_clear_graph() {
 		GraphElement *element = Object::cast_to<GraphElement>(graph->get_child(i));
 		if (element) {
 			graph->remove_child(element);
-			memdelete(element);
+			// Not deleted right away: an edit made in a text field of the node rebuilds the graph
+			// while that field is still handling its own signal.
+			element->queue_free();
 		}
 	}
 	selected_line = -1;
@@ -102,15 +133,20 @@ void GraphScriptView::_clear_graph() {
 }
 
 void GraphScriptView::_build_graph(int p_function) {
+	// Keep the view where it is when the graph is only refreshed after an edit.
+	const Vector2 previous_scroll = graph->get_scroll_offset();
+	const float previous_zoom = graph->get_zoom();
 	_clear_graph();
 	if (p_function < 0 || p_function >= result.functions.size()) {
 		return;
 	}
 	const GraphScriptFunction &func = result.functions[p_function];
-	const Vector2 margin = Vector2(40, 40) * EDSCALE;
+	const Vector2 margin = Vector2(40, 64) * EDSCALE;
 
 	Ref<Font> code_font = get_theme_font(SNAME("source"), EditorStringName(EditorFonts));
 	const int code_font_size = get_theme_font_size(SNAME("source_size"), EditorStringName(EditorFonts));
+	Ref<StyleBoxFlat> title_base = graph->get_theme_stylebox(SNAME("titlebar"), SNAME("GraphNode"));
+	Ref<StyleBoxFlat> title_selected_base = graph->get_theme_stylebox(SNAME("titlebar_selected"), SNAME("GraphNode"));
 
 	for (const GraphScriptNode &node : func.nodes) {
 		GraphNode *gn = memnew(GraphNode);
@@ -123,10 +159,48 @@ void GraphScriptView::_build_graph(int p_function) {
 		gn->set_position_offset(node.position * EDSCALE + margin);
 		graph->add_child(gn);
 
+		const Color header = _header_color(node);
+		if (title_base.is_valid()) {
+			Ref<StyleBoxFlat> sb = title_base->duplicate();
+			sb->set_bg_color(header);
+			gn->add_theme_style_override(SNAME("titlebar"), sb);
+		}
+		if (title_selected_base.is_valid()) {
+			Ref<StyleBoxFlat> sb = title_selected_base->duplicate();
+			sb->set_bg_color(header.lightened(0.25));
+			gn->add_theme_style_override(SNAME("titlebar_selected"), sb);
+		}
+
 		const int rows = MAX(node.inputs.size(), node.outputs.size());
 		for (int r = 0; r < rows; r++) {
 			HBoxContainer *row = memnew(HBoxContainer);
-			Label *left = memnew(Label);
+			Control *left = nullptr;
+			const bool has_in = r < node.inputs.size();
+			const bool has_out = r < node.outputs.size();
+			if (has_in && !node.inputs[r].inline_text.is_empty()) {
+				// A simple value folded into this node: shown as text that can be edited.
+				HBoxContainer *box = memnew(HBoxContainer);
+				Label *name = memnew(Label);
+				name->set_text(node.inputs[r].name);
+				box->add_child(name);
+				LineEdit *field = memnew(LineEdit);
+				field->set_text(node.inputs[r].inline_text);
+				field->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+				field->set_custom_minimum_size(Size2(90, 0) * EDSCALE);
+				field->set_expand_to_text_length_enabled(true);
+				field->set_tooltip_text(TTR("A simple value, folded into this node. Edit it and press Enter to change the script. Switch off \"Fold simple values\" to see it as nodes."));
+				if (code_font.is_valid()) {
+					field->add_theme_font_override(SceneStringName(font), code_font);
+					field->add_theme_font_size_override(SceneStringName(font_size), code_font_size);
+				}
+				field->connect("text_submitted", callable_mp(this, &GraphScriptView::_inline_edited).bind(node.id, r));
+				box->add_child(field);
+				left = box;
+			} else {
+				Label *label = memnew(Label);
+				label->set_text(has_in && !node.inputs[r].exec ? node.inputs[r].name : String());
+				left = label;
+			}
 			left->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 			Label *right = memnew(Label);
 			right->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
@@ -134,8 +208,6 @@ void GraphScriptView::_build_graph(int p_function) {
 			row->add_child(right);
 			gn->add_child(row);
 
-			const bool has_in = r < node.inputs.size();
-			const bool has_out = r < node.outputs.size();
 			bool in_exec = false;
 			bool out_exec = false;
 			String in_type;
@@ -143,7 +215,18 @@ void GraphScriptView::_build_graph(int p_function) {
 			if (has_in) {
 				in_exec = node.inputs[r].exec;
 				in_type = node.inputs[r].type;
-				left->set_text(node.inputs[r].exec ? String() : node.inputs[r].name);
+				if (in_type.is_empty() && !in_exec) {
+					// The wire takes the colour of what feeds it.
+					for (const GraphScriptEdge &e : func.edges) {
+						if (e.to_node == node.id && e.to_port == r && !e.exec) {
+							const int from = func.find_node(e.from_node);
+							if (from >= 0 && e.from_port < func.nodes[from].outputs.size()) {
+								in_type = func.nodes[from].outputs[e.from_port].type;
+							}
+							break;
+						}
+					}
+				}
 			}
 			if (has_out) {
 				out_exec = node.outputs[r].exec;
@@ -168,6 +251,79 @@ void GraphScriptView::_build_graph(int p_function) {
 	for (const GraphScriptEdge &e : func.edges) {
 		graph->connect_node("n" + itos(e.from_node), e.from_port, "n" + itos(e.to_node), e.to_port);
 	}
+	if (fit_pending) {
+		// Sizes of the nodes are known after the next frame.
+		get_tree()->create_timer(0.1)->connect("timeout", callable_mp(this, &GraphScriptView::_fit_graph).bind(true));
+	} else {
+		graph->set_zoom(previous_zoom);
+		graph->set_scroll_offset(previous_scroll);
+	}
+}
+
+// Zoom and scroll so that the function is in view. When p_readable is set the text never
+// gets smaller than what can be read; a long function then starts at its entry node and
+// is scrolled sideways. The Fit button fits the whole function, however small.
+void GraphScriptView::_fit_graph(bool p_readable) {
+	fit_pending = false;
+	Rect2 bounds;
+	bool first = true;
+	for (int i = 0; i < graph->get_child_count(); i++) {
+		GraphElement *element = Object::cast_to<GraphElement>(graph->get_child(i));
+		if (!element) {
+			continue;
+		}
+		const Rect2 r(element->get_position_offset(), element->get_size());
+		bounds = first ? r : bounds.merge(r);
+		first = false;
+	}
+	const Vector2 view = graph->get_size();
+	if (first || view.x < 50 || view.y < 50) {
+		return;
+	}
+	const Vector2 pad = Vector2(24, 56) * EDSCALE;
+	float zoom = MIN((view.x - 2 * pad.x) / MAX(bounds.size.x, 1.0f), (view.y - 2 * pad.y) / MAX(bounds.size.y, 1.0f));
+	zoom = CLAMP(zoom, p_readable ? 0.55f : 0.2f, 1.0f);
+	graph->set_zoom(zoom);
+	graph->set_scroll_offset(bounds.position * zoom - pad);
+}
+
+void GraphScriptView::_inline_edited(const String &p_text, int p_node, int p_port) {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	const int index = func->find_node(p_node);
+	if (index < 0 || p_port < 0 || p_port >= func->nodes[index].inputs.size()) {
+		return;
+	}
+	const GraphScriptPort &port = func->nodes[index].inputs[p_port];
+	const String text = p_text.strip_edges();
+	if (text == port.inline_text) {
+		return;
+	}
+	if (text.is_empty() || text.contains("\n")) {
+		_reload();
+		_fail(TTR("A value cannot be empty. Use Edit Code on the node to remove it."));
+		return;
+	}
+	String current;
+	if (!_prepare_edit(current)) {
+		return;
+	}
+	func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	if (!GraphScriptEdit::plan_replace(current, func->nodes[func->find_node(p_node)].inputs[p_port].range, text, change, error) || !GraphScriptEdit::check_change(current, change, new_source, error)) {
+		// Show the old text in the field again, then say why.
+		_reload();
+		_fail(error);
+		return;
+	}
+	_apply_change(change, new_source);
 }
 
 void GraphScriptView::_fill_functions() {
@@ -179,12 +335,23 @@ void GraphScriptView::_fill_functions() {
 
 	member_list->clear();
 	for (const GraphScriptMember &m : result.members) {
-		member_list->add_item(m.kind + " " + m.name);
-		member_list->set_item_tooltip(-1, m.text);
+		String icon = "MemberProperty";
+		if (m.kind == "constant") {
+			icon = "MemberConstant";
+		} else if (m.kind == "signal") {
+			icon = "MemberSignal";
+		} else if (m.kind == "enum" || m.kind == "enum_value") {
+			icon = "Enum";
+		} else if (m.kind == "class") {
+			icon = "Object";
+		}
+		member_list->add_item(m.name, get_editor_theme_icon(icon));
+		member_list->set_item_tooltip(-1, m.kind + ": " + m.text);
 	}
 }
 
 void GraphScriptView::_function_selected(int p_index) {
+	fit_pending = true;
 	_build_graph(p_index);
 }
 
@@ -244,6 +411,10 @@ void GraphScriptView::_member_activated(int p_index) {
 	if (p_index >= 0 && p_index < result.members.size()) {
 		_goto_line(result.members[p_index].range.start_line, result.members[p_index].range.start_column);
 	}
+}
+
+void GraphScriptView::_fold_toggled(bool p_pressed) {
+	_reload();
 }
 
 void GraphScriptView::_show_in_code() {
@@ -617,7 +788,7 @@ void GraphScriptView::_reload() {
 
 	source_text = source;
 	source_lines = source.split("\n", true);
-	GraphScriptReader::read(source, script_path, result);
+	GraphScriptReader::read(source, script_path, result, fold_check->is_pressed());
 	path_label->set_text(script_path);
 	_fill_functions();
 
@@ -645,6 +816,7 @@ void GraphScriptView::_reload() {
 
 void GraphScriptView::show_script(const String &p_path) {
 	script_path = p_path;
+	fit_pending = true;
 	_reload();
 }
 
@@ -670,7 +842,7 @@ void GraphScriptView::_notification(int p_what) {
 
 GraphScriptView::GraphScriptView() {
 	set_name("VisualScriptView");
-	set_custom_minimum_size(Size2(0, 260) * EDSCALE);
+	set_custom_minimum_size(Size2(0, 200) * EDSCALE);
 
 	HBoxContainer *toolbar = memnew(HBoxContainer);
 	add_child(toolbar);
@@ -691,12 +863,25 @@ GraphScriptView::GraphScriptView() {
 	reload_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_reload));
 	toolbar->add_child(reload_button);
 
+	fit_button = memnew(Button);
+	fit_button->set_text(TTR("Fit"));
+	fit_button->set_tooltip_text(TTR("Zoom so that the whole function is visible"));
+	fit_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_fit_graph).bind(false));
+	toolbar->add_child(fit_button);
+
 	code_button = memnew(Button);
 	code_button->set_text(TTR("Show in Code"));
 	code_button->set_tooltip_text(TTR("Open the script editor at the selected node's line"));
 	code_button->set_disabled(true);
 	code_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_show_in_code));
 	toolbar->add_child(code_button);
+
+	fold_check = memnew(CheckBox);
+	fold_check->set_text(TTR("Fold simple values"));
+	fold_check->set_tooltip_text(TTR("Show simple values (numbers, text, members, a.b.c) as text inside the node that uses them instead of as separate nodes."));
+	fold_check->set_pressed_no_signal(true);
+	fold_check->connect(SceneStringName(toggled), callable_mp(this, &GraphScriptView::_fold_toggled));
+	toolbar->add_child(fold_check);
 
 	toolbar->add_child(memnew(VSeparator));
 
@@ -740,7 +925,8 @@ GraphScriptView::GraphScriptView() {
 	add_child(split);
 
 	member_list = memnew(ItemList);
-	member_list->set_custom_minimum_size(Size2(160, 0) * EDSCALE);
+	member_list->set_custom_minimum_size(Size2(260, 0) * EDSCALE);
+	member_list->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	member_list->set_tooltip_text(TTR("Variables, signals, constants, enums and inner classes. Double-click to jump to the declaration."));
 	member_list->connect("item_activated", callable_mp(this, &GraphScriptView::_member_activated));
 	split->add_child(member_list);

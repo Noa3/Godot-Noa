@@ -65,6 +65,8 @@ public:
 
 	// Splits "4.1.2" into up to three numbers, missing parts are set to p_missing.
 	static void parse_version(const String &p_version, int r_parts[3], int p_missing);
+	// New Godot 4 name of a class that was renamed since Godot 3, or an empty string.
+	static String get_renamed_class_hint(const String &p_class);
 	// Returns -1, 0 or 1 like a three-way comparison of two versions.
 	static int compare_version(const int p_a[3], const int p_b[3]);
 

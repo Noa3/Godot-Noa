@@ -19,10 +19,12 @@ class PrefabBreadcrumb : public HBoxContainer {
 
 	Button *back_button = nullptr;
 	HBoxContainer *path_box = nullptr;
+	Button *overrides_button = nullptr;
 
 	void _update();
 	void _open(const String &p_path);
 	void _back_pressed();
+	void _overrides_pressed();
 	Vector<String> _get_chain() const; // From the outermost origin to the current scene.
 
 protected:

@@ -6,5 +6,6 @@
 - **Logo:** goldener, eckiger Katzenkopf mit der Schrift `GODOT-NOA`. Quellen: `misc/logo/*.svg`.
   Editor-Icons: `editor/icons/{Godot,GodotFile,GodotMonochrome,Logo,TitleBarLogo}.svg`.
   Weitere Stellen: `main/splash.png`, `main/app_icon.png`, `platform/windows/godot*.ico`.
-- **Noch nicht ersetzt:** macOS-`.icns`, Linux-Desktop-Icons und die iOS/Android-Splash-Bilder zeigen noch den Godot-Kopf.
+- **Weitere Plattformen:** Android (`mipmap`-Icons, Splash), macOS/iOS (`.icns`, `GodotLG.icon`, Splash), Dokument-Icons (`misc/dist/document_icons`), Web-Logo (`misc/dist/html`), Standard-Projekt-Icon. Linux nutzt `misc/logo/icon.svg` und `main/app_icon.png`.
+- **Bewusst unverändert:** Icons wie `EmbedFloating.svg`, die das alte Godot-Blau als Farbe nutzen (kein Logo).
 - **Lizenz:** siehe `misc/logo/LICENSE.txt` (CC BY 4.0 für den übernommenen Tagline-Umriss, Inter-Schrift unter OFL).

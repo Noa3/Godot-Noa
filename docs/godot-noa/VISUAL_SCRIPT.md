@@ -1,0 +1,86 @@
+# Visuelle Programmierung in Godot-Noa
+
+**Die `.gd`-Datei bleibt die Quelle. Der Graph ist eine zweite Ansicht auf dieselbe Datei.**
+Im FileSystem-Dock (und im Reiter des Skript-Editors) gibt es per Rechtsklick auf ein Skript den Eintrag **Open as Visual Graph**. Wer lieber Text schreibt, öffnet das Skript wie bisher im Code-Editor. Beide Ansichten zeigen dasselbe Skript.
+
+## Stand
+
+| Stufe | Inhalt | Stand |
+|---|---|---|
+| 1 | Skript als Graph lesen (nur ansehen), automatische Anordnung, Code-Blöcke, Sprung zur Zeile | **dieses PR** |
+| 2 | Im Graph bearbeiten: Knoten verschieben, verbinden, neu anlegen. Geschrieben wird nur der geänderte Bereich der `.gd`-Datei | geplant |
+| 3 | Debugging: Haltepunkt und aktuelle Zeile im Graph hervorheben | geplant |
+| 4 | Zustandsgraph (State Machine) und Ereignis-Knoten wie bei Unity Visual Scripting | offen |
+
+## Warum diese Richtung
+
+Drei Wege wurden verglichen.
+
+| | A: Godot-3-VisualScript zurückholen | B: bestehende Erweiterung nutzen | C: Graph als Ansicht auf die `.gd` (gewählt) |
+|---|---|---|---|
+| Quelle | eigene `.vs`-Ressource | eigene Datei der Erweiterung | die `.gd`-Datei |
+| Laufzeit | eigene Skriptsprache, langsam, nicht typisiert | Orchestrator: eigene Skriptsprache; Hengo: erzeugt `.gd`, aber nur in eine Richtung | die normale GDScript-VM |
+| Eigene Knoten | alter Mechanismus | je nach Erweiterung | jede eigene Funktion ist ein Knoten |
+| Debugging | alter Debugger | je nach Erweiterung | Haltepunkte der `.gd`, Zeile → Knoten |
+| Git | Ressourcen mit Positionen im Text | je nach Erweiterung | die `.gd`, Lage getrennt |
+| Im Spiel | Laufzeit nötig | Laufzeit oder erzeugte Dateien | nichts (nur Editor) |
+| Natives Übersetzen | nicht möglich | nur bei Hengo | wie jedes GDScript |
+
+- **A** wurde in Godot 4.0 entfernt, weil kaum jemand es nutzte (laut Umfrage 0,5 %), es keine Spielbausteine mitbrachte und der Code an der alten Skript-API hing. Eine Wiederbelebung bringt eine zweite Skriptsprache mit, die jedes Godot-Update mitgezogen werden müsste.
+- **B** gibt es schon: [Orchestrator](https://github.com/Vahera/godot-orchestrator) (Apache-2.0, GDExtension, aktiv, Godot 4.6 bis 4.8), [Hengo](https://github.com/Henrique-Henrique/Hengo) (MIT, Beta, erzeugt `.gd`) und [FlowKit](https://github.com/LexianDEV/FlowKit) (MIT, Event-Sheets). Sie sind als Erweiterung gut. Für den Fork passt keine, weil sie eine eigene Quelle neben dem Skript haben: wer im Graph baut, kann den Text nicht mehr frei bearbeiten, und umgekehrt.
+- **C** vermeidet das. Es gibt nur eine Quelle, also kein Auseinanderlaufen, kein "Generated, do not edit" und keine zweite Sprache.
+
+Nutzer, die Orchestrator oder Hengo mögen, können sie weiter als Erweiterung installieren. Der Fork hängt von keiner ab.
+
+## So wird Code zu Knoten
+
+Der Leser nutzt den **GDScript-Parser der Engine** (`GDScriptParser`). Dadurch versteht er genau die Sprache, die auch läuft, inklusive Godot-Updates.
+
+| Code | Knoten |
+|---|---|
+| `func name(a: int)` | Einstiegsknoten mit Ausgängen für die Parameter |
+| `print("x")` als Zeile | Aufruf-Knoten mit Ausführungs-Ein/Ausgang |
+| `a + b`, `not x`, `x if c else y`, `as T`, `is T` | Wert-Knoten ohne Ausführungsanschluss |
+| `obj.prop`, `a[i]`, `$Pfad`, `preload(...)`, Zahlen, Texte | Wert-Knoten |
+| `var x := ...`, `const`, `x = ...`, `x += ...`, `obj.prop = ...` | Variablen-/Eigenschafts-Knoten |
+| `if`, `for`, `while`, `return`, `break`, `continue`, `pass`, `assert`, `await` | Ablauf-Knoten (`if` hat True, False, Next) |
+| `match`, Lambdas, lange Arrays/Dictionaries | **Code-Block** mit dem Originaltext |
+
+**Nichts geht verloren.** Was der Leser (noch) nicht zerlegt, erscheint als Code-Block mit dem unveränderten Text. Weißer Anschluss = Ablauf, farbiger = Wert. Ein lokaler Name wie `x` ist direkt mit dem Knoten verbunden, der ihn anlegt.
+
+## Regeln für das Schreiben (Stufe 2)
+
+Jeder Knoten kennt den Bereich im Text (Zeile und Spalte von bis), aus dem er gelesen wurde.
+
+1. **Nur der geänderte Bereich wird ersetzt.** Wird ein Knoten geändert, wird nur sein Textbereich neu geschrieben. Der Rest der Datei bleibt Byte für Byte gleich, auch Kommentare, Leerzeilen und Einrückung.
+2. **Neue Knoten** werden als neue Zeilen an der passenden Stelle eingefügt, mit der Einrückung der Umgebung. Neue Variablen und Parameter bekommen Typen (`var x: int = ...`), damit der Code typisiert bleibt und vom nativen Export (Thread "Skripte beim Export zu nativem Code") genutzt werden kann.
+3. **Gelöscht** wird nur der Bereich des Knotens. Ein Kommentar in der Zeile davor oder dahinter bleibt.
+4. **Code-Blöcke** sind selbst Knoten: Ihr Text ist bearbeitbar und wird 1:1 zurückgeschrieben.
+5. **Änderungen von außen** (Text im Code-Editor, Git-Merge) werden erkannt, indem die Datei neu gelesen wird. Der Graph baut sich aus der Datei neu auf. Es gibt keinen Zwischenstand, der veralten kann.
+
+## Wohin mit den Positionen
+
+Positionen gehören nicht in den Code. Vorschlag für Stufe 2: eine kleine Textdatei **neben dem Skript** (`player.gd.layout`), eine sortierte Zeile pro Knoten. Der Schlüssel ist die Stelle im Code (`_ready/2/1` = Funktion, 3. Anweisung, 2. Teil), nicht eine Zufallszahl. So gibt es bei Git-Merges kaum Konflikte, die Datei darf auch fehlen, und für Knoten ohne Eintrag gilt die **automatische Anordnung** (ist schon in Stufe 1 drin: Ablauf läuft links nach rechts, Werte sitzen links neben dem Knoten, der sie braucht).
+
+## Eigene Knoten für Nutzer
+
+- **Jede eigene Funktion ist automatisch ein Knoten.** Anschlüsse und Typen stammen aus der Signatur, die Beschreibung aus dem `##`-Kommentar. Es gibt nichts zu registrieren. Wer einen eigenen Baustein will, schreibt eine typisierte Funktion (zum Beispiel `static func heal(target: Node, amount: int) -> void` in einem Skript mit `class_name`).
+- **Engine-Funktionen** kommen aus der Klassen-Datenbank der Engine (Methoden, Eigenschaften, Signale), also immer passend zur Godot-Version.
+- **Vorlagen** (mehrere Knoten, die zusammen gehören) können später als `.gd`-Schnipsel im Projekt liegen.
+
+## Vergleich mit Unity Visual Scripting
+
+Aus der öffentlichen Dokumentation übernehmen wir den Arbeitsablauf, nicht den Code: Script Graph mit Ablauf- und Wertanschlüssen, Knoten nach Kategorien, eigene Bausteine als normale Funktionen. Unity speichert den Graphen als eigenes Asset. Hier ist es das Skript selbst, deshalb gibt es auch keinen "Graph oder Text"-Streit.
+
+## Was nicht im Spiel landet
+
+Das Modul `modules/graph_script` ist **nur im Editor** (`env.editor_build`). Export-Templates und fertige Spiele enthalten davon nichts, und es gibt keine Laufzeitteile. Was läuft, ist das normale GDScript.
+
+## Grenzen von Stufe 1
+
+- Nur ansehen, nichts wird geschrieben.
+- Noch nicht auf Noas PC ausprobiert. Der Parser-Teil hat Tests (`tests/test_graph_script.h`).
+- Typen der Anschlüsse stammen nur aus dem, was im Code steht (`: int`, `as T`), nicht aus der Typanalyse des Compilers.
+- Port-Namen von Aufrufen sind `arg0`, `arg1`, ... Die echten Parameternamen kommen mit der Klassen-Datenbank.
+- Die Ansicht lädt die Datei beim Öffnen und über **Reload** neu. Sie folgt dem Code-Editor noch nicht live.
+- `match`, Lambdas und innere Funktionen von Lambdas erscheinen als Code-Block.

@@ -29,6 +29,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Input System (Actions, Maps, Rebinding) | InputMap | ✅ | – | Doku-Mapping |
 | Physics (Rigidbody, Collider, Layer-Matrix) | CharacterBody/RigidBody/Area, Layer-Bitmasken | 🟡 | B | Layer-Collision-Matrix im Editor |
 | Particle System (Module-Inspector) | GPUParticles/CPUParticles | ✅ | – | |
+| Post-Processing (Volume, Profile, Overrides) | `Environment` + `CompositorEffect` per Skript, kein Volume-System | ❌ | B | **Stufe 1 erledigt**: Modul `post_process` (Volume, Profile, Vignette, Farbsaum, Filmkorn), siehe `POSTPROCESSING.md`. Offen: eigene Effekte im visuellen Editor (Stufe 2), Partikel-Graph (Stufe 3) |
 | Terrain | nur Community | ❌ | B | später |
 | ProBuilder / Grayboxing | CSG-Nodes | 🟡 | C | |
 | Package Manager | Asset Library, keine Versionsabhängigkeiten | ❌ | B | Manifest-Format + Fenster |

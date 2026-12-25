@@ -170,6 +170,8 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 	bool using_upscaling = scale_type != SCALE_3D_NONE;
 
 	// Motion vectors are produced by the path tracer (rt_velocity_image)
+	bool dlss_rr_in_use = false;
+	bool use_builtin_denoiser = false;
 	bool motion_vectors_required = using_debug_mvs || ce_needs_motion_vectors || using_taa || using_upscaling;
 
 	p_render_data->scene_data->calculate_motion_vectors = motion_vectors_required;
@@ -262,9 +264,16 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 		rt_flags = SceneShaderRaytracing::compute_rt_flags(rt_environment, fog_enabled, volumetric_fog_enabled);
 
 		const bool dlss_rr_enabled = (rt_flags & SceneShaderRaytracing::RT_FLAG_DLSS_RR_ENABLED) != 0;
+		const RSE::PathtracingDenoiser denoiser = SceneShaderRaytracing::get_effective_denoiser(rt_environment);
+		// DLSS Ray Reconstruction only runs under DLSS upscaling; the built-in denoiser takes over everywhere else.
+		dlss_rr_in_use = dlss_rr_enabled && denoiser == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION && scale_type == SCALE_3D_DLSS;
+		use_builtin_denoiser = dlss_rr_enabled && !dlss_rr_in_use;
+		if (!use_builtin_denoiser) {
+			raytracing->free_denoiser_buffers(rb.ptr());
+		}
 		if (dlss_rr_enabled) {
 			raytracing->dlss_rr_ensure_buffers(rb.ptr());
-			using_depth_reconstruct = true;
+			using_depth_reconstruct = dlss_rr_in_use;
 		} else if (raytracing->dlss_rr_has_buffers(rb.ptr())) {
 			raytracing->dlss_rr_free_buffers(rb.ptr());
 		}
@@ -505,7 +514,13 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 			RD::get_singleton()->draw_command_end_label();
 		}
 
-		raytracing->copy_output_texture(p_render_data);
+		// DLSS Ray Reconstruction denoises inside the upscaler. Everywhere else the built-in denoiser cleans the
+		// image here, before the transparent pass and the tonemapper see it.
+		RID denoised;
+		if (use_builtin_denoiser) {
+			denoised = raytracing->denoise_output(p_render_data);
+		}
+		raytracing->copy_output_texture(p_render_data, denoised);
 	}
 
 	if (rt_state) {
@@ -622,7 +637,7 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 
 	if (using_upscaling || using_taa) {
 		DLSSRRGuideBuffers dlss_rr_guides;
-		if (raytracing && raytracing->dlss_rr_has_buffers(rb.ptr())) {
+		if (raytracing && dlss_rr_in_use && raytracing->dlss_rr_has_buffers(rb.ptr())) {
 			dlss_rr_guides.active = true;
 			dlss_rr_guides.diffuse_albedo = raytracing->dlss_rr_get_diffuse_albedo(rb.ptr());
 			dlss_rr_guides.specular_albedo = raytracing->dlss_rr_get_specular_albedo(rb.ptr());

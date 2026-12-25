@@ -7,6 +7,9 @@ def is_enabled():
 
 
 def can_build(env, platform):
+    # Uses EngineDebugger, which only exists with DEBUG_ENABLED.
+    if env["target"] == "template_release":
+        return False
     # Depending on websocket and mbedtls for networking
     env.module_add_dependencies("justamcp", ["websocket", "mbedtls"], True)
     env.module_add_dependencies("justamcp", ["httpserver"], False)

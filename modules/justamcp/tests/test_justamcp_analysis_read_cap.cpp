@@ -42,7 +42,10 @@
 #include "tests/test_macros.h"
 
 void test_justamcp_analysis_read_cap() {
-	const String path = "res://justamcp_oversize_analysis.gd";
+	// Use a private folder so the search never reaches max_results on unrelated files.
+	const String dir = "res://justamcp_readcap_test";
+	const String path = dir + "/justamcp_oversize_analysis.gd";
+	DirAccess::make_dir_recursive_absolute(ProjectSettings::get_singleton()->globalize_path(dir));
 	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
 	CHECK(f.is_valid());
 	const int oversize = JUSTAMCP_MAX_SYNC_READ_BYTES + 64;
@@ -69,13 +72,14 @@ void test_justamcp_analysis_read_cap() {
 	JustAMCPAnalysisTools tools;
 	Dictionary args;
 	args["query"] = "A";
-	args["path"] = "res://";
+	args["path"] = dir;
 	args["max_results"] = 50;
 	Dictionary result = tools.execute_tool("find_script_references", args);
 	const bool hit_limit = result.has("max_bytes") || String(result.get("error", "")).contains("read limit");
 	CHECK(hit_limit);
 
 	DirAccess::remove_absolute(ProjectSettings::get_singleton()->globalize_path(path));
+	DirAccess::remove_absolute(ProjectSettings::get_singleton()->globalize_path(dir));
 }
 
 #else

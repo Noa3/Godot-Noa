@@ -33,7 +33,9 @@
 #include "blazium_goap_goal.h"
 
 #include "core/config/engine.h"
+#ifdef DEBUG_ENABLED
 #include "core/debugger/engine_debugger.h"
+#endif
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/string_name.h"
@@ -358,6 +360,7 @@ void BlaziumGoapAgent::debug_select() {
 }
 
 void BlaziumGoapAgent::_send_debug(const String &p_msg_type, const Array &p_data) {
+#ifdef DEBUG_ENABLED
 	if (!debug_enabled || !EngineDebugger::get_singleton()->is_active()) {
 		return;
 	}
@@ -365,6 +368,7 @@ void BlaziumGoapAgent::_send_debug(const String &p_msg_type, const Array &p_data
 	msg.push_back(debug_id);
 	msg.append_array(p_data);
 	EngineDebugger::get_singleton()->send_message(debug_prefix + ":" + p_msg_type, msg);
+#endif
 }
 
 void BlaziumGoapAgent::_connect_debug_signals() {

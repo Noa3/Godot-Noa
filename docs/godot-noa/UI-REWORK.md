@@ -18,3 +18,6 @@ Menus: File, Edit, Assets, GameObject, Component, Services, Help, Window. Centre
 10. Settings windows: Project Settings and Preferences as Unity-like windows with category list; Build Profiles window.
 11. Project manager: Unity Hub style project list.
 12. Colours and logo: from the gold-theme PR.
+
+## Unity shortcut preset: commands without a Godot counterpart
+Source: Unity 6.5 default profile. Mapped in `editor/settings/unity_shortcut_preset.cpp`. Not available in Godot (no equivalent function yet): Create Empty Parent (Ctrl+Shift+G), Cycle Tool Modes (G), Toggle Pivot Position (Z), Vertex Snapping (V, Shift+V), Hide/Isolate (H, Shift+H), Picking toggle (L), Prefab mode (P), Lock View to Selected (Shift+F), Toggle 2D mode (2), Scene View render-mode keys (Alt+1 to Alt+6), Scene View mouse bindings (Alt+left orbit, Alt+right zoom; Godot uses its own navigation presets), Shortcut conflict dialog and shortcut profiles (planned).

@@ -9,12 +9,15 @@
 
 namespace UnityShortcutPreset {
 
-static void _set(const char *p_path, int32_t p_key) {
+static void _set(const char *p_path, int32_t p_key, int32_t p_key2 = 0) {
 	if (!EditorSettings::get_singleton()->has_shortcut(p_path)) {
 		return;
 	}
 	PackedInt32Array keys;
 	keys.push_back(p_key);
+	if (p_key2 != 0) {
+		keys.push_back(p_key2);
+	}
 	// "editor" is true for every editor build, so the override is always applied.
 	// Shortcuts customized by the user are left alone by this function.
 	ED_SHORTCUT_OVERRIDE_ARRAY(p_path, "editor", keys);
@@ -40,9 +43,13 @@ void apply() {
 	_set("editor/filter_files", C | S | A | (int32_t)Key::F);
 	_set("spatial_editor/toggle_camera_preview", A | (int32_t)Key::P);
 
-	// New GameObject: Ctrl+Shift+N.
-	_set("scene_tree/add_child_node", C | S | (int32_t)Key::N);
+	// New GameObject: Ctrl+Shift+N (Create Empty), Alt+Shift+N (Create Empty Child).
+	_set("scene_tree/add_child_node", C | S | (int32_t)Key::N, A | S | (int32_t)Key::N);
 	_set("editor/new_inherited_scene", C | S | A | (int32_t)Key::N);
+
+	// Pivot orientation: X toggles local/global in Unity.
+	_set("spatial_editor/local_coords", (int32_t)Key::X);
+	_set("canvas_item_editor/use_local_space", (int32_t)Key::X);
 
 	// Windows (Unity 6.5 default profile): Ctrl+1 Scene, 2 Game, 3 Inspector, 4 Hierarchy, 5 Project, 6 Animation,
 	// 7 Profiler, 8 Audio Mixer, Ctrl+Shift+C Console, Ctrl+U Undo History.

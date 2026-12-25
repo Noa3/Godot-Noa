@@ -8,6 +8,7 @@ extends Node3D
 #   --out=<file.png>  where to save the screenshot
 #   --frames=<n>      frames to wait before the screenshot (default 60)
 #   --time=<s>        advance animation time (ripples) by waiting this many seconds (default 0)
+#   --layer           give the rocks a SurfaceLayerMaterial overlay first (needs the surface_layers module)
 #   --fade            use transition_to over 0.2 s instead of setting values directly
 
 func _ready() -> void:
@@ -17,6 +18,7 @@ func _ready() -> void:
 	var out := "user://shot.png"
 	var frames := 60
 	var fade := false
+	var layer := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--wet="):
 			wet = float(a.substr(6))
@@ -30,6 +32,8 @@ func _ready() -> void:
 			frames = int(a.substr(9))
 		elif a == "--fade":
 			fade = true
+		elif a == "--layer":
+			layer = true
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -72,6 +76,11 @@ func _ready() -> void:
 		rock.mesh = sphere
 		rock.material_override = grass if i % 2 == 0 else stone
 		rock.position = Vector3(-4 + i * 2.2, sphere.height * 0.4, -3 - (i % 2) * 1.5)
+		if layer:
+			var moss = ClassDB.instantiate("SurfaceLayerMaterial")
+			moss.albedo = Color(0.2, 0.5, 0.1)
+			moss.coverage = 0.7
+			rock.material_overlay = moss
 		world.add_child(rock)
 
 	var roof := MeshInstance3D.new()

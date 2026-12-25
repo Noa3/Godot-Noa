@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "scene/main/node.h"
 #include "scene/resources/material.h"
@@ -57,6 +58,9 @@ class SurfaceWeather : public Node {
 	static Ref<Shader> shader;
 
 	HashSet<ObjectID> tracked;
+	// Meshes that have an overlay of their own: node -> the last material of that overlay's chain, where the weather was added.
+	HashMap<ObjectID, ObjectID> chained;
+	HashMap<ObjectID, int> chain_refs;
 	bool overlay_active = false;
 
 	bool transitioning = false;

@@ -201,10 +201,41 @@ void SurfaceWeather::_set_overlay(Node *p_node, bool p_on) {
 	if (!gi) {
 		return;
 	}
+	const ObjectID node_id = gi->get_instance_id();
 	if (p_on) {
-		// Never replace an overlay that the developer set.
-		if (gi->get_material_overlay().is_null()) {
+		if (chained.has(node_id)) {
+			return;
+		}
+		Ref<Material> overlay = gi->get_material_overlay();
+		if (overlay.is_null()) {
 			gi->set_material_overlay(material);
+			return;
+		}
+		if (overlay == material) {
+			return;
+		}
+		// The developer set an overlay of their own (for example a SurfaceLayerMaterial): the weather goes on top of it
+		// as the last pass of its chain, so both show. It is taken off again when the weather ends.
+		Ref<Material> tail = overlay;
+		while (tail->get_next_pass().is_valid() && tail->get_next_pass() != material) {
+			tail = tail->get_next_pass();
+		}
+		if (tail->get_next_pass() != material) {
+			tail->set_next_pass(material);
+		}
+		chained[node_id] = tail->get_instance_id();
+		chain_refs[tail->get_instance_id()]++;
+	} else if (chained.has(node_id)) {
+		const ObjectID host_id = chained[node_id];
+		chained.erase(node_id);
+		int &refs = chain_refs[host_id];
+		refs--;
+		if (refs <= 0) {
+			chain_refs.erase(host_id);
+			Material *host = Object::cast_to<Material>(ObjectDB::get_instance(host_id));
+			if (host && host->get_next_pass() == material) {
+				host->set_next_pass(Ref<Material>());
+			}
 		}
 	} else if (gi->get_material_overlay() == material) {
 		gi->set_material_overlay(Ref<Material>());
@@ -259,6 +290,9 @@ void SurfaceWeather::_node_added(Node *p_node) {
 }
 
 void SurfaceWeather::_node_removed(Node *p_node) {
+	if (tracked.has(p_node->get_instance_id())) {
+		_set_overlay(p_node, false);
+	}
 	tracked.erase(p_node->get_instance_id());
 }
 

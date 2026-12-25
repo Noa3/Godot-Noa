@@ -206,7 +206,8 @@ void GraphScriptView::_goto_line(int p_line, int p_column) {
 	}
 	Ref<Script> script = ResourceLoader::load(script_path);
 	if (script.is_valid()) {
-		EditorInterface::get_singleton()->edit_script(script, p_line - 1, MAX(p_column - 1, 0));
+		// edit_script() takes 1-based lines and columns, like the parser ranges.
+		EditorInterface::get_singleton()->edit_script(script, p_line, MAX(p_column, 1));
 	}
 }
 

@@ -6570,7 +6570,6 @@ void EditorNode::_load_editor_layout() {
 			ep.step(TTR("Loading docks..."), 1, true);
 			// Initialize some default values.
 			bottom_panel->load_layout_from_config(default_layout, EDITOR_NODE_CONFIG_SECTION);
-			log->make_visible(); // Unity-style: the Console is visible on first start.
 		}
 	} else {
 		ep.step(TTR("Loading docks..."), 1, true);
@@ -9927,7 +9926,8 @@ EditorNode::EditorNode() {
 	{
 		const String filesystem_key = filesystem_dock->get_effective_layout_key();
 		const String history_key = history_dock->get_effective_layout_key();
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L), vformat("%s,%s", filesystem_key, history_key));
+		const String console_key = log->get_effective_layout_key();
+		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L), vformat("%s,%s,%s", filesystem_key, console_key, history_key));
 		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L) + "_selected_tab_idx", 0);
 	}
 	{
@@ -9972,12 +9972,6 @@ EditorNode::EditorNode() {
 		offsets[shader_key] = -348;
 		offsets[sprite_frames_key] = -350;
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
-
-		// Unity-style: the Console is the default bottom tab.
-		const int console_tab = bottom_panel->get_tab_idx_from_control(log);
-		if (console_tab >= 0) {
-			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM) + "_selected_tab_idx", console_tab);
-		}
 	}
 
 	_update_layouts_menu();

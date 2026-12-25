@@ -42,6 +42,7 @@
 #include "editor/gui/editor_bottom_panel.h"
 #include "editor/gui/editor_quick_open_dialog.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/run/game_view_plugin.h"
 #include "editor/run/editor_run_native.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
@@ -123,7 +124,13 @@ void EditorRunBar::_pause_toggled(bool p_pressed) {
 }
 
 void EditorRunBar::_step_pressed() {
-	EditorDebuggerNode::get_singleton()->debug_next();
+	ScriptEditorDebugger *dbg = EditorDebuggerNode::get_singleton()->get_current_debugger();
+	if (dbg && dbg->is_breaked()) {
+		// Stopped in the script debugger (error or breakpoint): step one line.
+		EditorDebuggerNode::get_singleton()->debug_next();
+	} else if (GameView::get_singleton()) {
+		GameView::get_singleton()->step_frame(); // Advance exactly one frame.
+	}
 }
 
 void EditorRunBar::_reset_play_buttons() {

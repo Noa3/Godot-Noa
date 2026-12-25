@@ -1,0 +1,215 @@
+/**************************************************************************/
+/*  godot_noa_slim_template.cpp                                           */
+/**************************************************************************/
+
+#include "godot_noa_slim_template.h"
+
+#include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/os/os.h"
+#include "core/version.h"
+#include "editor/export/editor_export_platform.h"
+#include "editor/export/editor_export_preset.h"
+#include "editor/file_system/editor_paths.h"
+#include "editor/settings/editor_build_profile.h"
+#include "editor/settings/editor_settings.h"
+
+#define SOURCE_PATH_SETTING "export/godot_noa/engine_source_path"
+
+bool GodotNoaSlimTemplate::is_enabled(const Ref<EditorExportPreset> &p_preset) {
+	return p_preset.is_valid() && p_preset->has(OPTION_NAME) && bool(p_preset->get(OPTION_NAME));
+}
+
+static String _get_source_path() {
+	String path;
+	if (EditorSettings::get_singleton() && EditorSettings::get_singleton()->has_setting(SOURCE_PATH_SETTING)) {
+		path = EditorSettings::get_singleton()->get(SOURCE_PATH_SETTING);
+	}
+	if (path.is_empty()) {
+		path = OS::get_singleton()->get_environment("GODOT_NOA_SOURCE");
+	}
+	return path.strip_edges();
+}
+
+static Error _run(const String &p_exe, const List<String> &p_args, String &r_output, int &r_code) {
+	return OS::get_singleton()->execute(p_exe, p_args, &r_output, &r_code, true);
+}
+
+// Finds a working SCons invocation. Fills r_exe and r_prefix_args.
+static bool _find_scons(String &r_exe, List<String> &r_prefix_args) {
+	String out;
+	int code = -1;
+	List<String> args;
+	args.push_back("--version");
+	if (_run("scons", args, out, code) == OK && code == 0) {
+		r_exe = "scons";
+		return true;
+	}
+	const char *pythons[] = { "python3", "python", "py", nullptr };
+	for (int i = 0; pythons[i]; i++) {
+		List<String> pargs;
+		pargs.push_back("-m");
+		pargs.push_back("SCons");
+		pargs.push_back("--version");
+		if (_run(pythons[i], pargs, out, code) == OK && code == 0) {
+			r_exe = pythons[i];
+			r_prefix_args.push_back("-m");
+			r_prefix_args.push_back("SCons");
+			return true;
+		}
+	}
+	return false;
+}
+
+String GodotNoaSlimTemplate::check_requirements() {
+	const String source = _get_source_path();
+	if (source.is_empty()) {
+		return TTR("Slim export needs the Godot-Noa source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the Godot-Noa repository that matches this editor's version.");
+	}
+	if (!FileAccess::exists(source.path_join("SConstruct"))) {
+		return vformat(TTR("Slim export: \"%s\" is not a Godot source folder (SConstruct not found)."), source);
+	}
+	String exe;
+	List<String> prefix;
+	if (!_find_scons(exe, prefix)) {
+		return TTR("Slim export needs Python and SCons. Install them (pip install scons) and make sure they are on the PATH.");
+	}
+#ifndef WINDOWS_ENABLED
+	// MSVC is found by SCons itself on Windows; elsewhere check for a C++ compiler.
+	String out;
+	int code = -1;
+	List<String> args;
+	args.push_back("--version");
+	bool has_compiler = false;
+	for (const char *cc : { "g++", "clang++", "c++" }) {
+		if (_run(cc, args, out, code) == OK && code == 0) {
+			has_compiler = true;
+			break;
+		}
+	}
+	if (!has_compiler) {
+		return TTR("Slim export needs a C++ compiler (g++ or clang++) on the PATH.");
+	}
+#endif
+	return String();
+}
+
+static String _scons_platform(const String &p_os_name) {
+	if (p_os_name == "Windows") {
+		return "windows";
+	} else if (p_os_name == "Linux") {
+		return "linuxbsd";
+	} else if (p_os_name == "macOS") {
+		return "macos";
+	}
+	return p_os_name.to_lower();
+}
+
+String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, String &r_error) {
+	const String req = check_requirements();
+	if (!req.is_empty()) {
+		r_error = req;
+		return String();
+	}
+	const String source = _get_source_path();
+
+	const String platform = _scons_platform(p_preset->get_platform()->get_os_name());
+	String arch = p_preset->has("binary_format/architecture") ? String(p_preset->get("binary_format/architecture")) : String("auto");
+	if (arch.is_empty()) {
+		arch = "auto";
+	}
+	const String target = p_debug ? "template_debug" : "template_release";
+
+	// 1. Detect the build profile from the project.
+	const String cache_root = EditorPaths::get_singleton()->get_cache_dir().path_join("godot_noa_slim");
+	DirAccess::make_dir_recursive_absolute(cache_root);
+	const String profile_path = cache_root.path_join("profile_tmp.json");
+	if (EditorBuildProfileManager::get_singleton()->detect_and_save(profile_path) != OK) {
+		r_error = TTR("Slim export: could not scan the project for used engine classes.");
+		return String();
+	}
+
+	// 2. Cache key: profile + platform + arch + target + engine version.
+	const String profile_text = FileAccess::get_file_as_string(profile_path);
+	const String key = (profile_text + platform + arch + target + String(GODOT_VERSION_FULL_CONFIG) + String(GODOT_VERSION_HASH)).md5_text().substr(0, 16);
+	const String out_dir = cache_root.path_join(key);
+	const String cached_marker = out_dir.path_join("template_path.txt");
+	if (FileAccess::exists(cached_marker)) {
+		const String cached = FileAccess::get_file_as_string(cached_marker).strip_edges();
+		if (FileAccess::exists(cached)) {
+			print_line(vformat("Godot-Noa: using cached slim template %s", cached));
+			return cached;
+		}
+	}
+	DirAccess::make_dir_recursive_absolute(out_dir);
+	const String profile_final = out_dir.path_join("profile.json");
+	{
+		Ref<FileAccess> f = FileAccess::open(profile_final, FileAccess::WRITE);
+		if (f.is_null()) {
+			r_error = vformat(TTR("Slim export: cannot write \"%s\"."), profile_final);
+			return String();
+		}
+		f->store_string(profile_text);
+	}
+
+	// 3. Build with SCons.
+	String exe;
+	List<String> args;
+	_find_scons(exe, args);
+	args.push_back("-C");
+	args.push_back(source);
+	args.push_back("platform=" + platform);
+	args.push_back("target=" + target);
+	args.push_back("arch=" + arch);
+	args.push_back("build_profile=" + profile_final);
+	args.push_back("optimize=size");
+	args.push_back("debug_symbols=no");
+	args.push_back("-j" + itos(MAX(1, OS::get_singleton()->get_processor_count())));
+
+	print_line("Godot-Noa: building slim export template. This can take a long time on the first export...");
+	String output;
+	int code = -1;
+	Error err = OS::get_singleton()->execute(exe, args, &output, &code, true);
+	if (err != OK || code != 0) {
+		const String tail = output.length() > 1500 ? output.substr(output.length() - 1500) : output;
+		r_error = vformat(TTR("Slim export: the template build failed (exit code %d).\n%s"), code, tail);
+		return String();
+	}
+
+	// 4. Locate the produced binary: newest bin/godot.<platform>.<target>.* file.
+	const String bin_dir = source.path_join("bin");
+	Ref<DirAccess> da = DirAccess::open(bin_dir);
+	String best;
+	uint64_t best_time = 0;
+	if (da.is_valid()) {
+		const String prefix = "godot." + platform + "." + target;
+		for (const String &f : da->get_files()) {
+			if (!f.begins_with(prefix) || f.ends_with(".pdb") || f.ends_with(".lib") || f.ends_with(".exp") || f.ends_with(".a") || f.contains("console")) {
+				continue;
+			}
+			const uint64_t t = FileAccess::get_modified_time(bin_dir.path_join(f));
+			if (t >= best_time) {
+				best_time = t;
+				best = f;
+			}
+		}
+	}
+	if (best.is_empty()) {
+		r_error = vformat(TTR("Slim export: the build finished, but no template was found in \"%s\"."), bin_dir);
+		return String();
+	}
+	const String final_path = out_dir.path_join(best);
+	if (DirAccess::copy_absolute(bin_dir.path_join(best), final_path) != OK) {
+		r_error = vformat(TTR("Slim export: could not copy the template to \"%s\"."), final_path);
+		return String();
+	}
+	{
+		Ref<FileAccess> f = FileAccess::open(cached_marker, FileAccess::WRITE);
+		if (f.is_valid()) {
+			f->store_string(final_path);
+		}
+	}
+	return final_path;
+}

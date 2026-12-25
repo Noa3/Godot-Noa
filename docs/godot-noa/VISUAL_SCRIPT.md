@@ -9,7 +9,8 @@ Rechtsklick auf ein `.gd` im FileSystem-Dock zeigt das normale Kontextmenü mit 
 |---|---|---|
 | 1 | Skript als Graph lesen (nur ansehen), automatische Anordnung, Code-Blöcke, Sprung zur Zeile | **dieses PR** |
 | 2 | Im Graph bearbeiten: Code eines Knotens ändern, Anweisungen löschen und hinzufügen, Werte verbinden. Geschrieben wird nur der geänderte Bereich, mit Prüfung und Undo | **PR auf PR 55** |
-| 3 | Debugging: Haltepunkt und aktuelle Zeile im Graph hervorheben | geplant |
+| 3 | Ablaufdrähte (Reihenfolge ändern), Werte trennen und verschieben, Knotenpositionen merken (`foo.gd.layout`) | **PR auf PR 91** |
+| 3b | Debugging: Haltepunkt und aktuelle Zeile im Graph hervorheben | geplant |
 | 4 | Zustandsgraph (State Machine) und Ereignis-Knoten wie bei Unity Visual Scripting | offen |
 
 ## So sieht der Graph aus
@@ -40,7 +41,14 @@ Oben im Reiter **Visual Script**:
 
 Die geprüfte Änderung geht in den **Text des offenen Skript-Editors** (nicht in die Datei). Deshalb gelten dessen Undo und Redo, und ungespeicherter Text wird nie überschrieben: Der Graph liest den Editor-Text, auch den ungespeicherten, und baut sich neu auf, wenn man tippt. Ist das Skript noch nicht offen, wird es im Hintergrund geöffnet. Gespeichert wird erst mit Strg+S. Weicht der Text vom Stand des Graphen ab, wird der Graph erst aktualisiert und die Änderung abgelehnt, statt auf veraltetem Stand zu schreiben.
 
-**Noch nicht im Graph**: Reihenfolge der Anweisungen ändern (Ablaufdrähte ziehen), Werte trennen, Knoten verschieben mit gemerkter Position (`.layout`-Datei). Das geht weiterhin im Code.
+## Ablaufdrähte, Werte trennen, Positionen (Stufe 3)
+
+- **Reihenfolge ändern:** einen weißen Ablaufdraht vom Ausgang einer Anweisung (Next, Done, True, False, Loop Body oder Start der Funktion) auf den Eingang einer anderen Anweisung ziehen. Die andere Anweisung (mit allem, was in ihrem Block steht) wird an diese Stelle **verschoben**: bei Next/Done direkt hinter die Anweisung samt Block, bei True/False/Loop Body/Start an den Anfang dieses Blocks. Die Zeilen werden neu eingerückt. Bleibt dadurch ein Block leer, steht dort `pass`. Kommentare über einer Anweisung bleiben stehen, wo sie sind. Es ist eine einzige Textänderung (ein Undo-Schritt), mit denselben Prüfungen wie alle Änderungen.
+- **Wert trennen:** das Drahtende am Eingang anfassen und auf leere Fläche loslassen. Der Eingang bekommt einen Standardwert passend zum Typ (`null`, `0`, `false`, `""`, `[]`, ...). Dasselbe Drahtende auf einen anderen Eingang loslassen **verschiebt** den Wert dorthin, der alte Eingang bekommt den Standardwert.
+- **Positionen:** wer einen Knoten verschiebt, speichert die Position in `<skript>.gd.layout` (JSON mit Tabs und sortierten Schlüsseln, klein und Git-freundlich). Nur Knoten, die nicht dort stehen, wo die automatische Anordnung sie hinsetzt, stehen in der Datei. Ein Knoten wird über seine Stelle in der Funktion wiedergefunden (Zeilenabstand zum Funktionsanfang, Spalte, Titel), nicht über eine Nummer: Zeilen über der Funktion ändern nichts. Ändert sich der Code der Funktion, fallen betroffene Knoten auf die automatische Anordnung zurück. **Auto Layout** vergisst die Positionen der gewählten Funktion (und löscht die Datei, wenn sie leer wird). Die Datei ist keine Ressource und kommt nicht in ein exportiertes Spiel. Die `.gd` bleibt die einzige Quelle für das, was das Skript tut.
+- **Nicht möglich** (mit Meldung statt Änderung): eine Anweisung in ihren eigenen Block schieben, in einen Zweig ohne Anweisung (zum Beispiel ein nicht vorhandenes `else`), Anweisungen, die sich eine Zeile mit anderem Code teilen, und alles, was nach der Prüfung ungültig würde.
+
+**Noch nicht im Graph**: neue Zweige (`else`, `elif`) anlegen und Debug-Hervorhebung. Das geht weiterhin im Code.
 
 ## Warum diese Richtung
 

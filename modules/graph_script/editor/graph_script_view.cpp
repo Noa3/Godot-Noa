@@ -30,6 +30,7 @@
 
 #include "graph_script_view.h"
 
+#include "../graph_script_layout.h"
 #include "../graph_script_nodes.h"
 #include "../graph_script_reader.h"
 #include "graph_script_add_dialog.h"
@@ -47,6 +48,7 @@
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/graph_edit.h"
 #include "scene/gui/graph_node.h"
 #include "scene/gui/item_list.h"
@@ -115,6 +117,10 @@ Color GraphScriptView::_header_color(const GraphScriptNode &p_node) {
 	return Color(0.34, 0.37, 0.43);
 }
 
+Vector2 GraphScriptView::_graph_margin() {
+	return Vector2(40, 64) * EDSCALE;
+}
+
 void GraphScriptView::_clear_graph() {
 	graph->clear_connections();
 	for (int i = graph->get_child_count() - 1; i >= 0; i--) {
@@ -141,10 +147,13 @@ void GraphScriptView::_build_graph(int p_function) {
 		return;
 	}
 	const GraphScriptFunction &func = result.functions[p_function];
-	const Vector2 margin = Vector2(40, 64) * EDSCALE;
+	const Vector2 margin = _graph_margin();
+	const String function_key = GraphScriptLayout::function_key(func, fold_check->is_pressed());
 
 	Ref<Font> code_font = get_theme_font(SNAME("source"), EditorStringName(EditorFonts));
 	const int code_font_size = get_theme_font_size(SNAME("source_size"), EditorStringName(EditorFonts));
+	Ref<Font> bold_font = get_theme_font(SNAME("bold"), EditorStringName(EditorFonts));
+	const int title_font_size = get_theme_font_size(SNAME("main_size"), EditorStringName(EditorFonts)) + 2 * EDSCALE;
 	Ref<StyleBoxFlat> title_base = graph->get_theme_stylebox(SNAME("titlebar"), SNAME("GraphNode"));
 	Ref<StyleBoxFlat> title_selected_base = graph->get_theme_stylebox(SNAME("titlebar_selected"), SNAME("GraphNode"));
 
@@ -156,8 +165,18 @@ void GraphScriptView::_build_graph(int p_function) {
 		gn->set_meta("gs_id", node.id);
 		gn->set_meta("gs_line", node.range.start_line);
 		gn->set_meta("gs_column", node.range.start_column);
-		gn->set_position_offset(node.position * EDSCALE + margin);
+		Vector2 position = node.position;
+		GraphScriptLayout::get_position(layout_data, function_key, GraphScriptLayout::node_key(func, node), position);
+		gn->set_position_offset(position * EDSCALE + margin);
 		graph->add_child(gn);
+
+		if (gn->get_titlebar_hbox() && gn->get_titlebar_hbox()->get_child_count() > 0) {
+			Label *title_label = Object::cast_to<Label>(gn->get_titlebar_hbox()->get_child(0));
+			if (title_label && bold_font.is_valid()) {
+				title_label->add_theme_font_override(SceneStringName(font), bold_font);
+				title_label->add_theme_font_size_override(SceneStringName(font_size), title_font_size);
+			}
+		}
 
 		const Color header = _header_color(node);
 		if (title_base.is_valid()) {
@@ -282,7 +301,7 @@ void GraphScriptView::_fit_graph(bool p_readable) {
 	}
 	const Vector2 pad = Vector2(24, 56) * EDSCALE;
 	float zoom = MIN((view.x - 2 * pad.x) / MAX(bounds.size.x, 1.0f), (view.y - 2 * pad.y) / MAX(bounds.size.y, 1.0f));
-	zoom = CLAMP(zoom, p_readable ? 0.55f : 0.2f, 1.0f);
+	zoom = CLAMP(zoom, p_readable ? 0.7f : 0.2f, 1.0f);
 	graph->set_zoom(zoom);
 	graph->set_scroll_offset(bounds.position * zoom - pad);
 }
@@ -561,21 +580,42 @@ void GraphScriptView::_connection_request(const StringName &p_from, int p_from_p
 	if (!func) {
 		return;
 	}
+	// Names are "n<id>".
+	const int from_id = String(p_from).substr(1).to_int();
+	const int to_id = String(p_to).substr(1).to_int();
+	const PendingDisconnect picked = pending;
+	pending = PendingDisconnect();
+
+	const int from_index = func->find_node(from_id);
+	if (from_index < 0 || p_from_port < 0 || p_from_port >= func->nodes[from_index].outputs.size()) {
+		return;
+	}
+	if (func->nodes[from_index].outputs[p_from_port].exec) {
+		// A flow wire dropped on a statement: that statement moves to this place.
+		_move_statement(to_id, from_id, p_from_port);
+		return;
+	}
+
+	const bool moved_wire = picked.from_node == from_id && picked.from_port == p_from_port && picked.to_node >= 0;
+	if (moved_wire && picked.to_node == to_id && picked.to_port == p_to_port) {
+		return; // Dropped back where it came from.
+	}
 	String current;
 	if (!_prepare_edit(current)) {
 		return;
 	}
-	// Names are "n<id>". Look the function up again: _prepare_edit may have rebuilt the graph.
+	// Look the function up again: _prepare_edit may have rebuilt the graph.
 	func = _get_current_function();
 	if (!func) {
 		return;
 	}
-	const int from_id = String(p_from).substr(1).to_int();
-	const int to_id = String(p_to).substr(1).to_int();
 	GraphScriptChange change;
 	String new_source;
 	String error;
-	if (!GraphScriptEdit::plan_connect(current, *func, from_id, p_from_port, to_id, p_to_port, change, error) || !GraphScriptEdit::check_change(current, change, new_source, error)) {
+	const bool planned = moved_wire
+			? GraphScriptEdit::plan_reconnect(current, *func, from_id, p_from_port, picked.to_node, picked.to_port, to_id, p_to_port, change, error)
+			: GraphScriptEdit::plan_connect(current, *func, from_id, p_from_port, to_id, p_to_port, change, error);
+	if (!planned || !GraphScriptEdit::check_change(current, change, new_source, error)) {
 		_fail(error);
 		return;
 	}
@@ -583,7 +623,114 @@ void GraphScriptView::_connection_request(const StringName &p_from, int p_from_p
 }
 
 void GraphScriptView::_disconnection_request(const StringName &p_from, int p_from_port, const StringName &p_to, int p_to_port) {
-	_fail(TTR("To change or remove a value, use Edit Code or connect another value to the input."));
+	// The wire was picked up at its input end. Nothing is changed yet: where it is dropped
+	// decides (another input, or empty space to take the value away).
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	const int from_id = String(p_from).substr(1).to_int();
+	const int from_index = func->find_node(from_id);
+	if (from_index < 0 || p_from_port < 0 || p_from_port >= func->nodes[from_index].outputs.size() || func->nodes[from_index].outputs[p_from_port].exec) {
+		pending = PendingDisconnect();
+		return;
+	}
+	pending.from_node = from_id;
+	pending.from_port = p_from_port;
+	pending.to_node = String(p_to).substr(1).to_int();
+	pending.to_port = p_to_port;
+}
+
+void GraphScriptView::_connection_to_empty(const StringName &p_from, int p_from_port, const Vector2 &p_position) {
+	const PendingDisconnect picked = pending;
+	pending = PendingDisconnect();
+	if (picked.to_node < 0 || String(p_from).substr(1).to_int() != picked.from_node || p_from_port != picked.from_port) {
+		return;
+	}
+	String current;
+	if (!_prepare_edit(current)) {
+		return;
+	}
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	if (!GraphScriptEdit::plan_disconnect(current, *func, picked.to_node, picked.to_port, change, error) || !GraphScriptEdit::check_change(current, change, new_source, error)) {
+		_fail(error);
+		return;
+	}
+	_apply_change(change, new_source);
+}
+
+void GraphScriptView::_clear_pending() {
+	pending = PendingDisconnect();
+}
+
+void GraphScriptView::_drag_ended() {
+	// After the handlers of connection_request and connection_to_empty have run.
+	callable_mp(this, &GraphScriptView::_clear_pending).call_deferred();
+}
+
+void GraphScriptView::_move_statement(int p_moved, int p_anchor, int p_port) {
+	String current;
+	if (!_prepare_edit(current)) {
+		return;
+	}
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	if (!GraphScriptEdit::move_statement(current, *func, p_moved, p_anchor, p_port, change, new_source, error)) {
+		_fail(error);
+		return;
+	}
+	_apply_change(change, new_source);
+}
+
+void GraphScriptView::_save_layout() {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func || script_path.is_empty()) {
+		return;
+	}
+	// Only nodes that are not where the automatic layout puts them are remembered.
+	Dictionary positions;
+	for (int i = 0; i < graph->get_child_count(); i++) {
+		GraphNode *gn = Object::cast_to<GraphNode>(graph->get_child(i));
+		if (!gn || !gn->has_meta("gs_id")) {
+			continue;
+		}
+		const int index = func->find_node(gn->get_meta("gs_id"));
+		if (index < 0) {
+			continue;
+		}
+		const GraphScriptNode &node = func->nodes[index];
+		const Vector2 position = (gn->get_position_offset() - _graph_margin()) / EDSCALE;
+		if ((position - node.position).length() > 1.0f) {
+			positions[GraphScriptLayout::node_key(*func, node)] = position;
+		}
+	}
+	GraphScriptLayout::set_function(layout_data, GraphScriptLayout::function_key(*func, fold_check->is_pressed()), positions);
+	const Error err = GraphScriptLayout::save(script_path, layout_data);
+	if (err != OK) {
+		_fail(vformat(TTR("Could not save the node positions to %s."), GraphScriptLayout::get_layout_path(script_path)));
+	}
+}
+
+void GraphScriptView::_reset_layout() {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	GraphScriptLayout::set_function(layout_data, GraphScriptLayout::function_key(*func, fold_check->is_pressed()), Dictionary());
+	GraphScriptLayout::save(script_path, layout_data);
+	fit_pending = true;
+	_build_graph(function_picker->get_selected());
 }
 
 void GraphScriptView::_delete_nodes_request(const Array &p_nodes) {
@@ -786,6 +933,7 @@ void GraphScriptView::_reload() {
 
 	const String previous_function = function_picker->get_selected() >= 0 ? function_picker->get_item_text(function_picker->get_selected()) : String();
 
+	layout_data = GraphScriptLayout::load(script_path);
 	source_text = source;
 	source_lines = source.split("\n", true);
 	GraphScriptReader::read(source, script_path, result, fold_check->is_pressed());
@@ -844,7 +992,9 @@ GraphScriptView::GraphScriptView() {
 	set_name("VisualScriptView");
 	set_custom_minimum_size(Size2(0, 200) * EDSCALE);
 
-	HBoxContainer *toolbar = memnew(HBoxContainer);
+	// Wraps into a second row when the window is narrow, so the toolbar never pushes the
+	// editor's docks out of the window.
+	HFlowContainer *toolbar = memnew(HFlowContainer);
 	add_child(toolbar);
 
 	path_label = memnew(Label);
@@ -868,6 +1018,12 @@ GraphScriptView::GraphScriptView() {
 	fit_button->set_tooltip_text(TTR("Zoom so that the whole function is visible"));
 	fit_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_fit_graph).bind(false));
 	toolbar->add_child(fit_button);
+
+	layout_button = memnew(Button);
+	layout_button->set_text(TTR("Auto Layout"));
+	layout_button->set_tooltip_text(TTR("Forget the node positions you set for this function and arrange it automatically"));
+	layout_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_reset_layout));
+	toolbar->add_child(layout_button);
 
 	code_button = memnew(Button);
 	code_button->set_text(TTR("Show in Code"));
@@ -933,12 +1089,15 @@ GraphScriptView::GraphScriptView() {
 
 	graph = memnew(GraphEdit);
 	graph->set_h_size_flags(SIZE_EXPAND_FILL);
-	graph->set_right_disconnects(false);
+	graph->set_right_disconnects(true);
 	graph->connect("node_selected", callable_mp(this, &GraphScriptView::_node_selected));
 	graph->connect("node_deselected", callable_mp(this, &GraphScriptView::_node_deselected));
 	graph->connect("connection_request", callable_mp(this, &GraphScriptView::_connection_request));
 	graph->connect("disconnection_request", callable_mp(this, &GraphScriptView::_disconnection_request));
 	graph->connect("delete_nodes_request", callable_mp(this, &GraphScriptView::_delete_nodes_request));
+	graph->connect("connection_to_empty", callable_mp(this, &GraphScriptView::_connection_to_empty));
+	graph->connect("connection_drag_ended", callable_mp(this, &GraphScriptView::_drag_ended));
+	graph->connect("end_node_move", callable_mp(this, &GraphScriptView::_save_layout));
 	split->add_child(graph);
 
 	status_label = memnew(Label);

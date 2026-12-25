@@ -928,7 +928,7 @@ namespace {
 // Rough size of a node in the graph. The real size depends on fonts and theme, so this only
 // has to be close enough that nodes do not overlap.
 float estimate_node_width(const GraphScriptNode &p_node) {
-	const float char_width = 7.0f;
+	const float char_width = 8.0f;
 	float width = p_node.title.length() * char_width + 56.0f;
 	const int rows = MAX(p_node.inputs.size(), p_node.outputs.size());
 	for (int r = 0; r < rows; r++) {
@@ -1160,7 +1160,7 @@ void GraphScriptReader::auto_layout(GraphScriptFunction &r_function) {
 	}
 	const int columns = max_column + 1;
 	const float value_gap = 28.0f;
-	const float column_gap = 44.0f;
+	const float column_gap = 84.0f;
 	const float row_gap = 28.0f;
 	const float lane_gap = 56.0f;
 

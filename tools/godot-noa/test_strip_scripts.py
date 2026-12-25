@@ -28,6 +28,7 @@ MUST_KEEP = {
     "res://scripts/loader/plugin_loader.gd": "preload() with a path",
     "res://scripts/loader/plugin_a.gd": "folder of a script that loads with a computed path",
     "res://addons/modkit/mod_entry.gd": "Keep Scripts pattern",
+    "res://scripts/only_in_binary.gd": "named only inside a binary scene (levels/binary_level.scn)",
 }
 MUST_STRIP = {
     "res://scripts/orphans/old_experiment.gd": "nothing uses it",
@@ -93,7 +94,11 @@ def main():
         project = work / "project"
         shutil.copytree(HERE / "tests" / "strip_scripts_project", project)
 
-        # Scan the project once (creates the class cache and imports), then export.
+        # Scan the project (class cache, uids), add a binary scene that is the only link to one script, scan again.
+        run([editor, "--headless", "--path", project, "--import"])
+        r = run([editor, "--headless", "--path", project, "--script", HERE / "tests" / "make_fixtures.gd"])
+        if "FIXTURE: binary scene saved, error code 0" not in r.stdout:
+            sys.exit("Could not create the binary scene fixture:\n" + r.stdout[-1500:] + r.stderr[-1500:])
         run([editor, "--headless", "--path", project, "--import"])
         # Scripts as text, and as compressed binary tokens (the default of new presets).
         found_text, log = export_pack(editor, project, work, "text", {})

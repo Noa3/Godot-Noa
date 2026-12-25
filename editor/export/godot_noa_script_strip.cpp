@@ -285,6 +285,112 @@ static String _resolve_uid(const String &p_uid) {
 	return String();
 }
 
+enum ReadKind {
+	READ_OK,
+	READ_RAW, // Unknown binary format: only the readable strings in it were scanned.
+	READ_UNANALYSED, // Too large or unreadable: nothing could be scanned.
+};
+
+static bool _is_text_extension(const String &p_ext) {
+	static const char *exts[] = { "gd", "godot", "tscn", "tres", "escn", "cfg", "json", "gdshader", "gdshaderinc", "shader", "gdextension", "theme", "txt", "csv", "xml", "ini", "gltf", "obj", "mtl", nullptr };
+	for (int i = 0; exts[i]; i++) {
+		if (p_ext == exts[i]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The dependencies the resource loader reports, one per line: "uid://...::Type::res://path" is split into its parts.
+static String _dependencies_text(const String &p_path) {
+	List<String> deps;
+	ResourceLoader::get_dependencies(p_path, &deps);
+	String text;
+	for (const String &dep : deps) {
+		for (const String &part : dep.split("::")) {
+			text += part + "\n";
+		}
+	}
+	return text;
+}
+
+// Readable strings of a binary file, each in quotes on its own line.
+static String _printable_strings(const Vector<uint8_t> &p_data) {
+	String text;
+	const uint8_t *d = p_data.ptr();
+	const int64_t n = p_data.size();
+	int64_t run_start = -1;
+	for (int64_t i = 0; i <= n; i++) {
+		const bool printable = i < n && ((d[i] >= 0x20 && d[i] < 0x7f) || d[i] == '\t');
+		if (printable) {
+			if (run_start < 0) {
+				run_start = i;
+			}
+		} else if (run_start >= 0) {
+			if (i - run_start >= 4) {
+				String run;
+				for (int64_t k = run_start; k < i; k++) {
+					run += (d[k] == '"' || d[k] == '\'') ? char32_t('_') : char32_t(d[k]);
+				}
+				text += "\"" + run + "\"\n";
+			}
+			run_start = -1;
+		}
+	}
+	return text;
+}
+
+// Everything in a file that can name another file, whatever its format:
+// text files are read; for anything the resource loader knows (scenes, resources, imported assets, binary or
+// text) its dependency list is added, and import settings too; other files are scanned for readable strings.
+static String _read_file_text(const String &p_path, ReadKind &r_kind) {
+	constexpr int64_t MAX_SIZE = 64 * 1024 * 1024;
+	r_kind = READ_OK;
+	const String ext = p_path.get_extension().to_lower();
+	const bool is_text = _is_text_extension(ext);
+	const bool has_import = FileAccess::exists(p_path + ".import");
+	const bool is_resource = has_import || !ResourceLoader::get_resource_type(p_path).is_empty();
+
+	String text;
+	if (is_text) {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+		if (f.is_null() || int64_t(f->get_length()) > MAX_SIZE) {
+			r_kind = READ_UNANALYSED;
+		} else {
+			text = f->get_as_text();
+		}
+	}
+	if (is_resource && ext != "gd") {
+		text += "\n" + _dependencies_text(p_path);
+	}
+	if (!is_text && !is_resource) {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+		if (f.is_null() || int64_t(f->get_length()) > MAX_SIZE) {
+			r_kind = READ_UNANALYSED;
+		} else {
+			const Vector<uint8_t> data = f->get_buffer(f->get_length());
+			bool has_nul = false;
+			for (int64_t i = 0; i < MIN<int64_t>(data.size(), 4096); i++) {
+				if (data[i] == 0) {
+					has_nul = true;
+					break;
+				}
+			}
+			if (has_nul) {
+				text = _printable_strings(data);
+				r_kind = READ_RAW;
+			} else {
+				text = String::utf8((const char *)data.ptr(), data.size());
+			}
+		}
+	}
+	// Import settings can name other files (scripts, materials) as well.
+	if (has_import) {
+		text += "\n" + FileAccess::get_file_as_string(p_path + ".import");
+	}
+	return text;
+}
+
 static void _collect_files(EditorFileSystemDirectory *p_dir, Vector<String> &r_files, Vector<String> &r_dirs) {
 	r_dirs.push_back(p_dir->get_path());
 	for (int i = 0; i < p_dir->get_file_count(); i++) {
@@ -316,6 +422,8 @@ void GodotNoaScriptStripPlugin::_export_begin(const HashSet<String> &p_features,
 	Vector<String> dirs;
 	_collect_files(EditorFileSystem::get_singleton()->get_filesystem(), files, dirs);
 
+	Vector<String> raw_scanned;
+	Vector<String> unanalysed;
 	GodotNoaScriptStrip::Input input;
 	input.resolve_uid = _resolve_uid;
 	for (const String &d : dirs) {
@@ -331,20 +439,12 @@ void GodotNoaScriptStripPlugin::_export_begin(const HashSet<String> &p_features,
 		}
 		input.existing_paths.insert(path);
 
-		if (ext == "tscn" || ext == "tres" || ext == "escn" || ext == "cfg" || ext == "gdextension" || ext == "theme") {
-			input.root_texts.push_back(FileAccess::get_file_as_string(path));
-		} else if (ext == "scn" || ext == "res") {
-			List<String> deps;
-			ResourceLoader::get_dependencies(path, &deps);
-			String joined;
-			for (const String &dep : deps) {
-				joined += dep + "\n";
-			}
-			input.root_texts.push_back(joined);
-		}
-		// Imported files may attach scripts through their import settings.
-		if (FileAccess::exists(path + ".import")) {
-			input.root_texts.push_back(FileAccess::get_file_as_string(path + ".import"));
+		ReadKind kind;
+		input.root_texts.push_back(_read_file_text(path, kind));
+		if (kind == READ_RAW) {
+			raw_scanned.push_back(path);
+		} else if (kind == READ_UNANALYSED) {
+			unanalysed.push_back(path);
 		}
 	}
 	input.root_texts.push_back(FileAccess::get_file_as_string("res://project.godot"));
@@ -375,6 +475,19 @@ void GodotNoaScriptStripPlugin::_export_begin(const HashSet<String> &p_features,
 		return;
 	}
 	const String category = TTR("Strip Unused Scripts");
+
+	if (!raw_scanned.is_empty()) {
+		platform->add_message(EditorExportPlatform::EXPORT_MESSAGE_INFO, category,
+				vformat(TTR("%d files have no known format; only the readable strings in them were checked for script paths: %s"), raw_scanned.size(), String(", ").join(raw_scanned.slice(0, 10))));
+	}
+	if (!unanalysed.is_empty()) {
+		// A file could not be read, so a script that only it names could be wrongly left out. Leave nothing out.
+		active = false;
+		stripped.clear();
+		platform->add_message(EditorExportPlatform::EXPORT_MESSAGE_WARNING, category,
+				vformat(TTR("No script was left out: these files could not be analyzed (too large or unreadable): %s. Remove \"Strip Unused Scripts\" for this export or make the files smaller."), String(", ").join(unanalysed.slice(0, 10))));
+		return;
+	}
 
 	uint64_t stripped_bytes = 0;
 	Vector<String> stripped_list;

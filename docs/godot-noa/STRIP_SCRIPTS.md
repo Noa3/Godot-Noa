@@ -35,6 +35,14 @@ Static analysis cannot know the target of `load(some_variable)`. So:
 Not covered: C# scripts, and code that builds a path from user data or the network. If you load scripts like
 that, list them in `Keep Scripts`.
 
+## How files are read for references
+
+Text files (scenes, resources, JSON, shaders, glTF, ...) are read. For everything the resource loader knows,
+whatever the extension or format (binary scenes and resources, imported glTF/OBJ, material or lightmap files),
+the loader's dependency list is read too, and the import settings. A file with no known format is scanned for
+readable strings (a script path stored plainly in it is found). If a file is too large or cannot be read, nothing
+is left out and the export log says why.
+
 ## What it does not do (measured expectation)
 
 Script source is a small part of an export. With the default `Compressed binary tokens` script mode a typical

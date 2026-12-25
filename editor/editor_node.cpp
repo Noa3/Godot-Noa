@@ -89,6 +89,7 @@
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
+#include "editor/gui/editor_support_menu.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/gui/progress_dialog.h"
@@ -4112,7 +4113,13 @@ void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 			about->popup_centered(Size2(780, 500) * EDSCALE);
 		} break;
 		case HELP_SUPPORT_GODOT_DEVELOPMENT: {
-			OS::get_singleton()->shell_open("https://fund.godotengine.org/?ref=help_menu");
+			// Godot-Noa: The user chooses whom to support (Godot Engine or Godot-Noa).
+			if (!support_menu) {
+				support_menu = memnew(EditorSupportMenu);
+				support_menu->set_ref("help_menu");
+				gui_base->add_child(support_menu);
+			}
+			support_menu->popup_at_mouse();
 		} break;
 	}
 }

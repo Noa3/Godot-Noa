@@ -46,6 +46,7 @@
 #include "editor/gui/editor_about.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
+#include "editor/gui/editor_support_menu.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_version_button.h"
 #include "editor/inspector/editor_inspector.h"
@@ -1601,7 +1602,13 @@ void ProjectManager::_titlebar_resized() {
 }
 
 void ProjectManager::_open_donate_page() {
-	OS::get_singleton()->shell_open("https://fund.godotengine.org/?ref=project_manager");
+	// Godot-Noa: The user chooses whom to support (Godot Engine or Godot-Noa).
+	if (!support_menu) {
+		support_menu = memnew(EditorSupportMenu);
+		support_menu->set_ref("project_manager");
+		add_child(support_menu);
+	}
+	support_menu->popup_below(donate_btn);
 }
 
 // Object methods.

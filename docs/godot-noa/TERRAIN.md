@@ -59,7 +59,7 @@ Abfragen: `terrain.get_height_at(welt_position)`, `get_normal_at(...)`, `interse
 ## Abschalten
 
 - Im Editor-Build: `scons module_terrain_enabled=no`.
-- Exportierte Spiele: Das Modul hat `can_disable_if_unused()`. Mit einem Build-Profil, das aus dem Projekt erkannt wurde (siehe `SLIM_EXPORT.md`), wird es weggelassen, wenn weder `BBTerrain` noch `BBTerrainData` im Projekt vorkommen. 2D-Spiele tragen es also nicht mit.
+- Exportierte Spiele: Das Modul hat `can_disable_if_unused()`. Mit PR 67 (Module schalten sich selbst ab) und einem Build-Profil, das aus dem Projekt erkannt wurde (siehe `SLIM_EXPORT.md`), wird es weggelassen, wenn weder `BBTerrain` noch `BBTerrainData` im Projekt vorkommen. 2D-Spiele tragen es also nicht mit.
 
 ## Test
 

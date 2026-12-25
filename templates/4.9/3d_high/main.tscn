@@ -15,6 +15,12 @@
 [ext_resource type="Texture2D" path="res://textures/wood_albedo.png" id="tex_wood_albedo"]
 [ext_resource type="Texture2D" path="res://textures/wood_roughness.png" id="tex_wood_roughness"]
 [ext_resource type="Texture2D" path="res://textures/wood_normal.png" id="tex_wood_normal"]
+[ext_resource type="Texture2D" path="res://textures/grass_albedo.png" id="tex_grass_albedo"]
+[ext_resource type="Texture2D" path="res://textures/grass_roughness.png" id="tex_grass_roughness"]
+[ext_resource type="Texture2D" path="res://textures/grass_normal.png" id="tex_grass_normal"]
+[ext_resource type="Texture2D" path="res://textures/rock_albedo.png" id="tex_rock_albedo"]
+[ext_resource type="Texture2D" path="res://textures/rock_roughness.png" id="tex_rock_roughness"]
+[ext_resource type="Texture2D" path="res://textures/rock_normal.png" id="tex_rock_normal"]
 
 [sub_resource type="StandardMaterial3D" id="mat_floor"]
 albedo_color = Color(1, 1, 1, 1)
@@ -65,7 +71,27 @@ texture_filter = 5
 roughness = 1
 
 [sub_resource type="StandardMaterial3D" id="mat_grass"]
-albedo_color = Color(0.33, 0.36, 0.22, 1)
+albedo_color = Color(1, 1, 1, 1)
+albedo_texture = ExtResource("tex_grass_albedo")
+roughness_texture = ExtResource("tex_grass_roughness")
+normal_enabled = true
+normal_texture = ExtResource("tex_grass_normal")
+uv1_scale = Vector3(0.25, 0.25, 0.25)
+uv1_triplanar = true
+uv1_world_triplanar = true
+texture_filter = 5
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_rock"]
+albedo_color = Color(1, 1, 1, 1)
+albedo_texture = ExtResource("tex_rock_albedo")
+roughness_texture = ExtResource("tex_rock_roughness")
+normal_enabled = true
+normal_texture = ExtResource("tex_rock_normal")
+uv1_scale = Vector3(0.4, 0.4, 0.4)
+uv1_triplanar = true
+uv1_world_triplanar = true
+texture_filter = 5
 roughness = 1
 
 [sub_resource type="StandardMaterial3D" id="mat_chrome"]
@@ -111,9 +137,41 @@ emission_energy_multiplier = 6
 albedo_color = Color(0.3, 0.2, 0.12, 1)
 roughness = 1
 
+[sub_resource type="StandardMaterial3D" id="mat_birch"]
+albedo_color = Color(0.8, 0.78, 0.72, 1)
+roughness = 0.9
+
 [sub_resource type="StandardMaterial3D" id="mat_leaf"]
 albedo_color = Color(0.17, 0.3, 0.11, 1)
 roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_leaf2"]
+albedo_color = Color(0.27, 0.4, 0.12, 1)
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_leaf3"]
+albedo_color = Color(0.44, 0.4, 0.12, 1)
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_pine"]
+albedo_color = Color(0.07, 0.19, 0.12, 1)
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_flower_y"]
+albedo_color = Color(0.95, 0.75, 0.1, 1)
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="mat_flower_w"]
+albedo_color = Color(0.92, 0.92, 0.88, 1)
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="mat_flower_p"]
+albedo_color = Color(0.85, 0.3, 0.5, 1)
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="mat_flower_b"]
+albedo_color = Color(0.3, 0.38, 0.85, 1)
+roughness = 0.7
 
 [sub_resource type="StandardMaterial3D" id="mat_glow_green"]
 albedo_color = Color(0.05, 0.2, 0.08, 1)
@@ -129,7 +187,7 @@ size = Vector3(14, 0.3, 14)
 size = Vector3(14, 0.3, 14)
 
 [sub_resource type="PlaneMesh" id="mesh_grass"]
-size = Vector2(400, 400)
+size = Vector2(600, 600)
 
 [sub_resource type="BoxMesh" id="mesh_box_2p4_4p6_0p5"]
 size = Vector3(2.4, 4.6, 0.5)
@@ -255,23 +313,32 @@ size = Vector3(0.5, 4.6, 0.5)
 [sub_resource type="BoxShape3D" id="shape_EntranceColumnL"]
 size = Vector3(0.5, 4.6, 0.5)
 
-[sub_resource type="CylinderMesh" id="mesh_trunk"]
-top_radius = 0.28
-bottom_radius = 0.38
-height = 4.0
+[sub_resource type="SphereMesh" id="mesh_unit_sphere"]
+radial_segments = 24
+rings = 12
+radius = 0.5
+height = 1.0
+
+[sub_resource type="CylinderMesh" id="mesh_unit_cone"]
+top_radius = 0.0
+bottom_radius = 1.0
+height = 2.0
 radial_segments = 16
 
-[sub_resource type="SphereMesh" id="mesh_crown_a"]
-radius = 2.6
-height = 5.2
-radial_segments = 24
-rings = 12
+[sub_resource type="CylinderMesh" id="mesh_unit_trunk"]
+top_radius = 0.7
+bottom_radius = 1.0
+height = 1.0
+radial_segments = 12
 
-[sub_resource type="SphereMesh" id="mesh_crown_b"]
-radius = 1.9
-height = 3.8
-radial_segments = 24
-rings = 12
+[sub_resource type="BoxMesh" id="mesh_slab"]
+size = Vector3(1.7, 0.2, 1.2)
+
+[sub_resource type="SphereMesh" id="mesh_bud"]
+radial_segments = 8
+rings = 4
+radius = 0.07
+height = 0.14
 
 [node name="Main" type="Node3D"]
 script = ExtResource("script_demo")
@@ -633,157 +700,1512 @@ surface_material_override/0 = SubResource("mat_plaster")
 [node name="Collision" type="CollisionShape3D" parent="Props/EntranceColumnL"]
 shape = SubResource("shape_EntranceColumnL")
 
+[node name="Terrain" type="Node3D" parent="."]
+
+[node name="Hill0" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(14.07369, 0, 89.60299, 0, 36, 0, -149.33831, 0, 8.44421, -90, -6.79, -120)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Hill1" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(-124.87024, 0, 75.3706, 0, 48, 0, -143.20413, 0, -65.72118, 60, -8.95, -140)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Hill2" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(69.38522, 0, 130.54205, 0, 30, 0, -97.90654, 0, 92.51363, 170, -5.71, -40)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Hill3" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(-103.1769, 0, 52.00674, 0, 26, 0, -38.13827, 0, -140.69577, -170, -4.99, 10)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Hill4" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(52.95753, 0, 76.8297, 0, 30, 0, -182.47055, 0, 22.29791, -40, -5.71, 150)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Hill5" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(-88.08699, 0, 69.95244, 0, 34, 0, -108.8149, 0, -56.62735, 110, -6.43, 120)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Mound0" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(9.41498, 0, 7.40098, 0, 3.68, 0, -10.36138, 0, 6.72499, 16, -0.55, -8)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Mound1" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(12.91971, 0, 8.35546, 0, 5.52, 0, -12.5332, 0, 8.61314, -18, -0.67, -14)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Mound2" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(-13.30579, 0, 6.66428, 0, 3.22, 0, -8.88571, 0, -9.97934, 22, -0.52, 14)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Mound3" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(0.07471, 0, 9.99986, 0, 4.14, 0, -13.9998, 0, 0.05336, -16, -0.58, 16)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Mound4" type="MeshInstance3D" parent="Terrain"]
+transform = Transform3D(5.74705, 0, 11.58332, 0, 6.9, 0, -21.23609, 0, 3.13475, 4, -0.76, -26)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Path" type="Node3D" parent="."]
+
+[node name="Slab0" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.97213, 0, 0.23445, 0, 1, 0, -0.23445, 0, 0.97213, 0.73559, -0.2, 9.18735)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab1" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.97573, 0, 0.21897, 0, 1, 0, -0.21897, 0, 0.97573, 0.86542, -0.2, 10.4668)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab2" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.96512, 0, 0.26179, 0, 1, 0, -0.26179, 0, 0.96512, 1.19494, -0.2, 11.73648)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab3" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.98137, 0, 0.19212, 0, 1, 0, -0.19212, 0, 0.98137, 1.6379, -0.2, 12.9945)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab4" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.9592, 0, 0.28272, 0, 1, 0, -0.28272, 0, 0.9592, 1.95434, -0.2, 14.23901)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab5" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.91732, 0, 0.39815, 0, 1, 0, -0.39815, 0, 0.91732, 2.36713, -0.2, 15.46819)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab6" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.95239, 0, 0.30489, 0, 1, 0, -0.30489, 0, 0.95239, 2.70268, -0.2, 16.68021)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab7" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.95051, 0, 0.31071, 0, 1, 0, -0.31071, 0, 0.95051, 3.28222, -0.2, 17.87329)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab8" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.90924, 0, 0.41626, 0, 1, 0, -0.41626, 0, 0.90924, 3.82894, -0.2, 19.04567)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab9" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.85966, 0, 0.51087, 0, 1, 0, -0.51087, 0, 0.85966, 4.38118, -0.2, 20.19563)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab10" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.87728, 0, 0.47997, 0, 1, 0, -0.47997, 0, 0.87728, 5.18445, -0.2, 21.32146)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab11" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.87787, 0, 0.4789, 0, 1, 0, -0.4789, 0, 0.87787, 5.77699, -0.2, 22.42151)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab12" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.84622, 0, 0.53284, 0, 1, 0, -0.53284, 0, 0.84622, 6.53101, -0.2, 23.49416)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab13" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.75455, 0, 0.65624, 0, 1, 0, -0.65624, 0, 0.75455, 7.25504, -0.2, 24.53782)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab14" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.83594, 0, 0.54882, 0, 1, 0, -0.54882, 0, 0.83594, 8.07324, -0.2, 25.55096)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab15" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.81681, 0, 0.5769, 0, 1, 0, -0.5769, 0, 0.81681, 8.92518, -0.2, 26.53208)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab16" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.67781, 0, 0.73524, 0, 1, 0, -0.73524, 0, 0.67781, 9.96874, -0.2, 27.47974)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab17" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.63035, 0, 0.77631, 0, 1, 0, -0.77631, 0, 0.63035, 10.76329, -0.2, 28.39254)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab18" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.68642, 0, 0.72721, 0, 1, 0, -0.72721, 0, 0.68642, 11.83972, -0.2, 29.26914)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab19" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.58756, 0, 0.80918, 0, 1, 0, -0.80918, 0, 0.58756, 12.66649, -0.2, 30.10823)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab20" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.65912, 0, 0.75204, 0, 1, 0, -0.75204, 0, 0.65912, 13.80962, -0.2, 30.90859)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab21" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.60753, 0, 0.79429, 0, 1, 0, -0.79429, 0, 0.60753, 14.95722, -0.2, 31.66904)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab22" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.55455, 0, 0.83215, 0, 1, 0, -0.83215, 0, 0.55455, 15.84994, -0.2, 32.38844)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab23" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.58359, 0, 0.81205, 0, 1, 0, -0.81205, 0, 0.58359, 17.11158, -0.2, 33.06576)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab24" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.51732, 0, 0.85579, 0, 1, 0, -0.85579, 0, 0.51732, 18.13856, -0.2, 33.69997)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Slab25" type="MeshInstance3D" parent="Path"]
+transform = Transform3D(0.35853, 0, 0.93352, 0, 1, 0, -0.93352, 0, 0.35853, 19.42953, -0.2, 34.29016)
+mesh = SubResource("mesh_slab")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Rocks" type="Node3D" parent="."]
+
+[node name="Rock0_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(0.64314, 0.14441, 0.83058, -0.13287, 0.89342, -0.1219, -1.13518, -0.02276, 0.48484, 8.83963, -0.17885, 6.39118)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock0_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(0.75879, 0.16254, 1.22252, -0.25092, 1.24658, -0.09775, -1.53198, -0.12367, 0.62153, 8.50863, -0.13721, 5.30132)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock0_2" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-1.29488, -0.06564, 0.09422, -0.13619, 0.61716, 0.02397, -0.11719, 0.00805, -1.06887, 9.02725, -0.17927, 6.0474)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock1_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(0.73871, -0.00311, 0.54028, -0.09976, 0.54782, 0.11954, -0.58789, -0.09687, 0.65861, 11.32321, -0.21507, 2.70005)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock1_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-0.23757, 0.09171, 1.08315, 0.15622, 0.65841, -0.11734, -1.00616, 0.08058, -0.27397, 10.70922, -0.20544, 3.60509)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock2_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(1.44982, -0.20151, 0.57163, 0.18059, 1.19935, 0.23267, -0.63364, -0.11924, 1.37426, -8.73315, -0.15075, 8.2371)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock2_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-0.59501, -0.02508, 0.49611, -0.10549, 0.43956, -0.01948, -0.66245, -0.04747, -0.44251, -8.99172, -0.22033, 8.4725)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock2_2" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-0.54075, 0.05888, 1.44879, 0.03847, 1.17571, -0.06966, -1.75619, 0.00762, -0.44762, -8.87665, -0.1262, 9.98925)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock3_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-0.35557, 0.02918, 0.67594, 0.03907, 0.48863, -0.03459, -0.86403, 0.01009, -0.27973, 13.05784, -0.21648, 13.12296)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock3_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-0.40172, 0.08954, 0.72205, 0.11721, 0.73125, -0.0644, -0.91824, 0.05417, -0.32411, 13.37232, -0.20909, 13.62732)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock4_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-1.34235, -0.07229, 0.52108, -0.17047, 0.84337, -0.10243, -0.50689, -0.0922, -1.34547, 18.89747, -0.1655, 7.33684)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock4_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-0.89369, 0.07555, 0.84963, 0.1046, 0.70744, -0.07925, -0.78235, 0.00828, -0.98114, 19.37326, -0.19077, 6.7385)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock4_2" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(0.19939, 0.08182, 1.09581, -0.17504, 0.57737, -0.12019, -1.00104, -0.08466, 0.23929, 18.92923, -0.20644, 7.49282)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock5_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-1.81353, 0.14222, 0.12766, 0.20739, 1.35193, 0.12761, -0.1554, 0.1445, -1.31955, -12.48864, -0.12681, 12.46615)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock5_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-1.71033, -0.01953, 0.40662, -0.00308, 1.01964, 0.10545, -0.45991, 0.06582, -1.51285, -12.65009, -0.13289, 12.72264)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock6_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(1.1875, -0.01345, 0.36288, -0.06008, 0.84722, 0.15862, -0.46646, -0.14336, 0.90337, 7.98388, -0.18228, -10.34732)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock6_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-1.50828, 0.08567, 0.35243, 0.23764, 0.81525, 0.21453, -0.38881, 0.16592, -1.23605, 7.10876, -0.15244, -10.12875)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock6_2" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(1.66225, -0.09235, 0.48197, 0.05962, 1.2076, 0.20928, -0.56436, -0.14443, 1.44169, 7.27494, -0.13435, -9.86072)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock7_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(0.36204, -0.07727, 0.91043, 0.02469, 0.58577, 0.12946, -0.9053, -0.01493, 0.36762, -11.53814, -0.21247, -10.49989)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock7_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-1.62588, -0.04459, 0.50854, -0.13295, 0.97738, -0.15117, -0.52145, -0.11016, -1.54708, -10.15011, -0.13874, -9.39597)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock8_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(0.90901, -0.04743, 0.73521, 0.12129, 0.71278, -0.00833, -0.84187, 0.05148, 0.79265, 13.52178, -0.18551, -14.36355)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock8_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(1.0789, -0.00283, 0.63942, 0.06639, 0.61404, -0.07239, -0.74737, 0.05046, 0.91663, 12.61721, -0.17859, -13.07992)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock8_2" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(0.94927, 0.03927, 1.18797, 0.02, 1.18039, -0.08108, -1.18217, 0.0515, 0.95256, 12.52572, -0.15837, -13.96398)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock9_0" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-0.08838, -0.08797, 1.46306, 0.11248, 1.05504, 0.12956, -1.34817, 0.09379, -0.0851, 23.92711, -0.17443, 1.56247)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Rock9_1" type="MeshInstance3D" parent="Rocks"]
+transform = Transform3D(-0.80753, -0.14956, 1.6955, 0.12113, 1.26756, 0.31168, -1.60664, 0.17074, -0.8287, 23.95954, -0.12978, 1.72957)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_rock")
+
+[node name="Bushes" type="Node3D" parent="."]
+
+[node name="Bush0_0" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.07095, 0, 0, 0, 0.80322, 0, 0, 0, 1.07095, 7.7796, 0.06483, 9.30529)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush0_1" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.53708, 0, 0, 0, 1.15281, 0, 0, 0, 1.53708, 8.33049, 0.22798, 10.21341)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush0_2" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.17798, 0, 0, 0, 0.88349, 0, 0, 0, 1.17798, 8.09009, 0.10229, 10.23895)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush1_0" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.46962, 0, 0, 0, 1.10221, 0, 0, 0, 1.46962, -8.76713, 0.20437, 8.30662)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush1_1" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.56036, 0, 0, 0, 1.17027, 0, 0, 0, 1.56036, -9.33159, 0.23613, 7.94229)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush1_2" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.57831, 0, 0, 0, 1.18373, 0, 0, 0, 1.57831, -9.48907, 0.24241, 6.99871)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush2_0" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.41519, 0, 0, 0, 1.06139, 0, 0, 0, 1.41519, 9.60853, 0.18532, -4.38349)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush2_1" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.68549, 0, 0, 0, 1.26412, 0, 0, 0, 1.68549, 10.72908, 0.27992, -4.84339)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush2_2" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.52859, 0, 0, 0, 1.14644, 0, 0, 0, 1.52859, 9.77509, 0.22501, -4.52727)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush3_0" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.62807, 0, 0, 0, 1.22106, 0, 0, 0, 1.62807, -9.09268, 0.25983, -2.71199)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush3_1" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.26973, 0, 0, 0, 0.95229, 0, 0, 0, 1.26973, -10.2276, 0.1344, -3.9907)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush3_2" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.28866, 0, 0, 0, 0.96649, 0, 0, 0, 1.28866, -9.39245, 0.14103, -3.66628)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush4_0" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.57646, 0, 0, 0, 1.18235, 0, 0, 0, 1.57646, 11.57734, 0.24176, 10.1641)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush4_1" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.26739, 0, 0, 0, 0.95054, 0, 0, 0, 1.26739, 12.11095, 0.13359, 9.47359)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush4_2" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.55925, 0, 0, 0, 1.16944, 0, 0, 0, 1.55925, 11.61189, 0.23574, 10.60743)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush5_0" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.38413, 0, 0, 0, 1.0381, 0, 0, 0, 1.38413, -10.17566, 0.17445, -8.11489)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush5_1" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.1338, 0, 0, 0, 0.85035, 0, 0, 0, 1.1338, -9.99903, 0.08683, -8.21989)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush5_2" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.16261, 0, 0, 0, 0.87196, 0, 0, 0, 1.16261, -11.26011, 0.09691, -8.31337)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush6_0" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.07669, 0, 0, 0, 0.80752, 0, 0, 0, 1.07669, 8.87795, 0.06684, -9.12737)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Bush6_1" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.3327, 0, 0, 0, 0.99952, 0, 0, 0, 1.3327, 8.6431, 0.15644, -9.22478)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Bush6_2" type="MeshInstance3D" parent="Bushes"]
+transform = Transform3D(1.24326, 0, 0, 0, 0.93244, 0, 0, 0, 1.24326, 8.9716, 0.12514, -8.71644)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
 [node name="Trees" type="Node3D" parent="."]
 
-[node name="Trunk0" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24, 2.4, -22)
-mesh = SubResource("mesh_trunk")
+[node name="Oak0" type="Node3D" parent="Trees"]
+transform = Transform3D(0.16293, 0, 0.98664, 0, 1, 0, -0.98664, 0, 0.16293, -4.5, -0.31, -14)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Oak0"]
+transform = Transform3D(0.8, 0, 0, 0, 3.6, 0, 0, 0, 0.8, 0, 1.8, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA0" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24, 6.24, -22)
-mesh = SubResource("mesh_crown_a")
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Oak0"]
+transform = Transform3D(2.63772, 0, 0, 0, 2.44803, 0, 0, 0, 2.63772, 0, 5.5, 0)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="CrownB0" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22.56, 8.4, -22.72)
-mesh = SubResource("mesh_crown_b")
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Oak0"]
+transform = Transform3D(3.1947, 0, 0, 0, 2.62464, 0, 0, 0, 3.1947, 1.11968, 4.66959, 1.30675)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Oak0"]
+transform = Transform3D(3.48422, 0, 0, 0, 2.67248, 0, 0, 0, 3.48422, -0.89165, 5.46858, 0.87841)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="Trunk1" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 2, -30)
-mesh = SubResource("mesh_trunk")
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Oak0"]
+transform = Transform3D(3.3455, 0, 0, 0, 2.43814, 0, 0, 0, 3.3455, -1.54721, 4.38343, 0.28521)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Oak0"]
+transform = Transform3D(3.49695, 0, 0, 0, 2.51966, 0, 0, 0, 3.49695, -1.2731, 5.12131, -1.27975)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown5" type="MeshInstance3D" parent="Trees/Oak0"]
+transform = Transform3D(3.232, 0, 0, 0, 2.94524, 0, 0, 0, 3.232, 0.98087, 5.07715, -1.69166)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Pine1" type="Node3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, -0.31, -17)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Pine1"]
+transform = Transform3D(0.42, 0, 0, 0, 2.16, 0, 0, 0, 0.42, 0, 1.08, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA1" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 5.2, -30)
-mesh = SubResource("mesh_crown_a")
-surface_material_override/0 = SubResource("mat_leaf")
+[node name="Tier0" type="MeshInstance3D" parent="Trees/Pine1"]
+transform = Transform3D(2.4, 0, 0, 0, 1.14, 0, 0, 0, 2.4, 0, 1.92, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
 
-[node name="CrownB1" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.8, 7, -30.6)
-mesh = SubResource("mesh_crown_b")
-surface_material_override/0 = SubResource("mat_leaf")
+[node name="Tier1" type="MeshInstance3D" parent="Trees/Pine1"]
+transform = Transform3D(1.76186, 0, 0.82157, 0, 1.14, 0, -0.82157, 0, 1.76186, 0, 3.72, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
 
-[node name="Trunk2" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 2.6, -26)
-mesh = SubResource("mesh_trunk")
+[node name="Tier2" type="MeshInstance3D" parent="Trees/Pine1"]
+transform = Transform3D(0.95647, 0, 1.13987, 0, 1.14, 0, -1.13987, 0, 0.95647, 0, 5.52, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier3" type="MeshInstance3D" parent="Trees/Pine1"]
+transform = Transform3D(0.2671, 0, 0.99684, 0, 1.14, 0, -0.99684, 0, 0.2671, 0, 7.32, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Oak2" type="Node3D" parent="Trees"]
+transform = Transform3D(-0.50942, 0, 0.86052, 0, 1, 0, -0.86052, 0, -0.50942, 13, -0.31, -5)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Oak2"]
+transform = Transform3D(0.88, 0, 0, 0, 3.96, 0, 0, 0, 0.88, 0, 1.98, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA2" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 6.76, -26)
-mesh = SubResource("mesh_crown_a")
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Oak2"]
+transform = Transform3D(3.72562, 0, 0, 0, 3.19869, 0, 0, 0, 3.72562, 0, 6.05, 0)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="CrownB2" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.56, 9.1, -26.78)
-mesh = SubResource("mesh_crown_b")
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Oak2"]
+transform = Transform3D(3.75341, 0, 0, 0, 3.13386, 0, 0, 0, 3.75341, 0.92158, 5.5824, 1.58066)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="Trunk3" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22, 2.2, -20)
-mesh = SubResource("mesh_trunk")
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Oak2"]
+transform = Transform3D(4.1778, 0, 0, 0, 2.96531, 0, 0, 0, 4.1778, -0.97172, 4.97842, 1.2608)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Oak2"]
+transform = Transform3D(3.20458, 0, 0, 0, 2.28583, 0, 0, 0, 3.20458, -2.01088, 5.11373, -0.16508)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Oak2"]
+transform = Transform3D(3.27599, 0, 0, 0, 2.52535, 0, 0, 0, 3.27599, -1.15003, 4.88787, -1.10968)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown5" type="MeshInstance3D" parent="Trees/Oak2"]
+transform = Transform3D(3.07066, 0, 0, 0, 2.63963, 0, 0, 0, 3.07066, 0.66596, 5.74388, -1.19047)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Birch3" type="Node3D" parent="Trees"]
+transform = Transform3D(0.99997, 0.00745, 0, -0.00745, 0.99997, 0, 0, 0, 1, 17, -0.31, 4)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Birch3"]
+transform = Transform3D(0.24, 0, 0, 0, 5.2, 0, 0, 0, 0.24, 0, 2.6, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_birch")
+
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Birch3"]
+transform = Transform3D(2.9, 0, 0, 0, 2.32, 0, 0, 0, 2.9, 0.9, 3.8, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Birch3"]
+transform = Transform3D(2.65, 0, 0, 0, 2.12, 0, 0, 0, 2.65, -0.66365, 4.5, 0.60792)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Birch3"]
+transform = Transform3D(2.4, 0, 0, 0, 1.92, 0, 0, 0, 2.4, 0.07875, 5.2, -0.89655)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Birch3"]
+transform = Transform3D(2.15, 0, 0, 0, 1.72, 0, 0, 0, 2.15, 0.54752, 5.9, 0.7143)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Birch3"]
+transform = Transform3D(1.9, 0, 0, 0, 1.52, 0, 0, 0, 1.9, 0, 6.6, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Pine4" type="Node3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, -0.31, -4)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Pine4"]
+transform = Transform3D(0.385, 0, 0, 0, 1.98, 0, 0, 0, 0.385, 0, 0.99, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA3" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22, 5.72, -20)
-mesh = SubResource("mesh_crown_a")
-surface_material_override/0 = SubResource("mat_leaf")
+[node name="Tier0" type="MeshInstance3D" parent="Trees/Pine4"]
+transform = Transform3D(2.2, 0, 0, 0, 1.045, 0, 0, 0, 2.2, 0, 1.76, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
 
-[node name="CrownB3" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 23.32, 7.7, -20.66)
-mesh = SubResource("mesh_crown_b")
-surface_material_override/0 = SubResource("mat_leaf")
+[node name="Tier1" type="MeshInstance3D" parent="Trees/Pine4"]
+transform = Transform3D(1.61504, 0, 0.75311, 0, 1.045, 0, -0.75311, 0, 1.61504, 0, 3.41, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
 
-[node name="Trunk4" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 2.4, -6)
-mesh = SubResource("mesh_trunk")
+[node name="Tier2" type="MeshInstance3D" parent="Trees/Pine4"]
+transform = Transform3D(0.87676, 0, 1.04488, 0, 1.045, 0, -1.04488, 0, 0.87676, 0, 5.06, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier3" type="MeshInstance3D" parent="Trees/Pine4"]
+transform = Transform3D(0.24484, 0, 0.91377, 0, 1.045, 0, -0.91377, 0, 0.24484, 0, 6.71, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Oak5" type="Node3D" parent="Trees"]
+transform = Transform3D(0.27169, 0, 0.96239, 0, 1, 0, -0.96239, 0, 0.27169, -16, -0.31, 8)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Oak5"]
+transform = Transform3D(0.96, 0, 0, 0, 4.32, 0, 0, 0, 0.96, 0, 2.16, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA4" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 6.24, -6)
-mesh = SubResource("mesh_crown_a")
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Oak5"]
+transform = Transform3D(3.31344, 0, 0, 0, 2.33042, 0, 0, 0, 3.31344, 0, 6.6, 0)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="CrownB4" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 35.44, 8.4, -6.72)
-mesh = SubResource("mesh_crown_b")
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Oak5"]
+transform = Transform3D(3.47681, 0, 0, 0, 2.96437, 0, 0, 0, 3.47681, 1.04496, 5.57438, 1.51245)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="Trunk5" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 1.8, 10)
-mesh = SubResource("mesh_trunk")
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Oak5"]
+transform = Transform3D(3.97775, 0, 0, 0, 3.1959, 0, 0, 0, 3.97775, -0.88646, 6.29873, 1.95479)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Oak5"]
+transform = Transform3D(3.3034, 0, 0, 0, 3.1342, 0, 0, 0, 3.3034, -1.85763, 5.22108, -0.15754)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Oak5"]
+transform = Transform3D(4.55781, 0, 0, 0, 4.01912, 0, 0, 0, 4.55781, -0.45431, 5.81467, -1.77536)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown5" type="MeshInstance3D" parent="Trees/Oak5"]
+transform = Transform3D(4.51522, 0, 0, 0, 3.88308, 0, 0, 0, 4.51522, 1.60497, 6.35052, -1.58295)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Birch6" type="Node3D" parent="Trees"]
+transform = Transform3D(0.99976, -0.02213, 0, 0.02213, 0.99976, 0, 0, 0, 1, -9, -0.31, -19)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Birch6"]
+transform = Transform3D(0.264, 0, 0, 0, 5.72, 0, 0, 0, 0.264, 0, 2.86, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_birch")
+
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Birch6"]
+transform = Transform3D(3.19, 0, 0, 0, 2.552, 0, 0, 0, 3.19, 0.99, 4.18, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Birch6"]
+transform = Transform3D(2.915, 0, 0, 0, 2.332, 0, 0, 0, 2.915, -0.73002, 4.95, 0.66871)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Birch6"]
+transform = Transform3D(2.64, 0, 0, 0, 2.112, 0, 0, 0, 2.64, 0.08662, 5.72, -0.9862)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Birch6"]
+transform = Transform3D(2.365, 0, 0, 0, 1.892, 0, 0, 0, 2.365, 0.60227, 6.49, 0.78573)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Birch6"]
+transform = Transform3D(2.09, 0, 0, 0, 1.672, 0, 0, 0, 2.09, 0, 7.26, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Pine7" type="Node3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22, -0.31, -12)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Pine7"]
+transform = Transform3D(0.49, 0, 0, 0, 2.52, 0, 0, 0, 0.49, 0, 1.26, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA5" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 4.68, 10)
-mesh = SubResource("mesh_crown_a")
-surface_material_override/0 = SubResource("mat_leaf")
+[node name="Tier0" type="MeshInstance3D" parent="Trees/Pine7"]
+transform = Transform3D(2.8, 0, 0, 0, 1.33, 0, 0, 0, 2.8, 0, 2.24, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
 
-[node name="CrownB5" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 31.08, 6.3, 9.46)
-mesh = SubResource("mesh_crown_b")
-surface_material_override/0 = SubResource("mat_leaf")
+[node name="Tier1" type="MeshInstance3D" parent="Trees/Pine7"]
+transform = Transform3D(2.05551, 0, 0.9585, 0, 1.33, 0, -0.9585, 0, 2.05551, 0, 4.34, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
 
-[node name="Trunk6" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30, 2.2, -6)
-mesh = SubResource("mesh_trunk")
+[node name="Tier2" type="MeshInstance3D" parent="Trees/Pine7"]
+transform = Transform3D(1.11588, 0, 1.32985, 0, 1.33, 0, -1.32985, 0, 1.11588, 0, 6.44, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier3" type="MeshInstance3D" parent="Trees/Pine7"]
+transform = Transform3D(0.31162, 0, 1.16297, 0, 1.33, 0, -1.16297, 0, 0.31162, 0, 8.54, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Oak8" type="Node3D" parent="Trees"]
+transform = Transform3D(-0.99088, 0, 0.13472, 0, 1, 0, -0.13472, 0, -0.99088, 26, -0.31, 8)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Oak8"]
+transform = Transform3D(1.04, 0, 0, 0, 4.68, 0, 0, 0, 1.04, 0, 2.34, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA6" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30, 5.72, -6)
-mesh = SubResource("mesh_crown_a")
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Oak8"]
+transform = Transform3D(4.56782, 0, 0, 0, 3.61965, 0, 0, 0, 4.56782, 0, 7.15, 0)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="CrownB6" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28.68, 7.7, -6.66)
-mesh = SubResource("mesh_crown_b")
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Oak8"]
+transform = Transform3D(3.4896, 0, 0, 0, 2.86506, 0, 0, 0, 3.4896, 0.72459, 6.96325, 2.33388)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="Trunk7" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 2.6, 12)
-mesh = SubResource("mesh_trunk")
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Oak8"]
+transform = Transform3D(4.59633, 0, 0, 0, 4.27041, 0, 0, 0, 4.59633, -1.35516, 7.05601, 2.04632)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Oak8"]
+transform = Transform3D(3.96532, 0, 0, 0, 3.66969, 0, 0, 0, 3.96532, -2.30271, 6.54251, -0.21771)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Oak8"]
+transform = Transform3D(4.785, 0, 0, 0, 4.41966, 0, 0, 0, 4.785, -1.76192, 6.66914, -1.70684)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown5" type="MeshInstance3D" parent="Trees/Oak8"]
+transform = Transform3D(3.40289, 0, 0, 0, 2.43345, 0, 0, 0, 3.40289, 0.56613, 5.48634, -1.6217)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Pine9" type="Node3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26, -0.31, -12)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Pine9"]
+transform = Transform3D(0.525, 0, 0, 0, 2.7, 0, 0, 0, 0.525, 0, 1.35, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA7" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 6.76, 12)
-mesh = SubResource("mesh_crown_a")
-surface_material_override/0 = SubResource("mat_leaf")
+[node name="Tier0" type="MeshInstance3D" parent="Trees/Pine9"]
+transform = Transform3D(3, 0, 0, 0, 1.425, 0, 0, 0, 3, 0, 2.4, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
 
-[node name="CrownB7" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -32.44, 9.1, 11.22)
-mesh = SubResource("mesh_crown_b")
-surface_material_override/0 = SubResource("mat_leaf")
+[node name="Tier1" type="MeshInstance3D" parent="Trees/Pine9"]
+transform = Transform3D(2.20233, 0, 1.02696, 0, 1.425, 0, -1.02696, 0, 2.20233, 0, 4.65, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
 
-[node name="Trunk8" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 2, 24)
-mesh = SubResource("mesh_trunk")
+[node name="Tier2" type="MeshInstance3D" parent="Trees/Pine9"]
+transform = Transform3D(1.19558, 0, 1.42484, 0, 1.425, 0, -1.42484, 0, 1.19558, 0, 6.9, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier3" type="MeshInstance3D" parent="Trees/Pine9"]
+transform = Transform3D(0.33388, 0, 1.24604, 0, 1.425, 0, -1.24604, 0, 0.33388, 0, 9.15, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Oak10" type="Node3D" parent="Trees"]
+transform = Transform3D(0.49761, 0, 0.8674, 0, 1, 0, -0.8674, 0, 0.49761, -24, -0.31, 14)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Oak10"]
+transform = Transform3D(1.04, 0, 0, 0, 4.68, 0, 0, 0, 1.04, 0, 2.34, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA8" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 5.2, 24)
-mesh = SubResource("mesh_crown_a")
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Oak10"]
+transform = Transform3D(3.7516, 0, 0, 0, 3.1101, 0, 0, 0, 3.7516, 0, 7.15, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Oak10"]
+transform = Transform3D(4.6796, 0, 0, 0, 4.34821, 0, 0, 0, 4.6796, 0.59529, 5.5301, 1.61518)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="CrownB8" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18.8, 7, 23.4)
-mesh = SubResource("mesh_crown_b")
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Oak10"]
+transform = Transform3D(4.1966, 0, 0, 0, 3.05105, 0, 0, 0, 4.1966, -1.27493, 6.4042, 1.45355)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Oak10"]
+transform = Transform3D(4.64537, 0, 0, 0, 3.87633, 0, 0, 0, 4.64537, -1.55795, 6.31838, 0.21944)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Oak10"]
+transform = Transform3D(4.60049, 0, 0, 0, 3.38355, 0, 0, 0, 4.60049, -1.215, 6.60291, -2.00324)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="Trunk9" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 2.8, -38)
-mesh = SubResource("mesh_trunk")
+[node name="Crown5" type="MeshInstance3D" parent="Trees/Oak10"]
+transform = Transform3D(3.38474, 0, 0, 0, 2.57433, 0, 0, 0, 3.38474, 1.26304, 6.99726, -1.33393)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Birch11" type="Node3D" parent="Trees"]
+transform = Transform3D(0.99999, 0.00428, 0, -0.00428, 0.99999, 0, 0, 0, 1, 12, -0.31, 22)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Birch11"]
+transform = Transform3D(0.264, 0, 0, 0, 5.72, 0, 0, 0, 0.264, 0, 2.86, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_birch")
+
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Birch11"]
+transform = Transform3D(3.19, 0, 0, 0, 2.552, 0, 0, 0, 3.19, 0.99, 4.18, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Birch11"]
+transform = Transform3D(2.915, 0, 0, 0, 2.332, 0, 0, 0, 2.915, -0.73002, 4.95, 0.66871)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Birch11"]
+transform = Transform3D(2.64, 0, 0, 0, 2.112, 0, 0, 0, 2.64, 0.08662, 5.72, -0.9862)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Birch11"]
+transform = Transform3D(2.365, 0, 0, 0, 1.892, 0, 0, 0, 2.365, 0.60227, 6.49, 0.78573)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Birch11"]
+transform = Transform3D(2.09, 0, 0, 0, 1.672, 0, 0, 0, 2.09, 0, 7.26, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Pine12" type="Node3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, -0.31, 26)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Pine12"]
+transform = Transform3D(0.455, 0, 0, 0, 2.34, 0, 0, 0, 0.455, 0, 1.17, 0)
+mesh = SubResource("mesh_unit_trunk")
 surface_material_override/0 = SubResource("mat_bark")
 
-[node name="CrownA9" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 7.28, -38)
-mesh = SubResource("mesh_crown_a")
+[node name="Tier0" type="MeshInstance3D" parent="Trees/Pine12"]
+transform = Transform3D(2.6, 0, 0, 0, 1.235, 0, 0, 0, 2.6, 0, 2.08, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier1" type="MeshInstance3D" parent="Trees/Pine12"]
+transform = Transform3D(1.90868, 0, 0.89003, 0, 1.235, 0, -0.89003, 0, 1.90868, 0, 4.03, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier2" type="MeshInstance3D" parent="Trees/Pine12"]
+transform = Transform3D(1.03617, 0, 1.23486, 0, 1.235, 0, -1.23486, 0, 1.03617, 0, 5.98, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier3" type="MeshInstance3D" parent="Trees/Pine12"]
+transform = Transform3D(0.28936, 0, 1.07991, 0, 1.235, 0, -1.07991, 0, 0.28936, 0, 7.93, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Oak13" type="Node3D" parent="Trees"]
+transform = Transform3D(0.89766, 0, 0.44069, 0, 1, 0, -0.44069, 0, 0.89766, 30, -0.31, -26)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Oak13"]
+transform = Transform3D(1.2, 0, 0, 0, 5.4, 0, 0, 0, 1.2, 0, 2.7, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Oak13"]
+transform = Transform3D(4.96167, 0, 0, 0, 3.62484, 0, 0, 0, 4.96167, 0, 8.25, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Oak13"]
+transform = Transform3D(4.31265, 0, 0, 0, 3.98503, 0, 0, 0, 4.31265, 1.86261, 7.77608, 1.91075)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
 
-[node name="CrownB9" type="MeshInstance3D" parent="Trees"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.68, 9.8, -38.84)
-mesh = SubResource("mesh_crown_b")
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Oak13"]
+transform = Transform3D(5.48427, 0, 0, 0, 4.48477, 0, 0, 0, 5.48427, -0.75626, 6.68606, 2.2357)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Oak13"]
+transform = Transform3D(4.04105, 0, 0, 0, 3.59503, 0, 0, 0, 4.04105, -2.54329, 7.57486, 0.11818)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Oak13"]
+transform = Transform3D(5.38272, 0, 0, 0, 4.61936, 0, 0, 0, 5.38272, -0.85694, 8.03435, -2.2703)
+mesh = SubResource("mesh_unit_sphere")
 surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown5" type="MeshInstance3D" parent="Trees/Oak13"]
+transform = Transform3D(5.23495, 0, 0, 0, 3.69051, 0, 0, 0, 5.23495, 1.2845, 6.60253, -1.6499)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Birch14" type="Node3D" parent="Trees"]
+transform = Transform3D(0.99948, -0.0322, 0, 0.0322, 0.99948, 0, 0, 0, 1, -34, -0.31, -28)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Birch14"]
+transform = Transform3D(0.312, 0, 0, 0, 6.76, 0, 0, 0, 0.312, 0, 3.38, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_birch")
+
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Birch14"]
+transform = Transform3D(3.77, 0, 0, 0, 3.016, 0, 0, 0, 3.77, 1.17, 4.94, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Birch14"]
+transform = Transform3D(3.445, 0, 0, 0, 2.756, 0, 0, 0, 3.445, -0.86275, 5.85, 0.79029)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Birch14"]
+transform = Transform3D(3.12, 0, 0, 0, 2.496, 0, 0, 0, 3.12, 0.10237, 6.76, -1.16551)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Birch14"]
+transform = Transform3D(2.795, 0, 0, 0, 2.236, 0, 0, 0, 2.795, 0.71177, 7.67, 0.92859)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Birch14"]
+transform = Transform3D(2.47, 0, 0, 0, 1.976, 0, 0, 0, 2.47, 0, 8.58, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Pine15" type="Node3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.31, -36)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Pine15"]
+transform = Transform3D(0.56, 0, 0, 0, 2.88, 0, 0, 0, 0.56, 0, 1.44, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="Tier0" type="MeshInstance3D" parent="Trees/Pine15"]
+transform = Transform3D(3.2, 0, 0, 0, 1.52, 0, 0, 0, 3.2, 0, 2.56, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier1" type="MeshInstance3D" parent="Trees/Pine15"]
+transform = Transform3D(2.34915, 0, 1.09543, 0, 1.52, 0, -1.09543, 0, 2.34915, 0, 4.96, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier2" type="MeshInstance3D" parent="Trees/Pine15"]
+transform = Transform3D(1.27529, 0, 1.51983, 0, 1.52, 0, -1.51983, 0, 1.27529, 0, 7.36, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier3" type="MeshInstance3D" parent="Trees/Pine15"]
+transform = Transform3D(0.35614, 0, 1.32911, 0, 1.52, 0, -1.32911, 0, 0.35614, 0, 9.76, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Pine16" type="Node3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 40, -0.31, 4)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Pine16"]
+transform = Transform3D(0.525, 0, 0, 0, 2.7, 0, 0, 0, 0.525, 0, 1.35, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="Tier0" type="MeshInstance3D" parent="Trees/Pine16"]
+transform = Transform3D(3, 0, 0, 0, 1.425, 0, 0, 0, 3, 0, 2.4, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier1" type="MeshInstance3D" parent="Trees/Pine16"]
+transform = Transform3D(2.20233, 0, 1.02696, 0, 1.425, 0, -1.02696, 0, 2.20233, 0, 4.65, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier2" type="MeshInstance3D" parent="Trees/Pine16"]
+transform = Transform3D(1.19558, 0, 1.42484, 0, 1.425, 0, -1.42484, 0, 1.19558, 0, 6.9, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier3" type="MeshInstance3D" parent="Trees/Pine16"]
+transform = Transform3D(0.33388, 0, 1.24604, 0, 1.425, 0, -1.24604, 0, 0.33388, 0, 9.15, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Oak17" type="Node3D" parent="Trees"]
+transform = Transform3D(-0.65035, 0, 0.75963, 0, 1, 0, -0.75963, 0, -0.65035, -42, -0.31, 2)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Oak17"]
+transform = Transform3D(1.28, 0, 0, 0, 5.76, 0, 0, 0, 1.28, 0, 2.88, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Oak17"]
+transform = Transform3D(5.4645, 0, 0, 0, 4.96512, 0, 0, 0, 5.4645, 0, 8.8, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Oak17"]
+transform = Transform3D(5.46703, 0, 0, 0, 4.43487, 0, 0, 0, 5.46703, 0.97127, 7.52196, 2.22795)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Oak17"]
+transform = Transform3D(4.67858, 0, 0, 0, 3.447, 0, 0, 0, 4.67858, -1.12186, 7.26446, 1.741)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Oak17"]
+transform = Transform3D(4.31619, 0, 0, 0, 3.64777, 0, 0, 0, 4.31619, -2.7058, 7.74669, 0.608)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Oak17"]
+transform = Transform3D(5.04397, 0, 0, 0, 4.03392, 0, 0, 0, 5.04397, -1.4113, 7.98308, -1.55481)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown5" type="MeshInstance3D" parent="Trees/Oak17"]
+transform = Transform3D(4.9466, 0, 0, 0, 4.57359, 0, 0, 0, 4.9466, 1.64075, 7.63069, -2.07115)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Pine18" type="Node3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, -0.31, 34)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Pine18"]
+transform = Transform3D(0.525, 0, 0, 0, 2.7, 0, 0, 0, 0.525, 0, 1.35, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="Tier0" type="MeshInstance3D" parent="Trees/Pine18"]
+transform = Transform3D(3, 0, 0, 0, 1.425, 0, 0, 0, 3, 0, 2.4, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier1" type="MeshInstance3D" parent="Trees/Pine18"]
+transform = Transform3D(2.20233, 0, 1.02696, 0, 1.425, 0, -1.02696, 0, 2.20233, 0, 4.65, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier2" type="MeshInstance3D" parent="Trees/Pine18"]
+transform = Transform3D(1.19558, 0, 1.42484, 0, 1.425, 0, -1.42484, 0, 1.19558, 0, 6.9, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Tier3" type="MeshInstance3D" parent="Trees/Pine18"]
+transform = Transform3D(0.33388, 0, 1.24604, 0, 1.425, 0, -1.24604, 0, 0.33388, 0, 9.15, 0)
+mesh = SubResource("mesh_unit_cone")
+surface_material_override/0 = SubResource("mat_pine")
+
+[node name="Oak19" type="Node3D" parent="Trees"]
+transform = Transform3D(0.52923, 0, 0.84848, 0, 1, 0, -0.84848, 0, 0.52923, -22, -0.31, 36)
+
+[node name="Trunk" type="MeshInstance3D" parent="Trees/Oak19"]
+transform = Transform3D(1.2, 0, 0, 0, 5.4, 0, 0, 0, 1.2, 0, 2.7, 0)
+mesh = SubResource("mesh_unit_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="Crown0" type="MeshInstance3D" parent="Trees/Oak19"]
+transform = Transform3D(5.41573, 0, 0, 0, 4.5006, 0, 0, 0, 5.41573, 0, 8.25, 0)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown1" type="MeshInstance3D" parent="Trees/Oak19"]
+transform = Transform3D(5.00427, 0, 0, 0, 4.02076, 0, 0, 0, 5.00427, 0.92509, 8.15566, 2.82367)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown2" type="MeshInstance3D" parent="Trees/Oak19"]
+transform = Transform3D(4.55952, 0, 0, 0, 4.30934, 0, 0, 0, 4.55952, -1.37238, 6.89596, 2.31609)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Crown3" type="MeshInstance3D" parent="Trees/Oak19"]
+transform = Transform3D(4.39288, 0, 0, 0, 3.78428, 0, 0, 0, 4.39288, -2.85442, 6.72816, -0.35141)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf2")
+
+[node name="Crown4" type="MeshInstance3D" parent="Trees/Oak19"]
+transform = Transform3D(5.60101, 0, 0, 0, 4.4041, 0, 0, 0, 5.60101, -1.32145, 7.84878, -2.62458)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Crown5" type="MeshInstance3D" parent="Trees/Oak19"]
+transform = Transform3D(5.0818, 0, 0, 0, 3.98534, 0, 0, 0, 5.0818, 1.34175, 8.01874, -1.35015)
+mesh = SubResource("mesh_unit_sphere")
+surface_material_override/0 = SubResource("mat_leaf3")
+
+[node name="Flowers" type="Node3D" parent="."]
+
+[node name="Flower0" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.43353, -0.13, 7.65873)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower1" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.93603, -0.13, -6.77091)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower2" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.08026, -0.13, -3.49587)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower3" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.79874, -0.13, 10.29689)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower4" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.56014, -0.13, 1.48119)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower5" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.52302, -0.13, 8.75222)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower6" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.26498, -0.13, 14.66696)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower7" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.12606, -0.13, 7.45373)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower8" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.06051, -0.13, 11.41525)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower9" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.94295, -0.13, 7.9132)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower10" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.3658, -0.13, 2.03338)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower11" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.90809, -0.13, -3.68878)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower12" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.47651, -0.13, 11.36003)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower13" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.88404, -0.13, -4.31361)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower14" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.74992, -0.13, 8.43093)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower15" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.64231, -0.13, 6.58141)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower16" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.39483, -0.13, 6.28255)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower17" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.5661, -0.13, 6.7032)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower18" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.3146, -0.13, 8.23595)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower19" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.30254, -0.13, 5.81895)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower20" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.10033, -0.13, 12.46309)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower21" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.42836, -0.13, -4.21255)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower22" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.2357, -0.13, 2.92867)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower23" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.51286, -0.13, 9.85698)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower24" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.85872, -0.13, 10.81583)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower25" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.73922, -0.13, 3.004)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower26" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.75121, -0.13, 9.95478)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower27" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.89445, -0.13, -5.24464)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower28" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.83451, -0.13, 6.48975)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower29" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.4979, -0.13, 16.88245)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower30" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.54418, -0.13, 12.66133)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower31" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.78344, -0.13, 12.40706)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower32" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.68753, -0.13, 11.84909)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower33" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.67174, -0.13, 9.01188)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower34" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.32025, -0.13, 12.47695)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower35" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.83697, -0.13, -3.98588)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower36" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.9829, -0.13, 10.97231)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower37" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.39164, -0.13, -0.12897)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower38" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.44131, -0.13, 12.52276)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower39" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.17644, -0.13, 7.58484)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower40" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.68466, -0.13, 10.1609)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower41" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.90819, -0.13, 12.99019)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower42" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.1075, -0.13, 16.08261)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower43" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.8441, -0.13, 8.68535)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower44" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.70799, -0.13, -5.44096)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower45" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.01947, -0.13, -5.11052)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower46" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.60007, -0.13, 18.53201)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower47" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.44379, -0.13, 6.65068)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower48" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.49437, -0.13, 6.27861)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower49" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.41395, -0.13, -1.9731)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower50" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.19755, -0.13, -8.49675)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower51" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.39709, -0.13, -0.34326)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower52" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.67153, -0.13, 7.36919)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower53" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.47091, -0.13, -4.56657)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower54" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.51767, -0.13, 11.18527)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower55" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.31497, -0.13, 0.63445)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower56" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.59119, -0.13, -4.33815)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower57" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.68831, -0.13, 14.56104)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower58" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.47683, -0.13, -8.33274)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower59" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.85186, -0.13, 6.08754)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower60" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.14538, -0.13, 16.48671)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower61" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.17644, -0.13, 10.58264)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower62" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.88507, -0.13, 8.62361)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower63" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.46527, -0.13, 3.8269)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower64" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.00693, -0.13, -4.8293)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower65" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.25107, -0.13, 5.41222)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
+
+[node name="Flower66" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.39383, -0.13, 7.60454)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_p")
+cast_shadow = 0
+
+[node name="Flower67" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.28434, -0.13, -5.65414)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_b")
+cast_shadow = 0
+
+[node name="Flower68" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.89888, -0.13, 9.33408)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_y")
+cast_shadow = 0
+
+[node name="Flower69" type="MeshInstance3D" parent="Flowers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.8878, -0.13, 4.64129)
+mesh = SubResource("mesh_bud")
+surface_material_override/0 = SubResource("mat_flower_w")
+cast_shadow = 0
 
 [node name="Camera" type="Camera3D" parent="."]
 transform = Transform3D(0.76276, -0.04013, 0.64544, 0, 0.99807, 0.06206, -0.64669, -0.04734, 0.76129, 6.6, 1.9, 7.4)

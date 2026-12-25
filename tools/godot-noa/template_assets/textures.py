@@ -164,7 +164,46 @@ def plaster(n=512):
     save("plaster_roughness.png", rough)
 
 
+# ---------------------------------------------------------------- grass meadow
+def grass(n=1024):
+    fine = fbm(n, 0.9, 61)  # blade-like speckle
+    mid = fbm(n, 2.0, 62)
+    big = fbm(n, 3.0, 63)
+    dry = fbm(n, 3.4, 64)
+    green = np.array([0.20, 0.34, 0.10])
+    lush = np.array([0.30, 0.46, 0.14])
+    yellow = np.array([0.46, 0.46, 0.20])
+    t = np.clip((big - 0.25) * 1.6, 0, 1)[..., None]
+    alb = green + (lush - green) * t
+    dry_t = np.clip((dry - 0.58) * 3.0, 0, 1)[..., None]
+    alb = alb + (yellow - alb) * dry_t * 0.7
+    alb = alb * (0.62 + 0.62 * fine[..., None]) * (0.9 + 0.2 * mid[..., None])
+    height = 0.7 * fine + 0.3 * mid
+    rough = 0.82 + 0.15 * fine
+    save("grass_albedo.png", alb)
+    save("grass_normal.png", normal_from_height(height, 5.0))
+    save("grass_roughness.png", rough)
+
+
+# ---------------------------------------------------------------- rock
+def rock(n=1024):
+    base = fbm(n, 2.4, 71)
+    detail = fbm(n, 1.4, 72)
+    ridged = 1.0 - np.abs(2.0 * fbm(n, 2.8, 73) - 1.0)
+    cracks = np.clip((ridged - 0.9) * 10.0, 0, 1)
+    c1 = np.array([0.34, 0.33, 0.31])
+    c2 = np.array([0.52, 0.49, 0.44])
+    alb = c1 + (c2 - c1) * base[..., None]
+    alb = alb * (0.82 + 0.3 * detail[..., None]) * (1.0 - 0.55 * cracks[..., None])
+    height = 0.5 * base + 0.25 * detail + 0.3 * ridged - 0.4 * cracks
+    rough = 0.72 + 0.22 * detail
+    save("rock_albedo.png", alb)
+    save("rock_normal.png", normal_from_height(height, 5.5))
+    save("rock_roughness.png", rough)
 floor_tiles()
 bricks()
 wood()
 plaster()
+grass()
+rock()
+

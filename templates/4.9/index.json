@@ -56,8 +56,8 @@
 				},
 				{
 					"path": "main.tscn",
-					"size": 30741,
-					"sha256": "e25e811573839f985f019c0f429cfcfe0d46ddf73b4a51197791d9c2e3743e03"
+					"size": 97538,
+					"sha256": "1f9407f8451d1ab9bcfff7ed71fa2dc0db8f78aae06514c850c491cbfd652ba4"
 				},
 				{
 					"path": "scripts/demo.gd",
@@ -130,6 +130,36 @@
 					"sha256": "33c7585ec00ce5f975cb63ab2360a63a1631a09686586ce8f46a74929340d1e5"
 				},
 				{
+					"path": "textures/grass_albedo.png",
+					"size": 1453225,
+					"sha256": "69fee182594f4f58d15bcfe214dd7abef814dd187accdb57cf585dfb92299c8e"
+				},
+				{
+					"path": "textures/grass_albedo.png.import",
+					"size": 541,
+					"sha256": "84f2e3c0fb92cf524eb53c95123bfead7706caef1b07ec045d77c935ed8edf12"
+				},
+				{
+					"path": "textures/grass_normal.png",
+					"size": 2650692,
+					"sha256": "0095e524375f074a97be307c4723f15019eb919fad2eb03e6f00b66fc41feaab"
+				},
+				{
+					"path": "textures/grass_normal.png.import",
+					"size": 541,
+					"sha256": "4dab549bf2fb1b760f64963e913652875437876a664305a7c909b423f8a2b2df"
+				},
+				{
+					"path": "textures/grass_roughness.png",
+					"size": 549764,
+					"sha256": "a9d7b918f415852a89890d937aaab7a00f5046149d14342ca25f2d3a3a6cb7c5"
+				},
+				{
+					"path": "textures/grass_roughness.png.import",
+					"size": 544,
+					"sha256": "f0e77fe0e25bc8f75a92dc349adf8684d9f1e5b777c76dda19173b6bfb4de2bb"
+				},
+				{
 					"path": "textures/plaster_albedo.png",
 					"size": 172002,
 					"sha256": "9571ec7cc101a94a8aed79c6287be82ae89f997331f74d83d7ddf4ad938ecd8d"
@@ -158,6 +188,36 @@
 					"path": "textures/plaster_roughness.png.import",
 					"size": 546,
 					"sha256": "01decc325862df43a3d472ef732b926b95dec0f4a372db2abc93cd1ddaf6cade"
+				},
+				{
+					"path": "textures/rock_albedo.png",
+					"size": 1493812,
+					"sha256": "05d68aec6f19f56e24329ce0f691f7410e99eac4758b5d35c14cb0e3b2ba36b6"
+				},
+				{
+					"path": "textures/rock_albedo.png.import",
+					"size": 540,
+					"sha256": "560c3ba56129219551a37ee09c8fe302dc5df345109c8ed000b4960e05b1fd9d"
+				},
+				{
+					"path": "textures/rock_normal.png",
+					"size": 2357555,
+					"sha256": "455e8e12c1eb84791d8e6bb4b60f87cbd14403afdfd71dce28c4c2a2ba089bee"
+				},
+				{
+					"path": "textures/rock_normal.png.import",
+					"size": 540,
+					"sha256": "729860dcb73ea8e520cc1079d8232ac0ee956d01e281058a475e8d0070b17610"
+				},
+				{
+					"path": "textures/rock_roughness.png",
+					"size": 570769,
+					"sha256": "e85ec15dac4d0603e6bcba91451122ce024e8ce844434c8ffc5c3f0813c0142d"
+				},
+				{
+					"path": "textures/rock_roughness.png.import",
+					"size": 543,
+					"sha256": "8500e412038d4c9001a7e212dfea41795f342fc09848682b306b280f3cdaa369"
 				},
 				{
 					"path": "textures/wood_albedo.png",
@@ -192,8 +252,8 @@
 			],
 			"preview": {
 				"path": "preview.png",
-				"size": 114571,
-				"sha256": "8c547db9c22bb3a7a753ee275a03ae854b381c77a58c0087c2cf21506d8da0f7"
+				"size": 121248,
+				"sha256": "196c47fac9c6663d7c8d3845c07796fc0e9e9a03c98eb1712324ac58bf68e255"
 			}
 		},
 		{
@@ -218,8 +278,8 @@
 				},
 				{
 					"path": "main.tscn",
-					"size": 30719,
-					"sha256": "3eed50b8cb28dfab68ca7b051b21326aceb47eab3c96cb4c2448a82c41d461a5"
+					"size": 64311,
+					"sha256": "6f43fbd6f074e1c71ef7b4f56ce14f815f5c79e107bc4fc03f87188bb2ab4492"
 				},
 				{
 					"path": "scripts/demo.gd",
@@ -292,6 +352,36 @@
 					"sha256": "33c7585ec00ce5f975cb63ab2360a63a1631a09686586ce8f46a74929340d1e5"
 				},
 				{
+					"path": "textures/grass_albedo.png",
+					"size": 358570,
+					"sha256": "bde3037170c60b03f11552703a692f551562efe220659e9c2fddb31d3b3b06c8"
+				},
+				{
+					"path": "textures/grass_albedo.png.import",
+					"size": 541,
+					"sha256": "84f2e3c0fb92cf524eb53c95123bfead7706caef1b07ec045d77c935ed8edf12"
+				},
+				{
+					"path": "textures/grass_normal.png",
+					"size": 606619,
+					"sha256": "c646c1a847295ce8d1b81c39695027343fd4afdb6ba2a45c687578990b369280"
+				},
+				{
+					"path": "textures/grass_normal.png.import",
+					"size": 541,
+					"sha256": "4dab549bf2fb1b760f64963e913652875437876a664305a7c909b423f8a2b2df"
+				},
+				{
+					"path": "textures/grass_roughness.png",
+					"size": 121032,
+					"sha256": "6af3d894c3b143474107546aff958d69384580e17bf92e6c84d7d981b317d971"
+				},
+				{
+					"path": "textures/grass_roughness.png.import",
+					"size": 544,
+					"sha256": "f0e77fe0e25bc8f75a92dc349adf8684d9f1e5b777c76dda19173b6bfb4de2bb"
+				},
+				{
 					"path": "textures/plaster_albedo.png",
 					"size": 172002,
 					"sha256": "9571ec7cc101a94a8aed79c6287be82ae89f997331f74d83d7ddf4ad938ecd8d"
@@ -320,6 +410,36 @@
 					"path": "textures/plaster_roughness.png.import",
 					"size": 546,
 					"sha256": "01decc325862df43a3d472ef732b926b95dec0f4a372db2abc93cd1ddaf6cade"
+				},
+				{
+					"path": "textures/rock_albedo.png",
+					"size": 421107,
+					"sha256": "87bb980fd3ac42491261f22aa094fabce186ef96f358abb5e2138003935ee043"
+				},
+				{
+					"path": "textures/rock_albedo.png.import",
+					"size": 540,
+					"sha256": "560c3ba56129219551a37ee09c8fe302dc5df345109c8ed000b4960e05b1fd9d"
+				},
+				{
+					"path": "textures/rock_normal.png",
+					"size": 580912,
+					"sha256": "defc4edc5fd6122cd7714603e3cf94ecaf8693981fa66ba38a5c9a7860cc025f"
+				},
+				{
+					"path": "textures/rock_normal.png.import",
+					"size": 540,
+					"sha256": "729860dcb73ea8e520cc1079d8232ac0ee956d01e281058a475e8d0070b17610"
+				},
+				{
+					"path": "textures/rock_roughness.png",
+					"size": 134500,
+					"sha256": "7a9b6a50513cc737586469dc29b1399486f20c9fdacb2b6a4eef0e466abe740f"
+				},
+				{
+					"path": "textures/rock_roughness.png.import",
+					"size": 543,
+					"sha256": "8500e412038d4c9001a7e212dfea41795f342fc09848682b306b280f3cdaa369"
 				},
 				{
 					"path": "textures/wood_albedo.png",
@@ -354,8 +474,8 @@
 			],
 			"preview": {
 				"path": "preview.png",
-				"size": 124471,
-				"sha256": "e241e70554e23e3a3240d0f9c6b1f03d69c9dcde6e04ead4b483ef6094155b61"
+				"size": 129712,
+				"sha256": "20605d0a71e33d1db117199b29784614600b0d6a71c40612cf1fe153717dd1a9"
 			}
 		}
 	]

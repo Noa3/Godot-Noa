@@ -202,6 +202,7 @@ layout(set = 0, binding = 2) uniform sampler shadow_sampler;
 #define SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR (1 << 2)
 #define SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR (1 << 3)
 #define SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS (1 << 4)
+#define SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS (1 << 5)
 
 layout(set = 0, binding = 3, std430) restrict readonly buffer OmniLights {
 	LightData data[];
@@ -335,12 +336,12 @@ struct ImplementationData {
 	uint ss_effects_flags;
 	float ssao_light_affect;
 	float ssao_ao_affect;
-	uint pad1;
+	float sdf_far_shadow_max_distance;
 
 	mat4 sdf_to_bounds;
 
 	ivec3 sdf_offset;
-	uint pad2;
+	float sdf_far_shadow_penumbra;
 
 	ivec3 sdf_size;
 	bool gi_upscale_for_msaa;
@@ -491,6 +492,89 @@ layout(set = 1, binding = 35) uniform texture2D ssr_buffer;
 layout(set = 1, binding = 36) uniform texture2D ssr_mip_level_buffer;
 layout(set = 1, binding = 37) uniform texture2DArray sscs_buffer;
 #endif // USE_MULTIVIEW
+
+// Godot-Noa: SDFGI distance field cascades, used for shadows beyond the shadow map range.
+layout(set = 1, binding = 39) uniform texture3D sdfgi_sdf_cascades[SDFGI_MAX_CASCADES];
+
+// Distance to the nearest surface in SDFGI cells, read from one cascade.
+// The cascade index is a switch on constants because indexing the array with a per-pixel value is not allowed.
+float sdfgi_far_shadow_sample(uint p_cascade, vec3 p_uvw) {
+#define SDFGI_FAR_SHADOW_CASE(m_i) \
+	case m_i: \
+		return textureLod(sampler3D(sdfgi_sdf_cascades[m_i], SAMPLER_LINEAR_CLAMP), p_uvw, 0.0).r * 255.0 - 1.0;
+	switch (p_cascade) {
+		SDFGI_FAR_SHADOW_CASE(0)
+		SDFGI_FAR_SHADOW_CASE(1)
+		SDFGI_FAR_SHADOW_CASE(2)
+		SDFGI_FAR_SHADOW_CASE(3)
+		SDFGI_FAR_SHADOW_CASE(4)
+		SDFGI_FAR_SHADOW_CASE(5)
+		SDFGI_FAR_SHADOW_CASE(6)
+		SDFGI_FAR_SHADOW_CASE(7)
+	}
+	return 255.0;
+#undef SDFGI_FAR_SHADOW_CASE
+}
+
+// Soft shadow for a directional light, found by sphere tracing the SDFGI distance field towards the light.
+// p_pos and p_dir are in camera-aligned world space with the SDFGI y scale already applied.
+// p_dir points to the light. p_penumbra is the tangent of the half angle of the light.
+// The soft edge comes from how close the ray passes to the nearest surface compared to how far it has travelled.
+float sdfgi_far_shadow(vec3 p_pos, vec3 p_dir, vec3 p_normal, float p_max_distance, float p_penumbra) {
+	const int MAX_STEPS = 48;
+
+	float shadow = 1.0;
+	float t = 0.0;
+	bool started = false;
+	vec3 origin = p_pos;
+
+	for (int step = 0; step < MAX_STEPS; step++) {
+		vec3 pos = origin + p_dir * t;
+
+		// Use the finest cascade that contains the point, keeping one cell away from its border.
+		uint cascade = sdfgi.max_cascades;
+		vec3 cell_pos = vec3(0.0);
+		for (uint i = 0; i < sdfgi.max_cascades; i++) {
+			vec3 q = (pos - sdfgi.cascades[i].position) * sdfgi.cascades[i].to_cell;
+			if (all(greaterThan(q, vec3(1.0))) && all(lessThan(q, sdfgi.grid_size - 1.0))) {
+				cascade = i;
+				cell_pos = q;
+				break;
+			}
+		}
+		if (cascade >= sdfgi.max_cascades) {
+			break; // Left the distance field (or never was in it): nothing more to find.
+		}
+
+		float cell_size = 1.0 / sdfgi.cascades[cascade].to_cell;
+
+		if (!started) {
+			// Move off the surface so it does not shadow itself, the distance field is only as sharp as its cells.
+			started = true;
+			origin = p_pos + (p_normal + p_dir) * (cell_size * 1.5);
+			pos = origin;
+			t = 0.0;
+			continue;
+		}
+
+		float d = sdfgi_far_shadow_sample(cascade, cell_pos / sdfgi.grid_size) * cell_size;
+
+		// The edge is at least two cells wide: the field stores whole cell distances, so a narrower edge shows the cells as steps.
+		shadow = min(shadow, clamp(d / max(t * p_penumbra, cell_size * 2.0), 0.0, 1.0));
+
+		if (d < cell_size * 0.1) {
+			shadow = 0.0;
+			break;
+		}
+		t += max(d, cell_size * 0.5);
+
+		if (t > p_max_distance) {
+			break;
+		}
+	}
+
+	return shadow * shadow * (3.0 - 2.0 * shadow);
+}
 
 #endif
 

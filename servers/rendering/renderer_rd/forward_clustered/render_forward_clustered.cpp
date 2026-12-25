@@ -778,6 +778,13 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 					rb_data = rd->get_custom_data(RB_SCOPE_FORWARD_CLUSTERED);
 					ss_flags |= (rb_data.is_valid() && !rb_data->ss_effects_data.ssr.half_size) ? SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR : 0;
 				}
+
+				// Godot-Noa: far shadows need the SDFGI distance field, so they only run while SDFGI is active for this view.
+				if (environment_get_sdfgi_enabled(p_render_data->environment) && rd->has_custom_data(RB_SCOPE_SDFGI) && bool(GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/sdf_far_shadows/enabled"))) {
+					ss_flags |= SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS;
+					scene_state.ubo.sdf_far_shadow_max_distance = GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/sdf_far_shadows/max_distance");
+					scene_state.ubo.sdf_far_shadow_penumbra = Math::tan(Math::deg_to_rad(0.5f * float(GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/sdf_far_shadows/softness"))));
+				}
 			}
 		}
 		scene_state.ubo.ss_effects_flags = ss_flags;
@@ -3884,6 +3891,22 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 
 		RID texture = sscs.is_valid() ? sscs : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK);
 		u.append_id(texture);
+		uniforms.push_back(u);
+	}
+	{
+		// Godot-Noa: the SDFGI distance field cascades, used for far shadows. Defaults are never read while the flag is off.
+		RD::Uniform u;
+		u.binding = 39;
+		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+		Ref<RendererRD::GI::SDFGI> sdfgi;
+		if (rb.is_valid() && rb->has_custom_data(RB_SCOPE_SDFGI)) {
+			sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
+		}
+		RID default_sdf = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
+		for (uint32_t i = 0; i < RendererRD::GI::SDFGI::MAX_CASCADES; i++) {
+			RID t = (sdfgi.is_valid() && i < sdfgi->cascades.size()) ? sdfgi->cascades[i].sdf_tex : RID();
+			u.append_id(t.is_valid() ? t : default_sdf);
+		}
 		uniforms.push_back(u);
 	}
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED

@@ -31,7 +31,9 @@
 #pragma once
 
 #include "core/error/error_list.h"
+#include "core/io/marshalls.h"
 #include "core/object/ref_counted.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/vector.h"
 #include "core/variant/variant.h"
 
@@ -51,8 +53,84 @@ class GDScriptFunction;
  * of this format.
  */
 class GDScriptFunctionSerializer {
-	struct Writer;
-	struct Reader;
+public:
+	// Small helpers to write and read the format. Integers are little endian, strings are UTF-8 with a 32 bit length.
+	struct Writer {
+		Vector<uint8_t> data;
+		// Script files other than `own_path` that the written data refers to. They must be loaded before it is used.
+		String own_path;
+		HashSet<String> dependencies;
+
+		void bytes(const uint8_t *p_bytes, int p_count) {
+			const int old_size = data.size();
+			data.resize(old_size + p_count);
+			if (p_count > 0) {
+				memcpy(data.ptrw() + old_size, p_bytes, p_count);
+			}
+		}
+		void u8(uint8_t p_value) { data.push_back(p_value); }
+		void u32(uint32_t p_value) {
+			uint8_t buffer[4];
+			encode_uint32(p_value, buffer);
+			bytes(buffer, 4);
+		}
+		void i32(int32_t p_value) { u32((uint32_t)p_value); }
+		void str(const String &p_string) {
+			const CharString utf8 = p_string.utf8();
+			u32(utf8.length());
+			bytes((const uint8_t *)utf8.get_data(), utf8.length());
+		}
+		void name(const StringName &p_name) { str(String(p_name)); }
+	};
+
+	struct Reader {
+		const uint8_t *data = nullptr;
+		int size = 0;
+		int pos = 0;
+		bool failed = false;
+
+		bool has(int p_count) {
+			if (failed || p_count < 0 || size - pos < p_count) {
+				failed = true;
+				return false;
+			}
+			return true;
+		}
+		uint8_t u8() {
+			if (!has(1)) {
+				return 0;
+			}
+			return data[pos++];
+		}
+		uint32_t u32() {
+			if (!has(4)) {
+				return 0;
+			}
+			const uint32_t value = decode_uint32(data + pos);
+			pos += 4;
+			return value;
+		}
+		int32_t i32() { return (int32_t)u32(); }
+		// Reads an element count and rejects counts that cannot fit in the rest of the data (every element needs a byte).
+		uint32_t count() {
+			const uint32_t value = u32();
+			if (value > (uint32_t)(size - pos)) {
+				failed = true;
+				return 0;
+			}
+			return value;
+		}
+		String str() {
+			const uint32_t length = count();
+			if (failed) {
+				return String();
+			}
+			String result = String::utf8((const char *)data + pos, length);
+			pos += length;
+			return result;
+		}
+		StringName name() { return StringName(str()); }
+	};
 
 #ifdef TOOLS_ENABLED
 	static bool _write_function(Writer &r_writer, const GDScriptFunction *p_function);
@@ -65,7 +143,6 @@ class GDScriptFunctionSerializer {
 	static bool _read_type(Reader &r_reader, GDScript *p_context, GDScriptDataType &r_type);
 	static bool _read_variant(Reader &r_reader, GDScript *p_context, Variant &r_variant);
 
-public:
 	// Bump when the layout changes. Caches written by another version are never read.
 	static constexpr uint32_t FORMAT_VERSION = 1;
 

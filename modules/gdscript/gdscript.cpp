@@ -44,10 +44,12 @@
 #include "core/object/class_db.h"
 #include "core/templates/rb_set.h"
 
-#ifdef TOOLS_ENABLED
 #include "gdscript_function_serializer.h"
+#include "gdscript_precompiled.h"
 
 #include "core/os/os.h"
+
+#ifdef TOOLS_ENABLED
 #include "editor/gdscript_docgen.h"
 #endif
 
@@ -808,6 +810,22 @@ Error GDScript::reload(bool p_keep_state) {
 #endif
 
 	valid = false;
+#ifndef TOOLS_ENABLED
+	// Data made at export skips parser, analyzer and compiler. If it does not fit, the script is compiled as usual.
+	if (!p_keep_state) {
+		const Vector<uint8_t> precompiled = GDScriptPrecompiled::find(path);
+		if (!precompiled.is_empty() && GDScriptPrecompiled::load(this, precompiled, GDScriptPrecompiled::hash_source(source, binary_tokens)) == OK) {
+			if (ScriptServer::is_scripting_enabled() || tool) {
+				Error static_err = _static_init();
+				if (static_err) {
+					return static_err;
+				}
+			}
+			reloading = false;
+			return OK;
+		}
+	}
+#endif
 	GDScriptParser parser;
 	Error err;
 	if (!binary_tokens.is_empty()) {
@@ -883,9 +901,15 @@ Error GDScript::reload(bool p_keep_state) {
 
 #if defined(TOOLS_ENABLED) && defined(DEBUG_ENABLED)
 	if (!p_keep_state && !OS::get_singleton()->get_environment("GODOT_GDSCRIPT_ROUNDTRIP").is_empty()) {
-		int replaced = 0;
-		int skipped = 0;
-		GDScriptFunctionSerializer::roundtrip(this, replaced, skipped);
+		if (OS::get_singleton()->get_environment("GODOT_GDSCRIPT_ROUNDTRIP") == "2") {
+			if (is_root_script() && !path.is_empty()) {
+				GDScriptPrecompiled::roundtrip(this, GDScriptPrecompiled::hash_source(source, binary_tokens));
+			}
+		} else {
+			int replaced = 0;
+			int skipped = 0;
+			GDScriptFunctionSerializer::roundtrip(this, replaced, skipped);
+		}
 	}
 #endif
 

@@ -57,80 +57,6 @@ enum VariantTag : uint8_t {
 	TAG_DICTIONARY, // Same for dictionaries.
 };
 
-struct GDScriptFunctionSerializer::Writer {
-	Vector<uint8_t> data;
-
-	void bytes(const uint8_t *p_bytes, int p_count) {
-		const int old_size = data.size();
-		data.resize(old_size + p_count);
-		if (p_count > 0) {
-			memcpy(data.ptrw() + old_size, p_bytes, p_count);
-		}
-	}
-	void u8(uint8_t p_value) { data.push_back(p_value); }
-	void u32(uint32_t p_value) {
-		uint8_t buffer[4];
-		encode_uint32(p_value, buffer);
-		bytes(buffer, 4);
-	}
-	void i32(int32_t p_value) { u32((uint32_t)p_value); }
-	void str(const String &p_string) {
-		const CharString utf8 = p_string.utf8();
-		u32(utf8.length());
-		bytes((const uint8_t *)utf8.get_data(), utf8.length());
-	}
-	void name(const StringName &p_name) { str(String(p_name)); }
-};
-
-struct GDScriptFunctionSerializer::Reader {
-	const uint8_t *data = nullptr;
-	int size = 0;
-	int pos = 0;
-	bool failed = false;
-
-	bool has(int p_count) {
-		if (failed || p_count < 0 || size - pos < p_count) {
-			failed = true;
-			return false;
-		}
-		return true;
-	}
-	uint8_t u8() {
-		if (!has(1)) {
-			return 0;
-		}
-		return data[pos++];
-	}
-	uint32_t u32() {
-		if (!has(4)) {
-			return 0;
-		}
-		const uint32_t value = decode_uint32(data + pos);
-		pos += 4;
-		return value;
-	}
-	int32_t i32() { return (int32_t)u32(); }
-	// Reads an element count and rejects counts that cannot fit in the rest of the data (every element needs a byte).
-	uint32_t count() {
-		const uint32_t value = u32();
-		if (value > (uint32_t)(size - pos)) {
-			failed = true;
-			return 0;
-		}
-		return value;
-	}
-	String str() {
-		const uint32_t length = count();
-		if (failed) {
-			return String();
-		}
-		String result = String::utf8((const char *)data + pos, length);
-		pos += length;
-		return result;
-	}
-	StringName name() { return StringName(str()); }
-};
-
 #ifdef TOOLS_ENABLED
 
 // Reverse lookup from the engine pointers a compiled function holds to something that can be saved.
@@ -298,6 +224,9 @@ bool GDScriptFunctionSerializer::_write_script(Writer &r_writer, const GDScript 
 	const String path = current->get_path();
 	if (path.is_empty() || path.contains("::")) {
 		return _fail(__LINE__); // Built-in script, it has no file to load it from.
+	}
+	if (path != r_writer.own_path) {
+		r_writer.dependencies.insert(path);
 	}
 	r_writer.str(path);
 	r_writer.u32(chain.size());

@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "components.h"
 #include "mathf.h"
 
 #include "core/object/class_db.h"
@@ -42,6 +43,7 @@
 void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_ABSTRACT_CLASS(Mathf);
+		GDREGISTER_ABSTRACT_CLASS(Components);
 #ifdef TOOLS_ENABLED
 		BuildProfiles::register_settings();
 #endif

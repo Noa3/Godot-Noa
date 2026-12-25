@@ -11,6 +11,8 @@
 class HierarchyCreateMenu : public PopupMenu {
 	GDCLASS(HierarchyCreateMenu, PopupMenu);
 
+	static constexpr int OTHER_NODE_ID = 1000000;
+
 	struct Entry {
 		const char *label;
 		const char *class_name;
@@ -19,6 +21,8 @@ class HierarchyCreateMenu : public PopupMenu {
 	Vector<PopupMenu *> submenus;
 	Vector<String> entry_classes;
 
+	bool built = false;
+	void _build();
 	void _id_pressed(int p_id);
 	void _add_category(const String &p_name, const Vector<Entry> &p_entries);
 	void _update_icons();

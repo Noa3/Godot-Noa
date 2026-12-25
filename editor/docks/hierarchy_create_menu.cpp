@@ -14,7 +14,7 @@ void HierarchyCreateMenu::_bind_methods() {
 }
 
 void HierarchyCreateMenu::_id_pressed(int p_id) {
-	if (p_id < 0) {
+	if (p_id == OTHER_NODE_ID) {
 		emit_signal(SNAME("other_node_selected"));
 	} else if (p_id < entry_classes.size()) {
 		emit_signal(SNAME("node_type_selected"), entry_classes[p_id]);
@@ -47,14 +47,21 @@ void HierarchyCreateMenu::_update_icons() {
 
 void HierarchyCreateMenu::_notification(int p_what) {
 	switch (p_what) {
-		case NOTIFICATION_THEME_CHANGED:
 		case NOTIFICATION_POST_ENTER_TREE: {
+			_build();
+		} break;
+		case NOTIFICATION_THEME_CHANGED: {
 			_update_icons();
 		} break;
 	}
 }
 
-HierarchyCreateMenu::HierarchyCreateMenu() {
+void HierarchyCreateMenu::_build() {
+	// Items are added once the menu is in the tree, so that fonts and theme are available.
+	if (built) {
+		return;
+	}
+	built = true;
 	_add_category(TTR("Empty"), { { "Node", "Node" }, { "Node 3D", "Node3D" }, { "Node 2D", "Node2D" } });
 	_add_category(TTR("3D Object"), { { "Mesh Instance", "MeshInstance3D" }, { "Static Body", "StaticBody3D" }, { "Character Body", "CharacterBody3D" }, { "Rigid Body", "RigidBody3D" }, { "Area", "Area3D" }, { "Collision Shape", "CollisionShape3D" }, { "Sprite", "Sprite3D" } });
 	_add_category(TTR("2D Object"), { { "Sprite", "Sprite2D" }, { "Animated Sprite", "AnimatedSprite2D" }, { "Tile Map Layer", "TileMapLayer" }, { "Static Body", "StaticBody2D" }, { "Character Body", "CharacterBody2D" }, { "Rigid Body", "RigidBody2D" }, { "Area", "Area2D" }, { "Collision Shape", "CollisionShape2D" } });
@@ -64,7 +71,10 @@ HierarchyCreateMenu::HierarchyCreateMenu() {
 	_add_category(TTR("UI"), { { "Control", "Control" }, { "Panel", "Panel" }, { "Label", "Label" }, { "Button", "Button" }, { "Texture Rect", "TextureRect" }, { "Color Rect", "ColorRect" }, { "Line Edit", "LineEdit" }, { "Vertical Box", "VBoxContainer" }, { "Horizontal Box", "HBoxContainer" }, { "Canvas Layer", "CanvasLayer" } });
 	_add_category(TTR("Camera"), { { "Camera 3D", "Camera3D" }, { "Camera 2D", "Camera2D" } });
 	add_separator();
-	add_item(TTR("Other Node..."), -1);
+	add_item(TTR("Other Node..."), OTHER_NODE_ID);
+	_update_icons();
+}
 
+HierarchyCreateMenu::HierarchyCreateMenu() {
 	connect(SceneStringName(id_pressed), callable_mp(this, &HierarchyCreateMenu::_id_pressed));
 }

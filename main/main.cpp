@@ -127,6 +127,7 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/progress_dialog.h"
+#include "editor/project_manager/project_compat_check.h"
 #include "editor/project_manager/project_manager.h"
 #include "editor/register_editor_types.h"
 #include "editor/settings/editor_settings.h"
@@ -287,6 +288,8 @@ static bool dump_extension_api = false;
 static bool include_docs_in_extension_api_dump = false;
 static bool validate_extension_api = false;
 static String validate_extension_api_file;
+static bool check_project_compat = false;
+static String check_project_compat_path;
 #endif
 bool profile_gpu = false;
 
@@ -676,6 +679,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--dump-extension-api-with-docs", "Generate JSON dump of the Godot API like the previous option, but including documentation.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--validate-extension-api <path>", "Validate an extension API file dumped (with one of the two previous options) from a previous version of the engine to ensure API compatibility.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("", "If incompatibilities or errors are detected, the exit code will be non-zero.\n");
+	print_help_option("--check-project-compat <path>", "Check an existing project folder for problems when opening it with this version (GDExtensions, missing classes, version). Does not modify the project. If errors are found, the exit code will be non-zero.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark", "Benchmark the run time and print it to console.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark-file <path>", "Benchmark the run time and save it to a given file in JSON format. The path should be absolute.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #endif // TOOLS_ENABLED
@@ -1646,6 +1650,21 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				N = N->next();
 			} else {
 				OS::get_singleton()->print("Missing file to load argument after --validate-extension-api, aborting.");
+				goto error;
+			}
+		} else if (arg == "--check-project-compat") {
+			editor = true;
+			cmdline_tool = true;
+			check_project_compat = true;
+			// Same hack as for --validate-extension-api.
+			main_args.push_back(arg);
+
+			if (N) {
+				check_project_compat_path = N->get();
+
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing project path after --check-project-compat, aborting.");
 				goto error;
 			}
 		} else if (arg == "--import") {
@@ -4366,6 +4385,18 @@ int Main::start() {
 			Engine::get_singleton()->set_editor_hint(true); // "extension_api.json" should always contains editor singletons.
 			bool valid = GDExtensionAPIDump::validate_extension_json_file(validate_extension_api_file) == OK;
 			return valid ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+
+		if (check_project_compat) {
+			String project_path = check_project_compat_path;
+			if (project_path.is_relative_path()) {
+				project_path = DirAccess::create(DirAccess::ACCESS_FILESYSTEM)->get_current_dir().path_join(project_path);
+			}
+			project_path = project_path.simplify_path();
+			const ProjectCompatCheck::Result compat_result = ProjectCompatCheck::check(project_path);
+			print_line(vformat("Project: %s", project_path));
+			print_line(compat_result.to_text());
+			return compat_result.has_errors() ? EXIT_FAILURE : EXIT_SUCCESS;
 		}
 	}
 

@@ -32,18 +32,21 @@
 
 #include "layer_matrix.h"
 #include "mathf.h"
+#include "node_tags.h"
 
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/build_profiles.h"
 #include "editor/layer_matrix_editor.h"
+#include "editor/prefab_tools.h"
 #include "editor/plugins/editor_plugin.h"
 #endif
 
 void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_ABSTRACT_CLASS(Mathf);
+		GDREGISTER_ABSTRACT_CLASS(NodeTags);
 #ifdef TOOLS_ENABLED
 		BuildProfiles::register_settings();
 #endif
@@ -58,6 +61,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(LayerMatrixDialog);
 		EditorPlugins::add_by_type<BuildProfilesPlugin>();
 		EditorPlugins::add_by_type<LayerMatrixPlugin>();
+		EditorPlugins::add_by_type<PrefabToolsPlugin>();
 	}
 #endif
 }

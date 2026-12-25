@@ -48,6 +48,10 @@ and link errors. If you add a module or feature, it must be switchable (SCons op
 `module_<name>_enabled`, with `#ifdef` guards at every use outside the module) so that this check passes.
 Typical failure: core/scene/editor code that references a disabled module's classes without a guard.
 
+## Modules that switch themselves off
+
+A Godot-Noa module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. When the build profile disables all classes listed in its `get_doc_classes()`, SCons leaves the module out of the build, so the developer does not have to know about it. The profile comes from the project scan, which disables every class the project does not use. Modules that also provide project settings, importers or other things without a class must not opt in. First user: `atmosphere`.
+
 ## Measured results (Noa's PC, Linux/Vulkan, 16 jobs)
 
 - 2D project: slim release template 37.3 MB vs 56.1 MB for the normal one (about 33 % smaller); export runs, game starts.

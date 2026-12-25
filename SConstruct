@@ -208,7 +208,13 @@ opts.Add(BoolVariable("opengl3", "Enable the OpenGL/GLES3 rendering driver", Tru
 opts.Add(BoolVariable("d3d12", "Enable the Direct3D 12 rendering driver on supported platforms", False))
 opts.Add(BoolVariable("metal", "Enable the Metal rendering driver on supported platforms (Apple arm64 only)", False))
 opts.Add(BoolVariable("use_volk", "Use the volk library to load the Vulkan loader dynamically", True))
-opts.Add(BoolVariable("raytracing", "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary", True))
+opts.Add(
+    BoolVariable(
+        "raytracing",
+        "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary",
+        True,
+    )
+)
 opts.Add(BoolVariable("use_streamline", "Enable Streamline support", True))
 opts.Add(BoolVariable("use_aftermath", "Enable NVIDIA Nsight Aftermath GPU crash dump support", False))
 opts.Add(BoolVariable("accesskit", "Enable the AccessKit driver for screen reader support", True))
@@ -1183,6 +1189,16 @@ for name, path in modules_detected.items():
     import config
 
     if config.can_build(env, env["platform"]):
+        # Godot-Noa: a module can opt in with `can_disable_if_unused()`. It is then left out of a build that uses
+        # a feature build profile in which all of its classes are disabled, because the project does not use them.
+        if env.disabled_classes and hasattr(config, "can_disable_if_unused") and config.can_disable_if_unused():
+            module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
+            if module_classes and all(c in env.disabled_classes for c in module_classes):
+                print(f'Module "{name}" is left out: the feature build profile disables all of its classes.')
+                sys.path.remove(path)
+                sys.modules.pop("config")
+                continue
+
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):
             continue

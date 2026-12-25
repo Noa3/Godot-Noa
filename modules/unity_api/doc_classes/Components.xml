@@ -4,7 +4,7 @@
 		Component-style queries on nodes.
 	</brief_description>
 	<description>
-		Helpers for people used to a component model. A game object is a [Node]. Its components are the node itself and its direct child nodes. A [param type] is a class name such as [code]"Area2D"[/code], the global class name of a script, or a [Script] resource. All methods are static. Part of the optional [code]unity_api[/code] module.
+		Helpers for people used to a component model. A game object is a [Node]. Its components are the node itself and its direct child nodes. A type is a class name such as [code]"Area2D"[/code], the global class name of a script, or a [Script] resource. All methods are static. Part of the optional [code]unity_api[/code] module.
 		[codeblock]
 		var body = Components.get_component(self, "CharacterBody2D")
 		var health = Components.get_component_in_children(self, Health) # Health is a script class.

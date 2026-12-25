@@ -54,6 +54,7 @@ class BBMeshInstance : public MeshInstance3D {
 	bool index16 = true;
 	int selected_indices = 0;
 	bool dirty = true;
+	bool rt_stable = false; // Showing the stable (camera independent) selection used while ray tracing.
 	Vector3 last_local;
 	float last_factor = 0.0f;
 	float last_global_threshold = 0.0f;
@@ -67,7 +68,8 @@ class BBMeshInstance : public MeshInstance3D {
 	bool _get_view(View &r_view) const;
 	bool _needs_update(const View &p_view, float p_global_threshold) const;
 	void _apply(const View &p_view, float p_global_threshold);
-	void _create_surface(int p_count);
+	void _create_surface(int p_count, bool p_exact);
+	static bool _ray_tracing_active();
 
 	// Shared by all instances.
 	static Vector<BBMeshInstance *> instances;

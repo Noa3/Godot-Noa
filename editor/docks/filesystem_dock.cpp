@@ -60,6 +60,12 @@
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/inspector/editor_resource_tooltip_plugins.h"
 #include "editor/plugins/editor_resource_conversion_plugin.h"
+
+#include "modules/modules_enabled.gen.h"
+
+#if defined(MODULE_GRAPH_SCRIPT_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
+#include "modules/graph_script/editor/graph_script_plugin.h"
+#endif
 #include "editor/run/editor_run_bar.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/scene/scene_create_dialog.h"
@@ -2692,6 +2698,14 @@ void FileSystemDock::_file_option(int p_option, const Vector<String> &p_selected
 			}
 		} break;
 
+		case FILE_MENU_OPEN_VISUAL_GRAPH: {
+#if defined(MODULE_GRAPH_SCRIPT_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
+			if (p_selected.size() == 1) {
+				GraphScriptPlugin::open_in_graph(p_selected[0]);
+			}
+#endif
+		} break;
+
 		case FILE_MENU_INHERIT: {
 			// Create a new scene inherited from the selected one.
 			if (p_selected.size() == 1) {
@@ -3153,7 +3167,8 @@ bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const Stri
 			StringName cls = p_type;
 			while (!type_match && cls != StringName()) {
 				type_match = String(cls).to_lower().contains(wanted);
-				cls = ClassDB::get_parent_class(cls);
+				// Some file types (e.g. TextFile) are not ClassDB classes and have no parent to ask for.
+				cls = ClassDB::class_exists(cls) ? ClassDB::get_parent_class(cls) : StringName();
 			}
 			if (!type_match) {
 				return false;
@@ -3735,6 +3750,11 @@ void FileSystemDock::_file_and_folders_fill_popup(PopupMenu *p_popup, const Vect
 			p_popup->add_separator();
 		} else if (filenames.size() == 1) {
 			p_popup->add_icon_item(get_editor_theme_icon(SNAME("Load")), TTRC("Open"), FILE_MENU_OPEN);
+#if defined(MODULE_GRAPH_SCRIPT_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
+			if (filenames[0].get_extension().to_lower() == "gd") {
+				p_popup->add_icon_item(get_editor_theme_icon(SNAME("GraphEdit")), TTRC("Open as Visual Graph"), FILE_MENU_OPEN_VISUAL_GRAPH);
+			}
+#endif
 
 			String type = EditorFileSystem::get_singleton()->get_file_type(filenames[0]);
 			if (ClassDB::is_parent_class(type, "Script")) {

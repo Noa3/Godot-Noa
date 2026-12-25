@@ -143,6 +143,7 @@ private:
 		FILE_MENU_EXTEND_SCRIPT,
 		FILE_MENU_RUN_SCRIPT,
 		FILE_MENU_RUN_SCENE,
+		FILE_MENU_OPEN_VISUAL_GRAPH,
 		FILE_MENU_MAX,
 		// Extra shortcuts that don't exist in the menu.
 		EXTRA_FOCUS_PATH,

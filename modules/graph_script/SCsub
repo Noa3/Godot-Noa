@@ -1,0 +1,16 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_graph_script = env_modules.Clone()
+
+module_obj = []
+
+# The graph is built from the GDScript parser, so the gdscript module is required.
+if env.editor_build and env["module_gdscript_enabled"]:
+    env_graph_script.add_source_files(module_obj, "*.cpp")
+    env_graph_script.add_source_files(module_obj, "editor/*.cpp")
+
+env.modules_sources += module_obj

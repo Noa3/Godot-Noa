@@ -33,12 +33,16 @@
 #include "modules/modules_enabled.gen.h"
 
 #if defined(TOOLS_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
+#include "core/object/class_db.h"
+#include "editor/graph_script_add_dialog.h"
 #include "editor/graph_script_plugin.h"
 #endif
 
 void initialize_graph_script_module(ModuleInitializationLevel p_level) {
 #if defined(TOOLS_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		// Registered so that the dialog's own signals (like "confirmed") can be connected.
+		GDREGISTER_INTERNAL_CLASS(GraphScriptAddDialog);
 		EditorPlugins::add_by_type<GraphScriptPlugin>();
 	}
 #endif

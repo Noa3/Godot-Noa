@@ -37,10 +37,10 @@
 
 class Button;
 class ConfirmationDialog;
+class GraphScriptAddDialog;
 class GraphEdit;
 class ItemList;
 class Label;
-class MenuButton;
 class OptionButton;
 class TextEdit;
 class Timer;
@@ -80,7 +80,8 @@ class GraphScriptView : public VBoxContainer {
 	Button *delete_button = nullptr;
 	Button *undo_button = nullptr;
 	Button *redo_button = nullptr;
-	MenuButton *add_button = nullptr;
+	Button *add_button = nullptr;
+	GraphScriptAddDialog *add_dialog = nullptr;
 	ConfirmationDialog *code_dialog = nullptr;
 	TextEdit *code_edit = nullptr;
 	Timer *refresh_timer = nullptr;
@@ -116,7 +117,9 @@ class GraphScriptView : public VBoxContainer {
 	void _delete_selected();
 	void _edit_code();
 	void _code_dialog_confirmed();
-	void _add_menu_pressed(int p_id);
+	void _add_pressed();
+	void _add_picked(const String &p_code, bool p_custom);
+	void _insert_code(const String &p_code);
 	void _undo();
 	void _redo();
 	void _set_status(const String &p_text, bool p_error);

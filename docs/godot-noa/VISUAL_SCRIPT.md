@@ -17,7 +17,7 @@ Im FileSystem-Dock (und im Reiter des Skript-Editors) gibt es per Rechtsklick au
 Oben im Panel **Visual Script**:
 
 - **Edit Code**: öffnet den Text des gewählten Knotens (Wert, Anweisung oder ganzer Block) und ersetzt genau diesen Bereich.
-- **Add**: fügt eine Anweisung nach dem gewählten Knoten ein (ohne Auswahl: am Anfang der Funktion). Fertige Bausteine (Print, Variable, If, For, Warten, Return) oder **Custom Code...**. Tabs im Text sind Einrückebenen, sie werden in die Einrückung des Skripts umgesetzt (Tabs oder Leerzeichen).
+- **Add...**: Dialog mit Suche. Fügt eine Anweisung nach dem gewählten Knoten ein (ohne Auswahl: am Anfang der Funktion). Fertige Bausteine (Print, Variable, If, For, Warten, Return), **Custom Code...** und die eigenen Funktionen (siehe unten). Tabs im Text sind Einrückebenen, sie werden in die Einrückung des Skripts umgesetzt (Tabs oder Leerzeichen).
 - **Delete** (auch Entf-Taste): entfernt die gewählten Anweisungen samt ihrer Zeilen. Ist es die einzige Anweisung eines Blocks, steht dort danach `pass`.
 - **Wert verbinden**: Ausgang eines Knotens auf den Eingang eines anderen ziehen. Im Code wird der Ausdruck des Eingangs durch den Namen der Variable oder den Text des Wertes ersetzt (bei Rechnungen in Klammern, damit sich die Rangfolge nicht ändert). Wer den Wert vorher lieferte, verschwindet mit dem Text.
 - **Undo / Redo**: gehen über den Skript-Editor (Strg+Z auch dort).
@@ -82,11 +82,38 @@ Jeder Knoten kennt den Bereich im Text (Zeile und Spalte von bis), aus dem er ge
 
 Positionen gehören nicht in den Code. Vorschlag für Stufe 3: eine kleine Textdatei **neben dem Skript** (`player.gd.layout`), eine sortierte Zeile pro Knoten. Der Schlüssel ist die Stelle im Code (`_ready/2/1` = Funktion, 3. Anweisung, 2. Teil), nicht eine Zufallszahl. So gibt es bei Git-Merges kaum Konflikte, die Datei darf auch fehlen, und für Knoten ohne Eintrag gilt die **automatische Anordnung** (ist schon in Stufe 1 drin: Ablauf läuft links nach rechts, Werte sitzen links neben dem Knoten, der sie braucht).
 
-## Eigene Knoten für Nutzer
+## Eigene Knoten schreiben
 
-- **Jede eigene Funktion ist automatisch ein Knoten.** Anschlüsse und Typen stammen aus der Signatur, die Beschreibung aus dem `##`-Kommentar. Es gibt nichts zu registrieren. Wer einen eigenen Baustein will, schreibt eine typisierte Funktion (zum Beispiel `static func heal(target: Node, amount: int) -> void` in einem Skript mit `class_name`).
-- **Engine-Funktionen** kommen aus der Klassen-Datenbank der Engine (Methoden, Eigenschaften, Signale), also immer passend zur Godot-Version.
-- **Vorlagen** (mehrere Knoten, die zusammen gehören) können später als `.gd`-Schnipsel im Projekt liegen.
+**Jede öffentliche Funktion der eigenen Skripte ist ein Knoten.** Es gibt nichts zu registrieren. Im Dialog **Add...** erscheinen, mit Suche (Name, Kategorie und Beschreibung):
+
+| Quelle | Kategorie | Aufruf im Code |
+|---|---|---|
+| Funktionen des offenen Skripts | `This Script` | `funktion(...)` |
+| alle Funktionen von Autoload-Skripten (`.gd`) | `Autoloads/<Name>` | `<Name>.funktion(...)` |
+| **statische** Funktionen von Skripten mit `class_name` | `Classes/<Klasse>` | `<Klasse>.funktion(...)` |
+
+Funktionen, die mit `_` beginnen, gelten als privat und fehlen. Autoloads, die Szenen sind, werden noch nicht gelesen. Nicht statische Funktionen eines `class_name`-Skripts brauchen ein Objekt und kommen später (Knoten mit Ziel-Anschluss).
+
+**So schreibt man einen Baustein:**
+
+```gdscript
+class_name Healing
+extends RefCounted
+
+## Heals the target.
+## It must have a health property.
+## @category Gameplay/Health
+static func heal(target: Node, amount: int, tint: Color = Color.RED) -> void:
+	target.health += amount
+```
+
+- Der `##`-Kommentar direkt über der Funktion ist die **Beschreibung** im Dialog (Zeilenumbrüche bleiben).
+- Eine Zeile `@category Ordner/Unterordner` darin legt die **Kategorie** fest. Ohne sie gilt die Standardkategorie aus der Tabelle. Die Zeile erscheint nicht in der Beschreibung.
+- Die **Signatur** (Namen, Typen, Rückgabe) zeigt der Dialog, die Anschlüsse im Graph sind die Parameter. Mit Typen (`amount: int`) ist der Baustein später auch für den nativen Export gut lesbar.
+- Beim Einfügen steht im Code ein Aufruf mit **Platzhaltern** passend zum Typ (`Healing.heal(null, 0)`). Parameter mit Vorgabewert fehlen im Aufruf. Danach zieht man Werte auf die Anschlüsse, die Platzhalter werden dabei ersetzt.
+- Jeder Einfügeschritt wird wie jede andere Änderung vorher geprüft. Kennt die Typanalyse den Namen nicht (zum Beispiel ein Autoload, das nicht eingetragen ist), wird abgelehnt.
+
+Die Funktionen der Engine selbst (Methoden von `Node`, `Input`, ...) kommen als eigener Schritt aus der Klassen-Datenbank. **Vorlagen** (mehrere Knoten, die zusammen gehören) können später als `.gd`-Schnipsel im Projekt liegen.
 
 ## Vergleich mit Unity Visual Scripting
 

@@ -30,7 +30,9 @@
 
 #include "graph_script_view.h"
 
+#include "../graph_script_nodes.h"
 #include "../graph_script_reader.h"
+#include "graph_script_add_dialog.h"
 
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -48,9 +50,7 @@
 #include "scene/gui/graph_node.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
-#include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
-#include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/text_edit.h"
@@ -59,23 +59,6 @@
 namespace {
 constexpr int PORT_TYPE_EXEC = 0;
 constexpr int PORT_TYPE_DATA = 1;
-
-constexpr int ADD_CUSTOM = 1000;
-
-struct Snippet {
-	const char *label;
-	const char *code;
-};
-
-// Statements that can be added from the Add menu. Tabs mean one level of indentation.
-const Snippet SNIPPETS[] = {
-	{ "Print", "print(\"Hello\")" },
-	{ "Variable", "var new_variable := 0" },
-	{ "If", "if true:\n\tpass" },
-	{ "For Loop", "for i in range(10):\n\tpass" },
-	{ "Wait One Frame", "await get_tree().process_frame" },
-	{ "Return", "return" },
-};
 } // namespace
 
 Color GraphScriptView::_port_color(const String &p_type, bool p_exec) {
@@ -505,47 +488,23 @@ void GraphScriptView::_edit_code() {
 }
 
 void GraphScriptView::_code_dialog_confirmed() {
-	const GraphScriptFunction *func = _get_current_function();
-	if (!func) {
+	const String text = code_edit->get_text();
+	if (dialog_mode == DIALOG_INSERT) {
+		_insert_code(text);
 		return;
 	}
+
 	String current;
 	if (!_prepare_edit(current)) {
 		return;
 	}
-	func = _get_current_function();
 	const GraphScriptNode *node = _get_selected_node();
 	GraphScriptChange change;
 	String new_source;
 	String error;
-	const String text = code_edit->get_text();
-
-	if (dialog_mode == DIALOG_EDIT) {
-		if (!node || !GraphScriptEdit::plan_replace(current, node->range, text, change, error)) {
-			_fail(error.is_empty() ? TTR("Select a node first.") : error);
-			return;
-		}
-	} else {
-		bool planned = false;
-		if (node && node->kind == GraphScriptNode::KIND_VALUE) {
-			_fail(TTR("Select a statement (or nothing, to add at the start of the function)."));
-			return;
-		}
-		if (node && node->kind == GraphScriptNode::KIND_STATEMENT) {
-			planned = GraphScriptEdit::plan_insert_after(current, *node, text, change, error);
-		} else {
-			// Nothing or the function's start selected: add at the top of the function body.
-			for (const GraphScriptNode &n : func->nodes) {
-				if (n.kind == GraphScriptNode::KIND_STATEMENT && n.range.is_valid()) {
-					planned = GraphScriptEdit::plan_insert_before(current, n, text, change, error);
-					break;
-				}
-			}
-		}
-		if (!planned) {
-			_fail(error.is_empty() ? TTR("There is no place to add code here.") : error);
-			return;
-		}
+	if (!node || !GraphScriptEdit::plan_replace(current, node->range, text, change, error)) {
+		_fail(error.is_empty() ? TTR("Select a node first.") : error);
+		return;
 	}
 	if (!GraphScriptEdit::check_change(current, change, new_source, error)) {
 		_fail(error);
@@ -554,8 +513,59 @@ void GraphScriptView::_code_dialog_confirmed() {
 	_apply_change(change, new_source);
 }
 
-void GraphScriptView::_add_menu_pressed(int p_id) {
-	if (p_id == ADD_CUSTOM) {
+// Adds statements after the selected statement, or at the start of the function.
+void GraphScriptView::_insert_code(const String &p_code) {
+	String current;
+	if (!_prepare_edit(current)) {
+		return;
+	}
+	const GraphScriptFunction *func = _get_current_function();
+	const GraphScriptNode *node = _get_selected_node();
+	if (!func) {
+		return;
+	}
+	GraphScriptChange change;
+	String new_source;
+	String error;
+
+	bool planned = false;
+	if (node && node->kind == GraphScriptNode::KIND_VALUE) {
+		_fail(TTR("Select a statement (or nothing, to add at the start of the function)."));
+		return;
+	}
+	if (node && node->kind == GraphScriptNode::KIND_STATEMENT) {
+		planned = GraphScriptEdit::plan_insert_after(current, *node, p_code, change, error);
+	} else {
+		// Nothing or the function's start selected: add at the top of the function body.
+		for (const GraphScriptNode &n : func->nodes) {
+			if (n.kind == GraphScriptNode::KIND_STATEMENT && n.range.is_valid()) {
+				planned = GraphScriptEdit::plan_insert_before(current, n, p_code, change, error);
+				break;
+			}
+		}
+	}
+	if (!planned) {
+		_fail(error.is_empty() ? TTR("There is no place to add code here.") : error);
+		return;
+	}
+	if (!GraphScriptEdit::check_change(current, change, new_source, error)) {
+		_fail(error);
+		return;
+	}
+	_apply_change(change, new_source);
+}
+
+void GraphScriptView::_add_pressed() {
+	if (!_get_current_function()) {
+		return;
+	}
+	Vector<GraphScriptNodeEntry> entries = GraphScriptNodes::get_builtin_entries();
+	GraphScriptNodes::collect_project(script_path, source_text, entries);
+	add_dialog->popup_entries(entries);
+}
+
+void GraphScriptView::_add_picked(const String &p_code, bool p_custom) {
+	if (p_custom) {
 		dialog_mode = DIALOG_INSERT;
 		code_dialog->set_title(TTR("Add Code"));
 		code_edit->set_text(String());
@@ -563,12 +573,7 @@ void GraphScriptView::_add_menu_pressed(int p_id) {
 		code_edit->grab_focus();
 		return;
 	}
-	if (p_id < 0 || p_id >= int(sizeof(SNIPPETS) / sizeof(SNIPPETS[0]))) {
-		return;
-	}
-	code_edit->set_text(String::utf8(SNIPPETS[p_id].code));
-	dialog_mode = DIALOG_INSERT;
-	_code_dialog_confirmed();
+	_insert_code(p_code);
 }
 
 void GraphScriptView::_undo() {
@@ -695,16 +700,11 @@ GraphScriptView::GraphScriptView() {
 
 	toolbar->add_child(memnew(VSeparator));
 
-	add_button = memnew(MenuButton);
-	add_button->set_text(TTR("Add"));
-	add_button->set_tooltip_text(TTR("Add a statement after the selected statement (or at the start of the function)"));
-	PopupMenu *add_popup = add_button->get_popup();
-	for (int i = 0; i < int(sizeof(SNIPPETS) / sizeof(SNIPPETS[0])); i++) {
-		add_popup->add_item(TTR(String::utf8(SNIPPETS[i].label)), i);
-	}
-	add_popup->add_separator();
-	add_popup->add_item(TTR("Custom Code..."), ADD_CUSTOM);
-	add_popup->connect("id_pressed", callable_mp(this, &GraphScriptView::_add_menu_pressed));
+	add_button = memnew(Button);
+	add_button->set_text(TTR("Add..."));
+	add_button->set_tooltip_text(TTR("Add a statement after the selected statement (or at the start of the function). Your own functions are listed too."));
+	add_button->set_disabled(true);
+	add_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_add_pressed));
 	toolbar->add_child(add_button);
 
 	edit_button = memnew(Button);
@@ -758,6 +758,10 @@ GraphScriptView::GraphScriptView() {
 	status_label = memnew(Label);
 	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	add_child(status_label);
+
+	add_dialog = memnew(GraphScriptAddDialog);
+	add_dialog->set_picked_callback(callable_mp(this, &GraphScriptView::_add_picked));
+	add_child(add_dialog);
 
 	code_dialog = memnew(ConfirmationDialog);
 	code_dialog->set_ok_button_text(TTR("Apply"));

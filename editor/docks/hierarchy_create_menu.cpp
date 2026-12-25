@@ -4,6 +4,8 @@
 
 #include "hierarchy_create_menu.h"
 
+#include "scene/main/scene_tree.h"
+
 #include "core/object/callable_mp.h"
 #include "editor/editor_node.h"
 #include "editor/themes/editor_scale.h"
@@ -62,7 +64,8 @@ void HierarchyCreateMenu::_build() {
 		return;
 	}
 	built = true;
-	_add_category(TTR("Empty"), { { "Node", "Node" }, { "Node 3D", "Node3D" }, { "Node 2D", "Node2D" } });
+	connect(SceneStringName(id_pressed), callable_mp(this, &HierarchyCreateMenu::_id_pressed));
+	_add_category(TTR("Create Empty"), { { "Node", "Node" }, { "Node 3D", "Node3D" }, { "Node 2D", "Node2D" } });
 	_add_category(TTR("3D Object"), { { "Mesh Instance", "MeshInstance3D" }, { "Static Body", "StaticBody3D" }, { "Character Body", "CharacterBody3D" }, { "Rigid Body", "RigidBody3D" }, { "Area", "Area3D" }, { "Collision Shape", "CollisionShape3D" }, { "Sprite", "Sprite3D" } });
 	_add_category(TTR("2D Object"), { { "Sprite", "Sprite2D" }, { "Animated Sprite", "AnimatedSprite2D" }, { "Tile Map Layer", "TileMapLayer" }, { "Static Body", "StaticBody2D" }, { "Character Body", "CharacterBody2D" }, { "Rigid Body", "RigidBody2D" }, { "Area", "Area2D" }, { "Collision Shape", "CollisionShape2D" } });
 	_add_category(TTR("Effects"), { { "Particles 3D", "GPUParticles3D" }, { "Particles 2D", "GPUParticles2D" }, { "Fog Volume", "FogVolume" }, { "World Environment", "WorldEnvironment" } });
@@ -76,5 +79,4 @@ void HierarchyCreateMenu::_build() {
 }
 
 HierarchyCreateMenu::HierarchyCreateMenu() {
-	connect(SceneStringName(id_pressed), callable_mp(this, &HierarchyCreateMenu::_id_pressed));
 }

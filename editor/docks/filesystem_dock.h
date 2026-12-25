@@ -345,6 +345,8 @@ private:
 
 	void _resource_created();
 	void _quick_create(int p_kind);
+	void _edit_current_file_item();
+	void _start_inline_rename(const String &p_path);
 	void _script_or_shader_created(const Ref<Resource> &p_resource);
 	void _make_scene_confirm();
 	void _rename_operation_confirm(bool p_from_tree);

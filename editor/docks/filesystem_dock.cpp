@@ -75,6 +75,7 @@
 #include "scene/gui/line_edit.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/slider.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
 #include "scene/resources/packed_scene.h"
 #include "servers/display/display_server.h"
@@ -1529,12 +1530,7 @@ void FileSystemDock::_fs_changed() {
 	if (!rename_after_scan.is_empty()) {
 		const String path = rename_after_scan;
 		rename_after_scan.clear();
-		if (display_mode == DISPLAY_MODE_TREE_ONLY) {
-			tree->grab_focus();
-		} else {
-			files->grab_focus();
-		}
-		_file_option(FILE_MENU_RENAME, Vector<String>{ path });
+		_start_inline_rename(path);
 	}
 
 	set_process(false);
@@ -2367,6 +2363,40 @@ void FileSystemDock::_generic_rmb_option_selected(int p_option) {
 		_file_list_rmb_option(p_option);
 	} else {
 		_tree_rmb_option(p_option);
+	}
+}
+
+void FileSystemDock::_edit_current_file_item() {
+	if (files->is_anything_selected()) {
+		files->edit_selected();
+	}
+}
+
+void FileSystemDock::_start_inline_rename(const String &p_path) {
+	to_rename.path = p_path;
+	to_rename.is_file = !p_path.ends_with("/");
+	to_move.clear();
+	to_move.push_back(to_rename);
+
+	if (display_mode != DISPLAY_MODE_TREE_ONLY) {
+		for (int i = 0; i < files->get_item_count(); i++) {
+			if (String(files->get_item_metadata(i)) == p_path) {
+				files->select(i);
+				files->set_current(i);
+				files->grab_focus();
+				// The list lays out its items in the next frame, the edit box needs that position.
+				files->ensure_current_is_visible();
+				get_tree()->connect("process_frame", callable_mp(this, &FileSystemDock::_edit_current_file_item), CONNECT_ONE_SHOT);
+				return;
+			}
+		}
+	}
+	TreeItem *item = tree->get_selected();
+	if (item) {
+		tree->grab_focus();
+		tree->edit_selected(true);
+		const String name = to_rename.is_file ? p_path.get_file() : p_path.left(-1).get_file();
+		tree->set_editor_selection(0, to_rename.is_file ? name.rfind_char('.') : name.length());
 	}
 }
 

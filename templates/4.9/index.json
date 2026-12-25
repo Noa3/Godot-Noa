@@ -36,7 +36,7 @@
 		{
 			"id": "3d_high",
 			"name": "3D (high quality)",
-			"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; Ultra adds SDFGI global illumination.",
+			"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; High adds SDFGI global illumination, and Ultra adds more rays, temporal anti-aliasing and full-resolution screen-space effects.",
 			"renderer": "forward_plus",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
@@ -51,13 +51,13 @@
 			"files": [
 				{
 					"path": "default_env.tres",
-					"size": 1357,
-					"sha256": "ca89087b664de70dff5e75d96400771e245c35bc4fc5daa9cf231d76d5f88e21"
+					"size": 1448,
+					"sha256": "44801e9b112ee781f8ced8d45a6d79c2afd602e9447fdde05eb94f46319fb38a"
 				},
 				{
 					"path": "main.tscn",
-					"size": 97538,
-					"sha256": "1f9407f8451d1ab9bcfff7ed71fa2dc0db8f78aae06514c850c491cbfd652ba4"
+					"size": 97749,
+					"sha256": "19f143a240bc486bbd37c6b3b59fe1edfb83bfff7a26e0555fcc38fc128ed11e"
 				},
 				{
 					"path": "scripts/demo.gd",
@@ -252,14 +252,14 @@
 			],
 			"preview": {
 				"path": "preview.png",
-				"size": 121248,
-				"sha256": "196c47fac9c6663d7c8d3845c07796fc0e9e9a03c98eb1712324ac58bf68e255"
+				"size": 130808,
+				"sha256": "f8bde8a7d090ac85b00f12ec8a8a72e5c5b57c78505190c0fd6d1bc73915a3cd"
 			}
 		},
 		{
 			"id": "3d_light",
 			"name": "3D (light, for weak hardware and mobile)",
-			"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can still switch the quality level.",
+			"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can switch between Low (renders at 67 % with FXAA, hard shadows, no glow), Medium and High (MSAA, softer shadows) while playing. The Mobile renderer has no screen-space effects, so there is no Ultra level here.",
 			"renderer": "mobile",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
@@ -274,17 +274,17 @@
 				{
 					"path": "default_env.tres",
 					"size": 987,
-					"sha256": "f4ef37236c00a0616dd0258f913c2e87579a27c8a628de7559142cd67b6aaa1f"
+					"sha256": "0c2a5521dc7f6a01ad36e44a491a7d9de43a51763477213d43cee8ec73e782fb"
 				},
 				{
 					"path": "main.tscn",
-					"size": 64311,
-					"sha256": "6f43fbd6f074e1c71ef7b4f56ce14f815f5c79e107bc4fc03f87188bb2ab4492"
+					"size": 64522,
+					"sha256": "53334a9e657e5a31c4ed4cd440c0001fd4dd7f5198a6c3a0250e5eae81a30702"
 				},
 				{
 					"path": "scripts/demo.gd",
-					"size": 1228,
-					"sha256": "461f911ca6b4ed3b83299e3606a4f86aba2f3746b97db8321b2319b1d887ed2b"
+					"size": 1322,
+					"sha256": "284a05fdbc034cbebac27574fb6a5f34e9f09a72f5b91751292beb6a52a12e31"
 				},
 				{
 					"path": "scripts/fly_camera.gd",
@@ -474,8 +474,8 @@
 			],
 			"preview": {
 				"path": "preview.png",
-				"size": 129712,
-				"sha256": "20605d0a71e33d1db117199b29784614600b0d6a71c40612cf1fe153717dd1a9"
+				"size": 128968,
+				"sha256": "925832841ee8c202f084f53c35278517371912390629dbd9b3f03c4fc0465e03"
 			}
 		}
 	]

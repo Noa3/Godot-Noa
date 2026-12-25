@@ -1,5 +1,6 @@
 extends Node3D
-## Demo scene controller. Keys 1 to 4 switch the quality level (Low, Medium, High, Ultra) while the game runs.
+## Demo scene controller. Keys 1 to 3 switch the quality level (Low, Medium, High) while the game runs.
+## The Mobile renderer has no screen-space effects or SDFGI, so a fourth level (Ultra) would look like High.
 ## Right mouse button + mouse look, W A S D move, Q / E down / up, Shift is faster.
 
 @onready var info: Label = $UI/Info
@@ -26,7 +27,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key and key.pressed and not key.echo:
 		var level := key.physical_keycode - KEY_1 + 1
-		if level >= 1 and level <= 4:
+		if level >= 1 and level <= 3:
 			Engine.get_singleton("RenderQuality").set_level(level)
 
 
@@ -35,4 +36,4 @@ func _update_info() -> void:
 	if Engine.has_singleton("RenderQuality"):
 		var rq = Engine.get_singleton("RenderQuality")
 		quality = rq.get_level_name(rq.level)
-	info.text = "Quality: %s  (keys 1 to 4: Low / Medium / High / Ultra)\n%d FPS\nW A S D move, right mouse button look around" % [quality, Engine.get_frames_per_second()]
+	info.text = "Quality: %s  (keys 1 to 3: Low / Medium / High)\n%d FPS\nW A S D move, right mouse button look around" % [quality, Engine.get_frames_per_second()]

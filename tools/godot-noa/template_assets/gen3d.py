@@ -196,7 +196,7 @@ material("gold", None, albedo=(1.0, 0.74, 0.32), metallic=1.0, roughness=0.22)
 material("ceramic", None, albedo=(0.05, 0.22, 0.62), roughness=0.12, clearcoat=1.0)
 material("rubber", None, albedo=(0.75, 0.12, 0.08), roughness=0.62)
 material("glass", None, albedo=(0.78, 0.9, 0.95), roughness=0.03, specular=1.0, alpha=0.22)
-material("mirror_stone", None, albedo=(0.03, 0.03, 0.035), roughness=0.05, specular=1.0)
+material("mirror_stone", None, albedo=(0.02, 0.02, 0.025), roughness=0.14, specular=0.6)
 material("lamp", None, albedo=(1, 0.9, 0.7), roughness=0.4, emission=(1.0, 0.72, 0.4), energy=6.0)
 material("bark", None, albedo=(0.30, 0.20, 0.12), roughness=1.0)
 material("birch", None, albedo=(0.80, 0.78, 0.72), roughness=0.9)
@@ -217,7 +217,16 @@ add(
     "Sun",
     "DirectionalLight3D",
     ".",
-    f"transform = {T((0, 8, 0), (-38, 42, 0))}\nlight_color = {col(1.0, 0.93, 0.80)}\nlight_energy = 1.35\nlight_angular_distance = 0.5\nshadow_enabled = true\ndirectional_shadow_max_distance = 40.0\n",
+    f"transform = {T((0, 8, 0), (-38, 42, 0))}\nlight_color = {col(1.0, 0.93, 0.80)}\nlight_energy = 1.35\nlight_angular_distance = {0.5 if HIGH else 1.2}\nshadow_enabled = true\ndirectional_shadow_max_distance = 40.0\n",
+)
+
+# One reflection probe for the courtyard: the polished plinth and the metal props reflect the walls and the pergola
+# on every quality level, also where screen-space reflections are off.
+add(
+    "ReflectionProbe",
+    "ReflectionProbe",
+    ".",
+    f"transform = {T((0, 2.3, 0))}\nupdate_mode = 0\nbox_projection = true\nsize = Vector3(14, 4.6, 14)\nintensity = 1.0\n",
 )
 
 # ground: tiled courtyard, grass outside
@@ -332,7 +341,15 @@ for i, (x, z, sx, sy, sz) in enumerate((
     (-40, 150, 190, 30, 80),
     (110, 120, 140, 34, 90),
 )):
-    mi("Hill%d" % i, "Terrain", unit_sphere, "grass", (x, GROUND - sy * 0.18, z), (0, rnd.uniform(0, 180), 0), sc=(sx, sy, sz))
+    mi(
+        "Hill%d" % i,
+        "Terrain",
+        unit_sphere,
+        "grass",
+        (x, GROUND - sy * 0.18, z),
+        (0, rnd.uniform(0, 180), 0),
+        sc=(sx, sy, sz),
+    )
 for i, (x, z, sx, h, sz) in enumerate((
     (16, -8, 14, 1.6, 10),
     (-18, -14, 18, 2.4, 12),
@@ -340,7 +357,15 @@ for i, (x, z, sx, h, sz) in enumerate((
     (-16, 16, 14, 1.8, 10),
     (4, -26, 22, 3.0, 12),
 )):
-    mi("Mound%d" % i, "Terrain", unit_sphere, "grass", (x, GROUND + h - h * 1.15, z), (0, rnd.uniform(0, 180), 0), sc=(sx, h * 2.3, sz))
+    mi(
+        "Mound%d" % i,
+        "Terrain",
+        unit_sphere,
+        "grass",
+        (x, GROUND + h - h * 1.15, z),
+        (0, rnd.uniform(0, 180), 0),
+        sc=(sx, h * 2.3, sz),
+    )
 
 # a path of stone slabs leaves the courtyard and bends to the right
 add("Path", "Node3D", ".")
@@ -362,7 +387,18 @@ for i in range(26):
     )
 
 add("Rocks", "Node3D", ".")
-rock_spots = [(9.5, 6.0), (11, 3.2), (-9.0, 9.0), (14, 14), (19, 7.5), (-12, 12), (8, -10), (-11, -9.5), (13, -14), (24, 2)]
+rock_spots = [
+    (9.5, 6.0),
+    (11, 3.2),
+    (-9.0, 9.0),
+    (14, 14),
+    (19, 7.5),
+    (-12, 12),
+    (8, -10),
+    (-11, -9.5),
+    (13, -14),
+    (24, 2),
+]
 for i, (x, z) in enumerate(rock_spots):
     n = 3 if i % 2 == 0 else 2
     for k in range(n):
@@ -504,10 +540,13 @@ sdfgi_enabled = true
 sdfgi_use_occlusion = true
 sdfgi_min_cell_size = 0.2
 volumetric_fog_enabled = true
-volumetric_fog_density = 0.024
-volumetric_fog_albedo = {col(0.85, 0.88, 0.95)}
-volumetric_fog_gi_inject = 1.0
-volumetric_fog_ambient_inject = 0.3
+volumetric_fog_density = 0.005
+volumetric_fog_albedo = {col(1.0, 0.97, 0.92)}
+volumetric_fog_anisotropy = 0.75
+volumetric_fog_length = 48.0
+volumetric_fog_sky_affect = 0.0
+volumetric_fog_gi_inject = 0.5
+volumetric_fog_ambient_inject = 0.0
 """
     return f"""[gd_resource type="Environment" format=3]
 
@@ -535,9 +574,9 @@ tonemap_mode = 3
 tonemap_exposure = 0.95
 tonemap_white = 8.0
 {extra}glow_enabled = true
-glow_intensity = 0.5
-glow_bloom = 0.03
-glow_hdr_threshold = 1.1
+glow_intensity = {0.5 if high else 0.8}
+glow_bloom = {0.03 if high else 0.08}
+glow_hdr_threshold = {1.1 if high else 0.9}
 fog_enabled = true
 fog_light_color = {col(0.74, 0.79, 0.84)}
 fog_light_energy = 1.0

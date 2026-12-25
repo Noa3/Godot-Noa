@@ -122,9 +122,9 @@ metallic_specular = 1
 roughness = 0.03
 
 [sub_resource type="StandardMaterial3D" id="mat_mirror_stone"]
-albedo_color = Color(0.03, 0.03, 0.035, 1)
-metallic_specular = 1
-roughness = 0.05
+albedo_color = Color(0.02, 0.02, 0.025, 1)
+metallic_specular = 0.6
+roughness = 0.14
 
 [sub_resource type="StandardMaterial3D" id="mat_lamp"]
 albedo_color = Color(1, 0.9, 0.7, 1)
@@ -353,6 +353,13 @@ light_energy = 1.35
 light_angular_distance = 0.5
 shadow_enabled = true
 directional_shadow_max_distance = 40.0
+
+[node name="ReflectionProbe" type="ReflectionProbe" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.3, 0)
+update_mode = 0
+box_projection = true
+size = Vector3(14, 4.6, 14)
+intensity = 1.0
 
 [node name="Courtyard" type="Node3D" parent="."]
 

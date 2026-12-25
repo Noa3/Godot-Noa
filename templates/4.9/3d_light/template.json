@@ -1,7 +1,7 @@
 {
 	"id": "3d_light",
 	"name": "3D (light, for weak hardware and mobile)",
-	"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can still switch the quality level.",
+	"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can switch between Low (renders at 67 % with FXAA, hard shadows, no glow), Medium and High (MSAA, softer shadows) while playing. The Mobile renderer has no screen-space effects, so there is no Ultra level here.",
 	"renderer": "mobile",
 	"settings": {
 		"application/run/main_scene": "\"res://main.tscn\"",

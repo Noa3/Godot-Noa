@@ -9166,7 +9166,6 @@ EditorNode::EditorNode() {
 
 	editor_main_screen = memnew(EditorMainScreen);
 	srt->add_child(editor_main_screen);
-	title_bar->add_child(editor_main_screen->get_internal_container()); // Moved to the left side below (Unity-style, Godot-Noa).
 
 	editor_dock_manager->register_dock_slot(editor_main_screen);
 
@@ -9972,6 +9971,12 @@ EditorNode::EditorNode() {
 		offsets[shader_key] = -348;
 		offsets[sprite_frames_key] = -350;
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
+
+		// Unity-style: the Console is the default bottom tab.
+		const int console_tab = bottom_panel->get_tab_idx_from_control(log);
+		if (console_tab >= 0) {
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM) + "_selected_tab_idx", console_tab);
+		}
 	}
 
 	_update_layouts_menu();

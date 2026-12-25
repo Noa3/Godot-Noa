@@ -60,14 +60,30 @@ def encryption_key_builder(target, source, env):
         )
         raise
 
+    # Godot-Noa: the key is wrapped in two fixed marker sequences and kept in
+    # a single contiguous array, so that an official (unmodified) export
+    # template can later have its key patched in place by the editor without
+    # recompiling. See core/io/script_encryption_key_markers.h for why, and
+    # keep the marker bytes below in sync with that file.
+    marker_begin = bytes((0x47, 0x4E, 0x6F, 0x61, 0x4B, 0x65, 0x79, 0x42, 0x65, 0x67, 0x69, 0x6E, 0xA5, 0x5A, 0x3C, 0x01))
+    marker_end = bytes((0x47, 0x4E, 0x6F, 0x61, 0x4B, 0x65, 0x79, 0x45, 0x6E, 0x64, 0x00, 0x00, 0x99, 0x36, 0xC2, 0x5E))
+    block = marker_begin + buffer + marker_end
+
     with methods.generated_wrapper(str(target[0])) as file:
         file.write(
             f"""\
 #include <cstdint>
 
-uint8_t script_encryption_key[32] = {{
-	{methods.format_buffer(buffer, 1)}
-}};"""
+#include "core/io/script_encryption_key_markers.h"
+
+// Godot-Noa: kept as a single array (not three separate globals) so the
+// compiler/linker cannot reorder the markers away from the key between them.
+static_assert(sizeof(uint8_t[{len(block)}]) == GodotNoaExportKey::BLOCK_SIZE);
+uint8_t godot_noa_script_key_block[{len(block)}] = {{
+	{methods.format_buffer(block, 1)}
+}};
+
+uint8_t *script_encryption_key = godot_noa_script_key_block + GodotNoaExportKey::MARKER_SIZE;"""
         )
 
 

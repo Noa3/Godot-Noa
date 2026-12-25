@@ -30,12 +30,90 @@
 
 #include "editor_export.h"
 
+#include "core/crypto/crypto_core.h"
 #include "core/io/config_file.h"
 #include "core/object/callable_mp.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/main/timer.h"
 
+#include <cstring>
+
 EditorExport *EditorExport::singleton = nullptr;
+
+namespace {
+
+// Godot-Noa: the script encryption key used to sit in export_credentials.cfg
+// as 64 plain hexadecimal characters. That file normally never leaves the
+// developer's machine (it's under res://.godot/, outside version control),
+// but Noa asked that the key not sit there in the clear either, e.g. in case
+// the file is shared or screen-shared by accident.
+//
+// This XORs/AES-CFB-obscures the stored value with a key that is itself
+// compiled into this open-source editor, so it is NOT secret and does NOT
+// make the stored key cryptographically protected — anyone with the
+// Godot-Noa source (i.e. everyone) can reverse it in seconds. It only stops
+// the key from being immediately readable by a casual glance at the file.
+constexpr uint8_t OBFUSCATION_PEPPER[32] = {
+	0x6f, 0xcf, 0x12, 0x8e, 0x03, 0x5d, 0xa1, 0x44,
+	0x9b, 0x2c, 0x77, 0xe0, 0x1f, 0x88, 0x5c, 0x3a,
+	0xd4, 0x09, 0x61, 0xbe, 0x2a, 0xf7, 0x50, 0x93,
+	0xc6, 0x17, 0x8a, 0x3e, 0x7b, 0x04, 0xd1, 0x29
+};
+
+String _obfuscate_script_key(const String &p_hex_key) {
+	if (p_hex_key.is_empty()) {
+		return String();
+	}
+
+	CharString utf8 = p_hex_key.utf8();
+	Vector<uint8_t> plain;
+	plain.resize(utf8.length());
+	memcpy(plain.ptrw(), utf8.ptr(), utf8.length());
+
+	uint8_t iv[16];
+	CryptoCore::generate_random(iv, sizeof(iv));
+
+	Vector<uint8_t> cipher;
+	cipher.resize(plain.size());
+	CryptoCore::encrypt_cfb(plain.ptr(), cipher.ptrw(), plain.size(), OBFUSCATION_PEPPER, 32, iv);
+
+	Vector<uint8_t> out;
+	out.resize(sizeof(iv) + cipher.size());
+	memcpy(out.ptrw(), iv, sizeof(iv));
+	memcpy(out.ptrw() + sizeof(iv), cipher.ptr(), cipher.size());
+
+	return CryptoCore::b64_encode_str(out.ptr(), out.size());
+}
+
+String _deobfuscate_script_key(const String &p_stored) {
+	if (p_stored.is_empty()) {
+		return String();
+	}
+
+	CharString b64 = p_stored.utf8();
+	Vector<uint8_t> raw;
+	raw.resize(b64.length()); // Decoded size is always <= encoded size.
+	size_t decoded_len = 0;
+	if (CryptoCore::b64_decode(raw.ptrw(), raw.size(), &decoded_len, (const uint8_t *)b64.ptr(), b64.length()) != OK) {
+		return String();
+	}
+	raw.resize(decoded_len);
+
+	if (raw.size() <= 16) {
+		return String();
+	}
+
+	uint8_t iv[16];
+	memcpy(iv, raw.ptr(), 16);
+
+	Vector<uint8_t> plain;
+	plain.resize(raw.size() - 16);
+	CryptoCore::decrypt_cfb(raw.ptr() + 16, plain.ptrw(), plain.size(), OBFUSCATION_PEPPER, 32, iv);
+
+	return String::utf8((const char *)plain.ptr(), plain.size());
+}
+
+} //namespace
 
 void EditorExport::_save() {
 	Ref<ConfigFile> config;
@@ -102,7 +180,19 @@ void EditorExport::_save() {
 		config->set_value(section, "encrypt_pck", preset->get_enc_pck());
 		config->set_value(section, "encrypt_directory", preset->get_enc_directory());
 		config->set_value(section, "script_export_mode", preset->get_script_export_mode());
-		credentials->set_value(section, "script_encryption_key", preset->get_script_encryption_key());
+		// Godot-Noa: store obscured instead of as 64 plain hex characters (see
+		// _obfuscate_script_key above), and drop any older plaintext entry.
+		String obfuscated_key = _obfuscate_script_key(preset->get_script_encryption_key());
+		if (obfuscated_key.is_empty()) {
+			if (credentials->has_section_key(section, "script_encryption_key_obfuscated")) {
+				credentials->erase_section_key(section, "script_encryption_key_obfuscated");
+			}
+		} else {
+			credentials->set_value(section, "script_encryption_key_obfuscated", obfuscated_key);
+		}
+		if (credentials->has_section_key(section, "script_encryption_key")) {
+			credentials->erase_section_key(section, "script_encryption_key");
+		}
 
 		String option_section = "preset." + itos(i) + ".options";
 
@@ -412,7 +502,12 @@ void EditorExport::load_config() {
 		if (config->has_section_key(section, "encryption_exclude_filters")) {
 			preset->set_enc_ex_filters_str(config->get_value(section, "encryption_exclude_filters"));
 		}
-		if (credentials->has_section_key(section, "script_encryption_key")) {
+		// Godot-Noa: prefer the obscured form; fall back to a legacy
+		// plaintext entry so presets saved before this change still load
+		// (the next save() migrates them to the obscured form).
+		if (credentials->has_section_key(section, "script_encryption_key_obfuscated")) {
+			preset->set_script_encryption_key(_deobfuscate_script_key(credentials->get_value(section, "script_encryption_key_obfuscated")));
+		} else if (credentials->has_section_key(section, "script_encryption_key")) {
 			preset->set_script_encryption_key(credentials->get_value(section, "script_encryption_key"));
 		}
 

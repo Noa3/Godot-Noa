@@ -31,6 +31,7 @@
 #include "project_export.h"
 
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -38,6 +39,7 @@
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/editor_export_platform_pc.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/import/resource_importer_texture_settings.h"
@@ -466,6 +468,7 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 	script_key->set_editable(enc_pck_mode);
 	show_script_key->set_disabled(!enc_pck_mode);
 	seed_input->set_editable(enc_pck_mode);
+	generate_script_key_button->set_disabled(!enc_pck_mode);
 
 	bool enc_directory_mode = current->get_enc_directory();
 	enc_directory->set_pressed(enc_directory_mode);
@@ -716,6 +719,7 @@ void ProjectExportDialog::_enc_pck_changed(bool p_pressed) {
 	enc_ex_filters->set_editable(p_pressed);
 	script_key->set_editable(p_pressed);
 	show_script_key->set_disabled(!p_pressed);
+	generate_script_key_button->set_disabled(!p_pressed);
 	if (!p_pressed) {
 		show_script_key->set_pressed(false);
 	}
@@ -770,6 +774,31 @@ void ProjectExportDialog::_script_encryption_key_visibility_changed(bool p_visib
 	show_script_key->set_button_icon(get_editor_theme_icon(p_visible ? SNAME("GuiVisibilityVisible") : SNAME("GuiVisibilityHidden")));
 	show_script_key->set_tooltip_text(p_visible ? TTRC("Hide encryption key") : TTRC("Show encryption key"));
 	script_key->set_secret(!p_visible);
+}
+
+void ProjectExportDialog::_generate_and_protect_script_key_pressed() {
+	Ref<EditorExportPreset> current = get_current_preset();
+	ERR_FAIL_COND(current.is_null());
+
+	uint8_t raw_key[32];
+	Error err = CryptoCore::generate_random(raw_key, sizeof(raw_key));
+	ERR_FAIL_COND_MSG(err != OK, "Could not generate a random encryption key.");
+
+	static const char hex_digits[] = "0123456789abcdef";
+	String hex_key;
+	for (int i = 0; i < 32; i++) {
+		hex_key += String::chr(hex_digits[(raw_key[i] >> 4) & 0xF]);
+		hex_key += String::chr(hex_digits[raw_key[i] & 0xF]);
+	}
+
+	current->set_enc_pck(true);
+	current->set_script_encryption_key(hex_key);
+	if (Object::cast_to<EditorExportPlatformPC>(current->get_platform().ptr())) {
+		current->set("binary_format/auto_protect_script_key", true);
+	}
+
+	script_key->set_text(hex_key);
+	_update_current_preset();
 }
 
 bool ProjectExportDialog::_validate_script_encryption_key(const String &p_key) {
@@ -1978,14 +2007,30 @@ ProjectExportDialog::ProjectExportDialog() {
 	show_script_key->set_toggle_mode(true);
 	show_script_key->connect(SceneStringName(toggled), callable_mp(this, &ProjectExportDialog::_script_encryption_key_visibility_changed));
 
+	// Godot-Noa: generates a random key and, on platforms that support it
+	// (currently Windows and Linux/BSD), turns on writing it into the
+	// exported binary automatically, so no custom-built export template is
+	// required.
+	generate_script_key_button = memnew(Button);
+	generate_script_key_button->set_text(TTRC("Generate & Protect"));
+	generate_script_key_button->set_tooltip_text(TTRC("Generates a random project key and, where supported, writes it into the exported binary automatically. This only obscures scripts and assets against casual viewing; it is not unbreakable."));
+	generate_script_key_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_generate_and_protect_script_key_pressed));
+
 	HBoxContainer *encryption_hb = memnew(HBoxContainer);
 	encryption_hb->add_child(script_key);
 	encryption_hb->add_child(show_script_key);
+	encryption_hb->add_child(generate_script_key_button);
 
 	script_key_error = memnew(Label);
 	script_key_error->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	sec_vb->add_margin_child(TTRC("Encryption Key (256-bits as hexadecimal):"), encryption_hb);
 	sec_vb->add_child(script_key_error);
+
+	generate_script_key_hint = memnew(Label);
+	generate_script_key_hint->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	generate_script_key_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD);
+	generate_script_key_hint->set_text(TTRC("\"Generate & Protect\" creates a per-project key and, on Windows/Linux exports, writes it into the exported binary automatically — no custom-built export template needed. This is obfuscation, not unbreakable protection: it raises the bar against casual inspection, but a determined person can still recover the key from the exported game."));
+	sec_vb->add_child(generate_script_key_hint);
 	sections->add_child(sec_scroll_container);
 
 	seed_input = memnew(LineEdit);

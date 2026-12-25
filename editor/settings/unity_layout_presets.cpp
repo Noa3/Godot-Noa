@@ -7,6 +7,17 @@
 #include "editor/docks/dock_tab_container.h"
 #include "editor/docks/editor_dock.h"
 
+static String _remove_key(const String &p_list, const String &p_key) {
+	Vector<String> keys = p_list.split(",", false);
+	Vector<String> result;
+	for (const String &k : keys) {
+		if (k != p_key) {
+			result.push_back(k);
+		}
+	}
+	return String(",").join(result);
+}
+
 namespace UnityLayoutPresets {
 
 const char *get_preset_name(int p_preset) {
@@ -62,6 +73,13 @@ Ref<ConfigFile> build(int p_preset, const Ref<ConfigFile> &p_default_layout, con
 		case PRESET_2_BY_3: {
 			// Hierarchy | Scene/Game | Project | Inspector.
 			_set_slot(cfg, EditorDock::DOCK_SLOT_LEFT_UL, { p_keys.hierarchy, p_keys.import });
+			// Scene stays in the main area; Game goes below it, so both are visible at once.
+			if (!p_keys.game.is_empty()) {
+				const String main_key = DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_MAIN_SCREEN);
+				cfg->set_value("docks", main_key, _remove_key(cfg->get_value("docks", main_key, ""), p_keys.game));
+				_set_slot(cfg, EditorDock::DOCK_SLOT_BOTTOM_L, { p_keys.game });
+				cfg->set_value("docks", "dock_main_split", -330);
+			}
 			_set_slot(cfg, EditorDock::DOCK_SLOT_RIGHT_UL, project_tabs);
 			_set_slot(cfg, EditorDock::DOCK_SLOT_RIGHT_UR, inspector_tabs);
 			hsplits[0] = 250;

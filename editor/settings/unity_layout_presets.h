@@ -26,6 +26,7 @@ struct DockKeys {
 	String import;
 	String signals;
 	String groups;
+	String game;
 };
 
 const char *get_preset_name(int p_preset);

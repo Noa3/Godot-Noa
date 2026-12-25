@@ -6950,6 +6950,9 @@ void EditorNode::_layout_menu_option(int p_id) {
 			keys.import = ImportDock::get_singleton()->get_effective_layout_key();
 			keys.signals = SignalsDock::get_singleton()->get_effective_layout_key();
 			keys.groups = GroupsDock::get_singleton()->get_effective_layout_key();
+			if (GameView::get_dock()) {
+				keys.game = GameView::get_dock()->get_effective_layout_key();
+			}
 			Ref<ConfigFile> preset = UnityLayoutPresets::build(p_id - LAYOUT_UNITY_PRESET_FIRST, default_layout, keys);
 			editor_dock_manager->load_docks_from_config(preset, "docks");
 			_save_editor_layout();

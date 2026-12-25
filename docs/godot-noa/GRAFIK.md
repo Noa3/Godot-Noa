@@ -43,7 +43,7 @@ Die Vorlagen sind **nicht im Editor**. Sie liegen in diesem Repository unter `te
 - **Ablauf:** Der Dialog lädt `templates/<Version>/index.json` von `raw.githubusercontent.com` (nur wenn der Netzwerkmodus des Editors "Online" ist). Beim Erstellen werden die fehlenden Dateien geladen, gegen die SHA-256-Prüfsummen aus dem Index geprüft und im Editor-Cache (`<Cache>/project_templates/<Version>/`) abgelegt. Jede Vorlage wird nur einmal geladen.
 - **Ohne Internet:** Der zuletzt geladene Index und bereits geladene Vorlagen bleiben nutzbar. Sonst steht ein klarer Hinweis im Dialog, und das leere Projekt geht immer.
 - **Versionen:** Der Ordnername ist die Godot-Version (`4.9`). Ein Editor liest nur den Ordner seiner Version, eine spätere Version bekommt einen eigenen Ordner.
-- **Sicherheit:** Pfade im Index dürfen keine `..`, absoluten Pfade oder versteckten Dateien enthalten, und nur bekannte Dateiendungen (`tscn`, `tres`, `gd`, `png`, ...). Vorhandene Dateien im Zielordner werden nie überschrieben. Die Quelle lässt sich über die Editoreinstellung `project_manager/template_source_url` ändern (z. B. für einen eigenen Fork).
+- **Sicherheit:** Pfade im Index dürfen keine `..`, absoluten Pfade oder versteckten Dateien enthalten, und nur bekannte Dateiendungen (`tscn`, `tres`, `gd`, `png`, `import`, ...). Vorhandene Dateien im Zielordner werden nie überschrieben. Die Quelle lässt sich über die Editoreinstellung `project_manager/template_source_url` ändern (z. B. für einen eigenen Fork).
 
 ### Enthaltene Vorlagen
 
@@ -70,5 +70,5 @@ Alle Vorlagen sind eigene Arbeit (nur Godot-Primitive, keine fremden Assets, Mod
 ## Offen
 
 - Vorschaubilder (`preview.png`) fehlen noch. Sie entstehen am besten aus Screenshots auf Noas PC.
-- Messungen (Bildzeit je Stufe auf RTX 5090, RTX 3080, AMD-iGPU) stehen aus.
+- Messungen (Bildzeit je Stufe auf RTX 5090, RTX 3080, AMD-iGPU): `tools/godot-noa/bench_quality.gd` misst jede Stufe und Ultra mit einzelnen zurückgestellten Einstellungen (Aufruf steht im Skript). Bei einer Messung auf einer ausgelasteten GPU springen die Werte stark, bitte andere GPU-Programme schließen.
 - Genre-Startvorlagen (Ego-Perspektive, Third Person, 2D-Plattformer mit Leveln) sind ein möglicher nächster Schritt.

@@ -44,7 +44,7 @@ static const char *DEFAULT_BASE_URL = "https://raw.githubusercontent.com/Noa3/Go
 
 // Files that a template may contain. Anything else in an index is refused.
 static bool _is_allowed_extension(const String &p_ext) {
-	static const char *allowed[] = { "tscn", "tres", "gd", "gdshader", "png", "svg", "jpg", "webp", "md", "txt", "json", "cfg", nullptr };
+	static const char *allowed[] = { "tscn", "tres", "gd", "gdshader", "png", "svg", "jpg", "webp", "md", "txt", "json", "cfg", "import", nullptr };
 	for (int i = 0; allowed[i]; i++) {
 		if (p_ext == allowed[i]) {
 			return true;

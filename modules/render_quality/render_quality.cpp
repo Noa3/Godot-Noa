@@ -134,8 +134,8 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_HIGH;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_32;
 			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_10_FRAMES;
-			p.volumetric_fog_size = 128;
-			p.volumetric_fog_depth = 128;
+			p.volumetric_fog_size = 96;
+			p.volumetric_fog_depth = 96;
 		} break;
 		default: {
 			// LEVEL_CUSTOM: not used for presets, see _get_project_preset().

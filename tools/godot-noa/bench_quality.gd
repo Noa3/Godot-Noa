@@ -6,14 +6,19 @@ extends SceneTree
 ##     godot --path /path/to/project --script /path/to/tools/godot-noa/bench_quality.gd
 ## Close other GPU programs first, otherwise the numbers jump. Output lines start with BENCH.
 
-const WARMUP_FRAMES := 40
-const SAMPLE_FRAMES := 120
+var warmup_frames := 40
+var sample_frames := 120
 
 var env: Environment
 var rid: RID
 
 
 func _initialize() -> void:
+	# Optional: godot ... --script bench_quality.gd -- 10 30   (warm-up frames, sampled frames)
+	var args := OS.get_cmdline_user_args()
+	if args.size() >= 2:
+		warmup_frames = int(args[0])
+		sample_frames = int(args[1])
 	var main: Node = load("res://main.tscn").instantiate()
 	get_root().add_child(main)
 	env = main.get_node("WorldEnvironment").environment
@@ -61,10 +66,10 @@ func _shadow_filter(quality: int) -> void:
 
 
 func _measure(label: String) -> void:
-	for i in WARMUP_FRAMES:
+	for i in warmup_frames:
 		await process_frame
 	var times: Array[float] = []
-	for i in SAMPLE_FRAMES:
+	for i in sample_frames:
 		await process_frame
 		times.append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
 	times.sort()

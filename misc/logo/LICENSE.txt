@@ -3,3 +3,14 @@ Copyright (c) 2017 Andrea Calabró
 
 This work is licensed under the Creative Commons Attribution 4.0 International
 license (CC BY 4.0 International): https://creativecommons.org/licenses/by/4.0/
+
+---
+
+Godot-Noa changes (2026)
+
+The cat head, the "GODOT-NOA" lettering (set in Inter Bold, SIL OFL 1.1, see
+thirdparty/fonts/LICENSE.Inter.txt) and all gold colours were drawn for the
+Godot-Noa fork and replace the original Godot head and "GODOT" lettering.
+The "Game engine" tagline outline is taken from the original Godot Engine logo
+(Copyright (c) 2017 Andrea Calabró, CC BY 4.0) and was recoloured/repositioned.
+This is not the official Godot Engine logo and is not endorsed by the Godot Foundation.

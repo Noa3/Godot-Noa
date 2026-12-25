@@ -220,6 +220,9 @@ protected:
 public:
 	Ref<EditorBuildProfile> get_current_profile();
 
+	// Godot-Noa: Headless variant of "Detect from Project". Scans the project, then saves the resulting profile to p_path.
+	Error detect_and_save(const String &p_path);
+
 	static EditorBuildProfileManager *get_singleton() { return singleton; }
 	EditorBuildProfileManager();
 };

@@ -7,6 +7,7 @@
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/scene_tree.h"
@@ -35,6 +36,8 @@ bool EditorHiddenNodes::_is_in_isolation(Node *p_node) const {
 void EditorHiddenNodes::_notification(int p_what) {
 	if (p_what == NOTIFICATION_READY) {
 		EditorNode::get_singleton()->connect("scene_changed", callable_mp(this, &EditorHiddenNodes::queue_refresh));
+		// Changing the layers of a hidden node would make it show up again, so re-apply after every edit.
+		EditorUndoRedoManager::get_singleton()->connect("version_changed", callable_mp(this, &EditorHiddenNodes::_version_changed));
 	}
 }
 
@@ -126,6 +129,12 @@ void EditorHiddenNodes::queue_refresh() {
 
 void EditorHiddenNodes::_node_added(Node *p_node) {
 	// New nodes below a hidden node, or created during isolation, must follow the state.
+	if (!hidden.is_empty() || is_isolating()) {
+		queue_refresh();
+	}
+}
+
+void EditorHiddenNodes::_version_changed() {
 	if (!hidden.is_empty() || is_isolating()) {
 		queue_refresh();
 	}

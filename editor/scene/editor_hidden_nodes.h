@@ -24,6 +24,7 @@ class EditorHiddenNodes : public Node {
 	bool _is_in_isolation(Node *p_node) const;
 	void _apply_node(Node *p_node, bool p_parent_hidden);
 	void _node_added(Node *p_node);
+	void _version_changed();
 	void _refresh();
 	void _changed();
 

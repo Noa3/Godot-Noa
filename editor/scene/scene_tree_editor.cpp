@@ -41,6 +41,7 @@
 #include "editor/docks/groups_dock.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_node.h"
+#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
@@ -228,6 +229,13 @@ void SceneTreeEditor::_cell_button_pressed(Object *p_item, int p_column, int p_i
 			}
 		}
 		undo_redo->commit_action();
+	} else if (p_id == BUTTON_EDITOR_HIDDEN) {
+		EditorHiddenNodes *hidden_nodes = EditorHiddenNodes::get_singleton();
+		if (hidden_nodes->is_hidden(n)) {
+			hidden_nodes->set_hidden(n, false);
+		} else {
+			hidden_nodes->show_all();
+		}
 	} else if (p_id == BUTTON_LOCK) {
 		undo_redo->create_action(TTR("Unlock Node"));
 		undo_redo->add_do_method(n, "remove_meta", "_edit_lock_");
@@ -710,6 +718,13 @@ void SceneTreeEditor::_update_node(Node *p_node, TreeItem *p_item, bool p_part_o
 
 		if (p_node->has_meta("_edit_lock_")) {
 			p_item->add_button(0, get_editor_theme_icon(SNAME("Lock")), BUTTON_LOCK, false, TTR("Node is locked.\nClick to unlock it."));
+		}
+		if (EditorHiddenNodes *hidden_nodes = EditorHiddenNodes::get_singleton()) {
+			if (hidden_nodes->is_effectively_hidden(p_node)) {
+				const bool own = hidden_nodes->is_hidden(p_node);
+				p_item->add_button(0, get_editor_theme_icon(SNAME("GuiVisibilityHidden")), BUTTON_EDITOR_HIDDEN, false, own ? TTR("Hidden in the editor (H).\nClick to show it again.") : TTR("Hidden in the editor.\nClick to show all hidden nodes."));
+				p_item->set_button_color(0, p_item->get_button_count(0) - 1, get_theme_color(SNAME("accent_color"), EditorStringName(Editor)));
+			}
 		}
 		if (p_node->has_meta("_edit_group_")) {
 			p_item->add_button(0, get_editor_theme_icon(SNAME("Group")), BUTTON_GROUP, false, TTR("Children are not selectable.\nClick to make them selectable."));

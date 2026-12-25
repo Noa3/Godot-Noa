@@ -74,7 +74,6 @@ public:
 		int ssil_quality = 2; // RSE::EnvironmentSSILQuality
 		bool ssil_half_size = true;
 		int ssil_blur_passes = 4;
-		int ssr_roughness_quality = -1; // RSE::EnvironmentSSRRoughnessQuality, -1 leaves it unchanged
 		bool ssr_half_size = true;
 		int sss_quality = 1; // RSE::SubSurfaceScatteringQuality
 		int sdfgi_ray_count = 1; // RSE::EnvironmentSDFGIRayCount

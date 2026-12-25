@@ -64,7 +64,6 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.positional_shadow_filter = RSE::SHADOW_QUALITY_HARD;
 			p.ssao_quality = RSE::ENV_SSAO_QUALITY_VERY_LOW;
 			p.ssil_quality = RSE::ENV_SSIL_QUALITY_VERY_LOW;
-			p.ssr_roughness_quality = RSE::ENV_SSR_ROUGHNESS_QUALITY_DISABLED;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_DISABLED;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_8;
 			p.volumetric_fog_size = 32;
@@ -89,7 +88,6 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.positional_shadow_filter = RSE::SHADOW_QUALITY_SOFT_LOW;
 			p.ssao_quality = RSE::ENV_SSAO_QUALITY_LOW;
 			p.ssil_quality = RSE::ENV_SSIL_QUALITY_LOW;
-			p.ssr_roughness_quality = RSE::ENV_SSR_ROUGHNESS_QUALITY_LOW;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_LOW;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_16;
 			p.volumetric_fog_size = 48;
@@ -112,7 +110,6 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.positional_shadow_filter = RSE::SHADOW_QUALITY_SOFT_MEDIUM;
 			p.ssao_quality = RSE::ENV_SSAO_QUALITY_MEDIUM;
 			p.ssil_quality = RSE::ENV_SSIL_QUALITY_LOW;
-			p.ssr_roughness_quality = RSE::ENV_SSR_ROUGHNESS_QUALITY_MEDIUM;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_MEDIUM;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_16;
 			p.volumetric_fog_size = 64;
@@ -133,7 +130,6 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.ssao_quality = RSE::ENV_SSAO_QUALITY_HIGH;
 			p.ssao_half_size = false;
 			p.ssil_quality = RSE::ENV_SSIL_QUALITY_MEDIUM;
-			p.ssr_roughness_quality = RSE::ENV_SSR_ROUGHNESS_QUALITY_HIGH;
 			p.ssr_half_size = false;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_HIGH;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_32;
@@ -222,9 +218,6 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 	rs->environment_set_ssil_quality(RSE::EnvironmentSSILQuality(p_preset.ssil_quality), p_preset.ssil_half_size, ssil_adaptive_target, p_preset.ssil_blur_passes, ssil_fadeout_from, ssil_fadeout_to);
 
 	rs->environment_set_ssr_half_size(p_preset.ssr_half_size);
-	if (p_preset.ssr_roughness_quality >= 0) {
-		rs->environment_set_ssr_roughness_quality(RSE::EnvironmentSSRRoughnessQuality(p_preset.ssr_roughness_quality));
-	}
 	rs->sub_surface_scattering_set_quality(RSE::SubSurfaceScatteringQuality(p_preset.sss_quality));
 	rs->environment_set_sdfgi_ray_count(RSE::EnvironmentSDFGIRayCount(p_preset.sdfgi_ray_count));
 	rs->environment_set_sdfgi_frames_to_converge(RSE::EnvironmentSDFGIFramesToConverge(p_preset.sdfgi_frames_to_converge));

@@ -1142,6 +1142,18 @@ void EditorBuildProfileManager::_detect_from_project() {
 	EditorNode::get_singleton()->progress_end_task("detect_classes_from_project");
 }
 
+Error EditorBuildProfileManager::detect_and_save(const String &p_path) {
+	if (edited.is_null()) {
+		edited.instantiate();
+	}
+	_detect_from_project();
+	if (project_scan_canceled) {
+		project_scan_canceled = false;
+		return ERR_SKIP;
+	}
+	return edited->save_to_file(p_path);
+}
+
 void EditorBuildProfileManager::_action_confirm() {
 	switch (last_action) {
 		case ACTION_RESET: {

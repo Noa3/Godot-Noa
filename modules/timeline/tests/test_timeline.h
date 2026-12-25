@@ -36,6 +36,15 @@
 
 namespace TestTimeline {
 
+// A stream of a fixed length, without any audio data.
+class FixedLengthStream : public AudioStream {
+	GDCLASS(FixedLengthStream, AudioStream);
+
+public:
+	virtual Ref<AudioStreamPlayback> instantiate_playback() override { return Ref<AudioStreamPlayback>(); }
+	virtual double get_length() const override { return 4.0; }
+};
+
 static Ref<TimelineClip> make_clip(double p_start, double p_duration) {
 	Ref<TimelineClip> clip;
 	clip.instantiate();
@@ -127,6 +136,47 @@ TEST_CASE("[TimelineAsset] animation clip is retargeted, shifted and cut") {
 	Vector2 end_pos = anim->value_track_interpolate(0, 11.0);
 	CHECK(start_pos.x == doctest::Approx(5));
 	CHECK(end_pos.x == doctest::Approx(15));
+}
+
+TEST_CASE("[TimelineAsset] signal track calls the method at the clip start") {
+	Ref<TimelineClip> clip = make_clip(1.5, 0.1);
+	clip->set_method("hit");
+	Array args;
+	args.push_back(7);
+	clip->set_arguments(args);
+	Ref<TimelineAsset> asset;
+	asset.instantiate();
+	TypedArray<TimelineTrack> tracks;
+	tracks.push_back(make_track(TimelineTrack::TRACK_SIGNAL, NodePath("Target"), clip));
+	asset->set_tracks(tracks);
+	Ref<Animation> anim = asset->compile();
+	REQUIRE(anim->get_track_count() == 1);
+	CHECK(anim->track_get_type(0) == Animation::TYPE_METHOD);
+	CHECK(anim->track_get_path(0) == NodePath("Target"));
+	REQUIRE(anim->track_get_key_count(0) == 1);
+	CHECK(anim->track_get_key_time(0, 0) == doctest::Approx(1.5));
+	CHECK(anim->method_track_get_name(0, 0) == StringName("hit"));
+	CHECK(anim->method_track_get_params(0, 0)[0] == Variant(7));
+}
+
+TEST_CASE("[TimelineAsset] audio track cuts the stream to the clip") {
+	Ref<FixedLengthStream> stream;
+	stream.instantiate();
+	Ref<TimelineClip> clip = make_clip(2.0, 1.0);
+	clip->set_audio(stream);
+	clip->set_animation_offset(0.5);
+	Ref<TimelineAsset> asset;
+	asset.instantiate();
+	TypedArray<TimelineTrack> tracks;
+	tracks.push_back(make_track(TimelineTrack::TRACK_AUDIO, NodePath("Player"), clip));
+	asset->set_tracks(tracks);
+	Ref<Animation> anim = asset->compile();
+	REQUIRE(anim->get_track_count() == 1);
+	CHECK(anim->track_get_type(0) == Animation::TYPE_AUDIO);
+	REQUIRE(anim->track_get_key_count(0) == 1);
+	CHECK(anim->track_get_key_time(0, 0) == doctest::Approx(2.0));
+	CHECK(anim->audio_track_get_key_start_offset(0, 0) == doctest::Approx(0.5));
+	CHECK(anim->audio_track_get_key_end_offset(0, 0) == doctest::Approx(2.5));
 }
 
 } // namespace TestTimeline

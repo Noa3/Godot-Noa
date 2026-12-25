@@ -36,8 +36,18 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Addressables / AssetBundles | PCK/DLC-Pakete | 🟡 | C | |
 | Console (Collapse, Clear on Play, Filter) | Output/Debugger | 🟡 | B | Editor-Thread |
 | Profiler / Frame Debugger | Debugger-Profiler, kein Frame Debugger | 🟡 | C | |
-| Build Profiles / Build Settings (Szenenliste) | Export-Presets | 🟡 | A | Build-Settings-Dialog im Unity-Stil; Verknüpfung zu „Ungenutzte Teile weglassen“ |
+| Build Profiles (Szenenliste, Plattform, Overrides) | Export-Presets | 🟡 | A | Build-Settings-Dialog im Unity-Stil; Verknüpfung zu „Ungenutzte Teile weglassen“ |
 | Editor-Skripting (`[MenuItem]`, CustomEditor, Gizmos, `[ExecuteInEditMode]`) | EditorPlugin, `@tool` | ✅ | – | Doku-Mapping |
+
+## Prüfstatus gegen die Unity-Doku
+
+Per Websuche bestätigt, dass die Seiten existieren (nur Titel, Inhalt aus der
+Cloud nicht abrufbar, docs.unity3d.com ist dort nicht freigegeben):
+
+- Build Profiles (Unity 6): „Manage scenes in a build“, „Build Profiles window reference“. In Unity 6 ersetzen Build Profiles das alte Build-Settings-Fenster, daher Name und Aufbau danach ausrichten.
+- Prefabs: „Create variations of prefabs“, „Nest prefab instances in other prefabs“, „Overrides at multiple levels“ bestätigen Variants, Nesting und mehrstufige Overrides (Zeilen A/Prefab).
+
+**Noch ungeprüft** (aus Kenntnis des Handbuchs): alle übrigen Zeilen, besonders Timeline, Cinemachine (ist ein Paket, nicht Kern), Package Manager, Tags & Layers.
 
 ## Reihenfolge
 

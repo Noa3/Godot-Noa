@@ -109,7 +109,10 @@ void Timeline::play(bool p_from_start) {
 	if (asset.is_null()) {
 		return;
 	}
-	if (p_from_start || player->get_current_animation() != TIMELINE_ANIMATION) {
+	for (const String &problem : get_missing_targets()) {
+		WARN_PRINT(vformat("Timeline \"%s\": %s", get_name(), problem));
+	}
+	if (p_from_start || player->get_assigned_animation() != TIMELINE_ANIMATION) {
 		player->play(TIMELINE_ANIMATION);
 	} else {
 		// Resume from the paused position.
@@ -134,17 +137,58 @@ void Timeline::seek(double p_time) {
 		return;
 	}
 	const bool was_playing = player->is_playing();
-	if (player->get_current_animation() != TIMELINE_ANIMATION) {
+	// Signal clips fire when playback passes them, never because of a seek: scrubbing and jumping
+	// must not run game logic. So the method tracks are muted while the position is set.
+	Ref<Animation> anim = player->get_animation(TIMELINE_ANIMATION);
+	Vector<int> muted;
+	if (anim.is_valid()) {
+		for (int t = 0; t < anim->get_track_count(); t++) {
+			if (anim->track_get_type(t) == Animation::TYPE_METHOD && anim->track_is_enabled(t)) {
+				anim->track_set_enabled(t, false);
+				muted.push_back(t);
+			}
+		}
+	}
+	if (player->get_assigned_animation() != TIMELINE_ANIMATION) {
 		player->play(TIMELINE_ANIMATION);
 	}
 	player->seek(CLAMP(p_time, 0.0, get_duration()), true);
 	if (!was_playing) {
 		player->pause();
 	}
+	if (anim.is_valid()) {
+		for (int t : muted) {
+			anim->track_set_enabled(t, true);
+		}
+	}
+}
+
+PackedStringArray Timeline::get_missing_targets() const {
+	PackedStringArray problems;
+	Node *base = get_parent();
+	if (asset.is_null() || !base) {
+		return problems;
+	}
+	TypedArray<TimelineTrack> tracks = asset->get_tracks();
+	for (int i = 0; i < tracks.size(); i++) {
+		Ref<TimelineTrack> track = tracks[i];
+		if (track.is_null()) {
+			continue;
+		}
+		const NodePath target = track->get_target();
+		// An empty path means the parent of the Timeline itself.
+		Node *node = target.is_empty() ? base : base->get_node_or_null(target);
+		if (!node) {
+			problems.push_back(vformat("track %d: target \"%s\" not found. Target paths start at the parent of the Timeline node.", i + 1, String(target)));
+		} else if (track->get_track_type() == TimelineTrack::TRACK_AUDIO && !node->is_class("AudioStreamPlayer") && !node->is_class("AudioStreamPlayer2D") && !node->is_class("AudioStreamPlayer3D")) {
+			problems.push_back(vformat("track %d: target \"%s\" is not an AudioStreamPlayer.", i + 1, String(target)));
+		}
+	}
+	return problems;
 }
 
 double Timeline::get_time() const {
-	if (!player || player->get_current_animation().is_empty()) {
+	if (!player || player->get_assigned_animation().is_empty()) {
 		return 0.0;
 	}
 	return player->get_current_animation_position();
@@ -175,6 +219,7 @@ void Timeline::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_time"), &Timeline::get_time);
 	ClassDB::bind_method(D_METHOD("get_duration"), &Timeline::get_duration);
 	ClassDB::bind_method(D_METHOD("is_playing"), &Timeline::is_playing);
+	ClassDB::bind_method(D_METHOD("get_missing_targets"), &Timeline::get_missing_targets);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "asset", PROPERTY_HINT_RESOURCE_TYPE, "TimelineAsset"), "set_asset", "get_asset");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "autoplay"), "set_autoplay", "is_autoplay");

@@ -30,8 +30,12 @@
 
 #pragma once
 
+#include "../timeline.h"
 #include "../timeline_asset.h"
 
+#include "core/object/message_queue.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "tests/test_macros.h"
 
 namespace TestTimeline {
@@ -177,6 +181,116 @@ TEST_CASE("[TimelineAsset] audio track cuts the stream to the clip") {
 	CHECK(anim->track_get_key_time(0, 0) == doctest::Approx(2.0));
 	CHECK(anim->audio_track_get_key_start_offset(0, 0) == doctest::Approx(0.5));
 	CHECK(anim->audio_track_get_key_end_offset(0, 0) == doctest::Approx(2.5));
+}
+
+// A node that records which of its methods the timeline called.
+class SignalTarget : public Node {
+	GDCLASS(SignalTarget, Node);
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("first"), &SignalTarget::first);
+		ClassDB::bind_method(D_METHOD("second"), &SignalTarget::second);
+	}
+
+public:
+	Vector<String> calls;
+	void first() { calls.push_back("first"); }
+	void second() { calls.push_back("second"); }
+};
+
+// A parent node with a target and a timeline that has two signal clips at 1 s and 3 s.
+struct SignalFixture {
+	Node *parent = nullptr;
+	SignalTarget *target = nullptr;
+	Timeline *timeline = nullptr;
+
+	SignalFixture() {
+		static bool registered = false;
+		if (!registered) {
+			ClassDB::register_class<SignalTarget>();
+			registered = true;
+		}
+		parent = memnew(Node);
+		target = memnew(SignalTarget);
+		target->set_name("Target");
+		parent->add_child(target);
+		timeline = memnew(Timeline);
+		parent->add_child(timeline);
+		SceneTree::get_singleton()->get_root()->add_child(parent);
+
+		TypedArray<TimelineClip> clips;
+		Ref<TimelineClip> a = make_clip(1.0, 0.1);
+		a->set_method("first");
+		clips.push_back(a);
+		Ref<TimelineClip> b = make_clip(3.0, 0.1);
+		b->set_method("second");
+		clips.push_back(b);
+		Ref<TimelineTrack> track;
+		track.instantiate();
+		track->set_track_type(TimelineTrack::TRACK_SIGNAL);
+		track->set_target(NodePath("Target"));
+		track->set_clips(clips);
+		Ref<TimelineAsset> asset;
+		asset.instantiate();
+		TypedArray<TimelineTrack> tracks;
+		tracks.push_back(track);
+		asset->set_tracks(tracks);
+		timeline->set_asset(asset);
+	}
+
+	~SignalFixture() {
+		memdelete(parent);
+	}
+
+	void settle() {
+		MessageQueue::get_singleton()->flush();
+	}
+};
+
+TEST_CASE("[SceneTree][Timeline] seeking never calls signal clips") {
+	SignalFixture f;
+	f.timeline->seek(1.5);
+	f.timeline->seek(1.9);
+	f.timeline->seek(3.5);
+	for (double t = 0.0; t <= 3.0; t += 0.05) {
+		f.timeline->seek(t);
+	}
+	f.settle();
+	CHECK(f.target->calls.is_empty());
+	CHECK(f.timeline->get_time() == doctest::Approx(3.0).epsilon(0.01));
+}
+
+TEST_CASE("[SceneTree][Timeline] playing past a signal clip calls it once") {
+	SignalFixture f;
+	f.timeline->play();
+	for (int i = 0; i < 5; i++) {
+		SceneTree::get_singleton()->process(0.5);
+		f.settle();
+	}
+	CHECK(f.target->calls.size() == 1);
+	CHECK(f.target->calls[0] == "first");
+	// Jumping while playing does not make up for skipped signals.
+	f.timeline->seek(3.5);
+	f.settle();
+	CHECK(f.target->calls.size() == 1);
+}
+
+TEST_CASE("[SceneTree][Timeline] tracks with a wrong target are reported") {
+	SignalFixture f;
+	CHECK(f.timeline->get_missing_targets().is_empty());
+
+	Ref<TimelineAsset> asset = f.timeline->get_asset();
+	TypedArray<TimelineTrack> tracks = asset->get_tracks();
+	Ref<TimelineTrack> wrong = make_track(TimelineTrack::TRACK_AUDIO, NodePath("../Sfx"), make_clip(0, 1));
+	tracks.push_back(wrong);
+	Ref<TimelineTrack> wrong_type = make_track(TimelineTrack::TRACK_AUDIO, NodePath("Target"), make_clip(0, 1));
+	tracks.push_back(wrong_type);
+	asset->set_tracks(tracks);
+	PackedStringArray problems = f.timeline->get_missing_targets();
+	REQUIRE(problems.size() == 2);
+	CHECK(problems[0].begins_with("track 2:"));
+	CHECK(problems[1].contains("not an AudioStreamPlayer"));
 }
 
 } // namespace TestTimeline

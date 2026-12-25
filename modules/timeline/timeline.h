@@ -71,4 +71,6 @@ public:
 	double get_time() const;
 	double get_duration() const;
 	bool is_playing() const;
+	// Paths of tracks whose target node does not exist (or has the wrong type), for warnings in the editor.
+	PackedStringArray get_missing_targets() const;
 };

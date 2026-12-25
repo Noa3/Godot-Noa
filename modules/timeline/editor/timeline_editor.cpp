@@ -305,10 +305,16 @@ public:
 		}
 
 		TypedArray<TimelineTrack> tracks = _tracks();
+		const PackedStringArray problems = editor->get_timeline() ? editor->get_timeline()->get_missing_targets() : PackedStringArray();
 		for (int i = 0; i < tracks.size(); i++) {
 			Ref<TimelineTrack> track = tracks[i];
 			if (track.is_null()) {
 				continue;
+			}
+			bool has_problem = false;
+			const String problem_prefix = vformat("track %d:", i + 1);
+			for (const String &p : problems) {
+				has_problem = has_problem || p.begins_with(problem_prefix);
 			}
 			const float y = ruler_h + i * row_h;
 			draw_line(Vector2(0, y + row_h), Vector2(width, y + row_h), line_color);
@@ -327,7 +333,10 @@ public:
 					name += " [Signal]";
 					break;
 			}
-			draw_string(font, Vector2(6 * EDSCALE, y + row_h * 0.7), name, HORIZONTAL_ALIGNMENT_LEFT, gutter - 12 * EDSCALE, font_size, text_color);
+			if (has_problem) {
+				name += " (!)";
+			}
+			draw_string(font, Vector2(6 * EDSCALE, y + row_h * 0.7), name, HORIZONTAL_ALIGNMENT_LEFT, gutter - 12 * EDSCALE, font_size, has_problem ? Color(1, 0.5, 0.4) : text_color);
 
 			TypedArray<TimelineClip> clips = track->get_clips();
 			for (int c = 0; c < clips.size(); c++) {

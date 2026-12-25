@@ -37,3 +37,10 @@ Builds a template from the profile of an empty project (everything optional disa
 and link errors. If you add a module or feature, it must be switchable (SCons option or
 `module_<name>_enabled`, with `#ifdef` guards at every use outside the module) so that this check passes.
 Typical failure: core/scene/editor code that references a disabled module's classes without a guard.
+
+## Measured results (Noa's PC, Linux/Vulkan, 16 jobs)
+
+- 2D project: slim release template 37.3 MB vs 56.1 MB for the normal one (about 33 % smaller); export runs, game starts.
+- 3D project (Forward+, RigidBody3D): slim template 38.7 MB; game starts on an RTX 5090 and draws frames.
+- Template build: about 1:35 min with 16 jobs.
+- Not yet tested: the "Slim Template" option in the export dialog with the source path set in the GUI, and the Cancel button.

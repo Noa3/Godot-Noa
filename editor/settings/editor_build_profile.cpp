@@ -978,6 +978,7 @@ void EditorBuildProfileManager::_detect_from_project() {
 	const LocalVector<String> hardcoded_classes = {
 		"Font",
 		"InputEvent",
+		"Line2D", // Godot-Noa: GraphEdit (not guarded) uses it.
 		"ShaderInclude",
 		"StyleBox",
 		"Window",

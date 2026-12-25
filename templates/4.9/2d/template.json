@@ -1,0 +1,14 @@
+{
+	"id": "2d",
+	"name": "2D platformer sample",
+	"description": "A small 2D scene with a controllable character, lights, glow and a gradient sky. HDR 2D is on, 3D is not used, so the exported game can leave the 3D parts of the engine out.",
+	"renderer": "mobile",
+	"settings": {
+		"application/run/main_scene": "\"res://main.tscn\"",
+		"display/window/size/viewport_width": "1920",
+		"display/window/size/viewport_height": "1080",
+		"display/window/stretch/mode": "\"canvas_items\"",
+		"rendering/viewport/hdr_2d": "true",
+		"rendering/anti_aliasing/quality/msaa_2d": "1"
+	}
+}

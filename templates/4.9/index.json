@@ -1,0 +1,107 @@
+{
+	"format": 1,
+	"engine": "4.9",
+	"templates": [
+		{
+			"id": "2d",
+			"name": "2D platformer sample",
+			"description": "A small 2D scene with a controllable character, lights, glow and a gradient sky. HDR 2D is on, 3D is not used, so the exported game can leave the 3D parts of the engine out.",
+			"renderer": "mobile",
+			"settings": {
+				"application/run/main_scene": "\"res://main.tscn\"",
+				"display/window/size/viewport_width": "1920",
+				"display/window/size/viewport_height": "1080",
+				"display/window/stretch/mode": "\"canvas_items\"",
+				"rendering/viewport/hdr_2d": "true",
+				"rendering/anti_aliasing/quality/msaa_2d": "1"
+			},
+			"files": [
+				{
+					"path": "main.tscn",
+					"size": 5632,
+					"sha256": "3401b3e9f73edf559609afa98673427e711d0bb1be59713586b8e1e8d317ebed"
+				},
+				{
+					"path": "scripts/player.gd",
+					"size": 880,
+					"sha256": "5f18ae6ecc768ea782804c3a7ecdc0d6b788631b9cc3105c7e63a2cc1f24142b"
+				}
+			]
+		},
+		{
+			"id": "3d_high",
+			"name": "3D (high quality)",
+			"description": "A sample scene with sun, sky, soft shadows, ambient occlusion, reflections and glow, plus a free camera. Uses the Forward+ renderer and the High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra.",
+			"renderer": "forward_plus",
+			"settings": {
+				"application/run/main_scene": "\"res://main.tscn\"",
+				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+				"rendering/quality/level": "3",
+				"rendering/anti_aliasing/quality/msaa_3d": "1",
+				"rendering/anti_aliasing/quality/screen_space_aa": "2",
+				"rendering/textures/default_filters/anisotropic_filtering_level": "3",
+				"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality": "3",
+				"rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality": "3"
+			},
+			"files": [
+				{
+					"path": "default_env.tres",
+					"size": 726,
+					"sha256": "a19a6c848c87ccc3d47bc483ef409753af311847116ccff9b3068eb650862453"
+				},
+				{
+					"path": "main.tscn",
+					"size": 5192,
+					"sha256": "d3edad95c4b98614030431e02fbdf972d50b6cc3492c7d77d038e3df8fb75326"
+				},
+				{
+					"path": "scripts/demo.gd",
+					"size": 1228,
+					"sha256": "461f911ca6b4ed3b83299e3606a4f86aba2f3746b97db8321b2319b1d887ed2b"
+				},
+				{
+					"path": "scripts/fly_camera.gd",
+					"size": 1171,
+					"sha256": "8a4f8e1ca58f03720d0de259d7d60823d8b1034ffb867f79c535e89ad68be2a8"
+				}
+			]
+		},
+		{
+			"id": "3d_light",
+			"name": "3D (light, for weak hardware and mobile)",
+			"description": "The same sample scene with cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps, no screen-space effects. Runs on integrated graphics and phones. The player can still switch the quality level.",
+			"renderer": "mobile",
+			"settings": {
+				"application/run/main_scene": "\"res://main.tscn\"",
+				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+				"rendering/quality/level": "2",
+				"rendering/anti_aliasing/quality/screen_space_aa": "2",
+				"rendering/textures/default_filters/anisotropic_filtering_level": "2",
+				"rendering/lights_and_shadows/directional_shadow/size": "2048",
+				"rendering/lights_and_shadows/positional_shadow/atlas_size": "2048"
+			},
+			"files": [
+				{
+					"path": "default_env.tres",
+					"size": 667,
+					"sha256": "1b2e40b2851ac47992d07fa5f82e5dad322ecc0ca7044a55318748a0cd61395f"
+				},
+				{
+					"path": "main.tscn",
+					"size": 5170,
+					"sha256": "c5b1833443b4d4ef0566e28fc9a6c94d225f01f9d74d6792fa34f2a4067396a7"
+				},
+				{
+					"path": "scripts/demo.gd",
+					"size": 1228,
+					"sha256": "461f911ca6b4ed3b83299e3606a4f86aba2f3746b97db8321b2319b1d887ed2b"
+				},
+				{
+					"path": "scripts/fly_camera.gd",
+					"size": 1171,
+					"sha256": "8a4f8e1ca58f03720d0de259d7d60823d8b1034ffb867f79c535e89ad68be2a8"
+				}
+			]
+		}
+	]
+}

@@ -71,6 +71,7 @@ const char *EditorBuildProfile::build_option_identifiers[BUILD_OPTION_MAX] = {
 	"d3d12",
 	"metal",
 	"opengl3",
+	"raytracing",
 	"disable_physics_2d",
 	"module_godot_physics_2d_enabled",
 	"disable_physics_3d",
@@ -105,6 +106,7 @@ const bool EditorBuildProfile::build_option_disabled_by_default[BUILD_OPTION_MAX
 	false, // D3D12
 	false, // METAL
 	false, // OPENGL
+	false, // RAYTRACING
 	false, // PHYSICS_2D
 	false, // PHYSICS_GODOT_2D
 	false, // PHYSICS_3D
@@ -139,6 +141,7 @@ const bool EditorBuildProfile::build_option_disable_values[BUILD_OPTION_MAX] = {
 	false, // D3D12
 	false, // METAL
 	false, // OPENGL
+	false, // RAYTRACING
 	true, // PHYSICS_2D
 	false, // PHYSICS_GODOT_2D
 	true, // PHYSICS_3D
@@ -173,6 +176,7 @@ const bool EditorBuildProfile::build_option_explicit_use[BUILD_OPTION_MAX] = {
 	false, // D3D12
 	false, // METAL
 	false, // OPENGL
+	true, // RAYTRACING
 	false, // PHYSICS_2D
 	false, // PHYSICS_GODOT_2D
 	false, // PHYSICS_3D
@@ -206,6 +210,7 @@ const EditorBuildProfile::BuildOptionCategory EditorBuildProfile::build_option_c
 	BUILD_OPTION_CATEGORY_GRAPHICS, // D3D12
 	BUILD_OPTION_CATEGORY_GRAPHICS, // METAL
 	BUILD_OPTION_CATEGORY_GRAPHICS, // OPENGL
+	BUILD_OPTION_CATEGORY_GRAPHICS, // RAYTRACING
 	BUILD_OPTION_CATEGORY_PHYSICS, // PHYSICS_2D
 	BUILD_OPTION_CATEGORY_PHYSICS, // PHYSICS_GODOT_2D
 	BUILD_OPTION_CATEGORY_PHYSICS, // PHYSICS_3D
@@ -245,6 +250,9 @@ const HashMap<EditorBuildProfile::BuildOption, LocalVector<EditorBuildProfile::B
 	{ BUILD_OPTION_METAL, {
 			BUILD_OPTION_FORWARD_RENDERER,
 			BUILD_OPTION_MOBILE_RENDERER,
+	} },
+	{ BUILD_OPTION_RAYTRACING, {
+			BUILD_OPTION_FORWARD_RENDERER,
 	} },
 	{ BUILD_OPTION_PHYSICS_GODOT_2D, {
 			BUILD_OPTION_PHYSICS_2D,
@@ -438,6 +446,7 @@ String EditorBuildProfile::get_build_option_name(BuildOption p_build_option) {
 		TTRC("D3D12"),
 		TTRC("Metal"),
 		TTRC("OpenGL"),
+		TTRC("Ray Tracing / Path Tracing"),
 		TTRC("Physics Server (2D)"),
 		TTRC("Godot Physics (2D)"),
 		TTRC("Physics Server (3D)"),
@@ -476,6 +485,7 @@ String EditorBuildProfile::get_build_option_description(BuildOption p_build_opti
 		TTRC("Direct3D 12 backend of RenderingDevice."),
 		TTRC("Metal backend of RenderingDevice (Apple arm64 only)."),
 		TTRC("OpenGL backend (if disabled, the RenderingDevice backend is required)."),
+		TTRC("Ray tracing and path tracing renderer (Forward+ with Vulkan). If disabled, the code and its shaders are left out of the build."),
 		TTRC("PhysicsServer and capabilities for 2D."),
 		TTRC("Godot Physics backend (2D)."),
 		TTRC("PhysicsServer and capabilities for 3D."),
@@ -704,6 +714,11 @@ EditorBuildProfile::EditorBuildProfile() {
 		{ "rendering/rendering_device/fallback_to_vulkan", { true } },
 	};
 	build_option_settings.insert(BUILD_OPTION_VULKAN, settings_vulkan);
+
+	HashMap<String, LocalVector<Variant>> settings_raytracing = {
+		{ "rendering/raytracing/enabled", { true } },
+	};
+	build_option_settings.insert(BUILD_OPTION_RAYTRACING, settings_raytracing);
 
 	HashMap<String, LocalVector<Variant>> settings_d3d12 = {
 		{ "rendering/rendering_device/driver", { "d3d12" } },
@@ -978,6 +993,7 @@ void EditorBuildProfileManager::_detect_from_project() {
 	const LocalVector<String> hardcoded_classes = {
 		"Font",
 		"InputEvent",
+		"Line2D", // Godot-Noa: GraphEdit (not guarded) uses it.
 		"ShaderInclude",
 		"StyleBox",
 		"Window",
@@ -1140,6 +1156,18 @@ void EditorBuildProfileManager::_detect_from_project() {
 	}
 
 	EditorNode::get_singleton()->progress_end_task("detect_classes_from_project");
+}
+
+Error EditorBuildProfileManager::detect_and_save(const String &p_path) {
+	if (edited.is_null()) {
+		edited.instantiate();
+	}
+	_detect_from_project();
+	if (project_scan_canceled) {
+		project_scan_canceled = false;
+		return ERR_SKIP;
+	}
+	return edited->save_to_file(p_path);
 }
 
 void EditorBuildProfileManager::_action_confirm() {

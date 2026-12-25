@@ -127,7 +127,9 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/progress_dialog.h"
+#include "editor/project_manager/project_compat_check.h"
 #include "editor/project_manager/project_manager.h"
+#include "editor/project_manager/project_template_test.h"
 #include "editor/register_editor_types.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/translations/editor_translation.h"
@@ -161,6 +163,9 @@
 #endif // TOOLS_ENABLED && !GDSCRIPT_NO_LSP
 #endif // MODULE_GDSCRIPT_ENABLED
 
+#include "drivers/aftermath/aftermath.h"
+#include "drivers/streamline/streamline.h"
+
 /* Static members */
 
 // Singletons
@@ -193,6 +198,8 @@ static ThemeDB *theme_db = nullptr;
 #ifndef XR_DISABLED
 static XRServer *xr_server = nullptr;
 #endif // XR_DISABLED
+static Streamline *streamline = nullptr;
+static Aftermath *aftermath = nullptr;
 // We error out if setup2() doesn't turn this true
 static bool _start_success = false;
 
@@ -290,6 +297,8 @@ static bool dump_extension_api = false;
 static bool include_docs_in_extension_api_dump = false;
 static bool validate_extension_api = false;
 static String validate_extension_api_file;
+static bool check_project_compat = false;
+static String check_project_compat_path;
 #endif
 bool profile_gpu = false;
 
@@ -607,6 +616,7 @@ void Main::print_help(const char *p_binary) {
 #endif
 	print_help_option("--gpu-profile", "Show a GPU profile of the tasks that took the most time during frame rendering.\n");
 	print_help_option("--gpu-validation", "Enable graphics API validation layers for debugging.\n");
+	print_help_option("--raytracing-validation", "Enable NVIDIA ray tracing validation layer (Vulkan only, requires VK_NV_ray_tracing_validation).\n");
 #ifdef DEBUG_ENABLED
 	print_help_option("--gpu-abort", "Abort on graphics API usage errors (usually validation layer errors). May help see the problem if your system freezes.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 #endif
@@ -657,6 +667,8 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--export-pack <preset> <path>", "Export the project data only using the given preset and output path. The <path> extension determines whether it will be in PCK or ZIP format.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--export-patch <preset> <path>", "Export pack with changed files only. See --export-pack description for other considerations.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--patches <paths>", "List of patches to use with --export-patch. The list is comma-separated.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--test-templates <id|all> <path>", "Download the project template <id> (or all templates) from the template source, check the checksums, install it into <path> and exit. Prints one TEMPLATE-TEST line per step and exits with code 1 on failure. Needs no window.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--detect-build-profile <path>", "Scan the project for used engine classes and features, write the result as an engine build profile to <path> and exit. Use the profile with the `build_profile` SCons option to compile slim export templates (see tools/godot-noa/build_slim_template.py).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--install-android-build-template", "Install the Android build template. Used in conjunction with --export-release or --export-debug.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifndef DISABLE_DEPRECATED
 	// Commands are long; split the description to a second line.
@@ -679,6 +691,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--dump-extension-api-with-docs", "Generate JSON dump of the Godot API like the previous option, but including documentation.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--validate-extension-api <path>", "Validate an extension API file dumped (with one of the two previous options) from a previous version of the engine to ensure API compatibility.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("", "If incompatibilities or errors are detected, the exit code will be non-zero.\n");
+	print_help_option("--check-project-compat <path>", "Check an existing project folder for problems when opening it with this version (GDExtensions, missing classes, version). Does not modify the project. If errors are found, the exit code will be non-zero.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark", "Benchmark the run time and print it to console.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark-file <path>", "Benchmark the run time and save it to a given file in JSON format. The path should be absolute.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #endif // TOOLS_ENABLED
@@ -1043,6 +1056,13 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 
 	MAIN_PRINT("Main: Parse CMDLine");
 
+	/* create streamline and register singleton */
+	streamline = memnew(Streamline);
+	Streamline::register_singleton();
+
+	/* create aftermath singleton (no project settings; DLL loaded on demand) */
+	aftermath = memnew(Aftermath);
+
 	/* argument parsing and main creation */
 	List<String> args;
 	List<String> main_args;
@@ -1142,7 +1162,12 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #ifdef TOOLS_ENABLED
 		if (arg == "--debug" ||
 				arg == "--verbose" ||
-				arg == "--disable-crash-handler") {
+				arg == "--disable-crash-handler" ||
+				arg == "--debug-shaders" ||
+				arg == "--generate-spirv-debug-info" ||
+				arg == "--gpu-markers" ||
+				arg == "--gpu-validation" ||
+				arg == "--raytracing-validation") {
 			forwardable_cli_arguments[CLI_SCOPE_TOOL].push_back(arg);
 			forwardable_cli_arguments[CLI_SCOPE_PROJECT].push_back(arg);
 		}
@@ -1321,11 +1346,16 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			}
 		} else if (arg == "--gpu-validation") {
 			Engine::singleton->use_validation_layers = true;
+		} else if (arg == "--raytracing-validation") {
+			Engine::singleton->use_raytracing_validation = true;
+			// The NVIDIA driver only exposes VK_NV_ray_tracing_validation when this is set before its first load,
+			// which happens before the rendering context is created.
+			OS::get_singleton()->set_environment("NV_ALLOW_RAYTRACING_VALIDATION", "1");
 #ifdef DEBUG_ENABLED
 		} else if (arg == "--gpu-abort") {
 			Engine::singleton->abort_on_gpu_errors = true;
 #endif
-		} else if (arg == "--generate-spirv-debug-info") {
+		} else if (arg == "--debug-shaders" || arg == "--generate-spirv-debug-info") {
 			Engine::singleton->generate_spirv_debug_info = true;
 		} else if (arg == "--clear-shader-cache") {
 			clear_shader_cache = true;
@@ -1571,6 +1601,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			editor = true;
 		} else if (arg == "-p" || arg == "--project-manager") { // starts project manager
 			project_manager = true;
+		} else if (arg == "--test-templates") { // Godot-Noa: test the template download without the project manager window.
+			if (N && N->next()) {
+				ProjectTemplateTest::set_request(N->get(), N->next()->get());
+				project_manager = true;
+				N = N->next()->next();
+			} else {
+				OS::get_singleton()->print("Missing template id and destination path after --test-templates, aborting.\n");
+				goto error;
+			}
 		} else if (arg == "--recovery-mode") { // Enables recovery mode.
 			recovery_mode = true;
 		} else if (arg == "--debug-server") {
@@ -1651,13 +1690,29 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				OS::get_singleton()->print("Missing file to load argument after --validate-extension-api, aborting.");
 				goto error;
 			}
+		} else if (arg == "--check-project-compat") {
+			editor = true;
+			cmdline_tool = true;
+			check_project_compat = true;
+			// Same hack as for --validate-extension-api.
+			main_args.push_back(arg);
+
+			if (N) {
+				check_project_compat_path = N->get();
+
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing project path after --check-project-compat, aborting.");
+				goto error;
+			}
 		} else if (arg == "--import") {
 			editor = true;
 			cmdline_tool = true;
 			wait_for_import = true;
 			quit_after = 1;
 		} else if (arg == "--export-release" || arg == "--export-debug" ||
-				arg == "--export-pack" || arg == "--export-patch") { // Export project
+				arg == "--export-pack" || arg == "--export-patch" ||
+				arg == "--detect-build-profile") { // Export project (Godot-Noa: or detect a build profile).
 			// Actually handling is done in start().
 			editor = true;
 			cmdline_tool = true;
@@ -2291,6 +2346,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		OS::get_singleton()->_verbose_stdout = GLOBAL_GET("debug/settings/stdout/verbose_stdout");
 	}
 
+	// Paths of .gdextension files that must not be loaded or exported. Managed from Project Settings > GDExtension.
+	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::PACKED_STRING_ARRAY, "gdextension/disabled_extensions"), PackedStringArray());
+
 	register_early_core_singletons();
 	initialize_modules(MODULE_INITIALIZATION_LEVEL_CORE);
 	register_core_extensions(); // core extensions must be registered after globals setup and before display
@@ -2716,6 +2774,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		window_size.height = ProjectManager::DEFAULT_WINDOW_HEIGHT;
 	}
 #endif
+
+	// start streamline and aftermath now that we know the API.
+	if (rendering_driver == "vulkan") {
+		Streamline::get_singleton()->emit_marker(STREAMLINE_MARKER_INITIALIZE_VULKAN);
+		Aftermath::get_singleton()->emit_marker(AFTERMATH_MARKER_INITIALIZE_VULKAN);
+	} else if (rendering_driver == "d3d12") {
+		Streamline::get_singleton()->emit_marker(STREAMLINE_MARKER_INITIALIZE_D3D12);
+		Aftermath::get_singleton()->emit_marker(AFTERMATH_MARKER_INITIALIZE_D3D12);
+	}
 
 	if (use_custom_res) {
 		if (!force_res) {
@@ -3478,6 +3545,15 @@ Error Main::setup2(bool p_show_boot_logo) {
 			uninitialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
 			unregister_server_types();
 
+			if (streamline) {
+				memdelete(streamline);
+				streamline = nullptr;
+			}
+			if (aftermath) {
+				memdelete(aftermath);
+				aftermath = nullptr;
+			}
+
 			memdelete(input);
 			input = nullptr;
 			memdelete(tsman);
@@ -4102,6 +4178,7 @@ int Main::start() {
 	bool doc_tool_implicit_cwd = false;
 	BitField<DocTools::GenerateFlags> gen_flags = {};
 	String _export_preset;
+	String detect_build_profile_path; // Godot-Noa
 	Vector<String> patches;
 	bool export_debug = false;
 	bool export_pack_only = false;
@@ -4213,6 +4290,10 @@ int Main::start() {
 				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE, "Please provide a valid project path when exporting, aborting.");
 				editor = true; //needs editor
 				_export_preset = E->next()->get();
+			} else if (E->get() == "--detect-build-profile") {
+				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE, "Please provide a valid project path when detecting a build profile, aborting.");
+				editor = true;
+				detect_build_profile_path = E->next()->get();
 			} else if (E->get() == "--export-debug") {
 				ERR_FAIL_COND_V_MSG(!editor && !found_project, EXIT_FAILURE, "Please provide a valid project path when exporting, aborting.");
 				editor = true; //needs editor
@@ -4231,6 +4312,11 @@ int Main::start() {
 				export_patch = true;
 			} else if (E->get() == "--patches") {
 				patches = E->next()->get().split(",", false);
+			} else if (E->get() == "--test-templates") {
+				// Handled in setup(), skip the id and the path.
+				if (E->next()->next()) {
+					E = E->next();
+				}
 #endif
 			} else {
 				// The parameter does not match anything known, don't skip the next argument
@@ -4380,6 +4466,18 @@ int Main::start() {
 			Engine::get_singleton()->set_editor_hint(true); // "extension_api.json" should always contains editor singletons.
 			bool valid = GDExtensionAPIDump::validate_extension_json_file(validate_extension_api_file) == OK;
 			return valid ? EXIT_SUCCESS : EXIT_FAILURE;
+		}
+
+		if (check_project_compat) {
+			String project_path = check_project_compat_path;
+			if (project_path.is_relative_path()) {
+				project_path = DirAccess::create(DirAccess::ACCESS_FILESYSTEM)->get_current_dir().path_join(project_path);
+			}
+			project_path = project_path.simplify_path();
+			const ProjectCompatCheck::Result compat_result = ProjectCompatCheck::check(project_path);
+			print_line(vformat("Project: %s", project_path));
+			print_line(compat_result.to_text());
+			return compat_result.has_errors() ? EXIT_FAILURE : EXIT_SUCCESS;
 		}
 	}
 
@@ -4711,6 +4809,10 @@ int Main::start() {
 			editor_node = memnew(EditorNode);
 			sml->get_root()->add_child(editor_node);
 
+			if (!detect_build_profile_path.is_empty()) {
+				editor_node->detect_build_profile_and_exit(detect_build_profile_path);
+				game_path = ""; // Do not load anything.
+			}
 			if (!_export_preset.is_empty()) {
 				editor_node->export_preset(_export_preset, positional_arg, export_debug, export_pack_only, install_android_build_template, export_patch, patches);
 				game_path = ""; // Do not load anything.
@@ -4913,11 +5015,16 @@ int Main::start() {
 				translation_server->get_editor_domain()->set_pseudolocalization_enabled(true);
 			}
 
-			ProjectManager *pmanager = memnew(ProjectManager);
-			ProgressDialog *progress_dialog = memnew(ProgressDialog);
-			pmanager->add_child(progress_dialog);
+			if (ProjectTemplateTest::is_requested()) {
+				// Godot-Noa: `--test-templates` runs the template download on the command line and quits.
+				sml->get_root()->add_child(memnew(ProjectTemplateTest));
+			} else {
+				ProjectManager *pmanager = memnew(ProjectManager);
+				ProgressDialog *progress_dialog = memnew(ProgressDialog);
+				pmanager->add_child(progress_dialog);
 
-			sml->get_root()->add_child(pmanager);
+				sml->get_root()->add_child(pmanager);
+			}
 			OS::get_singleton()->benchmark_end_measure("Startup", "Project Manager");
 		}
 
@@ -4957,6 +5064,13 @@ int Main::start() {
 	}
 
 	GDExtensionManager::get_singleton()->startup();
+
+#ifdef DEBUG_ENABLED
+	if (EngineDebugger::is_active()) {
+		// Scene tree is fully set up. Debugger can process messages now.
+		EngineDebugger::get_singleton()->mark_ready_to_poll();
+	}
+#endif // DEBUG_ENABLED
 
 #ifdef MACOS_ENABLED
 	// TODO: Used to fix full-screen splash drawing on macOS, processing events before main loop is fully initialized cause issues on Wayland, and has no effect on other platforms.
@@ -5022,6 +5136,11 @@ static uint64_t navigation_process_max = 0;
 bool Main::iteration() {
 	GodotProfileZone("Main::iteration");
 	GodotProfileZoneGroupedFirst(_profile_zone, "prepare");
+
+	if (Streamline::get_singleton()) {
+		Streamline::get_singleton()->emit_marker(STREAMLINE_MARKER_BEGIN_SIMULATION);
+	}
+
 	iterating++;
 
 	const uint64_t ticks = OS::get_singleton()->get_ticks_usec();
@@ -5174,6 +5293,10 @@ bool Main::iteration() {
 	NavigationServer3D::get_singleton()->process(process_step * time_scale);
 #endif // NAVIGATION_3D_DISABLED
 
+	if (Streamline::get_singleton()) {
+		Streamline::get_singleton()->emit_marker(STREAMLINE_MARKER_END_SIMULATION);
+	}
+
 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::sync");
 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
 
@@ -5309,6 +5432,10 @@ bool Main::iteration() {
 	}
 #endif
 
+	if (Streamline::get_singleton()) {
+		Streamline::get_singleton()->emit_marker(STREAMLINE_MARKER_BEFORE_MESSAGE_LOOP);
+	}
+
 	return exit;
 }
 
@@ -5376,6 +5503,11 @@ void Main::cleanup(bool p_force) {
 	OS::get_singleton()->_local_clipboard = "";
 
 	ResourceLoader::clear_translation_remaps();
+
+	if (rendering_server) {
+		// exit_languages_threads below can hang if rendering runs on WTP, has a frame in progress, and is posting tasks
+		RenderingServer::get_singleton()->sync();
+	}
 
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 
@@ -5456,6 +5588,15 @@ void Main::cleanup(bool p_force) {
 	OS::get_singleton()->finalize();
 
 	finalize_display();
+
+	if (streamline) {
+		memdelete(streamline);
+		streamline = nullptr;
+	}
+	if (aftermath) {
+		memdelete(aftermath);
+		aftermath = nullptr;
+	}
 
 	memdelete(input);
 	input = nullptr;

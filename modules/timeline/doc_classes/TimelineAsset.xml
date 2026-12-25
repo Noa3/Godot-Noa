@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TimelineAsset" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A set of tracks that play together.
+	</brief_description>
+	<description>
+		Holds the tracks of a timeline. Played by a [Timeline] node. [method compile] bakes the tracks into a single [Animation].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="compile">
+			<return type="Animation" />
+			<description>
+				Bakes all tracks into one [Animation]. Track paths are relative to the parent of the [Timeline] node.
+			</description>
+		</method>
+		<method name="get_duration">
+			<return type="float" />
+			<description>
+				Returns the end time of the last clip of all tracks.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="tracks" type="TimelineTrack[]" setter="set_tracks" getter="get_tracks" default="[]">
+			The tracks of this timeline.
+		</member>
+	</members>
+</class>

@@ -60,6 +60,7 @@ public:
 		BUILD_OPTION_D3D12,
 		BUILD_OPTION_METAL,
 		BUILD_OPTION_OPENGL,
+		BUILD_OPTION_RAYTRACING,
 		BUILD_OPTION_PHYSICS_2D,
 		BUILD_OPTION_PHYSICS_GODOT_2D,
 		BUILD_OPTION_PHYSICS_3D,
@@ -218,6 +219,9 @@ protected:
 
 public:
 	Ref<EditorBuildProfile> get_current_profile();
+
+	// Godot-Noa: Headless variant of "Detect from Project". Scans the project, then saves the resulting profile to p_path.
+	Error detect_and_save(const String &p_path);
 
 	static EditorBuildProfileManager *get_singleton() { return singleton; }
 	EditorBuildProfileManager();

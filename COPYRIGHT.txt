@@ -59,7 +59,7 @@ Copyright: 2017-2022, Rémi Verschelde
 License: CC0-1.0
 
 Files: misc/logo/*
-Comment: Godot Engine logo
+Comment: Godot Engine logo (tagline outline); head and lettering replaced for Godot-Noa, see misc/logo/LICENSE.txt
 Copyright: 2017, Andrea Calabró
 License: CC-BY-4.0
 

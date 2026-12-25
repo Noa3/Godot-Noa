@@ -36,6 +36,7 @@
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
 #include "core/os/shared_object.h"
+#include "editor/export/godot_noa_slim_template.h"
 #include "scene/resources/image_texture.h" // IWYU pragma: keep. Misdetection of `logo`.
 
 void EditorExportPlatformPC::get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const {
@@ -70,6 +71,9 @@ void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) c
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "texture_format/etc2_astc"), false));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false));
+
+	// Godot-Noa: build and use a template without unused engine parts.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, GodotNoaSlimTemplate::OPTION_NAME, PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_UPDATE_ALL_IF_MODIFIED), false));
 }
 
 String EditorExportPlatformPC::get_export_option_warning(const EditorExportPreset *p_preset, const StringName &p_name) const {
@@ -156,6 +160,15 @@ bool EditorExportPlatformPC::has_valid_export_configuration(const Ref<EditorExpo
 		if (rvalid && debug_symbol_mode == 2) {
 			check_export_template_debugsymbols(rtemplate_path, &err);
 		}
+	}
+
+	// Godot-Noa: the slim template is built during export, so no pre-installed template is needed.
+	if (GodotNoaSlimTemplate::is_enabled(p_preset)) {
+		const String slim_req = GodotNoaSlimTemplate::check_requirements();
+		// The pre-installed template errors do not apply, the template is built on export.
+		err = slim_req.is_empty() ? String() : slim_req + "\n";
+		dvalid = slim_req.is_empty();
+		rvalid = slim_req.is_empty();
 	}
 
 	valid = dvalid || rvalid;
@@ -312,6 +325,16 @@ Error EditorExportPlatformPC::prepare_template(const Ref<EditorExportPreset> &p_
 	String template_path = p_debug ? custom_debug : custom_release;
 
 	template_path = template_path.strip_edges();
+
+	// Godot-Noa: slim template (only used engine parts) unless a custom template is set.
+	if (template_path.is_empty() && GodotNoaSlimTemplate::is_enabled(p_preset)) {
+		String slim_error;
+		template_path = GodotNoaSlimTemplate::get_template(p_preset, p_debug, slim_error);
+		if (template_path.is_empty()) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), slim_error);
+			return ERR_CANT_CREATE;
+		}
+	}
 
 	if (template_path.is_empty()) {
 		template_path = find_export_template(get_template_file_name(p_debug ? "debug" : "release", p_preset->get("binary_format/architecture")));

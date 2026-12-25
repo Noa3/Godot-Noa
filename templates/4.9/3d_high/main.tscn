@@ -1,0 +1,803 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/demo.gd" id="script_demo"]
+[ext_resource type="Script" path="res://scripts/fly_camera.gd" id="script_cam"]
+[ext_resource type="Environment" path="res://default_env.tres" id="env_default"]
+[ext_resource type="Texture2D" path="res://textures/floor_tiles_albedo.png" id="tex_floor_tiles_albedo"]
+[ext_resource type="Texture2D" path="res://textures/floor_tiles_roughness.png" id="tex_floor_tiles_roughness"]
+[ext_resource type="Texture2D" path="res://textures/floor_tiles_normal.png" id="tex_floor_tiles_normal"]
+[ext_resource type="Texture2D" path="res://textures/brick_albedo.png" id="tex_brick_albedo"]
+[ext_resource type="Texture2D" path="res://textures/brick_roughness.png" id="tex_brick_roughness"]
+[ext_resource type="Texture2D" path="res://textures/brick_normal.png" id="tex_brick_normal"]
+[ext_resource type="Texture2D" path="res://textures/plaster_albedo.png" id="tex_plaster_albedo"]
+[ext_resource type="Texture2D" path="res://textures/plaster_roughness.png" id="tex_plaster_roughness"]
+[ext_resource type="Texture2D" path="res://textures/plaster_normal.png" id="tex_plaster_normal"]
+[ext_resource type="Texture2D" path="res://textures/wood_albedo.png" id="tex_wood_albedo"]
+[ext_resource type="Texture2D" path="res://textures/wood_roughness.png" id="tex_wood_roughness"]
+[ext_resource type="Texture2D" path="res://textures/wood_normal.png" id="tex_wood_normal"]
+
+[sub_resource type="StandardMaterial3D" id="mat_floor"]
+albedo_color = Color(1, 1, 1, 1)
+albedo_texture = ExtResource("tex_floor_tiles_albedo")
+roughness_texture = ExtResource("tex_floor_tiles_roughness")
+normal_enabled = true
+normal_texture = ExtResource("tex_floor_tiles_normal")
+uv1_scale = Vector3(0.5, 0.5, 0.5)
+uv1_triplanar = true
+uv1_world_triplanar = true
+texture_filter = 5
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_brick"]
+albedo_color = Color(1, 1, 1, 1)
+albedo_texture = ExtResource("tex_brick_albedo")
+roughness_texture = ExtResource("tex_brick_roughness")
+normal_enabled = true
+normal_texture = ExtResource("tex_brick_normal")
+uv1_scale = Vector3(0.42, 0.42, 0.42)
+uv1_triplanar = true
+uv1_world_triplanar = true
+texture_filter = 5
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_plaster"]
+albedo_color = Color(0.96, 0.94, 0.9, 1)
+albedo_texture = ExtResource("tex_plaster_albedo")
+roughness_texture = ExtResource("tex_plaster_roughness")
+normal_enabled = true
+normal_texture = ExtResource("tex_plaster_normal")
+uv1_scale = Vector3(0.5, 0.5, 0.5)
+uv1_triplanar = true
+uv1_world_triplanar = true
+texture_filter = 5
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_wood"]
+albedo_color = Color(1, 1, 1, 1)
+albedo_texture = ExtResource("tex_wood_albedo")
+roughness_texture = ExtResource("tex_wood_roughness")
+normal_enabled = true
+normal_texture = ExtResource("tex_wood_normal")
+uv1_scale = Vector3(0.5, 0.5, 0.5)
+uv1_triplanar = true
+uv1_world_triplanar = true
+texture_filter = 5
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_grass"]
+albedo_color = Color(0.33, 0.36, 0.22, 1)
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_chrome"]
+albedo_color = Color(0.93, 0.94, 0.96, 1)
+metallic = 1
+roughness = 0.06
+
+[sub_resource type="StandardMaterial3D" id="mat_gold"]
+albedo_color = Color(1, 0.74, 0.32, 1)
+metallic = 1
+roughness = 0.22
+
+[sub_resource type="StandardMaterial3D" id="mat_ceramic"]
+albedo_color = Color(0.05, 0.22, 0.62, 1)
+roughness = 0.12
+clearcoat_enabled = true
+clearcoat = 1
+clearcoat_roughness = 0.05
+
+[sub_resource type="StandardMaterial3D" id="mat_rubber"]
+albedo_color = Color(0.75, 0.12, 0.08, 1)
+roughness = 0.62
+
+[sub_resource type="StandardMaterial3D" id="mat_glass"]
+transparency = 1
+albedo_color = Color(0.78, 0.9, 0.95, 0.22)
+metallic_specular = 1
+roughness = 0.03
+
+[sub_resource type="StandardMaterial3D" id="mat_mirror_stone"]
+albedo_color = Color(0.03, 0.03, 0.035, 1)
+metallic_specular = 1
+roughness = 0.05
+
+[sub_resource type="StandardMaterial3D" id="mat_lamp"]
+albedo_color = Color(1, 0.9, 0.7, 1)
+roughness = 0.4
+emission_enabled = true
+emission = Color(1, 0.72, 0.4, 1)
+emission_energy_multiplier = 6
+
+[sub_resource type="StandardMaterial3D" id="mat_bark"]
+albedo_color = Color(0.3, 0.2, 0.12, 1)
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_leaf"]
+albedo_color = Color(0.17, 0.3, 0.11, 1)
+roughness = 1
+
+[sub_resource type="StandardMaterial3D" id="mat_glow_green"]
+albedo_color = Color(0.05, 0.2, 0.08, 1)
+roughness = 0.4
+emission_enabled = true
+emission = Color(0.2, 1, 0.35, 1)
+emission_energy_multiplier = 3
+
+[sub_resource type="BoxMesh" id="mesh_box_14_0p3_14"]
+size = Vector3(14, 0.3, 14)
+
+[sub_resource type="BoxShape3D" id="shape_Floor"]
+size = Vector3(14, 0.3, 14)
+
+[sub_resource type="PlaneMesh" id="mesh_grass"]
+size = Vector2(400, 400)
+
+[sub_resource type="BoxMesh" id="mesh_box_2p4_4p6_0p5"]
+size = Vector3(2.4, 4.6, 0.5)
+
+[sub_resource type="BoxShape3D" id="shape_BackPillarL"]
+size = Vector3(2.4, 4.6, 0.5)
+
+[sub_resource type="BoxMesh" id="mesh_box_4p8_4p6_0p5"]
+size = Vector3(4.8, 4.6, 0.5)
+
+[sub_resource type="BoxShape3D" id="shape_BackPillarM"]
+size = Vector3(4.8, 4.6, 0.5)
+
+[sub_resource type="BoxShape3D" id="shape_BackPillarR"]
+size = Vector3(2.4, 4.6, 0.5)
+
+[sub_resource type="BoxMesh" id="mesh_box_2p2_1_0p5"]
+size = Vector3(2.2, 1, 0.5)
+
+[sub_resource type="BoxMesh" id="mesh_box_2p2_1p7_0p5"]
+size = Vector3(2.2, 1.7, 0.5)
+
+[sub_resource type="BoxMesh" id="mesh_box_0p5_1p1_14"]
+size = Vector3(0.5, 1.1, 14)
+
+[sub_resource type="BoxShape3D" id="shape_LeftWallLow"]
+size = Vector3(0.5, 1.1, 14)
+
+[sub_resource type="BoxMesh" id="mesh_box_0p5_1p6_14"]
+size = Vector3(0.5, 1.6, 14)
+
+[sub_resource type="BoxShape3D" id="shape_LeftWallHigh"]
+size = Vector3(0.5, 1.6, 14)
+
+[sub_resource type="BoxMesh" id="mesh_box_0p5_1p9_1p2"]
+size = Vector3(0.5, 1.9, 1.2)
+
+[sub_resource type="BoxMesh" id="mesh_box_0p5_1p9_1"]
+size = Vector3(0.5, 1.9, 1)
+
+[sub_resource type="BoxMesh" id="mesh_box_0p4_1_9"]
+size = Vector3(0.4, 1, 9)
+
+[sub_resource type="BoxShape3D" id="shape_RightLowWall"]
+size = Vector3(0.4, 1, 9)
+
+[sub_resource type="BoxMesh" id="mesh_box_0p22_0p3_13p2"]
+size = Vector3(0.22, 0.3, 13.2)
+
+[sub_resource type="BoxMesh" id="mesh_box_7_0p1_0p14"]
+size = Vector3(7, 0.1, 0.14)
+
+[sub_resource type="BoxMesh" id="mesh_box_0p26_3p7_0p26"]
+size = Vector3(0.26, 3.7, 0.26)
+
+[sub_resource type="BoxShape3D" id="shape_Post0"]
+size = Vector3(0.26, 3.7, 0.26)
+
+[sub_resource type="BoxShape3D" id="shape_Post1"]
+size = Vector3(0.26, 3.7, 0.26)
+
+[sub_resource type="BoxShape3D" id="shape_Post2"]
+size = Vector3(0.26, 3.7, 0.26)
+
+[sub_resource type="BoxMesh" id="mesh_box_3p2_0p12_1p4"]
+size = Vector3(3.2, 0.12, 1.4)
+
+[sub_resource type="BoxShape3D" id="shape_TableTop"]
+size = Vector3(3.2, 0.12, 1.4)
+
+[sub_resource type="BoxMesh" id="mesh_box_0p12_0p86_0p12"]
+size = Vector3(0.12, 0.86, 0.12)
+
+[sub_resource type="SphereMesh" id="mesh_sphere"]
+radial_segments = 64
+rings = 32
+radius = 0.28
+height = 0.56
+
+[sub_resource type="SphereMesh" id="mesh_bowl"]
+radial_segments = 64
+rings = 32
+radius = 0.45
+height = 0.9
+
+[sub_resource type="CylinderMesh" id="mesh_pedestal"]
+top_radius = 0.42
+bottom_radius = 0.46
+height = 1.1
+radial_segments = 48
+
+[sub_resource type="TorusMesh" id="mesh_torus"]
+inner_radius = 0.22
+outer_radius = 0.42
+rings = 64
+ring_segments = 32
+
+[sub_resource type="CapsuleMesh" id="mesh_capsule"]
+radius = 0.28
+height = 1.1
+radial_segments = 48
+rings = 12
+
+[sub_resource type="BoxMesh" id="mesh_box_2p6_0p18_1p6"]
+size = Vector3(2.6, 0.18, 1.6)
+
+[sub_resource type="BoxShape3D" id="shape_MirrorPlinth"]
+size = Vector3(2.6, 0.18, 1.6)
+
+[sub_resource type="SphereMesh" id="mesh_sphere_big"]
+radial_segments = 64
+rings = 32
+radius = 0.4
+height = 0.8
+
+[sub_resource type="SphereMesh" id="mesh_bulb"]
+radius = 0.12
+height = 0.24
+
+[sub_resource type="BoxMesh" id="mesh_box_0p5_4p6_0p5"]
+size = Vector3(0.5, 4.6, 0.5)
+
+[sub_resource type="BoxShape3D" id="shape_EntranceColumnL"]
+size = Vector3(0.5, 4.6, 0.5)
+
+[sub_resource type="CylinderMesh" id="mesh_trunk"]
+top_radius = 0.28
+bottom_radius = 0.38
+height = 4.0
+radial_segments = 16
+
+[sub_resource type="SphereMesh" id="mesh_crown_a"]
+radius = 2.6
+height = 5.2
+radial_segments = 24
+rings = 12
+
+[sub_resource type="SphereMesh" id="mesh_crown_b"]
+radius = 1.9
+height = 3.8
+radial_segments = 24
+rings = 12
+
+[node name="Main" type="Node3D"]
+script = ExtResource("script_demo")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = ExtResource("env_default")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.74314, -0.41196, 0.52728, 0, 0.78801, 0.61566, -0.66913, -0.45753, 0.58561, 0, 8, 0)
+light_color = Color(1, 0.93, 0.8, 1)
+light_energy = 1.35
+light_angular_distance = 0.5
+shadow_enabled = true
+directional_shadow_max_distance = 40.0
+
+[node name="Courtyard" type="Node3D" parent="."]
+
+[node name="Floor" type="StaticBody3D" parent="Courtyard"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Courtyard/Floor"]
+mesh = SubResource("mesh_box_14_0p3_14")
+surface_material_override/0 = SubResource("mat_floor")
+
+[node name="Collision" type="CollisionShape3D" parent="Courtyard/Floor"]
+shape = SubResource("shape_Floor")
+
+[node name="Grass" type="MeshInstance3D" parent="Courtyard"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.31, 0)
+mesh = SubResource("mesh_grass")
+surface_material_override/0 = SubResource("mat_grass")
+
+[node name="Walls" type="Node3D" parent="."]
+
+[node name="BackPillarL" type="StaticBody3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.8, 2.3, -6.75)
+
+[node name="Mesh" type="MeshInstance3D" parent="Walls/BackPillarL"]
+mesh = SubResource("mesh_box_2p4_4p6_0p5")
+surface_material_override/0 = SubResource("mat_brick")
+
+[node name="Collision" type="CollisionShape3D" parent="Walls/BackPillarL"]
+shape = SubResource("shape_BackPillarL")
+
+[node name="BackPillarM" type="StaticBody3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.3, -6.75)
+
+[node name="Mesh" type="MeshInstance3D" parent="Walls/BackPillarM"]
+mesh = SubResource("mesh_box_4p8_4p6_0p5")
+surface_material_override/0 = SubResource("mat_brick")
+
+[node name="Collision" type="CollisionShape3D" parent="Walls/BackPillarM"]
+shape = SubResource("shape_BackPillarM")
+
+[node name="BackPillarR" type="StaticBody3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.8, 2.3, -6.75)
+
+[node name="Mesh" type="MeshInstance3D" parent="Walls/BackPillarR"]
+mesh = SubResource("mesh_box_2p4_4p6_0p5")
+surface_material_override/0 = SubResource("mat_brick")
+
+[node name="Collision" type="CollisionShape3D" parent="Walls/BackPillarR"]
+shape = SubResource("shape_BackPillarR")
+
+[node name="BackSillL" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 0.5, -6.75)
+mesh = SubResource("mesh_box_2p2_1_0p5")
+surface_material_override/0 = SubResource("mat_brick")
+
+[node name="BackHeaderL" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 3.75, -6.75)
+mesh = SubResource("mesh_box_2p2_1p7_0p5")
+surface_material_override/0 = SubResource("mat_brick")
+
+[node name="BackSillR" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0.5, -6.75)
+mesh = SubResource("mesh_box_2p2_1_0p5")
+surface_material_override/0 = SubResource("mat_brick")
+
+[node name="BackHeaderR" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 3.75, -6.75)
+mesh = SubResource("mesh_box_2p2_1p7_0p5")
+surface_material_override/0 = SubResource("mat_brick")
+
+[node name="LeftWallLow" type="StaticBody3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 0.55, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Walls/LeftWallLow"]
+mesh = SubResource("mesh_box_0p5_1p1_14")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="Collision" type="CollisionShape3D" parent="Walls/LeftWallLow"]
+shape = SubResource("shape_LeftWallLow")
+
+[node name="LeftWallHigh" type="StaticBody3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 3.8, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Walls/LeftWallHigh"]
+mesh = SubResource("mesh_box_0p5_1p6_14")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="Collision" type="CollisionShape3D" parent="Walls/LeftWallHigh"]
+shape = SubResource("shape_LeftWallHigh")
+
+[node name="LeftPostm6_2" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 2.05, -6.2)
+mesh = SubResource("mesh_box_0p5_1p9_1p2")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="LeftPostm1_2" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 2.05, -1.2)
+mesh = SubResource("mesh_box_0p5_1p9_1")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="LeftPost3_8" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 2.05, 3.8)
+mesh = SubResource("mesh_box_0p5_1p9_1")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="LeftPost6_3" type="MeshInstance3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 2.05, 6.3)
+mesh = SubResource("mesh_box_0p5_1p9_1p2")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="RightLowWall" type="StaticBody3D" parent="Walls"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.8, 0.5, -2.5)
+
+[node name="Mesh" type="MeshInstance3D" parent="Walls/RightLowWall"]
+mesh = SubResource("mesh_box_0p4_1_9")
+surface_material_override/0 = SubResource("mat_brick")
+
+[node name="Collision" type="CollisionShape3D" parent="Walls/RightLowWall"]
+shape = SubResource("shape_RightLowWall")
+
+[node name="Pergola" type="Node3D" parent="."]
+
+[node name="Beam0" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.4, 3.7, 0)
+mesh = SubResource("mesh_box_0p22_0p3_13p2")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Beam1" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.7, 0)
+mesh = SubResource("mesh_box_0p22_0p3_13p2")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Beam2" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.7, 0)
+mesh = SubResource("mesh_box_0p22_0p3_13p2")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat0" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, -6)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat1" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, -5)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat2" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, -4)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat3" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, -3)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat4" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, -2)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat5" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, -1)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat6" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, 0)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat7" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, 1)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat8" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, 2)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat9" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, 3)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat10" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, 4)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat11" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, 5)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Slat12" type="MeshInstance3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 3.88, 6)
+mesh = SubResource("mesh_box_7_0p1_0p14")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Post0" type="StaticBody3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.85, 6.4)
+
+[node name="Mesh" type="MeshInstance3D" parent="Pergola/Post0"]
+mesh = SubResource("mesh_box_0p26_3p7_0p26")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Collision" type="CollisionShape3D" parent="Pergola/Post0"]
+shape = SubResource("shape_Post0")
+
+[node name="Post1" type="StaticBody3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.85, -6.4)
+
+[node name="Mesh" type="MeshInstance3D" parent="Pergola/Post1"]
+mesh = SubResource("mesh_box_0p26_3p7_0p26")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Collision" type="CollisionShape3D" parent="Pergola/Post1"]
+shape = SubResource("shape_Post1")
+
+[node name="Post2" type="StaticBody3D" parent="Pergola"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 1.85, 6.4)
+
+[node name="Mesh" type="MeshInstance3D" parent="Pergola/Post2"]
+mesh = SubResource("mesh_box_0p26_3p7_0p26")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Collision" type="CollisionShape3D" parent="Pergola/Post2"]
+shape = SubResource("shape_Post2")
+
+[node name="Props" type="Node3D" parent="."]
+
+[node name="TableTop" type="StaticBody3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 0.92, -1)
+
+[node name="Mesh" type="MeshInstance3D" parent="Props/TableTop"]
+mesh = SubResource("mesh_box_3p2_0p12_1p4")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="Collision" type="CollisionShape3D" parent="Props/TableTop"]
+shape = SubResource("shape_TableTop")
+
+[node name="TableLeg0" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.65, 0.43, -1.55)
+mesh = SubResource("mesh_box_0p12_0p86_0p12")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="TableLeg1" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.25, 0.43, -1.55)
+mesh = SubResource("mesh_box_0p12_0p86_0p12")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="TableLeg2" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.65, 0.43, -0.45)
+mesh = SubResource("mesh_box_0p12_0p86_0p12")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="TableLeg3" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.25, 0.43, -0.45)
+mesh = SubResource("mesh_box_0p12_0p86_0p12")
+surface_material_override/0 = SubResource("mat_wood")
+
+[node name="ChromeSphere" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 1.28, -1)
+mesh = SubResource("mesh_sphere")
+surface_material_override/0 = SubResource("mat_chrome")
+
+[node name="GoldSphere" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1.28, -0.7)
+mesh = SubResource("mesh_sphere")
+surface_material_override/0 = SubResource("mat_gold")
+
+[node name="CeramicSphere" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 1.28, -1.1)
+mesh = SubResource("mesh_sphere")
+surface_material_override/0 = SubResource("mat_ceramic")
+
+[node name="RubberSphere" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 1.28, -0.8)
+mesh = SubResource("mesh_sphere")
+surface_material_override/0 = SubResource("mat_rubber")
+
+[node name="GlassOrb" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 1.51, -1.45)
+mesh = SubResource("mesh_bowl")
+surface_material_override/0 = SubResource("mat_glass")
+
+[node name="PedestalA" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0.55, -3.6)
+mesh = SubResource("mesh_pedestal")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="PedestalB" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.6, 0.55, -1.2)
+mesh = SubResource("mesh_pedestal")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="GlowTorus" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(0.93969, -0.34202, 0, 0.11698, 0.32139, -0.93969, 0.32139, 0.88302, 0.34202, 3, 1.4, -3.6)
+mesh = SubResource("mesh_torus")
+surface_material_override/0 = SubResource("mat_glow_green")
+
+[node name="GoldCapsule" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(0.9703, -0.24192, 0, 0.24192, 0.9703, 0, 0, 0, 1, 4.6, 1.65, -1.2)
+mesh = SubResource("mesh_capsule")
+surface_material_override/0 = SubResource("mat_gold")
+
+[node name="MirrorPlinth" type="StaticBody3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 0.09, 2.4)
+
+[node name="Mesh" type="MeshInstance3D" parent="Props/MirrorPlinth"]
+mesh = SubResource("mesh_box_2p6_0p18_1p6")
+surface_material_override/0 = SubResource("mat_mirror_stone")
+
+[node name="Collision" type="CollisionShape3D" parent="Props/MirrorPlinth"]
+shape = SubResource("shape_MirrorPlinth")
+
+[node name="PlinthSphere" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.2, 0.58, 2.4)
+mesh = SubResource("mesh_sphere_big")
+surface_material_override/0 = SubResource("mat_chrome")
+
+[node name="LampBulb" type="MeshInstance3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.9, 2.6, 2.2)
+mesh = SubResource("mesh_bulb")
+surface_material_override/0 = SubResource("mat_lamp")
+cast_shadow = 0
+
+[node name="Lamp" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.9, 2.5, 2.2)
+light_color = Color(1, 0.72, 0.42, 1)
+light_energy = 2.2
+omni_range = 8.0
+shadow_enabled = true
+
+[node name="EntranceColumnL" type="StaticBody3D" parent="Props"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.75, 2.3, 6.75)
+
+[node name="Mesh" type="MeshInstance3D" parent="Props/EntranceColumnL"]
+mesh = SubResource("mesh_box_0p5_4p6_0p5")
+surface_material_override/0 = SubResource("mat_plaster")
+
+[node name="Collision" type="CollisionShape3D" parent="Props/EntranceColumnL"]
+shape = SubResource("shape_EntranceColumnL")
+
+[node name="Trees" type="Node3D" parent="."]
+
+[node name="Trunk0" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24, 2.4, -22)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA0" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24, 6.24, -22)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB0" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22.56, 8.4, -22.72)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk1" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 2, -30)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA1" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 5.2, -30)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB1" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.8, 7, -30.6)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk2" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 2.6, -26)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA2" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 6.76, -26)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB2" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.56, 9.1, -26.78)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk3" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22, 2.2, -20)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA3" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22, 5.72, -20)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB3" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 23.32, 7.7, -20.66)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk4" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 2.4, -6)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA4" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 6.24, -6)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB4" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 35.44, 8.4, -6.72)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk5" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 1.8, 10)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA5" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 4.68, 10)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB5" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 31.08, 6.3, 9.46)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk6" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30, 2.2, -6)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA6" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30, 5.72, -6)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB6" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28.68, 7.7, -6.66)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk7" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 2.6, 12)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA7" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 6.76, 12)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB7" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -32.44, 9.1, 11.22)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk8" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 2, 24)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA8" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 5.2, 24)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB8" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18.8, 7, 23.4)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Trunk9" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 2.8, -38)
+mesh = SubResource("mesh_trunk")
+surface_material_override/0 = SubResource("mat_bark")
+
+[node name="CrownA9" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 7.28, -38)
+mesh = SubResource("mesh_crown_a")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="CrownB9" type="MeshInstance3D" parent="Trees"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.68, 9.8, -38.84)
+mesh = SubResource("mesh_crown_b")
+surface_material_override/0 = SubResource("mat_leaf")
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(0.76276, -0.04013, 0.64544, 0, 0.99807, 0.06206, -0.64669, -0.04734, 0.76129, 6.6, 1.9, 7.4)
+fov = 62.0
+script = ExtResource("script_cam")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Info" type="Label" parent="UI"]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 700.0
+offset_bottom = 90.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1

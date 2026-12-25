@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "layer_matrix.h"
 #include "mathf.h"
 
 #include "core/object/class_db.h"
@@ -37,6 +38,7 @@
 #ifdef TOOLS_ENABLED
 #include "editor/build_profiles.h"
 #include "editor/error_pause.h"
+#include "editor/layer_matrix_editor.h"
 #include "editor/plugins/editor_plugin.h"
 #endif
 
@@ -46,6 +48,8 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 		BuildProfiles::register_settings();
 #endif
+		LayerMatrix::register_settings();
+		LayerMatrix::install_runtime_hook();
 	}
 
 #ifdef TOOLS_ENABLED
@@ -54,6 +58,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(BuildProfilesDialog);
 		EditorPlugins::add_by_type<BuildProfilesPlugin>();
 		EditorPlugins::add_by_type<ErrorPausePlugin>();
+		EditorPlugins::add_by_type<LayerMatrixPlugin>();
 	}
 #endif
 }

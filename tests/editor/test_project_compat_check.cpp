@@ -130,6 +130,20 @@ TEST_CASE("[ProjectCompatCheck] Unknown classes in text scenes") {
 	CHECK(result.scanned_text_resources == 2);
 }
 
+#ifndef DISABLE_DEPRECATED
+TEST_CASE("[ProjectCompatCheck] Renamed Godot 3 classes get a hint with the new name") {
+	CHECK(ProjectCompatCheck::get_renamed_class_hint("AudioStreamRandomPitch") == "AudioStreamRandomizer");
+	CHECK(ProjectCompatCheck::get_renamed_class_hint("Node3D").is_empty());
+
+	const String dir = TestUtils::get_temp_path("compat_renamed");
+	_write_file(dir.path_join("project.godot"), "config_version=5\n");
+	_write_file(dir.path_join("a.tres"), "[gd_resource type=\"AudioStreamRandomPitch\" format=3]\n");
+
+	const ProjectCompatCheck::Result result = ProjectCompatCheck::check(dir);
+	CHECK(_has_finding(result, ProjectCompatCheck::SEVERITY_WARNING, "AudioStreamRandomizer"));
+}
+#endif // DISABLE_DEPRECATED
+
 } // namespace TestProjectCompatCheck
 
 #endif // TOOLS_ENABLED

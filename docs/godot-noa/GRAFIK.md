@@ -65,7 +65,7 @@ Strahlen- und Path Tracing sind in allen Vorlagen aus (Standard). Ob ein Spiel 2
 
 ### Quellen und Lizenzen
 
-Alle Vorlagen sind eigene Arbeit. Die Texturen werden von Skripten erzeugt (`tools/godot-noa/template_assets/`, Python mit numpy und Pillow), die Szenen aus Godot-Primitiven. Es gibt keine fotografierten oder heruntergeladenen Assets, Modelle oder Texturen und stehen unter der Lizenz dieses Repositories. Vorlagen oder Assets von Unity oder Unreal werden nicht verwendet. Wenn später Vorlagen mit fremden Inhalten dazukommen, müssen Lizenz und Quelle pro Asset hier eingetragen werden.
+Alle Vorlagen sind eigene Arbeit. Die Texturen werden von Skripten erzeugt (`tools/godot-noa/template_assets/`, Python mit numpy und Pillow), die Szenen aus Godot-Primitiven. Es gibt keine fotografierten oder heruntergeladenen Assets, Modelle oder Texturen. Sie stehen unter der Lizenz dieses Repositories. Vorlagen oder Assets von Unity oder Unreal werden nicht verwendet. Wenn später Vorlagen mit fremden Inhalten dazukommen, müssen Lizenz und Quelle pro Asset hier eingetragen werden.
 
 ## Offen
 

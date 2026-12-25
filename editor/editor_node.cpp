@@ -76,6 +76,7 @@
 #include "editor/export/editor_export.h"
 #include "editor/export/export_template_manager.h"
 #include "editor/export/gdextension_export_plugin.h"
+#include "editor/export/godot_noa_script_strip.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -9887,6 +9888,12 @@ EditorNode::EditorNode() {
 	dedicated_server_export_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(dedicated_server_export_plugin);
+
+	// Godot-Noa: leaves out unused scripts. Runs before the GDScript export plugin because of its name (see there).
+	Ref<GodotNoaScriptStripPlugin> godot_noa_script_strip_plugin;
+	godot_noa_script_strip_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_script_strip_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;

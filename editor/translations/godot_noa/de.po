@@ -136,7 +136,7 @@ msgstr "Gilt für %d ausgewählte Dateien."
 
 #: modules/assettags/editor/asset_tags_dialog.cpp
 msgid "Apply"
-msgstr "Apply"
+msgstr ""
 
 #: modules/unity_api/editor/prefab_tools.cpp
 msgid "Apply All"
@@ -156,7 +156,7 @@ msgstr "Asset Labels"
 
 #: editor/editor_node.cpp
 msgid "Asset Store"
-msgstr "Asset Store"
+msgstr ""
 
 #: modules/assettags/editor/asset_tags_dialog.cpp
 msgid "Asset Tags"
@@ -212,7 +212,7 @@ msgstr "Größe von RTProceduralInstance3D ändern"
 
 #: editor/editor_node.cpp
 msgid "Changes may be lost!"
-msgstr "Änderungen gehen eventuell verloren!"
+msgstr ""
 
 #: editor/project_manager/project_manager.cpp
 msgid "Check Compatibility"
@@ -368,7 +368,7 @@ msgstr "Komponente deaktivieren"
 
 #: editor/settings/shortcut_profiles.cpp
 msgid "Default"
-msgstr "Standard"
+msgstr ""
 
 #: editor/settings/shortcut_profiles.cpp
 msgid "Delete"
@@ -492,7 +492,7 @@ msgstr "GDExtension \"%s\": Die Bibliotheksdatei \"%s\" existiert nicht (nicht g
 
 #: editor/editor_node.cpp
 msgid "Game"
-msgstr "Game"
+msgstr ""
 
 #: editor/editor_node.cpp
 msgid "GameObject"
@@ -528,7 +528,7 @@ msgstr "Inspector - %s"
 
 #: editor/editor_node.cpp
 msgid "Instantiate Child Scene..."
-msgstr "Child-Szene instanziieren..."
+msgstr ""
 
 #: editor/editor_node.cpp
 msgid "Isolate Selected Node(s) in Editor"
@@ -600,7 +600,7 @@ msgstr "Komponente verschieben"
 
 #: modules/unity_api/editor/component_blocks.cpp
 msgid "Move Down"
-msgstr "Nach unten"
+msgstr ""
 
 #: modules/timeline/editor/timeline_editor.cpp
 msgid "Move Timeline Clip"
@@ -608,7 +608,7 @@ msgstr "Timeline-Clip verschieben"
 
 #: modules/unity_api/editor/component_blocks.cpp
 msgid "Move Up"
-msgstr "Nach oben"
+msgstr ""
 
 #: modules/timeline/editor/timeline_editor.cpp
 msgid "New Timeline Asset"
@@ -672,7 +672,7 @@ msgstr "Plattformen (Export-Vorlagen)"
 
 #: modules/timeline/editor/timeline_editor.cpp
 msgid "Play"
-msgstr "Play"
+msgstr ""
 
 #: modules/unity_api/editor/prefab_tools.cpp
 msgid "Prefab: Apply Instance Overrides..."
@@ -704,7 +704,7 @@ msgstr "Profil:"
 
 #: editor/docks/filesystem_dock.cpp
 msgid "Project"
-msgstr "Project"
+msgstr ""
 
 #: editor/settings/editor_build_profile.cpp
 msgid "Ray Tracing / Path Tracing"
@@ -840,7 +840,7 @@ msgstr "Speichern"
 
 #: editor/settings/shortcut_profiles.cpp
 msgid "Save As..."
-msgstr "Speichern unter..."
+msgstr ""
 
 #: modules/assettags/editor/asset_tags_editor_plugin.cpp
 msgid "Save Comment"
@@ -856,7 +856,7 @@ msgstr "Prüft das Projekt, ohne es zu ändern: GDExtensions, die eine andere En
 
 #: modules/unity_api/editor/build_profiles.cpp
 msgid "Scene"
-msgstr "Scene"
+msgstr ""
 
 #: editor/editor_node.cpp
 msgid "Scene 2D"
@@ -872,11 +872,11 @@ msgstr "Scenes In Build"
 
 #: editor/editor_node.cpp
 msgid "Script"
-msgstr "Script"
+msgstr ""
 
 #: editor/docks/inspector_dock.cpp
 msgid "Script..."
-msgstr "Script..."
+msgstr ""
 
 #: modules/unity_api/editor/component_blocks.cpp
 msgid "Select"
@@ -972,7 +972,7 @@ msgstr "Das pausierte Projekt einen Schritt ausführen."
 
 #: modules/timeline/editor/timeline_editor.cpp
 msgid "Stop"
-msgstr "Stop"
+msgstr ""
 
 #: modules/timeline/editor/timeline_editor.cpp
 msgid "Stop and restore the scene to its state before the preview."
@@ -1116,11 +1116,11 @@ msgstr "Dies ist ein Godot-3.x-Projekt. \"Convert Full Project\" auf einer Kopie
 
 #: editor/editor_node.cpp
 msgid "This object is marked as read-only, so it's not editable."
-msgstr "Dieses Objekt ist schreibgeschützt und nicht bearbeitbar."
+msgstr ""
 
 #: editor/editor_node.cpp
 msgid "This object is read-only."
-msgstr "Dieses Objekt ist schreibgeschützt."
+msgstr ""
 
 #: modules/rust_support/editor/rust_support_plugin.cpp
 msgid "This project already has a Rust project in res://rust."
@@ -1128,19 +1128,19 @@ msgstr "Dieses Projekt hat schon ein Rust-Projekt in res://rust."
 
 #: editor/editor_node.cpp
 msgid "This resource belongs to a scene that was imported, so it's not editable.\nPlease read the documentation relevant to importing scenes to better understand this workflow."
-msgstr "Diese Ressource gehört zu einer importierten Szene und ist deshalb nicht bearbeitbar.\nDie Dokumentation zum Importieren von Szenen erklärt diesen Ablauf."
+msgstr ""
 
 #: editor/editor_node.cpp
 msgid "This resource belongs to a scene that was instantiated or inherited.\nChanges to it must be made inside the original scene."
-msgstr "Diese Ressource gehört zu einer instanziierten oder geerbten Szene.\nÄnderungen müssen in der Originalszene gemacht werden."
+msgstr ""
 
 #: editor/editor_node.cpp
 msgid "This resource was imported, so it's not editable. Change its settings in the import panel and then re-import."
-msgstr "Diese Ressource wurde importiert und ist nicht bearbeitbar. Einstellungen im Import-Panel ändern und neu importieren."
+msgstr ""
 
 #: editor/editor_node.cpp
 msgid "This scene was imported, so changes to it won't be kept.\nInstantiating or inheriting it will allow you to make changes to it.\nPlease read the documentation relevant to importing scenes to better understand this workflow."
-msgstr "Diese Szene wurde importiert, Änderungen daran bleiben nicht erhalten.\nDurch Instanziieren oder Erben kann man sie ändern.\nDie Dokumentation zum Importieren von Szenen erklärt diesen Ablauf."
+msgstr ""
 
 #: editor/project_manager/project_dialog.cpp
 msgid "This template is downloaded from GitHub when you create the project."
@@ -1156,7 +1156,7 @@ msgstr "Timeline"
 
 #: modules/yaml/editor/yaml_editor_plugin.cpp
 msgid "Type"
-msgstr "Typ"
+msgstr ""
 
 #: editor/docks/hierarchy_create_menu.cpp
 msgid "UI"
@@ -1196,7 +1196,7 @@ msgstr "Wenn aktiviert, wird die Kollisionsmaske jedes Physikobjekts, das auf ge
 
 #: editor/editor_node.cpp
 msgid "Window"
-msgstr "Window"
+msgstr ""
 
 #: modules/unity_api/editor/prefab_tools.cpp
 msgid "Write the overrides of this instance and its prefab nodes into \"%s\"?\nAll other instances of that prefab change too. This cannot be undone with Ctrl+Z."
@@ -1245,4 +1245,216 @@ msgstr "Scene (Prefab)"
 #: editor/docks/project_quick_create.cpp
 msgid "Shader"
 msgstr "Shader"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "%d functions. Select a node to see its line. Edits go into the script text and can be undone in the script editor."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "A simple value, folded into this node. Edit it and press Enter to change the script. Switch off \"Fold simple values\" to see it as nodes."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "A value cannot be empty. Use Edit Code on the node to remove it."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add a statement after the selected statement (or at the start of the function). Your own functions are listed too."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Add to Function"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add..."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Adds:"
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Animator Parameters"
+msgstr "Animator-Parameter"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Change the code of the selected node"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Changed the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Conditions"
+msgstr "Bedingungen"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Could not read %s."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Delete the selected statements from the script"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Deleted from the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Edit Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Fit"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Fold simple values"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Function to show as a graph"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Line %d: %s"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "No script open"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Open as Visual Graph"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Open the script editor at the selected node's line"
+msgstr ""
+
+#: editor/docks/prefab_breadcrumb.cpp
+msgid "Overrides: show what differs from the prefab in the selected instance. Apply or revert each change."
+msgstr "Overrides: zeigt, was sich in der gewählten Instanz vom Prefab unterscheidet. Jede Änderung kann angewendet oder zurückgesetzt werden."
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Parameters"
+msgstr "Parameter"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Read the script again"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Redo"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Redo in the script editor"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Reload"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Search name, category or description"
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Search parameters"
+msgstr "Parameter suchen"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a node first."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a statement (or nothing, to add at the start of the function)."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a statement to delete. Values go away when the statement that uses them changes."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Set Animator Parameter"
+msgstr "Animator-Parameter setzen"
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Sets the condition for two frames, then resets it."
+msgstr "Setzt die Bedingung für zwei Frames und setzt sie dann zurück."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Show in Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Show simple values (numbers, text, members, a.b.c) as text inside the node that uses them instead of as separate nodes."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The edit did not give the expected text and was undone."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script changed. The graph was updated, please try again."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script could not be opened in the script editor."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script has errors, so the graph may be incomplete and editing is off until they are fixed. First error at %s"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The text goes into the script as it is. Use tabs for indentation inside blocks."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "There is no place to add code here."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "This script has no functions."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "To change or remove a value, use Edit Code or connect another value to the input."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Trigger"
+msgstr "Trigger"
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Type to search. Your own functions appear here too: functions of this script, of autoloads and static functions of scripts with a class_name."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Undo"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Undo in the script editor"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Variables, signals, constants, enums and inner classes. Double-click to jump to the declaration."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_plugin.cpp
+msgid "Visual Script"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Zoom so that the whole function is visible"
+msgstr ""
 

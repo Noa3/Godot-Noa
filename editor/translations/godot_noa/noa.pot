@@ -1246,3 +1246,215 @@ msgstr ""
 msgid "Shader"
 msgstr ""
 
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "%d functions. Select a node to see its line. Edits go into the script text and can be undone in the script editor."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "A simple value, folded into this node. Edit it and press Enter to change the script. Switch off \"Fold simple values\" to see it as nodes."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "A value cannot be empty. Use Edit Code on the node to remove it."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add a statement after the selected statement (or at the start of the function). Your own functions are listed too."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Add to Function"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add..."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Adds:"
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Animator Parameters"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Change the code of the selected node"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Changed the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Conditions"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Could not read %s."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Delete the selected statements from the script"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Deleted from the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Edit Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Fit"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Fold simple values"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Function to show as a graph"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Line %d: %s"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "No script open"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Open as Visual Graph"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Open the script editor at the selected node's line"
+msgstr ""
+
+#: editor/docks/prefab_breadcrumb.cpp
+msgid "Overrides: show what differs from the prefab in the selected instance. Apply or revert each change."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Parameters"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Read the script again"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Redo"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Redo in the script editor"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Reload"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Search name, category or description"
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Search parameters"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a node first."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a statement (or nothing, to add at the start of the function)."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a statement to delete. Values go away when the statement that uses them changes."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Set Animator Parameter"
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Sets the condition for two frames, then resets it."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Show in Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Show simple values (numbers, text, members, a.b.c) as text inside the node that uses them instead of as separate nodes."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The edit did not give the expected text and was undone."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script changed. The graph was updated, please try again."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script could not be opened in the script editor."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script has errors, so the graph may be incomplete and editing is off until they are fixed. First error at %s"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The text goes into the script as it is. Use tabs for indentation inside blocks."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "There is no place to add code here."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "This script has no functions."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "To change or remove a value, use Edit Code or connect another value to the input."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Trigger"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Type to search. Your own functions appear here too: functions of this script, of autoloads and static functions of scripts with a class_name."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Undo"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Undo in the script editor"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Variables, signals, constants, enums and inner classes. Double-click to jump to the declaration."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_plugin.cpp
+msgid "Visual Script"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Zoom so that the whole function is visible"
+msgstr ""
+

@@ -6,7 +6,10 @@ upstream Godot (git diff against the commit in tools/godot-noa/translation_base.
 noa.pot and to every .po file with an empty msgstr, so they show up as "missing" for translators. Existing translations
 are never touched. Run it from the repository root after adding texts:
 
-    python3 tools/godot-noa/update_noa_translations.py
+    python3 tools/godot-noa/update_noa_translations.py [--fix]
+
+Godot's own translation must win: the script warns about entries that replace one (ALLOWED_OVERRIDES are exceptions);
+with --fix it empties those msgstr.
 """
 
 import os
@@ -60,6 +63,48 @@ def parse_po_ids(path):
     return ids
 
 
+# Unity's fixed terms stay English on purpose, even when Godot has a translation of the same word.
+ALLOWED_OVERRIDES = {"Inspector", "Hierarchy", "Prefab", "GameObject", "Component", "Overrides"}
+
+UPSTREAM_DIR = os.path.join(ROOT, "editor", "translations", "editor")
+
+
+def parse_po(path):
+    """Returns {msgid: msgstr} for single-form entries (multi-line strings are joined)."""
+    entries = {}
+    if not os.path.exists(path):
+        return entries
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    for block in re.split(r"\n\s*\n", text):
+        m_id = re.search(r'^msgid ((?:"(?:[^"\\]|\\.)*"\s*)+)', block, re.M)
+        m_str = re.search(r'^msgstr ((?:"(?:[^"\\]|\\.)*"\s*)+)', block, re.M)
+        if not m_id or not m_str or re.search(r"^msgctxt", block, re.M):
+            continue
+        join = lambda g: "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', g))
+        entries[join(m_id.group(1))] = join(m_str.group(1))
+    return entries
+
+
+def check_overrides(lang, path, fix):
+    """Godot's own translation must win where it exists: warn (or empty the msgstr) for entries that replace it."""
+    upstream = parse_po(os.path.join(UPSTREAM_DIR, lang + ".po"))
+    ours = parse_po(path)
+    clash = [k for k, v in ours.items() if k and v and upstream.get(k) and k not in ALLOWED_OVERRIDES and upstream[k] != v]
+    for k in sorted(clash):
+        print(f'WARNING {lang}.po: "{k}" replaces the Godot translation "{upstream[k]}"')
+    if fix and clash:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        for k in clash:
+            pattern = re.compile(r'(^msgid "' + re.escape(k) + r'"\nmsgstr )((?:"(?:[^"\\]|\\.)*"\n?)+)', re.M)
+            text = pattern.sub(lambda m: m.group(1) + '""\n', text, count=1)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"{lang}.po: emptied {len(clash)} entries (--fix)")
+    return len(clash)
+
+
 def header(lang):
     return (
         'msgid ""\n'
@@ -91,6 +136,8 @@ def main():
                 for s in new:
                     f.write(f"#: {strings[s]}\nmsgid \"{s}\"\nmsgstr \"\"\n\n")
         print(f"{name}: {len(new)} new, {len(have)} known")
+        if name.endswith(".po"):
+            check_overrides(lang, path, "--fix" in sys.argv)
 
 
 if __name__ == "__main__":

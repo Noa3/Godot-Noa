@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "editor/docks/scene_tree_dock.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
@@ -154,8 +155,16 @@ class ComponentBlock : public VBoxContainer {
 				ur->add_do_method(parent, "remove_child", component);
 				ur->add_undo_method(parent, "add_child", component, true);
 				ur->add_undo_method(parent, "move_child", component, index);
+				// Restore the owner of the component and of everything below it that the scene owns,
+				// the same way deleting a node in the Scene dock does.
 				if (component->get_owner()) {
-					ur->add_undo_method(component, "set_owner", component->get_owner());
+					List<Node *> owned;
+					component->get_owned_by(component->get_owner(), &owned);
+					Array owners;
+					for (Node *n : owned) {
+						owners.push_back(n);
+					}
+					ur->add_undo_method(SceneTreeDock::get_singleton(), "_set_owners", component->get_owner(), owners);
 				}
 				ur->add_undo_reference(component);
 				ur->commit_action();
@@ -184,9 +193,12 @@ public:
 		header->add_child(active);
 
 		Label *title = memnew(Label);
-		title->set_text(block_title(component));
+		const String full_title = block_title(component);
+		title->set_text(full_title);
+		title->set_tooltip_text(full_title);
+		title->set_mouse_filter(Control::MOUSE_FILTER_PASS);
 		title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		title->set_clip_text(true);
+		title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		header->add_child(title);
 
 		MenuButton *menu = memnew(MenuButton);

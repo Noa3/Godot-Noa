@@ -57,6 +57,6 @@ Cloud nicht abrufbar, docs.unity3d.com ist dort nicht freigegeben):
 4. Tags & Layers, Layer-Matrix, Console-Verbesserungen (B).
 5. Timeline, Virtual Cameras, Package Manager (B, größere Module).
 
-Prefab-Workflow Stufe 1 (Branch claude/unity-prefab-workflow): Tools-Menü „Prefab: Create Variant…“ (geerbte Szene), „Revert Instance Overrides“ und „Apply Instance Overrides…“ (nur Eigenschaften des Instanz-Roots; Overrides an Kind-Nodes folgen).
+Prefab-Workflow Stufe 1 (Branch claude/unity-prefab-workflow): Tools-Menü „Prefab: Create Variant…“ (geerbte Szene), „Revert Instance Overrides“ und „Apply Instance Overrides…“ (Eigenschaften des Instanz-Roots und der Prefab-Kinder; hinzugefügte/gelöschte Nodes folgen).
 
 Jede dieser Stufen wird ein eigener PR auf einem eigenen Branch.

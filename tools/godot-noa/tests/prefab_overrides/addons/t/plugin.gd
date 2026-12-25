@@ -54,5 +54,10 @@ func _enter_tree():
 	await get_tree().process_frame
 	var txt := FileAccess.get_file_as_string("res://prefab.tscn")
 	ok = ok and "position" in txt
+	ei.save_scene()
+	await get_tree().process_frame
+	var scene_txt := FileAccess.get_file_as_string("res://main.tscn")
+	print("SCENE: ", scene_txt)
+	ok = ok and not ("position = Vector2(5, 5)" in scene_txt)
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	get_tree().quit()

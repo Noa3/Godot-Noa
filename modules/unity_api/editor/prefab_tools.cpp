@@ -161,7 +161,7 @@ void _collect_nodes(Node *p_node, Array &r_nodes) {
 }
 
 // Writes the given overrides into the source scene file of the instance. Not undoable.
-Error _apply_to_prefab(Node *p_instance, Ref<PackedScene> p_source, const Vector<PrefabOverride> &p_entries) {
+Error _apply_to_prefab(Node *p_instance, Ref<PackedScene> p_source, const Vector<PrefabOverride> &p_entries, Ref<PackedScene> *r_saved = nullptr) {
 	// Edit a state-preserving copy so inherited content of the prefab stays intact.
 	Node *root = p_source->instantiate(PackedScene::GEN_EDIT_STATE_MAIN);
 	ERR_FAIL_NULL_V(root, ERR_CANT_CREATE);
@@ -202,6 +202,9 @@ Error _apply_to_prefab(Node *p_instance, Ref<PackedScene> p_source, const Vector
 	if (err == OK) {
 		packed->set_path(p_instance->get_scene_file_path(), true);
 		err = ResourceSaver::save(packed, p_instance->get_scene_file_path());
+	}
+	if (err == OK && r_saved) {
+		*r_saved = packed;
 	}
 	return err;
 }
@@ -405,9 +408,15 @@ void PrefabToolsPlugin::_run_entries(const Vector<PrefabOverride> &p_entries, bo
 		_revert_in_scene(instance, source, p_entries);
 		return;
 	}
-	if (_apply_to_prefab(instance, source, p_entries) != OK) {
+	Ref<PackedScene> saved;
+	if (_apply_to_prefab(instance, source, p_entries, &saved) != OK) {
 		EditorNode::get_singleton()->show_warning(TTR("Could not write the prefab."));
 		return;
+	}
+	// The instance still points at the prefab state from before the write. Without this, properties that
+	// now equal the prefab would keep being saved as overrides in the scene.
+	if (saved.is_valid()) {
+		instance->set_scene_instance_state(saved->get_state());
 	}
 	{
 		// Nodes that the prefab no longer has do not need to be listed as removed on the instance.

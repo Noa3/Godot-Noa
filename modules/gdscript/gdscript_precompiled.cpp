@@ -239,6 +239,7 @@ Error GDScriptPrecompiled::save(const GDScript *p_root, uint32_t p_source_hash, 
 	header.u32(MAGIC);
 	header.u32(FORMAT_VERSION);
 	header.u8(sizeof(void *));
+	header.u8(sizeof(real_t));
 	header.str(_engine_version());
 	header.u32(GDScriptFunction::OPCODE_END);
 	header.u32(Variant::VARIANT_MAX);
@@ -260,7 +261,7 @@ static Error _check_header(GDScriptFunctionSerializer::Reader &r, uint32_t p_sou
 	if (r.u32() != GDScriptPrecompiled::FORMAT_VERSION) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
-	if (r.u8() != sizeof(void *)) {
+	if (r.u8() != sizeof(void *) || r.u8() != sizeof(real_t)) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
 	if (r.str() != _engine_version()) {
@@ -541,6 +542,14 @@ bool GDScriptPrecompiled::_read_payload(Serializer::Reader &r, GDScript *p_scrip
 		}
 	}
 	return !r.failed;
+}
+
+Error GDScriptPrecompiled::check(const Vector<uint8_t> &p_data, uint32_t p_source_hash) {
+	GDScriptFunctionSerializer::Reader file;
+	file.data = p_data.ptr();
+	file.size = p_data.size();
+	GDScriptFunctionSerializer::Reader payload;
+	return _check_header(file, p_source_hash, payload);
 }
 
 Error GDScriptPrecompiled::load(GDScript *p_root, const Vector<uint8_t> &p_data, uint32_t p_source_hash) {

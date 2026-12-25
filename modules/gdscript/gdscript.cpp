@@ -812,11 +812,21 @@ Error GDScript::reload(bool p_keep_state) {
 #endif
 
 	valid = false;
-#ifndef TOOLS_ENABLED
+#ifdef TOOLS_ENABLED
+	// The editor never uses precompiled data (it must see changes). A test can ask for it to run an exported game with the editor binary.
+	static const bool use_precompiled = !OS::get_singleton()->get_environment("GODOT_GDSCRIPT_USE_PRECOMPILED").is_empty();
+#else
+	static const bool use_precompiled = true;
+#endif
 	// Data made at export skips parser, analyzer and compiler. If it does not fit, the script is compiled as usual.
-	if (!p_keep_state) {
+	// Only for the first compile: a script that already has code (a reload while the game runs) is compiled normally.
+	if (use_precompiled && member_functions.is_empty() && implicit_initializer == nullptr) {
 		const Vector<uint8_t> precompiled = GDScriptPrecompiled::find(path);
-		if (!precompiled.is_empty() && GDScriptPrecompiled::load(this, precompiled, GDScriptPrecompiled::hash_source(source, binary_tokens)) == OK) {
+		const Error precompiled_err = precompiled.is_empty() ? ERR_FILE_NOT_FOUND : GDScriptPrecompiled::load(this, precompiled, GDScriptPrecompiled::hash_source(source, binary_tokens));
+		if (precompiled_err != ERR_FILE_NOT_FOUND) {
+			print_verbose(vformat("GDScript: precompiled data for \"%s\" %s.", path, precompiled_err == OK ? "loaded" : vformat("not usable (error %d), compiling the script", (int)precompiled_err)));
+		}
+		if (precompiled_err == OK) {
 			if (ScriptServer::is_scripting_enabled() || tool) {
 				Error static_err = _static_init();
 				if (static_err) {
@@ -827,7 +837,6 @@ Error GDScript::reload(bool p_keep_state) {
 			return OK;
 		}
 	}
-#endif
 	GDScriptParser parser;
 	Error err;
 	if (!binary_tokens.is_empty()) {

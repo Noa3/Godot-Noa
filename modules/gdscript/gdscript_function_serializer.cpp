@@ -376,9 +376,41 @@ bool GDScriptFunctionSerializer::_write_function(Writer &w, const GDScriptFuncti
 		w.i32(slot.first);
 		w.u8((uint8_t)slot.second);
 	}
-	w.u32(f->code.size());
-	for (const int value : f->code) {
+	// Indexes into the global array depend on the process (autoloads, singletons), so they are stored as names.
+	LocalVector<int> global_positions;
+	bool uses_editor_only = false;
+	if (!_verify(f, f->get_script(), true, &global_positions, &uses_editor_only)) {
+		return _fail(__LINE__);
+	}
+	// The editor sees autoloads as "named globals" which a game does not have. Bytecode made for that cannot be used in a game.
+	if (uses_editor_only) {
+		return _fail(__LINE__);
+	}
+	Vector<int> code = f->code;
+	Vector<StringName> global_names_by_index;
+	if (!global_positions.is_empty()) {
+		global_names_by_index.resize(GDScriptLanguage::get_singleton()->get_global_array_size());
+		for (const KeyValue<StringName, int> &E : GDScriptLanguage::get_singleton()->get_global_map()) {
+			if (E.value >= 0 && E.value < global_names_by_index.size()) {
+				global_names_by_index.write[E.value] = E.key;
+			}
+		}
+	}
+	w.u32(code.size());
+	for (const int position : global_positions) {
+		code.write[position] = 0;
+	}
+	for (const int value : code) {
 		w.i32(value);
+	}
+	w.u32(global_positions.size());
+	for (const int position : global_positions) {
+		const StringName &global_name = global_names_by_index[f->code[position]];
+		if (global_name == StringName()) {
+			return _fail(__LINE__);
+		}
+		w.u32(position);
+		w.name(global_name);
 	}
 	w.u32(f->default_arguments.size());
 	for (const int value : f->default_arguments) {
@@ -922,7 +954,7 @@ static const char *_opcode_layout(int p_opcode) {
 	return nullptr;
 }
 
-bool GDScriptFunctionSerializer::_verify(const GDScriptFunction *f, const GDScript *p_script, bool p_allow_members) {
+bool GDScriptFunctionSerializer::_verify(const GDScriptFunction *f, const GDScript *p_script, bool p_allow_members, LocalVector<int> *r_global_positions, bool *r_uses_editor_only) {
 	constexpr int MAX_STACK = 1 << 20;
 	constexpr int MAX_INSTRUCTION_ARGS = 1 << 16;
 	constexpr int POINTER_WORDS = sizeof(Variant::ValidatedOperatorEvaluator) / sizeof(int);
@@ -1021,6 +1053,9 @@ bool GDScriptFunctionSerializer::_verify(const GDScriptFunction *f, const GDScri
 		if (layout == nullptr) {
 			return false;
 		}
+		if (opcode == GDScriptFunction::OPCODE_STORE_NAMED_GLOBAL && r_uses_editor_only != nullptr) {
+			*r_uses_editor_only = true;
+		}
 		int pos = ip + 1;
 		int variable_extra = -1;
 		int argument_count = 0;
@@ -1082,6 +1117,14 @@ bool GDScriptFunctionSerializer::_verify(const GDScriptFunction *f, const GDScri
 				case 'A':
 					if (value < 0 || argument_count != value + variable_extra) {
 						return false;
+					}
+					break;
+				case 'g':
+					if (value < 0 || value >= GDScriptLanguage::get_singleton()->get_global_array_size()) {
+						return false;
+					}
+					if (r_global_positions != nullptr) {
+						r_global_positions->push_back(pos);
 					}
 					break;
 				case 'Y':
@@ -1186,6 +1229,17 @@ GDScriptFunction *GDScriptFunctionSerializer::_read_function(Reader &r, GDScript
 		}
 	} else {
 		r.failed = true;
+	}
+	const uint32_t global_fixup_count = r.count();
+	for (uint32_t i = 0; i < global_fixup_count && !r.failed; i++) {
+		const uint32_t position = r.u32();
+		const StringName global_name = r.name();
+		const int *index = r.failed ? nullptr : GDScriptLanguage::get_singleton()->get_global_map().getptr(global_name);
+		if (index == nullptr || position >= code_size) {
+			r.failed = true;
+			break;
+		}
+		f->code.write[position] = *index;
 	}
 	const uint32_t default_count = r.count();
 	if (!r.failed) {

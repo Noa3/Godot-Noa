@@ -63,7 +63,7 @@ class GDScriptPrecompiled {
 
 public:
 	// Bump when the layout changes. Data written by another version is never read.
-	static constexpr uint32_t FORMAT_VERSION = 1;
+	static constexpr uint32_t FORMAT_VERSION = 2;
 	// File extension of a precompiled script, appended to the (remapped) path of the script, e.g. `player.gdc.gdpc`.
 	static constexpr const char *FILE_EXTENSION = "gdpc";
 
@@ -76,6 +76,10 @@ public:
 	// Fills `p_root` (a script that was not compiled yet) from the data. On failure the script may be partly filled; the
 	// normal compile clears that. `p_source_hash` is the hash of the source the script loaded.
 	static Error load(GDScript *p_root, const Vector<uint8_t> &p_data, uint32_t p_source_hash);
+
+	// Checks the header, the version data and the check value without loading anything. `OK` means the file is intact and
+	// made by this engine for a script with this hash.
+	static Error check(const Vector<uint8_t> &p_data, uint32_t p_source_hash);
 
 #ifdef TOOLS_ENABLED
 	// Saves a compiled root script. Fails with `ERR_UNAVAILABLE` if something in it cannot be saved.

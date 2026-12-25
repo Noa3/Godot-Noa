@@ -34,6 +34,7 @@
 #include "core/io/marshalls.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
 #include "core/variant/variant.h"
 
@@ -140,7 +141,9 @@ public:
 #endif
 	static GDScriptFunction *_read_function(Reader &r_reader, GDScript *p_script, bool p_allow_members);
 	// Checks that the bytecode only does things the VM can safely do (see the comment above the implementation).
-	static bool _verify(const GDScriptFunction *p_function, const GDScript *p_script, bool p_allow_members);
+	// `r_global_positions` gets the position of every operand that is an index into the global array of the language.
+	// `r_uses_editor_only` is set when the function reads a global that only exists in the editor (see `STORE_NAMED_GLOBAL`).
+	static bool _verify(const GDScriptFunction *p_function, const GDScript *p_script, bool p_allow_members, LocalVector<int> *r_global_positions = nullptr, bool *r_uses_editor_only = nullptr);
 	static Ref<GDScript> _read_script(Reader &r_reader, GDScript *p_context);
 	static bool _read_type(Reader &r_reader, GDScript *p_context, GDScriptDataType &r_type);
 	static bool _read_variant(Reader &r_reader, GDScript *p_context, Variant &r_variant);

@@ -32,11 +32,13 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "../editor/gdscript_precompiled_export.h"
 #include "../gdscript.h"
 #include "../gdscript_cache.h"
 #include "../gdscript_precompiled.h"
 
 #include "core/crypto/crypto_core.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "tests/test_macros.h"
@@ -92,6 +94,7 @@ static void fix_precompiled_check_value(Vector<uint8_t> &r_data) {
 	r.size = r_data.size();
 	r.u32();
 	r.u32();
+	r.u8();
 	r.u8();
 	r.str();
 	r.u32();
@@ -191,6 +194,7 @@ TEST_SUITE("[Modules][GDScript][Precompiled]") {
 		r.u32();
 		r.u32();
 		r.u8();
+		r.u8();
 		r.str();
 		for (int i = 0; i < 6; i++) {
 			r.u32();
@@ -223,6 +227,67 @@ TEST_SUITE("[Modules][GDScript][Precompiled]") {
 		// After all of this the normal path still works: the script compiles from source again.
 		CHECK(script->reload() == OK);
 		CHECK(script->is_script_valid());
+		release_precompiled_test_script(script);
+	}
+
+	TEST_CASE("Export cache: made once, then taken from the cache, changes make new entries") {
+		Ref<GDScript> script = make_precompiled_test_script("gdscript_precompiled_cache.gd");
+		REQUIRE(script.is_valid());
+		const String path = script->get_path();
+		const String cache_dir = TestUtils::get_temp_path("gdscript_precompiled_cache_dir");
+		// Start without old entries.
+		{
+			Ref<DirAccess> da = DirAccess::open(cache_dir);
+			if (da.is_valid()) {
+				da->list_dir_begin();
+				for (String f = da->get_next(); !f.is_empty(); f = da->get_next()) {
+					if (!da->current_is_dir()) {
+						da->remove(f);
+					}
+				}
+				da->list_dir_end();
+			}
+		}
+		const uint32_t hash = GDScriptPrecompiled::hash_source(script->get_source_code(), Vector<uint8_t>());
+
+		Vector<uint8_t> first;
+		bool from_cache = true;
+		String reason;
+		REQUIRE(GDScriptPrecompiledExport::get_data(path, "digest-a", hash, first, from_cache, reason, cache_dir) == OK);
+		CHECK(!from_cache);
+		CHECK(GDScriptPrecompiled::check(first, hash) == OK);
+
+		Vector<uint8_t> second;
+		REQUIRE(GDScriptPrecompiledExport::get_data(path, "digest-a", hash, second, from_cache, reason, cache_dir) == OK);
+		CHECK(from_cache);
+		CHECK(first == second);
+
+		// Another state of the project (any script changed) does not use the old entry.
+		Vector<uint8_t> third;
+		REQUIRE(GDScriptPrecompiledExport::get_data(path, "digest-b", hash, third, from_cache, reason, cache_dir) == OK);
+		CHECK(!from_cache);
+
+		// A damaged cache entry is made again instead of being used.
+		const String entry = cache_dir.path_join(GDScriptPrecompiledExport::cache_file_name(path, "digest-b", hash));
+		{
+			Vector<uint8_t> damaged = third;
+			damaged.write[damaged.size() / 2] ^= 0x33;
+			Ref<FileAccess> f = FileAccess::open(entry, FileAccess::WRITE);
+			REQUIRE(f.is_valid());
+			f->store_buffer(damaged.ptr(), damaged.size());
+		}
+		Vector<uint8_t> fourth;
+		REQUIRE(GDScriptPrecompiledExport::get_data(path, "digest-b", hash, fourth, from_cache, reason, cache_dir) == OK);
+		CHECK(!from_cache);
+		CHECK(GDScriptPrecompiled::check(fourth, hash) == OK);
+
+		// Outdated entries of the same script are removed, the one in use stays.
+		HashSet<String> used;
+		used.insert(GDScriptPrecompiledExport::cache_file_name(path, "digest-b", hash));
+		GDScriptPrecompiledExport::remove_outdated(used, cache_dir);
+		CHECK(FileAccess::exists(entry));
+		CHECK(!FileAccess::exists(cache_dir.path_join(GDScriptPrecompiledExport::cache_file_name(path, "digest-a", hash))));
+
 		release_precompiled_test_script(script);
 	}
 }

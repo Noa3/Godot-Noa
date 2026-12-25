@@ -54,11 +54,30 @@ nicht mitten in eine Anweisung springt. Er kann nicht beweisen, dass die Typen z
 Das ist derselbe Angreifer, der auch die Skripte selbst austauschen könnte. Darum liegen die Dateien im Export in der
 PCK und erben deren Verschlüsselung und Manipulationsschutz („Eigenes Spiel beim Build schützen“).
 
-## Schalter
+## Schalter (Stufe 3, umgesetzt)
 
-Export-Voreinstellung `scripts/precompiled_cache` (Standard: aus). Nur der Export schreibt die Dateien, das Projekt
-bleibt unverändert. Der zweite Export liest ein Skript aus `.godot/precompiled_scripts/` (Schlüssel: Quelle,
-Abhängigkeiten, Godot-Version, Plattform), wenn sich nichts geändert hat, und kompiliert es nicht neu.
+Export-Option `gdscript/precompiled_scripts` in jeder Export-Voreinstellung (Reiter „Optionen“), Standard: aus. Ist sie aus,
+ändert sich am Export nichts. Das Projekt selbst bleibt unangetastet: Die Daten (`<skript>.gdc.gdpc`, bei Text-Export
+`<skript>.gd.gdpc`) werden nur in den Export gelegt.
+
+Ablauf pro Export: Der Editor nimmt das Skript so, wie er es kompiliert hat (ohne es von der Platte neu zu laden, damit
+ungespeicherte Änderungen nicht verloren gehen). Weicht der Text im Editor von der Datei ab oder lässt sich etwas nicht
+speichern, wird dieses Skript normal exportiert und im Protokoll genannt. Das Spiel lädt `.gdpc` nur, wenn Godot-Version,
+Format, Zeigergröße, Genauigkeit (`real_t`) und der Hash des Skripttexts stimmen; sonst kompiliert es wie bisher.
+
+Cache: `res://.godot/precompiled_scripts/` (wie die importierten Dateien, jederzeit löschbar). Name der Datei:
+Hash des Skriptpfads, dann ein Schlüssel aus Pfad, Godot-Version, Format, Zeiger- und Real-Größe, Skript-Hash und dem
+Digest **aller** `.gd`-Dateien des Projekts. Ändert sich irgendein Skript, werden alle Einträge neu gemacht. Das ist
+langsamer als einzelne Abhängigkeiten zu verfolgen, aber nie falsch (Basisklassen, eingefaltete Konstanten anderer
+Skripte). Beschädigte Einträge werden erkannt (Prüfsumme) und neu gemacht; alte Einträge desselben Skripts werden nach
+dem Export gelöscht. Das Protokoll sagt, wie viele Skripte aus dem Cache kamen, neu gemacht wurden oder normal exportiert
+wurden.
+
+Grenzen: 32-Bit-Ziele werden übersprungen. Die Export-Vorlage muss aus demselben Quellstand wie der Editor gebaut sein
+(Versions-Hash), sonst ignoriert das Spiel die Dateien still. Indizes in das globale Array (Autoloads, Singletons) sind
+von Prozess zu Prozess verschieden und werden deshalb als Namen gespeichert und beim Laden neu aufgelöst; fehlt ein Name,
+wird normal kompiliert. `assert()`/`breakpoint` stehen im Debug-Bytecode und sind in Release-Vorlagen wirkungslos, wie
+bisher.
 
 ## Beweis, dass nichts anders läuft
 
@@ -71,7 +90,7 @@ wie ohne.
 1. Fundament (erster PR): Zeiger-Beschreibungen im Bytecode-Generator, Speichern/Laden einer `GDScriptFunction`, Testmodus
    mit Rundlauf. Noch keine Auswirkung auf Projekte (aus).
 2. Skript-Zustand speichern/laden und der Lade-Hook in `GDScript::reload` mit Versionsprüfung, Prüfsumme, Bytecode-Prüfer und Rückfall (Tests mit beschädigten Dateien: `tests/test_precompiled.h`).
-3. Export-Plugin, Cache-Ordner, Schalter in der Export-Voreinstellung, Protokoll, GUI-Hinweis.
+3. Export-Plugin, Cache-Ordner, Schalter in der Export-Voreinstellung, Protokoll (umgesetzt, siehe oben). Offen: Parser/Analyse aus dem Spiel nehmen (Bonus), feinere Abhängigkeiten im Cache.
 
 ## Parser und Analyse aus dem Spiel nehmen (Bonus)
 

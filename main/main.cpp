@@ -1742,6 +1742,10 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				N = N->next();
 				// Autoloads are loaded so scripts can resolve them, which creates a main loop that must quit again.
 				quit_after = 1;
+				// A command line tool: no window or sound, and no main scene is needed.
+				cmdline_tool = true;
+				audio_driver = NULL_AUDIO_DRIVER;
+				display_driver = NULL_DISPLAY_DRIVER;
 			} else {
 				OS::get_singleton()->print("Missing relative or absolute path to project for --gdscript-typing-report, aborting.\n");
 				goto error;

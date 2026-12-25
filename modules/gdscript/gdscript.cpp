@@ -45,6 +45,8 @@
 #include "core/templates/rb_set.h"
 
 #ifdef TOOLS_ENABLED
+#include "gdscript_function_serializer.h"
+
 #include "editor/gdscript_docgen.h"
 #endif
 
@@ -876,6 +878,14 @@ Error GDScript::reload(bool p_keep_state) {
 	// Done after compilation because it needs the GDScript object's inner class GDScript objects,
 	// which are made by calling make_scripts() within compiler.compile() above.
 	GDScriptDocGen::generate_docs(this, parser.get_tree());
+#endif
+
+#if defined(TOOLS_ENABLED) && defined(DEBUG_ENABLED)
+	if (!p_keep_state && !OS::get_singleton()->get_environment("GODOT_GDSCRIPT_ROUNDTRIP").is_empty()) {
+		int replaced = 0;
+		int skipped = 0;
+		GDScriptFunctionSerializer::roundtrip(this, replaced, skipped);
+	}
 #endif
 
 #ifdef DEBUG_ENABLED

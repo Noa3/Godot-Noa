@@ -59,9 +59,15 @@ public:
 		// Whether unreached scripts / other files are candidates for leaving out. What is not a candidate is a root.
 		bool strip_scripts = true;
 		bool strip_files = false;
+		// How a file could be read.
+		enum ReadKind {
+			READ_OK,
+			READ_RAW, // Unknown binary format: only the readable strings in it were scanned.
+			READ_UNANALYZED, // Too large or unreadable: nothing could be scanned.
+		};
 		// Returns everything in a file that can name another file: its text, the dependencies the resource loader
-		// reports for a binary resource, and its import settings. Empty if there is nothing.
-		String (*read_text)(const String &p_path) = nullptr;
+		// reports (for any format), its import settings, or the readable strings of an unknown binary file.
+		String (*read_text)(const String &p_path, ReadKind &r_kind) = nullptr;
 		// Turns "uid://..." into a path (empty if unknown).
 		String (*resolve_uid)(const String &p_uid) = nullptr;
 	};
@@ -74,6 +80,10 @@ public:
 		Vector<String> dynamic_load_notes;
 		// Scripts that name the bare project root "res://" and so might scan the whole project.
 		Vector<String> root_scan_notes;
+		// Kept files that were scanned only for readable strings (unknown binary format), and kept files that could not
+		// be read at all. Leaving things out is only a guess while the second list is not empty.
+		Vector<String> raw_scanned;
+		Vector<String> unanalyzed;
 		// True when a script loads with a computed path or names the whole project root, so what it loads cannot be followed.
 		// Leaving out files is then only a guess.
 		bool unknown_targets = false;

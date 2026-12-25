@@ -30,6 +30,7 @@
 
 #include "godot_noa_strip_unused.h"
 
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
@@ -332,7 +333,13 @@ GodotNoaStripUnused::Result GodotNoaStripUnused::analyze(const Input &p_input) {
 
 			Scan scan;
 			if (p_input.read_text) {
-				_scan_text(p_input.read_text(path), p_input.class_to_path, scan);
+				Input::ReadKind kind = Input::READ_OK;
+				_scan_text(p_input.read_text(path, kind), p_input.class_to_path, scan);
+				if (kind == Input::READ_RAW) {
+					result.raw_scanned.push_back(path);
+				} else if (kind == Input::READ_UNANALYZED) {
+					result.unanalyzed.push_back(path);
+				}
 			}
 			handle_scan(scan);
 
@@ -404,7 +411,7 @@ static String _resolve_uid(const String &p_uid) {
 }
 
 static bool _is_text_extension(const String &p_ext) {
-	static const char *exts[] = { "gd", "godot", "tscn", "tres", "escn", "cfg", "json", "gdshader", "gdshaderinc", "shader", "gdextension", "theme", "txt", "csv", "xml", "ini", nullptr };
+	static const char *exts[] = { "gd", "godot", "tscn", "tres", "escn", "cfg", "json", "gdshader", "gdshaderinc", "shader", "gdextension", "theme", "txt", "csv", "xml", "ini", "gltf", "obj", "mtl", nullptr };
 	for (int i = 0; exts[i]; i++) {
 		if (p_ext == exts[i]) {
 			return true;
@@ -413,25 +420,91 @@ static bool _is_text_extension(const String &p_ext) {
 	return false;
 }
 
-// Everything in a file that can name another file.
-static String _read_node_text(const String &p_path) {
-	constexpr int64_t MAX_TEXT_SIZE = 32 * 1024 * 1024;
-	const String ext = p_path.get_extension().to_lower();
+// The dependencies the resource loader reports, one per line: "uid://...::Type::res://path" is split into its parts.
+static String _dependencies_text(const String &p_path) {
+	List<String> deps;
+	ResourceLoader::get_dependencies(p_path, &deps);
 	String text;
-	if (_is_text_extension(ext)) {
+	for (const String &dep : deps) {
+		for (const String &part : dep.split("::")) {
+			text += part + "\n";
+		}
+	}
+	return text;
+}
+
+// Readable strings of a binary file, each in quotes on its own line.
+static String _printable_strings(const Vector<uint8_t> &p_data) {
+	String text;
+	const uint8_t *d = p_data.ptr();
+	const int64_t n = p_data.size();
+	int64_t run_start = -1;
+	for (int64_t i = 0; i <= n; i++) {
+		const bool printable = i < n && ((d[i] >= 0x20 && d[i] < 0x7f) || d[i] == '\t');
+		if (printable) {
+			if (run_start < 0) {
+				run_start = i;
+			}
+		} else if (run_start >= 0) {
+			if (i - run_start >= 4) {
+				String run;
+				for (int64_t k = run_start; k < i; k++) {
+					run += (d[k] == '"' || d[k] == '\'') ? char32_t('_') : char32_t(d[k]);
+				}
+				text += "\"" + run + "\"\n";
+			}
+			run_start = -1;
+		}
+	}
+	return text;
+}
+
+// Everything in a file that can name another file, whatever its format:
+// text files are read; for anything the resource loader knows (scenes, resources, imported assets, binary or
+// text) its dependency list is added, and import settings too; other files are scanned for readable strings.
+static String _read_node_text(const String &p_path, GodotNoaStripUnused::Input::ReadKind &r_kind) {
+	constexpr int64_t MAX_SIZE = 64 * 1024 * 1024;
+	r_kind = GodotNoaStripUnused::Input::READ_OK;
+	const String ext = p_path.get_extension().to_lower();
+	const bool is_text = _is_text_extension(ext);
+	const bool has_import = FileAccess::exists(p_path + ".import");
+	const bool is_resource = has_import || !ResourceLoader::get_resource_type(p_path).is_empty();
+
+	String text;
+	if (is_text) {
 		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-		if (f.is_valid() && int64_t(f->get_length()) <= MAX_TEXT_SIZE) {
+		if (f.is_null() || int64_t(f->get_length()) > MAX_SIZE) {
+			r_kind = GodotNoaStripUnused::Input::READ_UNANALYZED;
+		} else {
 			text = f->get_as_text();
 		}
-	} else if (ext == "scn" || ext == "res") {
-		List<String> deps;
-		ResourceLoader::get_dependencies(p_path, &deps);
-		for (const String &dep : deps) {
-			text += dep + "\n";
+	}
+	if (is_resource && ext != "gd") {
+		text += "\n" + _dependencies_text(p_path);
+	}
+	if (!is_text && !is_resource) {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+		if (f.is_null() || int64_t(f->get_length()) > MAX_SIZE) {
+			r_kind = GodotNoaStripUnused::Input::READ_UNANALYZED;
+		} else {
+			const Vector<uint8_t> data = f->get_buffer(f->get_length());
+			bool has_nul = false;
+			for (int64_t i = 0; i < MIN<int64_t>(data.size(), 4096); i++) {
+				if (data[i] == 0) {
+					has_nul = true;
+					break;
+				}
+			}
+			if (has_nul) {
+				text = _printable_strings(data);
+				r_kind = GodotNoaStripUnused::Input::READ_RAW;
+			} else {
+				text = String::utf8((const char *)data.ptr(), data.size());
+			}
 		}
 	}
 	// Import settings can name other files (scripts, materials) as well.
-	if (FileAccess::exists(p_path + ".import")) {
+	if (has_import) {
 		text += "\n" + FileAccess::get_file_as_string(p_path + ".import");
 	}
 	return text;
@@ -445,6 +518,32 @@ static void _collect_files(EditorFileSystemDirectory *p_dir, Vector<String> &r_f
 	for (int i = 0; i < p_dir->get_subdir_count(); i++) {
 		_collect_files(p_dir->get_subdir(i), r_files, r_dirs);
 	}
+}
+
+static void _collect_unlisted_matches(const String &p_dir, const Vector<String> &p_patterns, const HashSet<String> &p_listed, Vector<String> &r_found) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	da->list_dir_begin();
+	String name = da->get_next();
+	while (!name.is_empty()) {
+		const String path = p_dir.path_join(name);
+		if (da->current_is_dir()) {
+			if (!name.begins_with(".")) {
+				_collect_unlisted_matches(path, p_patterns, p_listed, r_found);
+			}
+		} else if (!p_listed.has(path)) {
+			for (const String &pattern : p_patterns) {
+				if (path.matchn(pattern) || path.trim_prefix("res://").matchn(pattern)) {
+					r_found.push_back(path);
+					break;
+				}
+			}
+		}
+		name = da->get_next();
+	}
+	da->list_dir_end();
 }
 
 static Vector<String> _split_patterns(const String &p_text) {
@@ -509,6 +608,20 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 		return false;
 	};
 
+	// Files in formats the editor does not list (for example .bin) are exported only when the include filter
+	// names them. They are roots as well, and what they refer to has to stay.
+	if (!include_patterns.is_empty()) {
+		HashSet<String> listed;
+		for (const String &f : files) {
+			listed.insert(f);
+		}
+		Vector<String> unlisted;
+		_collect_unlisted_matches("res://", include_patterns, listed, unlisted);
+		for (const String &f : unlisted) {
+			files.push_back(f);
+		}
+	}
+
 	for (const String &path : files) {
 		if (path.get_extension().to_lower() == "gd") {
 			input.scripts.push_back(path);
@@ -540,11 +653,24 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 		}
 	};
 
+	const bool force = bool(preset->get(OPTION_FORCE));
+	const bool unreadable = !result.unanalyzed.is_empty() && !force;
+	if (!result.raw_scanned.is_empty()) {
+		message(EditorExportPlatform::EXPORT_MESSAGE_INFO,
+				vformat(TTR("%d kept files have no known format; only the readable strings in them were checked for paths: %s"), result.raw_scanned.size(), String(", ").join(result.raw_scanned.slice(0, 10))));
+	}
+	if (!result.unanalyzed.is_empty()) {
+		message(EditorExportPlatform::EXPORT_MESSAGE_WARNING,
+				vformat(TTR("These files could not be analyzed (too large or unreadable), so what they refer to is unknown: %s. %s"), String(", ").join(result.unanalyzed.slice(0, 10)), force ? TTR("Left out anyway, because \"Strip Unused Files Force\" is ticked.") : TTR("Nothing is left out. Tick \"Strip Unused Files Force\" to leave things out anyway.")));
+	}
+
 	// Scripts.
 	if (strip_scripts) {
-		leave_out_scripts = true;
+		leave_out_scripts = !unreadable;
 		for (const String &path : result.stripped_scripts) {
-			stripped.insert(path);
+			if (leave_out_scripts) {
+				stripped.insert(path);
+			}
 		}
 		Vector<String> list;
 		uint64_t bytes = 0;
@@ -554,10 +680,10 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 		}
 		list.sort();
 		message(EditorExportPlatform::EXPORT_MESSAGE_INFO,
-				vformat(TTR("Left out %d of %d scripts (%s of source) that nothing in the project uses. Project files are not changed."), list.size(), input.scripts.size(), String::humanize_size(bytes)));
+				vformat(leave_out_scripts ? TTR("Left out %d of %d scripts (%s of source) that nothing in the project uses. Project files are not changed.") : TTR("Report only: %d of %d scripts (%s of source) are not used by anything in the project. Nothing was left out."), list.size(), input.scripts.size(), String::humanize_size(bytes)));
 		const int shown = MIN(list.size(), 40);
 		for (int i = 0; i < shown; i++) {
-			message(EditorExportPlatform::EXPORT_MESSAGE_INFO, vformat(TTR("Left out script: %s"), list[i]));
+			message(EditorExportPlatform::EXPORT_MESSAGE_INFO, vformat(leave_out_scripts ? TTR("Left out script: %s") : TTR("Unused script: %s"), list[i]));
 		}
 		if (list.size() > shown) {
 			message(EditorExportPlatform::EXPORT_MESSAGE_INFO, vformat(TTR("...and %d more scripts."), list.size() - shown));
@@ -566,11 +692,11 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 
 	// Other files.
 	if (files_mode != FILES_OFF) {
-		const bool downgraded = files_mode == FILES_LEAVE_OUT && result.unknown_targets && !bool(preset->get(OPTION_FORCE));
+		const bool downgraded = files_mode == FILES_LEAVE_OUT && ((result.unknown_targets && !force) || unreadable);
 		leave_out_files = files_mode == FILES_LEAVE_OUT && !downgraded;
 		if (downgraded) {
 			message(EditorExportPlatform::EXPORT_MESSAGE_WARNING,
-					TTR("Files are only reported, not left out: some code loads with a computed path or names the whole project (see the warnings below), so what it loads cannot be known. Check the list, add what is needed to \"Keep Files\", or tick \"Strip Unused Files Force\" to leave files out anyway."));
+					TTR("Files are only reported, not left out: some code loads with a computed path, names the whole project, or a file could not be analyzed (see the warnings), so what is used cannot be known for sure. Check the list, add what is needed to \"Keep Files\", or tick \"Strip Unused Files Force\" to leave files out anyway."));
 		}
 
 		struct Entry {

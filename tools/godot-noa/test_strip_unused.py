@@ -29,6 +29,7 @@ KEEP_SCRIPTS = {
     "res://scripts/loader/plugin_loader.gd": "preload() with a path",
     "res://scripts/loader/plugin_a.gd": "folder of a script that loads with a computed path",
     "res://scripts/mods/mod_entry.gd": "Keep Files pattern",
+    "res://scripts/only_in_binary.gd": "named only inside a binary scene",
 }
 STRIP_SCRIPTS = {
     "res://scripts/orphans/old_experiment.gd": "nothing uses it (only an unused scene does)",
@@ -47,11 +48,24 @@ KEEP_FILES = {
     "res://data/keepme.json": "Keep Files pattern",
     "res://default_bus_layout.tres": "loaded by the engine without being named",
     "res://addons/modkit/readme.json": "addons are always kept",
+    # Made by tests/make_fixtures.gd: formats whose references are inside the file.
+    "res://levels/binary_level.scn": "binary scene, loaded by a literal path",
+    "res://art/tex_scene.png": "texture used only inside a binary scene",
+    "res://resources/mat.material": "binary material, loaded by a literal path",
+    "res://art/tex_material.png": "texture used only inside a binary material",
+    "res://models/ship.gltf": "glTF model, loaded by a literal path",
+    "res://models/textures/ship_tex.png": "external texture named only inside the glTF file",
+    "res://models/crate.obj": "OBJ model, loaded by a literal path",
+    "res://models/textures/crate_tex.png": "texture used by the OBJ model (named in its MTL file)",
+    "res://data/blob.bin": "file in an unknown format, exported through the include filter",
+    "res://data/hidden_ref.json": "path found among the readable strings of an unknown file",
 }
 STRIP_FILES = {
     "res://scenes/unused.tscn": "nothing uses it",
     "res://resources/old.tres": "nothing uses it",
     "res://data/unused.json": "nothing uses it",
+    "res://art/tex_unused.png": "nothing uses it",
+    "res://data/only_in_unused_blob.json": "named only inside a file that is left out",
 }
 
 
@@ -72,8 +86,9 @@ def pack_files(editor, pack, workdir):
             sys.exit(line)
         if line.startswith("PACK:"):
             path = line[5:]
-            # Converted files are stored as .gdc / .remap entries; map them back to the project path.
-            for suffix in (".remap", ".gdc"):
+            # Converted files are stored as .gdc / .remap entries and imported files as .import entries;
+            # map them back to the project path.
+            for suffix in (".remap", ".gdc", ".import"):
                 if path.endswith(suffix):
                     path = path[: -len(suffix)] + (".gd" if suffix == ".gdc" else "")
                     break
@@ -124,8 +139,16 @@ def main():
         work = Path(tmp)
         project = work / "project"
         shutil.copytree(PROJECT, project)
-        # Scan the project once (class cache, imports), then export.
+        # Scan the project, make the files that cannot be kept in the repository (images, glTF, binary
+        # scenes), import again, then export.
         run([editor, "--headless", "--path", project, "--import"])
+        fixtures = HERE / "tests" / "make_fixtures.gd"
+        for stage in ("1", "2"):
+            r = run([editor, "--headless", "--path", project, "--script", fixtures, "--", stage])
+            if f"FIXTURE: stage {stage} done" not in r.stdout and "error code 0" not in r.stdout:
+                sys.stdout.write((r.stdout + r.stderr)[-3000:])
+                sys.exit(f"Test setup error: fixture stage {stage} failed.")
+            run([editor, "--headless", "--path", project, "--import"])
 
         # 1. Scripts and files left out (forced, because the test project has a computed load()).
         found, log = export_pack(editor, project, work, "both", {})

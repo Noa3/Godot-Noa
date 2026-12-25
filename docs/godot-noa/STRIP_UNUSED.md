@@ -29,8 +29,25 @@ A script or file is **kept** when something kept names it:
   4 or more characters that begins a file name keeps that file (this fuzzy rule keeps more than strictly needed
   on purpose, for example a JSON key `"unused"` keeps `unused_class.gd`).
 - by the import settings of another kept file (an imported scene can name scripts and materials)
+- by what the engine itself reports as a dependency of a kept file (see below)
 
 Things that only use each other, with nothing kept pointing at them, are left out.
+
+## How files are read for references
+
+Whatever the format, every kept file is read for what it refers to:
+
+- **Text files** (`.gd`, `.tscn`, `.tres`, `.json`, `.cfg`, `.gltf`, `.obj`, `.mtl`, ...) are read as text.
+- **Anything the resource loader knows**, binary or text (`.scn`, `.res`, `.material`, lightmap bakes, imported
+  models and images, ...): the loader is asked for the dependencies of the file, the way the editor does it for
+  "View Owners". This finds scripts, textures and sub-resources that exist only inside a binary file.
+  The import settings (`.import`) are read too. glTF files are read as text as well, so the external textures
+  named in `"uri"` stay.
+- **A file in a format nobody knows** (for example a `.bin` that you add through the include filter): the
+  readable strings inside it are checked for paths. The log lists these files as an info message.
+- **A kept file that cannot be analyzed** (unreadable, or larger than 64 MB as text or unknown data): what it
+  refers to is unknown. Nothing is then left out (a report only, with a warning naming the files), unless
+  `Strip Unused Files Force` is ticked.
 
 ## Loads that cannot be followed (not silent)
 
@@ -49,14 +66,18 @@ Not covered: C# files, and dead code inside kept scripts.
 ## What to expect
 
 Script source is a small part of an export. The gain is in unused scenes, textures, audio and models that were
-left in the project. Leftover assets are common, but this is measured per project: use `Report Only` and
-`tools/godot-noa/measure_export_size.py` before and after.
+left in the project. **On a tidy project the gain is tiny**: four public demos had only 1 to 3 unused files each,
+mostly the README. This helps projects with many leftovers (old experiments, asset packs of which only a few
+pieces are used). It is measured per project: use `Report Only` and `tools/godot-noa/measure_export_size.py`
+before and after.
 
 ## How it is checked
 
     python3 tools/godot-noa/test_strip_unused.py --editor bin/godot.linuxbsd.editor.x86_64
 
-Exports a test project (`tools/godot-noa/tests/strip_unused_project`) six times with the headless editor (scripts
+Makes the files that cannot be kept as text in the repository (images, a glTF and an OBJ model with external
+textures, a binary scene and material, a file in an unknown format; `tests/make_fixtures.gd`), then exports a test
+project (`tools/godot-noa/tests/strip_unused_project`) six times with the headless editor (scripts
 and files left out; binary-token scripts; scripts only; Leave Out without Force; Report Only; everything off) and
 compares the `.pck` with what must stay or go. Needs no export templates.
 

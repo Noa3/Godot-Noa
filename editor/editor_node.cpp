@@ -49,6 +49,7 @@
 #include "core/string/print_string.h"
 #include "core/string/translation_server.h"
 #include "core/version.h"
+#include "editor/blazium_module_menu.h"
 #include "editor/animation/animation_player_editor_plugin.h"
 #include "editor/asset_library/asset_library_editor_plugin.h"
 #include "editor/audio/audio_stream_editor_plugin.h"
@@ -8389,6 +8390,9 @@ void EditorNode::_build_project_menu(bool p_dark_mode) {
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/engine_compilation_configuration_editor"), TOOLS_BUILD_PROFILE_MANAGER);
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/upgrade_project"), TOOLS_PROJECT_UPGRADE);
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/clear_project_cache"), TOOLS_CLEAR_PROJECT_CACHE);
+		// Modules add their windows and actions here (Project > Tools > Modules).
+		blazium_module_menu = memnew(BlaziumModuleMenu);
+		tool_menu->add_submenu_node_item(TTRC("Modules"), blazium_module_menu->get_menu(), TOOLS_CUSTOM);
 	}
 	project_menu->add_submenu_node_item(TTRC("Tools"), tool_menu);
 
@@ -10127,6 +10131,10 @@ EditorNode::EditorNode() {
 }
 
 EditorNode::~EditorNode() {
+	if (blazium_module_menu) {
+		memdelete(blazium_module_menu);
+		blazium_module_menu = nullptr;
+	}
 	EditorInspector::cleanup_plugins();
 	EditorTranslationParser::get_singleton()->clean_parsers();
 	ResourceImporterScene::clean_up_importer_plugins();

@@ -54,6 +54,7 @@ class FileDialog;
 class HBoxContainer;
 class ImageTexture;
 class MenuBar;
+class BlaziumModuleMenu;
 class MenuButton;
 class OptionButton;
 class Panel;
@@ -370,6 +371,7 @@ private:
 	Control *menu_btn_spacer = nullptr;
 	MenuButton *main_menu_button = nullptr;
 	MenuBar *main_menu_bar = nullptr;
+	BlaziumModuleMenu *blazium_module_menu = nullptr;
 
 	PopupMenu *apple_menu = nullptr;
 	PopupMenu *file_menu = nullptr;

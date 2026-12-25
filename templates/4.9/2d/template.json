@@ -1,7 +1,7 @@
 {
 	"id": "2d",
 	"name": "2D platformer sample",
-	"description": "A small 2D scene with a controllable character, lights, glow and a gradient sky. HDR 2D is on, 3D is not used, so the exported game can leave the 3D parts of the engine out.",
+	"description": "A 2D platformer scene at sunset: parallax hills, glowing gems and crystals, lights, fireflies and a small hero that squashes and stretches while it moves. HDR 2D and glow are on. The project uses no 3D, so the exported game can leave the 3D parts of the engine out.",
 	"renderer": "mobile",
 	"settings": {
 		"application/run/main_scene": "\"res://main.tscn\"",

@@ -58,7 +58,7 @@ What the scan cannot see, so these keep modules in:
 - **Classes created from strings, loaded `.pck` files, GDExtensions that load other classes:** list the module in `keep_modules` of the profile. Ways to set it: the field "Modules to Keep" in the build profile dialog, the export option `godot_noa/keep_modules` (comma separated module names, like `sqlite3,json_module`), or `--keep-modules` of `build_slim_template.py`.
 - A profile without `used_classes` (made by an older version) falls back to the old rule: a module goes only when all its classes are disabled in the profile, so almost never. Make a new profile.
 
-Modules that also provide project settings, importers or other things without a class must not opt in. A module whose classes are used by the editor only is also kept in this way, because the check looks at the project, not at the editor.
+Modules that also provide project settings, importers or other things without a class must not opt in.
 
 Checked with an editor build and four small projects (empty, GDScript using `SQLite`, a scene with `AtmosphereSkyMaterial`, a project with a `.cs` file): the empty project leaves out `sqlite3`, `json_module` and `dragonbones`, the `SQLite` project keeps `sqlite3`, the scene project keeps `atmosphere`, the C# project keeps everything, and `keep_modules` keeps what it names.
 

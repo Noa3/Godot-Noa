@@ -35,12 +35,12 @@ Jeder übernommene Fix kommt mit Hinweis auf den Original-PR in die Commit-Nachr
 
 ## Releases
 
-Namensschema: `Godot-Noa_<Godot-Version>-<Zähler>`, z. B. `Godot-Noa_4.8-1`, danach `Godot-Noa_4.8-2` usw.
+Namensschema: `Godot-Noa_<Godot-Version>-<Zähler>`, z. B. `Godot-Noa_4.9-1`, danach `Godot-Noa_4.9-2` usw.
 Bei einer neuen Godot-Version beginnt der Zähler wieder bei 1 (`Godot-Noa_4.9-1`).
 
 ```bash
-git tag -a Godot-Noa_4.8-1 -m "Godot-Noa 4.8-1"
-git push origin Godot-Noa_4.8-1
+git tag -a Godot-Noa_4.9-1 -m "Godot-Noa 4.9-1"
+git push origin Godot-Noa_4.9-1
 ```
 
 ## Tests / CI

@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="BBMesh Benchmark"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+bb_mesh/view_triangle_budget=0

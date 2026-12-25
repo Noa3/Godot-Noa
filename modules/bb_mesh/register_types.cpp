@@ -33,6 +33,7 @@
 #include "bb_mesh_data.h"
 #include "bb_mesh_instance.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 
 void initialize_bb_mesh_module(ModuleInitializationLevel p_level) {
@@ -41,6 +42,12 @@ void initialize_bb_mesh_module(ModuleInitializationLevel p_level) {
 	}
 	GDREGISTER_CLASS(BBMeshData);
 	GDREGISTER_CLASS(BBMeshInstance);
+
+	// Project settings. Users can turn BBMesh off here.
+	GLOBAL_DEF("rendering/bb_mesh/enabled", true);
+	// Automatic use for large static meshes: prepared, off until the GPU test passes.
+	GLOBAL_DEF("rendering/bb_mesh/auto_apply", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/min_triangles", PROPERTY_HINT_RANGE, "1000,10000000,1000,or_greater"), 20000);
 }
 
 void uninitialize_bb_mesh_module(ModuleInitializationLevel p_level) {

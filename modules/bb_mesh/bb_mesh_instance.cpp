@@ -30,6 +30,7 @@
 
 #include "bb_mesh_instance.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/main/viewport.h"
@@ -66,7 +67,9 @@ void BBMeshInstance::update_now(const Vector3 &p_camera_world, float p_pixel_fac
 		return;
 	}
 	Vector3 local = get_global_transform().affine_inverse().xform(p_camera_world);
-	float thr = triangle_budget > 0 ? cluster_data->find_threshold_for_budget(local, p_pixel_factor, triangle_budget) : error_threshold_px;
+	const bool enabled = GLOBAL_GET("rendering/bb_mesh/enabled");
+	float thr = !enabled ? 0.0001f : triangle_budget > 0 ? cluster_data->find_threshold_for_budget(local, p_pixel_factor, triangle_budget)
+														 : error_threshold_px;
 	PackedInt32Array idx = cluster_data->select_indices(local, p_pixel_factor, thr);
 	uint32_t h = idx.size();
 	// Cheap hash over the indices; detects a changed selection.

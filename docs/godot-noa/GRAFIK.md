@@ -49,9 +49,9 @@ Die Vorlagen sind **nicht im Editor**. Sie liegen in diesem Repository unter `te
 
 | id | Renderer | Inhalt |
 |---|---|---|
-| `3d_high` | Forward+ | Beispielszene mit Sonne, Himmel, Schatten, SSAO/SSIL/SSR, Glow, Metall- und Glühmaterialien, freier Kamera; Qualitätsstufe High; Tasten 1 bis 4 schalten die Stufe im Spiel um |
-| `3d_light` | Mobile | dieselbe Szene, billigere Einstellungen, Stufe Medium, keine Bildschirmeffekte; für schwache Hardware und Handy |
-| `2d` | Mobile | 2D-Szene mit steuerbarer Figur, Lichtern und Glow, HDR 2D; kein 3D im Projekt, der schlanke Export lässt 3D weg |
+| `3d_high` | Forward+ | Innenhof mit Holzpergola, Ziegel- und Putzwänden, Fliesenboden, Spiegelplinthe und Metall-, Keramik- und Glas-Objekten (eigene Texturen); Sonne durch Pergola und Fenster zeigt Schatten, Reflexionen, Ambient Occlusion, Dunst und Streulicht; Qualitätsstufe High; Tasten 1 bis 4 schalten im Spiel um, Ultra bringt SDFGI-Beleuchtung dazu |
+| `3d_light` | Mobile | derselbe Innenhof mit 512-px-Texturen, billigeren Einstellungen, Stufe Medium, ohne Bildschirmeffekte; für schwache Hardware und Handy |
+| `2d` | Mobile | 2D-Szene im Sonnenuntergang mit Parallax-Bergen, lesbaren Plattformen, leuchtenden Edelsteinen, Lichtern, Glühwürmchen und einer Figur mit Squash und Stretch; HDR 2D, Glow; kein 3D im Projekt, der schlanke Export lässt 3D weg |
 
 Jede Vorlage bringt außerdem die passenden Projekteinstellungen mit (Hauptszene, Renderer-Vorschlag, Kantenglättung, Schattenfilter, Fenstergröße usw.). Der Renderer ist nur ein Vorschlag, der im Dialog geändert werden kann. 3D-Vorlagen setzen eine Standard-`Environment` (`default_env.tres`), damit auch jede *neue* 3D-Szene im Projekt gut aussieht.
 
@@ -65,10 +65,10 @@ Strahlen- und Path Tracing sind in allen Vorlagen aus (Standard). Ob ein Spiel 2
 
 ### Quellen und Lizenzen
 
-Alle Vorlagen sind eigene Arbeit (nur Godot-Primitive, keine fremden Assets, Modelle oder Texturen) und stehen unter der Lizenz dieses Repositories. Vorlagen oder Assets von Unity oder Unreal werden nicht verwendet. Wenn später Vorlagen mit fremden Inhalten dazukommen, müssen Lizenz und Quelle pro Asset hier eingetragen werden.
+Alle Vorlagen sind eigene Arbeit. Die Texturen werden von Skripten erzeugt (`tools/godot-noa/template_assets/`, Python mit numpy und Pillow), die Szenen aus Godot-Primitiven. Es gibt keine fotografierten oder heruntergeladenen Assets, Modelle oder Texturen und stehen unter der Lizenz dieses Repositories. Vorlagen oder Assets von Unity oder Unreal werden nicht verwendet. Wenn später Vorlagen mit fremden Inhalten dazukommen, müssen Lizenz und Quelle pro Asset hier eingetragen werden.
 
 ## Offen
 
-- Vorschaubilder (`preview.png`) fehlen noch. Sie entstehen am besten aus Screenshots auf Noas PC.
+- Die Vorschaubilder (`preview.png`) sind mit einem Software-Renderer entstanden. Auf Noas PC können sie mit echter GPU neu gemacht werden.
 - Messungen (Bildzeit je Stufe auf RTX 5090, RTX 3080, AMD-iGPU): `tools/godot-noa/bench_quality.gd` misst jede Stufe und Ultra mit einzelnen zurückgestellten Einstellungen (Aufruf steht im Skript). Bei einer Messung auf einer ausgelasteten GPU springen die Werte stark, bitte andere GPU-Programme schließen.
 - Genre-Startvorlagen (Ego-Perspektive, Third Person, 2D-Plattformer mit Leveln) sind ein möglicher nächster Schritt.

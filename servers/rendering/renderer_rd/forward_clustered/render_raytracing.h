@@ -288,6 +288,18 @@ inline RT_MaterialData rt_material_data_default() {
 	return d;
 }
 
+// What a surface without a material is traced with (table entry 0). Matches the rasterizer's default material
+// (SceneShaderForwardClustered::default_material: albedo 0.6, roughness 0.8, metallic 0.2), so such meshes are
+// equally bright in every mode.
+inline RT_MaterialData rt_material_data_no_material() {
+	RT_MaterialData d = rt_material_data_default();
+	for (int i = 0; i < 3; i++) {
+		d.albedo_color[i] = 0.6f;
+	}
+	rt_material_set_surface_params(d, 0.8f, 0.2f, 0.5f);
+	return d;
+}
+
 // Low bits of RT_GeometryData::material_index holding the RTMaterialTable index.
 static constexpr uint32_t RT_MATERIAL_INDEX_MASK = (1u << RT_MaterialData::TEXTURE_INDEX_BITS) - 1;
 

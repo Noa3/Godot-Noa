@@ -2894,7 +2894,7 @@ void RenderRaytracing::update_procedural_blas(RTProceduralState *p_state, LocalV
 static RTMaterialData &_rt_default_material() {
 	static RTMaterialData s_default_mat = [] {
 		RTMaterialData mat;
-		mat.data = rt_material_data_default();
+		mat.data = rt_material_data_no_material();
 		return mat;
 	}();
 	return s_default_mat;
@@ -3467,7 +3467,7 @@ void RTMaterialTable::merge_ranges(LocalVector<uint32_t> &r_dirty, uint32_t p_ma
 
 void RTMaterialTable::_grow(uint32_t p_size) {
 	if (entries.is_empty() && p_size > 0) {
-		entries.push_back(rt_material_data_default());
+		entries.push_back(rt_material_data_no_material());
 		dirty.push_back(0);
 	}
 	const RT_MaterialData default_data = rt_material_data_default();

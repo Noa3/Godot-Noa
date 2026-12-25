@@ -1813,8 +1813,23 @@ void Node::_update_children_cache_impl() const {
 		data.children_cache[idx] = K.value;
 		idx++;
 	}
-	// Sort them
-	data.children_cache.sort_custom<ComparatorByIndex>();
+	// Sort them. The map iterates in insertion order, which is the child order unless children were
+	// moved, so check first: a sorted check is O(n), sorting every rebuild is O(n log n).
+	{
+		const uint32_t count = data.children_cache.size();
+		const Node *const *ptr = data.children_cache.ptr();
+		ComparatorByIndex cmp;
+		bool sorted = true;
+		for (uint32_t i = 1; i < count; i++) {
+			if (cmp(ptr[i], ptr[i - 1])) {
+				sorted = false;
+				break;
+			}
+		}
+		if (!sorted) {
+			data.children_cache.sort_custom<ComparatorByIndex>();
+		}
+	}
 	// Update indices
 	data.external_children_count_cache = 0;
 	data.internal_children_back_count_cache = 0;

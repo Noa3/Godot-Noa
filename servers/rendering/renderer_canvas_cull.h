@@ -164,10 +164,18 @@ public:
 		float parent_scale;
 
 		int find_item(Item *p_item) {
-			for (int i = 0; i < child_items.size(); i++) {
-				if (child_items[i].item == p_item) {
-					return i;
+			// Search from both ends: items usually leave in the order they were added, or in reverse.
+			int lo = 0;
+			int hi = child_items.size();
+			while (lo < hi) {
+				if (child_items[lo].item == p_item) {
+					return lo;
 				}
+				hi--;
+				if (child_items[hi].item == p_item) {
+					return hi;
+				}
+				lo++;
 			}
 			return -1;
 		}

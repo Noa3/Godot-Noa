@@ -33,10 +33,18 @@ Put it next to `ShaderWarmupScreen` in the loading screen: both report progress 
   uses the whole-number factor (2 to 8) that brings it back to that size instead of `scale`.
 - **Kinds:** `KIND_COLOR` gets sharpening and grain. `KIND_DATA` (roughness, metallic, masks) and `KIND_NORMAL` get the plain
   filter; normals are made unit length again.
-- **Memory:** the result has mipmaps and is compressed for the card's format when this build has a compressor (`cvtt` for
-  desktop formats, `etcpak`, `astcenc`). Without one the texture is stored uncompressed, which needs 4 times the memory of
-  the original (`get_note(path)` says so). Standard export
-  templates have no BC compressor: build them with `cvtt_export_templates=yes` if you want compressed results on desktop.
+- **Memory:** the result has mipmaps and is compressed, so it needs a quarter (BC1) to a half (BC3, BC5) of what an
+  uncompressed texture needs. How, in this order:
+  - **On the graphics card, as the last compute step** (`compress`, desktop cards that read S3TC/BC): the shader
+    `compress_gpu.glsl` builds the mipmaps and packs every level into BC1 (opaque colour and data, `FORMAT_DXT1`),
+    BC3 (images with transparency, `FORMAT_DXT5`) or BC5 (normal maps, `FORMAT_RGTC_RG`). It is part of the module, so
+    it works in exported games with the standard templates and needs neither `cvtt` nor Betsy. It is a fast encoder
+    (principal colour axis per 4 x 4 block, nearest of 4 or 8 palette values), as good as the engine's own CPU encoder
+    on the test texture (37.3 dB against 35.0 dB PSNR on lavapipe; not compared on photographs yet).
+  - **On the CPU**, for phones and other cards: `Image.compress` with whatever this build has (`cvtt`, `etcpak` for
+    ETC2, `astcenc` for ASTC). Betsy ships no ETC2 or ASTC shader, so these two stay on the CPU. Without a compressor
+    the texture is stored uncompressed, which needs 4 times the memory of the original (`get_note(path)` says so).
+  `get_result_bytes(path)` returns the memory a finished texture takes, for a budget.
 - **Cache:** `user://texture_upscale_cache/`, key = SHA-256 of the pixels and all settings. The folder is cut below
   `cache_limit_mb` (default 512) after each run by deleting the oldest files.
 - **Left alone, with a message through `texture_failed`:** pixel art and colour images with 256 colours or fewer, HDR images,
@@ -49,14 +57,15 @@ Put it next to `ShaderWarmupScreen` in the loading screen: both report progress 
   Lanczos 31.04 / 0.809, Lanczos + sharpen 30.68 / 0.824, x4plus 27.65 / 0.704, animevideov3-x2 29.65 / 0.767. The big
   model invents structure (denim turned into a building front), so no model is shipped. The interface stays open for one.
 - The editor tool, and upscaling in the background by camera distance.
-- Compression on the GPU (Betsy). Exported games only get compressed results if the templates are built with
-  `cvtt_export_templates=yes` or `betsy_export_templates=yes`; plan video memory for uncompressed results otherwise.
+- Compression on the GPU for ETC2 and ASTC (phones). Only the three desktop formats are encoded on the card; on a
+  phone the CPU compressors of the build are used, and exported games without one keep the result uncompressed.
 
 ## Tests
 
 `modules/texture_upscale/tests/project`. Run `godot --headless --path modules/texture_upscale/tests/project` for the 34
-CPU checks, and with a display and `--rendering-driver vulkan` for 16 more that compare the graphics card with the CPU
-(50 in all). They cover the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run,
+CPU checks, and with a display and `--rendering-driver vulkan` for 26 more that compare the graphics card with the CPU
+and check the compressed results (BC1/BC3/BC5 format, mip count and data size, PSNR against the CPU encoder, alpha)
+(60 in all). They cover the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run,
 cache hit and miss, `max_size`, cancel, an empty list, pruning, freeing a running node and textures exported smaller.
 Run on a software Vulkan device (lavapipe) and the dummy display driver; not run on a real graphics card or in an
 exported game.

@@ -229,7 +229,7 @@ add_system(
         + "inWorldSpace: 0\nrandomizePerFrame: 0\n",
     ),
 )
-# 5 box shape rotated 90 on X plus trails/collision modules unsupported
+# 5 box shape rotated 90 on X, with trails (width 1 -> 0 along the trail) and a collision module that is not converted
 add_system(
     "RotatedBox",
     (6, 0, 0),
@@ -237,7 +237,15 @@ add_system(
     initial(const(1.5), const(3), const(0.15), color((0.5, 1, 0.5, 1))),
     "type: 5\nm_Position: {x: 0, y: 0, z: 0}\nm_Rotation: {x: 90, y: 0, z: 0}\nm_Scale: {x: 1.5, y: 1, z: 1}\nradius:\n  value: 1\nradiusThickness: 1\n",
     emission(25),
-    module("CollisionModule", 1, "type: 0\n") + module("TrailModule", 1, "ratio: 1\n"),
+    module("CollisionModule", 1, "type: 0\n")
+    + module(
+        "TrailModule",
+        1,
+        "mode: 0\nratio: 1\nlifetime:\n"
+        + ind(const(0.4), 2)
+        + "minVertexDistance: 0.2\ntextureMode: 0\nworldSpace: 0\ndieWithParticles: 1\nsizeAffectsWidth: 1\nsizeAffectsLifetime: 0\ninheritParticleColor: 1\nwidthOverTrail:\n"
+        + ind(crv([(0, 1, -1, -1), (1, 0, -1, -1)]), 2),
+    ),
 )
 
 open(OUT + "Assets/Fx/Particles.unity", "w").write("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n" + "".join(docs))

@@ -379,6 +379,10 @@ struct Builder {
 	double gravity_scale = 0.0;
 	double size_max = 1.0;
 	double reach_extra = 0.0; // Added to the visibility box, from shape and modules.
+	bool trails = false; // Trails module: GPU particle trails with a ribbon mesh.
+	double trail_lifetime = 0.0; // Seconds.
+	MinMax trail_width;
+	bool trail_width_from_size = true;
 
 	Builder(const UnityParticleConverter::Inputs &p_in, HashSet<String> *p_warnings) :
 			in(p_in), warnings(p_warnings) {}
@@ -448,6 +452,7 @@ struct Builder {
 	void apply_shape(Dictionary p_shape, Transform3D &r_shape_transform);
 	void apply_emission(Object *p_node, Dictionary p_emission, bool p_has_timeline);
 	void apply_modules();
+	void apply_trails(Dictionary p_trail);
 	Ref<Material> make_draw_material(int p_render_mode, int p_tiles_x, int p_tiles_y);
 };
 
@@ -1003,14 +1008,44 @@ void Builder::apply_modules() {
 		{ "TriggerModule", "Triggers" },
 		{ "SubModule", "Sub Emitters" },
 		{ "LightsModule", "Lights" },
-		{ "TrailModule", "Trails" },
 		{ "CustomDataModule", "Custom Data" },
 	};
+	if (module_on("TrailModule", nullptr)) {
+		apply_trails(module("TrailModule"));
+	}
 	for (const auto &u : unsupported) {
 		if (is_enabled(module(u[0]))) {
 			warn(String("module '") + u[1] + "' is on in Unity but was not converted.");
 		}
 	}
+}
+
+// Unity's trails (one ribbon behind each particle) are the GPU particle trails of Godot: the draw pass becomes a ribbon mesh.
+void Builder::apply_trails(Dictionary p_trail) {
+	if (UnityYAML::to_int(p_trail.get("mode", 0)) != 0) {
+		warn("trails in ribbon mode (one ribbon through all particles) have no counterpart; per-particle trails are used.");
+	}
+	const MinMax life = read_min_max(p_trail.get("lifetime", Variant()), 1.0);
+	double lo = 1.0;
+	double hi = 1.0;
+	min_max_range(life, lo, hi);
+	trail_lifetime = CLAMP(0.5 * (lo + hi) * lifetime_max, 0.01, 60.0);
+	trail_width = read_min_max(p_trail.get("widthOverTrail", Variant()), 1.0);
+	trail_width_from_size = UnityYAML::to_int(p_trail.get("sizeAffectsWidth", 1), 1) != 0;
+	trails = true;
+	if (UnityYAML::to_float(p_trail.get("ratio", 1.0), 1.0) < 0.999) {
+		warn("trails: the ratio (share of particles with a trail) was not converted, every particle has one.");
+	}
+	if (UnityYAML::to_int(p_trail.get("dieWithParticles", 1), 1) == 0) {
+		warn("trails: they always end with their particle here (Unity can keep them).");
+	}
+	if (!trail_width_from_size) {
+		warn("trails: 'size affects width' is off in Unity, here the width follows the particle size.");
+	}
+	if (UnityYAML::to_int(p_trail.get("sizeAffectsLifetime", 0)) != 0) {
+		warn("trails: 'size affects lifetime' was not converted.");
+	}
+	warn("trails replace the drawn particle (Unity draws both) and use the particle material instead of the trail material; the minimum vertex distance, texture mode, color over trail and color over lifetime of the trail were not converted.");
 }
 
 Ref<Material> Builder::make_draw_material(int p_render_mode, int p_tiles_x, int p_tiles_y) {
@@ -1171,8 +1206,40 @@ Node3D *UnityParticleConverter::convert(const Inputs &p_inputs, HashSet<String> 
 		}
 		pass_mesh = quad;
 	}
+	if (b.trails) {
+		if (render_mode == 4) {
+			b.warn("trails: the mesh of the mesh renderer is replaced by the trail ribbon.");
+		}
+		double w_lo = 1.0;
+		double w_hi = 1.0;
+		min_max_range(b.trail_width, w_lo, w_hi);
+		const double width = MAX(w_hi, 0.001);
+		Ref<RibbonTrailMesh> ribbon;
+		ribbon.instantiate();
+		ribbon->set_shape(RibbonTrailMesh::SHAPE_FLAT);
+		ribbon->set_size(width);
+		ribbon->set_sections(8);
+		ribbon->set_section_length(0.15);
+		ribbon->set_section_segments(2);
+		// A width that changes along the trail becomes the curve of the mesh, scaled to 0..1 of the widest point.
+		Ref<CurveTexture> taper = b.curve_tex(b.trail_width, 1.0 / width);
+		if (taper.is_valid()) {
+			ribbon->set_curve(taper->get_curve());
+		}
+		pass_mesh = ribbon;
+		node->set_trail_enabled(true);
+		node->set_trail_lifetime(b.trail_lifetime);
+		node->set_transform_align(GPUParticles3D::TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY);
+	}
 	node->set_draw_pass_mesh(0, pass_mesh);
 	Ref<Material> draw_material = b.make_draw_material(render_mode, tiles_x, tiles_y);
+	if (b.trails) {
+		Ref<BaseMaterial3D> bm = draw_material;
+		if (bm.is_valid()) {
+			bm->set_billboard_mode(BaseMaterial3D::BILLBOARD_DISABLED);
+			bm->set_flag(BaseMaterial3D::FLAG_PARTICLE_TRAILS_MODE, true);
+		}
+	}
 	if (render_mode == 4) {
 		// A mesh is drawn as is, not as a billboard.
 		Ref<BaseMaterial3D> bm = draw_material;

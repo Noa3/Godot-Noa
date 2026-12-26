@@ -25,6 +25,7 @@ Der Umwandler arbeitet nur mit Namen von Eigenschaften. Fehlt dem Build ein Teil
 | Rotation by Speed, Color by Speed | `rotation_by_speed_*`, `color_by_speed_*` |
 | Texture Sheet Animation (Raster, ganze Tafel, eine Zeile, Zufallszeile, Zyklen) | `particles_anim_h/v_frames` am Material, `anim_speed`, `anim_row_*` |
 | Renderer: Billboard, Stretched Billboard, Horizontal Billboard, Mesh | Quad mit `BILLBOARD_PARTICLES`; Stretch über `transform_align` + Material ohne Billboard; Horizontal als flaches Quad; Mesh als Zeichen-Pass |
+| Trails (je Partikel): Lifetime, Width over Trail | `trail_enabled`, `trail_lifetime` (Anteil der Lebensdauer mal Lebensdauer), Zeichen-Pass `RibbonTrailMesh` (Breite = größte Breite, Verlauf als Kurve des Meshes), Material mit `use_particle_trails`. Das Band ersetzt das gezeichnete Partikel (Unity zeichnet beides) und nimmt das Partikel-Material statt des Trail-Materials. Nicht übernommen: Ribbon-Modus, Ratio, Min Vertex Distance, Texture Mode, Color over Trail/Lifetime, „bleibt nach dem Partikel“ (steht im Bericht) |
 | Material, Blend-Modus (Additiv, Subtraktiv, Multiplikativ, Alpha) | `StandardMaterial3D`, ungeschattet, Scheitelfarbe als Albedo, beidseitig |
 | Culling | `visibility_aabb` wird aus Tempo, Lebensdauer, Schwerkraft und Form geschätzt (Godots Standard ist nur 8 m breit) |
 
@@ -32,7 +33,7 @@ Kurven werden an 65 Stellen abgetastet (Unity-Hermite-Splines), zwei Kurven im Z
 
 ## Was nicht übernommen wird (steht im Import-Bericht)
 
-Inherit Velocity, Lifetime by Emitter Speed, External Forces, Limit Velocity over Lifetime, Collision, Triggers, Sub Emitters, Lights, Trails, Custom Data, Size by Speed, Orbital/Radial Velocity, Mesh- und Sprite-Formen, getrennte Achsen bei Größe, Rotation und Noise, 3D-Startgröße und -rotation, Zufalls-Startverzögerung, Sortier-Modus, weitere Materialien (Trails), Vertikal-Billboard (wird normales Billboard), Raum „Custom“ (wird lokal). Ohne `particle_system` im Build gehen außerdem Bursts, Rate over Distance und Startverzögerung verloren (Bursts werden als gleichmäßige Rate ausgegeben).
+Inherit Velocity, Lifetime by Emitter Speed, External Forces, Limit Velocity over Lifetime, Collision, Triggers, Sub Emitters, Lights, Custom Data, Size by Speed, Orbital/Radial Velocity, Mesh- und Sprite-Formen, getrennte Achsen bei Größe, Rotation und Noise, 3D-Startgröße und -rotation, Zufalls-Startverzögerung, Sortier-Modus, das Trail-Material des Renderers, Vertikal-Billboard (wird normales Billboard), Raum „Custom“ (wird lokal). Ohne `particle_system` im Build gehen außerdem Bursts, Rate over Distance und Startverzögerung verloren (Bursts werden als gleichmäßige Rate ausgegeben).
 
 Die Meldungen erscheinen wie die übrigen des Unity-Imports als Warnung `[Unity import] <Datei>: ParticleSystem on '<Name>': ...`.
 

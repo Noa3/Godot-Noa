@@ -81,7 +81,9 @@ void ShaderBakerExportPlugin::_cleanup_container_format() {
 }
 
 bool ShaderBakerExportPlugin::_initialize_cache_directory() {
-	shader_cache_export_path = get_export_base_path().path_join("shader_baker").path_join(shader_cache_platform_name).path_join(shader_container_driver);
+	// Godot-Noa: a separate folder when rare variants are left out, so the cache of a full export is not added back by mistake.
+	const bool leave_out_optional = GLOBAL_GET("rendering/shader_compiler/shader_baker/leave_out_rare_variants");
+	shader_cache_export_path = get_export_base_path().path_join(leave_out_optional ? "shader_baker_lean" : "shader_baker").path_join(shader_cache_platform_name).path_join(shader_container_driver);
 
 	if (!DirAccess::dir_exists_absolute(shader_cache_export_path)) {
 		Error err = DirAccess::make_dir_recursive_absolute(shader_cache_export_path);
@@ -379,8 +381,10 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID 
 	group_items.resize(group_count);
 
 	RBSet<uint32_t> groups_to_compile;
+	// Godot-Noa: groups only some games need can be left out. The game compiles them itself if it ever needs them.
+	const bool leave_out_optional = GLOBAL_GET("rendering/shader_compiler/shader_baker/leave_out_rare_variants");
 	for (int64_t i = 0; i < group_count; i++) {
-		if (!p_shader->is_group_enabled(i)) {
+		if (!p_shader->is_group_enabled(i) || (leave_out_optional && p_shader->is_group_optional(i))) {
 			continue;
 		}
 

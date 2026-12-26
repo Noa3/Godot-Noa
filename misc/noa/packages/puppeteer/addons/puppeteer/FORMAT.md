@@ -18,12 +18,13 @@ A file with a higher `version` than the package reads is refused with a message.
 
 ## nodes
 
-A tree (each node names its `parent`, "" = top). Three kinds:
+A tree (each node names its `parent`, "" = top). Four kinds:
 
 | type | keys | what it does |
 | --- | --- | --- |
 | `part` | `origin`, `translate`, `rotate`, `scale`, `opacity`, `name` | A group that moves, rotates (about `origin`), scales and fades everything below it. Parts are what `parts/<id>/opacity` in the Inspector switches. |
 | `warp` | `rect` [x, y, w, h], `cols`, `rows`, optional `points` | A deformer: a lattice of (cols+1) x (rows+1) control points over `rect`. Everything below it is bent with the lattice (bilinear). Key shapes move the control points. |
+| `curve` | `from` [x, y], `to` [x, y], `count` (3 or more) | A deformer that bends everything below it along a curve. `count` control points lie evenly on the straight line `from` to `to` at rest; key shapes (`offsets`, one pair per control point) move them. A Catmull-Rom curve runs through the points; a point below keeps its place along the line and its distance to it, measured along the curve's normal, and beyond the ends the curve goes on straight. Good for hair locks, tails and tentacles. |
 | `mesh` | `vertices`, `uvs` (flat x, y lists), `indices` (triangles), `texture`, `draw_order`, `opacity`, `color`, `blend`, `masks`, `mask_only` | A picture on a triangle mesh. `blend` is `normal`, `add` or `multiply`. `masks` lists mesh ids; the mesh is only drawn where these meshes are opaque. Smaller `draw_order` is drawn first. |
 
 Any node may also carry `hidden` (true: not drawn, key shapes kept) and `source` (`path`, `name`, `layer_id`, `rect`, `missing`),
@@ -56,7 +57,7 @@ on top of the node's own value.
 | `rotate` | part | degrees |
 | `scale` | part | [sx, sy] |
 | `opacity` | part, mesh | 0..1 factor |
-| `offsets` | mesh, warp | flat list [dx0, dy0, dx1, dy1, ...], one pair per vertex / control point |
+| `offsets` | mesh, warp, curve | flat list [dx0, dy0, dx1, dy1, ...], one pair per vertex / control point |
 | `draw_order` | mesh | number added to `draw_order` |
 
 ## expressions

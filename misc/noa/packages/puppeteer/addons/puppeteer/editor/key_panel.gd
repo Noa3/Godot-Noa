@@ -285,7 +285,7 @@ func _update_handles() -> void:
 		return
 	var node := document.find_node(node_id) if document != null else {}
 	var ctx := get_context()
-	if _mouse.button_pressed and _mouse.visible and not node.is_empty() and (node["type"] == "mesh" or node["type"] == "warp") and not ctx.is_empty() and ctx["property"] == "offsets":
+	if _mouse.button_pressed and _mouse.visible and not node.is_empty() and (node["type"] == "mesh" or node["type"] == "warp" or node["type"] == "curve") and not ctx.is_empty() and ctx["property"] == "offsets":
 		view.handle_node = node_id
 	else:
 		view.handle_node = ""

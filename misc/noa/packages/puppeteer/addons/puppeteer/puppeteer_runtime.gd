@@ -166,6 +166,21 @@ func _load_nodes() -> void:
 									n["rect"].size.x * i / n["cols"], n["rect"].size.y * j / n["rows"]))
 				n["rest_points"] = rest
 				n["points"] = rest.duplicate()
+			"curve":
+				# A deformer that bends everything below it along a curve through its control points (see FORMAT.md). It
+				# is a warp for the rest of the runtime: same parent chain, same "offsets" key shapes on its points.
+				n["type"] = _NODE_WARP
+				n["curve"] = true
+				var c_from := _vec2(d["from"])
+				var c_to := _vec2(d["to"])
+				var c_count := maxi(3, int(d["count"]))
+				var c_rest := PackedVector2Array()
+				for i in c_count:
+					c_rest.append(c_from.lerp(c_to, float(i) / (c_count - 1)))
+				n["curve_from"] = c_from
+				n["curve_to"] = c_to
+				n["rest_points"] = c_rest
+				n["points"] = c_rest.duplicate()
 			"mesh":
 				n["type"] = _NODE_MESH
 				n["rest_vertices"] = _vec2_array(d["vertices"])
@@ -963,10 +978,62 @@ func _rebuild_layout() -> void:
 ## Bends [param pts] with the control lattice of a warp node (bilinear). Points outside the lattice are extended
 ## from the nearest border cell, so nothing jumps at the edge.
 func _warp(pts: PackedVector2Array, w: Dictionary) -> PackedVector2Array:
+	if w.has("curve"):
+		return curve_points(pts, w["points"], w["curve_from"], w["curve_to"])
 	var rect: Rect2 = w["rect"]
 	if _native_warp:
 		return PackedMath.call("vec2_warp", pts, w["points"], rect, w["cols"], w["rows"])
 	return warp_points(pts, w["points"], rect.position.x, rect.position.y, rect.size.x, rect.size.y, w["cols"], w["rows"])
+
+
+## Bends [param pts] along the curve through [param ctrl] (a Catmull-Rom spline). At rest the control points lie evenly on the
+## straight line [param from] to [param to] and nothing moves. A point keeps its place along that line and its distance to it
+## (measured along the curve's normal); beyond the ends the curve continues straight in the direction it ends with.
+static func curve_points(pts: PackedVector2Array, ctrl: PackedVector2Array, from: Vector2, to: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(pts.size())
+	var axis := to - from
+	var length := axis.length()
+	var n := ctrl.size()
+	if length <= 0.0001 or n < 3:
+		return pts
+	var dir := axis / length
+	var rest_normal := Vector2(-dir.y, dir.x)
+	var steps := 12 * (n - 1)
+	var pos := PackedVector2Array()
+	var tan := PackedVector2Array()
+	pos.resize(steps + 1)
+	tan.resize(steps + 1)
+	for k in steps + 1:
+		var t := float(k) / steps * (n - 1)
+		var seg := mini(int(t), n - 2)
+		var u := t - seg
+		var p1 := ctrl[seg]
+		var p2 := ctrl[seg + 1]
+		var p0 := ctrl[seg - 1] if seg > 0 else 2.0 * p1 - p2
+		var p3 := ctrl[seg + 2] if seg + 2 < n else 2.0 * p2 - p1
+		var u2 := u * u
+		var u3 := u2 * u
+		pos[k] = 0.5 * (2.0 * p1 + (p2 - p0) * u + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u2 + (3.0 * p1 - p0 - 3.0 * p2 + p3) * u3)
+		var d := 0.5 * ((p2 - p0) + 2.0 * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u + 3.0 * (3.0 * p1 - p0 - 3.0 * p2 + p3) * u2)
+		tan[k] = d.normalized() if d.length_squared() > 1e-12 else dir
+	for i in pts.size():
+		var rel := pts[i] - from
+		var s := rel.dot(dir) / length
+		var dist := rel.dot(rest_normal)
+		var f := clampf(s, 0.0, 1.0) * steps
+		var k := mini(int(f), steps - 1)
+		var fr := f - k
+		var c := pos[k].lerp(pos[k + 1], fr)
+		var tg := tan[k].lerp(tan[k + 1], fr).normalized()
+		if s < 0.0:
+			c = pos[0] + tan[0] * (s * length)
+			tg = tan[0]
+		elif s > 1.0:
+			c = pos[steps] + tan[steps] * ((s - 1.0) * length)
+			tg = tan[steps]
+		out[i] = c + Vector2(-tg.y, tg.x) * dist
+	return out
 
 
 static func warp_points(pts: PackedVector2Array, ctrl: PackedVector2Array, rx: float, ry: float, rw: float, rh: float, cols: int, rows: int) -> PackedVector2Array:

@@ -87,6 +87,33 @@ is in this repository). `tests/shot_iki.gd` takes a picture of the Studio with a
 description and auto-rig values are the starting points for own presets later; credit and the MIT notice are in the package's
 `LICENSE.md`. Not checked: that the pictures match Iki's own web player pixel by pixel (no reference render here).
 
+## Lattices, curves and presets (stage 2c)
+
+`editor/deformer_tools.gd` (`PuppeteerDeformers`) puts layers under a new lattice (`warp`), `curve` or group (`part`) and takes them out
+again; the new node takes the layers' place, so nothing changes until key shapes move it. `PuppeteerDocument.add_lattice()`,
+`add_curve()`, `add_group()`, `remove_deformer()` make each one undoable step; the Studio's **Rig** menu calls them for the selected
+layer and then selects the new node so its points can be dragged (Key shapes tab). The `curve` node type is a warp for the runtime
+(`PuppeteerRuntime.curve_points()`: Catmull-Rom centre line, points keep their place along the line and their distance to it).
+
+`editor/presets.gd` (`PuppeteerPresets`) recognises layers by role from their names ("Eye L", `eyeR`, `iris_L`, `Brow R`, `HairFront`,
+`hair back`, `Hair Side L`, `lip lower`, `Mouth open`, `Nose`, `Face`, `Body`, ... camelCase, spaces and underscores all work) and adds:
+head tilt, turn and nod (`ParamAngleZ/X/Y`: features slide over the face, the nose most, hair in front a little and hair at the back
+the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`, an eye with its
+iris and lashes), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
+(`ParamHairSway`: lattices for back and front hair, curves for side locks, plus a spring that follows `ParamAngleX`). All of it is
+one undoable step; a preset whose slider already exists is skipped, so running it twice changes nothing. The numbers (how far
+things slide, in head heights) are own choices written for anime style figures, with the proportions of the Iki project's auto-rig
+description as the model (credit in the licence file); they are a starting point to look at and then change by hand. Assumed: the
+layers lie in one space (at the top or in groups without their own transform) and name their side as the figure's own.
+
+`tests/run_presets.gd` builds a figure from plain rectangles and checks the roles, every tool and undo, that the rig changes nothing
+at rest (apart from the mouth's inside, which is shut on purpose), and that each slider moves the right layers the right way (blink
+per eye, nose slides more than the eyes, back hair the other way, tilt about the chin, lower lip drops, hair swings from its top, side
+lock bends along its curve), plus the curve maths (identity at rest, a quarter turn, a lifted middle). `tests/shot_presets.gd` strips
+the rig from an `.iki` model, adds the presets and takes a picture. Not checked: how it looks on real art other than that one local
+model (its eye variants then show stacked, since the rig that hid them was stripped), the Rig menu with a real mouse, mouth smile,
+eyebrows moving, cheeks.
+
 ## Measured (Linux container, 4 cores, optimised editor build, GL Compatibility on software rendering; desktop CPU numbers)
 
 Test figure Pomi: 13 meshes, 172 vertices, 24 key-shape bindings, 2 masks, 1 physics spring. `tests/measure.gd`.
@@ -104,4 +131,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, curve deformers (bend a mesh along a Curve2D), the rest of the editor (stage 2c-d: lattice and curve tools, presets, physics panel), saving `.iki`, the Live2D Cubism backend, `.inp` import.
+Inverted masks, the rest of the editor (physics panel, expressions, motion preview, pinned notes), saving `.iki`, the Live2D Cubism backend, `.inp` import.

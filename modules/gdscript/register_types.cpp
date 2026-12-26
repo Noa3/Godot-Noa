@@ -152,7 +152,7 @@ class GDScriptExportPlugin : public EditorExportPlugin {
 		}
 		GDScriptNativeExport::Compiler compiler;
 		if (!GDScriptNativeExport::find_compiler(String(get_option(GDScriptNativeExport::OPTION_COMPILER)), target, compiler, reason)) {
-			_tell(vformat("%d function(s) marked @native run in the VM (same result, slower), because %s. Install the package \"zig\" from the package manager or choose a C compiler in the export option \"%s\".", functions.size(), reason, GDScriptNativeExport::OPTION_COMPILER));
+			_tell(vformat("%d function(s) marked @native run in the VM (same result, slower), because %s. Install the tool \"zig\" (Project > Tools > Package Manager... > Extensions..., nothing is downloaded without your click) or choose a C compiler in the export option \"%s\".", functions.size(), reason, GDScriptNativeExport::OPTION_COMPILER));
 			return;
 		}
 		String library;

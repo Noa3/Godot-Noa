@@ -65,8 +65,8 @@ The export preset has two options (section GDScript):
 | `gdscript/native_functions` | on | Make the library. Has an effect only if the project uses `@native`. |
 | `gdscript/native_compiler` | empty | Path of a C compiler. Empty: look for one (below). |
 
-Which compiler is used, in this order: the one named in the option; the `zig` package of the package manager
-(installed once for the editor, never part of a game); `zig` on the `PATH`; the C compiler of this computer
+Which compiler is used, in this order: the one named in the option; the `zig` tool from the package manager
+(installed once for the editor into its data folder, `tools/zig/<version>/`, never part of a game); `zig` on the `PATH`; the C compiler of this computer
 (`cc`, `gcc`, `clang`), only when the game is for this computer's system and processor. zig is recommended: one
 download compiles for Windows and Linux (x86_64 and arm64) from any of them.
 
@@ -75,7 +75,8 @@ unchanged project does not compile anything. It is project cache like `.godot/im
 
 What happens when something is missing, the export always works:
 
-- No compiler: one warning in the export log (it names the package and the export option), all functions run in the VM.
+- No compiler: one warning in the export log (it says where to install the tool `zig`, Project > Tools > Package Manager... >
+  Extensions..., and names the export option), all functions run in the VM. Nothing is downloaded without a click.
 - Target without native code (macOS, Android, iOS, Web for now, 32-bit): one message, VM.
 - The compiler fails: one message with the first lines of its output, VM.
 

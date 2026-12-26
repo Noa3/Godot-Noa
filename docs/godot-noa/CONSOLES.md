@@ -129,6 +129,23 @@ What it does **not** do: it does not emulate CPU or GPU speed, memory layout, fi
 
 Not tested yet: Windows and macOS, a physical pad on the PC, running with the editor's Play button (the project setting path is the same code as the command line).
 
+## External platform template
+
+For a licensed developer: `misc/external_platform_template/` holds a skeleton platform folder (`externalstub`) that lives outside this repository. It has no SDK, no header and no manufacturer name. It builds a headless program on a Linux or BSD PC and reports "Not implemented" for everything a real port has to supply: display, rendering, audio, controllers, user accounts, suspend and resume, export. In the export dialog it appears as "External Stub" and refuses to export with a clear message.
+
+Why a folder and not an option: the build system finds platforms by looking for `platform/*/detect.py`, so a platform can be any folder that is linked there. `tools/godot-noa/link_external_platform.py` does that (`check`, `add`, `remove`, `list`), keeps the link out of git (`.git/info/exclude`) and does not touch `SConstruct`, `drivers/SCsub`, platform detection or the rendering driver interface. These are the places where the Foundation's console port will change things, so this fork keeps clear of them.
+
+```
+python3 tools/godot-noa/link_external_platform.py check my_platform
+python3 tools/godot-noa/link_external_platform.py add my_platform
+scons platform=my_platform target=template_debug
+tools/godot-noa/test_external_platform_template.sh      # tries the stub itself
+```
+
+What the template shows a port author (details in its README): the functions of `detect.py`, the include path `configure()` must add (`#platform/<name>`), that `core/SCsub` lists the platforms that get zstd's assembly by name (a new platform defines `ZSTD_DISABLE_ASM`), the pure virtuals of `OS`, the registration functions of the export plugin and of the platform API, and where each `PORT:` replacement goes.
+
+What it cannot do: it is not a port. A port also needs a `DisplayServer`, a rendering driver (the fork's `RenderingDeviceDriver` has extra pure virtuals compared with upstream, see the notes above) and export templates; that is the licensed developer's work, or the Foundation's templates once available.
+
 ## What a licensed developer has to add
 
 The engine part that decides everything is the port itself (OS, display server, rendering driver, audio, input, export templates). We do not provide it. A developer with a manufacturer licence either uses the Foundation's templates once they are available, or writes their own. On top of that, for this layer: write a `PlatformServicesProvider` that calls the manufacturer's service functions. That is all this fork needs from them.
@@ -139,4 +156,4 @@ The module opts in with `can_disable_if_unused()`: when the project does not use
 
 ## Tests
 
-Unit tests: `bin/godot... --test --test-case="*PlatformServices*,*ConsoleSimulator*"`. Script tests: `bin/godot... --headless --path tests/platform_services --script test.gd` (fake provider) and `--path tests/console_simulator --script test.gd` (simulator with a timeline, about 3 seconds); both print `RESULT PASS`. Not tested: the build without the `savegame` module, a template build, Windows/macOS builds.
+Unit tests: `bin/godot... --test --test-case="*PlatformServices*,*ConsoleSimulator*"`. Script tests: `bin/godot... --headless --path tests/platform_services --script test.gd` (fake provider) and `--path tests/console_simulator --script test.gd` (simulator with a timeline, about 3 seconds); both print `RESULT PASS`. Template for external platforms: `tools/godot-noa/test_external_platform_template.sh`. Not tested: the build without the `savegame` module, a template build with the services, Windows/macOS builds.

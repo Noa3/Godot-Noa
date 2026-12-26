@@ -156,6 +156,16 @@ func bump(n: int) -> int:
 	return counter
 
 @native
+func div_then(a: int, b: int) -> int:
+	var x := a / b
+	return x + 5
+
+@native
+func mod_then(a: int, b: int) -> int:
+	var x := a % b
+	return x + 7
+
+@native
 func vec(a: Vector3, k: float) -> Vector3:
 	var v := a * k + Vector3(1, 2, 3)
 	return v
@@ -213,7 +223,7 @@ TEST_CASE("[Modules][GDScript][Native] native functions give the same results an
 		MESSAGE(issue.message);
 	}
 	REQUIRE(issues.is_empty());
-	REQUIRE(functions.size() == 10);
+	REQUIRE(functions.size() == 12);
 
 	// Build the library with a C compiler of this computer (the test is skipped when there is none).
 	HashSet<String> features;
@@ -280,6 +290,9 @@ TEST_CASE("[Modules][GDScript][Native] native functions give the same results an
 		{ "modulo", { 7, 3 } },
 		{ "modulo", { -7, 3 } },
 		{ "modulo", { 7, 0 } },
+		{ "div_then", { 7, 0 } }, // The function ends (debug builds).
+		{ "div_then", { min, -1 } }, // INT64_MIN / -1 does not trap.
+		{ "mod_then", { min, -1 } },
 		{ "mix", { 1.5, 2.25 } },
 		{ "mix", { -0.0, 3.0 } },
 		{ "mix", { 1e300, 1e300 } },
@@ -322,6 +335,14 @@ TEST_CASE("[Modules][GDScript][Native] native functions give the same results an
 	for (const char *property : { "counter", "values", "points" }) {
 		CHECK_MESSAGE(vm_object->get(property).hash_compare(native_object->get(property)), property);
 	}
+
+	// Release builds go on with 0 after the message, like the VM there (the VM of this test is a debug build, so only native code is checked).
+	GDScriptNativeRuntime::set_continue_on_zero_division_for_tests(true);
+	CHECK(int64_t(native_diff_call(native_object, "div_then", { 7, 0 })) == 5);
+	CHECK(int64_t(native_diff_call(native_object, "mod_then", { 7, 0 })) == 7);
+	CHECK(int64_t(native_diff_call(native_object, "div_then", { 9, 3 })) == 8);
+	GDScriptNativeRuntime::set_continue_on_zero_division_for_tests(false);
+	CHECK(int64_t(native_diff_call(native_object, "div_then", { 7, 0 })) == 0);
 
 	// Without the library a script of another path runs in the VM only.
 	GDScriptNativeRuntime::unload_for_tests();

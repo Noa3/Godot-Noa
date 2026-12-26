@@ -35,6 +35,7 @@
 #include "gdscript.h"
 #include "gdscript_compiler.h"
 #include "gdscript_function.h"
+#include "gdscript_native_runtime.h"
 #include "gdscript_parser.h"
 
 #include "core/math/math_funcs.h"
@@ -274,7 +275,7 @@ const char *PRELUDE =
 		"typedef struct { float x, y; } V2;\ntypedef struct { float x, y, z; } V3;\n"
 		"typedef struct { void *p; int64_t n; } Arr;\n"
 		"typedef union { int64_t i; double f; V2 v2; V3 v3; Arr a; } Val;\n"
-		"typedef struct { int code; int line; int64_t a; int64_t b; } Err;\n"
+		"typedef struct { int code; int line; int64_t a; int64_t b; int cont; int pending; } Err;\n"
 		"#define U(x) ((uint64_t)(x))\n"
 		"static inline V2 mk2(float x, float y) { V2 r = { x, y }; return r; }\n"
 		"static inline V3 mk3(float x, float y, float z) { V3 r = { x, y, z }; return r; }\n"
@@ -711,7 +712,7 @@ struct GDScriptNativeTranslator {
 		if (!dest(p_dst, tr, d)) {
 			return false;
 		}
-		body += "\t" + d + " = " + expr + ";\n\tif (e->code) { e->line = " + itos(current_line) + "; return e->code; }\n";
+		body += "\t" + d + " = " + expr + ";\n\tif (e->code) { if (!e->cont) { e->line = " + itos(current_line) + "; return e->code; } e->pending |= e->code; e->code = 0; }\n";
 		return true;
 	}
 
@@ -1458,7 +1459,7 @@ String GDScriptNative::make_library_source(const Vector<LibraryFunction> &p_func
 		out += vformat("\t{%s, %s, %s, %su, %s, %d, at%d, %d, %d, mi%d, mt%d},\n", _c_string(f.script), _c_string(f.class_path), _c_string(f.name), String::num_int64(f.hash), f.symbol, f.info.arg_types.size(), i, (int)f.info.ret_type, f.info.member_indices.size(), i, i);
 	}
 	out += "\t{0}\n};\n";
-	out += vformat("static const Table table = {%d, %d, entries};\n", 1, p_functions.size());
+	out += vformat("static const Table table = {%d, %d, entries};\n", GDScriptNativeRuntime::ABI, p_functions.size());
 	out += "#if defined(_WIN32)\n__declspec(dllexport)\n#else\n__attribute__((visibility(\"default\")))\n#endif\nconst Table *gdscript_native_get(void) { return &table; }\n";
 	return out;
 }

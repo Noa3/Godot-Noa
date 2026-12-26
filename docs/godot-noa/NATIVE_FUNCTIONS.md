@@ -21,9 +21,9 @@ func sum_squares(values: PackedFloat32Array) -> float:
 - Native and VM give the same result: integers wrap around at 64 bit like in the VM, `/` and `%` by zero and
   indices out of bounds give the same error message with the same line, and the function returns the default value.
   A test runs the same calls through both and compares results, error messages, lines and the state of the object.
-  (In debug builds. A release build of the VM does not check integer division by zero at all and the game crashes with
-  a floating point exception, which was seen with the test project; native code prints the message and returns the
-  default value there.)
+  In release builds the VM goes on with 0 after printing "Division by zero error." or "Modulo by zero error." (once);
+  native code does the same there. In debug builds both end the function with the message above and return the
+  default value. `INT64_MIN / -1` gives `INT64_MIN` and `INT64_MIN % -1` gives 0 in both.
 
 ## Stock Godot cannot open these scripts
 

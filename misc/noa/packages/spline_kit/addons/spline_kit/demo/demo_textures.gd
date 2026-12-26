@@ -160,11 +160,11 @@ static func asphalt() -> Dictionary:
 			var paint := 0.0
 			if v < 0.05 or v > 0.95:
 				paint = 1.0
-			elif absf(v - 0.5) < 0.013 and u < 0.4:
+			elif absf(v - 0.5) < 0.014 and (u < 0.32 or (u > 0.5 and u < 0.82)):
 				paint = 1.0
 			if paint > 0.0:
 				var worn := float(wear[i]) / 255.0
-				var keep := clampf((worn - 0.38) * 3.5, 0.0, 1.0)
+				var keep := clampf((worn - 0.22) * 4.0, 0.0, 1.0)
 				keep *= clampf(1.0 - lane * 0.6, 0.0, 1.0)
 				# chipped speckles
 				if grain > 0.82:

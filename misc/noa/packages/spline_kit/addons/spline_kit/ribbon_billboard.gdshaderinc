@@ -49,3 +49,13 @@ void ribbon_vertex(inout vec3 vertex, inout vec3 normal, vec4 c0, vec4 c1, float
 		normal = -normalize(view);
 	}
 }
+
+
+// The vertex colour is what the developer typed as a Color (sRGB). Forward+ and Mobile do their maths in linear light and
+// encode at the end, so the colour has to be decoded first; Compatibility shows unshaded colours as they are.
+vec4 ribbon_vertex_color(vec4 c) {
+	if (CURRENT_RENDERER != RENDERER_COMPATIBILITY) {
+		c.rgb = mix(pow((c.rgb + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), c.rgb * (1.0 / 12.92), lessThan(c.rgb, vec3(0.04045)));
+	}
+	return c;
+}

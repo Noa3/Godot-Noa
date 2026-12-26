@@ -3,7 +3,7 @@ extends Node3D
 ## soft shoulders, a wooden fence with posts, street lamps, rocks along the river, trees, skid marks, a river with
 ## flowing water. Roads, fences and water are all made from Path3D curves by the kit's nodes.
 ## Everything (textures too) is built here in code. Run it with F5, or take a picture:
-##   godot --path . -- --shot=out.png --view=overview|road|fence|river|top [--wet]
+##   godot --path . -- --shot=out.png --view=overview|road|fence|river|paint|top [--wet]
 
 var _shot := ""
 var _view := "overview"
@@ -303,6 +303,7 @@ func _build_rocks() -> void:
 	rocks.scale_max = 1.5
 	rocks.align_to_curve = false
 	rocks.height_offset = 0.05
+	rocks.slope_sink = 0.9
 	rocks.ground_mode = SplineGround.Mode.METHOD
 	rocks.ground_node = _terrain.get_path()
 	rocks.seed = 17
@@ -333,6 +334,11 @@ func _place_camera() -> void:
 			cam.global_position = at3 + f3.basis.x * 6.5 + Vector3(0, 2.4, 0) - (-f3.basis.z) * 8.0
 			cam.global_position.y = _terrain.get_height_at(cam.global_position) + 2.0
 			cam.look_at(at3 + (-f3.basis.z) * 14.0 - f3.basis.x * 1.0)
+		"paint":
+			var f4 := road_curve.sample_baked_with_rotation(road_curve.get_baked_length() * 0.34 + 14.0, true, true)
+			var at4 := _road_path.global_transform * f4.origin
+			cam.global_position = at4 + Vector3(0, 9, 0)
+			cam.look_at(at4, -f4.basis.z)
 		"top":
 			cam.position = Vector3(0, 220, 0.1)
 			cam.look_at(Vector3(0, 0, 0))

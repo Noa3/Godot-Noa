@@ -505,4 +505,41 @@ TEST_CASE("[NetStateSchema] fields can be saved as data") {
 	CHECK(t->encode(state) == s->encode(state));
 }
 
+TEST_CASE("[NetStateSchema] exact world positions (needs the large world module)") {
+	if (!ClassDB::class_exists("WorldPosition")) {
+		return; // Not part of this build.
+	}
+	Ref<NetStateSchema> s;
+	s.instantiate();
+	s->add_world_position("where");
+	s->add_bool("flag");
+	Variant created = ClassDB::instantiate("WorldPosition");
+	Object *wp = created;
+	wp->set("space_id", 3);
+	wp->set("cell", Vector3i(-1500000, 7, 123456));
+	wp->set("offset", Vector3(12.25, -300.5, 400.125));
+	Array state;
+	state.push_back(created);
+	state.push_back(true);
+	const PackedByteArray bytes = s->encode(state);
+	// Cell and space are exact, the offset is exact to about 1 mm.
+	CHECK(bytes.size() < 20);
+	const Array back = s->decode(bytes);
+	REQUIRE(back.size() == 2);
+	Object *b = back[0];
+	REQUIRE(b != nullptr);
+	CHECK(int(b->get("space_id")) == 3);
+	CHECK(Vector3i(b->get("cell")) == Vector3i(-1500000, 7, 123456));
+	CHECK(Vector3(b->get("offset")).distance_to(Vector3(12.25, -300.5, 400.125)) < 0.005);
+	// A delta in which only the flag changed does not carry the position again.
+	Array next = state.duplicate();
+	next[1] = false;
+	const PackedByteArray delta = s->encode(next, s->quantize(state));
+	CHECK(delta.size() <= 2);
+	const Array applied = s->decode(delta, s->quantize(state));
+	REQUIRE(applied.size() == 2);
+	CHECK(bool(applied[1]) == false);
+	CHECK(Vector3i(Object::cast_to<Object>(applied[0])->get("cell")) == Vector3i(-1500000, 7, 123456));
+}
+
 } // namespace TestNetcode

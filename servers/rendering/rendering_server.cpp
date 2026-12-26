@@ -3744,15 +3744,15 @@ RSE::RaytracingMode RenderingServer::get_raytracing_mode() const {
 }
 
 bool RenderingServer::is_raytracing_available() const {
-#ifdef RAYTRACING_DISABLED
-	return false; // Built with raytracing=no.
+#if defined(RAYTRACING_DISABLED) || !defined(RD_ENABLED)
+	return false; // Built with raytracing=no, or without the RenderingDevice (web, no Vulkan or Metal).
 #else
 	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
 		return false;
 	}
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
-#endif // RAYTRACING_DISABLED
+#endif // RAYTRACING_DISABLED || !RD_ENABLED
 }
 
 RSE::RaytracingMode RenderingServer::get_effective_raytracing_mode() const {

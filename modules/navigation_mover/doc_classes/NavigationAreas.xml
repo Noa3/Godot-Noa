@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NavigationAreas" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Names and travel costs of navigation areas.
+	</brief_description>
+	<description>
+		An area is a kind of terrain (road, mud, water, ...) with a name and a travel cost, as known from other engines. An area is a navigation layer: area 1 is layer 1, up to area 32. The name is the layer name from the project settings ([code]layer_names/3d_navigation/layer_N[/code]), the cost is set in [code]navigation/areas/layer_N/cost[/code] (default [code]1.0[/code]). A [NavigationSurface3D] that sets its [member NavigationSurface3D.area] is put on that layer and gets that cost. A [NavigationMover3D] can use another cost for itself, see [method NavigationMover3D.set_area_cost]. All methods are static. Part of the optional [code]navigation_mover[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_area_cost" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="area" type="int" />
+			<description>
+				Returns the travel cost of the area [param area] (1 to 32) from the project settings.
+			</description>
+		</method>
+		<method name="get_area_name" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="area" type="int" />
+			<description>
+				Returns the name of the area [param area] (1 to 32), which is the name of the navigation layer with that number. Returns an empty string if the layer has no name.
+			</description>
+		</method>
+	</methods>
+</class>

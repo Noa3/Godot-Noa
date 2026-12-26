@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetLagCompensator" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Tests shots on the server against the world as the shooter saw it.
+	</brief_description>
+	<description>
+		A shot needs time to reach the server, and the shooter saw the other players where they were about 100 to 200 ms earlier. Without compensation, a shot that was exactly on target on the shooter's screen misses on the server because the target has moved on. [NetLagCompensator] remembers where every registered target and its hitboxes were during the last fraction of a second and tests the shot against the moment the shooter saw ("rewind").
+		The server stays in charge. It never goes back further than [member max_rewind], checks that the shot starts near the shooter's own character ([member max_origin_distance]), limits how often a player may shoot ([member min_shot_interval]) and decides about the hit; the client only says where it aimed and which moment it saw.
+		Setup: add a [NetClock] and a [NetLagCompensator] with the same name and path on the server and the clients. On the server, register what can be hit:
+		[codeblock]
+		lag.add_hitbox(player, "body", NetLagCompensator.SHAPE_CAPSULE, Vector3(0.4, 1.8, 0))
+		lag.add_hitbox(player, "head", NetLagCompensator.SHAPE_SPHERE, Vector3(0.15, 0, 0), Vector3(0, 0.75, 0))
+		[/codeblock]
+		On the shooter's computer call [method fire]. On the server connect [signal shot_resolved] and apply damage there:
+		[codeblock]
+		func _on_shot_resolved(peer_id, result):
+		    if result.valid and result.hit:
+		        result.target.take_damage(10 if result.hitbox == "head" else 5)
+		[/codeblock]
+		Hitboxes are simple shapes tested by calculation, so no physics world is needed, and it works for [Node2D] (the shapes live in the plane, a sphere is a circle) and [Node3D] targets. The shapes should be somewhat larger than what is drawn, as in most shooters, and move with the node. For tiny or huge worlds, give [method register_target] the name of a property that holds the target's [code]WorldPosition[/code] and shoot from a [code]WorldPosition[/code]: the distance between target and origin is then calculated exactly, so a shot over very long range has no rounding error.
+		The positions of the targets are noted once per tick before the game's physics code runs, so a tick is the state at the end of the previous tick. The rewind is exact to one tick.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_hitbox">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="name" type="StringName" />
+			<param index="2" name="shape" type="int" enum="NetLagCompensator.HitShape" />
+			<param index="3" name="size" type="Vector3" />
+			<param index="4" name="offset" type="Vector3" default="Vector3(0, 0, 0)" />
+			<description>
+				Adds a hitbox to a target (the node is registered if it is not yet). A target can have several, for example "body" and "head". [param size] is [code]x = radius[/code] for a sphere, [code]x = radius, y = total height[/code] (axis = local Y) for a capsule and the full extents for a box. [param offset] is in the space of the node. In 2D the plane is X/Y.
+			</description>
+		</method>
+		<method name="clear_hitboxes">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Removes all hitboxes of the target.
+			</description>
+		</method>
+		<method name="fire">
+			<return type="void" />
+			<param index="0" name="origin" type="Variant" />
+			<param index="1" name="direction" type="Variant" />
+			<param index="2" name="max_distance" type="float" default="1000.0" />
+			<description>
+				Reports a shot. Call it on the shooter's computer when the shot is fired. [param origin] is a [Vector2], a [Vector3] or a [code]WorldPosition[/code], [param direction] a [Vector2] or [Vector3]. In a large world (a [code]FloatingOrigin[/code] in the scene) a [Vector3] origin is the position in this computer's own coordinates; it is turned into an exact [code]WorldPosition[/code] before it is sent, so the server tests the shot at the right place however the origins of the computers differ ([signal shot_resolved] then has [code]origin[/code] and [code]position[/code] as [code]WorldPosition[/code]; show them with [code]FloatingOrigin.to_local()[/code]). On a client the shot goes to the server together with the tick the shooter saw ([method get_view_tick]). On the server or in single player it is tested at once. The result arrives in [signal shot_resolved] on the server.
+			</description>
+		</method>
+		<method name="get_statistics" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns counters: [code]shots[/code], [code]hits[/code], [code]rejected[/code] (refused by a rule) and [code]clamped[/code] (the shooter claimed a moment further back than [member max_rewind]).
+			</description>
+		</method>
+		<method name="get_view_tick" qualifiers="const">
+			<return type="int" />
+			<description>
+				The tick the shooter sees right now: the estimated server tick minus [member view_delay]. On the server, the current tick.
+			</description>
+		</method>
+		<method name="has_target" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Returns [code]true[/code] if the node is a registered target.
+			</description>
+		</method>
+		<method name="overlap_sphere" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="center" type="Variant" />
+			<param index="1" name="radius" type="float" />
+			<param index="2" name="tick" type="int" default="-1" />
+			<description>
+				Returns the targets whose hitboxes touch a sphere (for example an explosion) at the given tick (-1 = now) as an array of dictionaries with [code]target[/code] and [code]distance[/code]. Hitboxes are approximated by their bounding sphere.
+			</description>
+		</method>
+		<method name="raycast" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="origin" type="Variant" />
+			<param index="1" name="direction" type="Variant" />
+			<param index="2" name="max_distance" type="float" default="1000.0" />
+			<param index="3" name="tick" type="int" default="-1" />
+			<param index="4" name="ignore" type="Node" default="null" />
+			<description>
+				Tests a ray against the targets at the given tick (-1 = now). Returns a dictionary with [code]hit[/code] and, if something was hit, [code]target[/code], [code]hitbox[/code], [code]distance[/code], [code]position[/code] and [code]normal[/code] (same type as the origin). For a [code]WorldPosition[/code] origin, [code]position[/code] is a [code]WorldPosition[/code] too and [code]offset[/code] is the exact [Vector3] from the origin. Not meant to be called with an untrusted tick: use [method fire] for shots of players.
+			</description>
+		</method>
+		<method name="record_frame">
+			<return type="void" />
+			<param index="0" name="tick" type="int" />
+			<description>
+				Remembers where all targets are now, as the state of [param tick]. This happens by itself every tick of the [NetClock] on the server; only a game with its own tick loop, or a test, needs it.
+			</description>
+		</method>
+		<method name="register_target">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="world_position_property" type="String" default="&quot;&quot;" />
+			<param index="2" name="owner_peer" type="int" default="0" />
+			<description>
+				Makes a [Node2D] or [Node3D] a target. [param world_position_property] is the name of a property of the node that holds its [code]WorldPosition[/code], if it has one. A [Node3D] without such a property needs nothing in a large world: its exact position is the one a [NetPredictor] on it keeps, or else its [code]global_position[/code] seen from the zero point of this computer. [param owner_peer] is the player who controls this node (used to check where that player's shots start); [code]0[/code] uses the multiplayer authority of the node.
+			</description>
+		</method>
+		<method name="unregister_target">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Removes the target and its history.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], no history is kept and shots are ignored.
+		</member>
+		<member name="max_origin_distance" type="float" setter="set_max_origin_distance" getter="get_max_origin_distance" default="4.0">
+			A shot must start at most this far from the shooter's own character on the server (the eyes are above the feet, and the shooter is a little ahead of the server). [code]0[/code] turns the check off. It is skipped if the shooter has no registered target.
+		</member>
+		<member name="max_range" type="float" setter="set_max_range" getter="get_max_range" default="1000.0">
+			The longest shot the server accepts.
+		</member>
+		<member name="max_rewind" type="float" setter="set_max_rewind" getter="get_max_rewind" default="0.3">
+			How far back in time (seconds) a shot may be tested. A player with a worse connection than this shoots "at the present". The larger the value, the more a fast player can be hit after they thought they were safe behind a wall.
+		</member>
+		<member name="min_shot_interval" type="float" setter="set_min_shot_interval" getter="get_min_shot_interval" default="0.0">
+			The shortest time between two shots of one player. [code]0[/code] turns the check off; usually the weapon's fire rate goes here, slightly smaller.
+		</member>
+		<member name="view_delay" type="float" setter="set_view_delay" getter="get_view_delay" default="0.1">
+			How far behind the server the shooter sees the others. Use the [member NetInterpolator.interpolation_delay] of the targets.
+		</member>
+	</members>
+	<signals>
+		<signal name="shot_resolved">
+			<param index="0" name="peer_id" type="int" />
+			<param index="1" name="result" type="Dictionary" />
+			<description>
+				On the server, after a shot was checked. [param result] has [code]valid[/code] (false: a rule refused it, [code]reason[/code] says which: [code]too_fast[/code], [code]origin_too_far[/code], [code]bad_origin[/code], [code]bad_direction[/code]) and, if valid, [code]hit[/code] and the fields of [method raycast], [code]rewound_ticks[/code] (how far back it was tested), and [code]origin[/code], [code]direction[/code] and [code]max_distance[/code] as the server used them.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SHAPE_SPHERE" value="0" enum="HitShape">
+			A sphere ([code]size.x[/code] = radius).
+		</constant>
+		<constant name="SHAPE_CAPSULE" value="1" enum="HitShape">
+			A capsule along the local Y axis ([code]size.x[/code] = radius, [code]size.y[/code] = total height).
+		</constant>
+		<constant name="SHAPE_BOX" value="2" enum="HitShape">
+			A box ([code]size[/code] = full extents).
+		</constant>
+	</constants>
+</class>

@@ -9,6 +9,23 @@
 	<tutorials>
 		<link title="Using NavigationPathQueryObjects">$DOCS_URL/tutorials/navigation/navigation_using_navigationpathqueryobjects.html</link>
 	</tutorials>
+	<methods>
+		<method name="get_layer_travel_cost" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="layer_number" type="int" />
+			<description>
+				Returns the replacement travel cost for the navigation layer [param layer_number] (between 1 and 32), or a negative value if there is none.
+			</description>
+		</method>
+		<method name="set_layer_travel_cost">
+			<return type="void" />
+			<param index="0" name="layer_number" type="int" />
+			<param index="1" name="cost" type="float" />
+			<description>
+				Uses [param cost] as the travel cost of all regions on the navigation layer [param layer_number] (between 1 and 32) in this query, instead of their own [member NavigationRegion3D.travel_cost]. A negative [param cost] removes the replacement. If a region is on several layers with a replacement, the lowest layer wins.
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="excluded_regions" type="RID[]" setter="set_excluded_regions" getter="get_excluded_regions" default="[]">
 			The list of region [RID]s that will be excluded from the path query. Use [method NavigationRegion3D.get_rid] to get the [RID] associated with a [NavigationRegion3D] node.

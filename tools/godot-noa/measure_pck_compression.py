@@ -29,6 +29,7 @@ PACK_DIR_ENCRYPTED = 1
 PACK_REL_FILEBASE = 2
 PACK_FILE_ENCRYPTED = 1
 PACK_FILE_REMOVAL = 2
+PACK_FILE_COMPRESSED = 0x100  # Godot-Noa "Compress Files" (pack version 5).
 
 
 def find_header(data: bytes) -> int:
@@ -51,7 +52,7 @@ def read_pack(data: bytes):
     """Returns a list of (path, offset, size, flags) for every file in the pack."""
     start = find_header(data)
     version, _maj, _min, _patch, flags = struct.unpack_from("<IIIII", data, start + 4)
-    if version not in (2, 3, 4):
+    if version not in (2, 3, 4, 5):
         sys.exit(f"Pack format version {version} is not supported by this tool.")
     if flags & PACK_DIR_ENCRYPTED:
         sys.exit("The directory of this pack is encrypted; it cannot be read here.")
@@ -110,6 +111,8 @@ def main():
     by_type = defaultdict(lambda: {"files": 0, "raw": 0, "comp": {lv: 0 for lv in levels}, "ref_time": 0.0})
     total_raw = 0
     encrypted = 0
+    already = 0
+    already_size = 0
     encrypted_size = 0
     worth_raw = 0
     worth_comp = {lv: 0 for lv in levels}
@@ -121,6 +124,10 @@ def main():
         if flags & PACK_FILE_REMOVAL:
             continue
         total_raw += size
+        if flags & PACK_FILE_COMPRESSED:
+            already += 1
+            already_size += size
+            continue
         if flags & PACK_FILE_ENCRYPTED:
             encrypted += 1
             encrypted_size += size
@@ -155,6 +162,10 @@ def main():
     print(
         f"{args.pack.name}: {len(files)} files, {human(total_raw)} in the pack ({time.time() - start:.0f} s to measure)"
     )
+    if already:
+        print(
+            f"  {already} files ({human(already_size)} unpacked) are already stored compressed (Compress Files) and were not measured."
+        )
     if encrypted:
         print(
             f"  {encrypted} encrypted files ({human(encrypted_size)}) were not measured (encrypted data does not compress)."

@@ -39,6 +39,7 @@
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
 #include "servers/rendering/rendering_server_globals.h"
+#include "servers/rendering/sdf_proxy_registry.h"
 
 using namespace RendererRD;
 
@@ -1147,7 +1148,17 @@ GI::SDFGI::~SDFGI() {
 		RD::get_singleton()->free_rid(c.lightprobe_history_tex);
 		RD::get_singleton()->free_rid(c.lightprobe_average_tex);
 		RD::get_singleton()->free_rid(c.lights_buffer);
+#ifndef BBLIGHT_DISABLED
+		if (c.sdf_backup_tex.is_valid()) {
+			RD::get_singleton()->free_rid(c.sdf_backup_tex);
+		}
+#endif
 	}
+#ifndef BBLIGHT_DISABLED
+	if (bblight_proxy_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(bblight_proxy_buffer);
+	}
+#endif
 
 	RD::get_singleton()->free_rid(render_albedo);
 	RD::get_singleton()->free_rid(render_emission);
@@ -1533,6 +1544,203 @@ void GI::SDFGI::update_cascades() {
 
 	RD::get_singleton()->buffer_update(cascades_ubo, 0, sizeof(SDFGI::Cascade::UBO) * SDFGI::MAX_CASCADES, cascade_data);
 }
+
+#ifndef BBLIGHT_DISABLED
+void GI::SDFGI::bblight_restore_dynamic() {
+	for (Cascade &c : cascades) {
+		if (c.bblight_stamped) {
+			// Put the static field back before it is updated, so the stamped objects of the last frame do not stay in it.
+			RD::get_singleton()->texture_copy(c.sdf_backup_tex, c.sdf_tex, Vector3(), Vector3(), Vector3(cascade_size, cascade_size, cascade_size), 0, 0, 0, 0);
+			c.bblight_stamped = false;
+		}
+	}
+}
+
+void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
+	if (!bool(GLOBAL_GET("rendering/global_illumination/bblight/enabled")) || !bool(GLOBAL_GET("rendering/global_illumination/bblight/dynamic_objects"))) {
+		return;
+	}
+	SDFProxyRegistry *registry = SDFProxyRegistry::get_singleton();
+	if (registry == nullptr || registry->get_count() == 0) {
+		return;
+	}
+
+	// The quality level decides how many proxies and how many (fine) cascades are written: this is what the time budget controls.
+	const int quality = CLAMP(int(GLOBAL_GET("rendering/global_illumination/bblight/quality")), 0, 3);
+	static const uint32_t max_proxies_by_quality[4] = { 4, 8, 16, SDFProxyRegistry::MAX_PROXIES };
+	static const uint32_t max_cascades_by_quality[4] = { 2, 3, 4, SDFGI::MAX_CASCADES };
+	const uint32_t max_proxies = max_proxies_by_quality[quality];
+	const uint32_t max_cascades = MIN(max_cascades_by_quality[quality], (uint32_t)cascades.size());
+
+	LocalVector<SDFProxyRegistry::Proxy> all;
+	registry->get_proxies(all);
+
+	// Keep the nearest proxies to the camera.
+	LocalVector<SDFProxyRegistry::Proxy> proxies;
+	{
+		LocalVector<bool> taken;
+		taken.resize(all.size());
+		for (uint32_t i = 0; i < taken.size(); i++) {
+			taken[i] = false;
+		}
+		while (proxies.size() < max_proxies && proxies.size() < all.size()) {
+			int best = -1;
+			real_t best_distance = 0;
+			for (uint32_t i = 0; i < all.size(); i++) {
+				if (taken[i]) {
+					continue;
+				}
+				const real_t distance = p_camera.distance_squared_to(all[i].transform.origin);
+				if (best < 0 || distance < best_distance) {
+					best = int(i);
+					best_distance = distance;
+				}
+			}
+			taken[best] = true;
+			proxies.push_back(all[best]);
+		}
+	}
+	if (proxies.is_empty()) {
+		return;
+	}
+
+	const uint32_t slots = SDFProxyRegistry::MAX_PROXIES;
+	LocalVector<float> data; // Four vec4 per proxy, 'slots' proxies per cascade.
+	data.resize(max_cascades * slots * 16);
+	uint32_t counts[SDFGI::MAX_CASCADES] = {};
+
+	const int32_t half = int32_t(cascade_size >> 1);
+	for (uint32_t ci = 0; ci < max_cascades; ci++) {
+		const Cascade &c = cascades[ci];
+		const double cs = c.cell_size;
+		const double scale[3] = { cs, cs / y_mult, cs };
+		const double lo[3] = { (c.position.x - half) * scale[0], (c.position.y - half) * scale[1], (c.position.z - half) * scale[2] };
+		const double hi[3] = { lo[0] + cascade_size * scale[0], lo[1] + cascade_size * scale[1], lo[2] + cascade_size * scale[2] };
+
+		for (const SDFProxyRegistry::Proxy &proxy : proxies) {
+			// Bounding radius of the shape in meters.
+			double radius = proxy.size.length();
+			if (proxy.shape == SDFProxyRegistry::SHAPE_SPHERE) {
+				radius = proxy.size.x;
+			} else if (proxy.shape == SDFProxyRegistry::SHAPE_CAPSULE) {
+				radius = double(proxy.size.x) + double(proxy.size.y);
+			}
+			// Too small to show in this cascade, or too far away to matter for rays that start inside it.
+			if (radius < cs * 0.35) {
+				continue;
+			}
+			double outside = 0.0;
+			for (int a = 0; a < 3; a++) {
+				const double o = proxy.transform.origin[a];
+				const double d = MAX(MAX(lo[a] - o, o - hi[a]), 0.0);
+				outside += d * d;
+			}
+			if (Math::sqrt(outside) > radius + 32.0 * cs) {
+				continue;
+			}
+			if (counts[ci] >= slots) {
+				break;
+			}
+
+			// Voxel index + 0.5 -> local position of the proxy in meters: local = R^T * (scale * (index + position - half) - origin).
+			const Basis &b = proxy.transform.basis;
+			float *entry = data.ptr() + (ci * slots + counts[ci]) * 16;
+			for (int row = 0; row < 3; row++) {
+				double t = 0.0;
+				for (int col = 0; col < 3; col++) {
+					const double inv = b[col][row]; // Transposed basis is the inverse (orthonormal).
+					entry[row * 4 + col] = float(inv * scale[col]);
+					t += inv * (scale[col] * double(c.position[col] - half) - double(proxy.transform.origin[col]));
+				}
+				entry[row * 4 + 3] = float(t);
+			}
+			float *shape = entry + 12;
+			shape[0] = float(proxy.shape);
+			shape[1] = proxy.size.x;
+			shape[2] = proxy.size.y;
+			shape[3] = proxy.size.z; // Box: half extents. Sphere: radius in y. Capsule: radius in y, half length in z.
+			counts[ci]++;
+		}
+	}
+
+	bool any = false;
+	for (uint32_t ci = 0; ci < max_cascades; ci++) {
+		any = any || counts[ci] > 0;
+	}
+	if (!any) {
+		return;
+	}
+
+	if (bblight_proxy_buffer.is_null()) {
+		bblight_proxy_buffer = RD::get_singleton()->storage_buffer_create(SDFGI::MAX_CASCADES * slots * 16 * sizeof(float));
+		RD::get_singleton()->set_resource_name(bblight_proxy_buffer, "BBLight SDF Proxies");
+	}
+	RD::get_singleton()->buffer_update(bblight_proxy_buffer, 0, data.size() * sizeof(float), data.ptr());
+
+	// Back up the static field of every cascade that gets stamped.
+	for (uint32_t ci = 0; ci < max_cascades; ci++) {
+		if (counts[ci] == 0) {
+			continue;
+		}
+		Cascade &c = cascades[ci];
+		if (c.sdf_backup_tex.is_null()) {
+			RD::TextureFormat tf;
+			tf.format = RD::DATA_FORMAT_R8_UNORM;
+			tf.width = cascade_size;
+			tf.height = cascade_size;
+			tf.depth = cascade_size;
+			tf.texture_type = RD::TEXTURE_TYPE_3D;
+			tf.usage_bits = RD::TEXTURE_USAGE_CAN_COPY_TO_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+			c.sdf_backup_tex = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			RD::get_singleton()->set_resource_name(c.sdf_backup_tex, "BBLight SDF Backup Texture");
+		}
+		RD::get_singleton()->texture_copy(c.sdf_tex, c.sdf_backup_tex, Vector3(), Vector3(), Vector3(cascade_size, cascade_size, cascade_size), 0, 0, 0, 0);
+	}
+
+	RD::get_singleton()->draw_command_begin_label("BBLight Stamp Dynamic Objects");
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, gi->sdfgi_shader.bblight_stamp_pipeline.get_rid());
+
+	for (uint32_t ci = 0; ci < max_cascades; ci++) {
+		if (counts[ci] == 0) {
+			continue;
+		}
+		Cascade &c = cascades[ci];
+		if (c.bblight_stamp_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(c.bblight_stamp_uniform_set)) {
+			Vector<RD::Uniform> uniforms;
+			{
+				RD::Uniform u;
+				u.binding = 0;
+				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+				u.append_id(c.sdf_tex);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 1;
+				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+				u.append_id(bblight_proxy_buffer);
+				uniforms.push_back(u);
+			}
+			c.bblight_stamp_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, gi->sdfgi_shader.bblight_stamp_shader_version, 0);
+		}
+
+		SDFGIShader::BBLightStampPushConstant push_constant;
+		push_constant.first_proxy = ci * slots;
+		push_constant.proxy_count = counts[ci];
+		push_constant.grid_size = cascade_size;
+		push_constant.meters_to_cells = MIN(1.0f, y_mult) / c.cell_size;
+
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, c.bblight_stamp_uniform_set, 0);
+		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::BBLightStampPushConstant));
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, cascade_size, cascade_size, cascade_size);
+		c.bblight_stamped = true;
+	}
+
+	RD::get_singleton()->compute_list_end();
+	RD::get_singleton()->draw_command_end_label();
+}
+#endif
 
 void GI::SDFGI::debug_draw(uint32_t p_view_count, const Projection *p_projections, const Transform3D &p_transform, int p_width, int p_height, RID p_render_target, RID p_texture, const Vector<RID> &p_texture_views) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
@@ -3531,6 +3739,12 @@ GI::~GI() {
 	}
 
 	sdfgi_shader.debug_pipeline.free();
+#ifndef BBLIGHT_DISABLED
+	sdfgi_shader.bblight_stamp_pipeline.free();
+	if (sdfgi_shader.bblight_stamp_shader.is_valid()) {
+		sdfgi_shader.bblight_stamp.version_free(sdfgi_shader.bblight_stamp_shader);
+	}
+#endif
 
 	for (int i = 0; i < SDFGIShader::DIRECT_LIGHT_MODE_MAX; i++) {
 		sdfgi_shader.direct_light_pipeline[i].free();
@@ -3783,6 +3997,16 @@ void GI::init(SkyRD *p_sky) {
 		sdfgi_shader.debug_shader_version = sdfgi_shader.debug.version_get_shader(sdfgi_shader.debug_shader, 0);
 		sdfgi_shader.debug_pipeline.create_compute_pipeline(sdfgi_shader.debug_shader_version);
 	}
+#ifndef BBLIGHT_DISABLED
+	{
+		Vector<String> stamp_modes;
+		stamp_modes.push_back("");
+		sdfgi_shader.bblight_stamp.initialize(stamp_modes);
+		sdfgi_shader.bblight_stamp_shader = sdfgi_shader.bblight_stamp.version_create();
+		sdfgi_shader.bblight_stamp_shader_version = sdfgi_shader.bblight_stamp.version_get_shader(sdfgi_shader.bblight_stamp_shader, 0);
+		sdfgi_shader.bblight_stamp_pipeline.create_compute_pipeline(sdfgi_shader.bblight_stamp_shader_version);
+	}
+#endif
 	{
 		String defines = "\n#define OCT_SIZE " + itos(SDFGI::LIGHTPROBE_OCT_SIZE) + "\n";
 

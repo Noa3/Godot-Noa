@@ -2134,9 +2134,15 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		if (rb->has_custom_data(RB_SCOPE_SDFGI)) {
 			Ref<RendererRD::GI::SDFGI> sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
 			if (sdfgi.is_valid()) {
+#ifndef BBLIGHT_DISABLED
+				sdfgi->bblight_restore_dynamic(); // Take last frame's moving objects out of the static field first.
+#endif
 				sdfgi->update_cascades();
 				sdfgi->pre_process_gi(p_render_data->scene_data->cam_transform, p_render_data);
 				sdfgi->update_light();
+#ifndef BBLIGHT_DISABLED
+				sdfgi->bblight_stamp_dynamic(p_render_data->scene_data->cam_transform.origin); // Moving objects block probe rays and the visibility test.
+#endif
 			}
 		}
 

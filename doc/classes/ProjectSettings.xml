@@ -3104,6 +3104,9 @@
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.
 		</member>
+		<member name="rendering/global_illumination/bblight/dynamic_objects" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/enabled] is [code]true[/code]), moving objects block indirect light. The shapes of all [code]SDFShadowProxy3D[/code] nodes are written into the SDFGI distance field every frame, so the probe rays and the BBLight visibility test see them. The objects do not reflect light back. The number of shapes and cascades that are used follows [member rendering/global_illumination/bblight/quality]: 4 shapes and 2 cascades on [code]Low[/code], up to 32 shapes and all cascades on [code]Ultra[/code]. Costs nothing when no [code]SDFShadowProxy3D[/code] is in the scene.
+		</member>
 		<member name="rendering/global_illumination/bblight/enabled" type="bool" setter="" getter="" default="false">
 			[b]Godot-Noa only.[/b] If [code]true[/code], BBLight extensions to SDFGI are active. At the moment this is the probe visibility test: before a probe adds light to a surface point, a short ray is traced through the signed distance field from the point to the probe. Probes that have a wall, floor or ceiling in between are faded out. This greatly reduces light leaking into closed rooms, at the cost of extra GPU time in the global illumination pass (see [member rendering/global_illumination/bblight/quality]).
 			Only has an effect when SDFGI is enabled in the [Environment] and the Forward+ renderer is used. Existing projects look the same as before while this is [code]false[/code].

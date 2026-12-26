@@ -36,6 +36,7 @@
 #include "servers/rendering/renderer_compositor.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
+#include "servers/rendering/renderer_rd/shaders/environment/bblight_stamp.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/gi.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/sdfgi_debug.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/sdfgi_debug_probes.glsl.gen.h"
@@ -309,6 +310,21 @@ private:
 			float cam_basis[3][3];
 			float cam_origin[3];
 		};
+
+#ifndef BBLIGHT_DISABLED
+		// BBLight: writes moving objects (SDF proxies) into the distance field.
+		BblightStampShaderRD bblight_stamp;
+		RID bblight_stamp_shader;
+		RID bblight_stamp_shader_version;
+		PipelineDeferredRD bblight_stamp_pipeline;
+
+		struct BBLightStampPushConstant {
+			uint32_t first_proxy;
+			uint32_t proxy_count;
+			uint32_t grid_size;
+			float meters_to_cells;
+		};
+#endif
 
 		SdfgiDebugShaderRD debug;
 		RID debug_shader;
@@ -616,6 +632,13 @@ public:
 			RID integrate_uniform_set;
 			RID lights_buffer;
 
+#ifndef BBLIGHT_DISABLED
+			// BBLight dynamic objects: copy of the static distance field, and the pass that writes the proxies into it.
+			RID sdf_backup_tex;
+			RID bblight_stamp_uniform_set;
+			bool bblight_stamped = false;
+#endif
+
 			float baked_exposure_normalization = 1.0;
 
 			bool all_dynamic_lights_dirty = true;
@@ -694,6 +717,13 @@ public:
 		void update_light();
 		void update_probes(RID p_env, RendererRD::SkyRD::Sky *p_sky);
 		void store_probes();
+#ifndef BBLIGHT_DISABLED
+		// BBLight: moving objects in the distance field. Call restore before the static field is updated, stamp after the
+		// static lights were updated. Both do nothing when no proxy was written.
+		void bblight_restore_dynamic();
+		void bblight_stamp_dynamic(const Vector3 &p_camera);
+		RID bblight_proxy_buffer;
+#endif
 		int get_pending_region_data(int p_region, Vector3i &r_local_offset, Vector3i &r_local_size, AABB &r_bounds) const;
 		void update_cascades();
 

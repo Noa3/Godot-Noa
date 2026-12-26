@@ -56,7 +56,8 @@ Daraus ergeben sich die Lücken, die BBLight schließen soll:
 |---|---|---|---|
 | 1 | **Sondensichtbarkeit**: weniger Lecks | klein | **dieser PR** |
 | 2 | **Zeitbudget**: eine Leiter mit 5 GI-Stufen und ein Regler, der anhand der gemessenen GPU-Zeit eine Stufe wählt; eingebunden in die Qualitätsstufen Low bis Ultra (`RenderQuality`) | klein bis mittel | **eigener PR, auf PR 151 gestapelt** |
-| 3 | **Bewegte Objekte**: Mesh-Distanzfelder (Rang 8 in BILDQUALITAET.md) für wenige große bewegliche Objekte, einfach beleuchtet | groß | Noa entscheidet, ob |
+| 3a | **Bewegte Objekte, Verdeckung**: die Formen aus `SDFShadowProxy3D` (PR 270) werden jeden Frame ins Distanzfeld geschrieben | klein | **eigener PR, auf PR 154 gestapelt, enthält PR 270** |
+| 3b | **Bewegte Objekte, Mesh-Distanzfelder** (Rang 8 in BILDQUALITAET.md) für kleine und bewegliche Objekte mit eigener Form | groß | nach 3a, Noa hat zugestimmt |
 | 4 | **Detail-Pass**: kurze Strahlen im Distanzfeld je Pixel bei halber oder Viertel-Auflösung, zeitlich gemittelt, über die vorhandene SSIL-Entrauschung | mittel bis groß | später |
 | 5 | **RT-Backend**: Sondenstrahlen per Ray Query auf RT-Karten, SDF auf allen anderen | mittel | nach der Pfadverfolgung |
 
@@ -162,6 +163,56 @@ SDFGI selbst anschaltet.
   Projektwerte wieder her; Level 0 mit Budget lässt die BBLight-Einstellungen des Projekts in Ruhe.
 - Nicht getestet: echte GPU-Zeiten und ob die Stufenwerte auf RTX 5090, 3080 und iGPU sinnvolle Abstände
   haben (Bildzeit je Stufe messen und die Tabelle anpassen), VR, Wechsel der Szene mit anderem `Environment`.
+
+## Stufe 3a: bewegte Objekte verdecken Licht
+
+SDFGI kennt nur statische Geometrie. Ein Auto, das in einer Tür steht, ändert am indirekten Licht nichts.
+Stufe 3a schreibt die einfachen Formen der Knoten `SDFShadowProxy3D` (Kasten, Kugel, Kapsel, PR 270) jeden Frame
+in das Distanzfeld jeder Kaskade. Alles, was das Feld liest, sieht sie dadurch ohne eigenen Code: die Sondenstrahlen
+(`sdfgi_integrate.glsl`), der BBLight-Sichtbarkeitstest (`gi.glsl`) und die Fernschatten aus PR 61.
+
+**Ablauf je Frame** (`GI::SDFGI::bblight_restore_dynamic` und `bblight_stamp_dynamic`):
+1. Das statische Feld der Kaskaden, die letzten Frame beschrieben wurden, wird aus einer Sicherungskopie zurückgespielt.
+2. Das normale SDFGI läuft wie bisher (Kaskaden verschieben, Feld neu berechnen, Licht aktualisieren). Es sieht nie ein Objekt.
+3. Für jede Kaskade mit mindestens einem Objekt in Reichweite: Kopie des statischen Felds sichern, dann ein Compute-Pass
+   (`bblight_stamp.glsl`), der je Voxel den Abstand zu den Formen berechnet und `min(alt, neu)` schreibt.
+   Voxel, deren Mitte weniger als eine halbe Zelle von der Fläche entfernt ist, zählen als fest, damit auch Objekte
+   unter einer Zelle Größe Strahlen aufhalten.
+
+**Was es kann und was nicht.**
+- Bewegte Objekte verdecken Licht: Sonden hinter ihnen sehen weniger Himmel und weniger helle Flächen, Sonden in ihnen
+  fallen im Sichtbarkeitstest weg. Der Raum hinter einem Kasten in der Tür wird dunkler, wenn er davor steht, und hell,
+  wenn er weg ist.
+- Sie werfen **kein Licht zurück** (kein Abprall von einem roten Auto) und bekommen im Feld kein Licht: für Strahlen sind sie
+  schwarz. Das kommt mit 3b. Direktes Licht und Schatten kommen weiter von den Shadow Maps.
+- Die Sonden mitteln über `frames_to_converge` Frames (5 bis 30), die Wirkung folgt dem Objekt also mit diesem Nachlauf.
+- Die Form ist nur so genau wie die Proxies (Kasten, Kugel, Kapsel), nicht das Mesh.
+- Objekte kleiner als etwa eine drittel Zelle der Kaskade (8 bis 16 m Zellen in den äußeren Kaskaden) werden dort übersprungen.
+
+**Einstellung.** `rendering/global_illumination/bblight/dynamic_objects` (Standard aus, braucht `bblight/enabled`). Aus heißt: kein
+Pass, keine Kopie, keine zusätzliche Textur. Mit `scons bblight=no` ist der Code gar nicht im Build.
+
+**Zeitbudget.** Die BBLight-Qualität (die Leiter aus Stufe 2 setzt sie je Stufe) begrenzt den Aufwand:
+
+| BBLight-Qualität | Proxies (nächste zur Kamera) | Kaskaden (feinste zuerst) |
+|---|---|---|
+| Niedrig (Stufe 0 und 1) | 4 | 2 |
+| Mittel (Stufe 2) | 8 | 3 |
+| Hoch (Stufe 3) | 16 | 4 |
+| Ultra (Stufe 4) | 32 | alle |
+
+Dazu kommen Proxies, die zu klein oder zu weit weg für eine Kaskade sind, und die gar nicht bearbeitet werden. Ohne Proxy in der Szene
+kostet Stufe 3a nichts. Mit Objekten ist der Preis ein Lesen und Schreiben des Felds (2 MB je Kaskade) plus die Kopie.
+Echte GPU-Zeit: nicht gemessen, nur auf Software-Vulkan (dort etwa +45 ms bei 3 Kaskaden und einem Kasten, das sagt
+über echte Karten wenig).
+
+**Test.** `tests/bblight` mit `--door --cam=door --bb=1 --dyn=1|2 --sweep=4`: ein Kasten (GI-Modus aus, mit Proxy) fährt durch
+die Tür. `--dyn=2` ist derselbe Kasten ohne Stempeln. Bild: `bblight-bewegte-objekte-vergleich.png`. Mittlere Helligkeit,
+Blick von innen: ohne Objekt 0,0494, Kasten in der Tür und Stempeln aus 0,0494 (identisch), Stempeln an **0,0227**.
+Der Bau mit `bblight=no` übersetzt und liefert das alte Bild.
+
+**Nicht getestet:** echte GPU und Bildzeit, `y_scale` 50 % und 100 % (getestet nur mit dem Standard 75 %), gedrehte Kästen und
+Kapseln, mehr als eine Kamera, VR, Zusammenspiel mit Gelände, Atmosphäre und Wetter (die liefern keine Proxies).
 
 ## Test (Stand 2026-12-26)
 

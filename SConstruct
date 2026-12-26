@@ -209,6 +209,7 @@ opts.Add(BoolVariable("d3d12", "Enable the Direct3D 12 rendering driver on suppo
 opts.Add(BoolVariable("metal", "Enable the Metal rendering driver on supported platforms (Apple arm64 only)", False))
 opts.Add(BoolVariable("use_volk", "Use the volk library to load the Vulkan loader dynamically", True))
 opts.Add(BoolVariable("raytracing", "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary", True))
+opts.Add(BoolVariable("fsr3", "Build the AMD FSR 3.1 temporal upscaler (Forward+). Disable to leave it out", True))
 opts.Add(BoolVariable("use_streamline", "Enable Streamline support", True))
 opts.Add(BoolVariable("use_aftermath", "Enable NVIDIA Nsight Aftermath GPU crash dump support", False))
 opts.Add(BoolVariable("accesskit", "Enable the AccessKit driver for screen reader support", True))
@@ -728,6 +729,9 @@ if env["build_profile"] != "":
 # Must come after the build profile is applied, which can turn raytracing off.
 if not env["raytracing"]:
     env.Append(CPPDEFINES=["RAYTRACING_DISABLED"])
+
+if not env["fsr3"]:
+    env.Append(CPPDEFINES=["FSR3_DISABLED"])
 
 # 'dev_mode' and 'production' are aliases to set default options if they haven't been
 # set manually by the user.

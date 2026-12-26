@@ -65,6 +65,15 @@ private:
 	HashMap<int64_t, Node3D *> instance_roots;
 	LocalVector<UnitySceneConverter *> owned_converters;
 	HashSet<int64_t> instances_in_progress;
+	struct PendingLink {
+		Node3D *link = nullptr;
+		int64_t start_transform = 0;
+		int64_t end_transform = 0;
+	};
+	LocalVector<PendingLink> pending_links;
+	static Transform3D _global_transform(const Node3D *p_node);
+	void _add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name);
+	void _resolve_pending_links();
 	HashMap<String, Ref<Material>> material_cache;
 	bool camera_made_current = false;
 

@@ -352,6 +352,8 @@ class GDScriptInstance : public ScriptInstance {
 	Ref<GDScript> script;
 	TightLocalVector<Variant> members;
 
+	void _notify_chain(GDScript *p_script, const Variant **p_args, bool p_reversed);
+
 	SelfList<GDScriptFunctionState>::List pending_func_states;
 
 	// Replacing `SelfList` with a better implementation could save 16bytes from the self and list pointer.

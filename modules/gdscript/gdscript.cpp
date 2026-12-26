@@ -1975,6 +1975,30 @@ Variant GDScriptInstance::callp(const StringName &p_method, const Variant **p_ar
 	return Variant();
 }
 
+// Calls `_notification` of a script and of the scripts it extends. The base scripts come first, or last
+// when reversed. This runs for every notification of every node with a script (each frame several times),
+// so it walks the chain directly instead of first collecting it in a heap allocated list.
+void GDScriptInstance::_notify_chain(GDScript *p_script, const Variant **p_args, bool p_reversed) {
+	if (!p_reversed && p_script->base.is_valid()) {
+		_notify_chain(p_script->base.ptr(), p_args, p_reversed);
+	}
+
+	if (likely(p_script->valid)) {
+		HashMap<StringName, GDScriptFunction *>::Iterator E = p_script->member_functions.find(GDScriptLanguage::get_singleton()->strings._notification);
+		if (E) {
+			Callable::CallError err;
+			E->value->call(this, p_args, 1, err);
+			if (err.error != Callable::CallError::CALL_OK) {
+				//print error about notification call
+			}
+		}
+	}
+
+	if (p_reversed && p_script->base.is_valid()) {
+		_notify_chain(p_script->base.ptr(), p_args, p_reversed);
+	}
+}
+
 void GDScriptInstance::notification(int p_notification, bool p_reversed) {
 	if (unlikely(!script->valid)) {
 		return;
@@ -1983,31 +2007,7 @@ void GDScriptInstance::notification(int p_notification, bool p_reversed) {
 	//notification is not virtual, it gets called at ALL levels just like in C.
 	Variant value = p_notification;
 	const Variant *args[1] = { &value };
-	const StringName &notification_str = GDScriptLanguage::get_singleton()->strings._notification;
-
-	LocalVector<GDScript *> script_stack;
-	uint32_t script_count = 0;
-	for (GDScript *sptr = script.ptr(); sptr; sptr = sptr->base.ptr(), ++script_count) {
-		script_stack.push_back(sptr);
-	}
-
-	const int start = p_reversed ? 0 : script_count - 1;
-	const int end = p_reversed ? script_count : -1;
-	const int step = p_reversed ? 1 : -1;
-
-	for (int idx = start; idx != end; idx += step) {
-		GDScript *sc = script_stack[idx];
-		if (likely(sc->valid)) {
-			HashMap<StringName, GDScriptFunction *>::Iterator E = sc->member_functions.find(notification_str);
-			if (E) {
-				Callable::CallError err;
-				E->value->call(this, args, 1, err);
-				if (err.error != Callable::CallError::CALL_OK) {
-					//print error about notification call
-				}
-			}
-		}
-	}
+	_notify_chain(script.ptr(), args, p_reversed);
 }
 
 String GDScriptInstance::to_string(bool *r_valid) {

@@ -72,6 +72,9 @@ func _selftest() -> void:
 	for c in ["GraphInspector", "GraphSearchPopup", "GraphBlackboard", "GraphFloatingPanel"]:
 		shared.push_back("%s=%s" % [c, ClassDB.class_exists(c)])
 	print("NOA_TEXTURES shared graph classes: ", ", ".join(shared))
+	if parts[0] == "undo":
+		await _selftest_undo(parts[1])
+		return
 	if parts[0] == "edit":
 		await _selftest_edit(parts[1])
 		return
@@ -146,6 +149,16 @@ func _selftest_edit(screenshot : String) -> void:
 	await _graph_editor.wait_for_previews()
 	if _graph_editor._nodes.size() != 4:
 		failures.push_back("reopened graph has %d nodes, expected 4" % _graph_editor._nodes.size())
+	# parameters in the editor's Inspector dock: only there, not in this window
+	_graph_editor._set_params_place(true, false)
+	_graph_editor.select_node(noise)
+	if EditorInterface.get_inspector().get_edited_object() != _graph_editor._proxy:
+		failures.push_back("the Inspector dock does not show the parameters of the selected node")
+	if _graph_editor._inspector_panel != null and _graph_editor._inspector_panel.visible:
+		failures.push_back("the floating inspector is still visible when the dock is chosen")
+	_graph_editor._set_params_place(false, false)
+	if _graph_editor._inspector_panel != null and not _graph_editor._inspector_panel.visible:
+		failures.push_back("the floating inspector did not come back")
 	# the node search: "blur" must find blur nodes (works with the shared popup and the fallback)
 	var popup : Node = _graph_editor._popup
 	popup.set_search_text("blur")
@@ -158,4 +171,63 @@ func _selftest_edit(screenshot : String) -> void:
 		await get_tree().process_frame
 	get_tree().root.get_texture().get_image().save_png(screenshot)
 	print("SELFTEST edit: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
+	get_tree().quit()
+
+## Changes a graph through the editor, then undoes and redoes everything and compares the graph at every step.
+## NOA_TEXTURES_SELFTEST="undo|<screenshot.png>"
+func _selftest_undo(screenshot : String) -> void:
+	var e : TextureGraphEditor = _graph_editor
+	var failures : PackedStringArray = PackedStringArray()
+	await e.new_graph()
+	var states : Array = [ e._snapshot() ]
+	var labels : PackedStringArray = PackedStringArray(["new graph"])
+	var noise : String = await e.add_node_of_type("perlin", Vector2(0, 0))
+	states.push_back(e._snapshot()); labels.push_back("add perlin")
+	var colorize : String = await e.add_node_of_type("colorize", Vector2(260, 0))
+	states.push_back(e._snapshot()); labels.push_back("add colorize")
+	e.connect_nodes(noise, 0, colorize, 0)
+	states.push_back(e._snapshot()); labels.push_back("connect noise > colorize")
+	e.connect_nodes(colorize, 0, "Material", 0)
+	states.push_back(e._snapshot()); labels.push_back("connect colorize > Material")
+	var proxy : TextureGraphNodeProxy = e.select_node(noise)
+	proxy.set("scale_x", 5)
+	proxy.set("scale_x", 7)
+	proxy.set("scale_x", 9)   # three edits of one slider: one step
+	states.push_back(e._snapshot()); labels.push_back("scale_x 9")
+	e._nodes[noise].position_offset = Vector2(40, 60)
+	e._on_end_node_move()
+	states.push_back(e._snapshot()); labels.push_back("move noise")
+	e._delete_nodes_request([StringName(colorize)] as Array[StringName])
+	states.push_back(e._snapshot()); labels.push_back("delete colorize")
+	# undo everything, one step at a time
+	for i in range(states.size() - 1, 0, -1):
+		e.undo()
+		await e.wait_for_restore()
+		if e._snapshot() != states[i - 1]:
+			failures.push_back("undo of '%s' did not give the state before it" % labels[i])
+	# redo everything
+	for i in range(1, states.size()):
+		e.redo()
+		await e.wait_for_restore()
+		if e._snapshot() != states[i]:
+			failures.push_back("redo of '%s' did not give the state after it" % labels[i])
+	# the keyboard handler (the engine delivers the keys; xvfb cannot inject them reliably)
+	var key : InputEventKey = InputEventKey.new()
+	key.keycode = KEY_Z
+	key.ctrl_pressed = true
+	key.pressed = true
+	var used : bool = e._handle_undo_key(key)
+	await e.wait_for_restore()
+	if not used or e._snapshot() != states[states.size() - 2]:
+		failures.push_back("Ctrl+Z did not undo")
+	key.keycode = KEY_Y
+	e._handle_undo_key(key)
+	await e.wait_for_restore()
+	if e._snapshot() != states[states.size() - 1]:
+		failures.push_back("Ctrl+Y did not redo")
+	await e.wait_for_previews()
+	for i in 20:
+		await get_tree().process_frame
+	get_tree().root.get_texture().get_image().save_png(screenshot)
+	print("SELFTEST undo: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
 	get_tree().quit()

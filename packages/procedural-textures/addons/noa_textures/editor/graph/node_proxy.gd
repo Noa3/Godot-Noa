@@ -6,6 +6,9 @@ extends RefCounted
 ## Reading and writing go straight to the generator; `edited` tells the graph editor to redraw previews.
 
 signal edited
+## A parameter got a new value: both values are in the serialized form (see MMType.serialize_value),
+## so the editor can put the change on its undo stack and give it back later.
+signal value_changed(parameter : String, old_value : Variant, new_value : Variant)
 
 var generator : MMGenBase
 var _defs : Array = []
@@ -18,6 +21,19 @@ func _init(gen : MMGenBase = null) -> void:
 	if gen != null:
 		_defs = gen.get_parameter_defs()
 
+
+## Sets a parameter on the generator and reports the change.
+func _apply(parameter : String, value : Variant) -> void:
+	var old_value : Variant = MMType.serialize_value(generator.get_parameter(parameter))
+	generator.set_parameter(parameter, value)
+	var new_value : Variant = MMType.serialize_value(generator.get_parameter(parameter))
+	if typeof(old_value) != typeof(new_value) or old_value != new_value:
+		value_changed.emit(parameter, old_value, new_value)
+
+## Forget the cached Gradient/Curve objects (after the parameters were changed from outside, for example by undo).
+func reload() -> void:
+	_gradients.clear()
+	_curves.clear()
 
 func get_node_title() -> String:
 	return generator.get_type_name() if generator != null else ""
@@ -135,11 +151,11 @@ func _set(property : StringName, value : Variant) -> bool:
 		return false
 	match d.type:
 		"float", "size", "enum":
-			generator.set_parameter(name, float(value))
+			_apply(name, float(value))
 		"boolean":
-			generator.set_parameter(name, 1.0 if value else 0.0)
+			_apply(name, 1.0 if value else 0.0)
 		"color", "string", "image_path":
-			generator.set_parameter(name, value)
+			_apply(name, value)
 		"gradient":
 			if value is Gradient:
 				_gradients[name] = value
@@ -187,7 +203,7 @@ func _gradient_changed(name : String) -> void:
 		Gradient.GRADIENT_INTERPOLATE_CONSTANT: m.interpolation = MMGradient.Interpolation.CONSTANT
 		Gradient.GRADIENT_INTERPOLATE_CUBIC: m.interpolation = MMGradient.Interpolation.SMOOTHSTEP
 		_: m.interpolation = MMGradient.Interpolation.LINEAR
-	generator.set_parameter(name, m)
+	_apply(name, m)
 	edited.emit()
 
 # Material Maker's curve points carry x, y and the slopes ls and rs; Godot's carry the same slopes.
@@ -203,5 +219,5 @@ func _curve_changed(name : String) -> void:
 	for i in c.point_count:
 		var pos : Vector2 = c.get_point_position(i)
 		m.add_point(pos.x, pos.y, c.get_point_left_tangent(i), c.get_point_right_tangent(i))
-	generator.set_parameter(name, m)
+	_apply(name, m)
 	edited.emit()

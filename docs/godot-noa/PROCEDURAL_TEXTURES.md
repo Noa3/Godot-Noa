@@ -180,9 +180,17 @@ benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
   prüft die Suche und macht ein Bild. `NOA_TEXTURES_SELFTEST="<rezept.ptex>|<bild.png>"` öffnet ein Rezept.
   Getestet mit Godot 4.8 (Standard) und mit einem Fork-Build aus PR 250 unter lavapipe; nicht mit der Maus bedient,
   nicht auf einer echten Grafikkarte.
-- **Noch nicht da**: eigene Eingänge/Parameter des Graphen anlegen (Blackboard mit „+“), Gruppen und Notizen, Rückgängig/
-  Wiederholen, Mehrfachauswahl kopieren/einfügen, Vorschau großer Bilder im Panel. Rückgängig geht bis dahin nur durch
-  Neuladen der Datei.
+- **Rückgängig/Wiederholen** für jede Änderung (Knoten anlegen und löschen, Drähte, Verschieben, Anordnen, jeder Parameter):
+  Knöpfe „Undo“/„Redo“, Strg+Z, Strg+Y oder Strg+Umschalt+Z über dem Editor, und die Schritte stehen im History-Dock des
+  Editors (Undo-Manager des Editors, globale Historie). Änderungen an der Struktur speichern den ganzen Graphen davor und
+  danach (ein Graph hat wenige Kilobyte), darum ist Rückgängig genau; Verschieben und Parameter sind kleine Schritte,
+  ein Regler ziehen ist ein Schritt. Schritte einer anderen geöffneten Datei werden ignoriert.
+- **Parameter an einem Ort**: In der Werkzeugleiste „Parameters“ wählt, ob die Parameter des gewählten Knotens im Fenster
+  des Editors (schwebendes Panel oder Seitenleiste) oder im Inspector-Dock des Editors stehen; es ist immer nur einer
+  davon sichtbar. Die Wahl wird im Projekt gemerkt. Die Zoom-Knöpfe sind in der Werkzeugleiste (die von GraphEdit
+  verdeckten den ersten Knoten).
+- **Noch nicht da**: eigene Eingänge/Parameter des Graphen anlegen (Blackboard mit „+“), Gruppen und Notizen,
+  Mehrfachauswahl kopieren/einfügen, große Vorschau (Kugel, Würfel, Fläche).
 
 ## Beenden und volle Grafikkarte
 
@@ -217,7 +225,7 @@ benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
   rendern nur mit verbundenen Eingängen, 7 haben keine Bildausgabe (Material-Knoten). `bricks_nontileable`,
   `mesh_3d` und `brush_triplanar` sind entfernt (ihre Voraussetzungen fehlen im Paket).
 - Graphen mit Text-, SDF-, Mesh-Map-, Webcam- oder Pinsel-Knoten laden nicht (nicht übernommen).
-- **Noch nicht da**: Rückgängig/Wiederholen und eigene Parameter im Graph-Editor (siehe dort); Graphen lassen sich auch in
+- **Noch nicht da**: eigene Parameter, Gruppen und Notizen im Graph-Editor (siehe dort); Graphen lassen sich auch in
   Material Maker bauen und als `.ptex` ins Projekt legen. Die Inspector-Knöpfe „Preview“ und „Bake to files“ gibt es auch. GPU-Kompression beim Erzeugen (`Image.compress` rechnet auf der
   CPU und ist langsam, darum nicht Standard). Übersetzen eines Rezepts in fertige Shader (kleinster Export).
   Mehrere Rezepte in einem Durchgang (Atlas). `.ptex` über den Import-Dialog als eigene Ressource.

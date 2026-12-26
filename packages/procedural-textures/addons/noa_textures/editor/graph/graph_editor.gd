@@ -53,6 +53,16 @@ var _inspector_panel : Control
 var _blackboard_panel : Control
 var _blackboard : Control
 var _panels_use_shared : bool = false
+var _doc_id : int = 0                 # grows with every opened file: undo steps of another file are ignored
+var _rest_positions : Dictionary = {} # node name -> position after the last recorded change
+var _restore_queue : Array = []
+var _restoring : bool = false
+var _undo_button : Button
+var _params_option : OptionButton
+var _params_in_dock : bool = false     # parameters in the editor's own Inspector dock instead of this window
+var _side : Control                    # the side panel of the split view (without the shared classes)
+var _kept_proxies : Array = []         # an inspector may still show the last proxies: keep them alive
+var _redo_button : Button
 
 
 func _ready() -> void:
@@ -61,6 +71,13 @@ func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_load_catalog()
 	_build_ui()
+	set_process_shortcut_input(true)
+	if Engine.is_editor_hint():
+		_set_params_place(bool(EditorInterface.get_editor_settings().get_project_metadata("noa_textures", "params_in_dock", false)), false)
+	var ur : EditorUndoRedoManager = _ur()
+	if ur != null:
+		ur.version_changed.connect(_update_undo_buttons)
+	_update_undo_buttons()
 
 
 func _load_catalog() -> void:
@@ -79,6 +96,9 @@ func _build_ui() -> void:
 	_add_button(TTR("Save"), save)
 	_add_button(TTR("Save As..."), _save_as_dialog)
 	_toolbar.add_child(VSeparator.new())
+	_undo_button = _add_button(TTR("Undo"), undo)
+	_redo_button = _add_button(TTR("Redo"), redo)
+	_toolbar.add_child(VSeparator.new())
 	_add_button(TTR("Add Node"), _add_from_button)
 	_add_button(TTR("Arrange"), arrange_nodes)
 	_toolbar.add_child(VSeparator.new())
@@ -91,6 +111,20 @@ func _build_ui() -> void:
 	_size_option.select(1)
 	_size_option.item_selected.connect(func(i): _preview_size = _size_option.get_item_id(i); _request_previews())
 	_toolbar.add_child(_size_option)
+	_toolbar.add_child(VSeparator.new())
+	_add_button("-", func(): _edit.zoom = maxf(_edit.zoom / 1.2, 0.2))
+	_add_button(TTR("Fit"), _frame_all)
+	_add_button("+", func(): _edit.zoom = minf(_edit.zoom * 1.2, 2.0))
+	_toolbar.add_child(VSeparator.new())
+	var params_label : Label = Label.new()
+	params_label.text = TTR("Parameters")
+	_toolbar.add_child(params_label)
+	_params_option = OptionButton.new()
+	_params_option.add_item(TTR("In this window"), 0)
+	_params_option.add_item(TTR("In the Inspector dock"), 1)
+	_params_option.tooltip_text = TTR("Where the parameters of the selected node are shown. Only one place at a time.")
+	_params_option.item_selected.connect(func(i): _set_params_place(_params_option.get_item_id(i) == 1))
+	_toolbar.add_child(_params_option)
 	_file_label = Label.new()
 	_file_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_file_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -105,6 +139,7 @@ func _build_ui() -> void:
 	_edit = GraphEdit.new()
 	_edit.right_disconnects = true
 	_edit.minimap_enabled = true
+	_edit.show_menu = false   # its zoom buttons sat on top of the first node; the toolbar has zoom buttons
 	_edit.connection_request.connect(_connection_request)
 	_edit.disconnection_request.connect(_disconnection_request)
 	_edit.delete_nodes_request.connect(_delete_nodes_request)
@@ -112,6 +147,7 @@ func _build_ui() -> void:
 	_edit.connection_to_empty.connect(_connection_to_empty)
 	_edit.node_selected.connect(_node_selected)
 	_edit.gui_input.connect(_edit_gui_input)
+	_edit.end_node_move.connect(_on_end_node_move)
 	_edit.node_deselected.connect(func(_n): _show_properties(null))
 
 	if _panels_use_shared:
@@ -147,6 +183,7 @@ func _build_ui() -> void:
 		_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		split.add_child(_edit)
 		var side : VBoxContainer = VBoxContainer.new()
+		_side = side
 		side.custom_minimum_size.x = 300
 		split.add_child(side)
 		_inspector_title = Label.new()
@@ -173,11 +210,12 @@ func _build_ui() -> void:
 	add_child(_timer)
 	_update_file_label()
 
-func _add_button(text : String, callback : Callable) -> void:
+func _add_button(text : String, callback : Callable) -> Button:
 	var b : Button = Button.new()
 	b.text = text
 	b.pressed.connect(callback)
 	_toolbar.add_child(b)
+	return b
 
 func TTR(text : String) -> String:
 	return TranslationServer.translate(text)
@@ -274,6 +312,154 @@ func _entry_description(entry : Dictionary) -> String:
 	entry.description = " ".join(parts)
 	return entry.description
 
+# ---- undo and redo ----
+# Every change is one step of the editor's undo manager (the same history as Edit > Undo). Structure
+# changes (add, delete, connect, paste ...) store the whole graph before and after: a graph is a few
+# kilobytes, so undo is exact for everything. Moving nodes and changing a parameter are cheaper steps.
+
+func _ur() -> EditorUndoRedoManager:
+	return EditorInterface.get_editor_undo_redo() if Engine.is_editor_hint() else null
+
+func _history() -> UndoRedo:
+	var ur : EditorUndoRedoManager = _ur()
+	return ur.get_history_undo_redo(ur.get_object_history_id(self)) if ur != null else null
+
+func undo() -> void:
+	var h : UndoRedo = _history()
+	if h != null and h.has_undo():
+		h.undo()
+		_update_undo_buttons()
+
+func redo() -> void:
+	var h : UndoRedo = _history()
+	if h != null and h.has_redo():
+		h.redo()
+		_update_undo_buttons()
+
+func _update_undo_buttons() -> void:
+	var h : UndoRedo = _history()
+	if _undo_button != null:
+		_undo_button.disabled = h == null or not h.has_undo()
+		_undo_button.tooltip_text = h.get_current_action_name() if h != null and h.has_undo() else ""
+	if _redo_button != null:
+		_redo_button.disabled = h == null or not h.has_redo()
+
+## A copy of the whole graph. (serialize() hands out the live connection list, so copy deeply.)
+func _snapshot() -> Dictionary:
+	return graph.serialize().duplicate(true) if graph != null else {}
+
+## Puts "the graph was [param before], now it is [param after]" on the undo stack (the change is already made).
+func _record_structure(label : String, before : Dictionary) -> void:
+	var ur : EditorUndoRedoManager = _ur()
+	if ur == null or graph == null or _loading:
+		return
+	var after : Dictionary = _snapshot()
+	if after == before:
+		return
+	ur.create_action(label, UndoRedo.MERGE_DISABLE, self)
+	ur.add_do_method(self, &"_restore_structure", _doc_id, after)
+	ur.add_undo_method(self, &"_restore_structure", _doc_id, before)
+	ur.commit_action(false)
+	_update_undo_buttons()
+
+func _record_positions(label : String, before : Dictionary, after : Dictionary) -> void:
+	var ur : EditorUndoRedoManager = _ur()
+	if ur == null or before == after or before.is_empty():
+		return
+	ur.create_action(label, UndoRedo.MERGE_DISABLE, self)
+	ur.add_do_method(self, &"_apply_positions", _doc_id, after)
+	ur.add_undo_method(self, &"_apply_positions", _doc_id, before)
+	ur.commit_action(false)
+	_update_undo_buttons()
+
+func _on_param_changed(parameter : String, old_value : Variant, new_value : Variant, node_name : String) -> void:
+	var ur : EditorUndoRedoManager = _ur()
+	if ur == null:
+		return
+	# Steps with the same name merge: dragging a slider is one step.
+	ur.create_action(TTR("Change %s of %s") % [parameter, node_name], UndoRedo.MERGE_ENDS, self)
+	ur.add_do_method(self, &"_apply_param", _doc_id, node_name, parameter, new_value)
+	ur.add_undo_method(self, &"_apply_param", _doc_id, node_name, parameter, old_value)
+	ur.commit_action(false)
+	_update_undo_buttons()
+
+func _apply_param(doc : int, node_name : String, parameter : String, value : Variant) -> void:
+	if doc != _doc_id or graph == null:
+		return
+	var gen : MMGenBase = graph.get_node_or_null(NodePath(node_name))
+	if gen == null:
+		return
+	gen.set_parameter(parameter, MMType.deserialize_value(value))
+	if _proxy != null and _proxy.generator == gen:
+		_proxy.reload()
+		if _inspector != null:
+			if _inspector.has_method("refresh"):
+				_inspector.refresh()
+			else:
+				_inspector.edit(_proxy)
+	_mark_dirty()
+	_request_previews()
+	_update_undo_buttons()
+
+func _apply_positions(doc : int, positions : Dictionary) -> void:
+	if doc != _doc_id or graph == null:
+		return
+	for n in positions.keys():
+		if _nodes.has(n):
+			_nodes[n].position_offset = positions[n]
+	_sync_rest_positions()
+	_update_undo_buttons()
+
+func _sync_rest_positions() -> void:
+	_rest_positions.clear()
+	for n in _nodes.keys():
+		_rest_positions[n] = _nodes[n].position_offset
+
+func _on_end_node_move() -> void:
+	var before : Dictionary = {}
+	var after : Dictionary = {}
+	for n in _nodes.keys():
+		var now : Vector2 = _nodes[n].position_offset
+		if _rest_positions.has(n) and _rest_positions[n] != now:
+			before[n] = _rest_positions[n]
+			after[n] = now
+	_record_positions(TTR("Move nodes"), before, after)
+	_sync_rest_positions()
+
+## Gives the graph the state of [param data] (undo and redo of structure changes). Several calls in a
+## row are combined: only the last state matters, each snapshot is complete.
+func _restore_structure(doc : int, data : Dictionary) -> void:
+	if doc != _doc_id or graph == null:
+		return
+	_restore_queue.push_back(data)
+	if _restoring:
+		return
+	_restoring = true
+	while not _restore_queue.is_empty():
+		var target : Dictionary = _restore_queue.back()
+		_restore_queue.clear()
+		var selected : Array = []
+		for n in _nodes.keys():
+			if _nodes[n].selected:
+				selected.push_back(n)
+		_loading = true
+		await _clear_graph()
+		var g = await mm_loader.create_gen(target.duplicate(true))
+		if g == null:
+			_loading = false
+			_set_status(TTR("Cannot restore the graph."))
+			continue
+		_attach_graph(g)
+		for n in selected:
+			if _nodes.has(n):
+				_nodes[n].selected = true
+		_refresh_blackboard()
+		_loading = false
+		_mark_dirty()
+		_request_previews()
+	_restoring = false
+	_update_undo_buttons()
+
 # ---- files ----
 
 func new_graph() -> void:
@@ -332,6 +518,12 @@ func _dialog_file_selected(file : String) -> void:
 		save()
 
 func _discard() -> void:
+	await _clear_graph()
+	path = ""
+	dirty = false
+
+## Removes the node controls and the graph, keeps file name and state.
+func _clear_graph() -> void:
 	_preview_run += 1
 	_show_properties(null)
 	for n in _nodes.values():
@@ -339,24 +531,23 @@ func _discard() -> void:
 	_nodes.clear()
 	_previews.clear()
 	_preview_textures.clear()
+	_rest_positions.clear()
 	_edit.clear_connections()
 	if _blackboard != null:
 		_blackboard.clear()
 		_blackboard.finish_update()
 	if graph != null:
 		await TextureGraphs.wait_idle()
+		graph.get_parent().remove_child(graph)   # frees the name "graph" at once for the next graph
 		graph.queue_free()
 		graph = null
-	path = ""
-	dirty = false
 
 var _arranged_once : bool = false
 
-func _set_graph(g : MMGenGraph, file : String) -> void:
-	_arranged_once = false
+## Builds the node controls and wires for [param g] and makes it the current graph.
+func _attach_graph(g : MMGenGraph) -> void:
 	_loading = true
 	graph = g
-	path = file
 	mm_renderer.add_child(graph)
 	for gen in graph.get_children():
 		if gen is MMGenBase and _is_visible_generator(gen):
@@ -364,20 +555,30 @@ func _set_graph(g : MMGenGraph, file : String) -> void:
 	for c in graph.connections:
 		if _nodes.has(c.from) and _nodes.has(c.to):
 			_edit.connect_node(c.from, c.from_port, c.to, c.to_port)
-	graph.connections_changed.connect(func(_r, _a): pass)
-	dirty = false
+	_sync_rest_positions()
 	_loading = false
+
+func _set_graph(g : MMGenGraph, file : String) -> void:
+	_arranged_once = false
+	_doc_id += 1
+	path = file
+	_attach_graph(g)
+	dirty = false
 	_update_file_label()
 	file_changed.emit(path, dirty)
 	_request_previews()
 	_refresh_blackboard()
+	_update_undo_buttons()
 	_frame_all.call_deferred()
 
 ## Puts the nodes in columns from the sources on the left to the Material on the right, so that
 ## none covers another. The column of a node is the longest chain of nodes in front of it.
-func arrange_nodes() -> void:
+func arrange_nodes(record : bool = true) -> void:
 	if graph == null or _nodes.is_empty():
 		return
+	var before : Dictionary = {}
+	for n in _nodes.keys():
+		before[n] = _nodes[n].position_offset
 	var incoming : Dictionary = {}
 	for c in graph.connections:
 		if _nodes.has(c.from) and _nodes.has(c.to):
@@ -405,6 +606,12 @@ func arrange_nodes() -> void:
 			y += node.size.y + 24.0
 			widest = maxf(widest, node.size.x)
 		x += widest + 60.0
+	if record:
+		var after : Dictionary = {}
+		for n in _nodes.keys():
+			after[n] = _nodes[n].position_offset
+		_record_positions(TTR("Arrange nodes"), before, after)
+	_sync_rest_positions()
 	_frame_all.call_deferred()
 
 func _column_of(n : String, incoming : Dictionary, column : Dictionary, guard : int) -> int:
@@ -437,7 +644,7 @@ func _frame_all() -> void:
 	if _nodes_overlap() and not _arranged_once:
 		# Recipes from other tools place nodes for smaller pictures: lay them out again once.
 		_arranged_once = true
-		arrange_nodes()
+		arrange_nodes(false)
 		return
 	var bounds : Rect2
 	var first : bool = true
@@ -525,6 +732,7 @@ func _entry_chosen(id : int) -> void:
 		_pending_link = {}
 		return
 	var entry : Dictionary = _catalog[id]
+	var before : Dictionary = _snapshot()
 	var data : Dictionary = { type = entry.type }
 	if entry.has("parameters"):
 		data.parameters = entry.parameters.duplicate(true)
@@ -542,8 +750,10 @@ func _entry_chosen(id : int) -> void:
 	_add_graph_node(gen)
 	_refresh_blackboard()
 	if not _pending_link.is_empty() and not gen.get_input_defs().is_empty():
-		_try_connect(_pending_link.from, _pending_link.port, gen.name, 0)
+		_try_connect(_pending_link.from, _pending_link.port, gen.name, 0, false)
 	_pending_link = {}
+	_sync_rest_positions()
+	_record_structure(TTR("Add %s") % entry.name, before)
 	_mark_dirty()
 	_request_previews()
 
@@ -582,6 +792,30 @@ func _add_from_button() -> void:
 	_add_position = (_edit.scroll_offset + _edit.size * 0.4) / _edit.zoom
 	_popup_at_mouse()
 
+## Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z while the mouse is over the editor.
+func _shortcut_input(event : InputEvent) -> void:
+	if not is_visible_in_tree() or not get_global_rect().has_point(get_global_mouse_position()):
+		return
+	if _handle_undo_key(event):
+		get_viewport().set_input_as_handled()
+
+## Returns true if [param event] was an undo or redo key and was used.
+func _handle_undo_key(event : InputEvent) -> bool:
+	if not (event is InputEventKey) or not event.pressed or event.echo or not event.is_command_or_control_pressed():
+		return false
+	if event.keycode == KEY_Z and not event.shift_pressed:
+		undo()
+		return true
+	if event.keycode == KEY_Y or (event.keycode == KEY_Z and event.shift_pressed):
+		redo()
+		return true
+	return false
+
+## For tests: waits until an undo or redo has been applied.
+func wait_for_restore() -> void:
+	while _restoring or not _restore_queue.is_empty():
+		await get_tree().process_frame
+
 ## Space opens the node search at the mouse, like in the Shader Graph editor.
 func _edit_gui_input(event : InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and graph != null:
@@ -603,6 +837,7 @@ func _connection_to_empty(from : StringName, from_port : int, release : Vector2)
 	_popup_at_mouse()
 
 func _delete_nodes_request(names : Array[StringName]) -> void:
+	var before : Dictionary = _snapshot()
 	for n in names:
 		var gen : MMGenBase = graph.get_node_or_null(NodePath(n))
 		if gen == null or not gen.can_be_deleted():
@@ -617,6 +852,8 @@ func _delete_nodes_request(names : Array[StringName]) -> void:
 		_preview_textures.erase(n)
 	_show_properties(null)
 	_refresh_blackboard()
+	_sync_rest_positions()
+	_record_structure(TTR("Delete nodes"), before)
 	_mark_dirty()
 	_request_previews()
 
@@ -625,7 +862,8 @@ func _delete_nodes_request(names : Array[StringName]) -> void:
 func _connection_request(from : StringName, from_port : int, to : StringName, to_port : int) -> void:
 	_try_connect(from, from_port, to, to_port)
 
-func _try_connect(from : StringName, from_port : int, to : StringName, to_port : int) -> void:
+func _try_connect(from : StringName, from_port : int, to : StringName, to_port : int, record : bool = true) -> void:
+	var before : Dictionary = _snapshot() if record else {}
 	var from_gen : MMGenBase = graph.get_node_or_null(NodePath(from))
 	var to_gen : MMGenBase = graph.get_node_or_null(NodePath(to))
 	if from_gen == null or to_gen == null or from == to:
@@ -637,17 +875,21 @@ func _try_connect(from : StringName, from_port : int, to : StringName, to_port :
 			_edit.disconnect_node(c.from_node, c.from_port, to, to_port)
 	if graph.connect_children(from_gen, from_port, to_gen, to_port):
 		_edit.connect_node(from, from_port, to, to_port)
+		if record:
+			_record_structure(TTR("Connect"), before)
 		_mark_dirty()
 		_request_previews()
 	else:
 		_set_status(TTR("These two ports cannot be connected (this would make a loop)."))
 
 func _disconnection_request(from : StringName, from_port : int, to : StringName, to_port : int) -> void:
+	var before : Dictionary = _snapshot()
 	var from_gen : MMGenBase = graph.get_node_or_null(NodePath(from))
 	var to_gen : MMGenBase = graph.get_node_or_null(NodePath(to))
 	if from_gen != null and to_gen != null:
 		graph.disconnect_children(from_gen, from_port, to_gen, to_port)
 	_edit.disconnect_node(from, from_port, to, to_port)
+	_record_structure(TTR("Disconnect"), before)
 	_mark_dirty()
 	_request_previews()
 
@@ -657,7 +899,32 @@ func _node_selected(node : Node) -> void:
 	var gen : MMGenBase = graph.get_node_or_null(NodePath(node.name)) if graph != null else null
 	_show_properties(gen)
 
+func _set_params_place(in_dock : bool, remember : bool = true) -> void:
+	_params_in_dock = in_dock
+	if _params_option != null:
+		_params_option.select(1 if in_dock else 0)
+	if _inspector_panel != null:
+		_inspector_panel.visible = not in_dock
+	if _side != null:
+		_side.visible = not in_dock
+	if remember and Engine.is_editor_hint():
+		EditorInterface.get_editor_settings().set_project_metadata("noa_textures", "params_in_dock", in_dock)
+	var current : MMGenBase = null
+	if _proxy != null:
+		current = _proxy.generator
+	_show_properties(current)
+
+## The parameters of the dock inspector are ours only while it shows one of our proxies.
+func _release_dock_inspector() -> void:
+	if not Engine.is_editor_hint():
+		return
+	var edited : Object = EditorInterface.get_inspector().get_edited_object()
+	if edited is TextureGraphNodeProxy:
+		EditorInterface.inspect_object(null)
+
 func _show_properties(gen : MMGenBase) -> void:
+	if _params_in_dock and gen == null:
+		_release_dock_inspector()
 	# The inspector must stop showing the old properties object before it is released.
 	if _inspector != null and _proxy != null:
 		if _inspector_is_shared:
@@ -675,13 +942,20 @@ func _show_properties(gen : MMGenBase) -> void:
 				_inspector.edit(null)
 		return
 	_proxy = TextureGraphNodeProxy.new(gen)
+	_kept_proxies.push_back(_proxy)
+	if _kept_proxies.size() > 8:
+		_kept_proxies.pop_front()
 	_proxy.edited.connect(func():
 		_mark_dirty()
 		_request_previews())
+	_proxy.value_changed.connect(_on_param_changed.bind(gen.name))
 	var title : String = gen.get_type_name()
 	var description : String = gen.get_description()
 	if _inspector_title != null:
 		_inspector_title.text = title + ("\n" + description if description != "" else "")
+	if _params_in_dock:
+		EditorInterface.inspect_object(_proxy)
+		return
 	if _inspector_is_shared:
 		_inspector.edit(_proxy, title, null, "", "")
 	else:

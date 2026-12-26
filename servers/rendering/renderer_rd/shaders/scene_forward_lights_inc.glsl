@@ -1415,6 +1415,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		if (reflections.data[ref_index].box_project) { //box project
 
 			vec3 nrdir = normalize(local_ref_vec);
+			// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+			// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+			nrdir = mix(nrdir, vec3(1e-6), lessThan(abs(nrdir), vec3(1e-6)));
 			vec3 rbmax = (box_extents - local_pos) / nrdir;
 			vec3 rbmin = (-box_extents - local_pos) / nrdir;
 
@@ -1446,6 +1449,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		if (reflections.data[ref_index].box_project) { // Box project.
 
 			vec3 nrdir = normalize(local_cc_ref_vec);
+			// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+			// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+			nrdir = mix(nrdir, vec3(1e-6), lessThan(abs(nrdir), vec3(1e-6)));
 			vec3 rbmax = (box_extents - local_pos) / nrdir;
 			vec3 rbmin = (-box_extents - local_pos) / nrdir;
 

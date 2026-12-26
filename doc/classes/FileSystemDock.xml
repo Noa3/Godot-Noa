@@ -17,6 +17,13 @@
 				Registers a new [EditorResourceTooltipPlugin].
 			</description>
 		</method>
+		<method name="clear_path_marks">
+			<return type="void" />
+			<param index="0" name="source" type="StringName" />
+			<description>
+				Removes all marks that were set with [method set_path_marks] for [param source].
+			</description>
+		</method>
 		<method name="navigate_to_path">
 			<return type="void" />
 			<param index="0" name="path" type="String" />
@@ -29,6 +36,18 @@
 			<param index="0" name="plugin" type="EditorResourceTooltipPlugin" />
 			<description>
 				Removes an [EditorResourceTooltipPlugin]. Fails if the plugin wasn't previously added.
+			</description>
+		</method>
+		<method name="set_path_marks">
+			<return type="void" />
+			<param index="0" name="source" type="StringName" />
+			<param index="1" name="marks" type="Dictionary" />
+			<description>
+				Marks files and folders in the dock, for example to show their version control status. [param source] names whoever sets the marks (for example [code]"git"[/code]); each source has its own set, and setting it again replaces the previous one. [param marks] maps a path such as [code]"res://player.gd"[/code] or [code]"res://levels"[/code] to a [Dictionary] with these optional keys:
+				- [code]"color"[/code] ([Color]): the colour of the name and of the badge.
+				- [code]"badge"[/code] ([String]): one or two letters shown after the name in the tree and in a dot over the icon in the file list.
+				- [code]"tooltip"[/code] ([String]): an extra line in the tooltip.
+				Folders are not marked automatically because one of their files is: put the folder in [param marks] yourself, for example with a count of changed files in the tooltip. An empty dictionary clears the marks of [param source].
 			</description>
 		</method>
 	</methods>

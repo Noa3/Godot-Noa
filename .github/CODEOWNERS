@@ -578,3 +578,4 @@
 /modules/packed_math/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/parallel/                            @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/yaml/                                @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/sdf_proxies/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests

@@ -3126,6 +3126,35 @@
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.
 		</member>
+		<member name="rendering/global_illumination/bblight/auto_proxies" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/dynamic_objects] is on), every visible [MeshInstance3D] whose [member GeometryInstance3D.gi_mode] is [constant GeometryInstance3D.GI_MODE_DYNAMIC] gets a box proxy that follows its mesh bounds, so moving objects need no hand-placed [code]SDFShadowProxy3D[/code]. To exclude one object, use another GI mode, set the meta [code]bblight_no_proxy[/code] to [code]true[/code], or give it an [code]SDFShadowProxy3D[/code] child, which is used instead.
+		</member>
+		<member name="rendering/global_illumination/bblight/bake_fields_at_runtime" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code], mesh distance fields may be baked while the game runs, which can cost some CPU time in background threads. In the editor (and in a game started from the editor) fields are always baked on demand; in an exported game they never are unless this is on.
+		</member>
+		<member name="rendering/global_illumination/bblight/dynamic_objects" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/enabled] is [code]true[/code]), moving objects block indirect light. The shapes of all [code]SDFShadowProxy3D[/code] nodes are written into the SDFGI distance field every frame, so the probe rays and the BBLight visibility test see them. The objects do not reflect light back. The number of shapes and cascades that are used follows [member rendering/global_illumination/bblight/quality]: 4 shapes and 2 cascades on [code]Low[/code], up to 32 shapes and all cascades on [code]Ultra[/code]. Costs nothing when no [code]SDFShadowProxy3D[/code] is in the scene.
+		</member>
+		<member name="rendering/global_illumination/bblight/enabled" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code], BBLight extensions to SDFGI are active. At the moment this is the probe visibility test: before a probe adds light to a surface point, a short ray is traced through the signed distance field from the point to the probe. Probes that have a wall, floor or ceiling in between are faded out. This greatly reduces light leaking into closed rooms, at the cost of extra GPU time in the global illumination pass (see [member rendering/global_illumination/bblight/quality]).
+			Only has an effect when SDFGI is enabled in the [Environment] and the Forward+ renderer is used. Existing projects look the same as before while this is [code]false[/code].
+			[b]Note:[/b] The value is read every frame, so a game can switch it at run-time with [method ProjectSettings.set_setting]. Builds made with [code]bblight=no[/code] leave the code out and ignore this setting.
+		</member>
+		<member name="rendering/global_illumination/bblight/field_memory_mb" type="int" setter="" getter="" default="16">
+			[b]Godot-Noa only.[/b] How much memory in megabytes all baked mesh distance fields may use together. Meshes beyond that keep using a box.
+		</member>
+		<member name="rendering/global_illumination/bblight/mesh_fields" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/auto_proxies] is on), automatic proxies of meshes that are far from a box (an L shape, a ring) use a baked distance field of the mesh instead of a box. The field is baked in a background job, the box is used until it is ready. Exported games do not bake fields at first use, see [member rendering/global_illumination/bblight/bake_fields_at_runtime].
+		</member>
+		<member name="rendering/global_illumination/bblight/quality" type="int" setter="" getter="" default="1">
+			[b]Godot-Noa only.[/b] How many steps the BBLight probe visibility test may take along each ray: [code]0[/code] Low (6), [code]1[/code] Medium (10), [code]2[/code] High (16), [code]3[/code] Ultra (24). More steps catch thin walls reliably and cover longer distances between the surface and the probe, but cost more GPU time. In open space the test needs only one or two steps whatever the setting.
+		</member>
+		<member name="rendering/global_illumination/bblight/strength" type="float" setter="" getter="" default="1.0">
+			[b]Godot-Noa only.[/b] How strongly the BBLight visibility test changes the weight of each probe, from [code]0.0[/code] (no change, same as off) to [code]1.0[/code] (probes behind geometry contribute almost nothing). Lower values keep some of the old, smooth look at the price of some leaking.
+		</member>
+		<member name="rendering/global_illumination/bblight/time_budget_ms" type="float" setter="" getter="" default="0.0">
+			[b]Godot-Noa only.[/b] BBLight time budget in milliseconds of GPU time per frame, [code]0[/code] for off. When set, the game steps SDFGI quality down when frames take longer and back up when there is room. See [member RenderQuality.gi_budget_ms] for how it works. The budget can also be changed at run-time with [member RenderQuality.gi_budget_ms].
+		</member>
 		<member name="rendering/global_illumination/gi/use_half_resolution" type="bool" setter="" getter="" default="false" keywords="size">
 			If [code]true[/code], renders [VoxelGI] and SDFGI ([member Environment.sdfgi_enabled]) buffers at halved resolution (e.g. 960×540 when the viewport size is 1920×1080). This improves performance significantly when VoxelGI or SDFGI is enabled, at the cost of artifacts that may be visible on polygon edges. The loss in quality becomes less noticeable as the viewport resolution increases. [LightmapGI] rendering is not affected by this setting.
 			[b]Note:[/b] This property is only read when the project starts. To set half-resolution GI at run-time, call [method RenderingServer.gi_set_use_half_resolution] instead.
@@ -3277,6 +3306,19 @@
 		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], directional lights with shadows keep casting soft shadows beyond [member DirectionalLight3D.directional_shadow_max_distance]. The shadows are traced through the signed distance field that SDFGI builds, so they come from the large, static geometry that SDFGI sees (terrain, buildings, rocks) and are much softer and coarser than shadow maps. They fade in where the shadow maps fade out.
+			[b]Note:[/b] Only works in the Forward+ renderer, and only while [member Environment.sdfgi_enabled] is [code]true[/code] for the active [Environment]. Shadows can only come from geometry inside the SDFGI cascades, see [member Environment.sdfgi_max_distance].
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/max_distance" type="float" setter="" getter="" default="1000.0">
+			The longest distance, in meters, that a far shadow ray travels towards the light before it is considered unblocked. Rays also stop when they leave the SDFGI cascades.
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/softness" type="float" setter="" getter="" default="2.0">
+			The smallest apparent size of the light, in degrees, used for far shadows. Larger values give wider, softer shadow edges. The [member Light3D.light_angular_distance] of the light is used if it is larger.
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/use_proxies" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], far shadows also include the shapes of [SDFShadowProxy3D] nodes, so that moving objects cast far shadows. Does nothing without such nodes.
 		</member>
 		<member name="rendering/lights_and_shadows/tighter_shadow_caster_culling" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], items that cannot cast shadows into the view frustum will not be rendered into shadow maps.

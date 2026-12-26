@@ -215,7 +215,20 @@ opts.Add(
         True,
     )
 )
-opts.Add(BoolVariable("raytracing", "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary", True))
+opts.Add(
+    BoolVariable(
+        "raytracing",
+        "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary",
+        True,
+    )
+)
+opts.Add(
+    BoolVariable(
+        "bblight",
+        "Build BBLight, the Godot-Noa real-time global illumination extensions for SDFGI (Forward+). Disable to leave them out of the binary",
+        True,
+    )
+)
 opts.Add(BoolVariable("use_streamline", "Enable Streamline support", True))
 opts.Add(BoolVariable("use_aftermath", "Enable NVIDIA Nsight Aftermath GPU crash dump support", False))
 opts.Add(BoolVariable("accesskit", "Enable the AccessKit driver for screen reader support", True))
@@ -738,6 +751,8 @@ if env["light_budget"]:
 # Must come after the build profile is applied, which can turn raytracing off.
 if not env["raytracing"]:
     env.Append(CPPDEFINES=["RAYTRACING_DISABLED"])
+if not env["bblight"]:
+    env.Append(CPPDEFINES=["BBLIGHT_DISABLED"])
 
 # 'dev_mode' and 'production' are aliases to set default options if they haven't been
 # set manually by the user.
@@ -1204,7 +1219,13 @@ for name, path in modules_detected.items():
         # Godot-Noa: a module can opt in with `can_disable_if_unused()`. It is then left out of a build that uses a feature
         # build profile when the project does not use any of its classes. Anything that cannot be scanned keeps the module in:
         # the profile lists modules to keep, and a project with C# code (not scanned) keeps all of them.
-        if env["build_profile"] != "" and hasattr(config, "can_disable_if_unused") and config.can_disable_if_unused():
+        # A module can also define `must_keep(env)` to stay in because of a feature that the profile kept (not only its classes).
+        if (
+            env["build_profile"] != ""
+            and hasattr(config, "can_disable_if_unused")
+            and config.can_disable_if_unused()
+            and not (hasattr(config, "must_keep") and config.must_keep(env))
+        ):
             module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
             module_unused = False
             if module_classes and name not in env.profile_keep_modules:

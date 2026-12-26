@@ -36,6 +36,7 @@
 #include "servers/rendering/renderer_compositor.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
+#include "servers/rendering/renderer_rd/shaders/environment/bblight_stamp.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/gi.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/sdfgi_debug.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/sdfgi_debug_probes.glsl.gen.h"
@@ -310,6 +311,21 @@ private:
 			float cam_origin[3];
 		};
 
+#ifndef BBLIGHT_DISABLED
+		// BBLight: writes moving objects (SDF proxies) into the distance field.
+		BblightStampShaderRD bblight_stamp;
+		RID bblight_stamp_shader;
+		RID bblight_stamp_shader_version;
+		PipelineDeferredRD bblight_stamp_pipeline;
+
+		struct BBLightStampPushConstant {
+			uint32_t first_proxy;
+			uint32_t proxy_count;
+			uint32_t grid_size;
+			float meters_to_cells;
+		};
+#endif
+
 		SdfgiDebugShaderRD debug;
 		RID debug_shader;
 		RID debug_shader_version;
@@ -439,6 +455,21 @@ private:
 		RID integrate_default_sky_uniform_set;
 
 	} sdfgi_shader;
+
+#ifndef BBLIGHT_DISABLED
+	// BBLight: GPU copies of the baked mesh fields (SDFProxyRegistry fields) live in one 3D atlas, 4 x 4 x 4 fields of 32^3.
+	// A field keeps its slot while it is used, so which objects get a field does not change from frame to frame (no flicker).
+	// When all slots are taken, a slot that was not used for a while is reused; objects without a slot are drawn as boxes.
+	static const uint32_t BBLIGHT_ATLAS_CELLS = 4;
+	static const uint32_t BBLIGHT_ATLAS_SLOTS = BBLIGHT_ATLAS_CELLS * BBLIGHT_ATLAS_CELLS * BBLIGHT_ATLAS_CELLS;
+	RID bblight_field_atlas;
+	uint32_t bblight_slot_field[BBLIGHT_ATLAS_SLOTS] = {}; // Field id per slot, 0 = free.
+	uint64_t bblight_slot_used[BBLIGHT_ATLAS_SLOTS] = {}; // Frame of the last use.
+	HashMap<uint32_t, uint32_t> bblight_field_slots; // Field id -> slot.
+	uint64_t bblight_field_frame = 0;
+	int bblight_field_slot(uint32_t p_field_id); // -1: no slot available, use the box.
+	void bblight_prune_field_slots();
+#endif
 
 public:
 	static GI *get_singleton() { return singleton; }
@@ -616,6 +647,14 @@ public:
 			RID integrate_uniform_set;
 			RID lights_buffer;
 
+#ifndef BBLIGHT_DISABLED
+			// BBLight dynamic objects: copy of the static distance field, and the pass that writes the proxies into it.
+			RID sdf_backup_tex;
+			RID bblight_stamp_uniform_set;
+			uint64_t bblight_stamp_signature = 0; // Which textures the set was made for.
+			bool bblight_stamped = false;
+#endif
+
 			float baked_exposure_normalization = 1.0;
 
 			bool all_dynamic_lights_dirty = true;
@@ -694,6 +733,14 @@ public:
 		void update_light();
 		void update_probes(RID p_env, RendererRD::SkyRD::Sky *p_sky);
 		void store_probes();
+#ifndef BBLIGHT_DISABLED
+		// BBLight: moving objects in the distance field. Call restore before the static field is updated, stamp after the
+		// static lights were updated. Both do nothing when no proxy was written.
+		void bblight_restore_dynamic();
+		void bblight_stamp_dynamic(const Vector3 &p_camera);
+		RID bblight_proxy_buffer;
+		HashSet<uint32_t> bblight_selected; // Proxies written last time: they are kept unless clearly farther than the replacement.
+#endif
 		int get_pending_region_data(int p_region, Vector3i &r_local_offset, Vector3i &r_local_size, AABB &r_bounds) const;
 		void update_cascades();
 
@@ -793,8 +840,8 @@ public:
 
 		float z_near;
 		float z_far;
-		float pad2;
-		float pad3;
+		uint32_t bblight_steps;
+		float bblight_strength;
 	};
 
 	RID sdfgi_ubo;

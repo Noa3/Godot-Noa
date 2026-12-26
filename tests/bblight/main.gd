@@ -1,0 +1,323 @@
+extends Node3D
+
+# Test scene for BBLight (probe visibility for SDFGI): a closed room with 0.3 m thick walls on a sunlit ground.
+# The inside of the room only sees its own dark walls, so every bit of light in it is light that leaked in from the
+# bright outside probes. Prints the mean brightness of the image, so runs can be compared.
+#
+# User arguments (after "--"):
+#   --bb=<0|1>        BBLight off or on (default 1)
+#   --quality=<0..3>  BBLight quality (default 1)
+#   --strength=<f>    BBLight strength (default 1)
+#   --cam=<in|out|door>  camera inside the room (default), outside looking at the room, inside looking at the door
+#   --door            cut a door into the front wall
+#   --thin=<m>        wall thickness (default 0.3)
+#   --out=<file.png>  screenshot file (default user://shot.png)
+#   --frames=<n>      frames to wait (default 40)
+#   --level=<0..4>    RenderQuality level (0 = custom, 1 = low ... 4 = ultra); levels switch BBLight on themselves
+#   --budget=<ms>     BBLight time budget; prints the tier changes
+#   --back            at the end switch back to level 0 and print the BBLight settings (must be the project's again)
+#   --seconds=<s>     with --budget: how long to run (default 20)
+#   --dyn=<0|1|2>     0 no object, 1 moving box with an SDFShadowProxy3D and BBLight dynamic objects on (stage 3), 2 same box, dynamic objects off
+#   --objpos=<x,y,z>  where the box stands (default: in the door, 0,1.1,3.15)
+#   --objsize=<x,y,z> size of the box (default 1.6,2.2,0.5)
+#   --auto=<0|1|2>   1: no hand-placed proxy, the box is a MeshInstance3D with GI mode Dynamic (automatic proxy); 2: same, with meta bblight_no_proxy
+#   --skel=1|2        with --auto=1 (2: the same figure as a plain box, to compare): the box is a 0.8 x 1.8 x 0.3 m figure on a Skeleton3D (hips, legs, chest, head): capsules instead of a box
+#   --lshape=1        the box is an L-shaped prism (1.6 m wide, 2.2 m tall, 0.5 m thick, arm 0.5 m): its gap stays open in the door
+#   --ref=1           with --lshape: the L as static geometry (the reference that SDFGI voxelizes)
+#   --lflip           the L mesh itself is mirrored (the column on the right), for comparing with --objscale=-1,1,1
+#   --many=<n>        n more moving L meshes, each a different mesh (own field), along the back wall of the room
+#   --nosun           sky light only (no direct sun, so a static reference only differs by what it blocks)
+#   --bake=<0|1>      allow baking fields while running (default 1). 0 = like an exported game: only fields that already exist as files are used
+#   --objscale=x,y,z  scale of the object (also of the --ref L), a negative value mirrors it
+#   --fields=<0|1>    BBLight mesh fields on (default 1) or off (the box)
+#   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
+
+var thick := 0.3
+var door := false
+var obj_pos := Vector3(0, 1.1, 3.15)
+var obj_size := Vector3(1.6, 2.2, 0.5)
+var dyn_obj: MeshInstance3D = null
+var lflip := false
+
+func _box(pos: Vector3, size: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = 1.0
+	mi.material_override = mat
+	mi.position = pos
+	add_child(mi)
+
+# L-shaped prism: a column on the left, a foot along the bottom, centered on its bounds.
+func _l_mesh(foot := 1.6) -> ArrayMesh:
+	var outline := PackedVector2Array([Vector2(0, 0), Vector2(foot, 0), Vector2(foot, 0.5), Vector2(0.5, 0.5), Vector2(0.5, 2.2), Vector2(0, 2.2)])
+	var half := 0.25
+	if lflip:
+		for i in outline.size():
+			outline[i].x = foot - outline[i].x
+		outline.reverse()
+	var tri := Geometry2D.triangulate_polygon(outline)
+	var off := Vector3(-foot * 0.5, -1.1, 0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, tri.size(), 3):
+		for k in [0, 1, 2]:
+			var p := outline[tri[i + k]]
+			st.add_vertex(Vector3(p.x, p.y, half) + off)
+		for k in [0, 2, 1]:
+			var p := outline[tri[i + k]]
+			st.add_vertex(Vector3(p.x, p.y, -half) + off)
+	for i in outline.size():
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		var a0 := Vector3(a.x, a.y, half) + off
+		var a1 := Vector3(a.x, a.y, -half) + off
+		var b0 := Vector3(b.x, b.y, half) + off
+		var b1 := Vector3(b.x, b.y, -half) + off
+		for v in [a0, b0, b1, a0, b1, a1]:
+			st.add_vertex(v)
+	st.generate_normals()
+	return st.commit()
+
+func _ready() -> void:
+	var bb := 1
+	var quality := 1
+	var strength := 1.0
+	var cam := "in"
+	var out := "user://shot.png"
+	var frames := 40
+	var level := -1
+	var budget := 0.0
+	var seconds := 20.0
+	var dyn := 0
+	var sweep := 0.0
+	var auto := 0
+	var skel := 0
+	var lshape := 0
+	var ref := 0
+	var fields := 1
+	var nosun := false
+	var many := 0
+	var bake := 1
+	var objscale := Vector3.ONE
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bb="):
+			bb = int(a.substr(5))
+		elif a.begins_with("--quality="):
+			quality = int(a.substr(10))
+		elif a.begins_with("--strength="):
+			strength = float(a.substr(11))
+		elif a.begins_with("--cam="):
+			cam = a.substr(6)
+		elif a == "--door":
+			door = true
+		elif a.begins_with("--thin="):
+			thick = float(a.substr(7))
+		elif a.begins_with("--out="):
+			out = a.substr(6)
+		elif a.begins_with("--frames="):
+			frames = int(a.substr(9))
+		elif a.begins_with("--level="):
+			level = int(a.substr(8))
+		elif a.begins_with("--budget="):
+			budget = float(a.substr(9))
+		elif a.begins_with("--seconds="):
+			seconds = float(a.substr(10))
+		elif a.begins_with("--dyn="):
+			dyn = int(a.substr(6))
+		elif a.begins_with("--objpos="):
+			var v := a.substr(9).split(",")
+			obj_pos = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--objsize="):
+			var v := a.substr(10).split(",")
+			obj_size = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--lshape="):
+			lshape = int(a.substr(9))
+		elif a.begins_with("--many="):
+			many = int(a.substr(7))
+		elif a.begins_with("--bake="):
+			bake = int(a.substr(7))
+		elif a.begins_with("--objscale="):
+			var v := a.substr(11).split(",")
+			objscale = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a == "--lflip":
+			lflip = true
+		elif a == "--nosun":
+			nosun = true
+		elif a.begins_with("--ref="):
+			ref = int(a.substr(6))
+		elif a.begins_with("--fields="):
+			fields = int(a.substr(9))
+		elif a.begins_with("--skel="):
+			skel = int(a.substr(7))
+		elif a.begins_with("--auto="):
+			auto = int(a.substr(7))
+		elif a.begins_with("--sweep="):
+			sweep = float(a.substr(8))
+
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/enabled", bb == 1)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/quality", quality)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/strength", strength)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/dynamic_objects", dyn == 1)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/mesh_fields", fields == 1)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/bake_fields_at_runtime", bake == 1)
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky.sky_material = ProceduralSkyMaterial.new()
+	env.sky = sky
+	env.sdfgi_enabled = true
+	env.sdfgi_cascades = 3
+	env.sdfgi_use_occlusion = false
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, 35, 0)
+	sun.light_energy = 0.0 if nosun else 1.5
+	sun.shadow_enabled = true
+	add_child(sun)
+
+	# Ground and room.
+	_box(Vector3(0, -0.2, 0), Vector3(60, 0.4, 60), Color(0.85, 0.75, 0.55))
+	var h := 3.0
+	var w := 6.0
+	var wall := Color(0.7, 0.7, 0.7)
+	var t := thick
+	_box(Vector3(0, h + t * 0.5, 0), Vector3(w + 2 * t, t, w + 2 * t), wall) # ceiling
+	_box(Vector3(0, h * 0.5, -(w + t) * 0.5), Vector3(w + 2 * t, h, t), wall) # back
+	_box(Vector3(-(w + t) * 0.5, h * 0.5, 0), Vector3(t, h, w), wall) # left
+	_box(Vector3((w + t) * 0.5, h * 0.5, 0), Vector3(t, h, w), wall) # right
+	var zf := (w + t) * 0.5
+	if door:
+		var dw := 1.4
+		var dh := 2.2
+		var side := (w + 2 * t - dw) * 0.5
+		_box(Vector3(-(dw + side) * 0.5, h * 0.5, zf), Vector3(side, h, t), wall)
+		_box(Vector3((dw + side) * 0.5, h * 0.5, zf), Vector3(side, h, t), wall)
+		_box(Vector3(0, dh + (h - dh) * 0.5, zf), Vector3(dw, h - dh, t), wall)
+	else:
+		_box(Vector3(0, h * 0.5, zf), Vector3(w + 2 * t, h, t), wall) # front
+	# Something to look at inside.
+	_box(Vector3(0, 0.5, -0.5), Vector3(1, 1, 1), Color(0.6, 0.3, 0.3))
+
+	if lshape == 1 and ref == 1:
+		var rm := MeshInstance3D.new()
+		rm.mesh = _l_mesh()
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = Color(0.2, 0.35, 0.8)
+		rm.material_override = rmat
+		rm.position = obj_pos
+		rm.scale = objscale
+		add_child(rm)
+	elif dyn >= 1 or sweep > 0.0:
+		# A moving object: SDFGI does not bake it (GI mode disabled), the proxy tells BBLight about it.
+		dyn_obj = MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = obj_size
+		dyn_obj.mesh = _l_mesh() if lshape == 1 else bm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.2, 0.35, 0.8)
+		dyn_obj.material_override = mat
+		dyn_obj.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC if auto > 0 else GeometryInstance3D.GI_MODE_DISABLED
+		dyn_obj.position = obj_pos
+		dyn_obj.scale = objscale
+		if skel == 2 and auto == 1:
+			bm.size = Vector3(0.8, 1.8, 0.3) # Same figure without a skeleton: the box to compare with.
+			dyn_obj.position = Vector3(obj_pos.x, 0.9, obj_pos.z)
+		if skel == 1 and auto == 1:
+			bm.size = Vector3(0.8, 1.8, 0.3)
+			var sk := Skeleton3D.new()
+			var defs := [["root", -1, Vector3(0, 0, 0)], ["hips", 0, Vector3(0, 0.95, 0)], ["knee_l", 1, Vector3(-0.15, 0.5, 0)], ["foot_l", 2, Vector3(-0.15, 0.05, 0)],
+				["knee_r", 1, Vector3(0.15, 0.5, 0)], ["foot_r", 4, Vector3(0.15, 0.05, 0)], ["chest", 1, Vector3(0, 1.4, 0)], ["head", 6, Vector3(0, 1.75, 0)]]
+			for d in defs:
+				sk.add_bone(d[0])
+			for i in defs.size():
+				var parent: int = defs[i][1]
+				sk.set_bone_parent(i, parent)
+				var local: Vector3 = defs[i][2] - (defs[parent][2] if parent >= 0 else Vector3.ZERO)
+				sk.set_bone_rest(i, Transform3D(Basis(), local))
+			sk.reset_bone_poses()
+			sk.position = Vector3(obj_pos.x, 0.0, obj_pos.z)
+			add_child(sk)
+			dyn_obj.position = Vector3(0, 0.9, 0)
+			sk.add_child(dyn_obj)
+		if auto == 2:
+			dyn_obj.set_meta("bblight_no_proxy", true)
+		if auto == 0:
+			var proxy := SDFShadowProxy3D.new()
+			proxy.shape = SDFShadowProxy3D.SHAPE_BOX
+			proxy.box_size = obj_size
+			dyn_obj.add_child(proxy)
+		if dyn_obj.get_parent() == null:
+			add_child(dyn_obj)
+
+	for i in many:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _l_mesh(1.0 + 0.04 * i)
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		mi.position = Vector3(-2.7 + 0.28 * i, 1.1, -2.8)
+		add_child(mi)
+
+	var c := Camera3D.new()
+	add_child(c)
+	if cam == "out":
+		c.position = Vector3(9, 4, 9)
+		c.look_at_from_position(c.position, Vector3(0, 1.0, 0))
+	elif cam == "door":
+		c.look_at_from_position(Vector3(0, 1.5, -2.4), Vector3(0, 1.2, 3.5))
+	else:
+		c.look_at_from_position(Vector3(0, 1.5, 2.4), Vector3(0, 1.0, -3.0))
+	c.fov = 75
+	c.current = true
+
+	if level >= 0:
+		RenderQuality.set_level(level)
+	if budget > 0.0:
+		RenderQuality.gi_budget_ms = budget
+		RenderQuality.gi_tier_changed.connect(func(t): print("TIER ", t, " at ", snappedf(Time.get_ticks_msec() / 1000.0, 0.1), " s, gpu ms ", snappedf(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), 0.1)))
+		var t0 := Time.get_ticks_msec()
+		while (Time.get_ticks_msec() - t0) / 1000.0 < seconds:
+			await get_tree().process_frame
+	for i in frames:
+		await get_tree().process_frame
+	if sweep > 0.0 and dyn_obj != null:
+		var n := int(ceil(sweep))
+		for k in n + 1:
+			var f := float(k) / float(n)
+			dyn_obj.position = Vector3(lerpf(-6.0, 6.0, f), obj_pos.y, obj_pos.z)
+			for i in 40:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out.replace(".png", "") + "_" + str(k) + ".png")
+	await RenderingServer.frame_post_draw
+	# Average GPU time of the last frames (only a rough guide on software Vulkan).
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var gpu_sum := 0.0
+	for i in 20:
+		await RenderingServer.frame_post_draw
+		gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+	print("GPU_MS_AVG ", snappedf(gpu_sum / 20.0, 0.1))
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(out)
+	var small := img.duplicate()
+	small.resize(32, 18, Image.INTERPOLATE_BILINEAR)
+	var sum := 0.0
+	for y in 18:
+		for x in 32:
+			var col: Color = small.get_pixel(x, y)
+			sum += col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722
+	print("MEAN_LUMA ", snappedf(sum / (32.0 * 18.0), 0.0001), " bb=", bb, " quality=", quality, " cam=", cam, " door=", door)
+	if "--back" in OS.get_cmdline_user_args():
+		RenderQuality.set_level(0)
+		print("BACK tier ", RenderQuality.get_gi_tier(), " bblight=", ProjectSettings.get_setting("rendering/global_illumination/bblight/enabled"), "/", ProjectSettings.get_setting("rendering/global_illumination/bblight/quality"))
+	if level >= 0:
+		print("LEVEL ", level, " tier ", RenderQuality.get_gi_tier(), " bblight=", ProjectSettings.get_setting("rendering/global_illumination/bblight/enabled"), "/", ProjectSettings.get_setting("rendering/global_illumination/bblight/quality"), " gpu ms ", RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
+	get_tree().quit()

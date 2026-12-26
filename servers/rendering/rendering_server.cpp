@@ -3813,6 +3813,9 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/use_zstd_compression", true);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/strip_debug", false);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/strip_debug.release", true);
+	// Godot-Noa: the shader baker leaves out variants for motion vectors (TAA, FSR2), subsurface scattering, lightmaps and VoxelGI.
+	// A game that uses them anyway compiles them on first use, so this is safe, but can cause a hitch there.
+	GLOBAL_DEF("rendering/shader_compiler/shader_baker/leave_out_rare_variants", false);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/roughness_layers", PROPERTY_HINT_RANGE, "1,32,1"), 8);
 	GLOBAL_DEF_RST("rendering/reflections/sky_reflections/texture_array_reflections", true);

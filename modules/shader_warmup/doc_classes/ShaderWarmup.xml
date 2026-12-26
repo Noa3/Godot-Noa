@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ShaderWarmup" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Compiles the shaders of chosen scenes behind a loading screen and reads resources ahead of time.
+	</brief_description>
+	<description>
+		[ShaderWarmup] prepares the graphics of a game before the player needs them, so that effects, materials and particles do not cause a hitch the first time they appear. It also reads files ahead in the background while the player waits.
+		Put the paths of your first levels in [member warm_up_paths]. The node loads them with background threads and reads what they contain: meshes, materials, particles, lights, 2D sprites and environments. It then draws one copy of each in a small hidden viewport that has the same anti-aliasing and scaling settings as the game's main viewport. Scripts, physics and audio of those scenes are never run. While the engine compiles shaders and pipelines in the background, the node waits and reports [signal progress_changed].
+		The engine keeps compiled shaders in the user folder, and most graphics drivers keep their own cache of compiled pipelines there too. After the first run the same warm-up is much faster, because most of the work is read from those caches. The node also remembers that a warm-up was done for this game version, this graphics card and this driver ([method is_cache_current]). Use that to tell the player "first start, this takes a while".
+		With [member skip_when_cached] the node skips the drawing part when it was done before, and only loads the listed files. Leave it off unless you measured it: the pipelines of a new process still have to be created, and a graphics driver that keeps no cache on disk makes the first frame of the level slow again. Increase the project setting [code]application/config/version[/code] when you change the content of the listed scenes, so that the next start counts as new.
+		[codeblock]
+		func _ready():
+		    var warmup = ShaderWarmup.new()
+		    warmup.warm_up_paths = ["res://levels/level_1.tscn"]
+		    warmup.preload_paths = ["res://levels/level_2.tscn"]
+		    warmup.progress_changed.connect(func(p, status): $ProgressBar.value = p * 100.0)
+		    warmup.finished.connect(func(skipped): get_tree().change_scene_to_file("res://levels/level_1.tscn"))
+		    add_child(warmup)
+		[/codeblock]
+		For a ready-made loading screen use [ShaderWarmupScreen].
+		[b]What it cannot warm up:[/b] shaders and materials that a script creates while the game runs, effects that depend on game state (for example a material that is only assigned on a hit), and everything in a scene that is not a mesh, particle system, sprite, light or environment. Add such resources with [method warm_up_resource] or list their [code].tres[/code] files in [member warm_up_paths].
+		[b]Note:[/b] With the Compatibility renderer the warm-up runs on every start, because shader programs are built when they are first drawn and nothing the engine controls is kept on disk.
+		The project settings [code]rendering/shader_compiler/warm_up/paths[/code], [code]skip_when_cached[/code] and [code]timeout_seconds[/code] apply to every [ShaderWarmup] node. The skip is on if the node or the project setting asks for it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel">
+			<return type="void" />
+			<description>
+				Stops a running warm-up without emitting [signal finished] and without marking it as done.
+			</description>
+		</method>
+		<method name="get_loaded" qualifiers="const">
+			<return type="Resource" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns the resource that was loaded from [param path], or [code]null[/code] if it is not loaded yet, failed to load, or was released. Resources stay loaded until [method release_loaded] is called or the node is freed, if [member keep_loaded] is on.
+			</description>
+		</method>
+		<method name="get_progress" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns how far the warm-up is, from [code]0.0[/code] to [code]1.0[/code].
+			</description>
+		</method>
+		<method name="get_status" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path of the file that is being prepared right now.
+			</description>
+		</method>
+		<method name="is_cache_current" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if a warm-up was already finished for this game version, graphics card, driver and list of paths. Always [code]false[/code] with the Compatibility renderer.
+			</description>
+		</method>
+		<method name="is_finished" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after [signal finished] was emitted.
+			</description>
+		</method>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the warm-up is running.
+			</description>
+		</method>
+		<method name="release_loaded">
+			<return type="void" />
+			<description>
+				Lets go of all resources this node loaded. Resources that something else uses stay in memory.
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<param index="0" name="force" type="bool" default="false" />
+			<description>
+				Starts the warm-up. If [param force] is [code]true[/code], the warm-up also runs when it was already done for this setup. Without it, a finished warm-up is skipped and only the listed files are loaded.
+			</description>
+		</method>
+		<method name="was_skipped" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the last run did not warm up anything because it was already done.
+			</description>
+		</method>
+		<method name="warm_up_resource">
+			<return type="void" />
+			<param index="0" name="resource" type="Resource" />
+			<description>
+				Adds a resource that is already loaded to the warm-up. A [Mesh], a [Material] (3D, 2D, particle, sky or fog), an [Environment] or a [PackedScene] is drawn once. Can be called before [method start] or while the warm-up runs.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="autostart" type="bool" setter="set_autostart" getter="get_autostart" default="true">
+			If [code]true[/code], the warm-up starts when the node is ready. Never in the editor.
+		</member>
+		<member name="batch_size" type="int" setter="set_batch_size" getter="get_batch_size" default="48">
+			How many nodes are drawn at the same time in the hidden viewport. Lower values use less memory, higher values finish sooner.
+		</member>
+		<member name="keep_loaded" type="bool" setter="set_keep_loaded" getter="get_keep_loaded" default="true">
+			If [code]true[/code], the loaded resources stay in memory until [method release_loaded] is called or the node is freed. Use [method get_loaded] to hand them to the next scene without loading them again. If [code]false[/code], they are released when the warm-up finishes.
+		</member>
+		<member name="preload_paths" type="PackedStringArray" setter="set_preload_paths" getter="get_preload_paths" default="PackedStringArray()">
+			Files that are only loaded in the background, not drawn: the next scenes, large textures, sounds. Memory use is the same as if the game loaded them itself, so list only what is needed soon.
+		</member>
+		<member name="settle_frames" type="int" setter="set_settle_frames" getter="get_settle_frames" default="2">
+			How many frames each batch is drawn before the node checks whether the engine is still compiling.
+		</member>
+		<member name="skip_when_cached" type="bool" setter="set_skip_when_cached" getter="get_skip_when_cached" default="false">
+			If [code]true[/code], a warm-up that was already done for this setup is skipped and only the files are loaded. See the class description for the risk.
+		</member>
+		<member name="timeout_seconds" type="float" setter="set_timeout_seconds" getter="get_timeout_seconds" default="0.0">
+			The longest the node waits for the engine to finish compiling one batch. [code]0[/code] uses the project setting. After a timeout the warm-up still finishes but is not remembered.
+		</member>
+		<member name="warm_up_paths" type="PackedStringArray" setter="set_warm_up_paths" getter="get_warm_up_paths" default="PackedStringArray()">
+			Scenes, meshes, materials or environments to compile and draw once.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<param index="0" name="skipped" type="bool" />
+			<description>
+				Emitted when the warm-up and all loading are done. [param skipped] is [code]true[/code] if the warm-up was not needed.
+			</description>
+		</signal>
+		<signal name="progress_changed">
+			<param index="0" name="progress" type="float" />
+			<param index="1" name="status" type="String" />
+			<description>
+				Emitted when the progress changes. [param progress] goes from [code]0.0[/code] to [code]1.0[/code], [param status] is the path being prepared.
+			</description>
+		</signal>
+	</signals>
+</class>

@@ -940,6 +940,11 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
 			shader.enable_group(SHADER_GROUP_MULTIVIEW);
 		}
+
+		// Godot-Noa: variants for motion vectors (TAA, FSR2), subsurface scattering, lightmaps and VoxelGI. The shader baker
+		// can leave them out; a game that needs them anyway compiles them on first use.
+		shader.set_group_optional(SHADER_GROUP_ADVANCED, true);
+		shader.set_group_optional(SHADER_GROUP_ADVANCED_MULTIVIEW, true);
 	}
 
 	material_storage->shader_set_data_request_function(RendererRD::MaterialStorage::SHADER_TYPE_3D, _create_shader_funcs);

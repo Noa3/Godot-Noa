@@ -278,9 +278,13 @@
 /modules/raycast/**/*.py                      @godotengine/rendering @godotengine/buildsystem
 /modules/raycast/**/SCsub                     @godotengine/rendering @godotengine/buildsystem
 /modules/rust_support/                        @Noa3
+/modules/shader_warmup/                       @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/rust_support/**/*.py                 @Noa3 @godotengine/buildsystem
+/modules/shader_warmup/                       @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/rust_support/**/SCsub                @Noa3 @godotengine/buildsystem
+/modules/shader_warmup/                       @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/rust_support/editor/                 @Noa3 @godotengine/editor
+/modules/shader_warmup/                       @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/texture_streaming/                   @godotengine/rendering
 /modules/texture_streaming/**/*.py            @godotengine/rendering @godotengine/buildsystem
 /modules/texture_streaming/**/SCsub           @godotengine/rendering @godotengine/buildsystem
@@ -541,6 +545,7 @@
 /modules/render_quality/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/post_process/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/rust_support/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/shader_warmup/                       @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/surface_layers/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/timeline/                            @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /unity_compat/                                @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor

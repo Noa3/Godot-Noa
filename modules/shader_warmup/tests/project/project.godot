@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+
+config/name="ShaderWarmupTest"
+run/main_scene="res://test.tscn"
+config/version="1"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=180
+
+[rendering]
+
+rendering_device/pipeline_cache/enable=true

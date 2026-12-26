@@ -2,7 +2,7 @@
 
 Teil der Prüfung von Materialien, Schatten und Reflexionen (Rangliste: `MATERIAL_CHECKS.md`, Punkt 6).
 
-Projekteinstellung `rendering/reflections/specular_dfg/height_correlated`. Standard **aus**, in neuen Projekten **an**. Die Tabelle gibt es nur in Forward+. Mobile und Compatibility nutzen die Einstellung für die Energie-Kompensation der Mehrfachstreuung (PR 155).
+Projekteinstellung `rendering/reflections/specular_dfg/height_correlated`. Standard **aus**, in neuen Projekten **an**. Die Tabelle gibt es nur in Forward+. Mobile und Compatibility haben keine Tabelle: dort ändert die Einstellung nur die Energie-Kompensation der Mehrfachstreuung des **direkten** Lichts (PR 155), und nur bei eingeschalteter Einstellung `multiscatter_specular/enabled`. Indirekte Reflexionen (Lazarov-Näherung) bleiben gleich, ohne `multiscatter_specular` ändert sich dort nichts. Das ist so gewollt; der Test `tests/specular_dfg` zeigt darum in Mobile und Compatibility keinen Unterschied, `tests/multiscatter_specular -- --light` mit `multiscatter_specular/enabled=true` schon (Mobile 0,971 gegen 0,961).
 
 ## Befund
 

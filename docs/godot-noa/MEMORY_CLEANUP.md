@@ -77,7 +77,7 @@ Unity's "Incremental GC" spreads the work of its Boehm collector over frames. .N
 
 ## Finding leaks from reference cycles (GDScript)
 
-Two `RefCounted` objects that reference each other are never freed. The **ObjectDB Profiler** (editor, Debugger > Snapshots; `modules/objectdb_profiler`) already lists reference cycles per object ("ObjectDB Cycles" column), so we built nothing new.
+Two `RefCounted` objects that reference each other are never freed. The **ObjectDB Profiler** (editor, `modules/objectdb_profiler`) already lists reference cycles per object ("ObjectDB Cycles" column), so we built nothing new.
 
 ## Not done, on purpose
 

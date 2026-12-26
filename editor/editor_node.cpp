@@ -8907,6 +8907,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;
+	settings["rendering/textures/detail_normal/whiteout_blend"] = true;
 	settings["rendering/textures/triplanar/whiteout_normal_blend"] = true;
 	settings["rendering/environment/subsurface_scattering/round_kernel"] = true;
 	settings["rendering/environment/subsurface_scattering/depth_aware"] = true;

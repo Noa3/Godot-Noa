@@ -2137,8 +2137,20 @@ void fragment() {)";
 				break; // Internal value, skip.
 		}
 
-		code += R"(	vec3 detail_norm = mix(NORMAL_MAP, detail_norm_tex.rgb, detail_tex.a);
-	NORMAL_MAP = mix(NORMAL_MAP, detail_norm, detail_mask_tex.r);
+		if (GLOBAL_GET_CACHED(bool, "rendering/textures/detail_normal/whiteout_blend")) {
+			// Godot-Noa: Lay the detail normal on top of the base normal (whiteout blend) instead of replacing it.
+			code += R"(	vec3 detail_base_n = vec3(NORMAL_MAP.xy * 2.0 - 1.0, 0.0);
+	detail_base_n.z = sqrt(max(0.0, 1.0 - dot(detail_base_n.xy, detail_base_n.xy)));
+	vec3 detail_n = vec3(detail_norm_tex.xy * 2.0 - 1.0, 0.0);
+	detail_n.z = sqrt(max(0.0, 1.0 - dot(detail_n.xy, detail_n.xy)));
+	detail_n = normalize(vec3(detail_base_n.xy + detail_n.xy, detail_base_n.z * detail_n.z));
+	vec3 detail_norm = mix(NORMAL_MAP, vec3(detail_n.xy * 0.5 + 0.5, 1.0), detail_tex.a);
+)";
+		} else {
+			code += R"(	vec3 detail_norm = mix(NORMAL_MAP, detail_norm_tex.rgb, detail_tex.a);
+)";
+		}
+		code += R"(	NORMAL_MAP = mix(NORMAL_MAP, detail_norm, detail_mask_tex.r);
 	ALBEDO.rgb = mix(ALBEDO.rgb, detail, detail_mask_tex.r);
 )";
 	}

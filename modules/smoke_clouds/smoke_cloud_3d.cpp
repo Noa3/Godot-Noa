@@ -38,8 +38,10 @@
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "scene/resources/3d/primitive_meshes.h"
+#include "scene/resources/3d/sky_material.h"
 #include "scene/resources/3d/world_3d.h"
 #include "scene/resources/environment.h"
+#include "scene/resources/sky.h"
 #include "servers/physics_3d/physics_server_3d.h"
 
 Ref<Shader> SmokeCloud3D::shader;
@@ -59,14 +61,16 @@ uniform vec3 smoke_color = vec3(0.72, 0.74, 0.78);
 uniform float density = 2.5; // Per meter in a full cell.
 uniform float opacity = 1.0; // Goes down to 0 while the cloud fades out.
 uniform float erosion = 0.6;
-uniform float noise_scale = 0.5;
+uniform float billows = 0.45; // How much the billows thin out the inside of the cloud.
+uniform vec3 shade_color = vec3(0.79, 0.9, 1.0);
+uniform float noise_scale = 0.8;
 uniform float noise_speed = 0.15;
 uniform vec3 wind = vec3(0.0, 0.3, 0.0);
 uniform vec3 ambient_light = vec3(0.5); // Colour of the ambient light, already times its strength.
 uniform vec3 sun_light = vec3(0.0); // Colour times energy times glow; black if there is no sun.
 uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0); // Towards the sun, world space.
-uniform float anisotropy = 0.3;
-uniform int steps = 32;
+uniform float anisotropy = 0.6;
+uniform int steps = 48;
 uniform int self_shadow_steps = 3; // 0 = the smoke does not shade itself.
 uniform float self_shadow_strength = 0.85;
 uniform float self_shadow_length = 6.0;
@@ -111,8 +115,24 @@ float value_noise(vec3 x) {
 	return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y), mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
 }
 
-float cloud_noise(vec3 p) {
-	return 0.6 * value_noise(p) + 0.3 * value_noise(p * 2.03 + 17.1) + 0.1 * value_noise(p * 4.1 + 3.7);
+// Three scales of billows that roll slowly against each other, bent a little by a slow warp so that no feature looks like a grid.
+// Returns 0 to 1, with more contrast than plain noise. The time is a parameter: helper functions cannot read TIME.
+float billow_noise(vec3 pw, float t) {
+	vec3 p = pw * noise_scale;
+	vec3 w = vec3(value_noise(p * 0.7 + vec3(0.0, t * 1.3, 0.0)), value_noise(p * 0.7 + vec3(31.7, t * 0.9, 11.3)), value_noise(p * 0.7 + vec3(7.1, 53.9, t * 1.1)));
+	p += (w - 0.5) * 0.9;
+	float a = value_noise(p * 0.55 + wind * t);
+	float b = value_noise(p * 1.35 - wind * (t * 1.7) + 13.7);
+	float c = value_noise(p * 2.4 + vec3(t * 0.8, -t * 0.6, t * 0.5) + 5.3);
+	float n = 0.52 * a + 0.32 * b + 0.16 * c;
+	return clamp((n - 0.5) * 2.4 + 0.5, 0.0, 1.0);
+}
+
+// The two big octaves only, without the warp: the cheap version used to find out which side of a billow faces a light.
+float billow_light(vec3 pw, float t) {
+	vec3 p = pw * noise_scale;
+	float n = 0.6 * value_noise(p * 0.55 + wind * t) + 0.4 * value_noise(p * 1.35 - wind * (t * 1.7) + 13.7);
+	return clamp((n - 0.5) * 2.4 + 0.5, 0.0, 1.0);
 }
 
 float phase(float c, float g) {
@@ -120,9 +140,16 @@ float phase(float c, float g) {
 	return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 0.0001), 1.5);
 }
 
-// Smoke scatters in all directions, so the phase is softened a lot: looking into a light glows, but does not burn out.
-float soft_phase(float c, float g) {
-	return mix(1.0, phase(c, g), 0.35);
+// Smoke scatters most of a light forward: looking toward a light that is behind the smoke makes thin spots glow, the sides are
+// dimmer, and a little comes back toward the light. Mixed with plain isotropic scattering so that nothing goes black.
+float smoke_phase(float c) {
+	return mix(1.0, 0.65 * phase(c, anisotropy) + 0.35 * phase(c, -0.25), 0.7);
+}
+
+// Bright light is pressed together without changing its colour, so a strong flash stays orange instead of burning out to cream.
+vec3 soft_light(vec3 c) {
+	float m = max(c.r, max(c.g, c.b)) * 0.8;
+	return c * pow(1.0 + pow(m, 4.0), -0.25); // A soft clip at 1: the brightest channel never goes beyond it, the ratio of the colors stays.
 }
 
 float scene_distance(vec2 uv, mat4 inv_projection) {
@@ -153,18 +180,24 @@ float grid_at(vec3 pw) {
 	return textureLod(grid, uvw, 0.0).r * smoothstep(0.0, 0.5, m);
 }
 
-// How much of a light gets through the smoke on its way to a point: the grid is sampled along the way.
-float smoke_shadow(vec3 pw, vec3 toward_light_world, float len) {
+// How much of a light gets through the smoke on its way to a point: the grid is sampled along the way, at positions shifted by the
+// jitter so that the samples of neighboring pixels do not line up. Dense smoke still lets a little through (multiple scattering).
+float smoke_shadow(vec3 pw, vec3 toward_light_world, float len, float jit) {
 	int n = clamp(self_shadow_steps, 0, 8);
 	if (n == 0) {
 		return 1.0;
 	}
-	float ds = len / float(n);
+	// The samples are packed more densely near the point (squared spacing) and only nudged a little by the jitter: a large jitter
+	// would make the shade of neighboring pixels differ, which shows as a hatch pattern.
 	float tau = 0.0;
 	for (int i = 0; i < n; i++) {
-		tau += grid_at(pw + toward_light_world * (ds * (float(i) + 0.5)));
+		float u = (float(i) + 0.5 + (fract(jit + float(i) * 0.7548777) - 0.5) * 0.3) / float(n);
+		tau += grid_at(pw + toward_light_world * (len * u * u)) * (2.0 * u / float(n)) * len;
 	}
-	return mix(1.0, exp(-tau * ds * density), self_shadow_strength);
+	tau *= density;
+
+	float through = max(exp(-tau), 0.22 * exp(-tau * 0.3));
+	return mix(1.0, through, self_shadow_strength);
 }
 
 // The real shadow maps of the lights, where the renderer can give them to the shader (Forward+ and Mobile).
@@ -230,7 +263,8 @@ void fragment() {
 	vec3 sun_world = normalize(sun_direction);
 	vec3 sun_view = normalize((VIEW_MATRIX * vec4(sun_world, 0.0)).xyz);
 	bool sun_on = dot(sun_light, vec3(1.0)) > 0.0;
-	float sun_phase = 0.45 * soft_phase(dot(sun_view, dv), anisotropy);
+	float sun_phase = 1.1 * smoke_phase(dot(sun_view, dv));
+	float roll_time = TIME * noise_speed;
 
 	int lamps = clamp(lamp_count, 0, 4);
 	vec3 lamp_view_pos[4];
@@ -254,24 +288,32 @@ void fragment() {
 		if (raw < 0.004) {
 			continue;
 		}
-		float dens = raw;
-		if (erosion > 0.0) {
-			// The noise bites into the thin edges of the cloud and leaves its core alone.
-			float n = cloud_noise(pw * noise_scale + wind * (TIME * noise_speed));
-			dens = clamp((raw - erosion * (1.0 - n)) / max(1.0 - erosion, 0.05), 0.0, 1.0) * mix(0.8, 1.2, n);
-		}
-		dens *= density * opacity;
+		// The structure: billows eat into the thin edges and thin out the inside here and there.
+		float shape = billow_noise(pw, roll_time);
+		float core = clamp((raw - erosion * (1.0 - shape)) / max(1.0 - erosion, 0.05), 0.0, 1.0);
+		core *= mix(1.0 - billows, 1.0, shape);
+		float dens = core * density * opacity;
 		if (dens <= 0.0) {
 			continue;
 		}
+		float jit = jitter;
 
-		vec3 lit = ambient_light;
+		// Ambient light is blocked by the smoke around a point (up, and outward from the middle of the cloud): the inside is darker.
+		vec3 amb = ambient_light;
+		if (self_shadow_steps > 0) {
+			vec3 outward = normalize(pw - grid_center + vec3(0.0001));
+			float tau_ao = grid_at(pw + outward * 0.9) + grid_at(pw + outward * 1.9) + grid_at(pw + vec3(0.0, 1.2, 0.0));
+			amb *= mix(1.0, exp(-tau_ao * density * 0.35), 0.75 * self_shadow_strength);
+		}
+		vec3 direct = vec3(0.0);
 		if (sun_on) {
-			float vis = smoke_shadow(pw, sun_world, self_shadow_length);
+			float vis = smoke_shadow(pw, sun_world, self_shadow_length, jit);
 			if (use_maps) {
 				vis *= map_shadow_sun(sun_map, pv);
 			}
-			lit += sun_light * (sun_phase * vis);
+			// The side of a billow that faces the light is brighter than the side that faces away.
+			float relief = clamp(1.0 + 1.8 * (billow_light(pw, roll_time) - billow_light(pw + sun_world * 0.6, roll_time)), 0.35, 1.5);
+			direct += sun_light * (sun_phase * vis * mix(1.0, relief, self_shadow_strength));
 		}
 		for (int j = 0; j < lamps; j++) {
 			vec3 to_lamp = lamp_view_pos[j] - pv;
@@ -289,15 +331,20 @@ void fragment() {
 			}
 			if (att > 0.002) {
 				vec3 ld_world = normalize(lamp_pos[j].xyz - pw);
-				float vis = smoke_shadow(pw, ld_world, min(dist * 0.97, self_shadow_length));
+				float vis = smoke_shadow(pw, ld_world, min(dist * 0.97, self_shadow_length), fract(jit + 0.37 * float(j + 1)));
 				if (use_maps) {
 					vis *= map_shadow_lamp(lamp_map[j], pv, lamp_dir[j].w > -1.5);
 				}
-				lit += lamp_color[j].rgb * (att * soft_phase(dot(ld, dv), anisotropy) * vis);
+				float relief = clamp(1.0 + 1.8 * (billow_light(pw, roll_time) - billow_light(pw + ld_world * 0.6, roll_time)), 0.35, 1.5);
+				direct += lamp_color[j].rgb * (att * smoke_phase(dot(ld, dv)) * vis * mix(1.0, relief, self_shadow_strength));
 			}
 		}
+		// Dense, shaded smoke is a little bluish.
+		float dark = 1.0 - clamp(max(direct.r, max(direct.g, direct.b)) * 1.5, 0.0, 1.0);
+		vec3 albedo = smoke_color * mix(vec3(1.0), shade_color, dark * smoothstep(0.3, 1.0, core));
+		vec3 lit = amb + soft_light(direct);
 		float step_trans = exp(-dens * dt);
-		scatter += trans * (1.0 - step_trans) * smoke_color * lit;
+		scatter += trans * (1.0 - step_trans) * albedo * lit;
 		trans *= step_trans;
 		if (trans < 0.01) {
 			break;
@@ -305,7 +352,12 @@ void fragment() {
 	}
 
 	float raw_alpha = 1.0 - trans;
-	ALBEDO = scatter / max(raw_alpha, 0.0001);
+	vec3 smoke_out = scatter / max(raw_alpha, 0.0001);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// The Compatibility renderer reads the colour of an unshaded surface as sRGB; the light was worked out in linear space.
+	smoke_out = mix(smoke_out * 12.92, 1.055 * pow(smoke_out, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), smoke_out));
+#endif
+	ALBEDO = smoke_out;
 	ALPHA = raw_alpha;
 }
 )";
@@ -353,9 +405,13 @@ void SmokeCloud3D::_push_parameters() {
 	if (material.is_null()) {
 		return;
 	}
-	material->set_shader_parameter("smoke_color", Vector3(color.r, color.g, color.b));
+	const Color linear_color = color.srgb_to_linear();
+	material->set_shader_parameter("smoke_color", Vector3(linear_color.r, linear_color.g, linear_color.b));
 	material->set_shader_parameter("density", density);
 	material->set_shader_parameter("erosion", erosion);
+	material->set_shader_parameter("billows", billows);
+	const Color linear_shade = shade_color.srgb_to_linear();
+	material->set_shader_parameter("shade_color", Vector3(linear_shade.r, linear_shade.g, linear_shade.b));
 	material->set_shader_parameter("noise_scale", noise_scale);
 	material->set_shader_parameter("noise_speed", noise_speed);
 	material->set_shader_parameter("wind", wind);
@@ -478,7 +534,7 @@ void SmokeCloud3D::_push_frame_state() {
 			continue;
 		}
 		const float range = MAX(light->get_param(Light3D::PARAM_RANGE), 0.01f);
-		const Color c = light->get_color();
+		const Color c = light->get_color().srgb_to_linear();
 		const float energy = light->get_param(Light3D::PARAM_ENERGY) * light_glow;
 		const Transform3D t = light->get_global_transform();
 		SpotLight3D *spot = Object::cast_to<SpotLight3D>(light);
@@ -515,7 +571,7 @@ void SmokeCloud3D::_push_frame_state() {
 			// A light shines along its -Z axis; the sun is in the opposite direction.
 			sun_direction = sun->get_global_transform().basis.get_column(2).normalized();
 			const float energy = sun->get_param(Light3D::PARAM_ENERGY);
-			const Color c = sun->get_color();
+			const Color c = sun->get_color().srgb_to_linear();
 			sun_color = Color(c.r * energy * sun_glow, c.g * energy * sun_glow, c.b * energy * sun_glow);
 		}
 	}
@@ -532,13 +588,25 @@ void SmokeCloud3D::_push_frame_state() {
 	if (env.is_valid()) {
 		switch (env->get_ambient_source()) {
 			case Environment::AMBIENT_SOURCE_COLOR: {
-				ambient_color = env->get_ambient_light_color() * env->get_ambient_light_energy();
+				ambient_color = env->get_ambient_light_color().srgb_to_linear() * env->get_ambient_light_energy();
 			} break;
 			case Environment::AMBIENT_SOURCE_DISABLED: {
 				ambient_color = Color(0, 0, 0);
 			} break;
 			default: {
-				ambient_color = Color(0.5f, 0.5f, 0.5f) * env->get_ambient_light_energy();
+				// Light from the sky: the average of a procedural sky's colors, otherwise a neutral gray.
+				Color sky_color(0.5f, 0.5f, 0.5f);
+				Ref<Sky> sky = env->get_sky();
+				if (sky.is_valid()) {
+					Ref<ProceduralSkyMaterial> sky_material = sky->get_material();
+					if (sky_material.is_valid()) {
+						sky_color = (sky_material->get_sky_top_color().srgb_to_linear() + sky_material->get_sky_horizon_color().srgb_to_linear()) * 0.5f * sky_material->get_sky_energy_multiplier();
+					}
+				}
+				// A sky is bluer than the light it gives: half of its colour is taken out.
+				const float gray = sky_color.r * 0.3f + sky_color.g * 0.59f + sky_color.b * 0.11f;
+				sky_color = sky_color.lerp(Color(gray, gray, gray), 0.5f);
+				ambient_color = sky_color * env->get_ambient_light_energy();
 			} break;
 		}
 	}
@@ -797,6 +865,8 @@ void SmokeCloud3D::_upload() {
 	}
 	Vector<Ref<Image>> slices;
 	slices.resize(dims.z);
+	Vector3i occupied_min(dims.x, dims.y, dims.z);
+	Vector3i occupied_max(-1, -1, -1);
 	for (int z = 0; z < dims.z; z++) {
 		Vector<uint8_t> data;
 		data.resize(dims.x * dims.y);
@@ -829,12 +899,29 @@ void SmokeCloud3D::_upload() {
 					}
 				}
 				w[x + y * dims.x] = uint8_t(CLAMP(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+				if (v > 0.004f) {
+					occupied_min = occupied_min.min(Vector3i(x, y, z));
+					occupied_max = occupied_max.max(Vector3i(x, y, z));
+				}
 			}
 		}
 		slices.write[z] = Image::create_from_data(dims.x, dims.y, false, Image::FORMAT_R8, data);
 	}
 	grid_texture->update(slices);
 	texture_dirty = false;
+	// Only the box around the smoke is drawn and marched: the steps are spent on the smoke, not on the empty rest of the grid.
+	if (mesh_instance && running) {
+		if (occupied_max.x < 0) {
+			mesh_instance->set_visible(false);
+		} else {
+			const Vector3 lo = grid_origin + (Vector3(occupied_min) - Vector3(1.5f, 1.5f, 1.5f)) * voxel;
+			const Vector3 hi = grid_origin + (Vector3(occupied_max) + Vector3(2.5f, 2.5f, 2.5f)) * voxel;
+			const Vector3 box_lo = lo.max(grid_origin);
+			const Vector3 box_hi = hi.min(grid_origin + grid_extent);
+			mesh_instance->set_global_transform(Transform3D(Basis::from_scale(box_hi - box_lo), (box_lo + box_hi) * 0.5f));
+			mesh_instance->set_visible(true);
+		}
+	}
 }
 
 void SmokeCloud3D::_finish() {
@@ -996,10 +1083,13 @@ void SmokeCloud3D::add_hole(const Vector3 &p_position, float p_radius) {
 	for (int z = lo.z; z <= hi.z; z++) {
 		for (int y = lo.y; y <= hi.y; y++) {
 			for (int x = lo.x; x <= hi.x; x++) {
-				if (Vector3(x + 0.5f, y + 0.5f, z + 0.5f).distance_to(local) <= r) {
+				const float d = Vector3(x + 0.5f, y + 0.5f, z + 0.5f).distance_to(local) / r;
+				if (d < 1.0f) {
+					// Full in the middle, a soft edge outward, so the hole looks like a cavity and not like a cut.
 					const int i = _index(x, y, z);
-					cells.write[i] = 0.0f;
-					hole.write[i] = 1.0f;
+					const float h = 1.0f - Math::smoothstep(0.55f, 1.0f, d);
+					hole.write[i] = MAX(hole[i], h);
+					cells.write[i] *= 1.0f - h;
 				}
 			}
 		}
@@ -1096,6 +1186,8 @@ SMOKE_SETTER(fade_time, float, MAX(p_value, 0.05f))
 SMOKE_SETTER_REF(color, Color, p_value)
 SMOKE_SETTER(density, float, MAX(p_value, 0.0f))
 SMOKE_SETTER(erosion, float, CLAMP(p_value, 0.0f, 0.95f))
+SMOKE_SETTER(billows, float, CLAMP(p_value, 0.0f, 0.95f))
+SMOKE_SETTER_REF(shade_color, Color, p_value)
 SMOKE_SETTER(noise_scale, float, MAX(p_value, 0.02f))
 SMOKE_SETTER(noise_speed, float, CLAMP(p_value, 0.0f, 2.0f))
 SMOKE_SETTER_REF(wind, Vector3, p_value)
@@ -1134,6 +1226,8 @@ void SmokeCloud3D::_bind_methods() {
 	SMOKE_BIND(color)
 	SMOKE_BIND(density)
 	SMOKE_BIND(erosion)
+	SMOKE_BIND(billows)
+	SMOKE_BIND(shade_color)
 	SMOKE_BIND(noise_scale)
 	SMOKE_BIND(noise_speed)
 	SMOKE_BIND(wind)
@@ -1163,6 +1257,8 @@ void SmokeCloud3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color", PROPERTY_HINT_COLOR_NO_ALPHA), "set_color", "get_color");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "density", PROPERTY_HINT_RANGE, "0,10,0.01,or_greater"), "set_density", "get_density");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "erosion", PROPERTY_HINT_RANGE, "0,0.95,0.01"), "set_erosion", "get_erosion");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "billows", PROPERTY_HINT_RANGE, "0,0.95,0.01"), "set_billows", "get_billows");
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "shade_color", PROPERTY_HINT_COLOR_NO_ALPHA), "set_shade_color", "get_shade_color");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "noise_scale", PROPERTY_HINT_RANGE, "0.02,5,0.01,or_greater"), "set_noise_scale", "get_noise_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "noise_speed", PROPERTY_HINT_RANGE, "0,2,0.01"), "set_noise_speed", "get_noise_speed");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "wind"), "set_wind", "get_wind");

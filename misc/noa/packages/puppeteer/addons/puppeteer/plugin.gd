@@ -11,6 +11,7 @@ const _Export := preload("res://addons/puppeteer/editor/export_filter.gd")
 var _importer: EditorImportPlugin
 var _export: EditorExportPlugin
 var _tools: RefCounted
+var _cubism: PuppeteerCubismTools
 var _studio: PuppeteerStudio
 
 
@@ -21,6 +22,8 @@ func _enter_tree() -> void:
 	add_export_plugin(_export)
 	_tools = _Tools.new()
 	_tools.install(self)
+	_cubism = PuppeteerCubismTools.new()
+	_cubism.install(self)
 	_studio = PuppeteerStudio.new()
 	_studio.visible = false
 	EditorInterface.get_editor_main_screen().add_child(_studio)
@@ -30,6 +33,9 @@ func _exit_tree() -> void:
 	if _studio != null:
 		_studio.queue_free()
 		_studio = null
+	if _cubism != null:
+		_cubism.uninstall(self)
+		_cubism = null
 	if _tools != null:
 		_tools.uninstall(self)
 		_tools = null

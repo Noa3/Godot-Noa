@@ -108,6 +108,8 @@ static var backend_factories := {}
 func _make_backend(d: PuppeteerFigureData) -> PuppeteerBackend:
 	if d.backend == "puppeteer":
 		return PuppeteerRuntime.new()
+	if d.backend == "cubism" and not backend_factories.has("cubism"):
+		return PuppeteerCubismBackend.new()
 	if backend_factories.has(d.backend):
 		return (backend_factories[d.backend] as Callable).call(d)
 	return null

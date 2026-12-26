@@ -12,4 +12,4 @@ run/main_scene=""
 [debug]
 
 physics/debugger/enabled=true
-physics/debugger/toggle_key=4194339
+physics/debugger/toggle_key=4194335

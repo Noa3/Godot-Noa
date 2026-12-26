@@ -27,7 +27,7 @@
 
 ## How to turn it on
 
-- Project settings: `debug/physics/debugger/enabled` shows it from the first frame. `debug/physics/debugger/toggle_key` is a key code (for example `4194339` for F8; F9 is often taken by other debug tools) that shows and hides it while the game runs. If neither is set, the debugger is not created and the scene tree is untouched.
+- Project settings: `debug/physics/debugger/enabled` shows it from the first frame. `debug/physics/debugger/toggle_key` is a key code (for example `4194335` for F4; F5 to F8 are used by the editor to run and stop the game, and F9 is often taken by other debug tools) that shows and hides it while the game runs. If neither is set, the debugger is not created and the scene tree is untouched.
 - From a script, or in a scene: add a `PhysicsDebugger` node. Check `ClassDB.class_exists("PhysicsDebugger")` first if the same project is exported with release templates.
 
 The node has `enabled`, `show_overlay`, `show_shapes`, `show_velocities` and `velocity_scale`. `get_statistics_3d()`, `get_statistics_2d()` and `get_warnings()` return the numbers and warnings as data, for tests or your own overlay.

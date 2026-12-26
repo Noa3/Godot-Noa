@@ -7,8 +7,8 @@ optionalen Modul `input_system`. Es fällt aus Spielen heraus, die keine seiner 
 
 | Unity | Godot-Noa | Stand |
 |---|---|---|
-| Input Manager (`Input.GetAxis`, `GetButton`, `GetKey`, Achsen in den Projekteinstellungen) | `InputManager` | PR A (dieser Stand) |
-| Input System (Action-Asset, Action Maps, Bindings, Composites, Prozessoren, Interaktionen) | `InputActionSet` und Verwandte | PR B |
+| Input Manager (`Input.GetAxis`, `GetButton`, `GetKey`, Achsen in den Projekteinstellungen) | `InputManager` | PR A (PR 237) |
+| Input System (Action-Asset, Action Maps, Bindings, Composites, Prozessoren, Interaktionen) | `InputActionSet` und Verwandte | PR B (dieser Stand) |
 | `PlayerInput`, Control Schemes, mehrere lokale Spieler | `InputPlayer`, `InputPlayerManager` | PR C |
 | Rebinding mit Speichern, Tastensymbole je Gerät | | PR D |
 | Editor für das Action-Asset | | PR E |
@@ -79,3 +79,63 @@ Achsen machen jeden Frame genau einen Schritt, auch ohne Abfrage.
   sind hier gleich.
 - Buchstaben gelten nach dem Tastenaufdruck der Belegung (wie bei Unity), nicht nach der Position der Taste.
 - Touch-Eingaben des alten Systems (`touchCount`, `GetTouch`) gibt es hier nicht; dafür Godots `InputEventScreenTouch`.
+
+## Neues System: `InputActionSet`
+
+Ein Action-Asset mit Maps (`Player`, `UI`, `Vehicle` ...), Actions, Bindings und Control Schemes.
+Die Datei `.inputactions` ist JSON im selben Aufbau wie in Unity (`maps`, `actions`, `bindings`,
+`controlSchemes`), eine solche Datei lässt sich also unverändert laden und speichern.
+(`load("res://Controls.inputactions")`, `ResourceSaver.save(...)`.) Man kann das Asset auch im Code bauen.
+
+```gdscript
+var controls: InputActionSet = load("res://Controls.inputactions")
+controls.enable()                       # ab jetzt wird jeden Frame vor allen anderen Knoten aktualisiert
+var move: InputAction = controls.find_action("Player/Move")
+var jump: InputAction = controls.find_action("Jump")
+jump.performed.connect(func(ctx): player.jump())
+
+func _process(delta):
+    var v: Vector2 = move.read_value()      # y zeigt nach oben, wie bei Sticks in Unity
+    if jump.was_pressed_this_frame(): ...
+```
+
+Im Code bauen:
+
+```gdscript
+var set := InputActionSet.new()
+var map := set.add_action_map("Player")
+map.add_action("Move", InputAction.TYPE_VALUE).expected_control_type = "Vector2"
+map.add_composite("Move", "2DVector(mode=2)", {"up": "<Keyboard>/w", "down": "<Keyboard>/s", "left": "<Keyboard>/a", "right": "<Keyboard>/d"}, "Keyboard")
+map.add_binding("Move", "<Gamepad>/leftStick", "Gamepad")
+set.add_control_scheme("Keyboard"); set.add_control_scheme("Gamepad")
+set.enable()
+```
+
+| Unity | Godot-Noa |
+|---|---|
+| `InputActionAsset`, `Instantiate()` | `InputActionSet`, `instantiate()` (eigene Kopie mit eigenem Zustand, z. B. je Spieler) |
+| `InputActionMap.Enable()/Disable()` | `InputActionMap.enable()/disable()` |
+| `action.ReadValue<T>()` | `read_value()` (float oder Vector2) |
+| `IsPressed()`, `WasPressedThisFrame()`, `WasReleasedThisFrame()`, `WasPerformedThisFrame()` | `is_pressed()`, `was_pressed_this_frame()`, ... |
+| `started`, `performed`, `canceled` | Signale `started`, `performed`, `canceled` mit `InputActionContext` |
+| Action-Typen Value, Button, PassThrough | `InputAction.TYPE_VALUE`, `TYPE_BUTTON`, `TYPE_PASS_THROUGH` |
+| Control Schemes, Binding Groups | `InputControlScheme`, `set_active_control_scheme()`, Gruppen am Binding |
+
+**Pfade der Controls:** `<Keyboard>/space`, `<Keyboard>/leftArrow`, `<Keyboard>/anyKey`, `<Mouse>/leftButton`,
+`<Mouse>/delta` (und `/x`, `/y`), `<Mouse>/scroll`, `<Mouse>/position`, `<Gamepad>/buttonSouth` (auch `a`, `cross` ...),
+`<Gamepad>/leftStick` (und `/up`, `/x` ...), `<Gamepad>/dpad`, `<Gamepad>/leftTrigger`, `<Touchscreen>/primaryTouch/press|position|delta`,
+`<Pointer>/position`, `<Pointer>/press` und die Nutzungen `*/{Submit}`, `*/{Cancel}`, `*/{PrimaryAction}`, `*/{SecondaryAction}`.
+Tasten gelten nach ihrer Position auf der Tastatur, nicht nach dem Aufdruck.
+
+**Composites:** `1DAxis`, `2DVector(mode=0|1|2)` (normalisiert, digital, analog), `ButtonWithOneModifier`, `ButtonWithTwoModifiers`.
+
+**Prozessoren:** `invert`, `invertVector2`, `scale`, `scaleVector2`, `clamp`, `normalize`, `normalizeVector2`, `axisDeadzone`, `stickDeadzone`.
+
+**Interaktionen:** `press(behavior)`, `hold(duration)`, `tap(duration)`, `slowTap(duration)`, `multiTap(tapTime,tapDelay,tapCount)`.
+
+### Unterschiede, die man kennen sollte
+- Vector2-Werte haben `y` nach oben (Stick, Steuerkreuz, Mausbewegung, 2D-Composites), anders als Godots `Input.get_vector`.
+- `<Mouse>/position` ist in Godot-Koordinaten (Ursprung oben links), das Mausrad liefert 1 je Raste.
+- Interaktionen am Binding werden zu denen der Action hinzugefügt (sie gelten für die ganze Action), nicht nur für dieses Binding.
+- Godot meldet linke und rechte Umschalt-/Strg-/Alt-Taste als eine Taste.
+- Noch nicht in diesem PR: Spieler-Knoten und mehrere lokale Spieler (PR C), automatisches Umschalten des Control Schemes (PR C), Rebinding (PR D), Editor (PR E).

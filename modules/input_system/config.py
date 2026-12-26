@@ -13,6 +13,12 @@ def configure(env):
 
 def get_doc_classes():
     return [
+        "InputAction",
+        "InputActionContext",
+        "InputActionMap",
+        "InputActionSet",
+        "InputBinding",
+        "InputControlScheme",
         "InputManager",
     ]
 

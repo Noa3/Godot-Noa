@@ -157,6 +157,12 @@ enum Side {
 	set(value):
 		align_to_ground = value
 		queue_rebuild()
+## Sinks objects into slopes so that the downhill side does not hang in the air: the object goes down by tan(slope)
+## times its half width, times this value. 0 switches it off, 1 puts the uphill edge on the ground.
+@export_range(0.0, 2.0, 0.01) var slope_sink := 0.0:
+	set(value):
+		slope_sink = value
+		queue_rebuild()
 @export_group("Sections")
 ## Cuts the MultiMeshes into pieces of this length of curve, each culled on its own. 0 builds one.
 @export_range(0.0, 1000.0, 0.5, "or_greater", "suffix:m") var section_length := 64.0:
@@ -390,6 +396,7 @@ func _add_placements(plan: Array, role: StringName, piece: SplinePiece, o: float
 		if randomize_fields:
 			lateral += rng.randf_range(-lateral_jitter, lateral_jitter)
 		var local := frame.origin + frame.basis.x * lateral + frame.basis.y * height_offset
+		var slope_tan := 0.0
 		var basis := frame.basis.orthonormalized()
 		if not align_to_curve:
 			basis = Basis.IDENTITY
@@ -400,6 +407,10 @@ func _add_placements(plan: Array, role: StringName, piece: SplinePiece, o: float
 			if not is_nan(h):
 				world.y = h + height_offset
 				local = _from_world_to_curve(world, self_to_world, to_node)
+				if slope_sink > 0.0:
+					var n_world := ground.normal_at(world).normalized()
+					if n_world.y > 0.05:
+						slope_tan = sqrt(maxf(1.0 - n_world.y * n_world.y, 0.0)) / n_world.y
 				if align_to_ground > 0.0:
 					var n := ground.normal_at(world)
 					# n is in world space; bring it to the curve's space
@@ -417,6 +428,13 @@ func _add_placements(plan: Array, role: StringName, piece: SplinePiece, o: float
 			basis = basis.scaled(Vector3.ONE * rng.randf_range(minf(scale_min, scale_max), maxf(scale_min, scale_max)))
 		elif scale_min != 1.0:
 			basis = basis.scaled(Vector3.ONE * scale_min)
+		if slope_tan > 0.0:
+			var half_width := 0.5
+			if piece.mesh != null:
+				var box := piece.mesh.get_aabb()
+				half_width = maxf(box.size.x, box.size.z) * 0.5 * piece.scale.x * basis.get_scale().x
+			var down_world := -(self_to_world.basis.inverse() * Vector3.UP)
+			local += to_node.basis.inverse() * down_world.normalized() * (slope_tan * half_width * slope_sink)
 		var in_curve_space := Transform3D(basis, local) * piece.get_local_transform()
 		plan.push_back({"transform": to_node * in_curve_space, "role": role, "offset": o, "piece": piece})
 

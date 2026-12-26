@@ -13,7 +13,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 c = texture(albedo_texture, UV) * COLOR * tint;
+	vec4 c = texture(albedo_texture, UV) * ribbon_vertex_color(COLOR) * tint;
 	ALBEDO = c.rgb;
 	ALPHA = c.a;
 }

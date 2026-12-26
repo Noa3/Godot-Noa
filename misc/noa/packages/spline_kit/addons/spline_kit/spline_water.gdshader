@@ -19,7 +19,7 @@ uniform vec2 wave_tiling_b = vec2(2.3, 5.0);
 uniform float wave_strength = 0.65;
 uniform sampler2D foam_texture : hint_default_white, repeat_enable, filter_linear_mipmap;
 uniform vec4 foam_color : source_color = vec4(0.92, 0.96, 0.97, 1.0);
-uniform float foam_width = 0.45;        // meters of depth where foam shows
+uniform float foam_width = 0.3;        // meters of depth where foam shows
 uniform float roughness_value = 0.04;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
@@ -61,10 +61,13 @@ void fragment() {
 	vec3 water_tint = mix(shallow_color.rgb, deep_color.rgb, clamp(absorb * 1.25, 0.0, 1.0));
 	vec3 color = mix(under * shallow_color.rgb * 1.6, water_tint, absorb);
 
-	float foam_noise = texture(foam_texture, vec2(UV.x * 5.0 - t * 0.6, UV.y * 9.0)).r;
-	float foam_edge = 1.0 - smoothstep(0.0, foam_width, depth);
-	float foam = clamp(foam_edge * (0.35 + foam_noise * 1.1) - 0.1, 0.0, 1.0);
-	foam = smoothstep(0.25, 0.7, foam);
+	// Foam: a thin, uneven, lapping rim at the shore. Two noise scales decide how far it reaches and where it breaks up.
+	float n1 = texture(foam_texture, vec2(UV.x * 2.5 - t * 0.35, UV.y * 6.0)).r;
+	float n2 = texture(foam_texture, vec2(UV.x * 9.0 + t * 0.55, UV.y * 13.0 + t * 0.2)).r;
+	float lap = 0.55 + 0.45 * sin(TIME * 0.8 + UV.x * 17.0 + n1 * 7.0);
+	float reach = max(foam_width * (0.1 + 0.9 * n1) * lap, 0.001);
+	float foam_edge = 1.0 - smoothstep(0.0, reach, depth);
+	float foam = smoothstep(0.2, 0.6, foam_edge * (0.45 + n2 * 0.9) - 0.15);
 
 	ALBEDO = foam_color.rgb * foam * 0.9 + vec3(0.01);
 	EMISSION = color * (1.0 - foam);

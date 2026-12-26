@@ -421,6 +421,35 @@ func remove_note(id: String) -> bool:
 	return _edit("Remove note", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.remove_note(doc, id))
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Results of a helper (see PuppeteerCommission and PuppeteerTakeCheck)
+
+## Replaces the figure with the figure of a take, as one undoable step, after the strict check passed. What the take cannot
+## carry stays: the PSD link ("source") and the pinned notes. Returns {ok, errors}; nothing changes if it is not ok.
+func accept_take(take_dir: String) -> Dictionary:
+	var result := PuppeteerTakeCheck.check_take(take_dir)
+	if not result["ok"]:
+		return {"ok": false, "errors": result["errors"]}
+	var errors := []
+	var taken := PuppeteerDocument.load_file(result["figure"], errors)
+	if taken == null:
+		return {"ok": false, "errors": PackedStringArray(errors)}
+	var next := taken.document
+	if document.has("source"):
+		next["source"] = document["source"].duplicate(true)
+	if document.has("notes"):
+		next["notes"] = document["notes"].duplicate(true)
+	var old_sources := {}
+	for n: Dictionary in document.get("nodes", []):
+		if n.has("source"):
+			old_sources[String(n["id"])] = n["source"]
+	for n: Dictionary in next.get("nodes", []):
+		if old_sources.has(String(n["id"])):
+			n["source"] = (old_sources[String(n["id"])] as Dictionary).duplicate(true)
+	set_state("Accept helper result", next, taken.images)
+	return {"ok": true, "errors": PackedStringArray()}
+
+
 func _make(action: String, make: Callable) -> String:
 	var made := [""]
 	var ok := _edit(action, "", func(doc: Dictionary) -> bool:

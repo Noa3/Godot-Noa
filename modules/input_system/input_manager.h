@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "input_actions.h"
 #include "input_names.h"
 
 #include "core/input/input_event.h"
@@ -96,6 +97,9 @@ private:
 	Vector2 touch_position;
 	Vector2 touch_delta;
 	HashSet<String> reported_unknown;
+	Ref<InputActionSet> project_actions;
+	bool project_actions_loaded = false;
+	bool project_actions_enabled = false;
 
 	void _ensure_loaded();
 	void _parse_axes(const Array &p_axes);
@@ -161,6 +165,10 @@ public:
 	Vector2 get_touch_position() const { return touch_position; }
 	Vector2 get_touch_delta() const { return touch_delta; }
 	PackedStringArray get_joystick_names() const;
+
+	// The action asset named in the project setting input_actions/project_actions, enabled while the game runs. Null if none.
+	Ref<InputActionSet> get_project_actions();
+	void _enable_project_actions();
 
 	// Called by the runtime hook, or directly by tests.
 	void _on_input_event(const Ref<InputEvent> &p_event);

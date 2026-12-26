@@ -20,6 +20,8 @@ def get_doc_classes():
         "InputBinding",
         "InputControlScheme",
         "InputManager",
+        "InputPlayer",
+        "InputPlayerManager",
     ]
 
 

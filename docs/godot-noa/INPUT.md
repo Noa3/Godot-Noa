@@ -9,7 +9,7 @@ optionalen Modul `input_system`. Es fällt aus Spielen heraus, die keine seiner 
 |---|---|---|
 | Input Manager (`Input.GetAxis`, `GetButton`, `GetKey`, Achsen in den Projekteinstellungen) | `InputManager` | PR A (PR 237) |
 | Input System (Action-Asset, Action Maps, Bindings, Composites, Prozessoren, Interaktionen) | `InputActionSet` und Verwandte | PR B (dieser Stand) |
-| `PlayerInput`, Control Schemes, mehrere lokale Spieler | `InputPlayer`, `InputPlayerManager` | PR C |
+| `PlayerInput`, Control Schemes, mehrere lokale Spieler | `InputPlayer`, `InputPlayerManager` | PR C (dieser Stand) |
 | Rebinding mit Speichern, Tastensymbole je Gerät | | PR D |
 | Editor für das Action-Asset | | PR E |
 | Import (`InputManager.asset`, `.inputactions`) | Importer-Thread, Format siehe unten | mit PR B/E |
@@ -138,4 +138,31 @@ Tasten gelten nach ihrer Position auf der Tastatur, nicht nach dem Aufdruck.
 - `<Mouse>/position` ist in Godot-Koordinaten (Ursprung oben links), das Mausrad liefert 1 je Raste.
 - Interaktionen am Binding werden zu denen der Action hinzugefügt (sie gelten für die ganze Action), nicht nur für dieses Binding.
 - Godot meldet linke und rechte Umschalt-/Strg-/Alt-Taste als eine Taste.
-- Noch nicht in diesem PR: Spieler-Knoten und mehrere lokale Spieler (PR C), automatisches Umschalten des Control Schemes (PR C), Rebinding (PR D), Editor (PR E).
+- Noch nicht in diesem Stand: Rebinding (PR D), Editor (PR E).
+
+## Spieler: `InputPlayer` und `InputPlayerManager`
+
+`InputPlayer` (Knoten) macht beim Eintritt in den Baum eine eigene Kopie seines `actions`-Assets (oder des
+Projekt-Assets), aktiviert die Start-Map und das Start-Control-Scheme und liest nur seine Geräte. Die Aktionen
+meldet er über Signale (`action_started`, `action_performed`, `action_canceled`) oder, mit
+`notification_behavior = Call Methods`, durch Aufruf von `on_<aktionsname>(context)` am Elternknoten
+(`FireWeapon` ruft `on_fire_weapon`).
+
+```gdscript
+# Player.gd, Kind-Knoten InputPlayer mit gesetztem Asset und Call Methods
+func on_move(ctx): direction = ctx.get_value()      # Vector2, y nach oben
+func on_jump(ctx): jump()
+```
+
+- `switch_current_action_map("UI")` schaltet die Map um (Player aus, UI an), `deactivate_input()` schaltet alles ab.
+- Automatisches Umschalten: Wird ein Gerät benutzt, das zu einem anderen Control Scheme gehört (Tastatur, dann Gamepad),
+  wechselt der Spieler Scheme und Gerät (`auto_switch_control_schemes`, Signal `control_scheme_changed`).
+- Verliert ein Spieler sein Gamepad, kommt `device_lost`, beim Wiederanstecken `device_regained`.
+
+`InputPlayerManager` lässt Spieler beitreten: Wird auf einem Gerät, das noch kein Spieler benutzt, eine Taste oder ein
+Knopf gedrückt, entsteht aus `player_scene` ein neuer Spieler mit genau diesem Gerät (je Gamepad einer, Tastatur und Maus
+zusammen als ein Gerät), bis `max_player_count`. `join_player()`, `leave_player()` und die Signale `player_joined`/`player_left`
+gibt es auch für den manuellen Weg. Geteilte Bildschirme (Split-Screen) gehören nicht dazu.
+
+**Projekt-Asset:** Die Projekteinstellung `input_actions/project_actions` nennt ein `.inputactions`-Asset, das beim
+Spielstart aktiviert wird (`InputManager.get_project_actions()`); ein `InputPlayer` ohne eigenes Asset nutzt eine Kopie davon.

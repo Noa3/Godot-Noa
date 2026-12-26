@@ -36,6 +36,7 @@
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/input/input_map.h"
+#include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/main/scene_tree.h"
@@ -93,6 +94,9 @@ void idle_end_frame() {
 		host = memnew(InputManagerHost);
 		tree->get_root()->add_child(host, false, Node::INTERNAL_MODE_BACK);
 	}
+	if (!Engine::get_singleton()->is_editor_hint()) {
+		manager->_enable_project_actions();
+	}
 	manager->_end_frame_measured();
 }
 
@@ -146,6 +150,7 @@ Array InputManager::get_default_axes() {
 }
 
 void InputManager::register_settings() {
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, "input_actions/project_actions", PROPERTY_HINT_FILE, "*.inputactions"), "");
 	GLOBAL_DEF(PropertyInfo(Variant::ARRAY, "input_manager/axes"), get_default_axes());
 }
 
@@ -615,6 +620,31 @@ PackedStringArray InputManager::get_joystick_names() const {
 	return names;
 }
 
+Ref<InputActionSet> InputManager::get_project_actions() {
+	if (!project_actions_loaded) {
+		project_actions_loaded = true;
+		const String path = GLOBAL_GET("input_actions/project_actions");
+		if (!path.is_empty()) {
+			project_actions = ResourceLoader::load(path, "InputActionSet");
+			if (project_actions.is_null()) {
+				WARN_PRINT(vformat("InputManager: could not load the project actions \"%s\".", path));
+			}
+		}
+	}
+	return project_actions;
+}
+
+void InputManager::_enable_project_actions() {
+	if (project_actions_enabled) {
+		return;
+	}
+	project_actions_enabled = true;
+	Ref<InputActionSet> actions = get_project_actions();
+	if (actions.is_valid()) {
+		actions->enable();
+	}
+}
+
 // ---- Events and frames -----------------------------------------------------------------------------------------
 
 void InputManager::_record(uint64_t p_id, bool p_pressed) {
@@ -754,6 +784,7 @@ void InputManager::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_mouse_delta"), &InputManager::get_mouse_delta);
 	ClassDB::bind_method(D_METHOD("get_mouse_scroll_delta"), &InputManager::get_mouse_scroll_delta);
 	ClassDB::bind_method(D_METHOD("get_joystick_names"), &InputManager::get_joystick_names);
+	ClassDB::bind_method(D_METHOD("get_project_actions"), &InputManager::get_project_actions);
 
 	BIND_ENUM_CONSTANT(AXIS_TYPE_BUTTONS);
 	BIND_ENUM_CONSTANT(AXIS_TYPE_MOUSE_MOVEMENT);

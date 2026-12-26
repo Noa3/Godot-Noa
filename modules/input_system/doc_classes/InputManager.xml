@@ -171,6 +171,12 @@
 				Returns how far the mouse wheel turned in this frame.
 			</description>
 		</method>
+		<method name="get_project_actions">
+			<return type="InputActionSet" />
+			<description>
+				Returns the action set named in the project setting [code]input_actions/project_actions[/code], or [code]null[/code] if none is set. While the game runs it is enabled, so its actions can be read from anywhere. An [InputPlayer] without its own set uses a copy of it.
+			</description>
+		</method>
 		<method name="get_joystick_names">
 			<return type="PackedStringArray" />
 			<description>

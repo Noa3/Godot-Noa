@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "scene/2d/node_2d.h"
 #include "servers/audio/audio_server_enums.h"
 
@@ -37,6 +38,7 @@ struct AudioFrame;
 class AudioStream;
 class AudioStreamPlayback;
 class AudioStreamPlayerInternal;
+class AudioSourceModifier2D;
 
 class AudioStreamPlayer2D : public Node2D {
 	GDCLASS(AudioStreamPlayer2D, Node2D);
@@ -82,6 +84,8 @@ private:
 
 	float panning_strength = 1.0f;
 	int priority = 128;
+
+	LocalVector<AudioSourceModifier2D *> source_modifiers;
 	float cached_global_panning_strength = 0.5f;
 
 protected:
@@ -108,6 +112,10 @@ protected:
 #endif // DISABLE_DEPRECATED
 
 public:
+	// Used by AudioSourceModifier2D children.
+	void _add_source_modifier(AudioSourceModifier2D *p_modifier);
+	void _remove_source_modifier(AudioSourceModifier2D *p_modifier);
+
 	void set_stream(Ref<AudioStream> p_stream);
 	Ref<AudioStream> get_stream() const;
 

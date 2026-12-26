@@ -13,6 +13,8 @@ def configure(env):
 
 def get_doc_classes():
     return [
+        "AudioOcclusion2D",
+        "AudioOcclusion3D",
         "AudioShapePlayer2D",
         "AudioShapePlayer3D",
     ]

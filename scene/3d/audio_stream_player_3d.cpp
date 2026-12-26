@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/audio_listener_3d.h"
+#include "scene/3d/audio_source_modifier_3d.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/velocity_tracker_3d.h"
 #include "scene/audio/audio_stream_player_internal.h"
@@ -493,6 +494,14 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 			extra_filter_db = emitter.extra_filter_db;
 		}
 
+		// Children that change how the sound is heard, for example walls in between.
+		for (AudioSourceModifier3D *modifier : source_modifiers) {
+			AudioSourceModifier3D::Adjustment adjustment;
+			modifier->modify(listener_node->get_instance_id(), listener_node->get_global_transform().origin, source_pos, adjustment);
+			extra_volume_linear *= Math::db_to_linear(adjustment.volume_db);
+			extra_filter_db += adjustment.filter_db;
+		}
+
 		Vector3 local_pos = listener_node->get_global_transform().orthonormalized().affine_inverse().xform(source_pos);
 
 		float dist = local_pos.length();
@@ -912,6 +921,16 @@ void AudioStreamPlayer3D::set_max_polyphony(int p_max_polyphony) {
 
 int AudioStreamPlayer3D::get_max_polyphony() const {
 	return internal->max_polyphony;
+}
+
+void AudioStreamPlayer3D::_add_source_modifier(AudioSourceModifier3D *p_modifier) {
+	if (!source_modifiers.has(p_modifier)) {
+		source_modifiers.push_back(p_modifier);
+	}
+}
+
+void AudioStreamPlayer3D::_remove_source_modifier(AudioSourceModifier3D *p_modifier) {
+	source_modifiers.erase(p_modifier);
 }
 
 void AudioStreamPlayer3D::set_priority(int p_priority) {

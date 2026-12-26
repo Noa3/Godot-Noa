@@ -1400,6 +1400,7 @@ void AudioServer::init_channels_and_buffers() {
 
 void AudioServer::init() {
 	virtual_loops = GLOBAL_DEF_RST("audio/voices/virtual_loops", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/occlusion/max_queries_per_frame", PROPERTY_HINT_RANGE, "1,4096,1,or_greater"), 64);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_real_voices", PROPERTY_HINT_RANGE, "0,1024,1,or_greater"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_per_sound", PROPERTY_HINT_RANGE, "0,256,1,or_greater"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "audio/voices/inaudible_threshold_db", PROPERTY_HINT_RANGE, "-120,-30,0.1,suffix:dB"), -120.0f);

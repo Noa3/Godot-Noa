@@ -6,6 +6,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | --- | --- |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 | `cloth_kit` | Stoff für Fahnen, Umhänge, Vorhänge und Tischdecken auf dem Soft Body von Jolt: Formen, Stoffarten, Wind (auch vom Wind Kit), einfache Körperformen für Figuren, Qualitätsstufen, Schlafen und Budget |
+| `soft_body_kit` | Weiches Gewebe für Figuren und Gegenstände: Wackelknochen, weiche Regionen auf dem Netz (im Editor angemalt, Gewebearten), freie Soft Bodies (Gelee, Kissen, Reifen), Kollisionskörper, Qualitätsstufen, Schlafen und Budget |
 
 ## Aufbau eines Pakets
 

@@ -238,7 +238,9 @@ Dictionary JustAMCPMCPClientHTTP::request(const String &p_url, HTTPClient::Metho
 		client->poll();
 	}
 
-	if (client->get_status() < HTTPClient::STATUS_BODY || client->get_status() > HTTPClient::STATUS_DISCONNECTED) {
+	// After the request the client is in BODY (a body follows), CONNECTED (none) or DISCONNECTED (the server closed).
+	const HTTPClient::Status after_request = client->get_status();
+	if (after_request != HTTPClient::STATUS_BODY && after_request != HTTPClient::STATUS_CONNECTED && after_request != HTTPClient::STATUS_DISCONNECTED) {
 		result["ok"] = false;
 		result["error"] = "MCP request failed with status " + itos(client->get_status());
 		return result;

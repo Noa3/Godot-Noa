@@ -32,6 +32,25 @@ Nur GDScript, läuft in jedem Build von Godot-Noa. Eigener Code. Frei lizenziert
 
 **Kollision** (`LevelBuild.Collision`): keine, Trimesh oder konvexe Hülle.
 
+## Bedienung im 3D-Editor
+
+Block anwählen: rechts erscheint das Feld **Level Kit**. Wirklich bearbeitet wird in einem der drei Modi, im Objektmodus lässt sich der Block wie jeder Knoten bewegen.
+
+| Taste | Modus |
+| --- | --- |
+| `0` | Objekt (Block als Knoten) |
+| `1` | Punkte |
+| `2` | Kanten |
+| `3` | Flächen |
+
+- **Auswählen**: Klick wählt, Shift+Klick schaltet um, ein aufgezogenes Rechteck wählt viele (Shift fügt hinzu). *All*, *None*, *Invert* und *Grow* im Feld. Beim Wechsel des Modus bleibt die Auswahl erhalten, soweit es geht (Fläche wird zu ihren Punkten, Punkte werden zur Fläche, die sie ganz umschließen).
+- **Verschieben**: drei Griffe (X, Y, Z des Blocks) an der Mitte der Auswahl, Einrasten in Schritten über *Snap*; oder Zahlen unter *Move by*.
+- **Bearbeiten**: *Extrude* (Fläche, `Amount` in Metern, negativ drückt hinein, wahlweise jede Fläche einzeln), *Inset*, *Bevel* (Kanten), *Loop Cut* (Kante, `Cut at` als Bruchteil), *Subdivide*, *Delete* (auch Taste Entf), *Flip*, *Weld Vertices*.
+- **Oberfläche** (Flächenmodus): Material-Platz, Verschiebung, Wiederholungen pro Meter, Drehung, Richtung (Weltachsen oder Kante), Glättungsgruppe, *Fit*, *Reset*, *Copy* (Material und Textur der zuletzt gewählten Fläche auf die anderen).
+- **Block**: *Make Mesh Unique* (nach Strg+D teilen sich Kopien sonst die Netzdaten), *Bake Block*.
+
+Jeder Schritt ist ein eigener Eintrag im Rückgängig-Verlauf des Editors, auch das Ziehen an einem Griff.
+
 ## Backen: das fertige Level
 
 `LevelBlock3D` speichert sein Mesh mit der Szene, das Spiel baut nichts neu. Nur die Kollision entsteht beim Laden. Für ein fertiges Level: Projekt > Werkzeuge > Level Kit > **Bake Selected Blocks** oder **Bake All Blocks in Scene**. Jeder Block wird zu
@@ -68,4 +87,6 @@ Die Prüfungen rechnen die Rauminhalte der Formen und nach jeder Bearbeitung nac
 - Flächen müssen eben sein, Rundungen entstehen aus vielen kleinen Flächen.
 - Abfasen mehrerer Kanten, die sich eine Ecke teilen, geschieht nacheinander: eine Kante, die der erste Schritt aufgebraucht hat, wird übersprungen.
 - Zahl der Punkte, Kanten und Flächen ist nicht begrenzt, sehr große Blöcke (zehntausende Flächen) werden bei jeder Änderung ganz neu gebaut.
-- Die Bedienung im 3D-Editor mit Auswählen und Ziehen von Punkten, Kanten und Flächen kommt in einem eigenen Schritt.
+- Die Griffe bewegen entlang der Achsen des Blocks, nicht der Welt. Drehen und Skalieren von Auswahlen gibt es noch nicht.
+- Solange der Flächen-, Kanten- oder Punktmodus an ist, wählt ein Klick ins Leere nur ab. Zum Anwählen eines anderen Knotens in den Objektmodus wechseln (Taste `0`) oder ihn im Szenenbaum anklicken.
+- Auswahlen kommen nur aus dem 3D-Fenster, Verdecktes wird nicht ausgeblendet: Punkte und Kanten auf der Rückseite sind ebenfalls anklickbar.

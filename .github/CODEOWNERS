@@ -7,6 +7,12 @@
 /.github/                                     @godotengine/buildsystem
 /*                                            @godotengine/buildsystem
 
+# Godot-Noa fallback for new fork-only directories (every upstream entry below overrides it),
+# so that a new module, driver or package needs no CODEOWNERS line of its own.
+/modules/                                     @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/drivers/                                     @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/packages/                                    @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+
 # Core
 
 /core/                                        @godotengine/core
@@ -533,6 +539,8 @@
 /tests/**/*.py                                @godotengine/tests @godotengine/buildsystem
 /tests/**/SConstruct                          @godotengine/tests @godotengine/buildsystem
 /tests/**/SCsub                               @godotengine/tests @godotengine/buildsystem
+/tests/**/*.sh                                @godotengine/tests @godotengine/buildsystem
+/tests/**/*.bat                               @godotengine/tests @godotengine/buildsystem
 
 # Thirdparty
 

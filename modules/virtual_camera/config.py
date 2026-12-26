@@ -1,5 +1,5 @@
 def can_build(env, platform):
-    return not env["disable_3d"]
+    return True
 
 
 def configure(env):
@@ -9,6 +9,7 @@ def configure(env):
 def get_doc_classes():
     return [
         "CameraBrain3D",
+        "PixelPerfectCamera2D",
         "VirtualCamera3D",
     ]
 

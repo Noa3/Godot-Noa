@@ -40,7 +40,7 @@
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_driver.h"
 #include "servers/audio/audio_frame.h"
-#include "servers/audio/effects/audio_effect_compressor.h"
+#include "servers/audio/audio_speaker_convert.h"
 
 #ifdef TOOLS_ENABLED
 #define MARK_EDITED set_edited(true);
@@ -63,6 +63,19 @@ void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
 	}
 
 	ERR_FAIL_COND_MSG(buses.is_empty() && todo, "AudioServer bus count is less than 1.");
+
+	// If the game mixes in another speaker mode than the device has (see `speaker_mode_override`), the master bus is
+	// written to a scratch buffer first and then converted to the channels of the device.
+	const int driver_channels = AudioDriver::get_singleton()->get_total_channels_by_speaker_mode(AudioDriver::get_singleton()->get_speaker_mode());
+	const bool convert_to_driver = driver_channels != channel_count * 2;
+	int32_t *const device_buffer = p_buffer;
+	if (convert_to_driver) {
+		if (speaker_convert_buffer.size() < p_frames * channel_count * 2) {
+			speaker_convert_buffer.resize(p_frames * channel_count * 2);
+		}
+		p_buffer = speaker_convert_buffer.ptrw();
+	}
+
 	while (todo) {
 		if (to_mix == 0) {
 			mix_steps_started++;
@@ -125,9 +138,40 @@ void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
 		to_mix -= to_copy;
 	}
 
+	if (convert_to_driver) {
+		const AudioSpeakerConvert::Matrix matrix = AudioSpeakerConvert::build(channel_count * 2, driver_channels);
+		const int src = matrix.source_channels;
+		const int dst = matrix.destination_channels;
+		for (int i = 0; i < p_frames; i++) {
+			const int32_t *in = &p_buffer[i * src];
+			int32_t *out = &device_buffer[i * dst];
+			for (int d = 0; d < dst; d++) {
+				float sum = 0.0f;
+				for (int c = 0; c < src; c++) {
+					sum += matrix.gains[d][c] * (float)in[c];
+				}
+				out[d] = (int32_t)CLAMP(sum, -2147483648.0f, 2147483520.0f);
+			}
+		}
+	}
+
 #ifdef DEBUG_ENABLED
 	prof_time.add(OS::get_singleton()->get_ticks_usec() - prof_ticks);
 #endif
+}
+
+bool AudioServer::_is_silent_bus_details(const AudioStreamPlaybackBusDetails &p_details) {
+	for (int i = 0; i < AuSC::MAX_BUSES_PER_PLAYBACK; i++) {
+		if (!p_details.bus_active[i]) {
+			continue;
+		}
+		for (int j = 0; j < AuSC::MAX_CHANNELS_PER_BUS; j++) {
+			if (p_details.volume[i][j].left != 0 || p_details.volume[i][j].right != 0) {
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 void AudioServer::_mix_step() {
@@ -190,6 +234,40 @@ void AudioServer::_mix_step() {
 		//  A more punchy option for fading out could be to just use the lookahead buffer.
 		bool fading_out = playback->state.load() == AudioStreamPlaybackListNode::FADE_OUT_TO_DELETION || playback->state.load() == AudioStreamPlaybackListNode::FADE_OUT_TO_PAUSE;
 
+		// A looping playback that is silent (all volumes zero, for example because it is out of range) is not mixed at all.
+		// It does not decode, and it jumps to where it would be when it becomes audible again.
+		if (virtual_loops) {
+			AudioStreamPlaybackBusDetails *details = playback->bus_details.load();
+			const bool playing = playback->state.load() == AudioStreamPlaybackListNode::PLAYING;
+			const bool silent = playing && details && _is_silent_bus_details(*details) && _is_silent_bus_details(*playback->prev_bus_details);
+			if (silent) {
+				if (!playback->is_virtual) {
+					double loop_begin, loop_end;
+					if (playback->stream_playback->get_loop_range(loop_begin, loop_end)) {
+						playback->is_virtual = true;
+						playback->virtual_seconds = 0.0;
+					}
+				}
+				if (playback->is_virtual) {
+					playback->virtual_seconds += double(buffer_size) * playback->pitch_scale.get() / get_mix_rate();
+					continue;
+				}
+			} else if (playback->is_virtual) {
+				playback->is_virtual = false;
+				double loop_begin, loop_end;
+				if (playing && playback->stream_playback->get_loop_range(loop_begin, loop_end) && loop_end > loop_begin) {
+					double position = playback->stream_playback->get_playback_position() + playback->virtual_seconds;
+					if (position >= loop_end) {
+						position = loop_begin + Math::fmod(position - loop_begin, loop_end - loop_begin);
+					}
+					playback->stream_playback->seek(position);
+				}
+				for (AudioFrame &frame : playback->lookahead) {
+					frame = AudioFrame(0, 0);
+				}
+			}
+		}
+
 		AudioFrame *buf = mix_buffer.ptrw();
 
 		// Copy the old contents of the lookahead buffer into the beginning of the mix buffer.
@@ -224,6 +302,13 @@ void AudioServer::_mix_step() {
 			for (int i = 0; i < AuSC::LOOKAHEAD_BUFFER_SIZE; i++) {
 				playback->lookahead[i] = buf[buffer_size + i];
 			}
+		}
+
+		// Headphone mode: the two ears hear the sound with a small delay and a filter, as the head would do it.
+		if (playback->binaural_enabled.is_set()) {
+			_process_binaural(playback, buf);
+		} else {
+			playback->binaural_was_active = false;
 		}
 
 		// Get the bus details for this playback. This contains information about which buses the playback is assigned to and the volume of the playback on each bus.
@@ -457,6 +542,11 @@ void AudioServer::_mix_step() {
 }
 
 void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r) {
+	// Silent in this step and in the previous one: nothing to add, the output stays exactly as it is.
+	if (p_vol_start.left == 0 && p_vol_start.right == 0 && p_vol_final.left == 0 && p_vol_final.right == 0) {
+		return;
+	}
+
 	// TODO: In the future it could be nice to replace all of these hardcoded effects with something a bit cleaner and more flexible, but for now this is what we do to support 3D audio players.
 	if (p_highshelf_gain != 0) {
 		AudioFilterSW filter;
@@ -486,20 +576,31 @@ void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_sou
 			p_out_buf[frame_idx] += mixed;
 		}
 
-	} else {
+	} else if (p_vol_start.left == p_vol_final.left && p_vol_start.right == p_vol_final.right) {
+		// Steady volume, nothing to ramp.
 		for (unsigned int frame_idx = 0; frame_idx < buffer_size; frame_idx++) {
-			// TODO: Make lerp speed buffer-size-invariant if buffer_size ever becomes a project setting to avoid very small buffer sizes causing pops due to too-fast lerps.
-			float lerp_param = (float)frame_idx / buffer_size;
-			p_out_buf[frame_idx] += (p_vol_final * lerp_param + (1 - lerp_param) * p_vol_start) * p_source_buf[frame_idx];
+			p_out_buf[frame_idx] += p_vol_final * p_source_buf[frame_idx];
+		}
+	} else {
+		// The volume ramps linearly from the start to the final value over the buffer.
+		const AudioFrame step = (p_vol_final - p_vol_start) / (float)buffer_size;
+		AudioFrame vol = p_vol_start;
+		for (unsigned int frame_idx = 0; frame_idx < buffer_size; frame_idx++) {
+			p_out_buf[frame_idx] += vol * p_source_buf[frame_idx];
+			vol += step;
 		}
 	}
 }
 
 AudioServer::AudioStreamPlaybackListNode *AudioServer::_find_playback_list_node(Ref<AudioStreamPlayback> p_playback) {
-	for (AudioStreamPlaybackListNode *playback_list_node : playback_list) {
-		if (playback_list_node->stream_playback == p_playback) {
-			return playback_list_node;
-		}
+	// The playback remembers its entry, so this does not search the list, which would make every update
+	// of a playback cost as much as the number of playbacks (and all updates together the square of it).
+	if (p_playback.is_null()) {
+		return nullptr;
+	}
+	AudioStreamPlaybackListNode *node = static_cast<AudioStreamPlaybackListNode *>(p_playback->audio_server_list_node);
+	if (node && !node->removed_from_playback_list.is_set() && node->stream_playback == p_playback) {
+		return node;
 	}
 	return nullptr;
 }
@@ -542,6 +643,9 @@ void AudioServer::_delete_stream_playback_list_node(AudioStreamPlaybackListNode 
 	playback_list.erase(p_playback_node, [](AudioStreamPlaybackListNode *p) {
 		delete p->prev_bus_details;
 		delete p->bus_details.load();
+		if (p->stream_playback.is_valid() && p->stream_playback->audio_server_list_node == p) {
+			p->stream_playback->audio_server_list_node = nullptr;
+		}
 		p->stream_playback.unref();
 		delete p;
 	});
@@ -915,9 +1019,7 @@ void AudioServer::_update_bus_effects(int p_bus) {
 		buses.write[p_bus]->channels.write[i].effect_instances.resize(buses[p_bus]->effects.size());
 		for (int j = 0; j < buses[p_bus]->effects.size(); j++) {
 			Ref<AudioEffectInstance> fx = buses.write[p_bus]->effects.write[j].effect->instantiate();
-			if (Object::cast_to<AudioEffectCompressorInstance>(*fx)) {
-				Object::cast_to<AudioEffectCompressorInstance>(*fx)->set_current_channel(i);
-			}
+			fx->set_current_channel(i);
 			buses.write[p_bus]->channels.write[i].effect_instances.write[j] = fx;
 		}
 	}
@@ -1090,6 +1192,7 @@ void AudioServer::start_playback_stream(Ref<AudioStreamPlayback> p_playback, con
 
 	playback_node->state.store(p_paused ? AudioStreamPlaybackListNode::PAUSED : AudioStreamPlaybackListNode::PLAYING);
 
+	p_playback->audio_server_list_node = playback_node;
 	playback_list.insert(playback_node);
 	playback_stream_count.increment();
 	playback_stream_idle_since_msec = 0;
@@ -1250,6 +1353,94 @@ void AudioServer::set_playback_highshelf_params(Ref<AudioStreamPlayback> p_playb
 	playback_node->highshelf_gain.set(p_gain);
 }
 
+bool AudioServer::set_playback_binaural(Ref<AudioStreamPlayback> p_playback, bool p_enabled, float p_delay_left_seconds, float p_delay_right_seconds, float p_cutoff_left_hz, float p_cutoff_right_hz) {
+	ERR_FAIL_COND_V(p_playback.is_null(), false);
+
+	AudioStreamPlaybackListNode *playback_node = _find_playback_list_node(p_playback);
+	if (!playback_node) {
+		return false;
+	}
+
+	playback_node->binaural_delay_left.set(p_delay_left_seconds);
+	playback_node->binaural_delay_right.set(p_delay_right_seconds);
+	playback_node->binaural_cutoff_left.set(p_cutoff_left_hz);
+	playback_node->binaural_cutoff_right.set(p_cutoff_right_hz);
+	playback_node->binaural_enabled.set_to(p_enabled);
+	return true;
+}
+
+void AudioServer::_process_binaural(AudioStreamPlaybackListNode *p_playback, AudioFrame *p_buffer) {
+	const float mix_rate = get_mix_rate();
+	const int history_size = AuSC::LOOKAHEAD_BUFFER_SIZE;
+	// One more than the largest delay, so the interpolation never reads past the history.
+	const float max_delay = float(history_size - 2);
+	const float delay_left = CLAMP(p_playback->binaural_delay_left.get() * mix_rate, 0.0f, max_delay);
+	const float delay_right = CLAMP(p_playback->binaural_delay_right.get() * mix_rate, 0.0f, max_delay);
+
+	if (!p_playback->binaural_was_active) {
+		// Just switched on: no delay to sweep from, no old sound to carry over.
+		p_playback->binaural_was_active = true;
+		p_playback->binaural_prev_delay_left = delay_left;
+		p_playback->binaural_prev_delay_right = delay_right;
+		for (AudioFrame &frame : p_playback->binaural_history) {
+			frame = AudioFrame(0, 0);
+		}
+		p_playback->binaural_lowpass = p_buffer[0];
+	}
+
+	const int frames = (int)buffer_size;
+	if (binaural_scratch.size() < frames + history_size + 1) {
+		return; // Not set up (cannot happen after init), leave the sound as it is.
+	}
+	AudioFrame *scratch = binaural_scratch.ptrw();
+	for (int i = 0; i < history_size; i++) {
+		scratch[i] = p_playback->binaural_history[i];
+	}
+	for (int i = 0; i < frames; i++) {
+		scratch[history_size + i] = p_buffer[i];
+	}
+	for (int i = 0; i < history_size; i++) {
+		p_playback->binaural_history[i] = scratch[frames + i];
+	}
+
+	// The coefficient of a one-pole low-pass for each ear (1 = no filtering).
+	auto coefficient = [&](float p_cutoff_hz) {
+		if (p_cutoff_hz <= 0.0f || p_cutoff_hz >= 0.45f * mix_rate) {
+			return 1.0f;
+		}
+		return (float)(1.0 - Math::exp(-Math::TAU * p_cutoff_hz / mix_rate));
+	};
+	const float coeff_left = coefficient(p_playback->binaural_cutoff_left.get());
+	const float coeff_right = coefficient(p_playback->binaural_cutoff_right.get());
+
+	AudioFrame lowpass = p_playback->binaural_lowpass;
+	const float start_left = p_playback->binaural_prev_delay_left;
+	const float start_right = p_playback->binaural_prev_delay_right;
+	for (int i = 0; i < frames; i++) {
+		// The delay moves from the old to the new value over the block, so there is no click.
+		const float t = float(i + 1) / float(frames);
+		const float dl = start_left + (delay_left - start_left) * t;
+		const float dr = start_right + (delay_right - start_right) * t;
+
+		const float pos_l = float(history_size + i) - dl;
+		const int il = (int)pos_l;
+		const float fl = pos_l - il;
+		const float left = scratch[il].left * (1.0f - fl) + scratch[il + 1].left * fl;
+
+		const float pos_r = float(history_size + i) - dr;
+		const int ir = (int)pos_r;
+		const float fr = pos_r - ir;
+		const float right = scratch[ir].right * (1.0f - fr) + scratch[ir + 1].right * fr;
+
+		lowpass.left += (left - lowpass.left) * coeff_left;
+		lowpass.right += (right - lowpass.right) * coeff_right;
+		p_buffer[i] = lowpass;
+	}
+	p_playback->binaural_lowpass = lowpass;
+	p_playback->binaural_prev_delay_left = delay_left;
+	p_playback->binaural_prev_delay_right = delay_right;
+}
+
 bool AudioServer::is_playback_active(Ref<AudioStreamPlayback> p_playback) {
 	ERR_FAIL_COND_V(p_playback.is_null(), false);
 
@@ -1319,6 +1510,7 @@ void AudioServer::init_channels_and_buffers() {
 	channel_count = get_channel_count();
 	temp_buffer.resize(channel_count);
 	mix_buffer.resize(buffer_size + AuSC::LOOKAHEAD_BUFFER_SIZE);
+	binaural_scratch.resize(buffer_size + AuSC::LOOKAHEAD_BUFFER_SIZE + 1);
 
 	for (int i = 0; i < temp_buffer.size(); i++) {
 		temp_buffer.write[i].resize(buffer_size);
@@ -1334,6 +1526,13 @@ void AudioServer::init_channels_and_buffers() {
 }
 
 void AudioServer::init() {
+	virtual_loops = GLOBAL_DEF_RST("audio/voices/virtual_loops", false);
+	speaker_mode_override = GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "audio/driver/speaker_mode", PROPERTY_HINT_ENUM, "Automatic:-1,Stereo:0,Surround 3.1:1,Surround 5.1:2,Surround 7.1:3"), -1);
+	binaural_headphones = GLOBAL_DEF("audio/general/3d_binaural_headphones", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/occlusion/max_queries_per_frame", PROPERTY_HINT_RANGE, "1,4096,1,or_greater"), 64);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_real_voices", PROPERTY_HINT_RANGE, "0,1024,1,or_greater"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_per_sound", PROPERTY_HINT_RANGE, "0,256,1,or_greater"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "audio/voices/inaudible_threshold_db", PROPERTY_HINT_RANGE, "-120,-30,0.1,suffix:dB"), -120.0f);
 	channel_disable_threshold_db = GLOBAL_DEF_RST(PropertyInfo(Variant::FLOAT, "audio/buses/channel_disable_threshold_db", PROPERTY_HINT_RANGE, "-80,0,0.1,suffix:dB"), -60.0);
 	channel_disable_frames = float(GLOBAL_DEF_RST(PropertyInfo(Variant::FLOAT, "audio/buses/channel_disable_time", PROPERTY_HINT_RANGE, "0,5,0.01,or_greater"), 2.0)) * get_mix_rate();
 	// TODO: Buffer size is hardcoded for now. This would be really nice to have as a project setting because currently it limits audio latency to an absolute minimum of 11ms with default mix rate, but there's some additional work required to make that happen. See TODOs in `_mix_step_for_channel`.
@@ -1516,7 +1715,32 @@ void AudioServer::unlock() {
 }
 
 AuSE::SpeakerMode AudioServer::get_speaker_mode() const {
+	if (speaker_mode_override >= 0) {
+		return (AuSE::SpeakerMode)speaker_mode_override;
+	}
 	return (AuSE::SpeakerMode)AudioDriver::get_singleton()->get_speaker_mode();
+}
+
+AuSE::SpeakerMode AudioServer::get_driver_speaker_mode() const {
+	return (AuSE::SpeakerMode)AudioDriver::get_singleton()->get_speaker_mode();
+}
+
+void AudioServer::set_speaker_mode_override(int p_mode) {
+	ERR_FAIL_COND(p_mode < -1 || p_mode > (int)AuSE::SPEAKER_SURROUND_71);
+	// The audio thread notices the change in the number of channels and sets up its buffers again.
+	speaker_mode_override = p_mode;
+}
+
+int AudioServer::get_speaker_mode_override() const {
+	return speaker_mode_override;
+}
+
+void AudioServer::set_binaural_headphones(bool p_enabled) {
+	binaural_headphones = p_enabled;
+}
+
+bool AudioServer::is_binaural_headphones() const {
+	return binaural_headphones;
 }
 
 float AudioServer::get_mix_rate() const {
@@ -1931,6 +2155,11 @@ void AudioServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("unlock"), &AudioServer::unlock);
 
 	ClassDB::bind_method(D_METHOD("get_speaker_mode"), &AudioServer::get_speaker_mode);
+	ClassDB::bind_method(D_METHOD("get_driver_speaker_mode"), &AudioServer::get_driver_speaker_mode);
+	ClassDB::bind_method(D_METHOD("set_speaker_mode_override", "mode"), &AudioServer::set_speaker_mode_override);
+	ClassDB::bind_method(D_METHOD("get_speaker_mode_override"), &AudioServer::get_speaker_mode_override);
+	ClassDB::bind_method(D_METHOD("set_binaural_headphones", "enabled"), &AudioServer::set_binaural_headphones);
+	ClassDB::bind_method(D_METHOD("is_binaural_headphones"), &AudioServer::is_binaural_headphones);
 	ClassDB::bind_method(D_METHOD("get_mix_rate"), &AudioServer::get_mix_rate);
 	ClassDB::bind_method(D_METHOD("get_input_mix_rate"), &AudioServer::get_input_mix_rate);
 

@@ -8,3 +8,12 @@ Abschaltbar mit `module_virtual_camera_enabled=no` (braucht 3D). Gegenstück zu 
 - `camera_blend.h` enthält die gemeinsame Mathematik (Blend-Kurven, bildratenunabhängige Dämpfung, Rauschen) für eine spätere 2D-Variante.
 
 Noch nicht: Editor-Gizmos und Vorschau, 2D, mehrere Brains mit Kanälen, Kamera-Zonen/Trigger, Orbit- und Schienen-Körper. Test: `--test --test-case="*VirtualCamera*"`; wie es sich anfühlt (Dämpfung, Blend-Kurven, Rütteln) muss am PC probiert werden.
+
+## Pixel Perfect (2D)
+
+`PixelPerfectCamera2D` (Gegenstück zu Unitys 2D Pixel Perfect): als Kind der `Camera2D` (oder `camera` setzen). Setzt den Zoom auf die größte
+ganze Zahl, bei der `reference_resolution` (Standard 320×180) noch ins Fenster passt (nie unter 1), und rundet die Kameraposition auf ganze
+Bildschirmpixel (`integer_zoom`, `snap_position`, `enabled`). Läuft nach Skripten und Kamera-Brains (Priorität 1100) und merkt sich die
+ungerundete Position, daher kein Wegdriften und kein Konflikt mit Folgen, Rütteln oder eigenen Skripten. Funktioniert mit einer normalen
+`Camera2D`, ohne virtuelle Kameras. Das Modul baut jetzt auch mit `disable_3d` (nur diese Klasse) und lässt sich mit `disable_2d` auf 3D
+beschränken. Test: `--test --test-case="*PixelPerfect*"`; das Aussehen der Pixel (kein Flimmern beim Scrollen) muss am PC angesehen werden.

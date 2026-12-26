@@ -31,6 +31,7 @@
 #pragma once
 
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
+#include "servers/rendering/renderer_rd/shaders/effects/gtao.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/screen_space_contact_shadows.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl.gen.h"
@@ -63,6 +64,8 @@
 #define RB_EDGES SNAME("edges")
 #define RB_IMPORTANCE_MAP SNAME("importance_map")
 #define RB_IMPORTANCE_PONG SNAME("importance_pong")
+#define RB_GTAO_RAW SNAME("gtao_raw")
+#define RB_GTAO_TEMP SNAME("gtao_temp")
 
 #define RB_NORMAL_ROUGHNESS SNAME("normal_roughness")
 #define RB_HIZ SNAME("hiz")
@@ -137,6 +140,7 @@ public:
 		float detail = 0.5;
 		float horizon = 0.06;
 		float sharpness = 0.98;
+		RSE::EnvironmentSSAOMethod method = RSE::ENV_SSAO_METHOD_ASSAO;
 
 		Size2i full_screen_size;
 	};
@@ -199,6 +203,8 @@ private:
 	RSE::SubSurfaceScatteringQuality sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_MEDIUM;
 	float sss_scale = 0.05;
 	float sss_depth_scale = 0.01;
+	bool sss_round_kernel = false;
+	bool sss_depth_aware = false;
 
 	/* SS Downsampler */
 
@@ -432,6 +438,57 @@ private:
 		PipelineDeferredRD pipelines[SSAO_MAX];
 	} ssao;
 
+	/* GTAO (Godot-Noa), an alternative to the SSAO above */
+
+	enum GTAOMode {
+		GTAO_MAIN,
+		GTAO_DENOISE_X,
+		GTAO_DENOISE_Y,
+		GTAO_MAX
+	};
+
+	struct GTAOPushConstant {
+		int32_t screen_size[2];
+		float pixel_size[2];
+
+		float NDC_to_view_mul[2];
+		float NDC_to_view_add[2];
+
+		float depth_linearize_mul;
+		float depth_linearize_add;
+		float z_near;
+		float z_far;
+
+		float radius;
+		float falloff_range;
+		float pad_a;
+		float max_pixel_radius;
+
+		float intensity;
+		float power;
+		float sharpness;
+		float fade_out_mul;
+
+		float fade_out_add;
+		int32_t slices;
+		int32_t steps;
+		int32_t is_orthogonal;
+
+		int32_t denoise_radius;
+		float pad0;
+		float pad1;
+		float pad2;
+		float pad3[4];
+	};
+
+	struct GTAO {
+		GtaoShaderRD shader;
+		RID shader_version;
+		PipelineDeferredRD pipelines[GTAO_MAX];
+	} gtao;
+
+	void generate_gtao(Ref<RenderSceneBuffersRD> p_render_buffers, uint32_t p_view, RID p_normal_buffer, const Projection &p_projection, const SSAOSettings &p_settings);
+
 	void gather_ssao(RD::ComputeListID p_compute_list, const RID *p_ao_slices, const SSAOSettings &p_settings, bool p_adaptive_base_pass, RID p_gather_uniform_set, RID p_importance_map_uniform_set);
 
 	/* Screen Space Reflection */
@@ -561,7 +618,9 @@ private:
 		float scale;
 
 		float depth_scale;
-		uint32_t pad[3];
+		uint32_t flags;
+		float aspect;
+		float pad;
 	};
 
 	struct SubSurfaceScattering {

@@ -274,6 +274,9 @@
 		<member name="ssao_light_affect" type="float" setter="set_ssao_direct_light_affect" getter="get_ssao_direct_light_affect" default="0.0">
 			The screen-space ambient occlusion intensity in direct light. In real life, ambient occlusion only applies to indirect light, which means its effects can't be seen in direct light. Values higher than [code]0[/code] will make the SSAO effect visible in direct light.
 		</member>
+		<member name="ssao_method" type="int" setter="set_ssao_method" getter="get_ssao_method" enum="Environment.SSAOMethod" default="0">
+			The algorithm used for screen-space ambient occlusion. Only used by the Forward+ renderer. [constant SSAO_METHOD_ASSAO] is the default, so existing projects look the same. [constant SSAO_METHOD_GTAO] uses the same settings ([member ssao_radius], [member ssao_intensity], [member ssao_power], [member ssao_sharpness]) and the quality set in the project settings, but its result lies closer to the real ambient occlusion near contact edges.
+		</member>
 		<member name="ssao_power" type="float" setter="set_ssao_power" getter="get_ssao_power" default="1.5">
 			The distribution of occlusion. A higher value results in darker occlusion, similar to [member ssao_intensity], but with a sharper falloff.
 		</member>
@@ -465,6 +468,12 @@
 		</constant>
 		<constant name="FOG_MODE_DEPTH" value="1" enum="FogMode">
 			Use a simple fog model defined by start and end positions and a custom curve. While not physically accurate, this model can be useful when you need more artistic control.
+		</constant>
+		<constant name="SSAO_METHOD_ASSAO" value="0" enum="SSAOMethod">
+			Adaptive screen-space ambient occlusion (Intel ASSAO). This is the default.
+		</constant>
+		<constant name="SSAO_METHOD_GTAO" value="1" enum="SSAOMethod">
+			Ground-truth ambient occlusion. Searches the horizon in several directions per pixel and integrates the visible part of the hemisphere analytically. The quality levels set the number of directions and steps, so [constant RenderingServer.ENV_SSAO_QUALITY_VERY_LOW] shows noise. The half-size option of the quality settings is not used.
 		</constant>
 		<constant name="SDFGI_Y_SCALE_50_PERCENT" value="0" enum="SDFGIYScale">
 			Use 50% scale for SDFGI on the Y (vertical) axis. SDFGI cells will be twice as short as they are wide. This allows providing increased GI detail and reduced light leaking with thin floors and ceilings. This is usually the best choice for scenes that don't feature much verticality.

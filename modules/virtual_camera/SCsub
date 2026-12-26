@@ -9,6 +9,11 @@ env_virtual_camera = env_modules.Clone()
 # Godot source files
 module_obj = []
 
-env_virtual_camera.add_source_files(module_obj, "*.cpp")
+sources = Glob("*.cpp")
+if env["disable_3d"]:
+    sources = [s for s in sources if not str(s).endswith(("camera_brain_3d.cpp", "virtual_camera_3d.cpp"))]
+if env["disable_2d"]:
+    sources = [s for s in sources if not str(s).endswith("pixel_perfect_camera_2d.cpp")]
+env_virtual_camera.add_source_files(module_obj, sources)
 
 env.modules_sources += module_obj

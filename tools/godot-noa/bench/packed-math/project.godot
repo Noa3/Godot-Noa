@@ -1,0 +1,9 @@
+; Benchmark project for PackedMath (modules/packed_math).
+; Run with: godot --headless --path . -s bench.gd
+; Use a release or optimized editor build. A debug build measures the script, not PackedMath.
+
+config_version=5
+
+[application]
+
+config/name="Godot-Noa PackedMath bench"

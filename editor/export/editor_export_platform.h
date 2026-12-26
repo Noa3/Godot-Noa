@@ -94,6 +94,7 @@ public:
 		bool encrypted = false;
 		bool removal = false;
 		bool delta = false;
+		bool compressed = false;
 		Vector<uint8_t> md5;
 		CharString path_utf8;
 
@@ -110,9 +111,32 @@ public:
 		EditorProgress *ep = nullptr;
 		Vector<SharedObject> *so_files = nullptr;
 		bool use_sparse_pck = false;
+		bool any_compressed = false; // Godot-Noa: at least one file is stored compressed.
+		uint64_t compress_saved = 0; // Bytes saved by compression.
+		uint64_t compress_before = 0; // Size of the files that were compressed.
+		int compress_count = 0;
+		int compress_cached = 0; // How many of them came from the cache.
+		// Files waiting to be compressed together on several threads; written in order afterwards.
+		struct PendingFile {
+			SaveFileInfo info;
+			String simplified_path;
+			Vector<uint8_t> data;
+			Vector<uint8_t> stored; // Header + Zstandard data when compressed is true.
+			bool compressed = false;
+			bool cached = false;
+			int level = 19;
+			String cache_dir;
+		};
+		Vector<PendingFile> pending;
+		uint64_t pending_bytes = 0;
 	};
 
 	static bool _store_header(Ref<FileAccess> p_fd, bool p_enc, bool p_sparse, uint64_t &r_file_base_ofs, uint64_t &r_dir_base_ofs, const String &p_salt);
+	static bool _wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size);
+	static void _compress_pending_file(void *p_userdata, uint32_t p_index);
+	static Error _write_pack_entry(const Ref<EditorExportPreset> &p_preset, PackData *pd, const SaveFileInfo &p_info, const String &p_simplified_path, const Vector<uint8_t> &p_data, const Vector<uint8_t> *p_stored);
+	static Error _flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd);
+	static void _prune_compression_cache(const String &p_dir);
 	static bool _encrypt_and_store_directory(Ref<FileAccess> p_fd, PackData &p_pack_data, const Vector<uint8_t> &p_key, uint64_t p_seed, uint64_t p_file_base);
 	static Error _encrypt_and_store_data(Ref<FileAccess> p_fd, const Ref<EditorExportPreset> &p_preset, const String &p_path, const Vector<uint8_t> &p_data, bool &r_encrypt);
 

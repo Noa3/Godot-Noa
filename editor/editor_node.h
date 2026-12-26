@@ -54,6 +54,7 @@ class FileDialog;
 class HBoxContainer;
 class ImageTexture;
 class MenuBar;
+class BlaziumModuleMenu;
 class MenuButton;
 class OptionButton;
 class Panel;
@@ -145,6 +146,20 @@ public:
 		ACTION_ON_STOP_CLOSE_BUTTOM_PANEL,
 	};
 
+	enum UnityMenuOptions {
+		UNITY_NEW_NODE,
+		UNITY_INSTANTIATE_SCENE,
+		UNITY_TOGGLE_EDITOR_HIDDEN,
+		UNITY_ISOLATE_SELECTION,
+		UNITY_SHOW_ALL_HIDDEN,
+		UNITY_ADD_SCRIPT,
+		UNITY_WINDOW_2D,
+		UNITY_WINDOW_3D,
+		UNITY_WINDOW_GAME,
+		UNITY_WINDOW_SCRIPT,
+		UNITY_WINDOW_ASSET_STORE,
+	};
+
 	enum MenuOptions {
 		// Scene menu.
 		SCENE_NEW_SCENE,
@@ -205,6 +220,8 @@ public:
 		LAYOUT_SAVE,
 		LAYOUT_DELETE,
 		LAYOUT_DEFAULT,
+		LAYOUT_UNITY_PRESET_FIRST, // Godot-Noa: Unity layout presets (3 entries).
+		LAYOUT_UNITY_PRESET_LAST = LAYOUT_UNITY_PRESET_FIRST + 2,
 
 		// Help menu.
 		HELP_SEARCH,
@@ -262,6 +279,9 @@ private:
 		bool patch = false;
 		Vector<String> patches;
 	} export_defer;
+
+	// Godot-Noa: Path set by --detect-build-profile. Handled once the first scan finished.
+	String detect_build_profile_path;
 
 	static EditorNode *singleton;
 
@@ -351,6 +371,7 @@ private:
 	Control *menu_btn_spacer = nullptr;
 	MenuButton *main_menu_button = nullptr;
 	MenuBar *main_menu_bar = nullptr;
+	BlaziumModuleMenu *blazium_module_menu = nullptr;
 
 	PopupMenu *apple_menu = nullptr;
 	PopupMenu *file_menu = nullptr;
@@ -358,6 +379,9 @@ private:
 	PopupMenu *debug_menu = nullptr;
 	PopupMenu *settings_menu = nullptr;
 	PopupMenu *help_menu = nullptr;
+	PopupMenu *gameobject_menu = nullptr; // Unity-style menus (Godot-Noa).
+	PopupMenu *component_menu = nullptr;
+	PopupMenu *window_menu = nullptr;
 	PopupMenu *tool_menu = nullptr;
 	PopupMenu *export_as_menu = nullptr;
 	Button *export_button = nullptr;
@@ -748,6 +772,10 @@ private:
 	void _build_project_menu(bool p_dark_mode);
 	void _build_settings_menu(bool p_dark_mode);
 	void _build_help_menu(bool p_dark_mode);
+	void _build_unity_menus();
+	void _editor_hidden_changed();
+	void _unity_menu_option(int p_option);
+	void _focus_main_screen(const String &p_name);
 
 	void _update_main_menu_type();
 	void _add_to_main_menu(const String &p_name, PopupMenu *p_menu);
@@ -1004,6 +1032,7 @@ public:
 
 	void _copy_warning(const String &p_str);
 
+	void detect_build_profile_and_exit(const String &p_path);
 	Error export_preset(const String &p_preset, const String &p_path, bool p_debug, bool p_pack_only, bool p_android_build_template, bool p_patch, const Vector<String> &p_patches);
 	bool is_project_exporting() const;
 

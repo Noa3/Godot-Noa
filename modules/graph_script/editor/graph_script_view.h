@@ -1,0 +1,164 @@
+/**************************************************************************/
+/*  graph_script_view.h                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../graph_script_edit.h"
+#include "../graph_script_model.h"
+
+#include "core/variant/dictionary.h"
+#include "scene/gui/box_container.h"
+
+class Button;
+class CheckBox;
+class ConfirmationDialog;
+class GraphScriptAddDialog;
+class GraphEdit;
+class ItemList;
+class Label;
+class OptionButton;
+class TextEdit;
+class Timer;
+
+// Shows one GDScript file as graphs, one graph per function, and edits it.
+//
+// The script text stays the only source. The view reads the open script editor's text
+// (including unsaved changes) and follows it while you type. Every edit made in the graph
+// is checked first (see GraphScriptEdit) and then applied to the script editor's text, so
+// undo and redo of the script editor work and nothing is written to disk until you save.
+// Code that has no matching node is shown as a code block.
+class GraphScriptView : public VBoxContainer {
+	GDCLASS(GraphScriptView, VBoxContainer);
+
+	String script_path;
+	GraphScriptResult result;
+	Vector<String> source_lines;
+	String source_text; // The text the graph was built from (line breaks are "\n").
+	int selected_line = -1;
+	int selected_column = -1;
+	int selected_node = -1;
+	ObjectID attached_editor;
+	Dictionary layout_data; // Saved node positions of this script (see GraphScriptLayout).
+	// A value wire the user picked up at its input end. What happens depends on where it is
+	// dropped: on another input it moves there, on empty space it is taken away.
+	struct PendingDisconnect {
+		int from_node = -1;
+		int from_port = -1;
+		int to_node = -1;
+		int to_port = -1;
+	} pending;
+	Vector2 last_mouse_position; // In graph coordinates, from the last mouse event.
+	enum DialogMode {
+		DIALOG_EDIT,
+		DIALOG_INSERT,
+	};
+	DialogMode dialog_mode = DIALOG_EDIT;
+
+	Label *path_label = nullptr;
+	OptionButton *function_picker = nullptr;
+	Button *reload_button = nullptr;
+	Button *fit_button = nullptr;
+	Button *layout_button = nullptr;
+	bool fit_pending = false;
+	Button *code_button = nullptr;
+	ItemList *member_list = nullptr;
+	GraphEdit *graph = nullptr;
+	Label *status_label = nullptr;
+	Button *edit_button = nullptr;
+	Button *delete_button = nullptr;
+	Button *undo_button = nullptr;
+	Button *redo_button = nullptr;
+	Button *add_button = nullptr;
+	CheckBox *fold_check = nullptr;
+	GraphScriptAddDialog *add_dialog = nullptr;
+	ConfirmationDialog *code_dialog = nullptr;
+	TextEdit *code_edit = nullptr;
+	Timer *refresh_timer = nullptr;
+
+	static Color _port_color(const String &p_type, bool p_exec);
+	static Color _header_color(const GraphScriptNode &p_node);
+
+	void _reload();
+	void _fill_functions();
+	void _function_selected(int p_index);
+	void _build_graph(int p_function);
+	void _fit_graph(bool p_readable);
+	void _clear_graph();
+	void _node_selected(Node *p_node);
+	void _node_deselected(Node *p_node);
+	void _member_activated(int p_index);
+	void _show_in_code();
+	void _goto_line(int p_line, int p_column);
+
+	// Editing.
+	TextEdit *_find_text_edit() const;
+	TextEdit *_ensure_text_edit();
+	void _attach_editor(TextEdit *p_edit);
+	void _text_changed();
+	void _refresh_timeout();
+	bool _prepare_edit(String &r_current);
+	bool _apply_change(const GraphScriptChange &p_change, const String &p_new_source, bool p_reload = true);
+	void _fail(const String &p_message);
+	void _update_buttons();
+	const GraphScriptFunction *_get_current_function() const;
+	const GraphScriptNode *_get_selected_node() const;
+	void _connection_request(const StringName &p_from, int p_from_port, const StringName &p_to, int p_to_port);
+	void _disconnection_request(const StringName &p_from, int p_from_port, const StringName &p_to, int p_to_port);
+	void _delete_nodes_request(const Array &p_nodes);
+	void _delete_selected();
+	void _inline_edited(const String &p_text, int p_node, int p_port);
+	void _move_statement(int p_moved, int p_anchor, int p_port);
+	void _connection_to_empty(const StringName &p_from, int p_from_port, const Vector2 &p_position);
+	void _disconnect_value(const PendingDisconnect &p_picked);
+	void _graph_input(const Ref<InputEvent> &p_event);
+	void _finish_drag();
+	void _drag_ended();
+	void _save_layout();
+	void _reset_layout();
+	static Vector2 _graph_margin();
+	void _fold_toggled(bool p_pressed);
+	void _edit_code();
+	void _code_dialog_confirmed();
+	void _add_pressed();
+	void _add_picked(const String &p_code, bool p_custom);
+	void _insert_code(const String &p_code);
+	void _undo();
+	void _redo();
+	void _set_status(const String &p_text, bool p_error);
+
+protected:
+	void _notification(int p_what);
+
+public:
+	void show_script(const String &p_path);
+	String get_script_path() const { return script_path; }
+
+	GraphScriptView();
+};

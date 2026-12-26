@@ -61,6 +61,7 @@ class ProjectList;
 class QuickSettingsDialog;
 class RichTextLabel;
 class TabContainer;
+class TextEdit;
 class VBoxContainer;
 
 class ProjectManager : public Control {
@@ -287,6 +288,9 @@ class ProjectManager : public Control {
 	CheckBox *ask_upgrade_tool = nullptr;
 	Button *full_convert_button = nullptr;
 	Button *migration_guide_button = nullptr;
+	Button *compat_check_button = nullptr;
+	AcceptDialog *compat_report_dialog = nullptr;
+	TextEdit *compat_report_text = nullptr;
 
 	String version_convert_feature;
 	bool open_in_recovery_mode = false;
@@ -297,6 +301,7 @@ class ProjectManager : public Control {
 #endif
 	void _full_convert_button_pressed();
 	void _migration_guide_button_pressed();
+	void _compat_check_button_pressed();
 	void _perform_full_project_conversion();
 
 	// Input and I/O.

@@ -72,6 +72,7 @@ skip = [
 	"core/input/gamecontrollerdb.txt",
 	"core/string/locales.h",
 	"DONORS.md",
+	"docs/godot-noa/*", # German texts of the fork.
 	"editor/import/unicode_ranges.inc",
 	"editor/project_converter_3_to_4.cpp",
 	"platform/android/java/lib/src/main/java/com/*",

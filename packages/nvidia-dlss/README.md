@@ -25,7 +25,7 @@ Without `--accept-nvidia-license` the script prints what the licence asks and st
 2. dumps the API of your editor (`--dump-extension-api`), so the package matches your engine,
 3. downloads NVIDIA's DLSS SDK from NVIDIA's GitHub repository (about 700 MB; only the headers and Linux libraries are kept in `build/`),
 4. compiles the extension with scons,
-5. copies the extension, `nvidia_dlss.gdextension` and NVIDIA's runtime library `libnvidia-ngx-dlss.so.*` to `addons/nvidia_dlss/` of your project.
+5. copies the extension, `nvidia_dlss.gdextension` and NVIDIA's runtime libraries (`libnvidia-ngx-dlss.so.*` for upscaling, `libnvidia-ngx-dlssd.so.*` for Ray Reconstruction) to `addons/nvidia_dlss/` of your project.
 
 `build/`, `bin/` and everything NVIDIA are in `.gitignore`. Never commit them.
 
@@ -38,6 +38,14 @@ Without `--accept-nvidia-license` the script prints what the licence asks and st
    On other GPUs (or if the driver is too old) the package reports itself as not available and the engine uses FSR 2.
 4. Optional: `rendering/scaling_3d/dlss/project_id` is the id NGX stores its per-game data under. It must look like a GUID.
    If it is empty, a stable id is made from the project name.
+
+## Ray Reconstruction
+
+With path tracing on and the environment's denoiser set to *DLSS Ray Reconstruction*, the renderer hands the package the
+guide buffers (diffuse and specular albedo, normals with roughness, specular motion vectors) and the package runs DLSS
+Ray Reconstruction instead of Super Resolution: it denoises and upscales in one step. The package reports
+`FEATURE_RAY_RECONSTRUCTION` only if NGX says it is available on this GPU and driver. Without it (or with another upscaler)
+the engine's own denoiser runs, as before.
 
 Only Forward+ is supported. The scale you set is rounded to a size DLSS supports (`UpscalerPlugin._get_render_size`).
 
@@ -59,4 +67,5 @@ This is a summary, not legal advice. Read the licence.
 * The extension loads at the servers level, registers, and reports itself as not available on a GPU without NVIDIA's driver (checked on lavapipe).
 * **Not checked** (needs an NVIDIA GPU): whether NGX starts, whether the Vulkan extensions it asks for are enough, the picture, the
   output image layout, motion vector sign and scale, jitter sign. See the PC test list in the pull request.
-* Windows, Ray Reconstruction and Frame Generation are not done.
+* Ray Reconstruction compiles but has never run (not even on a GPU without NVIDIA's driver, because it needs the path traced renderer).
+* Windows and Frame Generation are not done.

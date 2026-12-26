@@ -937,6 +937,8 @@ protected:
 	};
 
 	Scale3DMode _resolve_scale_3d_mode(Ref<RenderSceneBuffersRD> p_render_buffers) const;
+	// True when the active upscaler package (not DLSS through Streamline) can denoise path traced frames.
+	bool _plugin_supports_ray_reconstruction() const;
 	void _initialize_upscaler_plugins();
 	void _render_3d_upscaling(const RenderDataRD *p_render_data, Scale3DMode p_scale_type, bool p_using_taa, double p_time_step, const DLSSRRGuideBuffers &p_dlss_rr);
 	virtual void _free_rt_viewport_state(RenderSceneBuffersRD *p_render_buffers);

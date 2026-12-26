@@ -1953,6 +1953,72 @@ void GI::SDFGI::bblight_debug_dump() {
 			door_col += vformat(" %d", sd[idx_of(0.2f, 0.1f * i, 3.15f)]);
 		}
 		print_line(door_col);
+		{
+			// The ray marching of the probes (sdfgi_integrate.glsl) done on the CPU in full float precision on the same field, for the probes of the
+			// row z = 0 at the height of 1.07 m: how many of 512 rays per probe leave the finest cascade, hit something, and where do the first
+			// escaping rays cross the walls? If the probe is bright on the GPU and this says "no rays escape", the GPU marches differently.
+			auto sample = [&](const Vector3 &p_g) {
+				const Vector3 q = p_g - Vector3(0.5, 0.5, 0.5);
+				const int x0 = Math::floor(q.x), y0 = Math::floor(q.y), z0 = Math::floor(q.z);
+				const float fx = q.x - x0, fy = q.y - y0, fz = q.z - z0;
+				float acc = 0.0f;
+				for (int k = 0; k < 8; k++) {
+					const int dx = k & 1, dy = (k >> 1) & 1, dz = (k >> 2) & 1;
+					const int ix = CLAMP(x0 + dx, 0, S - 1), iy = CLAMP(y0 + dy, 0, S - 1), iz = CLAMP(z0 + dz, 0, S - 1);
+					const float w = (dx ? fx : 1.0f - fx) * (dy ? fy : 1.0f - fy) * (dz ? fz : 1.0f - fz);
+					acc += w * float(sd[size_t(ix) + size_t(iy) * S + size_t(iz) * S * S]);
+				}
+				return acc - 1.0f;
+			};
+			const int probe_cells = S / (probe_axis_count - 1);
+			const int py = CLAMP(int(Math::round((1.5f * y_mult / cs - org.y) / float(probe_cells))), 0, probe_axis_count - 1);
+			for (int pxi = 0; pxi < probe_axis_count; pxi++) {
+				const float wx = (org.x + pxi * probe_cells) * cs;
+				if (Math::abs(wx) > 4.0f) {
+					continue;
+				}
+				const int pzi = CLAMP(int(Math::round((0.0f / cs - org.z) / float(probe_cells))), 0, probe_axis_count - 1);
+				const Vector3 probe = Vector3(pxi * probe_cells, py * probe_cells, pzi * probe_cells);
+				const int N = 512;
+				int escaped = 0, hit = 0;
+				String where;
+				for (int i = 0; i < N; i++) {
+					// Fibonacci sphere.
+					const float yy = 1.0f - 2.0f * (i + 0.5f) / N;
+					const float r = Math::sqrt(MAX(0.0f, 1.0f - yy * yy));
+					const float th = i * 2.39996323f;
+					Vector3 dir(r * Math::cos(th), yy, r * Math::sin(th));
+					dir.y *= y_mult;
+					dir.normalize();
+					const Vector3 inv = Vector3(1.0f / dir.x, 1.0f / dir.y, 1.0f / dir.z);
+					const float bias_cells = probe_bias / MAX(Math::abs(dir.x), MAX(Math::abs(dir.y), Math::abs(dir.z)));
+					const Vector3 start = probe + dir * bias_cells;
+					const Vector3 t0 = -start * inv, t1 = (Vector3(S, S, S) - start) * inv;
+					const Vector3 tmax = Vector3(MAX(t0.x, t1.x), MAX(t0.y, t1.y), MAX(t0.z, t1.z));
+					const float max_advance = MIN(tmax.x, MIN(tmax.y, tmax.z));
+					float advance = 0.0f;
+					bool hit_it = false;
+					int guard = 0;
+					while (advance < max_advance && guard++ < 2000) {
+						const float d = sample(start + dir * advance + Vector3(0, 0, 0));
+						if (d < 0.05f) {
+							hit_it = true;
+							break;
+						}
+						advance += d;
+					}
+					if (hit_it) {
+						hit++;
+					} else {
+						escaped++;
+						if (escaped <= 3) {
+							where += vformat(" (%.1f,%.1f,%.1f)->(%.1f,%.1f,%.1f)", probe.x, probe.y, probe.z, dir.x, dir.y, dir.z);
+						}
+					}
+				}
+				print_line(vformat("BBRAYS probe x=%.1f y=%.2f z=%.1f: %d of %d rays leave the cascade, %d hit.%s", wx, (org.y + py * probe_cells) * cs / y_mult, (org.z + pzi * probe_cells) * cs, escaped, N, hit, where));
+			}
+		}
 		Vector<uint8_t> pic;
 		pic.resize(S * S);
 		const int iy = CLAMP(int(Math::floor(1.5f * y_mult / cs)) - org.y, 0, S - 1);
@@ -4807,6 +4873,11 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		static const uint32_t steps_by_quality[4] = { 6, 10, 16, 24 };
 		int quality = CLAMP(int(GLOBAL_GET("rendering/global_illumination/bblight/quality")), 0, 3);
 		push_constant.bblight_steps = steps_by_quality[quality];
+#ifdef DEBUG_ENABLED
+		// Debug views of the probe visibility, see gi.glsl: BBLIGHT_DEBUG_VIEW=1 or 2.
+		static const int debug_view = OS::get_singleton()->get_environment("BBLIGHT_DEBUG_VIEW").to_int();
+		push_constant.bblight_steps |= uint32_t(debug_view) << 8;
+#endif
 		push_constant.bblight_strength = CLAMP(float(GLOBAL_GET("rendering/global_illumination/bblight/strength")), 0.0f, 1.0f);
 	}
 #endif

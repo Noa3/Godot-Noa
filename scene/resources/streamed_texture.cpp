@@ -102,6 +102,7 @@ void StreamedTexture2D::texture_reload(uint8_t p_mip_level) {
 		return;
 	}
 
+	const uint64_t submit_start = OS::get_singleton()->get_ticks_usec();
 	RID new_texture = RS::get_singleton()->texture_2d_create(load_data.image);
 	if (new_texture.is_null()) {
 		ERR_PRINT(vformat("Failed to create new texture for %s. Falling back to full reload.", path_to_file));
@@ -111,6 +112,11 @@ void StreamedTexture2D::texture_reload(uint8_t p_mip_level) {
 
 	RenderingServer::get_singleton()->texture_set_path(new_texture, path_to_file);
 	RS::get_singleton()->texture_replace_compatible(texture, new_texture);
+#ifdef MODULE_TEXTURE_STREAMING_ENABLED
+	if (TextureStreaming::get_singleton()) {
+		TextureStreaming::get_singleton()->record_reload(load_data.bytes_read, load_data.read_usec, load_data.image_usec, OS::get_singleton()->get_ticks_usec() - submit_start);
+	}
+#endif
 
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	// Re-attach streaming state after texture replacement if streaming is active.
@@ -250,14 +256,19 @@ Error StreamedTexture2D::_load_data(const String &p_path, const uint8_t p_mip_le
 
 	// Load mip data from file.
 	Vector<uint8_t> data;
+	const uint64_t read_start = OS::get_singleton()->get_ticks_usec();
 	err = _load_mips_from_file(f, header, load_mip, mip_count + 1, data);
 	ERR_FAIL_COND_V(err != OK, err);
+	p_load_data.read_usec = OS::get_singleton()->get_ticks_usec() - read_start;
+	p_load_data.bytes_read = data.size();
 
 	// Calculate the dimensions at this mip level.
 	uint32_t mip_width = MAX(1u, header.width >> load_mip);
 	uint32_t mip_height = MAX(1u, header.height >> load_mip);
 
+	const uint64_t image_start = OS::get_singleton()->get_ticks_usec();
 	p_load_data.image->set_data(mip_width, mip_height, mip_count > 0, header.format, data);
+	p_load_data.image_usec = OS::get_singleton()->get_ticks_usec() - image_start;
 
 	return OK;
 }

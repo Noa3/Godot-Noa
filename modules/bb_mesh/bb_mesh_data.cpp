@@ -30,8 +30,11 @@
 
 #include "bb_mesh_data.h"
 
+#include "bb_mesh_budget.h"
+
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "servers/rendering/rendering_server.h"
 
 #include <thirdparty/meshoptimizer/meshoptimizer.h>
@@ -80,6 +83,7 @@ void BBMeshData::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("find_threshold_for_budget", "camera_local", "pixel_factor", "triangle_budget"), &BBMeshData::find_threshold_for_budget);
 	ClassDB::bind_method(D_METHOD("count_selected_triangles", "camera_local", "pixel_factor", "threshold_px"), &BBMeshData::count_selected_triangles);
 	ClassDB::bind_method(D_METHOD("get_cluster_count"), &BBMeshData::get_cluster_count);
+	ClassDB::bind_method(D_METHOD("get_cache_bytes"), &BBMeshData::get_cache_bytes);
 	ClassDB::bind_method(D_METHOD("get_full_index_count"), &BBMeshData::get_full_index_count);
 
 	ClassDB::bind_method(D_METHOD("set_surface_arrays", "arrays"), &BBMeshData::set_surface_arrays);
@@ -275,7 +279,30 @@ inline int hist_bin_ceil(float p_value) {
 }
 } //namespace
 
+BBMeshData::BBMeshData() {
+	BBMeshBudget::track(this);
+}
+
+BBMeshData::~BBMeshData() {
+	BBMeshBudget::untrack(this);
+}
+
+uint64_t BBMeshData::get_cache_bytes() const {
+	if (!surface_cache_valid) {
+		return 0;
+	}
+	return uint64_t(surface_cache.vertex_data.size()) + surface_cache.attribute_data.size() + surface_cache.skin_data.size() + surface_cache.index_data.size() + surface_cache.blend_shape_data.size();
+}
+
+uint64_t BBMeshData::clear_cache() {
+	const uint64_t bytes = get_cache_bytes();
+	surface_cache = RenderingServerTypes::SurfaceData();
+	surface_cache_valid = false;
+	return bytes;
+}
+
 const RenderingServerTypes::SurfaceData &BBMeshData::get_surface_cache() const {
+	surface_cache_last_use_msec = OS::get_singleton()->get_ticks_msec();
 	if (!surface_cache_valid) {
 		Array arrays = surface_arrays.duplicate();
 		PackedInt32Array dummy;

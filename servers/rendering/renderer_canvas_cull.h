@@ -164,9 +164,14 @@ public:
 		float parent_scale;
 
 		int find_item(Item *p_item) {
-			for (int i = 0; i < child_items.size(); i++) {
-				if (child_items[i].item == p_item) {
-					return i;
+			// Both ends at once: scene teardown removes the last (or first) child first.
+			const int count = child_items.size();
+			for (int lo = 0, hi = count - 1; lo <= hi; lo++, hi--) {
+				if (child_items[hi].item == p_item) {
+					return hi;
+				}
+				if (child_items[lo].item == p_item) {
+					return lo;
 				}
 			}
 			return -1;

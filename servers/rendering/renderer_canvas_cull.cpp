@@ -573,6 +573,22 @@ void RendererCanvasCull::canvas_item_initialize(RID p_rid) {
 	instance->self = p_rid;
 }
 
+// Index of `p_item` in `p_items`, searching from the front and the back at the same time.
+// Gives the same result as a front-to-back search (items are unique), but is fast when the
+// item sits near either end.
+template <typename T>
+static int _find_from_ends(const T *p_items, int p_count, const T &p_item) {
+	for (int lo = 0, hi = p_count - 1; lo <= hi; lo++, hi--) {
+		if (p_items[hi] == p_item) {
+			return hi;
+		}
+		if (p_items[lo] == p_item) {
+			return lo;
+		}
+	}
+	return -1;
+}
+
 void RendererCanvasCull::canvas_item_set_parent(RID p_item, RID p_parent) {
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
@@ -583,7 +599,12 @@ void RendererCanvasCull::canvas_item_set_parent(RID p_item, RID p_parent) {
 			canvas->erase_item(canvas_item);
 		} else if (canvas_item_owner.owns(canvas_item->parent)) {
 			Item *item_owner = canvas_item_owner.get_or_null(canvas_item->parent);
-			item_owner->child_items.erase(canvas_item);
+			// Scene teardown removes the last child first (and the first child when freeing in
+			// creation order), so look from both ends: O(1) instead of O(children) per removal.
+			const int idx = _find_from_ends(item_owner->child_items.ptr(), item_owner->child_items.size(), canvas_item);
+			if (idx >= 0) {
+				item_owner->child_items.remove_at(idx);
+			}
 
 			if (item_owner->sort_y) {
 				_mark_ysort_dirty(item_owner);

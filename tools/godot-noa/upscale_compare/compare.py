@@ -12,12 +12,12 @@ Needs only numpy and Pillow (install them in a local venv, see README.md). Nothi
 
 Every file is checked against a size or hash before it is used. All textures are CC0.
 """
+
 import argparse
 import hashlib
 import io
 import json
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -34,7 +34,9 @@ UA = "upscale-compare-test/1.0"
 
 # The model runner. Code: MIT (Real-ESRGAN-ncnn-vulkan), ncnn: BSD-3. The model weights have no licence line of
 # their own, only the repository's BSD-3 licence (see README.md): this is a test download, never ship it.
-RUNNER_URL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
+RUNNER_URL = (
+    "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
+)
 RUNNER_SHA256 = "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
 
 PAD = 16  # wrap padding in pixels at input size, so tiling textures stay seamless and borders are not special
@@ -53,6 +55,7 @@ def workdir(args):
 
 
 # ---------------------------------------------------------------- fetch
+
 
 def fetch(args):
     wd = workdir(args)
@@ -82,24 +85,25 @@ def fetch(args):
             info = json.loads(http_get("https://api.polyhaven.com/files/" + t["id"]))["Diffuse"]["1k"]["jpg"]
             data = http_get(info["url"])
             if len(data) != info["size"] or hashlib.md5(data).hexdigest() != info["md5"]:
-                sys.exit("%s: size or md5 does not match what Poly Haven lists, not using it" % t["id"])
+                sys.exit("{}: size or md5 does not match what Poly Haven lists, not using it".format(t["id"]))
             open(out, "wb").write(data)
             print("got", t["id"], len(data), "bytes")
         else:
             data = http_get(t["zip"])
             if len(data) != t["zip_bytes"]:
-                sys.exit("%s: zip size %d differs from the listed %d, not using it" % (t["id"], len(data), t["zip_bytes"]))
+                sys.exit(f"{t['id']}: zip size {len(data)} differs from the listed {t['zip_bytes']}, not using it")
             z = zipfile.ZipFile(io.BytesIO(data))
             names = [n for n in z.namelist() if n.lower().endswith("_color.jpg")]
             if len(names) != 1:
-                sys.exit("%s: expected one *_Color.jpg in the zip, found %r" % (t["id"], names))
+                sys.exit("{}: expected one *_Color.jpg in the zip, found {!r}".format(t["id"], names))
             open(out, "wb").write(z.read(names[0]))
             print("got", t["id"], "from", names[0])
-        sources.append("- %s (%s): %s\n" % (t["id"], t["kind"], t["page"]))
+        sources.append("- {} ({}): {}\n".format(t["id"], t["kind"], t["page"]))
     open(os.path.join(wd, "SOURCES.md"), "w").write("".join(sources))
 
 
 # ---------------------------------------------------------------- methods
+
 
 def luma(a):
     return (0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]).astype(np.float32)
@@ -107,7 +111,7 @@ def luma(a):
 
 def psnr(a, b):
     mse = ((a.astype(np.float32) - b.astype(np.float32)) ** 2).mean()
-    return float(10 * np.log10(255.0 ** 2 / mse)) if mse > 0 else 99.0
+    return float(10 * np.log10(255.0**2 / mse)) if mse > 0 else 99.0
 
 
 def box(a, k):
@@ -162,7 +166,9 @@ def m_lanczos_sharp_grain(small, ctx):
     rng = np.random.default_rng(1)
     noise = rng.normal(0, 1, up.shape[:2] + (1,)).astype(np.float32)
     noise_img = Image.fromarray(np.clip(noise[..., 0] * 40 + 128, 0, 255).astype(np.uint8))
-    hp = np.asarray(noise_img, dtype=np.float32) - np.asarray(noise_img.filter(ImageFilter.GaussianBlur(1.0)), dtype=np.float32)
+    hp = np.asarray(noise_img, dtype=np.float32) - np.asarray(
+        noise_img.filter(ImageFilter.GaussianBlur(1.0)), dtype=np.float32
+    )
     hp /= hp.std()
     amp = 0.4 * fine_detail(np.asarray(small), 0.8)
     return Image.fromarray(np.clip(up + hp[..., None] * amp, 0, 255).astype(np.uint8))
@@ -192,6 +198,7 @@ def model_method(name, scale):
         if out.size != target:  # x4 model: bring it to 2x
             out = out.resize(target, Image.LANCZOS)
         return unpad(out, PAD, 2)
+
     return f
 
 
@@ -207,12 +214,13 @@ METHODS = [
 
 # ---------------------------------------------------------------- picture
 
+
 def best_crop(truth, size=128):
     a = luma(np.asarray(truth))
     best, pos = -1, (0, 0)
     for y in range(0, a.shape[0] - size + 1, 64):
         for x in range(0, a.shape[1] - size + 1, 64):
-            v = a[y:y + size, x:x + size].std()
+            v = a[y : y + size, x : x + size].std()
             if v > best:
                 best, pos = v, (x, y)
     return pos
@@ -229,11 +237,12 @@ def picture(path, truth, results, size=128, zoom=3):
         sheet.paste(tile, (i * (w + 8), 48))
         d.text((i * (w + 8) + 4, 6), n, fill=(230, 200, 110))
         if m:
-            d.text((i * (w + 8) + 4, 24), "PSNR %.1f  SSIM %.3f" % (m["psnr"], m["ssim"]), fill=(200, 200, 200))
+            d.text((i * (w + 8) + 4, 24), "PSNR {:.1f}  SSIM {:.3f}".format(m["psnr"], m["ssim"]), fill=(200, 200, 200))
     sheet.save(path)
 
 
 # ---------------------------------------------------------------- run
+
 
 def load_truths(args, wd):
     if args.local:
@@ -246,7 +255,7 @@ def load_truths(args, wd):
     for t in items:
         p = os.path.join(tex, t["id"] + ".jpg")
         if not os.path.exists(p):
-            sys.exit("missing %s, run 'fetch' first" % p)
+            sys.exit(f"missing {p}, run 'fetch' first")
         out.append((t["id"], p))
     return out
 
@@ -278,21 +287,36 @@ def run(args):
                 img = fn(small, ctx)
                 dt = ctx.pop("last_time", None) if is_model else time.perf_counter() - t0
                 arr = np.asarray(img.convert("RGB"))
-                m = {"psnr": psnr(arr, ref), "ssim": ssim(arr, ref), "fine_detail_ratio": fine_detail(arr) / ref_fine,
-                     "seconds": dt}
+                m = {
+                    "psnr": psnr(arr, ref),
+                    "ssim": ssim(arr, ref),
+                    "fine_detail_ratio": fine_detail(arr) / ref_fine,
+                    "seconds": dt,
+                }
                 results[name] = (img, m)
                 summary.setdefault(name, []).append(m)
-                print("%-16s %-26s PSNR %5.2f SSIM %.3f grain x%.2f  %.3fs" % (
-                    tid, name, m["psnr"], m["ssim"], m["fine_detail_ratio"], dt))
+                print(
+                    f"{tid:16s} {name:26s} PSNR {m['psnr']:5.2f} SSIM {m['ssim']:.3f} grain x{m['fine_detail_ratio']:.2f}  {dt:.3f}s"
+                )
             picture(os.path.join(outdir, tid + ".png"), truth, results)
             table[tid] = {n: m for n, (_, m) in results.items()}
     json.dump({"gpu": args.gpu, "per_texture": table}, open(os.path.join(outdir, "results.json"), "w"), indent=1)
-    lines = ["# Upscale comparison (512 -> 1024, GPU index %s)\n" % args.gpu,
-             "Mean over %d textures. grain = fine detail of the result divided by that of the original (1.0 is right).\n" % len(table),
-             "| method | PSNR dB | SSIM | grain | seconds per texture |", "|---|---|---|---|---|"]
+    lines = [
+        f"# Upscale comparison (512 -> 1024, GPU index {args.gpu})\n",
+        f"Mean over {len(table)} textures. grain = fine detail of the result divided by that of the original (1.0 is right).\n",
+        "| method | PSNR dB | SSIM | grain | seconds per texture |",
+        "|---|---|---|---|---|",
+    ]
     for name, ms in summary.items():
-        mean = lambda k: sum(m[k] for m in ms) / len(ms)
-        lines.append("| %s | %.2f | %.3f | %.2f | %.3f |" % (name, mean("psnr"), mean("ssim"), mean("fine_detail_ratio"), mean("seconds")))
+
+        def mean(k):
+            return sum(m[k] for m in ms) / len(ms)
+
+        lines.append(
+            "| {} | {:.2f} | {:.3f} | {:.2f} | {:.3f} |".format(
+                name, mean("psnr"), mean("ssim"), mean("fine_detail_ratio"), mean("seconds")
+            )
+        )
     open(os.path.join(outdir, "results.md"), "w").write("\n".join(lines) + "\n")
     print("\n".join(lines))
     print("pictures and numbers are in", outdir)
@@ -301,8 +325,12 @@ def run(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["fetch", "run"])
-    ap.add_argument("--work", default=os.path.join(os.getcwd(), ".upscale-test"), help="working folder (default ./.upscale-test)")
-    ap.add_argument("--gpu", type=int, default=0, help="Vulkan device index of the model runner (it lists them on start)")
+    ap.add_argument(
+        "--work", default=os.path.join(os.getcwd(), ".upscale-test"), help="working folder (default ./.upscale-test)"
+    )
+    ap.add_argument(
+        "--gpu", type=int, default=0, help="Vulkan device index of the model runner (it lists them on start)"
+    )
     ap.add_argument("--local", help="folder with your own images (full size = truth), skips the download list")
     ap.add_argument("--no-models", dest="models", action="store_false", help="only the plain filters")
     args = ap.parse_args()

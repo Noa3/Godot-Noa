@@ -28,6 +28,9 @@ func _initialize() -> void:
 	_test_uv()
 	_test_build()
 	_test_save_load()
+	_test_selection()
+	await _test_picking()
+	_test_session()
 	await _test_block_and_bake()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
@@ -331,6 +334,175 @@ func _test_save_load() -> void:
 	m.restore(snap)
 	check(m.faces.size() == back.faces.size() and m.positions == back.positions, "restore goes back to the snapshot")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func _test_selection() -> void:
+	var m := LevelShapes.box(Vector3(2, 2, 2))
+	var sel := LevelSelection.new()
+	sel.mode = LevelSelection.Mode.FACE
+	var top := _face_towards(m, Vector3.UP)
+	sel.set_element(top, false, false)
+	check(sel.count() == 1 and sel.active_face == top, "click selects one face")
+	sel.set_element(_face_towards(m, Vector3.BACK), true, false)
+	check(sel.count() == 2, "adding selects a second face")
+	sel.set_element(top, false, true)
+	check(sel.count() == 1 and not sel.faces.has(top), "toggling removes a selected face")
+	sel.set_element(top, false, false)
+	check(sel.count() == 1 and sel.faces.has(top), "a plain click replaces the selection")
+	check(sel.moving_vertices(m).size() == 4, "a face moves its four vertices")
+	check(near(sel.pivot(m).y, 2.0) and sel.average_normal(m).is_equal_approx(Vector3.UP), "pivot and normal of the top face")
+	sel.switch_mode(LevelSelection.Mode.EDGE, m)
+	check(sel.edges.size() == 4, "face to edge mode gives its four edges, got %d" % sel.edges.size())
+	sel.switch_mode(LevelSelection.Mode.VERTEX, m)
+	check(sel.vertices.size() == 4, "edge to vertex mode gives its four corners")
+	sel.switch_mode(LevelSelection.Mode.FACE, m)
+	check(sel.faces.size() == 1 and sel.faces.has(top), "vertex to face mode gives back the face the vertices surround")
+	sel.grow(m)
+	check(sel.faces.size() == 5, "grow adds the four neighbours, got %d" % sel.faces.size())
+	sel.invert(m)
+	check(sel.faces.size() == 1 and sel.faces.has(_face_towards(m, Vector3.DOWN)), "invert leaves the bottom face")
+	sel.select_all(m)
+	check(sel.faces.size() == 6, "select all")
+	sel.clear()
+	sel.mode = LevelSelection.Mode.EDGE
+	sel.select_all(m)
+	check(sel.edges.size() == 12, "a box has twelve edges")
+	sel.sanitize(LevelShapes.plane(Vector2.ONE))
+	check(sel.edges.size() < 12, "sanitize drops edges that no longer exist")
+
+
+func _test_picking() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.position = Vector3(0, 1, 6)
+	await process_frame
+	var m := LevelShapes.box(Vector3(2, 2, 2))
+	var xform := Transform3D.IDENTITY
+	# front-top-right corner of the box (1, 2, 1)
+	var corner := camera.unproject_position(Vector3(1, 2, 1))
+	var v := LevelPick.vertex(m, camera, xform, corner + Vector2(3, -2))
+	check(v >= 0 and m.positions[v].is_equal_approx(Vector3(1, 2, 1)), "picks the vertex near the click")
+	check(LevelPick.vertex(m, camera, xform, corner + Vector2(60, 60)) == -1, "no vertex far from the click")
+	var mid := camera.unproject_position(Vector3(0, 2, 1))
+	var e := LevelPick.edge(m, camera, xform, mid + Vector2(0, -0.5), 3.0)
+	check(e.x >= 0 and absf(m.positions[e.x].y - 2.0) < 1e-5 and absf(m.positions[e.y].z - 1.0) < 1e-5, "picks the top front edge")
+	var front := LevelPick.face(m, camera, xform, camera.unproject_position(Vector3(0, 1, 1)))
+	check(front >= 0 and m.face_normal(front).is_equal_approx(Vector3.BACK), "picks the front face")
+	var far_side := LevelPick.face(m, camera, xform, camera.unproject_position(Vector3(0, 1, 1)))
+	check(far_side == front, "the nearest face wins over the one behind it")
+	check(LevelPick.face(m, camera, xform, Vector2(2, 2)) == -1, "no face in the sky")
+	# the same with the block moved: the transform is applied
+	var moved := Transform3D(Basis.IDENTITY, Vector3(3, 0, 0))
+	check(LevelPick.face(m, camera, moved, camera.unproject_position(Vector3(3, 1, 1))) >= 0, "picking follows the block's transform")
+	var rect := Rect2(camera.unproject_position(Vector3(-1.2, 2.2, 1.2)), Vector2.ZERO).expand(camera.unproject_position(Vector3(1.2, -0.2, 1.2)))
+	var inside := LevelPick.in_rect(m, camera, xform, rect, LevelSelection.Mode.VERTEX)
+	check(inside.size() >= 4, "a rectangle around the front selects at least its four corners, got %d" % inside.size())
+	var faces_in := LevelPick.in_rect(m, camera, xform, rect, LevelSelection.Mode.FACE)
+	check(faces_in.has(front), "the rectangle selects the front face by its middle")
+	root.queue_free()
+	await process_frame
+
+
+func _test_session() -> void:
+	var block := LevelBlock3D.new()
+	block.level_mesh = LevelShapes.box(Vector3(2, 2, 2))
+	var session := LevelEditSession.new()
+	session.block = block
+	var steps: Array = []
+	session.record = func(label: String, before: Dictionary, after: Dictionary) -> void: steps.append([label, before, after])
+	var m := block.level_mesh
+	session.set_mode(LevelSelection.Mode.FACE)
+	check(session.sub_object_mode(), "a mode other than object is sub-object editing")
+	var top := _face_towards(m, Vector3.UP)
+	session.selection.set_element(top, false, false)
+	check(session.extrude(0.5, false) and m.is_watertight() and near(m.signed_volume(), 8.0 + 4.0 * 0.5), "extrude goes along the face normal")
+	check(steps.size() == 1 and steps[0][0] == "Extrude Faces", "an edit is recorded for undo")
+	check(session.selection.faces.has(top), "the extruded face stays selected")
+	var restored := m.clone()
+	restored.restore(steps[0][1])
+	check(near(restored.signed_volume(), 8.0) and restored.faces.size() == 6, "the recorded 'before' snapshot is the old mesh")
+	check(session.inset(0.2) and near(m.face_area(top), 1.6 * 1.6), "inset shrinks the selected face")
+	check(session.subdivide() and session.selection.faces.size() == 4 and m.is_watertight(), "subdivide selects the four new faces")
+	# edge mode: loop cut and bevel
+	session.set_mode(LevelSelection.Mode.EDGE)
+	session.selection.clear()
+	var edge := _edge_between(m, Vector3.DOWN, Vector3.BACK)
+	session.selection.set_element(LevelMesh.edge_key(edge.x, edge.y), false, false)
+	var faces_before := m.faces.size()
+	check(session.loop_cut(0.5) and m.faces.size() > faces_before and m.is_watertight(), "loop cut through the selected edge")
+	check(session.selection.edges.size() >= 4, "the cut's edges become the selection, got %d" % session.selection.edges.size())
+	var volume := m.signed_volume()
+	var corner_edge := _edge_between(m, Vector3.DOWN, Vector3.LEFT)
+	session.selection.clear()
+	session.selection.set_element(LevelMesh.edge_key(corner_edge.x, corner_edge.y), false, false)
+	check(session.bevel(0.1) and m.is_watertight() and m.signed_volume() < volume, "bevel the selected edge")
+	# vertex mode move, flip, delete
+	session.set_mode(LevelSelection.Mode.VERTEX)
+	session.selection.clear()
+	session.selection.set_element(0, false, false)
+	var p0 := m.positions[0]
+	check(session.move_by(Vector3(0, 0, 0.25)) and m.positions[0].is_equal_approx(p0 + Vector3(0, 0, 0.25)), "move by numbers moves the selected vertex")
+	# handles: the closest point on an axis to a ray
+	check(near(LevelEditSession.closest_on_axis(Vector3.ZERO, Vector3.RIGHT, Vector3(3, 5, 0), Vector3.DOWN), 3.0), "the ray above x = 3 meets the X axis at 3")
+	check(near(LevelEditSession.closest_on_axis(Vector3(1, 0, 0), Vector3.UP, Vector3(0, 4, 5), Vector3(1, 0, -1).normalized()), 4.0), "closest point on a vertical axis")
+	check(is_nan(LevelEditSession.closest_on_axis(Vector3.ZERO, Vector3.RIGHT, Vector3(0, 1, 0), Vector3.RIGHT)), "a ray parallel to the axis has no answer")
+	var drag_mesh := LevelShapes.box(Vector3(2, 2, 2))
+	var drag_session := LevelEditSession.new()
+	var drag_block := LevelBlock3D.new()
+	drag_block.level_mesh = drag_mesh
+	drag_session.block = drag_block
+	var drag_steps: Array = []
+	drag_session.record = func(label: String, before: Dictionary, after: Dictionary) -> void: drag_steps.append([label, before, after])
+	drag_session.set_mode(LevelSelection.Mode.FACE)
+	var drag_top := _face_towards(drag_mesh, Vector3.UP)
+	drag_session.selection.set_element(drag_top, false, false)
+	drag_session.begin_drag(drag_mesh)
+	drag_session.drag_to(drag_mesh, Vector3.UP, Vector3(0, 10, 5), Vector3(0, 0, -1))
+	drag_session.drag_to(drag_mesh, Vector3.UP, Vector3(0, 12.7, 5), Vector3(0, 0, -1))
+	check(near(drag_mesh.get_aabb().size.y, 2.0 + 2.7), "dragging follows the ray, got %f" % drag_mesh.get_aabb().size.y)
+	drag_session.snap_step = 0.5
+	drag_session.drag_to(drag_mesh, Vector3.UP, Vector3(0, 12.7, 5), Vector3(0, 0, -1))
+	check(near(drag_mesh.get_aabb().size.y, 2.0 + 2.5), "with snapping the move is a multiple of the step, got %f" % drag_mesh.get_aabb().size.y)
+	drag_session.end_drag(drag_block, false)
+	check(drag_steps.size() == 1 and drag_steps[0][2]["positions"] != drag_steps[0][1]["positions"], "ending a drag records one undo step")
+	drag_session.begin_drag(drag_mesh)
+	drag_session.drag_to(drag_mesh, Vector3.UP, Vector3(0, 5, 5), Vector3(0, 0, -1))
+	drag_session.drag_to(drag_mesh, Vector3.UP, Vector3(0, 9, 5), Vector3(0, 0, -1))
+	drag_session.end_drag(drag_block, true)
+	check(near(drag_mesh.get_aabb().size.y, 4.5) and drag_steps.size() == 1, "cancelling a drag restores the mesh")
+	# surface
+	var surf_mesh := LevelShapes.box(Vector3(2, 2, 2))
+	var surf_block := LevelBlock3D.new()
+	surf_block.level_mesh = surf_mesh
+	var surf := LevelEditSession.new()
+	surf.block = surf_block
+	surf.set_mode(LevelSelection.Mode.FACE)
+	var a_face := _face_towards(surf_mesh, Vector3.UP)
+	var b_face := _face_towards(surf_mesh, Vector3.BACK)
+	surf.selection.set_element(a_face, false, false)
+	surf.selection.set_element(b_face, true, false)
+	check(surf.set_surface({"scale": Vector2(2, 3), "rotation": 45.0, "offset": Vector2(0.25, 0.5), "smooth": 2}), "set the texture placement of the selected faces")
+	check(surf_mesh.face_uv_scale[a_face] == Vector2(2, 3) and surf_mesh.face_uv_rotation[b_face] == 45.0 and surf_mesh.face_smooth[a_face] == 2, "both selected faces changed")
+	check(surf.set_material_slot(3) and surf_mesh.face_material[a_face] == 3, "material slot")
+	surf.selection.faces.erase(b_face)
+	surf.selection.set_element(a_face, false, false)
+	surf.selection.set_element(b_face, true, false)
+	surf.selection.active_face = a_face
+	surf_mesh.face_uv_rotation[a_face] = 10.0
+	check(surf.copy_from_active() and surf_mesh.face_uv_rotation[b_face] == 10.0 and surf_mesh.face_material[b_face] == 3, "copy gives the active face's texture to the others")
+	check(surf.fit_texture(), "fit")
+	check(surf.reset_texture() and surf_mesh.face_uv_scale[a_face] == Vector2.ONE, "reset")
+	# operations without a fitting selection do nothing
+	var empty := LevelEditSession.new()
+	empty.block = surf_block
+	empty.set_mode(LevelSelection.Mode.FACE)
+	check(not empty.extrude(1.0, false) and not empty.delete_selected() and not empty.bevel(0.1), "nothing selected, nothing happens")
+	empty.set_mode(-1)
+	check(not empty.sub_object_mode() and empty.selection.is_empty(), "object mode leaves mesh editing")
+	for node in [block, drag_block, surf_block]:
+		node.free()
 
 
 func _test_block_and_bake() -> void:

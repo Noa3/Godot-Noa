@@ -76,6 +76,9 @@ Dictionary JustAMCPExportTools::_execute_blocking_tool_sync(const String &p_tool
 	if (p_tool_name == "export_smoke") {
 		return _export_smoke(p_args);
 	}
+	if (p_tool_name == "run_engine_tests") {
+		return _run_engine_tests(p_args);
+	}
 	Dictionary err;
 	err["ok"] = false;
 	err["error"] = "Unknown blocking export tool: " + p_tool_name;
@@ -136,7 +139,7 @@ Dictionary JustAMCPExportTools::execute_tool(const String &p_tool_name, const Di
 		return _list_export_presets(p_args);
 	} else if (p_tool_name == "get_export_info") {
 		return _get_export_info(p_args);
-	} else if (p_tool_name == "list_android_devices" || p_tool_name == "deploy_to_android" || p_tool_name == "export_project" || p_tool_name == "export_release" || p_tool_name == "export_debug" || p_tool_name == "export_custom" || p_tool_name == "export_smoke") {
+	} else if (p_tool_name == "list_android_devices" || p_tool_name == "deploy_to_android" || p_tool_name == "export_project" || p_tool_name == "export_release" || p_tool_name == "export_debug" || p_tool_name == "export_custom" || p_tool_name == "export_report" || p_tool_name == "export_smoke" || p_tool_name == "run_engine_tests") {
 		Dictionary export_args = p_args.duplicate();
 		String tool_name = p_tool_name;
 		if (p_tool_name == "export_release") {
@@ -146,6 +149,10 @@ Dictionary JustAMCPExportTools::execute_tool(const String &p_tool_name, const Di
 			export_args["debug"] = true;
 			tool_name = "export_project";
 		} else if (p_tool_name == "export_custom") {
+			tool_name = "export_project";
+		} else if (p_tool_name == "export_report") {
+			// Compact answer: output sizes plus the size report. pack_only: true measures without export templates.
+			export_args["report"] = true;
 			tool_name = "export_project";
 		}
 		Dictionary pending;
@@ -284,6 +291,80 @@ Dictionary JustAMCPExportTools::_list_export_presets(const Dictionary &p_params)
 	return MCP_SUCCESS(res);
 }
 
+// Runs the engine's own unit tests (doctest) with this editor binary in a child process. Needs a binary built with
+// tests=yes; otherwise reports that tests are not available. Runs on a worker thread like the export.
+Dictionary JustAMCPExportTools::_run_engine_tests(const Dictionary &p_params) {
+	List<String> args;
+	args.push_back("--headless");
+	args.push_back("--test");
+	const String test_case = String(p_params.get("test_case", p_params.get("filter", "")));
+	const String test_suite = String(p_params.get("test_suite", ""));
+	// Only simple filter characters: the value is passed on the command line of the child process.
+	auto safe = [](const String &p_value) {
+		for (int i = 0; i < p_value.length(); i++) {
+			const char32_t c = p_value[i];
+			if (!(is_ascii_alphanumeric_char(c) || c == '*' || c == '?' || c == '_' || c == ' ' || c == ',' || c == '-' || c == '.')) {
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!safe(test_case) || !safe(test_suite)) {
+		return MCP_INVALID_PARAMS("test_case/test_suite may only contain letters, digits, * ? _ - . , and spaces.");
+	}
+	if (!test_case.is_empty()) {
+		args.push_back("--test-case=" + test_case);
+	}
+	if (!test_suite.is_empty()) {
+		args.push_back("--test-suite=" + test_suite);
+	}
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	Dictionary run = _run_blocking(OS::get_singleton()->get_executable_path(), args);
+	const String output = String(run.get("stdout", ""));
+	Dictionary res;
+	res["ok"] = true;
+	res["exit_code"] = int(run.get("exit_code", -1));
+	res["duration_ms"] = int64_t(OS::get_singleton()->get_ticks_msec() - start);
+	if (!output.contains("[doctest]")) {
+		res["tests_available"] = false;
+		res["note"] = "This binary printed no test summary. Build it with tests=yes (and dev_build=yes) to run the engine tests.";
+		res["output_tail"] = output.substr(MAX(0, output.length() - 1500));
+		return res;
+	}
+	res["tests_available"] = true;
+	// "[doctest] test cases: 2303 | 2303 passed | 0 failed | 0 skipped"
+	Array failed_cases;
+	String last_case;
+	for (const String &raw : output.split("\n")) {
+		const String line = raw.strip_edges();
+		if (line.begins_with("[doctest] test cases:")) {
+			const Vector<String> parts = line.substr(String("[doctest] test cases:").length()).split("|");
+			if (parts.size() >= 4) {
+				res["test_cases"] = parts[0].strip_edges().to_int();
+				res["passed"] = parts[1].strip_edges().to_int();
+				res["failed"] = parts[2].strip_edges().to_int();
+				res["skipped"] = parts[3].strip_edges().to_int();
+			}
+		} else if (line.begins_with("[doctest] assertions:")) {
+			const Vector<String> parts = line.substr(String("[doctest] assertions:").length()).split("|");
+			if (parts.size() >= 3) {
+				res["assertions"] = parts[0].strip_edges().to_int();
+				res["assertions_failed"] = parts[2].strip_edges().to_int();
+			}
+		} else if (line.begins_with("TEST CASE:")) {
+			last_case = line.substr(10).strip_edges();
+		} else if (line.begins_with("ERROR:") && !last_case.is_empty() && !failed_cases.has(last_case)) {
+			failed_cases.push_back(last_case);
+		}
+	}
+	res["failed_cases"] = failed_cases;
+	res["passed_all"] = int(res.get("failed", 1)) == 0 && int(run.get("exit_code", -1)) == 0;
+	if (!bool(res["passed_all"])) {
+		res["output_tail"] = output.substr(MAX(0, output.length() - 3000));
+	}
+	return res;
+}
+
 Dictionary JustAMCPExportTools::_export_project(const Dictionary &p_params) {
 	if (justamcp_is_cancel_requested()) {
 		Dictionary err;
@@ -367,7 +448,13 @@ Dictionary JustAMCPExportTools::_export_project(const Dictionary &p_params) {
 		export_path = ProjectSettings::get_singleton()->globalize_path(target_path);
 	}
 
-	String flag = debug ? "--export-debug" : "--export-release";
+	// pack_only exports just the .pck/.zip (no export templates needed): enough to measure what is in the game.
+	const bool pack_only = bool(p_params.get("pack_only", false));
+	if (pack_only && !export_path.ends_with(".pck") && !export_path.ends_with(".zip")) {
+		export_path = export_path.get_basename() + ".pck";
+	}
+	DirAccess::make_dir_recursive_absolute(export_path.get_base_dir());
+	String flag = pack_only ? "--export-pack" : (debug ? "--export-debug" : "--export-release");
 	List<String> args;
 	args.push_back("--headless");
 	args.push_back("--path");
@@ -408,7 +495,89 @@ Dictionary JustAMCPExportTools::_export_project(const Dictionary &p_params) {
 	res["export_path"] = export_path;
 	res["debug"] = debug;
 	res["exit_code"] = exit_code;
-	res["stdout"] = output.substr(MAX(0, output.length() - 4000));
+	if (!bool(p_params.get("report", false))) {
+		res["stdout"] = output.substr(MAX(0, output.length() - 4000));
+	}
+	// Files the export produced: the target, and a .pck/.zip next to it with the same name.
+	Array outputs;
+	const String base = export_path.get_basename();
+	for (const String &candidate : { export_path, base + ".pck", base + ".zip" }) {
+		if (FileAccess::exists(candidate)) {
+			Ref<FileAccess> f = FileAccess::open(candidate, FileAccess::READ);
+			if (f.is_valid()) {
+				bool known = false;
+				for (int i = 0; i < outputs.size(); i++) {
+					known = known || String(Dictionary(outputs[i])["path"]) == candidate;
+				}
+				if (!known) {
+					Dictionary o;
+					o["path"] = candidate;
+					o["size_bytes"] = (int64_t)f->get_length();
+					outputs.push_back(o);
+				}
+			}
+		}
+	}
+	res["outputs"] = outputs;
+	// The editor logs "Export Size: N files, X in the pack. The biggest files:" with the biggest files and
+	// the size per file type (see the export log). Return it as data.
+	{
+		Dictionary size_report;
+		Array biggest;
+		Array by_type;
+		const Vector<String> lines = output.split("\n");
+		bool in_block = false;
+		bool in_types = false;
+		for (int i = 0; i < lines.size(); i++) {
+			const String line = lines[i].strip_edges(false, true);
+			if (line.begins_with("Export Size:")) {
+				in_block = true;
+				size_report["summary"] = line.substr(12).strip_edges();
+				continue;
+			}
+			if (!in_block) {
+				continue;
+			}
+			if (!line.begins_with("  ") && !line.begins_with("Size by")) {
+				break;
+			}
+			if (line.begins_with("Size by")) {
+				in_types = true;
+				continue;
+			}
+			const String item = line.strip_edges();
+			if (!in_types) {
+				// "858 B (26.2%)  path  [compressed from ...]"
+				const int close = item.find("%)");
+				const int open = item.rfind("(", close);
+				if (close > 0 && open > 0) {
+					Dictionary d;
+					d["size"] = item.substr(0, open).strip_edges();
+					d["percent"] = item.substr(open + 1, close - open - 1).to_float();
+					d["path"] = item.substr(close + 2).strip_edges();
+					biggest.push_back(d);
+				}
+			} else {
+				// ".scn: 858 B (26.2%, 1 files)"
+				const int colon = item.find(":");
+				const int open = item.find("(");
+				if (colon > 0 && open > colon) {
+					Dictionary d;
+					d["type"] = item.substr(0, colon);
+					d["size"] = item.substr(colon + 1, open - colon - 1).strip_edges();
+					const Vector<String> parts = item.substr(open + 1).split(",");
+					d["percent"] = parts.size() > 0 ? parts[0].to_float() : 0.0;
+					d["files"] = parts.size() > 1 ? parts[1].strip_edges().to_int() : 0;
+					by_type.push_back(d);
+				}
+			}
+		}
+		if (!size_report.is_empty()) {
+			size_report["biggest_files"] = biggest;
+			size_report["size_by_type"] = by_type;
+			res["size_report"] = size_report;
+		}
+	}
 	justamcp_report_progress(2, 2, "Export finished");
 	return MCP_SUCCESS(res);
 }

@@ -18,6 +18,18 @@ Das kleinste Spiel, das das ganze Modul `netcode` benutzt: eine Arena, in der me
 
 Ohne Fenster (zum Prüfen): `godot --headless --path . -- --host --bot --seconds=16` und `godot --headless --path . -- --join=127.0.0.1 --bot --seconds=14`; der Host schreibt am Ende, wie viele Schüsse mit und ohne Lag-Ausgleich getroffen hätten.
 
+## Wenn die Verbindung endet
+
+`main.gd` zeigt, wie man die drei Fälle richtig behandelt (die meisten Beispiele vergessen sie, und dann melden Aufrufe wie `multiplayer.get_unique_id()` Fehler, sobald der Host weg ist):
+
+| Signal | Bedeutung | Im Beispiel |
+| --- | --- | --- |
+| `connection_failed` | Der Host war nicht zu erreichen (ENet gibt nach etwa 30 s auf) | Meldung, zurück zum Startbildschirm |
+| `server_disconnected` | Der Host hat das Spiel verlassen | Meldung, zurück zum Startbildschirm |
+| `peer_disconnected` | Ein anderer Spieler ist gegangen | seine Figur wird entfernt |
+
+`_end_session()` setzt `multiplayer.multiplayer_peer = null`, gibt Uhr, Replikator, Lag-Ausgleich und alle Figuren frei und zeigt Host/Join wieder an; `_start_session()` baut für jedes Spiel alles neu auf, damit man ohne Neustart erneut beitreten kann. `_my_id()` gibt 0 zurück, solange keine Verbindung besteht.
+
 ## Schlechte Verbindung testen
 
 Ohne Code zu ändern: Project Settings > `netcode/simulation`: `enabled` einschalten, `latency_ms`, `jitter_ms`, `loss_percent` setzen. Die Verbindung wird in `main.gd` mit `NetSimulatedPeer.wrap_with_project_settings(peer)` erzeugt; das wirkt nur im Editor und in Debug-Builds, ein exportiertes Spiel ignoriert es. Auf der Kommandozeile geht auch `-- --latency=80 --jitter=20 --loss=5`.

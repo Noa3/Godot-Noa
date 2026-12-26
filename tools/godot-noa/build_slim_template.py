@@ -22,6 +22,25 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
+# Build options a dedicated server does not need (value False = off). Keep in step with
+# editor/export/godot_noa_slim_template.cpp.
+SERVER_DISABLED_OPTIONS = [
+    "x11",
+    "wayland",
+    "pulseaudio",
+    "alsa",
+    "accesskit",
+    "sdl",
+    "vulkan",
+    "d3d12",
+    "metal",
+    "opengl3",
+    "rendering_device",
+    "forward_plus_renderer",
+    "forward_mobile_renderer",
+    "raytracing",
+]
+
 
 def run(cmd, **kw):
     print("+", " ".join(str(c) for c in cmd), flush=True)
@@ -45,6 +64,12 @@ def main():
         "for classes the scan cannot see: created from strings, in .pck files, in C# code.",
     )
     ap.add_argument("--keep-profile", action="store_true", help="Use an existing profile, skip the project scan.")
+    ap.add_argument(
+        "--server",
+        action="store_true",
+        help="Template for a dedicated server: no window system, graphics API, renderer or sound driver, and the "
+        "server_runtime module stays in. The template only runs headless (as the 'dedicated_server' export does).",
+    )
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--export-preset", help="Also export the project with this preset using the slim template.")
     ap.add_argument("--export-path", help="Output path for --export-preset.")
@@ -61,12 +86,19 @@ def main():
     if not profile.exists():
         sys.exit(f"Build profile {profile} not found.")
 
-    if args.keep_modules:
+    keep_modules = args.keep_modules
+    if args.server:
+        keep_modules = (keep_modules + "," if keep_modules else "") + "server_runtime"
+    if keep_modules or args.server:
         import json
 
         data = json.loads(profile.read_text(encoding="utf-8"))
-        merged = [m for m in data.get("keep_modules", "").split(",") if m.strip()] + args.keep_modules.split(",")
-        data["keep_modules"] = ",".join(m.strip() for m in merged if m.strip())
+        merged = [m for m in data.get("keep_modules", "").split(",") if m.strip()] + keep_modules.split(",")
+        data["keep_modules"] = ",".join(dict.fromkeys(m.strip() for m in merged if m.strip()))
+        if args.server:
+            options = data.setdefault("disabled_build_options", {})
+            for name in SERVER_DISABLED_OPTIONS:
+                options[name] = False
         profile.write_text(json.dumps(data, indent="\t"), encoding="utf-8")
 
     digest = hashlib.sha256(profile.read_bytes()).hexdigest()[:12]

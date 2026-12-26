@@ -1,0 +1,43 @@
+# Server-Export: klein und ohne Grafik
+
+Ein Spiel, das Spieler selbst hosten sollen, braucht weder Bilder noch Töne noch ein Fenster. Es gibt zwei Hebel: weniger **Inhalte** im Paket (`.pck`) und ein **Programm** (die Exportvorlage) ohne Renderer, Fenstersystem und Soundtreiber. Beides ändert nie die Projektdateien.
+
+## Inhalte (Export-Modus „Export as dedicated server“)
+
+Godot ersetzt in diesem Modus Texturen, Materialien und Meshes durch Platzhalter (`PlaceholderTexture2D` und so weiter, mit der Größe beziehungsweise dem Umriss des Originals). Godot-Noa ergänzt:
+
+- **Töne** (WAV, Ogg, MP3, QOA) werden durch einen kurzen stillen Ton mit der gleichen Länge ersetzt, damit Code, der `get_length()` abwartet, weiterläuft. **Schriften** (`FontFile`) werden leer.
+- **Daten, die Skripte lesen:** Skripte (`.gd`, `.cs`) werden vor dem Export durchsucht. Liest ein Skript Bilder als Daten (`get_image()`, `Image.load...`) und nennt es die Datei mit Pfad (`"res://heightmap.png"`), bleibt diese Datei erhalten. Dasselbe gilt für Meshes, die ein Skript in Daten verwandelt (`create_trimesh_shape()`, `create_convex_shape()`, `surface_get_arrays()`, `MeshDataTool` ...). Ohne Pfad im Skript (die Textur kommt aus einer Szene oder einer exportierten Variablen) kann der Export die Datei nicht finden: es gibt eine **Warnung** mit dem Namen des Skripts, und die Datei wird im Export-Dialog von Hand auf „Keep“ gestellt (so bleibt sie, auch ein ganzer Ordner).
+- **Navigation:** Backt ein Skript zur Laufzeit ein Navigations-Mesh aus Meshes (`parse_source_geometry_data`, `bake_navigation_mesh`), gibt es ebenfalls eine Warnung, denn Platzhalter-Meshes haben keine Dreiecke. Im Editor gebackene Navigationsdaten bleiben.
+- **Bericht** nach dem Export (Ausgabe und Datei `<Exportname>.server-report.txt`): was ersetzt wurde (Anzahl und Größe vorher), was erhalten blieb und warum, Warnungen. Die Größen im Bericht sind die Originale; ein Platzhalter kostet einige hundert Bytes bis wenige KB.
+
+Bleibt in jedem Fall: Kollisionsformen, Navigationsdaten, Animationen, Szenen, Skripte.
+
+Der Server-Modus ändert nichts an normalen Exporten: ohne den Modus passiert nichts davon.
+
+## Programm (schlanke Server-Vorlage)
+
+Mit „Godot Noa > Slim Template“ im Export-Preset (siehe `SLIM_EXPORT.md`) baut der Editor eine Vorlage nur aus dem, was das Projekt braucht. Ist das Preset ein Dedicated-Server-Preset, kommen dazu weg: Fenstersystem (X11, Wayland), Grafik-Schnittstellen (Vulkan, D3D12, Metal, OpenGL), beide Renderer, Raytracing, Soundtreiber (ALSA, PulseAudio), AccessKit und SDL. Das Modul `server_runtime` bleibt drin, auch wenn kein Skript es nennt. Von Hand:
+
+    python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
+        --project /pfad/zum/Spiel --platform linuxbsd --server
+
+Die Vorlage läuft nur ohne Fenster; ein Export mit dem Feature `dedicated_server` startet ohnehin ohne Grafik und ohne Ton (`--headless` ist nicht nötig). Auf einem Server ohne Grafikbibliotheken (kein X11, kein Vulkan) startet so ein Programm trotzdem.
+
+## Beispieldateien
+
+Bei einem Export als Dedicated Server schreibt der Export neben das Programm (Option „Godot Noa > Server Example Files“, an): `server.cfg` (Einstellungen für `ServerRuntime`), `start-server.sh` (Windows: `start-server.bat`), eine systemd-Datei `<name>.service` und ein `Dockerfile`. Vorhandene Dateien werden nie überschrieben. Es gibt keine Server-Uploads und keine Konten; die Dateien sind Vorlagen zum Anpassen (Benutzer, Pfade, Port). Die systemd-Datei und das Dockerfile geben `SIGTERM` weiter, sodass das Spiel vor dem Beenden speichern kann (siehe `SERVER_RUNTIME.md`).
+
+## Messen
+
+Messwerte stehen unten in „Gemessen“. Selbst nachprüfen: `tests/server_export/run_test.sh <Editor> [<normale Vorlage> <Server-Vorlage>]` exportiert ein Beispielspiel (Texturen, Ton, Mesh, Kollisionsform, Ray-Cast, Navigation) normal und als Server und prüft Größe, Bericht und gleiche Ergebnisse. Mit beiden Vorlagen läuft das Spiel auf beiden und vergleicht Physik, Ray-Cast, Navigation, Höhenkarte, Mesh-Größe und Tonlänge.
+
+## Gemessen
+
+(Wird nach dem Test ergänzt.)
+
+## Grenzen
+
+- Die Suche nach Datenzugriffen liest nur Quelltext. Zugriffe, die ein Pfad aus Teilen zusammensetzt oder die über mehrere Skripte laufen, findet sie nicht (dann die Warnung oder „Keep“).
+- Eine Szene, die nur ein sichtbares Mesh hat und eine Kollisionsform daraus beim Start baut (`MeshInstance3D.create_trimesh_collision()`), wird nicht gefunden, wenn der Aufruf in einem Skript steht, das das Mesh nicht mit Pfad nennt: Warnung.
+- Windows, macOS und Android sind nicht gemessen. Die Vorlage für Server auf anderen Plattformen entsteht auf diesem Weg, wurde aber nur für Linux gebaut.

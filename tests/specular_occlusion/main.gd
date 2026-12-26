@@ -5,7 +5,7 @@ extends Node3D
 # Prints "SPECOCC <setting> e=<energy>:<mean sphere brightness> ...".
 # With --ao=<value> the spheres get an ambient occlusion texture of that value (the reflection must stay reduced, by the same amount at every energy).
 #
-# User arguments (after "--"): --out=<file.png>  --frames=<n>  --ao=<0..1>
+# User arguments (after "--"): --out=<file.png>  --frames=<n>  --ao=<0..1>  --metal (white metal spheres instead of black dielectric ones)
 
 const ENERGIES := [1.0, 0.3, 0.1, 0.03, 0.01]
 
@@ -13,16 +13,21 @@ func _ready() -> void:
 	var out := ""
 	var frames := 20
 	var ao_value := 1.0
+	var metal := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			out = arg.substr(6)
+		elif arg == "--metal":
+			metal = true
 		elif arg.begins_with("--ao="):
 			ao_value = float(arg.substr(5))
 		elif arg.begins_with("--frames="):
 			frames = int(arg.substr(9))
 
 	var sky_shader := Shader.new()
-	sky_shader.code = "shader_type sky;\nvoid sky() { COLOR = vec3(0.5); }"
+	# The Compatibility renderer reads the colour of a sky shader as sRGB, the other renderers as linear. 0.7354 is 0.5 linear in sRGB.
+	var sky_value := 0.7354 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 0.5
+	sky_shader.code = "shader_type sky;\nvoid sky() { COLOR = vec3(%f); }" % sky_value
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = sky_shader
 	var sky := Sky.new()
@@ -53,6 +58,9 @@ func _ready() -> void:
 		m.albedo_color = Color(0, 0, 0)
 		m.roughness = 0.3
 		m.metallic_specular = 0.5
+		if metal:
+			m.albedo_color = Color(1, 1, 1)
+			m.metallic = 1.0
 		if ao_value < 1.0:
 			var ao_image := Image.create(4, 4, false, Image.FORMAT_RGBA8)
 			ao_image.fill(Color(ao_value, ao_value, ao_value, 1))

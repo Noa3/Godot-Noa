@@ -5631,7 +5631,11 @@ RenderForwardClustered::RenderForwardClustered() {
 	/* DFG LUT */
 	{
 		Vector<String> modes;
-		modes.push_back("\n");
+		if (GLOBAL_GET("rendering/reflections/specular_dfg/height_correlated")) {
+			modes.push_back("\n#define DFG_HEIGHT_CORRELATED\n");
+		} else {
+			modes.push_back("\n");
+		}
 		dfg_lut.shader.initialize(modes);
 		dfg_lut.shader_version = dfg_lut.shader.version_create();
 		dfg_lut.pipeline = RD::get_singleton()->compute_pipeline_create(dfg_lut.shader.version_get_shader(dfg_lut.shader_version, 0));

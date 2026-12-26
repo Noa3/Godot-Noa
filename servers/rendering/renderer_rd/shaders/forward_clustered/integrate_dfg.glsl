@@ -1,6 +1,8 @@
 #[compute]
 #version 450
 
+#VERSION_DEFINES
+
 // References:
 // https://www.gamedevs.org/uploads/real-shading-in-unreal-engine-4.pdf
 // https://google.github.io/filament/Filament.html
@@ -64,6 +66,20 @@ float geometry_schlick_ggx(float NdotV, float roughness) {
 	return nom / denom;
 }
 
+#ifdef DFG_HEIGHT_CORRELATED
+// Godot-Noa: height-correlated Smith masking-shadowing, the same family as V_GGX() in scene_forward_lights_inc.glsl (direct light),
+// so the table matches the direct light. Lambda from Heitz, "Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs".
+float smith_lambda(float NdotX, float alpha) {
+	return 0.5 * (sqrt(1.0 + alpha * alpha * (1.0 - NdotX * NdotX) / (NdotX * NdotX)) - 1.0);
+}
+
+float geometry_smith(vec3 N, vec3 V, vec3 L, float roughness) {
+	float NdotV = max(saturate(dot(N, V)), 0.0001);
+	float NdotL = max(saturate(dot(N, L)), 0.0001);
+	float alpha = roughness * roughness;
+	return 1.0 / (1.0 + smith_lambda(NdotV, alpha) + smith_lambda(NdotL, alpha));
+}
+#else
 float geometry_smith(vec3 N, vec3 V, vec3 L, float roughness) {
 	float NdotV = saturate(dot(N, V));
 	float NdotL = saturate(dot(N, L));
@@ -72,6 +88,7 @@ float geometry_smith(vec3 N, vec3 V, vec3 L, float roughness) {
 
 	return ggx1 * ggx2;
 }
+#endif // DFG_HEIGHT_CORRELATED
 
 vec2 integrate_brdf(float n_dot_v, float roughness) {
 	vec3 v = vec3(sqrt(1.0 - n_dot_v * n_dot_v), 0, n_dot_v);

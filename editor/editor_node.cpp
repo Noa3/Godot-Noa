@@ -7485,6 +7485,37 @@ void EditorNode::reload_scene(const String &p_path) {
 	}
 }
 
+void EditorNode::_collect_used_scene_paths(Node *p_node, HashSet<String> &r_paths) {
+	if (!p_node->get_scene_file_path().is_empty()) {
+		r_paths.insert(p_node->get_scene_file_path());
+	}
+	Ref<SceneState> inherited_state = p_node->get_scene_inherited_state();
+	while (inherited_state.is_valid()) {
+		r_paths.insert(inherited_state->get_path());
+		inherited_state = inherited_state->get_base_scene_state();
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_used_scene_paths(p_node->get_child(i), r_paths);
+	}
+}
+
+bool EditorNode::is_any_path_used_in_edited_scenes(const Vector<String> &p_paths) {
+	HashSet<String> used;
+	for (int i = 0; i < editor_data.get_edited_scene_count(); i++) {
+		used.insert(editor_data.get_scene_path(i));
+		Node *root = editor_data.get_edited_scene_root(i);
+		if (root) {
+			_collect_used_scene_paths(root, used);
+		}
+	}
+	for (const String &path : p_paths) {
+		if (used.has(path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void EditorNode::find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list) {
 	bool valid_instance_found = false;
 

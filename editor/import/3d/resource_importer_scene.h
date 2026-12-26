@@ -324,7 +324,10 @@ public:
 	virtual bool can_import_threaded_for_file(const String &p_path) const override;
 	virtual uint64_t get_import_memory_estimate(const String &p_path) const override;
 	// Scene previews need the renderer on the main thread. Worker imports queue them, the editor makes them here.
-	static void make_pending_scene_previews();
+	// Each preview renders two frames. p_max_count limits how many are made in one call (-1 = all of them).
+	static void make_pending_scene_previews(int p_max_count = -1);
+	static bool has_pending_scene_previews();
+	static void discard_pending_scene_previews();
 
 	void _pre_fix_global(Node *p_scene, const HashMap<StringName, Variant> &p_options) const;
 	Node *_pre_fix_node(Node *p_node, Node *p_root, HashMap<Ref<ImporterMesh>, Vector<Ref<Shape3D>>> &r_collision_map, Pair<PackedVector3Array, PackedInt32Array> *r_occluder_arrays, List<Pair<NodePath, Node *>> &r_node_renames, const HashMap<StringName, Variant> &p_options);

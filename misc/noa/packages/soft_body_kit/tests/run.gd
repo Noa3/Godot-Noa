@@ -203,6 +203,28 @@ func test_solver() -> void:
 	check("the tissue lags behind a jump of the pose", peak < -0.004, "lag %f m" % peak)
 	check("it swings back and forth", crossings >= 2, str(crossings))
 	check("it settles at the pose", solver.last_offset < 0.0008 and solver.last_speed < 1e-4, str(snappedf(solver.last_offset, 0.000001)))
+	# Solving half of the tetrahedra in each small step gives about the same motion as all of them.
+	var lags := []
+	for alternate in [true, false]:
+		var pair := make_solver()
+		var pair_solver: SoftSolver = pair[1]
+		pair_solver.alternate_tets = alternate
+		var pair_jump: PackedVector3Array = (pair[0] as SoftLattice).rest.duplicate()
+		for i in pair_jump.size():
+			pair_jump[i] += Vector3(0, 0.02, 0)
+		var lag := 0.0
+		for frame in 8:
+			pair_solver.set_target(pair_jump)
+			pair_solver.step(1.0 / 60.0, 4)
+			var sum := 0.0
+			var cnt := 0
+			for i in pair_solver.count:
+				if pair_solver.inv_mass[i] > 0.0:
+					sum += pair_solver.x[i].y - pair_jump[i].y
+					cnt += 1
+			lag = minf(lag, sum / maxf(cnt, 1))
+		lags.append(lag)
+	check("half the tetrahedra per step moves like all of them", absf(lags[0] - lags[1]) < 0.3 * absf(lags[1]) and lags[1] < -0.002, "%f vs %f" % [lags[0], lags[1]])
 	# Volume is kept when a plane squeezes the tissue.
 	made = make_solver()
 	lattice = made[0]
@@ -302,6 +324,12 @@ func test_rig() -> void:
 	for frame in 8:
 		await process_frame
 	check("at rest the displacement is zero", region.get_peak_offset() < 0.0005, str(snappedf(region.get_peak_offset(), 0.000001)))
+	# The atlas carries the cell size in its alpha channel (the shader needs it for the normals).
+	var cell_in_atlas := 0.0
+	for k in range(3, rig._atlas_buffer.size(), 4):
+		cell_in_atlas = maxf(cell_in_atlas, rig._atlas_buffer[k])
+	check("the atlas holds the cell size for the normals", is_equal_approx(cell_in_atlas, region.lattice.cell), "%f vs %f" % [cell_in_atlas, region.lattice.cell])
+	check("the shader changes the normals", FileAccess.get_file_as_string("res://addons/soft_body_kit/shaders/soft_displace.gdshaderinc").contains("soft_normal_amount"))
 	# A poke makes the region move.
 	region.add_impulse(Vector3(0, 0.8, 0.2), Vector3(0, 0, 2.0), 0.2)
 	var peak := 0.0
@@ -348,6 +376,17 @@ func test_rig() -> void:
 	manager.update(0.25)
 	check("over the budget the higher priority wins", second.is_awake() != rig.is_awake() and second.is_awake(), "%s %s" % [second.is_awake(), rig.is_awake()])
 	SoftSettings.set_max_active(8)
+	# Further away the rig gets fewer small steps.
+	rig.set_detail_level(0)
+	rig._launch(1.0 / 60.0)
+	var full_steps := region.job_substeps
+	rig._join_tasks()
+	rig.set_detail_level(1)
+	rig._launch(1.0 / 60.0)
+	var half_steps := region.job_substeps
+	rig._join_tasks()
+	rig.set_detail_level(0)
+	check("a rig further away uses fewer small steps", half_steps < full_steps and half_steps >= 1, "%d vs %d" % [half_steps, full_steps])
 	second.queue_free()
 	await process_frame
 	# Quality change rebuilds.

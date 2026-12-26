@@ -19,6 +19,14 @@ var edges := PackedInt32Array()
 var edge_inv_rest := PackedFloat32Array()
 var tets := PackedInt32Array()
 var tet_rest := PackedFloat32Array()
+# Per-constraint values that do not change from step to step, so the loops have less to do.
+var edge_rest := PackedFloat32Array()
+var edge_w0 := PackedFloat32Array()
+var edge_w1 := PackedFloat32Array()
+var edge_denominator := PackedFloat32Array()
+var tet_inv_rest := PackedFloat32Array()
+var tet_w := PackedFloat32Array()
+var _prepared_h := -1.0
 var inv_mass := PackedFloat32Array()
 ## Attachment compliance (1 / spring stiffness) per particle in metres per newton.
 var attach_compliance := PackedFloat32Array()
@@ -43,6 +51,10 @@ var max_offset := 0.06
 ## Radius of a particle for collisions, in metres.
 var particle_radius := 0.02
 var friction := 0.3
+## Keeps the diagonal edges of the lattice cells as well (slower, a little stiffer against shear).
+var use_diagonal_edges := false
+## Solves every second tetrahedron in each small step (the others in the next one), with twice the stiffness.
+var alternate_tets := true
 
 # Colliders in world space (see set_colliders).
 var col_kind := PackedInt32Array()
@@ -85,7 +97,9 @@ func setup(lattice: SoftLattice, mass_per_particle: float, frequency: float, edg
 	for e in lattice.edge_rest.size():
 		var i0 := lattice.edges[e * 2]
 		var i1 := lattice.edges[e * 2 + 1]
-		if inv_mass[i0] + inv_mass[i1] > 0.0:
+		# Only the edges along the grid axes: the diagonals cost a third of the time and add little.
+		var axis_only := lattice.edge_rest[e] < cell * 1.2 or use_diagonal_edges
+		if axis_only and inv_mass[i0] + inv_mass[i1] > 0.0:
 			kept_edges.append(i0)
 			kept_edges.append(i1)
 			edge_inv_rest.append(1.0 / maxf(lattice.edge_rest[e], 1e-6))
@@ -100,6 +114,23 @@ func setup(lattice: SoftLattice, mass_per_particle: float, frequency: float, edg
 			for j in 4:
 				tets.append(lattice.tets[t * 4 + j])
 			tet_rest.append(lattice.tet_rest[t])
+	var edge_total := edge_inv_rest.size()
+	edge_rest.resize(edge_total)
+	edge_w0.resize(edge_total)
+	edge_w1.resize(edge_total)
+	edge_denominator.resize(edge_total)
+	for e in edge_total:
+		edge_rest[e] = 1.0 / edge_inv_rest[e]
+		edge_w0[e] = inv_mass[edges[e * 2]]
+		edge_w1[e] = inv_mass[edges[e * 2 + 1]]
+	var tet_total := tet_rest.size()
+	tet_inv_rest.resize(tet_total)
+	tet_w.resize(tet_total * 4)
+	for t in tet_total:
+		tet_inv_rest[t] = 1.0 / tet_rest[t]
+		for j in 4:
+			tet_w[t * 4 + j] = inv_mass[tets[t * 4 + j]]
+	_prepared_h = -1.0
 	x.resize(count)
 	v.resize(count)
 	target.resize(count)
@@ -138,6 +169,14 @@ func step(dt: float, substeps: int) -> void:
 	var inv_h2 := 1.0 / (h * h)
 	var edge_alpha := edge_compliance * inv_h2
 	var volume_alpha := volume_compliance * inv_h2
+	var edge_count := edge_rest.size()
+	var tet_count := tet_rest.size()
+	if h != _prepared_h:
+		# The constraint denominators depend on the step length: work them out once for every length.
+		_prepared_h = h
+		for e in edge_count:
+			var inv_rest := edge_inv_rest[e]
+			edge_denominator[e] = (edge_w0[e] + edge_w1[e]) * inv_rest * inv_rest + edge_alpha
 	var keep := exp(-damping * h)
 	var external := external_acceleration
 	var px := x
@@ -146,17 +185,17 @@ func step(dt: float, substeps: int) -> void:
 	p.resize(n)
 	var tb := PackedVector3Array()
 	tb.resize(n)
-	var edge_count := edges.size() / 2
-	var tet_count := tets.size() / 4
 	var collide := col_kind.size() > 0
 	var radius := particle_radius
 	var limit2 := max_offset * max_offset
+	var max_off := max_offset
 	var offset_peak := 0.0
 	var speed_sum := 0.0
+	var inv_h := 1.0 / h
 	for s in substeps:
 		var f0 := float(s) / substeps
 		var f1 := float(s + 1) / substeps
-		# Predict.
+		# Predict, and pull towards the pose.
 		for i in n:
 			var t_new := target_prev[i].lerp(target[i], f1)
 			tb[i] = t_new
@@ -165,69 +204,62 @@ func step(dt: float, substeps: int) -> void:
 				p[i] = t_new
 			else:
 				var t_old := target_prev[i].lerp(target[i], f0)
-				var vt := (t_new - t_old) / h
+				var vt := (t_new - t_old) * inv_h
 				var vel := pv[i] + (particle_acceleration[i] + external) * h
 				vel = vt + (vel - vt) * keep
-				p[i] = px[i] + vel * h
-		# Spring to the pose.
-		for i in n:
-			var w := inv_mass[i]
-			if w > 0.0:
-				var c := p[i] - tb[i]
-				p[i] -= c * (w / (w + attach_compliance[i] * inv_h2))
+				var q := px[i] + vel * h
+				p[i] = q - (q - t_new) * (w / (w + attach_compliance[i] * inv_h2))
 		# Edges (relative stretch).
 		for e in edge_count:
 			var i0 := edges[e * 2]
 			var i1 := edges[e * 2 + 1]
-			var w0 := inv_mass[i0]
-			var w1 := inv_mass[i1]
-			var wsum := w0 + w1
-			if wsum == 0.0:
-				continue
-			var d := p[i0] - p[i1]
+			var q0 := p[i0]
+			var q1 := p[i1]
+			var d := q0 - q1
 			var len := d.length()
 			if len < 1e-9:
 				continue
 			var inv_rest := edge_inv_rest[e]
-			var cval := (len - 1.0 / inv_rest) * inv_rest
-			var lambda := -cval / (wsum * inv_rest * inv_rest + edge_alpha)
-			var corr := d / len * (lambda * inv_rest)
-			p[i0] += corr * w0
-			p[i1] -= corr * w1
+			var corr := d * ((edge_rest[e] - len) * inv_rest * inv_rest / (len * edge_denominator[e]))
+			p[i0] = q0 + corr * edge_w0[e]
+			p[i1] = q1 - corr * edge_w1[e]
 		# Volume of every tetrahedron (relative).
-		for t in tet_count:
+		var tet_from := (s & 1) if alternate_tets and substeps > 1 else 0
+		var tet_stride := 2 if alternate_tets and substeps > 1 else 1
+		var tet_alpha := volume_alpha * (0.5 if tet_stride == 2 else 1.0)
+		for t in range(tet_from, tet_count, tet_stride):
 			var i0 := tets[t * 4]
 			var i1 := tets[t * 4 + 1]
 			var i2 := tets[t * 4 + 2]
 			var i3 := tets[t * 4 + 3]
-			var w0 := inv_mass[i0]
-			var w1 := inv_mass[i1]
-			var w2 := inv_mass[i2]
-			var w3 := inv_mass[i3]
-			if w0 + w1 + w2 + w3 == 0.0:
-				continue
 			var p0 := p[i0]
-			var e1 := p[i1] - p0
-			var e2 := p[i2] - p0
-			var e3 := p[i3] - p0
+			var p1 := p[i1]
+			var p2 := p[i2]
+			var p3 := p[i3]
+			var e1 := p1 - p0
+			var e2 := p2 - p0
+			var e3 := p3 - p0
 			var g1 := e2.cross(e3) * (1.0 / 6.0)
 			var g2 := e3.cross(e1) * (1.0 / 6.0)
 			var g3 := e1.cross(e2) * (1.0 / 6.0)
 			var g0 := -(g1 + g2 + g3)
-			var vol := e1.dot(g1)
-			var rest := tet_rest[t]
-			var inv_v := 1.0 / rest
-			var cval := (vol - rest) * inv_v
+			var inv_v := tet_inv_rest[t]
+			var w0 := tet_w[t * 4]
+			var w1 := tet_w[t * 4 + 1]
+			var w2 := tet_w[t * 4 + 2]
+			var w3 := tet_w[t * 4 + 3]
+			var cval := (e1.dot(g1) - tet_rest[t]) * inv_v
 			var denom := (w0 * g0.length_squared() + w1 * g1.length_squared() + w2 * g2.length_squared() + w3 * g3.length_squared()) * inv_v * inv_v
-			var lambda := -cval / (denom + volume_alpha)
-			var k := lambda * inv_v
-			p[i0] += g0 * (w0 * k)
-			p[i1] += g1 * (w1 * k)
-			p[i2] += g2 * (w2 * k)
-			p[i3] += g3 * (w3 * k)
+			var k := -cval / (denom + tet_alpha) * inv_v
+			p[i0] = p0 + g0 * (w0 * k)
+			p[i1] = p1 + g1 * (w1 * k)
+			p[i2] = p2 + g2 * (w2 * k)
+			p[i3] = p3 + g3 * (w3 * k)
 		# Colliders and the distance limit, then the new velocity.
 		for i in n:
 			if inv_mass[i] == 0.0:
+				pv[i] = Vector3.ZERO
+				px[i] = p[i]
 				continue
 			var pos := p[i]
 			if collide:
@@ -235,19 +267,17 @@ func step(dt: float, substeps: int) -> void:
 			var off := pos - tb[i]
 			var off2 := off.length_squared()
 			if off2 > limit2:
-				pos = tb[i] + off * (max_offset / sqrt(off2))
-			p[i] = pos
-		for i in n:
-			pv[i] = (p[i] - px[i]) / h
-			px[i] = p[i]
+				pos = tb[i] + off * (max_off / sqrt(off2))
+			pv[i] = (pos - px[i]) * inv_h
+			px[i] = pos
 	x = px
 	v = pv
 	for i in n:
 		if inv_mass[i] > 0.0:
-			offset_peak = maxf(offset_peak, (x[i] - target[i]).length())
+			offset_peak = maxf(offset_peak, (x[i] - target[i]).length_squared())
 			var vt := (target[i] - target_prev[i]) / dt
 			speed_sum += (v[i] - vt).length_squared()
-	last_offset = offset_peak
+	last_offset = sqrt(offset_peak)
 	last_speed = speed_sum
 
 

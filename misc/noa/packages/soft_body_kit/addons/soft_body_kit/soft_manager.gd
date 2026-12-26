@@ -9,6 +9,9 @@ extends Node
 
 const TICK_SECONDS := 0.25
 const OFFSCREEN_GRACE := 2.0
+## Shares of the sleep distance where the detail drops (see SoftBodyRig3D.set_detail_level).
+const DETAIL_NEAR := 0.25
+const DETAIL_MID := 0.5
 
 static var instance: SoftBodyManager
 
@@ -74,6 +77,9 @@ func update(delta: float) -> void:
 		var too_far := distance > sleep_distance * rig.sleep_distance_scale
 		var hidden := not in_view and float(_offscreen[rig]) > OFFSCREEN_GRACE
 		if rig.always_active or not (too_far or hidden):
+			# Further away the tissue is small on the screen: fewer small steps are enough.
+			var share := distance / maxf(sleep_distance * rig.sleep_distance_scale, 0.001)
+			rig.set_detail_level(0 if share < DETAIL_NEAR else (1 if share < DETAIL_MID else 2))
 			wanting.append([rig, distance])
 		else:
 			rig.set_wanted_awake(false)

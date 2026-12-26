@@ -143,6 +143,16 @@ func is_awake() -> bool:
 
 
 ## What the [SoftBodyManager] asks for. A sleeping rig fades its displacement out and costs nothing.
+## How much detail the simulation gets: 0 = full, 1 = half the small steps, 2 = a quarter of them and
+## only every second frame. The [SoftBodyManager] sets it from the distance to the camera.
+var detail_level := 0
+var _pending_dt := 0.0
+
+
+func set_detail_level(level: int) -> void:
+	detail_level = clampi(level, 0, 2)
+
+
 func set_wanted_awake(wanted: bool) -> void:
 	if wanted and not _wanted_awake:
 		for region in _regions:
@@ -281,6 +291,13 @@ func _layout_atlas() -> void:
 	_atlas_size = Vector3i(width, height, depth)
 	_atlas_buffer = PackedFloat32Array()
 	_atlas_buffer.resize(width * height * depth * 4)
+	# Alpha = cell size of the region (the shader needs it for the slope of the displacement).
+	for region in _regions:
+		var dims := region.lattice.dims
+		for z in dims.z:
+			for y in dims.y:
+				for x in dims.x + 1:
+					_atlas_buffer[(((z * height) + y) * width + region.atlas_offset + x) * 4 + 3] = region.lattice.cell
 	_atlas = ImageTexture3D.new()
 	_atlas.create(Image.FORMAT_RGBAH, width, height, depth, false, _atlas_images())
 
@@ -450,7 +467,12 @@ func _process(delta: float) -> void:
 	_frames += 1
 	if _frames % 10 == 0:
 		_update_bounds()
-	_launch(clampf(delta, 0.004, 0.05))
+	_pending_dt += delta
+	if detail_level >= 2 and _frames % 2 == 1:
+		return
+	var step_dt := _pending_dt
+	_pending_dt = 0.0
+	_launch(clampf(step_dt, 0.004, 0.05))
 
 
 ## Waits for the jobs of the last frame.
@@ -472,6 +494,8 @@ func _launch(delta: float) -> void:
 	var to_out := to_world.basis.inverse()
 	var colliders := _collect_colliders()
 	var substeps := mini(SoftSettings.substeps_for(_quality_in_use) + int(delta > 0.03), 8)
+	if detail_level > 0:
+		substeps = maxi(1, int(ceil(float(substeps) / float(1 << detail_level))))
 	var threaded := _threads and _regions.size() > 0
 	for region in _regions:
 		var mats: Array[Transform3D] = []

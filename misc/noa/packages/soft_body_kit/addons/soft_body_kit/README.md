@@ -67,21 +67,23 @@ Ein `SoftBody3D` mit eigenem Netz (Kugel, Quader, Torus; Netze mit gemeinsamen E
 - **Qualitätsstufen** (`SoftSettings.set_quality(...)`, im Spiel umschaltbar; Standard *Noa > Soft Body > Quality*): Low / Medium / High / Ultra mit Zellgröße 6 / 4,5 / 3,5 / 2,5 cm, 2 / 3 / 4 / 6 Teilschritten, höchstens 80 / 160 / 300 / 600 Punkten je Region. Wechsel baut Regionen und Objekte mit `quality = INHERIT` neu.
 - **Schlafen**: der `SoftBodyManager` (entsteht von selbst) legt Rigs schlafen, die weiter weg sind als *Sleep Distance* (25 m), nicht im Bild oder über dem Budget *Max Active Regions* (8) liegen. Eine Region ohne Bewegung und ohne Kollisionskörper in der Nähe schläft von selbst, bis sie wieder gebraucht wird.
 - **Threads**: je Region ein Task im `WorkerThreadPool` (*Use Worker Threads*, Standard an), die Bewegung kommt mit einem Bild Verzögerung. `SoftBodyRig3D.get_simulation_usec()` liefert die Rechenzeit.
+- **Weiter weg weniger Arbeit**: der Manager stuft Rigs nach Abstand ab (unter 25 % der Schlaf-Entfernung volle Teilschritte, bis 50 % die Hälfte, darüber ein Viertel und nur jedes zweite Bild). `SoftBodyRig3D.set_detail_level(0..2)` setzt es von Hand.
+- **Weniger Rechnung je Schritt**: nur die Gitterkanten entlang der Achsen (keine Diagonalen), und in jedem Teilschritt die Hälfte der Tetraeder (die andere Hälfte im nächsten, mit doppelter Steifigkeit). Das halbiert etwa die Zeit, die Bewegung bleibt gleich (Test). `SoftSolver.use_diagonal_edges` und `alternate_tets` schalten es zurück.
 - **Stabil**: bei niedrigen Bildraten und Teleports (Figur springt weit) wird die Simulation auf die neue Pose gesetzt statt zu explodieren; der Ausschlag ist auf einige Zellen begrenzt.
 
-Gemessen in der Cloud, **ohne Optimierung** (Debug-Build, daher pessimistisch): 72 Punkte/150 Tetraeder 2,4 ms, 192 Punkte/570 Tetraeder 6,7 ms je Schritt mit 4 Teilschritten. **Auf dem Zielgerät mit Release-Build nachmessen.**
+Gemessen in der Cloud, **ohne Optimierung** (Debug-Build, daher pessimistisch), 320 Punkte, 4 Teilschritte: vorher 12,1 ms, jetzt 5,7 ms je Bild; 2 Teilschritte 2,9 ms (`tests/solver_bench.gd`). **Auf dem Zielgerät mit Release-Build nachmessen.**
 
 ## Grenzen
 
 - Der Löser läuft in GDScript auf dem CPU, nicht auf der Grafikkarte. Für viele Figuren zählt das Budget.
 - Pro Eckpunkt höchstens **zwei Regionen**; sich überlappende Regionen mischen ihre Verschiebung.
-- Verschoben wird nur die Lage. **Die Normalen folgen der Verformung noch nicht**, die Beleuchtung bleibt auf der Form der Ruhepose. Bei sehr kleinen Ausschlägen fällt das kaum auf.
+- Die Normalen folgen der Verformung als **Näherung für kleine Neigungen** (aus der Steigung der Verschiebung, im Shader). Bei großen Verformungen oder stark gebeugten Knochen stimmt die Beleuchtung nur ungefähr. Abschalten: Shader-Parameter `soft_normal_amount` auf 0.
 - Keine Selbstkollision, keine Kollision mit anderen weichen Regionen. Körperteile der eigenen Figur über `SoftColliders3D`.
 - Bei `CONVERT` werden nur die oben genannten Einstellungen des `StandardMaterial3D` übernommen.
 - **Stoff auf weichem Gewebe** (Kleidung, die dem Bauch nachgibt) ist noch nicht verbunden: Das Cloth Kit sieht nur die Körperformen von `ClothColliders3D`, nicht die verformte Haut.
 - Das Gitter wird beim Start gebaut (je Region einige Millisekunden). Die Bewegung wird nicht gespeichert.
 - `SoftObject3D` braucht Jolt. Mit Godot Physics geht es nicht oder schlecht.
-- Getestet: 82 Prüfungen ohne Fenster, Bilder mit Software-Vulkan (lavapipe) in drei Anordnungen von Skelett und Netz, Demo ohne Fehler. **Nicht gesehen:** das Bild auf einer echten Grafikkarte, andere Renderer (Compatibility/Mobile mit dem 3D-Atlas), Zeiten mit Optimierung.
+- Getestet: 86 Prüfungen ohne Fenster, Bilder mit Software-Vulkan (lavapipe) in drei Anordnungen von Skelett und Netz, Demo ohne Fehler. **Nicht gesehen:** das Bild auf einer echten Grafikkarte, andere Renderer (Compatibility/Mobile mit dem 3D-Atlas), Zeiten mit Optimierung.
 
 ## Prüfen
 
@@ -90,4 +92,4 @@ godot --headless --path misc/noa/packages/soft_body_kit --import       # einmal,
 godot --headless --path misc/noa/packages/soft_body_kit --fixed-fps 60 -s tests/run.gd
 ```
 
-Die Ausgabe endet mit `RESULT: PASS (82 of 82 checks)`. `tests/demo_shot.gd` schreibt Bilder der Demo (braucht einen Renderer, z. B. lavapipe unter Xvfb).
+Die Ausgabe endet mit `RESULT: PASS (86 of 86 checks)`. `tests/demo_shot.gd` schreibt Bilder der Demo (braucht einen Renderer, z. B. lavapipe unter Xvfb).

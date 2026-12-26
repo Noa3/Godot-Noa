@@ -743,6 +743,53 @@ void LightStorage::set_max_lights(const uint32_t p_max_lights) {
 	directional_light_buffer = RD::get_singleton()->uniform_buffer_create(directional_light_buffer_size);
 }
 
+float LightStorage::_light_importance(const Light *p_light, float p_distance) const {
+	// Rough brightness of the light for the camera: its peak energy, softened by the distance relative to its range.
+	// Only used to decide which lights to keep when more are visible than the cluster can hold.
+	const float energy = Math::abs(p_light->param[RSE::LIGHT_PARAM_ENERGY]) * MAX(MAX(p_light->color.r, p_light->color.g), MAX(p_light->color.b, 0.01f));
+	const float range = MAX(p_light->param[RSE::LIGHT_PARAM_RANGE], 0.001f);
+	const float range_sq = range * range;
+	return energy * range_sq / (p_distance * p_distance + range_sq);
+}
+
+void LightStorage::_select_most_important_lights(LightInstanceDepthSort *p_array, uint32_t &r_count, LocalVector<LightInstanceDepthSort> &r_overflow) {
+	// Called when more lights are visible than the cluster has room for. Before, the lights that came first in
+	// the culling order won, which made lamps pop in and out at random. Now the most important ones win.
+	if (r_overflow.is_empty()) {
+		return;
+	}
+
+	LocalVector<LightInstanceDepthSort> all;
+	all.resize(r_count + r_overflow.size());
+	for (uint32_t i = 0; i < r_count; i++) {
+		all[i] = p_array[i];
+		all[i].importance = _light_importance(all[i].light, all[i].depth);
+	}
+	for (uint32_t i = 0; i < r_overflow.size(); i++) {
+		all[r_count + i] = r_overflow[i];
+	}
+
+	struct ImportanceGreater {
+		bool operator()(const LightInstanceDepthSort &p_a, const LightInstanceDepthSort &p_b) const {
+			if (p_a.importance != p_b.importance) {
+				return p_a.importance > p_b.importance;
+			}
+			// Stable tie-break so that the selection does not flicker between frames.
+			return p_a.light_instance < p_b.light_instance;
+		}
+	};
+
+	SortArray<LightInstanceDepthSort, ImportanceGreater> sorter;
+	sorter.nth_element(0, all.size(), max_lights, all.ptr());
+
+	light_overflow_dropped += all.size() - max_lights;
+	for (uint32_t i = 0; i < max_lights; i++) {
+		p_array[i] = all[i];
+	}
+	r_count = max_lights;
+	r_overflow.clear();
+}
+
 void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const PagedArray<RID> &p_lights, const Transform3D &p_camera_transform, RID p_shadow_atlas, bool p_using_shadows, uint32_t &r_directional_light_count, uint32_t &r_positional_light_count, bool &r_directional_light_soft_shadows) {
 	ForwardIDStorage *forward_id_storage = ForwardIDStorage::get_singleton();
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
@@ -755,6 +802,10 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
+	omni_light_overflow.clear();
+	spot_light_overflow.clear();
+	area_light_overflow.clear();
+	light_overflow_dropped = 0;
 	uint32_t directional_contact_shadows_count = 0;
 
 	r_directional_light_soft_shadows = false;
@@ -901,10 +952,6 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				r_directional_light_count++;
 			} break;
 			case RSE::LIGHT_OMNI: {
-				if (omni_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -918,6 +965,17 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 							continue;
 						}
 					}
+				}
+
+				if (omni_light_count >= max_lights) {
+					// More lights than the cluster can hold: keep them aside and keep the most important ones later.
+					LightInstanceDepthSort overflow;
+					overflow.light_instance = light_instance;
+					overflow.light = light;
+					overflow.depth = distance;
+					overflow.importance = _light_importance(light, distance);
+					omni_light_overflow.push_back(overflow);
+					continue;
 				}
 
 				omni_light_sort[omni_light_count].light_instance = light_instance;
@@ -926,10 +984,6 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				omni_light_count++;
 			} break;
 			case RSE::LIGHT_SPOT: {
-				if (spot_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -945,16 +999,23 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 					}
 				}
 
+				if (spot_light_count >= max_lights) {
+					// More lights than the cluster can hold: keep them aside and keep the most important ones later.
+					LightInstanceDepthSort overflow;
+					overflow.light_instance = light_instance;
+					overflow.light = light;
+					overflow.depth = distance;
+					overflow.importance = _light_importance(light, distance);
+					spot_light_overflow.push_back(overflow);
+					continue;
+				}
+
 				spot_light_sort[spot_light_count].light_instance = light_instance;
 				spot_light_sort[spot_light_count].light = light;
 				spot_light_sort[spot_light_count].depth = distance;
 				spot_light_count++;
 			} break;
 			case RSE::LIGHT_AREA: {
-				if (area_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -970,6 +1031,16 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 					}
 				}
 
+				if (area_light_count >= max_lights) {
+					LightInstanceDepthSort overflow;
+					overflow.light_instance = light_instance;
+					overflow.light = light;
+					overflow.depth = distance;
+					overflow.importance = _light_importance(light, distance);
+					area_light_overflow.push_back(overflow);
+					continue;
+				}
+
 				area_light_sort[area_light_count].light_instance = light_instance;
 				area_light_sort[area_light_count].light = light;
 				area_light_sort[area_light_count].depth = distance;
@@ -978,6 +1049,13 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		}
 
 		light_instance->last_pass = RSG::rasterizer->get_frame_number();
+	}
+
+	_select_most_important_lights(omni_light_sort, omni_light_count, omni_light_overflow);
+	_select_most_important_lights(spot_light_sort, spot_light_count, spot_light_overflow);
+	_select_most_important_lights(area_light_sort, area_light_count, area_light_overflow);
+	if (light_overflow_dropped > 0) {
+		WARN_PRINT_ONCE("More lights are visible than 'rendering/limits/cluster_builder/max_clustered_elements' allows. The most important lights are kept and the others are not drawn. Raise the limit, or use fewer lights.");
 	}
 
 	if (omni_light_count) {

@@ -1,44 +1,51 @@
 // Zoom Detail Kit: code shared by the zoom materials. Own work (Noa additions), no third-party code.
 //
-// A zoom material draws detail in "bands": every band has a cell size T (metres). A band is only evaluated while a
+// A zoom material draws detail in "bands": every band has a cell size T (meters). A band is only evaluated while a
 // screen pixel is clearly smaller than its cells, it fades in smoothly, and what it would add to the roughness while
 // it is still too fine to see is folded into the roughness instead (no shimmer).
 //
-// Coordinates: the pattern lives on the surface in "surface metres" (UV * zoom_uv_scale_m). Band 0 has the coarsest
+// Coordinates: the pattern lives on the surface in "surface meters" (UV * zoom_uv_scale_m). Band 0 has the coarsest
 // cells. Every finer band is a whole-number subdivision of the one before, so a band's cell index and the position
 // inside the cell come from the parent's by exact integer arithmetic (cell index + local coordinate), never from
 // one big 32-bit float.
 //
 // Two ways to get the band 0 coordinate:
-//  * naive:    UV * scale, split into cell and local part. Cheap and fine down to cells of a few micrometres on a
-//              surface of a few decimetres (the 32-bit UV of the mesh itself is the limit).
+//  * naive:    UV * scale, split into cell and local part. Cheap and fine down to cells of a few micrometers on a
+//              surface of a few decimeters (the 32-bit UV of the mesh itself is the limit).
 //  * anchored: the CPU (ZoomSurface, in 64-bit) tells the shader where the camera's focus point is, as cell index and
 //              local part, plus the focus point relative to the camera in view space. The shader then only adds
-//              the small offset of the pixel's ray to that focus, which is exact down to nanometres.
+//              the small offset of the pixel's ray to that focus, which is exact down to nanometers.
 // "auto" (the default) takes anchored when a pixel is smaller than zoom_anchor_below.
 
 uniform vec4 zoom_anchor;                       // cell.xy (whole numbers), local.xy (0..1) of the focus in band 0
-uniform vec3 zoom_focus_view;                   // focus point relative to the camera, view space (metres)
-uniform vec3 zoom_row_s;                        // view space offset -> offset along surface s (metres)
-uniform vec3 zoom_row_t;                        // view space offset -> offset along surface t (metres)
+uniform vec3 zoom_focus_view;                   // focus point relative to the camera, view space (meters)
+uniform vec3 zoom_row_s;                        // view space offset -> offset along surface s (meters)
+uniform vec3 zoom_row_t;                        // view space offset -> offset along surface t (meters)
 uniform vec3 zoom_focus_normal = vec3(0.0, 0.0, 1.0); // surface normal at the focus, view space
 uniform float zoom_t_sign = 1.0;                // +1 if (normal x tangent) points along +t
-uniform float zoom_uv_scale_m = 0.4;            // surface metres per UV unit
+uniform float zoom_uv_scale_m = 0.4;            // surface meters per UV unit
 uniform float zoom_anchor_below = 5.0e-8;       // pixel size (m) under which the anchored coordinate is used
 uniform float zoom_vertex_noise = 2.0e-8;       // rounding noise of the mesh's 32-bit positions (m)
 uniform int zoom_mode = 2;                      // 0 naive, 1 anchored, 2 auto
 uniform int zoom_band_mask = 255;               // debugging and cost measurement: which bands may be evaluated
 uniform float zoom_amount : hint_range(0.0, 1.0) = 1.0; // 0 switches all detail off (flat material)
 uniform float zoom_far_screens = 24.0;
+uniform bool zoom_no_fade = false;              // debugging: draw every band at full strength at every distance (shows the aliasing the fade avoids)
 uniform int zoom_debug = 0;                     // 1: band weights as colour, 2: anchored or naive coordinate          // band cells larger than this many screens are skipped
 
 struct ZoomHit {
-	float f;        // metres per pixel on the surface (larger when seen at a grazing angle)
-	float screen;   // metres across the screen height at the surface
+	float f;        // meters per pixel on the surface (larger when seen at a grazing angle)
+	float screen;   // meters across the screen height at the surface
 	vec2 cell;      // band 0 cell index (whole numbers stored in floats)
 	vec2 local;     // position inside that cell, 0..1
 	bool anchored;
+	bool plane;     // the tangent plane of the focus was used for the depth (more exact than the mesh)
 };
+
+// Cell indices are kept below this number (a power of two, so the arithmetic stays exact in 32-bit floats). Neighboring
+// cells are still neighbors when the index wraps, because the hash reduces every index the same way. The pattern of a
+// band repeats every ZOOM_WRAP cells of that band (about 1.5 m for 3 micrometer cells).
+const float ZOOM_WRAP = 524288.0;
 
 uint zoom_hash(uvec2 c, uint salt) {
 	uint h = c.x * 0x9E3779B1u + c.y * 0x85EBCA77u + salt * 0xC2B2AE3Du + 0x27D4EB2Fu;
@@ -51,11 +58,11 @@ uint zoom_hash(uvec2 c, uint salt) {
 }
 
 float zoom_rand(vec2 cell, uint salt) {
-	return float(zoom_hash(uvec2(ivec2(cell)), salt) >> 8u) * (1.0 / 16777216.0);
+	return float(zoom_hash(uvec2(ivec2(mod(cell, ZOOM_WRAP))), salt) >> 8u) * (1.0 / 16777216.0);
 }
 
 vec2 zoom_rand2(vec2 cell, uint salt) {
-	uint h = zoom_hash(uvec2(ivec2(cell)), salt);
+	uint h = zoom_hash(uvec2(ivec2(mod(cell, ZOOM_WRAP))), salt);
 	return vec2(float(h & 0xFFFFu), float(h >> 16u)) * (1.0 / 65536.0);
 }
 
@@ -96,17 +103,23 @@ float zoom_gnoise(vec2 cell, vec2 l, uint salt, out vec2 g) {
 void zoom_refine(inout vec2 cell, inout vec2 l, float ratio) {
 	vec2 q = l * ratio;
 	vec2 fl = floor(q);
-	cell = cell * ratio + fl;
+	cell = mod(cell, ZOOM_WRAP) * ratio + fl;
 	l = q - fl;
 }
 
 // Visible fraction of a band with cell size T at pixel size f: 1 while a cell covers 12 or more pixels, 0 from 2.5 pixels.
 float zoom_fine_weight(float T, float f) {
+	if (zoom_no_fade) {
+		return 1.0;
+	}
 	return 1.0 - smoothstep(T * 0.08, T * 0.4, f);
 }
 
 // 1 while the band's cells are smaller than zoom_far_screens screens, then fades to 0 over one more octave.
 float zoom_near_weight(float T, float screen) {
+	if (zoom_no_fade) {
+		return 1.0;
+	}
 	return 1.0 - smoothstep(zoom_far_screens, zoom_far_screens * 2.0, T / max(screen, 1.0e-12));
 }
 
@@ -120,9 +133,10 @@ ZoomHit zoom_locate(vec2 screen_uv, vec3 vertex, vec3 normal, vec2 uv, mat4 proj
 	h.f = pix / ndv;
 	h.screen = pix * vp.y;
 	h.anchored = false;
+	h.plane = false;
 	vec2 q = uv * zoom_uv_scale_m / T0;
-	h.cell = floor(q);
-	h.local = q - h.cell;
+	h.cell = mod(floor(q), ZOOM_WRAP);
+	h.local = q - floor(q);
 	if (!ortho && (zoom_mode == 1 || (zoom_mode == 2 && h.f < zoom_anchor_below))) {
 		vec2 ndc = screen_uv * 2.0 - 1.0;
 		vec4 p4 = inv_proj * vec4(ndc, 0.5, 1.0);
@@ -136,12 +150,13 @@ ZoomHit zoom_locate(vec2 screen_uv, vec3 vertex, vec3 normal, vec2 uv, mat4 proj
 			float kp = dot(zoom_focus_normal, zoom_focus_view) / den;
 			if (abs(kp - depth) < 2.0 * zoom_vertex_noise + 0.25 * h.f) {
 				k = kp;
+				h.plane = true;
 			}
 		}
 		vec3 d = ray * k - zoom_focus_view;
 		vec2 a = zoom_anchor.zw + vec2(dot(d, zoom_row_s), dot(d, zoom_row_t)) / T0;
 		vec2 fl = floor(a);
-		h.cell = zoom_anchor.xy + fl;
+		h.cell = mod(zoom_anchor.xy + fl, ZOOM_WRAP);
 		h.local = a - fl;
 		h.anchored = true;
 	}

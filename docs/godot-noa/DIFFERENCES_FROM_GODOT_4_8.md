@@ -279,7 +279,7 @@ Open pull requests at the time of writing, grouped by topic. They are **not** pa
 
 - **Rendering:** BBLight (SDFGI improvements, #151 and following), god rays (#149), far shadows (#61, #187, #270), volumetric clouds (#121), fog zones (#157, #172, #186), light beams (#153), light budget (#347, #351), neutral tonemapper (#486), terrain (#98, #103, #105) and water (#110), FSR 3.1 (#197), DLSS and XeSS package sources (#189, #191, #451).
 - **Editor:** UI Toolkit (#412), frame debugger (#209, #217), memory profiler (#232), IK posing (#124, #125, #129), recorder (#481, #496, #506).
-- **Packages:** Level Kit, Cloth Kit, Destruction Kit, Soft Body Kit, Fluid Kit, LOD Kit, Git Support, Thermal Kit.
+- **Packages:** Zoom Detail Kit (stepless zoom into a cloth and a skin material, see [ZOOM_DETAIL.md](ZOOM_DETAIL.md)), Level Kit, Cloth Kit, Destruction Kit, Soft Body Kit, Fluid Kit, LOD Kit, Git Support, Thermal Kit.
 - **Export and platform:** safe file writes (#141), crash recovery of scenes (#144), shader warm-up (#152, #499), PSO tracing (#173), web loading bars (#446), DirectX 11 compatibility (#165), ARM64 (#502), external platform template and link tool (#507).
 - **Integration branches** (#455 to #474, some already merged) bundle many of the above for testing; they are not extra features.
 

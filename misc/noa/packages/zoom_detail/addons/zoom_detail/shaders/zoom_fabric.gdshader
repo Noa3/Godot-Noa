@@ -1,5 +1,5 @@
-// Zoom fabric: plain weave -> two-ply twist -> single fibres -> fibre surface, from 1 m down to about a micrometre.
-// Own work (Noa additions). Surface metres come from the UV of the mesh (zoom_uv_scale_m).
+// Zoom fabric: plain weave -> two-ply twist -> single fibres -> fibre surface, from 1 m down to about a micrometer.
+// Own work (Noa additions). Surface meters come from the UV of the mesh (zoom_uv_scale_m).
 //
 // Bands (cell size / feature size):
 //   0 weave           2 mm repeat, yarns 1 mm wide, over/under crimp                 analytic, always evaluated
@@ -14,13 +14,13 @@ render_mode cull_disabled;
 uniform vec3 warp_color : source_color = vec3(0.50, 0.11, 0.10);
 uniform vec3 weft_color : source_color = vec3(0.42, 0.09, 0.10);
 uniform float yarn_variation : hint_range(0.0, 0.5) = 0.18;
-uniform float yarn_height_m = 0.00028;    // crimp: how far a yarn rises over and dips under
-uniform float yarn_radius_m = 0.00035;    // crown of a yarn's cross-section
-uniform float ply_height_m = 0.000025;
-uniform float fibre_height_m = 0.0000022;
+uniform float yarn_height_m = 0.00016;    // crimp: how far a yarn rises over and dips under
+uniform float yarn_radius_m = 0.0002;    // crown of a yarn's cross-section
+uniform float ply_height_m = 0.000015;
+uniform float fibre_height_m = 0.0000013;
 uniform float fibre_variation : hint_range(0.0, 1.0) = 0.35;
-uniform float scale_height_m = 0.00000012;
-uniform float striation_height_m = 0.0000003;
+uniform float scale_height_m = 0.00000008;
+uniform float striation_height_m = 0.0000002;
 uniform float base_roughness : hint_range(0.0, 1.0) = 0.62;
 uniform float sheen : hint_range(0.0, 1.0) = 0.35;
 uniform float fold_strength : hint_range(0.0, 2.0) = 0.5;
@@ -59,7 +59,7 @@ void fragment() {
 	float hf = -A * sgn * sin(PI * u.x) + R * (1.0 - tt.y * tt.y);  // weft yarn, runs along s
 	vec2 gw = vec2(-4.0 * R * tt.x, A * sgn * PI * cos(PI * u.y));
 	vec2 gf = vec2(-A * sgn * PI * cos(PI * u.x), -4.0 * R * tt.y);
-	float wA = 1.0 / (1.0 + exp(-(hw - hf) / 4.0e-5));
+	float wA = 1.0 / (1.0 + exp(-(hw - hf) / 5.0e-5));
 	float height = mix(hf, hw, wA);
 	vec2 g0 = mix(gf, gw, wA) / P0;
 	bool warp_top = wA > 0.5;
@@ -70,7 +70,7 @@ void fragment() {
 	zoom_refine(c1, l1, 4.0);
 	float along = warp_top ? l1.y : l1.x;
 	float across = warp_top ? u.x : u.y;
-	float c1a = warp_top ? c1.y : c1.x;
+	float c1a = mod(warp_top ? c1.y : c1.x, 262144.0); // 40 x this stays exact in 32 bits
 	float yarn_id = warp_top ? yi.x : yi.y;
 	float sc = along + TW * across;
 	vec2 gsc = warp_top ? vec2(TW / P0, 1.0 / T1) : vec2(1.0 / T1, TW / P0);
@@ -121,8 +121,8 @@ void fragment() {
 		g2 = mix(g2, gb, wb);
 		fiber_tint = mix(fiber_tint, 1.0 + fibre_variation * (q1b - 0.5) * 2.0, wb);
 		gap = gap * (1.0 - wb);
-		tint = mix(1.0, mix(fiber_tint, 0.55, gap), w2);
-		ao = 1.0 - w2 * (0.45 * pow(abs(mix(tx, tb, wb)), 4.0) + 0.3 * gap);
+		tint = mix(1.0, mix(fiber_tint, 0.7, gap), w2);
+		ao = 1.0 - w2 * (0.3 * pow(abs(mix(tx, tb, wb)), 4.0) + 0.2 * gap);
 		gfib += g2 * w2;
 		height += hf2 * w2;
 		if (w3 > 0.002) {
@@ -139,7 +139,7 @@ void fragment() {
 
 	vec2 G = w0 * g0 + w1 * g1 + gfib;
 	// What is still too fine to see goes into the roughness.
-	float var_unresolved = fold_strength * ((1.0 - w0) * 0.25 + (1.0 - w1) * 0.06 + (1.0 - w2) * 0.10 + (1.0 - w3) * 0.01) * amount;
+	float var_unresolved = fold_strength * ((1.0 - w0) * 0.09 + (1.0 - w1) * 0.015 + (1.0 - w2) * 0.04 + (1.0 - w3) * 0.004) * amount;
 
 	vec3 n = normalize(NORMAL);
 	vec3 es = normalize(TANGENT - n * dot(n, TANGENT));
@@ -147,7 +147,7 @@ void fragment() {
 	NORMAL = normalize(n - G.x * es - G.y * et);
 
 	float cav = clamp(0.5 + 0.5 * height / (yarn_height_m + yarn_radius_m), 0.0, 1.0);
-	ao = mix(1.0, mix(0.55, 1.0, cav), w0) * ao;
+	ao = mix(1.0, mix(0.7, 1.0, cav), w0) * ao;
 	// Colour differences between yarns are only drawn while single yarns can be told apart.
 	vec3 base = mix(0.5 * (warp_color + weft_color), warp_top ? warp_color : weft_color, w0);
 	float ply_shade = 1.0 + 0.18 * w1 * cos(ply_phase);

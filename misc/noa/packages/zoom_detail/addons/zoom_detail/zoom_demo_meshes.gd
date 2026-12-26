@@ -1,10 +1,10 @@
 class_name ZoomDemoMeshes
 extends RefCounted
 ## Small neutral meshes for trying the zoom materials: a cloth swatch with a few soft folds and a skin patch
-## (a cap of a sphere). Both have UV 0..1 over [param size] metres, normals and tangents.
+## (a cap of a sphere). Both have UV 0..1 over [param size] meters, normals and tangents.
 
 
-## A square patch, [param size] metres wide, facing +Z. [param height] maps (x, y) in metres to the height of the surface.
+## A square patch, [param size] meters wide, facing +Z. [param height] maps (x, y) in meters to the height of the surface.
 static func patch(size: float, cells: int, height: Callable) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()

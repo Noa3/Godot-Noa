@@ -2,11 +2,11 @@ class_name ZoomSurface
 extends MeshInstance3D
 ## A mesh with a zoom material (fabric or skin) that keeps the material's precise coordinates up to date.
 ##
-## The shader works from the UV of the mesh down to cells of a few micrometres. Below that, 32-bit floats are not
+## The shader works from the UV of the mesh down to cells of a few micrometers. Below that, 32-bit floats are not
 ## enough, so every frame this node finds the point of the mesh under the middle of the screen, in 64-bit, and hands
 ## the shader that "focus" point as a cell index plus a local position, together with where it lies relative to the
 ## camera. The shader then only adds the offset of each pixel's ray to that point, which stays exact down to
-## nanometres.
+## nanometers.
 ##
 ## Use: add a ZoomSurface, give it a mesh with UVs and tangents (the primitive meshes have both), pick the kind. For the
 ## camera, see [method plan_zoom]: very close distances are better reached with a narrower field of view.
@@ -24,7 +24,7 @@ const BAND0 := {Kind.FABRIC: 0.002, Kind.SKIN: 0.03}
 	set(value):
 		kind = value
 		_make_material()
-## Surface metres per UV unit. For a flat swatch with UV 0..1 this is its size in metres.
+## Surface meters per UV unit. For a flat swatch with UV 0..1 this is its size in meters.
 @export var uv_scale_m: float = 0.4:
 	set(value):
 		uv_scale_m = value
@@ -32,7 +32,7 @@ const BAND0 := {Kind.FABRIC: 0.002, Kind.SKIN: 0.03}
 			_material.set_shader_parameter("zoom_uv_scale_m", value)
 ## Keep the anchored coordinates up to date every frame from the current camera.
 @export var auto_update := true
-## Pixel size (metres) under which the shader uses the anchored coordinate. 0.00000005 = 50 nanometres.
+## Pixel size (meters) under which the shader uses the anchored coordinate. 0.00000005 = 50 nanometers.
 @export var anchored_below_m: float = 5.0e-8:
 	set(value):
 		anchored_below_m = value
@@ -44,7 +44,6 @@ var _verts := PackedVector3Array()
 var _uvs := PackedVector2Array()
 var _normals := PackedVector3Array()
 var _indices := PackedInt32Array()
-var _triangle_mesh: TriangleMesh
 var _last_triangle := 0
 ## The focus point on the surface, 64-bit (GDScript floats are 64-bit, vectors are not).
 var focus_uv_x := 0.5
@@ -83,7 +82,6 @@ func _cache_mesh() -> void:
 	_uvs = PackedVector2Array()
 	_normals = PackedVector3Array()
 	_indices = PackedInt32Array()
-	_triangle_mesh = null
 	if mesh == null:
 		return
 	var arrays := mesh.surface_get_arrays(0)
@@ -96,10 +94,9 @@ func _cache_mesh() -> void:
 		_indices.resize(_verts.size())
 		for i in _verts.size():
 			_indices[i] = i
-	_triangle_mesh = mesh.generate_triangle_mesh()
 
 
-## Places this surface so that the point with the UV coordinate (u, v) is [param distance] metres in front of the
+## Places this surface so that the point with the UV coordinate (u, v) is [param distance] meters in front of the
 ## camera, on its optical axis, tilted by [param tilt_deg] away from facing the camera head-on. The camera should stay
 ## near the origin of the world (that is where 32-bit positions are exact); the mesh moves instead.
 func frame_focus(camera: Camera3D, u: float, v: float, distance: float, tilt_deg := 0.0, roll_deg := 0.0) -> bool:
@@ -116,6 +113,7 @@ func frame_focus(camera: Camera3D, u: float, v: float, distance: float, tilt_deg
 	var b := Basis(Quaternion(n, want))
 	b = Basis(Quaternion(cam.basis.x, deg_to_rad(tilt_deg))) * b
 	b = Basis(Quaternion(want, deg_to_rad(roll_deg))) * b
+	b = b * Basis.from_scale(scale) # keep the node's own (uniform) scale
 	var rp := b * p
 	var origin := cam.origin - cam.basis.z * distance - rp
 	global_transform = Transform3D(b, origin)
@@ -169,26 +167,35 @@ func update_from_camera(camera: Camera3D) -> void:
 	_send(found, cam, me)
 
 
-# Möller–Trumbore in 64-bit on the triangle that the 32-bit ray found first.
+# Möller–Trumbore in 64-bit. The triangle the last frame hit is tried first, so a camera that moves little does not
+# search the whole mesh. (TriangleMesh.intersect_ray is not used: it rejects triangles smaller than a few millimeters
+# because of an absolute epsilon.)
 func _intersect(o: Vector3, d: Vector3) -> Dictionary:
-	if _triangle_mesh == null:
+	var count := _indices.size() / 3
+	if count == 0:
 		return {}
-	var rough := _triangle_mesh.intersect_ray(o, d)
-	if rough.is_empty():
-		return {}
-	var rp: Vector3 = rough["position"]
-	# Which triangle: try the last one, then search.
-	var tri := _find_triangle(rp)
-	if tri < 0:
-		return {}
-	_last_triangle = tri
+	if _last_triangle < count:
+		var r := _hit_triangle(_last_triangle, o, d)
+		if not r.is_empty():
+			return r
+	var best := {}
+	var best_t := INF
+	for tri in count:
+		var r := _hit_triangle(tri, o, d)
+		if not r.is_empty() and r["t"] < best_t:
+			best_t = r["t"]
+			best = r
+			_last_triangle = tri
+	return best
+
+
+func _hit_triangle(tri: int, o: Vector3, d: Vector3) -> Dictionary:
 	var i0 := _indices[tri * 3]
 	var i1 := _indices[tri * 3 + 1]
 	var i2 := _indices[tri * 3 + 2]
 	var v0 := _verts[i0]
 	var v1 := _verts[i1]
 	var v2 := _verts[i2]
-	# 64-bit scalars
 	var ox := o.x; var oy := o.y; var oz := o.z
 	var dx := d.x; var dy := d.y; var dz := d.z
 	var e1x := float(v1.x) - float(v0.x); var e1y := float(v1.y) - float(v0.y); var e1z := float(v1.z) - float(v0.z)
@@ -201,20 +208,26 @@ func _intersect(o: Vector3, d: Vector3) -> Dictionary:
 		return {}
 	var inv_det := 1.0 / det
 	var tx := ox - float(v0.x); var ty := oy - float(v0.y); var tz := oz - float(v0.z)
-	var bu := (tx * px + ty * py + tz * pz) * inv_det
+	var bary_u := (tx * px + ty * py + tz * pz) * inv_det
+	if bary_u < -1e-9 or bary_u > 1.0 + 1e-9:
+		return {}
 	var qx := ty * e1z - tz * e1y
 	var qy := tz * e1x - tx * e1z
 	var qz := tx * e1y - ty * e1x
-	var bv := (dx * qx + dy * qy + dz * qz) * inv_det
-	# clamp tiny negative values from rounding
-	bu = clampf(bu, 0.0, 1.0)
-	bv = clampf(bv, 0.0, 1.0 - bu)
-	var bw := 1.0 - bu - bv
-	var px0 := float(v0.x) * bw + float(v1.x) * bu + float(v2.x) * bv
-	var py0 := float(v0.y) * bw + float(v1.y) * bu + float(v2.y) * bv
-	var pz0 := float(v0.z) * bw + float(v1.z) * bu + float(v2.z) * bv
-	var uvu := float(_uvs[i0].x) * bw + float(_uvs[i1].x) * bu + float(_uvs[i2].x) * bv
-	var uvv := float(_uvs[i0].y) * bw + float(_uvs[i1].y) * bu + float(_uvs[i2].y) * bv
+	var bary_v := (dx * qx + dy * qy + dz * qz) * inv_det
+	if bary_v < -1e-9 or bary_u + bary_v > 1.0 + 1e-9:
+		return {}
+	var t := (e2x * qx + e2y * qy + e2z * qz) * inv_det
+	if t < 0.0:
+		return {}
+	bary_u = clampf(bary_u, 0.0, 1.0)
+	bary_v = clampf(bary_v, 0.0, 1.0 - bary_u)
+	var bw := 1.0 - bary_u - bary_v
+	var px0 := float(v0.x) * bw + float(v1.x) * bary_u + float(v2.x) * bary_v
+	var py0 := float(v0.y) * bw + float(v1.y) * bary_u + float(v2.y) * bary_v
+	var pz0 := float(v0.z) * bw + float(v1.z) * bary_u + float(v2.z) * bary_v
+	var uvu := float(_uvs[i0].x) * bw + float(_uvs[i1].x) * bary_u + float(_uvs[i2].x) * bary_v
+	var uvv := float(_uvs[i0].y) * bw + float(_uvs[i1].y) * bary_u + float(_uvs[i2].y) * bary_v
 	# dP/du, dP/dv from the triangle's UV edges
 	var a1 := float(_uvs[i1].x) - float(_uvs[i0].x); var b1 := float(_uvs[i1].y) - float(_uvs[i0].y)
 	var a2 := float(_uvs[i2].x) - float(_uvs[i0].x); var b2 := float(_uvs[i2].y) - float(_uvs[i0].y)
@@ -223,36 +236,8 @@ func _intersect(o: Vector3, d: Vector3) -> Dictionary:
 		return {}
 	var pu := Vector3(e1x * b2 - e2x * b1, e1y * b2 - e2y * b1, e1z * b2 - e2z * b1) / duv
 	var pv := Vector3(e2x * a1 - e1x * a2, e2y * a1 - e1y * a2, e2z * a1 - e1z * a2) / duv
-	var nrm := _normals[i0] * bw + _normals[i1] * bu + _normals[i2] * bv
-	return {"p": [px0, py0, pz0], "uv": [uvu, uvv], "pu": pu, "pv": pv, "normal": nrm.normalized()}
-
-
-func _find_triangle(p: Vector3) -> int:
-	var count := _indices.size() / 3
-	if _last_triangle < count and _contains(_last_triangle, p):
-		return _last_triangle
-	for t in count:
-		if _contains(t, p):
-			return t
-	return -1
-
-
-func _contains(t: int, p: Vector3) -> bool:
-	var a := _verts[_indices[t * 3]]
-	var b := _verts[_indices[t * 3 + 1]]
-	var c := _verts[_indices[t * 3 + 2]]
-	var n := (b - a).cross(c - a)
-	var nl := n.length()
-	if nl < 1e-20:
-		return false
-	n /= nl
-	if absf((p - a).dot(n)) > 1e-4 * maxf(1.0, (b - a).length()):
-		return false
-	var w0 := (b - a).cross(p - a).dot(n)
-	var w1 := (c - b).cross(p - b).dot(n)
-	var w2 := (a - c).cross(p - c).dot(n)
-	var eps := -1e-6 * nl
-	return w0 >= eps and w1 >= eps and w2 >= eps
+	var nrm := _normals[i0] * bw + _normals[i1] * bary_u + _normals[i2] * bary_v
+	return {"p": [px0, py0, pz0], "uv": [uvu, uvv], "pu": pu, "pv": pv, "normal": nrm.normalized(), "t": t}
 
 
 func _send(found: Dictionary, cam: Transform3D, me: Transform3D) -> void:
@@ -296,10 +281,11 @@ func _send(found: Dictionary, cam: Transform3D, me: Transform3D) -> void:
 	var ay: float = focus_uv_y * uv_scale_m / t0
 	var cx := floorf(ax)
 	var cy := floorf(ay)
+	var wrap := 524288.0 # same as ZOOM_WRAP in the shader
 	var extent := 1.0
 	if mesh:
 		extent = mesh.get_aabb().get_longest_axis_size() * maxf(absf(me.basis.x.length()), 1.0)
-	_material.set_shader_parameter("zoom_anchor", Vector4(cx, cy, ax - cx, ay - cy))
+	_material.set_shader_parameter("zoom_anchor", Vector4(fposmod(cx, wrap), fposmod(cy, wrap), ax - cx, ay - cy))
 	_material.set_shader_parameter("zoom_focus_view", focus_view)
 	_material.set_shader_parameter("zoom_row_s", row_s)
 	_material.set_shader_parameter("zoom_row_t", row_t)
@@ -308,7 +294,7 @@ func _send(found: Dictionary, cam: Transform3D, me: Transform3D) -> void:
 	_material.set_shader_parameter("zoom_vertex_noise", 6.0e-8 * (focus_view.length() + extent))
 
 
-## How to reach a pixel size [param f] (metres per screen pixel on the surface): returns the camera distance and field
+## How to reach a pixel size [param f] (meters per screen pixel on the surface): returns the camera distance and field
 ## of view in degrees. The camera dollies in until [param min_distance], then the lens narrows (a telephoto), because very
 ## small distances are limited by 32-bit positions, depth precision and the near plane, while a long lens is not.
 static func plan_zoom(f: float, viewport_height_px: float, base_fov_deg := 40.0, min_distance := 0.05, max_distance := 1.5) -> Vector2:

@@ -1,5 +1,5 @@
-// Zoom skin: creases -> fine line network -> pores with hair roots -> cell plates -> micro roughness, from 1 m to about a micrometre.
-// Own work (Noa additions). Surface metres come from the UV of the mesh (zoom_uv_scale_m).
+// Zoom skin: creases -> fine line network -> pores with hair roots -> cell plates -> micro roughness, from 1 m to about a micrometer.
+// Own work (Noa additions). Surface meters come from the UV of the mesh (zoom_uv_scale_m).
 //
 // Bands (cell size / feature size):
 //   0 creases         3 cm      expression lines along the contours of a smooth noise          noise, cheap, always evaluated
@@ -55,14 +55,14 @@ void fragment() {
 	// second noise is high, like the lines on a forehead.
 	vec2 c0 = hit.cell;
 	vec2 l0 = hit.local;
-	vec2 gn;
-	float n = zoom_vnoise(c0, l0, 51u, gn);
-	vec2 gm0;
-	float present0 = zoom_vnoise(c0, l0, 52u, gm0);
 	vec2 gb;
 	float blotch = zoom_vnoise(c0, l0, 53u, gb);
-	redness = (blotch - 0.5) * 2.0;
-	{
+	redness = (blotch - 0.5) * 2.0 * zoom_fine_weight(T0, f) * amount;
+	if (w0 > 0.002) {
+		vec2 gn;
+		float n = zoom_vnoise(c0, l0, 51u, gn);
+		vec2 gm0;
+		float present0 = zoom_vnoise(c0, l0, 52u, gm0);
 		float phase = l0.y * 3.0 + 1.1 * n;
 		vec2 gphase = vec2(1.1 * gn.x, 3.0 + 1.1 * gn.y);
 		float sa = sin(PI * phase);
@@ -191,7 +191,7 @@ void fragment() {
 	ROUGHNESS = zoom_fold_roughness(clamp(base_roughness + rough_add, 0.05, 1.0), var_unresolved);
 	SPECULAR = 0.45;
 	// Screen-space scattering blurs over a fixed number of pixels, so it is faded out once a pixel is much smaller
-	// than the scattering distance of skin (about a millimetre). Left on it would smear the fine detail.
+	// than the scattering distance of skin (about a millimeter). Left on it would smear the fine detail.
 	SSS_STRENGTH = subsurface * smoothstep(4.0e-5, 4.0e-4, f);
 	if (zoom_debug != 0) {
 		ALBEDO = vec3(0.0);
@@ -207,7 +207,7 @@ void fragment() {
 		} else if (zoom_debug == 5) {
 			EMISSION = vec3(zoom_rand(dbg_cell, 1u), zoom_rand(dbg_cell, 2u), clamp(dbg_edge * 3.0, 0.0, 1.0));
 		} else if (zoom_debug == 3) {
-			EMISSION = vec3((log(f) / 2.302585 + 10.0) / 8.0, (log(hit.screen) / 2.302585 + 10.0) / 8.0, hit.anchored ? 1.0 : 0.0);
+			EMISSION = vec3(hit.plane ? 1.0 : 0.0, hit.anchored ? 1.0 : 0.0, 0.0);
 		}
 	}
 }

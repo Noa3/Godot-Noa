@@ -2,7 +2,7 @@ extends SceneTree
 ## Zoom sequence of stills.
 ##   xvfb-run -a godot --path misc/noa/packages/zoom_detail --resolution 640x360 -s tests/shots.gd -- \
 ##       --kind=fabric --f=1e-3,1e-4,1e-5,1e-6,1e-7,1e-8,3e-9 --out=/tmp/zoom
-## Options: --kind=fabric|skin, --f=<pixel sizes in metres per pixel, comma separated>, --out=<folder>, --mode=0|1|2
+## Options: --kind=fabric|skin, --f=<pixel sizes in meters per pixel, comma separated>, --out=<folder>, --mode=0|1|2
 ## (naive, anchored, auto), --tilt=<degrees>, --u= --v= (focus UV), --min-distance=, --mask=<band bits>, --amount=
 
 var args := {}
@@ -36,6 +36,7 @@ func _run() -> void:
 	var cam := Camera3D.new()
 	root.add_child(cam)
 	cam.current = true
+	cam.position = Vector3(float(args.get("cam-x", "0")), 0, 0)
 	var surf := ZoomSurface.new()
 	surf.kind = ZoomSurface.Kind.FABRIC if kind_name == "fabric" else ZoomSurface.Kind.SKIN
 	if kind_name == "fabric":
@@ -51,15 +52,18 @@ func _run() -> void:
 		surf.get_zoom_material().set_shader_parameter("subsurface", float(args["sss"]))
 	surf.get_zoom_material().set_shader_parameter("zoom_debug", int(args.get("debug", "0")))
 	surf.get_zoom_material().set_shader_parameter("zoom_amount", float(args.get("amount", "1.0")))
-	var u := float(args.get("u", "0.5"))
-	var v := float(args.get("v", "0.5"))
+	if args.has("scale"):
+		surf.scale = Vector3.ONE * float(args["scale"])
+		surf.uv_scale_m *= float(args["scale"])
+	var u := float(args.get("u", "0.5037"))
+	var v := float(args.get("v", "0.5021"))
 	var tilt := float(args.get("tilt", "25"))
 	var min_distance := float(args.get("min-distance", "0.05"))
 	var H := float(root.size.y)
 	for fs in String(args.get("f", "1e-3")).split(","):
 		var f := float(fs)
 		var plan := ZoomSurface.plan_zoom(f, H, 40.0, min_distance)
-		cam.set_perspective(plan.y, plan.x * 0.05, plan.x * 20.0 + 1.0)
+		cam.set_perspective(plan.y, plan.x * float(args.get("near-factor", "0.05")), plan.x * 20.0 + 1.0)
 		surf.frame_focus(cam, u, v, plan.x, tilt)
 		await process_frame
 		await process_frame

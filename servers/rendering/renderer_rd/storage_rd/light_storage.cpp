@@ -1266,6 +1266,13 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		}
 
 		const bool has_shadow = needs_shadow && in_shadow_range;
+
+		// Lights that cast shadows but got no shadow map (atlas full) can still be shadowed in screen space.
+		light_data.screen_shadow = 0.0f;
+		if (p_using_shadows && light_casts_shadow && !ray_query_shadow && !has_shadow && type != RSE::LIGHT_AREA) {
+			const bool in_range = !light->distance_fade || distance <= light->distance_fade_shadow + light->distance_fade_length;
+			light_data.screen_shadow = in_range ? 1.0f : 0.0f;
+		}
 		const bool has_projector = projector.is_valid();
 
 		Projection cm;

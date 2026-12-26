@@ -92,6 +92,9 @@ public:
 	void add_world_position(const String &p_name, int p_bits = 20);
 
 	// Returns the values as the receiver sees them after packing and unpacking.
+	// A schema with one field per entry of a sample dictionary (bool, int, float, Vector2/3, Quaternion; the rest
+	// travels as a simple variant). Floats get 12 bits in [-range, range]. Used for the inputs of players.
+	static Ref<NetStateSchema> create_from_sample(const Dictionary &p_sample, double p_float_range = 1.0);
 	Array quantize(const Array &p_values) const;
 	PackedByteArray encode(const Array &p_values, const Array &p_baseline = Array()) const;
 	// The same, into a stream that holds more than one state. Returns false if the values do not fit the schema.

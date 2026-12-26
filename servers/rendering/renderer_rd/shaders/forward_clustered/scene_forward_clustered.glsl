@@ -1199,6 +1199,52 @@ float light_budget_weight_spot(uint p_idx, vec3 p_vertex, vec3 p_normal) {
 	return light_budget_luma(spot_lights.data[p_idx].color) * window * window * cone / (dist_sq + 0.01) * LIGHT_BUDGET_ANGLE(ndotl);
 }
 
+// Shadow for a light without a shadow map: a short ray from the pixel to the light is marched through the depth of the
+// last frame (farthest depth per 2x2 texels, so a surface does not shadow itself). Returns 0 when something that was on screen blocks the light. Rays that
+// leave the screen count as unblocked, so this misses occluders that were not visible.
+#define LIGHT_BUDGET_SCREEN_SHADOW_STEPS 12
+#define LIGHT_BUDGET_SCREEN_SHADOW_LENGTH 12.0
+
+float light_budget_screen_shadow(vec3 p_vertex, vec3 p_light_position, vec3 p_normal) {
+	vec3 to_light = p_light_position - p_vertex;
+	float light_dist = max(length(to_light), 1e-4);
+	vec3 dir = to_light / light_dist;
+	float ray_length = min(light_dist, LIGHT_BUDGET_SCREEN_SHADOW_LENGTH);
+	// Start slightly off the surface so it does not shadow itself.
+	vec3 origin = p_vertex + p_normal * (0.01 + 0.001 * length(p_vertex));
+	float jitter = quick_hash(gl_FragCoord.xy + vec2(scene_data_block.data.taa_frame_count * 5.588238 + 31.0, 7.0));
+
+	for (int i = 0; i < LIGHT_BUDGET_SCREEN_SHADOW_STEPS; i++) {
+		// Closer steps near the surface, where contact shadows matter most.
+		float f = (float(i) + jitter) / float(LIGHT_BUDGET_SCREEN_SHADOW_STEPS);
+		vec3 sample_pos = origin + dir * (ray_length * f * f + 0.03);
+		vec4 clip = implementation_data.depth_pyramid_from_view * vec4(sample_pos, 1.0);
+		if (clip.w <= 1e-4) {
+			break;
+		}
+		vec3 ndc = clip.xyz / clip.w;
+		vec2 uv = ndc.xy * 0.5 + 0.5;
+		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || ndc.z <= 0.0) {
+			break; // Left the screen: unknown, treat as lit.
+		}
+		// One camera only (the pyramid matrix is set up for view 0).
+#ifdef USE_MULTIVIEW
+		float stored = textureLod(sampler2DArray(depth_pyramid_buffer, SAMPLER_NEAREST_CLAMP), vec3(uv, 0.0), 0.0).r;
+#else
+		float stored = textureLod(sampler2D(depth_pyramid_buffer, SAMPLER_NEAREST_CLAMP), uv, 0.0).r;
+#endif
+		// Reversed Z: nearer is larger, and depth is about 1 / distance. How far the ray point is behind the surface
+		// that was seen there, in meters: it blocks when it is behind by a little, but not by more than the thickness
+		// (otherwise everything behind a pillar would count as inside it).
+		float sample_distance = -sample_pos.z;
+		float behind = sample_distance * (1.0 - ndc.z / max(stored, 1e-6));
+		if (stored > ndc.z && behind > 0.02 + 0.01 * sample_distance && behind < implementation_data.depth_pyramid_thickness) {
+			return 0.0;
+		}
+	}
+	return 1.0;
+}
+
 #endif // LIGHT_BUDGET_ENABLED
 
 #endif //!MODE_RENDER DEPTH
@@ -3026,6 +3072,17 @@ void fragment_shader(in SceneData scene_data) {
 							}
 						} else {
 							if (!bool(spot_lights.data[light_index].mask & budget_layer_mask) || (spot_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && budget_use_lightmap)) {
+								continue;
+							}
+						}
+					}
+
+					if (sc_light_budget_screen_shadows() && implementation_data.depth_pyramid_valid) {
+						// Light with shadows enabled but no shadow map this frame: shadow it in screen space.
+						bool needs_screen_shadow = light_type == 0u ? omni_lights.data[light_index].screen_shadow > 0.5 : spot_lights.data[light_index].screen_shadow > 0.5;
+						if (needs_screen_shadow) {
+							vec3 light_position = light_type == 0u ? omni_lights.data[light_index].position : spot_lights.data[light_index].position;
+							if (light_budget_screen_shadow(vertex, light_position, vec3(normal)) <= 0.0) {
 								continue;
 							}
 						}

@@ -3217,6 +3217,9 @@
 		<member name="rendering/lights_and_shadows/light_budget/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the Forward+ renderer limits the light cost per pixel when many [OmniLight3D] and [SpotLight3D] overlap. A pixel then shades its 8 most important lights exactly and takes a few random samples of the others, so the cost no longer grows with the number of lights. The random samples make the lighting slightly noisy, which Temporal Anti-Aliasing (TAA) or an upscaler smooths out. [DirectionalLight3D] and [AreaLight3D] are not affected. Can be changed at run time with [method ProjectSettings.set_setting]. Only has an effect in Forward+ and when the engine was built with [code]light_budget=yes[/code] (the default). See [code]docs/godot-noa/LIGHT_BUDGET.md[/code].
 		</member>
+		<member name="rendering/lights_and_shadows/light_budget/screen_space_shadows" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/lights_and_shadows/light_budget/enabled] is on, an [OmniLight3D] or [SpotLight3D] that has shadows enabled but got no slot in the positional shadow atlas (because the atlas is full) is shadowed by tracing a short ray through the depth buffer of the previous frame. Only objects that were visible on screen cast these shadows, and only up to about 12 meters from the surface. Without it such lights cast no shadow. Needs one camera (no XR).
+		</member>
 		<member name="rendering/lights_and_shadows/light_budget/samples" type="int" setter="" getter="" default="4">
 			Number of random light samples per pixel when [member rendering/lights_and_shadows/light_budget/enabled] is [code]true[/code]. More samples are less noisy and cost more.
 		</member>

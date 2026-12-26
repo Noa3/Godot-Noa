@@ -30,11 +30,34 @@
 
 #include "net_simulated_peer.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 
+Ref<MultiplayerPeer> NetSimulatedPeer::wrap_with_project_settings(const Ref<MultiplayerPeer> &p_peer) {
+	ERR_FAIL_COND_V_MSG(p_peer.is_null(), p_peer, "NetSimulatedPeer: wrap_with_project_settings() needs a peer.");
+	// A bad connection on purpose is a test tool: it never reaches players, even if the setting is left on.
+#ifndef DEBUG_ENABLED
+	return p_peer; // Release template builds.
+#else
+	if (!GLOBAL_GET("netcode/simulation/enabled")) {
+		return p_peer;
+	}
+	Ref<NetSimulatedPeer> sim;
+	sim.instantiate();
+	sim->set_peer(p_peer);
+	sim->set_latency(double(GLOBAL_GET("netcode/simulation/latency_ms")) / 1000.0);
+	sim->set_jitter(double(GLOBAL_GET("netcode/simulation/jitter_ms")) / 1000.0);
+	sim->set_loss(double(GLOBAL_GET("netcode/simulation/loss_percent")) / 100.0);
+	sim->set_duplicate(double(GLOBAL_GET("netcode/simulation/duplicate_percent")) / 100.0);
+	WARN_PRINT(vformat("Netcode: a bad connection is simulated on purpose (project settings netcode/simulation): %d ms delay, %d ms jitter, %d %% loss.", int(GLOBAL_GET("netcode/simulation/latency_ms")), int(GLOBAL_GET("netcode/simulation/jitter_ms")), int(GLOBAL_GET("netcode/simulation/loss_percent"))));
+	return sim;
+#endif
+}
+
 void NetSimulatedPeer::_bind_methods() {
+	ClassDB::bind_static_method("NetSimulatedPeer", D_METHOD("wrap_with_project_settings", "peer"), &NetSimulatedPeer::wrap_with_project_settings);
 	ClassDB::bind_method(D_METHOD("set_peer", "peer"), &NetSimulatedPeer::set_peer);
 	ClassDB::bind_method(D_METHOD("get_peer"), &NetSimulatedPeer::get_peer);
 	ClassDB::bind_method(D_METHOD("set_latency", "seconds"), &NetSimulatedPeer::set_latency);

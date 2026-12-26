@@ -67,6 +67,42 @@ the exact result:
 | 7 samples | 3.8 | -0.06 |
 | 4 samples with TAA | 1.7 | |
 
+## Step 3: screen space shadows for lights without a shadow map (opt-in with the budget)
+
+A light that has shadows switched on but got no slot in the shadow atlas used to cast no shadow at all.
+With `rendering/lights_and_shadows/light_budget/screen_space_shadows` (default true, only active when the budget is on) such a
+light is shadowed by a short ray from the pixel toward the light, marched through the **depth pyramid of the last frame**
+(`DepthPyramid`, farthest-depth chain, PR 345). 12 steps, spaced closer near the surface, up to 12 m, jittered per pixel
+(TAA smooths it). A ray point blocks when it is behind a seen surface by 2 cm (plus 1 % of the distance) up to 0.5 m,
+so the space behind a pillar does not count as inside it.
+
+* The shader reads the new `LightData.screen_shadow` flag (1 for lights that want a shadow and have no map and no ray query).
+  Lights without shadows enabled stay unshadowed.
+* Only what was visible on screen in the last frame can cast these shadows. Rays that leave the screen count as lit, and fast
+  moving objects lag one frame. One camera only (no XR).
+* Resource use: one more texture binding (40) and 80 bytes in the implementation UBO. The pyramid is only built when asked for.
+
+Measured (`tests/many_lights`, 60 omni lights, atlas with room for only 2 of them, 7 samples), mean absolute difference to the
+same scene with a shadow map for every light:
+
+| | error |
+|---|---|
+| lights without map unshadowed | 1.31 |
+| screen space shadows | 0.93 |
+
+Picture: `/mnt/project-files/many-lights/screen-space-schatten.png`.
+
+## Denoising
+
+No separate denoiser was written. The noise of the budget sits in the final colour (lights, materials, shadows are
+added in one forward pass), so a spatial filter would also blur textures. What exists and works with it:
+
+* TAA (RMS error 5.9 to 1.7 at 4 samples) and the upscalers FSR 3.1 and DLSS, which run on the temporal output.
+* DLSS Ray Reconstruction of the NVIDIA path tracer port needs the path tracer's guide buffers (albedo, normals, motion of
+  specular), so it is not usable here, and it is NVIDIA only.
+* A vendor neutral denoiser that works on a separate light buffer (like SSIL does) is the next step if real GPU tests show
+  too much noise with TAA on. It needs the budget to write lighting to its own texture first.
+
 ### Known limits
 
 * Noise. Use TAA or an upscaler (FSR, DLSS) with it. Without them the pattern is static grain.
@@ -101,7 +137,6 @@ Prints and saves average and 95th percentile CPU frame time, GPU render time, an
 ## Not done yet
 
 * Real GPU timings (10, 100, 500, 1000 lights; exact and budget; with and without shadows) on the PC.
-* Screen-space or ray-traced shadows for the lights that get no shadow map (needs the depth buffer pass or the ray query path
-  of the ray tracing thread).
-* A denoiser over space and time (today only TAA smooths the noise).
+* Ray-traced shadows for lights without a map on GPUs with ray queries (the ray tracing thread has the query path).
+* A separate light buffer with a spatial and temporal denoiser, only if the GPU tests show TAA is not enough.
 * Area lights and the mobile renderer.

@@ -159,7 +159,8 @@ private:
 		float specular_amount;
 		float shadow_opacity;
 
-		float pad[2];
+		float screen_shadow; // 1 when the light casts shadows but has no shadow map this frame (Light Budget screen space shadow).
+		float pad;
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;

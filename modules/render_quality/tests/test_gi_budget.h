@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_gi_budget.cpp                                                    */
+/*  test_gi_budget.h                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,26 +28,21 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-// Standalone simulation of the BBLight time budget controller (modules/render_quality/gi_budget.h).
-// Build and run:  g++ -std=c++17 -I modules/render_quality tests/bblight/test_gi_budget.cpp -o /tmp/test_gi_budget && /tmp/test_gi_budget
-// The "GPU" below costs a fixed amount per tier. Prints a line per second and checks the behavior at the end.
+#pragma once
 
-#include "gi_budget.h"
+#include "../gi_budget.h"
 
-#include <cstdio>
-#include <cstdlib>
+#include "tests/test_macros.h"
+
+// Simulation of the BBLight time budget controller (gi_budget.h, no engine dependencies).
+// The "GPU" costs a fixed amount per tier; the controller runs at 60 updates per second.
+
+namespace TestGIBudget {
 
 static const float TIER_COST[5] = { 2.0, 3.5, 6.0, 9.0, 13.0 }; // ms of GI per tier.
 
-static int failures = 0;
-#define CHECK(m_cond, m_msg) \
-	if (!(m_cond)) { \
-		printf("FAIL: %s (line %d)\n", m_msg, __LINE__); \
-		failures++; \
-	}
-
-// Runs for p_seconds at 60 updates per second and returns the tier at the end.
-static int run(GIBudgetController &c, float p_base_ms, float p_seconds, bool p_print, float &r_time, int *r_changes = nullptr) {
+// Runs for p_seconds and returns the tier at the end. r_changes counts the tier changes.
+static int run(GIBudgetController &c, float p_base_ms, float p_seconds, float &r_time, int *r_changes = nullptr) {
 	const float dt = 1.0 / 60.0;
 	int last = c.get_tier();
 	for (int i = 0; i < int(p_seconds * 60); i++) {
@@ -58,62 +53,70 @@ static int run(GIBudgetController &c, float p_base_ms, float p_seconds, bool p_p
 			if (r_changes) {
 				(*r_changes)++;
 			}
-			if (p_print) {
-				printf("  t=%5.1fs tier %d -> %d (frame %.1f ms, average %.1f ms)\n", r_time, last, t, frame_ms, c.get_average_ms());
-			}
 			last = t;
 		}
 	}
 	return c.get_tier();
 }
 
-int main() {
+} // namespace TestGIBudget
+
+TEST_CASE("[Modules][RenderQuality] GI budget settles on the tier that fits") {
 	float time = 0;
 	GIBudgetController c;
-
-	printf("Case 1: base cost 6 ms, budget 16.6 ms, cap 4. Tier 4 costs 19 ms: has to settle on tier 3 (15 ms).\n");
+	// Base cost 6 ms, budget 16.6 ms, cap 4. Tier 4 costs 19 ms: has to settle on tier 3 (15 ms).
 	c.reset(4, 4, 16.6);
 	int changes = 0;
-	int tier = run(c, 6.0, 60, true, time, &changes);
-	CHECK(tier == 3, "settles on tier 3");
-	CHECK(changes <= 8, "does not oscillate");
+	int tier = TestGIBudget::run(c, 6.0, 60, time, &changes);
+	CHECK_MESSAGE(tier == 3, "Settles on tier 3.");
+	CHECK_MESSAGE(changes <= 8, "Does not oscillate.");
+}
 
-	printf("Case 2: the scene gets heavier (base 14 ms): has to drop to tier 1 or 0.\n");
-	tier = run(c, 14.0, 20, true, time);
-	CHECK(tier <= 1, "drops when the scene gets heavier");
-
-	printf("Case 3: the scene gets light again (base 3 ms): climbs back up, slowly.\n");
-	tier = run(c, 3.0, 90, true, time);
-	CHECK(tier == 4, "climbs back to the cap");
-
-	printf("Case 4: far over the budget (base 40 ms): reaches tier 0 within seconds and stays there.\n");
+TEST_CASE("[Modules][RenderQuality] GI budget drops with a heavier scene and climbs back slowly") {
+	float time = 0;
+	GIBudgetController c;
 	c.reset(4, 4, 16.6);
-	time = 0;
-	tier = run(c, 40.0, 4, true, time);
-	CHECK(tier == 0, "reaches tier 0 within 4 s");
-	changes = 0;
-	tier = run(c, 40.0, 60, false, time, &changes);
-	CHECK(tier == 0 && changes == 0, "stays on tier 0");
+	TestGIBudget::run(c, 6.0, 60, time);
+	// The scene gets heavier (base 14 ms): has to drop to tier 1 or 0.
+	int tier = TestGIBudget::run(c, 14.0, 20, time);
+	CHECK_MESSAGE(tier <= 1, "Drops when the scene gets heavier.");
+	// The scene gets light again (base 3 ms): climbs back up, slowly.
+	tier = TestGIBudget::run(c, 3.0, 90, time);
+	CHECK_MESSAGE(tier == 4, "Climbs back to the cap.");
+}
 
-	printf("Case 5: budget 0 means off.\n");
+TEST_CASE("[Modules][RenderQuality] GI budget reaches tier 0 quickly when far over") {
+	float time = 0;
+	GIBudgetController c;
+	c.reset(4, 4, 16.6);
+	int tier = TestGIBudget::run(c, 40.0, 4, time);
+	CHECK_MESSAGE(tier == 0, "Reaches tier 0 within 4 s.");
+	int changes = 0;
+	tier = TestGIBudget::run(c, 40.0, 60, time, &changes);
+	CHECK_MESSAGE((tier == 0 && changes == 0), "Stays on tier 0.");
+}
+
+TEST_CASE("[Modules][RenderQuality] GI budget of 0 means off") {
+	float time = 0;
+	GIBudgetController c;
 	c.reset(4, 4, 0.0);
-	tier = run(c, 100.0, 10, false, time);
-	CHECK(tier == 4, "no change without a budget");
+	int tier = TestGIBudget::run(c, 100.0, 10, time);
+	CHECK_MESSAGE(tier == 4, "No change without a budget.");
+}
 
-	printf("Case 6: noisy frame times around the budget do not make it flip every second.\n");
+TEST_CASE("[Modules][RenderQuality] GI budget does not flip with noisy frame times") {
+	GIBudgetController c;
 	c.reset(4, 2, 16.6);
-	srand(1);
-	changes = 0;
+	uint32_t state = 12345; // Small deterministic generator, so the test does not depend on the platform's rand().
+	int changes = 0;
 	for (int i = 0; i < 60 * 120; i++) {
-		float frame_ms = 9.0 + TIER_COST[c.get_tier()] + (rand() % 1000) / 1000.0 * 3.0;
+		state = state * 1664525u + 1013904223u;
+		const float noise = float((state >> 8) % 1000) / 1000.0f * 3.0f;
+		float frame_ms = 9.0 + TestGIBudget::TIER_COST[c.get_tier()] + noise;
 		int before = c.get_tier();
 		if (c.update(frame_ms, 1.0 / 60.0) != before) {
 			changes++;
 		}
 	}
-	printf("  %d tier changes in 120 s\n", changes);
-	CHECK(changes <= 6, "few changes with noise");
-
-	printf(failures ? "FAILED (%d)\n" : "OK\n", failures);
-	return failures ? 1 : 0;
+	CHECK_MESSAGE(changes <= 6, "Few tier changes with noise in 120 s.");
 }

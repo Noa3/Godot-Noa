@@ -152,9 +152,9 @@ SDFGI selbst anschaltet.
 - Liefert der Treiber keine GPU-Zeit, wird das Budget nach 300 Frames mit einer Warnung ignoriert.
 
 **Test.**
-- Simulation des Reglers ohne Engine: `g++ -std=c++17 -I modules/render_quality tests/bblight/test_gi_budget.cpp -o /tmp/t && /tmp/t`
-  (Sechs Fälle: pendelt sich ein, fällt bei schwererer Szene, steigt langsam wieder, schnell bei starker
-  Überschreitung, aus bei Budget 0, wenig Wechsel bei Rauschen. Ergebnis: OK.)
+- Simulation des Reglers ohne Engine: doctest-Fälle in `modules/render_quality/tests/test_gi_budget.h`, laufen mit `scons tests=yes`
+  und `godot --test --test-case="*GI budget*"` (fünf Testfälle: pendelt sich ein, fällt bei schwererer Szene, steigt langsam wieder, schnell bei starker
+  Überschreitung, aus bei Budget 0, wenig Wechsel bei Rauschen.)
 - In der Engine (Software-Vulkan, die dortige GPU-Zeit liegt bei 100 bis 400 ms): `--level=4 --budget=200`
   in `tests/bblight` geht von Stufe 4 auf Stufe 1, probiert Stufe 2 und bleibt dort. Mit
   `GODOT_NOA_FAKE_GPU_MS=14 ... --budget=16.6` (vorgetäuschte Zeit, 3 ms je Stufe) landet es nach 7 s auf Stufe 0.

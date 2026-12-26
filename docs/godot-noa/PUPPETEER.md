@@ -49,6 +49,18 @@ including its merged picture, then merges (asks first if there are unsaved chang
 `tests/run_studio.gd` (document, undo, saved copy, window built from a figure, mouse events fed to the view, watcher with a
 half-written file); the editor tab itself and real painting programs are not tested yet.
 
+## Key shape editing (stage 2b, part 2)
+
+`editor/key_shapes.gd` (`PuppeteerKeyShapes`) holds the pure functions on the document's `bindings`: find, evaluate, make a
+key (a new key on an existing binding resamples the old shape, so nothing changes visibly), set a value, move points, remove a
+key; one or two parameters. `PuppeteerDocument` wraps them in undoable steps (`add_key`, `set_key_value`, `add_offsets`,
+`remove_key`, `remove_binding`; a drag shares a merge key). `editor/key_panel.gd` is the tab; `studio_view.gd` draws and
+moves handles. Moving a point on screen needs the change in the point's own space: `PuppeteerRuntime.map_to_figure()` carries
+points through the parents as they are now, and the view solves for the stored offset with a numeric Jacobian, so a point
+follows the pointer through a turned warp and a tilted part. `tests/run_keys.gd` covers the functions (inserting keys keeps
+the shape everywhere, 1D and 2D), undo steps, and the mouse (events fed to the view: drag, box select, two parameters,
+numbers for a part). Still missing: lattice and curve deformers and presets (2c), viewport gizmos for part transforms.
+
 ## Measured (Linux container, 4 cores, optimised editor build, GL Compatibility on software rendering; desktop CPU numbers)
 
 Test figure Pomi: 13 meshes, 172 vertices, 24 key-shape bindings, 2 masks, 1 physics spring. `tests/measure.gd`.

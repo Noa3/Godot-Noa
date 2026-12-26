@@ -91,6 +91,7 @@ public:
 	struct SavedData {
 		uint64_t ofs = 0;
 		uint64_t size = 0;
+		uint64_t stored_size = 0; // Godot-Noa: bytes the file takes in the pack (smaller than size when compressed).
 		bool encrypted = false;
 		bool removal = false;
 		bool delta = false;
@@ -136,6 +137,7 @@ public:
 	static void _compress_pending_file(void *p_userdata, uint32_t p_index);
 	static Error _write_pack_entry(const Ref<EditorExportPreset> &p_preset, PackData *pd, const SaveFileInfo &p_info, const String &p_simplified_path, const Vector<uint8_t> &p_data, const Vector<uint8_t> *p_stored);
 	static Error _flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd);
+	void _report_pack_sizes(const PackData &p_pack_data);
 	static void _prune_compression_cache(const String &p_dir);
 	static bool _encrypt_and_store_directory(Ref<FileAccess> p_fd, PackData &p_pack_data, const Vector<uint8_t> &p_key, uint64_t p_seed, uint64_t p_file_base);
 	static Error _encrypt_and_store_data(Ref<FileAccess> p_fd, const Ref<EditorExportPreset> &p_preset, const String &p_path, const Vector<uint8_t> &p_data, bool &r_encrypt);

@@ -52,6 +52,11 @@ protected:
 
 public:
 	static Array get_missing();
+	// res://packages.wanted.json, {"wanted": ["spline_kit", ...]}: catalog ids a project asks for (written by the Unity import).
+	// Returns the valid ids (names, at most 50, no duplicates) that the project does not have yet; if there are none the file is
+	// deleted. Nothing is downloaded here.
+	static PackedStringArray get_wanted();
+	static void remove_wanted_file();
 	// The text of the one question: how many packages, how large, from where, with which license.
 	static String describe(const Array &p_missing);
 	// Total of the known sizes; "unknown" counts the entries without a size.

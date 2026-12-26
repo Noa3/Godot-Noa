@@ -1,7 +1,13 @@
 # Checks the force and over-life blocks: Gravity, Linear Drag, Turbulence and Update Age with
 # Size / Color / Alpha over Life. Ports are addressed by index (scripts cannot read port names).
 #   godot --path tests/vfx_blocks --main-scene res://blocks2_test.tscn -- [--out=/tmp/vfx_blocks2.png]
+#
+# The scene is drawn into its own SubViewport of a fixed size, so the window size does not matter. The limits are bounds
+# that hold at any frame rate (extents are collected over a time window, particle steps are fixed at 1/60 s).
 extends Node3D
+
+const VIEW_SIZE := Vector2i(1280, 480)
+var sv: SubViewport
 
 class Probe:
 	var node: GPUParticles3D
@@ -24,6 +30,7 @@ func _new_shader() -> VisualShader:
 
 func _make(shader: VisualShader, x: float, label: String, amount: int, lifetime: float, burst: bool, alpha_mat := false) -> Probe:
 	var p := GPUParticles3D.new()
+	p.fixed_fps = 60
 	p.amount = amount
 	p.lifetime = lifetime
 	if burst:
@@ -45,7 +52,7 @@ func _make(shader: VisualShader, x: float, label: String, amount: int, lifetime:
 	mesh.material = dm
 	p.draw_pass_1 = mesh
 	p.position = Vector3(x, 0, 0)
-	add_child(p)
+	sv.add_child(p)
 	var pr := Probe.new()
 	pr.node = p
 	pr.x = x
@@ -57,7 +64,10 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out_path = a.substr(6)
-	get_window().size = Vector2i(1280, 480)
+	sv = SubViewport.new()
+	sv.size = VIEW_SIZE
+	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(sv)
 
 	# E: Gravity. Starts upwards with 4 m/s, gravity pulls it back: the cloud stays below about 1 m.
 	var se := _new_shader()
@@ -132,13 +142,14 @@ func _ready() -> void:
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = 5.0
 	cam.position = Vector3(0, 0, 10)
-	add_child(cam)
+	cam.current = true
+	sv.add_child(cam)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.0, 0.0, 0.0)
 	var we := WorldEnvironment.new()
 	we.environment = env
-	add_child(we)
+	sv.add_child(we)
 	start_ms = Time.get_ticks_msec()
 
 func _now() -> float:
@@ -201,7 +212,7 @@ func _check(label: String, ok: bool) -> void:
 
 func _process(_delta: float) -> void:
 	var t := _now()
-	var img := get_viewport().get_texture().get_image()
+	var img := sv.get_texture().get_image()
 	var ppu := float(img.get_height()) / 5.0
 	for pr in probes:
 		_measure(img, pr, ppu, t)

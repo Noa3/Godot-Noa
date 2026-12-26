@@ -451,6 +451,21 @@ void PrefabToolsPlugin::_open_overrides_dialog() {
 		EditorNode::get_singleton()->show_warning(TTR("Select an instanced prefab in the scene tree first."));
 		return;
 	}
+	int instance_count = 0;
+	{
+		TypedArray<Node> selected = EditorNode::get_singleton()->get_editor_selection()->get_top_selected_nodes();
+		Node *edited_root = EditorNode::get_singleton()->get_edited_scene();
+		for (int i = 0; i < selected.size(); i++) {
+			Node *n = Object::cast_to<Node>(selected[i]);
+			if (n && n != edited_root && !n->get_scene_file_path().is_empty()) {
+				instance_count++;
+			}
+		}
+	}
+	if (instance_count > 1) {
+		EditorNode::get_singleton()->show_warning(TTR("Several prefab instances are selected. Select only one to see its overrides."));
+		return;
+	}
 	overrides_instance = instance;
 	_fill_overrides_dialog();
 	overrides_dialog->popup_centered(Size2(560, 420) * EDSCALE);
@@ -465,16 +480,30 @@ void PrefabToolsPlugin::_fill_overrides_dialog() {
 	overrides_dialog->set_title(vformat(TTR("Overrides: %s"), overrides_instance->get_name()));
 	overrides_entries = _find_overrides(overrides_instance);
 	TreeItem *root = overrides_tree->create_item();
+	// Unnamed nodes have internal names like "@Node2D@1234": show the type instead.
+	auto display_path = [&](const NodePath &p_path) {
+		String result;
+		Node *current = overrides_instance;
+		for (int n = 0; n < p_path.get_name_count(); n++) {
+			String part = p_path.get_name(n);
+			current = current ? current->get_node_or_null(NodePath(part)) : nullptr;
+			if (part.begins_with("@") && current) {
+				part = current->get_class();
+			}
+			result += (result.is_empty() ? "" : "/") + part;
+		}
+		return result.is_empty() ? String(p_path) : result;
+	};
 	for (int i = 0; i < overrides_entries.size(); i++) {
 		const PrefabOverride &o = overrides_entries[i];
 		TreeItem *item = overrides_tree->create_item(root);
 		String text;
 		switch (o.kind) {
 			case PrefabOverride::PROPERTY:
-				text = vformat("%s: %s", String(o.path), String(o.property));
+				text = vformat("%s: %s", display_path(o.path), String(o.property));
 				break;
 			case PrefabOverride::ADDED:
-				text = vformat(TTR("Added node: %s"), String(o.path));
+				text = vformat(TTR("Added node: %s"), display_path(o.path));
 				break;
 			case PrefabOverride::REMOVED:
 				text = vformat(TTR("Removed node: %s"), String(o.path));

@@ -1154,6 +1154,7 @@ MaterialStorage::MaterialStorage() {
 	shader_data_request_func[RSE::SHADER_SKY] = _create_sky_shader_func;
 	shader_data_request_func[RSE::SHADER_TEXTURE_BLIT] = _create_tex_blit_shader_func;
 	shader_data_request_func[RSE::SHADER_FOG] = nullptr;
+	shader_data_request_func[RSE::SHADER_POST_PROCESS] = nullptr;
 
 	material_data_request_func[RSE::SHADER_SPATIAL] = _create_scene_material_func;
 	material_data_request_func[RSE::SHADER_CANVAS_ITEM] = _create_canvas_material_func;
@@ -1161,6 +1162,7 @@ MaterialStorage::MaterialStorage() {
 	material_data_request_func[RSE::SHADER_SKY] = _create_sky_material_func;
 	material_data_request_func[RSE::SHADER_TEXTURE_BLIT] = _create_tex_blit_material_func;
 	material_data_request_func[RSE::SHADER_FOG] = nullptr;
+	material_data_request_func[RSE::SHADER_POST_PROCESS] = nullptr;
 
 	static_assert(sizeof(GlobalShaderUniforms::Value) == 16);
 
@@ -2303,6 +2305,9 @@ void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 		//	new_mode = RSE::SHADER_FOG;
 	} else if (mode_string == "texture_blit") {
 		new_mode = RSE::SHADER_TEXTURE_BLIT;
+	} else if (mode_string == "post_process") {
+		// Post-process shaders are only available with the RenderingDevice renderers; the shader is accepted but never runs here.
+		new_mode = RSE::SHADER_MAX;
 	} else {
 		new_mode = RSE::SHADER_MAX;
 		ERR_PRINT("shader type " + mode_string + " not supported in OpenGL renderer");

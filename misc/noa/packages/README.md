@@ -5,6 +5,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | Paket | Inhalt |
 | --- | --- |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
+| `destruction_kit` | Dinge, die kaputtgehen: Modell einmal im Editor in Stücke schneiden, Bindungen, die bei einem Stoß reißen, Stücke, die abfallen, Grenzen für lose Stücke |
 
 ## Aufbau eines Pakets
 

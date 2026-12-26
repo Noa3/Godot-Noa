@@ -34,6 +34,7 @@
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_capture.h"
 #include "servers/rendering/renderer_rd/pipeline_hash_map_rd.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h" // IWYU pragma: keep
+#include "servers/rendering/renderer_rd/shaders/raytracing/pt_noop_hit.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/raytracing/scene_raytracing_raygen.glsl.gen.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -425,6 +426,10 @@ public:
 	}
 
 	SceneRaytracingRaygenShaderRD raygen_shader;
+	// Closest hit that does nothing, for hit group slots without a shader (a library needs one real stage).
+	PtNoopHitShaderRD noop_hit_shader;
+	RID noop_hit_version;
+	RD::HitGroup _empty_hit_group();
 
 	struct TextureUniformInfo {
 		StringName name;

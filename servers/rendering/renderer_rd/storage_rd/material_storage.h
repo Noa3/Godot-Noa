@@ -107,6 +107,8 @@ public:
 		virtual void set_render_priority(int p_priority) = 0;
 		virtual void set_next_pass(RID p_pass) = 0;
 		virtual bool update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty) = 0;
+		// Whether update_parameters() can run without waiting for the shader to compile. Only asked while asynchronous shader compilation is in use.
+		virtual bool is_shader_ready() const { return true; }
 		virtual ~MaterialData();
 
 		//to be used internally by update_parameters, in the most common configuration of material parameters
@@ -518,6 +520,11 @@ public:
 
 	void _material_queue_update(Material *material, bool p_uniform, bool p_texture);
 	void _update_queued_materials();
+	void _update_material_now(Material *p_material);
+	// Runs a queued parameter update of the material right away, waiting for its shader if necessary.
+	void material_force_update(RID p_material);
+	// True while a parameter update of the material is queued, so its uniform set may be missing or outdated.
+	bool material_has_pending_update(RID p_material);
 
 	virtual RID material_allocate() override;
 	virtual void material_initialize(RID p_material) override;

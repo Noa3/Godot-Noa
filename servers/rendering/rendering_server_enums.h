@@ -996,6 +996,15 @@ enum RenderingNotReadyReason {
 	RENDERING_NOT_READY_RT_SHADER_COMPILATION = 1 << 1,
 	RENDERING_NOT_READY_RT_PENDING_SURFACES = 1 << 2,
 	RENDERING_NOT_READY_RT_STALE_GEOMETRY = 1 << 3,
+	RENDERING_NOT_READY_SHADER_COMPILATION = 1 << 4,
+};
+
+// What a geometry instance does while the shader of one of its materials is still being compiled.
+enum ShaderCompileMode {
+	SHADER_COMPILE_MODE_DEFAULT, // Use the project-wide mode (only valid per instance).
+	SHADER_COMPILE_MODE_WAIT, // Stall until the shader is ready (engine default).
+	SHADER_COMPILE_MODE_HIDE, // Do not draw the surface until its shader is ready.
+	SHADER_COMPILE_MODE_PLACEHOLDER, // Draw the surface with a simple default material until its shader is ready.
 };
 
 /* BACKGROUND */

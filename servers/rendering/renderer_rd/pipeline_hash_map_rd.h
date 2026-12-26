@@ -49,10 +49,20 @@ inline SafeNumeric<uint32_t> pipeline_hash_map_rd_compilations_in_flight;
 template <typename Key, typename CreationClass, typename CreationFunction>
 class PipelineHashMapRD {
 private:
-	void _compile_task(Key p_key) {
-		(creation_object->*creation_function)(p_key);
+	struct CompileTaskData {
+		Key key;
+		bool high_priority = false;
+	};
+
+	void _compile_task(CompileTaskData p_data) {
+		(creation_object->*creation_function)(p_data.key);
+		if (p_data.high_priority) {
+			high_priority_in_flight.decrement();
+		}
 		pipeline_hash_map_rd_compilations_in_flight.decrement();
 	}
+
+	SafeNumeric<uint32_t> high_priority_in_flight;
 
 	CreationClass *creation_object = nullptr;
 	CreationFunction creation_function = nullptr;
@@ -157,7 +167,13 @@ public:
 
 		// Queue a background compilation task.
 		pipeline_hash_map_rd_compilations_in_flight.increment();
-		WorkerThreadPool::TaskID task_id = WorkerThreadPool::get_singleton()->add_template_task(this, &PipelineHashMapRD::_compile_task, p_key, p_high_priority, "PipelineCompilation");
+		if (p_high_priority) {
+			high_priority_in_flight.increment();
+		}
+		CompileTaskData task_data;
+		task_data.key = p_key;
+		task_data.high_priority = p_high_priority;
+		WorkerThreadPool::TaskID task_id = WorkerThreadPool::get_singleton()->add_template_task(this, &PipelineHashMapRD::_compile_task, task_data, p_high_priority, "PipelineCompilation");
 		compilation_tasks.insert(p_key_hash, task_id);
 	}
 
@@ -182,6 +198,11 @@ public:
 		if (task_id_to_wait != WorkerThreadPool::INVALID_TASK_ID) {
 			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_to_wait);
 		}
+	}
+
+	// Number of queued or running high priority (ubershader) compilations of this map.
+	uint32_t get_high_priority_in_flight() const {
+		return high_priority_in_flight.get();
 	}
 
 	// Retrieve a pipeline. It'll return an empty pipeline if it's not available yet, but it'll be guaranteed to succeed if 'wait for compilation' is true and stall as necessary. Source is just an optional number to aid debugging.

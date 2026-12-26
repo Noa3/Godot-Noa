@@ -347,6 +347,20 @@ BitField<RSE::RenderingNotReadyReason> RenderingServerDefault::get_rendering_not
 	return RSG::scene->get_not_ready_reasons();
 }
 
+void RenderingServerDefault::set_shader_compile_mode(RSE::ShaderCompileMode p_mode) {
+	ERR_FAIL_COND_MSG(p_mode == RSE::SHADER_COMPILE_MODE_DEFAULT, "The project-wide shader compile mode must be Wait, Hide or Placeholder.");
+	ERR_FAIL_INDEX(p_mode, 4);
+	RenderShaderCompile::default_mode.set(p_mode);
+}
+
+RSE::ShaderCompileMode RenderingServerDefault::get_shader_compile_mode() const {
+	return (RSE::ShaderCompileMode)RenderShaderCompile::default_mode.get();
+}
+
+uint32_t RenderingServerDefault::get_pending_shader_compilations() const {
+	return RenderShaderCompile::pending_instances.get();
+}
+
 RenderingDeviceEnums::DeviceType RenderingServerDefault::get_video_adapter_type() const {
 	return RSG::utilities->get_video_adapter_type();
 }

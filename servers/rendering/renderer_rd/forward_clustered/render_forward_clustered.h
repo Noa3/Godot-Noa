@@ -679,8 +679,25 @@ protected:
 		RID voxel_gi_instances[MAX_VOXEL_GI_INSTANCESS_PER_INSTANCE];
 		SelfList<GeometryInstanceForwardClustered> dirty_list_element;
 
+		// Asynchronous shader compilation (RSE::ShaderCompileMode other than Wait).
+		enum AsyncState : uint8_t {
+			ASYNC_NONE,
+			ASYNC_WAIT_SHADER, // A material of the instance is still compiling, a placeholder (or nothing) is shown.
+			ASYNC_WAIT_PIPELINES, // All shaders are compiled, the pipelines for the real surfaces are still being created.
+		};
+		AsyncState async_state = ASYNC_NONE;
+		// Set once the pipelines of the real surfaces exist, so the next update may show them.
+		bool async_warm = false;
+		// Set while the surfaces are rebuilt to show the placeholder although every shader is ready.
+		bool async_force_placeholder = false;
+		// Materials that are not ready yet (ASYNC_WAIT_SHADER).
+		LocalVector<RID> async_blocked_materials;
+		// Every material used by the real surfaces (checked for pipelines in ASYNC_WAIT_PIPELINES).
+		LocalVector<RID> async_used_materials;
+		SelfList<GeometryInstanceForwardClustered> async_element;
+
 		GeometryInstanceForwardClustered() :
-				dirty_list_element(this) {}
+				dirty_list_element(this), async_element(this) {}
 
 		virtual void _mark_dirty() override;
 
@@ -715,6 +732,28 @@ protected:
 	static void _geometry_instance_dependency_deleted(const RID &p_dependency, DependencyTracker *p_tracker);
 
 	SelfList<GeometryInstanceForwardClustered>::List geometry_instance_dirty_list;
+	// Global data about the scene that can be used to pre-allocate resources without relying on culling.
+	struct GlobalSurfaceData {
+		bool screen_texture_used = false;
+		bool normal_texture_used = false;
+		bool depth_texture_used = false;
+		bool sss_used = false;
+	} global_surface_data;
+
+	// Instances that wait for shaders or pipelines (asynchronous shader compilation).
+	SelfList<GeometryInstanceForwardClustered>::List geometry_instance_async_list;
+	int async_mode_setting_seen = -1;
+	int async_mode_editor_setting_seen = -1;
+	void _update_async_instances();
+	void _update_async_mode_from_project();
+	void _async_set_state(GeometryInstanceForwardClustered *p_instance, GeometryInstanceForwardClustered::AsyncState p_state);
+	RSE::ShaderCompileMode _async_get_mode(const GeometryInstanceForwardClustered *p_instance) const;
+	bool _async_chain_ready(GeometryInstanceForwardClustered *p_instance, RID p_material);
+	void _async_wait_chain(RID p_material);
+	void _geometry_instance_build_surfaces(GeometryInstanceForwardClustered *p_instance);
+	void _geometry_instance_free_surfaces(GeometryInstanceForwardClustered *p_instance);
+	void _geometry_instance_async_finish(GeometryInstanceForwardClustered *p_instance, const GlobalSurfaceData &p_surface_data_before);
+	bool _async_default_shader_ready() const;
 	SelfList<GeometryInstanceSurfaceDataCache>::List geometry_surface_compilation_dirty_list;
 	SelfList<GeometryInstanceSurfaceDataCache>::List geometry_surface_compilation_all_list;
 
@@ -775,14 +814,6 @@ protected:
 	void _mesh_generate_all_pipelines_for_surface_cache(GeometryInstanceSurfaceDataCache *p_surface_cache, const GlobalPipelineData &p_global);
 	void _update_dirty_geometry_instances();
 	void _update_dirty_geometry_pipelines();
-
-	// Global data about the scene that can be used to pre-allocate resources without relying on culling.
-	struct GlobalSurfaceData {
-		bool screen_texture_used = false;
-		bool normal_texture_used = false;
-		bool depth_texture_used = false;
-		bool sss_used = false;
-	} global_surface_data;
 
 	/* Render List */
 

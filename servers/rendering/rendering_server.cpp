@@ -3305,6 +3305,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_visibility_range", "instance", "min", "max", "min_margin", "max_margin", "fade_mode"), &RenderingServer::instance_geometry_set_visibility_range);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_lightmap", "instance", "lightmap", "lightmap_uv_scale", "lightmap_slice"), &RenderingServer::instance_geometry_set_lightmap);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_lod_bias", "instance", "lod_bias"), &RenderingServer::instance_geometry_set_lod_bias);
+	ClassDB::bind_method(D_METHOD("instance_geometry_set_shader_compile_mode", "instance", "mode"), &RenderingServer::instance_geometry_set_shader_compile_mode);
 
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_shader_parameter", "instance", "parameter", "value"), &RenderingServer::instance_geometry_set_shader_parameter);
 	ClassDB::bind_method(D_METHOD("instance_geometry_get_shader_parameter", "instance", "parameter"), &RenderingServer::instance_geometry_get_shader_parameter);
@@ -3635,6 +3636,16 @@ void RenderingServer::_bind_methods() {
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_SHADER_COMPILATION);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_PENDING_SURFACES);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_STALE_GEOMETRY);
+	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_SHADER_COMPILATION);
+
+	ClassDB::bind_method(D_METHOD("set_shader_compile_mode", "mode"), &RenderingServer::set_shader_compile_mode);
+	ClassDB::bind_method(D_METHOD("get_shader_compile_mode"), &RenderingServer::get_shader_compile_mode);
+	ClassDB::bind_method(D_METHOD("get_pending_shader_compilations"), &RenderingServer::get_pending_shader_compilations);
+
+	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_DEFAULT);
+	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_WAIT);
+	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_HIDE);
+	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_PLACEHOLDER);
 
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_CANVAS);
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_MESH);
@@ -3818,6 +3829,10 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/shader_compiler/shader_baker/leave_out_rare_variants", false);
 	// Godot-Noa: recorded trace files (.psotrace). If one can be read, the baker bakes the rare variants only when a trace used them.
 	GLOBAL_DEF("rendering/shader_compiler/shader_baker/pso_traces", PackedStringArray());
+	// Godot-Noa: what a surface does while its shader is still compiling. Wait stalls (the engine's behavior so far),
+	// Hide skips the surface and Placeholder draws it with a plain default material until the shader is ready.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/mode", PROPERTY_HINT_ENUM, "Wait,Hide Until Ready,Placeholder Until Ready"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/editor_mode", PROPERTY_HINT_ENUM, "Wait,Hide Until Ready,Placeholder Until Ready"), 0);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/roughness_layers", PROPERTY_HINT_RANGE, "1,32,1"), 8);
 	GLOBAL_DEF_RST("rendering/reflections/sky_reflections/texture_array_reflections", true);

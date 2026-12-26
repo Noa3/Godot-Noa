@@ -53,6 +53,7 @@
 #include "scene/resources/particle_process_material.h"
 #include "scene/resources/shader.h"
 #include "scene/resources/sky.h"
+#include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/rendering_server.h"
 
 // Size of the grid the warm-up draws on. 3D: 8 columns of 1.8 units seen by a camera 11 units away. 2D: 8 columns of 32 pixels.
@@ -588,7 +589,8 @@ void ShaderWarmup::_start_batch() {
 
 bool ShaderWarmup::_pipelines_pending() const {
 	BitField<RSE::RenderingNotReadyReason> reasons = RS::get_singleton()->get_rendering_not_ready_reasons();
-	return reasons.has_flag(RSE::RENDERING_NOT_READY_PIPELINE_COMPILATION);
+	// Instances that skip the shader wait (Hide / Placeholder mode) report their shaders as a separate reason.
+	return reasons.has_flag(RSE::RENDERING_NOT_READY_PIPELINE_COMPILATION) || reasons.has_flag(RSE::RENDERING_NOT_READY_SHADER_COMPILATION);
 }
 
 float ShaderWarmup::_get_timeout() const {
@@ -655,6 +657,7 @@ void ShaderWarmup::start(bool p_force) {
 	ERR_FAIL_COND_MSG(state == STATE_RUNNING, "The warm-up is already running.");
 	ERR_FAIL_NULL_MSG(RenderingServer::get_singleton(), "No rendering server.");
 
+	_set_urgent(true);
 	items.clear();
 	descs.clear();
 	world_descs.clear();
@@ -721,7 +724,21 @@ void ShaderWarmup::start(bool p_force) {
 	}
 }
 
+void ShaderWarmup::_set_urgent(bool p_urgent) {
+	if (p_urgent == urgent_held) {
+		return;
+	}
+	urgent_held = p_urgent;
+	// The player waits for this, so shaders must compile with full priority even in the asynchronous shader modes.
+	if (p_urgent) {
+		RenderShaderCompile::urgent_requests.increment();
+	} else {
+		RenderShaderCompile::urgent_requests.decrement();
+	}
+}
+
 void ShaderWarmup::cancel() {
+	_set_urgent(false);
 	if (state != STATE_RUNNING) {
 		return;
 	}
@@ -775,6 +792,7 @@ void ShaderWarmup::release_loaded() {
 }
 
 void ShaderWarmup::_finish() {
+	_set_urgent(false);
 	_clear_batch();
 	_free_viewport();
 	set_process_internal(false);
@@ -941,4 +959,8 @@ void ShaderWarmup::_bind_methods() {
 }
 
 ShaderWarmup::ShaderWarmup() {
+}
+
+ShaderWarmup::~ShaderWarmup() {
+	_set_urgent(false);
 }

@@ -448,6 +448,16 @@ void GeometryInstance3D::set_lod_bias(float p_bias) {
 	RS::get_singleton()->instance_geometry_set_lod_bias(get_instance(), lod_bias);
 }
 
+void GeometryInstance3D::set_shader_compile_mode(ShaderCompileMode p_mode) {
+	ERR_FAIL_INDEX((int)p_mode, 4);
+	shader_compile_mode = p_mode;
+	RS::get_singleton()->instance_geometry_set_shader_compile_mode(get_instance(), (RSE::ShaderCompileMode)p_mode);
+}
+
+GeometryInstance3D::ShaderCompileMode GeometryInstance3D::get_shader_compile_mode() const {
+	return shader_compile_mode;
+}
+
 float GeometryInstance3D::get_lod_bias() const {
 	return lod_bias;
 }
@@ -617,6 +627,8 @@ void GeometryInstance3D::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_lod_bias", "bias"), &GeometryInstance3D::set_lod_bias);
 	ClassDB::bind_method(D_METHOD("get_lod_bias"), &GeometryInstance3D::get_lod_bias);
+	ClassDB::bind_method(D_METHOD("set_shader_compile_mode", "mode"), &GeometryInstance3D::set_shader_compile_mode);
+	ClassDB::bind_method(D_METHOD("get_shader_compile_mode"), &GeometryInstance3D::get_shader_compile_mode);
 
 	ClassDB::bind_method(D_METHOD("set_transparency", "transparency"), &GeometryInstance3D::set_transparency);
 	ClassDB::bind_method(D_METHOD("get_transparency"), &GeometryInstance3D::get_transparency);
@@ -670,6 +682,7 @@ void GeometryInstance3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "extra_cull_margin", PROPERTY_HINT_RANGE, "0,16384,0.01,suffix:m"), "set_extra_cull_margin", "get_extra_cull_margin");
 	ADD_PROPERTY(PropertyInfo(Variant::AABB, "custom_aabb", PROPERTY_HINT_NONE, "suffix:m"), "set_custom_aabb", "get_custom_aabb");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lod_bias", PROPERTY_HINT_RANGE, "0.001,128,0.001"), "set_lod_bias", "get_lod_bias");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "shader_compile_mode", PROPERTY_HINT_ENUM, "Project Default,Wait,Hide Until Ready,Placeholder Until Ready"), "set_shader_compile_mode", "get_shader_compile_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "ignore_occlusion_culling"), "set_ignore_occlusion_culling", "is_ignoring_occlusion_culling");
 #ifndef RAYTRACING_DISABLED
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "rt_blas_update", PROPERTY_HINT_ENUM, "Auto,Refit Only,Rebuild Only"), "set_rt_blas_update", "get_rt_blas_update");
@@ -694,6 +707,11 @@ void GeometryInstance3D::_bind_methods() {
 	BIND_ENUM_CONSTANT(SHADOW_CASTING_SETTING_DOUBLE_SIDED);
 	BIND_ENUM_CONSTANT(SHADOW_CASTING_SETTING_SHADOWS_ONLY);
 	BIND_ENUM_CONSTANT(SHADOW_CASTING_SETTING_SELF_SHADOWING);
+
+	BIND_ENUM_CONSTANT(SHADER_COMPILE_MODE_DEFAULT);
+	BIND_ENUM_CONSTANT(SHADER_COMPILE_MODE_WAIT);
+	BIND_ENUM_CONSTANT(SHADER_COMPILE_MODE_HIDE);
+	BIND_ENUM_CONSTANT(SHADER_COMPILE_MODE_PLACEHOLDER);
 
 	BIND_ENUM_CONSTANT(RT_BLAS_UPDATE_AUTO);
 	BIND_ENUM_CONSTANT(RT_BLAS_UPDATE_REFIT);

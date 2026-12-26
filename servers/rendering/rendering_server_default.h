@@ -994,6 +994,7 @@ public:
 	FUNC6(instance_geometry_set_visibility_range, RID, float, float, float, float, RSE::VisibilityRangeFadeMode)
 	FUNC4(instance_geometry_set_lightmap, RID, RID, const Rect2 &, int)
 	FUNC2(instance_geometry_set_lod_bias, RID, float)
+	FUNC2(instance_geometry_set_shader_compile_mode, RID, RSE::ShaderCompileMode)
 	FUNC2(instance_geometry_set_transparency, RID, float)
 	FUNC3(instance_geometry_set_shader_parameter, RID, const StringName &, const Variant &)
 	FUNC2RC(Variant, instance_geometry_get_shader_parameter, RID, const StringName &)
@@ -1201,6 +1202,9 @@ public:
 
 	virtual uint64_t get_rendering_info(RSE::RenderingInfo p_info) override;
 	virtual BitField<RSE::RenderingNotReadyReason> get_rendering_not_ready_reasons() override;
+	virtual void set_shader_compile_mode(RSE::ShaderCompileMode p_mode) override;
+	virtual RSE::ShaderCompileMode get_shader_compile_mode() const override;
+	virtual uint32_t get_pending_shader_compilations() const override;
 	virtual RenderingDeviceEnums::DeviceType get_video_adapter_type() const override;
 
 	virtual void set_frame_profiling_enabled(bool p_enable) override;

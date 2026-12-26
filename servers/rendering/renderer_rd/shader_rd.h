@@ -156,6 +156,8 @@ private:
 	static bool shader_cache_save_compressed_zstd;
 	static bool shader_cache_save_debug;
 	bool shader_cache_user_dir_valid = false;
+	bool compile_high_priority = true;
+	RID priority_version;
 	bool shader_cache_res_dir_valid = false;
 
 	enum StageType {
@@ -233,6 +235,14 @@ public:
 	}
 
 	bool version_is_valid(RID p_version);
+	// Never blocks. True once every enabled group of the version has finished compiling (successfully or not), so version_is_valid() will not stall.
+	bool version_is_ready(RID p_version);
+	// Shader compilation tasks normally run with high priority because the renderer waits for them. When nothing waits
+	// (asynchronous shader compilation) they can run in the background and leave worker threads free for the game.
+	void set_compile_high_priority(bool p_high_priority) { compile_high_priority = p_high_priority; }
+	bool is_compile_high_priority() const { return compile_high_priority; }
+	// This version always compiles with high priority, as the renderer needs it right away (e.g. the default material).
+	void set_priority_version(RID p_version) { priority_version = p_version; }
 	bool version_is_group_compiled(RID p_version, int p_group);
 
 	bool version_free(RID p_version);

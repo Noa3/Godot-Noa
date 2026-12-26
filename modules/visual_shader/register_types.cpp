@@ -34,6 +34,7 @@
 #include "visual_shader.h"
 #include "visual_shader_group.h"
 #include "vs_nodes/visual_shader_nodes.h"
+#include "vs_nodes/visual_shader_particle_force_nodes.h"
 #include "vs_nodes/visual_shader_particle_nodes.h"
 #include "vs_nodes/visual_shader_sdf_nodes.h"
 
@@ -184,6 +185,13 @@ void initialize_visual_shader_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(VisualShaderNodeParticleRandomness);
 		GDREGISTER_CLASS(VisualShaderNodeParticleAccelerator);
 		GDREGISTER_CLASS(VisualShaderNodeParticleEmit);
+		GDREGISTER_ABSTRACT_CLASS(VisualShaderNodeParticleForce);
+		GDREGISTER_CLASS(VisualShaderNodeParticleTurbulence);
+		GDREGISTER_CLASS(VisualShaderNodeParticleDrag);
+		GDREGISTER_CLASS(VisualShaderNodeParticleVortex);
+		GDREGISTER_CLASS(VisualShaderNodeParticleAttractPoint);
+		GDREGISTER_CLASS(VisualShaderNodeParticleAge);
+		GDREGISTER_CLASS(VisualShaderNodeParticleOverLife);
 #ifdef TOOLS_ENABLED
 	} else if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		EditorNode::add_init_callback(_editor_init);

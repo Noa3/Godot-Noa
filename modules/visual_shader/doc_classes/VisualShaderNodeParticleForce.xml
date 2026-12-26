@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeParticleForce" inherits="VisualShaderNode" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Base class of the force nodes for particle shaders.
+	</brief_description>
+	<description>
+		Force nodes give a vector (the [code]force[/code] output) that is meant to be multiplied by [code]Delta[/code] and added to the velocity in the [b]Process[/b] function of a particle shader. Only available in particle shaders.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

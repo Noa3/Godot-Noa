@@ -57,3 +57,8 @@ While a background import runs, Play (main, current, custom scene, native deploy
 Every imported file is complete before its `.import` file and md5 are written, so a crash or kill during a background import leaves finished files finished and the rest as not imported. The next start imports what is missing before the editor opens its scenes (first scan, blocking). Checked: the editor was killed (`kill -9`) in the middle of a background import of 12 GLB files, restarted, and all imported scenes hash identical to an uninterrupted import. Scene recovery (unsaved scene copies) is not affected: a scene that waits for a file is not open with missing references, because opening it finishes the import first.
 
 To switch back to the blocking import, set `editor/import/background_import` to false in the project settings.
+
+### Many changed scripts at once (git checkout)
+Measured with 500 scripts that all change (4 cores, cloud): the focus scan blocked the main thread for 9.7 s. Two parts:
+- The documentation of the changed scripts loads every script (parse and compile, about 15 ms each). After the first scan this now runs in slices of at most 8 ms per frame (`EditorFileSystem::_update_script_documentation`), so the block is gone. Loading them in the worker pool does not help: the compiler's cache is locked while a script is compiled (`GDScriptCache::mutex`), so the scripts are compiled one after the other whatever is done.
+- `update_files` read the dependencies of each file one by one (parsing the script). With 8 files or more they are read in the worker pool first, and the list of late updated files is written once instead of once per file. 2.1 s to 1.1 s on 4 cores.

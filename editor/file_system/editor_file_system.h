@@ -308,6 +308,11 @@ class EditorFileSystem : public Node {
 	bool reimport_on_missing_imported_files;
 
 	Vector<String> _get_dependencies(const String &p_path);
+	struct DependencyRun {
+		Vector<String> paths;
+		Vector<Vector<String>> deps;
+	};
+	void _get_dependencies_of_index(uint32_t p_index, DependencyRun *p_run);
 
 	struct ImportFile {
 		String path;

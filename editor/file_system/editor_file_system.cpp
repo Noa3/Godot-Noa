@@ -2777,7 +2777,36 @@ void EditorFileSystem::update_file(const String &p_file) {
 	update_files({ p_file });
 }
 
+void EditorFileSystem::_get_dependencies_of_index(uint32_t p_index, DependencyRun *p_run) {
+	// Each element writes its own slot. This is the same call the scan thread makes.
+	p_run->deps.write[p_index] = _get_dependencies(p_run->paths[p_index]);
+}
+
 void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
+	// Reading the dependencies of a script means parsing it (about 4 ms). Many files at once (a git checkout)
+	// are read in the worker pool first.
+	DependencyRun dependency_run;
+	if (p_script_paths.size() >= 8) {
+		for (const String &file : p_script_paths) {
+			if (!file.is_empty() && FileAccess::exists(file)) {
+				dependency_run.paths.push_back(file);
+			}
+		}
+		if (dependency_run.paths.size() >= 8) {
+			EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::update_files: dependencies", vformat("%d files", dependency_run.paths.size()));
+			dependency_run.deps.resize(dependency_run.paths.size());
+			WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_template_group_task(this, &EditorFileSystem::_get_dependencies_of_index, &dependency_run, dependency_run.paths.size(), -1, false, "Read dependencies");
+			WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+		} else {
+			dependency_run.paths.clear();
+		}
+	}
+	HashMap<String, int> dependency_index;
+	for (int i = 0; i < dependency_run.paths.size(); i++) {
+		dependency_index[dependency_run.paths[i]] = i;
+	}
+	bool late_updated = false;
+
 	bool updated = false;
 	bool update_files_icon_cache = false;
 	Vector<EditorFileSystemDirectory::FileInfo *> files_to_update_icon_path;
@@ -2858,7 +2887,7 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 				//the file exists and it was updated, and was not added in this step.
 				//this means we must force upon next restart to scan it again, to get proper type and dependencies
 				late_update_files.insert(file);
-				_save_late_updated_files(); //files need to be updated in the re-scan
+				late_updated = true; // Saved once after the loop, not once per file.
 			}
 
 			EditorFileSystemDirectory::FileInfo *fi = fs->files[cpos];
@@ -2870,7 +2899,8 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 			fi->class_info = _get_global_script_class(type, file);
 			fi->import_group_file = ResourceLoader::get_import_group_file(file);
 			fi->modified_time = FileAccess::get_modified_time(file);
-			fi->deps = _get_dependencies(file);
+			HashMap<String, int>::Iterator precomputed = dependency_index.find(file);
+			fi->deps = precomputed ? dependency_run.deps[precomputed->value] : _get_dependencies(file);
 			fi->import_valid = (type == "TextFile" || type == "OtherFile") ? true : ResourceLoader::is_import_valid(file);
 
 			if (uid != ResourceUID::INVALID_ID) {
@@ -2919,6 +2949,10 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 			}
 			updated = true;
 		}
+	}
+
+	if (late_updated) {
+		_save_late_updated_files(); //files need to be updated in the re-scan
 	}
 
 	if (updated) {

@@ -77,6 +77,11 @@ Mit `large_world` (PR 210) geprüft (`tests/netcode/lag_world.gd`, ein Ziel 40 M
 
 Ein Tick Genauigkeit: Die Positionen werden einmal je Tick vor dem Physikschritt des Spiels gemerkt.
 
+## Einfach anfangen: Beispielprojekt und schlechte Verbindung testen
+
+- `docs/godot-noa/examples/netcode_arena`: ein kleines Spiel mit allen Bausteinen (vorhergesagte eigene Figur, glatte Fremde, Treffer mit Lag-Ausgleich) in zwei kurzen Skripten, mit README. Auch ohne Fenster als Test lauffähig (Cloud: 25 von 25 Schüssen treffen mit Lag-Ausgleich, 15 ohne, bei 50 ms ±10 und 2 % Verlust).
+- Schlechte Verbindung ohne Code: Project Settings > `netcode/simulation` (`enabled`, `latency_ms`, `jitter_ms`, `loss_percent`, `duplicate_percent`) und beim Erzeugen der Verbindung `multiplayer.multiplayer_peer = NetSimulatedPeer.wrap_with_project_settings(peer)`. Wirkt nur im Editor und in Debug-Builds (ein exportiertes Spiel ignoriert es, auch wenn die Einstellung an blieb) und meldet beim Start eine Warnung, dass simuliert wird.
+
 ## Gemessen (zwei Prozesse, ENet auf Loopback, Server sendet 10 Hz, Client 60 Bilder/s)
 
 Das Objekt bewegt sich auf einer bekannten Kurve der Serverzeit; der Client protokolliert jedes Bild (`tests/netcode`).

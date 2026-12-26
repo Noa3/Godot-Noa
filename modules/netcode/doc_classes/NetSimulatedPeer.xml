@@ -21,6 +21,19 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="wrap_with_project_settings" qualifiers="static">
+			<return type="MultiplayerPeer" />
+			<param index="0" name="peer" type="MultiplayerPeer" />
+			<description>
+				Returns the given peer wrapped in a [NetSimulatedPeer] if the project setting [code]netcode/simulation/enabled[/code] is on, with the delay, jitter, loss and duplicates from the other [code]netcode/simulation/*[/code] settings. Otherwise returns the peer unchanged. Use it where the connection is created:
+				[codeblock]
+				var peer = ENetMultiplayerPeer.new()
+				peer.create_client("127.0.0.1", 7777)
+				multiplayer.multiplayer_peer = NetSimulatedPeer.wrap_with_project_settings(peer)
+				[/codeblock]
+				This is a test tool: it only works in the editor and in debug builds, an exported release game never simulates a bad connection, even if the setting was left on. The numbers are per direction on the computer that wraps the peer (set a delay on both server and client to add up).
+			</description>
+		</method>
 		<method name="get_statistics" qualifiers="const">
 			<return type="Dictionary" />
 			<description>

@@ -50,6 +50,7 @@
 #include "editor/gui/editor_version_button.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/project_manager/engine_update_label.h"
+#include "editor/project_manager/precision_editor.h"
 #include "editor/project_manager/project_compat_check.h"
 #include "editor/project_manager/project_dialog.h"
 #include "editor/project_manager/project_list.h"
@@ -610,7 +611,9 @@ void ProjectManager::_run_project_confirm() {
 		args.push_back("--path");
 		args.push_back(path);
 
-		Error err = OS::get_singleton()->create_instance(args);
+		// Godot-Noa: run the project with the editor of the precision it was saved with, if that editor is next to this one.
+		const String matching_editor = PrecisionEditor::get_editor_for_project(path);
+		Error err = matching_editor.is_empty() ? OS::get_singleton()->create_instance(args) : OS::get_singleton()->create_process(matching_editor, args);
 		ERR_FAIL_COND(err);
 	}
 }
@@ -655,7 +658,12 @@ void ProjectManager::_open_selected_projects() {
 			args.push_back("--run-upgrade-tool");
 		}
 
-		Error err = OS::get_singleton()->create_instance(args);
+		// Godot-Noa: open the project with the editor of the precision it was saved with, if that editor is next to this one.
+		const String matching_editor = PrecisionEditor::get_editor_for_project(path);
+		if (!matching_editor.is_empty()) {
+			print_line("Opening with the editor of the project's precision: " + matching_editor);
+		}
+		Error err = matching_editor.is_empty() ? OS::get_singleton()->create_instance(args) : OS::get_singleton()->create_process(matching_editor, args);
 		if (err != OK) {
 			loading_label->hide();
 			_show_error(vformat(TTR("Can't open project at '%s'.\nFailed to start the editor."), path));
@@ -734,6 +742,18 @@ void ProjectManager::_open_selected_projects_check_warnings() {
 		_show_error(vformat(TTR("Can't open project \"%s\" at the following path:\n\n%s\n\nThe project settings were created by a newer engine version, whose settings are not compatible with this version."), project.project_name, project.path), popup_min_size);
 		return;
 	}
+	// Godot-Noa: a double precision project is opened by the double precision editor next to this one (see _open_selected_projects()).
+	bool double_editor_missing = false;
+	String double_editor_looked_for;
+	if (unsupported_features.has("Double Precision")) {
+		bool missing = false;
+		const String matching_editor = PrecisionEditor::get_editor_for_project(project.path, &missing, &double_editor_looked_for);
+		if (!matching_editor.is_empty()) {
+			unsupported_features.erase("Double Precision");
+		} else {
+			double_editor_missing = missing;
+		}
+	}
 	// Check if the project is using features not supported by this build of Godot.
 	if (!unsupported_features.is_empty()) {
 		String warning_message = "";
@@ -743,6 +763,9 @@ void ProjectManager::_open_selected_projects_check_warnings() {
 				ask_update_backup->set_pressed(true);
 				ask_update_backup->show();
 				warning_message += TTR("Warning: This project uses double precision floats, but this version of\nGodot uses single precision floats. Opening this project may cause data loss.\n\n");
+				if (double_editor_missing) {
+					warning_message += vformat(TTR("No double precision editor was found next to this one (looked for \"%s\"). Put it in the same folder, or set its path in Editor Settings > Project Manager > Godot Noa.\n\n"), double_editor_looked_for);
+				}
 				unsupported_features.remove_at(i);
 				i--;
 			} else if (feature == "C#") {

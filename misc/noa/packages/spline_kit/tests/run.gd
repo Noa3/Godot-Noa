@@ -726,6 +726,19 @@ func test_junction() -> void:
 		var handle := roads[i].curve.get_point_in(1)
 		check(handle.normalized().dot(end_point.normalized()) > 0.99, "snapped road %d arrives straight" % i)
 	check(roads[0].get_point_mode(1) == SplinePath3D.TangentMode.ALIGNED, "snapped end is an aligned point")
+	# Curbs and shoulders continue round the corners when a road has a road profile.
+	var road_mesh := SplineMesh3D.new()
+	road_mesh.profile = SplineProfile.road(6.0, 0.15, 0.3, 2.0)
+	roads[0].add_child(road_mesh)
+	junction.rebuild()
+	var edge: MeshInstance3D = null
+	for c in junction.get_children(true):
+		if c.name == "SplineJunctionEdge":
+			edge = c
+	check(edge != null and edge.mesh != null and edge.mesh.get_surface_count() == 2, "junction has curb and shoulder surfaces")
+	if edge != null and edge.mesh != null:
+		check(edge.mesh.get_aabb().size.y > 0.1, "curb stands up, height %.2f" % edge.mesh.get_aabb().size.y)
+	road_mesh.queue_free()
 	# A plain Path3D works too, and a two-road junction is a bend or a straight piece.
 	var plain := Path3D.new()
 	plain.curve = Curve3D.new()

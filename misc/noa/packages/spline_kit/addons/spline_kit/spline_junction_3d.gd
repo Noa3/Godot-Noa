@@ -46,6 +46,34 @@ extends Node3D
 		cast_shadow = value
 		if _mesh_node != null:
 			_mesh_node.cast_shadow = value
+@export_group("Curbs and shoulders")
+## Take the curb, the shoulder and the materials from the first connected road that has a [SplineMesh3D] with a
+## [method SplineProfile.road] profile, so that they run on round the corners seamlessly.
+@export var match_road := true:
+	set(value):
+		match_road = value
+		queue_rebuild()
+@export_range(0.0, 1.0, 0.005, "or_greater", "suffix:m") var curb_height := 0.0:
+	set(value):
+		curb_height = value
+		queue_rebuild()
+@export_range(0.0, 2.0, 0.005, "or_greater", "suffix:m") var curb_width := 0.3:
+	set(value):
+		curb_width = value
+		queue_rebuild()
+## Width of the soft verge that is draped onto the ground beyond the curb (needs a ground).
+@export_range(0.0, 20.0, 0.05, "or_greater", "suffix:m") var shoulder := 0.0:
+	set(value):
+		shoulder = value
+		queue_rebuild()
+@export var curb_material: Material:
+	set(value):
+		curb_material = value
+		queue_rebuild()
+@export var shoulder_material: Material:
+	set(value):
+		shoulder_material = value
+		queue_rebuild()
 @export_group("Ground")
 @export var ground_mode := SplineGround.Mode.NONE:
 	set(value):
@@ -66,8 +94,10 @@ extends Node3D
 		queue_rebuild()
 
 const _MESH_NAME := "SplineJunctionMesh"
+const _EDGE_NAME := "SplineJunctionEdge"
 
 var _mesh_node: MeshInstance3D
+var _edge_node: MeshInstance3D
 var _connected: Array[Path3D] = []
 var _queued := false
 var _triangles := 0
@@ -223,6 +253,7 @@ func rebuild() -> void:
 
 	# The outline: across each mouth from left to right, then round the corner to the next road's left side.
 	var ring := PackedVector3Array()
+	var corners: Array[PackedVector3Array] = []
 	var count := mouths.size()
 	for i in count:
 		var a := mouths[i]
@@ -244,12 +275,16 @@ func rebuild() -> void:
 				if s1 > 0.0 and s2 > 0.0 and s1 < reach and s2 < reach:
 					control = middle.lerp(corner, corner_rounding)
 					control.y = middle.y
+		var corner_points := PackedVector3Array([from])
 		if corner_segments > 1:
 			for k in range(1, corner_segments):
 				var t := float(k) / float(corner_segments)
 				var p := from.lerp(control, t).lerp(control.lerp(to, t), t)
 				p.y = lerpf(from.y, to.y, t)
 				ring.push_back(p)
+				corner_points.push_back(p)
+		corner_points.push_back(to)
+		corners.push_back(corner_points)
 	# Heights.
 	var center := Vector3.ZERO
 	for p in ring:
@@ -263,6 +298,11 @@ func rebuild() -> void:
 		var hc := ground.height_at(center)
 		if not is_nan(hc):
 			center.y = hc + ground_offset
+		for corner_points in corners:
+			for i in corner_points.size():
+				var h := ground.height_at(corner_points[i])
+				if not is_nan(h):
+					corner_points[i].y = h + ground_offset
 	var inverse := global_transform.affine_inverse()
 	var vertices := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -289,6 +329,12 @@ func rebuild() -> void:
 		else:
 			indices.append_array([0, i2, i1])
 	_triangles = indices.size() / 3
+	var road := _find_road()
+	var fill_material := material
+	if fill_material == null and road.has("fill"):
+		fill_material = road["fill"]
+	_mesh_node.material_override = fill_material
+	_build_edges(corners, ground, road)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -298,6 +344,121 @@ func rebuild() -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_mesh_node.mesh = mesh
+
+
+# The curb and shoulder to continue round the corners, from the first connected road that has a road profile.
+func _find_road() -> Dictionary:
+	var result := {"curb_height": curb_height, "curb_width": curb_width, "shoulder": shoulder, "curb": curb_material, "verge": shoulder_material, "uv": 8.0}
+	if not match_road:
+		return result
+	for path in _resolve_paths():
+		for child in path.get_children():
+			var road_mesh := child as SplineMesh3D
+			if road_mesh == null or road_mesh.profile == null:
+				continue
+			var profile := road_mesh.profile
+			if profile.road_curb_height <= 0.0 and profile.road_shoulder <= 0.0:
+				continue
+			result["curb_height"] = profile.road_curb_height
+			result["curb_width"] = profile.road_curb_width
+			result["shoulder"] = profile.road_shoulder
+			result["uv"] = road_mesh.uv_length
+			var mats := road_mesh.materials
+			if mats.size() > 0 and mats[0] != null:
+				result["fill"] = mats[0]
+			if curb_material == null and mats.size() > 1:
+				result["curb"] = mats[1]
+			if shoulder_material == null and mats.size() > 2:
+				result["verge"] = mats[2]
+			return result
+	return result
+
+
+# Curbs and shoulders along the rounded corners, as a sweep of the road's edge profile along each corner.
+func _build_edges(corners: Array[PackedVector3Array], ground: SplineGround, road: Dictionary) -> void:
+	if _edge_node == null:
+		_edge_node = get_node_or_null(_EDGE_NAME) as MeshInstance3D
+	var ch: float = road["curb_height"]
+	var cw: float = road["curb_width"]
+	var sh: float = road["shoulder"]
+	if ch <= 0.0 and sh <= 0.0:
+		if _edge_node != null:
+			_edge_node.mesh = null
+		return
+	if _edge_node == null:
+		_edge_node = MeshInstance3D.new()
+		_edge_node.name = _EDGE_NAME
+		add_child(_edge_node, false, Node.INTERNAL_MODE_BACK)
+	_edge_node.cast_shadow = cast_shadow
+	# The profile of one side, x running outward from the edge of the asphalt.
+	var profile := SplineProfile.new()
+	var pts := PackedVector2Array()
+	var surfaces := PackedInt32Array()
+	var drape := PackedByteArray()
+	if ch > 0.0:
+		pts.append_array(PackedVector2Array([Vector2(0, 0), Vector2(0, ch), Vector2(cw, ch), Vector2(cw, 0)]))
+		drape.append_array(PackedByteArray([0, 0, 0, 0]))
+		surfaces.append_array(PackedInt32Array([1, 1, 1]))
+	else:
+		pts.push_back(Vector2(0, 0))
+		drape.push_back(0)
+	if sh > 0.0:
+		pts.push_back(Vector2((cw if ch > 0.0 else 0.0) + sh, 0))
+		drape.push_back(1)
+		surfaces.push_back(2)
+	profile.points = pts
+	profile.edge_surfaces = surfaces
+	profile.conform = drape
+	var inverse := global_transform.affine_inverse()
+	var merged: Array = [SplineSweep.Surface.new(), SplineSweep.Surface.new(), SplineSweep.Surface.new()]
+	for corner_points in corners:
+		var n := corner_points.size()
+		if n < 2:
+			continue
+		# Walk the corner against the clockwise order: then the outside is on the right, like the road's own profile.
+		var frames: Array[Transform3D] = []
+		var distances := PackedFloat32Array()
+		var travelled := 0.0
+		for k in n:
+			var index := n - 1 - k
+			var here := corner_points[index]
+			var before := corner_points[mini(index + 1, n - 1)]
+			var after := corner_points[maxi(index - 1, 0)]
+			var forward := after - before
+			forward.y = 0.0
+			if forward.length_squared() < 1e-10:
+				forward = Vector3.FORWARD
+			forward = forward.normalized()
+			var right := forward.cross(Vector3.UP).normalized()
+			var basis := Basis(right, Vector3.UP, -forward)
+			frames.push_back(Transform3D(inverse.basis * basis, inverse * here))
+			if k > 0:
+				travelled += here.distance_to(corner_points[index + 1])
+			distances.push_back(travelled)
+		var built := SplineSweep.sweep(profile, frames, distances, PackedFloat32Array(), PackedFloat32Array(),
+			{"uv_scale": Vector2(road["uv"], 1.0), "ground": ground, "to_world": global_transform})
+		for id in built.size():
+			var surface: SplineSweep.Surface = built[id]
+			if surface.indices.is_empty() or id >= merged.size():
+				continue
+			var target: SplineSweep.Surface = merged[id]
+			var base := target.vertices.size()
+			target.vertices.append_array(surface.vertices)
+			target.normals.append_array(surface.normals)
+			target.tangents.append_array(surface.tangents)
+			target.uvs.append_array(surface.uvs)
+			for index in surface.indices:
+				target.indices.push_back(index + base)
+	var mesh := ArrayMesh.new()
+	for id in merged.size():
+		var surface: SplineSweep.Surface = merged[id]
+		if surface.indices.is_empty():
+			continue
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface.to_arrays())
+		var material_for: Variant = road["curb"] if id == 1 else (road["verge"] if id == 2 else null)
+		if material_for != null:
+			mesh.surface_set_material(mesh.get_surface_count() - 1, material_for)
+	_edge_node.mesh = mesh
 
 
 ## Moves the end of every connected road to [member mouth_distance] from this node and turns it so that the road

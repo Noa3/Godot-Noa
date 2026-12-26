@@ -39,6 +39,10 @@ extends Resource
 	set(value):
 		cap_surface = value
 		emit_changed()
+## Set by [method road]: the curb and shoulder of the road, so that a [SplineJunction3D] can continue them round its corners.
+@export var road_curb_height := 0.0
+@export var road_curb_width := 0.0
+@export var road_shoulder := 0.0
 ## One entry per point: 1 means the point is draped onto the ground (see [member SplineMesh3D.ground_mode]) instead of
 ## following the profile's own height. Used for the soft shoulder of a road. Missing entries mean 0.
 @export var conform := PackedByteArray():
@@ -93,6 +97,9 @@ static func flat(width := 4.0) -> SplineProfile:
 ## [SplineMesh3D] has a ground, so the edge of the road blends into the terrain instead of hanging over it.
 static func road(width := 6.0, curb_height := 0.15, curb_width := 0.3, shoulder := 0.0) -> SplineProfile:
 	var p := SplineProfile.new()
+	p.road_curb_height = curb_height
+	p.road_curb_width = curb_width
+	p.road_shoulder = shoulder
 	var half := width * 0.5
 	var outer := half + curb_width
 	var pts := PackedVector2Array()

@@ -5507,6 +5507,11 @@ RenderForwardClustered::RenderForwardClustered() {
 			defines += "\n#define USE_VERTEX_LIGHTING\n";
 		}
 
+		bool specular_occlusion_relative = GLOBAL_GET("rendering/reflections/specular_occlusion/relative_to_environment");
+		if (specular_occlusion_relative) {
+			defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
+		}
+
 		bool narrow_split_blend = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/narrow_split_blend");
 		if (narrow_split_blend) {
 			defines += "\n#define DIRECTIONAL_SHADOW_NARROW_BLEND\n";

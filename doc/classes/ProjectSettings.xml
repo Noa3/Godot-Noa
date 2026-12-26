@@ -3396,6 +3396,11 @@
 		<member name="rendering/reflections/specular_occlusion/enabled" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], reduces reflections based on ambient light.
 		</member>
+		<member name="rendering/reflections/specular_occlusion/relative_to_environment" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the brightness of the ambient light that reduces reflections (see [member rendering/reflections/specular_occlusion/enabled]) is measured relative to the ambient light of the [Environment] and not as an absolute value. With the absolute value, reflections fade out when the [member Environment.ambient_light_energy] is low or the ambient light is dark, even in places that are not occluded. Places that are occluded (ambient occlusion, GI that is darker than the environment) still reduce reflections. Only changes the case without a bent normal map.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/renderer/rendering_method" type="String" setter="" getter="" default="&quot;forward_plus&quot;">
 			Sets the renderer that will be used by the project. Options are:
 			[b]forward_plus[/b] (Forward+): High-end renderer designed for desktop devices. Has a higher base overhead, but scales well with complex scenes. Not suitable for older devices or mobile.

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  shader_graph_search_popup.cpp                                         */
+/*  graph_search_popup.cpp                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "shader_graph_search_popup.h"
+#include "graph_search_popup.h"
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -41,12 +41,21 @@
 #include "scene/gui/tree.h"
 #include "servers/display/display_server.h"
 
-void ShaderGraphSearchPopup::_bind_methods() {
+void GraphSearchPopup::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("clear_entries"), &GraphSearchPopup::clear_entries);
+	ClassDB::bind_method(D_METHOD("add_entry", "id", "name", "category", "description", "icon", "input_mask", "output_mask"), &GraphSearchPopup::add_entry, DEFVAL(String()), DEFVAL(Ref<Texture2D>()), DEFVAL(0), DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("set_type_filter", "required_input_mask", "required_output_mask"), &GraphSearchPopup::set_type_filter);
+	ClassDB::bind_method(D_METHOD("popup_at", "screen_position"), &GraphSearchPopup::popup_at);
+	ClassDB::bind_method(D_METHOD("get_entry_count"), &GraphSearchPopup::get_entry_count);
+	ClassDB::bind_method(D_METHOD("get_result_ids"), &GraphSearchPopup::get_result_ids);
+	ClassDB::bind_method(D_METHOD("set_search_text", "text"), &GraphSearchPopup::set_search_text);
+	BIND_CONSTANT(MASK_KNOWN);
+
 	ADD_SIGNAL(MethodInfo("entry_chosen", PropertyInfo(Variant::INT, "id")));
 	ADD_SIGNAL(MethodInfo("canceled"));
 }
 
-bool ShaderGraphSearchPopup::_passes_type_filter(const Entry &p_entry) const {
+bool GraphSearchPopup::_passes_type_filter(const Entry &p_entry) const {
 	if (required_input_mask != 0 && p_entry.input_mask != 0 && !(p_entry.input_mask & required_input_mask)) {
 		return false;
 	}
@@ -56,7 +65,7 @@ bool ShaderGraphSearchPopup::_passes_type_filter(const Entry &p_entry) const {
 	return true;
 }
 
-int ShaderGraphSearchPopup::_score(const Entry &p_entry, const Vector<String> &p_tokens) {
+int GraphSearchPopup::_score(const Entry &p_entry, const Vector<String> &p_tokens) {
 	const String name = p_entry.name.to_lower();
 	const String category = p_entry.category.to_lower();
 	const String description = p_entry.description.to_lower();
@@ -82,7 +91,7 @@ int ShaderGraphSearchPopup::_score(const Entry &p_entry, const Vector<String> &p
 	return total * 100 - MIN(p_entry.name.length(), 99);
 }
 
-TreeItem *ShaderGraphSearchPopup::_first_selectable() const {
+TreeItem *GraphSearchPopup::_first_selectable() const {
 	for (TreeItem *item = results->get_root() ? results->get_root()->get_first_child() : nullptr; item; item = item->get_next_visible()) {
 		if (item->is_selectable(0)) {
 			return item;
@@ -91,7 +100,7 @@ TreeItem *ShaderGraphSearchPopup::_first_selectable() const {
 	return nullptr;
 }
 
-void ShaderGraphSearchPopup::_rebuild() {
+void GraphSearchPopup::_rebuild() {
 	results->clear();
 	TreeItem *root = results->create_item();
 
@@ -199,11 +208,11 @@ void ShaderGraphSearchPopup::_rebuild() {
 	}
 }
 
-void ShaderGraphSearchPopup::_search_changed(const String &p_text) {
+void GraphSearchPopup::_search_changed(const String &p_text) {
 	_rebuild();
 }
 
-void ShaderGraphSearchPopup::_search_gui_input(const Ref<InputEvent> &p_event) {
+void GraphSearchPopup::_search_gui_input(const Ref<InputEvent> &p_event) {
 	Ref<InputEventKey> k = p_event;
 	if (k.is_null() || !k->is_pressed()) {
 		return;
@@ -240,7 +249,7 @@ void ShaderGraphSearchPopup::_search_gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-void ShaderGraphSearchPopup::_move_selection(bool p_down) {
+void GraphSearchPopup::_move_selection(bool p_down) {
 	TreeItem *current = results->get_selected();
 	TreeItem *next = nullptr;
 	if (!current) {
@@ -260,7 +269,7 @@ void ShaderGraphSearchPopup::_move_selection(bool p_down) {
 	}
 }
 
-void ShaderGraphSearchPopup::_item_selected() {
+void GraphSearchPopup::_item_selected() {
 	TreeItem *item = results->get_selected();
 	if (item && item->has_meta("description")) {
 		description->set_text(item->get_meta("description"));
@@ -269,11 +278,11 @@ void ShaderGraphSearchPopup::_item_selected() {
 	}
 }
 
-void ShaderGraphSearchPopup::_item_activated() {
+void GraphSearchPopup::_item_activated() {
 	_choose_selected();
 }
 
-void ShaderGraphSearchPopup::_choose_selected() {
+void GraphSearchPopup::_choose_selected() {
 	TreeItem *item = results->get_selected();
 	if (!item) {
 		return;
@@ -293,14 +302,14 @@ void ShaderGraphSearchPopup::_choose_selected() {
 	hide();
 }
 
-void ShaderGraphSearchPopup::_popup_hidden() {
+void GraphSearchPopup::_popup_hidden() {
 	if (!chosen) {
 		emit_signal(SNAME("canceled"));
 	}
 	chosen = false;
 }
 
-void ShaderGraphSearchPopup::_notification(int p_what) {
+void GraphSearchPopup::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			search->set_right_icon(get_editor_theme_icon(SNAME("Search")));
@@ -313,11 +322,11 @@ void ShaderGraphSearchPopup::_notification(int p_what) {
 	}
 }
 
-void ShaderGraphSearchPopup::clear_entries() {
+void GraphSearchPopup::clear_entries() {
 	entries.clear();
 }
 
-void ShaderGraphSearchPopup::add_entry(int p_id, const String &p_name, const String &p_category, const String &p_description, const Ref<Texture2D> &p_icon, uint32_t p_input_mask, uint32_t p_output_mask) {
+void GraphSearchPopup::add_entry(int p_id, const String &p_name, const String &p_category, const String &p_description, const Ref<Texture2D> &p_icon, uint32_t p_input_mask, uint32_t p_output_mask) {
 	Entry e;
 	e.id = p_id;
 	e.name = p_name;
@@ -329,12 +338,12 @@ void ShaderGraphSearchPopup::add_entry(int p_id, const String &p_name, const Str
 	entries.push_back(e);
 }
 
-void ShaderGraphSearchPopup::set_type_filter(uint32_t p_required_input_mask, uint32_t p_required_output_mask) {
+void GraphSearchPopup::set_type_filter(uint32_t p_required_input_mask, uint32_t p_required_output_mask) {
 	required_input_mask = p_required_input_mask;
 	required_output_mask = p_required_output_mask;
 }
 
-void ShaderGraphSearchPopup::popup_at(const Point2i &p_screen_position) {
+void GraphSearchPopup::popup_at(const Point2i &p_screen_position) {
 	chosen = false;
 	search->set_text(String());
 	_rebuild();
@@ -352,7 +361,7 @@ void ShaderGraphSearchPopup::popup_at(const Point2i &p_screen_position) {
 	search->grab_focus();
 }
 
-Vector<int> ShaderGraphSearchPopup::get_result_ids() const {
+Vector<int> GraphSearchPopup::get_result_ids() const {
 	Vector<int> ids;
 	if (!results->get_root()) {
 		return ids;
@@ -375,12 +384,12 @@ Vector<int> ShaderGraphSearchPopup::get_result_ids() const {
 	return ids;
 }
 
-void ShaderGraphSearchPopup::set_search_text(const String &p_text) {
+void GraphSearchPopup::set_search_text(const String &p_text) {
 	search->set_text(p_text);
 	_rebuild();
 }
 
-ShaderGraphSearchPopup::ShaderGraphSearchPopup() {
+GraphSearchPopup::GraphSearchPopup() {
 	MarginContainer *margin = memnew(MarginContainer);
 	add_child(margin);
 
@@ -390,8 +399,8 @@ ShaderGraphSearchPopup::ShaderGraphSearchPopup() {
 	search = memnew(LineEdit);
 	search->set_placeholder(TTRC("Search nodes..."));
 	search->set_clear_button_enabled(true);
-	search->connect(SceneStringName(text_changed), callable_mp(this, &ShaderGraphSearchPopup::_search_changed));
-	search->connect(SceneStringName(gui_input), callable_mp(this, &ShaderGraphSearchPopup::_search_gui_input));
+	search->connect(SceneStringName(text_changed), callable_mp(this, &GraphSearchPopup::_search_changed));
+	search->connect(SceneStringName(gui_input), callable_mp(this, &GraphSearchPopup::_search_gui_input));
 	box->add_child(search);
 
 	results = memnew(Tree);
@@ -406,8 +415,8 @@ ShaderGraphSearchPopup::ShaderGraphSearchPopup() {
 	results->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	results->set_theme_type_variation("TreeSecondary");
 	results->set_focus_mode(Control::FOCUS_CLICK);
-	results->connect(SceneStringName(item_selected), callable_mp(this, &ShaderGraphSearchPopup::_item_selected));
-	results->connect("item_activated", callable_mp(this, &ShaderGraphSearchPopup::_item_activated));
+	results->connect(SceneStringName(item_selected), callable_mp(this, &GraphSearchPopup::_item_selected));
+	results->connect("item_activated", callable_mp(this, &GraphSearchPopup::_item_activated));
 	box->add_child(results);
 
 	empty_label = memnew(Label);

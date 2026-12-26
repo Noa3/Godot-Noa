@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GraphInspector" inherits="VBoxContainer" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shows the properties of one object, with a header that names it.
+	</brief_description>
+	<description>
+		An inspector for graph editors, for example for the selected node. Give it any [Object] with [method edit]; its exported properties are shown as in the editor inspector and changes go through the editor undo history.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear">
+			<return type="void" />
+			<param index="0" name="hint" type="String" />
+			<description>
+				Stops editing and shows [param hint] instead.
+			</description>
+		</method>
+		<method name="edit">
+			<return type="void" />
+			<param index="0" name="object" type="Object" />
+			<param index="1" name="title" type="String" />
+			<param index="2" name="icon" type="Texture2D" />
+			<param index="3" name="name_label" type="String" default="&quot;&quot;" />
+			<param index="4" name="name" type="String" default="&quot;&quot;" />
+			<description>
+				Shows the properties of [param object] under a header with [param title] and [param icon]. If [param name_label] is not empty, a line edit with this label is shown and sends [signal name_changed].
+			</description>
+		</method>
+		<method name="get_edited_object" qualifiers="const">
+			<return type="Object" />
+			<description>
+				Returns the object that is shown, or [code]null[/code].
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Updates the shown values.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="name_changed">
+			<param index="0" name="name" type="String" />
+			<description>
+				Emitted when the name line edit was confirmed.
+			</description>
+		</signal>
+		<signal name="property_edited">
+			<param index="0" name="property" type="String" />
+			<description>
+				Emitted after the user edited a property.
+			</description>
+		</signal>
+	</signals>
+</class>

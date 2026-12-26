@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #include "platform_services_provider.h"
 
 #include "core/object/class_db.h"
@@ -50,6 +49,7 @@ void PlatformServicesProvider::_bind_methods() {
 	GDVIRTUAL_BIND(_get_preferred_languages);
 	GDVIRTUAL_BIND(_get_content_restrictions, "user_id");
 	GDVIRTUAL_BIND(_check_permission, "user_id", "permission");
+	GDVIRTUAL_BIND(_get_safe_area);
 }
 
 String PlatformServicesProvider::get_provider_name() const {
@@ -134,4 +134,12 @@ int PlatformServicesProvider::check_permission(const String &p_user_id, const St
 		return ret;
 	}
 	return 0; // PlatformServices::PERMISSION_ALLOWED.
+}
+
+Rect2 PlatformServicesProvider::get_safe_area() const {
+	Rect2 ret;
+	if (GDVIRTUAL_CALL(_get_safe_area, ret) && ret.has_area()) {
+		return ret;
+	}
+	return Rect2(0, 0, 1, 1);
 }

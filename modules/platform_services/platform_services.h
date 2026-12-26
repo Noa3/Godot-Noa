@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #pragma once
 
 #include "core/input/input.h"
@@ -134,6 +133,9 @@ public:
 
 	// On-screen keyboard.
 	void request_text_input(const String &p_title, const String &p_initial_text = String(), int p_max_length = -1, bool p_multiline = false, const String &p_hint = String());
+
+	// Safe area: the part of a window of the given size (default: the main window) in which important things (HUD, text) are shown. Pixels.
+	Rect2 get_safe_area(const Size2 &p_size = Size2()) const;
 
 	// Language, content restrictions, permissions.
 	String get_system_language() const;

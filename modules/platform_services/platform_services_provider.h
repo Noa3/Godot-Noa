@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #pragma once
 
 #include "core/object/gdvirtual.gen.h"
@@ -73,29 +72,33 @@ protected:
 	GDVIRTUAL0RC(PackedStringArray, _get_preferred_languages)
 	GDVIRTUAL1RC(Dictionary, _get_content_restrictions, String)
 	GDVIRTUAL2RC(int, _check_permission, String, String)
+	GDVIRTUAL0RC(Rect2, _get_safe_area)
 
 public:
-	String get_provider_name() const;
-	PackedStringArray get_capabilities() const;
-	void initialize();
-	void shutdown();
+	virtual String get_provider_name() const;
+	virtual PackedStringArray get_capabilities() const;
+	virtual void initialize();
+	virtual void shutdown();
 
-	bool provides_users() const { return GDVIRTUAL_IS_OVERRIDDEN(_get_users); }
-	bool provides_achievements() const { return GDVIRTUAL_IS_OVERRIDDEN(_get_achievements); }
-	TypedArray<Dictionary> get_users() const;
-	bool request_sign_in(bool p_interactive); // Returns false when the provider does not implement it.
-	bool request_user_switch(int p_controller); // Returns false when the provider does not implement it.
+	virtual bool provides_users() const { return GDVIRTUAL_IS_OVERRIDDEN(_get_users); }
+	virtual bool provides_achievements() const { return GDVIRTUAL_IS_OVERRIDDEN(_get_achievements); }
+	virtual TypedArray<Dictionary> get_users() const;
+	virtual bool request_sign_in(bool p_interactive); // Returns false when the provider does not implement it.
+	virtual bool request_user_switch(int p_controller); // Returns false when the provider does not implement it.
 
-	Dictionary get_save_limits() const;
+	virtual Dictionary get_save_limits() const;
 
-	TypedArray<Dictionary> get_achievements(const String &p_user_id) const;
-	bool set_achievement_progress(const String &p_user_id, const String &p_achievement, float p_percent); // Returns false when the provider does not implement it.
+	virtual TypedArray<Dictionary> get_achievements(const String &p_user_id) const;
+	virtual bool set_achievement_progress(const String &p_user_id, const String &p_achievement, float p_percent); // Returns false when the provider does not implement it.
 
-	bool set_presence(const String &p_user_id, const String &p_status, const Dictionary &p_data); // Returns false when the provider does not implement it.
+	virtual bool set_presence(const String &p_user_id, const String &p_status, const Dictionary &p_data); // Returns false when the provider does not implement it.
 
-	bool request_text_input(const Dictionary &p_request); // Returns false when the provider does not implement it.
+	virtual bool request_text_input(const Dictionary &p_request); // Returns false when the provider does not implement it.
 
-	PackedStringArray get_preferred_languages() const;
-	Dictionary get_content_restrictions(const String &p_user_id) const;
-	int check_permission(const String &p_user_id, const String &p_permission) const;
+	virtual PackedStringArray get_preferred_languages() const;
+	virtual Dictionary get_content_restrictions(const String &p_user_id) const;
+
+	// Safe area as fractions of the window (position and size, 0 to 1). The default is the whole window.
+	virtual Rect2 get_safe_area() const;
+	virtual int check_permission(const String &p_user_id, const String &p_permission) const;
 };

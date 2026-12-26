@@ -83,6 +83,13 @@
 				Returns the name of the provider.
 			</description>
 		</method>
+		<method name="get_safe_area" qualifiers="const">
+			<return type="Rect2" />
+			<param index="0" name="size" type="Vector2" default="Vector2(0, 0)" />
+			<description>
+				Returns the part of a window of [param size] (default: the main window) in which important things such as HUD and text should stay, in pixels. Without a provider this is the safe area the display reports (phones), or the whole window. Televisions often crop the edges, which the console simulator can show.
+			</description>
+		</method>
 		<method name="get_save_limits" qualifiers="const">
 			<return type="Dictionary" />
 			<description>

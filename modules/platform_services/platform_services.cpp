@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #include "platform_services.h"
 
 #include "platform_services_provider.h"
@@ -41,6 +40,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "servers/display/display_server.h"
 
 PlatformServices *PlatformServices::singleton = nullptr;
 
@@ -528,6 +528,29 @@ void PlatformServices::notify_text_input_finished(bool p_accepted, const String 
 	emit_signal(SNAME("text_input_finished"), p_accepted, p_text);
 }
 
+// Safe area.
+
+Rect2 PlatformServices::get_safe_area(const Size2 &p_size) const {
+	Size2 size = p_size;
+	if (size.x <= 0 || size.y <= 0) {
+		DisplayServer *ds = DisplayServer::get_singleton();
+		size = ds ? Size2(ds->window_get_size()) : Size2(1, 1);
+	}
+	Rect2 fraction(0, 0, 1, 1);
+	if (provider.is_valid()) {
+		fraction = provider->get_safe_area();
+	} else if (DisplayServer *ds = DisplayServer::get_singleton()) {
+		// Phones report a safe area (notch, rounded corners) in screen pixels.
+		const Rect2i safe = ds->get_display_safe_area();
+		const Size2i screen = ds->screen_get_size();
+		if (safe.has_area() && screen.x > 0 && screen.y > 0) {
+			fraction = Rect2(Vector2(safe.position) / Vector2(screen), Vector2(safe.size) / Vector2(screen));
+		}
+	}
+	fraction = fraction.intersection(Rect2(0, 0, 1, 1));
+	return Rect2(fraction.position * size, fraction.size * size);
+}
+
 // Language, content restrictions, permissions.
 
 String PlatformServices::get_system_language() const {
@@ -610,6 +633,7 @@ void PlatformServices::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("request_text_input", "title", "initial_text", "max_length", "multiline", "hint"), &PlatformServices::request_text_input, DEFVAL(String()), DEFVAL(-1), DEFVAL(false), DEFVAL(String()));
 
+	ClassDB::bind_method(D_METHOD("get_safe_area", "size"), &PlatformServices::get_safe_area, DEFVAL(Size2()));
 	ClassDB::bind_method(D_METHOD("get_system_language"), &PlatformServices::get_system_language);
 	ClassDB::bind_method(D_METHOD("get_preferred_languages"), &PlatformServices::get_preferred_languages);
 	ClassDB::bind_method(D_METHOD("get_content_restrictions", "user_id"), &PlatformServices::get_content_restrictions, DEFVAL(String()));

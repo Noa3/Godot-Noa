@@ -391,6 +391,170 @@ Vector3 BBTerrainData::intersect_ray(const Vector3 &p_origin, const Vector3 &p_d
 	return none;
 }
 
+Rect2i BBTerrainData::clip_region(const Rect2i &p_region) const {
+	if (!is_valid()) {
+		return Rect2i();
+	}
+	return p_region.intersection(Rect2i(0, 0, resolution, resolution));
+}
+
+Vector<float> BBTerrainData::get_height_region(const Rect2i &p_region) const {
+	Vector<float> out;
+	const Rect2i r = clip_region(p_region);
+	out.resize(r.size.x * r.size.y);
+	float *w = out.ptrw();
+	const float *h = heights.ptr();
+	for (int z = 0; z < r.size.y; z++) {
+		for (int x = 0; x < r.size.x; x++) {
+			w[z * r.size.x + x] = h[(r.position.y + z) * resolution + r.position.x + x];
+		}
+	}
+	return out;
+}
+
+void BBTerrainData::set_height_region(const Rect2i &p_region, const Vector<float> &p_heights) {
+	const Rect2i r = clip_region(p_region);
+	ERR_FAIL_COND_MSG(r != p_region, "BBTerrainData: the region lies outside of the height map.");
+	ERR_FAIL_COND(p_heights.size() != r.size.x * r.size.y);
+	float *h = heights.ptrw();
+	const float *src = p_heights.ptr();
+	for (int z = 0; z < r.size.y; z++) {
+		for (int x = 0; x < r.size.x; x++) {
+			h[(r.position.y + z) * resolution + r.position.x + x] = src[z * r.size.x + x];
+		}
+	}
+	range_dirty = true;
+	emit_changed();
+}
+
+Vector<uint8_t> BBTerrainData::get_splat_region(const Rect2i &p_region) {
+	Vector<uint8_t> out;
+	_ensure_splat_size();
+	const Rect2i r = clip_region(p_region);
+	out.resize(r.size.x * r.size.y * 4);
+	uint8_t *w = out.ptrw();
+	const uint8_t *sp = splat.ptr();
+	for (int z = 0; z < r.size.y; z++) {
+		for (int x = 0; x < r.size.x; x++) {
+			for (int c = 0; c < 4; c++) {
+				w[(z * r.size.x + x) * 4 + c] = sp[((r.position.y + z) * resolution + r.position.x + x) * 4 + c];
+			}
+		}
+	}
+	return out;
+}
+
+void BBTerrainData::set_splat_region(const Rect2i &p_region, const Vector<uint8_t> &p_splat) {
+	_ensure_splat_size();
+	const Rect2i r = clip_region(p_region);
+	ERR_FAIL_COND_MSG(r != p_region, "BBTerrainData: the region lies outside of the splat map.");
+	ERR_FAIL_COND(p_splat.size() != r.size.x * r.size.y * 4);
+	uint8_t *sp = splat.ptrw();
+	const uint8_t *src = p_splat.ptr();
+	for (int z = 0; z < r.size.y; z++) {
+		for (int x = 0; x < r.size.x; x++) {
+			for (int c = 0; c < 4; c++) {
+				sp[((r.position.y + z) * resolution + r.position.x + x) * 4 + c] = src[(z * r.size.x + x) * 4 + c];
+			}
+		}
+	}
+	emit_changed();
+}
+
+Rect2i BBTerrainData::apply_brush(BrushMode p_mode, const Vector2 &p_local_xz, float p_radius, float p_strength, float p_falloff, int p_layer, float p_target_height) {
+	ERR_FAIL_COND_V(!is_valid(), Rect2i());
+	ERR_FAIL_COND_V(p_radius <= 0.0f, Rect2i());
+	p_layer = CLAMP(p_layer, 0, 3);
+	p_falloff = CLAMP(p_falloff, 0.0f, 1.0f);
+	const Vector2 center = p_local_xz / cell_size;
+	const float radius_cells = p_radius / cell_size;
+	const int x0 = (int)Math::floor(center.x - radius_cells);
+	const int x1 = (int)Math::ceil(center.x + radius_cells);
+	const int z0 = (int)Math::floor(center.y - radius_cells);
+	const int z1 = (int)Math::ceil(center.y + radius_cells);
+	const Rect2i region = clip_region(Rect2i(x0, z0, x1 - x0 + 1, z1 - z0 + 1));
+	if (region.size.x <= 0 || region.size.y <= 0) {
+		return Rect2i();
+	}
+
+	// Smoothing reads the heights from before the dab, so the result does not depend on the order of the cells.
+	Vector<float> before;
+	if (p_mode == BRUSH_SMOOTH) {
+		before = heights;
+	}
+	_ensure_splat_size();
+	float *h = heights.ptrw();
+	uint8_t *sp = splat.ptrw();
+	const float hard = 1.0f - p_falloff;
+	for (int z = region.position.y; z < region.position.y + region.size.y; z++) {
+		for (int x = region.position.x; x < region.position.x + region.size.x; x++) {
+			const float d = Vector2((float)x, (float)z).distance_to(center) / radius_cells;
+			if (d >= 1.0f) {
+				continue;
+			}
+			float w = 1.0f;
+			if (d > hard) {
+				w = 1.0f - Math::smoothstep(hard, 1.0f, d);
+			}
+			if (w <= 0.0f) {
+				continue;
+			}
+			const int i = z * resolution + x;
+			switch (p_mode) {
+				case BRUSH_RAISE: {
+					h[i] += p_strength * w;
+				} break;
+				case BRUSH_LOWER: {
+					h[i] -= p_strength * w;
+				} break;
+				case BRUSH_SMOOTH: {
+					float sum = 0.0f;
+					int count = 0;
+					for (int dz = -1; dz <= 1; dz++) {
+						for (int dx = -1; dx <= 1; dx++) {
+							const int nx = x + dx;
+							const int nz = z + dz;
+							if (nx >= 0 && nz >= 0 && nx < resolution && nz < resolution) {
+								sum += before[nz * resolution + nx];
+								count++;
+							}
+						}
+					}
+					h[i] = Math::lerp(before[i], sum / (float)count, CLAMP(p_strength * w, 0.0f, 1.0f));
+				} break;
+				case BRUSH_FLATTEN: {
+					h[i] = Math::lerp(h[i], p_target_height, CLAMP(p_strength * w, 0.0f, 1.0f));
+				} break;
+				case BRUSH_PAINT: {
+					float weights[4];
+					float total = 0.0f;
+					for (int c = 0; c < 4; c++) {
+						weights[c] = sp[i * 4 + c] / 255.0f;
+						total += weights[c];
+					}
+					if (total <= 0.0f) {
+						weights[0] = 1.0f;
+						total = 1.0f;
+					}
+					for (int c = 0; c < 4; c++) {
+						weights[c] /= total;
+					}
+					weights[p_layer] += CLAMP(p_strength * w, 0.0f, 1.0f);
+					const float norm = 1.0f / (weights[0] + weights[1] + weights[2] + weights[3]);
+					for (int c = 0; c < 4; c++) {
+						sp[i * 4 + c] = (uint8_t)CLAMP((int)Math::round(weights[c] * norm * 255.0f), 0, 255);
+					}
+				} break;
+			}
+		}
+	}
+	if (p_mode != BRUSH_PAINT) {
+		range_dirty = true;
+	}
+	emit_changed();
+	return region;
+}
+
 void BBTerrainData::notify_changed() {
 	emit_changed();
 }
@@ -429,6 +593,18 @@ void BBTerrainData::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("intersect_ray", "origin", "direction", "max_distance"), &BBTerrainData::intersect_ray, DEFVAL(100000.0f));
 	ClassDB::bind_method(D_METHOD("notify_changed"), &BBTerrainData::notify_changed);
+
+	ClassDB::bind_method(D_METHOD("get_height_region", "region"), &BBTerrainData::get_height_region);
+	ClassDB::bind_method(D_METHOD("set_height_region", "region", "heights"), &BBTerrainData::set_height_region);
+	ClassDB::bind_method(D_METHOD("get_splat_region", "region"), &BBTerrainData::get_splat_region);
+	ClassDB::bind_method(D_METHOD("set_splat_region", "region", "splat"), &BBTerrainData::set_splat_region);
+	ClassDB::bind_method(D_METHOD("apply_brush", "mode", "local_position", "radius", "strength", "falloff", "layer", "target_height"), &BBTerrainData::apply_brush, DEFVAL(0), DEFVAL(0.0f));
+
+	BIND_ENUM_CONSTANT(BRUSH_RAISE);
+	BIND_ENUM_CONSTANT(BRUSH_LOWER);
+	BIND_ENUM_CONSTANT(BRUSH_SMOOTH);
+	BIND_ENUM_CONSTANT(BRUSH_FLATTEN);
+	BIND_ENUM_CONSTANT(BRUSH_PAINT);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "resolution", PROPERTY_HINT_RANGE, "3,8193,1"), "set_resolution", "get_resolution");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "cell_size", PROPERTY_HINT_RANGE, "0.01,100,0.01,or_greater,suffix:m"), "set_cell_size", "get_cell_size");

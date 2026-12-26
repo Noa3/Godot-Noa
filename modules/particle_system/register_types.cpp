@@ -31,6 +31,7 @@
 #include "register_types.h"
 
 #include "particle_burst.h"
+#include "particle_pool.h"
 #include "particle_system_3d.h"
 
 #include "core/object/class_db.h"
@@ -40,6 +41,7 @@ void initialize_particle_system_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(ParticleBurst);
+	GDREGISTER_CLASS(ParticlePool);
 	GDREGISTER_CLASS(ParticleSystem3D);
 }
 

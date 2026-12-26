@@ -13,7 +13,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["ParticleSystem3D", "ParticleBurst"]
+    return ["ParticleSystem3D", "ParticleBurst", "ParticlePool"]
 
 
 def get_doc_path():

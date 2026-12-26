@@ -34,7 +34,7 @@ Spalte "Stand": **ja** = gleiches Ergebnis, **nah** = ähnlich, Unterschiede in 
 | Main: Simulation Speed | `speed_scale` | ja | |
 | Main: Max Particles | `ParticleSystem3D.max_particles` | ja | reserviert nur, was gebraucht wird |
 | Main: Play On Awake, Stop Action | `ParticleSystem3D.play_on_awake`, Signal `finished`; `Play/Stop/Pause/Clear/Emit` | nah | Stop Action (Destroy/Disable) fehlt: auf `finished` reagieren |
-| Main: Culling Mode | `visibility_aabb` | nah | Pausieren/Nachholen: PR 5 |
+| Main: Culling Mode | `visibility_aabb`; die Engine pausiert Unsichtbares von selbst | nah | „Nachholen“ fehlt (Unitys „Pause and Catch-up“) |
 | Emission: Rate over Time | `ParticleSystem3D.rate_over_time` | nah | feste Rate, Kurve über die Dauer fehlt |
 | Emission: Bursts (Zeit, Anzahl, Zyklen, Intervall, Wahrscheinlichkeit) | `ParticleSystem3D.bursts` (`ParticleBurst`) | ja | **neu** (PR 3) |
 | Emission: Rate over Distance | `ParticleSystem3D.rate_over_distance` | nah | pro Bild gebündelt, nicht entlang des Wegs verteilt |
@@ -110,10 +110,32 @@ Neuer Knoten im Modul `particle_system` (`module_particle_system_enabled=no` sch
 
 Test: `tests/unity_particles/timeline_test.gd` (Rate, einzelner Burst, drei Bursts mit Zyklen, Rate over Distance, Startverzögerung, `emit()`), Bilder in `/mnt/project-files/unity-particles/` (`zeitlinie-vulkan-lavapipe.png`, `zeitlinie-opengl-llvmpipe.png`).
 
+## Stand PR 5 (Tempo)
+
+Zuerst gemessen, dann gebaut. Die Cloud hat nur eine Software-GPU (lavapipe): die absolute Bildzeit sagt dort nichts über eine echte Grafikkarte, belastbar sind Verhältnisse, Zeichenaufrufe und die CPU-Zeit des Renderers. Messwerkzeuge: `tests/unity_particles/bench_many.gd` (viele Systeme) und `bench_spawn.gd` (Effekte oft erzeugen).
+
+| Messung | Ergebnis |
+| --- | --- |
+| 300 Systeme (je 20 Partikel) im Bild | 300 Zeichenaufrufe |
+| dieselben 300 Systeme außerhalb der Sicht | 0 Zeichenaufrufe, Bildzeit wie ohne Systeme |
+| 1000 `ParticleSystem3D` (Zeitablauf, Bursts) außerhalb der Sicht | nicht messbar mehr als ohne (Bildzeit 7 gegen 8 ms) |
+| 300 Systeme sichtbar, Bursts von Hand emittiert gegen Engine-Emission | rund 30 % mehr Bildzeit (Software-GPU, nur als Richtwert) |
+| 6 Effekte je Bild (je 3 Systeme) erzeugen und nach 1,2 s freigeben | CPU-Zeit des Renderers 3,25 ms je Bild |
+| dieselbe Last über `ParticlePool` | 0,51 ms je Bild (rund 6-mal weniger) |
+
+**Was die Engine schon tut:** Systeme außerhalb der Sicht und fertige Systeme werden nicht berechnet (der Renderer fordert die Berechnung nur für sichtbare Instanzen an und überspringt inaktive). Das ist Unitys „Culling Mode“; es muss nicht nachgebaut werden. Auch „GPU wo möglich“ gilt: `ParticleSystem3D` und der Import erzeugen `GPUParticles3D`; die CPU-Partikel bleiben für Skripte, die Partikel lesen.
+
+**Neu:** `ParticlePool` (Modul `particle_system`): hält Instanzen einer Effekt-Szene bereit, `spawn(transform)` startet eine neu, fertige Effekte gehen von selbst zurück, `release()` und `auto_release_time` für Endlos-Effekte, bei vollem Pool wird die älteste Instanz wiederverwendet. Test: `tests/unity_particles/pool_test.gd` (ohne Fenster).
+
+**Bewusst nicht gebaut:**
+- *Zeichenaufrufe zusammenfassen:* jedes System hat eigene Puffer und einen eigenen Rechenschritt; zusammenfassen hieße den Partikel-Teil des Renderers umbauen. Ohne echte Grafikkarte nicht zu messen, deshalb erst am PC messen (`bench_many.gd`, `--count=1000`), dann entscheiden.
+- *Abstands-Stufen (weniger Partikel in der Ferne):* ohne GPU-Messung nicht zu belegen.
+- *Von Hand emittierte Partikel außerhalb der Sicht verwerfen:* ausprobiert (Sichtbarkeitsmelder am Knoten), im Test kein sichtbarer Unterschied, wieder verworfen.
+
 ## Plan der weiteren Schritte
 
 1. ~~**PR 2, Material:**~~ Kraft über Lebensdauer, Speed Modifier, Farbe und Rotation nach Tempo, Noise, Texture-Sheet-Zeilen, gestrecktes Billboard (dieser Stand).
 2. ~~**PR 3, `ParticleSystem3D`:**~~ Dauer, Schleife, Startverzögerung, Bursts, Rate over Distance, `Play/Stop/Pause/Emit/Clear` (dieser Stand; die C#-Schicht aus PR 7 kann darauf aufsetzen).
 3. **PR 4, Import:** `.unity`/`.prefab` lesen (`ParticleSystem`, `ParticleSystemRenderer`), Kurven und Verläufe in Texturen backen, den Rest im Importbericht nennen. Baut auf `modules/unity_import` (PR 7) auf.
-4. **PR 5, Tempo:** viele kleine Systeme, Schlafen und Culling außerhalb des Bildes, Pool, gemeinsame Draw Calls. Erst messen.
+4. ~~**PR 5, Tempo:**~~ gemessen, `ParticlePool` gebaut, Rest begründet offen (dieser Stand).
 5. **VFX Graph:** zuerst prüfen, wie viel sich auf den Graph-Editor (VisualShader, Partikel-Knoten aus PR 123) abbilden lässt. Quellen nur Handbuch und frei lizenzierte Beispiele.

@@ -124,6 +124,14 @@ void ParticleProcessMaterial::init_shaders() {
 	shader_names->emission_ring_cone_angle = "emission_ring_cone_angle";
 	shader_names->emission_shape_offset = "emission_shape_offset";
 	shader_names->emission_shape_scale = "emission_shape_scale";
+	shader_names->emission_cone_angle = "emission_cone_angle";
+	shader_names->emission_cone_length = "emission_cone_length";
+	shader_names->emission_shape_radius = "emission_shape_radius";
+	shader_names->emission_shape_arc = "emission_shape_arc";
+	shader_names->emission_shape_thickness = "emission_shape_thickness";
+	shader_names->emission_randomize_direction = "emission_randomize_direction";
+	shader_names->emission_spherize_direction = "emission_spherize_direction";
+	shader_names->emission_randomize_position = "emission_randomize_position";
 
 	shader_names->turbulence_enabled = "turbulence_enabled";
 	shader_names->turbulence_noise_strength = "turbulence_noise_strength";
@@ -313,9 +321,36 @@ void ParticleProcessMaterial::_update_shader() {
 			code += "uniform float " + shader_names->emission_ring_inner_radius + ";\n";
 			code += "uniform float " + shader_names->emission_ring_cone_angle + ";\n";
 		} break;
+		case EMISSION_SHAPE_CONE: {
+			code += "uniform float emission_cone_angle = 25.0;\n";
+			code += "uniform float emission_cone_length = 5.0;\n";
+			code += "uniform float emission_shape_radius = 1.0;\n";
+			code += "uniform float emission_shape_arc = 360.0;\n";
+			code += "uniform float emission_shape_thickness = 1.0;\n";
+		} break;
+		case EMISSION_SHAPE_HEMISPHERE: {
+			code += "uniform float emission_sphere_radius = 1.0;\n";
+			code += "uniform float emission_shape_thickness = 1.0;\n";
+		} break;
+		case EMISSION_SHAPE_CIRCLE: {
+			code += "uniform float emission_shape_radius = 1.0;\n";
+			code += "uniform float emission_shape_arc = 360.0;\n";
+			code += "uniform float emission_shape_thickness = 1.0;\n";
+		} break;
+		case EMISSION_SHAPE_EDGE: {
+			code += "uniform float emission_shape_radius = 1.0;\n";
+		} break;
+		case EMISSION_SHAPE_RECTANGLE: {
+			code += "uniform vec3 emission_box_extents;\n";
+		} break;
 		case EMISSION_SHAPE_MAX: { // Max value for validity check.
 			break;
 		}
+	}
+	if (emission_shape >= EMISSION_SHAPE_CONE || particle_flags[PARTICLE_FLAG_DIRECTION_FROM_SHAPE]) {
+		code += "uniform float emission_randomize_direction = 0.0;\n";
+		code += "uniform float emission_spherize_direction = 0.0;\n";
+		code += "uniform float emission_randomize_position = 0.0;\n";
 	}
 
 	if (sub_emitter_mode != SUB_EMITTER_DISABLED && !RenderingServer::get_singleton()->is_low_end()) {
@@ -694,7 +729,16 @@ void ParticleProcessMaterial::_update_shader() {
 	}
 	code += "}\n\n";
 
-	code += "vec3 calculate_initial_position(inout DisplayParameters params, inout uint alt_seed) {\n";
+	const bool shape_direction_used = emission_shape >= EMISSION_SHAPE_CONE || particle_flags[PARTICLE_FLAG_DIRECTION_FROM_SHAPE];
+	if (shape_direction_used) {
+		code += "vec3 get_random_unit_vector(inout uint seed) {\n";
+		code += "	float z = rand_from_seed(seed) * 2.0 - 1.0;\n";
+		code += "	float t = rand_from_seed(seed) * 6.28318;\n";
+		code += "	float r = sqrt(max(0.0, 1.0 - z * z));\n";
+		code += "	return vec3(r * cos(t), r * sin(t), z);\n";
+		code += "}\n\n";
+	}
+	code += "vec3 calculate_initial_position(inout DisplayParameters params, inout uint alt_seed, inout vec3 shape_direction) {\n";
 	code += "	float pi = 3.14159;\n";
 	code += "	vec3 pos = vec3(0.0);\n";
 	code += "	{ // Emission shape.\n";
@@ -751,6 +795,56 @@ void ParticleProcessMaterial::_update_shader() {
 		code += "			) * ortho_axis;\n";
 		code += "		ortho_axis = normalize(ortho_axis);\n";
 		code += "		pos = ortho_axis * ring_random_radius + (y_pos * emission_ring_height - emission_ring_height / 2.0) * axis;\n";
+	}
+	// Shapes and directions that follow Unity's shape module. The shape looks along -Z, like a Camera3D.
+	if (emission_shape == EMISSION_SHAPE_CONE) {
+		code += "		float cone_angle = radians(emission_cone_angle);\n";
+		code += "		float cone_thick = clamp(emission_shape_thickness, 0.0, 1.0);\n";
+		code += "		float cone_phi = rand_from_seed(alt_seed) * radians(emission_shape_arc);\n";
+		code += "		float cone_rf = sqrt(mix((1.0 - cone_thick) * (1.0 - cone_thick), 1.0, rand_from_seed(alt_seed)));\n";
+		code += "		vec2 cone_disk = vec2(cos(cone_phi), sin(cone_phi)) * cone_rf;\n";
+		code += "		float cone_h = emission_cone_length > 0.0 ? rand_from_seed(alt_seed) * emission_cone_length : 0.0;\n";
+		code += "		pos = vec3(cone_disk * (emission_shape_radius + cone_h * tan(cone_angle)), -cone_h);\n";
+		code += "		shape_direction = normalize(vec3(cone_disk * sin(cone_angle), -cos(cone_angle)));\n";
+	}
+	if (emission_shape == EMISSION_SHAPE_HEMISPHERE) {
+		code += "		vec3 hemi_dir = get_random_unit_vector(alt_seed);\n";
+		code += "		hemi_dir.z = -abs(hemi_dir.z);\n";
+		code += "		float hemi_thick = clamp(emission_shape_thickness, 0.0, 1.0);\n";
+		code += "		float hemi_rf = pow(mix(pow(1.0 - hemi_thick, 3.0), 1.0, rand_from_seed(alt_seed)), 1.0 / 3.0);\n";
+		code += "		pos = hemi_dir * emission_sphere_radius * hemi_rf;\n";
+		code += "		shape_direction = hemi_dir;\n";
+	}
+	if (emission_shape == EMISSION_SHAPE_CIRCLE) {
+		code += "		float circle_thick = clamp(emission_shape_thickness, 0.0, 1.0);\n";
+		code += "		float circle_phi = rand_from_seed(alt_seed) * radians(emission_shape_arc);\n";
+		code += "		float circle_rf = sqrt(mix((1.0 - circle_thick) * (1.0 - circle_thick), 1.0, rand_from_seed(alt_seed)));\n";
+		code += "		vec2 circle_dir = vec2(cos(circle_phi), sin(circle_phi));\n";
+		code += "		pos = vec3(circle_dir * circle_rf * emission_shape_radius, 0.0);\n";
+		code += "		shape_direction = vec3(circle_dir, 0.0);\n";
+	}
+	if (emission_shape == EMISSION_SHAPE_EDGE) {
+		code += "		pos = vec3((rand_from_seed(alt_seed) * 2.0 - 1.0) * emission_shape_radius, 0.0, 0.0);\n";
+		code += "		shape_direction = vec3(0.0, 0.0, -1.0);\n";
+	}
+	if (emission_shape == EMISSION_SHAPE_RECTANGLE) {
+		code += "		pos = vec3((rand_from_seed(alt_seed) * 2.0 - 1.0) * emission_box_extents.x, (rand_from_seed(alt_seed) * 2.0 - 1.0) * emission_box_extents.y, 0.0);\n";
+		code += "		shape_direction = vec3(0.0, 0.0, -1.0);\n";
+	}
+	if (shape_direction_used) {
+		if (emission_shape == EMISSION_SHAPE_SPHERE || emission_shape == EMISSION_SHAPE_SPHERE_SURFACE) {
+			code += "		shape_direction = length(pos) > 0.0001 ? normalize(pos) : get_random_unit_vector(alt_seed);\n";
+		}
+		if (emission_shape == EMISSION_SHAPE_BOX || emission_shape == EMISSION_SHAPE_POINTS || emission_shape == EMISSION_SHAPE_RING || emission_shape == EMISSION_SHAPE_POINT) {
+			code += "		shape_direction = vec3(0.0, 0.0, -1.0);\n";
+		}
+		code += "		shape_direction = normalize(mix(shape_direction, length(pos) > 0.0001 ? normalize(pos) : shape_direction, clamp(emission_spherize_direction, 0.0, 1.0)));\n";
+		code += "		if (emission_randomize_direction > 0.0) {\n";
+		code += "			shape_direction = normalize(mix(shape_direction, get_random_unit_vector(alt_seed), clamp(emission_randomize_direction, 0.0, 1.0)));\n";
+		code += "		}\n";
+		code += "		if (emission_randomize_position > 0.0) {\n";
+		code += "			pos += get_random_unit_vector(alt_seed) * emission_randomize_position * rand_from_seed(alt_seed);\n";
+		code += "		}\n";
 	}
 	code += "	}\n";
 	code += "	return pos * emission_shape_scale + emission_shape_offset;\n";
@@ -972,8 +1066,9 @@ void ParticleProcessMaterial::_update_shader() {
 )";
 	}
 
+	code += "	vec3 shape_direction = vec3(0.0, 0.0, -1.0);\n";
 	code += "	if (RESTART_POSITION) {\n";
-	code += "		TRANSFORM[3].xyz = calculate_initial_position(params, alt_seed);\n";
+	code += "		TRANSFORM[3].xyz = calculate_initial_position(params, alt_seed, shape_direction);\n";
 	if (turbulence_enabled) {
 		code += "		float initial_turbulence_displacement = mix(turbulence_initial_displacement_min, turbulence_initial_displacement_max, rand_from_seed(alt_seed));\n";
 		code += "		vec3 noise_direction = get_noise_direction(TRANSFORM[3].xyz);\n";
@@ -984,7 +1079,11 @@ void ParticleProcessMaterial::_update_shader() {
 	code += "	if (RESTART_VELOCITY) {\n";
 	code += "		// We use USERDATA to accumulate our velocities. That way, we can pass both animated velocities and accumulated velocities from\n";
 	code += "		// acceleration in VELOCITY, allowing for proper interpolation of animated velocities as well. \n";
-	code += "		USERDATA1.xyz = get_random_direction_from_spread(alt_seed, spread) * dynamic_params.initial_velocity_multiplier;\n";
+	if (shape_direction_used) {
+		code += "		USERDATA1.xyz = shape_direction * dynamic_params.initial_velocity_multiplier;\n";
+	} else {
+		code += "		USERDATA1.xyz = get_random_direction_from_spread(alt_seed, spread) * dynamic_params.initial_velocity_multiplier;\n";
+	}
 	if (emission_shape == EMISSION_SHAPE_DIRECTED_POINTS) {
 		code += "		int point = min(emission_texture_point_count - 1, int(params.emission_texture_position * float(emission_texture_point_count)));\n";
 		code += "		ivec2 emission_tex_size = textureSize(emission_texture_points, 0);\n";
@@ -1741,7 +1840,7 @@ void ParticleProcessMaterial::set_particle_flag(ParticleFlags p_particle_flag, b
 	ERR_FAIL_INDEX(p_particle_flag, PARTICLE_FLAG_MAX);
 	particle_flags[p_particle_flag] = p_enable;
 	_queue_shader_change();
-	if (p_particle_flag == PARTICLE_FLAG_DISABLE_Z) {
+	if (p_particle_flag == PARTICLE_FLAG_DISABLE_Z || p_particle_flag == PARTICLE_FLAG_DIRECTION_FROM_SHAPE) {
 		notify_property_list_changed();
 	}
 }
@@ -1837,6 +1936,70 @@ void ParticleProcessMaterial::set_emission_point_count(int p_count) {
 	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_texture_point_count, p_count);
 }
 
+void ParticleProcessMaterial::set_emission_cone_angle(real_t p_angle) {
+	emission_cone_angle = p_angle;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_cone_angle, p_angle);
+#ifdef TOOLS_ENABLED
+	emit_signal("emission_shape_changed");
+#endif
+}
+
+void ParticleProcessMaterial::set_emission_cone_length(real_t p_length) {
+	emission_cone_length = p_length;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_cone_length, p_length);
+#ifdef TOOLS_ENABLED
+	emit_signal("emission_shape_changed");
+#endif
+}
+
+void ParticleProcessMaterial::set_emission_shape_radius(real_t p_radius) {
+	emission_shape_radius = p_radius;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_shape_radius, p_radius);
+#ifdef TOOLS_ENABLED
+	emit_signal("emission_shape_changed");
+#endif
+}
+
+void ParticleProcessMaterial::set_emission_shape_arc(real_t p_arc) {
+	emission_shape_arc = p_arc;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_shape_arc, p_arc);
+#ifdef TOOLS_ENABLED
+	emit_signal("emission_shape_changed");
+#endif
+}
+
+void ParticleProcessMaterial::set_emission_shape_thickness(real_t p_thickness) {
+	emission_shape_thickness = p_thickness;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_shape_thickness, p_thickness);
+#ifdef TOOLS_ENABLED
+	emit_signal("emission_shape_changed");
+#endif
+}
+
+void ParticleProcessMaterial::set_emission_randomize_direction(real_t p_amount) {
+	emission_randomize_direction = p_amount;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_randomize_direction, p_amount);
+#ifdef TOOLS_ENABLED
+	emit_signal("emission_shape_changed");
+#endif
+}
+
+void ParticleProcessMaterial::set_emission_spherize_direction(real_t p_amount) {
+	emission_spherize_direction = p_amount;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_spherize_direction, p_amount);
+#ifdef TOOLS_ENABLED
+	emit_signal("emission_shape_changed");
+#endif
+}
+
+void ParticleProcessMaterial::set_emission_randomize_position(real_t p_distance) {
+	emission_randomize_position = p_distance;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_randomize_position, p_distance);
+#ifdef TOOLS_ENABLED
+	emit_signal("emission_shape_changed");
+#endif
+}
+
 void ParticleProcessMaterial::set_emission_ring_axis(Vector3 p_axis) {
 	emission_ring_axis = p_axis;
 	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->emission_ring_axis, p_axis);
@@ -1908,6 +2071,38 @@ Ref<Texture2D> ParticleProcessMaterial::get_emission_color_texture() const {
 
 int ParticleProcessMaterial::get_emission_point_count() const {
 	return emission_point_count;
+}
+
+real_t ParticleProcessMaterial::get_emission_cone_angle() const {
+	return emission_cone_angle;
+}
+
+real_t ParticleProcessMaterial::get_emission_cone_length() const {
+	return emission_cone_length;
+}
+
+real_t ParticleProcessMaterial::get_emission_shape_radius() const {
+	return emission_shape_radius;
+}
+
+real_t ParticleProcessMaterial::get_emission_shape_arc() const {
+	return emission_shape_arc;
+}
+
+real_t ParticleProcessMaterial::get_emission_shape_thickness() const {
+	return emission_shape_thickness;
+}
+
+real_t ParticleProcessMaterial::get_emission_randomize_direction() const {
+	return emission_randomize_direction;
+}
+
+real_t ParticleProcessMaterial::get_emission_spherize_direction() const {
+	return emission_spherize_direction;
+}
+
+real_t ParticleProcessMaterial::get_emission_randomize_position() const {
+	return emission_randomize_position;
 }
 
 Vector3 ParticleProcessMaterial::get_emission_ring_axis() const {
@@ -2155,11 +2350,31 @@ RID ParticleProcessMaterial::get_shader_rid() const {
 
 void ParticleProcessMaterial::_validate_property(PropertyInfo &p_property) const {
 	if (p_property.name == "emission_sphere_radius") {
-		if (emission_shape != EMISSION_SHAPE_SPHERE && emission_shape != EMISSION_SHAPE_SPHERE_SURFACE) {
+		if (emission_shape != EMISSION_SHAPE_SPHERE && emission_shape != EMISSION_SHAPE_SPHERE_SURFACE && emission_shape != EMISSION_SHAPE_HEMISPHERE) {
 			p_property.usage = PROPERTY_USAGE_NONE;
 		}
 	} else if (p_property.name == "emission_box_extents") {
-		if (emission_shape != EMISSION_SHAPE_BOX) {
+		if (emission_shape != EMISSION_SHAPE_BOX && emission_shape != EMISSION_SHAPE_RECTANGLE) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	} else if (p_property.name == "emission_cone_angle" || p_property.name == "emission_cone_length") {
+		if (emission_shape != EMISSION_SHAPE_CONE) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	} else if (p_property.name == "emission_shape_radius") {
+		if (emission_shape != EMISSION_SHAPE_CONE && emission_shape != EMISSION_SHAPE_CIRCLE && emission_shape != EMISSION_SHAPE_EDGE) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	} else if (p_property.name == "emission_shape_arc") {
+		if (emission_shape != EMISSION_SHAPE_CONE && emission_shape != EMISSION_SHAPE_CIRCLE) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	} else if (p_property.name == "emission_shape_thickness") {
+		if (emission_shape != EMISSION_SHAPE_CONE && emission_shape != EMISSION_SHAPE_CIRCLE && emission_shape != EMISSION_SHAPE_HEMISPHERE) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	} else if (p_property.name == "emission_randomize_direction" || p_property.name == "emission_spherize_direction" || p_property.name == "emission_randomize_position") {
+		if (emission_shape < EMISSION_SHAPE_CONE && !particle_flags[PARTICLE_FLAG_DIRECTION_FROM_SHAPE]) {
 			p_property.usage = PROPERTY_USAGE_NONE;
 		}
 	} else if ((p_property.name == "emission_point_texture" || p_property.name == "emission_color_texture")) {
@@ -2217,7 +2432,7 @@ void ParticleProcessMaterial::_validate_property(PropertyInfo &p_property) const
 			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
 
 		} else if (p_property.name == "emission_box_extents") {
-			if (emission_shape != EMISSION_SHAPE_BOX) {
+			if (emission_shape != EMISSION_SHAPE_BOX && emission_shape != EMISSION_SHAPE_RECTANGLE) {
 				p_property.usage = PROPERTY_USAGE_NONE;
 			}
 		} else if (p_property.name == "emission_point_texture" || p_property.name == "emission_color_texture") {
@@ -2482,6 +2697,22 @@ void ParticleProcessMaterial::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_emission_point_count", "point_count"), &ParticleProcessMaterial::set_emission_point_count);
 	ClassDB::bind_method(D_METHOD("get_emission_point_count"), &ParticleProcessMaterial::get_emission_point_count);
 
+	ClassDB::bind_method(D_METHOD("set_emission_cone_angle", "angle"), &ParticleProcessMaterial::set_emission_cone_angle);
+	ClassDB::bind_method(D_METHOD("get_emission_cone_angle"), &ParticleProcessMaterial::get_emission_cone_angle);
+	ClassDB::bind_method(D_METHOD("set_emission_cone_length", "length"), &ParticleProcessMaterial::set_emission_cone_length);
+	ClassDB::bind_method(D_METHOD("get_emission_cone_length"), &ParticleProcessMaterial::get_emission_cone_length);
+	ClassDB::bind_method(D_METHOD("set_emission_shape_radius", "radius"), &ParticleProcessMaterial::set_emission_shape_radius);
+	ClassDB::bind_method(D_METHOD("get_emission_shape_radius"), &ParticleProcessMaterial::get_emission_shape_radius);
+	ClassDB::bind_method(D_METHOD("set_emission_shape_arc", "arc"), &ParticleProcessMaterial::set_emission_shape_arc);
+	ClassDB::bind_method(D_METHOD("get_emission_shape_arc"), &ParticleProcessMaterial::get_emission_shape_arc);
+	ClassDB::bind_method(D_METHOD("set_emission_shape_thickness", "thickness"), &ParticleProcessMaterial::set_emission_shape_thickness);
+	ClassDB::bind_method(D_METHOD("get_emission_shape_thickness"), &ParticleProcessMaterial::get_emission_shape_thickness);
+	ClassDB::bind_method(D_METHOD("set_emission_randomize_direction", "amount"), &ParticleProcessMaterial::set_emission_randomize_direction);
+	ClassDB::bind_method(D_METHOD("get_emission_randomize_direction"), &ParticleProcessMaterial::get_emission_randomize_direction);
+	ClassDB::bind_method(D_METHOD("set_emission_spherize_direction", "amount"), &ParticleProcessMaterial::set_emission_spherize_direction);
+	ClassDB::bind_method(D_METHOD("get_emission_spherize_direction"), &ParticleProcessMaterial::get_emission_spherize_direction);
+	ClassDB::bind_method(D_METHOD("set_emission_randomize_position", "distance"), &ParticleProcessMaterial::set_emission_randomize_position);
+	ClassDB::bind_method(D_METHOD("get_emission_randomize_position"), &ParticleProcessMaterial::get_emission_randomize_position);
 	ClassDB::bind_method(D_METHOD("set_emission_ring_axis", "axis"), &ParticleProcessMaterial::set_emission_ring_axis);
 	ClassDB::bind_method(D_METHOD("get_emission_ring_axis"), &ParticleProcessMaterial::get_emission_ring_axis);
 
@@ -2580,17 +2811,26 @@ void ParticleProcessMaterial::_bind_methods() {
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_damping_as_friction"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_DAMPING_AS_FRICTION);
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_inherit_emitter_scale"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_INHERIT_EMITTER_SCALE);
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_preserve_color"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_PRESERVE_COLOR);
+	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_direction_from_shape"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_DIRECTION_FROM_SHAPE);
 	ADD_GROUP("Spawn", "");
 	ADD_SUBGROUP("Position", "");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "emission_shape_offset"), "set_emission_shape_offset", "get_emission_shape_offset");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "emission_shape_scale"), "set_emission_shape_scale", "get_emission_shape_scale");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "emission_shape", PROPERTY_HINT_ENUM, "Point,Sphere,Sphere Surface,Box,Points,Directed Points,Ring"), "set_emission_shape", "get_emission_shape");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "emission_shape", PROPERTY_HINT_ENUM, "Point,Sphere,Sphere Surface,Box,Points,Directed Points,Ring,Cone,Hemisphere,Circle,Edge,Rectangle"), "set_emission_shape", "get_emission_shape");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_sphere_radius", PROPERTY_HINT_RANGE, "0.01,128,0.01,or_greater"), "set_emission_sphere_radius", "get_emission_sphere_radius");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "emission_box_extents"), "set_emission_box_extents", "get_emission_box_extents");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "emission_point_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_emission_point_texture", "get_emission_point_texture");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "emission_normal_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_emission_normal_texture", "get_emission_normal_texture");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "emission_color_texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_emission_color_texture", "get_emission_color_texture");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "emission_point_count", PROPERTY_HINT_RANGE, "0,1000000,1"), "set_emission_point_count", "get_emission_point_count");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_cone_angle", PROPERTY_HINT_RANGE, "0,89,0.01,degrees"), "set_emission_cone_angle", "get_emission_cone_angle");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_cone_length", PROPERTY_HINT_RANGE, "0,1000,0.01,or_greater"), "set_emission_cone_length", "get_emission_cone_length");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_shape_radius", PROPERTY_HINT_RANGE, "0,1000,0.01,or_greater"), "set_emission_shape_radius", "get_emission_shape_radius");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_shape_arc", PROPERTY_HINT_RANGE, "0,360,0.01,degrees"), "set_emission_shape_arc", "get_emission_shape_arc");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_shape_thickness", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_emission_shape_thickness", "get_emission_shape_thickness");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_randomize_direction", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_emission_randomize_direction", "get_emission_randomize_direction");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_spherize_direction", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_emission_spherize_direction", "get_emission_spherize_direction");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_randomize_position", PROPERTY_HINT_RANGE, "0,1000,0.001,or_greater"), "set_emission_randomize_position", "get_emission_randomize_position");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "emission_ring_axis"), "set_emission_ring_axis", "get_emission_ring_axis");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_ring_height", PROPERTY_HINT_RANGE, "0,1000,0.01,or_greater"), "set_emission_ring_height", "get_emission_ring_height");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "emission_ring_radius", PROPERTY_HINT_RANGE, "0,1000,0.01,or_greater"), "set_emission_ring_radius", "get_emission_ring_radius");
@@ -2724,6 +2964,7 @@ void ParticleProcessMaterial::_bind_methods() {
 	BIND_ENUM_CONSTANT(PARTICLE_FLAG_DAMPING_AS_FRICTION);
 	BIND_ENUM_CONSTANT(PARTICLE_FLAG_INHERIT_EMITTER_SCALE);
 	BIND_ENUM_CONSTANT(PARTICLE_FLAG_PRESERVE_COLOR);
+	BIND_ENUM_CONSTANT(PARTICLE_FLAG_DIRECTION_FROM_SHAPE);
 	BIND_ENUM_CONSTANT(PARTICLE_FLAG_MAX);
 
 	BIND_ENUM_CONSTANT(EMISSION_SHAPE_POINT);
@@ -2733,6 +2974,11 @@ void ParticleProcessMaterial::_bind_methods() {
 	BIND_ENUM_CONSTANT(EMISSION_SHAPE_POINTS);
 	BIND_ENUM_CONSTANT(EMISSION_SHAPE_DIRECTED_POINTS);
 	BIND_ENUM_CONSTANT(EMISSION_SHAPE_RING);
+	BIND_ENUM_CONSTANT(EMISSION_SHAPE_CONE);
+	BIND_ENUM_CONSTANT(EMISSION_SHAPE_HEMISPHERE);
+	BIND_ENUM_CONSTANT(EMISSION_SHAPE_CIRCLE);
+	BIND_ENUM_CONSTANT(EMISSION_SHAPE_EDGE);
+	BIND_ENUM_CONSTANT(EMISSION_SHAPE_RECTANGLE);
 	BIND_ENUM_CONSTANT(EMISSION_SHAPE_MAX);
 
 	BIND_ENUM_CONSTANT(PARAM_TURB_VEL_INFLUENCE);
@@ -2803,6 +3049,14 @@ ParticleProcessMaterial::ParticleProcessMaterial() :
 	set_emission_ring_cone_angle(90);
 	set_emission_shape_offset(Vector3(0.0, 0.0, 0.0));
 	set_emission_shape_scale(Vector3(1.0, 1.0, 1.0));
+	set_emission_cone_angle(25.0);
+	set_emission_cone_length(5.0);
+	set_emission_shape_radius(1.0);
+	set_emission_shape_arc(360.0);
+	set_emission_shape_thickness(1.0);
+	set_emission_randomize_direction(0.0);
+	set_emission_spherize_direction(0.0);
+	set_emission_randomize_position(0.0);
 
 	set_turbulence_enabled(false);
 	set_turbulence_noise_speed(Vector3(0.0, 0.0, 0.0));

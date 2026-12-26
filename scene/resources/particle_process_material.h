@@ -77,6 +77,7 @@ public:
 		PARTICLE_FLAG_DAMPING_AS_FRICTION,
 		PARTICLE_FLAG_INHERIT_EMITTER_SCALE,
 		PARTICLE_FLAG_PRESERVE_COLOR,
+		PARTICLE_FLAG_DIRECTION_FROM_SHAPE,
 		PARTICLE_FLAG_MAX
 	};
 
@@ -89,6 +90,11 @@ public:
 		EMISSION_SHAPE_POINTS,
 		EMISSION_SHAPE_DIRECTED_POINTS,
 		EMISSION_SHAPE_RING,
+		EMISSION_SHAPE_CONE,
+		EMISSION_SHAPE_HEMISPHERE,
+		EMISSION_SHAPE_CIRCLE,
+		EMISSION_SHAPE_EDGE,
+		EMISSION_SHAPE_RECTANGLE,
 		EMISSION_SHAPE_MAX
 	};
 
@@ -117,7 +123,7 @@ private:
 		uint64_t texture_mask : PARAM_MAX;
 		uint64_t texture_color : 1;
 		uint64_t particle_flags : PARTICLE_FLAG_MAX;
-		uint64_t emission_shape : 3;
+		uint64_t emission_shape : 4;
 		uint64_t invalid_key : 1;
 		uint64_t has_emission_color : 1;
 		uint64_t sub_emitter : 3;
@@ -285,6 +291,14 @@ private:
 		StringName emission_ring_cone_angle;
 		StringName emission_shape_offset;
 		StringName emission_shape_scale;
+		StringName emission_cone_angle;
+		StringName emission_cone_length;
+		StringName emission_shape_radius;
+		StringName emission_shape_arc;
+		StringName emission_shape_thickness;
+		StringName emission_randomize_direction;
+		StringName emission_spherize_direction;
+		StringName emission_randomize_position;
 
 		StringName turbulence_enabled;
 		StringName turbulence_noise_strength;
@@ -354,6 +368,14 @@ private:
 	int emission_point_count = 1;
 	Vector3 emission_shape_offset;
 	Vector3 emission_shape_scale;
+	real_t emission_cone_angle = 25.0f;
+	real_t emission_cone_length = 5.0f;
+	real_t emission_shape_radius = 1.0f;
+	real_t emission_shape_arc = 360.0f;
+	real_t emission_shape_thickness = 1.0f;
+	real_t emission_randomize_direction = 0.0f;
+	real_t emission_spherize_direction = 0.0f;
+	real_t emission_randomize_position = 0.0f;
 
 	bool turbulence_enabled;
 	Vector3 turbulence_noise_speed;
@@ -473,6 +495,14 @@ public:
 	void set_emission_ring_inner_radius(real_t p_radius);
 	void set_emission_ring_cone_angle(real_t p_angle);
 	void set_emission_point_count(int p_count);
+	void set_emission_cone_angle(real_t p_angle);
+	void set_emission_cone_length(real_t p_length);
+	void set_emission_shape_radius(real_t p_radius);
+	void set_emission_shape_arc(real_t p_arc);
+	void set_emission_shape_thickness(real_t p_thickness);
+	void set_emission_randomize_direction(real_t p_amount);
+	void set_emission_spherize_direction(real_t p_amount);
+	void set_emission_randomize_position(real_t p_distance);
 
 	EmissionShape get_emission_shape() const;
 	real_t get_emission_sphere_radius() const;
@@ -486,6 +516,14 @@ public:
 	real_t get_emission_ring_inner_radius() const;
 	real_t get_emission_ring_cone_angle() const;
 	int get_emission_point_count() const;
+	real_t get_emission_cone_angle() const;
+	real_t get_emission_cone_length() const;
+	real_t get_emission_shape_radius() const;
+	real_t get_emission_shape_arc() const;
+	real_t get_emission_shape_thickness() const;
+	real_t get_emission_randomize_direction() const;
+	real_t get_emission_spherize_direction() const;
+	real_t get_emission_randomize_position() const;
 
 	void set_turbulence_enabled(bool p_turbulence_enabled);
 	void set_turbulence_noise_strength(float p_turbulence_noise_strength);

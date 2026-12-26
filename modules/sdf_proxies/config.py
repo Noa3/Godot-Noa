@@ -8,6 +8,12 @@ def can_disable_if_unused():
     return True
 
 
+def must_keep(env):
+    # The automatic proxies of BBLight (project setting bblight/dynamic_objects) need this module without any class being used.
+    # A build profile keeps the "bblight" option only when the project turns BBLight on, so the exported game lights the same.
+    return bool(env["bblight"])
+
+
 def configure(env):
     pass
 

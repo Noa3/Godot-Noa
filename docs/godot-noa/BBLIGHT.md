@@ -227,9 +227,22 @@ skaliert mitgeführt, jeden Frame). Code: `modules/sdf_proxies/sdf_auto_proxies.
   (der gilt dann statt des automatischen).
 - Test: `--dyn=1 --auto=1` (Kasten ohne Proxy-Knoten, GI-Modus Dynamisch): Innenhelligkeit 0,0227, Bild für Bild gleich
   wie mit Hand-Proxy. `--auto=2` (Meta gesetzt): 0,0494 wie ohne Objekt.
-- Grenzen: nur Kästen (ein Mesh in L-Form verdeckt zu viel); Gewicht bei vielen dynamischen Meshes: eine Prüfung je Mesh und Frame;
-  in Slim-Builds fällt das Modul weg, wenn das Projekt `SDFShadowProxy3D` nicht benutzt (offen: Erkennung über die Einstellung).
+- Grenzen: Kästen blockieren bei Figuren oder L-förmigen Objekten zu viel (Figuren: siehe unten).
   Der Weg zu echten Mesh-Distanzfeldern (3b-2) bleibt: Feld je Mesh beim Import (32³), Atlas, Stempeln per Texturzugriff statt Formel.
+
+## Stufe 3b-1b: Nachbesserungen an den automatischen Proxies
+
+- **Kapseln für Figuren.** Hat das Mesh ein `Skeleton3D` (Skelettpfad, sonst der Elternknoten), bekommt es statt des Kastens bis zu
+  8 Kapseln entlang der langen Knochen (länger als 12 % der Mesh-Höhe, längste zuerst), Radius 6 % der Höhe. Das sind Faustwerte
+  und müssen an echten Figuren nachgestellt werden. Test: Figur 0,8 x 1,8 x 0,3 m in der Tür, Innenhelligkeit ohne Objekt 0,0494,
+  als Kasten 0,0241, mit Skelett-Kapseln **0,0363** (blockiert weniger, wie gewollt). Ohne brauchbare Knochen: Kasten.
+- **Aufwand.** Jedes Mesh wird nur alle 30 Frames voll geprüft (verteilt, Sichtbarkeit, GI-Modus, Kinder, Abstand zur Kamera,
+  jenseits von 500 m kein Proxy). Jeden Frame werden nur Meshes mit Proxy nachgeführt. Je Mesh und Frame bleibt ein Vergleich in
+  einer Liste.
+- **Slim-Build.** Ein Build mit Profil behält das Modul `sdf_proxies`, solange die Option `bblight` im Profil an ist (das ist sie,
+  wenn das Projekt `bblight/enabled` einschaltet), auch wenn `SDFShadowProxy3D` nirgends vorkommt. Technik: `must_keep(env)` in
+  der `config.py` des Moduls, ausgewertet in der SConstruct. Wer `bblight/enabled` erst zur Laufzeit per Skript setzt, wird wie bei
+  BBLight selbst nicht erkannt.
 
 ## Test (Stand 2026-12-26)
 

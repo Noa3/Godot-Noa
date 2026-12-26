@@ -1209,7 +1209,13 @@ for name, path in modules_detected.items():
         # Godot-Noa: a module can opt in with `can_disable_if_unused()`. It is then left out of a build that uses a feature
         # build profile when the project does not use any of its classes. Anything that cannot be scanned keeps the module in:
         # the profile lists modules to keep, and a project with C# code (not scanned) keeps all of them.
-        if env["build_profile"] != "" and hasattr(config, "can_disable_if_unused") and config.can_disable_if_unused():
+        # A module can also define `must_keep(env)` to stay in because of a feature that the profile kept (not only its classes).
+        if (
+            env["build_profile"] != ""
+            and hasattr(config, "can_disable_if_unused")
+            and config.can_disable_if_unused()
+            and not (hasattr(config, "must_keep") and config.must_keep(env))
+        ):
             module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
             module_unused = False
             if module_classes and name not in env.profile_keep_modules:

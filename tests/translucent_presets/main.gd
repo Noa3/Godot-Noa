@@ -52,6 +52,8 @@ func _ready() -> void:
 	var line := ""
 	if arg("scene", "slab") == "gallery":
 		line = await _gallery()
+	elif arg("scene", "slab") == "distance":
+		line = await _distance()
 	else:
 		line = await _slab()
 	print(line)
@@ -86,6 +88,40 @@ func _slab() -> String:
 			b += pb.r + pb.g + pb.b
 	var dist: float = float(mat.get_shader_parameter("light_distance_cm"))
 	return "TRANS preset=%s light_distance_cm=%s thick_cm=%s with=%.4f without=%.4f through_sum=%.4f formula=%.4f" % [preset_name, dist, arg("thick_cm", 1.0), a / 1600.0, b / 1600.0, (a - b) / 1600.0, exp(-pow(float(arg("thick_cm", 1.0)) / dist, 2.0))]
+
+# A leaf card (one double-sided quad, its size grows with the distance so it fills the same part of the picture) at --dist meters,
+# default shadow cascades. --mode=backlight (the leaf preset) or --mode=transmittance (shadow-map thickness, the old leaf preset).
+# Prints the light through the leaf: with minus without the effect.
+func _distance() -> String:
+	var dist := float(arg("dist", 5.0))
+	var mode: String = arg("mode", "backlight")
+	var q := QuadMesh.new()
+	q.size = Vector2(dist * 0.8, dist * 0.8)
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.position = Vector3(0, 0, -dist)
+	var mat := _make_material("leaf")
+	if mode == "transmittance":
+		mat.set_shader_parameter("sss_strength", 0.8)
+		mat.set_shader_parameter("backlight_strength", 0.0)
+	mi.material_override = mat
+	add_child(mi)
+	var with_t := await _render()
+	mat.set_shader_parameter("sss_strength", 0.0)
+	mat.set_shader_parameter("backlight_strength", 0.0)
+	var without := await _render()
+	var c := cam.unproject_position(Vector3(0, 0, -dist))
+	var a := 0.0
+	var b := 0.0
+	for y in range(-20, 20):
+		for x in range(-20, 20):
+			var pa := with_t.get_pixel(int(c.x) + x, int(c.y) + y).srgb_to_linear()
+			var pb := without.get_pixel(int(c.x) + x, int(c.y) + y).srgb_to_linear()
+			a += pa.r + pa.g + pa.b
+			b += pb.r + pb.g + pb.b
+	if arg("out", "") != "":
+		with_t.save_png(arg("out", ""))
+	return "TRANS distance mode=%s dist=%s through_sum=%.4f" % [mode, dist, (a - b) / 1600.0]
 
 func _gallery() -> String:
 	cam.position = Vector3(0, 0, -0.5)

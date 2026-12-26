@@ -1,6 +1,6 @@
 extends SceneTree
 ## Picture of the Studio on its Motions (or Physics / Expressions) tab with a small motion made by script:
-##   xvfb-run godot --rendering-driver opengl3 --rendering-method gl_compatibility --resolution 1280x720 --path . -s tests/shot_panels.gd -- x.png [motions|physics|expressions|notes]
+##   xvfb-run godot --rendering-driver opengl3 --rendering-method gl_compatibility --resolution 1280x720 --path . -s tests/shot_panels.gd -- x.png [motions|physics|expressions|notes|helper]
 
 func _initialize() -> void:
 	var out := "/tmp/panels.png"
@@ -26,7 +26,7 @@ func _initialize() -> void:
 	for i in 3:
 		await process_frame
 	studio.view.frame_figure()
-	var panel: Control = {"motions": studio.motion_panel, "physics": studio.physics_panel, "expressions": studio.expression_panel, "notes": studio.notes_panel}[tab]
+	var panel: Control = {"motions": studio.motion_panel, "physics": studio.physics_panel, "expressions": studio.expression_panel, "notes": studio.notes_panel, "helper": studio.helper_panel}[tab]
 	studio._tabs.current_tab = panel.get_parent().get_index()
 	if tab == "motions":
 		studio.motion_panel._select_by_meta(studio.motion_panel._list_motions, "wave")
@@ -54,6 +54,33 @@ func _initialize() -> void:
 		studio.notes_panel._select_by_meta(studio.notes_panel._list_notes, id)
 		studio.notes_panel.refresh()
 		studio.notes_panel._show_selected_fields()
+	elif tab == "helper":
+		PuppeteerAiSettings.use_override = true
+		PuppeteerAiSettings.set_enabled(true)
+		PuppeteerAiSettings.confirm_first_send()
+		var root_dir := "user://helper_shot"
+		studio.helper_panel.root = root_dir
+		studio.helper_panel._timer.stop()
+		studio.helper_panel.enable()
+		doc.add_note("The mouth looks too big when the head is tilted.", Vector2.ZERO, "mouth_open", {})
+		studio.helper_panel._kind.select(1)
+		studio.helper_panel._title.text = "Smaller mouth"
+		studio.helper_panel._description.text = "Make the mouth smaller and add a shy expression."
+		studio.helper_panel.write_commission()
+		var cdir: String = studio.helper_panel._commission_dir()
+		var made := PuppeteerDocument.load_file("res://addons/puppeteer/demo/pomi.puppet")
+		made.add_expression("shy", 0.4)
+		made.set_expression_entry("shy", "cheek_blush", "add", 0.7)
+		made.add_motion("nod", 1.0, true)
+		DirAccess.make_dir_recursive_absolute(cdir + "/takes/take-1")
+		made.save(cdir + "/takes/take-1/figure.puppet")
+		var rep := FileAccess.open(cdir + "/takes/take-1/report.md", FileAccess.WRITE)
+		rep.store_string("Made the mouth inside smaller, added the expression shy and a nod motion.")
+		rep.close()
+		FileAccess.open(cdir + "/takes/take-1/READY", FileAccess.WRITE).close()
+		studio.helper_panel._show_takes()
+		studio.helper_panel._takes.select(0)
+		studio.helper_panel._show_detail()
 	else:
 		studio.expression_panel._list_expr.select(0)
 		studio.expression_panel._show_selected()

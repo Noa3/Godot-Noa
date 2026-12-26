@@ -191,6 +191,29 @@ request ("revision-N.md" in the design), and it works as well for a human artist
 undo and merging, saving and loading keep the notes, the game's figure data has none, and the Studio tab with a mouse click on the view
 (pin, text, pose comes back, click on a pin makes no new note, done, brief file, remove and undo). Picture: `tests/shot_panels.gd -- x.png notes`.
 
+## AI helper, stage 1 (optional)
+
+An optional tool of the Studio, **off until the person turns it on** (Helper tab > Set up..., consent stored in the Editor Settings of the
+computer, `puppeteer/ai_helper/*`, never in the project; `editor/ai_settings.gd`). The design is a folder hand-over: GodotN never starts an
+agent, never contacts a service, never asks for or stores a key, and contains no model name or provider. Nothing of it is in an exported
+game (editor scripts are left out by the export filter).
+
+- `editor/commission.gd`: **Write commission** creates `res://.puppeteer/commissions/<name>/` with `BRIEF.md` (English; the person's
+  description is copied word for word inside a longer code fence; rules: work only inside this folder, no `res://` or paths, take layout,
+  write `READY` last), `FORMAT.md`, `validate.gd` (run by the agent with `godot --headless -s validate.gd -- takes/take-N`), `input/figure.puppet`
+  (a plain copy without `source` links and notes) and for "revise" kind `input/notes.md` (`PuppeteerNotes.brief`). The commissions folder gets
+  its own `.gitignore` (`*`) and `.gdignore`.
+- `editor/take_check.gd`: strict check of a result before anything reads it: flat folder, plain file names, only `figure.puppet`,
+  `report.md`, `READY`/`REJECTED` and pictures, no links, size limits (picture sizes read from the header without decoding, JSON depth,
+  node/parameter/binding counts, string lengths), forbidden keys and path-like strings, backend `puppeteer`, then `PuppeteerFigureData.validate`.
+- `PuppeteerDocument.accept_take(dir)`: checks again, replaces the figure (keeping `source` links and notes), one undo step.
+- Helper tab (`editor/helper_panel.gd`): set-up dialog, first-send warning, commissions list, Open folder, Copy instruction, takes
+  (polled once a second), what a take changes, its report, Accept / Reject.
+
+`tests/run_helper.gd` (93 checks) covers the checks above, a real second Godot process running the commission's `validate.gd`, accept and
+undo, and the tab. Picture: `tests/shot_panels.gd -- x.png helper`. Not done: the revision loop with numbered briefs (`revision-N.md`), a
+take preview window, a picture of the frame in the brief, an optional MCP route. Not verified with a real agent.
+
 ## Live2D Cubism backend (stage 3)
 
 Live2D models are **played, not converted**: the binary `.moc3` is not publicly specified and Live2D's licence forbids reverse
@@ -241,4 +264,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, `.inp` import, the AI helper (design approved, not started), a picture of the frame in the notes brief.
+Inverted masks, `.inp` import, the AI helper's second stage (revision loop, take preview), a picture of the frame in the notes brief.

@@ -37,7 +37,7 @@ func test_panels() -> void:
 	var tabs: Array[String] = []
 	for c in studio._tabs.get_children():
 		tabs.append(c.name)
-	check(tabs == ["Parameters", "Key shapes", "Physics", "Expressions", "Motions", "Notes"], "the tabs: %s" % str(tabs))
+	check(tabs == ["Parameters", "Key shapes", "Physics", "Expressions", "Motions", "Notes", "Helper"], "the tabs: %s" % str(tabs))
 
 	# Physics
 	var pp := studio.physics_panel

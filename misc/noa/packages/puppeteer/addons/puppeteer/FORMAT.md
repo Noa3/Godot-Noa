@@ -87,6 +87,13 @@ slider ids so blinking, breathing, looking at the mouse and lip sync work withou
 `{"id", "text", "point": [x, y], "node", "pose": {slider id: value}, "done", "motion": {"id", "time"}?}`: remarks pinned in the Studio
 (see `editor/notes.gd`). Not part of the figure: the import for games leaves them out, nothing reads them at run time.
 
+## Results of the AI helper (takes)
+
+A folder `takes/take-N/` of a commission holds `figure.puppet` (this format, backend `puppeteer`), optional pictures (png, jpg, webp)
+named by its `textures`, an optional `report.md` and an empty `READY` file written last. Nothing else is allowed. Keys such as `script`,
+`resource`, `path`, `url`, `source` and text with `res://`, `user://`, a URL, `../` or an absolute path are refused (see
+`editor/take_check.gd`).
+
 ## Saving as `.iki`
 
 The Studio can save a copy as an `.iki` model (see `editor/iki_export.gd`). Iki cannot carry `hit_areas`, `draw_order` key shapes, blend

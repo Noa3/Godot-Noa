@@ -23,6 +23,7 @@ var physics_panel: PuppeteerPhysicsPanel
 var expression_panel: PuppeteerExpressionPanel
 var motion_panel: PuppeteerMotionPanel
 var notes_panel: PuppeteerNotesPanel
+var helper_panel: PuppeteerHelperPanel
 
 var _tree: Tree
 var _params_box: VBoxContainer
@@ -152,6 +153,8 @@ func _init() -> void:
 	expression_panel = PuppeteerExpressionPanel.new()
 	motion_panel = PuppeteerMotionPanel.new()
 	notes_panel = PuppeteerNotesPanel.new()
+	helper_panel = PuppeteerHelperPanel.new()
+	helper_panel.notes_text = _open_notes_text
 	notes_panel.current_motion = _paused_motion
 	view.pin_placed.connect(notes_panel.on_pin_placed)
 	view.pin_clicked.connect(notes_panel.on_pin_clicked)
@@ -186,8 +189,18 @@ func _paused_motion() -> Dictionary:
 	return {"id": id, "time": motion_panel._timeline.time}
 
 
+## The open notes as text for a revision commission ("" if there are none).
+func _open_notes_text() -> String:
+	if document == null:
+		return ""
+	for n: Dictionary in document.document.get("notes", []):
+		if not bool(n.get("done", false)):
+			return PuppeteerNotes.brief(document.document, document.path.get_file().get_basename())
+	return ""
+
+
 func _timed_panels() -> Array[PuppeteerTimedPanel]:
-	return [physics_panel, expression_panel, motion_panel, notes_panel]
+	return [physics_panel, expression_panel, motion_panel, notes_panel, helper_panel]
 
 
 func _button(text: String, tip: String, callback: Callable) -> Button:

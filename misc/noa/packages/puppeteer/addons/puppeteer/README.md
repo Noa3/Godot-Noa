@@ -81,6 +81,17 @@ The **Notes** tab: pose the sliders so the problem shows, press "Pin a note", cl
 remembers the place, the layer under it and the pose; click a pin to see that pose again. "Write brief..." writes the open notes as a text
 for whoever redraws or re-rigs the figure. Notes are saved with the figure and are not part of an exported game.
 
+## The AI helper (optional, off until you turn it on)
+
+The **Helper** tab is for people who want an AI agent to do rigging work, for example "give her a blink and let the hair sway". It is
+off until you press "Set up..." and agree. It works with a folder: **Write commission** puts a task description (`BRIEF.md`), the format
+description and a copy of your figure into `.puppeteer/commissions/<name>/` in your project (the folder ignores itself for Git and for the
+editor). You give that folder to an AI agent of your own choice and ask it to read `BRIEF.md`; it writes its result into
+`takes/take-N/`. The tab lists the results, checks each one strictly (plain file names, no scripts, no paths or links, size limits, then
+the normal figure check), shows what it would change, and only **Accept** puts it into your figure, as one Undo step. Reject keeps your
+figure as it is. "Revise from the open notes" hands over your pinned notes. GodotN and Puppeteer never start an agent, never contact a
+service, never ask for or keep a key, and contain no model or provider; nothing of this is in an exported game.
+
 ## Save a copy as `.iki`
 
 **Save as .iki...** in the Studio writes a copy of the open figure in the Iki format, for tools that read it. Your figure and its

@@ -751,9 +751,9 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 		sample_count = MAX(1, env_storage->environment_get_pathtracing_samples_per_pixel(p_environment));
 		max_bounces = MAX(0, env_storage->environment_get_pathtracing_max_bounces(p_environment));
 		if (RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED) {
-			// Fast ray tracing mode: one sample and at most one bounce.
+			// Fast ray tracing mode: one sample and few bounces (rendering/raytracing/preview/max_bounces, 1 by default).
 			sample_count = 1;
-			max_bounces = MIN(max_bounces, 1);
+			max_bounces = MIN(max_bounces, CLAMP((int)GLOBAL_GET_CACHED(int, "rendering/raytracing/preview/max_bounces"), 0, 4));
 		}
 		// Both denoisers read the guide buffers that this flag makes the trace write.
 		const RSE::PathtracingDenoiser denoiser = get_effective_denoiser(p_environment);

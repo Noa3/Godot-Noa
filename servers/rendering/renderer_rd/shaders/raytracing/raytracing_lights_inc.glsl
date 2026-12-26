@@ -419,6 +419,19 @@ bool lights_select(vec3 hit_pos, uint first, uint count, uint instance_layers, i
 	return true;
 }
 
+// A surface with backlight, subsurface or transmittance lets light through a thin object. For a light behind the surface
+// the shadow ray would hit the object's own back face at once, so it starts RT_TRANSLUCENT_THICKNESS inside: parts thinner
+// than that (leaves, ears, wax, a 2 cm plate) pass the light, thicker ones keep blocking it.
+const float RT_TRANSLUCENT_THICKNESS = 0.05;
+
+void lights_translucent_shadow_start(inout vec3 p_origin, vec3 p_dir, inout float p_max_dist, vec3 N, MaterialProperties material) {
+	if (dot(N, p_dir) < 0.0 && any(greaterThan(material.backlight, vec3(0.0)))) {
+		float d = min(RT_TRANSLUCENT_THICKNESS, p_max_dist);
+		p_origin += p_dir * d;
+		p_max_dist -= d;
+	}
+}
+
 // Unweighted contribution of one omni or spot light, one shadow ray.
 vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V, MaterialProperties material,
 		inout uint rng_state, bool is_indirect_bounce, uint p_receiver_shadow_mask) {
@@ -467,7 +480,9 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 		return vec3(0.0);
 	}
 
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, hit_pos, L, shadow_dist, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_origin = hit_pos;
+	lights_translucent_shadow_start(shadow_origin, L, shadow_dist, N, material);
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_dist, p_receiver_shadow_mask, rng_state);
 
 	// Evaluate BRDF (diffuse incl. backlight, specular separately for specular_amount control).
 	vec3 brdf_diffuse, brdf_specular;
@@ -498,7 +513,10 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 		return vec3(0.0);
 	}
 
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, hit_pos, L, ls.max_distance, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_origin = hit_pos;
+	float shadow_max = ls.max_distance;
+	lights_translucent_shadow_start(shadow_origin, L, shadow_max, N, material);
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_max, p_receiver_shadow_mask, rng_state);
 
 	vec3 brdf_diffuse, brdf_specular;
 	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);

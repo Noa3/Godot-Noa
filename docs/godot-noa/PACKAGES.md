@@ -39,3 +39,40 @@ Regeln:
 - Standardkatalog: `https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/catalog/` (im Dialog änderbar).
 
 Test ohne Netz: `godot --headless --editor --path tools/godot-noa/tests/extension_catalog` gibt `RESULT: PASS` aus.
+
+## Werkzeuge im Katalog (`"kind": "tool"`)
+
+Ein Eintrag mit `"kind": "tool"` ist ein Programm, das der **Editor** benutzt (zum Beispiel der Compiler `zig`, mit dem der
+Export `@native`-Funktionen in Maschinencode übersetzt, siehe `NATIVE_FUNCTIONS.md`), kein Teil des Projekts. Einträge ohne
+`kind` (alle bisherigen, zum Beispiel `steam.json`) funktionieren unverändert.
+
+```json
+{
+  "id": "zig",
+  "kind": "tool",
+  "name": "zig (C compiler for @native)",
+  "version": "0.17.1",
+  "downloads": {
+    "linuxbsd.x86_64": { "url": "https://...", "sha256": "<64 Hex>", "strip": "ziglang/", "executables": ["zig"] },
+    "windows.x86_64":  { "url": "https://...", "sha256": "<64 Hex>", "strip": "ziglang/", "executables": ["zig.exe"] }
+  },
+  "requires_user_consent": { "title": "...", "text": "..." }
+}
+```
+
+- Statt `install_to`, `download_url` und `sha256` gibt es `downloads`: je Rechnertyp (`<System>.<Prozessor>`, zum Beispiel
+  `linuxbsd.x86_64`, `windows.x86_64`, `macos.arm64`) eine Datei. Der Editor nimmt die Datei, die zu seinem eigenen Rechner passt.
+  Fehlt sie, sagt der Dialog das und lädt nichts.
+- Je Datei: `url` (nur https), `sha256` (Pflicht, ohne gültigen Hash wird nichts installiert), `strip` (Ordner im Zip, dessen Inhalt
+  entpackt wird, alles andere im Zip wird ignoriert) und `executables` (Dateien darin, die das Ausführen-Recht bekommen).
+- Es werden nur Zip-Dateien unterstützt, mit denselben Prüfungen wie bei Erweiterungen (keine `..`-Pfade, keine Symlinks, Größengrenze).
+- Installiert wird **einmal für den Editor** nach `<Editor-Datenordner>/tools/<id>/<version>/` (unter Linux
+  `~/.local/share/godot/tools/...`), gilt für alle Projekte, steht nie im Projekt und wird nie mit dem Spiel exportiert. Eine
+  Datei `.installed.json` im Ordner zeigt, dass die Installation fertig ist; unfertige Ordner zählen nicht.
+- Geladen wird erst nach dem Klick auf "Install" (mit dem Text aus `requires_user_consent`, falls der Eintrag einen hat). Nichts
+  lädt von selbst, auch nicht beim Export.
+- Entfernen im selben Dialog löscht den Ordner des Werkzeugs.
+
+Der Eintrag `zig.json` nennt die offiziellen `ziglang`-Dateien (Wheels, das sind Zip-Dateien) des zig-Projekts auf PyPI,
+Version 0.17.1, mit den Hashes, die PyPI dafür angibt. Die Hashes der Dateien für Linux und Windows x86_64 wurden nach dem
+Herunterladen nachgerechnet. Größe: etwa 100 MB Download, etwa 360 MB entpackt.

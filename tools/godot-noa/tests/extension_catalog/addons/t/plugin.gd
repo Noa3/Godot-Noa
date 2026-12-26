@@ -126,5 +126,83 @@ func _enter_tree():
 	print("remove hostile: ", r)
 	ok = ok and r.error != 0 and FileAccess.file_exists("res://project.godot")
 
+	# Tools (kind "tool"): installed once for the editor, entries without kind keep working.
+	var tools_dir := base.path_join("tools")
+	var host := ExtensionCatalog.get_host_key()
+	var tool_zip := base.path_join("tool.zip")
+	_zip(tool_zip, {"ziglang/": "", "ziglang/zig": "#!/bin/sh\necho 0.1\n", "ziglang/zig.exe": "MZ", "ziglang/lib/a.txt": "A", "ziglang-0.1.dist-info/META": "x"})
+	var tool_json := {"id": "zig", "kind": "tool", "name": "zig", "version": "0.1", "downloads": {
+		host: {"url": "https://example.com/zig.zip", "sha256": FileAccess.get_sha256(tool_zip), "strip": "ziglang/", "executables": ["zig"]},
+		"other.arm64": {"url": "https://example.com/z2.zip", "sha256": "b".repeat(64)}}}
+	var extensions_before := ExtensionCatalog.list_extensions().size()
+	var tr = ExtensionCatalog.parse_entry(JSON.stringify(tool_json))
+	print("tool entry: ", tr.error)
+	ok = ok and tr.error == 0 and tr.entry.kind == "tool" and tr.entry.downloads.has(host)
+	var te = tr.entry
+	r = ExtensionCatalog.install_tool_archive(te, tool_zip, false, host, tools_dir)
+	print("tool install: ", r)
+	ok = ok and r.error == 0 and FileAccess.file_exists(tools_dir.path_join("zig/0.1/zig")) and FileAccess.file_exists(tools_dir.path_join("zig/0.1/lib/a.txt"))
+	ok = ok and not DirAccess.dir_exists_absolute(tools_dir.path_join("zig/0.1/ziglang")) and not FileAccess.file_exists(tools_dir.path_join("zig/0.1/META"))
+	if OS.get_name() != "Windows":
+		ok = ok and (FileAccess.get_unix_permissions(tools_dir.path_join("zig/0.1/zig")) & FileAccess.UNIX_EXECUTE_OWNER) != 0
+	var listed := ExtensionCatalog.list_tools(tools_dir)
+	print("tools: ", listed)
+	ok = ok and listed.size() == 1 and listed[0].id == "zig" and listed[0].version == "0.1"
+	ok = ok and ExtensionCatalog.list_extensions().size() == extensions_before # nothing is written into the project
+	# Hash, host, consent and layout problems install nothing.
+	var tbad = te.duplicate(true)
+	tbad.downloads[host]["sha256"] = "0".repeat(64)
+	r = ExtensionCatalog.install_tool_archive(tbad, tool_zip, true, host, tools_dir.path_join("x"))
+	print("tool bad hash: ", r.error)
+	ok = ok and r.error == ERR_FILE_CORRUPT and not DirAccess.dir_exists_absolute(tools_dir.path_join("x"))
+	r = ExtensionCatalog.install_tool_archive(te, tool_zip, true, "other.x86_32", tools_dir.path_join("x"))
+	print("tool no download for host: ", r.error)
+	ok = ok and r.error == ERR_UNAVAILABLE
+	var tconsent = te.duplicate(true)
+	tconsent["requires_user_consent"] = {"title": "t", "text": "x"}
+	r = ExtensionCatalog.install_tool_archive(tconsent, tool_zip, false, host, tools_dir.path_join("x"))
+	ok = ok and r.error == ERR_UNAUTHORIZED
+	var tmissing = te.duplicate(true)
+	tmissing.downloads[host]["executables"] = ["nothere"]
+	r = ExtensionCatalog.install_tool_archive(tmissing, tool_zip, true, host, tools_dir.path_join("y"))
+	print("tool missing program: ", r.error)
+	ok = ok and r.error == ERR_INVALID_DATA and ExtensionCatalog.list_tools(tools_dir.path_join("y")).is_empty()
+	var evil_tool := base.path_join("evil_tool.zip")
+	_zip(evil_tool, {"ziglang/zig": "x", "ziglang/../../evil.txt": "bad"})
+	var tevil = te.duplicate(true)
+	tevil.downloads[host]["sha256"] = FileAccess.get_sha256(evil_tool)
+	r = ExtensionCatalog.install_tool_archive(tevil, evil_tool, true, host, tools_dir.path_join("z"))
+	print("tool unsafe path: ", r.error)
+	ok = ok and r.error == ERR_INVALID_DATA and not FileAccess.file_exists(tools_dir.path_join("evil.txt"))
+	# Entry validation.
+	for change in [{"downloads": {}}, {"downloads": {"linux": {"url": "https://e.com/a.zip", "sha256": "a".repeat(64)}}},
+			{"downloads": {host: {"url": "http://e.com/a.zip", "sha256": "a".repeat(64)}}},
+			{"downloads": {host: {"url": "https://e.com/a.zip", "sha256": "zz"}}},
+			{"downloads": {host: {"url": "https://e.com/a.zip", "sha256": "a".repeat(64), "strip": "../x"}}},
+			{"downloads": {host: {"url": "https://e.com/a.zip", "sha256": "a".repeat(64), "executables": ["/bin/sh"]}}},
+			{"version": "../1"}, {"id": "../zig"}]:
+		var d2 := tool_json.duplicate(true)
+		d2.merge(change, true)
+		var pr2 = ExtensionCatalog.parse_entry(JSON.stringify(d2))
+		print("reject tool ", change, ": ", pr2.error)
+		ok = ok and pr2.error != 0
+	r = ExtensionCatalog.remove_tool("zig", tools_dir)
+	print("tool remove: ", r)
+	ok = ok and r.error == 0 and ExtensionCatalog.list_tools(tools_dir).is_empty()
+	ok = ok and ExtensionCatalog.remove_tool("../x", tools_dir).error != 0
+	# The real catalog of the repository stays valid, with and without kind.
+	var cat_dir := ProjectSettings.globalize_path("res://").path_join("../../../../misc/noa/extensions/catalog")
+	var cat_index := ExtensionCatalog.parse_index(FileAccess.get_file_as_string(cat_dir.path_join("index.json")))
+	print("catalog files: ", cat_index)
+	ok = ok and cat_index.has("steam.json") and cat_index.has("zig.json")
+	for entry_file in cat_index:
+		var cr = ExtensionCatalog.parse_entry(FileAccess.get_file_as_string(cat_dir.path_join(entry_file)))
+		print("catalog entry ", entry_file, ": ", cr.error, " ", cr.message)
+		ok = ok and cr.error == 0
+		if cr.error == 0 and entry_file == "zig.json":
+			ok = ok and cr.entry.kind == "tool" and cr.entry.downloads.size() == 6
+		if cr.error == 0 and entry_file == "steam.json":
+			ok = ok and cr.entry.kind == ""
+
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	get_tree().quit()

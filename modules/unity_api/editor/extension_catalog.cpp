@@ -34,6 +34,7 @@
 
 #include "package_manager.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -42,6 +43,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "editor/file_system/editor_paths.h"
 
 static Variant _parse(const String &p_json) {
 	Ref<JSON> json;
@@ -122,6 +124,107 @@ PackedStringArray ExtensionCatalog::parse_index(const String &p_json) {
 	return files;
 }
 
+static bool _is_valid_host_key(const String &p_key) {
+	const PackedStringArray parts = p_key.split(".");
+	if (parts.size() != 2) {
+		return false;
+	}
+	for (const String &part : parts) {
+		if (part.is_empty()) {
+			return false;
+		}
+		for (int i = 0; i < part.length(); i++) {
+			const char32_t c = part[i];
+			if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// A path inside a zip or a file name given by the catalog: plain, no way out of the folder.
+static bool _is_safe_relative_path(const String &p_path) {
+	if (p_path.is_empty() || p_path.begins_with("/") || p_path.contains("\\") || p_path.contains(":") || p_path.contains("//")) {
+		return false;
+	}
+	for (const String &part : p_path.split("/", false)) {
+		if (part == ".." || part == ".") {
+			return false;
+		}
+	}
+	return true;
+}
+
+Dictionary ExtensionCatalog::_parse_tool_entry(const Dictionary &p_src, Dictionary p_entry, Dictionary p_result) {
+	if (!PackageManager::is_valid_name(p_entry["version"])) {
+		p_result["message"] = "A tool needs a version that is a plain name, like 0.17.1.";
+		return p_result;
+	}
+	const Variant dl = p_src.get("downloads", Variant());
+	if (dl.get_type() != Variant::DICTIONARY || Dictionary(dl).is_empty()) {
+		p_result["message"] = "A tool needs downloads for at least one computer type.";
+		return p_result;
+	}
+	Dictionary downloads;
+	for (const Variant &key : Dictionary(dl).keys()) {
+		const Variant item = Dictionary(dl)[key];
+		if (key.get_type() != Variant::STRING || !_is_valid_host_key(key) || item.get_type() != Variant::DICTIONARY) {
+			p_result["message"] = "The downloads of a tool are named like linuxbsd.x86_64 and hold an object.";
+			return p_result;
+		}
+		const Dictionary src = item;
+		const String url = String(src.get("url", String()));
+		if (!is_allowed_download_url(url)) {
+			p_result["message"] = "The download of " + String(key) + " must be an https:// address.";
+			return p_result;
+		}
+		const String sha = String(src.get("sha256", String())).to_lower();
+		if (!is_valid_sha256(sha)) {
+			p_result["message"] = "The download of " + String(key) + " has no valid sha256, so it cannot be installed.";
+			return p_result;
+		}
+		String strip = String(src.get("strip", String()));
+		if (!strip.is_empty() && !_is_safe_relative_path(strip)) {
+			p_result["message"] = "The strip folder of " + String(key) + " is not valid.";
+			return p_result;
+		}
+		if (!strip.is_empty() && !strip.ends_with("/")) {
+			strip += "/";
+		}
+		Array executables;
+		const Variant ex = src.get("executables", Variant());
+		if (ex.get_type() == Variant::ARRAY) {
+			for (const Variant &name : Array(ex)) {
+				if (name.get_type() != Variant::STRING || !_is_safe_relative_path(name)) {
+					p_result["message"] = "An executable name of " + String(key) + " is not valid.";
+					return p_result;
+				}
+				executables.push_back(name);
+			}
+		}
+		Dictionary d;
+		d["url"] = url;
+		d["sha256"] = sha;
+		d["strip"] = strip;
+		d["executables"] = executables;
+		downloads[key] = d;
+	}
+	p_entry["downloads"] = downloads;
+	const Variant consent = p_src.get("requires_user_consent", Variant());
+	if (consent.get_type() == Variant::DICTIONARY) {
+		Dictionary c;
+		c["title"] = String(Dictionary(consent).get("title", String()));
+		c["text"] = String(Dictionary(consent).get("text", String()));
+		p_entry["requires_user_consent"] = c;
+	}
+	p_result["error"] = OK;
+	p_result["message"] = "";
+	p_result["id"] = p_entry["id"];
+	p_result["entry"] = p_entry;
+	return p_result;
+}
+
 Dictionary ExtensionCatalog::parse_entry(const String &p_json) {
 	Dictionary result = _result(ERR_INVALID_DATA, "The catalog entry is not valid JSON.");
 	const Variant parsed = _parse(p_json);
@@ -140,6 +243,9 @@ Dictionary ExtensionCatalog::parse_entry(const String &p_json) {
 	}
 	if (String(entry["name"]).is_empty()) {
 		entry["name"] = entry["id"];
+	}
+	if (entry["kind"] == "tool") {
+		return _parse_tool_entry(src, entry, result);
 	}
 	const String install_to = String(src.get("install_to", String()));
 	if (!is_valid_install_dir(install_to)) {
@@ -400,6 +506,253 @@ Array ExtensionCatalog::list_extensions() {
 	return out;
 }
 
+bool ExtensionCatalog::is_tool(const Dictionary &p_entry) {
+	return String(p_entry.get("kind", String())) == "tool";
+}
+
+String ExtensionCatalog::get_host_key() {
+	String os = "other";
+	if (OS::get_singleton()->has_feature("windows")) {
+		os = "windows";
+	} else if (OS::get_singleton()->has_feature("macos")) {
+		os = "macos";
+	} else if (OS::get_singleton()->has_feature("linuxbsd")) {
+		os = "linuxbsd";
+	}
+	return os + "." + Engine::get_singleton()->get_architecture_name();
+}
+
+String ExtensionCatalog::get_tools_dir() {
+	if (EditorPaths::get_singleton()) {
+		return EditorPaths::get_singleton()->get_data_dir().path_join("tools");
+	}
+	return OS::get_singleton()->get_data_path().path_join("tools");
+}
+
+Dictionary ExtensionCatalog::get_tool_download(const Dictionary &p_entry, const String &p_host_key) {
+	const Variant dl = p_entry.get("downloads", Variant());
+	if (dl.get_type() != Variant::DICTIONARY || !Dictionary(dl).has(p_host_key)) {
+		return Dictionary();
+	}
+	return Dictionary(dl)[p_host_key];
+}
+
+Dictionary ExtensionCatalog::install_tool_archive(const Dictionary &p_entry, const String &p_zip_path, bool p_consent, const String &p_host_key, const String &p_tools_dir) {
+	const String id = p_entry.get("id", String());
+	const String version = p_entry.get("version", String());
+	if (!is_tool(p_entry) || !PackageManager::is_valid_name(id) || !PackageManager::is_valid_name(version)) {
+		return _result(ERR_INVALID_PARAMETER, "The catalog entry is not a valid tool.", id);
+	}
+	const Dictionary download = get_tool_download(p_entry, p_host_key);
+	if (download.is_empty()) {
+		return _result(ERR_UNAVAILABLE, vformat("%s has no download for this computer (%s).", String(p_entry.get("name", id)), p_host_key), id);
+	}
+	const String sha = String(download.get("sha256", String())).to_lower();
+	if (!is_valid_sha256(sha)) {
+		return _result(ERR_INVALID_PARAMETER, "The catalog entry is not valid.", id);
+	}
+	if (p_entry.has("requires_user_consent") && !p_consent) {
+		return _result(ERR_UNAUTHORIZED, "The developer has not agreed yet.", id);
+	}
+	if (!FileAccess::exists(p_zip_path)) {
+		return _result(ERR_FILE_NOT_FOUND, "The downloaded file is missing.", id);
+	}
+	if (FileAccess::get_sha256(p_zip_path).to_lower() != sha) {
+		return _result(ERR_FILE_CORRUPT, "The SHA-256 of the download does not match the catalog. Nothing was installed.", id);
+	}
+
+	Ref<FileAccess> io_fa;
+	zlib_filefunc64_def io = zipio_create_io(&io_fa);
+	unzFile pkg = unzOpen2_64(p_zip_path.utf8().get_data(), &io);
+	if (!pkg) {
+		return _result(ERR_FILE_UNRECOGNIZED, "The download is not a ZIP file.", id);
+	}
+	const String strip = download.get("strip", String());
+
+	// First pass: check all names before anything is written.
+	uint64_t total = 0;
+	const uint64_t max_total = 4ULL * 1024 * 1024 * 1024;
+	int ret = unzGoToFirstFile(pkg);
+	while (ret == UNZ_OK) {
+		unz_file_info64 info;
+		char fname[16384];
+		unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
+		const String name = String::utf8(fname);
+		if (!_is_safe_zip_path(name)) {
+			unzClose(pkg);
+			return _result(ERR_INVALID_DATA, "The archive contains an unsafe path: " + name, id);
+		}
+		if ((info.version >> 8) == 3 && ((info.external_fa >> 16) & 0170000) == 0120000) {
+			unzClose(pkg);
+			return _result(ERR_INVALID_DATA, "The archive contains a symbolic link: " + name, id);
+		}
+		total += info.uncompressed_size;
+		if (total > max_total) {
+			unzClose(pkg);
+			return _result(ERR_INVALID_DATA, "The archive is too large.", id);
+		}
+		ret = unzGoToNextFile(pkg);
+	}
+
+	const String tools_dir = p_tools_dir;
+	const String stage = tools_dir.path_join(".stage_" + itos(Time::get_singleton()->get_ticks_usec()));
+	DirAccess::make_dir_recursive_absolute(stage);
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	int written = 0;
+	ret = unzGoToFirstFile(pkg);
+	while (ret == UNZ_OK) {
+		unz_file_info64 info;
+		char fname[16384];
+		unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
+		String name = String::utf8(fname);
+		if (!strip.is_empty()) {
+			name = name.begins_with(strip) ? name.substr(strip.length()) : String();
+		}
+		if (!name.is_empty()) {
+			const String target = stage.path_join(name);
+			if (name.ends_with("/")) {
+				da->make_dir_recursive(target);
+			} else {
+				da->make_dir_recursive(target.get_base_dir());
+				Ref<FileAccess> f = FileAccess::open(target, FileAccess::WRITE);
+				bool ok = f.is_valid() && unzOpenCurrentFile(pkg) == UNZ_OK;
+				if (ok) {
+					// Large files are copied in pieces.
+					Vector<uint8_t> buffer;
+					buffer.resize(1024 * 1024);
+					while (true) {
+						const int n = unzReadCurrentFile(pkg, buffer.ptrw(), buffer.size());
+						if (n < 0) {
+							ok = false;
+							break;
+						}
+						if (n == 0) {
+							break;
+						}
+						f->store_buffer(buffer.ptr(), n);
+					}
+					unzCloseCurrentFile(pkg);
+				}
+				if (!ok) {
+					unzClose(pkg);
+					da->change_dir(stage);
+					da->erase_contents_recursive();
+					DirAccess::remove_absolute(stage);
+					return _result(ERR_FILE_CORRUPT, "Could not unpack " + name, id);
+				}
+				written++;
+			}
+		}
+		ret = unzGoToNextFile(pkg);
+	}
+	unzClose(pkg);
+
+	bool missing_executable = false;
+	for (const Variant &exe : Array(download.get("executables", Array()))) {
+		const String path = stage.path_join(String(exe));
+		if (!FileAccess::exists(path)) {
+			missing_executable = true;
+			continue;
+		}
+		FileAccess::set_unix_permissions(path, FileAccess::UNIX_READ_OWNER | FileAccess::UNIX_WRITE_OWNER | FileAccess::UNIX_EXECUTE_OWNER | FileAccess::UNIX_READ_GROUP | FileAccess::UNIX_EXECUTE_GROUP | FileAccess::UNIX_READ_OTHER | FileAccess::UNIX_EXECUTE_OTHER);
+	}
+	if (written == 0 || missing_executable) {
+		da->change_dir(stage);
+		da->erase_contents_recursive();
+		DirAccess::remove_absolute(stage);
+		return _result(ERR_INVALID_DATA, written == 0 ? "The archive has no files." : "The archive does not contain the program the catalog names.", id);
+	}
+
+	Dictionary marker;
+	marker["id"] = id;
+	marker["version"] = version;
+	marker["sha256"] = sha;
+	marker["host"] = p_host_key;
+	{
+		Ref<FileAccess> f = FileAccess::open(stage.path_join(".installed.json"), FileAccess::WRITE);
+		if (f.is_valid()) {
+			f->store_string(JSON::stringify(marker, "\t"));
+		}
+	}
+
+	// Replace an older install of the same version in one step at the end.
+	const String final_dir = tools_dir.path_join(id).path_join(version);
+	DirAccess::make_dir_recursive_absolute(final_dir.get_base_dir());
+	Ref<DirAccess> old_da = DirAccess::open(final_dir);
+	if (old_da.is_valid()) {
+		old_da->erase_contents_recursive();
+		DirAccess::remove_absolute(final_dir);
+	}
+	const Error err = da->rename(stage, final_dir);
+	if (err != OK) {
+		da->change_dir(stage);
+		da->erase_contents_recursive();
+		DirAccess::remove_absolute(stage);
+		return _result(err, "Could not move the tool into " + final_dir, id);
+	}
+	return _result(OK, vformat("Installed %s %s in %s.", String(p_entry.get("name", id)), version, final_dir), id);
+}
+
+Dictionary ExtensionCatalog::remove_tool(const String &p_id, const String &p_tools_dir) {
+	if (!PackageManager::is_valid_name(p_id)) {
+		return _result(ERR_INVALID_PARAMETER, "Invalid tool id.", p_id);
+	}
+	const String dir = p_tools_dir.path_join(p_id);
+	Ref<DirAccess> da = DirAccess::open(dir);
+	if (da.is_null()) {
+		return _result(ERR_DOES_NOT_EXIST, "This tool is not installed.", p_id);
+	}
+	da->erase_contents_recursive();
+	DirAccess::remove_absolute(dir);
+	return _result(OK, "Removed " + p_id + ".", p_id);
+}
+
+Array ExtensionCatalog::list_tools(const String &p_tools_dir) {
+	Array out;
+	Ref<DirAccess> da = DirAccess::open(p_tools_dir);
+	if (da.is_null()) {
+		return out;
+	}
+	Vector<String> ids;
+	da->list_dir_begin();
+	String name = da->get_next();
+	while (!name.is_empty()) {
+		if (da->current_is_dir() && !name.begins_with(".") && PackageManager::is_valid_name(name)) {
+			ids.push_back(name);
+		}
+		name = da->get_next();
+	}
+	da->list_dir_end();
+	for (const String &id : ids) {
+		Ref<DirAccess> sub = DirAccess::open(p_tools_dir.path_join(id));
+		if (sub.is_null()) {
+			continue;
+		}
+		Vector<String> versions;
+		sub->list_dir_begin();
+		String v = sub->get_next();
+		while (!v.is_empty()) {
+			if (sub->current_is_dir() && !v.begins_with(".") && PackageManager::is_valid_name(v)) {
+				versions.push_back(v);
+			}
+			v = sub->get_next();
+		}
+		sub->list_dir_end();
+		for (const String &version : versions) {
+			const String path = p_tools_dir.path_join(id).path_join(version);
+			if (!FileAccess::exists(path.path_join(".installed.json"))) {
+				continue; // Not finished or not made by this class.
+			}
+			Dictionary e;
+			e["id"] = id;
+			e["version"] = version;
+			e["path"] = path;
+			out.push_back(e);
+		}
+	}
+	return out;
+}
+
 void ExtensionCatalog::_bind_methods() {
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("is_allowed_download_url", "url"), &ExtensionCatalog::is_allowed_download_url);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("is_valid_install_dir", "dir"), &ExtensionCatalog::is_valid_install_dir);
@@ -408,6 +761,11 @@ void ExtensionCatalog::_bind_methods() {
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("install_archive", "entry", "zip_path", "consent"), &ExtensionCatalog::install_archive);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("remove_extension", "id"), &ExtensionCatalog::remove_extension);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("list_extensions"), &ExtensionCatalog::list_extensions);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("get_host_key"), &ExtensionCatalog::get_host_key);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("get_tools_dir"), &ExtensionCatalog::get_tools_dir);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("install_tool_archive", "entry", "zip_path", "consent", "host_key", "tools_dir"), &ExtensionCatalog::install_tool_archive);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("remove_tool", "id", "tools_dir"), &ExtensionCatalog::remove_tool);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("list_tools", "tools_dir"), &ExtensionCatalog::list_tools);
 }
 
 #endif // TOOLS_ENABLED

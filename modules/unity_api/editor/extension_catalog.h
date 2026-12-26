@@ -46,10 +46,20 @@
 // enabled by this class: the developer does that in Project Settings > Plugins.
 //
 // The state is kept in the "extensions" section of res://packages.json.
+//
+// Tools: an entry with "kind": "tool" is a program the editor uses (for example the compiler zig for
+// `@native` functions), not a part of the project. It has no install_to and no download_url. Instead
+// "downloads" maps "<os>.<arch>" (for example "linuxbsd.x86_64", "windows.x86_64") to
+// {"url", "sha256", "strip", "executables"}; the file for the computer the editor runs on is used.
+// "strip" is the folder inside the zip whose content is unpacked (everything else is ignored),
+// "executables" are files in it that get the execute permission. A tool is installed once per editor
+// into <editor data folder>/tools/<id>/<version>/, shared by all projects, and is never exported.
+// Entries without "kind" (all existing ones) work as before.
 class ExtensionCatalog : public Object {
 	GDCLASS(ExtensionCatalog, Object);
 
 	static Dictionary _result(Error p_error, const String &p_message, const String &p_id = String());
+	static Dictionary _parse_tool_entry(const Dictionary &p_src, Dictionary p_entry, Dictionary p_result);
 
 protected:
 	static void _bind_methods();
@@ -71,6 +81,19 @@ public:
 	static Dictionary remove_extension(const String &p_id);
 	// Entries: id, name, version, install_to.
 	static Array list_extensions();
+
+	static bool is_tool(const Dictionary &p_entry);
+	// "<os>.<arch>" of the computer the editor runs on, for example "linuxbsd.x86_64".
+	static String get_host_key();
+	// <editor data folder>/tools
+	static String get_tools_dir();
+	// The download of a tool entry for a computer, {url, sha256, strip, executables}; empty if there is none.
+	static Dictionary get_tool_download(const Dictionary &p_entry, const String &p_host_key);
+	// Checks the hash of the zip file and unpacks the tool. p_consent must be true if the entry asks for consent.
+	static Dictionary install_tool_archive(const Dictionary &p_entry, const String &p_zip_path, bool p_consent, const String &p_host_key, const String &p_tools_dir);
+	static Dictionary remove_tool(const String &p_id, const String &p_tools_dir);
+	// Installed tools: id, version, path (the folder).
+	static Array list_tools(const String &p_tools_dir);
 };
 
 #endif // TOOLS_ENABLED

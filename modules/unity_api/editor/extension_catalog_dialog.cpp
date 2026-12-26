@@ -127,7 +127,9 @@ void ExtensionCatalogDialog::_request_done(int p_result, int p_code, const Packe
 		} break;
 		case STAGE_DOWNLOAD: {
 			const bool consent = current.has("requires_user_consent");
-			Dictionary r = ExtensionCatalog::install_archive(current, download_path, consent);
+			Dictionary r = ExtensionCatalog::is_tool(current)
+					? ExtensionCatalog::install_tool_archive(current, download_path, consent, ExtensionCatalog::get_host_key(), ExtensionCatalog::get_tools_dir())
+					: ExtensionCatalog::install_archive(current, download_path, consent);
 			DirAccess::remove_absolute(download_path);
 			_fill_tree();
 			_set_status(String(r["message"]), int(r["error"]) == OK);
@@ -144,11 +146,18 @@ void ExtensionCatalogDialog::_fill_tree() {
 	for (const Variant &v : ExtensionCatalog::list_extensions()) {
 		installed[Dictionary(v)["id"]] = v;
 	}
+	// Tools are installed once for the editor, not per project.
+	Dictionary installed_tools;
+	for (const Variant &v : ExtensionCatalog::list_tools(ExtensionCatalog::get_tools_dir())) {
+		installed_tools[Dictionary(v)["id"]] = Dictionary(v)["version"];
+	}
 	for (const Dictionary &e : entries) {
 		TreeItem *item = tree->create_item(root);
-		item->set_text(0, e["name"]);
+		const bool tool = ExtensionCatalog::is_tool(e);
+		item->set_text(0, tool ? vformat(TTR("%s (tool)"), String(e["name"])) : String(e["name"]));
 		item->set_text(1, e["version"]);
-		item->set_text(2, installed.has(e["id"]) ? TTR("Installed") : TTR("Not installed"));
+		const bool is_installed = tool ? (installed_tools.has(e["id"]) && installed_tools[e["id"]] == e["version"]) : installed.has(e["id"]);
+		item->set_text(2, is_installed ? TTR("Installed") : TTR("Not installed"));
 		item->set_tooltip_text(0, String(e["description"]));
 		item->set_metadata(0, e["id"]);
 	}
@@ -183,8 +192,19 @@ void ExtensionCatalogDialog::_install_pressed() {
 		_set_status(TTR("This extension is not in the loaded catalog."), false);
 		return;
 	}
-	String text = vformat(TTR("Download %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The extension is not enabled automatically."), current["name"], current["download_url"]);
+	String text;
 	String title = TTR("Install extension");
+	if (ExtensionCatalog::is_tool(current)) {
+		const Dictionary download = ExtensionCatalog::get_tool_download(current, ExtensionCatalog::get_host_key());
+		if (download.is_empty()) {
+			_set_status(vformat(TTR("%s has no download for this computer (%s)."), String(current["name"]), ExtensionCatalog::get_host_key()), false);
+			return;
+		}
+		text = vformat(TTR("Download %s %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The tool is installed once for the editor in:\n%s\nIt is not part of your project and is never exported with your game."), current["name"], current["version"], download["url"], ExtensionCatalog::get_tools_dir().path_join(String(current["id"])).path_join(String(current["version"])));
+		title = TTR("Install tool");
+	} else {
+		text = vformat(TTR("Download %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The extension is not enabled automatically."), current["name"], current["download_url"]);
+	}
 	if (current.has("requires_user_consent")) {
 		Dictionary c = current["requires_user_consent"];
 		title = String(c["title"]).is_empty() ? title : String(c["title"]);
@@ -208,7 +228,8 @@ void ExtensionCatalogDialog::_start_download() {
 	stage = STAGE_DOWNLOAD;
 	http->set_download_file(download_path);
 	http->set_body_size_limit(1024 * 1024 * 1024);
-	if (http->request(String(current["download_url"])) != OK) {
+	const String url = ExtensionCatalog::is_tool(current) ? String(ExtensionCatalog::get_tool_download(current, ExtensionCatalog::get_host_key()).get("url", String())) : String(current["download_url"]);
+	if (http->request(url) != OK) {
 		stage = STAGE_IDLE;
 		_set_status(TTR("Could not start the download."), false);
 		return;
@@ -222,7 +243,11 @@ void ExtensionCatalogDialog::_remove_pressed() {
 		_set_status(TTR("Select an extension first."), false);
 		return;
 	}
-	Dictionary r = ExtensionCatalog::remove_extension(item->get_metadata(0));
+	bool is_tool = false;
+	for (const Variant &v : ExtensionCatalog::list_tools(ExtensionCatalog::get_tools_dir())) {
+		is_tool = is_tool || Dictionary(v)["id"] == item->get_metadata(0);
+	}
+	Dictionary r = is_tool ? ExtensionCatalog::remove_tool(item->get_metadata(0), ExtensionCatalog::get_tools_dir()) : ExtensionCatalog::remove_extension(item->get_metadata(0));
 	_fill_tree();
 	_set_status(String(r["message"]), int(r["error"]) == OK);
 }

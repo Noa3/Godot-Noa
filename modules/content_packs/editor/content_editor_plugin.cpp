@@ -31,6 +31,7 @@
 #include "content_editor_plugin.h"
 
 #include "content_analyzer.h"
+#include "content_unity_import.h"
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -73,7 +74,32 @@ void ContentPacksEditorPlugin::_edit_groups() {
 	EditorInterface::get_singleton()->edit_resource(groups);
 }
 
+void ContentPacksEditorPlugin::_import_unity() {
+	if (!ContentUnityImport::has_addressables()) {
+		report_text->set_text(TTR("This project has no Unity Addressables setup (Assets/AddressableAssetsData/AssetGroups is missing). Open a Unity project in this editor first."));
+		report_dialog->popup_centered(Size2(700, 450) * EDSCALE);
+		return;
+	}
+	// Never overwrite groups the developer already made: the import goes next to them then.
+	String path = ContentGroups::get_default_path();
+	if (FileAccess::exists(path)) {
+		path = path.get_basename() + "_from_unity.tres";
+	}
+	const Dictionary result = ContentUnityImport::import_addressables(path, true);
+	String text = String(result["report"]);
+	if (bool(result["ok"])) {
+		text = vformat(TTR("Saved %s with %d groups and %d entries."), String(result["saved_path"]), int(result["groups"]), int(result["entries"])) + "\n\n" + text;
+		if (EditorFileSystem::get_singleton()) {
+			EditorFileSystem::get_singleton()->update_file(path);
+		}
+	}
+	report_dialog->set_title(TTR("Content Packs: Import Unity Addressables"));
+	report_text->set_text(text);
+	report_dialog->popup_centered(Size2(700, 450) * EDSCALE);
+}
+
 void ContentPacksEditorPlugin::_analyze() {
+	report_dialog->set_title(TTR("Content Packs: Analyze"));
 	Ref<ContentGroups> groups = ContentGroups::load_default();
 	if (groups.is_null()) {
 		report_text->set_text(vformat(TTR("There is no content groups file yet. Use \"Content Packs: Edit Groups\" to make %s."), ContentGroups::get_default_path()));
@@ -159,12 +185,14 @@ ContentPacksEditorPlugin::ContentPacksEditorPlugin() {
 
 	add_tool_menu_item(TTRC("Content Packs: Edit Groups"), callable_mp(this, &ContentPacksEditorPlugin::_edit_groups));
 	add_tool_menu_item(TTRC("Content Packs: Analyze"), callable_mp(this, &ContentPacksEditorPlugin::_analyze));
+	add_tool_menu_item(TTRC("Content Packs: Import Unity Addressables"), callable_mp(this, &ContentPacksEditorPlugin::_import_unity));
 	add_tool_menu_item(TTRC("Content Packs: Save Key Copy"), callable_mp(this, &ContentPacksEditorPlugin::_save_key_copy));
 }
 
 ContentPacksEditorPlugin::~ContentPacksEditorPlugin() {
 	ContentExportPlugin::keys_created_callback = Callable();
 	remove_export_plugin(export_plugin);
+	remove_tool_menu_item(TTRC("Content Packs: Import Unity Addressables"));
 	remove_tool_menu_item(TTRC("Content Packs: Save Key Copy"));
 	remove_tool_menu_item(TTRC("Content Packs: Edit Groups"));
 	remove_tool_menu_item(TTRC("Content Packs: Analyze"));

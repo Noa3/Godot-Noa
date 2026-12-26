@@ -41,6 +41,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/content_editor_plugin.h"
+#include "editor/content_unity_import.h"
 #include "editor/editor_node.h"
 #include "editor/plugins/editor_plugin.h"
 #endif
@@ -66,6 +67,7 @@ void initialize_content_packs_module(ModuleInitializationLevel p_level) {
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_CLASS(ContentUnityImport);
 		EditorPlugins::add_by_type<ContentPacksEditorPlugin>();
 	}
 #endif

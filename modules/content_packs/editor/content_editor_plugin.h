@@ -53,6 +53,7 @@ class ContentPacksEditorPlugin : public EditorPlugin {
 
 	void _edit_groups();
 	void _analyze();
+	void _import_unity();
 	void _keys_created(const String &p_dir);
 	void _save_key_copy();
 	void _choose_key_copy_target();

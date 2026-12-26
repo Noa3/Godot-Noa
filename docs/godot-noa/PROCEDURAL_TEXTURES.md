@@ -189,8 +189,14 @@ benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
   des Editors (schwebendes Panel oder Seitenleiste) oder im Inspector-Dock des Editors stehen; es ist immer nur einer
   davon sichtbar. Die Wahl wird im Projekt gemerkt. Die Zoom-Knöpfe sind in der Werkzeugleiste (die von GraphEdit
   verdeckten den ersten Knoten).
+- **Große 3D-Vorschau** („3D Preview“ in der Werkzeugleiste, schwebendes Fenster „Material“): das fertige Material auf
+  Kugel, Würfel oder gekachelter Fläche (Auswahl, Größe 128–1024 px, Kachelzahl). Mit der Maus drehen, mit dem
+  Mausrad zoomen. Nach jeder Änderung wartet sie 0,8 s und rechnet dann im Hintergrund über die Warteschlange mit
+  niedriger Priorität; kommen unterwegs weitere Änderungen, wird nur der neueste Stand gerechnet. Der Editor
+  wartet nie darauf. Lage und Größe des Fensters merkt sich das Projekt. Ohne die gemeinsamen Panel-Klassen
+  steht die Vorschau in der Seitenleiste.
 - **Noch nicht da**: eigene Eingänge/Parameter des Graphen anlegen (Blackboard mit „+“), Gruppen und Notizen,
-  Mehrfachauswahl kopieren/einfügen, große Vorschau (Kugel, Würfel, Fläche).
+  Mehrfachauswahl kopieren/einfügen.
 
 ## Beenden und volle Grafikkarte
 

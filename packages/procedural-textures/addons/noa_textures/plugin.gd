@@ -72,6 +72,9 @@ func _selftest() -> void:
 	for c in ["GraphInspector", "GraphSearchPopup", "GraphBlackboard", "GraphFloatingPanel"]:
 		shared.push_back("%s=%s" % [c, ClassDB.class_exists(c)])
 	print("NOA_TEXTURES shared graph classes: ", ", ".join(shared))
+	if parts[0] == "preview":
+		await _selftest_preview(parts[1], parts[2] if parts.size() > 2 else "res://addons/noa_textures/examples/rusted_metal.ptex")
+		return
 	if parts[0] == "undo":
 		await _selftest_undo(parts[1])
 		return
@@ -230,4 +233,43 @@ func _selftest_undo(screenshot : String) -> void:
 		await get_tree().process_frame
 	get_tree().root.get_texture().get_image().save_png(screenshot)
 	print("SELFTEST undo: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
+	get_tree().quit()
+
+## Opens a recipe, renders the 3D material preview in the background and takes a picture of each shape.
+## NOA_TEXTURES_SELFTEST="preview|<screenshot.png>|<recipe.ptex>"
+func _selftest_preview(screenshot : String, recipe : String) -> void:
+	var e : TextureGraphEditor = _graph_editor
+	var failures : PackedStringArray = PackedStringArray()
+	await e.open_file(recipe)
+	var preview : TextureGraphMaterialPreview = e._material_preview
+	if preview == null:
+		failures.push_back("no 3D preview in the editor")
+	else:
+		# two quick changes: only the newest is rendered, the editor does not wait
+		preview.request_update(JSON.stringify(e._snapshot()))
+		preview.request_update(JSON.stringify(e._snapshot()))
+		var waited : int = 0
+		while preview.rendered_count == 0 and waited < 600:
+			await get_tree().create_timer(0.2).timeout
+			waited += 1
+		if preview.rendered_count == 0:
+			failures.push_back("the 3D preview was not rendered")
+		elif preview.last_result == null or not preview.last_result.has_channel("albedo"):
+			failures.push_back("the preview result has no albedo texture")
+		elif preview.get_preview_material().albedo_texture == null:
+			failures.push_back("the preview material has no albedo texture")
+		print("SELFTEST preview: rendered ", preview.rendered_count, " time(s), channels ", preview.last_result.textures.keys() if preview.last_result != null else [])
+		for shape in [1, 2]:
+			preview._shape_option.select(shape)
+			preview._apply_shape()
+			for i in 20:
+				await get_tree().process_frame
+			get_tree().root.get_texture().get_image().save_png(screenshot.replace(".png", "_%d.png" % shape))
+		preview._shape_option.select(0)
+		preview._apply_shape()
+	await e.wait_for_previews()
+	for i in 30:
+		await get_tree().process_frame
+	get_tree().root.get_texture().get_image().save_png(screenshot)
+	print("SELFTEST preview: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
 	get_tree().quit()

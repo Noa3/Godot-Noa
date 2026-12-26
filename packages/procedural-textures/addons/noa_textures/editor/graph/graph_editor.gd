@@ -26,7 +26,7 @@ var graph : MMGenGraph
 var path : String = ""
 var dirty : bool = false
 
-var _toolbar : HBoxContainer
+var _toolbar : HFlowContainer   # wraps in a narrow window instead of making the editor wider than the screen
 var _edit : GraphEdit
 var _inspector_title : Label
 var _inspector : Control
@@ -58,6 +58,9 @@ var _rest_positions : Dictionary = {} # node name -> position after the last rec
 var _restore_queue : Array = []
 var _restoring : bool = false
 var _undo_button : Button
+var _material_preview : TextureGraphMaterialPreview
+var _preview_panel : Control           # floating panel (shared classes) around the 3D preview
+var _preview_toggle : Button
 var _params_option : OptionButton
 var _params_in_dock : bool = false     # parameters in the editor's own Inspector dock instead of this window
 var _side : Control                    # the side panel of the split view (without the shared classes)
@@ -72,6 +75,7 @@ func _ready() -> void:
 	_load_catalog()
 	_build_ui()
 	set_process_shortcut_input(true)
+	visibility_changed.connect(_request_material_preview)
 	if Engine.is_editor_hint():
 		_set_params_place(bool(EditorInterface.get_editor_settings().get_project_metadata("noa_textures", "params_in_dock", false)), false)
 	var ur : EditorUndoRedoManager = _ur()
@@ -89,7 +93,7 @@ func _load_catalog() -> void:
 	_catalog.push_back({ type = "material", name = "Material (output)", category = "Output", output = true })
 
 func _build_ui() -> void:
-	_toolbar = HBoxContainer.new()
+	_toolbar = HFlowContainer.new()
 	add_child(_toolbar)
 	_add_button(TTR("New"), new_graph)
 	_add_button(TTR("Open..."), _open_dialog)
@@ -101,6 +105,11 @@ func _build_ui() -> void:
 	_toolbar.add_child(VSeparator.new())
 	_add_button(TTR("Add Node"), _add_from_button)
 	_add_button(TTR("Arrange"), arrange_nodes)
+	_preview_toggle = _add_button(TTR("3D Preview"), func(): pass)
+	_preview_toggle.toggle_mode = true
+	_preview_toggle.button_pressed = true
+	_preview_toggle.tooltip_text = TTR("The finished material on a sphere, a cube or a tiled plane")
+	_preview_toggle.toggled.connect(_set_material_preview_visible)
 	_toolbar.add_child(VSeparator.new())
 	var label : Label = Label.new()
 	label.text = TTR("Preview")
@@ -126,7 +135,6 @@ func _build_ui() -> void:
 	_params_option.item_selected.connect(func(i): _set_params_place(_params_option.get_item_id(i) == 1))
 	_toolbar.add_child(_params_option)
 	_file_label = Label.new()
-	_file_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_file_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_toolbar.add_child(_file_label)
 
@@ -169,11 +177,20 @@ func _build_ui() -> void:
 		_blackboard_panel.set_content(_blackboard)
 		_blackboard_panel.set_default_layout(Vector2(12, 52), Vector2(240, 360), false, false)
 		_stack.add_child(_blackboard_panel)
+		_material_preview = TextureGraphMaterialPreview.new()
+		_preview_panel = ClassDB.instantiate("GraphFloatingPanel")
+		_preview_panel.set_title(TTR("Material"))
+		_preview_panel.set_content(_material_preview)
+		_preview_panel.set_default_layout(Vector2(12, 12), Vector2(340, 340), true, true)
+		_stack.add_child(_preview_panel)
 		_inspector_panel.layout_changed.connect(_save_panel_layout)
 		_blackboard_panel.layout_changed.connect(_save_panel_layout)
+		_preview_panel.layout_changed.connect(_save_panel_layout)
+		_preview_panel.close_requested.connect(func(): _preview_toggle.button_pressed = false)
 		_stack.resized.connect(func():
 			_inspector_panel.fit_in_parent()
-			_blackboard_panel.fit_in_parent())
+			_blackboard_panel.fit_in_parent()
+			_preview_panel.fit_in_parent())
 		_restore_panel_layout()
 	else:
 		var split : HSplitContainer = HSplitContainer.new()
@@ -191,6 +208,9 @@ func _build_ui() -> void:
 		_inspector_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		side.add_child(_inspector_title)
 		_make_inspector(side)
+		_material_preview = TextureGraphMaterialPreview.new()
+		_material_preview.custom_minimum_size.y = 300
+		side.add_child(_material_preview)
 
 	_status = Label.new()
 	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -225,7 +245,7 @@ const LAYOUT_KEY : String = "noa_textures_graph_panels"
 func _save_panel_layout() -> void:
 	if not Engine.is_editor_hint():
 		return
-	var state : Dictionary = { inspector = _inspector_panel.get_state(), nodes = _blackboard_panel.get_state() }
+	var state : Dictionary = { inspector = _inspector_panel.get_state(), nodes = _blackboard_panel.get_state(), preview = _preview_panel.get_state() }
 	EditorInterface.get_editor_settings().set_project_metadata("noa_textures", LAYOUT_KEY, state)
 
 func _restore_panel_layout() -> void:
@@ -237,6 +257,8 @@ func _restore_panel_layout() -> void:
 			_inspector_panel.set_state(state.inspector)
 		if state.has("nodes"):
 			_blackboard_panel.set_state(state.nodes)
+		if state.has("preview"):
+			_preview_panel.set_state(state.preview)
 
 ## Fills the node list (the Blackboard) from the graph: one entry per node, shown by its type.
 var _blackboard_names : Dictionary = {}   # entry id -> generator name
@@ -966,6 +988,21 @@ func _show_properties(gen : MMGenBase) -> void:
 func _request_previews() -> void:
 	if _timer != null and not _loading:
 		_timer.start()
+		_request_material_preview()
+
+## The big picture: the whole graph as it is now, rendered in the background.
+func _request_material_preview() -> void:
+	if _material_preview == null or graph == null or _loading or not _material_preview.is_visible_in_tree():
+		return
+	_material_preview.request_update(JSON.stringify(_snapshot()))
+
+func _set_material_preview_visible(shown : bool) -> void:
+	if _preview_panel != null:
+		_preview_panel.visible = shown
+	elif _material_preview != null:
+		_material_preview.visible = shown
+	if shown:
+		_request_material_preview.call_deferred()
 
 func _refresh_previews() -> void:
 	if graph == null:

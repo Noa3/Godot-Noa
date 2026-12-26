@@ -7,6 +7,7 @@ extends Node3D
 #   --sss=0|1       screen-space scattering strength of the skin/wax/leaf material (default 1)
 #   --skin=0|1      skin profile (default 1)
 #   --trans=0|1     transmittance (default 0)
+#   --depth=<transmittance depth> (leaf, candle, slab), --thick_cm=<slab thickness>, --light=directional|omni (slab)
 #   --out=<file.png> --frames=<n>
 # Without the ones above the scene is built once, rendered, measured, then (for leak and texture) built again for the comparison.
 
@@ -109,6 +110,8 @@ func _ready() -> void:
 			line += await _scene_terminator(sss, skin, out, frames)
 		"glow":
 			line += await _scene_glow(sss, skin, out, frames)
+		"slab":
+			line += await _scene_slab(out, frames)
 		"leaf":
 			line += await _scene_leaf(sss, trans, out, frames)
 		"candle":
@@ -212,6 +215,41 @@ func _scene_glow(sss: float, skin: bool, out: String, frames: int) -> String:
 		r += " %d:%.4f" % [d, top.get_pixel(int(c.x), int(c.y) + d).srgb_to_linear().r - amb]
 	return r
 
+# A slab of the given thickness in cm lit from behind (shadow on). Light that arrives through it: the picture with transmittance minus
+# the one without, center patch. The expected value falls like exp(-(8.25 * thickness / depth)^2) (depth = --depth, default 0.4).
+func _scene_slab(out: String, frames: int) -> String:
+	if arg("light", "directional") == "omni":
+		var o := OmniLight3D.new()
+		o.position = Vector3(0, 0, -6)
+		o.omni_range = 30.0
+		o.light_energy = float(arg("energy", 5.0))
+		o.shadow_enabled = true
+		add_child(o)
+	else:
+		_light(Vector3(0, 180, 0), 2.0, true)
+	var t := float(arg("thick_cm", 2.0)) * 0.01
+	var box := BoxMesh.new()
+	box.size = Vector3(2, 2, maxf(t, 0.0005))
+	var mi := MeshInstance3D.new()
+	mi.mesh = box
+	mi.position = Vector3(0, 0, -3)
+	add_child(mi)
+	var depth := float(arg("depth", 0.4))
+	mi.material_override = _mat(Color(0.2, 0.55, 0.1), 1.0, false, true, Color(0.4, 0.9, 0.2), depth)
+	var with_t := await _render(frames)
+	if out != "":
+		with_t.save_png(out)
+	mi.material_override = _mat(Color(0.2, 0.55, 0.1), 1.0, false, false)
+	var without := await _render(frames)
+	var c := cam.unproject_position(Vector3(0, 0, -3 + t * 0.5))
+	var a := 0.0
+	var b := 0.0
+	for y in range(-20, 20):
+		for x in range(-20, 20):
+			a += with_t.get_pixel(int(c.x) + x, int(c.y) + y).srgb_to_linear().g
+			b += without.get_pixel(int(c.x) + x, int(c.y) + y).srgb_to_linear().g
+	return " thick_cm=%s depth=%s through_green=%.4f expected_shape=%.4f" % [arg("thick_cm", 2.0), depth, (a - b) / 1600.0, exp(-pow(8.25 * t / depth, 2.0))]
+
 # A thin double sided leaf lit only from behind, with and without transmittance.
 func _scene_leaf(sss: float, trans: bool, out: String, frames: int) -> String:
 	_light(Vector3(0, 180, 0) + Vector3(-15, 0, 0), 2.0, true)
@@ -219,7 +257,7 @@ func _scene_leaf(sss: float, trans: bool, out: String, frames: int) -> String:
 	q.size = Vector2(2, 2)
 	var mi := MeshInstance3D.new()
 	mi.mesh = q
-	mi.material_override = _mat(Color(0.2, 0.55, 0.1), sss, false, trans, Color(0.4, 0.9, 0.2), 2.0)
+	mi.material_override = _mat(Color(0.2, 0.55, 0.1), sss, false, trans, Color(0.4, 0.9, 0.2), float(arg("depth", 2.0)))
 	mi.position = Vector3(0, 0, -3)
 	add_child(mi)
 	var im := await _render(frames)
@@ -242,7 +280,7 @@ func _scene_candle(sss: float, trans: bool, out: String, frames: int) -> String:
 	cyl.height = 1.4
 	var mi := MeshInstance3D.new()
 	mi.mesh = cyl
-	mi.material_override = _mat(Color(0.9, 0.82, 0.65), sss, false, trans, Color(1.0, 0.55, 0.25), 4.0)
+	mi.material_override = _mat(Color(0.9, 0.82, 0.65), sss, false, trans, Color(1.0, 0.55, 0.25), float(arg("depth", 4.0)))
 	mi.position = Vector3(0, 0, -3)
 	add_child(mi)
 	var o := OmniLight3D.new()

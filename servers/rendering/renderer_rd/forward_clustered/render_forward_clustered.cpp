@@ -5547,6 +5547,10 @@ RenderForwardClustered::RenderForwardClustered() {
 		}
 #endif
 
+		if (bool(GLOBAL_GET("rendering/environment/subsurface_scattering/exact_thickness"))) {
+			defines += "\n#define SSS_EXACT_THICKNESS\n";
+		}
+
 		scene_shader.init(defines);
 	}
 

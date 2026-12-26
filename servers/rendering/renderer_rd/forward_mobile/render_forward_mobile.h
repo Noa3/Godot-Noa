@@ -74,6 +74,8 @@ private:
 
 	SceneShaderForwardMobile scene_shader;
 	bool disable_ubershaders = false;
+	// Draw consecutive identical elements with a single instanced draw call (see _fill_instance_data).
+	bool merge_identical_instances = true;
 
 	/* Render Buffer */
 
@@ -403,6 +405,7 @@ private:
 	};
 
 	struct RenderElementInfo {
+		enum { MAX_REPEATS = (1 << 20) - 1 };
 		union {
 			struct {
 				uint32_t lod_index : 8;
@@ -412,6 +415,9 @@ private:
 			};
 			uint32_t value;
 		};
+		// Number of consecutive elements (including this one) that are drawn with one instanced draw call.
+		// Set on every element of a run, counting down, so a run can be entered at any element.
+		uint32_t repeat;
 	};
 
 	static_assert(std::is_trivially_destructible_v<RenderElementInfo>);

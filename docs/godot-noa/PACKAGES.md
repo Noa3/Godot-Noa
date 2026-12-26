@@ -154,3 +154,12 @@ Neue, alle optionalen Felder eines Katalogeintrags (alte Einträge ohne sie funk
   Tags vorkommen), Filter Alle / Installiert / Nicht installiert / Updates. Jedes Paket bleibt einzeln wählbar.
 
 Test: `godot --headless --editor --path tools/godot-noa/tests/catalog_groups` gibt `RESULT: PASS` aus.
+
+## Wunschliste eines Projekts (`packages.wanted.json`)
+
+Der Unity-Import schreibt `res://packages.wanted.json` mit `{"wanted": ["spline_kit", "level_kit"]}`: Katalog-Ids von Paketen, die zum
+Unity-Projekt passen (`catalog_id` in `misc/noa/unity_package_map.json`). Beim Öffnen (wenn nichts anderes fehlt) lädt der Paketmanager den
+Katalog, löst die Ids samt Abhängigkeiten auf und stellt **eine** Frage (Quellen, Größe, Zustimmungstexte). Nichts wird vorher geladen; "Abbrechen"
+lässt alles unverändert (die Datei bleibt, die Frage kommt beim nächsten Öffnen wieder). Nach der Installation, oder wenn alles schon
+im Projekt ist, wird die Datei gelöscht. Ungültige Ids, Doppelte und mehr als 50 Einträge werden verworfen; Ids, die der Katalog nicht kennt,
+werden in der Frage genannt und übersprungen.

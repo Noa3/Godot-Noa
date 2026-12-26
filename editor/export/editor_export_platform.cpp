@@ -436,6 +436,7 @@ Error EditorExportPlatform::_encrypt_and_store_data(Ref<FileAccess> p_fd, const 
 static constexpr int64_t COMPRESS_MIN_SIZE = 1024;
 static constexpr int64_t COMPRESS_MAX_SIZE = 1024LL * 1024 * 1024; // The file is unpacked into memory when it is opened.
 static constexpr int64_t COMPRESS_CHUNKED_FROM = 1024 * 1024; // Files this big are stored in chunks (method 2).
+static constexpr int64_t COMPRESS_SINGLE_TRY_UP_TO = 32 * 1024 * 1024; // Files up to this size are also tried as one block (see _compress_pending_file).
 static constexpr int64_t COMPRESS_CHUNK_SIZE = 256 * 1024; // Small enough to unpack many at once, big enough to lose little compression (about 1 point).
 static constexpr uint64_t COMPRESS_BATCH_BYTES = 256ULL * 1024 * 1024;
 static constexpr uint64_t COMPRESS_CACHE_LIMIT = 4ULL * 1024 * 1024 * 1024;
@@ -470,7 +471,7 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 	for (int i = 0; i < 16; i++) {
 		key += String::num_int64(hash[i], 16, false).lpad(2, "0");
 	}
-	key += vformat("_%d_%d_c%d_%d", (int64_t)data.size(), pf.level, (int)(COMPRESS_CHUNKED_FROM / 1024), (int)(COMPRESS_CHUNK_SIZE / 1024));
+	key += vformat("_%d_%d_c%d_%d_s%d", (int64_t)data.size(), pf.level, (int)(COMPRESS_CHUNKED_FROM / 1024), (int)(COMPRESS_CHUNK_SIZE / 1024), (int)(COMPRESS_SINGLE_TRY_UP_TO / (1024 * 1024)));
 	const String cache_file = pf.cache_dir.path_join(key + ".gnz");
 	const String cache_raw = pf.cache_dir.path_join(key + ".raw"); // Remembers that the file is not worth compressing.
 
@@ -491,8 +492,12 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 		}
 	}
 
-	Vector<uint8_t> packed;
-	bool worth = false;
+	// Less than 10% smaller: store as it is, which also loads faster.
+	auto is_worth = [&](int64_t p_total) {
+		return p_total > 0 && p_total * 10 <= int64_t(data.size()) * 9 - PACK_COMPRESSED_HEADER_SIZE * 10;
+	};
+
+	Vector<uint8_t> chunked; // Empty when not tried or not worth it.
 	if (data.size() >= COMPRESS_CHUNKED_FROM) {
 		// Independent chunks: a game unpacks only what it reads, and several chunks at the same time.
 		const int64_t count = (data.size() + COMPRESS_CHUNK_SIZE - 1) / COMPRESS_CHUNK_SIZE;
@@ -514,9 +519,9 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 			chunks.write[c] = buf;
 			total += n;
 		}
-		if (!failed && total * 10 <= int64_t(data.size()) * 9 - PACK_COMPRESSED_HEADER_SIZE * 10) {
-			packed.resize(PACK_COMPRESSED_HEADER_SIZE + total);
-			uint8_t *dst = packed.ptrw();
+		if (!failed && is_worth(total)) {
+			chunked.resize(PACK_COMPRESSED_HEADER_SIZE + total);
+			uint8_t *dst = chunked.ptrw();
 			encode_uint32(PACK_COMPRESSED_MAGIC, dst);
 			encode_uint32(PACK_COMPRESSED_METHOD_ZSTD_CHUNKED, dst + 4);
 			encode_uint64(total, dst + 8);
@@ -532,25 +537,36 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 				memcpy(dst, chunks[c].ptr(), chunks[c].size());
 				dst += chunks[c].size();
 			}
-			pf.stored = packed;
-			pf.compressed = true;
-			worth = true;
 		}
-	} else {
-		packed.resize(PACK_COMPRESSED_HEADER_SIZE + Compression::get_max_compressed_buffer_size(data.size(), Compression::MODE_ZSTD));
-		const int64_t packed_size = Compression::compress_zstd(packed.ptrw() + PACK_COMPRESSED_HEADER_SIZE, data.ptr(), data.size(), pf.level);
-		// Less than 10% smaller: store as it is, which also loads faster.
-		worth = packed_size > 0 && packed_size * 10 <= int64_t(data.size()) * 9 - PACK_COMPRESSED_HEADER_SIZE * 10;
-		if (worth) {
-			uint8_t *dst = packed.ptrw();
+	}
+
+	// Chunks cost some size, most for data that repeats over long distances (samples, big tables). A file that is not
+	// huge is also tried as one block, and that wins when it is clearly smaller than the chunks (10%) or when the
+	// chunks were not worth it at all.
+	Vector<uint8_t> single;
+	if (data.size() < COMPRESS_CHUNKED_FROM || data.size() <= COMPRESS_SINGLE_TRY_UP_TO) {
+		single.resize(PACK_COMPRESSED_HEADER_SIZE + Compression::get_max_compressed_buffer_size(data.size(), Compression::MODE_ZSTD));
+		const int64_t packed_size = Compression::compress_zstd(single.ptrw() + PACK_COMPRESSED_HEADER_SIZE, data.ptr(), data.size(), pf.level);
+		if (is_worth(packed_size)) {
+			uint8_t *dst = single.ptrw();
 			encode_uint32(PACK_COMPRESSED_MAGIC, dst);
 			encode_uint32(PACK_COMPRESSED_METHOD_ZSTD, dst + 4);
 			encode_uint64(packed_size, dst + 8);
-			packed.resize(PACK_COMPRESSED_HEADER_SIZE + packed_size);
-			pf.stored = packed;
-			pf.compressed = true;
+			single.resize(PACK_COMPRESSED_HEADER_SIZE + packed_size);
+		} else {
+			single.clear();
 		}
 	}
+
+	bool worth = false;
+	if (!chunked.is_empty() && !single.is_empty()) {
+		pf.stored = single.size() * 10 <= chunked.size() * 9 ? single : chunked;
+		worth = true;
+	} else if (!chunked.is_empty() || !single.is_empty()) {
+		pf.stored = chunked.is_empty() ? single : chunked;
+		worth = true;
+	}
+	pf.compressed = worth;
 
 	if (!pf.cache_dir.is_empty()) {
 		// Write to a temporary name first, so that a half written file is never taken from the cache.

@@ -82,7 +82,7 @@ func _init() -> void:
 		f.close()
 	# Loading on worker threads at the same time must not deadlock and must give the same data.
 	for path in files:
-		if path.ends_with("large.json") or path.ends_with("big.json"):
+		if path.ends_with("large.json") or path.ends_with("big.json") or path.ends_with("repeat.bin"):
 			jobs.append(path)
 	results.resize(jobs.size() * 4)
 	var group := WorkerThreadPool.add_group_task(_hash_job, results.size())

@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -81,7 +82,16 @@ def main():
                 .replace("mipmaps/generate=false", "mipmaps/generate=true")
             )
             imp.write_text(text)
+            # The editor only reimports when the .import file looks newer than what it saw, and a file written in
+            # the same second as the import before it does not: make it newer, and remove the old result.
+            later = time.time() + 10
+            os.utime(imp, (later, later))
+            for old in (project / ".godot" / "imported").glob(f"{name}.png-*"):
+                old.unlink()
         run([editor, "--headless", "--path", project, "--import"], env=env)
+        for name in ("tex_a", "tex_b"):
+            if "path.s3tc" not in (project / f"{name}.png.import").read_text():
+                sys.exit(f"Test setup error: {name}.png was not reimported as a VRAM compressed texture.")
 
         def export(name, edits, patch_base=None, key=False):
             run_env = dict(env, GODOT_SCRIPT_ENCRYPTION_KEY=KEY) if key else env
@@ -167,7 +177,11 @@ def main():
                     f"{pack.name}: data/large.json (1 MiB and more) should be stored in chunks (method 2)",
                 )
                 check(methods.get("data/big.json") == 1, f"{pack.name}: data/big.json should be one block (method 1)")
-            for must in ("data/big.json", "data/large.json"):
+                check(
+                    methods.get("data/repeat.bin") == 1,
+                    f"{pack.name}: data/repeat.bin repeats over long distances and should be stored as one block (method 1)",
+                )
+            for must in ("data/big.json", "data/large.json", "data/repeat.bin"):
                 check(must in compressed, f"{pack.name}: {must} should be compressed")
             flat_tex = [p for p in files if p.startswith(".godot/imported/tex_a.png-") and p.endswith(".ctex")]
             noisy_tex = [p for p in files if p.startswith(".godot/imported/tex_c.png-") and p.endswith(".ctex")]

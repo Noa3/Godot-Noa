@@ -23,7 +23,9 @@ What to know:
   point of compression). A read unpacks only the blocks it touches, and a read that covers several blocks
   unpacks them at the same time on the worker threads, straight into the buffer of the caller. Seeking, partial
   reads and streaming therefore work on big files without unpacking the whole file first, and loading a big
-  texture uses all cores. Files over 1 GiB are not compressed. Video is still excluded by default, because it
+  texture uses all cores. Data that repeats over long distances (audio samples, big tables) loses much more in
+  blocks, so a file of up to 32 MiB is also compressed as one block, and that is stored instead (method 1) when it
+  is at least 10% smaller than the blocks. Files over 1 GiB are not compressed. Video is still excluded by default, because it
   gains little and is read in many small pieces.
 - Packs written before the blocks existed (version 5 with method 1 only) still load. An older build of the fork
   refuses a file with method 2 with "damaged or uses an unknown method".

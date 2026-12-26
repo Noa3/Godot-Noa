@@ -46,6 +46,16 @@ func _init() -> void:
 		noise[i] = rng.randi() % 256
 	_write("res://data/random.bin", noise)
 
+	# 512 KiB of noise three times in a row: in chunks of 256 KiB nothing repeats, as one block it shrinks to a third.
+	var block := PackedByteArray()
+	block.resize(512 * 1024)
+	for i in block.size():
+		block[i] = rng.randi() % 256
+	var repeated := PackedByteArray()
+	for i in 3:
+		repeated.append_array(block)
+	_write("res://data/repeat.bin", repeated)
+
 	var video := PackedByteArray()
 	video.resize(100000) # All zeros: would compress very well, but videos are excluded.
 	_write("res://video/clip.ogv", video)

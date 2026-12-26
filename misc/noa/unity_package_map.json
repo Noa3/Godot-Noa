@@ -1,0 +1,640 @@
+{
+	"_comment": "Unity package id -> counterpart in Godot-Noa. status: ok, partial, missing, no. See docs/godot-noa/UNITY_PACKAGES.md. No Unity package code is used. catalog_id is the id of the entry in the extension catalog (misc/noa/extensions/catalog); the entry may not exist in every build, then the package can only be named.",
+	"packages": {
+		"com.unity.2d.animation": {
+			"status": "partial",
+			"counterpart": "2D editor work",
+			"note": "2D thread"
+		},
+		"com.unity.2d.aseprite": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Importer as a package; ask the 2D thread"
+		},
+		"com.unity.2d.pixel-perfect": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Small, widely used"
+		},
+		"com.unity.2d.psdimporter": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Importer as a package; ask the 2D thread"
+		},
+		"com.unity.2d.sprite": {
+			"status": "ok",
+			"counterpart": "Sprite2D / TileMap (built in)",
+			"note": ""
+		},
+		"com.unity.2d.spriteshape": {
+			"status": "partial",
+			"counterpart": "2D editor work",
+			"note": "2D thread"
+		},
+		"com.unity.2d.tilemap": {
+			"status": "ok",
+			"counterpart": "Sprite2D / TileMap (built in)",
+			"note": ""
+		},
+		"com.unity.2d.tilemap.extras": {
+			"status": "partial",
+			"counterpart": "2D editor work",
+			"note": "2D thread"
+		},
+		"com.unity.2d.tooling": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.adaptiveperformance": {
+			"status": "partial",
+			"counterpart": "Adaptive Performance thread",
+			"note": ""
+		},
+		"com.unity.adaptiveperformance.apple": {
+			"status": "partial",
+			"counterpart": "Adaptive Performance thread",
+			"note": ""
+		},
+		"com.unity.adaptiveperformance.google.android": {
+			"status": "partial",
+			"counterpart": "Adaptive Performance thread",
+			"note": ""
+		},
+		"com.unity.addressables": {
+			"status": "partial",
+			"counterpart": "module content_packs / PCK",
+			"note": ""
+		},
+		"com.unity.addressables.android": {
+			"status": "partial",
+			"counterpart": "module content_packs / PCK",
+			"note": ""
+		},
+		"com.unity.ads": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.ads.ios-support": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.ai.inference": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Possible later as a GDExtension package"
+		},
+		"com.unity.ai.navigation": {
+			"status": "ok",
+			"counterpart": "Navigation + NavigationMover3D",
+			"note": ""
+		},
+		"com.unity.animation.rigging": {
+			"status": "partial",
+			"counterpart": "module ik_posing",
+			"note": ""
+		},
+		"com.unity.asset-manager-for-unity": {
+			"status": "partial",
+			"counterpart": "module content_packs / PCK",
+			"note": ""
+		},
+		"com.unity.behavior": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Not for now (decision of the developer); goap and graph_script exist"
+		},
+		"com.unity.burst": {
+			"status": "partial",
+			"counterpart": "@native functions / packed_math / Mathf",
+			"note": ""
+		},
+		"com.unity.charactercontroller": {
+			"status": "ok",
+			"counterpart": "CharacterBody2D/3D (built in)",
+			"note": ""
+		},
+		"com.unity.cinemachine": {
+			"status": "ok",
+			"counterpart": "module virtual_camera",
+			"note": "3D; 2D follows"
+		},
+		"com.unity.collab-proxy": {
+			"status": "ok",
+			"counterpart": "package git_support",
+			"note": "",
+			"catalog_id": "git_support"
+		},
+		"com.unity.collections": {
+			"status": "no",
+			"counterpart": "packed_math / @native / Jolt",
+			"note": "No ECS conversion (decision of the developer)"
+		},
+		"com.unity.connect.share": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.dedicated-server": {
+			"status": "ok",
+			"counterpart": "module server_runtime",
+			"note": ""
+		},
+		"com.unity.device-simulator.devices": {
+			"status": "missing",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.editorcoroutines": {
+			"status": "ok",
+			"counterpart": "await",
+			"note": ""
+		},
+		"com.unity.entities": {
+			"status": "no",
+			"counterpart": "packed_math / @native / Jolt",
+			"note": "No ECS conversion (decision of the developer)"
+		},
+		"com.unity.entities.graphics": {
+			"status": "no",
+			"counterpart": "packed_math / @native / Jolt",
+			"note": "No ECS conversion (decision of the developer)"
+		},
+		"com.unity.external-dependency-manager": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.formats.alembic": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Small; little demand"
+		},
+		"com.unity.formats.fbx": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Small; little demand"
+		},
+		"com.unity.ide.rider": {
+			"status": "ok",
+			"counterpart": "external editors (built in)",
+			"note": ""
+		},
+		"com.unity.ide.visualstudio": {
+			"status": "ok",
+			"counterpart": "external editors (built in)",
+			"note": ""
+		},
+		"com.unity.inputsystem": {
+			"status": "ok",
+			"counterpart": "module input_system",
+			"note": ""
+		},
+		"com.unity.learn.iet-framework": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.learn.iet-framework.authoring": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.localization": {
+			"status": "partial",
+			"counterpart": "TranslationServer (built in)",
+			"note": "Import of string tables missing"
+		},
+		"com.unity.mathematics": {
+			"status": "partial",
+			"counterpart": "@native functions / packed_math / Mathf",
+			"note": ""
+		},
+		"com.unity.memoryprofiler": {
+			"status": "partial",
+			"counterpart": "Memory Profiler (PR)",
+			"note": ""
+		},
+		"com.unity.microsoft.gdk": {
+			"status": "partial",
+			"counterpart": "package xbox",
+			"note": "",
+			"catalog_id": "xbox-godot-sample"
+		},
+		"com.unity.microsoft.gdk.intelligent-delivery": {
+			"status": "partial",
+			"counterpart": "package xbox",
+			"note": ""
+		},
+		"com.unity.microsoft.gdk.tools": {
+			"status": "partial",
+			"counterpart": "package xbox",
+			"note": ""
+		},
+		"com.unity.ml-agents": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Possible later as a GDExtension package"
+		},
+		"com.unity.mobile.android-logcat": {
+			"status": "missing",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.mobile.notifications": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Packages per store"
+		},
+		"com.unity.multiplayer.playmode": {
+			"status": "ok",
+			"counterpart": "several instances (built in)",
+			"note": ""
+		},
+		"com.unity.multiplayer.tools": {
+			"status": "ok",
+			"counterpart": "module netcode",
+			"note": ""
+		},
+		"com.unity.netcode": {
+			"status": "no",
+			"counterpart": "packed_math / @native / Jolt",
+			"note": "No ECS conversion (decision of the developer)"
+		},
+		"com.unity.netcode.gameobjects": {
+			"status": "ok",
+			"counterpart": "module netcode",
+			"note": ""
+		},
+		"com.unity.performance.profile-analyzer": {
+			"status": "missing",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.physics": {
+			"status": "no",
+			"counterpart": "packed_math / @native / Jolt",
+			"note": "No ECS conversion (decision of the developer)"
+		},
+		"com.unity.platformtoolkit": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.polyspatial.extensions": {
+			"status": "partial",
+			"counterpart": "module visionos_xr",
+			"note": ""
+		},
+		"com.unity.polyspatial.visionos": {
+			"status": "partial",
+			"counterpart": "module visionos_xr",
+			"note": ""
+		},
+		"com.unity.postprocessing": {
+			"status": "ok",
+			"counterpart": "module post_process",
+			"note": ""
+		},
+		"com.unity.probuilder": {
+			"status": "ok",
+			"counterpart": "package level_kit",
+			"note": "",
+			"catalog_id": "level_kit"
+		},
+		"com.unity.profiling.core": {
+			"status": "missing",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.profiling.systemmetrics.mali": {
+			"status": "missing",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.project-auditor-rules": {
+			"status": "ok",
+			"counterpart": "module project_checker",
+			"note": ""
+		},
+		"com.unity.purchasing": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Packages per store"
+		},
+		"com.unity.recorder": {
+			"status": "ok",
+			"counterpart": "Movie Maker mode (built in)",
+			"note": ""
+		},
+		"com.unity.remote-config": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.render-pipelines.core": {
+			"status": "no",
+			"counterpart": "Godot renderers (Forward+/Mobile/Compatibility)",
+			"note": "Pipelines are not exchangeable; the importer converts materials and settings"
+		},
+		"com.unity.render-pipelines.high-definition": {
+			"status": "no",
+			"counterpart": "Godot renderers (Forward+/Mobile/Compatibility)",
+			"note": "Pipelines are not exchangeable; the importer converts materials and settings"
+		},
+		"com.unity.render-pipelines.universal": {
+			"status": "no",
+			"counterpart": "Godot renderers (Forward+/Mobile/Compatibility)",
+			"note": "Pipelines are not exchangeable; the importer converts materials and settings"
+		},
+		"com.unity.rendering.denoising": {
+			"status": "ok",
+			"counterpart": "lightmapper denoiser (built in)",
+			"note": ""
+		},
+		"com.unity.scriptablebuildpipeline": {
+			"status": "partial",
+			"counterpart": "module content_packs / PCK",
+			"note": ""
+		},
+		"com.unity.sdk.linux-arm64": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.sdk.linux-x86_64": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.services.analytics": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.apis": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.authentication": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.ccd.management": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.cloud-build": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.cloud-diagnostics": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.cloudsave": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.deployment": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.economy": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.friends": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.leaderboards": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.levelplay": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.moderation": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.multiplayer": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.playeraccounts": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.push-notifications": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.tooling": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.user-reporting": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.services.vivox": {
+			"status": "no",
+			"counterpart": "",
+			"note": "Unity's online service; no counterpart without Unity's servers (see Steam/Discord/Xbox packages, module savegame)"
+		},
+		"com.unity.shadergraph": {
+			"status": "partial",
+			"counterpart": "VisualShader",
+			"note": "Import of Shader Graph files missing"
+		},
+		"com.unity.sharp-zip-lib": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.splines": {
+			"status": "ok",
+			"counterpart": "package spline_kit",
+			"note": "",
+			"catalog_id": "spline_kit"
+		},
+		"com.unity.steamworks-api": {
+			"status": "ok",
+			"counterpart": "package steam",
+			"note": "",
+			"catalog_id": "godotsteam"
+		},
+		"com.unity.sysroot.base": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.terrain-tools": {
+			"status": "partial",
+			"counterpart": "BBTerrain",
+			"note": ""
+		},
+		"com.unity.test-framework": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Package; useful for teams"
+		},
+		"com.unity.test-framework.performance": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Package; useful for teams"
+		},
+		"com.unity.testtools.codecoverage": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Package; useful for teams"
+		},
+		"com.unity.timeline": {
+			"status": "ok",
+			"counterpart": "module timeline",
+			"note": ""
+		},
+		"com.unity.toolchain.linux-x86_64-linux": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.toolchain.macos-arm64-linux": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.toolchain.macos-x86_64-linux": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.toolchain.win-arm64-linux": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.toolchain.win-x86_64-linux": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.transport": {
+			"status": "ok",
+			"counterpart": "module netcode",
+			"note": ""
+		},
+		"com.unity.ugui": {
+			"status": "ok",
+			"counterpart": "Control nodes",
+			"note": ""
+		},
+		"com.unity.ui.test-framework": {
+			"status": "no",
+			"counterpart": "",
+			"note": ""
+		},
+		"com.unity.visualeffectgraph": {
+			"status": "partial",
+			"counterpart": "particle_system / particle_effects",
+			"note": "See UNITY_PARTICLES.md"
+		},
+		"com.unity.visualscripting": {
+			"status": "ok",
+			"counterpart": "module graph_script",
+			"note": ""
+		},
+		"com.unity.web.stripping-tool": {
+			"status": "ok",
+			"counterpart": "Slim Export",
+			"note": ""
+		},
+		"com.unity.xr.androidxr-openxr": {
+			"status": "ok",
+			"counterpart": "OpenXR (built in)",
+			"note": ""
+		},
+		"com.unity.xr.arcore": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Large work; package"
+		},
+		"com.unity.xr.arfoundation": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Large work; package"
+		},
+		"com.unity.xr.arkit": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Large work; package"
+		},
+		"com.unity.xr.compositionlayers": {
+			"status": "ok",
+			"counterpart": "OpenXR (built in)",
+			"note": ""
+		},
+		"com.unity.xr.hands": {
+			"status": "ok",
+			"counterpart": "OpenXR (built in)",
+			"note": ""
+		},
+		"com.unity.xr.interaction.toolkit": {
+			"status": "missing",
+			"counterpart": "",
+			"note": "Package"
+		},
+		"com.unity.xr.legacyinputhelpers": {
+			"status": "ok",
+			"counterpart": "OpenXR (built in)",
+			"note": ""
+		},
+		"com.unity.xr.management": {
+			"status": "ok",
+			"counterpart": "OpenXR (built in)",
+			"note": ""
+		},
+		"com.unity.xr.meta-openxr": {
+			"status": "ok",
+			"counterpart": "OpenXR (built in)",
+			"note": ""
+		},
+		"com.unity.xr.oculus": {
+			"status": "ok",
+			"counterpart": "OpenXR (built in)",
+			"note": ""
+		},
+		"com.unity.xr.openxr": {
+			"status": "ok",
+			"counterpart": "OpenXR (built in)",
+			"note": ""
+		},
+		"com.unity.xr.visionos": {
+			"status": "partial",
+			"counterpart": "module visionos_xr",
+			"note": ""
+		}
+	}
+}

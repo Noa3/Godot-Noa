@@ -1,0 +1,319 @@
+/**************************************************************************/
+/*  project_checker_assets.cpp                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#ifdef TOOLS_ENABLED
+
+#include "project_checker.h"
+#include "project_checker_context.h"
+
+#include "core/io/config_file.h"
+#include "core/io/file_access.h"
+#include "core/string/translation_server.h"
+
+// -------------------------------------------------------------------------------------------------------------
+// Image sizes, read from the file header only (no decoding).
+
+static uint16_t _get_be16(Ref<FileAccess> &f) {
+	const uint16_t hi = f->get_8();
+	const uint16_t lo = f->get_8();
+	return (hi << 8) | lo;
+}
+
+static uint32_t _get_be32(Ref<FileAccess> &f) {
+	const uint32_t hi = _get_be16(f);
+	const uint32_t lo = _get_be16(f);
+	return (hi << 16) | lo;
+}
+
+bool ProjectChecker::read_image_size(const String &p_disk_path, int &r_width, int &r_height) {
+	Ref<FileAccess> f = FileAccess::open(p_disk_path, FileAccess::READ);
+	if (f.is_null() || f->get_length() < 26) {
+		return false;
+	}
+	const String ext = p_disk_path.get_extension().to_lower();
+	r_width = 0;
+	r_height = 0;
+
+	if (ext == "png") {
+		const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
+		for (int i = 0; i < 8; i++) {
+			if (f->get_8() != sig[i]) {
+				return false;
+			}
+		}
+		_get_be32(f); // IHDR length.
+		if (f->get_32() != 0x52444849) { // "IHDR", read little-endian.
+			return false;
+		}
+		r_width = _get_be32(f);
+		r_height = _get_be32(f);
+	} else if (ext == "jpg" || ext == "jpeg") {
+		if (f->get_8() != 0xFF || f->get_8() != 0xD8) {
+			return false;
+		}
+		while (!f->eof_reached()) {
+			if (f->get_8() != 0xFF) {
+				continue;
+			}
+			uint8_t marker = f->get_8();
+			while (marker == 0xFF && !f->eof_reached()) {
+				marker = f->get_8();
+			}
+			if (marker == 0x00 || marker == 0x01 || marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7)) {
+				continue;
+			}
+			const uint16_t length = _get_be16(f);
+			if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+				f->get_8(); // Precision.
+				r_height = _get_be16(f);
+				r_width = _get_be16(f);
+				break;
+			}
+			if (length < 2) {
+				return false;
+			}
+			f->seek(f->get_position() + length - 2);
+		}
+	} else if (ext == "bmp") {
+		if (f->get_8() != 'B' || f->get_8() != 'M') {
+			return false;
+		}
+		f->seek(18);
+		r_width = int32_t(f->get_32());
+		const int32_t height = int32_t(f->get_32());
+		r_height = height < 0 ? -height : height;
+	} else if (ext == "tga") {
+		f->seek(12);
+		r_width = f->get_16();
+		r_height = f->get_16();
+	} else if (ext == "webp") {
+		if (f->get_32() != 0x46464952) { // "RIFF"
+			return false;
+		}
+		f->get_32();
+		if (f->get_32() != 0x50424557) { // "WEBP"
+			return false;
+		}
+		const uint32_t chunk = f->get_32();
+		f->get_32(); // Chunk size.
+		if (chunk == 0x20385056) { // "VP8 " lossy
+			f->get_buffer(3); // Frame tag.
+			if (f->get_8() != 0x9d || f->get_8() != 0x01 || f->get_8() != 0x2a) {
+				return false;
+			}
+			r_width = f->get_16() & 0x3fff;
+			r_height = f->get_16() & 0x3fff;
+		} else if (chunk == 0x4c385056) { // "VP8L" lossless
+			if (f->get_8() != 0x2f) {
+				return false;
+			}
+			const uint32_t bits = f->get_32();
+			r_width = int(bits & 0x3fff) + 1;
+			r_height = int((bits >> 14) & 0x3fff) + 1;
+		} else if (chunk == 0x58385056) { // "VP8X" extended
+			f->get_32(); // Flags and reserved bytes.
+			const uint32_t w = f->get_8() | (f->get_8() << 8) | (f->get_8() << 16);
+			const uint32_t h = f->get_8() | (f->get_8() << 8) | (f->get_8() << 16);
+			r_width = int(w) + 1;
+			r_height = int(h) + 1;
+		} else {
+			return false;
+		}
+	} else {
+		return false;
+	}
+	return r_width > 0 && r_height > 0;
+}
+
+// Graphics memory of a texture on the card, roughly: 4 bytes per pixel when stored as it is, 1 byte per pixel when
+// compressed for the card (BC7 / ASTC 8x8 class formats), a third more with mipmaps.
+int64_t ProjectChecker::estimate_gpu_bytes(int p_width, int p_height, int p_compress_mode, bool p_mipmaps) {
+	const bool compressed = p_compress_mode == 2 || p_compress_mode == 4;
+	double bytes = double(p_width) * double(p_height) * (compressed ? 1.0 : 4.0);
+	if (p_mipmaps) {
+		bytes *= 4.0 / 3.0;
+	}
+	return int64_t(bytes);
+}
+
+// -------------------------------------------------------------------------------------------------------------
+
+static Ref<ConfigFile> _load_import(ProjectChecker::Context &p_ctx, const String &p_path, const String &p_importer) {
+	Ref<ConfigFile> cf;
+	cf.instantiate();
+	if (cf->load(p_ctx.disk(p_path + ".import")) != OK) {
+		return Ref<ConfigFile>();
+	}
+	if (String(cf->get_value("remap", "importer", "")) != p_importer) {
+		return Ref<ConfigFile>();
+	}
+	return cf;
+}
+
+void ProjectChecker::_check_textures(Context &p_ctx) {
+	for (const String &path : p_ctx.files) {
+		if (!ProjectCheckerUtil::is_image_extension(path.get_extension().to_lower())) {
+			continue;
+		}
+		const Ref<ConfigFile> cf = _load_import(p_ctx, path, "texture");
+		if (cf.is_null()) {
+			continue;
+		}
+		int w = 0;
+		int h = 0;
+		if (!read_image_size(p_ctx.disk(path), w, h)) {
+			continue;
+		}
+		const int mode = cf->get_value("params", "compress/mode", 0);
+		const bool mipmaps = cf->get_value("params", "mipmaps/generate", false);
+		const int size_limit = cf->get_value("params", "process/size_limit", 0);
+		const bool in_3d = p_ctx.textures_in_3d.has(path);
+		const int longest = MAX(w, h);
+		const String category = TTR("Textures");
+
+		if (longest > p_ctx.opts.max_texture_size && (size_limit == 0 || size_limit > p_ctx.opts.max_texture_size)) {
+			const double scale = double(p_ctx.opts.max_texture_size) / longest;
+			const int64_t now = estimate_gpu_bytes(w, h, mode, mipmaps);
+			const int64_t then = estimate_gpu_bytes(int(w * scale), int(h * scale), mode, mipmaps);
+			Fix fix;
+			String note = TTR("If it is used in 2D, shrinking it also shrinks it on screen, so no automatic fix is offered.");
+			if (in_3d) {
+				fix.label = vformat(TTR("Limit the imported size to %d pixels"), p_ctx.opts.max_texture_size);
+				fix.source_path = path;
+				fix.key = "process/size_limit";
+				fix.value = p_ctx.opts.max_texture_size;
+				note = TTR("The source image is not changed, only what is imported from it.");
+			}
+			p_ctx.report("texture_too_large", SEVERITY_WARNING, category, path, -1,
+					vformat(TTR("Texture is %d x %d pixels"), w, h),
+					vformat(TTR("It takes about %s of graphics memory, and about %s at %d pixels, which is usually enough. Very large textures also load slowly and bloat the game download. %s"),
+							ProjectCheckerUtil::human_size(now), ProjectCheckerUtil::human_size(then), p_ctx.opts.max_texture_size, note),
+					now - then, fix);
+		}
+
+		if (in_3d && !mipmaps && p_ctx.textures_in_3d_with_mipmaps.has(path) && longest >= 64) {
+			Fix fix;
+			fix.label = TTR("Turn on mipmaps");
+			fix.source_path = path;
+			fix.key = "mipmaps/generate";
+			fix.value = true;
+			p_ctx.report("texture_no_mipmaps", SEVERITY_WARNING, category, path, -1,
+					TTR("3D texture without mipmaps"),
+					TTR("A 3D material uses this texture with a filter that expects mipmaps, but none are generated. Surfaces far from the camera shimmer and look noisy. Mipmaps add about a third to the memory, which a 3D texture should have anyway. Godot may fix this itself the first time the texture is shown in the 3D editor, but an exported game uses the file as it is imported now."),
+					0, fix);
+		}
+
+		if (in_3d && (mode == 0 || mode == 1 || mode == 3) && longest >= 1024) {
+			const int64_t now = estimate_gpu_bytes(w, h, mode, mipmaps);
+			const int64_t then = estimate_gpu_bytes(w, h, 2, mipmaps);
+			Fix fix;
+			fix.label = TTR("Import as VRAM Compressed");
+			fix.source_path = path;
+			fix.key = "compress/mode";
+			fix.value = 2;
+			p_ctx.report("texture_uncompressed", SEVERITY_WARNING, category, path, -1,
+					vformat(TTR("%d x %d texture in 3D is not compressed for the graphics card"), w, h),
+					vformat(TTR("It takes about %s of graphics memory; VRAM Compressed takes about %s with little visible loss for most 3D textures. Check normal maps and sharp text after the change."),
+							ProjectCheckerUtil::human_size(now), ProjectCheckerUtil::human_size(then)),
+					now - then, fix);
+		}
+	}
+}
+
+void ProjectChecker::_check_audio(Context &p_ctx) {
+	for (const String &path : p_ctx.files) {
+		if (path.get_extension().to_lower() != "wav" || p_ctx.sizes[path] < p_ctx.opts.large_wav_bytes) {
+			continue;
+		}
+		const Ref<ConfigFile> cf = _load_import(p_ctx, path, "wav");
+		if (cf.is_null() || int(cf->get_value("params", "compress/mode", 0)) != 0) {
+			continue;
+		}
+		p_ctx.report("audio_wav_large", SEVERITY_WARNING, TTR("Audio"), path, -1,
+				vformat(TTR("WAV file of %s is imported without compression"), ProjectCheckerUtil::human_size(p_ctx.sizes[path])),
+				TTR("An uncompressed WAV is loaded into memory completely and ships at full size. Music and other long sounds are better as Ogg Vorbis (streamed, a tenth of the size); short effects can use the QOA or ADPCM option in the import settings. This is a quality decision, so no automatic fix is offered."),
+				p_ctx.sizes[path] * 3 / 4);
+	}
+}
+
+void ProjectChecker::_check_duplicates(Context &p_ctx) {
+	if (!p_ctx.enabled("duplicate_file")) {
+		return;
+	}
+	HashMap<int64_t, Vector<String>> by_size;
+	for (const String &path : p_ctx.files) {
+		const String ext = path.get_extension().to_lower();
+		if (ext == "import" || ext == "uid" || path.begins_with("res://addons/")) {
+			continue;
+		}
+		const int64_t size = p_ctx.sizes[path];
+		if (size >= p_ctx.opts.min_duplicate_bytes) {
+			by_size[size].push_back(path);
+		}
+	}
+	Vector<Vector<String>> groups;
+	for (const KeyValue<int64_t, Vector<String>> &kv : by_size) {
+		if (kv.value.size() < 2) {
+			continue;
+		}
+		HashMap<String, Vector<String>> by_hash;
+		for (const String &path : kv.value) {
+			by_hash[FileAccess::get_sha256(p_ctx.disk(path))].push_back(path);
+		}
+		for (const KeyValue<String, Vector<String>> &h : by_hash) {
+			if (h.value.size() >= 2) {
+				groups.push_back(h.value);
+			}
+		}
+	}
+	for (int i = 0; i < groups.size(); i++) {
+		groups.write[i].sort();
+	}
+	struct GroupOrder {
+		bool operator()(const Vector<String> &p_a, const Vector<String> &p_b) const { return p_a[0] < p_b[0]; }
+	};
+	groups.sort_custom<GroupOrder>();
+	for (const Vector<String> &group : groups) {
+		const int64_t size = p_ctx.sizes[group[0]];
+		String list;
+		for (int i = 0; i < group.size() && i < 6; i++) {
+			list += "\n" + group[i];
+		}
+		if (group.size() > 6) {
+			list += "\n" + vformat(TTR("... and %d more"), group.size() - 6);
+		}
+		p_ctx.report("duplicate_file", SEVERITY_INFO, TTR("Files"), group[0], -1,
+				vformat(TTR("%d identical copies of a %s file"), group.size(), ProjectCheckerUtil::human_size(size)),
+				TTR("These files have exactly the same content, so each copy is exported and loaded separately. Keep one and point everything at it. Nothing is merged automatically, because scenes and resources refer to the files by path.") + "\n" + list,
+				size * (group.size() - 1));
+	}
+}
+
+#endif // TOOLS_ENABLED

@@ -510,6 +510,14 @@ static String _read_node_text(const String &p_path, GodotNoaStripUnused::Input::
 	return text;
 }
 
+String GodotNoaStripUnused::read_file_text(const String &p_path, Input::ReadKind &r_kind) {
+	return _read_node_text(p_path, r_kind);
+}
+
+String GodotNoaStripUnused::resolve_uid_path(const String &p_uid) {
+	return _resolve_uid(p_uid);
+}
+
 static void _collect_files(EditorFileSystemDirectory *p_dir, Vector<String> &r_files, Vector<String> &r_dirs) {
 	r_dirs.push_back(p_dir->get_path());
 	for (int i = 0; i < p_dir->get_file_count(); i++) {

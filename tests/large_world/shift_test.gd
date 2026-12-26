@@ -135,7 +135,7 @@ func _test_long_flight() -> void:
 	var world := _make_world()
 	var origin: FloatingOrigin = world.get_node("Origin")
 	var player: Node3D = world.get_node("Player")
-	var speed := 300.0
+	var speed := 3000.0
 	var dt := 1.0 / Engine.physics_ticks_per_second
 	var travelled := 0.0
 	var max_local := 0.0

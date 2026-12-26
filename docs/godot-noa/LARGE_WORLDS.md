@@ -61,6 +61,14 @@ Ein schräger Strahl (Raycast) traf in diesem Test bis 10 000 km auf den Punkt g
 
 Ohne `FloatingOrigin` springt die Kante bei 100 km in Stufen von 18 Pixeln (alle 8 mm) und steht bei 1000 km ganz still. Mit `FloatingOrigin` ist die Linie bei 10 km, 100 km, 1000 km und 10 000 km gleich der bei 0 km (bis auf ein Pixel).
 
+## Schüsse auf große Entfernung: ProjectileTracer3D
+
+`ProjectileTracer3D` (RefCounted) fliegt ein Geschoss in Teilstrecken durch die Physikwelt. Jede Teilstrecke (höchstens `max_segment_length`, Standard 50 m, und `max_step_time`, Standard 0,1 s) ist ein Strahl von der letzten zur nächsten Position, so kann auch ein Geschoss mit 3000 m/s keine dünne Wand überspringen (getestet mit einer 5-cm-Platte). Schwerkraft und Luftwiderstand (`drag_linear`, `drag_quadratic`) werden mit Runge-Kutta 4 gerechnet. Position, Geschwindigkeit und Zeit stehen in 64 Bit und in absoluten Weltkoordinaten: Mit `origin` (dem `FloatingOrigin`) bleibt das Geschoss richtig, auch wenn die Welt mitten im Flug verschoben wird (getestet). `trace(space, position, velocity)` erledigt einen Schuss sofort; für sichtbare Kugeln `start()` und jedes Physik-Bild `advance(space, delta)`. Das Ergebnis enthält `position` (lokal), `world_position` (exakt), `collider`, `normal`, `time`, `distance`. `exclude` lässt den Schützen aus; um nach einem Treffer durchzuschießen, den Körper eintragen und `advance` noch einmal rufen.
+
+## Mehrspieler: WorldAnchor3D
+
+`WorldAnchor3D` als Kind jedes replizierten Objekts hinzufügen und `space_id`, `cell`, `offset` im `MultiplayerSynchronizer` eintragen. Die Seite mit der Autorität schreibt die exakte Position, alle anderen setzen das Objekt mit ihrem eigenen `FloatingOrigin` an die richtige Stelle (getestet mit zwei Welten mit verschiedenem Nullpunkt). `mode` ist `AUTO`: Autorität sendet, die anderen empfangen. Für Vorhersage und Interpolation liefert `world_position` die `WorldPosition`; der Netcode rechnet damit.
+
 ## Was beim Verschieben passiert
 
 - Alle `Node3D` unter der Wurzel (außer in der Ignore-Gruppe) werden um `-Zellen * Zellgröße` verschoben, die Wurzel selbst nicht. `top_level`-Knoten werden einzeln verschoben. Bodys, Areas, Lichter, Meshes, Navigationsregionen laufen so mit; Geschwindigkeiten bleiben, Areas lösen kein Signal aus (getestet).
@@ -77,12 +85,12 @@ Ohne `FloatingOrigin` springt die Kante bei 100 km in Stufen von 18 Pixeln (alle
 - Eine Verschiebung weckt schlafende Körper und kann in sehr großen Szenen einen Frame lang ruckeln (viele statische Körper).
 - SDFGI, Volumennebel mit Zeit-Glättung und Reflexionssonden zeichnen nach dem Verschieben einmal neu. Nicht gemessen (keine GPU in der Cloud).
 - Code, der Weltpositionen länger als einen Tick in `Vector3` hält, muss `origin_shifted` auswerten oder `WorldPosition` nehmen.
-- Ein Schuss auf weite Strecken, doppelte Genauigkeit und verschachtelte Räume mit eigenem Maßstab folgen in eigenen PRs (siehe unten).
+- Doppelte Genauigkeit und verschachtelte Räume mit eigenem Maßstab folgen in eigenen PRs (siehe unten).
 
 ## Plan
 
-1. (dieser PR) `WorldPosition`, `FloatingOrigin`, Messungen.
-2. `ProjectileTracer3D` (Teilstrecken, relativ zum Schützen) und `WorldAnchor3D` (Replikation für Mehrspieler).
+1. `WorldPosition`, `FloatingOrigin`, Messungen (PR 210).
+2. `ProjectileTracer3D` und `WorldAnchor3D` (dieser PR).
 3. Doppelte Genauigkeit prüfen (Bauart `precision=double`).
 4. Verschachtelte Räume mit eigenem Maßstab (Sonnensystem, Planet, Raumschiff, Käfer) und Laden um den Spieler.
 
@@ -90,6 +98,7 @@ Ohne `FloatingOrigin` springt die Kante bei 100 km in Stufen von 18 Pixeln (alle
 
 ```
 godot --headless --path tests/large_world -s shift_test.gd         # Funktionstest, Exitcode 0 = gut
+godot --headless --path tests/large_world -s projectile_test.gd     # Schuss und WorldAnchor3D
 godot --headless --path tests/large_world -s measure_precision.gd  # Messtabellen
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_jitter.gd -- [--origin] --distances=0,1e4,1e5,1e6
 ```

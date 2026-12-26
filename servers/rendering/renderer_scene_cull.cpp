@@ -3046,7 +3046,8 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 #define HIDDEN_BY_VISIBILITY_CHECKS (visibility_flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE || visibility_flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN)
 #define LAYER_CHECK (cull_data.visible_layers & idata.layer_mask)
 // Hidden from the camera and from shadows by something outside the scene tree, such as room culling. Not applied to GI and path tracing, which need the hidden geometry.
-#define CULL_HIDDEN ((idata.flags & InstanceData::FLAG_CULL_HIDDEN) != 0)
+// Reflection probes capture the whole surroundings of a point, so they do not use it.
+#define CULL_HIDDEN ((idata.flags & InstanceData::FLAG_CULL_HIDDEN) != 0 && cull_data.render_reflection_probe == nullptr)
 #define IN_FRUSTUM(f) (cull_data.scenario->instance_aabbs[i].in_frustum(f))
 #define VIS_RANGE_CHECK ((idata.visibility_index == -1) || _visibility_range_check<false>(cull_data.scenario->instance_visibility[idata.visibility_index], cull_data.cam_transform.origin, cull_data.visibility_viewport_mask) == 0)
 #define VIS_PARENT_CHECK (_visibility_parent_check(cull_data, idata))

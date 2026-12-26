@@ -160,14 +160,30 @@ void AudioStreamPlayer2D::_update_panning() {
 		Transform2D full_canvas_transform = vp->get_global_canvas_transform() * vp->get_canvas_transform();
 		if (listener) {
 			listener_in_global = listener->get_global_position();
-			relative_to_listener = (global_pos - listener_in_global).rotated(-listener->get_global_rotation());
-			relative_to_listener *= full_canvas_transform.get_scale(); // Default listener scales with canvas size, do the same here.
 		} else {
 			listener_in_global = full_canvas_transform.affine_inverse().xform(screen_size * 0.5);
-			relative_to_listener = full_canvas_transform.xform(global_pos) - screen_size * 0.5;
 		}
 
-		float dist = global_pos.distance_to(listener_in_global); // Distance to listener, or screen if none.
+		// By default the sound comes from the position of this node. A subclass can move it
+		// (for a sound along a line or inside an area) and widen it.
+		Vector2 source_pos = global_pos;
+		float source_spread = 0.0f;
+		float extra_volume_linear = 1.0f;
+		ListenerEmitter emitter;
+		if (_get_emitter_for_listener(vp->get_instance_id(), listener_in_global, emitter)) {
+			source_pos = emitter.position;
+			source_spread = CLAMP(emitter.spread, 0.0f, 1.0f);
+			extra_volume_linear = Math::db_to_linear(emitter.extra_volume_db);
+		}
+
+		if (listener) {
+			relative_to_listener = (source_pos - listener_in_global).rotated(-listener->get_global_rotation());
+			relative_to_listener *= full_canvas_transform.get_scale(); // Default listener scales with canvas size, do the same here.
+		} else {
+			relative_to_listener = full_canvas_transform.xform(source_pos) - screen_size * 0.5;
+		}
+
+		float dist = source_pos.distance_to(listener_in_global); // Distance to listener, or screen if none.
 
 		if (dist > max_distance) {
 			continue; // Can't hear this sound in this viewport.
@@ -175,13 +191,14 @@ void AudioStreamPlayer2D::_update_panning() {
 
 		float multiplier = Math::pow(1.0f - dist / max_distance, attenuation);
 		multiplier *= Math::db_to_linear(internal->volume_db); // Also apply player volume!
+		multiplier *= extra_volume_linear;
 
 		float pan = relative_to_listener.x / screen_size.x;
 		// Don't let the panning effect extend (too far) beyond the screen.
 		pan = CLAMP(pan, -1, 1);
 
 		// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to be normalized to 1.0.
-		pan *= panning_strength * cached_global_panning_strength * 0.5f;
+		pan *= panning_strength * cached_global_panning_strength * 0.5f * (1.0f - source_spread);
 
 		pan = CLAMP(pan + 0.5, 0.0, 1.0);
 

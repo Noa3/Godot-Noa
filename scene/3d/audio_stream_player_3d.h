@@ -130,6 +130,18 @@ private:
 	HashMap<StringName, Vector<AudioFrame>> bus_volumes;
 
 protected:
+	// Where the sound of this player comes from, as heard by one listener. A node that
+	// plays one voice for an extended source (a line, a volume) can replace the
+	// position of the node by the point that is nearest to the listener. This is
+	// called once per listener from the audio update, which runs in the physics step.
+	struct ListenerEmitter {
+		Vector3 position; // Global position the sound is heard from.
+		float spread = 0.0f; // 0 = comes from the position, 1 = comes from all around the listener.
+		float extra_volume_db = 0.0f; // Additional gain, for example for occlusion.
+		float extra_filter_db = 0.0f; // Additional (negative) high shelf gain, for example for occlusion.
+	};
+	virtual bool _get_emitter_for_listener(uint64_t p_listener_id, const Vector3 &p_listener_origin, ListenerEmitter &r_emitter) { return false; }
+
 	void _notification(int p_what);
 	static void _bind_methods();
 

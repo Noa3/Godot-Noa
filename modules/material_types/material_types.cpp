@@ -256,9 +256,17 @@ uniform vec4 transmittance_color : source_color = vec4(1.0, 0.62, 0.3, 1.0);
 uniform float light_distance_cm : hint_range(0.05, 50.0, 0.05) = 1.5;
 uniform float transmittance_boost : hint_range(0.0, 1.0, 0.01) = 0.3;
 
+group_uniforms backlight;
+// Light that arrives from behind the surface, for parts of a fixed thickness such as leaves. It does not need the shadow map to
+// measure a thickness, so it looks the same at any distance, and it works in Mobile and Compatibility too. Other objects still
+// shade it. 0 = off.
+uniform vec4 backlight_color : source_color = vec4(0.55, 0.9, 0.3, 1.0);
+uniform float backlight_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+
 void fragment() {
 	vec2 uv = UV * uv_scale;
 	ALBEDO = albedo.rgb * texture(albedo_texture, uv).rgb;
+	BACKLIGHT = backlight_color.rgb * backlight_strength;
 	ROUGHNESS = roughness;
 	SPECULAR = specular;
 	NORMAL_MAP = texture(normal_texture, uv).rgb;
@@ -289,13 +297,16 @@ void TranslucentMaterial::set_preset(Preset p_preset) {
 		Color transmittance_color;
 		float light_distance_cm;
 		float boost;
+		float backlight;
 	};
 	static const PresetValues values[PRESET_MAX] = {
-		{ Color(), 0, 0, Color(), 0, 0 }, // custom: nothing is changed
-		{ Color(0.93, 0.84, 0.66), 0.45f, 0.7f, Color(1.0, 0.62, 0.3), 1.5f, 0.3f }, // wax
-		{ Color(0.22, 0.5, 0.1), 0.55f, 0.8f, Color(0.6, 1.0, 0.25), 1.0f, 0.3f }, // leaf (the light through is multiplied by the albedo, so the colour is bright)
-		{ Color(0.92, 0.9, 0.86), 0.15f, 0.6f, Color(0.95, 0.92, 0.85), 0.85f, 0.2f }, // marble
-		{ Color(0.95, 0.97, 1.0), 0.6f, 0.7f, Color(0.65, 0.85, 1.0), 4.0f, 0.3f }, // snow
+		{ Color(), 0, 0, Color(), 0, 0, 0 }, // custom: nothing is changed
+		{ Color(0.93, 0.84, 0.66), 0.45f, 0.7f, Color(1.0, 0.62, 0.3), 1.5f, 0.3f, 0.0f }, // wax
+		// Leaf: a fixed thickness, so no scattering or shadow-map thickness (those need a sharp map and fade out with distance);
+		// the light from behind is the backlight, which is the same at any distance and also works in Mobile and Compatibility.
+		{ Color(0.22, 0.5, 0.1), 0.55f, 0.0f, Color(0.6, 1.0, 0.25), 1.0f, 0.3f, 0.6f }, // leaf
+		{ Color(0.92, 0.9, 0.86), 0.15f, 0.6f, Color(0.95, 0.92, 0.85), 0.85f, 0.2f, 0.0f }, // marble
+		{ Color(0.95, 0.97, 1.0), 0.6f, 0.7f, Color(0.65, 0.85, 1.0), 4.0f, 0.3f, 0.0f }, // snow
 	};
 	if (p_preset != PRESET_CUSTOM) {
 		const PresetValues &v = values[p_preset];
@@ -305,6 +316,7 @@ void TranslucentMaterial::set_preset(Preset p_preset) {
 		set_shader_parameter("transmittance_color", v.transmittance_color);
 		set_shader_parameter("light_distance_cm", v.light_distance_cm);
 		set_shader_parameter("transmittance_boost", v.boost);
+		set_shader_parameter("backlight_strength", v.backlight);
 	}
 	notify_property_list_changed();
 }

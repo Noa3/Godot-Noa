@@ -18,7 +18,7 @@ extends RefCounted
 ##
 ## Editor code: it is not part of an exported game.
 
-const TOOL_LABEL := "puppeteer@0.12.4"
+const TOOL_LABEL := "puppeteer@0.12.5"
 const MAX_VERTICES := 65536
 const PROCEDURAL := ["ParamEyeLOpen", "ParamEyeROpen", "ParamBreath", "ParamAmbientSway"]
 const CURVE_LATTICE_COLS := 4
@@ -648,6 +648,8 @@ func _add_occlusion(part: Dictionary, want: Dictionary, ids: Dictionary) -> void
 		if _wants_occluders.has(o) or _wants_masks.has(o):
 			_skip("Layer \"%s\": its occluder \"%s\" is itself masked or occluded; Iki does not allow that." % [id, o])
 			continue
+		if float(ids[o]["transform"]["opacity"]) == 0.0:
+			_approx("Layer \"%s\" occludes \"%s\" while hidden; Iki saves a hidden layer with opacity 0, so it covers nothing there." % [o, id])
 		by.append(o)
 	if by.is_empty():
 		return

@@ -6,15 +6,19 @@ extends RefCounted
 var assets_dir: String
 var skin_info := {}
 var compress := false
+var tex_dir: String
 
 func _init(p_dir: String) -> void:
 	assets_dir = p_dir
-	var f := FileAccess.open(assets_dir.path_join("tex/skin_info.json"), FileAccess.READ)
+	tex_dir = assets_dir.path_join("tex")
+	if not FileAccess.file_exists(tex_dir.path_join("skin_info.json")):
+		tex_dir = assets_dir  # flat layout
+	var f := FileAccess.open(tex_dir.path_join("skin_info.json"), FileAccess.READ)
 	if f:
 		skin_info = JSON.parse_string(f.get_as_text())
 
 func tex(file: String, mips := true, normal := false) -> Texture2D:
-	var path := assets_dir.path_join("tex").path_join(file)
+	var path := tex_dir.path_join(file)
 	var img := Image.load_from_file(path)
 	if img == null:
 		push_error("missing texture " + path)
@@ -52,12 +56,12 @@ func skin_std(opts: Dictionary) -> BaseMaterial3D:
 	m.subsurf_scatter_enabled = true
 	m.subsurf_scatter_skin_mode = true
 	m.subsurf_scatter_strength = opts.get("sss", 0.6)
-	m.subsurf_scatter_transmittance_enabled = true
+	m.subsurf_scatter_transmittance_enabled = opts.get("trans", true)
 	m.subsurf_scatter_transmittance_color = Color(0.85, 0.2, 0.12)
 	m.subsurf_scatter_transmittance_depth = 0.012
 	m.subsurf_scatter_transmittance_boost = 0.2
 	m.rim_enabled = true
-	m.rim = 0.25
+	m.rim = opts.get("rim", 0.25)
 	m.rim_tint = 0.4
 	return m
 
@@ -78,11 +82,11 @@ func skin_noa(opts: Dictionary) -> Material:
 	m.set_shader_parameter("sss_strength", opts.get("sss", 0.6))
 	return m
 
-func eye_std() -> BaseMaterial3D:
+func eye_std(clearcoat := true) -> BaseMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex("eye_albedo.png")
 	m.roughness = 0.18
-	m.clearcoat_enabled = true
+	m.clearcoat_enabled = clearcoat
 	m.clearcoat = 1.0
 	m.clearcoat_roughness = 0.03
 	m.metallic_specular = 0.6
@@ -107,8 +111,9 @@ func hair_std(color: Color, rough := 0.45) -> BaseMaterial3D:
 	m.roughness = rough
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.metallic_specular = 0.55
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP  # ribbons facing away from the light must not go black
 	m.backlight_enabled = true
-	m.backlight = color * 0.4
+	m.backlight = color * 0.8
 	return m
 
 func plain(color: Color, rough: float, spec := 0.5) -> BaseMaterial3D:
@@ -133,7 +138,7 @@ func mucosa() -> BaseMaterial3D:
 func wet_rim() -> BaseMaterial3D:
 	# Tear meniscus / wet lid margin: pale pink, very smooth, clear coat.
 	var m := plain(Color(0.62, 0.36, 0.30), 0.06, 0.7)
-	m.clearcoat_enabled = true
+	m.clearcoat_enabled = clearcoat
 	m.clearcoat = 1.0
 	m.clearcoat_roughness = 0.03
 	return m

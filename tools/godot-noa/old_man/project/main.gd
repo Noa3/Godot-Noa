@@ -7,6 +7,7 @@ extends Node3D
 ##   --t=<seconds>         time in the 15 s sequence (stills; default 0)
 ##   --skin=std|noa  --eye=std|noa  --hair=std|noa   materials (std = StandardMaterial3D everywhere)
 ##   --out=<png>           still mode: wait --settle frames, save the viewport, print frame times, quit
+##   --trans=0|1 (skin transmittance)  --sss=F  --rim=F  --clearcoat=0|1 (std eyes)
 ##   --size=WxH  --settle=N  --exposure=F  --compress  --spp=N  --bounces=N  --no-hair
 ## For video: use the recorder package (see docs/godot-noa/OLD_MAN_BENCHMARK.md).
 
@@ -58,6 +59,14 @@ func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	print("OLDMAN ready light=%s mode=%s view=%s t=%.2f skin=%s" % [_arg("light", "studio"), _arg("mode", "raster"), _arg("view", "front"), t, _arg("skin", "std")])
 
+func _skin_opts() -> Dictionary:
+	var o := {"trans": _arg("trans", "1") != "0"}
+	if args.has("sss"):
+		o["sss"] = float(_arg("sss", "0.6"))
+	if args.has("rim"):
+		o["rim"] = float(_arg("rim", "0.25"))
+	return o
+
 func _find(n: String) -> Node:
 	return head_root.find_child(n, true, false)
 
@@ -75,14 +84,15 @@ func _load_character(path: String) -> void:
 	add_child(head_root)
 	for c in scene.get_children():
 		scene.remove_child(c)
+		c.owner = null
 		head_root.add_child(c)
 	scene.free()
 	rig = FaceRig.new()
 	add_child(rig)
 	var skin := _arg("skin", "std")
-	var skin_mat: Material = mats.skin_noa({}) if skin == "noa" else mats.skin_std({})
+	var skin_mat: Material = mats.skin_noa({}) if skin == "noa" else mats.skin_std(_skin_opts())
 	(_find("Head") as MeshInstance3D).set_surface_override_material(0, skin_mat)
-	var eye_mat: Material = mats.eye_noa() if _arg("eye", "std") == "noa" else mats.eye_std()
+	var eye_mat: Material = mats.eye_noa() if _arg("eye", "std") == "noa" else mats.eye_std(_arg("clearcoat", "1") != "0")
 	(_find("Eye_L") as MeshInstance3D).set_surface_override_material(0, eye_mat)
 	(_find("Eye_R") as MeshInstance3D).set_surface_override_material(0, eye_mat)
 	(_find("Teeth_Upper") as MeshInstance3D).set_surface_override_material(0, mats.teeth())

@@ -34,10 +34,11 @@ static func apply(kind: String, root: Node3D, env: Environment, exposure: float)
 			env.background_color = Color(0.004, 0.004, 0.005)
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 			env.ambient_light_color = Color(0.5, 0.5, 0.55)
-			env.ambient_light_energy = 0.012
-			_area(root, Vector3(-0.75, 1.2, 0.85), c, Vector2(0.45, 0.45), 30.0, Color(1.0, 0.95, 0.88))
-			_area(root, Vector3(0.9, 0.7, 0.8), c, Vector2(0.6, 0.6), 0.5, Color(0.8, 0.88, 1.0), false)
-			_area(root, Vector3(-0.5, 1.15, -0.8), c, Vector2(0.2, 0.5), 25.0, Color(1.0, 1.0, 1.0))
+			env.ambient_light_energy = 0.0012
+			# Energies are calibrated for --exposure=1.0 (the first guesses were 8x too bright; the PC round needed 0.12).
+			_area(root, Vector3(-0.75, 1.2, 0.85), c, Vector2(0.45, 0.45), 2.7, Color(1.0, 0.95, 0.88))
+			_area(root, Vector3(0.9, 0.7, 0.8), c, Vector2(0.6, 0.6), 0.05, Color(0.8, 0.88, 1.0), false)
+			_area(root, Vector3(-0.5, 1.15, -0.8), c, Vector2(0.2, 0.5), 2.2, Color(1.0, 1.0, 1.0))
 		"window":
 			# Overcast daylight through a tall window on the left, a dim room, warm bounce from the right.
 			env.background_mode = Environment.BG_COLOR

@@ -33,6 +33,7 @@
 #include "../graph_script_edit.h"
 #include "../graph_script_model.h"
 
+#include "core/variant/dictionary.h"
 #include "scene/gui/box_container.h"
 
 class Button;
@@ -64,6 +65,15 @@ class GraphScriptView : public VBoxContainer {
 	int selected_column = -1;
 	int selected_node = -1;
 	ObjectID attached_editor;
+	Dictionary layout_data; // Saved node positions of this script (see GraphScriptLayout).
+	// A value wire the user picked up at its input end. What happens depends on where it is
+	// dropped: on another input it moves there, on empty space it is taken away.
+	struct PendingDisconnect {
+		int from_node = -1;
+		int from_port = -1;
+		int to_node = -1;
+		int to_port = -1;
+	} pending;
 	enum DialogMode {
 		DIALOG_EDIT,
 		DIALOG_INSERT,
@@ -74,6 +84,7 @@ class GraphScriptView : public VBoxContainer {
 	OptionButton *function_picker = nullptr;
 	Button *reload_button = nullptr;
 	Button *fit_button = nullptr;
+	Button *layout_button = nullptr;
 	bool fit_pending = false;
 	Button *code_button = nullptr;
 	ItemList *member_list = nullptr;
@@ -122,6 +133,13 @@ class GraphScriptView : public VBoxContainer {
 	void _delete_nodes_request(const Array &p_nodes);
 	void _delete_selected();
 	void _inline_edited(const String &p_text, int p_node, int p_port);
+	void _move_statement(int p_moved, int p_anchor, int p_port);
+	void _connection_to_empty(const StringName &p_from, int p_from_port, const Vector2 &p_position);
+	void _clear_pending();
+	void _drag_ended();
+	void _save_layout();
+	void _reset_layout();
+	static Vector2 _graph_margin();
 	void _fold_toggled(bool p_pressed);
 	void _edit_code();
 	void _code_dialog_confirmed();

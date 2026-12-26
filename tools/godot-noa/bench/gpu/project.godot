@@ -1,0 +1,18 @@
+; Engine configuration file for the Godot-Noa GPU benchmarks.
+config_version=5
+
+[application]
+
+config/name="Godot-Noa GPU Bench"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.9")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/vsync/vsync_mode=0
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true

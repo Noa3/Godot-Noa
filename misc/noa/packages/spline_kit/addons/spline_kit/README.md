@@ -197,3 +197,7 @@ Nicht enthalten: eine gefüllte Fläche mit Randbildern (wie Unitys Sprite Shape
 ## Ursprung
 
 Eigener Code, geschrieben nach den dokumentierten Einstellungen von Unitys Line Renderer und Trail Renderer. Kein Unity-Code, kein Code Dritter, keine fremden Dateien.
+
+## Big worlds (FloatingOrigin)
+
+`RibbonTrail3D` works with the `FloatingOrigin` of the Godot-Noa module large_world: when the world is shifted, the points of the trail are moved with it, so the trail does not jump. Lines in world space (`RibbonLine3D.use_world_space`) move with the world by themselves. Without a FloatingOrigin nothing changes.

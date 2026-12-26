@@ -51,6 +51,11 @@ func _init() -> void:
 func _ready() -> void:
 	super()
 	set_process(true)
+	if not Engine.is_editor_hint():
+		# The points are positions in the world. With a FloatingOrigin the world is shifted from time to time:
+		# the trail stays at the origin of the world itself and is told how far everything moved.
+		add_to_group(&"floating_origin_ignore")
+		add_to_group(&"floating_origin_listener")
 
 
 func _validate_property(property: Dictionary) -> void:
@@ -64,6 +69,15 @@ func _target() -> Node3D:
 	if not follow.is_empty():
 		return get_node_or_null(follow) as Node3D
 	return get_parent() as Node3D
+
+
+## Called by a FloatingOrigin (group floating_origin_listener) after the world was moved by [param offset].
+## The points of the trail move with the world. Call it yourself for another way of recentring the world.
+func apply_world_shift(offset: Vector3) -> void:
+	for i in _points.size():
+		_points[i] += offset
+	if not _points.is_empty():
+		queue_rebuild()
 
 
 ## Forget the trail so far (after a teleport).

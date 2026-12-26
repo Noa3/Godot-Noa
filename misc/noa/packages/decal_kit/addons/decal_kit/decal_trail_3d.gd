@@ -58,6 +58,8 @@ var _ribbons: Array[DecalRibbon3D] = []
 func _ready() -> void:
 	_manager = DecalManager.of(self)
 	reset()
+	if not Engine.is_editor_hint():
+		add_to_group(&"floating_origin_listener")
 	if mode == Mode.STRIP and use_ribbons and not Engine.is_editor_hint():
 		_make_ribbons()
 
@@ -84,6 +86,12 @@ func _make_ribbons() -> void:
 ## The ribbons of a STRIP trail (empty when it leaves decal pieces).
 func get_ribbons() -> Array[DecalRibbon3D]:
 	return _ribbons
+
+
+## Called by a FloatingOrigin (group floating_origin_listener) after the world was moved by [param offset],
+## so that the shift does not count as a long walk. Call it yourself for another way of recentring the world.
+func apply_world_shift(offset: Vector3) -> void:
+	_last_position += offset
 
 
 ## Forget the way so far (after a teleport).

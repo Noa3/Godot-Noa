@@ -119,3 +119,7 @@ Maße (Godot-4.8-Editor, ein Kern, ohne Fenster): ein projiziertes Decal zu setz
 ## Herkunft und Lizenz
 
 Eigene Arbeit für Godot-Noa, kein fremder Code und keine fremden Bilder. Die Beispieltexturen sind von `DecalTextures` selbst gezeichnet. Es gelten die Bedingungen der Noa-Ergänzungen, siehe `LICENSE-NOA.md` (liegt im Paket); das schließt under anderem das Training von KI-Modellen mit diesem Material aus.
+
+## Big worlds (FloatingOrigin)
+
+With the `FloatingOrigin` of the Godot-Noa module large_world, `DecalTrail3D` and `DecalRibbon3D` follow the shift of the world: footprints and tyre ribbons go on without a jump (a shift is not counted as a walk, ribbons that are being drawn move with the world). `DecalManager` already did this for the decals themselves. Without a FloatingOrigin nothing changes.

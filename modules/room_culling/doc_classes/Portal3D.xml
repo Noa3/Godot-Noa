@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Portal3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		An opening between two rooms, such as a door or a window.
+	</brief_description>
+	<description>
+		A rectangle in the local XY plane of the node that connects two [Room3D] nodes. [RoomCulling3D] shows a room only if the camera can see it through the portals that lead to it. Place the portal in the doorway or window and rotate it so that its local +Z axis (the arrow in the editor) points from one room to the other.
+		The rooms on the two sides are found from the position of the portal: the room that contains the point a little way in front of it (along +Z) is room A and the one behind it is room B. A side that has no room is the outside. Set [member room_a] and [member room_b] to choose the rooms by hand.
+		A closed portal ([member open] is [code]false[/code]) blocks the view, as a closed door does. Opening and closing is cheap and can be done every frame.
+		A portal that is in a thick wall can be passed through: while the camera is inside the opening, both rooms are seen.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="link_margin" type="float" setter="set_link_margin" getter="get_link_margin" default="0.5">
+			How far from the portal, along its normal, the rooms on both sides are looked for. Raise it if the wall is thicker than 1 meter. It is also the thickness of the opening in which the camera counts as being in the doorway.
+		</member>
+		<member name="open" type="bool" setter="set_open" getter="is_open" default="true">
+			If [code]true[/code], the view can pass through the portal. Set it to [code]false[/code] when a door is closed.
+		</member>
+		<member name="room_a" type="NodePath" setter="set_room_a" getter="get_room_a" default="NodePath(&quot;&quot;)">
+			The [Room3D] on the +Z side. Leave empty to find it from the position of the portal.
+		</member>
+		<member name="room_b" type="NodePath" setter="set_room_b" getter="get_room_b" default="NodePath(&quot;&quot;)">
+			The [Room3D] on the -Z side. Leave empty to find it from the position of the portal.
+		</member>
+		<member name="size" type="Vector2" setter="set_size" getter="get_size" default="Vector2(1.2, 2.2)">
+			Width and height of the opening in meters.
+		</member>
+	</members>
+</class>

@@ -3301,6 +3301,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_set_extra_visibility_margin", "instance", "margin"), &RenderingServer::instance_set_extra_visibility_margin);
 	ClassDB::bind_method(D_METHOD("instance_set_visibility_parent", "instance", "parent"), &RenderingServer::instance_set_visibility_parent);
 	ClassDB::bind_method(D_METHOD("instance_set_ignore_culling", "instance", "enabled"), &RenderingServer::instance_set_ignore_culling);
+	ClassDB::bind_method(D_METHOD("instance_set_cull_hidden", "instance", "hidden", "keep_shadows"), &RenderingServer::instance_set_cull_hidden, DEFVAL(true));
 
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_flag", "instance", "flag", "enabled"), &RenderingServer::instance_geometry_set_flag);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_cast_shadows_setting", "instance", "shadow_casting_setting"), &RenderingServer::instance_geometry_set_cast_shadows_setting);
@@ -3744,15 +3745,15 @@ RSE::RaytracingMode RenderingServer::get_raytracing_mode() const {
 }
 
 bool RenderingServer::is_raytracing_available() const {
-#ifdef RAYTRACING_DISABLED
-	return false; // Built with raytracing=no.
+#if defined(RAYTRACING_DISABLED) || !defined(RD_ENABLED)
+	return false; // Built with raytracing=no, or without the RenderingDevice (web, no Vulkan or Metal).
 #else
 	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
 		return false;
 	}
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
-#endif // RAYTRACING_DISABLED
+#endif // RAYTRACING_DISABLED || !RD_ENABLED
 }
 
 RSE::RaytracingMode RenderingServer::get_effective_raytracing_mode() const {
@@ -3951,7 +3952,7 @@ void RenderingServer::init() {
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/max_bounces", PROPERTY_HINT_RANGE, "0,4,1"), 1); // Ray tracing (preview) mode: 0 = direct light and shadows only (cheapest, no bounced light or reflections), 1 = one bounce (default).
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
-	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighbouring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
+	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighboring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.

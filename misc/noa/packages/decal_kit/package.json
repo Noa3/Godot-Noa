@@ -1,7 +1,7 @@
 {
 	"id": "decal_kit",
 	"name": "Decal Kit",
-	"version": "1.2.2",
+	"version": "1.2.3",
 	"description": "Decals for games: one call puts a bullet hole, blood or footprint on a surface, by surface and weather. Pool, budget, fading by age and distance, projected decals, mesh decals cut from the geometry (cheap, every renderer), decals that follow a skeleton, footprint trails, tyre tracks as one continuous ribbon (smooth, on uneven ground, skid and mud), puddles that grow with the rain, and a painting tool for graffiti, cracks and dirt. GDScript only, runs in every build of Godot-Noa.",
 	"install_to": "res://addons/decal_kit",
 	"addon_dir": "addons/decal_kit",

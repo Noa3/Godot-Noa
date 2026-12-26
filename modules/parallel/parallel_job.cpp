@@ -220,7 +220,7 @@ void ParallelJob::_start() {
 	if (mode == MODE_COLLECT) {
 		chunk_results.resize(batch_count);
 	}
-	group_id = pool->add_group_task(callable_mp(this, &ParallelJob::_run_batch), (int)batch_count, -1, high_priority, description);
+	group_id = pool->add_group_task(callable_mp(this, &ParallelJob::_run_batch), (int)batch_count, MIN((int)batch_count, MAX(1, pool->get_thread_count())), high_priority, description);
 }
 
 void ParallelJob::_fail_at_start(const String &p_error) {

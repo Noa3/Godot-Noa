@@ -51,6 +51,7 @@
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/cpu_features.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
 #include "core/os/time.h"
@@ -636,6 +637,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--debug-canvas-item-redraw", "Display a rectangle each time a canvas item requests a redraw (useful to troubleshoot low processor mode).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 	print_help_option("--debug-mute-audio", "Mute all audio output when running the scene.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 #endif
+	print_help_option("--cpu-level <level>", "Limit the CPU instruction sets used by hand-tuned code paths [\"auto\", \"avx512\", \"avx2\", \"baseline\"]. The default is the best level the CPU supports. Also set by the environment variable GODOT_CPU_LEVEL. The results do not change with the level.\n");
 	print_help_option("--max-fps <fps>", "Set a maximum number of frames per second rendered (can be used to limit power usage). A value of 0 results in unlimited framerate.\n");
 	print_help_option("--frame-delay <ms>", "Simulate high CPU load (delay each frame by <ms> milliseconds). Do not use as a FPS limiter; use --max-fps instead.\n");
 	print_help_option("--time-scale <scale>", "Force time scale (higher values are faster, 1.0 is normal speed).\n");
@@ -1876,6 +1878,21 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 #endif // DEBUG_ENABLED
+		} else if (arg == "--cpu-level") { // limit the CPU instruction sets of hand-tuned code paths
+
+			if (N) {
+				CPUFeatures::Level cpu_level;
+				if (!CPUFeatures::parse_level(N->get(), cpu_level)) {
+					OS::get_singleton()->print("Invalid CPU level argument, must be \"auto\", \"avx512\", \"avx2\" or \"baseline\", aborting.\n");
+					goto error;
+				}
+				CPUFeatures::set_max_level(cpu_level);
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing CPU level argument, aborting.\n");
+				goto error;
+			}
+
 		} else if (arg == "--max-fps") { // set maximum rendered FPS
 
 			if (N) {
@@ -3229,6 +3246,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 
 	// Don't use rich formatting to prevent ANSI escape codes from being written to log files.
 	print_header(false);
+
+	print_verbose(vformat("CPU features: %s. Hand-tuned code paths run at level \"%s\".", CPUFeatures::get_description(), CPUFeatures::get_level_name(CPUFeatures::get_level())));
 
 #ifdef TOOLS_ENABLED
 	int accessibility_mode_editor = 0;

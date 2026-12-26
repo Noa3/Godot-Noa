@@ -30,10 +30,13 @@
 
 #include "packed_math.h"
 
+#include "packed_math_kernels.h"
+
 #include "core/math/color.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/cpu_features.h"
 
 PackedMath *PackedMath::singleton = nullptr;
 
@@ -75,7 +78,7 @@ void _for_pieces(int p_count, int p_grain, bool p_parallel, const F &p_function)
 		return;
 	}
 	PieceContext<F> ctx = { &p_function, p_count, p_grain };
-	WorkerThreadPool::GroupID group = pool->add_native_group_task(&_piece_trampoline<F>, &ctx, pieces, -1, true, "PackedMath");
+	WorkerThreadPool::GroupID group = pool->add_native_group_task(&_piece_trampoline<F>, &ctx, pieces, MIN(pieces, pool->get_thread_count()), true, "PackedMath");
 	pool->wait_for_group_task_completion(group);
 }
 
@@ -137,8 +140,8 @@ Vector<R> _map3(const char *p_method, const Vector<T> &p_a, const Vector<T> &p_b
 	return out;
 }
 
-// Sum of p_fn(i) for i in 0 to p_count. Eight running sums per chunk of REDUCE_CHUNK items, the chunks added in order:
-// the same order for any number of threads.
+// Sum over p_count elements in chunks of REDUCE_CHUNK: p_fn(begin, count) gives the sum of one chunk (8 running sums), and the
+// chunks are added in order: the same order for any number of threads and any instruction set.
 template <typename Fn>
 double _reduce_sum(int p_count, bool p_parallel, const Fn &p_fn) {
 	if (p_count <= 0) {
@@ -151,18 +154,7 @@ double _reduce_sum(int p_count, bool p_parallel, const Fn &p_fn) {
 	_for_pieces(chunks, 1, p_parallel, [&](int p_chunk_begin, int p_chunk_end) {
 		for (int c = p_chunk_begin; c < p_chunk_end; c++) {
 			const int begin = c * REDUCE_CHUNK;
-			const int end = MIN(p_count, begin + REDUCE_CHUNK);
-			double lane[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-			int i = begin;
-			for (; i + 8 <= end; i += 8) {
-				for (int l = 0; l < 8; l++) {
-					lane[l] += p_fn(i + l);
-				}
-			}
-			for (; i < end; i++) {
-				lane[0] += p_fn(i);
-			}
-			partial_ptr[c] = ((lane[0] + lane[1]) + (lane[2] + lane[3])) + ((lane[4] + lane[5]) + (lane[6] + lane[7]));
+			partial_ptr[c] = p_fn(begin, MIN(p_count - begin, REDUCE_CHUNK));
 		}
 	});
 	double total = 0.0;
@@ -172,12 +164,62 @@ double _reduce_sum(int p_count, bool p_parallel, const Fn &p_fn) {
 	return total;
 }
 
+const PackedMathKernels *_kernels() {
+	switch (CPUFeatures::get_level()) {
+#ifdef PACKED_MATH_HAVE_AVX512
+		case CPUFeatures::LEVEL_AVX512:
+			return &packed_math_kernels_avx512;
+#endif
+#ifdef PACKED_MATH_HAVE_AVX2
+		case CPUFeatures::LEVEL_AVX2:
+			return &packed_math_kernels_avx2;
+#endif
+		default:
+			return &packed_math_kernels_baseline;
+	}
+}
+
+// Runs p_fn(begin, count) over pieces of the elements 0 to p_count (on the worker threads if p_parallel).
+template <typename Fn>
+void _run_kernel(int p_count, bool p_parallel, const Fn &p_fn) {
+	_for_pieces(p_count, PIECE_SIZE, p_parallel, [&](int p_begin, int p_end) { p_fn(p_begin, p_end - p_begin); });
+}
+
 } // namespace
 
-#define PM_PARALLEL(m_count) (parallel_threshold >= 0 && (m_count) >= parallel_threshold)
+// From how many elements an operation is split over the threads, by cost. Below that, one thread does it faster:
+// waking threads and joining them costs tens of microseconds, and cheap operations are limited by memory anyway.
+// Numbers from measurements on a 32-thread desktop processor; one table, so they can be set in one place.
+static const int AUTO_THREAD_THRESHOLD[] = {
+	300000, // COST_CHEAP
+	100000, // COST_MEDIUM
+	50000, // COST_HEAVY
+	1000000, // COST_BUFFER
+};
+
+bool PackedMath::_use_threads(int p_count, Cost p_cost) const {
+	if (parallel_threshold < 0) {
+		return false;
+	}
+	return p_count >= (parallel_threshold > 0 ? parallel_threshold : AUTO_THREAD_THRESHOLD[p_cost]);
+}
 
 void PackedMath::set_parallel_threshold(int p_threshold) {
 	parallel_threshold = p_threshold < 0 ? -1 : p_threshold;
+}
+
+void PackedMath::set_cpu_level(const String &p_level) {
+	CPUFeatures::Level level;
+	ERR_FAIL_COND_MSG(!CPUFeatures::parse_level(p_level, level), vformat("PackedMath: unknown CPU level \"%s\". Use \"auto\", \"avx512\", \"avx2\" or \"baseline\".", p_level));
+	CPUFeatures::set_max_level(level);
+}
+
+String PackedMath::get_cpu_level() const {
+	return CPUFeatures::get_level_name(CPUFeatures::get_level());
+}
+
+String PackedMath::get_detected_cpu_level() const {
+	return CPUFeatures::get_level_name(CPUFeatures::get_detected_level());
 }
 
 int PackedMath::get_parallel_threshold() const {
@@ -187,75 +229,99 @@ int PackedMath::get_parallel_threshold() const {
 // Float arrays.
 
 PackedFloat32Array PackedMath::add(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const {
-	return _map2<float>("add", p_a, p_b, PM_PARALLEL(p_a.size()), [](float a, float b) { return a + b; });
+	return _map2<float>("add", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](float a, float b) { return a + b; });
 }
 
 PackedFloat32Array PackedMath::sub(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const {
-	return _map2<float>("sub", p_a, p_b, PM_PARALLEL(p_a.size()), [](float a, float b) { return a - b; });
+	return _map2<float>("sub", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](float a, float b) { return a - b; });
 }
 
 PackedFloat32Array PackedMath::mul(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const {
-	return _map2<float>("mul", p_a, p_b, PM_PARALLEL(p_a.size()), [](float a, float b) { return a * b; });
+	return _map2<float>("mul", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](float a, float b) { return a * b; });
 }
 
 PackedFloat32Array PackedMath::div(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const {
-	return _map2<float>("div", p_a, p_b, PM_PARALLEL(p_a.size()), [](float a, float b) { return a / b; });
+	return _map2<float>("div", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](float a, float b) { return a / b; });
 }
 
 PackedFloat32Array PackedMath::min(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const {
-	return _map2<float>("min", p_a, p_b, PM_PARALLEL(p_a.size()), [](float a, float b) { return b < a ? b : a; });
+	ERR_FAIL_COND_V_MSG(p_a.size() != p_b.size(), PackedFloat32Array(), _size_error("min", p_a.size(), p_b.size()));
+	const int n = p_a.size();
+	PackedFloat32Array out;
+	out.resize(n);
+	float *o = out.ptrw();
+	const float *a = p_a.ptr();
+	const float *b = p_b.ptr();
+	const PackedMathKernels *k = _kernels();
+	_run_kernel(n, _use_threads(n, PackedMath::COST_CHEAP), [=](int p_begin, int p_count) { k->min2(o + p_begin, a + p_begin, b + p_begin, p_count); });
+	return out;
 }
 
 PackedFloat32Array PackedMath::max(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const {
-	return _map2<float>("max", p_a, p_b, PM_PARALLEL(p_a.size()), [](float a, float b) { return b > a ? b : a; });
+	ERR_FAIL_COND_V_MSG(p_a.size() != p_b.size(), PackedFloat32Array(), _size_error("max", p_a.size(), p_b.size()));
+	const int n = p_a.size();
+	PackedFloat32Array out;
+	out.resize(n);
+	float *o = out.ptrw();
+	const float *a = p_a.ptr();
+	const float *b = p_b.ptr();
+	const PackedMathKernels *k = _kernels();
+	_run_kernel(n, _use_threads(n, PackedMath::COST_CHEAP), [=](int p_begin, int p_count) { k->max2(o + p_begin, a + p_begin, b + p_begin, p_count); });
+	return out;
 }
 
 PackedFloat32Array PackedMath::add_scalar(const PackedFloat32Array &p_a, float p_value) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [p_value](float a) { return a + p_value; });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [p_value](float a) { return a + p_value; });
 }
 
 PackedFloat32Array PackedMath::mul_scalar(const PackedFloat32Array &p_a, float p_value) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [p_value](float a) { return a * p_value; });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [p_value](float a) { return a * p_value; });
 }
 
 PackedFloat32Array PackedMath::mul_add(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b, const PackedFloat32Array &p_c) const {
 	// Two roundings (multiply, then add), never a fused multiply-add, so the result is the same on every machine.
-	return _map3<float>("mul_add", p_a, p_b, p_c, PM_PARALLEL(p_a.size()), [](float a, float b, float c) {
+	return _map3<float>("mul_add", p_a, p_b, p_c, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](float a, float b, float c) {
 		const float product = a * b;
 		return product + c;
 	});
 }
 
 PackedFloat32Array PackedMath::lerp(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b, float p_weight) const {
-	return _map2<float>("lerp", p_a, p_b, PM_PARALLEL(p_a.size()), [p_weight](float a, float b) { return Math::lerp(a, b, p_weight); });
+	return _map2<float>("lerp", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [p_weight](float a, float b) { return Math::lerp(a, b, p_weight); });
 }
 
 PackedFloat32Array PackedMath::clamp(const PackedFloat32Array &p_a, float p_min, float p_max) const {
 	ERR_FAIL_COND_V_MSG(p_min > p_max, PackedFloat32Array(), "PackedMath.clamp: the minimum must not be larger than the maximum.");
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [p_min, p_max](float a) { return a < p_min ? p_min : (a > p_max ? p_max : a); });
+	const int n = p_a.size();
+	PackedFloat32Array out;
+	out.resize(n);
+	float *o = out.ptrw();
+	const float *a = p_a.ptr();
+	const PackedMathKernels *k = _kernels();
+	_run_kernel(n, _use_threads(n, PackedMath::COST_CHEAP), [=](int p_begin, int p_count) { k->clamp(o + p_begin, a + p_begin, p_min, p_max, p_count); });
+	return out;
 }
 
 PackedFloat32Array PackedMath::abs(const PackedFloat32Array &p_a) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [](float a) { return a < 0.0f ? -a : a; });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](float a) { return a < 0.0f ? -a : a; });
 }
 
 PackedFloat32Array PackedMath::sqrt(const PackedFloat32Array &p_a) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [](float a) { return Math::sqrt(a); });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [](float a) { return Math::sqrt(a); });
 }
 
 double PackedMath::sum(const PackedFloat32Array &p_a) const {
 	const float *a = p_a.ptr();
-	return _reduce_sum(p_a.size(), PM_PARALLEL(p_a.size()), [a](int i) { return (double)a[i]; });
+	const PackedMathKernels *k = _kernels();
+	return _reduce_sum(p_a.size(), _use_threads(p_a.size(), PackedMath::COST_CHEAP), [a, k](int p_begin, int p_count) { return k->sum_chunk(a + p_begin, p_count); });
 }
 
 double PackedMath::dot(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const {
 	ERR_FAIL_COND_V_MSG(p_a.size() != p_b.size(), 0.0, _size_error("dot", p_a.size(), p_b.size()));
 	const float *a = p_a.ptr();
 	const float *b = p_b.ptr();
-	return _reduce_sum(p_a.size(), PM_PARALLEL(p_a.size()), [a, b](int i) {
-		const float product = a[i] * b[i];
-		return (double)product;
-	});
+	const PackedMathKernels *k = _kernels();
+	return _reduce_sum(p_a.size(), _use_threads(p_a.size(), PackedMath::COST_CHEAP), [a, b, k](int p_begin, int p_count) { return k->dot_chunk(a + p_begin, b + p_begin, p_count); });
 }
 
 float PackedMath::min_value(const PackedFloat32Array &p_a) const {
@@ -281,113 +347,178 @@ float PackedMath::max_value(const PackedFloat32Array &p_a) const {
 // Vector3 arrays.
 
 PackedVector3Array PackedMath::vec3_add(const PackedVector3Array &p_a, const PackedVector3Array &p_b) const {
-	return _map2<Vector3>("vec3_add", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector3 &a, const Vector3 &b) { return a + b; });
+	return _map2<Vector3>("vec3_add", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector3 &a, const Vector3 &b) { return a + b; });
 }
 
 PackedVector3Array PackedMath::vec3_sub(const PackedVector3Array &p_a, const PackedVector3Array &p_b) const {
-	return _map2<Vector3>("vec3_sub", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector3 &a, const Vector3 &b) { return a - b; });
+	return _map2<Vector3>("vec3_sub", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector3 &a, const Vector3 &b) { return a - b; });
 }
 
 PackedVector3Array PackedMath::vec3_scale(const PackedVector3Array &p_a, float p_factor) const {
-	return _map1<Vector3>(p_a, PM_PARALLEL(p_a.size()), [p_factor](const Vector3 &a) { return a * p_factor; });
+	return _map1<Vector3>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [p_factor](const Vector3 &a) { return a * p_factor; });
 }
 
 PackedVector3Array PackedMath::vec3_scale_each(const PackedVector3Array &p_a, const PackedFloat32Array &p_factors) const {
-	return _map2<Vector3>("vec3_scale_each", p_a, p_factors, PM_PARALLEL(p_a.size()), [](const Vector3 &a, float f) { return a * f; });
+	return _map2<Vector3>("vec3_scale_each", p_a, p_factors, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector3 &a, float f) { return a * f; });
 }
 
 PackedVector3Array PackedMath::vec3_lerp(const PackedVector3Array &p_a, const PackedVector3Array &p_b, float p_weight) const {
-	return _map2<Vector3>("vec3_lerp", p_a, p_b, PM_PARALLEL(p_a.size()), [p_weight](const Vector3 &a, const Vector3 &b) { return a.lerp(b, p_weight); });
+	return _map2<Vector3>("vec3_lerp", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [p_weight](const Vector3 &a, const Vector3 &b) { return a.lerp(b, p_weight); });
 }
 
 PackedVector3Array PackedMath::vec3_cross(const PackedVector3Array &p_a, const PackedVector3Array &p_b) const {
-	return _map2<Vector3>("vec3_cross", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector3 &a, const Vector3 &b) { return a.cross(b); });
+	return _map2<Vector3>("vec3_cross", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [](const Vector3 &a, const Vector3 &b) { return a.cross(b); });
 }
 
 PackedVector3Array PackedMath::vec3_normalize(const PackedVector3Array &p_a) const {
-	return _map1<Vector3>(p_a, PM_PARALLEL(p_a.size()), [](const Vector3 &a) { return a.normalized(); });
+	return _map1<Vector3>(p_a, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [](const Vector3 &a) { return a.normalized(); });
 }
 
 PackedVector3Array PackedMath::vec3_transform(const PackedVector3Array &p_a, const Transform3D &p_transform) const {
-	return _map1<Vector3>(p_a, PM_PARALLEL(p_a.size()), [&p_transform](const Vector3 &a) { return p_transform.xform(a); });
+#ifndef REAL_T_IS_DOUBLE
+	const int n = p_a.size();
+	PackedVector3Array out;
+	out.resize(n);
+	float *o = reinterpret_cast<float *>(out.ptrw());
+	const float *a = reinterpret_cast<const float *>(p_a.ptr());
+	const float m[12] = {
+		p_transform.basis.rows[0][0], p_transform.basis.rows[0][1], p_transform.basis.rows[0][2],
+		p_transform.basis.rows[1][0], p_transform.basis.rows[1][1], p_transform.basis.rows[1][2],
+		p_transform.basis.rows[2][0], p_transform.basis.rows[2][1], p_transform.basis.rows[2][2],
+		p_transform.origin.x, p_transform.origin.y, p_transform.origin.z
+	};
+	const PackedMathKernels *k = _kernels();
+	_run_kernel(n, _use_threads(n, PackedMath::COST_HEAVY), [=](int p_begin, int p_count) { k->vec3_transform(o + p_begin * 3, a + p_begin * 3, m, p_count); });
+	return out;
+#else
+	return _map1<Vector3>(p_a, _use_threads(p_a.size(), PackedMath::COST_HEAVY), [&p_transform](const Vector3 &a) { return p_transform.xform(a); });
+#endif
 }
 
 PackedFloat32Array PackedMath::vec3_length(const PackedVector3Array &p_a) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [](const Vector3 &a) { return (float)a.length(); });
+#ifndef REAL_T_IS_DOUBLE
+	const int n = p_a.size();
+	PackedFloat32Array out;
+	out.resize(n);
+	float *o = out.ptrw();
+	const float *a = reinterpret_cast<const float *>(p_a.ptr());
+	const PackedMathKernels *k = _kernels();
+	_run_kernel(n, _use_threads(n, PackedMath::COST_MEDIUM), [=](int p_begin, int p_count) { k->vec3_length(o + p_begin, a + p_begin * 3, p_count); });
+	return out;
+#else
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [](const Vector3 &a) { return (float)a.length(); });
+#endif
 }
 
 PackedFloat32Array PackedMath::vec3_length_squared(const PackedVector3Array &p_a) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [](const Vector3 &a) { return (float)a.length_squared(); });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector3 &a) { return (float)a.length_squared(); });
 }
 
 PackedFloat32Array PackedMath::vec3_dot(const PackedVector3Array &p_a, const PackedVector3Array &p_b) const {
-	return _map2<float>("vec3_dot", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector3 &a, const Vector3 &b) { return (float)a.dot(b); });
+	return _map2<float>("vec3_dot", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector3 &a, const Vector3 &b) { return (float)a.dot(b); });
 }
 
 PackedFloat32Array PackedMath::vec3_distance(const PackedVector3Array &p_a, const PackedVector3Array &p_b) const {
-	return _map2<float>("vec3_distance", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector3 &a, const Vector3 &b) { return (float)a.distance_to(b); });
+	return _map2<float>("vec3_distance", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [](const Vector3 &a, const Vector3 &b) { return (float)a.distance_to(b); });
 }
 
 PackedFloat32Array PackedMath::vec3_distance_to(const PackedVector3Array &p_a, const Vector3 &p_point) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [&p_point](const Vector3 &a) { return (float)a.distance_to(p_point); });
+#ifndef REAL_T_IS_DOUBLE
+	const int n = p_a.size();
+	PackedFloat32Array out;
+	out.resize(n);
+	float *o = out.ptrw();
+	const float *a = reinterpret_cast<const float *>(p_a.ptr());
+	const PackedMathKernels *k = _kernels();
+	_run_kernel(n, _use_threads(n, PackedMath::COST_MEDIUM), [=](int p_begin, int p_count) { k->vec3_distance_to(o + p_begin, a + p_begin * 3, p_point.x, p_point.y, p_point.z, p_count); });
+	return out;
+#else
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [&p_point](const Vector3 &a) { return (float)a.distance_to(p_point); });
+#endif
 }
 
 PackedFloat32Array PackedMath::vec3_distance_squared_to(const PackedVector3Array &p_a, const Vector3 &p_point) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [&p_point](const Vector3 &a) { return (float)a.distance_squared_to(p_point); });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [&p_point](const Vector3 &a) { return (float)a.distance_squared_to(p_point); });
 }
 
 // Vector2 arrays.
 
 PackedVector2Array PackedMath::vec2_add(const PackedVector2Array &p_a, const PackedVector2Array &p_b) const {
-	return _map2<Vector2>("vec2_add", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector2 &a, const Vector2 &b) { return a + b; });
+	return _map2<Vector2>("vec2_add", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector2 &a, const Vector2 &b) { return a + b; });
 }
 
 PackedVector2Array PackedMath::vec2_sub(const PackedVector2Array &p_a, const PackedVector2Array &p_b) const {
-	return _map2<Vector2>("vec2_sub", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector2 &a, const Vector2 &b) { return a - b; });
+	return _map2<Vector2>("vec2_sub", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector2 &a, const Vector2 &b) { return a - b; });
 }
 
 PackedVector2Array PackedMath::vec2_scale(const PackedVector2Array &p_a, float p_factor) const {
-	return _map1<Vector2>(p_a, PM_PARALLEL(p_a.size()), [p_factor](const Vector2 &a) { return a * p_factor; });
+	return _map1<Vector2>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [p_factor](const Vector2 &a) { return a * p_factor; });
 }
 
 PackedVector2Array PackedMath::vec2_scale_each(const PackedVector2Array &p_a, const PackedFloat32Array &p_factors) const {
-	return _map2<Vector2>("vec2_scale_each", p_a, p_factors, PM_PARALLEL(p_a.size()), [](const Vector2 &a, float f) { return a * f; });
+	return _map2<Vector2>("vec2_scale_each", p_a, p_factors, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector2 &a, float f) { return a * f; });
 }
 
 PackedVector2Array PackedMath::vec2_lerp(const PackedVector2Array &p_a, const PackedVector2Array &p_b, float p_weight) const {
-	return _map2<Vector2>("vec2_lerp", p_a, p_b, PM_PARALLEL(p_a.size()), [p_weight](const Vector2 &a, const Vector2 &b) { return a.lerp(b, p_weight); });
+	return _map2<Vector2>("vec2_lerp", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [p_weight](const Vector2 &a, const Vector2 &b) { return a.lerp(b, p_weight); });
 }
 
 PackedVector2Array PackedMath::vec2_normalize(const PackedVector2Array &p_a) const {
-	return _map1<Vector2>(p_a, PM_PARALLEL(p_a.size()), [](const Vector2 &a) { return a.normalized(); });
+	return _map1<Vector2>(p_a, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [](const Vector2 &a) { return a.normalized(); });
 }
 
 PackedVector2Array PackedMath::vec2_transform(const PackedVector2Array &p_a, const Transform2D &p_transform) const {
-	return _map1<Vector2>(p_a, PM_PARALLEL(p_a.size()), [&p_transform](const Vector2 &a) { return p_transform.xform(a); });
+#ifndef REAL_T_IS_DOUBLE
+	const int n = p_a.size();
+	PackedVector2Array out;
+	out.resize(n);
+	float *o = reinterpret_cast<float *>(out.ptrw());
+	const float *a = reinterpret_cast<const float *>(p_a.ptr());
+	const float m[6] = {
+		p_transform.columns[0][0], p_transform.columns[1][0], p_transform.columns[0][1], p_transform.columns[1][1],
+		p_transform.columns[2][0], p_transform.columns[2][1]
+	};
+	const PackedMathKernels *k = _kernels();
+	_run_kernel(n, _use_threads(n, PackedMath::COST_HEAVY), [=](int p_begin, int p_count) { k->vec2_transform(o + p_begin * 2, a + p_begin * 2, m, p_count); });
+	return out;
+#else
+	return _map1<Vector2>(p_a, _use_threads(p_a.size(), PackedMath::COST_HEAVY), [&p_transform](const Vector2 &a) { return p_transform.xform(a); });
+#endif
 }
 
 PackedFloat32Array PackedMath::vec2_length(const PackedVector2Array &p_a) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [](const Vector2 &a) { return (float)a.length(); });
+#ifndef REAL_T_IS_DOUBLE
+	const int n = p_a.size();
+	PackedFloat32Array out;
+	out.resize(n);
+	float *o = out.ptrw();
+	const float *a = reinterpret_cast<const float *>(p_a.ptr());
+	const PackedMathKernels *k = _kernels();
+	_run_kernel(n, _use_threads(n, PackedMath::COST_MEDIUM), [=](int p_begin, int p_count) { k->vec2_length(o + p_begin, a + p_begin * 2, p_count); });
+	return out;
+#else
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [](const Vector2 &a) { return (float)a.length(); });
+#endif
 }
 
 PackedFloat32Array PackedMath::vec2_length_squared(const PackedVector2Array &p_a) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [](const Vector2 &a) { return (float)a.length_squared(); });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector2 &a) { return (float)a.length_squared(); });
 }
 
 PackedFloat32Array PackedMath::vec2_dot(const PackedVector2Array &p_a, const PackedVector2Array &p_b) const {
-	return _map2<float>("vec2_dot", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector2 &a, const Vector2 &b) { return (float)a.dot(b); });
+	return _map2<float>("vec2_dot", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [](const Vector2 &a, const Vector2 &b) { return (float)a.dot(b); });
 }
 
 PackedFloat32Array PackedMath::vec2_distance(const PackedVector2Array &p_a, const PackedVector2Array &p_b) const {
-	return _map2<float>("vec2_distance", p_a, p_b, PM_PARALLEL(p_a.size()), [](const Vector2 &a, const Vector2 &b) { return (float)a.distance_to(b); });
+	return _map2<float>("vec2_distance", p_a, p_b, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [](const Vector2 &a, const Vector2 &b) { return (float)a.distance_to(b); });
 }
 
 PackedFloat32Array PackedMath::vec2_distance_to(const PackedVector2Array &p_a, const Vector2 &p_point) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [&p_point](const Vector2 &a) { return (float)a.distance_to(p_point); });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_MEDIUM), [&p_point](const Vector2 &a) { return (float)a.distance_to(p_point); });
 }
 
 PackedFloat32Array PackedMath::vec2_distance_squared_to(const PackedVector2Array &p_a, const Vector2 &p_point) const {
-	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [&p_point](const Vector2 &a) { return (float)a.distance_squared_to(p_point); });
+	return _map1<float>(p_a, _use_threads(p_a.size(), PackedMath::COST_CHEAP), [&p_point](const Vector2 &a) { return (float)a.distance_squared_to(p_point); });
 }
 
 // MultiMesh buffers. The layout is the one of MultiMesh.buffer: per instance the transform (8 floats in 2D, 12 in 3D, as rows),
@@ -406,7 +537,7 @@ PackedFloat32Array PackedMath::multimesh_buffer_2d(const PackedVector2Array &p_p
 	const float *angle = p_angles.is_empty() ? nullptr : p_angles.ptr();
 	const Vector2 *scale = p_scales.is_empty() ? nullptr : p_scales.ptr();
 	const Color *color = p_colors.is_empty() ? nullptr : p_colors.ptr();
-	_for_pieces(n, PIECE_SIZE, PM_PARALLEL(n), [&](int p_begin, int p_end) {
+	_for_pieces(n, PIECE_SIZE, _use_threads(n, PackedMath::COST_BUFFER), [&](int p_begin, int p_end) {
 		for (int i = p_begin; i < p_end; i++) {
 			const Transform2D t(angle ? angle[i] : 0.0f, scale ? scale[i] : Vector2(1, 1), 0.0f, pos[i]);
 			float *d = o + (int64_t)i * stride;
@@ -442,7 +573,7 @@ PackedFloat32Array PackedMath::multimesh_buffer_3d(const PackedVector3Array &p_p
 	const float *yaw = p_yaw_angles.is_empty() ? nullptr : p_yaw_angles.ptr();
 	const Vector3 *scale = p_scales.is_empty() ? nullptr : p_scales.ptr();
 	const Color *color = p_colors.is_empty() ? nullptr : p_colors.ptr();
-	_for_pieces(n, PIECE_SIZE, PM_PARALLEL(n), [&](int p_begin, int p_end) {
+	_for_pieces(n, PIECE_SIZE, _use_threads(n, PackedMath::COST_BUFFER), [&](int p_begin, int p_end) {
 		for (int i = p_begin; i < p_end; i++) {
 			Basis b = yaw ? Basis(Vector3(0, 1, 0), yaw[i]) : Basis();
 			if (scale) {
@@ -526,6 +657,11 @@ void PackedMath::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("multimesh_buffer_2d", "positions", "angles", "scales", "colors"), &PackedMath::multimesh_buffer_2d, DEFVAL(PackedFloat32Array()), DEFVAL(PackedVector2Array()), DEFVAL(PackedColorArray()));
 	ClassDB::bind_method(D_METHOD("multimesh_buffer_3d", "positions", "yaw_angles", "scales", "colors"), &PackedMath::multimesh_buffer_3d, DEFVAL(PackedFloat32Array()), DEFVAL(PackedVector3Array()), DEFVAL(PackedColorArray()));
 
+	ClassDB::bind_method(D_METHOD("set_cpu_level", "level"), &PackedMath::set_cpu_level);
+	ClassDB::bind_method(D_METHOD("get_cpu_level"), &PackedMath::get_cpu_level);
+	ClassDB::bind_method(D_METHOD("get_detected_cpu_level"), &PackedMath::get_detected_cpu_level);
+
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "cpu_level", PROPERTY_HINT_ENUM, "auto,avx512,avx2,baseline"), "set_cpu_level", "get_cpu_level");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "parallel_threshold"), "set_parallel_threshold", "get_parallel_threshold");
 }
 

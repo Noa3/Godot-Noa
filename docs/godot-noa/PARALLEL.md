@@ -35,6 +35,10 @@ Options: `batch_size`, `high_priority`, `description`, `reads`, `writes`, `exact
 
 `WorkerThreadPool` lets ordinary tasks use only about 30 % of the threads, so loading and importing keep going. A job over many items is made for all cores, so `collect`, `for_range` and `for_each` are high priority by default. `run` is an ordinary task by default. Both can be changed with `high_priority`.
 
+## When it pays off
+
+Splitting has a fixed cost (waking threads, joining) plus one call of the function per batch. PC measurement, 32 threads, tiny function per item: below about 3000 items a plain loop is faster; 100 000 items about 6x, 1 million about 6-11x. The more work an item is, the earlier it pays off. For plain arithmetic on arrays use `PackedMath` (module `packed_math`), which chooses by itself. The number of tasks is never larger than the number of batches.
+
 ## Measuring
 
 `tools/godot-noa/bench/parallel` (use an optimised build). Container run on 4 cores with a debug build, small work per item: x2.6 at 10000 items, x3.4 at 1 million items.

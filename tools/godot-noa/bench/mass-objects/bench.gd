@@ -21,7 +21,7 @@ func _run() -> void:
 		var loop := _bench_loop(count)
 		PackedMath.parallel_threshold = -1
 		var packed_one := _bench_packed(count)
-		PackedMath.parallel_threshold = 32768
+		PackedMath.parallel_threshold = 0
 		var packed_all := _bench_packed(count)
 		print("%7d objects | nodes %9.3f ms | array loop %9.3f ms (x%.1f) | PackedMath 1 thread %8.3f ms (x%.1f) | all threads %8.3f ms (x%.1f)" % [
 			count, nodes, loop, nodes / loop, packed_one, nodes / packed_one, packed_all, nodes / packed_all])

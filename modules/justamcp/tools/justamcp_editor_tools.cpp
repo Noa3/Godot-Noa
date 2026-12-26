@@ -55,6 +55,8 @@
 #include "core/os/keyboard.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "core/object/worker_thread_pool.h"
+#include "core/os/time.h"
 #include "core/string/string_name.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
@@ -869,6 +871,78 @@ Dictionary JustAMCPEditorTools::editor_get_output_log(const Dictionary &p_args) 
 	return result;
 }
 
+// "importing", "scanning" or "idle". Read from the main thread and from the wait_for_idle worker; the flags are plain
+// booleans, a stale read only delays the answer by one poll.
+static String _justamcp_editor_busy_state() {
+	EditorFileSystem *efs = EditorFileSystem::get_singleton();
+	if (!efs) {
+		return "idle";
+	}
+	if (efs->is_importing()) {
+		return "importing";
+	}
+	if (efs->is_scanning() || efs->is_scanning_changes()) {
+		return "scanning";
+	}
+	return "idle";
+}
+
+struct JustAMCPWaitIdleJob {
+	Variant request_id;
+	int64_t timeout_ms = 60000;
+};
+
+static void _justamcp_wait_idle_worker(void *p_userdata) {
+	JustAMCPWaitIdleJob *job = static_cast<JustAMCPWaitIdleJob *>(p_userdata);
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	int idle_polls = 0;
+	String state = _justamcp_editor_busy_state();
+	// Idle has to hold for a short while: a scan often starts right after the last import ends.
+	while (true) {
+		state = _justamcp_editor_busy_state();
+		idle_polls = state == "idle" ? idle_polls + 1 : 0;
+		if (idle_polls >= 4 || int64_t(OS::get_singleton()->get_ticks_msec() - start) >= job->timeout_ms) {
+			break;
+		}
+		OS::get_singleton()->delay_usec(100000);
+	}
+	Dictionary result;
+	result["ok"] = true;
+	result["idle"] = state == "idle";
+	result["state"] = state;
+	result["waited_ms"] = int64_t(OS::get_singleton()->get_ticks_msec() - start);
+	result["timed_out"] = state != "idle";
+	const Variant request_id = job->request_id;
+	memdelete(job);
+	JustAMCPServer *server = JustAMCPServer::get_singleton();
+	if (server) {
+		server->call_deferred(SNAME("_deferred_complete_tool_dict"), request_id, result);
+	}
+}
+
+Dictionary JustAMCPEditorTools::editor_wait_for_idle(const Dictionary &p_args) {
+	const int64_t timeout_ms = CLAMP(int64_t(p_args.get("timeout_ms", 60000)), 0, 600000);
+	const Variant request_id = justamcp_get_active_tool_request_id();
+	if (timeout_ms == 0 || request_id.get_type() == Variant::NIL || !Thread::is_main_thread() || !WorkerThreadPool::get_singleton()) {
+		// No way to wait without blocking the editor: report the state right now.
+		Dictionary result;
+		const String state = _justamcp_editor_busy_state();
+		result["ok"] = true;
+		result["idle"] = state == "idle";
+		result["state"] = state;
+		result["waited_ms"] = 0;
+		return result;
+	}
+	JustAMCPWaitIdleJob *job = memnew(JustAMCPWaitIdleJob);
+	job->request_id = request_id;
+	job->timeout_ms = timeout_ms;
+	WorkerThreadPool::get_singleton()->add_native_task(&_justamcp_wait_idle_worker, job, true, "JustAMCPWaitForIdle");
+	Dictionary pending;
+	pending["ok"] = true;
+	pending["_justamcp_async_pending"] = true;
+	return pending;
+}
+
 Dictionary JustAMCPEditorTools::editor_state(const Dictionary &p_args) {
 	(void)p_args;
 	static int64_t g_last_error_cursor = 0;
@@ -887,6 +961,10 @@ Dictionary JustAMCPEditorTools::editor_state(const Dictionary &p_args) {
 	result["is_playing"] = is_playing;
 	result["active_scene"] = active_scene;
 	result["game_status"] = JustAMCPDebuggerTools::compute_game_status();
+	// "idle", "importing" or "scanning": scripts can wait for "idle" instead of sleeping (see wait_for_idle).
+	const String busy_state = _justamcp_editor_busy_state();
+	result["state"] = busy_state;
+	result["busy"] = busy_state != "idle";
 
 	Dictionary dialogs_res = justamcp_editor_list_dialogs(Dictionary());
 	result["open_dialogs"] = dialogs_res.get("dialogs", Array());
@@ -1390,6 +1468,9 @@ Dictionary JustAMCPEditorTools::execute_tool(const String &p_tool_name, const Di
 	}
 	if (p_tool_name == "editor_dialog_close") {
 		return editor_dialog_close(p_args);
+	}
+	if (p_tool_name == "wait_for_idle") {
+		return editor_wait_for_idle(p_args);
 	}
 	if (p_tool_name == "editor_state") {
 		return editor_state(p_args);

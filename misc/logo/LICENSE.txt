@@ -14,3 +14,6 @@ Godot-Noa fork and replace the original Godot head and "GODOT" lettering.
 The "Game engine" tagline outline is taken from the original Godot Engine logo
 (Copyright (c) 2017 Andrea Calabró, CC BY 4.0) and was recoloured/repositioned.
 This is not the official Godot Engine logo and is not endorsed by the Godot Foundation.
+
+logo_dark.svg is logo.svg with the grey lettering recoloured light for dark backgrounds
+(used by README.md on GitHub dark mode); the same terms apply.

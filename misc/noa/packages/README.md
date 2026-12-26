@@ -8,6 +8,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | `spline_kit` | Kurvenwerkzeuge auf Path3D/Curve3D: Linien und Spuren wie Unitys Line und Trail Renderer (runde Ecken und Enden, Texturmodi, auch Reifenspuren am Boden), Netze entlang einer Kurve (Straße, Zaun, Rohr, Mauer, Flussbett) mit Kollision und Abschnitten |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 | `level_kit` | Level im Editor bauen wie mit ProBuilder: bearbeitbare Blöcke (Box, Treppe, Bogen, Tür, Zylinder), Extrudieren, Einrücken, Fasen, Schleifenschnitt, Textur pro Fläche, Kollision, Backen zu gewöhnlichen Knoten mit Lightmap-UVs |
+| `cloth_kit` | Stoff für Fahnen, Umhänge, Vorhänge und Tischdecken auf dem Soft Body von Jolt: Formen, Stoffarten, Wind (auch vom Wind Kit), einfache Körperformen für Figuren, Qualitätsstufen, Schlafen und Budget |
 
 ## Aufbau eines Pakets
 

@@ -195,6 +195,13 @@ private:
 
 	List<ObjectID> delete_queue;
 
+	// Gradual freeing: detached node trees that are taken apart a few milliseconds per frame.
+	List<ObjectID> gradual_free_queue;
+	ObjectID gradual_free_cursor; // Node inside the front tree where the next step continues.
+	double gradual_free_budget_ms = 2.0;
+	bool gradual_scene_free = false;
+	void _process_gradual_free(bool p_all = false);
+
 	uint64_t accessibility_upd_per_sec = 0;
 	bool accessibility_force_update = true;
 	HashSet<ObjectID> accessibility_change_queue;
@@ -421,6 +428,12 @@ public:
 	int get_node_count() const;
 
 	void queue_delete(RequiredParam<Object> p_object);
+
+	void free_gradually(RequiredParam<Node> p_node, bool p_leave_tree_now = true);
+	int get_gradual_free_pending_count() const;
+	void flush_gradual_free();
+	void set_gradual_free_budget_ms(double p_ms);
+	double get_gradual_free_budget_ms() const;
 
 	Vector<Node *> get_nodes_in_group(const StringName &p_group);
 	Node *get_first_node_in_group(const StringName &p_group);

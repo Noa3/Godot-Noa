@@ -754,7 +754,7 @@ void Builder::apply_emission(Object *p_node, Dictionary p_emission, bool p_has_t
 			if (b.is_empty()) {
 				continue;
 			}
-			Ref<Resource> burst = ClassDB::instantiate("ParticleBurst");
+			Ref<Resource> burst = Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate("ParticleBurst")));
 			if (burst.is_null()) {
 				continue;
 			}

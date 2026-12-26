@@ -15,3 +15,4 @@ sleep 1
 wait
 echo "latency=$LAT jitter=$JIT loss=$LOSS"
 python3 "$DIR/analyze_predict.py" "$OUT/server.log" "$OUT/client.log"
+echo "logs: $OUT (tick x y per line; server.log and client.log)"

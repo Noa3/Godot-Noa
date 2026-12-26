@@ -81,7 +81,11 @@ func _init():
 
 	# Text input is not implemented by the fake: the answer must come at once (deferred) with accepted = false.
 	PlatformServices.request_text_input("Name")
-	await process_frame
+	# The answer is deferred; wait for it with a time limit so a missing signal fails instead of hanging.
+	var frames := 0
+	while not ("text:false" in events) and frames < 120:
+		await process_frame
+		frames += 1
 	ok = check("text:false" in events, "text input fallback: " + str(events)) and ok
 
 	# Suspend flushes the save system and emits both signals in order.

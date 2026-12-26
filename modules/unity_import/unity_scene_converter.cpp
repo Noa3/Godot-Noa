@@ -34,6 +34,7 @@
 
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
+#include "core/object/class_db.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/light_3d.h"
@@ -70,6 +71,9 @@ enum {
 	CLASS_MESH_COLLIDER = 64,
 	CLASS_BOX_COLLIDER = 65,
 	CLASS_AUDIO_SOURCE = 82,
+	CLASS_NAV_MESH_AGENT = 195,
+	CLASS_NAV_MESH_OBSTACLE = 208,
+	CLASS_OFF_MESH_LINK = 191,
 	CLASS_RENDER_SETTINGS = 104,
 	CLASS_LIGHT = 108,
 	CLASS_MONO_BEHAVIOUR = 114,
@@ -723,6 +727,11 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				}
 				_add_node(r_primary, cam, p_name, "Camera");
 			} break;
+			case CLASS_NAV_MESH_AGENT:
+			case CLASS_NAV_MESH_OBSTACLE:
+			case CLASS_OFF_MESH_LINK: {
+				_add_navigation(*c, r_primary, p_name);
+			} break;
 			case CLASS_AUDIO_SOURCE: {
 				AudioStreamPlayer3D *a = memnew(AudioStreamPlayer3D);
 				const String clip_guid = _ref_guid(c->data.get("m_audioClip", Variant()));
@@ -776,6 +785,9 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				case CLASS_LIGHT:
 				case CLASS_CAMERA:
 				case CLASS_AUDIO_SOURCE:
+				case CLASS_NAV_MESH_AGENT:
+				case CLASS_NAV_MESH_OBSTACLE:
+				case CLASS_OFF_MESH_LINK:
 				case 81: // AudioListener is implicit in Godot.
 					break;
 				default:
@@ -787,6 +799,104 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 	if (!script_info.is_empty() && r_primary) {
 		r_primary->set_meta("unity_components", script_info);
 	}
+}
+
+// Mapping table: docs/godot-noa/NAVIGATION.md. The Godot nodes are created by class name, so the importer also
+// builds when the navigation modules are not part of the build (the component is then reported and skipped).
+void UnitySceneConverter::_add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name) {
+	const char *class_name = p_component.class_id == CLASS_NAV_MESH_AGENT ? "NavigationMover3D" : (p_component.class_id == CLASS_NAV_MESH_OBSTACLE ? "NavigationObstacle3D" : "NavigationLink3D");
+	if (!ClassDB::can_instantiate(class_name)) {
+		_warn(vformat("%s on '%s' needs the class %s, which is not in this build; skipped.", class_name_for(p_component.class_id), p_name, class_name));
+		return;
+	}
+	Node *created = Object::cast_to<Node>(ClassDB::instantiate(class_name));
+	if (!created) {
+		return;
+	}
+	const Dictionary &d = p_component.data;
+	if (p_component.class_id == CLASS_NAV_MESH_AGENT) {
+		created->set("speed", UnityYAML::to_float(d.get("m_Speed", 3.5), 3.5));
+		created->set("angular_speed", UnityYAML::to_float(d.get("m_AngularSpeed", 120.0), 120.0));
+		created->set("acceleration", UnityYAML::to_float(d.get("m_Acceleration", 8.0), 8.0));
+		created->set("stopping_distance", UnityYAML::to_float(d.get("m_StoppingDistance", 0.0)));
+		created->set("auto_braking", UnityYAML::to_int(d.get("m_AutoBraking", 1), 1) != 0);
+		created->set("radius", UnityYAML::to_float(d.get("m_Radius", 0.5), 0.5));
+		created->set("height", UnityYAML::to_float(d.get("m_Height", 2.0), 2.0));
+		// Unity: 0 is the most important priority (default 50); Godot: higher is more important.
+		const double priority = UnityYAML::to_float(d.get("m_AvoidancePriority", 50.0), 50.0);
+		created->set("avoidance_priority", CLAMP(1.0 - priority / 99.0, 0.0, 1.0));
+		created->set("avoidance_enabled", UnityYAML::to_int(d.get("m_ObstacleAvoidanceType", 4), 4) != 0);
+		const int64_t mask = UnityYAML::to_int(d.get("m_WalkableMask", -1), -1);
+		created->set("navigation_layers", (int64_t)(uint32_t)mask);
+		if (UnityYAML::to_int(d.get("m_AgentTypeID", 0)) != 0) {
+			_warn("NavMeshAgent on '" + p_name + "' uses a non-default agent type; its name lives in Unity's NavMesh settings and was not imported (agent_type stays default).");
+		}
+		const double offset = UnityYAML::to_float(d.get("m_BaseOffset", 0.0));
+		if (offset != 0.0) {
+			created->set("path_height_offset", offset);
+			_warn("NavMeshAgent base offset on '" + p_name + "' was copied to path_height_offset; the sign has not been verified against a real project.");
+		}
+	} else if (p_component.class_id == CLASS_NAV_MESH_OBSTACLE) {
+		const bool box = UnityYAML::to_int(d.get("m_Shape", 0)) == 1;
+		Vector3 size = UnityYAML::to_vector3(d.get("m_Size", Variant()), Vector3(1, 1, 1));
+		if (box) {
+			created->set("radius", MAX(size.x, size.z) * 0.5);
+			created->set("height", size.y);
+			_warn("Box-shaped NavMeshObstacle on '" + p_name + "' became a round obstacle (radius from the larger horizontal size).");
+		} else {
+			created->set("radius", UnityYAML::to_float(d.get("m_Radius", 0.5), 0.5));
+			created->set("height", UnityYAML::to_float(d.get("m_Height", 2.0), 2.0));
+		}
+		created->set("affect_navigation_mesh", UnityYAML::to_int(d.get("m_Carve", 0)) != 0);
+	} else {
+		created->set("bidirectional", UnityYAML::to_int(d.get("m_BiDirectional", 1), 1) != 0);
+		created->set("enabled", UnityYAML::to_int(d.get("m_Activated", 1), 1) != 0);
+	}
+
+	Node3D *node3d = Object::cast_to<Node3D>(created);
+	if (p_component.class_id == CLASS_OFF_MESH_LINK) {
+		if (!node3d) {
+			memdelete(created);
+			return;
+		}
+		PendingLink link;
+		link.link = node3d;
+		link.start_transform = _ref_id(d.get("m_Start", Variant()));
+		link.end_transform = _ref_id(d.get("m_End", Variant()));
+		pending_links.push_back(link);
+		_add_node(r_primary, node3d, p_name, "NavigationLink");
+		return;
+	}
+	// Agent and obstacle are plain children (the mover drives its parent node).
+	if (!r_primary) {
+		r_primary = memnew(Node3D);
+		r_primary->set_name(p_name);
+	}
+	created->set_name(p_component.class_id == CLASS_NAV_MESH_AGENT ? "NavigationMover3D" : "NavigationObstacle3D");
+	r_primary->add_child(created, true);
+}
+
+Transform3D UnitySceneConverter::_global_transform(const Node3D *p_node) {
+	Transform3D t = p_node->get_transform();
+	for (const Node3D *p = Object::cast_to<Node3D>(p_node->get_parent()); p; p = Object::cast_to<Node3D>(p->get_parent())) {
+		t = p->get_transform() * t;
+	}
+	return t;
+}
+
+void UnitySceneConverter::_resolve_pending_links() {
+	for (const PendingLink &l : pending_links) {
+		Node3D *start = _resolve_transform(l.start_transform);
+		Node3D *end = _resolve_transform(l.end_transform);
+		if (!start || !end) {
+			_warn("OffMeshLink '" + String(l.link->get_name()) + "': start or end transform was not found.");
+			continue;
+		}
+		const Transform3D inverse = _global_transform(l.link).affine_inverse();
+		l.link->set("start_position", inverse.xform(_global_transform(start).origin));
+		l.link->set("end_position", inverse.xform(_global_transform(end).origin));
+	}
+	pending_links.clear();
 }
 
 Node3D *UnitySceneConverter::_resolve_transform(int64_t p_transform_id) {
@@ -1107,6 +1217,8 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 			}
 		}
 	}
+
+	_resolve_pending_links();
 
 	if (depth == 0) {
 		_set_owner(root, root);

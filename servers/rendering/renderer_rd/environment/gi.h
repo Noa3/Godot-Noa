@@ -461,6 +461,8 @@ private:
 #ifndef BBLIGHT_DISABLED
 	// BBLight: GPU copies of the baked mesh fields (SDFProxyRegistry fields), by field id.
 	HashMap<uint32_t, RID> bblight_field_textures;
+	HashMap<uint32_t, uint64_t> bblight_field_last_used; // Frame of the last use, to drop the least recently used textures.
+	uint64_t bblight_field_frame = 0;
 	RID bblight_field_texture(uint32_t p_field_id);
 	void bblight_prune_field_textures();
 #endif

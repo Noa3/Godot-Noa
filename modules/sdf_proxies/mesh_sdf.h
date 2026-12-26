@@ -33,6 +33,7 @@
 #include "core/math/aabb.h"
 #include "core/math/face3.h"
 #include "core/math/vector3.h"
+#include "core/string/ustring.h"
 #include "core/templates/vector.h"
 
 // BBLight (Godot-Noa): bakes a coarse signed distance field of a closed triangle mesh, so a moving object can block light with
@@ -49,4 +50,15 @@ struct MeshSDF {
 
 	// p_faces: the triangles of the mesh. Returns false for empty or too large meshes.
 	static bool compute(const Vector<Face3> &p_faces, MeshSDF &r_sdf);
+
+	// Key from the content of the mesh (its triangles and the field format version): a changed mesh gets a new key and so a new field.
+	static String content_key(const Vector<Face3> &p_faces);
+	// Where the baked field of a key lives. The editor writes it, the export plugin copies it into the game.
+	static String cache_path(const String &p_key);
+	// File format: "BBSF", version, size, range, fill, box (6 floats), data size, then the data compressed with Zstandard.
+	Vector<uint8_t> serialize() const;
+	static bool deserialize(const Vector<uint8_t> &p_bytes, MeshSDF &r_sdf);
+	// Reads or writes the file of a key. Safe to call from a background thread.
+	static bool load(const String &p_key, MeshSDF &r_sdf);
+	bool save(const String &p_key) const;
 };

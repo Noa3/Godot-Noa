@@ -35,7 +35,18 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/bblight_fields_export.h"
+#include "editor/plugins/editor_plugin.h"
+#endif
+
 void initialize_sdf_proxies_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(BBLightFieldsExportPlugin);
+		EditorPlugins::add_by_type<BBLightFieldsPlugin>();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

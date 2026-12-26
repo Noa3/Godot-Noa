@@ -3118,6 +3118,9 @@
 			Only has an effect when SDFGI is enabled in the [Environment] and the Forward+ renderer is used. Existing projects look the same as before while this is [code]false[/code].
 			[b]Note:[/b] The value is read every frame, so a game can switch it at run-time with [method ProjectSettings.set_setting]. Builds made with [code]bblight=no[/code] leave the code out and ignore this setting.
 		</member>
+		<member name="rendering/global_illumination/bblight/field_memory_mb" type="int" setter="" getter="" default="16">
+			[b]Godot-Noa only.[/b] How much memory in megabytes all baked mesh distance fields may use together. Meshes beyond that keep using a box.
+		</member>
 		<member name="rendering/global_illumination/bblight/mesh_fields" type="bool" setter="" getter="" default="true">
 			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/auto_proxies] is on), automatic proxies of meshes that are far from a box (an L shape, a ring) use a baked distance field of the mesh instead of a box. The field is baked in a background job, the box is used until it is ready. Exported games do not bake fields at first use, see [member rendering/global_illumination/bblight/bake_fields_at_runtime].
 		</member>

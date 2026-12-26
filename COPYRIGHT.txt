@@ -133,6 +133,38 @@ Copyright: 2020, Manuel Prandini
  2007-2014, Juan Linietsky, Ariel Manzur
 License: Expat
 
+Files: modules/clickertools/*
+ modules/dragonbones/*
+ modules/json_module/*
+ modules/navimesh_export/*
+ modules/rcon/*
+ modules/socketio/*
+ modules/tiled_importer/*
+ modules/trenchbroom/*
+Comment: Blazium Engine modules, taken from the Blazium blazium_4.8 branch
+Copyright: 2024-present, Blazium Engine contributors
+ 2014-present, Godot Engine contributors
+ 2007-2014, Juan Linietsky, Ariel Manzur
+License: Expat
+
+Files: modules/sqlite3/*
+Comment: Godot SQLite module (godot-sqlite), via Blazium
+Copyright: 2024-present, Blazium Engine contributors
+ 2020, Godot Engine SQLite module contributors
+ 2020-present, K. S. Ernest (iFire) Lee
+ 2017, Khairul Hidayat
+License: Expat
+
+Files: modules/sqlite3/thirdparty/spmemvfs/*
+Comment: spmemvfs
+Copyright: 2009, Stephen Liu
+License: BSD-2-clause
+
+Files: modules/sqlite3/thirdparty/sqlite/*
+Comment: SQLite
+Copyright: None, dedicated to the public domain by the authors
+License: public-domain
+
 Files: platform/android/java/editor/src/main/java/com/android/*
 Comment: The Android Open Source Project
 Copyright: 2016-2020, The Android Open Source Project
@@ -228,6 +260,11 @@ Comment: Basis Universal
 Copyright: 2019-2025, Binomial LLC.
 License: Apache-2.0
 
+Files: thirdparty/bignumpp/*
+Comment: BigNum++
+Copyright: 2025, Diego Garcia
+License: Expat
+
 Files: thirdparty/brotli/*
 Comment: Brotli
 Copyright: 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -273,6 +310,17 @@ Files: thirdparty/embree/*
 Comment: Embree
 Copyright: 2009-2021 Intel Corporation
 License: Apache-2.0
+
+Files: thirdparty/dragonbones/*
+Comment: DragonBones C++ runtime and bundled RapidJSON
+Copyright: 2012-2016, DragonBones team and other contributors
+ 2015, THL A29 Limited, a Tencent company, and Milo Yip
+License: Expat
+
+Files: thirdparty/dragonbones/rapidjson/msinttypes/*
+Comment: msinttypes (inside RapidJSON)
+Copyright: 2006-2013, Alexander Chemeris
+License: BSD-3-clause
 
 Files: thirdparty/enet/*
 Comment: ENet
@@ -617,6 +665,12 @@ Files: thirdparty/thorvg/*
 Comment: ThorVG
 Copyright: 2020-2026, The ThorVG Project
 License: Expat
+
+Files: thirdparty/tileson/*
+Comment: Tileson, with inlined json11 (Dropbox, MIT) and PocketLzma (BSD-2-clause, wraps the public-domain LZMA SDK by Igor Pavlov)
+Copyright: 2020-2022, Robin Berg Pettersen
+ 2013, Dropbox, Inc.
+License: BSD-2-clause and Expat
 
 Files: thirdparty/tinyexr/*
 Comment: TinyEXR
@@ -2400,3 +2454,11 @@ License: Zlib
  2. Altered source versions must be plainly marked as such, and must not be
     misrepresented as being the original software.
  3. This notice may not be removed or altered from any source distribution.
+
+License: public-domain
+ The author disclaims copyright to this source code. In place of a
+ legal notice, here is a blessing:
+ .
+ May you do good and not evil.
+ May you find forgiveness for yourself and forgive others.
+ May you share freely, never taking more than you give.

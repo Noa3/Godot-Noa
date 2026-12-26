@@ -19,12 +19,16 @@ var args := {}
 var clock: NetClock
 var repl: NetReplicator
 var lag: NetLagCompensator
-var players := Node2D.new()
+var players: Node2D
 var by_id := {}
 var status := Label.new()
+var menu := HBoxContainer.new()
+var address := LineEdit.new()
+var joining_address := ""
 var tracer_until := 0.0
 var tracer := Line2D.new()
 var is_server := false
+var in_session := false
 var last_bot_shot := 0.0
 var started := 0.0
 # Counters of the automatic test (server side).
@@ -42,33 +46,86 @@ func _ready() -> void:
 		ProjectSettings.set_setting("netcode/simulation/latency_ms", float(args.latency))
 		ProjectSettings.set_setting("netcode/simulation/jitter_ms", float(args.get("jitter", "0")))
 		ProjectSettings.set_setting("netcode/simulation/loss_percent", float(args.get("loss", "0")))
-	_build_net_nodes()
-	add_child(players)
 	status.position = Vector2(8, 4)
 	add_child(status)
 	tracer.width = 2.0
 	tracer.default_color = Color.YELLOW
 	add_child(tracer)
+	_build_menu()
+	# The three things that can go wrong with a connection, and what to do about each:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	multiplayer.connected_to_server.connect(func(): status.text = "Connected as %d" % multiplayer.get_unique_id())
-	multiplayer.connection_failed.connect(func(): status.text = "Connection failed")
+	multiplayer.connected_to_server.connect(func():
+		status.text = "Connected as %d" % _my_id()
+		print("arena: connected as ", _my_id()))
+	multiplayer.connection_failed.connect(func(): _end_session("Could not connect to %s." % joining_address))
+	multiplayer.server_disconnected.connect(func(): _end_session("The host has left the game."))
 	if args.has("host"):
 		_host()
 	elif args.has("join"):
 		_join(args.join if args.join != "1" else "127.0.0.1")
 	else:
-		var host := Button.new()
-		host.text = "Host"
-		host.position = Vector2(8, 30)
-		host.pressed.connect(func(): _host(); host.queue_free())
-		add_child(host)
-		var join := Button.new()
-		join.text = "Join 127.0.0.1"
-		join.position = Vector2(70, 30)
-		join.pressed.connect(func(): _join("127.0.0.1"); join.queue_free())
-		add_child(join)
+		_show_menu("")
 	started = Time.get_ticks_msec() / 1000.0
+
+# The id of this computer, or 0 while there is no connection (get_unique_id() would print an error then).
+func _my_id() -> int:
+	return multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 0
+
+func _build_menu() -> void:
+	menu.position = Vector2(8, 30)
+	var host := Button.new()
+	host.text = "Host"
+	host.pressed.connect(_host)
+	menu.add_child(host)
+	address.text = "127.0.0.1"
+	address.custom_minimum_size = Vector2(140, 0)
+	menu.add_child(address)
+	var join := Button.new()
+	join.text = "Join"
+	join.pressed.connect(func(): _join(address.text.strip_edges()))
+	menu.add_child(join)
+	add_child(menu)
+
+func _show_menu(message: String) -> void:
+	menu.visible = true
+	status.text = message if message != "" else "Host a game, or enter an address and join."
+
+# Starts everything that belongs to one game. A new one is built for every game, so a second game starts clean.
+func _start_session() -> void:
+	menu.visible = false
+	in_session = true
+	by_id.clear()
+	players = Node2D.new()
+	players.name = "Players"
+	add_child(players)
+	_build_net_nodes()
+
+# Ends the game and goes back to the start screen. Used when the connection is lost or could not be made.
+func _end_session(message: String) -> void:
+	if not in_session:
+		return
+	in_session = false
+	is_server = false
+	multiplayer.multiplayer_peer = null    # closes the connection
+	for node in [clock, repl, lag, players]:
+		if node:
+			node.queue_free()
+	clock = null
+	repl = null
+	lag = null
+	players = null
+	by_id.clear()
+	print("arena: ", message)
+	if args.has("bot"):
+		get_tree().quit()    # the automatic test ends with the game
+		return
+	_show_menu(message)
+	if args.has("rejoin") and joining_address != "":
+		# Only for the automatic test: try again after a second, as a player would press Join again.
+		await get_tree().create_timer(1.0).timeout
+		if not in_session:
+			_join(joining_address)
 
 func _build_net_nodes() -> void:
 	clock = NetClock.new()
@@ -92,18 +149,27 @@ func _build_net_nodes() -> void:
 	lag.shot_resolved.connect(_on_shot_resolved)
 
 func _host() -> void:
+	_start_session()
 	var peer := ENetMultiplayerPeer.new()
-	peer.create_server(PORT, 8)
+	var error := peer.create_server(PORT, 8)
+	if error != OK:
+		_end_session("Could not host on port %d (%s). Is another game already running?" % [PORT, error_string(error)])
+		return
 	multiplayer.multiplayer_peer = NetSimulatedPeer.wrap_with_project_settings(peer)
 	is_server = true
 	status.text = "Hosting on port %d" % PORT
 	_spawn_player(1)
 
-func _join(address: String) -> void:
+func _join(host_address: String) -> void:
+	_start_session()
+	joining_address = host_address
 	var peer := ENetMultiplayerPeer.new()
-	peer.create_client(address, PORT)
+	var error := peer.create_client(host_address, PORT)
+	if error != OK:
+		_end_session("Could not connect to %s (%s)." % [host_address, error_string(error)])
+		return
 	multiplayer.multiplayer_peer = NetSimulatedPeer.wrap_with_project_settings(peer)
-	status.text = "Connecting to %s ..." % address
+	status.text = "Connecting to %s ..." % host_address
 
 func _on_peer_connected(id: int) -> void:
 	if not is_server:
@@ -132,7 +198,7 @@ func _spawn_player(id: int) -> void:
 	p.peer_id = id
 	p.position = Vector2(100 + (id % 7) * 120, 120 + (id % 3) * 150)
 	p.set_multiplayer_authority(id)   # the owner: NetPredictor predicts this player on the owner's computer
-	p.is_mine = id == multiplayer.get_unique_id()
+	p.is_mine = id == _my_id()
 	p.scripted = args.has("bot") and p.is_mine
 	players.add_child(p)
 	by_id[id] = p
@@ -156,7 +222,7 @@ func _spawn_player(id: int) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var me: Node2D = by_id.get(multiplayer.get_unique_id())
+		var me: Node2D = by_id.get(_my_id())
 		if me:
 			_shoot(me.position, (get_global_mouse_position() - me.position).normalized())
 
@@ -187,12 +253,14 @@ func _set_hp(id: int, hp: int) -> void:
 		by_id[id].hp = hp
 
 func _process(_delta: float) -> void:
+	if not in_session:
+		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now > tracer_until:
 		tracer.points = PackedVector2Array()
 	# Bot (automatic test): shoots every 0.4 s at the host's player as it is shown.
 	if args.has("bot") and not is_server and now - last_bot_shot > 0.4 and clock.is_synchronized() and now - started > 4.0:
-		var me: Node2D = by_id.get(multiplayer.get_unique_id())
+		var me: Node2D = by_id.get(_my_id())
 		var target: Node2D = by_id.get(1)
 		if me and target:
 			last_bot_shot = now

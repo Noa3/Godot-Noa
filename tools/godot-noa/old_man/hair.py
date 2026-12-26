@@ -171,16 +171,22 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     cand = cand[rng.random(len(cand)) < prob]
     pick = rng.choice(cand, size=min(52000, len(cand)), replace=False)
     strands, refs = [], []
+    def clump_vec(r):
+        # strands of one ~7 mm cell share a random direction/length factor (wiry, clumped beard)
+        k = tuple(np.floor(r / 0.007).astype(int))
+        g = np.random.default_rng(abs(hash(k)) % (2**32))
+        return g.standard_normal(3), g.uniform(0.6, 1.5)
     for i in pick:
         r_, n_ = head_v[i], vn[i]
+        cv, cl = clump_vec(r_)
         is_m = (r_[1] > my + 0.006) and abs(r_[0]) < 0.032
         low = smooth(my - 0.005, 0.67, r_[1])  # 0 near the mouth, 1 at the chin and below
         if is_m:
-            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.5, -0.85, 0.35]) + rng.standard_normal(3) * 0.18)
-            ln = rng.uniform(0.012, 0.024)
+            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.7, -0.6, 0.35]) + cv * 0.25 + rng.standard_normal(3) * 0.12)
+            ln = rng.uniform(0.008, 0.017) * cl
         else:
-            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.25 * (1 - low), -1.0, 0.18 + 0.2 * low]) + rng.standard_normal(3) * 0.22)
-            ln = (rng.uniform(0.008, 0.018) * (1 - low) + rng.uniform(0.020, 0.042) * low) * (1.4 if rng.random() < 0.07 else 1.0)
+            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.25 * (1 - low), -1.0, 0.18 + 0.2 * low]) + cv * 0.45 + rng.standard_normal(3) * 0.16)
+            ln = (rng.uniform(0.006, 0.014) * (1 - low) + rng.uniform(0.016, 0.038) * low) * cl * (1.5 if rng.random() < 0.07 else 1.0)
         strands.append(make_strand(r_, n_, flow, ln * rng.uniform(0.55, 1.45), 4, gravity=0.3, curl=1.0, rng=rng, lift=0.5))
         refs.append(n_)
     strands = push_out(strands, tree, head_v, vn, 0.0012)

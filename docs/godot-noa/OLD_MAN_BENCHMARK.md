@@ -65,4 +65,4 @@ at 0.24 Hz.
 
 ## Portrait direction (craggy, white beard, low-key side light)
 
-On Noa's request (mood reference only; the man stays invented) the character has deeper wrinkles, natural weathered skin colour, a full grey-white beard, tousled white hair and a dramatic low-key light: `--light=portrait --view=portrait`. Skin maps are 5120 px (0.217 mm/texel). Cycles reference: `reference/cycles_portrait_v1.png`.
+On Noa's request (mood reference only; the man stays invented) the character has deeper wrinkles, natural weathered skin colour, a full grey-white beard, tousled white hair and a dramatic low-key light: `--light=portrait --view=portrait`. Skin maps are 5120 px (0.217 mm/texel). Cycles reference: `reference/cycles_portrait_v2.png` (assets_v4: clumped beard, orange-peel skin relief).

@@ -52,7 +52,7 @@ def skin_with_textures(d):
     uvn = nt.nodes.new("ShaderNodeUVMap"); mp = nt.nodes.new("ShaderNodeMapping")
     mp.inputs["Scale"].default_value = (info["detail_scale"], info["detail_scale"], 1)
     nt.links.new(uvn.outputs["UV"], mp.inputs["Vector"]); nt.links.new(mp.outputs["Vector"], dh.inputs["Vector"])
-    bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Distance"].default_value = 0.00024; bump.inputs["Strength"].default_value = 0.9
+    bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Distance"].default_value = 0.00024; bump.inputs["Strength"].default_value = 1.0
     nt.links.new(dh.outputs["Color"], bump.inputs["Height"]); nt.links.new(nmn.outputs["Normal"], bump.inputs["Normal"])
     nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
     b.inputs["Subsurface Weight"].default_value = 0.7

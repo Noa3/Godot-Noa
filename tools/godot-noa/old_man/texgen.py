@@ -304,6 +304,9 @@ def main():
     # general crepey fine wrinkles (aged skin): anisotropic noise that is weak on the scalp and lips
     crepe = (ndi.gaussian_filter(rng.standard_normal((n, n)).astype(np.float32), (0.5 / mm_px, 0.25 / mm_px)))
     H += 0.07 * crepe / (crepe.std() + 1e-6) * (1 - scalp_f) * (1 - 0.7 * lips_f)
+    # orange-peel relief (about 0.8 to 1.6 mm cells): breaks up smooth cheeks and the nose
+    peel = noise2d(n, 0.9 / mm_px, 97, 2) - 0.5
+    H += 0.07 * peel / (peel.std() + 1e-6) * (1 - scalp_f) * (1 - 0.85 * lips_f)
     # weathered leather network: short crossing fine creases on cheeks, temples and under the eyes
     cheek_z = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
     zone = np.clip(cheek_z * 1.4 + smooth(0.052, 0.07, np.abs(x)) * smooth(ey - 0.03, ey + 0.0, y) * smooth(ey + 0.05, ey + 0.03, y) * facefront +

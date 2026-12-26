@@ -194,3 +194,24 @@ Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracin
 ## Light through thin objects
 
 A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.
+
+## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
+
+Path tracing runs spatial shaders as closest-hit shaders, where screen-space derivatives do not exist
+(there are no pixel quads). The shader compiler therefore redirects them:
+
+- `dFdx`, `dFdy` and their `Coarse`/`Fine` variants, with `VERTEX`, `UV` or `UV2` as the argument, are
+  rebuilt from the pixel footprint of the ray on the hit triangle (a ray differential). `fwidth` of
+  those three is `abs(dFdx) + abs(dFdy)`. Shaders that build a tangent frame from derivatives (for
+  example the EyeMaterial) work this way.
+- Any other argument (a swizzle such as `UV.x`, a varying, a computed value) gets a tiny constant
+  (1e-6), the same as `fwidth` did before. Divisions stay finite, but the result carries no information.
+
+Limits:
+
+- The footprint comes from the camera projection and the hit distance. It is exact for primary rays
+  and an approximation for bounced rays, because the ray cone is not tracked after a bounce.
+- An orthographic camera uses the perspective formula.
+- If `vertex()` changes `VERTEX` or `UV`, the derivatives still follow the unmodified triangle.
+- The values are per hit, not per pixel quad: there is no 2x2 quantization, so `Coarse` and `Fine`
+  are the same.

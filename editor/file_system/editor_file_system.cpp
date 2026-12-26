@@ -1951,7 +1951,10 @@ bool EditorFileSystem::_step_background_import() {
 		// opening a scene, which finishes this import). So the job is only used again when it still is the same one.
 		// One preview per call: each one renders two frames, and workers hand over many of them at the same time.
 		const bool made_preview = ResourceImporterScene::has_pending_scene_previews();
-		ResourceImporterScene::make_pending_scene_previews(1);
+		{
+			EDITOR_STALL_SCOPE("EditorFileSystem::scene preview (import)");
+			ResourceImporterScene::make_pending_scene_previews(1);
+		}
 		if (background_import_job != job) {
 			return true;
 		}
@@ -3841,9 +3844,15 @@ bool EditorFileSystem::_reimport_step(ImportJob *p_job) {
 		case ImportJob::PHASE_GROUP_RUNNING: {
 			// Finished files are applied to the file system tree here, on the main thread.
 			_apply_import_results(job.tdata);
-			_service_main_thread_requests();
+			{
+				EDITOR_STALL_SCOPE("EditorFileSystem::serve import workers (main thread requests)");
+				_service_main_thread_requests();
+			}
 			// Workers that create renderer resources (scene import) wait for the main thread to run their commands.
-			RenderingServer::get_singleton()->sync();
+			{
+				EDITOR_STALL_SCOPE("EditorFileSystem::RenderingServer::sync (import)");
+				RenderingServer::get_singleton()->sync();
+			}
 			if (job.blocking) {
 				// The previews run the main loop. The background import does that between its steps (see _step_background_import).
 				ResourceImporterScene::make_pending_scene_previews();

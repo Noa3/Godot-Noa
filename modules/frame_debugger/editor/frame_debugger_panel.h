@@ -39,6 +39,7 @@ class Button;
 class CheckBox;
 class Label;
 class RichTextLabel;
+class TextureRect;
 class Tree;
 class TreeItem;
 
@@ -71,6 +72,11 @@ class FrameDebuggerPanel : public VBoxContainer {
 	Label *status_label = nullptr;
 	Tree *tree = nullptr;
 	RichTextLabel *details = nullptr;
+	TextureRect *preview = nullptr;
+	Label *preview_note = nullptr;
+	Vector2i latest_image_request = Vector2i(-1, -1);
+
+	void _request_image(int p_step, int p_draw_limit);
 
 	void _capture_pressed();
 	void _resume_pressed();
@@ -80,6 +86,7 @@ class FrameDebuggerPanel : public VBoxContainer {
 	void _set_game_suspended(bool p_suspended);
 	String _format_count(uint64_t p_value) const;
 	String _describe_break(uint32_t p_flags, uint32_t p_set_mask) const;
+	String _describe_break_short(uint32_t p_flags, uint32_t p_set_mask) const;
 	String _translate_game_label(const String &p_label) const;
 	String _describe_pass(int p_step) const;
 	String _describe_draw(int p_step, int p_draw) const;

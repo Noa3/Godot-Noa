@@ -3,12 +3,18 @@ extends Node3D
 # Records one frame with FrameDebugger and checks the result. Prints "RESULT: PASS" or "RESULT: FAIL <reason>"
 # and exits with code 0 or 1. Run with Forward+ or Mobile (--rendering-method), never headless.
 # User arguments (after "--"):
-#   --dump   print every pass and draw call
+#   --dump        print every pass and draw call
+#   --out=<name>  save the pictures of the steps as <name>_<n>.png
 
 var frames := 0
 var requested := false
 var dump := false
 var failures: PackedStringArray = []
+var out_prefix := ""
+var opaque_step := -1
+var opaque_draws := 0
+var images: Array = []
+var image_requests: Array = []
 
 
 func _check(cond: bool, message: String) -> void:
@@ -17,7 +23,11 @@ func _check(cond: bool, message: String) -> void:
 
 
 func _ready() -> void:
-	dump = "--dump" in OS.get_cmdline_user_args()
+	for a in OS.get_cmdline_user_args():
+		if a == "--dump":
+			dump = true
+		elif a.begins_with("--out="):
+			out_prefix = a.substr(6)
 	var cam := Camera3D.new()
 	cam.position = Vector3(0, 3, 9)
 	add_child(cam)
@@ -50,6 +60,7 @@ func _ready() -> void:
 
 	_check(FrameDebugger.is_available(), "FrameDebugger is not available (needs Forward+ or Mobile)")
 	FrameDebugger.frame_captured.connect(_on_captured)
+	FrameDebugger.step_image_ready.connect(_on_image)
 
 
 func _process(_delta: float) -> void:
@@ -80,6 +91,9 @@ func _on_captured(frame: Dictionary) -> void:
 		total_draws += n
 		if dump:
 			print("%2d %s | %s | draws=%d" % [i, strings[s["label"]], strings[s["target"]] if int(s["target"]) >= 0 else "-", n])
+		if opaque_step < 0 and n > 0 and strings[s["label"]].contains("Opaque"):
+			opaque_step = i
+			opaque_draws = n
 		for j in n:
 			var o := j * 8
 			var shader := int(draws[o])
@@ -111,6 +125,50 @@ func _on_captured(frame: Dictionary) -> void:
 	_check(total_draws > 0, "capture has no draw calls")
 	_check(saw_instanced or saw_same_state_run, "the five boxes with one mesh and material are neither one draw call with 5 instances nor draw calls that differ only in per-draw values")
 	_check(saw_material_break, "no draw call in the opaque pass reports 'other material' (uniform set 3 differs)")
+	_check(opaque_step >= 0, "no opaque pass found")
+	if not failures.is_empty() or opaque_step < 0:
+		_finish("")
+		return
+	# Pictures: after the first draw call, after the whole opaque pass, and after the last pass (the screen copy is not readable).
+	image_requests = [[opaque_step, 1], [opaque_step, -1], [steps.size() - 2, -1], [steps.size() - 1, -1]]
+	_next_image()
+
+
+func _next_image() -> void:
+	if images.size() == image_requests.size():
+		_verify_images()
+		return
+	var r: Array = image_requests[images.size()]
+	FrameDebugger.request_step_image(r[0], r[1])
+
+
+func _on_image(step: int, limit: int, image: Image, note: String) -> void:
+	var r: Array = image_requests[images.size()]
+	_check(step == r[0] and limit == r[1], "picture answers another request")
+	images.append([image, note])
+	if dump:
+		print("picture step=%d limit=%d: %s, note=%s" % [step, limit, str(image.get_size()) if image else "none", note])
+	if image and out_prefix != "":
+		image.save_png("%s_%d.png" % [out_prefix, images.size() - 1])
+	_next_image()
+
+
+func _verify_images() -> void:
+	var first: Image = images[0][0]
+	var whole: Image = images[1][0]
+	var tonemap: Image = images[2][0]
+	_check(first != null and whole != null, "no picture after the opaque pass")
+	if first and whole:
+		_check(first.get_size() == whole.get_size() and first.get_width() > 0, "pictures have different sizes")
+		_check(first.get_data() != whole.get_data(), "picture after 1 draw call equals the picture after the whole pass")
+		var lit := 0
+		var d := whole.get_data()
+		for i in range(0, d.size(), 4):
+			if d[i] != 0 or d[i + 1] != 0 or d[i + 2] != 0:
+				lit += 1
+		_check(lit > 100, "picture after the opaque pass is black")
+	_check(tonemap != null, "no picture after the tonemap pass")
+	_check(images[3][0] == null and str(images[3][1]) != "", "the pass that draws to the window should give a note and no picture")
 	_finish("")
 
 

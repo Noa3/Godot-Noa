@@ -34,6 +34,7 @@
 
 #include "core/config/engine.h"
 #include "core/debugger/engine_debugger.h"
+#include "core/io/image.h"
 #include "core/object/class_db.h"
 #include "servers/rendering/rendering_device.h"
 
@@ -79,6 +80,32 @@ void FrameDebugger::request_capture() {
 	recorder->request_capture();
 }
 
+void FrameDebugger::request_step_image(int p_step, int p_draw_limit) {
+	ERR_FAIL_COND_MSG(!is_available(), "The Frame Debugger needs the Forward+ or Mobile renderer.");
+	ERR_FAIL_COND(p_step < 0);
+	recorder->request_image(p_step, p_draw_limit);
+}
+
+void FrameDebugger::_image_captured(int p_step, int p_draw_limit, const Vector<uint8_t> &p_png, const String &p_note) {
+	if (image_requested_by_editor && EngineDebugger::is_active()) {
+		image_requested_by_editor = false;
+		Array message;
+		message.push_back(p_step);
+		message.push_back(p_draw_limit);
+		message.push_back(p_png);
+		message.push_back(p_note);
+		EngineDebugger::get_singleton()->send_message("frame_debugger:image", message);
+	}
+	Ref<Image> image;
+	if (!p_png.is_empty()) {
+		image.instantiate();
+		if (image->load_png_from_buffer(p_png) != OK) {
+			image.unref();
+		}
+	}
+	emit_signal(SNAME("step_image_ready"), p_step, p_draw_limit, image, p_note);
+}
+
 void FrameDebugger::_frame_captured(const Vector<uint8_t> &p_packed, int p_draw_calls, int p_passes) {
 	if (requested_by_editor && EngineDebugger::is_active()) {
 		requested_by_editor = false;
@@ -107,6 +134,15 @@ Error FrameDebugger::_parse_message(void *p_user, const String &p_msg, const Arr
 		self->recorder->request_capture();
 		return OK;
 	}
+	if (p_msg == "image") {
+		ERR_FAIL_COND_V(p_args.size() < 2, ERR_INVALID_PARAMETER);
+		if (!self->is_available()) {
+			return OK;
+		}
+		self->image_requested_by_editor = true;
+		self->recorder->request_image(p_args[0], p_args[1]);
+		return OK;
+	}
 	r_captured = false;
 	return ERR_SKIP;
 }
@@ -115,6 +151,8 @@ void FrameDebugger::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_available"), &FrameDebugger::is_available);
 	ClassDB::bind_method(D_METHOD("is_capture_pending"), &FrameDebugger::is_capture_pending);
 	ClassDB::bind_method(D_METHOD("request_capture"), &FrameDebugger::request_capture);
+	ClassDB::bind_method(D_METHOD("request_step_image", "step", "draw_limit"), &FrameDebugger::request_step_image, DEFVAL(-1));
 
 	ADD_SIGNAL(MethodInfo("frame_captured", PropertyInfo(Variant::DICTIONARY, "frame")));
+	ADD_SIGNAL(MethodInfo("step_image_ready", PropertyInfo(Variant::INT, "step"), PropertyInfo(Variant::INT, "draw_limit"), PropertyInfo(Variant::OBJECT, "image", PROPERTY_HINT_RESOURCE_TYPE, "Image"), PropertyInfo(Variant::STRING, "note")));
 }

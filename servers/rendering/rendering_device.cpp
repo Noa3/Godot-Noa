@@ -1987,6 +1987,13 @@ RID RenderingDevice::texture_create(const TextureFormat &p_format, const Texture
 	// Some adjustments will happen.
 	TextureFormat format = p_format;
 
+#ifdef DEBUG_ENABLED
+	if (observer != nullptr && format.samples == TEXTURE_SAMPLES_1 && !format.is_discardable && (format.usage_bits & (TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))) {
+		// Debug builds only: lets the Frame Debugger show what a render target holds after a pass.
+		format.usage_bits |= TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+	}
+#endif
+
 	if (format.shareable_formats.size()) {
 		ERR_FAIL_COND_V_MSG(!format.shareable_formats.has(format.format), RID(),
 				"If supplied a list of shareable formats, the current format must be present in the list");

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes a small project that loads 12 streamed 2048x2048 textures, for measuring the texture reload path.
+"""Makes a small project that loads 24 streamed 2048x2048 textures, for measuring the texture reload path.
 
 Usage: make_project.py <empty folder>
 Then: godot --headless --path <folder> --import
@@ -14,7 +14,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-COUNT = 12
+COUNT = 24
 SIZE = 2048
 
 
@@ -64,7 +64,9 @@ renderer/rendering_method="forward_plus"
 textures/streaming/enabled=true
 """
         )
-    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench.gd"), os.path.join(out, "bench.gd"))
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name in ("bench.gd", "bench_start.gd", "run_start.sh"):
+        shutil.copy(os.path.join(here, name), os.path.join(out, name))
 
 
 if __name__ == "__main__":

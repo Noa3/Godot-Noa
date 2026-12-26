@@ -7,6 +7,8 @@ extends Node3D
 #   --dust=<0..1>         dust amount (default 0.3)
 #   --strength=<x>        beam strength (default 1)
 #   --steps=<n>           ray-march steps (default 20)
+#   --shadows=0|1         the beam is cut by the shadow map of the light (default 1)
+#   --plate               a plate inside the cone: with shadows it cuts a dark shaft out of the beam
 #   --off                 turn the spotlight off (the beam must go with it)
 #   --scale=<0.5..1>      render scale of the 3D view (default 1)
 #   --time=<n>            print the frame time of n frames after the warm-up
@@ -20,6 +22,8 @@ func _ready() -> void:
 	var strength := 1.0
 	var steps := 20
 	var off := false
+	var shadows := true
+	var plate := false
 	var scale := 1.0
 	var out := "user://shot.png"
 	var frames := 20
@@ -35,6 +39,10 @@ func _ready() -> void:
 			strength = float(a.substr(11))
 		elif a.begins_with("--steps="):
 			steps = int(a.substr(8))
+		elif a.begins_with("--shadows="):
+			shadows = int(a.substr(10)) != 0
+		elif a == "--plate":
+			plate = true
 		elif a == "--off":
 			off = true
 		elif a.begins_with("--scale="):
@@ -82,6 +90,15 @@ func _ready() -> void:
 	column.position = Vector3(1.4, 2.5, -4.0)
 	add_child(column)
 
+	if plate:
+		var plate_mesh := MeshInstance3D.new()
+		var plate_box := BoxMesh.new()
+		plate_box.size = Vector3(2.2, 0.15, 1.2)
+		plate_mesh.mesh = plate_box
+		plate_mesh.material_override = stone
+		plate_mesh.position = Vector3(-2.3, 4.2, -3.3)
+		add_child(plate_mesh)
+
 	# The spotlight hangs high and points down and a little forward.
 	var spot := SpotLight3D.new()
 	spot.light_energy = 6.0
@@ -118,10 +135,12 @@ func _ready() -> void:
 		cone.dust = dust
 		cone.strength = strength
 		cone.steps = steps
+		cone.receive_shadows = shadows
 		spot.add_child(cone)
 		var halo := LightBeam3D.new()
 		halo.strength = strength
 		halo.steps = steps
+		halo.receive_shadows = shadows
 		lamp.add_child(halo)
 
 	var cam := Camera3D.new()

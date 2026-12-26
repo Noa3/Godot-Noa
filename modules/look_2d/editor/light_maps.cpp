@@ -206,8 +206,9 @@ class LightMapsPanel : public VBoxContainer {
 				status[i]->set_text(map->get_path().is_empty() ? TTR("(built-in)") : map->get_path().get_file());
 				status[i]->set_tooltip_text(map->get_path());
 			} else {
-				status[i]->set_text(TTR("None"));
-				status[i]->set_tooltip_text(String());
+				// A single dash always fits, even in a narrow inspector where "None" would be cut to "N".
+				status[i]->set_text(String::utf8("\u2013"));
+				status[i]->set_tooltip_text(TTR("No map set."));
 			}
 			find_button[i]->set_disabled(diffuse.is_null() || diffuse->get_path().is_empty());
 			choose_button[i]->set_disabled(texture.is_null());

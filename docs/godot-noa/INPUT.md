@@ -1,0 +1,81 @@
+# Eingabe wie in Unity: altes und neues System
+
+Godot hat `Input` und `InputMap`: Aktionen mit einer Liste von Tasten. Wer von Unity kommt, kennt
+zwei Systeme, und beide gibt es hier, ohne dass Godots eigene Eingabe wegfällt. Alles liegt im
+optionalen Modul `input_system`. Es fällt aus Spielen heraus, die keine seiner Klassen benutzen
+(`module_input_system_enabled=no` schaltet es ganz ab).
+
+| Unity | Godot-Noa | Stand |
+|---|---|---|
+| Input Manager (`Input.GetAxis`, `GetButton`, `GetKey`, Achsen in den Projekteinstellungen) | `InputManager` | PR A (dieser Stand) |
+| Input System (Action-Asset, Action Maps, Bindings, Composites, Prozessoren, Interaktionen) | `InputActionSet` und Verwandte | PR B |
+| `PlayerInput`, Control Schemes, mehrere lokale Spieler | `InputPlayer`, `InputPlayerManager` | PR C |
+| Rebinding mit Speichern, Tastensymbole je Gerät | | PR D |
+| Editor für das Action-Asset | | PR E |
+| Import (`InputManager.asset`, `.inputactions`) | Importer-Thread, Format siehe unten | mit PR B/E |
+
+Beide Systeme lesen denselben Zustand (Tasten, Maus, Gamepad). Man kann in einem Spiel mischen.
+
+## Altes System: `InputManager`
+
+Ein Singleton, aus GDScript und C# gleich erreichbar:
+
+```gdscript
+func _process(delta):
+    var move = Vector2(InputManager.get_axis("Horizontal"), InputManager.get_axis("Vertical"))
+    if InputManager.get_button_down("Jump"):
+        jump()
+    if InputManager.get_key(KEY_SHIFT):
+        run()
+    var look = Vector2(InputManager.get_axis("Mouse X"), InputManager.get_axis("Mouse Y"))
+```
+
+| Unity | InputManager |
+|---|---|
+| `GetAxis` / `GetAxisRaw` | `get_axis` / `get_axis_raw` |
+| `GetButton` / `GetButtonDown` / `GetButtonUp` | `get_button` / `get_button_down` / `get_button_up` |
+| `GetKey(KeyCode)` / `GetKey("space")` | `get_key(Key)` / `get_key_by_name("space")` (jeweils auch `_down`, `_up`) |
+| `GetMouseButton(0)` | `get_mouse_button(0)` (auch `_down`, `_up`) |
+| `anyKey` / `anyKeyDown` | `is_any_key_pressed()` / `is_any_key_down()` |
+| `mouseScrollDelta` | `get_mouse_scroll_delta()` |
+| `GetJoystickNames()` | `get_joystick_names()` |
+
+### Achsen
+
+Die Achsen stehen in der Projekteinstellung `input_manager/axes` (Projekteinstellungen, Bereich
+Input Manager). Es ist eine Liste von Einträgen mit denselben Feldern wie im Unity-Input-Manager:
+
+`name`, `descriptive_name`, `descriptive_negative_name`, `negative_button`, `positive_button`,
+`alt_negative_button`, `alt_positive_button`, `gravity`, `dead`, `sensitivity`, `snap`, `invert`,
+`type` (0 Taste/Maus-Taste, 1 Mausbewegung, 2 Stick-Achse), `axis`, `joy_num`.
+
+Ohne eigene Einstellung gelten die üblichen Voreinstellungen: Horizontal, Vertical, Fire1 bis Fire3,
+Jump, Mouse X, Mouse Y, Mouse ScrollWheel, Submit, Cancel, jeweils für Tastatur, Maus und Gamepad.
+Mehrere Achsen dürfen denselben Namen tragen, es gilt der stärkste Wert.
+
+Die Tastennamen sind die aus dem Input Manager: `a`, `left shift`, `space`, `return`, `enter`
+(Ziffernblock), `[3]`, `f5`, `page up`, `mouse 1`, `joystick button 0`, `joystick 2 button 3`.
+
+Verhalten wie dort: Eine Taste-Achse läuft mit `sensitivity` pro Sekunde zum Ziel und fällt mit
+`gravity` zurück; `snap` setzt beim Richtungswechsel auf 0; `dead` schneidet kleine Werte ab;
+Mausachsen liefern die Bewegung dieses Frames in Pixeln mal `sensitivity` (nach oben ist positiv,
+das Mausrad liefert 0,1 je Raste); Stick-Achsen folgen der Windows-Belegung (0 und 1 linker Stick,
+2 beide Trigger zusammen, 3 und 4 rechter Stick, 5 und 6 Steuerkreuz, 8 und 9 die Trigger einzeln).
+
+### Anschluss an Godots Aktionen
+
+Ist ein Name keine Achse, aber eine Godot-Aktion, wird die Aktion gelesen. So bleiben `InputMap`-Aktionen
+nutzbar, auch aus Code, der in Unity-Schreibweise geschrieben ist.
+
+### Zeitpunkt
+
+`get_*_down` und `get_*_up` stimmen für genau den Frame, in dem das Ereignis eintraf, auch wenn in
+den Frames davor niemand gefragt hat (der Manager sieht die Ereignisse über einen internen Knoten).
+Achsen machen jeden Frame genau einen Schritt, auch ohne Abfrage.
+
+### Grenzen
+
+- Godot meldet linke und rechte Umschalt-/Strg-/Alt-Taste als eine Taste; `left shift` und `right shift`
+  sind hier gleich.
+- Buchstaben gelten nach dem Tastenaufdruck der Belegung (wie bei Unity), nicht nach der Position der Taste.
+- Touch-Eingaben des alten Systems (`touchCount`, `GetTouch`) gibt es hier nicht; dafür Godots `InputEventScreenTouch`.

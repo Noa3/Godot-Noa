@@ -91,6 +91,7 @@ private:
 	Array last_input;
 	int64_t last_processed_tick = -1;
 	int64_t window_missed = 0;
+	int64_t window_late = 0; // The most ticks an input of this window came too late.
 	int64_t window_ticks = 0;
 
 	int64_t stat_corrections = 0;
@@ -118,7 +119,7 @@ private:
 	void _set_visual_offset(const Vector3 &p_offset);
 
 	void _net_input(const PackedByteArray &p_packet);
-	void _net_state(int64_t p_tick, const PackedByteArray &p_bytes, int p_ahead, int p_missed);
+	void _net_state(int64_t p_tick, const PackedByteArray &p_bytes, int p_ahead, int p_missed, int p_late);
 
 protected:
 	static void _bind_methods();

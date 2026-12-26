@@ -45,6 +45,9 @@ func _initialize():
 	pred.state_properties = PackedStringArray(["position", "velocity"])
 	pred.visual_path = NodePath("../Visual")
 	pred.owner_peer = 0
+	# Nobody plays the character before the client has joined: the predictor sleeps until then (otherwise the
+	# server would move the character on its own and the client would start from another place).
+	pred.process_mode = Node.PROCESS_MODE_DISABLED
 	player.add_child(pred)
 	out = FileAccess.open(args.get("out", "/tmp/predict_%s.log" % role), FileAccess.WRITE)
 	player.log_file = out
@@ -67,8 +70,14 @@ func _initialize():
 	get_multiplayer().multiplayer_peer = peer
 	# The first client that connects plays the character.
 	if role == "server":
-		get_multiplayer().peer_connected.connect(func(id): pred.owner_peer = id)
-	get_multiplayer().connected_to_server.connect(func(): pred.owner_peer = get_multiplayer().get_unique_id())
+		get_multiplayer().peer_connected.connect(func(id):
+			pred.owner_peer = id
+			player.position = Vector2.ZERO
+			player.velocity = Vector2.ZERO
+			pred.process_mode = Node.PROCESS_MODE_INHERIT)
+	get_multiplayer().connected_to_server.connect(func():
+		pred.owner_peer = get_multiplayer().get_unique_id()
+		pred.process_mode = Node.PROCESS_MODE_INHERIT)
 	start_wall = Time.get_unix_time_from_system()
 
 func _physics_process(_delta):
@@ -82,7 +91,13 @@ func _physics_process(_delta):
 			player.position += Vector2(60, 0)
 	return false
 
+var last_print := 0.0
 func _process(_delta):
+	var nowp := Time.get_unix_time_from_system() - start_wall
+	if nowp - last_print >= 1.0:
+		last_print = nowp
+		var s := pred.get_statistics()
+		print(role, " t=", int(nowp), " missed=", s.missed_inputs, " late=", s.late_inputs, " corr=", s.corrections, " checked=", s.checked, " lead_adj=", clock.lead_adjust)
 	if Time.get_unix_time_from_system() - start_wall > seconds:
 		print(role, " stats ", pred.get_statistics(), " lead_adjust=", clock.lead_adjust, " rtt=", snappedf(clock.get_rtt(), 0.001))
 		out.flush()

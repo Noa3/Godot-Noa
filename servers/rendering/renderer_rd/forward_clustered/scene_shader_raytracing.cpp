@@ -1782,6 +1782,13 @@ void SceneShaderRaytracing::_join_lane_for_shutdown() {
 		if (to_be_built->new_pipeline.is_valid()) {
 			RD::get_singleton()->free_rid(to_be_built->new_pipeline);
 		}
+		// A worker that finished before the abort leaves its new hit group shaders unclaimed: they are only
+		// handed to the bundle when the task is finalized, which never happens now.
+		for (uint32_t i = 0; i < to_be_built->new_per_hg_shaders.size() && i < to_be_built->slots.size(); i++) {
+			if (to_be_built->slots[i].existing_per_hg_shader.is_null() && to_be_built->new_per_hg_shaders[i].is_valid()) {
+				RD::get_singleton()->free_rid(to_be_built->new_per_hg_shaders[i]);
+			}
+		}
 		memdelete(to_be_built);
 	}
 }

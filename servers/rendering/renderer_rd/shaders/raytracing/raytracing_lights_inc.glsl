@@ -480,6 +480,9 @@ bool lights_transmittance_setup(vec3 p_hit_pos, vec3 N, vec3 L, float p_light_di
 	if (facing <= 0.0) {
 		return false;
 	}
+	if (max(material.baseColor.r, max(material.baseColor.g, material.baseColor.b)) * (1.0 - material.metalness) <= 1e-3) {
+		return false;
+	}
 	float t = 0.0;
 	if (NdotL < 0.0) {
 		// Past this the profile is below 1e-8 even for skin.
@@ -495,7 +498,8 @@ bool lights_transmittance_setup(vec3 p_hit_pos, vec3 N, vec3 L, float p_light_di
 		}
 	}
 	r_weight = lights_transmittance_profile(material, t) * (facing * ONE_OVER_PI) * material.baseColor * (1.0 - material.metalness);
-	return true;
+	// Too faint to see: spare the shadow ray.
+	return max(r_weight.r, max(r_weight.g, r_weight.b)) > 1e-4;
 }
 
 // Unweighted contribution of one omni or spot light, one shadow ray.

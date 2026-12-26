@@ -37,6 +37,9 @@
 		<member name="always_show_rooms" type="Array" setter="set_always_show_rooms" getter="get_always_show_rooms" default="[]">
 			Rooms that are always shown while the camera is in this room, whether a portal leads to them or not. Paths are relative to this node.
 		</member>
+		<member name="cast_shadows_when_hidden" type="bool" setter="set_cast_shadows_when_hidden" getter="get_cast_shadows_when_hidden" default="true">
+			If [code]true[/code], the objects of the room still cast shadows while the room is hidden, so a post in a hidden courtyard still throws its shadow through a window onto the floor of the room that is seen. The picture is the same as without room culling. If [code]false[/code], the objects of a hidden room cast no shadows, which is faster because the sun and the lights that reach the room do not draw them, but shadows can be missing in the rooms that are seen. Turn it off for rooms that no light shines out of or into.
+		</member>
 		<member name="hide_lights" type="bool" setter="set_hide_lights" getter="get_hide_lights" default="true">
 			If [code]true[/code], [Light3D] nodes below the room are hidden with it. If [code]false[/code], they are not part of the room and always stay on. A light in a room that is not seen still lights the objects of the rooms that are seen, but only if this is [code]false[/code].
 		</member>

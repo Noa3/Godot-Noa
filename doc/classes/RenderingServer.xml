@@ -2011,8 +2011,10 @@
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />
 			<param index="1" name="hidden" type="bool" />
+			<param index="2" name="keep_shadows" type="bool" default="true" />
 			<description>
-				If [code]true[/code], the instance is left out when the camera and the shadows of the lights are culled, like an instance that is not visible. This state is separate from [method instance_set_visible], so something that culls by its own rules (such as [RoomCulling3D]) never changes the visibility that a node or a script has set.
+				If [code]true[/code], the instance is left out when the camera is culled, like an instance that is not visible. This state is separate from [method instance_set_visible], so something that culls by its own rules (such as [RoomCulling3D]) never changes the visibility that a node or a script has set.
+				If [param keep_shadows] is [code]true[/code], a hidden instance still casts shadows (sun and omni and spot lights), so it is only left out of the picture and not of the lighting. If [code]false[/code], it is left out of the shadows as well, which is faster but can make shadows missing. Only has an effect while [param hidden] is [code]true[/code].
 				The instance is still used for global illumination, path tracing and when reflection probes are captured, so lighting and reflections do not change when it is hidden.
 			</description>
 		</method>

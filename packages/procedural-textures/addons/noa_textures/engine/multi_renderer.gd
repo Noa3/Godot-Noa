@@ -23,6 +23,8 @@ signal free_rendering_device
 
 
 var started : bool = false
+# Set when the tree is leaving: nothing may be sent to the rendering thread any more.
+var stopped : bool = false
 
 # Nothing is created before the first texture is requested, so a game that includes the
 # package but does not use it at startup pays nothing for it.
@@ -142,6 +144,10 @@ func thread_loop():
 		rendering_mutex.lock()
 		var running : bool = rendering_thread_running
 		if not running:
+			# Stop request: drop our reference to the rendering device on the thread that made it,
+			# so that (when nothing else holds it) the device and its Vulkan objects are destroyed
+			# here and not by whichever thread frees the autoload last during shutdown.
+			_rendering_device = null
 			rendering_mutex.unlock()
 			break
 		var rv = rendering_callable.callv(rendering_parameters)
@@ -150,6 +156,8 @@ func thread_loop():
 		rendering_mutex.unlock()
 
 func thread_run(c : Callable, p : Array = [], stop_thread = false):
+	if stopped and not stop_thread:
+		return null
 	if not started and not stop_thread:
 		ensure_started()
 	if render_in_separate_thread:
@@ -237,6 +245,7 @@ func release_rendering_device(user) -> void:
 	free_rendering_device.emit()
 
 func _exit_tree() -> void:
+	stopped = true
 	if rendering_thread != null and rendering_thread.is_started():
 		rendering_mutex.lock()
 		rendering_thread_running = false

@@ -17,7 +17,7 @@ func _init() -> void:
 func _notification(what : int) -> void:
 	match what:
 		NOTIFICATION_PREDELETE:
-			if rid.is_valid() and mm_renderer and mm_renderer.started and mm_renderer.is_inside_tree():
+			if rid.is_valid() and mm_renderer and mm_renderer.started and not mm_renderer.stopped and mm_renderer.is_inside_tree():
 				await mm_renderer.thread_run(in_thread_free_rid, [rid, rd])
 
 static func in_thread_free_rid(texture_rid, rendering_device):

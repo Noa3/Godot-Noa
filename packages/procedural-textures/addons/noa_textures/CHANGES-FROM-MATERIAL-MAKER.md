@@ -23,3 +23,25 @@ What was changed so the engine works as a small package inside other projects:
   Material Maker's resource ids.
 - Added: `runtime/` (TextureGraph, TextureGraphs queue, cache, result), `editor/` (export filter,
   inspector buttons), `plugin.gd`.
+
+## Removed for licence reasons
+
+The code of these nodes names a source without a licence, or with CC BY-SA / non-commercial terms,
+so they are not shipped (nothing in the remaining graphs uses them):
+`skewed_bricks` (CC BY-SA 3.0, share-alike) and `skewed_uneven_bricks` (includes its code), `shard_fbm` (shadertoy dlKyWw, no licence), `voronoi_triangle`
+(shadertoy ss3fW4), `runes` (shadertoy MsXSRn), `scratches`, `scratches2` (shadertoy 4syXRD), `splines`
+(shadertoy 4lcBWn), `sdf3d_fbm`, `sdf3d_fbm2` (article without licence), `hbao` (code from gists and a
+repository without licence).
+
+## Removed because they cannot work alone
+
+`bricks_nontileable` (refers to a function that no longer exists in Material Maker's own library),
+`mesh_3d` and `brush_triplanar` (need Material Maker's mesh painting pipeline, which is not part of this package).
+`twist` and `sdf3d_bend` stay: they need a shape in front and a ray marcher behind them and are tested like that
+(`tests/run_tests.gd`, `contexts`). `fast_blur_shader` stays because `fast_blur` uses it; it is a helper that only
+works inside `fast_blur`.
+
+## Examples
+
+`rusted_metal` and `marble` were rebuilt (`tools/build_examples.py`); `tiles`, `wood` use less saturated colours;
+`wooden_floor` is shifted so that no plank joint lies on the picture's border.

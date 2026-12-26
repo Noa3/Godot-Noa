@@ -13,7 +13,7 @@
 			"to_port": 0
 		},
 		{
-			"from": "blend_0",
+			"from": "shift",
 			"from_port": 0,
 			"to": "Material",
 			"to_port": 0
@@ -25,7 +25,7 @@
 			"to_port": 4
 		},
 		{
-			"from": "blend_0",
+			"from": "shift",
 			"from_port": 0,
 			"to": "Material",
 			"to_port": 2
@@ -79,9 +79,15 @@
 			"to_port": 2
 		},
 		{
-			"from": "blend_0",
+			"from": "shift",
 			"from_port": 0,
 			"to": "normal_map_0",
+			"to_port": 0
+		},
+		{
+			"from": "blend_0",
+			"from_port": 0,
+			"to": "shift",
 			"to_port": 0
 		}
 	],
@@ -220,9 +226,7 @@
 				"x": 97,
 				"y": 236
 			},
-			"parameters": {
-
-			},
+			"parameters": {},
 			"type": "decompose"
 		},
 		{
@@ -271,10 +275,24 @@
 				"blend_type": 0
 			},
 			"type": "blend"
+		},
+		{
+			"name": "shift",
+			"node_position": {
+				"x": 900,
+				"y": -150
+			},
+			"parameters": {
+				"repeat": true,
+				"rotate": 0,
+				"scale_x": 1,
+				"scale_y": 1,
+				"translate_x": 0.25,
+				"translate_y": 0.05
+			},
+			"type": "transform"
 		}
 	],
-	"parameters": {
-
-	},
+	"parameters": {},
 	"type": "graph"
 }

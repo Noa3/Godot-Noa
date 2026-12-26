@@ -11,7 +11,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var args : PackedStringArray = OS.get_cmdline_user_args()
 	if args.is_empty():
-		args = PackedStringArray(["nodes", "examples", "queue", "cache", "determinism", "tiling", "minified"])
+		args = PackedStringArray(["nodes", "examples", "queue", "cache", "determinism", "tiling", "minified", "contexts"])
 	var failures : int = 0
 	for a in args:
 		match a:
@@ -22,11 +22,13 @@ func _ready() -> void:
 			"determinism": failures += await test_determinism()
 			"tiling": failures += await test_tiling()
 			"minified": failures += await test_minified()
+			"contexts": failures += await test_contexts()
 	print("TESTS DONE, failures: ", failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
-## Nodes that cannot render alone (3D or mesh nodes, helper nodes); see docs/godot-noa/PROCEDURAL_TEXTURES.md.
-const KNOWN_STANDALONE_FAILURES : Array = ["brush_triplanar", "mesh_3d", "sdf3d_bend", "twist", "bricks_nontileable", "fast_blur_shader"]
+## Nodes that cannot render alone: fast_blur_shader is a helper that only works inside fast_blur, the
+## two 3D nodes need a shape in front and a ray marcher behind them (they are tested in test_contexts).
+const KNOWN_STANDALONE_FAILURES : Array = ["fast_blur_shader", "sdf3d_bend", "twist"]
 
 func test_nodes() -> int:
 	var started : int = Time.get_ticks_msec()
@@ -107,26 +109,54 @@ func test_determinism() -> int:
 	return 0 if same else 1
 
 ## Seamless tiling: the step across the wrapped border must look like the steps inside the picture.
+## A texture tiles when the step across the wrap-around edge is no bigger than the steps inside the
+## picture. Every pixel of both edges is compared (albedo and normal, both directions).
+## The reference is the mean of the largest tenth of the inner steps (one value per row or column):
+## a line or plank joint that lies exactly on the border makes that step big without being a seam,
+## because the same step exists wherever such a line lies inside the picture.
+## Below MIN_VISIBLE_SEAM (about one level of 255 per channel) nothing is called a seam.
+const MIN_VISIBLE_SEAM : float = 0.012
+
 func test_tiling() -> int:
 	var failures : int = 0
 	for g in _example_graphs():
 		var r : TextureGraphResult = await TextureGraphs.generate_now(g, 0, true)
-		if r == null or not r.images.has("albedo"):
+		if r == null:
 			continue
-		var image : Image = r.images.albedo
-		var w : int = image.get_width()
-		var inner : float = 0.0
-		var border : float = 0.0
-		for y in range(0, w, 3):
-			for x_pair in [[w / 2, w / 2 + 1], [w / 4, w / 4 + 1], [3 * w / 4, 3 * w / 4 + 1]]:
-				inner += _diff(image.get_pixel(x_pair[0], y), image.get_pixel(x_pair[1], y))
-			border += 3.0 * _diff(image.get_pixel(w - 1, y), image.get_pixel(0, y))
-		var ratio : float = border / maxf(inner, 0.0001)
-		var verdict : String = "ok" if ratio < 2.5 else "SEAM"
-		print("  tiling %s: border/inner step ratio %.2f %s" % [g.recipe_path.get_file(), ratio, verdict])
-		if ratio >= 2.5:
-			failures += 1
+		for channel in ["albedo", "normal"]:
+			if not r.images.has(channel):
+				continue
+			var image : Image = r.images[channel]
+			var w : int = image.get_width()
+			var h : int = image.get_height()
+			for axis in 2:
+				var n : int = w if axis == 0 else h      # pixels along the direction that wraps
+				var m : int = h if axis == 0 else w
+				var steps : PackedFloat32Array = PackedFloat32Array()
+				steps.resize(n - 1)
+				var border : float = 0.0
+				for i in range(0, m, 2):
+					for j in n - 1:
+						steps[j] += _diff(_px(image, axis, j, i), _px(image, axis, j + 1, i))
+					border += _diff(_px(image, axis, 0, i), _px(image, axis, n - 1, i))
+				var lines : float = float((m + 1) / 2)
+				border /= lines
+				for j in n - 1:
+					steps[j] /= lines
+				steps.sort()
+				var top : int = maxi(1, (n - 1) / 10)
+				var reference : float = 0.0
+				for j in top:
+					reference += steps[n - 2 - j]
+				reference /= float(top)
+				var seam : bool = border > maxf(1.5 * reference, MIN_VISIBLE_SEAM)
+				print("  tiling %s %s %s: border step %.4f, biggest inner steps %.4f %s" % [g.recipe_path.get_file(), channel, "x" if axis == 0 else "y", border, reference, "SEAM" if seam else "ok"])
+				if seam:
+					failures += 1
 	return failures
+
+static func _px(image : Image, axis : int, along : int, across : int) -> Color:
+	return image.get_pixel(along, across) if axis == 0 else image.get_pixel(across, along)
 
 static func _diff(a : Color, b : Color) -> float:
 	return absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b)
@@ -164,3 +194,39 @@ func test_minified() -> int:
 		same = same and mini_result.images.has(c) and hash(original.images[c].get_data()) == hash(mini_result.images[c].get_data())
 	print("minified: node library %d -> %d bytes, picture identical: %s" % [before, after, same])
 	return 0 if same else 1
+
+## Nodes that need other nodes around them: render each chain once and check the picture is not empty.
+func test_contexts() -> int:
+	var failures : int = 0
+	var chains : Dictionary = {
+		"twist": ["sdf3d_sphere", "twist", "sdf3d_color", "raymarching"],
+		"sdf3d_bend": ["sdf3d_sphere", "sdf3d_color", "sdf3d_bend", "raymarching"],
+	}
+	for name in chains:
+		var types : Array = chains[name]
+		var nodes : Array = []
+		var connections : Array = []
+		for i in types.size():
+			nodes.push_back({ name = "n%d" % i, type = types[i], node_position = { x = 0, y = 0 } })
+			if i > 0:
+				connections.push_back({ from = "n%d" % (i - 1), from_port = 0, to = "n%d" % i, to_port = 0 })
+		var graph : MMGenBase = await mm_loader.create_gen({ nodes = nodes, connections = connections, type = "graph", name = "ctx" })
+		mm_renderer.add_child(graph)
+		await TextureGraphs.wait_idle()
+		var texture : MMTexture = await graph.get_node("n%d" % (types.size() - 1)).render_output_to_texture(0, Vector2i(64, 64))
+		var t : Texture2D = await texture.get_texture()
+		var image : Image = t.get_image() if t != null else null
+		var distinct : Dictionary = {}
+		if image != null:
+			for y in range(0, 64, 4):
+				for x in range(0, 64, 4):
+					distinct[image.get_pixel(x, y).to_html()] = true
+		if distinct.size() < 4:
+			print("  FAIL context ", name, ": picture has ", distinct.size(), " colours")
+			failures += 1
+		else:
+			print("  context ", name, ": ok (", distinct.size(), " colours)")
+		await TextureGraphs.wait_idle()
+		graph.queue_free()
+		await get_tree().process_frame
+	return failures

@@ -1,6 +1,6 @@
 extends Node
 ## Size and time measurement: generation time per example and the size of the same textures as
-## image files. Usage: godot --path . res://tests/measure.tscn -- <output folder> [size_log2]
+## image files. Usage: godot --path . res://tests/measure.tscn -- <output folder> [size_log2] [example name ...]
 
 func _ready() -> void:
 	await get_tree().process_frame
@@ -9,8 +9,9 @@ func _ready() -> void:
 	var log2 : int = int(args[1]) if args.size() > 1 else 10
 	DirAccess.make_dir_recursive_absolute(out)
 	var dir : DirAccess = DirAccess.open("res://addons/noa_textures/examples")
+	var only : Array = Array(args.slice(2))
 	for f in dir.get_files():
-		if f.get_extension() != "ptex":
+		if f.get_extension() != "ptex" or (not only.is_empty() and not (f.get_basename() in only)):
 			continue
 		var g : TextureGraph = TextureGraph.new()
 		g.recipe_path = "res://addons/noa_textures/examples/" + f

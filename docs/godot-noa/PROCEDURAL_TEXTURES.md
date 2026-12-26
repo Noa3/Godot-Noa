@@ -18,7 +18,7 @@ Geprüft am Code von Material Maker (MIT, Stand 2026-12-24) und am VisualShader 
 | Blur, Warp, Tiler, Kantenabnutzung | geht nicht ohne Puffer | geht direkt, auflösungsfrei, ohne Zwischentextur |
 | Mehrere Durchgänge (Distanz, Mehrfach-Blur) | kein Konzept | Puffer-Knoten und Iterations-Puffer, eigene Compute-Läufe |
 | Ausgabe | ein Shader pro Modus | mehrere Kanäle (Albedo, ORM, Normal, Höhe, Emission, ...) aus einem Graph |
-| Bestand | im Fork | 415 fertige Knoten und viele Graphen der Community (`.ptex`) |
+| Bestand | im Fork | 385 fertige Knoten und Beispielgraphen der Community (`.ptex`) |
 
 Der VisualShader müsste dafür im Kern umgebaut werden (neue Port-Art, Code je Knoten als Funktion). Das kollidiert
 mit dem Editor-Thread und bringt nichts, was Material Maker nicht schon hat. Darum: Datenmodell und Erzeugung aus
@@ -34,7 +34,7 @@ packages/procedural-textures/addons/noa_textures/
   editor/                 Export-Plugin, Inspector-Plugin, Minifier (nicht im Spiel)
   runtime/                TextureGraph (Resource), TextureGraphs (Autoload, Warteschlange), Cache, Ergebnis
   engine/ types/ parser/  Material-Maker-Erzeugung (gekürzt, siehe CHANGES-FROM-MATERIAL-MAKER.md)
-  nodes/                  415 Knoten (.mmg); im Export nur die benutzten
+  nodes/                  385 Knoten (.mmg); im Export nur die benutzten
   examples/               10 Beispielgraphen (Ziegel, Stein, Holz, Lava, Marmor, ...)
 ```
 
@@ -66,8 +66,10 @@ bleiben darin erhalten.
 - Normal: Ausgabe des Material-Knotens in Godots Ausrichtung; Mipmaps der Normal-Karte werden normalisiert.
 - ORM (Occlusion, Roughness, Metallic in einer Textur) spart zwei Texturen je Material; `apply_to` stellt die
   Kanäle am `StandardMaterial3D` ein.
-- Nahtlos: gemessen an den zehn Beispielen (Schritt über den Rand gegenüber Schritt im Bild: 0,0 bis 2,0, Grenze
-  2,5), siehe `tests/run_tests.gd` `tiling`.
+- Nahtlos: Albedo und Normal beider Richtungen jedes Beispiels; der Schritt über den Rand darf nicht größer sein als
+  das 1,5-fache der größten Schritte im Bild (und mindestens 0,012 über drei Kanäle), siehe `tests/run_tests.gd`
+  `tiling`. Die erste Messung (nur 3 Spalten, nur Albedo) meldete bei `tiles` einen Fehlalarm (Randlinie, ein Pixel
+  Versatz); bei `wooden_floor` lag eine Brettfuge genau auf dem Rand, das Beispiel ist jetzt verschoben.
 - Mipmaps: Standard an.
 
 ## Zahlen (lavapipe in der Cloud-Sandbox, ohne GPU; auf Noas PC wird es deutlich schneller sein, das ist ungemessen)
@@ -108,12 +110,17 @@ lassen) ist die nächste Stufe, siehe unten.
 
 - Material Maker: MIT, Copyright 2018-present Rodolphe Suescun and contributors. Die Datei
   `addons/noa_textures/LICENSE-MATERIAL-MAKER.md` muss mit ausgeliefert werden; `COPYRIGHT.txt` führt die Dateien.
-- Knotenbibliothek geprüft: in keinem der 399 Knoten, der Beispiele und `shader_functions.tres` steht ein Hinweis auf
-  fremde Quellen (gesucht nach Shadertoy, Quilez, Hoskins, Gustavson, Credit, Copyright, License, „based on“,
-  „taken from“, Links). Einzige Fundstelle: ein Kommentar, dass Matrixwerte aus Wikipedia (ITU-R BT.709) stammen
-  (Zahlen, keine Urheberschaft). Das ist **keine** Zusicherung, dass jede Rauschfunktion neu erfunden wurde: Material
-  Maker erklärt alle Dateien als MIT, wenn nicht anders vermerkt, und nichts ist anders vermerkt. Klassische
-  Rauschfunktionen und `rgb2hsv`/`hsv2rgb` kommen in vielen Projekten vor.
+- Knotenbibliothek geprüft (zweite, genauere Suche nach Shadertoy, Quilez, Copyright, License, Links in allen
+  Knoten, Beispielen und `shader_functions.tres`; die erste Fassung dieser Doku behauptete fälschlich, es gebe
+  keine Hinweise). Ergebnis:
+  - **Mit eigener Lizenzzeile, MIT oder BSD-2, bleiben** (23 Knoten: Quilez, Hoskins, Gunnell, fiveko, Morrone);
+    ihre Hinweise stehen in den Knoten und in `THIRD-PARTY-NOTICES.md`, die mit ausgeliefert werden muss.
+  - **Entfernt** (11 Knoten): `skewed_bricks` (CC BY-SA 3.0, Share-Alike) und `skewed_uneven_bricks` (bindet ihn ein), `shard_fbm`, `voronoi_triangle`, `runes`,
+    `scratches`, `scratches2`, `splines`, `sdf3d_fbm`, `sdf3d_fbm2`, `hbao` (Quelle genannt, keine Lizenz).
+  - Alle übrigen Knoten tragen keinen Fremdhinweis; für sie gilt Material Makers MIT-Erklärung. Das ist keine
+    Zusicherung, dass jede Funktion neu erfunden wurde: viele SDF-Formeln folgen öffentlich bekannten Entwürfen
+    (z. B. Quilez' Distanzfunktionen), Rauschfunktionen und `rgb2hsv`/`hsv2rgb` stehen in vielen Projekten.
+    Jurist:in fragen, wenn das für ein Produkt wichtig ist.
 - Bilder: keine Texturen von Material Makers Website, keine Bild-Knoten mit eingebetteten Bildern in den Beispielen
   (geprüft). Nichts von Substance, nichts von Unity oder Unreal.
 
@@ -127,9 +134,10 @@ lassen) ist die nächste Stufe, siehe unten.
   bitgenau festgelegt. Muster mit Zufall (Flecken, Risse) können von Grafikkarte zu Grafikkarte leicht anders
   aussehen; die Struktur bleibt gleich. Wer es bitgleich braucht, backt. Messung zwischen RTX 5090 und lavapipe
   steht aus (`tests/compare_folders.py`).
-- **6 von 392 Knoten** rendern allein nicht (3D-/Netz-Knoten und Hilfsknoten: `brush_triplanar`, `mesh_3d`,
-  `sdf3d_bend`, `twist`, `bricks_nontileable`, `fast_blur_shader`); 7 weitere nur mit verbundenen Eingängen,
-  7 haben keine Bildausgabe (Material-Knoten). Der Test `nodes` listet sie.
+- **Knoten, die allein nichts rendern**: `fast_blur_shader` (Hilfsknoten, nur in `fast_blur`), `twist` und
+  `sdf3d_bend` (brauchen Körper davor und Raymarcher dahinter; im Test `contexts` so geprüft). 7 Knoten
+  rendern nur mit verbundenen Eingängen, 7 haben keine Bildausgabe (Material-Knoten). `bricks_nontileable`,
+  `mesh_3d` und `brush_triplanar` sind entfernt (ihre Voraussetzungen fehlen im Paket).
 - Graphen mit Text-, SDF-, Mesh-Map-, Webcam- oder Pinsel-Knoten laden nicht (nicht übernommen).
 - **Noch nicht da**: Editor-Oberfläche für den Graphen (Stufe 2: eigenes GraphEdit auf den allgemeinen Klassen
   des Graph-Editor-Threads, Knotenkatalog mit Suche, Vorschau je Knoten, Mehrkanal-Ausgabeknoten); bis dahin
@@ -144,7 +152,7 @@ lassen) ist die nächste Stufe, siehe unten.
 
 Kommandos (im Ordner des Repos):
 
-    godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified
+    godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified contexts
 
 - `nodes`: rendert jeden Knoten einmal (64²) und meldet, was nicht übersetzt.
 - `examples`: erzeugt die 10 Beispiele (256²).
@@ -152,7 +160,12 @@ Kommandos (im Ordner des Repos):
 - `cache`: zweiter Aufruf kommt aus dem Cache.
 - `determinism`: zweimal erzeugen, Bild bitgleich.
 - `tiling`: Naht-Messung über den Rand.
+- `contexts`: Knoten, die Nachbarn brauchen (`twist`, `sdf3d_bend`), in einer Kette gerendert.
 - `minified`: verkleinerte Knoten- und Rezeptdateien geben dasselbe Bild.
+- Vorschau: `godot --path packages/procedural-textures res://tests/preview.tscn -- <Ordner> <Größe als Zweierpotenz> [Namen]`
+  rendert jedes Beispiel als beleuchtete Kugel und Wand (braucht ein Fenster, `xvfb-run` geht);
+  `tests/montage.py <Ordner> <Bild.png>` setzt sie zu einem Blatt zusammen. Die Beispiele `rusted_metal` und `marble`
+  entstehen aus `tools/build_examples.py`.
 - Messung: `godot --path packages/procedural-textures res://tests/measure.tscn -- <Ordner> <Größe als Zweierpotenz>`
   schreibt alle Beispiele als Dateien und gibt die Zeit aus; `tests/compare_folders.py` vergleicht zwei Ordner
   (zwei Grafikkarten).

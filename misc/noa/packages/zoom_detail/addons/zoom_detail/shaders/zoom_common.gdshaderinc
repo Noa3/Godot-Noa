@@ -124,6 +124,7 @@ struct ZoomVor {
 	vec2 st;
 	float border;   // twice the distance to the nearest border of the cell
 	vec2 gborder;
+	vec2 border_cell; // the cell on the other side of that border
 };
 
 ZoomVor zoom_voronoi(vec2 c, vec2 l, uint salt, float jitter, vec2 st) {
@@ -137,6 +138,7 @@ ZoomVor zoom_voronoi(vec2 c, vec2 l, uint salt, float jitter, vec2 st) {
 	v.st = st;
 	v.border = 9.0;
 	v.gborder = vec2(0.0);
+	v.border_cell = c;
 	vec2 ps_all[9];
 	for (int j = -1; j <= 1; j++) {
 		for (int i = -1; i <= 1; i++) {
@@ -168,6 +170,7 @@ ZoomVor zoom_voronoi(vec2 c, vec2 l, uint salt, float jitter, vec2 st) {
 			if (b < v.border) {
 				v.border = b;
 				v.gborder = (pk - v.p1) * v.st / lu;
+				v.border_cell = c + vec2(float(k % 3 - 1), float(k / 3 - 1));
 			}
 		}
 	}

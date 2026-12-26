@@ -42,8 +42,8 @@ void fragment() {
 	float w0 = zoom_fine_weight(0.02, f) * amount;
 	float w1 = zoom_fine_weight(4.0e-4, f) * zoom_near_weight(1.0e-3, hit.screen) * amount;
 	float w2 = zoom_fine_weight(1.6e-4, f) * zoom_near_weight(4.0e-4, hit.screen) * amount;
-	float w3 = zoom_fine_weight(1.0e-5, f) * zoom_near_weight(3.0e-5, hit.screen) * amount;
-	float w4 = zoom_fine_weight(2.0e-6, f) * zoom_near_weight(3.0e-6, hit.screen) * amount;
+	float w3 = zoom_fine_weight(2.2e-5, f) * zoom_near_weight(3.0e-5, hit.screen) * amount;
+	float w4 = zoom_fine_weight(4.0e-6, f) * zoom_near_weight(3.0e-6, hit.screen) * amount;
 	if ((zoom_band_mask & 1) == 0) { w0 = 0.0; }
 	if ((zoom_band_mask & 2) == 0) { w1 = 0.0; }
 	if ((zoom_band_mask & 4) == 0) { w2 = 0.0; }
@@ -77,18 +77,40 @@ void fragment() {
 	vec2 c1 = c0;
 	vec2 l1 = l0;
 	zoom_refine(c1, l1, 32.0);
+	// Cheap precursor, visible from about 0.3 mm per pixel: the pores and the fine relief show first as dark dots and a
+	// rougher surface, before any furrow can be drawn.
+	float w_pre = zoom_fine_weight(1.6e-3, f) * zoom_near_weight(1.0e-3, hit.screen) * amount;
+	if ((zoom_band_mask & 2) == 0) { w_pre = 0.0; }
+	if (w_pre > 0.002) {
+		vec2 gp;
+		float pn = zoom_gnoise(c1, l1, 77u, gp);
+		float dots = smoothstep(0.3, 0.5, pn) * (1.0 - w1);
+		pore_dark += 0.3 * w_pre * dots;
+		rough_add += w_pre * (0.1 * dots + 0.05 * (1.0 - w1) * (zoom_gnoise(c1, l1, 78u, gp) + 0.5));
+		redness += w_pre * (1.0 - w1) * 0.3 * zoom_gnoise(c1, l1, 79u, gp);
+	}
 	if (w1 > 0.002) {
-		float T1 = T0 / 32.0;
+		// Fields of about 0.47 mm: a finer lattice built from integer indices (never from c1 * 0.5).
+		vec2 q1 = l1 * 2.0;
+		vec2 f1 = floor(q1);
+		vec2 cb = mod(c1, 8388608.0) * 2.0 + f1;
+		vec2 lb = q1 - f1;
+		float T1 = T0 / 64.0;
 		vec2 gw;
-		vec2 warp = field_warp * vec2(zoom_gnoise(c1, l1, 64u, gw), zoom_gnoise(c1, l1, 65u, gw));
-		ZoomVor v = zoom_voronoi(c1, l1 + warp, 61u, 0.85, vec2(1.0, 1.2));
+		vec2 warp = field_warp * vec2(zoom_gnoise(cb, lb, 64u, gw), zoom_gnoise(cb, lb, 65u, gw));
+		ZoomVor v = zoom_voronoi(cb, lb + warp, 61u, 0.85, vec2(1.0, 1.2));
 		vec2 gedge;
 		float edge = zoom_border(v, gedge);
 		vec2 gmod;
-		vec2 cm = floor(c1 * 0.25); // a coarser lattice: four cells of this band
-		float m = zoom_gnoise(cm, (c1 - cm * 4.0 + l1) * 0.25, 62u, gmod);
+		vec2 cm = floor(cb * 0.25); // a coarser lattice: four cells of this band
+		float m = zoom_gnoise(cm, (cb - cm * 4.0 + lb) * 0.25, 62u, gmod);
 		float depth_mod = 0.25 + 0.75 * smoothstep(-0.35, 0.35, m);
-		float wid = 0.45 + 0.25 * depth_mod;
+		// A hierarchy of furrows in one connected network: about a third of the borders are deep and wide (they make the
+		// large polygons and triangles), the others are fine lines that run from furrow to furrow.
+		float pair = zoom_rand(v.cell1 + v.border_cell, 67u);
+		float prim = smoothstep(0.6, 0.72, pair);
+		depth_mod *= mix(0.3, 1.0, prim);
+		float wid = (0.45 + 0.25 * depth_mod) * mix(0.5, 1.0, prim);
 		float s = smoothstep(0.0, wid, edge);
 		float ds = (edge < wid) ? 6.0 * (edge / wid) * (1.0 - edge / wid) / wid : 0.0;
 		// Where three furrows meet, the distance to the nearest border has a point; fade the furrows out there so that no
@@ -109,39 +131,24 @@ void fragment() {
 		float pr = 0.13;
 		vec2 gpr;
 		// Smooth in space (a hashed choice per cell would cut a pore in two where the nearest field changes).
-		float present = smoothstep(-0.15, 0.1, zoom_gnoise(c1, l1, 66u, gpr)) * pvalid;
+		float present = smoothstep(0.0, 0.25, zoom_gnoise(c1, l1, 66u, gpr)) * pvalid;
 		float e = exp(-dot(pc, pc) / (pr * pr)) * present;
 		G += w1 * pore_depth_m * e * 2.0 * (-pc * v.st) / (pr * pr) / T1;
-		pore_dark += w1 * e * 0.5;
+		pore_dark += w1 * e * 0.35;
 		ao *= 1.0 - w1 * 0.25 * e;
 		rough_add += w1 * 0.1 * e;
 		dbg_cell = v.cell1;
 		dbg_edge = edge;
 	}
 
-	// Band 2: fine secondary furrows, shallow, in other directions.
+	// Band 2 is the network of fine lines inside band 1 now (the shallow borders of its hierarchy), so no separate pattern
+	// is drawn here: separate patterns do not connect to the furrows. Its weight only feeds the roughness.
 	vec2 c2 = c1;
 	vec2 l2 = l1;
 	zoom_refine(c2, l2, 3.0);
-	if (w2 > 0.002) {
-		float T2 = T0 / 96.0;
-		vec2 gw2;
-		vec2 warp2 = 0.25 * vec2(zoom_gnoise(c2, l2, 74u, gw2), zoom_gnoise(c2, l2, 75u, gw2));
-		ZoomVor v2 = zoom_voronoi(c2, l2 + warp2, 71u, 0.9, vec2(1.2, 1.0));
-		vec2 gedge2;
-		float edge2 = zoom_border(v2, gedge2);
-		float wid2 = 0.5;
-		float s2 = smoothstep(0.0, wid2, edge2);
-		float ds2 = (edge2 < wid2) ? 6.0 * (edge2 / wid2) * (1.0 - edge2 / wid2) / wid2 : 0.0;
-		float present2 = 0.45 + 0.55 * smoothstep(-0.3, 0.3, zoom_gnoise(c2, l2, 72u, gw2));
-		float pvalid2;
-		vec2 pc2 = zoom_vertex(v2, pvalid2);
-		float vfade2 = mix(1.0, smoothstep(0.08, 0.38, length(pc2)), pvalid2);
-		G += w2 * fine_furrow_depth_m * present2 * 2.0 * (1.0 - s2) * ds2 * gedge2 * vfade2 / T2;
-		ao *= 1.0 - w2 * 0.06 * present2 * (1.0 - s2) * (1.0 - s2) * vfade2;
-	}
 
-	// Band 3: cell plates. Flat, with thin, low borders, each plate tilted a little.
+	// Band 3: cell plates (corneocytes). They overlap like flat scales: along each border one plate lies over its neighbor,
+	// with a slightly raised, ragged edge; the plate underneath is only a little darker there. A few plates lift off.
 	vec2 c3 = c2;
 	vec2 l3 = l2;
 	zoom_refine(c3, l3, 13.0);
@@ -152,15 +159,28 @@ void fragment() {
 		ZoomVor v3 = zoom_voronoi(c3, l3 + warp3, 81u, 0.8, vec2(1.0, 1.0));
 		vec2 gedge3;
 		float edge3 = zoom_border(v3, gedge3);
-		float wid3 = 0.2;
+		// ragged edge: the border wanders at a finer scale (the slope of the wander is left out)
+		vec2 gr;
+		vec2 q3r = l3 * 5.0;
+		float rag = zoom_gnoise(c3 * 5.0 + floor(q3r), fract(q3r), 87u, gr);
+		edge3 = max(edge3 + 0.1 * rag, 0.0);
+		float ra = zoom_rand(v3.cell1, 88u);
+		float rb = zoom_rand(v3.border_cell, 88u);
+		float over = ra > rb ? 1.0 : 0.0;           // this plate lies over its neighbor
+		float lift = step(0.95, ra) * over;          // some plates stand off the surface
+		float wid3 = over > 0.5 ? mix(0.3, 0.45, lift) : 0.1;
 		float s3 = smoothstep(0.0, wid3, edge3);
 		float ds3 = (edge3 < wid3) ? 6.0 * (edge3 / wid3) * (1.0 - edge3 / wid3) / wid3 : 0.0;
 		vec2 tilt = (zoom_rand2(v3.cell1, 82u) - 0.5) * 0.5;
-		G += w3 * plate_height_m * (2.0 * (1.0 - s3) * ds3 * gedge3 * 1.0) / T3 + w3 * tilt * 0.03;
-		float pg = (1.0 - s3) * (1.0 - s3);
-		ao *= 1.0 - w3 * 0.1 * pg;
+		// raised lip on the plate that is on top, almost nothing on the one beneath
+		float lip_h = plate_height_m * 0.7 * (over * mix(1.0, 2.0, lift) + (1.0 - over) * 0.1);
+		G -= w3 * lip_h * (2.0 * (1.0 - s3) * ds3 * gedge3) / T3;
+		G += w3 * tilt * 0.05;
+		float under = (1.0 - over) * (1.0 - smoothstep(0.0, 0.12, edge3));
+		float gap = lift * (1.0 - smoothstep(0.0, 0.1, edge3));
+		ao *= 1.0 - w3 * (0.12 * under + 0.2 * gap);
 		redness += w3 * (zoom_rand(v3.cell1, 83u) - 0.5) * 0.25;
-		shade *= 1.0 + w3 * 0.03 * (zoom_rand(v3.cell1, 84u) - 0.5);
+		shade *= 1.0 + w3 * (0.04 * (ra - 0.5) + 0.05 * over * (1.0 - s3));
 	}
 
 	// Band 4: micro relief.

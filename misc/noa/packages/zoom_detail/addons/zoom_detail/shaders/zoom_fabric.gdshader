@@ -20,6 +20,7 @@ uniform float yarn_radius_m = 0.00018;   // height of the round crown of a yarn'
 uniform float yarn_width : hint_range(0.5, 0.98) = 0.86; // yarn width in yarn pitches; the rest is the gap between neighbors
 uniform float ply_height_m = 0.000007;
 uniform float fibre_height_m = 0.0000011;
+uniform float streak_height_m = 0.000004; // fibre bundles along the ply ridges
 uniform float fibre_variation : hint_range(0.0, 1.0) = 0.35;
 uniform float scale_height_m = 0.00000008;
 uniform float striation_height_m = 0.0000002;
@@ -34,6 +35,17 @@ const float T1 = 0.00025; // twist pitch along a yarn
 const float FIB = 40.0;   // fibres per ply ridge
 const float TW = 3.0;     // slant of the ply ridges (whole number so the pattern stays continuous)
 
+// Irregular wander along a yarn: two octaves of smooth noise on integer lattices (the yarn pitch and a quarter of it),
+// centered on zero. [along_idx] is the yarn pitch cell along the yarn, [yarn] the yarn's own index.
+float zoom_ynoise(float along_idx, float yarn, float u_along, uint salt, float a1, float a2) {
+	vec2 g;
+	float n1 = zoom_vnoise(vec2(mod(along_idx, 4096.0), mod(yarn, 4096.0)), vec2(u_along, 0.0), salt, g);
+	float q = u_along * 4.0;
+	float fq = floor(q);
+	float n2 = zoom_vnoise(vec2(mod(along_idx, 4096.0) * 4.0 + fq, mod(yarn, 4096.0)), vec2(q - fq, 0.0), salt + 100u, g);
+	return a1 * (n1 - 0.5) * 2.0 + a2 * (n2 - 0.5) * 2.0;
+}
+
 void fragment() {
 	float ndv0 = dot(normalize(NORMAL), -normalize(VERTEX));
 	ZoomHit hit = zoom_locate(SCREEN_UV, VERTEX, NORMAL, UV, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, VIEWPORT_SIZE, T0);
@@ -43,6 +55,9 @@ void fragment() {
 	float w1 = zoom_fine_weight(4.0e-4, f) * amount;
 	float w2 = zoom_fine_weight(8.0e-6, f) * zoom_near_weight(8.0e-6, hit.screen) * amount;
 	float w3 = zoom_fine_weight(2.6e-6, f) * zoom_near_weight(2.6e-6, hit.screen) * amount;
+	// Between the ply ridges and single fibres: bundles of a few fibres, 20 to 40 um wide, running along the ridge.
+	float ws = zoom_fine_weight(4.0e-5, f) * zoom_near_weight(4.0e-5, hit.screen) * amount;
+	if ((zoom_band_mask & 16) == 0) { ws = 0.0; }
 	if ((zoom_band_mask & 1) == 0) { w0 = 0.0; }
 	if ((zoom_band_mask & 2) == 0) { w1 = 0.0; }
 	if ((zoom_band_mask & 4) == 0) { w2 = 0.0; }
@@ -73,8 +88,7 @@ void fragment() {
 	float sgn = sw >= 0.0 ? 1.0 : -1.0;
 	float hwid = 0.5 * yarn_width;
 	// The width of a yarn wanders a little along its length, so that its edges are not cut straight.
-	vec2 hw2 = hwid * vec2(1.0 + 0.07 * sin(PI2 * (3.0 * u.y + 0.37 * yi.x)) + 0.04 * sin(PI2 * (7.0 * u.y + 0.61 * yi.x)),
-			1.0 + 0.07 * sin(PI2 * (3.0 * u.x + 0.41 * yi.y)) + 0.04 * sin(PI2 * (7.0 * u.x + 0.53 * yi.y)));
+	vec2 hw2 = hwid * (1.0 + vec2(zoom_ynoise(yi.y, yi.x, u.y, 61u, 0.08, 0.05), zoom_ynoise(yi.x, yi.y + 5000.0, u.x, 62u, 0.08, 0.05)));
 	vec2 tt = (u - 0.5) / hw2; // -1 .. 1 across each yarn, beyond that is the gap
 	vec2 q = sqrt(max(1.0 - tt * tt, vec2(0.0)) + 0.02);
 	vec2 prof = q - sqrt(0.02);
@@ -125,7 +139,9 @@ void fragment() {
 	float across = warp_top ? u.x : u.y;
 	float c1a = mod(warp_top ? c1.y : c1.x, 262144.0); // 40 x this stays exact in 32 bits
 	float yarn_id = warp_top ? yi.x : yi.y;
-	float wobble = 0.1 * sin(PI2 * along + 1.7 * yarn_id);
+	vec2 gwob;
+	float wobble = 0.1 * sin(PI2 * along + 1.7 * yarn_id)
+			+ 0.1 * (zoom_vnoise(vec2(mod(c1a, 4096.0), mod(yarn_id, 4096.0) * 2.0 + (warp_top ? 0.0 : 1.0)), vec2(along, 0.0), 63u, gwob) - 0.5);
 	float sc = along + TW * across + wobble;
 	vec2 gsc = warp_top ? vec2(TW / P0, 1.0 / T1) : vec2(1.0 / T1, TW / P0);
 	float ply_phase = PI2 * sc;
@@ -137,6 +153,29 @@ void fragment() {
 	float ao = 1.0;
 	float edge_dark = 1.0;
 	float tint_yarn = 1.0 + yarn_variation * (zoom_rand(vec2(yarn_id, warp_top ? 1.0 : 2.0), 11u) - 0.5) * 2.0;
+
+	// Fibre bundles: streaks along the ridge. They carry the look of fibre direction (normal, roughness, tint) from about
+	// 15 um per pixel down to where single fibres take over.
+	float streak = 0.0;
+	if (ws > 0.002) {
+		const float SB = 8.0; // bundles per ply ridge
+		float xs = sc * SB + 0.25 * sin(PI2 * (1.3 * along + 0.7 * yarn_id));
+		float is = floor(xs);
+		vec2 gs;
+		float ykey = mod(yarn_id, 4096.0) * 2.0 + (warp_top ? 0.0 : 1.0);
+		float ns = zoom_vnoise(vec2(is + SB * c1a, ykey), vec2(xs - is, 0.0), 91u, gs);
+		float ns2 = zoom_vnoise(vec2(floor(xs * 2.7) + 2.7 * SB * c1a, ykey), vec2(fract(xs * 2.7), 0.0), 92u, gs);
+		streak = 0.6 * (ns - 0.5) + 0.4 * (ns2 - 0.5);
+		// the slope of the streak profile (numerically, the lattice is cheap)
+		float e = 0.03;
+		float xs2 = xs + e;
+		float is2 = floor(xs2);
+		float nsb = zoom_vnoise(vec2(is2 + SB * c1a, ykey), vec2(xs2 - is2, 0.0), 91u, gs);
+		float nsb2 = zoom_vnoise(vec2(floor(xs2 * 2.7) + 2.7 * SB * c1a, ykey), vec2(fract(xs2 * 2.7), 0.0), 92u, gs);
+		float dstreak = (0.6 * (nsb - ns) + 0.4 * (nsb2 - ns2)) / e;
+		gfib += ws * streak_height_m * 2.0 * dstreak * SB * gsc;
+		height += ws * streak_height_m * streak;
+	}
 
 	// Bands 2 and 3 are hashed, so they only run while a pixel is small enough to resolve a fibre.
 	if (w2 > 0.002) {
@@ -214,12 +253,12 @@ void fragment() {
 	// Colour differences between yarns are only drawn while single yarns can be told apart.
 	vec3 base = mix(0.5 * (warp_color + weft_color), warp_top ? warp_color : weft_color, w0);
 	float ply_shade = 1.0 + 0.1 * w1 * cos(ply_phase);
-	ALBEDO = base * mix(1.0, tint_yarn, w0) * ply_shade * tint * edge_dark;
+	ALBEDO = base * mix(1.0, tint_yarn, w0) * ply_shade * tint * edge_dark * (1.0 + 0.5 * ws * streak);
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.6;
-	ROUGHNESS = zoom_fold_roughness(roughness, var_unresolved);
+	ROUGHNESS = clamp(zoom_fold_roughness(roughness, var_unresolved) + 0.45 * ws * streak, 0.05, 1.0);
 	SPECULAR = 0.25;
-	RIM = sheen;
+	RIM = sheen * (1.0 + 1.2 * ws * streak);
 	RIM_TINT = 0.6;
 	if (zoom_debug != 0) {
 		// Debug views are drawn as emission only (use a linear tone mapper to read the numbers).

@@ -35,6 +35,8 @@
 #include "editor/plugins/editor_plugin.h"
 
 class AcceptDialog;
+class ConfirmationDialog;
+class EditorFileDialog;
 class TextEdit;
 
 // Godot-Noa: Project > Tools entries for the content groups, and the export plugin.
@@ -45,8 +47,16 @@ class ContentPacksEditorPlugin : public EditorPlugin {
 	AcceptDialog *report_dialog = nullptr;
 	TextEdit *report_text = nullptr;
 
+	ConfirmationDialog *keys_dialog = nullptr;
+	EditorFileDialog *keys_target_dialog = nullptr;
+	String keys_dir;
+
 	void _edit_groups();
 	void _analyze();
+	void _keys_created(const String &p_dir);
+	void _save_key_copy();
+	void _choose_key_copy_target();
+	void _key_copy_target_selected(const String &p_dir);
 
 protected:
 	static void _bind_methods() {}

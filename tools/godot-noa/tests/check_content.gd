@@ -24,6 +24,7 @@ func _run() -> void:
 		"load_v": await _load_version(args[1] if args.size() > 1 else "")
 		"update": await _update()
 		"check_bad": await _check_bad()
+		"key_update": await _key_update()
 		"local_tamper": await _local_tamper()
 		"offline": await _offline()
 		"direct": await _direct()
@@ -127,6 +128,16 @@ func _update() -> void:
 	var again = ContentPacks.check_catalog_update()
 	await again.completed
 	ok("no_more_update", again.succeeded() and not again.result.available, str(again.result))
+
+func _key_update() -> void:
+	var chk = ContentPacks.check_catalog_update()
+	await chk.completed
+	ok("key_check", chk.succeeded() and chk.result.available, str(chk.result) + chk.get_error_message())
+	var prep = ContentPacks.prepare_update()
+	await prep.completed
+	ok("key_prepare", prep.succeeded(), prep.get_error_message())
+	ok("key_apply", ContentPacks.apply_update())
+	ok("key_new_catalog", ContentPacks.has_address("levels/level3.tscn"))
 
 func _check_bad() -> void:
 	var chk = ContentPacks.check_catalog_update()

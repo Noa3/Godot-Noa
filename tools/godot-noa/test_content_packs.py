@@ -315,6 +315,53 @@ def main():
         if "DONE failed=0" not in text:
             sys.stdout.write(text[-2000:])
 
+        # 7d. Keys: a main key and a backup key are made, and the backup key can take over (and withdraw the main one).
+        keys = sorted(k.name for k in data.rglob("signing_key*.pem"))
+        check(keys == ["signing_key.pem", "signing_key_backup.pem"], f"keys: main and backup key were made ({keys})")
+        report1 = (out1 / "game.content-report.txt").read_text()
+        check("Backup key" in report1 and "New signing keys" in report1, "keys: the report names both keys and warns")
+        fps = re.findall(r"fingerprint ([0-9a-f]{16})", report1)
+        check(len(fps) == 2 and fps[0] != fps[1], f"keys: two fingerprints in the report ({fps})")
+        base_cfg = preset.read_text()
+
+        def set_options(**kv):
+            lines = "".join(f"godot_noa/content_packs/{k}={v}\n" for k, v in kv.items())
+            preset.write_text(base_cfg + lines)
+
+        # Signed with the backup key: a game that shipped with both keys accepts it.
+        time.sleep(1.2)
+        set_options(sign_with=1)
+        out_b, _ = export("v2b")
+        reset_cache()
+        state.root = server_dir1
+        game("load_v", "v1")
+        state.root = out_b / "game.content-server"
+        game("key_update")
+        # Signed with the backup key, withdrawing the main key.
+        time.sleep(1.2)
+        set_options(sign_with=1, withdrawn_keys=f'"{fps[0]}"')
+        out_c, _ = export("v2c")
+        reset_cache()
+        state.root = server_dir1
+        game("load_v", "v1")
+        state.root = out_c / "game.content-server"
+        game("key_update")
+        check((cache_dir / "revoked_keys.json").exists(), "keys: the withdrawn key is remembered")
+        # A newer catalog signed with the withdrawn main key is refused now.
+        time.sleep(1.2)
+        set_options(sign_with=0)
+        out_d, _ = export("v2d")
+        state.root = out_d / "game.content-server"
+        game("check_bad")
+        # Signing with a key that is also withdrawn is refused at export time.
+        set_options(sign_with=0, withdrawn_keys=f'"{fps[0]}"')
+        out_e = work / "v2e"
+        out_e.mkdir()
+        r = run([editor, "--headless", "--path", project, "--export-pack", "Linux", out_e / "game.pck"], env=env)
+        check("withdrawn keys" in r.stdout + r.stderr, "keys: signing with a withdrawn key is refused")
+        preset.write_text(base_cfg)
+        state.root = server_dir1
+
         # 8. Scripts are not allowed in a pack by default.
         (project / "levels" / "helper.gd").write_text("extends Node\n")
         out3 = work / "v3"

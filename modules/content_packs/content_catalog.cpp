@@ -89,6 +89,9 @@ Dictionary ContentCatalog::to_dictionary() const {
 		earr.push_back(ed);
 	}
 	d["entries"] = earr;
+	if (!revoked_keys.is_empty()) {
+		d["revoked_keys"] = revoked_keys;
+	}
 	return d;
 }
 
@@ -105,6 +108,7 @@ bool ContentCatalog::from_dictionary(const Dictionary &p_dict, ContentCatalog &r
 	r_catalog.build_id = p_dict.get("build_id", "");
 	r_catalog.game_version = p_dict.get("game_version", "");
 	r_catalog.created = int64_t(p_dict.get("created", 0));
+	r_catalog.revoked_keys = p_dict.get("revoked_keys", PackedStringArray());
 
 	Array garr = p_dict["groups"];
 	for (int i = 0; i < garr.size(); i++) {
@@ -248,4 +252,23 @@ String ContentSecurity::public_from_private(const String &p_private_key_pem) {
 		return String();
 	}
 	return key->save_to_string(true);
+}
+
+String ContentSecurity::fingerprint(const String &p_key_pem) {
+	String pem = p_key_pem;
+	if (pem.contains("PRIVATE KEY")) {
+		pem = public_from_private(pem);
+	}
+	return sha256_hex(pem.strip_edges().to_utf8_buffer());
+}
+
+bool ContentSecurity::is_revoked(const String &p_fingerprint, const PackedStringArray &p_revoked) {
+	const String fp = p_fingerprint.to_lower();
+	for (const String &r : p_revoked) {
+		const String rev = r.strip_edges().to_lower();
+		if (rev.length() >= 16 && fp.begins_with(rev)) {
+			return true;
+		}
+	}
+	return false;
 }

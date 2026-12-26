@@ -12,6 +12,28 @@ namespace Godot
     public static partial class GD
     {
         /// <summary>
+        /// Runs the .NET garbage collector now and waits until the finalizers have run.
+        /// Use it where a pause does not matter, such as behind a loading screen or after a level was unloaded.
+        /// C# wrappers of Godot resources (textures, meshes, ...) release their native object only when the
+        /// collector finalizes them, so this also frees the native memory of resources no script uses anymore.
+        /// Nodes, which are freed with <c>QueueFree()</c> or <c>Free()</c>, do not need it.
+        /// </summary>
+        /// <param name="compactLargeObjects">
+        /// If <see langword="true"/>, the large object heap (big arrays) is compacted once as well. This takes longer
+        /// and makes the next collection a full one.
+        /// </param>
+        public static void CollectGarbage(bool compactLargeObjects = false)
+        {
+            if (compactLargeObjects)
+                System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            // Objects that were only reachable from finalizable ones are freed by a second pass.
+            GC.Collect();
+        }
+
+        /// <summary>
         /// Decodes a byte array back to a <see cref="Variant"/> value, without decoding objects.
         /// Note: If you need object deserialization, see <see cref="BytesToVarWithObjects"/>.
         /// </summary>

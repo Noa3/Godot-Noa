@@ -30,11 +30,75 @@
 
 #include "net_simulated_peer.h"
 
+#include "core/config/project_settings.h"
+#include "core/core_globals.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 
+bool NetSimulatedPeer::can_send_to(const Ref<MultiplayerPeer> &p_peer, int p_id) {
+	Ref<MultiplayerPeer> inner = p_peer;
+	while (inner.is_valid()) {
+		const NetSimulatedPeer *sim = Object::cast_to<NetSimulatedPeer>(inner.ptr());
+		if (!sim) {
+			break;
+		}
+		inner = sim->get_peer();
+	}
+	// An ENetMultiplayerPeer has get_peer(id) with the state of the connection (used by name, the module may be absent).
+	if (inner.is_null() || p_id <= 1 || !inner->has_method(SNAME("get_peer"))) {
+		return true;
+	}
+	const Variant id = p_id;
+	const Variant *args[1] = { &id };
+	Callable::CallError ce;
+	// A peer that was kicked at once (disconnect_peer(id, true)) is removed from ENet without the multiplayer API being told,
+	// so it is still listed, and asking ENet for it prints an error.
+	const bool printing = CoreGlobals::print_error_enabled;
+	CoreGlobals::print_error_enabled = false;
+	const Variant packet_peer = inner->callp(SNAME("get_peer"), args, 1, ce);
+	CoreGlobals::print_error_enabled = printing;
+	if (ce.error != Callable::CallError::CALL_OK) {
+		return true;
+	}
+	Object *obj = Object::cast_to<Object>(packet_peer);
+	if (!obj) {
+		return false; // ENet does not know the peer any more.
+	}
+	if (!obj->has_method(SNAME("is_active"))) {
+		return true;
+	}
+	if (!bool(obj->call(SNAME("is_active")))) {
+		return false;
+	}
+	// Disconnecting, disconnected or zombie: the numbers of ENetPacketPeer.PeerState from "disconnect later" on.
+	const int state = obj->has_method(SNAME("get_state")) ? int(obj->call(SNAME("get_state"))) : 5;
+	return state == 5;
+}
+
+Ref<MultiplayerPeer> NetSimulatedPeer::wrap_with_project_settings(const Ref<MultiplayerPeer> &p_peer) {
+	ERR_FAIL_COND_V_MSG(p_peer.is_null(), p_peer, "NetSimulatedPeer: wrap_with_project_settings() needs a peer.");
+	// A bad connection on purpose is a test tool: it never reaches players, even if the setting is left on.
+#ifndef DEBUG_ENABLED
+	return p_peer; // Release template builds.
+#else
+	if (!GLOBAL_GET("netcode/simulation/enabled")) {
+		return p_peer;
+	}
+	Ref<NetSimulatedPeer> sim;
+	sim.instantiate();
+	sim->set_peer(p_peer);
+	sim->set_latency(double(GLOBAL_GET("netcode/simulation/latency_ms")) / 1000.0);
+	sim->set_jitter(double(GLOBAL_GET("netcode/simulation/jitter_ms")) / 1000.0);
+	sim->set_loss(double(GLOBAL_GET("netcode/simulation/loss_percent")) / 100.0);
+	sim->set_duplicate(double(GLOBAL_GET("netcode/simulation/duplicate_percent")) / 100.0);
+	WARN_PRINT(vformat("Netcode: a bad connection is simulated on purpose (project settings netcode/simulation): %d ms delay, %d ms jitter, %d %% loss.", int(GLOBAL_GET("netcode/simulation/latency_ms")), int(GLOBAL_GET("netcode/simulation/jitter_ms")), int(GLOBAL_GET("netcode/simulation/loss_percent"))));
+	return sim;
+#endif
+}
+
 void NetSimulatedPeer::_bind_methods() {
+	ClassDB::bind_static_method("NetSimulatedPeer", D_METHOD("wrap_with_project_settings", "peer"), &NetSimulatedPeer::wrap_with_project_settings);
 	ClassDB::bind_method(D_METHOD("set_peer", "peer"), &NetSimulatedPeer::set_peer);
 	ClassDB::bind_method(D_METHOD("get_peer"), &NetSimulatedPeer::get_peer);
 	ClassDB::bind_method(D_METHOD("set_latency", "seconds"), &NetSimulatedPeer::set_latency);

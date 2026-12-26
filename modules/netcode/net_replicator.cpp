@@ -32,6 +32,8 @@
 
 #include "net_clock.h"
 #include "net_interpolator.h"
+#include "net_simulated_peer.h"
+#include "net_world.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -205,6 +207,12 @@ Array NetReplicator::_read_values(Node *p_node) const {
 		values[i] = p_node->get_indexed(paths[i], &valid);
 		if (!valid) {
 			ERR_PRINT_ONCE(vformat("NetReplicator: property '%s' not found on '%s'.", properties[i], p_node->get_name()));
+		} else if (schema.is_valid() && schema->get_field_type(i) == NetStateSchema::FIELD_WORLD_POSITION && values[i].get_type() == Variant::VECTOR3) {
+			// A world position field on a Vector3 property (large worlds): send the exact position of the node.
+			const Variant exact = NetWorld::exact_position(p_node, properties[i]);
+			if (NetWorld::is_world_position(exact)) {
+				values[i] = exact;
+			}
 		}
 	}
 	return values;
@@ -213,6 +221,15 @@ Array NetReplicator::_read_values(Node *p_node) const {
 Variant NetReplicator::_read_position(Node *p_node) const {
 	bool valid = false;
 	const Variant v = p_node->get_indexed(NodePath(String(":") + position_property).get_as_property_path().get_subnames(), &valid);
+	if (valid && v.get_type() == Variant::VECTOR3 && schema.is_valid()) {
+		const int index = properties.find(position_property);
+		if (index >= 0 && index < schema->get_field_count() && schema->get_field_type(index) == NetStateSchema::FIELD_WORLD_POSITION) {
+			const Variant exact = NetWorld::exact_position(p_node, position_property);
+			if (NetWorld::is_world_position(exact)) {
+				return exact;
+			}
+		}
+	}
 	return valid ? v : Variant();
 }
 
@@ -258,6 +275,10 @@ bool NetReplicator::_is_relevant(const Peer &p_peer, uint32_t p_id, const Varian
 		if (n) {
 			view = _read_position(n);
 		}
+	}
+	if (view.get_type() == Variant::VECTOR3 && NetWorld::is_world_position(p_position)) {
+		// The game gave a plain position and the entities are exact world positions: take it as seen from this computer's origin.
+		view = NetWorld::to_world(NetWorld::find_origin(const_cast<NetReplicator *>(this)), view);
 	}
 	double d = 0.0;
 	if (view.get_type() == Variant::NIL || !_distance(view, p_position, d)) {
@@ -335,6 +356,9 @@ void NetReplicator::_server_send(int64_t p_tick, int p_tick_rate) {
 
 	for (KeyValue<int, Peer> &P : peers) {
 		Peer &peer = P.value;
+		if (!NetSimulatedPeer::can_send_to(get_multiplayer()->get_multiplayer_peer(), P.key)) {
+			continue; // Just kicked or leaving: nothing can be sent to it any more.
+		}
 		struct Candidate {
 			uint32_t index;
 			int64_t stale;
@@ -616,7 +640,8 @@ void NetReplicator::_apply_state(uint32_t p_id, int64_t p_tick, const Array &p_s
 	} else {
 		const Vector<Vector<StringName>> paths = _property_paths();
 		for (int i = 0; i < paths.size() && i < p_state.size(); i++) {
-			node->set_indexed(paths[i], p_state[i]);
+			const Variant current = NetWorld::is_world_position(p_state[i]) ? node->get_indexed(paths[i]) : Variant();
+			node->set_indexed(paths[i], NetWorld::value_for_property(node, current, p_state[i]));
 		}
 	}
 	emit_signal(SNAME("entity_updated"), int(p_id), p_state);

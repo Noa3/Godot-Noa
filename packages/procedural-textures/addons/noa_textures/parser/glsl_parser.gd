@@ -1,3 +1,4 @@
+@tool
 extends "res://addons/noa_textures/parser/glsl_parser_base.gd"
 
 const REGEXS : Array = [

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/os/mutex.h"
+#include "core/templates/hash_map.h"
 #include "scene/resources/material.h"
 #include "scene/resources/texture.h"
 
@@ -49,7 +50,9 @@ public:
 private:
 	static Mutex shader_mutex;
 	static RID shader_cache;
+	static HashMap<StringName, RID> origin_shaders;
 	static void _update_shader();
+	static RID _shader_for(const StringName &p_origin_parameter);
 
 	Color albedo = Color(1, 1, 1);
 	Ref<Texture2D> albedo_texture;
@@ -61,6 +64,7 @@ private:
 	float ao_strength = 1.0f;
 	float uv_scale = 0.5f;
 	bool world_space = false;
+	StringName world_origin_parameter;
 	float triplanar_sharpness = 4.0f;
 	Vector3 direction = Vector3(0, 1, 0);
 	float coverage = 0.5f;
@@ -85,6 +89,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// Name of the global shader parameter (vec3) that holds the zero point of a FloatingOrigin (its shader_parameter).
+	// Empty: world positions in the shader are used as they are. The parameter must exist in the project's shader globals.
+	void set_world_origin_parameter(const StringName &p_name);
+	StringName get_world_origin_parameter() const { return world_origin_parameter; }
 	void set_albedo(const Color &p_value);
 	Color get_albedo() const { return albedo; }
 	void set_albedo_texture(const Ref<Texture2D> &p_value);

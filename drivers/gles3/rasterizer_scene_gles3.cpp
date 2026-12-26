@@ -3746,6 +3746,10 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				if (uses_additive_lighting) {
 					spec_constants |= SceneShaderGLES3::USE_ADDITIVE_LIGHTING;
 
+					if (pass == 0 && linear_additive_sum) {
+						spec_constants |= SceneShaderGLES3::ADDITIVE_LINEAR_SUM;
+					}
+
 					if (pass < int32_t(inst->light_passes.size())) {
 						// Rendering positional lights.
 						if (inst->light_passes[pass].is_omni) {
@@ -4688,6 +4692,8 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 	GLES3::Config *config = GLES3::Config::get_singleton();
 
 	cull_argument.set_page_pool(&cull_argument_pool);
+
+	linear_additive_sum = GLOBAL_GET("rendering/gl_compatibility/linear_shadowed_light_sum");
 
 	// Quality settings.
 	use_physical_light_units = GLOBAL_GET("rendering/lights_and_shadows/use_physical_light_units");

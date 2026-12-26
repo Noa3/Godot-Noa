@@ -40,6 +40,19 @@ Mobile hat keinen Weichzeichner im Bild, Compatibility auch nicht. Neue Einstell
 
 Messung (Kugel von der Seite beleuchtet, Rot in linearen Werten, Abstand von der Mitte in Radien): ohne Wrap hinter der Grenze 0,0212 (nur Ambient); mit Wrap bei 0,0: 0,178, bei 0,15: 0,080, bei 0,40 wieder 0,0212 (Mobile und Compatibility liefern gleiche Werte). Mit Schatten am Licht reicht der Wrap kürzer (Mobile 0,065 statt 0,080 bei 0,15), weil der Schatten die Eigenfläche abschneidet: **Schattenkanten bleiben hart**, nur die Hell-Dunkel-Grenze wird weicher und wärmer. Kein Ersatz für den echten Weichzeichner, aber für Handys fast kostenlos. Bild: `/mnt/project-files/sss/wrap_light_mobile.png`. Am PC/Handy zu messen: Bildzeit mit und ohne.
 
+## Transmittance: Dicke stimmt (`exact_thickness`, eigener PR, auf PR 311 gestapelt)
+
+Befund: die Schattenkarte wird an einem Punkt gelesen, der um die "Transmittance-Verschiebung" des Lichts (0,05 m) in die Fläche geschoben ist, und die gemessene Strecke wird dann nur mit `abs()` benutzt. Ein dünnes Teil sieht darum immer "etwa 5 cm dick" aus, Tiefen im Zentimeterbereich bewirken nichts, und die Durchleuchtung ist nicht monoton in der Dicke. Messung (Platte, Licht dahinter, Tiefe 0,4, durchgelassenes Grün; Formel exp(-(8,25·d/Tiefe)²) = 1 / 0,84 / 0,35 / 0,014 bei 0 / 2 / 5 / 10 cm):
+
+| Dicke | alt (Richtungslicht) | neu (Richtungslicht) | neu, relativ | neu (Omni), relativ |
+|---|---|---|---|---|
+| 0 cm | 0,228 | 0,413 | 1,00 | 1,00 |
+| 2 cm | 0,361 | 0,351 | 0,85 | 0,84 |
+| 5 cm | 0,392 | 0,143 | 0,35 | 0,34 |
+| 10 cm | 0,081 | 0,006 | 0,014 | 0,014 |
+
+Alt steigt von 0 bis 5 cm an (Spitze bei der Verschiebung) und ist bei 10 cm noch 6 % statt 1 %. Neu folgt der Formel. Einstellung `rendering/environment/subsurface_scattering/exact_thickness` (aus; an für neue Projekte): die Verschiebung mal Winkel zum Licht wird wieder zugerechnet. Gilt für Richtungs-, Omni- und Flächenlichter (Fläche nicht gemessen); Spotlichter unverändert (dort ist die Tiefe der Fläche nicht verschoben). Test: `--scene=slab --thick_cm=<n> [--light=omni] [--depth=0.4]`.
+
 ## Noch offen
 
 Voreinstellungen für Transmittance (Haut, Wachs, Blatt, Marmor, Schnee mit Dicken in Zentimetern) und ein Hinweis im Inspector, wenn kein Licht Schatten wirft: auf dem Material-Typ-PR 116.

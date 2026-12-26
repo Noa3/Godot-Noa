@@ -10,7 +10,7 @@ Godots Multiplayer (`MultiplayerAPI`, `MultiplayerSynchronizer`, `MultiplayerSpa
 | 2 | Kompakter Zustand: `NetBitWriter`/`NetBitReader`, `NetStateSchema` (Quantisierung, Delta), `NetReplicator` (nur Nahes, nur Geändertes, Bandbreitenlimit); exakte Weltpositionen (`WorldPosition` aus `large_world`) | Stufe 2 (PR auf Stufe 1 gestapelt) |
 | 3 | `NetPredictor`: Vorhersage mit Korrektur (eigene Figur sofort, Server entscheidet, Abgleich per Wiederholung der Eingaben) | Stufe 3 (PR auf Stufe 2 gestapelt) |
 | 4 | `NetLagCompensator`: Lag-Ausgleich auf dem Server (Treffer gegen den Zustand, den der Schütze gesehen hat) | Stufe 4 (PR auf Stufe 3 gestapelt) |
-| 5 | Rollback (optional, für Kampfspiele) | geplant |
+| 5 | `NetRollback`: Rollback (optional, für Kampfspiele; alle Rechner spielen dasselbe Spiel, nur Eingaben reisen) | Stufe 5 (PR auf dem Beispiel-PR gestapelt) |
 
 Regeln: Der Server entscheidet, dem Ergebnis des Clients wird nie vertraut. Positionen reisen als exakte Weltposition, nicht als lokale Koordinate eines Spielers (siehe Modul `large_world`).
 
@@ -53,6 +53,8 @@ Gemessen (`tests/netcode/run_predict.sh`, 60 Ticks/s, Figur läuft nach Eingaben
 | 50 ms ±10, 5 % Verlust je Seite (RTT 150 ms) | 2 | dasselbe, 0 verpasste Eingaben |
 | 100 ms ±30, 10 % Verlust je Seite (RTT 265 ms) | 2 | dasselbe, 1 verpasste Eingabe in 14 s; `lead_adjust` stellt sich auf 4 |
 
+Auf einem ausgelasteten Rechner (langsames Bild) werden mehrere Ticks in einem Bild gespielt; die Uhr zeigt dann für alle den neuesten Tick. Wer die Tick-Nummer braucht (Protokoll, Zeitgeber, Effekte), nimmt `NetPredictor.get_simulating_tick()` (der Tick, den `_net_gather_input()` oder `_net_simulate()` gerade spielt, auch beim Neuspielen nach einer Korrektur) statt `NetClock.get_tick()`. `run_predict.sh ... 14 50` lässt den Server einmal pro Sekunde 50 ms stehen: 2 Korrekturen wie ohne Pause, Ergebnis PASS; mit `oldlabels` (Protokoll mit der Uhr) FAIL wegen eines falsch beschrifteten Ticks nach jeder Pause.
+
 Die "falschen" Ticks im Protokoll liegen zwischen einem Eingriff des Servers und dem Eintreffen der Korrektur beim Client (etwa eine Laufzeit), dazu ein paar Ticks beim Start der Verbindung (die ersten Eingaben kommen, solange die Uhr sich noch einstellt, ein paar Ticks zu spät; der Client läuft darum anfangs 3 Ticks weiter voraus und meldet der Server verspätete Eingaben, wächst der Vorsprung sofort um deren Verspätung statt um einen Tick je Meldung). Ist der Besitzer nicht verbunden, simuliert der Server nichts und zählt nichts als verpasst.
 
 ## Stufe 4 benutzen: `NetLagCompensator`
@@ -76,6 +78,66 @@ Gemessen (`tests/netcode/run_lag.sh`: ein Bot läuft mit bis zu 240 px/s hin und
 Mit `large_world` (PR 210) geprüft (`tests/netcode/lag_world.gd`, ein Ziel 40 Millionen Einheiten vom Ursprung, Schütze 300 Einheiten daneben): Abstand 299,0000, Unterschied zwischen zwei Ticks genau 4,0000; in float32 allein wäre das bei dieser Entfernung nicht darstellbar.
 
 Ein Tick Genauigkeit: Die Positionen werden einmal je Tick vor dem Physikschritt des Spiels gemerkt.
+
+## Stufe 5 benutzen: `NetRollback` (optional, für Kampfspiele)
+
+Für Spiele mit wenigen Spielern, in denen jedes Bild für alle exakt gleich sein muss und niemand warten soll (Kampfspiele, Plattform-Kämpfer, manche Sport- und Rennspiele). Jeder Rechner spielt das ganze Spiel. Die eigene Eingabe zählt sofort (nach `input_delay`, Standard 2 Bilder), die Eingaben der anderen werden geraten (wie zuletzt). Kommt die echte Eingabe an und weicht ab, springt das Spiel zum Bild mit dem falschen Tipp zurück und spielt die Bilder bis jetzt mit den richtigen Eingaben neu. Es reisen nur Eingaben (wenige Bytes je Bild, die letzten 8 in jedem Paket gegen Verlust). Für Shooter mit vielen Spielern sind Stufe 3 und 4 die richtige Wahl.
+
+1. `NetClock` (mit `lead_ticks = 0`) und `NetRollback` auf allen Rechnern mit gleichem Namen und Pfad anlegen.
+2. Dem Knoten mit dem Spiel vier Funktionen geben: `_net_gather_input() -> Dictionary` (nur Wünsche: bool, int, Vector2 ...), `_net_advance(inputs, delta)` (ein Bild des ganzen Spiels; `inputs` = `{peer_id: Dictionary}`), `_net_save_state()` und `_net_load_state(state)` (alles, was für das Spiel zählt, als einfache Daten; auch den Zustand des Zufallsgenerators).
+3. Der Host ruft `rollback.start()` auf, wenn alle da sind. Auf allen Rechnern kommt das Signal `started`; dort das Spiel aufbauen (`get_players()` ist auf allen gleich sortiert).
+
+Wichtig: `_net_advance` muss deterministisch sein (gleicher Zustand + gleiche Eingaben = gleicher nächster Zustand auf jedem Rechner): keine Uhr, kein `randf()`, nur gespeicherter Zustand; ganze Zahlen sind am sichersten. Alle 60 Bilder (`checksum_interval`) vergleichen die Rechner eine Prüfsumme des bestätigten Zustands und melden `desync_detected`, wenn ein Rechner abweicht; so zeigt sich beim Entwickeln eine nicht deterministische Stelle sofort. Ist ein Spieler mehr als `max_rollback_frames` (8) Bilder zurück, wartet das Spiel (`is_stalled()`), statt weiter zu raten. Verlässt ein Spieler das Spiel, kommt `player_dropped` und das Spiel hält an. Mitspielen nach dem Start geht nicht. Die Pakete laufen über den Host, die Verzögerung zwischen zwei Clients ist die Summe beider Verbindungen.
+
+Gemessen (`tests/netcode/run_rollback.sh`: kleiner Kampf, zwei Kämpfer, ganze Zahlen, Zufallszahl im Zustand; beide Rechner drücken jedes Bild andere Tasten; am Ende wird ein längst bestätigtes Bild mit einem Neuspiel allein aus den Eingaben verglichen, 15 s, rund 700 Bilder):
+
+| Verbindung (je Seite) | Rollbacks | tiefster Rollback | wartende Bilder | Prüfsummen | Bild = Neuspiel |
+| --- | --- | --- | --- | --- | --- |
+| 0 ms | 0 | 0 | 0 | gleich | ja, beide Rechner |
+| 50 ms ±10, 5 % Verlust | 482 | 5 bis 6 Bilder | 0 | gleich | ja, beide Rechner |
+| 100 ms ±30, 10 % Verlust | 388 | 8 Bilder | 10 bis 14 | gleich | ja, beide Rechner |
+| 200 ms ±50, 10 % Verlust | 226 | 8 Bilder | 738 (Spiel wartet fast dauernd) | gleich | ja, beide Rechner |
+
+Je höher der Ping, desto öfter und tiefer; ab etwa 130 ms (8 Bilder) Laufzeit zwischen den Spielern wartet das Spiel, wie gewollt, statt falsche Zustände zu zeigen. Das Ergebnis bleibt in allen Fällen auf beiden Rechnern exakt gleich.
+
+## Riesige Welten: jeder Spieler mit eigenem Ursprung (Modul `large_world`)
+
+In einer riesigen Welt verschiebt jeder Rechner seinen eigenen Nullpunkt (`FloatingOrigin`) zu eigenen Zeiten, damit seine Zahlen klein bleiben. Dasselbe `Vector3` bedeutet dann auf jedem Rechner einen anderen Ort. Der Netcode rechnet und sendet deshalb **nie** mit diesen lokalen Zahlen, sondern mit der exakten `WorldPosition` (Zelle und Versatz). Der Entwickler muss dafür nichts Besonderes schreiben: Enthält der Build `large_world`, passiert Folgendes von selbst.
+
+| Baustein | Was von selbst geschieht |
+| --- | --- |
+| `NetPredictor` | Die Position (`global_position`, bzw. `position_property`) wird als exakte Weltposition geführt und gesendet. Verlauf, Abgleich und Replay laufen darauf, deshalb bleibt alles richtig, wenn ein Rechner seinen Ursprung verschiebt. `_net_simulate()` läuft in einem Rahmen um die Mitte der eigenen Zelle (kleine Zahlen, auf jedem Rechner gleich): 100 km oder 1000 km vom Nullpunkt bewegt sich die Figur so genau wie am Ursprung. Der Knoten wird danach dorthin gesetzt, wo der eigene Ursprung den Ort sieht. |
+| `NetReplicator` | Ein Feld `add_world_position("global_position")` auf einer `Vector3`-Eigenschaft sendet die exakte Position des Objekts (die des `NetPredictor` darauf, sonst die Position vom eigenen Nullpunkt aus). Sichtweite (`interest_radius`) wird exakt gemessen. |
+| `NetInterpolator` | Zeigt die empfangene Weltposition in jedem Bild dort, wo der eigene Ursprung sie sieht. Ein Rechner, der seinen Ursprung gerade verschoben hat, zeigt den anderen Spieler am selben Ort der Welt. |
+| `NetLagCompensator` | Der Verlauf der Ziele (Rewind) besteht aus exakten Weltpositionen. `fire(origin, direction)` mit einem `Vector3` (Koordinaten des eigenen Rechners) macht daraus vor dem Senden eine `WorldPosition`; der Server prüft den Schuss dort, egal wie die Ursprünge der Rechner liegen, auch mit Verschiebung zwischen Schuss und Treffer. Ein Server ganz ohne `FloatingOrigin` (Dedicated Server) funktioniert ebenso. |
+
+So sieht ein Entwickler das (nur zwei Dinge sind neu): den Startpunkt exakt setzen und das Ergebnis eines Schusses in lokale Koordinaten umrechnen.
+
+```gdscript
+# Beim Erscheinen der Figur (Server und Besitzer): exakt, nicht per position, wenn weit vom Nullpunkt
+$NetPredictor.set_world_position(WorldPosition.from_doubles(100000.0, 0.0, 0.0))
+
+# Schuss: Ursprung und Richtung wie bisher in den eigenen Koordinaten
+lag.fire(global_position, direction, 250.0)
+
+# Auf dem Server liefert shot_resolved Ursprung/Treffer als WorldPosition; auf einem Rechner anzeigen:
+var local: Vector3 = floating_origin.to_local(result.position)
+```
+
+Gilt für `Node3D`-Figuren. Regeln: `use_world_position` (Standard an) muss auf Server und Clients gleich sein; `simulate_in_cell_frame` abschalten, wenn `_net_simulate()` von Dingen um die Figur abhängt, die an ihrem Platz in der Welt dieses Rechners stehen (z. B. Kollision mit `move_and_slide`); dann rechnet die Figur an ihrem Platz, und das ist nur nahe am eigenen Ursprung exakt. Kollision und Physik über große Entfernungen sind weiter Sache des Streamings (`WorldStreamer3D`). Rollback (`NetRollback`) mit WorldPosition und mehr als zwei Spielern folgt später.
+
+Gemessen (`tests/netcode/run_large.sh`, Cloud, zwei Prozesse über ENet): Spieler A (Host) bei +100 km, Spieler B bei −100 km vom Nullpunkt, jeder Rechner verschiebt seinen Ursprung alle 1,7 s bzw. 2,3 s um eine Zelle (dazu das automatische Nachführen), bei 6 s setzt der Server B neben A, danach schießen beide alle 0,3 s aufeinander (Trefferkugel 0,4 m, Ziele bewegen sich um 5 bis 8 m/s):
+
+| Verbindung | Vorhersage von B nach dem Treffen | A auf B (nach dem Treffen) | Schüsse mit Rewind | ohne Rewind |
+| --- | --- | --- | --- | --- |
+| 50 ms ±10, 2 % Verlust | größter Fehler 0,10 mm, eine Korrektur (die Versetzung um 204 km) | 95 % unter 1 bis 5 cm | 84 von 84 | 13 bis 14 von 39 |
+| 100 ms ±20, 5 % Verlust | 0,10 mm | 95 % unter 32 cm | 82 von 83 | 9 von 38 |
+| 50 ms, Server ohne `FloatingOrigin` | 0,10 mm | 95 % unter 5 cm | 84 von 84 | 13 bis 14 von 39 |
+
+## Einfach anfangen: Beispielprojekt und schlechte Verbindung testen
+
+- `docs/godot-noa/examples/netcode_arena`: ein kleines Spiel mit allen Bausteinen (vorhergesagte eigene Figur, glatte Fremde, Treffer mit Lag-Ausgleich) in zwei kurzen Skripten, mit README. Auch ohne Fenster als Test lauffähig (Cloud: 25 von 25 Schüssen treffen mit Lag-Ausgleich, 15 ohne, bei 50 ms ±10 und 2 % Verlust).
+- Schlechte Verbindung ohne Code: Project Settings > `netcode/simulation` (`enabled`, `latency_ms`, `jitter_ms`, `loss_percent`, `duplicate_percent`) und beim Erzeugen der Verbindung `multiplayer.multiplayer_peer = NetSimulatedPeer.wrap_with_project_settings(peer)`. Wirkt nur im Editor und in Debug-Builds (ein exportiertes Spiel ignoriert es, auch wenn die Einstellung an blieb) und meldet beim Start eine Warnung, dass simuliert wird.
 
 ## Gemessen (zwei Prozesse, ENet auf Loopback, Server sendet 10 Hz, Client 60 Bilder/s)
 
@@ -105,9 +167,16 @@ Abweichung der Uhr des Clients von der Serverzeit: 2 bis 7 ms (bei 200 bis 400 m
     bin/godot.<plattform>.editor... --headless --test --test-case="*NetClock*,*NetSnapshotBuffer*,*NetSimulatedPeer*,*NetInterpolator*"
     tests/netcode/run_test.sh <godot-binary> [latency] [jitter] [loss] [raw|interp] [delay] [seconds]
     tests/netcode/run_repl.sh <godot-binary> [latency] [jitter] [loss] [radius] [limit] [seconds]
-    tests/netcode/run_predict.sh <godot-binary> [latency] [jitter] [loss] [seconds]
+    tests/netcode/run_predict.sh <godot-binary> [latency] [jitter] [loss] [seconds] [stall_ms] [oldlabels]
     tests/netcode/run_lag.sh <godot-binary> [latency] [jitter] [loss] [seconds]
+    tests/netcode/run_kick.sh <godot-binary> [1 = Client sofort rauswerfen]
+    tests/netcode/run_rollback.sh <godot-binary> [latency] [jitter] [loss] [seconds]
     <godot-binary mit large_world> --headless --path tests/netcode --script lag_world.gd
+    tests/netcode/run_large.sh <godot-binary mit large_world> [latency] [jitter] [loss] [seconds] [--noorigin]
+
+`run_predict.sh` wertet falsche Ticks nach den zwei Schüben und beim Start aus; kleine Abweichungen an einzelnen Stellen gelten nur als erklärt, wenn der Server dort verlorene Eingaben meldet (je verlorene Eingabe eine Stelle, höchstens 6 Einheiten), sonst FAIL (so wird das Fehlen von `get_simulating_tick()` weiter erkannt, aber ein Paketverlust lässt den Test nicht mehr zufällig scheitern).
+
+Builds ohne 2D oder ohne 3D (`disable_2d=yes`, `disable_3d=yes`) bauen und linken: `NetLagCompensator` nimmt dort nur die vorhandene Knotenart als Ziel. Mit `disable_3d` getestet (Template, Linkprobe) und mit `disable_2d`.
 
 ## Modul entfernen
 

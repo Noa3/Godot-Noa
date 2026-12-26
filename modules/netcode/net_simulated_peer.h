@@ -96,6 +96,12 @@ public:
 	bool is_enabled() const { return enabled; }
 	void set_random_seed(int64_t p_seed);
 	Dictionary get_statistics() const;
+	// Wraps the peer if the project settings netcode/simulation/* ask for a bad connection (debug builds only).
+	static Ref<MultiplayerPeer> wrap_with_project_settings(const Ref<MultiplayerPeer> &p_peer);
+	// False for a peer that was just removed or kicked: it can still be in the list of peers of the multiplayer API (until
+	// the connection is closed completely, or for ever after a kick at once), but ENet refuses to send to it and prints an
+	// error for every packet. Peers of other kinds count as connected.
+	static bool can_send_to(const Ref<MultiplayerPeer> &p_peer, int p_id);
 
 	// PacketPeer
 	virtual Error get_packet(const uint8_t **r_buffer, int &r_buffer_size) override;

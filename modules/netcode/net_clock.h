@@ -64,6 +64,7 @@ private:
 	LocalVector<SyncSample> samples;
 	double offset = 0.0;
 	bool synchronized_once = false;
+	mutable bool was_server_clock = false; // What the clock was while a connection existed (see is_server_clock()).
 	double rtt = 0.0;
 	double jitter = 0.0;
 	double next_ping_time = 0.0;

@@ -34,6 +34,8 @@ LIGHT_USE_PSSM_BLEND = false
 BASE_PASS = true
 USE_ADDITIVE_LIGHTING = false
 APPLY_TONEMAPPING = true
+// First pass only: the base light and the first shadowed light are added in linear space before the result is encoded.
+ADDITIVE_LINEAR_SUM = false
 // We can only use one type of light per additive pass. This means that if USE_ADDITIVE_LIGHTING is defined, and
 // these are false, we are doing a directional light pass.
 ADDITIVE_OMNI = false
@@ -3029,12 +3031,14 @@ void main() {
 	frag_color.rgb = mix(frag_color.rgb, fog.rgb, fog.a);
 #endif // !FOG_DISABLED
 
+#if !(defined(ADDITIVE_LINEAR_SUM) && defined(USE_ADDITIVE_LIGHTING))
 	// Tonemap before writing as we are writing to an sRGB framebuffer
 	frag_color.rgb *= exposure;
 #ifdef APPLY_TONEMAPPING
 	frag_color.rgb = apply_tonemapping(frag_color.rgb);
 #endif
 	frag_color.rgb = linear_to_srgb(frag_color.rgb);
+#endif // !(defined(ADDITIVE_LINEAR_SUM) && defined(USE_ADDITIVE_LIGHTING))
 
 #else // !BASE_PASS
 	frag_color = vec4(0.0, 0.0, 0.0, alpha);
@@ -3302,6 +3306,16 @@ void main() {
 	additive_light_color *= (1.0 - fog.a);
 #endif // !FOG_DISABLED
 
+#if defined(BASE_PASS) && defined(ADDITIVE_LINEAR_SUM)
+	// Add to the base light while both are still linear, then tonemap and encode once.
+	// Adding the encoded values (below) makes the result too bright.
+	frag_color.rgb += additive_light_color;
+	frag_color.rgb *= exposure;
+#ifdef APPLY_TONEMAPPING
+	frag_color.rgb = apply_tonemapping(frag_color.rgb);
+#endif
+	frag_color.rgb = linear_to_srgb(frag_color.rgb);
+#else
 	// Tonemap before writing as we are writing to an sRGB framebuffer
 	additive_light_color *= exposure;
 #ifdef APPLY_TONEMAPPING
@@ -3310,6 +3324,7 @@ void main() {
 	additive_light_color = linear_to_srgb(additive_light_color);
 
 	frag_color.rgb += additive_light_color;
+#endif // defined(BASE_PASS) && defined(ADDITIVE_LINEAR_SUM)
 #endif // USE_ADDITIVE_LIGHTING
 
 #ifndef BLEND_MUL

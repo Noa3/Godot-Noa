@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXConformToSphere" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Conform to Sphere: a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Pulls particles toward the surface of a sphere and makes them stick to it. The formula is an own approximation of the idea, not the one of Unity. While position and velocity are not connected, those of the particle are used.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

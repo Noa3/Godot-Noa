@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetReplicator" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Sends the state of many objects from the server to the clients in few bytes.
+	</brief_description>
+	<description>
+		Replaces a [MultiplayerSynchronizer] for objects that change often and exist in large numbers (players, enemies, projectiles). Every client gets only what it needs:
+		- Objects close to it ([member interest_radius] around the view point you set with [method set_peer_view_position] or [method set_peer_view_entity]).
+		- Only what changed since the last state the client confirmed. An object that stands still costs nothing (it is repeated once per second).
+		- Packed to the exactness the [member schema] asks for ([NetStateSchema]).
+		- Within a budget ([member bandwidth_limit]); objects that waited longest go first.
+		Setup: add one [NetReplicator] with the same name and path on the server and on every client, together with a [NetClock]. Set [member schema] and [member properties] (one property name per schema field, in the same order) identically on both sides. Call [method register_entity] for each object, on the server and on the clients; the nodes must have the same path. With a [NetInterpolator] as a child of an object, the received states are shown smoothly (its properties are set for you).
+		The server decides: clients only confirm what they received, they never send state. If a packet is lost, the next one repairs it, so the transfer is unreliable (fast) but self-healing. Damaged or made-up packets are dropped.
+		If the object nodes do not exist on the client yet when states arrive, the states are kept as a base for later and used as soon as the node is registered.
+		[b]Very large worlds.[/b] Add the position as a world position field ([method NetStateSchema.add_world_position]) and name a [Node3D] property that holds a [Vector3], for example [code]global_position[/code]: each object is then sent with its exact position (what a [NetPredictor] on it keeps, or else its position seen from the zero point of this computer), and the client shows it where its own zero point sees it ([code]FloatingOrigin[/code]). Distances for [member interest_radius] are measured exactly; a [Vector3] given to [method set_peer_view_position] counts as a position in the coordinates of this computer.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_entity_id" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Returns the id the node was registered with, or [code]-1[/code].
+			</description>
+		</method>
+		<method name="get_statistics" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the counters [code]bytes_sent[/code], [code]packets_sent[/code], [code]states_sent[/code], [code]states_skipped[/code] (unchanged objects not sent), [code]bytes_received[/code], [code]states_received[/code] and [code]states_failed[/code] (states the client could not read for lack of a base; the server then sends them in full).
+			</description>
+		</method>
+		<method name="register_entity">
+			<return type="int" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="id" type="int" default="-1" />
+			<param index="2" name="always_relevant" type="bool" default="false" />
+			<description>
+				Adds [param node] to the objects that are replicated and returns its id. Without [param id], the id is made from the node's path relative to this node, so both sides get the same number if the paths match. Pass your own [param id] (for example a player number) when you spawn objects under changing names. If [param always_relevant] is [code]true[/code], every client gets the object regardless of distance.
+			</description>
+		</method>
+		<method name="reset_statistics">
+			<return type="void" />
+			<description>
+				Sets the counters of [method get_statistics] to zero.
+			</description>
+		</method>
+		<method name="set_peer_view_entity">
+			<return type="void" />
+			<param index="0" name="peer" type="int" />
+			<param index="1" name="entity_id" type="int" />
+			<description>
+				Server only: the view point of [param peer] is the position of this object (usually the player's own character). It follows the object.
+			</description>
+		</method>
+		<method name="set_peer_view_position">
+			<return type="void" />
+			<param index="0" name="peer" type="int" />
+			<param index="1" name="position" type="Variant" />
+			<description>
+				Server only: sets the view point of [param peer] ([Vector3], [Vector2] or a [code]WorldPosition[/code], the same type as the object positions). Without a view point, the client gets all objects.
+			</description>
+		</method>
+		<method name="unregister_entity">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Stops replicating [param node].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bandwidth_limit" type="int" setter="set_bandwidth_limit" getter="get_bandwidth_limit" default="0">
+			The most bytes per second the server sends to one client, [code]0[/code] for no limit. If the limit is reached, the remaining objects wait for the next send.
+		</member>
+		<member name="interest_radius" type="float" setter="set_interest_radius" getter="get_interest_radius" default="0.0">
+			Clients get only objects within this distance of their view point. [code]0.0[/code] sends everything to everyone. Objects leave a little later than they enter, so those at the border do not flicker.
+		</member>
+		<member name="max_packet_bytes" type="int" setter="set_max_packet_bytes" getter="get_max_packet_bytes" default="1100">
+			The most bytes in one packet. Larger sends are split into several packets so that the network does not need to split them.
+		</member>
+		<member name="position_property" type="String" setter="set_position_property" getter="get_position_property" default="&quot;position&quot;">
+			The property of the objects that is used as their position for [member interest_radius].
+		</member>
+		<member name="properties" type="PackedStringArray" setter="set_properties" getter="get_properties" default="PackedStringArray()">
+			The properties of the objects that are replicated, one for each field of [member schema], in the same order, for example [code]position[/code] and [code]quaternion[/code].
+		</member>
+		<member name="schema" type="NetStateSchema" setter="set_schema" getter="get_schema">
+			How the properties are packed.
+		</member>
+		<member name="send_rate" type="int" setter="set_send_rate" getter="get_send_rate" default="20">
+			How often per second the server sends states. The real rate is a whole divisor of the [member NetClock.tick_rate].
+		</member>
+	</members>
+	<signals>
+		<signal name="entity_left">
+			<param index="0" name="entity_id" type="int" />
+			<description>
+				Client: the object moved out of range of this client. Hide it or free it.
+			</description>
+		</signal>
+		<signal name="entity_updated">
+			<param index="0" name="entity_id" type="int" />
+			<param index="1" name="values" type="Array" />
+			<description>
+				Client: a new state of an object arrived.
+			</description>
+		</signal>
+	</signals>
+</class>

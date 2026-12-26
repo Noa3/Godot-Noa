@@ -1,0 +1,19 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+
+config_version=5
+
+[application]
+
+config/name="Netcode Arena"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=1000
+window/size/viewport_height=600
+
+[physics]
+
+common/physics_ticks_per_second=60

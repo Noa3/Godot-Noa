@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputGlyphs" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Names and symbol ids of controls for prompts.
+	</brief_description>
+	<description>
+		Turns control paths into text such as [code]A[/code], [code]Cross[/code] or [code]Space[/code], depending on the style of the device in use, and into ids for pictures. All methods are static.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_style_for_device" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="device" type="int" />
+			<description>
+				Returns [code]keyboard[/code], [code]xbox[/code], [code]playstation[/code], [code]nintendo[/code] or [code]generic[/code] for the gamepad with that device id, judged by its name. Device [code]-1[/code] gives [code]keyboard[/code].
+			</description>
+		</method>
+		<method name="get_display_name" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="style" type="String" default="&quot;xbox&quot;" />
+			<description>
+				Returns a short name for the control in the style, for example [code]"Cross"[/code] for [code]&lt;Gamepad&gt;/buttonSouth[/code] in the [code]playstation[/code] style.
+			</description>
+		</method>
+		<method name="get_glyph_id" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="style" type="String" default="&quot;xbox&quot;" />
+			<description>
+				Returns an id for a picture of the control, such as [code]playstation/button_south[/code] or [code]keyboard/space[/code]. See [InputGlyphSet].
+			</description>
+		</method>
+	</methods>
+</class>

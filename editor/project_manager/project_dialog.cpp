@@ -584,6 +584,11 @@ void ProjectDialog::ok_pressed() {
 
 		chosen_settings["application/config/name"] = project_name->get_text().strip_edges();
 
+		// New projects start with the cheap handling of silent sounds. Existing projects keep their setting, which is off
+		// (see docs/godot-noa/AUDIO_MESSUNG.md). A template can still override them.
+		chosen_settings["audio/voices/virtual_loops"] = true;
+		chosen_settings["audio/voices/inaudible_threshold_db"] = -70.0;
+
 		const String template_id = _get_selected_template_id();
 		const ProjectTemplateManager::Template *project_template = template_id.is_empty() ? nullptr : template_manager->find_template(template_id);
 		if (project_template) {

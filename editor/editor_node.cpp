@@ -394,7 +394,6 @@ void EditorNode::_version_control_menu_option(int p_idx) {
 	}
 }
 
-
 void EditorNode::_update_title() {
 	const String appname = GLOBAL_GET("application/config/name");
 	String title = (appname.is_empty() ? TTR("Unnamed Project") : appname);

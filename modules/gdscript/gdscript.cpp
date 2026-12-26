@@ -47,6 +47,7 @@
 #ifdef TOOLS_ENABLED
 #include "gdscript_function_serializer.h"
 
+#include "core/os/os.h"
 #include "editor/gdscript_docgen.h"
 #endif
 

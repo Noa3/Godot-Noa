@@ -289,6 +289,20 @@ static bool disable_render_loop = false;
 static bool no_splash_animation = false; // Godot-Noa: --no-splash-animation (editor and project manager).
 static int fixed_fps = -1;
 static MovieWriter *movie_writer = nullptr;
+
+// --still: render a few frames, keep the last one as a single PNG and report errors through the exit code.
+static String still_path;
+static uint64_t still_error_count = 0;
+
+class StillErrorLogger : public Logger {
+public:
+	virtual void logv(const char *p_format, va_list p_list, bool p_err) override {}
+	virtual void log_error(const char *p_function, const char *p_file, int p_line, const char *p_code, const char *p_rationale, bool p_editor_notify = false, ErrorType p_type = ERR_ERROR, const Vector<Ref<ScriptBacktrace>> &p_script_backtraces = {}) override {
+		if (p_type != ERR_WARNING) {
+			still_error_count++;
+		}
+	}
+};
 static bool disable_vsync = false;
 static bool print_fps = false;
 #ifdef TOOLS_ENABLED
@@ -591,6 +605,8 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("", "--fixed-fps is forced when enabled, but it can be used to change movie FPS.\n");
 	print_help_option("", "--disable-vsync can speed up movie writing but makes interaction more difficult.\n");
 	print_help_option("", "--quit-after can be used to specify the number of frames to write.\n");
+	print_help_option("--still <file.png>", "Render a few frames, keep only the last one as <file.png> and exit with a non-zero code if any error was printed.\n");
+	print_help_option("", "Without --quit-after, 4 frames are rendered. Combine with --script, --resolution or a project's main script.\n");
 
 	print_help_title("Display options");
 	print_help_option("-f, --fullscreen", "Request fullscreen mode.\n");
@@ -2016,6 +2032,24 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				OS::get_singleton()->print("Missing fixed-fps argument, aborting.\n");
 				goto error;
 			}
+		} else if (arg == "--still") {
+			if (N) {
+				still_path = N->get();
+				N = N->next();
+				// The Movie Maker writes <base>00000000.png, ...; the last frame is renamed to the requested path on exit.
+				Engine::get_singleton()->set_write_movie_path(still_path.get_basename() + "_still_frame.png");
+				if (fixed_fps == -1) {
+					fixed_fps = 30;
+				}
+				if (quit_after == 0) {
+					quit_after = 4;
+				}
+				OS::get_singleton()->_writing_movie = true;
+				OS::get_singleton()->add_logger(memnew(StillErrorLogger));
+			} else {
+				OS::get_singleton()->print("Missing still argument, aborting.\n");
+				goto error;
+			}
 		} else if (arg == "--write-movie") {
 			if (N) {
 				Engine::get_singleton()->set_write_movie_path(N->get());
@@ -2426,7 +2460,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
 	}
 
-	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
+	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "" && String(GLOBAL_GET("application/run/main_script")) == "") {
 #ifdef TOOLS_ENABLED
 		if (!editor && !project_manager) {
 #endif
@@ -4578,6 +4612,10 @@ int Main::start() {
 		} else {
 			game_path = main_scene;
 		}
+		if (game_path.is_empty() && !editor && !project_manager) {
+			// No main scene: run the main script as the main loop, like --script does.
+			script = GLOBAL_GET("application/run/main_script");
+		}
 	}
 
 #ifdef TOOLS_ENABLED
@@ -5551,6 +5589,38 @@ void Main::cleanup(bool p_force) {
 	if (movie_writer) {
 		movie_writer->end();
 		movie_writer = nullptr;
+	}
+
+	if (!still_path.is_empty()) {
+		// Keep only the last written frame, under the requested name.
+		const String frame_base = still_path.get_basename() + "_still_frame";
+		String last_frame;
+		Ref<DirAccess> da = DirAccess::create_for_path(still_path);
+		for (int i = 0; i < 100000000; i++) {
+			const String frame = vformat("%s%08d.png", frame_base, i);
+			if (!FileAccess::exists(frame)) {
+				break;
+			}
+			if (!last_frame.is_empty()) {
+				da->remove(last_frame);
+			}
+			last_frame = frame;
+		}
+		if (last_frame.is_empty()) {
+			ERR_PRINT("--still: no frame was written to " + still_path);
+			still_error_count++;
+		} else {
+			da->remove(still_path);
+			if (da->rename(last_frame, still_path) != OK) {
+				ERR_PRINT("--still: could not write " + still_path);
+				still_error_count++;
+			}
+		}
+		da->remove(frame_base + ".wav");
+		if (still_error_count > 0) {
+			OS::get_singleton()->print("--still: %d error(s) were printed while rendering, exit code 1.\n", (int)still_error_count);
+			OS::get_singleton()->set_exit_code(EXIT_FAILURE);
+		}
 	}
 
 	GDExtensionManager::get_singleton()->shutdown();

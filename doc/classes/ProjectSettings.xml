@@ -436,6 +436,10 @@
 		<member name="application/run/main_scene" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to the main scene file that will be loaded when the project runs.
 		</member>
+		<member name="application/run/main_script" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to a script that runs as the main loop when no [member application/run/main_scene] is set. The script must extend [SceneTree] or [MainLoop], exactly like a script passed with the [code]--script[/code] command line argument. This allows a project to consist of a single script file, without a scene.
+			If a main scene is set, it is used and this setting is ignored.
+		</member>
 		<member name="application/run/max_fps" type="int" setter="" getter="" default="0">
 			Maximum number of frames per second allowed. A value of [code]0[/code] means "no limit". The actual number of frames per second may still be below this value if the CPU or GPU cannot keep up with the project logic and rendering.
 			Limiting the FPS can be useful to reduce system power consumption, which reduces heat and noise emissions (and improves battery life on mobile devices).

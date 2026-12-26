@@ -18,7 +18,7 @@ Optional:
 
 - Bestehende Projekte ändern sich nicht: nichts ist aktiv, bis das Material einem `Sky` zugewiesen wird.
 - Läuft in Forward+, Mobile und Compatibility. Der Compatibility-Renderer behandelt die Farbe eines Himmels-Shaders als sRGB, das Material codiert sie dort entsprechend. Alle drei Renderer zeigen dasselbe Bild (Bildvergleich Mittag und Abend unten im Test).
-- Kosten: eine Schleife mit `view_samples` Schritten (Standard 24) je Himmelspixel, dazu zwei kleine Tabellen (128×32 und 32×32), die auf der CPU berechnet werden. Die Tabellen werden nur neu gerechnet, wenn sich Planet- oder Mediumwerte ändern, nicht beim Drehen der Sonne.
+- Kosten: eine Schleife mit `view_samples` Schritten (Standard 24) je Himmelspixel, dazu zwei kleine Tabellen (128×32 und 32×32), die auf der CPU berechnet werden. Die Tabellen werden nur neu gerechnet, wenn sich Planet- oder Mediumwerte ändern, nicht beim Drehen der Sonne. Gemessen auf Noas PC (RTX 3080) im Vergleich zum ProceduralSky: +0,35 ms bei stillstehender Sonne, +0,7 ms bei bewegter Sonne.
 - Pfad-Tracer: liest die Himmels-Radianz und nutzt damit automatisch denselben Himmel. Sonnenscheibe und Richtungslicht dürfen nicht doppelt zählen; für die Sonnenscheibe gilt die Einstellung `DirectionalLight3D.sky_mode` wie bei anderen Himmeln.
 
 ## Modul entfernen

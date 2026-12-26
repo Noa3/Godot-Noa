@@ -638,6 +638,13 @@ String ResourceFormatLoaderDragonBones::get_resource_type(const String &p_path) 
 	return DragonBonesResource::is_skeleton_file(p_path) ? "DragonBonesResource" : "";
 }
 
+void ResourceFormatLoaderDragonBones::get_classes_used(const String &p_path, HashSet<StringName> *r_classes) {
+	if (DragonBonesResource::is_skeleton_file(p_path)) {
+		r_classes->insert("DragonBonesResource");
+		r_classes->insert("DragonBonesArmature");
+	}
+}
+
 void ResourceFormatLoaderDragonBones::get_dependencies(const String &p_path, List<String> *p_dependencies, bool p_add_types) {
 	const String atlas = _sibling_atlas(p_path);
 	if (atlas.is_empty()) {

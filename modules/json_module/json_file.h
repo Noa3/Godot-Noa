@@ -72,6 +72,8 @@ public:
 	virtual void get_recognized_extensions(List<String> *p_extensions) const override;
 	virtual bool handles_type(const String &p_type) const override;
 	virtual String get_resource_type(const String &p_path) const override;
+	// Lets the build profile scan see that a project with .jsonc/.jsonl files needs this module.
+	virtual void get_classes_used(const String &p_path, HashSet<StringName> *r_classes) override;
 };
 
 class ResourceFormatSaverJSONExtended : public ResourceFormatSaver {

@@ -366,6 +366,13 @@ String ResourceFormatLoaderJSONExtended::get_resource_type(const String &p_path)
 	return "";
 }
 
+void ResourceFormatLoaderJSONExtended::get_classes_used(const String &p_path, HashSet<StringName> *r_classes) {
+	const String ext = p_path.get_extension().to_lower();
+	if (ext == "jsonc" || ext == "jsonl") {
+		r_classes->insert("JSONFile");
+	}
+}
+
 Error ResourceFormatSaverJSONExtended::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
 	Ref<JSON> json = p_resource;
 	ERR_FAIL_COND_V(json.is_null(), ERR_INVALID_PARAMETER);

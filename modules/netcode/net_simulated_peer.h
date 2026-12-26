@@ -96,6 +96,8 @@ public:
 	bool is_enabled() const { return enabled; }
 	void set_random_seed(int64_t p_seed);
 	Dictionary get_statistics() const;
+	// Wraps the peer if the project settings netcode/simulation/* ask for a bad connection (debug builds only).
+	static Ref<MultiplayerPeer> wrap_with_project_settings(const Ref<MultiplayerPeer> &p_peer);
 
 	// PacketPeer
 	virtual Error get_packet(const uint8_t **r_buffer, int &r_buffer_size) override;

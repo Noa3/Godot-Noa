@@ -64,6 +64,7 @@ void NetPredictor::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_correction_smoothing"), &NetPredictor::get_correction_smoothing);
 	ClassDB::bind_method(D_METHOD("set_snap_distance", "distance"), &NetPredictor::set_snap_distance);
 	ClassDB::bind_method(D_METHOD("get_snap_distance"), &NetPredictor::get_snap_distance);
+	ClassDB::bind_method(D_METHOD("get_simulating_tick"), &NetPredictor::get_simulating_tick);
 	ClassDB::bind_method(D_METHOD("set_tolerance", "tolerance"), &NetPredictor::set_tolerance);
 	ClassDB::bind_method(D_METHOD("get_tolerance"), &NetPredictor::get_tolerance);
 	ClassDB::bind_method(D_METHOD("set_position_property", "property"), &NetPredictor::set_position_property);
@@ -297,13 +298,17 @@ void NetPredictor::_client_tick(int64_t p_tick, double p_delta) {
 	if (!target) {
 		return;
 	}
+	simulating_tick = p_tick;
 	Array input = _gather_input(target);
+	simulating_tick = -1;
 	if (input.is_empty() || !schemas_ready) {
 		return;
 	}
 	// Simulate with the input as the server will see it (after it went through the compact format), or the guess drifts.
 	input = input_schema->quantize(input);
+	simulating_tick = p_tick;
 	_simulate(target, input, p_delta);
+	simulating_tick = -1;
 	Frame f;
 	f.tick = p_tick;
 	f.input = input;
@@ -326,7 +331,9 @@ void NetPredictor::_server_tick(int64_t p_tick, double p_delta) {
 	Array input;
 	if (local_owner) {
 		// The host (or a single player game) plays on the server itself: no network between input and simulation.
+		simulating_tick = p_tick;
 		input = _gather_input(target);
+		simulating_tick = -1;
 		if (input.is_empty() || !schemas_ready) {
 			return;
 		}
@@ -366,7 +373,9 @@ void NetPredictor::_server_tick(int64_t p_tick, double p_delta) {
 			input_buffer.erase(k);
 		}
 	}
+	simulating_tick = p_tick;
 	_simulate(target, input, p_delta);
+	simulating_tick = -1;
 	last_processed_tick = p_tick;
 	if (!local_owner && (p_tick % state_send_interval) == 0) {
 		int64_t newest = p_tick;
@@ -517,7 +526,9 @@ void NetPredictor::_net_state(int64_t p_tick, const PackedByteArray &p_bytes, in
 	_apply_state(target, server_state);
 	const double dt = clock->get_tick_duration();
 	for (Frame &f : rest) {
+		simulating_tick = f.tick;
 		_simulate(target, f.input, dt);
+		simulating_tick = -1;
 		f.state_after = _capture_state(target);
 		stat_replayed_ticks++;
 	}

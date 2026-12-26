@@ -1697,6 +1697,33 @@ Node *SceneTree::get_current_scene() const {
 	return current_scene;
 }
 
+#ifdef THREADS_ENABLED
+void SceneTree::_trim_thread_func(void *p_self) {
+	SceneTree *tree = static_cast<SceneTree *>(p_self);
+	OS::get_singleton()->trim_memory();
+	tree->trim_thread_done.set();
+}
+#endif
+
+void SceneTree::_trim_memory_in_background() {
+#ifdef THREADS_ENABLED
+	// Giving memory back can take a few milliseconds on a big heap, so it runs on its own thread at low priority.
+	// If the last run is still going (quick successive scene changes), this change does not start another one.
+	if (trim_thread.is_started()) {
+		if (!trim_thread_done.is_set()) {
+			return;
+		}
+		trim_thread.wait_to_finish();
+	}
+	trim_thread_done.clear();
+	Thread::Settings settings;
+	settings.priority = Thread::PRIORITY_LOW;
+	trim_thread.start(_trim_thread_func, this, settings);
+#else
+	OS::get_singleton()->trim_memory();
+#endif
+}
+
 void SceneTree::_flush_scene_change() {
 	if (prev_scene_id.is_valid()) {
 		// Might have already been freed externally.
@@ -1705,7 +1732,7 @@ void SceneTree::_flush_scene_change() {
 		prev_scene_id = ObjectID();
 		if (trim_after_scene_change) {
 			// Godot-Noa: the old scene is gone; give its freed memory back to the system.
-			OS::get_singleton()->trim_memory();
+			_trim_memory_in_background();
 		}
 	}
 
@@ -2273,6 +2300,11 @@ SceneTree::SceneTree() {
 }
 
 SceneTree::~SceneTree() {
+#ifdef THREADS_ENABLED
+	if (trim_thread.is_started()) {
+		trim_thread.wait_to_finish();
+	}
+#endif
 	if (prev_scene_id.is_valid()) {
 		Node *prev_scene = ObjectDB::get_instance<Node>(prev_scene_id);
 		memdelete(prev_scene);

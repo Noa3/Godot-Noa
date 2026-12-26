@@ -32,7 +32,9 @@
 #include "tile_set.compat.inc"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/io/marshalls.h"
+#include "core/io/resource_loader.h"
 #include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -4667,6 +4669,9 @@ void TileSetAtlasSource::reset_state() {
 }
 
 void TileSetAtlasSource::set_texture(Ref<Texture2D> p_texture) {
+	texture_unloaded = false;
+	texture_unload_tried = false;
+	unloaded_texture_path = String();
 	if (texture.is_valid()) {
 		texture->disconnect_changed(callable_mp(this, &TileSetAtlasSource::_queue_update_padded_texture));
 	}
@@ -4682,7 +4687,52 @@ void TileSetAtlasSource::set_texture(Ref<Texture2D> p_texture) {
 }
 
 Ref<Texture2D> TileSetAtlasSource::get_texture() const {
+	if (texture_unloaded) {
+		const_cast<TileSetAtlasSource *>(this)->_reload_source_texture();
+	}
 	return texture;
+}
+
+Size2i TileSetAtlasSource::_get_source_texture_size() const {
+	if (texture_unloaded) {
+		return unloaded_texture_size;
+	}
+	return texture.is_valid() ? Size2i(texture->get_size()) : Size2i();
+}
+
+void TileSetAtlasSource::_reload_source_texture() {
+	texture_unloaded = false;
+	Ref<Texture2D> reloaded = ResourceLoader::load(unloaded_texture_path, "Texture2D");
+	if (reloaded.is_null()) {
+		ERR_PRINT(vformat("Could not load the tile atlas texture '%s' again.", unloaded_texture_path));
+		return;
+	}
+	texture = reloaded;
+	texture->connect_changed(callable_mp(this, &TileSetAtlasSource::_queue_update_padded_texture));
+}
+
+void TileSetAtlasSource::_try_unload_source_texture() {
+	// Only once, and only in a running game: the editor needs the texture, and a texture that something else holds is in memory anyway.
+	if (texture_unload_tried || Engine::get_singleton()->is_editor_hint() || !bool(GLOBAL_GET("godot_noa/memory/free_tileset_source_texture"))) {
+		return;
+	}
+	texture_unload_tried = true;
+	if (texture.is_null() || padded_texture.is_null() || texture_unloaded) {
+		return;
+	}
+	const String path = texture->get_path();
+	// Only a plain texture from its own file can be loaded again; built-in textures and CanvasTexture stay.
+	if (path.is_empty() || texture->is_built_in() || Ref<CanvasTexture>(texture).is_valid() || !ResourceLoader::exists(path, "Texture2D")) {
+		return;
+	}
+	if (texture->get_reference_count() != 1) {
+		return;
+	}
+	unloaded_texture_path = path;
+	unloaded_texture_size = texture->get_size();
+	texture->disconnect_changed(callable_mp(this, &TileSetAtlasSource::_queue_update_padded_texture));
+	texture = Ref<Texture2D>();
+	texture_unloaded = true;
 }
 
 void TileSetAtlasSource::set_margins(Vector2i p_margins) {
@@ -4738,6 +4788,9 @@ void TileSetAtlasSource::set_use_texture_padding(bool p_use_padding) {
 		return;
 	}
 	use_texture_padding = p_use_padding;
+	if (!use_texture_padding && texture_unloaded) {
+		_reload_source_texture();
+	}
 	_queue_update_padded_texture();
 	emit_changed();
 }
@@ -4747,14 +4800,14 @@ bool TileSetAtlasSource::get_use_texture_padding() const {
 }
 
 Vector2i TileSetAtlasSource::get_atlas_grid_size() const {
-	Ref<Texture2D> txt = get_texture();
-	if (txt.is_null()) {
+	const Size2i texture_size = _get_source_texture_size();
+	if (texture_size == Size2i()) {
 		return Vector2i();
 	}
 
 	ERR_FAIL_COND_V(texture_region_size.x <= 0 || texture_region_size.y <= 0, Vector2i());
 
-	Size2i valid_area = txt->get_size() - margins;
+	Size2i valid_area = texture_size - margins;
 
 	// Compute the number of valid tiles in the tiles atlas
 	Size2i grid_size;
@@ -5344,7 +5397,7 @@ Ref<Texture2D> TileSetAtlasSource::get_runtime_texture() const {
 	if (use_texture_padding) {
 		return padded_texture;
 	} else {
-		return texture;
+		return get_texture();
 	}
 }
 
@@ -5701,6 +5754,12 @@ void TileSetAtlasSource::_update_padded_texture() {
 
 	padded_texture = Ref<CanvasTexture>();
 
+	if (texture_unloaded) {
+		// The padded copy is built from the source atlas again; it may be dropped once more afterwards.
+		_reload_source_texture();
+		texture_unload_tried = false;
+	}
+
 	if (texture.is_null()) {
 		return;
 	}
@@ -5744,6 +5803,7 @@ void TileSetAtlasSource::_update_padded_texture() {
 		padded_texture->set_diffuse_texture(image_texture);
 	}
 	padded_texture->connect_changed(callable_mp(this, &TileSetAtlasSource::_queue_update_padded_texture));
+	_try_unload_source_texture();
 	emit_changed();
 }
 

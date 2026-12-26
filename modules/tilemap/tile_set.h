@@ -662,6 +662,15 @@ private:
 	bool initializing = true;
 
 	Ref<Texture2D> texture;
+	// Godot-Noa: at run time the atlas texture is dropped after the padded copy was made (it is never drawn) and loaded again
+	// from its file if a script or the editor asks for it with get_texture().
+	String unloaded_texture_path;
+	Size2i unloaded_texture_size;
+	bool texture_unloaded = false;
+	bool texture_unload_tried = false;
+	void _try_unload_source_texture();
+	void _reload_source_texture();
+	Size2i _get_source_texture_size() const;
 	Vector2i margins;
 	Vector2i separation;
 	Size2i texture_region_size = Size2i(16, 16);

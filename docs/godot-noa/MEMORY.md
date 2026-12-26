@@ -20,8 +20,10 @@ After a level is freed, the C allocator keeps the pages inside the process. The 
 The same happens with only the main thread (459 MB stays, 159 MB after the trim, 8 ms for 100,000 nodes).
 
 - `OS.trim_memory()` is new. It returns `true` if the platform supports it: Linux with glibc (`malloc_trim`), macOS (`malloc_zone_pressure_relief`), Android (`mallopt(M_PURGE_ALL)` or `M_PURGE`), Windows (`HeapCompact`). Only Linux was measured. Other platforms: **untested**.
-- Project setting `godot_noa/memory/trim_after_scene_change` (on by default) calls it right after the old scene was freed by `change_scene_*`. The cost is a few milliseconds, once per scene change.
-- Measuring tool: `tools/godot-noa/bench/memory` (`main.gd`, arguments `nodes= threads= trim= change=`; the project setting in its `project.godot` is off, so run it with both values).
+- Project setting `godot_noa/memory/trim_after_scene_change` (on by default). After the old scene was freed by `change_scene_*`, a low-priority thread calls `OS.trim_memory()`. The scene change itself never waits for it; if the last trim is still running (quick successive changes), the next change does not start another one. Without threads (Web) it runs in place.
+- No visible hitch: the longest frame around the change is 148 ms with the setting off and 150 ms on (that is the cost of freeing 200,000 nodes, not of the trim). A trim on the main thread would have added about 20 ms.
+- The next level does not load slower: building the same 200,000 nodes again took 2052 / 2087 ms with the setting off and 2090 / 2050 ms on (two runs each). The next level also **reuses the memory**: after two levels the process holds 769 MB with the setting on and 1349 MB with it off, because without a trim the freed pages of the first level (built on worker threads) are not used by the second.
+- Measuring tool: `tools/godot-noa/bench/memory` (`main.gd`, arguments `nodes= threads= trim= change= second=`; the project setting in its `project.godot` is off, so run it with both values).
 
 ### Compress imported animations, but only if a check passes
 
@@ -35,15 +37,19 @@ Imported bone animations store every key as 32-bit floats. Godot can pack them i
 - Only imported scenes (glTF, FBX, Blender). Animations you made yourself stay as they are.
 - Not measured: real motion capture data (more noise, so less gain), the playback cost of decoding.
 
-## 2. Found, not yet built
+## 2. Found (tile atlas built, the rest not yet)
 
-### Tile atlases take their size twice (largest finding)
+### Tile atlases took their size twice (fixed, setting: `godot_noa/memory/free_tileset_source_texture`)
 
-`TileSetAtlasSource` builds a padded copy of the atlas at runtime (`use_texture_padding`, on by default) and keeps the original loaded too. The original is never drawn when padding is on.
-Measured (2048x2048 RGBA8 atlas, 16 px tiles, Forward+ and Mobile, lavapipe): the atlas costs 19.7 MB, with the tile set **38.1 MB** (+18.4 MB, almost twice). With padding off: 17.9 MB.
-With a VRAM-compressed atlas it is worse: the padded copy is decoded to RGBA8, so it can be 4 to 8 times the size of the original. The copy is also made by reading the texture back from the GPU while loading.
-Not changed because a safe fix is a design question (see the list below).
-Tool: `tools/godot-noa/bench/memory/tilemap`.
+`TileSetAtlasSource` builds a padded copy of the atlas at runtime (`use_texture_padding`, on by default) and kept the original loaded too, although the original is never drawn when padding is on.
+Measured (2048x2048 RGBA8 atlas, 16 px tiles, Forward+ and Mobile, lavapipe): atlas plus tile set took **38.7 MB**; now **22.7 MB** (-41 %). With a VRAM-compressed atlas the padded copy is decoded to RGBA8, so it can still be 4 to 8 times the original; that part is not solved.
+
+How it stays identical:
+- Only in a running game (never in the editor), once the padded copy exists, and only for a plain texture that comes from its own file, is not held by anything else (reference count 1), and is not a `CanvasTexture`. A sprite that shares the atlas keeps it in memory, so nothing is dropped then.
+- The tile set remembers the file and the size. `get_texture()` (also used by the `texture` property) loads the file again on demand and returns a texture with the same path and the same pixels. A script that asks for it pays the memory again, as before.
+- Checked: screenshots of Forward+ and Mobile are byte-identical with the setting on and off, a texture read back by a script has the same path and pixels, and a shared atlas is not dropped. Setting `godot_noa/memory/free_tileset_source_texture` (on) turns it off.
+- Not checked: Compatibility (no OpenGL driver in the test build), a VRAM-compressed atlas, animated tiles, scripts that keep calling `get_texture()` every frame (each call after a drop loads the file once and keeps it).
+- Tool: `tools/godot-noa/bench/memory/tilemap/run.sh <editor binary> [forward_plus|mobile]` (needs Vulkan).
 
 ### Memory held per resource type
 
@@ -72,9 +78,9 @@ Basalt ([jesdga95/basalt](https://github.com/jesdga95/basalt), MIT, C++/Python) 
 
 ## 4. Ranking (next steps)
 
-1. Tile atlas duplicate (section 2): biggest identical-result saving for 2D games.
+1. Tile atlas duplicate: done (section 2); the VRAM-compressed atlas case and animated tiles remain.
 2. Extend the texture budget to BBMesh cluster data and audio, with eviction by last use.
 3. Prefetch by camera movement.
-4. Unused mesh streams (colours, second UV, tangents) left out of the export copy: option, off; first a Project Checker report. Not identical in the picture if a material is changed at run time.
+4. Unused mesh streams (colours, second UV, tangents) left out of the export copy: option, off; first a Project Checker report. Low priority: in two real demos meshes are 1 to 9 % of the export and textures 86 to 98 %. Not identical in the picture if a material is changed at run time.
 5. mmap views for fonts and audio (only after a phone measurement).
 6. Compact `Node` (sizeof 680 bytes): small gain, high risk, only with a measurement that shows it matters.

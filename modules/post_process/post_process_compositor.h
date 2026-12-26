@@ -80,6 +80,32 @@ class PostProcessCompositorEffect : public CompositorEffect {
 		float edge_preserve = 0.0f;
 	};
 
+	struct GodRays {
+		bool enabled = false;
+		float strength = 0.0f;
+		Color tint;
+		float spread_cos = 0.0f; // Cosine of the angle where the light from the sun fades out.
+		float reach = 0.8f;
+		float fade_distance = 0.0f;
+		int samples = 48;
+		bool sun_valid = false;
+		Vector3 sun_direction; // Towards the sun, in world space.
+		Color sun_color;
+	};
+
+	// Matches the push constant of post_process_god_rays.glsl.
+	struct GodRaysParams {
+		int32_t size[2] = { 0, 0 };
+		int32_t full_size[2] = { 0, 0 };
+		float ray[4] = { 0, 0, 0, 0 };
+		float sun_view[4] = { 0, 0, 0, 0 };
+		float sun_uv[4] = { 0, 0, 0, 0 };
+		float shape[4] = { 0, 0, 0, 0 };
+		float tint[4] = { 0, 0, 0, 0 };
+		float depth[4] = { 0, 0, 0, 0 };
+		float scale[4] = { 1, 1, 0, 0 };
+	};
+
 public:
 	// One user-made post_process shader, run after the built-in effects in the order given.
 	struct CustomPass {
@@ -103,6 +129,7 @@ private:
 	Mutex mutex; // The profile is set on the main thread and read on the render thread.
 	Params params;
 	LocalExposure local_exposure;
+	GodRays god_rays;
 	Vector<CustomPass> custom_passes;
 	LocalVector<RID> pass_buffers; // Render thread. One uniform buffer per pass and view.
 
@@ -110,6 +137,7 @@ private:
 	bool warned_unsupported = false;
 
 	void _run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure, float p_luminance_multiplier);
+	bool _run_god_rays(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_shafts, RID p_depth, const Size2i &p_size, const GodRays &p_rays, const RenderSceneData *p_scene_data, uint32_t p_view, float p_luminance_multiplier);
 	void _render(int p_effect_callback_type, const RenderData *p_render_data);
 
 protected:
@@ -119,6 +147,8 @@ protected:
 public:
 	// Takes over the values of a blended profile. Returns true if any effect is visible.
 	bool set_profile(const Ref<PostProcessProfile> &p_profile);
+	// The sun the light shafts come from (towards the sun in world space, and its colour). Not valid: no shafts.
+	void set_sun(bool p_valid, const Vector3 &p_direction, const Color &p_color);
 	// The user-made shaders, in the order they are applied. Returns true if there is anything to run.
 	bool set_custom_passes(const Vector<CustomPass> &p_passes);
 	~PostProcessCompositorEffect();

@@ -60,6 +60,10 @@ Modul. Was den Renderer-Ablauf ändert (zum Beispiel ein neues Gebuffer), gehör
 
 Die visuelle Programmiersprache ist ein eigener Thread.
 
+## God Rays (`PostProcessGodRays`)
+
+Lichtstrahlen von der Sonne als Bildeffekt, siehe [GOD_RAYS.md](GOD_RAYS.md).
+
 ## Lokale Belichtung (`PostProcessLocalExposure`)
 
 Für Bilder mit sehr großem Helligkeitsumfang (dunkler Raum neben sonniger Straße): helle Bereiche werden

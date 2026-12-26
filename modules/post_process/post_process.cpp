@@ -30,6 +30,7 @@
 
 #include "post_process.h"
 
+#include "post_process_overrides.h"
 #include "post_process_shader_effect.h"
 #include "post_process_shader_state.h"
 
@@ -37,7 +38,9 @@
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "core/templates/sort_array.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
+#include "scene/main/window.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -244,6 +247,72 @@ void PostProcess::_update() {
 	}
 }
 
+// The directional light that shines the most in the world of the camera.
+DirectionalLight3D *PostProcess::_find_sun(Camera3D *p_camera, CameraState &p_state) {
+	Ref<World3D> world = p_camera->get_world_3d();
+	auto usable = [&](DirectionalLight3D *p_light) {
+		return p_light && p_light->is_inside_tree() && p_light->is_visible_in_tree() && !p_light->is_negative() && p_light->get_world_3d() == world;
+	};
+
+	DirectionalLight3D *cached = ObjectDB::get_instance<DirectionalLight3D>(p_state.sun_id);
+	if (usable(cached)) {
+		return cached;
+	}
+	p_state.sun_id = ObjectID();
+
+	// Looking through the whole tree costs, so a search that found nothing is not repeated every frame.
+	const uint64_t frame = Engine::get_singleton()->get_frames_drawn();
+	if (frame - p_state.sun_scan_frame < 60 && p_state.sun_scan_frame != 0) {
+		return nullptr;
+	}
+	p_state.sun_scan_frame = frame;
+
+	SceneTree *tree = p_camera->get_tree();
+	if (!tree || !tree->get_root()) {
+		return nullptr;
+	}
+	DirectionalLight3D *best = nullptr;
+	float best_energy = -1.0f;
+	TypedArray<Node> found = tree->get_root()->find_children("*", "DirectionalLight3D", true, false);
+	for (int i = 0; i < found.size(); i++) {
+		DirectionalLight3D *light = Object::cast_to<DirectionalLight3D>(found[i]);
+		if (usable(light) && light->get_param(Light3D::PARAM_ENERGY) > best_energy) {
+			best = light;
+			best_energy = light->get_param(Light3D::PARAM_ENERGY);
+		}
+	}
+	if (best) {
+		p_state.sun_id = best->get_instance_id();
+	}
+	return best;
+}
+
+// Tells the effect where the sun is: the strongest directional light, or the direction set in the override.
+void PostProcess::_update_sun(Camera3D *p_camera, CameraState &p_state) {
+	Ref<PostProcessGodRays> rays = p_state.blended->get_override(SNAME("PostProcessGodRays"));
+	if (rays.is_null() || rays->get_intensity() <= 0.0001f || rays->get_strength() <= 0.0001f) {
+		p_state.effect->set_sun(false, Vector3(), Color());
+		return;
+	}
+
+	if (rays->get_use_directional_light()) {
+		DirectionalLight3D *sun = _find_sun(p_camera, p_state);
+		if (sun) {
+			// A light shines along its -Z axis; the sun is in the opposite direction.
+			const Vector3 direction = sun->get_global_transform().basis.get_column(2).normalized();
+			// A dimmed light (evening, night) dims the shafts with it.
+			const float energy = CLAMP(sun->get_param(Light3D::PARAM_ENERGY), 0.0f, 1.0f);
+			const Color color = sun->get_color();
+			p_state.effect->set_sun(true, direction, Color(color.r * energy, color.g * energy, color.b * energy));
+		} else {
+			p_state.effect->set_sun(false, Vector3(), Color());
+		}
+	} else {
+		const Vector3 direction = rays->get_sun_direction();
+		p_state.effect->set_sun(direction.length_squared() > 0.0001f, direction.normalized(), Color(1, 1, 1));
+	}
+}
+
 void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProcessVolume3D *> &p_volumes) {
 	CameraState &state = cameras[p_camera->get_instance_id()];
 	state.camera_id = p_camera->get_instance_id();
@@ -280,6 +349,7 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 			}
 		}
 	}
+	_update_sun(p_camera, state);
 	const bool visible = state.effect->set_profile(state.blended) | state.effect->set_custom_passes(custom_passes);
 	if (visible != state.enabled) {
 		state.enabled = visible;

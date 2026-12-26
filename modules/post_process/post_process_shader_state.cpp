@@ -56,11 +56,21 @@ PostProcessShaderState::PostProcessShaderState() {
 	for (int i = 0; i < EXPOSURE_MAX; i++) {
 		exposure_pipelines[i] = RD::get_singleton()->compute_pipeline_create(exposure_shader.version_get_shader(exposure_version, i));
 	}
+
+	Vector<String> god_rays_modes;
+	god_rays_modes.push_back("\n#define MODE_SHAFTS\n");
+	god_rays_modes.push_back("\n#define MODE_APPLY\n");
+	god_rays_shader.initialize(god_rays_modes);
+	god_rays_version = god_rays_shader.version_create();
+	for (int i = 0; i < GOD_RAYS_MAX; i++) {
+		god_rays_pipelines[i] = RD::get_singleton()->compute_pipeline_create(god_rays_shader.version_get_shader(god_rays_version, i));
+	}
 }
 
 PostProcessShaderState::~PostProcessShaderState() {
 	shader.version_free(version);
 	exposure_shader.version_free(exposure_version);
+	god_rays_shader.version_free(god_rays_version);
 }
 
 PostProcessShaderState *PostProcessShaderState::get_or_create() {

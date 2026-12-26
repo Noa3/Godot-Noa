@@ -128,3 +128,42 @@ public:
 
 	PostProcessLocalExposure();
 };
+
+// Light shafts ("god rays") from the sun. A screen-space effect: the pixels that see sky near the sun are smeared
+// toward the sun, and everything that stands in the way (trees, buildings, a window frame) casts a shaft. Works
+// on the image before tone mapping, so it needs no volumetric fog and costs the same on every light.
+class PostProcessGodRays : public PostProcessOverride {
+	GDCLASS(PostProcessGodRays, PostProcessOverride);
+
+	float strength = 0.4f;
+	Color tint = Color(1.0f, 0.95f, 0.85f);
+	float spread = 40.0f;
+	float reach = 0.8f;
+	float fade_distance = 20.0f;
+	int samples = 48;
+	bool use_directional_light = true;
+	Vector3 sun_direction = Vector3(0.3f, 0.6f, 0.7f);
+
+protected:
+	static void _bind_methods();
+
+public:
+	void set_strength(float p_strength);
+	float get_strength() const;
+	void set_tint(const Color &p_tint);
+	Color get_tint() const;
+	void set_spread(float p_spread);
+	float get_spread() const;
+	void set_reach(float p_reach);
+	float get_reach() const;
+	void set_fade_distance(float p_fade_distance);
+	float get_fade_distance() const;
+	void set_samples(int p_samples);
+	int get_samples() const;
+	void set_use_directional_light(bool p_use);
+	bool get_use_directional_light() const;
+	void set_sun_direction(const Vector3 &p_direction);
+	Vector3 get_sun_direction() const;
+
+	PostProcessGodRays();
+};

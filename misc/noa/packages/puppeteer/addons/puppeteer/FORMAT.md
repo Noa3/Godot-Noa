@@ -82,6 +82,11 @@ A motion drives sliders with curves and fades in and out over the sliders' own v
 slider ids so blinking, breathing, looking at the mouse and lip sync work without setup: `eye_open_left`, `eye_open_right`,
 `look_x`, `look_y`, `mouth_open`, `mouth_smile`, `breath`, `angle_x`, `angle_y`, `angle_z`.
 
+## Saving as `.iki`
+
+The Studio can save a copy as an `.iki` model (see `editor/iki_export.gd`). Iki cannot carry `hit_areas`, `draw_order` key shapes, blend
+modes, `curve` nodes (saved as lattices), nested lattices, or two-slider key shapes on a group; the Studio lists these when saving.
+
 ## Other kinds of figures (backends)
 
 `"backend": "puppeteer"` (default) is played by `PuppeteerRuntime`. Another system can play its own models through the same

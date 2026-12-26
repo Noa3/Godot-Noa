@@ -157,6 +157,10 @@ static func _through(m: Dictionary, deformer_id: String, p: Vector2, params: Dic
 			var off := _interp_offsets(ks, v, pts.size())
 			for i in pts.size():
 				moved[i] += off[i]
+		if d.has("warp2d"):
+			var off2 := _interp_2d(d["warp2d"], params, pts.size())
+			for i in pts.size():
+				moved[i] += off2[i]
 		var u := (p.x - float(pts[0])) / (float(pts[2 * cols]) - float(pts[0]))
 		var vv := (float(pts[1]) - p.y) / (float(pts[1]) - float(pts[2 * rows * (cols + 1) + 1]))
 		var fx := clampf(u, 0.0, 1.0) * cols
@@ -196,7 +200,36 @@ static func _interp_offsets(keyforms: Array, v: float, n: int) -> Array:
 	return out
 
 
-static func reference(m: Dictionary, params: Dictionary) -> Dictionary:
+## A two-slider shape at the slider values [param params]: bilinear between the four nearest keyforms, held outside the keys.
+static func _interp_2d(w: Dictionary, params: Dictionary, n: int) -> Array:
+	var vx: Array = w["valuesX"]
+	var vy: Array = w["valuesY"]
+	var x := float(params.get(w["parameter"], 0.0))
+	var y := float(params.get(w["parameterY"], 0.0))
+	var fx := _cell(vx, x)
+	var fy := _cell(vy, y)
+	var out := []
+	out.resize(n)
+	for k in n:
+		var a := lerpf(float(w["keyforms2d"][fy[0] * vx.size() + fx[0]]["offsets"][k]), float(w["keyforms2d"][fy[0] * vx.size() + fx[1]]["offsets"][k]), fx[2])
+		var b := lerpf(float(w["keyforms2d"][fy[1] * vx.size() + fx[0]]["offsets"][k]), float(w["keyforms2d"][fy[1] * vx.size() + fx[1]]["offsets"][k]), fx[2])
+		out[k] = lerpf(a, b, fy[2])
+	return out
+
+
+## [lower index, upper index, fraction] of [param v] among the ascending [param values] (held at the ends).
+static func _cell(values: Array, v: float) -> Array:
+	if v <= float(values[0]):
+		return [0, 0, 0.0]
+	if v >= float(values[values.size() - 1]):
+		return [values.size() - 1, values.size() - 1, 0.0]
+	for i in values.size() - 1:
+		if v >= float(values[i]) and v <= float(values[i + 1]):
+			return [i, i + 1, (v - float(values[i])) / (float(values[i + 1]) - float(values[i]))]
+	return [0, 0, 0.0]
+
+
+static func evaluate_model(m: Dictionary, params: Dictionary) -> Dictionary:
 	var out := {}
 	for p: Dictionary in m["parts"]:
 		var mat := _local_matrix(m, p.get("transform", {}), p.get("bindings", []), params, Vector2(float(p["width"]), float(p["height"])))
@@ -211,6 +244,13 @@ static func reference(m: Dictionary, params: Dictionary) -> Dictionary:
 				var o := _interp_offsets(w["keyforms"], float(params.get(w["parameter"], 0.0)), local.size())
 				for i in o.size():
 					offs[i] += o[i]
+			var two: Array = (p.get("warps2d", []) as Array).duplicate()
+			if p.has("warp2d"):
+				two.append(p["warp2d"])
+			for w: Dictionary in two:
+				var o2 := _interp_2d(w, params, local.size())
+				for i in o2.size():
+					offs[i] += o2[i]
 		var pts := PackedVector2Array()
 		for i in range(0, local.size(), 2):
 			var lv := Vector2(float(local[i]), float(local[i + 1]))
@@ -281,7 +321,7 @@ func test_conversion() -> void:
 			var def := 0.25 if id == "Nod" else 0.0
 			rt.set_parameter(id, float(params.get(id, def)))
 		rt.advance(0.0)
-		var ref := reference(m, params if not params.is_empty() else {"Nod": 0.25})
+		var ref := evaluate_model(m, params if not params.is_empty() else {"Nod": 0.25})
 		for part_id: String in ref:
 			if part_id == "glow":
 				continue

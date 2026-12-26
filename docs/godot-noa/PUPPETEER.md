@@ -59,7 +59,7 @@ moves handles. Moving a point on screen needs the change in the point's own spac
 points through the parents as they are now, and the view solves for the stored offset with a numeric Jacobian, so a point
 follows the pointer through a turned warp and a tilted part. `tests/run_keys.gd` covers the functions (inserting keys keeps
 the shape everywhere, 1D and 2D), undo steps, and the mouse (events fed to the view: drag, box select, two parameters,
-numbers for a part). Still missing: lattice and curve deformers and presets (2c), viewport gizmos for part transforms.
+numbers for a part). Still missing: viewport gizmos for part transforms.
 
 ## Opening `.iki` files (stage 2b, part 3)
 
@@ -114,6 +114,35 @@ the rig from an `.iki` model, adds the presets and takes a picture. Not checked:
 model (its eye variants then show stacked, since the rig that hid them was stripped), the Rig menu with a real mouse, mouth smile,
 eyebrows moving, cheeks.
 
+## Saving `.iki` files (stage 2d)
+
+`editor/iki_export.gd` (`PuppeteerIkiExport.export_file()` / `export_document()`) writes the open figure as an Iki model (format
+version 1) so other tools that read the format can use it. The Studio's **Save as .iki...** button picks the file, writes a copy
+(the figure itself and its `.puppet` file are not changed) and opens a report window when anything could not be carried over. The
+result of the call carries the same report (`skipped`, `approximated`, `parts`, `deformers`), so a script can read it too. Before
+a file is written, `check()` runs the rules of the Iki validator over the model (regular lattice grids, ascending key stops, ids,
+masks, physics, motions, texture data URIs, vertex limits); a model that breaks one is not written and the error says which.
+
+Conversion is the importer's mirror: y is flipped and angles change sign; a part becomes a matrix deformer (about its origin) over
+a layer with baked local vertices; a lattice becomes a warp deformer (also one whose resting points are unevenly spread, as long
+as columns and rows line up); one-slider key shapes become `warps`, two-slider shapes `warp2d`; scale key shapes are converted
+from multiplied to added; springs become Iki physics (frequency and damping to stiffness and damping); expressions, motions and
+loops carry over (keys clamped into the clip, a motion called "Idle" renamed). Listed in the report, never dropped silently:
+**not carried over**: hit areas, draw order key shapes, blend modes other than normal, opacity or other key shapes on two sliders
+for a group, masks that are themselves masked, a second two-slider shape on one lattice, layers with more than 65536 vertices,
+loop curves for sliders Iki keeps procedural (blink, breath, ambient sway); **approximated**: curves (saved as a lattice that follows
+the curve, so the shape is close but not exactly the same), a lattice inside another lattice (rides the outer one rigidly), hidden
+layers (opacity 0), mask-only layers (Iki draws them), non-linear group key shapes (saved as a straight line between the ends of the
+slider), spring "kick" and normalisation, wrapping sliders, standard parameter names that differ from Live2D-style ids.
+
+`tests/run_iki_export.gd` builds a figure with the presets, saves it, reads the saved model back through the importer and compares
+every vertex with the independent Iki evaluator of `tests/run_iki.gd` for five slider settings (largest difference 1 px, only at the
+side hair curves; everything else exact), checks that the report names each loss, the refusals (other backend, no pictures,
+empty figure) and the checker, and the file round trip through the Studio (231 checks). With a path after `--` it re-saves any `.iki`
+file and prints the report (local: several of the Iki example files re-save with one or two approximated items, spring
+normalisation and a lattice or two). Not checked: that Iki's own web player shows a saved file the same way (no reference render
+here); that the Iki project's own validator accepts it (the validator was read, not run: its rules are rebuilt in `check()`).
+
 ## Measured (Linux container, 4 cores, optimised editor build, GL Compatibility on software rendering; desktop CPU numbers)
 
 Test figure Pomi: 13 meshes, 172 vertices, 24 key-shape bindings, 2 masks, 1 physics spring. `tests/measure.gd`.
@@ -131,4 +160,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, the rest of the editor (physics panel, expressions, motion preview, pinned notes), saving `.iki`, the Live2D Cubism backend, `.inp` import.
+Inverted masks, the rest of the editor (physics panel, expressions, motion preview, pinned notes), the Live2D Cubism backend, `.inp` import.

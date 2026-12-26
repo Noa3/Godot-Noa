@@ -166,6 +166,24 @@ func _load_nodes() -> void:
 									n["rect"].size.x * i / n["cols"], n["rect"].size.y * j / n["rows"]))
 				n["rest_points"] = rest
 				n["points"] = rest.duplicate()
+				if d.has("points"):
+					# Resting points that are not evenly spread: look the cell up from the real column and row positions.
+					var rr: Rect2 = n["rect"]
+					var stride := int(n["cols"]) + 1
+					var even := true
+					var col_x := PackedFloat32Array()
+					var row_y := PackedFloat32Array()
+					for i in stride:
+						col_x.append(rest[i].x)
+						if absf(rest[i].x - (rr.position.x + rr.size.x * i / n["cols"])) > 0.001 * maxf(1.0, rr.size.x):
+							even = false
+					for j in int(n["rows"]) + 1:
+						row_y.append(rest[j * stride].y)
+						if absf(rest[j * stride].y - (rr.position.y + rr.size.y * j / n["rows"])) > 0.001 * maxf(1.0, rr.size.y):
+							even = false
+					if not even:
+						n["col_x"] = col_x
+						n["row_y"] = row_y
 			"curve":
 				# A deformer that bends everything below it along a curve through its control points (see FORMAT.md). It
 				# is a warp for the rest of the runtime: same parent chain, same "offsets" key shapes on its points.
@@ -980,6 +998,8 @@ func _rebuild_layout() -> void:
 func _warp(pts: PackedVector2Array, w: Dictionary) -> PackedVector2Array:
 	if w.has("curve"):
 		return curve_points(pts, w["points"], w["curve_from"], w["curve_to"])
+	if w.has("col_x"):
+		return warp_points_uneven(pts, w["points"], w["col_x"], w["row_y"])
 	var rect: Rect2 = w["rect"]
 	if _native_warp:
 		return PackedMath.call("vec2_warp", pts, w["points"], rect, w["cols"], w["rows"])
@@ -1033,6 +1053,32 @@ static func curve_points(pts: PackedVector2Array, ctrl: PackedVector2Array, from
 			c = pos[steps] + tan[steps] * ((s - 1.0) * length)
 			tg = tan[steps]
 		out[i] = c + Vector2(-tg.y, tg.x) * dist
+	return out
+
+
+## [method warp_points] for a lattice whose resting columns and rows are not evenly spaced ([param col_x] and [param row_y] are
+## their positions): the cell of a point is looked up there. Slower; only used by figures that have such lattices.
+static func warp_points_uneven(pts: PackedVector2Array, ctrl: PackedVector2Array, col_x: PackedFloat32Array, row_y: PackedFloat32Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(pts.size())
+	var cols := col_x.size() - 1
+	var rows := row_y.size() - 1
+	var stride := cols + 1
+	for k in pts.size():
+		var p := pts[k]
+		var i := 0
+		while i < cols - 1 and p.x >= col_x[i + 1]:
+			i += 1
+		var j := 0
+		while j < rows - 1 and p.y >= row_y[j + 1]:
+			j += 1
+		var fu := (p.x - col_x[i]) / maxf(col_x[i + 1] - col_x[i], 0.00001)
+		var fv := (p.y - row_y[j]) / maxf(row_y[j + 1] - row_y[j], 0.00001)
+		var a := ctrl[j * stride + i]
+		var b := ctrl[j * stride + i + 1]
+		var c := ctrl[(j + 1) * stride + i]
+		var d := ctrl[(j + 1) * stride + i + 1]
+		out[k] = a.lerp(b, fu).lerp(c.lerp(d, fu), fv)
 	return out
 
 

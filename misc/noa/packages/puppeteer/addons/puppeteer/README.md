@@ -68,6 +68,13 @@ The Studio's **Open...** button also takes `.iki` files, the open character form
 carried over: occlusion and chain physics are left out, a few things (a matrix deformer under a warp, several scale key shapes,
 spring physics) are approximated. Only data is read; nothing in the file is run. Get models from where their licence allows it.
 
+## Save a copy as `.iki`
+
+**Save as .iki...** in the Studio writes a copy of the open figure in the Iki format, for tools that read it. Your figure and its
+`.puppet` file stay as they are. A report window lists what Iki cannot carry (hit areas, draw order key shapes, blend modes, some
+two-slider shapes on groups) and what is only close (curves become lattices, spring physics are converted). Nothing is dropped
+without being listed.
+
 ## Make a figure from a PSD
 
 Paint the figure in layers (one layer per part: face, eye, eyelash, hair front, hair back, ...; group layers become

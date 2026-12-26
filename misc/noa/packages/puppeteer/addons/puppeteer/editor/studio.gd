@@ -47,6 +47,7 @@ var _psd_unreadable := 0
 var _psd_pending := false # a changed PSD waits for the person (unsaved changes)
 var _timer: Timer
 var _rig_menu: MenuButton
+var _iki_dialog: FileDialog
 
 enum RigItem { LATTICE_3, LATTICE_5, CURVE_H, CURVE_V, GROUP, REMOVE, PRESETS, PRESET_FIRST = 100 }
 
@@ -60,6 +61,7 @@ func _init() -> void:
 	bar.add_child(_button("Open...", "Open a .puppet figure", _show_open))
 	_save_btn = _button("Save", "Save the figure and its pictures", _on_save)
 	bar.add_child(_save_btn)
+	bar.add_child(_button("Save as .iki...", "Save a copy for tools that read the Iki format; the report says what it cannot carry", _show_save_iki))
 	_undo_btn = _button("Undo", "Undo the last change", _on_undo)
 	bar.add_child(_undo_btn)
 	_redo_btn = _button("Redo", "Redo", _on_redo)
@@ -227,6 +229,40 @@ func _show_open() -> void:
 		_open_dialog.file_selected.connect(open_figure)
 		add_child(_open_dialog)
 	_open_dialog.popup_centered_ratio(0.6)
+
+
+func _show_save_iki() -> void:
+	if document == null:
+		_set_status("Open a figure first.")
+		return
+	if _iki_dialog == null:
+		_iki_dialog = FileDialog.new()
+		_iki_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_iki_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		_iki_dialog.title = "Save a copy as .iki"
+		_iki_dialog.add_filter("*.iki ; Iki models")
+		_iki_dialog.file_selected.connect(func(p: String) -> void: save_iki(p))
+		add_child(_iki_dialog)
+	if document.path != "":
+		_iki_dialog.current_path = ProjectSettings.globalize_path(document.path.get_basename() + ".iki") if document.path.begins_with("res://") else document.path.get_basename() + ".iki"
+	_iki_dialog.popup_centered_ratio(0.6)
+
+
+## Saves a copy of the open figure as an ".iki" model and shows what it could not carry over. The figure itself is not changed.
+func save_iki(path: String) -> bool:
+	if document == null:
+		return false
+	var result := PuppeteerIkiExport.export_file(document, path)
+	var report: Dictionary = result["report"]
+	if not result["ok"]:
+		_set_status("Could not save %s: %s" % [path.get_file(), result["error"]])
+		_show_text(PuppeteerIkiExport.describe(report))
+		return false
+	var carried := (report["skipped"] as Array).size() + (report["approximated"] as Array).size()
+	_set_status("Saved %s.%s" % [path.get_file(), " Some things were not carried over, see the report." if carried > 0 else ""])
+	if carried > 0:
+		_show_text(PuppeteerIkiExport.describe(report))
+	return true
 
 
 func _on_save() -> void:

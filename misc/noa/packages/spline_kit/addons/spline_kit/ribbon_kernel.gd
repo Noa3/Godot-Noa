@@ -16,25 +16,57 @@ extends RefCounted
 ## and custom1 (4 V), then the triangles (3 T vertex numbers).
 
 
+static var _native := -1
+
+
+## True when the functions of this class run as native code (an export for Linux or Windows). Found out once, by timing a
+## small calculation: native code does it about 25 times faster than the script VM (40 microseconds against a millisecond). Callers use it to pick the plain script
+## version where the kernel would be slower than that.
+static func is_native() -> bool:
+	if _native < 0:
+		var start := Time.get_ticks_usec()
+		_probe(40000)
+		_native = 1 if Time.get_ticks_usec() - start < 200 else 0
+	return _native == 1
+
+
+@native
+static func _probe(n: int) -> float:
+	var total := 0.0
+	for i in n:
+		total += maxf(float(i) * 0.5, 1.0)
+	# The functions the kernel needs: an engine whose translator lacks one fails here, so the script path is used.
+	total += acos(clampf(0.5, 0.0, 1.0))
+	return total
+
+
 ## Points that lie on top of their predecessor are dropped. Input: points, one full width per point and one
 ## color (r, g, b, a) per point, as floats. Missing widths are 1, missing colors white.
 ## Returns 8 floats per kept point: x, y, z, width, r, g, b, a.
 @native
 static func prepare(points: PackedVector3Array, widths: PackedFloat32Array, colors: PackedFloat32Array, loop: bool) -> PackedFloat32Array:
+	# All locals are declared first: the translator needs one type per stack slot.
 	var count := points.size()
 	var width_count := widths.size()
 	var color_count := colors.size() / 4
 	var out := PackedFloat32Array()
-	out.resize(count * 8)
 	var kept := 0
+	var p := Vector3(0.0, 0.0, 0.0)
+	var q := Vector3(0.0, 0.0, 0.0)
+	var d := Vector3(0.0, 0.0, 0.0)
+	var o := 0
+	var a := Vector3(0.0, 0.0, 0.0)
+	var b := Vector3(0.0, 0.0, 0.0)
+	var ab := Vector3(0.0, 0.0, 0.0)
+	out.resize(count * 8)
 	for i in count:
-		var p := points[i]
+		p = points[i]
 		if kept > 0:
-			var q := Vector3(out[(kept - 1) * 8], out[(kept - 1) * 8 + 1], out[(kept - 1) * 8 + 2])
-			var d := p - q
+			q = Vector3(out[(kept - 1) * 8], out[(kept - 1) * 8 + 1], out[(kept - 1) * 8 + 2])
+			d = p - q
 			if d.length_squared() < 1e-10:
 				continue
-		var o := kept * 8
+		o = kept * 8
 		out[o] = p.x
 		out[o + 1] = p.y
 		out[o + 2] = p.z
@@ -51,9 +83,9 @@ static func prepare(points: PackedVector3Array, widths: PackedFloat32Array, colo
 			out[o + 7] = 1.0
 		kept += 1
 	if loop and kept > 1:
-		var a := Vector3(out[0], out[1], out[2])
-		var b := Vector3(out[(kept - 1) * 8], out[(kept - 1) * 8 + 1], out[(kept - 1) * 8 + 2])
-		var ab := a - b
+		a = Vector3(out[0], out[1], out[2])
+		b = Vector3(out[(kept - 1) * 8], out[(kept - 1) * 8 + 1], out[(kept - 1) * 8 + 2])
+		ab = a - b
 		if ab.length_squared() < 1e-10:
 			kept -= 1
 	out.resize(kept * 8)
@@ -64,78 +96,192 @@ static func prepare(points: PackedVector3Array, widths: PackedFloat32Array, colo
 ## and has at least two points (three for a loop).
 @native
 static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array) -> PackedFloat32Array:
-	var n := prepared.size() / 8
-	var loop := settings[0] > 0.5
-	var corners := int(settings[1])
-	var caps := int(settings[2])
-	var view_aligned := settings[3] > 0.5
-	var flat_normal := Vector3(settings[4], settings[5], settings[6])
-	var texture_mode := int(settings[7])
-	var tex_x := settings[8]
-	var tex_y := settings[9]
-	var miter_limit := settings[10]
-	var scale_v := texture_mode != 0
-	var rounded := corners > 0
-	var arc_steps := corners + 1
-	var cap_steps := caps + 1
-	var segments := n if loop else n - 1
+	# All locals are declared first: the translator needs one type per stack slot.
+	var n := 0
+	var loop := false
+	var corners := 0
+	var caps := 0
+	var view_aligned := false
+	var flat_normal := Vector3(0.0, 0.0, 0.0)
+	var texture_mode := 0
+	var tex_x := 0.0
+	var tex_y := 0.0
+	var miter_limit := 0.0
+	var scale_v := false
+	var rounded := false
+	var arc_steps := 0
+	var cap_steps := 0
+	var segments := 0
+	var direction := PackedFloat32Array()
+	var distance := PackedFloat32Array()
+	var pa := Vector3(0.0, 0.0, 0.0)
+	var j := 0
+	var pb := Vector3(0.0, 0.0, 0.0)
+	var d := Vector3(0.0, 0.0, 0.0)
+	var length := 0.0
+	var total_length := 0.0
+	var first_joint := 0
+	var last_joint := 0
+	var fan := PackedFloat32Array()
+	var vertex_count := 0
+	var triangle_count := 0
+	var t0 := Vector3(0.0, 0.0, 0.0)
+	var t1 := Vector3(0.0, 0.0, 0.0)
+	var with_caps := false
+	var recipe := PackedFloat32Array()
+	var tri := PackedFloat32Array()
+	var rv := 0
+	var tv := 0
+	var t_before := Vector3(0.0, 0.0, 0.0)
+	var t_after := Vector3(0.0, 0.0, 0.0)
+	var kind_a := 0.0
+	var kind_b := 0.0
+	var u_a := 0.0
+	var u_b := 0.0
+	var next_point := 0
+	var o := 0
+	var at_end := false
+	var ls := 0
+	var seg := 0
+	var u := 0.0
+	var sigma := 0.0
+	var v_edge := 0.0
+	var pivot := 0
+	var point := 0
+	var t := Vector3(0.0, 0.0, 0.0)
+	var forward := Vector3(0.0, 0.0, 0.0)
+	var cap_point := 0
+	var s := 0.0
+	var center := 0
+	var o_normal := 0
+	var o_uv := 0
+	var o_uv2 := 0
+	var o_color := 0
+	var o_custom0 := 0
+	var o_custom1 := 0
+	var o_tri := 0
+	var out := PackedFloat32Array()
+	var view := Vector3(0.0, 0.0, 0.0)
+	var t0x := 0.0
+	var t0y := 0.0
+	var t0z := 0.0
+	var t1x := 0.0
+	var t1y := 0.0
+	var t1z := 0.0
+	var kind := 0.0
+	var half := 0.0
+	var px := 0.0
+	var py := 0.0
+	var pz := 0.0
+	var nx := 0.0
+	var ny := 0.0
+	var nz := 0.0
+	var c0x := 0.0
+	var c0y := 0.0
+	var c0z := 0.0
+	var l0 := 0.0
+	var b0x := 0.0
+	var b0y := 0.0
+	var b0z := 0.0
+	var k0 := 0.0
+	var ox := 0.0
+	var oy := 0.0
+	var oz := 0.0
+	var cs := 0.0
+	var sn := 0.0
+	var c1x := 0.0
+	var c1y := 0.0
+	var c1z := 0.0
+	var l1 := 0.0
+	var b1x := 0.0
+	var b1y := 0.0
+	var b1z := 0.0
+	var k1 := 0.0
+	var c := 0.0
+	var miter_scale := 0.0
+	var mx := 0.0
+	var my := 0.0
+	var mz := 0.0
+	var miter_length := 0.0
+	var shrink := 0.0
+	var angle := 0.0
+	var wa := 0.0
+	var wb := 0.0
+	n = prepared.size() / 8
+	loop = settings[0] > 0.5
+	corners = int(settings[1])
+	caps = int(settings[2])
+	view_aligned = settings[3] > 0.5
+	flat_normal = Vector3(settings[4], settings[5], settings[6])
+	texture_mode = int(settings[7])
+	tex_x = settings[8]
+	tex_y = settings[9]
+	miter_limit = settings[10]
+	scale_v = texture_mode != 0
+	rounded = corners > 0
+	arc_steps = corners + 1
+	cap_steps = caps + 1
+	segments = n if loop else n - 1
 
 	# Directions and distances of the segments.
-	var direction := PackedVector3Array()
-	direction.resize(segments)
-	var distance := PackedFloat32Array()
+	direction = PackedFloat32Array()
+	direction.resize(segments * 3)
+	distance = PackedFloat32Array()
 	distance.resize(segments + 1)
 	for i in segments:
-		var pa := Vector3(prepared[i * 8], prepared[i * 8 + 1], prepared[i * 8 + 2])
-		var j := (i + 1) % n
-		var pb := Vector3(prepared[j * 8], prepared[j * 8 + 1], prepared[j * 8 + 2])
-		var d := pb - pa
-		var length := sqrt(d.length_squared())
-		direction[i] = d / length
+		pa = Vector3(prepared[i * 8], prepared[i * 8 + 1], prepared[i * 8 + 2])
+		j = (i + 1) % n
+		pb = Vector3(prepared[j * 8], prepared[j * 8 + 1], prepared[j * 8 + 2])
+		d = pb - pa
+		length = sqrt(d.length_squared())
+		d = d / length
+		direction[i * 3] = d.x
+		direction[i * 3 + 1] = d.y
+		direction[i * 3 + 2] = d.z
 		distance[i + 1] = distance[i] + length
-	var total_length := distance[segments]
+	total_length = distance[segments]
 
 	# Which joints get a corner fan, and how many vertices and triangles there are.
-	var first_joint := 0 if loop else 1
-	var last_joint := n if loop else n - 1
-	var fan := PackedInt32Array()
+	first_joint = 0 if loop else 1
+	last_joint = n if loop else n - 1
+	fan = PackedFloat32Array()
 	fan.resize(n)
-	var vertex_count := segments * 4
-	var triangle_count := segments * 2
+	vertex_count = segments * 4
+	triangle_count = segments * 2
 	if rounded:
 		for i in range(first_joint, last_joint):
-			var t0 := direction[((i - 1) % segments + segments) % segments]
-			var t1 := direction[i % segments]
+			t0 = Vector3(direction[(((i - 1) % segments + segments) % segments) * 3], direction[(((i - 1) % segments + segments) % segments) * 3 + 1], direction[(((i - 1) % segments + segments) % segments) * 3 + 2])
+			t1 = Vector3(direction[(i % segments) * 3], direction[(i % segments) * 3 + 1], direction[(i % segments) * 3 + 2])
 			if t0.dot(t1) > 0.99999:
 				continue
-			fan[i] = 1
+			fan[i] = 1.0
 			vertex_count += 2 * (arc_steps + 2)
 			triangle_count += 2 * arc_steps
-	var with_caps := caps > 0 and not loop
+	with_caps = caps > 0 and not loop
 	if with_caps:
 		vertex_count += 2 * (cap_steps + 2)
 		triangle_count += 2 * cap_steps
 
 	# Pass 1: the recipe of every vertex (13 floats) and the triangles.
 	# Recipe: point, sigma, t0 (3), t1 (3), s, kind, u, v, width scale.
-	var recipe := PackedFloat32Array()
+	recipe = PackedFloat32Array()
 	recipe.resize(vertex_count * 13)
-	var tri := PackedInt32Array()
+	tri = PackedFloat32Array()
 	tri.resize(triangle_count * 3)
-	var rv := 0
-	var tv := 0
+	rv = 0
+	tv = 0
 	for i in segments:
-		var d := direction[i]
-		var t_before := d
+		d = Vector3(direction[(i) * 3], direction[(i) * 3 + 1], direction[(i) * 3 + 2])
+		t_before = d
 		if loop or i > 0:
-			t_before = direction[((i - 1) % segments + segments) % segments]
-		var t_after := d
+			t_before = Vector3(direction[(((i - 1) % segments + segments) % segments) * 3], direction[(((i - 1) % segments + segments) % segments) * 3 + 1], direction[(((i - 1) % segments + segments) % segments) * 3 + 2])
+		t_after = d
 		if loop or i < segments - 1:
-			t_after = direction[((i + 1) % segments + segments) % segments]
-		var kind_a := 1.0 if (rounded and (loop or i > 0)) else 0.0
-		var kind_b := 1.0 if (rounded and (loop or i < segments - 1)) else 0.0
-		var u_a := 0.0
-		var u_b := 0.0
+			t_after = Vector3(direction[(((i + 1) % segments + segments) % segments) * 3], direction[(((i + 1) % segments + segments) % segments) * 3 + 1], direction[(((i + 1) % segments + segments) % segments) * 3 + 2])
+		kind_a = 1.0 if (rounded and (loop or i > 0)) else 0.0
+		kind_b = 1.0 if (rounded and (loop or i < segments - 1)) else 0.0
+		u_a = 0.0
+		u_b = 0.0
 		if texture_mode == 0:
 			u_a = distance[i] / total_length
 			u_b = distance[i + 1] / total_length
@@ -147,11 +293,11 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 			u_b = float(i + 1) / float(segments)
 		else:
 			u_b = tex_x
-		var next_point := (i + 1) % n
+		next_point = (i + 1) % n
 		# The vertices ls, rs, le, re: left and right side at the start, left and right side at the end.
 		for k in 4:
-			var o := rv * 13
-			var at_end := k >= 2
+			o = rv * 13
+			at_end = k >= 2
 			recipe[o] = float(next_point if at_end else i)
 			recipe[o + 1] = 1.0 if k % 2 == 0 else -1.0
 			if at_end:
@@ -177,13 +323,13 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 			recipe[o + 11] = 0.0 if k % 2 == 0 else 1.0
 			recipe[o + 12] = 1.0
 			rv += 1
-		var ls := rv - 4
-		tri[tv] = ls
-		tri[tv + 1] = ls + 3
-		tri[tv + 2] = ls + 2
-		tri[tv + 3] = ls
-		tri[tv + 4] = ls + 1
-		tri[tv + 5] = ls + 3
+		ls = rv - 4
+		tri[tv] = float(ls)
+		tri[tv + 1] = float(ls + 3)
+		tri[tv + 2] = float(ls + 2)
+		tri[tv + 3] = float(ls)
+		tri[tv + 4] = float(ls + 1)
+		tri[tv + 5] = float(ls + 3)
 		tv += 6
 
 	# Corner fans: at every joint the outer side follows an arc around the point. The fan is pinned to the
@@ -191,12 +337,12 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 	# edges. On the inner side the arc collapses into one point and the triangles are empty.
 	if rounded:
 		for i in range(first_joint, last_joint):
-			if fan[i] == 0:
+			if fan[i] < 0.5:
 				continue
-			var t0 := direction[((i - 1) % segments + segments) % segments]
-			var seg := i % segments
-			var t1 := direction[seg]
-			var u := 0.0
+			t0 = Vector3(direction[(((i - 1) % segments + segments) % segments) * 3], direction[(((i - 1) % segments + segments) % segments) * 3 + 1], direction[(((i - 1) % segments + segments) % segments) * 3 + 2])
+			seg = i % segments
+			t1 = Vector3(direction[(seg) * 3], direction[(seg) * 3 + 1], direction[(seg) * 3 + 2])
+			u = 0.0
 			if texture_mode == 0:
 				u = distance[seg] / total_length
 			elif texture_mode == 1:
@@ -204,11 +350,11 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 			elif texture_mode == 2:
 				u = float(seg) / float(segments)
 			for side in 2:
-				var sigma := 1.0 if side == 0 else -1.0
-				var v_edge := 0.0 if side == 0 else 1.0
+				sigma = 1.0 if side == 0 else -1.0
+				v_edge = 0.0 if side == 0 else 1.0
 				# Vertex 0 is the pivot, vertex 1 the start of the arc, then one vertex per arc step.
 				for k in arc_steps + 2:
-					var o := rv * 13
+					o = rv * 13
 					recipe[o] = float(i)
 					recipe[o + 1] = -sigma if k == 0 else sigma
 					recipe[o + 2] = t0.x
@@ -223,21 +369,21 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 					recipe[o + 11] = 1.0 - v_edge if k == 0 else v_edge
 					recipe[o + 12] = 1.0
 					rv += 1
-				var pivot := rv - (arc_steps + 2)
+				pivot = rv - (arc_steps + 2)
 				for k in range(1, arc_steps + 1):
-					tri[tv] = pivot
-					tri[tv + 1] = pivot + 1 + k
-					tri[tv + 2] = pivot + k
+					tri[tv] = float(pivot)
+					tri[tv + 1] = float(pivot + 1 + k)
+					tri[tv + 2] = float(pivot + k)
 					tv += 3
 
 	# End caps: a half circle around the first and the last point.
 	if with_caps:
 		for end in 2:
-			var point := n - 1 if end == 1 else 0
-			var t := direction[segments - 1] if end == 1 else direction[0]
-			var forward := t if end == 1 else Vector3(0.0, 0.0, 0.0) - t
-			var cap_point := segments if end == 1 else 0
-			var u := 0.0
+			point = n - 1 if end == 1 else 0
+			t = Vector3(direction[(segments - 1) * 3], direction[(segments - 1) * 3 + 1], direction[(segments - 1) * 3 + 2]) if end == 1 else Vector3(direction[(0) * 3], direction[(0) * 3 + 1], direction[(0) * 3 + 2])
+			forward = t if end == 1 else Vector3(0.0, 0.0, 0.0) - t
+			cap_point = segments if end == 1 else 0
+			u = 0.0
 			if texture_mode == 0:
 				u = distance[cap_point] / total_length
 			elif texture_mode == 1:
@@ -248,8 +394,8 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 				u = tex_x
 			# Vertex 0 is the center, vertex 1 the start of the half circle, then one vertex per step.
 			for k in cap_steps + 2:
-				var o := rv * 13
-				var s := 0.0 if k < 2 else float(k - 1) / float(cap_steps)
+				o = rv * 13
+				s = 0.0 if k < 2 else float(k - 1) / float(cap_steps)
 				recipe[o] = float(point)
 				recipe[o + 1] = 1.0
 				recipe[o + 2] = t.x
@@ -271,48 +417,48 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 					recipe[o + 11] = 0.5 - 0.5 * cos(3.141592653589793 * s)
 					recipe[o + 12] = 1.0
 				rv += 1
-			var center := rv - (cap_steps + 2)
+			center = rv - (cap_steps + 2)
 			for k in range(1, cap_steps + 1):
-				tri[tv] = center
-				tri[tv + 1] = center + 1 + k
-				tri[tv + 2] = center + k
+				tri[tv] = float(center)
+				tri[tv + 1] = float(center + 1 + k)
+				tri[tv + 2] = float(center + k)
 				tv += 3
 
 	# Pass 2: the vertices from their recipes.
-	var o_normal := 4 + vertex_count * 3
-	var o_uv := o_normal + vertex_count * 3
-	var o_uv2 := o_uv + vertex_count * 2
-	var o_color := o_uv2 + vertex_count * 2
-	var o_custom0 := o_color + vertex_count * 4
-	var o_custom1 := o_custom0 + vertex_count * 4
-	var o_tri := o_custom0
+	o_normal = 4 + vertex_count * 3
+	o_uv = o_normal + vertex_count * 3
+	o_uv2 = o_uv + vertex_count * 2
+	o_color = o_uv2 + vertex_count * 2
+	o_custom0 = o_color + vertex_count * 4
+	o_custom1 = o_custom0 + vertex_count * 4
+	o_tri = o_custom0
 	if view_aligned:
 		o_tri = o_custom1 + vertex_count * 4
-	var out := PackedFloat32Array()
+	out = PackedFloat32Array()
 	out.resize(o_tri + triangle_count * 3)
 	out[0] = float(vertex_count)
 	out[1] = float(triangle_count)
 	out[2] = total_length
-	var view := Vector3(0.0, 0.0, 0.0) - flat_normal
+	view = Vector3(0.0, 0.0, 0.0) - flat_normal
 	for vi in vertex_count:
-		var o := vi * 13
-		var point := int(recipe[o])
-		var sigma := recipe[o + 1]
-		var t0x := recipe[o + 2]
-		var t0y := recipe[o + 3]
-		var t0z := recipe[o + 4]
-		var t1x := recipe[o + 5]
-		var t1y := recipe[o + 6]
-		var t1z := recipe[o + 7]
-		var s := recipe[o + 8]
-		var kind := recipe[o + 9]
-		var half := prepared[point * 8 + 3] * 0.5 * recipe[o + 12]
-		var px := prepared[point * 8]
-		var py := prepared[point * 8 + 1]
-		var pz := prepared[point * 8 + 2]
-		var nx := 0.0
-		var ny := 0.0
-		var nz := 1.0
+		o = vi * 13
+		point = int(recipe[o])
+		sigma = recipe[o + 1]
+		t0x = recipe[o + 2]
+		t0y = recipe[o + 3]
+		t0z = recipe[o + 4]
+		t1x = recipe[o + 5]
+		t1y = recipe[o + 6]
+		t1z = recipe[o + 7]
+		s = recipe[o + 8]
+		kind = recipe[o + 9]
+		half = prepared[point * 8 + 3] * 0.5 * recipe[o + 12]
+		px = prepared[point * 8]
+		py = prepared[point * 8 + 1]
+		pz = prepared[point * 8 + 2]
+		nx = 0.0
+		ny = 0.0
+		nz = 1.0
 		if view_aligned:
 			# The vertex shader builds the offset from this recipe.
 			out[o_custom0 + vi * 4] = t0x
@@ -329,48 +475,48 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 			nz = flat_normal.z
 			# The offset of the vertex, the same calculation as RibbonGeometry.offset().
 			# b0 = normalized(view x t0) * sigma
-			var c0x := view.y * t0z - view.z * t0y
-			var c0y := view.z * t0x - view.x * t0z
-			var c0z := view.x * t0y - view.y * t0x
-			var l0 := c0x * c0x + c0y * c0y + c0z * c0z
-			var b0x := 0.0
-			var b0y := 0.0
-			var b0z := 0.0
+			c0x = view.y * t0z - view.z * t0y
+			c0y = view.z * t0x - view.x * t0z
+			c0z = view.x * t0y - view.y * t0x
+			l0 = c0x * c0x + c0y * c0y + c0z * c0z
+			b0x = 0.0
+			b0y = 0.0
+			b0z = 0.0
 			if l0 > 0.0:
-				var k0 := sigma / sqrt(l0)
+				k0 = sigma / sqrt(l0)
 				b0x = c0x * k0
 				b0y = c0y * k0
 				b0z = c0z * k0
-			var ox := 0.0
-			var oy := 0.0
-			var oz := 0.0
+			ox = 0.0
+			oy = 0.0
+			oz = 0.0
 			if kind > 1.5:
-				var cs := cos(3.141592653589793 * s)
-				var sn := sin(3.141592653589793 * s)
+				cs = cos(3.141592653589793 * s)
+				sn = sin(3.141592653589793 * s)
 				ox = half * (cs * b0x + sn * t1x)
 				oy = half * (cs * b0y + sn * t1y)
 				oz = half * (cs * b0z + sn * t1z)
 			else:
-				var c1x := view.y * t1z - view.z * t1y
-				var c1y := view.z * t1x - view.x * t1z
-				var c1z := view.x * t1y - view.y * t1x
-				var l1 := c1x * c1x + c1y * c1y + c1z * c1z
-				var b1x := 0.0
-				var b1y := 0.0
-				var b1z := 0.0
+				c1x = view.y * t1z - view.z * t1y
+				c1y = view.z * t1x - view.x * t1z
+				c1z = view.x * t1y - view.y * t1x
+				l1 = c1x * c1x + c1y * c1y + c1z * c1z
+				b1x = 0.0
+				b1y = 0.0
+				b1z = 0.0
 				if l1 > 0.0:
-					var k1 := sigma / sqrt(l1)
+					k1 = sigma / sqrt(l1)
 					b1x = c1x * k1
 					b1y = c1y * k1
 					b1z = c1z * k1
-				var c := b0x * b1x + b0y * b1y + b0z * b1z
-				var miter_scale := 1.0 / maxf(1.0 + c, 0.0001)
-				var mx := (b0x + b1x) * miter_scale
-				var my := (b0y + b1y) * miter_scale
-				var mz := (b0z + b1z) * miter_scale
-				var miter_length := sqrt(mx * mx + my * my + mz * mz)
+				c = b0x * b1x + b0y * b1y + b0z * b1z
+				miter_scale = 1.0 / maxf(1.0 + c, 0.0001)
+				mx = (b0x + b1x) * miter_scale
+				my = (b0y + b1y) * miter_scale
+				mz = (b0z + b1z) * miter_scale
+				miter_length = sqrt(mx * mx + my * my + mz * mz)
 				if miter_length > miter_limit:
-					var shrink := miter_limit / miter_length
+					shrink = miter_limit / miter_length
 					mx *= shrink
 					my *= shrink
 					mz *= shrink
@@ -379,20 +525,20 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 					oy = half * my
 					oz = half * mz
 				else:
-					var angle := acos(clampf(c, -1.0, 1.0))
+					angle = acos(clampf(c, -1.0, 1.0))
 					if angle < 0.0001:
 						ox = half * b0x
 						oy = half * b0y
 						oz = half * b0z
 					elif angle > 3.1405:
-						var cs := cos(3.141592653589793 * s)
-						var sn := sin(3.141592653589793 * s)
+						cs = cos(3.141592653589793 * s)
+						sn = sin(3.141592653589793 * s)
 						ox = half * (cs * b0x + sn * t0x)
 						oy = half * (cs * b0y + sn * t0y)
 						oz = half * (cs * b0z + sn * t0z)
 					else:
-						var wa := sin((1.0 - s) * angle) / sin(angle)
-						var wb := sin(s * angle) / sin(angle)
+						wa = sin((1.0 - s) * angle) / sin(angle)
+						wb = sin(s * angle) / sin(angle)
 						ox = half * (wa * b0x + wb * b1x)
 						oy = half * (wa * b0y + wb * b1y)
 						oz = half * (wa * b0z + wb * b1z)
@@ -414,7 +560,7 @@ static func vertices(prepared: PackedFloat32Array, settings: PackedFloat32Array)
 		out[o_color + vi * 4 + 2] = prepared[point * 8 + 6]
 		out[o_color + vi * 4 + 3] = prepared[point * 8 + 7]
 	for ti in triangle_count * 3:
-		out[o_tri + ti] = float(tri[ti])
+		out[o_tri + ti] = tri[ti]
 	return out
 
 

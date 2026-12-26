@@ -27,15 +27,15 @@ def main(out, n=1024, seed=17):
     crypts = pn(5, 9, 4)
     r = (np.arange(R) + 0.5) / R
     rr = r[None, :]
-    inner = np.array([0.42, 0.27, 0.10]); outer = np.array([0.24, 0.33, 0.38])
+    inner = np.array([0.42, 0.27, 0.10]); outer = np.array([0.17, 0.33, 0.47])
     mixr = smooth(0.18, 0.62, rr + 0.06 * cloud)
     col = inner[None, None, :] * (1 - mixr[..., None]) + outer[None, None, :] * mixr[..., None]
-    col = col * (1 + 0.28 * fibres[..., None]) * (1 + 0.10 * cloud[..., None])
+    col = col * (1 + 0.38 * fibres[..., None]) * (1 + 0.10 * cloud[..., None])
     coll = np.exp(-((rr - 0.40) / 0.025) ** 2) * (0.6 + 0.4 * pn(3, 3, 5))
     col = col + 0.10 * coll[..., None] * np.array([1.0, 0.8, 0.5])
     pit = smooth(1.1, 1.8, crypts) * smooth(0.3, 0.55, rr) * (1 - smooth(0.8, 0.95, rr))
     col = col * (1 - 0.6 * pit[..., None])
-    col = col * (1 - 0.75 * smooth(0.86, 1.0, rr)[..., None])      # limbal ring
+    col = col * (1 - 0.85 * smooth(0.84, 1.0, rr)[..., None])      # limbal ring
     ang = (np.arange(A) + 0.5) / A * 2 * np.pi
     arcus_w = (0.35 + 0.65 * np.abs(np.sin(ang)))[:, None]          # stronger top and bottom
     arcus = smooth(0.80, 0.97, rr) * arcus_w * (0.6 + 0.4 * (pn(2, 6, 6) * 0.5 + 0.5)) * 0.55
@@ -59,7 +59,7 @@ def main(out, n=1024, seed=17):
     Image.fromarray((np.clip(d2, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "eye_iris_pupil.png"))
     # sclera: yellowish old white with fine red vessels; periodic so it can tile (EyeMaterial samples UV * 4)
     m = 1024
-    base = np.array([0.86, 0.84, 0.80])
+    base = np.array([0.85, 0.84, 0.81])
     f = np.random.default_rng(9).standard_normal((m, m)).astype(np.float32)
     lowf = ndi.gaussian_filter(f, 40, mode="wrap")
     lowf = (lowf - lowf.mean()) / lowf.std()

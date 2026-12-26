@@ -342,8 +342,17 @@ def main():
         under = smooth(0.022, 0.008, np.hypot((x - e[0]) * 0.8, (y - (e[1] - 0.010)) * 1.3)) * smooth(e[1] + 0.002, e[1] - 0.006, y) * facefront
         alb *= (1 - under[..., None] * np.array([0.14, 0.12, 0.04]))
     # eyelids: slightly redder, thinner
-    alb[..., 0] *= 1 + 0.04 * lids_f
-    alb[..., 1] *= 1 - 0.10 * lids_f
+    lid_n = noise2d(n, 2.5 / mm_px, 61, 3)
+    lid_m = noise2d(n, 9 / mm_px, 62, 2)
+    alb[..., 0] *= 1 + (0.02 + 0.10 * (lid_n - 0.5)) * lids_f
+    alb[..., 1] *= 1 - (0.03 + 0.13 * (lid_m - 0.35)) * lids_f
+    alb[..., 2] *= 1 + 0.10 * (lid_m - 0.5) * lids_f  # bluish-brown patches: periorbital pigmentation
+    alb *= (1 - 0.10 * np.clip(lid_m - 0.45, 0, 1)[..., None] * lids_f[..., None])
+    # fine blood-vessel network around the eyes (thin skin)
+    ves = smooth(0.90, 0.975, 1 - np.abs(ndi.gaussian_filter(np.random.default_rng(63).standard_normal((n, n)).astype(np.float32), 3 / mm_px) * 60))
+    near_eye = np.maximum(lids_f, smooth(0.030, 0.012, np.minimum(np.hypot(x - eL[0], y - eL[1]), np.hypot(x - eR[0], y - eR[1]))))
+    alb[..., 1] *= 1 - 0.16 * ves * near_eye
+    alb[..., 2] *= 1 - 0.08 * ves * near_eye
     # lips
     lipc = np.array([0.40, 0.20, 0.16], np.float32)
     lip_var = 0.9 + 0.2 * noise2d(n, 5 / mm_px, 31)
@@ -409,7 +418,7 @@ def main():
     rough += 0.10 * beard + 0.06 * smooth(0.05, 0.1, ey + 0.03 - y) * (1 - lips_f)
     rough = np.where(scalp_f > 0.5, rough + 0.04 * scalp_f, rough)
     rough = rough * (1 - lips_f) + 0.42 * lips_f
-    rough += 0.10 * smooth(0.1, 0.5, -H) + 0.05 * (noise2d(n, 7 / mm_px, 71, 2) - 0.5)
+    rough += 0.10 * smooth(0.1, 0.5, -H) + 0.16 * (noise2d(n, 6 / mm_px, 71, 3) - 0.5) + 0.06 * (noise2d(n, 1.2 / mm_px, 72, 2) - 0.5)
     rough = np.clip(rough, 0.2, 0.8)
     nrm = height_to_normal(H, mm_px, 1.0)
     log("maps done")

@@ -31,6 +31,7 @@ def push_out(strands, tree, head_v, vn, margin=0.0016):
 
 
 def make_strand(root, n, d0, length, pts=6, gravity=0.0, curl=0.0, rng=None, lift=0.35):
+    pts = int(np.clip(round(length * 140) + 3, max(pts, 5), 8))  # longer strands get more segments (no visible kinks)
     """Polyline from `root`. d0: wanted growth direction (will be tilted off the skin by `lift`)."""
     d = unit(d0 - n * np.dot(d0, n))
     d = unit(d * (1 - lift) + n * lift)
@@ -98,13 +99,13 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             off = (rng.random() - 0.5) * 2 * th
             # find surface: z guess from eyeball front plus brow ridge
             r_, n_ = surf((cx, cy + off), ez + 0.03)
-            tuft = rng.random() < 0.10  # wild long old-man brow hairs, mostly in the outer half and sweeping up/out
-            ang = np.radians(78 - 105 * u + rng.normal(0, 9) + (25 if tuft else 0))
+            tuft = rng.random() < 0.06  # wild long old-man brow hairs, mostly in the outer half and sweeping up/out
+            ang = np.radians(62 - 95 * u + rng.normal(0, 7) + (18 if tuft else 0))
             d0 = np.array([s * np.cos(ang), np.sin(ang), 0.0])
-            ln = rng.uniform(0.008, 0.015) * (rng.uniform(1.6, 2.4) if tuft else 1.0)
-            strands.append(make_strand(r_, n_, d0, ln, 6, gravity=0.05 if tuft else 0.12, curl=0.45 if tuft else 0.25, rng=rng, lift=0.45))
+            ln = rng.uniform(0.0065, 0.0115) * (rng.uniform(1.5, 2.0) if tuft else 1.0)
+            strands.append(make_strand(r_, n_, d0, ln, 6, gravity=0.05 if tuft else 0.10, curl=0.3 if tuft else 0.15, rng=rng, lift=0.22))
             refs.append(n_)
-    out["Brows"] = ribbons(strands, 0.00026, rng, 0.2, refs, [(t, t, t * 0.98) for t in np.clip(rng.normal(0.80, 0.07, len(strands)), 0.6, 0.95)])
+    out["Brows"] = ribbons(strands, 0.00017, rng, 0.08, refs, [(t, t, t * 0.98) for t in np.clip(rng.normal(0.80, 0.07, len(strands)), 0.6, 0.95)])
 
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
     strands, refs = [], []
@@ -143,7 +144,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     hl = ey + 0.064 - 0.030 * smooth(0.05, 0.078, np.abs(X))
     scalp = ((Y > hl) | ((Z < ez - 0.05) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
     cand = np.nonzero(scalp)[0]
-    pick = rng.choice(cand, size=min(48000, 3 * len(cand)), replace=True)
+    pick = rng.choice(cand, size=min(52000, 4 * len(cand)), replace=True)
     centre = np.array([0.0, ey + 0.015, ez - 0.045])
     strands, refs = [], []
     def hclump(r):
@@ -162,10 +163,10 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
         strands.append(make_strand(r_, n_, flow, ln * (1 - 0.35 * front), 6, gravity=1.0 - 0.45 * front, curl=0.55, rng=rng, lift=0.35))
         refs.append(n_)
     strands = push_out(strands, tree, head_v, vn)
-    out["Hair"] = ribbons(strands, 0.00024, rng, 0.15, refs, tone_for(len(strands), 0.08))
+    out["Hair"] = ribbons(strands, 0.00020, rng, 0.07, refs, tone_for(len(strands), 0.08))
 
     # ---- beard and moustache
-    edge = ey - 0.050 + 0.022 * smooth(0.03, 0.085, np.abs(X))
+    edge = ey - 0.072 + 0.030 * smooth(0.03, 0.085, np.abs(X))
     cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
     lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
     mous = (Y > my + 0.008) & (Y < my + 0.024) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
@@ -173,11 +174,12 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     nostril = (Y > my + 0.016) & (np.abs(X) < 0.02) & (vn[:, 1] < -0.2)
     beard = ((cheek & (Y < my + 0.04)) | lower | mous) & ~lips & ~nostril & ~ear & (Y < ey - 0.03)
     beard |= mous & ~nostril
+    beard &= ~((np.abs(X) < 0.045) & (Y > my + 0.027))  # nothing on the nose and its flanks
     cand = np.nonzero(beard)[0]
     # thin out towards the upper edge of the cheeks and the neck
-    prob = (1 - 0.75 * smooth(edge[cand] - 0.018, edge[cand], Y[cand])) * (0.45 + 0.55 * smooth(0.652, 0.69, Y[cand]))
+    prob = (1 - 0.92 * smooth(edge[cand] - 0.03, edge[cand], Y[cand])) * (0.45 + 0.55 * smooth(0.652, 0.69, Y[cand]))
     cand = cand[rng.random(len(cand)) < prob]
-    pick = rng.choice(cand, size=min(66000, 3 * len(cand)), replace=True)
+    pick = rng.choice(cand, size=min(90000, 4 * len(cand)), replace=True)
     strands, refs = [], []
     def clump_vec(r):
         # strands of one ~7 mm cell share a random direction/length factor (wiry, clumped beard)
@@ -201,11 +203,11 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
         strands.append(make_strand(r_, n_, flow, ln * rng.uniform(0.55, 1.45) * (0.35 if under else 1.0), 4, gravity=0.3, curl=1.0, rng=rng, lift=0.5))
         refs.append(n_)
     strands = push_out(strands, tree, head_v, vn, 0.0012)
-    out["Beard"] = ribbons(strands, 0.00023, rng, 0.2, refs, tone_for(len(strands), 0.12))
+    out["Beard"] = ribbons(strands, 0.00021, rng, 0.08, refs, tone_for(len(strands), 0.12))
     return out
 
 
-def tear_lines(joints, lashes, radius=0.00038, seg=6):
+def tear_lines(joints, lashes, radius=0.00030, seg=6):
     """Thin tubes along the lid margins (upper row inner->outer, lower row outer->inner): the wet rim / tear meniscus.
     Positions come from the lash helper rows of the base mesh. Returns dict name -> (verts, faces)."""
     out = {}
@@ -215,11 +217,10 @@ def tear_lines(joints, lashes, radius=0.00038, seg=6):
             d = np.linalg.norm(H - e, axis=1)
             r = H[d < np.percentile(d, 50)]
             r = r[np.argsort(r[:, 0])]
-            # smooth the polyline a little
-            if len(r) > 5:
-                k = np.ones(3) / 3
-                for c in range(3):
-                    r[1:-1, c] = np.convolve(r[:, c], k, mode="same")[1:-1]
+            # low-order fit along x: the helper rows are jagged, the lid margin is not
+            if len(r) > 6:
+                xs = np.linspace(r[0, 0], r[-1, 0], 28)
+                r = np.stack([xs, np.polyval(np.polyfit(r[:, 0], r[:, 1], 4), xs), np.polyval(np.polyfit(r[:, 0], r[:, 2], 4), xs)], 1)
             return r
         up = margin(lashes[k2])
         lo = margin(lashes[k1])[::-1]

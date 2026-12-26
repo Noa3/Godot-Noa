@@ -253,7 +253,13 @@ def main():
     used = sorted({i for pv in keep for i in pv})
     remap = {o: n_ for n_, o in enumerate(used)}
     vn_b = np.array([v.normal[:] for v in head.data.vertices])
-    sh_v = co_b[used] + vn_b[used] * 0.0045
+    # folds: low-frequency radial creases that grow towards the shoulders, plus a collar that stands off the neck
+    g_ = gv[used]
+    ang_ = np.arctan2(g_[:, 0], g_[:, 2] - zc)
+    below = np.clip((0.655 - g_[:, 1]) / 0.04, 0, 1)
+    fold = np.sin(ang_ * 9 + 3.0 * np.sin(ang_ * 3 + g_[:, 1] * 40)) * 0.0045 * below + np.sin(g_[:, 1] * 160 + ang_ * 4) * 0.0016 * below
+    stand = 0.011 * np.clip((g_[:, 1] - 0.628) / 0.03, 0, 1) ** 1.5
+    sh_v = co_b[used] + vn_b[used] * (0.0045 + stand + fold)[:, None]
     me = bpy.data.meshes.new("Shirt")
     me.from_pydata(sh_v.tolist(), [], [[remap[i] for i in pv] for pv in keep])
     me.update()
@@ -261,7 +267,7 @@ def main():
         p_.use_smooth = True
     shirt = bpy.data.objects.new("Shirt", me)
     bpy.context.scene.collection.objects.link(shirt)
-    md = shirt.modifiers.new("solid", "SOLIDIFY"); md.thickness = 0.0035; md.offset = 1.0
+    md = shirt.modifiers.new("solid", "SOLIDIFY"); md.thickness = 0.0055; md.offset = 1.0
     dg = bpy.context.evaluated_depsgraph_get()
     me2 = bpy.data.meshes.new_from_object(shirt.evaluated_get(dg))
     shirt.modifiers.clear(); shirt.data = me2
@@ -295,6 +301,10 @@ def main():
     np.savez_compressed(os.path.join(out, "head_subdiv.npz"), verts=gco, tris=np.array(tris), tri_uv=np.array(tuv), tri_base=np.array(tri_base), quad_orig=d["quad_orig"],
                         joint_names=d["joint_names"], joint_pos=d["joint_pos"])
     bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(filepath=os.path.join(out, "old_man_still.glb"), export_format="GLB", use_selection=True,
+                              export_apply=False, export_morph=False, export_tangents=True,
+                              export_materials="NONE", export_yup=True, export_image_format="NONE",
+                              export_cameras=False, export_vertex_color="ACTIVE", export_lights=False, export_extras=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(out, "old_man.glb"), export_format="GLB", use_selection=True,
                               export_apply=False, export_morph=True, export_morph_normal=True, export_tangents=True,
                               export_materials="NONE", export_yup=True, export_image_format="NONE",

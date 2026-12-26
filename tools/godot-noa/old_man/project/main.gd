@@ -44,7 +44,7 @@ func _ready() -> void:
 	if args.has("size"):
 		var s := _arg("size", "1920x1080").split("x")
 		get_window().size = Vector2i(int(s[0]), int(s[1]))
-	_load_character(assets.path_join("old_man.glb"))
+	_load_character(assets.path_join(_arg("glb", "old_man.glb")))
 	_build_environment()
 	_build_camera()
 	OldManLighting.apply(_arg("light", "studio"), self, env, float(_arg("exposure", "1.0")))

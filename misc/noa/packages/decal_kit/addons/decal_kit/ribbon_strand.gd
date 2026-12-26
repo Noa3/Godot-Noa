@@ -81,17 +81,17 @@ func shift_world(offset: Vector3) -> void:
 	_tip_point += offset
 	_last_tip_built += offset
 	var shifted := {}
-	var data: Array = [_committed]
+	var all_meshes: Array = [_committed]
 	for section in sections:
-		data.append(section.data)
+		all_meshes.append(section.data)
 	if _head != null:
-		data.append(_head.data)
+		all_meshes.append(_head.data)
 	if _settled != null:
-		data.append(_settled.data)
-	for data in data:
-		if data != null and not shifted.has(data.get_instance_id()):
-			shifted[data.get_instance_id()] = true
-			data.origin += offset
+		all_meshes.append(_settled.data)
+	for mesh_data in all_meshes:
+		if mesh_data != null and not shifted.has(mesh_data.get_instance_id()):
+			shifted[mesh_data.get_instance_id()] = true
+			mesh_data.origin += offset
 
 
 func get_point_count() -> int:

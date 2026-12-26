@@ -144,7 +144,7 @@ static const char *MIXER_TEXT =
 		"    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01: -18\n"
 		"    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa02: 500\n";
 
-TEST_CASE("[UnityAudioMixer] groups become buses with parents as sends") {
+TEST_CASE("[Audio][UnityAudioMixer] groups become buses with parents as sends") {
 	UnityAudioMixer::Result result;
 	REQUIRE(UnityAudioMixer::convert_text(MIXER_TEXT, result) == OK);
 	const Ref<AudioBusLayout> layout = result.layout;
@@ -165,7 +165,7 @@ TEST_CASE("[UnityAudioMixer] groups become buses with parents as sends") {
 	CHECK(String(result.group_buses["243000001"]) == "Master");
 }
 
-TEST_CASE("[UnityAudioMixer] effects are converted with their values") {
+TEST_CASE("[Audio][UnityAudioMixer] effects are converted with their values") {
 	UnityAudioMixer::Result result;
 	REQUIRE(UnityAudioMixer::convert_text(MIXER_TEXT, result) == OK);
 	const Ref<AudioBusLayout> layout = result.layout;
@@ -193,7 +193,7 @@ TEST_CASE("[UnityAudioMixer] effects are converted with their values") {
 	CHECK(send_warning);
 }
 
-TEST_CASE("[UnityAudioMixer] snapshots and exposed parameters become mixer targets") {
+TEST_CASE("[Audio][UnityAudioMixer] snapshots and exposed parameters become mixer targets") {
 	UnityAudioMixer::Result result;
 	REQUIRE(UnityAudioMixer::convert_text(MIXER_TEXT, result) == OK);
 	REQUIRE(result.snapshots.size() == 2);
@@ -210,13 +210,13 @@ TEST_CASE("[UnityAudioMixer] snapshots and exposed parameters become mixer targe
 	CHECK_FALSE(result.exposed_parameters.has("DuckRatio"));
 }
 
-TEST_CASE("[UnityAudioMixer] the bus of a group is found by its file id") {
+TEST_CASE("[Audio][UnityAudioMixer] the bus of a group is found by its file id") {
 	UnityAudioMixer::Result result;
 	REQUIRE(UnityAudioMixer::convert_text(MIXER_TEXT, result) == OK);
 	CHECK(String(result.group_buses["243000003"]) == "Voice");
 }
 
-TEST_CASE("[UnityAudioMixer] a file that is no mixer is refused") {
+TEST_CASE("[Audio][UnityAudioMixer] a file that is no mixer is refused") {
 	UnityAudioMixer::Result result;
 	ERR_PRINT_OFF;
 	CHECK(UnityAudioMixer::convert_text("--- !u!1 &100\nGameObject:\n  m_Name: A\n", result) != OK);

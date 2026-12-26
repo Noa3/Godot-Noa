@@ -31,3 +31,6 @@ Progress of work that already has its own thread: keep using `EditorProgress` / 
 
 ## Not changed on purpose
 Import results are untouched. The modal "(Re)Importing Assets" dialog stays: the editor needs the imported files before scenes can use them. Moving single steps of the import to the background is done in separate PRs, each measured first (see the stall log, `EDITOR_STALL_SCOPE`).
+
+## Scene groups
+After an import or a file change the editor refreshes the group list of the changed scenes (`scene_groups_cache.cfg`, used by the group dialogs). That loads every scene file. It now runs as the task "Updating Scene Groups" (lane `scene_groups`): the scenes are read on all cores in a worker group, and the cache is written on the main thread when the task is done. The cache content is identical to the old code (same file, checked by checksum). Until the task is done the group dialogs may show the previous list; nothing else depends on it.

@@ -46,6 +46,7 @@ class ResourceFormatImporter;
 class FileAccess;
 
 struct EditorProgressBG;
+class EditorBackgroundTask;
 class EditorFileSystemDirectory : public Object {
 	GDCLASS(EditorFileSystemDirectory, Object);
 
@@ -345,6 +346,7 @@ class EditorFileSystem : public Node {
 	HashSet<String> update_scene_paths;
 	void _queue_update_scene_groups(const String &p_path);
 	void _update_scene_groups();
+	void _scene_groups_done(const Ref<EditorBackgroundTask> &p_task, Dictionary p_data);
 	void _update_pending_scene_groups();
 	void _get_all_scenes(EditorFileSystemDirectory *p_dir, HashSet<String> &r_list);
 

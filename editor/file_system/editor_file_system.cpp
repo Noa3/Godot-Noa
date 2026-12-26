@@ -45,6 +45,7 @@
 #include "editor/doc/editor_help.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_stall_log.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/script/script_editor_plugin.h"
@@ -2357,12 +2358,21 @@ bool EditorFileSystem::_should_reload_script(const String &p_path) {
 
 void EditorFileSystem::_process_update_pending() {
 	EDITOR_STALL_SCOPE("EditorFileSystem::_process_update_pending");
-	_update_script_classes();
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_update_script_classes");
+		_update_script_classes();
+	}
 	// Parse documentation second, as it requires the class names to be loaded
 	// because _update_script_documentation loads the scripts completely.
 	if (!EditorNode::is_cmdline_mode()) {
-		_update_script_documentation();
-		_update_pending_scene_groups();
+		{
+			EDITOR_STALL_SCOPE("EditorFileSystem::_update_script_documentation");
+			_update_script_documentation();
+		}
+		{
+			EDITOR_STALL_SCOPE("EditorFileSystem::_update_pending_scene_groups");
+			_update_pending_scene_groups();
+		}
 	}
 }
 
@@ -2373,44 +2383,110 @@ void EditorFileSystem::_queue_update_script_class(const String &p_path, const Sc
 	update_script_paths_documentation.insert(p_path);
 }
 
+struct SceneGroupsRun {
+	const PackedStringArray *paths = nullptr;
+	LocalVector<PackedStringArray> groups;
+};
+
+static void _scene_groups_of_path(void *p_userdata, uint32_t p_index) {
+	SceneGroupsRun *run = static_cast<SceneGroupsRun *>(p_userdata);
+	const HashSet<StringName> scene_groups = PackedScene::get_scene_groups((*run->paths)[p_index]);
+	PackedStringArray names;
+	for (const StringName &group : scene_groups) {
+		names.push_back(group);
+	}
+	run->groups[p_index] = names;
+}
+
+// Worker thread: finds the groups of every scene (this loads the scene files) on all cores.
+static void _compute_scene_groups(const Ref<EditorBackgroundTask> &p_task, Dictionary p_data) {
+	PackedStringArray paths = p_data["paths"];
+
+	SceneGroupsRun run;
+	run.paths = &paths;
+	run.groups.resize(paths.size());
+	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_native_group_task(&_scene_groups_of_path, &run, paths.size(), -1, false, "Scene groups");
+	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
+
+	Array results;
+	for (const PackedStringArray &names : run.groups) {
+		results.push_back(names);
+	}
+	p_data["groups"] = results;
+}
+
 void EditorFileSystem::_update_scene_groups() {
-	if (update_scene_paths.is_empty()) {
-		return;
-	}
-
-	EditorProgress *ep = nullptr;
-	if (update_scene_paths.size() > 20) {
-		ep = memnew(EditorProgress("update_scene_groups", TTR("Updating Scene Groups"), update_scene_paths.size()));
-	}
-	int step_count = 0;
-
+	Vector<String> paths;
 	{
 		MutexLock update_scene_lock(update_scene_mutex);
 		for (const String &path : update_scene_paths) {
-			ProjectSettings::get_singleton()->remove_scene_groups_cache(path);
+			paths.push_back(path);
+		}
+		update_scene_paths.clear();
+	}
+	if (paths.is_empty()) {
+		return;
+	}
 
-			int index = -1;
-			EditorFileSystemDirectory *efd = find_file(path, &index);
+	PackedStringArray scan_paths;
+	for (const String &path : paths) {
+		ProjectSettings::get_singleton()->remove_scene_groups_cache(path);
 
-			if (!efd || index < 0) {
-				// The file was removed.
-				continue;
-			}
+		int index = -1;
+		EditorFileSystemDirectory *efd = find_file(path, &index);
+		if (!efd || index < 0) {
+			// The file was removed.
+			continue;
+		}
+		scan_paths.push_back(path);
+	}
 
+	if (scan_paths.is_empty()) {
+		ProjectSettings::get_singleton()->save_scene_groups_cache();
+		return;
+	}
+
+	EditorBackgroundTasks *tasks = EditorBackgroundTasks::get_singleton();
+	if (!tasks) {
+		// Without the task queue (should not happen in the editor) do it here.
+		for (const String &path : scan_paths) {
 			const HashSet<StringName> scene_groups = PackedScene::get_scene_groups(path);
 			if (!scene_groups.is_empty()) {
 				ProjectSettings::get_singleton()->add_scene_groups_cache(path, scene_groups);
 			}
-
-			if (ep) {
-				ep->step(efd->files[index]->file, step_count++, false);
-			}
 		}
-
-		memdelete(ep);
-		update_scene_paths.clear();
+		ProjectSettings::get_singleton()->save_scene_groups_cache();
+		return;
 	}
 
+	// Loading every scene takes long in big projects. The groups are only needed by the group dialogs, so this
+	// runs in the background and the results are stored on the main thread when it is done.
+	Dictionary data;
+	data["paths"] = scan_paths;
+	// The dictionary is shared: the work adds the "groups" entry, the done callable reads it.
+	tasks->add_task(TTR("Updating Scene Groups"), callable_mp_static(&_compute_scene_groups).bind(data), callable_mp(this, &EditorFileSystem::_scene_groups_done).bind(data), "scene_groups", 0, false);
+}
+
+void EditorFileSystem::_scene_groups_done(const Ref<EditorBackgroundTask> &p_task, Dictionary p_data) {
+	Dictionary data = p_data;
+	if (!data.has("groups")) {
+		return;
+	}
+	PackedStringArray paths = data["paths"];
+	Array results = data["groups"];
+	for (int i = 0; i < paths.size() && i < results.size(); i++) {
+		PackedStringArray names = results[i];
+		int index = -1;
+		if (names.is_empty() || !find_file(paths[i], &index) || index < 0) {
+			// No groups, or the file was removed while the scan ran.
+			continue;
+		}
+		HashSet<StringName> scene_groups;
+		for (const String &name : names) {
+			scene_groups.insert(name);
+		}
+		ProjectSettings::get_singleton()->add_scene_groups_cache(paths[i], scene_groups);
+	}
 	ProjectSettings::get_singleton()->save_scene_groups_cache();
 }
 

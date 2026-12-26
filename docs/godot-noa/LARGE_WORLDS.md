@@ -1,0 +1,99 @@
+# Riesige Welten ohne Zittern (Modul `large_world`)
+
+Godot rechnet Positionen mit 32-Bit-Kommazahlen. Diese Zahlen werden weit weg vom Nullpunkt grob. Dann wackeln Meshes, wenn sich die Kamera bewegt, langsame Körper bleiben stehen, und Schüsse treffen daneben. Das Modul `large_world` löst das, ohne dass der Entwickler eine besondere Godot-Version braucht.
+
+## Benutzen
+
+1. Knoten `FloatingOrigin` als Kind des Knotens anlegen, der die Welt enthält (oder `world_root` setzen). Kamera oder Spieler müssen darunter liegen. Mit `target` kann man einen anderen Knoten wählen, sonst gilt die aktive Kamera.
+2. Fertig. Entfernt sich das Ziel weiter als `shift_threshold` (Standard 1024 m, je Achse) vom Nullpunkt, wird die ganze Welt um ganze Zellen zurückgeschoben. Der Spieler merkt nichts und die Verschiebung verliert keine Genauigkeit (Zellgröße ist eine Zweierpotenz).
+3. Knoten, die stehen bleiben sollen (zum Beispiel ein Himmel, der der Kamera folgt), kommen in die Gruppe `floating_origin_ignore`.
+4. Positionen, die ein Skript länger speichert (Wegpunkte, Markierungen), entweder als `WorldPosition` speichern oder das Signal `origin_shifted(shift, cells)` abfragen und `shift` addieren.
+
+Wer nur die Höhe nicht verschoben haben will (Spiel am Boden, Boden bei `y = 0`), schaltet `shift_vertical` aus.
+
+## WorldPosition: exakte Position für alles, was kein Knoten ist
+
+`WorldPosition` hat `space_id`, `cell` (`Vector3i`) und `offset` (`Vector3` innerhalb der Zelle). Die Zellgröße steht in der Projekteinstellung `large_world/cell_size` (Standard 1024, wird auf eine Zweierpotenz gerundet, braucht Neustart). So ist die Position überall gleich genau (unter 0,1 mm), bis zu etwa 2 Milliarden Zellen, also Milliarden Kilometer. Alles geht auch im normalen Single-Precision-Build.
+
+- `FloatingOrigin.to_world_position(local)` und `to_local(world_position)` rechnen zwischen Knotenposition und `WorldPosition` um.
+- `relative_to(other)` liefert den exakten Abstand als `Vector3` (in 64 Bit gerechnet), `moved_by(delta)`, `lerp_to`, `distance_to` sind exakt über jede Entfernung.
+- `to_bytes()` / `from_bytes()` schreibt 29 Bytes in einem festen Format (erstes Byte = Version) für Netzwerk und Spielstände.
+- Gleichheit: `is_equal()` / `is_equal_approx()` (nicht `==`, das vergleicht die Objekte).
+- Verschiedene `space_id` lassen sich nicht messen: Fehlermeldung, Ergebnis Null. Das ist der Platz für die verschachtelten Räume mit eigenem Maßstab (siehe unten).
+
+### Mehrspieler
+
+Jeder Spieler hat seinen eigenen Nullpunkt. Über das Netz gehen nur `WorldPosition`-Werte (oder die drei Felder `space_id`, `cell`, `offset`), nie `Vector3` der Welt. Der Empfänger rechnet mit seinem eigenen `FloatingOrigin` in lokale Koordinaten um. Der Server mit weit verteilten Spielern kann nicht für alle nahe am Nullpunkt sein: Empfehlung ist dort die Bauart `precision=double` (nur der Server, die Clients bleiben Single), alternativ je Gebiet eine eigene Physikwelt mit eigenem `FloatingOrigin`.
+
+## Messwerte (Cloud, Software-Vulkan, GodotPhysics)
+
+`tests/large_world/measure_precision.gd` (Rechengenauigkeit und Physik) und `render_jitter.gd` (Bild).
+
+**Rechengenauigkeit** (Kamera und Objekt als 32-Bit-Transform, wie der Renderer sie verrechnet; Spalte 3 ist der größte Fehler beim Bewegen der Kamera in 1-mm-Schritten):
+
+| Abstand vom Nullpunkt | Kleinster Schritt | Größter Fehler (Kamera in 1-mm-Schritten) | Bildfehler bei 2 m, 1080p (Pixel) |
+|---|---|---|---|
+| 0 m | 0.0 mm | 0.00 mm | 0.0 |
+| 1000 m | 0.061 mm | 0.03 mm | 0.0 |
+| 10000 m | 0.977 mm | 0.48 mm | 0.2 |
+| 100000 m | 7.812 mm | 3.81 mm | 1.3 |
+| 1000000 m | 62.5 mm | 31.00 mm | 10.9 |
+| 10000000 m | 1000.0 mm | 39.00 mm | 13.7 |
+
+Bei 10 000 km kann sich die Kamera gar nicht mehr in Schritten unter 1 m bewegen, der Fehler in der Tabelle ist dort nur ein Zufallswert.
+
+**Physik** (GodotPhysics, ein Körper mit 0,2 m/s, 2 Sekunden lang; erwartet 400 mm):
+
+| Abstand vom Nullpunkt | Körper bewegt sich um |
+|---|---|
+| 0 m | 400,0 mm |
+| 1 km | 402,8 mm |
+| 10 km | 351,6 mm (ruckelt: Schritte zu klein für die Zahl) |
+| 100 km | **0,0 mm (bleibt stehen)** |
+| 1000 km | 0,0 mm |
+| 10 000 km | 0,0 mm |
+
+Ein schräger Strahl (Raycast) traf in diesem Test bis 10 000 km auf den Punkt genau, weil Start und Ziel dort exakt darstellbare Zahlen waren. Das Problem ist also nicht die Strahlberechnung, sondern dass Körper und Ziele nur auf die Zahlengrenzen genau stehen können.
+
+**Bild** (`render_jitter.gd`, Forward+, 640x400, Sichtfeld 5 Grad, Kamera in 0,5-mm-Schritten bewegt, Kante eines Balkens in 2 m Abstand; Nullpunkt = Ergebnis bei 0 km):
+
+![Kante des Balkens beim Bewegen der Kamera, ohne und mit FloatingOrigin](images/large-worlds-jitter.png)
+
+Ohne `FloatingOrigin` springt die Kante bei 100 km in Stufen von 18 Pixeln (alle 8 mm) und steht bei 1000 km ganz still. Mit `FloatingOrigin` ist die Linie bei 10 km, 100 km, 1000 km und 10 000 km gleich der bei 0 km (bis auf ein Pixel).
+
+## Was beim Verschieben passiert
+
+- Alle `Node3D` unter der Wurzel (außer in der Ignore-Gruppe) werden um `-Zellen * Zellgröße` verschoben, die Wurzel selbst nicht. `top_level`-Knoten werden einzeln verschoben. Bodys, Areas, Lichter, Meshes, Navigationsregionen laufen so mit; Geschwindigkeiten bleiben, Areas lösen kein Signal aus (getestet).
+- Ist die Physik-Interpolation an, wird sie für die verschobenen Knoten zurückgesetzt (sonst würden die Objekte einen Frame lang über die Karte fliegen).
+- `Camera3D` und `AudioStreamPlayer3D` setzen beim Zurücksetzen ihre Geschwindigkeitsverfolgung für den Doppler-Effekt zurück (kleine Engine-Änderung, gilt auch für normale Teleports): sonst gäbe es einen Frame mit riesiger Geschwindigkeit.
+- Ein laufendes `NavigationAgent3D` bekommt sein Ziel um die Verschiebung korrigiert (noch nicht getestet).
+- Ohne Physik-Interpolation bleiben die Vorwerte der Instanzen unverändert: Kamera und Objekte sind gemeinsam verschoben, die Bewegungsvektoren für TAA sollten damit stimmen (am PC prüfen).
+- Das optionale globale Shader-Parameter (`shader_parameter`, ein `vec3`) enthält den Nullpunkt modulo `shader_wrap_size`, damit Muster nach Weltposition (Wolken, Wasser, Rauschen) nicht springen.
+- Die Verschiebung läuft im Physik-Tick (Priorität 1000, nach den Knoten, die den Spieler bewegen).
+
+## Grenzen (Stand Stufe 1)
+
+- Bereits ausgestoßene Weltraum-Partikel (`GPUParticles3D` ohne `local_coords`) bleiben für ihre Lebenszeit am alten Ort. Kurzlebige Partikel fallen kaum auf; ein Verschieben der Partikel im Shader ist Stufe 1b.
+- Eine Verschiebung weckt schlafende Körper und kann in sehr großen Szenen einen Frame lang ruckeln (viele statische Körper).
+- SDFGI, Volumennebel mit Zeit-Glättung und Reflexionssonden zeichnen nach dem Verschieben einmal neu. Nicht gemessen (keine GPU in der Cloud).
+- Code, der Weltpositionen länger als einen Tick in `Vector3` hält, muss `origin_shifted` auswerten oder `WorldPosition` nehmen.
+- Ein Schuss auf weite Strecken, doppelte Genauigkeit und verschachtelte Räume mit eigenem Maßstab folgen in eigenen PRs (siehe unten).
+
+## Plan
+
+1. (dieser PR) `WorldPosition`, `FloatingOrigin`, Messungen.
+2. `ProjectileTracer3D` (Teilstrecken, relativ zum Schützen) und `WorldAnchor3D` (Replikation für Mehrspieler).
+3. Doppelte Genauigkeit prüfen (Bauart `precision=double`).
+4. Verschachtelte Räume mit eigenem Maßstab (Sonnensystem, Planet, Raumschiff, Käfer) und Laden um den Spieler.
+
+## Testen
+
+```
+godot --headless --path tests/large_world -s shift_test.gd         # Funktionstest, Exitcode 0 = gut
+godot --headless --path tests/large_world -s measure_precision.gd  # Messtabellen
+xvfb-run godot --path tests/large_world --resolution 640x400 -s render_jitter.gd -- [--origin] --distances=0,1e4,1e5,1e6
+```
+
+## Modul entfernen
+
+`scons module_large_world_enabled=no`. Ohne die Knoten `FloatingOrigin` und `WorldPosition` im Projekt lässt ein Export das Modul von selbst weg. Bestehende Projekte ändern sich nicht; nur die zwei kleinen Doppler-Änderungen in `camera_3d.cpp` und `audio_stream_player_3d.cpp` bleiben.

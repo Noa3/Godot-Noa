@@ -138,4 +138,4 @@ Zuerst gemessen, dann gebaut. Die Cloud hat nur eine Software-GPU (lavapipe): di
 2. ~~**PR 3, `ParticleSystem3D`:**~~ Dauer, Schleife, Startverzögerung, Bursts, Rate over Distance, `Play/Stop/Pause/Emit/Clear` (dieser Stand; die C#-Schicht aus PR 7 kann darauf aufsetzen).
 3. **PR 4, Import:** `.unity`/`.prefab` lesen (`ParticleSystem`, `ParticleSystemRenderer`), Kurven und Verläufe in Texturen backen, den Rest im Importbericht nennen. Baut auf `modules/unity_import` (PR 7) auf.
 4. ~~**PR 5, Tempo:**~~ gemessen, `ParticlePool` gebaut, Rest begründet offen (dieser Stand).
-5. **VFX Graph:** zuerst prüfen, wie viel sich auf den Graph-Editor (VisualShader, Partikel-Knoten aus PR 123) abbilden lässt. Quellen nur Handbuch und frei lizenzierte Beispiele.
+5. ~~**VFX Graph:**~~ Studie fertig, siehe `VFX_GRAPH_STUDIE.md` (Abbildung auf den Graph-Editor, Lücken, Vorschlag in Schritten). Bauen erst nach Noas Entscheidung.

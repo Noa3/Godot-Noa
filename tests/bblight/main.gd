@@ -26,6 +26,7 @@ extends Node3D
 #   --ref=1           with --lshape: the L as static geometry (the reference that SDFGI voxelizes)
 #   --lflip           the L mesh itself is mirrored (the column on the right), for comparing with --objscale=-1,1,1
 #   --objcol=r,g,b    color of the object (default 0.2,0.35,0.8)
+#   --sun=<f>         energy of the sun (default 1.5)
 #   --bounce=<0|1>    moving objects throw light back (default 1)
 #   --ref=2           the box as static geometry (the reference that SDFGI lights itself); needs --objsize, --objpos
 #   --many=<n>        n more moving L meshes, each a different mesh (own field), along the back wall of the room
@@ -41,6 +42,7 @@ var obj_pos := Vector3(0, 1.1, 3.15)
 var obj_size := Vector3(1.6, 2.2, 0.5)
 var dyn_obj: MeshInstance3D = null
 var lflip := false
+var sun_energy := 1.5
 var obj_col := Color(0.2, 0.35, 0.8)
 
 func _box(pos: Vector3, size: Vector3, col: Color) -> void:
@@ -151,6 +153,8 @@ func _ready() -> void:
 		elif a.begins_with("--objcol="):
 			var v := a.substr(9).split(",")
 			obj_col = Color(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--sun="):
+			sun_energy = float(a.substr(6))
 		elif a.begins_with("--bounce="):
 			bounce = int(a.substr(9))
 		elif a == "--lflip":
@@ -191,7 +195,7 @@ func _ready() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, 35, 0)
-	sun.light_energy = 0.0 if nosun else 1.5
+	sun.light_energy = 0.0 if nosun else sun_energy
 	sun.shadow_enabled = true
 	add_child(sun)
 

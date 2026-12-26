@@ -342,6 +342,20 @@ Licht, das benachbarte Wände in die Luftvoxel „geblutet“ haben). Jetzt sind
   Eigenleuchten. Das Licht auf statischen Flächen aktualisiert SDFGI nur alle paar Frames (`frames_to_update_lights`): wandert ein Objekt
   fort, bleibt sein Schatten auf dem GI-Licht so lange stehen.
 
+### Stufe 3c, Nachmessung nach den ersten PC-Werten
+
+Die ersten Zahlen in der Cloud (Boden daneben +0,67 gegen +0,61 der statischen Referenz) waren ein Messfehler: bei Sonne 1,5 war der Boden im
+Bild ausgebrannt. Richtig gemessen (Pixel unter 235, ohne die Kiste selbst, rote Kiste gegen statische rote Kiste, Rot-Kanal) lag das erste Licht
+am Boden bei etwa dem 2,2-Fachen und im Fernfeld bei 12 bis 35 %. Der Auszug der Lichttextur zeigte: die Schattenseiten stimmten, die Sonnenseiten
+waren etwa doppelt so hell. Ursache: der Schattenmarsch der Objekte begann 1,5 Zellen vor der Fläche im Feld ohne die Objekte, der Direktlicht-Pass
+beginnt an der Fläche selbst, im Feld mit den Objekten, und nimmt den kleinsten Abstand auf dem Weg als weichen Schatten (flach auftreffendes Licht
+wird dadurch schwächer). Jetzt macht der Licht-Pass dasselbe, und der Ring um die Fläche ist wie bei SDFGI die 26 Nachbarn (bis 1,25 Zellen).
+
+Danach: Mittel über das Bild ohne die Kiste, bewegt gegen statisch: 0,98 (Kiste nahe der Tür) und 0,93 (Kiste weiter weg). Am Boden neben der Kiste
+etwa das 1,2-Fache. Im Fernfeld (Tür/Innenraum, 3 bis 8 m entfernt) kommt weiter zu wenig an (Kiste nahe: 44 %, weit: etwa 8 bis 15 %). Der Auszug
+der Lichttextur zeigt gleiche Schattenseiten wie bei der statischen Kiste, die Ursache liegt also nicht im geschriebenen Licht, sondern im Weg dorthin.
+Offen. Wiederholen mit `tests/bblight/compare_bounce.sh <godot> [x,y,z] [Sonne]`.
+
 ## Test (Stand 2026-12-26)
 
 Gebaut und gelaufen in der Cloud-VM mit Software-Vulkan (lavapipe, kein echter Grafikchip).

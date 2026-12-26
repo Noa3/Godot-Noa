@@ -755,6 +755,9 @@ public:
 		// static lights were updated. Both do nothing when no proxy was written.
 		void bblight_restore_dynamic();
 		void bblight_stamp_dynamic(const Vector3 &p_camera);
+#ifdef DEBUG_ENABLED
+		void bblight_debug_dump(); // Diagnostic, see gi.cpp.
+#endif
 		void bblight_light_dynamic(); // After update_light(): the light the objects throw back.
 		uint32_t bblight_frame_counts[SDFGI::MAX_CASCADES] = {}; // Proxies written to each cascade by the last bblight_stamp_dynamic().
 		bool bblight_frame_bounce[SDFGI::MAX_CASCADES] = {};

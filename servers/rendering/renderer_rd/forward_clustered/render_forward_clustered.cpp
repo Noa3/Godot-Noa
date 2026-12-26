@@ -2145,6 +2145,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 				sdfgi->update_light();
 #ifndef BBLIGHT_DISABLED
 				sdfgi->bblight_light_dynamic(); // Moving objects throw light back.
+#ifdef DEBUG_ENABLED
+				sdfgi->bblight_debug_dump();
+#endif
 #endif
 			}
 		}

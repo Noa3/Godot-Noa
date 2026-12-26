@@ -43,6 +43,19 @@ AudioMixer.clear_parameter("MusicVolume")  # snapshots may control it again
 
 A value set through a parameter is not changed by snapshots until `clear_parameter`.
 
+## Ducking
+
+`AudioEffectDuck` makes a bus quieter while another bus is loud (music under speech). Add it to the
+bus that should get quieter (Audio panel > Add Effect > `AudioEffectDuck`), set `sidechain` to the loud bus
+(for example `Voice`) and choose `duck_db` (how much), `threshold_db`, `attack_ms`, `hold_ms`, `release_ms`.
+Order in the bus list: the side chain bus must stand **after** (to the right of) the bus with the effect,
+because buses are mixed from the right to the left. All settings can be faded by snapshots and parameters, e.g.
+`AudioMixer.expose_parameter("DuckAmount", "Music/effect/0/duck_db")`.
+
 ## Tests
 
-`bin/godot.linuxbsd.editor.x86_64 --headless --test --test-case="*AudioMixer*"`
+
+`bin/godot.linuxbsd.editor.x86_64 --headless --test --test-case="*AudioMixer*,*AudioEffectDuck*"`
+
+The duck tests render samples (constant music, side chain on and off) and compare the gain in dB with the
+expected curve (attack, hold, release, knee).

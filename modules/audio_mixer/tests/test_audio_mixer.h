@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../audio_effect_duck.h"
 #include "../audio_mixer.h"
 #include "../audio_mixer_snapshot.h"
 
@@ -233,6 +234,119 @@ TEST_CASE("[Audio][AudioMixer] unknown buses and effects are skipped without har
 	CHECK(fixture.server->get_bus_volume_db(2) == doctest::Approx(-3.0f));
 	CHECK_FALSE(AudioMixer::write_target("Gone/volume_db", -1.0));
 	CHECK_FALSE(AudioMixer::write_target("Music/volume_db", "loud"));
+}
+
+// Renders `frames` of constant music (0.5) with a trigger that is 0.5 (-6 dB) while on, and returns the
+// output level in dB relative to the music at the end of each block.
+static float render_gain_db(AudioDuckState &p_state, const AudioDuckState::Settings &p_settings, float p_trigger, int p_frames) {
+	Vector<AudioFrame> music;
+	Vector<AudioFrame> trigger;
+	Vector<AudioFrame> out;
+	music.resize(p_frames);
+	trigger.resize(p_frames);
+	out.resize(p_frames);
+	for (int i = 0; i < p_frames; i++) {
+		music.write[i] = AudioFrame(0.5f, -0.5f);
+		trigger.write[i] = AudioFrame(p_trigger, p_trigger);
+	}
+	p_state.process(p_settings, music.ptr(), p_trigger >= 0.0f ? trigger.ptr() : nullptr, out.ptrw(), p_frames);
+	return Math::linear_to_db(out[p_frames - 1].left / 0.5f);
+}
+
+TEST_CASE("[AudioEffectDuck] a loud side chain lowers the signal by the set amount") {
+	AudioDuckState state;
+	AudioDuckState::Settings settings; // -30 dB threshold, -12 dB duck, 20 ms attack, 100 ms hold, 600 ms release.
+
+	CHECK(render_gain_db(state, settings, 0.0f, 4410) == doctest::Approx(0.0f).epsilon(0.01).scale(1.0));
+
+	// Half way through the attack (time constant 20 ms) the gain is a little over 63 % of the way.
+	const float during_attack = render_gain_db(state, settings, 0.5f, 882);
+	CHECK(during_attack < -6.0f);
+	CHECK(during_attack > -11.0f);
+
+	CHECK(render_gain_db(state, settings, 0.5f, 44100) == doctest::Approx(-12.0f).epsilon(0.01));
+}
+
+TEST_CASE("[AudioEffectDuck] the signal returns after the hold and release times") {
+	AudioDuckState state;
+	AudioDuckState::Settings settings;
+	render_gain_db(state, settings, 0.5f, 44100);
+
+	// 50 ms after the side chain ended (the detector forgets in 10 ms, hold is 100 ms): still fully ducked.
+	CHECK(render_gain_db(state, settings, 0.0f, 2205) == doctest::Approx(-12.0f).epsilon(0.02));
+	// Hold (100 ms) + one release time (600 ms) after the end: back about 63 % of the way.
+	const float after_one_release = render_gain_db(state, settings, 0.0f, int(0.65f * 44100));
+	CHECK(after_one_release == doctest::Approx(-12.0f * 0.368f).epsilon(0.1));
+	// A long time later: back to normal.
+	CHECK(render_gain_db(state, settings, 0.0f, 5 * 44100) == doctest::Approx(0.0f).epsilon(0.01).scale(1.0));
+}
+
+TEST_CASE("[AudioEffectDuck] a quiet side chain and no side chain do nothing") {
+	AudioDuckState::Settings settings;
+	{
+		AudioDuckState state;
+		// 0.001 is -60 dB, far below the -30 dB threshold and its knee.
+		CHECK(render_gain_db(state, settings, 0.001f, 44100) == doctest::Approx(0.0f).epsilon(0.01).scale(1.0));
+	}
+	{
+		AudioDuckState state;
+		render_gain_db(state, settings, 0.5f, 44100);
+		// Trigger bus removed: the gain goes back to 0 dB.
+		CHECK(render_gain_db(state, settings, -1.0f, 5 * 44100) == doctest::Approx(0.0f).epsilon(0.01).scale(1.0));
+	}
+	{
+		AudioDuckState state;
+		settings.duck_db = 0.0f;
+		CHECK(render_gain_db(state, settings, 0.5f, 44100) == doctest::Approx(0.0f).epsilon(0.01).scale(1.0));
+	}
+}
+
+TEST_CASE("[AudioEffectDuck] the knee makes the ducking set in gradually") {
+	AudioDuckState::Settings settings;
+	settings.threshold_db = -20.0f;
+	settings.knee_db = 10.0f;
+	settings.attack_ms = 0.0f;
+	settings.hold_ms = 0.0f;
+	// Trigger level of -20 dB (0.1): in the middle of the knee, smoothstep 0.5, so half of -12 dB.
+	// (The detector only follows the peak, a constant signal is its own peak.)
+	{
+		AudioDuckState state;
+		CHECK(render_gain_db(state, settings, 0.1f, 4410) == doctest::Approx(-6.0f).epsilon(0.02));
+	}
+	// -30 dB (0.0316) is at the lower end of the knee: no ducking. -10 dB (0.316) at the upper end: all of it.
+	{
+		AudioDuckState state;
+		CHECK(render_gain_db(state, settings, 0.0316f, 4410) == doctest::Approx(0.0f).epsilon(0.05).scale(1.0));
+	}
+	{
+		AudioDuckState state;
+		CHECK(render_gain_db(state, settings, 0.316f, 4410) == doctest::Approx(-12.0f).epsilon(0.01));
+	}
+}
+
+TEST_CASE("[Audio][AudioEffectDuck] settings reach the effect and snapshots can fade them") {
+	MixerFixture fixture;
+	AudioServer *server = fixture.server;
+	Ref<AudioEffectDuck> duck;
+	duck.instantiate();
+	duck->set_sidechain("Voice");
+	duck->set_duck_db(-20.0f);
+	server->add_bus_effect(2, duck);
+	CHECK(server->get_bus_effect(2, 0)->get("sidechain") == Variant(StringName("Voice")));
+
+	Ref<AudioMixerSnapshot> snapshot;
+	snapshot.instantiate();
+	snapshot->capture_bus("Voice");
+	CHECK(snapshot->has_value("Voice/effect/0/duck_db"));
+
+	AudioMixer *mixer = AudioMixer::get_singleton();
+	mixer->expose_parameter("DuckAmount", "Voice/effect/0/duck_db");
+	mixer->tween_parameter("DuckAmount", -6.0, 2.0);
+	mixer->process(1.0);
+	CHECK(duck->get_duck_db() == doctest::Approx(-13.0f));
+	mixer->process(1.0);
+	CHECK(duck->get_duck_db() == doctest::Approx(-6.0f));
+	mixer->remove_exposed_parameter("DuckAmount");
 }
 
 } // namespace TestAudioMixer

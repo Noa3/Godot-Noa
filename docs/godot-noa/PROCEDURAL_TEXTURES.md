@@ -97,6 +97,35 @@ trotzdem Startzeit: gemessen auf der langsamen Cloud-Maschine (Quelltext, kein E
 Wer ausschließlich gebackene Dateien lädt, schaltet das Plug-in vor dem Export ab (dann verschwinden die Autoloads) und
 hat keine Startkosten.
 
+## Vorhandene Normal Maps und Bilder des Projekts als Eingang
+
+Der Knoten **Texture Input** liest ein Bild aus dem Projekt (Normal Map, Höhenkarte, Farbe, Maske) in den Graphen.
+Er liest die Quelldatei, nicht die importierte Textur, damit die Import-Kompression (VRAM) das Bild nicht verändert.
+Beliebige Größe, auch eine andere als der Graph.
+
+- **Art** (`kind`): 0 Farbe/Daten, 1 Normal Map OpenGL (Godot, Y+), 2 Normal Map DirectX (grün gespiegelt, Unity/Unreal).
+  Zweikanalige Normal Maps (blau fehlt) erkennt der Knoten und baut Z neu. Passt der Dateiname nicht zur Art
+  (`_dx` gelesen als OpenGL und umgekehrt), zeigt `get_hint()` einen Hinweis; die Art wird nie heimlich geändert.
+- **Intern** nutzt Material Maker für Normal Maps (1−r, g, 1−b) einer OpenGL-Karte, die flache Normale ist
+  `(0.5, 0.5, 0.0)`. Texture Input und der Material-Ausgang rechnen das hin und zurück (Test: Hin- und
+  Rückweg ist bis 0,003 identisch, DirectX ebenso).
+- **Normal → Normal**: `normal_strength` (Stärke, danach normalisiert), `normal_rotate` (dreht mit dem Bild, Test:
+  gleich wie die Höhe vorher drehen), `normal_blend2` (Detail-Normal darüber, reoriented normal mapping; flache
+  Ebene oder Deckkraft 0 ändert nichts, getestet), `normal_map_convert` (OpenGL ↔ DirectX).
+  Kachelbar machen: die Knoten „Make Tileable“ aus der Bibliothek, dann Normal Map neu bilden.
+- **Normal → anderes**: `normal2height` (Höhe aus der Normal Map, vorhanden; Test: Korrelation 1,00 mit der
+  Ursprungshöhe auf glattem Rauschen. Es ist eine Schätzung, weil die Normal Map nur die Steigung kennt; bei
+  harten Kanten und nicht kachelnden Bildern ungenauer), `normal_curvature` (Krümmung, getrennt Kanten und
+  Mulden; Test: Korrelation 0,99 mit der negativen Laplace der Höhe), `normal_to_ao` (Verdeckung über die
+  Höhe), `normal_roughness` (Rauheit aus feinem Detail). Aus Höhe oder Farbe eine Normal Map: `normal_map` (vorhanden).
+- Beispiel `normal_worn`: eigene Normal Map hinein, abgenutzte Farbe über Metall heraus (Kanten blank, Schmutz in den Mulden).
+- **Export**: Wird ein Graph beim Start oder im Spiel erzeugt, gehören seine Eingangsbilder ins Spiel; das Export-Plugin
+  legt sie unverändert dazu und zählt sie in der Größenzeile mit. Nutzt ein Spiel das Bild sonst nirgends, liegt es
+  zusätzlich als importierte Textur im Paket (Godot importiert jedes Bild); dann in der Import-Einstellung des Bildes
+  „Keep File (exported as is)“ wählen, um die doppelte Größe zu sparen. Gebackene Graphen bringen nur die Ergebnisse mit.
+  Der Zwischenspeicher-Schlüssel enthält die Eingangsbilder (SHA-256): ein geändertes Bild gibt ein neues Ergebnis.
+  Der Export selbst ist in der Cloud nicht geprüft (keine Export-Vorlagen); der Editor lädt das Plugin ohne Fehler.
+
 ## Export
 
 Das Export-Plugin nimmt nur auf, was die `TextureGraph`-Ressourcen des Projekts brauchen: die Rezepte (verkleinert),
@@ -170,7 +199,7 @@ lassen) ist die nächste Stufe, siehe unten.
 
 Kommandos (im Ordner des Repos):
 
-    godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified contexts oom
+    godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified contexts normals oom
 
 - `nodes`: rendert jeden Knoten einmal (64²) und meldet, was nicht übersetzt.
 - `examples`: erzeugt die 10 Beispiele (256²).
@@ -179,6 +208,7 @@ Kommandos (im Ordner des Repos):
 - `determinism`: zweimal erzeugen, Bild bitgleich.
 - `tiling`: Naht-Messung über den Rand.
 - `contexts`: Knoten, die Nachbarn brauchen (`twist`, `sdf3d_bend`), in einer Kette gerendert.
+- `normals`: Texture Input (OpenGL, DirectX, zweikanalig), Stärke, Drehen, Blenden, Krümmung, Normal→Höhe, Eingangsbilder und Zwischenspeicher-Schlüssel.
 - `oom`: Textur-Anlegen schlägt nach drei Texturen fehl (volle Karte): ein Fehler, `null`, danach geht es wieder.
 - `minified`: verkleinerte Knoten- und Rezeptdateien geben dasselbe Bild.
 - Vorschau: `godot --path packages/procedural-textures res://tests/preview.tscn -- <Ordner> <Größe als Zweierpotenz> [Namen]`

@@ -45,3 +45,21 @@ works inside `fast_blur`.
 
 `rusted_metal` and `marble` were rebuilt (`tools/build_examples.py`); `tiles`, `wood` use less saturated colours;
 `wooden_floor` is shifted so that no plank joint lies on the picture's border.
+
+## Added by Godot-Noa: existing normal maps in, new things out
+
+Original code (MIT, like the package), not taken from Material Maker:
+
+- `Texture Input` (`engine/nodes/gen_project_texture.gd`, type `texture_input`): reads a picture of the
+  project (colour/data, normal map OpenGL, normal map DirectX; two-channel normal maps get their blue
+  channel rebuilt). Reads the source file, so the import compression (VRAM) does not touch it.
+- `normal_strength`, `normal_rotate`, `normal_curvature` (curvature, edges, hollows), `normal_roughness`,
+  `normal_to_ao` (`tools/build_normal_nodes.py` writes the node files).
+- Example `normal_worn` (`examples/normal_worn.ptex`, input picture `examples/inputs/brick_normal.png`, made from
+  the package's own brick graph): a normal map goes in, painted metal with worn edges and dirt in the hollows
+  comes out.
+- Existing nodes that fit and were checked by tests: `normal_blend2` (reoriented normal mapping), `normal2height`
+  (normal map back to height), `normal_map` (height to normal map), `normal_map_convert` (OpenGL/DirectX).
+- Export: the pictures read by Texture Input nodes are shipped as they are and counted in the size line.
+  The export plugin now also adds the node files of graphs that carry their recipe inside the resource
+  (these were missing before).

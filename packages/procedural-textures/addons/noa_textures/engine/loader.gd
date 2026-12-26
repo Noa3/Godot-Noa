@@ -220,6 +220,7 @@ func create_gen(data : Dictionary, fix : bool = true):
 		reroute = "gen_reroute",
 		comment_line = "gen_comment_line",
 		portal = "gen_portal",
+		texture_input = "gen_project_texture",
 	}
 	var generator = null
 	for g in guess:

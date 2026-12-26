@@ -101,6 +101,17 @@ the Compatibility renderer has no compute shaders of its own, but the card usual
 cannot be created (no Vulkan, the card is out of memory, `--headless`), `is_gpu_available()` is `false` and the CPU
 filter is used without anything else changing; the same happens with `use_gpu = false`. Both are tested.
 
+## Quitting in the middle of the work
+
+The module's rendering device lives on its own thread and is freed there, with all its shaders and the sampler, when the
+module shuts down (`free_device()`), the same way Betsy does it; a device that is still alive when the program ends has
+crashed NVIDIA's driver in another package. Jobs that are already queued finish first. Jobs that come after the shutdown
+began (a worker thread of a `TextureUpscaler` that is still running) are refused at once, so they use the CPU or give up
+instead of waiting for a thread that is gone. `test_quit.tscn` quits in the middle of an upscale, once with a
+`TextureUpscaler` and once with a `TextureUpscaleQueue` (`-- upscaler` or `-- queue`, with a display and
+`--rendering-driver vulkan`); the exit code must be 0 within a few seconds. Passed on a software Vulkan device; the NVIDIA
+crash itself could not be reproduced here.
+
 ## Tests
 
 `modules/texture_upscale/tests/project`. Run `godot --headless --path modules/texture_upscale/tests/project` for the 37

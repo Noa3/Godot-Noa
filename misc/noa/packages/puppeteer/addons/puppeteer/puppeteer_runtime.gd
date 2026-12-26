@@ -180,7 +180,7 @@ func _load_nodes() -> void:
 				n["color"] = _color(d.get("color", [1, 1, 1, 1]))
 				n["blend"] = String(d.get("blend", "normal"))
 				n["mask_ids"] = d.get("masks", [])
-				n["mask_only"] = bool(d.get("mask_only", false))
+				n["mask_only"] = bool(d.get("mask_only", false)) or bool(d.get("hidden", false))
 				n["vertices"] = n["rest_vertices"].duplicate()
 				var colors := PackedColorArray()
 				colors.resize(n["vertices"].size())

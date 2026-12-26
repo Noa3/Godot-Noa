@@ -395,6 +395,37 @@ WorkerThreadPool::TaskID WorkerThreadPool::add_native_task(void (*p_func)(void *
 	return _add_task(Callable(), p_func, p_userdata, nullptr, p_high_priority, p_description);
 }
 
+void WorkerThreadPool::add_native_tasks(void (*p_func)(void *), void *const *p_userdata, uint32_t p_count, bool p_high_priority, TaskID *r_task_ids, const String &p_description) {
+	if (p_count == 0) {
+		return;
+	}
+	if (p_count == 1 || threads.is_empty()) {
+		for (uint32_t i = 0; i < p_count; i++) {
+			r_task_ids[i] = add_native_task(p_func, p_userdata[i], p_high_priority, p_description);
+		}
+		return;
+	}
+
+	LocalVector<Task *> posted;
+	posted.resize(p_count);
+
+	MutexLock<BinaryMutex> lock(task_mutex);
+
+	for (uint32_t i = 0; i < p_count; i++) {
+		Task *task = task_allocator.alloc();
+		TaskID id = last_task++;
+		task->self = id;
+		task->native_func = p_func;
+		task->native_func_userdata = p_userdata[i];
+		task->description = p_description;
+		tasks.insert(id, task);
+		r_task_ids[i] = id;
+		posted[i] = task;
+	}
+
+	_post_tasks(posted.ptr(), p_count, p_high_priority, lock, false, 1);
+}
+
 WorkerThreadPool::TaskID WorkerThreadPool::_add_task(const Callable &p_callable, void (*p_func)(void *), void *p_userdata, BaseTemplateUserdata *p_template_userdata, bool p_high_priority, const String &p_description, bool p_pump_task) {
 	MutexLock<BinaryMutex> lock(task_mutex);
 

@@ -34,6 +34,7 @@
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/templates/local_vector.h"
 #include "servers/physics_3d/physics_server_3d_manager.h"
 
 #include <Jolt/Physics/PhysicsSettings.h>
@@ -106,6 +107,33 @@ void JoltJobSystem::Job::queue() {
 	task_id = WorkerThreadPool::get_singleton()->add_native_task(&_execute, this, true, task_name);
 }
 
+void JoltJobSystem::Job::queue_all(JPH::JobSystem::Job **p_jobs, JPH::uint p_job_count) {
+	if (p_job_count < 2) {
+		for (JPH::uint i = 0; i < p_job_count; ++i) {
+			static_cast<Job *>(p_jobs[i])->queue();
+		}
+		return;
+	}
+
+	// Hand all jobs to the pool at once: one lock instead of one per job, and one thread woken by us that wakes
+	// the next ones. Jolt's barrier wait runs jobs on the stepping thread as well.
+	static const String task_name(PhysicsServer3DManager::JOLT_PHYSICS_NAME);
+
+	LocalVector<void *> userdata;
+	LocalVector<WorkerThreadPool::TaskID> task_ids;
+	userdata.resize(p_job_count);
+	task_ids.resize(p_job_count);
+	for (JPH::uint i = 0; i < p_job_count; ++i) {
+		Job *job = static_cast<Job *>(p_jobs[i]);
+		job->AddRef();
+		userdata[i] = job;
+	}
+	WorkerThreadPool::get_singleton()->add_native_tasks(&_execute, userdata.ptr(), p_job_count, true, task_ids.ptr(), task_name);
+	for (JPH::uint i = 0; i < p_job_count; ++i) {
+		static_cast<Job *>(p_jobs[i])->task_id = task_ids[i];
+	}
+}
+
 int JoltJobSystem::GetMaxConcurrency() const {
 	return thread_count;
 }
@@ -143,9 +171,7 @@ void JoltJobSystem::QueueJob(JPH::JobSystem::Job *p_job) {
 }
 
 void JoltJobSystem::QueueJobs(JPH::JobSystem::Job **p_jobs, JPH::uint p_job_count) {
-	for (JPH::uint i = 0; i < p_job_count; ++i) {
-		QueueJob(p_jobs[i]);
-	}
+	Job::queue_all(p_jobs, p_job_count);
 }
 
 void JoltJobSystem::FreeJob(JPH::JobSystem::Job *p_job) {

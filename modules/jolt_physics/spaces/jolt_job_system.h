@@ -64,6 +64,7 @@ class JoltJobSystem final : public JPH::JobSystemWithBarrier {
 		static Job *pop_completed();
 
 		void queue();
+		static void queue_all(JPH::JobSystem::Job **p_jobs, JPH::uint p_job_count);
 
 		Job &operator=(const Job &p_other) = delete;
 		Job &operator=(Job &&p_other) = delete;

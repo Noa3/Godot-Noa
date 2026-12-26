@@ -259,6 +259,11 @@ public:
 		return _add_task(Callable(), nullptr, nullptr, ud, p_high_priority, p_description);
 	}
 	TaskID add_native_task(void (*p_func)(void *), void *p_userdata, bool p_high_priority = false, const String &p_description = String());
+	// Adds `p_count` tasks that run `p_func` with the userdata of the same index, taking the pool lock once. The
+	// task IDs are written to `r_task_ids`. Only one thread is woken for them by the caller, every thread that takes
+	// a task wakes more while tasks are waiting (see run_native_group_task()), so the caller does not spend a system
+	// call per task. For callers that take part in the work themselves and wait for it soon.
+	void add_native_tasks(void (*p_func)(void *), void *const *p_userdata, uint32_t p_count, bool p_high_priority, TaskID *r_task_ids, const String &p_description = String());
 	TaskID add_task(const Callable &p_action, bool p_high_priority = false, const String &p_description = String(), bool p_pump_task = false);
 	TaskID add_task_bind(const Callable &p_action, bool p_high_priority = false, const String &p_description = String());
 

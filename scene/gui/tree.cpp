@@ -1595,6 +1595,11 @@ Color TreeItem::get_custom_color(int p_column) const {
 
 void TreeItem::clear_custom_color(int p_column) {
 	ERR_FAIL_INDEX(p_column, cells.size());
+
+	if (!cells[p_column].custom_color && cells[p_column].color == Color()) {
+		return; // Nothing to clear. Notifying here would re-measure the text of this item.
+	}
+
 	cells.write[p_column].custom_color = false;
 	cells.write[p_column].color = Color();
 	_changed_notify(p_column);

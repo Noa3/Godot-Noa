@@ -57,3 +57,33 @@ Test (Cloud): 100 gleiche Töne in 2 bis 101 m Abstand, RMS der Aufnahme: alle 1
 ## Kopfhörer-Modus (`audio/general/3d_binaural_headphones`)
 
 500 hörbare 3D-Quellen, Dummy-Treiber: Audio-Thread 26,4 % ohne, 37,8 % mit Kopfhörer-Modus (je Stimme eine Verzögerung für beide Ohren und je ein Tiefpass). Hauptthread unverändert (2,2 % / 2,3 %). Bei 2000 Quellen 55,9 % gegen 64,7 %.
+
+## Stille Quellen und Stimmenlimit: Standard für neue Projekte
+
+Messung auf Noas PC (Dummy-Treiber, 2000 Quellen, Hauptthread + Audio-Thread in % eines Kerns, vor und nach PR 224): hörbar 56,6 + 53,5 vor, 3,1 + 53,4 nach; außer Reichweite 44,7 + 33,4 vor, 2,2 + 27,6 nach; still 52,1 + 54,0 vor, 2,1 + 51,1 nach. Der Hauptthread ist gelöst, der Audio-Thread ist der Rest, weil `audio/voices/virtual_loops` standardmäßig aus ist.
+
+Cloud-Messung mit allen Einstellungen (2000 Quellen, `bench.gd`), Hauptthread + Audio-Thread:
+
+| Fall | Einstellungen | Ergebnis |
+|---|---|---|
+| still (-80 dB) | Standard (aus, -120 dB) | 6,4 + 59,2 |
+| still | `virtual_loops` an, Schwelle -120 | 6,1 + 60,2 (hilft nicht: -80 dB ist nicht null) |
+| still | `virtual_loops` an, Schwelle -80 | 7,9 + 16,8 |
+| still | `virtual_loops` an, Schwelle -70 | 7,5 + 3,2 |
+| außer Reichweite (100 m) | aus / an mit -70 | 6,1 + 38,7 / 6,5 + 1,0 |
+
+`virtual_loops` allein reicht also nicht: Quellen, die nur leise gestellt sind (z. B. `volume_db = -80`), sind nicht exakt null und werden erst mit `inaudible_threshold_db` ab -70 übersprungen. -70 dB liegt unter der Auflösung von 16 Bit und ist unter jedem Nutzsignal nicht zu hören. Darum bekommen **neue Projekte** beide Werte vom Projektassistenten (`audio/voices/virtual_loops = true`, `audio/voices/inaudible_threshold_db = -70`); bestehende Projekte behalten ihre Einstellung (aus, -120), eine Vorlage kann beides überschreiben.
+
+Hörbare Quellen (2000 nahe Quellen, `virtual_loops` an, Schwelle -70), Hauptthread + Audio-Thread, je nach `audio/voices/max_real_voices`:
+
+| Limit | Hauptthread | Audio-Thread |
+|---|---|---|
+| keins | 5,5 % | 60,4 % |
+| 256 | 8,7 % | 19,1 % |
+| 128 | 11,2 % | 14,1 % |
+| 64 | 10,7 % | 8,7 % |
+| 32 | 10,9 % | 6,7 % |
+
+Der Hauptthread steigt bei einem Limit etwas (die Sortierung der 2000 Meldungen je Bild). Mit 500 Quellen: 28,7 % ohne Limit, 4,4 % mit 64.
+
+**Empfehlung:** Desktop 128 (bei 2000 Quellen 14 % eines Kerns im Audio-Thread), Telefon 32 (7 % in der Cloud, Telefonkerne sind langsamer, darum 32 und auf dem Gerät prüfen). Dazu `max_per_sound` 8 bis 16, damit zum Beispiel 50 gleiche Schritte nicht alle Stimmen belegen. Das Limit bleibt standardmäßig aus (0), weil es hörbar ist; die Zahlen stehen in der Beschreibung der Einstellung.

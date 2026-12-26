@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioSourceModifier2D" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Base class for child nodes that change how an [AudioStreamPlayer2D] is heard.
+	</brief_description>
+	<description>
+		A node of this type, placed as a child of an [AudioStreamPlayer2D], changes the volume of that player for each listener, for example when walls are in between (see [AudioOcclusion2D]). The player asks all its modifier children once per audio update. The base class does nothing by itself and cannot be created.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

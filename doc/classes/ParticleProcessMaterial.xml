@@ -121,6 +121,15 @@
 		<member name="anim_offset_min" type="float" setter="set_param_min" getter="get_param_min" default="0.0">
 			Minimum equivalent of [member anim_offset_max].
 		</member>
+		<member name="anim_row" type="int" setter="set_anim_row" getter="get_anim_row" default="0">
+			The row of the texture sheet that is played if [member anim_row_mode] is [constant ANIM_ROW_SINGLE]. Counts from [code]0[/code].
+		</member>
+		<member name="anim_row_mode" type="int" setter="set_anim_row_mode" getter="get_anim_row_mode" enum="ParticleProcessMaterial.AnimRowMode" default="0">
+			Which part of a texture sheet the animation plays. [constant ANIM_ROW_WHOLE_SHEET] plays all frames one after the other (the old behavior). [constant ANIM_ROW_SINGLE] and [constant ANIM_ROW_RANDOM] play only the frames of one row, like Unity's texture sheet animation modes "Single Row" and "Random Row" ([member anim_speed_min] and [member anim_speed_max] then count how often the row is played over the lifetime). The material must have [member BaseMaterial3D.particles_anim_h_frames] and [member BaseMaterial3D.particles_anim_v_frames] set, and [member anim_rows] must be the same as the number of vertical frames.
+		</member>
+		<member name="anim_rows" type="int" setter="set_anim_rows" getter="get_anim_rows" default="1">
+			The number of rows of the texture sheet, used if [member anim_row_mode] is not [constant ANIM_ROW_WHOLE_SHEET].
+		</member>
 		<member name="anim_speed_curve" type="Texture2D" setter="set_param_texture" getter="get_param_texture">
 			Each particle's animation speed will vary along this [CurveTexture].
 		</member>
@@ -151,6 +160,12 @@
 		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(1, 1, 1, 1)" keywords="colour">
 			Each particle's initial color. If the [GPUParticles2D]'s [code]texture[/code] is defined, it will be multiplied by this color.
 			[b]Note:[/b] [member color] multiplies the particle mesh's vertex colors. To have a visible effect on a [BaseMaterial3D], [member BaseMaterial3D.vertex_color_use_as_albedo] [i]must[/i] be [code]true[/code]. For a [ShaderMaterial], [code]ALBEDO *= COLOR.rgb;[/code] must be inserted in the shader's [code]fragment()[/code] function. Otherwise, [member color] will have no visible effect.
+		</member>
+		<member name="color_by_speed_ramp" type="Texture2D" setter="set_color_by_speed_ramp" getter="get_color_by_speed_ramp">
+			A color ramp (a [GradientTexture1D]) that multiplies the color of a particle by its current speed, between the two values of [member color_by_speed_range]. Same as Unity's "Color by Speed".
+		</member>
+		<member name="color_by_speed_range" type="Vector2" setter="set_color_by_speed_range" getter="get_color_by_speed_range" default="Vector2(0, 1)">
+			The speeds, in meters per second, that belong to the start and to the end of [member color_by_speed_ramp].
 		</member>
 		<member name="color_initial_ramp" type="Texture2D" setter="set_color_initial_ramp" getter="get_color_initial_ramp">
 			Each particle's initial color will vary along this [GradientTexture1D] (multiplied with [member color]).
@@ -192,6 +207,12 @@
 			Particle color will be modulated by color determined by sampling this texture at the same point as the [member emission_point_texture].
 			[b]Note:[/b] [member emission_color_texture] multiplies the particle mesh's vertex colors. To have a visible effect on a [BaseMaterial3D], [member BaseMaterial3D.vertex_color_use_as_albedo] [i]must[/i] be [code]true[/code]. For a [ShaderMaterial], [code]ALBEDO *= COLOR.rgb;[/code] must be inserted in the shader's [code]fragment()[/code] function. Otherwise, [member emission_color_texture] will have no visible effect.
 		</member>
+		<member name="emission_cone_angle" type="float" setter="set_emission_cone_angle" getter="get_emission_cone_angle" default="25.0">
+			The opening angle of the cone, in degrees, if [member emission_shape] is [constant EMISSION_SHAPE_CONE]. Particles at the middle of the base fly straight along the axis, particles at the rim are tilted by this angle.
+		</member>
+		<member name="emission_cone_length" type="float" setter="set_emission_cone_length" getter="get_emission_cone_length" default="5.0">
+			The length of the cone if [member emission_shape] is [constant EMISSION_SHAPE_CONE]. With [code]0[/code], particles are emitted from the base of the cone. With a value above [code]0[/code], they are emitted from the whole volume of the cone (Unity's "Emit from: Volume").
+		</member>
 		<member name="emission_curve" type="Texture2D" setter="set_emission_curve" getter="get_emission_curve">
 			Each particle's color will be multiplied by this [CurveTexture] over its lifetime.
 			[b]Note:[/b] [member emission_curve] multiplies the particle mesh's vertex colors. To have a visible effect on a [BaseMaterial3D], [member BaseMaterial3D.vertex_color_use_as_albedo] [i]must[/i] be [code]true[/code]. For a [ShaderMaterial], [code]ALBEDO *= COLOR.rgb;[/code] must be inserted in the shader's [code]fragment()[/code] function. Otherwise, [member emission_curve] will have no visible effect.
@@ -204,6 +225,12 @@
 		</member>
 		<member name="emission_point_texture" type="Texture2D" setter="set_emission_point_texture" getter="get_emission_point_texture">
 			Particles will be emitted at positions determined by sampling this texture at a random position. Used with [constant EMISSION_SHAPE_POINTS] and [constant EMISSION_SHAPE_DIRECTED_POINTS]. Can be created automatically from mesh or node by selecting "Create Emission Points from Mesh/Node" under the "Particles" tool in the toolbar.
+		</member>
+		<member name="emission_randomize_direction" type="float" setter="set_emission_randomize_direction" getter="get_emission_randomize_direction" default="0.0">
+			Blends the direction of a particle towards a random direction. [code]0[/code] keeps the direction of the shape, [code]1[/code] is fully random. Only used by the new shapes (cone, hemisphere, circle, edge, rectangle) and when [member particle_flag_direction_from_shape] is on.
+		</member>
+		<member name="emission_randomize_position" type="float" setter="set_emission_randomize_position" getter="get_emission_randomize_position" default="0.0">
+			Moves the start position of each particle by a random offset of up to this length. Only used by the new shapes and when [member particle_flag_direction_from_shape] is on.
 		</member>
 		<member name="emission_ring_axis" type="Vector3" setter="set_emission_ring_axis" getter="get_emission_ring_axis">
 			The axis of the ring when using the emitter [constant EMISSION_SHAPE_RING].
@@ -224,17 +251,35 @@
 		<member name="emission_shape" type="int" setter="set_emission_shape" getter="get_emission_shape" enum="ParticleProcessMaterial.EmissionShape" default="0">
 			Particles will be emitted inside this region.
 		</member>
+		<member name="emission_shape_arc" type="float" setter="set_emission_shape_arc" getter="get_emission_shape_arc" default="360.0">
+			The part of the circle, in degrees, that [constant EMISSION_SHAPE_CONE] and [constant EMISSION_SHAPE_CIRCLE] emit from.
+		</member>
 		<member name="emission_shape_offset" type="Vector3" setter="set_emission_shape_offset" getter="get_emission_shape_offset" default="Vector3(0, 0, 0)">
 			The offset for the [member emission_shape], in local space.
+		</member>
+		<member name="emission_shape_radius" type="float" setter="set_emission_shape_radius" getter="get_emission_shape_radius" default="1.0">
+			The radius of [constant EMISSION_SHAPE_CONE] (at its base) and [constant EMISSION_SHAPE_CIRCLE], or the half length of [constant EMISSION_SHAPE_EDGE].
 		</member>
 		<member name="emission_shape_scale" type="Vector3" setter="set_emission_shape_scale" getter="get_emission_shape_scale" default="Vector3(1, 1, 1)">
 			The scale of the [member emission_shape], in local space.
 		</member>
+		<member name="emission_shape_thickness" type="float" setter="set_emission_shape_thickness" getter="get_emission_shape_thickness" default="1.0">
+			How much of the radius is filled, for [constant EMISSION_SHAPE_CONE], [constant EMISSION_SHAPE_CIRCLE] and [constant EMISSION_SHAPE_HEMISPHERE]. [code]1[/code] fills the whole volume, [code]0[/code] emits only from the rim or the surface.
+		</member>
 		<member name="emission_sphere_radius" type="float" setter="set_emission_sphere_radius" getter="get_emission_sphere_radius">
 			The sphere's radius if [member emission_shape] is set to [constant EMISSION_SHAPE_SPHERE].
 		</member>
+		<member name="emission_spherize_direction" type="float" setter="set_emission_spherize_direction" getter="get_emission_spherize_direction" default="0.0">
+			Blends the direction of a particle towards the direction from the center of the shape to its start position. Only used by the new shapes and when [member particle_flag_direction_from_shape] is on.
+		</member>
 		<member name="flatness" type="float" setter="set_flatness" getter="get_flatness" default="0.0">
 			Amount of [member spread] along the Y axis.
+		</member>
+		<member name="force_curve" type="Texture2D" setter="set_force_curve" getter="get_force_curve">
+			A [CurveXYZTexture] with an acceleration for each axis over the lifetime of a particle, in meters per second squared. It is added to [member gravity]. Same as Unity's "Force over Lifetime". The value range of the curves must contain the values you use.
+		</member>
+		<member name="force_scale" type="float" setter="set_force_scale" getter="get_force_scale" default="1.0">
+			Multiplies the values of [member force_curve].
 		</member>
 		<member name="gravity" type="Vector3" setter="set_gravity" getter="get_gravity" default="Vector3(0, -9.8, 0)">
 			Gravity applied to every particle.
@@ -269,6 +314,24 @@
 		<member name="linear_accel_min" type="float" setter="set_param_min" getter="get_param_min" default="0.0">
 			Minimum equivalent of [member linear_accel_max].
 		</member>
+		<member name="noise_damping" type="bool" setter="set_noise_damping" getter="get_noise_damping" default="false">
+			If [code]true[/code], the strength of the noise is divided by [member noise_frequency], so that a higher frequency makes smaller swirls instead of stronger ones. Same as Unity's noise "Damping".
+		</member>
+		<member name="noise_enabled" type="bool" setter="set_noise_enabled" getter="is_noise_enabled" default="false">
+			If [code]true[/code], a 3D noise field moves the particles around, like Unity's noise module. The noise adds a velocity that depends on the position of the particle, it does not change the speed that the particle keeps. Cheaper than [member turbulence_enabled] (no texture, three noise lookups per octave).
+		</member>
+		<member name="noise_frequency" type="float" setter="set_noise_frequency" getter="get_noise_frequency" default="0.5">
+			How small the swirls of the noise are. A higher value makes smaller swirls.
+		</member>
+		<member name="noise_octaves" type="int" setter="set_noise_octaves" getter="get_noise_octaves" default="1">
+			How many layers of noise are added up. Each layer has half the strength and twice the frequency of the previous one. Every layer costs three noise lookups per particle and frame.
+		</member>
+		<member name="noise_scroll_speed" type="float" setter="set_noise_scroll_speed" getter="get_noise_scroll_speed" default="0.0">
+			How fast the noise field moves along the Z axis over time. [code]0[/code] keeps it still.
+		</member>
+		<member name="noise_strength" type="float" setter="set_noise_strength" getter="get_noise_strength" default="1.0">
+			The velocity, in meters per second, that the noise adds at most.
+		</member>
 		<member name="orbit_velocity_curve" type="Texture2D" setter="set_param_texture" getter="get_param_texture">
 			Each particle's orbital velocity will vary along this [CurveTexture].
 			[b]Note:[/b] For 3D orbital velocity, use a [CurveXYZTexture].
@@ -288,8 +351,14 @@
 		<member name="particle_flag_damping_as_friction" type="bool" setter="set_particle_flag" getter="get_particle_flag" default="false">
 			Changes the behavior of the damping properties from a linear deceleration to a deceleration based on speed percentage.
 		</member>
+		<member name="particle_flag_direction_from_shape" type="bool" setter="set_particle_flag" getter="get_particle_flag" default="false">
+			If [code]true[/code], the start direction of a particle comes from the emission shape (away from the center for spheres, along the cone for cones, forward for boxes) instead of [member direction] and [member spread]. [member initial_velocity_min] and [member initial_velocity_max] still set the speed.
+		</member>
 		<member name="particle_flag_disable_z" type="bool" setter="set_particle_flag" getter="get_particle_flag" default="false">
 			If [code]true[/code], particles will not move on the z axis.
+		</member>
+		<member name="particle_flag_force_local_space" type="bool" setter="set_particle_flag" getter="get_particle_flag" default="false">
+			If [code]true[/code], [member force_curve] is a direction in the space of the emitter (it turns with the node), as with Unity's "Space: Local". If [code]false[/code], it is a direction in the space the particles are simulated in (the world with [member GPUParticles3D.local_coords] off).
 		</member>
 		<member name="particle_flag_inherit_emitter_scale" type="bool" setter="set_particle_flag" getter="get_particle_flag" default="false">
 			If [code]true[/code], particles will inherit the scale of the emitter.
@@ -300,6 +369,9 @@
 		</member>
 		<member name="particle_flag_rotate_y" type="bool" setter="set_particle_flag" getter="get_particle_flag" default="false">
 			If [code]true[/code], particles rotate around Y axis by [member angle_min].
+		</member>
+		<member name="particle_flag_stretch_to_velocity" type="bool" setter="set_particle_flag" getter="get_particle_flag" default="false">
+			If [code]true[/code], the Y axis of each particle points along its velocity and its length is [code]size * stretch_length_scale + speed * stretch_speed_scale[/code]. This is Unity's "Stretched Billboard". Set [member GPUParticles3D.transform_align] to [constant GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY] and use a material without billboard mode, so that the quad also faces the camera.
 		</member>
 		<member name="radial_accel_curve" type="Texture2D" setter="set_param_texture" getter="get_param_texture">
 			Each particle's radial acceleration will vary along this [CurveTexture].
@@ -327,6 +399,12 @@
 		</member>
 		<member name="rotation_3d_min" type="Vector3" setter="set_rotation_3d_min" getter="get_rotation_3d_min">
 			The minimum 3D orientation, in degrees. Works only in 3D and if [member use_rotation_3d] is enabled.
+		</member>
+		<member name="rotation_by_speed_curve" type="Texture2D" setter="set_rotation_by_speed_curve" getter="get_rotation_by_speed_curve">
+			A [CurveTexture] with the angular velocity, in degrees per second, by the speed of the particle between the two values of [member rotation_by_speed_range]. Same as Unity's "Rotation by Speed". The value range of the curve must contain the values you use.
+		</member>
+		<member name="rotation_by_speed_range" type="Vector2" setter="set_rotation_by_speed_range" getter="get_rotation_by_speed_range" default="Vector2(0, 1)">
+			The speeds, in meters per second, that belong to the start and the end of [member rotation_by_speed_curve].
 		</member>
 		<member name="rotation_velocity_3d_curve" type="Texture2D" setter="set_rotation_velocity_3d_curve" getter="get_rotation_velocity_3d_curve">
 			Rotation velocity curve over lifetime, per-axis. Enable [member use_rotation_velocity_3d] to use this.
@@ -365,8 +443,17 @@
 			Minimum velocity value reference for [member scale_over_velocity_curve].
 			[member scale_over_velocity_curve] will be interpolated between [member scale_over_velocity_min] and [member scale_over_velocity_max].
 		</member>
+		<member name="speed_modifier_curve" type="Texture2D" setter="set_speed_modifier_curve" getter="get_speed_modifier_curve">
+			A [CurveTexture] that multiplies the whole velocity of a particle over its lifetime. [code]1[/code] changes nothing, [code]0[/code] stops the particle. Same as Unity's "Speed Modifier".
+		</member>
 		<member name="spread" type="float" setter="set_spread" getter="get_spread" default="45.0">
 			Each particle's initial direction range from [code]+spread[/code] to [code]-spread[/code] degrees.
+		</member>
+		<member name="stretch_length_scale" type="float" setter="set_stretch_length_scale" getter="get_stretch_length_scale" default="2.0">
+			Multiplies the size of the particle to get the length when [member particle_flag_stretch_to_velocity] is on.
+		</member>
+		<member name="stretch_speed_scale" type="float" setter="set_stretch_speed_scale" getter="get_stretch_speed_scale" default="0.0">
+			Adds this length for each meter per second of speed when [member particle_flag_stretch_to_velocity] is on.
 		</member>
 		<member name="sub_emitter_amount_at_collision" type="int" setter="set_sub_emitter_amount_at_collision" getter="get_sub_emitter_amount_at_collision">
 			The amount of particles to spawn from the subemitter node when a collision occurs. When combined with [constant COLLISION_HIDE_ON_CONTACT] on the main particles material, this can be used to achieve effects such as raindrops hitting the ground.
@@ -528,8 +615,29 @@
 		<constant name="PARTICLE_FLAG_PRESERVE_COLOR" value="5" enum="ParticleFlags">
 			Use with [method set_particle_flag] to set [member particle_flag_preserve_color].
 		</constant>
-		<constant name="PARTICLE_FLAG_MAX" value="6" enum="ParticleFlags">
+		<constant name="PARTICLE_FLAG_DIRECTION_FROM_SHAPE" value="6" enum="ParticleFlags">
+			Use with [method set_particle_flag] to set [member particle_flag_direction_from_shape].
+		</constant>
+		<constant name="PARTICLE_FLAG_FORCE_LOCAL_SPACE" value="7" enum="ParticleFlags">
+			Use with [method set_particle_flag] to set [member particle_flag_force_local_space].
+		</constant>
+		<constant name="PARTICLE_FLAG_STRETCH_TO_VELOCITY" value="8" enum="ParticleFlags">
+			Use with [method set_particle_flag] to set [member particle_flag_stretch_to_velocity].
+		</constant>
+		<constant name="PARTICLE_FLAG_MAX" value="9" enum="ParticleFlags">
 			Represents the size of the [enum ParticleFlags] enum.
+		</constant>
+		<constant name="ANIM_ROW_WHOLE_SHEET" value="0" enum="AnimRowMode">
+			The animation plays all frames of the texture sheet one after the other.
+		</constant>
+		<constant name="ANIM_ROW_SINGLE" value="1" enum="AnimRowMode">
+			The animation plays only the frames of the row [member anim_row].
+		</constant>
+		<constant name="ANIM_ROW_RANDOM" value="2" enum="AnimRowMode">
+			The animation plays only the frames of a random row, chosen once for each particle.
+		</constant>
+		<constant name="ANIM_ROW_MAX" value="3" enum="AnimRowMode">
+			Represents the size of the [enum AnimRowMode] enum.
 		</constant>
 		<constant name="EMISSION_SHAPE_POINT" value="0" enum="EmissionShape">
 			All particles will be emitted from a single point.
@@ -552,7 +660,22 @@
 		<constant name="EMISSION_SHAPE_RING" value="6" enum="EmissionShape">
 			Particles will be emitted in a ring or cylinder.
 		</constant>
-		<constant name="EMISSION_SHAPE_MAX" value="7" enum="EmissionShape">
+		<constant name="EMISSION_SHAPE_CONE" value="7" enum="EmissionShape">
+			Particles will be emitted from the base or the volume of a cone that looks along the [code]-Z[/code] axis. The direction of each particle follows the cone (see [member particle_flag_direction_from_shape]). Same as the cone of Unity's shape module.
+		</constant>
+		<constant name="EMISSION_SHAPE_HEMISPHERE" value="8" enum="EmissionShape">
+			Particles will be emitted inside half a sphere that bulges towards [code]-Z[/code]. Same as the hemisphere of Unity's shape module.
+		</constant>
+		<constant name="EMISSION_SHAPE_CIRCLE" value="9" enum="EmissionShape">
+			Particles will be emitted from a flat disk or arc in the XY plane. Same as the circle of Unity's shape module.
+		</constant>
+		<constant name="EMISSION_SHAPE_EDGE" value="10" enum="EmissionShape">
+			Particles will be emitted from a line along the X axis. Same as the edge of Unity's shape module.
+		</constant>
+		<constant name="EMISSION_SHAPE_RECTANGLE" value="11" enum="EmissionShape">
+			Particles will be emitted from a flat rectangle in the XY plane, sized by [member emission_box_extents]. Same as the rectangle of Unity's shape module.
+		</constant>
+		<constant name="EMISSION_SHAPE_MAX" value="12" enum="EmissionShape">
 			Represents the size of the [enum EmissionShape] enum.
 		</constant>
 		<constant name="PARAM_TURB_VEL_INFLUENCE" value="13" enum="Parameter">

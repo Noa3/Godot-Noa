@@ -60,6 +60,7 @@
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 #include "servers/display/native_menu.h"
+#include "servers/memory_budget.h"
 #include "servers/movie_writer/movie_writer.h"
 #include "servers/movie_writer/movie_writer_pngwav.h"
 #ifdef RD_ENABLED
@@ -155,6 +156,8 @@ static MovieWriterPNGWAV *writer_pngwav = nullptr;
 
 void register_server_types() {
 	OS::get_singleton()->benchmark_begin_measure("Servers", "Register Extensions");
+
+	MemoryBudget::register_settings();
 
 	shader_types = memnew(ShaderTypes);
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXSetColorOverLife" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Set Color over Life: a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Blends the color from start_color to end_color over the life of the particle. curve_power bends the blend (1 is linear). Connect the age output of Update Age, or leave age empty to use CUSTOM.y.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

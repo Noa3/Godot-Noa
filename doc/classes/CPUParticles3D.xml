@@ -11,6 +11,13 @@
 		<link title="Particle systems (3D)">$DOCS_URL/tutorials/3d/particles/index.html</link>
 	</tutorials>
 	<methods>
+		<method name="apply_world_shift">
+			<return type="void" />
+			<param index="0" name="offset" type="Vector3" />
+			<description>
+				Call this after you moved the whole world by [param offset] (the [FloatingOrigin] node does it for you). The node itself moved with the world; this moves the particles that were already emitted in world space (when [member local_coords] is [code]false[/code]), so they do not stay behind. Does nothing if [member local_coords] is [code]true[/code].
+			</description>
+		</method>
 		<method name="capture_aabb" qualifiers="const">
 			<return type="AABB" />
 			<description>

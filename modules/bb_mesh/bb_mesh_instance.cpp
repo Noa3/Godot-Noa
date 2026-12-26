@@ -33,15 +33,22 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/main/viewport.h"
+#include "servers/rendering/rendering_server.h"
+
+#include <algorithm>
 
 Vector<BBMeshInstance *> BBMeshInstance::instances;
+uint64_t BBMeshInstance::scheduler_frame = UINT64_MAX;
 uint64_t BBMeshInstance::global_frame = UINT64_MAX;
 float BBMeshInstance::global_threshold = 0.0f;
-int BBMeshInstance::global_triangles = 0;
+double BBMeshInstance::scheduler_ms = 0.0;
 
-bool BBMeshInstance::_get_view(Vector3 &r_camera_local, float &r_pixel_factor) const {
+static Vector<uint8_t> scratch; // Shared index scratch buffer.
+
+bool BBMeshInstance::_get_view(View &r_view) const {
 	Viewport *vp = get_viewport();
 	if (!vp) {
 		return false;
@@ -51,61 +58,172 @@ bool BBMeshInstance::_get_view(Vector3 &r_camera_local, float &r_pixel_factor) c
 		return false;
 	}
 	if (cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE) {
-		r_pixel_factor = vp->get_visible_rect().size.y / (2.0f * Math::tan(Math::deg_to_rad(cam->get_fov()) * 0.5f));
+		r_view.factor = vp->get_visible_rect().size.y / (2.0f * Math::tan(Math::deg_to_rad(cam->get_fov()) * 0.5f));
 	} else {
-		r_pixel_factor = 1e9f; // Orthogonal: finest level.
+		r_view.factor = 1e9f; // Orthogonal: finest level.
 	}
-	r_camera_local = get_global_transform().affine_inverse().xform(cam->get_global_transform().origin);
+	r_view.local = get_global_transform().affine_inverse().xform(cam->get_global_transform().origin);
 	return true;
 }
 
-// Finds the smallest shared pixel threshold such that all instances together stay within the budget.
-// Instances are weighted by their projected error automatically: far or small objects lose detail first.
-float BBMeshInstance::_get_global_threshold(int p_budget) {
+// Re-select only when the camera moved by more than 2 % of its distance to the mesh surface,
+// or when settings changed. At a 1 px threshold this changes the projected error by about 2 %.
+bool BBMeshInstance::_needs_update(const View &p_view, float p_global_threshold) const {
+	if (dirty || dynamic_mesh.is_null() || p_view.factor != last_factor) {
+		return true;
+	}
+	if (p_global_threshold > 0.0f && (p_global_threshold > last_global_threshold * 1.05f || p_global_threshold < last_global_threshold * 0.95f)) {
+		return true;
+	}
+	const float radius = cluster_data->get_bounding_radius();
+	const float dist = MAX(p_view.local.length() - radius, 0.01f * radius);
+	return (p_view.local - last_local).length() > 0.02f * dist;
+}
+
+void BBMeshInstance::_create_surface(int p_count) {
+	// Capacity with some slack, so later selections usually fit without recreating the surface.
+	capacity = MIN(((int)(p_count * 1.6f) / 3 + 1) * 3, MAX(cluster_data->get_total_index_count(), 3));
+	capacity = MAX(capacity, p_count);
+	const int stride = index16 ? 2 : 4;
+	// The vertex data is converted only once per BBMeshData; here only the index data is filled in.
+	RenderingServerTypes::SurfaceData sd = cluster_data->get_surface_cache();
+	sd.index_data.resize(capacity * stride);
+	memcpy(sd.index_data.ptrw(), scratch.ptr(), p_count * stride);
+	memset(sd.index_data.ptrw() + p_count * stride, 0, (capacity - p_count) * stride);
+	sd.index_count = capacity;
+	if (dynamic_mesh.is_null()) {
+		dynamic_mesh.instantiate();
+		dynamic_mesh->add_surface(sd.format, Mesh::PRIMITIVE_TRIANGLES, sd.vertex_data, sd.attribute_data, sd.skin_data, sd.vertex_count, sd.index_data, sd.index_count, sd.aabb, sd.blend_shape_data, sd.bone_aabbs, sd.lods, sd.uv_scale);
+		set_mesh(dynamic_mesh);
+	} else {
+		// Replace the server-side surface directly; the ArrayMesh keeps its single surface entry.
+		RS::get_singleton()->mesh_clear(dynamic_mesh->get_rid());
+		RS::get_singleton()->mesh_add_surface(dynamic_mesh->get_rid(), sd);
+	}
+	last_count = p_count;
+}
+
+void BBMeshInstance::_apply(const View &p_view, float p_global_threshold) {
+	const bool enabled = GLOBAL_GET("rendering/bb_mesh/enabled");
+	// The pixel threshold is the quality target. Budgets only cap the triangle count by raising it.
+	float thr = error_threshold_px;
+	if (!enabled) {
+		thr = 0.0001f;
+	} else {
+		if (triangle_budget > 0) {
+			thr = MAX(thr, cluster_data->find_threshold_for_budget(p_view.local, p_view.factor, triangle_budget));
+		}
+		thr = MAX(thr, p_global_threshold);
+	}
+
+	index16 = true;
+	Array arrays = cluster_data->get_surface_arrays();
+	PackedVector3Array verts = arrays[Mesh::ARRAY_VERTEX];
+	index16 = verts.size() <= 65536;
+	const int needed = cluster_data->get_total_index_count() * (index16 ? 2 : 4);
+	if (scratch.size() < needed) {
+		scratch.resize(needed);
+	}
+	const int count = cluster_data->select_into(p_view.local, p_view.factor, thr, scratch.ptrw(), index16);
+
+	last_local = p_view.local;
+	last_factor = p_view.factor;
+	last_global_threshold = p_global_threshold;
+	dirty = false;
+	last_update_frame = Engine::get_singleton()->get_process_frames();
+	selected_indices = count;
+	if (count == 0) {
+		return;
+	}
+
+	if (dynamic_mesh.is_null() || count > capacity || count < capacity / 3) {
+		_create_surface(count);
+		return;
+	}
+	// Fits: rewrite only the index region (selected indices + zero padding over the previous tail).
+	const int stride = index16 ? 2 : 4;
+	const int write_count = MAX(count, last_count);
+	if (write_count > count) {
+		memset(scratch.ptrw() + count * stride, 0, (write_count - count) * stride);
+	}
+	Vector<uint8_t> bytes;
+	bytes.resize(write_count * stride);
+	memcpy(bytes.ptrw(), scratch.ptr(), write_count * stride);
+	RS::get_singleton()->mesh_surface_update_index_region(dynamic_mesh->get_rid(), 0, 0, bytes);
+	last_count = count;
+}
+
+float BBMeshInstance::_compute_global_threshold(int p_budget) {
 	const uint64_t frame = Engine::get_singleton()->get_process_frames();
-	if (frame == global_frame) {
+	// The shared threshold changes slowly; recompute it only every few frames.
+	if (global_frame != UINT64_MAX && frame - global_frame < 8) {
 		return global_threshold;
 	}
 	global_frame = frame;
-	struct View {
-		BBMeshInstance *inst;
-		Vector3 local;
-		float factor;
-	};
-	Vector<View> views;
+	int64_t diff[BBMeshData::HIST_BINS + 1] = {};
 	for (BBMeshInstance *inst : instances) {
 		View v;
-		v.inst = inst;
-		if (inst->cluster_data.is_valid() && inst->is_visible_in_tree() && inst->_get_view(v.local, v.factor)) {
-			views.push_back(v);
+		if (inst->cluster_data.is_valid() && inst->is_visible_in_tree() && inst->_get_view(v)) {
+			inst->cluster_data->add_to_histogram(v.local, v.factor, diff);
 		}
 	}
-	auto total_at = [&](float p_thr) {
-		int total = 0;
-		for (const View &v : views) {
-			total += v.inst->cluster_data->count_selected_triangles(v.local, v.factor, p_thr);
+	global_threshold = BBMeshData::threshold_from_histogram(diff, p_budget);
+	return global_threshold;
+}
+
+int BBMeshInstance::get_view_triangle_count() {
+	int total = 0;
+	for (BBMeshInstance *inst : instances) {
+		if (inst->is_visible_in_tree()) {
+			total += inst->selected_indices / 3;
 		}
-		return total;
+	}
+	return total;
+}
+
+// Runs once per frame for all instances. Instances that waited longest go first, up to a work limit.
+void BBMeshInstance::_run_scheduler() {
+	const uint64_t frame = Engine::get_singleton()->get_process_frames();
+	if (frame == scheduler_frame) {
+		return;
+	}
+	scheduler_frame = frame;
+	const uint64_t t_start = OS::get_singleton()->get_ticks_usec();
+	const bool enabled = GLOBAL_GET("rendering/bb_mesh/enabled");
+	const int view_budget = enabled ? (int)GLOBAL_GET("rendering/bb_mesh/view_triangle_budget") : 0;
+	const int64_t max_tests = GLOBAL_GET("rendering/bb_mesh/max_cluster_tests_per_frame");
+	const float gthr = view_budget > 0 ? _compute_global_threshold(view_budget) : 0.0f;
+
+	struct Job {
+		BBMeshInstance *inst;
+		View view;
 	};
-	float lo = 0.001f, hi = 100000.0f;
-	if (total_at(lo) <= p_budget) {
-		hi = lo;
-	} else {
-		for (int i = 0; i < 24; i++) {
-			float mid = Math::sqrt(lo * hi);
-			if (total_at(mid) <= p_budget) {
-				hi = mid;
-			} else {
-				lo = mid;
-			}
+	Vector<Job> jobs;
+	for (BBMeshInstance *inst : instances) {
+		if (inst->cluster_data.is_null() || inst->cluster_data->get_cluster_count() == 0 || !inst->is_visible_in_tree() || inst->time_since_update < inst->update_interval) {
+			continue;
+		}
+		Job j;
+		j.inst = inst;
+		if (inst->_get_view(j.view) && inst->_needs_update(j.view, gthr)) {
+			jobs.push_back(j);
 		}
 	}
-	global_threshold = hi;
-	global_triangles = total_at(hi);
-	return hi;
+	std::stable_sort(jobs.ptrw(), jobs.ptrw() + jobs.size(), [](const Job &a, const Job &b) { return a.inst->last_update_frame < b.inst->last_update_frame; });
+	int64_t work = 0;
+	for (const Job &j : jobs) {
+		if (work >= max_tests && j.inst->dynamic_mesh.is_valid()) {
+			break; // Deferred; it will be first in line next frame.
+		}
+		j.inst->_apply(j.view, gthr);
+		j.inst->time_since_update = 0.0f;
+		work += j.inst->cluster_data->get_cluster_count();
+	}
+	scheduler_ms = (OS::get_singleton()->get_ticks_usec() - t_start) / 1000.0;
 }
 
 void BBMeshInstance::_bind_methods() {
+	ClassDB::bind_static_method("BBMeshInstance", D_METHOD("get_scheduler_time_ms"), &BBMeshInstance::get_scheduler_time_ms);
 	ClassDB::bind_static_method("BBMeshInstance", D_METHOD("get_view_triangle_count"), &BBMeshInstance::get_view_triangle_count);
 	ClassDB::bind_method(D_METHOD("set_cluster_data", "data"), &BBMeshInstance::set_cluster_data);
 	ClassDB::bind_method(D_METHOD("get_cluster_data"), &BBMeshInstance::get_cluster_data);
@@ -126,10 +244,11 @@ void BBMeshInstance::_bind_methods() {
 
 void BBMeshInstance::set_cluster_data(const Ref<BBMeshData> &p_data) {
 	cluster_data = p_data;
-	last_hash = 0;
+	dirty = true;
 	dynamic_mesh.unref();
+	capacity = 0;
+	last_count = 0;
 	set_mesh(Ref<Mesh>());
-	time_since_update = update_interval;
 	set_process(cluster_data.is_valid() && is_inside_tree());
 }
 
@@ -137,53 +256,11 @@ void BBMeshInstance::update_now(const Vector3 &p_camera_world, float p_pixel_fac
 	if (cluster_data.is_null() || cluster_data->get_cluster_count() == 0) {
 		return;
 	}
-	Vector3 local = get_global_transform().affine_inverse().xform(p_camera_world);
-	const bool enabled = GLOBAL_GET("rendering/bb_mesh/enabled");
-	// The pixel threshold is the quality target. Budgets only cap the triangle count by raising it.
-	float thr = error_threshold_px;
-	if (!enabled) {
-		thr = 0.0001f;
-	} else {
-		if (triangle_budget > 0) {
-			thr = MAX(thr, cluster_data->find_threshold_for_budget(local, p_pixel_factor, triangle_budget));
-		}
-		const int view_budget = GLOBAL_GET("rendering/bb_mesh/view_triangle_budget");
-		if (view_budget > 0) {
-			thr = MAX(thr, _get_global_threshold(view_budget));
-		}
-	}
-	PackedInt32Array idx = cluster_data->select_indices(local, p_pixel_factor, thr);
-	uint32_t h = idx.size();
-	// Cheap hash over the indices; detects a changed selection.
-	for (int i = 0; i < idx.size(); i += 7) {
-		h = h * 16777619u ^ (uint32_t)idx[i];
-	}
-	if ((int)h == last_hash && dynamic_mesh.is_valid()) {
-		return;
-	}
-	last_hash = (int)h;
-	selected_indices = idx.size();
-	if (idx.is_empty()) {
-		set_mesh(Ref<Mesh>());
-		dynamic_mesh.unref();
-		return;
-	}
-	Array arrays = cluster_data->get_surface_arrays().duplicate();
-	arrays[Mesh::ARRAY_INDEX] = idx;
-	Ref<ArrayMesh> m;
-	m.instantiate();
-	m->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
-	dynamic_mesh = m;
-	set_mesh(m);
-}
-
-void BBMeshInstance::_update_selection() {
-	Vector3 local;
-	float pixel_factor;
-	if (!_get_view(local, pixel_factor)) {
-		return;
-	}
-	update_now(get_global_transform().xform(local), pixel_factor);
+	View v;
+	v.local = get_global_transform().affine_inverse().xform(p_camera_world);
+	v.factor = p_pixel_factor;
+	const int view_budget = (int)GLOBAL_GET("rendering/bb_mesh/view_triangle_budget");
+	_apply(v, view_budget > 0 ? _compute_global_threshold(view_budget) : 0.0f);
 }
 
 void BBMeshInstance::_notification(int p_what) {
@@ -197,10 +274,7 @@ void BBMeshInstance::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_PROCESS: {
 			time_since_update += get_process_delta_time();
-			if (time_since_update >= update_interval) {
-				time_since_update = 0.0f;
-				_update_selection();
-			}
+			_run_scheduler();
 		} break;
 	}
 }

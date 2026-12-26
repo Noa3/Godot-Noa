@@ -38,6 +38,7 @@
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/main/node.h"
 #include "scene/resources/material.h"
+#include "servers/memory_budget.h"
 
 // Keeps the textures of the 3D scene sharp when the camera comes close, and gives the memory back when it moves away.
 //
@@ -48,6 +49,20 @@
 // inside a memory budget; when it is full, the ones nearest the camera win.
 class TextureUpscaleQueue : public Node {
 	GDCLASS(TextureUpscaleQueue, Node);
+
+	// The queue's share in the shared memory budget (servers/memory_budget.h, docs/godot-noa/MEMORY_BUDGET.md).
+	class BudgetConsumer : public MemoryBudget::Consumer {
+		TextureUpscaleQueue *queue;
+
+	public:
+		virtual String get_name() const override { return "texture upscale queue"; }
+		virtual MemoryBudget::Pool get_pool() const override { return MemoryBudget::POOL_VRAM; }
+		virtual uint64_t get_used_bytes() const override { return queue->_get_used_bytes(); }
+		virtual uint64_t get_last_use_msec() const override { return queue->last_use_msec; }
+		virtual MemoryBudget::Reclaim reclaim(uint64_t p_wanted, MemoryBudget::Level p_level, uint64_t p_now_msec) override { return queue->_reclaim(p_wanted, p_level); }
+		BudgetConsumer(TextureUpscaleQueue *p_queue) :
+				queue(p_queue) {}
+	};
 
 	struct Slot {
 		ObjectID material;
@@ -102,6 +117,9 @@ class TextureUpscaleQueue : public Node {
 	double clock = 0.0;
 	double next_scan = 0.0;
 	bool rescan_requested = false;
+	uint64_t last_use_msec = 0; // When an enlarged texture was last still needed (OS ticks).
+	BudgetConsumer *budget_consumer = nullptr;
+	bool budget_registered = false;
 
 	static String _result_key(const String &p_path, TextureUpscaler::Kind p_kind, int p_scale);
 	static bool _is_eligible(const Ref<Texture2D> &p_texture);
@@ -120,14 +138,15 @@ class TextureUpscaleQueue : public Node {
 	void _start_next_job();
 	void _on_upscaler_finished();
 	bool _make_room(int64_t p_bytes, float p_magnification);
+	void _evict(const String &p_key);
+	MemoryBudget::Reclaim _reclaim(uint64_t p_wanted, MemoryBudget::Level p_level);
 	int64_t _estimate_bytes(const Size2 &p_size, int p_scale) const;
 	int _scale_for(const Slot &p_slot) const;
 	float _hold_threshold(int p_scale) const;
 
-	// The memory accounting is in these three functions only.
+	// The memory accounting is in these functions only.
 	int64_t _get_budget_bytes() const;
 	int64_t _get_used_bytes() const;
-	void _report_used_bytes();
 
 protected:
 	static void _bind_methods();

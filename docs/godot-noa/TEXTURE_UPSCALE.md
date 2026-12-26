@@ -73,11 +73,17 @@ Add the node to a 3D scene (it looks at the meshes of its parent, or at `scan_ro
   the material when it is ready. Colour maps get the sharpening, normal maps are renormalised, data maps get the plain filter.
 - When the camera moves away (below three quarters of what it took to get the version) and `release_delay` seconds have
   passed, the original goes back into the material and the enlarged copy is freed.
-- The enlarged copies together stay inside `memory_budget_mb` (0: the project setting
-  `rendering/textures/streaming/memory_budget_mb`, 512 if none). If a new one does not fit, copies of textures that are
-  blown up less than three quarters as much make room; otherwise it is not made and tried again a little later.
-  The memory accounting sits in three functions (`_get_budget_bytes`, `_get_used_bytes`, `_report_used_bytes`), so the
-  shared texture budget of the streaming module can replace them.
+- **Memory.** The enlarged copies are a consumer of the shared memory budget (`MEMORY_BUDGET.md`, VRAM pool, name
+  "texture upscale queue"). Which limit applies, in this order:
+  1. `memory_budget_mb` of the node, if set (its own cap, nothing else is asked).
+  2. The shared budget `godot_noa/memory/budget/vram_mb`, if set: the queue may use what the other consumers leave of
+     half the budget (every consumer is guaranteed that half; texture streaming gets the rest).
+  3. Otherwise `rendering/textures/streaming/memory_budget_mb` (512 if there is none).
+  If a new copy does not fit, copies of textures that are blown up less than three quarters as much make room; otherwise it
+  is not made and tried again a little later. When the registry finds the VRAM pool over budget it asks the queue at level
+  `QUALITY` only, so only with `godot_noa/memory/budget/allow_quality_loss`: the copies that are blown up least go first,
+  the originals come back into the materials, and the queue does not make them again for ten seconds. The queue reports
+  when an enlarged texture was last still needed, so a consumer that was used longer ago is asked first.
 - Large results are calculated on the graphics card in bands of about half a megapixel, each a short job with a pause
   (`TextureUpscaler.gpu_background`, which the queue switches on), so a 2048 x 2048 result does not hold up a frame. It
   costs some total time (a 600 -> 1200 texture: 0.4 s on a software Vulkan device).
@@ -118,7 +124,8 @@ crash itself could not be reproduced here.
 CPU checks, and with a display and `--rendering-driver vulkan` for 26 more that compare the graphics card with the CPU
 and check the compressed results (BC1/BC3/BC5 format, mip count and data size, PSNR against the CPU encoder, alpha)
 (63 in all). `test_queue.tscn` (`godot --headless --path modules/texture_upscale/tests/project res://test_queue.tscn`)
-checks the queue: far, behind the camera, 2x, 4x, restore, memory freed, a result that does not fit the budget,
+checks the queue: far, behind the camera, 2x, 4x, restore, memory freed, a result that does not fit the budget, the
+shared memory budget (no quality loss allowed: nothing taken; allowed: the enlarged texture is taken back),
 a texture exported smaller (needs `make_fixture.gd` and `godot --headless --import` first, see the script; skipped
 otherwise), removing the node. They cover the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run,
 cache hit and miss, `max_size`, cancel, an empty list, pruning, freeing a running node and textures exported smaller.

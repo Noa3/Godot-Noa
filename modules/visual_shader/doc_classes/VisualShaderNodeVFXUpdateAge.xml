@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXUpdateAge" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Update Age: a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Ages the particle (Age Particles and Reap Particles in Unity). The age output runs from 0 to 1 over the lifetime, alive goes to the Active port. The node counts in CUSTOM.y, so do not use that channel for something else. The over-life blocks read the same channel while their age input is not connected.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

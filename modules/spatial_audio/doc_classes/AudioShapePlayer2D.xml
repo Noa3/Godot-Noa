@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioShapePlayer2D" inherits="AudioStreamPlayer2D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Plays one sound along a line or inside an area, from the point that is nearest to the listener.
+	</brief_description>
+	<description>
+		The 2D version of [AudioShapePlayer3D]: one voice for a stream, a road, rain or a crowd, which always plays from the point of its shape that is nearest to the listener and follows it smoothly. Inside the area, and close to a wide source, the sound is not panned.
+		All other properties of [AudioStreamPlayer2D] work as usual and use the distance to the nearest point.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_nearest_point" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="global_point" type="Vector2" />
+			<description>
+				Returns the point of the shape that is nearest to [param global_point], in global space. If [param global_point] is inside an area, it is returned unchanged. If the shape cannot be used, the global position of the node is returned.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="follow_smoothing" type="float" setter="set_follow_smoothing" getter="get_follow_smoothing" default="0.1">
+			Time in seconds in which the sound slides to a new nearest point. [code]0.0[/code] turns the smoothing off.
+		</member>
+		<member name="height" type="float" setter="set_height" getter="get_height" default="256.0">
+			Total height of the capsule for [constant SHAPE_CAPSULE], in pixels.
+		</member>
+		<member name="path_node" type="NodePath" setter="set_path_node" getter="get_path_node" default="NodePath(&quot;&quot;)">
+			The [Path2D] that is the line when [member source_shape] is [constant SHAPE_PATH].
+		</member>
+		<member name="radius" type="float" setter="set_radius" getter="get_radius" default="128.0">
+			Radius of the circle or the capsule, in pixels.
+		</member>
+		<member name="size" type="Vector2" setter="set_size" getter="get_size" default="Vector2(256, 128)">
+			Size of the rectangle for [constant SHAPE_RECT], in pixels.
+		</member>
+		<member name="source_shape" type="int" setter="set_source_shape" getter="get_source_shape" enum="AudioShapePlayer2D.SourceShape" default="1">
+			The shape the sound comes from.
+		</member>
+		<member name="spread_radius" type="float" setter="set_spread_radius" getter="get_spread_radius" default="0.0">
+			How wide the source is, in pixels, for the sound that is not panned. [code]0.0[/code] picks a value from the shape.
+		</member>
+	</members>
+	<constants>
+		<constant name="SHAPE_PATH" value="0" enum="SourceShape">
+			The sound follows a [Path2D].
+		</constant>
+		<constant name="SHAPE_RECT" value="1" enum="SourceShape">
+			The sound fills a rectangle.
+		</constant>
+		<constant name="SHAPE_CIRCLE" value="2" enum="SourceShape">
+			The sound fills a circle.
+		</constant>
+		<constant name="SHAPE_CAPSULE" value="3" enum="SourceShape">
+			The sound fills a capsule that stands along the local Y axis.
+		</constant>
+	</constants>
+</class>

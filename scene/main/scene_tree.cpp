@@ -58,6 +58,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/resources/world_2d.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/rendering_server.h"
 
 #ifndef _3D_DISABLED
@@ -687,6 +688,9 @@ void SceneTree::iteration_end() {
 }
 
 bool SceneTree::process(double p_time) {
+	// Godot-Noa: shared memory budget (does nothing while no budget is set).
+	MemoryBudget::update(OS::get_singleton()->get_ticks_msec());
+
 	// First pass of scene tree fixed timestep interpolation.
 	if (get_scene_tree_fti().is_enabled()) {
 		// Special, we need to ensure RenderingServer is up to date
@@ -795,6 +799,7 @@ void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
 	_THREAD_SAFE_METHOD_
 	const List<Ref<SceneTreeTimer>>::Element *L = timers.back(); // Last element.
 	const double unscaled_delta = Engine::get_singleton()->get_process_step();
+	LocalVector<Ref<SceneTreeTimer>> expired;
 
 	for (List<Ref<SceneTreeTimer>>::Element *E = timers.front(); E;) {
 		List<Ref<SceneTreeTimer>>::Element *N = E->next();
@@ -813,13 +818,21 @@ void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
 		timer->set_time_left(time_left);
 
 		if (time_left <= 0) {
-			E->get()->emit_signal(SNAME("timeout"));
+			// The timer leaves the list before its signal is sent. A handler can run the main loop again
+			// (for example by opening a progress dialog), and that loop must not find the timer a second time.
+			expired.push_back(timer);
 			timers.erase(E);
 		}
 		if (E == L) {
 			break; // Break on last, so if new timers were added during list traversal, ignore them.
 		}
 		E = N;
+	}
+
+	// The signals are sent after the traversal: a handler that runs the main loop can remove other
+	// timers from the list, which would leave the traversal above with a dangling element.
+	for (const Ref<SceneTreeTimer> &timer : expired) {
+		timer->emit_signal(SNAME("timeout"));
 	}
 }
 

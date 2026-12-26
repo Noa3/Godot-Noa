@@ -34,6 +34,7 @@
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -296,10 +297,14 @@ void TextureUpscaleQueue::_update_targets() {
 				slot.target_scale = needed;
 				if (needed > 1) {
 					slot.last_needed = clock;
+					if (slot.current_scale > 1) {
+						last_use_msec = OS::get_singleton()->get_ticks_msec();
+					}
 				}
 			} else if (slot.magnification >= _hold_threshold(slot.current_scale)) {
 				slot.target_scale = slot.current_scale;
 				slot.last_needed = clock;
+				last_use_msec = OS::get_singleton()->get_ticks_msec();
 			} else if (clock - slot.last_needed >= release_delay) {
 				slot.target_scale = needed;
 			} else {
@@ -355,16 +360,24 @@ int64_t TextureUpscaleQueue::_estimate_bytes(const Size2 &p_size, int p_scale) c
 	return (int64_t)((double)p_size.x * p_scale * p_size.y * p_scale * per_pixel * 4.0 / 3.0);
 }
 
-// Memory accounting. Today the queue holds the budget on its own; the shared texture budget plugs in here.
+// Memory accounting. Three cases: the node's own budget_mb; else a shared budget (godot_noa/memory/budget/vram_mb), of
+// which the queue may use what the other consumers leave of the half that consumers are always guaranteed; else the
+// streaming setting (512 MB if there is none).
 int64_t TextureUpscaleQueue::_get_budget_bytes() const {
-	int mb = memory_budget_mb;
-	if (mb <= 0) {
-		mb = 512;
-		if (ProjectSettings::get_singleton()->has_setting("rendering/textures/streaming/memory_budget_mb")) {
-			mb = GLOBAL_GET("rendering/textures/streaming/memory_budget_mb");
-		}
+	if (memory_budget_mb > 0) {
+		return (int64_t)memory_budget_mb * 1024 * 1024;
 	}
-	return (int64_t)mb * 1024 * 1024;
+	const int64_t shared = (int64_t)MemoryBudget::get_budget_bytes(MemoryBudget::POOL_VRAM);
+	if (shared > 0) {
+		const int64_t used_by_all = (int64_t)MemoryBudget::get_used_bytes(MemoryBudget::POOL_VRAM);
+		const int64_t others = MAX((int64_t)0, used_by_all - _get_used_bytes());
+		return MAX((int64_t)0, shared / 2 - others);
+	}
+	int mb = 512;
+	if (ProjectSettings::get_singleton()->has_setting("rendering/textures/streaming/memory_budget_mb")) {
+		mb = GLOBAL_GET("rendering/textures/streaming/memory_budget_mb");
+	}
+	return (int64_t)MAX(mb, 0) * 1024 * 1024;
 }
 
 int64_t TextureUpscaleQueue::_get_used_bytes() const {
@@ -375,7 +388,40 @@ int64_t TextureUpscaleQueue::_get_used_bytes() const {
 	return total;
 }
 
-void TextureUpscaleQueue::_report_used_bytes() {
+// Puts the original back in every slot that uses the result and frees the result.
+void TextureUpscaleQueue::_evict(const String &p_key) {
+	for (KeyValue<ObjectID, LocalVector<Slot>> &entry : slots) {
+		BaseMaterial3D *material = ObjectDB::get_instance<BaseMaterial3D>(entry.key);
+		for (Slot &slot : entry.value) {
+			if (material && slot.current_scale > 1 && _result_key(slot.path, slot.kind, slot.current_scale) == p_key) {
+				_restore(slot, material);
+				slot.blocked_until = clock + 10.0;
+			}
+		}
+	}
+	results.erase(p_key);
+}
+
+// The registry asks for memory back. The enlarged textures are a visible quality, so only at the QUALITY level (which
+// the project allows with godot_noa/memory/budget/allow_quality_loss). The ones blown up the least go first.
+MemoryBudget::Reclaim TextureUpscaleQueue::_reclaim(uint64_t p_wanted, MemoryBudget::Level p_level) {
+	MemoryBudget::Reclaim reclaimed;
+	if (p_level != MemoryBudget::LEVEL_QUALITY) {
+		return reclaimed;
+	}
+	while (reclaimed.freed < p_wanted && !results.is_empty()) {
+		String victim;
+		float lowest = Math::INF;
+		for (const KeyValue<String, Result> &entry : results) {
+			if (entry.value.magnification < lowest) {
+				lowest = entry.value.magnification;
+				victim = entry.key;
+			}
+		}
+		reclaimed.freed += (uint64_t)MAX((int64_t)0, results[victim].bytes);
+		_evict(victim);
+	}
+	return reclaimed;
 }
 
 // Frees results of lower demand than p_magnification until p_bytes more fit into the budget.
@@ -396,16 +442,7 @@ bool TextureUpscaleQueue::_make_room(int64_t p_bytes, float p_magnification) {
 		if (victim.is_empty()) {
 			return false;
 		}
-		for (KeyValue<ObjectID, LocalVector<Slot>> &entry : slots) {
-			BaseMaterial3D *material = ObjectDB::get_instance<BaseMaterial3D>(entry.key);
-			for (Slot &slot : entry.value) {
-				if (material && slot.current_scale > 1 && _result_key(slot.path, slot.kind, slot.current_scale) == victim) {
-					_restore(slot, material);
-					slot.blocked_until = clock + 10.0;
-				}
-			}
-		}
-		results.erase(victim);
+		_evict(victim);
 	}
 	return true;
 }
@@ -481,7 +518,6 @@ void TextureUpscaleQueue::_on_upscaler_finished() {
 		}
 	}
 	_count_users();
-	_report_used_bytes();
 	rescan_requested = true;
 }
 
@@ -507,7 +543,6 @@ void TextureUpscaleQueue::_scan() {
 	}
 	_update_targets();
 	_count_users();
-	_report_used_bytes();
 	_start_next_job();
 }
 
@@ -526,7 +561,6 @@ void TextureUpscaleQueue::release_all() {
 	}
 	slots.clear();
 	results.clear();
-	_report_used_bytes();
 }
 
 int TextureUpscaleQueue::get_upscaled_count() const {
@@ -568,6 +602,12 @@ void TextureUpscaleQueue::_notification(int p_what) {
 		case NOTIFICATION_READY: {
 			set_process_internal(!Engine::get_singleton()->is_editor_hint());
 		} break;
+		case NOTIFICATION_ENTER_TREE: {
+			if (!Engine::get_singleton()->is_editor_hint() && !budget_registered) {
+				MemoryBudget::register_consumer(budget_consumer);
+				budget_registered = true;
+			}
+		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			clock += get_process_delta_time();
 			if (rescan_requested || clock >= next_scan) {
@@ -577,6 +617,10 @@ void TextureUpscaleQueue::_notification(int p_what) {
 			}
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
+			if (budget_registered) {
+				MemoryBudget::unregister_consumer(budget_consumer);
+				budget_registered = false;
+			}
 			release_all();
 			if (upscaler->is_running()) {
 				upscaler->cancel();
@@ -622,6 +666,7 @@ void TextureUpscaleQueue::_bind_methods() {
 }
 
 TextureUpscaleQueue::TextureUpscaleQueue() {
+	budget_consumer = memnew(BudgetConsumer(this));
 	upscaler = memnew(TextureUpscaler);
 	add_child(upscaler, false, INTERNAL_MODE_FRONT);
 	upscaler->set_gpu_background(true); // Frames of the game come first.
@@ -629,4 +674,8 @@ TextureUpscaleQueue::TextureUpscaleQueue() {
 }
 
 TextureUpscaleQueue::~TextureUpscaleQueue() {
+	if (budget_registered) {
+		MemoryBudget::unregister_consumer(budget_consumer);
+	}
+	memdelete(budget_consumer);
 }

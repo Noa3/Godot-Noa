@@ -1,0 +1,12 @@
+; Godot-Noa test: how bright is a grey plane under one or more lights (see docs/godot-noa/COMPAT_LIGHT_SUM.md)
+config_version=5
+
+[application]
+
+config/name="Light sum test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=240

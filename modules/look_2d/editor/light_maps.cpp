@@ -206,8 +206,9 @@ class LightMapsPanel : public VBoxContainer {
 				status[i]->set_text(map->get_path().is_empty() ? TTR("(built-in)") : map->get_path().get_file());
 				status[i]->set_tooltip_text(map->get_path());
 			} else {
-				status[i]->set_text(TTR("None"));
-				status[i]->set_tooltip_text(String());
+				// A single dash always fits, even in a narrow inspector where "None" would be cut to "N".
+				status[i]->set_text(String::utf8("\u2013"));
+				status[i]->set_tooltip_text(TTR("No map set."));
 			}
 			find_button[i]->set_disabled(diffuse.is_null() || diffuse->get_path().is_empty());
 			choose_button[i]->set_disabled(texture.is_null());
@@ -298,11 +299,14 @@ bool LightMapsInspectorPlugin::can_handle(Object *p_object) {
 }
 
 bool LightMapsInspectorPlugin::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
-	// Placed right below the texture: "centered" is the property that follows it.
-	if (p_path == "centered") {
+	// Placed right below the texture, before the "Offset" group starts. A control added
+	// for "texture" normally lands above the property, so it is marked "add to end",
+	// which puts it after the texture editor. (Putting it before "centered" would hide
+	// it inside the collapsed "Offset" group.)
+	if (p_path == "texture") {
 		Sprite2D *sprite = Object::cast_to<Sprite2D>(p_object);
 		if (sprite) {
-			add_custom_control(memnew(LightMapsPanel(sprite)));
+			add_property_editor(p_path, memnew(LightMapsPanel(sprite)), true);
 		}
 	}
 	return false;

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParticleEffect3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Plays a [ParticleEffect].
+	</brief_description>
+	<description>
+		Plays a [ParticleEffect] in the scene. For each emitter of the effect the node makes a [GPUParticles3D] as an internal child (not saved with the scene) and keeps it up to date when the effect changes, also in the editor.
+		The parameters of the shaders of the effect ([code]speed[/code], [code]start_color[/code] and so on for the templates) show up in the inspector under [b]Parameters[/b] and can be set from scripts with [method set_parameter]. A parameter goes to every emitter whose shader has a uniform of that name. Each node uses its own copy of the shader material once a parameter is set, so effects that share one asset do not change each other.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_emitter_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many emitters are playing.
+			</description>
+		</method>
+		<method name="get_emitter_particles" qualifiers="const">
+			<return type="GPUParticles3D" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the [GPUParticles3D] of an emitter. Do not free it; it belongs to the node.
+			</description>
+		</method>
+		<method name="get_parameter" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the value of a shader parameter: the one set on this node, or the default of the shader.
+			</description>
+		</method>
+		<method name="has_parameter" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if a value was set on this node for the parameter.
+			</description>
+		</method>
+		<method name="is_playing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the effect plays.
+			</description>
+		</method>
+		<method name="play">
+			<return type="void" />
+			<description>
+				Starts all emitters from the beginning.
+			</description>
+		</method>
+		<method name="restart">
+			<return type="void" />
+			<description>
+				Stops the effect and plays it again.
+			</description>
+		</method>
+		<method name="set_parameter">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets a shader parameter on every emitter whose shader has it.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Stops all emitters. Particles that are already alive disappear.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="autoplay" type="bool" setter="set_autoplay" getter="is_autoplay" default="true">
+			If [code]true[/code], the effect plays when the node is ready.
+		</member>
+		<member name="effect" type="ParticleEffect" setter="set_effect" getter="get_effect">
+			The effect to play.
+		</member>
+		<member name="parameters" type="Dictionary" setter="set_parameters" getter="get_parameters" default="{}">
+			Shader parameters that were set on this node, by name.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<description>
+				Emitted when all emitters of the effect have finished (only for effects whose emitters are all [member ParticleEffectEmitter.one_shot]).
+			</description>
+		</signal>
+	</signals>
+</class>

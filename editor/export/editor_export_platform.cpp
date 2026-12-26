@@ -59,6 +59,7 @@
 #include "editor/export/editor_export_plugin.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
@@ -602,6 +603,7 @@ Error EditorExportPlatform::_write_pack_entry(const Ref<EditorExportPreset> &p_p
 	sd.delta = p_info.delta;
 	sd.compressed = p_stored != nullptr;
 	const Vector<uint8_t> &to_store = p_stored ? *p_stored : p_data;
+	sd.stored_size = to_store.size();
 	RETURN_IF_ERROR(_encrypt_and_store_data(ftmp, p_preset, p_simplified_path, to_store, sd.encrypted));
 	if (!pd->use_sparse_pck) {
 		ERR_FAIL_COND_V(pd->f->get_position() - sd.ofs < (uint64_t)to_store.size(), ERR_FILE_CANT_WRITE);
@@ -639,6 +641,66 @@ Error EditorExportPlatform::_write_pack_entry(const Ref<EditorExportPreset> &p_p
 	}
 
 	return OK;
+}
+
+// Godot-Noa: tells the developer where the size of the pack is (biggest files and size per file type).
+void EditorExportPlatform::_report_pack_sizes(const PackData &p_pack_data) {
+	struct Entry {
+		String path;
+		uint64_t stored = 0;
+		uint64_t size = 0;
+		bool operator<(const Entry &p_other) const {
+			return stored > p_other.stored; // Biggest first.
+		}
+	};
+	Vector<Entry> entries;
+	HashMap<String, uint64_t> by_type;
+	HashMap<String, int> count_by_type;
+	uint64_t total = 0;
+	for (const SavedData &sd : p_pack_data.file_ofs) {
+		if (sd.removal) {
+			continue;
+		}
+		Entry e;
+		e.path = String::utf8(sd.path_utf8.get_data());
+		e.stored = sd.stored_size;
+		e.size = sd.size;
+		entries.push_back(e);
+		String ext = e.path.get_extension().to_lower();
+		if (ext.is_empty()) {
+			ext = "(none)";
+		}
+		by_type[ext] += e.stored;
+		count_by_type[ext]++;
+		total += e.stored;
+	}
+	if (entries.size() < 2 || total == 0) {
+		return;
+	}
+	entries.sort();
+
+	const int max_files = 10;
+	String text = vformat(TTR("%d files, %s in the pack. The biggest files:"), entries.size(), String::humanize_size(total));
+	for (int i = 0; i < MIN(max_files, entries.size()); i++) {
+		const Entry &e = entries[i];
+		String line = vformat("\n  %s (%.1f%%)  %s", String::humanize_size(e.stored), 100.0 * double(e.stored) / double(total), e.path);
+		if (e.stored < e.size) {
+			line += vformat(TTR("  [compressed from %s]"), String::humanize_size(e.size));
+		}
+		text += line;
+	}
+
+	Vector<Pair<uint64_t, String>> types;
+	for (const KeyValue<String, uint64_t> &kv : by_type) {
+		types.push_back(Pair<uint64_t, String>(kv.value, kv.key));
+	}
+	types.sort_custom<PairSort<uint64_t, String>>();
+	types.reverse();
+	text += "\n" + TTR("Size by file type:");
+	for (int i = 0; i < MIN(6, types.size()); i++) {
+		text += vformat("\n  .%s: %s (%.1f%%, %d files)", types[i].second, String::humanize_size(types[i].first), 100.0 * double(types[i].first) / double(total), count_by_type[types[i].second]);
+	}
+	add_message(EXPORT_MESSAGE_INFO, TTR("Export Size"), text);
 }
 
 Error EditorExportPlatform::_flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd) {
@@ -1049,6 +1111,10 @@ EditorExportPlatform::ExportNotifier::ExportNotifier(EditorExportPlatform &p_pla
 	if (!enabled) {
 		return;
 	}
+	platform = &p_platform;
+	preset = p_preset;
+	debug = p_debug;
+	path = p_path;
 	HashSet<String> features = p_platform.get_features(p_preset, p_debug);
 	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
 	//initial export plugin callback
@@ -1071,6 +1137,21 @@ EditorExportPlatform::ExportNotifier::~ExportNotifier() {
 		return;
 	}
 	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
+	// Godot-Noa: extra packs of plugins, only after a main export without errors.
+	if (platform && !skip_extra_packs && platform->extra_pack_name.is_empty()) {
+		bool has_error = false;
+		for (int i = 0; i < platform->get_message_count(); i++) {
+			if (platform->get_message(i).msg_type == EXPORT_MESSAGE_ERROR) {
+				has_error = true;
+				break;
+			}
+		}
+		if (!has_error) {
+			for (int i = 0; i < export_plugins.size(); i++) {
+				export_plugins.write[i]->_export_extra_packs(Ref<EditorExportPlatform>(platform), debug, path);
+			}
+		}
+	}
 	for (int i = 0; i < export_plugins.size(); i++) {
 		if (GDVIRTUAL_IS_OVERRIDDEN_PTR(export_plugins[i], _export_end)) {
 			export_plugins.write[i]->_export_end_script();
@@ -1548,11 +1629,16 @@ Error EditorExportPlatform::_export_project_files(const Ref<EditorExportPreset> 
 }
 
 Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &p_preset, bool p_debug, SaveFileFunction p_save_func, RemoveFileFunction p_remove_func, void *p_udata, SaveSharedObjectFunction p_so_func) {
+	EDITOR_STALL_SCOPE("EditorExportPlatform::export_project_files");
 	//figure out paths of files that will be exported
 	HashSet<String> paths;
 	Vector<String> path_remaps;
 
-	if (p_preset->get_export_filter() == EditorExportPreset::EXPORT_ALL_RESOURCES) {
+	const bool is_extra_pack = !extra_pack_name.is_empty(); // Godot-Noa: see save_extra_pack().
+
+	if (is_extra_pack) {
+		paths = extra_pack_files;
+	} else if (p_preset->get_export_filter() == EditorExportPreset::EXPORT_ALL_RESOURCES) {
 		//find stuff
 		_export_find_resources(EditorFileSystem::get_singleton()->get_filesystem(), paths);
 	} else if (p_preset->get_export_filter() == EditorExportPreset::EXCLUDE_SELECTED_RESOURCES) {
@@ -1594,11 +1680,13 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		}
 	}
 
-	//add native icons to non-resource include list
-	_edit_filter_list(paths, String("*.icns"), false);
-	_edit_filter_list(paths, String("*.ico"), false);
+	if (!is_extra_pack) {
+		//add native icons to non-resource include list
+		_edit_filter_list(paths, String("*.icns"), false);
+		_edit_filter_list(paths, String("*.ico"), false);
 
-	_edit_filter_list(paths, p_preset->get_include_filter(), false);
+		_edit_filter_list(paths, p_preset->get_include_filter(), false);
+	}
 	_edit_filter_list(paths, p_preset->get_exclude_filter(), true);
 
 	// Ignore import files, since these are automatically added to the jar later with the resources
@@ -1726,10 +1814,19 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		save_info.source_path = path;
 		save_info.file_index++;
 
+		Ref<ConfigFile> config;
+		// Godot-Noa: export plugins may change the bytes of an imported file (never the project file itself).
+		auto get_imported_bytes = [&](const String &p_imported_path) {
+			Vector<uint8_t> data = FileAccess::get_file_as_bytes(p_imported_path);
+			for (int i = 0; i < export_plugins.size(); i++) {
+				data = export_plugins.write[i]->_convert_imported_file(path, p_imported_path, config, data, features);
+			}
+			return data;
+		};
+
 		String type = ResourceLoader::get_resource_type(path);
 
 		bool has_import_file = FileAccess::exists(path + ".import");
-		Ref<ConfigFile> config;
 		if (has_import_file) {
 			config.instantiate();
 			err = config->load(path + ".import");
@@ -1871,13 +1968,13 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 					String remap = F;
 					if (remap == "path") {
 						save_info.path = config->get_value("remap", remap);
-						err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(save_info.path));
+						err = save_proxy.save_file(p_preset, p_udata, save_info, get_imported_bytes(save_info.path));
 					} else if (remap.begins_with("path.")) {
 						String feature = remap.get_slicec('.', 1);
 
 						if (remap_features.has(feature)) {
 							save_info.path = config->get_value("remap", remap);
-							err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(save_info.path));
+							err = save_proxy.save_file(p_preset, p_udata, save_info, get_imported_bytes(save_info.path));
 						} else {
 							// Remove paths if feature not enabled.
 							config->erase_section_key("remap", remap);
@@ -2006,6 +2103,10 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 				return err;
 			}
 		}
+	}
+
+	if (is_extra_pack) {
+		return OK; // Settings, UID cache and class list live in the main pack.
 	}
 
 	const FilteredCache filtered_cache = _get_filtered_cache(paths);
@@ -2596,6 +2697,10 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		return FAILED;
 	}
 
+	if (!pd.use_sparse_pck) {
+		_report_pack_sizes(pd);
+	}
+
 	pd.file_ofs.sort(); // Do sort, so we can do binary search later (where ?).
 
 	if (pd.any_compressed) {
@@ -2655,6 +2760,19 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 	f->close();
 
 	return OK;
+}
+
+Error EditorExportPlatform::save_extra_pack(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_name, const HashSet<String> &p_files, const String &p_path) {
+	ERR_FAIL_COND_V_MSG(p_name.is_empty(), ERR_INVALID_PARAMETER, "An extra pack needs a name.");
+	ERR_FAIL_COND_V_MSG(!extra_pack_name.is_empty(), ERR_BUSY, "An extra pack is already being written.");
+	ERR_FAIL_COND_V_MSG(p_files.is_empty(), ERR_INVALID_PARAMETER, "An extra pack needs files.");
+	DirAccess::make_dir_recursive_absolute(p_path.get_base_dir());
+	extra_pack_name = p_name;
+	extra_pack_files = p_files;
+	Error err = save_pack(p_preset, p_debug, p_path);
+	extra_pack_name = String();
+	extra_pack_files.clear();
+	return err;
 }
 
 Error EditorExportPlatform::save_pack_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files, bool p_embed, int64_t *r_embedded_start, int64_t *r_embedded_size) {
@@ -2722,6 +2840,7 @@ Error EditorExportPlatform::export_zip(const Ref<EditorExportPreset> &p_preset, 
 
 Error EditorExportPlatform::export_pack_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, const Vector<String> &p_patches, BitField<EditorExportPlatform::DebugFlags> p_flags) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags);
+	notifier.skip_extra_packs = true;
 	RETURN_IF_ERROR(_load_patches(p_preset, p_patches.is_empty() ? p_preset->get_patches() : p_patches));
 	Error err = save_pack_patch(p_preset, p_debug, p_path);
 	_unload_patches();
@@ -2730,6 +2849,7 @@ Error EditorExportPlatform::export_pack_patch(const Ref<EditorExportPreset> &p_p
 
 Error EditorExportPlatform::export_zip_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, const Vector<String> &p_patches, BitField<EditorExportPlatform::DebugFlags> p_flags) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags);
+	notifier.skip_extra_packs = true;
 	RETURN_IF_ERROR(_load_patches(p_preset, p_patches.is_empty() ? p_preset->get_patches() : p_patches));
 	Error err = save_zip_patch(p_preset, p_debug, p_path);
 	_unload_patches();

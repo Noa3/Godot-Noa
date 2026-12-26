@@ -55,6 +55,7 @@
 #include "editor/gui/create_dialog.h"
 #include "editor/gui/directory_create_dialog.h"
 #include "editor/gui/editor_dir_dialog.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/import/3d/scene_import_settings.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/inspector/editor_resource_preview.h"
@@ -406,6 +407,7 @@ Vector<String> FileSystemDock::get_uncollapsed_paths() const {
 }
 
 void FileSystemDock::_update_tree(const Vector<String> &p_uncollapsed_paths, bool p_uncollapse_root, bool p_scroll_to_selected, const Vector<String> &p_override_selection) {
+	EDITOR_STALL_SCOPE("FileSystemDock::_update_tree");
 	const Vector<String> previous_selection = p_override_selection.is_empty() ? _tree_get_selected(false) : p_override_selection;
 
 	// Recreate the tree.
@@ -1183,6 +1185,7 @@ void FileSystemDock::_search(EditorFileSystemDirectory *p_path, List<FileInfo> *
 }
 
 void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<String> &p_override_selection) {
+	EDITOR_STALL_SCOPE("FileSystemDock::_update_file_list");
 	// Register the previously selected items.
 	Vector<String> previous_selection;
 	if (p_keep_selection) {

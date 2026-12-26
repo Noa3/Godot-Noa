@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SaveSlotInfo" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Information about one save slot.
+	</brief_description>
+	<description>
+		What a slot list shows about a save. It is read from the header of the file, without loading the save data.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_thumbnail" qualifiers="const">
+			<return type="Image" />
+			<description>
+				Returns the picture of the slot, or [code]null[/code] if it has none.
+			</description>
+		</method>
+		<method name="has_thumbnail" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the slot has a picture.
+			</description>
+		</method>
+		<method name="is_damaged" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if every file of the slot is unusable. All other values are empty then.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="display_name" type="String" setter="" getter="get_display_name">
+			The name shown to players, as given when saving.
+		</member>
+		<member name="metadata" type="Dictionary" setter="" getter="get_metadata">
+			The small values for the slot list that were given when saving.
+		</member>
+		<member name="play_time" type="float" setter="" getter="get_play_time">
+			The play time in seconds given when saving.
+		</member>
+		<member name="recovered" type="bool" setter="" getter="is_recovered">
+			[code]true[/code] if the newest file was damaged and an older one is used.
+		</member>
+		<member name="save_version" type="int" setter="" getter="get_save_version">
+			The version of the data in this save, see [member SaveSystem.current_version].
+		</member>
+		<member name="saved_at" type="int" setter="" getter="get_saved_at">
+			When the save was written, as Unix time in seconds.
+		</member>
+		<member name="sequence" type="int" setter="" getter="get_sequence">
+			Counts up with every write of the slot. A larger number is a newer save, independent of the clock of the device.
+		</member>
+		<member name="size_bytes" type="int" setter="" getter="get_size_bytes">
+			The size of the file.
+		</member>
+		<member name="slot" type="String" setter="" getter="get_slot">
+			The slot id.
+		</member>
+		<member name="source" type="String" setter="" getter="get_source">
+			Which file the information comes from: [code]"main"[/code], [code]"temporary"[/code] (a file left from an interrupted save), [code]"backup"[/code] or [code]"damaged"[/code].
+		</member>
+	</members>
+</class>

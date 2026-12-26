@@ -40,6 +40,10 @@ const KERNELS := {
 var rd: RenderingDevice
 var error := ""
 var ready_on_gpu := false
+## Set when creating the buffers, textures or shaders failed (a full graphics card, a driver error). The solver then does nothing;
+## FluidVolume3D/2D switch to the CPU solver when they see it.
+var failed := false
+var _freed := false
 ## Surface field for the 3D drawing (sample it with a sampler3D; red = density, green = speed).
 var field_texture: Texture3DRD
 ## Particle positions as a texture, 256 per row (xyz, w = alive).
@@ -93,18 +97,43 @@ func setup_gpu(voxel_factor: float, with_field: bool, with_positions: bool) -> b
 
 
 func _create_resources() -> void:
+	if not _create_resources_inner():
+		failed = true
+		ready_on_gpu = false
+		if error == "":
+			error = "could not create the GPU resources (out of video memory?)"
+		push_error("Fluid Kit: %s. %d particles need about %d MB of video memory." % [error, capacity, _estimated_bytes() / 1048576])
+		_free_gpu()
+
+
+func _estimated_bytes() -> int:
+	return capacity * 84 + cell_count() * (4 + cell_cap * 4) + field_dim.x * field_dim.y * field_dim.z * 4
+
+
+func _create_resources_inner() -> bool:
 	var cells := cell_count()
-	_new_buffer("params", PARAM_BYTES)
-	_new_buffer("pos", capacity * 16)
-	_new_buffer("vel", capacity * 16)
-	_new_buffer("pred", capacity * 16)
-	_new_buffer("dpos", capacity * 16)
-	_new_buffer("lambda", capacity * 4)
-	_new_buffer("vtmp", capacity * 16)
-	_new_buffer("counts", cells * 4)
-	_new_buffer("items", cells * cell_cap * 4)
-	_new_buffer("colliders", MAX_COLLIDERS * 8 * 16)
-	_new_buffer("forces", MAX_COLLIDERS * 8 * 4)
+	if not _new_buffer("params", PARAM_BYTES):
+		return false
+	if not _new_buffer("pos", capacity * 16):
+		return false
+	if not _new_buffer("vel", capacity * 16):
+		return false
+	if not _new_buffer("pred", capacity * 16):
+		return false
+	if not _new_buffer("dpos", capacity * 16):
+		return false
+	if not _new_buffer("lambda", capacity * 4):
+		return false
+	if not _new_buffer("vtmp", capacity * 16):
+		return false
+	if not _new_buffer("counts", cells * 4):
+		return false
+	if not _new_buffer("items", cells * cell_cap * 4):
+		return false
+	if not _new_buffer("colliders", MAX_COLLIDERS * 8 * 16):
+		return false
+	if not _new_buffer("forces", MAX_COLLIDERS * 8 * 4):
+		return false
 	var fmt := RDTextureFormat.new()
 	fmt.texture_type = RenderingDevice.TEXTURE_TYPE_3D
 	fmt.format = RenderingDevice.DATA_FORMAT_R16G16_SFLOAT
@@ -113,6 +142,8 @@ func _create_resources() -> void:
 	fmt.depth = field_dim.z
 	fmt.usage_bits = RenderingDevice.TEXTURE_USAGE_STORAGE_BIT | RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
 	_field_rid = rd.texture_create(fmt, RDTextureView.new(), [])
+	if not _field_rid.is_valid():
+		return false
 	rd.texture_clear(_field_rid, Color(0, 0, 0, 0), 0, 1, 0, 1)
 	var pf := RDTextureFormat.new()
 	pf.texture_type = RenderingDevice.TEXTURE_TYPE_2D
@@ -121,23 +152,31 @@ func _create_resources() -> void:
 	pf.height = maxi(1, ceili(capacity / float(POS_TEXTURE_WIDTH)))
 	pf.usage_bits = RenderingDevice.TEXTURE_USAGE_STORAGE_BIT | RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
 	_posimg_rid = rd.texture_create(pf, RDTextureView.new(), [])
+	if not _posimg_rid.is_valid():
+		return false
 	rd.texture_clear(_posimg_rid, Color(0, 0, 0, 0), 0, 1, 0, 1)
 	field_texture.texture_rd_rid = _field_rid
 	position_texture.texture_rd_rid = _posimg_rid
 	for name in KERNELS:
 		if not _make_kernel(name):
-			return
+			return false
 	# The same grid kernel again, reading the finished positions instead of the predicted ones.
 	var k: Dictionary = _kernels["build_grid"]
 	_alt_build_set = _make_set(k["shader"], [[B_PRED, "pos"], [B_COUNTS, "counts"], [B_ITEMS, "items"]])
+	if not _alt_build_set.is_valid():
+		return false
 	ready_on_gpu = error == ""
+	return ready_on_gpu
 
 
-func _new_buffer(key: String, size: int) -> void:
+func _new_buffer(key: String, size: int) -> bool:
 	size = maxi(16, size)
 	var rid := rd.storage_buffer_create(size)
+	if not rid.is_valid():
+		return false
 	rd.buffer_clear(rid, 0, size)
 	_buffers[key] = rid
+	return true
 
 
 func _make_kernel(name: String) -> bool:
@@ -152,7 +191,11 @@ func _make_kernel(name: String) -> bool:
 	for b in KERNELS[name]:
 		entries.append([b, _buffer_key(b)])
 	var uset := _make_set(shader, entries)
-	_kernels[name] = {"shader": shader, "pipeline": rd.compute_pipeline_create(shader), "set": uset}
+	var pipeline := rd.compute_pipeline_create(shader)
+	if not uset.is_valid() or not pipeline.is_valid():
+		error = "kernel %s could not be created" % name
+		return false
+	_kernels[name] = {"shader": shader, "pipeline": pipeline, "set": uset}
 	return true
 
 
@@ -421,8 +464,9 @@ func read_velocities() -> PackedVector3Array:
 
 
 func free_resources() -> void:
-	if rd == null:
+	if rd == null or _freed:
 		return
+	_freed = true
 	RenderingServer.call_on_render_thread(_free_gpu)
 
 
@@ -430,11 +474,11 @@ func _free_gpu() -> void:
 	# The textures wrapping the RIDs must let go first, or the renderer keeps using freed memory.
 	field_texture.texture_rd_rid = RID()
 	position_texture.texture_rd_rid = RID()
-	if _alt_build_set.is_valid():
+	if _alt_build_set.is_valid() and rd.uniform_set_is_valid(_alt_build_set):
 		rd.free_rid(_alt_build_set)
 	for name in _kernels:
 		var k: Dictionary = _kernels[name]
-		if k["set"].is_valid():
+		if k["set"].is_valid() and rd.uniform_set_is_valid(k["set"]):
 			rd.free_rid(k["set"])
 		rd.free_rid(k["pipeline"])
 		rd.free_rid(k["shader"])
@@ -444,8 +488,11 @@ func _free_gpu() -> void:
 	_buffers.clear()
 	if _field_rid.is_valid():
 		rd.free_rid(_field_rid)
+		_field_rid = RID()
 	if _posimg_rid.is_valid():
 		rd.free_rid(_posimg_rid)
+		_posimg_rid = RID()
+	_alt_build_set = RID()
 	ready_on_gpu = false
 
 

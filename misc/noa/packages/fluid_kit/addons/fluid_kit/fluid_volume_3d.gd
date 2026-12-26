@@ -60,6 +60,7 @@ var _collider_map: Array = []
 var _collider_list: Array = []
 var _emitters: Array = []
 var _filled := false
+var _shown := false
 
 
 func _init() -> void:
@@ -119,7 +120,16 @@ func rebuild() -> void:
 			return
 	_build_render_nodes()
 	_filled = false
+	_shown = not using_gpu
+	_set_render_visible(not using_gpu)
 	status = "GPU" if want_gpu else "CPU"
+
+
+## The drawing waits until the GPU resources exist (a failed creation must not leave a node sampling an empty texture).
+func _set_render_visible(on: bool) -> void:
+	for n in [_surface, _particles]:
+		if n != null and is_instance_valid(n):
+			n.visible = on
 
 
 func _clear_render_nodes() -> void:
@@ -141,7 +151,6 @@ func _build_render_nodes() -> void:
 		_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_material_surface = ShaderMaterial.new()
 		_material_surface.shader = SURFACE_SHADER
-		_material_surface.set_shader_parameter("field", (solver as FluidSolverGPU).field_texture)
 		_surface.material_override = _material_surface
 		add_child(_surface, false, Node.INTERNAL_MODE_BACK)
 	else:
@@ -165,9 +174,7 @@ func _build_render_nodes() -> void:
 		_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_material_particles = ShaderMaterial.new()
 		_material_particles.shader = PARTICLE_SHADER
-		if using_gpu:
-			_material_particles.set_shader_parameter("pos_tex", (solver as FluidSolverGPU).position_texture)
-		else:
+		if not using_gpu:
 			_cpu_image = Image.create(256, maxi(1, ceili(solver.capacity / 256.0)), false, Image.FORMAT_RGBAF)
 			_cpu_texture = ImageTexture.create_from_image(_cpu_image)
 			_material_particles.set_shader_parameter("pos_tex", _cpu_texture)
@@ -252,6 +259,22 @@ func fill_box(box: AABB, velocity := Vector3.ZERO) -> void:
 func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint() or solver == null or not simulate:
 		return
+	if using_gpu and (solver as FluidSolverGPU).failed:
+		# Creating the GPU resources failed (the error was printed once): continue with the script solver.
+		push_warning("FluidVolume3D: the GPU solver could not be created (%s), switching to the CPU solver with fewer particles." % (solver as FluidSolverGPU).error)
+		backend = Backend.CPU
+		rebuild()
+		return
+	if using_gpu and not _shown:
+		if not (solver as FluidSolverGPU).ready_on_gpu:
+			return
+		_shown = true
+		var gpu := solver as FluidSolverGPU
+		if _material_surface != null:
+			_material_surface.set_shader_parameter("field", gpu.field_texture)
+		if _material_particles != null:
+			_material_particles.set_shader_parameter("pos_tex", gpu.position_texture)
+		_set_render_visible(true)
 	if not _filled:
 		_filled = true
 		for e in find_children("*", "FluidEmitter3D", true, false):

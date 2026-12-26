@@ -49,6 +49,7 @@ var _view_scale := 0.5
 var _collider_map: Array = []
 var _collider_list: Array = []
 var _filled := false
+var _shown := false
 
 
 func _init() -> void:
@@ -106,6 +107,11 @@ func rebuild() -> void:
 			return
 	_build_render_nodes()
 	_filled = false
+	_shown = not using_gpu
+	if _sprite != null:
+		_sprite.visible = not using_gpu
+	if _viewport != null:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if not using_gpu else SubViewport.UPDATE_DISABLED
 	status = "GPU" if want_gpu else "CPU"
 
 
@@ -137,9 +143,7 @@ func _build_render_nodes() -> void:
 	_blobs.multimesh = mm
 	_blob_material = ShaderMaterial.new()
 	_blob_material.shader = BLOB_SHADER
-	if using_gpu:
-		_blob_material.set_shader_parameter("pos_tex", (solver as FluidSolverGPU).position_texture)
-	else:
+	if not using_gpu:
 		_cpu_image = Image.create(256, maxi(1, ceili(solver.capacity / 256.0)), false, Image.FORMAT_RGBAF)
 		_cpu_texture = ImageTexture.create_from_image(_cpu_image)
 		_blob_material.set_shader_parameter("pos_tex", _cpu_texture)
@@ -203,6 +207,19 @@ func fill_rect(rect: Rect2, velocity := Vector2.ZERO) -> void:
 func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint() or solver == null or not simulate:
 		return
+	if using_gpu and (solver as FluidSolverGPU).failed:
+		# Creating the GPU resources failed (the error was printed once): continue with the script solver.
+		push_warning("FluidVolume2D: the GPU solver could not be created (%s), switching to the CPU solver with fewer particles." % (solver as FluidSolverGPU).error)
+		backend = Backend.CPU
+		rebuild()
+		return
+	if using_gpu and not _shown:
+		if not (solver as FluidSolverGPU).ready_on_gpu:
+			return
+		_shown = true
+		_blob_material.set_shader_parameter("pos_tex", (solver as FluidSolverGPU).position_texture)
+		_sprite.visible = true
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var emitters := find_children("*", "FluidEmitter2D", true, false)
 	if not _filled:
 		_filled = true

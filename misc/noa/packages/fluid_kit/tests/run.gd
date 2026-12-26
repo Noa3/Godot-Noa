@@ -112,7 +112,6 @@ func test_colliders() -> void:
 	a.shape = FluidCollider3D.Shape.CAPSULE
 	a.radius = 0.2
 	a.height = 1.0
-	root.add_child(a)
 	var d: Array = a.get_descriptions()
 	check(d.size() == 1 and is_equal_approx(d[0]["extents"].x, 0.3), "capsule half height excludes the caps")
 	a.free()
@@ -222,6 +221,19 @@ func test_gpu() -> void:
 	check(absf((st["hi"] as Vector3).y - expected_top) < 0.02, "GPU: water level %.3f, volume says %.3f" % [(st["hi"] as Vector3).y, expected_top])
 	check(st["vmax"] < 0.3, "GPU: water comes to rest (fastest %.3f m/s)" % st["vmax"])
 	s.free_resources()
+	await process_frame
+
+	# Too many particles for the card: one error, then the volume continues on the CPU instead of crashing.
+	var big := FluidVolume3D.new()
+	big.size = Vector3(0.6, 0.6, 0.6)
+	big.max_particles = 900000000
+	big.backend = FluidVolume3D.Backend.GPU
+	root.add_child(big)
+	await process_frame
+	for i in 3:
+		await physics_frame
+	check(big.solver is FluidSolverCPU and big.status == "CPU", "an impossible particle budget falls back to the CPU solver (%s)" % big.status)
+	big.queue_free()
 	await process_frame
 
 	# A box on the water floats at about the depth its weight needs; a heavy box sinks to the floor.

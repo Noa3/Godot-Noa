@@ -92,7 +92,7 @@ func get_descriptions() -> Array:
 			if not d.is_empty():
 				out.append(d)
 		return out
-	var t := global_transform
+	var t := global_transform if is_inside_tree() else transform
 	var s := t.basis.get_scale()
 	var b := t.basis.orthonormalized()
 	match shape:

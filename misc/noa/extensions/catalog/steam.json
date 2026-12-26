@@ -7,7 +7,7 @@
 	"source": "https://codeberg.org/godotsteam/godotsteam",
 	"install_to": "res://addons/godotsteam",
 	"notes": [
-		"Downloaded on demand from the upstream release on the developer's computer; nothing of it is stored in the Godot-Noa repository.",
+		"Downloaded on demand from the upstream release on the developer's computer; nothing of it is stored in the GodotN repository.",
 		"File data reported by the PC thread (downloaded, not unpacked or run): tag v4.24-gde, published 2026-11-07, 27431841 bytes, Steamworks 1.65, minimum Godot 4.4, 41 entries, platforms linux64/32/arm64, win64/32, osx, android arm64.",
 		"The zip has addons/ at its root and everything inside addons/godotsteam/. The package manager strips a single top-level folder, which here would remove 'addons' and place files in addons/godotsteam/godotsteam/ and break the library paths. To be checked on the PC; may need a package manager rule (zip root = res://).",
 		"The zip contains an editor plugin 'GodotSteam GDExtension Updater' (plugin.cfg). It is not activated automatically; do not enable it, updates go through the package manager.",
@@ -15,7 +15,7 @@
 	],
 	"requires_user_consent": {
 		"title": "Steamworks SDK terms",
-		"text": "GodotSteam (MIT) comes with Valve's Steam API libraries, which are under Valve's Steamworks SDK licence. You need a Steam developer account and must accept the Steamworks SDK Access Agreement yourself. Godot-Noa does not store these files; they are downloaded from the GodotSteam release page."
+		"text": "GodotSteam (MIT) comes with Valve's Steam API libraries, which are under Valve's Steamworks SDK licence. You need a Steam developer account and must accept the Steamworks SDK Access Agreement yourself. GodotN does not store these files; they are downloaded from the GodotSteam release page."
 	},
 	"version": "4.24",
 	"download_url": "https://codeberg.org/godotsteam/godotsteam/releases/download/v4.24-gde/godotsteam-4.24-gdextension-plugin-4.4.zip",

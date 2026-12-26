@@ -35,9 +35,13 @@
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
 #include "servers/rendering/renderer_rd/effects/dlss.h"
 #include "servers/rendering/renderer_rd/effects/fsr2.h"
+#ifndef FSR3_DISABLED
+#include "servers/rendering/renderer_rd/effects/fsr3.h"
+#endif // FSR3_DISABLED
 #include "servers/rendering/renderer_rd/effects/motion_vectors_store.h"
 #include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/effects/taa.h"
+#include "servers/rendering/renderer_rd/effects/upscaler_plugin_effect.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #ifndef RAYTRACING_DISABLED
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing.h"
@@ -117,7 +121,11 @@ public:
 	private:
 		RenderSceneBuffersRD *render_buffers = nullptr;
 		RendererRD::FSR2Context *fsr2_context = nullptr;
+#ifndef FSR3_DISABLED
+		RendererRD::FSR3Context *fsr3_context = nullptr;
+#endif // FSR3_DISABLED
 		RendererRD::DLSSContext *dlss_context = nullptr;
+		RendererRD::UpscalerPluginContext *plugin_context = nullptr;
 #ifdef METAL_MFXTEMPORAL_ENABLED
 		RendererRD::MFXTemporalContext *mfx_temporal_context = nullptr;
 #endif
@@ -174,8 +182,15 @@ public:
 		void ensure_fsr2(RendererRD::FSR2Effect *effect);
 		RendererRD::FSR2Context *get_fsr2_context() const { return fsr2_context; }
 
+#ifndef FSR3_DISABLED
+		void ensure_fsr3(RendererRD::FSR3Effect *effect);
+		RendererRD::FSR3Context *get_fsr3_context() const { return fsr3_context; }
+#endif // FSR3_DISABLED
+
 		void ensure_dlss(RendererRD::DLSSEffect *effect);
 		RendererRD::DLSSContext *get_dlss_context() const { return dlss_context; }
+		void ensure_plugin_upscaler(RendererRD::UpscalerPluginEffect *effect, const Ref<UpscalerPlugin> &p_plugin);
+		RendererRD::UpscalerPluginContext *get_plugin_context() const { return plugin_context; }
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 		bool ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect);
@@ -850,7 +865,12 @@ protected:
 
 	RendererRD::TAA *taa = nullptr;
 	RendererRD::FSR2Effect *fsr2_effect = nullptr;
+#ifndef FSR3_DISABLED
+	// Created the first time FSR 3.1 is used.
+	RendererRD::FSR3Effect *fsr3_effect = nullptr;
+#endif // FSR3_DISABLED
 	RendererRD::DLSSEffect *dlss_effect = nullptr;
+	RendererRD::UpscalerPluginEffect *plugin_upscaler_effect = nullptr;
 	RendererRD::SSEffects *ss_effects = nullptr;
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -917,6 +937,8 @@ protected:
 		SCALE_3D_FSR2,
 		SCALE_3D_MFX,
 		SCALE_3D_DLSS,
+		SCALE_3D_FSR3,
+		SCALE_3D_PLUGIN, // A temporal upscaler from a downloadable package (UpscalerPlugin).
 	};
 
 	// Optional DLSS Ray Reconstruction guide buffers. Supplied by the caller so
@@ -931,6 +953,7 @@ protected:
 	};
 
 	Scale3DMode _resolve_scale_3d_mode(Ref<RenderSceneBuffersRD> p_render_buffers) const;
+	void _initialize_upscaler_plugins();
 	void _render_3d_upscaling(const RenderDataRD *p_render_data, Scale3DMode p_scale_type, bool p_using_taa, double p_time_step, const DLSSRRGuideBuffers &p_dlss_rr);
 	virtual void _free_rt_viewport_state(RenderSceneBuffersRD *p_render_buffers);
 	// Compiles pipelines a subclass draws the surface with, after the surface cache's own were queued.

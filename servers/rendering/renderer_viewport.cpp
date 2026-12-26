@@ -45,6 +45,7 @@
 #include "servers/rendering/rendering_method.h"
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/storage/texture_storage.h"
+#include "servers/rendering/upscaler_plugin.h"
 
 #ifndef XR_DISABLED
 #include "servers/xr/xr_interface.h"
@@ -173,10 +174,29 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				WARN_PRINT_ONCE("MetalFX and FSR upscaling are not supported in the Compatibility renderer. Falling back to bilinear scaling.");
 			}
 
-			if ((scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) && OS::get_singleton()->get_current_rendering_method() == "mobile") {
+			if ((scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR3 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN) && OS::get_singleton()->get_current_rendering_method() == "mobile") {
 				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR;
 				scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
 				WARN_PRINT_ONCE("MetalFX temporal and FSR upscaling are not supported in the Mobile renderer. Falling back to bilinear scaling.");
+			}
+
+#ifdef FSR3_DISABLED
+			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR3) {
+				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
+				scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
+				WARN_PRINT_ONCE("FSR 3.1 was left out of this build (build option fsr3=no). Falling back to FSR 2 scaling.");
+			}
+#endif
+			// An upscaler package (DLSS, ...) is only used when it is installed and runs on this GPU.
+			Ref<UpscalerPlugin> upscaler_plugin;
+			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN) {
+				if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+					upscaler_plugin = upscaler_registry->get_active_plugin();
+				}
+				if (upscaler_plugin.is_null()) {
+					scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
+					WARN_PRINT_ONCE("No upscaler package is installed or it does not run on this GPU. Falling back to FSR 2 scaling.");
+				}
 			}
 
 			RenderingServerEnums::ViewportMSAA msaa_3d = p_viewport->msaa_3d;
@@ -267,7 +287,9 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
+				case RSE::VIEWPORT_SCALING_3D_MODE_FSR3:
 				case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
+				case RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN:
 					target_width = p_viewport->size.width;
 					target_height = p_viewport->size.height;
 					render_width = MAX(ceilf((float)target_width * scaling_3d_scale), 1.0); // target_width / (target_width * scaling)
@@ -289,6 +311,17 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 					render_width = target_width;
 					render_height = target_height;
 					break;
+			}
+
+			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN && upscaler_plugin.is_valid()) {
+				// The package may only support some render sizes (DLSS has a minimum and a maximum scale).
+				const Size2i plugin_render_size = upscaler_plugin->get_render_size(Size2i(target_width, target_height), scaling_3d_scale);
+				if (plugin_render_size.x != render_width || plugin_render_size.y != render_height) {
+					WARN_PRINT_ONCE(vformat("%s does not support the requested 3D resolution scale. Using an internal resolution of %dx%d.", upscaler_plugin->get_display_name(), plugin_render_size.x, plugin_render_size.y));
+					render_width = plugin_render_size.x;
+					render_height = plugin_render_size.y;
+					scaling_3d_scale = (float)render_width / (float)target_width;
+				}
 			}
 
 #ifdef STREAMLINE_ENABLED
@@ -835,6 +868,19 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
 		RSG::texture_storage->set_default_clear_color(GLOBAL_GET_CACHED(Color, "rendering/environment/defaults/default_clear_color"));
 	}
 
+	if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+		// The player picked another upscaler package, or one became available: re-plan the 3D buffers.
+		const uint32_t generation = upscaler_registry->get_generation();
+		if (generation != upscaler_registry_generation) {
+			upscaler_registry_generation = generation;
+			for (Viewport *viewport : active_viewports) {
+				if (viewport->scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN) {
+					_configure_3d_render_buffers(viewport);
+				}
+			}
+		}
+	}
+
 	if (sorted_active_viewports_dirty) {
 		GodotProfileZoneGrouped(_profile_zone, "_sort_active_viewports");
 		sorted_active_viewports = _sort_active_viewports();
@@ -1088,12 +1134,20 @@ void RendererViewport::viewport_set_scaling_3d_mode(RID p_viewport, RSE::Viewpor
 			WARN_PRINT_ONCE_ED("FSR2 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
+		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR3) {
+			WARN_PRINT_ONCE_ED("FSR3 3D scaling is only available when using the Forward+ renderer.");
+			return;
+		}
 		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) {
 			WARN_PRINT_ONCE_ED("MetalFX Temporal 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
 		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS) {
 			WARN_PRINT_ONCE_ED("DLSS 3D scaling is only available when using the Forward+ renderer.");
+			return;
+		}
+		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN) {
+			WARN_PRINT_ONCE_ED("Upscaler package 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
 	}

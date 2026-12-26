@@ -1,0 +1,736 @@
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_accumulate_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_accumulate_pass.glsl
+index 3b93575536..7707a27646 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_accumulate_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_accumulate_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_autogen_reactive_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_autogen_reactive_pass.glsl
+index 474cb51264..d8d2456528 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_autogen_reactive_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_autogen_reactive_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_debug_view_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_debug_view_pass.glsl
+index 4840e5bdbe..187538126c 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_debug_view_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_debug_view_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_luma_instability_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_luma_instability_pass.glsl
+index 6d5db88e1c..9a70ae57e9 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_luma_instability_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_luma_instability_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_luma_pyramid_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_luma_pyramid_pass.glsl
+index 29f4c8f8dd..0fe6b7418a 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_luma_pyramid_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_luma_pyramid_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_prepare_inputs_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_prepare_inputs_pass.glsl
+index 6e3c572233..806c11a3e0 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_prepare_inputs_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_prepare_inputs_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_prepare_reactivity_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_prepare_reactivity_pass.glsl
+index e09d5d36df..dfe12700ea 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_prepare_reactivity_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_prepare_reactivity_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_rcas_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_rcas_pass.glsl
+index 112c2e5fbc..445bd21391 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_rcas_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_rcas_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_shading_change_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_shading_change_pass.glsl
+index 539728f0a1..5ece0ea933 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_shading_change_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_shading_change_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_shading_change_pyramid_pass.glsl b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_shading_change_pyramid_pass.glsl
+index 5e02d3da91..0476afb236 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_shading_change_pyramid_pass.glsl
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/ffx_fsr3upscaler_shading_change_pyramid_pass.glsl
+@@ -20,7 +20,7 @@
+ // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ // THE SOFTWARE.
+ 
+-#version 450
++//#version 450
+ 
+ #extension GL_GOOGLE_include_directive : require
+ #extension GL_EXT_samplerless_texture_functions : require
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h
+index d0cbf9d32e..f1bcb92551 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h
+@@ -23,7 +23,7 @@
+ #include "ffx_fsr3upscaler_resources.h"
+ 
+ #if defined(FFX_GPU)
+-#include "ffx_core.h"
++#include "../ffx_core.h"
+ #endif // #if defined(FFX_GPU)
+ 
+ #if defined(FFX_GPU)
+@@ -32,7 +32,7 @@
+ #endif // FFX_PREFER_WAVE64
+ 
+ #if defined(FSR3UPSCALER_BIND_CB_FSR3UPSCALER)
+-    layout (set = 0, binding = FSR3UPSCALER_BIND_CB_FSR3UPSCALER, std140) uniform cbFSR3UPSCALER_t
++    layout (set = 1, binding = FSR3UPSCALER_BIND_CB_FSR3UPSCALER, std140) uniform cbFSR3UPSCALER_t
+     {
+         FfxInt32x2 iRenderSize;
+         FfxInt32x2 iPreviousFrameRenderSize;
+@@ -177,7 +177,7 @@ FfxFloat32 MinDisocclusionAccumulation()
+ 
+ 
+ #if defined(FSR3UPSCALER_BIND_CB_AUTOREACTIVE)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_CB_AUTOREACTIVE, std140) uniform cbGenerateReactive_t
++layout(set = 1, binding = FSR3UPSCALER_BIND_CB_AUTOREACTIVE, std140) uniform cbGenerateReactive_t
+ {
+     FfxFloat32   fTcThreshold; // 0.1 is a good starting value, lower will result in more TC pixels
+     FfxFloat32   fTcScale;
+@@ -207,7 +207,7 @@ FfxFloat32 ReactiveMax()
+ #endif // #if defined(FSR3UPSCALER_BIND_CB_AUTOREACTIVE)
+ 
+ #if defined(FSR3UPSCALER_BIND_CB_RCAS)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_CB_RCAS, std140) uniform cbRCAS_t
++layout(set = 1, binding = FSR3UPSCALER_BIND_CB_RCAS, std140) uniform cbRCAS_t
+ {
+     FfxUInt32x4 rcasConfig;
+ } cbRCAS;
+@@ -220,7 +220,7 @@ FfxUInt32x4 RCASConfig()
+ 
+ 
+ #if defined(FSR3UPSCALER_BIND_CB_REACTIVE)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_CB_REACTIVE, std140) uniform cbGenerateReactive_t
++layout(set = 1, binding = FSR3UPSCALER_BIND_CB_REACTIVE, std140) uniform cbGenerateReactive_t
+ {
+     FfxFloat32   gen_reactive_scale;
+     FfxFloat32   gen_reactive_threshold;
+@@ -251,7 +251,7 @@ FfxUInt32 GenReactiveFlags()
+ 
+ 
+ #if defined(FSR3UPSCALER_BIND_CB_SPD)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_CB_SPD, std140) uniform cbSPD_t
++layout(set = 1, binding = FSR3UPSCALER_BIND_CB_SPD, std140) uniform cbSPD_t
+ {
+     FfxUInt32   mips;
+     FfxUInt32   numWorkGroups;
+@@ -280,11 +280,11 @@ FfxUInt32x2 SPD_RenderSize()
+ }
+ #endif // #if defined(FSR3UPSCALER_BIND_CB_SPD)
+ 
+-layout (set = 0, binding = 1000) uniform sampler s_PointClamp;
+-layout (set = 0, binding = 1001) uniform sampler s_LinearClamp;
++layout (set = 0, binding = 0) uniform sampler s_PointClamp;
++layout (set = 0, binding = 1) uniform sampler s_LinearClamp;
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_SPD_MIPS)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_SPD_MIPS) uniform texture2D  r_spd_mips;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_SPD_MIPS) uniform texture2D  r_spd_mips;
+ 
+ FfxInt32x2 GetSPDMipDimensions(FfxUInt32 uMipLevel)
+ {
+@@ -298,7 +298,7 @@ FfxFloat32x2 SampleSPDMipLevel(FfxFloat32x2 fUV, FfxUInt32 mipLevel)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_INPUT_DEPTH)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_INPUT_DEPTH) uniform texture2D  r_input_depth;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_INPUT_DEPTH) uniform texture2D  r_input_depth;
+ 
+ FfxFloat32 LoadInputDepth(FfxInt32x2 iPxPos)
+ {
+@@ -312,7 +312,7 @@ FfxFloat32 SampleInputDepth(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_REACTIVE_MASK)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_REACTIVE_MASK) uniform texture2D  r_reactive_mask;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_REACTIVE_MASK) uniform texture2D  r_reactive_mask;
+ 
+ FfxFloat32 LoadReactiveMask(FfxInt32x2 iPxPos)
+ {
+@@ -331,7 +331,7 @@ FfxFloat32 SampleReactiveMask(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_TRANSPARENCY_AND_COMPOSITION_MASK)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_TRANSPARENCY_AND_COMPOSITION_MASK) uniform texture2D  r_transparency_and_composition_mask;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_TRANSPARENCY_AND_COMPOSITION_MASK) uniform texture2D  r_transparency_and_composition_mask;
+ 
+ FfxFloat32 LoadTransparencyAndCompositionMask(FfxUInt32x2 iPxPos)
+ {
+@@ -350,7 +350,7 @@ FfxFloat32 SampleTransparencyAndCompositionMask(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_INPUT_COLOR)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_INPUT_COLOR) uniform texture2D  r_input_color_jittered;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_INPUT_COLOR) uniform texture2D  r_input_color_jittered;
+ 
+ FfxFloat32x3 LoadInputColor(FfxInt32x2 iPxPos)
+ {
+@@ -364,7 +364,7 @@ FfxFloat32x3 SampleInputColor(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_INPUT_MOTION_VECTORS)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_INPUT_MOTION_VECTORS) uniform texture2D  r_input_motion_vectors;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_INPUT_MOTION_VECTORS) uniform texture2D  r_input_motion_vectors;
+ 
+ FfxFloat32x2 LoadInputMotionVector(FfxInt32x2 iPxDilatedMotionVectorPos)
+ {
+@@ -381,7 +381,7 @@ FfxFloat32x2 LoadInputMotionVector(FfxInt32x2 iPxDilatedMotionVectorPos)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_INTERNAL_UPSCALED)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_INTERNAL_UPSCALED) uniform texture2D  r_internal_upscaled_color;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_INTERNAL_UPSCALED) uniform texture2D  r_internal_upscaled_color;
+ 
+ FfxFloat32x4 LoadHistory(FfxInt32x2 iPxHistory)
+ {
+@@ -395,7 +395,7 @@ FfxFloat32x4 SampleHistory(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_LUMA_HISTORY)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_LUMA_HISTORY, rgba8) uniform image2D  rw_luma_history;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_LUMA_HISTORY, rgba16f) uniform image2D  rw_luma_history;
+ 
+ void StoreLumaHistory(FfxInt32x2 iPxPos, FfxFloat32x4 fLumaHistory)
+ {
+@@ -404,7 +404,7 @@ void StoreLumaHistory(FfxInt32x2 iPxPos, FfxFloat32x4 fLumaHistory)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_LUMA_HISTORY)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_LUMA_HISTORY) uniform texture2D  r_luma_history;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_LUMA_HISTORY) uniform texture2D  r_luma_history;
+ 
+ FfxFloat32x4 LoadLumaHistory(FfxInt32x2 iPxPos)
+ {
+@@ -418,7 +418,7 @@ FfxFloat32x4 SampleLumaHistory(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_RCAS_INPUT)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_RCAS_INPUT) uniform texture2D  r_rcas_input;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_RCAS_INPUT) uniform texture2D  r_rcas_input;
+ 
+ FfxFloat32x4 LoadRCAS_Input(FfxInt32x2 iPxPos)
+ {
+@@ -432,7 +432,7 @@ FfxFloat32x3 SampleRCAS_Input(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_INTERNAL_UPSCALED)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_INTERNAL_UPSCALED, rgba16f) writeonly uniform image2D  rw_internal_upscaled_color;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_INTERNAL_UPSCALED, rgba16f) writeonly uniform image2D  rw_internal_upscaled_color;
+ 
+ void StoreReprojectedHistory(FfxInt32x2 iPxHistory, FfxFloat32x4 fHistory)
+ {
+@@ -446,7 +446,7 @@ void StoreInternalColorAndWeight(FfxInt32x2 iPxPos, FfxFloat32x4 fColorAndWeight
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT /* app controlled format */) writeonly uniform image2D  rw_upscaled_output;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT /* app controlled format */) writeonly uniform image2D  rw_upscaled_output;
+ 
+ void StoreUpscaledOutput(FfxInt32x2 iPxPos, FfxFloat32x3 fColor)
+ {
+@@ -455,7 +455,7 @@ void StoreUpscaledOutput(FfxInt32x2 iPxPos, FfxFloat32x3 fColor)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_ACCUMULATION)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_ACCUMULATION) uniform texture2D  r_accumulation;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_ACCUMULATION) uniform texture2D  r_accumulation;
+ 
+ FfxFloat32 SampleAccumulation(FfxFloat32x2 fUV)
+ {
+@@ -464,7 +464,7 @@ FfxFloat32 SampleAccumulation(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_ACCUMULATION)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_ACCUMULATION, r8) uniform image2D  rw_accumulation;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_ACCUMULATION, r8) uniform image2D  rw_accumulation;
+ 
+ void StoreAccumulation(FfxInt32x2 iPxPos, FfxFloat32 fAccumulation)
+ {
+@@ -473,7 +473,7 @@ void StoreAccumulation(FfxInt32x2 iPxPos, FfxFloat32 fAccumulation)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_SHADING_CHANGE)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_SHADING_CHANGE) uniform texture2D  r_shading_change;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_SHADING_CHANGE) uniform texture2D  r_shading_change;
+ 
+ FfxFloat32 LoadShadingChange(FfxInt32x2 iPxPos)
+ {
+@@ -487,7 +487,7 @@ FfxFloat32 SampleShadingChange(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_SHADING_CHANGE)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_SHADING_CHANGE, r8) uniform image2D  rw_shading_change;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SHADING_CHANGE, r8) uniform image2D  rw_shading_change;
+ 
+ void StoreShadingChange(FfxInt32x2 iPxPos, FfxFloat32 fShadingChange)
+ {
+@@ -496,7 +496,7 @@ void StoreShadingChange(FfxInt32x2 iPxPos, FfxFloat32 fShadingChange)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_FARTHEST_DEPTH)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_FARTHEST_DEPTH) uniform texture2D  r_farthest_depth;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_FARTHEST_DEPTH) uniform texture2D  r_farthest_depth;
+ 
+ FfxInt32x2 GetFarthestDepthResourceDimensions()
+ {
+@@ -515,7 +515,7 @@ FfxFloat32 SampleFarthestDepth(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH, r16f) uniform image2D  rw_farthest_depth;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH, r16f) uniform image2D  rw_farthest_depth;
+ 
+ void StoreFarthestDepth(FfxInt32x2 iPxPos, FfxFloat32 fDepth)
+ {
+@@ -524,7 +524,7 @@ void StoreFarthestDepth(FfxInt32x2 iPxPos, FfxFloat32 fDepth)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_FARTHEST_DEPTH_MIP1)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_FARTHEST_DEPTH_MIP1) uniform texture2D  r_farthest_depth_mip1;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_FARTHEST_DEPTH_MIP1) uniform texture2D  r_farthest_depth_mip1;
+ 
+ FfxInt32x2 GetFarthestDepthMip1ResourceDimensions()
+ {
+@@ -543,7 +543,7 @@ FfxFloat32 SampleFarthestDepthMip1(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH_MIP1)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH_MIP1, r16f) uniform image2D  rw_farthest_depth_mip1;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH_MIP1, r16f) uniform image2D  rw_farthest_depth_mip1;
+ 
+ void StoreFarthestDepthMip1(FfxInt32x2 iPxPos, FfxFloat32 fDepth)
+ {
+@@ -552,7 +552,7 @@ void StoreFarthestDepthMip1(FfxInt32x2 iPxPos, FfxFloat32 fDepth)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_CURRENT_LUMA)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_CURRENT_LUMA) uniform texture2D  r_current_luma;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_CURRENT_LUMA) uniform texture2D  r_current_luma;
+ 
+ FfxFloat32 LoadCurrentLuma(FfxInt32x2 iPxPos)
+ {
+@@ -566,7 +566,7 @@ FfxFloat32 SampleCurrentLuma(FfxFloat32x2 uv)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_CURRENT_LUMA)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_CURRENT_LUMA, r16f) uniform image2D  rw_current_luma;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_CURRENT_LUMA, r16f) uniform image2D  rw_current_luma;
+ 
+ void StoreCurrentLuma(FfxInt32x2 iPxPos, FfxFloat32 fLuma)
+ {
+@@ -575,7 +575,7 @@ void StoreCurrentLuma(FfxInt32x2 iPxPos, FfxFloat32 fLuma)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_LUMA_INSTABILITY)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_LUMA_INSTABILITY) uniform texture2D  r_luma_instability;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_LUMA_INSTABILITY) uniform texture2D  r_luma_instability;
+ 
+ FfxFloat32 SampleLumaInstability(FfxFloat32x2 uv)
+ {
+@@ -584,7 +584,7 @@ FfxFloat32 SampleLumaInstability(FfxFloat32x2 uv)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_LUMA_INSTABILITY)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_LUMA_INSTABILITY, r16f) uniform image2D  rw_luma_instability;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_LUMA_INSTABILITY, r16f) uniform image2D  rw_luma_instability;
+ 
+ void StoreLumaInstability(FfxInt32x2 iPxPos, FfxFloat32 fLumaInstability)
+ {
+@@ -593,7 +593,7 @@ void StoreLumaInstability(FfxInt32x2 iPxPos, FfxFloat32 fLumaInstability)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_PREVIOUS_LUMA)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_PREVIOUS_LUMA) uniform texture2D  r_previous_luma;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_PREVIOUS_LUMA) uniform texture2D  r_previous_luma;
+ 
+ FfxFloat32 LoadPreviousLuma(FfxInt32x2 iPxPos)
+ {
+@@ -607,7 +607,7 @@ FfxFloat32 SamplePreviousLuma(FfxFloat32x2 uv)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_NEW_LOCKS)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_NEW_LOCKS) uniform texture2D  r_new_locks;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_NEW_LOCKS) uniform texture2D  r_new_locks;
+ 
+ FfxFloat32 LoadNewLocks(FfxInt32x2 iPxPos)
+ {
+@@ -616,7 +616,7 @@ FfxFloat32 LoadNewLocks(FfxInt32x2 iPxPos)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_NEW_LOCKS)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_UAV_NEW_LOCKS, r8) uniform image2D  rw_new_locks;
++layout(set = 1, binding = FSR3UPSCALER_BIND_UAV_NEW_LOCKS, r8) uniform image2D  rw_new_locks;
+ 
+ FfxFloat32 LoadRwNewLocks(FfxInt32x2 iPxPos)
+ {
+@@ -630,7 +630,7 @@ void StoreNewLocks(FfxInt32x2 iPxPos, FfxFloat32 newLock)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_RECONSTRUCTED_PREV_NEAREST_DEPTH)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_RECONSTRUCTED_PREV_NEAREST_DEPTH) uniform utexture2D r_reconstructed_previous_nearest_depth;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_RECONSTRUCTED_PREV_NEAREST_DEPTH) uniform utexture2D r_reconstructed_previous_nearest_depth;
+ 
+ FfxFloat32 LoadReconstructedPrevDepth(FfxInt32x2 iPxPos)
+ {
+@@ -639,7 +639,7 @@ FfxFloat32 LoadReconstructedPrevDepth(FfxInt32x2 iPxPos)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH, r32ui) uniform uimage2D  rw_reconstructed_previous_nearest_depth;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH, r32ui) uniform uimage2D  rw_reconstructed_previous_nearest_depth;
+ 
+ void StoreReconstructedDepth(FfxInt32x2 iPxSample, FfxFloat32 fDepth)
+ {
+@@ -659,7 +659,7 @@ void SetReconstructedDepth(FfxInt32x2 iPxSample, FfxUInt32 uValue)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_DILATED_DEPTH)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_DILATED_DEPTH, r32f) writeonly uniform image2D  rw_dilated_depth;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_DILATED_DEPTH, r32f) writeonly uniform image2D  rw_dilated_depth;
+ 
+ void StoreDilatedDepth(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER_IN FfxFloat32 fDepth)
+ {
+@@ -668,7 +668,7 @@ void StoreDilatedDepth(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER_IN FfxF
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_DILATED_MOTION_VECTORS)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_DILATED_MOTION_VECTORS, rg16f) writeonly uniform image2D  rw_dilated_motion_vectors;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_DILATED_MOTION_VECTORS, rg16f) writeonly uniform image2D  rw_dilated_motion_vectors;
+ 
+ void StoreDilatedMotionVector(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER_IN FfxFloat32x2 fMotionVector)
+ {
+@@ -677,7 +677,7 @@ void StoreDilatedMotionVector(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER_
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_DILATED_MOTION_VECTORS)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_DILATED_MOTION_VECTORS) uniform texture2D  r_dilated_motion_vectors;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_DILATED_MOTION_VECTORS) uniform texture2D  r_dilated_motion_vectors;
+ 
+ FfxFloat32x2 LoadDilatedMotionVector(FfxInt32x2 iPxInput)
+ {
+@@ -691,7 +691,7 @@ FfxFloat32x2 SampleDilatedMotionVector(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_DILATED_DEPTH)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_DILATED_DEPTH) uniform texture2D  r_dilated_depth;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_DILATED_DEPTH) uniform texture2D  r_dilated_depth;
+ 
+ FfxFloat32 LoadDilatedDepth(FfxInt32x2 iPxInput)
+ {
+@@ -705,7 +705,7 @@ FfxFloat32 SampleDilatedDepth(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_INPUT_EXPOSURE)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_INPUT_EXPOSURE) uniform texture2D  r_input_exposure;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_INPUT_EXPOSURE) uniform texture2D  r_input_exposure;
+ 
+ FfxFloat32 Exposure()
+ {
+@@ -721,7 +721,7 @@ FfxFloat32 Exposure()
+ 
+ // BEGIN: FSR3UPSCALER_BIND_SRV_LANCZOS_LUT
+ #if defined(FSR3UPSCALER_BIND_SRV_LANCZOS_LUT)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_LANCZOS_LUT) uniform texture2D  r_lanczos_lut;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_LANCZOS_LUT) uniform texture2D  r_lanczos_lut;
+ #endif
+ 
+ FfxFloat32 SampleLanczos2Weight(FfxFloat32 x)
+@@ -735,7 +735,7 @@ FfxFloat32 SampleLanczos2Weight(FfxFloat32 x)
+ // END: FSR3UPSCALER_BIND_SRV_LANCZOS_LUT
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_DILATED_REACTIVE_MASKS)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_DILATED_REACTIVE_MASKS) uniform texture2D  r_dilated_reactive_masks;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_DILATED_REACTIVE_MASKS) uniform texture2D  r_dilated_reactive_masks;
+ 
+ FfxFloat32x4 SampleDilatedReactiveMasks(FfxFloat32x2 fUV)
+ {
+@@ -744,7 +744,7 @@ FfxFloat32x4 SampleDilatedReactiveMasks(FfxFloat32x2 fUV)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_DILATED_REACTIVE_MASKS)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_DILATED_REACTIVE_MASKS, rgba8) writeonly uniform image2D  rw_dilated_reactive_masks;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_DILATED_REACTIVE_MASKS, rgba8) writeonly uniform image2D  rw_dilated_reactive_masks;
+ 
+ void StoreDilatedReactiveMasks(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER_IN FfxFloat32x4 fDilatedReactiveMasks)
+ {
+@@ -753,7 +753,7 @@ void StoreDilatedReactiveMasks(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_INPUT_OPAQUE_ONLY)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_INPUT_OPAQUE_ONLY) uniform texture2D  r_input_opaque_only;
++layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_INPUT_OPAQUE_ONLY) uniform texture2D  r_input_opaque_only;
+ 
+ FfxFloat32x3 LoadOpaqueOnly(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos)
+ {
+@@ -762,7 +762,7 @@ FfxFloat32x3 LoadOpaqueOnly(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_PREV_PRE_ALPHA_COLOR)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_PREV_PRE_ALPHA_COLOR) uniform texture2D  r_input_prev_color_pre_alpha;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_PREV_PRE_ALPHA_COLOR) uniform texture2D  r_input_prev_color_pre_alpha;
+ 
+ FfxFloat32x3 LoadPrevPreAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos)
+ {
+@@ -771,7 +771,7 @@ FfxFloat32x3 LoadPrevPreAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_PREV_POST_ALPHA_COLOR)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_PREV_POST_ALPHA_COLOR) uniform texture2D  r_input_prev_color_post_alpha;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_PREV_POST_ALPHA_COLOR) uniform texture2D  r_input_prev_color_post_alpha;
+ 
+ FfxFloat32x3 LoadPrevPostAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos)
+ {
+@@ -782,8 +782,8 @@ FfxFloat32x3 LoadPrevPostAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos)
+ #if defined(FSR3UPSCALER_BIND_UAV_AUTOREACTIVE) && \
+     defined(FSR3UPSCALER_BIND_UAV_AUTOCOMPOSITION)
+ 
+-layout(set = 0, binding = FSR3UPSCALER_BIND_UAV_AUTOREACTIVE, r32f)    uniform image2D  rw_output_autoreactive;
+-layout(set = 0, binding = FSR3UPSCALER_BIND_UAV_AUTOCOMPOSITION, r32f) uniform image2D  rw_output_autocomposition;
++layout(set = 1, binding = FSR3UPSCALER_BIND_UAV_AUTOREACTIVE, r32f)    uniform image2D  rw_output_autoreactive;
++layout(set = 1, binding = FSR3UPSCALER_BIND_UAV_AUTOCOMPOSITION, r32f) uniform image2D  rw_output_autocomposition;
+ 
+ void StoreAutoReactive(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos, FFX_PARAMETER_IN FFX_MIN16_F2 fReactive)
+ {
+@@ -794,7 +794,7 @@ void StoreAutoReactive(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos, FFX_PARAMETER_IN FF
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_PREV_PRE_ALPHA_COLOR)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_UAV_PREV_PRE_ALPHA_COLOR, r11f_g11f_b10f) uniform image2D  rw_output_prev_color_pre_alpha;
++layout(set = 1, binding = FSR3UPSCALER_BIND_UAV_PREV_PRE_ALPHA_COLOR, r11f_g11f_b10f) uniform image2D  rw_output_prev_color_pre_alpha;
+ 
+ void StorePrevPreAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos, FFX_PARAMETER_IN FFX_MIN16_F3 color)
+ {
+@@ -803,7 +803,7 @@ void StorePrevPreAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos, FFX_PARAMETER_IN FF
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_PREV_POST_ALPHA_COLOR)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_UAV_PREV_POST_ALPHA_COLOR, r11f_g11f_b10f) uniform image2D  rw_output_prev_color_post_alpha;
++layout(set = 1, binding = FSR3UPSCALER_BIND_UAV_PREV_POST_ALPHA_COLOR, r11f_g11f_b10f) uniform image2D  rw_output_prev_color_post_alpha;
+ 
+ void StorePrevPostAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos, FFX_PARAMETER_IN FFX_MIN16_F3 color)
+ {
+@@ -812,7 +812,7 @@ void StorePrevPostAlpha(FFX_PARAMETER_IN FFX_MIN16_I2 iPxPos, FFX_PARAMETER_IN F
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_UAV_FRAME_INFO)
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_FRAME_INFO, rgba32f) uniform image2D  rw_frame_info;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_FRAME_INFO, rgba32f) uniform image2D  rw_frame_info;
+ 
+ FfxFloat32x4 LoadFrameInfo()
+ {
+@@ -826,7 +826,7 @@ void StoreFrameInfo(FfxFloat32x4 fInfo)
+ #endif
+ 
+ #if defined(FSR3UPSCALER_BIND_SRV_FRAME_INFO)
+-layout(set = 0, binding = FSR3UPSCALER_BIND_SRV_FRAME_INFO) uniform texture2D  r_frame_info;
++layout(set = 1, binding = FSR3UPSCALER_BIND_SRV_FRAME_INFO) uniform texture2D  r_frame_info;
+ 
+ FfxFloat32x4 FrameInfo()
+ {
+@@ -841,12 +841,12 @@ FfxFloat32x4 FrameInfo()
+     defined(FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_4)    && \
+     defined(FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_5)
+ 
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_0, rg16f)          uniform image2D  rw_spd_mip0;
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_1, rg16f)          uniform image2D  rw_spd_mip1;
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_2, rg16f)          uniform image2D  rw_spd_mip2;
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_3, rg16f)          uniform image2D  rw_spd_mip3;
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_4, rg16f)          uniform image2D  rw_spd_mip4;
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_5, rg16f) coherent uniform image2D  rw_spd_mip5;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_0, rg16f)          uniform image2D  rw_spd_mip0;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_1, rg16f)          uniform image2D  rw_spd_mip1;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_2, rg16f)          uniform image2D  rw_spd_mip2;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_3, rg16f)          uniform image2D  rw_spd_mip3;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_4, rg16f)          uniform image2D  rw_spd_mip4;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SPD_MIPS_LEVEL_5, rg16f) coherent uniform image2D  rw_spd_mip5;
+ 
+ FfxFloat32x2 RWLoadPyramid(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER_IN FfxUInt32 index)
+ {
+@@ -887,7 +887,7 @@ void StorePyramid(FFX_PARAMETER_IN FfxInt32x2 iPxPos, FFX_PARAMETER_IN FfxFloat3
+ #endif
+ 
+ #if defined FSR3UPSCALER_BIND_UAV_SPD_GLOBAL_ATOMIC
+-layout (set = 0, binding = FSR3UPSCALER_BIND_UAV_SPD_GLOBAL_ATOMIC, r32ui) coherent uniform uimage2D  rw_spd_global_atomic;
++layout (set = 1, binding = FSR3UPSCALER_BIND_UAV_SPD_GLOBAL_ATOMIC, r32ui) coherent uniform uimage2D  rw_spd_global_atomic;
+ 
+ void SPD_IncreaseAtomicCounter(inout FfxUInt32 spdCounter)
+ {
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_hlsl.h b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_hlsl.h
+index 60d2b8a612..ab3969ed5f 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_hlsl.h
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_callbacks_hlsl.h
+@@ -27,7 +27,7 @@
+ #pragma dxc diagnostic push
+ #pragma dxc diagnostic ignored "-Wambig-lit-shift"
+ #endif //__hlsl_dx_compiler
+-#include "ffx_core.h"
++#include "../ffx_core.h"
+ #ifdef __hlsl_dx_compiler
+ #pragma dxc diagnostic pop
+ #endif //__hlsl_dx_compiler
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_luma_pyramid.h b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_luma_pyramid.h
+index 41c5dc7f45..e8a8c49622 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_luma_pyramid.h
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_luma_pyramid.h
+@@ -168,7 +168,7 @@ FfxFloat16x4 SpdReduce4H(FfxFloat16x4 v0, FfxFloat16x4 v1, FfxFloat16x4 v2, FfxF
+ }
+ #endif
+ 
+-#include "spd/ffx_spd.h"
++#include "../spd/ffx_spd.h"
+ 
+ void ComputeAutoExposure(FfxUInt32x3 WorkGroupId, FfxUInt32 LocalThreadIndex)
+ {
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_rcas.h b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_rcas.h
+index f48cffb93f..81f8ed2a9f 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_rcas.h
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_rcas.h
+@@ -23,7 +23,7 @@
+ #define GROUP_SIZE  8
+ #define FSR_RCAS_DENOISE 1
+ 
+-#include "ffx_core.h"
++#include "../ffx_core.h"
+ 
+ #if FFX_HALF && defined(__XBOX_SCARLETT) && defined(__XBATG_EXTRA_16_BIT_OPTIMISATION) && (__XBATG_EXTRA_16_BIT_OPTIMISATION == 1)
+     #define FSR_RCAS_PREFER_PAIRED_VERSION 1
+@@ -50,7 +50,7 @@ void WriteUpscaledOutput(FFX_MIN16_U2 iPxHrPos, FfxFloat32x3 fUpscaledColor)
+         b = FfxFloat16x2(b * e);
+     }
+ 
+-	#include "fsr1/ffx_fsr1.h"
++	#include "../fsr1/ffx_fsr1.h"
+ 	
+ 	void CurrFilterPaired(FFX_MIN16_U2 pos)
+     {
+@@ -78,7 +78,7 @@ void WriteUpscaledOutput(FFX_MIN16_U2 iPxHrPos, FfxFloat32x3 fUpscaledColor)
+     }
+     void FsrRcasInputF(inout FfxFloat32 r, inout FfxFloat32 g, inout FfxFloat32 b) {}
+ 
+-    #include "fsr1/ffx_fsr1.h"
++    #include "../fsr1/ffx_fsr1.h"
+ 
+     void CurrFilter(FFX_MIN16_U2 pos)
+     {
+diff --git a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_shading_change_pyramid.h b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_shading_change_pyramid.h
+index 63ca5d6d5f..190cd5cad3 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_shading_change_pyramid.h
++++ b/thirdparty/amd-fsr3/FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_shading_change_pyramid.h
+@@ -273,7 +273,7 @@ FfxFloat16x4 SpdReduce4H(FfxFloat16x4 v0, FfxFloat16x4 v1, FfxFloat16x4 v2, FfxF
+ }
+ #endif
+ 
+-#include "spd/ffx_spd.h"
++#include "../spd/ffx_spd.h"
+ 
+ void ComputeShadingChangePyramid(FfxUInt32x3 WorkGroupId, FfxUInt32 LocalThreadIndex)
+ {
+diff --git a/thirdparty/amd-fsr3/FidelityFX/host/ffx_types.h b/thirdparty/amd-fsr3/FidelityFX/host/ffx_types.h
+index ca9bc37913..8067f14892 100644
+--- a/thirdparty/amd-fsr3/FidelityFX/host/ffx_types.h
++++ b/thirdparty/amd-fsr3/FidelityFX/host/ffx_types.h
+@@ -82,12 +82,12 @@
+ /// Maximum supported number of simultaneously bound SRVs.
+ ///
+ /// @ingroup Defines
+-#define FFX_MAX_NUM_SRVS            64
++#define FFX_MAX_NUM_SRVS            16
+ 
+ /// Maximum supported number of simultaneously bound UAVs.
+ ///
+ /// @ingroup Defines
+-#define FFX_MAX_NUM_UAVS            64
++#define FFX_MAX_NUM_UAVS            16
+ 
+ /// Maximum number of constant buffers bound.
+ ///
+diff --git a/thirdparty/amd-fsr3/src/ffx_fsr3upscaler.cpp b/thirdparty/amd-fsr3/src/ffx_fsr3upscaler.cpp
+index b5f1f7477f..e1d2200e83 100644
+--- a/thirdparty/amd-fsr3/src/ffx_fsr3upscaler.cpp
++++ b/thirdparty/amd-fsr3/src/ffx_fsr3upscaler.cpp
+@@ -24,6 +24,13 @@
+ #include <cmath>        // for fabs, abs, sinf, sqrt, etc.
+ #include <string.h>     // for memset
+ #include <cfloat>       // for FLT_EPSILON
++#include <cwchar>       // for wcscpy and wcscmp
++
++// The MSVC "secure" CRT helpers and _countof are not available on other compilers.
++#ifndef _MSC_VER
++#define wcscpy_s(dst, src) wcscpy((dst), (src))
++#define _countof(a) (sizeof(a) / sizeof((a)[0]))
++#endif
+ #include <FidelityFX/host/ffx_fsr3upscaler.h>
+ 
+ #define FFX_CPU

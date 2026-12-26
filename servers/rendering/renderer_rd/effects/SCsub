@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 from misc.utility.scons_hints import *
 
+import os
+
 import methods
 
 Import("env")
@@ -68,12 +70,45 @@ env_thirdparty.disable_warnings()
 env_thirdparty.add_source_files(thirdparty_obj, thirdparty_sources)
 env.servers_sources += thirdparty_obj
 
+# AMD FidelityFX Super Resolution 3.1 (optional, see the "fsr3" build option).
+# It ships its own copy of the FidelityFX host headers, which use the same global
+# names as the ones bundled with FSR 2, so it is compiled in its own environment
+# and its assertion hooks are renamed to avoid clashing with the FSR 2 symbols.
+
+fsr3_obj = []
+
+if env["fsr3"]:
+    fsr3_dir = "#thirdparty/amd-fsr3/"
+    fsr3_sources = [
+        "src/ffx_assert.cpp",
+        "src/ffx_fsr3upscaler.cpp",
+        "src/ffx_message.cpp",
+        "src/ffx_object_management.cpp",
+    ]
+    fsr3_sources = [fsr3_dir + file for file in fsr3_sources]
+
+    env_fsr3 = env.Clone()
+    env_fsr3.Prepend(CPPPATH=[fsr3_dir, fsr3_dir + "src", fsr3_dir + "FidelityFX/gpu"])
+    env_fsr3.Append(
+        CPPDEFINES=[
+            "FFX_GCC",
+            ("ffxAssertReport", "ffxFsr3AssertReport"),
+            ("ffxAssertSetPrintingCallback", "ffxFsr3AssertSetPrintingCallback"),
+        ]
+    )
+    env_fsr3_thirdparty = env_fsr3.Clone()
+    env_fsr3_thirdparty.disable_warnings()
+    env_fsr3_thirdparty.add_source_files(fsr3_obj, fsr3_sources)
+    env_fsr3.add_source_files(fsr3_obj, "fsr3.cpp")
+    env.servers_sources += fsr3_obj
+
 # Godot source files
 
 module_obj = []
 
-env_effects.add_source_files(module_obj, "*.cpp")
+env_effects.add_source_files(module_obj, [f for f in Glob("*.cpp") if os.path.basename(str(f)) != "fsr3.cpp"])
 env.servers_sources += module_obj
 
 # Needed to force rebuilding the module files when the thirdparty library is updated.
 env.Depends(module_obj, thirdparty_obj)
+env.Depends(module_obj, fsr3_obj)

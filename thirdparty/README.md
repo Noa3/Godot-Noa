@@ -50,6 +50,35 @@ Patches:
 - `0005-missing-force16-includes.patch` ([GH-125150](https://github.com/godotengine/godot/pull/125150))
 
 
+## amd-fsr3
+
+- Upstream: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+- Version: FSR 3.1.4, SDK v1.1.4 (c6efa6bf7f2027b3ec94f28578bb5965eabb9e55, 2025)
+- License: MIT
+
+Only the temporal upscaler is used (no frame generation, no HLSL, no DX12/Vulkan backends).
+The tag v1.1.4 is used on purpose: the newer main branch only ships HLSL shaders and is under a split licence,
+while the GLSL passes of the tag are under plain MIT.
+
+Files extracted from upstream source:
+
+- `sdk/include/FidelityFX/host/` headers `ffx_assert.h`, `ffx_error.h`, `ffx_fsr3upscaler.h`, `ffx_interface.h`,
+  `ffx_message.h`, `ffx_types.h` and `ffx_util.h`
+- `sdk/include/FidelityFX/gpu/` common headers, `fsr1`, `spd` and `fsr3upscaler` folders
+- `sdk/src/backends/vk/shaders/fsr3upscaler/ffx_fsr3upscaler_*_pass.glsl`, placed in `FidelityFX/gpu/`
+- `sdk/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp` and `ffx_fsr3upscaler_private.h`
+- `sdk/src/shared/` files `ffx_assert.cpp`, `ffx_message.cpp`, `ffx_object_management.cpp` and `ffx_object_management.h`
+- `LICENSE.txt`
+
+Patches:
+
+- `0001-godot-glsl-and-build-fixes.patch` (descriptor sets, relative includes, luma history format,
+  smaller binding arrays so that the context fits on Linux, portability shims; `ffx_message.cpp` is added)
+- `0002-godot-motion-vectors-and-includes.patch` (applies on top of 0001: matrix in the constants and a shader path that derives
+  the motion vector from depth where Godot wrote none, as already done for FSR 2; extra `ffx_util.h` include in `ffx_message.cpp`;
+  no second include of `fsr1/ffx_fsr1.h` in the paired RCAS branch, because Godot's shader preprocessor ignores `#if` when inlining includes)
+
+
 ## angle
 
 - Upstream: https://chromium.googlesource.com/angle/angle/

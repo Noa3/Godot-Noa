@@ -180,6 +180,11 @@ benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
   prüft die Suche und macht ein Bild. `NOA_TEXTURES_SELFTEST="<rezept.ptex>|<bild.png>"` öffnet ein Rezept.
   Getestet mit Godot 4.8 (Standard) und mit einem Fork-Build aus PR 250 unter lavapipe; nicht mit der Maus bedient,
   nicht auf einer echten Grafikkarte.
+  Einfacher und ohne Hänger: `python3 packages/procedural-textures/tests/run_editor_selftest.py <test> --godot <godot>`
+  mit `edit`, `undo`, `preview`, `nodes`, `params` (oder einem `.ptex`). Das Skript macht ein kleines Projekt mit
+  eingeschaltetem Plugin, importiert, startet den Editor und meldet klar: Exit 0 bestanden, 1 durchgefallen, 2 der
+  Editor hat den Test nicht gestartet (Plugin nicht geladen, unbekannter Test), 3 Zeit überschritten (`--timeout`,
+  Standard 300 s; der Editor bricht selbst ab und sagt, wo er stand).
 - **Rückgängig/Wiederholen** für jede Änderung (Knoten anlegen und löschen, Drähte, Verschieben, Anordnen, jeder Parameter):
   Knöpfe „Undo“/„Redo“, Strg+Z, Strg+Y oder Strg+Umschalt+Z über dem Editor, und die Schritte stehen im History-Dock des
   Editors (Undo-Manager des Editors, globale Historie). Änderungen an der Struktur speichern den ganzen Graphen davor und

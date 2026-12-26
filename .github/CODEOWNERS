@@ -282,6 +282,11 @@
 /modules/rust_support/                        @Noa3
 /modules/rust_support/**/*.py                 @Noa3 @godotengine/buildsystem
 /modules/rust_support/**/SCsub                @Noa3 @godotengine/buildsystem
+/modules/savegame/                             @Noa3
+/modules/savegame/**/*.py                      @Noa3 @godotengine/buildsystem
+/modules/savegame/**/SCsub                     @Noa3 @godotengine/buildsystem
+/modules/savegame/doc_classes/                 @Noa3 @godotengine/documentation
+/modules/savegame/tests/                       @Noa3 @godotengine/tests
 /modules/rust_support/editor/                 @Noa3 @godotengine/editor
 /modules/texture_streaming/                   @godotengine/rendering
 /modules/texture_streaming/**/*.py            @godotengine/rendering @godotengine/buildsystem

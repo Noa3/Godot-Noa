@@ -9023,20 +9023,25 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 	}
 
 	uint32_t device_type_score = 0;
+	uint64_t device_memory_size = 0;
 	for (uint32_t i = 0; i < device_count; i++) {
 		RenderingContextDriver::Device device_option = context->device_get(i);
 		String name = device_option.name;
 		String vendor = _get_device_vendor_name(device_option);
 		String type = _get_device_type_name(device_option);
 		bool present_supported = main_surface != 0 ? context->device_supports_present(i, main_surface) : false;
-		print_verbose("  #" + itos(i) + ": " + vendor + " " + name + " - " + (present_supported ? "Supported" : "Unsupported") + ", " + type);
+		print_verbose("  #" + itos(i) + ": " + vendor + " " + name + " - " + (present_supported ? "Supported" : "Unsupported") + ", " + type + (device_option.memory_size > 0 ? vformat(", %d MiB device memory", (int64_t)(device_option.memory_size / (1024 * 1024))) : String()));
 		if (detect_device && (present_supported || main_surface == 0)) {
 			// If a window was specified, present must be supported by the device to be available as an option.
 			// Assign a score for each type of device and prefer the device with the higher score.
+			// Between devices of the same type (e.g. two discrete GPUs), prefer the one with more device-local
+			// memory. A device that doesn't report its memory (0) never replaces one found earlier.
+			// A device index given with --gpu-index skips this entirely.
 			uint32_t option_score = _get_device_type_score(device_option);
-			if (option_score > device_type_score) {
+			if (option_score > device_type_score || (option_score == device_type_score && device_option.memory_size > device_memory_size)) {
 				device_index = i;
 				device_type_score = option_score;
+				device_memory_size = device_option.memory_size;
 			}
 		}
 	}

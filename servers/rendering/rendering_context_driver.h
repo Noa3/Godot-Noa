@@ -92,6 +92,9 @@ public:
 		String name = "Unknown";
 		uint32_t vendor = Vendor::VENDOR_UNKNOWN;
 		DeviceType type = DEVICE_TYPE_OTHER;
+		// Size of the largest device-local memory heap in bytes, or 0 if the driver doesn't report it.
+		// Only used to choose between devices of the same type when no device index was requested.
+		uint64_t memory_size = 0;
 	};
 
 	virtual ~RenderingContextDriver();

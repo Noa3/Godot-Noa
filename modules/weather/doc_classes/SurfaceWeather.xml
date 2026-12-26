@@ -29,6 +29,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="clouds" type="CloudLayer" setter="set_clouds" getter="get_clouds">
+			Optional [CloudLayer] (from the atmosphere module) that follows the weather: its [member CloudLayer.weather_boost] is set to the larger of [member wetness] and [member snow], so the sky clouds over as it gets wet or snowy. The two modules do not need each other: without this property, or without the atmosphere module, nothing happens.
+		</member>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			If [code]false[/code], the weather is taken off all meshes.
 		</member>

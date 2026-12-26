@@ -1,3 +1,4 @@
+@tool
 extends MMShaderBase
 class_name MMShaderMaterial
 

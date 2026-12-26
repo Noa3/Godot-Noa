@@ -1,3 +1,4 @@
+@tool
 extends MMGenBase
 class_name MMGenPortal
 

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BBTerrainFoliage" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Grows grass, bushes or trees on a [BBTerrain].
+	</brief_description>
+	<description>
+		Creates plants from the height map and the painted texture layers of a [BBTerrain], in square chunks around the camera. Chunks are drawn as one MultiMesh each, with a fade at the draw distance, and are thrown away when they are far away. Nothing is stored in the scene, the plants come from the settings and the [member seed]. When the terrain data changes (for example when you paint), the plants are updated shortly after.
+		Add one node per kind of plant as a child of the [BBTerrain], for example one for grass on layer 0 and one for trees on layer 1. Only the position of the terrain counts, the transform of this node is ignored.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_chunk_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of chunks that exist right now.
+			</description>
+		</method>
+		<method name="get_instance_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of plants that exist right now.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Throws all chunks away and creates them again.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="albedo_color" type="Color" setter="set_albedo_color" getter="get_albedo_color" default="Color(1, 1, 1, 1)">
+			Color multiplied onto the texture of the built-in wind material.
+		</member>
+		<member name="albedo_texture" type="Texture2D" setter="set_albedo_texture" getter="get_albedo_texture" default="null">
+			Texture of the built-in wind material.
+		</member>
+		<member name="align_to_normal" type="float" setter="set_align_to_normal" getter="get_align_to_normal" default="0.0">
+			How much the plant leans with the ground: 0 stands straight (trees), 1 follows the slope.
+		</member>
+		<member name="alpha_scissor" type="float" setter="set_alpha_scissor" getter="get_alpha_scissor" default="0.5">
+			Pixels with less alpha than this are cut out in the built-in wind material (leaves and grass blades).
+		</member>
+		<member name="chunk_size" type="float" setter="set_chunk_size" getter="get_chunk_size" default="32.0">
+			Edge length of the squares in which the plants are created and drawn, in meters.
+		</member>
+		<member name="density" type="float" setter="set_density" getter="get_density" default="0.5">
+			Plants per square meter (before the layer weight is applied).
+		</member>
+		<member name="draw_distance" type="float" setter="set_draw_distance" getter="get_draw_distance" default="200.0">
+			Plants farther away than this are not drawn and not even created.
+		</member>
+		<member name="fade_margin" type="float" setter="set_fade_margin" getter="get_fade_margin" default="10.0">
+			Width of the dithered fade at the draw distance, in meters.
+		</member>
+		<member name="far_density_factor" type="float" setter="set_far_density_factor" getter="get_far_density_factor" default="0.3">
+			Part of the plants that is kept in chunks that use [member far_mesh]. The kept plants are the same ones that grow near, so nothing jumps.
+		</member>
+		<member name="far_mesh" type="Mesh" setter="set_far_mesh" getter="get_far_mesh" default="null">
+			Optional simpler mesh (for example a billboard) used from [member near_distance] on. Without it, [member mesh] is used up to [member draw_distance].
+		</member>
+		<member name="layer" type="int" setter="set_layer" getter="get_layer" default="-1">
+			Only grow where this texture layer (0 to 3) is painted. [code]-1[/code] grows everywhere. The painted weight also scales the density.
+		</member>
+		<member name="material_override" type="Material" setter="set_material_override" getter="get_material_override" default="null">
+			A material for all plants. It takes precedence over the built-in wind material.
+		</member>
+		<member name="max_chunks_per_frame" type="int" setter="set_max_chunks_per_frame" getter="get_max_chunks_per_frame" default="2">
+			How many chunks may be created per frame. Lower values avoid stutter when the camera moves fast, higher values fill the view sooner.
+		</member>
+		<member name="max_height" type="float" setter="set_max_height" getter="get_max_height" default="100000.0">
+			Highest terrain height (local, in meters) where plants grow.
+		</member>
+		<member name="max_slope" type="float" setter="set_max_slope" getter="get_max_slope" default="35.0">
+			Steepest slope in degrees where plants grow.
+		</member>
+		<member name="mesh" type="Mesh" setter="set_mesh" getter="get_mesh" default="null">
+			The plant. It stands on its origin; the mesh keeps its own materials unless [member material_override] or [member wind_enabled] replaces them.
+		</member>
+		<member name="min_height" type="float" setter="set_min_height" getter="get_min_height" default="-100000.0">
+			Lowest terrain height (local, in meters) where plants grow.
+		</member>
+		<member name="min_layer_weight" type="float" setter="set_min_layer_weight" getter="get_min_layer_weight" default="0.3">
+			Below this painted weight of [member layer] nothing grows.
+		</member>
+		<member name="near_distance" type="float" setter="set_near_distance" getter="get_near_distance" default="60.0">
+			Chunks farther away than this use [member far_mesh] (if set).
+		</member>
+		<member name="random_yaw" type="bool" setter="set_random_yaw" getter="is_random_yaw" default="true">
+			Turn each plant by a random angle around the up axis.
+		</member>
+		<member name="scale_max" type="float" setter="set_scale_max" getter="get_scale_max" default="1.2">
+			Largest random scale.
+		</member>
+		<member name="scale_min" type="float" setter="set_scale_min" getter="get_scale_min" default="0.8">
+			Smallest random scale.
+		</member>
+		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
+			Changes which plants grow where. The same settings and seed always give the same plants.
+		</member>
+		<member name="shadow_mode" type="int" setter="set_shadow_mode" getter="get_shadow_mode" default="0">
+			Whether the plants cast shadows. Grass usually should not (it costs a lot for little gain). Uses [enum ShadowMode].
+		</member>
+		<member name="terrain_path" type="NodePath" setter="set_terrain_path" getter="get_terrain_path" default="NodePath(&quot;&quot;)">
+			The [BBTerrain] to grow on. Empty means the parent node.
+		</member>
+		<member name="wind_enabled" type="bool" setter="set_wind_enabled" getter="is_wind_enabled" default="false">
+			Draws the plants with a built-in material that sways them in the wind (see [member albedo_texture]). The top of the plant moves most. Ignored if [member material_override] is set.
+		</member>
+		<member name="wind_height" type="float" setter="set_wind_height" getter="get_wind_height" default="1.0">
+			Height of the mesh at which the sway is at full strength. Points below sway less (quadratically).
+		</member>
+		<member name="wind_scale" type="float" setter="set_wind_scale" getter="get_wind_scale" default="0.15">
+			How quickly the wind changes from place to place. Larger values give smaller gusts.
+		</member>
+		<member name="wind_speed" type="float" setter="set_wind_speed" getter="get_wind_speed" default="1.5">
+			Speed of the sway.
+		</member>
+		<member name="wind_strength" type="float" setter="set_wind_strength" getter="get_wind_strength" default="0.25">
+			Sway at [member wind_height] above the root, in meters.
+		</member>
+	</members>
+	<constants>
+		<constant name="SHADOWS_OFF" value="0" enum="ShadowMode">
+			The plants cast no shadows.
+		</constant>
+		<constant name="SHADOWS_ON" value="1" enum="ShadowMode">
+			The plants cast shadows.
+		</constant>
+	</constants>
+</class>

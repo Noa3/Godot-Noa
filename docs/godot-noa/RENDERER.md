@@ -222,8 +222,12 @@ Aufwand in Arbeitstagen eines Threads (grob), Risiko = Gefahr für Bilder oder M
 | H | GPU-Culling (HZB-Occlusion, indirektes Zeichnen) in Forward+ | sehr hoch in großen Szenen, ergänzt BBMesh | sehr hoch | hoch (große Änderung in `render_forward_clustered.cpp`) |
 | I | Forward+/Mobile-Doppelcode zusammenführen | Wartung, kein Tempo | hoch | hoch (jedes Upstream-Update trifft beide Dateien) |
 | J | Paritätsprüfer: Skript, das nach jedem Upstream-Merge zeigt, wo nur eine der beiden Seiten geändert wurde | Merge-Sicherheit statt Zusammenlegen | gering (1 bis 2) | keins |
+| K | SRP-Batcher-artiger gemeinsamer Material-Puffer oder Bindless für Raster-Renderer | klein: Materialwechsel kostet in RD nur 0,4 bis 0,65 µs beim Aufzeichnen | sehr hoch | hoch (Materialsystem), **nicht empfohlen** |
+| L | Mobile: Prüfer-Warnungen, die die Kachel verlassen (Projekt-Prüfer) | mittel für Handy-Projekte | gering (1) | keins |
+| M | Mobile: Effekte mit eigenem Pixel im Tonemapping-Subpass | mittel auf Kachel-GPUs, nur mit Messung belegt | mittel (3 bis 4) | gering bis mittel |
+| N | Mobile: nicht benötigte Anhänge verwerfen, MSAA transient | vermutlich mittel auf Kachel-GPUs, **nicht belegt** | gering (2) | mittel (Lesen im nächsten Frame) |
 
-Empfehlung in dieser Reihenfolge: **A** (fertig), danach **J** und **D** (klein), dann **C**, danach **F** und **B** je nach Noas Messung.
+Empfehlung in dieser Reihenfolge: **A** (fertig), danach **J**, **D** und **L** (klein), dann **C**, danach **F** und **B** je nach Noas Messung. **M** und **N** erst mit einem Handy zum Messen. **K** nicht bauen.
 **H** erst planen, wenn BBMesh eine eigene GPU-Culling-Stufe braucht; die sollte dann so gebaut werden, dass Forward+ sie
 mitbenutzen kann, statt zweimal. **I** nicht machen.
 
@@ -255,6 +259,134 @@ Ohne Zusammenfassen starten: Datei `override.cfg` neben `project.godot` mit
 
 limits/forward_mobile/merge_identical_instances=false
 ```
+
+## Gleicher Shader, viele Materialien (der Fall des SRP Batchers)
+
+Unitys SRP Batcher macht schnell, was viele Objekte mit **demselben Shader, aber verschiedenen Materialdaten** kosten: Die
+Materialwerte liegen dauerhaft in GPU-Puffern, ein Materialwechsel ist nur noch ein Verschieben des Puffer-Offsets
+([Unity: SRP Batcher](https://docs.unity3d.com/Manual/SRPBatcher.html)). Godot-RD arbeitet schon ähnlich: Jedes Material hat
+einen eigenen, dauerhaften Uniform-Puffer und ein fertiges Uniform-Set (`material_uniform_set`); ein Wechsel ist ein
+`draw_list_bind_uniform_set`. Verglichen wurde das mit `--scenario=materials` (3848 sichtbare kleine Würfel, ein Mesh, ein
+Shader, `--materials=K` verschiedene Materialien, `--textures=T` eigene Texturen je Material), 160x90 Pixel, damit die Zeit
+der Software-GPU kaum zählt. `cpu_ms` ist die Zeit, die der Renderer auf der CPU braucht, um den Frame aufzuzeichnen
+(Culling, Listen, Zeichenbefehle); das spätere Abspielen der Befehle im Treiber ist darin **nicht** enthalten.
+
+| Renderer | K=1 (gleiches Material) | K=64 | K=4000 (jedes Objekt ein Material) | Mehrkosten je Materialwechsel |
+|---|---|---|---|---|
+| Forward+ | 0,95 ms (2 Aufrufe) | 1,33 ms | 3,47 ms (3848 Aufrufe) | etwa 0,65 µs je Aufruf (Zeichnen und Material zusammen) |
+| Mobile, Zusammenfassen an | 0,78 ms (2 Aufrufe) | 1,18 ms | 2,67 ms | etwa 0,5 µs |
+| Mobile, Zusammenfassen aus | 1,53 ms (3848 Aufrufe) | | 3,19 ms | **0,43 µs** je Materialwechsel, dazu 0,2 µs je Aufruf |
+| Compatibility (Software-OpenGL) | 28,6 ms (3848 Aufrufe) | 30,8 ms | 109,7 ms | **etwa 21 µs** je Materialwechsel |
+
+Mit drei eigenen Texturen je Material ändert sich bei Forward+ und Mobile fast nichts (3,32 und 3,13 ms bei K=4000), in
+Compatibility steigt es auf 166,9 ms (etwa 35 µs je Wechsel).
+
+Einordnung:
+
+- In Forward+ und Mobile kostet ein Materialwechsel beim Aufzeichnen etwa 0,4 bis 0,65 µs. Bei 10 000 verschiedenen Materialien
+  im Bild sind das 4 bis 6 ms. Ein gemeinsamer Material-Puffer oder Bindless könnte davon höchstens einen Teil sparen. Die Kosten
+  im Treiber (Abspielen der Befehle) sind hier nicht gemessen und könnten höher liegen; das zeigt nur ein Lauf auf echter Hardware.
+- **Kein klarer Gewinn, deshalb kein Umbau.** Der Aufwand wäre groß (Materialsystem, `material_storage.cpp`, beide Renderer,
+  Path Tracer hat ein eigenes Bindless), und jede Änderung dort trifft Upstream-Updates. Wichtiger ist, dass gleiche Objekte
+  zusammengefasst werden (A, B), denn jeder gesparte Aufruf spart auch den Materialwechsel.
+- In Compatibility ist der Wechsel mit Abstand am teuersten, auch gegenüber dem reinen Zeichnen (7,4 µs je Aufruf). Die absoluten
+  Zahlen stammen von Software-OpenGL (Mesa llvmpipe) und sind für echte Treiber nur ein Hinweis, das Verhältnis aber ist
+  eindeutig. Dort lohnt zuerst Zusammenfassen und danach das Sortieren nach Material (der Sortierschlüssel macht das schon).
+- Neu im Messprojekt: `--scenario=materials --materials=K --textures=T`. Für den PC: dieselben Läufe ohne `--resolution`,
+  besser mit einer starken und einer schwachen CPU, und `wall_ms` neben `cpu_ms` ansehen.
+
+## Compatibility: gleiche Objekte zusammenfassen
+
+Befund (Cloud, Software-OpenGL): 2000 Objekte, 4 Meshes, 8 Materialien: 1320 Zeichenaufrufe, bei einem einzigen Mesh 1356,
+`cpu_ms` 313 und 174 gegen unter 1 ms im RD-Pfad. Software-OpenGL ist hier nicht vergleichbar mit einer GPU, der Unterschied bei
+den Zeichenaufrufen ist es.
+
+Warum es nicht einfach nachzubauen ist: Compat hat keinen Instanzpuffer. Matrix, vorherige Matrix, AABB-Dekompression,
+UV-Skalierung, Lichtindizes, Reflexions-Probes, Decals und Lightmap-Daten werden **je Aufruf als einzelne Uniforms** gesetzt
+(`_render_list_template`, rund 40 `version_set_uniform`-Stellen). WebGL2 und GLES3 haben keine Speicherpuffer im Vertex-Shader.
+
+Machbarer Weg (Option B, ausgearbeitet): Nur Läufe aus "einfachen" Objekten zusammenfassen, das heißt gleicher Sortierschlüssel,
+keine Lightmap, keine Probes, keine Decals, kein Skelett, gleiche Lichtindizes. Die Matrizen der Läufe werden in einen
+fortlaufend beschriebenen Vertex-Puffer geschrieben und über den vorhandenen MultiMesh-Pfad des Shaders gezeichnet
+(`glVertexAttribDivisor`, `glDrawElementsInstanced`). Damit entfällt der neue Shader-Pfad; neu ist nur das Sammeln der Läufe und
+die Regel, wann ein Objekt "einfach" ist. Schätzung 5 bis 8 Arbeitstage, Risiko mittel (Bilder müssen pixelgleich bleiben,
+Lichter und Schatten pro Objekt). Wirkt vor allem im Browser und auf alten Geräten; deshalb erst bauen, wenn Noa dafür eine
+Web-Messung (Chrome, WebGL2) will. Mit Schalter in den Projekteinstellungen, Standard aus, bis getestet.
+
+## On-Tile-Rendering (Mobile)
+
+"On-Tile" heißt: Auf Kachel-GPUs (Handys, Apple-Chips) bleibt ein Bild, solange möglich, im
+schnellen Kachelspeicher und wird nur einmal in den Hauptspeicher geschrieben. Die Treiberdokumentation nennt die Mittel dafür:
+Anhänge, die nicht mehr gebraucht werden, nicht zurückschreiben (`storeOp = DONT_CARE`), Nachbearbeitung als Subpass, der das Bild
+über einen Eingabe-Anhang liest (er darf nur den eigenen Pixel lesen), und "transiente" Anhänge, die gar keinen Hauptspeicher
+bekommen ([Vulkan Guide: Tile Based Rendering Best Practices](https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html),
+[Arm: Picking the most efficient load/store operations](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/picking-the-most-efficient-load-store-operations),
+[Arm: Vulkan subpasses, the good, the bad and the ugly](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/vulkan-subpasses-the-good-the-bad-and-the-ugly)).
+Gemessen wurde hier nichts, es gibt noch kein Handy. Alles unten steht im Code.
+
+### Was der Mobile-Renderer heute schon tut
+
+- Ein Render-Pass mit zwei Subpässen (`render_forward_mobile.cpp`, `get_color_fbs`, `FB_CONFIG_RENDER_AND_POST_PASS`): Subpass 0 zeichnet
+  Opaque, Himmel und Transparentes (`merge_transparent_pass`), Subpass 1 macht Tonemapping, Belichtung, Helligkeit/Kontrast/Sättigung,
+  Farbkorrektur (LUT), Debanding und die sRGB-Umwandlung. Er liest das Bild als Eingabe-Anhang
+  (`blit_pass.input_attachments`) und schreibt direkt in das 2D-Ziel (`_post_process_subpass`).
+- MSAA wird im Pass aufgelöst (Resolve-Anhang). Die MSAA-Puffer für Farbe und Tiefe sind als "verwerfbar" angelegt
+  (`create_texture(..., unique, discardable = true)` in `render_scene_buffers_rd.cpp`). Der Render-Graph setzt dann Laden und
+  Speichern auf `DONT_CARE` und stellt auf `STORE` um, sobald ein späterer Befehl den Puffer liest
+  (`_check_discardable_attachment_dependency` in `rendering_device_graph.cpp`).
+- Tiefe wird nur aufgelöst, wenn ein Tiefen-Override oder ein Shader sie braucht.
+
+### Was die Kachel verlässt
+
+Aus `_render_scene` in `render_forward_mobile.cpp` (Zeilen 880 bis 1010) und `_post_process_subpass`:
+
+| Auslöser | Folge |
+|---|---|
+| Material liest `hint_screen_texture` oder `hint_depth_texture`; im StandardMaterial3D: **Refraktion** und **Proximity Fade** (auch Soft-Partikel) | transparenter Pass wird ein eigener Render-Pass, Farbe und Tiefe gehen in den Hauptspeicher und werden kopiert |
+| Compositor-Effekt "vor Transparent" | wie oben |
+| Compositor-Effekt "nach Transparent" (**unser Modul `post_process`** setzt genau diesen, sobald ein Volume aktiv ist) | Tonemapping verlässt den Subpass, Farbpuffer wird geschrieben und wieder gelesen |
+| Glow, DOF, Szenenhintergrund "Canvas" | kein Subpass-Tonemapping (Glow, DOF brauchen Nachbarpixel) |
+| FXAA, SMAA | kein Subpass-Tonemapping |
+| 3D-Skalierung (FSR, bilinear) | andere Auflösung, kein Subpass-Tonemapping |
+| Reflection-Probe-Rendern | kein Subpass-Tonemapping (gewollt) |
+| MSAA zusammen mit Tiefenzugriff | zusätzlicher Tiefen-Resolve |
+| Bewegungsvektoren (FSR2/MetalFX temporal) | eigener Pass vorweg |
+| VRS-Textur (XR) | Subpass nur mit Sonderformat |
+| Debug-Zeichenmodi | Effekte aus |
+
+Beim Fork: `post_process` (siehe oben) verlässt die Kachel. `atmosphere`, `weather` und `surface_layers` lesen weder Bildschirm- noch
+Tiefentextur (`hint_screen_texture`/`hint_depth_texture` kommen im Quelltext der Module nicht vor), sie sind unkritisch. Die noch
+offenen Module (Lichtstrahlen, Nebelzonen und andere PRs) sind nicht im Master und noch nicht geprüft: Jeder Shader mit
+`hint_depth_texture` oder `hint_screen_texture` würde den transparenten Pass abspalten.
+
+### Was heute nicht passiert (Code, nicht gemessen)
+
+- Es gibt **kein** `TEXTURE_USAGE_TRANSIENT_BIT` für Render-Puffer; im Code steht dazu ein TODO
+  (`render_scene_buffers_rd.cpp`, Zeile 189).
+- Der einfache Farbpuffer (`RB_TEX_COLOR`) und der Tiefenpuffer (`RB_TEX_DEPTH`) sind nicht verwerfbar. Im Subpass-Pfad liest nach
+  dem Tonemapping niemand mehr den Farbpuffer, er wird aber trotzdem gespeichert (Store-Op `STORE`), ebenso der Tiefenpuffer ohne MSAA.
+  Das wäre pro Frame ein ganzes Farbbild und ein Tiefenbild Schreibverkehr, den man sparen könnte. Ob und wie viel es auf einer
+  bestimmten GPU bringt, ist nicht belegt.
+
+### Vorschläge (klein, schaltbar)
+
+1. **Prüfer im Projekt-Prüfer (PR 139):** Warnung für Mobile-Projekte, wenn eine Einstellung die Kachel verlässt: Glow, DOF, FXAA/SMAA,
+   3D-Skalierung, Canvas-Hintergrund, Compositor-Effekte (auch `PostProcess`-Volumes), Materialien mit Refraktion, Proximity Fade oder
+   `hint_*_texture`. Geringer Aufwand, kein Risiko. Die Liste steht oben, ich schicke sie an "Projekt vor dem Export prüfen".
+2. **Effekte nur mit eigenem Pixel im Tonemapping-Subpass:** Vignette, Filmkorn, Farbton und Farbkorrektur brauchen keine Nachbarpixel und
+   könnten im Subpass-Shader laufen (`tonemapper_subpass`), statt als Compositor-Effekt. Das Modul `post_process` würde solche
+   Effekte bei Mobile dorthin schalten, solange nur diese aktiv sind. Mittlerer Aufwand (Shader-Variante, Modul-Weiche, Abgleich
+   mit "Postprocessing und Effekte visuell bauen"). Farbsaum (chromatische Aberration) und Unschärfe gehen nicht, sie lesen Nachbarpixel.
+3. **Nicht benötigte Anhänge verwerfen** (`rendering/mobile/discard_unused_attachments`, aus): Farbe und Tiefe im Subpass-Pfad als
+   verwerfbar anlegen, MSAA-Puffer als transient. Der Render-Graph stellt automatisch auf Speichern um, wenn ein späterer Befehl
+   liest, daher ist das Risiko vor allem, dass etwas **im nächsten Frame** liest. Das muss auf einem Handy gemessen werden; ohne
+   Gerät nicht bauen.
+4. Merge von Refraktion und Proximity Fade auf der Kachel gibt es nicht (Tiefenzugriff geht nur über Kopie). Der Ausweg wäre ein
+   Material-Hinweis im Prüfer, kein Umbau.
+
+Zu der Aussage "Godots Mobile-Renderer tut das teilweise schon": Das stimmt. Subpass-Tonemapping mit Eingabe-Anhang und verwerfbare
+MSAA-Puffer sind da. Es fehlen transiente Anhänge und das Verwerfen von Farbe und Tiefe, und jeder Compositor-Effekt, auch unserer,
+bricht den Subpass-Pfad.
 
 ## Offen
 

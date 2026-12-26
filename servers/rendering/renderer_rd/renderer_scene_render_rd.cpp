@@ -46,6 +46,7 @@
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/rendering/rendering_server_enums.h"
+#include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/shader_include_db.h"
 #include "servers/rendering/storage/camera_attributes_storage.h"
 
@@ -2095,4 +2096,44 @@ RendererSceneRenderRD::~RendererSceneRenderRD() {
 
 	RSG::light_storage->directional_shadow_atlas_set_size(0);
 	cull_argument.reset(); //avoid exit error
+}
+
+void RendererSceneRenderRD::_run_shadow_cache_copy(const ShadowCacheCopy &p_copy) {
+	if (!p_copy.valid) {
+		return;
+	}
+	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+	if (p_copy.restore) {
+		light_storage->shadow_static_cache_restore(p_copy.light, p_copy.pass, p_copy.id, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer);
+	} else {
+		light_storage->shadow_static_cache_store(p_copy.light, p_copy.pass, p_copy.id, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer, RSG::rasterizer->get_frame_number());
+	}
+}
+
+void RendererSceneRenderRD::_shadow_cache_plan(const RenderShadowData &p_data, RID p_light, int p_pass, RID p_texture, const Vector2i &p_position, uint32_t p_layer, uint32_t p_extent, bool &r_reuse, ShadowCacheCopy &r_before, ShadowCacheCopy &r_after) {
+	r_reuse = false;
+	r_before = ShadowCacheCopy();
+	r_after = ShadowCacheCopy();
+
+	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+	if (p_data.cache_extent != p_extent || p_texture.is_null() || !light_storage->shadow_static_cache_available()) {
+		return;
+	}
+	ShadowCacheCopy copy;
+	copy.valid = true;
+	copy.light = p_light;
+	copy.pass = p_pass;
+	copy.id = p_data.cache_id;
+	copy.extent = p_extent;
+	copy.texture = p_texture;
+	copy.position = p_position;
+	copy.layer = p_layer;
+	if (p_data.cache_mode == RenderShadowData::CACHE_REUSE && light_storage->shadow_static_cache_matches(p_light, p_pass, p_data.cache_id, p_extent)) {
+		copy.restore = true;
+		r_before = copy;
+		r_reuse = true;
+	} else if (light_storage->shadow_static_cache_can_store(p_light, p_pass, p_extent)) {
+		copy.restore = false;
+		r_after = copy;
+	}
 }

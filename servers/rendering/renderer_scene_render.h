@@ -298,6 +298,19 @@ public:
 		RID light;
 		int pass = 0;
 		PagedArray<RenderGeometryInstance *> instances;
+
+		// Static shadow cache (positional lights). With cache_mode != CACHE_NONE, `instances` holds only the casters
+		// that move and `static_instances` the ones that did not change for a while. Their depth is kept
+		// between frames under the id `cache_id`, `cache_extent` is the width of the kept square in pixels.
+		enum CacheMode : uint8_t {
+			CACHE_NONE,
+			CACHE_BUILD, // Draw the static casters, keep a copy, then draw the moving ones.
+			CACHE_REUSE, // Put the kept copy back, then draw the moving ones.
+		};
+		PagedArray<RenderGeometryInstance *> static_instances;
+		CacheMode cache_mode = CACHE_NONE;
+		uint64_t cache_id = 0;
+		uint32_t cache_extent = 0;
 	};
 
 	struct RenderSDFGIData {

@@ -2768,6 +2768,23 @@ bool MaterialStorage::material_is_animated(RID p_material) {
 	return false; //by default nothing is animated
 }
 
+bool MaterialStorage::material_shadow_may_change(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	ERR_FAIL_NULL_V(material, false);
+	if (material->data && material->data->render_target_cache.size() > 0) {
+		return true; // A texture that is drawn live (viewport) can change the shadow of alpha tested materials.
+	}
+	if (material->shader && material->shader->data) {
+		if (material->shader->data->is_animated() || material->shader->data->has_custom_vertex()) {
+			return true;
+		}
+	}
+	if (material->next_pass.is_valid()) {
+		return material_shadow_may_change(material->next_pass);
+	}
+	return false;
+}
+
 bool MaterialStorage::material_casts_shadows(RID p_material) {
 	Material *material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL_V(material, true);

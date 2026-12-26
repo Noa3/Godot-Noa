@@ -23992,3 +23992,12 @@ msgstr "Anpassen"
 
 msgid "Zoom so that the whole function is visible"
 msgstr "Zoom so einstellen, dass die ganze Funktion sichtbar ist"
+
+msgid "Could not save the node positions to %s."
+msgstr "Die Knotenpositionen konnten nicht nach %s gespeichert werden."
+
+msgid "Auto Layout"
+msgstr "Automatisch anordnen"
+
+msgid "Forget the node positions you set for this function and arrange it automatically"
+msgstr "Die selbst gesetzten Knotenpositionen dieser Funktion vergessen und automatisch anordnen"

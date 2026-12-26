@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputActionSet" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A file of input actions, grouped in maps, with the bindings that drive them.
+	</brief_description>
+	<description>
+		Holds action maps (for example [code]Player[/code], [code]UI[/code], [code]Vehicle[/code]), each with actions and the bindings that feed them, and control schemes that tell which bindings belong to which kind of device. A set can be saved in a [code].inputactions[/code] file, a JSON file in the layout other engines' input systems use, so such files can be loaded as they are. Call [method enable] to make the actions run; the engine then updates them once per frame before any other node. Several sets can run at the same time, for example one per local player (see [method instantiate]).
+		Values of 2D controls (sticks, D-pad, mouse movement, 2D composites) have [code]y[/code] pointing up. Part of the optional [code]input_system[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="find_action_map">
+			<return type="InputActionMap" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the map with that name, or [code]null[/code].
+			</description>
+		</method>
+		<method name="find_action">
+			<return type="InputAction" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Finds an action by [code]"Map/Action"[/code], or by the action name alone (the first map that has it).
+			</description>
+		</method>
+		<method name="find_control_scheme">
+			<return type="InputControlScheme" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the control scheme with that name, or [code]null[/code].
+			</description>
+		</method>
+		<method name="add_action_map">
+			<return type="InputActionMap" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Adds a map and returns it. Returns the existing one if the name is taken.
+			</description>
+		</method>
+		<method name="add_control_scheme">
+			<return type="InputControlScheme" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="binding_group" type="String" default="&quot;&quot;" />
+			<description>
+				Adds a control scheme. Bindings whose [code]groups[/code] contain [param binding_group] (the name by default) belong to it.
+			</description>
+		</method>
+		<method name="enable">
+			<return type="void" />
+			<description>
+				Enables all maps and starts updating them every frame.
+			</description>
+		</method>
+		<method name="disable">
+			<return type="void" />
+			<description>
+				Disables all maps. Actions that are in progress are canceled.
+			</description>
+		</method>
+		<method name="is_enabled">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if any map is enabled.
+			</description>
+		</method>
+		<method name="set_devices">
+			<return type="void" />
+			<param index="0" name="devices" type="PackedInt32Array" />
+			<description>
+				Restricts the set to some devices: [code]-1[/code] keyboard and mouse, [code]-2[/code] touch screen, [code]0[/code] and up the gamepads with that device id. An empty array (the default) reads every device.
+			</description>
+		</method>
+		<method name="get_devices">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the device restriction, see [method set_devices].
+			</description>
+		</method>
+		<method name="set_active_control_scheme">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Uses only the bindings of that control scheme (and bindings without any group). An empty name uses all bindings.
+			</description>
+		</method>
+		<method name="get_active_control_scheme">
+			<return type="String" />
+			<description>
+				Returns the name of the active control scheme.
+			</description>
+		</method>
+		<method name="update">
+			<return type="void" />
+			<param index="0" name="delta" type="float" />
+			<description>
+				Steps all enabled actions once. The runtime does this every frame for enabled sets; call it yourself only for a set that is not enabled the normal way, for example in tests.
+			</description>
+		</method>
+		<method name="instantiate">
+			<return type="InputActionSet" />
+			<description>
+				Returns an independent copy, with its own state. Use one copy per local player.
+			</description>
+		</method>
+		<method name="to_json">
+			<return type="String" />
+			<description>
+				Returns the set as JSON text, the content of a [code].inputactions[/code] file.
+			</description>
+		</method>
+		<method name="from_json" qualifiers="static">
+			<return type="InputActionSet" />
+			<param index="0" name="json" type="String" />
+			<description>
+				Reads a set from JSON text. Returns [code]null[/code] and prints an error if the text is not valid.
+			</description>
+		</method>
+		<method name="save_binding_overrides_as_json" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the controls the player changed, as JSON text, to store with the other settings.
+			</description>
+		</method>
+		<method name="load_binding_overrides_from_json">
+			<return type="void" />
+			<param index="0" name="json" type="String" />
+			<param index="1" name="remove_existing" type="bool" default="true" />
+			<description>
+				Puts controls saved by [method save_binding_overrides_as_json] back on their bindings (found by id). The asset file itself is not changed.
+			</description>
+		</method>
+		<method name="remove_all_binding_overrides">
+			<return type="void" />
+			<description>
+				Sets all bindings back to the controls of the asset.
+			</description>
+		</method>
+		<method name="save_binding_overrides" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="file" type="String" default="&quot;user://input_bindings.json&quot;" />
+			<description>
+				Writes the overrides to a file. Returns an [enum Error] code.
+			</description>
+		</method>
+		<method name="load_binding_overrides">
+			<return type="int" />
+			<param index="0" name="file" type="String" default="&quot;user://input_bindings.json&quot;" />
+			<description>
+				Reads the overrides from a file. Returns [constant ERR_FILE_NOT_FOUND] if there is none.
+			</description>
+		</method>
+		<method name="find_bindings_with_path" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="group" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the bindings that use the control, optionally only those of one binding group. Use it to warn when a key is used twice.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="name" type="String" setter="set_set_name" getter="get_set_name">
+			The name of the set.
+		</member>
+		<member name="maps" type="Array" setter="set_maps" getter="get_maps">
+			The action maps.
+		</member>
+		<member name="control_schemes" type="Array" setter="set_control_schemes" getter="get_control_schemes">
+			The control schemes.
+		</member>
+	</members>
+</class>

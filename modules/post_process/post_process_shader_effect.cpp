@@ -46,7 +46,9 @@ void PostProcessShaderEffect::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_material"), &PostProcessShaderEffect::get_material);
 	ClassDB::bind_static_method("PostProcessShaderEffect", D_METHOD("create_template_shader"), &PostProcessShaderEffect::create_template_shader);
 
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "material", PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial"), "set_material", "get_material");
+	// The editor makes a ShaderMaterial for this property when an effect is created in the inspector or in a dialog
+	// (it must not be the default value of the property). set_material() gives such a new, empty material the template shader.
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "material", PROPERTY_HINT_RESOURCE_TYPE, "ShaderMaterial", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT), "set_material", "get_material");
 }
 
 void PostProcessShaderEffect::set_material(const Ref<ShaderMaterial> &p_material) {
@@ -54,6 +56,10 @@ void PostProcessShaderEffect::set_material(const Ref<ShaderMaterial> &p_material
 		material->disconnect_changed(callable_mp((Resource *)this, &Resource::emit_changed));
 	}
 	material = p_material;
+	if (material.is_valid() && Engine::get_singleton()->is_editor_hint() && material->get_shader().is_null() && material->get_path().is_empty()) {
+		// A new material made in the editor starts with a working graph to build on.
+		material->set_shader(create_template_shader());
+	}
 	if (material.is_valid()) {
 		material->connect_changed(callable_mp((Resource *)this, &Resource::emit_changed));
 	}
@@ -97,16 +103,27 @@ void process() {
 
 #endif // MODULE_VISUAL_SHADER_ENABLED
 
+void PostProcessShaderEffect::_make_template_material() {
+	// Only for an effect that was just made in the editor: one that was loaded has a path, and keeps its material
+	// (or the lack of one).
+	if (material.is_valid() || !get_path().is_empty()) {
+		return;
+	}
+	Ref<Shader> shader = create_template_shader();
+	if (shader.is_null()) {
+		return;
+	}
+	Ref<ShaderMaterial> new_material;
+	new_material.instantiate();
+	new_material->set_shader(shader);
+	set_material(new_material);
+}
+
 PostProcessShaderEffect::PostProcessShaderEffect() {
 	set_intensity(1.0f);
 	if (Engine::get_singleton()->is_editor_hint()) {
-		// A new effect made in the editor starts with a working graph to build on.
-		Ref<Shader> shader = create_template_shader();
-		if (shader.is_valid()) {
-			Ref<ShaderMaterial> new_material;
-			new_material.instantiate();
-			new_material->set_shader(shader);
-			set_material(new_material);
-		}
+		// A new effect made in the editor starts with a working graph to build on. This waits until the object is
+		// really in use, so the editor's probe for default property values does not see a material as the default.
+		callable_mp(this, &PostProcessShaderEffect::_make_template_material).call_deferred();
 	}
 }

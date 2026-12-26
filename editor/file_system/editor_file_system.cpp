@@ -45,6 +45,7 @@
 #include "editor/doc/editor_help.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
@@ -850,6 +851,7 @@ bool EditorFileSystem::_scan_import_support(const Vector<String> &reimports) {
 }
 
 bool EditorFileSystem::_update_scan_actions() {
+	EDITOR_STALL_SCOPE("EditorFileSystem::_update_scan_actions");
 	if (updating_scan_actions) {
 		return false;
 	}
@@ -1629,6 +1631,18 @@ void EditorFileSystem::_scan_fs_changes(EditorFileSystemDirectory *p_dir, ScanPr
 	nb_files_total = MAX(nb_files_total + diff_nb_files, 0);
 }
 
+static Vector<String> companion_extensions;
+
+void EditorFileSystem::add_companion_extension(const String &p_extension) {
+	if (!companion_extensions.has(p_extension)) {
+		companion_extensions.push_back(p_extension);
+	}
+}
+
+const Vector<String> &EditorFileSystem::get_companion_extensions() {
+	return companion_extensions;
+}
+
 void EditorFileSystem::_delete_internal_files(const String &p_file) {
 	if (FileAccess::exists(p_file + ".import")) {
 		List<String> paths;
@@ -1641,6 +1655,11 @@ void EditorFileSystem::_delete_internal_files(const String &p_file) {
 	}
 	if (FileAccess::exists(p_file + ".uid")) {
 		DirAccess::remove_absolute(p_file + ".uid");
+	}
+	for (const String &extension : companion_extensions) {
+		if (FileAccess::exists(p_file + extension)) {
+			DirAccess::remove_absolute(p_file + extension);
+		}
 	}
 }
 
@@ -2337,6 +2356,7 @@ bool EditorFileSystem::_should_reload_script(const String &p_path) {
 }
 
 void EditorFileSystem::_process_update_pending() {
+	EDITOR_STALL_SCOPE("EditorFileSystem::_process_update_pending");
 	_update_script_classes();
 	// Parse documentation second, as it requires the class names to be loaded
 	// because _update_script_documentation loads the scripts completely.
@@ -2588,6 +2608,7 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 }
 
 void EditorFileSystem::_notify_filesystem_changed() {
+	EDITOR_STALL_SCOPE("EditorFileSystem::_notify_filesystem_changed");
 	emit_signal(SNAME("filesystem_changed"));
 	filesystem_changed_queued.clear();
 }
@@ -2643,6 +2664,7 @@ void EditorFileSystem::filesystem_changed() {
 }
 
 Error EditorFileSystem::_reimport_group(const String &p_group_file, const Vector<String> &p_files) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::_reimport_group", p_group_file);
 	String importer_name;
 
 	HashMap<String, HashMap<StringName, Variant>> source_file_options;
@@ -2839,6 +2861,7 @@ Error EditorFileSystem::_reimport_group(const String &p_group_file, const Vector
 }
 
 Error EditorFileSystem::_reimport_file(const String &p_file, const HashMap<StringName, Variant> &p_custom_options, const String &p_custom_importer, Variant *p_generator_parameters, bool p_update_file_system) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::_reimport_file", p_file);
 	print_verbose(vformat("EditorFileSystem: Importing file: %s", p_file));
 	uint64_t start_time = OS::get_singleton()->get_ticks_msec();
 
@@ -3278,6 +3301,7 @@ void EditorFileSystem::_reimport_thread(uint32_t p_index, ImportThreadData *p_im
 }
 
 void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::reimport_files", vformat("%d files", p_files.size()));
 	ERR_FAIL_COND_MSG(importing, "Attempted to call reimport_files() recursively, this is not allowed.");
 	importing = true;
 
@@ -3344,7 +3368,10 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	ep->step(TTR("Executing pre-reimport operations..."), 0, true);
 
 	// Emit the resource_reimporting signal for the single file before the actual importation.
-	emit_signal(SNAME("resources_reimporting"), reloads);
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::resources_reimporting handlers");
+		emit_signal(SNAME("resources_reimporting"), reloads);
+	}
 
 #ifdef WEB_ENABLED
 	// On web, busy-wait loops on the main thread block the JavaScript event loop,
@@ -3387,6 +3414,7 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 					tdata.imported_sem = &imported_sem;
 
 					int item_count = i - from + 1;
+					EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::import group", vformat("%s, %d files", reimport_files[from].importer, item_count));
 					WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &EditorFileSystem::_reimport_thread, &tdata, item_count, -1, false, vformat(TTR("Import resources of type: %s"), reimport_files[from].importer));
 
 					int imported_count = 0;
@@ -3440,8 +3468,11 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	}
 	ep->step(TTR("Finalizing Asset Import..."), p_files.size());
 
-	ResourceUID::get_singleton()->update_cache(); // After reimporting, update the cache.
-	_save_filesystem_cache();
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::reimport_files finalize");
+		ResourceUID::get_singleton()->update_cache(); // After reimporting, update the cache.
+		_save_filesystem_cache();
+	}
 
 	memdelete(ep);
 
@@ -3456,9 +3487,13 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	ep = memnew(EditorProgress("reimport", TTR("(Re)Importing Assets"), p_files.size()));
 	ep->step(TTR("Executing post-reimport operations..."), 0, true);
 	if (!is_scanning()) {
+		EDITOR_STALL_SCOPE("EditorFileSystem::filesystem_changed handlers (after reimport)");
 		emit_signal(SNAME("filesystem_changed"));
 	}
-	emit_signal(SNAME("resources_reimported"), reloads);
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::resources_reimported handlers");
+		emit_signal(SNAME("resources_reimported"), reloads);
+	}
 	memdelete(ep);
 }
 
@@ -3621,6 +3656,15 @@ Error EditorFileSystem::make_dir_recursive(const String &p_path, const String &p
 
 Error EditorFileSystem::copy_file(const String &p_from, const String &p_to) {
 	RETURN_IF_ERROR(_copy_file(p_from, p_to));
+
+	// Companion files (like "<script>.gd.layout") follow their file. Copying a whole directory
+	// already copies them as ordinary files.
+	for (const String &extension : companion_extensions) {
+		if (FileAccess::exists(p_from + extension)) {
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+			da->copy(p_from + extension, p_to + extension);
+		}
+	}
 
 	EditorFileSystemDirectory *parent = get_filesystem_path(p_to.get_base_dir());
 	ERR_FAIL_NULL_V(parent, ERR_FILE_NOT_FOUND);

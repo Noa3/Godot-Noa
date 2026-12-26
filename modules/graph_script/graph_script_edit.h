@@ -74,6 +74,20 @@ public:
 	// replaced by the source's variable name or expression text.
 	static bool plan_connect(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, int p_from_port, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);
 
+	// Take a value away from an input: the expression is replaced by a value that is valid
+	// for the input's type (`null`, `0`, `false`, ...).
+	static bool plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);
+	// Move a value from one input to another: the new input gets the value, the old one a
+	// default. One change, so one undo step.
+	static bool plan_reconnect(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, int p_from_port, int p_old_to_node, int p_old_to_port, int p_new_to_node, int p_new_to_port, GraphScriptChange &r_change, String &r_error);
+	// Change the order of statements: p_move_node (with everything inside it) is moved to
+	// the place that follows the execution output p_anchor_port of p_anchor_node. A
+	// "Next"/"Done" output means right after the anchor statement (and its block), any
+	// other output (True, False, Loop Body, the start of a function) means the first place
+	// in that block. The lines are re-indented for the new place. The result is checked
+	// like every other edit; a block that would become empty gets `pass`.
+	static bool move_statement(const String &p_source, const GraphScriptFunction &p_function, int p_move_node, int p_anchor_node, int p_anchor_port, GraphScriptChange &r_change, String &r_new_source, String &r_error);
+
 	// Applies the change to the text and runs all safety checks. r_new_source is only
 	// valid when this returns true.
 	static bool check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error);

@@ -31,11 +31,14 @@
 #pragma once
 
 #include "core/io/dir_access.h"
+#include "core/io/resource_importer.h"
 #include "core/io/resource_loader_constants.h"
+#include "core/os/mutex.h"
 #include "core/os/semaphore.h"
 #include "core/os/thread.h"
 #include "core/os/thread_safe.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "scene/main/node.h"
 
@@ -43,6 +46,7 @@ class ResourceFormatImporter;
 class FileAccess;
 
 struct EditorProgressBG;
+class EditorBackgroundTask;
 class EditorFileSystemDirectory : public Object {
 	GDCLASS(EditorFileSystemDirectory, Object);
 
@@ -274,6 +278,21 @@ class EditorFileSystem : public Node {
 
 	void _update_extensions();
 
+	struct ReimportResult {
+		String file;
+		bool keep = false; // Importer "keep" or "skip": nothing was imported.
+		Ref<ResourceImporter> importer;
+		ResourceUID::ID uid = ResourceUID::INVALID_ID;
+		Vector<String> dest_paths;
+		List<String> gen_files;
+		Error import_error = OK;
+		uint64_t start_time = 0;
+	};
+
+	// Import of one file in two parts: the core does the work and writes the files and may run on a worker thread,
+	// apply changes the editor's file system tree and caches and runs on the main thread.
+	Error _reimport_file_core(const String &p_file, const HashMap<StringName, Variant> &p_custom_options, const String &p_custom_importer, Variant *p_generator_parameters, ReimportResult &r_result);
+	Error _reimport_file_apply(const ReimportResult &p_result, bool p_update_file_system);
 	Error _reimport_file(const String &p_file, const HashMap<StringName, Variant> &p_custom_options = HashMap<StringName, Variant>(), const String &p_custom_importer = String(), Variant *generator_parameters = nullptr, bool p_update_file_system = true);
 	Error _reimport_group(const String &p_group_file, const Vector<String> &p_files);
 
@@ -327,6 +346,7 @@ class EditorFileSystem : public Node {
 	HashSet<String> update_scene_paths;
 	void _queue_update_scene_groups(const String &p_path);
 	void _update_scene_groups();
+	void _scene_groups_done(const Ref<EditorBackgroundTask> &p_task, Dictionary p_data);
 	void _update_pending_scene_groups();
 	void _get_all_scenes(EditorFileSystemDirectory *p_dir, HashSet<String> &r_list);
 
@@ -356,9 +376,12 @@ class EditorFileSystem : public Node {
 		const ImportFile *reimport_files;
 		int reimport_from;
 		Semaphore *imported_sem = nullptr;
+		Mutex results_mutex;
+		LocalVector<ReimportResult> results; // Finished by a worker, to be applied on the main thread.
 	};
 
 	void _reimport_thread(uint32_t p_index, ImportThreadData *p_import_data);
+	void _apply_import_results(ImportThreadData *p_import_data);
 
 	static ResourceUID::ID _resource_saver_get_resource_id_for_path(const String &p_path, bool p_generate);
 

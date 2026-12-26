@@ -34,7 +34,18 @@ Messwerte stehen unten in „Gemessen“. Selbst nachprüfen: `tests/server_expo
 
 ## Gemessen
 
-(Wird nach dem Test ergänzt.)
+Beispielspiel `tests/server_export` (drei Texturen 1024², 5 s Ton, Kugel-Mesh mit 300×150 Segmenten, Trimesh-Kollisionsform, Navigation, RigidBody, Ray-Cast), Linux, Cloud-VM mit 4 Kernen:
+
+| | normaler Export | Server-Export |
+| --- | --- | --- |
+| Paket (`.pck`) | 12,9 MB | 3,3 MB (davon 3,26 MB die Kollisionsform, die bleibt) |
+| Programm (Vorlage) | 55,2 MB | 38,3 MB |
+| Arbeitsspeicher im Betrieb (Spitze) | 111,8 MB | 76,7 MB |
+| Start bis Ende der 2 s Simulation | 2,28 s | 2,35 s |
+
+Ergebnisse im Spiel, auf beiden gemessen: Höhenkarte (vom Skript gelesen), Mesh-Größe, Tonlänge (5,0 s), Navigationspfad (2 Punkte, gleiches Ziel), Endhöhe des fallenden RigidBody (0,163) und Ray-Cast-Treffer sind **gleich**. Die Programmgrößen sind ehrlich zu lesen: beide Vorlagen sind ohne X11, Wayland und Vulkan/OpenGL gebaut (die Cloud-VM hat keine Entwicklungsdateien dafür), die 17 MB kommen aus dem Weglassen nicht benutzter Klassen und Module (2D-Physik, 2D-Navigation, XR, Renderer-Code und anderes). Gegen eine Standardvorlage mit Fenstersystem und Grafik-Schnittstellen ist die Ersparnis größer; das wurde hier nicht gemessen. Auch die Startzeit hängt vom Inhalt ab; hier ist sie gleich.
+
+Beim Bau fielen zwei Fehler auf, die schlanke Vorlagen ohne `RenderingDevice` trafen und behoben sind: `modules/post_process` übersetzte nicht, und `servers/rendering/renderer_viewport.cpp` rief `RenderingDevice` ohne Schutz auf (Linkfehler). Außerdem muss die Server-Vorlage die Platzhalter-Klassen behalten (`PlaceholderMaterial` und andere), die nur der Export erzeugt; die Projektsuche sieht sie nicht.
 
 ## Grenzen
 

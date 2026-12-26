@@ -44,7 +44,7 @@ Die Grenzen gelten **oder**: eine reicht. Eine Regel ganz ohne Grenze startet ni
 
 | Reaktion | Wirkung |
 | --- | --- |
-| `ThermalReactionResolution` | 3D-Auflösung (`scaling_3d_scale`) mal `factor`, nie unter `minimum_scale`. Der größte Hebel gegen eine heiße GPU; mit FSR kaum sichtbar |
+| `ThermalReactionResolution` | 3D-Auflösung mal `factor`, nie unter `minimum_scale`. Der größte Hebel gegen eine heiße GPU; mit FSR kaum sichtbar. **Mit `DynamicResolution` (Modul des Forks):** ist sie an, schreibt die Reaktion nicht in `scaling_3d_scale`, sondern setzt `DynamicResolution.scale_cap` auf die Spieler-Auflösung mal `factor`; die dynamische Auflösung regelt dann unterhalb dieser Obergrenze weiter. Am Ende der Regel geht die Grenze auf 0 zurück. Ohne das Modul, oder wenn es aus ist, wird `scaling_3d_scale` des Hauptfensters direkt skaliert. Ein- oder Ausschalten der dynamischen Auflösung bei laufender Regel wird erkannt |
 | `ThermalReactionMaxFps` | Bildraten-Grenze (`Engine.max_fps`). Hilft in 2D und 3D. Eine niedrigere Grenze des Spiels bleibt |
 | `ThermalReactionQualityCap` | Qualitätsstufe (`RenderQuality`) höchstens auf `max_level`. Hebt nie an. Bei *Custom* wartet sie, außer `apply_when_custom` |
 | `ThermalReactionProperty` | eine beliebige Eigenschaft eines Knotens: setzen, mit Faktor malnehmen, nach oben oder unten begrenzen. Pfade mit Doppelpunkt wie im Inspector (`environment:glow_enabled`) |

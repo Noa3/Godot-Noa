@@ -21,6 +21,10 @@ extends ThermalSource
 ## Where /sys is, for tests with a fake tree.
 @export var sys_root: String = "/sys"
 
+## A sensor that could not be read this many polls in a row is paused for [constant SENSOR_PAUSE_MSEC].
+const SENSOR_FAILS_BEFORE_PAUSE := 3
+const SENSOR_PAUSE_MSEC := 60000
+
 var _sensors: Array[Dictionary] = []
 var _cpu_counters: PackedStringArray = []
 var _last_throttle_total: int = -1
@@ -64,11 +68,25 @@ func _wanted(sensor_name: String) -> bool:
 	return not _matches(ignore_names, sensor_name)
 
 
-func _read_text(path: String) -> String:
+## The text of a file below /sys or /proc, at most [param max_lines] lines. Such files report a wrong size (0 or
+## 4096), so get_as_text() fails on them; and a sensor that is not connected fails every read (ENODATA) without ever
+## reporting the end of the file, so the loop must not wait for it: it stops after the line limit, at the first read
+## error and at the first empty read at the end. A failed read gives "".
+func _read_text(path: String, max_lines: int = 1) -> String:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return ""
-	return f.get_as_text().strip_edges()
+	var text := ""
+	for i in max_lines:
+		var line := f.get_line()
+		if f.get_error() != OK and f.get_error() != ERR_FILE_EOF:
+			return ""
+		if line == "" and (f.eof_reached() or i == 0):
+			break
+		text += line + "\n"
+		if f.eof_reached():
+			break
+	return text.strip_edges()
 
 
 ## The names of the folders in [param path], or none when it does not exist (a normal case: not every system has all of /sys).
@@ -92,7 +110,7 @@ func _scan() -> void:
 		var zone_type := _read_text(base.path_join("type"))
 		if not _wanted(zone_type):
 			continue
-		_sensors.append({"name": zone_type if zone_type != "" else zone, "path": base.path_join("temp")})
+		_sensors.append({"name": zone_type if zone_type != "" else zone, "path": base.path_join("temp"), "fails": 0, "retry_at": 0})
 	var hwmon_dir := sys_root.path_join("class/hwmon")
 	for hw in _folders(hwmon_dir):
 		if not hw.begins_with("hwmon"):
@@ -104,7 +122,7 @@ func _scan() -> void:
 		for file in _files(base):
 			if file.begins_with("temp") and file.ends_with("_input"):
 				var label := _read_text(base.path_join(file.replace("_input", "_label")))
-				_sensors.append({"name": "%s %s" % [hw_name, label if label != "" else file.trim_suffix("_input")], "path": base.path_join(file)})
+				_sensors.append({"name": "%s %s" % [hw_name, label if label != "" else file.trim_suffix("_input")], "path": base.path_join(file), "fails": 0, "retry_at": 0})
 	var cpu_dir := sys_root.path_join("devices/system/cpu")
 	for cpu in _folders(cpu_dir):
 		if cpu.begins_with("cpu") and cpu.substr(3).is_valid_int():
@@ -135,10 +153,19 @@ func poll() -> ThermalReading:
 	var hottest := NAN
 	var hottest_name := ""
 	var read_count := 0
+	var now := _now()
 	for s in _sensors:
+		# A sensor that gave nothing usable several times in a row is not asked again for a minute.
+		if now < int(s["retry_at"]):
+			continue
 		var t := _read_temperature(s["path"])
 		if is_nan(t):
+			s["fails"] = int(s["fails"]) + 1
+			if int(s["fails"]) >= SENSOR_FAILS_BEFORE_PAUSE:
+				s["retry_at"] = now + SENSOR_PAUSE_MSEC
+				s["fails"] = 0
 			continue
+		s["fails"] = 0
 		read_count += 1
 		if is_nan(hottest) or t > hottest:
 			hottest = t

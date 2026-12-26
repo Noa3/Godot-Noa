@@ -108,6 +108,10 @@ func test_wind_pushes_flag() -> void:
 	var windy := cloth(ClothPatch3D.Shape.FLAG, Vector2(1.5, 1.0), Vector3(5, 5, 0), ClothPatch3D.Edge.LEFT)
 	windy.use_wind = true
 	calm.use_wind = false
+	# The wind's turbulence follows the wall clock (and a random phase), so it would make the result depend on
+	# how busy the machine is. The physics steps themselves are fixed, so without it the result is the same every run.
+	windy.turbulence = 0.0
+	calm.turbulence = 0.0
 	await settle(60)
 	ClothSettings.manual_wind = Vector3(0, 0, 6)
 	await settle(240)

@@ -203,6 +203,7 @@ float map_shadow_lamp(int light, vec3 position, bool is_spot) {
 static const char *FOG_BOX = R"(
 // Unit box from -0.5 to 0.5 on every axis.
 bool shape_interval(vec3 o, vec3 d, out vec2 range_t) {
+	range_t = vec2(0.0); // Set first: an out parameter that is only set after an early return makes invalid SPIR-V in some compilers.
 	vec3 dd = vec3(abs(d.x) < 1e-9 ? 1e-9 : d.x, abs(d.y) < 1e-9 ? 1e-9 : d.y, abs(d.z) < 1e-9 ? 1e-9 : d.z);
 	vec3 inv = 1.0 / dd;
 	vec3 t_a = (vec3(-0.5) - o) * inv;
@@ -228,6 +229,7 @@ float shape_height(vec3 p) {
 static const char *FOG_SPHERE = R"(
 // Unit sphere.
 bool shape_interval(vec3 o, vec3 d, out vec2 range_t) {
+	range_t = vec2(0.0); // Set first: an out parameter that is only set after an early return makes invalid SPIR-V in some compilers.
 	float a = dot(d, d);
 	float b = dot(o, d);
 	float c = dot(o, o) - 1.0;

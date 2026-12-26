@@ -45,6 +45,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/startup_timeline.h"
 #include "core/templates/rb_set.h"
 
 #ifdef TOOLS_ENABLED
@@ -838,10 +839,13 @@ Error GDScript::reload(bool p_keep_state) {
 	}
 	GDScriptParser parser;
 	Error err;
-	if (!binary_tokens.is_empty()) {
-		err = parser.parse_binary(binary_tokens, path);
-	} else {
-		err = parser.parse(source, path, false);
+	{
+		StartupTimelineScope timeline_scope("script.parse");
+		if (!binary_tokens.is_empty()) {
+			err = parser.parse_binary(binary_tokens, path);
+		} else {
+			err = parser.parse(source, path, false);
+		}
 	}
 	if (err) {
 #ifdef DEBUG_ENABLED
@@ -856,7 +860,10 @@ Error GDScript::reload(bool p_keep_state) {
 	}
 
 	GDScriptAnalyzer analyzer(&parser);
-	err = analyzer.analyze();
+	{
+		StartupTimelineScope timeline_scope("script.analyze");
+		err = analyzer.analyze();
+	}
 
 #ifdef DEBUG_ENABLED
 	if (err == OK) {
@@ -884,7 +891,10 @@ Error GDScript::reload(bool p_keep_state) {
 	can_run = ScriptServer::is_scripting_enabled() || parser.is_tool();
 
 	GDScriptCompiler compiler;
-	err = compiler.compile(&parser, this, p_keep_state);
+	{
+		StartupTimelineScope timeline_scope("script.compile");
+		err = compiler.compile(&parser, this, p_keep_state);
+	}
 
 	if (err) {
 		// TODO: Provide the script function as the first argument.

@@ -64,7 +64,7 @@ func _run() -> void:
 		_finish()
 		return
 	check(debugger.is_enabled(), "it starts enabled")
-	check(debugger.toggle_key == KEY_F9, "toggle key comes from the settings")
+	check(debugger.toggle_key == KEY_F8, "toggle key comes from the settings")
 
 	# 3D: static, animatable (kinematic), sleeping rigid body, awake rigid body, trigger, character,
 	# and a fast thin box without continuous collision detection.

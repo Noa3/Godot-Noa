@@ -27,6 +27,9 @@ KEY = "0" * 64  # The editor binary is built with an all-zero key, so it can rea
 sys.path.insert(0, str(HERE))
 import measure_pck_compression as measure  # noqa: E402
 
+# The export log is searched for English lines, so the editor must not pick up the language of the machine.
+os.environ.update(LC_ALL="C", LANG="C", LANGUAGE="en")
+
 
 def run(cmd, env=None, **kw):
     print("+", " ".join(str(c) for c in cmd), flush=True)

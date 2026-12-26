@@ -54,15 +54,22 @@ void EditorSupportMenu::_id_pressed(int p_id) {
 }
 
 void EditorSupportMenu::popup_at_mouse() {
+	_populate();
 	popup(Rect2i(DisplayServer::get_singleton()->mouse_get_position(), Size2i()));
 }
 
 void EditorSupportMenu::popup_below(Control *p_control) {
 	ERR_FAIL_NULL(p_control);
+	_populate();
 	popup(Rect2i(p_control->get_screen_position() + Point2i(0, p_control->get_size().y), Size2i()));
 }
 
-EditorSupportMenu::EditorSupportMenu() {
+void EditorSupportMenu::_populate() {
+	// The items can only be added once the menu is in the scene tree. Before that the theme
+	// font is not set yet and laying out the item texts fails with "p_font.is_null()".
+	if (get_item_count() > 0) {
+		return;
+	}
 	add_item(TTRC("Godot Engine"), ITEM_GODOT);
 	set_item_tooltip(-1, TTRC("Support the development of Godot Engine."));
 	add_item(TTRC("GodotN"), ITEM_GODOTN);
@@ -70,5 +77,8 @@ EditorSupportMenu::EditorSupportMenu() {
 	if (String(GODOTN_DONATE_URL).is_empty()) {
 		set_item_disabled(-1, true);
 	}
+}
+
+EditorSupportMenu::EditorSupportMenu() {
 	connect("id_pressed", callable_mp(this, &EditorSupportMenu::_id_pressed));
 }

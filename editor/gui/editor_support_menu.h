@@ -45,6 +45,7 @@ class EditorSupportMenu : public PopupMenu {
 	String ref;
 
 	void _id_pressed(int p_id);
+	void _populate();
 
 public:
 	// p_ref is only used to tell the Godot Foundation where the click came from (e.g. "help_menu").

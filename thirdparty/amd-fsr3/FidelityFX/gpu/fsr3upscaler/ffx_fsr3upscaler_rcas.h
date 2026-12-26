@@ -50,8 +50,9 @@ void WriteUpscaledOutput(FFX_MIN16_U2 iPxHrPos, FfxFloat32x3 fUpscaledColor)
         b = FfxFloat16x2(b * e);
     }
 
-	#include "../fsr1/ffx_fsr1.h"
-	
+	// Godot: the include of ../fsr1/ffx_fsr1.h that used to be here is only in the non-paired branch below. Godot's shader
+	// builder inlines every #include once, ignoring #if, so a second include in the other branch would be dropped.
+
 	void CurrFilterPaired(FFX_MIN16_U2 pos)
     {
         FfxFloat16x2 cr;

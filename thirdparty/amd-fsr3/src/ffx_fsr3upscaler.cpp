@@ -965,6 +965,8 @@ static FfxErrorCode fsr3upscalerDispatch(FfxFsr3UpscalerContext_Private* context
     context->constants.tanHalfFOV = tanf(cameraAngleHorizontal * 0.5f);
     context->constants.viewSpaceToMetersFactor = (params->viewSpaceToMetersFactor > 0.0f) ? params->viewSpaceToMetersFactor : 1.0f;
 
+    memcpy(context->constants.reprojectionMatrix, params->reprojectionMatrix, sizeof(context->constants.reprojectionMatrix));
+
     // compute params to enable device depth to view space depth computation in shader
     setupDeviceDepthToViewSpaceDepthParams(context, params);
 

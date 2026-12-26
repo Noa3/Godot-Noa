@@ -65,6 +65,11 @@
         FfxFloat32    fShadingChangeScale;
         FfxFloat32    fAccumulationAddedPerFrame;
         FfxFloat32    fMinDisocclusionAccumulation;
+
+        FfxFloat32    fPad0;
+        FfxFloat32    fPad1;
+        FfxFloat32    fPad2;
+        mat4          mReprojectionMatrix;
 	} cbFSR3Upscaler;
 
 
@@ -369,6 +374,17 @@ layout (set = 1, binding = FSR3UPSCALER_BIND_SRV_INPUT_MOTION_VECTORS) uniform t
 FfxFloat32x2 LoadInputMotionVector(FfxInt32x2 iPxDilatedMotionVectorPos)
 {
 	FfxFloat32x2 fSrcMotionVector = texelFetch(r_input_motion_vectors, iPxDilatedMotionVectorPos, 0).xy;
+
+#if FFX_FSR3UPSCALER_OPTION_GODOT_DERIVE_INVALID_MOTION_VECTORS && defined(FSR3UPSCALER_BIND_SRV_INPUT_DEPTH)
+	// Godot only writes motion vectors for moving objects, everything else keeps the clear value (-1, -1).
+	bool bInvalidMotionVector = all(lessThanEqual(fSrcMotionVector, vec2(-1.0f, -1.0f)));
+	if (bInvalidMotionVector)
+	{
+		FfxFloat32 fSrcDepth = LoadInputDepth(iPxDilatedMotionVectorPos);
+		FfxFloat32x2 fUv = (iPxDilatedMotionVectorPos + FfxFloat32(0.5)) / RenderSize();
+		fSrcMotionVector = FFX_FSR2_OPTION_GODOT_DERIVE_INVALID_MOTION_VECTORS_FUNCTION(fUv, fSrcDepth, cbFSR3Upscaler.mReprojectionMatrix);
+	}
+#endif
 
 	FfxFloat32x2 fUvMotionVector = fSrcMotionVector * MotionVectorScale();
 

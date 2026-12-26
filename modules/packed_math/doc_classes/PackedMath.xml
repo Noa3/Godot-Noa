@@ -10,7 +10,7 @@
 		var distances := PackedMath.vec3_distance_to(enemy_positions, player.global_position)
 		[/codeblock]
 		[b]Same result everywhere:[/b] the calculations are plain IEEE operations (no fused multiply-add, no fast-math), and sums are added in a fixed order. The result does not depend on the processor, the number of cores or [member parallel_threshold]. Methods that call a function of the engine ([method vec3_normalize], [method vec3_transform]) give the same value as the same call in a script.
-		[b]Threads:[/b] arrays with at least [member parallel_threshold] elements are split over the worker threads. Smaller arrays are done on the calling thread, where splitting would cost more than it gains.
+		[b]Threads:[/b] large arrays are split over the worker threads on their own, you do not have to do anything. From which size on depends on how much work one element is: an addition is limited by memory and only pays off with hundreds of thousands of elements, a transform much earlier. Smaller arrays are done on the calling thread, where waking and joining threads would cost more than it gains. [member parallel_threshold] changes this for tests and measurements.
 		[b]Types:[/b] [PackedFloat32Array] holds 32-bit floats. In a build with double precision the vector methods round their float results to 32 bits.
 		The module can be left out of a build with [code]module_packed_math_enabled=no[/code].
 	</description>
@@ -127,6 +127,27 @@
 			<param index="1" name="value" type="float" />
 			<description>
 				Returns a new array with every element multiplied by [param value].
+			</description>
+		</method>
+		<method name="multimesh_buffer_2d">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="positions" type="PackedVector2Array" />
+			<param index="1" name="angles" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="2" name="scales" type="PackedVector2Array" default="PackedVector2Array()" />
+			<param index="3" name="colors" type="PackedColorArray" default="PackedColorArray()" />
+			<description>
+				Returns a buffer for [member MultiMesh.buffer] of a 2D [MultiMesh]: one transform per position, made from the position, the rotation angle in radians (default 0) and the scale (default 1, 1), like [code]Transform2D(angle, scale, 0.0, position)[/code]. If [param colors] is not empty, the color of every instance follows its transform, so the [MultiMesh] needs [member MultiMesh.use_colors]. [param angles], [param scales] and [param colors] must be empty or as large as [param positions].
+				This is the step between data in arrays and drawing many similar objects at once: keep positions in a Packed array, change them with [PackedMath], and give the buffer to the [MultiMesh] once per frame.
+			</description>
+		</method>
+		<method name="multimesh_buffer_3d">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="positions" type="PackedVector3Array" />
+			<param index="1" name="yaw_angles" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="2" name="scales" type="PackedVector3Array" default="PackedVector3Array()" />
+			<param index="3" name="colors" type="PackedColorArray" default="PackedColorArray()" />
+			<description>
+				Returns a buffer for [member MultiMesh.buffer] of a 3D [MultiMesh]: one transform per position, made from the position, a rotation around the Y axis in radians (default 0) and the scale (default 1, 1, 1). The scale is local, applied before the rotation: the basis is [code]Basis(Vector3.UP, yaw) * Basis.from_scale(scale)[/code], not [code]Basis(Vector3.UP, yaw).scaled(scale)[/code]. With uneven scales the two give different pictures. If [param colors] is not empty, the color of every instance follows its transform, so the [MultiMesh] needs [member MultiMesh.use_colors]. [param yaw_angles], [param scales] and [param colors] must be empty or as large as [param positions].
 			</description>
 		</method>
 		<method name="sqrt">
@@ -365,8 +386,8 @@
 		</method>
 	</methods>
 	<members>
-		<member name="parallel_threshold" type="int" setter="set_parallel_threshold" getter="get_parallel_threshold" default="32768">
-			From this many elements on, a calculation is split over the worker threads. [code]-1[/code] never uses other threads. The results are the same for every value.
+		<member name="parallel_threshold" type="int" setter="set_parallel_threshold" getter="get_parallel_threshold" default="0">
+			[code]0[/code] (the default) lets every method decide by its own cost. [code]-1[/code] never uses other threads. A value above 0 splits every method from that many elements on. The results are the same for every value.
 		</member>
 	</members>
 </class>

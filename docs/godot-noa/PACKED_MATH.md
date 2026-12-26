@@ -12,7 +12,7 @@ Groups (all return a new array and leave the arguments unchanged):
 
 - Float arrays: `add`, `sub`, `mul`, `div`, `min`, `max`, `add_scalar`, `mul_scalar`, `mul_add`, `lerp`, `clamp`, `abs`, `sqrt`; reductions `sum`, `dot`, `min_value`, `max_value`.
 - Vector3 and Vector2 arrays (`vec3_*`, `vec2_*`): `add`, `sub`, `scale`, `scale_each`, `lerp`, `normalize`, `transform`, `length`, `length_squared`, `dot`, `distance`, `distance_to`, `distance_squared_to`; `vec3_cross`.
-- `parallel_threshold` (default 32768 elements, `-1` = never): from this size on, the work is split over the worker threads.
+- Threads: large arrays are split over the worker threads automatically, from a size that depends on the cost of the operation (cheap ones such as `add` and `sum` late, `vec3_transform` earlier, MultiMesh buffers very late; one table `AUTO_THREAD_THRESHOLD` in `packed_math.cpp`). `parallel_threshold` = 0 (default) is this automatic mode, `-1` never uses other threads, a value above 0 forces that size for every operation (tests, measurements).
 
 ## Same result on every machine
 
@@ -21,6 +21,18 @@ Groups (all return a new array and leave the arguments unchanged):
 - `sum` and `dot` use a fixed order: 8 running sums over blocks of 4096 elements, the blocks added in order, in double precision. This does not depend on the thread count. The result can differ in the last digits from a plain loop in a script.
 - Vector functions call the engine's own functions per element (`normalized`, `lerp`, `xform`), so the value equals the same call in a script. The tests check this element by element, with and without threads.
 - Not defined: NaN inputs to `min`, `max`, `min_value`, `max_value`, `clamp`.
+
+## Many similar objects (swarms, bullets, crowds)
+
+For thousands of objects of one kind, keep the data in Packed arrays instead of one node with a script each, change it with `PackedMath`, and draw it with one `MultiMesh`:
+
+```gdscript
+# positions, velocities: PackedVector2Array; multimesh: a 2D MultiMesh with instance_count = positions.size()
+positions = PackedMath.vec2_add(positions, PackedMath.vec2_scale(velocities, delta))
+multimesh.buffer = PackedMath.multimesh_buffer_2d(positions)   # optional: angles, scales, colors
+```
+
+`multimesh_buffer_2d` / `multimesh_buffer_3d` make the buffer of `MultiMesh.buffer` (transform, then color if given). Measured per frame (`tools/godot-noa/bench/mass-objects`, container, 4 cores, unoptimised build, nothing drawn): 1000 objects 0.70 ms as nodes with `_process`, 0.12 ms as arrays in a script loop, 0.02 ms with `PackedMath`; 10 000 objects 6.6 / 1.2 / 0.19 ms; 100 000 objects 68 / 12 / 0.9 ms. Building the MultiMesh buffer in a script loop costs 2.7 ms for 10 000 objects, `multimesh_buffer_2d` 0.29 ms. The gain is there from about 1000 objects and grows evenly; there is no threshold below which it does not pay. The price: these objects are not nodes (no physics bodies, no signals, no per-object scenes). That is why it is a package for masses and never replaces nodes. The layout of the buffer was taken from the engine's MultiMesh code and checked with tests; checking it against a real drawn MultiMesh is part of the PC test.
 
 ## Use in the editor
 

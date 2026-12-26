@@ -42,7 +42,19 @@ class PackedMath : public Object {
 
 	static PackedMath *singleton;
 
-	int parallel_threshold = 32768;
+	int parallel_threshold = 0; // 0: by the cost of each operation, -1: never, above 0: this many elements for every operation.
+
+public:
+	// How much work one element is. Decides from which size an operation is split over the threads.
+	enum Cost {
+		COST_CHEAP, // One or two simple operations per element (add, sum): limited by memory, threads help late.
+		COST_MEDIUM, // A square root or a few more operations (length, normalize, distance).
+		COST_HEAVY, // A matrix per element (transform).
+		COST_BUFFER, // Writes 8 to 16 floats per element (MultiMesh buffers).
+	};
+
+private:
+	bool _use_threads(int p_count, Cost p_cost) const;
 
 protected:
 	static void _bind_methods();
@@ -102,6 +114,10 @@ public:
 	PackedFloat32Array vec2_distance(const PackedVector2Array &p_a, const PackedVector2Array &p_b) const;
 	PackedFloat32Array vec2_distance_to(const PackedVector2Array &p_a, const Vector2 &p_point) const;
 	PackedFloat32Array vec2_distance_squared_to(const PackedVector2Array &p_a, const Vector2 &p_point) const;
+
+	// Buffers for MultiMesh.buffer.
+	PackedFloat32Array multimesh_buffer_2d(const PackedVector2Array &p_positions, const PackedFloat32Array &p_angles, const PackedVector2Array &p_scales, const PackedColorArray &p_colors) const;
+	PackedFloat32Array multimesh_buffer_3d(const PackedVector3Array &p_positions, const PackedFloat32Array &p_yaw_angles, const PackedVector3Array &p_scales, const PackedColorArray &p_colors) const;
 
 	PackedMath();
 	~PackedMath();

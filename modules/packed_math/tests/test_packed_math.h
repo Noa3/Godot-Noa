@@ -77,7 +77,7 @@ static void both_ways(Fn p_fn, Variant &r_single, Variant &r_threaded) {
 	r_single = p_fn(pm);
 	pm->set_parallel_threshold(1);
 	r_threaded = p_fn(pm);
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 }
 
 TEST_CASE("[Modules][PackedMath] float arrays match the same loop element by element") {
@@ -101,7 +101,7 @@ TEST_CASE("[Modules][PackedMath] float arrays match the same loop element by ele
 	PackedFloat32Array sq = pm->sqrt(pm->abs(a));
 	PackedFloat32Array adds = pm->add_scalar(a, 1.5f);
 	PackedFloat32Array muls = pm->mul_scalar(a, -2.0f);
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 
 	bool ok = add.size() == n && sub.size() == n && mul.size() == n && div.size() == n;
 	for (int i = 0; i < n && ok; i++) {
@@ -133,7 +133,7 @@ TEST_CASE("[Modules][PackedMath] vector arrays match the engine's own vector fun
 	PackedFloat32Array dist = pm->vec3_distance(a, b);
 	PackedFloat32Array dist_to = pm->vec3_distance_to(a, Vector3(1, 2, 3));
 	PackedFloat32Array dist2_to = pm->vec3_distance_squared_to(a, Vector3(1, 2, 3));
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 	bool ok = true;
 	for (int i = 0; i < n && ok; i++) {
 		ok = add[i] == a[i] + b[i] && scale[i] == a[i] * f[i] && lerp[i] == a[i].lerp(b[i], 0.25f) && cross[i] == a[i].cross(b[i]) &&
@@ -152,7 +152,7 @@ TEST_CASE("[Modules][PackedMath] vector arrays match the engine's own vector fun
 	PackedVector2Array xform2 = pm->vec2_transform(a2, xf2);
 	PackedFloat32Array len2 = pm->vec2_length(a2);
 	PackedFloat32Array dist2 = pm->vec2_distance_to(a2, Vector2(1, 2));
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 	ok = true;
 	for (int i = 0; i < n && ok; i++) {
 		ok = add2[i] == a2[i] + b2[i] && norm2[i] == a2[i].normalized() && xform2[i] == xf2.xform(a2[i]) &&
@@ -217,6 +217,54 @@ TEST_CASE("[Modules][PackedMath] arrays of different size give an error and an e
 	CHECK(pm->clamp(a, 5.0f, 1.0f).is_empty());
 	ERR_PRINT_ON;
 	CHECK(pm->add(PackedFloat32Array(), PackedFloat32Array()).is_empty());
+}
+
+TEST_CASE("[Modules][PackedMath] MultiMesh buffers have the layout of MultiMesh.buffer") {
+	const int n = 40009;
+	PackedVector2Array pos2 = random_vec2(n, 41);
+	PackedFloat32Array angles = random_floats(n, 42);
+	PackedVector2Array scales2 = random_vec2(n, 43);
+	PackedColorArray colors;
+	colors.resize(n);
+	for (int i = 0; i < n; i++) {
+		colors.write[i] = Color(0.1f * (i % 10), 0.2f, 0.3f, 1.0f);
+	}
+	PackedMath *pm = PackedMath::get_singleton();
+	pm->set_parallel_threshold(1);
+	PackedFloat32Array plain = pm->multimesh_buffer_2d(pos2, PackedFloat32Array(), PackedVector2Array(), PackedColorArray());
+	PackedFloat32Array full = pm->multimesh_buffer_2d(pos2, angles, scales2, colors);
+	PackedFloat32Array only_pos3;
+	PackedVector3Array pos3 = random_vec3(n, 44);
+	PackedVector3Array scales3 = random_vec3(n, 45);
+	PackedFloat32Array full3 = pm->multimesh_buffer_3d(pos3, angles, scales3, colors);
+	PackedFloat32Array plain3 = pm->multimesh_buffer_3d(pos3, PackedFloat32Array(), PackedVector3Array(), PackedColorArray());
+	pm->set_parallel_threshold(0);
+
+	REQUIRE(plain.size() == n * 8);
+	REQUIRE(full.size() == n * 12);
+	REQUIRE(full3.size() == n * 16);
+	REQUIRE(plain3.size() == n * 12);
+	bool ok = true;
+	for (int i = 0; i < n && ok; i++) {
+		// Plain: identity rotation and scale, 2D layout is x axis, y axis, 0, origin per row.
+		ok = plain[i * 8 + 0] == 1.0f && plain[i * 8 + 1] == 0.0f && plain[i * 8 + 2] == 0.0f && plain[i * 8 + 3] == pos2[i].x &&
+				plain[i * 8 + 4] == 0.0f && plain[i * 8 + 5] == 1.0f && plain[i * 8 + 7] == pos2[i].y;
+		const Transform2D t(angles[i], scales2[i], 0.0f, pos2[i]);
+		ok = ok && full[i * 12 + 0] == t.columns[0][0] && full[i * 12 + 1] == t.columns[1][0] && full[i * 12 + 3] == t.columns[2][0] &&
+				full[i * 12 + 4] == t.columns[0][1] && full[i * 12 + 5] == t.columns[1][1] && full[i * 12 + 7] == t.columns[2][1] &&
+				full[i * 12 + 8] == colors[i].r && full[i * 12 + 11] == colors[i].a;
+		Basis b(Vector3(0, 1, 0), angles[i]);
+		b.scale_local(scales3[i]);
+		ok = ok && full3[i * 16 + 0] == b.rows[0][0] && full3[i * 16 + 2] == b.rows[0][2] && full3[i * 16 + 3] == pos3[i].x &&
+				full3[i * 16 + 5] == b.rows[1][1] && full3[i * 16 + 7] == pos3[i].y && full3[i * 16 + 8] == b.rows[2][0] &&
+				full3[i * 16 + 11] == pos3[i].z && full3[i * 16 + 12] == colors[i].r;
+		ok = ok && plain3[i * 12 + 0] == 1.0f && plain3[i * 12 + 5] == 1.0f && plain3[i * 12 + 10] == 1.0f && plain3[i * 12 + 3] == pos3[i].x;
+	}
+	CHECK(ok);
+
+	ERR_PRINT_OFF;
+	CHECK(pm->multimesh_buffer_2d(pos2, random_floats(5, 1), PackedVector2Array(), PackedColorArray()).is_empty());
+	ERR_PRINT_ON;
 }
 
 } // namespace TestPackedMath

@@ -2007,6 +2007,15 @@
 				Sets the weight for a given blend shape associated with this instance.
 			</description>
 		</method>
+		<method name="instance_set_cull_hidden">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="hidden" type="bool" />
+			<description>
+				If [code]true[/code], the instance is left out when the camera and the shadows of the lights are culled, like an instance that is not visible. This state is separate from [method instance_set_visible], so something that culls by its own rules (such as [RoomCulling3D]) never changes the visibility that a node or a script has set.
+				The instance is still used for global illumination and path tracing, so lighting does not change when it is hidden.
+			</description>
+		</method>
 		<method name="instance_set_custom_aabb">
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />

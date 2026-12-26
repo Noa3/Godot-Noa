@@ -8,7 +8,7 @@ Godots Multiplayer (`MultiplayerAPI`, `MultiplayerSynchronizer`, `MultiplayerSpa
 | --- | --- | --- |
 | 1 | `NetClock` (gemeinsame Uhr und Ticks), `NetInterpolator` (fremde Objekte glatt zeigen), `NetSnapshotBuffer`, `NetSimulatedPeer` (schlechte Verbindung testen) | dieser PR |
 | 2 | Kompakter Zustand: `NetBitWriter`/`NetBitReader`, `NetStateSchema` (Quantisierung, Delta), `NetReplicator` (nur Nahes, nur Geändertes, Bandbreitenlimit); exakte Weltpositionen (`WorldPosition` aus `large_world`) | Stufe 2 (PR auf Stufe 1 gestapelt) |
-| 3 | Vorhersage mit Korrektur (eigene Figur sofort, Server entscheidet, Abgleich per Wiederholung der Eingaben) | geplant |
+| 3 | `NetPredictor`: Vorhersage mit Korrektur (eigene Figur sofort, Server entscheidet, Abgleich per Wiederholung der Eingaben) | Stufe 3 (PR auf Stufe 2 gestapelt) |
 | 4 | Lag-Ausgleich auf dem Server (Treffer gegen den Zustand, den der Schütze gesehen hat) | geplant |
 | 5 | Rollback (optional, für Kampfspiele) | geplant |
 
@@ -34,6 +34,26 @@ Für viele Objekte, die sich oft ändern (Spieler, Gegner, Geschosse). Der Serve
 4. Optional auf dem Server: `interest_radius` und je Client `set_peer_view_entity(peer, id)` (die eigene Figur) oder `set_peer_view_position`; `bandwidth_limit` in Bytes pro Sekunde und Client.
 
 Wie es funktioniert: Jedes Paket hat eine Nummer; der Client bestätigt Pakete (unzuverlässig, kurz). Der Server sendet je Objekt nur die Felder, die sich gegenüber dem zuletzt bestätigten Stand um mindestens einen Quantisierungsschritt geändert haben. Fehlt dem Client der Bezugsstand (verlorenes Paket, Objekt neu), meldet er das und bekommt den vollen Stand. Ruhende Objekte werden nur noch einmal pro Sekunde wiederholt (bei unbestätigtem Stand viermal pro Sekunde). Beim Verlassen der Reichweite (mit 15 % Spielraum, damit nichts am Rand flackert) bekommt der Client `entity_left`. Defekte oder erfundene Pakete werden verworfen, nichts davon kann den Client zum Absturz bringen. Positionen als `WorldPosition` (`add_world_position`) laufen exakt über den Draht (Zelle als kleine Ganzzahl, Versatz mit z. B. 20 Bit).
+
+## Stufe 3 benutzen: `NetPredictor`
+
+Für die eigene Spielfigur: Sie reagiert sofort auf Eingaben, obwohl der Server erst nach dem Ping antwortet. Der Server entscheidet trotzdem; stimmt die Vermutung des Clients nicht, wird korrigiert.
+
+1. `NetClock` auf Server und Clients anlegen (`lead_ticks = -1` = automatisch).
+2. Dem Skript der Figur zwei Funktionen geben: `_net_gather_input() -> Dictionary` (nur die Eingaben, z. B. `{"move": Vector2, "jump": bool}`) und `_net_simulate(input: Dictionary, delta: float)` (bewegt die Figur nur anhand von Eingabe und eigenem Zustand, ohne Zufall und ohne Uhrzeit; dieselbe Funktion läuft auf Client und Server).
+3. Einen `NetPredictor` als Kind der Figur anlegen, `state_properties` eintragen (z. B. `position`, `velocity`) und optional `visual_path` auf ein Kind, das die Grafik trägt (damit eine Korrektur weich ausgeglichen wird statt zu springen). Besitzer ist die Multiplayer-Autorität der Figur oder `owner_peer`.
+
+Ablauf: Der Client simuliert jeden Tick sofort und läuft dem Server um etwa die halbe Laufzeit voraus (`NetClock.lead_adjust` wird anhand der Rückmeldung des Servers selbst nachgeführt). Er sendet je Paket die letzten 6 Eingaben (unzuverlässig, gegen Verlust). Der Server simuliert die Figur mit den Eingaben des Besitzers (fehlt eine, wiederholt er die letzte), lehnt Eingaben zu weit in der Zukunft ab und schickt den Zustand zurück. Weicht die Vermutung um mehr als `tolerance` ab, setzt der Client den Serverzustand ein und spielt seine Eingaben seit damals erneut ab. Fehler bis `snap_distance` gleitet das Bild in `correction_smoothing` Sekunden zurecht, größere springen. Ohne Netzwerk, als Host oder im Einzelspiel läuft dieselbe Simulation direkt ohne Umweg. Die Eingaben werden vor dem Simulieren auf das Draht-Format gerundet, sonst würde Client und Server auseinanderlaufen.
+
+Gemessen (`tests/netcode/run_predict.sh`, 60 Ticks/s, Figur läuft nach Eingaben; der Server schiebt sie bei 5 s um 3 und bei 8 s um 60 Einheiten):
+
+| Verbindung | Korrekturen | Ergebnis |
+| --- | --- | --- |
+| 0 ms | 3 | Vermutung sonst bis auf 0,005 genau; Korrekturen: Start (einmalig), +3, +60 |
+| 50 ms ±10, 5 % Verlust je Seite (RTT 150 ms) | 4 | dasselbe, 0 falsche Vermutungen im Dauerbetrieb |
+| 100 ms ±30, 10 % Verlust je Seite (RTT 265 ms) | 6 | dasselbe; `lead_adjust` stellt sich auf 4 |
+
+Die "falschen" Ticks im Protokoll liegen alle zwischen einem Eingriff des Servers und dem Eintreffen der Korrektur beim Client (etwa eine Laufzeit), nicht im Dauerbetrieb.
 
 ## Gemessen (zwei Prozesse, ENet auf Loopback, Server sendet 10 Hz, Client 60 Bilder/s)
 
@@ -63,6 +83,7 @@ Abweichung der Uhr des Clients von der Serverzeit: 2 bis 7 ms (bei 200 bis 400 m
     bin/godot.<plattform>.editor... --headless --test --test-case="*NetClock*,*NetSnapshotBuffer*,*NetSimulatedPeer*,*NetInterpolator*"
     tests/netcode/run_test.sh <godot-binary> [latency] [jitter] [loss] [raw|interp] [delay] [seconds]
     tests/netcode/run_repl.sh <godot-binary> [latency] [jitter] [loss] [radius] [limit] [seconds]
+    tests/netcode/run_predict.sh <godot-binary> [latency] [jitter] [loss] [seconds]
 
 ## Modul entfernen
 

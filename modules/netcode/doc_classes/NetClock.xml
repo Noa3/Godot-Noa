@@ -120,6 +120,9 @@
 		<member name="lead_ticks" type="int" setter="set_lead_ticks" getter="get_lead_ticks" default="0">
 			How many ticks a client runs ahead of the server. [code]-1[/code] uses [method get_recommended_lead_ticks]. Only prediction needs this; leave it at [code]0[/code] otherwise.
 		</member>
+		<member name="lead_adjust" type="int" setter="set_lead_adjust" getter="get_lead_adjust" default="0">
+			Ticks added to the lead of a client. A [NetPredictor] changes it by itself when the server reports that inputs arrived late or very early.
+		</member>
 		<member name="sync_interval" type="float" setter="set_sync_interval" getter="get_sync_interval" default="1.0">
 			Seconds between two requests to the server. The first few requests are sent faster.
 		</member>

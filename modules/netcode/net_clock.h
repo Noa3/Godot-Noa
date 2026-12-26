@@ -50,6 +50,7 @@ public:
 private:
 	int tick_rate = 30;
 	int lead_ticks = 0;
+	int lead_adjust = 0;
 	double sync_interval = 1.0;
 	bool auto_sync = true;
 
@@ -91,6 +92,8 @@ public:
 	int get_tick_rate() const { return tick_rate; }
 	void set_lead_ticks(int p_ticks);
 	int get_lead_ticks() const { return lead_ticks; }
+	void set_lead_adjust(int p_ticks);
+	int get_lead_adjust() const { return lead_adjust; }
 	void set_sync_interval(double p_seconds);
 	double get_sync_interval() const { return sync_interval; }
 	void set_auto_sync(bool p_enable);

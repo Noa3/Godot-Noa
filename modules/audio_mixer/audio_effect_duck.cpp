@@ -111,11 +111,11 @@ Ref<AudioEffectInstance> AudioEffectDuck::instantiate() {
 	return instance;
 }
 
+// Like the other effects, plain numbers are set without locking the audio server (a float is read as a whole by
+// the audio thread). The side chain name is a StringName and is guarded. The server may not exist (tests, tools).
 #define DUCK_SETTER(m_name, m_member) \
 	void AudioEffectDuck::set_##m_name(float p_value) { \
-		AudioServer::get_singleton()->lock(); \
 		m_member = p_value; \
-		AudioServer::get_singleton()->unlock(); \
 	} \
 	float AudioEffectDuck::get_##m_name() const { \
 		return m_member; \
@@ -129,9 +129,14 @@ DUCK_SETTER(hold_ms, hold_ms)
 DUCK_SETTER(release_ms, release_ms)
 
 void AudioEffectDuck::set_sidechain(const StringName &p_sidechain) {
-	AudioServer::get_singleton()->lock();
+	AudioServer *server = AudioServer::get_singleton();
+	if (server) {
+		server->lock();
+	}
 	sidechain = p_sidechain;
-	AudioServer::get_singleton()->unlock();
+	if (server) {
+		server->unlock();
+	}
 }
 
 StringName AudioEffectDuck::get_sidechain() const {

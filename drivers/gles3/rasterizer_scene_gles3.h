@@ -229,7 +229,8 @@ private:
 		float light_position[3];
 		float shadow_normal_bias;
 
-		float pad[3];
+		float shadow_bias; // Spot lights: added to the depth of the lookup, like the other renderers.
+		float pad[2];
 		float shadow_atlas_pixel_size;
 	};
 	static_assert(sizeof(ShadowData) % 16 == 0, "ShadowData size must be a multiple of 16 bytes");

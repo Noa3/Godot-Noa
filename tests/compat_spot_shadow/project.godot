@@ -1,0 +1,11 @@
+; GodotN test: a smooth sphere lit by a shadow-casting spot light must not show self-shadow rings in Compatibility
+config_version=5
+
+[application]
+
+config/name="Compat spot shadow test"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=240

@@ -263,7 +263,9 @@ struct PositionalShadowData {
 	highp mat4 shadow_matrix;
 	highp vec3 light_position;
 	highp float shadow_normal_bias;
-	vec3 pad;
+	highp float shadow_bias;
+	float pad0;
+	float pad1;
 	highp float shadow_atlas_pixel_size;
 };
 
@@ -805,6 +807,8 @@ void vertex_shader(vec4 vertex_angle_attrib_input,
 #ifdef ADDITIVE_SPOT
 	// Calculate coord here so we can take advantage of prefetch.
 	shadow_coord = positional_shadows[positional_shadow_index].shadow_matrix * vec4(vertex_interp + normal_offset, 1.0);
+	// Move the lookup towards the light, like Forward+ and Mobile do.
+	shadow_coord.z += positional_shadows[positional_shadow_index].shadow_bias * shadow_coord.w;
 #endif
 
 #ifdef ADDITIVE_OMNI
@@ -1423,7 +1427,9 @@ struct PositionalShadowData {
 	highp mat4 shadow_matrix;
 	highp vec3 light_position;
 	highp float shadow_normal_bias;
-	vec3 pad;
+	highp float shadow_bias;
+	float pad0;
+	float pad1;
 	highp float shadow_atlas_pixel_size;
 };
 

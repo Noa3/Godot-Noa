@@ -512,6 +512,9 @@ public:
 
 		bool dirty = false;
 		bool initial_pipeline_built = false;
+		// Some frame asked for this variant. The bootstrap variant built at start-up (RT_FLAG_NONE) is never traced with,
+		// so it is not rebuilt for custom hit groups until somebody uses it (that saved 5 s of the first start).
+		bool wanted = false;
 	};
 
 	HashMap<uint32_t, PipelineBundle> pipeline_bundles;
@@ -580,6 +583,7 @@ private:
 	bool _ensure_variant_compile_context(uint32_t p_rt_flags);
 
 	bool async_compilation_enabled = true;
+	bool bootstrapping_bundles = false; // True while init builds the bootstrap variant.
 	Mutex spirv_compile_mutex; // Serialize glslang calls (RD::shader_compile_spirv_from_source).
 	CompileLane compile_lane;
 	uint32_t ready_version = 0;

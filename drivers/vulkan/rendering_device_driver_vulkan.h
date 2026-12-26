@@ -797,7 +797,17 @@ private:
 	HashMap<RTHitGroupLibraryKey, RaytracingPipelineID> rt_hit_group_library_cache;
 	Mutex rt_hit_group_library_cache_mutex; // raytracing_pipeline_create() can run off the render thread (async compile lane) concurrently with other callers (e.g. bootstrap builds).
 
+	RTHitGroupLibraryKey _rt_make_hit_group_key(VectorView<PipelineShader> p_shaders, const HitGroup &p_hit_group, uint32_t p_max_trace_recursion_depth) const;
 	RaytracingPipelineID _rt_get_or_build_hit_group_library(VectorView<PipelineShader> p_shaders, const HitGroup &p_hit_group, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader);
+	struct RTLibraryBuildJob {
+		VectorView<PipelineShader> shaders;
+		const HitGroup *hit_groups = nullptr;
+		const uint32_t *hit_group_indices = nullptr; // Which hit group each task builds.
+		RaytracingPipelineID *libraries = nullptr; // Result per hit group.
+		uint32_t max_trace_recursion_depth = 0;
+		ShaderID layout_defining_shader;
+	};
+	void _rt_library_build_task(uint32_t p_task, RTLibraryBuildJob *p_job);
 	RaytracingPipelineID _rt_pipeline_library_create(VectorView<PipelineShader> p_shaders, VectorView<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader);
 	RaytracingPipelineID _rt_pipeline_link(VectorView<PipelineShader> p_shaders, VectorView<uint32_t> p_raygen_shader_indices, VectorView<uint32_t> p_miss_shader_indices, VectorView<HitGroup> p_own_hit_groups, VectorView<RaytracingPipelineID> p_libraries, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader);
 

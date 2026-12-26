@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/error/error_backtrace.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/templates/fixed_vector.h"
 #include "drivers/vulkan/vulkan_hooks.h"
@@ -6923,7 +6924,7 @@ static const uint32_t RT_LIBRARY_MAX_PAYLOAD_SIZE = 36;
 static const uint32_t RT_LIBRARY_MAX_HIT_ATTRIBUTE_SIZE = 24;
 #endif
 
-RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::_rt_get_or_build_hit_group_library(VectorView<PipelineShader> p_shaders, const HitGroup &p_hit_group, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader) {
+RenderingDeviceDriverVulkan::RTHitGroupLibraryKey RenderingDeviceDriverVulkan::_rt_make_hit_group_key(VectorView<PipelineShader> p_shaders, const HitGroup &p_hit_group, uint32_t p_max_trace_recursion_depth) const {
 	auto _sub = [&](uint32_t p_index) -> RTHitGroupLibraryKey::Sub {
 		RTHitGroupLibraryKey::Sub sub;
 		if (p_index == UINT32_MAX) {
@@ -6943,6 +6944,11 @@ RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::_rt_get_or_build_hit_grou
 	key.any_hit = _sub(p_hit_group.any_hit_shader_index);
 	key.intersection = _sub(p_hit_group.intersection_shader_index);
 	key.max_trace_recursion_depth = p_max_trace_recursion_depth;
+	return key;
+}
+
+RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::_rt_get_or_build_hit_group_library(VectorView<PipelineShader> p_shaders, const HitGroup &p_hit_group, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader) {
+	const RTHitGroupLibraryKey key = _rt_make_hit_group_key(p_shaders, p_hit_group, p_max_trace_recursion_depth);
 
 	{
 		MutexLock lock(rt_hit_group_library_cache_mutex);
@@ -6982,6 +6988,11 @@ RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::_rt_get_or_build_hit_grou
 	return lib;
 }
 
+void RenderingDeviceDriverVulkan::_rt_library_build_task(uint32_t p_task, RTLibraryBuildJob *p_job) {
+	const uint32_t index = p_job->hit_group_indices[p_task];
+	p_job->libraries[index] = _rt_get_or_build_hit_group_library(p_job->shaders, p_job->hit_groups[index], p_job->max_trace_recursion_depth, p_job->layout_defining_shader);
+}
+
 RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::raytracing_pipeline_create(VectorView<PipelineShader> p_shaders, VectorView<uint32_t> p_raygen_shader_indices, VectorView<uint32_t> p_miss_shader_indices, VectorView<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader) {
 #if VULKAN_RAYTRACING_ENABLED
 	// Own groups (raygen + miss only): deduped subset of p_shaders, remapped to fresh indices.
@@ -7010,16 +7021,62 @@ RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::raytracing_pipeline_creat
 		own_miss_indices.push_back(_remap(p_miss_shader_indices[i]));
 	}
 
+	// Hit group libraries: identical hit groups (the many empty ones of pending or failed materials) are built once, and
+	// the distinct ones that are not cached yet are built in parallel, because a cold driver compile of each takes seconds.
+	const uint64_t start_msec = OS::get_singleton()->get_ticks_msec();
 	LocalVector<RaytracingPipelineID> libraries;
 	libraries.resize(p_hit_groups.size());
+	LocalVector<uint32_t> first_of_key; // Per hit group: index of the first hit group with the same key.
+	first_of_key.resize(p_hit_groups.size());
+	LocalVector<uint32_t> to_build;
+	{
+		HashMap<RTHitGroupLibraryKey, uint32_t> first_index;
+		for (uint32_t i = 0; i < p_hit_groups.size(); i++) {
+			const RTHitGroupLibraryKey key = _rt_make_hit_group_key(p_shaders, p_hit_groups[i], p_max_trace_recursion_depth);
+			HashMap<RTHitGroupLibraryKey, uint32_t>::Iterator it = first_index.find(key);
+			if (it != first_index.end()) {
+				first_of_key[i] = it->value;
+				continue;
+			}
+			first_index[key] = i;
+			first_of_key[i] = i;
+			MutexLock lock(rt_hit_group_library_cache_mutex);
+			RaytracingPipelineID *cached = rt_hit_group_library_cache.getptr(key);
+			if (cached) {
+				libraries[i] = *cached;
+			} else {
+				to_build.push_back(i);
+			}
+		}
+	}
+	if (!to_build.is_empty()) {
+		RTLibraryBuildJob job;
+		job.shaders = p_shaders;
+		job.hit_groups = p_hit_groups.ptr();
+		job.hit_group_indices = to_build.ptr();
+		job.libraries = libraries.ptr();
+		job.max_trace_recursion_depth = p_max_trace_recursion_depth;
+		job.layout_defining_shader = p_layout_defining_shader;
+		if (to_build.size() == 1) {
+			_rt_library_build_task(0, &job);
+		} else {
+			WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_template_group_task(this, &RenderingDeviceDriverVulkan::_rt_library_build_task, &job, (int)to_build.size(), -1, true, "RT hit group libraries");
+			WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+		}
+	}
 	for (uint32_t i = 0; i < p_hit_groups.size(); i++) {
-		libraries[i] = _rt_get_or_build_hit_group_library(p_shaders, p_hit_groups[i], p_max_trace_recursion_depth, p_layout_defining_shader);
+		if (first_of_key[i] != i) {
+			libraries[i] = libraries[first_of_key[i]];
+		}
 		if (!libraries[i]) {
 			return RaytracingPipelineID();
 		}
 	}
+	const uint64_t libraries_msec = OS::get_singleton()->get_ticks_msec() - start_msec;
 
-	return _rt_pipeline_link(own_shaders, own_raygen_indices, own_miss_indices, VectorView<HitGroup>(), libraries, p_max_trace_recursion_depth, p_layout_defining_shader);
+	RaytracingPipelineID linked = _rt_pipeline_link(own_shaders, own_raygen_indices, own_miss_indices, VectorView<HitGroup>(), libraries, p_max_trace_recursion_depth, p_layout_defining_shader);
+	print_verbose(vformat("RT pipeline: %d hit groups (%d distinct built now) took %d ms, link with raygen and miss took %d ms.", (int)p_hit_groups.size(), (int)to_build.size(), (int64_t)libraries_msec, (int64_t)(OS::get_singleton()->get_ticks_msec() - start_msec - libraries_msec)));
+	return linked;
 #else
 	return RaytracingPipelineID();
 #endif

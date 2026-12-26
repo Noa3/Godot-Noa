@@ -583,7 +583,8 @@ uint32_t SceneShaderRaytracing::_register_slot(uint32_t /*p_shader_id*/, RID p_m
 	for (KeyValue<uint32_t, PipelineBundle> &kv : pipeline_bundles) {
 		PipelineBundle &bundle = kv.value;
 		_bundle_resize_for_slots(bundle);
-		bundle.dirty = true;
+		// Unused variants catch up when they are first asked for (ensure_pipeline_bundle()).
+		bundle.dirty = bundle.wanted;
 	}
 
 	return slot_index;
@@ -1171,6 +1172,12 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 
 	HashMap<uint32_t, PipelineBundle>::Iterator it = pipeline_bundles.find(p_rt_flags);
 	if (it != pipeline_bundles.end() && it->value.initial_pipeline_built) {
+		if (!bootstrapping_bundles && !it->value.wanted) {
+			it->value.wanted = true;
+			if (hit_group_slots.size() > 1) {
+				it->value.dirty = true;
+			}
+		}
 		return it->value;
 	}
 
@@ -1186,7 +1193,8 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 	if (!_build_initial_bundle(p_rt_flags, bundle)) {
 		return EMPTY_BUNDLE;
 	}
-	if (hit_group_slots.size() > 1) {
+	bundle.wanted = !bootstrapping_bundles;
+	if (hit_group_slots.size() > 1 && bundle.wanted) {
 		bundle.dirty = true;
 	}
 	bundle.initial_pipeline_built = true;
@@ -1822,7 +1830,9 @@ void SceneShaderRaytracing::init(const String p_defines) {
 	// Now create a version to access the embedded raytracing shader
 	raygen_shader_version = raygen_shader.version_create();
 	if (raygen_shader_version.is_valid()) {
+		bootstrapping_bundles = true;
 		const PipelineBundle &b = ensure_pipeline_bundle(RT_FLAG_NONE);
+		bootstrapping_bundles = false;
 		if (!b.pipeline.is_valid()) {
 			WARN_PRINT("Failed to create default raytracing pipeline bundle");
 		}

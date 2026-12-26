@@ -27,6 +27,70 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		}), { headers: response.headers });
 	}
 
+	// Godot-Noa: the editor can store the wasm and pck files gzip-compressed under their normal names
+	// (export option "Godot Noa > Compress Download"). Files are recognized by the gzip magic bytes
+	// (0x1f 0x8b), which neither a wasm module nor a pck starts with, so no extra configuration is needed
+	// and plain files, or files a server already decompressed, keep working. Download progress counts the
+	// bytes that really travel over the network.
+	function decompressIfGzip(response) {
+		if (!response.body) {
+			return Promise.resolve(response);
+		}
+		const reader = response.body.getReader();
+		const head = [];
+		let headLength = 0;
+		let finished = false;
+		function readHead() {
+			if (headLength >= 2 || finished) {
+				return Promise.resolve();
+			}
+			return reader.read().then(function (result) {
+				if (result.value) {
+					head.push(result.value);
+					headLength += result.value.length;
+				}
+				finished = result.done;
+				return readHead();
+			});
+		}
+		return readHead().then(function () {
+			const first = head.length ? head[0] : new Uint8Array(0);
+			const isGzip = headLength >= 2 && first[0] === 0x1f && first[1] === 0x8b;
+			const source = new ReadableStream({
+				start: function (controller) {
+					head.forEach(function (chunk) {
+						controller.enqueue(chunk);
+					});
+					if (finished) {
+						controller.close();
+					}
+				},
+				pull: function (controller) {
+					return reader.read().then(function (result) {
+						if (result.done) {
+							controller.close();
+						} else {
+							controller.enqueue(result.value);
+						}
+					});
+				},
+				cancel: function (reason) {
+					return reader.cancel(reason);
+				},
+			});
+			const headers = new Headers(response.headers);
+			if (!isGzip) {
+				return new Response(source, { headers: headers });
+			}
+			if (typeof DecompressionStream === 'undefined') {
+				return Promise.reject(new Error('This file is gzip-compressed, but this browser has no DecompressionStream. Export again without "Compress Download", or use a current browser.'));
+			}
+			headers.delete('content-length');
+			headers.delete('content-encoding');
+			return new Response(source.pipeThrough(new DecompressionStream('gzip')), { headers: headers });
+		});
+	}
+
 	function loadFetch(file, tracker, fileSize, raw) {
 		tracker[file] = {
 			total: fileSize || 0,
@@ -37,7 +101,8 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			if (!response.ok) {
 				return Promise.reject(new Error(`Failed loading file '${file}'`));
 			}
-			const tr = getTrackedResponse(response, tracker[file]);
+			return decompressIfGzip(getTrackedResponse(response, tracker[file]));
+		}).then(function (tr) {
 			if (raw) {
 				return Promise.resolve(tr);
 			}

@@ -18,6 +18,11 @@
 		<member name="custom_template/release" type="String" setter="" getter="">
 			File path to the custom export template used for release builds. If left empty, the default template is used.
 		</member>
+		<member name="godot_noa/compress_download" type="bool" setter="" getter="">
+			[i]Godot-Noa only.[/i] If [code]true[/code], the exported [code].wasm[/code] and [code].pck[/code] files are stored gzip-compressed under their normal file names, and the page's loader unpacks them in the browser. This makes the download much smaller (usually the [code].wasm[/code] shrinks to about a quarter) even on web servers that do not compress files themselves. The original project files are not changed.
+			The built-in loader and the default HTML shell support this. A custom HTML shell that loads the engine through the exported [code].js[/code] file works too. Browsers without [code]DecompressionStream[/code] (older than 2023) cannot load such a build.
+			Compressing a file that a web server already compresses on the fly is harmless.
+		</member>
 		<member name="html/canvas_resize_policy" type="int" setter="" getter="">
 			Determines how the canvas should be resized by Godot.
 			- [b]None:[/b] The canvas is not automatically resized.

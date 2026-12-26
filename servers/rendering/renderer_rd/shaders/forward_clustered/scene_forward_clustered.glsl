@@ -1143,6 +1143,64 @@ uint cluster_get_range_clip_mask(uint i, uint z_min, uint z_max) {
 	return bitfieldInsert(uint(0), uint(0xFFFFFFFF), local_min, mask_width);
 }
 
+
+#if defined(LIGHT_BUDGET_ENABLED) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED) && !defined(USE_VERTEX_LIGHTING)
+
+// Light Budget: instead of shading every light in the cluster, a pixel shades at most
+// LIGHT_BUDGET_HEAD lights exactly (the ones that matter most for this pixel) plus a few stochastic samples of
+// the rest. The cost per pixel is fixed, however many lights overlap. See docs/godot-noa/LIGHT_BUDGET.md.
+#define LIGHT_BUDGET_HEAD 8
+#define LIGHT_BUDGET_EMPTY 0xFFFFFFFFu
+
+// How much the angle between surface and light changes the weight. Lights behind the surface keep a small weight.
+// Materials with backlight or transmittance light up from behind, so they ignore the angle.
+#if defined(LIGHT_BACKLIGHT_USED) || defined(LIGHT_TRANSMITTANCE_USED)
+#define LIGHT_BUDGET_ANGLE(m_ndotl) 1.0
+#else
+#define LIGHT_BUDGET_ANGLE(m_ndotl) (0.05 + 0.95 * (m_ndotl))
+#endif
+
+float light_budget_luma(vec3 p_color) {
+	return dot(abs(p_color), vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Cheap guess of how much light i reaches this pixel (no shadow, no BRDF). 0 means "contributes nothing".
+// It only decides how likely a light is picked, the picked light is shaded with the real light code and
+// weighted by the inverse of this guess, so the result stays correct however rough the guess is. A guess that follows
+// the real falloff closely keeps the noise low. It avoids pow() and sqrt() because it runs for every light in the cluster, twice.
+float light_budget_weight_omni(uint p_idx, vec3 p_vertex, vec3 p_normal) {
+	vec3 rel = omni_lights.data[p_idx].position - p_vertex;
+	float dist_sq = dot(rel, rel);
+	float range_sq = dist_sq * omni_lights.data[p_idx].inv_radius * omni_lights.data[p_idx].inv_radius;
+	if (range_sq >= 1.0) {
+		return 0.0;
+	}
+	float window = 1.0 - range_sq * range_sq;
+	float ndotl = max(dot(p_normal, rel) * inversesqrt(max(dist_sq, 1e-8)), 0.0);
+	return light_budget_luma(omni_lights.data[p_idx].color) * window * window / (dist_sq + 0.01) * LIGHT_BUDGET_ANGLE(ndotl);
+}
+
+float light_budget_weight_spot(uint p_idx, vec3 p_vertex, vec3 p_normal) {
+	vec3 rel = spot_lights.data[p_idx].position - p_vertex;
+	float dist_sq = dot(rel, rel);
+	float range_sq = dist_sq * spot_lights.data[p_idx].inv_radius * spot_lights.data[p_idx].inv_radius;
+	if (range_sq >= 1.0) {
+		return 0.0;
+	}
+	float inv_dist = inversesqrt(max(dist_sq, 1e-8));
+	float cone_angle = spot_lights.data[p_idx].cone_angle;
+	float scos = dot(-rel * inv_dist, spot_lights.data[p_idx].direction);
+	if (scos <= cone_angle) {
+		return 0.0;
+	}
+	float cone = (scos - cone_angle) / (1.0 - cone_angle);
+	float window = 1.0 - range_sq * range_sq;
+	float ndotl = max(dot(p_normal, rel) * inv_dist, 0.0);
+	return light_budget_luma(spot_lights.data[p_idx].color) * window * window * cone / (dist_sq + 0.01) * LIGHT_BUDGET_ANGLE(ndotl);
+}
+
+#endif // LIGHT_BUDGET_ENABLED
+
 #endif //!MODE_RENDER DEPTH
 
 #if defined(MODE_RENDER_NORMAL_ROUGHNESS) || defined(MODE_RENDER_MATERIAL)
@@ -2802,6 +2860,230 @@ void fragment_shader(in SceneData scene_data) {
 	}
 
 #ifndef USE_VERTEX_LIGHTING
+#ifdef LIGHT_BUDGET_ENABLED
+	uint light_budget_samples = sc_light_budget_samples();
+#else
+	const uint light_budget_samples = 0u;
+#endif
+
+#ifdef LIGHT_BUDGET_ENABLED
+	if (light_budget_samples != 0u) {
+		// Light Budget: pass 1 finds the lights that matter most for this pixel and the total weight of all
+		// lights. Pass 2 shades those exactly and takes a few stratified samples of the rest.
+		uint budget_layer_mask = instances.data[instance_index].layer_mask;
+		bool budget_use_lightmap = bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP);
+
+		uint head_id[LIGHT_BUDGET_HEAD];
+		float head_weight[LIGHT_BUDGET_HEAD];
+		for (uint k = 0u; k < LIGHT_BUDGET_HEAD; k++) {
+			head_id[k] = LIGHT_BUDGET_EMPTY;
+			head_weight[k] = 0.0;
+		}
+		float total_weight = 0.0;
+
+		for (uint light_type = 0u; light_type < 2u; light_type++) { // 0 = omni, 1 = spot
+			uint cluster_type_offset = cluster_offset + (light_type == 0u ? 0u : implementation_data.cluster_type_size);
+
+			uint item_min;
+			uint item_max;
+			uint item_from;
+			uint item_to;
+
+			cluster_get_item_range(cluster_type_offset + implementation_data.max_cluster_element_count_div_32 + cluster_z, item_min, item_max, item_from, item_to);
+
+			item_from = subgroupBroadcastFirst(subgroupMin(item_from));
+			item_to = subgroupBroadcastFirst(subgroupMax(item_to));
+
+			for (uint i = item_from; i < item_to; i++) {
+				uint mask = cluster_buffer.data[cluster_type_offset + i];
+				mask &= cluster_get_range_clip_mask(i, item_min, item_max);
+
+				uint merged_mask = subgroupBroadcastFirst(subgroupOr(mask));
+				while (merged_mask != 0) {
+					uint bit = findMSB(merged_mask);
+					merged_mask &= ~(1u << bit);
+
+					if (((1u << bit) & mask) == 0) { //do not process if not originally here
+						continue;
+					}
+
+					uint light_index = 32 * i + bit;
+					float weight;
+					if (light_type == 0u) {
+						if (!bool(omni_lights.data[light_index].mask & budget_layer_mask) || (omni_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && budget_use_lightmap)) {
+							continue;
+						}
+						weight = light_budget_weight_omni(light_index, vertex, vec3(normal));
+					} else {
+						if (!bool(spot_lights.data[light_index].mask & budget_layer_mask) || (spot_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && budget_use_lightmap)) {
+							continue;
+						}
+						weight = light_budget_weight_spot(light_index, vertex, vec3(normal));
+					}
+
+					if (!(weight > 0.0)) {
+						continue;
+					}
+
+					total_weight += weight;
+
+					// Keep the heaviest lights in the head, replacing the lightest one.
+					float lightest = head_weight[0];
+					uint lightest_slot = 0u;
+					for (uint k = 1u; k < LIGHT_BUDGET_HEAD; k++) {
+						if (head_weight[k] < lightest) {
+							lightest = head_weight[k];
+							lightest_slot = k;
+						}
+					}
+					if (weight > lightest) {
+						head_weight[lightest_slot] = weight;
+						head_id[lightest_slot] = (light_type << 31) | light_index;
+					}
+				}
+			}
+		}
+
+		float head_total = 0.0;
+		for (uint k = 0u; k < LIGHT_BUDGET_HEAD; k++) {
+			head_total += head_weight[k];
+		}
+		// Everything that is not in the head is sampled. Sample points are spread evenly over the weights
+		// of the rest (one random offset per pixel), so a light heavier than 1/samples of the rest is always hit.
+		float tail_weight = max(total_weight - head_total, 0.0);
+		bool has_tail = tail_weight > total_weight * 1e-4 && tail_weight > 1e-6;
+		float sample_step = tail_weight / float(light_budget_samples);
+		float sample_offset = quick_hash(gl_FragCoord.xy + vec2(scene_data.taa_frame_count * 5.588238));
+		float tail_cursor = 0.0;
+
+		for (uint light_type = 0u; light_type < 2u; light_type++) {
+			uint cluster_type_offset = cluster_offset + (light_type == 0u ? 0u : implementation_data.cluster_type_size);
+
+			uint item_min;
+			uint item_max;
+			uint item_from;
+			uint item_to;
+
+			cluster_get_item_range(cluster_type_offset + implementation_data.max_cluster_element_count_div_32 + cluster_z, item_min, item_max, item_from, item_to);
+
+			item_from = subgroupBroadcastFirst(subgroupMin(item_from));
+			item_to = subgroupBroadcastFirst(subgroupMax(item_to));
+
+			for (uint i = item_from; i < item_to; i++) {
+				uint mask = cluster_buffer.data[cluster_type_offset + i];
+				mask &= cluster_get_range_clip_mask(i, item_min, item_max);
+
+				uint merged_mask = subgroupBroadcastFirst(subgroupOr(mask));
+				while (merged_mask != 0) {
+					uint bit = findMSB(merged_mask);
+					merged_mask &= ~(1u << bit);
+
+					if (((1u << bit) & mask) == 0) { //do not process if not originally here
+						continue;
+					}
+
+					uint light_index = 32 * i + bit;
+					uint light_code = (light_type << 31) | light_index;
+
+					bool in_head = false;
+					for (uint k = 0u; k < LIGHT_BUDGET_HEAD; k++) {
+						in_head = in_head || (head_id[k] == light_code);
+					}
+
+					float light_scale = 1.0;
+					if (!in_head) {
+						if (!has_tail) {
+							continue;
+						}
+						float weight;
+						if (light_type == 0u) {
+							if (!bool(omni_lights.data[light_index].mask & budget_layer_mask) || (omni_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && budget_use_lightmap)) {
+								continue;
+							}
+							weight = light_budget_weight_omni(light_index, vertex, vec3(normal));
+						} else {
+							if (!bool(spot_lights.data[light_index].mask & budget_layer_mask) || (spot_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && budget_use_lightmap)) {
+								continue;
+							}
+							weight = light_budget_weight_spot(light_index, vertex, vec3(normal));
+						}
+						if (!(weight > 0.0)) {
+							continue;
+						}
+						// How many of the evenly spread sample points fall into this light's slice of the weights.
+						float cursor_end = tail_cursor + weight;
+						float hits = ceil(cursor_end / sample_step - sample_offset) - ceil(tail_cursor / sample_step - sample_offset);
+						tail_cursor = cursor_end;
+						if (hits < 0.5) {
+							continue;
+						}
+						// Every hit stands for sample_step worth of weight, so the light counts hits * sample_step / weight times.
+						light_scale = hits * sample_step / weight;
+					} else {
+						if (light_type == 0u) {
+							if (!bool(omni_lights.data[light_index].mask & budget_layer_mask) || (omni_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && budget_use_lightmap)) {
+								continue;
+							}
+						} else {
+							if (!bool(spot_lights.data[light_index].mask & budget_layer_mask) || (spot_lights.data[light_index].bake_mode == LIGHT_BAKE_STATIC && budget_use_lightmap)) {
+								continue;
+							}
+						}
+					}
+
+					hvec3 budget_diffuse = hvec3(0.0);
+					hvec3 budget_specular = hvec3(0.0);
+					if (light_type == 0u) {
+						light_process_omni(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation,
+#ifdef LIGHT_BACKLIGHT_USED
+						backlight,
+#endif
+#ifdef LIGHT_TRANSMITTANCE_USED
+						transmittance_color,
+						transmittance_depth,
+						transmittance_boost,
+#endif
+#ifdef LIGHT_RIM_USED
+						rim,
+						rim_tint,
+#endif
+#ifdef LIGHT_CLEARCOAT_USED
+						clearcoat, clearcoat_roughness, geo_normal,
+#endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_ANISOTROPY_USED
+						binormal, tangent, anisotropy,
+#endif
+						budget_diffuse, budget_specular);
+					} else {
+						light_process_spot(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation,
+#ifdef LIGHT_BACKLIGHT_USED
+						backlight,
+#endif
+#ifdef LIGHT_TRANSMITTANCE_USED
+						transmittance_color,
+						transmittance_depth,
+						transmittance_boost,
+#endif
+#ifdef LIGHT_RIM_USED
+						rim,
+						rim_tint,
+#endif
+#ifdef LIGHT_CLEARCOAT_USED
+						clearcoat, clearcoat_roughness, geo_normal,
+#endif // LIGHT_CLEARCOAT_USED
+#ifdef LIGHT_ANISOTROPY_USED
+						binormal, tangent, anisotropy,
+#endif
+						budget_diffuse, budget_specular);
+					}
+					diffuse_light += budget_diffuse * half(light_scale);
+					direct_specular_light += budget_specular * half(light_scale);
+				}
+			}
+		}
+	} else
+#endif // LIGHT_BUDGET_ENABLED
+	{
 	{ //omni lights
 
 		uint cluster_omni_offset = cluster_offset;
@@ -2923,6 +3205,8 @@ void fragment_shader(in SceneData scene_data) {
 			}
 		}
 	}
+
+	} // !light budget
 
 	if (sc_cluster_has_area_light()) { // area lights
 

@@ -1,8 +1,8 @@
 # Very many lights with shadows (Light Budget)
 
-Goal: scenes with hundreds of lights that cast shadows should stay cheap, and the lights that matter must win when the
-engine has to choose. Unreal calls its version of this "MegaLights". This is our own, smaller design, built in steps.
-This page covers the measurement project and step 1. Step 2 (Light Budget, a bounded cost per pixel) follows in its own PR.
+Goal: scenes with hundreds of lights that cast shadows should cost a fixed, small amount per pixel,
+and the lights that matter must win when the engine has to choose. Unreal calls its version of this
+"MegaLights". This is our own, smaller design. It is built in steps, and each step can be switched off.
 
 ## What Forward+ did before
 
@@ -34,6 +34,51 @@ to the same scene with no limit, in 8 bit:
 | cluster limit 32 for 100 lights | 15.07 | 2.88 |
 | shadow atlas with room for 44 of 100 omni lights | 0.55 | 0.19 |
 
+## Step 2: Light Budget (opt-in)
+
+Project settings (Forward+ only):
+
+* `rendering/lights_and_shadows/light_budget/enabled` (default **false**). Can be changed at run time with
+  `ProjectSettings.set_setting`, so a game can offer it as a quality option.
+* `rendering/lights_and_shadows/light_budget/samples` (1 to 7, default 4).
+* Build option `scons light_budget=no` leaves the shader code out of the binary (default yes).
+
+How it works, per pixel, in the normal forward shader (`scene_forward_clustered.glsl`):
+
+1. Pass 1 walks the cluster's omni and spot lights and gives each a cheap weight: colour brightness times falloff
+   (window and 1/d²) times spot cone times a small angle term. It keeps the 8 heaviest lights and the sum of all weights.
+2. Pass 2 shades those 8 exactly. The remaining lights are sampled: `samples` points are spread evenly over their weights
+   (one random offset per pixel). A light hit by a point is shaded once with the real light code (materials, projectors,
+   soft shadows, transparency all work) and counted `hits * step / weight` times. This is an unbiased estimate: the
+   average brightness is the same as without the budget, only noisy.
+
+Because the real light function is used, nothing about materials changes and transparent objects work too. The weight is
+only a guess used to pick lights, so it does not have to be exact: a better guess means less noise.
+
+Materials with backlight or transmittance ignore the angle term (they light up from behind).
+
+Measured on `tests/many_lights` (500 omni lights, range 10 m, about 43 overlap a pixel, no shadows, 4 samples), compared with
+the exact result:
+
+| | RMS error (8 bit) | brightness bias |
+|---|---|---|
+| 1 sample | 12.5 | -0.7 |
+| 4 samples | 5.9 | -0.15 |
+| 7 samples | 3.8 | -0.06 |
+| 4 samples with TAA | 1.7 | |
+
+### Known limits
+
+* Noise. Use TAA or an upscaler (FSR, DLSS) with it. Without them the pattern is static grain.
+* Only omni and spot lights. Directional and area lights are shaded as before, and the 8 exact lights are always the heaviest ones.
+* Mobile and Compatibility renderers ignore the setting. Vertex lighting ignores it.
+* The weight pass runs over every light in the cell (twice), so cost is not completely flat: it is about two cheap
+  distance tests per light instead of a full shading. On the software rasteriser the frame took 296 ms against
+  473 ms with 500 lights of 25 m range (about 270 overlap a pixel). Real GPU times are not measured yet, see below.
+* The shadow cost is a different problem: the shadow atlas decides how many lights have a shadow at all, see
+  "Shadow atlas settings". The budget does not make shadow maps cheaper to render.
+* A pipeline with the setting on is compiled when a material first draws with it. Switching at run time can cause a one-time hitch.
+
 ## Shadow atlas settings
 
 Each omni light needs 2 slots, each spot light 1. Slots per quadrant: 1, 4, 16, 64, 256 or 1024
@@ -46,14 +91,17 @@ Lights are given slots by importance (step 1), so the nearest and brightest ones
 `tests/many_lights`:
 
 ```
-godot --path tests/many_lights -- --lights=500 --range=10 --kind=omni --shadows=1 \
+godot --path tests/many_lights -- --lights=500 --range=10 --kind=omni --shadows=1 --budget=1 --samples=4 \
     --quads=256,256,256,256 --taa=1 --warmup=30 --frames=60 --out=result.json --shot=shot.png
 ```
 
 Prints and saves average and 95th percentile CPU frame time, GPU render time, and draw calls. Options are listed in
-`main.gd` (the `--budget` and `--samples` options need the Light Budget, which is not part of this step). `--seq=PREFIX` saves every measured frame, to check popping and noise.
+`main.gd`. `--seq=PREFIX` saves every measured frame, to check popping and noise.
 
 ## Not done yet
 
-* Real GPU timings (10, 100, 500, 1000 lights, with and without shadows) on the PC.
-* Light Budget (step 2), screen-space or ray-traced shadows for lights without a shadow map, a denoiser.
+* Real GPU timings (10, 100, 500, 1000 lights; exact and budget; with and without shadows) on the PC.
+* Screen-space or ray-traced shadows for the lights that get no shadow map (needs the depth buffer pass or the ray query path
+  of the ray tracing thread).
+* A denoiser over space and time (today only TAA smooths the noise).
+* Area lights and the mobile renderer.

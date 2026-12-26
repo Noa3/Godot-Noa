@@ -2566,6 +2566,13 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	if (current_cluster_builder) {
 		base_specialization.cluster_has_area_light = current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_AREA_LIGHT) != 0;
+#ifdef LIGHT_BUDGET_ENABLED
+		// Light Budget: bounded light cost per pixel, see docs/godot-noa/LIGHT_BUDGET.md. Read every frame so that
+		// a game can switch it at run time (ProjectSettings.set_setting).
+		if (GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/light_budget/enabled")) {
+			base_specialization.light_budget_samples = CLAMP(GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/light_budget/samples"), 1, 7);
+		}
+#endif
 	}
 
 	RENDER_TIMESTAMP("Render Opaque Pass");
@@ -5500,6 +5507,10 @@ RenderForwardClustered::RenderForwardClustered() {
 		if (force_vertex_shading) {
 			defines += "\n#define USE_VERTEX_LIGHTING\n";
 		}
+
+#ifdef LIGHT_BUDGET_ENABLED
+		defines += "\n#define LIGHT_BUDGET_ENABLED\n";
+#endif
 
 		bool multi_bounce_occlusion = GLOBAL_GET("rendering/lights_and_shadows/multi_bounce_occlusion/enabled");
 		if (multi_bounce_occlusion) {

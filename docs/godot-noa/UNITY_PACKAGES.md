@@ -56,7 +56,7 @@ Legende: ✅ vorhanden (eingebaut, Modul oder Katalog-Paket), 🟡 teilweise ode
 | AI Navigation | Navigation + `NavigationMover3D` | ✅ |
 | Animation Rigging | `ik_posing`, Skeleton-IK | 🟡 |
 | Character Controller | CharacterBody2D/3D (eingebaut) | ✅ |
-| Behavior (Verhaltensbäume) | `goap`, `graph_script`; kein Verhaltensbaum-Editor | 🟡 |
+| Behavior (Verhaltensbäume) | `goap`, `graph_script`; kein Verhaltensbaum-Editor | 🚫 vorerst nicht (Entscheidung von Noa) |
 | ML Agents, Sentis (Inference) | – | 🚫 eingebaut; später als GDExtension-Paket möglich |
 | Visual Scripting | `graph_script` / VISUAL_SCRIPT.md | ✅ |
 | Entities, Collections, Burst, Mathematics, Unity Physics, Entities Graphics | `packed_math`, `@native`-Funktionen, Jolt; **kein ECS-Umbau** (Entscheidung von Noa: Systeme der Nutzer werden nicht umgewandelt) | 🚫 / 🟡 |
@@ -112,5 +112,5 @@ Legende: ✅ vorhanden (eingebaut, Modul oder Katalog-Paket), 🟡 teilweise ode
 3. 🚫/❌: klar auflisten ("nicht übernommen: Unity Analytics, weil es Unitys Dienst ist"), ohne den Import zu stoppen.
 4. Unbekannte Pakete (Drittanbieter): nur nennen.
 
-Die Zuordnung steht als Daten in `misc/noa/unity_package_map.json` (id → Gegenstück, Stand, Hinweis), damit der Import sie ohne Code
+Die Zuordnung steht als Daten in `misc/noa/unity_package_map.json` (id → Gegenstück, Stand, Hinweis, bei Katalog-Paketen `catalog_id` = Id des Eintrags im Erweiterungskatalog), damit der Import sie ohne Code
 liest und Lücken, die geschlossen werden, nur dort geändert werden müssen.

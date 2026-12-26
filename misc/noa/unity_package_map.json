@@ -1,5 +1,5 @@
 {
-	"_comment": "Unity package id -> counterpart in Godot-Noa. status: ok, partial, missing, no. See docs/godot-noa/UNITY_PACKAGES.md. No Unity package code is used.",
+	"_comment": "Unity package id -> counterpart in Godot-Noa. status: ok, partial, missing, no. See docs/godot-noa/UNITY_PACKAGES.md. No Unity package code is used. catalog_id is the id of the entry in the extension catalog (misc/noa/extensions/catalog); the entry may not exist in every build, then the package can only be named.",
 	"packages": {
 		"com.unity.2d.animation": {
 			"status": "partial",
@@ -102,9 +102,9 @@
 			"note": ""
 		},
 		"com.unity.behavior": {
-			"status": "partial",
-			"counterpart": "module goap / graph_script",
-			"note": "No behavior tree editor"
+			"status": "no",
+			"counterpart": "",
+			"note": "Not for now (decision of the developer); goap and graph_script exist"
 		},
 		"com.unity.burst": {
 			"status": "partial",
@@ -124,7 +124,8 @@
 		"com.unity.collab-proxy": {
 			"status": "ok",
 			"counterpart": "package git_support",
-			"note": ""
+			"note": "",
+			"catalog_id": "git_support"
 		},
 		"com.unity.collections": {
 			"status": "no",
@@ -219,7 +220,8 @@
 		"com.unity.microsoft.gdk": {
 			"status": "partial",
 			"counterpart": "package xbox",
-			"note": ""
+			"note": "",
+			"catalog_id": "xbox-godot-sample"
 		},
 		"com.unity.microsoft.gdk.intelligent-delivery": {
 			"status": "partial",
@@ -299,7 +301,8 @@
 		"com.unity.probuilder": {
 			"status": "ok",
 			"counterpart": "package level_kit",
-			"note": ""
+			"note": "",
+			"catalog_id": "level_kit"
 		},
 		"com.unity.profiling.core": {
 			"status": "missing",
@@ -474,12 +477,14 @@
 		"com.unity.splines": {
 			"status": "ok",
 			"counterpart": "package spline_kit",
-			"note": ""
+			"note": "",
+			"catalog_id": "spline_kit"
 		},
 		"com.unity.steamworks-api": {
 			"status": "ok",
 			"counterpart": "package steam",
-			"note": ""
+			"note": "",
+			"catalog_id": "godotsteam"
 		},
 		"com.unity.sysroot.base": {
 			"status": "no",

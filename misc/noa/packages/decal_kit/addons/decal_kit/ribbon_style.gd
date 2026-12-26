@@ -32,6 +32,16 @@ extends Resource
 ## Opacity of the mark at full strength.
 @export_range(0.0, 1.0, 0.01) var strength := 0.85
 
+## How deep the track is pressed into soft ground: the two walls of the groove catch the light on one side and
+## fall into shadow on the other, and the floor is a little darker.
+@export_range(0.0, 1.0, 0.01) var depth := 0.0
+## Wet shine in the track (0 = matt, 1 = glossy, in streaks). Mud after rain.
+@export_range(0.0, 1.0, 0.01) var gloss := 0.0
+## How uneven the two borders are (0 = straight).
+@export_range(0.0, 1.0, 0.01) var edge_irregularity := 0.3
+## Rolling leaves only a soft smooth mark; the tread shows only while the wheel slips (rubber on asphalt).
+@export var tread_when_slipping := false
+
 @export_group("Life")
 ## Seconds until the mark has gone (0 = stays until the budget needs it).
 @export_range(0.0, 3600.0, 0.5, "or_greater", "suffix:s") var lifetime := 90.0
@@ -42,9 +52,12 @@ extends Resource
 
 @export_group("Mesh")
 ## Distance between two samples while driving.
-@export_range(0.05, 2.0, 0.01, "suffix:m") var sample_spacing := 0.25
+@export_range(0.05, 2.0, 0.01, "suffix:m") var sample_spacing := 0.5
 ## Points across the ribbon minus one. More follow bumpy ground better (each costs a ray per row).
 @export_range(1, 6, 1) var cross_segments := 2
+## A ray for each vertex across the ribbon (follows ground that slopes sideways) instead of one per row (the sides lie in the
+## plane of the ground at the middle). Costs two to three times more rays: only for wide ribbons.
+@export var ground_per_vertex := false
 ## The ribbon floats this far above the ground, plus a little more the farther it is from the camera. Hides z-fighting.
 @export_range(0.0, 0.2, 0.001, "suffix:m") var lift := 0.012
 ## Most sections of a ribbon; the oldest are removed first.

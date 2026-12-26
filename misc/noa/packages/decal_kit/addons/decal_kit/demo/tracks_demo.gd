@@ -2,10 +2,12 @@ extends Node3D
 ## Demo of the tyre tracks: a car drives an S-curve over bumpy ground and brakes in the second half.
 ## --tracks=ribbon (default) leaves one ribbon per wheel, --tracks=decals leaves the single decal pieces of
 ## DecalTrail3D (the old way, for comparison).
-## Command line (after --): --shot=out.png --tracks=ribbon|decals --ground=rubber|dirt --wet=0.8 --snow=1
-## --view=top|low|close --nosky. Without --shot the car keeps driving in circles of the curve.
+## Command line (after --): --shot=out.png --tracks=ribbon|decals --ground=rubber|dirt|snow --wet=0.8 --snow=1
+## --view=top|low|close|detail|skid|player_a|player_b (the last two from about 3 m, as a player sees it) --nosky. Without --shot the car keeps driving in circles of the curve.
 
+const GroundTextures := preload("res://addons/decal_kit/demo/ground_textures.gd")
 const SPEED := 5.0
+const WHEELBASE := 2.4
 const DURATION := 6.0
 
 var manager: DecalManager
@@ -44,6 +46,8 @@ func _ready() -> void:
 			force_slip = float(arg.get_slice("=", 1))
 		elif arg == "--nosky":
 			no_sky = true
+	if ground_surface == &"snow":
+		snow = 1.0
 	manager = DecalManager.new()
 	manager.library = DecalExamples.library()
 	manager.follow_surface_weather = false
@@ -93,7 +97,7 @@ func _build_world() -> void:
 			var x := (float(ix) / cells - 0.5) * extent
 			var z := (float(iz) / cells - 0.5) * extent
 			vertices.append(Vector3(x, _height(x, z), z))
-			uvs.append(Vector2(x, z) * 0.25)
+			uvs.append(Vector2(x, z) / GroundTextures.TILE_METERS)
 	for iz in range(cells):
 		for ix in range(cells):
 			var a := iz * (cells + 1) + ix
@@ -112,17 +116,14 @@ func _build_world() -> void:
 	smooth.create_from_arrays(arrays)
 	smooth.generate_normals()
 	var normal_mesh := smooth.commit()
-	var noise := FastNoiseLite.new()
-	noise.frequency = 0.05
-	noise.fractal_octaves = 4
-	var noise_image := noise.get_image(256, 256)
-	var material := StandardMaterial3D.new()
-	material.albedo_texture = ImageTexture.create_from_image(noise_image)
-	var tint := Color(0.78, 0.62, 0.44) if ground_surface == &"dirt" else Color(0.62, 0.62, 0.6)
-	material.albedo_color = tint * 1.35
-	material.roughness = 0.95
+	var kind := &"asphalt"
+	if ground_surface == &"dirt":
+		kind = &"mud"
+	elif ground_surface == &"snow":
+		kind = &"snow"
+	var material := GroundTextures.material(kind)
 	var body := StaticBody3D.new()
-	body.set_meta("decal_surface", ground_surface)
+	body.set_meta("decal_surface", &"dirt" if ground_surface == &"dirt" else &"")
 	var instance := MeshInstance3D.new()
 	instance.mesh = normal_mesh
 	instance.material_override = material
@@ -141,6 +142,11 @@ func _build_world() -> void:
 			camera.fov = 60.0
 		"close":
 			camera.look_at_from_position(Vector3(2.6, 1.4, -2.0), Vector3(0.0, 0.0, -9.0), Vector3.UP)
+			camera.fov = 60.0
+		"player_a", "player_b":
+			var at := _path(2.3 if view == "player_a" else 4.2)
+			at.y = _height(at.x, at.z)
+			camera.look_at_from_position(at + Vector3(1.7, 1.5, 2.2), at + Vector3(-0.3, 0.0, -0.8), Vector3.UP)
 			camera.fov = 60.0
 		"detail", "skid":
 			var at := _path(1.4 if view == "detail" else 3.9)
@@ -168,9 +174,9 @@ func _build_car() -> void:
 	var box := BoxMesh.new()
 	box.size = Vector3(1.5, 0.5, 3.2)
 	body.mesh = box
-	body.position.y = 0.55
+	body.position = Vector3(0.0, 0.55, -WHEELBASE * 0.5)
 	car.add_child(body)
-	for corner in [Vector3(-0.8, 0.0, -1.2), Vector3(0.8, 0.0, -1.2), Vector3(-0.8, 0.0, 1.2), Vector3(0.8, 0.0, 1.2)]:
+	for corner in [Vector3(-0.8, 0.0, -WHEELBASE), Vector3(0.8, 0.0, -WHEELBASE), Vector3(-0.8, 0.0, 0.0), Vector3(0.8, 0.0, 0.0)]:
 		var wheel := Node3D.new()
 		wheel.position = corner
 		car.add_child(wheel)
@@ -197,10 +203,11 @@ func _path(t: float) -> Vector3:
 
 func _place_car(t: float) -> void:
 	var here := _path(t)
-	var ahead := _path(t + 0.05)
+	# The rear axle follows the path; the car points to where the path is one wheelbase ahead (so the front wheels run outside the rear ones, as in a real car).
+	var ahead := _path(t + WHEELBASE / SPEED)
+	var heading := ahead - here
 	here.y = _height(here.x, here.z)
 	car.position = here
-	var heading := ahead - _path(t)
 	car.rotation.y = atan2(-heading.x, -heading.z)
 
 

@@ -163,7 +163,7 @@ static func tyre_ribbon(ground: StringName = &"rubber", width: int = 128, height
 	var noise := _noise(5, 4.0)
 	var soft_ground := ground != &"rubber"
 	var depth := 1.0 if ground == &"mud" else (0.8 if ground == &"snow" else 0.45)
-	return _render_rect(width, height, 1.5 if soft_ground else 1.0, func(uv: Vector2, px: Pixel) -> void:
+	return _render_rect(width, height, 2.6 if soft_ground else 1.0, func(uv: Vector2, px: Pixel) -> void:
 		var across := absf(uv.x - 0.5) * 2.0
 		# Herringbone: 24 grooves per tile, leaning towards the middle. A whole number, so that the tile is seamless.
 		var phase := uv.y * 24.0 + across * 6.0
@@ -179,15 +179,15 @@ static func tyre_ribbon(ground: StringName = &"rubber", width: int = 128, height
 		var coverage := clampf(0.25 + 0.65 * block, 0.0, 1.0) * (0.78 + 0.22 * grain)
 		match ground:
 			&"mud":
-				px.color = Color(0.17, 0.115, 0.07).lerp(Color(0.1, 0.07, 0.045), grain * 0.6)
-				px.alpha = clampf(0.55 + 0.4 * block, 0.0, 1.0) * (0.85 + 0.15 * grain)
+				px.color = Color(0.25, 0.165, 0.1).lerp(Color(0.15, 0.1, 0.06), grain * 0.7 + (1.0 - block) * 0.2)
+				px.alpha = clampf(0.5 + 0.45 * block, 0.0, 1.0) * (0.8 + 0.2 * grain)
 				px.roughness = 0.9
 			&"snow":
-				px.color = Color(0.62, 0.7, 0.8).lerp(Color(0.5, 0.58, 0.7), grain * 0.5)
-				px.alpha = clampf(0.4 + 0.5 * block, 0.0, 1.0) * (0.85 + 0.15 * grain)
+				px.color = Color(0.72, 0.78, 0.87).lerp(Color(0.58, 0.66, 0.78), grain * 0.5 + (1.0 - block) * 0.25)
+				px.alpha = clampf(0.45 + 0.5 * block, 0.0, 1.0) * (0.85 + 0.15 * grain)
 				px.roughness = 0.75
 			_:
-				px.color = Color(0.05, 0.047, 0.044)
+				px.color = Color(0.12, 0.115, 0.11)
 				px.alpha = coverage
 				px.roughness = 0.85
 		# Ribs press into the ground, grooves stay high; mud and snow are pressed deeper.
@@ -196,25 +196,39 @@ static func tyre_ribbon(ground: StringName = &"rubber", width: int = 128, height
 	, true)
 
 
-static func puddle(seed_value: int = 1, size: int = 192) -> DecalVariant:
+## A puddle: an irregular shape of one to three lobes that run into each other (metaballs), a thin darker wet
+## rim around it, and water that is a mirror (rough 0.02, metallic): it shows the sky and the scene's
+## reflection probes, with a darker tone where it is deep. The shape is crisp: the edge is about 1 % of the size.
+static func puddle(seed_value: int = 1, size: int = 256, lobe_count: int = 0) -> DecalVariant:
 	var noise := _noise(seed_value, 3.0)
-	var detail := _noise(seed_value + 100, 9.0)
-	return _render(size, 0.25, func(uv: Vector2, px: Pixel) -> void:
-		var d := uv - Vector2(0.5, 0.5)
-		var r := d.length()
-		var angle := atan2(d.y, d.x)
-		var radius := 0.3 + 0.07 * noise.get_noise_2d(cos(angle) * 2.5, sin(angle) * 2.5) + 0.02 * detail.get_noise_2d(cos(angle) * 6.0, sin(angle) * 6.0)
-		# The water ends in a wide soft edge (it gets shallow, the ground shows through), then the ground stays damp for a while.
-		var water := smoothstep(radius, radius - 0.13, r)
-		var damp := smoothstep(radius + 0.16, radius - 0.02, r)
-		var depth := smoothstep(radius, 0.0, r)
-		px.alpha = clampf(maxf(water * 0.85, damp * 0.4), 0.0, 1.0)
-		px.color = Color(0.03, 0.034, 0.038).lerp(Color(0.012, 0.016, 0.02), depth)
-		# The surface is flat: no rings. Only the damp ground around has a faint grain.
-		px.height = (1.0 - water) * damp * 0.04 * detail.get_noise_2d(uv.x * 20.0, uv.y * 20.0)
-		# Still water reflects like a mirror in the middle; damp ground only like polished stone.
-		px.roughness = lerpf(0.35, 0.02, water)
-		px.metallic = 0.0
+	var detail := _noise(seed_value + 100, 7.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value * 7919
+	var lobes := lobe_count if lobe_count > 0 else 1 + (seed_value - 1) % 3
+	var centers: Array[Vector3] = [Vector3(0.5 + rng.randf_range(-0.04, 0.04), 0.5 + rng.randf_range(-0.04, 0.04), rng.randf_range(0.27, 0.32))]
+	for i in range(1, lobes):
+		var a := rng.randf() * TAU
+		var dist := rng.randf_range(0.2, 0.27)
+		centers.append(Vector3(0.5 + cos(a) * dist, 0.5 + sin(a) * dist, rng.randf_range(0.12, 0.19)))
+	return _render(size, 0.1, func(uv: Vector2, px: Pixel) -> void:
+		var field := 0.0
+		for c in centers:
+			var d2 := maxf(uv.distance_squared_to(Vector2(c.x, c.y)), 1e-5)
+			field += c.z * c.z / d2
+		# The shore is uneven.
+		field *= 1.0 + 0.22 * noise.get_noise_2d(uv.x * 9.0, uv.y * 9.0) + 0.08 * detail.get_noise_2d(uv.x * 22.0, uv.y * 22.0)
+		var water := smoothstep(0.93, 1.05, field)
+		var rim := smoothstep(0.55, 0.93, field) * (1.0 - water)
+		var deep := smoothstep(1.0, 3.5, field)
+		var shallow := Color(0.5, 0.54, 0.57)
+		var dark := Color(0.2, 0.235, 0.27)
+		px.color = shallow.lerp(dark, deep)
+		px.alpha = clampf(water * 0.96 + rim * 0.55, 0.0, 1.0)
+		if water < 0.5:
+			px.color = Color(0.045, 0.045, 0.05)
+		px.height = 0.0
+		px.roughness = lerpf(0.2, 0.02, water)
+		px.metallic = water * 0.9
 		px.occlusion = 1.0
 	)
 

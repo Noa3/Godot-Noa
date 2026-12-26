@@ -48,20 +48,36 @@ extends Node3D
 signal strand_started(strand: RibbonStrand)
 signal strand_finished(strand: RibbonStrand)
 
+## A short loss of ground contact (a bump, a hop, a ray that misses for a frame) does not end the ribbon: it waits this long
+## for the ground to come back and then goes on in the same ribbon. Longer in the air ends it.
+@export_range(0.0, 2.0, 0.01, "suffix:s") var contact_grace := 0.3
+## Width, strength and slip are averaged over about this time, so that one jumpy frame does not show as a notch in the edge.
+@export_range(0.0, 1.0, 0.01, "suffix:s") var smoothing := 0.12
+
 var _manager: DecalManager
 var _strand: RibbonStrand
 var _strands: Array[RibbonStrand] = []
-var _last_ground := Vector3.ZERO
 var _has_last := false
-var _carried_from := Vector3.ZERO
 var _last_style: RibbonStyle
 var _time := 0.0
 var _timer := 0.0
 var _last_raw := Vector3.ZERO
 var _last_velocity := Vector3.ZERO
 var _space: PhysicsDirectSpaceState3D
+var _query: PhysicsRayQueryParameters3D
+var _exclude: Array[RID] = []
 # True right after a change of style: the next ribbon continues the last one.
 var _joinable := false
+var _lost := 0.0
+# Direction of travel (flat, smoothed), the side offset is taken across it and not across the wheel's axis.
+var _direction := Vector3.ZERO
+var _smooth_attrs := Vector4.ZERO
+var _has_attrs := false
+var _style_cache: RibbonStyle
+var _style_collider := 0
+var _style_weather := -1
+var _style_time := -10.0
+var _budget_ticks := 0
 
 
 func _ready() -> void:
@@ -70,6 +86,20 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_manager = DecalManager.of(self)
+	_query = PhysicsRayQueryParameters3D.new()
+	_query.collision_mask = ground_mask
+	_find_exclusions()
+
+
+# The ray must not hit the car it starts in: all collision objects above this node are left out.
+func _find_exclusions() -> void:
+	_exclude.clear()
+	var node := get_parent()
+	while node != null:
+		var body := node as CollisionObject3D
+		if body != null:
+			_exclude.append(body.get_rid())
+		node = node.get_parent()
 
 
 func _exit_tree() -> void:
@@ -128,26 +158,36 @@ func _physics_process(delta: float) -> void:
 	if wheel != null:
 		contact = wheel.is_in_contact()
 		wheel_slip = clampf(1.0 - wheel.get_skidinfo(), 0.0, 1.0) if contact else 0.0
-	var origin := global_position + global_basis.x * side_offset
+	var side := _direction.cross(Vector3.UP) if _direction != Vector3.ZERO else global_basis.x
+	var origin := global_position + side * side_offset
 	var hit := _ray(origin) if (active and contact) else {}
 	if hit.is_empty():
-		end_strand()
-		_has_last = false
+		# The ground may be back in the next frames: wait before ending the ribbon.
+		_lost += delta
+		if _lost > contact_grace or not active:
+			end_strand()
+			_has_last = false
+			_has_attrs = false
 		return
+	_lost = 0.0
 	var point: Vector3 = hit["position"]
 	if not _has_last:
 		_last_raw = point
 		_has_last = true
 		return
 	var moved := point - _last_raw
-	var distance := Vector2(moved.x, moved.z).length()
+	var flat := Vector3(moved.x, 0.0, moved.z)
+	var distance := flat.length()
 	var speed := distance / maxf(delta, 1e-5)
 	if speed < min_speed:
 		# Standing still: the ribbon ends here (otherwise it would be a dot that grows into a blob).
 		end_strand()
 		_last_raw = point
+		_has_attrs = false
 		return
 	_last_velocity = moved / maxf(delta, 1e-5)
+	var heading := flat / distance
+	_direction = heading if _direction == Vector3.ZERO else _direction.lerp(heading, 0.3).normalized()
 	var current := _resolve_style(hit)
 	if current == null or not current.is_usable():
 		end_strand()
@@ -164,22 +204,30 @@ func _physics_process(delta: float) -> void:
 		_start_strand(current, _last_raw)
 		_last_style = current
 	var spacing := current.sample_spacing
-	var attrs := _attributes(current, wheel_slip)
+	var target := _attributes(current, wheel_slip)
+	# Average over a short time: a jumpy wheel does not make a notched edge.
+	if not _has_attrs or smoothing <= 0.0:
+		_smooth_attrs = target
+		_has_attrs = true
+	else:
+		_smooth_attrs = _smooth_attrs.lerp(target, 1.0 - exp(-delta / smoothing))
+	var attrs := _smooth_attrs
 	# Points at an even distance along the way of this tick.
 	var from := _strand.get_last_point() if _strand.get_point_count() > 0 else _last_raw
-	var path_to := point
-	var travelled := Vector2(path_to.x - from.x, path_to.z - from.z).length()
+	var travelled := Vector2(point.x - from.x, point.z - from.z).length()
 	var guard := 0
 	while travelled >= spacing and guard < 64:
-		var direction := (path_to - from)
-		var step_point := from + direction * (spacing / maxf(travelled, 1e-5))
+		var step_point := from + (point - from) * (spacing / travelled)
 		_strand.add_point(step_point, attrs.x, attrs.y, attrs.z, attrs.w, _time)
 		from = step_point
-		travelled = Vector2(path_to.x - from.x, path_to.z - from.z).length()
+		travelled = Vector2(point.x - from.x, point.z - from.z).length()
 		guard += 1
 	_strand.set_tip(point, attrs.x, attrs.y, attrs.z, attrs.w, _time)
 	_last_raw = point
-	_budget()
+	_budget_ticks += 1
+	if _budget_ticks >= 10:
+		_budget_ticks = 0
+		_budget()
 
 
 func _process(delta: float) -> void:
@@ -247,9 +295,19 @@ func _resolve_style(hit: Dictionary) -> RibbonStyle:
 	var library := _manager.library
 	if library == null:
 		return _last_style
+	# Looking up the surface walks nodes and material names: do it when the ground below is another object, the weather
+	# changed, or now and then (a big ground object can have several surfaces).
+	var collider_id: int = hit["collider_id"]
+	var weather := _manager.get_weather_state()
+	if collider_id == _style_collider and weather == _style_weather and _time - _style_time < 1.0 and _style_cache != null:
+		return _style_cache
 	var surface := DecalSurface.of(hit.get("collider"), library)
-	var found := library.find_ribbon(kind, surface, _manager.get_weather_state())
-	return found if found != null else _last_style
+	var found := library.find_ribbon(kind, surface, weather)
+	_style_cache = found if found != null else _last_style
+	_style_collider = collider_id
+	_style_weather = weather
+	_style_time = _time
+	return _style_cache
 
 
 func _container() -> Node3D:
@@ -261,15 +319,19 @@ func _container() -> Node3D:
 func _ray(point: Vector3) -> Dictionary:
 	if _space == null:
 		return {}
-	var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * ray_up, point - Vector3.UP * ray_down, ground_mask)
-	return _space.intersect_ray(query)
+	if _query == null:
+		_query = PhysicsRayQueryParameters3D.new()
+		_find_exclusions()
+	_query.from = point + Vector3.UP * ray_up
+	_query.to = point - Vector3.UP * ray_down
+	_query.collision_mask = ground_mask
+	_query.exclude = _exclude
+	return _space.intersect_ray(_query)
 
 
+# The ray's answer has "position" and "normal", which is what the ribbon wants.
 func _ground_at(point: Vector3) -> Dictionary:
-	var hit := _ray(point)
-	if hit.is_empty():
-		return {}
-	return {"position": hit["position"], "normal": hit["normal"]}
+	return _ray(point)
 
 
 func _budget() -> void:

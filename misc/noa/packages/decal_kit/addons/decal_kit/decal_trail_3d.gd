@@ -10,7 +10,9 @@ extends Node3D
 enum Mode {
 	## One decal per step, alternating left and right (footprints, hoof prints).
 	STEPS,
-	## Decals as long as the step, one behind the other, as wide as the style (tyre tracks, drag marks).
+	## A continuous ribbon behind the node, one per track (tyre tracks, drag marks): see [DecalRibbon3D].
+	## Where the library has no ribbon style for the [member kind] (and [member ribbon_style] is empty) it falls
+	## back to decals as long as the step, one behind the other, as wide as the style.
 	STRIP,
 }
 
@@ -19,6 +21,10 @@ enum Mode {
 ## Use this style instead of the library's. Leave empty to use the library by kind and surface.
 @export var style: DecalStyle
 @export var mode := Mode.STEPS
+## STRIP: the look of the ribbon. Empty = the library's ribbon by kind, surface and weather.
+@export var ribbon_style: RibbonStyle
+## STRIP: leave a ribbon where there is a ribbon style, and decal pieces only where there is none. Turn off to always use pieces.
+@export var use_ribbons := true
 ## Meters between two decals (STEPS: distance of one step, STRIP: length of one piece).
 @export_range(0.05, 20.0, 0.01, "or_greater", "suffix:m") var spacing := 0.7
 ## STEPS: distance of the left and right foot from the middle.
@@ -46,11 +52,38 @@ var _carried := 0.0
 var _side := 1.0
 var _last_direction := Vector3.FORWARD
 var _manager: DecalManager
+var _ribbons: Array[DecalRibbon3D] = []
 
 
 func _ready() -> void:
 	_manager = DecalManager.of(self)
 	reset()
+	if mode == Mode.STRIP and use_ribbons and not Engine.is_editor_hint():
+		_make_ribbons()
+
+
+func _make_ribbons() -> void:
+	var has_style := ribbon_style != null or (_manager != null and _manager.library != null and _manager.library.find_ribbon(kind) != null)
+	if not has_style:
+		return
+	var offsets := [0.0] if track_width <= 0.0 else [-track_width * 0.5, track_width * 0.5]
+	for offset in offsets:
+		var ribbon := DecalRibbon3D.new()
+		ribbon.kind = kind
+		ribbon.style = ribbon_style
+		ribbon.side_offset = offset
+		ribbon.width_scale = size_scale
+		ribbon.ground_mask = ground_mask
+		ribbon.ray_up = ray_up
+		ribbon.ray_down = ray_down
+		ribbon.min_speed = min_speed
+		add_child(ribbon)
+		_ribbons.append(ribbon)
+
+
+## The ribbons of a STRIP trail (empty when it leaves decal pieces).
+func get_ribbons() -> Array[DecalRibbon3D]:
+	return _ribbons
 
 
 ## Forget the way so far (after a teleport).
@@ -61,6 +94,10 @@ func reset() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not _ribbons.is_empty():
+		for ribbon in _ribbons:
+			ribbon.active = active
+		return
 	if not active:
 		_has_last = false
 		return
@@ -101,6 +138,13 @@ func _place(position: Vector3, direction: Vector3) -> Node3D:
 	if space == null:
 		return null
 	var query := PhysicsRayQueryParameters3D.create(position + Vector3.UP * ray_up, position - Vector3.UP * ray_down, ground_mask)
+	# Not the car or character that carries this node.
+	var node := get_parent()
+	while node != null:
+		var body := node as CollisionObject3D
+		if body != null:
+			query.exclude.append(body.get_rid())
+		node = node.get_parent()
 	var hit := space.intersect_ray(query)
 	if hit.is_empty():
 		return null

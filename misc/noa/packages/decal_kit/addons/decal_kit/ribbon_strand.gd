@@ -46,9 +46,16 @@ var _has_tip := false
 var _tip_point := Vector3.ZERO
 var _tip_attr := Vector4.ZERO
 var _head: Section
+# The rows that are final but not yet a section of their own: a mesh that is rebuilt only when a segment is added.
+var _settled: Section
+var _settled_rows := 0
 var _material: ShaderMaterial
 var _rows_per_section := 24
 var _subdivisions := 2
+var _origin_pending := true
+var _last_tip_built := Vector3(1e20, 0.0, 0.0)
+## The head is rebuilt when the tip has moved this far (meters), not at every tick.
+var head_step := 0.2
 var _end_dist := 0.0
 var _time := 0.0
 
@@ -61,8 +68,9 @@ func _init(p_style: RibbonStyle, p_container: Node3D, p_ground: Callable, start_
 	fade_in = not continues
 	_committed = RibbonBuilder.Data.new(style.cross_segments)
 	_material = RibbonMaterial.make(style)
-	_subdivisions = maxi(2, int(ceil(style.sample_spacing / 0.12)))
-	_rows_per_section = 12 * _subdivisions
+	# Rows at most 0.25 m apart.
+	_subdivisions = maxi(1, int(ceil(style.sample_spacing / 0.25)))
+	_rows_per_section = 16
 
 
 func get_point_count() -> int:
@@ -92,7 +100,7 @@ func get_dying_count() -> int:
 
 
 func get_section_count() -> int:
-	return sections.size() + (1 if _head != null and _head.node != null else 0)
+	return sections.size() + (1 if _head != null and _head.node != null else 0) + (1 if _settled != null and _settled.node != null else 0)
 
 
 ## Add a point of the path. [param width] in meters, [param strength] 0..1, [param skid] 0..1, [param raised] 0..1.
@@ -117,6 +125,8 @@ func set_tip(point: Vector3, width: float, strength: float, skid: float, raised:
 	_tip_point = point
 	_tip_attr = Vector4(width, strength, skid, raised)
 	_has_tip = not _points.is_empty() and point.distance_squared_to(_points[_points.size() - 1]) > 1e-6
+	if _head != null and point.distance_squared_to(_last_tip_built) < head_step * head_step:
+		return
 	_rebuild_head()
 
 
@@ -188,6 +198,8 @@ func set_wetness(value: float) -> void:
 	_material.set_shader_parameter(&"wet", value)
 	if _head != null:
 		_head.material.set_shader_parameter(&"wet", value)
+	if _settled != null:
+		_settled.material.set_shader_parameter(&"wet", value)
 	for section in sections:
 		section.material.set_shader_parameter(&"wet", value)
 
@@ -241,6 +253,9 @@ func _emit_segment(segment: int, target: RibbonBuilder.Data = null) -> void:
 
 
 func _emit_row(segment: int, t: float, target: RibbonBuilder.Data = null) -> void:
+	if target == null and _origin_pending:
+		_committed.origin = _point(_final_segments)
+		_origin_pending = false
 	var data := target if target != null else _committed
 	var p0 := _point(segment - 1)
 	var p1 := _point(segment)
@@ -250,35 +265,59 @@ func _emit_row(segment: int, t: float, target: RibbonBuilder.Data = null) -> voi
 	var a2 := _attr(segment + 1)
 	var dist := lerpf(_dist(segment), _dist(segment + 1), t)
 	var width := lerpf(a1.x, a2.x, t)
-	var bend := lerpf(RibbonBuilder.curvature(_point(segment - 1), p1, p2), RibbonBuilder.curvature(p1, p2, p3), t)
+	var bend := RibbonBuilder.curvature(p0, p1, p2)
+	if t > 0.01:
+		bend = lerpf(bend, RibbonBuilder.curvature(p1, p2, p3), t)
 	var half := RibbonBuilder.limit_width(width * 0.5, bend)
 	var strength := lerpf(a1.y, a2.y, t)
 	if fade_in and style.fade_in_length > 0.0:
 		strength *= smoothstep(0.0, 1.0, clampf((dist - _dist_start) / style.fade_in_length, 0.0, 1.0))
-	RibbonBuilder.add_row(data, p0, p1, p2, p3, t, dist, half, style.tile_length, strength, lerpf(a1.z, a2.z, t), lerpf(a1.w, a2.w, t), ground)
+	RibbonBuilder.add_row(data, p0, p1, p2, p3, t, dist, half, style.tile_length, strength, lerpf(a1.z, a2.z, t), lerpf(a1.w, a2.w, t), ground, style.ground_per_vertex)
 
 
 func _rebuild_head() -> void:
 	var count := _points.size() + (1 if _has_tip else 0)
 	if count < 2 or finished:
 		return
-	# The head: everything that is committed plus the rows of the unfinished segments up to the tip.
-	var tentative := RibbonBuilder.Data.new(style.cross_segments)
+	if _origin_pending:
+		_committed.origin = _point(_final_segments)
+		_origin_pending = false
+	_last_tip_built = _tip_point
+	# Settled part: the final rows since the last section. Rebuilt only when it has grown.
+	# (not at every segment: until then the tip piece also shows the newest settled rows)
+	if _committed.rows >= 2 and _committed.rows - _settled_rows >= 4 * _subdivisions:
+		if _settled == null:
+			_settled = _new_section()
+		_settled.data = _committed
+		_build_mesh(_settled)
+		_settled_rows = _committed.rows
+	# The tip: the last settled row, then the rows of the unfinished segments up to the tip. Rebuilt at every step.
+	var tip := RibbonBuilder.Data.new(style.cross_segments)
+	tip.origin = _committed.origin
+	# The tip piece starts at the last row that the settled mesh shows.
+	var from_row := maxi(_settled_rows - 1, 0) if _settled != null else 0
+	if _committed.rows >= 1:
+		tip.append_row_from(_committed, from_row)
+		for row in range(from_row + 1, _committed.rows):
+			tip.append_row_from(_committed, row)
+	# The unfinished segments: straight pieces between the points (they are replaced by the smooth curve when final).
 	for segment in range(_final_segments, count - 1):
-		_emit_segment(segment, tentative)
-	_emit_row(count - 2, 1.0, tentative)
-	var data := RibbonBuilder.Data.new(style.cross_segments)
-	data.append(_committed)
-	data.append(tentative)
-	if data.rows < 2:
+		_emit_row(segment, 0.0, tip)
+	_emit_row(count - 2, 1.0, tip)
+	if tip.rows < 2:
 		return
 	if _head == null:
-		_head = Section.new()
-		_head.material = _material.duplicate()
-		_head.mesh = ArrayMesh.new()
-		_head.node = _make_node(_head)
-	_head.data = data
+		_head = _new_section()
+	_head.data = tip
 	_build_mesh(_head)
+
+
+func _new_section() -> Section:
+	var section := Section.new()
+	section.material = _material.duplicate()
+	section.mesh = ArrayMesh.new()
+	section.node = _make_node(section)
+	return section
 
 
 func _freeze() -> void:
@@ -295,22 +334,26 @@ func _freeze() -> void:
 	_build_mesh(section)
 	sections.append(section)
 	_committed = RibbonBuilder.Data.new(style.cross_segments)
+	_origin_pending = true
+	_clear_settled()
 
 
 # Close the section at the start row of the next segment, so that the next one begins on the same edge.
 func _freeze_at(next_segment: int) -> void:
 	var closing := RibbonBuilder.Data.new(style.cross_segments)
+	closing.origin = _committed.origin
 	_emit_row(next_segment, 0.0, closing)
 	_committed.append(closing)
-	var section := Section.new()
+	# The mesh that showed the settled rows becomes the section (no new node).
+	var section := _settled if _settled != null else _new_section()
+	_settled = null
+	_settled_rows = 0
 	section.data = _committed
-	section.material = _material.duplicate()
-	section.mesh = ArrayMesh.new()
 	section.born = _time
-	section.node = _make_node(section)
 	_build_mesh(section)
 	sections.append(section)
 	_committed = RibbonBuilder.Data.new(style.cross_segments)
+	_origin_pending = true
 
 
 func _make_node(section: Section) -> MeshInstance3D:
@@ -328,18 +371,25 @@ func _build_mesh(section: Section) -> void:
 	section.mesh.clear_surfaces()
 	if data.rows < 2 or section.node == null:
 		return
-	var origin := data.vertices[0]
-	section.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data.to_arrays(origin))
+	section.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data.to_arrays())
 	if section.node.is_inside_tree():
-		section.node.global_position = origin
+		section.node.global_position = data.origin
 	else:
-		section.node.position = origin
+		section.node.position = data.origin
 
 
 func _clear_head() -> void:
 	if _head != null:
 		_free_section(_head)
 		_head = null
+	_clear_settled()
+
+
+func _clear_settled() -> void:
+	if _settled != null:
+		_free_section(_settled)
+		_settled = null
+	_settled_rows = 0
 
 
 func _free_section(section: Section) -> void:

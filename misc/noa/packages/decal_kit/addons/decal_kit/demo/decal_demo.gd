@@ -4,8 +4,10 @@ extends Node3D
 ##
 ## Mouse: left = bullet, right = blood. G = scorch mark at the cursor. T = technique (auto / projected / mesh).
 ## Up / Down = wetness. N = snow. Space = walker and car on / off. C = clear. B = burst of 40 bullets.
-## Command line (after --): --shot=out.png --technique=mesh|projected|auto --wet=0.8 --snow=0.0 --view=close|feet
+## Command line (after --): --shot=out.png --technique=mesh|projected|auto --wet=0.8 --snow=0.0 --view=close|feet|puddles
 ## (saves an image and quits).
+
+const GroundTextures := preload("res://addons/decal_kit/demo/ground_textures.gd")
 
 var manager: DecalManager
 var camera: Camera3D
@@ -21,6 +23,7 @@ var shot_path := ""
 var frame := 0
 var view_close := false
 var view_feet := false
+var view_puddles := false
 var no_sky := false
 
 
@@ -40,6 +43,8 @@ func _ready() -> void:
 			no_sky = true
 		elif arg == "--view=feet":
 			view_feet = true
+		elif arg == "--view=puddles":
+			view_puddles = true
 		elif arg.begins_with("--wet="):
 			wet = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--snow="):
@@ -81,13 +86,16 @@ func _build_world() -> void:
 	camera.rotation_degrees = Vector3(-12, 0, 0)
 	camera.current = true
 	add_child(camera)
+	if view_puddles:
+		camera.look_at_from_position(Vector3(0.5, 1.5, 7.5), Vector3(0.0, 0.0, 3.2), Vector3.UP)
+		camera.fov = 60.0
 	if view_close:
 		camera.position = Vector3(-0.5, 1.7, 0.4)
 		camera.look_at_from_position(camera.position, Vector3(-1.0, 1.2, -4.0))
 
-	var floor_material := StandardMaterial3D.new()
-	floor_material.albedo_color = Color(0.46, 0.43, 0.39)
-	floor_material.roughness = 0.9
+	# A ground with detail (mud, as the surface tag says), 3 m per tile.
+	var floor_material := GroundTextures.material(&"mud")
+	floor_material.uv1_scale = Vector3(20, 20, 1)
 	var ground := _body(PlaneMesh.new(), floor_material, &"stone")
 	(ground.get_child(0) as MeshInstance3D).mesh.size = Vector2(60, 60)
 	var floor_shape := CollisionShape3D.new()
@@ -163,7 +171,7 @@ func _build_world() -> void:
 	car.add_child(car_mesh)
 	var tracks := DecalTrail3D.new()
 	tracks.kind = &"tyre"
-	tracks.mode = DecalTrail3D.Mode.STRIP
+	tracks.mode = DecalTrail3D.Mode.STRIP  # a ribbon per track, because the library has ribbon styles
 	tracks.track_width = 1.2
 	tracks.spacing = 1.2
 	tracks.size_scale = 1.0

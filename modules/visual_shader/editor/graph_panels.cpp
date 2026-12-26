@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  shader_graph_panels.cpp                                               */
+/*  graph_panels.cpp                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "shader_graph_panels.h"
+#include "graph_panels.h"
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -42,23 +42,35 @@
 #include "scene/gui/texture_rect.h"
 
 ///////////////////////////////////////
-// ShaderGraphFloatingPanel
+// GraphFloatingPanel
 ///////////////////////////////////////
 
-void ShaderGraphFloatingPanel::_bind_methods() {
+void GraphFloatingPanel::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_title", "title"), &GraphFloatingPanel::set_title);
+	ClassDB::bind_method(D_METHOD("get_title"), &GraphFloatingPanel::get_title);
+	ClassDB::bind_method(D_METHOD("set_title_icon", "icon"), &GraphFloatingPanel::set_title_icon);
+	ClassDB::bind_method(D_METHOD("set_content", "content"), &GraphFloatingPanel::set_content);
+	ClassDB::bind_method(D_METHOD("get_content"), &GraphFloatingPanel::get_content);
+	ClassDB::bind_method(D_METHOD("set_default_layout", "edge_offset", "size", "right", "bottom"), &GraphFloatingPanel::set_default_layout);
+	ClassDB::bind_method(D_METHOD("set_collapsed", "collapsed"), &GraphFloatingPanel::set_collapsed);
+	ClassDB::bind_method(D_METHOD("is_collapsed"), &GraphFloatingPanel::is_collapsed);
+	ClassDB::bind_method(D_METHOD("get_state"), &GraphFloatingPanel::get_state);
+	ClassDB::bind_method(D_METHOD("set_state", "state"), &GraphFloatingPanel::set_state);
+	ClassDB::bind_method(D_METHOD("fit_in_parent"), &GraphFloatingPanel::fit_in_parent);
+
 	ADD_SIGNAL(MethodInfo("layout_changed"));
 	ADD_SIGNAL(MethodInfo("close_requested"));
 }
 
-Control *ShaderGraphFloatingPanel::_get_parent_control() const {
+Control *GraphFloatingPanel::_get_parent_control() const {
 	return Object::cast_to<Control>(get_parent());
 }
 
-void ShaderGraphFloatingPanel::_parent_resized() {
+void GraphFloatingPanel::_parent_resized() {
 	_update_layout();
 }
 
-void ShaderGraphFloatingPanel::_update_layout() {
+void GraphFloatingPanel::_update_layout() {
 	Control *parent = _get_parent_control();
 	if (!parent) {
 		return;
@@ -87,7 +99,7 @@ void ShaderGraphFloatingPanel::_update_layout() {
 	set_size(panel_size);
 }
 
-void ShaderGraphFloatingPanel::_store_layout() {
+void GraphFloatingPanel::_store_layout() {
 	Control *parent = _get_parent_control();
 	if (!parent) {
 		return;
@@ -109,13 +121,13 @@ void ShaderGraphFloatingPanel::_store_layout() {
 	emit_signal(SNAME("layout_changed"));
 }
 
-Vector2 ShaderGraphFloatingPanel::_get_parent_mouse_position(const Ref<InputEventMouse> &p_event) const {
+Vector2 GraphFloatingPanel::_get_parent_mouse_position(const Ref<InputEventMouse> &p_event) const {
 	// Taken from the event, so it is right even for events that did not come from the real mouse.
 	Control *parent = _get_parent_control();
 	return parent->get_global_transform_with_canvas().affine_inverse().xform(p_event->get_global_position());
 }
 
-void ShaderGraphFloatingPanel::_title_gui_input(const Ref<InputEvent> &p_event) {
+void GraphFloatingPanel::_title_gui_input(const Ref<InputEvent> &p_event) {
 	Control *parent = _get_parent_control();
 	if (!parent) {
 		return;
@@ -151,7 +163,7 @@ void ShaderGraphFloatingPanel::_title_gui_input(const Ref<InputEvent> &p_event) 
 	}
 }
 
-void ShaderGraphFloatingPanel::_grip_gui_input(const Ref<InputEvent> &p_event) {
+void GraphFloatingPanel::_grip_gui_input(const Ref<InputEvent> &p_event) {
 	Control *parent = _get_parent_control();
 	if (!parent || collapsed) {
 		return;
@@ -183,17 +195,17 @@ void ShaderGraphFloatingPanel::_grip_gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-void ShaderGraphFloatingPanel::_toggle_collapsed() {
+void GraphFloatingPanel::_toggle_collapsed() {
 	set_collapsed(!collapsed);
 }
 
-void ShaderGraphFloatingPanel::_close_pressed() {
+void GraphFloatingPanel::_close_pressed() {
 	hide();
 	emit_signal(SNAME("close_requested"));
 	emit_signal(SNAME("layout_changed"));
 }
 
-void ShaderGraphFloatingPanel::_update_icons() {
+void GraphFloatingPanel::_update_icons() {
 	if (!is_inside_tree()) {
 		return;
 	}
@@ -201,20 +213,20 @@ void ShaderGraphFloatingPanel::_update_icons() {
 	close_button->set_button_icon(get_editor_theme_icon(SNAME("Close")));
 }
 
-void ShaderGraphFloatingPanel::_notification(int p_what) {
+void GraphFloatingPanel::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			Control *parent = _get_parent_control();
 			if (parent) {
-				parent->connect(SceneStringName(resized), callable_mp(this, &ShaderGraphFloatingPanel::_parent_resized));
+				parent->connect(SceneStringName(resized), callable_mp(this, &GraphFloatingPanel::_parent_resized));
 			}
 			_update_layout();
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
 			Control *parent = _get_parent_control();
-			if (parent && parent->is_connected(SceneStringName(resized), callable_mp(this, &ShaderGraphFloatingPanel::_parent_resized))) {
-				parent->disconnect(SceneStringName(resized), callable_mp(this, &ShaderGraphFloatingPanel::_parent_resized));
+			if (parent && parent->is_connected(SceneStringName(resized), callable_mp(this, &GraphFloatingPanel::_parent_resized))) {
+				parent->disconnect(SceneStringName(resized), callable_mp(this, &GraphFloatingPanel::_parent_resized));
 			}
 		} break;
 
@@ -231,31 +243,31 @@ void ShaderGraphFloatingPanel::_notification(int p_what) {
 	}
 }
 
-void ShaderGraphFloatingPanel::set_title(const String &p_title) {
+void GraphFloatingPanel::set_title(const String &p_title) {
 	title_label->set_text(p_title);
 }
 
-String ShaderGraphFloatingPanel::get_title() const {
+String GraphFloatingPanel::get_title() const {
 	return title_label->get_text();
 }
 
-void ShaderGraphFloatingPanel::set_title_icon(const Ref<Texture2D> &p_icon) {
+void GraphFloatingPanel::set_title_icon(const Ref<Texture2D> &p_icon) {
 	title_icon->set_texture(p_icon);
 	title_icon->set_visible(p_icon.is_valid());
 }
 
-void ShaderGraphFloatingPanel::set_content(Control *p_content) {
+void GraphFloatingPanel::set_content(Control *p_content) {
 	ERR_FAIL_NULL(p_content);
 	p_content->set_v_size_flags(SIZE_EXPAND_FILL);
 	p_content->set_h_size_flags(SIZE_EXPAND_FILL);
 	body->add_child(p_content);
 }
 
-Control *ShaderGraphFloatingPanel::get_content() const {
+Control *GraphFloatingPanel::get_content() const {
 	return body->get_child_count() > 0 ? Object::cast_to<Control>(body->get_child(0)) : nullptr;
 }
 
-void ShaderGraphFloatingPanel::set_default_layout(const Vector2 &p_edge_offset, const Size2 &p_size, bool p_right, bool p_bottom) {
+void GraphFloatingPanel::set_default_layout(const Vector2 &p_edge_offset, const Size2 &p_size, bool p_right, bool p_bottom) {
 	edge_offset = p_edge_offset * EDSCALE;
 	stored_size = p_size * EDSCALE;
 	anchored_right = p_right;
@@ -263,7 +275,7 @@ void ShaderGraphFloatingPanel::set_default_layout(const Vector2 &p_edge_offset, 
 	_update_layout();
 }
 
-void ShaderGraphFloatingPanel::set_collapsed(bool p_collapsed) {
+void GraphFloatingPanel::set_collapsed(bool p_collapsed) {
 	if (collapsed == p_collapsed) {
 		return;
 	}
@@ -275,7 +287,7 @@ void ShaderGraphFloatingPanel::set_collapsed(bool p_collapsed) {
 	_store_layout();
 }
 
-Dictionary ShaderGraphFloatingPanel::get_state() const {
+Dictionary GraphFloatingPanel::get_state() const {
 	Dictionary d;
 	d["visible"] = is_visible();
 	d["collapsed"] = collapsed;
@@ -286,7 +298,7 @@ Dictionary ShaderGraphFloatingPanel::get_state() const {
 	return d;
 }
 
-void ShaderGraphFloatingPanel::set_state(const Dictionary &p_state) {
+void GraphFloatingPanel::set_state(const Dictionary &p_state) {
 	if (p_state.has("edge_offset")) {
 		edge_offset = Vector2(p_state["edge_offset"]) * EDSCALE;
 	}
@@ -302,11 +314,11 @@ void ShaderGraphFloatingPanel::set_state(const Dictionary &p_state) {
 	set_collapsed(p_state.get("collapsed", false));
 }
 
-void ShaderGraphFloatingPanel::fit_in_parent() {
+void GraphFloatingPanel::fit_in_parent() {
 	_update_layout();
 }
 
-ShaderGraphFloatingPanel::ShaderGraphFloatingPanel() {
+GraphFloatingPanel::GraphFloatingPanel() {
 	set_mouse_filter(MOUSE_FILTER_STOP);
 	set_clip_contents(true);
 
@@ -321,7 +333,7 @@ ShaderGraphFloatingPanel::ShaderGraphFloatingPanel() {
 	title_bar = memnew(HBoxContainer);
 	title_bar->set_mouse_filter(MOUSE_FILTER_STOP);
 	title_bar->set_default_cursor_shape(CURSOR_MOVE);
-	title_bar->connect(SceneStringName(gui_input), callable_mp(this, &ShaderGraphFloatingPanel::_title_gui_input));
+	title_bar->connect(SceneStringName(gui_input), callable_mp(this, &GraphFloatingPanel::_title_gui_input));
 	content_box->add_child(title_bar);
 
 	title_icon = memnew(TextureRect);
@@ -341,14 +353,14 @@ ShaderGraphFloatingPanel::ShaderGraphFloatingPanel() {
 	collapse_button->set_theme_type_variation(SceneStringName(FlatButton));
 	collapse_button->set_tooltip_text(TTRC("Fold or unfold the panel"));
 	collapse_button->set_focus_mode(FOCUS_NONE);
-	collapse_button->connect(SceneStringName(pressed), callable_mp(this, &ShaderGraphFloatingPanel::_toggle_collapsed));
+	collapse_button->connect(SceneStringName(pressed), callable_mp(this, &GraphFloatingPanel::_toggle_collapsed));
 	title_bar->add_child(collapse_button);
 
 	close_button = memnew(Button);
 	close_button->set_theme_type_variation(SceneStringName(FlatButton));
 	close_button->set_tooltip_text(TTRC("Hide the panel"));
 	close_button->set_focus_mode(FOCUS_NONE);
-	close_button->connect(SceneStringName(pressed), callable_mp(this, &ShaderGraphFloatingPanel::_close_pressed));
+	close_button->connect(SceneStringName(pressed), callable_mp(this, &GraphFloatingPanel::_close_pressed));
 	title_bar->add_child(close_button);
 
 	body = memnew(VBoxContainer);
@@ -360,12 +372,12 @@ ShaderGraphFloatingPanel::ShaderGraphFloatingPanel() {
 	resize_grip->set_anchors_and_offsets_preset(PRESET_BOTTOM_RIGHT, PRESET_MODE_MINSIZE);
 	resize_grip->set_default_cursor_shape(CURSOR_FDIAGSIZE);
 	resize_grip->set_mouse_filter(MOUSE_FILTER_STOP);
-	resize_grip->connect(SceneStringName(gui_input), callable_mp(this, &ShaderGraphFloatingPanel::_grip_gui_input));
-	resize_grip->connect(SceneStringName(draw), callable_mp(this, &ShaderGraphFloatingPanel::_draw_grip));
+	resize_grip->connect(SceneStringName(gui_input), callable_mp(this, &GraphFloatingPanel::_grip_gui_input));
+	resize_grip->connect(SceneStringName(draw), callable_mp(this, &GraphFloatingPanel::_draw_grip));
 	add_child(resize_grip);
 }
 
-void ShaderGraphFloatingPanel::_draw_grip() {
+void GraphFloatingPanel::_draw_grip() {
 	// Two diagonal lines in the corner, the usual sign for a resize handle.
 	const Size2 size = resize_grip->get_size();
 	const Color color = get_theme_color(SNAME("font_color"), SNAME("Label")) * Color(1, 1, 1, 0.6);
@@ -377,10 +389,17 @@ void ShaderGraphFloatingPanel::_draw_grip() {
 }
 
 ///////////////////////////////////////
-// ShaderGraphBlackboard
+// GraphBlackboard
 ///////////////////////////////////////
 
-void ShaderGraphBlackboard::_bind_methods() {
+void GraphBlackboard::_bind_methods() {
+	ClassDB::bind_static_method("GraphBlackboard", D_METHOD("get_drag_type"), &GraphBlackboard::get_drag_type);
+	ClassDB::bind_method(D_METHOD("clear"), &GraphBlackboard::clear);
+	ClassDB::bind_method(D_METHOD("add_section", "section", "title", "can_add"), &GraphBlackboard::add_section, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("add_entry", "section", "id", "name", "icon", "tooltip", "renamable", "removable"), &GraphBlackboard::add_entry, DEFVAL(String()), DEFVAL(true), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("select_entry", "section", "id"), &GraphBlackboard::select_entry);
+	ClassDB::bind_method(D_METHOD("finish_update"), &GraphBlackboard::finish_update);
+
 	ADD_SIGNAL(MethodInfo("entry_selected", PropertyInfo(Variant::STRING_NAME, "section"), PropertyInfo(Variant::INT, "id")));
 	ADD_SIGNAL(MethodInfo("entry_activated", PropertyInfo(Variant::STRING_NAME, "section"), PropertyInfo(Variant::INT, "id")));
 	ADD_SIGNAL(MethodInfo("entry_renamed", PropertyInfo(Variant::STRING_NAME, "section"), PropertyInfo(Variant::INT, "id"), PropertyInfo(Variant::STRING, "new_name")));
@@ -388,7 +407,7 @@ void ShaderGraphBlackboard::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("add_requested", PropertyInfo(Variant::STRING_NAME, "section")));
 }
 
-void ShaderGraphBlackboard::_notification(int p_what) {
+void GraphBlackboard::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			filter->set_right_icon(get_editor_theme_icon(SNAME("Search")));
@@ -396,7 +415,7 @@ void ShaderGraphBlackboard::_notification(int p_what) {
 	}
 }
 
-void ShaderGraphBlackboard::_item_selected() {
+void GraphBlackboard::_item_selected() {
 	if (updating) {
 		return;
 	}
@@ -407,7 +426,7 @@ void ShaderGraphBlackboard::_item_selected() {
 	emit_signal(SNAME("entry_selected"), item->get_meta("section"), item->get_meta("id"));
 }
 
-void ShaderGraphBlackboard::_item_activated() {
+void GraphBlackboard::_item_activated() {
 	TreeItem *item = tree->get_selected();
 	if (!item || !item->has_meta("id")) {
 		return;
@@ -420,7 +439,7 @@ void ShaderGraphBlackboard::_item_activated() {
 	}
 }
 
-void ShaderGraphBlackboard::_item_edited() {
+void GraphBlackboard::_item_edited() {
 	TreeItem *item = tree->get_edited();
 	if (!item || !item->has_meta("id")) {
 		return;
@@ -436,7 +455,7 @@ void ShaderGraphBlackboard::_item_edited() {
 	emit_signal(SNAME("entry_renamed"), item->get_meta("section"), item->get_meta("id"), new_name);
 }
 
-void ShaderGraphBlackboard::_button_clicked(TreeItem *p_item, int p_column, int p_id, int p_mouse_button) {
+void GraphBlackboard::_button_clicked(TreeItem *p_item, int p_column, int p_id, int p_mouse_button) {
 	if (p_mouse_button != (int)MouseButton::LEFT || !p_item) {
 		return;
 	}
@@ -447,7 +466,7 @@ void ShaderGraphBlackboard::_button_clicked(TreeItem *p_item, int p_column, int 
 	}
 }
 
-void ShaderGraphBlackboard::_tree_gui_input(const Ref<InputEvent> &p_event) {
+void GraphBlackboard::_tree_gui_input(const Ref<InputEvent> &p_event) {
 	Ref<InputEventKey> k = p_event;
 	if (k.is_null() || !k->is_pressed() || k->is_echo()) {
 		return;
@@ -465,7 +484,7 @@ void ShaderGraphBlackboard::_tree_gui_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-Variant ShaderGraphBlackboard::_get_drag_data(const Point2 &p_point) {
+Variant GraphBlackboard::_get_drag_data(const Point2 &p_point) {
 	TreeItem *item = tree->get_item_at_position(p_point);
 	if (!item || !item->has_meta("id")) {
 		return Variant();
@@ -482,7 +501,7 @@ Variant ShaderGraphBlackboard::_get_drag_data(const Point2 &p_point) {
 	return d;
 }
 
-void ShaderGraphBlackboard::_filter_changed(const String &p_text) {
+void GraphBlackboard::_filter_changed(const String &p_text) {
 	for (const KeyValue<StringName, TreeItem *> &section : sections) {
 		for (TreeItem *item = section.value->get_first_child(); item; item = item->get_next()) {
 			item->set_visible(p_text.is_empty() || String(item->get_meta("name")).containsn(p_text));
@@ -490,7 +509,7 @@ void ShaderGraphBlackboard::_filter_changed(const String &p_text) {
 	}
 }
 
-void ShaderGraphBlackboard::_update_empty_label() {
+void GraphBlackboard::_update_empty_label() {
 	bool any = false;
 	for (const KeyValue<StringName, TreeItem *> &section : sections) {
 		if (section.value->get_first_child()) {
@@ -501,7 +520,7 @@ void ShaderGraphBlackboard::_update_empty_label() {
 	empty_label->set_visible(!any);
 }
 
-void ShaderGraphBlackboard::clear() {
+void GraphBlackboard::clear() {
 	updating = true;
 	tree->clear();
 	tree->create_item();
@@ -510,7 +529,7 @@ void ShaderGraphBlackboard::clear() {
 	updating = false;
 }
 
-void ShaderGraphBlackboard::add_section(const StringName &p_section, const String &p_title, bool p_can_add) {
+void GraphBlackboard::add_section(const StringName &p_section, const String &p_title, bool p_can_add) {
 	ERR_FAIL_COND(sections.has(p_section));
 	TreeItem *item = tree->create_item(tree->get_root());
 	item->set_text(0, p_title);
@@ -524,7 +543,7 @@ void ShaderGraphBlackboard::add_section(const StringName &p_section, const Strin
 	sections[p_section] = item;
 }
 
-void ShaderGraphBlackboard::add_entry(const StringName &p_section, int p_id, const String &p_name, const Ref<Texture2D> &p_icon, const String &p_tooltip, bool p_renamable, bool p_removable) {
+void GraphBlackboard::add_entry(const StringName &p_section, int p_id, const String &p_name, const Ref<Texture2D> &p_icon, const String &p_tooltip, bool p_renamable, bool p_removable) {
 	HashMap<StringName, TreeItem *>::Iterator it = sections.find(p_section);
 	ERR_FAIL_COND(!it);
 	TreeItem *item = tree->create_item(it->value);
@@ -541,7 +560,7 @@ void ShaderGraphBlackboard::add_entry(const StringName &p_section, int p_id, con
 	}
 }
 
-void ShaderGraphBlackboard::select_entry(const StringName &p_section, int p_id) {
+void GraphBlackboard::select_entry(const StringName &p_section, int p_id) {
 	HashMap<StringName, TreeItem *>::Iterator it = sections.find(p_section);
 	if (!it) {
 		return;
@@ -556,16 +575,16 @@ void ShaderGraphBlackboard::select_entry(const StringName &p_section, int p_id) 
 	updating = false;
 }
 
-void ShaderGraphBlackboard::finish_update() {
+void GraphBlackboard::finish_update() {
 	_filter_changed(filter->get_text());
 	_update_empty_label();
 }
 
-ShaderGraphBlackboard::ShaderGraphBlackboard() {
+GraphBlackboard::GraphBlackboard() {
 	filter = memnew(LineEdit);
 	filter->set_placeholder(TTRC("Filter"));
 	filter->set_clear_button_enabled(true);
-	filter->connect(SceneStringName(text_changed), callable_mp(this, &ShaderGraphBlackboard::_filter_changed));
+	filter->connect(SceneStringName(text_changed), callable_mp(this, &GraphBlackboard::_filter_changed));
 	add_child(filter);
 
 	tree = memnew(Tree);
@@ -579,12 +598,12 @@ ShaderGraphBlackboard::ShaderGraphBlackboard() {
 	tree->set_v_size_flags(SIZE_EXPAND_FILL);
 	tree->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	tree->set_theme_type_variation("TreeSecondary");
-	tree->set_drag_forwarding(callable_mp(this, &ShaderGraphBlackboard::_get_drag_data), Callable(), Callable());
-	tree->connect(SceneStringName(item_selected), callable_mp(this, &ShaderGraphBlackboard::_item_selected));
-	tree->connect("item_activated", callable_mp(this, &ShaderGraphBlackboard::_item_activated));
-	tree->connect("item_edited", callable_mp(this, &ShaderGraphBlackboard::_item_edited));
-	tree->connect("button_clicked", callable_mp(this, &ShaderGraphBlackboard::_button_clicked));
-	tree->connect(SceneStringName(gui_input), callable_mp(this, &ShaderGraphBlackboard::_tree_gui_input));
+	tree->set_drag_forwarding(callable_mp(this, &GraphBlackboard::_get_drag_data), Callable(), Callable());
+	tree->connect(SceneStringName(item_selected), callable_mp(this, &GraphBlackboard::_item_selected));
+	tree->connect("item_activated", callable_mp(this, &GraphBlackboard::_item_activated));
+	tree->connect("item_edited", callable_mp(this, &GraphBlackboard::_item_edited));
+	tree->connect("button_clicked", callable_mp(this, &GraphBlackboard::_button_clicked));
+	tree->connect(SceneStringName(gui_input), callable_mp(this, &GraphBlackboard::_tree_gui_input));
 	add_child(tree);
 	tree->create_item();
 
@@ -598,27 +617,32 @@ ShaderGraphBlackboard::ShaderGraphBlackboard() {
 }
 
 ///////////////////////////////////////
-// ShaderGraphInspector
+// GraphInspector
 ///////////////////////////////////////
 
-void ShaderGraphInspector::_bind_methods() {
+void GraphInspector::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("edit", "object", "title", "icon", "name_label", "name"), &GraphInspector::edit, DEFVAL(String()), DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("clear", "hint"), &GraphInspector::clear);
+	ClassDB::bind_method(D_METHOD("get_edited_object"), &GraphInspector::get_edited_object);
+	ClassDB::bind_method(D_METHOD("refresh"), &GraphInspector::refresh);
+
 	ADD_SIGNAL(MethodInfo("name_changed", PropertyInfo(Variant::STRING, "name")));
 	ADD_SIGNAL(MethodInfo("property_edited", PropertyInfo(Variant::STRING, "property")));
 }
 
-void ShaderGraphInspector::_name_submitted(const String &p_text) {
+void GraphInspector::_name_submitted(const String &p_text) {
 	emit_signal(SNAME("name_changed"), p_text);
 }
 
-void ShaderGraphInspector::_name_focus_exited() {
+void GraphInspector::_name_focus_exited() {
 	emit_signal(SNAME("name_changed"), name_edit->get_text());
 }
 
-void ShaderGraphInspector::_property_edited(const String &p_property) {
+void GraphInspector::_property_edited(const String &p_property) {
 	emit_signal(SNAME("property_edited"), p_property);
 }
 
-void ShaderGraphInspector::edit(Object *p_object, const String &p_title, const Ref<Texture2D> &p_icon, const String &p_name_label, const String &p_name) {
+void GraphInspector::edit(Object *p_object, const String &p_title, const Ref<Texture2D> &p_icon, const String &p_name_label, const String &p_name) {
 	if (!p_object) {
 		clear(String());
 		return;
@@ -641,7 +665,7 @@ void ShaderGraphInspector::edit(Object *p_object, const String &p_title, const R
 	inspector->edit(p_object);
 }
 
-void ShaderGraphInspector::clear(const String &p_hint) {
+void GraphInspector::clear(const String &p_hint) {
 	edited_id = ObjectID();
 	inspector->edit(nullptr);
 	inspector->hide();
@@ -651,11 +675,11 @@ void ShaderGraphInspector::clear(const String &p_hint) {
 	hint_label->set_visible(true);
 }
 
-Object *ShaderGraphInspector::get_edited_object() const {
+Object *GraphInspector::get_edited_object() const {
 	return edited_id.is_valid() ? ObjectDB::get_instance(edited_id) : nullptr;
 }
 
-void ShaderGraphInspector::refresh() {
+void GraphInspector::refresh() {
 	Object *obj = get_edited_object();
 	if (obj) {
 		inspector->edit(nullptr);
@@ -663,7 +687,7 @@ void ShaderGraphInspector::refresh() {
 	}
 }
 
-ShaderGraphInspector::ShaderGraphInspector() {
+GraphInspector::GraphInspector() {
 	header = memnew(HBoxContainer);
 	add_child(header);
 
@@ -685,8 +709,8 @@ ShaderGraphInspector::ShaderGraphInspector() {
 
 	name_edit = memnew(LineEdit);
 	name_edit->set_h_size_flags(SIZE_EXPAND_FILL);
-	name_edit->connect(SceneStringName(text_submitted), callable_mp(this, &ShaderGraphInspector::_name_submitted));
-	name_edit->connect(SceneStringName(focus_exited), callable_mp(this, &ShaderGraphInspector::_name_focus_exited));
+	name_edit->connect(SceneStringName(text_submitted), callable_mp(this, &GraphInspector::_name_submitted));
+	name_edit->connect(SceneStringName(focus_exited), callable_mp(this, &GraphInspector::_name_focus_exited));
 	name_row->add_child(name_edit);
 
 	hint_label = memnew(Label);
@@ -701,7 +725,7 @@ ShaderGraphInspector::ShaderGraphInspector() {
 	inspector->set_hide_script(true);
 	inspector->set_hide_metadata(true);
 	inspector->set_mark_unsaved(false);
-	inspector->connect("property_edited", callable_mp(this, &ShaderGraphInspector::_property_edited));
+	inspector->connect("property_edited", callable_mp(this, &GraphInspector::_property_edited));
 	add_child(inspector);
 
 	clear(TTR("Select a node to see its properties."));

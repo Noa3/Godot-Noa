@@ -41,25 +41,25 @@ Werkzeugleiste, die Vorschau hat ihren alten Schalter behalten.
 
 ## Schnittstelle für andere Graph-Editoren
 
-Die Klassen stehen in `modules/visual_shader/editor/shader_graph_panels.{h,cpp}` und kennen
+Die Klassen stehen in `modules/visual_shader/editor/graph_panels.{h,cpp}` und kennen
 VisualShader nicht:
 
-- `ShaderGraphFloatingPanel`: schwebendes Feld. `set_title`, `set_content(Control*)`,
+- `GraphFloatingPanel`: schwebendes Feld. `set_title`, `set_content(Control*)`,
   `set_default_layout`, `get_state` und `set_state` (Dictionary, zum Speichern), Signale
   `layout_changed` und `close_requested`. Elternknoten ist ein beliebiges `Control` über dem Graphen
   (im VisualShader-Editor `GraphEdit::get_top_layer()`).
-- `ShaderGraphBlackboard`: Liste in Abschnitten. Der Besitzer füllt sie mit `clear`, `add_section`,
+- `GraphBlackboard`: Liste in Abschnitten. Der Besitzer füllt sie mit `clear`, `add_section`,
   `add_entry`, `finish_update` und hört auf `entry_selected`, `entry_renamed`,
   `entry_remove_requested`, `add_requested`. Ziehen liefert ein Dictionary mit `type` =
-  `ShaderGraphBlackboard::get_drag_type()`, `section`, `id`, `name`.
-- `ShaderGraphInspector`: Kopf, optionales Namensfeld und ein `EditorInspector`. `edit(Object*, Titel, Icon,
+  `GraphBlackboard::get_drag_type()`, `section`, `id`, `name`.
+- `GraphInspector`: Kopf, optionales Namensfeld und ein `EditorInspector`. `edit(Object*, Titel, Icon,
   Namensbeschriftung, Name)`, `clear(Hinweis)`, Signale `name_changed` und `property_edited`.
 
-Eigene Icons: `editor/icons/ShaderGraphBlackboard.svg`, `ShaderGraphInspector.svg`.
+Eigene Icons: `editor/icons/GraphBlackboard.svg`, `GraphInspector.svg`.
 
 ## Teil 2: Suche und Fehlermarken
 
-- **Such-Popup** (`ShaderGraphSearchPopup`, `shader_graph_search_popup.{h,cpp}`): Leertaste im Graphen
+- **Such-Popup** (`GraphSearchPopup`, `graph_search_popup.{h,cpp}`): Leertaste im Graphen
   (beim Loslassen, damit Leertaste plus Maus weiter schwenkt) oder ein Draht, der ins Leere gezogen
   wird, öffnet ein kleines Suchfenster an der Maus. Mehrere Suchwörter, Treffer im Namen zählen mehr als
   in Kategorie und Beschreibung, Pfeiltasten, Enter, Esc, Doppelklick. Ohne Text: Kategorien, zuletzt
@@ -87,6 +87,13 @@ Add Node / Leertaste > "Sticky Note" legt einen gelben Rahmen ohne Schrumpfen un
 Der Text ist der Titel (Doppelklick auf den Titel ändert ihn). Gespeichert wird ein normaler
 `VisualShaderNodeFrame`, die Datei bleibt also mit jedem Godot lesbar. Ein getönter Rahmen ohne
 Autoshrink zeigt den Hinweis "Drag and drop nodes here" nicht mehr.
+
+## Klassen für andere Editoren
+
+Die allgemeinen Teile heißen `GraphFloatingPanel`, `GraphBlackboard`, `GraphInspector` und `GraphSearchPopup`
+(Dateien `graph_panels.*`, `graph_search_popup.*`), sind auf Editor-Ebene in ClassDB registriert und mit
+Klassendoku in `modules/visual_shader/doc_classes/` beschrieben. Editor-Plugins in GDScript können sie
+direkt benutzen (`ClassDB.class_exists("GraphBlackboard")` prüft, ob sie da sind).
 
 ## Noch offen
 

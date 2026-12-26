@@ -41,6 +41,8 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_node.h"
+#include "editor/graph_panels.h"
+#include "editor/graph_search_popup.h"
 #include "editor/visual_shader_editor_plugin.h"
 #include "editor/visual_shader_language_plugin.h"
 
@@ -186,6 +188,11 @@ void initialize_visual_shader_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(VisualShaderNodeParticleEmit);
 #ifdef TOOLS_ENABLED
 	} else if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		// General graph editor parts, registered so that editor plugins in GDScript can use them.
+		GDREGISTER_CLASS(GraphFloatingPanel);
+		GDREGISTER_CLASS(GraphBlackboard);
+		GDREGISTER_CLASS(GraphInspector);
+		GDREGISTER_CLASS(GraphSearchPopup);
 		EditorNode::add_init_callback(_editor_init);
 #endif // TOOLS_ENABLED
 	}

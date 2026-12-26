@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GraphSearchPopup" inherits="PopupPanel" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A quick search popup for graph editors.
+	</brief_description>
+	<description>
+		Type a few letters, move with the arrow keys, press Enter. The owner fills the popup with entries and listens to [signal entry_chosen]. Several search words are matched against name, category and description; the last chosen entries are listed first. Each entry may tell which kinds of ports it has, so the owner can narrow the list to what fits a wire that was dragged into empty space. The numbering of the port bits is up to the owner.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_entry">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="category" type="String" />
+			<param index="3" name="description" type="String" default="&quot;&quot;" />
+			<param index="4" name="icon" type="Texture2D" default="null" />
+			<param index="5" name="input_mask" type="int" default="0" />
+			<param index="6" name="output_mask" type="int" default="0" />
+			<description>
+				Adds an entry. [param category] may contain slashes for sub categories. [param input_mask] and [param output_mask] have one bit per kind of port; set [constant MASK_KNOWN] as well when the ports are known, otherwise the entry always passes the type filter.
+			</description>
+		</method>
+		<method name="clear_entries">
+			<return type="void" />
+			<description>
+				Removes all entries.
+			</description>
+		</method>
+		<method name="get_entry_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of entries.
+			</description>
+		</method>
+		<method name="get_result_ids" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the ids of the entries that are listed for the current text, best match first.
+			</description>
+		</method>
+		<method name="popup_at">
+			<return type="void" />
+			<param index="0" name="screen_position" type="Vector2i" />
+			<description>
+				Opens the popup near [param screen_position], with the search field focused.
+			</description>
+		</method>
+		<method name="set_search_text">
+			<return type="void" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Sets the text of the search field.
+			</description>
+		</method>
+		<method name="set_type_filter">
+			<return type="void" />
+			<param index="0" name="required_input_mask" type="int" />
+			<param index="1" name="required_output_mask" type="int" />
+			<description>
+				Lists only entries with a port in the masks. A node that gets a wire from an output needs a matching input, and the other way round. 0 lifts the filter.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="canceled">
+			<description>
+				Emitted when the popup is closed without a choice.
+			</description>
+		</signal>
+		<signal name="entry_chosen">
+			<param index="0" name="id" type="int" />
+			<description>
+				Emitted with the id of the chosen entry.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="MASK_KNOWN" value="2147483648">
+		</constant>
+	</constants>
+</class>

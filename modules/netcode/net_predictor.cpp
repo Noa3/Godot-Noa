@@ -37,6 +37,10 @@
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/multiplayer_peer.h"
 
+namespace {
+constexpr int INITIAL_LEAD_ADJUST = 3;
+}
+
 void NetPredictor::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_target_path", "path"), &NetPredictor::set_target_path);
 	ClassDB::bind_method(D_METHOD("get_target_path"), &NetPredictor::get_target_path);
@@ -68,7 +72,7 @@ void NetPredictor::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("reset_statistics"), &NetPredictor::reset_statistics);
 
 	ClassDB::bind_method(D_METHOD("_net_input", "packet"), &NetPredictor::_net_input);
-	ClassDB::bind_method(D_METHOD("_net_state", "tick", "bytes", "ahead", "missed"), &NetPredictor::_net_state);
+	ClassDB::bind_method(D_METHOD("_net_state", "tick", "bytes", "ahead", "missed", "late"), &NetPredictor::_net_state);
 
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "target_path", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "Node"), "set_target_path", "get_target_path");
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "visual_path", PROPERTY_HINT_NODE_PATH_VALID_TYPES, "Node2D,Node3D"), "set_visual_path", "get_visual_path");
@@ -331,6 +335,12 @@ void NetPredictor::_server_tick(int64_t p_tick, double p_delta) {
 			// The schemas are built from the owner's inputs; before the first input arrives there is nothing to do.
 			return;
 		}
+		if (!api->get_peer_ids().has(owner)) {
+			// The owner has left (or is not here yet): there is nobody to simulate, and nothing is "missed".
+			input_buffer.clear();
+			last_input.clear();
+			return;
+		}
 		window_ticks++;
 		Array *found = input_buffer.getptr(p_tick);
 		if (found) {
@@ -365,14 +375,15 @@ void NetPredictor::_server_tick(int64_t p_tick, double p_delta) {
 		}
 		const int ahead = int(CLAMP(newest - p_tick, int64_t(0), int64_t(255)));
 		const int missed = int(CLAMP(window_missed, int64_t(0), int64_t(255)));
+		// A tick that had to be repeated is at least one tick too late; an input that arrived late says how many.
+		const int late = int(CLAMP(MAX(window_late, window_missed > 0 ? int64_t(1) : int64_t(0)), int64_t(0), int64_t(255)));
 		window_missed = 0;
+		window_late = 0;
 		const Array state = _capture_state(target);
 		Ref<NetBitWriter> w;
 		w.instantiate();
 		state_schema->encode_into(w.ptr(), state);
-		if (api->get_peer_ids().has(owner)) {
-			rpc_id(owner, SNAME("_net_state"), p_tick, w->get_bytes(), ahead, missed);
-		}
+		rpc_id(owner, SNAME("_net_state"), p_tick, w->get_bytes(), ahead, missed, late);
 	}
 }
 
@@ -418,7 +429,7 @@ void NetPredictor::_net_input(const PackedByteArray &p_packet) {
 		if (tick <= last_processed_tick) {
 			if (k == count - 1) {
 				stat_late_inputs++; // The newest input of the packet came too late: the lead of the client must grow.
-				window_missed++;
+				window_late = MAX(window_late, last_processed_tick - tick + 1);
 			}
 			continue;
 		}
@@ -440,7 +451,7 @@ void NetPredictor::_net_input(const PackedByteArray &p_packet) {
 	}
 }
 
-void NetPredictor::_net_state(int64_t p_tick, const PackedByteArray &p_bytes, int p_ahead, int p_missed) {
+void NetPredictor::_net_state(int64_t p_tick, const PackedByteArray &p_bytes, int p_ahead, int p_missed, int p_late) {
 	Node *target = _get_target();
 	NetClock *clock = NetClock::get_active();
 	if (!target || !clock || clock->is_server_clock() || !schemas_ready) {
@@ -459,8 +470,10 @@ void NetPredictor::_net_state(int64_t p_tick, const PackedByteArray &p_bytes, in
 	last_ack_tick = p_tick;
 
 	// The server tells how early its inputs arrive: adjust how far this client runs ahead.
-	if (p_missed > 0) {
-		clock->set_lead_adjust(clock->get_lead_adjust() + 1);
+	if (p_late > 0 || p_missed > 0) {
+		// Run ahead by as many ticks as the inputs were late (at once, not one tick per report: at the start of a
+		// connection that would take a second during which the server repeats inputs and the character jumps).
+		clock->set_lead_adjust(clock->get_lead_adjust() + CLAMP(p_late, 1, 10));
 		early_reports = 0;
 	} else if (p_ahead > 6) {
 		if (++early_reports >= 10) {
@@ -615,6 +628,12 @@ void NetPredictor::_notification(int p_what) {
 				last_tick = tick - 1; // First time, or after a stall: do not run a long catch-up.
 				history.clear();
 				last_ack_tick = -1;
+				if (!clock->is_server_clock() && clock->get_lead_adjust() < INITIAL_LEAD_ADJUST) {
+					// Until the server has said how early its inputs come, run a little further ahead than the
+					// measured delay suggests; it is better to be early (the server takes it down again) than late
+					// (the server repeats inputs and the character jumps).
+					clock->set_lead_adjust(INITIAL_LEAD_ADJUST);
+				}
 			}
 			Ref<MultiplayerAPI> api = get_multiplayer();
 			const bool connected = api.is_valid() && api->has_multiplayer_peer();

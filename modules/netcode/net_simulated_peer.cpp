@@ -124,6 +124,18 @@ void NetSimulatedPeer::_on_peer_connected(int p_id) {
 }
 
 void NetSimulatedPeer::_on_peer_disconnected(int p_id) {
+	// What the peer sent before it left but has not been delivered yet is gone with it: a real network does not
+	// hand out packets of a peer that the game has already been told about as gone.
+	for (int i = int(held.size()) - 1; i >= 0; i--) {
+		if (held[i].from == p_id) {
+			held.remove_at(i);
+		}
+	}
+	for (int i = int(ready.size()) - 1; i >= 0; i--) {
+		if (ready[i].from == p_id) {
+			ready.remove_at(i);
+		}
+	}
 	emit_signal(SNAME("peer_disconnected"), p_id);
 }
 

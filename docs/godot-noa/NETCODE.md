@@ -49,11 +49,11 @@ Gemessen (`tests/netcode/run_predict.sh`, 60 Ticks/s, Figur läuft nach Eingaben
 
 | Verbindung | Korrekturen | Ergebnis |
 | --- | --- | --- |
-| 0 ms | 3 | Vermutung sonst bis auf 0,005 genau; Korrekturen: Start (einmalig), +3, +60 |
-| 50 ms ±10, 5 % Verlust je Seite (RTT 150 ms) | 4 | dasselbe, 0 falsche Vermutungen im Dauerbetrieb |
-| 100 ms ±30, 10 % Verlust je Seite (RTT 265 ms) | 6 | dasselbe; `lead_adjust` stellt sich auf 4 |
+| 0 ms | 2 | Dauerbetrieb exakt (Abweichung unter 0,005); Eingriffe des Servers (+3 und +60) werden korrigiert; der Server verpasst 0 Eingaben |
+| 50 ms ±10, 5 % Verlust je Seite (RTT 150 ms) | 2 | dasselbe, 0 verpasste Eingaben |
+| 100 ms ±30, 10 % Verlust je Seite (RTT 265 ms) | 2 | dasselbe, 1 verpasste Eingabe in 14 s; `lead_adjust` stellt sich auf 4 |
 
-Die "falschen" Ticks im Protokoll liegen alle zwischen einem Eingriff des Servers und dem Eintreffen der Korrektur beim Client (etwa eine Laufzeit), nicht im Dauerbetrieb.
+Die "falschen" Ticks im Protokoll liegen zwischen einem Eingriff des Servers und dem Eintreffen der Korrektur beim Client (etwa eine Laufzeit), dazu ein paar Ticks beim Start der Verbindung (die ersten Eingaben kommen, solange die Uhr sich noch einstellt, ein paar Ticks zu spät; der Client läuft darum anfangs 3 Ticks weiter voraus und meldet der Server verspätete Eingaben, wächst der Vorsprung sofort um deren Verspätung statt um einen Tick je Meldung). Ist der Besitzer nicht verbunden, simuliert der Server nichts und zählt nichts als verpasst.
 
 ## Stufe 4 benutzen: `NetLagCompensator`
 

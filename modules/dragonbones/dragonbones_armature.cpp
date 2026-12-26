@@ -320,7 +320,7 @@ void DragonBonesArmature::_apply_animation() {
 	if (!armature) {
 		return;
 	}
-	Animation *anim = armature->getAnimation();
+	dragonBones::Animation *anim = armature->getAnimation();
 	if (!animation.is_empty() && anim->hasAnimation(_std(animation))) {
 		anim->play(_std(animation), play_times);
 	} else if (animation.is_empty()) {

@@ -408,6 +408,7 @@ class EditorFileSystem : public Node {
 		bool use_multiple_threads = false;
 		bool blocking = true;
 		bool waiting_for_workers = false;
+		bool steps_finished = false; // All files are imported. The previews of the scenes may still be pending.
 		bool old_low_processor_usage_mode = false;
 		DisplayServerEnums::VSyncMode old_vsync_mode = DisplayServerEnums::VSYNC_ENABLED;
 
@@ -504,6 +505,8 @@ public:
 	bool is_importing() const { return importing; }
 	// True while an import runs in the background (see filesystem/import/background_import).
 	bool is_background_importing() const { return background_import_job != nullptr; }
+	// True from the focus change until the scan of the changed files and their import are done.
+	bool is_scanning_changes() const { return scanning_changes && !first_scan; }
 	bool doing_first_scan() const { return first_scan; }
 	float get_scanning_progress() const;
 	void scan();

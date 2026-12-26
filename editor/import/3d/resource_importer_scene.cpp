@@ -3755,13 +3755,26 @@ void ResourceImporterScene::discard_pending_scene_previews() {
 	pending_previews.clear();
 }
 
-void ResourceImporterScene::make_pending_scene_previews() {
+bool ResourceImporterScene::has_pending_scene_previews() {
+	MutexLock lock(pending_previews_mutex);
+	return !pending_previews.is_empty();
+}
+
+void ResourceImporterScene::make_pending_scene_previews(int p_max_count) {
 	ERR_FAIL_COND(!Thread::is_main_thread());
 	LocalVector<PendingScenePreview> previews;
 	{
 		MutexLock lock(pending_previews_mutex);
-		previews = pending_previews;
-		pending_previews.clear();
+		const uint32_t count = p_max_count < 0 ? pending_previews.size() : MIN((uint32_t)p_max_count, pending_previews.size());
+		LocalVector<PendingScenePreview> rest;
+		for (uint32_t i = 0; i < pending_previews.size(); i++) {
+			if (i < count) {
+				previews.push_back(pending_previews[i]);
+			} else {
+				rest.push_back(pending_previews[i]);
+			}
+		}
+		pending_previews = rest;
 	}
 	for (const PendingScenePreview &preview : previews) {
 		EditorInterface::get_singleton()->make_scene_preview(preview.path, preview.scene, 1024);

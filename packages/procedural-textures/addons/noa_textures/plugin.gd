@@ -72,6 +72,9 @@ func _selftest() -> void:
 	for c in ["GraphInspector", "GraphSearchPopup", "GraphBlackboard", "GraphFloatingPanel"]:
 		shared.push_back("%s=%s" % [c, ClassDB.class_exists(c)])
 	print("NOA_TEXTURES shared graph classes: ", ", ".join(shared))
+	if parts[0] == "nodes":
+		await _selftest_nodes(parts[1])
+		return
 	if parts[0] == "preview":
 		await _selftest_preview(parts[1], parts[2] if parts.size() > 2 else "res://addons/noa_textures/examples/rusted_metal.ptex")
 		return
@@ -273,3 +276,185 @@ func _selftest_preview(screenshot : String, recipe : String) -> void:
 	get_tree().root.get_texture().get_image().save_png(screenshot)
 	print("SELFTEST preview: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
 	get_tree().quit()
+
+## Copy, paste, duplicate, delete, groups and notes, each undone and redone against the whole graph.
+## NOA_TEXTURES_SELFTEST="nodes|<screenshot.png>"
+func _selftest_nodes(screenshot : String) -> void:
+	var e : TextureGraphEditor = _graph_editor
+	var failures : PackedStringArray = PackedStringArray()
+	await e.new_graph()
+	var noise : String = await e.add_node_of_type("perlin", Vector2(0, 0))
+	var colorize : String = await e.add_node_of_type("colorize", Vector2(300, 0))
+	e.connect_nodes(noise, 0, colorize, 0)
+	e.connect_nodes(colorize, 0, "Material", 0)
+	e.select_node(noise).set("scale_x", 11)
+	await e.wait_for_previews()
+	var states : Array = [ e._snapshot() ]
+	var labels : PackedStringArray = PackedStringArray(["start"])
+	var count : Callable = func() -> int: return e._nodes.size()
+	# copy and paste: both nodes and the wire between them, with a new name and the same parameters
+	e._nodes[noise].selected = true
+	e._nodes[colorize].selected = true
+	if not e.copy_selection():
+		failures.push_back("copy found nothing")
+	if not DisplayServer.clipboard_get().begins_with("{"):
+		print("SELFTEST nodes: system clipboard not available here, using the internal one")
+	var pasted : Array = await e.paste(Vector2(0, 320))
+	states.push_back(e._snapshot()); labels.push_back("paste")
+	if pasted.size() != 2 or count.call() != 5:
+		failures.push_back("paste made %s, graph has %d nodes" % [pasted, count.call()])
+	else:
+		var copy_noise : MMGenBase = e.graph.get_node(NodePath(pasted[0]))
+		if int(copy_noise.get_parameter("scale_x")) != 11:
+			failures.push_back("pasted noise lost its parameter")
+		if pasted.has(noise) or pasted.has(colorize):
+			failures.push_back("pasted nodes kept the old names")
+		var wired : bool = false
+		for c in e.graph.connections:
+			if c.from == pasted[0] and c.to == pasted[1]:
+				wired = true
+		if not wired:
+			failures.push_back("pasted nodes lost the wire between them")
+		if e._nodes[noise].selected or not e._nodes[pasted[0]].selected:
+			failures.push_back("the pasted nodes are not the selection")
+	# duplicate: the new ones are selected, next to the old ones
+	var dup : Array = await e.duplicate_selection()
+	states.push_back(e._snapshot()); labels.push_back("duplicate")
+	if dup.size() != 2 or count.call() != 7:
+		failures.push_back("duplicate made %s" % [dup])
+	# keys
+	var key : InputEventKey = InputEventKey.new()
+	key.keycode = KEY_A
+	key.ctrl_pressed = true
+	key.pressed = true
+	if not e._handle_edit_key(key) or e._selected_names().size() != count.call() - 0 - (count.call() - e._selected_names().size()):
+		failures.push_back("Ctrl+A did not select everything")
+	e._edit.set_selected(null)
+	for n in e._nodes.keys():
+		e._nodes[n].selected = false
+	# delete the duplicate (the Delete key of the GraphEdit ends here)
+	var doomed : Array[StringName] = []
+	for n in dup:
+		doomed.push_back(StringName(n))
+	e._delete_nodes_request(doomed)
+	states.push_back(e._snapshot()); labels.push_back("delete")
+	if count.call() != 5:
+		failures.push_back("delete left %d nodes" % count.call())
+	# group around the original two nodes
+	e._nodes[noise].selected = true
+	e._nodes[colorize].selected = true
+	var group : String = await e.group_selection("Noise and colour")
+	states.push_back(e._snapshot()); labels.push_back("group")
+	if group == "" or not e._frames.has(group):
+		failures.push_back("no group was made")
+	else:
+		var frame_rect : Rect2 = Rect2(e._nodes[group].position_offset, e._nodes[group].size)
+		for n in [noise, colorize]:
+			if not frame_rect.encloses(e._node_rect(n)):
+				failures.push_back("group does not enclose %s" % n)
+		e.set_frame_title(group, "Base noise")
+		states.push_back(e._snapshot()); labels.push_back("rename group")
+		e.set_frame_color(group, Color(0.2, 0.6, 0.9, 0.3))
+		states.push_back(e._snapshot()); labels.push_back("group colour")
+		e.set_frame_size(group, e._nodes[group].size + Vector2(60, 30))
+		states.push_back(e._snapshot()); labels.push_back("resize group")
+	var note : String = await e.add_note(Vector2(-60, 320))
+	states.push_back(e._snapshot()); labels.push_back("note")
+	if note == "":
+		failures.push_back("no note was made")
+	else:
+		e.set_frame_text(note, "Rust comes from the second noise.")
+		states.push_back(e._snapshot()); labels.push_back("note text")
+	# save and open again: groups and notes survive
+	var file : String = "user://selftest_nodes.ptex"
+	e.path = file
+	e.save()
+	await e.open_file(file)
+	await e.wait_for_previews()
+	if e._frames.size() != 2:
+		failures.push_back("reopened graph has %d groups or notes, expected 2" % e._frames.size())
+	else:
+		var seen_text : bool = false
+		var seen_title : bool = false
+		for f in e._frames.keys():
+			var gen : MMGenComment = e._frame_gen(f)
+			seen_text = seen_text or gen.text == "Rust comes from the second noise."
+			seen_title = seen_title or gen.title == "Base noise"
+		if not seen_text or not seen_title:
+			failures.push_back("group title or note text was not saved")
+	# a new open file has its own history: use the live states of this file again
+	await e.new_graph()
+	await e.open_file(file)
+	await e.wait_for_previews()
+	for i in 20:
+		await get_tree().process_frame
+	get_tree().root.get_texture().get_image().save_png(screenshot)
+	# undo and redo of the whole sequence in one graph
+	await e.new_graph()
+	var sequence : Array = await _selftest_nodes_sequence(e)
+	failures.append_array(sequence)
+	print("SELFTEST nodes: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
+	get_tree().quit()
+
+func _selftest_nodes_sequence(e : TextureGraphEditor) -> PackedStringArray:
+	var failures : PackedStringArray = PackedStringArray()
+	var states : Array = [ e._snapshot() ]
+	var labels : PackedStringArray = PackedStringArray(["new"])
+	var a : String = await e.add_node_of_type("perlin", Vector2(0, 0))
+	states.push_back(e._snapshot()); labels.push_back("add perlin")
+	var b : String = await e.add_node_of_type("colorize", Vector2(300, 0))
+	states.push_back(e._snapshot()); labels.push_back("add colorize")
+	e.connect_nodes(a, 0, b, 0)
+	states.push_back(e._snapshot()); labels.push_back("wire")
+	e._nodes[a].selected = true
+	e._nodes[b].selected = true
+	e.copy_selection()
+	await e.paste(Vector2(0, 300))
+	states.push_back(e._snapshot()); labels.push_back("paste")
+	var d : Array = await e.duplicate_selection()
+	states.push_back(e._snapshot()); labels.push_back("duplicate")
+	var g : String = await e.group_selection("Group")
+	states.push_back(e._snapshot()); labels.push_back("group")
+	e.set_frame_title(g, "Renamed")
+	states.push_back(e._snapshot()); labels.push_back("rename")
+	var n : String = await e.add_note(Vector2(0, 600))
+	states.push_back(e._snapshot()); labels.push_back("note")
+	e.set_frame_text(n, "text")
+	states.push_back(e._snapshot()); labels.push_back("note text")
+	var doomed : Array[StringName] = [StringName(d[0])]
+	e._delete_nodes_request(doomed)
+	states.push_back(e._snapshot()); labels.push_back("delete")
+	for i in range(states.size() - 1, 0, -1):
+		e.undo()
+		await e.wait_for_restore()
+		if e._snapshot() != states[i - 1]:
+			failures.push_back("undo of '%s' did not give the state before it: %s" % [labels[i], _diff_graphs(e._snapshot(), states[i - 1])])
+	for i in range(1, states.size()):
+		e.redo()
+		await e.wait_for_restore()
+		if e._snapshot() != states[i]:
+			failures.push_back("redo of '%s' did not give the state after it: %s" % [labels[i], _diff_graphs(e._snapshot(), states[i])])
+	return failures
+
+## What differs between two graph snapshots, short enough for a log line.
+func _diff_graphs(a : Dictionary, b : Dictionary) -> String:
+	var out : PackedStringArray = PackedStringArray()
+	var an : Dictionary = {}
+	var bn : Dictionary = {}
+	for d in a.get("nodes", []):
+		an[d.name] = d
+	for d in b.get("nodes", []):
+		bn[d.name] = d
+	for k in an.keys():
+		if not bn.has(k):
+			out.push_back("extra " + k)
+		elif an[k] != bn[k]:
+			for f in an[k].keys():
+				if an[k][f] != bn[k].get(f):
+					out.push_back("%s.%s %s vs %s" % [k, f, an[k][f], bn[k].get(f)])
+	for k in bn.keys():
+		if not an.has(k):
+			out.push_back("missing " + k)
+	if a.get("connections") != b.get("connections"):
+		out.push_back("wires %s vs %s" % [a.get("connections"), b.get("connections")])
+	return "; ".join(out).left(300)

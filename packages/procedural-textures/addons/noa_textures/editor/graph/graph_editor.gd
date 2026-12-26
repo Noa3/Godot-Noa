@@ -11,6 +11,9 @@ extends VBoxContainer
 signal file_changed(path : String, dirty : bool)
 
 const CATALOG : String = "res://addons/noa_textures/editor/node_catalog.json"
+const CLIPBOARD_TAG : String = "noa_textures_nodes"
+const GROUP_COLOR : Color = Color(0.85, 0.65, 0.2, 0.25)
+const NOTE_COLOR : Color = Color(0.95, 0.9, 0.4, 0.3)
 const PORT_COLORS : Dictionary = {
 	"f": Color(0.72, 0.72, 0.72),
 	"rgb": Color(0.45, 0.82, 0.4),
@@ -66,6 +69,10 @@ var _params_in_dock : bool = false     # parameters in the editor's own Inspecto
 var _side : Control                    # the side panel of the split view (without the shared classes)
 var _kept_proxies : Array = []         # an inspector may still show the last proxies: keep them alive
 var _redo_button : Button
+var _frames : Dictionary = {}          # generator name -> GraphFrame (groups and notes, the "comment" generator)
+var _frame_widgets : Dictionary = {}   # generator name -> { title, text, color } controls inside the frame
+var _frame_edit_before : Dictionary = {}   # graph before the title, text, colour or size of a frame was edited
+var _clipboard : Dictionary = {}       # the last copied nodes (also put on the system clipboard as JSON)
 
 
 func _ready() -> void:
@@ -105,6 +112,8 @@ func _build_ui() -> void:
 	_toolbar.add_child(VSeparator.new())
 	_add_button(TTR("Add Node"), _add_from_button)
 	_add_button(TTR("Arrange"), arrange_nodes)
+	_add_button(TTR("Group"), func(): group_selection()).tooltip_text = TTR("Draw a group around the selected nodes (Ctrl+G)")
+	_add_button(TTR("Note"), func(): add_note()).tooltip_text = TTR("Add a note with free text")
 	_preview_toggle = _add_button(TTR("3D Preview"), func(): pass)
 	_preview_toggle.toggle_mode = true
 	_preview_toggle.button_pressed = true
@@ -551,6 +560,9 @@ func _clear_graph() -> void:
 	for n in _nodes.values():
 		n.queue_free()
 	_nodes.clear()
+	_frames.clear()
+	_frame_widgets.clear()
+	_frame_edit_before = {}
 	_previews.clear()
 	_preview_textures.clear()
 	_rest_positions.clear()
@@ -577,6 +589,7 @@ func _attach_graph(g : MMGenGraph) -> void:
 	for c in graph.connections:
 		if _nodes.has(c.from) and _nodes.has(c.to):
 			_edit.connect_node(c.from, c.from_port, c.to, c.to_port)
+	_attach_to_frames()
 	_sync_rest_positions()
 	_loading = false
 
@@ -610,6 +623,8 @@ func arrange_nodes(record : bool = true) -> void:
 	var column : Dictionary = {}
 	var columns : Dictionary = {}
 	for n in _nodes.keys():
+		if _frames.has(n):
+			continue   # groups and notes stay where they are
 		var d : int = _column_of(n, incoming, column, 0)
 		if not columns.has(d):
 			columns[d] = []
@@ -649,8 +664,9 @@ func _column_of(n : String, incoming : Dictionary, column : Dictionary, guard : 
 
 func _nodes_overlap() -> bool:
 	var rects : Array[Rect2] = []
-	for n in _nodes.values():
-		rects.push_back(Rect2(n.position_offset, n.size))
+	for n in _nodes.keys():
+		if not _frames.has(n):
+			rects.push_back(Rect2(_nodes[n].position_offset, _nodes[n].size))
 	for i in rects.size():
 		for j in range(i + 1, rects.size()):
 			if rects[i].intersects(rects[j]):
@@ -697,6 +713,9 @@ func _is_visible_generator(gen : MMGenBase) -> bool:
 # ---- nodes ----
 
 func _add_graph_node(gen : MMGenBase) -> void:
+	if gen is MMGenComment:
+		_add_frame_node(gen)
+		return
 	var node : GraphNode = GraphNode.new()
 	node.name = gen.name
 	node.title = gen.get_type_name()
@@ -818,7 +837,10 @@ func _add_from_button() -> void:
 func _shortcut_input(event : InputEvent) -> void:
 	if not is_visible_in_tree() or not get_global_rect().has_point(get_global_mouse_position()):
 		return
-	if _handle_undo_key(event):
+	var focus : Control = get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		return   # typing in a title or note: those keys belong to the text field
+	if _handle_undo_key(event) or _handle_edit_key(event):
 		get_viewport().set_input_as_handled()
 
 ## Returns true if [param event] was an undo or redo key and was used.
@@ -831,6 +853,30 @@ func _handle_undo_key(event : InputEvent) -> bool:
 	if event.keycode == KEY_Y or (event.keycode == KEY_Z and event.shift_pressed):
 		redo()
 		return true
+	return false
+
+## Ctrl+C, X, V, D, A and G. Delete is handled by the GraphEdit itself.
+func _handle_edit_key(event : InputEvent) -> bool:
+	if graph == null or not (event is InputEventKey) or not event.pressed or event.echo or not event.is_command_or_control_pressed():
+		return false
+	match event.keycode:
+		KEY_C:
+			return copy_selection()
+		KEY_X:
+			cut_selection()
+			return true
+		KEY_V:
+			paste()
+			return true
+		KEY_D:
+			duplicate_selection()
+			return true
+		KEY_A:
+			select_all()
+			return true
+		KEY_G:
+			group_selection()
+			return true
 	return false
 
 ## For tests: waits until an undo or redo has been applied.
@@ -870,6 +916,8 @@ func _delete_nodes_request(names : Array[StringName]) -> void:
 		graph.remove_generator(gen)
 		_nodes[n].queue_free()
 		_nodes.erase(n)
+		_frames.erase(n)
+		_frame_widgets.erase(n)
 		_previews.erase(n)
 		_preview_textures.erase(n)
 	_show_properties(null)
@@ -878,6 +926,334 @@ func _delete_nodes_request(names : Array[StringName]) -> void:
 	_record_structure(TTR("Delete nodes"), before)
 	_mark_dirty()
 	_request_previews()
+
+# ---- copy, paste, duplicate, groups and notes ----
+
+func _selected_names() -> Array:
+	var names : Array = []
+	for n in _nodes.keys():
+		if _nodes[n].selected:
+			names.push_back(n)
+	return names
+
+func _node_rect(n : String) -> Rect2:
+	var node : GraphElement = _nodes[n]
+	return Rect2(node.position_offset, node.size.max(node.get_combined_minimum_size()))
+
+func _data_position(d : Dictionary) -> Vector2:
+	var p : Dictionary = d.get("node_position", {})
+	return Vector2(float(p.get("x", 0.0)), float(p.get("y", 0.0)))
+
+## The selected nodes and the wires between them (not the Material output, which exists once).
+func _selection_clip() -> Dictionary:
+	if graph == null:
+		return {}
+	var names : Array = []
+	for n in _selected_names():
+		var gen : MMGenBase = graph.get_node_or_null(NodePath(n))
+		if gen != null and gen.can_be_deleted():
+			names.push_back(n)
+	if names.is_empty():
+		return {}
+	var data : Dictionary = _snapshot()
+	var nodes : Array = []
+	for d in data.get("nodes", []):
+		if names.has(d.get("name", "")):
+			nodes.push_back(d)
+	var wires : Array = []
+	for c in data.get("connections", []):
+		if names.has(c.get("from", "")) and names.has(c.get("to", "")):
+			wires.push_back(c)
+	return { tag = CLIPBOARD_TAG, nodes = nodes, connections = wires }
+
+func _clip_top_left(clip : Dictionary) -> Vector2:
+	var top_left : Vector2 = Vector2(INF, INF)
+	for d in clip.get("nodes", []):
+		top_left = top_left.min(_data_position(d))
+	return top_left
+
+## Copies the selected nodes (and the wires between them) to the clipboard. The text on the system
+## clipboard is JSON, so it can also be pasted into another graph window.
+func copy_selection() -> bool:
+	var clip : Dictionary = _selection_clip()
+	if clip.is_empty():
+		return false
+	_clipboard = clip
+	DisplayServer.clipboard_set(JSON.stringify(clip))
+	_set_status(TTR("Copied %d nodes.") % clip.nodes.size())
+	return true
+
+func cut_selection() -> void:
+	if not copy_selection():
+		return
+	var names : Array[StringName] = []
+	for n in _selection_clip().nodes:
+		names.push_back(StringName(n.name))
+	_delete_nodes_request(names)
+
+func _read_clipboard() -> Dictionary:
+	var text : String = DisplayServer.clipboard_get() if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD) else ""
+	if text.begins_with("{"):
+		var parsed : Variant = JSON.parse_string(text)
+		if parsed is Dictionary and parsed.get("tag", "") == CLIPBOARD_TAG:
+			return parsed
+	return _clipboard
+
+## Pastes the clipboard with its top left corner at [param at] (graph coordinates; default: under the
+## mouse, or the middle of the view). Returns the names of the new nodes, which are selected afterwards.
+func paste(at : Variant = null) -> Array:
+	var target : Vector2
+	if at is Vector2:
+		target = at
+	elif _edit.get_global_rect().has_point(get_global_mouse_position()):
+		target = (_edit.scroll_offset + _edit.get_local_mouse_position()) / _edit.zoom
+	else:
+		target = (_edit.scroll_offset + _edit.size * 0.4) / _edit.zoom
+	return await _insert_nodes(_read_clipboard(), target, TTR("Paste nodes"))
+
+## Copies the selection and puts the copy a little to the side (does not use the clipboard).
+func duplicate_selection() -> Array:
+	var clip : Dictionary = _selection_clip()
+	if clip.is_empty():
+		return []
+	return await _insert_nodes(clip, _clip_top_left(clip) + Vector2(40, 40), TTR("Duplicate nodes"))
+
+func _insert_nodes(clip : Dictionary, at : Vector2, label : String) -> Array:
+	var created : Array = []
+	if graph == null or clip.is_empty() or clip.get("tag", "") != CLIPBOARD_TAG:
+		return created
+	var before : Dictionary = _snapshot()
+	var shift : Vector2 = at - _clip_top_left(clip)
+	var renamed : Dictionary = {}
+	for d in clip.get("nodes", []):
+		var data : Dictionary = d.duplicate(true)
+		var p : Vector2 = _data_position(d) + shift
+		data.node_position = { x = p.x, y = p.y }
+		var gen = await mm_loader.create_gen(data)
+		if gen == null:
+			continue
+		gen.position = p
+		if not graph.add_generator(gen):
+			gen.free()
+			continue
+		renamed[d.get("name", "")] = gen.name
+		_add_graph_node(gen)
+		created.push_back(gen.name)
+	for c in clip.get("connections", []):
+		if renamed.has(c.get("from", "")) and renamed.has(c.get("to", "")):
+			var from_gen : MMGenBase = graph.get_node_or_null(NodePath(renamed[c.from]))
+			var to_gen : MMGenBase = graph.get_node_or_null(NodePath(renamed[c.to]))
+			if from_gen != null and to_gen != null and graph.connect_children(from_gen, int(c.from_port), to_gen, int(c.to_port)):
+				_edit.connect_node(renamed[c.from], int(c.from_port), renamed[c.to], int(c.to_port))
+	if created.is_empty():
+		return created
+	for n in _nodes.keys():
+		_nodes[n].selected = created.has(n)
+	_attach_to_frames(created)
+	_refresh_blackboard()
+	_sync_rest_positions()
+	_record_structure(label, before)
+	_mark_dirty()
+	_request_previews()
+	return created
+
+func select_all() -> void:
+	for n in _nodes.keys():
+		_nodes[n].selected = true
+
+# A group or a note is a "comment" generator of Material Maker: title, text, colour and size, no ports.
+
+func _add_frame_node(gen : MMGenComment) -> void:
+	var frame : GraphFrame = GraphFrame.new()
+	frame.name = gen.name
+	frame.position_offset = gen.position
+	frame.size = gen.size
+	frame.resizable = true
+	frame.autoshrink_enabled = false
+	frame.autoshrink_margin = 0   # the group is as big as drawn, the engine does not add its own border
+	frame.tint_color_enabled = true
+	frame.tint_color = gen.color if gen.color is Color and gen.color != Color.BLACK else GROUP_COLOR
+	# The title is a text field in the title bar that looks like a label.
+	var title : LineEdit = LineEdit.new()
+	title.text = gen.title
+	title.placeholder_text = TTR("Title")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.custom_minimum_size = Vector2(120, 0)
+	title.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	title.add_theme_stylebox_override("focus", StyleBoxFlat.new())
+	frame.get_titlebar_hbox().add_child(title)
+	var text : TextEdit = TextEdit.new()
+	text.text = gen.text
+	text.placeholder_text = TTR("Note")
+	text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	text.custom_minimum_size = Vector2(0, 40)
+	text.visible = gen.text != ""
+	frame.add_child(text)
+	# Title bar: colour and a button that shows or hides the note text.
+	var color_button : ColorPickerButton = ColorPickerButton.new()
+	color_button.color = frame.tint_color
+	color_button.edit_alpha = true
+	color_button.custom_minimum_size = Vector2(28, 0)
+	color_button.tooltip_text = TTR("Colour")
+	frame.get_titlebar_hbox().add_child(color_button)
+	var note_button : Button = Button.new()
+	note_button.text = TTR("Note")
+	note_button.toggle_mode = true
+	note_button.button_pressed = text.visible
+	note_button.toggled.connect(func(on): text.visible = on)
+	frame.get_titlebar_hbox().add_child(note_button)
+	var name : String = gen.name
+	for control in [title, text]:
+		control.focus_entered.connect(func(): _frame_edit_before = _snapshot())
+		control.focus_exited.connect(_commit_frame_edit.bind(TTR("Edit group or note")))
+	title.text_changed.connect(func(t): _apply_frame_title(name, t))
+	text.text_changed.connect(func(): _apply_frame_text(name, text.text))
+	color_button.pressed.connect(func(): _frame_edit_before = _snapshot())
+	color_button.color_changed.connect(func(c): _apply_frame_color(name, c))
+	color_button.popup_closed.connect(_commit_frame_edit.bind(TTR("Change colour")))
+	frame.resize_request.connect(func(new_size : Vector2):
+		if _frame_edit_before.is_empty():
+			_frame_edit_before = _snapshot()
+		frame.size = new_size)
+	frame.resize_end.connect(func(new_size : Vector2):
+		_apply_frame_size(name, new_size)
+		_commit_frame_edit(TTR("Resize group or note")))
+	frame.position_offset_changed.connect(func():
+		gen.position = frame.position_offset
+		_mark_dirty())
+	_edit.add_child(frame)
+	_edit.move_child(frame, 0)   # behind the nodes
+	_nodes[gen.name] = frame
+	_frames[gen.name] = frame
+	_frame_widgets[gen.name] = { title = title, text = text, color = color_button, note_button = note_button }
+
+func _frame_gen(frame_name : String) -> MMGenComment:
+	return graph.get_node_or_null(NodePath(frame_name)) as MMGenComment if graph != null else null
+
+func _apply_frame_title(frame_name : String, value : String) -> void:
+	var gen : MMGenComment = _frame_gen(frame_name)
+	if gen == null:
+		return
+	gen.title = value
+	if _frame_widgets[frame_name].title.text != value:
+		_frame_widgets[frame_name].title.text = value
+	_mark_dirty()
+
+func _apply_frame_text(frame_name : String, value : String) -> void:
+	var gen : MMGenComment = _frame_gen(frame_name)
+	if gen == null:
+		return
+	gen.text = value
+	if _frame_widgets[frame_name].text.text != value:
+		_frame_widgets[frame_name].text.text = value
+	_mark_dirty()
+
+func _apply_frame_color(frame_name : String, value : Color) -> void:
+	var gen : MMGenComment = _frame_gen(frame_name)
+	if gen == null:
+		return
+	gen.color = value
+	_frames[frame_name].tint_color = value
+	_frame_widgets[frame_name].color.color = value
+	_mark_dirty()
+
+func _apply_frame_size(frame_name : String, value : Vector2) -> void:
+	var gen : MMGenComment = _frame_gen(frame_name)
+	if gen == null:
+		return
+	gen.size = value
+	_frames[frame_name].size = value
+	_mark_dirty()
+
+## Puts the change made since [member _frame_edit_before] on the undo stack as one step.
+func _commit_frame_edit(label : String) -> void:
+	var before : Dictionary = _frame_edit_before
+	_frame_edit_before = {}
+	if not before.is_empty():
+		_record_structure(label, before)
+
+## For scripts and tests: every edit of a group or note as one recorded step.
+func set_frame_title(frame_name : String, value : String) -> void:
+	_frame_edit_before = _snapshot()
+	_apply_frame_title(frame_name, value)
+	_commit_frame_edit(TTR("Edit group or note"))
+
+func set_frame_text(frame_name : String, value : String) -> void:
+	_frame_edit_before = _snapshot()
+	_apply_frame_text(frame_name, value)
+	_commit_frame_edit(TTR("Edit group or note"))
+
+func set_frame_color(frame_name : String, value : Color) -> void:
+	_frame_edit_before = _snapshot()
+	_apply_frame_color(frame_name, value)
+	_commit_frame_edit(TTR("Change colour"))
+
+func set_frame_size(frame_name : String, value : Vector2) -> void:
+	_frame_edit_before = _snapshot()
+	_apply_frame_size(frame_name, value)
+	_commit_frame_edit(TTR("Resize group or note"))
+
+func _create_frame(title : String, at : Vector2, size : Vector2, text : String, color : Color, label : String, members : Array = []) -> String:
+	if graph == null:
+		return ""
+	var before : Dictionary = _snapshot()
+	var gen = await mm_loader.create_gen({ type = "comment", title = title, text = text,
+			size = { x = size.x, y = size.y }, color = MMType.serialize_value(color) })
+	if gen == null:
+		return ""
+	gen.position = at
+	if not graph.add_generator(gen):
+		gen.free()
+		return ""
+	_add_graph_node(gen)
+	# The engine fits a frame around the nodes in it (its title bar needs room): the step is recorded after that.
+	for n in members:
+		_edit.attach_graph_element_to_frame(n, gen.name)
+	if not members.is_empty():
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_refresh_blackboard()
+	_sync_rest_positions()
+	_record_structure(label, before)
+	_mark_dirty()
+	return gen.name
+
+## Draws a group around the selected nodes (Ctrl+G); moving the group moves them with it.
+func group_selection(title : String = "") -> String:
+	var members : Array = _selected_names().filter(func(n): return not _frames.has(n))
+	if members.is_empty():
+		return ""
+	await get_tree().process_frame   # nodes that were just made need a frame to get their real size
+	await get_tree().process_frame
+	var bounds : Rect2 = _node_rect(members[0])
+	for n in members:
+		bounds = bounds.merge(_node_rect(n))
+	bounds = bounds.grow_individual(24.0, 56.0, 24.0, 24.0)
+	var frame_name : String = await _create_frame(title if title != "" else TTR("Group"), bounds.position, bounds.size, "", GROUP_COLOR, TTR("Group nodes"), members)
+	if frame_name != "":
+		for n in _nodes.keys():
+			_nodes[n].selected = n == frame_name
+	return frame_name
+
+## A note with free text at [param at] (graph coordinates).
+func add_note(at : Variant = null) -> String:
+	var target : Vector2 = at if at is Vector2 else (_edit.scroll_offset + _edit.size * 0.4) / _edit.zoom
+	var note_name : String = await _create_frame(TTR("Note"), target, Vector2(260, 150), "", NOTE_COLOR, TTR("Add note"))
+	if note_name != "":
+		_frame_widgets[note_name].text.visible = true
+		_frame_widgets[note_name].note_button.button_pressed = true
+	return note_name
+
+## Frames hold the nodes that lie completely inside them, so that moving a frame moves its content.
+func _attach_to_frames(only : Array = []) -> void:
+	for f in _frames.keys():
+		var frame_rect : Rect2 = _node_rect(f)
+		for n in (only if not only.is_empty() else _nodes.keys()):
+			if n == f or not _nodes.has(n) or _frames.has(n):
+				continue
+			if frame_rect.encloses(_node_rect(n)):
+				_edit.attach_graph_element_to_frame(n, f)
 
 # ---- wires ----
 
@@ -919,7 +1295,7 @@ func _disconnection_request(from : StringName, from_port : int, to : StringName,
 
 func _node_selected(node : Node) -> void:
 	var gen : MMGenBase = graph.get_node_or_null(NodePath(node.name)) if graph != null else null
-	_show_properties(gen)
+	_show_properties(null if gen is MMGenComment else gen)
 
 func _set_params_place(in_dock : bool, remember : bool = true) -> void:
 	_params_in_dock = in_dock

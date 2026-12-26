@@ -195,8 +195,14 @@ benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
   niedriger Priorität; kommen unterwegs weitere Änderungen, wird nur der neueste Stand gerechnet. Der Editor
   wartet nie darauf. Lage und Größe des Fensters merkt sich das Projekt. Ohne die gemeinsamen Panel-Klassen
   steht die Vorschau in der Seitenleiste.
-- **Noch nicht da**: eigene Eingänge/Parameter des Graphen anlegen (Blackboard mit „+“), Gruppen und Notizen,
-  Mehrfachauswahl kopieren/einfügen.
+- **Kopieren, Ausschneiden, Einfügen, Duplizieren** (Strg+C / X / V / D, Strg+A wählt alles, Entf löscht): kopiert werden
+  die gewählten Knoten und die Drähte zwischen ihnen (nicht die Material-Ausgabe, die es nur einmal gibt). Die Zwischenablage
+  ist JSON-Text, man kann also auch in ein anderes Graph-Fenster einfügen. Eingefügte Knoten bekommen neue Namen und
+  sind danach gewählt. Alles ist rückgängig zu machen. Beim Tippen in einem Titel- oder Notizfeld gehören die Tasten dem Textfeld.
+- **Gruppen und Notizen** („Group“ / Strg+G, „Note“): eine Gruppe ist ein Rahmen um die gewählten Knoten, mit Titel und Farbe;
+  zieht man den Rahmen, ziehen die Knoten mit. Eine Notiz ist ein Rahmen mit freiem Text. Beides ist das „Comment“ von
+  Material Maker und steht in der Rezeptdatei (Titel, Text, Farbe, Größe); „Arrange“ lässt sie, wo sie sind.
+- **Noch nicht da**: eigene Eingänge/Parameter des Graphen anlegen (Blackboard mit „+“).
 
 ## Beenden und volle Grafikkarte
 

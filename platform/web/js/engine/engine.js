@@ -68,6 +68,37 @@ const Engine = (function () {
 	 * @constructor
 	 */
 	function SafeEngine(initConfig) {
+		// Godot-Noa: start-up stages for `EngineConfig.onStage`. A stage is reported once and never goes back.
+		const STAGES = ['download', 'compile', 'prepare', 'start', 'ready'];
+		let currentStage = -1;
+		function reportStage(engine, stage) {
+			const index = STAGES.indexOf(stage);
+			if (index <= currentStage) {
+				return;
+			}
+			currentStage = index;
+			if (typeof (engine.config.onStage) === 'function') {
+				try {
+					engine.config.onStage(stage);
+				} catch (e) {
+					console.error(e); // eslint-disable-line no-console
+				}
+			}
+		}
+
+		// Resolves after the browser had a chance to paint (or after a short time in a hidden tab, where it never paints).
+		function afterPaint() {
+			return new Promise(function (resolve) {
+				const timer = setTimeout(resolve, 100);
+				requestAnimationFrame(function () {
+					setTimeout(function () {
+						clearTimeout(timer);
+						resolve();
+					}, 0);
+				});
+			});
+		}
+
 		const proto = /** @lends Engine.prototype */ {
 			/**
 			 * Initialize the engine instance. Optionally, pass the base path to the engine to load it,
@@ -89,6 +120,17 @@ const Engine = (function () {
 					Engine.load(basePath, this.config.fileSizes[`${basePath}.wasm`]);
 				}
 				const me = this;
+				// Godot-Noa: report the start-up stage (see EngineConfig.onStage). A stage never goes back.
+				const progress = { download: false, module: false, fs: false };
+				function stageUpdate() {
+					if (!progress.download) {
+						reportStage(me, 'download');
+					} else if (!progress.module) {
+						reportStage(me, 'compile');
+					} else if (!progress.fs) {
+						reportStage(me, 'prepare');
+					}
+				}
 				function doInit(promise) {
 					// Care! Promise chaining is bogus with old emscripten versions.
 					// This caused a regression with the Mono build (which uses an older emscripten version).
@@ -98,7 +140,10 @@ const Engine = (function () {
 							const cloned = new Response(response.clone().body, { 'headers': [['content-type', 'application/wasm']] });
 							Godot(me.config.getModuleConfig(loadPath, cloned)).then(function (module) {
 								const paths = me.config.persistentPaths;
+								progress.module = true;
+								stageUpdate();
 								module['initFS'](paths).then(function (err) {
+									progress.fs = true;
 									me.rtenv = module;
 									if (me.config.unloadAfterInit) {
 										Engine.unload();
@@ -110,6 +155,11 @@ const Engine = (function () {
 					});
 				}
 				preloader.setProgressFunc(this.config.onProgress);
+				preloader.setDownloadsDoneFunc(function () {
+					progress.download = true;
+					stageUpdate();
+				});
+				stageUpdate();
 				initPromise = doInit(loadPromise);
 				return initPromise;
 			},
@@ -172,15 +222,23 @@ const Engine = (function () {
 						return Promise.reject(new Error('GDExtension libraries are not supported by this engine version. '
 							+ 'Enable "Extensions Support" for your export preset and/or build your custom template with "dlink_enabled=yes".'));
 					}
-					return new Promise(function (resolve, reject) {
-						for (const file of preloader.preloadedFiles) {
-							me.rtenv['copyToFS'](file.path, file.buffer);
-						}
-						preloader.preloadedFiles.length = 0; // Clear memory
-						me.rtenv['callMain'](me.config.args);
-						initPromise = null;
-						me.installServiceWorker();
-						resolve();
+					reportStage(me, 'start');
+					// The engine boots in the page's main thread, so the page cannot repaint while it runs.
+					// Let the browser paint the 'start' stage first (only if a page asked to be told about stages).
+					const painted = typeof (me.config.onStage) === 'function' ? afterPaint() : Promise.resolve();
+					return painted.then(function () {
+						return new Promise(function (resolve, reject) {
+							for (const file of preloader.preloadedFiles) {
+								me.rtenv['copyToFS'](file.path, file.buffer);
+							}
+							preloader.preloadedFiles.length = 0; // Clear memory
+							me.rtenv['callMain'](me.config.args);
+							initPromise = null;
+							me.installServiceWorker();
+							// The first frame has been drawn when `callMain` returns (single-threaded builds).
+							reportStage(me, 'ready');
+							resolve();
+						});
 					});
 				});
 			},

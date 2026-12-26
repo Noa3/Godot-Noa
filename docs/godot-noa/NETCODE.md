@@ -53,6 +53,8 @@ Gemessen (`tests/netcode/run_predict.sh`, 60 Ticks/s, Figur läuft nach Eingaben
 | 50 ms ±10, 5 % Verlust je Seite (RTT 150 ms) | 2 | dasselbe, 0 verpasste Eingaben |
 | 100 ms ±30, 10 % Verlust je Seite (RTT 265 ms) | 2 | dasselbe, 1 verpasste Eingabe in 14 s; `lead_adjust` stellt sich auf 4 |
 
+Auf einem ausgelasteten Rechner (langsames Bild) werden mehrere Ticks in einem Bild gespielt; die Uhr zeigt dann für alle den neuesten Tick. Wer die Tick-Nummer braucht (Protokoll, Zeitgeber, Effekte), nimmt `NetPredictor.get_simulating_tick()` (der Tick, den `_net_gather_input()` oder `_net_simulate()` gerade spielt, auch beim Neuspielen nach einer Korrektur) statt `NetClock.get_tick()`. `run_predict.sh ... 14 50` lässt den Server einmal pro Sekunde 50 ms stehen: 2 Korrekturen wie ohne Pause, Ergebnis PASS; mit `oldlabels` (Protokoll mit der Uhr) FAIL wegen eines falsch beschrifteten Ticks nach jeder Pause.
+
 Die "falschen" Ticks im Protokoll liegen zwischen einem Eingriff des Servers und dem Eintreffen der Korrektur beim Client (etwa eine Laufzeit), dazu ein paar Ticks beim Start der Verbindung (die ersten Eingaben kommen, solange die Uhr sich noch einstellt, ein paar Ticks zu spät; der Client läuft darum anfangs 3 Ticks weiter voraus und meldet der Server verspätete Eingaben, wächst der Vorsprung sofort um deren Verspätung statt um einen Tick je Meldung). Ist der Besitzer nicht verbunden, simuliert der Server nichts und zählt nichts als verpasst.
 
 ## Stufe 4 benutzen: `NetLagCompensator`
@@ -131,7 +133,7 @@ Abweichung der Uhr des Clients von der Serverzeit: 2 bis 7 ms (bei 200 bis 400 m
     bin/godot.<plattform>.editor... --headless --test --test-case="*NetClock*,*NetSnapshotBuffer*,*NetSimulatedPeer*,*NetInterpolator*"
     tests/netcode/run_test.sh <godot-binary> [latency] [jitter] [loss] [raw|interp] [delay] [seconds]
     tests/netcode/run_repl.sh <godot-binary> [latency] [jitter] [loss] [radius] [limit] [seconds]
-    tests/netcode/run_predict.sh <godot-binary> [latency] [jitter] [loss] [seconds]
+    tests/netcode/run_predict.sh <godot-binary> [latency] [jitter] [loss] [seconds] [stall_ms] [oldlabels]
     tests/netcode/run_lag.sh <godot-binary> [latency] [jitter] [loss] [seconds]
     tests/netcode/run_rollback.sh <godot-binary> [latency] [jitter] [loss] [seconds]
     <godot-binary mit large_world> --headless --path tests/netcode --script lag_world.gd

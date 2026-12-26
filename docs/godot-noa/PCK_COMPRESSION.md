@@ -107,3 +107,8 @@ icons imported as textures, two glTF models, two fonts, 20 s of audio as WAV and
 
 Whole pack: 7% at zstd 3, 15% at zstd 19. These numbers come from noise images and are only a guide; the PC
 measurement above is from real projects.
+
+## Running the tests
+
+`tools/godot-noa/test_compress_files.py` and the measuring tool need the Python package `zstandard`
+(`pip install zstandard`); without it they stop at once and say so.

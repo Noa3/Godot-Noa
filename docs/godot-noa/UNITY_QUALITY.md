@@ -1,0 +1,39 @@
+# Keeping the look of Unity projects
+
+What decides how a Unity scene looks, and what the import does with it today. Status: **mapped** (taken over),
+**approximated** (taken over with a known difference), **missing** (not taken over; the scene looks different).
+"Today" means the code in `modules/unity_import`; nothing here was compared pixel by pixel against Unity yet. That needs
+the same scene opened in both, which only the PC can do.
+
+| What | Status | Notes / plan |
+|---|---|---|
+| Transforms, hierarchy, prefabs with overrides | mapped | Z is mirrored (Unity left-handed). Added/removed components and objects in prefab instances are missing. |
+| Color space (Gamma / Linear) | approximated | Godot renders linear. Colors are copied as stored. Projects set to Gamma look different (read `m_ColorSpace` from ProjectSettings, then convert colors or warn: planned). |
+| Standard / URP Lit / HDRP Lit materials | approximated | Base color+map, metallic, smoothness (roughness = 1 - smoothness), normal, emission, occlusion, cutout/transparent, cull, tiling. Smoothness packed in the metallic map alpha, HDRP mask map (R metallic, G occlusion, A smoothness), detail maps, parallax, clear coat, subsurface: missing. |
+| Custom `.shader` / Shader Graph | missing | Replaced by a StandardMaterial3D, counted in the report. A Shader Graph -> Godot visual shader/shader translator is the biggest item here. |
+| Sprites, 2D lights, tilemaps, sorting | missing | Next: 2D matters most for the test projects (tilemaps, sprite sheets, sprite animation). Sorting layers wait for #156, slices for #162. |
+| Light: type, color, intensity, range, spot angle, shadows on/off | mapped / approximated | Intensity is copied 1:1; Unity (built-in/URP) is unitless, Godot energy is similar but falloff differs (range cutoff vs. attenuation curve): approximated. HDRP physical units (lumen/lux): missing. |
+| Light: shadow bias, normal bias, strength, resolution, cookies, culling mask | missing | Bias and strength are cheap to add; cookies need a texture. |
+| Mixed/baked lights, lightmaps (`LightingData.asset`, `Lightmap-*.exr`), light probes | missing | Godot rebakes with LightmapGI/LightmapProbe; baked Unity data is not read. A scene looks flatter until it is baked again. Plan: create a LightmapGI node when a scene was baked. |
+| Reflection probes | missing | Straightforward to map to ReflectionProbe (size, intensity, box projection); not done yet. |
+| Skybox, ambient (RenderSettings) | approximated | Ambient color becomes a procedural sky and ambient color; the skybox material, ambient gradient/probe, fog and reflection source are missing. |
+| Fog, post-processing (Volume profiles, built-in Post-Processing v3 profiles) | missing | Tonemapping, bloom, vignette, color grading, SSAO, DOF, motion blur have Godot environment counterparts or the postprocessing work in this fork. Plan: read the Volume profile `.asset` and write an Environment/CameraAttributes. |
+| Tonemapping | missing | Unity URP/HDRP default is None/neutral/ACES per volume; Godot defaults to Linear. Map `Tonemapping` override to `Environment.tonemap_mode`. |
+| Camera: FOV, clip planes, orthographic | mapped | Physical camera, HDR, MSAA, culling mask: missing. |
+| Quality settings (shadow distance, cascades, MSAA, anisotropic) | missing | Not read. |
+| Particles, trails, lines, splines | in other PRs | #302/#344/#352. |
+| Animation (Animator controllers, clips, timeline) | missing | 678 clips and 119 controllers in one test project: big. Needs AnimationTree conversion. |
+| UI (Canvas, UGUI, TextMeshPro) | missing | |
+| Audio sources, mixers | mapped / #201 | |
+| Terrain | missing | |
+
+## Size and speed
+
+Large projects (thousands of textures, ~33,000 `.asset` files):
+- The scene importer works per file and keeps only the current scene in memory; reports are counters stored on disk (`.godot/unity_import_stats.jsonl`) so an interrupted import resumes.
+- `.asset` files (ScriptableObjects, tiles) are not imported yet. They must be streamed (header first, no full tree for each) and mapped on demand; tiles -> TileSet is the first target.
+- `.meta` files are read once per asset and cached; the GUID table is built by a directory walk (cost: one file open per asset).
+
+## Where to see the gaps in a real project
+`unity_import_report.md` after the import: counts per component, shader, importer setting, script and warning. With the project
+setting `unity_import/report/summary_only` it contains no asset names.

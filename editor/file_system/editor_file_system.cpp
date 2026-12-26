@@ -1678,6 +1678,7 @@ void EditorFileSystem::_scan_fs_changes(EditorFileSystemDirectory *p_dir, ScanPr
 }
 
 static Vector<String> companion_extensions;
+EditorFileSystem::FirstImportHook EditorFileSystem::first_import_hook = nullptr;
 
 void EditorFileSystem::add_companion_extension(const String &p_extension) {
 	if (!companion_extensions.has(p_extension)) {
@@ -3378,6 +3379,10 @@ Error EditorFileSystem::_reimport_file_core(const String &p_file, const HashMap<
 		for (const KeyValue<Variant, Variant> &kv : d) {
 			params[kv.key] = kv.value;
 		}
+	}
+
+	if (load_default && first_import_hook) {
+		first_import_hook(p_file, importer->get_importer_name(), params);
 	}
 
 	if (uid == ResourceUID::INVALID_ID) {

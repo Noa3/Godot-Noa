@@ -1692,6 +1692,19 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	// Ignore import files, since these are automatically added to the jar later with the resources
 	_edit_filter_list(paths, String("*.import"), true);
 
+	// Metadata files of other tools that sit next to a file (e.g. "<file>.meta" from a Unity project) are never exported.
+	{
+		Vector<String> meta_files;
+		for (const String &path : paths) {
+			if (path.ends_with(".meta") && FileAccess::exists(path.trim_suffix(".meta"))) {
+				meta_files.push_back(path);
+			}
+		}
+		for (const String &path : meta_files) {
+			paths.erase(path);
+		}
+	}
+
 	EditorExportSaveProxy save_proxy(p_save_func, p_remove_func != nullptr);
 
 	Error err = OK;

@@ -42,8 +42,11 @@ The blocking `reimport_files()` uses the same steps with the modal dialog, so bo
 
 It is only used when the editor is not in its first scan, not in command line mode, and no open scene is, instances or inherits one of the files (those scenes are reloaded after the import with the changes made before it started, so they keep the blocking import).
 
+### Scene thumbnails one per frame
+Scenes that are imported in workers get a thumbnail, which the main thread renders (two frames each). When many scenes finish at the same moment, the background import makes one thumbnail per frame instead of all of them in one frame (a long frame of more than a second was measured on a real GPU). The import is only finished when all thumbnails are made.
+
 ### Play and export wait for the import
-While a background import runs, Play (main, current, custom scene, native deploy) and the export buttons (single export, PCK/ZIP, Export All) are not refused: the action is remembered, a note says "starts when the import is finished. Press Stop to cancel.", and it is carried out right after the import (signal `background_import_finished`). The Stop button is active while an action waits and cancels it. Only one action waits, a new one replaces it. Plugins can ask `EditorFileSystem.is_background_importing()`.
+While a background import runs, Play (main, current, custom scene, native deploy) and the export buttons (single export, PCK/ZIP, Export All) are not refused: the action is remembered, a note says "starts when the import is finished. Press Stop to cancel.", and it is carried out right after the import (signal `background_import_finished`). The action also waits while the scan for the changed files still runs (right after the editor window gets the focus), because the scan has not found the new files yet and the game would start without them. The Stop button is active while an action waits and cancels it. Only one action waits, a new one replaces it. Plugins can ask `EditorFileSystem.is_background_importing()`.
 
 ### Saving, opening and closing during a background import
 - Saving a scene that uses a file the import has not finished (`EditorFileSystem.is_import_pending()`; checked on the saved dependencies and the instanced scenes in the open scene) is remembered, a note says "is saved when the import is finished", and the save is done right after the import. Scenes whose files are all there save at once.

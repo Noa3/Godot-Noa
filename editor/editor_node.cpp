@@ -7525,7 +7525,8 @@ void EditorNode::_collect_used_scene_paths(Node *p_node, HashSet<String> &r_path
 
 bool EditorNode::run_when_import_done(const String &p_what, const Callable &p_action) {
 	EditorFileSystem *fs = EditorFileSystem::get_singleton();
-	if (!fs || !fs->is_background_importing()) {
+	// Also while the scan for the changed files runs: it has not found them yet, so the game would start without them.
+	if (!fs || !(fs->is_background_importing() || fs->is_scanning_changes())) {
 		return false;
 	}
 	queued_after_import = p_action;

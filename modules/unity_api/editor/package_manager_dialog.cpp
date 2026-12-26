@@ -32,6 +32,7 @@
 
 #include "package_manager_dialog.h"
 
+#include "extension_catalog_dialog.h"
 #include "package_manager.h"
 
 #include "core/object/callable_mp.h"
@@ -64,7 +65,13 @@ void PackageManagerPlugin::_refresh() {
 		item->set_tooltip_text(0, String(p["path"]));
 		item->set_text(1, p["version"]);
 		const String source = p["source"];
-		item->set_text(2, source == "git" ? TTR("Git") : (source == "folder" ? TTR("Folder") : TTR("Addon")));
+		const bool managed = p.get("managed", false);
+		item->set_text(2, source == "git" ? TTR("Git") : (source == "folder" ? TTR("Folder") : (source == "extension" ? TTR("Extension") : TTR("Addon (not managed)"))));
+		item->set_metadata(1, managed);
+		if (!managed) {
+			item->set_custom_color(0, Color(0.7, 0.7, 0.7));
+			item->set_tooltip_text(0, TTR("Not installed by the package manager. It can not be removed or updated here."));
+		}
 		item->set_tooltip_text(2, String(p["url"]));
 		item->set_text(3, bool(p["installed"]) ? TTR("Installed") : TTR("Missing"));
 		if (!bool(p["installed"])) {
@@ -141,12 +148,21 @@ void PackageManagerPlugin::_remove_pressed() {
 		status->set_text(TTR("Select a package first."));
 		return;
 	}
+	TreeItem *sel = tree->get_selected();
+	if (sel && !bool(sel->get_metadata(1))) {
+		status->set_text(TTR("This addon was not installed by the package manager. Delete its folder yourself if you want it gone."));
+		return;
+	}
 	remove_dialog->set_text(vformat(TTR("Remove package \"%s\" and delete its files?"), remove_name));
 	remove_dialog->popup_centered();
 }
 
 void PackageManagerPlugin::_remove_confirmed() {
 	_show_result(PackageManager::remove(remove_name));
+}
+
+void PackageManagerPlugin::_extensions_pressed() {
+	extensions_dialog->open();
 }
 
 void PackageManagerPlugin::_restore_pressed() {
@@ -173,6 +189,7 @@ PackageManagerPlugin::PackageManagerPlugin() {
 		{ TTRC("Update"), TTRC("Fetches the selected package again."), &PackageManagerPlugin::_update_pressed },
 		{ TTRC("Update All"), TTRC("Fetches all Git and folder packages again."), &PackageManagerPlugin::_update_all_pressed },
 		{ TTRC("Remove"), TTRC("Deletes the selected package."), &PackageManagerPlugin::_remove_pressed },
+		{ TTRC("Extensions..."), TTRC("Downloadable extensions, such as platform SDK bindings."), &PackageManagerPlugin::_extensions_pressed },
 		{ TTRC("Restore Missing"), TTRC("Installs the packages of packages.json that are not in the project yet."), &PackageManagerPlugin::_restore_pressed },
 	};
 	for (const auto &e : entries) {
@@ -234,6 +251,9 @@ PackageManagerPlugin::PackageManagerPlugin() {
 	remove_dialog->set_title(TTR("Remove Package"));
 	remove_dialog->connect(SceneStringName(confirmed), callable_mp(this, &PackageManagerPlugin::_remove_confirmed));
 	EditorNode::get_singleton()->get_gui_base()->add_child(remove_dialog);
+
+	extensions_dialog = memnew(ExtensionCatalogDialog);
+	EditorNode::get_singleton()->get_gui_base()->add_child(extensions_dialog);
 
 	add_tool_menu_item(TTRC("Package Manager..."), callable_mp(this, &PackageManagerPlugin::_open));
 }

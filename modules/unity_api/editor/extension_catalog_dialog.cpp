@@ -1,0 +1,291 @@
+/**************************************************************************/
+/*  extension_catalog_dialog.cpp                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#ifdef TOOLS_ENABLED
+
+#include "extension_catalog_dialog.h"
+
+#include "extension_catalog.h"
+
+#include "core/io/dir_access.h"
+#include "core/object/callable_mp.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "editor/editor_node.h"
+#include "editor/editor_string_names.h"
+#include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/rich_text_label.h"
+#include "scene/gui/tree.h"
+#include "scene/main/http_request.h"
+
+#define DEFAULT_CATALOG_URL "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/catalog/"
+
+void ExtensionCatalogDialog::_set_status(const String &p_text, bool p_ok) {
+	status->set_text(p_text);
+	status->add_theme_color_override(SceneStringName(font_color), p_ok ? Color(0.8, 0.8, 0.8) : Color(1, 0.5, 0.5));
+}
+
+void ExtensionCatalogDialog::open() {
+	_fill_tree();
+	popup_centered(Size2(720, 460) * EDSCALE);
+}
+
+void ExtensionCatalogDialog::_load_pressed() {
+	String url = catalog_url->get_text().strip_edges();
+	if (!url.ends_with("/")) {
+		url += "/";
+	}
+	if (!ExtensionCatalog::is_allowed_download_url(url)) {
+		_set_status(TTR("The catalog address must start with https://"), false);
+		return;
+	}
+	base_url = url;
+	entries.clear();
+	_fill_tree();
+	stage = STAGE_INDEX;
+	http->set_download_file("");
+	http->set_body_size_limit(1024 * 1024);
+	const Error err = http->request(base_url + "index.json");
+	if (err != OK) {
+		stage = STAGE_IDLE;
+		_set_status(TTR("Could not start the request."), false);
+		return;
+	}
+	_set_status(TTR("Loading the catalog..."));
+}
+
+void ExtensionCatalogDialog::_next_entry() {
+	if (pending_files.is_empty()) {
+		stage = STAGE_IDLE;
+		_fill_tree();
+		_set_status(vformat(TTR("%d extensions available."), entries.size()));
+		return;
+	}
+	const String file = pending_files[0];
+	pending_files.remove_at(0);
+	stage = STAGE_ENTRY;
+	if (http->request(base_url + file) != OK) {
+		stage = STAGE_IDLE;
+		_set_status(TTR("Could not start the request."), false);
+	}
+}
+
+void ExtensionCatalogDialog::_request_done(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
+	const Stage done = stage;
+	stage = STAGE_IDLE;
+	if (p_result != HTTPRequest::RESULT_SUCCESS || p_code != 200) {
+		_set_status(vformat(TTR("The request failed (result %d, HTTP %d)."), p_result, p_code), false);
+		return;
+	}
+	switch (done) {
+		case STAGE_INDEX: {
+			pending_files = ExtensionCatalog::parse_index(String::utf8((const char *)p_body.ptr(), p_body.size()));
+			if (pending_files.is_empty()) {
+				_set_status(TTR("The catalog is empty or not valid."), false);
+				return;
+			}
+			_next_entry();
+		} break;
+		case STAGE_ENTRY: {
+			Dictionary r = ExtensionCatalog::parse_entry(String::utf8((const char *)p_body.ptr(), p_body.size()));
+			if (int(r["error"]) == OK) {
+				entries.push_back(r["entry"]);
+			}
+			_next_entry();
+		} break;
+		case STAGE_DOWNLOAD: {
+			const bool consent = current.has("requires_user_consent");
+			Dictionary r = ExtensionCatalog::install_archive(current, download_path, consent);
+			DirAccess::remove_absolute(download_path);
+			_fill_tree();
+			_set_status(String(r["message"]), int(r["error"]) == OK);
+		} break;
+		default:
+			break;
+	}
+}
+
+void ExtensionCatalogDialog::_fill_tree() {
+	tree->clear();
+	TreeItem *root = tree->create_item();
+	Dictionary installed;
+	for (const Variant &v : ExtensionCatalog::list_extensions()) {
+		installed[Dictionary(v)["id"]] = v;
+	}
+	for (const Dictionary &e : entries) {
+		TreeItem *item = tree->create_item(root);
+		item->set_text(0, e["name"]);
+		item->set_text(1, e["version"]);
+		item->set_text(2, installed.has(e["id"]) ? TTR("Installed") : TTR("Not installed"));
+		item->set_tooltip_text(0, String(e["description"]));
+		item->set_metadata(0, e["id"]);
+	}
+	// Installed extensions that the loaded catalog does not list.
+	for (const Variant &k : installed.keys()) {
+		bool listed = false;
+		for (const Dictionary &e : entries) {
+			listed = listed || e["id"] == k;
+		}
+		if (!listed) {
+			TreeItem *item = tree->create_item(root);
+			item->set_text(0, Dictionary(installed[k])["name"]);
+			item->set_text(1, Dictionary(installed[k])["version"]);
+			item->set_text(2, TTR("Installed"));
+			item->set_metadata(0, k);
+		}
+	}
+}
+
+void ExtensionCatalogDialog::_install_pressed() {
+	TreeItem *item = tree->get_selected();
+	if (!item) {
+		_set_status(TTR("Select an extension first."), false);
+		return;
+	}
+	for (const Dictionary &e : entries) {
+		if (e["id"] == item->get_metadata(0)) {
+			current = e;
+		}
+	}
+	if (current.is_empty() || current["id"] != item->get_metadata(0)) {
+		_set_status(TTR("This extension is not in the loaded catalog."), false);
+		return;
+	}
+	String text = vformat(TTR("Download %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The extension is not enabled automatically."), current["name"], current["download_url"]);
+	String title = TTR("Install extension");
+	if (current.has("requires_user_consent")) {
+		Dictionary c = current["requires_user_consent"];
+		title = String(c["title"]).is_empty() ? title : String(c["title"]);
+		text = String(c["text"]) + "\n\n" + text;
+		consent_dialog->set_ok_button_text(TTR("I agree, install"));
+	} else {
+		consent_dialog->set_ok_button_text(TTR("Install"));
+	}
+	consent_dialog->set_title(title);
+	consent_text->set_text(text);
+	consent_dialog->popup_centered(Size2(560, 320) * EDSCALE);
+}
+
+void ExtensionCatalogDialog::_consent_confirmed() {
+	_start_download();
+}
+
+void ExtensionCatalogDialog::_start_download() {
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_cache_path());
+	download_path = OS::get_singleton()->get_cache_path().path_join("godot_noa_ext_" + itos(Time::get_singleton()->get_ticks_usec()) + ".zip");
+	stage = STAGE_DOWNLOAD;
+	http->set_download_file(download_path);
+	http->set_body_size_limit(1024 * 1024 * 1024);
+	if (http->request(String(current["download_url"])) != OK) {
+		stage = STAGE_IDLE;
+		_set_status(TTR("Could not start the download."), false);
+		return;
+	}
+	_set_status(vformat(TTR("Downloading %s..."), current["name"]));
+}
+
+void ExtensionCatalogDialog::_remove_pressed() {
+	TreeItem *item = tree->get_selected();
+	if (!item) {
+		_set_status(TTR("Select an extension first."), false);
+		return;
+	}
+	Dictionary r = ExtensionCatalog::remove_extension(item->get_metadata(0));
+	_fill_tree();
+	_set_status(String(r["message"]), int(r["error"]) == OK);
+}
+
+ExtensionCatalogDialog::ExtensionCatalogDialog() {
+	set_title(TTR("Extensions"));
+	set_ok_button_text(TTR("Close"));
+
+	VBoxContainer *vb = memnew(VBoxContainer);
+	add_child(vb);
+
+	HBoxContainer *top = memnew(HBoxContainer);
+	vb->add_child(top);
+	catalog_url = memnew(LineEdit);
+	catalog_url->set_text(DEFAULT_CATALOG_URL);
+	catalog_url->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	catalog_url->set_tooltip_text(TTR("Address of the catalog folder (needs an index.json). Only https:// addresses are accepted."));
+	top->add_child(catalog_url);
+	Button *load = memnew(Button(TTR("Load Catalog")));
+	load->connect(SceneStringName(pressed), callable_mp(this, &ExtensionCatalogDialog::_load_pressed));
+	top->add_child(load);
+
+	HBoxContainer *buttons = memnew(HBoxContainer);
+	vb->add_child(buttons);
+	Button *install = memnew(Button(TTR("Install...")));
+	install->set_tooltip_text(TTR("Shows what the extension needs your agreement for, then downloads and installs it."));
+	install->connect(SceneStringName(pressed), callable_mp(this, &ExtensionCatalogDialog::_install_pressed));
+	buttons->add_child(install);
+	Button *remove = memnew(Button(TTR("Remove")));
+	remove->connect(SceneStringName(pressed), callable_mp(this, &ExtensionCatalogDialog::_remove_pressed));
+	buttons->add_child(remove);
+
+	tree = memnew(Tree);
+	tree->set_columns(3);
+	tree->set_column_titles_visible(true);
+	tree->set_column_title(0, TTR("Extension"));
+	tree->set_column_title(1, TTR("Version"));
+	tree->set_column_title(2, TTR("Status"));
+	tree->set_column_expand(1, false);
+	tree->set_column_expand(2, false);
+	tree->set_column_custom_minimum_width(1, 90 * EDSCALE);
+	tree->set_column_custom_minimum_width(2, 110 * EDSCALE);
+	tree->set_hide_root(true);
+	tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	vb->add_child(tree);
+
+	status = memnew(Label);
+	status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	status->set_custom_minimum_size(Size2(0, 40) * EDSCALE);
+	vb->add_child(status);
+
+	http = memnew(HTTPRequest);
+	http->set_use_threads(true);
+	http->connect("request_completed", callable_mp(this, &ExtensionCatalogDialog::_request_done));
+	add_child(http);
+
+	consent_dialog = memnew(ConfirmationDialog);
+	consent_text = memnew(RichTextLabel);
+	consent_text->set_custom_minimum_size(Size2(520, 240) * EDSCALE);
+	consent_text->set_selection_enabled(true);
+	consent_dialog->add_child(consent_text);
+	consent_dialog->connect(SceneStringName(confirmed), callable_mp(this, &ExtensionCatalogDialog::_consent_confirmed));
+	add_child(consent_dialog);
+}
+
+#endif // TOOLS_ENABLED

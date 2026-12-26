@@ -32,6 +32,8 @@
 
 #include "package_manager.h"
 
+#include "extension_catalog.h"
+
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
@@ -61,7 +63,8 @@ Dictionary PackageManager::_read_manifest() {
 
 Error PackageManager::_write_manifest(const Dictionary &p_manifest) {
 	Dictionary deps = p_manifest["dependencies"];
-	if (deps.is_empty() && !FileAccess::exists(_manifest_path())) {
+	Dictionary exts = p_manifest.get("extensions", Dictionary());
+	if (deps.is_empty() && exts.is_empty() && !FileAccess::exists(_manifest_path())) {
 		return OK;
 	}
 	Ref<FileAccess> f = FileAccess::open(_manifest_path(), FileAccess::WRITE);
@@ -403,24 +406,39 @@ Dictionary PackageManager::update(const String &p_name) {
 	return _result(ERR_UNAVAILABLE, "This package has no source to update from.", p_name);
 }
 
+// Finds the extension record (packages.json > extensions) whose install folder is res://addons/<name>.
+String PackageManager::_extension_id_for_addon(const String &p_name) {
+	Dictionary exts = _read_manifest().get("extensions", Dictionary());
+	const String dir = String("res://addons").path_join(p_name);
+	for (const Variant &k : exts.keys()) {
+		if (String(Dictionary(exts[k]).get("install_to", String())).trim_suffix("/") == dir) {
+			return k;
+		}
+	}
+	return String();
+}
+
+// Only removes what the package manager installed itself: packages of packages.json (res://packages)
+// and extensions installed from a catalog. Folders in res://addons that were copied by hand or came
+// from the Asset Library are never touched.
 Dictionary PackageManager::remove(const String &p_name) {
 	if (!is_valid_name(p_name)) {
 		return _result(ERR_INVALID_PARAMETER, "Invalid package name.");
 	}
-	const String listed_dir = get_packages_dir().path_join(p_name);
-	const String addon_dir = String("res://addons").path_join(p_name);
 	Dictionary manifest = _read_manifest();
 	Dictionary deps = manifest["dependencies"];
-	String dir;
-	if (deps.has(p_name) && DirAccess::dir_exists_absolute(ProjectSettings::get_singleton()->globalize_path(listed_dir))) {
-		dir = listed_dir;
-	} else if (DirAccess::dir_exists_absolute(ProjectSettings::get_singleton()->globalize_path(addon_dir))) {
-		dir = addon_dir;
-	}
-	if (dir.is_empty() && !deps.has(p_name)) {
+	if (!deps.has(p_name)) {
+		const String ext_id = _extension_id_for_addon(p_name);
+		if (!ext_id.is_empty()) {
+			return ExtensionCatalog::remove_extension(ext_id);
+		}
+		if (DirAccess::dir_exists_absolute(ProjectSettings::get_singleton()->globalize_path(String("res://addons").path_join(p_name)))) {
+			return _result(ERR_UNAUTHORIZED, "\"" + p_name + "\" was not installed by the package manager, so it is not removed. Delete the folder yourself if you want it gone.", p_name);
+		}
 		return _result(ERR_DOES_NOT_EXIST, "Package not found.", p_name);
 	}
-	if (!dir.is_empty()) {
+	const String dir = get_packages_dir().path_join(p_name);
+	if (DirAccess::dir_exists_absolute(ProjectSettings::get_singleton()->globalize_path(dir))) {
 		Ref<DirAccess> da = DirAccess::open(dir);
 		ERR_FAIL_COND_V(da.is_null(), _result(ERR_CANT_OPEN, "Could not open the package folder.", p_name));
 		da->erase_contents_recursive();
@@ -494,6 +512,7 @@ Array PackageManager::list_installed() {
 		row["url"] = entry.get("url", entry.get("path", ""));
 		row["ref"] = entry.get("ref", "");
 		row["installed"] = installed;
+		row["managed"] = true;
 		out.push_back(row);
 		seen.insert(name);
 	}
@@ -510,7 +529,9 @@ Array PackageManager::list_installed() {
 			row["name"] = d;
 			row["display_name"] = String(info["display_name"]);
 			row["version"] = String(info["version"]);
-			row["source"] = "addon";
+			const bool is_extension = !_extension_id_for_addon(d).is_empty();
+			row["source"] = is_extension ? "extension" : "addon";
+			row["managed"] = is_extension;
 			row["path"] = dir;
 			row["url"] = "";
 			row["ref"] = "";

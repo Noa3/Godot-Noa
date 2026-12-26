@@ -37,6 +37,7 @@
 class AcceptDialog;
 class ConfirmationDialog;
 class EditorFileDialog;
+class ExtensionCatalogDialog;
 class Label;
 class LineEdit;
 class Tree;
@@ -55,6 +56,7 @@ class PackageManagerPlugin : public EditorPlugin {
 	EditorFileDialog *folder_dialog = nullptr;
 	ConfirmationDialog *remove_dialog = nullptr;
 	String remove_name;
+	ExtensionCatalogDialog *extensions_dialog = nullptr;
 
 	void _open();
 	void _refresh();
@@ -69,6 +71,7 @@ class PackageManagerPlugin : public EditorPlugin {
 	void _remove_pressed();
 	void _remove_confirmed();
 	void _restore_pressed();
+	void _extensions_pressed();
 
 public:
 	virtual String get_plugin_name() const override { return "GodotNoaPackageManager"; }

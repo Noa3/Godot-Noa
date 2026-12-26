@@ -43,12 +43,14 @@
 // Every call returns a Dictionary with "error" (an Error code), "message" and, where it fits, "name".
 class PackageManager : public Object {
 	GDCLASS(PackageManager, Object);
+	friend class ExtensionCatalog;
 
 	static String _manifest_path();
 	static Dictionary _read_manifest();
 	static Error _write_manifest(const Dictionary &p_manifest);
 	static Dictionary _package_info(const String &p_dir);
 	static String _temp_dir();
+	static String _extension_id_for_addon(const String &p_name);
 	static Error _run_git(const Vector<String> &p_args, String *r_output = nullptr);
 	static Dictionary _result(Error p_error, const String &p_message, const String &p_name = String());
 	static String _name_from_url(const String &p_url);

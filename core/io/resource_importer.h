@@ -158,6 +158,8 @@ public:
 	virtual bool can_import_threaded() const { return false; }
 	// Importers that can only import some files in a worker thread (for example scenes without scripts) override this.
 	virtual bool can_import_threaded_for_file(const String &p_path) const { return can_import_threaded(); }
+	// Rough peak memory in bytes that importing this file needs. Files imported at the same time are limited by it. 0 = small.
+	virtual uint64_t get_import_memory_estimate(const String &p_path) const { return 0; }
 	virtual void import_threaded_begin() {}
 	virtual void import_threaded_end() {}
 

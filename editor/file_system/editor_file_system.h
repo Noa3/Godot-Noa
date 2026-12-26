@@ -382,6 +382,10 @@ class EditorFileSystem : public Node {
 		Semaphore *imported_sem = nullptr;
 		Mutex results_mutex;
 		LocalVector<ReimportResult> results; // Finished by a worker, to be applied on the main thread.
+		// Files that need a lot of memory (scenes) wait until the ones running have finished enough to stay in the budget.
+		Mutex memory_mutex;
+		uint64_t memory_budget = UINT64_MAX;
+		uint64_t memory_used = 0;
 	};
 
 	void _reimport_thread(uint32_t p_index, ImportThreadData *p_import_data);

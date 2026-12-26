@@ -12,3 +12,6 @@ How to repeat the measurement: `python3 gen_mesh_import_test.py 16 4` (project f
 
 ## Candidates (not measured yet)
 Texture compression of many files at once is already threaded by the importer. Still open: thumbnails for scenes and meshes, script checks, export (PCK writing, per file conversion), baking.
+
+## Memory limit for scenes imported at once
+Importing a scene needs about 20 times its file size in memory. Importers report an estimate (`get_import_memory_estimate`, scenes: file size x 30) and the workers of an import group wait until the files running stay inside a budget: half of the available memory, or the editor setting `filesystem/import/memory_budget_mb` (0 = automatic). A file always runs when nothing else runs, even if it alone is above the budget. Cloud measurement with 12 GLB files of 1.8 MB: budget 1 MB (one at a time) 8.6 s, 150 MB (two at a time) 4.9 s, automatic 3.9 s; the imported data is identical.

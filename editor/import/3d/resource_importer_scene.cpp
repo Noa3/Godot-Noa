@@ -3705,6 +3705,13 @@ bool ResourceImporterScene::can_import_threaded_for_file(const String &p_path) c
 	return false;
 }
 
+uint64_t ResourceImporterScene::get_import_memory_estimate(const String &p_path) const {
+	// Measured: importing a scene needs about 20 times its file size (decoded textures, mesh copies, LODs).
+	// 30 keeps a margin.
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	return file.is_valid() ? uint64_t(file->get_length()) * 30 : 0;
+}
+
 void ResourceImporterScene::make_pending_scene_previews() {
 	ERR_FAIL_COND(!Thread::is_main_thread());
 	LocalVector<PendingScenePreview> previews;

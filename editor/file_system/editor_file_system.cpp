@@ -3454,12 +3454,37 @@ void EditorFileSystem::_apply_import_results(ImportThreadData *p_import_data) {
 void EditorFileSystem::_reimport_thread(uint32_t p_index, ImportThreadData *p_import_data) {
 	ResourceLoader::set_is_import_thread(true);
 	int file_idx = p_import_data->reimport_from + int(p_index);
+
+	uint64_t memory_needed = 0;
+	Ref<ResourceImporter> file_importer = ResourceFormatImporter::get_singleton()->get_importer_by_name(p_import_data->reimport_files[file_idx].importer);
+	if (file_importer.is_valid()) {
+		memory_needed = file_importer->get_import_memory_estimate(p_import_data->reimport_files[file_idx].path);
+	}
+	if (memory_needed > 0) {
+		// A file always runs when nothing else does, even if it alone is above the budget.
+		while (true) {
+			{
+				MutexLock lock(p_import_data->memory_mutex);
+				if (p_import_data->memory_used == 0 || p_import_data->memory_used + memory_needed <= p_import_data->memory_budget) {
+					p_import_data->memory_used += memory_needed;
+					break;
+				}
+			}
+			OS::get_singleton()->delay_usec(5000);
+		}
+	}
+
 	ReimportResult result;
 	if (_reimport_file_core(p_import_data->reimport_files[file_idx].path, HashMap<StringName, Variant>(), String(), nullptr, result) == OK) {
 		MutexLock lock(p_import_data->results_mutex);
 		p_import_data->results.push_back(result);
 	}
 	ResourceLoader::set_is_import_thread(false);
+
+	if (memory_needed > 0) {
+		MutexLock lock(p_import_data->memory_mutex);
+		p_import_data->memory_used -= memory_needed;
+	}
 
 	p_import_data->imported_sem->post();
 }
@@ -3577,6 +3602,16 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 					tdata.reimport_from = from;
 					tdata.reimport_files = reimport_files.ptr();
 					tdata.imported_sem = &imported_sem;
+					{
+						// By default scenes may use half of the free memory; the setting overrides it.
+						const uint64_t configured_mb = int64_t(EDITOR_GET("filesystem/import/memory_budget_mb"));
+						const int64_t available = OS::get_singleton()->get_memory_info()["available"];
+						if (configured_mb > 0) {
+							tdata.memory_budget = configured_mb * 1024 * 1024;
+						} else if (available > 0) {
+							tdata.memory_budget = uint64_t(available) / 2;
+						}
+					}
 
 					int item_count = i - from + 1;
 					EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::import group", vformat("%s, %d files", reimport_files[from].importer, item_count));

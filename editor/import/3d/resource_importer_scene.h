@@ -322,6 +322,7 @@ public:
 
 	// Scenes can be imported in worker threads when no script or plugin runs on the result and the format importer allows it.
 	virtual bool can_import_threaded_for_file(const String &p_path) const override;
+	virtual uint64_t get_import_memory_estimate(const String &p_path) const override;
 	// Scene previews need the renderer on the main thread. Worker imports queue them, the editor makes them here.
 	static void make_pending_scene_previews();
 

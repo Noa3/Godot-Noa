@@ -110,9 +110,8 @@ func _initialize() -> void:
 	# Camera, light, environment
 	var cam := Camera3D.new()
 	cam.fov = 30.0
-	cam.position = Vector3(0.1, 0.1, 1.0)
 	root.add_child(cam)
-	cam.look_at(Vector3(0.1, 0.0, 0.0))
+	cam.look_at_from_position(Vector3(0.1, 0.1, 1.0), Vector3(0.1, 0.0, 0.0))
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, 30, 0)
 	sun.shadow_enabled = true
@@ -148,8 +147,9 @@ func _process(_d: float) -> bool:
 		if m[1] == 2:
 			env_node.environment.pathtracing_max_bounces = m[2]
 	if step % per == per - 1:
-		while RenderingServer.get_rendering_not_ready_reasons() != 0:
-			OS.delay_msec(50)
+		# Frames must keep running while shaders compile, so wait by holding this step, never by blocking.
+		if RenderingServer.get_rendering_not_ready_reasons() != 0:
+			return false
 		var img := root.get_texture().get_image()
 		img.save_png(out_dir.path_join("godot_%s.png" % m[0]))
 		var hair_region := Rect2i(SIZE * 3 / 10, SIZE * 12 / 100, SIZE * 25 / 100, SIZE * 25 / 100)

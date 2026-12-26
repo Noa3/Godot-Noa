@@ -2,8 +2,8 @@
 // Own work (Noa additions). Surface meters come from the UV of the mesh (zoom_uv_scale_m).
 //
 // Bands (cell size / feature size):
-//   0 weave           2 mm repeat, yarns 1 mm wide, over/under crimp                 analytic, always evaluated
-//   1 ply twist       0.5 mm, helical ridges of a two-ply yarn                        analytic, always evaluated
+//   0 weave           2 mm repeat, yarns 1 mm wide, round-backed, twill or plain      analytic, always evaluated
+//   1 ply twist       0.25 mm, helical ridges of a two-ply yarn                        analytic, always evaluated
 //   2 fibres          12.5 um pitch, single fibres with random height, gaps, tint      hashed, only while visible
 //   3 fibre surface   3 um, cuticle scales along the fibre and striations across it   hashed, only while visible
 shader_type spatial;
@@ -14,21 +14,23 @@ render_mode cull_disabled;
 uniform vec3 warp_color : source_color = vec3(0.50, 0.11, 0.10);
 uniform vec3 weft_color : source_color = vec3(0.42, 0.09, 0.10);
 uniform float yarn_variation : hint_range(0.0, 0.5) = 0.18;
-uniform float yarn_height_m = 0.00016;    // crimp: how far a yarn rises over and dips under
-uniform float yarn_radius_m = 0.0002;    // crown of a yarn's cross-section
-uniform float ply_height_m = 0.000015;
-uniform float fibre_height_m = 0.0000013;
+uniform int weave : hint_enum("Plain", "Twill 2/2") = 1;
+uniform float yarn_height_m = 0.00011;    // crimp: how far a yarn rises over and dips under
+uniform float yarn_radius_m = 0.00018;   // height of the round crown of a yarn's cross-section
+uniform float yarn_width : hint_range(0.5, 0.98) = 0.86; // yarn width in yarn pitches; the rest is the gap between neighbors
+uniform float ply_height_m = 0.000007;
+uniform float fibre_height_m = 0.0000011;
 uniform float fibre_variation : hint_range(0.0, 1.0) = 0.35;
 uniform float scale_height_m = 0.00000008;
 uniform float striation_height_m = 0.0000002;
-uniform float base_roughness : hint_range(0.0, 1.0) = 0.62;
+uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.62;
 uniform float sheen : hint_range(0.0, 1.0) = 0.35;
 uniform float fold_strength : hint_range(0.0, 2.0) = 0.5;
 
 const float PI2 = 6.28318530718;
 const float T0 = 0.002;   // band 0 cell: 2 x 2 yarns
 const float P0 = 0.001;   // yarn pitch
-const float T1 = 0.0005;  // twist pitch along a yarn
+const float T1 = 0.00025; // twist pitch along a yarn
 const float FIB = 40.0;   // fibres per ply ridge
 const float TW = 3.0;     // slant of the ply ridges (whole number so the pattern stays continuous)
 
@@ -37,8 +39,8 @@ void fragment() {
 	ZoomHit hit = zoom_locate(SCREEN_UV, VERTEX, NORMAL, UV, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, VIEWPORT_SIZE, T0);
 	float f = hit.f;
 	float amount = zoom_amount;
-	float w0 = zoom_fine_weight(T0, f) * amount;
-	float w1 = zoom_fine_weight(T1, f) * amount;
+	float w0 = zoom_fine_weight(8.0e-4, f) * amount; // the yarn pitch is 1 mm: fade before it gets close to 4 pixels
+	float w1 = zoom_fine_weight(4.0e-4, f) * amount;
 	float w2 = zoom_fine_weight(8.0e-6, f) * zoom_near_weight(8.0e-6, hit.screen) * amount;
 	float w3 = zoom_fine_weight(2.6e-6, f) * zoom_near_weight(2.6e-6, hit.screen) * amount;
 	if ((zoom_band_mask & 1) == 0) { w0 = 0.0; }
@@ -46,44 +48,67 @@ void fragment() {
 	if ((zoom_band_mask & 4) == 0) { w2 = 0.0; }
 	if ((zoom_band_mask & 8) == 0) { w3 = 0.0; }
 
-	// Band 0: weave. Cell of 2 x 2 yarns; the yarn on top alternates like a checkerboard.
+	// Band 0: weave. Cell of 2 x 2 yarns; the yarn on top alternates like a checkerboard. A yarn is a round-backed ridge
+	// (elliptic cross-section) that rises over the crossing and dips under the next one; between neighbors is a gap.
 	vec2 y2 = hit.local * 2.0;
 	vec2 yc = floor(y2);
 	vec2 u = y2 - yc;
 	vec2 yi = hit.cell * 2.0 + yc;
-	float sgn = mod(yi.x + yi.y, 2.0) < 0.5 ? 1.0 : -1.0;
 	float A = yarn_height_m;
 	float R = yarn_radius_m;
-	vec2 tt = 2.0 * u - 1.0;
-	float hw = A * sgn * sin(PI * u.y) + R * (1.0 - tt.x * tt.x);   // warp yarn, runs along t
-	float hf = -A * sgn * sin(PI * u.x) + R * (1.0 - tt.y * tt.y);  // weft yarn, runs along s
-	vec2 gw = vec2(-4.0 * R * tt.x, A * sgn * PI * cos(PI * u.y));
-	vec2 gf = vec2(-A * sgn * PI * cos(PI * u.x), -4.0 * R * tt.y);
-	float wA = 1.0 / (1.0 + exp(-(hw - hf) / 5.0e-5));
+	// Over/under wave of the yarns. With period P (2 plain, 4 twill) a warp yarn is over for P/2 weft yarns, then under.
+	// m = (column - row) mod P is exact because the indices stay below 2^24.
+	float P = weave == 0 ? 2.0 : 4.0;
+	float m = mod(yi.x - yi.y, P);
+	float cw = (P * 0.5 - 1.0) * 0.5 - 0.5;
+	float kw = 2.0 * PI / P;
+	float xw = kw * ((m - u.y) - cw) + 0.5 * PI;
+	float xf = kw * ((m + u.x) - 0.25 * P) + 0.5 * PI;
+	float tw = tanh(1.6 * sin(xw)); // flat on the floats, smooth where a yarn dives under the next one
+	float tf = tanh(1.6 * sin(xf));
+	float sw = tw;
+	float sf = tf;
+	float dsw = 1.6 * cos(xw) * (1.0 - tw * tw);
+	float dsf = 1.6 * cos(xf) * (1.0 - tf * tf);
+	float sgn = sw >= 0.0 ? 1.0 : -1.0;
+	float hwid = 0.5 * yarn_width;
+	vec2 tt = (u - 0.5) / hwid; // -1 .. 1 across each yarn, beyond that is the gap
+	vec2 q = sqrt(max(1.0 - tt * tt, vec2(0.0)) + 0.02);
+	vec2 prof = q - sqrt(0.02);
+	vec2 dprof = -tt / q * step(abs(tt), vec2(1.0));
+	float hw = R * prof.x + A * sw;    // warp yarn, runs along t
+	float hf = R * prof.y - A * sf;    // weft yarn, runs along s
+	vec2 gw = vec2(R * dprof.x / (hwid * P0), -A * dsw * -kw / P0);
+	vec2 gf = vec2(-A * dsf * kw / P0, R * dprof.y / (hwid * P0));
+	float wA = 1.0 / (1.0 + exp(-(hw - hf) / 4.0e-5));
 	float height = mix(hf, hw, wA);
-	vec2 g0 = mix(gf, gw, wA) / P0;
+	vec2 g0 = mix(gf, gw, wA);
+	g0 = g0 / max(1.0, length(g0) / 2.5); // the sides of a yarn are steep, not vertical
 	bool warp_top = wA > 0.5;
+	vec2 edge_t = smoothstep(vec2(0.8), vec2(1.05), abs(tt));
+	float gap = edge_t.x * edge_t.y; // no yarn at all here: the hole between four yarns
+	float side = warp_top ? edge_t.x : edge_t.y; // the top yarn's own edge: darker where it falls away
 
 	// Band 1: ply twist on the yarn that is on top.
 	vec2 c1 = hit.cell;
 	vec2 l1 = hit.local;
-	zoom_refine(c1, l1, 4.0);
+	zoom_refine(c1, l1, 8.0);
 	float along = warp_top ? l1.y : l1.x;
 	float across = warp_top ? u.x : u.y;
 	float c1a = mod(warp_top ? c1.y : c1.x, 262144.0); // 40 x this stays exact in 32 bits
 	float yarn_id = warp_top ? yi.x : yi.y;
-	float sc = along + TW * across;
+	float wobble = 0.1 * sin(PI2 * along + 1.7 * yarn_id);
+	float sc = along + TW * across + wobble;
 	vec2 gsc = warp_top ? vec2(TW / P0, 1.0 / T1) : vec2(1.0 / T1, TW / P0);
 	float ply_phase = PI2 * sc;
-	vec2 g1 = -ply_height_m * PI2 * sin(ply_phase) * gsc;
+	float crown = warp_top ? prof.x : prof.y;
+	vec2 g1 = -ply_height_m * (0.25 + crown) * PI2 * sin(ply_phase) * gsc;
 
 	vec2 gfib = vec2(0.0);
 	float tint = 1.0;
 	float ao = 1.0;
 	float edge_dark = 1.0;
 	float tint_yarn = 1.0 + yarn_variation * (zoom_rand(vec2(yarn_id, warp_top ? 1.0 : 2.0), 11u) - 0.5) * 2.0;
-	float seg_var = zoom_rand(yi, 13u);
-	tint_yarn *= 1.0 + 0.5 * yarn_variation * (seg_var - 0.5);
 
 	// Bands 2 and 3 are hashed, so they only run while a pixel is small enough to resolve a fibre.
 	if (w2 > 0.002) {
@@ -110,7 +135,7 @@ void fragment() {
 		vec2 fid2 = vec2(fib2 + 28.0 * c1a, yarn_id * 2.0 + (warp_top ? 0.0 : 1.0) + 7919.0);
 		float q1b = zoom_rand(fid2, 41u);
 		float q2b = zoom_rand(fid2, 42u);
-		float present_b = step(0.35, q2b);
+		float present_b = step(0.7, q2b);
 		float fhb = fibre_height_m * (0.5 + 0.9 * q1b) * present_b;
 		float tb = 2.0 * lb - 1.0;
 		float hb = fhb * (1.0 - tb * tb) + fibre_height_m * (q1b - 0.4);
@@ -146,15 +171,17 @@ void fragment() {
 	vec3 et = cross(n, es) * zoom_t_sign;
 	NORMAL = normalize(n - G.x * es - G.y * et);
 
+	// Occlusion: a yarn is darker where it dips under the next one and at its sides, the holes are nearly black.
 	float cav = clamp(0.5 + 0.5 * height / (yarn_height_m + yarn_radius_m), 0.0, 1.0);
-	ao = mix(1.0, mix(0.7, 1.0, cav), w0) * ao;
+	float weave_ao = mix(0.35, 1.0, cav) * (1.0 - 0.35 * side) * (1.0 - 0.8 * gap);
+	ao = mix(0.8, weave_ao, w0) * ao;
 	// Colour differences between yarns are only drawn while single yarns can be told apart.
 	vec3 base = mix(0.5 * (warp_color + weft_color), warp_top ? warp_color : weft_color, w0);
-	float ply_shade = 1.0 + 0.18 * w1 * cos(ply_phase);
+	float ply_shade = 1.0 + 0.1 * w1 * cos(ply_phase);
 	ALBEDO = base * mix(1.0, tint_yarn, w0) * ply_shade * tint * edge_dark;
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.6;
-	ROUGHNESS = zoom_fold_roughness(base_roughness, var_unresolved);
+	ROUGHNESS = zoom_fold_roughness(roughness, var_unresolved);
 	SPECULAR = 0.25;
 	RIM = sheen;
 	RIM_TINT = 0.6;

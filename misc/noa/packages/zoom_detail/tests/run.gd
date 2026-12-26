@@ -31,6 +31,8 @@ func test_plan_zoom() -> void:
 		var got := 2.0 * plan.x * tan(deg_to_rad(plan.y * 0.5)) / height
 		check(absf(got / f - 1.0) < 1e-6, "plan_zoom pixel size for %s (got %s)" % [f, got])
 		check(plan.x >= 0.05 - 1e-9 and plan.x <= 1.5 + 1e-9, "plan_zoom distance in range for %s" % f)
+	for kind in [ZoomSurface.Kind.FABRIC, ZoomSurface.Kind.SKIN]:
+		check(ZoomSurface.MIN_PIXEL_SIZE.has(kind) and ZoomSurface.MIN_PIXEL_SIZE[kind] > 0.0, "a minimum pixel size for every kind")
 	var far := ZoomSurface.plan_zoom(1e-3, height)
 	var near := ZoomSurface.plan_zoom(1e-8, height)
 	check(near.y < far.y, "the lens narrows when zooming in")

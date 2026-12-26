@@ -25,6 +25,7 @@ The shaders can also be used alone (`shaders/zoom_fabric.gdshader`, `shaders/zoo
 
 ## Limits
 
+- **Where it ends.** `ZoomSurface.MIN_PIXEL_SIZE` says how far each kind is convincing: fabric 1 µm per pixel (single fibres), skin 100 nm per pixel (cell plates). Further in, the shader still works but shows no new structure. The demo stops there.
 - The silhouette is the mesh. Single threads, hairs and the fibre fuzz at the edge need real geometry spawned near the camera. BBMesh (a cluster LOD for static triangle meshes) is not the tool for that; generated strands (instanced tapered tubes placed by the same hash as the pores) are.
 - Engine limits: the camera near plane must stay above about 5e-7 m (use the telephoto path of `plan_zoom`), and mesh vertices are 32-bit (noise of about 6e-8 times the distance from the camera). For geometry far from the origin use the large_world FloatingOrigin or a double-precision build.
 - Anchored mode needs a perspective camera.

@@ -8,17 +8,19 @@ It is a **material** question, not a mesh question. The geometry stays what it i
 
 **Bands by pixel footprint.** Each band has a cell size `T`. With `f` the size of a pixel on the surface (meters, the screen pixel size divided by the cosine to the normal), a band is faded in by `1 - smoothstep(0.08 T, 0.4 T, f)` and out again when its cells are more than a few screens large (`zoom_near_weight`). Only bands with a weight above 0.002 are evaluated, so one or two hashed bands run per pixel; cheap smooth bands always run. Fading is continuous in `f`, so there is no popping while zooming.
 
-| Band | Fabric (T) | Skin (T) |
+| Band | Fabric | Skin |
 | --- | --- | --- |
-| 0 | weave, 2 mm (over/under crimp) | creases, 30 mm |
-| 1 | ply twist, 0.5 mm | fine line network, 1.5 mm |
-| 2 | fibres (two crossing families), about 8 µm | pores with hair-root core, 0.3 mm |
-| 3 | fibre surface (scales, striations), about 2.6 µm | cell plates (Voronoi), 30 µm |
-| 4 | | micro relief, 3 µm |
+| 0 | twill 2/2 (or plain) weave, 1 mm yarn pitch: round-backed yarns that dive under the next one, gaps between neighbors | soft, irregular tone (two octaves of gradient noise), 30 mm |
+| 1 | two-ply twist of the yarn on top, 0.25 mm | irregular polygonal skin fields (jittered cellular pattern, warped, slightly stretched), about 1 mm, with furrows of varying depth, and shallow pores where three furrows meet |
+| 2 | single fibres (two crossing families), about 8 µm | fine secondary furrows in other directions, 0.3 mm, shallow |
+| 3 | fibre surface (scales, striations), about 2.6 µm | cell plates (cellular pattern), about 24 µm, flat with thin, low borders and a small tilt each |
+| 4 | | micro relief, 3 µm (three octaves of gradient noise on offset lattices) |
+
+The furrows use the exact distance to the nearest cell border (second pass over the neighbors), not `d2 - d1`, which has a seam at every corner. Fields and plates are warped by a noise a little, so their borders are not straight. Where a band's feature is thinner than 3 pixels it is faded out; the feature size, not the cell size, sets the fade (a furrow is a tenth of a field wide).
 
 **No shimmer.** What a pixel can no longer resolve is not thrown away: the variance of the faded-out normal detail is folded into roughness (`zoom_fold_roughness`), so the specular lobe widens instead of sparkling. Albedo differences between yarns or blotches fade the same way. Screen-space subsurface scattering is faded out as pixels get small, because Godot's blur smears micro detail (it produced a 32 px plaid pattern at 1 µm pixels).
 
-**Precision.** 32-bit UV or position cannot address a 3 µm cell on a 30 cm patch, let alone a 30 km one. Coordinates are therefore a **cell index plus a local position** in band 0, and finer bands are exact integer subdivisions (`zoom_refine`). Cell indices wrap at 2^19 (`ZOOM_WRAP`); the hash reduces every index the same way, so the pattern repeats and neighbours stay consistent. On top of that `ZoomSurface` finds the focus point under the screen centre in 64-bit (GDScript scalars are doubles, a custom Möller–Trumbore replaces `TriangleMesh.intersect_ray`, which rejects triangles below a few millimeters) and sends the shader the focus point relative to the camera. The shader adds only the small offset of each pixel ray (exact tangent plane intersection where it agrees with the mesh depth). The mode is `auto`: naive UV coordinates while pixels are larger than 50 nm, anchored below.
+**Precision.** 32-bit UV or position cannot address a 3 µm cell on a 30 cm patch, let alone a 30 km one. Coordinates are therefore a **cell index plus a local position** in band 0, and finer bands are exact integer subdivisions (`zoom_refine`). Cell indices wrap at 2^19 (`ZOOM_WRAP`); the hash reduces every index the same way, so the pattern repeats and neighbours stay consistent. On top of that `ZoomSurface` finds the focus point under the screen centre in 64-bit (GDScript scalars are doubles, a custom Möller–Trumbore replaces `TriangleMesh.intersect_ray`, which rejects triangles below a few millimeters) and sends the shader the focus point relative to the camera. The shader adds only the small offset of each pixel ray (exact tangent plane intersection where it agrees with the mesh depth). The mode is `auto`: naive UV coordinates while pixels are larger than 50 nm, anchored below. Below 1 µm per pixel the shader always takes the tangent plane of the focus for the depth: the mesh's own 32-bit rounding noise would otherwise tear the pattern along triangle edges. A noise on a coarser lattice must be built from an integer cell index (`floor(c / 4)` and `(c mod 4 + l) / 4`), never from `c * 0.25`: the fractional cell index silently jumped at every cell border and showed as straight seams.
 
 **Camera.** The camera stays at the origin and the surface moves to it (`ZoomSurface.frame_focus`). `ZoomSurface.plan_zoom` dollies to 5 cm, then narrows the field of view. This avoids float32 positions, depth precision and the near plane: the frustum code errors at a near plane of about 5e-8 m, and near >= 5e-7 m worked. A dolly to 1 µm with near = 0.5 d rendered like the telephoto in the tests.
 
@@ -36,21 +38,19 @@ All measured in the cloud container with the standard Godot 4.8 binary and lavap
 
 A camera 10 km or 1000 km from the origin gives the same pattern (5-10 px lateral shift from the quantised object origin).
 
-**Fidelity against a 3x supersampled reference** (`tests/fidelity.gd`, RMS, "fade" is the default, "no fade" evaluates every band at full strength, "flat" has no zoom detail at all):
+**Fidelity against a 3x supersampled reference** (`tests/fidelity.gd`, RMS 0-255; "fade" is the default, "no fade" evaluates every band at full strength, "flat" has no zoom detail at all):
 
 | Pixel size | fabric fade / no fade / flat | skin fade / no fade / flat |
 | --- | --- | --- |
-| 1 mm | 4.0 / 12.3 / 4.9 | 2.1 / 15.3 / 3.4 |
-| 100 µm | 4.3 / 12.1 / 12.9 | 8.5 / 22.8 / 14.4 |
-| 10 µm | 0.7 / 12.5 / 14.4 | 8.2 / 15.4 / 25.6 |
-| 1 µm | not measured | 6.9 / 3.5 / 28.6 |
+| 1 mm | 0.7 / 11.8 / 1.1 | 2.0 / 8.5 / 2.8 |
+| 100 µm | 3.2 / 13.1 / 9.2 | 6.5 / 14.1 / 8.5 |
+| 10 µm | 0.6 / 13.3 / 10.5 | 0.9 / 11.9 / 12.5 |
+| 3 µm | 7.3 / 11.6 / 10.0 | 3.7 / 10.4 / 13.0 |
+| 1 µm | 7.9 / 6.3 / 12.2 | 4.1 / 5.7 / 13.2 |
 
-(Fabric rows are 1e-3, 1e-4, 1e-5; skin rows 1e-3, 1e-4, 1e-5, 1e-6.) Shimmer for a quarter-pixel camera move: 1-5 with fade, 15-19 (fabric) and 5-30 (skin) without. At 1 µm and below, resolved detail moves with the camera, which also counts in this number, and the faded picture is slightly softer than the reference (that is the 6.9 against 3.5).
+Shimmer for a quarter-pixel camera move: 0.5-4 with fade, 12-20 without (fabric 8 at 1 µm, skin 6). At 1 µm the faded picture is a bit softer than the reference (7.9 against 6.3 for fabric): detail starts to fade before it is fully resolved, on purpose, so that nothing shimmers. "Flat" is the plain material: it has no shimmer, but it is also wrong by 10 or more below 100 µm because the detail is missing.
 
-**Cost per band** (`tests/cost.gd`, median ms per frame, extra over the base material with lighting):
-
-- Skin: pores +2.5 to +3.9 ms where visible, plates and micro relief +1 to +4 ms, creases and line network 0 to +1.7 ms. With nothing visible (1 mm pixels) the full shader costs the same as the base material.
-- Fabric: every band 0 to +1.6 ms.
+**Cost per band** (`tests/cost.gd`, median ms per frame on lavapipe, extra over the base material with lighting): about +1 to +6 ms per visible skin band (the two cellular bands cost most: +4 to +6 ms for the skin lines, +2 to +4 ms for the furrows and plates), 0 to +1.7 ms for every fabric band. With nothing visible (1 mm pixels) the full shader costs the same as the base material. Together the skin shader adds about 7 to 12 ms on this CPU renderer between 100 µm and 100 nm; a GPU has to give its own numbers.
 
 ## Limits
 
@@ -58,7 +58,8 @@ A camera 10 km or 1000 km from the origin gives the same pattern (5-10 px latera
 - **BBMesh is the wrong tool for that.** It is a cluster LOD for static triangle meshes and needs a built mesh. Strands are procedural and many. The suitable approach is generated strand geometry near the camera: a MultiMesh of tapered tubes or ribbons within a radius of the focus point, spawned only when `f` is small, placed by the same hash as the pores (a GDScript copy of `zoom_hash`), culled when the camera leaves. This is a follow-up, not part of 1.0.
 - **Engine float limits.** The shader pattern is exact, the mesh is not: vertices are 32-bit, so vertex noise is about 6e-8 times the distance from the camera. For geometry far from the origin, use `large_world` FloatingOrigin or a `precision=double` build. The near plane must stay above about 5e-7 m.
 - **Perspective cameras only** for anchored mode; an orthographic camera falls back to naive coordinates.
-- **Known artefacts in the stills.** At pixel sizes of 100 nm and below the skin shows a few straight seams where the plane intersection and the mesh depth disagree, and the fabric below 10 µm looks stylised (smooth facets of one fibre family). This is a trial; the look of the deepest levels is not tuned. The 3 nm step is a zoom into one cell plate and is intentionally almost smooth.
+- **Where the zoom ends.** Fabric ends at 1 µm per pixel (an 800 µm view of single fibres, `ZoomSurface.MIN_PIXEL_SIZE`), skin at 100 nm per pixel (an 80 µm view of cell plates and their relief). Below that the shader keeps working and the coordinates stay exact, but no new structure appears: the fibres and plates only get bigger and the fabric shows its hash cells. The demo stops there. Nothing is shown that is not convincing.
+- **What the stills show.** Fabric at 10 µm to 1 mm per pixel reads as plied yarns in a twill, at 3 µm as one yarn with its twist, at 1 µm as fibres crossing. The cloth is a stylised red twill, not a photograph of a fabric. Skin looks like dry skin under a macro lens: polygonal fields with furrows, plates with micro relief; hairs are missing (geometry) and the pores are only shallow dents.
 - The fabric and skin parameters are guesses by eye. Nothing was measured on real cloth or skin.
 
 ## Testing on a PC

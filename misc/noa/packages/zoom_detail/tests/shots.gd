@@ -49,7 +49,7 @@ func _run() -> void:
 	surf.get_zoom_material().set_shader_parameter("zoom_mode", int(args.get("mode", "2")))
 	surf.get_zoom_material().set_shader_parameter("zoom_band_mask", int(args.get("mask", "255")))
 	if args.has("sss"):
-		surf.get_zoom_material().set_shader_parameter("subsurface", float(args["sss"]))
+		surf.get_zoom_material().set_shader_parameter("sss_strength", float(args["sss"]))
 	surf.get_zoom_material().set_shader_parameter("zoom_debug", int(args.get("debug", "0")))
 	surf.get_zoom_material().set_shader_parameter("zoom_amount", float(args.get("amount", "1.0")))
 	if args.has("scale"):

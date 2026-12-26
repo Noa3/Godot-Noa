@@ -75,7 +75,7 @@ func _run() -> void:
 	surf.auto_update = false
 	root.add_child(surf)
 	var mat := surf.get_zoom_material()
-	mat.set_shader_parameter("subsurface", 0.0)
+	mat.set_shader_parameter("sss_strength", 0.0)
 	var W := 640
 	var Hh := 360
 	var lo := SubViewport.new()

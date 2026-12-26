@@ -19,6 +19,10 @@ const SHADERS := {
 }
 ## Size of band 0 for each kind (the same number is in the shader).
 const BAND0 := {Kind.FABRIC: 0.002, Kind.SKIN: 0.03}
+## The smallest pixel size (meters per pixel) at which each kind still looks convincing. Below it the shader keeps
+## working (and the numbers stay exact) but no new structure comes: fabric ends with single fibres (about 1 micrometer
+## per pixel), skin with cell plates and their relief (about 100 nanometers per pixel).
+const MIN_PIXEL_SIZE := {Kind.FABRIC: 1.0e-6, Kind.SKIN: 1.0e-7}
 
 @export var kind: Kind = Kind.FABRIC:
 	set(value):

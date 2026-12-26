@@ -2,7 +2,6 @@ extends Node3D
 ## Demo: mouse wheel zooms stepless between 1 m and a single fibre or cell. Tab switches fabric and skin, drag with the
 ## left button moves the focus, R resets.
 
-const MIN_PIXEL := 3.0e-9
 const MAX_PIXEL := 1.0e-3
 
 var _surface: ZoomSurface
@@ -42,6 +41,7 @@ func _ready() -> void:
 
 func _set_kind(kind: ZoomSurface.Kind) -> void:
 	_surface.kind = kind
+	_log_f = maxf(_log_f, log(ZoomSurface.MIN_PIXEL_SIZE[kind]))
 	if kind == ZoomSurface.Kind.FABRIC:
 		_surface.mesh = ZoomDemoMeshes.cloth()
 		_surface.uv_scale_m = 0.4
@@ -75,7 +75,7 @@ func _format_length(m: float) -> String:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_log_f = maxf(_log_f - 0.12, log(MIN_PIXEL))
+			_log_f = maxf(_log_f - 0.12, log(ZoomSurface.MIN_PIXEL_SIZE[_surface.kind]))
 			_apply()
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_log_f = minf(_log_f + 0.12, log(MAX_PIXEL))

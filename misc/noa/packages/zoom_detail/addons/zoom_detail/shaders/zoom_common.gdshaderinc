@@ -107,6 +107,79 @@ void zoom_refine(inout vec2 cell, inout vec2 l, float ratio) {
 	l = q - fl;
 }
 
+// Cellular pattern: the three nearest feature points of a jittered lattice (cell index c, position l in the cell).
+// st stretches the metric (st.y > 1 makes the cells long along x). Distances are in cell units; g1..g3 are their
+// derivatives along l, cell1 is the cell of the nearest point.
+struct ZoomVor {
+	float d1;
+	float d2;
+	float d3;
+	vec2 g1;
+	vec2 g2;
+	vec2 g3;
+	vec2 cell1;
+	vec2 p1;        // displacement from the nearest and second nearest point, in the stretched metric
+	vec2 p2;
+	vec2 st;
+	float border;   // twice the distance to the nearest border of the cell
+	vec2 gborder;
+};
+
+ZoomVor zoom_voronoi(vec2 c, vec2 l, uint salt, float jitter, vec2 st) {
+	ZoomVor v;
+	v.d1 = 9.0; v.d2 = 9.0; v.d3 = 9.0;
+	v.g1 = vec2(0.0); v.g2 = vec2(0.0); v.g3 = vec2(0.0);
+	v.cell1 = c;
+	v.p1 = vec2(0.0);
+	v.p2 = vec2(0.0);
+	v.st = st;
+	v.border = 9.0;
+	v.gborder = vec2(0.0);
+	vec2 ps_all[9];
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			vec2 nb = vec2(float(i), float(j));
+			vec2 ctr = nb + 0.5 + jitter * (zoom_rand2(c + nb, salt) - 0.5);
+			vec2 ps = (l - ctr) * st;
+			ps_all[(j + 1) * 3 + (i + 1)] = ps;
+			float d = max(length(ps), 1.0e-5);
+			vec2 g = ps * st / d;
+			if (d < v.d1) {
+				v.d3 = v.d2; v.g3 = v.g2;
+				v.d2 = v.d1; v.g2 = v.g1; v.p2 = v.p1;
+				v.d1 = d; v.g1 = g; v.p1 = ps; v.cell1 = c + nb;
+			} else if (d < v.d2) {
+				v.d3 = v.d2; v.g3 = v.g2;
+				v.d2 = d; v.g2 = g; v.p2 = ps;
+			} else if (d < v.d3) {
+				v.d3 = d; v.g3 = g;
+			}
+		}
+	}
+	// Second pass: exact distance to the nearest border of the cell (over all neighbors, so it has no seam at corners).
+	for (int k = 0; k < 9; k++) {
+		vec2 pk = ps_all[k];
+		vec2 u = v.p1 - pk;
+		float lu = length(u);
+		if (lu > 1.0e-4) {
+			float b = 0.5 * (dot(pk, pk) - dot(v.p1, v.p1)) / lu;
+			if (b < v.border) {
+				v.border = b;
+				v.gborder = (pk - v.p1) * v.st / lu;
+			}
+		}
+	}
+	v.border *= 2.0;
+	v.gborder *= 2.0;
+	return v;
+}
+
+// Twice the distance from the pixel to the nearest border of its cell, and the derivative along l.
+float zoom_border(ZoomVor v, out vec2 g) {
+	g = v.gborder;
+	return v.border;
+}
+
 // Visible fraction of a band with cell size T at pixel size f: 1 while a cell covers 12 or more pixels, 0 from 2.5 pixels.
 float zoom_fine_weight(float T, float f) {
 	if (zoom_no_fade) {
@@ -148,7 +221,9 @@ ZoomHit zoom_locate(vec2 screen_uv, vec3 vertex, vec3 normal, vec2 uv, mat4 proj
 			// The pixel's ray meets the tangent plane of the focus point. Where the real mesh is within its own rounding
 			// noise of that plane, the plane is the more exact surface.
 			float kp = dot(zoom_focus_normal, zoom_focus_view) / den;
-			if (abs(kp - depth) < 2.0 * zoom_vertex_noise + 0.25 * h.f) {
+			// Below one micrometer per pixel the plane is always taken: the view is then smaller than a millimeter, where the
+			// mesh is flat to well under a pixel, while its own 32-bit rounding noise would tear the pattern along triangle edges.
+			if (h.f < 1.0e-6 || abs(kp - depth) < 2.0 * zoom_vertex_noise + 0.25 * h.f) {
 				k = kp;
 				h.plane = true;
 			}

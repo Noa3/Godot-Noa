@@ -73,6 +73,8 @@ static constexpr RaygenShaderOption RAYGEN_SHADER_OPTIONS[] = {
 	{ SceneShaderRaytracing::RT_FLAG_RAY_QUERY_SHADOWS_ENABLED, "#define USE_RAY_QUERY_SHADOWS\n" },
 	{ SceneShaderRaytracing::RT_FLAG_LIGHT_REUSE_ENABLED, "#define RT_LIGHT_REUSE_ENABLED\n" },
 	{ SceneShaderRaytracing::RT_FLAG_LIGHT_REUSE_SPATIAL, "#define RT_LIGHT_REUSE_SPATIAL\n" },
+	{ SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE, "#define RT_RADIANCE_CACHE\n" },
+	{ SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE_DEBUG, "#define RT_RADIANCE_CACHE_DEBUG\n" },
 
 };
 
@@ -749,9 +751,9 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 		sample_count = MAX(1, env_storage->environment_get_pathtracing_samples_per_pixel(p_environment));
 		max_bounces = MAX(0, env_storage->environment_get_pathtracing_max_bounces(p_environment));
 		if (RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED) {
-			// Fast ray tracing mode: one sample and at most one bounce.
+			// Fast ray tracing mode: one sample and few bounces (rendering/raytracing/preview/max_bounces, 1 by default).
 			sample_count = 1;
-			max_bounces = MIN(max_bounces, 1);
+			max_bounces = MIN(max_bounces, CLAMP((int)GLOBAL_GET_CACHED(int, "rendering/raytracing/preview/max_bounces"), 0, 4));
 		}
 		// Both denoisers read the guide buffers that this flag makes the trace write.
 		const RSE::PathtracingDenoiser denoiser = get_effective_denoiser(p_environment);
@@ -774,6 +776,12 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 		flags |= RT_FLAG_LIGHT_REUSE_ENABLED;
 		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/light_reuse_spatial")) {
 			flags |= RT_FLAG_LIGHT_REUSE_SPATIAL;
+		}
+	}
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/radiance_cache/enabled")) {
+		flags |= RT_FLAG_RADIANCE_CACHE;
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/radiance_cache/debug_cells")) {
+			flags |= RT_FLAG_RADIANCE_CACHE_DEBUG;
 		}
 	}
 
@@ -1045,6 +1053,12 @@ bool SceneShaderRaytracing::_ensure_variant_compile_context(uint32_t p_rt_flags)
 	}
 	if (p_rt_flags & RT_FLAG_LIGHT_REUSE_SPATIAL) {
 		inject_define(sources, "#define RT_LIGHT_REUSE_SPATIAL\n");
+	}
+	if (p_rt_flags & RT_FLAG_RADIANCE_CACHE) {
+		inject_define(sources, "#define RT_RADIANCE_CACHE\n");
+	}
+	if (p_rt_flags & RT_FLAG_RADIANCE_CACHE_DEBUG) {
+		inject_define(sources, "#define RT_RADIANCE_CACHE_DEBUG\n");
 	}
 
 	// Procedural templates come from intersection stage; strip from base HG0 path.

@@ -2445,9 +2445,11 @@ void EditorFileSystem::_update_script_classes() {
 	{
 		MutexLock update_script_lock(update_script_mutex);
 
+		EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::_update_script_classes: register", vformat("%d scripts", update_script_paths.size()));
 		EditorProgress *ep = nullptr;
 		if (update_script_paths.size() > 1) {
-			if (MessageQueue::get_singleton()->is_flushing()) {
+			// A modal progress dialog runs the main loop (a whole frame) when it opens. Only the first scan is worth it.
+			if (!first_scan || MessageQueue::get_singleton()->is_flushing()) {
 				// Use background progress when message queue is flushing.
 				ep = memnew(EditorProgress("update_scripts_classes", TTR("Registering global classes..."), update_script_paths.size(), false, true));
 			} else {
@@ -2468,13 +2470,20 @@ void EditorFileSystem::_update_script_classes() {
 		update_script_paths.clear();
 	}
 
-	EditorNode::get_editor_data().script_class_save_global_classes();
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_update_script_classes: save global classes");
+		EditorNode::get_editor_data().script_class_save_global_classes();
+	}
 
-	emit_signal("script_classes_updated");
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::script_classes_updated handlers");
+		emit_signal("script_classes_updated");
+	}
 
 	// Rescan custom loaders and savers.
 	// Doing the following here because the `filesystem_changed` signal fires multiple times and isn't always followed by script classes update.
 	// So I thought it's better to do this when script classes really get updated
+	EDITOR_STALL_SCOPE("EditorFileSystem::_update_script_classes: custom loaders and savers");
 	ResourceLoader::remove_custom_loaders();
 	ResourceLoader::add_custom_loaders();
 	ResourceSaver::remove_custom_savers();

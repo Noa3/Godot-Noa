@@ -51,10 +51,12 @@ func _init() -> void:
 		return
 	var shader := rd.shader_create_from_spirv(spirv)
 
-	var vertex_format := rd.vertex_format_create([])
+	var vertex_format := RenderingDevice.INVALID_FORMAT_ID
+	var blend := RDPipelineColorBlendState.new()
+	blend.attachments.append(RDPipelineColorBlendStateAttachment.new())
 	var pipeline := rd.render_pipeline_create(shader, rd.framebuffer_get_format(fb), vertex_format,
 			RenderingDevice.RENDER_PRIMITIVE_TRIANGLES, RDPipelineRasterizationState.new(),
-			RDPipelineMultisampleState.new(), RDPipelineDepthStencilState.new(), RDPipelineColorBlendState.new())
+			RDPipelineMultisampleState.new(), RDPipelineDepthStencilState.new(), blend)
 
 	# 16 commands {vertexCount, instanceCount, firstVertex, firstInstance}; only the first 7 are real.
 	var commands := PackedInt32Array()

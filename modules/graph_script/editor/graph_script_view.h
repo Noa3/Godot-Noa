@@ -98,6 +98,11 @@ class GraphScriptView : public VBoxContainer {
 	Button *add_button = nullptr;
 	CheckBox *fold_check = nullptr;
 	GraphScriptAddDialog *add_dialog = nullptr;
+	// Set when the Add menu was opened by pulling a wire into empty space: the node the wire
+	// came from. Value wires insert a statement that uses the value, flow wires insert after
+	// the statement.
+	int add_from_node = -1;
+	bool add_from_flow = false;
 	ConfirmationDialog *code_dialog = nullptr;
 	TextEdit *code_edit = nullptr;
 	Timer *refresh_timer = nullptr;
@@ -148,6 +153,7 @@ class GraphScriptView : public VBoxContainer {
 	void _code_dialog_confirmed();
 	void _add_pressed();
 	void _add_picked(const String &p_code, bool p_custom);
+	void _add_for_wire(int p_node, int p_port);
 	void _insert_code(const String &p_code);
 	void _undo();
 	void _redo();

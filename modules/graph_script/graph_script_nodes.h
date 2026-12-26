@@ -41,6 +41,13 @@
 // `class_name` (called as `ClassName.function()`). Nothing has to be registered. The
 // description comes from the `##` doc comment above the function, and a line
 // `@category Some/Path` in that comment chooses where it appears in the menu.
+// A parameter of a function that is offered as a node.
+struct GraphScriptNodeParam {
+	String name;
+	String type; // As written, empty if untyped.
+	String default_text; // Empty if the parameter has no default.
+};
+
 struct GraphScriptNodeEntry {
 	String name; // Shown in the menu, the function name.
 	String category; // "Gameplay/Health"; folders are separated by "/".
@@ -49,6 +56,16 @@ struct GraphScriptNodeEntry {
 	String code; // The statement that is inserted, with placeholder values.
 	String source_path; // Script the function comes from, empty for built-in entries.
 	bool custom = false; // "Custom Code...": the menu asks for the text.
+
+	// For a call: what is in front of the name (`Stats.`), and the parameters. Used to put a
+	// value that is dragged out of a node into a fitting parameter.
+	String call_prefix;
+	Vector<GraphScriptNodeParam> parameters;
+	// For the basics that take one value (Print, Variable, ...): the statement with the
+	// marker GraphScriptNodes::VALUE_MARKER where the value goes, and the type it needs
+	// (empty: any).
+	String value_template;
+	String value_type;
 };
 
 class GraphScriptNodes {
@@ -66,4 +83,16 @@ public:
 
 	// A value that is valid for a parameter of this type, used until a value is connected.
 	static String get_placeholder(const String &p_type);
+
+	// Where the value goes in GraphScriptNodeEntry::value_template.
+	static const char *VALUE_MARKER;
+
+	// Can a value of type p_value be given to something that takes p_param? Unknown types
+	// (empty) fit everything; int fits float; classes fit their base classes.
+	static bool types_compatible(const String &p_param, const String &p_value);
+
+	// The entry as it would be inserted with p_value_text (an expression of type p_value_type)
+	// as its argument: the first parameter that takes it, or the value of a basic. Returns
+	// false when the entry has no place for such a value.
+	static bool make_entry_for_value(const GraphScriptNodeEntry &p_entry, const String &p_value_type, const String &p_value_text, GraphScriptNodeEntry &r_entry);
 };

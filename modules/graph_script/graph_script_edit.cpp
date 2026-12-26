@@ -452,6 +452,38 @@ bool GraphScriptEdit::plan_connect(const String &p_source, const GraphScriptFunc
 	return plan_replace(p_source, target, text, r_change, r_error);
 }
 
+bool GraphScriptEdit::get_value_text(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, String &r_text, String &r_error) {
+	const int index = p_function.find_node(p_node);
+	if (index < 0 || p_port < 0 || p_port >= p_function.nodes[index].outputs.size() || p_function.nodes[index].outputs[p_port].exec) {
+		r_error = TTR("The graph is out of date.");
+		return false;
+	}
+	return source_text_of_output(p_source, p_function.nodes[index], p_port, r_text, r_error);
+}
+
+bool GraphScriptEdit::plan_insert_for_value(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error) {
+	const int index = p_function.find_node(p_from_node);
+	if (index < 0) {
+		r_error = TTR("The graph is out of date.");
+		return false;
+	}
+	const GraphScriptNode &from = p_function.nodes[index];
+	if (from.kind == GraphScriptNode::KIND_STATEMENT) {
+		return plan_insert_after(p_source, from, p_snippet, r_change, r_error);
+	}
+	if (from.kind == GraphScriptNode::KIND_ENTRY) {
+		for (const GraphScriptNode &n : p_function.nodes) {
+			if (n.kind == GraphScriptNode::KIND_STATEMENT && n.range.is_valid()) {
+				return plan_insert_before(p_source, n, p_snippet, r_change, r_error);
+			}
+		}
+		r_error = TTR("There is no place to add code here.");
+		return false;
+	}
+	r_error = TTR("This value is part of an expression. Store it in a variable in the code first, then use the variable.");
+	return false;
+}
+
 bool GraphScriptEdit::plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error) {
 	const int index = p_function.find_node(p_to_node);
 	if (index < 0 || p_to_port < 0 || p_to_port >= p_function.nodes[index].inputs.size()) {

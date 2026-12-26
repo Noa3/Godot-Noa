@@ -488,6 +488,44 @@ TEST_CASE("[GraphScriptEdit] a value taken from a typed parameter gets a default
 	}
 }
 
+TEST_CASE("[GraphScriptEdit] a statement that uses a value is inserted where the value is made") {
+	const String source = "extends Node\n\nfunc go(speed: float):\n\tvar pos = Vector3(1, 2, 3)\n\tprint(\"a\")\n\tprint(\"b\")\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://use.gd", result);
+	const GraphScriptFunction *func = find_function(result, "go");
+	REQUIRE(func != nullptr);
+
+	// The variable `pos`: its output is the variable name; the new statement follows it.
+	const int var_id = statement_at(*func, 4);
+	REQUIRE(var_id >= 0);
+	String text;
+	String error;
+	REQUIRE(GraphScriptEdit::get_value_text(source, *func, var_id, 1, text, error));
+	CHECK(text == "pos");
+	GraphScriptChange change;
+	String new_source;
+	REQUIRE(GraphScriptEdit::plan_insert_for_value(source, *func, var_id, "print(" + text + ")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	const Vector<String> lines = lines_of(new_source);
+	CHECK(lines[3] == "\tvar pos = Vector3(1, 2, 3)");
+	CHECK(lines[4] == "\tprint(pos)");
+	CHECK(lines[5] == "\tprint(\"a\")");
+
+	// A parameter: the new statement goes to the start of the function.
+	int entry_id = -1;
+	for (const GraphScriptNode &n : func->nodes) {
+		if (n.kind == GraphScriptNode::KIND_ENTRY) {
+			entry_id = n.id;
+		}
+	}
+	REQUIRE(entry_id >= 0);
+	REQUIRE(GraphScriptEdit::get_value_text(source, *func, entry_id, 1, text, error));
+	CHECK(text == "speed");
+	REQUIRE(GraphScriptEdit::plan_insert_for_value(source, *func, entry_id, "print(speed)", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	CHECK(lines_of(new_source)[3] == "\tprint(speed)");
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

@@ -180,8 +180,9 @@ void GraphScriptAddDialog::_confirmed() {
 	}
 }
 
-void GraphScriptAddDialog::popup_entries(const Vector<GraphScriptNodeEntry> &p_entries) {
+void GraphScriptAddDialog::popup_entries(const Vector<GraphScriptNodeEntry> &p_entries, const String &p_title) {
 	entries = p_entries;
+	set_title(p_title.is_empty() ? TTR("Add to Function") : p_title);
 	search->set_text(String());
 	_update_tree();
 	popup_centered(Size2(560, 460) * EDSCALE);

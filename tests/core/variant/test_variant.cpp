@@ -2466,4 +2466,57 @@ TEST_CASE("[Variant] Operator NOT") {
 	}
 }
 
+TEST_CASE("[Variant] Integer division and modulo by zero do not crash") {
+	// The validated and ptr evaluators are called without any zero check by the GDScript VM (release builds),
+	// GDExtension and C#, so they must not reach the hardware division with a zero divisor.
+	struct Case {
+		Variant::Operator op;
+		Variant left;
+		Variant right;
+		bool by_zero;
+		Variant expected;
+	};
+	const int64_t int_min = INT64_MIN;
+	const Case cases[] = {
+		{ Variant::OP_DIVIDE, int64_t(5), int64_t(0), true, int64_t(0) },
+		{ Variant::OP_MODULE, int64_t(5), int64_t(0), true, int64_t(0) },
+		{ Variant::OP_DIVIDE, int_min, int64_t(-1), false, int_min },
+		{ Variant::OP_MODULE, int_min, int64_t(-1), false, int64_t(0) },
+		{ Variant::OP_DIVIDE, Vector2i(4, 4), Vector2i(0, 2), true, Vector2i() },
+		{ Variant::OP_MODULE, Vector2i(4, 4), Vector2i(2, 0), true, Vector2i() },
+		{ Variant::OP_DIVIDE, Vector2i(4, 4), int64_t(0), true, Vector2i() },
+		{ Variant::OP_MODULE, Vector2i(4, 4), int64_t(0), true, Vector2i() },
+		// Truncated to 0 in the 32 bit vector components.
+		{ Variant::OP_DIVIDE, Vector2i(4, 4), int64_t(1) << 32, true, Vector2i() },
+		{ Variant::OP_DIVIDE, Vector3i(4, 4, 4), Vector3i(1, 0, 1), true, Vector3i() },
+		{ Variant::OP_MODULE, Vector3i(4, 4, 4), int64_t(0), true, Vector3i() },
+		{ Variant::OP_DIVIDE, Vector4i(4, 4, 4, 4), Vector4i(1, 1, 1, 0), true, Vector4i() },
+		{ Variant::OP_MODULE, Vector4i(4, 4, 4, 4), int64_t(0), true, Vector4i() },
+		{ Variant::OP_DIVIDE, Vector2i(4, 4), int64_t(2), false, Vector2i(2, 2) },
+		{ Variant::OP_MODULE, Vector3i(5, 6, 7), int64_t(4), false, Vector3i(1, 2, 3) },
+	};
+	for (const Case &c : cases) {
+		const String name = Variant::get_operator_name(c.op) + " " + String(c.left) + " " + String(c.right);
+
+		ERR_PRINT_OFF;
+		// Generic evaluation reports an error instead of crashing.
+		Variant result;
+		bool valid = false;
+		Variant::evaluate(c.op, c.left, c.right, result, valid);
+		CHECK_MESSAGE(valid == !c.by_zero, name);
+		if (!c.by_zero) {
+			CHECK_MESSAGE(result == c.expected, name);
+		}
+
+		// Validated evaluator, as cached by the VM.
+		Variant::ValidatedOperatorEvaluator evaluator = Variant::get_validated_operator_evaluator(c.op, c.left.get_type(), c.right.get_type());
+		REQUIRE_MESSAGE(evaluator != nullptr, name);
+		Variant validated;
+		VariantInternal::initialize(&validated, Variant::get_operator_return_type(c.op, c.left.get_type(), c.right.get_type()));
+		evaluator(&c.left, &c.right, &validated);
+		CHECK_MESSAGE(validated == c.expected, name);
+		ERR_PRINT_ON;
+	}
+}
+
 } // namespace TestVariant

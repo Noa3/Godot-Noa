@@ -2926,6 +2926,10 @@
 			[b]Note:[/b] [Control] nodes are snapped to the nearest pixel by default. This is controlled by [member gui/common/snap_controls_to_pixels].
 			[b]Note:[/b] It is not recommended to use this setting together with [member rendering/2d/snap/snap_2d_transforms_to_pixel], as movement may appear even less smooth. Prefer only enabling that setting instead.
 		</member>
+		<member name="rendering/2d/sorting/layers" type="PackedStringArray" setter="" getter="" default="PackedStringArray(&quot;Default&quot;)">
+			The ordered list of sorting layers for 2D nodes. Names further down the list are drawn in front of the ones above. A node uses a layer through [member CanvasItem.sorting_layer] and [member CanvasItem.order_in_layer]. Nodes without a sorting layer keep using [member CanvasItem.z_index].
+			The list is turned into Z index ranges, so the more layers there are, the smaller the range of [member CanvasItem.order_in_layer] inside each layer (up to 8 layers allow about [code]-511[/code] to [code]511[/code]). The layer named [code]"Default"[/code] sits at Z index [code]0[/code], where nodes without a sorting layer also are.
+		</member>
 		<member name="rendering/anti_aliasing/quality/msaa_2d" type="int" setter="" getter="" default="0">
 			Sets the number of multisample antialiasing (MSAA) samples to use for 2D/Canvas rendering (as a power of two). MSAA is used to reduce aliasing around the edges of polygons. A higher MSAA value results in smoother edges but can be significantly slower on some hardware, especially integrated graphics due to their limited memory bandwidth. This has no effect on shader-induced aliasing or texture aliasing.
 			[b]Note:[/b] MSAA is only supported in the Forward+ and Mobile rendering methods, not Compatibility.

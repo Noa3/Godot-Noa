@@ -2109,8 +2109,11 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 
 	if (p_render_info) {
 		p_render_info[RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] += element_total;
-		p_render_info[RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME] += element_total; // Mobile renderer does not merge draw calls
 	}
+
+	uint32_t repeats = 0;
+	GeometryInstanceSurfaceDataCache *prev_surface = nullptr;
+	decltype(GeometryInstanceSurfaceDataCache::sort) prev_sort_key = {};
 
 	for (uint32_t i = 0; i < element_total; i++) {
 		GeometryInstanceSurfaceDataCache *surface = rl->elements[i + p_offset];
@@ -2176,10 +2179,63 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 
 		scene_state.curr_gpu_ptr[p_render_list][i + p_offset] = instance_data;
 
+		// Elements that are equal in everything that decides the pipeline, the bound resources and the geometry are drawn
+		// as one instanced draw call. All per-object data (transform, lights, probes, decals, lightmap) is read from the
+		// instance buffer by instance index, so the shader finds it for each copy. This is the same scheme Forward+ uses.
+		const bool cant_repeat = !merge_identical_instances || (instance_data.flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES)) || inst->mesh_instance.is_valid();
+
+		// Strip out values that do not matter for equivalency.
+		decltype(GeometryInstanceSurfaceDataCache::sort) sort_key = surface->sort;
+		sort_key.depth_layer = 0;
+		sort_key.priority = 0;
+
+		// The light, probe and decal counts and the projector and soft shadow flags are not part of the sort key, but they
+		// select the pipeline (specialization constants), so they have to match as well.
+		bool same_specialization = false;
+		if (prev_surface != nullptr) {
+			const GeometryInstanceForwardMobile *prev_inst = prev_surface->owner;
+			same_specialization = SceneShaderForwardMobile::shader_count_for(inst->omni_light_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->omni_light_count) &&
+					SceneShaderForwardMobile::shader_count_for(inst->spot_light_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->spot_light_count) &&
+					SceneShaderForwardMobile::shader_count_for(inst->area_light_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->area_light_count) &&
+					SceneShaderForwardMobile::shader_count_for(inst->reflection_probe_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->reflection_probe_count) &&
+					(inst->decals_count > 0) == (prev_inst->decals_count > 0) &&
+					inst->use_projector == prev_inst->use_projector &&
+					inst->use_soft_shadow == prev_inst->use_soft_shadow &&
+					inst->mirror == prev_inst->mirror;
+		}
+
+		if (prev_surface != nullptr && !cant_repeat && same_specialization && prev_sort_key.sort_key1 == sort_key.sort_key1 && prev_sort_key.sort_key2 == sort_key.sort_key2 && repeats < RenderElementInfo::MAX_REPEATS) {
+			// This element is the same as the previous one, count repeats to draw it using instancing.
+			repeats++;
+		} else {
+			if (repeats > 0) {
+				for (uint32_t j = 1; j <= repeats; j++) {
+					rl->element_info[p_offset + i - j].repeat = j;
+				}
+			}
+			repeats = 1;
+			if (p_render_info) {
+				p_render_info[RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
+			}
+		}
+
 		RenderElementInfo &element_info = rl->element_info[p_offset + i];
 
 		// Sets lod_index, uses_lightmap, and uses_lightmap_specular at once.
 		element_info.value = uint32_t((surface->sort.sort_key1 >> 4) & 0x3FF);
+
+		if (cant_repeat) {
+			prev_surface = nullptr;
+		} else {
+			prev_surface = surface;
+		}
+		prev_sort_key = sort_key;
+	}
+
+	if (repeats > 0) {
+		for (uint32_t j = 1; j <= repeats; j++) {
+			rl->element_info[p_offset + element_total - j].repeat = j;
+		}
 	}
 
 	if (p_update_buffer && element_total > 0u) {
@@ -2699,7 +2755,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 
 			RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
 
-			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : 1;
+			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : element_info.repeat;
 			if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_PARTICLE_TRAILS) {
 				instance_count /= surf->owner->trail_steps;
 			}
@@ -2717,6 +2773,8 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 				RD::get_singleton()->draw_list_draw(draw_list, index_array_rd.is_valid(), instance_count);
 			}
 		}
+
+		i += element_info.repeat - 1; // Skip the elements drawn together with this one.
 	}
 
 	// Make the actual redraw request
@@ -3587,6 +3645,8 @@ RenderForwardMobile::RenderForwardMobile() {
 	} else {
 		print_verbose("Ubershaders: Enabled");
 	}
+
+	merge_identical_instances = GLOBAL_DEF("rendering/limits/forward_mobile/merge_identical_instances", true);
 
 	sky.set_texture_format(_render_buffers_get_preferred_color_format());
 

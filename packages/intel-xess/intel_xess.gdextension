@@ -1,0 +1,12 @@
+[configuration]
+
+entry_symbol = "intel_xess_init"
+compatibility_minimum = "4.3"
+; Loads at the servers level, before the Vulkan device exists, so the package can ask for the Vulkan extensions and features XeSS needs.
+reloadable = false
+
+[libraries]
+
+windows.x86_64.editor = "res://addons/intel_xess/bin/libintel_xess.windows.template_debug.x86_64.dll"
+windows.x86_64.debug = "res://addons/intel_xess/bin/libintel_xess.windows.template_debug.x86_64.dll"
+windows.x86_64.release = "res://addons/intel_xess/bin/libintel_xess.windows.template_release.x86_64.dll"

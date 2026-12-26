@@ -1,0 +1,27 @@
+#!/usr/bin/env python
+# Builds the Intel XeSS package. Call build.py, not scons directly: it fetches godot-cpp, the API dump of this
+# engine and Intel's XeSS SDK first (after you accept Intel's licence) and passes their paths in.
+
+import os
+
+godot_cpp = ARGUMENTS.get("godot_cpp", "build/godot-cpp")
+xess_sdk = ARGUMENTS.get("xess_sdk", "build/xess-sdk")
+vulkan_include = ARGUMENTS.get("vulkan_include", "")
+
+env = SConscript(os.path.join(godot_cpp, "SConstruct"))
+
+if env["platform"] != "windows" or env["arch"] != "x86_64":
+    raise Exception("The XeSS package builds for Windows x64 only: Intel publishes the Vulkan backend as libxess.dll.")
+
+env.Append(CPPPATH=["src/", os.path.join(xess_sdk, "inc")])
+if vulkan_include:
+    env.Append(CPPPATH=[vulkan_include])
+
+env.Append(LIBPATH=[os.path.join(xess_sdk, "lib")])
+env.Append(LIBS=["libxess"])
+# The XeSS headers declare the functions as imported from libxess.dll.
+env.Append(CPPDEFINES=["XESS_SHARED_LIB"])
+
+sources = Glob("src/*.cpp")
+library = env.SharedLibrary("bin/libintel_xess{}{}".format(env["suffix"], env["SHLIBSUFFIX"]), source=sources)
+Default(library)

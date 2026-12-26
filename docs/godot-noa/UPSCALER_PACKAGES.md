@@ -41,6 +41,9 @@ Only Forward+ supports upscaler packages.
   box and in the credits, a notice to NVIDIA before a commercial release, and terms at least as protective as NVIDIA's.
   Therefore the repository holds none of it. The NVIDIA package downloads the SDK from NVIDIA, and the developer accepts
   NVIDIA's licence there. The package shows these obligations before an export (`_get_license_notice`).
+* Intel's XeSS SDK headers are MIT; `libxess.dll` is under the [Intel Simplified Software License](https://github.com/intel/xess/blob/main/LICENSE.txt),
+  which allows redistributing the unmodified binary with Intel's copyright notice and licence text. The package still downloads the SDK from
+  Intel (build.py, flag `--accept-intel-license`) and ships Intel's licence text next to the dll.
 * AMD's FSR 4 upscaler is published only as prebuilt, signed DLLs. Check their licence in the SDK before shipping.
 
 ## Platforms
@@ -50,6 +53,7 @@ Only Forward+ supports upscaler packages.
 | DLSS upscaling, Ray Reconstruction (NGX) | planned | planned (NVIDIA driver, Vulkan) |
 | DLSS Frame Generation | Streamline only | not available |
 | FSR 4 | planned, untested (no AMD card for tests) | not offered by AMD |
+| Intel XeSS Super Resolution | `packages/intel-xess`, never run (no Windows machine) | not offered by Intel |
 
 ## Order of work
 

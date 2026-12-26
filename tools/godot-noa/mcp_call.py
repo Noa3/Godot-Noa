@@ -14,6 +14,8 @@ because the server rejects a write before a read. Only talks to 127.0.0.1.
 """
 
 import argparse
+import base64
+import shutil
 import json
 import os
 import sys
@@ -63,11 +65,51 @@ class Client:
         return self.tool("blazium_execute_tool", {"tool_name": tool_name, "arguments": arguments or {}})
 
 
+def find_key(node, key):
+    """Returns (container, key) of the first dictionary that holds `key`, searching nested data."""
+    if isinstance(node, dict):
+        if key in node:
+            return node
+        for v in node.values():
+            r = find_key(v, key)
+            if r is not None:
+                return r
+    elif isinstance(node, list):
+        for v in node:
+            r = find_key(v, key)
+            if r is not None:
+                return r
+    return None
+
+
+def save_image(text, out):
+    """Writes the PNG of a screenshot answer (png_base64, or a temp file path) to `out` and returns the answer without the data."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text
+    for key in ("png_base64", "base64", "image_base64"):
+        holder = find_key(data, key)
+        if holder is not None and isinstance(holder[key], str) and len(holder[key]) > 100:
+            with open(out, "wb") as f:
+                f.write(base64.b64decode(holder[key]))
+            del holder[key]
+            holder["saved_to"] = out
+            return json.dumps(data)
+    holder = find_key(data, "path")
+    if holder is not None and str(holder["path"]).endswith(".png") and os.path.exists(holder["path"]):
+        shutil.copyfile(holder["path"], out)
+        holder["saved_to"] = out
+        return json.dumps(data)
+    return text
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=6506)
     p.add_argument("--token-file")
     p.add_argument("--write", action="store_true", help="allow changes (the session starts read-only)")
+    p.add_argument("--out", metavar="FILE", help="save a screenshot in the answer to FILE (PNG) instead of printing its base64 data")
     p.add_argument("command", choices=["tools", "search", "call"])
     p.add_argument("name", nargs="?")
     p.add_argument("arguments", nargs="?", default="{}")
@@ -92,7 +134,10 @@ def main():
         if a.write:
             c.execute("session_set_access", {"mode": "write"})
             c.execute("editor_state")  # a read, required before the first write
-        print(c.execute(a.name, json.loads(a.arguments)))
+        text = c.execute(a.name, json.loads(a.arguments))
+        if a.out:
+            text = save_image(text, a.out)
+        print(text)
 
 
 if __name__ == "__main__":

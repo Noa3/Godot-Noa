@@ -64,3 +64,11 @@ Spielfoto. Ergebnis `PASS`/`FAIL` je Zeile, Rückgabewert 0 nur bei lauter PASS.
 - Popup-Menüs sind eigene Fenster. `editor_ui_windows` listet alle sichtbaren Fenster mit `id`; mit `window` (id) lassen sich
   `editor_ui_screenshot`, `editor_ui_click`, `editor_ui_key` und `editor_ui_text` auf ein bestimmtes Fenster richten.
 - `editor_ui_menu_item` löst einen Menüeintrag über seinen Text aus (offene Popup-Menüs zuerst, sonst jedes Menü), ohne Koordinaten.
+
+## Warten und Bildschirmfotos klein halten
+
+- `editor_state` zeigt `state` (`idle`, `importing`, `scanning`) und `busy`. `wait_for_idle` (Parameter `timeout_ms`, Standard 60000) wartet,
+  bis der Editor mindestens 0,4 s lang ruhig ist, und liefert `idle`, `state`, `waited_ms`. Statt fester `sleep`-Zeiten benutzen.
+- `take_game_screenshot` und `editor_ui_screenshot` nehmen `crop_x`, `crop_y`, `crop_w`, `crop_h` (Ausschnitt in Pixeln), `scale` (0 bis 1)
+  und `as_file: true` (PNG in den Temp-Ordner, Antwort enthält nur `path`).
+- `mcp_call.py --out bild.png call take_game_screenshot` speichert das Bild selbst (aus base64 oder aus der Temp-Datei).

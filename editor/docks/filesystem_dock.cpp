@@ -256,6 +256,7 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 	if (dname.is_empty()) {
 		dname = "res://";
 		resources_item = subdirectory_item;
+		// Unity calls the root of the project files "Assets"; only the shown text changes, the paths stay res://.
 	}
 
 	// Set custom folder color (if applicable).
@@ -280,7 +281,10 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 		}
 	}
 
-	subdirectory_item->set_text(0, dname);
+	subdirectory_item->set_text(0, subdirectory_item == resources_item ? String(TTRC("Assets")) : dname);
+	if (subdirectory_item == resources_item) {
+		subdirectory_item->set_auto_translate_mode(0, AUTO_TRANSLATE_MODE_ALWAYS);
+	}
 	subdirectory_item->set_structured_text_bidi_override(0, TextServer::STRUCTURED_TEXT_FILE);
 	subdirectory_item->set_icon(0, get_editor_theme_icon(SNAME("Folder")));
 	if (da->is_link(lpath)) {
@@ -443,6 +447,30 @@ void FileSystemDock::_update_tree(const Vector<String> &p_uncollapsed_paths, boo
 	const Color default_folder_color = get_theme_color(SNAME("folder_icon_color"), SNAME("FileDialog"));
 
 	const int icon_size = get_theme_constant(SNAME("class_icon_size"), EditorStringName(Editor));
+	// Unity-like saved searches at the top of the favorites. A click sets the search of the Project dock.
+	{
+		struct SavedSearch {
+			const char *label;
+			const char *filter;
+		};
+		static const SavedSearch saved_searches[] = {
+			{ TTRC("All Materials"), "t:material" },
+			{ TTRC("All Models"), ".glb,.gltf,.fbx,.blend,.obj,.dae" },
+			{ TTRC("All Prefabs"), ".tscn,.scn" },
+		};
+		for (const SavedSearch &saved : saved_searches) {
+			TreeItem *ti = tree->create_item(favorites_item);
+			ti->set_text(0, saved.label);
+			ti->set_auto_translate_mode(0, AUTO_TRANSLATE_MODE_ALWAYS);
+			ti->set_icon(0, get_editor_theme_icon(SNAME("Search")));
+			ti->set_icon_max_width(0, get_theme_constant(SNAME("class_icon_size"), EditorStringName(Editor)));
+			ti->set_tooltip_text(0, vformat(TTR("Search: %s"), saved.filter));
+			ti->set_selectable(0, true);
+			ti->set_metadata(0, String("search:") + saved.filter);
+			ti->set_accept_children(false);
+		}
+	}
+
 	for (const String &favorite : favorite_paths) {
 		if (!favorite.begins_with("res://")) {
 			continue;
@@ -751,6 +779,15 @@ void FileSystemDock::_tree_multi_selected(Object *p_item, int p_column, bool p_s
 	// Tree item selected.
 	TreeItem *selected = tree->get_selected();
 	if (!selected) {
+		return;
+	}
+
+	if (String(selected->get_metadata(0)).begins_with("search:")) {
+		// A saved search: show its result in the search of this dock.
+		const String filter = String(selected->get_metadata(0)).substr(7);
+		tree_search_box->set_text(filter);
+		file_list_search_box->set_text(filter);
+		_search_changed(filter, tree_search_box);
 		return;
 	}
 
@@ -2287,6 +2324,13 @@ Vector<String> FileSystemDock::_tree_get_selected(bool remove_self_inclusion, bo
 		selected = tree->get_next_selected(selected);
 	}
 
+	// The saved searches of the favorites are no paths.
+	for (int i = selected_strings.size() - 1; i >= 0; i--) {
+		if (selected_strings[i].begins_with("search:")) {
+			selected_strings.remove_at(i);
+		}
+	}
+
 	if (remove_self_inclusion) {
 		selected_strings = _remove_self_included_paths(selected_strings);
 	}
@@ -3196,6 +3240,17 @@ bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const Stri
 			}
 			continue;
 		}
+		if (t.begins_with(".") && t.contains(",")) {
+			// Several file extensions, e.g. ".glb,.fbx": any of them (used by the saved searches).
+			bool any = false;
+			for (const String &ext : t.split(",", false)) {
+				any = any || s.ends_with(ext);
+			}
+			if (!any) {
+				return false;
+			}
+			continue;
+		}
 		if (!s.contains(t) && !s.matchn(t)) {
 			return false;
 		}
@@ -3343,8 +3398,8 @@ Variant FileSystemDock::get_drag_data_fw(const Point2 &p_point, Control *p_from)
 		// Check if the first selected is in favorite.
 		TreeItem *selected = tree->get_next_selected(tree->get_root());
 		while (selected) {
-			if (selected == favorites_item) {
-				// The "Favorites" item is not draggable.
+			if (selected == favorites_item || String(selected->get_metadata(0)).begins_with("search:")) {
+				// The "Favorites" item and the saved searches are not draggable.
 				return Variant();
 			}
 
@@ -3403,7 +3458,7 @@ bool FileSystemDock::can_drop_data_fw(const Point2 &p_point, const Variant &p_da
 			return (drop_section == 1); // The parent, first fav.
 		}
 		if (ti->get_parent() && favorites_item == ti->get_parent()) {
-			return true; // A favorite
+			return !String(ti->get_metadata(0)).begins_with("search:"); // A favorite
 		}
 		if (ti == resources_item) {
 			return (drop_section == -1); // The tree, last fav.

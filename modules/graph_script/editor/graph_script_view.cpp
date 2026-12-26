@@ -1121,6 +1121,8 @@ GraphScriptView::GraphScriptView() {
 	graph = memnew(GraphScriptGraphEdit);
 	graph->set_h_size_flags(SIZE_EXPAND_FILL);
 	graph->set_right_disconnects(true);
+	graph->set_minimap_size(Vector2(300, 190) * EDSCALE);
+	graph->set_minimap_opacity(0.85);
 	graph->connect("node_selected", callable_mp(this, &GraphScriptView::_node_selected));
 	graph->connect("node_deselected", callable_mp(this, &GraphScriptView::_node_deselected));
 	graph->connect("connection_request", callable_mp(this, &GraphScriptView::_connection_request));

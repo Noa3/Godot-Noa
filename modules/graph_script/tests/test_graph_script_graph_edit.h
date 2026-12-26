@@ -93,6 +93,27 @@ TEST_CASE("[GraphScriptGraphEdit] a wire that cannot be routed keeps the standar
 	CHECK(line.is_empty());
 }
 
+TEST_CASE("[GraphScriptGraphEdit] the minimap bounds follow the nodes, not the scrollable area") {
+	Vector<Rect2> nodes;
+	nodes.push_back(Rect2(0, 0, 300, 100));
+	nodes.push_back(Rect2(1000, 400, 200, 100));
+	// A view far wider than the nodes (a big screen) still has to fit.
+	const Rect2 view(-100, -50, 3000, 800);
+	const Rect2 bounds = GraphScriptGraphEdit::compute_minimap_bounds(nodes, view);
+	CHECK(bounds.encloses(view));
+	for (const Rect2 &node : nodes) {
+		CHECK(bounds.encloses(node));
+	}
+	// The scrollable area reaches one view size past the nodes on every side; the minimap
+	// does not add that.
+	CHECK(bounds.size.x < view.size.x * 1.2f);
+
+	// A view that sits inside the nodes adds nothing: the nodes decide.
+	const Rect2 inner = GraphScriptGraphEdit::compute_minimap_bounds(nodes, Rect2(100, 50, 200, 100));
+	CHECK(inner.position.x > -100);
+	CHECK(inner.size.x < 1500);
+}
+
 } // namespace TestGraphScriptGraphEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

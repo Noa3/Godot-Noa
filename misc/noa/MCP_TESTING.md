@@ -56,3 +56,11 @@ Ein Testprojekt mit einem Button, der beim Drücken eine Datei in `user://` schr
 Automatisch: `tools/godot-noa/mcp_effect_test.sh <editor-programm> [--headless]` startet einen Editor mit einem Wegwerf-Projekt, spielt es,
 klickt/drückt Tasten über MCP und prüft, dass das Spiel die Wirkung zeigt (Dateien in `user://`). Mit Fenster prüft es zusätzlich das
 Spielfoto. Ergebnis `PASS`/`FAIL` je Zeile, Rückgabewert 0 nur bei lauter PASS.
+
+## Text tippen und Popup-Menüs
+
+- `editor_ui_text` / `simulate_text` tippen einen ganzen Text in das Feld mit dem Fokus (Editor beziehungsweise Spiel). Erst mit einem Klick
+  das Feld fokussieren. `editor_ui_key` / `simulate_key` senden bei druckbaren Tasten jetzt auch das Zeichen (`unicode`, `shift`, `ctrl`, `alt`).
+- Popup-Menüs sind eigene Fenster. `editor_ui_windows` listet alle sichtbaren Fenster mit `id`; mit `window` (id) lassen sich
+  `editor_ui_screenshot`, `editor_ui_click`, `editor_ui_key` und `editor_ui_text` auf ein bestimmtes Fenster richten.
+- `editor_ui_menu_item` löst einen Menüeintrag über seinen Text aus (offene Popup-Menüs zuerst, sonst jedes Menü), ohne Koordinaten.

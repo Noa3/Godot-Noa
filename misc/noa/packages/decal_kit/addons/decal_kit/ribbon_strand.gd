@@ -1,0 +1,348 @@
+@tool
+class_name RibbonStrand
+extends RefCounted
+## One unbroken ribbon on the ground, built while something drives, and cheap while it grows.
+##
+## Points are added one after another ([method add_point]). A piece of the curve is final as soon as two more
+## points exist after it; its rows of vertices are then appended to a buffer and never computed again. When the buffer
+## is long enough it becomes a section: a mesh that is built once and then left alone. Only the short piece in front
+## (the head: a few rows up to the current position, see [method set_tip]) is rebuilt every time. So a ribbon of
+## a thousand meters costs the same per frame as one of ten. Two sections share their edge row, so there is no
+## gap and no overlap between them, and the texture runs on without a jump.
+##
+## The meshes are children of [member container]. Call [method update] now and then to fade old sections.
+
+class Section:
+	extends RefCounted
+	var node: MeshInstance3D
+	var mesh: ArrayMesh
+	var data: RibbonBuilder.Data
+	var material: ShaderMaterial
+	var born := 0.0
+	## Time at which the budget started to remove this section (0 = not removed).
+	var dying := 0.0
+	var fade := 1.0
+
+var style: RibbonStyle
+var container: Node3D
+## Callable(point: Vector3) -> Dictionary with "position" and "normal" of the ground below the point.
+var ground: Callable
+var sections: Array[Section] = []
+## The ribbon fades in over the first meters, unless it continues another one (same texture, no fade).
+var fade_in := true
+var finished := false
+
+var _points := PackedVector3Array()
+var _widths := PackedFloat32Array()
+var _strengths := PackedFloat32Array()
+var _skids := PackedFloat32Array()
+var _raised := PackedFloat32Array()
+var _dists := PackedFloat32Array()
+var _curvature := PackedFloat32Array()
+var _dist_start := 0.0
+var _committed: RibbonBuilder.Data
+var _final_segments := 0
+var _has_tip := false
+var _tip_point := Vector3.ZERO
+var _tip_attr := Vector4.ZERO
+var _head: Section
+var _material: ShaderMaterial
+var _rows_per_section := 24
+var _subdivisions := 2
+var _end_dist := 0.0
+var _time := 0.0
+
+
+func _init(p_style: RibbonStyle, p_container: Node3D, p_ground: Callable, start_distance: float = 0.0, continues: bool = false) -> void:
+	style = p_style
+	container = p_container
+	ground = p_ground
+	_dist_start = start_distance
+	fade_in = not continues
+	_committed = RibbonBuilder.Data.new(style.cross_segments)
+	_material = RibbonMaterial.make(style)
+	_subdivisions = maxi(2, int(ceil(style.sample_spacing / 0.12)))
+	_rows_per_section = 12 * _subdivisions
+
+
+func get_point_count() -> int:
+	return _points.size()
+
+
+## Meters travelled up to the last point.
+func get_length() -> float:
+	return _dists[_dists.size() - 1] - _dist_start if not _dists.is_empty() else 0.0
+
+
+## The distance the next strand has to start at, so that the texture runs on.
+func get_end_distance() -> float:
+	return _dists[_dists.size() - 1] if not _dists.is_empty() else _dist_start
+
+
+func get_last_point() -> Vector3:
+	return _points[_points.size() - 1] if not _points.is_empty() else Vector3.ZERO
+
+
+func get_dying_count() -> int:
+	var count := 0
+	for section in sections:
+		if section.dying > 0.0:
+			count += 1
+	return count
+
+
+func get_section_count() -> int:
+	return sections.size() + (1 if _head != null and _head.node != null else 0)
+
+
+## Add a point of the path. [param width] in meters, [param strength] 0..1, [param skid] 0..1, [param raised] 0..1.
+func add_point(point: Vector3, width: float, strength: float = 1.0, skid: float = 0.0, raised: float = 0.0, now: float = 0.0) -> void:
+	_time = now
+	var distance := _dist_start
+	if not _points.is_empty():
+		distance = _dists[_dists.size() - 1] + point.distance_to(_points[_points.size() - 1])
+	_points.append(point)
+	_widths.append(width)
+	_strengths.append(strength)
+	_skids.append(skid)
+	_raised.append(raised)
+	_dists.append(distance)
+	_has_tip = false
+	_commit()
+
+
+## The current end of the path (not a fixed point yet): the head of the ribbon reaches up to here.
+func set_tip(point: Vector3, width: float, strength: float, skid: float, raised: float, now: float = 0.0) -> void:
+	_time = now
+	_tip_point = point
+	_tip_attr = Vector4(width, strength, skid, raised)
+	_has_tip = not _points.is_empty() and point.distance_squared_to(_points[_points.size() - 1]) > 1e-6
+	_rebuild_head()
+
+
+## Close the ribbon: the rest of the curve becomes final, the end fades out over [member RibbonStyle.fade_out_length].
+func finish(now: float = 0.0, fade_end: bool = true) -> void:
+	if finished:
+		return
+	_time = now
+	finished = true
+	_has_tip = false
+	if _points.size() < 2:
+		_clear_head()
+		return
+	var segments := _points.size() - 1
+	while _final_segments < segments:
+		_emit_segment(_final_segments)
+		_final_segments += 1
+	# The last row, exactly at the last point.
+	_emit_row(segments - 1, 1.0)
+	_end_dist = _dists[_dists.size() - 1]
+	if fade_end and style.fade_out_length > 0.0:
+		var fade_length := style.fade_out_length
+		var end_dist := _end_dist
+		var fade := func(d: float) -> float: return smoothstep(0.0, 1.0, clampf((end_dist - d) / fade_length, 0.0, 1.0))
+		_committed.fade_alpha(fade)
+		for section in sections:
+			if section.data.dists[section.data.rows - 1] >= end_dist - fade_length:
+				section.data.fade_alpha(fade)
+				_build_mesh(section)
+	_freeze()
+	_clear_head()
+
+
+## Fade old sections by [member RibbonStyle.lifetime] and remove the faded ones. [param now] in seconds.
+## Returns true while the strand still has something to show.
+func update(now: float) -> bool:
+	_time = now
+	var lifetime := style.lifetime
+	var index := 0
+	while index < sections.size():
+		var section := sections[index]
+		var f := 1.0
+		if lifetime > 0.0:
+			var age := now - section.born
+			f = clampf((lifetime - age) / maxf(style.fade_out, 0.01), 0.0, 1.0)
+		if section.dying > 0.0:
+			f = minf(f, clampf(1.0 - (now - section.dying) / 1.0, 0.0, 1.0))
+		if f <= 0.0:
+			_free_section(section)
+			sections.remove_at(index)
+			continue
+		if absf(f - section.fade) > 0.004:
+			section.fade = f
+			section.material.set_shader_parameter(&"fade", f)
+		index += 1
+	return not sections.is_empty() or (_head != null and _head.node != null) or not finished
+
+
+## Start to remove the oldest section (it fades out in a second). Returns false when there is none left to remove.
+func drop_oldest(now: float) -> bool:
+	for section in sections:
+		if section.dying <= 0.0:
+			section.dying = maxf(now, 0.001)
+			return true
+	return false
+
+
+func set_wetness(value: float) -> void:
+	_material.set_shader_parameter(&"wet", value)
+	if _head != null:
+		_head.material.set_shader_parameter(&"wet", value)
+	for section in sections:
+		section.material.set_shader_parameter(&"wet", value)
+
+
+## Remove all meshes.
+func free_all() -> void:
+	for section in sections:
+		_free_section(section)
+	sections.clear()
+	_clear_head()
+
+
+# --- inside ------------------------------------------------------------------------------
+
+func _point(index: int) -> Vector3:
+	var count := _points.size() + (1 if _has_tip else 0)
+	if index < 0:
+		return 2.0 * _points[0] - _point(1) if count > 1 else _points[0]
+	if index >= count:
+		return 2.0 * _point(count - 1) - _point(count - 2) if count > 1 else _point(count - 1)
+	return _points[index] if index < _points.size() else _tip_point
+
+
+func _attr(index: int) -> Vector4:
+	var count := _points.size() + (1 if _has_tip else 0)
+	index = clampi(index, 0, count - 1)
+	if index < _points.size():
+		return Vector4(_widths[index], _strengths[index], _skids[index], _raised[index])
+	return _tip_attr
+
+
+func _dist(index: int) -> float:
+	if index < _points.size():
+		return _dists[index]
+	return _dists[_dists.size() - 1] + _tip_point.distance_to(_points[_points.size() - 1])
+
+
+func _commit() -> void:
+	# A segment is final when two points follow it.
+	while _final_segments + 2 <= _points.size() - 1:
+		_emit_segment(_final_segments)
+		_final_segments += 1
+		if _committed.rows >= _rows_per_section:
+			_freeze_at(_final_segments)
+	_rebuild_head()
+
+
+func _emit_segment(segment: int, target: RibbonBuilder.Data = null) -> void:
+	for k in range(_subdivisions):
+		_emit_row(segment, float(k) / _subdivisions, target)
+
+
+func _emit_row(segment: int, t: float, target: RibbonBuilder.Data = null) -> void:
+	var data := target if target != null else _committed
+	var p0 := _point(segment - 1)
+	var p1 := _point(segment)
+	var p2 := _point(segment + 1)
+	var p3 := _point(segment + 2)
+	var a1 := _attr(segment)
+	var a2 := _attr(segment + 1)
+	var dist := lerpf(_dist(segment), _dist(segment + 1), t)
+	var width := lerpf(a1.x, a2.x, t)
+	var bend := lerpf(RibbonBuilder.curvature(_point(segment - 1), p1, p2), RibbonBuilder.curvature(p1, p2, p3), t)
+	var half := RibbonBuilder.limit_width(width * 0.5, bend)
+	var strength := lerpf(a1.y, a2.y, t)
+	if fade_in and style.fade_in_length > 0.0:
+		strength *= smoothstep(0.0, 1.0, clampf((dist - _dist_start) / style.fade_in_length, 0.0, 1.0))
+	RibbonBuilder.add_row(data, p0, p1, p2, p3, t, dist, half, style.tile_length, strength, lerpf(a1.z, a2.z, t), lerpf(a1.w, a2.w, t), ground)
+
+
+func _rebuild_head() -> void:
+	var count := _points.size() + (1 if _has_tip else 0)
+	if count < 2 or finished:
+		return
+	# The head: everything that is committed plus the rows of the unfinished segments up to the tip.
+	var tentative := RibbonBuilder.Data.new(style.cross_segments)
+	for segment in range(_final_segments, count - 1):
+		_emit_segment(segment, tentative)
+	_emit_row(count - 2, 1.0, tentative)
+	var data := RibbonBuilder.Data.new(style.cross_segments)
+	data.append(_committed)
+	data.append(tentative)
+	if data.rows < 2:
+		return
+	if _head == null:
+		_head = Section.new()
+		_head.material = _material.duplicate()
+		_head.mesh = ArrayMesh.new()
+		_head.node = _make_node(_head)
+	_head.data = data
+	_build_mesh(_head)
+
+
+func _freeze() -> void:
+	# The rows in the buffer are the finished section (the head is rebuilt from nothing afterwards).
+	if _committed.rows < 2:
+		_committed.clear()
+		return
+	var section := Section.new()
+	section.data = _committed
+	section.material = _material.duplicate()
+	section.mesh = ArrayMesh.new()
+	section.born = _time
+	section.node = _make_node(section)
+	_build_mesh(section)
+	sections.append(section)
+	_committed = RibbonBuilder.Data.new(style.cross_segments)
+
+
+# Close the section at the start row of the next segment, so that the next one begins on the same edge.
+func _freeze_at(next_segment: int) -> void:
+	var closing := RibbonBuilder.Data.new(style.cross_segments)
+	_emit_row(next_segment, 0.0, closing)
+	_committed.append(closing)
+	var section := Section.new()
+	section.data = _committed
+	section.material = _material.duplicate()
+	section.mesh = ArrayMesh.new()
+	section.born = _time
+	section.node = _make_node(section)
+	_build_mesh(section)
+	sections.append(section)
+	_committed = RibbonBuilder.Data.new(style.cross_segments)
+
+
+func _make_node(section: Section) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = section.mesh
+	node.material_override = section.material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if container != null:
+		container.add_child(node)
+	return node
+
+
+func _build_mesh(section: Section) -> void:
+	var data := section.data
+	section.mesh.clear_surfaces()
+	if data.rows < 2 or section.node == null:
+		return
+	var origin := data.vertices[0]
+	section.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data.to_arrays(origin))
+	if section.node.is_inside_tree():
+		section.node.global_position = origin
+	else:
+		section.node.position = origin
+
+
+func _clear_head() -> void:
+	if _head != null:
+		_free_section(_head)
+		_head = null
+
+
+func _free_section(section: Section) -> void:
+	if section.node != null and is_instance_valid(section.node):
+		section.node.queue_free() if section.node.is_inside_tree() else section.node.free()
+	section.node = null

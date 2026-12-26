@@ -97,7 +97,7 @@ static func footprint(left: bool = false, ground: StringName = &"dry", size: int
 	var noise := _noise(11, 6.0)
 	# Half width of the sole from the toe (top, v = 0.04) to the heel (bottom, v = 0.97).
 	var profile: Array[Vector2] = [Vector2(0.04, 0.0), Vector2(0.07, 0.09), Vector2(0.14, 0.165), Vector2(0.3, 0.19), Vector2(0.45, 0.165), Vector2(0.58, 0.115), Vector2(0.68, 0.105), Vector2(0.8, 0.125), Vector2(0.9, 0.115), Vector2(0.96, 0.07), Vector2(0.985, 0.0)]
-	return _render(size, 1.4 if ground != &"snow" else 2.6, func(uv: Vector2, px: Pixel) -> void:
+	return _render(size, 2.6 if ground != &"snow" else 3.4, func(uv: Vector2, px: Pixel) -> void:
 		var p := Vector2(1.0 - uv.x if left else uv.x, uv.y)
 		var half_width := _profile_at(profile, p.y)
 		# The inner side is hollowed at the arch, so the print is not symmetric.
@@ -126,8 +126,14 @@ static func footprint(left: bool = false, ground: StringName = &"dry", size: int
 				px.color = Color(0.2, 0.15, 0.1)
 				px.roughness = 0.92
 				px.alpha *= 0.7
-		px.height = -shape * tread * 0.8
-		px.occlusion = 1.0 - shape * 0.2
+		# A rim of displaced ground around the print, so that it has relief and does not look painted on.
+		var outer := smoothstep(half_width + 0.07, half_width + 0.015, across) if half_width > 0.0 else 0.0
+		var rim := clampf(outer - shape, 0.0, 1.0)
+		px.height = -shape * tread * 1.0 + rim * 0.55
+		if ground == &"snow":
+			px.alpha = maxf(px.alpha, rim * 0.35)
+			px.color = px.color.lerp(Color(0.8, 0.85, 0.92), rim)
+		px.occlusion = 1.0 - shape * 0.35
 	)
 
 
@@ -150,21 +156,64 @@ static func tyre_track(size: int = DEFAULT_SIZE) -> DecalVariant:
 	)
 
 
+## The tread of a tyre for a ribbon ([RibbonStyle]): runs along V, covers the whole width (U = 0 is the left edge)
+## and is seamless along V, so it can repeat every meter. [param ground]: "rubber" (dark rubber film on
+## hard ground), "mud" (deep tread in soft ground, brown), "snow" (pressed snow, blue-grey).
+static func tyre_ribbon(ground: StringName = &"rubber", width: int = 128, height: int = 256) -> DecalVariant:
+	var noise := _noise(5, 4.0)
+	var soft_ground := ground != &"rubber"
+	var depth := 1.0 if ground == &"mud" else (0.8 if ground == &"snow" else 0.45)
+	return _render_rect(width, height, 1.5 if soft_ground else 1.0, func(uv: Vector2, px: Pixel) -> void:
+		var across := absf(uv.x - 0.5) * 2.0
+		# Herringbone: 24 grooves per tile, leaning towards the middle. A whole number, so that the tile is seamless.
+		var phase := uv.y * 24.0 + across * 6.0
+		var groove := smoothstep(0.62, 0.78, 0.5 + 0.5 * sin(phase * TAU))
+		# The middle is a closed rib; the shoulders get blocks.
+		var rib := smoothstep(0.07, 0.11, across)
+		var block := 1.0 - groove * rib
+		var shoulder := smoothstep(0.78, 0.9, across)
+		block *= 1.0 - shoulder * smoothstep(0.35, 0.5, 0.5 + 0.5 * sin(uv.y * 24.0 * TAU * 0.5))
+		# Noise on a cylinder around V, so that it repeats exactly.
+		var angle := uv.y * TAU
+		var grain := 0.5 + 0.5 * noise.get_noise_3d(uv.x * 40.0, cos(angle) * 6.37, sin(angle) * 6.37)
+		var coverage := clampf(0.25 + 0.65 * block, 0.0, 1.0) * (0.78 + 0.22 * grain)
+		match ground:
+			&"mud":
+				px.color = Color(0.17, 0.115, 0.07).lerp(Color(0.1, 0.07, 0.045), grain * 0.6)
+				px.alpha = clampf(0.55 + 0.4 * block, 0.0, 1.0) * (0.85 + 0.15 * grain)
+				px.roughness = 0.9
+			&"snow":
+				px.color = Color(0.62, 0.7, 0.8).lerp(Color(0.5, 0.58, 0.7), grain * 0.5)
+				px.alpha = clampf(0.4 + 0.5 * block, 0.0, 1.0) * (0.85 + 0.15 * grain)
+				px.roughness = 0.75
+			_:
+				px.color = Color(0.05, 0.047, 0.044)
+				px.alpha = coverage
+				px.roughness = 0.85
+		# Ribs press into the ground, grooves stay high; mud and snow are pressed deeper.
+		px.height = (-block * depth) + (0.15 if soft_ground else 0.0) * groove
+		px.occlusion = 1.0 - groove * 0.35 * float(soft_ground)
+	, true)
+
+
 static func puddle(seed_value: int = 1, size: int = 192) -> DecalVariant:
 	var noise := _noise(seed_value, 3.0)
 	var detail := _noise(seed_value + 100, 9.0)
-	return _render(size, 0.35, func(uv: Vector2, px: Pixel) -> void:
+	return _render(size, 0.25, func(uv: Vector2, px: Pixel) -> void:
 		var d := uv - Vector2(0.5, 0.5)
 		var r := d.length()
 		var angle := atan2(d.y, d.x)
-		var radius := 0.36 + 0.09 * noise.get_noise_2d(cos(angle) * 2.5, sin(angle) * 2.5) + 0.03 * detail.get_noise_2d(cos(angle) * 6.0, sin(angle) * 6.0)
-		var water := smoothstep(radius, radius - 0.035, r)
+		var radius := 0.3 + 0.07 * noise.get_noise_2d(cos(angle) * 2.5, sin(angle) * 2.5) + 0.02 * detail.get_noise_2d(cos(angle) * 6.0, sin(angle) * 6.0)
+		# The water ends in a wide soft edge (it gets shallow, the ground shows through), then the ground stays damp for a while.
+		var water := smoothstep(radius, radius - 0.13, r)
+		var damp := smoothstep(radius + 0.16, radius - 0.02, r)
 		var depth := smoothstep(radius, 0.0, r)
-		px.alpha = clampf(water * 0.9, 0.0, 1.0)
-		px.color = Color(0.035, 0.04, 0.045).lerp(Color(0.015, 0.02, 0.025), depth)
-		# Quiet rings: rain drops falling in.
-		px.height = water * 0.05 * sin(r * 70.0) * (1.0 - r * 1.5)
-		px.roughness = 0.02
+		px.alpha = clampf(maxf(water * 0.85, damp * 0.4), 0.0, 1.0)
+		px.color = Color(0.03, 0.034, 0.038).lerp(Color(0.012, 0.016, 0.02), depth)
+		# The surface is flat: no rings. Only the damp ground around has a faint grain.
+		px.height = (1.0 - water) * damp * 0.04 * detail.get_noise_2d(uv.x * 20.0, uv.y * 20.0)
+		# Still water reflects like a mirror in the middle; damp ground only like polished stone.
+		px.roughness = lerpf(0.35, 0.02, water)
 		px.metallic = 0.0
 		px.occlusion = 1.0
 	)
@@ -231,23 +280,28 @@ static func _ellipse(p: Vector2, center: Vector2, radii: Vector2) -> float:
 
 # Runs [param shade] over every pixel and builds albedo, normal and ORM from what it sets.
 static func _render(size: int, bump_strength: float, shade: Callable) -> DecalVariant:
+	return _render_rect(size, size, bump_strength, shade, false)
+
+
+# The same for a picture of [param width] x [param height]. With [param wrap_v] the normal map is seamless along V.
+static func _render_rect(width: int, height: int, bump_strength: float, shade: Callable, wrap_v: bool) -> DecalVariant:
 	var albedo := PackedByteArray()
 	var orm := PackedByteArray()
-	albedo.resize(size * size * 4)
-	orm.resize(size * size * 3)
+	albedo.resize(width * height * 4)
+	orm.resize(width * height * 3)
 	var heights := PackedFloat32Array()
-	heights.resize(size * size)
+	heights.resize(width * height)
 	var px := Pixel.new()
-	for y in range(size):
-		for x in range(size):
+	for y in range(height):
+		for x in range(width):
 			px.alpha = 0.0
 			px.color = Color.BLACK
 			px.height = 0.0
 			px.roughness = 0.8
 			px.metallic = 0.0
 			px.occlusion = 1.0
-			shade.call(Vector2((x + 0.5) / size, (y + 0.5) / size), px)
-			var i := y * size + x
+			shade.call(Vector2((x + 0.5) / width, (y + 0.5) / height), px)
+			var i := y * width + x
 			albedo[i * 4] = int(clampf(px.color.r, 0.0, 1.0) * 255.0 + 0.5)
 			albedo[i * 4 + 1] = int(clampf(px.color.g, 0.0, 1.0) * 255.0 + 0.5)
 			albedo[i * 4 + 2] = int(clampf(px.color.b, 0.0, 1.0) * 255.0 + 0.5)
@@ -257,9 +311,9 @@ static func _render(size: int, bump_strength: float, shade: Callable) -> DecalVa
 			orm[i * 3 + 2] = int(clampf(px.metallic, 0.0, 1.0) * 255.0 + 0.5)
 			heights[i] = px.height * px.alpha
 	var variant := DecalVariant.new()
-	variant.albedo = _texture(Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, albedo))
-	variant.normal = _texture(_normal_from_height(heights, size, bump_strength))
-	variant.orm = _texture(Image.create_from_data(size, size, false, Image.FORMAT_RGB8, orm))
+	variant.albedo = _texture(Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, albedo))
+	variant.normal = _texture(_normal_from_height_rect(heights, width, height, bump_strength, wrap_v))
+	variant.orm = _texture(Image.create_from_data(width, height, false, Image.FORMAT_RGB8, orm))
 	return variant
 
 
@@ -285,21 +339,28 @@ static func _from_images(color: Image, height: Image, bump_strength: float, roug
 
 
 static func _normal_from_height(heights: PackedFloat32Array, size: int, strength: float) -> Image:
+	return _normal_from_height_rect(heights, size, size, strength, false)
+
+
+static func _normal_from_height_rect(heights: PackedFloat32Array, width: int, height: int, strength: float, wrap_v: bool) -> Image:
 	var data := PackedByteArray()
-	data.resize(size * size * 3)
-	for y in range(size):
-		for x in range(size):
-			var left := heights[y * size + maxi(x - 1, 0)]
-			var right := heights[y * size + mini(x + 1, size - 1)]
-			var up := heights[maxi(y - 1, 0) * size + x]
-			var down := heights[mini(y + 1, size - 1) * size + x]
+	data.resize(width * height * 3)
+	var scale := maxi(width, height) * 0.02
+	for y in range(height):
+		for x in range(width):
+			var up_y := (y - 1 + height) % height if wrap_v else maxi(y - 1, 0)
+			var down_y := (y + 1) % height if wrap_v else mini(y + 1, height - 1)
+			var left := heights[y * width + maxi(x - 1, 0)]
+			var right := heights[y * width + mini(x + 1, width - 1)]
+			var up := heights[up_y * width + x]
+			var down := heights[down_y * width + x]
 			# OpenGL convention: +X right, +Y toward the top of the image.
-			var n := Vector3((left - right) * strength * size * 0.02, (down - up) * strength * size * 0.02, 1.0).normalized()
-			var i := (y * size + x) * 3
+			var n := Vector3((left - right) * strength * scale, (down - up) * strength * scale, 1.0).normalized()
+			var i := (y * width + x) * 3
 			data[i] = int((n.x * 0.5 + 0.5) * 255.0 + 0.5)
 			data[i + 1] = int((n.y * 0.5 + 0.5) * 255.0 + 0.5)
 			data[i + 2] = int((n.z * 0.5 + 0.5) * 255.0 + 0.5)
-	return Image.create_from_data(size, size, false, Image.FORMAT_RGB8, data)
+	return Image.create_from_data(width, height, false, Image.FORMAT_RGB8, data)
 
 
 static func _texture(image: Image) -> ImageTexture:

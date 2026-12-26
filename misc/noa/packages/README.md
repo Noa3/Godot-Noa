@@ -2,12 +2,12 @@
 
 Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der Entwickler wählt sie im Paketmanager under **Extensions...**, der Editor lädt das ZIP und prüft den SHA-256 aus dem Katalog. Alles darunter ist Quelltext, das ZIP und der Katalogeintrag werden daraus gebaut.
 
-| Packet | Inhalt |
+| Paket | Inhalt |
 | --- | --- |
 | `decal_kit` | Decals: ein Aufruf setzt Einschuss, Blut oder Fußabdruck nach Fläche und Wetter; Pool, Budget, projizierte und geschnittene Mesh-Decals, am Knochen, Spuren, Pfützen, Malen im Editor |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 
-## Aufbau eines Packets
+## Aufbau eines Pakets
 
 ```
 misc/noa/packages/<id>/
@@ -17,7 +17,7 @@ misc/noa/packages/<id>/
 	addons/<id>/          das, was im ZIP landet: Skripte, Shader, README.md, Demo
 ```
 
-Pakete sind GDScript und Shader ohne C#-Abhängigkeit, damit sie in jedem Build des Forks laufen, und tragen nur eigene Arbeit oder frei lizenziertes Material mit Quellenangabe (CC0 mit Link im README des Packets). Größere Texturen kommen nicht ins Repository: sie werden beim Installieren oder per Skript von ihrer CC0-Quelle geholt oder also eigener Download angeboten.
+Pakete sind GDScript und Shader ohne C#-Abhängigkeit, damit sie in jedem Build des Forks laufen, und tragen nur eigene Arbeit oder frei lizenziertes Material mit Quellenangabe (CC0 mit Link im README des Pakets). Größere Texturen kommen nicht ins Repository: sie werden beim Installieren oder per Skript von ihrer CC0-Quelle geholt oder als eigener Download angeboten.
 
 ## ZIP und Katalog bauen
 
@@ -26,4 +26,4 @@ python3 tools/godot-noa/make_package.py          # baut ZIPs und Katalogeinträg
 python3 tools/godot-noa/make_package.py --check  # prüft, dass beides zu den Quellen passt
 ```
 
-Das schreibt `misc/noa/extensions/packages/<id>-<version>.zip`, den Eintrag `misc/noa/extensions/catalog/<id>.json` und nimmt ihn in `index.json` auf. Der Download-Link zeigt auf `raw.githubusercontent.com/Noa3/Godot-Noa/master/...` und gilt daher erst, wenn die Dateien auf `master` liegen. Ändert sich ein Packet, die Version in `package.json` erhöhen und neu bauen: ein ZIP mit anderem Inhalt under derselben Address würde bei jedem, der es schon geladen hat, den SHA-256 nicht mehr erfüllen.
+Das schreibt `misc/noa/extensions/packages/<id>-<version>.zip`, den Eintrag `misc/noa/extensions/catalog/<id>.json` und nimmt ihn in `index.json` auf. Der Download-Link zeigt auf `raw.githubusercontent.com/Noa3/Godot-Noa/master/...` und gilt daher erst, wenn die Dateien auf `master` liegen. Ändert sich ein Paket, die Version in `package.json` erhöhen und neu bauen: ein ZIP mit anderem Inhalt unter derselben Adresse würde bei jedem, der es schon geladen hat, den SHA-256 nicht mehr erfüllen.

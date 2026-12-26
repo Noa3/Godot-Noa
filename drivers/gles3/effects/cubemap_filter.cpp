@@ -127,6 +127,11 @@ Vector2 hammersley(uint32_t i, uint32_t N) {
 }
 
 void CubemapFilter::filter_radiance(GLuint p_source_cubemap, GLuint p_dest_cubemap, GLuint p_dest_framebuffer, int p_source_size, int p_mipmap_count, int p_layer) {
+	// The triangle that covers the face has to be drawn whatever the previous pass left enabled. A realtime reflection probe filters
+	// right after its faces were rendered, when the scene renderer has just enabled back face culling, and the result stayed empty.
+	const bool cull_face_was_enabled = glIsEnabled(GL_CULL_FACE);
+	glDisable(GL_CULL_FACE);
+
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_CUBE_MAP, p_source_cubemap);
 	glBindFramebuffer(GL_FRAMEBUFFER, p_dest_framebuffer);
@@ -145,6 +150,9 @@ void CubemapFilter::filter_radiance(GLuint p_source_cubemap, GLuint p_dest_cubem
 
 	bool success = cubemap_filter.shader.version_bind_shader(cubemap_filter.shader_version, mode);
 	if (!success) {
+		if (cull_face_was_enabled) {
+			glEnable(GL_CULL_FACE);
+		}
 		return;
 	}
 
@@ -208,6 +216,10 @@ void CubemapFilter::filter_radiance(GLuint p_source_cubemap, GLuint p_dest_cubem
 	}
 	glBindVertexArray(0);
 	glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
+
+	if (cull_face_was_enabled) {
+		glEnable(GL_CULL_FACE);
+	}
 }
 
 #endif // GLES3_ENABLED

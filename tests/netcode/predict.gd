@@ -45,6 +45,8 @@ func _initialize():
 	pred.state_properties = PackedStringArray(["position", "velocity"])
 	pred.visual_path = NodePath("../Visual")
 	pred.owner_peer = 0
+	player.pred = pred
+	player.old_labels = args.has("oldlabels")
 	# Nobody plays the character before the client has joined: the predictor sleeps until then (otherwise the
 	# server would move the character on its own and the client would start from another place).
 	pred.process_mode = Node.PROCESS_MODE_DISABLED
@@ -80,7 +82,12 @@ func _initialize():
 		pred.process_mode = Node.PROCESS_MODE_INHERIT)
 	start_wall = Time.get_unix_time_from_system()
 
+var physics_frames := 0
 func _physics_process(_delta):
+	physics_frames += 1
+	# --stall=MS: the server frame takes that long about once a second (a busy machine); several ticks are then played in one frame.
+	if role == "server" and args.has("stall") and physics_frames % 61 == 0:
+		OS.delay_msec(int(args.stall))
 	var el := Time.get_unix_time_from_system() - start_wall
 	if role == "server":
 		if not pushed1 and el > 5.0:

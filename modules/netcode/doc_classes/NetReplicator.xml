@@ -12,6 +12,7 @@
 		Setup: add one [NetReplicator] with the same name and path on the server and on every client, together with a [NetClock]. Set [member schema] and [member properties] (one property name per schema field, in the same order) identically on both sides. Call [method register_entity] for each object, on the server and on the clients; the nodes must have the same path. With a [NetInterpolator] as a child of an object, the received states are shown smoothly (its properties are set for you).
 		The server decides: clients only confirm what they received, they never send state. If a packet is lost, the next one repairs it, so the transfer is unreliable (fast) but self-healing. Damaged or made-up packets are dropped.
 		If the object nodes do not exist on the client yet when states arrive, the states are kept as a base for later and used as soon as the node is registered.
+		[b]Very large worlds.[/b] Add the position as a world position field ([method NetStateSchema.add_world_position]) and name a [Node3D] property that holds a [Vector3], for example [code]global_position[/code]: each object is then sent with its exact position (what a [NetPredictor] on it keeps, or else its position seen from the zero point of this computer), and the client shows it where its own zero point sees it ([code]FloatingOrigin[/code]). Distances for [member interest_radius] are measured exactly; a [Vector3] given to [method set_peer_view_position] counts as a position in the coordinates of this computer.
 	</description>
 	<tutorials>
 	</tutorials>

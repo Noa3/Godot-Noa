@@ -31,6 +31,7 @@
 #include "net_interpolator.h"
 
 #include "net_clock.h"
+#include "net_world.h"
 
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
@@ -261,7 +262,12 @@ void NetInterpolator::apply_at(double p_time) {
 	const Array values = buffer->sample(p_time);
 	const Vector<Vector<StringName>> paths = _property_paths();
 	for (int i = 0; i < paths.size() && i < values.size(); i++) {
-		target->set_indexed(paths[i], values[i]);
+		if (NetWorld::is_world_position(values[i])) {
+			// An exact world position for a Vector3 property: show it where this computer's origin sees it.
+			target->set_indexed(paths[i], NetWorld::value_for_property(target, target->get_indexed(paths[i]), values[i]));
+		} else {
+			target->set_indexed(paths[i], values[i]);
+		}
 	}
 	last_applied = values.duplicate();
 	has_applied = true;

@@ -202,12 +202,23 @@ private:
 protected:
 	struct ExportNotifier {
 		bool enabled = true;
+		// Godot-Noa: patch exports do not write the extra packs of plugins.
+		bool skip_extra_packs = false;
+		EditorExportPlatform *platform = nullptr;
+		Ref<EditorExportPreset> preset;
+		bool debug = false;
+		String path;
 
 		ExportNotifier(EditorExportPlatform &p_platform, const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_enabled = true);
 		~ExportNotifier();
 	};
 
 	HashSet<String> get_features(const Ref<EditorExportPreset> &p_preset, bool p_debug) const;
+
+	// Godot-Noa: extra packs. While one is written, export_project_files() takes exactly the given files (and does not add the
+	// project settings, the UID cache and the like, which belong to the main pack).
+	String extra_pack_name;
+	HashSet<String> extra_pack_files;
 
 	Dictionary _find_export_template(const String &p_template_file_name) const {
 		Dictionary ret;
@@ -364,6 +375,10 @@ public:
 	Dictionary _save_zip_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path);
 
 	Error save_pack(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files = nullptr, SaveFileFunction p_save_func = nullptr, RemoveFileFunction p_remove_func = nullptr, bool p_embed = false, int64_t *r_embedded_start = nullptr, int64_t *r_embedded_size = nullptr);
+	// Godot-Noa: writes a pack with exactly the given files (res:// source paths) next to the main export. Called by export plugins
+	// from _export_extra_packs(). Empty name = the main pack is being written.
+	Error save_extra_pack(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_name, const HashSet<String> &p_files, const String &p_path);
+	const String &get_current_extra_pack() const { return extra_pack_name; }
 	Error save_zip(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files = nullptr, SaveFileFunction p_save_func = nullptr);
 
 	Error save_pack_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files = nullptr, bool p_embed = false, int64_t *r_embedded_start = nullptr, int64_t *r_embedded_size = nullptr);

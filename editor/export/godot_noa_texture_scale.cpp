@@ -50,6 +50,7 @@
 static constexpr int CTEX_DATA_START = 52;
 static constexpr int64_t CACHE_LIMIT = int64_t(2) * 1024 * 1024 * 1024;
 static constexpr int CACHE_VERSION = 1;
+static const char *NO_MIPMAPS_REASON = "no mipmaps (2D)";
 
 static void _level_dims(int p_width, int p_height, int p_level, int &r_width, int &r_height) {
 	r_width = p_width;
@@ -376,7 +377,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::_convert_imported_file(const String 
 
 	const String ext = p_source_path.get_extension().to_lower();
 	if (ext == "svg" || ext == "svgz") {
-		stats.skipped["vector graphics"]++;
+		stats.skip("vector graphics", p_data.size());
 		return p_data;
 	}
 
@@ -393,7 +394,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::_convert_imported_file(const String 
 	}
 
 	if (override_mode == 1) {
-		stats.skipped["kept in the import settings"]++;
+		stats.skip("kept in the import settings", p_data.size());
 		return p_data;
 	}
 	if (override_mode >= 2) {
@@ -404,21 +405,21 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::_convert_imported_file(const String 
 		}
 	} else {
 		if (_is_excluded(p_source_path)) {
-			stats.skipped["in the exclude list"]++;
+			stats.skip("in the exclude list", p_data.size());
 			return p_data;
 		}
 		if (scope == SCOPE_MIPMAPPED && info.mipmaps == 0) {
-			stats.skipped["no mipmaps (2D)"]++;
+			stats.skip(NO_MIPMAPS_REASON, p_data.size());
 			return p_data;
 		}
 		if (info.mipmaps == 0 && nearest_default) {
-			stats.skipped["no mipmaps, project uses Nearest (pixel art)"]++;
+			stats.skip("no mipmaps, project uses Nearest (pixel art)", p_data.size());
 			return p_data;
 		}
 		steps = _steps_for(info.width, info.height);
 	}
 	if (steps <= 0) {
-		stats.skipped["already small enough"]++;
+		stats.skip("already small enough", p_data.size());
 		return p_data;
 	}
 
@@ -443,7 +444,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::_convert_imported_file(const String 
 		bool reencoded = false;
 		out = reduce_ctex(p_data, steps, normal_map, lossy, quality, reason, reencoded);
 		if (out.is_empty()) {
-			stats.skipped[reason]++;
+			stats.skip(reason, p_data.size());
 			return p_data;
 		}
 		if (reencoded && !cache_file.is_empty()) {
@@ -454,7 +455,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::_convert_imported_file(const String 
 		}
 	}
 	if (out.size() >= p_data.size()) {
-		stats.skipped["would not get smaller"]++;
+		stats.skip("would not get smaller", p_data.size());
 		return p_data;
 	}
 
@@ -540,8 +541,11 @@ void GodotNoaTextureScalePlugin::_export_end() {
 	if (!stats.skipped.is_empty()) {
 		report += "\n" + TTR("Left as they were:");
 		for (const KeyValue<String, int> &kv : stats.skipped) {
-			report += vformat("\n  %d x %s", kv.value, kv.key);
+			report += vformat("\n  %d x %s (%s)", kv.value, kv.key, _format_size(stats.skipped_bytes[kv.key]));
 		}
+	}
+	if (scope == SCOPE_MIPMAPPED && stats.skipped_bytes.has(NO_MIPMAPS_REASON) && stats.skipped_bytes[NO_MIPMAPS_REASON] >= 1024 * 1024) {
+		report += "\n" + vformat(TTR("Textures without mipmaps (2D, skies, backgrounds) take %s and were not touched. Set the scope to \"All Textures\" to include them."), _format_size(stats.skipped_bytes[NO_MIPMAPS_REASON]));
 	}
 	Ref<EditorExportPlatform> platform = get_export_platform();
 	if (platform.is_valid()) {

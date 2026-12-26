@@ -38,6 +38,7 @@ void NetStateSchema::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_fields"), &NetStateSchema::get_fields);
 	ClassDB::bind_method(D_METHOD("get_field_count"), &NetStateSchema::get_field_count);
 	ClassDB::bind_method(D_METHOD("get_field_name", "index"), &NetStateSchema::get_field_name);
+	ClassDB::bind_method(D_METHOD("get_field_type", "index"), &NetStateSchema::get_field_type);
 	ClassDB::bind_method(D_METHOD("find_field", "name"), &NetStateSchema::find_field);
 	ClassDB::bind_method(D_METHOD("add_bool", "name"), &NetStateSchema::add_bool);
 	ClassDB::bind_method(D_METHOD("add_int", "name", "min", "max"), &NetStateSchema::add_int);
@@ -104,6 +105,11 @@ Array NetStateSchema::get_fields() const {
 String NetStateSchema::get_field_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, fields.size(), String());
 	return fields[p_index].name;
+}
+
+NetStateSchema::FieldType NetStateSchema::get_field_type(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, fields.size(), FIELD_VARIANT);
+	return fields[p_index].type;
 }
 
 int NetStateSchema::find_field(const String &p_name) const {
@@ -408,6 +414,39 @@ Variant NetStateSchema::_read_field(NetBitReader *p_reader, const Field &p_field
 		}
 	}
 	return Variant();
+}
+
+Ref<NetStateSchema> NetStateSchema::create_from_sample(const Dictionary &p_sample, double p_float_range) {
+	Ref<NetStateSchema> schema;
+	schema.instantiate();
+	for (const Variant &key : p_sample.keys()) {
+		const String name = key;
+		const Variant &v = p_sample[key];
+		switch (v.get_type()) {
+			case Variant::BOOL:
+				schema->add_bool(name);
+				break;
+			case Variant::INT:
+				schema->add_int(name, -32768, 32767);
+				break;
+			case Variant::FLOAT:
+				schema->add_float(name, -p_float_range, p_float_range, 12);
+				break;
+			case Variant::VECTOR2:
+				schema->add_vector2(name, -p_float_range, p_float_range, 12);
+				break;
+			case Variant::VECTOR3:
+				schema->add_vector3(name, -p_float_range, p_float_range, 12);
+				break;
+			case Variant::QUATERNION:
+				schema->add_quaternion(name, 10);
+				break;
+			default:
+				schema->add_variant(name);
+				break;
+		}
+	}
+	return schema;
 }
 
 Array NetStateSchema::quantize(const Array &p_values) const {

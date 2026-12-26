@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputManager" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Named input axes, buttons and keys in the classic style, on top of the normal [Input] state.
+	</brief_description>
+	<description>
+		A second way to read input, for people who come from engines with an input manager of named axes: [code]get_axis("Horizontal")[/code], [code]get_button_down("Jump")[/code], [code]get_key(KEY_SPACE)[/code]. It reads the same keys, mouse and gamepad state as [Input] and [InputMap], so both can be used in one game. Names that are not axes fall back to Godot input actions.
+		The axes are stored in the project setting [code]input_manager/axes[/code]. A project that does not change them gets the usual defaults, see [method get_default_axes]. Part of the optional [code]input_system[/code] module.
+		[b]Note:[/b] Letters are matched by the key label, as the layout of the keyboard shows them. Godot reports the left and right modifier keys as one key, so [code]"left shift"[/code] and [code]"right shift"[/code] are the same here.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_axis">
+			<return type="float" />
+			<param index="0" name="axis_name" type="String" />
+			<description>
+				Returns the smoothed value of the axis [param axis_name], from [code]-1[/code] to [code]1[/code] for keys and sticks, or the movement of the mouse in this frame for mouse axes. Axes move toward their target with the axis' [code]sensitivity[/code] and fall back with its [code]gravity[/code]. If several axes share the name, the value with the largest magnitude wins. When no axis has that name but a Godot input action does, the strength of the action is returned.
+			</description>
+		</method>
+		<method name="get_axis_raw">
+			<return type="float" />
+			<param index="0" name="axis_name" type="String" />
+			<description>
+				Like [method get_axis], but without smoothing: keys give exactly [code]-1[/code], [code]0[/code] or [code]1[/code].
+			</description>
+		</method>
+		<method name="has_axis">
+			<return type="bool" />
+			<param index="0" name="axis_name" type="String" />
+			<description>
+				Returns [code]true[/code] if an axis with that name is set up.
+			</description>
+		</method>
+		<method name="get_axis_names">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all axes, each once.
+			</description>
+		</method>
+		<method name="get_axes">
+			<return type="Array" />
+			<description>
+				Returns a copy of the axis definitions (an [Array] of [Dictionary]), as stored in the project setting [code]input_manager/axes[/code].
+			</description>
+		</method>
+		<method name="set_axes">
+			<return type="void" />
+			<param index="0" name="axes" type="Array" />
+			<description>
+				Replaces the axis definitions at run time. See [method get_default_axes] for the format.
+			</description>
+		</method>
+		<method name="reset_axes">
+			<return type="void" />
+			<description>
+				Sets all axis values back to zero.
+			</description>
+		</method>
+		<method name="get_default_axes" qualifiers="static">
+			<return type="Array" />
+			<description>
+				Returns the default axes (Horizontal, Vertical, Fire1 to Fire3, Jump, Mouse X, Mouse Y, Mouse ScrollWheel, Submit and Cancel, for keyboard, mouse and gamepad). Every entry is a [Dictionary] with the keys [code]name[/code], [code]descriptive_name[/code], [code]descriptive_negative_name[/code], [code]negative_button[/code], [code]positive_button[/code], [code]alt_negative_button[/code], [code]alt_positive_button[/code], [code]gravity[/code], [code]dead[/code], [code]sensitivity[/code], [code]snap[/code], [code]invert[/code], [code]type[/code] (see [enum AxisType]), [code]axis[/code] and [code]joy_num[/code].
+			</description>
+		</method>
+		<method name="get_button">
+			<return type="bool" />
+			<param index="0" name="button_name" type="String" />
+			<description>
+				Returns [code]true[/code] while the positive button of an axis named [param button_name] is held. A stick or mouse axis counts as held when it is pushed further than half. Falls back to a Godot input action of that name.
+			</description>
+		</method>
+		<method name="get_button_down">
+			<return type="bool" />
+			<param index="0" name="button_name" type="String" />
+			<description>
+				Returns [code]true[/code] in the frame in which the button went down.
+			</description>
+		</method>
+		<method name="get_button_up">
+			<return type="bool" />
+			<param index="0" name="button_name" type="String" />
+			<description>
+				Returns [code]true[/code] in the frame in which the button was released.
+			</description>
+		</method>
+		<method name="get_key">
+			<return type="bool" />
+			<param index="0" name="key" type="Key" />
+			<description>
+				Returns [code]true[/code] while [param key] is held.
+			</description>
+		</method>
+		<method name="get_key_down">
+			<return type="bool" />
+			<param index="0" name="key" type="Key" />
+			<description>
+				Returns [code]true[/code] in the frame in which [param key] went down. Key repeat is ignored.
+			</description>
+		</method>
+		<method name="get_key_up">
+			<return type="bool" />
+			<param index="0" name="key" type="Key" />
+			<description>
+				Returns [code]true[/code] in the frame in which [param key] was released.
+			</description>
+		</method>
+		<method name="get_key_by_name">
+			<return type="bool" />
+			<param index="0" name="key_name" type="String" />
+			<description>
+				Like [method get_key], but by the name used in axis definitions, for example [code]"space"[/code], [code]"left shift"[/code], [code]"[3]"[/code] (keypad), [code]"mouse 1"[/code] or [code]"joystick button 0"[/code].
+			</description>
+		</method>
+		<method name="get_key_down_by_name">
+			<return type="bool" />
+			<param index="0" name="key_name" type="String" />
+			<description>
+				Like [method get_key_down], but by name.
+			</description>
+		</method>
+		<method name="get_key_up_by_name">
+			<return type="bool" />
+			<param index="0" name="key_name" type="String" />
+			<description>
+				Like [method get_key_up], but by name.
+			</description>
+		</method>
+		<method name="get_mouse_button">
+			<return type="bool" />
+			<param index="0" name="button" type="int" />
+			<description>
+				Returns [code]true[/code] while a mouse button is held: [code]0[/code] left, [code]1[/code] right, [code]2[/code] middle, [code]3[/code] and [code]4[/code] the side buttons.
+			</description>
+		</method>
+		<method name="get_mouse_button_down">
+			<return type="bool" />
+			<param index="0" name="button" type="int" />
+			<description>
+				Returns [code]true[/code] in the frame in which the mouse button went down.
+			</description>
+		</method>
+		<method name="get_mouse_button_up">
+			<return type="bool" />
+			<param index="0" name="button" type="int" />
+			<description>
+				Returns [code]true[/code] in the frame in which the mouse button was released.
+			</description>
+		</method>
+		<method name="is_any_key_pressed">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while any key, mouse button or gamepad button is held.
+			</description>
+		</method>
+		<method name="is_any_key_down">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] in the frame in which any key or button went down.
+			</description>
+		</method>
+		<method name="get_mouse_delta">
+			<return type="Vector2" />
+			<description>
+				Returns how far the mouse moved in this frame, in screen pixels. Also works while the mouse is captured.
+			</description>
+		</method>
+		<method name="get_mouse_scroll_delta">
+			<return type="Vector2" />
+			<description>
+				Returns how far the mouse wheel turned in this frame.
+			</description>
+		</method>
+		<method name="get_project_actions">
+			<return type="InputActionSet" />
+			<description>
+				Returns the action set named in the project setting [code]input_actions/project_actions[/code], or [code]null[/code] if none is set. While the game runs it is enabled, so its actions can be read from anywhere. An [InputPlayer] without its own set uses a copy of it.
+			</description>
+		</method>
+		<method name="get_joystick_names">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the connected gamepads. The entry for gamepad number [code]n[/code] (counted from 1 in axis definitions) is at index [code]n - 1[/code]; free slots are empty.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="AXIS_TYPE_BUTTONS" value="0" enum="AxisType">
+			The axis is driven by keys, mouse buttons or gamepad buttons.
+		</constant>
+		<constant name="AXIS_TYPE_MOUSE_MOVEMENT" value="1" enum="AxisType">
+			The axis follows mouse movement. [code]axis[/code] [code]0[/code] is horizontal, [code]1[/code] vertical and [code]2[/code] the wheel.
+		</constant>
+		<constant name="AXIS_TYPE_JOYSTICK" value="2" enum="AxisType">
+			The axis follows a gamepad axis. [code]axis[/code] counts from [code]0[/code]: left stick X and Y, both triggers together, right stick X and Y, D-pad X and Y, then left and right trigger at [code]8[/code] and [code]9[/code]. [code]joy_num[/code] [code]0[/code] means any gamepad.
+		</constant>
+	</constants>
+</class>

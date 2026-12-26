@@ -120,10 +120,13 @@ Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
 
 ## Async-Shaderkompilierung
 
-`rendering/pathtracing/async_shader_compilation` ist standardmäßig `false`, damit Objekte nicht verspätet erscheinen.
-Dafür werden neue Materialien beim ersten Auftauchen synchron kompiliert, das kann einen kurzen Ruckler verursachen.
-Geplant ist asynchrone Kompilierung mit einem einfachen Ersatzmaterial, bis der Shader fertig ist. Bei `true` bleiben Oberflächen aus dem TLAS, bis ihre Hit-Group kompiliert ist;
-`RenderingServer.get_rendering_not_ready_reasons()` eignet sich dann für Ladebildschirme.
+`rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler
+aus. Solange der Hit-Group-Shader eines Materials noch kompiliert wird, wird die Oberfläche mit dem Standard-Hit-Group
+und den Standardparametern des Materials (Albedo, Metallic, Roughness) getract, ohne Alpha-Test und ohne eigenen
+Shadercode, und wechselt danach ohne Lücke zum echten Shader. Gemessen (Lavapipe): beide Objekte der Diag-Szene
+sind ab Frame 2 im TLAS, nach 5 Frames ist der echte Hit-Group live. `RenderingServer.get_rendering_not_ready_reasons()`
+meldet `PENDING_SURFACES`, solange noch Ersatz benutzt wird (nützlich für Ladebildschirme). Mit `false` wird
+synchron kompiliert (Ruckler beim ersten Auftauchen, aber nie ein Ersatzbild).
 
 ## Testskripte
 

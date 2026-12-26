@@ -5523,6 +5523,33 @@ void EditorInspector::_arrange_unity_blocks() {
 			main_vbox->move_child(main_vbox->get_child(transform_start + k), first_category + k);
 		}
 	}
+	// The component blocks (child nodes, from the Component Blocks plugin) follow the Transform block.
+	Control *component_panel = nullptr;
+	for (int i = 0; i < main_vbox->get_child_count(); i++) {
+		Control *c = Object::cast_to<Control>(main_vbox->get_child(i));
+		if (c && c->has_meta(SNAME("_unity_component_panel"))) {
+			component_panel = c;
+		}
+	}
+	if (component_panel) {
+		int after = -1;
+		for (int i = 0; i < main_vbox->get_child_count(); i++) {
+			if (Object::cast_to<EditorInspectorCategory>(main_vbox->get_child(i))) {
+				after = i; // The first category (Transform block or the node's own class).
+				break;
+			}
+		}
+		int next_category = -1;
+		for (int i = after + 1; after >= 0 && i < main_vbox->get_child_count(); i++) {
+			if (Object::cast_to<EditorInspectorCategory>(main_vbox->get_child(i))) {
+				next_category = i;
+				break;
+			}
+		}
+		if (next_category >= 0 && component_panel->get_index() > next_category) {
+			main_vbox->move_child(component_panel, next_category);
+		}
+	}
 	// Fold the general base classes once; afterwards the user's choice counts.
 	for (int i = 0; i < main_vbox->get_child_count(); i++) {
 		EditorInspectorCategory *category = Object::cast_to<EditorInspectorCategory>(main_vbox->get_child(i));
@@ -5562,7 +5589,7 @@ void EditorInspector::_apply_category_folds() {
 			category->set_folded(section_folded);
 			continue;
 		}
-		if (section_folded) {
+		if (section_folded && !c->has_meta(SNAME("_unity_component_panel"))) {
 			if (!c->has_meta(SNAME("_fold_prev_visible"))) {
 				c->set_meta(SNAME("_fold_prev_visible"), c->is_visible());
 			}

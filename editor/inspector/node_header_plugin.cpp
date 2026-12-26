@@ -182,7 +182,7 @@ void NodeHeaderInspectorPlugin::register_classes() {
 
 bool NodeHeaderInspectorPlugin::can_handle(Object *p_object) {
 	Node *node = Object::cast_to<Node>(p_object);
-	return node && node->get_owner() != nullptr;
+	return node && (node->get_owner() != nullptr || node == EditorNode::get_singleton()->get_edited_scene());
 }
 
 void NodeHeaderInspectorPlugin::parse_begin(Object *p_object) {

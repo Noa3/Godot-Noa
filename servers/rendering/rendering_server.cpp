@@ -3947,6 +3947,8 @@ void RenderingServer::init() {
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighbouring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
+	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
+	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/denoiser_quality", PROPERTY_HINT_ENUM, "Low (fast),Medium,High"), 1);

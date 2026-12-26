@@ -179,3 +179,10 @@ Measured on Lavapipe (64 omni lights, 48 frames, denoiser off, static camera), m
 The path tracer uploads at most `RT_LIGHTS_MAX` = 1024 lights (nearest and brightest first, 64 KiB of buffer). It used to be 64: a scene with more lights lost the rest, so at 100 lights the picture was 27 % too dark and at 500 lights 88 %. The selection still visits at most 16 lights per hit (see above), so more lights cost mostly memory, not time. Lights past the limit are still dropped; use the Light Budget or merge lights for bigger scenes.
 
 With 500 lights and one sample per pixel the picture still ends up about 6 % darker than the rasterizer (measured on the PC, 1024 limit). The selection is unbiased (16 uniform candidates, weight sum scaled by count / 16, a zero-weight set gives zero), and all 500 lights are uploaded, so the likely cause is clipping: a pixel that gets one bright light with a small selection probability exceeds 1.0 and is clamped on display, which lowers the mean of a noisy picture. Check: the same scene with every light at half energy should come closer to 1.0. This is not a systematic loss of light.
+
+## Radiance cache (work in progress)
+
+Plan: a world-space hash grid that stores the light arriving at a cell, so a path that has bounced a few times can read the cache instead of tracing on. It is built in steps, each behind a setting that is off by default, each tested on the PC before the next.
+
+- Step 1 (this one): `rendering/pathtracing/radiance_cache/enabled` allocates a buffer of 2^20 cells of 16 bytes (binding 44, 16 MiB) and compiles the grid helpers (`rt_rc_cell`, `rt_rc_hash`, `rt_rc_index` in `raytracing_common_inc.glsl`, cell size 0.5 m). `radiance_cache/debug_cells` paints every primary hit with a colour taken from its cell hash, so the cells can be seen: flat squares of 0.5 m, no flicker when the camera moves, same colour for the same cell. Nothing is inserted or read yet; lighting is unchanged except for the debug colour.
+- Step 2: insert the radiance of path vertices into cells. Step 3: read the cache after the second bounce. Step 4: temporal blend, cell size by distance from the camera, hash collisions.

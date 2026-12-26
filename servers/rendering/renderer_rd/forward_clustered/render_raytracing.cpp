@@ -594,6 +594,9 @@ void RenderRaytracing::_free_viewport_state_internal(RTViewportState *p_state) {
 	if (p_state->light_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(p_state->light_buffer);
 	}
+	if (p_state->radiance_cache_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_state->radiance_cache_buffer);
+	}
 	if (p_state->params_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(p_state->params_buffer);
 	}
@@ -6042,6 +6045,24 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		uniforms.push_back(u);
 	} else if (rb->has_texture(RB_SCOPE_RT_TIMING, RB_TEX_RT_TIMING)) {
 		rb->clear_context(RB_SCOPE_RT_TIMING);
+	}
+
+	// Binding 44: world-space radiance cache cells (RT_FLAG_RADIANCE_CACHE). Same constant as RT_RC_CELL_COUNT in the shader.
+	if (p_rt_flags & SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE) {
+		constexpr uint32_t RC_CELL_COUNT = 1u << 20;
+		if (!p_state->radiance_cache_buffer.is_valid()) {
+			p_state->radiance_cache_buffer = RD::get_singleton()->storage_buffer_create(RC_CELL_COUNT * 16);
+			RD::get_singleton()->set_resource_name(p_state->radiance_cache_buffer, "RT Radiance Cache");
+			RD::get_singleton()->buffer_clear(p_state->radiance_cache_buffer, 0, RC_CELL_COUNT * 16);
+		}
+		RD::Uniform u;
+		u.binding = 44;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.append_id(p_state->radiance_cache_buffer);
+		uniforms.push_back(u);
+	} else if (p_state->radiance_cache_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_state->radiance_cache_buffer);
+		p_state->radiance_cache_buffer = RID();
 	}
 
 	// Bindings 42-43: light reservoirs of the primary hits, one image per frame parity (RT_FLAG_LIGHT_REUSE_ENABLED).

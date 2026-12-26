@@ -81,5 +81,9 @@ func _init() -> void:
 		if white != expected:
 			ok = false
 		print("column ", x, " ", "white" if white else "black", "" if white == expected else "  <-- WRONG")
+	# Free everything explicitly, in dependency order, before the device goes away.
+	for rid in [pipeline, fb, tex, shader, command_buffer, count_buffer]:
+		rd.free_rid(rid)
+	rd.free()
 	print("PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

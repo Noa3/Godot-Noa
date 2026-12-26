@@ -60,9 +60,16 @@ private:
 		virtual ~BaseTemplateUserdata() {}
 	};
 
+	// Group scheduling: aim for this many batches per worker, and never claim more than the cap in one go.
+	static const uint32_t GROUP_BATCHES_PER_WORKER = 16;
+	static const uint32_t GROUP_MAX_BATCH = 1024;
+
 	struct Group {
 		GroupID self = -1;
 		SafeNumeric<uint32_t> index;
+		// Keep the counter that every worker bumps while claiming work away from the one bumped when
+		// finishing it: with many cores they would otherwise share a cache line and fight over it.
+		uint8_t cache_line_padding[64] = {};
 		SafeNumeric<uint32_t> completed_index;
 		uint32_t max = 0;
 		Semaphore done_semaphore;

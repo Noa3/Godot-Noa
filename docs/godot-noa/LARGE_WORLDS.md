@@ -2,6 +2,19 @@
 
 Godot rechnet Positionen mit 32-Bit-Kommazahlen. Diese Zahlen werden weit weg vom Nullpunkt grob. Dann wackeln Meshes, wenn sich die Kamera bewegt, langsame Körper bleiben stehen, und Schüsse treffen daneben. Das Modul `large_world` löst das, ohne dass der Entwickler eine besondere Godot-Version braucht.
 
+## Ab welcher Weltgröße braucht man das?
+
+Gemessen im 32-Bit-Build (Zahlen aus den Messwerten unten, Entfernung vom Nullpunkt der Szene, nicht Größe der Karte):
+
+| Entfernung vom Nullpunkt | Schrittweite | Folge |
+|---|---|---|
+| bis 2 km | unter 0,25 mm | nichts zu sehen, `FloatingOrigin` nicht nötig |
+| 2 bis 10 km | bis 1 mm | Meshes und Kamera beginnen bei genauem Hinsehen zu zittern (Kanten, dünne Linien) |
+| 10 bis 100 km | 1 bis 8 mm | sichtbares Zittern, langsame Bewegung ruckelt (0,2 m/s: bei 10 km nur noch 352 statt 400 mm in 2 s), Schüsse werden ungenau |
+| über 100 km | über 8 mm | langsame Körper (0,2 m/s) bewegen sich gar nicht mehr, Bild springt in Stufen von mehreren Pixeln |
+
+Faustregel: Alles, was der Spieler erreichen kann, liegt innerhalb von 5 km um den Nullpunkt, dann ist nichts nötig. Reicht die Karte weiter als 10 km (Weltraum, riesige Open Worlds, Flugsimulator) oder ist sie klein und sehr genau (Käferwelt mit Millimeterwerten), den `FloatingOrigin` einschalten; er kostet im Normalfall nichts, solange nicht verschoben wird. Der Projekt-Prüfer soll bei Szenen mit Knoten weiter als 8 km vom Nullpunkt ohne `FloatingOrigin` darauf hinweisen (Anfrage an den Thread „Projekt vor dem Export prüfen“, noch nicht gebaut).
+
 ## Benutzen
 
 1. Knoten `FloatingOrigin` als Kind des Knotens anlegen, der die Welt enthält (oder `world_root` setzen). Kamera oder Spieler müssen darunter liegen. Mit `target` kann man einen anderen Knoten wählen, sonst gilt die aktive Kamera.

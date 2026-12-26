@@ -299,6 +299,7 @@ class VisualShaderEditor : public ScriptEditorBase {
 	OptionButton *edit_type_sky = nullptr;
 	OptionButton *edit_type_fog = nullptr;
 	OptionButton *edit_type_texture_blit = nullptr;
+	OptionButton *edit_type_post_process = nullptr;
 	CheckBox *custom_mode_box = nullptr;
 	bool custom_mode_enabled = false;
 
@@ -368,6 +369,7 @@ class VisualShaderEditor : public ScriptEditorBase {
 		MODE_FLAGS_PARTICLES = 4,
 		MODE_FLAGS_FOG = 8,
 		MODE_FLAGS_TEXTURE_BLIT = 16,
+		MODE_FLAGS_POST_PROCESS = 32,
 	};
 
 	int mode = MODE_FLAGS_SPATIAL_CANVASITEM;
@@ -397,6 +399,10 @@ class VisualShaderEditor : public ScriptEditorBase {
 
 	enum TextureBlitTypeFlags {
 		TYPE_FLAGS_BLIT = 1,
+	};
+
+	enum PostProcessTypeFlags {
+		TYPE_FLAGS_POST_PROCESS = 1,
 	};
 
 	enum ToolsMenuOptions {

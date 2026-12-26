@@ -32,12 +32,14 @@
 
 #include "scene/gui/box_container.h"
 
+class Label;
 class Tree;
 
 class ProjectSettingsGDExtension : public VBoxContainer {
 	GDCLASS(ProjectSettingsGDExtension, VBoxContainer);
 
 	enum {
+		COLUMN_ENABLED,
 		COLUMN_PATH,
 		COLUMN_MIN_VERSION,
 		COLUMN_MAX_VERSION,
@@ -46,9 +48,12 @@ class ProjectSettingsGDExtension : public VBoxContainer {
 	};
 
 	Tree *extension_list = nullptr;
+	Label *restart_label = nullptr;
+	bool updating_tree = false;
 
 	void _cell_button_pressed(Object *p_item, int p_column, int p_id, MouseButton p_button);
 	void _on_item_activated();
+	void _on_item_edited();
 	void _update_extension_tree();
 
 protected:

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RoomCulling3D" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Hides the rooms that cannot be seen through open portals.
+	</brief_description>
+	<description>
+		Put one [RoomCulling3D] into the scene to use [Room3D] and [Portal3D] nodes. Every frame, before drawing, it finds the room that the camera is in and follows the open [Portal3D]s from there, narrowing the view to the part that goes through each portal. Rooms that are reached are shown, all others are hidden together with everything below them, for the camera and for shadows. Objects below no [Room3D] are always drawn.
+		It only hides what cannot be seen, so the picture is the same with and without it. It does nothing in the editor, and only one [RoomCulling3D] per scene tree is active. Global illumination, path tracing and reflection probes still use hidden objects, so lighting does not change when a room is hidden.
+		What counts as a camera: the current [Camera3D] of the viewport, or the cameras in [member cameras]. If a camera is orthogonal, nothing is hidden.
+		[b]Cost:[/b] The work depends on the number of rooms and portals that can be seen, not on the number of objects, and is usually a few microseconds. Switching a room costs one call per object in the room, so a room is hidden only after it has been out of sight for [member hide_delay_frames] frames (shown at once), and rooms that keep coming back wait longer. If the work becomes expensive, it runs less often, see [member max_update_ms].
+		[b]Moving objects:[/b] Nodes that are in the group [member dynamic_group] are assigned to the room that they are in, every [member dynamic_interval] seconds. Use this for characters and vehicles that walk from room to room. [method assign_object] pins an object to a room by hand.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="assign_object">
+			<return type="void" />
+			<param index="0" name="object" type="Node3D" />
+			<param index="1" name="room" type="Room3D" />
+			<description>
+				Makes [param object] and everything below it belong to [param room], wherever the object is in the scene tree. The object is no longer moved between rooms by the dynamic group. Use [method release_object] to undo this.
+			</description>
+		</method>
+		<method name="get_room_at" qualifiers="const">
+			<return type="Room3D" />
+			<param index="0" name="global_point" type="Vector3" />
+			<description>
+				Returns the room that contains [param global_point], or [code]null[/code] if the point is outside. If rooms overlap, the smallest one is returned.
+			</description>
+		</method>
+		<method name="get_statistics" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns what the node knows: [code]rooms[/code], [code]portals[/code], [code]visible_rooms[/code], [code]hidden_rooms[/code], [code]hidden_instances[/code] (objects that are hidden right now), [code]switches[/code] (how often a room was shown or hidden), [code]update_us[/code] (average time of an update in microseconds) and [code]update_interval[/code] (1 means every frame).
+			</description>
+		</method>
+		<method name="is_room_visible" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="room" type="Room3D" />
+			<description>
+				Returns [code]true[/code] if [param room] is currently drawn.
+			</description>
+		</method>
+		<method name="rebuild">
+			<return type="void" />
+			<description>
+				Reads all rooms and portals again. This happens by itself when a room or portal is added, removed, moved or resized. Call it if you changed something that the node cannot see, such as a [member Portal3D.room_a] path.
+			</description>
+		</method>
+		<method name="release_object">
+			<return type="void" />
+			<param index="0" name="object" type="Node3D" />
+			<description>
+				Takes [param object] and everything below it out of its room, so it is always drawn.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="adaptive_hide_delay" type="bool" setter="set_adaptive_hide_delay" getter="is_adaptive_hide_delay" default="true">
+			If [code]true[/code], a room that is shown again soon after it was hidden waits longer (up to 60 frames) before it is hidden the next time. This keeps a room that flickers at the edge of a portal from being switched on and off over and over. The wait goes back to [member hide_delay_frames] after 300 frames without a change.
+		</member>
+		<member name="cameras" type="Array" setter="set_cameras" getter="get_cameras" default="[]">
+			The cameras to cull for, as paths. A room is shown if any of them can see it. If empty, the current camera of the viewport that the node is in is used.
+		</member>
+		<member name="dynamic_group" type="StringName" setter="set_dynamic_group" getter="get_dynamic_group" default="&amp;&quot;room_dynamic&quot;">
+			Nodes in this group are moved between rooms while they move.
+		</member>
+		<member name="dynamic_interval" type="float" setter="set_dynamic_interval" getter="get_dynamic_interval" default="0.25">
+			How often, in seconds, the rooms of the nodes in [member dynamic_group] are checked.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], every room is shown. Players can turn room culling off from the game options this way.
+		</member>
+		<member name="hide_delay_frames" type="int" setter="set_hide_delay_frames" getter="get_hide_delay_frames" default="8">
+			How many frames a room must be out of sight before it is hidden. A room is shown at once.
+		</member>
+		<member name="max_depth" type="int" setter="set_max_depth" getter="get_max_depth" default="6">
+			How many portals in a row the view can go through. Rooms further away than this are hidden.
+		</member>
+		<member name="max_update_ms" type="float" setter="set_max_update_ms" getter="get_max_update_ms" default="0.5">
+			The most time, in milliseconds, that an update should take on average. When it takes more (a very large level with many visible rooms), the node updates every 2nd, 4th or 8th frame instead of every frame, and goes back when the load is low again.
+		</member>
+	</members>
+</class>

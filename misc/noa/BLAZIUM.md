@@ -38,9 +38,7 @@ dann Modul für Modul aktivieren und auf Noas PC testen.
   sind erst nützlich, wenn JustAMCP und Autowork im Fork laufen (Stufe 2). Danach:
   Namen/Pfade auf Godot-Noa umstellen (`project.godot` zusätzlich zu `project.blazium`),
   per Plugin-Marketplace oder als Ordner `.claude/` mitliefern.
-- `blazium-cli` ist unabhängig lauffähig (Go), installiert aber Blazium-Editoren. Für
-  Godot-Noa müsste der Release-/Download-Teil auf unsere Release-Namen
-  (`Godot-Noa_4.8-1`) umgebogen werden. Vorerst als Fremdwerkzeug empfohlen, nicht eingebettet.
+- `blazium-cli` (Go) wird nicht verwendet; die nützlichen Teile sind in C++ im Editor (`--mcp-stdio-proxy`, siehe `misc/noa/CLI_COMMANDS.md`). Es installiert außerdem nur Blazium-Editoren.
 - Inhalte aus diesen Repos wurden gelesen, aber nicht ausgeführt.
 
 ## Hinweis Lizenzwunsch

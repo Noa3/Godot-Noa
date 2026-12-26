@@ -18,8 +18,8 @@ skills were written for Blazium (Godot 4.8). Apply them with these corrections.
 ## Available modules
 
 JustAMCP, Autowork, Remote Control, HTTPServer, Asset Tags, Semantic Search, GOAP, DotEnv, DotINI,
-DotCSV, YAML, JWT. Everything else the skills mention (Steam, Discord, Luau, Xbox, Hub, Blazium Games,
-Crash Reporter, AI modules, GIF, SQLite, Socket.IO) is not in Godot-Noa yet. Do not call it; say so.
+DotCSV, YAML, JWT, SQLite, Tiled importer, JSON module, ClickerTools, Socket.IO, RCON, DragonBones, TrenchBroom, NavMesh export. Everything else the skills mention (Steam, Discord, Luau, Xbox, Hub, Blazium Games,
+Crash Reporter, AI modules, GIF) is not in Godot-Noa yet. Do not call it; say so.
 
 ## Safety defaults (do not change without the developer's ask)
 
@@ -31,6 +31,10 @@ Crash Reporter, AI modules, GIF, SQLite, Socket.IO) is not in Godot-Noa yet. Do 
 ## Tools
 
 - Editor menu: Project > Tools > Modules.
-- `blazium-cli` is optional and external. Its `install` and `editors` commands download Blazium
-  editors, not Godot-Noa; do not use them for this engine.
+- Do not use `blazium-cli` (Go). Its `install` and `editors` commands download Blazium editors, not
+  Godot-Noa. What it offered is built into the editor binary: `--mcp-stdio-proxy` is the stdio bridge to the
+  MCP server (set `BLAZIUM_MCP_TOKEN`), and `tools/godot-noa/mcp_call.py` calls single tools from a shell.
+- The MCP server needs `--enable-mcp`; sessions start read-only and a write needs a read first (`editor_state`).
+  Use `wait_for_idle` instead of fixed sleeps, `take_game_screenshot` with `crop_*`/`scale`/`as_file` to keep
+  images small, `simulate_*` for game input and `editor_ui_*` for the editor window. See `misc/noa/MCP_TESTING.md`.
 - Do not read or copy Unity, Unreal or Blazium source into the project beyond what the licence allows.

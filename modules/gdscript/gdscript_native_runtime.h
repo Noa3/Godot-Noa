@@ -51,12 +51,17 @@ union GDNVal {
 };
 
 struct GDNErr {
-	int code = 0; // 1 division by zero, 2 modulo by zero, 3 out of bounds get, 4 out of bounds set.
+	int code = 0; // 1 division by zero, 2 modulo by zero, 3 out of bounds get, 4 out of bounds set, 5 array too large.
 	int line = 0;
 	int64_t a = 0; // The index.
 	int64_t b = 0; // The Variant type of the indexed value.
 	int cont = 0; // 1: division and modulo by zero give 0 and the function goes on (release builds, like the VM). 0: the function ends.
 	int pending = 0; // Bit mask of the codes 1 and 2 that happened while going on.
+	// Memory for arrays that a function makes. It belongs to the call and is freed by the engine after it, so the
+	// function never frees anything itself (and nothing leaks on an error).
+	void *(*alloc)(void *p_ctx, int64_t p_size) = nullptr;
+	void *ctx = nullptr;
+	int neg_resize = 0; // How often a function resized an array to a negative size (the VM prints an error each time and goes on).
 };
 
 struct GDNEntry {
@@ -71,6 +76,7 @@ struct GDNEntry {
 	int member_count;
 	const int *member_indices;
 	const int *member_types;
+	int arg_writes; // Bit per argument: elements of this packed array argument are written (the others are passed without a copy).
 };
 
 struct GDNTable {
@@ -83,7 +89,7 @@ struct GDNTable {
 // the library (or an editor) never calls this and runs everything in the VM.
 class GDScriptNativeRuntime {
 public:
-	static constexpr int ABI = 2;
+	static constexpr int ABI = 3;
 	static constexpr const char *TABLE_SYMBOL = "gdscript_native_get";
 
 	struct Failure {

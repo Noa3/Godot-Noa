@@ -36,7 +36,11 @@
 #include "core/io/file_access.h"
 #include "core/os/mutex.h"
 #include "core/os/os.h"
+#include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/variant_internal.h"
+
+static_assert(ERR_INVALID_PARAMETER == 31, "The generated code returns this value from resize().");
 
 namespace {
 
@@ -49,12 +53,49 @@ const GDNTable *table = nullptr;
 bool searched = false;
 HashMap<String, Vector<const GDNEntry *>> by_script;
 void *library_handle = nullptr;
-uint64_t call_count = 0;
+SafeNumeric<uint64_t> call_count;
 #ifdef DEBUG_ENABLED
 bool continue_on_zero_division = false;
 #else
 bool continue_on_zero_division = true;
 #endif
+
+// Memory of the arrays that one native call makes. Freed when the call ends, whatever way it ends.
+struct NativeCallArena {
+	LocalVector<void *> blocks;
+	int64_t total = 0;
+	static constexpr int64_t MAX_TOTAL = int64_t(1) << 30;
+
+	static void *alloc(void *p_ctx, int64_t p_size) {
+		NativeCallArena *a = static_cast<NativeCallArena *>(p_ctx);
+		if (p_size <= 0 || p_size > MAX_TOTAL - a->total) {
+			return nullptr;
+		}
+		void *p = memalloc(p_size);
+		if (p) {
+			a->total += p_size;
+			a->blocks.push_back(p);
+		}
+		return p;
+	}
+
+	~NativeCallArena() {
+		for (void *p : blocks) {
+			memfree(p);
+		}
+	}
+};
+
+// Copies what a native function returned into a packed array of the type the function declares.
+template <typename T, typename A>
+A _native_to_packed(const GDNVal &p_ret) {
+	A result;
+	if (p_ret.a.n > 0 && p_ret.a.p) {
+		result.resize(p_ret.a.n);
+		memcpy(result.ptrw(), p_ret.a.p, sizeof(T) * p_ret.a.n);
+	}
+	return result;
+}
 
 void _use_table(const GDNTable *p_table) {
 	table = p_table;
@@ -200,11 +241,11 @@ void GDScriptNativeRuntime::set_continue_on_zero_division_for_tests(bool p_conti
 }
 
 uint64_t GDScriptNativeRuntime::get_call_count() {
-	return call_count;
+	return call_count.get();
 }
 
 bool GDScriptNativeRuntime::call(const void *p_entry, GDScriptInstance *p_instance, Variant *p_args, Variant &r_ret, Failure &r_failure) {
-	call_count++;
+	call_count.increment();
 	const GDNEntry *entry = static_cast<const GDNEntry *>(p_entry);
 	GDNVal args[8];
 	ERR_FAIL_COND_V(entry->argc > 8, false);
@@ -234,22 +275,26 @@ bool GDScriptNativeRuntime::call(const void *p_entry, GDScriptInstance *p_instan
 			} break;
 			case Variant::PACKED_VECTOR2_ARRAY: {
 				PackedVector2Array *arr = VariantInternal::get_vector2_array(&v);
-				args[i].a.p = arr->ptrw();
+				// Only an array the function writes is detached (copied if it is shared); a read-only one is passed as it is.
+				args[i].a.p = (entry->arg_writes >> i) & 1 ? (void *)arr->ptrw() : (void *)arr->ptr();
 				args[i].a.n = arr->size();
 			} break;
 			case Variant::PACKED_VECTOR3_ARRAY: {
 				PackedVector3Array *arr = VariantInternal::get_vector3_array(&v);
-				args[i].a.p = arr->ptrw();
+				// Only an array the function writes is detached (copied if it is shared); a read-only one is passed as it is.
+				args[i].a.p = (entry->arg_writes >> i) & 1 ? (void *)arr->ptrw() : (void *)arr->ptr();
 				args[i].a.n = arr->size();
 			} break;
 			case Variant::PACKED_FLOAT32_ARRAY: {
 				PackedFloat32Array *arr = VariantInternal::get_float32_array(&v);
-				args[i].a.p = arr->ptrw();
+				// Only an array the function writes is detached (copied if it is shared); a read-only one is passed as it is.
+				args[i].a.p = (entry->arg_writes >> i) & 1 ? (void *)arr->ptrw() : (void *)arr->ptr();
 				args[i].a.n = arr->size();
 			} break;
 			case Variant::PACKED_INT32_ARRAY: {
 				PackedInt32Array *arr = VariantInternal::get_int32_array(&v);
-				args[i].a.p = arr->ptrw();
+				// Only an array the function writes is detached (copied if it is shared); a read-only one is passed as it is.
+				args[i].a.p = (entry->arg_writes >> i) & 1 ? (void *)arr->ptrw() : (void *)arr->ptr();
 				args[i].a.n = arr->size();
 			} break;
 			default:
@@ -316,9 +361,17 @@ bool GDScriptNativeRuntime::call(const void *p_entry, GDScriptInstance *p_instan
 
 	GDNVal ret;
 	memset(&ret, 0, sizeof(ret));
+	NativeCallArena arena;
 	GDNErr err;
 	err.cont = continue_on_zero_division ? 1 : 0;
+	err.alloc = NativeCallArena::alloc;
+	err.ctx = &arena;
 	const int code = entry->fn(args, &ret, members, &err);
+	// Same message as the VM gets from the array itself.
+	for (int i = 0; i < err.neg_resize; i++) {
+		PackedByteArray unused;
+		unused.resize(-1);
+	}
 	// The VM of a release build prints these once and goes on with 0 (see `OperatorEvaluatorDivNZ`).
 	if (err.pending & 1) {
 		ERR_PRINT_ONCE("Division by zero error.");
@@ -338,6 +391,9 @@ bool GDScriptNativeRuntime::call(const void *p_entry, GDScriptInstance *p_instan
 			case 3:
 			case 4:
 				r_failure.message = vformat("Out of bounds %s index '%d' (on base: '%s')", err.code == 3 ? "get" : "set", err.a, Variant::get_type_name((Variant::Type)err.b));
+				break;
+			case 5:
+				r_failure.message = vformat("Not enough memory to resize an array to %d elements.", err.a);
 				break;
 			default:
 				r_failure.message = "Native function failed.";
@@ -360,6 +416,18 @@ bool GDScriptNativeRuntime::call(const void *p_entry, GDScriptInstance *p_instan
 			break;
 		case Variant::VECTOR3:
 			r_ret = Vector3(ret.v3[0], ret.v3[1], ret.v3[2]);
+			break;
+		case Variant::PACKED_FLOAT32_ARRAY:
+			r_ret = _native_to_packed<float, PackedFloat32Array>(ret);
+			break;
+		case Variant::PACKED_INT32_ARRAY:
+			r_ret = _native_to_packed<int32_t, PackedInt32Array>(ret);
+			break;
+		case Variant::PACKED_VECTOR2_ARRAY:
+			r_ret = _native_to_packed<Vector2, PackedVector2Array>(ret);
+			break;
+		case Variant::PACKED_VECTOR3_ARRAY:
+			r_ret = _native_to_packed<Vector3, PackedVector3Array>(ret);
 			break;
 		default:
 			r_ret = Variant();

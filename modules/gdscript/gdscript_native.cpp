@@ -221,10 +221,6 @@ String _hex_float(double p_value) {
 	return String(buf);
 }
 
-bool _is_scalar_or_vector(Variant::Type p_type) {
-	return p_type == Variant::BOOL || p_type == Variant::INT || p_type == Variant::FLOAT || p_type == Variant::VECTOR2 || p_type == Variant::VECTOR3;
-}
-
 bool _is_array_type(Variant::Type p_type) {
 	return p_type == Variant::PACKED_VECTOR2_ARRAY || p_type == Variant::PACKED_FLOAT32_ARRAY || p_type == Variant::PACKED_INT32_ARRAY || p_type == Variant::PACKED_VECTOR3_ARRAY;
 }
@@ -249,6 +245,7 @@ String _c_type(Variant::Type p_type) {
 // Element type and C element type of the supported packed arrays.
 bool _element(Variant::Type p_array, Variant::Type &r_type, String &r_c_elem) {
 	switch (p_array) {
+#ifndef REAL_T_IS_DOUBLE // The packed vector arrays hold doubles then.
 		case Variant::PACKED_VECTOR2_ARRAY:
 			r_type = Variant::VECTOR2;
 			r_c_elem = "V2";
@@ -257,6 +254,7 @@ bool _element(Variant::Type p_array, Variant::Type &r_type, String &r_c_elem) {
 			r_type = Variant::VECTOR3;
 			r_c_elem = "V3";
 			return true;
+#endif
 		case Variant::PACKED_FLOAT32_ARRAY:
 			r_type = Variant::FLOAT;
 			r_c_elem = "float";
@@ -271,11 +269,11 @@ bool _element(Variant::Type p_array, Variant::Type &r_type, String &r_c_elem) {
 }
 
 const char *PRELUDE =
-		"#include <stdint.h>\n#include <math.h>\n"
+		"#include <stdint.h>\n#include <stddef.h>\n#include <math.h>\n"
 		"typedef struct { float x, y; } V2;\ntypedef struct { float x, y, z; } V3;\n"
 		"typedef struct { void *p; int64_t n; } Arr;\n"
 		"typedef union { int64_t i; double f; V2 v2; V3 v3; Arr a; } Val;\n"
-		"typedef struct { int code; int line; int64_t a; int64_t b; int cont; int pending; } Err;\n"
+		"typedef struct { int code; int line; int64_t a; int64_t b; int cont; int pending; void *(*alloc)(void *, int64_t); void *ctx; int neg_resize; } Err;\n"
 		"#define U(x) ((uint64_t)(x))\n"
 		"static inline V2 mk2(float x, float y) { V2 r = { x, y }; return r; }\n"
 		"static inline V3 mk3(float x, float y, float z) { V3 r = { x, y, z }; return r; }\n"
@@ -301,7 +299,25 @@ const char *PRELUDE =
 		"static inline double v3_len(V3 a) { return (double)sqrtf(a.x * a.x + a.y * a.y + a.z * a.z); }\n"
 		"static inline double v3_dot(V3 a, V3 b) { return (double)(a.x * b.x + a.y * b.y + a.z * b.z); }\n"
 		"static inline int64_t idiv(int64_t a, int64_t b, Err *e) { if (b == 0) { e->code = 1; return 0; } if (b == -1) return (int64_t)(0 - U(a)); return a / b; }\n"
-		"static inline int64_t imod(int64_t a, int64_t b, Err *e) { if (b == 0) { e->code = 2; return 0; } if (b == -1) return 0; return a % b; }\n";
+		"static inline int64_t imod(int64_t a, int64_t b, Err *e) { if (b == 0) { e->code = 2; return 0; } if (b == -1) return 0; return a % b; }\n"
+		// Arrays made inside a function live in memory that the engine hands out and takes back after the call.
+		"static inline int64_t arr_resize(Arr *a, int64_t n, int64_t es, Err *e) {\n"
+		// A negative size is an error message and ERR_INVALID_PARAMETER in the VM; the function goes on.
+		"\tif (n < 0) { e->neg_resize++; return 31; }\n"
+		"\tif (n == 0) { a->p = 0; a->n = 0; return 0; }\n"
+		"\tif (n > (INT64_C(1) << 28)) { e->code = 5; e->a = n; return 0; }\n"
+		"\tvoid *p = e->alloc(e->ctx, n * es);\n"
+		"\tif (!p) { e->code = 5; e->a = n; return 0; }\n"
+		"\tint64_t keep = a->n < n ? a->n : n;\n"
+		"\tif (keep > 0) __builtin_memcpy(p, a->p, (size_t)(keep * es));\n"
+		"\tif (n > keep) __builtin_memset((char *)p + keep * es, 0, (size_t)((n - keep) * es));\n"
+		"\ta->p = p; a->n = n; return 0;\n}\n"
+		"static inline void arr_copy(Arr *d, Arr s, int64_t es, Err *e) {\n"
+		"\tif (s.n == 0) { d->p = 0; d->n = 0; return; }\n"
+		"\tvoid *p = e->alloc(e->ctx, s.n * es);\n"
+		"\tif (!p) { e->code = 5; e->a = s.n; return; }\n"
+		"\t__builtin_memcpy(p, s.p, (size_t)(s.n * es));\n"
+		"\td->p = p; d->n = s.n;\n}\n";
 
 struct Insn {
 	int ip = 0;
@@ -320,6 +336,7 @@ struct GDScriptNativeTranslator {
 	Vector<Variant::Type> slot_types; // NIL = unknown.
 	HashSet<int> targets;
 	int temp_counter = 0;
+	int arg_writes = 0; // Bit per argument: an element of it is written.
 	const GDScript *script = nullptr;
 	Vector<int> member_indices; // Used members (index into the instance's member array).
 	Vector<Variant::Type> member_types;
@@ -344,6 +361,7 @@ struct GDScriptNativeTranslator {
 				return 3;
 			case F::OPCODE_ASSIGN_TRUE:
 			case F::OPCODE_ASSIGN_FALSE:
+			case F::OPCODE_ASSIGN_NULL:
 				return 2;
 			case F::OPCODE_OPERATOR:
 				return 7 + (int)(sizeof(Variant::ValidatedOperatorEvaluator) / sizeof(int));
@@ -818,7 +836,7 @@ struct GDScriptNativeTranslator {
 			}
 			slot_types.write[GDScriptFunction::FIXED_ADDRESSES_MAX + i] = dt.builtin_type;
 		}
-		if (f->return_type.kind == GDScriptDataType::BUILTIN && !_c_type(f->return_type.builtin_type).is_empty() && !_is_array_type(f->return_type.builtin_type)) {
+		if (f->return_type.kind == GDScriptDataType::BUILTIN && !_c_type(f->return_type.builtin_type).is_empty()) {
 		} else if (f->return_type.kind == GDScriptDataType::BUILTIN && f->return_type.builtin_type == Variant::NIL) {
 		} else {
 			return fail("return type is not a supported builtin type");
@@ -840,7 +858,29 @@ struct GDScriptNativeTranslator {
 					if (!operand(code[ip + 2], s, t) || !dest(code[ip + 1], t, d)) {
 						return false;
 					}
+					if (_is_array_type(t)) {
+						// Packed arrays are values: the copy is made now (the VM shares it until one of them is written).
+						Variant::Type et;
+						String ce;
+						_element(t, et, ce);
+						body += "\tarr_copy(&" + d + ", " + s + ", sizeof(" + ce + "), e);\n\tif (e->code) { e->line = " + itos(current_line) + "; return e->code; }\n";
+						break;
+					}
 					body += "\t" + d + " = " + s + ";\n";
+				} break;
+				case F::OPCODE_ASSIGN_NULL: {
+					// The compiler clears temporaries that held a packed array.
+					const int a = code[ip + 1];
+					const int type = (a & GDScriptFunction::ADDR_TYPE_MASK) >> GDScriptFunction::ADDR_BITS;
+					const int index = a & GDScriptFunction::ADDR_MASK;
+					if (type != GDScriptFunction::ADDR_TYPE_STACK || index < GDScriptFunction::FIXED_ADDRESSES_MAX || index >= slot_types.size()) {
+						return fail("assigns null");
+					}
+					if (_is_array_type(slot_types[index])) {
+						body += "\t" + slot_name(index) + ".p = 0;\n\t" + slot_name(index) + ".n = 0;\n";
+					} else if (slot_types[index] != Variant::NIL) {
+						return fail("assigns null");
+					}
 				} break;
 				case F::OPCODE_ASSIGN_TRUE:
 				case F::OPCODE_ASSIGN_FALSE: {
@@ -894,7 +934,10 @@ struct GDScriptNativeTranslator {
 						at.push_back(t);
 					}
 					String expr, d;
-					if (ctype == Variant::FLOAT && argn == 1 && (at[0] == Variant::INT || at[0] == Variant::FLOAT)) {
+					if (_is_array_type(ctype) && argn == 0) {
+						// A new empty array: it gets its memory when it is resized.
+						expr = "(Arr){0, 0}";
+					} else if (ctype == Variant::FLOAT && argn == 1 && (at[0] == Variant::INT || at[0] == Variant::FLOAT)) {
 						expr = "(double)" + a[0];
 					} else if (ctype == Variant::INT && argn == 1 && at[0] == Variant::FLOAT) {
 						expr = "(int64_t)" + a[0];
@@ -971,6 +1014,7 @@ struct GDScriptNativeTranslator {
 						}
 					}
 					Vector<String> a;
+					Vector<Variant::Type> at;
 					for (int i = 0; i < argn; i++) {
 						String s;
 						Variant::Type t;
@@ -978,16 +1022,31 @@ struct GDScriptNativeTranslator {
 							return false;
 						}
 						a.push_back(s);
+						at.push_back(t);
 					}
 					const String m = mname;
 					const String prefix = bt == Variant::VECTOR2 ? "v2_" : (bt == Variant::VECTOR3 ? "v3_" : "");
 					String expr;
 					Variant::Type rt = Variant::FLOAT;
 					const bool is_size = _is_array_type(bt) && argn == 0 && m == "size";
-					if (prefix.is_empty() && !is_size) {
+					const bool is_resize = _is_array_type(bt) && argn == 1 && m == "resize";
+					bool resize_check = false;
+					if (prefix.is_empty() && !is_size && !is_resize) {
 						return fail("method " + m + " on " + Variant::get_type_name(bt));
 					}
-					if (is_size) {
+					if (is_resize) {
+						// Only arrays that belong to this call (locals and arguments): a member array is shared with the object.
+						const int base_addr = code[ip + 2 + argn];
+						if (((base_addr & GDScriptFunction::ADDR_TYPE_MASK) >> GDScriptFunction::ADDR_BITS) != GDScriptFunction::ADDR_TYPE_STACK || at[0] != Variant::INT) {
+							return fail("resizes an array that is not a local variable or argument");
+						}
+						Variant::Type et;
+						String ce;
+						_element(bt, et, ce);
+						expr = "arr_resize(&" + base + ", " + a[0] + ", (int64_t)sizeof(" + ce + "), e)";
+						rt = Variant::INT;
+						resize_check = true;
+					} else if (is_size) {
 						expr = "(int64_t)" + base + ".n";
 						rt = Variant::INT;
 					} else if (argn == 0 && m == "length_squared") {
@@ -1009,6 +1068,9 @@ struct GDScriptNativeTranslator {
 						return false;
 					}
 					body += "\t" + d + " = " + expr + ";\n";
+					if (resize_check) {
+						body += "\tif (e->code) { e->line = " + itos(current_line) + "; return e->code; }\n";
+					}
 				} break;
 				case F::OPCODE_GET_NAMED_VALIDATED:
 				case F::OPCODE_SET_NAMED_VALIDATED: {
@@ -1068,6 +1130,13 @@ struct GDScriptNativeTranslator {
 					String ce;
 					if (!_is_array_type(bt) || !_element(bt, et, ce) || it != Variant::INT) {
 						return fail("indexed access on " + Variant::get_type_name(bt));
+					}
+					if (!get) {
+						const int base_addr = code[ip + 1];
+						const int base_index = base_addr & GDScriptFunction::ADDR_MASK;
+						if (((base_addr & GDScriptFunction::ADDR_TYPE_MASK) >> GDScriptFunction::ADDR_BITS) == GDScriptFunction::ADDR_TYPE_STACK && base_index >= GDScriptFunction::FIXED_ADDRESSES_MAX && base_index - GDScriptFunction::FIXED_ADDRESSES_MAX < f->get_argument_count() && base_index - GDScriptFunction::FIXED_ADDRESSES_MAX < 32) {
+							arg_writes |= 1 << (base_index - GDScriptFunction::FIXED_ADDRESSES_MAX);
+						}
 					}
 					const String i = "i" + itos(temp_counter++);
 					body += "\t{ int64_t " + i + " = " + idx + "; int64_t " + i + "o = " + i + "; if (" + i + " < 0) " + i + " += " + base + ".n; if (" + i + " < 0 || " + i + " >= " + base + ".n) { e->code = " + String(get ? "3" : "4") + "; e->line = " + itos(current_line) + "; e->a = " + i + "o; e->b = " + itos((int)bt) + "; return e->code; }\n";
@@ -1157,7 +1226,9 @@ struct GDScriptNativeTranslator {
 						}
 					}
 					const char *field = want == Variant::INT || want == Variant::BOOL ? "i" : (want == Variant::FLOAT ? "f" : (want == Variant::VECTOR2 ? "v2" : "v3"));
-					if (want == Variant::VECTOR2) {
+					if (_is_array_type(want)) {
+						body += "\tret->a = " + conv + ";\n\treturn 0;\n";
+					} else if (want == Variant::VECTOR2) {
 						body += "\tret->v2 = " + conv + ";\n\treturn 0;\n";
 					} else if (want == Variant::VECTOR3) {
 						body += "\tret->v3 = " + conv + ";\n\treturn 0;\n";
@@ -1238,6 +1309,7 @@ struct GDScriptNativeTranslator {
 				result.info.arg_types.push_back(p_function->argument_types[i].builtin_type);
 			}
 			result.info.ret_type = p_function->return_type.builtin_type;
+			result.info.arg_writes = t.arg_writes;
 			result.info.member_indices = t.member_indices;
 			result.info.member_types = t.member_types;
 		} else {
@@ -1434,7 +1506,7 @@ static String _c_string(const String &p_text) {
 
 String GDScriptNative::make_library_source(const Vector<LibraryFunction> &p_functions) {
 	String out = get_prelude();
-	out += "typedef struct { const char *script; const char *class_path; const char *name; uint32_t hash; int (*fn)(Val *, Val *, void **, Err *); int argc; const int *arg_types; int ret_type; int member_count; const int *member_indices; const int *member_types; } Entry;\n";
+	out += "typedef struct { const char *script; const char *class_path; const char *name; uint32_t hash; int (*fn)(Val *, Val *, void **, Err *); int argc; const int *arg_types; int ret_type; int member_count; const int *member_indices; const int *member_types; int arg_writes; } Entry;\n";
 	out += "typedef struct { int abi; int count; const Entry *entries; } Table;\n";
 	for (const LibraryFunction &f : p_functions) {
 		out += f.code + "\n";
@@ -1456,7 +1528,7 @@ String GDScriptNative::make_library_source(const Vector<LibraryFunction> &p_func
 	out += "static const Entry entries[] = {\n";
 	for (int i = 0; i < p_functions.size(); i++) {
 		const LibraryFunction &f = p_functions[i];
-		out += vformat("\t{%s, %s, %s, %su, %s, %d, at%d, %d, %d, mi%d, mt%d},\n", _c_string(f.script), _c_string(f.class_path), _c_string(f.name), String::num_int64(f.hash), f.symbol, f.info.arg_types.size(), i, (int)f.info.ret_type, f.info.member_indices.size(), i, i);
+		out += vformat("\t{%s, %s, %s, %su, %s, %d, at%d, %d, %d, mi%d, mt%d, %d},\n", _c_string(f.script), _c_string(f.class_path), _c_string(f.name), String::num_int64(f.hash), f.symbol, f.info.arg_types.size(), i, (int)f.info.ret_type, f.info.member_indices.size(), i, i, f.info.arg_writes);
 	}
 	out += "\t{0}\n};\n";
 	out += vformat("static const Table table = {%d, %d, entries};\n", GDScriptNativeRuntime::ABI, p_functions.size());

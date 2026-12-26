@@ -1,0 +1,12 @@
+; Godot-Noa test project for the Memory Profiler (see docs/godot-noa/MEMORY_PROFILER.md)
+config_version=5
+
+[application]
+
+config/name="Memory Profiler test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=200

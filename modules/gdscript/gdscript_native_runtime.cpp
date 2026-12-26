@@ -61,13 +61,13 @@ bool continue_on_zero_division = true;
 #endif
 
 // Memory of the arrays that one native call makes. Freed when the call ends, whatever way it ends.
-struct Arena {
+struct NativeCallArena {
 	LocalVector<void *> blocks;
 	int64_t total = 0;
 	static constexpr int64_t MAX_TOTAL = int64_t(1) << 30;
 
 	static void *alloc(void *p_ctx, int64_t p_size) {
-		Arena *a = static_cast<Arena *>(p_ctx);
+		NativeCallArena *a = static_cast<NativeCallArena *>(p_ctx);
 		if (p_size <= 0 || p_size > MAX_TOTAL - a->total) {
 			return nullptr;
 		}
@@ -79,7 +79,7 @@ struct Arena {
 		return p;
 	}
 
-	~Arena() {
+	~NativeCallArena() {
 		for (void *p : blocks) {
 			memfree(p);
 		}
@@ -88,7 +88,7 @@ struct Arena {
 
 // Copies what a native function returned into a packed array of the type the function declares.
 template <typename T, typename A>
-A _to_packed(const GDNVal &p_ret) {
+A _native_to_packed(const GDNVal &p_ret) {
 	A result;
 	if (p_ret.a.n > 0 && p_ret.a.p) {
 		result.resize(p_ret.a.n);
@@ -361,10 +361,10 @@ bool GDScriptNativeRuntime::call(const void *p_entry, GDScriptInstance *p_instan
 
 	GDNVal ret;
 	memset(&ret, 0, sizeof(ret));
-	Arena arena;
+	NativeCallArena arena;
 	GDNErr err;
 	err.cont = continue_on_zero_division ? 1 : 0;
-	err.alloc = Arena::alloc;
+	err.alloc = NativeCallArena::alloc;
 	err.ctx = &arena;
 	const int code = entry->fn(args, &ret, members, &err);
 	// Same message as the VM gets from the array itself.
@@ -418,16 +418,16 @@ bool GDScriptNativeRuntime::call(const void *p_entry, GDScriptInstance *p_instan
 			r_ret = Vector3(ret.v3[0], ret.v3[1], ret.v3[2]);
 			break;
 		case Variant::PACKED_FLOAT32_ARRAY:
-			r_ret = _to_packed<float, PackedFloat32Array>(ret);
+			r_ret = _native_to_packed<float, PackedFloat32Array>(ret);
 			break;
 		case Variant::PACKED_INT32_ARRAY:
-			r_ret = _to_packed<int32_t, PackedInt32Array>(ret);
+			r_ret = _native_to_packed<int32_t, PackedInt32Array>(ret);
 			break;
 		case Variant::PACKED_VECTOR2_ARRAY:
-			r_ret = _to_packed<Vector2, PackedVector2Array>(ret);
+			r_ret = _native_to_packed<Vector2, PackedVector2Array>(ret);
 			break;
 		case Variant::PACKED_VECTOR3_ARRAY:
-			r_ret = _to_packed<Vector3, PackedVector3Array>(ret);
+			r_ret = _native_to_packed<Vector3, PackedVector3Array>(ret);
 			break;
 		default:
 			r_ret = Variant();

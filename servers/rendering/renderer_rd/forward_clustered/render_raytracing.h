@@ -214,8 +214,10 @@ struct alignas(16) RT_MaterialData {
 		uint32_t channel : 8; // RTTextureChannel (GLSL rt_texture_channel()).
 	} ao_texture;
 	float emission_indirect; // BaseMaterial3D emission_indirect_energy: emission weight on indirect paths.
+	float backlight_color[3]; // Light leaking through from behind: BaseMaterial3D backlight plus transmittance, linear.
+	float subsurface_strength; // BaseMaterial3D subsurface_scattering_strength, 0 = off. Tints the albedo-coloured backlight.
 };
-static_assert(sizeof(RT_MaterialData) == 128, "RT_MaterialData must be 128 bytes for std430, with every bitfield struct in one uint");
+static_assert(sizeof(RT_MaterialData) == 144, "RT_MaterialData must be 144 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");
 
 // p_value clamped to [0, 1] as GLSL unpackUnorm4x8() reads one byte.
@@ -451,6 +453,8 @@ enum {
 	RT_MAT_FLAG_UV2_TRIPLANAR_WORLD = 65536u,
 	// Opaque material traced as transparent only because of the instance fade; it ignores material alpha like raster.
 	RT_MAT_FLAG_INSTANCE_FADE = 131072u,
+	// BaseMaterial3D subsurface scattering in skin mode (redder scattering).
+	RT_MAT_FLAG_SSS_SKIN = 262144u,
 	// Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 	// Blend class of transparent surfaces (bits 25-27); opaque surfaces leave 0.
 	RT_MAT_BLEND_CLASS_SHIFT = 25u,

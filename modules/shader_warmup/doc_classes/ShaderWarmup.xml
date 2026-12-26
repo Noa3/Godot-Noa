@@ -118,7 +118,7 @@
 			The longest the node waits for the engine to finish compiling one batch. [code]0[/code] uses the project setting. After a timeout the warm-up still finishes but is not remembered.
 		</member>
 		<member name="warm_up_paths" type="PackedStringArray" setter="set_warm_up_paths" getter="get_warm_up_paths" default="PackedStringArray()">
-			Scenes, meshes, materials or environments to compile and draw once.
+			Scenes, meshes, materials or environments to compile and draw once. A path that ends in [code].psotrace[/code] is a file recorded by [PSOTrace]: its surfaces are built too, including those that scripts create at run time. Add [code]*.psotrace[/code] to the include filter of the export preset.
 		</member>
 	</members>
 	<signals>

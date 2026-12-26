@@ -31,6 +31,7 @@
 #include "render_forward_mobile.h"
 
 #include "core/config/project_settings.h"
+#include "servers/rendering/pso_trace_recorder.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
@@ -3461,6 +3462,12 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 }
 
 void RenderForwardMobile::_mesh_generate_all_pipelines_for_surface_cache(GeometryInstanceSurfaceDataCache *p_surface_cache, const GlobalPipelineData &p_global) {
+#ifdef DEBUG_ENABLED
+	if (PSOTraceRecorder::is_recording() && p_surface_cache->shader && p_surface_cache->surface) {
+		RendererRD::MeshStorage *recorded_mesh_storage = RendererRD::MeshStorage::get_singleton();
+		PSOTraceRecorder::get_singleton()->record_surface(p_surface_cache->shader->code, recorded_mesh_storage->mesh_surface_get_format(p_surface_cache->surface), recorded_mesh_storage->mesh_surface_get_primitive(p_surface_cache->surface));
+	}
+#endif
 	bool uses_alpha_pass = (p_surface_cache->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) != 0;
 	SurfacePipelineData surface;
 	surface.mesh_surface = p_surface_cache->surface;

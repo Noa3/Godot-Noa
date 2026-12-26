@@ -63,6 +63,40 @@ by game logic, 3D bodies hidden behind `visibility_range`, UI controls other tha
 
 With the Compatibility renderer the warm-up runs on every start, because shader programs are built on first draw.
 
+## Recording what a game really needs (PSO trace)
+
+A scene file does not show materials and meshes that scripts create while the game runs. `PSOTrace` records them.
+It works like Unity's `GraphicsStateCollection` (public docs: `BeginTrace`/`EndTrace`, saved as a file, merged by
+appending, development builds only), not like Unreal's PSO precaching, which derives the pipelines from the loaded
+components without a recording run (Godot already does that for the meshes it loads, with its ubershaders).
+
+* Record: `PSOTrace.start_recording()`, play, `PSOTrace.save("res://game.psotrace")`. Or turn on the project setting
+  `rendering/shader_compiler/pso_trace/record`: the game records from the first frame and writes
+  `rendering/shader_compiler/pso_trace/output_path` when it quits. Several runs and several testers add up
+  (`save` merges, `merge_files` combines files).
+* Use: list the `.psotrace` file in `ShaderWarmup.warm_up_paths` (and add `*.psotrace` to the export's include
+  filter). Surfaces that do not fit any more are skipped.
+* The file holds shader code, vertex format flags and the primitive type per surface, and the optional shader
+  groups the game turned on. It holds nothing tied to a graphics card or driver. Unity recommends one collection per
+  graphics API and platform because it stores graphics states; this file stores less, and Godot builds the rest of
+  the state itself.
+* Only editor and debug builds can record. A release export has none of the recorder (the code is compiled out).
+* Shader Baker: `rendering/shader_compiler/shader_baker/pso_traces` lists traces. If one can be read, the baker
+  bakes the rare variants only when a trace used them. Measured with the test project: a trace that used them gave
+  a 14.4 MB pack, a trace that did not gave 3.3 MB. This is more exact than `leave_out_rare_variants`, which
+  guesses. A game that is not covered by the recorded play (a level nobody played) falls back to compiling on first
+  use, as before.
+
+What it does and does not do (measured with the software driver, 8 surfaces created by a script):
+
+* The replay moves the shader compilation in front of the game: the shader cache had 30 misses in the run without a
+  trace and none for the real objects after the replay.
+* It cannot hand finished pipelines to the real material later (Godot keeps pipelines per shader object). The
+  rest of the first-frame cost on the software driver (4.6 s without a trace, 2.5 s after a replay) is that driver
+  compiling at the first draw, and it has no cache to share. On real drivers the pipeline cache they keep can make
+  the second creation cheap. This was not measurable here. Measure it on the PC.
+* 2D (canvas) and particle shaders and special states such as lightmaps are not recorded.
+
 ## Not part of this change
 
 * Cutting the baker's FP16/FP32 duplicates or per-GPU-vendor packs: unmeasured.

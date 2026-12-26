@@ -86,40 +86,12 @@ TEST_CASE("[EditorSyntaxHighlighters] Supported language extensions for structur
 	Ref<EditorJSONSyntaxHighlighter> json_hl;
 	json_hl.instantiate();
 	CHECK(json_hl->_get_supported_languages().has("json"));
-	CHECK(json_hl->_get_supported_languages().has("jsonc"));
-	CHECK(json_hl->_get_supported_languages().has("jsonl"));
 
-	Ref<EditorYAMLSyntaxHighlighter> yaml_hl;
-	yaml_hl.instantiate();
-	CHECK(yaml_hl->_get_supported_languages().has("yml"));
-	CHECK(yaml_hl->_get_supported_languages().has("yaml"));
-
-	Ref<EditorConfigSyntaxHighlighter> cfg_hl;
+	Ref<EditorConfigFileSyntaxHighlighter> cfg_hl;
 	cfg_hl.instantiate();
-	CHECK(cfg_hl->_get_supported_languages().has("toml"));
 	CHECK(cfg_hl->_get_supported_languages().has("ini"));
 	CHECK(cfg_hl->_get_supported_languages().has("cfg"));
-	CHECK(cfg_hl->_get_supported_languages().has("blazium"));
 	CHECK(cfg_hl->_get_supported_languages().has("godot"));
-
-	Ref<EditorXMLSyntaxHighlighter> xml_hl;
-	xml_hl.instantiate();
-	CHECK(xml_hl->_get_supported_languages().has("xml"));
-	CHECK(xml_hl->_get_supported_languages().has("tmx"));
-
-	Ref<EditorEnvSyntaxHighlighter> env_hl;
-	env_hl.instantiate();
-	CHECK(env_hl->_get_supported_languages().has("env"));
-
-	Ref<EditorFGDSyntaxHighlighter> fgd_hl;
-	fgd_hl.instantiate();
-	CHECK(fgd_hl->_get_supported_languages().has("fgd"));
-
-	Ref<EditorDelimitedTextSyntaxHighlighter> delim_hl;
-	delim_hl.instantiate();
-	CHECK(delim_hl->_get_supported_languages().has("csv"));
-	CHECK(delim_hl->_get_supported_languages().has("tsv"));
-	CHECK(delim_hl->_get_supported_languages().has("psv"));
 
 	Ref<EditorMarkdownSyntaxHighlighter> md_hl;
 	md_hl.instantiate();

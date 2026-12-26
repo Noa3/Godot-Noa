@@ -97,16 +97,27 @@ void process() {
 
 #endif // MODULE_VISUAL_SHADER_ENABLED
 
+void PostProcessShaderEffect::_make_template_material() {
+	// Only for an effect that was just made in the editor: one that was loaded has a path, and keeps its material
+	// (or the lack of one).
+	if (material.is_valid() || !get_path().is_empty()) {
+		return;
+	}
+	Ref<Shader> shader = create_template_shader();
+	if (shader.is_null()) {
+		return;
+	}
+	Ref<ShaderMaterial> new_material;
+	new_material.instantiate();
+	new_material->set_shader(shader);
+	set_material(new_material);
+}
+
 PostProcessShaderEffect::PostProcessShaderEffect() {
 	set_intensity(1.0f);
 	if (Engine::get_singleton()->is_editor_hint()) {
-		// A new effect made in the editor starts with a working graph to build on.
-		Ref<Shader> shader = create_template_shader();
-		if (shader.is_valid()) {
-			Ref<ShaderMaterial> new_material;
-			new_material.instantiate();
-			new_material->set_shader(shader);
-			set_material(new_material);
-		}
+		// A new effect made in the editor starts with a working graph to build on. This waits until the object is
+		// really in use, so the editor's probe for default property values does not see a material as the default.
+		callable_mp(this, &PostProcessShaderEffect::_make_template_material).call_deferred();
 	}
 }

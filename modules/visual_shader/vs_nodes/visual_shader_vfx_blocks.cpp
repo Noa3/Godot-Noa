@@ -383,3 +383,179 @@ const VisualShaderNodeVFXBlock::BlockDef &VisualShaderNodeVFXKillBox::_get_def()
 VisualShaderNodeVFXKillBox::VisualShaderNodeVFXKillBox() {
 	_apply_defaults();
 }
+
+const VisualShaderNodeVFXBlock::BlockDef &VisualShaderNodeVFXGravity::_get_def() const {
+	static const BlockDef def = {
+		"Gravity",
+		{ { "velocity", PORT_TYPE_VECTOR_3D, Vector3(0, 0, 0), "VELOCITY" },
+				{ "force", PORT_TYPE_VECTOR_3D, Vector3(0, -9.81, 0), "" } },
+		{ { "velocity", PORT_TYPE_VECTOR_3D, Variant(), "" } },
+		"\t{\n"
+		"\t\t{o0} = {i0} + {i1} * DELTA;\n"
+		"\t}\n"
+	};
+	return def;
+}
+
+VisualShaderNodeVFXGravity::VisualShaderNodeVFXGravity() {
+	_apply_defaults();
+}
+
+const VisualShaderNodeVFXBlock::BlockDef &VisualShaderNodeVFXLinearDrag::_get_def() const {
+	static const BlockDef def = {
+		"Linear Drag",
+		{ { "velocity", PORT_TYPE_VECTOR_3D, Vector3(0, 0, 0), "VELOCITY" },
+				{ "drag_coefficient", PORT_TYPE_SCALAR, 1.0, "" } },
+		{ { "velocity", PORT_TYPE_VECTOR_3D, Variant(), "" } },
+		"\t{\n"
+		"\t\t{o0} = {i0} * max(1.0 - max({i1}, 0.0) * DELTA, 0.0);\n"
+		"\t}\n"
+	};
+	return def;
+}
+
+VisualShaderNodeVFXLinearDrag::VisualShaderNodeVFXLinearDrag() {
+	_apply_defaults();
+}
+
+const VisualShaderNodeVFXBlock::BlockDef &VisualShaderNodeVFXTurbulence::_get_def() const {
+	static const BlockDef def = {
+		"Turbulence",
+		{ { "position", PORT_TYPE_VECTOR_3D, Vector3(0, 0, 0), "TRANSFORM[3].xyz" },
+				{ "velocity", PORT_TYPE_VECTOR_3D, Vector3(0, 0, 0), "VELOCITY" },
+				{ "intensity", PORT_TYPE_SCALAR, 1.0, "" },
+				{ "drag", PORT_TYPE_SCALAR, 0.0, "" },
+				{ "frequency", PORT_TYPE_SCALAR, 1.0, "" },
+				{ "octaves", PORT_TYPE_SCALAR, 1.0, "" },
+				{ "roughness", PORT_TYPE_SCALAR, 0.5, "" },
+				{ "lacunarity", PORT_TYPE_SCALAR, 2.0, "" },
+				{ "evolution_speed", PORT_TYPE_SCALAR, 0.0, "" } },
+		{ { "velocity", PORT_TYPE_VECTOR_3D, Variant(), "" } },
+		"\t{\n"
+		"\t\tvec3 p_{id} = {i0} * {i4} + vec3(TIME * {i8});\n"
+		"\t\tvec3 force_{id} = __vfx_turbulence(p_{id}, {i5}, {i6}, {i7}) * {i2};\n"
+		"\t\t{o0} = {i1} + (force_{id} - {i1} * max({i3}, 0.0)) * DELTA;\n"
+		"\t}\n"
+	};
+	return def;
+}
+
+VisualShaderNodeVFXTurbulence::VisualShaderNodeVFXTurbulence() {
+	_apply_defaults();
+}
+
+String VisualShaderNodeVFXTurbulence::generate_global_per_node(Shader::Mode p_mode, int p_id) const {
+	return String(
+			"float __vfx_hash(vec3 p) {\n"
+			"\tp = fract(p * 0.3183099 + 0.1);\n"
+			"\tp *= 17.0;\n"
+			"\treturn fract(p.x * p.y * p.z * (p.x + p.y + p.z));\n"
+			"}\n"
+			"\n"
+			"float __vfx_noise(vec3 x) {\n"
+			"\tvec3 i = floor(x);\n"
+			"\tvec3 f = fract(x);\n"
+			"\tf = f * f * (3.0 - 2.0 * f);\n"
+			"\tfloat a = mix(mix(__vfx_hash(i), __vfx_hash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(__vfx_hash(i + vec3(0.0, 1.0, 0.0)), __vfx_hash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y);\n"
+			"\tfloat b = mix(mix(__vfx_hash(i + vec3(0.0, 0.0, 1.0)), __vfx_hash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(__vfx_hash(i + vec3(0.0, 1.0, 1.0)), __vfx_hash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y);\n"
+			"\treturn mix(a, b, f.z) * 2.0 - 1.0;\n"
+			"}\n"
+			"\n"
+			"vec3 __vfx_turbulence(vec3 p, float octaves, float roughness, float lacunarity) {\n"
+			"\tvec3 sum = vec3(0.0);\n"
+			"\tfloat amp = 1.0;\n"
+			"\tfloat norm = 0.0;\n"
+			"\tfor (int i = 0; i < 4; i++) {\n"
+			"\t\tif (float(i) >= octaves) {\n"
+			"\t\t\tbreak;\n"
+			"\t\t}\n"
+			"\t\tsum += amp * vec3(__vfx_noise(p), __vfx_noise(p + vec3(31.4, 17.1, 5.7)), __vfx_noise(p + vec3(11.3, 47.7, 23.9)));\n"
+			"\t\tnorm += amp;\n"
+			"\t\tp *= lacunarity;\n"
+			"\t\tamp *= roughness;\n"
+			"\t}\n"
+			"\treturn sum / max(norm, 0.0001);\n"
+			"}\n"
+			"\n");
+}
+
+const VisualShaderNodeVFXBlock::BlockDef &VisualShaderNodeVFXUpdateAge::_get_def() const {
+	static const BlockDef def = {
+		"Update Age",
+		{
+
+		},
+		{ { "age", PORT_TYPE_SCALAR, Variant(), "" },
+				{ "alive", PORT_TYPE_BOOLEAN, Variant(), "" } },
+		"\t{\n"
+		"\t\tCUSTOM.y += DELTA / max(LIFETIME, 0.0001);\n"
+		"\t\t{o0} = clamp(CUSTOM.y, 0.0, 1.0);\n"
+		"\t\t{o1} = CUSTOM.y <= 1.0;\n"
+		"\t}\n"
+	};
+	return def;
+}
+
+VisualShaderNodeVFXUpdateAge::VisualShaderNodeVFXUpdateAge() {
+	_apply_defaults();
+}
+
+const VisualShaderNodeVFXBlock::BlockDef &VisualShaderNodeVFXSetColorOverLife::_get_def() const {
+	static const BlockDef def = {
+		"Set Color over Life",
+		{ { "age", PORT_TYPE_SCALAR, 0.0, "clamp(CUSTOM.y, 0.0, 1.0)" },
+				{ "start_color", PORT_TYPE_VECTOR_3D, Vector3(1, 1, 1), "" },
+				{ "end_color", PORT_TYPE_VECTOR_3D, Vector3(1, 0.4, 0.1), "" },
+				{ "curve_power", PORT_TYPE_SCALAR, 1.0, "" } },
+		{ { "color", PORT_TYPE_VECTOR_3D, Variant(), "" } },
+		"\t{\n"
+		"\t\tfloat t_{id} = pow(clamp({i0}, 0.0, 1.0), max({i3}, 0.0001));\n"
+		"\t\t{o0} = mix({i1}, {i2}, t_{id});\n"
+		"\t}\n"
+	};
+	return def;
+}
+
+VisualShaderNodeVFXSetColorOverLife::VisualShaderNodeVFXSetColorOverLife() {
+	_apply_defaults();
+}
+
+const VisualShaderNodeVFXBlock::BlockDef &VisualShaderNodeVFXSetSizeOverLife::_get_def() const {
+	static const BlockDef def = {
+		"Set Size over Life",
+		{ { "age", PORT_TYPE_SCALAR, 0.0, "clamp(CUSTOM.y, 0.0, 1.0)" },
+				{ "start_size", PORT_TYPE_SCALAR, 1.0, "" },
+				{ "end_size", PORT_TYPE_SCALAR, 0.0, "" },
+				{ "curve_power", PORT_TYPE_SCALAR, 1.0, "" } },
+		{ { "size", PORT_TYPE_SCALAR, Variant(), "" } },
+		"\t{\n"
+		"\t\tfloat t_{id} = pow(clamp({i0}, 0.0, 1.0), max({i3}, 0.0001));\n"
+		"\t\t{o0} = mix({i1}, {i2}, t_{id});\n"
+		"\t}\n"
+	};
+	return def;
+}
+
+VisualShaderNodeVFXSetSizeOverLife::VisualShaderNodeVFXSetSizeOverLife() {
+	_apply_defaults();
+}
+
+const VisualShaderNodeVFXBlock::BlockDef &VisualShaderNodeVFXSetAlphaOverLife::_get_def() const {
+	static const BlockDef def = {
+		"Set Alpha over Life",
+		{ { "age", PORT_TYPE_SCALAR, 0.0, "clamp(CUSTOM.y, 0.0, 1.0)" },
+				{ "start_alpha", PORT_TYPE_SCALAR, 1.0, "" },
+				{ "end_alpha", PORT_TYPE_SCALAR, 0.0, "" },
+				{ "curve_power", PORT_TYPE_SCALAR, 1.0, "" } },
+		{ { "alpha", PORT_TYPE_SCALAR, Variant(), "" } },
+		"\t{\n"
+		"\t\tfloat t_{id} = pow(clamp({i0}, 0.0, 1.0), max({i3}, 0.0001));\n"
+		"\t\t{o0} = mix({i1}, {i2}, t_{id});\n"
+		"\t}\n"
+	};
+	return def;
+}
+
+VisualShaderNodeVFXSetAlphaOverLife::VisualShaderNodeVFXSetAlphaOverLife() {
+	_apply_defaults();
+}

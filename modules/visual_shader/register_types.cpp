@@ -192,6 +192,13 @@ void initialize_visual_shader_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionBox);
 		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionCircle);
 		GDREGISTER_CLASS(VisualShaderNodeVFXVelocityFromDirectionSpeedSpherical);
+		GDREGISTER_CLASS(VisualShaderNodeVFXGravity);
+		GDREGISTER_CLASS(VisualShaderNodeVFXLinearDrag);
+		GDREGISTER_CLASS(VisualShaderNodeVFXTurbulence);
+		GDREGISTER_CLASS(VisualShaderNodeVFXUpdateAge);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetColorOverLife);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetSizeOverLife);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetAlphaOverLife);
 		GDREGISTER_CLASS(VisualShaderNodeVFXConformToSphere);
 		GDREGISTER_CLASS(VisualShaderNodeVFXCollisionPlane);
 		GDREGISTER_CLASS(VisualShaderNodeVFXCollisionSphere);

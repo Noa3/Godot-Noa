@@ -171,3 +171,74 @@ protected:
 public:
 	VisualShaderNodeVFXKillBox();
 };
+
+class VisualShaderNodeVFXGravity : public VisualShaderNodeVFXBlock {
+	GDCLASS(VisualShaderNodeVFXGravity, VisualShaderNodeVFXBlock);
+
+protected:
+	virtual const BlockDef &_get_def() const override;
+
+public:
+	VisualShaderNodeVFXGravity();
+};
+
+class VisualShaderNodeVFXLinearDrag : public VisualShaderNodeVFXBlock {
+	GDCLASS(VisualShaderNodeVFXLinearDrag, VisualShaderNodeVFXBlock);
+
+protected:
+	virtual const BlockDef &_get_def() const override;
+
+public:
+	VisualShaderNodeVFXLinearDrag();
+};
+
+class VisualShaderNodeVFXTurbulence : public VisualShaderNodeVFXBlock {
+	GDCLASS(VisualShaderNodeVFXTurbulence, VisualShaderNodeVFXBlock);
+
+protected:
+	virtual const BlockDef &_get_def() const override;
+
+public:
+	VisualShaderNodeVFXTurbulence();
+	virtual String generate_global_per_node(Shader::Mode p_mode, int p_id) const override;
+};
+
+class VisualShaderNodeVFXUpdateAge : public VisualShaderNodeVFXBlock {
+	GDCLASS(VisualShaderNodeVFXUpdateAge, VisualShaderNodeVFXBlock);
+
+protected:
+	virtual const BlockDef &_get_def() const override;
+
+public:
+	VisualShaderNodeVFXUpdateAge();
+};
+
+class VisualShaderNodeVFXSetColorOverLife : public VisualShaderNodeVFXBlock {
+	GDCLASS(VisualShaderNodeVFXSetColorOverLife, VisualShaderNodeVFXBlock);
+
+protected:
+	virtual const BlockDef &_get_def() const override;
+
+public:
+	VisualShaderNodeVFXSetColorOverLife();
+};
+
+class VisualShaderNodeVFXSetSizeOverLife : public VisualShaderNodeVFXBlock {
+	GDCLASS(VisualShaderNodeVFXSetSizeOverLife, VisualShaderNodeVFXBlock);
+
+protected:
+	virtual const BlockDef &_get_def() const override;
+
+public:
+	VisualShaderNodeVFXSetSizeOverLife();
+};
+
+class VisualShaderNodeVFXSetAlphaOverLife : public VisualShaderNodeVFXBlock {
+	GDCLASS(VisualShaderNodeVFXSetAlphaOverLife, VisualShaderNodeVFXBlock);
+
+protected:
+	virtual const BlockDef &_get_def() const override;
+
+public:
+	VisualShaderNodeVFXSetAlphaOverLife();
+};

@@ -6,7 +6,7 @@ Knoten und stehen im Suchfenster unter **Particles → VFX Blocks → Initialize
 Anschlüsse folgen den Blöcken im Unity-Handbuch (Kontexte Initialize und Update), damit Unity-Nutzer
 sie wiederfinden.
 
-## Die zehn Blöcke
+## Die Blöcke (zehn aus PR 327, sieben dazu)
 
 | Gruppe | Knoten (Klasse) | Ausgänge |
 |---|---|---|
@@ -15,6 +15,10 @@ sie wiederfinden.
 | Update | Conform to Sphere | `velocity` |
 | Update | Collision (Plane), Collision (Sphere) | `velocity`, `collided` |
 | Update | Kill (Sphere), Kill (Box) | `alive` |
+| Update | Gravity, Linear Drag | `velocity` |
+| Update | Turbulence | `velocity` |
+| Update | Update Age | `age` (0 bis 1), `alive` |
+| Update | Set Color / Size / Alpha over Life | `color`, `size`, `alpha` |
 
 Klassen heißen `VisualShaderNodeVFX<Name>`, Basis ist `VisualShaderNodeVFXBlock`. Die Knoten sind
 tabellengetrieben (eine Tabelle mit Anschlüssen und GLSL-Text je Block), ein weiterer Block ist
@@ -43,6 +47,14 @@ etwa 20 Zeilen.
   Emissionsformen des Prozessmaterials (dort −Z nach dem Importer-Spiegel), weil der Graph im
   Partikelraum arbeitet.
 
+## Kräfte und Verlauf über die Lebensdauer
+
+- **Gravity** addiert `force` (Standard 0, −9,81, 0) mal Zeitschritt zur Geschwindigkeit. **Linear Drag** bremst mit `drag_coefficient` je Sekunde (ohne die Option „Use Particle Size“ aus Unity).
+- **Turbulence** schiebt mit einem Rauschfeld (Value-Noise, 1 bis 4 Oktaven; `intensity`, `drag`, `frequency`, `roughness`, `lacunarity`, `evolution_speed`). Die Formel ist eine eigene Näherung, Unity veröffentlicht sie nicht. Die Hilfsfunktionen kommen einmal je Shader (`__vfx_turbulence`).
+- **Update Age** zählt das Alter in `CUSTOM.y` (0 bis 1 über die Lebensdauer) und gibt `alive` für den Active-Anschluss aus (Age Particles und Reap Particles in Unity). Der Kanal `CUSTOM.y` ist damit belegt. Die Over-Life-Blöcke lesen ihn, solange `age` nichts angeschlossen hat; besser ist es, den Ausgang `age` anzuschließen.
+- **Set Color / Size / Alpha over Life** mischen von einem Start- zu einem Endwert, `curve_power` biegt die Mischung. Statt einer Kurve oder eines Verlaufs als Resource gibt es also zwei Werte und einen Exponenten; wer mehr braucht, nimmt den Ausgang von Update Age und die vorhandenen Kurven- oder Verlaufsknoten.
+- **Scale-Anschluss im Process-Ausgang:** Set Size over Life wird an `Scale` des Process-Ausgangs gehängt. Dieser Anschluss setzt die Position des Partikels auf 0, solange die Korrektur aus PR 123 nicht in master ist (Partikel erscheinen dann am Ursprung der Welt). Der Test überspringt diesen Fall ohne die Korrektur und meldet ihn.
+
 ## Test
 
 `tests/vfx_blocks` baut vier Partikel-Shader aus den Knoten und misst die Ausdehnung der Wolke im
@@ -51,10 +63,11 @@ auf eine Ebene bei y = −1 (unterster Punkt −1,02 m) und ein Kill-Kasten (Wol
 2 m Kasten). Aufruf: `godot --path tests/vfx_blocks -- --out=/tmp/vfx_blocks.png`, am Ende steht
 `VFX BLOCKS TEST PASSED`. Bild: `/mnt/project-files/unity-particles/vfx-bloecke-vulkan-lavapipe.png`.
 
+`blocks2_test` (`--main-scene res://blocks2_test.tscn`) prüft die neuen Blöcke: Gravity (Wolke bleibt unter 1 m), Linear Drag (hält bei etwa 1,3 m statt bei 7,5 m), Turbulence (Streuung in alle Richtungen), Size over Life mit Update Age (Fläche nach der halben Zeit unter 60 %, danach nichts mehr; mit der Korrektur aus PR 123 gemessen: 3625, 1135, 0 Pixel) und Color/Alpha over Life (Rot fällt von 0,98 auf 0,60). Bild: `/mnt/project-files/unity-particles/vfx-bloecke-2-vulkan-lavapipe.png`.
+
 ## Nicht gebaut
 
 - Spawn-Kontext (Rate, Burst, Schleifen): kommt über `ParticleSystem3D` (nächster Schritt), kein eigener
   Tab im Shader-Editor.
-- Weitere Blöcke (Turbulence, Gravity, Force, Set Color over Life, Output-Kontexte): gleiche Tabelle,
-  erst nach Rückmeldung zu diesen zehn.
-- Strips (Trails als eigener Kontext): später.
+- Weitere Blöcke (Force mit Feldern, Vector-Field-Kraft, Output-Kontexte, Orient): gleiche Tabelle, bei Bedarf.
+- Strips: nicht neu gebaut, siehe `VFX_GRAPH_STUDIE.md` (Abschnitt Strips und Import).

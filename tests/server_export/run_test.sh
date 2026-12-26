@@ -29,6 +29,39 @@ check "report names the mesh" "grep -q 'Meshes: 1 files' $WORK/server.pck.server
 check "height map kept because main.gd reads it" "grep -q 'heightmap.png (read as data by res://main.gd)' $WORK/server.pck.server-report.txt"
 check "project files not changed" "cmp -s $WORK/project/main.tscn $DIR/project/main.tscn && cmp -s $WORK/project/main.gd $DIR/project/main.gd"
 
+check "example files: server.cfg" "[ -f $WORK/server.cfg ]"
+check "example files: start script" "[ -x $WORK/start-server.sh ] || grep -q 'exec ./server.x86_64' $WORK/start-server.sh"
+check "example files: systemd unit with SIGTERM" "grep -q 'KillSignal=SIGTERM' $WORK/server.service"
+check "example files: Dockerfile" "grep -q 'STOPSIGNAL SIGTERM' $WORK/Dockerfile"
+check "no example files for the normal preset" "[ ! -e $WORK/normal.service ]"
+
+# server_only folder: left out of the game for players, kept in the server export, errors for references.
+mkdir -p "$WORK/project/game/server_only"
+cat > "$WORK/project/game/server_only/secret.gd" <<'GD'
+class_name SecretLogic
+extends Node
+func answer() -> int:
+	return 42
+GD
+"$EDITOR" --headless --path "$WORK/project" --import >/dev/null 2>&1
+"$EDITOR" --headless --path "$WORK/project" --export-pack normal "$WORK/so_normal.pck" > "$WORK/so_normal.log" 2>&1
+"$EDITOR" --headless --path "$WORK/project" --export-pack server "$WORK/so_server.pck" > "$WORK/so_server.log" 2>&1
+check "server_only left out of the normal pack" "! python3 $DIR/list_pack.py $WORK/so_normal.pck | grep -q 'server_only/'"
+check "server_only in the server pack" "python3 $DIR/list_pack.py $WORK/so_server.pck | grep -q 'server_only/secret'"
+check "no error without references" "! grep -q 'Server-only folder' $WORK/so_normal.log"
+cat > "$WORK/project/client_bad.gd" <<'GD'
+extends Node
+const S = preload("res://game/server_only/secret.gd")
+func _ready():
+	print(SecretLogic.new().answer())
+GD
+"$EDITOR" --headless --path "$WORK/project" --export-pack normal "$WORK/so_bad.pck" > "$WORK/so_bad.log" 2>&1
+check "error for a path into server_only" "grep -q 'client_bad.gd refers to a file in the server-only folder res://game/server_only' $WORK/so_bad.log"
+check "error for a class from server_only" "grep -q 'client_bad.gd uses the class SecretLogic' $WORK/so_bad.log"
+"$EDITOR" --headless --path "$WORK/project" --export-pack server "$WORK/so_bad_server.pck" > "$WORK/so_bad_server.log" 2>&1
+check "no error in the server export" "! grep -q 'Server-only folder' $WORK/so_bad_server.log"
+rm -f "$WORK/project/client_bad.gd"
+
 if [ -n "$NORMAL" ] && [ -n "$SERVER" ]; then
 	# A template runs the pack with the same name next to it.
 	mkdir -p "$WORK/run_normal" "$WORK/run_server"

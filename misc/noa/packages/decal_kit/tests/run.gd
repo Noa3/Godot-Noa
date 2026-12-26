@@ -34,6 +34,10 @@ func _initialize() -> void:
 	await test_origin_shift()
 	await test_trail()
 	await test_puddles()
+	test_ribbon_builder()
+	test_ribbon_strand()
+	await test_ribbon_node()
+	await test_path_strip()
 	test_examples()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
@@ -694,7 +698,269 @@ func test_examples() -> void:
 	check(lib.find_style(&"bullet", &"wood") != null and lib.find_style(&"bullet", &"wood") != lib.find_style(&"bullet", &"metal"), "examples: bullets by surface")
 	check(lib.find_style(&"footprint", &"", DecalEntry.Weather.WET) != lib.find_style(&"footprint", &"", DecalEntry.Weather.DRY), "examples: footprints by weather")
 	check(lib.find_style(&"footprint", &"", DecalEntry.Weather.SNOW) != lib.find_style(&"footprint"), "examples: snow footprints")
+	var rubber := lib.find_ribbon(&"tyre")
+	check(rubber != null and rubber.is_usable(), "examples: tyre ribbon")
+	check(lib.find_ribbon(&"tyre", &"dirt") != rubber and lib.find_ribbon(&"tyre", &"dirt").berm > 0.0, "examples: mud has a raised edge")
+	check(lib.find_ribbon(&"tyre", &"", DecalEntry.Weather.SNOW) != rubber, "examples: snow tyre ribbon")
+	check(lib.find_ribbon(&"tyre", &"dirt", DecalEntry.Weather.SNOW) == lib.find_ribbon(&"tyre", &"", DecalEntry.Weather.SNOW), "examples: snow beats the surface")
 	for kind in [&"bullet", &"blood", &"scorch", &"dirt", &"crack", &"footprint", &"tyre", &"puddle"]:
 		var style := lib.find_style(kind)
 		check(style != null and style.is_usable(), "examples: %s" % kind)
 	check(DecalExamples.library() == lib, "examples: built once")
+
+
+# --- ribbons ----------------------------------------------------------------------------
+
+func plain_ribbon_style() -> RibbonStyle:
+	var image := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0.1, 0.1, 0.1, 1.0))
+	var style := RibbonStyle.new()
+	style.albedo = ImageTexture.create_from_image(image)
+	style.width = 0.4
+	style.tile_length = 2.0
+	style.sample_spacing = 0.25
+	style.fade_in_length = 1.0
+	style.fade_out_length = 1.0
+	style.lifetime = 10.0
+	style.fade_out = 2.0
+	return style
+
+
+func test_ribbon_builder() -> void:
+	var points := PackedVector3Array([Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(2, 0, 0.5), Vector3(3, 0, 1.5), Vector3(3.5, 0, 3)])
+	var smooth := RibbonBuilder.smooth(points, 4)
+	check(smooth.size() == (points.size() - 1) * 4 + 1, "ribbon: smoothed point count (%d)" % smooth.size())
+	var through := true
+	for i in range(points.size()):
+		through = through and smooth[i * 4].is_equal_approx(points[i])
+	check(through, "ribbon: the smoothed curve runs through every point")
+	var chord := 0.0
+	var length := 0.0
+	for i in range(points.size() - 1):
+		chord += points[i].distance_to(points[i + 1])
+	for i in range(smooth.size() - 1):
+		length += smooth[i].distance_to(smooth[i + 1])
+	check(length >= chord - 1e-4 and length < chord * 1.1, "ribbon: smoothing keeps the length (%f vs %f)" % [length, chord])
+	# Points on a circle of radius 5 have curvature 0.2.
+	var circle := []
+	for k in range(3):
+		var a := k * 0.2
+		circle.append(Vector3(cos(a), 0, sin(a)) * 5.0)
+	check(near(RibbonBuilder.curvature(circle[0], circle[1], circle[2]), 0.2, 0.005), "ribbon: curvature of a circle")
+	check(near(RibbonBuilder.curvature(Vector3.ZERO, Vector3(1, 0, 0), Vector3(2, 0, 0)), 0.0), "ribbon: a straight line does not turn")
+	check(near(RibbonBuilder.limit_width(1.0, 4.0), 0.2125), "ribbon: the half width is limited at a tight bend")
+	check(near(RibbonBuilder.limit_width(0.2, 0.5), 0.2), "ribbon: wide curves do not narrow it")
+
+
+func flat_ground(height: float = 0.0) -> Callable:
+	return func(point: Vector3) -> Dictionary:
+		return {"position": Vector3(point.x, height, point.z), "normal": Vector3.UP}
+
+
+func test_ribbon_strand() -> void:
+	var style := plain_ribbon_style()
+	var holder := Node3D.new()
+	_root3d.add_child(holder)
+	var strand := RibbonStrand.new(style, holder, flat_ground(0.0))
+	# A quarter circle of radius 6, in 0.25 m steps.
+	var radius := 6.0
+	var count := int(radius * PI * 0.5 / 0.25)
+	for i in range(count + 1):
+		var a := float(i) / count * PI * 0.5
+		strand.add_point(Vector3(sin(a) * radius, 0.0, -cos(a) * radius + radius), 0.4, 1.0)
+		strand.set_tip(Vector3(sin(a) * radius, 0.0, -cos(a) * radius + radius), 0.4, 1.0, 0.0, 0.0)
+	check(strand.sections.size() >= 2, "strand: the long path is cut into sections (%d)" % strand.sections.size())
+	check(strand.get_section_count() == strand.sections.size() + 1, "strand: and has a head that grows")
+	strand.finish(1.0)
+	check(strand.finished and strand.get_section_count() == strand.sections.size(), "strand: finished, no head left")
+	# Neighboring sections share their edge row exactly.
+	var shared := true
+	var stride := style.cross_segments + 1
+	for i in range(strand.sections.size() - 1):
+		var a: RibbonBuilder.Data = strand.sections[i].data
+		var b: RibbonBuilder.Data = strand.sections[i + 1].data
+		for j in range(stride):
+			shared = shared and a.vertices[(a.rows - 1) * stride + j].is_equal_approx(b.vertices[j])
+		shared = shared and near(a.dists[a.rows - 1], b.dists[0], 1e-5)
+	check(shared, "strand: sections share their edge row (no gap, no overlap)")
+	# V grows steadily and equals the distance over the tile length: the texture does not jump.
+	var steady := true
+	var last_v := -1.0
+	var max_step := 0.0
+	var total_rows := 0
+	var all_finite := true
+	for section in strand.sections:
+		var data: RibbonBuilder.Data = section.data
+		total_rows += data.rows
+		for r in range(data.rows):
+			var v := data.uvs[r * stride].y
+			steady = steady and near(v, data.dists[r] / style.tile_length, 1e-4) and v >= last_v - 1e-5
+			if last_v >= 0.0:
+				max_step = maxf(max_step, v - last_v)
+			last_v = v
+			for j in range(stride):
+				var p := data.vertices[r * stride + j]
+				all_finite = all_finite and is_finite(p.x) and is_finite(p.y) and is_finite(p.z)
+	check(steady, "strand: V follows the travelled length")
+	check(max_step < 0.1 * 1.0 / style.tile_length * 2.0 + 0.05, "strand: no jump of V (largest step %f)" % max_step)
+	check(all_finite, "strand: all vertices are finite")
+	check(total_rows > count, "strand: smoothing adds rows (%d for %d points)" % [total_rows, count + 1])
+	# The strip is as wide as asked: the distance of the edges from the center line of the middle rows.
+	var first: RibbonBuilder.Data = strand.sections[0].data
+	var mid := first.rows / 2
+	var width := first.vertices[mid * stride].distance_to(first.vertices[mid * stride + stride - 1])
+	check(near(width, 0.4, 0.02), "strand: width of the track (%f)" % width)
+	# Fade in at the start, fade out at the end.
+	check(first.colors[0].a < 0.01, "strand: starts transparent")
+	var last_section: RibbonStrand.Section = strand.sections[strand.sections.size() - 1]
+	check(last_section.data.colors[(last_section.data.rows - 1) * stride].a < 0.01, "strand: ends transparent")
+	check(first.colors[(first.rows - 1) * stride].a > 0.5 or first.rows < 6, "strand: full strength in between")
+	# Age: sections fade and are removed.
+	var before := strand.sections.size()
+	strand.update(5.0)
+	check(strand.sections.size() == before and strand.sections[0].fade > 0.99, "strand: young sections are untouched")
+	strand.update(9.0)
+	check(strand.sections[0].fade < 0.6, "strand: old sections fade (%f)" % strand.sections[0].fade)
+	strand.update(12.5)
+	check(strand.sections.is_empty(), "strand: faded sections are removed")
+	strand.free_all()
+	# Ground: the ribbon lies on bumpy ground, height follows the ground function.
+	var bumpy := func(point: Vector3) -> Dictionary:
+		var h := 0.2 * sin(point.x * 2.0)
+		return {"position": Vector3(point.x, h, point.z), "normal": Vector3(-0.4 * cos(point.x * 2.0), 1.0, 0.0).normalized()}
+	var on_bumps := RibbonStrand.new(style, holder, bumpy)
+	for i in range(20):
+		on_bumps.add_point(Vector3(i * 0.25, 0.0, 0.0), 0.4, 1.0)
+	on_bumps.finish()
+	var data: RibbonBuilder.Data = on_bumps.sections[0].data
+	var on_ground := true
+	for k in range(data.vertices.size()):
+		var v := data.vertices[k]
+		on_ground = on_ground and near(v.y, 0.2 * sin(v.x * 2.0), 1e-4)
+	check(on_ground, "strand: every vertex lies on the ground")
+	on_bumps.free_all()
+	# A tight bend does not fold the inner edge over.
+	var tight := RibbonStrand.new(style, holder, flat_ground())
+	for i in range(13):
+		var a := float(i) / 12.0 * PI
+		tight.add_point(Vector3(cos(a), 0, sin(a)) * 0.3, 0.8, 1.0)
+	tight.finish()
+	var folded := false
+	var tight_data: RibbonBuilder.Data = tight.sections[0].data
+	for r in range(4, tight_data.rows - 4):
+		var center := tight_data.vertices[r * stride + 1]
+		var left := tight_data.vertices[r * stride]
+		var right := tight_data.vertices[r * stride + 2]
+		folded = folded or (left - center).length() > 0.3 * 0.9 or (right - center).length() > 0.3 * 0.9
+	check(not folded, "strand: the width is limited in a tight bend")
+	tight.free_all()
+	# Many points cost a bounded head: the head has few rows however long the ribbon is.
+	var long := RibbonStrand.new(style, holder, flat_ground())
+	for i in range(2000):
+		long.add_point(Vector3(i * 0.25, 0, 0), 0.4, 1.0)
+	check(long._head != null and long._head.data.rows < 80, "strand: the head stays short (%d rows)" % long._head.data.rows)
+	check(long.sections.size() > 50, "strand: 500 m make sections (%d)" % long.sections.size())
+	long.free_all()
+	holder.free()
+
+
+func test_ribbon_node() -> void:
+	var lib := DecalLibrary.new()
+	var dry := plain_ribbon_style()
+	var mud := plain_ribbon_style()
+	mud.width = 0.6
+	lib.add_ribbon(&"tyre", dry)
+	lib.add_ribbon(&"tyre", mud, &"dirt")
+	check(lib.find_ribbon(&"tyre") == dry and lib.find_ribbon(&"tyre", &"dirt") == mud and lib.find_ribbon(&"tyre", &"stone") == dry, "ribbon library: style by surface")
+	var manager := new_manager(lib)
+	var ground := new_ground(200.0)
+	var car := Node3D.new()
+	_root3d.add_child(car)
+	car.position = Vector3(0, 0.3, 0)
+	var ribbon := DecalRibbon3D.new()
+	car.add_child(ribbon)
+	await physics_frame
+	await physics_frame
+	for i in range(60):
+		car.position.x += 0.1
+		car.position.z = sin(car.position.x * 0.5) * 2.0
+		await physics_frame
+	check(ribbon.get_strand_count() == 1, "ribbon node: one ribbon for one drive (%d)" % ribbon.get_strand_count())
+	check(ribbon.get_current_strand() != null and ribbon.get_current_strand().get_length() > 4.0, "ribbon node: grows while driving")
+	check(ribbon.get_section_count() >= 2, "ribbon node: sections (%d)" % ribbon.get_section_count())
+	# Standing still ends the ribbon.
+	for i in range(5):
+		await physics_frame
+	check(ribbon.get_current_strand() == null and ribbon.get_strand_count() == 1, "ribbon node: standing still ends the ribbon")
+	# Driving on makes a second one that does not continue the first.
+	for i in range(20):
+		car.position.x += 0.1
+		await physics_frame
+	check(ribbon.get_strand_count() == 2, "ribbon node: a new ribbon after standing (%d)" % ribbon.get_strand_count())
+	# Another surface: the ribbon is continued with the other style, at the same edge, with the same distance.
+	ground.set_meta("decal_surface", &"dirt")
+	for i in range(10):
+		car.position.x += 0.1
+		await physics_frame
+	check(ribbon.get_strand_count() == 3, "ribbon node: new surface, new style (%d)" % ribbon.get_strand_count())
+	check(ribbon._strands[2].style == mud and not ribbon._strands[2].fade_in, "ribbon node: continues without fading in")
+	check(ribbon._strands[2]._dist_start > 0.0 and near(ribbon._strands[2]._dist_start, ribbon._strands[1].get_end_distance(), 1e-4), "ribbon node: the texture runs on")
+	# In the air: nothing.
+	car.position.y = 30.0
+	for i in range(3):
+		car.position.x += 0.1
+		await physics_frame
+	check(ribbon.get_current_strand() == null, "ribbon node: no ground, no ribbon")
+	# The budget removes the oldest sections.
+	car.position.y = 0.3
+	ribbon.max_sections = 6
+	for i in range(160):
+		car.position.x += 0.12
+		await physics_frame
+	var dying := 0
+	for strand in ribbon._strands:
+		dying += strand.get_dying_count()
+	check(dying > 0, "ribbon node: over budget, the oldest sections go (%d dying)" % dying)
+	ribbon.clear()
+	check(ribbon.get_section_count() == 0, "ribbon node: clear")
+	# The meshes live in the manager's container, which moves with the world.
+	manager.shift_world(Vector3(100, 0, 0))
+	check(manager.get_container().position.x == 100.0, "ribbon node: meshes are in the container that is shifted")
+	manager.queue_free()
+	ground.queue_free()
+	car.queue_free()
+	await process_frame
+
+
+func test_path_strip() -> void:
+	var lib := DecalLibrary.new()
+	lib.add_ribbon(&"tyre", plain_ribbon_style())
+	var manager := new_manager(lib)
+	var ground := new_ground(200.0)
+	var path := Path3D.new()
+	var curve := Curve3D.new()
+	for p in [Vector3(0, 0, 0), Vector3(4, 0, 2), Vector3(8, 0, -2), Vector3(12, 0, 0)]:
+		curve.add_point(p)
+	curve.bake_interval = 0.25
+	path.curve = curve
+	_root3d.add_child(path)
+	var strip := DecalPathStrip3D.new()
+	strip.path = path
+	strip.build_on_ready = false
+	strip.side_offset = 0.5
+	_root3d.add_child(strip)
+	await physics_frame
+	await physics_frame
+	await strip.rebuild()
+	var strand := strip.get_strand()
+	check(strand != null and strand.finished, "path strip: builds a finished ribbon")
+	check(strand != null and strand.get_length() > 12.0 and strand.get_length() < 20.0, "path strip: as long as the curve")
+	var offset_ok := strand != null and absf(strand.get_last_point().z - 0.0) <= 0.51 and strand.get_last_point().z != 0.0
+	check(offset_ok, "path strip: side offset moves the ribbon sideways (%s)" % str(strand.get_last_point() if strand != null else null))
+	strip.clear()
+	check(strip.get_strand() == null, "path strip: clear")
+	strip.queue_free()
+	path.queue_free()
+	manager.queue_free()
+	ground.queue_free()
+	await process_frame

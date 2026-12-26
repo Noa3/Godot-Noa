@@ -536,6 +536,16 @@ static func nearest_bone(skeleton: Skeleton3D, world_position: Vector3) -> int:
 
 # --- weather ----------------------------------------------------------------------------
 
+## DRY, WET or SNOW, from the manager's wetness and snow.
+func get_weather_state() -> DecalEntry.Weather:
+	return _weather_state()
+
+
+## The node that holds everything the manager (and the ribbons) put into the world. It moves when the world is shifted.
+func get_container() -> Node3D:
+	return _ensure_container()
+
+
 func _weather_state() -> DecalEntry.Weather:
 	if snow >= 0.4:
 		return DecalEntry.Weather.SNOW

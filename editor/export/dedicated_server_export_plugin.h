@@ -63,6 +63,15 @@ private:
 	static uint64_t _stored_size(const String &p_path);
 	static Ref<Resource> _make_audio_placeholder(const Ref<Resource> &p_stream);
 	String _build_report() const;
+
+	// Godot-Noa: folders named "server_only" are left out of exports that are not dedicated server exports.
+	HashSet<String> server_only_dirs; // res:// paths of the folders
+	HashMap<String, String> server_only_classes; // class_name -> script, for scripts inside those folders
+	void _collect_server_only_classes(const String &p_dir, int p_depth);
+	void _find_server_only_dirs(const String &p_dir, int p_depth);
+	void _check_server_only_references(const String &p_dir, int p_depth);
+	bool _is_in_server_only_dir(const String &p_path) const;
+	void _server_only_error(const String &p_message) const;
 	void _write_example_files(const String &p_export_path) const;
 
 protected:

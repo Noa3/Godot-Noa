@@ -1,0 +1,635 @@
+{
+	"connections": [
+		{
+			"from": "rust_medium",
+			"from_port": 0,
+			"to": "rust_shape",
+			"to_port": 0
+		},
+		{
+			"from": "rust_large",
+			"from_port": 0,
+			"to": "rust_shape",
+			"to_port": 1
+		},
+		{
+			"from": "rust_shape",
+			"from_port": 0,
+			"to": "rust_mask_soft",
+			"to_port": 0
+		},
+		{
+			"from": "rust_grain",
+			"from_port": 0,
+			"to": "rust_mask",
+			"to_port": 0
+		},
+		{
+			"from": "rust_mask_soft",
+			"from_port": 0,
+			"to": "rust_mask",
+			"to_port": 1
+		},
+		{
+			"from": "brushed",
+			"from_port": 0,
+			"to": "steel_albedo",
+			"to_port": 0
+		},
+		{
+			"from": "rust_noise",
+			"from_port": 0,
+			"to": "rust_albedo",
+			"to_port": 0
+		},
+		{
+			"from": "rust_albedo",
+			"from_port": 0,
+			"to": "albedo",
+			"to_port": 0
+		},
+		{
+			"from": "steel_albedo",
+			"from_port": 0,
+			"to": "albedo",
+			"to_port": 1
+		},
+		{
+			"from": "rust_mask",
+			"from_port": 0,
+			"to": "albedo",
+			"to_port": 2
+		},
+		{
+			"from": "rust_mask",
+			"from_port": 0,
+			"to": "metallic",
+			"to_port": 0
+		},
+		{
+			"from": "brushed",
+			"from_port": 0,
+			"to": "steel_roughness",
+			"to_port": 0
+		},
+		{
+			"from": "rust_noise",
+			"from_port": 0,
+			"to": "rust_roughness",
+			"to_port": 0
+		},
+		{
+			"from": "rust_roughness",
+			"from_port": 0,
+			"to": "roughness",
+			"to_port": 0
+		},
+		{
+			"from": "steel_roughness",
+			"from_port": 0,
+			"to": "roughness",
+			"to_port": 1
+		},
+		{
+			"from": "rust_mask",
+			"from_port": 0,
+			"to": "roughness",
+			"to_port": 2
+		},
+		{
+			"from": "brushed",
+			"from_port": 0,
+			"to": "steel_height",
+			"to_port": 0
+		},
+		{
+			"from": "rust_noise",
+			"from_port": 0,
+			"to": "rust_height",
+			"to_port": 0
+		},
+		{
+			"from": "rust_height",
+			"from_port": 0,
+			"to": "height",
+			"to_port": 0
+		},
+		{
+			"from": "steel_height",
+			"from_port": 0,
+			"to": "height",
+			"to_port": 1
+		},
+		{
+			"from": "rust_mask",
+			"from_port": 0,
+			"to": "height",
+			"to_port": 2
+		},
+		{
+			"from": "height",
+			"from_port": 0,
+			"to": "normal",
+			"to_port": 0
+		},
+		{
+			"from": "height",
+			"from_port": 0,
+			"to": "ao",
+			"to_port": 0
+		},
+		{
+			"from": "albedo",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 0
+		},
+		{
+			"from": "metallic",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 1
+		},
+		{
+			"from": "roughness",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 2
+		},
+		{
+			"from": "normal",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 4
+		},
+		{
+			"from": "ao",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 5
+		},
+		{
+			"from": "height",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 6
+		}
+	],
+	"label": "Graph",
+	"name": "rusted_metal",
+	"node_position": {
+		"x": 0,
+		"y": 0
+	},
+	"nodes": [
+		{
+			"name": "rust_large",
+			"node_position": {
+				"x": 0,
+				"y": 0
+			},
+			"parameters": {
+				"iterations": 6,
+				"persistence": 0.55,
+				"scale_x": 3,
+				"scale_y": 3
+			},
+			"type": "perlin"
+		},
+		{
+			"name": "rust_medium",
+			"node_position": {
+				"x": 0,
+				"y": 150
+			},
+			"parameters": {
+				"iterations": 6,
+				"persistence": 0.6,
+				"scale_x": 9,
+				"scale_y": 9
+			},
+			"type": "perlin"
+		},
+		{
+			"name": "rust_grain",
+			"node_position": {
+				"x": 0,
+				"y": 300
+			},
+			"parameters": {
+				"iterations": 7,
+				"persistence": 0.7,
+				"scale_x": 32,
+				"scale_y": 32
+			},
+			"type": "perlin"
+		},
+		{
+			"name": "rust_shape",
+			"node_position": {
+				"x": 260,
+				"y": 0
+			},
+			"parameters": {
+				"amount": 0.4,
+				"blend_type": 0
+			},
+			"type": "blend"
+		},
+		{
+			"name": "rust_mask_soft",
+			"node_position": {
+				"x": 520,
+				"y": 0
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 2,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.0,
+							"g": 0.0,
+							"pos": 0.5,
+							"r": 0.0
+						},
+						{
+							"a": 1,
+							"b": 1.0,
+							"g": 1.0,
+							"pos": 0.68,
+							"r": 1.0
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "rust_mask",
+			"node_position": {
+				"x": 780,
+				"y": 0
+			},
+			"parameters": {
+				"amount": 0.7,
+				"blend_type": 6
+			},
+			"type": "blend"
+		},
+		{
+			"name": "brushed",
+			"node_position": {
+				"x": 0,
+				"y": 450
+			},
+			"parameters": {
+				"interpolation": 1,
+				"scale_x": 4,
+				"scale_y": 512,
+				"smoothness": 1
+			},
+			"type": "noise_anisotropic"
+		},
+		{
+			"name": "steel_albedo",
+			"node_position": {
+				"x": 260,
+				"y": 150
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.43,
+							"g": 0.41,
+							"pos": 0.0,
+							"r": 0.4
+						},
+						{
+							"a": 1,
+							"b": 0.59,
+							"g": 0.57,
+							"pos": 1.0,
+							"r": 0.56
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "rust_noise",
+			"node_position": {
+				"x": 0,
+				"y": 600
+			},
+			"parameters": {
+				"iterations": 6,
+				"persistence": 0.7,
+				"scale_x": 20,
+				"scale_y": 20
+			},
+			"type": "perlin"
+		},
+		{
+			"name": "rust_albedo",
+			"node_position": {
+				"x": 260,
+				"y": 300
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.04,
+							"g": 0.07,
+							"pos": 0.0,
+							"r": 0.15
+						},
+						{
+							"a": 1,
+							"b": 0.07,
+							"g": 0.15,
+							"pos": 0.5,
+							"r": 0.3
+						},
+						{
+							"a": 1,
+							"b": 0.11,
+							"g": 0.23,
+							"pos": 1.0,
+							"r": 0.42
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "albedo",
+			"node_position": {
+				"x": 1040,
+				"y": 0
+			},
+			"parameters": {
+				"amount": 1.0,
+				"blend_type": 0
+			},
+			"type": "blend"
+		},
+		{
+			"name": "metallic",
+			"node_position": {
+				"x": 1040,
+				"y": 150
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 1.0,
+							"g": 1.0,
+							"pos": 0.0,
+							"r": 1.0
+						},
+						{
+							"a": 1,
+							"b": 0.1,
+							"g": 0.1,
+							"pos": 1.0,
+							"r": 0.1
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "steel_roughness",
+			"node_position": {
+				"x": 260,
+				"y": 450
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.28,
+							"g": 0.28,
+							"pos": 0.0,
+							"r": 0.28
+						},
+						{
+							"a": 1,
+							"b": 0.46,
+							"g": 0.46,
+							"pos": 1.0,
+							"r": 0.46
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "rust_roughness",
+			"node_position": {
+				"x": 260,
+				"y": 600
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.82,
+							"g": 0.82,
+							"pos": 0.0,
+							"r": 0.82
+						},
+						{
+							"a": 1,
+							"b": 0.96,
+							"g": 0.96,
+							"pos": 1.0,
+							"r": 0.96
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "roughness",
+			"node_position": {
+				"x": 1040,
+				"y": 300
+			},
+			"parameters": {
+				"amount": 1.0,
+				"blend_type": 0
+			},
+			"type": "blend"
+		},
+		{
+			"name": "steel_height",
+			"node_position": {
+				"x": 260,
+				"y": 750
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.495,
+							"g": 0.495,
+							"pos": 0.0,
+							"r": 0.495
+						},
+						{
+							"a": 1,
+							"b": 0.505,
+							"g": 0.505,
+							"pos": 1.0,
+							"r": 0.505
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "rust_height",
+			"node_position": {
+				"x": 260,
+				"y": 900
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.35,
+							"g": 0.35,
+							"pos": 0.0,
+							"r": 0.35
+						},
+						{
+							"a": 1,
+							"b": 0.8,
+							"g": 0.8,
+							"pos": 1.0,
+							"r": 0.8
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "height",
+			"node_position": {
+				"x": 1040,
+				"y": 450
+			},
+			"parameters": {
+				"amount": 1.0,
+				"blend_type": 0
+			},
+			"type": "blend"
+		},
+		{
+			"name": "normal",
+			"node_position": {
+				"x": 1300,
+				"y": 0
+			},
+			"parameters": {
+				"param0": 11,
+				"param1": 0.5,
+				"param2": 0,
+				"param4": 1
+			},
+			"type": "normal_map"
+		},
+		{
+			"name": "ao",
+			"node_position": {
+				"x": 1300,
+				"y": 150
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.55,
+							"g": 0.55,
+							"pos": 0.3,
+							"r": 0.55
+						},
+						{
+							"a": 1,
+							"b": 1.0,
+							"g": 1.0,
+							"pos": 0.6,
+							"r": 1.0
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"export_paths": {},
+			"name": "Material",
+			"node_position": {
+				"x": 1560,
+				"y": 0
+			},
+			"parameters": {
+				"albedo_color": {
+					"a": 1.0,
+					"b": 1,
+					"g": 1,
+					"r": 1,
+					"type": "Color"
+				},
+				"ao": 1,
+				"depth_scale": 0.08,
+				"emission_energy": 1,
+				"metallic": 1,
+				"normal": 1,
+				"roughness": 1,
+				"size": 11,
+				"sss": 0
+			},
+			"type": "material"
+		}
+	],
+	"parameters": {},
+	"type": "graph"
+}

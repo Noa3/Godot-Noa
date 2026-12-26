@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioOcclusion2D" inherits="AudioSourceModifier2D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Makes the sound of the parent player quieter and when walls are in between.
+	</brief_description>
+	<description>
+		Add this node as a child of an [AudioStreamPlayer2D] (or an [AudioShapePlayer2D]) to let walls affect its sound. For each listener, rays are cast through the 2D physics world from the listener to the sound, and the walls that they cross are counted. Each wall makes the sound quieter by [member volume_per_wall_db]. The effect changes smoothly. A sound without this node is not affected by walls, and the node can be turned off with [member enabled].
+		The number of physics queries is limited for all occlusion nodes together by [member ProjectSettings.audio/occlusion/max_queries_per_frame]. When there are more nodes than the budget allows, each node updates less often. Sounds that are out of range ([member AudioStreamPlayer2D.max_distance]) cost nothing.
+		The surface that the sound sits on does not count as a wall, see [member source_clearance].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_wall_count" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the smoothed number of walls between the listener and the sound.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="collision_mask" type="int" setter="set_collision_mask" getter="get_collision_mask" default="1">
+			The physics layers that count as walls.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the node does nothing and costs nothing.
+		</member>
+		<member name="max_walls" type="int" setter="set_max_walls" getter="get_max_walls" default="3">
+			The most walls that are counted along one ray.
+		</member>
+		<member name="ray_count" type="int" setter="set_ray_count" getter="get_ray_count" default="3">
+			The number of rays. The first goes to the sound, the others to both sides of it, [member ray_spread] apart. The result is the average, so a sound that is half hidden behind a corner is only half occluded.
+		</member>
+		<member name="ray_spread" type="float" setter="set_ray_spread" getter="get_ray_spread" default="16.0">
+			Distance between the extra rays next to the sound, in pixels.
+		</member>
+		<member name="smoothing" type="float" setter="set_smoothing" getter="get_smoothing" default="0.15">
+			Time in seconds in which the sound follows a change of the number of walls.
+		</member>
+		<member name="source_clearance" type="float" setter="set_source_clearance" getter="get_source_clearance" default="16.0">
+			A hit this close to the sound is not counted, so a sound that sits on a table, in a wall or in its own collider is not hidden by it.
+		</member>
+		<member name="volume_per_wall_db" type="float" setter="set_volume_per_wall_db" getter="get_volume_per_wall_db" default="-6.0">
+			How much quieter the sound is for each wall, in decibels.
+		</member>
+	</members>
+</class>

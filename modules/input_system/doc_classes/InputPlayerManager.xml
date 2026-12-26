@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputPlayerManager" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Lets players join a local game with their own devices.
+	</brief_description>
+	<description>
+		When [member join_behavior] is [constant JOIN_ON_BUTTON_PRESS], pressing a key, mouse button or gamepad button on a device that no [InputPlayer] uses makes a new player from [member player_scene], up to [member max_player_count]. The new player is bound to that device (one gamepad each; keyboard and mouse count as one device) and added to [member spawn_parent] (the parent of the manager by default). The root of the scene, or a node below it, must be an [InputPlayer].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="join_player">
+			<return type="InputPlayer" />
+			<param index="0" name="devices" type="PackedInt32Array" />
+			<param index="1" name="control_scheme" type="String" default="&quot;&quot;" />
+			<description>
+				Makes a player for the given devices (see [method InputActionSet.set_devices]; empty reads all devices). Returns [code]null[/code] if the limit is reached, the scene is missing or a device is already used.
+			</description>
+		</method>
+		<method name="leave_player">
+			<return type="void" />
+			<param index="0" name="player" type="InputPlayer" />
+			<description>
+				Removes the scene of the player. The devices become free.
+			</description>
+		</method>
+		<method name="get_player_count">
+			<return type="int" />
+			<description>
+				Returns how many players joined.
+			</description>
+		</method>
+		<method name="get_players">
+			<return type="Array" />
+			<description>
+				Returns the players that joined.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="player_scene" type="PackedScene" setter="set_player_scene" getter="get_player_scene">
+			The scene made for each player.
+		</member>
+		<member name="join_behavior" type="int" setter="set_join_behavior" getter="get_join_behavior" default="0">
+			When players join.
+		</member>
+		<member name="max_player_count" type="int" setter="set_max_player_count" getter="get_max_player_count" default="-1">
+			The most players; [code]-1[/code] is no limit.
+		</member>
+		<member name="spawn_parent" type="NodePath" setter="set_spawn_parent" getter="get_spawn_parent">
+			Where new players are added.
+		</member>
+		<member name="joining_enabled" type="bool" setter="set_joining_enabled" getter="is_joining_enabled" default="true">
+			Whether new players may join.
+		</member>
+	</members>
+	<signals>
+		<signal name="player_joined">
+			<param index="0" name="player" type="InputPlayer" />
+			<description>
+				Emitted when a player joined.
+			</description>
+		</signal>
+		<signal name="player_left">
+			<param index="0" name="player" type="InputPlayer" />
+			<description>
+				Emitted when a player left.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="JOIN_ON_BUTTON_PRESS" value="0" enum="JoinBehavior">
+			A button on an unused device makes a new player.
+		</constant>
+		<constant name="JOIN_MANUALLY" value="1" enum="JoinBehavior">
+			Players only join through [method join_player].
+		</constant>
+	</constants>
+</class>

@@ -464,6 +464,34 @@ TEST_CASE("[GraphScriptEdit] a value is taken away or moved to another input") {
 	CHECK(lines_of(new_source)[4] == "\tif false:");
 }
 
+TEST_CASE("[GraphScriptEdit] an @native annotation above a function is kept by an edit") {
+	const String source =
+			"extends Node\n"
+			"\n"
+			"@native\n"
+			"func area(w: float, h: float) -> float:\n"
+			"\tvar scale: float = 2.0\n"
+			"\treturn w * h * scale\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://s.gd", result);
+	const GraphScriptFunction *func = find_function(result, "area");
+	REQUIRE(func != nullptr);
+	const GraphScriptNode *two = find_node(*func, "2.0");
+	REQUIRE(two != nullptr);
+
+	GraphScriptChange change;
+	String error;
+	REQUIRE(GraphScriptEdit::plan_replace(source, two->range, "3.0", change, error));
+	String new_source;
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+
+	const Vector<String> before = lines_of(source);
+	const Vector<String> after = lines_of(new_source);
+	REQUIRE(before.size() == after.size());
+	CHECK(after[2] == "@native");
+	CHECK(after[4] == "\tvar scale: float = 3.0");
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ContentGroups" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The content groups of a project.
+	</brief_description>
+	<description>
+		Saved as [code]res://content_groups.tres[/code] (change the file in the project setting [code]godot_noa/content_packs/groups_file[/code]). Use [b]Project &gt; Tools &gt; Content Packs: Edit Groups[/b] to create and edit it. The file is only used by the editor and when the game runs from the editor; an exported game uses the catalog that the export writes.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="find_group" qualifiers="const">
+			<return type="ContentGroup" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the group with the given name, or [code]null[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="groups" type="ContentGroup[]" setter="set_groups" getter="get_groups" default="[]">
+			The groups, as [ContentGroup] resources.
+		</member>
+		<member name="keep_in_main_pack" type="PackedStringArray" setter="set_keep_in_main_pack" getter="get_keep_in_main_pack" default="PackedStringArray()">
+			Files, folders or patterns that stay in the main pack even if only files of a pack group use them. Use it for files that scripts load with a computed path, because the export cannot see those.
+		</member>
+	</members>
+</class>

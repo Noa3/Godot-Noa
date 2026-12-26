@@ -43,6 +43,10 @@ class String;
 
 class ProjectOperations {
 public:
+	// Set by the unity_import module: lets a plain Unity project folder be imported like a Godot project.
+	static bool (*unity_project_detect)(const String &p_dir);
+	static Error (*unity_project_prepare)(const String &p_dir);
+
 	static String resolve_origin_path(const String &p_path, bool &r_is_zip);
 	static Error validate_origin(const String &p_path, String &r_err_str, String &r_zip_root);
 	static Error validate_origin_zip(const String &p_path, String &r_zip_root, String &r_err_str);

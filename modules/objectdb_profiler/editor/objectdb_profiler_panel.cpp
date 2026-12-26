@@ -151,16 +151,19 @@ void ObjectDBProfilerPanel::receive_snapshot(int request_id) {
 	take_snapshot->set_text("Take ObjectDB Snapshot");
 }
 
-Ref<DirAccess> ObjectDBProfilerPanel::_get_and_create_snapshot_storage_dir() {
-	String profiles_dir = "user://";
-	Ref<DirAccess> da = DirAccess::open(profiles_dir);
-	ERR_FAIL_COND_V_MSG(da.is_null(), nullptr, vformat("Could not open 'user://' directory: '%s'.", profiles_dir));
-	Error err = da->change_dir("objectdb_snapshots");
-	if (err != OK) {
-		Error err_mk = da->make_dir("objectdb_snapshots");
-		Error err_ch = da->change_dir("objectdb_snapshots");
-		ERR_FAIL_COND_V_MSG(err_mk != OK || err_ch != OK, nullptr, "Could not create ObjectDB Snapshots directory: " + da->get_current_dir());
+Ref<DirAccess> ObjectDBProfilerPanel::_get_and_create_snapshot_storage_dir(bool p_create) {
+	const String snapshots_dir = "user://objectdb_snapshots";
+	if (!DirAccess::dir_exists_absolute(snapshots_dir)) {
+		if (!p_create) {
+			// Nothing was saved yet. Don't create anything just because the editor was started (also in a command line export).
+			return nullptr;
+		}
+		// Recursive, because the user data directory itself may not exist yet (fresh machine, build server).
+		Error err = DirAccess::make_dir_recursive_absolute(snapshots_dir);
+		ERR_FAIL_COND_V_MSG(err != OK, nullptr, vformat("Could not create ObjectDB Snapshots directory '%s': %s.", ProjectSettings::get_singleton()->globalize_path(snapshots_dir), error_names[err]));
 	}
+	Ref<DirAccess> da = DirAccess::open(snapshots_dir);
+	ERR_FAIL_COND_V_MSG(da.is_null(), nullptr, vformat("Could not open ObjectDB Snapshots directory '%s'.", ProjectSettings::get_singleton()->globalize_path(snapshots_dir)));
 	return da;
 }
 
@@ -422,7 +425,7 @@ ObjectDBProfilerPanel::ObjectDBProfilerPanel() {
 	set_enabled(false);
 
 	// Load all the snapshot names from disk.
-	Ref<DirAccess> snapshot_dir = _get_and_create_snapshot_storage_dir();
+	Ref<DirAccess> snapshot_dir = _get_and_create_snapshot_storage_dir(false);
 	if (snapshot_dir.is_valid()) {
 		for (const String &file_name : snapshot_dir->get_files()) {
 			Vector<String> name_parts = file_name.split(".");

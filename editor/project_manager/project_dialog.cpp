@@ -31,6 +31,7 @@
 #include "project_dialog.h"
 
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
@@ -583,6 +584,11 @@ void ProjectDialog::ok_pressed() {
 
 		chosen_settings["application/config/name"] = project_name->get_text().strip_edges();
 
+		// New projects start with the cheap handling of silent sounds. Existing projects keep their setting, which is off
+		// (see docs/godot-noa/AUDIO_MESSUNG.md). A template can still override them.
+		chosen_settings["audio/voices/virtual_loops"] = true;
+		chosen_settings["audio/voices/inaudible_threshold_db"] = -70.0;
+
 		const String template_id = _get_selected_template_id();
 		const ProjectTemplateManager::Template *project_template = template_id.is_empty() ? nullptr : template_manager->find_template(template_id);
 		if (project_template) {
@@ -628,6 +634,16 @@ void ProjectDialog::ok_pressed() {
 			err = ProjectOperations::duplicate_project(project_origin_path, project_destination_path);
 			if (err != OK) {
 				dialog_error->set_text(vformat(TTR("Couldn't duplicate project (error %d)."), err));
+				dialog_error->popup_centered();
+				return;
+			}
+		}
+
+		if (!is_origin_zip && ProjectOperations::unity_project_prepare && !FileAccess::exists(project_destination_path.path_join("project.godot"))) {
+			// Unity project folder: create project.godot (and .gdignore files for Unity's generated folders).
+			err = ProjectOperations::unity_project_prepare(project_destination_path);
+			if (err != OK) {
+				dialog_error->set_text(vformat(TTR("Couldn't convert the Unity project (error %d)."), err));
 				dialog_error->popup_centered();
 				return;
 			}

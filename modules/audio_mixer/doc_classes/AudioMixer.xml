@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioMixer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Snapshots and named parameters for the audio buses.
+	</brief_description>
+	<description>
+		Works on top of [AudioServer] and the audio buses of the project. It adds two things:
+		[b]Snapshots.[/b] An [AudioMixerSnapshot] stores a mood of the mixer. [method transition_to_snapshot] blends to it over some seconds, [method transition_to_snapshots] mixes several by weight. Transitions run in real time, they are not slowed down by [member Engine.time_scale] and keep running while the game is paused.
+		[b]Parameters.[/b] A parameter is a name for one value of the mixer, so that scripts do not need bus numbers. Add parameters in the project setting [code]audio/mixer/exposed_parameters[/code] (name to target) or with [method expose_parameter]. A target is a text such as [code]"Music/volume_db"[/code] or [code]"Music/effect/0/cutoff_hz"[/code], see [AudioMixerSnapshot].
+		[codeblock]
+		func _ready():
+		    AudioMixer.expose_parameter("MusicVolume", "Music/volume_db")
+
+		func open_menu():
+		    AudioMixer.tween_parameter("MusicVolume", -18.0, 0.5)
+		[/codeblock]
+		A value that a script set through a parameter is left alone by snapshots until [method clear_parameter] is called for it.
+		This class is part of the optional [code]audio_mixer[/code] module and can be left out of a build with [code]module_audio_mixer_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear_parameter">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Hands the value of the parameter back to the snapshots. If a snapshot transition set it before, the value from that snapshot is restored at once.
+			</description>
+		</method>
+		<method name="expose_parameter">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="target" type="String" />
+			<description>
+				Gives the value at [param target] the name [param name]. Prints an error if the target text is not valid.
+			</description>
+		</method>
+		<method name="get_exposed_parameters">
+			<return type="Dictionary" />
+			<description>
+				Returns all parameters as a dictionary from name to target.
+			</description>
+		</method>
+		<method name="get_parameter">
+			<return type="Variant" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the current value of the parameter, or [code]null[/code] if the bus or effect it points at does not exist.
+			</description>
+		</method>
+		<method name="get_parameter_names">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all parameters, sorted.
+			</description>
+		</method>
+		<method name="has_parameter">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if a parameter with this name exists.
+			</description>
+		</method>
+		<method name="is_transitioning" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while any value is still fading.
+			</description>
+		</method>
+		<method name="remove_exposed_parameter">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Removes the parameter. The bus value keeps its current value.
+			</description>
+		</method>
+		<method name="set_parameter">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets the value at once. Returns [code]false[/code] if the value does not fit or the bus or effect does not exist. Snapshots do not change this value until [method clear_parameter].
+			</description>
+		</method>
+		<method name="stop_transitions">
+			<return type="void" />
+			<description>
+				Stops all fades. Values stay where they are.
+			</description>
+		</method>
+		<method name="transition_to_snapshot">
+			<return type="void" />
+			<param index="0" name="snapshot" type="AudioMixerSnapshot" />
+			<param index="1" name="time" type="float" default="1.0" />
+			<description>
+				Blends all values of [param snapshot] in over [param time] seconds. With [code]0[/code] the values change at once. Values that the snapshot does not contain stay as they are.
+			</description>
+		</method>
+		<method name="transition_to_snapshots">
+			<return type="void" />
+			<param index="0" name="snapshots" type="AudioMixerSnapshot[]" />
+			<param index="1" name="weights" type="PackedFloat32Array" />
+			<param index="2" name="time" type="float" default="1.0" />
+			<description>
+				Mixes several snapshots by [param weights] and blends to the result over [param time] seconds. Each value is mixed only between the snapshots that contain it. On/off values take the setting of the snapshot with the largest weight.
+			</description>
+		</method>
+		<method name="tween_parameter">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="time" type="float" />
+			<description>
+				Fades the parameter to [param value] over [param time] seconds. Returns [code]false[/code] if the bus or effect does not exist. Snapshots do not change this value until [method clear_parameter].
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="transition_finished">
+			<description>
+				Emitted when the last running fade has ended. Not emitted for changes that happen at once.
+			</description>
+		</signal>
+	</signals>
+</class>

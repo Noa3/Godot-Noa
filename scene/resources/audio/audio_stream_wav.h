@@ -77,6 +77,7 @@ public:
 	virtual void start(double p_from_pos = 0.0) override;
 	virtual void stop() override;
 	virtual bool is_playing() const override;
+	virtual bool get_loop_range(double &r_begin, double &r_end) const override;
 
 	virtual int get_loop_count() const override; //times it looped
 

@@ -27,7 +27,21 @@ half D_GGX(half NoH, half roughness, hvec3 n, hvec3 h) {
 	return saturateHalf(d);
 }
 
+#ifdef SSS_WRAP_LIGHT
+// Cheap stand-in for the screen-space blur (Mobile and Compatibility): the light wraps past the terminator, red furthest for
+// the skin profile. Set by the main shader to the subsurface scattering strength of the pixel. The shadow of a light still cuts it off.
+half g_sss_wrap = half(0.0);
+#endif
+
 #ifdef LIGHT_TRANSMITTANCE_USED
+#ifdef SSS_EXACT_THICKNESS
+// The shadow map is read at a point pushed p_bias into the surface (against the normal), which makes the measured distance
+// shorter by p_bias times the angle to the light. Add it back, so a thin part reads as thin and not as "about the bias".
+// p_measured is the distance from the entry surface to the pushed point, p_NdotL the geometric normal dot the direction to the light.
+float transmittance_thickness(float p_measured, float p_bias, float p_NdotL) {
+	return max(p_measured + p_bias * max(-p_NdotL, 0.0), 0.0);
+}
+#endif
 #ifdef SSS_MODE_SKIN
 hvec3 SSS_skin(half NdotL, half transmittance_depth, half transmittance_z, half transmittance_boost, hvec4 transmittance_color, hvec3 light_color) {
 	half scale = half(8.25) / transmittance_depth;
@@ -79,6 +93,20 @@ half SchlickFresnel(half u) {
 	return m2 * m2 * m; // pow(m,5)
 }
 
+#ifdef DIFFUSE_BURLEY_ENERGY
+// The Burley diffuse term is not normalized: with roughness 1 its albedo is 1.04 head-on and 1.38 at a grazing view (white furnace test),
+// rough white surfaces glow at their edges. This factor removes the surplus (the albedo of the term is computed numerically for the
+// view direction, the excess over 1 is fitted by a polynomial in roughness and 1 - N.V). The term stays untouched where it is below 1.
+float burley_energy_factor(float p_NdotV, float p_roughness) {
+	float m = 1.0 - p_NdotV;
+	float r2 = p_roughness * p_roughness;
+	float r3 = r2 * p_roughness;
+	float excess = r2 * (0.040407 + m * (-0.432478 + m * (1.483155 + m * -1.079206))) +
+			r3 * (-0.005736 + m * (0.546971 + m * (-2.208877 + m * 2.239156)));
+	return 1.0 / (1.0 + max(excess, 0.0));
+}
+#endif // DIFFUSE_BURLEY_ENERGY
+
 hvec3 F0(half metallic, half specular, hvec3 albedo) {
 	half dielectric = half(0.16) * specular * specular;
 	// use albedo * metallic as colored specular reflectance at 0 angle for metallic materials;
@@ -97,6 +125,30 @@ hvec3 f0_Clear_Coat_To_Surface(hvec3 f0) {
 	// see https://github.com/google/filament/blob/837b2715a05f4656d4f524bce50d1b23ff8f84c9/shaders/src/surface_material.fs#L54-L62
 	return clamp(f0 * (f0 * (half(0.941892) - half(0.263008) * f0) + half(0.346479)) - half(0.0285998), half(0.0), half(1.0));
 }
+
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+// Multiple-scattering energy compensation for renderers without the DFG lookup texture (Mobile).
+// Single-scattering specular loses energy on rough surfaces, which makes rough metals too dark. Forward+ undoes this
+// with the DFG lookup texture, see get_energy_compensation() in scene_forward_clustered_inc.glsl (Filament, listing "energycompensationimpl").
+// This is a polynomial fit of the same directional albedo E(roughness, NdotV) that integrate_dfg.glsl stores in the green channel,
+// so the renderers agree (with SPECULAR_DFG_HEIGHT_CORRELATED the albedo of the height-correlated table, see integrate_dfg.glsl). The mean error of the compensation factor is below 2 %, the worst case about 10 % at grazing angles.
+float multiscatter_directional_albedo(float p_roughness, float p_NdotV) {
+	float r = clamp(p_roughness, 0.04, 1.0);
+	float n = clamp(p_NdotV, 0.05, 1.0);
+	float r2 = r * r;
+#ifdef SPECULAR_DFG_HEIGHT_CORRELATED
+	float e = 1.019736 + n * (0.067174 + n * (0.286188 + n * (-1.061541 + n * 0.612972))) + r * (-0.721318 + n * (0.074741 + n * (2.598833 + n * -1.112982))) + r2 * (1.896736 + n * (-3.582526 + n * 0.033193)) + r2 * r * (-1.957545 + n * 1.422631) + r2 * r2 * 0.719416;
+#else
+	float e = 0.975971 + n * (0.655901 + n * (-0.859781 + n * (-0.250018 + n * 0.344595))) + r * (-1.992728 + n * (0.964809 + n * (3.683141 + n * -1.179236))) + r2 * (3.838666 + n * (-6.533296 + n * -0.895365)) + r2 * r * (-2.259371 + n * 3.689950) + r2 * r2 * 0.119554;
+#endif // SPECULAR_DFG_HEIGHT_CORRELATED
+	return clamp(e, 0.25, 1.0);
+}
+
+hvec3 multiscatter_energy_compensation(hvec3 f0, half roughness, half NdotV) {
+	float inv_e = 1.0 / multiscatter_directional_albedo(float(roughness), float(NdotV));
+	return hvec3(vec3(1.0) + vec3(f0) * (inv_e - 1.0));
+}
+#endif // MULTISCATTER_SPECULAR_ENABLED
 
 void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is_directional, half attenuation, hvec3 f0, half roughness, half metallic, half specular_amount, hvec3 albedo, inout half alpha, vec2 screen_uv, hvec3 energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
@@ -235,12 +287,27 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 				half FdV = half(1.0) + FD90_minus_1 * SchlickFresnel(cNdotV);
 				half FdL = half(1.0) + FD90_minus_1 * SchlickFresnel(cNdotL);
 				diffuse_brdf_NL = half(1.0 / M_PI) * FdV * FdL * cNdotL;
+#ifdef DIFFUSE_BURLEY_ENERGY
+				diffuse_brdf_NL *= half(burley_energy_factor(float(cNdotV), float(roughness)));
+#endif
 			}
 #else
 			// lambert
 			diffuse_brdf_NL = cNdotL * half(1.0 / M_PI);
 #endif
 
+#ifdef SSS_WRAP_LIGHT
+			if (g_sss_wrap > half(0.0)) {
+#ifdef SSS_MODE_SKIN
+				hvec3 wrap = g_sss_wrap * hvec3(0.18, 0.1, 0.04);
+#else
+				hvec3 wrap = hvec3(g_sss_wrap * half(0.1));
+#endif
+				// Wrapped lambert per channel, normalized so the fully lit side stays as it was and only light is added past the terminator.
+				hvec3 wrapped_NL = max(hvec3(0.0), (hvec3(NdotL) + wrap) / (hvec3(1.0) + wrap)) * half(1.0 / M_PI);
+				diffuse_light += light_color * max(wrapped_NL - diffuse_brdf_NL, hvec3(0.0)) * attenuation * cc_attenuation;
+			}
+#endif // SSS_WRAP_LIGHT
 			diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation;
 
 #if defined(LIGHT_BACKLIGHT_USED)
@@ -661,7 +728,11 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		pos = pos * 0.5 + 0.5;
 		pos = uv_rect.xy + pos * uv_rect.zw;
 		float shadow_z = textureLod(sampler2D(shadow_atlas, SAMPLER_LINEAR_CLAMP), pos, 0.0).r;
+#ifdef SSS_EXACT_THICKNESS
+		transmittance_z = half(transmittance_thickness((shadow_z - depth) / omni_lights.data[idx].inv_radius, omni_lights.data[idx].transmittance_bias, dot(normal, light_rel_vec / light_length)));
+#else
 		transmittance_z = half((depth - shadow_z) / omni_lights.data[idx].inv_radius);
+#endif
 	}
 #endif // !SHADOWS_DISABLED
 #endif // LIGHT_TRANSMITTANCE_USED
@@ -1243,7 +1314,11 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			pos = pos * 0.5 + 0.5;
 			pos = uv_rect.xy + pos * uv_rect.zw;
 			float shadow_z = textureLod(sampler2D(shadow_atlas, SAMPLER_LINEAR_CLAMP), pos, 0.0).r;
+#ifdef SSS_EXACT_THICKNESS
+			transmittance_z = half(transmittance_thickness((shadow_z - depth) / inv_center_range, area_lights.data[idx].transmittance_bias, dot(vec3(normal), normalize(-vec3(light_to_vert)))));
+#else
 			transmittance_z = half((depth - shadow_z) / inv_center_range);
+#endif
 		}
 #endif
 		// transmission can't use ltc_diffuse_tex_color, because for backface pixels texture would have to be sampled for opposite normal direction.

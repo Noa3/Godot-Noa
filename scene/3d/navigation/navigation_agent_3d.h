@@ -176,6 +176,9 @@ public:
 	void set_height(real_t p_height);
 	real_t get_height() const { return height; }
 
+	void set_layer_travel_cost(int p_layer_number, real_t p_cost);
+	real_t get_layer_travel_cost(int p_layer_number) const;
+
 	void set_path_height_offset(real_t p_path_height_offset);
 	real_t get_path_height_offset() const { return path_height_offset; }
 

@@ -73,6 +73,7 @@ private:
 		bool loaded = false;
 		bool failed = false;
 		bool requested = false;
+		bool is_trace = false; // A recorded `.psotrace` file instead of a resource.
 	};
 
 	PackedStringArray warm_up_paths;
@@ -108,6 +109,8 @@ private:
 	bool timed_out = false;
 	uint32_t desc_pos = 0;
 	LocalVector<Node *> batch_nodes;
+	LocalVector<RID> batch_rids; // Instances and meshes made for recorded surfaces.
+	LocalVector<Ref<Resource>> batch_resources;
 	int settle_left = 0;
 	uint64_t settle_start_msec = 0;
 	bool item_started = false;
@@ -125,6 +128,8 @@ private:
 	void _add_desc(const StringName &p_type, const Dictionary &p_properties);
 	void _collect_state(const Ref<SceneState> &p_state, int p_depth, HashSet<SceneState *> &r_visited);
 	void _collect_resource(const Ref<Resource> &p_resource);
+	void _collect_trace(const String &p_path);
+	RID _make_trace_mesh(uint64_t p_format, int p_primitive) const;
 	void _start_batch();
 	bool _pipelines_pending() const;
 	float _get_timeout() const;

@@ -73,6 +73,7 @@ protected:
 
 	String shader_cache_platform_name;
 	String shader_cache_renderer_name;
+	bool leave_out_optional_groups = false; // Godot-Noa: decided once per export, see _should_leave_out_optional_groups().
 	String shader_cache_export_path;
 	RBSet<String> shader_paths_processed;
 	HashMap<String, WorkResult> shader_work_results;
@@ -93,6 +94,7 @@ protected:
 	virtual bool _initialize_container_format(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset);
 	virtual void _cleanup_container_format();
 	virtual bool _initialize_cache_directory();
+	static bool _should_leave_out_optional_groups();
 	virtual bool _begin_customize_resources(const Ref<EditorExportPlatform> &p_platform, const Vector<String> &p_features) override;
 	virtual bool _begin_customize_scenes(const Ref<EditorExportPlatform> &p_platform, const Vector<String> &p_features) override;
 	virtual void _end_customize_resources() override;

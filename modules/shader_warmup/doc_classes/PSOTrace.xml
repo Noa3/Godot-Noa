@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PSOTrace" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Records which 3D shaders and vertex formats a game really used, so that [ShaderWarmup] can prepare them next time.
+	</brief_description>
+	<description>
+		[PSOTrace] writes down every 3D surface the renderer builds pipelines for: the shader code, the vertex format and the primitive type. This includes materials and meshes that scripts create while the game runs, which a scene file does not show. It also notes whether the game turned on the optional group of shader variants for motion vectors, subsurface scattering, lightmaps and VoxelGI.
+		Play the game in a debug build or from the editor, then call [method save]. The file ends in [code].psotrace[/code]. Several runs add up: [method save] merges into the file by default, and [method merge_files] combines files from different testers. To record without code, turn on the project setting [code]rendering/shader_compiler/pso_trace/record[/code]. The game then records from the first frame and writes [code]rendering/shader_compiler/pso_trace/output_path[/code] when it quits.
+		Put the file in the project (and add [code]*.psotrace[/code] to the export's include filter), list it in [member ShaderWarmup.warm_up_paths], and the warm-up builds those surfaces in addition to the scenes. Entries that do not fit any more are skipped.
+		The file names materials, vertex formats and settings. It contains nothing that belongs to one graphics card or driver, so a file recorded on one computer is valid on the players' computers.
+		The Shader Baker reads the traces listed in [code]rendering/shader_compiler/shader_baker/pso_traces[/code]. If a trace shows that the game never used the optional shader group, the baker leaves it out of the pack, which is about four fifths of the baked shaders. If one does, the baker includes it.
+		[b]Note:[/b] Recording works in the editor and in debug builds only. A release export has no recorder: [method is_recording_supported] returns [code]false[/code] there. Reading a trace, [method merge_files] and the warm-up work everywhere.
+		[b]Note:[/b] The warm-up builds a copy of each recorded surface. It makes the engine compile the shader and fills the shader cache and the graphics driver's pipeline cache. It cannot hand its finished pipelines to a material that a script creates later, so how much a graphics card gains depends on how well its driver reuses cached pipelines. Measure on the target hardware.
+		Only 3D surfaces are recorded. 2D (canvas) shaders and particle shaders are not.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Forgets everything recorded so far in this run.
+			</description>
+		</method>
+		<method name="get_info" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns a summary of the trace file at [param path] ([code]surface_count[/code], [code]shader_count[/code], [code]groups[/code], [code]godot_version[/code], [code]game_version[/code], [code]renderer[/code]), or an empty dictionary if the file can't be read.
+			</description>
+		</method>
+		<method name="get_recorded_surface_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many different surfaces were recorded in this run.
+			</description>
+		</method>
+		<method name="is_recording" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while recording.
+			</description>
+		</method>
+		<method name="is_recording_supported" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this build can record. Editor and debug builds can, release builds can't.
+			</description>
+		</method>
+		<method name="merge_files">
+			<return type="int" enum="Error" />
+			<param index="0" name="paths" type="PackedStringArray" />
+			<param index="1" name="output_path" type="String" />
+			<description>
+				Combines the trace files in [param paths] and writes the result to [param output_path]. Files that can't be read are skipped with a warning.
+			</description>
+		</method>
+		<method name="save">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="merge_existing" type="bool" default="true" />
+			<description>
+				Writes what was recorded to [param path]. If [param merge_existing] is [code]true[/code] and the file exists, its entries stay and the new ones are added.
+			</description>
+		</method>
+		<method name="start_recording">
+			<return type="void" />
+			<description>
+				Starts recording. Call it as early as possible, for example in an autoload, so that no surface is missed.
+			</description>
+		</method>
+		<method name="stop_recording">
+			<return type="void" />
+			<description>
+				Stops recording. What was recorded stays until [method clear] or the end of the run.
+			</description>
+		</method>
+	</methods>
+</class>

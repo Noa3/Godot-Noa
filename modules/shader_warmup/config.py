@@ -12,7 +12,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["ShaderWarmup", "ShaderWarmupScreen"]
+    return ["ShaderWarmup", "ShaderWarmupScreen", "PSOTrace"]
 
 
 def get_doc_path():

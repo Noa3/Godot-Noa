@@ -6,6 +6,7 @@ extends Node
 
 var mode := "lazy"
 var skip := false
+var trace_path := ""
 var frames := 90
 var frame_times: Array[float] = []
 var level: Node
@@ -18,6 +19,7 @@ func _ready() -> void:
 		if a.begins_with("mode="): mode = a.substr(5)
 		if a.begins_with("frames="): frames = int(a.substr(7))
 		if a == "skip=1": skip = true
+		if a.begins_with("trace="): trace_path = a.substr(6)
 	t_start = Time.get_ticks_usec()
 	if mode == "warm":
 		var w := ShaderWarmup.new()
@@ -26,6 +28,25 @@ func _ready() -> void:
 		w.finished.connect(_on_warm_done.bind(w))
 		add_child(w)
 		phase = "warming"
+	elif mode == "record":
+		# Record the surfaces that a script creates at run time (nothing of them is in a scene file).
+		PSOTrace.start_recording()
+		_add_runtime_objects()
+		phase = "record"
+	elif mode == "trace" or mode == "notrace":
+		if mode == "trace":
+			var w2 := ShaderWarmup.new()
+			w2.warm_up_paths = [trace_path]
+			w2.finished.connect(func(s):
+				print("WARMUP seconds=", (Time.get_ticks_usec() - t_start) / 1e6, " comp=", _comp())
+				_add_runtime_objects()
+				phase = "measure"
+				last_usec = Time.get_ticks_usec())
+			add_child(w2)
+		else:
+			_add_runtime_objects()
+			phase = "measure"
+			last_usec = Time.get_ticks_usec()
 	elif mode == "screen":
 		# The ready-made screen: it must open the next scene by itself.
 		var screen := ShaderWarmupScreen.new()
@@ -75,6 +96,13 @@ func _add_level() -> void:
 	last_usec = Time.get_ticks_usec()
 
 func _process(_d: float) -> void:
+	if phase == "record":
+		record_frames += 1
+		if record_frames == 10:
+			PSOTrace.save(trace_path, false)
+			print("RECORDED surfaces=", PSOTrace.get_recorded_surface_count(), " info=", PSOTrace.get_info(trace_path))
+			get_tree().quit()
+		return
 	if phase != "measure":
 		return
 	var now := Time.get_ticks_usec()
@@ -95,3 +123,38 @@ func _process(_d: float) -> void:
 
 func _enter_tree() -> void:
 	pass
+
+var record_frames := 0
+
+func _add_runtime_objects() -> void:
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 0, 4)
+	add_child(cam)
+	cam.make_current()
+	var sun := DirectionalLight3D.new()
+	add_child(sun)
+	for i in 8:
+		var sh := Shader.new()
+		sh.code = "shader_type spatial;\nuniform vec4 c : source_color = vec4(%f, 0.5, 0.2, 1.0);\nvoid fragment() { float n = 0.0; for (int k = 0; k < %d; k++) { n += sin(float(k) + UV.x * %d.0); } ALBEDO = c.rgb * (0.5 + 0.05 * n); %s}" % [i / 8.0, 10 + i * 6, i + 2, ["", "METALLIC = 0.7;", "RIM = 0.4;", "CLEARCOAT = 0.5;", "ROUGHNESS = 0.2;", "", "ANISOTROPY = 0.5;", "SSS_STRENGTH = 0.4;"][i]]
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		var mesh: Mesh
+		match i % 4:
+			0: mesh = SphereMesh.new()
+			1: mesh = BoxMesh.new()
+			2:
+				var arr := []
+				arr.resize(Mesh.ARRAY_MAX)
+				arr[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-1, -1, 0), Vector3(1, -1, 0), Vector3(0, 1, 0)])
+				arr[Mesh.ARRAY_COLOR] = PackedColorArray([Color.RED, Color.GREEN, Color.BLUE])
+				arr[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 1)])
+				var am := ArrayMesh.new()
+				am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+				mesh = am
+			3: mesh = CapsuleMesh.new()
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = m
+		mi.position = Vector3((i % 4) * 1.2 - 1.8, floorf(i / 4.0) * 1.2 - 0.6, 0)
+		mi.scale = Vector3.ONE * 0.5
+		add_child(mi)

@@ -3924,6 +3924,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/quality", PROPERTY_HINT_ENUM, "Low,Medium,High,Ultra"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/strength", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
 	GLOBAL_DEF("rendering/global_illumination/bblight/dynamic_objects", false);
+	GLOBAL_DEF("rendering/global_illumination/bblight/bounce_light", true);
 	GLOBAL_DEF("rendering/global_illumination/bblight/auto_proxies", true);
 	GLOBAL_DEF("rendering/global_illumination/bblight/mesh_fields", true);
 	GLOBAL_DEF("rendering/global_illumination/bblight/bake_fields_at_runtime", false);

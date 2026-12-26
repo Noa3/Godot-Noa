@@ -40,6 +40,7 @@
 #include "scene/3d/skeleton_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/material.h"
 #include "servers/rendering/sdf_proxy_registry.h"
 
 SDFAutoProxies *SDFAutoProxies::singleton = nullptr;
@@ -285,6 +286,19 @@ void SDFAutoProxies::_write(Entry &p_entry, MeshInstance3D *p_mesh) {
 		}
 	}
 
+	// The color of the light that the object throws back: the albedo of the first surface (gray when it has no simple material).
+	Color albedo(0.5, 0.5, 0.5);
+	{
+		Ref<Material> material = p_mesh->get_material_override();
+		if (material.is_null() && p_mesh->get_mesh().is_valid() && p_mesh->get_mesh()->get_surface_count() > 0) {
+			material = p_mesh->get_active_material(0);
+		}
+		Ref<BaseMaterial3D> base = material;
+		if (base.is_valid()) {
+			albedo = base->get_albedo().srgb_to_linear();
+		}
+	}
+
 	uint32_t count = 0;
 	if (capsule_transforms.is_empty()) {
 		Transform3D t;
@@ -298,9 +312,9 @@ void SDFAutoProxies::_write(Entry &p_entry, MeshInstance3D *p_mesh) {
 			// The baked field of the mesh: its box is the mesh bounds plus a margin.
 			t.origin = global.xform(job->sdf.box.get_center());
 			const real_t min_scale = MIN(scale.x, MIN(scale.y, scale.z)); // Never overestimate a distance when the object is scaled unevenly.
-			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_FIELD, job->sdf.box.size * 0.5 * scale, job->field_id, job->sdf.range * min_scale);
+			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_FIELD, job->sdf.box.size * 0.5 * scale, job->field_id, job->sdf.range * min_scale, albedo);
 		} else {
-			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_BOX, aabb.size * 0.5 * scale);
+			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_BOX, aabb.size * 0.5 * scale, 0, 1.0, albedo);
 		}
 		count = 1;
 	} else {
@@ -308,7 +322,7 @@ void SDFAutoProxies::_write(Entry &p_entry, MeshInstance3D *p_mesh) {
 			if (i >= p_entry.handles.size()) {
 				p_entry.handles.push_back(registry->create_proxy());
 			}
-			registry->update_proxy(p_entry.handles[i], capsule_transforms[i], SDFProxyRegistry::SHAPE_CAPSULE, capsule_sizes[i]);
+			registry->update_proxy(p_entry.handles[i], capsule_transforms[i], SDFProxyRegistry::SHAPE_CAPSULE, capsule_sizes[i], 0, 1.0, albedo);
 		}
 		count = capsule_transforms.size();
 	}

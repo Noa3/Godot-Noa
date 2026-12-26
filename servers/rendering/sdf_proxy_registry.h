@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/math/color.h"
 #include "core/math/transform_3d.h"
 #include "core/os/mutex.h"
 #include "core/templates/local_vector.h"
@@ -58,6 +59,7 @@ public:
 		uint32_t field = 0; // SHAPE_FIELD: id from create_field().
 		uint32_t handle = 0; // Set by get_proxies(): stays the same while the proxy exists.
 		float field_scale = 1.0; // SHAPE_FIELD: distance range of the field in meters (distance of a stored value 1.0 from the surface).
+		Color albedo = Color(0.5, 0.5, 0.5); // BBLight: color of the light the object throws back (surface color, linear).
 	};
 
 	// A baked signed distance field of a mesh, a cube of 8-bit values: 0.5 = on the surface, below = inside, above = outside,
@@ -89,7 +91,7 @@ public:
 
 	// Returns a handle for update_proxy() and free_proxy().
 	uint32_t create_proxy();
-	void update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size, uint32_t p_field = 0, float p_field_scale = 1.0);
+	void update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size, uint32_t p_field = 0, float p_field_scale = 1.0, const Color &p_albedo = Color(0.5, 0.5, 0.5));
 
 	// Ids start at 1. A field stays until free_field(); proxies that use a freed field are drawn as boxes by the renderer.
 	// Returns 0 (and stores nothing) when the fields would use more than p_max_bytes in total: the object then keeps its box.

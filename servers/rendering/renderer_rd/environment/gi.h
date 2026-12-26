@@ -317,12 +317,22 @@ private:
 		RID bblight_stamp_shader;
 		RID bblight_stamp_shader_version;
 		PipelineDeferredRD bblight_stamp_pipeline;
+		RID bblight_bounce_shader_version; // The same shader with MODE_BOUNCE: the objects also write the light they throw back.
+		PipelineDeferredRD bblight_bounce_pipeline;
 
 		struct BBLightStampPushConstant {
 			uint32_t first_proxy;
 			uint32_t proxy_count;
 			uint32_t grid_size;
 			float meters_to_cells;
+
+			float cascade_offset[3];
+			uint32_t light_count;
+
+			float cell_size;
+			float bounce_feedback;
+			int32_t probe_axis_size;
+			uint32_t cascade;
 		};
 #endif
 
@@ -653,6 +663,13 @@ public:
 			RID bblight_stamp_uniform_set;
 			uint64_t bblight_stamp_signature = 0; // Which textures the set was made for.
 			bool bblight_stamped = false;
+			// Copies of the light textures without the objects (only made while the objects throw light back).
+			RID bblight_light_backup;
+			RID bblight_aniso0_backup;
+			RID bblight_aniso1_backup;
+			bool bblight_light_stamped = false;
+			RID bblight_bounce_uniform_set;
+			uint64_t bblight_bounce_signature = 0;
 #endif
 
 			float baked_exposure_normalization = 1.0;
@@ -738,6 +755,10 @@ public:
 		// static lights were updated. Both do nothing when no proxy was written.
 		void bblight_restore_dynamic();
 		void bblight_stamp_dynamic(const Vector3 &p_camera);
+		void bblight_light_dynamic(); // After update_light(): the light the objects throw back.
+		uint32_t bblight_frame_counts[SDFGI::MAX_CASCADES] = {}; // Proxies written to each cascade by the last bblight_stamp_dynamic().
+		bool bblight_frame_bounce[SDFGI::MAX_CASCADES] = {};
+		uint32_t bblight_frame_cascades = 0;
 		RID bblight_proxy_buffer;
 		HashSet<uint32_t> bblight_selected; // Proxies written last time: they are kept unless clearly farther than the replacement.
 #endif

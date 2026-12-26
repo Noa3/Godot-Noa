@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UIElements" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Static helpers for styling and querying any [Control].
+	</brief_description>
+	<description>
+		[Label], [Button] and the other elements are normal Godot controls without VisualElement methods. These helpers give them the same class list, name, inline style and query functions.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_style_sheet" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="style_sheet" type="StyleSheet" />
+			<description>
+				Adds a style sheet that applies to the element and everything below it.
+			</description>
+		</method>
+		<method name="add_to_class_list" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="class_name" type="String" />
+			<description>
+				Adds a USS class.
+			</description>
+		</method>
+		<method name="class_list_contains" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="class_name" type="String" />
+			<description>
+				Returns [code]true[/code] if the element has the USS class.
+			</description>
+		</method>
+		<method name="get_element_name" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="element" type="Control" />
+			<description>
+				Returns the element name that [code]#name[/code] selectors match.
+			</description>
+		</method>
+		<method name="query" qualifiers="static">
+			<return type="Control" />
+			<param index="0" name="root" type="Control" />
+			<param index="1" name="selector" type="String" />
+			<description>
+				Returns the first element below [param root] that matches the selector, or [code]null[/code].
+			</description>
+		</method>
+		<method name="query_all" qualifiers="static">
+			<return type="Control[]" />
+			<param index="0" name="root" type="Control" />
+			<param index="1" name="selector" type="String" />
+			<description>
+				Returns all elements below [param root] that match the selector.
+			</description>
+		</method>
+		<method name="remove_from_class_list" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="class_name" type="String" />
+			<description>
+				Removes a USS class.
+			</description>
+		</method>
+		<method name="restyle" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<description>
+				Resolves the cascade for the element and its descendants now.
+			</description>
+		</method>
+		<method name="set_element_name" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="name" type="String" />
+			<description>
+				Sets the element name that [code]#name[/code] selectors match.
+			</description>
+		</method>
+		<method name="set_enabled" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Enables or disables the element, which also toggles the [code]:disabled[/code] pseudo-class.
+			</description>
+		</method>
+		<method name="set_inline_style" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="style" type="String" />
+			<description>
+				Replaces the inline style declarations.
+			</description>
+		</method>
+		<method name="set_style_property" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="property" type="String" />
+			<param index="2" name="value" type="String" />
+			<description>
+				Sets one inline declaration. An empty value removes it.
+			</description>
+		</method>
+		<method name="toggle_in_class_list" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="class_name" type="String" />
+			<description>
+				Adds the USS class if it is missing, removes it otherwise.
+			</description>
+		</method>
+	</methods>
+</class>

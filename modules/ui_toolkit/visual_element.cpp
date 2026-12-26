@@ -1,0 +1,608 @@
+/**************************************************************************/
+/*  visual_element.cpp                                                    */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "visual_element.h"
+
+#include "ui_style_engine.h"
+
+#include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "scene/main/viewport.h"
+
+using namespace UITK;
+
+struct VisualElement::Item {
+	Control *control = nullptr;
+	Ref<UIComputedStyle> style;
+	Size2 min_size;
+	// Along the main axis. margin_start/end are the margins on the main axis, cross_* on the cross axis.
+	float margin_main_start = 0, margin_main_end = 0;
+	float margin_cross_start = 0, margin_cross_end = 0;
+	float base = 0;
+	float min_main = 0;
+	float max_main = (float)Math::INF;
+	float main = 0;
+	float cross = 0;
+	bool cross_definite = false;
+	float min_cross = 0;
+	float max_cross = (float)Math::INF;
+	AlignItems align = ALIGN_STRETCH;
+	float outer_main() const { return main + margin_main_start + margin_main_end; }
+	float outer_cross() const { return cross + margin_cross_start + margin_cross_end; }
+};
+
+static Ref<UIComputedStyle> default_style;
+
+static Ref<UIComputedStyle> _default_style() {
+	if (default_style.is_null()) {
+		default_style.instantiate();
+	}
+	return default_style;
+}
+
+void VisualElement::cleanup() {
+	default_style.unref();
+}
+
+const UIComputedStyle &VisualElement::_self_style() const {
+	const Ref<UIComputedStyle> s = Element::get_style(this);
+	if (s.is_valid()) {
+		return *s.ptr();
+	}
+	return *_default_style().ptr();
+}
+
+VisualElement::VisualElement() {
+	set_mouse_filter(MOUSE_FILTER_PASS);
+}
+
+void VisualElement::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			_queue_restyle();
+		} break;
+
+		case NOTIFICATION_SORT_CHILDREN: {
+			_layout();
+		} break;
+
+		case NOTIFICATION_DRAW: {
+			const Rect2 rect(Point2(), get_size());
+			if (sliced_box.is_valid()) {
+				draw_style_box(sliced_box, rect);
+			} else if (background_texture.is_valid()) {
+				if (background_box.is_valid()) {
+					draw_style_box(background_box, rect);
+				}
+				const Rect2 inner(Point2(background_border.x, background_border.y), rect.size - Size2(background_border.x + background_border.z, background_border.y + background_border.w));
+				const Size2 tex = background_texture->get_size();
+				if (inner.size.x > 0 && inner.size.y > 0 && tex.x > 0 && tex.y > 0) {
+					switch (background_scale) {
+						case BG_STRETCH_TO_FILL: {
+							draw_texture_rect(background_texture, inner, false, background_tint);
+						} break;
+						case BG_SCALE_TO_FIT: {
+							const float s = MIN(inner.size.x / tex.x, inner.size.y / tex.y);
+							const Size2 sz = tex * s;
+							draw_texture_rect(background_texture, Rect2(inner.position + (inner.size - sz) * 0.5f, sz), false, background_tint);
+						} break;
+						case BG_SCALE_AND_CROP: {
+							const float s = MAX(inner.size.x / tex.x, inner.size.y / tex.y);
+							const Size2 visible_size = inner.size / s;
+							draw_texture_rect_region(background_texture, inner, Rect2((tex - visible_size) * 0.5f, visible_size), background_tint);
+						} break;
+					}
+				}
+			} else if (background_box.is_valid()) {
+				draw_style_box(background_box, rect);
+			}
+		} break;
+	}
+}
+
+void VisualElement::_style_changed(const UIComputedStyle &p_style) {
+	background_texture.unref();
+	sliced_box.unref();
+	if (!p_style.background_image.is_empty() && !p_style.background_image.begins_with("resource://")) {
+		if (ResourceLoader::exists(p_style.background_image)) {
+			background_texture = ResourceLoader::load(p_style.background_image);
+		} else {
+			WARN_PRINT(vformat("Background image '%s' not found.", p_style.background_image));
+		}
+	}
+	background_tint = p_style.background_tint;
+	background_scale = p_style.background_scale;
+	background_border = Vector4(p_style.border_width[0], p_style.border_width[1], p_style.border_width[2], p_style.border_width[3]);
+
+	const bool has_border = p_style.border_width[0] > 0 || p_style.border_width[1] > 0 || p_style.border_width[2] > 0 || p_style.border_width[3] > 0;
+	const bool has_radius = p_style.border_radius[0] > 0 || p_style.border_radius[1] > 0 || p_style.border_radius[2] > 0 || p_style.border_radius[3] > 0;
+	if (p_style.background_color.a > 0.0f || has_border) {
+		Ref<StyleBoxFlat> box;
+		box.instantiate();
+		box->set_bg_color(p_style.background_color);
+		const Side sides[4] = { SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM };
+		for (int i = 0; i < 4; i++) {
+			box->set_border_width(sides[i], (int)Math::round(p_style.border_width[i]));
+		}
+		box->set_border_color(p_style.border_color[0]);
+		box->set_corner_radius(CORNER_TOP_LEFT, (int)Math::round(p_style.border_radius[0]));
+		box->set_corner_radius(CORNER_TOP_RIGHT, (int)Math::round(p_style.border_radius[1]));
+		box->set_corner_radius(CORNER_BOTTOM_RIGHT, (int)Math::round(p_style.border_radius[2]));
+		box->set_corner_radius(CORNER_BOTTOM_LEFT, (int)Math::round(p_style.border_radius[3]));
+		box->set_anti_aliased(has_radius);
+		background_box = box;
+	} else {
+		background_box.unref();
+	}
+
+	if (background_texture.is_valid() && (p_style.slice[0] || p_style.slice[1] || p_style.slice[2] || p_style.slice[3])) {
+		Ref<StyleBoxTexture> sliced;
+		sliced.instantiate();
+		sliced->set_texture(background_texture);
+		sliced->set_texture_margin(SIDE_LEFT, p_style.slice[0]);
+		sliced->set_texture_margin(SIDE_TOP, p_style.slice[1]);
+		sliced->set_texture_margin(SIDE_RIGHT, p_style.slice[2]);
+		sliced->set_texture_margin(SIDE_BOTTOM, p_style.slice[3]);
+		sliced->set_modulate(background_tint);
+		sliced_box = sliced;
+	}
+
+	update_minimum_size();
+	queue_sort();
+	queue_redraw();
+}
+
+void VisualElement::request_layout() {
+	queue_sort();
+}
+
+void VisualElement::_measure_children(Vector<Item> &r_items, Vector<Item> &r_absolute, const UIComputedStyle &p_self, float p_content_width, float p_content_height) const {
+	const bool row = p_self.flex_direction == DIR_ROW || p_self.flex_direction == DIR_ROW_REVERSE;
+	const float main_basis = row ? p_content_width : p_content_height;
+	const float cross_basis = row ? p_content_height : p_content_width;
+	for (int i = 0; i < get_child_count(); i++) {
+		Control *c = Object::cast_to<Control>(get_child(i));
+		if (c == nullptr || c->is_set_as_top_level() || !c->is_visible()) {
+			continue;
+		}
+		Item item;
+		item.control = c;
+		item.style = Element::get_style(c);
+		if (item.style.is_null()) {
+			item.style = _default_style();
+		}
+		const UIComputedStyle &s = *item.style.ptr();
+		item.min_size = c->get_combined_minimum_size();
+		if (s.position == POSITION_ABSOLUTE) {
+			r_absolute.push_back(item);
+			continue;
+		}
+		// Percent margins are relative to the container's width in CSS.
+		const float ml = s.margin_px(0, p_content_width), mt = s.margin_px(1, p_content_width);
+		const float mr = s.margin_px(2, p_content_width), mb = s.margin_px(3, p_content_width);
+		item.margin_main_start = row ? ml : mt;
+		item.margin_main_end = row ? mr : mb;
+		item.margin_cross_start = row ? mt : ml;
+		item.margin_cross_end = row ? mb : mr;
+
+		const Length &main_len = row ? s.width : s.height;
+		const Length &cross_len = row ? s.height : s.width;
+		const Length &min_main_len = row ? s.min_width : s.min_height;
+		const Length &max_main_len = row ? s.max_width : s.max_height;
+		const Length &min_cross_len = row ? s.min_height : s.min_width;
+		const Length &max_cross_len = row ? s.max_height : s.max_width;
+		const float min_content_main = row ? item.min_size.x : item.min_size.y;
+		const float min_content_cross = row ? item.min_size.y : item.min_size.x;
+
+		if (s.flex_basis.is_definite()) {
+			item.base = s.flex_basis.resolve(main_basis);
+		} else if (main_len.is_definite()) {
+			item.base = main_len.resolve(main_basis);
+		} else {
+			item.base = min_content_main;
+		}
+		item.min_main = min_main_len.is_definite() ? min_main_len.resolve(main_basis) : 0.0f;
+		item.max_main = max_main_len.is_definite() ? max_main_len.resolve(main_basis) : (float)Math::INF;
+		item.main = CLAMP(item.base, item.min_main, MAX(item.min_main, item.max_main));
+
+		item.min_cross = min_cross_len.is_definite() ? min_cross_len.resolve(cross_basis) : 0.0f;
+		item.max_cross = max_cross_len.is_definite() ? max_cross_len.resolve(cross_basis) : (float)Math::INF;
+		item.cross_definite = cross_len.is_definite();
+		item.cross = item.cross_definite ? cross_len.resolve(cross_basis) : min_content_cross;
+		item.cross = CLAMP(item.cross, item.min_cross, MAX(item.min_cross, item.max_cross));
+		item.align = s.align_self != ALIGN_AUTO ? s.align_self : p_self.align_items;
+		r_items.push_back(item);
+	}
+}
+
+Size2 VisualElement::get_minimum_size() const {
+	const UIComputedStyle &self = _self_style();
+	const bool row = self.flex_direction == DIR_ROW || self.flex_direction == DIR_ROW_REVERSE;
+	Vector<Item> items, absolute;
+	// Percentages cannot be resolved without a size; they count as zero here.
+	_measure_children(items, absolute, self, 0, 0);
+	const float main_gap = row ? self.column_gap : self.row_gap;
+	// The minimum is what the content needs, not what the children ask for with width/height: a child with a fixed
+	// width may still shrink (flex-shrink) down to its own content minimum, as in CSS.
+	float main = 0, cross = 0;
+	for (int i = 0; i < items.size(); i++) {
+		const Item &it = items[i];
+		const float item_main = (row ? it.min_size.x : it.min_size.y) + it.margin_main_start + it.margin_main_end;
+		const float item_cross = (row ? it.min_size.y : it.min_size.x) + it.margin_cross_start + it.margin_cross_end;
+		if (self.flex_wrap != WRAP_NONE) {
+			main = MAX(main, item_main);
+		} else {
+			main += item_main + (i > 0 ? main_gap : 0);
+		}
+		cross = MAX(cross, item_cross);
+	}
+	Size2 size = row ? Size2(main, cross) : Size2(cross, main);
+	size.x += self.padding_px(0, 0) + self.padding_px(2, 0) + self.border_width[0] + self.border_width[2];
+	size.y += self.padding_px(1, 0) + self.padding_px(3, 0) + self.border_width[1] + self.border_width[3];
+	if (self.min_width.is_definite()) {
+		size.x = MAX(size.x, self.min_width.resolve(0));
+	}
+	if (self.min_height.is_definite()) {
+		size.y = MAX(size.y, self.min_height.resolve(0));
+	}
+	return size;
+}
+
+void VisualElement::_layout() {
+	if (layout_in_progress) {
+		return;
+	}
+	layout_in_progress = true;
+
+	const UIComputedStyle &self = _self_style();
+	const Size2 size = get_size();
+	const float bl = self.border_width[0], bt = self.border_width[1], br = self.border_width[2], bb = self.border_width[3];
+	const float pl = self.padding_px(0, size.x), pt = self.padding_px(1, size.x), pr = self.padding_px(2, size.x), pb = self.padding_px(3, size.x);
+	const Rect2 content(Point2(bl + pl, bt + pt), Size2(MAX(0.0f, size.x - bl - pl - br - pr), MAX(0.0f, size.y - bt - pt - bb - pb)));
+
+	const bool row = self.flex_direction == DIR_ROW || self.flex_direction == DIR_ROW_REVERSE;
+	const bool reverse = self.flex_direction == DIR_ROW_REVERSE || self.flex_direction == DIR_COLUMN_REVERSE;
+	const float main_avail = row ? content.size.x : content.size.y;
+	const float cross_avail = row ? content.size.y : content.size.x;
+	const float main_gap = row ? self.column_gap : self.row_gap;
+	const float cross_gap = row ? self.row_gap : self.column_gap;
+
+	Vector<Item> items, absolute;
+	_measure_children(items, absolute, self, content.size.x, content.size.y);
+
+	// Split into lines.
+	Vector<Vector<int>> lines;
+	{
+		Vector<int> line;
+		float line_main = 0;
+		for (int i = 0; i < items.size(); i++) {
+			const float outer = items[i].main + items[i].margin_main_start + items[i].margin_main_end;
+			const float with_gap = line.is_empty() ? outer : outer + main_gap;
+			if (self.flex_wrap != WRAP_NONE && !line.is_empty() && line_main + with_gap > main_avail + 0.01f) {
+				lines.push_back(line);
+				line = Vector<int>();
+				line_main = 0;
+			}
+			line_main += line.is_empty() ? outer : outer + main_gap;
+			line.push_back(i);
+		}
+		if (!line.is_empty()) {
+			lines.push_back(line);
+		}
+	}
+
+	// Resolve flexible lengths, find the cross size of every line.
+	Vector<float> line_cross;
+	for (const Vector<int> &line : lines) {
+		float total = main_gap * (line.size() - 1);
+		float grow = 0, shrink_weighted = 0;
+		for (int idx : line) {
+			total += items[idx].outer_main();
+			grow += items[idx].style->flex_grow;
+			shrink_weighted += items[idx].style->flex_shrink * items[idx].base;
+		}
+		const float free = main_avail - total;
+		if (free > 0 && grow > 0) {
+			for (int idx : line) {
+				Item &it = items.write[idx];
+				it.main = MIN(it.main + free * it.style->flex_grow / grow, MAX(it.min_main, it.max_main));
+			}
+		} else if (free < 0 && shrink_weighted > 0) {
+			for (int idx : line) {
+				Item &it = items.write[idx];
+				it.main = MAX(it.min_main, MAX(0.0f, it.main + free * (it.style->flex_shrink * it.base) / shrink_weighted));
+			}
+		}
+		float cross = 0;
+		for (int idx : line) {
+			cross = MAX(cross, items[idx].outer_cross());
+		}
+		line_cross.push_back(self.flex_wrap == WRAP_NONE ? cross_avail : cross);
+	}
+
+	// Distribute extra cross space between lines.
+	float lines_total = cross_gap * MAX(0, lines.size() - 1);
+	for (float c : line_cross) {
+		lines_total += c;
+	}
+	float cross_cursor = 0;
+	float extra_between = 0;
+	if (self.flex_wrap != WRAP_NONE && lines.size() > 0) {
+		const float rest = cross_avail - lines_total;
+		if (rest > 0) {
+			switch (self.align_content) {
+				case ALIGN_FLEX_END:
+					cross_cursor = rest;
+					break;
+				case ALIGN_CENTER:
+					cross_cursor = rest / 2;
+					break;
+				case ALIGN_STRETCH:
+					for (int i = 0; i < line_cross.size(); i++) {
+						line_cross.write[i] += rest / lines.size();
+					}
+					break;
+				default:
+					break;
+			}
+		}
+	}
+	(void)extra_between;
+
+	Vector<int> line_order;
+	for (int i = 0; i < lines.size(); i++) {
+		line_order.push_back(self.flex_wrap == WRAP_WRAP_REVERSE ? lines.size() - 1 - i : i);
+	}
+
+	for (int li : line_order) {
+		const Vector<int> &line = lines[li];
+		const float lc = line_cross[li];
+
+		float used = main_gap * (line.size() - 1);
+		for (int idx : line) {
+			used += items[idx].outer_main();
+		}
+		const float rest = MAX(0.0f, main_avail - used);
+		float main_cursor = 0, extra = 0;
+		switch (self.justify_content) {
+			case JUSTIFY_FLEX_END:
+				main_cursor = rest;
+				break;
+			case JUSTIFY_CENTER:
+				main_cursor = rest / 2;
+				break;
+			case JUSTIFY_SPACE_BETWEEN:
+				extra = line.size() > 1 ? rest / (line.size() - 1) : 0;
+				break;
+			case JUSTIFY_SPACE_AROUND:
+				extra = rest / line.size();
+				main_cursor = extra / 2;
+				break;
+			case JUSTIFY_SPACE_EVENLY:
+				extra = rest / (line.size() + 1);
+				main_cursor = extra;
+				break;
+			default:
+				break;
+		}
+
+		for (int idx : line) {
+			Item &it = items.write[idx];
+			// Cross size and offset.
+			float cross_size = it.cross;
+			if (it.align == ALIGN_STRETCH && !it.cross_definite) {
+				cross_size = CLAMP(lc - it.margin_cross_start - it.margin_cross_end, it.min_cross, MAX(it.min_cross, it.max_cross));
+			}
+			float cross_offset = 0;
+			const float room = lc - (cross_size + it.margin_cross_start + it.margin_cross_end);
+			if (it.align == ALIGN_FLEX_END) {
+				cross_offset = room;
+			} else if (it.align == ALIGN_CENTER) {
+				cross_offset = room / 2;
+			}
+
+			float main_pos = main_cursor + it.margin_main_start;
+			if (reverse) {
+				main_pos = main_avail - main_pos - it.main;
+			}
+			const float cross_pos = cross_cursor + cross_offset + it.margin_cross_start;
+			const Rect2 rect = row ? Rect2(content.position + Point2(main_pos, cross_pos), Size2(it.main, cross_size)) : Rect2(content.position + Point2(cross_pos, main_pos), Size2(cross_size, it.main));
+			fit_child_in_rect(it.control, rect);
+			main_cursor += it.outer_main() + main_gap + extra;
+		}
+		cross_cursor += lc + cross_gap;
+	}
+
+	// Absolutely positioned children: relative to the padding box (inside the border).
+	const Rect2 padding_box(Point2(bl, bt), Size2(MAX(0.0f, size.x - bl - br), MAX(0.0f, size.y - bt - bb)));
+	for (const Item &it : absolute) {
+		const UIComputedStyle &s = *it.style.ptr();
+		const float left = s.inset[0].resolve(padding_box.size.x, (float)Math::NaN), top = s.inset[1].resolve(padding_box.size.y, (float)Math::NaN);
+		const float right = s.inset[2].resolve(padding_box.size.x, (float)Math::NaN), bottom = s.inset[3].resolve(padding_box.size.y, (float)Math::NaN);
+		float w = s.width.is_definite() ? s.width.resolve(padding_box.size.x) : it.min_size.x;
+		float h = s.height.is_definite() ? s.height.resolve(padding_box.size.y) : it.min_size.y;
+		if (!s.width.is_definite() && !Math::is_nan(left) && !Math::is_nan(right)) {
+			w = MAX(it.min_size.x, padding_box.size.x - left - right);
+		}
+		if (!s.height.is_definite() && !Math::is_nan(top) && !Math::is_nan(bottom)) {
+			h = MAX(it.min_size.y, padding_box.size.y - top - bottom);
+		}
+		float x = content.position.x - padding_box.position.x;
+		float y = content.position.y - padding_box.position.y;
+		if (!Math::is_nan(left)) {
+			x = left;
+		} else if (!Math::is_nan(right)) {
+			x = padding_box.size.x - right - w;
+		}
+		if (!Math::is_nan(top)) {
+			y = top;
+		} else if (!Math::is_nan(bottom)) {
+			y = padding_box.size.y - bottom - h;
+		}
+		fit_child_in_rect(it.control, Rect2(padding_box.position + Point2(x, y), Size2(w, h)));
+	}
+
+	layout_in_progress = false;
+}
+
+void VisualElement::_queue_restyle() {
+	if (restyle_queued) {
+		return;
+	}
+	restyle_queued = true;
+	callable_mp(this, &VisualElement::_do_restyle).call_deferred();
+}
+
+void VisualElement::_do_restyle() {
+	restyle_queued = false;
+	if (is_inside_tree()) {
+		StyleEngine::restyle(this);
+	}
+}
+
+void VisualElement::_element_state_changed(uint64_t p_object_id, int p_state_bit, bool p_on) {
+	Control *c = Object::cast_to<Control>(ObjectDB::get_instance(ObjectID(p_object_id)));
+	if (c == nullptr || !c->is_inside_tree()) {
+		return;
+	}
+	if ((Element::get_state(c) & (uint32_t)p_state_bit) == (p_on ? (uint32_t)p_state_bit : 0u)) {
+		return;
+	}
+	Element::set_state_bit(c, p_state_bit, p_on);
+	StyleEngine::restyle(c);
+}
+
+void VisualElement::_element_toggled(bool p_on, uint64_t p_object_id) {
+	_element_state_changed(p_object_id, STATE_CHECKED, p_on);
+}
+
+void VisualElement::set_element_name(const String &p_name) {
+	Element::set_name(this, p_name);
+	_queue_restyle();
+}
+
+String VisualElement::get_element_name() const {
+	return Element::get_name(this);
+}
+
+void VisualElement::set_classes(const PackedStringArray &p_classes) {
+	Element::set_classes(this, p_classes);
+	_queue_restyle();
+}
+
+PackedStringArray VisualElement::get_classes() const {
+	return Element::get_classes(this);
+}
+
+void VisualElement::set_inline_style(const String &p_style) {
+	Element::set_inline_style(this, p_style);
+	_queue_restyle();
+}
+
+String VisualElement::get_inline_style() const {
+	return Element::get_inline_style(this);
+}
+
+void VisualElement::set_style_sheets(const TypedArray<StyleSheet> &p_sheets) {
+	Element::set_style_sheets(this, p_sheets);
+	_queue_restyle();
+}
+
+TypedArray<StyleSheet> VisualElement::get_style_sheets() const {
+	return Element::get_style_sheets(this);
+}
+
+void VisualElement::add_to_class_list(const String &p_class) {
+	Element::add_class(this, p_class);
+	_queue_restyle();
+}
+
+void VisualElement::remove_from_class_list(const String &p_class) {
+	Element::remove_class(this, p_class);
+	_queue_restyle();
+}
+
+bool VisualElement::class_list_contains(const String &p_class) const {
+	return Element::has_class(this, p_class);
+}
+
+void VisualElement::toggle_in_class_list(const String &p_class) {
+	if (Element::has_class(this, p_class)) {
+		remove_from_class_list(p_class);
+	} else {
+		add_to_class_list(p_class);
+	}
+}
+
+Control *VisualElement::query(const String &p_selector) {
+	return StyleEngine::query(this, p_selector);
+}
+
+TypedArray<Control> VisualElement::query_all(const String &p_selector) {
+	return StyleEngine::query_all(this, p_selector);
+}
+
+void VisualElement::set_style_property(const String &p_property, const String &p_value) {
+	Element::set_inline_property(this, p_property, p_value);
+	_queue_restyle();
+}
+
+void VisualElement::refresh_styles() {
+	StyleEngine::restyle(this);
+}
+
+void VisualElement::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_element_name", "name"), &VisualElement::set_element_name);
+	ClassDB::bind_method(D_METHOD("get_element_name"), &VisualElement::get_element_name);
+	ClassDB::bind_method(D_METHOD("set_classes", "classes"), &VisualElement::set_classes);
+	ClassDB::bind_method(D_METHOD("get_classes"), &VisualElement::get_classes);
+	ClassDB::bind_method(D_METHOD("set_inline_style", "style"), &VisualElement::set_inline_style);
+	ClassDB::bind_method(D_METHOD("get_inline_style"), &VisualElement::get_inline_style);
+	ClassDB::bind_method(D_METHOD("set_style_sheets", "style_sheets"), &VisualElement::set_style_sheets);
+	ClassDB::bind_method(D_METHOD("get_style_sheets"), &VisualElement::get_style_sheets);
+
+	ClassDB::bind_method(D_METHOD("add_to_class_list", "class_name"), &VisualElement::add_to_class_list);
+	ClassDB::bind_method(D_METHOD("remove_from_class_list", "class_name"), &VisualElement::remove_from_class_list);
+	ClassDB::bind_method(D_METHOD("class_list_contains", "class_name"), &VisualElement::class_list_contains);
+	ClassDB::bind_method(D_METHOD("toggle_in_class_list", "class_name"), &VisualElement::toggle_in_class_list);
+	ClassDB::bind_method(D_METHOD("query", "selector"), &VisualElement::query);
+	ClassDB::bind_method(D_METHOD("query_all", "selector"), &VisualElement::query_all);
+	ClassDB::bind_method(D_METHOD("set_style_property", "property", "value"), &VisualElement::set_style_property);
+	ClassDB::bind_method(D_METHOD("refresh_styles"), &VisualElement::refresh_styles);
+	ClassDB::bind_method(D_METHOD("request_layout"), &VisualElement::request_layout);
+	ClassDB::bind_method(D_METHOD("_element_state_changed", "object_id", "state_bit", "on"), &VisualElement::_element_state_changed);
+	ClassDB::bind_method(D_METHOD("_element_toggled", "on", "object_id"), &VisualElement::_element_toggled);
+
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "element_name"), "set_element_name", "get_element_name");
+	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "classes"), "set_classes", "get_classes");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "inline_style", PROPERTY_HINT_MULTILINE_TEXT), "set_inline_style", "get_inline_style");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "style_sheets", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("StyleSheet")), "set_style_sheets", "get_style_sheets");
+}

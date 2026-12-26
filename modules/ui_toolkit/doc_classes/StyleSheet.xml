@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="StyleSheet" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A parsed .uss file.
+	</brief_description>
+	<description>
+		A [StyleSheet] holds the rules of a USS file. USS is the style language of Unity's UI Toolkit: type, class, name and universal selectors, descendant and child combinators, the pseudo-classes [code]:hover[/code], [code]:active[/code], [code]:focus[/code], [code]:disabled[/code], [code]:enabled[/code], [code]:checked[/code], [code]:selected[/code], [code]:root[/code] (and [code]:first-child[/code] / [code]:last-child[/code], which Unity does not have), custom properties with [code]var(--name)[/code], [code]!important[/code] and [code]@import[/code].
+		Problems in a file do not stop loading. Each one is printed with file and line and is listed in [method get_errors].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_errors" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the problems found while parsing, each as [code]path:line: message[/code].
+			</description>
+		</method>
+		<method name="get_rule_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of valid rules.
+			</description>
+		</method>
+		<method name="get_source_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the USS text the sheet was parsed from.
+			</description>
+		</method>
+		<method name="parse_text">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Parses USS text and replaces the rules.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PanelSettings" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Scaling and theme of a [UIDocument].
+	</brief_description>
+	<description>
+		Same role as Unity's PanelSettings. [member scale_mode] selects a constant factor or scaling relative to [member reference_resolution], blended between width and height by [member match] (logarithmic, as in Unity).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="compute_scale" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="viewport_size" type="Vector2" />
+			<description>
+				Returns the factor used for a given viewport size.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="match" type="float" setter="set_match" getter="get_match" default="0.0">
+			Blend between matching the width (0) and the height (1) of [member reference_resolution].
+		</member>
+		<member name="reference_resolution" type="Vector2i" setter="set_reference_resolution" getter="get_reference_resolution" default="Vector2i(1200, 800)">
+			The resolution the UI was designed for, used by [constant SCALE_WITH_SCREEN_SIZE].
+		</member>
+		<member name="scale" type="float" setter="set_scale" getter="get_scale" default="1.0">
+			The factor used by [constant SCALE_CONSTANT_PIXEL_SIZE].
+		</member>
+		<member name="scale_mode" type="int" setter="set_scale_mode" getter="get_scale_mode" enum="PanelSettings.ScaleMode" default="0">
+			How the UI is scaled.
+		</member>
+		<member name="screen_match_mode" type="int" setter="set_screen_match_mode" getter="get_screen_match_mode" enum="PanelSettings.ScreenMatchMode" default="0">
+			How the reference resolution is matched to the viewport.
+		</member>
+		<member name="theme_style_sheet" type="StyleSheet" setter="set_theme_style_sheet" getter="get_theme_style_sheet">
+			A style sheet that replaces the built-in neutral default look. Style sheets named in the UXML file still win.
+		</member>
+	</members>
+	<constants>
+		<constant name="SCALE_CONSTANT_PIXEL_SIZE" value="0" enum="ScaleMode">
+			The UI is scaled by [member scale].
+		</constant>
+		<constant name="SCALE_WITH_SCREEN_SIZE" value="1" enum="ScaleMode">
+			The UI is scaled so [member reference_resolution] fits the viewport.
+		</constant>
+		<constant name="MATCH_WIDTH_OR_HEIGHT" value="0" enum="ScreenMatchMode">
+			Blend between width and height by [member match].
+		</constant>
+		<constant name="MATCH_SHRINK" value="1" enum="ScreenMatchMode">
+			The whole reference resolution stays visible.
+		</constant>
+		<constant name="MATCH_EXPAND" value="2" enum="ScreenMatchMode">
+			The reference resolution fills the viewport; parts of it may be cut off.
+		</constant>
+	</constants>
+</class>

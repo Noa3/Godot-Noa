@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UIDocument" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shows a UXML file as part of the scene.
+	</brief_description>
+	<description>
+		Same role as Unity's UIDocument component. When the node enters the tree it builds [member visual_tree_asset] and keeps the result as [method get_root_visual_element], so it is there in [code]_ready()[/code] of attached scripts. Elements are found by name and class with [method VisualElement.query], like [code]root.Q&lt;Button&gt;("name")[/code] in Unity.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_root_visual_element" qualifiers="const">
+			<return type="VisualElement" />
+			<description>
+				Returns the root of the built UI (a [VisualElement] named [code]TemplateContainer[/code]), or [code]null[/code] while the document is outside the tree.
+			</description>
+		</method>
+		<method name="rebuild">
+			<return type="void" />
+			<description>
+				Throws the built UI away and builds it again.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="anchor_bottom" type="float" setter="_set_anchor" getter="get_anchor" overrides="Control" default="1.0" />
+		<member name="anchor_right" type="float" setter="_set_anchor" getter="get_anchor" overrides="Control" default="1.0" />
+		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="2" />
+		<member name="panel_settings" type="PanelSettings" setter="set_panel_settings" getter="get_panel_settings">
+			Scaling and theme of this document.
+		</member>
+		<member name="visual_tree_asset" type="VisualTreeAsset" setter="set_visual_tree_asset" getter="get_visual_tree_asset">
+			The UXML file to show.
+		</member>
+	</members>
+</class>

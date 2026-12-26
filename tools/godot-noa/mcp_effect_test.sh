@@ -39,7 +39,8 @@ printf '[gd_scene format=3]\n[ext_resource type="Script" path="res://main.gd" id
 PID=$!; trap 'kill $PID 2>/dev/null; rm -rf "$T"' EXIT
 sleep "${MCP_TEST_WAIT:-25}"
 FAIL=0; check() { if [ "$2" = ok ]; then echo "PASS $1"; else echo "FAIL $1"; FAIL=1; fi; }
-$CALL call editor_state >/dev/null 2>&1
+$CALL call editor_state | grep -q '"state"' && check "editor_state has a state" ok || check "editor_state has a state" no
+$CALL call wait_for_idle '{"timeout_ms":60000}' | grep -q '"idle":true' && check "wait_for_idle returns idle" ok || check "wait_for_idle returns idle" no
 $CALL --write call editor_play_scene >/dev/null 2>&1; sleep 5
 UD="$(find "$HOME/.local/share/godot/app_userdata/mcp_effect_test" -maxdepth 0 2>/dev/null)"
 rm -f "$UD"/pressed.txt "$UD"/key.txt

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Parallel" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Spreads a calculation over all CPU cores and gives back a [ParallelJob] that can be waited for.
+	</brief_description>
+	<description>
+		[Parallel] is a simple way to use all cores for a calculation over many items, built on top of [WorkerThreadPool]. The work is cut into batches that run on the worker threads. The call returns at once with a [ParallelJob]; use [method ParallelJob.wait] or [code]await job.finished[/code] to get the end of it.
+		[codeblock]
+		# Doubles 100000 numbers on all cores. Every call gets a range and returns the results for that range.
+		var numbers := PackedFloat32Array()
+		numbers.resize(100000)
+		var job := Parallel.collect(numbers.size(), func(from, to):
+		    var out := PackedFloat32Array()
+		    for i in range(from, to):
+		        out.append(numbers[i] * 2.0)
+		    return out)
+		var doubled: PackedFloat32Array = job.wait()
+		[/codeblock]
+		[b]What is safe:[/b] [method collect] needs no care at all. Every batch returns its own array and the arrays are joined in order, so no two threads write to the same place and the result does not depend on the number of cores or the batch size. With [method for_each] and [method for_range] the function has to write somewhere itself. Give every call its own place to write (for example the index in an [Array] that was resized before), and list the data in the [code]writes[/code] option so that [Parallel] can refuse a second job that wants the same data. Packed arrays are copied when they are written, so write into a normal [Array] or a [Dictionary] from a job, or use [method collect].
+		[b]What is not allowed in a job:[/b] changing the scene tree or nodes in the tree (the engine refuses it from other threads), and reading data that another thread writes at the same time.
+		[b]Options[/b] (all optional, a [Dictionary]):
+		- [code]batch_size[/code] ([int]): how many indices go in one batch. By default a batch is a fourth of what one thread would do, which keeps all cores busy. Larger batches mean less overhead, smaller ones balance uneven work better.
+		- [code]high_priority[/code] ([bool]): whether the job may use all worker threads. Ordinary tasks of the engine are limited to about a third of the threads, so that loading and importing keep going. Default [code]true[/code] for [method for_each], [method for_range] and [method collect], and [code]false[/code] for [method run]. A job with [code]high_priority = false[/code] uses at most that third of the threads and waits for a free place when others use them.
+		- [code]description[/code] ([String]): the name shown in error messages and in the profiler.
+		- [code]reads[/code], [code]writes[/code] ([Array]): the data the job reads or writes. Any number of jobs may read the same data, but a job that writes it is alone. If the data is in use by another job that is still running, the new job does not start, [method ParallelJob.is_failed] is [code]true[/code] and [method ParallelJob.get_error] says which job is in the way. Entries can be [Object]s, [Array]s, [Dictionary]s and Packed arrays. To list one [Array] itself, put it into the list: [code]writes = [my_array][/code].
+		- [code]exact_size[/code] ([bool]), only for [method collect]: when [code]true[/code] (the default) a call must return exactly one element for each index of its range. Set it to [code]false[/code] to allow other sizes, for example when filtering.
+		A job that cannot start (wrong option, count below 0, function not valid) does not run. It is also marked failed and prints an error.
+		The module can be left out of a build with [code]module_parallel_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="collect">
+			<return type="ParallelJob" />
+			<param index="0" name="count" type="int" />
+			<param index="1" name="action" type="Callable" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Calls [param action] with a range ([code]from[/code], [code]to[/code]) for batches of the indices 0 to [param count] (excluded). The function returns an [Array] or a Packed array with one element per index of its range. The returned arrays are joined in the order of the ranges, and the joined array is the result of the job. All batches must return the same type. See the [code]exact_size[/code] option in the class description for results of other sizes.
+				The result is the same on every machine, whatever the number of cores.
+			</description>
+		</method>
+		<method name="for_each">
+			<return type="ParallelJob" />
+			<param index="0" name="count" type="int" />
+			<param index="1" name="action" type="Callable" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Calls [param action] once for every index from 0 to [param count] (excluded), spread over all cores. The order of the calls is not defined. The function takes the index as its only argument. For cheap work per index, [method for_range] has less overhead.
+			</description>
+		</method>
+		<method name="for_range">
+			<return type="ParallelJob" />
+			<param index="0" name="count" type="int" />
+			<param index="1" name="action" type="Callable" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Like [method for_each], but the function gets a range ([code]from[/code], [code]to[/code]) and handles all indices from [code]from[/code] up to [code]to[/code] (excluded) itself. The ranges do not overlap and together cover 0 to [param count].
+			</description>
+		</method>
+		<method name="get_active_job_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many jobs have not been completed yet, counting jobs that are done but whose [signal ParallelJob.finished] signal has not been sent.
+			</description>
+		</method>
+		<method name="get_thread_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of worker threads the jobs run on.
+			</description>
+		</method>
+		<method name="run">
+			<return type="ParallelJob" />
+			<param index="0" name="action" type="Callable" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Runs [param action] once on a worker thread, without arguments. The value it returns is the result of the job.
+			</description>
+		</method>
+		<method name="wait_for_all">
+			<return type="void" />
+			<description>
+				Waits until all jobs that are running have ended. The engine does this on its own when it exits.
+			</description>
+		</method>
+	</methods>
+</class>

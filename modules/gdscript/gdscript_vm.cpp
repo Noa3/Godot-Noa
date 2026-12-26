@@ -32,6 +32,7 @@
 #include "gdscript_function.h"
 #include "gdscript_helper.h"
 #include "gdscript_lambda_callable.h"
+#include "gdscript_native_runtime.h"
 
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -369,6 +370,7 @@ void (*type_init_function_table[])(Variant *) = {
 		&&OPCODE_ASSERT, \
 		&&OPCODE_BREAKPOINT, \
 		&&OPCODE_LINE, \
+		&&OPCODE_NATIVE, \
 		&&OPCODE_END \
 	}; \
 	static_assert(std_size(switch_table_ops) == (OPCODE_END + 1), "Opcodes in jump table aren't the same as opcodes in enum.");
@@ -492,7 +494,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 
 	uint32_t alloca_size = 0;
 	GDScript *script;
-	int ip = 0;
+	int ip = native_entry ? _native_start : 0;
 	int line = _initial_line;
 
 	if (p_state) {
@@ -3895,6 +3897,27 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 #endif
 			}
 			DISPATCH_OPCODE;
+
+			OPCODE(OPCODE_NATIVE) {
+				// A function with native code: the arguments are on the stack, type checked and converted like for any other call.
+				GDScriptNativeRuntime::Failure failure;
+				if (!GDScriptNativeRuntime::call(native_entry, p_instance, &stack[FIXED_ADDRESSES_MAX], retvalue, failure)) {
+					if (failure.line > 0) {
+						line = failure.line;
+					}
+#ifdef DEBUG_ENABLED
+					err_text = failure.message;
+					OPCODE_BREAK;
+#else
+					_err_print_error(String(name).utf8().get_data(), String(source).utf8().get_data(), line, failure.message.utf8().get_data(), false, ERR_HANDLER_SCRIPT);
+					retvalue = GDScriptHelper::construct_empty_value_for_data_type(return_type);
+#endif
+				}
+#ifdef DEBUG_ENABLED
+				exit_ok = true;
+#endif
+				OPCODE_BREAK;
+			}
 
 			OPCODE(OPCODE_END) {
 #ifdef DEBUG_ENABLED

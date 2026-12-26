@@ -280,6 +280,11 @@ void AudioStreamPlayer3D::_notification(int p_what) {
 			}
 		} break;
 
+		case NOTIFICATION_RESET_PHYSICS_INTERPOLATION: {
+			// Godot-Noa: a teleport (for example a shift of the world origin) must not count as speed for the Doppler effect.
+			velocity_tracker->reset(get_global_transform().origin);
+		} break;
+
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 			// Update anything related to position first, if possible of course.
 			Vector<AudioFrame> volume_vector;

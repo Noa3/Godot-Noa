@@ -106,8 +106,8 @@ void WorldSpaceLayer3D::_update_camera() {
 		source = Object::cast_to<Camera3D>(get_node_or_null(source_camera_path));
 	}
 	if (!source) {
-		Viewport *vp = Node::get_viewport();
-		source = vp ? vp->get_camera_3d() : nullptr;
+		Viewport *main_vp = Node::get_viewport();
+		source = main_vp ? main_vp->get_camera_3d() : nullptr;
 	}
 	if (!source || !source->is_inside_tree()) {
 		return;

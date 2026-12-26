@@ -73,7 +73,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     # ---- eyebrows: thick, long, grey, a few stray hairs
     strands, refs = [], []
     for s in (1, -1):
-        for _ in range(520):
+        for _ in range(430):
             u = rng.random() ** 0.85
             cx = s * (0.0105 + 0.045 * u)
             cy = ey + 0.0185 + 0.0105 * np.sin(np.pi * min(u * 0.92, 1)) - 0.010 * u * u
@@ -83,10 +83,10 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             r_, n_ = surf((cx, cy + off), ez + 0.03)
             ang = np.radians(78 - 105 * u + rng.normal(0, 9))
             d0 = np.array([s * np.cos(ang), np.sin(ang), 0.0])
-            ln = rng.uniform(0.009, 0.017) * (1.55 if rng.random() < 0.07 else 1.0)
+            ln = rng.uniform(0.007, 0.014) * (1.6 if rng.random() < 0.06 else 1.0)
             strands.append(make_strand(r_, n_, d0, ln, 5, gravity=0.12, curl=0.3, rng=rng, lift=0.45))
             refs.append(n_)
-    out["Brows"] = ribbons(strands, 0.00028, rng, 0.3, refs)
+    out["Brows"] = ribbons(strands, 0.00021, rng, 0.25, refs)
 
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
     strands, refs = [], []
@@ -120,13 +120,50 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     keep = rng.random(len(cand)) < np.clip((ez - 0.0 - head_v[cand, 2]) / 0.06 + 0.35, 0.1, 1.0)
     cand = cand[keep]
     # about 4500 strands
-    pick = rng.choice(cand, size=min(7000, len(cand)), replace=False)
+    pick = rng.choice(cand, size=min(5200, len(cand)), replace=False)
     strands, refs = [], []
     for i in pick:
         r_, n_ = head_v[i], vn[i]
-        ln = rng.uniform(0.012, 0.034)
+        ln = rng.uniform(0.010, 0.026) * (1.6 if rng.random() < 0.08 else 1.0)
         side_flow = np.array([np.sign(r_[0]) * 0.2, -1.0, -0.25 * (r_[2] > ez - 0.0)])
         strands.append(make_strand(r_, n_, unit(side_flow), ln, 6, gravity=0.35, curl=0.6, rng=rng, lift=0.5))
         refs.append(n_)
-    out["HairFringe"] = ribbons(strands, 0.00020, rng, 0.2, refs)
+    out["HairFringe"] = ribbons(strands, 0.00013, rng, 0.15, refs)
+    return out
+
+
+def tear_lines(joints, lashes, radius=0.00038, seg=6):
+    """Thin tubes along the lid margins (upper row inner->outer, lower row outer->inner): the wet rim / tear meniscus.
+    Positions come from the lash helper rows of the base mesh. Returns dict name -> (verts, faces)."""
+    out = {}
+    for side, e, k1, k2, nm in ((1, np.array(joints["joint-l-eye"]), "l_eyelashes_1", "l_eyelashes_2", "TearLine_L"),
+                                (-1, np.array(joints["joint-r-eye"]), "r_eyelashes_1", "r_eyelashes_2", "TearLine_R")):
+        def margin(H):
+            d = np.linalg.norm(H - e, axis=1)
+            r = H[d < np.percentile(d, 50)]
+            r = r[np.argsort(r[:, 0])]
+            # smooth the polyline a little
+            if len(r) > 5:
+                k = np.ones(3) / 3
+                for c in range(3):
+                    r[1:-1, c] = np.convolve(r[:, c], k, mode="same")[1:-1]
+            return r
+        up = margin(lashes[k2])
+        lo = margin(lashes[k1])[::-1]
+        loop = np.concatenate([up, lo])
+        V, F = [], []
+        n_pts = len(loop)
+        t = unit(np.gradient(loop, axis=0))
+        for i in range(n_pts):
+            a = unit(np.cross(t[i], np.array([0, 0, 1.0])))
+            b = unit(np.cross(t[i], a))
+            for j in range(seg):
+                ang = 2 * np.pi * j / seg
+                V.append(loop[i] + (a * np.cos(ang) + b * np.sin(ang)) * radius)
+        for i in range(n_pts - 1):
+            for j in range(seg):
+                a0, a1 = i * seg + j, i * seg + (j + 1) % seg
+                F.append((a0, a1, a1 + seg))
+                F.append((a0, a1 + seg, a0 + seg))
+        out[nm] = (np.array(V), np.array(F))
     return out

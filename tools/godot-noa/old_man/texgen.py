@@ -176,7 +176,7 @@ def detail_tile(n=1024, tile_mm=8.0, seed=3):
         xx, yy = np.meshgrid(xs, ys, indexing="ij")
         g = a * np.exp(-((xx + 0.5 - x) ** 2 + (yy + 0.5 - y) ** 2) / (2 * (r * 0.55) ** 2))
         pit[np.ix_(ys % n, xs % n)] = np.minimum(pit[np.ix_(ys % n, xs % n)], -g.T if False else -g)
-    h = 0.035 * furrow + 0.055 * pit  # mm: furrows 35 micrometer, pores 55 micrometer deep
+    h = 0.05 * furrow + 0.085 * pit  # mm: furrows 35 micrometer, pores 55 micrometer deep
     h += 0.01 * (noise2d(n, 40, seed + 1) - 0.5)
     return h.astype(np.float32), px_mm
 
@@ -311,13 +311,13 @@ def main():
     lf2 = noise2d(n, 60 / mm_px, 22, 2)
     blotch = (lf1 - 0.5) * 2
     base = np.array([0.565, 0.314, 0.223], np.float32)[None, None, :] * np.ones((n, n, 1), np.float32)
-    mel = 1 + 0.10 * blotch + 0.05 * (lf2 - 0.5) * 2
+    mel = 1 + 0.12 * blotch + 0.07 * (lf2 - 0.5) * 2
     alb = base * mel[..., None]
     # haemoglobin: cheeks, nose, ears, bald scalp; weaker forehead
     cheek = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
     nose = smooth(0.026, 0.012, np.hypot(x, (y - (ey - 0.025)) * 0.5)) * smooth(ez + 0.005, ez + 0.03, z)
     ear = smooth(0.072, 0.082, np.abs(x)) * smooth(ez - 0.09, ez - 0.07, z) * smooth(ez - 0.02, ez - 0.04, z) * smooth(ey - 0.05, ey - 0.03, y)
-    red = 0.3 * cheek + 0.45 * nose + 0.7 * ear + 0.25 * scalp_f + 0.1 + 0.25 * blotch.clip(0, 1) * (0.4 + cheek + nose)
+    red = 0.3 * cheek + 0.45 * nose + 0.7 * ear + 0.25 * scalp_f + 0.1 + 0.45 * blotch.clip(0, 1) * (0.4 + cheek + nose)
     alb[..., 0] *= 1 + 0.06 * red
     alb[..., 1] *= 1 - 0.19 * red
     alb[..., 2] *= 1 - 0.14 * red
@@ -354,6 +354,17 @@ def main():
     alb[..., 0] *= 1 + 0.05 * cap
     alb[..., 1] *= 1 - 0.30 * cap
     alb[..., 2] *= 1 - 0.18 * cap
+    # mid-scale mottling (1-3 cm): sun damage, uneven redness; sallow yellow-grey overall
+    lf3 = noise2d(n, 9 / mm_px, 24, 3)
+    alb[..., 0] *= 1 + 0.07 * (lf3 - 0.5) * 2
+    alb[..., 1] *= 1 + 0.05 * (noise2d(n, 11 / mm_px, 25, 2) - 0.5) * 2
+    alb *= np.array([1.0, 1.035, 0.99], np.float32)
+    # bluish-green veins at the temples and under the eyes
+    temple = smooth(0.045, 0.058, np.abs(x)) * smooth(ey - 0.02, ey + 0.0, y) * smooth(ey + 0.06, ey + 0.04, y) * smooth(ez + 0.01, ez - 0.02, z)
+    temple = np.maximum(temple, 0.5 * smooth(0.022, 0.012, np.hypot(np.abs(x) - 0.03, y - (ey - 0.022))) * facefront)
+    vein_r = 1 - np.abs(2 * noise2d(n, 14 / mm_px, 81, 2) - 1)
+    veins = smooth(0.92, 0.985, vein_r) * temple
+    alb = alb * (1 - 0.35 * veins[..., None]) + np.array([0.20, 0.27, 0.33], np.float32) * 0.35 * veins[..., None]
     # white / grey stubble: bluish-grey underlay + light specks (the strands themselves are hair cards in the engine)
     beard = smooth(ey - 0.045, ey - 0.06, y) * smooth(0.082, 0.07, np.abs(x)) * facefront * (1 - lips_f) * (1 - lids_f) * smooth(my + 0.032, my + 0.018, y) \
         + facefront * smooth(my + 0.012, my + 0.002, y) * smooth(0.032, 0.024, np.abs(x)) * smooth(my + 0.016, my + 0.010, y) * (1 - lips_f)
@@ -392,7 +403,7 @@ def main():
     Image.fromarray((np.clip(rough, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_roughness.png"))
     Image.fromarray((np.clip(ao, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_ao.png"))
     # pore strength mask (0 on lips and scalp, strongest on nose/cheeks), wrinkle-height preview
-    pore = (0.55 + 0.45 * np.clip(nose + cheek * 0.7 + oily * 0.5, 0, 1)) * (1 - lips_f * 0.9) * (1 - 0.7 * scalp_f) * (1 - 0.5 * lids_f)
+    pore = (0.75 + 0.25 * np.clip(nose + cheek * 0.7 + oily * 0.5, 0, 1)) * (1 - lips_f * 0.9) * (1 - 0.7 * scalp_f) * (1 - 0.5 * lids_f)
     Image.fromarray((np.clip(pore, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_pore_mask.png"))
     hh, pmm = detail_tile(1024, 8.0)
     dn = height_to_normal(hh, pmm, 1.0)

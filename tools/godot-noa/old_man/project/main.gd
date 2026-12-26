@@ -89,6 +89,11 @@ func _load_character(path: String) -> void:
 	(_find("Teeth_Lower") as MeshInstance3D).set_surface_override_material(0, mats.teeth())
 	(_find("Tongue") as MeshInstance3D).set_surface_override_material(0, mats.mucosa())
 	(_find("MouthInterior") as MeshInstance3D).set_surface_override_material(0, mats.mucosa())
+	for n in ["TearLine_L", "TearLine_R"]:
+		var tl := _find(n) as MeshInstance3D
+		if tl:
+			tl.set_surface_override_material(0, mats.wet_rim())
+			tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var hair_off := args.has("no-hair")
 	for n in ["Brows", "Lashes", "HairFringe"]:
 		var mi := _find(n) as MeshInstance3D

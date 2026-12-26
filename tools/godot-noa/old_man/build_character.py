@@ -241,6 +241,16 @@ def main():
         ob = bpy.data.objects.new(nm, me)
         bpy.context.scene.collection.objects.link(ob)
         hair_objs.append(ob)
+    for nm, (tv, tf) in hair_mod.tear_lines(jp, lashes).items():
+        bv = np.stack([tv[:, 0], -tv[:, 2], tv[:, 1]], 1)
+        me = bpy.data.meshes.new(nm)
+        me.from_pydata(bv.tolist(), [], tf.tolist())
+        me.update()
+        for p_ in me.polygons:
+            p_.use_smooth = True
+        ob = bpy.data.objects.new(nm, me)
+        bpy.context.scene.collection.objects.link(ob)
+        hair_objs.append(ob)
     for o in (head, el, er, teeth_u, teeth_l, tongue, cavity):
         o.select_set(False)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, "oldman_geometry.blend"))

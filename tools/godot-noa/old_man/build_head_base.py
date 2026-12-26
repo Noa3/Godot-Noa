@@ -41,6 +41,8 @@ def main(data_dir, out_dir):
     for name, w in R.MACRO + R.FACE:
         verts += w * m.load_target(m.find_target(data_dir, name), n)
 
+    for u, w in R.BAKED_UNITS:
+        verts += w * m.load_target(m.find_target(data_dir, "expression/units/caucasian/" + u), n)
     joints = {k: verts[sorted(groups[k])].mean(0) * 0.1 for k in
               ("joint-l-eye", "joint-r-eye", "joint-jaw", "joint-mouth", "helper-upper-teeth",
                "helper-lower-teeth", "helper-tongue")}

@@ -129,3 +129,11 @@ func mucosa() -> BaseMaterial3D:
 	m.subsurf_scatter_enabled = true
 	m.subsurf_scatter_strength = 0.5
 	return m
+
+func wet_rim() -> BaseMaterial3D:
+	# Tear meniscus / wet lid margin: pale pink, very smooth, clear coat.
+	var m := plain(Color(0.62, 0.36, 0.30), 0.06, 0.7)
+	m.clearcoat_enabled = true
+	m.clearcoat = 1.0
+	m.clearcoat_roughness = 0.03
+	return m

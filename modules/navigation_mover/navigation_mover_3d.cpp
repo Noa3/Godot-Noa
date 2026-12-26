@@ -33,6 +33,7 @@
 #include "navigation_mover_3d.h"
 
 #include "navigation_agent_types.h"
+#include "navigation_areas.h"
 #include "navigation_mover_math.h"
 
 #include "core/config/engine.h"
@@ -273,6 +274,23 @@ void NavigationMover3D::_apply_agent_type() {
 	set_navigation_map(NavigationAgentTypes::get_map(body->get_world_3d().ptr(), agent_type));
 }
 
+void NavigationMover3D::set_area_cost(int p_area, real_t p_cost) {
+	ERR_FAIL_COND_MSG(p_area < 1 || p_area > NavigationAreas::AREA_COUNT, "Area number must be between 1 and 32 inclusive.");
+	ERR_FAIL_COND_MSG(p_cost < 0.0, "The area cost must not be negative. Use reset_area_cost() to use the cost of the area again.");
+	set_layer_travel_cost(p_area, p_cost);
+}
+
+real_t NavigationMover3D::get_area_cost(int p_area) const {
+	ERR_FAIL_COND_V_MSG(p_area < 1 || p_area > NavigationAreas::AREA_COUNT, 1.0, "Area number must be between 1 and 32 inclusive.");
+	const real_t override_cost = get_layer_travel_cost(p_area);
+	return override_cost >= 0.0 ? override_cost : NavigationAreas::get_area_cost(p_area);
+}
+
+void NavigationMover3D::reset_area_cost(int p_area) {
+	ERR_FAIL_COND_MSG(p_area < 1 || p_area > NavigationAreas::AREA_COUNT, "Area number must be between 1 and 32 inclusive.");
+	set_layer_travel_cost(p_area, -1.0);
+}
+
 void NavigationMover3D::set_agent_type(const String &p_type) {
 	if (agent_type == p_type) {
 		return;
@@ -404,6 +422,10 @@ void NavigationMover3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stopped", "stopped"), &NavigationMover3D::set_stopped);
 	ClassDB::bind_method(D_METHOD("is_stopped"), &NavigationMover3D::is_stopped);
 
+	ClassDB::bind_method(D_METHOD("set_area_cost", "area", "cost"), &NavigationMover3D::set_area_cost);
+	ClassDB::bind_method(D_METHOD("get_area_cost", "area"), &NavigationMover3D::get_area_cost);
+	ClassDB::bind_method(D_METHOD("reset_area_cost", "area"), &NavigationMover3D::reset_area_cost);
+
 	ClassDB::bind_method(D_METHOD("set_agent_type", "agent_type"), &NavigationMover3D::set_agent_type);
 	ClassDB::bind_method(D_METHOD("get_agent_type"), &NavigationMover3D::get_agent_type);
 
@@ -432,6 +454,8 @@ NavigationMover3D::NavigationMover3D() {
 	// Sensible defaults for a walking character (the base class defaults of 1 m are coarse).
 	set_path_desired_distance(0.3);
 	set_max_speed(MAX(speed, (real_t)0.01));
+	// Like an area mask of "everything": the mover walks on every area unless told otherwise.
+	set_navigation_layers(0xFFFFFFFF);
 	set_target_desired_distance(effective_stopping_distance(stopping_distance));
 	connect("velocity_computed", callable_mp(this, &NavigationMover3D::_on_velocity_computed));
 }

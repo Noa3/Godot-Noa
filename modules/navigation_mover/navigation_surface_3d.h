@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "scene/3d/navigation/navigation_obstacle_3d.h"
 #include "scene/3d/navigation/navigation_region_3d.h"
 
 // A NavigationRegion3D that belongs to an agent type (see NavigationAgentTypes): it bakes with the size of
@@ -38,8 +39,23 @@ class NavigationSurface3D : public NavigationRegion3D {
 	GDCLASS(NavigationSurface3D, NavigationRegion3D);
 
 	String agent_type;
+	int area = 0;
+
+	// Runtime carving: bake again when an obstacle that cuts the mesh changes.
+	bool rebake_on_obstacle_change = false;
+	real_t rebake_delay = 0.5;
+	uint32_t obstacle_hash = 0;
+	bool obstacles_dirty = true;
+	real_t time_since_bake = 0.0;
+	Vector<ObjectID> obstacles;
+	bool rebake_requested = false;
 
 	void _apply_map();
+	void _update_carving();
+	void _carving_step(double p_delta);
+	void _collect_obstacles(Node *p_node, Vector<ObjectID> &r_obstacles) const;
+	uint32_t _hash_obstacles();
+	void _mark_obstacles_dirty(Node *p_node);
 
 protected:
 	static void _bind_methods();
@@ -53,6 +69,19 @@ public:
 
 	void set_agent_type(const String &p_type);
 	String get_agent_type() const;
+
+	// Puts the region on the navigation layer of the area and gives it the cost of the area.
+	// Area 0 leaves layers and cost alone.
+	void set_area(int p_area);
+	int get_area() const;
+	void apply_area();
+
+	void set_rebake_on_obstacle_change(bool p_enabled);
+	bool get_rebake_on_obstacle_change() const;
+	void set_rebake_delay(real_t p_seconds);
+	real_t get_rebake_delay() const;
+	// Bakes again soon, at the earliest after the rebake delay. Works also if the automatic rebake is off.
+	void request_rebake();
 
 	NavigationSurface3D() {}
 };

@@ -28,7 +28,8 @@ for Inochi2D's `.inp` can be added later from its BSD-2 reference code.
   lattice offsets; vertices go up through warps and parts; only what changed is recomputed. Vertex work uses `PackedMath`.
 - Drawing: unmasked meshes that follow each other in the draw order and share a picture and blend mode are merged into one
   triangle array (one draw call). A masked mesh sits in a canvas item inside a clip group (`CANVAS_GROUP_MODE_CLIP_ONLY`)
-  that draws the mask meshes. Inverted masks are not supported yet.
+  that draws the mask meshes. A mesh hidden where other meshes cover it (`occluded_by`, an inverted mask) sits in a
+  `CANVAS_GROUP_MODE_TRANSPARENT` group; see "Occlusion" below.
 
 ## PSD import (stage 2a)
 
@@ -72,9 +73,9 @@ nothing in the file is executed or loaded as a resource, external picture links 
 Conversion: y is flipped and angles change sign. Every part becomes a mesh with its position, size and turn baked in; a part
 with transform key shapes gets a wrapper that turns about the part's centre (exact, also for rotated parts with scale key
 shapes). Matrix deformers become parts, warp deformers warps, vertex shapes (1D, 2D) become `offsets` key shapes, clip masks
-become masks, parameters, expressions, motions and loops carry over, spring physics become springs, the standard parameter map
+become masks, occlusion becomes `occluded_by` plus a key shape on `occlusion`, parameters, expressions, motions and loops carry over, spring physics become springs, the standard parameter map
 is filled from the Live2D-style ids. What does not carry over is listed in the report, never dropped silently: **not carried
-over**: occlusion (hidden where other parts cover), chain physics, parts with unreadable pictures or broken meshes;
+over**: chain physics, parts with unreadable pictures or broken meshes;
 **approximated**: a matrix deformer under a warp (rigid in Iki, bent with the warp here), several scale key shapes on one
 channel (summed in Iki, multiplied here), spring physics (converted to frequency and damping, inputs normalised differently),
 inputs in "lag" mode.
@@ -128,7 +129,7 @@ a layer with baked local vertices; a lattice becomes a warp deformer (also one w
 as columns and rows line up); one-slider key shapes become `warps`, two-slider shapes `warp2d`; scale key shapes are converted
 from multiplied to added; springs become Iki physics (frequency and damping to stiffness and damping); expressions, motions and
 loops carry over (keys clamped into the clip, a motion called "Idle" renamed). Listed in the report, never dropped silently:
-**not carried over**: hit areas, draw order key shapes, blend modes other than normal, opacity or other key shapes on two sliders
+**not carried over**: hit areas, draw order key shapes, occlusion when a layer is both masked and occluded or an occluder is itself masked or occluded (Iki forbids both), occlusion on a slider that is a spring's output, blend modes other than normal, opacity or other key shapes on two sliders
 for a group, masks that are themselves masked, a second two-slider shape on one lattice, layers with more than 65536 vertices,
 loop curves for sliders Iki keeps procedural (blink, breath, ambient sway); **approximated**: curves (saved as a lattice that follows
 the curve, so the shape is close but not exactly the same), a lattice inside another lattice (rides the outer one rigidly), hidden
@@ -257,6 +258,28 @@ in brackets): 13 meshes 0.26 (1.7), 163 meshes 1.6 (8.4 + frame), 313 meshes 3.0
 scratch in four poses (difference < 0.0001), checks that the backend object is the same (no rebuild) for value changes and different after a
 new key, undo and redo, and the refusal rules.
 
+## Occlusion (0.12.4)
+
+A mesh can be hidden where other meshes cover it: `occluded_by` lists mesh ids and `occlusion` (0 to 1, default 1) says how much; a key
+shape on the property `occlusion` changes the amount with a slider (the values multiply, like opacity). This is what Iki calls occlusion
+(a pout hidden when the mouth opens, an arm behind the body). It is an inverted mask: the mesh is drawn into a canvas group in
+`CANVAS_GROUP_MODE_TRANSPARENT`, then each occluder is drawn over it with a small shader (`blend_mul`) that multiplies the group's alpha
+by `1 - coverage * amount`, where coverage is 1 where the occluder's picture times its opacity is at least 0.5 (smooth over a narrow
+band). Several occluders multiply, which is the union of their shapes. An occluder is drawn into the buffer only; its own picture is drawn
+where it normally is (set `mask_only` to hide that). A mesh uses `masks` or `occluded_by`, not both (`PuppeteerFigureData.validate`).
+Cost: one extra group per occluded mesh plus one triangle array per occluder, like a masked mesh. In a headless run (dummy renderer) the
+shader is not set. The Studio has no button for it yet; the importer sets it from `.iki` and the exporter writes it back.
+`tests/run_occlusion.gd` (25 checks with a window: it reads the picture back and checks pixels for the amounts 0, 0.5 and 1, two occluders,
+a see-through occluder, something drawn behind, and a key shape on a slider; 16 headless: format and evaluation) and the occlusion part of
+`tests/run_iki_export.gd` (round trip, rules).
+
+Not carried over from `.iki` after this step: chain physics (`physicsChains`; none of the twelve example models uses them, and a chain needs
+a physics type of its own), which stay in the report.
+
+## Motions preview
+
+Playing a motion in the Motions tab stops when another tab is opened or another figure is loaded (it used to go on in the hidden tab).
+
 ## Live2D Cubism backend (stage 3)
 
 Live2D models are **played, not converted**: the binary `.moc3` is not publicly specified and Live2D's licence forbids reverse
@@ -307,4 +330,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, `.inp` import, an MCP route for the AI helper, moving a pin by dragging.
+Chain physics from `.iki`, a Studio control for `occluded_by`, `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

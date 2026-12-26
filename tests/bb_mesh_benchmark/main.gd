@@ -24,6 +24,8 @@ var frame := 0
 var cpu_ms: Array[float] = []
 var gpu_ms: Array[float] = []
 var prims: Array[float] = []
+var view_tris: Array[float] = []
+var sched_ms: Array[float] = []
 var last_ticks := 0
 var vp_rid: RID
 
@@ -61,6 +63,7 @@ func _make_meshes() -> Array[Mesh]:
 	return list
 
 func _ready() -> void:
+	Engine.max_fps = 0 # Uncapped, so the frame time shows the real CPU cost.
 	mode = _arg("mode", mode)
 	budget = int(_arg("budget", str(budget)))
 	view_budget = int(_arg("view-budget", str(view_budget)))
@@ -136,6 +139,9 @@ func _process(_dt: float) -> void:
 		cpu_ms.append((now - last_ticks) / 1000.0)
 		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(vp_rid))
 		prims.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+		if mode == "bbmesh":
+			view_tris.append(BBMeshInstance.get_view_triangle_count())
+			sched_ms.append(BBMeshInstance.get_scheduler_time_ms())
 		if shots_dir != "" and (frame - warmup) % shot_every == 0 and DisplayServer.get_name() != "headless":
 			DirAccess.make_dir_recursive_absolute(shots_dir)
 			get_viewport().get_texture().get_image().save_png("%s/f%05d.png" % [shots_dir, frame - warmup])
@@ -158,7 +164,7 @@ func _finish() -> void:
 	var result := {
 		"mode": mode, "budget": budget, "view_budget": view_budget, "threshold": threshold,
 		"instances": instance_count, "frames_measured": cpu_ms.size(),
-		"frame_ms": _stat(cpu_ms), "gpu_ms": _stat(gpu_ms), "primitives": _stat(prims),
+		"frame_ms": _stat(cpu_ms), "bbmesh_cpu_ms": _stat(sched_ms), "gpu_ms": _stat(gpu_ms), "primitives": _stat(prims), "bbmesh_selected_triangles": _stat(view_tris),
 		"gpu": RenderingServer.get_video_adapter_name(),
 	}
 	var text := JSON.stringify(result, "  ")

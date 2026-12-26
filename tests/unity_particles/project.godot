@@ -1,0 +1,8 @@
+config_version=5
+
+[application]
+config/name="unity_particles_tests"
+run/main_scene="res://shapes_test.tscn"
+
+[rendering]
+renderer/rendering_method="forward_plus"

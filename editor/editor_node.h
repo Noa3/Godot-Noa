@@ -72,6 +72,8 @@ class Window;
 class AudioStreamImportSettingsDialog;
 class AudioStreamPreviewGenerator;
 class BackgroundProgress;
+class EditorBackgroundTasks;
+class EditorBackgroundTasksButton;
 class DependencyErrorDialog;
 class DockSplitContainer;
 class DynamicFontImportSettingsDialog;
@@ -158,6 +160,7 @@ public:
 		UNITY_WINDOW_GAME,
 		UNITY_WINDOW_SCRIPT,
 		UNITY_WINDOW_ASSET_STORE,
+		UNITY_WINDOW_BACKGROUND_TASKS,
 	};
 
 	enum MenuOptions {
@@ -452,6 +455,8 @@ private:
 	AudioStreamPreviewGenerator *audio_preview_gen = nullptr;
 	ProgressDialog *progress_dialog = nullptr;
 	BackgroundProgress *progress_hb = nullptr;
+	EditorBackgroundTasks *background_tasks = nullptr;
+	EditorBackgroundTasksButton *background_tasks_button = nullptr;
 
 	DependencyErrorDialog *dependency_error = nullptr;
 	HashMap<String, HashSet<String>> dependency_errors;
@@ -846,6 +851,16 @@ public:
 
 	static bool is_cmdline_mode();
 
+	// While a background import runs, things that need the imported files (Play, export) wait for it:
+	// the action is carried out when the import is done. Returns true when it was queued (the caller returns),
+	// false when no import runs (the caller goes on). Only one action waits, a new one replaces it.
+	bool run_when_import_done(const String &p_what, const Callable &p_action);
+	bool cancel_queued_after_import();
+	bool has_queued_after_import() const { return queued_after_import.is_valid(); }
+
+	// True when an open scene is one of the paths or instances or inherits one of them.
+	bool is_any_path_used_in_edited_scenes(const Vector<String> &p_paths);
+
 	static HashMap<String, Variant> get_initial_settings();
 
 	static void cleanup();
@@ -1058,6 +1073,11 @@ public:
 	void reload_scene(const String &p_path);
 
 	void find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list);
+	static void _collect_used_scene_paths(Node *p_node, HashSet<String> &r_paths);
+	Callable queued_after_import;
+	HashSet<String> queued_save_paths; // Scenes whose save waits for the background import.
+	bool _queue_save_for_import(const String &p_file, int p_idx);
+	void _background_import_finished();
 	void preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes);
 	void reload_instances_with_path_in_edited_scenes();
 

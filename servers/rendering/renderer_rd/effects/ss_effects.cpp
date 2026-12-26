@@ -51,6 +51,19 @@ static _FORCE_INLINE_ void store_camera(const Projection &p_mtx, float *p_array)
 SSEffects::SSEffects() {
 	singleton = this;
 
+	// GTAO (Godot-Noa)
+	{
+		Vector<String> gtao_modes;
+		gtao_modes.push_back("\n#define MODE_MAIN\n");
+		gtao_modes.push_back("\n#define MODE_DENOISE_X\n");
+		gtao_modes.push_back("\n#define MODE_DENOISE_Y\n");
+		gtao.shader.initialize(gtao_modes);
+		gtao.shader_version = gtao.shader.version_create();
+		for (int i = 0; i < GTAO_MAX; i++) {
+			gtao.pipelines[i].create_compute_pipeline(gtao.shader.version_get_shader(gtao.shader_version, i));
+		}
+	}
+
 	// Initialize depth buffer for screen space effects
 	{
 		Vector<String> downsampler_modes;
@@ -372,6 +385,8 @@ SSEffects::SSEffects() {
 	sss_quality = RSE::SubSurfaceScatteringQuality(int(GLOBAL_GET("rendering/environment/subsurface_scattering/subsurface_scattering_quality")));
 	sss_scale = GLOBAL_GET("rendering/environment/subsurface_scattering/subsurface_scattering_scale");
 	sss_depth_scale = GLOBAL_GET("rendering/environment/subsurface_scattering/subsurface_scattering_depth_scale");
+	sss_round_kernel = GLOBAL_GET("rendering/environment/subsurface_scattering/round_kernel");
+	sss_depth_aware = GLOBAL_GET("rendering/environment/subsurface_scattering/depth_aware");
 
 	{
 		Vector<String> sss_modes;
@@ -504,6 +519,14 @@ SSEffects::~SSEffects() {
 
 		RD::get_singleton()->free_rid(ssil.importance_map_load_counter);
 		RD::get_singleton()->free_rid(ssil.projection_uniform_buffer);
+	}
+
+	{
+		// Cleanup GTAO
+		for (int i = 0; i < GTAO_MAX; i++) {
+			gtao.pipelines[i].free();
+		}
+		gtao.shader.version_free(gtao.shader_version);
 	}
 
 	{
@@ -1157,9 +1180,151 @@ void SSEffects::ssao_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers
 	p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_IMPORTANCE_MAP, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, half_size);
 	p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_IMPORTANCE_PONG, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, half_size);
 	p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_FINAL, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1);
+
+	if (p_settings.method == RSE::ENV_SSAO_METHOD_GTAO) {
+		p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_GTAO_RAW, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1);
+		p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_GTAO_TEMP, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1);
+	}
+}
+
+void SSEffects::generate_gtao(Ref<RenderSceneBuffersRD> p_render_buffers, uint32_t p_view, RID p_normal_buffer, const Projection &p_projection, const SSAOSettings &p_settings) {
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	RID ao_raw = p_render_buffers->get_texture_slice(RB_SCOPE_SSAO, RB_GTAO_RAW, p_view, 0);
+	RID ao_temp = p_render_buffers->get_texture_slice(RB_SCOPE_SSAO, RB_GTAO_TEMP, p_view, 0);
+	RID ao_final = p_render_buffers->get_texture_slice(RB_SCOPE_SSAO, RB_FINAL, p_view, 0);
+	RID depth_texture = p_render_buffers->get_depth_texture(p_view);
+	RID nearest_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+
+	// Quality: slices (directions) and steps along each direction.
+	int slices = 2;
+	int steps = 6;
+	int denoise_radius = 4;
+	float max_pixel_radius = 256.0;
+	switch (ssao_quality) {
+		case RSE::ENV_SSAO_QUALITY_VERY_LOW: {
+			slices = 2;
+			steps = 4;
+			max_pixel_radius = 128.0;
+		} break;
+		case RSE::ENV_SSAO_QUALITY_LOW: {
+			slices = 2;
+			steps = 6;
+			max_pixel_radius = 192.0;
+		} break;
+		case RSE::ENV_SSAO_QUALITY_MEDIUM: {
+			slices = 3;
+			steps = 8;
+		} break;
+		case RSE::ENV_SSAO_QUALITY_HIGH: {
+			slices = 4;
+			steps = 10;
+			max_pixel_radius = 320.0;
+		} break;
+		case RSE::ENV_SSAO_QUALITY_ULTRA: {
+			slices = 6;
+			steps = 12;
+			max_pixel_radius = 384.0;
+		} break;
+	}
+
+	// Same depth linearization as downsample_depth().
+	Projection correction;
+	correction.set_depth_correction(false);
+	Projection temp = correction * p_projection;
+	float depth_linearize_mul = -temp.columns[3][2];
+	float depth_linearize_add = temp.columns[2][2];
+	if (depth_linearize_mul * depth_linearize_add < 0) {
+		depth_linearize_add = -depth_linearize_add;
+	}
+
+	float tan_half_fov_x = 1.0 / p_projection.columns[0][0];
+	float tan_half_fov_y = 1.0 / p_projection.columns[1][1];
+
+	GTAOPushConstant pc;
+	memset(&pc, 0, sizeof(GTAOPushConstant));
+	pc.screen_size[0] = p_settings.full_screen_size.x;
+	pc.screen_size[1] = p_settings.full_screen_size.y;
+	pc.pixel_size[0] = 1.0 / p_settings.full_screen_size.x;
+	pc.pixel_size[1] = 1.0 / p_settings.full_screen_size.y;
+	pc.NDC_to_view_mul[0] = tan_half_fov_x * 2.0;
+	pc.NDC_to_view_mul[1] = tan_half_fov_y * -2.0;
+	pc.NDC_to_view_add[0] = tan_half_fov_x * -1.0;
+	pc.NDC_to_view_add[1] = tan_half_fov_y;
+	pc.is_orthogonal = p_projection.is_orthogonal();
+	pc.depth_linearize_mul = depth_linearize_mul;
+	pc.depth_linearize_add = depth_linearize_add;
+	if (pc.is_orthogonal) {
+		pc.z_near = p_projection.get_z_near();
+		pc.z_far = p_projection.get_z_far();
+	}
+	// The falloff at the edge of the radius makes thin occluders far away count less. The multiplier keeps the visible radius close to the one of the setting.
+	pc.radius = p_settings.radius * 1.457;
+	pc.falloff_range = 0.615;
+	pc.max_pixel_radius = max_pixel_radius;
+	pc.intensity = p_settings.intensity;
+	pc.power = p_settings.power;
+	pc.sharpness = p_settings.sharpness;
+	pc.fade_out_mul = -1.0 / (ssao_fadeout_to - ssao_fadeout_from);
+	pc.fade_out_add = ssao_fadeout_from / (ssao_fadeout_to - ssao_fadeout_from) + 1.0;
+	pc.slices = slices;
+	pc.steps = steps;
+	pc.denoise_radius = denoise_radius;
+
+	RD::get_singleton()->draw_command_begin_label("Process Ground Truth Ambient Occlusion");
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+
+	RID shader = gtao.shader.version_get_shader(gtao.shader_version, GTAO_MAIN);
+	RD::Uniform u_depth(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ nearest_sampler, depth_texture }));
+	RD::Uniform u_normal(RD::UNIFORM_TYPE_IMAGE, 1, Vector<RID>({ p_normal_buffer }));
+	RID inputs_set = uniform_set_cache->get_cache(shader, 0, u_depth, u_normal);
+
+	// Main pass into the raw buffer.
+	{
+		RD::get_singleton()->draw_command_begin_label("Gather");
+		RD::Uniform u_dest(RD::UNIFORM_TYPE_IMAGE, 0, Vector<RID>({ ao_raw }));
+		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, gtao.pipelines[GTAO_MAIN].get_rid());
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, inputs_set, 0);
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 1, u_dest), 1);
+		RD::get_singleton()->compute_list_set_push_constant(compute_list, &pc, sizeof(GTAOPushConstant));
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, pc.screen_size[0], pc.screen_size[1], 1);
+		RD::get_singleton()->draw_command_end_label();
+		RD::get_singleton()->compute_list_add_barrier(compute_list);
+	}
+
+	// Denoise along x into the temporary buffer, then along y into the final buffer.
+	{
+		RD::get_singleton()->draw_command_begin_label("Denoise");
+		for (int pass = 0; pass < 2; pass++) {
+			GTAOMode mode = pass == 0 ? GTAO_DENOISE_X : GTAO_DENOISE_Y;
+			RID denoise_shader = gtao.shader.version_get_shader(gtao.shader_version, mode);
+			RD::Uniform u_source(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ nearest_sampler, pass == 0 ? ao_raw : ao_temp }));
+			RD::Uniform u_dest(RD::UNIFORM_TYPE_IMAGE, 1, Vector<RID>({ pass == 0 ? ao_temp : ao_final }));
+			RD::Uniform u_depth_d(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ nearest_sampler, depth_texture }));
+			RD::Uniform u_normal_d(RD::UNIFORM_TYPE_IMAGE, 1, Vector<RID>({ p_normal_buffer }));
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, gtao.pipelines[mode].get_rid());
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(denoise_shader, 0, u_depth_d, u_normal_d), 0);
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(denoise_shader, 1, u_source, u_dest), 1);
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &pc, sizeof(GTAOPushConstant));
+			RD::get_singleton()->compute_list_dispatch_threads(compute_list, pc.screen_size[0], pc.screen_size[1], 1);
+			RD::get_singleton()->compute_list_add_barrier(compute_list);
+		}
+		RD::get_singleton()->draw_command_end_label();
+	}
+
+	RD::get_singleton()->compute_list_end();
+	RD::get_singleton()->draw_command_end_label();
 }
 
 void SSEffects::generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, SSAORenderBuffers &p_ssao_buffers, uint32_t p_view, RID p_normal_buffer, const Projection &p_projection, const SSAOSettings &p_settings) {
+	if (p_settings.method == RSE::ENV_SSAO_METHOD_GTAO) {
+		generate_gtao(p_render_buffers, p_view, p_normal_buffer, p_projection, p_settings);
+		return;
+	}
+
 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
 	ERR_FAIL_NULL(uniform_set_cache);
 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
@@ -1925,6 +2090,9 @@ void SSEffects::sub_surface_scattering(Ref<RenderSceneBuffersRD> p_render_buffer
 		sss.push_constant.vertical = false;
 		sss.push_constant.scale = sss_scale;
 		sss.push_constant.depth_scale = sss_depth_scale;
+		sss.push_constant.flags = (sss_round_kernel ? 1 : 0) | (sss_depth_aware ? 2 : 0);
+		sss.push_constant.aspect = float(p_screen_size.x) / float(p_screen_size.y);
+		sss.push_constant.pad = 0.0;
 
 		RID shader = sss.shader.version_get_shader(sss.shader_version, sss_quality - 1);
 		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, sss.pipelines[sss_quality - 1].get_rid());

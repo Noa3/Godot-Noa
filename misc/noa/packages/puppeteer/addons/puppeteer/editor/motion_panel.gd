@@ -78,15 +78,20 @@ func _init() -> void:
 	crow.add_child(_button("Remove key", "Remove the selected key of the selected curve", _on_remove_key))
 	crow.add_child(_button("Remove curve", "Remove the selected curve", _on_remove_curve))
 	add_child(crow)
-	_player = AnimationPlayer.new()
-	_player.name = "MotionPreview"
-	_player.animation_finished.connect(func(_n: StringName) -> void: _set_playing(false))
+
+
+## The preview player is made when it is needed: the editor takes a panel out of the tree and puts it back (at start-up, when
+## the main screen changes), so nothing may be kept alive or freed in _enter_tree/_exit_tree.
+func _ensure_player() -> AnimationPlayer:
+	if _player == null or not is_instance_valid(_player):
+		_player = AnimationPlayer.new()
+		_player.name = "MotionPreview"
+		_player.animation_finished.connect(func(_n: StringName) -> void: _set_playing(false))
+	return _player
 
 
 func _exit_tree() -> void:
-	if _player != null and _player.get_parent() == null:
-		_player.free()
-		_player = null
+	_stop_preview()
 
 
 func refresh() -> void:
@@ -234,6 +239,7 @@ func _on_play() -> void:
 	var id := _selected_meta(_list_motions)
 	if document == null or view == null or id.is_empty():
 		return
+	_ensure_player()
 	if _player.get_parent() != view:
 		if _player.get_parent() != null:
 			_player.get_parent().remove_child(_player)
@@ -260,7 +266,7 @@ func _set_playing(on: bool) -> void:
 
 
 func _stop_preview() -> void:
-	if _playing and _player != null:
+	if _playing and _player != null and is_instance_valid(_player):
 		_player.stop()
 	_set_playing(false)
 

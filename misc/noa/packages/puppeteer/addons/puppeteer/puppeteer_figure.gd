@@ -50,6 +50,13 @@ signal motion_finished(motion: String)
 @export var lip_sync_bus := ""
 @export_range(0.0, 4.0, 0.01, "or_greater") var lip_sync_gain := 1.0
 
+## False pauses the spring physics (the springs rest). Not saved; the Studio uses it while key shapes are edited.
+var physics_enabled := true:
+	set(value):
+		physics_enabled = value
+		if _backend != null:
+			_backend.set_physics_enabled(value)
+
 var _backend: PuppeteerBackend
 var _error := ""
 var _blink_timer := 2.0
@@ -92,6 +99,7 @@ func _rebuild() -> void:
 		push_warning("PuppeteerFigure: " + _error)
 		_backend = null
 		return
+	_backend.set_physics_enabled(physics_enabled)
 	for k: String in _pending:
 		_apply_property(k, _pending[k])
 	_pending.clear()

@@ -230,6 +230,19 @@ undo, and the tab. Picture: `tests/shot_panels.gd -- x.png helper`. Stage 2 (bel
 (needs xvfb and GL Compatibility) checks that the note picture is really drawn with its ring and saves it and a picture of the preview.
 MCP stays out for now. Not verified with a real agent.
 
+## Fixes after the first PC test (0.12.1)
+
+- The Motions tab's **Play** did nothing in the real editor: the editor takes panels out of the tree and puts them back at start-up, and the
+  panel freed its preview player when it left the tree. The player is now made when it is needed, and leaving the tree stops a running
+  preview. The other panels hold nothing that is freed on leaving the tree (the Studio's and the helper's timers keep running; tested).
+- **Spring physics rest while the Key shapes tab is open** (`PuppeteerFigure.physics_enabled`, `PuppeteerBackend.set_physics_enabled`), so a
+  point on a leaf does not keep swinging away from the mouse. They run again on every other tab.
+- `tests/run_panels.gd` (52 checks) takes the Studio and the motion panel out of the tree and back, with and without a running preview.
+- `tests/measure_large.gd` measures a drag event on a synthetic figure (the demo figure plus copies of its head mesh). Cloud numbers
+  (4 cores, headless, CPU ms per event): 13 meshes 1.65 ms, 163 meshes 8.4 ms, 313 meshes 15.3 ms. Most of it (80 %) is the rebuild of the
+  figure after each edit, not the edit itself (0.13 / 0.76 / 1.40 ms). Godot accumulates mouse motion to one event per frame, so 160 meshes
+  fit in a 60 fps frame; a drag that updates the existing figure in place instead of rebuilding it would be the next step if needed.
+
 ## Live2D Cubism backend (stage 3)
 
 Live2D models are **played, not converted**: the binary `.moc3` is not publicly specified and Live2D's licence forbids reverse

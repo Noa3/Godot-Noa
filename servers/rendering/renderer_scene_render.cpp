@@ -500,6 +500,14 @@ float RendererSceneRender::environment_get_ssao_horizon(RID p_env) const {
 	return environment_storage.environment_get_ssao_horizon(p_env);
 }
 
+void RendererSceneRender::environment_set_ssao_method(RID p_env, RSE::EnvironmentSSAOMethod p_method) {
+	environment_storage.environment_set_ssao_method(p_env, p_method);
+}
+
+RSE::EnvironmentSSAOMethod RendererSceneRender::environment_get_ssao_method(RID p_env) const {
+	return environment_storage.environment_get_ssao_method(p_env);
+}
+
 float RendererSceneRender::environment_get_ssao_sharpness(RID p_env) const {
 	return environment_storage.environment_get_ssao_sharpness(p_env);
 }

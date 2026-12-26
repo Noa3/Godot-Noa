@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NavigationAgentTypes" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Named agent sizes with a navigation map each.
+	</brief_description>
+	<description>
+		Agent types are named sizes of navigation agents (radius, height, step height, maximum slope), as known from other engines: a small character and a big monster walk on different navigation meshes of the same level. They are defined in the project settings under [code]navigation/agent_types/type_1[/code] to [code]type_8[/code] ([code]name[/code], [code]radius[/code], [code]height[/code], [code]max_climb[/code], [code]max_slope[/code]). A slot without a name is not used. A ready-made type [code]"Humanoid"[/code] is in the first slot.
+		Every type that is in use gets a navigation map of its own per [World3D]. Set the type on a [NavigationSurface3D] (the mesh it bakes) and on a [NavigationMover3D] (the map it walks on). Nodes without a type use the default map and behave as before. All methods are static. Part of the optional [code]navigation_mover[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_map" qualifiers="static">
+			<return type="RID" />
+			<param index="0" name="world" type="World3D" />
+			<param index="1" name="type" type="String" />
+			<description>
+				Returns the navigation map for the agent type [param type] in [param world]. The map is created on first use. An empty or unknown [param type] returns the default navigation map of the world.
+			</description>
+		</method>
+		<method name="get_type_names" qualifiers="static">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the agent types that are defined in the project settings.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -3747,6 +3747,14 @@ uint64_t ResourceImporterScene::get_import_memory_estimate(const String &p_path)
 	return size * 30;
 }
 
+void ResourceImporterScene::discard_pending_scene_previews() {
+	MutexLock lock(pending_previews_mutex);
+	for (const PendingScenePreview &preview : pending_previews) {
+		memdelete(preview.scene);
+	}
+	pending_previews.clear();
+}
+
 void ResourceImporterScene::make_pending_scene_previews() {
 	ERR_FAIL_COND(!Thread::is_main_thread());
 	LocalVector<PendingScenePreview> previews;

@@ -851,6 +851,9 @@ public:
 
 	static bool is_cmdline_mode();
 
+	// True when an open scene is one of the paths or instances or inherits one of them.
+	bool is_any_path_used_in_edited_scenes(const Vector<String> &p_paths);
+
 	static HashMap<String, Variant> get_initial_settings();
 
 	static void cleanup();
@@ -1063,6 +1066,7 @@ public:
 	void reload_scene(const String &p_path);
 
 	void find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list);
+	static void _collect_used_scene_paths(Node *p_node, HashSet<String> &r_paths);
 	void preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes);
 	void reload_instances_with_path_in_edited_scenes();
 

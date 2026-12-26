@@ -34,3 +34,12 @@ Import results are untouched. The modal "(Re)Importing Assets" dialog stays: the
 
 ## Scene groups
 After an import or a file change the editor refreshes the group list of the changed scenes (`scene_groups_cache.cfg`, used by the group dialogs). That loads every scene file. It now runs as the task "Updating Scene Groups" (lane `scene_groups`): the scenes are read on all cores in a worker group, and the cache is written on the main thread when the task is done. The cache content is identical to the old code (same file, checked by checksum). Until the task is done the group dialogs may show the previous list; nothing else depends on it.
+
+## Importing in the background (editor setting `filesystem/import/background_import`, off for now)
+The import after a file change (window focus, `scan_sources`) can run without the modal "(Re)Importing Assets" dialog. The import is an `ImportJob` that is stepped once per frame (at most about 6 ms of main thread work per frame, one worker group poll, one file or one group file per step). Threaded importers still run in their worker groups; files that need the main thread (scenes with a post-import script, FBX, ...) import one per step and still block the window for that long. The progress shows in the Background Tasks list.
+
+The blocking `reimport_files()` uses the same steps with the modal dialog, so both ways run the same code. Called while a background import runs (for example from the Import dock), it first finishes the background import with the dialog.
+
+It is only used when the editor is not in its first scan, not in command line mode, and no open scene is, instances or inherits one of the files (those scenes are reloaded after the import with the changes made before it started, so they keep the blocking import).
+
+Still to do before this is on by default: Play and export wait for the import, saving a scene that misses imports waits and is carried out afterwards, crash recovery knows the state.

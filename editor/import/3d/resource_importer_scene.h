@@ -325,6 +325,7 @@ public:
 	virtual uint64_t get_import_memory_estimate(const String &p_path) const override;
 	// Scene previews need the renderer on the main thread. Worker imports queue them, the editor makes them here.
 	static void make_pending_scene_previews();
+	static void discard_pending_scene_previews();
 
 	void _pre_fix_global(Node *p_scene, const HashMap<StringName, Variant> &p_options) const;
 	Node *_pre_fix_node(Node *p_node, Node *p_root, HashMap<Ref<ImporterMesh>, Vector<Ref<Shape3D>>> &r_collision_map, Pair<PackedVector3Array, PackedInt32Array> *r_occluder_arrays, List<Pair<NodePath, Node *>> &r_node_renames, const HashMap<StringName, Variant> &p_options);

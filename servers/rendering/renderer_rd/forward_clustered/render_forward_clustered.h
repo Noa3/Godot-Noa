@@ -347,6 +347,10 @@ protected:
 		SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS = (1 << 5),
 	};
 
+	// Godot-Noa: shapes of moving objects for the SDF far shadows (SDFProxyRegistry), read by the scene shader.
+	RID sdf_proxy_buffer;
+	void _update_sdf_proxy_buffer(const RenderDataRD *p_render_data, bool p_enabled);
+
 	struct SceneState {
 		// This struct is loaded into Set 1 - Binding 1, populated at start of rendering a frame, must match with shader code
 		struct UBO {

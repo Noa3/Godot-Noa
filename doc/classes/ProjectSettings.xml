@@ -3257,6 +3257,9 @@
 		<member name="rendering/lights_and_shadows/sdf_far_shadows/softness" type="float" setter="" getter="" default="2.0">
 			The smallest apparent size of the light, in degrees, used for far shadows. Larger values give wider, softer shadow edges. The [member Light3D.light_angular_distance] of the light is used if it is larger.
 		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/use_proxies" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], far shadows also include the shapes of [SDFShadowProxy3D] nodes, so that moving objects cast far shadows. Does nothing without such nodes.
+		</member>
 		<member name="rendering/lights_and_shadows/tighter_shadow_caster_culling" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], items that cannot cast shadows into the view frustum will not be rendered into shadow maps.
 			This can increase performance.

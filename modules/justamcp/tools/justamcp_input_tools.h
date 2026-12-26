@@ -51,6 +51,7 @@ private:
 	Dictionary _editor_ui_text(const Dictionary &p_params);
 	Dictionary _editor_ui_windows(const Dictionary &p_params);
 	Dictionary _editor_ui_menu_item(const Dictionary &p_params);
+	Dictionary _editor_ui_menu_open(const Dictionary &p_params);
 	Dictionary _simulate_text(const Dictionary &p_params);
 
 	Dictionary _simulate_key(const Dictionary &p_params);

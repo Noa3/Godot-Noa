@@ -223,6 +223,9 @@ Dictionary JustAMCPInputTools::execute_tool(const String &p_tool_name, const Dic
 	if (p_tool_name == "editor_ui_windows") {
 		return _editor_ui_windows(p_args);
 	}
+	if (p_tool_name == "editor_ui_menu_open") {
+		return _editor_ui_menu_open(p_args);
+	}
 	if (p_tool_name == "editor_ui_menu_item") {
 		return _editor_ui_menu_item(p_args);
 	}
@@ -405,6 +408,9 @@ Dictionary JustAMCPInputTools::_editor_ui_click(const Dictionary &p_params) {
 	params["x"] = p_params.has("x") ? float(p_params["x"]) : 0.0f;
 	params["y"] = p_params.has("y") ? float(p_params["y"]) : 0.0f;
 	params["button"] = p_params.has("button") ? int(p_params["button"]) : 1;
+	if (p_params.has("close_popups")) {
+		params["close_popups"] = p_params["close_popups"];
+	}
 	if (p_params.has("window")) {
 		params["window"] = p_params["window"];
 	}
@@ -449,12 +455,25 @@ Dictionary JustAMCPInputTools::_editor_ui_windows(const Dictionary &p_params) {
 	return _editor_runtime_command("list_windows", params);
 }
 
-Dictionary JustAMCPInputTools::_editor_ui_menu_item(const Dictionary &p_params) {
+Dictionary JustAMCPInputTools::_editor_ui_menu_open(const Dictionary &p_params) {
 	if (!p_params.has("text")) {
 		return MCP_INVALID_PARAMS("Missing param: text");
 	}
 	Dictionary params;
 	params["text"] = p_params["text"];
+	return _editor_runtime_command("open_menu", params);
+}
+
+Dictionary JustAMCPInputTools::_editor_ui_menu_item(const Dictionary &p_params) {
+	if (!p_params.has("text") && !p_params.has("index")) {
+		return MCP_INVALID_PARAMS("Missing param: text or index");
+	}
+	Dictionary params;
+	for (const String key : { "text", "index", "open_only" }) {
+		if (p_params.has(key)) {
+			params[key] = p_params[key];
+		}
+	}
 	if (p_params.has("window")) {
 		params["window"] = p_params["window"];
 	}

@@ -35,6 +35,10 @@ Die Funktion bekommt die Wörter nach dem Namen als `PackedStringArray` und gibt
 
 `ServerRuntime.get_option("port", 7777)` liest in dieser Reihenfolge: Kommandozeile (`--port=7777`, `--port 7777`, `--max-players=8`, `--no-console`), Umgebung (`SERVER_PORT`, Vorsilbe mit `env_prefix` änderbar), Datei, Standardwert. Die Datei ist `server.cfg` neben der Programmdatei, `user://server.cfg` oder `res://server.cfg` (die erste, die es gibt) oder der Pfad aus `--config` / `SERVER_CONFIG`, Abschnitt `[server]`. Der Typ des Standardwerts bestimmt das Lesen (bool, int, float, Text); passt ein Text nicht, gibt es eine Warnung und der Standardwert gilt. Mit `declare_option(name, default, beschreibung)` erscheinen Optionen im Befehl `config` (Werte von Namen mit `password`, `secret` oder `token` werden dort verdeckt).
 
+## Logdatei
+
+`--server-log=<Pfad>` (oder `ServerRuntime.open_log(pfad, format, max_mb, dateien)`) schreibt alles, was die Engine ausgibt (`print()`, Warnungen, Fehler, Skriptfehler), mit Zeit (UTC) und Stufe in eine Datei: `[2026-12-26T07:30:00Z] [INFO] Text` oder mit `--server-log-format=json` je Zeile ein JSON-Objekt (`time`, `level`, `message`, bei Fehlern `fields.where`). Die Datei wird bei `--server-log-max-mb` (10) umbenannt in `<Pfad>.1` (ältere rücken nach, `--server-log-files`, 5), ein neuer Start hebt das Log des letzten Laufs als `.1` auf. `ServerRuntime.log("info", "Spieler beigetreten", {"id": 4})` schreibt eine Zeile mit Zeit und Stufe auf die Konsole und ins Log. Die Konsole der Engine selbst bleibt unverändert (Godots eigene Logdatei `debug/file_logging` läuft weiter, wenn sie an ist).
+
 ## Leerlauf
 
 Hat das Spiel einen Multiplayer-Server offen und niemand ist verbunden, wird die Bildrate auf `idle_max_fps` (10, Option `--idle-fps`, 0 = aus) begrenzt. Gemessen (4 Kerne, Dummy-Physik, leere Szene): 0,1 % statt 0,5 % eines Kerns. Der Gewinn ist klein, weil Godot ohne Fenster schon mit etwa 144 Bildern pro Sekunde schläft; er wächst mit der Arbeit, die ein Bild kostet.
@@ -43,7 +47,7 @@ Hat das Spiel einen Multiplayer-Server offen und niemand ist verbunden, wird die
 
 - Windows ist geschrieben, aber nicht gebaut oder getestet. Das Lesen einer Windows-Konsole lässt sich nicht aufwecken; beim Beenden bleibt der Lese-Thread dann liegen, bis der Prozess endet.
 - Entfernte Befehle (über das Netz) gibt es noch nicht.
-- Weitere Stufen: schlanke Server-Vorlage und Inhalte weglassen, Logdatei mit Rotation und JSON, Beispieldateien (Start-Skript, systemd, Dockerfile).
+- Schlanke Server-Vorlage, Inhalte weglassen und Beispieldateien (Start-Skript, systemd, Dockerfile) stehen in `SERVER_EXPORT.md`.
 
 ## Testen
 

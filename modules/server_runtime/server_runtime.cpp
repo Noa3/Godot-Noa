@@ -33,10 +33,14 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/io/logger.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/os/time.h"
 #include "core/string/print_string.h"
 #include "core/templates/safe_refcount.h"
 #include "scene/main/multiplayer_api.h"
@@ -459,6 +463,195 @@ String ServerRuntime::get_config_file_path() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Server log file
+
+namespace {
+struct LogSink {
+	Mutex mutex;
+	Ref<FileAccess> file;
+	String path;
+	bool json = false;
+	uint64_t max_bytes = 0;
+	int keep = 5;
+	uint64_t size = 0;
+	bool open = false;
+	bool logger_installed = false;
+};
+LogSink g_log;
+thread_local bool g_log_suppress = false; // Set while log() prints to the console, so the engine logger does not write the line twice.
+
+String _utc_now() {
+	return Time::get_singleton()->get_datetime_string_from_system(true) + "Z";
+}
+
+void _rotate_log_locked() {
+	g_log.file.unref();
+	if (g_log.keep <= 0) {
+		DirAccess::remove_absolute(g_log.path);
+	} else {
+		Ref<DirAccess> da = DirAccess::create_for_path(g_log.path.get_base_dir());
+		if (da.is_valid()) {
+			da->remove(g_log.path + "." + itos(g_log.keep));
+			for (int i = g_log.keep - 1; i >= 1; i--) {
+				if (FileAccess::exists(g_log.path + "." + itos(i))) {
+					da->rename(g_log.path + "." + itos(i), g_log.path + "." + itos(i + 1));
+				}
+			}
+			da->rename(g_log.path, g_log.path + ".1");
+		}
+	}
+	g_log.file = FileAccess::open(g_log.path, FileAccess::WRITE);
+	g_log.size = 0;
+}
+
+void _write_log(const String &p_level, const String &p_message, const Dictionary &p_fields) {
+	MutexLock lock(g_log.mutex);
+	if (!g_log.open || g_log.file.is_null()) {
+		return;
+	}
+	String line;
+	if (g_log.json) {
+		Dictionary d;
+		d["time"] = _utc_now();
+		d["level"] = p_level.to_lower();
+		d["message"] = p_message;
+		if (!p_fields.is_empty()) {
+			d["fields"] = p_fields;
+		}
+		line = JSON::stringify(d, "", false);
+	} else {
+		line = "[" + _utc_now() + "] [" + p_level.to_upper() + "] " + p_message;
+		for (const Variant &key : p_fields.keys()) {
+			line += " " + String(key) + "=" + String(p_fields[key]);
+		}
+	}
+	line += "\n";
+	const CharString utf8 = line.utf8();
+	if (g_log.max_bytes > 0 && g_log.size + utf8.length() > g_log.max_bytes && g_log.size > 0) {
+		_rotate_log_locked();
+		if (g_log.file.is_null()) {
+			return;
+		}
+	}
+	g_log.file->store_buffer((const uint8_t *)utf8.get_data(), utf8.length());
+	g_log.file->flush();
+	g_log.size += utf8.length();
+}
+
+// Takes everything the engine prints into the server log.
+class ServerRuntimeLogger : public Logger {
+public:
+	virtual void logv(const char *p_format, va_list p_list, bool p_err) override {
+		if (g_log_suppress || !g_log.open) {
+			return;
+		}
+		va_list copy;
+		va_copy(copy, p_list);
+		char stack[1024];
+		int n = vsnprintf(stack, sizeof(stack), p_format, copy);
+		va_end(copy);
+		String text;
+		if (n < 0) {
+			return;
+		} else if (n < (int)sizeof(stack)) {
+			text = String::utf8(stack, n);
+		} else {
+			Vector<char> big;
+			big.resize(n + 1);
+			va_copy(copy, p_list);
+			vsnprintf(big.ptrw(), n + 1, p_format, copy);
+			va_end(copy);
+			text = String::utf8(big.ptr(), n);
+		}
+		while (text.ends_with("\n") || text.ends_with("\r")) {
+			text = text.left(-1);
+		}
+		if (!text.is_empty()) {
+			_write_log(p_err ? "error" : "info", text, Dictionary());
+		}
+	}
+
+	virtual void log_error(const char *p_function, const char *p_file, int p_line, const char *p_code, const char *p_rationale, bool p_editor_notify, ErrorType p_type, const Vector<Ref<ScriptBacktrace>> &p_script_backtraces) override {
+		if (g_log_suppress || !g_log.open) {
+			return;
+		}
+		const char *what = (p_rationale && p_rationale[0]) ? p_rationale : p_code;
+		const String level = p_type == ERR_WARNING ? "warn" : "error";
+		Dictionary fields;
+		fields["where"] = String::utf8(p_file) + ":" + itos(p_line) + " (" + String::utf8(p_function) + ")";
+		_write_log(level, String::utf8(what), fields);
+	}
+};
+} // namespace
+
+bool ServerRuntime::open_log(const String &p_path, const String &p_format, int p_max_megabytes, int p_keep_files) {
+	ERR_FAIL_COND_V_MSG(p_path.is_empty(), false, "ServerRuntime: the log needs a file path.");
+	close_log();
+	{
+		MutexLock lock(g_log.mutex);
+		DirAccess::make_dir_recursive_absolute(p_path.get_base_dir());
+		g_log.path = p_path;
+		g_log.json = p_format.to_lower() == "json";
+		g_log.max_bytes = p_max_megabytes > 0 ? (uint64_t)p_max_megabytes * 1024 * 1024 : 0;
+		g_log.keep = MAX(0, p_keep_files);
+		// A new start keeps the old log as .1, like a rotation.
+		if (FileAccess::exists(p_path) && FileAccess::open(p_path, FileAccess::READ).is_valid()) {
+			Ref<FileAccess> old = FileAccess::open(p_path, FileAccess::READ);
+			const bool has_content = old->get_length() > 0;
+			old.unref();
+			if (has_content) {
+				_rotate_log_locked();
+			}
+		}
+		if (g_log.file.is_null()) {
+			g_log.file = FileAccess::open(p_path, FileAccess::WRITE);
+		}
+		if (g_log.file.is_null()) {
+			ERR_PRINT(vformat("ServerRuntime: cannot write the log file '%s'.", p_path));
+			return false;
+		}
+		g_log.size = 0;
+		g_log.open = true;
+		if (!g_log.logger_installed) {
+			OS::get_singleton()->add_logger(memnew(ServerRuntimeLogger));
+			g_log.logger_installed = true;
+		}
+	}
+	return true;
+}
+
+void ServerRuntime::close_log() {
+	MutexLock lock(g_log.mutex);
+	g_log.open = false;
+	g_log.file.unref();
+}
+
+bool ServerRuntime::is_log_open() const {
+	MutexLock lock(g_log.mutex);
+	return g_log.open;
+}
+
+void ServerRuntime::write_log_only(const String &p_level, const String &p_message, const Dictionary &p_fields) {
+	_write_log(p_level.to_lower(), p_message, p_fields);
+}
+
+void ServerRuntime::log(const String &p_level, const String &p_message, const Dictionary &p_fields) {
+	const String level = p_level.to_lower();
+	String line = "[" + _utc_now() + "] [" + level.to_upper() + "] " + p_message;
+	for (const Variant &key : p_fields.keys()) {
+		line += " " + String(key) + "=" + String(p_fields[key]);
+	}
+	_write_log(level, p_message, p_fields);
+	g_log_suppress = true;
+	if (level == "error") {
+		print_error(line);
+	} else {
+		print_line(line);
+	}
+	g_log_suppress = false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Commands
 
 void ServerRuntime::register_command(const String &p_name, const Callable &p_callable, const String &p_help, const String &p_usage) {
@@ -720,6 +913,18 @@ bool ServerRuntime::start() {
 	if (!options.has("shutdown_grace")) {
 		declare_option("shutdown_grace", shutdown_grace_seconds, "Seconds a game may take to save before the stop is forced.");
 	}
+	if (!options.has("server_log")) {
+		declare_option("server_log", String(), "Write a server log to this file (rotated by size).");
+		declare_option("server_log_format", "text", "Log format: text or json (one JSON object per line).");
+		declare_option("server_log_max_mb", 10, "Rotate the log at this size in MB (0 = never).");
+		declare_option("server_log_files", 5, "Old log files to keep.");
+	}
+	{
+		const String log_path = String(get_option("server_log")).strip_edges();
+		if (!log_path.is_empty() && !is_log_open()) {
+			open_log(log_path, get_option("server_log_format"), get_option("server_log_max_mb"), get_option("server_log_files"));
+		}
+	}
 	if (!options.has("console")) {
 		declare_option("console", console_enabled, "Read commands from the terminal.");
 	}
@@ -769,6 +974,7 @@ void ServerRuntime::stop() {
 		return;
 	}
 	running = false;
+	close_log();
 	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
 	if (tree && tree->is_connected(SNAME("process_frame"), callable_mp(this, &ServerRuntime::_poll))) {
 		tree->disconnect(SNAME("process_frame"), callable_mp(this, &ServerRuntime::_poll));
@@ -918,6 +1124,11 @@ void ServerRuntime::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("stop"), &ServerRuntime::stop);
 	ClassDB::bind_method(D_METHOD("is_running"), &ServerRuntime::is_running);
 	ClassDB::bind_method(D_METHOD("get_uptime"), &ServerRuntime::get_uptime);
+
+	ClassDB::bind_method(D_METHOD("log", "level", "message", "fields"), &ServerRuntime::log, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("open_log", "path", "format", "max_megabytes", "keep_files"), &ServerRuntime::open_log, DEFVAL("text"), DEFVAL(10), DEFVAL(5));
+	ClassDB::bind_method(D_METHOD("close_log"), &ServerRuntime::close_log);
+	ClassDB::bind_method(D_METHOD("is_log_open"), &ServerRuntime::is_log_open);
 
 	ClassDB::bind_method(D_METHOD("request_shutdown", "reason", "exit_code"), &ServerRuntime::request_shutdown, DEFVAL("requested"), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("is_shutdown_requested"), &ServerRuntime::is_shutdown_requested);

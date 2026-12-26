@@ -2478,6 +2478,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		GLOBAL_DEF_RST("rendering/rendering_device/fallback_to_vulkan", true);
 		GLOBAL_DEF_RST("rendering/rendering_device/fallback_to_d3d12", true);
 		GLOBAL_DEF_RST("rendering/rendering_device/fallback_to_opengl3", true);
+#ifndef RAYTRACING_DISABLED
+		GLOBAL_DEF_RST("rendering/raytracing/use_vulkan_when_enabled", true);
+#endif
 	}
 
 	{
@@ -2757,6 +2760,26 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		} else {
 			rendering_driver = GLOBAL_GET("rendering/rendering_device/driver");
 			rendering_driver_source = OS::RenderingSource::RENDERING_SOURCE_PROJECT_SETTING;
+
+#ifndef RAYTRACING_DISABLED
+			// Ray tracing and path tracing only exist in the Vulkan driver. New projects on Windows start with
+			// Direct3D 12, which would silently turn ray tracing off, so use Vulkan when the project asks for it.
+			// A driver given on the command line is never changed. If Vulkan can't start, the usual fallback
+			// to Direct3D 12 still applies (ray tracing is then off). A developer who wants to keep Direct3D 12
+			// turns off "rendering/raytracing/use_vulkan_when_enabled".
+			if (rendering_driver.to_lower() == "d3d12" && globals->has_setting("rendering/raytracing/enabled") && bool(globals->get_setting("rendering/raytracing/enabled"))) {
+#ifdef VULKAN_ENABLED
+				if (GLOBAL_GET("rendering/raytracing/use_vulkan_when_enabled")) {
+					print_line("Ray tracing is enabled in the project settings, but only the Vulkan driver supports it. Using Vulkan instead of Direct3D 12. To keep Direct3D 12 (ray tracing will be off), turn off Rendering > Raytracing > Use Vulkan When Enabled.");
+					rendering_driver = "vulkan";
+				} else {
+					WARN_PRINT("Ray tracing is enabled in the project settings, but the project uses Direct3D 12, which does not support it. Ray tracing will be off.");
+				}
+#else
+				WARN_PRINT("Ray tracing is enabled in the project settings, but only the Vulkan driver supports it, and this build has no Vulkan driver. Ray tracing will be off.");
+#endif
+			}
+#endif // RAYTRACING_DISABLED
 		}
 	}
 

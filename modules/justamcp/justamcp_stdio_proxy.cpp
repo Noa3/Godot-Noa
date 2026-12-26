@@ -11,7 +11,8 @@
 #ifdef TOOLS_ENABLED
 
 #include "justamcp_cli_args.h"
-#include "justamcp_mcp_client_http.h"
+#include "core/io/ip_address.h"
+#include "core/io/stream_peer_tcp.h"
 
 #include "core/io/json.h"
 #include "core/math/math_funcs.h"
@@ -29,6 +30,104 @@ static void _stdio_write_line(const String &p_line) {
 	fputs(p_line.utf8().get_data(), stdout);
 	fputc('\n', stdout);
 	fflush(stdout);
+}
+
+
+// Minimal HTTP/1.1 POST over a plain socket ("Connection: close", read to the end). The engine's HTTPClient
+// returned an empty body for the server's event-stream answers, and this client only talks to 127.0.0.1.
+static bool _stdio_http_post(int p_port, const Vector<String> &p_headers, const String &p_body, int p_timeout_ms, int &r_status, Dictionary &r_headers, String &r_body, String &r_error) {
+	Ref<StreamPeerTCP> tcp;
+	tcp.instantiate();
+	if (tcp->connect_to_host(IPAddress("127.0.0.1"), p_port) != OK) {
+		r_error = "Cannot connect to the editor on port " + itos(p_port);
+		return false;
+	}
+	const uint64_t deadline = OS::get_singleton()->get_ticks_msec() + (uint64_t)p_timeout_ms;
+	while (true) {
+		tcp->poll();
+		if (tcp->get_status() == StreamPeerTCP::STATUS_CONNECTED) {
+			break;
+		}
+		if (tcp->get_status() == StreamPeerTCP::STATUS_ERROR || tcp->get_status() == StreamPeerTCP::STATUS_NONE || OS::get_singleton()->get_ticks_msec() > deadline) {
+			r_error = "Cannot connect to the editor on port " + itos(p_port) + " (is it running with --enable-mcp?)";
+			return false;
+		}
+		OS::get_singleton()->delay_usec(2000);
+	}
+	const CharString body = p_body.utf8();
+	String request = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:" + itos(p_port) + "\r\nConnection: close\r\nContent-Length: " + itos(body.length()) + "\r\n";
+	for (const String &h : p_headers) {
+		request += h + "\r\n";
+	}
+	request += "\r\n";
+	const CharString head = request.utf8();
+	Vector<uint8_t> out;
+	out.resize(head.length() + body.length());
+	memcpy(out.ptrw(), head.get_data(), head.length());
+	memcpy(out.ptrw() + head.length(), body.get_data(), body.length());
+	if (tcp->put_data(out.ptr(), out.size()) != OK) {
+		r_error = "Cannot send the request to the editor";
+		return false;
+	}
+	Vector<uint8_t> in;
+	uint8_t buf[8192];
+	while (OS::get_singleton()->get_ticks_msec() <= deadline) {
+		tcp->poll();
+		const int avail = tcp->get_status() == StreamPeerTCP::STATUS_CONNECTED ? tcp->get_available_bytes() : 0;
+		if (avail > 0) {
+			int got = 0;
+			if (tcp->get_partial_data(buf, MIN(avail, (int)sizeof(buf)), got) == OK && got > 0) {
+				const int old = in.size();
+				in.resize(old + got);
+				memcpy(in.ptrw() + old, buf, got);
+			}
+			continue;
+		}
+		if (tcp->get_status() != StreamPeerTCP::STATUS_CONNECTED) {
+			break; // the server closed the connection: the answer is complete
+		}
+		OS::get_singleton()->delay_usec(2000);
+	}
+	const String text = String::utf8((const char *)in.ptr(), in.size());
+	const int split = text.find("\r\n\r\n");
+	if (split < 0) {
+		r_error = "The editor sent no answer";
+		return false;
+	}
+	const Vector<String> lines = text.substr(0, split).split("\r\n");
+	r_status = lines.size() > 0 && lines[0].split(" ").size() > 1 ? lines[0].split(" ")[1].to_int() : 0;
+	bool chunked = false;
+	for (int i = 1; i < lines.size(); i++) {
+		const int c = lines[i].find(":");
+		if (c > 0) {
+			const String name = lines[i].substr(0, c).strip_edges();
+			const String value = lines[i].substr(c + 1).strip_edges();
+			r_headers[name.to_lower()] = value;
+			if (name.to_lower() == "transfer-encoding" && value.to_lower().contains("chunked")) {
+				chunked = true;
+			}
+		}
+	}
+	String payload = text.substr(split + 4);
+	if (chunked) {
+		String decoded;
+		int pos = 0;
+		while (pos < payload.length()) {
+			const int eol = payload.find("\r\n", pos);
+			if (eol < 0) {
+				break;
+			}
+			const int size = payload.substr(pos, eol - pos).strip_edges().hex_to_int();
+			if (size <= 0) {
+				break;
+			}
+			decoded += payload.substr(eol + 2, size);
+			pos = eol + 2 + size + 2;
+		}
+		payload = decoded;
+	}
+	r_body = payload;
+	return true;
 }
 
 // JSON::parse_string reads every number as a float; ids must come back as the client sent them.
@@ -84,8 +183,7 @@ int JustAMCPStdioProxy::run() {
 		ERR_PRINT("--mcp-stdio-proxy: set BLAZIUM_MCP_TOKEN to the token of the running editor.");
 		return 2;
 	}
-	const String url = "http://127.0.0.1:" + itos(port) + "/mcp";
-
+	
 	String session_id;
 	String buffer;
 	Vector<char> chunk_buffer;
@@ -121,24 +219,29 @@ int JustAMCPStdioProxy::run() {
 			if (!session_id.is_empty()) {
 				headers.push_back("MCP-Session-Id: " + session_id);
 			}
-			const Dictionary reply = JustAMCPMCPClientHTTP::request(url, HTTPClient::METHOD_POST, headers, line, 600000);
-			if (!bool(reply.get("ok", false))) {
+			int status = 0;
+			Dictionary reply_headers;
+			String body;
+			String http_error;
+			if (!_stdio_http_post(port, headers, line, 600000, status, reply_headers, body, http_error)) {
 				if (has_id) {
-					_stdio_write_error(request["id"], -32000, String(reply.get("error", "request failed")));
+					_stdio_write_error(request["id"], -32000, http_error);
 				}
 				continue;
 			}
-			const Dictionary reply_headers = reply.get("headers", Dictionary());
-			for (const Variant &key : reply_headers.keys()) {
-				if (String(key).to_lower() == "mcp-session-id") {
-					session_id = String(reply_headers[key]);
+			if (status == 401) {
+				if (has_id) {
+					_stdio_write_error(request["id"], -32001, "unauthorized: wrong BLAZIUM_MCP_TOKEN");
 				}
+				continue;
 			}
-			// The server answers with JSON or with an event stream: write every message on its own line.
-			const String body = String(reply.get("body", ""));
+			if (reply_headers.has("mcp-session-id")) {
+				session_id = String(reply_headers["mcp-session-id"]);
+			}
 			if (OS::get_singleton()->get_environment("JUSTAMCP_PROXY_DEBUG") == "1") {
-				fprintf(stderr, "[proxy] status %d type %s body %d bytes\n", int(reply.get("status", 0)), String(reply.get("content_type", "")).utf8().get_data(), body.length());
+				fprintf(stderr, "[proxy] status %d body %d bytes\n", status, body.length());
 			}
+			body = body.strip_edges();
 			if (body.begins_with("{")) {
 				_stdio_write_line(_stdio_stringify(JSON::parse_string(body)));
 				continue;

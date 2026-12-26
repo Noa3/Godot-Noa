@@ -48,6 +48,7 @@
 #include "editor/layer_matrix_editor.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/prefab_tools.h"
+#include "editor/steam_export.h"
 #endif
 
 void initialize_unity_api_module(ModuleInitializationLevel p_level) {
@@ -69,6 +70,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(AssetLabels);
 		Engine::get_singleton()->add_singleton(Engine::Singleton("AssetLabels", memnew(AssetLabels)));
 		GDREGISTER_CLASS(BuildProfilesExportPlugin);
+		GDREGISTER_ABSTRACT_CLASS(SteamExport);
 		GDREGISTER_CLASS(BuildProfilesDialog);
 		GDREGISTER_CLASS(LayerMatrixDialog);
 		AnimatorParametersPlugin::register_classes();

@@ -95,3 +95,9 @@ func replace_with_baked(baked: Node3D) -> void:
 ## The reverse of replace_with_baked.
 func restore_from_baked(baked: Node3D) -> void:
 	LevelBake.swap_in_tree(baked, self)
+
+
+## Sets the mesh data back to a snapshot (LevelMesh.snapshot). The editor's undo steps go through this node.
+func apply_level_snapshot(snap: Dictionary) -> void:
+	if level_mesh != null:
+		level_mesh.restore(snap)

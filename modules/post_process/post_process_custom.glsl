@@ -30,8 +30,8 @@ layout(set = 1, binding = 3, std140) uniform PassData {
 	vec2 pixel_size;
 	float time;
 	float intensity;
-	float pad0;
-	float pad1;
+	float source_scale; // Colour buffer to real colour (the luminance multiplier of the renderer).
+	float dest_scale; // Real colour to colour buffer.
 }
 pass_data;
 
@@ -55,6 +55,7 @@ void main() {
 
 	vec2 uv = (vec2(pixel) + 0.5) * pass_data.pixel_size;
 	vec4 source_color = texelFetch(color_texture, pixel, 0);
+	source_color.rgb *= pass_data.source_scale;
 	vec4 color = source_color;
 	float depth = texelFetch(depth_texture, pixel, 0).r;
 
@@ -68,5 +69,6 @@ void main() {
 
 	color.a = source_color.a; // The alpha channel is not part of the effect.
 	color = mix(source_color, color, clamp(pass_data.intensity, 0.0, 1.0));
+	color.rgb *= pass_data.dest_scale;
 	imageStore(dest_color, pixel, color);
 }

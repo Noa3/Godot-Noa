@@ -1871,7 +1871,15 @@ void EditorFileSystem::_notification(int p_what) {
 						}
 					}
 				} else if (!scanning && !thread.is_started()) {
-					_make_idle_scene_preview();
+					if (!update_script_paths_documentation.is_empty()) {
+						// The rest of the documentation of changed scripts, a slice per frame.
+						if (!importing && !background_import_job && !(ProgressDialog::get_singleton() && ProgressDialog::get_singleton()->has_tasks())) {
+							EDITOR_STALL_SCOPE("EditorFileSystem::script documentation (slice)");
+							_update_script_documentation();
+						}
+					} else {
+						_make_idle_scene_preview();
+					}
 				} else if (!scanning && thread.is_started()) {
 					set_process(false);
 					ResourceUID::get_singleton()->clear_copy();
@@ -2480,9 +2488,16 @@ void EditorFileSystem::_update_script_documentation() {
 
 	MutexLock update_script_lock(update_script_mutex);
 
+	// Loading a script parses and compiles it (about 20 ms each). After the first scan, many changed scripts at
+	// once (a git checkout) are handled a few at a time, one slice per frame, so the editor stays usable.
+	// The scripts cannot be compiled in parallel: the compiler's cache is locked while it works.
+	const bool sliced = !first_scan;
+	const uint64_t start_usec = OS::get_singleton()->get_ticks_usec();
+	LocalVector<String> handled_paths;
+
 	EditorProgress *ep = nullptr;
 	if (update_script_paths_documentation.size() > 1) {
-		if (MessageQueue::get_singleton()->is_flushing()) {
+		if (sliced || MessageQueue::get_singleton()->is_flushing()) {
 			// Use background progress when message queue is flushing.
 			ep = memnew(EditorProgress("update_script_paths_documentation", TTR("Updating scripts documentation"), update_script_paths_documentation.size(), false, true));
 		} else {
@@ -2492,6 +2507,10 @@ void EditorFileSystem::_update_script_documentation() {
 
 	int step_count = 0;
 	for (const String &path : update_script_paths_documentation) {
+		if (sliced && !handled_paths.is_empty() && OS::get_singleton()->get_ticks_usec() - start_usec > 8000) {
+			break;
+		}
+		handled_paths.push_back(path);
 		int index = -1;
 		EditorFileSystemDirectory *efd = find_file(path, &index);
 
@@ -2554,7 +2573,12 @@ void EditorFileSystem::_update_script_documentation() {
 
 	memdelete(ep);
 
-	update_script_paths_documentation.clear();
+	for (const String &path : handled_paths) {
+		update_script_paths_documentation.erase(path);
+	}
+	if (!update_script_paths_documentation.is_empty()) {
+		set_process(true); // The rest follows in the next frames.
+	}
 }
 
 bool EditorFileSystem::_should_reload_script(const String &p_path) {
@@ -2773,7 +2797,36 @@ void EditorFileSystem::update_file(const String &p_file) {
 	update_files({ p_file });
 }
 
+void EditorFileSystem::_get_dependencies_of_index(uint32_t p_index, DependencyRun *p_run) {
+	// Each element writes its own slot. This is the same call the scan thread makes.
+	p_run->deps.write[p_index] = _get_dependencies(p_run->paths[p_index]);
+}
+
 void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
+	// Reading the dependencies of a script means parsing it (about 4 ms). Many files at once (a git checkout)
+	// are read in the worker pool first.
+	DependencyRun dependency_run;
+	if (p_script_paths.size() >= 8) {
+		for (const String &file : p_script_paths) {
+			if (!file.is_empty() && FileAccess::exists(file)) {
+				dependency_run.paths.push_back(file);
+			}
+		}
+		if (dependency_run.paths.size() >= 8) {
+			EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::update_files: dependencies", vformat("%d files", dependency_run.paths.size()));
+			dependency_run.deps.resize(dependency_run.paths.size());
+			WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_template_group_task(this, &EditorFileSystem::_get_dependencies_of_index, &dependency_run, dependency_run.paths.size(), -1, false, "Read dependencies");
+			WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+		} else {
+			dependency_run.paths.clear();
+		}
+	}
+	HashMap<String, int> dependency_index;
+	for (int i = 0; i < dependency_run.paths.size(); i++) {
+		dependency_index[dependency_run.paths[i]] = i;
+	}
+	bool late_updated = false;
+
 	bool updated = false;
 	bool update_files_icon_cache = false;
 	Vector<EditorFileSystemDirectory::FileInfo *> files_to_update_icon_path;
@@ -2854,7 +2907,7 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 				//the file exists and it was updated, and was not added in this step.
 				//this means we must force upon next restart to scan it again, to get proper type and dependencies
 				late_update_files.insert(file);
-				_save_late_updated_files(); //files need to be updated in the re-scan
+				late_updated = true; // Saved once after the loop, not once per file.
 			}
 
 			EditorFileSystemDirectory::FileInfo *fi = fs->files[cpos];
@@ -2866,7 +2919,8 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 			fi->class_info = _get_global_script_class(type, file);
 			fi->import_group_file = ResourceLoader::get_import_group_file(file);
 			fi->modified_time = FileAccess::get_modified_time(file);
-			fi->deps = _get_dependencies(file);
+			HashMap<String, int>::Iterator precomputed = dependency_index.find(file);
+			fi->deps = precomputed ? dependency_run.deps[precomputed->value] : _get_dependencies(file);
 			fi->import_valid = (type == "TextFile" || type == "OtherFile") ? true : ResourceLoader::is_import_valid(file);
 
 			if (uid != ResourceUID::INVALID_ID) {
@@ -2915,6 +2969,10 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 			}
 			updated = true;
 		}
+	}
+
+	if (late_updated) {
+		_save_late_updated_files(); //files need to be updated in the re-scan
 	}
 
 	if (updated) {

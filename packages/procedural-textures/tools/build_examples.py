@@ -47,9 +47,9 @@ class Graph:
     def connect(self, source, target, target_port=0, source_port=0):
         self.connections.append({"from": source, "from_port": source_port, "to": target, "to_port": target_port})
 
-    def colorize(self, name, source, points, interpolation=1):
+    def colorize(self, name, source, points, interpolation=1, source_port=0):
         self.add(name, "colorize", gradient=gradient(points, interpolation))
-        self.connect(source, name)
+        self.connect(source, name, 0, source_port)
         return name
 
     def blend(self, name, background, foreground, mode="normal", amount=1.0, mask=None):
@@ -81,7 +81,8 @@ class Graph:
             sss=0,
         )
         for port, source in ((0, albedo), (1, metallic), (2, roughness), (4, normal), (5, ao), (6, height)):
-            self.connect(source, "Material", port)
+            if source is not None:
+                self.connect(source, "Material", port)
         # The material node carries one more entry in the files Material Maker writes.
         next(n for n in self.nodes if n["name"] == "Material")["export_paths"] = {}
 
@@ -183,6 +184,43 @@ def marble():
     g.save("marble.ptex")
 
 
+def normal_worn():
+    """Your own normal map in, a worn painted metal out: paint wears off the edges, dirt sits in the hollows."""
+    g = Graph()
+    g.add(
+        "normal_in",
+        "texture_input",
+        texture="res://addons/noa_textures/examples/inputs/brick_normal.png",
+        kind=1,
+        clamp=False,
+        filter=True,
+    )
+    g.add("curvature", "normal_curvature", size=9, width=4.0, strength=4.0)
+    g.connect("normal_in", "curvature")
+    g.colorize("wear", "curvature", [(0.08, 0.0), (0.4, 1.0)], 2, source_port=1)  # output 1: edges only
+    g.add("hollow_source", "normal_curvature", size=9, width=4.0, strength=4.0)
+    g.connect("normal_in", "hollow_source")
+    g.add("dirt", "colorize", gradient=gradient([(0.2, 0.0), (0.6, 0.7)], 2))
+    g.connect("hollow_source", "dirt", 0, 2)
+    g.add("paint", "uniform", color=color(0.30, 0.09, 0.07))
+    g.add("metal", "uniform", color=color(0.52, 0.52, 0.54))
+    g.add("dirt_color", "uniform", color=color(0.09, 0.07, 0.05))
+    g.blend("worn_paint", "paint", "metal", "normal", 1.0, "wear")
+    g.blend("albedo", "worn_paint", "dirt_color", "normal", 1.0, "dirt")
+    g.colorize("metallic", "wear", [(0.0, 0.0), (1.0, 1.0)])
+    g.add("detail_roughness", "normal_roughness", size=9, radius=2.0, base=0.45, amount=0.7)
+    g.connect("normal_in", "detail_roughness")
+    g.add("metal_roughness", "uniform_greyscale", color=0.35)
+    g.blend("roughness", "detail_roughness", "metal_roughness", "normal", 1.0, "wear")
+    g.add("normal", "normal_strength", strength=1.0)
+    g.connect("normal_in", "normal")
+    g.add("ao", "normal_to_ao")
+    g.connect("normal_in", "ao")
+    g.material("albedo", "metallic", "roughness", "normal", "ao", None, 0.0)
+    g.save("normal_worn.ptex")
+
+
 if __name__ == "__main__":
+    normal_worn()
     rusted_metal()
     marble()

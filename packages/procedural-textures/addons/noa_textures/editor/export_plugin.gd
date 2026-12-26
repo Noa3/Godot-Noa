@@ -17,6 +17,8 @@ func _get_name() -> String:
 
 func _export_begin(features : PackedStringArray, is_debug : bool, path : String, flags : int) -> void:
 	_files_to_add.clear()
+	_inline_graphs.clear()
+	_inline_types.clear()
 	_removed_bytes = 0
 	_added_bytes = 0
 	var recipes : Array[String] = []
@@ -25,14 +27,31 @@ func _export_begin(features : PackedStringArray, is_debug : bool, path : String,
 	for recipe in recipes:
 		_files_to_add[recipe] = true
 		_collect_node_types(FileAccess.get_file_as_string(recipe), node_types)
+	for node_type in _inline_types.keys():   # graphs that carry their recipe inside the resource
+		node_types[node_type] = true
 	for node_type in node_types.keys():
 		_files_to_add[ROOT + "nodes/" + node_type + ".mmg"] = true
+	# Pictures that Texture Input nodes read: shipped as they are (the generator reads the source file).
+	var pictures : Dictionary = {}
+	for recipe in recipes:
+		TextureGraph.collect_input_textures(JSON.parse_string(FileAccess.get_file_as_string(recipe)), pictures)
+	for g in _inline_graphs:
+		for picture in g.get_input_textures():
+			pictures[picture] = true
+	var picture_bytes : int = 0
+	for picture in pictures.keys():
+		if FileAccess.file_exists(picture):
+			var data : PackedByteArray = FileAccess.get_file_as_bytes(picture)
+			picture_bytes += data.size()
+			add_file(picture, data, false)
+		else:
+			push_warning("NoaTextures: input texture %s does not exist as a file; only its imported form can be used" % picture)
 	for file_path in _files_to_add.keys():
 		var node_type : String = file_path.get_file().get_basename() if file_path.begins_with(ROOT + "nodes/") else ""
 		var bytes : PackedByteArray = TextureGraphMinifier.minify(FileAccess.get_file_as_string(file_path), node_type).to_utf8_buffer()
 		_added_bytes += bytes.size()
 		add_file(file_path, bytes, false)
-	print("NoaTextures: %d recipe(s), %d node file(s), %d bytes added to the export" % [recipes.size(), node_types.size(), _added_bytes])
+	print("NoaTextures: %d recipe(s), %d node file(s), %d bytes of nodes and recipes, %d input picture(s) with %d bytes added to the export" % [recipes.size(), node_types.size(), _added_bytes, pictures.size(), picture_bytes])
 
 func _export_file(path : String, type : String, features : PackedStringArray) -> void:
 	if not path.begins_with(ROOT):
@@ -57,8 +76,10 @@ func _collect_graphs(directory : EditorFileSystemDirectory, recipes : Array[Stri
 			recipes.push_back(graph.recipe_path)
 		elif not graph.recipe_text.is_empty():
 			_collect_node_types(graph.recipe_text, _inline_types)
+			_inline_graphs.push_back(graph)
 
 var _inline_types : Dictionary = {}
+var _inline_graphs : Array[TextureGraph] = []
 
 func _collect_node_types(text : String, found : Dictionary) -> void:
 	var parsed = JSON.parse_string(text)

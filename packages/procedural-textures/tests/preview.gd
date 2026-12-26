@@ -48,11 +48,20 @@ func _ready() -> void:
 func _make_scene() -> Node3D:
 	var root : Node3D = Node3D.new()
 	var env : Environment = Environment.new()
+	# A plain grey backdrop, but a sky for the light and the reflections (metal needs something to reflect).
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.16, 0.17, 0.19)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.6, 0.7)
-	env.ambient_light_energy = 0.35
+	var sky : Sky = Sky.new()
+	var sky_material : ProceduralSkyMaterial = ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.45, 0.6, 0.85)
+	sky_material.sky_horizon_color = Color(0.8, 0.82, 0.85)
+	sky_material.ground_bottom_color = Color(0.25, 0.23, 0.2)
+	sky_material.ground_horizon_color = Color(0.6, 0.58, 0.55)
+	sky.sky_material = sky_material
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.ambient_light_energy = 0.6
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we : WorldEnvironment = WorldEnvironment.new()
 	we.environment = env

@@ -64,10 +64,38 @@ func get_recipe_text() -> String:
 			return file.get_as_text()
 	return ""
 
+## Project textures the recipe reads (Texture Input nodes), as res:// paths.
+func get_input_textures() -> PackedStringArray:
+	var found : Dictionary = {}
+	var text : String = get_recipe_text()
+	if not text.is_empty():
+		collect_input_textures(JSON.parse_string(text), found)
+	var paths : PackedStringArray = PackedStringArray(found.keys())
+	paths.sort()
+	return paths
+
+## Finds the files named by Texture Input nodes in parsed recipe data (also inside graphs in graphs).
+static func collect_input_textures(value : Variant, found : Dictionary) -> void:
+	if value is Dictionary:
+		if value.get("type") == "texture_input":
+			var path : Variant = value.get("parameters", {}).get("texture", "")
+			if path is String and not path.is_empty():
+				found[path] = true
+		for k in value.keys():
+			collect_input_textures(value[k], found)
+	elif value is Array:
+		for v in value:
+			collect_input_textures(v, found)
+
 func get_cache_key(size : int) -> String:
 	var ctx : HashingContext = HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
 	ctx.update(get_recipe_text().to_utf8_buffer())
+	# A changed input picture must not give a cached result.
+	for path in get_input_textures():
+		ctx.update(path.to_utf8_buffer())
+		if FileAccess.file_exists(path):
+			ctx.update(FileAccess.get_sha256(path).to_utf8_buffer())
 	ctx.update(var_to_bytes([size, seed, parameters, generate_mipmaps, OUTPUT_VERSION]))
 	return ctx.finish().hex_encode().left(32)
 

@@ -1958,13 +1958,6 @@ void GI::SDFGI::bblight_light_dynamic() {
 			Vector<RD::Uniform> uniforms;
 			{
 				RD::Uniform u;
-				u.binding = 0;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.append_id(c.sdf_tex); // Unused in this mode, but the layout has it.
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
 				u.binding = 1;
 				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
 				u.append_id(bblight_proxy_buffer);
@@ -1989,7 +1982,7 @@ void GI::SDFGI::bblight_light_dynamic() {
 				RD::Uniform u;
 				u.binding = 4;
 				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.append_id(c.sdf_backup_tex);
+				u.append_id(c.sdf_tex);
 				uniforms.push_back(u);
 			}
 			{
@@ -2025,6 +2018,13 @@ void GI::SDFGI::bblight_light_dynamic() {
 				u.binding = 9;
 				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
 				u.append_id(lightprobe_texture);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 10;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				u.append_id(c.sdf_backup_tex);
 				uniforms.push_back(u);
 			}
 			c.bblight_bounce_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, gi->sdfgi_shader.bblight_bounce_shader_version, 0);

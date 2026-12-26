@@ -10,7 +10,9 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
+#ifndef MODE_BOUNCE
 layout(r8, set = 0, binding = 0) uniform restrict image3D sdf;
+#endif
 
 // Six vec4 per proxy: three rows that map a voxel index (+ 0.5) to the proxy's local space in meters, then the shape, then extra data.
 // shape.x: 0 = box (yzw = half extents), 1 = sphere (y = radius), 2 = capsule (y = radius, z = half length along local Y),
@@ -29,7 +31,8 @@ layout(set = 0, binding = 3) uniform sampler linear_sampler;
 
 #ifdef MODE_BOUNCE
 // The objects also write the light that they throw back into the light textures of the cascade (the surface cache of SDFGI).
-layout(set = 0, binding = 4) uniform texture3D static_sdf; // The field without the objects: they do not shadow themselves.
+layout(set = 0, binding = 4) uniform texture3D scene_sdf; // The field with the objects, like the direct light pass of SDFGI sees it.
+layout(set = 0, binding = 10) uniform texture3D static_sdf; // The field without the objects: tells which voxels belong to static geometry.
 layout(r32ui, set = 0, binding = 5) uniform restrict uimage3D dst_light;
 layout(rgba8, set = 0, binding = 6) uniform restrict image3D dst_aniso0;
 layout(rg8, set = 0, binding = 7) uniform restrict image3D dst_aniso1;
@@ -166,22 +169,24 @@ vec2 octahedron_encode(vec3 n) {
 	return n.xy;
 }
 
-// Is there a clear way from p (cells, grid space) along dir (unit, grid space) for at least max_cells? The field is the one without objects.
+// How much of a light reaches the voxel at p (cells): the same march as the direct light pass of SDFGI (start next to the voxel, a step is
+// the distance to the nearest solid voxel, the smallest distance on the way is a soft shadow), in the field with the objects.
 float light_visibility(vec3 p, vec3 dir, float max_cells) {
 	vec3 inv_grid = vec3(1.0 / float(params.grid_size));
+	vec3 start = p + sign(dir) * 0.48 + dir * 0.4;
 	float advance = 0.0;
 	float occlusion = 1.0;
-	for (int step = 0; step < 24; step++) {
-		vec3 q = p + dir * advance;
+	for (int i = 0; i < 32; i++) {
+		vec3 q = start + dir * advance;
 		if (any(lessThan(q, vec3(0.0))) || any(greaterThanEqual(q, vec3(float(params.grid_size))))) {
 			break; // Left the cascade: the coarser cascades are not looked at, the light counts as free.
 		}
-		float d = textureLod(sampler3D(static_sdf, linear_sampler), q * inv_grid, 0.0).r * 255.0 - 1.0;
+		float d = textureLod(sampler3D(scene_sdf, linear_sampler), q * inv_grid, 0.0).r * 255.0 - 1.0;
 		if (d < 0.001) {
 			return 0.0;
 		}
 		occlusion = min(occlusion, d);
-		advance += max(d, 0.35);
+		advance += max(d, 0.05);
 		if (advance >= max_cells) {
 			break;
 		}
@@ -197,7 +202,6 @@ void write_bounce(ivec3 pos, vec3 p, vec3 albedo, vec3 normal) {
 
 	// Everything here is in SDFGI space, where the voxels are cubes (the lights are given in it as well).
 	vec3 world = params.cascade_offset + p * params.cell_size;
-	vec3 start = p + normal * 1.5; // A little outside the surface.
 
 	for (uint i = 0; i < params.light_count; i++) {
 		float attenuation = 1.0;
@@ -232,7 +236,7 @@ void write_bounce(ivec3 pos, vec3 p, vec3 albedo, vec3 normal) {
 		}
 
 		float cells_to_light = light_distance / params.cell_size;
-		float visibility = lights.data[i].has_shadow ? light_visibility(start, direction, min(cells_to_light, 96.0)) : 1.0;
+		float visibility = lights.data[i].has_shadow ? light_visibility(p, direction, min(cells_to_light, 96.0)) : 1.0;
 		if (visibility <= 0.0) {
 			continue;
 		}
@@ -342,7 +346,7 @@ void main() {
 
 #ifdef MODE_BOUNCE
 	// The solid voxels and the ring around them get light, like the voxels of static geometry. Voxels of static geometry keep theirs.
-	if (params.light_count > 0 && raw_cells < 1.75) {
+	if (params.light_count > 0 && raw_cells < 1.25) {
 		float static_value = texelFetch(sampler3D(static_sdf, linear_sampler), pos, 0).r;
 		if (static_value > 1.5 / 255.0) {
 			// Normal of the nearest object from the gradient of the distance with respect to the voxel coordinates. This is the surface

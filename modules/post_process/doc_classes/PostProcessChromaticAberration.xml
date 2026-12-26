@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessChromaticAberration" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Splits red and blue towards the screen edge, like a cheap camera lens.
+	</brief_description>
+	<description>
+		Shifts the red and blue channels in opposite directions, away from the center of the screen. The strength is [member PostProcessOverride.intensity].
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

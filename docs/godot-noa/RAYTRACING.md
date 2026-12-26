@@ -19,6 +19,7 @@ not yet verified on a GPU.
 
 - `rendering/raytracing/enabled` (default false): developer master switch.
 - `rendering/raytracing/allow_player_switch` (default true): hint for game UIs, query it with `RenderingServer.is_raytracing_player_switch_allowed()`.
+- `rendering/raytracing/use_vulkan_when_enabled` (default true): ray tracing only exists in the Vulkan driver, while new Windows projects start with Direct3D 12. With this on and ray tracing enabled, the engine starts Vulkan instead of Direct3D 12 (a `--rendering-driver` on the command line is never changed; if Vulkan can't start, the normal fallback to Direct3D 12 applies and ray tracing is off). Turn it off to keep Direct3D 12 on purpose; a warning then says that ray tracing is off.
 - `rendering/raytracing/default_mode` (Off, Ray Tracing (preview), Path Tracing; default Path Tracing).
 - Per scene: `Environment.pathtracing_enabled` and per viewport `use_pathtracing` still apply (NVIDIA's own switches).
 

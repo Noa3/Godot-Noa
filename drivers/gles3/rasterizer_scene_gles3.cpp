@@ -4781,6 +4781,9 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 		if (!config->specular_occlusion) {
 			global_defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
 		}
+		if (config->multi_bounce_occlusion) {
+			global_defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
+		}
 		if (config->specular_occlusion_relative) {
 			global_defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
 		}

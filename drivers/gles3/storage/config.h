@@ -91,6 +91,7 @@ public:
 	bool specular_occlusion = false;
 	bool multiscatter_specular = false;
 	bool specular_occlusion_relative = false;
+	bool multi_bounce_occlusion = false;
 	bool specular_dfg_height_correlated = false;
 
 	bool support_anisotropic_filter = false;

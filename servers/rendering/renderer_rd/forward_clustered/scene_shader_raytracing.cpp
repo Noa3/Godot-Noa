@@ -618,6 +618,21 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	bool uses_instance_custom = false;
 	actions.usage_flag_pointers["INSTANCE_CUSTOM"] = &uses_instance_custom;
 	actions.function_renames["fwidth"] = "rt_fwidth";
+	// Closest-hit shaders have no pixel quads. Derivatives are rebuilt from the ray footprint
+	// (see raytracing_custom_globals_inc.glsl); VERTEX, UV and UV2 arguments get exact helpers.
+	for (const char *suffix : { "", "Coarse", "Fine" }) {
+		for (const char axis : { 'x', 'y' }) {
+			const String fn = String("dFd") + String::chr(axis) + suffix;
+			const String helper = String("rt_dFd") + String::chr(axis);
+			actions.function_renames[fn] = helper;
+			actions.function_argument_renames[fn + ":VERTEX"] = helper + "_vertex";
+			actions.function_argument_renames[fn + ":UV"] = helper + "_uv";
+			actions.function_argument_renames[fn + ":UV2"] = helper + "_uv2";
+		}
+	}
+	actions.function_argument_renames["fwidth:VERTEX"] = "rt_fwidth_vertex";
+	actions.function_argument_renames["fwidth:UV"] = "rt_fwidth_uv";
+	actions.function_argument_renames["fwidth:UV2"] = "rt_fwidth_uv2";
 	int blend_modei = RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
 	actions.render_mode_values["blend_add"] = Pair<int *, int>(&blend_modei, RendererRD::MaterialStorage::ShaderData::BLEND_MODE_ADD);
 	actions.render_mode_values["blend_mix"] = Pair<int *, int>(&blend_modei, RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX);

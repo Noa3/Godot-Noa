@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  unity_particle_converter.cpp                                        */
+/*  unity_particle_converter.cpp                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #include "unity_particle_converter.h"
 
 #include "unity_project.h"
@@ -37,12 +36,12 @@
 #include "core/object/class_db.h"
 #include "core/templates/vector.h"
 #include "scene/3d/gpu_particles_3d.h"
+#include "scene/resources/3d/primitive_meshes.h"
 #include "scene/resources/curve.h"
 #include "scene/resources/curve_texture.h"
 #include "scene/resources/gradient_texture.h"
 #include "scene/resources/material.h"
 #include "scene/resources/particle_process_material.h"
-#include "scene/resources/3d/primitive_meshes.h"
 
 namespace {
 

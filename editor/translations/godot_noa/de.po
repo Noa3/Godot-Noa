@@ -1550,3 +1550,7 @@ msgstr ""
 msgid "Two Column Layout (Stacked)"
 msgstr ""
 
+#: editor/docks/filesystem_dock.cpp
+msgid "Favorites"
+msgstr ""
+

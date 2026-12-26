@@ -1,3 +1,4 @@
+@tool
 extends MMPipeline
 class_name MMComputeShader
 

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputActionMap" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A group of actions that are switched on and off together, such as Player or UI.
+	</brief_description>
+	<description>
+		A map has actions and the bindings for them. Enable and disable maps to change what the player can do, for example to turn off the [code]Player[/code] map while a menu is open.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="find_action">
+			<return type="InputAction" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the action with that name, or [code]null[/code].
+			</description>
+		</method>
+		<method name="add_action">
+			<return type="InputAction" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="type" type="int" default="0" />
+			<description>
+				Adds an action of the given [enum InputAction.ActionType] and returns it.
+			</description>
+		</method>
+		<method name="add_binding">
+			<return type="InputBinding" />
+			<param index="0" name="action" type="String" />
+			<param index="1" name="path" type="String" />
+			<param index="2" name="groups" type="String" default="&quot;&quot;" />
+			<description>
+				Binds a control path such as [code]"&lt;Keyboard&gt;/space"[/code] to an action. [param groups] lists the binding groups (control schemes) it belongs to, separated by [code];[/code].
+			</description>
+		</method>
+		<method name="add_composite">
+			<return type="InputBinding" />
+			<param index="0" name="action" type="String" />
+			<param index="1" name="composite" type="String" />
+			<param index="2" name="parts" type="Dictionary" />
+			<param index="3" name="groups" type="String" default="&quot;&quot;" />
+			<description>
+				Adds a composite binding: one value built from several controls. [param composite] is [code]"1DAxis"[/code] (parts [code]negative[/code], [code]positive[/code]), [code]"2DVector"[/code] (parts [code]up[/code], [code]down[/code], [code]left[/code], [code]right[/code]; parameter [code]mode[/code]: 0 digital normalized, 1 digital, 2 analog), [code]"ButtonWithOneModifier"[/code] (parts [code]modifier[/code], [code]button[/code]) or [code]"ButtonWithTwoModifiers"[/code]. [param parts] maps part names to paths.
+			</description>
+		</method>
+		<method name="get_bindings_for_action">
+			<return type="Array" />
+			<param index="0" name="action" type="String" />
+			<description>
+				Returns all bindings of an action, composite parts included.
+			</description>
+		</method>
+		<method name="enable">
+			<return type="void" />
+			<description>
+				Enables every action of the map.
+			</description>
+		</method>
+		<method name="disable">
+			<return type="void" />
+			<description>
+				Disables every action of the map.
+			</description>
+		</method>
+		<method name="is_enabled">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if any action of the map is enabled.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="name" type="String" setter="set_map_name" getter="get_map_name">
+			The name of the map.
+		</member>
+		<member name="id" type="String" setter="set_id" getter="get_id">
+			A stable id, kept in the file.
+		</member>
+		<member name="actions" type="Array" setter="set_actions" getter="get_actions">
+			The actions.
+		</member>
+		<member name="bindings" type="Array" setter="set_bindings" getter="get_bindings">
+			All bindings of the map. A composite binding is followed by its parts.
+		</member>
+	</members>
+</class>

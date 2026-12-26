@@ -2,6 +2,8 @@ extends SceneTree
 # Checks WorldStreamer3D and CellSource: loading and unloading cells around observers, hysteresis, several observers
 # (players on a server), levels (full cell / stand-in), origin shifts, and the address scheme with a fake ContentPacks.
 # Run: godot --headless --path tests/large_world -s stream_test.gd   (exit code 0 = all good)
+# In a build without the content packs module the test registers a fake ContentPacks singleton; --empty-singleton
+# registers an empty one instead and runs the checks that are used when the real module is in the build.
 
 var failures := 0
 var loaded_signals := 0
@@ -68,6 +70,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_make_cells()
+	var stand_in: FakeContentPacks = null
+	if "--empty-singleton" in OS.get_cmdline_user_args():
+		stand_in = FakeContentPacks.new()
+		Engine.register_singleton("ContentPacks", stand_in)
 	var world := Node3D.new()
 	world.name = "World"
 	root.add_child(world)
@@ -180,9 +186,23 @@ func _run() -> void:
 	addr.scheme = CellSource.SCHEME_ADDRESS
 	addr.template = "world/cell_{x}_{z}_{level}"
 	st.source = addr
+	var has_real := Engine.has_singleton("ContentPacks")
 	st.set_observer("a", WorldPosition.from_doubles(0, 0, 0))
 	st.refresh()
 	await process_frame
+	if has_real:
+		# The content packs module is in this build: its singleton answers. Addresses it does not know are empty cells.
+		await _wait_idle(st)
+		check(st.get_pending_count() == 0 and failed_signals == 0, "address scheme with the real ContentPacks: unknown addresses are empty cells, no failures")
+		var cells_real := st.get_loaded_cells().size()
+		check(cells_real == 16, "address scheme with the real ContentPacks marks the 16 cells in reach (%d)" % cells_real)
+		st.set_observer("a", WorldPosition.from_doubles(5000, 0, 0))
+		await _wait_idle(st)
+		check(not st.is_cell_loaded(Vector3i(0, 0, 0)), "cells leave again")
+		if stand_in:
+			Engine.unregister_singleton("ContentPacks")
+			stand_in.free()
+		return
 	check(st.get_loaded_cells().size() == 0 and st.get_pending_count() == 0, "address scheme without ContentPacks loads nothing (and reports it)")
 	var fake := FakeContentPacks.new()
 	for x in range(-3, 4):

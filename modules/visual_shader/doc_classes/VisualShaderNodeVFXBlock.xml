@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXBlock" inherits="VisualShaderNode" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Base class of the nodes that follow the blocks of Unity's VFX Graph.
+	</brief_description>
+	<description>
+		A block of Unity's VFX Graph writes an attribute of the particle (position, velocity, alive and so on). A [VisualShaderNodeVFXBlock] is a node that returns the value instead; wire it to the particle output. Inputs that Unity takes from the particle itself (position, velocity) use the value of the particle while they are not connected.
+		The nodes are found in the node search under [code]Particles/VFX Blocks[/code], with the names of the blocks in Unity.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

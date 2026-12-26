@@ -153,6 +153,67 @@ lassen) ist die nächste Stufe, siehe unten.
 - Bilder: keine Texturen von Material Makers Website, keine Bild-Knoten mit eingebetteten Bildern in den Beispielen
   (geprüft). Nichts von Substance, nichts von Unity oder Unreal.
 
+## Graph-Editor (Hauptansicht „Textures“)
+
+Das Paket bringt einen eigenen Editor für `.ptex`-Graphen (EditorPlugin `noa_textures`, Hauptansicht „Textures“, ein
+`GraphEdit` des Pakets, keine Änderung an der Engine). Er arbeitet auf demselben Graphen, den der Generator im Spiel
+benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
+
+- **Knoten** mit kleiner Vorschau je Knoten (64/128/256 px), Drähte nach Port-Typ gefärbt, Knoten ziehen, löschen
+  (Entf), „Arrange“ ordnet in Spalten von den Quellen zum Material (wird beim Öffnen automatisch einmal angewendet,
+  wenn sich Knoten überdecken, z. B. bei Rezepten aus Material Maker), die Ansicht passt sich beim Öffnen ein.
+- **Suche**: Leertaste, „Add Node“ oder einen Draht in leeren Raum ziehen. 297 Einträge mit Kategorien und
+  Material-Maker-Aliasen (`tools/build_catalog.py` baut den Katalog aus Material Makers Knotenliste, MIT, plus die
+  Knoten dieses Pakets). Ältere Knotenversionen (z. B. `blend`, `bricks`) laden noch, werden aber nicht angeboten.
+- **Parameter** des gewählten Knotens im Inspector: Zahlen, Auswahl, Größe, Schalter, Farbe, Verlauf, Kurve, Text, und
+  für Texture Input die Bilddatei. Polygone, Splines und Pixel-Editoren lassen sich noch nicht bearbeiten.
+- **Material-Knoten** („Material (output)“) ist der Ausgang; mehrere Ausgänge (Albedo, ORM, Normal, Höhe ...) laufen
+  über seine Eingänge.
+- Vorschauen laufen über die Hintergrund-Warteschlange des Generators, der Editor wird nicht blockiert; wer schneller
+  tippt, als gerendert wird, bricht die laufende Vorschau ab und startet sie neu.
+- **Gemeinsame Klassen**: Hat der Editor `GraphFloatingPanel`, `GraphInspector`, `GraphBlackboard` und `GraphSearchPopup`
+  (Fork, Modul `visual_shader`), schweben Inspector und Knotenliste wie im Shader-Graph-Editor über dem Graphen
+  (Lage wird im Projekt gemerkt), und die Suche ist dasselbe Fenster. Ohne sie benutzt das Paket den normalen
+  `EditorInspector`, ein einfaches Suchfenster und ein geteiltes Fenster; alles funktioniert gleich.
+- **Test ohne Bedienung**: `NOA_TEXTURES_SELFTEST="edit|<bild.png>"` startet den Editor, baut einen Graphen über die
+  Funktionen des Editors (Knoten anlegen, verbinden, Parameter setzen, Bilddatei wählen), speichert, öffnet neu,
+  prüft die Suche und macht ein Bild. `NOA_TEXTURES_SELFTEST="<rezept.ptex>|<bild.png>"` öffnet ein Rezept.
+  Getestet mit Godot 4.8 (Standard) und mit einem Fork-Build aus PR 250 unter lavapipe; nicht mit der Maus bedient,
+  nicht auf einer echten Grafikkarte.
+  Einfacher und ohne Hänger: `python3 packages/procedural-textures/tests/run_editor_selftest.py <test> --godot <godot>`
+  mit `edit`, `undo`, `preview`, `nodes`, `params` (oder einem `.ptex`). Das Skript macht ein kleines Projekt mit
+  eingeschaltetem Plugin, importiert, startet den Editor und meldet klar: Exit 0 bestanden, 1 durchgefallen, 2 der
+  Editor hat den Test nicht gestartet (Plugin nicht geladen, unbekannter Test), 3 Zeit überschritten (`--timeout`,
+  Standard 300 s; der Editor bricht selbst ab und sagt, wo er stand).
+- **Rückgängig/Wiederholen** für jede Änderung (Knoten anlegen und löschen, Drähte, Verschieben, Anordnen, jeder Parameter):
+  Knöpfe „Undo“/„Redo“, Strg+Z, Strg+Y oder Strg+Umschalt+Z über dem Editor, und die Schritte stehen im History-Dock des
+  Editors (Undo-Manager des Editors, globale Historie). Änderungen an der Struktur speichern den ganzen Graphen davor und
+  danach (ein Graph hat wenige Kilobyte), darum ist Rückgängig genau; Verschieben und Parameter sind kleine Schritte,
+  ein Regler ziehen ist ein Schritt. Schritte einer anderen geöffneten Datei werden ignoriert.
+- **Parameter an einem Ort**: In der Werkzeugleiste „Parameters“ wählt, ob die Parameter des gewählten Knotens im Fenster
+  des Editors (schwebendes Panel oder Seitenleiste) oder im Inspector-Dock des Editors stehen; es ist immer nur einer
+  davon sichtbar. Die Wahl wird im Projekt gemerkt. Die Zoom-Knöpfe sind in der Werkzeugleiste (die von GraphEdit
+  verdeckten den ersten Knoten).
+- **Große 3D-Vorschau** („3D Preview“ in der Werkzeugleiste, schwebendes Fenster „Material“): das fertige Material auf
+  Kugel, Würfel oder gekachelter Fläche (Auswahl, Größe 128–1024 px, Kachelzahl). Mit der Maus drehen, mit dem
+  Mausrad zoomen. Nach jeder Änderung wartet sie 0,8 s und rechnet dann im Hintergrund über die Warteschlange mit
+  niedriger Priorität; kommen unterwegs weitere Änderungen, wird nur der neueste Stand gerechnet. Der Editor
+  wartet nie darauf. Lage und Größe des Fensters merkt sich das Projekt. Ohne die gemeinsamen Panel-Klassen
+  steht die Vorschau in der Seitenleiste.
+- **Kopieren, Ausschneiden, Einfügen, Duplizieren** (Strg+C / X / V / D, Strg+A wählt alles, Entf löscht): kopiert werden
+  die gewählten Knoten und die Drähte zwischen ihnen (nicht die Material-Ausgabe, die es nur einmal gibt). Die Zwischenablage
+  ist JSON-Text, man kann also auch in ein anderes Graph-Fenster einfügen. Eingefügte Knoten bekommen neue Namen und
+  sind danach gewählt. Alles ist rückgängig zu machen. Beim Tippen in einem Titel- oder Notizfeld gehören die Tasten dem Textfeld.
+- **Gruppen und Notizen** („Group“ / Strg+G, „Note“): eine Gruppe ist ein Rahmen um die gewählten Knoten, mit Titel und Farbe;
+  zieht man den Rahmen, ziehen die Knoten mit. Eine Notiz ist ein Rahmen mit freiem Text. Beides ist das „Comment“ von
+  Material Maker und steht in der Rezeptdatei (Titel, Text, Farbe, Größe); „Arrange“ lässt sie, wo sie sind.
+- **Eigene Parameter des Graphen** („Graph Parameters“): man wählt Knoten und Parameter (Zahl, Auswahl, Schalter, Farbe, Größe)
+  und gibt ihnen ein Etikett, zum Beispiel „Rost“. Das Spiel setzt den Wert über die Ressource, ohne das Rezept zu ändern:
+  `texture_graph.parameters = { "Rost": 0.7 }` (das Etikett, oder `"knoten/parameter"`). Ein Wert gleich dem Standard ändert
+  nichts, die Werte gehören zum Cache-Schlüssel. Im Editor erscheinen sie im Inspector, solange kein Knoten gewählt ist; alles
+  ist rückgängig zu machen und steht in der `.ptex` (Material Makers „Parameters“-Knoten, der im Graphen nicht als Knoten
+  gezeichnet wird). Eigene Eingänge für Bilder von außen gibt es noch nicht (dafür dient der Texture-Input-Knoten).
+
 ## Beenden und volle Grafikkarte
 
 - **Beenden**: Das Paket erzeugt ein eigenes lokales `RenderingDevice` auf seinem Render-Thread. Ein lokales
@@ -186,10 +247,8 @@ lassen) ist die nächste Stufe, siehe unten.
   rendern nur mit verbundenen Eingängen, 7 haben keine Bildausgabe (Material-Knoten). `bricks_nontileable`,
   `mesh_3d` und `brush_triplanar` sind entfernt (ihre Voraussetzungen fehlen im Paket).
 - Graphen mit Text-, SDF-, Mesh-Map-, Webcam- oder Pinsel-Knoten laden nicht (nicht übernommen).
-- **Noch nicht da**: Editor-Oberfläche für den Graphen (Stufe 2: eigenes GraphEdit auf den allgemeinen Klassen
-  des Graph-Editor-Threads, Knotenkatalog mit Suche, Vorschau je Knoten, Mehrkanal-Ausgabeknoten); bis dahin
-  werden Graphen in Material Maker selbst gebaut und als `.ptex` ins Projekt gelegt, die Inspector-Knöpfe
-  „Preview“ und „Bake to files“ gibt es schon. GPU-Kompression beim Erzeugen (`Image.compress` rechnet auf der
+- **Noch nicht da**: Graphen lassen sich auch in
+  Material Maker bauen und als `.ptex` ins Projekt legen. Die Inspector-Knöpfe „Preview“ und „Bake to files“ gibt es auch. GPU-Kompression beim Erzeugen (`Image.compress` rechnet auf der
   CPU und ist langsam, darum nicht Standard). Übersetzen eines Rezepts in fertige Shader (kleinster Export).
   Mehrere Rezepte in einem Durchgang (Atlas). `.ptex` über den Import-Dialog als eigene Ressource.
 - Nur mit Godot 4.8 (Standard-Build) und lavapipe in der Cloud getestet, nicht mit dem Fork-Build, nicht auf einer

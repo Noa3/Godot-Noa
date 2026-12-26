@@ -108,6 +108,8 @@ void NavigationAgent3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_simplify_path", "enabled"), &NavigationAgent3D::set_simplify_path);
 	ClassDB::bind_method(D_METHOD("get_simplify_path"), &NavigationAgent3D::get_simplify_path);
 
+	ClassDB::bind_method(D_METHOD("set_layer_travel_cost", "layer_number", "cost"), &NavigationAgent3D::set_layer_travel_cost);
+	ClassDB::bind_method(D_METHOD("get_layer_travel_cost", "layer_number"), &NavigationAgent3D::get_layer_travel_cost);
 	ClassDB::bind_method(D_METHOD("set_simplify_epsilon", "epsilon"), &NavigationAgent3D::set_simplify_epsilon);
 	ClassDB::bind_method(D_METHOD("get_simplify_epsilon"), &NavigationAgent3D::get_simplify_epsilon);
 
@@ -449,6 +451,21 @@ void NavigationAgent3D::set_agent_parent(Node *p_agent_parent) {
 		agent_parent = nullptr;
 		NavigationServer3D::get_singleton()->agent_set_map(get_rid(), RID());
 	}
+}
+
+void NavigationAgent3D::set_layer_travel_cost(int p_layer_number, real_t p_cost) {
+	ERR_FAIL_COND_MSG(p_layer_number < 1 || p_layer_number > 32, "Navigation layer number must be between 1 and 32 inclusive.");
+	if (navigation_query->get_layer_travel_cost(p_layer_number) == (p_cost < 0.0 ? -1.0 : p_cost)) {
+		return;
+	}
+	navigation_query->set_layer_travel_cost(p_layer_number, p_cost);
+	if (target_position_submitted) {
+		_request_repath();
+	}
+}
+
+real_t NavigationAgent3D::get_layer_travel_cost(int p_layer_number) const {
+	return navigation_query->get_layer_travel_cost(p_layer_number);
 }
 
 void NavigationAgent3D::set_navigation_layers(uint32_t p_navigation_layers) {

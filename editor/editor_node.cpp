@@ -86,6 +86,8 @@
 #include "editor/file_system/dependency_editor.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_about.h"
+#include "editor/gui/editor_background_tasks.h"
+#include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
@@ -6240,15 +6242,21 @@ void EditorNode::progress_end_task(const String &p_task) {
 }
 
 void EditorNode::progress_add_task_bg(const String &p_task, const String &p_label, int p_steps) {
-	singleton->progress_hb->add_task(p_task, p_label, p_steps);
+	if (EditorBackgroundTasks::get_singleton()) {
+		EditorBackgroundTasks::get_singleton()->external_begin(p_task, p_label, p_steps);
+	}
 }
 
 void EditorNode::progress_task_step_bg(const String &p_task, int p_step) {
-	singleton->progress_hb->task_step(p_task, p_step);
+	if (EditorBackgroundTasks::get_singleton()) {
+		EditorBackgroundTasks::get_singleton()->external_step(p_task, p_step);
+	}
 }
 
 void EditorNode::progress_end_task_bg(const String &p_task) {
-	singleton->progress_hb->end_task(p_task);
+	if (EditorBackgroundTasks::get_singleton()) {
+		EditorBackgroundTasks::get_singleton()->external_end(p_task);
+	}
 }
 
 void EditorNode::_progress_dialog_visibility_changed() {
@@ -8500,6 +8508,8 @@ void EditorNode::_build_unity_menus() {
 	window_menu->add_item(TTRC("Game"), UNITY_WINDOW_GAME);
 	window_menu->add_item(TTRC("Script"), UNITY_WINDOW_SCRIPT);
 	window_menu->add_item(TTRC("Asset Store"), UNITY_WINDOW_ASSET_STORE);
+	window_menu->add_separator();
+	window_menu->add_item(TTRC("Background Tasks"), UNITY_WINDOW_BACKGROUND_TASKS);
 	_add_to_main_menu(TTRC("Window"), window_menu);
 }
 
@@ -8548,6 +8558,9 @@ void EditorNode::_unity_menu_option(int p_option) {
 		} break;
 		case UNITY_WINDOW_ASSET_STORE: {
 			_focus_main_screen("Asset Store");
+		} break;
+		case UNITY_WINDOW_BACKGROUND_TASKS: {
+			background_tasks_button->show_panel(false);
 		} break;
 	}
 }
@@ -8772,6 +8785,8 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 EditorNode::EditorNode() {
 	DEV_ASSERT(!singleton);
 	singleton = this;
+
+	background_tasks = memnew(EditorBackgroundTasks);
 
 	// Detecting headless mode, that means the editor is running in command line.
 	cmdline_mode = (DisplayServer::get_singleton()->get_name() == "headless");
@@ -9582,6 +9597,9 @@ EditorNode::EditorNode() {
 	renderer->set_tooltip_text(TTRC("Choose a renderer.\n\nNotes:\n- On mobile platforms, the Mobile renderer is used if Forward+ is selected here.\n- On the web platform, the Compatibility renderer is always used."));
 	renderer->set_accessibility_name(TTRC("Renderer"));
 
+	background_tasks_button = memnew(EditorBackgroundTasksButton);
+	right_menu_hb->add_child(background_tasks_button);
+
 	right_menu_hb->add_child(renderer);
 
 	if (can_expand) {
@@ -10185,6 +10203,7 @@ EditorNode::~EditorNode() {
 	memdelete(editor_plugins_force_over);
 	memdelete(editor_plugins_force_input_forwarding);
 	memdelete(progress_hb);
+	memdelete(background_tasks);
 	memdelete(project_upgrade_tool);
 	memdelete(editor_dock_manager);
 

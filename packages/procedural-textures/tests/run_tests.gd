@@ -11,7 +11,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var args : PackedStringArray = OS.get_cmdline_user_args()
 	if args.is_empty():
-		args = PackedStringArray(["nodes", "examples", "queue", "cache", "determinism", "tiling", "minified", "contexts", "normals"])
+		args = PackedStringArray(["nodes", "examples", "queue", "cache", "determinism", "tiling", "minified", "contexts", "normals", "params"])
 	var failures : int = 0
 	for a in args:
 		match a:
@@ -23,6 +23,7 @@ func _ready() -> void:
 			"tiling": failures += await test_tiling()
 			"minified": failures += await test_minified()
 			"normals": failures += await test_normals()
+			"params": failures += await test_parameters()
 			"contexts": failures += await test_contexts()
 			"oom": failures += await test_out_of_memory()
 			"noshutdown": pass
@@ -436,6 +437,38 @@ func test_normals() -> int:
 	for t in ["normal_roughness", "normal_to_ao"]:
 		var img : Image = await _render_graph([ _n("in", "texture_input", { texture = "user://t_normal_gl.png", kind = 1 }), _n("n", t, {}) ], [ _c("in", "n") ], "n", 0, size)
 		failures += _expect(img != null, t + " renders")
+	return failures
+
+## Exposed graph parameters: TextureGraph.parameters (by label) reach the node, the default stays when
+## nothing is given, and the values are part of the cache key.
+func test_parameters() -> int:
+	var failures : int = 0
+	var recipe : String = JSON.stringify({ type = "graph", name = "graph", label = "Graph",
+		nodes = [
+			_n("noise", "perlin", { scale_x = 4, scale_y = 4, iterations = 3, persistence = 0.5 }),
+			_n("Material", "material", { size = 6 }),
+			{ name = "gen_parameters", type = "remote", parameters = { param0 = 4 }, node_position = { x = 0, y = -300 },
+				widgets = [ { name = "param0", label = "Grain", type = "linked_control", linked_widgets = [ { node = "noise", widget = "scale_x" } ] } ] },
+		],
+		connections = [ _c("noise", "Material") ] })
+	var images : Dictionary = {}
+	for case in [["default", {}], ["same as default", { "Grain": 4 }], ["fine", { "Grain": 14 }], ["by node path", { "noise/scale_x": 14 }]]:
+		var g : TextureGraph = TextureGraph.new()
+		g.recipe_text = recipe
+		g.parameters = case[1]
+		g.use_cache = false
+		var r : TextureGraphResult = await TextureGraphs.generate_now(g, 64, true)
+		images[case[0]] = r.images.get("albedo") if r != null else null
+		failures += _expect(r != null and images[case[0]] != null, "renders with parameters %s" % str(case[1]))
+	if images["default"] != null and images["same as default"] != null and images["fine"] != null and images["by node path"] != null:
+		failures += _expect(_max_diff(images["default"], images["same as default"]) < 0.002, "a value equal to the default changes nothing")
+		failures += _expect(_max_diff(images["default"], images["fine"]) > 0.05, "another value changes the picture")
+		failures += _expect(_max_diff(images["fine"], images["by node path"]) < 0.002, "label and node/parameter path give the same picture")
+	var a : TextureGraph = TextureGraph.new()
+	a.recipe_text = recipe
+	var key_default : String = a.get_cache_key(64)
+	a.parameters = { "Grain": 14 }
+	failures += _expect(key_default != a.get_cache_key(64), "the parameters are part of the cache key")
 	return failures
 
 static func _correlation(a : PackedFloat32Array, b : PackedFloat32Array) -> float:

@@ -2,6 +2,9 @@
 extends EditorInspectorPlugin
 ## Adds "Preview" and "Bake" buttons to TextureGraph resources in the inspector.
 
+## Set by the plugin: opens a .ptex file in the texture graph editor.
+var open_graph_editor : Callable
+
 func _can_handle(object : Object) -> bool:
 	return object is TextureGraph
 
@@ -16,6 +19,11 @@ func _parse_begin(object : Object) -> void:
 	bake.tooltip_text = "Writes the textures as image files next to the recipe, so the game can load them instead of generating them."
 	buttons.add_child(preview)
 	buttons.add_child(bake)
+	if open_graph_editor.is_valid() and graph.recipe_path.ends_with(".ptex"):
+		var open : Button = Button.new()
+		open.text = "Open in graph editor"
+		open.pressed.connect(func(): open_graph_editor.call(graph.recipe_path))
+		buttons.add_child(open)
 	box.add_child(buttons)
 	var row : HBoxContainer = HBoxContainer.new()
 	box.add_child(row)

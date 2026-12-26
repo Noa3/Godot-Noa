@@ -3,6 +3,7 @@
 
 import math
 import os
+import random
 import sys
 
 OUT, VARIANT = sys.argv[1], sys.argv[2]
@@ -27,10 +28,10 @@ def rot(rx, ry, rz):
     return mul(mul(Ry, Rx), Rz)
 
 
-def T(o, r=(0, 0, 0)):
+def T(o, r=(0, 0, 0), sc=(1, 1, 1)):
     b = rot(*r)
     return "Transform3D({}, {})".format(
-        ", ".join(f(b[i][j]) for i in range(3) for j in range(3)), ", ".join(f(v) for v in o)
+        ", ".join(f(b[i][j] * sc[j]) for i in range(3) for j in range(3)), ", ".join(f(v) for v in o)
     )
 
 
@@ -153,8 +154,8 @@ def add(name, typ, parent, extra=""):
     )
 
 
-def mi(name, parent, m, mat_key, pos, r=(0, 0, 0), shadow=None):
-    extra = f'transform = {T(pos, r)}\nmesh = SubResource("mesh_{m}")\nsurface_material_override/0 = SubResource("mat_{mat_key}")\n'
+def mi(name, parent, m, mat_key, pos, r=(0, 0, 0), shadow=None, sc=(1, 1, 1)):
+    extra = f'transform = {T(pos, r, sc)}\nmesh = SubResource("mesh_{m}")\nsurface_material_override/0 = SubResource("mat_{mat_key}")\n'
     if shadow == "off":
         extra += "cast_shadow = 0\n"
     add(name, "MeshInstance3D", parent, extra)
@@ -188,16 +189,25 @@ material("floor", "floor_tiles", 0.5, roughness=1.0)
 material("brick", "brick", 0.42, roughness=1.0)
 material("plaster", "plaster", 0.5, albedo=(0.96, 0.94, 0.90), roughness=1.0)
 material("wood", "wood", 0.5, roughness=1.0)
-material("grass", None, albedo=(0.33, 0.36, 0.22), roughness=1.0)
+material("grass", "grass", 0.25, roughness=1.0)
+material("rock", "rock", 0.4, roughness=1.0)
 material("chrome", None, albedo=(0.93, 0.94, 0.96), metallic=1.0, roughness=0.06)
 material("gold", None, albedo=(1.0, 0.74, 0.32), metallic=1.0, roughness=0.22)
 material("ceramic", None, albedo=(0.05, 0.22, 0.62), roughness=0.12, clearcoat=1.0)
 material("rubber", None, albedo=(0.75, 0.12, 0.08), roughness=0.62)
 material("glass", None, albedo=(0.78, 0.9, 0.95), roughness=0.03, specular=1.0, alpha=0.22)
-material("mirror_stone", None, albedo=(0.03, 0.03, 0.035), roughness=0.05, specular=1.0)
+material("mirror_stone", None, albedo=(0.02, 0.02, 0.025), roughness=0.14, specular=0.6)
 material("lamp", None, albedo=(1, 0.9, 0.7), roughness=0.4, emission=(1.0, 0.72, 0.4), energy=6.0)
 material("bark", None, albedo=(0.30, 0.20, 0.12), roughness=1.0)
+material("birch", None, albedo=(0.80, 0.78, 0.72), roughness=0.9)
 material("leaf", None, albedo=(0.17, 0.30, 0.11), roughness=1.0)
+material("leaf2", None, albedo=(0.27, 0.40, 0.12), roughness=1.0)
+material("leaf3", None, albedo=(0.44, 0.40, 0.12), roughness=1.0)
+material("pine", None, albedo=(0.07, 0.19, 0.12), roughness=1.0)
+material("flower_y", None, albedo=(0.95, 0.75, 0.10), roughness=0.7)
+material("flower_w", None, albedo=(0.92, 0.92, 0.88), roughness=0.7)
+material("flower_p", None, albedo=(0.85, 0.30, 0.50), roughness=0.7)
+material("flower_b", None, albedo=(0.30, 0.38, 0.85), roughness=0.7)
 material("glow_green", None, albedo=(0.05, 0.2, 0.08), roughness=0.4, emission=(0.2, 1.0, 0.35), energy=3.0)
 
 # ---------------------------------------------------------------- scene
@@ -207,13 +217,22 @@ add(
     "Sun",
     "DirectionalLight3D",
     ".",
-    f"transform = {T((0, 8, 0), (-38, 42, 0))}\nlight_color = {col(1.0, 0.93, 0.80)}\nlight_energy = 1.35\nlight_angular_distance = 0.5\nshadow_enabled = true\ndirectional_shadow_max_distance = 40.0\n",
+    f"transform = {T((0, 8, 0), (-38, 42, 0))}\nlight_color = {col(1.0, 0.93, 0.80)}\nlight_energy = 1.35\nlight_angular_distance = {0.5 if HIGH else 1.2}\nshadow_enabled = true\ndirectional_shadow_max_distance = 40.0\n",
+)
+
+# One reflection probe for the courtyard: the polished plinth and the metal props reflect the walls and the pergola
+# on every quality level, also where screen-space reflections are off.
+add(
+    "ReflectionProbe",
+    "ReflectionProbe",
+    ".",
+    f"transform = {T((0, 2.3, 0))}\nupdate_mode = 0\nbox_projection = true\nsize = Vector3(14, 4.6, 14)\nintensity = 1.0\n",
 )
 
 # ground: tiled courtyard, grass outside
 add("Courtyard", "Node3D", ".")
 block("Floor", "Courtyard", (14, 0.3, 14), (0, -0.15, 0), "floor", collide=True)
-mi("Grass", "Courtyard", mesh("PlaneMesh", "grass", ["size = Vector2(400, 400)"]), "grass", (0, -0.31, 0))
+mi("Grass", "Courtyard", mesh("PlaneMesh", "grass", ["size = Vector2(600, 600)"]), "grass", (0, -0.31, 0))
 
 # walls
 add("Walls", "Node3D", ".")
@@ -301,28 +320,192 @@ add(
 # columns for depth at the entrance
 block("EntranceColumnL", "Props", (0.5, H, 0.5), (-6.75, H / 2, 6.75), "plaster", collide=True)
 
-# trees in the distance give the horizon something to look at
-add("Trees", "Node3D", ".")
-trunk = mesh(
-    "CylinderMesh", "trunk", ["top_radius = 0.28", "bottom_radius = 0.38", "height = 4.0", "radial_segments = 16"]
+# ---------------------------------------------------------------- landscape outside the walls
+rnd = random.Random(2024)
+unit_sphere = mesh("SphereMesh", "unit_sphere", ["radial_segments = 24", "rings = 12", "radius = 0.5", "height = 1.0"])
+unit_cone = mesh(
+    "CylinderMesh", "unit_cone", ["top_radius = 0.0", "bottom_radius = 1.0", "height = 2.0", "radial_segments = 16"]
 )
-crown_a = mesh("SphereMesh", "crown_a", ["radius = 2.6", "height = 5.2", "radial_segments = 24", "rings = 12"])
-crown_b = mesh("SphereMesh", "crown_b", ["radius = 1.9", "height = 3.8", "radial_segments = 24", "rings = 12"])
-for i, (x, z, sc) in enumerate((
-    (-24, -22, 1.2),
-    (-10, -30, 1.0),
-    (6, -26, 1.3),
-    (22, -20, 1.1),
-    (34, -6, 1.2),
-    (30, 10, 0.9),
-    (-30, -6, 1.1),
-    (-34, 12, 1.3),
-    (-20, 24, 1.0),
-    (14, -38, 1.4),
+unit_trunk = mesh(
+    "CylinderMesh", "unit_trunk", ["top_radius = 0.7", "bottom_radius = 1.0", "height = 1.0", "radial_segments = 12"]
+)
+GROUND = -0.31
+
+# hills and low mounds break up the flat meadow; the fog softens the far ones
+add("Terrain", "Node3D", ".")
+for i, (x, z, sx, sy, sz) in enumerate((
+    (-90, -120, 150, 36, 90),
+    (60, -140, 190, 48, 100),
+    (170, -40, 120, 30, 160),
+    (-170, 10, 110, 26, 150),
+    (-40, 150, 190, 30, 80),
+    (110, 120, 140, 34, 90),
 )):
-    mi("Trunk%d" % i, "Trees", trunk, "bark", (x, 2.0 * sc, z))
-    mi("CrownA%d" % i, "Trees", crown_a, "leaf", (x, 5.2 * sc, z))
-    mi("CrownB%d" % i, "Trees", crown_b, "leaf", (x + 1.2 * sc, 7.0 * sc, z - 0.6 * sc))
+    mi(
+        "Hill%d" % i,
+        "Terrain",
+        unit_sphere,
+        "grass",
+        (x, GROUND - sy * 0.18, z),
+        (0, rnd.uniform(0, 180), 0),
+        sc=(sx, sy, sz),
+    )
+for i, (x, z, sx, h, sz) in enumerate((
+    (16, -8, 14, 1.6, 10),
+    (-18, -14, 18, 2.4, 12),
+    (22, 14, 16, 1.4, 12),
+    (-16, 16, 14, 1.8, 10),
+    (4, -26, 22, 3.0, 12),
+)):
+    mi(
+        "Mound%d" % i,
+        "Terrain",
+        unit_sphere,
+        "grass",
+        (x, GROUND + h - h * 1.15, z),
+        (0, rnd.uniform(0, 180), 0),
+        sc=(sx, h * 2.3, sz),
+    )
+
+# a path of stone slabs leaves the courtyard and bends to the right
+add("Path", "Node3D", ".")
+slab = mesh("BoxMesh", "slab", ["size = Vector3(1.7, 0.2, 1.2)"])
+px, pz = 0.5, 7.9
+for i in range(26):
+    t = i / 25.0
+    ang = math.radians(8 + 55 * t)
+    px += math.sin(ang) * 1.3
+    pz += math.cos(ang) * 1.3
+    jitter = rnd.uniform(-0.12, 0.12)
+    mi(
+        "Slab%d" % i,
+        "Path",
+        slab,
+        "floor",
+        (px + jitter, -0.2, pz),
+        (0, math.degrees(ang) + rnd.uniform(-6, 6), 0),
+    )
+
+add("Rocks", "Node3D", ".")
+rock_spots = [
+    (9.5, 6.0),
+    (11, 3.2),
+    (-9.0, 9.0),
+    (14, 14),
+    (19, 7.5),
+    (-12, 12),
+    (8, -10),
+    (-11, -9.5),
+    (13, -14),
+    (24, 2),
+]
+for i, (x, z) in enumerate(rock_spots):
+    n = 3 if i % 2 == 0 else 2
+    for k in range(n):
+        sx = rnd.uniform(0.8, 1.9)
+        mi(
+            "Rock%d_%d" % (i, k),
+            "Rocks",
+            unit_sphere,
+            "rock",
+            (x + rnd.uniform(-1.0, 1.0), GROUND + 0.1 * sx, z + rnd.uniform(-1.0, 1.0)),
+            (rnd.uniform(-10, 10), rnd.uniform(0, 180), rnd.uniform(-10, 10)),
+            sc=(sx, sx * rnd.uniform(0.45, 0.8), sx * rnd.uniform(0.7, 1.1)),
+        )
+
+add("Bushes", "Node3D", ".")
+for i, (x, z) in enumerate(((7.6, 9.8), (-8.8, 7.6), (10.2, -4.2), (-9.6, -3.4), (12, 10), (-10.5, -8.5), (9, -9))):
+    for k in range(3):
+        sx = rnd.uniform(1.0, 1.7)
+        mi(
+            "Bush%d_%d" % (i, k),
+            "Bushes",
+            unit_sphere,
+            ("leaf", "leaf2")[(i + k) % 2],
+            (x + rnd.uniform(-0.8, 0.8), GROUND + 0.35 * sx, z + rnd.uniform(-0.8, 0.8)),
+            sc=(sx, sx * 0.75, sx),
+        )
+
+add("Trees", "Node3D", ".")
+
+
+def conifer(i, x, z, s):
+    root = "Trees/" + "Pine%d" % i
+    add(root.split("/")[1], "Node3D", "Trees", f"transform = {T((x, GROUND, z))}\n")
+    mi("Trunk", root, unit_trunk, "bark", (0, 0.9 * s, 0), sc=(0.35 * s, 1.8 * s, 0.35 * s))
+    for k in range(4):
+        r = (2.0 - 0.38 * k) * s
+        mi("Tier%d" % k, root, unit_cone, "pine", (0, (1.6 + 1.5 * k) * s, 0), (0, 25 * k, 0), sc=(r, 0.95 * s, r))
+
+
+def broadleaf(i, x, z, s, mats):
+    root = "Trees/" + "Oak%d" % i
+    add(root.split("/")[1], "Node3D", "Trees", f"transform = {T((x, GROUND, z), (0, rnd.uniform(0, 180), 0))}\n")
+    mi("Trunk", root, unit_trunk, "bark", (0, 1.8 * s, 0), sc=(0.8 * s, 3.6 * s, 0.8 * s))
+    for k in range(6):
+        a = k * 1.05 + rnd.uniform(-0.3, 0.3)
+        rr = 0 if k == 0 else rnd.uniform(1.2, 2.0) * s
+        size = rnd.uniform(2.6, 3.8) * s
+        mi(
+            "Crown%d" % k,
+            root,
+            unit_sphere,
+            mats[k % len(mats)],
+            (math.cos(a) * rr, (4.6 + (0.9 if k == 0 else rnd.uniform(-0.4, 0.9))) * s, math.sin(a) * rr),
+            sc=(size, size * rnd.uniform(0.7, 0.95), size),
+        )
+
+
+def birch(i, x, z, s):
+    root = "Trees/" + "Birch%d" % i
+    add(root.split("/")[1], "Node3D", "Trees", f"transform = {T((x, GROUND, z), (0, 0, rnd.uniform(-2, 2)))}\n")
+    mi("Trunk", root, unit_trunk, "birch", (0, 2.6 * s, 0), sc=(0.24 * s, 5.2 * s, 0.24 * s))
+    for k in range(5):
+        a = k * 2.4
+        rr = 0.0 if k == 4 else 0.9 * s
+        size = (2.9 - 0.25 * k) * s
+        mi(
+            "Crown%d" % k,
+            root,
+            unit_sphere,
+            ("leaf2", "leaf3", "leaf2", "leaf")[k % 4],
+            (math.cos(a) * rr, (3.8 + 0.7 * k) * s, math.sin(a) * rr),
+            sc=(size, size * 0.8, size),
+        )
+
+
+tree_spots = [
+    (-4.5, -14, "oak", 1.0), (5, -17, "pine", 1.2), (13, -5, "oak", 1.1), (17, 4, "birch", 1.0),
+    (-14, -4, "pine", 1.1), (-16, 8, "oak", 1.2), (-9, -19, "birch", 1.1), (22, -12, "pine", 1.4),
+    (26, 8, "oak", 1.3), (-26, -12, "pine", 1.5), (-24, 14, "oak", 1.3), (12, 22, "birch", 1.1),
+    (-6, 26, "pine", 1.3), (30, -26, "oak", 1.5), (-34, -28, "birch", 1.3), (0, -36, "pine", 1.6),
+    (40, 4, "pine", 1.5), (-42, 2, "oak", 1.6), (20, 34, "pine", 1.5), (-22, 36, "oak", 1.5),
+]  # fmt: skip
+if not HIGH:
+    tree_spots = tree_spots[::2]
+leaf_sets = (("leaf", "leaf2", "leaf"), ("leaf2", "leaf", "leaf3"), ("leaf", "leaf", "leaf2"))
+for i, (x, z, kind, s) in enumerate(tree_spots):
+    if kind == "pine":
+        conifer(i, x, z, s)
+    elif kind == "oak":
+        broadleaf(i, x, z, s, leaf_sets[i % 3])
+    else:
+        birch(i, x, z, s)
+
+if HIGH:
+    add("Flowers", "Node3D", ".")
+    bud = mesh("SphereMesh", "bud", ["radial_segments = 8", "rings = 4", "radius = 0.07", "height = 0.14"])
+    for i in range(70):
+        cx, cz = rnd.choice(((11, 8), (-9, 10), (15, -2), (-12, -6), (6, 14)))
+        mi(
+            "Flower%d" % i,
+            "Flowers",
+            bud,
+            ("flower_y", "flower_w", "flower_p", "flower_b")[i % 4],
+            (cx + rnd.gauss(0, 2.2), GROUND + 0.18, cz + rnd.gauss(0, 2.2)),
+            shadow="off",
+            sc=(1, 1, 1),
+        )
 
 add(
     "Camera",
@@ -357,10 +540,13 @@ sdfgi_enabled = true
 sdfgi_use_occlusion = true
 sdfgi_min_cell_size = 0.2
 volumetric_fog_enabled = true
-volumetric_fog_density = 0.024
-volumetric_fog_albedo = {col(0.85, 0.88, 0.95)}
-volumetric_fog_gi_inject = 1.0
-volumetric_fog_ambient_inject = 0.3
+volumetric_fog_density = 0.005
+volumetric_fog_albedo = {col(1.0, 0.97, 0.92)}
+volumetric_fog_anisotropy = 0.75
+volumetric_fog_length = 48.0
+volumetric_fog_sky_affect = 0.0
+volumetric_fog_gi_inject = 0.5
+volumetric_fog_ambient_inject = 0.0
 """
     return f"""[gd_resource type="Environment" format=3]
 
@@ -388,9 +574,9 @@ tonemap_mode = 3
 tonemap_exposure = 0.95
 tonemap_white = 8.0
 {extra}glow_enabled = true
-glow_intensity = 0.5
-glow_bloom = 0.03
-glow_hdr_threshold = 1.1
+glow_intensity = {0.5 if high else 0.8}
+glow_bloom = {0.03 if high else 0.08}
+glow_hdr_threshold = {1.1 if high else 0.9}
 fog_enabled = true
 fog_light_color = {col(0.74, 0.79, 0.84)}
 fog_light_energy = 1.0

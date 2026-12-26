@@ -36,7 +36,7 @@
 		{
 			"id": "3d_high",
 			"name": "3D (high quality)",
-			"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; Ultra adds SDFGI global illumination.",
+			"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; High adds SDFGI global illumination, and Ultra adds more rays, temporal anti-aliasing and full-resolution screen-space effects.",
 			"renderer": "forward_plus",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
@@ -51,13 +51,13 @@
 			"files": [
 				{
 					"path": "default_env.tres",
-					"size": 1357,
-					"sha256": "ca89087b664de70dff5e75d96400771e245c35bc4fc5daa9cf231d76d5f88e21"
+					"size": 1448,
+					"sha256": "44801e9b112ee781f8ced8d45a6d79c2afd602e9447fdde05eb94f46319fb38a"
 				},
 				{
 					"path": "main.tscn",
-					"size": 30741,
-					"sha256": "e25e811573839f985f019c0f429cfcfe0d46ddf73b4a51197791d9c2e3743e03"
+					"size": 97749,
+					"sha256": "19f143a240bc486bbd37c6b3b59fe1edfb83bfff7a26e0555fcc38fc128ed11e"
 				},
 				{
 					"path": "scripts/demo.gd",
@@ -130,6 +130,36 @@
 					"sha256": "33c7585ec00ce5f975cb63ab2360a63a1631a09686586ce8f46a74929340d1e5"
 				},
 				{
+					"path": "textures/grass_albedo.png",
+					"size": 1453225,
+					"sha256": "69fee182594f4f58d15bcfe214dd7abef814dd187accdb57cf585dfb92299c8e"
+				},
+				{
+					"path": "textures/grass_albedo.png.import",
+					"size": 541,
+					"sha256": "84f2e3c0fb92cf524eb53c95123bfead7706caef1b07ec045d77c935ed8edf12"
+				},
+				{
+					"path": "textures/grass_normal.png",
+					"size": 2650692,
+					"sha256": "0095e524375f074a97be307c4723f15019eb919fad2eb03e6f00b66fc41feaab"
+				},
+				{
+					"path": "textures/grass_normal.png.import",
+					"size": 541,
+					"sha256": "4dab549bf2fb1b760f64963e913652875437876a664305a7c909b423f8a2b2df"
+				},
+				{
+					"path": "textures/grass_roughness.png",
+					"size": 549764,
+					"sha256": "a9d7b918f415852a89890d937aaab7a00f5046149d14342ca25f2d3a3a6cb7c5"
+				},
+				{
+					"path": "textures/grass_roughness.png.import",
+					"size": 544,
+					"sha256": "f0e77fe0e25bc8f75a92dc349adf8684d9f1e5b777c76dda19173b6bfb4de2bb"
+				},
+				{
 					"path": "textures/plaster_albedo.png",
 					"size": 172002,
 					"sha256": "9571ec7cc101a94a8aed79c6287be82ae89f997331f74d83d7ddf4ad938ecd8d"
@@ -158,6 +188,36 @@
 					"path": "textures/plaster_roughness.png.import",
 					"size": 546,
 					"sha256": "01decc325862df43a3d472ef732b926b95dec0f4a372db2abc93cd1ddaf6cade"
+				},
+				{
+					"path": "textures/rock_albedo.png",
+					"size": 1493812,
+					"sha256": "05d68aec6f19f56e24329ce0f691f7410e99eac4758b5d35c14cb0e3b2ba36b6"
+				},
+				{
+					"path": "textures/rock_albedo.png.import",
+					"size": 540,
+					"sha256": "560c3ba56129219551a37ee09c8fe302dc5df345109c8ed000b4960e05b1fd9d"
+				},
+				{
+					"path": "textures/rock_normal.png",
+					"size": 2357555,
+					"sha256": "455e8e12c1eb84791d8e6bb4b60f87cbd14403afdfd71dce28c4c2a2ba089bee"
+				},
+				{
+					"path": "textures/rock_normal.png.import",
+					"size": 540,
+					"sha256": "729860dcb73ea8e520cc1079d8232ac0ee956d01e281058a475e8d0070b17610"
+				},
+				{
+					"path": "textures/rock_roughness.png",
+					"size": 570769,
+					"sha256": "e85ec15dac4d0603e6bcba91451122ce024e8ce844434c8ffc5c3f0813c0142d"
+				},
+				{
+					"path": "textures/rock_roughness.png.import",
+					"size": 543,
+					"sha256": "8500e412038d4c9001a7e212dfea41795f342fc09848682b306b280f3cdaa369"
 				},
 				{
 					"path": "textures/wood_albedo.png",
@@ -192,14 +252,14 @@
 			],
 			"preview": {
 				"path": "preview.png",
-				"size": 114571,
-				"sha256": "8c547db9c22bb3a7a753ee275a03ae854b381c77a58c0087c2cf21506d8da0f7"
+				"size": 130808,
+				"sha256": "f8bde8a7d090ac85b00f12ec8a8a72e5c5b57c78505190c0fd6d1bc73915a3cd"
 			}
 		},
 		{
 			"id": "3d_light",
 			"name": "3D (light, for weak hardware and mobile)",
-			"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can still switch the quality level.",
+			"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can switch between Low (renders at 67 % with FXAA, hard shadows, no glow), Medium and High (MSAA, softer shadows) while playing. The Mobile renderer has no screen-space effects, so there is no Ultra level here.",
 			"renderer": "mobile",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
@@ -214,17 +274,17 @@
 				{
 					"path": "default_env.tres",
 					"size": 987,
-					"sha256": "f4ef37236c00a0616dd0258f913c2e87579a27c8a628de7559142cd67b6aaa1f"
+					"sha256": "0c2a5521dc7f6a01ad36e44a491a7d9de43a51763477213d43cee8ec73e782fb"
 				},
 				{
 					"path": "main.tscn",
-					"size": 30719,
-					"sha256": "3eed50b8cb28dfab68ca7b051b21326aceb47eab3c96cb4c2448a82c41d461a5"
+					"size": 64522,
+					"sha256": "53334a9e657e5a31c4ed4cd440c0001fd4dd7f5198a6c3a0250e5eae81a30702"
 				},
 				{
 					"path": "scripts/demo.gd",
-					"size": 1228,
-					"sha256": "461f911ca6b4ed3b83299e3606a4f86aba2f3746b97db8321b2319b1d887ed2b"
+					"size": 1322,
+					"sha256": "284a05fdbc034cbebac27574fb6a5f34e9f09a72f5b91751292beb6a52a12e31"
 				},
 				{
 					"path": "scripts/fly_camera.gd",
@@ -292,6 +352,36 @@
 					"sha256": "33c7585ec00ce5f975cb63ab2360a63a1631a09686586ce8f46a74929340d1e5"
 				},
 				{
+					"path": "textures/grass_albedo.png",
+					"size": 358570,
+					"sha256": "bde3037170c60b03f11552703a692f551562efe220659e9c2fddb31d3b3b06c8"
+				},
+				{
+					"path": "textures/grass_albedo.png.import",
+					"size": 541,
+					"sha256": "84f2e3c0fb92cf524eb53c95123bfead7706caef1b07ec045d77c935ed8edf12"
+				},
+				{
+					"path": "textures/grass_normal.png",
+					"size": 606619,
+					"sha256": "c646c1a847295ce8d1b81c39695027343fd4afdb6ba2a45c687578990b369280"
+				},
+				{
+					"path": "textures/grass_normal.png.import",
+					"size": 541,
+					"sha256": "4dab549bf2fb1b760f64963e913652875437876a664305a7c909b423f8a2b2df"
+				},
+				{
+					"path": "textures/grass_roughness.png",
+					"size": 121032,
+					"sha256": "6af3d894c3b143474107546aff958d69384580e17bf92e6c84d7d981b317d971"
+				},
+				{
+					"path": "textures/grass_roughness.png.import",
+					"size": 544,
+					"sha256": "f0e77fe0e25bc8f75a92dc349adf8684d9f1e5b777c76dda19173b6bfb4de2bb"
+				},
+				{
 					"path": "textures/plaster_albedo.png",
 					"size": 172002,
 					"sha256": "9571ec7cc101a94a8aed79c6287be82ae89f997331f74d83d7ddf4ad938ecd8d"
@@ -320,6 +410,36 @@
 					"path": "textures/plaster_roughness.png.import",
 					"size": 546,
 					"sha256": "01decc325862df43a3d472ef732b926b95dec0f4a372db2abc93cd1ddaf6cade"
+				},
+				{
+					"path": "textures/rock_albedo.png",
+					"size": 421107,
+					"sha256": "87bb980fd3ac42491261f22aa094fabce186ef96f358abb5e2138003935ee043"
+				},
+				{
+					"path": "textures/rock_albedo.png.import",
+					"size": 540,
+					"sha256": "560c3ba56129219551a37ee09c8fe302dc5df345109c8ed000b4960e05b1fd9d"
+				},
+				{
+					"path": "textures/rock_normal.png",
+					"size": 580912,
+					"sha256": "defc4edc5fd6122cd7714603e3cf94ecaf8693981fa66ba38a5c9a7860cc025f"
+				},
+				{
+					"path": "textures/rock_normal.png.import",
+					"size": 540,
+					"sha256": "729860dcb73ea8e520cc1079d8232ac0ee956d01e281058a475e8d0070b17610"
+				},
+				{
+					"path": "textures/rock_roughness.png",
+					"size": 134500,
+					"sha256": "7a9b6a50513cc737586469dc29b1399486f20c9fdacb2b6a4eef0e466abe740f"
+				},
+				{
+					"path": "textures/rock_roughness.png.import",
+					"size": 543,
+					"sha256": "8500e412038d4c9001a7e212dfea41795f342fc09848682b306b280f3cdaa369"
 				},
 				{
 					"path": "textures/wood_albedo.png",
@@ -354,8 +474,8 @@
 			],
 			"preview": {
 				"path": "preview.png",
-				"size": 124471,
-				"sha256": "e241e70554e23e3a3240d0f9c6b1f03d69c9dcde6e04ead4b483ef6094155b61"
+				"size": 128968,
+				"sha256": "925832841ee8c202f084f53c35278517371912390629dbd9b3f03c4fc0465e03"
 			}
 		}
 	]

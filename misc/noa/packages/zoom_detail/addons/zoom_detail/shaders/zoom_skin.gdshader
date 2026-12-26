@@ -21,11 +21,11 @@ uniform vec3 pore_color : source_color = vec3(0.60, 0.36, 0.30);
 uniform float tone_depth_m = 0.00006;
 uniform float furrow_depth_m = 0.000012;
 uniform float field_warp : hint_range(0.0, 0.5) = 0.3; // how much the borders of the fields wander
-uniform float field_dome_m = 0.00006;
+uniform float field_dome_m = 0.00003;
 uniform float fine_furrow_depth_m = 0.000004;
-uniform float pore_depth_m = 0.00002;
+uniform float pore_depth_m = 0.00001;
 uniform float plate_height_m = 0.0000004;
-uniform float micro_height_m = 0.0000002;
+uniform float micro_height_m = 0.00000007;
 uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.40;
 uniform float oily_sheen : hint_range(0.0, 1.0, 0.01) = 0.15;
 uniform float specular : hint_range(0.0, 1.0, 0.01) = 0.45;
@@ -42,7 +42,7 @@ void fragment() {
 	float w0 = zoom_fine_weight(0.02, f) * amount;
 	float w1 = zoom_fine_weight(4.0e-4, f) * zoom_near_weight(1.0e-3, hit.screen) * amount;
 	float w2 = zoom_fine_weight(1.6e-4, f) * zoom_near_weight(4.0e-4, hit.screen) * amount;
-	float w3 = zoom_fine_weight(2.2e-5, f) * zoom_near_weight(3.0e-5, hit.screen) * amount;
+	float w3 = zoom_fine_weight(4.5e-5, f) * zoom_near_weight(3.0e-5, hit.screen) * amount;
 	float w4 = zoom_fine_weight(4.0e-6, f) * zoom_near_weight(3.0e-6, hit.screen) * amount;
 	if ((zoom_band_mask & 1) == 0) { w0 = 0.0; }
 	if ((zoom_band_mask & 2) == 0) { w1 = 0.0; }
@@ -124,6 +124,12 @@ void fragment() {
 		// The dome is a paraboloid around each field's point: it is continuous over the borders, so the borders become
 		// shallow valleys and nothing flips in the middle of a field.
 		G += w1 * field_dome_m * smoothstep(0.0, 0.35, edge) * (-2.0 * v.p1 * v.st) / T1; // zero at the border: no kink
+		// Thin parallel lines on each field (skin markings), in a direction of their own, away from the borders.
+		float wl = zoom_fine_weight(3.0e-5, f) * smoothstep(0.08, 0.35, edge) * (1.0 - 0.7 * prim);
+		float ang = 3.14159 * zoom_rand(v.cell1, 68u);
+		vec2 ldir = vec2(cos(ang), sin(ang));
+		float lph = 6.2831853 * 14.0 * dot(v.p1, ldir) + 6.0 * zoom_rand(v.cell1, 69u);
+		G += w1 * wl * 0.00000022 * 6.2831853 * 14.0 * cos(lph) * (ldir * v.st) / T1;
 		ao *= 1.0 - w1 * 0.12 * depth_mod * groove;
 		shade *= 1.0 - w1 * 0.02 * depth_mod * groove;
 		redness += w1 * 0.3 * groove * depth_mod; // blood shows through the thin skin in the furrows
@@ -131,11 +137,11 @@ void fragment() {
 		float pr = 0.13;
 		vec2 gpr;
 		// Smooth in space (a hashed choice per cell would cut a pore in two where the nearest field changes).
-		float present = smoothstep(0.0, 0.25, zoom_gnoise(c1, l1, 66u, gpr)) * pvalid;
+		float present = smoothstep(0.1, 0.35, zoom_gnoise(c1, l1, 66u, gpr)) * pvalid;
 		float e = exp(-dot(pc, pc) / (pr * pr)) * present;
 		G += w1 * pore_depth_m * e * 2.0 * (-pc * v.st) / (pr * pr) / T1;
-		pore_dark += w1 * e * 0.35;
-		ao *= 1.0 - w1 * 0.25 * e;
+		pore_dark += w1 * e * 0.2;
+		ao *= 1.0 - w1 * 0.1 * e;
 		rough_add += w1 * 0.1 * e;
 		dbg_cell = v.cell1;
 		dbg_edge = edge;
@@ -153,6 +159,10 @@ void fragment() {
 	vec2 l3 = l2;
 	zoom_refine(c3, l3, 13.0);
 	if (w3 > 0.002) {
+		// In patches while they are still small: the first plates show up here and there, weakly, not everywhere at once.
+		vec2 gpt;
+		float patch = mix(0.3, 1.0, smoothstep(-0.25, 0.3, zoom_gnoise(c2, l2, 94u, gpt)));
+		w3 *= mix(1.0, patch * patch, smoothstep(1.0e-6, 4.0e-6, f)) * mix(1.0, w3, 0.5);
 		float T3 = T0 / 1248.0;
 		vec2 gw3;
 		vec2 warp3 = 0.18 * vec2(zoom_gnoise(c3, l3, 85u, gw3), zoom_gnoise(c3, l3, 86u, gw3));
@@ -198,8 +208,8 @@ void fragment() {
 		vec2 gc3;
 		float c = zoom_gnoise(c4 * 3.0 + floor(q3), fract(q3), 93u, gc3);
 		G += w4 * micro_height_m * (ga + gb3 * 2.0 * 0.5 + gc3 * 3.0 * 0.3) / T4;
-		shade *= 1.0 + w4 * 0.04 * a + w4 * 0.02 * b + w4 * 0.015 * c;
-		rough_add += w4 * 0.1 * b;
+		shade *= 1.0 + w4 * 0.015 * a + w4 * 0.008 * b + w4 * 0.006 * c;
+		rough_add += w4 * 0.04 * b;
 	}
 
 	float var_unresolved = fold_strength * ((1.0 - w0) * 0.02 + (1.0 - w1) * 0.05 + (1.0 - w2) * 0.025 + (1.0 - w3) * 0.012 + (1.0 - w4) * 0.006) * amount;

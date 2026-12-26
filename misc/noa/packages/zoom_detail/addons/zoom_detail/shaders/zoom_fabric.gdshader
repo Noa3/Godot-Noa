@@ -159,19 +159,19 @@ void fragment() {
 	float streak = 0.0;
 	if (ws > 0.002) {
 		const float SB = 8.0; // bundles per ply ridge
-		float xs = sc * SB + 0.25 * sin(PI2 * (1.3 * along + 0.7 * yarn_id));
+		float xs = sc * SB + 0.25 * sin(PI2 * (1.0 * along + 0.7 * yarn_id));
 		float is = floor(xs);
 		vec2 gs;
 		float ykey = mod(yarn_id, 4096.0) * 2.0 + (warp_top ? 0.0 : 1.0);
 		float ns = zoom_vnoise(vec2(is + SB * c1a, ykey), vec2(xs - is, 0.0), 91u, gs);
-		float ns2 = zoom_vnoise(vec2(floor(xs * 2.7) + 2.7 * SB * c1a, ykey), vec2(fract(xs * 2.7), 0.0), 92u, gs);
+		float ns2 = zoom_vnoise(vec2(floor(xs * 3.0) + 3.0 * SB * c1a, ykey), vec2(fract(xs * 3.0), 0.0), 92u, gs);
 		streak = 0.6 * (ns - 0.5) + 0.4 * (ns2 - 0.5);
 		// the slope of the streak profile (numerically, the lattice is cheap)
 		float e = 0.03;
 		float xs2 = xs + e;
 		float is2 = floor(xs2);
 		float nsb = zoom_vnoise(vec2(is2 + SB * c1a, ykey), vec2(xs2 - is2, 0.0), 91u, gs);
-		float nsb2 = zoom_vnoise(vec2(floor(xs2 * 2.7) + 2.7 * SB * c1a, ykey), vec2(fract(xs2 * 2.7), 0.0), 92u, gs);
+		float nsb2 = zoom_vnoise(vec2(floor(xs2 * 3.0) + 3.0 * SB * c1a, ykey), vec2(fract(xs2 * 3.0), 0.0), 92u, gs);
 		float dstreak = (0.6 * (nsb - ns) + 0.4 * (nsb2 - ns2)) / e;
 		gfib += ws * streak_height_m * 2.0 * dstreak * SB * gsc;
 		height += ws * streak_height_m * streak;

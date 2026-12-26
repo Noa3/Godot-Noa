@@ -19,6 +19,9 @@ import tempfile
 import time
 from pathlib import Path
 
+# The export log is searched for English lines, so the editor must not pick up the language of the machine.
+os.environ.update(LC_ALL="C", LANG="C", LANGUAGE="en")
+
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "tests" / "texture_scale_project"
 

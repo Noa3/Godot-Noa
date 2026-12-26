@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PhysicsDebugger" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A debug view of the physics world with body states, velocities, counts and warnings.
+	</brief_description>
+	<description>
+		Draws the collision shapes of all physics objects in the scene tree in a color that tells what each one is doing: static, kinematic (animatable or frozen), awake, sleeping, character or trigger. Awake rigid bodies get a line that shows their velocity. A text overlay shows how many objects of each kind exist in the 3D and the 2D physics world and warns about setups that usually go wrong, like fast bodies without continuous collision detection, bodies far from the origin, or more bodies than the Jolt limit allows.
+		The debugger only exists in editor and debug builds. It is not part of release export templates, so code that uses it has to check [method ClassDB.class_exists] first.
+		Add it to a scene, or let the project start it: set [code]debug/physics/debugger/enabled[/code] to show it from the start, and [code]debug/physics/debugger/toggle_key[/code] to a key code (for example 4194339 for F8, because F9 is often taken by other debug tools) to show and hide it with that key while the game runs.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_statistics_2d" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns how many 2D physics objects there are, as a dictionary with the keys [code]bodies[/code], [code]static[/code], [code]kinematic[/code], [code]awake[/code], [code]sleeping[/code], [code]character[/code] and [code]trigger[/code]. Empty while the debugger is disabled.
+			</description>
+		</method>
+		<method name="get_statistics_3d" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Like [method get_statistics_2d], for the 3D physics world.
+			</description>
+		</method>
+		<method name="get_warnings" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the warnings that are shown in the overlay. They are recomputed twice a second while the debugger is enabled.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], nothing is drawn and nothing is tracked.
+		</member>
+		<member name="show_overlay" type="bool" setter="set_show_overlay" getter="is_overlay_shown" default="true">
+			Shows the text overlay with the counts and warnings.
+		</member>
+		<member name="show_shapes" type="bool" setter="set_show_shapes" getter="are_shapes_shown" default="true">
+			Draws the collision shapes in the color of their state.
+		</member>
+		<member name="show_velocities" type="bool" setter="set_show_velocities" getter="are_velocities_shown" default="true">
+			Draws a line for the velocity of every awake rigid body.
+		</member>
+		<member name="toggle_key" type="int" setter="set_toggle_key" getter="get_toggle_key" default="0">
+			A [enum Key] that enables and disables the debugger while the game runs. [code]0[/code] means no key.
+		</member>
+		<member name="velocity_scale" type="float" setter="set_velocity_scale" getter="get_velocity_scale" default="0.25">
+			The velocity lines show how far a body travels in this many seconds.
+		</member>
+	</members>
+</class>

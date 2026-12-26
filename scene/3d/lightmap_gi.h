@@ -255,12 +255,27 @@ private:
 	int _bsp_get_simplex_side(const LocalVector<Vector3> &p_points, const LocalVector<BSPSimplex> &p_simplices, const Plane &p_plane, uint32_t p_simplex) const;
 	int32_t _compute_bsp_tree(const LocalVector<Vector3> &p_points, const LocalVector<Plane> &p_planes, LocalVector<int32_t> &planes_tested, const LocalVector<BSPSimplex> &p_simplices, const LocalVector<int32_t> &p_simplex_indices, LocalVector<BSPNode> &bsp_nodes);
 
+	// Records when each named phase of a bake starts (see get_last_bake_stats()).
+	struct BakeTimeline {
+		struct Phase {
+			String name;
+			uint64_t start_usec = 0;
+		};
+		LocalVector<Phase> phases;
+		uint64_t begin_usec = 0;
+
+		void mark(const String &p_name);
+	};
+
 	struct BakeStepUD {
 		Lightmapper::BakeStepFunc func;
 		void *ud = nullptr;
 		float from_percent = 0.0;
 		float to_percent = 0.0;
+		BakeTimeline *timeline = nullptr;
 	};
+
+	Dictionary last_bake_stats;
 
 	static bool _lightmap_bake_step_function(float p_completion, const String &p_text, void *ud, bool p_refresh);
 
@@ -359,6 +374,12 @@ public:
 	AABB get_aabb() const override;
 
 	BakeError bake(Node *p_from_node, String p_image_data_path = "", Lightmapper::BakeStepFunc p_bake_step = nullptr, void *p_bake_userdata = nullptr);
+
+	// Timing and size numbers of the last bake of this node: "total_msec", "phases" (array of {name, msec}),
+	// "texture_count", "texture_size", "mesh_count", "light_count", "probe_count", "quality", "bounces".
+	Dictionary get_last_bake_stats() const { return last_bake_stats; }
+	// Script-friendly bake without a progress callback (for build servers and tests). Needs a lightmapper (editor builds).
+	Error bake_to_file(Node *p_from_node, const String &p_image_data_path);
 
 	virtual PackedStringArray get_configuration_warnings() const override;
 

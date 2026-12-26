@@ -39,6 +39,7 @@
 #include "core/math/geometry_3d.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
+#include "core/os/os.h"
 #include "scene/3d/light_3d.h"
 #include "scene/3d/lightmap_probe.h"
 #include "scene/3d/mesh_instance_3d.h"
@@ -750,9 +751,20 @@ int32_t LightmapGI::_compute_bsp_tree(const LocalVector<Vector3> &p_points, cons
 	return node_index;
 }
 
+void LightmapGI::BakeTimeline::mark(const String &p_name) {
+	Phase p;
+	p.name = p_name;
+	p.start_usec = OS::get_singleton()->get_ticks_usec();
+	phases.push_back(p);
+}
+
 bool LightmapGI::_lightmap_bake_step_function(float p_completion, const String &p_text, void *ud, bool p_refresh) {
 	BakeStepUD *bsud = (BakeStepUD *)ud;
 	bool ret = false;
+	if (bsud->timeline && p_refresh) {
+		// A refresh step marks the start of a new phase; steps that only update the percentage do not.
+		bsud->timeline->mark(p_text);
+	}
 	if (bsud->func) {
 		ret = bsud->func(bsud->from_percent + p_completion * (bsud->to_percent - bsud->from_percent), p_text, bsud->ud, p_refresh);
 	}
@@ -1077,6 +1089,61 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	Ref<Lightmapper> lightmapper = Lightmapper::create();
 	ERR_FAIL_COND_V(lightmapper.is_null(), BAKE_ERROR_NO_LIGHTMAPPER);
 
+	// Every step of the bake goes through a wrapper that records when each phase starts. The result is
+	// available from get_last_bake_stats() (also for failed or aborted bakes, up to the point they reached).
+	struct TimelineRecorder {
+		LightmapGI *self = nullptr;
+		BakeTimeline timeline;
+		BakeStepUD outer;
+		int mesh_count = 0;
+		int light_count = 0;
+		int probe_count = 0;
+		int quality = 0;
+		int bounces = 0;
+		Ref<Lightmapper> lightmapper;
+
+		~TimelineRecorder() {
+			const uint64_t end = OS::get_singleton()->get_ticks_usec();
+			Array phases;
+			for (uint32_t i = 0; i < timeline.phases.size(); i++) {
+				const uint64_t next = i + 1 < timeline.phases.size() ? timeline.phases[i + 1].start_usec : end;
+				Dictionary d;
+				d["name"] = timeline.phases[i].name;
+				d["msec"] = double(next - timeline.phases[i].start_usec) / 1000.0;
+				phases.push_back(d);
+			}
+			Dictionary stats;
+			stats["total_msec"] = double(end - timeline.begin_usec) / 1000.0;
+			stats["phases"] = phases;
+			stats["mesh_count"] = mesh_count;
+			stats["light_count"] = light_count;
+			stats["probe_count"] = probe_count;
+			stats["quality"] = quality;
+			stats["bounces"] = bounces;
+			if (lightmapper.is_valid() && lightmapper->get_bake_texture_count() > 0) {
+				stats["texture_count"] = lightmapper->get_bake_texture_count();
+				Ref<Image> first = lightmapper->get_bake_texture(0);
+				if (first.is_valid()) {
+					stats["texture_size"] = Vector2i(first->get_width(), first->get_height());
+				}
+			}
+			self->last_bake_stats = stats;
+		}
+	};
+	TimelineRecorder recorder;
+	recorder.self = this;
+	recorder.timeline.begin_usec = OS::get_singleton()->get_ticks_usec();
+	recorder.outer.func = p_bake_step;
+	recorder.outer.ud = p_bake_userdata;
+	recorder.outer.from_percent = 0.0;
+	recorder.outer.to_percent = 1.0;
+	recorder.outer.timeline = &recorder.timeline;
+	recorder.lightmapper = lightmapper;
+	recorder.quality = bake_quality;
+	recorder.bounces = bounces;
+	p_bake_step = _lightmap_bake_step_function;
+	p_bake_userdata = &recorder.outer;
+
 	BakeStepUD bsud;
 	bsud.func = p_bake_step;
 	bsud.ud = p_bake_userdata;
@@ -1098,6 +1165,9 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		if (meshes_found.is_empty()) {
 			return BAKE_ERROR_NO_MESHES;
 		}
+		recorder.mesh_count = meshes_found.size();
+		recorder.light_count = lights_found.size();
+		recorder.probe_count = probes_found.size();
 		// create mesh data for insert
 
 		//get the base material textures, help compute atlas size and bounds
@@ -1497,6 +1567,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	}
 
 	// POSTBAKE: Save Textures.
+	recorder.timeline.mark(RTR("Saving and importing lightmap textures"));
 	TypedArray<TextureLayered> lightmap_textures;
 	TypedArray<TextureLayered> shadowmask_textures;
 
@@ -1515,6 +1586,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	}
 
 	// POSTBAKE: Save Light Data.
+	recorder.timeline.mark(RTR("Building light data"));
 	Ref<LightmapGIData> gi_data;
 
 	if (get_light_data().is_valid()) {
@@ -1696,6 +1768,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		gi_data->set_capture_data(bounds, interior, Vector<Vector3>(probe_points), Vector<Color>(probe_sh), gi_data->get_capture_tetrahedra(), gi_data->get_capture_bsp_tree(), exposure_normalization, bake_probe_hash);
 	}
 
+	recorder.timeline.mark(RTR("Saving light data"));
 	gi_data->set_path(p_image_data_path, true);
 	Error err = ResourceSaver::save(gi_data);
 
@@ -1707,6 +1780,12 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	update_configuration_warnings();
 
 	return BAKE_ERROR_OK;
+}
+
+Error LightmapGI::bake_to_file(Node *p_from_node, const String &p_image_data_path) {
+	const BakeError err = bake(p_from_node, p_image_data_path);
+	ERR_FAIL_COND_V_MSG(err != BAKE_ERROR_OK, FAILED, vformat("Lightmap bake failed (BakeError %d).", int(err)));
+	return OK;
 }
 
 void LightmapGI::_notification(int p_what) {
@@ -2151,6 +2230,8 @@ void LightmapGI::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_specular_intensity"), &LightmapGI::get_specular_intensity);
 
 	//	ClassDB::bind_method(D_METHOD("bake", "from_node"), &LightmapGI::bake, DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("bake_to_file", "from_node", "image_data_path"), &LightmapGI::bake_to_file);
+	ClassDB::bind_method(D_METHOD("get_last_bake_stats"), &LightmapGI::get_last_bake_stats);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "quality", PROPERTY_HINT_ENUM, "Low,Medium,High,Ultra"), "set_bake_quality", "get_bake_quality");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "supersampling"), "set_supersampling_enabled", "is_supersampling_enabled");

@@ -594,8 +594,10 @@ void RenderRaytracing::_free_viewport_state_internal(RTViewportState *p_state) {
 	if (p_state->light_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(p_state->light_buffer);
 	}
-	if (p_state->radiance_cache_buffer.is_valid()) {
-		RD::get_singleton()->free_rid(p_state->radiance_cache_buffer);
+	for (int i = 0; i < 2; i++) {
+		if (p_state->radiance_cache_buffer[i].is_valid()) {
+			RD::get_singleton()->free_rid(p_state->radiance_cache_buffer[i]);
+		}
 	}
 	if (p_state->params_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(p_state->params_buffer);
@@ -6047,22 +6049,33 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		rb->clear_context(RB_SCOPE_RT_TIMING);
 	}
 
-	// Binding 44: world-space radiance cache cells (RT_FLAG_RADIANCE_CACHE). Same constant as RT_RC_CELL_COUNT in the shader.
+	// Bindings 44-45: world-space radiance cache cells, one buffer per frame parity (RT_FLAG_RADIANCE_CACHE). A frame writes the
+	// buffer of its parity and reads the other one, so reads never race with writes. The one a frame writes is cleared first.
+	// RC_CELL_COUNT must match RT_RC_CELL_COUNT in the shader; a cell is 32 bytes.
 	if (p_rt_flags & SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE) {
-		constexpr uint32_t RC_CELL_COUNT = 1u << 20;
-		if (!p_state->radiance_cache_buffer.is_valid()) {
-			p_state->radiance_cache_buffer = RD::get_singleton()->storage_buffer_create(RC_CELL_COUNT * 16);
-			RD::get_singleton()->set_resource_name(p_state->radiance_cache_buffer, "RT Radiance Cache");
-			RD::get_singleton()->buffer_clear(p_state->radiance_cache_buffer, 0, RC_CELL_COUNT * 16);
+		constexpr uint32_t RC_CELL_COUNT = 1u << 19;
+		constexpr uint32_t RC_BUFFER_SIZE = RC_CELL_COUNT * 32;
+		for (int i = 0; i < 2; i++) {
+			if (!p_state->radiance_cache_buffer[i].is_valid()) {
+				p_state->radiance_cache_buffer[i] = RD::get_singleton()->storage_buffer_create(RC_BUFFER_SIZE);
+				RD::get_singleton()->set_resource_name(p_state->radiance_cache_buffer[i], "RT Radiance Cache");
+				RD::get_singleton()->buffer_clear(p_state->radiance_cache_buffer[i], 0, RC_BUFFER_SIZE);
+			}
+			RD::Uniform u;
+			u.binding = 44 + i;
+			u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+			u.append_id(p_state->radiance_cache_buffer[i]);
+			uniforms.push_back(u);
 		}
-		RD::Uniform u;
-		u.binding = 44;
-		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
-		u.append_id(p_state->radiance_cache_buffer);
-		uniforms.push_back(u);
-	} else if (p_state->radiance_cache_buffer.is_valid()) {
-		RD::get_singleton()->free_rid(p_state->radiance_cache_buffer);
-		p_state->radiance_cache_buffer = RID();
+		// frame_counter was advanced when the parameters were written, so this frame's parity is one behind it.
+		RD::get_singleton()->buffer_clear(p_state->radiance_cache_buffer[(p_state->frame_counter - 1u) & 1u], 0, RC_BUFFER_SIZE);
+	} else {
+		for (int i = 0; i < 2; i++) {
+			if (p_state->radiance_cache_buffer[i].is_valid()) {
+				RD::get_singleton()->free_rid(p_state->radiance_cache_buffer[i]);
+				p_state->radiance_cache_buffer[i] = RID();
+			}
+		}
 	}
 
 	// Bindings 42-43: light reservoirs of the primary hits, one image per frame parity (RT_FLAG_LIGHT_REUSE_ENABLED).

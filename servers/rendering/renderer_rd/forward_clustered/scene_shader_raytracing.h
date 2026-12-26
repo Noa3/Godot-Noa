@@ -90,6 +90,7 @@ public:
 		RT_FLAG_LIGHT_REUSE_SPATIAL = (1 << 10), // rendering/pathtracing/light_reuse_spatial: also reuse neighbours (faster, slightly darker).
 		RT_FLAG_RADIANCE_CACHE = (1 << 11), // rendering/pathtracing/radiance_cache/enabled: world-space hash grid of light, see RAYTRACING.md.
 		RT_FLAG_RADIANCE_CACHE_DEBUG = (1 << 12), // rendering/pathtracing/radiance_cache/debug_cells: paint primary hits with their cache cell.
+		RT_FLAG_RADIANCE_CACHE_SHOW = (1 << 13), // rendering/pathtracing/radiance_cache/debug_radiance: show what the cache holds at primary hits.
 	};
 
 	// Sample count encoding (must match shader RT_SAMPLE_MODE_* defines).
@@ -111,7 +112,7 @@ public:
 
 	static_assert(RT_SAMPLE_MODE_SHIFT + 2 == RT_MAX_BOUNCES_SHIFT && RT_MAX_BOUNCES_SHIFT + 4 == 32, "Sample mode and bounces occupy the top 6 bits.");
 	static_assert(RT_MAX_BOUNCES_LIMIT <= RT_MAX_BOUNCES_MASK, "Bounce limit must fit the bounce field.");
-	static_assert(uint32_t(RT_FLAG_RADIANCE_CACHE_DEBUG) < (1u << RT_SAMPLE_MODE_SHIFT), "Feature flags must stay below the sample mode field; update when adding flags.");
+	static_assert(uint32_t(RT_FLAG_RADIANCE_CACHE_SHOW) < (1u << RT_SAMPLE_MODE_SHIFT), "Feature flags must stay below the sample mode field; update when adding flags.");
 
 	// RT pipeline limits (must match GLSL payload/hit attribute struct sizes).
 	// 1: primary/bounce from raygen

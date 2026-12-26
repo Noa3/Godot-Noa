@@ -86,12 +86,19 @@ float rt_ndc_depth(vec3 p_world_pos) {
 }
 
 #ifdef RT_RADIANCE_CACHE
-// World-space radiance cache, stage 1: a hash grid of cells with a stored key and four counters, no lighting yet.
-// The cell is a cube of RT_RC_CELL_SIZE metres; RT_RC_CELL_COUNT (power of two) must match RC_CELL_COUNT in render_raytracing.cpp.
+// World-space radiance cache: a hash grid of cells of RT_RC_CELL_SIZE metres. Two buffers (bindings 44, 45), one per frame
+// parity: a frame adds to the buffer of its parity (cleared at the start of the frame) and reads the other one, which holds
+// the complete previous frame. RT_RC_CELL_COUNT (power of two) must match RC_CELL_COUNT in render_raytracing.cpp.
+// A cell is two uvec4: [2i] = (key, sample count, 0, 0), [2i + 1] = (r, g, b, 0) as sums in 1/RT_RC_FIXED units.
 #define RT_RC_CELL_SIZE 0.5
-#define RT_RC_CELL_COUNT 1048576u
-layout(set = 0, binding = 44, std430) buffer RTRadianceCache {
-	uvec4 rt_rc_cells[]; // x = key check (hash of the cell, never 0), y/z/w reserved for the radiance sum and count.
+#define RT_RC_CELL_COUNT 524288u
+#define RT_RC_FIXED 256.0
+#define RT_RC_MAX_RADIANCE 8.0 // one sample is clamped to this, so a cell can take about 2 million samples per frame.
+layout(set = 0, binding = 44, std430) buffer RTRadianceCache0 {
+	uvec4 rt_rc_cells_0[];
+};
+layout(set = 0, binding = 45, std430) buffer RTRadianceCache1 {
+	uvec4 rt_rc_cells_1[];
 };
 
 ivec3 rt_rc_cell(vec3 p_world_pos) {
@@ -111,6 +118,65 @@ uint rt_rc_hash(ivec3 p_cell) {
 
 uint rt_rc_index(ivec3 p_cell) {
 	return rt_rc_hash(p_cell) & (RT_RC_CELL_COUNT - 1u);
+}
+
+// Non-zero key that tells two cells with the same index apart (a different mix of the cell, not the index bits).
+uint rt_rc_key(ivec3 p_cell) {
+	return (rt_rc_hash(p_cell + ivec3(7919, 104729, 1299709)) >> 1u) | 1u;
+}
+
+bool rt_rc_write_parity() {
+	return get_rt_param(RT_PARAM_LIGHT_REUSE_PARITY) > 0.5;
+}
+
+// Adds one radiance sample to the cell of p_world_pos in this frame's buffer. A cell that another key took first is skipped.
+void rt_rc_insert(vec3 p_world_pos, vec3 p_radiance) {
+	if (any(isnan(p_radiance)) || any(isinf(p_radiance))) {
+		return;
+	}
+	ivec3 cell = rt_rc_cell(p_world_pos);
+	uint i = rt_rc_index(cell);
+	uint key = rt_rc_key(cell);
+	uvec3 fixed_rgb = uvec3(clamp(p_radiance, vec3(0.0), vec3(RT_RC_MAX_RADIANCE)) * RT_RC_FIXED);
+	if (rt_rc_write_parity()) {
+		uint old = atomicCompSwap(rt_rc_cells_1[2u * i].x, 0u, key);
+		if (old != 0u && old != key) {
+			return;
+		}
+		atomicAdd(rt_rc_cells_1[2u * i].y, 1u);
+		atomicAdd(rt_rc_cells_1[2u * i + 1u].x, fixed_rgb.x);
+		atomicAdd(rt_rc_cells_1[2u * i + 1u].y, fixed_rgb.y);
+		atomicAdd(rt_rc_cells_1[2u * i + 1u].z, fixed_rgb.z);
+	} else {
+		uint old = atomicCompSwap(rt_rc_cells_0[2u * i].x, 0u, key);
+		if (old != 0u && old != key) {
+			return;
+		}
+		atomicAdd(rt_rc_cells_0[2u * i].y, 1u);
+		atomicAdd(rt_rc_cells_0[2u * i + 1u].x, fixed_rgb.x);
+		atomicAdd(rt_rc_cells_0[2u * i + 1u].y, fixed_rgb.y);
+		atomicAdd(rt_rc_cells_0[2u * i + 1u].z, fixed_rgb.z);
+	}
+}
+
+// Average radiance of the cell of p_world_pos in the previous frame's buffer. w = 1 when the cell has samples, else 0.
+vec4 rt_rc_lookup_prev(vec3 p_world_pos) {
+	ivec3 cell = rt_rc_cell(p_world_pos);
+	uint i = rt_rc_index(cell);
+	uint key = rt_rc_key(cell);
+	uvec4 head;
+	uvec4 sum;
+	if (rt_rc_write_parity()) {
+		head = rt_rc_cells_0[2u * i];
+		sum = rt_rc_cells_0[2u * i + 1u];
+	} else {
+		head = rt_rc_cells_1[2u * i];
+		sum = rt_rc_cells_1[2u * i + 1u];
+	}
+	if (head.x != key || head.y == 0u) {
+		return vec4(0.0);
+	}
+	return vec4(vec3(sum.xyz) / (RT_RC_FIXED * float(head.y)), 1.0);
 }
 #endif
 

@@ -721,6 +721,22 @@ vec3 lights_evaluate_direct_lighting_reuse(vec3 hit_pos, vec3 prev_hit_pos, floa
 }
 #endif // RT_LIGHT_REUSE_ENABLED
 
+// Radiance cache hook for the lit result of a surface: adds it to the cache (RT_RADIANCE_CACHE) and, for the debug view
+// RT_RADIANCE_CACHE_SHOW, replaces what the camera sees at its first hit by the cell average of the last frame (dark magenta
+// where the cell is empty). Without the cache it returns p_lit unchanged.
+vec3 rt_rc_finish(vec3 p_hit_pos, vec3 p_lit, bool p_is_indirect) {
+#ifdef RT_RADIANCE_CACHE
+	rt_rc_insert(p_hit_pos, p_lit);
+#ifdef RT_RADIANCE_CACHE_SHOW
+	if (!p_is_indirect && get_total_bounces(payload.packed_bounces_flags) == 0u) {
+		vec4 cached = rt_rc_lookup_prev(p_hit_pos);
+		return cached.w > 0.0 ? cached.xyz : vec3(0.2, 0.0, 0.2);
+	}
+#endif
+#endif
+	return p_lit;
+}
+
 // p_is_indirect: the path made a diffuse bounce, scaling lights by indirect_energy and emission by emission_indirect.
 vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_indirect, inout uint rng_state) {
 	float emission_weight = p_is_indirect ? m.emission_indirect : 1.0;
@@ -733,8 +749,7 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 		ivec3 cell = rt_rc_cell(h.hit_pos);
 		uint cell_hash = rt_rc_hash(cell);
 		vec3 cell_color = vec3(float(cell_hash & 255u), float((cell_hash >> 8u) & 255u), float((cell_hash >> 16u) & 255u)) / 255.0;
-		uint used = rt_rc_cells[rt_rc_index(cell)].x != 0u ? 1u : 0u;
-		return cell_color * (0.5 + 0.5 * float(used));
+		return cell_color * (0.5 + 0.5 * rt_rc_lookup_prev(h.hit_pos).w);
 	}
 #endif
 	vec3 lit = m.emissive * emission_weight;
@@ -754,13 +769,13 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 				(payload.packed_bounces_flags & PEEL_RAY_FLAG) == 0u && !p_is_indirect && light_count > 0u) {
 			lit += lights_evaluate_direct_lighting_reuse(hit_pos_offset, h.hit_pos, gl_HitTEXT, N, V, material,
 					rng_state, p_is_indirect, light_count, layers, shadow_mask);
-			return lit;
+			return rt_rc_finish(h.hit_pos, lit, p_is_indirect);
 		}
 #endif
 		lit += lights_evaluate_direct_lighting(hit_pos_offset, N, V, material,
 				rng_state, p_is_indirect, light_count, layers, shadow_mask);
 	}
-	return lit;
+	return rt_rc_finish(h.hit_pos, lit, p_is_indirect);
 }
 
 bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, inout PathState ps) {

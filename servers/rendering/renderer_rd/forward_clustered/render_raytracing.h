@@ -1120,7 +1120,7 @@ struct RTViewportState {
 	LocalVector<uint32_t> plan_lookup; // By instance rt_index: its record in last frame's arena, see rt_plan_lookup().
 
 	RID light_buffer;
-	RID radiance_cache_buffer; // RT_FLAG_RADIANCE_CACHE: RC_CELL_COUNT cells of 16 bytes, see raytracing_common_inc.glsl.
+	RID radiance_cache_buffer[2]; // RT_FLAG_RADIANCE_CACHE: RC_CELL_COUNT cells of 32 bytes per frame parity, see raytracing_common_inc.glsl.
 	RID params_buffer;
 	RID scene_uniform_set;
 

@@ -75,6 +75,7 @@ static constexpr RaygenShaderOption RAYGEN_SHADER_OPTIONS[] = {
 	{ SceneShaderRaytracing::RT_FLAG_LIGHT_REUSE_SPATIAL, "#define RT_LIGHT_REUSE_SPATIAL\n" },
 	{ SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE, "#define RT_RADIANCE_CACHE\n" },
 	{ SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE_DEBUG, "#define RT_RADIANCE_CACHE_DEBUG\n" },
+	{ SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE_SHOW, "#define RT_RADIANCE_CACHE_SHOW\n" },
 
 };
 
@@ -783,6 +784,9 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/radiance_cache/debug_cells")) {
 			flags |= RT_FLAG_RADIANCE_CACHE_DEBUG;
 		}
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/radiance_cache/debug_radiance")) {
+			flags |= RT_FLAG_RADIANCE_CACHE_SHOW;
+		}
 	}
 
 	if (GLOBAL_GET("rendering/pathtracing/use_shader_execution_reordering") && RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_INVOCATION_REORDER)) {
@@ -1059,6 +1063,9 @@ bool SceneShaderRaytracing::_ensure_variant_compile_context(uint32_t p_rt_flags)
 	}
 	if (p_rt_flags & RT_FLAG_RADIANCE_CACHE_DEBUG) {
 		inject_define(sources, "#define RT_RADIANCE_CACHE_DEBUG\n");
+	}
+	if (p_rt_flags & RT_FLAG_RADIANCE_CACHE_SHOW) {
+		inject_define(sources, "#define RT_RADIANCE_CACHE_SHOW\n");
 	}
 
 	// Procedural templates come from intersection stage; strip from base HG0 path.

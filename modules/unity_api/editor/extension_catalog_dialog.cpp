@@ -33,6 +33,7 @@
 #include "extension_catalog_dialog.h"
 
 #include "extension_catalog.h"
+#include "package_lock.h"
 #include "package_restorer.h"
 
 #include "core/io/dir_access.h"
@@ -57,6 +58,32 @@
 void ExtensionCatalogDialog::_set_status(const String &p_text, bool p_ok) {
 	status->set_text(p_text);
 	status->add_theme_color_override(SceneStringName(font_color), p_ok ? Color(0.8, 0.8, 0.8) : Color(1, 0.5, 0.5));
+}
+
+// The project asks for packages (packages.wanted.json, written by the Unity import): load the catalog and ask once.
+void ExtensionCatalogDialog::open_for_wanted(const PackedStringArray &p_ids) {
+	wanted = p_ids;
+	wanted_pending = true;
+	open();
+	_load_pressed();
+}
+
+void ExtensionCatalogDialog::_apply_wanted() {
+	if (wanted.is_empty()) {
+		return;
+	}
+	Dictionary bundle;
+	bundle["id"] = "wanted_by_project";
+	bundle["name"] = TTR("Packages the project asks for");
+	bundle["kind"] = "bundle";
+	bundle["version"] = String();
+	bundle["description"] = String();
+	bundle["includes"] = wanted;
+	wanted.clear();
+	entries.push_back(bundle);
+	current = bundle;
+	_prepare_install();
+	entries.resize(entries.size() - 1);
 }
 
 void ExtensionCatalogDialog::open() {
@@ -93,6 +120,7 @@ void ExtensionCatalogDialog::_next_entry() {
 		stage = STAGE_IDLE;
 		_fill_tree();
 		_set_status(vformat(TTR("%d extensions available."), entries.size()));
+		_apply_wanted();
 		return;
 	}
 	const String file = pending_files[0];
@@ -242,6 +270,11 @@ void ExtensionCatalogDialog::_install_pressed() {
 		_set_status(TTR("This extension is not in the loaded catalog."), false);
 		return;
 	}
+	_prepare_install();
+}
+
+// The consent question for `current`: the entry, what it depends on and the members of a bundle.
+void ExtensionCatalogDialog::_prepare_install() {
 	String text;
 	String title = TTR("Install extension");
 	if (ExtensionCatalog::is_tool(current)) {
@@ -266,6 +299,10 @@ void ExtensionCatalogDialog::_install_pressed() {
 		const Dictionary plan = ExtensionCatalog::resolve_install(current, catalog, have);
 		pending_install = plan["entries"];
 		if (pending_install.is_empty()) {
+			if (wanted_pending) {
+				wanted_pending = false;
+				PackageLock::remove_wanted_file();
+			}
 			_set_status(TTR("Nothing to install: everything is in the project already."), false);
 			return;
 		}
@@ -318,6 +355,10 @@ void ExtensionCatalogDialog::_consent_confirmed() {
 
 void ExtensionCatalogDialog::_install_finished(const Dictionary &p_result) {
 	pending_install.clear();
+	if (wanted_pending && int(p_result["error"]) == OK) {
+		wanted_pending = false;
+		PackageLock::remove_wanted_file();
+	}
 	_fill_tree();
 	_set_status(String(p_result["message"]), int(p_result["error"]) == OK);
 }

@@ -1,0 +1,553 @@
+/**************************************************************************/
+/*  dlss_plugin.cpp                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "dlss_plugin.h"
+
+#include <godot_cpp/classes/dir_access.hpp>
+#include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/os.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
+#include <godot_cpp/core/error_macros.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
+
+// clang-format off
+// NGX's headers expect the Vulkan types to be declared before they are included.
+#include <vulkan/vulkan.h>
+
+// Headers of NVIDIA's NGX SDK. They come from the SDK the developer downloaded (see build.py);
+// they are not part of this repository.
+#include <nvsdk_ngx_helpers_vk.h>
+
+#include <nvsdk_ngx_helpers.h>
+#include <nvsdk_ngx_vk.h>
+// clang-format on
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+using namespace godot;
+
+namespace {
+
+// DLSS needs the NGX project id to look like a GUID. The developer can set their own in the project settings
+// (rendering/scaling_3d/dlss/project_id); NVIDIA hands out application ids to studios that ask for one.
+const char *SETTING_PROJECT_ID = "rendering/scaling_3d/dlss/project_id";
+
+std::wstring to_wide(const String &p_string) {
+	std::wstring ret;
+	ret.reserve(p_string.length());
+	for (int64_t i = 0; i < p_string.length(); i++) {
+		ret.push_back((wchar_t)p_string[i]);
+	}
+	return ret;
+}
+
+// The same GUID for the same project name, so NVIDIA's per-application data stays stable between runs.
+String guid_from_text(const String &p_text) {
+	uint64_t h1 = 1469598103934665603ULL;
+	uint64_t h2 = 1099511628211ULL;
+	CharString utf8 = p_text.utf8();
+	for (int i = 0; i < utf8.length(); i++) {
+		h1 = (h1 ^ (uint8_t)utf8[i]) * 1099511628211ULL;
+		h2 = (h2 + (uint8_t)utf8[i]) * 14029467366897019727ULL;
+	}
+	char buf[40];
+	snprintf(buf, sizeof(buf), "%08x-%04x-%04x-%04x-%012llx", (uint32_t)(h1 >> 32), (uint32_t)((h1 >> 16) & 0xffff), (uint32_t)(0x4000 | (h1 & 0x0fff)), (uint32_t)(0x8000 | ((h2 >> 48) & 0x3fff)), (unsigned long long)(h2 & 0xffffffffffffULL));
+	return String(buf);
+}
+
+String get_project_id() {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	String id;
+	if (ps && ps->has_setting(SETTING_PROJECT_ID)) {
+		id = ps->get_setting(SETTING_PROJECT_ID);
+	}
+	if (id.is_empty()) {
+		String name = ps ? String(ps->get_setting("application/config/name", "Godot-Noa project")) : String("Godot-Noa project");
+		id = guid_from_text("godot-noa:" + name);
+	}
+	return id;
+}
+
+// NGX writes logs and caches there. It has to exist and be writable.
+std::wstring get_data_path() {
+	String dir = OS::get_singleton()->get_user_data_dir().path_join("nvidia_ngx");
+	DirAccess::make_dir_recursive_absolute(dir);
+	return to_wide(dir);
+}
+
+// Folders that NGX searches for libnvidia-ngx-dlss.so besides the folder of the executable:
+// the folder of this extension (build.py puts the runtime library there).
+std::wstring get_library_dir() {
+	String path = ProjectSettings::get_singleton()->globalize_path("res://");
+	String ext = OS::get_singleton()->get_executable_path().get_base_dir();
+	return to_wide(ext.is_empty() ? path : ext);
+}
+
+struct NGXSetup {
+	std::wstring data_path;
+	std::wstring lib_dir;
+	const wchar_t *paths[1];
+	NVSDK_NGX_FeatureCommonInfo common = {};
+	NVSDK_NGX_FeatureDiscoveryInfo info = {};
+	std::string project_id;
+	std::string engine_version;
+
+	NGXSetup() {
+		data_path = get_data_path();
+		lib_dir = get_library_dir();
+		paths[0] = lib_dir.c_str();
+		common.PathListInfo.Path = paths;
+		common.PathListInfo.Length = 1;
+		CharString id = get_project_id().utf8();
+		project_id = id.get_data();
+		Dictionary version = Engine::get_singleton() ? Engine::get_singleton()->get_version_info() : Dictionary();
+		engine_version = String(version.get("string", "4.9")).utf8().get_data();
+		info.SDKVersion = NVSDK_NGX_Version_API;
+		info.FeatureID = NVSDK_NGX_Feature_SuperSampling;
+		info.Identifier.IdentifierType = NVSDK_NGX_Application_Identifier_Type_Project_Id;
+		info.Identifier.v.ProjectDesc.ProjectId = project_id.c_str();
+		info.Identifier.v.ProjectDesc.EngineType = NVSDK_NGX_ENGINE_TYPE_CUSTOM;
+		info.Identifier.v.ProjectDesc.EngineVersion = engine_version.c_str();
+		info.ApplicationDataPath = data_path.c_str();
+		info.FeatureInfo = &common;
+	}
+};
+
+PackedStringArray to_names(uint32_t p_count, VkExtensionProperties *p_props) {
+	PackedStringArray ret;
+	for (uint32_t i = 0; i < p_count; i++) {
+		ret.push_back(String(p_props[i].extensionName));
+	}
+	return ret;
+}
+
+PFN_vkGetInstanceProcAddr get_vk_gipa() {
+#ifdef _WIN32
+	HMODULE lib = GetModuleHandleA("vulkan-1.dll");
+	return lib ? (PFN_vkGetInstanceProcAddr)GetProcAddress(lib, "vkGetInstanceProcAddr") : nullptr;
+#else
+	// Godot has loaded the Vulkan loader already; RTLD_NOLOAD returns the same library.
+	void *lib = dlopen("libvulkan.so.1", RTLD_LAZY | RTLD_NOLOAD);
+	if (!lib) {
+		lib = dlopen("libvulkan.so", RTLD_LAZY | RTLD_NOLOAD);
+	}
+	return lib ? (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr") : nullptr;
+#endif
+}
+
+bool is_depth_format(VkFormat p_format) {
+	switch (p_format) {
+		case VK_FORMAT_D16_UNORM:
+		case VK_FORMAT_X8_D24_UNORM_PACK32:
+		case VK_FORMAT_D32_SFLOAT:
+		case VK_FORMAT_D16_UNORM_S8_UINT:
+		case VK_FORMAT_D24_UNORM_S8_UINT:
+		case VK_FORMAT_D32_SFLOAT_S8_UINT:
+			return true;
+		default:
+			return false;
+	}
+}
+
+// The quality presets and the ratio of render size to output size they stand for.
+const NVSDK_NGX_PerfQuality_Value PRESETS[] = {
+	NVSDK_NGX_PerfQuality_Value_UltraPerformance,
+	NVSDK_NGX_PerfQuality_Value_MaxPerf,
+	NVSDK_NGX_PerfQuality_Value_Balanced,
+	NVSDK_NGX_PerfQuality_Value_MaxQuality,
+	NVSDK_NGX_PerfQuality_Value_UltraQuality,
+	NVSDK_NGX_PerfQuality_Value_DLAA,
+};
+
+} // namespace
+
+DLSSPlugin::~DLSSPlugin() {
+	// The engine calls _shutdown, but a plug-in that was never initialized has nothing to free.
+}
+
+String DLSSPlugin::_get_name() const {
+	return "dlss";
+}
+
+String DLSSPlugin::_get_display_name() const {
+	return "NVIDIA DLSS";
+}
+
+int32_t DLSSPlugin::_get_features() const {
+	return FEATURE_UPSCALING;
+}
+
+String DLSSPlugin::_get_license_url() const {
+	return "https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt";
+}
+
+String DLSSPlugin::_get_license_notice() const {
+	return String(
+				   "This game uses NVIDIA DLSS through NVIDIA's NGX SDK, which is under the NVIDIA RTX SDKs License.\n"
+				   "Before you ship, the licence asks you to:\n"
+				   "- show the NVIDIA logo on the splash screen, in the about box and in the credits (the licence says how),\n"
+				   "- tell NVIDIA before a commercial release,\n"
+				   "- ship NVIDIA's runtime library only inside your game, and only for systems with an NVIDIA GPU,\n"
+				   "- pass on terms that are at least as protective as NVIDIA's to the people you give the game to.\n"
+				   "NVIDIA may also use screenshots of your game for marketing. Read the full licence: ") +
+			_get_license_url();
+}
+
+PackedStringArray DLSSPlugin::_get_vulkan_instance_extensions() const {
+	NGXSetup setup;
+	uint32_t count = 0;
+	VkExtensionProperties *props = nullptr;
+	NVSDK_NGX_Result res = NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements(&setup.info, &count, &props);
+	if (NVSDK_NGX_FAILED(res) || props == nullptr) {
+		return PackedStringArray();
+	}
+	return to_names(count, props);
+}
+
+PackedStringArray DLSSPlugin::_get_vulkan_device_extensions(int64_t p_instance, int64_t p_physical_device) const {
+	NGXSetup setup;
+	uint32_t count = 0;
+	VkExtensionProperties *props = nullptr;
+	NVSDK_NGX_Result res = NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements((VkInstance)p_instance, (VkPhysicalDevice)p_physical_device, &setup.info, &count, &props);
+	if (NVSDK_NGX_FAILED(res) || props == nullptr) {
+		return PackedStringArray();
+	}
+	return to_names(count, props);
+}
+
+bool DLSSPlugin::_initialize(const Dictionary &p_device_info) {
+	if (initialized) {
+		return true;
+	}
+	if (String(p_device_info.get("api", "")) != "vulkan") {
+		return false;
+	}
+	// 0x10DE is NVIDIA's PCI vendor id.
+	if (String(p_device_info.get("vendor", "")).to_lower().find("nvidia") < 0 && int64_t(p_device_info.get("vendor_id", 0)) != 0x10DE && String(p_device_info.get("vendor", "")) != "") {
+		return false;
+	}
+
+	vk_instance = p_device_info.get("instance", 0);
+	vk_device = p_device_info.get("device", 0);
+	int64_t physical_device = p_device_info.get("physical_device", 0);
+	if (!vk_instance || !vk_device || !physical_device) {
+		return false;
+	}
+
+	NGXSetup setup;
+	PFN_vkGetInstanceProcAddr gipa = get_vk_gipa();
+	NVSDK_NGX_Result res = NVSDK_NGX_VULKAN_Init_with_ProjectID(setup.project_id.c_str(), NVSDK_NGX_ENGINE_TYPE_CUSTOM, setup.engine_version.c_str(), setup.data_path.c_str(), (VkInstance)vk_instance, (VkPhysicalDevice)physical_device, (VkDevice)vk_device, gipa, nullptr, &setup.common, NVSDK_NGX_Version_API);
+	if (NVSDK_NGX_FAILED(res)) {
+		UtilityFunctions::print("DLSS package: NGX did not start (", String::num_int64((int64_t)res, 16), "). The NVIDIA driver is probably too old or the library libnvidia-ngx-dlss.so was not found next to the game.");
+		return false;
+	}
+
+	res = NVSDK_NGX_VULKAN_GetCapabilityParameters(&capabilities);
+	if (NVSDK_NGX_FAILED(res) || capabilities == nullptr) {
+		NVSDK_NGX_VULKAN_Shutdown1((VkDevice)vk_device);
+		capabilities = nullptr;
+		return false;
+	}
+
+	int needs_update = 0;
+	NVSDK_NGX_Parameter_GetI(capabilities, NVSDK_NGX_Parameter_SuperSampling_NeedsUpdatedDriver, &needs_update);
+	int available = 0;
+	NVSDK_NGX_Parameter_GetI(capabilities, NVSDK_NGX_Parameter_SuperSampling_Available, &available);
+	if (needs_update || !available) {
+		needs_driver_update = needs_update != 0;
+		UtilityFunctions::print(needs_update ? "DLSS package: this NVIDIA driver is too old for DLSS." : "DLSS package: DLSS is not available on this GPU.");
+		NVSDK_NGX_VULKAN_DestroyParameters(capabilities);
+		capabilities = nullptr;
+		NVSDK_NGX_VULKAN_Shutdown1((VkDevice)vk_device);
+		return false;
+	}
+
+	initialized = true;
+	return true;
+}
+
+void DLSSPlugin::_wait_idle() const {
+	PFN_vkGetInstanceProcAddr gipa = get_vk_gipa();
+	if (!gipa || !vk_instance || !vk_device) {
+		return;
+	}
+	PFN_vkGetDeviceProcAddr gdpa = (PFN_vkGetDeviceProcAddr)gipa((VkInstance)vk_instance, "vkGetDeviceProcAddr");
+	if (!gdpa) {
+		return;
+	}
+	PFN_vkDeviceWaitIdle wait_idle = (PFN_vkDeviceWaitIdle)gdpa((VkDevice)vk_device, "vkDeviceWaitIdle");
+	if (wait_idle) {
+		wait_idle((VkDevice)vk_device);
+	}
+}
+
+void DLSSPlugin::_release_view(ViewState &p_view) {
+	if (p_view.feature) {
+		NVSDK_NGX_VULKAN_ReleaseFeature(p_view.feature);
+		p_view.feature = nullptr;
+	}
+	if (p_view.params) {
+		NVSDK_NGX_VULKAN_DestroyParameters(p_view.params);
+		p_view.params = nullptr;
+	}
+}
+
+void DLSSPlugin::_shutdown() {
+	if (!initialized) {
+		return;
+	}
+	_wait_idle();
+	for (Context *context : contexts) {
+		for (ViewState &view : context->views) {
+			_release_view(view);
+		}
+		memdelete(context);
+	}
+	contexts.clear();
+	if (capabilities) {
+		NVSDK_NGX_VULKAN_DestroyParameters(capabilities);
+		capabilities = nullptr;
+	}
+	NVSDK_NGX_VULKAN_Shutdown1((VkDevice)vk_device);
+	initialized = false;
+}
+
+Vector2i DLSSPlugin::_get_render_size(const Vector2i &p_target_size, float p_scale) const {
+	Vector2i wanted(MAX(1, (int)std::ceil(p_target_size.x * p_scale)), MAX(1, (int)std::ceil(p_target_size.y * p_scale)));
+	if (!initialized || !capabilities) {
+		return wanted;
+	}
+
+	// DLSS supports a set of quality presets and, for newer versions, a range around each of them. Take the preset
+	// whose range contains the wanted size, or the preset whose optimal size is closest.
+	Vector2i best = wanted;
+	int64_t best_distance = INT64_MAX;
+	for (NVSDK_NGX_PerfQuality_Value preset : PRESETS) {
+		unsigned int opt_w = 0, opt_h = 0, max_w = 0, max_h = 0, min_w = 0, min_h = 0;
+		float sharpness = 0.0f;
+		NVSDK_NGX_Result res = NGX_DLSS_GET_OPTIMAL_SETTINGS(capabilities, p_target_size.x, p_target_size.y, preset, &opt_w, &opt_h, &max_w, &max_h, &min_w, &min_h, &sharpness);
+		if (NVSDK_NGX_FAILED(res) || opt_w == 0 || opt_h == 0) {
+			continue;
+		}
+		Vector2i candidate((int)opt_w, (int)opt_h);
+		if (min_w < max_w && min_h < max_h && (int)min_w <= wanted.x && wanted.x <= (int)max_w && (int)min_h <= wanted.y && wanted.y <= (int)max_h) {
+			return wanted;
+		}
+		int64_t distance = std::abs((int64_t)candidate.x - wanted.x) + std::abs((int64_t)candidate.y - wanted.y);
+		if (distance < best_distance) {
+			best_distance = distance;
+			best = candidate;
+		}
+	}
+	return Vector2i(MIN(best.x, p_target_size.x), MIN(best.y, p_target_size.y));
+}
+
+int64_t DLSSPlugin::_create_context(const Dictionary &p_info) {
+	ERR_FAIL_COND_V(!initialized, 0);
+	Vector2i render_size = p_info.get("render_size", Vector2i());
+	Vector2i target_size = p_info.get("target_size", Vector2i());
+	int view_count = MAX(1, (int)p_info.get("view_count", 1));
+	ERR_FAIL_COND_V(render_size.x <= 0 || render_size.y <= 0 || target_size.x <= 0 || target_size.y <= 0, 0);
+
+	// Pick the preset DLSS has to be told about: the one whose optimal render size is closest to ours.
+	int64_t best_distance = INT64_MAX;
+	NVSDK_NGX_PerfQuality_Value quality = NVSDK_NGX_PerfQuality_Value_Balanced;
+	for (NVSDK_NGX_PerfQuality_Value preset : PRESETS) {
+		unsigned int opt_w = 0, opt_h = 0, max_w = 0, max_h = 0, min_w = 0, min_h = 0;
+		float sharpness = 0.0f;
+		if (NVSDK_NGX_FAILED(NGX_DLSS_GET_OPTIMAL_SETTINGS(capabilities, target_size.x, target_size.y, preset, &opt_w, &opt_h, &max_w, &max_h, &min_w, &min_h, &sharpness)) || opt_w == 0) {
+			continue;
+		}
+		int64_t distance = std::abs((int64_t)opt_w - render_size.x) + std::abs((int64_t)opt_h - render_size.y);
+		if (distance < best_distance) {
+			best_distance = distance;
+			quality = preset;
+		}
+	}
+
+	Context *context = memnew(Context);
+	context->render_size = render_size;
+	context->target_size = target_size;
+	context->perf_quality = (int)quality;
+	context->views.resize(view_count);
+	contexts.push_back(context);
+	return (int64_t)(uintptr_t)context;
+}
+
+void DLSSPlugin::_destroy_context(int64_t p_context) {
+	Context *context = (Context *)(uintptr_t)p_context;
+	ERR_FAIL_NULL(context);
+	auto it = std::find(contexts.begin(), contexts.end(), context);
+	ERR_FAIL_COND(it == contexts.end());
+	// The GPU may still be working on the last frame that used these features.
+	_wait_idle();
+	for (ViewState &view : context->views) {
+		_release_view(view);
+	}
+	contexts.erase(it);
+	memdelete(context);
+}
+
+bool DLSSPlugin::_needs_decoded_motion_vectors() const {
+	return true;
+}
+
+bool DLSSPlugin::_is_ready(int64_t p_context) const {
+	const Context *context = (const Context *)(uintptr_t)p_context;
+	return context && !context->failed;
+}
+
+namespace {
+
+struct TextureRef {
+	NVSDK_NGX_Resource_VK resource = {};
+	bool valid = false;
+};
+
+TextureRef make_resource(const Variant &p_texture, bool p_read_write) {
+	TextureRef ret;
+	if (p_texture.get_type() != Variant::DICTIONARY) {
+		return ret;
+	}
+	Dictionary texture = p_texture;
+	VkImageView view = (VkImageView)(int64_t)texture.get("view", 0);
+	VkImage image = (VkImage)(int64_t)texture.get("image", 0);
+	if (!view || !image) {
+		return ret;
+	}
+	VkFormat format = (VkFormat)(int64_t)texture.get("native_format", 0);
+	VkImageSubresourceRange range = {};
+	range.aspectMask = is_depth_format(format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+	range.baseMipLevel = 0;
+	range.levelCount = 1;
+	range.baseArrayLayer = 0;
+	range.layerCount = 1;
+	ret.resource = NVSDK_NGX_Create_ImageView_Resource_VK(view, image, range, format, (unsigned int)(int)texture.get("width", 0), (unsigned int)(int)texture.get("height", 0), p_read_write);
+	ret.valid = true;
+	return ret;
+}
+
+} // namespace
+
+void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
+	Context *context = (Context *)(uintptr_t)p_context;
+	ERR_FAIL_NULL(context);
+	if (context->failed) {
+		return;
+	}
+
+	VkCommandBuffer cmd = (VkCommandBuffer)(int64_t)p_params.get("command_buffer", 0);
+	ERR_FAIL_COND(!cmd);
+	int view_index = p_params.get("view", 0);
+	ERR_FAIL_INDEX(view_index, (int)context->views.size());
+	ViewState &view = context->views[view_index];
+
+	bool reverse_depth = p_params.get("reverse_depth", true);
+	Dictionary exposure_dict = p_params.get("exposure", Dictionary());
+	bool has_exposure = p_params.get("exposure", Variant()).get_type() == Variant::DICTIONARY;
+
+	// NGX creates a feature on a command buffer, so it happens here, on the first frame (and again if the
+	// depth convention or the exposure input changed, because both are creation flags).
+	if (view.feature && (view.reverse_depth != reverse_depth || view.has_exposure != has_exposure)) {
+		_wait_idle();
+		_release_view(view);
+	}
+	if (!view.feature) {
+		NVSDK_NGX_Result res = NVSDK_NGX_VULKAN_AllocateParameters(&view.params);
+		if (NVSDK_NGX_FAILED(res) || !view.params) {
+			context->failed = true;
+			ERR_FAIL_MSG("DLSS package: could not allocate NGX parameters.");
+		}
+		NVSDK_NGX_DLSS_Create_Params create = {};
+		create.Feature.InWidth = context->render_size.x;
+		create.Feature.InHeight = context->render_size.y;
+		create.Feature.InTargetWidth = context->target_size.x;
+		create.Feature.InTargetHeight = context->target_size.y;
+		create.Feature.InPerfQualityValue = (NVSDK_NGX_PerfQuality_Value)context->perf_quality;
+		// The engine renders in linear HDR, with motion vectors at render resolution and not jittered.
+		int flags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
+		if (reverse_depth) {
+			flags |= NVSDK_NGX_DLSS_Feature_Flags_DepthInverted;
+		}
+		if (!has_exposure) {
+			flags |= NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
+		}
+		create.InFeatureCreateFlags = flags;
+		res = NGX_VULKAN_CREATE_DLSS_EXT1((VkDevice)vk_device, cmd, 1, 1, &view.feature, view.params, &create);
+		if (NVSDK_NGX_FAILED(res) || !view.feature) {
+			context->failed = true;
+			_release_view(view);
+			ERR_FAIL_MSG("DLSS package: NGX could not create the DLSS feature (result 0x" + String::num_int64((int64_t)res, 16) + ").");
+		}
+		view.reverse_depth = reverse_depth;
+		view.has_exposure = has_exposure;
+	}
+
+	TextureRef color = make_resource(p_params.get("color", Variant()), false);
+	TextureRef depth = make_resource(p_params.get("depth", Variant()), false);
+	TextureRef velocity = make_resource(p_params.get("velocity", Variant()), false);
+	TextureRef output = make_resource(p_params.get("output", Variant()), true);
+	TextureRef exposure = has_exposure ? make_resource(exposure_dict, false) : TextureRef();
+	ERR_FAIL_COND_MSG(!color.valid || !depth.valid || !velocity.valid || !output.valid, "DLSS package: a texture the engine passed has no image view.");
+
+	Vector2i render_size = p_params.get("render_size", context->render_size);
+	Vector2 jitter = p_params.get("jitter", Vector2());
+
+	NVSDK_NGX_VK_DLSS_Eval_Params eval = {};
+	eval.Feature.pInColor = &color.resource;
+	eval.Feature.pInOutput = &output.resource;
+	eval.Feature.InSharpness = 0.0f; // Sharpening is no longer part of DLSS.
+	eval.pInDepth = &depth.resource;
+	eval.pInMotionVectors = &velocity.resource;
+	eval.pInExposureTexture = exposure.valid ? &exposure.resource : nullptr;
+	eval.InJitterOffsetX = jitter.x;
+	eval.InJitterOffsetY = jitter.y;
+	eval.InRenderSubrectDimensions.Width = (unsigned int)render_size.x;
+	eval.InRenderSubrectDimensions.Height = (unsigned int)render_size.y;
+	eval.InReset = bool(p_params.get("reset_accumulation", false)) ? 1 : 0;
+	// The engine's velocity is in units of the screen; NGX wants pixels (the same convention FSR 2 uses).
+	eval.InMVScaleX = (float)render_size.x;
+	eval.InMVScaleY = (float)render_size.y;
+	eval.InFrameTimeDeltaInMsec = float(p_params.get("delta_time", 0.0)) * 1000.0f;
+
+	NVSDK_NGX_Result res = NGX_VULKAN_EVALUATE_DLSS_EXT(cmd, view.feature, view.params, &eval);
+	if (NVSDK_NGX_FAILED(res)) {
+		context->failed = true;
+		ERR_FAIL_MSG("DLSS package: NGX failed to evaluate DLSS (result 0x" + String::num_int64((int64_t)res, 16) + ").");
+	}
+}

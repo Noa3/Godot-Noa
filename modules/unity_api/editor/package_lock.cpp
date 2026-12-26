@@ -37,6 +37,8 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/object/class_db.h"
 
 static bool _dir_exists(const String &p_res_dir) {
@@ -96,6 +98,34 @@ Array PackageLock::get_missing() {
 	return out;
 }
 
+static const char *WANTED_FILE = "res://packages.wanted.json";
+
+void PackageLock::remove_wanted_file() {
+	if (FileAccess::exists(WANTED_FILE)) {
+		DirAccess::remove_absolute(ProjectSettings::get_singleton()->globalize_path(WANTED_FILE));
+	}
+}
+
+PackedStringArray PackageLock::get_wanted() {
+	PackedStringArray out;
+	if (!FileAccess::exists(WANTED_FILE)) {
+		return out;
+	}
+	const Variant parsed = JSON::parse_string(FileAccess::get_file_as_string(WANTED_FILE));
+	if (parsed.get_type() == Variant::DICTIONARY && Dictionary(parsed).get("wanted", Variant()).get_type() == Variant::ARRAY) {
+		const Dictionary have = PackageManager::_read_manifest().get("extensions", Dictionary());
+		for (const Variant &v : Array(Dictionary(parsed)["wanted"])) {
+			if (v.get_type() == Variant::STRING && PackageManager::is_valid_name(v) && !have.has(v) && !out.has(v) && out.size() < 50) {
+				out.push_back(v);
+			}
+		}
+	}
+	if (out.is_empty()) {
+		remove_wanted_file();
+	}
+	return out;
+}
+
 Dictionary PackageLock::get_total_size(const Array &p_missing) {
 	int64_t total = 0;
 	int unknown = 0;
@@ -135,6 +165,8 @@ String PackageLock::describe(const Array &p_missing) {
 void PackageLock::_bind_methods() {
 	ClassDB::bind_static_method("PackageLock", D_METHOD("get_missing"), &PackageLock::get_missing);
 	ClassDB::bind_static_method("PackageLock", D_METHOD("describe", "missing"), &PackageLock::describe);
+	ClassDB::bind_static_method("PackageLock", D_METHOD("get_wanted"), &PackageLock::get_wanted);
+	ClassDB::bind_static_method("PackageLock", D_METHOD("remove_wanted_file"), &PackageLock::remove_wanted_file);
 	ClassDB::bind_static_method("PackageLock", D_METHOD("get_total_size", "missing"), &PackageLock::get_total_size);
 }
 

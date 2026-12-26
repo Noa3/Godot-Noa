@@ -1,0 +1,15 @@
+{
+	"id": "cloth_kit",
+	"name": "Cloth Kit",
+	"version": "1.0.0",
+	"description": "Cloth for flags, capes, curtains and tablecloths on top of the physics engine's soft body: ready shapes, fabrics, wind (works with the Wind Kit), simple collision shapes for characters, quality levels, and sleeping for cloth that is far away, out of view or over the budget. GDScript only.",
+	"install_to": "res://addons/cloth_kit",
+	"addon_dir": "addons/cloth_kit",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"Needs the Jolt physics engine (Project Settings > Physics > 3D > Physics Engine). Godot Physics has a much weaker soft body.",
+		"Enable the plugin Cloth Kit in Project Settings > Plugins once to see the cloth settings (Noa > Cloth) in the project settings, then add a ClothPatch3D node to a scene.",
+		"Own work. No third-party code or assets."
+	]
+}

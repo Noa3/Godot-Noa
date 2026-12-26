@@ -1,0 +1,15 @@
+{
+	"id": "lod_kit",
+	"name": "LOD Kit",
+	"version": "1.0.0",
+	"description": "Distance levels for forests and other crowds of identical objects: bakes any model into an octahedral impostor atlas in the editor or at run time, then draws the detailed model close up and flat impostor quads far away, with a dithered fade between the two and chunked MultiMeshes. GDScript and shaders only, runs in every build of Godot-Noa.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/lod_kit",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"After installing, enable the plugin LOD Kit in Project Settings > Plugins once (it declares the shader parameter lod_camera), then add a LodForest node and bake an ImpostorAtlas.",
+		"Taken from an own game of the author (impostor and LOD shaders), rewritten generically in GDScript. No third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/lod_kit-1.0.0.zip",
+	"sha256": "cc6f5d35759fe1c1a26d1ed362d1384e0f5318e9731ac17aea4e655cd3bc8f34"
+}

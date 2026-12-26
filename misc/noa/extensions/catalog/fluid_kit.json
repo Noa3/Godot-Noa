@@ -1,0 +1,16 @@
+{
+	"id": "fluid_kit",
+	"name": "Fluid Kit",
+	"version": "1.0.0",
+	"description": "Liquids that flow, splash, fill containers and push things around, in 3D and 2D, simulated on the graphics card (position based fluids): water, oil, blood, slime and lava presets, taps, drains, colliders, buoyancy for rigid bodies, a smooth ray-marched 3D surface with refraction and foam, 2D metaballs, quality levels and a particle budget. A slower script (CPU) solver covers the Compatibility renderer and servers. GDScript and compute shaders only.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/fluid_kit",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"Needs the Forward+ or Mobile renderer for the graphics card solver. With the Compatibility renderer the nodes fall back to a small script solver (a few hundred particles).",
+		"After installing, add a FluidVolume3D or FluidVolume2D node, give it a FluidSettings preset (water, oil, blood, slime, lava), add a FluidEmitter below it and FluidCollider nodes to the scene. Demos: res://addons/fluid_kit/demo/.",
+		"Own work, based on the published method Position Based Fluids. No third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/fluid_kit-1.0.0.zip",
+	"sha256": "cfc942da26eca24502ec3d9666be7b82ed018a23ac968a189b63398babb944cb"
+}

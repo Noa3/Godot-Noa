@@ -287,6 +287,12 @@ void PackageManagerPlugin::_startup_check() {
 		if (restore_and_quit) {
 			print_line("Nothing is missing.");
 			get_tree()->quit(0);
+			return;
+		}
+		// The project asks for catalog packages (packages.wanted.json): one question, after the catalog has loaded.
+		const PackedStringArray wanted = PackageLock::get_wanted();
+		if (!wanted.is_empty() && DisplayServer::get_singleton()->get_name() != "headless") {
+			extensions_dialog->open_for_wanted(wanted);
 		}
 		return;
 	}

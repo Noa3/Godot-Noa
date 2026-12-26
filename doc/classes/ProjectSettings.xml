@@ -3200,6 +3200,11 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/narrow_split_blend" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], soft directional light shadows blend into the next shadow split only over the last 10% of a split, as the hard shadows and the Mobile and Compatibility renderers do. If [code]false[/code], the soft shadows of the Forward+ renderer blend over the whole split when [member DirectionalLight3D.directional_shadow_blend_splits] is enabled, so a split only has its sharp shadows at its very start. The narrow blend is also cheaper, because the next split is only sampled where it is blended in.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Only affects the Forward+ renderer. Changing this setting requires a restart.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/size" type="int" setter="" getter="" default="4096">
 			The directional shadow's size in pixels. Higher values will result in sharper shadows, at the cost of performance. The value is rounded up to the nearest power of 2.
 		</member>

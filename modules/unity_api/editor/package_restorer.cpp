@@ -75,6 +75,18 @@ void PackageRestorer::start() {
 	_next();
 }
 
+void PackageRestorer::start_entries(const Array &p_entries) {
+	ERR_FAIL_COND(running);
+	running = true;
+	restored = 0;
+	failures = String();
+	queue.clear();
+	for (const Variant &v : p_entries) {
+		queue.push_back(v);
+	}
+	_next();
+}
+
 void PackageRestorer::_next() {
 	if (queue.is_empty()) {
 		_finish();
@@ -134,6 +146,7 @@ void PackageRestorer::_finish() {
 
 void PackageRestorer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("start"), &PackageRestorer::start);
+	ClassDB::bind_method(D_METHOD("start_entries", "entries"), &PackageRestorer::start_entries);
 	ClassDB::bind_method(D_METHOD("is_running"), &PackageRestorer::is_running);
 	ADD_SIGNAL(MethodInfo("finished", PropertyInfo(Variant::DICTIONARY, "result")));
 }

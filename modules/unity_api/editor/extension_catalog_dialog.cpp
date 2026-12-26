@@ -33,6 +33,7 @@
 #include "extension_catalog_dialog.h"
 
 #include "extension_catalog.h"
+#include "package_restorer.h"
 
 #include "core/io/dir_access.h"
 #include "core/object/callable_mp.h"
@@ -46,6 +47,7 @@
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/tree.h"
 #include "scene/main/http_request.h"
@@ -139,6 +141,10 @@ void ExtensionCatalogDialog::_request_done(int p_result, int p_code, const Packe
 	}
 }
 
+void ExtensionCatalogDialog::_filter_changed() {
+	_fill_tree();
+}
+
 void ExtensionCatalogDialog::_fill_tree() {
 	tree->clear();
 	TreeItem *root = tree->create_item();
@@ -151,28 +157,72 @@ void ExtensionCatalogDialog::_fill_tree() {
 	for (const Variant &v : ExtensionCatalog::list_tools(ExtensionCatalog::get_tools_dir())) {
 		installed_tools[Dictionary(v)["id"]] = Dictionary(v)["version"];
 	}
+	const int mode = filter->get_selected(); // 0 all, 1 installed, 2 not installed, 3 updates
+	const String query = search->get_text();
+	HashMap<String, TreeItem *> groups;
+	PackedStringArray order = ExtensionCatalog::get_categories();
+	order.push_back("Other");
 	for (const Dictionary &e : entries) {
-		TreeItem *item = tree->create_item(root);
 		const bool tool = ExtensionCatalog::is_tool(e);
-		item->set_text(0, tool ? vformat(TTR("%s (tool)"), String(e["name"])) : String(e["name"]));
-		item->set_text(1, e["version"]);
+		const bool bundle = String(e["kind"]) == "bundle";
 		const bool is_installed = tool ? (installed_tools.has(e["id"]) && installed_tools[e["id"]] == e["version"]) : installed.has(e["id"]);
-		item->set_text(2, is_installed ? TTR("Installed") : TTR("Not installed"));
-		item->set_tooltip_text(0, String(e["description"]));
+		const bool has_update = !tool && !bundle && installed.has(e["id"]) && String(Dictionary(installed[e["id"]])["version"]) != String(e["version"]) && !String(e["version"]).is_empty();
+		if ((mode == 1 && !is_installed) || (mode == 2 && is_installed) || (mode == 3 && !has_update) || !ExtensionCatalog::matches_query(e, query)) {
+			continue;
+		}
+		const String group = ExtensionCatalog::get_group(e);
+		if (!groups.has(group)) {
+			groups[group] = nullptr;
+		}
+		TreeItem *&parent = groups[group];
+		if (!parent) {
+			parent = tree->create_item(root);
+			parent->set_text(0, TTR(group));
+			parent->set_selectable(0, false);
+			parent->set_selectable(1, false);
+			parent->set_selectable(2, false);
+		}
+		TreeItem *item = tree->create_item(parent);
+		String name = String(e["name"]);
+		if (tool) {
+			name = vformat(TTR("%s (tool)"), name);
+		} else if (bundle) {
+			name = vformat(TTR("%s (bundle)"), name);
+		}
+		item->set_text(0, name);
+		item->set_text(1, e["version"]);
+		item->set_text(2, has_update ? TTR("Update available") : (is_installed ? TTR("Installed") : (bundle ? TTR("Bundle") : TTR("Not installed"))));
+		String tip = String(e["description"]);
+		const PackedStringArray renderers = e.get("renderers", PackedStringArray());
+		if (!renderers.is_empty()) {
+			tip += "\n" + vformat(TTR("Renderers: %s"), String(", ").join(renderers));
+		}
+		if (int64_t(e.get("size_bytes", int64_t(-1))) >= 0) {
+			tip += "\n" + vformat(TTR("Download: %s"), String::humanize_size(int64_t(e["size_bytes"])));
+		}
+		item->set_tooltip_text(0, tip);
 		item->set_metadata(0, e["id"]);
 	}
-	// Installed extensions that the loaded catalog does not list.
-	for (const Variant &k : installed.keys()) {
-		bool listed = false;
-		for (const Dictionary &e : entries) {
-			listed = listed || e["id"] == k;
+	// Groups in a fixed order, not in the order the entries came.
+	for (int i = order.size() - 1; i >= 0; i--) {
+		if (groups.has(order[i]) && groups[order[i]]) {
+			groups[order[i]]->move_before(root->get_first_child());
 		}
-		if (!listed) {
-			TreeItem *item = tree->create_item(root);
-			item->set_text(0, Dictionary(installed[k])["name"]);
-			item->set_text(1, Dictionary(installed[k])["version"]);
-			item->set_text(2, TTR("Installed"));
-			item->set_metadata(0, k);
+	}
+	// Installed extensions that the loaded catalog does not list.
+	if (mode == 0 || mode == 1) {
+		for (const Variant &k : installed.keys()) {
+			bool listed = false;
+			for (const Dictionary &e : entries) {
+				listed = listed || e["id"] == k;
+			}
+			if (!listed && query.is_empty()) {
+				TreeItem *item = tree->create_item(root);
+				item->set_text(0, Dictionary(installed[k])["name"]);
+				item->set_text(1, Dictionary(installed[k])["version"]);
+				item->set_text(2, TTR("Installed"));
+				item->set_metadata(0, k);
+			}
 		}
 	}
 }
@@ -202,8 +252,45 @@ void ExtensionCatalogDialog::_install_pressed() {
 		}
 		text = vformat(TTR("Download %s %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The tool is installed once for the editor in:\n%s\nIt is not part of your project and is never exported with your game."), current["name"], current["version"], download["url"], ExtensionCatalog::get_tools_dir().path_join(String(current["id"])).path_join(String(current["version"])));
 		title = TTR("Install tool");
+		pending_install.clear();
 	} else {
-		text = vformat(TTR("Download %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The extension is not enabled automatically."), current["name"], current["download_url"]);
+		// The entry, what it depends on and the members of a bundle, minus what the project has already.
+		PackedStringArray have;
+		for (const Variant &v : ExtensionCatalog::list_extensions()) {
+			have.push_back(Dictionary(v)["id"]);
+		}
+		Array catalog;
+		for (const Dictionary &e : entries) {
+			catalog.push_back(e);
+		}
+		const Dictionary plan = ExtensionCatalog::resolve_install(current, catalog, have);
+		pending_install = plan["entries"];
+		if (pending_install.is_empty()) {
+			_set_status(TTR("Nothing to install: everything is in the project already."), false);
+			return;
+		}
+		String needs;
+		for (const Dictionary e : pending_install) {
+			text += vformat(TTR("%s %s\n  %s\n"), e["name"], e["version"], e["download_url"]);
+			if (e.has("requires_user_consent")) {
+				needs += String(Dictionary(e["requires_user_consent"])["text"]) + "\n\n";
+			}
+		}
+		text = vformat(TTR("Download %d package(s) (%s):"), pending_install.size(), String::humanize_size(int64_t(plan["bytes"])) + (int(plan["unknown_sizes"]) > 0 ? TTR(" + unknown") : String())) + "\n" + text;
+		text += TTR("\nThe files are checked against the SHA-256 of the catalog. Plugins are not enabled automatically.");
+		if (!PackedStringArray(plan["unknown"]).is_empty()) {
+			text += "\n" + vformat(TTR("Not in this catalog (skipped): %s"), String(", ").join(plan["unknown"]));
+		}
+		if (!PackedStringArray(plan["tools"]).is_empty()) {
+			text += "\n" + vformat(TTR("Tools are installed one by one, not here: %s"), String(", ").join(plan["tools"]));
+		}
+		text = needs + text;
+		bool consent_needed = !needs.is_empty();
+		consent_dialog->set_ok_button_text(consent_needed ? TTR("I agree, install") : TTR("Install"));
+		consent_dialog->set_title(title);
+		consent_text->set_text(text);
+		consent_dialog->popup_centered(Size2(560, 320) * EDSCALE);
+		return;
 	}
 	if (current.has("requires_user_consent")) {
 		Dictionary c = current["requires_user_consent"];
@@ -219,7 +306,20 @@ void ExtensionCatalogDialog::_install_pressed() {
 }
 
 void ExtensionCatalogDialog::_consent_confirmed() {
+	if (!pending_install.is_empty()) {
+		if (!restorer->is_running()) {
+			_set_status(TTR("Downloading..."));
+			restorer->start_entries(pending_install);
+		}
+		return;
+	}
 	_start_download();
+}
+
+void ExtensionCatalogDialog::_install_finished(const Dictionary &p_result) {
+	pending_install.clear();
+	_fill_tree();
+	_set_status(String(p_result["message"]), int(p_result["error"]) == OK);
 }
 
 void ExtensionCatalogDialog::_start_download() {
@@ -270,6 +370,22 @@ ExtensionCatalogDialog::ExtensionCatalogDialog() {
 	load->connect(SceneStringName(pressed), callable_mp(this, &ExtensionCatalogDialog::_load_pressed));
 	top->add_child(load);
 
+	HBoxContainer *find = memnew(HBoxContainer);
+	vb->add_child(find);
+	search = memnew(LineEdit);
+	search->set_placeholder(TTR("Search"));
+	search->set_clear_button_enabled(true);
+	search->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	search->connect(SceneStringName(text_changed), callable_mp(this, &ExtensionCatalogDialog::_filter_changed).unbind(1));
+	find->add_child(search);
+	filter = memnew(OptionButton);
+	filter->add_item(TTR("All"));
+	filter->add_item(TTR("Installed"));
+	filter->add_item(TTR("Not installed"));
+	filter->add_item(TTR("Updates"));
+	filter->connect(SceneStringName(item_selected), callable_mp(this, &ExtensionCatalogDialog::_filter_changed).unbind(1));
+	find->add_child(filter);
+
 	HBoxContainer *buttons = memnew(HBoxContainer);
 	vb->add_child(buttons);
 	Button *install = memnew(Button(TTR("Install...")));
@@ -303,6 +419,10 @@ ExtensionCatalogDialog::ExtensionCatalogDialog() {
 	http->set_use_threads(true);
 	http->connect("request_completed", callable_mp(this, &ExtensionCatalogDialog::_request_done));
 	add_child(http);
+
+	restorer = memnew(PackageRestorer);
+	restorer->connect("finished", callable_mp(this, &ExtensionCatalogDialog::_install_finished));
+	add_child(restorer);
 
 	consent_dialog = memnew(ConfirmationDialog);
 	consent_text = memnew(RichTextLabel);

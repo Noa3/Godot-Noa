@@ -127,3 +127,30 @@ Projekt, das ein neuerer gespeichert hat, fragt er: "Open anyway" oder "Close ed
 (Kompatibilität mit anderen Godot-Versionen) bleibt unverändert.
 
 Test: `godot --headless --editor --path tools/godot-noa/tests/project_share` gibt `RESULT: PASS` aus.
+
+## Gruppen, Suche und Sammelpakete im Katalog
+
+Neue, alle optionalen Felder eines Katalogeintrags (alte Einträge ohne sie funktionieren unverändert und stehen unter "Other"):
+
+```json
+{
+  "id": "cloth",
+  "category": "Physics",
+  "tags": ["fabric", "soft body"],
+  "depends": ["common"],
+  "renderers": ["forward_plus", "mobile", "gl_compatibility"],
+  "size_bytes": 1048576,
+  "license": "MIT"
+}
+```
+
+- `category`: `Graphics`, `Physics`, `World`, `Services` oder `Tools` (Groß-/Kleinschreibung egal); alles andere und fehlend = `Other`.
+- `tags`: bis zu 10 Suchwörter (je höchstens 30 Zeichen). `renderers`: nur zur Anzeige (leer = alle). `size_bytes`: für die Größenangabe
+  vor dem Download. `depends`: Ids, die mitinstalliert werden (zuerst, ohne Doppelte, Zyklen schaden nicht).
+- **Sammelpakete** (`"kind": "bundle"`) haben keine Dateien, nur `"includes": ["cloth", "destruction"]` (Ids). "Install" installiert
+  alle Mitglieder samt Abhängigkeiten, die das Projekt noch nicht hat, mit **einer** Frage (Quellen, Größe, alle Zustimmungstexte).
+  Werkzeuge (`"kind": "tool"`) in einem Sammelpaket werden übersprungen und einzeln installiert; unbekannte Ids werden genannt.
+- Im Dialog (Paketmanager > Extensions...): Einträge nach Gruppen, Suche (alle Wörter müssen in Name, Id, Beschreibung, Gruppe oder
+  Tags vorkommen), Filter Alle / Installiert / Nicht installiert / Updates. Jedes Paket bleibt einzeln wählbar.
+
+Test: `godot --headless --editor --path tools/godot-noa/tests/catalog_groups` gibt `RESULT: PASS` aus.

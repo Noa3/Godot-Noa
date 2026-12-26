@@ -38,6 +38,8 @@
 class ConfirmationDialog;
 class HTTPRequest;
 class Label;
+class OptionButton;
+class PackageRestorer;
 class LineEdit;
 class RichTextLabel;
 class Tree;
@@ -61,6 +63,10 @@ class ExtensionCatalogDialog : public AcceptDialog {
 	ConfirmationDialog *consent_dialog = nullptr;
 	RichTextLabel *consent_text = nullptr;
 
+	LineEdit *search = nullptr;
+	OptionButton *filter = nullptr;
+	PackageRestorer *restorer = nullptr;
+	Array pending_install; // Entries the developer is asked about (with what they need) before they are installed.
 	Stage stage = STAGE_IDLE;
 	String base_url;
 	PackedStringArray pending_files;
@@ -75,6 +81,8 @@ class ExtensionCatalogDialog : public AcceptDialog {
 	void _install_pressed();
 	void _remove_pressed();
 	void _consent_confirmed();
+	void _install_finished(const Dictionary &p_result);
+	void _filter_changed();
 	void _start_download();
 	void _set_status(const String &p_text, bool p_ok = true);
 

@@ -60,6 +60,8 @@ protected:
 public:
 	bool is_running() const { return running; }
 	void start();
+	// Installs catalog entries (already resolved by ExtensionCatalog::resolve_install, the developer agreed to all of them).
+	void start_entries(const Array &p_entries);
 	PackageRestorer();
 };
 

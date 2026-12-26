@@ -96,6 +96,19 @@ public:
 	// The path of the stored archive for p_sha256, or an empty string.
 	static String store_find(const String &p_sha256);
 
+	// Groups: "category" of an entry, one of the names below; anything else is shown under "Other". Entries also
+	// have tags (search words), depends (ids that are installed with it), renderers (forward_plus, mobile,
+	// gl_compatibility; empty = all) and size_bytes (-1 if not known). An entry with "kind": "bundle" has no files of its
+	// own, only includes (ids): installing it installs those entries.
+	static PackedStringArray get_categories();
+	static String get_group(const Dictionary &p_entry);
+	// True if every word of p_query (case ignored) is in the name, id, description, category or a tag.
+	static bool matches_query(const Dictionary &p_entry, const String &p_query);
+	// What installing p_entry means: {"entries": Array in install order (dependencies first, bundle members
+	// expanded, installed ones and tools left out, no duplicates), "unknown": ids the catalog does not list,
+	// "tools": names of tools (installed one by one), "bytes", "unknown_sizes"}.
+	static Dictionary resolve_install(const Dictionary &p_entry, const Array &p_catalog, const PackedStringArray &p_installed_ids);
+
 	static bool is_tool(const Dictionary &p_entry);
 	// "<os>.<arch>" of the computer the editor runs on, for example "linuxbsd.x86_64".
 	static String get_host_key();

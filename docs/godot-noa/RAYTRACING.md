@@ -145,3 +145,15 @@ never set that parameter, so those switches were always off in the path tracer; 
 - Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer adds an albedo-coloured soft glow past the terminator (redder in skin mode). Exact blur radii are not reproduced.
 
 Test: lavapipe sphere lit from behind, mean colour of the dark side: none 0.7/0.5/0.4, backlight 10.8/3.3/1.6, SSS 9.0/3.3/1.9, skin 9.0/2.1/0.9, transmittance 13.0/3.0/1.7 (8 bit).
+
+## Light selection (resampled importance sampling)
+
+Next event estimation picks one light per hit. It no longer picks uniformly: `lights_select` estimates each
+candidate's irradiance at the hit (luminance, inverse-square distance, range window, spot cone, cull mask) and picks
+proportionally (RIS, Talbot et al. 2005, written from the paper, vendor-neutral). Up to `RT_LIGHT_RESERVOIR_SIZE` (16)
+lights are all visited, more lights are sampled with 16 uniform candidates. Lights that cannot reach the point cost no
+shadow ray. This is the first stage towards ReSTIR DI (reuse of the choice over frames and neighbours).
+
+Test (lavapipe, 64 coloured omni lights without shadows, 1 sample per pixel, no denoiser): error against the
+rasterizer 0.0932 (uniform) -> 0.0598 (weighted), mean 0.2066 -> 0.2291 (raster 0.2396). Graycard and sun-only
+scenes are unchanged.

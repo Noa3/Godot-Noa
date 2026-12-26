@@ -332,8 +332,41 @@ uint lights_directional_count(uint light_count) {
 	return count;
 }
 
-// Mini-batch reservoir selection over rt_light_buffer[first, first + count): draws k
-// candidates and keeps one valid light uniformly. Returns false if none is valid.
+// Cheap estimate of how much light p_light delivers to p_hit_pos (irradiance, no shadow, no BRDF), used as the
+// target of the light selection below. 0 for lights that cannot reach the point (range, spot cone, cull mask).
+float lights_selection_weight(vec3 p_hit_pos, RTLightData p_light, uint p_instance_layers) {
+	if ((p_light.light_masks & p_instance_layers & 0xFFFFFu) == 0u) {
+		return 0.0;
+	}
+	float luminance = dot(p_light.emission, vec3(0.2126, 0.7152, 0.0722));
+	if (p_light.type == RT_LIGHT_TYPE_DIRECTIONAL) {
+		return luminance;
+	}
+	vec3 to_l = p_light.position - p_hit_pos;
+	float d2 = dot(to_l, to_l);
+	if (p_light.max_range_squared != 0.0 && d2 > p_light.max_range_squared) {
+		return 0.0;
+	}
+	float d = sqrt(d2);
+	float weight = luminance / max(d2, 0.01);
+	if (p_light.inv_max_range > 0.0) {
+		weight *= pow(clamp(1.0 - d * p_light.inv_max_range, 0.0, 1.0), p_light.attenuation);
+	}
+	if (p_light.type == RT_LIGHT_TYPE_SPOT) {
+		vec3 L = to_l / max(d, 0.0001);
+		float one_minus_scos = 1.0 + dot(L, lights_rotate(p_light.orientation, vec3(0.0, 0.0, -1.0)));
+		if (one_minus_scos >= p_light.one_minus_cos_spot) {
+			return 0.0;
+		}
+	}
+	return weight;
+}
+
+// Resampled importance sampling (Talbot et al. 2005) over rt_light_buffer[first, first + count): picks one light
+// with a probability proportional to its estimated contribution at hit_pos, so bright and near lights are
+// chosen more often than dim and far ones. A range of up to RT_LIGHT_RESERVOIR_SIZE lights is visited in full;
+// larger ranges are sampled with RT_LIGHT_RESERVOIR_SIZE uniform candidates. r_select_pdf is the effective
+// probability of the choice, so contribution / r_select_pdf is unbiased. Returns false if no light can reach.
 bool lights_select(vec3 hit_pos, uint first, uint count, uint instance_layers, inout uint rng_state,
 		out uint r_idx, out float r_select_pdf) {
 	r_idx = first;
@@ -342,39 +375,34 @@ bool lights_select(vec3 hit_pos, uint first, uint count, uint instance_layers, i
 		return false;
 	}
 
-	const uint k = min(uint(RT_LIGHT_RESERVOIR_SIZE), count);
-	uint valid_found = 0u;
+	const bool enumerate_all = count <= uint(RT_LIGHT_RESERVOIR_SIZE);
+	const uint k = enumerate_all ? count : uint(RT_LIGHT_RESERVOIR_SIZE);
+	float weight_sum = 0.0;
+	float selected_weight = 0.0;
 
 	for (uint i = 0u; i < k; i++) {
-		uint idx = first + min(uint(rand(rng_state) * float(count)), count - 1u);
-		RTLightData test_light = lights_get(idx);
-
-		// light_cull_mask: the light only affects intersecting layers.
-		bool is_valid = (test_light.light_masks & instance_layers & 0xFFFFFu) != 0u;
-
-		// Range check for positional lights.
-		bool is_positional = (test_light.type == RT_LIGHT_TYPE_OMNI || test_light.type == RT_LIGHT_TYPE_SPOT);
-		if (is_valid && is_positional) {
-			vec3 to_l = test_light.position - hit_pos;
-			float d2 = dot(to_l, to_l);
-			is_valid = (test_light.max_range_squared == 0.0 || d2 <= test_light.max_range_squared);
-		}
-
-		if (is_valid) {
-			valid_found++;
-			if (rand(rng_state) < 1.0 / float(valid_found)) {
+		uint idx = enumerate_all ? first + i : first + min(uint(rand(rng_state) * float(count)), count - 1u);
+		float weight = lights_selection_weight(hit_pos, lights_get(idx), instance_layers);
+		if (weight > 0.0) {
+			weight_sum += weight;
+			if (rand(rng_state) * weight_sum < weight) {
 				r_idx = idx;
+				selected_weight = weight;
 			}
 		}
 	}
 
-	if (valid_found == 0u) {
+	if (weight_sum <= 0.0) {
 		return false;
 	}
 
-	// Estimate valid count from sample ratio, PDF = 1/validCount.
-	float valid_count_estimate = float(count) * (float(valid_found) / float(k));
-	r_select_pdf = 1.0 / max(valid_count_estimate, 1.0);
+	// Chosen with probability weight / weight_sum among the k candidates. Uniform candidates stand for count
+	// lights, so the estimate of all weights is weight_sum * count / k.
+	float pdf = selected_weight / weight_sum;
+	if (!enumerate_all) {
+		pdf = selected_weight * float(k) / (float(count) * weight_sum);
+	}
+	r_select_pdf = pdf;
 	return true;
 }
 

@@ -180,6 +180,10 @@ The path tracer uploads at most `RT_LIGHTS_MAX` = 1024 lights (nearest and brigh
 
 With 500 lights and one sample per pixel the picture still ends up about 6 % darker than the rasterizer (measured on the PC, 1024 limit). The selection is unbiased (16 uniform candidates, weight sum scaled by count / 16, a zero-weight set gives zero), and all 500 lights are uploaded, so the likely cause is clipping: a pixel that gets one bright light with a small selection probability exceeds 1.0 and is clamped on display, which lowers the mean of a noisy picture. Check: the same scene with every light at half energy should come closer to 1.0. This is not a systematic loss of light.
 
+## Ray tracing (preview) mode cost
+
+Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracing/preview/max_bounces` bounces (0 to 4, default 1, as before). With 0 the mode only traces shadows from the lights plus the cheap sky ambient of the direct-only path: no bounced light and no reflections, one or two rays per pixel, the cheapest setting. With 1 it also follows one diffuse or specular bounce. A reflections-only preview (a ray only for glossy surfaces, no diffuse bounce) needs a shader change and a GPU to test; it is not in yet.
+
 ## Light through thin objects
 
 A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.

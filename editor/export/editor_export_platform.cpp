@@ -63,6 +63,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "main/boot_splash.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
@@ -1544,6 +1545,23 @@ Vector<String> EditorExportPlatform::get_forced_export_files(const Ref<EditorExp
 	}
 	if (!splash.is_empty() && FileAccess::exists(splash) && icon != splash) {
 		files.push_back(splash);
+	}
+	if (splash.get_extension().to_lower() == "svg" && FileAccess::exists(splash)) {
+		// Godot-Noa: an SVG splash is rasterised at the real window size at run time. Export templates built without
+		// the SVG module cannot do that, so a picture of it goes into the export as a fallback.
+		const String baked_path = BootSplash::get_baked_image_path();
+		const Vector<uint8_t> svg_bytes = FileAccess::get_file_as_bytes(splash);
+		const Size2 svg_size = BootSplash::get_svg_size(svg_bytes);
+		const float scale = (svg_size.x > 0 && svg_size.y > 0) ? 1280.0f / MAX(svg_size.x, svg_size.y) : 1.0f;
+		Ref<Image> baked;
+		baked.instantiate();
+		if (ImageLoader::load_image(splash, baked, Ref<FileAccess>(), ImageFormatLoader::FLAG_NONE, scale) == OK && !baked->is_empty()) {
+			const String baked_global = ProjectSettings::get_singleton()->globalize_path(baked_path);
+			DirAccess::make_dir_recursive_absolute(baked_global.get_base_dir());
+			if (baked->save_png(baked_global) == OK) {
+				files.push_back(baked_path);
+			}
+		}
 	}
 
 	String extension_list_config_file = GDExtension::get_extension_list_config_file();

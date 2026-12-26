@@ -788,6 +788,7 @@ surface_material_override/0 = SubResource("mat_leaf")
 [node name="Camera" type="Camera3D" parent="."]
 transform = Transform3D(0.76276, -0.04013, 0.64544, 0, 0.99807, 0.06206, -0.64669, -0.04734, 0.76129, 6.6, 1.9, 7.4)
 fov = 62.0
+physics_interpolation_mode = 2
 script = ExtResource("script_cam")
 
 [node name="UI" type="CanvasLayer" parent="."]

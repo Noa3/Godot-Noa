@@ -38,6 +38,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/main/multiplayer_api.h"
+#include "scene/main/scene_tree.h"
 
 void NetInterpolator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_target_path", "path"), &NetInterpolator::set_target_path);
@@ -259,6 +260,13 @@ void NetInterpolator::apply_at(double p_time) {
 	if (buffer->get_size() == 0) {
 		return;
 	}
+	if (!took_interpolation && SceneTree::is_fti_enabled() && target->get_physics_interpolation_mode() == Node::PHYSICS_INTERPOLATION_MODE_INHERIT) {
+		// This object is moved every rendered frame from the snapshot buffer, which is its own smoothing. The
+		// physics interpolation would only see the changes once per tick and make it step, so it stays out.
+		target->set_physics_interpolation_mode(Node::PHYSICS_INTERPOLATION_MODE_OFF);
+		took_interpolation = true;
+		took_interpolation_target = target->get_instance_id();
+	}
 	const Array values = buffer->sample(p_time);
 	const Vector<Vector<StringName>> paths = _property_paths();
 	for (int i = 0; i < paths.size() && i < values.size(); i++) {
@@ -289,6 +297,13 @@ void NetInterpolator::_notification(int p_what) {
 			set_process_internal(true);
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
+			if (took_interpolation) {
+				Node *taken = Object::cast_to<Node>(ObjectDB::get_instance(took_interpolation_target));
+				if (taken && taken->get_physics_interpolation_mode() == Node::PHYSICS_INTERPOLATION_MODE_OFF) {
+					taken->set_physics_interpolation_mode(Node::PHYSICS_INTERPOLATION_MODE_INHERIT);
+				}
+				took_interpolation = false;
+			}
 			_disconnect_synchronizer();
 			set_process_internal(false);
 		} break;

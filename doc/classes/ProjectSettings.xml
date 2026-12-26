@@ -3218,6 +3218,11 @@
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
 			[b]Note:[/b] Multi-bounce occlusion is only supported in the Forward+ rendering method.
 		</member>
+		<member name="rendering/lights_and_shadows/multiscatter_specular/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], adds the light that a rough specular reflection loses when it scatters more than once on the surface. Without it, rough metals are too dark. The Forward+ renderer always does this. With this setting, the Mobile and Compatibility renderers do it too, so rough metals look the same in all three renderers. The effect is largest on metals with high roughness. It costs a few arithmetic instructions per pixel.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/atlas_16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the omni/spot shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
 		</member>

@@ -54,6 +54,9 @@
 
 #define RB_SCOPE_RT_TIMING SNAME("rt_timing")
 #define RB_TEX_RT_TIMING SNAME("ticks")
+#define RB_SCOPE_RT_RESTIR SNAME("rt_light_reuse")
+#define RB_TEX_RT_RESTIR_0 SNAME("reservoirs_0")
+#define RB_TEX_RT_RESTIR_1 SNAME("reservoirs_1")
 
 #define RB_SCOPE_DLSS_RR SNAME("dlss_rr")
 #define RB_TEX_DLSS_RR_DIFFUSE_ALBEDO SNAME("diffuse_albedo")
@@ -404,9 +407,15 @@ struct alignas(16) RT_LightData {
 		uint32_t index : RT_MaterialData::TEXTURE_INDEX_BITS; // Bindless sRGB projector (omni/spot), RT_LIGHT_NO_PROJECTOR when unset.
 		uint32_t unused : 8;
 	} projector_texture;
-	uint32_t reserved[3]; // Free for future fields, keeps the 64-byte stride.
+	uint32_t id; // Stable per light (18 bits, see rt_light_id()); the buffer is sorted by camera distance, so indices move.
+	uint32_t reserved[2]; // Free for future fields, keeps the 64-byte stride.
 };
 static_assert(sizeof(RT_LightData) == 64, "RT_LightData must be 64 bytes for std430, with every bitfield struct in one uint");
+
+// 18-bit identifier of a light that stays the same while the light exists, used to find it again in the next frame's buffer.
+inline uint32_t rt_light_id(RID p_light) {
+	return uint32_t((p_light.get_id() * 0x9E3779B97F4A7C15ull) >> 46);
+}
 
 // fp16 as GLSL unpackHalf2x16() reads it, clamped to the finite range so bright lights don't become inf.
 inline uint16_t rt_half(float p_value) {

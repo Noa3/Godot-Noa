@@ -157,3 +157,9 @@ shadow ray. This is the first stage towards ReSTIR DI (reuse of the choice over 
 Test (lavapipe, 64 coloured omni lights without shadows, 1 sample per pixel, no denoiser): error against the
 rasterizer 0.0932 (uniform) -> 0.0598 (weighted), mean 0.2066 -> 0.2291 (raster 0.2396). Graycard and sun-only
 scenes are unchanged.
+
+## Light reuse over time and space (ReSTIR DI, stage 2)
+
+`rendering/pathtracing/light_reuse` (default on, path tracing only) keeps one light reservoir per pixel for the primary hit. Each frame the pixel combines its fresh candidates from the selection above with the reservoir of the reprojected pixel from the last frame and two random neighbours (radius 8 px). History is rejected when depth differs by more than 10 %, the normal differs, or the light is gone. Reservoirs are combined as in Bitterli et al. 2020 (written from the paper, no RTXDI code), without visibility in the target, and the history count is capped at 5× the fresh sample count. Lights are matched across frames by a stable 18-bit id (`RT_LightData::id`), because the light buffer is sorted by camera distance and indices move.
+
+Lavapipe, 64 omni lights, same noise-free mean as with the setting off within 4 %, static and moving camera. Single-frame noise without the denoiser drops by about 30 %. Bounce hits do not use it yet. Turn it off in the project settings if a scene shows ghosting.

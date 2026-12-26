@@ -865,7 +865,10 @@ bool EditorFileSystem::_update_scan_actions(bool p_allow_background, bool *r_bac
 
 	// We need to update the script global class names before the reimports to be sure that
 	// all the importer classes that depends on class names will work.
-	_update_script_classes();
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_update_scan_actions: update script classes");
+		_update_script_classes();
+	}
 
 	bool fs_changed = false;
 
@@ -874,9 +877,12 @@ bool EditorFileSystem::_update_scan_actions(bool p_allow_background, bool *r_bac
 
 	EditorProgress *ep = nullptr;
 	if (scan_actions.size() > 1) {
-		ep = memnew(EditorProgress("_update_scan_actions", TTR("Scanning actions..."), scan_actions.size()));
+		// A modal progress dialog runs the main loop (a whole frame) when it opens. That is only worth it for
+		// the first scan, not for the scan after a window focus change.
+		ep = memnew(EditorProgress("_update_scan_actions", TTR("Scanning actions..."), scan_actions.size(), false, !first_scan));
 	}
 
+	EditorStallScope *actions_scope = memnew(EditorStallScope("EditorFileSystem::_update_scan_actions: scan actions", vformat("%d actions", scan_actions.size())));
 	int step_count = 0;
 	for (const ItemAction &ia : scan_actions) {
 		switch (ia.action) {
@@ -1036,8 +1042,14 @@ bool EditorFileSystem::_update_scan_actions(bool p_allow_background, bool *r_bac
 	}
 
 	memdelete(ep);
+	memdelete(actions_scope);
 
-	if (_scan_extensions()) {
+	bool restart_for_extensions = false;
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_update_scan_actions: scan extensions");
+		restart_for_extensions = _scan_extensions();
+	}
+	if (restart_for_extensions) {
 		//needs editor restart
 		//extensions also may provide filetypes to be imported, so they must run before importing
 		if (EditorNode::immediate_confirmation_dialog(TTR("Some extensions need the editor to restart to take effect."), first_scan ? TTR("Restart") : TTR("Save & Restart"), TTR("Continue"))) {
@@ -1051,14 +1063,22 @@ bool EditorFileSystem::_update_scan_actions(bool p_allow_background, bool *r_bac
 	}
 
 	if (!reimports.is_empty()) {
-		if (_scan_import_support(reimports)) {
+		bool import_support_changed = false;
+		{
+			EDITOR_STALL_SCOPE("EditorFileSystem::_update_scan_actions: scan import support");
+			import_support_changed = _scan_import_support(reimports);
+		}
+		if (import_support_changed) {
 			return true;
 		}
 
 		if (p_allow_background && _can_import_in_background(reimports)) {
 			// The rest of this function runs when the import is done (_finish_scan_actions).
 			EditorProgress *progress = memnew(EditorProgress("reimport", TTR("Importing Assets"), reimports.size(), false, true));
-			background_import_job = _reimport_begin(reimports, progress, false);
+			{
+				EDITOR_STALL_SCOPE("EditorFileSystem::_update_scan_actions: start background import");
+				background_import_job = _reimport_begin(reimports, progress, false);
+			}
 			if (background_import_job) {
 				background_import_progress = progress;
 				background_reloads = reloads;

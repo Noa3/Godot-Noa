@@ -820,6 +820,54 @@ void LightmapperRD::_raster_geometry(RenderingDevice *rd, Size2i atlas_size, int
 	}
 }
 
+// Submits the compute passes of the bake in batches. The old behavior was one submit() and sync() per pass,
+// which leaves the GPU idle between short passes. A batch is sized from the measured time of the previous one
+// so that a single submission stays near rendering/lightmapping/bake_performance/max_submit_time_ms (a driver
+// kills a submission that runs for seconds). The passes, their order and their parameters are the same, so the
+// result is identical; 0 for the setting gives the old one-pass-per-submit behavior.
+class DispatchBatcher {
+	RenderingDevice *rd = nullptr;
+	uint64_t target_usec = 0;
+	uint32_t pending = 0;
+	uint32_t limit = 1;
+	uint64_t start_usec = 0;
+
+public:
+	explicit DispatchBatcher(RenderingDevice *p_rd) :
+			rd(p_rd) {
+		target_usec = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lightmapping/bake_performance/max_submit_time_ms")))) * 1000;
+	}
+
+	// Call after recording one pass. Returns true if the recorded passes were submitted and have finished.
+	bool dispatched() {
+		if (pending == 0) {
+			start_usec = OS::get_singleton()->get_ticks_usec();
+		}
+		pending++;
+		if (pending >= limit) {
+			flush();
+			return true;
+		}
+		return false;
+	}
+
+	// Submits and waits for whatever is recorded. Call before reading results and at the end of a pass loop.
+	void flush() {
+		if (pending == 0) {
+			return;
+		}
+		rd->submit();
+		rd->sync();
+		if (target_usec > 0) {
+			const uint64_t elapsed = OS::get_singleton()->get_ticks_usec() - start_usec;
+			const uint64_t per_pass = MAX<uint64_t>(elapsed / pending, 1);
+			// Grow at most twofold per batch so that a slow first estimate cannot overshoot far.
+			limit = (uint32_t)CLAMP<uint64_t>(target_usec / per_pass, 1, MIN<uint64_t>(256, uint64_t(limit) * 2 + 1));
+		}
+		pending = 0;
+	}
+};
+
 static Vector<RD::Uniform> dilate_or_denoise_common_uniforms(RID &p_source_light_tex, RID &p_dest_light_tex) {
 	Vector<RD::Uniform> uniforms;
 	{
@@ -1065,6 +1113,7 @@ LightmapperRD::BakeError LightmapperRD::_denoise(RenderingDevice *p_rd, Ref<RDSh
 	const int max_region_size = p_bake_sh ? user_region_size / 2 : user_region_size;
 	int x_regions = Math::division_round_up(p_atlas_size.width, max_region_size);
 	int y_regions = Math::division_round_up(p_atlas_size.height, max_region_size);
+	DispatchBatcher batcher(p_rd);
 	for (int s = 0; s < p_atlas_slices; s++) {
 		p_push_constant.atlas_slice = s;
 
@@ -1085,10 +1134,10 @@ LightmapperRD::BakeError LightmapperRD::_denoise(RenderingDevice *p_rd, Ref<RDSh
 				p_rd->compute_list_dispatch(compute_list, Math::division_round_up(w, 8), Math::division_round_up(h, 8), 1);
 				p_rd->compute_list_end();
 
-				p_rd->submit();
-				p_rd->sync();
+				batcher.dispatched();
 			}
 		}
+		batcher.flush();
 		if (p_step_function) {
 			int percent = (s + 1) * 100 / p_atlas_slices;
 			float p = float(s) / p_atlas_slices * 0.1;
@@ -1848,6 +1897,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		RID light_uniform_set = rd->uniform_set_create(uniforms, compute_shader_primary, 1);
 
 		int count = 0;
+		DispatchBatcher batcher(rd);
 		for (int s = 0; s < atlas_slices; s++) {
 			push_constant.atlas_slice = s;
 
@@ -1870,11 +1920,8 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 					rd->compute_list_dispatch(compute_list, group_size.x, group_size.y, group_size.z);
 					rd->compute_list_end();
 
-					rd->submit();
-					rd->sync();
-
 					count++;
-					if (p_step_function) {
+					if (batcher.dispatched() && p_step_function) {
 						int total = (atlas_slices * x_regions * y_regions);
 						int percent = count * 100 / total;
 						float p = float(count) / total * 0.1;
@@ -1891,6 +1938,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 				}
 			}
 		}
+		batcher.flush();
 	}
 
 #ifdef DEBUG_TEXTURES
@@ -1987,6 +2035,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		}
 
 		int count = 0;
+		DispatchBatcher batcher(rd);
 		for (int s = 0; s < atlas_slices; s++) {
 			push_constant.atlas_slice = s;
 
@@ -2014,11 +2063,9 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 						rd->compute_list_dispatch(compute_list, group_size.x, group_size.y, group_size.z);
 
 						rd->compute_list_end();
-						rd->submit();
-						rd->sync();
 
 						count++;
-						if (p_step_function) {
+						if (batcher.dispatched() && p_step_function) {
 							int total = (atlas_slices * x_regions * y_regions * ray_iterations);
 							int percent = count * 100 / total;
 							float p = float(count) / total * 0.1;
@@ -2036,6 +2083,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 				}
 			}
 		}
+		batcher.flush();
 	}
 
 	/* LIGHTPROBES */
@@ -2115,6 +2163,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		int max_rays = GLOBAL_GET("rendering/lightmapping/bake_performance/max_rays_per_probe_pass");
 		int ray_iterations = Math::division_round_up((int32_t)push_constant.ray_count, max_rays);
 
+		DispatchBatcher batcher(rd);
 		for (int i = 0; i < ray_iterations; i++) {
 			RD::ComputeListID compute_list = rd->compute_list_begin();
 			rd->compute_list_bind_compute_pipeline(compute_list, compute_shader_light_probes_pipeline);
@@ -2127,10 +2176,8 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 			rd->compute_list_dispatch(compute_list, Math::division_round_up((int)probe_positions.size(), 64), 1, 1);
 
 			rd->compute_list_end(); //done
-			rd->submit();
-			rd->sync();
 
-			if (p_step_function) {
+			if (batcher.dispatched() && p_step_function) {
 				int percent = i * 100 / ray_iterations;
 				float p = float(i) / ray_iterations * 0.1;
 				if (p_step_function(0.7 + p, vformat(RTR("Integrating light probes %d%%"), percent), p_bake_userdata, false)) {
@@ -2147,6 +2194,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 				}
 			}
 		}
+		batcher.flush();
 	}
 
 #if 0

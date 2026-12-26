@@ -50,9 +50,12 @@ unchanged official files. Version 2.5.1 at the time of writing.
 
 1. **Per-pass round trips.** `submit()` + `sync()` after every 4-ray pass keeps drivers from timing out but
    leaves the GPU idle between passes. A pass is only a few milliseconds long on a fast GPU, so the share of
-   idle time can be large. Same-result fix: queue several passes per submit, sized from the measured time of
-   the first pass so one submit stays near 100 to 200 ms (below the Windows 2 s timeout), and sync once.
-   Expected gain: depends on the GPU, needs a PC measurement (the benchmark below prints the phase times).
+   idle time can be large. **Done:** `DispatchBatcher` queues several passes per submit, sized from the measured time of
+   the previous batch so one submit stays near `rendering/lightmapping/bake_performance/max_submit_time_ms`
+   (default 150 ms, far below the 2 s driver timeout; 0 gives the old behaviour). The baked EXR is byte-identical with
+   0 and 150 (md5 checked, quality 1, 1024² atlas). On the software Vulkan device the time did not change (it is
+   compute bound, so there is no idle time to remove); the gain on a real GPU needs the PC measurement: run the
+   benchmark with `submit=0` and `submit=150` and compare the direct, indirect and denoising phases.
 2. **Denoising is a large share.** On the software Vulkan device used for these first numbers JNLM took
    about 35 % of a 1024² bake, as much as the whole indirect pass at low quality. A GPU is far faster, so
    this must be re-measured on the PC, but the cost formula says it matters at any speed. OIDN replaces it with
@@ -103,7 +106,7 @@ unchanged official files. Version 2.5.1 at the time of writing.
 2. One **Lighting window** (Unity's Lighting window as the model): bake settings in one place with presets,
    a time and memory estimate that is calibrated by the last real bake on this machine, bake button.
 3. **OIDN as a tool package**: one click install, auto-detected path, drop the unused normal file.
-4. **Batched passes** (item 1 above), measured on the PC.
+4. **Batched passes** (item 1 above): built, measured on the PC next.
 5. **Ray queries** for the bake, compute fallback with the same result.
 6. **Preview and partial rebake** on a worker thread, only for what changed.
 7. Merging (separate, off by default): per room or cell for Mobile and Compatibility, HLOD with a baked atlas
@@ -118,6 +121,8 @@ unchanged official files. Version 2.5.1 at the time of writing.
 ```
 godot --editor --path tools/godot-noa/tests/lightmap_bake -- quality=1 pillars=12 bounces=3 denoise=1 texel=3
 ```
+
+Add `submit=0` (one pass per GPU submission, the old behaviour) or `submit=150` (the default) to compare the batching.
 
 Arguments: `quality` 0 to 3, `pillars`, `bounces`, `denoise` 0/1, `texel` (LightmapGI texel scale), `probes` 0/1.
 Run it twice and use the second run: the first one includes shader and import caches.

@@ -316,7 +316,7 @@
 		<member name="application/boot_splash/image" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to an image used as the boot splash. If left empty, the default Godot Engine splash will be displayed instead.
 			[b]Note:[/b] Only effective if [member application/boot_splash/show_image] is [code]true[/code].
-			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterised at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterised copy of the SVG and that is used instead.
+			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterized at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterized copy of the SVG and that is used instead.
 			[b]Note:[/b] The image will also show when opening the project in the editor. If you want to display the default splash image in the editor, add an empty override for [code]editor_hint[/code] feature.
 		</member>
 		<member name="application/boot_splash/minimum_display_time" type="int" setter="" getter="" default="0">
@@ -3205,6 +3205,9 @@
 		<member name="rendering/lightmapping/bake_performance/max_rays_per_probe_pass" type="int" setter="" getter="" default="64">
 			The maximum number of rays that can be thrown per pass when baking dynamic object lighting in [LightmapProbe]s with [LightmapGI]. Depending on the scene, adjusting this value may result in higher GPU utilization when baking lightmaps, leading to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
+		</member>
+		<member name="rendering/lightmapping/bake_performance/max_submit_time_ms" type="int" setter="" getter="" default="150">
+			Longest time, in milliseconds, that one submission of work to the graphics card may take while [LightmapGI] bakes. The baker queues several short passes per submission until it reaches about this time, so the card is not left idle between passes. The result does not change. Lower it if the graphics driver resets the device during a bake (a bake on a slow card or in a very large scene); [code]0[/code] submits and waits after every pass, which is the slowest setting.
 		</member>
 		<member name="rendering/lightmapping/bake_performance/max_transparency_rays" type="int" setter="" getter="" default="8">
 			The maximum number of retry rays that can be thrown per pass when hitting a transparent surface when baking lightmaps with [LightmapGI]. Depending on the scene, reducing this value may lead to faster bake times.

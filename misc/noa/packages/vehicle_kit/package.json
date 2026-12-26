@@ -1,7 +1,7 @@
 {
 	"id": "vehicle_kit",
 	"name": "Vehicle Kit",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "A wheel collider like Unity's: suspension with spring and damper, forward and sideways friction curves, motor and brake torque, steering, ground hit data with slip for tyre tracks, and wheel poses. GDScript only, runs in every build of Godot-Noa.",
 	"install_to": "res://addons/vehicle_kit",
 	"addon_dir": "addons/vehicle_kit",

@@ -50,6 +50,8 @@ Die Kosten hängen von der Bildfläche ab, die die Zone bedeckt, nicht von der Z
 `receive_light` (Standard an): die Sonne und bis zu `max_lamps` (0 bis 4, Standard 3) Omni- und Spot-Lichter, die die Zone
 erreichen, leuchten im Nebel, mit Farbe, Energie, Reichweite, Abfall und Spotkegel des Lichts (`light_glow` skaliert).
 Die Lichter werden im Baum gesucht (die der Mitte der Zone nächsten) und alle 60 Bilder neu, ihre Werte jedes Bild.
+Die Lichtfarben (Lampen und Sonne) werden von sRGB nach linear umgerechnet, wie es der Renderer bei Flächen tut: ein oranges
+Licht bleibt orange. Die Nebelfarbe `color` wird weiter unverändert verwendet, damit bestehende Zonen gleich aussehen.
 
 `receive_shadows` (Standard an): für jeden Nebelschritt und jedes Licht läuft ein Schattenstrahl vom Punkt zum Licht
 (`shadow_steps` Schritte, bei der Sonne `shadow_distance` Meter lang, bei einer Lampe bis zur Lampe). Der Strahl wird in

@@ -158,7 +158,9 @@ void TiledTile::_bind_methods() {
 }
 
 int TiledTile::get_id() const {
-	return tile ? tile->getId() : 0;
+	// Tileson stores the local tile id incremented by one (it is meant to match the gid
+	// calculation). The importer works with 0-based local ids (tile index in the atlas).
+	return tile ? int(tile->getId()) - 1 : -1;
 }
 String TiledTile::get_image() const {
 	return tile ? to_godot_string(tile->getImage().string()) : String();

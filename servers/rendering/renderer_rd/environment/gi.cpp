@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/math/geometry_3d.h"
+#include "core/os/os.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
@@ -1898,6 +1899,35 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 	RD::get_singleton()->compute_list_end();
 	RD::get_singleton()->draw_command_end_label();
 }
+
+#ifdef DEBUG_ENABLED
+void GI::SDFGI::bblight_debug_dump() {
+	// Diagnostic for comparisons between machines: with the environment variable BBLIGHT_PROBE_DUMP set, the red/green/blue sums of the SDFGI
+	// probe irradiance of the three finest cascades are printed once, at the 80th frame. Reads the textures back, so it stalls that frame.
+	// The sums also contain probes inside objects.
+	static int frame = 0;
+	if (++frame != 80 || OS::get_singleton()->get_environment("BBLIGHT_PROBE_DUMP").is_empty()) {
+		return;
+	}
+	for (uint32_t ci = 0; ci < MIN<uint32_t>(cascades.size(), 3); ci++) {
+		Vector<uint8_t> d = RD::get_singleton()->texture_get_data(lightprobe_data, ci);
+		const uint32_t *p = (const uint32_t *)d.ptr();
+		const size_t n = d.size() / 4;
+		double r = 0, g = 0, b = 0;
+		for (size_t i = 0; i < n; i++) {
+			const uint32_t v = p[i];
+			if (v == 0) {
+				continue;
+			}
+			const double m = Math::pow(2.0, double(v >> 27) - 24.0);
+			r += double(v & 0x1FF) * m;
+			g += double((v >> 9) & 0x1FF) * m;
+			b += double((v >> 18) & 0x1FF) * m;
+		}
+		print_line(vformat("BBPROBE cascade %d sumR %f sumG %f sumB %f redness %f", (int)ci, r, g, b, r - g));
+	}
+}
+#endif
 
 void GI::SDFGI::bblight_light_dynamic() {
 	// The objects throw light back: after the direct light pass of SDFGI, the surfaces of the objects write the light they receive

@@ -34,7 +34,9 @@
 
 #if defined(TOOLS_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
 #include "core/object/class_db.h"
+#include "editor/file_system/editor_file_system.h"
 #include "editor/graph_script_add_dialog.h"
+#include "editor/graph_script_graph_edit.h"
 #include "editor/graph_script_plugin.h"
 #endif
 
@@ -43,7 +45,10 @@ void initialize_graph_script_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		// Registered so that the dialog's own signals (like "confirmed") can be connected.
 		GDREGISTER_INTERNAL_CLASS(GraphScriptAddDialog);
+		GDREGISTER_INTERNAL_CLASS(GraphScriptGraphEdit);
 		EditorPlugins::add_by_type<GraphScriptPlugin>();
+		// `player.gd.layout` follows `player.gd` when it is moved, renamed or deleted.
+		EditorFileSystem::add_companion_extension(".layout");
 	}
 #endif
 }

@@ -49,6 +49,8 @@ class PostProcessShaderEffect : public PostProcessOverride {
 
 	Ref<ShaderMaterial> material;
 
+	void _make_template_material();
+
 protected:
 	static void _bind_methods();
 

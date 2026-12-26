@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeParticleOverLife" inherits="VisualShaderNode" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Colour, opacity and size of a particle over its life.
+	</brief_description>
+	<description>
+		Turns the age of a particle (0 to 1, for example from [VisualShaderNodeParticleAge]) into a colour, an opacity and a size. The colour blends from [code]start_color[/code] to [code]end_color[/code], the size from [code]start_size[/code] to [code]end_size[/code]. The opacity rises over the first [code]fade_in[/code] part of the life (0 means it starts fully visible), falls over the last [code]fade_out[/code] part, and is multiplied by [code]opacity[/code]. Connect the outputs to the [b]Color[/b], [b]Alpha[/b] and [b]Scale[/b] ports of the process output.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

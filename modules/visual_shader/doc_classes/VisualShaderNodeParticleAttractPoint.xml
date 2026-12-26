@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeParticleAttractPoint" inherits="VisualShaderNodeParticleForce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Pulls a particle towards a point relative to the emitter.
+	</brief_description>
+	<description>
+		Gives a force of the size [code]strength[/code] towards the point [code]target[/code], given relative to the emitter origin.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

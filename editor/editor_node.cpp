@@ -49,12 +49,12 @@
 #include "core/string/print_string.h"
 #include "core/string/translation_server.h"
 #include "core/version.h"
-#include "editor/blazium_module_menu.h"
 #include "editor/animation/animation_player_editor_plugin.h"
 #include "editor/asset_library/asset_library_editor_plugin.h"
 #include "editor/audio/audio_stream_editor_plugin.h"
 #include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/editor_audio_buses.h"
+#include "editor/blazium_module_menu.h"
 #include "editor/debugger/debugger_editor_plugin.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
@@ -66,7 +66,6 @@
 #include "editor/docks/import_dock.h"
 #include "editor/docks/inspector_dock.h"
 #include "editor/docks/scene_tree_dock.h"
-#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
@@ -78,7 +77,9 @@
 #include "editor/export/editor_export.h"
 #include "editor/export/export_template_manager.h"
 #include "editor/export/gdextension_export_plugin.h"
+#include "editor/export/godot_noa_compress_files.h"
 #include "editor/export/godot_noa_strip_unused.h"
+#include "editor/export/godot_noa_texture_scale.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -89,6 +90,7 @@
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/gui/progress_dialog.h"
@@ -121,6 +123,7 @@
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/inspector/multi_node_edit.h"
+#include "editor/inspector/node_header_plugin.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/plugins/editor_plugin_list.h"
 #include "editor/plugins/editor_resource_conversion_plugin.h"
@@ -135,6 +138,7 @@
 #include "editor/scene/3d/node_3d_editor_viewport.h"
 #include "editor/scene/3d/root_motion_editor_plugin.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
+#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/scene/material_editor_plugin.h"
 #include "editor/scene/particle_process_material_editor_plugin.h"
@@ -148,10 +152,10 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_layouts_dialog.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/settings/unity_layout_presets.h"
-#include "editor/settings/unity_shortcut_preset.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/settings/project_settings_editor.h"
+#include "editor/settings/unity_layout_presets.h"
+#include "editor/settings/unity_shortcut_preset.h"
 #include "editor/shader/editor_native_shader_source_visualizer.h"
 #include "editor/shader/shader_editor_plugin.h"
 #include "editor/shader/shader_text_editor.h"
@@ -237,6 +241,10 @@ extern void godot_js_os_download_buffer(const uint8_t *p_buf, int p_buf_size, co
 #endif // WEB_ENABLED
 
 EditorNode *EditorNode::singleton = nullptr;
+
+static void _refresh_stall_log() {
+	EditorStallLog::set_threshold_ms(EDITOR_GET("interface/editor/performance/log_blocking_operations_ms"));
+}
 
 static const String EDITOR_NODE_CONFIG_SECTION = "EditorNode";
 
@@ -958,6 +966,8 @@ void EditorNode::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_PROCESS: {
+			EditorStallLog::frame_tick();
+
 			if (editor_data.is_scene_changed(-1)) {
 				scene_tabs->update_scene_tabs();
 			}
@@ -1082,6 +1092,9 @@ void EditorNode::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_READY: {
+			EditorSettings::get_singleton()->connect("settings_changed", callable_mp_static(&_refresh_stall_log));
+			_refresh_stall_log();
+
 			// Store the default order of bottom docks. It can only be determined dynamically.
 			PackedStringArray bottom_docks;
 			bottom_docks.reserve_exact(bottom_panel->get_tab_count());
@@ -1404,6 +1417,7 @@ void EditorNode::_resources_changed(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_fs_changed() {
+	EDITOR_STALL_SCOPE("EditorNode::_fs_changed");
 	for (FileDialog *E : file_dialogs) {
 		E->invalidate();
 	}
@@ -1521,6 +1535,7 @@ void EditorNode::_fs_changed() {
 }
 
 void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
+	EDITOR_STALL_SCOPE("EditorNode::_resources_reimporting");
 	// This will copy all the modified properties of the nodes into 'scenes_modification_table'
 	// before they are actually reimported. It's important to do this before the reimportation
 	// because if a mesh is present in an inherited scene, the resource will be modified in
@@ -1550,6 +1565,7 @@ void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
+	EDITOR_STALL_SCOPE("EditorNode::_resources_reimported");
 	int current_tab = scene_tabs->get_current_tab();
 
 	for (const String &res_path : resources_reimported) {
@@ -1733,6 +1749,7 @@ void EditorNode::_resave_externally_modified_scenes(String p_str) {
 }
 
 void EditorNode::_reload_modified_scenes() {
+	EDITOR_STALL_SCOPE("EditorNode::_reload_modified_scenes");
 	int current_idx = editor_data.get_edited_scene();
 
 	for (int i = 0; i < editor_data.get_edited_scene_count(); i++) {
@@ -2593,6 +2610,7 @@ static void _reset_animation_mixers(Node *p_node, List<Pair<AnimationMixer *, Re
 }
 
 void EditorNode::_save_scene(String p_file, int idx) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorNode::_save_scene", p_file);
 	ERR_FAIL_COND_MSG(!saving_scene.is_empty() && saving_scene == p_file, "Scene saved while already being saved!");
 
 	Node *scene = editor_data.get_edited_scene_root(idx);
@@ -5071,6 +5089,7 @@ int EditorNode::new_scene() {
 }
 
 Error EditorNode::load_scene(const String &p_scene, bool p_ignore_broken_deps, bool p_set_inherited, bool p_force_open_imported, bool p_update_tabs) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorNode::load_scene", p_scene);
 	const String lpath = ProjectSettings::get_singleton()->localize_path(ResourceUID::ensure_path(p_scene));
 	_update_prev_closed_scenes(lpath, false);
 
@@ -9027,6 +9046,10 @@ EditorNode::EditorNode() {
 		Ref<EditorInspectorPluginAudioStreamWAV> plugin;
 		plugin.instantiate();
 		EditorInspector::add_inspector_plugin(plugin);
+
+		Ref<NodeHeaderInspectorPlugin> node_header;
+		node_header.instantiate();
+		EditorInspector::add_inspector_plugin(node_header);
 	}
 
 	editor_selection = memnew(EditorSelection);
@@ -9923,6 +9946,18 @@ EditorNode::EditorNode() {
 	godot_noa_strip_unused_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_strip_unused_plugin);
+
+	// Godot-Noa: options for compressing files inside the exported pack.
+	Ref<GodotNoaCompressFilesPlugin> godot_noa_compress_files_plugin;
+	godot_noa_compress_files_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_compress_files_plugin);
+
+	// Godot-Noa: option to store imported textures with fewer pixels in the export.
+	Ref<GodotNoaTextureScalePlugin> godot_noa_texture_scale_plugin;
+	godot_noa_texture_scale_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_scale_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;

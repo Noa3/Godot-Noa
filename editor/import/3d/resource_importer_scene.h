@@ -32,6 +32,8 @@
 
 #include "core/error/error_macros.h"
 #include "core/io/resource_importer.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
 #include "scene/3d/importer_mesh_instance_3d.h"
 #include "scene/resources/3d/box_shape_3d.h"
@@ -211,7 +213,31 @@ class ResourceImporterScene : public ResourceImporter {
 	static Error _check_resource_save_paths(ResourceUID::ID p_source_id, const String &p_hash_suffix, const Dictionary &p_data);
 	Array _get_skinned_pose_transforms(ImporterMeshInstance3D *p_src_mesh_node);
 	void _replace_owner(Node *p_node, Node *p_scene, Node *p_new_owner);
-	Node *_generate_meshes(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, Vector<Vector<uint8_t>> &r_lightmap_caches);
+
+	// Settings and results of the per-mesh work of the import (lightmap unwrap, LODs, shadow mesh).
+	struct MeshProcessing {
+		bool generate_lods = false;
+		float merge_angle = 20.0f;
+		bool create_shadow_meshes = false;
+		bool bake_lightmaps = false;
+		String save_to_file;
+		Transform3D transform; // Of the mesh node in the scene, for the lightmap unwrap.
+		Array skin_pose_transforms;
+		Vector<uint8_t> lightmap_cache; // Result of the unwrap.
+	};
+	struct MeshProcessingRun {
+		LocalVector<Ref<ImporterMesh>> meshes;
+		LocalVector<MeshProcessing *> processing;
+		float lightmap_texel_size = 0.0f;
+		const Vector<uint8_t> *src_lightmap_cache = nullptr;
+	};
+	void _resolve_mesh_processing(ImporterMeshInstance3D *p_src_mesh_node, const Ref<ImporterMesh> &p_mesh, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, MeshProcessing &r_processing);
+	static void _run_mesh_processing(const Ref<ImporterMesh> &p_mesh, MeshProcessing &r_processing, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache);
+	static void _add_lightmap_cache(Vector<Vector<uint8_t>> &r_lightmap_caches, const Vector<uint8_t> &p_lightmap_cache);
+	void _mesh_processing_thread(uint32_t p_index, MeshProcessingRun *p_run);
+	void _collect_mesh_processing(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, HashMap<ImporterMesh *, MeshProcessing> &r_processing, LocalVector<Ref<ImporterMesh>> &r_order);
+	void _process_meshes_in_parallel(Node *p_scene, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, HashMap<ImporterMesh *, MeshProcessing> &r_processing);
+	Node *_generate_meshes(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, Vector<Vector<uint8_t>> &r_lightmap_caches, HashMap<ImporterMesh *, MeshProcessing> &p_processing);
 	void _add_shapes(Node *p_node, const Vector<Ref<Shape3D>> &p_shapes);
 	void _copy_meta(Object *p_src_object, Object *p_dst_object);
 	Node *_replace_node_with_type_and_script(Node *p_node, String p_node_type, Ref<Script> p_script);

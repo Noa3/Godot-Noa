@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  shader_graph_search_popup.h                                           */
+/*  graph_search_popup.h                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -43,8 +43,8 @@ class LineEdit;
 class Tree;
 class TreeItem;
 
-class ShaderGraphSearchPopup : public PopupPanel {
-	GDCLASS(ShaderGraphSearchPopup, PopupPanel);
+class GraphSearchPopup : public PopupPanel {
+	GDCLASS(GraphSearchPopup, PopupPanel);
 
 public:
 	static constexpr uint32_t MASK_KNOWN = 0x80000000u;
@@ -114,5 +114,5 @@ public:
 	Vector<int> get_result_ids() const;
 	void set_search_text(const String &p_text);
 
-	ShaderGraphSearchPopup();
+	GraphSearchPopup();
 };

@@ -225,7 +225,9 @@ int NetSimulatedPeer::get_available_packet_count() const {
 }
 
 int NetSimulatedPeer::get_max_packet_size() const {
-	ERR_FAIL_COND_V(peer.is_null(), 0);
+	if (peer.is_null()) {
+		return 0; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->get_max_packet_size();
 }
 
@@ -235,7 +237,9 @@ void NetSimulatedPeer::set_transfer_channel(int p_channel) {
 }
 
 int NetSimulatedPeer::get_transfer_channel() const {
-	ERR_FAIL_COND_V(peer.is_null(), 0);
+	if (peer.is_null()) {
+		return 0; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->get_transfer_channel();
 }
 
@@ -245,7 +249,9 @@ void NetSimulatedPeer::set_transfer_mode(TransferMode p_mode) {
 }
 
 MultiplayerPeer::TransferMode NetSimulatedPeer::get_transfer_mode() const {
-	ERR_FAIL_COND_V(peer.is_null(), TRANSFER_MODE_RELIABLE);
+	if (peer.is_null()) {
+		return TRANSFER_MODE_RELIABLE; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->get_transfer_mode();
 }
 
@@ -255,7 +261,9 @@ void NetSimulatedPeer::set_refuse_new_connections(bool p_enable) {
 }
 
 bool NetSimulatedPeer::is_refusing_new_connections() const {
-	ERR_FAIL_COND_V(peer.is_null(), false);
+	if (peer.is_null()) {
+		return false; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->is_refusing_new_connections();
 }
 
@@ -270,17 +278,23 @@ void NetSimulatedPeer::set_target_peer(int p_peer_id) {
 
 // Like ENet: these describe the packet that the next get_packet() returns.
 int NetSimulatedPeer::get_packet_peer() const {
-	ERR_FAIL_COND_V(ready.is_empty(), 0);
+	if (ready.is_empty()) {
+		return 0; // No packet is waiting.
+	}
 	return ready[0].from;
 }
 
 MultiplayerPeer::TransferMode NetSimulatedPeer::get_packet_mode() const {
-	ERR_FAIL_COND_V(ready.is_empty(), TRANSFER_MODE_RELIABLE);
+	if (ready.is_empty()) {
+		return TRANSFER_MODE_RELIABLE; // No packet is waiting.
+	}
 	return ready[0].mode;
 }
 
 int NetSimulatedPeer::get_packet_channel() const {
-	ERR_FAIL_COND_V(ready.is_empty(), 0);
+	if (ready.is_empty()) {
+		return 0; // No packet is waiting.
+	}
 	return ready[0].channel;
 }
 
@@ -290,7 +304,9 @@ void NetSimulatedPeer::disconnect_peer(int p_peer, bool p_force) {
 }
 
 bool NetSimulatedPeer::is_server() const {
-	ERR_FAIL_COND_V(peer.is_null(), false);
+	if (peer.is_null()) {
+		return false; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->is_server();
 }
 
@@ -311,7 +327,9 @@ void NetSimulatedPeer::close() {
 }
 
 int NetSimulatedPeer::get_unique_id() const {
-	ERR_FAIL_COND_V(peer.is_null(), 0);
+	if (peer.is_null()) {
+		return 0; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->get_unique_id();
 }
 

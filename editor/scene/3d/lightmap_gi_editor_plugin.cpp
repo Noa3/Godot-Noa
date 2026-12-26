@@ -30,12 +30,14 @@
 
 #include "lightmap_gi_editor_plugin.h"
 
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
+#include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "scene/3d/lightmap_gi.h"
 #include "scene/main/scene_tree.h"
@@ -86,6 +88,17 @@ void LightmapGIEditorPlugin::_bake_select_file(const String &p_file) {
 		}
 
 		bake_func_end(time_started);
+
+		if (err == LightmapGI::BAKE_ERROR_OK) {
+			// Learn how fast this machine is, for the time estimate of the Lighting window.
+			const LightmapBakeEstimate::Scan scan = LightmapBakeEstimate::scan(lightmap->get_parent() ? lightmap->get_parent() : get_tree()->get_edited_scene_root());
+			const double predicted = LightmapBakeEstimate::atlas_texels(scan, LightmapBakeEstimate::settings_from(lightmap));
+			const LightmapBakeEstimate::Calibration calibration = LightmapBakeEstimate::calibrate(lightmap->get_last_bake_stats(), get_calibration(), predicted);
+			Ref<FileAccess> f = FileAccess::open(_get_calibration_path(), FileAccess::WRITE);
+			if (f.is_valid()) {
+				f->store_string(JSON::stringify(calibration.to_dictionary(), "\t"));
+			}
+		}
 
 		switch (err) {
 			case LightmapGI::BAKE_ERROR_NO_SAVE_PATH: {
@@ -140,6 +153,28 @@ void LightmapGIEditorPlugin::_bake() {
 	_bake_select_file("");
 }
 
+LightmapGIEditorPlugin *LightmapGIEditorPlugin::singleton = nullptr;
+
+String LightmapGIEditorPlugin::_get_calibration_path() {
+	return EditorPaths::get_singleton()->get_config_dir().path_join("lightmap_bake_calibration.json");
+}
+
+LightmapBakeEstimate::Calibration LightmapGIEditorPlugin::get_calibration() {
+	Ref<FileAccess> f = FileAccess::open(_get_calibration_path(), FileAccess::READ);
+	if (f.is_null()) {
+		return LightmapBakeEstimate::Calibration();
+	}
+	const Variant v = JSON::parse_string(f->get_as_text());
+	return v.get_type() == Variant::DICTIONARY ? LightmapBakeEstimate::Calibration::from_dictionary(v) : LightmapBakeEstimate::Calibration();
+}
+
+void LightmapGIEditorPlugin::bake_lightmap(LightmapGI *p_lightmap) {
+	ERR_FAIL_NULL(singleton);
+	ERR_FAIL_NULL(p_lightmap);
+	singleton->lightmap = p_lightmap;
+	singleton->_bake();
+}
+
 void LightmapGIEditorPlugin::edit(Object *p_object) {
 	LightmapGI *s = Object::cast_to<LightmapGI>(p_object);
 	if (!s) {
@@ -189,7 +224,14 @@ void LightmapGIEditorPlugin::_bind_methods() {
 	ClassDB::bind_method("_bake", &LightmapGIEditorPlugin::_bake);
 }
 
+LightmapGIEditorPlugin::~LightmapGIEditorPlugin() {
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}
+
 LightmapGIEditorPlugin::LightmapGIEditorPlugin() {
+	singleton = this;
 	bake = memnew(Button);
 	bake->set_theme_type_variation(SceneStringName(FlatButton));
 	// TODO: Rework this as a dedicated toolbar control so we can hook into theme changes and update it

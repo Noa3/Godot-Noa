@@ -41,6 +41,7 @@
 #include "core/object/object.h"
 #include "core/os/os.h"
 #include "scene/3d/light_3d.h"
+#include "scene/3d/lightmap_bake_estimate.h"
 #include "scene/3d/lightmap_probe.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/resources/camera_attributes.h"
@@ -751,9 +752,10 @@ int32_t LightmapGI::_compute_bsp_tree(const LocalVector<Vector3> &p_points, cons
 	return node_index;
 }
 
-void LightmapGI::BakeTimeline::mark(const String &p_name) {
+void LightmapGI::BakeTimeline::mark(const String &p_name, const char *p_kind) {
 	Phase p;
 	p.name = p_name;
+	p.kind = p_kind;
 	p.start_usec = OS::get_singleton()->get_ticks_usec();
 	phases.push_back(p);
 }
@@ -763,7 +765,20 @@ bool LightmapGI::_lightmap_bake_step_function(float p_completion, const String &
 	bool ret = false;
 	if (bsud->timeline && p_refresh) {
 		// A refresh step marks the start of a new phase; steps that only update the percentage do not.
-		bsud->timeline->mark(p_text);
+		// The progress value at which a lightmapper starts a phase tells which phase it is (Lightmapper::PHASE_*).
+		const char *kind = "other";
+		if (Math::is_equal_approx(p_completion, Lightmapper::PHASE_DIRECT)) {
+			kind = "direct";
+		} else if (Math::is_equal_approx(p_completion, Lightmapper::PHASE_INDIRECT)) {
+			kind = "indirect";
+		} else if (Math::is_equal_approx(p_completion, Lightmapper::PHASE_PROBES)) {
+			kind = "probes";
+		} else if (Math::is_equal_approx(p_completion, Lightmapper::PHASE_DENOISE)) {
+			kind = "denoise";
+		} else if (Math::is_equal_approx(p_completion, Lightmapper::PHASE_RETRIEVE)) {
+			kind = "save";
+		}
+		bsud->timeline->mark(p_text, kind);
 	}
 	if (bsud->func) {
 		ret = bsud->func(bsud->from_percent + p_completion * (bsud->to_percent - bsud->from_percent), p_text, bsud->ud, p_refresh);
@@ -1094,12 +1109,16 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	struct TimelineRecorder {
 		LightmapGI *self = nullptr;
 		BakeTimeline timeline;
-		BakeStepUD outer;
 		int mesh_count = 0;
 		int light_count = 0;
 		int probe_count = 0;
 		int quality = 0;
 		int bounces = 0;
+		int baked_lights = 0;
+		bool directional = false;
+		bool use_denoiser = false;
+		int denoiser_range = 0;
+		float supersampling = 1.0f;
 		Ref<Lightmapper> lightmapper;
 
 		~TimelineRecorder() {
@@ -1109,6 +1128,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 				const uint64_t next = i + 1 < timeline.phases.size() ? timeline.phases[i + 1].start_usec : end;
 				Dictionary d;
 				d["name"] = timeline.phases[i].name;
+				d["kind"] = String(timeline.phases[i].kind);
 				d["msec"] = double(next - timeline.phases[i].start_usec) / 1000.0;
 				phases.push_back(d);
 			}
@@ -1120,11 +1140,20 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 			stats["probe_count"] = probe_count;
 			stats["quality"] = quality;
 			stats["bounces"] = bounces;
+			stats["baked_light_count"] = baked_lights;
+			stats["directional"] = directional;
+			stats["use_denoiser"] = use_denoiser;
+			stats["denoiser_range"] = denoiser_range;
+			stats["denoiser_oidn"] = use_denoiser && LightmapBakeEstimate::is_oidn_selected();
+			stats["ray_count"] = LightmapBakeEstimate::get_ray_count_for_quality(quality);
+			stats["supersampling"] = supersampling;
 			if (lightmapper.is_valid() && lightmapper->get_bake_texture_count() > 0) {
 				stats["texture_count"] = lightmapper->get_bake_texture_count();
 				Ref<Image> first = lightmapper->get_bake_texture(0);
 				if (first.is_valid()) {
 					stats["texture_size"] = Vector2i(first->get_width(), first->get_height());
+					// Directional lightmaps store four images per atlas slice.
+					stats["atlas_texels"] = double(lightmapper->get_bake_texture_count()) * first->get_width() * first->get_height() / (directional ? 4.0 : 1.0);
 				}
 			}
 			self->last_bake_stats = stats;
@@ -1133,26 +1162,30 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	TimelineRecorder recorder;
 	recorder.self = this;
 	recorder.timeline.begin_usec = OS::get_singleton()->get_ticks_usec();
-	recorder.outer.func = p_bake_step;
-	recorder.outer.ud = p_bake_userdata;
-	recorder.outer.from_percent = 0.0;
-	recorder.outer.to_percent = 1.0;
-	recorder.outer.timeline = &recorder.timeline;
 	recorder.lightmapper = lightmapper;
 	recorder.quality = bake_quality;
 	recorder.bounces = bounces;
-	p_bake_step = _lightmap_bake_step_function;
-	p_bake_userdata = &recorder.outer;
+	recorder.directional = directional;
+	recorder.use_denoiser = use_denoiser;
+	recorder.denoiser_range = denoiser_range;
+	recorder.supersampling = supersampling_enabled ? supersampling_factor : 1.0f;
+
+	// Steps that bake() itself reports go through this; the lightmapper's steps go through bsud.
+	auto step = [&](float p_completion, const String &p_text, bool p_refresh, const char *p_kind = "other") {
+		if (p_refresh) {
+			recorder.timeline.mark(p_text, p_kind);
+		}
+		return p_bake_step ? p_bake_step(p_completion, p_text, p_bake_userdata, p_refresh) : false;
+	};
 
 	BakeStepUD bsud;
 	bsud.func = p_bake_step;
 	bsud.ud = p_bake_userdata;
+	bsud.timeline = &recorder.timeline;
 	bsud.from_percent = 0.2;
 	bsud.to_percent = 0.8;
 
-	if (p_bake_step) {
-		p_bake_step(0.0, RTR("Finding meshes, lights and probes"), p_bake_userdata, true);
-	}
+	step(0.0, RTR("Finding meshes, lights and probes"), true, "geometry");
 	/* STEP 1, FIND MESHES, LIGHTS AND PROBES */
 	Vector<Lightmapper::MeshData> mesh_data;
 	Vector<LightsFound> lights_found;
@@ -1167,6 +1200,11 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		}
 		recorder.mesh_count = meshes_found.size();
 		recorder.light_count = lights_found.size();
+		for (int i = 0; i < lights_found.size(); i++) {
+			if (lights_found[i].light->get_bake_mode() == Light3D::BAKE_STATIC) {
+				recorder.baked_lights++;
+			}
+		}
 		recorder.probe_count = probes_found.size();
 		// create mesh data for insert
 
@@ -1174,7 +1212,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		for (int m_i = 0; m_i < meshes_found.size(); m_i++) {
 			if (p_bake_step) {
 				float p = (float)(m_i) / meshes_found.size();
-				p_bake_step(p * 0.1, vformat(RTR("Preparing geometry %d/%d"), m_i, meshes_found.size()), p_bake_userdata, false);
+				step(p * 0.1, vformat(RTR("Preparing geometry %d/%d"), m_i, meshes_found.size()), false);
 			}
 
 			MeshesFound &mf = meshes_found.write[m_i];
@@ -1323,9 +1361,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 
 	/* STEP 2, CREATE PROBES */
 
-	if (p_bake_step) {
-		p_bake_step(0.3, RTR("Creating probes"), p_bake_userdata, true);
-	}
+	step(0.3, RTR("Creating probes"), true);
 
 	//bounds need to include the user probes
 	for (int i = 0; i < probes_found.size(); i++) {
@@ -1367,7 +1403,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		for (int i = 0; i < mesh_data_size; i++) {
 			if (p_bake_step) {
 				float p = (float)(i) / mesh_data_size;
-				p_bake_step(0.3 + p * 0.1, vformat(RTR("Creating probes from mesh %d/%d"), i, mesh_data_size), p_bake_userdata, false);
+				step(0.3 + p * 0.1, vformat(RTR("Creating probes from mesh %d/%d"), i, mesh_data_size), false);
 			}
 
 			for (int j = 0; j < mesh_data[i].points.size(); j += 3) {
@@ -1408,9 +1444,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 
 	// Add everything to lightmapper
 	const bool use_physical_light_units = GLOBAL_GET("rendering/lights_and_shadows/use_physical_light_units");
-	if (p_bake_step) {
-		p_bake_step(0.4, RTR("Preparing Lightmapper"), p_bake_userdata, true);
-	}
+	step(0.4, RTR("Preparing Lightmapper"), true);
 
 	{
 		Size2i area_light_atlas_size;
@@ -1499,9 +1533,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 
 	// Add everything to lightmapper
 	if (environment_mode != ENVIRONMENT_MODE_DISABLED) {
-		if (p_bake_step) {
-			p_bake_step(4.1, RTR("Preparing Environment"), p_bake_userdata, true);
-		}
+		step(4.1, RTR("Preparing Environment"), true);
 
 		environment_transform = get_global_transform().basis;
 
@@ -1567,7 +1599,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	}
 
 	// POSTBAKE: Save Textures.
-	recorder.timeline.mark(RTR("Saving and importing lightmap textures"));
+	recorder.timeline.mark(RTR("Saving and importing lightmap textures"), "save");
 	TypedArray<TextureLayered> lightmap_textures;
 	TypedArray<TextureLayered> shadowmask_textures;
 
@@ -1586,7 +1618,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	}
 
 	// POSTBAKE: Save Light Data.
-	recorder.timeline.mark(RTR("Building light data"));
+	recorder.timeline.mark(RTR("Building light data"), "other");
 	Ref<LightmapGIData> gi_data;
 
 	if (get_light_data().is_valid()) {
@@ -1649,9 +1681,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	// If the probe hash doesn't match, build the BSP tree from scratch.
 	if (bake_probe_hash != gi_data->get_lightprobe_hash()) {
 		// Obtain solved simplices.
-		if (p_bake_step) {
-			p_bake_step(0.8, RTR("Generating Probe Volumes"), p_bake_userdata, true);
-		}
+		step(0.8, RTR("Generating Probe Volumes"), true);
 
 		Vector<Delaunay3D::OutputSimplex> solved_simplices = Delaunay3D::tetrahedralize(Vector<Vector3>(probe_points));
 		int64_t simplex_count = solved_simplices.size();
@@ -1734,9 +1764,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 			index = 0x7FFFFFFF;
 		}
 
-		if (p_bake_step) {
-			p_bake_step(0.9, RTR("Generating Probe Acceleration Structures"), p_bake_userdata, true);
-		}
+		step(0.9, RTR("Generating Probe Acceleration Structures"), true);
 
 		// Compute a BSP tree of the simplices, so it's easy to find the exact one.
 		_compute_bsp_tree(probe_points, bsp_planes, planes_tested, bsp_simplices, bsp_simplex_indices, bsp_nodes);
@@ -1768,7 +1796,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		gi_data->set_capture_data(bounds, interior, Vector<Vector3>(probe_points), Vector<Color>(probe_sh), gi_data->get_capture_tetrahedra(), gi_data->get_capture_bsp_tree(), exposure_normalization, bake_probe_hash);
 	}
 
-	recorder.timeline.mark(RTR("Saving light data"));
+	recorder.timeline.mark(RTR("Saving light data"), "other");
 	gi_data->set_path(p_image_data_path, true);
 	Error err = ResourceSaver::save(gi_data);
 

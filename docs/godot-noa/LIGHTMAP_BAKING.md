@@ -87,7 +87,7 @@ unchanged official files. Version 2.5.1 at the time of writing.
 | Indirect Intensity | `bounce_indirect_energy` (applies to bounces) and per light `light_indirect_energy` |
 | Albedo Boost | missing |
 | Lightmap Resolution (texels per unit) | `texel_scale` (relative) times the mesh size hint |
-| Scale In Lightmap (float) | `GeometryInstance3D.gi_lightmap_scale` (1x, 2x, 4x, 8x only) |
+| Scale In Lightmap (float) | `GeometryInstance3D.gi_lightmap_texel_scale` (float, same idea) |
 | Max Lightmap Size | `max_texture_size` |
 | Denoiser (OIDN / OptiX / Radeon) | JNLM or OIDN (external program) |
 | Directional Mode | `directional` |

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "editor/plugins/editor_plugin.h"
+#include "scene/3d/lightmap_bake_estimate.h"
 
 struct EditorProgress;
 class EditorFileDialog;
@@ -48,8 +49,11 @@ class LightmapGIEditorPlugin : public EditorPlugin {
 	static bool bake_func_step(float p_progress, const String &p_description, void *, bool p_refresh);
 	static void bake_func_end(uint64_t p_time_started);
 
+	static LightmapGIEditorPlugin *singleton;
+
 	void _bake_select_file(const String &p_file);
 	void _bake();
+	static String _get_calibration_path();
 
 protected:
 	static void _bind_methods();
@@ -60,5 +64,11 @@ public:
 	virtual bool handles(Object *p_object) const override;
 	virtual void make_visible(bool p_visible) override;
 
+	// What this machine learned from earlier bakes (stored in the editor config folder, shared by all projects).
+	static LightmapBakeEstimate::Calibration get_calibration();
+	// Bakes p_lightmap as if the Bake Lightmaps button had been pressed for it (progress dialog, errors, file dialog).
+	static void bake_lightmap(LightmapGI *p_lightmap);
+
 	LightmapGIEditorPlugin();
+	~LightmapGIEditorPlugin();
 };

@@ -259,12 +259,13 @@ private:
 	struct BakeTimeline {
 		struct Phase {
 			String name;
+			const char *kind = "other"; // direct, indirect, probes, denoise, geometry, save or other
 			uint64_t start_usec = 0;
 		};
 		LocalVector<Phase> phases;
 		uint64_t begin_usec = 0;
 
-		void mark(const String &p_name);
+		void mark(const String &p_name, const char *p_kind);
 	};
 
 	struct BakeStepUD {

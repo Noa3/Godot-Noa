@@ -22,6 +22,9 @@ func _mesh(size: Vector3) -> MeshInstance3D:
 	return mi
 
 func _ready() -> void:
+	await _run()
+
+func _run() -> void:
 	var quality := int(_arg("quality", "0"))
 	var pillars := int(_arg("pillars", "6"))
 	var bounces := int(_arg("bounces", "3"))
@@ -69,6 +72,13 @@ func _ready() -> void:
 	for n in root.get_children():
 		n.owner = self
 	lg.owner = self
+	var mode := str(_arg("mode", "bake"))
+	if mode == "window":
+		var data := LightmapGIData.new()
+		data.take_over_path("res://" + out + ".lmbake")
+		lg.light_data = data
+		await _window_check(root, lg)
+		return
 	var t0 := Time.get_ticks_msec()
 	var err := lg.bake_to_file(root, "res://" + out + ".lmbake")
 	print("BAKE_RESULT err=", err, " wall_msec=", Time.get_ticks_msec() - t0)
@@ -77,3 +87,48 @@ func _ready() -> void:
 	for ph in s.get("phases", []):
 		print("  PHASE %8.1f ms  %s" % [ph["msec"], ph["name"]])
 	get_tree().quit(0 if err == OK else 1)
+
+func _find_class(node: Node, cls: String) -> Node:
+	if node.get_class() == cls:
+		return node
+	for c in node.get_children():
+		var r := _find_class(c, cls)
+		if r:
+			return r
+	return null
+
+func _shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := EditorInterface.get_base_control().get_viewport().get_texture().get_image()
+	img.save_png("/tmp/" + name + ".png")
+
+# Opens the Lighting window, takes screenshots before and after a bake (the bake teaches the estimate).
+func _window_check(root: Node, lg: LightmapGI) -> void:
+	for i in 5:
+		await get_tree().process_frame
+	# Start without learned speed so that the test does not depend on earlier bakes.
+	DirAccess.remove_absolute(EditorInterface.get_editor_paths().get_config_dir().path_join("lightmap_bake_calibration.json"))
+	var dock := _find_class(EditorInterface.get_base_control(), "LightingWindow")
+	print("WINDOW found=", dock != null)
+	dock.call("make_visible")
+	dock.call("refresh")
+	print("INFO_BEFORE\n", dock.call("get_info_text"))
+	await _shot("lighting_before")
+	var est_before: float = dock.call("get_estimated_msec")
+	dock.call("bake")
+	dock.call("refresh")
+	var measured: float = lg.get_last_bake_stats().get("total_msec", 0.0)
+	print("INFO_AFTER_BAKE\n", dock.call("get_info_text"))
+	await _shot("lighting_after_bake")
+	var est_after: float = dock.call("get_estimated_msec")
+	# The estimate after a bake must be close to what that bake took (the model is fitted to it); an
+	# estimate made before the first bake on this machine does not exist (0).
+	var ok := est_after > 0.0 and absf(est_after - measured) < 0.3 * measured
+	print("ESTIMATE before_bake=", est_before, " after_bake=", est_after, " measured=", measured)
+	print("RESULT: ", "PASS" if ok else "FAIL")
+	lg.bounces = 5
+	lg.quality = LightmapGI.BAKE_QUALITY_HIGH
+	dock.call("refresh")
+	print("INFO_MORE_BOUNCES\n", dock.call("get_info_text"))
+	await _shot("lighting_more_bounces")
+	get_tree().quit(0)

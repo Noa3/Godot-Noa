@@ -1755,7 +1755,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 #endif
 
 	if (p_step_function) {
-		if (p_step_function(0.5, RTR("Plot direct lighting"), p_bake_userdata, true)) {
+		if (p_step_function(Lightmapper::PHASE_DIRECT, RTR("Plot direct lighting"), p_bake_userdata, true)) {
 			FREE_TEXTURES
 			FREE_BUFFERS
 			FREE_RASTER_RESOURCES
@@ -1975,7 +1975,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		int ray_iterations = Math::division_round_up((int32_t)push_constant.ray_count, max_rays);
 
 		if (p_step_function) {
-			if (p_step_function(0.6, RTR("Integrate indirect lighting"), p_bake_userdata, true)) {
+			if (p_step_function(Lightmapper::PHASE_INDIRECT, RTR("Integrate indirect lighting"), p_bake_userdata, true)) {
 				FREE_TEXTURES
 				FREE_BUFFERS
 				FREE_RASTER_RESOURCES
@@ -2046,7 +2046,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		light_probe_buffer = rd->storage_buffer_create(sizeof(float) * 4 * 9 * probe_positions.size());
 
 		if (p_step_function) {
-			if (p_step_function(0.7, RTR("Baking light probes"), p_bake_userdata, true)) {
+			if (p_step_function(Lightmapper::PHASE_PROBES, RTR("Baking light probes"), p_bake_userdata, true)) {
 				FREE_TEXTURES
 				FREE_BUFFERS
 				FREE_RASTER_RESOURCES
@@ -2174,7 +2174,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 
 	if (p_use_denoiser) {
 		if (p_step_function) {
-			if (p_step_function(0.8, RTR("Denoising"), p_bake_userdata, true)) {
+			if (p_step_function(Lightmapper::PHASE_DENOISE, RTR("Denoising"), p_bake_userdata, true)) {
 				FREE_TEXTURES
 				FREE_BUFFERS
 				FREE_RASTER_RESOURCES
@@ -2403,7 +2403,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 #endif
 
 	if (p_step_function) {
-		p_step_function(0.9, RTR("Retrieving textures"), p_bake_userdata, true);
+		p_step_function(Lightmapper::PHASE_RETRIEVE, RTR("Retrieving textures"), p_bake_userdata, true);
 	}
 
 	for (int i = 0; i < atlas_slices * (p_bake_sh ? 4 : 1); i++) {

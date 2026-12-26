@@ -170,6 +170,9 @@ public:
 	void remove_dock(EditorDock *p_dock);
 
 	void add_tool_menu_item(const String &p_name, const Callable &p_callable);
+	void add_blazium_window(const String &p_module, const String &p_title, Control *p_control);
+	void add_blazium_action(const String &p_module, const String &p_title, const Callable &p_callable);
+	void remove_blazium_item(const String &p_module, const String &p_title);
 	void add_tool_submenu_item(const String &p_name, PopupMenu *p_submenu);
 	void remove_tool_menu_item(const String &p_name);
 

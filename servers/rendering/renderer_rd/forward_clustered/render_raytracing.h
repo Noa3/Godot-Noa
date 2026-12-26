@@ -40,6 +40,7 @@
 #include "servers/rendering/renderer_rd/bindless_block.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_capture.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_debug.h"
+#include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_denoiser.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_plan.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_scheduler.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_validation.h" // IWYU pragma: keep. Class layout depends on RT_VALIDATION_ENABLED.
@@ -285,6 +286,18 @@ inline RT_MaterialData rt_material_data_default() {
 	d.emission_indirect = 1.0f;
 	rt_material_set_surface_params(d, 1.0f, 0.0f, 0.5f);
 	rt_material_set_packed_uv(d, 1.0f, Vector3(1, 1, 1), Vector3(), 1.0f);
+	return d;
+}
+
+// What a surface without a material is traced with (table entry 0). Matches the rasterizer's default material
+// (SceneShaderForwardClustered::default_material: albedo 0.6, roughness 0.8, metallic 0.2), so such meshes are
+// equally bright in every mode.
+inline RT_MaterialData rt_material_data_no_material() {
+	RT_MaterialData d = rt_material_data_default();
+	for (int i = 0; i < 3; i++) {
+		d.albedo_color[i] = 0.6f;
+	}
+	rt_material_set_surface_params(d, 0.8f, 0.2f, 0.5f);
 	return d;
 }
 
@@ -1123,6 +1136,7 @@ class RenderRaytracing {
 	RenderForwardClustered *owner = nullptr;
 	SceneShaderRaytracing *shader = nullptr;
 	BindlessBlock *bindless_block = nullptr;
+	RenderRaytracingDenoiser *denoiser = nullptr; // Created on first use.
 
 	RID bindless_uniform_set;
 
@@ -1529,7 +1543,8 @@ public:
 	void update_scene_ubo(RTViewportState *p_state, const RenderDataRD *p_render_data, const Size2i &p_screen_size, const Color &p_default_bg_color);
 	RID update_uniform_set(RTViewportState *p_state, const RenderDataRD *p_render_data, uint32_t p_rt_flags);
 
-	void copy_output_texture(const RenderDataRD *p_render_data);
+	// Copies the trace output (or p_source, when valid) into the internal color texture.
+	void copy_output_texture(const RenderDataRD *p_render_data, RID p_source = RID());
 	void free_viewport_state(RenderSceneBuffersRD *p_render_buffers);
 
 	// Raytracing output textures (stored on the render buffers via named scopes).
@@ -1550,6 +1565,10 @@ public:
 	void dlss_rr_ensure_buffers(RenderSceneBuffersRD *p_render_buffers);
 	void dlss_rr_free_buffers(RenderSceneBuffersRD *p_render_buffers);
 	bool dlss_rr_has_buffers(RenderSceneBuffersRD *p_render_buffers) const;
+
+	// Built-in denoiser (temporal + spatial, any GPU). Returns the denoised image, or an invalid RID when it cannot run.
+	RID denoise_output(const RenderDataRD *p_render_data);
+	void free_denoiser_buffers(RenderSceneBuffersRD *p_render_buffers);
 	RID dlss_rr_get_diffuse_albedo(RenderSceneBuffersRD *p_render_buffers) const;
 	RID dlss_rr_get_specular_albedo(RenderSceneBuffersRD *p_render_buffers) const;
 	RID dlss_rr_get_normal_roughness(RenderSceneBuffersRD *p_render_buffers) const;

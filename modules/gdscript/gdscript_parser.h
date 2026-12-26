@@ -1376,6 +1376,7 @@ private:
 	friend class GDScriptAnalyzer;
 	friend class GDScriptParserRef;
 	friend class GDScriptLinter;
+	friend class GDScriptTypingReport;
 #ifdef TOOLS_ENABLED
 	friend class LSPParseResult;
 #endif

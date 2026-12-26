@@ -34,6 +34,7 @@
 #include "../graph_script_nodes.h"
 #include "../graph_script_reader.h"
 #include "graph_script_add_dialog.h"
+#include "graph_script_graph_edit.h"
 
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -642,11 +643,17 @@ void GraphScriptView::_disconnection_request(const StringName &p_from, int p_fro
 }
 
 void GraphScriptView::_connection_to_empty(const StringName &p_from, int p_from_port, const Vector2 &p_position) {
+	// GraphEdit sends this only for a wire that was started at an output. A wire picked up at an
+	// input end ends in _drag_ended instead.
 	const PendingDisconnect picked = pending;
 	pending = PendingDisconnect();
 	if (picked.to_node < 0 || String(p_from).substr(1).to_int() != picked.from_node || p_from_port != picked.from_port) {
 		return;
 	}
+	_disconnect_value(picked);
+}
+
+void GraphScriptView::_disconnect_value(const PendingDisconnect &p_picked) {
 	String current;
 	if (!_prepare_edit(current)) {
 		return;
@@ -658,20 +665,44 @@ void GraphScriptView::_connection_to_empty(const StringName &p_from, int p_from_
 	GraphScriptChange change;
 	String new_source;
 	String error;
-	if (!GraphScriptEdit::plan_disconnect(current, *func, picked.to_node, picked.to_port, change, error) || !GraphScriptEdit::check_change(current, change, new_source, error)) {
+	if (!GraphScriptEdit::plan_disconnect(current, *func, p_picked.to_node, p_picked.to_port, change, error) || !GraphScriptEdit::check_change(current, change, new_source, error)) {
 		_fail(error);
 		return;
 	}
 	_apply_change(change, new_source);
 }
 
-void GraphScriptView::_clear_pending() {
+void GraphScriptView::_graph_input(const Ref<InputEvent> &p_event) {
+	// Where the mouse was last: GraphEdit gives no position with the end of a drag.
+	Ref<InputEventMouse> mouse = p_event;
+	if (mouse.is_valid()) {
+		last_mouse_position = mouse->get_position();
+	}
+}
+
+void GraphScriptView::_finish_drag() {
+	// A wire picked up at an input and dropped on empty space: connection_request did not
+	// run (it would have cleared the pending entry), and GraphEdit sends no connection_to_empty
+	// after it disconnected the wire itself. Drop on the same input is a connection_request too.
+	const PendingDisconnect picked = pending;
 	pending = PendingDisconnect();
+	if (picked.to_node < 0) {
+		return;
+	}
+	// A click on the input without moving the wire away changes nothing.
+	GraphNode *target = Object::cast_to<GraphNode>(graph->get_node_or_null(NodePath("n" + itos(picked.to_node))));
+	if (target && picked.to_port >= 0 && picked.to_port < target->get_input_port_count()) {
+		const Vector2 port_position = target->get_input_port_position(picked.to_port) * graph->get_zoom() + target->get_position();
+		if (last_mouse_position.distance_to(port_position) < 14 * EDSCALE) {
+			return;
+		}
+	}
+	_disconnect_value(picked);
 }
 
 void GraphScriptView::_drag_ended() {
 	// After the handlers of connection_request and connection_to_empty have run.
-	callable_mp(this, &GraphScriptView::_clear_pending).call_deferred();
+	callable_mp(this, &GraphScriptView::_finish_drag).call_deferred();
 }
 
 void GraphScriptView::_move_statement(int p_moved, int p_anchor, int p_port) {
@@ -1087,7 +1118,7 @@ GraphScriptView::GraphScriptView() {
 	member_list->connect("item_activated", callable_mp(this, &GraphScriptView::_member_activated));
 	split->add_child(member_list);
 
-	graph = memnew(GraphEdit);
+	graph = memnew(GraphScriptGraphEdit);
 	graph->set_h_size_flags(SIZE_EXPAND_FILL);
 	graph->set_right_disconnects(true);
 	graph->connect("node_selected", callable_mp(this, &GraphScriptView::_node_selected));
@@ -1097,6 +1128,7 @@ GraphScriptView::GraphScriptView() {
 	graph->connect("delete_nodes_request", callable_mp(this, &GraphScriptView::_delete_nodes_request));
 	graph->connect("connection_to_empty", callable_mp(this, &GraphScriptView::_connection_to_empty));
 	graph->connect("connection_drag_ended", callable_mp(this, &GraphScriptView::_drag_ended));
+	graph->connect(SceneStringName(gui_input), callable_mp(this, &GraphScriptView::_graph_input));
 	graph->connect("end_node_move", callable_mp(this, &GraphScriptView::_save_layout));
 	split->add_child(graph);
 

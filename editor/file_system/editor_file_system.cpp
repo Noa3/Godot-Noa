@@ -1629,6 +1629,18 @@ void EditorFileSystem::_scan_fs_changes(EditorFileSystemDirectory *p_dir, ScanPr
 	nb_files_total = MAX(nb_files_total + diff_nb_files, 0);
 }
 
+static Vector<String> companion_extensions;
+
+void EditorFileSystem::add_companion_extension(const String &p_extension) {
+	if (!companion_extensions.has(p_extension)) {
+		companion_extensions.push_back(p_extension);
+	}
+}
+
+const Vector<String> &EditorFileSystem::get_companion_extensions() {
+	return companion_extensions;
+}
+
 void EditorFileSystem::_delete_internal_files(const String &p_file) {
 	if (FileAccess::exists(p_file + ".import")) {
 		List<String> paths;
@@ -1641,6 +1653,11 @@ void EditorFileSystem::_delete_internal_files(const String &p_file) {
 	}
 	if (FileAccess::exists(p_file + ".uid")) {
 		DirAccess::remove_absolute(p_file + ".uid");
+	}
+	for (const String &extension : companion_extensions) {
+		if (FileAccess::exists(p_file + extension)) {
+			DirAccess::remove_absolute(p_file + extension);
+		}
 	}
 }
 
@@ -3621,6 +3638,15 @@ Error EditorFileSystem::make_dir_recursive(const String &p_path, const String &p
 
 Error EditorFileSystem::copy_file(const String &p_from, const String &p_to) {
 	RETURN_IF_ERROR(_copy_file(p_from, p_to));
+
+	// Companion files (like "<script>.gd.layout") follow their file. Copying a whole directory
+	// already copies them as ordinary files.
+	for (const String &extension : companion_extensions) {
+		if (FileAccess::exists(p_from + extension)) {
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+			da->copy(p_from + extension, p_to + extension);
+		}
+	}
 
 	EditorFileSystemDirectory *parent = get_filesystem_path(p_to.get_base_dir());
 	ERR_FAIL_NULL_V(parent, ERR_FILE_NOT_FOUND);

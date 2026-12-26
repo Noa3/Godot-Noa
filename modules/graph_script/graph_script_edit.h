@@ -1,0 +1,97 @@
+/**************************************************************************/
+/*  graph_script_edit.h                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "graph_script_model.h"
+
+// A change to the source text. Lines and columns start at 0, the end is exclusive,
+// columns count characters (the same as TextEdit).
+struct GraphScriptChange {
+	int start_line = 0;
+	int start_column = 0;
+	int end_line = 0;
+	int end_column = 0;
+	String text; // Replaces the range. Empty text deletes it, an empty range inserts.
+};
+
+// Plans and checks edits made in the graph.
+//
+// The graph never writes the file by itself. Every edit is turned into one text change
+// (`plan_*`). Before it is applied, `check_change` makes sure the result is safe:
+//   - the script had no errors before, and has none after (parser), and the type analysis
+//     did not get worse,
+//   - only the planned range changed, and every function and member outside it is
+//     identical,
+//   - the set of functions is the same.
+// If any check fails, the edit is rejected and nothing is touched. The editor applies the
+// accepted change to the open script text, so the script editor's undo and redo work and
+// unsaved text is never overwritten.
+class GraphScriptEdit {
+public:
+	static String apply_change(const String &p_source, const GraphScriptChange &p_change);
+
+	// Replace the text of a range (1-based, as stored in the graph nodes).
+	static bool plan_replace(const String &p_source, const GraphScriptRange &p_range, const String &p_text, GraphScriptChange &r_change, String &r_error);
+	// Remove a statement. With p_as_pass the statement is replaced by `pass` instead, which
+	// keeps a block that would otherwise become empty valid.
+	static bool plan_delete(const String &p_source, const GraphScriptNode &p_node, bool p_as_pass, GraphScriptChange &r_change, String &r_error);
+	// Add statement lines. The snippet uses tabs for nesting; they are converted to the
+	// indentation the script uses.
+	static bool plan_insert_after(const String &p_source, const GraphScriptNode &p_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
+	static bool plan_insert_before(const String &p_source, const GraphScriptNode &p_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
+	// Plans and checks the removal of a statement. If a plain removal is not valid (the
+	// block would be empty), the statement is replaced by `pass`.
+	static bool delete_statement(const String &p_source, const GraphScriptNode &p_node, GraphScriptChange &r_change, String &r_new_source, String &r_error);
+	// Feed the output of one node into an input of another: the expression of the input is
+	// replaced by the source's variable name or expression text.
+	static bool plan_connect(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, int p_from_port, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);
+
+	// Take a value away from an input: the expression is replaced by a value that is valid
+	// for the input's type (`null`, `0`, `false`, ...).
+	static bool plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);
+	// Move a value from one input to another: the new input gets the value, the old one a
+	// default. One change, so one undo step.
+	static bool plan_reconnect(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, int p_from_port, int p_old_to_node, int p_old_to_port, int p_new_to_node, int p_new_to_port, GraphScriptChange &r_change, String &r_error);
+	// Change the order of statements: p_move_node (with everything inside it) is moved to
+	// the place that follows the execution output p_anchor_port of p_anchor_node. A
+	// "Next"/"Done" output means right after the anchor statement (and its block), any
+	// other output (True, False, Loop Body, the start of a function) means the first place
+	// in that block. The lines are re-indented for the new place. The result is checked
+	// like every other edit; a block that would become empty gets `pass`.
+	static bool move_statement(const String &p_source, const GraphScriptFunction &p_function, int p_move_node, int p_anchor_node, int p_anchor_port, GraphScriptChange &r_change, String &r_new_source, String &r_error);
+
+	// Applies the change to the text and runs all safety checks. r_new_source is only
+	// valid when this returns true.
+	static bool check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error);
+
+	static String get_indent_unit(const String &p_source);
+	static String wrap_if_needed(const String &p_expression);
+};

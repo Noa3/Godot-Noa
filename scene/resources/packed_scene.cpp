@@ -579,7 +579,18 @@ Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNo
 				}
 			}
 
-			//name
+			// Prefab nodes that this scene removed from an instance (Godot-Noa): the instance stores their
+			// paths in the "_removed_nodes" metadata. Plain Godot ignores the metadata and keeps the nodes.
+			if (n.instance >= 0 && node->has_meta(SNAME("_removed_nodes"))) {
+				const Array removed = node->get_meta(SNAME("_removed_nodes"));
+				for (const Variant &path : removed) {
+					Node *target = node->get_node_or_null(path);
+					if (target && target != node && target->get_parent()) {
+						target->get_parent()->remove_child(target);
+						memdelete(target);
+					}
+				}
+			}
 
 			//groups
 			for (int j = 0; j < n.groups.size(); j++) {

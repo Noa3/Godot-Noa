@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessLocalExposure" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Brightens dark areas and darkens bright ones depending on their surroundings (local tone mapping).
+	</brief_description>
+	<description>
+		Keeps detail in images with a very large brightness range, for example a dim room seen next to a sunlit street. The image is reduced to a small map of its brightness, the map is blurred (without crossing strong edges) and every pixel is then exposed up or down by how far its surroundings are from the average of the whole image. Applied in linear colour before tone mapping, ahead of the other post-processing effects.
+		The effect is off unless a [PostProcessVolume3D] with a profile that contains it reaches the camera, so existing projects look the same. With [member PostProcessOverride.intensity] at [code]0[/code] it costs nothing. The cost with the effect on is five small compute passes plus one full-resolution pass.
+		Needs the Forward+ or Mobile renderer, like the other post-processing effects.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="blur_radius" type="float" setter="set_blur_radius" getter="get_blur_radius" default="0.1">
+			How far "the surroundings" reach, as a fraction of the image height. Small values add local contrast, large values only even out big areas.
+		</member>
+		<member name="edge_preserve" type="float" setter="set_edge_preserve" getter="get_edge_preserve" default="0.6">
+			How strongly the blur stops at brightness edges. [code]0[/code] is a plain blur, which leaves a bright or dark halo next to strong edges. Higher values avoid halos but follow edges more closely.
+		</member>
+		<member name="highlights" type="float" setter="set_highlights" getter="get_highlights" default="0.3">
+			How much areas that are brighter than the image average are darkened. [code]0[/code] leaves them alone, [code]1[/code] pulls them all the way to the average (limited by [member max_stops]).
+		</member>
+		<member name="max_stops" type="float" setter="set_max_stops" getter="get_max_stops" default="2.0">
+			The most the effect brightens or darkens a pixel, in stops (EV).
+		</member>
+		<member name="shadows" type="float" setter="set_shadows" getter="get_shadows" default="0.3">
+			How much areas that are darker than the image average are brightened. [code]0[/code] leaves them alone, [code]1[/code] lifts them all the way to the average (limited by [member max_stops]).
+		</member>
+	</members>
+</class>

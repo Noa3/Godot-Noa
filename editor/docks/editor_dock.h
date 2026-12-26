@@ -156,6 +156,9 @@ public:
 	void set_dock_shortcut(const Ref<Shortcut> &p_shortcut);
 	Ref<Shortcut> get_dock_shortcut() const;
 
+	// Godot-Noa renamed some docks (Unity-style); old names keep working for add-ons.
+	static String resolve_legacy_title(const String &p_name);
+
 	void set_default_slot(DockSlot p_slot);
 	DockSlot get_default_slot() const { return default_slot; }
 

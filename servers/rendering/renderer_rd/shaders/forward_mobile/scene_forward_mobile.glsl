@@ -8,6 +8,7 @@
 #include "../half_inc.glsl"
 
 /* Include our forward mobile UBOs definitions etc. */
+#include "../billboard_inc.glsl"
 #include "scene_forward_mobile_inc.glsl"
 
 #define SHADER_IS_SRGB false
@@ -469,6 +470,10 @@ void vertex_shader(in vec3 vertex,
 
 #ifdef POINT_SIZE_USED
 	float point_size = 1.0;
+#endif
+
+#ifdef BILLBOARD_RENDER_MODE_USED
+	billboard_apply_render_modes(modelview, modelview_normal, read_view_matrix, scene_data.main_cam_inv_view_matrix, inv_view_matrix, projection_matrix, instance_custom, OUTPUT_IS_MULTIVIEW);
 #endif
 
 	{
@@ -958,6 +963,15 @@ layout(location = 14) in vec2 point_coord_interp;
 #define inv_projection_matrix scene_data.inv_projection_matrix
 #endif
 
+// SCENE_DEPTH: opaque scene depth at this fragment (pre-transparent depth copy).
+float scene_depth_fetch() {
+#ifdef USE_MULTIVIEW
+	return texelFetch(multiviewSampler(depth_buffer, SAMPLER_NEAREST_CLAMP), ivec3(ivec2(gl_FragCoord.xy), ViewIndex), 0).r;
+#else
+	return texelFetch(sampler2D(depth_buffer, SAMPLER_NEAREST_CLAMP), ivec2(gl_FragCoord.xy), 0).r;
+#endif
+}
+
 #if defined(ENABLE_SSS) && defined(ENABLE_TRANSMITTANCE)
 //both required for transmittance to be enabled
 #define LIGHT_TRANSMITTANCE_USED
@@ -1121,6 +1135,7 @@ void main() {
 	float metallic_highp = 0.0;
 	float specular_highp = 0.5;
 	vec3 emission_highp = vec3(0.0);
+	float emission_indirect = 1.0; // Written by EMISSION_INDIRECT; no indirect emission here.
 	float roughness_highp = 1.0;
 	float rim_highp = 0.0;
 	float rim_tint_highp = 0.0;
@@ -1318,6 +1333,10 @@ void main() {
 #ifdef NORMAL_USED
 	hvec3 geo_normal = normalize(normal);
 #endif // NORMAL_USED
+
+#if defined(SSS_WRAP_LIGHT) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
+	g_sss_wrap = half(sss_strength);
+#endif
 
 #ifdef LIGHT_TRANSMITTANCE_USED
 #ifdef SSS_MODE_SKIN
@@ -1582,6 +1601,9 @@ void main() {
 	hvec3 direct_specular_light = hvec3(0.0);
 	hvec3 diffuse_light = hvec3(0.0);
 	hvec3 ambient_light = hvec3(0.0);
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	half environment_ambient_luminance = half(0.0); // Godot-Noa: ambient light of the environment before GI and occlusion.
+#endif
 
 #ifndef MODE_UNSHADED
 	// Used in regular draw pass and when drawing SDFs for SDFGI and materials for VoxelGI.
@@ -1664,6 +1686,9 @@ void main() {
 #if defined(CUSTOM_IRRADIANCE_USED)
 	ambient_light = mix(ambient_light, custom_irradiance.rgb, custom_irradiance.a);
 #endif // CUSTOM_IRRADIANCE_USED
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	environment_ambient_luminance = dot(ambient_light, hvec3(0.3, 0.59, 0.11));
+#endif
 #ifdef LIGHT_CLEARCOAT_USED
 	hvec3 cc_specular_light = hvec3(0.0);
 	hvec3 cc_ref_vec = hvec3(0.0);
@@ -1911,16 +1936,36 @@ void main() {
 	} //Reflection probes
 
 	// finalize ambient light here
+#ifdef MULTI_BOUNCE_OCCLUSION_ENABLED
+	// Godot-Noa: multi-bounce ambient-occlusion approximation, same as in the Forward+ renderer:
+	// https://blog.selfshadow.com/publications/s2016-shading-course/activision/s2016_pbs_activision_occlusion.pdf#page=78
+	{
+		hvec3 a = hvec3(2.0404) * albedo - hvec3(0.3324);
+		hvec3 b = hvec3(-4.7951) * albedo + hvec3(0.6417);
+		hvec3 c = hvec3(2.7552) * albedo + hvec3(0.6903);
+		hvec3 x = hvec3(ao);
+		hvec3 bounce_occlusion = max(x, ((x * a + b) * x + c) * x);
+		ambient_light *= bounce_occlusion;
+	}
+#else // MULTI_BOUNCE_OCCLUSION_ENABLED
 	ambient_light *= ao;
+#endif // MULTI_BOUNCE_OCCLUSION_ENABLED
 #ifndef SPECULAR_OCCLUSION_DISABLED
 #ifdef BENT_NORMAL_MAP_USED
 	// Simplified bent normal occlusion.
 	half cos_b = max(dot(reflect(-view, normal), bent_normal_vector), half(0.0));
-	half specular_occlusion = clamp((ao - (half(1.0) - cos_b)) / roughness, half(0.0), half(1.0));
+	// A mirror (roughness 0) would divide by zero here, and 0 / 0 is not a number when ao is 1 and the reflection points away from the bent normal.
+	half specular_occlusion = clamp((ao - (half(1.0) - cos_b)) / max(roughness, half(0.01)), half(0.0), half(1.0));
 	specular_occlusion = mix(specular_occlusion, cos_b * (half(1.0) - ao), roughness);
 	indirect_specular_light *= specular_occlusion;
 #else // BENT_NORMAL_MAP_USED
 	half specular_occlusion = (ambient_light.r * half(0.3) + ambient_light.g * half(0.59) + ambient_light.b * half(0.11)) * half(2.0); // Luminance of ambient light.
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	if (environment_ambient_luminance > half(0.001)) {
+		// Measure it against the ambient light of the environment, so a dark environment does not hide reflections.
+		specular_occlusion = max(specular_occlusion, specular_occlusion / environment_ambient_luminance);
+	}
+#endif
 	specular_occlusion = min(specular_occlusion * half(4.0), half(1.0)); // This multiplication preserves speculars on bright areas.
 
 	half reflective_f = (half(1.0) - roughness) * metallic;
@@ -1948,6 +1993,12 @@ void main() {
 	f0 = mix(f0, f0_Clear_Coat_To_Surface(f0), clearcoat);
 #endif
 
+	// Multiple-scattering compensation, off by default (see "rendering/lights_and_shadows/multiscatter_specular/enabled").
+	hvec3 energy_compensation = hvec3(1.0);
+#if defined(MULTISCATTER_SPECULAR_ENABLED) && !defined(DIFFUSE_TOON)
+	energy_compensation = multiscatter_energy_compensation(f0, roughness, clamp(dot(normal, view), half(0.0), half(1.0)));
+#endif
+
 #ifndef AMBIENT_LIGHT_DISABLED
 	{
 #if defined(DIFFUSE_TOON)
@@ -1966,6 +2017,11 @@ void main() {
 		half a004 = min(r.x * r.x, exp2(half(-9.28) * ndotv)) * r.x + r.y;
 		hvec2 env = hvec2(-1.04, 1.04) * a004 + r.zw;
 
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+		// The approximation above has its own directional albedo (env.x + env.y), so the indirect light is compensated with that one,
+		// which keeps a white metal sphere in a white world exactly as bright as the world. The direct light uses the fitted albedo above.
+		indirect_specular_light *= hvec3(1.0) + f0 * (half(1.0) / max(env.x + env.y, half(0.1)) - half(1.0));
+#endif
 		indirect_specular_light *= env.x * f0 + env.y * clamp(half(50.0) * f0.g, metallic, half(1.0));
 
 #ifdef LIGHT_CLEARCOAT_USED
@@ -2207,7 +2263,7 @@ void main() {
 			light_compute(normal, hvec3(directional_lights.data[i].direction), view, saturateHalf(size_A),
 					hvec3(directional_lights.data[i].color * directional_lights.data[i].energy * tint),
 					true, shadow, f0, roughness, metallic, half(directional_lights.data[i].specular), albedo, alpha,
-					screen_uv, hvec3(1.0),
+					screen_uv, energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 					backlight,
 #endif
@@ -2243,7 +2299,7 @@ void main() {
 			break;
 		}
 
-		light_process_omni(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, hvec3(1.0),
+		light_process_omni(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 				backlight,
 #endif
@@ -2275,7 +2331,7 @@ void main() {
 			break;
 		}
 
-		light_process_spot(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, hvec3(1.0),
+		light_process_spot(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 				backlight,
 #endif
@@ -2307,7 +2363,7 @@ void main() {
 			break;
 		}
 
-		light_process_area(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, hvec3(1.0),
+		light_process_area(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 				backlight,
 #endif

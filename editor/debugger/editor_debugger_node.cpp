@@ -46,6 +46,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/run/editor_run_bar.h"
+#include "editor/run/game_view_plugin.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
@@ -682,7 +683,14 @@ void EditorDebuggerNode::_paused() {
 	const bool paused = EditorRunBar::get_singleton()->get_pause_button()->is_pressed();
 	_for_all(tabs, [&](ScriptEditorDebugger *dbg) {
 		if (paused && !dbg->is_breaked()) {
-			dbg->debug_break();
+			if (GameView::get_singleton()) {
+				// Unity-style pause: freeze the game and allow stepping frame by frame.
+				GameView::get_singleton()->set_suspended(true);
+			} else {
+				dbg->debug_break();
+			}
+		} else if (!paused && !dbg->is_breaked() && GameView::get_singleton()) {
+			GameView::get_singleton()->set_suspended(false);
 		} else if (!paused && dbg->is_breaked()) {
 			dbg->debug_continue();
 		}
@@ -731,6 +739,34 @@ void EditorDebuggerNode::set_breakpoints(const String &p_path, const Array &p_li
 			set_breakpoint(p_path, b.line, false);
 		}
 	}
+}
+
+Array EditorDebuggerNode::get_breakpoints_list() const {
+	Array out;
+	for (const KeyValue<Breakpoint, bool> &E : breakpoints) {
+		Dictionary d;
+		d["path"] = E.key.source;
+		d["line"] = E.key.line;
+		d["enabled"] = E.value;
+		out.push_back(d);
+	}
+	return out;
+}
+
+Array EditorDebuggerNode::get_error_list() const {
+	ScriptEditorDebugger *dbg = get_current_debugger();
+	return dbg ? dbg->get_error_list() : Array();
+}
+
+Array EditorDebuggerNode::get_stack_frames() const {
+	ScriptEditorDebugger *dbg = get_current_debugger();
+	return dbg ? dbg->get_stack_frames() : Array();
+}
+
+void EditorDebuggerNode::clear_errors() {
+	_for_all(tabs, [&](ScriptEditorDebugger *dbg) {
+		dbg->clear_errors();
+	});
 }
 
 void EditorDebuggerNode::reload_all_scripts() {

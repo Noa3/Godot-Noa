@@ -1,0 +1,196 @@
+# Ray tracing and path tracing (Godot-Noa)
+
+Godot-Noa integrates NVIDIA's path tracer from
+[NVIDIA-RTX/godot](https://github.com/NVIDIA-RTX/godot) (branch `nvidia-pt-dlss`, MIT)
+on top of the current Godot master. Status: **work in progress**, built on Linux,
+not yet verified on a GPU.
+
+## Three levels of "off"
+
+| Level | How | Effect |
+|---|---|---|
+| Build | `scons raytracing=no` | The path tracer renderer, its shaders and tests are not compiled. The plain Forward+ renderer is used. |
+| Export | Project setting `rendering/raytracing/enabled` is false | Build profile detection (`--detect-build-profile`) marks the `raytracing` option unused, so slim export templates leave it out. |
+| Runtime | `RenderingServer.set_raytracing_mode(...)` | Player switch, only active when the developer enabled the project setting and the GPU supports ray tracing pipelines. |
+
+`raytracing=yes` is the default for engine builds. The project setting defaults to **false**.
+
+## Project settings
+
+- `rendering/raytracing/enabled` (default false): developer master switch.
+- `rendering/raytracing/allow_player_switch` (default true): hint for game UIs, query it with `RenderingServer.is_raytracing_player_switch_allowed()`.
+- `rendering/raytracing/default_mode` (Off, Ray Tracing (preview), Path Tracing; default Path Tracing).
+- Per scene: `Environment.pathtracing_enabled` and per viewport `use_pathtracing` still apply (NVIDIA's own switches).
+
+## Player switch API
+
+```gdscript
+if RenderingServer.is_raytracing_available():
+    RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_RAYTRACED)  # or _PATHTRACED / _OFF
+```
+
+- `RAYTRACING_MODE_OFF`: plain rasterization.
+- `RAYTRACING_MODE_RAYTRACED` (**preview**): the path tracer with one sample per pixel and at most one bounce. This is not a real hybrid renderer, see stage 4 below.
+- `RAYTRACING_MODE_PATHTRACED`: uses the sample and bounce counts of the `Environment`.
+
+
+## AMD and Intel GPUs
+
+The path tracer uses Vulkan KHR ray tracing pipelines and works on any GPU that exposes them.
+The only NVIDIA-specific part is the denoiser (DLSS Ray Reconstruction). On other GPUs it is
+unavailable, so the image is noisier. NVIDIA announced a vendor-neutral denoiser without a date.
+
+## DLSS / Streamline runtime files
+
+Streamline support (`use_streamline`, default on) is only active on Windows. The Streamline
+headers are in `thirdparty/streamline` (MIT). The runtime DLLs (`sl.interposer.dll`, DLSS models)
+are **not** in this repository: they come from NVIDIA under NVIDIA's license. Download the SDK
+from NVIDIA and run:
+
+```
+python tools/godot-noa/fetch_streamline_runtime.py --zip Streamline-SDK.zip --dest bin
+```
+
+Without the DLLs the engine runs normally, DLSS is simply unavailable.
+
+## Stage 4 (planned): hybrid ray tracing for weaker GPUs
+
+Goal: the normal rasterizer plus ray-traced shadows, reflections and optionally ambient occlusion,
+vendor-neutral on `VK_KHR_ray_query` so it also runs on AMD and Intel. Not started. Starts only after
+the path tracer is verified on a GPU.
+
+What exists already in the fork: Vulkan ray query feature detection (`SUPPORTS_RAY_QUERY`), BLAS/TLAS
+creation and updates (`mesh_storage`, `RenderingDevice`), ray-queried shadows for volumetric fog and
+lights (`raytracing_shadow_query_inc.glsl`, `volumetric_fog_ray_query_inc.glsl`).
+
+Touch points and rough size:
+
+| Part | Files | Size |
+|---|---|---|
+| Acceleration structure for the raster path (TLAS per frame without the full path tracer state) | `render_forward_clustered.cpp`, `mesh_storage.cpp`, reuse of `render_raytracing` BLAS code | medium, 800 to 1500 lines |
+| Ray-traced shadows in the forward pass (replace shadow map lookup per light) | `scene_forward_clustered.glsl`, light UBO flags in `light_storage.cpp`, new include based on `raytracing_shadow_query_inc.glsl` | small to medium, 300 to 600 lines |
+| Ray-traced reflections (compute pass after depth/normal, blended into SSR slot) | new effect in `renderer_rd/effects`, new shader, hook next to SSR in `render_forward_clustered.cpp` | medium, 800 to 1200 lines plus a denoise step |
+| Optional ray-traced AO | new compute shader next to SSAO | small, 300 lines |
+| Settings and mode wiring | `RAYTRACING_MODE_HYBRID`, environment properties, project settings, build option stays `raytracing` | small |
+
+Open questions: how much of the path tracer's material evaluation (closest-hit shading for
+reflections) can be reused with ray queries only, and a vendor-neutral denoiser for reflections.
+Effort: several days of focused work plus GPU testing on AMD and NVIDIA.
+
+## Build ohne Raytracing (`raytracing=no`)
+
+Mit `scons raytracing=no` fehlen `RenderForwardClusteredPT`, `SceneShaderRaytracing`, `RenderRaytracing`
+und alle Raytracing-Shader im Binary (geprüft mit `nm`: 0 Symbole). Die ClassDB-Eigenschaften
+`Environment.pathtracing_*`, `Viewport.use_pathtracing`, `Light3D.shadow_renderers` und
+`VisualInstance3D.rt_blas_update` werden dann nicht registriert.
+
+Bewusst im Binary geblieben (klein, für Szenen-/API-Kompatibilität): die `RenderingServer`-API
+(`set_raytracing_mode` usw., meldet dann `is_raytracing_available() == false`), die BLAS-Hooks und
+Buffer-Flags im Mesh-Storage sowie die C++-Member von `Environment`, `Viewport` und `Light3D`.
+Szenen, die diese Eigenschaften gespeichert haben, laden weiterhin; die Werte werden ignoriert.
+
+## Denoiser
+
+Ray Tracing und Path Tracing zeigen ohne Entrauschen Körnung. Es gibt zwei Denoiser:
+
+- **DLSS Ray Reconstruction**: nur mit NVIDIA, Windows, Streamline und wenn das Viewport-Skalieren auf DLSS steht.
+- **Eingebauter Denoiser** (`Environment.pathtracing_denoiser`: "Built-in", und Ersatz für "DLSS Ray Reconstruction",
+  wenn DLSS nicht aktiv ist): läuft auf jeder GPU mit Vulkan-Raytracing, also auch auf AMD und unter Linux.
+  Zeitliche Akkumulation mit Reprojektion (Geschwindigkeit, Tiefe und Normale lehnen falsche Historie ab), danach
+  vier À-trous-Durchläufe, geführt von Tiefe, Normale und Luminanzvarianz. Gefiltert wird die Beleuchtung ohne
+  Albedo (Farbe geteilt durch die Albedo-Guides), deshalb bleiben Texturen scharf. Spiegel werden nicht räumlich
+  gefiltert. Eine Änderung, die die Geometrie nicht erklärt (Schatten wandert, Licht schaltet), verkürzt die Historie.
+  Himmel und Pixel ohne Normale laufen unverändert durch. Ein Wechsel des Modus oder ein Viewport, der einen Frame
+  aussetzt, verwirft die Historie. Nur eine Ansicht (kein Multiview).
+- `None` schaltet beides ab und lässt das Rauschen stehen.
+
+Qualität: `rendering/pathtracing/denoiser_quality` (Niedrig, Mittel = Standard, Hoch). Niedrig macht 2 À-trous-Durchläufe
+mit 3x3 (16 Abtastungen je Pixel), Mittel 3 mit 3x3 (24), Hoch 4 mit 5x5 (96). Auf einer RTX 3080 kostete der
+Denoiser bei 1152x648 vor dieser Einstellung etwa 2,2 ms. Gemessen auf Lavapipe: Bodenrauschen 0,0037 (Niedrig),
+0,0031 (Mittel), 0,0030 (Hoch), also kaum Unterschied in einfachen Szenen; Hoch hilft bei feinen Details.
+
+Mit `raytracing=no` ist der Denoiser nicht im Binary. Kosten: sechs Compute-Durchläufe in Render-Auflösung und etwa
+60 Bytes je Pixel an Texturen (bei 1080p rund 125 MB).
+
+Messung (Lavapipe, 640x360, ein Sample pro Pixel): Bodenrauschen (Standardabweichung) 0,028 ohne und 0,003 mit
+Denoiser, mittlere Helligkeit 0,736 gegen 0,733. Skripte: `tools/godot-noa/raytracing_diag.gd` (`DENOISER=0|1|2`)
+und `tools/godot-noa/raytracing_denoise_motion.gd` (bewegte Kugel und Kamera, Bilder zum Prüfen auf Nachziehen).
+
+## Helligkeit in allen Modi
+
+`tools/godot-noa/raytracing_greycard.gd` misst eine Graukarte in Off, Ray Tracing und Path Tracing. Direktes
+Sonnenlicht auf einfacher Fläche ist in allen drei Modi gleich. Meshes ohne Material nutzen im Path Tracer jetzt
+dasselbe Standardmaterial wie der Raster (Albedo 0,6, Roughness 0,8, Metallic 0,2). Himmellicht liegt im Path
+Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
+
+## Async-Shaderkompilierung
+
+`rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler
+aus. Solange der Hit-Group-Shader eines Materials noch kompiliert wird, wird die Oberfläche mit dem Standard-Hit-Group
+und den Standardparametern des Materials (Albedo, Metallic, Roughness) getract, ohne Alpha-Test und ohne eigenen
+Shadercode, und wechselt danach ohne Lücke zum echten Shader. Gemessen (Lavapipe): beide Objekte der Diag-Szene
+sind ab Frame 2 im TLAS, nach 5 Frames ist der echte Hit-Group live. `RenderingServer.get_rendering_not_ready_reasons()`
+meldet `PENDING_SURFACES`, solange noch Ersatz benutzt wird (nützlich für Ladebildschirme). Mit `false` wird
+synchron kompiliert (Ruckler beim ersten Auftauchen, aber nie ein Ersatzbild).
+
+## Testskripte
+
+```
+xvfb-run -a godot --rendering-driver vulkan --path <Projekt mit rendering/raytracing/enabled=true> \
+  -s tools/godot-noa/raytracing_diag.gd      # Zähler + Screenshot (TRACE=1: pro Frame)
+  -s tools/godot-noa/raytracing_modes_scene.gd  # Off / Ray Tracing / Path Tracing im Vergleich
+```
+
+## StandardMaterial3D features under path tracing
+
+`BaseMaterial3D` hands its feature switches to the path tracer through the `rt_base_material_state` parameter
+(triplanar, UV2 emission, AO, ORM, fades, back lighting, subsurface scattering, transmittance). The earlier port
+never set that parameter, so those switches were always off in the path tracer; it is set again in
+`BaseMaterial3D::_update_shader`.
+
+- Back lighting: the backlight colour leaks light past the terminator, like the rasterizer (the backlight texture is not used).
+- Transmittance: approximated as backlight tinted with the transmittance colour; thin objects (small depth) let more through, boost lifts it. There is no real thickness measurement.
+- Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer adds an albedo-coloured soft glow past the terminator (redder in skin mode). Exact blur radii are not reproduced.
+
+Test: lavapipe sphere lit from behind, mean colour of the dark side: none 0.7/0.5/0.4, backlight 10.8/3.3/1.6, SSS 9.0/3.3/1.9, skin 9.0/2.1/0.9, transmittance 13.0/3.0/1.7 (8 bit).
+
+## Light selection (resampled importance sampling)
+
+Next event estimation picks one light per hit. It no longer picks uniformly: `lights_select` estimates each
+candidate's irradiance at the hit (luminance, inverse-square distance, range window, spot cone, cull mask) and picks
+proportionally (RIS, Talbot et al. 2005, written from the paper, vendor-neutral). Up to `RT_LIGHT_RESERVOIR_SIZE` (16)
+lights are all visited, more lights are sampled with 16 uniform candidates. Lights that cannot reach the point cost no
+shadow ray. This is the first stage towards ReSTIR DI (reuse of the choice over frames and neighbours).
+
+Test (lavapipe, 64 coloured omni lights without shadows, 1 sample per pixel, no denoiser): error against the
+rasterizer 0.0932 (uniform) -> 0.0598 (weighted), mean 0.2066 -> 0.2291 (raster 0.2396). Graycard and sun-only
+scenes are unchanged.
+
+## Light reuse over time (ReSTIR DI, stage 2)
+
+`rendering/pathtracing/light_reuse` (default on, path tracing only) keeps one light reservoir per pixel for the primary hit. Each frame the pixel combines its fresh candidates from the selection above with the reservoir of the reprojected pixel of the last frame. History is rejected when depth differs by more than 10 %, the normal differs, or the light is gone. Reservoirs are combined as in Bitterli et al. 2020 (written from the paper, no RTXDI code), and the history count is capped at 5x the fresh sample count. Lights are matched across frames by a stable 18-bit id (`RT_LightData::id`), because the light buffer is sorted by camera distance and indices move. Bounce hits do not use it yet.
+
+`rendering/pathtracing/light_reuse_spatial` (default off) also reads two random neighbours (radius 8 px). It is the faster variant for real time but biased: neighbours see different lights and no MIS weights are applied, so the picture is about 5 % darker on average, and it does not lower the noise in our test. Leave it off for accumulated pictures and screenshots.
+
+Measured on Lavapipe (64 omni lights, 48 frames, denoiser off, static camera), mean linear brightness against the setting off (0.04146): temporal only 0.04173 (+0.6 %, within noise of the reuse), temporal + spatial 0.03945 (-4.8 %). Temporal std per pixel: 0.0521 off, 0.0265 temporal, 0.0276 temporal + spatial.
+
+## Light limit
+
+The path tracer uploads at most `RT_LIGHTS_MAX` = 1024 lights (nearest and brightest first, 64 KiB of buffer). It used to be 64: a scene with more lights lost the rest, so at 100 lights the picture was 27 % too dark and at 500 lights 88 %. The selection still visits at most 16 lights per hit (see above), so more lights cost mostly memory, not time. Lights past the limit are still dropped; use the Light Budget or merge lights for bigger scenes.
+
+With 500 lights and one sample per pixel the picture still ends up about 6 % darker than the rasterizer (measured on the PC, 1024 limit). The selection is unbiased (16 uniform candidates, weight sum scaled by count / 16, a zero-weight set gives zero), and all 500 lights are uploaded, so the likely cause is clipping: a pixel that gets one bright light with a small selection probability exceeds 1.0 and is clamped on display, which lowers the mean of a noisy picture. Check: the same scene with every light at half energy should come closer to 1.0. This is not a systematic loss of light.
+
+## Radiance cache (work in progress)
+
+Plan: a world-space hash grid that stores the light arriving at a cell, so a path that has bounced a few times can read the cache instead of tracing on. It is built in steps, each behind a setting that is off by default, each tested on the PC before the next.
+
+- Step 1 (this one): `rendering/pathtracing/radiance_cache/enabled` allocates a buffer of 2^20 cells of 16 bytes (binding 44, 16 MiB) and compiles the grid helpers (`rt_rc_cell`, `rt_rc_hash`, `rt_rc_index` in `raytracing_common_inc.glsl`, cell size 0.5 m). `radiance_cache/debug_cells` paints every primary hit with a colour taken from its cell hash, so the cells can be seen: flat squares of 0.5 m, no flicker when the camera moves, same colour for the same cell. Nothing is inserted or read yet; lighting is unchanged except for the debug colour.
+- Step 2: insert the radiance of path vertices into cells. Step 3: read the cache after the second bounce. Step 4: temporal blend, cell size by distance from the camera, hash collisions.
+
+## Ray tracing (preview) mode cost
+
+Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracing/preview/max_bounces` bounces (0 to 4, default 1, as before). With 0 the mode only traces shadows from the lights plus the cheap sky ambient of the direct-only path: no bounced light and no reflections, one or two rays per pixel, the cheapest setting. With 1 it also follows one diffuse or specular bounce. A reflections-only preview (a ray only for glossy surfaces, no diffuse bounce) needs a shader change and a GPU to test; it is not in yet.
+
+## Light through thin objects
+
+A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.

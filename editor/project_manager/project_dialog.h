@@ -38,6 +38,7 @@ class CheckButton;
 class EditorFileDialog;
 class LineEdit;
 class OptionButton;
+class ProjectTemplateManager;
 class TextureRect;
 
 class ProjectDialog : public ConfirmationDialog {
@@ -90,6 +91,17 @@ private:
 	VBoxContainer *name_container = nullptr;
 	VBoxContainer *origin_path_container = nullptr;
 	VBoxContainer *destination_path_container = nullptr;
+
+	// Project templates, downloaded from GitHub when picked. The first entry is always the empty project.
+	ProjectTemplateManager *template_manager = nullptr;
+	VBoxContainer *template_container = nullptr;
+	OptionButton *template_option = nullptr;
+	Button *template_refresh = nullptr;
+	TextureRect *template_preview = nullptr;
+	Label *template_info = nullptr;
+	Label *template_status = nullptr;
+	Vector<String> template_ids;
+	bool template_downloading = false;
 
 	VBoxContainer *renderer_container = nullptr;
 	Label *renderer_info = nullptr;
@@ -161,6 +173,16 @@ private:
 
 	void _reset_name();
 	void _renderer_selected();
+
+	String _get_selected_template_id() const;
+	void _update_template_list();
+	void _update_template_details();
+	void _template_selected(int p_index);
+	void _template_refresh_pressed();
+	void _template_preview_ready(const String &p_id);
+	void _template_prepare_progress(int p_done, int p_total);
+	void _template_prepare_finished(const String &p_id, const String &p_error);
+
 	void _nonempty_confirmation_ok_pressed();
 
 	void ok_pressed() override;

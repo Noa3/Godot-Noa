@@ -73,6 +73,7 @@ class EditorRunBar : public MarginContainer {
 
 	Button *play_button = nullptr;
 	Button *pause_button = nullptr;
+	Button *step_button = nullptr;
 	Button *stop_button = nullptr;
 	Button *play_scene_button = nullptr;
 	Button *play_custom_scene_button = nullptr;
@@ -94,6 +95,8 @@ class EditorRunBar : public MarginContainer {
 	String run_current_filename;
 
 	void _reset_play_buttons();
+	void _pause_toggled(bool p_pressed);
+	void _step_pressed();
 	void _update_play_buttons();
 
 	void _movie_maker_item_pressed(int p_id);
@@ -126,6 +129,7 @@ public:
 	void play_custom_scene(const String &p_custom, const Vector<String> &p_play_args = Vector<String>());
 
 	void stop_playing();
+	void queued_action_changed();
 	bool is_playing() const;
 	String get_playing_scene() const;
 

@@ -2341,6 +2341,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::SHADER_SKY);
 	BIND_ENUM_CONSTANT(RSE::SHADER_FOG);
 	BIND_ENUM_CONSTANT(RSE::SHADER_TEXTURE_BLIT);
+	BIND_ENUM_CONSTANT(RSE::SHADER_POST_PROCESS);
 	BIND_ENUM_CONSTANT(RSE::SHADER_MAX);
 
 	/* MATERIAL */
@@ -2539,6 +2540,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("light_set_distance_fade", "decal", "enabled", "begin", "shadow", "length"), &RenderingServer::light_set_distance_fade);
 	ClassDB::bind_method(D_METHOD("light_set_reverse_cull_face_mode", "light", "enabled"), &RenderingServer::light_set_reverse_cull_face_mode);
 	ClassDB::bind_method(D_METHOD("light_set_shadow_caster_mask", "light", "mask"), &RenderingServer::light_set_shadow_caster_mask);
+	ClassDB::bind_method(D_METHOD("light_set_shadow_renderers", "light", "renderers"), &RenderingServer::light_set_shadow_renderers);
 	ClassDB::bind_method(D_METHOD("light_set_bake_mode", "light", "bake_mode"), &RenderingServer::light_set_bake_mode);
 	ClassDB::bind_method(D_METHOD("light_set_max_sdfgi_cascade", "light", "cascade"), &RenderingServer::light_set_max_sdfgi_cascade);
 	ClassDB::bind_method(D_METHOD("light_set_allow_contact_shadows", "light", "enable"), &RenderingServer::light_set_allow_contact_shadows);
@@ -2590,6 +2592,10 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::LIGHT_PARAM_INTENSITY);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_PARAM_CONTACT_SHADOW_BLUR);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_PARAM_MAX);
+
+	BIND_BITFIELD_FLAG(RSE::SHADOW_RENDERER_RASTERIZER);
+	BIND_BITFIELD_FLAG(RSE::SHADOW_RENDERER_PATH_TRACER);
+	BIND_BITFIELD_FLAG(RSE::SHADOW_RENDERER_ALL);
 
 	BIND_ENUM_CONSTANT(RSE::LIGHT_BAKE_DISABLED);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_BAKE_STATIC);
@@ -2733,6 +2739,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("particles_set_randomness_ratio", "particles", "ratio"), &RenderingServer::particles_set_randomness_ratio);
 	ClassDB::bind_method(D_METHOD("particles_set_interp_to_end", "particles", "factor"), &RenderingServer::particles_set_interp_to_end);
 	ClassDB::bind_method(D_METHOD("particles_set_emitter_velocity", "particles", "velocity"), &RenderingServer::particles_set_emitter_velocity);
+	ClassDB::bind_method(D_METHOD("particles_shift_world", "particles", "offset"), &RenderingServer::particles_shift_world);
 	ClassDB::bind_method(D_METHOD("particles_set_custom_aabb", "particles", "aabb"), &RenderingServer::particles_set_custom_aabb);
 	ClassDB::bind_method(D_METHOD("particles_set_speed_scale", "particles", "scale"), &RenderingServer::particles_set_speed_scale);
 	ClassDB::bind_method(D_METHOD("particles_set_use_local_coordinates", "particles", "enable"), &RenderingServer::particles_set_use_local_coordinates);
@@ -2875,6 +2882,7 @@ void RenderingServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("viewport_set_scaling_3d_mode", "viewport", "scaling_3d_mode"), &RenderingServer::viewport_set_scaling_3d_mode);
 	ClassDB::bind_method(D_METHOD("viewport_set_scaling_3d_scale", "viewport", "scale"), &RenderingServer::viewport_set_scaling_3d_scale);
+	ClassDB::bind_method(D_METHOD("viewport_set_frame_generation", "viewport", "frame_generation"), &RenderingServer::viewport_set_frame_generation);
 	ClassDB::bind_method(D_METHOD("viewport_set_fsr_sharpness", "viewport", "sharpness"), &RenderingServer::viewport_set_fsr_sharpness);
 	ClassDB::bind_method(D_METHOD("viewport_set_texture_mipmap_bias", "viewport", "mipmap_bias"), &RenderingServer::viewport_set_texture_mipmap_bias);
 	ClassDB::bind_method(D_METHOD("viewport_set_anisotropic_filtering_level", "viewport", "anisotropic_filtering_level"), &RenderingServer::viewport_set_anisotropic_filtering_level);
@@ -2911,6 +2919,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("viewport_set_use_hdr_2d", "viewport", "enabled"), &RenderingServer::viewport_set_use_hdr_2d);
 	ClassDB::bind_method(D_METHOD("viewport_set_screen_space_aa", "viewport", "mode"), &RenderingServer::viewport_set_screen_space_aa);
 	ClassDB::bind_method(D_METHOD("viewport_set_use_taa", "viewport", "enable"), &RenderingServer::viewport_set_use_taa);
+	ClassDB::bind_method(D_METHOD("viewport_set_use_pathtracing", "viewport", "enable"), &RenderingServer::viewport_set_use_pathtracing);
 	ClassDB::bind_method(D_METHOD("viewport_set_use_debanding", "viewport", "enable"), &RenderingServer::viewport_set_use_debanding);
 	ClassDB::bind_method(D_METHOD("viewport_set_use_occlusion_culling", "viewport", "enable"), &RenderingServer::viewport_set_use_occlusion_culling);
 	ClassDB::bind_method(D_METHOD("viewport_set_occlusion_rays_per_thread", "rays_per_thread"), &RenderingServer::viewport_set_occlusion_rays_per_thread);
@@ -2934,6 +2943,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_DLSS);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_MAX);
 
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_UPDATE_DISABLED);
@@ -2987,6 +2997,24 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_TLAS_INSTANCES);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_BLAS_BUILDS);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_BLAS_REFITS);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_TRIANGLES_BUILT);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_TRIANGLES_REFIT);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_DYNAMIC_REBAKES);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_DYNAMIC_REBAKE_VERTICES);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_CAPTURED_MESHES);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_CAPTURED_VERTICES);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_DYNAMIC_UPDATED);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_DYNAMIC_HELD);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_DYNAMIC_BUDGET_LIMITED);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_PENDING_SURFACES);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_SCRATCH_USED_KB);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_SCRATCH_SIZE_KB);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_SCRATCH_ROLLOVERS);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_CAPTURE_ARENA_USED_KB);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_RT_CAPTURE_ARENA_SIZE_KB);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_MAX);
 
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE);
@@ -3021,6 +3049,11 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_DEBUG_DRAW_OCCLUDERS);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_DEBUG_DRAW_MOTION_VECTORS);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_DEBUG_DRAW_INTERNAL_BUFFER);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_DEBUG_DRAW_DLSS_RR_DIFFUSE_ALBEDO);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_DEBUG_DRAW_DLSS_RR_SPECULAR_ALBEDO);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_DEBUG_DRAW_DLSS_RR_NORMAL_ROUGHNESS);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_DEBUG_DRAW_DLSS_RR_SPECULAR_MOTION_VECTORS);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_DEBUG_DRAW_RECONSTRUCTED_DEPTH);
 
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_VRS_DISABLED);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_VRS_TEXTURE);
@@ -3092,11 +3125,13 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("environment_set_fog", "env", "enable", "light_color", "light_energy", "sun_scatter", "density", "height", "height_density", "aerial_perspective", "sky_affect", "fog_mode"), &RenderingServer::environment_set_fog, DEFVAL(RSE::ENV_FOG_MODE_EXPONENTIAL));
 	ClassDB::bind_method(D_METHOD("environment_set_fog_depth", "env", "curve", "begin", "end"), &RenderingServer::environment_set_fog_depth);
 	ClassDB::bind_method(D_METHOD("environment_set_sdfgi", "env", "enable", "cascades", "min_cell_size", "y_scale", "use_occlusion", "bounce_feedback", "read_sky", "energy", "normal_bias", "probe_bias"), &RenderingServer::environment_set_sdfgi);
+	ClassDB::bind_method(D_METHOD("environment_set_pathtracing", "env", "enable", "debug_mode", "samples_per_pixel", "max_bounces", "denoiser", "sky_shader_enabled"), &RenderingServer::environment_set_pathtracing);
 	ClassDB::bind_method(D_METHOD("environment_set_volumetric_fog", "env", "enable", "density", "albedo", "emission", "emission_energy", "anisotropy", "length", "detail_spread", "gi_inject", "temporal_reprojection", "temporal_reprojection_amount", "ambient_inject", "sky_affect"), &RenderingServer::environment_set_volumetric_fog);
 
 	ClassDB::bind_method(D_METHOD("environment_glow_set_use_bicubic_upscale", "enable"), &RenderingServer::environment_glow_set_use_bicubic_upscale);
 	ClassDB::bind_method(D_METHOD("environment_set_ssr_half_size", "half_size"), &RenderingServer::environment_set_ssr_half_size);
 	ClassDB::bind_method(D_METHOD("environment_set_ssr_roughness_quality", "quality"), &RenderingServer::environment_set_ssr_roughness_quality);
+	ClassDB::bind_method(D_METHOD("environment_set_ssao_method", "env", "method"), &RenderingServer::environment_set_ssao_method);
 	ClassDB::bind_method(D_METHOD("environment_set_ssao_quality", "quality", "half_size", "adaptive_target", "blur_passes", "fadeout_from", "fadeout_to"), &RenderingServer::environment_set_ssao_quality);
 	ClassDB::bind_method(D_METHOD("environment_set_ssil_quality", "quality", "half_size", "adaptive_target", "blur_passes", "fadeout_from", "fadeout_to"), &RenderingServer::environment_set_ssil_quality);
 	ClassDB::bind_method(D_METHOD("environment_set_sdfgi_ray_count", "ray_count"), &RenderingServer::environment_set_sdfgi_ray_count);
@@ -3104,6 +3139,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("environment_set_sdfgi_frames_to_update_light", "frames"), &RenderingServer::environment_set_sdfgi_frames_to_update_light);
 	ClassDB::bind_method(D_METHOD("environment_set_volumetric_fog_volume_size", "size", "depth"), &RenderingServer::environment_set_volumetric_fog_volume_size);
 	ClassDB::bind_method(D_METHOD("environment_set_volumetric_fog_filter_active", "active"), &RenderingServer::environment_set_volumetric_fog_filter_active);
+	ClassDB::bind_method(D_METHOD("environment_set_volumetric_fog_sampling", "sampling"), &RenderingServer::environment_set_volumetric_fog_sampling);
 
 	ClassDB::bind_method(D_METHOD("environment_bake_panorama", "environment", "bake_irradiance", "size"), &RenderingServer::environment_bake_panorama);
 
@@ -3137,6 +3173,12 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::ENV_FOG_MODE_EXPONENTIAL);
 	BIND_ENUM_CONSTANT(RSE::ENV_FOG_MODE_DEPTH);
 
+	BIND_ENUM_CONSTANT(RSE::ENV_VOLUMETRIC_FOG_SAMPLING_TRILINEAR);
+	BIND_ENUM_CONSTANT(RSE::ENV_VOLUMETRIC_FOG_SAMPLING_BICUBIC);
+	BIND_ENUM_CONSTANT(RSE::ENV_VOLUMETRIC_FOG_SAMPLING_DITHER);
+	BIND_ENUM_CONSTANT(RSE::ENV_VOLUMETRIC_FOG_SAMPLING_FAST_NOISE);
+	BIND_ENUM_CONSTANT(RSE::ENV_VOLUMETRIC_FOG_SAMPLING_MAX);
+
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_LINEAR);
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_REINHARD);
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_FILMIC);
@@ -3153,6 +3195,9 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::ENV_SSAO_QUALITY_MEDIUM);
 	BIND_ENUM_CONSTANT(RSE::ENV_SSAO_QUALITY_HIGH);
 	BIND_ENUM_CONSTANT(RSE::ENV_SSAO_QUALITY_ULTRA);
+
+	BIND_ENUM_CONSTANT(RSE::ENV_SSAO_METHOD_ASSAO);
+	BIND_ENUM_CONSTANT(RSE::ENV_SSAO_METHOD_GTAO);
 
 	BIND_ENUM_CONSTANT(RSE::ENV_SSIL_QUALITY_VERY_LOW);
 	BIND_ENUM_CONSTANT(RSE::ENV_SSIL_QUALITY_LOW);
@@ -3187,6 +3232,14 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::ENV_SDFGI_UPDATE_LIGHT_IN_8_FRAMES);
 	BIND_ENUM_CONSTANT(RSE::ENV_SDFGI_UPDATE_LIGHT_IN_16_FRAMES);
 	BIND_ENUM_CONSTANT(RSE::ENV_SDFGI_UPDATE_LIGHT_MAX);
+
+	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_OFF);
+	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_RAYTRACED);
+	BIND_ENUM_CONSTANT(RSE::RAYTRACING_MODE_PATHTRACED);
+
+	BIND_ENUM_CONSTANT(RSE::PT_DENOISER_NONE);
+	BIND_ENUM_CONSTANT(RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION);
+	BIND_ENUM_CONSTANT(RSE::PT_DENOISER_BUILTIN);
 
 	BIND_ENUM_CONSTANT(RSE::SUB_SURFACE_SCATTERING_QUALITY_DISABLED);
 	BIND_ENUM_CONSTANT(RSE::SUB_SURFACE_SCATTERING_QUALITY_LOW);
@@ -3240,6 +3293,9 @@ void RenderingServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("instance_set_custom_aabb", "instance", "aabb"), &RenderingServer::instance_set_custom_aabb);
 
+	ClassDB::bind_method(D_METHOD("instance_set_rt_procedural", "instance", "procedural", "aabb"), &RenderingServer::instance_set_rt_procedural);
+	ClassDB::bind_method(D_METHOD("instance_set_rt_procedural_bounds", "instance", "aabb_data", "expose_bounds"), &RenderingServer::instance_set_rt_procedural_bounds);
+
 	ClassDB::bind_method(D_METHOD("instance_attach_skeleton", "instance", "skeleton"), &RenderingServer::instance_attach_skeleton);
 	ClassDB::bind_method(D_METHOD("instance_set_extra_visibility_margin", "instance", "margin"), &RenderingServer::instance_set_extra_visibility_margin);
 	ClassDB::bind_method(D_METHOD("instance_set_visibility_parent", "instance", "parent"), &RenderingServer::instance_set_visibility_parent);
@@ -3247,6 +3303,8 @@ void RenderingServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_flag", "instance", "flag", "enabled"), &RenderingServer::instance_geometry_set_flag);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_cast_shadows_setting", "instance", "shadow_casting_setting"), &RenderingServer::instance_geometry_set_cast_shadows_setting);
+	ClassDB::bind_method(D_METHOD("instance_geometry_set_shadow_renderers", "instance", "renderers"), &RenderingServer::instance_geometry_set_shadow_renderers);
+	ClassDB::bind_method(D_METHOD("instance_geometry_set_rt_blas_update", "instance", "update"), &RenderingServer::instance_geometry_set_rt_blas_update);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_material_override", "instance", "material"), &RenderingServer::instance_geometry_set_material_override);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_material_overlay", "instance", "material"), &RenderingServer::instance_geometry_set_material_overlay);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_visibility_range", "instance", "min", "max", "min_margin", "max_margin", "fade_mode"), &RenderingServer::instance_geometry_set_visibility_range);
@@ -3289,6 +3347,11 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::SHADOW_CASTING_SETTING_ON);
 	BIND_ENUM_CONSTANT(RSE::SHADOW_CASTING_SETTING_DOUBLE_SIDED);
 	BIND_ENUM_CONSTANT(RSE::SHADOW_CASTING_SETTING_SHADOWS_ONLY);
+	BIND_ENUM_CONSTANT(RSE::SHADOW_CASTING_SETTING_SELF_SHADOWING);
+
+	BIND_ENUM_CONSTANT(RSE::RT_BLAS_UPDATE_AUTO);
+	BIND_ENUM_CONSTANT(RSE::RT_BLAS_UPDATE_REFIT);
+	BIND_ENUM_CONSTANT(RSE::RT_BLAS_UPDATE_REBUILD);
 
 	BIND_ENUM_CONSTANT(RSE::VISIBILITY_RANGE_FADE_DISABLED);
 	BIND_ENUM_CONSTANT(RSE::VISIBILITY_RANGE_FADE_SELF);
@@ -3528,6 +3591,12 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_video_adapter_type"), &RenderingServer::get_video_adapter_type);
 	ClassDB::bind_method(D_METHOD("get_video_adapter_api_version"), &RenderingServer::get_video_adapter_api_version);
 
+	ClassDB::bind_method(D_METHOD("set_raytracing_mode", "mode"), &RenderingServer::set_raytracing_mode);
+	ClassDB::bind_method(D_METHOD("get_raytracing_mode"), &RenderingServer::get_raytracing_mode);
+	ClassDB::bind_method(D_METHOD("get_effective_raytracing_mode"), &RenderingServer::get_effective_raytracing_mode);
+	ClassDB::bind_method(D_METHOD("is_raytracing_available"), &RenderingServer::is_raytracing_available);
+	ClassDB::bind_method(D_METHOD("is_raytracing_player_switch_allowed"), &RenderingServer::is_raytracing_player_switch_allowed);
+
 	ClassDB::bind_method(D_METHOD("get_current_rendering_driver_name"), &RenderingServer::get_current_rendering_driver_name);
 	ClassDB::bind_method(D_METHOD("get_current_rendering_method"), &RenderingServer::get_current_rendering_method);
 
@@ -3565,6 +3634,12 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE);
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW);
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION);
+
+	ClassDB::bind_method(D_METHOD("get_rendering_not_ready_reasons"), &RenderingServer::get_rendering_not_ready_reasons);
+	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_PIPELINE_COMPILATION);
+	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_SHADER_COMPILATION);
+	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_PENDING_SURFACES);
+	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_STALE_GEOMETRY);
 
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_CANVAS);
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_MESH);
@@ -3658,6 +3733,35 @@ RenderingServer::RenderingServer() {
 	singleton = this;
 }
 
+void RenderingServer::set_raytracing_mode(RSE::RaytracingMode p_mode) {
+	ERR_FAIL_INDEX(int(p_mode), 3);
+	raytracing_mode.set(int(p_mode));
+}
+
+RSE::RaytracingMode RenderingServer::get_raytracing_mode() const {
+	return RSE::RaytracingMode(raytracing_mode.get());
+}
+
+bool RenderingServer::is_raytracing_available() const {
+#ifdef RAYTRACING_DISABLED
+	return false; // Built with raytracing=no.
+#else
+	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
+		return false;
+	}
+	RenderingDevice *rd = RenderingDevice::get_singleton();
+	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
+#endif // RAYTRACING_DISABLED
+}
+
+RSE::RaytracingMode RenderingServer::get_effective_raytracing_mode() const {
+	return is_raytracing_available() ? get_raytracing_mode() : RSE::RAYTRACING_MODE_OFF;
+}
+
+bool RenderingServer::is_raytracing_player_switch_allowed() const {
+	return is_raytracing_available() && GLOBAL_GET("rendering/raytracing/allow_player_switch");
+}
+
 TypedArray<StringName> RenderingServer::_global_shader_parameter_get_list() const {
 	TypedArray<StringName> gsp;
 	Vector<StringName> gsp_sn = global_shader_parameter_get_list();
@@ -3695,8 +3799,10 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile", 0);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/16_bits", true);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/narrow_split_blend"), false);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile", 0);
@@ -3708,6 +3814,7 @@ void RenderingServer::init() {
 
 	// Number of commands that can be drawn per frame.
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/gl_compatibility/item_buffer_size", PROPERTY_HINT_RANGE, "128,1048576,1"), 16384);
+	GLOBAL_DEF_RST("rendering/gl_compatibility/linear_shadowed_light_sum", false);
 
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/enabled", true);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/compress", true);
@@ -3715,6 +3822,9 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/strip_debug", false);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/strip_debug.release", true);
 
+	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/relative_to_environment", false);
+	GLOBAL_DEF_RST("rendering/reflections/specular_dfg/height_correlated", false);
+	GLOBAL_DEF_RST("rendering/shading/burley_diffuse/energy_conserving", false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/roughness_layers", PROPERTY_HINT_RANGE, "1,32,1"), 8);
 	GLOBAL_DEF_RST("rendering/reflections/sky_reflections/texture_array_reflections", true);
 	GLOBAL_DEF("rendering/reflections/sky_reflections/texture_array_reflections.mobile", false);
@@ -3733,11 +3843,14 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST("rendering/shading/overrides/force_vertex_shading", false);
 	GLOBAL_DEF("rendering/shading/overrides/force_lambert_over_burley", false);
 	GLOBAL_DEF("rendering/shading/overrides/force_lambert_over_burley.mobile", true);
+	GLOBAL_DEF_RST("rendering/shading/overrides/preserve_front_facing_when_mirrored", false);
 
 	GLOBAL_DEF_RST("rendering/driver/depth_prepass/enable", true);
 	GLOBAL_DEF_RST("rendering/driver/depth_prepass/disable_for_vendors", "PowerVR,Mali,Adreno,Apple");
 
 	GLOBAL_DEF_RST("rendering/textures/default_filters/use_nearest_mipmap_filter", false);
+	GLOBAL_DEF_RST("rendering/textures/detail_normal/whiteout_blend", false);
+	GLOBAL_DEF_RST("rendering/textures/triplanar/whiteout_normal_blend", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/default_filters/anisotropic_filtering_level", PROPERTY_HINT_ENUM, String::utf8("Disabled (Fastest),2× (Faster),4× (Fast),8× (Average),16× (Slow)")), 2);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/camera/depth_of_field/depth_of_field_bokeh_shape", PROPERTY_HINT_ENUM, "Box (Fast),Hexagon (Average),Circle (Slowest)"), 1);
@@ -3776,11 +3889,8 @@ void RenderingServer::init() {
 		String mode_hints;
 		String mode_hints_metal;
 		{
-			Vector<String> mode_hints_arr = { "Nearest (Fastest):5", "Bilinear (Fastest):0", "FSR 1.0 (Fast):1", "FSR 2.2 (Slow):2" };
+			Vector<String> mode_hints_arr = { "Bilinear (Fastest):0", "FSR 1.0 (Fast):1", "FSR 2.2 (Slow):2", "MetalFX (Spatial):3", "MetalFX (Temporal):4", "Nearest:5", "NVIDIA DLSS:6" };
 			mode_hints = String(",").join(mode_hints_arr);
-
-			mode_hints_arr.push_back("MetalFX (Spatial - Fast):3");
-			mode_hints_arr.push_back("MetalFX (Temporal - Slow):4");
 			mode_hints_metal = String(",").join(mode_hints_arr);
 		}
 
@@ -3805,6 +3915,10 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/subsurface_scattering/subsurface_scattering_quality", PROPERTY_HINT_ENUM, "Disabled (Fastest),Low (Fast),Medium (Average),High (Slow)"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/environment/subsurface_scattering/subsurface_scattering_scale", PROPERTY_HINT_RANGE, "0.001,1,0.001"), 0.05);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/environment/subsurface_scattering/subsurface_scattering_depth_scale", PROPERTY_HINT_RANGE, "0.001,1,0.001"), 0.01);
+	GLOBAL_DEF_RST("rendering/environment/subsurface_scattering/round_kernel", false);
+	GLOBAL_DEF_RST("rendering/environment/subsurface_scattering/depth_aware", false);
+	GLOBAL_DEF_RST("rendering/environment/subsurface_scattering/wrap_light", false);
+	GLOBAL_DEF_RST("rendering/environment/subsurface_scattering/exact_thickness", false);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/global_shader_variables/buffer_size", PROPERTY_HINT_RANGE, "1024,1048576,1"), 65536);
 
@@ -3820,11 +3934,54 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_size", PROPERTY_HINT_RANGE, "16,512,1"), 64);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_depth", PROPERTY_HINT_RANGE, "16,512,1"), 64);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/use_filter", PROPERTY_HINT_ENUM, "No (Faster),Yes (Higher Quality)"), 1);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/sampling", PROPERTY_HINT_ENUM, "Trilinear (Fastest),Bicubic B-Spline (Smoothest),Temporal Dither (Requires TAA or Upscaler),FAST Noise (Requires TAA or Upscaler)"), 0);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/spatial_indexer/update_iterations_per_frame", PROPERTY_HINT_RANGE, "0,1024,1"), 10);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/spatial_indexer/threaded_cull_minimum_instances", PROPERTY_HINT_RANGE, "32,65536,1"), 1000);
 
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/limits/cluster_builder/max_clustered_elements", PROPERTY_HINT_RANGE, "32,8192,1"), 512);
+	// Ray tracing master switch (developer) and player options. The build profile detects
+	// rendering/raytracing/enabled to decide whether the ray tracing code stays in the export template.
+	GLOBAL_DEF_RST("rendering/raytracing/enabled", false);
+	GLOBAL_DEF("rendering/raytracing/allow_player_switch", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 2);
+	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/max_bounces", PROPERTY_HINT_RANGE, "0,4,1"), 1); // Ray tracing (preview) mode: 0 = direct light and shadows only (cheapest, no bounced light or reflections), 1 = one bounce (default).
+	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
+	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighbouring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
+	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
+	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
+	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
+	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/denoiser_quality", PROPERTY_HINT_ENUM, "Low (fast),Medium,High"), 1);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_max_ticks", PROPERTY_HINT_RANGE, "1,10000000,1,or_greater"), 100000.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.35);
+	// Transparency budgets are live UBO parameters.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers", PROPERTY_HINT_RANGE, "0,64,1"), 4);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers_reflection", PROPERTY_HINT_RANGE, "0,64,1"), 4);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers_indirect", PROPERTY_HINT_RANGE, "0,64,1"), 1);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/transparency_max_bounce", PROPERTY_HINT_RANGE, "0,8,1"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/transparency_indirect_range", PROPERTY_HINT_RANGE, "0,10000,0.1,or_greater,suffix:m"), 0.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/transparency_indirect_fade", PROPERTY_HINT_RANGE, "0,1000,0.1,or_greater,suffix:m"), 0.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/transparency_dominant_layer_alpha", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.5);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/volumetric_fog_positional_shadow_rays", PROPERTY_HINT_RANGE, "1,4,1"), 2);
+	GLOBAL_DEF("rendering/pathtracing/volumetric_fog_shadows", true);
+	// Decal budget; 0 compiles decals out of the RT pipeline. Changing between 0 and non-zero swaps pipelines.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_decals", PROPERTY_HINT_RANGE, "0,65536,1"), 1024);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/decals", PROPERTY_HINT_ENUM, "All Hits,Skip After Diffuse,Singular Only"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/vertex_capture_mode", PROPERTY_HINT_ENUM, "Automatic,Opt-in,Disabled"), 0);
+	GLOBAL_DEF_RST("rendering/pathtracing/multimesh_cache_cpu_transforms", false);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/pathtracing/deformed_mesh_cache_ttl_frames", PROPERTY_HINT_RANGE, "1,3600,1"), 60);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/pathtracing/multimesh_blas_cache_ttl_frames", PROPERTY_HINT_RANGE, "1,18000,1"), 3600);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/pathtracing/multimesh_merged_blas_max_triangles", PROPERTY_HINT_RANGE, "256,1048576,1"), 65536);
+	// Per-frame budgets of the dynamic BLAS scheduler (particles, camera-dependent MultiMesh), shared by all viewports.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/dynamic_blas_max_operations", PROPERTY_HINT_RANGE, "1,100000,1"), 2000);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/dynamic_blas_build_triangle_budget", PROPERTY_HINT_RANGE, "0,100000000,1"), 500000);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/dynamic_blas_update_triangle_budget", PROPERTY_HINT_RANGE, "0,100000000,1"), 1500000);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/dynamic_rebuild_interval_frames", PROPERTY_HINT_RANGE, "1,600,1"), 4);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/dynamic_max_stale_frames", PROPERTY_HINT_RANGE, "1,600,1"), 30);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/dynamic_offscreen_size_weight", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.25);
+	GLOBAL_DEF("rendering/pathtracing/parallel_planning", true);
 
 	// OpenGL limits
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/opengl/max_renderable_elements", PROPERTY_HINT_RANGE, "1024,65536,1"), 65536);

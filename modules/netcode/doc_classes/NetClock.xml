@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetClock" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A shared game clock for a server and its clients.
+	</brief_description>
+	<description>
+		The server's time is its real time since the clock started, split into ticks of fixed length ([member tick_rate] per second); the [signal tick] signal comes in the physics step. The time is not changed by [member Engine.time_scale]. Clients ask the server for its time a few times per second, measure the round trip, and keep an estimate of the server's time, so that both sides can say "tick 1234" or "0.3 seconds ago" and mean the same moment. The estimate uses the answer with the shortest round trip of the last few and never runs backwards in small corrections.
+		Add one [NetClock] with the same name and path on the server and on every client (for example as a child of the root node). Without a multiplayer connection it works as the master clock, so single player and local tests need no change.
+		The node uses RPCs, so it needs the multiplayer module for the connection itself.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_local_time" qualifiers="static">
+			<return type="float" />
+			<description>
+				Returns the time of this computer's own clock in seconds. Only differences are meaningful.
+			</description>
+		</method>
+		<method name="get_recommended_lead_ticks" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many ticks a client should run ahead of the server so that its input arrives in time: half the round trip, twice the jitter and one tick, rounded up. Returns [code]0[/code] on the server.
+			</description>
+		</method>
+		<method name="get_server_tick" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the tick the server is at now (clients: estimated).
+			</description>
+		</method>
+		<method name="get_server_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the time in seconds the server is at now (clients: estimated). Use it to put a time stamp on states and to draw remote objects in the past.
+			</description>
+		</method>
+		<method name="get_tick_duration" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the length of one tick in seconds.
+			</description>
+		</method>
+		<method name="get_tick_fraction" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns how far the time has come between the last and the next tick, from [code]0.0[/code] to [code]1.0[/code].
+			</description>
+		</method>
+		<method name="is_server_clock" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] on the server and without a connection.
+			</description>
+		</method>
+		<method name="is_synchronized" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the clock can be trusted: always on the server, on a client after the first answer from the server.
+			</description>
+		</method>
+		<method name="reset_sync">
+			<return type="void" />
+			<description>
+				Forgets all measurements. Call it after a reconnect.
+			</description>
+		</method>
+		<method name="start_sync">
+			<return type="void" />
+			<description>
+				Starts asking the server for its time, even if [member auto_sync] is off.
+			</description>
+		</method>
+		<method name="submit_sync_sample">
+			<return type="void" />
+			<param index="0" name="rtt" type="float" />
+			<param index="1" name="server_time" type="float" />
+			<param index="2" name="local_time" type="float" />
+			<description>
+				Adds a measurement made by other means (a custom transport). [param rtt] is the round trip time, [param server_time] the time the server stated in its answer and [param local_time] the value of [method get_local_time] when the answer arrived.
+			</description>
+		</method>
+		<method name="tick_to_time" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="tick" type="int" />
+			<description>
+				Returns the time in seconds at which [param tick] starts.
+			</description>
+		</method>
+		<method name="time_to_tick" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="time" type="float" />
+			<description>
+				Returns the tick that contains [param time].
+			</description>
+		</method>
+		<method name="get_tick" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the tick of the last [signal tick] signal.
+			</description>
+		</method>
+		<method name="get_rtt" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the round trip time to the server in seconds (average of the latest measurements). Returns [code]0.0[/code] on the server.
+			</description>
+		</method>
+		<method name="get_jitter" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns how much the round trip time varies, in seconds. Returns [code]0.0[/code] on the server.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_sync" type="bool" setter="set_auto_sync" getter="is_auto_sync" default="true">
+			If [code]true[/code], a client asks the server for its time by itself.
+		</member>
+		<member name="lead_ticks" type="int" setter="set_lead_ticks" getter="get_lead_ticks" default="0">
+			How many ticks a client runs ahead of the server. [code]-1[/code] uses [method get_recommended_lead_ticks]. Only prediction needs this; leave it at [code]0[/code] otherwise.
+		</member>
+		<member name="lead_adjust" type="int" setter="set_lead_adjust" getter="get_lead_adjust" default="0">
+			Ticks added to the lead of a client. A [NetPredictor] changes it by itself when the server reports that inputs arrived late or very early.
+		</member>
+		<member name="sync_interval" type="float" setter="set_sync_interval" getter="get_sync_interval" default="1.0">
+			Seconds between two requests to the server. The first few requests are sent faster.
+		</member>
+		<member name="tick_rate" type="int" setter="set_tick_rate" getter="get_tick_rate" default="30">
+			Ticks per second. It must be the same on the server and on all clients. Values that divide the physics rate evenly give the steadiest ticks.
+		</member>
+	</members>
+	<signals>
+		<signal name="synchronized">
+			<description>
+				Emitted once, when a client has its first estimate of the server's time.
+			</description>
+		</signal>
+		<signal name="tick">
+			<param index="0" name="tick" type="int" />
+			<description>
+				Emitted for every tick, in the physics step before the other nodes run theirs. Put the game logic that must run once per network tick here.
+			</description>
+		</signal>
+		<signal name="tick_skipped">
+			<param index="0" name="from_tick" type="int" />
+			<param index="1" name="to_tick" type="int" />
+			<description>
+				Emitted instead of many [signal tick] signals when the game stalled or the estimate jumped by more than a few ticks. A single [signal tick] for [param to_tick] follows.
+			</description>
+		</signal>
+	</signals>
+</class>

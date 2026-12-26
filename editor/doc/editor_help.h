@@ -238,6 +238,8 @@ public:
 	// Adding scripts to DocData directly may make script doc cache inconsistent. Use methods below when adding script docs.
 	// Usage during startup can also cause deadlocks.
 	static DocTools *get_doc_data();
+	// Waits for the background doc generation to finish.
+	static void ensure_doc_data() { get_doc_data(); }
 	// Method forwarding to underlying DocTools to keep script doc cache consistent.
 	static DocData::ClassDoc *get_doc(const String &p_class_name);
 	static void add_doc(const DocData::ClassDoc &p_class_doc);

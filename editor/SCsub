@@ -61,6 +61,8 @@ if env.editor_build:
         "#editor/translations/property_translations.gen.cpp": Glob("#editor/translations/properties/*"),
         "#editor/translations/doc_translations.gen.cpp": Glob("#doc/translations/*"),
         "#editor/translations/extractable_translations.gen.cpp": Glob("#editor/translations/extractable/*"),
+        # Godot-Noa: own editor texts, loaded in addition to (and before) the upstream translations.
+        "#editor/translations/noa_translations.gen.cpp": Glob("#editor/translations/godot_noa/*.po"),
     }
     for target_cpp, sources in translation_targets.items():
         target_h = os.path.splitext(target_cpp)[0] + ".h"

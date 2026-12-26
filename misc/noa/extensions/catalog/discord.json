@@ -1,0 +1,25 @@
+{
+	"id": "discord-social-sdk",
+	"name": "Discord Social SDK",
+	"status": "blocked",
+	"description": "Discord Social SDK for Godot (friends, presence, voice).",
+	"license": "unverified; Discord Social SDK Terms",
+	"source": "https://codeberg.org/DiscordGodot/SocialSDK",
+	"install_to": "res://addons/discord",
+	"notes": [
+		"Not offered yet. Discord's Social SDK Terms (effective 2025-03-17) allow use and distribution only as integrated into your own application and forbid copying, redistributing or modifying the SDK. A downloadable extension that bundles SDK binaries would redistribute it, so it must not come from us.",
+		"The community wrapper (codeberg.org/DiscordGodot/SocialSDK) shows a single 'init' commit from 2026-07, no readable licence or Godot version, so it is neither verified nor shown to be maintained.",
+		"Possible path: the developer downloads the SDK from Discord themselves and builds or adds the wrapper; or the Discord Developer Terms get clarified. Not listed in index.json."
+	],
+	"requires_user_consent": {
+		"title": "Discord Social SDK Terms",
+		"text": "The Discord Social SDK is proprietary. You must accept Discord's Social SDK Terms yourself and download the SDK from Discord. Godot-Noa does not ship it."
+	},
+	"category": "Services",
+	"tags": [
+		"discord",
+		"social",
+		"presence"
+	],
+	"no_redistribute": true
+}

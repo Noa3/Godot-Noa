@@ -679,29 +679,7 @@ RID RenderForwardMobile::_setup_render_pass_uniform_set(RenderListType p_render_
 		RD::Uniform u;
 		u.binding = 11;
 		u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
-		RID sampler;
-		switch (decals_get_filter()) {
-			case RSE::DECAL_FILTER_NEAREST: {
-				sampler = p_samplers.get_sampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-			} break;
-			case RSE::DECAL_FILTER_LINEAR: {
-				sampler = p_samplers.get_sampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-			} break;
-			case RSE::DECAL_FILTER_NEAREST_MIPMAPS: {
-				sampler = p_samplers.get_sampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-			} break;
-			case RSE::DECAL_FILTER_LINEAR_MIPMAPS: {
-				sampler = p_samplers.get_sampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-			} break;
-			case RSE::DECAL_FILTER_NEAREST_MIPMAPS_ANISOTROPIC: {
-				sampler = p_samplers.get_sampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-			} break;
-			case RSE::DECAL_FILTER_LINEAR_MIPMAPS_ANISOTROPIC: {
-				sampler = p_samplers.get_sampler(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-			} break;
-		}
-
-		u.append_id(sampler);
+		u.append_id(decals_get_sampler(p_samplers));
 		uniforms.push_back(u);
 	}
 
@@ -3629,6 +3607,29 @@ RenderForwardMobile::RenderForwardMobile() {
 	bool specular_occlusion = GLOBAL_GET("rendering/reflections/specular_occlusion/enabled");
 	if (!specular_occlusion) {
 		defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
+	}
+
+	bool multi_bounce_occlusion = GLOBAL_GET("rendering/lights_and_shadows/multi_bounce_occlusion/enabled");
+	if (multi_bounce_occlusion) {
+		defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
+	}
+
+	bool specular_occlusion_relative = GLOBAL_GET("rendering/reflections/specular_occlusion/relative_to_environment");
+	if (specular_occlusion_relative) {
+		defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
+	}
+
+	if (GLOBAL_GET("rendering/reflections/specular_dfg/height_correlated")) {
+		defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
+	}
+
+	if (GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving")) {
+		defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
+	}
+
+	bool multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
+	if (multiscatter_specular) {
+		defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
 	}
 
 	{

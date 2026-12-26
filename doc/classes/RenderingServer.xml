@@ -1486,6 +1486,14 @@
 				Sets the variables to be used with the screen-space ambient occlusion (SSAO) post-process effect. See [Environment] for more details.
 			</description>
 		</method>
+		<method name="environment_set_ssao_method">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="method" type="int" enum="RenderingServer.EnvironmentSSAOMethod" />
+			<description>
+				Sets the algorithm of the screen-space ambient occlusion (SSAO) post-process effect. See [Environment] for more details.
+			</description>
+		</method>
 		<method name="environment_set_ssao_quality">
 			<return type="void" />
 			<param index="0" name="quality" type="int" enum="RenderingServer.EnvironmentSSAOQuality" />
@@ -3434,6 +3442,14 @@
 				If [code]true[/code], particles use local coordinates. If [code]false[/code] they use global coordinates. Equivalent to [member GPUParticles3D.local_coords].
 			</description>
 		</method>
+		<method name="particles_shift_world">
+			<return type="void" />
+			<param index="0" name="particles" type="RID" />
+			<param index="1" name="offset" type="Vector3" />
+			<description>
+				Moves all particles that live in world space by [param offset], after the whole world was moved by that vector. Used by [method GPUParticles3D.apply_world_shift]. Does nothing for particles that use local coordinates.
+			</description>
+		</method>
 		<method name="positional_soft_shadow_filter_set_quality">
 			<return type="void" />
 			<param index="0" name="quality" type="int" enum="RenderingServer.ShadowQuality" />
@@ -4861,7 +4877,10 @@
 		<constant name="SHADER_TEXTURE_BLIT" value="5" enum="ShaderMode">
 			Shader is a texture_blit shader.
 		</constant>
-		<constant name="SHADER_MAX" value="6" enum="ShaderMode">
+		<constant name="SHADER_POST_PROCESS" value="6" enum="ShaderMode">
+			Shader is a post_process shader.
+		</constant>
+		<constant name="SHADER_MAX" value="7" enum="ShaderMode">
 			Represents the size of the [enum ShaderMode] enum.
 		</constant>
 		<constant name="MATERIAL_RENDER_PRIORITY_MIN" value="-128">
@@ -5866,6 +5885,12 @@
 		</constant>
 		<constant name="ENV_SSAO_QUALITY_ULTRA" value="4" enum="EnvironmentSSAOQuality">
 			Highest quality screen-space ambient occlusion. Uses the adaptive target setting which can be dynamically adjusted to smoothly balance performance and visual quality.
+		</constant>
+		<constant name="ENV_SSAO_METHOD_ASSAO" value="0" enum="EnvironmentSSAOMethod">
+			Adaptive screen-space ambient occlusion (the default).
+		</constant>
+		<constant name="ENV_SSAO_METHOD_GTAO" value="1" enum="EnvironmentSSAOMethod">
+			Ground-truth ambient occlusion.
 		</constant>
 		<constant name="ENV_SSIL_QUALITY_VERY_LOW" value="0" enum="EnvironmentSSILQuality">
 			Lowest quality of screen-space indirect lighting.

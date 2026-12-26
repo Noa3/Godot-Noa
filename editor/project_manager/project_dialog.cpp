@@ -31,12 +31,15 @@
 #include "project_dialog.h"
 
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/image.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "core/version.h"
 #include "editor/editor_string_names.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/project_manager/project_operations.h"
+#include "editor/project_manager/project_template_manager.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/version_control/editor_vcs_interface.h"
@@ -47,6 +50,7 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/resources/image_texture.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -388,12 +392,151 @@ void ProjectDialog::_renderer_selected() {
 	_update_ok_button();
 }
 
+String ProjectDialog::_get_selected_template_id() const {
+	if (!template_container->is_visible() || template_option->get_selected() <= 0 || template_option->get_selected() >= template_ids.size()) {
+		return String();
+	}
+	return template_ids[template_option->get_selected()];
+}
+
+void ProjectDialog::_update_template_list() {
+	const String previous = _get_selected_template_id();
+
+	template_option->clear();
+	template_ids.clear();
+	template_option->add_item(TTRC("Empty project"));
+	template_ids.push_back(String());
+
+	for (const ProjectTemplateManager::Template &t : template_manager->get_templates()) {
+		template_option->add_item(t.name);
+		template_ids.push_back(t.id);
+		if (t.id == previous) {
+			template_option->select(template_option->get_item_count() - 1);
+		}
+	}
+
+	if (template_manager->is_offline()) {
+		String text = template_manager->has_templates() ? TTR("The template list could not be updated. Showing the templates downloaded earlier.") : TTR("No templates are available right now. The empty project always works.");
+		if (!template_manager->get_index_error().is_empty()) {
+			text += "\n" + template_manager->get_index_error();
+		}
+		template_status->set_text(text);
+		template_status->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
+		template_status->show();
+	} else if (!template_downloading) {
+		template_status->hide();
+	}
+
+	_update_template_details();
+}
+
+void ProjectDialog::_update_template_details() {
+	const String id = _get_selected_template_id();
+	const ProjectTemplateManager::Template *t = id.is_empty() ? nullptr : template_manager->find_template(id);
+
+	if (!t) {
+		template_info->set_text(TTR("A project without sample content. Nothing is downloaded."));
+		template_preview->set_texture(Ref<Texture2D>());
+		template_preview->hide();
+		return;
+	}
+
+	String text = t->description;
+	if (!template_manager->is_cached(id)) {
+		text += "\n" + TTR("This template is downloaded from GitHub when you create the project.");
+	}
+	template_info->set_text(text);
+
+	template_preview->set_texture(Ref<Texture2D>());
+	template_preview->hide();
+	const String preview_path = template_manager->get_preview_path(id);
+	if (!preview_path.is_empty()) {
+		Ref<Image> img = Image::load_from_file(preview_path);
+		if (img.is_valid() && !img->is_empty()) {
+			template_preview->set_texture(ImageTexture::create_from_image(img));
+			template_preview->show();
+		}
+	}
+}
+
+void ProjectDialog::_template_selected(int p_index) {
+	_update_template_details();
+
+	const String id = _get_selected_template_id();
+	const ProjectTemplateManager::Template *t = id.is_empty() ? nullptr : template_manager->find_template(id);
+	if (!t || t->renderer.is_empty()) {
+		return;
+	}
+
+	// The template suggests a renderer. The developer can still change it afterwards.
+	List<BaseButton *> buttons;
+	renderer_button_group->get_buttons(&buttons);
+	for (BaseButton *button : buttons) {
+		if (button->get_meta(SNAME("rendering_method")) == t->renderer && !button->is_disabled()) {
+			button->set_pressed(true);
+			_renderer_selected();
+			break;
+		}
+	}
+}
+
+void ProjectDialog::_template_refresh_pressed() {
+	template_manager->refresh(true);
+}
+
+void ProjectDialog::_template_preview_ready(const String &p_id) {
+	if (p_id == _get_selected_template_id()) {
+		_update_template_details();
+	}
+}
+
+void ProjectDialog::_template_prepare_progress(int p_done, int p_total) {
+	template_status->set_text(vformat(TTR("Downloading template... (%d of %d files)"), p_done, p_total));
+}
+
+void ProjectDialog::_template_prepare_finished(const String &p_id, const String &p_error) {
+	template_downloading = false;
+	template_option->set_disabled(false);
+	_update_ok_button();
+
+	if (!p_error.is_empty()) {
+		template_status->set_text(p_error);
+		template_status->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("error_color"), EditorStringName(Editor)));
+		template_status->show();
+		return;
+	}
+
+	template_status->hide();
+	_update_template_details();
+	// The files are in the cache now: continue with creating the project.
+	ok_pressed();
+}
+
 void ProjectDialog::_nonempty_confirmation_ok_pressed() {
 	is_folder_empty = true;
 	ok_pressed();
 }
 
 void ProjectDialog::ok_pressed() {
+	if (template_downloading) {
+		return;
+	}
+
+	// A template is downloaded the first time it is used. The project is created afterwards.
+	if (mode == MODE_NEW && origin_path->get_text().is_empty()) {
+		const String template_id = _get_selected_template_id();
+		if (!template_id.is_empty() && !template_manager->is_cached(template_id)) {
+			template_downloading = true;
+			get_ok_button()->set_disabled(true);
+			template_option->set_disabled(true);
+			template_status->set_text(TTR("Downloading template..."));
+			template_status->remove_theme_color_override(SceneStringName(font_color));
+			template_status->show();
+			template_manager->prepare(template_id);
+			return;
+		}
+	}
+
 	// Before we create a project, check that the target folder is empty.
 	// If not, we need to ask the user if they're sure they want to do this.
 	if (!is_folder_empty) {
@@ -441,7 +584,31 @@ void ProjectDialog::ok_pressed() {
 
 		chosen_settings["application/config/name"] = project_name->get_text().strip_edges();
 
+		// New projects start with the cheap handling of silent sounds. Existing projects keep their setting, which is off
+		// (see docs/godot-noa/AUDIO_MESSUNG.md). A template can still override them.
+		chosen_settings["audio/voices/virtual_loops"] = true;
+		chosen_settings["audio/voices/inaudible_threshold_db"] = -70.0;
+
+		const String template_id = _get_selected_template_id();
+		const ProjectTemplateManager::Template *project_template = template_id.is_empty() ? nullptr : template_manager->find_template(template_id);
+		if (project_template) {
+			for (const KeyValue<String, Variant> &setting : project_template->settings) {
+				// The renderer was chosen in this dialog.
+				if (setting.key != "rendering/renderer/rendering_method") {
+					chosen_settings[setting.key] = setting.value;
+				}
+			}
+		}
+
 		ProjectOperations::create_project(project_destination_path, chosen_settings, (EditorVCSInterface::VCSMetadata)vcs_metadata_selection->get_selected());
+
+		if (project_template) {
+			String install_error;
+			if (template_manager->install(template_id, project_destination_path, install_error) != OK) {
+				dialog_error->set_text(TTR("The project was created, but the template could not be added:") + "\n\n" + install_error);
+				dialog_error->popup_centered();
+			}
+		}
 	} else {
 		HashMap<String, Variant> changed_settings;
 
@@ -467,6 +634,16 @@ void ProjectDialog::ok_pressed() {
 			err = ProjectOperations::duplicate_project(project_origin_path, project_destination_path);
 			if (err != OK) {
 				dialog_error->set_text(vformat(TTR("Couldn't duplicate project (error %d)."), err));
+				dialog_error->popup_centered();
+				return;
+			}
+		}
+
+		if (!is_origin_zip && ProjectOperations::unity_project_prepare && !FileAccess::exists(project_destination_path.path_join("project.godot"))) {
+			// Unity project folder: create project.godot (and .gdignore files for Unity's generated folders).
+			err = ProjectOperations::unity_project_prepare(project_destination_path);
+			if (err != OK) {
+				dialog_error->set_text(vformat(TTR("Couldn't convert the Unity project (error %d)."), err));
 				dialog_error->popup_centered();
 				return;
 			}
@@ -564,6 +741,7 @@ void ProjectDialog::show_dialog(bool p_reset_name, bool p_is_confirmed) {
 	name_container->hide();
 	origin_path_container->hide();
 	destination_path_container->hide();
+	template_container->hide();
 	renderer_container->hide();
 	default_files_container->hide();
 	edit_check_box->hide();
@@ -595,6 +773,9 @@ void ProjectDialog::show_dialog(bool p_reset_name, bool p_is_confirmed) {
 			_config_name_container(p_reset_name);
 			origin_path->set_text("");
 			_config_destination_container(TTRC("Project Path:"), default_destination_dir);
+			template_container->show();
+			template_manager->refresh();
+			_update_template_list();
 			renderer_container->show();
 			default_files_container->show();
 			edit_check_box->set_visible(show_edit_now_for_new_projects);
@@ -816,6 +997,56 @@ ProjectDialog::ProjectDialog() {
 	msg->set_custom_minimum_size(Size2(200, 0) * EDSCALE);
 	msg->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	vb->add_child(msg);
+
+	// Template selection. Templates are downloaded from GitHub when one is picked.
+	template_manager = memnew(ProjectTemplateManager);
+	add_child(template_manager);
+	template_manager->connect("templates_changed", callable_mp(this, &ProjectDialog::_update_template_list));
+	template_manager->connect("preview_ready", callable_mp(this, &ProjectDialog::_template_preview_ready));
+	template_manager->connect("prepare_progress", callable_mp(this, &ProjectDialog::_template_prepare_progress));
+	template_manager->connect("prepare_finished", callable_mp(this, &ProjectDialog::_template_prepare_finished));
+
+	template_container = memnew(VBoxContainer);
+	vb->add_child(template_container);
+	l = memnew(Label);
+	l->set_text(TTRC("Template:"));
+	template_container->add_child(l);
+	HBoxContainer *template_row = memnew(HBoxContainer);
+	template_container->add_child(template_row);
+	template_option = memnew(OptionButton);
+	template_option->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	template_option->set_accessibility_name(TTRC("Template:"));
+	template_option->set_fit_to_longest_item(false);
+	template_option->connect(SceneStringName(item_selected), callable_mp(this, &ProjectDialog::_template_selected));
+	template_row->add_child(template_option);
+	template_refresh = memnew(Button);
+	template_refresh->set_text(TTRC("Refresh"));
+	template_refresh->set_tooltip_text(TTRC("Check GitHub for templates again."));
+	template_refresh->connect(SceneStringName(pressed), callable_mp(this, &ProjectDialog::_template_refresh_pressed));
+	template_row->add_child(template_refresh);
+	HBoxContainer *template_details = memnew(HBoxContainer);
+	template_container->add_child(template_details);
+	template_preview = memnew(TextureRect);
+	template_preview->set_custom_minimum_size(Size2(192, 108) * EDSCALE);
+	template_preview->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+	template_preview->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
+	template_preview->hide();
+	template_details->add_child(template_preview);
+	template_info = memnew(Label);
+	template_info->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	template_info->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	template_info->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	template_info->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
+	template_info->set_modulate(Color(1, 1, 1, 0.7));
+	template_details->add_child(template_info);
+	template_status = memnew(Label);
+	template_status->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	template_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	template_status->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
+	template_status->hide();
+	template_container->add_child(template_status);
+	template_option->add_item(TTRC("Empty project"));
+	template_ids.push_back(String());
 
 	// Renderer selection.
 	renderer_container = memnew(VBoxContainer);

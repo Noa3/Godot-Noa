@@ -135,6 +135,9 @@ private:
 
 	Button *collapse_button = nullptr;
 	bool collapse = false;
+	bool rebuild_queued = false;
+	// Number of separate entries in `messages` per message (text and type), used to merge identical messages when collapsing.
+	HashMap<String, int> message_runs;
 
 	LineEdit *search_box = nullptr;
 
@@ -165,6 +168,9 @@ private:
 	void _set_dock_tab_icon(Ref<Texture2D> p_icon);
 
 	void _set_collapse(bool p_collapse);
+	static String _message_key(const String &p_msg, MessageType p_type);
+	void _queue_rebuild();
+	void _rebuild_log_queued();
 
 	void _start_state_save_timer();
 	void _save_state();

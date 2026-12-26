@@ -400,6 +400,7 @@ class EditorInspectorCategory : public Control {
 		MENU_PASTE_VALUE,
 		MENU_OPEN_DOCS,
 		MENU_UNFAVORITE_ALL,
+		MENU_RESET_VALUES,
 	};
 
 	struct ThemeCache {
@@ -417,6 +418,9 @@ class EditorInspectorCategory : public Control {
 		Ref<Texture2D> icon_favorites;
 		Ref<Texture2D> icon_unfavorite;
 		Ref<Texture2D> icon_help;
+		Ref<Texture2D> icon_arrow;
+		Ref<Texture2D> icon_menu;
+		Ref<Texture2D> icon_arrow_collapsed;
 
 		Ref<StyleBox> background;
 		Ref<StyleBox> sub_inspector_background;
@@ -435,6 +439,8 @@ class EditorInspectorCategory : public Control {
 
 	LocalVector<EditorProperty *> category_properties;
 
+	bool folded = false; // Unity-style: component blocks can be collapsed (Godot-Noa).
+
 	void _handle_menu_option(int p_option);
 	void _popup_context_menu(const Point2i &p_position);
 	void _update_icon();
@@ -449,6 +455,8 @@ protected:
 	void _accessibility_action_menu(const Variant &p_data);
 
 public:
+	bool is_folded() const { return folded; }
+	void set_folded(bool p_folded);
 	void set_as_favorite();
 	void set_property_info(const PropertyInfo &p_info);
 	void set_doc_class_name(const String &p_name);
@@ -771,6 +779,7 @@ public:
 
 		PropertyClipboard() {}
 	};
+	void preview_change(Object *p_object, const Variant &p_name, const Variant &p_value);
 
 private:
 	enum {
@@ -834,6 +843,12 @@ private:
 
 	float refresh_countdown;
 	bool update_tree_pending = false;
+
+	HashSet<String> folded_categories;
+	HashSet<String> unity_default_folded_seen;
+	void _arrange_unity_blocks();
+	void _category_folded(bool p_folded, EditorInspectorCategory *p_category);
+	void _apply_category_folds();
 	StringName _prop_edited;
 	StringName property_selected;
 	int property_focusable;

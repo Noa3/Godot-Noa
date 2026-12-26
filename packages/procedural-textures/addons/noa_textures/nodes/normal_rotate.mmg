@@ -1,0 +1,65 @@
+{
+	"name": "normal_rotate",
+	"node_position": {
+		"x": 0,
+		"y": 0
+	},
+	"parameters": {
+		"angle": 0.0
+	},
+	"seed_int": 0,
+	"shader_model": {
+		"code": [
+			"vec3 $(name_uv)_n = $(name)_turn($uv, $angle);"
+		],
+		"global": "",
+		"inputs": [
+			{
+				"default": "vec3(0.5, 0.5, 0.0)",
+				"function": true,
+				"label": "",
+				"longdesc": "The normal map (Material Maker's internal format, see Texture Input)",
+				"name": "in",
+				"shortdesc": "Normal map",
+				"type": "rgb"
+			}
+		],
+		"instance": [
+			"vec3 $(name)_turn(vec2 uv, float angle) {",
+			"\tfloat a = -radians(angle);   // same sense as the Transform node",
+			"\tvec2 c = vec2(cos(a), sin(a));",
+			"\tvec2 p = uv - vec2(0.5);",
+			"\tvec3 n = $in(vec2(c.x * p.x - c.y * p.y, c.y * p.x + c.x * p.y) + vec2(0.5)) * 2.0 - 1.0;",
+			"\t// the picture is sampled with the turn R, so what it shows is turned by R^-1, and so are the slopes",
+			"\tvec2 s = vec2(c.x * n.x + c.y * n.y, -c.y * n.x + c.x * n.y);",
+			"\treturn vec3(s, n.z) * 0.5 + 0.5;",
+			"}"
+		],
+		"longdesc": "Turns a normal map and its slopes together. Only multiples of 90 degrees tile",
+		"name": "Normal Rotate",
+		"outputs": [
+			{
+				"longdesc": "The turned normal map",
+				"rgb": "$(name_uv)_n",
+				"shortdesc": "Output",
+				"type": "rgb"
+			}
+		],
+		"parameters": [
+			{
+				"control": "None",
+				"default": 0.0,
+				"label": "Angle",
+				"longdesc": "Rotation in degrees",
+				"max": 180.0,
+				"min": -180.0,
+				"name": "angle",
+				"shortdesc": "Angle",
+				"step": 0.1,
+				"type": "float"
+			}
+		],
+		"shortdesc": "Normal Rotate"
+	},
+	"type": "shader"
+}

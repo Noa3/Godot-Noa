@@ -1,0 +1,1328 @@
+/**************************************************************************/
+/*  unity_scene_converter.cpp                                             */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "unity_scene_converter.h"
+
+#include "unity_line_converter.h"
+#include "unity_particle_converter.h"
+#include "unity_project.h"
+
+#include "core/io/image.h"
+#include "core/io/resource_loader.h"
+#include "core/object/class_db.h"
+#include "scene/3d/audio_stream_player_3d.h"
+#include "scene/3d/camera_3d.h"
+#include "scene/3d/light_3d.h"
+#include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/physics/area_3d.h"
+#include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/3d/physics/rigid_body_3d.h"
+#include "scene/3d/physics/static_body_3d.h"
+#include "scene/3d/world_environment.h"
+#include "scene/resources/3d/box_shape_3d.h"
+#include "scene/resources/3d/capsule_shape_3d.h"
+#include "scene/resources/3d/concave_polygon_shape_3d.h"
+#include "scene/resources/3d/convex_polygon_shape_3d.h"
+#include "scene/resources/3d/primitive_meshes.h"
+#include "scene/resources/3d/sky_material.h"
+#include "scene/resources/3d/sphere_shape_3d.h"
+#include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/environment.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/packed_scene.h"
+#include "scene/resources/sky.h"
+
+namespace {
+
+// Unity class ids that matter to the converter.
+enum {
+	CLASS_GAMEOBJECT = 1,
+	CLASS_TRANSFORM = 4,
+	CLASS_CAMERA = 20,
+	CLASS_MATERIAL = 21,
+	CLASS_MESH_RENDERER = 23,
+	CLASS_MESH_FILTER = 33,
+	CLASS_RIGIDBODY = 54,
+	CLASS_MESH_COLLIDER = 64,
+	CLASS_BOX_COLLIDER = 65,
+	CLASS_AUDIO_SOURCE = 82,
+	CLASS_NAV_MESH_AGENT = 195,
+	CLASS_NAV_MESH_OBSTACLE = 208,
+	CLASS_OFF_MESH_LINK = 191,
+	CLASS_TRAIL_RENDERER = 96,
+	CLASS_LINE_RENDERER = 120,
+	CLASS_PARTICLE_SYSTEM = 198,
+	CLASS_PARTICLE_RENDERER = 199,
+	CLASS_RENDER_SETTINGS = 104,
+	CLASS_LIGHT = 108,
+	CLASS_MONO_BEHAVIOUR = 114,
+	CLASS_SPHERE_COLLIDER = 135,
+	CLASS_CAPSULE_COLLIDER = 136,
+	CLASS_SKINNED_MESH_RENDERER = 137,
+	CLASS_PREFAB_INSTANCE = 1001,
+	CLASS_SCENE_ROOTS = 1660057539,
+};
+
+const char *BUILTIN_GUID = "0000000000000000e000000000000000";
+const int MAX_PREFAB_DEPTH = 16;
+
+String class_name_for(int p_class) {
+	switch (p_class) {
+		case 95:
+			return "Animator";
+		case 111:
+			return "Animation";
+		case 198:
+			return "ParticleSystem";
+		case 199:
+			return "ParticleSystemRenderer";
+		case 212:
+			return "SpriteRenderer";
+		case 223:
+			return "Canvas";
+		case 224:
+			return "RectTransform";
+		case 222:
+			return "CanvasRenderer";
+		case 218:
+			return "Terrain";
+		case 154:
+			return "TerrainCollider";
+		case 50:
+			return "Rigidbody2D";
+		case 61:
+			return "BoxCollider2D";
+		case 120:
+			return "LineRenderer";
+		case 96:
+			return "TrailRenderer";
+		case 205:
+			return "LODGroup";
+		case 114:
+			return "MonoBehaviour";
+		case 81:
+			return "AudioListener";
+		case 25:
+			return "Renderer";
+		case 55:
+			return "PhysicsManager";
+		case 56:
+		case 57:
+			return "Joint";
+		case 134:
+			return "PhysicMaterial";
+		case 114 + 1000:
+			return String();
+		default:
+			return "class " + itos(p_class);
+	}
+}
+
+Vector3 to_godot_position(const Vector3 &p) {
+	return Vector3(p.x, p.y, -p.z);
+}
+
+Quaternion to_godot_rotation(const Quaternion &q) {
+	// Mirroring along Z: the rotation axis is a pseudo vector, so x and y flip.
+	return Quaternion(-q.x, -q.y, q.z, q.w);
+}
+
+} // namespace
+
+UnitySceneConverter::~UnitySceneConverter() {
+	for (UnitySceneConverter *c : owned_converters) {
+		memdelete(c);
+	}
+}
+
+const UnityYAML::Document *UnitySceneConverter::_doc(int64_t p_id) const {
+	const int *idx = doc_index.getptr(p_id);
+	return idx ? &docs[*idx] : nullptr;
+}
+
+int64_t UnitySceneConverter::_ref_id(const Variant &p_ref) {
+	if (p_ref.get_type() != Variant::DICTIONARY) {
+		return 0;
+	}
+	Dictionary d = p_ref;
+	return UnityYAML::to_int(d.get("fileID", 0));
+}
+
+String UnitySceneConverter::_ref_guid(const Variant &p_ref) {
+	if (p_ref.get_type() != Variant::DICTIONARY) {
+		return String();
+	}
+	Dictionary d = p_ref;
+	return String(d.get("guid", ""));
+}
+
+void UnitySceneConverter::_warn(const String &p_message) {
+	if (warnings) {
+		warnings->insert(p_message);
+	}
+}
+
+void UnitySceneConverter::_apply_trs(Node3D *p_node) {
+	const TRS &t = node_trs[p_node];
+	Basis b(to_godot_rotation(t.rotation));
+	b.scale_local(t.scale);
+	p_node->set_transform(Transform3D(b, to_godot_position(t.position)));
+}
+
+void UnitySceneConverter::_add_node(Node3D *&r_primary, Node3D *p_node, const String &p_go_name, const String &p_suffix) {
+	if (!r_primary) {
+		r_primary = p_node;
+		p_node->set_name(p_go_name);
+	} else {
+		p_node->set_name(p_suffix);
+		r_primary->add_child(p_node, true);
+	}
+}
+
+Ref<Texture2D> UnitySceneConverter::_load_texture(const Variant &p_ref) {
+	const String guid = _ref_guid(p_ref);
+	if (guid.is_empty()) {
+		return Ref<Texture2D>();
+	}
+	const String tex_path = UnityProject::get_path(guid);
+	if (tex_path.is_empty()) {
+		_warn("Texture with GUID " + guid + " was not found in the project.");
+		return Ref<Texture2D>();
+	}
+	Ref<Texture2D> tex = ResourceLoader::load(tex_path, "Texture2D");
+	if (tex.is_valid()) {
+		return tex;
+	}
+	// Not imported yet (or format unsupported by the importer): read the image directly.
+	Ref<Image> img = Image::load_from_file(tex_path);
+	if (img.is_valid() && !img->is_empty()) {
+		return ImageTexture::create_from_image(img);
+	}
+	_warn("Texture could not be loaded: " + tex_path);
+	return Ref<Texture2D>();
+}
+
+Ref<Material> UnitySceneConverter::convert_material_file(const String &p_path, HashSet<String> *r_warnings) {
+	UnitySceneConverter conv;
+	conv.warnings = r_warnings;
+	return conv._convert_material(p_path);
+}
+
+Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
+	if (material_cache.has(p_mat_path)) {
+		return material_cache[p_mat_path];
+	}
+	Vector<UnityYAML::Document> mdocs;
+	if (UnityYAML::parse_file(p_mat_path, mdocs) != OK) {
+		_warn("Material could not be read: " + p_mat_path);
+		return Ref<Material>();
+	}
+	const UnityYAML::Document *mat = nullptr;
+	for (const UnityYAML::Document &d : mdocs) {
+		if (d.class_id == CLASS_MATERIAL) {
+			mat = &d;
+			break;
+		}
+	}
+	if (!mat) {
+		_warn("No material data in " + p_mat_path);
+		return Ref<Material>();
+	}
+
+	Dictionary tex_envs;
+	Dictionary floats;
+	Dictionary colors;
+	Dictionary saved = mat->data.get("m_SavedProperties", Dictionary());
+	const char *kinds[3] = { "m_TexEnvs", "m_Floats", "m_Colors" };
+	Dictionary *targets[3] = { &tex_envs, &floats, &colors };
+	for (int k = 0; k < 3; k++) {
+		Variant list = saved.get(kinds[k], Array());
+		if (list.get_type() != Variant::ARRAY) {
+			continue;
+		}
+		Array arr = list;
+		for (const Variant &item : arr) {
+			if (item.get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary item_dict = item;
+			for (const Variant &key : item_dict.get_key_list()) {
+				(*targets[k])[key] = item_dict[key];
+			}
+		}
+	}
+
+	Ref<StandardMaterial3D> m;
+	m.instantiate();
+	m->set_name(p_mat_path.get_file().get_basename());
+
+	const String shader_path = UnityProject::get_path(_ref_guid(mat->data.get("m_Shader", Variant())));
+	if (!shader_path.is_empty()) {
+		_warn("Custom shader " + shader_path + " (used by " + p_mat_path.get_file() + ") was replaced by a StandardMaterial3D.");
+	}
+
+	Color albedo(1, 1, 1, 1);
+	if (colors.has("_Color")) {
+		albedo = UnityYAML::to_color(colors["_Color"]);
+	} else if (colors.has("_BaseColor")) {
+		albedo = UnityYAML::to_color(colors["_BaseColor"]);
+	}
+	m->set_albedo(albedo);
+
+	auto tex_for = [&](const char *p_prop, Dictionary *r_env) -> Ref<Texture2D> {
+		if (!tex_envs.has(p_prop)) {
+			return Ref<Texture2D>();
+		}
+		Dictionary env = tex_envs[p_prop];
+		if (r_env) {
+			*r_env = env;
+		}
+		return _load_texture(env.get("m_Texture", Variant()));
+	};
+
+	Dictionary main_env;
+	Ref<Texture2D> albedo_tex = tex_for("_MainTex", &main_env);
+	if (albedo_tex.is_null()) {
+		albedo_tex = tex_for("_BaseMap", &main_env);
+	}
+	if (albedo_tex.is_valid()) {
+		m->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, albedo_tex);
+		Vector2 tiling = UnityYAML::to_vector2(main_env.get("m_Scale", Variant()), Vector2(1, 1));
+		Vector2 offset = UnityYAML::to_vector2(main_env.get("m_Offset", Variant()), Vector2());
+		m->set_uv1_scale(Vector3(tiling.x, tiling.y, 1));
+		m->set_uv1_offset(Vector3(offset.x, offset.y, 0));
+	}
+
+	m->set_metallic(UnityYAML::to_float(floats.get("_Metallic", 0.0)));
+	if (floats.has("_Glossiness")) {
+		m->set_roughness(1.0 - UnityYAML::to_float(floats["_Glossiness"], 0.5));
+	} else if (floats.has("_Smoothness")) {
+		m->set_roughness(1.0 - UnityYAML::to_float(floats["_Smoothness"], 0.5));
+	}
+
+	Ref<Texture2D> metal_tex = tex_for("_MetallicGlossMap", nullptr);
+	if (metal_tex.is_valid()) {
+		m->set_texture(BaseMaterial3D::TEXTURE_METALLIC, metal_tex);
+		m->set_metallic_texture_channel(BaseMaterial3D::TEXTURE_CHANNEL_RED);
+		m->set_metallic(1.0);
+		_warn("Metallic/smoothness map of " + p_mat_path.get_file() + ": only the metallic (red) channel is used, smoothness is not converted.");
+	}
+
+	Ref<Texture2D> normal_tex = tex_for("_BumpMap", nullptr);
+	if (normal_tex.is_valid()) {
+		m->set_feature(BaseMaterial3D::FEATURE_NORMAL_MAPPING, true);
+		m->set_texture(BaseMaterial3D::TEXTURE_NORMAL, normal_tex);
+		m->set_normal_scale(UnityYAML::to_float(floats.get("_BumpScale", 1.0), 1.0));
+	}
+
+	Ref<Texture2D> ao_tex = tex_for("_OcclusionMap", nullptr);
+	if (ao_tex.is_valid()) {
+		m->set_feature(BaseMaterial3D::FEATURE_AMBIENT_OCCLUSION, true);
+		m->set_texture(BaseMaterial3D::TEXTURE_AMBIENT_OCCLUSION, ao_tex);
+	}
+
+	Variant keywords = mat->data.get("m_ShaderKeywords", "");
+	const String keyword_text = keywords.get_type() == Variant::STRING ? String(keywords) : String();
+	Color emission = colors.has("_EmissionColor") ? UnityYAML::to_color(colors["_EmissionColor"], Color(0, 0, 0, 1)) : Color(0, 0, 0, 1);
+	Ref<Texture2D> emission_tex = tex_for("_EmissionMap", nullptr);
+	if (keyword_text.contains("_EMISSION") || emission_tex.is_valid()) {
+		if (emission.r > 0 || emission.g > 0 || emission.b > 0 || emission_tex.is_valid()) {
+			m->set_feature(BaseMaterial3D::FEATURE_EMISSION, true);
+			m->set_emission(Color(emission.r, emission.g, emission.b));
+			if (emission_tex.is_valid()) {
+				m->set_texture(BaseMaterial3D::TEXTURE_EMISSION, emission_tex);
+			}
+		}
+	}
+
+	const int mode = (int)UnityYAML::to_float(floats.get("_Mode", 0));
+	const bool urp_transparent = UnityYAML::to_float(floats.get("_Surface", 0)) > 0.5;
+	if (mode == 1 || UnityYAML::to_float(floats.get("_AlphaClip", 0)) > 0.5 || keyword_text.contains("_ALPHATEST_ON")) {
+		m->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA_SCISSOR);
+		m->set_alpha_scissor_threshold(UnityYAML::to_float(floats.get("_Cutoff", 0.5), 0.5));
+	} else if (mode >= 2 || urp_transparent || keyword_text.contains("_ALPHABLEND_ON") || keyword_text.contains("_ALPHAPREMULTIPLY_ON")) {
+		m->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA);
+	}
+
+	if (floats.has("_Cull") && UnityYAML::to_int(floats["_Cull"], 2) == 0) {
+		m->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
+	}
+
+	material_cache[p_mat_path] = m;
+	return m;
+}
+
+Ref<Material> UnitySceneConverter::_load_material(const Variant &p_ref) {
+	const String guid = _ref_guid(p_ref);
+	if (guid.is_empty() || guid == BUILTIN_GUID || guid == UnityProject::BUILTIN_EXTRA_GUID) {
+		return Ref<Material>();
+	}
+	const String mat_path = UnityProject::get_path(guid);
+	if (mat_path.is_empty()) {
+		_warn("Material with GUID " + guid + " was not found in the project.");
+		return Ref<Material>();
+	}
+	if (mat_path.get_extension().to_lower() == "mat") {
+		return _convert_material(mat_path);
+	}
+	// A material embedded in a model: let Godot's own import handle it.
+	return Ref<Material>();
+}
+
+Ref<Mesh> UnitySceneConverter::_load_mesh(const Variant &p_ref) {
+	const String guid = _ref_guid(p_ref);
+	const int64_t file_id = _ref_id(p_ref);
+	if (guid == BUILTIN_GUID) {
+		switch (file_id) {
+			case 10202: {
+				Ref<BoxMesh> m;
+				m.instantiate();
+				return m;
+			}
+			case 10206: {
+				Ref<CylinderMesh> m;
+				m.instantiate();
+				m->set_height(2.0);
+				m->set_top_radius(0.5);
+				m->set_bottom_radius(0.5);
+				return m;
+			}
+			case 10207: {
+				Ref<SphereMesh> m;
+				m.instantiate();
+				m->set_radius(0.5);
+				m->set_height(1.0);
+				return m;
+			}
+			case 10208: {
+				Ref<CapsuleMesh> m;
+				m.instantiate();
+				m->set_radius(0.5);
+				m->set_height(2.0);
+				return m;
+			}
+			case 10209: {
+				Ref<PlaneMesh> m;
+				m.instantiate();
+				m->set_size(Size2(10, 10));
+				return m;
+			}
+			case 10210: {
+				Ref<QuadMesh> m;
+				m.instantiate();
+				m->set_size(Size2(1, 1));
+				return m;
+			}
+			default:
+				_warn("Unknown built-in Unity mesh " + itos(file_id));
+				return Ref<Mesh>();
+		}
+	}
+	if (guid.is_empty()) {
+		return Ref<Mesh>();
+	}
+	const String mesh_path = UnityProject::get_path(guid);
+	if (mesh_path.is_empty()) {
+		_warn("Mesh with GUID " + guid + " was not found in the project.");
+		return Ref<Mesh>();
+	}
+	Ref<PackedScene> model = ResourceLoader::load(mesh_path, "PackedScene");
+	Ref<Mesh> direct = ResourceLoader::load(mesh_path, "Mesh");
+	if (direct.is_valid()) {
+		return direct;
+	}
+	if (model.is_null()) {
+		_warn("Model could not be loaded (not imported yet or unsupported format): " + mesh_path);
+		return Ref<Mesh>();
+	}
+	Node *inst = model->instantiate();
+	Vector<MeshInstance3D *> meshes;
+	LocalVector<Node *> stack;
+	stack.push_back(inst);
+	while (!stack.is_empty()) {
+		Node *n = stack[stack.size() - 1];
+		stack.resize(stack.size() - 1);
+		MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(n);
+		if (mi && mi->get_mesh().is_valid()) {
+			meshes.push_back(mi);
+		}
+		for (int i = n->get_child_count() - 1; i >= 0; i--) {
+			stack.push_back(n->get_child(i));
+		}
+	}
+	Ref<Mesh> result;
+	const String wanted = UnityProject::get_sub_asset_name(mesh_path, file_id);
+	for (MeshInstance3D *mi : meshes) {
+		if (!wanted.is_empty() && (String(mi->get_name()) == wanted || mi->get_mesh()->get_name() == wanted)) {
+			result = mi->get_mesh();
+			break;
+		}
+	}
+	if (result.is_null() && !meshes.is_empty()) {
+		// Fall back to the mesh index encoded in the file id (4300000 + 2 * index).
+		int64_t index = (file_id - 4300000) / 2;
+		if (index < 0 || index >= meshes.size()) {
+			index = 0;
+		}
+		result = meshes[index]->get_mesh();
+		if (!wanted.is_empty() || meshes.size() > 1) {
+			_warn("Mesh '" + wanted + "' was not found by name in " + mesh_path + "; used mesh #" + itos(index) + " instead.");
+		}
+	}
+	if (result.is_valid()) {
+		result = result->duplicate(true);
+	} else {
+		_warn("No mesh found in " + mesh_path);
+	}
+	memdelete(inst);
+	return result;
+}
+
+void UnitySceneConverter::_set_owner(Node *p_node, Node *p_owner) {
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Node *c = p_node->get_child(i);
+		c->set_owner(p_owner);
+		_set_owner(c, p_owner);
+	}
+}
+
+Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go) {
+	const String go_name = String(p_go.data.get("m_Name", "GameObject"));
+
+	Vector<const UnityYAML::Document *> comps;
+	Variant list = p_go.data.get("m_Component", Array());
+	if (list.get_type() == Variant::ARRAY) {
+		Array arr = list;
+		for (const Variant &entry : arr) {
+			if (entry.get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary e = entry;
+			const UnityYAML::Document *c = _doc(_ref_id(e.get("component", Variant())));
+			if (c) {
+				comps.push_back(c);
+			}
+		}
+	}
+
+	Node3D *primary = nullptr;
+	_add_components(p_go, go_name, primary, comps);
+	if (!primary) {
+		primary = memnew(Node3D);
+		primary->set_name(go_name);
+	}
+	if (UnityYAML::to_int(p_go.data.get("m_IsActive", 1), 1) == 0) {
+		primary->set_visible(false);
+	}
+	if (p_go.data.has("m_TagString")) {
+		const String tag = p_go.data["m_TagString"];
+		if (tag != "Untagged") {
+			primary->set_meta("unity_tag", tag);
+		}
+	}
+	if (p_go.data.has("m_Layer")) {
+		primary->set_meta("unity_layer", UnityYAML::to_int(p_go.data["m_Layer"]));
+	}
+
+	TRS trs;
+	for (const UnityYAML::Document *c : comps) {
+		if (c->class_id == CLASS_TRANSFORM) {
+			trs.position = UnityYAML::to_vector3(c->data.get("m_LocalPosition", Variant()));
+			trs.rotation = UnityYAML::to_quaternion(c->data.get("m_LocalRotation", Variant()));
+			trs.scale = UnityYAML::to_vector3(c->data.get("m_LocalScale", Variant()), Vector3(1, 1, 1));
+			transform_nodes[c->file_id] = primary;
+		}
+	}
+	node_trs[primary] = trs;
+	_apply_trs(primary);
+	go_nodes[p_go.file_id] = primary;
+	return primary;
+}
+
+void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const String &p_name, Node3D *&r_primary, const Vector<const UnityYAML::Document *> &p_components) {
+	const UnityYAML::Document *rigidbody = nullptr;
+	Vector<const UnityYAML::Document *> colliders;
+	for (const UnityYAML::Document *c : p_components) {
+		if (c->class_id == CLASS_RIGIDBODY) {
+			rigidbody = c;
+		} else if (c->class_id == CLASS_BOX_COLLIDER || c->class_id == CLASS_SPHERE_COLLIDER || c->class_id == CLASS_CAPSULE_COLLIDER || c->class_id == CLASS_MESH_COLLIDER) {
+			colliders.push_back(c);
+		}
+	}
+
+	// Physics body first, so that it becomes the primary node.
+	if (rigidbody) {
+		RigidBody3D *rb = memnew(RigidBody3D);
+		rb->set_mass(UnityYAML::to_float(rigidbody->data.get("m_Mass", 1.0), 1.0));
+		rb->set_linear_damp(UnityYAML::to_float(rigidbody->data.get("m_Drag", 0.0)));
+		rb->set_angular_damp(UnityYAML::to_float(rigidbody->data.get("m_AngularDrag", 0.05)));
+		if (UnityYAML::to_int(rigidbody->data.get("m_UseGravity", 1), 1) == 0) {
+			rb->set_gravity_scale(0.0);
+		}
+		if (UnityYAML::to_int(rigidbody->data.get("m_IsKinematic", 0)) != 0) {
+			rb->set_freeze_mode(RigidBody3D::FREEZE_MODE_KINEMATIC);
+			rb->set_freeze_enabled(true);
+		}
+		_add_node(r_primary, rb, p_name, "Body");
+	} else if (!colliders.is_empty()) {
+		bool all_triggers = true;
+		for (const UnityYAML::Document *c : colliders) {
+			if (UnityYAML::to_int(c->data.get("m_IsTrigger", 0)) == 0) {
+				all_triggers = false;
+			}
+		}
+		if (all_triggers) {
+			_add_node(r_primary, memnew(Area3D), p_name, "Trigger");
+		} else {
+			_add_node(r_primary, memnew(StaticBody3D), p_name, "Body");
+		}
+	}
+
+	Node3D *body = r_primary;
+	for (const UnityYAML::Document *c : colliders) {
+		Ref<Shape3D> shape;
+		Vector3 center = UnityYAML::to_vector3(c->data.get("m_Center", Variant()));
+		Basis shape_basis;
+		if (c->class_id == CLASS_BOX_COLLIDER) {
+			Ref<BoxShape3D> s;
+			s.instantiate();
+			s->set_size(UnityYAML::to_vector3(c->data.get("m_Size", Variant()), Vector3(1, 1, 1)));
+			shape = s;
+		} else if (c->class_id == CLASS_SPHERE_COLLIDER) {
+			Ref<SphereShape3D> s;
+			s.instantiate();
+			s->set_radius(UnityYAML::to_float(c->data.get("m_Radius", 0.5), 0.5));
+			shape = s;
+		} else if (c->class_id == CLASS_CAPSULE_COLLIDER) {
+			Ref<CapsuleShape3D> s;
+			s.instantiate();
+			s->set_radius(UnityYAML::to_float(c->data.get("m_Radius", 0.5), 0.5));
+			s->set_height(UnityYAML::to_float(c->data.get("m_Height", 2.0), 2.0));
+			const int dir = (int)UnityYAML::to_int(c->data.get("m_Direction", 1), 1);
+			if (dir == 0) {
+				shape_basis = Basis(Vector3(0, 0, 1), Math::PI / 2);
+			} else if (dir == 2) {
+				shape_basis = Basis(Vector3(1, 0, 0), Math::PI / 2);
+			}
+			shape = s;
+		} else {
+			Ref<Mesh> mesh = _load_mesh(c->data.get("m_Mesh", Variant()));
+			if (mesh.is_valid()) {
+				if (UnityYAML::to_int(c->data.get("m_Convex", 0)) != 0) {
+					shape = mesh->create_convex_shape(true, false);
+				} else {
+					shape = mesh->create_trimesh_shape();
+				}
+			}
+		}
+		if (shape.is_null()) {
+			continue;
+		}
+		CollisionShape3D *cs = memnew(CollisionShape3D);
+		cs->set_shape(shape);
+		cs->set_name("CollisionShape3D");
+		cs->set_transform(Transform3D(shape_basis, to_godot_position(center)));
+		body->add_child(cs, true);
+	}
+
+	// Rendering, lights, cameras, audio.
+	for (const UnityYAML::Document *c : p_components) {
+		switch (c->class_id) {
+			case CLASS_MESH_FILTER: {
+				// Handled together with the renderer below.
+			} break;
+			case CLASS_MESH_RENDERER:
+			case CLASS_SKINNED_MESH_RENDERER: {
+				Ref<Mesh> mesh;
+				if (c->class_id == CLASS_SKINNED_MESH_RENDERER) {
+					mesh = _load_mesh(c->data.get("m_Mesh", Variant()));
+					_warn("SkinnedMeshRenderer on '" + p_name + "': imported as a static mesh (skeleton and animation are not converted).");
+				} else {
+					for (const UnityYAML::Document *f : p_components) {
+						if (f->class_id == CLASS_MESH_FILTER) {
+							mesh = _load_mesh(f->data.get("m_Mesh", Variant()));
+						}
+					}
+				}
+				MeshInstance3D *mi = memnew(MeshInstance3D);
+				if (mesh.is_valid()) {
+					mi->set_mesh(mesh);
+				}
+				Variant mats = c->data.get("m_Materials", Array());
+				if (mats.get_type() == Variant::ARRAY) {
+					Array arr = mats;
+					for (int i = 0; i < arr.size(); i++) {
+						Ref<Material> mat = _load_material(arr[i]);
+						if (mat.is_valid() && (mesh.is_null() || i < mesh->get_surface_count())) {
+							mi->set_surface_override_material(i, mat);
+						}
+					}
+				}
+				if (UnityYAML::to_int(c->data.get("m_CastShadows", 1), 1) == 0) {
+					mi->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+				}
+				if (UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) == 0) {
+					mi->set_visible(false);
+				}
+				_add_node(r_primary, mi, p_name, "Mesh");
+			} break;
+			case CLASS_LIGHT: {
+				const int type = (int)UnityYAML::to_int(c->data.get("m_Type", 2), 2);
+				Light3D *light = nullptr;
+				if (type == 1) {
+					light = memnew(DirectionalLight3D);
+				} else if (type == 0) {
+					SpotLight3D *s = memnew(SpotLight3D);
+					s->set_param(Light3D::PARAM_SPOT_ANGLE, UnityYAML::to_float(c->data.get("m_SpotAngle", 30.0), 30.0) * 0.5);
+					s->set_param(Light3D::PARAM_RANGE, UnityYAML::to_float(c->data.get("m_Range", 10.0), 10.0));
+					light = s;
+				} else {
+					OmniLight3D *o = memnew(OmniLight3D);
+					o->set_param(Light3D::PARAM_RANGE, UnityYAML::to_float(c->data.get("m_Range", 10.0), 10.0));
+					light = o;
+					if (type == 3 || type == 4) {
+						_warn("Area light on '" + p_name + "' was converted to an omni light.");
+					}
+				}
+				light->set_color(UnityYAML::to_color(c->data.get("m_Color", Variant())));
+				light->set_param(Light3D::PARAM_ENERGY, UnityYAML::to_float(c->data.get("m_Intensity", 1.0), 1.0));
+				Dictionary shadows = c->data.get("m_Shadows", Dictionary());
+				light->set_shadow(UnityYAML::to_int(shadows.get("m_Type", 0)) != 0);
+				_add_node(r_primary, light, p_name, "Light");
+			} break;
+			case CLASS_CAMERA: {
+				Camera3D *cam = memnew(Camera3D);
+				cam->set_near(UnityYAML::to_float(c->data.get("near clip plane", 0.3), 0.3));
+				cam->set_far(UnityYAML::to_float(c->data.get("far clip plane", 1000.0), 1000.0));
+				if (UnityYAML::to_int(c->data.get("orthographic", 0)) != 0) {
+					cam->set_projection(Camera3D::PROJECTION_ORTHOGONAL);
+					cam->set_size(UnityYAML::to_float(c->data.get("orthographic size", 5.0), 5.0) * 2.0);
+				} else {
+					cam->set_fov(UnityYAML::to_float(c->data.get("field of view", 60.0), 60.0));
+				}
+				if (!camera_made_current && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0) {
+					cam->set_current(true);
+					camera_made_current = true;
+				}
+				_add_node(r_primary, cam, p_name, "Camera");
+			} break;
+			case CLASS_NAV_MESH_AGENT:
+			case CLASS_NAV_MESH_OBSTACLE:
+			case CLASS_OFF_MESH_LINK: {
+				_add_navigation(*c, r_primary, p_name);
+			} break;
+			case CLASS_AUDIO_SOURCE: {
+				AudioStreamPlayer3D *a = memnew(AudioStreamPlayer3D);
+				const String clip_guid = _ref_guid(c->data.get("m_audioClip", Variant()));
+				const String clip_path = UnityProject::get_path(clip_guid);
+				if (!clip_path.is_empty()) {
+					Ref<AudioStream> stream = ResourceLoader::load(clip_path, "AudioStream");
+					if (stream.is_valid()) {
+						a->set_stream(stream);
+					} else {
+						_warn("Audio clip could not be loaded: " + clip_path);
+					}
+				}
+				a->set_autoplay(UnityYAML::to_int(c->data.get("m_PlayOnAwake", 1), 1) != 0);
+				a->set_volume_db(Math::linear_to_db(UnityYAML::to_float(c->data.get("m_Volume", 1.0), 1.0)));
+				_add_node(r_primary, a, p_name, "Audio");
+			} break;
+			case CLASS_TRAIL_RENDERER:
+			case CLASS_LINE_RENDERER: {
+				UnityLineConverter::Inputs inputs;
+				inputs.component = c;
+				inputs.name = p_name;
+				Variant mats = c->data.get("m_Materials", Array());
+				if (mats.get_type() == Variant::ARRAY && Array(mats).size() > 0) {
+					Array arr = mats;
+					inputs.material = _load_material(arr[0]);
+				}
+				Node3D *line = c->class_id == CLASS_TRAIL_RENDERER ? UnityLineConverter::convert_trail(inputs, warnings) : UnityLineConverter::convert_line(inputs, warnings);
+				if (line) {
+					_add_node(r_primary, line, p_name, c->class_id == CLASS_TRAIL_RENDERER ? "Trail" : "Line");
+				}
+			} break;
+			case CLASS_MONO_BEHAVIOUR: {
+				if (UnityLineConverter::is_spline_container(c->data)) {
+					UnityLineConverter::Inputs inputs;
+					inputs.component = c;
+					inputs.name = p_name;
+					Node3D *spline = UnityLineConverter::convert_spline_container(inputs, warnings);
+					if (spline) {
+						_add_node(r_primary, spline, p_name, "Spline");
+					}
+				}
+			} break;
+			case CLASS_PARTICLE_SYSTEM: {
+				const UnityYAML::Document *renderer = nullptr;
+				for (const UnityYAML::Document *r : p_components) {
+					if (r->class_id == CLASS_PARTICLE_RENDERER) {
+						renderer = r;
+					}
+				}
+				UnityParticleConverter::Inputs inputs;
+				inputs.system = c;
+				inputs.renderer = renderer;
+				inputs.name = p_name;
+				if (renderer) {
+					Variant mats = renderer->data.get("m_Materials", Array());
+					if (mats.get_type() == Variant::ARRAY && Array(mats).size() > 0) {
+						Array arr = mats;
+						inputs.material = _load_material(arr[0]);
+						inputs.material_path = UnityProject::get_path(_ref_guid(arr[0]));
+						if (Array(mats).size() > 1) {
+							_warn("ParticleSystem on '" + p_name + "': only the first material of the renderer is used (trail material and extra materials are not converted).");
+						}
+					}
+					if (UnityYAML::to_int(renderer->data.get("m_RenderMode", 0)) == 4) {
+						inputs.mesh = _load_mesh(renderer->data.get("m_Mesh", Variant()));
+					}
+				}
+				Node3D *particles = UnityParticleConverter::convert(inputs, warnings);
+				if (particles) {
+					_add_node(r_primary, particles, p_name, "Particles");
+				}
+			} break;
+			case CLASS_PARTICLE_RENDERER: {
+				// Handled together with the particle system.
+			} break;
+			default:
+				break;
+		}
+	}
+
+	// Scripts and unsupported components are recorded on the primary node.
+	Array script_info;
+	for (const UnityYAML::Document *c : p_components) {
+		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityLineConverter::is_spline_container(c->data)) {
+			continue; // Converted to a Path3D above.
+		}
+		if (c->class_id == CLASS_MONO_BEHAVIOUR) {
+			Dictionary info;
+			const String script_guid = _ref_guid(c->data.get("m_Script", Variant()));
+			const String script_path = UnityProject::get_path(script_guid);
+			info["script"] = script_path.is_empty() ? "guid:" + script_guid : script_path;
+			Dictionary fields;
+			for (const Variant &k : c->data.get_key_list()) {
+				const String key = k;
+				if (!key.begins_with("m_")) {
+					fields[key] = c->data[k];
+				}
+			}
+			info["fields"] = fields;
+			script_info.push_back(info);
+			_warn("Script " + (script_path.is_empty() ? String("guid:") + script_guid : script_path) + " was not converted (C# is not translated). Its serialized fields are kept in the node metadata \"unity_components\".");
+		} else {
+			switch (c->class_id) {
+				case CLASS_TRANSFORM:
+				case CLASS_MESH_FILTER:
+				case CLASS_MESH_RENDERER:
+				case CLASS_SKINNED_MESH_RENDERER:
+				case CLASS_RIGIDBODY:
+				case CLASS_BOX_COLLIDER:
+				case CLASS_SPHERE_COLLIDER:
+				case CLASS_CAPSULE_COLLIDER:
+				case CLASS_MESH_COLLIDER:
+				case CLASS_LIGHT:
+				case CLASS_CAMERA:
+				case CLASS_AUDIO_SOURCE:
+				case CLASS_NAV_MESH_AGENT:
+				case CLASS_NAV_MESH_OBSTACLE:
+				case CLASS_OFF_MESH_LINK:
+				case CLASS_TRAIL_RENDERER:
+				case CLASS_LINE_RENDERER:
+				case CLASS_PARTICLE_SYSTEM:
+				case CLASS_PARTICLE_RENDERER:
+				case 81: // AudioListener is implicit in Godot.
+					break;
+				default:
+					_warn("Component " + class_name_for(c->class_id) + " on '" + p_name + "' is not supported and was skipped.");
+					break;
+			}
+		}
+	}
+	if (!script_info.is_empty() && r_primary) {
+		r_primary->set_meta("unity_components", script_info);
+	}
+}
+
+// Mapping table: docs/godot-noa/NAVIGATION.md. The Godot nodes are created by class name, so the importer also
+// builds when the navigation modules are not part of the build (the component is then reported and skipped).
+void UnitySceneConverter::_add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name) {
+	const char *class_name = p_component.class_id == CLASS_NAV_MESH_AGENT ? "NavigationMover3D" : (p_component.class_id == CLASS_NAV_MESH_OBSTACLE ? "NavigationObstacle3D" : "NavigationLink3D");
+	if (!ClassDB::can_instantiate(class_name)) {
+		_warn(vformat("%s on '%s' needs the class %s, which is not in this build; skipped.", class_name_for(p_component.class_id), p_name, class_name));
+		return;
+	}
+	Node *created = Object::cast_to<Node>(ClassDB::instantiate(class_name));
+	if (!created) {
+		return;
+	}
+	const Dictionary &d = p_component.data;
+	if (p_component.class_id == CLASS_NAV_MESH_AGENT) {
+		created->set("speed", UnityYAML::to_float(d.get("m_Speed", 3.5), 3.5));
+		created->set("angular_speed", UnityYAML::to_float(d.get("m_AngularSpeed", 120.0), 120.0));
+		created->set("acceleration", UnityYAML::to_float(d.get("m_Acceleration", 8.0), 8.0));
+		created->set("stopping_distance", UnityYAML::to_float(d.get("m_StoppingDistance", 0.0)));
+		created->set("auto_braking", UnityYAML::to_int(d.get("m_AutoBraking", 1), 1) != 0);
+		created->set("radius", UnityYAML::to_float(d.get("m_Radius", 0.5), 0.5));
+		created->set("height", UnityYAML::to_float(d.get("m_Height", 2.0), 2.0));
+		// Unity: 0 is the most important priority (default 50); Godot: higher is more important.
+		const double priority = UnityYAML::to_float(d.get("m_AvoidancePriority", 50.0), 50.0);
+		created->set("avoidance_priority", CLAMP(1.0 - priority / 99.0, 0.0, 1.0));
+		created->set("avoidance_enabled", UnityYAML::to_int(d.get("m_ObstacleAvoidanceType", 4), 4) != 0);
+		const int64_t mask = UnityYAML::to_int(d.get("m_WalkableMask", -1), -1);
+		created->set("navigation_layers", (int64_t)(uint32_t)mask);
+		if (UnityYAML::to_int(d.get("m_AgentTypeID", 0)) != 0) {
+			_warn("NavMeshAgent on '" + p_name + "' uses a non-default agent type; its name lives in Unity's NavMesh settings and was not imported (agent_type stays default).");
+		}
+		const double offset = UnityYAML::to_float(d.get("m_BaseOffset", 0.0));
+		if (offset != 0.0) {
+			created->set("path_height_offset", offset);
+			_warn("NavMeshAgent base offset on '" + p_name + "' was copied to path_height_offset; the sign has not been verified against a real project.");
+		}
+	} else if (p_component.class_id == CLASS_NAV_MESH_OBSTACLE) {
+		const bool box = UnityYAML::to_int(d.get("m_Shape", 0)) == 1;
+		if (box) {
+			// Current Unity files store half sizes in m_Extents; older ones the full size in m_Size.
+			Vector3 extents;
+			if (d.has("m_Extents")) {
+				extents = UnityYAML::to_vector3(d["m_Extents"], Vector3(0.5, 0.5, 0.5));
+			} else {
+				extents = UnityYAML::to_vector3(d.get("m_Size", Variant()), Vector3(1, 1, 1)) * 0.5;
+			}
+			created->set("radius", MAX(extents.x, extents.z));
+			created->set("height", extents.y * 2.0);
+			_warn("Box-shaped NavMeshObstacle on '" + p_name + "' became a round obstacle (radius from the larger horizontal half size).");
+		} else {
+			created->set("radius", UnityYAML::to_float(d.get("m_Radius", 0.5), 0.5));
+			created->set("height", UnityYAML::to_float(d.get("m_Height", 2.0), 2.0));
+		}
+		// The obstacle node itself carries the shape's center.
+		if (Node3D *obstacle_3d = Object::cast_to<Node3D>(created)) {
+			obstacle_3d->set_position(to_godot_position(UnityYAML::to_vector3(d.get("m_Center", Variant()))));
+		}
+		created->set("affect_navigation_mesh", UnityYAML::to_int(d.get("m_Carve", 0)) != 0);
+	} else {
+		created->set("bidirectional", UnityYAML::to_int(d.get("m_BiDirectional", 1), 1) != 0);
+		created->set("enabled", UnityYAML::to_int(d.get("m_Activated", 1), 1) != 0);
+		// Unity's cost override replaces the area cost for this link (-1 = use the area); travel_cost is the closest match.
+		const double cost = UnityYAML::to_float(d.get("m_CostOverride", -1.0), -1.0);
+		if (cost >= 0.0) {
+			created->set("travel_cost", cost);
+			_warn("OffMeshLink cost override on '" + p_name + "' was mapped to travel_cost (a multiplier on the link length in Godot, an absolute cost override in Unity; check the value).");
+		}
+	}
+
+	Node3D *node3d = Object::cast_to<Node3D>(created);
+	if (p_component.class_id == CLASS_OFF_MESH_LINK) {
+		if (!node3d) {
+			memdelete(created);
+			return;
+		}
+		PendingLink link;
+		link.link = node3d;
+		link.start_transform = _ref_id(d.get("m_Start", Variant()));
+		link.end_transform = _ref_id(d.get("m_End", Variant()));
+		pending_links.push_back(link);
+		_add_node(r_primary, node3d, p_name, "NavigationLink");
+		return;
+	}
+	// Agent and obstacle are plain children (the mover drives its parent node).
+	if (!r_primary) {
+		r_primary = memnew(Node3D);
+		r_primary->set_name(p_name);
+	}
+	created->set_name(p_component.class_id == CLASS_NAV_MESH_AGENT ? "NavigationMover3D" : "NavigationObstacle3D");
+	r_primary->add_child(created, true);
+}
+
+Transform3D UnitySceneConverter::_global_transform(const Node3D *p_node) {
+	Transform3D t = p_node->get_transform();
+	for (const Node3D *p = Object::cast_to<Node3D>(p_node->get_parent()); p; p = Object::cast_to<Node3D>(p->get_parent())) {
+		t = p->get_transform() * t;
+	}
+	return t;
+}
+
+void UnitySceneConverter::_resolve_pending_links() {
+	for (const PendingLink &l : pending_links) {
+		Node3D *start = _resolve_transform(l.start_transform);
+		Node3D *end = _resolve_transform(l.end_transform);
+		if (!start || !end) {
+			_warn("OffMeshLink '" + String(l.link->get_name()) + "': start or end transform was not found.");
+			continue;
+		}
+		const Transform3D inverse = _global_transform(l.link).affine_inverse();
+		l.link->set("start_position", inverse.xform(_global_transform(start).origin));
+		l.link->set("end_position", inverse.xform(_global_transform(end).origin));
+	}
+	pending_links.clear();
+}
+
+Node3D *UnitySceneConverter::_resolve_transform(int64_t p_transform_id) {
+	if (p_transform_id == 0) {
+		return nullptr;
+	}
+	if (Node3D **n = transform_nodes.getptr(p_transform_id)) {
+		return *n;
+	}
+	const UnityYAML::Document *t = _doc(p_transform_id);
+	if (!t || !t->stripped) {
+		return nullptr;
+	}
+	// A stripped transform stands for an object inside a nested prefab instance.
+	const int64_t instance_id = _ref_id(t->data.get("m_PrefabInstance", Variant()));
+	const int64_t source_id = _ref_id(t->data.get("m_CorrespondingSourceObject", Variant()));
+	_create_instance(instance_id);
+	UnitySceneConverter **inst = instances.getptr(instance_id);
+	if (inst && *inst) {
+		if (Node3D **n = (*inst)->transform_nodes.getptr(source_id)) {
+			return *n;
+		}
+	}
+	return nullptr;
+}
+
+Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
+	if (Node3D **existing = instance_roots.getptr(p_instance_id)) {
+		return *existing;
+	}
+	if (instances_in_progress.has(p_instance_id)) {
+		return nullptr;
+	}
+	const UnityYAML::Document *inst = _doc(p_instance_id);
+	if (!inst || inst->class_id != CLASS_PREFAB_INSTANCE) {
+		return nullptr;
+	}
+	instances_in_progress.insert(p_instance_id);
+
+	Dictionary mod = inst->data.get("m_Modification", Dictionary());
+	const Variant source_ref = inst->data.get("m_SourcePrefab", Variant());
+	if (source_ref.get_type() == Variant::NIL) {
+		instances_in_progress.erase(p_instance_id);
+		return nullptr;
+	}
+	const String source_path = UnityProject::get_path(_ref_guid(source_ref));
+	if (source_path.is_empty()) {
+		_warn("Prefab with GUID " + _ref_guid(source_ref) + " was not found in the project.");
+		instances_in_progress.erase(p_instance_id);
+		return nullptr;
+	}
+
+	UnitySceneConverter *conv = memnew(UnitySceneConverter);
+	owned_converters.push_back(conv);
+	Node *converted = conv->convert(source_path, warnings, depth + 1);
+	instances[p_instance_id] = conv;
+	Node3D *root3d = Object::cast_to<Node3D>(converted);
+	if (!root3d) {
+		if (converted) {
+			memdelete(converted);
+		}
+		instances_in_progress.erase(p_instance_id);
+		return nullptr;
+	}
+	instance_roots[p_instance_id] = root3d;
+	_apply_modifications(*inst, conv);
+
+	Node3D *parent = _resolve_transform(_ref_id(mod.get("m_TransformParent", Variant())));
+	if (parent) {
+		parent->add_child(root3d, true);
+	}
+	instances_in_progress.erase(p_instance_id);
+	return root3d;
+}
+
+void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source) {
+	Dictionary mod = p_instance.data.get("m_Modification", Dictionary());
+	Variant list = mod.get("m_Modifications", Array());
+	if (list.get_type() != Variant::ARRAY) {
+		return;
+	}
+	HashSet<Node3D *> dirty;
+	Array arr = list;
+	int unsupported = 0;
+	for (const Variant &entry : arr) {
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary e = entry;
+		const int64_t target = _ref_id(e.get("target", Variant()));
+		const String prop = e.get("propertyPath", "");
+		const Variant value = e.get("value", Variant());
+
+		Node3D *node = nullptr;
+		if (Node3D **n = p_source->transform_nodes.getptr(target)) {
+			node = *n;
+		} else if (Node3D **g = p_source->go_nodes.getptr(target)) {
+			node = *g;
+		}
+		if (!node) {
+			unsupported++;
+			continue;
+		}
+		if (prop == "m_Name") {
+			node->set_name(String(value));
+		} else if (prop == "m_IsActive") {
+			node->set_visible(UnityYAML::to_int(value, 1) != 0);
+		} else if (prop.begins_with("m_LocalPosition.") || prop.begins_with("m_LocalRotation.") || prop.begins_with("m_LocalScale.")) {
+			TRS &t = p_source->node_trs[node];
+			const String axis = prop.get_extension();
+			const double v = UnityYAML::to_float(value);
+			Vector3 *vec = nullptr;
+			if (prop.begins_with("m_LocalPosition.")) {
+				vec = &t.position;
+			} else if (prop.begins_with("m_LocalScale.")) {
+				vec = &t.scale;
+			}
+			if (vec) {
+				if (axis == "x") {
+					vec->x = v;
+				} else if (axis == "y") {
+					vec->y = v;
+				} else if (axis == "z") {
+					vec->z = v;
+				}
+			} else {
+				Quaternion q = t.rotation;
+				if (axis == "x") {
+					q.x = v;
+				} else if (axis == "y") {
+					q.y = v;
+				} else if (axis == "z") {
+					q.z = v;
+				} else if (axis == "w") {
+					q.w = v;
+				}
+				t.rotation = q;
+			}
+			dirty.insert(node);
+		} else if (prop.begins_with("m_LocalEulerAnglesHint") || prop == "m_RootOrder" || prop.begins_with("m_ConstrainProportionsScale")) {
+			// Editor-only hints.
+		} else {
+			unsupported++;
+		}
+	}
+	for (Node3D *n : dirty) {
+		TRS &t = p_source->node_trs[n];
+		if (t.rotation.length_squared() > CMP_EPSILON) {
+			t.rotation = t.rotation.normalized();
+		}
+		p_source->_apply_trs(n);
+	}
+	if (unsupported > 0) {
+		_warn(itos(unsupported) + " property override(s) of prefab instances (components, materials, added objects) were not applied.");
+	}
+}
+
+Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warnings, int p_depth) {
+	path = p_path;
+	warnings = p_warnings;
+	depth = p_depth;
+	is_scene = p_path.get_extension().to_lower() == "unity";
+
+	if (depth > MAX_PREFAB_DEPTH) {
+		_warn("Prefab nesting is too deep (possible cycle) at " + p_path);
+		return nullptr;
+	}
+
+	if (UnityYAML::parse_file(p_path, docs) != OK) {
+		_warn("Could not read " + p_path);
+		return nullptr;
+	}
+	for (int i = 0; i < docs.size(); i++) {
+		doc_index[docs[i].file_id] = i;
+	}
+	if (docs.is_empty() || (docs[0].type_name.is_empty() && docs.size() == 1)) {
+		_warn(p_path + " is not a Unity text-serialized file (binary serialization is not supported; set Asset Serialization to Force Text in Unity).");
+		return nullptr;
+	}
+
+	// 1. All GameObjects.
+	for (const UnityYAML::Document &d : docs) {
+		if (d.class_id == CLASS_GAMEOBJECT && !d.stripped) {
+			_build_game_object(d);
+		}
+	}
+
+	// 2. Nested prefab instances.
+	Vector<int64_t> instance_ids;
+	for (const UnityYAML::Document &d : docs) {
+		if (d.class_id == CLASS_PREFAB_INSTANCE) {
+			instance_ids.push_back(d.file_id);
+		}
+	}
+	for (int64_t id : instance_ids) {
+		_create_instance(id);
+	}
+
+	// 3. Hierarchy. Siblings follow the order of the parent's m_Children list.
+	Vector<Node3D *> roots;
+	HashMap<int64_t, int> child_order;
+	for (const UnityYAML::Document &d : docs) {
+		if (d.class_id == CLASS_TRANSFORM && !d.stripped && d.data.has("m_Children") && d.data["m_Children"].get_type() == Variant::ARRAY) {
+			Array kids = d.data["m_Children"];
+			for (int i = 0; i < kids.size(); i++) {
+				child_order[_ref_id(kids[i])] = i;
+			}
+		}
+	}
+	Vector<const UnityYAML::Document *> transforms;
+	for (const UnityYAML::Document &d : docs) {
+		if (d.class_id == CLASS_TRANSFORM && !d.stripped) {
+			transforms.push_back(&d);
+		}
+	}
+	// Stable insertion sort by the position in the parent's m_Children list.
+	{
+		Vector<const UnityYAML::Document *> sorted = transforms;
+		for (int i = 1; i < sorted.size(); i++) {
+			const UnityYAML::Document *key = sorted[i];
+			const int *ok = child_order.getptr(key->file_id);
+			int kv = ok ? *ok : 1 << 20;
+			int j = i - 1;
+			while (j >= 0) {
+				const int *oj = child_order.getptr(sorted[j]->file_id);
+				int jv = oj ? *oj : 1 << 20;
+				if (jv <= kv) {
+					break;
+				}
+				sorted.write[j + 1] = sorted[j];
+				j--;
+			}
+			sorted.write[j + 1] = key;
+		}
+		transforms = sorted;
+	}
+
+	for (const UnityYAML::Document *t : transforms) {
+		Node3D *node = transform_nodes.has(t->file_id) ? transform_nodes[t->file_id] : nullptr;
+		if (!node) {
+			continue;
+		}
+		const int64_t father = _ref_id(t->data.get("m_Father", Variant()));
+		if (father == 0) {
+			roots.push_back(node);
+			continue;
+		}
+		Node3D *parent = _resolve_transform(father);
+		if (parent && parent != node) {
+			parent->add_child(node, true);
+		} else {
+			_warn("Parent of '" + String(node->get_name()) + "' was not found; it was moved to the scene root.");
+			roots.push_back(node);
+		}
+	}
+	// Prefab instances that were not attached to a parent are roots too.
+	for (int64_t id : instance_ids) {
+		Node3D **r = instance_roots.getptr(id);
+		if (r && !(*r)->get_parent()) {
+			roots.push_back(*r);
+		}
+	}
+
+	// Honor the scene's own root ordering when available.
+	for (const UnityYAML::Document &d : docs) {
+		if (d.class_id == CLASS_SCENE_ROOTS && d.data.has("m_Roots") && d.data["m_Roots"].get_type() == Variant::ARRAY) {
+			Array r = d.data["m_Roots"];
+			Vector<Node3D *> ordered;
+			for (const Variant &ref : r) {
+				Node3D *n = _resolve_transform(_ref_id(ref));
+				if (!n) {
+					Node3D **inst_root = instance_roots.getptr(_ref_id(ref));
+					n = inst_root ? *inst_root : nullptr;
+				}
+				if (n && roots.find(n) >= 0 && ordered.find(n) < 0) {
+					ordered.push_back(n);
+				}
+			}
+			for (Node3D *n : roots) {
+				if (ordered.find(n) < 0) {
+					ordered.push_back(n);
+				}
+			}
+			roots = ordered;
+		}
+	}
+
+	String base_name = p_path.get_file().get_basename();
+	if (!is_scene && roots.size() == 1 && roots[0]) {
+		root = roots[0];
+	} else {
+		root = memnew(Node3D);
+		root->set_name(base_name);
+		for (Node3D *n : roots) {
+			root->add_child(n, true);
+		}
+	}
+
+	if (is_scene) {
+		for (const UnityYAML::Document &d : docs) {
+			if (d.class_id == CLASS_RENDER_SETTINGS) {
+				Ref<Environment> env;
+				env.instantiate();
+				env->set_background(Environment::BG_SKY);
+				Ref<Sky> sky;
+				sky.instantiate();
+				Ref<ProceduralSkyMaterial> sky_mat;
+				sky_mat.instantiate();
+				sky->set_material(sky_mat);
+				env->set_sky(sky);
+				env->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
+				env->set_ambient_light_color(UnityYAML::to_color(d.data.get("m_AmbientSkyColor", Variant()), Color(0.2, 0.2, 0.2)));
+				WorldEnvironment *we = memnew(WorldEnvironment);
+				we->set_name("WorldEnvironment");
+				we->set_environment(env);
+				root->add_child(we, true);
+				break;
+			}
+		}
+	}
+
+	_resolve_pending_links();
+
+	if (depth == 0) {
+		UnityParticleConverter::apply_world_gravity(root);
+		_set_owner(root, root);
+	}
+	return root;
+}
+
+Node *UnitySceneConverter::convert_file(const String &p_path, Vector<String> &r_warnings) {
+	HashSet<String> warnings;
+	UnitySceneConverter conv;
+	Node *result = conv.convert(p_path, &warnings, 0);
+	// Detach the tree from the converter's bookkeeping (nodes are owned by the tree).
+	for (const String &w : warnings) {
+		r_warnings.push_back(w);
+	}
+	r_warnings.sort();
+	return result;
+}

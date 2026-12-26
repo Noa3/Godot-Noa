@@ -726,6 +726,16 @@ void ParticlesStorage::particles_set_emitter_velocity(RID p_particles, const Vec
 	particles->emitter_velocity = p_velocity;
 }
 
+void ParticlesStorage::particles_shift_world(RID p_particles, const Vector3 &p_offset) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL(particles);
+
+	if (particles->use_local_coords) {
+		return; // Local particles move with their node.
+	}
+	particles->pending_world_shift += p_offset;
+}
+
 void ParticlesStorage::particles_set_interp_to_end(RID p_particles, float p_interp) {
 	Particles *particles = particles_owner.get_or_null(p_particles);
 	ERR_FAIL_NULL(particles);
@@ -780,6 +790,54 @@ void ParticlesStorage::particles_set_canvas_sdf_collision(RID p_particles, bool 
 	particles->sdf_collision_transform = p_xform;
 	particles->sdf_collision_to_screen = p_to_screen;
 	particles->sdf_collision_texture = p_texture;
+}
+
+// Godot-Noa: moves the particles of a system that is not simulating at the moment (paused, speed scale 0), after the world origin was shifted.
+void ParticlesStorage::_particles_shift_only(Particles *p_particles) {
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	if (p_particles->particles_material_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(p_particles->particles_material_uniform_set) || p_particles->collision_textures_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(p_particles->collision_textures_uniform_set)) {
+		return; // Never simulated, so there is nothing to move yet.
+	}
+	ParticleProcessMaterialData *m = static_cast<ParticleProcessMaterialData *>(material_storage->material_get_data(p_particles->process_material, MaterialStorage::SHADER_TYPE_PARTICLES));
+	if (!m) {
+		m = static_cast<ParticleProcessMaterialData *>(material_storage->material_get_data(particles_shader.default_material, MaterialStorage::SHADER_TYPE_PARTICLES));
+	}
+	ERR_FAIL_NULL(m);
+
+	ParticlesShader::PushConstant push_constant = {};
+	int process_amount = p_particles->amount;
+	if (p_particles->trails_enabled && p_particles->trail_bind_poses.size() > 1) {
+		process_amount *= p_particles->trail_bind_poses.size();
+	}
+	push_constant.total_particles = p_particles->amount;
+	push_constant.lifetime = p_particles->lifetime;
+	push_constant.trail_size = p_particles->trail_params.size();
+	push_constant.world_shift[0] = p_particles->pending_world_shift.x;
+	push_constant.world_shift[1] = p_particles->pending_world_shift.y;
+	push_constant.world_shift[2] = p_particles->pending_world_shift.z;
+	push_constant.shift_only = 1;
+	p_particles->pending_world_shift = Vector3();
+
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, m->shader_data->pipeline.get_rid());
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles_shader.base_uniform_set, BASE_UNIFORM_SET);
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, p_particles->particles_material_uniform_set, MATERIAL_UNIFORM_SET);
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, p_particles->collision_textures_uniform_set, COLLISION_TEXTURTES_UNIFORM_SET);
+	if (m->uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(m->uniform_set)) {
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, m->uniform_set, 3);
+		m->set_as_used();
+	}
+	RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ParticlesShader::PushConstant));
+	if (p_particles->trails_enabled && p_particles->trail_bind_poses.size() > 1) {
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, process_amount / p_particles->trail_bind_poses.size(), 1, 1);
+		RD::get_singleton()->compute_list_add_barrier(compute_list);
+		push_constant.trail_pass = true;
+		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ParticlesShader::PushConstant));
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, process_amount - p_particles->amount, 1, 1);
+	} else {
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, process_amount, 1, 1);
+	}
+	RD::get_singleton()->compute_list_end();
 }
 
 void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta) {
@@ -1146,6 +1204,11 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 	push_constant.use_fractional_delta = p_particles->fractional_delta;
 	push_constant.sub_emitter_mode = !p_particles->emitting && p_particles->emission_buffer && (p_particles->emission_buffer->particle_count > 0 || p_particles->force_sub_emit);
 	push_constant.trail_pass = false;
+	push_constant.world_shift[0] = p_particles->pending_world_shift.x;
+	push_constant.world_shift[1] = p_particles->pending_world_shift.y;
+	push_constant.world_shift[2] = p_particles->pending_world_shift.z;
+	push_constant.shift_only = 0;
+	p_particles->pending_world_shift = Vector3();
 
 	p_particles->force_sub_emit = false; //reset
 
@@ -1411,7 +1474,12 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 
 			data.resize_initialized(particle_instance_buffer_size);
 
-			particles->particle_instance_buffer = RD::get_singleton()->storage_buffer_create(particle_instance_buffer_size, data);
+			// Ray tracing reads per-instance custom data through the buffer device address.
+			BitField<RD::BufferCreationBits> instance_flags = 0;
+			if (RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE) || RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY)) {
+				instance_flags.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+			}
+			particles->particle_instance_buffer = RD::get_singleton()->storage_buffer_create(particle_instance_buffer_size, data, 0, instance_flags);
 		}
 
 		{
@@ -1631,6 +1699,11 @@ void ParticlesStorage::update_particles() {
 		}
 		// Ensure that memory is initialized (the code above should ensure that _particles_process is always called at least once upon clearing).
 		DEV_ASSERT(!particles->clear);
+
+		if (particles->pending_world_shift != Vector3()) {
+			// Not simulated in this frame (paused, speed scale 0): the world origin still has to be followed.
+			_particles_shift_only(particles);
+		}
 
 		int total_amount = particles->amount;
 		if (particles->trails_enabled && particles->trail_bind_poses.size() > 1) {

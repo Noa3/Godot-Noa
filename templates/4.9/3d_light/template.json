@@ -1,0 +1,15 @@
+{
+	"id": "3d_light",
+	"name": "3D (light, for weak hardware and mobile)",
+	"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can still switch the quality level.",
+	"renderer": "mobile",
+	"settings": {
+		"application/run/main_scene": "\"res://main.tscn\"",
+		"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+		"rendering/quality/level": "2",
+		"rendering/anti_aliasing/quality/screen_space_aa": "2",
+		"rendering/textures/default_filters/anisotropic_filtering_level": "2",
+		"rendering/lights_and_shadows/directional_shadow/size": "2048",
+		"rendering/lights_and_shadows/positional_shadow/atlas_size": "2048"
+	}
+}

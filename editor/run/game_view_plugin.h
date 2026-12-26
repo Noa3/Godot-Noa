@@ -319,6 +319,10 @@ protected:
 
 public:
 	_FORCE_INLINE_ static GameView *get_singleton() { return singleton; }
+
+	// Used by the run bar (Pause / Step), Unity-style frame stepping.
+	void set_suspended(bool p_suspended);
+	void step_frame();
 	_FORCE_INLINE_ static EditorDock *get_dock() { return dock_singleton; }
 
 	void set_window_layout(Ref<ConfigFile> p_layout);

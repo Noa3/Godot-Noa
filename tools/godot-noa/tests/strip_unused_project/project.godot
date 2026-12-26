@@ -1,0 +1,13 @@
+; Engine configuration file.
+; Test project for tools/godot-noa/test_strip_scripts.py (Godot-Noa: Strip Unused Scripts).
+
+config_version=5
+
+[application]
+
+config/name="StripUnusedTest"
+run/main_scene="res://scenes/main.tscn"
+
+[autoload]
+
+Globals="*res://scripts/globals.gd"

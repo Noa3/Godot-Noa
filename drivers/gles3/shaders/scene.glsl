@@ -34,6 +34,8 @@ LIGHT_USE_PSSM_BLEND = false
 BASE_PASS = true
 USE_ADDITIVE_LIGHTING = false
 APPLY_TONEMAPPING = true
+// First pass only: the base light and the first shadowed light are added in linear space before the result is encoded.
+ADDITIVE_LINEAR_SUM = false
 // We can only use one type of light per additive pass. This means that if USE_ADDITIVE_LIGHTING is defined, and
 // these are false, we are doing a directional light pass.
 ADDITIVE_OMNI = false
@@ -65,6 +67,8 @@ USE_LIGHTMAP_SPECULAR = false
 #endif
 
 #include "stdlib_inc.glsl"
+
+#include "../../../servers/rendering/renderer_rd/shaders/billboard_inc.glsl"
 
 #if !defined(MODE_RENDER_DEPTH) || defined(TANGENT_USED) || defined(NORMAL_MAP_USED) || defined(BENT_NORMAL_MAP_USED) || defined(LIGHT_ANISOTROPY_USED) || defined(LIGHT_CLEARCOAT_USED)
 #ifndef NORMAL_USED
@@ -734,6 +738,10 @@ void vertex_shader(vec4 vertex_angle_attrib_input,
 	highp mat3 modelview_normal = mat3(scene_data_input.view_matrix) * model_normal_matrix;
 
 	float point_size = 1.0;
+
+#ifdef BILLBOARD_RENDER_MODE_USED
+	billboard_apply_render_modes(modelview, modelview_normal, scene_data_input.view_matrix, scene_data_input.main_cam_inv_view_matrix, scene_data_input.inv_view_matrix, projection_matrix, instance_custom, OUTPUT_IS_MULTIVIEW);
+#endif
 
 	{
 #CODE : VERTEX
@@ -1547,6 +1555,11 @@ ivec2 multiview_uv(ivec2 uv) {
 }
 #endif
 
+// SCENE_DEPTH: opaque scene depth at this fragment (pre-transparent depth copy).
+float scene_depth_fetch() {
+	return texelFetch(depth_buffer, multiview_uv(ivec2(gl_FragCoord.xy)), 0).r;
+}
+
 uniform mediump float opaque_prepass_threshold;
 #endif // !RENDER_MOTION_VECTORS
 
@@ -1580,7 +1593,40 @@ vec3 F0(float metallic, float specular, vec3 albedo) {
 	// see https://google.github.io/filament/Filament.md.html
 	return mix(vec3(dielectric), albedo, vec3(metallic));
 }
+#ifdef SSS_WRAP_LIGHT
+// Cheap stand-in for the screen-space blur of the other renderers: the light wraps past the terminator, red furthest for the
+// skin profile. Set to the subsurface scattering strength of the pixel. Per-pixel lighting only, the shadow of a light still cuts it off.
+float g_sss_wrap = 0.0;
+#endif
+
 #ifndef MODE_RENDER_DEPTH
+
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+// Multiple-scattering energy compensation for renderers without the DFG lookup texture (Compatibility).
+// Single-scattering specular loses energy on rough surfaces, which makes rough metals too dark. Forward+ undoes this
+// with the DFG lookup texture, see get_energy_compensation() in scene_forward_clustered_inc.glsl (Filament, listing "energycompensationimpl").
+// This is a polynomial fit of the same directional albedo E(roughness, NdotV) that integrate_dfg.glsl stores in the green channel,
+// so the renderers agree. The mean error of the compensation factor is below 2 %, the worst case about 10 % at grazing angles.
+float multiscatter_directional_albedo(float p_roughness, float p_NdotV) {
+	float r = clamp(p_roughness, 0.04, 1.0);
+	float n = clamp(p_NdotV, 0.05, 1.0);
+	float r2 = r * r;
+#ifdef SPECULAR_DFG_HEIGHT_CORRELATED
+	float e = 1.019736 + n * (0.067174 + n * (0.286188 + n * (-1.061541 + n * 0.612972))) + r * (-0.721318 + n * (0.074741 + n * (2.598833 + n * -1.112982))) + r2 * (1.896736 + n * (-3.582526 + n * 0.033193)) + r2 * r * (-1.957545 + n * 1.422631) + r2 * r2 * 0.719416;
+#else
+	float e = 0.975971 + n * (0.655901 + n * (-0.859781 + n * (-0.250018 + n * 0.344595))) + r * (-1.992728 + n * (0.964809 + n * (3.683141 + n * -1.179236))) + r2 * (3.838666 + n * (-6.533296 + n * -0.895365)) + r2 * r * (-2.259371 + n * 3.689950) + r2 * r2 * 0.119554;
+#endif // SPECULAR_DFG_HEIGHT_CORRELATED
+	return clamp(e, 0.25, 1.0);
+}
+
+vec3 multiscatter_energy_compensation(vec3 f0, float roughness, float NdotV) {
+	float inv_e = 1.0 / multiscatter_directional_albedo(roughness, NdotV);
+	return vec3(1.0) + f0 * (inv_e - 1.0);
+}
+
+// Applied to direct and indirect specular, set once per fragment in main().
+vec3 energy_compensation = vec3(1.0);
+#endif // MULTISCATTER_SPECULAR_ENABLED
 
 #if !defined(USE_VERTEX_LIGHTING) || defined(USE_SH_LIGHTMAP)
 #if !defined(DISABLE_LIGHT_DIRECTIONAL) || !defined(DISABLE_LIGHT_OMNI) || !defined(DISABLE_LIGHT_SPOT) || !defined(DISABLE_LIGHT_AREA) || defined(USE_ADDITIVE_LIGHTING) || defined(USE_SH_LIGHTMAP)
@@ -1616,6 +1662,20 @@ float SchlickFresnel(float u) {
 	float m2 = m * m;
 	return m2 * m2 * m; // pow(m,5)
 }
+
+#ifdef DIFFUSE_BURLEY_ENERGY
+// The Burley diffuse term is not normalized: with roughness 1 its albedo is 1.04 head-on and 1.38 at a grazing view (white furnace test),
+// rough white surfaces glow at their edges. This factor removes the surplus (the albedo of the term is computed numerically for the
+// view direction, the excess over 1 is fitted by a polynomial in roughness and 1 - N.V). The term stays untouched where it is below 1.
+float burley_energy_factor(float p_NdotV, float p_roughness) {
+	float m = 1.0 - p_NdotV;
+	float r2 = p_roughness * p_roughness;
+	float r3 = r2 * p_roughness;
+	float excess = r2 * (0.040407 + m * (-0.432478 + m * (1.483155 + m * -1.079206))) +
+			r3 * (-0.005736 + m * (0.546971 + m * (-2.208877 + m * 2.239156)));
+	return 1.0 / (1.0 + max(excess, 0.0));
+}
+#endif // DIFFUSE_BURLEY_ENERGY
 
 float V_Kelemen(float LdotH) {
 	// Kelemen 2001, "A Microfacet Based Coupled Specular-Matte BRDF Model with Importance Sampling"
@@ -1709,12 +1769,27 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 			float FdV = 1.0 + FD90_minus_1 * SchlickFresnel(cNdotV);
 			float FdL = 1.0 + FD90_minus_1 * SchlickFresnel(cNdotL);
 			diffuse_brdf_NL = (1.0 / M_PI) * FdV * FdL * cNdotL;
+#ifdef DIFFUSE_BURLEY_ENERGY
+			diffuse_brdf_NL *= burley_energy_factor(cNdotV, roughness);
+#endif
 		}
 #else
 		// Lambert
 		diffuse_brdf_NL = cNdotL * (1.0 / M_PI);
 #endif
 
+#ifdef SSS_WRAP_LIGHT
+		if (g_sss_wrap > 0.0) {
+#ifdef SSS_MODE_SKIN
+			vec3 wrap = g_sss_wrap * vec3(0.18, 0.1, 0.04);
+#else
+			vec3 wrap = vec3(g_sss_wrap * 0.1);
+#endif
+			// Wrapped lambert per channel, normalized so the fully lit side stays as it was and only light is added past the terminator.
+			vec3 wrapped_NL = max(vec3(0.0), (vec3(NdotL) + wrap) / (vec3(1.0) + wrap)) * (1.0 / M_PI);
+			diffuse_light += light_color * max(wrapped_NL - diffuse_brdf_NL, vec3(0.0)) * attenuation * cc_attenuation;
+		}
+#endif // SSS_WRAP_LIGHT
 		diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation;
 
 #if defined(LIGHT_BACKLIGHT_USED)
@@ -1768,7 +1843,11 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 	float f90 = clamp(50.0 * f0.g, 0.0, 1.0);
 	vec3 F = f0 + (f90 - f0) * cLdotH5;
 
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+	vec3 specular_brdf_NL = energy_compensation * cNdotL * D * F * G;
+#else
 	vec3 specular_brdf_NL = cNdotL * D * F * G;
+#endif
 
 	specular_light += specular_brdf_NL * light_color * attenuation * cc_attenuation * specular_amount;
 #endif
@@ -2133,6 +2212,9 @@ void reflection_process(samplerCube reflection_map,
 	if (use_box_project) { //box project
 
 		vec3 nrdir = normalize(ref_normal);
+		// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+		// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+		nrdir = mix(nrdir, vec3(1e-6), vec3(lessThan(abs(nrdir), vec3(1e-6))));
 		vec3 rbmax = (box_extents - local_pos) / nrdir;
 		vec3 rbmin = (-box_extents - local_pos) / nrdir;
 
@@ -2269,6 +2351,7 @@ void main() {
 	float metallic = 0.0;
 	float specular = 0.5;
 	vec3 emission = vec3(0.0);
+	float emission_indirect = 1.0; // Written by EMISSION_INDIRECT; no indirect emission here.
 	float roughness = 1.0;
 	float rim = 0.0;
 	float rim_tint = 0.0;
@@ -2369,6 +2452,10 @@ void main() {
 	{
 #CODE : FRAGMENT
 	}
+
+#ifdef SSS_WRAP_LIGHT
+	g_sss_wrap = sss_strength;
+#endif
 
 	// Keep albedo values in positive number range as negative values "wraparound" into positive numbers resulting in wrong colors
 	albedo = max(albedo, vec3(0.0));
@@ -2549,6 +2636,9 @@ void main() {
 	vec3 lightmap_specular_light = vec3(0.0);
 	vec3 diffuse_light = vec3(0.0, 0.0, 0.0);
 	vec3 ambient_light = vec3(0.0, 0.0, 0.0);
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	float environment_ambient_luminance = 0.0; // Godot-Noa: ambient light of the environment before GI and occlusion.
+#endif
 
 #ifdef BASE_PASS
 	/////////////////////// LIGHTING //////////////////////////////
@@ -2643,6 +2733,9 @@ void main() {
 #if defined(CUSTOM_IRRADIANCE_USED)
 	ambient_light = mix(ambient_light, custom_irradiance.rgb, custom_irradiance.a);
 #endif // CUSTOM_IRRADIANCE_USED
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	environment_ambient_luminance = dot(ambient_light, vec3(0.3, 0.59, 0.11));
+#endif
 
 #ifndef DISABLE_LIGHTMAP
 #ifdef USE_LIGHTMAP_CAPTURE
@@ -2762,15 +2855,35 @@ void main() {
 #endif // USE_LIGHTMAP_CAPTURE
 #endif // !DISABLE_LIGHTMAP
 
+#ifdef MULTI_BOUNCE_OCCLUSION_ENABLED
+	// Godot-Noa: multi-bounce ambient-occlusion approximation, same as in the Forward+ renderer:
+	// https://blog.selfshadow.com/publications/s2016-shading-course/activision/s2016_pbs_activision_occlusion.pdf#page=78
+	{
+		vec3 a = vec3(2.0404) * albedo - vec3(0.3324);
+		vec3 b = vec3(-4.7951) * albedo + vec3(0.6417);
+		vec3 c = vec3(2.7552) * albedo + vec3(0.6903);
+		vec3 x = vec3(ao);
+		vec3 bounce_occlusion = max(x, ((x * a + b) * x + c) * x);
+		ambient_light *= bounce_occlusion;
+	}
+#else // MULTI_BOUNCE_OCCLUSION_ENABLED
 	ambient_light *= ao;
+#endif // MULTI_BOUNCE_OCCLUSION_ENABLED
 #ifndef SPECULAR_OCCLUSION_DISABLED
 #ifdef BENT_NORMAL_MAP_USED
 	float cos_b = max(dot(reflect(-view, normal), bent_normal_vector), 0.0);
-	float specular_occlusion = clamp((ao - (1.0 - cos_b)) / roughness, 0.0, 1.0);
+	// A mirror (roughness 0) would divide by zero here, and 0 / 0 is not a number when ao is 1 and the reflection points away from the bent normal.
+	float specular_occlusion = clamp((ao - (1.0 - cos_b)) / max(roughness, 0.01), 0.0, 1.0);
 	specular_occlusion = mix(specular_occlusion, cos_b * (1.0 - ao), roughness);
 	specular_light *= specular_occlusion;
 #else // BENT_NORMAL_MAP_USED
 	float specular_occlusion = (ambient_light.r * 0.3 + ambient_light.g * 0.59 + ambient_light.b * 0.11) * 2.0; // Luminance of ambient light.
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	if (environment_ambient_luminance > 0.001) {
+		// Measure it against the ambient light of the environment, so a dark environment does not hide reflections.
+		specular_occlusion = max(specular_occlusion, specular_occlusion / environment_ambient_luminance);
+	}
+#endif
 	specular_occlusion = min(specular_occlusion * 4.0, 1.0); // This multiplication preserves speculars on bright areas.
 
 	float reflective_f = (1.0 - roughness) * metallic;
@@ -2804,6 +2917,12 @@ void main() {
 
 		float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
 		vec2 env = vec2(-1.04, 1.04) * a004 + r.zw;
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+		// The approximation above has its own directional albedo (env.x + env.y), so the indirect light is compensated with that one,
+		// which keeps a white metal sphere in a white world exactly as bright as the world. The direct light uses the fitted albedo.
+		energy_compensation = multiscatter_energy_compensation(f0, roughness, ndotv);
+		specular_light *= vec3(1.0) + f0 * (1.0 / max(env.x + env.y, 0.1) - 1.0);
+#endif
 		specular_light *= env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0);
 #endif
 	}
@@ -2995,12 +3114,14 @@ void main() {
 	frag_color.rgb = mix(frag_color.rgb, fog.rgb, fog.a);
 #endif // !FOG_DISABLED
 
+#if !(defined(ADDITIVE_LINEAR_SUM) && defined(USE_ADDITIVE_LIGHTING))
 	// Tonemap before writing as we are writing to an sRGB framebuffer
 	frag_color.rgb *= exposure;
 #ifdef APPLY_TONEMAPPING
 	frag_color.rgb = apply_tonemapping(frag_color.rgb);
 #endif
 	frag_color.rgb = linear_to_srgb(frag_color.rgb);
+#endif // !(defined(ADDITIVE_LINEAR_SUM) && defined(USE_ADDITIVE_LIGHTING))
 
 #else // !BASE_PASS
 	frag_color = vec4(0.0, 0.0, 0.0, alpha);
@@ -3268,6 +3389,16 @@ void main() {
 	additive_light_color *= (1.0 - fog.a);
 #endif // !FOG_DISABLED
 
+#if defined(BASE_PASS) && defined(ADDITIVE_LINEAR_SUM)
+	// Add to the base light while both are still linear, then tonemap and encode once.
+	// Adding the encoded values (below) makes the result too bright.
+	frag_color.rgb += additive_light_color;
+	frag_color.rgb *= exposure;
+#ifdef APPLY_TONEMAPPING
+	frag_color.rgb = apply_tonemapping(frag_color.rgb);
+#endif
+	frag_color.rgb = linear_to_srgb(frag_color.rgb);
+#else
 	// Tonemap before writing as we are writing to an sRGB framebuffer
 	additive_light_color *= exposure;
 #ifdef APPLY_TONEMAPPING
@@ -3276,6 +3407,7 @@ void main() {
 	additive_light_color = linear_to_srgb(additive_light_color);
 
 	frag_color.rgb += additive_light_color;
+#endif // defined(BASE_PASS) && defined(ADDITIVE_LINEAR_SUM)
 #endif // USE_ADDITIVE_LIGHTING
 
 #ifndef BLEND_MUL

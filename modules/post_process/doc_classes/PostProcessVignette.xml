@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessVignette" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Darkens (or tints) the edges of the screen.
+	</brief_description>
+	<description>
+		Blends the screen edges towards [member color]. Applied in linear colour before tone mapping.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0, 0, 0, 1)">
+			Colour at the screen edge when [member PostProcessOverride.intensity] is 1.
+		</member>
+		<member name="roundness" type="float" setter="set_roundness" getter="get_roundness" default="1.0">
+			[code]1[/code] makes the vignette a circle, [code]0[/code] makes it follow the shape of the screen.
+		</member>
+		<member name="smoothness" type="float" setter="set_smoothness" getter="get_smoothness" default="0.4">
+			How wide the soft transition from the clear center to the edge is.
+		</member>
+	</members>
+</class>

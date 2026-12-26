@@ -1,0 +1,82 @@
+/**************************************************************************/
+/*  post_process_shader_state.h                                           */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "servers/rendering/rendering_device.h"
+
+#include "modules/post_process/post_process.glsl.gen.h"
+#include "modules/post_process/post_process_exposure.glsl.gen.h"
+
+// The compiled compute shader and pipelines of the built-in effects. Created on first use on the render
+// thread, freed (also on the render thread) when the module shuts down.
+class PostProcessShaderState {
+public:
+	enum Mode {
+		MODE_EFFECTS,
+		MODE_COPY,
+		MODE_MAX
+	};
+
+	// The passes of the local exposure (post_process_exposure.glsl).
+	enum ExposureMode {
+		EXPOSURE_DOWNSAMPLE,
+		EXPOSURE_BLUR,
+		EXPOSURE_REFERENCE,
+		EXPOSURE_APPLY,
+		EXPOSURE_MAX
+	};
+
+private:
+	PostProcessShaderRD shader;
+	RID version;
+	RID pipelines[MODE_MAX];
+	PostProcessExposureShaderRD exposure_shader;
+	RID exposure_version;
+	RID exposure_pipelines[EXPOSURE_MAX];
+
+	static PostProcessShaderState *singleton;
+
+	static void _free_on_render_thread();
+
+public:
+	PostProcessShaderState();
+	~PostProcessShaderState();
+
+	// Render thread only.
+	static PostProcessShaderState *get_or_create();
+	// Any thread. Schedules the release on the render thread.
+	static void release();
+
+	RID get_shader(Mode p_mode) { return shader.version_get_shader(version, p_mode); }
+	RID get_pipeline(Mode p_mode) const { return pipelines[p_mode]; }
+	RID get_exposure_shader(ExposureMode p_mode) { return exposure_shader.version_get_shader(exposure_version, p_mode); }
+	RID get_exposure_pipeline(ExposureMode p_mode) const { return exposure_pipelines[p_mode]; }
+};

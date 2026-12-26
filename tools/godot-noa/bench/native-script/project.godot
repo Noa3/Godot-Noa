@@ -1,0 +1,8 @@
+; Benchmark project for comparing GDScript VM and natively compiled GDScript.
+; Run with: godot --headless --path . -s bench.gd
+
+config_version=5
+
+[application]
+
+config/name="Godot-Noa native script bench"

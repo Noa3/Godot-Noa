@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SkinMaterial" inherits="ShaderPresetMaterial" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Human skin with subsurface scattering, transmission and pores.
+	</brief_description>
+	<description>
+		Skin with the engine's screen-space subsurface scattering in its skin mode, light that shines through thin parts (ears, nostrils), redder cavities, an optional second normal map at a small scale for pores and a faint fuzz at grazing angles. [code]sss_mask[/code] lets you reduce scattering where the skin is thick.
+		The scattering needs the Forward+ renderer; in Mobile and Compatibility the skin is lit like a normal material without scattering. Subsurface scattering quality is set in [member ProjectSettings.rendering/environment/subsurface_scattering/subsurface_scattering_quality].
+		This material is part of an optional module. It does not change existing projects unless you use it, and a project that does not use it can leave the module out of its export template.
+		The settings are shader parameters, so [method ShaderMaterial.set_shader_parameter] and [method ShaderMaterial.get_shader_parameter] work, and they can be animated like those of any [ShaderMaterial]. The shader belongs to the class and is not saved with the material.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

@@ -196,7 +196,7 @@ DockTabContainer *EditorDockManager::get_dock_container(int p_slot) const {
 
 EditorDock *EditorDockManager::get_dock_by_name(const String &p_name) const {
 	for (EditorDock *dock : all_docks) {
-		if (dock->get_display_title() == p_name) {
+		if (dock->get_display_title() == p_name || dock->get_display_title() == EditorDock::resolve_legacy_title(p_name)) {
 			return dock;
 		}
 	}

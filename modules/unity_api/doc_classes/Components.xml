@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Components" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Component-style queries on nodes.
+	</brief_description>
+	<description>
+		Helpers for people used to a component model. A game object is a [Node]. Its components are the node itself and its direct child nodes. A type is a class name such as [code]"Area2D"[/code], the global class name of a script, or a [Script] resource. All methods are static. Part of the optional [code]unity_api[/code] module.
+		[codeblock]
+		var body = Components.get_component(self, "CharacterBody2D")
+		var health = Components.get_component_in_children(self, Health) # Health is a script class.
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_component" qualifiers="static">
+			<return type="Node" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="type" type="Variant" />
+			<description>
+				Creates a node of [param type] (a class name or a [Script] that extends [Node]) and adds it as a child of [param node]. Returns the new node, or [code]null[/code] on failure.
+			</description>
+		</method>
+		<method name="get_component" qualifiers="static">
+			<return type="Node" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="type" type="Variant" />
+			<description>
+				Returns [param node] if it matches [param type], otherwise its first direct child that does, or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_component_in_children" qualifiers="static">
+			<return type="Node" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="type" type="Variant" />
+			<description>
+				Returns the first node of [param type] in the tree below and including [param node] (depth first), or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_component_in_parent" qualifiers="static">
+			<return type="Node" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="type" type="Variant" />
+			<description>
+				Returns the first node of [param type] among [param node] and its ancestors, or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_components" qualifiers="static">
+			<return type="Node[]" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="type" type="Variant" />
+			<description>
+				Returns [param node] and its direct children that match [param type].
+			</description>
+		</method>
+		<method name="get_components_in_children" qualifiers="static">
+			<return type="Node[]" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="type" type="Variant" />
+			<description>
+				Returns all nodes of [param type] in the tree below and including [param node].
+			</description>
+		</method>
+	</methods>
+</class>

@@ -1,0 +1,86 @@
+# Strip unused scripts and files from exports
+
+Export preset > Options > `Godot Noa`:
+
+| Option | What it does |
+| --- | --- |
+| `Strip Unused Scripts` (off) | Leave out `.gd` files that nothing can reach. |
+| `Strip Unused Files` (`Off` / `Report Only` / `Leave Out`) | Same for scenes, resources, data files and assets (`.tscn`, `.tres`, `.json`, images, audio, ...). `Report Only` changes nothing and lists what would go. |
+| `Strip Unused Files Force` (off) | Leave files out even when the analysis found code whose loads it cannot follow (see below). |
+| `Keep Files` | Wildcard patterns (one per line or comma separated) for scripts and files that must stay, e.g. `res://data/mods/*`. |
+
+Works for every platform (Android, Web, desktop). Project files are never changed, only the exported output.
+Everything left out is listed in the export log (files with their sizes, biggest first). **Recommended
+order: set `Report Only`, read the list, add `Keep Files` where needed, then switch to `Leave Out`.**
+
+## How it decides
+
+It starts from what is always needed and follows every reference it can find. Always needed: `project.godot`
+(main scene, autoloads, icon, theme, translations, input, ...), everything in `res://addons/`, GDExtensions
+(`.gdextension`), `default_bus_layout.tres`, files matched by the preset's include filter, and `Keep Files`.
+
+A script or file is **kept** when something kept names it:
+
+- by path (`res://levels/level_1.tscn`, also `preload("...")`, `extends "..."`, `ext_resource` in scenes) or `uid://...`
+- by global class name (`class_name Enemy`), for scripts
+- by a relative path or file name in a string (`"data/enemies.json"`, `"enemy_a.json"`)
+- by the start of a name or path, also when only a literal piece is visible: `"res://levels/level_%d.tscn"`,
+  `"res://levels/"`, `"data/fragment_" + str(n) + ".json"`. A folder name keeps everything below it. A string of
+  4 or more characters that begins a file name keeps that file (this fuzzy rule keeps more than strictly needed
+  on purpose, for example a JSON key `"unused"` keeps `unused_class.gd`).
+- by the import settings of another kept file (an imported scene can name scripts and materials)
+- by what the engine itself reports as a dependency of a kept file (see below)
+
+Things that only use each other, with nothing kept pointing at them, are left out.
+
+## How files are read for references
+
+Whatever the format, every kept file is read for what it refers to:
+
+- **Text files** (`.gd`, `.tscn`, `.tres`, `.json`, `.cfg`, `.gltf`, `.obj`, `.mtl`, ...) are read as text.
+- **Anything the resource loader knows**, binary or text (`.scn`, `.res`, `.material`, lightmap bakes, imported
+  models and images, ...): the loader is asked for the dependencies of the file, the way the editor does it for
+  "View Owners". This finds scripts, textures and sub-resources that exist only inside a binary file.
+  The import settings (`.import`) are read too. glTF files are read as text as well, so the external textures
+  named in `"uri"` stay.
+- **A file in a format nobody knows** (for example a `.bin` that you add through the include filter): the
+  readable strings inside it are checked for paths. The log lists these files as an info message.
+- **A kept file that cannot be analyzed** (unreadable, or larger than 64 MB as text or unknown data): what it
+  refers to is unknown. Nothing is then left out (a report only, with a warning naming the files), unless
+  `Strip Unused Files Force` is ticked.
+
+## Loads that cannot be followed (not silent)
+
+`load(some_variable)` or `ResourceLoader.load_threaded_request(var)` in a kept script, or code that names the bare
+`res://`, can load anything. Then:
+
+- Scripts: a script with such a load keeps every script **and file** in its own folder tree, and the log warns.
+- Files: leaving files out is then a guess, so `Leave Out` is **downgraded to a report** and the log says so
+  ("Files are only reported, not left out ..."). Review the list, add what is needed to `Keep Files`, or tick
+  `Strip Unused Files Force`.
+- The load of a path built from user data, a server or a save file cannot be seen at all. List such files in
+  `Keep Files`.
+
+Not covered: C# files, and dead code inside kept scripts.
+
+## What to expect
+
+Script source is a small part of an export. The gain is in unused scenes, textures, audio and models that were
+left in the project. **On a tidy project the gain is tiny**: four public demos had only 1 to 3 unused files each,
+mostly the README. This helps projects with many leftovers (old experiments, asset packs of which only a few
+pieces are used). It is measured per project: use `Report Only` and `tools/godot-noa/measure_export_size.py`
+before and after.
+
+## How it is checked
+
+    python3 tools/godot-noa/test_strip_unused.py --editor bin/godot.linuxbsd.editor.x86_64
+
+Makes the files that cannot be kept as text in the repository (images, a glTF and an OBJ model with external
+textures, a binary scene and material, a file in an unknown format; `tests/make_fixtures.gd`), then exports a test
+project (`tools/godot-noa/tests/strip_unused_project`) six times with the headless editor (scripts
+and files left out; binary-token scripts; scripts only; Leave Out without Force; Report Only; everything off) and
+compares the `.pck` with what must stay or go. Needs no export templates.
+
+Internals: `editor/export/godot_noa_strip_unused.{h,cpp}`. The plugin's name starts with `AA_` on purpose: export
+plugins run sorted by name and this one must run before the `GDScript` plugin, which converts and saves a script
+right away.

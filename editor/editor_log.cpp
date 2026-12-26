@@ -256,6 +256,7 @@ void EditorLog::_meta_clicked(const String &p_meta) {
 void EditorLog::_clear_request() {
 	log->clear();
 	messages.clear();
+	message_runs.clear();
 	_reset_message_counts();
 	_set_dock_tab_icon(Ref<Texture2D>());
 }
@@ -264,19 +265,49 @@ void EditorLog::clear() {
 	_clear_request();
 }
 
+String EditorLog::_message_key(const String &p_msg, MessageType p_type) {
+	return itos(p_type) + ":" + p_msg;
+}
+
+void EditorLog::_queue_rebuild() {
+	if (rebuild_queued) {
+		return;
+	}
+	rebuild_queued = true;
+	callable_mp(this, &EditorLog::_rebuild_log_queued).call_deferred();
+}
+
+void EditorLog::_rebuild_log_queued() {
+	rebuild_queued = false;
+	_rebuild_log();
+}
+
 void EditorLog::_process_message(const String &p_msg, MessageType p_type, bool p_clear) {
+	const String key = _message_key(p_msg, p_type);
 	if (messages.size() > 0 && messages[messages.size() - 1].text == p_msg && messages[messages.size() - 1].type == p_type) {
 		// If previous message is the same as the new one, increase previous count rather than adding another
 		// instance to the messages list.
 		LogMessage &previous = messages.write[messages.size() - 1];
 		previous.count++;
 
-		_add_log_line(previous, collapse);
+		if (collapse && message_runs[key] > 1) {
+			// The same message also appears earlier in the log: its collapsed entry shows the total.
+			_queue_rebuild();
+		} else {
+			_add_log_line(previous, collapse);
+		}
 	} else {
 		// Different message to the previous one received.
 		LogMessage message(p_msg, p_type, p_clear);
-		_add_log_line(message);
 		messages.push_back(message);
+		const int runs = ++message_runs[key];
+
+		if (collapse && runs > 1) {
+			// Identical message further up: when collapsing, it is merged into that entry.
+			_queue_rebuild();
+		} else {
+			_add_log_line(message);
+		}
 	}
 
 	type_filter_map[p_type]->set_message_count(type_filter_map[p_type]->get_message_count() + 1);
@@ -316,6 +347,36 @@ void EditorLog::_rebuild_log() {
 	}
 
 	log->clear();
+
+	if (collapse) {
+		// Collapsing merges all identical messages, not only neighboring ones, in order of first occurrence.
+		Vector<LogMessage> merged;
+		HashMap<String, int> index_of;
+		for (const LogMessage &m : messages) {
+			const String key = _message_key(m.text, m.type);
+			HashMap<String, int>::Iterator it = index_of.find(key);
+			if (it) {
+				merged.write[it->value].count += m.count;
+			} else {
+				index_of[key] = merged.size();
+				merged.push_back(m);
+			}
+		}
+		int shown = 0;
+		int first = merged.size() - 1;
+		for (; first >= 0; first--) {
+			if (_check_display_message(merged.write[first])) {
+				shown++;
+			}
+			if (shown >= line_limit) {
+				break;
+			}
+		}
+		for (int i = MAX(first, 0); i < merged.size(); i++) {
+			_add_log_line(merged.write[i]);
+		}
+		return;
+	}
 
 	int line_count = 0;
 	int start_message_index = 0;
@@ -392,6 +453,12 @@ bool EditorLog::_check_display_message(LogMessage &p_message) {
 void EditorLog::_add_log_line(LogMessage &p_message, bool p_replace_previous) {
 	if (!is_inside_tree()) {
 		// The log will be built all at once when it enters the tree and has its theme items.
+		return;
+	}
+
+	if (theme_cache.error_icon.is_null()) {
+		// The theme items are updated deferred after entering the tree. The message is already stored and
+		// the log is rebuilt right after that, so don't add it with missing icons and colors now.
 		return;
 	}
 
@@ -488,10 +555,10 @@ void EditorLog::_reset_message_counts() {
 }
 
 EditorLog::EditorLog() {
-	set_name(TTRC("Output"));
+	set_name(TTRC("Console")); // Unity-style naming (Godot-Noa).
 	set_icon_name("Output");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_output_bottom_panel", TTRC("Toggle Output Dock"), KeyModifierMask::ALT | Key::O));
-	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
+	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM_L); // Unity-style: Console next to Project.
 	set_available_layouts(EditorDock::DOCK_LAYOUT_ALL);
 	set_process_shortcut_input(true);
 	set_shortcut_context(this);

@@ -36,6 +36,8 @@ func _ready() -> void:
 	env.ambient_light_color = Color(0.5, 0.55, 0.6)
 	env.ambient_light_energy = 0.2
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.glow_enabled = arg("hdr", "0") == "1" # makes Compatibility render into a linear intermediate buffer (glow does not change the picture at intensity 0)
+	env.glow_intensity = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -44,9 +46,9 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(0, 180, 0)
+	light.rotation_degrees = Vector3(0, 0 if arg("front", "0") == "1" else 180, 0)
 	light.light_energy = 2.0
-	light.shadow_enabled = true
+	light.shadow_enabled = arg("noshadow", "0") != "1"
 	add_child(light)
 
 	var line := ""
@@ -104,6 +106,17 @@ func _distance() -> String:
 	if mode == "transmittance":
 		mat.set_shader_parameter("sss_strength", 0.8)
 		mat.set_shader_parameter("backlight_strength", 0.0)
+	if arg("std", "0") == "1": # plain StandardMaterial3D for comparison, prints the center pixel
+		var sm := StandardMaterial3D.new()
+		sm.albedo_color = Color(0.22, 0.5, 0.1)
+		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = sm
+		add_child(mi)
+		var img := await _render()
+		var cc := cam.unproject_position(Vector3(0, 0, -dist))
+		return "STD center pixel %s" % [img.get_pixel(int(cc.x), int(cc.y))]
+	if arg("setcolor", "0") == "1":
+		mat.set_shader_parameter("backlight_color", Color(0.5, 0.5, 0.5))
 	mi.material_override = mat
 	add_child(mi)
 	var with_t := await _render()
@@ -121,7 +134,9 @@ func _distance() -> String:
 			b += pb.r + pb.g + pb.b
 	if arg("out", "") != "":
 		with_t.save_png(arg("out", ""))
-	return "TRANS distance mode=%s dist=%s through_sum=%.4f" % [mode, dist, (a - b) / 1600.0]
+	var pw := with_t.get_pixel(int(c.x), int(c.y))
+	var po := without.get_pixel(int(c.x), int(c.y))
+	return "TRANS distance mode=%s dist=%s through_sum=%.4f raw_with=%s raw_without=%s" % [mode, dist, (a - b) / 1600.0, pw, po]
 
 func _gallery() -> String:
 	cam.position = Vector3(0, 0, -0.5)

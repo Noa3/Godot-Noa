@@ -203,6 +203,8 @@ private:
 	RSE::SubSurfaceScatteringQuality sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_MEDIUM;
 	float sss_scale = 0.05;
 	float sss_depth_scale = 0.01;
+	bool sss_round_kernel = false;
+	bool sss_depth_aware = false;
 
 	/* SS Downsampler */
 
@@ -616,7 +618,9 @@ private:
 		float scale;
 
 		float depth_scale;
-		uint32_t pad[3];
+		uint32_t flags;
+		float aspect;
+		float pad;
 	};
 
 	struct SubSurfaceScattering {

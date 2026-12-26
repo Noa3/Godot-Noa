@@ -385,6 +385,8 @@ SSEffects::SSEffects() {
 	sss_quality = RSE::SubSurfaceScatteringQuality(int(GLOBAL_GET("rendering/environment/subsurface_scattering/subsurface_scattering_quality")));
 	sss_scale = GLOBAL_GET("rendering/environment/subsurface_scattering/subsurface_scattering_scale");
 	sss_depth_scale = GLOBAL_GET("rendering/environment/subsurface_scattering/subsurface_scattering_depth_scale");
+	sss_round_kernel = GLOBAL_GET("rendering/environment/subsurface_scattering/round_kernel");
+	sss_depth_aware = GLOBAL_GET("rendering/environment/subsurface_scattering/depth_aware");
 
 	{
 		Vector<String> sss_modes;
@@ -2088,6 +2090,9 @@ void SSEffects::sub_surface_scattering(Ref<RenderSceneBuffersRD> p_render_buffer
 		sss.push_constant.vertical = false;
 		sss.push_constant.scale = sss_scale;
 		sss.push_constant.depth_scale = sss_depth_scale;
+		sss.push_constant.flags = (sss_round_kernel ? 1 : 0) | (sss_depth_aware ? 2 : 0);
+		sss.push_constant.aspect = float(p_screen_size.x) / float(p_screen_size.y);
+		sss.push_constant.pad = 0.0;
 
 		RID shader = sss.shader.version_get_shader(sss.shader_version, sss_quality - 1);
 		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, sss.pipelines[sss_quality - 1].get_rid());

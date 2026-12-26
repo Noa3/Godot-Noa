@@ -7,6 +7,7 @@ small groups, false sharing).
 ```
 python3 tools/godot-noa/bench/threads/run.py --godot <binary> --threads 1,2,4,8,16,32 --repeat 3 --out master.json
 python3 tools/godot-noa/bench/threads/run.py --godot <binary> --threads 1,2,4 --pin    # behave like a 2 / 4 core PC
+python3 tools/godot-noa/bench/threads/run.py --godot <binary> --scenarios physics_3d_stacks,physics_3d_pile_big --physics3d "Jolt Physics"   # Jolt instead of GodotPhysics (editor build or a build with module_jolt_physics_enabled=yes)
 ```
 
 The binary is an editor build or a template build compiled with `disable_path_overrides=no`
@@ -24,7 +25,7 @@ the extra threads made it slower.
 | `pool_tasks` | 2000 separate tasks per round: submit and wait cost, lock contention |
 | `main_group`, `thread_groups`, `thread_groups_few` | 64 / 4 sibling groups of 50 script nodes; main thread vs `Sub Thread` groups |
 | `anim_main`, `anim_threaded` | 200 AnimationPlayers with 80 tracks each, main thread vs sub-thread groups |
-| `physics_3d_islands`, `physics_3d_pile`, `physics_2d_islands` | GodotPhysics with 1000 / 2000 independent islands and one big 600 box pile |
+| `physics_3d_islands`, `physics_3d_pile`, `physics_3d_pile_big`, `physics_3d_stacks`, `physics_2d_islands` | 1000 / 2000 independent islands (they fall asleep quickly), one pile of 600 / 3000 boxes, 4000 boxes in 1000 stacks that never sleep (many active islands) |
 
 Native microbenchmark of the pool itself (needs a build with `tests=yes`):
 

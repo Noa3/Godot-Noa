@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WorldSpace3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A space inside another space, with its own unit, for space games and for worlds at a very small scale.
+	</brief_description>
+	<description>
+		A solar system, a planet, a ship and its interior can be spaces inside each other. Inside a space the numbers stay small and normal (a door is 2 units high), however big or small the space is seen from outside. An ant world can be a space where one unit is a millimeter of the world around it.
+		Add a [WorldSpace3D] for each space that has its own scale, give it a unique [member space_id] (the main world is [code]0[/code]), the [member parent_space_id] it sits in, its position in the parent ([member origin_in_parent]) and its [member unit_scale]. The spaces register themselves while they are in the tree. [method convert_position] then converts a [WorldPosition] from any space into any connected space; [method convert_vector] converts lengths and directions.
+		The conversion is calculated in 64-bit floats, so it keeps about 15 digits. A [FloatingOrigin] with the same [member FloatingOrigin.space_id] keeps the player near zero inside a space.
+		This node only describes and converts spaces. A distant space is drawn by [WorldSpaceLayer3D]; loading and unloading content around the player is done by [WorldStreamer3D].
+		This node is part of an optional module. It does not change existing projects unless you add it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="convert_position" qualifiers="static">
+			<return type="WorldPosition" />
+			<param index="0" name="position" type="WorldPosition" />
+			<param index="1" name="to_space" type="int" />
+			<description>
+				Returns the same point as a position in [param to_space]. The spaces must be connected through their parents and registered. Prints an error and returns [code]null[/code] otherwise.
+			</description>
+		</method>
+		<method name="convert_vector" qualifiers="static">
+			<return type="Vector3" />
+			<param index="0" name="vector" type="Vector3" />
+			<param index="1" name="from_space" type="int" />
+			<param index="2" name="to_space" type="int" />
+			<description>
+				Converts a length or direction vector between two spaces. Only the scale changes.
+			</description>
+		</method>
+		<method name="get_parent_of" qualifiers="static">
+			<return type="int" />
+			<param index="0" name="space_id" type="int" />
+			<description>
+				Returns the id of the space that contains [param space_id] ([code]0[/code] for the main world or an unknown space).
+			</description>
+		</method>
+		<method name="get_relative_scale" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="from_space" type="int" />
+			<param index="1" name="to_space" type="int" />
+			<description>
+				Returns how many units of [param to_space] one unit of [param from_space] is.
+			</description>
+		</method>
+		<method name="get_scale_to_parent" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="space_id" type="int" />
+			<description>
+				Returns the [member unit_scale] of a registered space ([code]1.0[/code] for the main world).
+			</description>
+		</method>
+		<method name="has_space" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="space_id" type="int" />
+			<description>
+				Returns [code]true[/code] for the main world and for every space that is in the tree.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="origin_in_parent" type="WorldPosition" setter="set_origin_in_parent" getter="get_origin_in_parent">
+			Where the zero point of this space is in the parent space.
+		</member>
+		<member name="parent_space_id" type="int" setter="set_parent_space_id" getter="get_parent_space_id" default="0">
+			The space that contains this one. [code]0[/code] is the main world.
+		</member>
+		<member name="space_id" type="int" setter="set_space_id" getter="get_space_id" default="1">
+			The unique id of this space. [code]0[/code] is reserved for the main world.
+		</member>
+		<member name="unit_scale" type="float" setter="set_unit_scale" getter="get_unit_scale" default="1.0">
+			How many units of the parent space one unit of this space is. [code]0.001[/code] makes the space a thousand times smaller than its parent, [code]1000.0[/code] a thousand times bigger.
+		</member>
+	</members>
+</class>

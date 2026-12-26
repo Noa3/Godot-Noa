@@ -16,3 +16,11 @@ Known limits: selection runs on the CPU and the index buffer is rebuilt when the
 - Project setting `rendering/bb_mesh/view_triangle_budget`: cap for the whole view, shared by all instances through one common pixel threshold, so distant or small objects lose detail first and frame times stay steady.
 
 Benchmark: `tests/bb_mesh_benchmark` (see `main.gd` header, `compare_shots.py` for the popping indicator).
+
+## CPU cost (what was changed after the first GPU test)
+
+- The ArrayMesh is created once; later selections only rewrite the index buffer (with some slack capacity, padded with degenerate triangles). If the selection leaves the capacity band, the surface is replaced on the server using vertex data converted once per `BBMeshData`.
+- A selection is redone only when the camera moved by more than 2 % of its distance to the mesh, or settings changed.
+- `rendering/bb_mesh/max_cluster_tests_per_frame` limits the work per frame; the instance that waited longest goes first.
+- Cluster tests use squared distances (no square root); budgets use a histogram over the threshold instead of repeated selection.
+- Benchmark: `BBMeshInstance.get_scheduler_time_ms()` is reported as `bbmesh_cpu_ms` in the JSON.

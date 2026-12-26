@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SaveSystem" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Save slots, background saving, versions and recovery of damaged saves.
+	</brief_description>
+	<description>
+		Singleton for saving and loading game state in slots. A slot has a name, a time, the play time and an optional picture, and keeps its last good versions so that a crash, a power loss or a killed app cannot destroy it.
+		Data is a [Dictionary] of normal values (numbers, strings, vectors, arrays, dictionaries, packed arrays, colors, ...). Objects, scripts, [Callable]s, [Signal]s and [RID]s are refused when saving and when loading, so loading a file never runs code from it.
+		[codeblock]
+		SaveSystem.save_slot("slot1", {"gold": 120}, {"display_name": "Chapter 2"})
+		var result = SaveSystem.load_slot("slot1")
+		if result.is_ok():
+		    print(result.data["gold"])
+		[/codeblock]
+		Slot ids are file names made of 1 to 64 lower case letters, digits, [code]_[/code] and [code]-[/code]. Put the name shown to players into the [code]display_name[/code] option.
+		Methods that read or write files must be called from the main thread. Part of the optional [code]savegame[/code] module, see [code]docs/godot-noa/SAVEGAME.md[/code] for the file format and the limits of each platform.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_migration">
+			<return type="void" />
+			<param index="0" name="from_version" type="int" />
+			<param index="1" name="step" type="Callable" />
+			<description>
+				Registers the step that converts save data from [param from_version] to [param from_version] + 1. [param step] receives the data [Dictionary] and must return the converted [Dictionary]. When an older save is loaded, all missing steps run one after the other up to [member current_version]. A save from a newer version is not loaded.
+			</description>
+		</method>
+		<method name="apply_state">
+			<return type="Dictionary" />
+			<param index="0" name="state" type="Dictionary" />
+			<param index="1" name="tree" type="SceneTree" default="null" />
+			<description>
+				Applies a state made by [method collect_state] to the markers in [param tree] (the running tree when [code]null[/code]). Returns a report with the arrays [code]applied[/code] (marker ids), [code]missing_in_scene[/code] (in the save, no marker found), [code]not_in_save[/code] (marker without data) and [code]skipped[/code] (properties that could not be set, with the reason).
+			</description>
+		</method>
+		<method name="clear_migrations">
+			<return type="void" />
+			<description>
+				Removes all registered migration steps.
+			</description>
+		</method>
+		<method name="cloud_list_slots">
+			<return type="Dictionary[]" />
+			<description>
+				Asks the [member cloud_provider] for the slots it has. Returns an empty array when no provider is set or available.
+			</description>
+		</method>
+		<method name="cloud_pull_slot">
+			<return type="int" enum="Error" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Downloads the slot from the [member cloud_provider] and stores it locally after checking the whole file. Returns [constant ERR_UNAVAILABLE] without an available provider.
+			</description>
+		</method>
+		<method name="collect_state">
+			<return type="Dictionary" />
+			<param index="0" name="tree" type="SceneTree" default="null" />
+			<description>
+				Collects the values of all enabled [SaveMarker] nodes in [param tree] (the running tree when [code]null[/code]) into a [Dictionary] that can be saved. The keys are the ids of the markers.
+			</description>
+		</method>
+		<method name="copy_slot">
+			<return type="int" enum="Error" />
+			<param index="0" name="from_slot" type="String" />
+			<param index="1" name="to_slot" type="String" />
+			<description>
+				Copies the newest good state of [param from_slot] into [param to_slot], replacing it.
+			</description>
+		</method>
+		<method name="delete_slot">
+			<return type="int" enum="Error" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Deletes the slot with its backups. Returns [constant ERR_FILE_NOT_FOUND] if there was nothing to delete. Also tells the cloud provider.
+			</description>
+		</method>
+		<method name="emit_autosave_requested">
+			<return type="void" />
+			<param index="0" name="reason" type="String" />
+			<description>
+				Emits [signal autosave_requested] with [param reason] and waits up to two seconds for queued writes. The engine calls this when the app is paused or closed; a game can call it for its own reasons.
+			</description>
+		</method>
+		<method name="export_slot_data">
+			<return type="PackedByteArray" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Returns the newest good state of the slot as a complete save file (for a cloud service or to share). Empty if the slot does not exist.
+			</description>
+		</method>
+		<method name="flush">
+			<return type="bool" />
+			<param index="0" name="timeout_msec" type="int" default="-1" />
+			<description>
+				Waits until all background saves are written and reports their results. Returns [code]false[/code] if [param timeout_msec] ran out first; a negative value waits as long as needed.
+			</description>
+		</method>
+		<method name="get_last_error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns a readable text for the last problem of a save or load, or an empty string.
+			</description>
+		</method>
+		<method name="get_max_save_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the largest allowed size of one save in bytes. The default depends on the platform (16 MB in the browser, 64 MB on phones, 256 MB elsewhere) and can be changed with [code]savegame/max_size_mb[/code].
+			</description>
+		</method>
+		<method name="get_pending_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many background jobs are waiting or running.
+			</description>
+		</method>
+		<method name="get_platform_info" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a [Dictionary] about the platform: [code]platform[/code], [code skip-lint]save_directory[/code] (real path), [code]persistent[/code] (false in a private browser window: saves do not survive a reload), [code]max_save_size[/code], [code]delayed_persistence[/code] (browser: files are copied to the database a moment later), [code]may_be_closed_at_any_time[/code] (phones, browser) and [code]background_writes[/code].
+			</description>
+		</method>
+		<method name="get_slot_info">
+			<return type="SaveSlotInfo" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Returns the information of the slot, or [code]null[/code] if it has no readable file. Reads only the header.
+			</description>
+		</method>
+		<method name="get_slot_path" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Returns the path of the main file of the slot.
+			</description>
+		</method>
+		<method name="has_slot">
+			<return type="bool" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Returns [code]true[/code] if the slot has a readable save.
+			</description>
+		</method>
+		<method name="import_slot_data">
+			<return type="int" enum="Error" />
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="file_data" type="PackedByteArray" />
+			<description>
+				Stores a save file made by [method export_slot_data] in the slot. The whole file is checked first, so a damaged or forged file is refused.
+			</description>
+		</method>
+		<method name="is_valid_slot_id" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Returns [code]true[/code] if [param slot] can be used as a slot id: 1 to 64 lower case letters, digits, [code]_[/code] or [code]-[/code], and not a name Windows reserves.
+			</description>
+		</method>
+		<method name="list_slots">
+			<return type="SaveSlotInfo[]" />
+			<description>
+				Returns the slots in the save folder, newest first. A slot whose files are all unusable is listed with [method SaveSlotInfo.is_damaged] set, so that a menu can offer to delete it.
+			</description>
+		</method>
+		<method name="load_slot">
+			<return type="SaveLoadResult" />
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Loads the newest good state of the slot. If the main file is damaged or incomplete, the last good file is used, see [member SaveLoadResult.source]. Old data is upgraded with the registered migration steps. Loading never writes a file.
+		[param options] can hold [code]migrate[/code] ([bool], default [code]true[/code]); with [code]false[/code] the data is returned as it was saved.
+			</description>
+		</method>
+		<method name="load_slot_async">
+			<return type="int" enum="Error" />
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Loads in the background and sends the result with [signal load_finished]. The migration steps run on the main thread.
+			</description>
+		</method>
+		<method name="request_persistent_storage">
+			<return type="bool" />
+			<description>
+				In the browser, asks not to clear the stored data when space runs low. The browser may ask the player. Returns [code]false[/code] on other platforms or when the request is not available.
+			</description>
+		</method>
+		<method name="save_slot">
+			<return type="int" enum="Error" />
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="data" type="Dictionary" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Saves [param data] into the slot and returns when the file is written and checked. This can take a moment for large saves; use [method save_slot_async] where a pause is not acceptable.
+		Returns [constant ERR_INVALID_PARAMETER] for an invalid slot id or option, [constant ERR_INVALID_DATA] when the data contains something that cannot be saved safely (the message names the place, see [method get_last_error_message]) and [constant ERR_OUT_OF_MEMORY] when it is larger than [method get_max_save_size].
+		[param options] can hold:
+		- [code]display_name[/code] ([String]): the name shown to players.
+		- [code]play_time[/code] ([float]): seconds played.
+		- [code]metadata[/code] ([Dictionary]): small values for the slot list (level, difficulty, ...).
+		- [code]thumbnail[/code] ([Image]): a picture, shrunk and stored as PNG.
+		- [code]version[/code] ([int]): the version of the data, default [member current_version].
+		- [code]compress[/code] ([bool]): overrides [code]savegame/compress[/code].
+			</description>
+		</method>
+		<method name="save_slot_async">
+			<return type="int" enum="Error" />
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="data" type="Dictionary" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Like [method save_slot], but the file is written on a background thread, so the game does not stutter. The data is copied before the call returns, so the game may change it right away. The result comes with [signal save_finished]. A newer save of the same slot replaces one that has not started; the older one then reports [constant ERR_SKIP].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="cloud_provider" type="SaveCloudProvider" setter="set_cloud_provider" getter="get_cloud_provider">
+			The [SaveCloudProvider] that gets every finished save, or [code]null[/code].
+		</member>
+		<member name="current_version" type="int" setter="set_current_version" getter="get_current_version">
+			The version of the save data of this game. It starts with the project setting [code]savegame/version[/code]. Saves get this version; older saves are upgraded when loaded.
+		</member>
+		<member name="save_directory" type="String" setter="set_save_directory" getter="get_save_directory">
+			The folder of the save files. It starts with the project setting [code]savegame/directory[/code] ([code]user://saves[/code]).
+		</member>
+	</members>
+	<signals>
+		<signal name="autosave_requested">
+			<param index="0" name="reason" type="String" />
+			<description>
+				Emitted when the app is paused (phones), a close is requested, or the window loses focus in the browser ([code]savegame/autosave_on_focus_out[/code]). [param reason] is [code]"pause"[/code], [code]"close_request"[/code] or [code]"focus_out"[/code]. Connect a function that saves the game (with [method save_slot_async]); the engine then waits briefly for the writes.
+			</description>
+		</signal>
+		<signal name="load_finished">
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="result" type="SaveLoadResult" />
+			<description>
+				Emitted when [method load_slot_async] is done.
+			</description>
+		</signal>
+		<signal name="save_finished">
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="error" type="int" />
+			<param index="2" name="message" type="String" />
+			<param index="3" name="info" type="SaveSlotInfo" />
+			<description>
+				Emitted when a save is done. [param error] is an [enum Error]; [param info] is [code]null[/code] if it failed, and [param message] says why.
+			</description>
+		</signal>
+	</signals>
+</class>

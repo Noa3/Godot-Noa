@@ -1256,6 +1256,11 @@ void GDScriptFunction::disassemble(const Vector<String> &p_code_lines) const {
 
 				incr += 1;
 			} break;
+			case OPCODE_NATIVE: {
+				text += "native call";
+
+				incr += 1;
+			} break;
 			case OPCODE_END: {
 				text += "== END ==";
 

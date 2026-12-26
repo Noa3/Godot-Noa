@@ -57,6 +57,13 @@
 				Returns the reachable final position of the current navigation path in global coordinates. This position can change if the agent needs to update the navigation path which makes the agent emit the [signal path_changed] signal.
 			</description>
 		</method>
+		<method name="get_layer_travel_cost" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="layer_number" type="int" />
+			<description>
+				Returns the travel cost this agent uses for regions on the navigation layer [param layer_number] (between 1 and 32), or a negative value if the agent uses the cost of the region. See [method set_layer_travel_cost].
+			</description>
+		</method>
 		<method name="get_navigation_layer_value" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="layer_number" type="int" />
@@ -121,6 +128,14 @@
 			<param index="1" name="value" type="bool" />
 			<description>
 				Based on [param value], enables or disables the specified mask in the [member avoidance_mask] bitmask, given a [param mask_number] between 1 and 32.
+			</description>
+		</method>
+		<method name="set_layer_travel_cost">
+			<return type="void" />
+			<param index="0" name="layer_number" type="int" />
+			<param index="1" name="cost" type="float" />
+			<description>
+				Makes this agent use [param cost] as the travel cost of all regions that are on the navigation layer [param layer_number] (between 1 and 32), instead of the [member NavigationRegion3D.travel_cost] of those regions. This lets one agent avoid or prefer a kind of terrain (for example "mud") that other agents cross as usual. A negative [param cost] removes the replacement. If a region is on several layers with a replacement, the lowest layer wins. Only the travel cost is replaced, not the enter cost.
 			</description>
 		</method>
 		<method name="set_navigation_layer_value">

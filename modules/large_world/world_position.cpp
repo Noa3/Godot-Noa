@@ -50,6 +50,12 @@ void WorldPosition::set_cell_size_internal(double p_size) {
 	cell_size = Math::pow(2.0, Math::round(Math::log(p_size) / Math::log(2.0)));
 }
 
+// Offsets are kept as 32-bit values in every build (the byte format has 32 bits), so a position is the same
+// in a single and in a double precision build, and survives a trip through bytes unchanged.
+static _FORCE_INLINE_ real_t _q(double p_value) {
+	return (real_t)(float)p_value;
+}
+
 void WorldPosition::_normalize() {
 	const double cs = cell_size;
 	for (int i = 0; i < 3; i++) {
@@ -57,13 +63,15 @@ void WorldPosition::_normalize() {
 		const double n = Math::floor((o + cs * 0.5) / cs);
 		if (n != 0.0) {
 			cell[i] += (int32_t)n;
-			offset[i] = (real_t)(o - n * cs);
+			offset[i] = _q(o - n * cs);
 		}
 	}
 }
 
 void WorldPosition::set_offset(const Vector3 &p_offset) {
-	offset = p_offset;
+	for (int i = 0; i < 3; i++) {
+		offset[i] = _q((double)p_offset[i]);
+	}
 	_normalize();
 }
 
@@ -84,7 +92,7 @@ Ref<WorldPosition> WorldPosition::from_doubles(double p_x, double p_y, double p_
 	for (int i = 0; i < 3; i++) {
 		const double n = Math::floor((v[i] + cell_size * 0.5) / cell_size);
 		p->cell[i] = (int32_t)n;
-		p->offset[i] = (real_t)(v[i] - n * cell_size);
+		p->offset[i] = _q(v[i] - n * cell_size);
 	}
 	return p;
 }
@@ -141,7 +149,7 @@ Ref<WorldPosition> WorldPosition::moved_by(const Vector3 &p_delta) const {
 		const double o = (double)offset[i] + (double)p_delta[i];
 		const double n = Math::floor((o + cell_size * 0.5) / cell_size);
 		p->cell[i] = (int32_t)((int64_t)cell[i] + (int64_t)n);
-		p->offset[i] = (real_t)(o - n * cell_size);
+		p->offset[i] = _q(o - n * cell_size);
 	}
 	return p;
 }
@@ -174,7 +182,7 @@ Ref<WorldPosition> WorldPosition::lerp_to(const Ref<WorldPosition> &p_to, double
 		const double o = (double)offset[i] + d * p_weight;
 		const double n = Math::floor((o + cell_size * 0.5) / cell_size);
 		p->cell[i] = (int32_t)((int64_t)cell[i] + (int64_t)n);
-		p->offset[i] = (real_t)(o - n * cell_size);
+		p->offset[i] = _q(o - n * cell_size);
 	}
 	return p;
 }

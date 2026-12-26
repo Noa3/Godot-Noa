@@ -1916,6 +1916,10 @@ void EditorFileSystem::_complete_scan_changes(bool p_changed) {
 		emit_signal(SNAME("filesystem_changed"));
 	}
 	emit_signal(SNAME("sources_changed"), sources_changed.size() > 0);
+	if (!scan_changes_pending) {
+		// A play or export that waited for the scan and the import starts now. With another scan queued it keeps waiting.
+		emit_signal(SNAME("background_import_finished"));
+	}
 }
 
 bool EditorFileSystem::_can_import_in_background(const Vector<String> &p_files) const {
@@ -4287,6 +4291,7 @@ void EditorFileSystem::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_filesystem"), &EditorFileSystem::get_filesystem);
 	ClassDB::bind_method(D_METHOD("is_scanning"), &EditorFileSystem::is_scanning);
 	ClassDB::bind_method(D_METHOD("is_importing"), &EditorFileSystem::is_importing);
+	ClassDB::bind_method(D_METHOD("is_background_importing"), &EditorFileSystem::is_background_importing);
 	ClassDB::bind_method(D_METHOD("get_scanning_progress"), &EditorFileSystem::get_scanning_progress);
 	ClassDB::bind_method(D_METHOD("scan"), &EditorFileSystem::scan);
 	ClassDB::bind_method(D_METHOD("scan_sources"), &EditorFileSystem::scan_changes);
@@ -4298,6 +4303,7 @@ void EditorFileSystem::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("filesystem_changed")); // May only be emitted on the main thread.
 	ADD_SIGNAL(MethodInfo("script_classes_updated"));
 	ADD_SIGNAL(MethodInfo("sources_changed", PropertyInfo(Variant::BOOL, "exist")));
+	ADD_SIGNAL(MethodInfo("background_import_finished"));
 	ADD_SIGNAL(MethodInfo("resources_reimporting", PropertyInfo(Variant::PACKED_STRING_ARRAY, "resources")));
 	ADD_SIGNAL(MethodInfo("resources_reimported", PropertyInfo(Variant::PACKED_STRING_ARRAY, "resources")));
 	ADD_SIGNAL(MethodInfo("resources_reload", PropertyInfo(Variant::PACKED_STRING_ARRAY, "resources")));

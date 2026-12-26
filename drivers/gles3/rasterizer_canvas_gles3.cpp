@@ -479,7 +479,10 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 						items[item_count++] = ci->canvas_group_owner;
 					}
 				} else if (!backbuffer_cleared) {
-					texture_storage->render_target_clear_back_buffer(p_to_render_target, Rect2i(), Color(0, 0, 0, 0));
+					// Only the group's own area is read back when the group is drawn, so only that area is cleared (not the whole screen).
+					// A margin covers the rounding of the rectangle to pixels.
+					Rect2i group_rect = Rect2(ci->canvas_group_owner->global_rect_cache).grow(2.0);
+					texture_storage->render_target_clear_back_buffer(p_to_render_target, group_rect, Color(0, 0, 0, 0));
 					backbuffer_cleared = true;
 				}
 

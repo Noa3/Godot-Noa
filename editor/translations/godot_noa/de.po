@@ -1458,3 +1458,55 @@ msgstr ""
 msgid "Zoom so that the whole function is visible"
 msgstr ""
 
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "'%s' input parameter for post-process shader mode."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "(no audio)"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "(no method)"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Audio Track"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Signal Track"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track that plays audio on the selected AudioStreamPlayer node."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track whose clips call a method on the selected node at their start."
+msgstr ""
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Change Post-Process Volume Size"
+msgstr ""
+
+#: editor/gui/editor_status_line.cpp
+msgid "Last message of the Console. Click to open the Console."
+msgstr "Letzte Meldung der Konsole. Klicken öffnet die Konsole."
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Post-Processing"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Process"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Several prefab instances are selected. Select only one to see its overrides."
+msgstr ""
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Show the post-processing volumes of the scene in the 3D views."
+msgstr ""
+

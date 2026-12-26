@@ -1,18 +1,18 @@
-# UI Toolkit (Modul `ui_toolkit`): UXML und USS in Godot-Noa
+# UI Toolkit (module `ui_toolkit`): UXML and USS in Godot-Noa
 
-Stufe 1 von „UI Builder wie in Unity“. Das Modul liest Unitys UI-Formate direkt, ohne sie umzuwandeln:
+Stage 1 of "UI Builder like Unity". The module reads Unity's UI formats directly, without converting them:
 
-- **UXML** (`.uxml`, Aufbau) wird zu `VisualTreeAsset`.
-- **USS** (`.uss`, Stile) wird zu `StyleSheet`.
-- **`UIDocument`** (Knoten) zeigt eine UXML-Datei in der Szene, wie Unitys UIDocument-Komponente.
-- **`PanelSettings`** (Ressource): Skalierung (konstant oder nach Referenzauflösung) und Theme.
-- **`VisualElement`** (Knoten): Container mit Flexbox-Layout und Stil-Zeichnung.
+- **UXML** (`.uxml`, structure) becomes a `VisualTreeAsset`.
+- **USS** (`.uss`, styles) becomes a `StyleSheet`.
+- **`UIDocument`** (node) shows a UXML file in the scene, like Unity's UIDocument component.
+- **`PanelSettings`** (resource): scaling (constant or relative to a reference resolution) and theme.
+- **`VisualElement`** (node): container with flexbox layout and style drawing.
 
-Alle anderen Elemente sind normale Godot-Controls (`Label`, `Button`, `LineEdit`, `CheckBox`, ...). Eingabe, Fokus, Schrift,
-Barrierefreiheit und Export laufen damit weiter über Godot. Das Modul ist optional (`can_disable_if_unused`): Ein Spiel ohne
-UXML/USS und ohne diese Klassen bekommt es nicht in die Export-Vorlage.
+All other elements are normal Godot controls (`Label`, `Button`, `LineEdit`, `CheckBox`, ...). Input, focus, fonts,
+accessibility and export keep running through Godot. The module is optional (`can_disable_if_unused`): a game without
+UXML/USS and without these classes does not get it in its export template.
 
-## Beispiel
+## Example
 
 ```
 docs/godot-noa/examples/ui_toolkit_demo/   (main.uxml, main.uss, main.gd, main.tscn)
@@ -22,67 +22,67 @@ docs/godot-noa/examples/ui_toolkit_demo/   (main.uxml, main.uss, main.gd, main.t
 extends UIDocument
 
 func _ready() -> void:
-    var root := get_root_visual_element()          # wie rootVisualElement
-    root.query("#more").pressed.connect(_on_more)  # wie root.Q<Button>("more")
-    root.query(".card:hover")                      # Selektoren wie in USS
+    var root := get_root_visual_element()          # like rootVisualElement
+    root.query("#more").pressed.connect(_on_more)  # like root.Q<Button>("more")
+    root.query(".card:hover")                      # selectors as in USS
 ```
 
-`get_root_visual_element()` gibt es schon in `_ready()`, wie `OnEnable` in Unity. Für Elemente, die keine `VisualElement` sind
-(`Label`, `Button`, ...), gibt es die statische Klasse `UIElements` (`add_to_class_list`, `set_style_property`, `query`, ...).
+`get_root_visual_element()` is available in `_ready()`, like `OnEnable` in Unity. For elements that are not a
+`VisualElement` (`Label`, `Button`, ...) the static class `UIElements` offers `add_to_class_list`, `set_style_property`,
+`query` and so on.
 
-## Was unterstützt wird
+## What is supported
 
-**UXML:** Namensräume (`ui:Label`, `engine:Label`, `UnityEngine.UIElements.Label`), `name`, `class`, `style`, `tooltip`,
-`focusable`, `picking-mode`, `enabled`, `<Style src>`, `<Template>` + `<Instance>` (Tiefe 16) + `<AttributeOverrides>`
-(`text`, `class`, `style`, `tooltip`). Pfade der Form `project://database/Assets/...?fileID=...&guid=...` werden auf
-`res://Assets/...` abgebildet (der Unity-Import öffnet Projekte an Ort und Stelle, die Pfade stimmen also).
+**UXML:** namespaces (`ui:Label`, `engine:Label`, `UnityEngine.UIElements.Label`), `name`, `class`, `style`, `tooltip`,
+`focusable`, `picking-mode`, `enabled`, `<Style src>`, `<Template>` + `<Instance>` (depth 16) + `<AttributeOverrides>`
+(`text`, `class`, `style`, `tooltip`). Paths of the form `project://database/Assets/...?fileID=...&guid=...` map to
+`res://Assets/...` (the Unity import opens projects in place, so the paths match).
 
-Elemente: `VisualElement`, `Box`, `GroupBox`, `Label`, `Button`, `RepeatButton`, `TextField` (auch `multiline`, `password`,
+Elements: `VisualElement`, `Box`, `GroupBox`, `Label`, `Button`, `RepeatButton`, `TextField` (also `multiline`, `password`,
 `readonly`, `max-length`), `Toggle`, `Slider`, `SliderInt`, `ProgressBar`, `DropdownField`, `Foldout`, `ScrollView`, `Image`,
-`TwoPaneSplitView`, `TabView`/`Tab`. Alles andere wird ein leeres `VisualElement` mit Warnung.
+`TwoPaneSplitView`, `TabView`/`Tab`. Anything else becomes an empty `VisualElement` with a warning.
 
-**USS:** Selektoren `Type`, `.class`, `#name`, `*`, zusammengesetzt (`Button.big`), Nachfahren (` `) und Kind (`>`), Listen mit `,`.
-Pseudo-Klassen `:hover :active :inactive :focus :disabled :enabled :checked :selected :root`, dazu `:first-child` und
-`:last-child` (Unity hat die nicht). Spezifität wie CSS, `!important`, `--variablen` mit `var(--x, fallback)`, `@import`.
-Eigenschaften: Maße (`width`, `min-*`, `max-*`), `margin`/`padding`/`border-width` samt Seiten, Flex (`flex`, `flex-grow`,
+**USS:** selectors `Type`, `.class`, `#name`, `*`, compound (`Button.big`), descendant (space) and child (`>`), lists with `,`.
+Pseudo-classes `:hover :active :inactive :focus :disabled :enabled :checked :selected :root`, plus `:first-child` and
+`:last-child` (Unity has neither). Specificity as in CSS, `!important`, `--variables` with `var(--x, fallback)`, `@import`.
+Properties: sizes (`width`, `min-*`, `max-*`), `margin`/`padding`/`border-width` with sides, flex (`flex`, `flex-grow`,
 `flex-shrink`, `flex-basis`, `flex-direction`, `flex-wrap`, `align-*`, `justify-content`), `position`, `left/top/right/bottom`,
 `background-color`, `background-image`, `-unity-background-scale-mode`, `-unity-background-image-tint-color`,
 `-unity-slice-*`, `border-color`, `border-radius`, `overflow`, `opacity`, `visibility`, `display`, `color`, `font-size`,
 `-unity-font`, `-unity-font-style`, `-unity-text-align`, `white-space`, `letter-spacing`, `word-spacing`.
-Einheiten `px` und `%`, Farben `#rgb #rrggbb #rrggbbaa rgb() rgba()` und Namen.
+Units `px` and `%`, colors `#rgb #rrggbb #rrggbbaa rgb() rgba()` and names.
 
-## Was hier besser ist als in Unity (aus Beschwerden im Unity-Forum)
+## Better than Unity (from complaints in the Unity forum)
 
-| Beschwerde | Hier |
+| Complaint | Here |
 |---|---|
-| Kein `gap` in Flexbox, man muss jedem Kind Ränder geben | `gap`, `row-gap`, `column-gap` |
-| Kein `z-index` | `z-index` (Godots Z-Index) |
-| Fehlermeldungen ohne Datei und Zeile | Jede Meldung nennt `datei:zeile:`, auch für ungültige Werte; `StyleSheet.get_errors()` |
-| Ungültige Regel kippt das ganze Blatt | Nur die eine Regel oder Zeile fällt weg, der Rest lädt |
-| Unity-Pfade brechen beim Verschieben | Pfade werden auf `res://` abgebildet; Godot-UIDs (`uid://`) funktionieren auch |
-| Masking fehlt | `overflow: hidden` schneidet mit Godots Clip |
-| Welt-UI kam spät | Folgt in einer späteren Stufe über `SubViewport` auf 3D-Flächen |
+| No `gap` in flexbox, every child needs margins | `gap`, `row-gap`, `column-gap` |
+| No `z-index` | `z-index` (Godot's Z index) |
+| Error messages without file and line | Every message names `file:line:`, also for invalid values; `StyleSheet.get_errors()` |
+| One invalid rule breaks the whole sheet | Only that rule or line is dropped, the rest loads |
+| Unity paths break when files move | Paths map to `res://`; Godot UIDs (`uid://`) work too |
+| No masking | `overflow: hidden` clips with Godot's clip |
+| World-space UI came late | Planned for a later stage through `SubViewport` on 3D surfaces |
 
-## Grenzen (bewusst noch nicht gebaut)
+## Limits (deliberately not built yet)
 
-- Kein UI-Builder-Fenster (Stufe 2), kein Daten-Binding, keine Übergänge (`transition-*`), keine Transformationen
-  (`translate`, `rotate`, `scale`), kein `margin: auto`, kein `:hover` auf Eltern wenn die Maus auf einem Kind liegt.
-- Elemente: `ListView`, `TreeView`, `RadioButton`, `MinMaxSlider`, `Hash128Field` und Editor-Felder fehlen. Das Attribut `label`
-  an `TextField`/`Slider` wird noch nicht gezeigt.
-- Text bricht nur um, wenn das Label eine feste `width` hat. Ohne feste Breite braucht Godot eine zweite Messrunde.
-- Das eingebaute Standard-Theme ist eine eigene, neutrale dunkle Vorlage, nicht Unitys Theme. Mit
-  `PanelSettings.theme_style_sheet` ersetzbar.
-- C#-Seite (`rootVisualElement.Q<Button>("x").clicked += ...`) gehört zur C#-Kompatibilitätsschicht
-  (`UNITY_CSHARP_COMPAT.md`), nicht zu diesem Modul.
-- Nur auf dem Cloud-Rechner ohne Grafik geprüft (Layout-Zahlen und Tests). Das Aussehen im Fenster ist noch nicht gesehen.
+- No UI Builder window (stage 2), no data binding, no transitions (`transition-*`), no transforms (`translate`, `rotate`,
+  `scale`), no `margin: auto`, no `:hover` on parents while the mouse is over a child.
+- Elements: `ListView`, `TreeView`, `RadioButton`, `MinMaxSlider`, `Hash128Field` and editor fields are missing. The `label`
+  attribute of `TextField`/`Slider` is not shown yet.
+- Text only wraps when the label has a fixed `width`. Without a fixed width Godot needs a second measuring pass.
+- The built-in default theme is our own neutral dark look, not Unity's theme. Replace it with `PanelSettings.theme_style_sheet`.
+- The C# side (`rootVisualElement.Q<Button>("x").clicked += ...`) belongs to the C# compatibility layer
+  (`UNITY_CSHARP_COMPAT.md`), not to this module.
+- Only checked on the cloud machine without graphics (layout numbers and tests). The look in a real window has not been seen yet.
 
 ## Tests
 
-Auf dem PC: `scons ... tests=yes`, dann `--test --test-case="*UIToolkit*"` (7 Fälle: Werte, USS-Parser, Deklarationen,
-UXML-Aufbau, Kaskade/Pseudo-Klassen, Flex-Layout, UIDocument). Sicht-Test: das Beispielprojekt öffnen und starten.
+On the PC: `scons ... tests=yes`, then `--test --test-case="*UIToolkit*"` (7 cases: values, USS parser, declarations,
+UXML building, cascade/pseudo-classes, flex layout, UIDocument). Visual check: open the example project and run it.
 
 ## Plan
 
-2. UI-Builder-Fenster (Hierarchie, Bibliothek, Stile, Inspector mit Stilfeldern, Vorschau mit Testdaten, Signale per Klick).
-3. Unity-Import: UIDocument-Komponenten aus Szenen, `PanelSettings`-Assets, `.uxml`/`.uss` mitkopieren (mit dem Thread „Unity-Projekte im Fork öffnen“ abstimmen).
-4. Nachlegen: Grid-Layout, Welt-UI, Daten-Binding, Übergänge, `ListView`.
+2. UI Builder window (hierarchy, library, styles, inspector with style fields, preview with test data, signals per click).
+3. Unity import: UIDocument components from scenes, `PanelSettings` assets, copy `.uxml`/`.uss` along (agree with the thread "Unity-Projekte im Fork öffnen").
+4. Later: grid layout, world-space UI, data binding, transitions, `ListView`.

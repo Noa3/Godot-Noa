@@ -1546,6 +1546,45 @@ void GI::SDFGI::update_cascades() {
 }
 
 #ifndef BBLIGHT_DISABLED
+RID GI::bblight_field_texture(uint32_t p_field_id) {
+	HashMap<uint32_t, RID>::Iterator it = bblight_field_textures.find(p_field_id);
+	if (it) {
+		return it->value;
+	}
+	SDFProxyRegistry::Field field;
+	if (!SDFProxyRegistry::get_singleton()->get_field(p_field_id, field) || field.size == 0 || field.data.size() != int(field.size * field.size * field.size)) {
+		return RID();
+	}
+	RD::TextureFormat tf;
+	tf.format = RD::DATA_FORMAT_R8_UNORM;
+	tf.width = field.size;
+	tf.height = field.size;
+	tf.depth = field.size;
+	tf.texture_type = RD::TEXTURE_TYPE_3D;
+	tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT;
+	Vector<Vector<uint8_t>> data;
+	data.push_back(field.data);
+	RID texture = RD::get_singleton()->texture_create(tf, RD::TextureView(), data);
+	RD::get_singleton()->set_resource_name(texture, "BBLight Mesh Field");
+	bblight_field_textures[p_field_id] = texture;
+	return texture;
+}
+
+void GI::bblight_prune_field_textures() {
+	LocalVector<uint32_t> gone;
+	for (const KeyValue<uint32_t, RID> &kv : bblight_field_textures) {
+		if (!SDFProxyRegistry::get_singleton()->has_field(kv.key)) {
+			gone.push_back(kv.key);
+		}
+	}
+	for (uint32_t id : gone) {
+		RD::get_singleton()->free_rid(bblight_field_textures[id]);
+		bblight_field_textures.erase(id);
+	}
+}
+#endif
+
+#ifndef BBLIGHT_DISABLED
 void GI::SDFGI::bblight_restore_dynamic() {
 	for (Cascade &c : cascades) {
 		if (c.bblight_stamped) {
@@ -1604,9 +1643,43 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 		return;
 	}
 
+	// Mesh fields: each one that is used needs a GPU texture, at most BBLIGHT_MAX_FIELDS different ones per frame.
+	// The others (and fields that are gone) are drawn as their box.
+	gi->bblight_prune_field_textures();
+	RID field_textures[SDFGIShader::BBLIGHT_MAX_FIELDS];
+	uint32_t field_ids[SDFGIShader::BBLIGHT_MAX_FIELDS];
+	uint32_t field_count = 0;
+	LocalVector<int> field_slot;
+	field_slot.resize(proxies.size());
+	for (uint32_t i = 0; i < proxies.size(); i++) {
+		field_slot[i] = 0;
+		if (proxies[i].shape != SDFProxyRegistry::SHAPE_FIELD) {
+			continue;
+		}
+		int found = -1;
+		for (uint32_t f = 0; f < field_count; f++) {
+			if (field_ids[f] == proxies[i].field) {
+				found = int(f);
+			}
+		}
+		if (found < 0 && field_count < SDFGIShader::BBLIGHT_MAX_FIELDS) {
+			const RID texture = gi->bblight_field_texture(proxies[i].field);
+			if (texture.is_valid()) {
+				field_ids[field_count] = proxies[i].field;
+				field_textures[field_count] = texture;
+				found = int(field_count++);
+			}
+		}
+		if (found < 0) {
+			proxies[i].shape = SDFProxyRegistry::SHAPE_BOX;
+		} else {
+			field_slot[i] = found;
+		}
+	}
+
 	const uint32_t slots = SDFProxyRegistry::MAX_PROXIES;
 	LocalVector<float> data; // Four vec4 per proxy, 'slots' proxies per cascade.
-	data.resize(max_cascades * slots * 16);
+	data.resize(max_cascades * slots * 20);
 	uint32_t counts[SDFGI::MAX_CASCADES] = {};
 
 	const int32_t half = int32_t(cascade_size >> 1);
@@ -1617,7 +1690,8 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 		const double lo[3] = { (c.position.x - half) * scale[0], (c.position.y - half) * scale[1], (c.position.z - half) * scale[2] };
 		const double hi[3] = { lo[0] + cascade_size * scale[0], lo[1] + cascade_size * scale[1], lo[2] + cascade_size * scale[2] };
 
-		for (const SDFProxyRegistry::Proxy &proxy : proxies) {
+		for (uint32_t proxy_index = 0; proxy_index < proxies.size(); proxy_index++) {
+			const SDFProxyRegistry::Proxy &proxy = proxies[proxy_index];
 			// Bounding radius of the shape in meters.
 			double radius = proxy.size.length();
 			if (proxy.shape == SDFProxyRegistry::SHAPE_SPHERE) {
@@ -1644,7 +1718,7 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 
 			// Voxel index + 0.5 -> local position of the proxy in meters: local = R^T * (scale * (index + position - half) - origin).
 			const Basis &b = proxy.transform.basis;
-			float *entry = data.ptr() + (ci * slots + counts[ci]) * 16;
+			float *entry = data.ptr() + (ci * slots + counts[ci]) * 20;
 			for (int row = 0; row < 3; row++) {
 				double t = 0.0;
 				for (int col = 0; col < 3; col++) {
@@ -1658,7 +1732,12 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 			shape[0] = float(proxy.shape);
 			shape[1] = proxy.size.x;
 			shape[2] = proxy.size.y;
-			shape[3] = proxy.size.z; // Box: half extents. Sphere: radius in y. Capsule: radius in y, half length in z.
+			shape[3] = proxy.size.z; // Box: half extents. Sphere: radius in y. Capsule: radius in y, half length in z. Field: half extents of its box.
+			float *extra = entry + 16;
+			extra[0] = float(field_slot[proxy_index]);
+			extra[1] = proxy.field_scale;
+			extra[2] = 0;
+			extra[3] = 0;
 			counts[ci]++;
 		}
 	}
@@ -1672,7 +1751,7 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 	}
 
 	if (bblight_proxy_buffer.is_null()) {
-		bblight_proxy_buffer = RD::get_singleton()->storage_buffer_create(SDFGI::MAX_CASCADES * slots * 16 * sizeof(float));
+		bblight_proxy_buffer = RD::get_singleton()->storage_buffer_create(SDFGI::MAX_CASCADES * slots * 20 * sizeof(float));
 		RD::get_singleton()->set_resource_name(bblight_proxy_buffer, "BBLight SDF Proxies");
 	}
 	RD::get_singleton()->buffer_update(bblight_proxy_buffer, 0, data.size() * sizeof(float), data.ptr());
@@ -1706,7 +1785,15 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 			continue;
 		}
 		Cascade &c = cascades[ci];
-		if (c.bblight_stamp_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(c.bblight_stamp_uniform_set)) {
+		uint64_t signature = 1469598103934665603ULL;
+		for (uint32_t f = 0; f < field_count; f++) {
+			signature = (signature ^ field_textures[f].get_id()) * 1099511628211ULL;
+		}
+		if (c.bblight_stamp_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(c.bblight_stamp_uniform_set) || c.bblight_stamp_signature != signature) {
+			if (c.bblight_stamp_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(c.bblight_stamp_uniform_set)) {
+				RD::get_singleton()->free_rid(c.bblight_stamp_uniform_set);
+			}
+			c.bblight_stamp_signature = signature;
 			Vector<RD::Uniform> uniforms;
 			{
 				RD::Uniform u;
@@ -1720,6 +1807,23 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 				u.binding = 1;
 				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
 				u.append_id(bblight_proxy_buffer);
+				uniforms.push_back(u);
+			}
+			{
+				RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
+				RD::Uniform u;
+				u.binding = 2;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				for (uint32_t f = 0; f < SDFGIShader::BBLIGHT_MAX_FIELDS; f++) {
+					u.append_id(f < field_count ? field_textures[f] : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				}
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 3;
+				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+				u.append_id(RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
 				uniforms.push_back(u);
 			}
 			c.bblight_stamp_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, gi->sdfgi_shader.bblight_stamp_shader_version, 0);
@@ -3740,6 +3844,10 @@ GI::~GI() {
 
 	sdfgi_shader.debug_pipeline.free();
 #ifndef BBLIGHT_DISABLED
+	for (const KeyValue<uint32_t, RID> &kv : bblight_field_textures) {
+		RD::get_singleton()->free_rid(kv.value);
+	}
+	bblight_field_textures.clear();
 	sdfgi_shader.bblight_stamp_pipeline.free();
 	if (sdfgi_shader.bblight_stamp_shader.is_valid()) {
 		sdfgi_shader.bblight_stamp.version_free(sdfgi_shader.bblight_stamp_shader);

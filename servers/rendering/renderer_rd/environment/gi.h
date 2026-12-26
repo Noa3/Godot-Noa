@@ -318,6 +318,8 @@ private:
 		RID bblight_stamp_shader_version;
 		PipelineDeferredRD bblight_stamp_pipeline;
 
+		static const uint32_t BBLIGHT_MAX_FIELDS = 8;
+
 		struct BBLightStampPushConstant {
 			uint32_t first_proxy;
 			uint32_t proxy_count;
@@ -455,6 +457,13 @@ private:
 		RID integrate_default_sky_uniform_set;
 
 	} sdfgi_shader;
+
+#ifndef BBLIGHT_DISABLED
+	// BBLight: GPU copies of the baked mesh fields (SDFProxyRegistry fields), by field id.
+	HashMap<uint32_t, RID> bblight_field_textures;
+	RID bblight_field_texture(uint32_t p_field_id);
+	void bblight_prune_field_textures();
+#endif
 
 public:
 	static GI *get_singleton() { return singleton; }
@@ -636,6 +645,7 @@ public:
 			// BBLight dynamic objects: copy of the static distance field, and the pass that writes the proxies into it.
 			RID sdf_backup_tex;
 			RID bblight_stamp_uniform_set;
+			uint64_t bblight_stamp_signature = 0; // Which textures the set was made for.
 			bool bblight_stamped = false;
 #endif
 

@@ -30,8 +30,13 @@
 
 #pragma once
 
+#include "mesh_sdf.h"
+
 #include "core/object/object.h"
+#include "core/object/worker_thread_pool.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 
 class MeshInstance3D;
 class Node;
@@ -53,6 +58,23 @@ class SDFAutoProxies : public Object {
 
 	static constexpr uint32_t CHECK_INTERVAL = 30; // Frames between two full checks of one mesh.
 	static constexpr uint32_t MAX_CAPSULES_PER_MESH = 8;
+
+	// A mesh field being baked or baked. One per Mesh resource, shared by all instances.
+	struct FieldJob {
+		Vector<Face3> faces;
+		MeshSDF sdf;
+		WorkerThreadPool::TaskID task = WorkerThreadPool::INVALID_TASK_ID;
+		SafeFlag done;
+		bool ok = false;
+		bool finished = false; // Result collected.
+		uint32_t field_id = 0; // 0: use the box (not baked yet, not worth it, or failed).
+	};
+	HashMap<ObjectID, FieldJob *> field_jobs;
+
+	static void _bake_task(void *p_job);
+	FieldJob *_field_job(MeshInstance3D *p_mesh);
+	void _collect_fields();
+	void _free_fields();
 
 	uint32_t frame = 0;
 

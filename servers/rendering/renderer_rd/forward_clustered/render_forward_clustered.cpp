@@ -4148,7 +4148,8 @@ void RenderForwardClustered::_update_sdf_proxy_buffer(const RenderDataRD *p_rend
 				entry[row * 4 + 2] = inverse[row][2];
 				entry[row * 4 + 3] = offset[row];
 			}
-			entry[12] = float(proxy.shape);
+			// The far shadows know boxes, spheres and capsules: a mesh field counts as its box there.
+			entry[12] = float(proxy.shape == SDFProxyRegistry::SHAPE_FIELD ? SDFProxyRegistry::SHAPE_BOX : proxy.shape);
 			entry[13] = proxy.size.x;
 			entry[14] = proxy.size.y;
 			entry[15] = proxy.size.z;

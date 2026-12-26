@@ -32,8 +32,8 @@
 
 #include "core/math/transform_3d.h"
 #include "core/os/mutex.h"
-#include "core/templates/safe_refcount.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 
 // Simple shapes (box, sphere, capsule) that stand in for moving objects in the SDF far shadows.
 // The SDFGI distance field only knows static geometry, so a character would cast no shadow beyond the shadow map range.
@@ -45,6 +45,7 @@ public:
 		SHAPE_BOX, // size = half extents.
 		SHAPE_SPHERE, // size.x = radius.
 		SHAPE_CAPSULE, // size.x = radius, size.y = half length of the straight part, along the local Y axis.
+		SHAPE_FIELD, // BBLight (Godot-Noa): a baked distance field of a mesh. size = half extents of the field box, see Proxy::field.
 	};
 
 	// The shader can test this many proxies per pixel. The nearest ones to the camera are used.
@@ -54,6 +55,18 @@ public:
 		Transform3D transform; // World space, orthonormal basis (scale is already in size).
 		Shape shape = SHAPE_BOX;
 		Vector3 size;
+		uint32_t field = 0; // SHAPE_FIELD: id from create_field().
+		float field_scale = 1.0; // SHAPE_FIELD: distance range of the field in meters (distance of a stored value 1.0 from the surface).
+	};
+
+	// A baked signed distance field of a mesh, a cube of 8-bit values: 0.5 = on the surface, below = inside, above = outside,
+	// 0 and 1 = field_range away. The field box has the mesh bounds plus a margin. Fields are made on the CPU (see sdf_auto_proxies)
+	// and uploaded to the GPU by the renderer when a proxy uses them.
+	struct Field {
+		Vector<uint8_t> data;
+		uint32_t size = 0; // Cells per axis.
+		float range = 1.0; // Meters at scale 1.
+		bool used = false;
 	};
 
 private:
@@ -63,6 +76,8 @@ private:
 	};
 
 	mutable Mutex mutex;
+	LocalVector<Field> fields;
+	LocalVector<uint32_t> free_fields;
 	LocalVector<Entry> entries;
 	LocalVector<uint32_t> free_slots;
 	SafeNumeric<uint32_t> count;
@@ -72,7 +87,13 @@ public:
 
 	// Returns a handle for update_proxy() and free_proxy().
 	uint32_t create_proxy();
-	void update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size);
+	void update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size, uint32_t p_field = 0, float p_field_scale = 1.0);
+
+	// Ids start at 1. A field stays until free_field(); proxies that use a freed field are drawn as boxes by the renderer.
+	uint32_t create_field(const Vector<uint8_t> &p_data, uint32_t p_size, float p_range);
+	void free_field(uint32_t p_id);
+	bool get_field(uint32_t p_id, Field &r_field) const; // Copies the data: call it only when a texture must be made.
+	bool has_field(uint32_t p_id) const;
 	void free_proxy(uint32_t p_handle);
 
 	// Number of registered proxies, readable without taking the lock.

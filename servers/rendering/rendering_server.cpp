@@ -3925,6 +3925,8 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/strength", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
 	GLOBAL_DEF("rendering/global_illumination/bblight/dynamic_objects", false);
 	GLOBAL_DEF("rendering/global_illumination/bblight/auto_proxies", true);
+	GLOBAL_DEF("rendering/global_illumination/bblight/mesh_fields", true);
+	GLOBAL_DEF("rendering/global_illumination/bblight/bake_fields_at_runtime", false);
 
 	GLOBAL_DEF_RST("rendering/environment/fog/use_legacy_blending", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_size", PROPERTY_HINT_RANGE, "16,512,1"), 64);

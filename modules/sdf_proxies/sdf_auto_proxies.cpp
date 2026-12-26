@@ -34,6 +34,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
+#include "core/os/os.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/skeleton_3d.h"
@@ -59,6 +60,81 @@ void SDFAutoProxies::destroy() {
 
 SDFAutoProxies::~SDFAutoProxies() {
 	_release_all();
+	_free_fields();
+}
+
+void SDFAutoProxies::_bake_task(void *p_job) {
+	FieldJob *job = static_cast<FieldJob *>(p_job);
+	job->ok = MeshSDF::compute(job->faces, job->sdf);
+	job->done.set();
+}
+
+// Jobs are only started where baking is allowed: in the editor (and in games started from it), or when the project asks for it.
+// An exported game never bakes at first use, that would stutter; a mesh without a baked field keeps its box.
+SDFAutoProxies::FieldJob *SDFAutoProxies::_field_job(MeshInstance3D *p_mesh) {
+	Ref<Mesh> mesh = p_mesh->get_mesh();
+	const ObjectID id = mesh->get_instance_id();
+	HashMap<ObjectID, FieldJob *>::Iterator it = field_jobs.find(id);
+	if (it) {
+		return it->value;
+	}
+	if (!bool(GLOBAL_GET("rendering/global_illumination/bblight/mesh_fields"))) {
+		return nullptr;
+	}
+	if (!OS::get_singleton()->has_feature("editor") && !bool(GLOBAL_GET("rendering/global_illumination/bblight/bake_fields_at_runtime"))) {
+		return nullptr;
+	}
+	FieldJob *job = memnew(FieldJob);
+	job->faces = mesh->get_faces();
+	field_jobs[id] = job;
+	if (job->faces.size() > int(MeshSDF::MAX_TRIANGLES) || job->faces.is_empty()) {
+		job->finished = true; // Too big or empty: keeps its box.
+		return job;
+	}
+	job->task = WorkerThreadPool::get_singleton()->add_native_task(&SDFAutoProxies::_bake_task, job, false, "BBLight mesh field");
+	return job;
+}
+
+// Takes the results of finished background jobs. A field is only kept when the mesh is far from a box (an L, a ring).
+void SDFAutoProxies::_collect_fields() {
+	SDFProxyRegistry *registry = SDFProxyRegistry::get_singleton();
+	LocalVector<ObjectID> dead;
+	for (KeyValue<ObjectID, FieldJob *> &kv : field_jobs) {
+		FieldJob *job = kv.value;
+		if (!job->finished && job->done.is_set()) {
+			WorkerThreadPool::get_singleton()->wait_for_task_completion(job->task);
+			job->finished = true;
+			if (job->ok && job->sdf.fill < 0.7f) {
+				job->field_id = registry->create_field(job->sdf.data, MeshSDF::SIZE, job->sdf.range);
+			}
+		}
+		if (ObjectDB::get_instance(kv.key) == nullptr && job->finished) {
+			dead.push_back(kv.key);
+		}
+	}
+	for (ObjectID id : dead) {
+		FieldJob *job = field_jobs[id];
+		if (job->field_id != 0) {
+			registry->free_field(job->field_id);
+		}
+		memdelete(job);
+		field_jobs.erase(id);
+	}
+}
+
+void SDFAutoProxies::_free_fields() {
+	SDFProxyRegistry *registry = SDFProxyRegistry::get_singleton();
+	for (KeyValue<ObjectID, FieldJob *> &kv : field_jobs) {
+		FieldJob *job = kv.value;
+		if (!job->finished) {
+			WorkerThreadPool::get_singleton()->wait_for_task_completion(job->task);
+		}
+		if (job->field_id != 0) {
+			registry->free_field(job->field_id);
+		}
+		memdelete(job);
+	}
+	field_jobs.clear();
 }
 
 void SDFAutoProxies::idle_callback() {
@@ -197,7 +273,15 @@ void SDFAutoProxies::_write(Entry &p_entry, MeshInstance3D *p_mesh) {
 		if (p_entry.handles.is_empty()) {
 			p_entry.handles.push_back(registry->create_proxy());
 		}
-		registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_BOX, aabb.size * 0.5 * scale);
+		FieldJob *job = _field_job(p_mesh);
+		if (job != nullptr && job->field_id != 0) {
+			// The baked field of the mesh: its box is the mesh bounds plus a margin.
+			t.origin = global.xform(job->sdf.box.get_center());
+			const real_t mean_scale = (scale.x + scale.y + scale.z) / 3.0;
+			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_FIELD, job->sdf.box.size * 0.5 * scale, job->field_id, job->sdf.range * mean_scale);
+		} else {
+			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_BOX, aabb.size * 0.5 * scale);
+		}
 		count = 1;
 	} else {
 		for (uint32_t i = 0; i < capsule_transforms.size(); i++) {
@@ -227,6 +311,7 @@ void SDFAutoProxies::_update() {
 	if (!want_active) {
 		if (active) {
 			_release_all();
+			_free_fields();
 			active = false;
 		}
 		return;
@@ -241,6 +326,8 @@ void SDFAutoProxies::_update() {
 		entries.clear();
 		_scan(tree->get_root());
 	}
+
+	_collect_fields();
 
 	Vector3 camera;
 	if (Camera3D *cam = tree->get_root()->get_camera_3d()) {

@@ -13,7 +13,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["BBTerrain", "BBTerrainData"]
+    return ["BBTerrain", "BBTerrainData", "BBTerrainFoliage"]
 
 
 def get_doc_path():

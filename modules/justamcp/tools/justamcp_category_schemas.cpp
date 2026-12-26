@@ -517,7 +517,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("list_export_presets", "Reads and returns all export presets from export_presets.cfg.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("export_project", "Runs a headless export and returns the process exit status and export path.",
-			Vector<String>{ "preset_index", "number", "preset_name", "string", "debug", "boolean" }, Vector<String>{}, "required");
+			Vector<String>{ "preset_index", "number", "preset_name", "string", "output_path", "string", "debug", "boolean" }, Vector<String>{}, "required");
 	add_schema("export_smoke", "Launches an exported binary for a bounded interval and returns exit status, timeout, and the output tail.",
 			Vector<String>{ "path", "string", "timeout_ms", "number" }, Vector<String>{ "path" }, "required");
 	add_schema("export_release", "Exports the project using the release preset.",
@@ -1205,8 +1205,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "options", "object" }, Vector<String>{});
 	add_schema("get_image_info", "Reads an image width, height, and format.",
 			Vector<String>{ "path", "string" }, Vector<String>{});
-	add_schema("diff_images", "Samples two images and reports how many sampled pixels differ.",
-			Vector<String>{ "left", "string", "right", "string" }, Vector<String>{});
+	add_schema("diff_images", "Compares two image files pixel by pixel (res://, user:// or absolute paths). Reports different, different_ratio, max_channel_delta, changed_area and match; threshold (0-255) is a per-channel tolerance; output writes a difference PNG.",
+			Vector<String>{ "image_a", "string", "image_b", "string", "threshold", "number", "output", "string" }, Vector<String>{ "image_a", "image_b" });
 
 	current_category = "analysis_tools";
 	is_core = false;
@@ -1220,7 +1220,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	current_category = "export_tools";
 	is_core = false;
 	add_schema("create_export_preset", "Appends an export preset to export_presets.cfg.",
-			Vector<String>{ "path", "string", "name", "string", "platform", "string" }, Vector<String>{});
+			Vector<String>{ "path", "string", "name", "string", "platform", "string", "export_path", "string" }, Vector<String>{});
 
 	current_category = "debugger_tools";
 	is_core = false;

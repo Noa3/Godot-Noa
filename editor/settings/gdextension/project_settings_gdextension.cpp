@@ -52,6 +52,7 @@ void ProjectSettingsGDExtension::_notification(int p_what) {
 		case NOTIFICATION_READY: {
 			extension_list->connect("button_clicked", callable_mp(this, &ProjectSettingsGDExtension::_cell_button_pressed));
 			extension_list->connect("item_activated", callable_mp(this, &ProjectSettingsGDExtension::_on_item_activated));
+			extension_list->connect("item_edited", callable_mp(this, &ProjectSettingsGDExtension::_on_item_edited));
 		} break;
 	}
 }
@@ -71,6 +72,32 @@ void ProjectSettingsGDExtension::_cell_button_pressed(Object *p_item, int p_colu
 	}
 }
 
+void ProjectSettingsGDExtension::_on_item_edited() {
+	if (updating_tree) {
+		return;
+	}
+	TreeItem *item = extension_list->get_edited();
+	if (item == nullptr || extension_list->get_edited_column() != COLUMN_ENABLED) {
+		return;
+	}
+
+	const String path = item->get_metadata(COLUMN_PATH);
+	PackedStringArray disabled = GDExtensionManager::get_disabled_extensions();
+	const int64_t idx = disabled.find(path);
+	if (item->is_checked(COLUMN_ENABLED)) {
+		if (idx >= 0) {
+			disabled.remove_at(idx);
+		}
+	} else if (idx < 0) {
+		disabled.push_back(path);
+	}
+
+	// Setting the default (empty) value removes the entry from project.godot.
+	ProjectSettings::get_singleton()->set_setting("gdextension/disabled_extensions", disabled);
+	ProjectSettings::get_singleton()->save();
+	restart_label->show();
+}
+
 void ProjectSettingsGDExtension::_on_item_activated() {
 	TreeItem *item = extension_list->get_selected();
 	if (item == nullptr) {
@@ -81,26 +108,46 @@ void ProjectSettingsGDExtension::_on_item_activated() {
 }
 
 void ProjectSettingsGDExtension::_update_extension_tree() {
+	updating_tree = true;
 	extension_list->clear();
 	TreeItem *root = extension_list->create_item();
 	GDExtensionManager *gdext_man = GDExtensionManager::get_singleton();
-	const Vector<String> extensions = gdext_man->get_loaded_extensions();
+
+	// Loaded extensions, followed by the ones that are disabled (and therefore not loaded).
+	Vector<String> extensions = gdext_man->get_loaded_extensions();
+	for (const String &disabled_path : GDExtensionManager::get_disabled_extensions()) {
+		if (!extensions.has(disabled_path)) {
+			extensions.push_back(disabled_path);
+		}
+	}
+
 	for (const String &extension_path : extensions) {
-		const Ref<GDExtension> gdextension = gdext_man->get_extension(extension_path);
-		ERR_CONTINUE(gdextension.is_null());
+		const bool enabled = !GDExtensionManager::is_extension_disabled(extension_path);
+		const Ref<GDExtension> gdextension = enabled ? gdext_man->get_extension(extension_path) : Ref<GDExtension>();
+		if (enabled) {
+			ERR_CONTINUE(gdextension.is_null());
+		}
 		TreeItem *item = extension_list->create_item(root);
+		item->set_cell_mode(COLUMN_ENABLED, TreeItem::CELL_MODE_CHECK);
+		item->set_editable(COLUMN_ENABLED, true);
+		item->set_checked(COLUMN_ENABLED, enabled);
+		item->set_tooltip_text(COLUMN_ENABLED, TTR("Disabled extensions are not loaded and not exported. Takes effect after restarting the editor."));
 		item->set_text(COLUMN_PATH, extension_path);
+		item->set_metadata(COLUMN_PATH, extension_path);
+
 		Ref<ConfigFile> gdext_config;
 		gdext_config.instantiate();
-		Error err = gdext_config->load(extension_path);
-		ERR_CONTINUE(err != OK);
-		item->set_text(COLUMN_MIN_VERSION, gdext_config->get_value("configuration", "compatibility_minimum", ""));
-		item->set_text(COLUMN_MAX_VERSION, gdext_config->get_value("configuration", "compatibility_maximum", ""));
-		if (gdextension->is_reloadable()) {
+		if (gdext_config->load(extension_path) == OK) {
+			item->set_text(COLUMN_MIN_VERSION, gdext_config->get_value("configuration", "compatibility_minimum", ""));
+			item->set_text(COLUMN_MAX_VERSION, gdext_config->get_value("configuration", "compatibility_maximum", ""));
+		} else if (enabled) {
+			continue;
+		}
+		if (enabled && gdextension->is_reloadable()) {
 			item->add_button(COLUMN_RELOAD, get_editor_theme_icon(SNAME("Reload")), COLUMN_RELOAD, false, TTRC("Reload Extension"));
 		}
-		item->set_metadata(COLUMN_PATH, extension_path);
 	}
+	updating_tree = false;
 }
 
 ProjectSettingsGDExtension::ProjectSettingsGDExtension() {
@@ -111,6 +158,10 @@ ProjectSettingsGDExtension::ProjectSettingsGDExtension() {
 	title_hb->add_child(label);
 	title_hb->add_spacer();
 	add_child(title_hb);
+	restart_label = memnew(Label(TTRC("Restart the editor for the changes to take effect.")));
+	restart_label->set_theme_type_variation("HeaderSmall");
+	restart_label->hide();
+	add_child(restart_label);
 	// Create the tree.
 	extension_list = memnew(Tree);
 	extension_list->set_v_size_flags(SIZE_EXPAND_FILL);
@@ -120,22 +171,27 @@ ProjectSettingsGDExtension::ProjectSettingsGDExtension() {
 	// Configure tree columns.
 	extension_list->set_columns(COLUMN_MAX);
 	extension_list->set_column_titles_visible(true);
+	extension_list->set_column_title(COLUMN_ENABLED, TTRC("Enabled"));
 	extension_list->set_column_title(COLUMN_PATH, TTRC("Path"));
 	extension_list->set_column_title(COLUMN_MIN_VERSION, TTRC("Min Version"));
 	extension_list->set_column_title(COLUMN_MAX_VERSION, TTRC("Max Version"));
 	extension_list->set_column_title(COLUMN_RELOAD, TTRC("Reload"));
+	extension_list->set_column_title_alignment(COLUMN_ENABLED, HORIZONTAL_ALIGNMENT_LEFT);
 	extension_list->set_column_title_alignment(COLUMN_PATH, HORIZONTAL_ALIGNMENT_LEFT);
 	extension_list->set_column_title_alignment(COLUMN_MIN_VERSION, HORIZONTAL_ALIGNMENT_LEFT);
 	extension_list->set_column_title_alignment(COLUMN_MAX_VERSION, HORIZONTAL_ALIGNMENT_LEFT);
 	extension_list->set_column_title_alignment(COLUMN_RELOAD, HORIZONTAL_ALIGNMENT_LEFT);
+	extension_list->set_column_expand(COLUMN_ENABLED, false);
 	extension_list->set_column_expand(COLUMN_PATH, true);
 	extension_list->set_column_expand(COLUMN_MIN_VERSION, false);
 	extension_list->set_column_expand(COLUMN_MAX_VERSION, false);
 	extension_list->set_column_expand(COLUMN_RELOAD, false);
+	extension_list->set_column_clip_content(COLUMN_ENABLED, true);
 	extension_list->set_column_clip_content(COLUMN_PATH, true);
 	extension_list->set_column_clip_content(COLUMN_MIN_VERSION, true);
 	extension_list->set_column_clip_content(COLUMN_MAX_VERSION, true);
 	extension_list->set_column_clip_content(COLUMN_RELOAD, true);
+	extension_list->set_column_custom_minimum_width(COLUMN_ENABLED, 70 * EDSCALE);
 	extension_list->set_column_custom_minimum_width(COLUMN_PATH, 300 * EDSCALE);
 	extension_list->set_column_custom_minimum_width(COLUMN_MIN_VERSION, 100 * EDSCALE);
 	extension_list->set_column_custom_minimum_width(COLUMN_MAX_VERSION, 100 * EDSCALE);

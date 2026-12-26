@@ -208,6 +208,9 @@ opts.Add(BoolVariable("opengl3", "Enable the OpenGL/GLES3 rendering driver", Tru
 opts.Add(BoolVariable("d3d12", "Enable the Direct3D 12 rendering driver on supported platforms", False))
 opts.Add(BoolVariable("metal", "Enable the Metal rendering driver on supported platforms (Apple arm64 only)", False))
 opts.Add(BoolVariable("use_volk", "Use the volk library to load the Vulkan loader dynamically", True))
+opts.Add(BoolVariable("raytracing", "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary", True))
+opts.Add(BoolVariable("use_streamline", "Enable Streamline support", True))
+opts.Add(BoolVariable("use_aftermath", "Enable NVIDIA Nsight Aftermath GPU crash dump support", False))
 opts.Add(BoolVariable("accesskit", "Enable the AccessKit driver for screen reader support", True))
 opts.Add(BoolVariable("angle", "Enable the ANGLE rendering driver for OpenGL ES 3.0 on supported platforms", True))
 opts.Add(BoolVariable("sdl", "Enable the SDL3 input driver", True))
@@ -303,6 +306,13 @@ opts.Add(
 )
 opts.Add(BoolVariable("use_precise_math_checks", "Math checks use very precise epsilon (debug option)", False))
 opts.Add(BoolVariable("strict_checks", "Enforce stricter checks (debug option)", False))
+opts.Add(
+    BoolVariable(
+        "error_backtrace",
+        "Dump native C++ stack traces to stderr on each printed engine error (slow); use debug_symbols for file:line where supported",
+        False,
+    )
+)
 opts.Add(
     BoolVariable(
         "limit_transitive_includes", "Attempt to limit the amount of transitive includes in system headers", True
@@ -611,6 +621,35 @@ if not env["deprecated"]:
 if env["precision"] == "double":
     env.Append(CPPDEFINES=["REAL_T_IS_DOUBLE"])
 
+
+if env["use_streamline"]:
+    if env["platform"] == "windows":
+        env.AppendUnique(CPPDEFINES=["STREAMLINE_ENABLED"])
+    else:
+        env["use_streamline"] = False
+
+if env["use_aftermath"]:
+    if env["platform"] == "windows":
+        from misc.utility.thirdparty_fetch import fetch_zip
+
+        if not fetch_zip(
+            name="NVIDIA Nsight Aftermath SDK",
+            url=(
+                "https://developer.nvidia.com/downloads/assets/tools/secure/"
+                "nsight-aftermath-sdk/2025_5_0/windows_x64/"
+                "NVIDIA_Nsight_Aftermath_SDK_2025.5.0.25317-windows_x64.zip"
+            ),
+            dest_dir="thirdparty/aftermath/include",
+            zip_subdir="include",
+        ):
+            env["use_aftermath"] = False
+    else:
+        # Aftermath is Windows-only.
+        env["use_aftermath"] = False
+
+    if env["use_aftermath"]:
+        env.AppendUnique(CPPDEFINES=["AFTERMATH_ENABLED"])
+
 # Library Support
 if env["library_type"] != "executable":
     if "library" not in env.get("supported", []):
@@ -659,6 +698,9 @@ env.Append(RCFLAGS=env.get("rcflags", "").split())
 
 # Feature build profile
 env.disabled_classes = []
+env.profile_used_classes = None  # Godot-Noa: None when the profile has no list of used classes.
+env.profile_scan_complete = True
+env.profile_keep_modules = set()
 if env["build_profile"] != "":
     print(f'Using feature build profile: "{env["build_profile"]}"')
     import json
@@ -667,6 +709,11 @@ if env["build_profile"] != "":
         ft = json.load(open(env["build_profile"], "r", encoding="utf-8"))
         if "disabled_classes" in ft:
             env.disabled_classes = ft["disabled_classes"]
+        # Godot-Noa: all classes the project scan found, and modules to keep whatever the scan found.
+        if "used_classes" in ft:
+            env.profile_used_classes = set(ft["used_classes"])
+            env.profile_scan_complete = ft.get("scan_complete", True)
+        env.profile_keep_modules = {m.strip() for m in ft.get("keep_modules", "").split(",") if m.strip()}
         if "disabled_build_options" in ft:
             dbo = ft["disabled_build_options"]
             for c in dbo:
@@ -677,6 +724,10 @@ if env["build_profile"] != "":
     except FileNotFoundError:
         print_error(f'Feature build profile not found at: "{env["build_profile"]}"')
         Exit(255)
+
+# Must come after the build profile is applied, which can turn raytracing off.
+if not env["raytracing"]:
+    env.Append(CPPDEFINES=["RAYTRACING_DISABLED"])
 
 # 'dev_mode' and 'production' are aliases to set default options if they haven't been
 # set manually by the user.
@@ -696,6 +747,9 @@ if env["production"]:
 
 if env["strict_checks"]:
     env.Append(CPPDEFINES=["STRICT_CHECKS"])
+
+if env["error_backtrace"]:
+    env.Append(CPPDEFINES=["ERROR_BACKTRACE_ENABLED"])
 
 # Run SCU file generation script if in a SCU build.
 if env["scu_build"]:
@@ -1137,6 +1191,26 @@ for name, path in modules_detected.items():
     import config
 
     if config.can_build(env, env["platform"]):
+        # Godot-Noa: a module can opt in with `can_disable_if_unused()`. It is then left out of a build that uses a feature
+        # build profile when the project does not use any of its classes. Anything that cannot be scanned keeps the module in:
+        # the profile lists modules to keep, and a project with C# code (not scanned) keeps all of them.
+        if env["build_profile"] != "" and hasattr(config, "can_disable_if_unused") and config.can_disable_if_unused():
+            module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
+            module_unused = False
+            if module_classes and name not in env.profile_keep_modules:
+                if env.profile_used_classes is not None:
+                    module_unused = env.profile_scan_complete and not any(
+                        c in env.profile_used_classes for c in module_classes
+                    )
+                else:
+                    # An older profile without the list of used classes: the module goes when all its classes are disabled.
+                    module_unused = all(c in env.disabled_classes for c in module_classes)
+            if module_unused:
+                print(f'Module "{name}" is left out: the project does not use any of its classes.')
+                sys.path.remove(path)
+                sys.modules.pop("config")
+                continue
+
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):
             continue

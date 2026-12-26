@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Mathf" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Extra math helpers (smooth damping, angle utilities) for people moving over from other engines.
+	</brief_description>
+	<description>
+		Static helpers that complement the functions in [@GlobalScope]. All methods are static; the class cannot be instantiated. This class is part of the optional [code]unity_api[/code] module and can be left out of a build with [code]module_unity_api_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="delta_angle" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="current" type="float" />
+			<param index="1" name="target" type="float" />
+			<description>
+				Returns the shortest signed difference in degrees from [param current] to [param target], in the range from [code]-180[/code] to [code]180[/code].
+			</description>
+		</method>
+		<method name="lerp_angle_degrees" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="a" type="float" />
+			<param index="1" name="b" type="float" />
+			<param index="2" name="t" type="float" />
+			<description>
+				Interpolates between the angles [param a] and [param b] (in degrees) along the shortest path. [param t] is clamped between [code]0[/code] and [code]1[/code].
+			</description>
+		</method>
+		<method name="move_towards_angle" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="current" type="float" />
+			<param index="1" name="target" type="float" />
+			<param index="2" name="max_delta" type="float" />
+			<description>
+				Moves the angle [param current] (in degrees) towards [param target] along the shortest path by at most [param max_delta].
+			</description>
+		</method>
+		<method name="repeat" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="t" type="float" />
+			<param index="1" name="length" type="float" />
+			<description>
+				Wraps [param t] into the range from [code]0[/code] up to, but excluding, [param length].
+			</description>
+		</method>
+		<method name="smooth_damp" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="current" type="float" />
+			<param index="1" name="target" type="float" />
+			<param index="2" name="velocity" type="float" />
+			<param index="3" name="smooth_time" type="float" />
+			<param index="4" name="delta" type="float" />
+			<param index="5" name="max_speed" type="float" default="inf" />
+			<description>
+				Gradually changes [param current] towards [param target] like a critically damped spring, taking about [param smooth_time] seconds. Returns a [Dictionary] with the keys [code]"value"[/code] (the new value) and [code]"velocity"[/code] (the velocity to pass in on the next call).
+				[codeblock]
+				var vel := 0.0
+				func _process(delta):
+				    var r = Mathf.smooth_damp(position.x, target_x, vel, 0.3, delta)
+				    position.x = r.value
+				    vel = r.velocity
+				[/codeblock]
+			</description>
+		</method>
+		<method name="smooth_damp_vector2" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="current" type="Vector2" />
+			<param index="1" name="target" type="Vector2" />
+			<param index="2" name="velocity" type="Vector2" />
+			<param index="3" name="smooth_time" type="float" />
+			<param index="4" name="delta" type="float" />
+			<param index="5" name="max_speed" type="float" default="inf" />
+			<description>
+				[Vector2] version of [method smooth_damp].
+			</description>
+		</method>
+		<method name="smooth_damp_vector3" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="current" type="Vector3" />
+			<param index="1" name="target" type="Vector3" />
+			<param index="2" name="velocity" type="Vector3" />
+			<param index="3" name="smooth_time" type="float" />
+			<param index="4" name="delta" type="float" />
+			<param index="5" name="max_speed" type="float" default="inf" />
+			<description>
+				[Vector3] version of [method smooth_damp].
+			</description>
+		</method>
+	</methods>
+</class>

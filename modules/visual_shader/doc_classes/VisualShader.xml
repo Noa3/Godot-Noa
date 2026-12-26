@@ -225,7 +225,10 @@
 		<constant name="TYPE_TEXTURE_BLIT" value="10" enum="Type">
 			A shader used to process blit calls to a DrawableTexture.
 		</constant>
-		<constant name="TYPE_MAX" value="11" enum="Type">
+		<constant name="TYPE_POST_PROCESS" value="11" enum="Type">
+			A shader used for full-screen post-processing effects, which run for every pixel of the 3D view after everything has been drawn.
+		</constant>
+		<constant name="TYPE_MAX" value="12" enum="Type">
 			Represents the size of the [enum Type] enum.
 		</constant>
 		<constant name="VARYING_MODE_VERTEX_TO_FRAG_LIGHT" value="0" enum="VaryingMode">

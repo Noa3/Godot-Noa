@@ -43,20 +43,31 @@
 #define PACK_FORMAT_VERSION_V2 2
 #define PACK_FORMAT_VERSION_V3 3
 #define PACK_FORMAT_VERSION_V4 4
+// Godot-Noa: the layout of V4, and files may be stored compressed (PACK_FILE_COMPRESSED). Only written when
+// at least one file is compressed, so that other engines refuse the pack with a clear message instead of
+// reading compressed bytes as if they were the file. The header must carry PACK_COMPRESSED_FILES as well.
+#define PACK_FORMAT_VERSION_V5 5
 
 // The current packed file format version number.
 #define PACK_FORMAT_VERSION PACK_FORMAT_VERSION_V4
+
+// A compressed file starts with this header (in the pack, after decryption): magic, method, compressed size.
+#define PACK_COMPRESSED_MAGIC 0x315A4E47 // "GNZ1" in ASCII.
+#define PACK_COMPRESSED_METHOD_ZSTD 1
+#define PACK_COMPRESSED_HEADER_SIZE 16
 
 enum PackFlags {
 	PACK_DIR_ENCRYPTED = 1 << 0,
 	PACK_REL_FILEBASE = 1 << 1,
 	PACK_SPARSE_BUNDLE = 1 << 2,
+	PACK_COMPRESSED_FILES = 1 << 8, // Godot-Noa: the pack has compressed files (version 5).
 };
 
 enum PackFileFlags {
 	PACK_FILE_ENCRYPTED = 1 << 0,
 	PACK_FILE_REMOVAL = 1 << 1,
 	PACK_FILE_DELTA = 1 << 2,
+	PACK_FILE_COMPRESSED = 1 << 8, // Godot-Noa: stored with Zstandard; the directory size is the unpacked size.
 };
 
 class PackSource;
@@ -76,6 +87,7 @@ public:
 		bool encrypted;
 		bool bundle;
 		bool delta;
+		bool compressed = false;
 		String salt;
 	};
 
@@ -131,7 +143,7 @@ private:
 
 public:
 	void add_pack_source(PackSource *p_source);
-	void add_path(const String &p_pkg_path, const String &p_path, uint64_t p_ofs, uint64_t p_size, const uint8_t *p_md5, PackSource *p_src, bool p_replace_files, bool p_encrypted = false, bool p_bundle = false, bool p_delta = false, const String &p_salt = String()); // for PackSource
+	void add_path(const String &p_pkg_path, const String &p_path, uint64_t p_ofs, uint64_t p_size, const uint8_t *p_md5, PackSource *p_src, bool p_replace_files, bool p_encrypted = false, bool p_bundle = false, bool p_delta = false, const String &p_salt = String(), bool p_compressed = false); // for PackSource
 	void remove_path(const String &p_path);
 	uint8_t *get_file_hash(const String &p_path);
 	Vector<PackedFile> get_delta_patches(const String &p_path) const;
@@ -189,6 +201,9 @@ class FileAccessPack : public FileAccess {
 	uint64_t off;
 
 	Ref<FileAccess> f;
+	// A compressed file is unpacked into memory when it is opened; reads and seeks then work on this buffer.
+	Vector<uint8_t> unpacked;
+	bool in_memory = false;
 	virtual Error open_internal(const String &p_path, int p_mode_flags) override;
 	virtual uint64_t _get_modified_time(const String &p_file) override { return 0; }
 	virtual uint64_t _get_access_time(const String &p_file) override { return 0; }

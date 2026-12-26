@@ -1,0 +1,18 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_project_checker = env_modules.Clone()
+
+# Godot source files
+module_obj = []
+
+env_project_checker.add_source_files(module_obj, "register_types.cpp")
+
+# Editor only: the checker never ends up in exported games.
+if env.editor_build:
+    env_project_checker.add_source_files(module_obj, "editor/*.cpp")
+
+env.modules_sources += module_obj

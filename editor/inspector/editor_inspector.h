@@ -845,6 +845,8 @@ private:
 	bool update_tree_pending = false;
 
 	HashSet<String> folded_categories;
+	HashSet<String> unity_default_folded_seen;
+	void _arrange_unity_blocks();
 	void _category_folded(bool p_folded, EditorInspectorCategory *p_category);
 	void _apply_category_folds();
 	StringName _prop_edited;

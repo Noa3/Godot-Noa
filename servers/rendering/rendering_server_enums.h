@@ -105,6 +105,7 @@ enum ShaderMode {
 	SHADER_SKY,
 	SHADER_FOG,
 	SHADER_TEXTURE_BLIT,
+	SHADER_POST_PROCESS,
 	SHADER_MAX,
 };
 
@@ -735,6 +736,11 @@ enum EnvironmentSSAOQuality {
 	ENV_SSAO_QUALITY_ULTRA,
 };
 
+enum EnvironmentSSAOMethod {
+	ENV_SSAO_METHOD_ASSAO, // Adaptive SSAO, the default.
+	ENV_SSAO_METHOD_GTAO, // Ground truth ambient occlusion (Godot-Noa).
+};
+
 enum EnvironmentSSILQuality {
 	ENV_SSIL_QUALITY_VERY_LOW,
 	ENV_SSIL_QUALITY_LOW,
@@ -803,7 +809,8 @@ enum RaytracingMode {
 
 enum PathtracingDenoiser {
 	PT_DENOISER_NONE = 0,
-	PT_DENOISER_DLSS_RAY_RECONSTRUCTION = 1,
+	PT_DENOISER_DLSS_RAY_RECONSTRUCTION = 1, // DLSS Ray Reconstruction when DLSS is active, otherwise the built-in denoiser.
+	PT_DENOISER_BUILTIN = 2, // Built-in temporal + spatial denoiser on any GPU.
 };
 
 enum SubSurfaceScatteringQuality {

@@ -456,6 +456,12 @@ void EditorLog::_add_log_line(LogMessage &p_message, bool p_replace_previous) {
 		return;
 	}
 
+	if (theme_cache.error_icon.is_null()) {
+		// The theme items are updated deferred after entering the tree. The message is already stored and
+		// the log is rebuilt right after that, so don't add it with missing icons and colors now.
+		return;
+	}
+
 	if (unlikely(log->is_updating())) {
 		// The new message arrived during log RTL text processing/redraw (invalid BiDi control characters / font error), ignore it to avoid RTL data corruption.
 		return;

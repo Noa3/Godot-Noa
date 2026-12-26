@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeParticleAge" inherits="VisualShaderNode" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Counts the age of a particle.
+	</brief_description>
+	<description>
+		Counts the age of the particle: [code]age[/code] runs from 0 (just born) to 1 (end of life), for curves and gradients. [code]alive[/code] is true until the end of life; connect it to [b]Active[/b] of the output so the particle ends. The node uses [code]CUSTOM.y[/code], so do not write the [b]Custom[/b] port of the output at the same time.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

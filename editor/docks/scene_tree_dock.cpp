@@ -1200,7 +1200,11 @@ void SceneTreeDock::_tool_selected(int p_tool, bool p_confirm_override) {
 				return;
 			}
 
-			if (!_validate_no_foreign_selected(selection)) {
+			bool all_prefab_nodes = true;
+			for (Node *n : selection) {
+				all_prefab_nodes = all_prefab_nodes && _get_prefab_instance_for_removal(n);
+			}
+			if (!all_prefab_nodes && !_validate_no_foreign_selected(selection)) {
 				break;
 			}
 
@@ -2484,6 +2488,23 @@ void SceneTreeDock::_node_prerenamed(Node *p_node, const String &p_new_name) {
 	perform_node_renames(nullptr, &path_renames);
 }
 
+// Returns the instance in the edited scene that a prefab-owned node (editable children) belongs to,
+// or null if the node is not such a node. Removing it is stored on that instance as "_removed_nodes".
+Node *SceneTreeDock::_get_prefab_instance_for_removal(Node *p_node) const {
+	if (!p_node || !edited_scene || p_node == edited_scene || p_node->get_owner() == edited_scene || !p_node->get_owner()) {
+		return nullptr;
+	}
+	if (edited_scene->get_scene_inherited_state().is_valid() && edited_scene->get_scene_inherited_state()->find_node_by_path(edited_scene->get_path_to(p_node)) >= 0) {
+		return nullptr;
+	}
+	for (Node *p = p_node->get_parent(); p && p != edited_scene; p = p->get_parent()) {
+		if (p->is_instance() && p->get_owner() == edited_scene) {
+			return p;
+		}
+	}
+	return nullptr;
+}
+
 bool SceneTreeDock::_validate_no_foreign_selected(const List<Node *> &p_selected) {
 	for (Node *E : p_selected) {
 		if (E != edited_scene && E->get_owner() != edited_scene) {
@@ -3046,7 +3067,9 @@ void SceneTreeDock::_delete_confirm(bool p_cut) {
 	EditorNode::get_singleton()->hide_unused_editors(this);
 
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(p_cut ? TTR("Cut Node(s)") : TTR("Remove Node(s)"), UndoRedo::MERGE_DISABLE, selection.front()->get());
+	// Prefab nodes of an instance (editable children) belong to the edited scene's undo history, not to the prefab's.
+	Object *history_context = _get_prefab_instance_for_removal(selection.front()->get()) ? (Object *)edited_scene : (Object *)selection.front()->get();
+	undo_redo->create_action(p_cut ? TTR("Cut Node(s)") : TTR("Remove Node(s)"), UndoRedo::MERGE_DISABLE, history_context);
 
 	if (entire_scene) {
 		undo_redo->add_do_method(EditorNode::get_singleton(), "set_edited_scene", (Object *)nullptr);
@@ -3056,10 +3079,20 @@ void SceneTreeDock::_delete_confirm(bool p_cut) {
 		undo_redo->add_undo_reference(edited_scene);
 	} else {
 		selection.sort_custom<Node::Comparator>();
+		// Removed prefab nodes per instance (Godot-Noa): stored as "_removed_nodes" on the instance.
+		HashMap<Node *, Array> removed_by_instance;
 		// Delete nodes.
 		for (Node *n : selection) {
 			if (!n->is_inside_tree() || !n->get_parent()) {
 				continue;
+			}
+			Node *prefab_instance = _get_prefab_instance_for_removal(n);
+			Node *restore_owner = prefab_instance ? n->get_owner() : edited_scene;
+			if (prefab_instance) {
+				if (!removed_by_instance.has(prefab_instance)) {
+					removed_by_instance[prefab_instance] = prefab_instance->get_meta(SNAME("_removed_nodes"), Array()).duplicate();
+				}
+				removed_by_instance[prefab_instance].push_back(prefab_instance->get_path_to(n));
 			}
 
 			List<Node *> owned;
@@ -3075,12 +3108,22 @@ void SceneTreeDock::_delete_confirm(bool p_cut) {
 			if (AnimationPlayerEditor::get_singleton()->get_track_editor()->get_root() == n) {
 				undo_redo->add_undo_method(AnimationPlayerEditor::get_singleton()->get_track_editor(), "set_root", n);
 			}
-			undo_redo->add_undo_method(this, "_set_owners", edited_scene, owners);
+			undo_redo->add_undo_method(this, "_set_owners", restore_owner, owners);
 			undo_redo->add_undo_reference(n);
 
 			EditorDebuggerNode *ed = EditorDebuggerNode::get_singleton();
 			undo_redo->add_do_method(ed, "live_debug_remove_and_keep_node", edited_scene->get_path_to(n), n->get_instance_id());
 			undo_redo->add_undo_method(ed, "live_debug_restore_node", n->get_instance_id(), edited_scene->get_path_to(n->get_parent()), n->get_index(false));
+		}
+
+		for (const KeyValue<Node *, Array> &kv : removed_by_instance) {
+			const Array old_removed = kv.key->get_meta(SNAME("_removed_nodes"), Array());
+			undo_redo->add_do_method(kv.key, "set_meta", SNAME("_removed_nodes"), kv.value);
+			if (old_removed.is_empty()) {
+				undo_redo->add_undo_method(kv.key, "remove_meta", SNAME("_removed_nodes"));
+			} else {
+				undo_redo->add_undo_method(kv.key, "set_meta", SNAME("_removed_nodes"), old_removed);
+			}
 		}
 
 		if (delete_tracks_checkbox->is_pressed() || p_cut) {
@@ -5375,6 +5418,8 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	button_create_script->set_shortcut(ED_GET_SHORTCUT("scene_tree/attach_script"));
 	filter_hbc->add_child(button_create_script);
 	button_create_script->hide();
+
+	filter_hbc->add_child(memnew(PrefabOverridesButton));
 
 	button_detach_script = memnew(Button);
 	button_detach_script->set_theme_type_variation("FlatMenuButton");

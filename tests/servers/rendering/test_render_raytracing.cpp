@@ -120,14 +120,15 @@ TEST_CASE("[RenderRaytracing] Material table merges dirty entries into upload ra
 
 TEST_CASE("[RenderRaytracing] Material table grows with default materials and keeps entry 0 the default") {
 	RTMaterialTable table;
-	RT_MaterialData red = rt_material_data_default();
+	RT_MaterialData red = rt_material_data_no_material();
 	red.albedo_color[1] = 0.0f;
 	table.set(3, red);
 
 	const Span<RT_MaterialData> entries = table.get_entries();
 	REQUIRE(entries.size() == 4);
 	CHECK(memcmp(&entries[0], &entries[1], sizeof(RT_MaterialData)) == 0);
-	CHECK(entries[0].albedo_color[1] == 1.0f);
+	// The default is the rasterizer's default material: albedo 0.6.
+	CHECK(entries[0].albedo_color[1] == 0.6f);
 	CHECK(entries[3].albedo_color[1] == 0.0f);
 	CHECK_FALSE(table.get_buffer().is_valid());
 }
@@ -144,6 +145,8 @@ TEST_CASE("[RenderRaytracing] BaseMaterial3D state survives the material paramet
 	state.emission_on_uv2 = true;
 	state.ambient_occlusion = true;
 	state.roughness_texture_channel = 4;
+	state.backlight = true;
+	state.subsurface_skin = true;
 
 	const int64_t packed = state.encode();
 	CHECK(packed > 0);
@@ -157,6 +160,10 @@ TEST_CASE("[RenderRaytracing] BaseMaterial3D state survives the material paramet
 	CHECK(decoded.uv2_vertex_transform);
 	CHECK_FALSE(decoded.proximity_fade);
 	CHECK(decoded.distance_fade_mode == 3);
+	CHECK(decoded.backlight);
+	CHECK_FALSE(decoded.subsurface);
+	CHECK(decoded.subsurface_skin);
+	CHECK_FALSE(decoded.transmittance);
 	CHECK(decoded.emission);
 	CHECK_FALSE(decoded.emission_add);
 	CHECK(decoded.emission_on_uv2);

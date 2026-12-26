@@ -285,6 +285,7 @@ class SceneTreeDock : public EditorDock {
 	void _set_node_owner_recursive(Node *p_node, Node *p_owner, const HashMap<const Node *, Node *> &p_inverse_duplimap);
 
 	bool _validate_no_foreign_selected(const List<Node *> &p_selected);
+	Node *_get_prefab_instance_for_removal(Node *p_node) const;
 	bool _validate_no_instance_selected(const List<Node *> &p_selected);
 	void _selection_changed();
 	void _update_script_button();

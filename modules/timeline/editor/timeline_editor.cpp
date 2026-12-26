@@ -124,7 +124,7 @@ class TimelineCanvas : public Control {
 		Ref<TimelineClip> clip;
 		clip.instantiate();
 		clip->set_start(_snap(p_start));
-		clip->set_duration(1.0);
+		clip->set_duration(p_track->get_track_type() == TimelineTrack::TRACK_SIGNAL ? 0.1 : 1.0);
 		TypedArray<TimelineClip> old_clips = p_track->get_clips();
 		TypedArray<TimelineClip> new_clips = old_clips.duplicate();
 		new_clips.push_back(clip);
@@ -305,16 +305,38 @@ public:
 		}
 
 		TypedArray<TimelineTrack> tracks = _tracks();
+		const PackedStringArray problems = editor->get_timeline() ? editor->get_timeline()->get_missing_targets() : PackedStringArray();
 		for (int i = 0; i < tracks.size(); i++) {
 			Ref<TimelineTrack> track = tracks[i];
 			if (track.is_null()) {
 				continue;
 			}
+			bool has_problem = false;
+			const String problem_prefix = vformat("track %d:", i + 1);
+			for (const String &p : problems) {
+				has_problem = has_problem || p.begins_with(problem_prefix);
+			}
 			const float y = ruler_h + i * row_h;
 			draw_line(Vector2(0, y + row_h), Vector2(width, y + row_h), line_color);
 			String name = track->get_target().is_empty() ? String("(no target)") : String(track->get_target());
-			name += track->get_track_type() == TimelineTrack::TRACK_ACTIVATION ? " [A]" : " [Anim]";
-			draw_string(font, Vector2(6 * EDSCALE, y + row_h * 0.7), name, HORIZONTAL_ALIGNMENT_LEFT, gutter - 12 * EDSCALE, font_size, text_color);
+			switch (track->get_track_type()) {
+				case TimelineTrack::TRACK_ACTIVATION:
+					name += " [A]";
+					break;
+				case TimelineTrack::TRACK_ANIMATION:
+					name += " [Anim]";
+					break;
+				case TimelineTrack::TRACK_AUDIO:
+					name += " [Audio]";
+					break;
+				case TimelineTrack::TRACK_SIGNAL:
+					name += " [Signal]";
+					break;
+			}
+			if (has_problem) {
+				name += " (!)";
+			}
+			draw_string(font, Vector2(6 * EDSCALE, y + row_h * 0.7), name, HORIZONTAL_ALIGNMENT_LEFT, gutter - 12 * EDSCALE, font_size, has_problem ? Color(1, 0.5, 0.4) : text_color);
 
 			TypedArray<TimelineClip> clips = track->get_clips();
 			for (int c = 0; c < clips.size(); c++) {
@@ -338,6 +360,17 @@ public:
 						}
 					}
 					draw_string(font, Vector2(r.position.x + 4 * EDSCALE, r.position.y + r.size.y * 0.7), clip_name, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 6 * EDSCALE, font_size, text_color);
+				} else if (track->get_track_type() == TimelineTrack::TRACK_AUDIO) {
+					String clip_name = TTR("(no audio)");
+					if (clip->get_audio().is_valid()) {
+						const String path = clip->get_audio()->get_path();
+						clip_name = (!path.is_empty() && !path.contains("::")) ? path.get_file().get_basename() : TTR("Audio");
+					}
+					draw_string(font, Vector2(r.position.x + 4 * EDSCALE, r.position.y + r.size.y * 0.7), clip_name, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 6 * EDSCALE, font_size, text_color);
+				} else if (track->get_track_type() == TimelineTrack::TRACK_SIGNAL) {
+					// Markers: the label sits to the right of the clip's start.
+					const String method_name = clip->get_method() == StringName() ? String(TTR("(no method)")) : String(clip->get_method());
+					draw_string(font, Vector2(r.position.x + r.size.x + 4 * EDSCALE, r.position.y + r.size.y * 0.7), method_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color);
 				}
 			}
 		}
@@ -379,6 +412,8 @@ void TimelineEditor::update_toolbar() {
 	new_asset_button->set_visible(timeline && !has_asset);
 	add_activation_button->set_disabled(!has_asset);
 	add_animation_button->set_disabled(!has_asset);
+	add_audio_button->set_disabled(!has_asset);
+	add_signal_button->set_disabled(!has_asset);
 	play_button->set_disabled(!has_asset);
 	canvas->update_size();
 }
@@ -550,6 +585,18 @@ TimelineEditor::TimelineEditor() {
 	add_animation_button->set_tooltip_text(TTR("Adds a track that plays animations on the selected node."));
 	add_animation_button->connect(SceneStringName(pressed), callable_mp(this, &TimelineEditor::_add_track).bind(TimelineTrack::TRACK_ANIMATION));
 	toolbar->add_child(add_animation_button);
+
+	add_audio_button = memnew(Button);
+	add_audio_button->set_text(TTR("Add Audio Track"));
+	add_audio_button->set_tooltip_text(TTR("Adds a track that plays audio on the selected AudioStreamPlayer node."));
+	add_audio_button->connect(SceneStringName(pressed), callable_mp(this, &TimelineEditor::_add_track).bind(TimelineTrack::TRACK_AUDIO));
+	toolbar->add_child(add_audio_button);
+
+	add_signal_button = memnew(Button);
+	add_signal_button->set_text(TTR("Add Signal Track"));
+	add_signal_button->set_tooltip_text(TTR("Adds a track whose clips call a method on the selected node at their start."));
+	add_signal_button->connect(SceneStringName(pressed), callable_mp(this, &TimelineEditor::_add_track).bind(TimelineTrack::TRACK_SIGNAL));
+	toolbar->add_child(add_signal_button);
 
 	Label *hint = memnew(Label);
 	hint->set_text(TTR("Click an empty track row to add a clip, drag clips to move, drag their right edge to resize, right-click to delete."));

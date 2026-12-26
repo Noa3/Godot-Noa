@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessOverride" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Base class of the effects in a [PostProcessProfile].
+	</brief_description>
+	<description>
+		One effect of a post-processing profile, such as [PostProcessVignette]. Every effect can be switched off with [member active] and has an [member intensity]. An intensity of 0 means the effect does nothing.
+		Where several [PostProcessVolume3D] nodes overlap, the values of their overrides are blended by the weight of each volume.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="active" type="bool" setter="set_active" getter="is_active" default="true">
+			If [code]false[/code], this override is ignored by the volume that holds it.
+		</member>
+		<member name="intensity" type="float" setter="set_intensity" getter="get_intensity" default="0.0">
+			How strong the effect is. [code]0[/code] turns it off, [code]1[/code] is the normal full strength. Values above 1 are allowed.
+		</member>
+	</members>
+</class>

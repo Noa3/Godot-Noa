@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SaveLoadResult" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The outcome of loading a slot.
+	</brief_description>
+	<description>
+		Returned by [method SaveSystem.load_slot] and sent with [signal SaveSystem.load_finished]. When [method is_ok] is [code]false[/code], [member error] and [member message] say why and [member data] is empty.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_ok" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the slot was loaded.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="damaged_files" type="int" setter="" getter="get_damaged_files">
+			How many files of the slot were damaged or incomplete.
+		</member>
+		<member name="data" type="Dictionary" setter="" getter="get_data">
+			The loaded data, upgraded to the current version.
+		</member>
+		<member name="error" type="int" setter="" getter="get_error">
+			An [enum Error]: [constant OK], [constant ERR_FILE_NOT_FOUND], [constant ERR_FILE_CORRUPT] (every file is damaged), [constant ERR_FILE_UNRECOGNIZED] (written by a newer game version), [constant ERR_UNAVAILABLE] (a migration step is missing) or another error.
+		</member>
+		<member name="info" type="SaveSlotInfo" setter="" getter="get_info">
+			The [SaveSlotInfo] of the loaded file. Also set when a newer version could not be loaded.
+		</member>
+		<member name="message" type="String" setter="" getter="get_message">
+			A readable text for the error.
+		</member>
+		<member name="migrated_from" type="int" setter="" getter="get_migrated_from">
+			The version the save had before it was upgraded, or [code]-1[/code] if no upgrade was needed.
+		</member>
+		<member name="source" type="String" setter="" getter="get_source">
+			Which file was used: [code]"main"[/code], [code]"temporary"[/code] or [code]"backup"[/code].
+		</member>
+	</members>
+</class>

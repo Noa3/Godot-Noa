@@ -143,6 +143,7 @@ private:
 		FILE_MENU_EXTEND_SCRIPT,
 		FILE_MENU_RUN_SCRIPT,
 		FILE_MENU_RUN_SCENE,
+		FILE_MENU_OPEN_VISUAL_GRAPH,
 		FILE_MENU_MAX,
 		// Extra shortcuts that don't exist in the menu.
 		EXTRA_FOCUS_PATH,
@@ -171,6 +172,12 @@ private:
 	HashSet<String> favorites;
 
 	Button *button_toggle_display_mode = nullptr;
+	HBoxContainer *breadcrumb_hb = nullptr; // Clickable path above the file list (Unity: Assets > Models > ...).
+	void _update_breadcrumb();
+	void _breadcrumb_pressed(const String &p_path);
+	MenuButton *layout_menu_button = nullptr; // Unity names: One Column Layout, Two Column Layout.
+	void _layout_menu_pressed(int p_id);
+	void _layout_menu_prepare();
 	Button *button_file_list_display_mode = nullptr;
 	Button *button_hist_next = nullptr;
 	Button *button_hist_prev = nullptr;

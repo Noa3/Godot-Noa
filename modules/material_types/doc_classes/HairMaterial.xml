@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HairMaterial" inherits="ShaderPresetMaterial" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Hair and fur cards with an anisotropic highlight and root-to-tip colour.
+	</brief_description>
+	<description>
+		For hair made of cards (flat strips with a strand texture). Colour runs from [code]root_color[/code] to [code]tip_color[/code] along the V coordinate, a flow texture steers the anisotropic highlight along the strands, the strand texture's alpha cuts the card to strands (alpha scissor, no sorting problems), and light shines through the strands a little ([code]translucency[/code]). Cards are drawn on both sides.
+		It uses the engine's anisotropic highlight, so there is one highlight per light, not two as in a full hair model. The mesh needs tangents for the flow texture. Works in Forward+ and Mobile; Compatibility has no anisotropy and shows a plain highlight.
+		This material is part of an optional module. It does not change existing projects unless you use it, and a project that does not use it can leave the module out of its export template.
+		The settings are shader parameters, so [method ShaderMaterial.set_shader_parameter] and [method ShaderMaterial.get_shader_parameter] work, and they can be animated like those of any [ShaderMaterial]. The shader belongs to the class and is not saved with the material.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

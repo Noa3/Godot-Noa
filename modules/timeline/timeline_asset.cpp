@@ -54,6 +54,21 @@ void TimelineClip::set_animation_offset(double p_offset) {
 	emit_changed();
 }
 
+void TimelineClip::set_audio(const Ref<AudioStream> &p_audio) {
+	audio = p_audio;
+	emit_changed();
+}
+
+void TimelineClip::set_method(const StringName &p_method) {
+	method = p_method;
+	emit_changed();
+}
+
+void TimelineClip::set_arguments(const Array &p_arguments) {
+	arguments = p_arguments;
+	emit_changed();
+}
+
 void TimelineClip::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_start", "start"), &TimelineClip::set_start);
 	ClassDB::bind_method(D_METHOD("get_start"), &TimelineClip::get_start);
@@ -64,11 +79,20 @@ void TimelineClip::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_animation"), &TimelineClip::get_animation);
 	ClassDB::bind_method(D_METHOD("set_animation_offset", "offset"), &TimelineClip::set_animation_offset);
 	ClassDB::bind_method(D_METHOD("get_animation_offset"), &TimelineClip::get_animation_offset);
+	ClassDB::bind_method(D_METHOD("set_audio", "audio"), &TimelineClip::set_audio);
+	ClassDB::bind_method(D_METHOD("get_audio"), &TimelineClip::get_audio);
+	ClassDB::bind_method(D_METHOD("set_method", "method"), &TimelineClip::set_method);
+	ClassDB::bind_method(D_METHOD("get_method"), &TimelineClip::get_method);
+	ClassDB::bind_method(D_METHOD("set_arguments", "arguments"), &TimelineClip::set_arguments);
+	ClassDB::bind_method(D_METHOD("get_arguments"), &TimelineClip::get_arguments);
 
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "start", PROPERTY_HINT_RANGE, "0,3600,0.001,or_greater,suffix:s"), "set_start", "get_start");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "duration", PROPERTY_HINT_RANGE, "0,3600,0.001,or_greater,suffix:s"), "set_duration", "get_duration");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "animation", PROPERTY_HINT_RESOURCE_TYPE, "Animation"), "set_animation", "get_animation");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "animation_offset", PROPERTY_HINT_RANGE, "0,3600,0.001,or_greater,suffix:s"), "set_animation_offset", "get_animation_offset");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "audio", PROPERTY_HINT_RESOURCE_TYPE, "AudioStream"), "set_audio", "get_audio");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "method"), "set_method", "get_method");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "arguments"), "set_arguments", "get_arguments");
 }
 
 // TimelineTrack
@@ -108,12 +132,14 @@ void TimelineTrack::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_clips"), &TimelineTrack::get_clips);
 	ClassDB::bind_method(D_METHOD("get_end"), &TimelineTrack::get_end);
 
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "track_type", PROPERTY_HINT_ENUM, "Activation,Animation"), "set_track_type", "get_track_type");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "track_type", PROPERTY_HINT_ENUM, "Activation,Animation,Audio,Signal"), "set_track_type", "get_track_type");
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "target"), "set_target", "get_target");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "clips", PROPERTY_HINT_TYPE_STRING, String::num_int64(Variant::OBJECT) + "/" + String::num_int64(PROPERTY_HINT_RESOURCE_TYPE) + ":TimelineClip"), "set_clips", "get_clips");
 
 	BIND_ENUM_CONSTANT(TRACK_ACTIVATION);
 	BIND_ENUM_CONSTANT(TRACK_ANIMATION);
+	BIND_ENUM_CONSTANT(TRACK_AUDIO);
+	BIND_ENUM_CONSTANT(TRACK_SIGNAL);
 }
 
 // TimelineAsset
@@ -280,6 +306,46 @@ void TimelineAsset::_compile_animation(const Ref<TimelineTrack> &p_track, const 
 	}
 }
 
+void TimelineAsset::_compile_audio(const Ref<TimelineTrack> &p_track, const Ref<Animation> &p_out) {
+	String node = p_track->get_target().get_concatenated_names();
+	if (node.is_empty()) {
+		node = ".";
+	}
+	const int t = p_out->add_track(Animation::TYPE_AUDIO);
+	p_out->track_set_path(t, NodePath(node));
+	for (int i = 0; i < p_track->get_clips().size(); i++) {
+		Ref<TimelineClip> clip = p_track->get_clips()[i];
+		if (clip.is_null() || clip->get_audio().is_null() || clip->get_duration() <= 0.0) {
+			continue;
+		}
+		// The audio track plays a stream from start_offset until (length - end_offset); cut the
+		// stream so that it ends with the clip.
+		const double offset = clip->get_animation_offset();
+		const double length = clip->get_audio()->get_length();
+		const double end_offset = length > 0.0 ? MAX(0.0, length - offset - clip->get_duration()) : 0.0;
+		p_out->audio_track_insert_key(t, clip->get_start(), clip->get_audio(), offset, end_offset);
+	}
+}
+
+void TimelineAsset::_compile_signal(const Ref<TimelineTrack> &p_track, const Ref<Animation> &p_out) {
+	String node = p_track->get_target().get_concatenated_names();
+	if (node.is_empty()) {
+		node = ".";
+	}
+	const int t = p_out->add_track(Animation::TYPE_METHOD);
+	p_out->track_set_path(t, NodePath(node));
+	for (int i = 0; i < p_track->get_clips().size(); i++) {
+		Ref<TimelineClip> clip = p_track->get_clips()[i];
+		if (clip.is_null() || clip->get_method() == StringName()) {
+			continue;
+		}
+		Dictionary key;
+		key["method"] = clip->get_method();
+		key["args"] = clip->get_arguments();
+		p_out->track_insert_key(t, clip->get_start(), key);
+	}
+}
+
 Ref<Animation> TimelineAsset::compile() const {
 	Ref<Animation> out;
 	out.instantiate();
@@ -294,6 +360,12 @@ Ref<Animation> TimelineAsset::compile() const {
 				break;
 			case TimelineTrack::TRACK_ANIMATION:
 				_compile_animation(track, out);
+				break;
+			case TimelineTrack::TRACK_AUDIO:
+				_compile_audio(track, out);
+				break;
+			case TimelineTrack::TRACK_SIGNAL:
+				_compile_signal(track, out);
 				break;
 		}
 	}

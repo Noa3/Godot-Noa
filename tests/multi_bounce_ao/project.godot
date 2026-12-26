@@ -1,0 +1,11 @@
+; Godot-Noa test project for rendering/lights_and_shadows/multi_bounce_occlusion/enabled in Mobile and Compatibility (see docs/godot-noa/MULTI_BOUNCE_AO.md)
+config_version=5
+
+[application]
+
+config/name="multi_bounce_ao"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+lights_and_shadows/multi_bounce_occlusion/enabled=false

@@ -20,7 +20,7 @@ func _enter_tree():
 	var menus := []; find_all(ei.get_base_control(), "PopupMenu", menus)
 	for m in menus:
 		for i in m.item_count:
-			if m.get_item_text(i) == "Prefab: Overrides...":
+			if "_open_overrides_dialog" in str(m.get_item_metadata(i)):
 				m.get_item_metadata(i).call()
 	await get_tree().process_frame
 	var trees := []; find_all(ei.get_base_control(), "Tree", trees)
@@ -34,14 +34,14 @@ func _enter_tree():
 		for it in found.get_root().get_children(): print("ENTRY: ", it.get_text(0))
 		# revert the added node
 		for it in found.get_root().get_children():
-			if it.get_text(0).begins_with("Added"):
+			if it.get_text(0).ends_with("Extra"):
 				found.button_clicked.emit(it, 1, 0, 1)
 		await get_tree().process_frame
 		await get_tree().process_frame
 		print("Extra gone: ", inst.get_node_or_null("Extra") == null)
 		ok = ok and inst.get_node_or_null("Extra") == null
 		for it in found.get_root().get_children():
-			if it.get_text(0).begins_with("Removed"):
+			if it.get_text(0).ends_with(": B"):
 				found.button_clicked.emit(it, 1, 0, 1)
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -54,5 +54,10 @@ func _enter_tree():
 	await get_tree().process_frame
 	var txt := FileAccess.get_file_as_string("res://prefab.tscn")
 	ok = ok and "position" in txt
+	ei.save_scene()
+	await get_tree().process_frame
+	var scene_txt := FileAccess.get_file_as_string("res://main.tscn")
+	print("SCENE: ", scene_txt)
+	ok = ok and not ("position = Vector2(5, 5)" in scene_txt)
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	get_tree().quit()

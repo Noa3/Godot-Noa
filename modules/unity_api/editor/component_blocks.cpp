@@ -38,6 +38,7 @@
 #include "editor/docks/scene_tree_dock.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/themes/editor_scale.h"
@@ -99,6 +100,8 @@ class ComponentBlock : public VBoxContainer {
 	Node *component = nullptr;
 	Button *fold_button = nullptr;
 	PanelContainer *body = nullptr;
+	PanelContainer *header_panel = nullptr;
+	Label *title_label = nullptr;
 	EditorInspector *sub_inspector = nullptr;
 
 	void _fold_toggled(bool p_expanded) {
@@ -172,12 +175,24 @@ class ComponentBlock : public VBoxContainer {
 		}
 	}
 
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_THEME_CHANGED || p_what == NOTIFICATION_ENTER_TREE) {
+			header_panel->add_theme_style_override(SceneStringName(panel), get_theme_stylebox(SNAME("bg"), SNAME("EditorInspectorCategory")));
+			title_label->add_theme_font_override(SceneStringName(font), get_theme_font(SNAME("bold"), EditorStringName(EditorFonts)));
+			title_label->add_theme_font_size_override(SceneStringName(font_size), get_theme_font_size(SNAME("bold_size"), EditorStringName(EditorFonts)));
+		}
+	}
+
 public:
 	ComponentBlock(Node *p_component, int p_index, int p_count) {
 		component = p_component;
 
+		// The header looks like the header of a class block of the Inspector.
+		header_panel = memnew(PanelContainer);
+		add_child(header_panel);
 		HBoxContainer *header = memnew(HBoxContainer);
-		add_child(header);
+		header_panel->add_child(header);
 
 		fold_button = memnew(Button);
 		fold_button->set_flat(true);
@@ -197,6 +212,7 @@ public:
 		title->set_text(full_title);
 		title->set_tooltip_text(full_title);
 		title->set_mouse_filter(Control::MOUSE_FILTER_PASS);
+		title_label = title;
 		title->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		title->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		header->add_child(title);
@@ -272,7 +288,9 @@ bool ComponentBlocksInspectorPlugin::can_handle(Object *p_object) {
 void ComponentBlocksInspectorPlugin::parse_end(Object *p_object) {
 	Node *node = Object::cast_to<Node>(p_object);
 	if (node) {
-		add_custom_control(memnew(ComponentPanel(node)));
+		ComponentPanel *panel = memnew(ComponentPanel(node));
+		panel->set_meta(SNAME("_unity_component_panel"), true); // Placed after the Transform block and never folded away.
+		add_custom_control(panel);
 	}
 }
 

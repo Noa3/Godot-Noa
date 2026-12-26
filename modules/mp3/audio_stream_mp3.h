@@ -71,6 +71,7 @@ public:
 	virtual int get_loop_count() const override; //times it looped
 
 	virtual double get_playback_position() const override;
+	virtual bool get_loop_range(double &r_begin, double &r_end) const override;
 	virtual void seek(double p_time) override;
 
 	virtual void tag_used_streams() override;

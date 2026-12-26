@@ -40,6 +40,7 @@
 #include "servers/rendering/renderer_rd/bindless_block.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_capture.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_debug.h"
+#include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_denoiser.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_plan.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_scheduler.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_validation.h" // IWYU pragma: keep. Class layout depends on RT_VALIDATION_ENABLED.
@@ -53,6 +54,9 @@
 
 #define RB_SCOPE_RT_TIMING SNAME("rt_timing")
 #define RB_TEX_RT_TIMING SNAME("ticks")
+#define RB_SCOPE_RT_RESTIR SNAME("rt_light_reuse")
+#define RB_TEX_RT_RESTIR_0 SNAME("reservoirs_0")
+#define RB_TEX_RT_RESTIR_1 SNAME("reservoirs_1")
 
 #define RB_SCOPE_DLSS_RR SNAME("dlss_rr")
 #define RB_TEX_DLSS_RR_DIFFUSE_ALBEDO SNAME("diffuse_albedo")
@@ -213,8 +217,10 @@ struct alignas(16) RT_MaterialData {
 		uint32_t channel : 8; // RTTextureChannel (GLSL rt_texture_channel()).
 	} ao_texture;
 	float emission_indirect; // BaseMaterial3D emission_indirect_energy: emission weight on indirect paths.
+	float backlight_color[3]; // Light leaking through from behind: BaseMaterial3D backlight plus transmittance, linear.
+	float subsurface_strength; // BaseMaterial3D subsurface_scattering_strength, 0 = off. Tints the albedo-coloured backlight.
 };
-static_assert(sizeof(RT_MaterialData) == 128, "RT_MaterialData must be 128 bytes for std430, with every bitfield struct in one uint");
+static_assert(sizeof(RT_MaterialData) == 144, "RT_MaterialData must be 144 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");
 
 // p_value clamped to [0, 1] as GLSL unpackUnorm4x8() reads one byte.
@@ -285,6 +291,18 @@ inline RT_MaterialData rt_material_data_default() {
 	d.emission_indirect = 1.0f;
 	rt_material_set_surface_params(d, 1.0f, 0.0f, 0.5f);
 	rt_material_set_packed_uv(d, 1.0f, Vector3(1, 1, 1), Vector3(), 1.0f);
+	return d;
+}
+
+// What a surface without a material is traced with (table entry 0). Matches the rasterizer's default material
+// (SceneShaderForwardClustered::default_material: albedo 0.6, roughness 0.8, metallic 0.2), so such meshes are
+// equally bright in every mode.
+inline RT_MaterialData rt_material_data_no_material() {
+	RT_MaterialData d = rt_material_data_default();
+	for (int i = 0; i < 3; i++) {
+		d.albedo_color[i] = 0.6f;
+	}
+	rt_material_set_surface_params(d, 0.8f, 0.2f, 0.5f);
 	return d;
 }
 
@@ -389,9 +407,15 @@ struct alignas(16) RT_LightData {
 		uint32_t index : RT_MaterialData::TEXTURE_INDEX_BITS; // Bindless sRGB projector (omni/spot), RT_LIGHT_NO_PROJECTOR when unset.
 		uint32_t unused : 8;
 	} projector_texture;
-	uint32_t reserved[3]; // Free for future fields, keeps the 64-byte stride.
+	uint32_t id; // Stable per light (18 bits, see rt_light_id()); the buffer is sorted by camera distance, so indices move.
+	uint32_t reserved[2]; // Free for future fields, keeps the 64-byte stride.
 };
 static_assert(sizeof(RT_LightData) == 64, "RT_LightData must be 64 bytes for std430, with every bitfield struct in one uint");
+
+// 18-bit identifier of a light that stays the same while the light exists, used to find it again in the next frame's buffer.
+inline uint32_t rt_light_id(RID p_light) {
+	return uint32_t((p_light.get_id() * 0x9E3779B97F4A7C15ull) >> 46);
+}
 
 // fp16 as GLSL unpackHalf2x16() reads it, clamped to the finite range so bright lights don't become inf.
 inline uint16_t rt_half(float p_value) {
@@ -404,9 +428,9 @@ inline uint16_t rt_snorm16(float p_value) {
 }
 
 enum {
-	RT_LIGHTS_MAX = 64,
-	RT_LIGHTS_FRUSTUM_BUDGET = 48,
-	RT_LIGHTS_INDIRECT_BUDGET = RT_LIGHTS_MAX - RT_LIGHTS_FRUSTUM_BUDGET,
+	// Lights uploaded to the path tracer, nearest and brightest first. Lights beyond this are dropped, which darkens a
+	// scene that has more of them, so keep it well above what scenes use (64 KiB of buffer at 1024).
+	RT_LIGHTS_MAX = 1024,
 };
 
 constexpr uint32_t RT_OFFSET_NONE = 0xFFFFFFFFu;
@@ -438,6 +462,8 @@ enum {
 	RT_MAT_FLAG_UV2_TRIPLANAR_WORLD = 65536u,
 	// Opaque material traced as transparent only because of the instance fade; it ignores material alpha like raster.
 	RT_MAT_FLAG_INSTANCE_FADE = 131072u,
+	// BaseMaterial3D subsurface scattering in skin mode (redder scattering).
+	RT_MAT_FLAG_SSS_SKIN = 262144u,
 	// Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 	// Blend class of transparent surfaces (bits 25-27); opaque surfaces leave 0.
 	RT_MAT_BLEND_CLASS_SHIFT = 25u,
@@ -1094,6 +1120,7 @@ struct RTViewportState {
 	LocalVector<uint32_t> plan_lookup; // By instance rt_index: its record in last frame's arena, see rt_plan_lookup().
 
 	RID light_buffer;
+	RID radiance_cache_buffer; // RT_FLAG_RADIANCE_CACHE: RC_CELL_COUNT cells of 16 bytes, see raytracing_common_inc.glsl.
 	RID params_buffer;
 	RID scene_uniform_set;
 
@@ -1123,6 +1150,7 @@ class RenderRaytracing {
 	RenderForwardClustered *owner = nullptr;
 	SceneShaderRaytracing *shader = nullptr;
 	BindlessBlock *bindless_block = nullptr;
+	RenderRaytracingDenoiser *denoiser = nullptr; // Created on first use.
 
 	RID bindless_uniform_set;
 
@@ -1529,7 +1557,8 @@ public:
 	void update_scene_ubo(RTViewportState *p_state, const RenderDataRD *p_render_data, const Size2i &p_screen_size, const Color &p_default_bg_color);
 	RID update_uniform_set(RTViewportState *p_state, const RenderDataRD *p_render_data, uint32_t p_rt_flags);
 
-	void copy_output_texture(const RenderDataRD *p_render_data);
+	// Copies the trace output (or p_source, when valid) into the internal color texture.
+	void copy_output_texture(const RenderDataRD *p_render_data, RID p_source = RID());
 	void free_viewport_state(RenderSceneBuffersRD *p_render_buffers);
 
 	// Raytracing output textures (stored on the render buffers via named scopes).
@@ -1550,6 +1579,10 @@ public:
 	void dlss_rr_ensure_buffers(RenderSceneBuffersRD *p_render_buffers);
 	void dlss_rr_free_buffers(RenderSceneBuffersRD *p_render_buffers);
 	bool dlss_rr_has_buffers(RenderSceneBuffersRD *p_render_buffers) const;
+
+	// Built-in denoiser (temporal + spatial, any GPU). Returns the denoised image, or an invalid RID when it cannot run.
+	RID denoise_output(const RenderDataRD *p_render_data);
+	void free_denoiser_buffers(RenderSceneBuffersRD *p_render_buffers);
 	RID dlss_rr_get_diffuse_albedo(RenderSceneBuffersRD *p_render_buffers) const;
 	RID dlss_rr_get_specular_albedo(RenderSceneBuffersRD *p_render_buffers) const;
 	RID dlss_rr_get_normal_roughness(RenderSceneBuffersRD *p_render_buffers) const;

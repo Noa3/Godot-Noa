@@ -161,7 +161,7 @@ void _collect_nodes(Node *p_node, Array &r_nodes) {
 }
 
 // Writes the given overrides into the source scene file of the instance. Not undoable.
-Error _apply_to_prefab(Node *p_instance, Ref<PackedScene> p_source, const Vector<PrefabOverride> &p_entries) {
+Error _apply_to_prefab(Node *p_instance, Ref<PackedScene> p_source, const Vector<PrefabOverride> &p_entries, Ref<PackedScene> *r_saved = nullptr) {
 	// Edit a state-preserving copy so inherited content of the prefab stays intact.
 	Node *root = p_source->instantiate(PackedScene::GEN_EDIT_STATE_MAIN);
 	ERR_FAIL_NULL_V(root, ERR_CANT_CREATE);
@@ -203,7 +203,32 @@ Error _apply_to_prefab(Node *p_instance, Ref<PackedScene> p_source, const Vector
 		packed->set_path(p_instance->get_scene_file_path(), true);
 		err = ResourceSaver::save(packed, p_instance->get_scene_file_path());
 	}
+	if (err == OK && r_saved) {
+		*r_saved = packed;
+	}
 	return err;
+}
+
+// Forgets removed-node paths ("_removed_nodes" metadata on the instance) once the nodes are back in the
+// instance or gone from the prefab. Adds its steps to the action that is currently being created.
+void _forget_removed_paths(Node *p_instance, const Vector<PrefabOverride> &p_entries) {
+	const Array old_removed = p_instance->get_meta(SNAME("_removed_nodes"), Array());
+	Array new_removed = old_removed.duplicate();
+	for (const PrefabOverride &o : p_entries) {
+		if (o.kind == PrefabOverride::REMOVED) {
+			new_removed.erase(o.path);
+		}
+	}
+	if (new_removed.size() == old_removed.size()) {
+		return;
+	}
+	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+	if (new_removed.is_empty()) {
+		ur->add_do_method(p_instance, "remove_meta", SNAME("_removed_nodes"));
+	} else {
+		ur->add_do_method(p_instance, "set_meta", SNAME("_removed_nodes"), new_removed);
+	}
+	ur->add_undo_method(p_instance, "set_meta", SNAME("_removed_nodes"), old_removed);
 }
 
 // Puts the instance back to the state of its prefab for the given overrides (one undo step).
@@ -258,6 +283,7 @@ void _revert_in_scene(Node *p_instance, Ref<PackedScene> p_source, const Vector<
 			} break;
 		}
 	}
+	_forget_removed_paths(p_instance, p_entries);
 	ur->commit_action();
 	memdelete(fresh);
 }
@@ -382,9 +408,22 @@ void PrefabToolsPlugin::_run_entries(const Vector<PrefabOverride> &p_entries, bo
 		_revert_in_scene(instance, source, p_entries);
 		return;
 	}
-	if (_apply_to_prefab(instance, source, p_entries) != OK) {
+	Ref<PackedScene> saved;
+	if (_apply_to_prefab(instance, source, p_entries, &saved) != OK) {
 		EditorNode::get_singleton()->show_warning(TTR("Could not write the prefab."));
 		return;
+	}
+	// The instance still points at the prefab state from before the write. Without this, properties that
+	// now equal the prefab would keep being saved as overrides in the scene.
+	if (saved.is_valid()) {
+		instance->set_scene_instance_state(saved->get_state());
+	}
+	{
+		// Nodes that the prefab no longer has do not need to be listed as removed on the instance.
+		EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+		ur->create_action(TTR("Update Removed Prefab Nodes"));
+		_forget_removed_paths(instance, p_entries);
+		ur->commit_action();
 	}
 	// Nodes that were added in the scene now belong to the prefab; take them out of the instance so they do not appear twice after the prefab reloads.
 	Vector<PrefabOverride> added;
@@ -412,6 +451,21 @@ void PrefabToolsPlugin::_open_overrides_dialog() {
 		EditorNode::get_singleton()->show_warning(TTR("Select an instanced prefab in the scene tree first."));
 		return;
 	}
+	int instance_count = 0;
+	{
+		TypedArray<Node> selected = EditorNode::get_singleton()->get_editor_selection()->get_top_selected_nodes();
+		Node *edited_root = EditorNode::get_singleton()->get_edited_scene();
+		for (int i = 0; i < selected.size(); i++) {
+			Node *n = Object::cast_to<Node>(selected[i]);
+			if (n && n != edited_root && !n->get_scene_file_path().is_empty()) {
+				instance_count++;
+			}
+		}
+	}
+	if (instance_count > 1) {
+		EditorNode::get_singleton()->show_warning(TTR("Several prefab instances are selected. Select only one to see its overrides."));
+		return;
+	}
 	overrides_instance = instance;
 	_fill_overrides_dialog();
 	overrides_dialog->popup_centered(Size2(560, 420) * EDSCALE);
@@ -426,16 +480,30 @@ void PrefabToolsPlugin::_fill_overrides_dialog() {
 	overrides_dialog->set_title(vformat(TTR("Overrides: %s"), overrides_instance->get_name()));
 	overrides_entries = _find_overrides(overrides_instance);
 	TreeItem *root = overrides_tree->create_item();
+	// Unnamed nodes have internal names like "@Node2D@1234": show the type instead.
+	auto display_path = [&](const NodePath &p_path) {
+		String result;
+		Node *current = overrides_instance;
+		for (int n = 0; n < p_path.get_name_count(); n++) {
+			String part = p_path.get_name(n);
+			current = current ? current->get_node_or_null(NodePath(part)) : nullptr;
+			if (part.begins_with("@") && current) {
+				part = current->get_class();
+			}
+			result += (result.is_empty() ? "" : "/") + part;
+		}
+		return result.is_empty() ? String(p_path) : result;
+	};
 	for (int i = 0; i < overrides_entries.size(); i++) {
 		const PrefabOverride &o = overrides_entries[i];
 		TreeItem *item = overrides_tree->create_item(root);
 		String text;
 		switch (o.kind) {
 			case PrefabOverride::PROPERTY:
-				text = vformat("%s: %s", String(o.path), String(o.property));
+				text = vformat("%s: %s", display_path(o.path), String(o.property));
 				break;
 			case PrefabOverride::ADDED:
-				text = vformat(TTR("Added node: %s"), String(o.path));
+				text = vformat(TTR("Added node: %s"), display_path(o.path));
 				break;
 			case PrefabOverride::REMOVED:
 				text = vformat(TTR("Removed node: %s"), String(o.path));

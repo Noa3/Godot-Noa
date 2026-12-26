@@ -119,11 +119,11 @@ Vector2 GraphEditMinimap::_get_render_size() {
 }
 
 Vector2 GraphEditMinimap::_get_graph_offset() {
-	return ge->min_scroll_offset;
+	return ge->get_minimap_bounds().position;
 }
 
 Vector2 GraphEditMinimap::_get_graph_size() {
-	Vector2 graph_size = ge->max_scroll_offset - ge->min_scroll_offset;
+	Vector2 graph_size = ge->get_minimap_bounds().size;
 
 	if (graph_size.width == 0) {
 		graph_size.width = 1;
@@ -2780,6 +2780,10 @@ void GraphEdit::_snapping_distance_changed(double) {
 void GraphEdit::_show_grid_toggled() {
 	show_grid = toggle_grid_button->is_pressed();
 	queue_redraw();
+}
+
+Rect2 GraphEdit::get_minimap_bounds() const {
+	return Rect2(min_scroll_offset, max_scroll_offset - min_scroll_offset);
 }
 
 void GraphEdit::set_minimap_size(Vector2 p_size) {

@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ProjectileTracer3D" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Follows a fast shot through the physics world in short pieces, exact over long distances.
+	</brief_description>
+	<description>
+		Use this for bullets, arrows, lasers and thrown objects that fly far or fast. A physics body would move several meters per physics step at 800 m/s and tunnel through thin walls. The tracer instead cuts the flight into pieces no longer than [member max_segment_length] and casts a ray along every piece, so nothing in between is skipped. Gravity and air drag are integrated with a fourth order method.
+		The state (position, speed, time) is kept in 64-bit floats and in absolute world coordinates. A shot that flies for kilometers does not lose precision, and a shift of the world by a [FloatingOrigin] in the middle of the flight does not disturb it: set [member origin] before you start the shot.
+		For a shot that is fired and resolved at once, use [method trace]. For a bullet that flies visibly, call [method start] once and [method advance] every physics frame, and move the bullet's mesh to [method get_position].
+		[codeblock]
+		var tracer := ProjectileTracer3D.new()
+		tracer.origin = $FloatingOrigin
+		var result := tracer.trace(get_world_3d().direct_space_state, muzzle.global_position, -muzzle.global_basis.z * 850.0)
+		if result.hit:
+		    print(result.collider, " at ", result.world_position)
+		[/codeblock]
+		This class is part of an optional module. It does not change existing projects unless you use it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="advance">
+			<return type="Dictionary" />
+			<param index="0" name="space" type="PhysicsDirectSpaceState3D" />
+			<param index="1" name="delta" type="float" />
+			<description>
+				Flies the shot for [param delta] seconds, or until it hits something. Returns a dictionary with [code]hit[/code] (bool), [code]position[/code] (local [Vector3]), [code]world_position[/code] ([WorldPosition]), [code]velocity[/code], [code]time[/code] and [code]distance[/code] (total so far), [code]segments[/code] and, with [member record_path], [code]path[/code]. After a hit it also has [code]normal[/code], [code]collider[/code], [code]collider_id[/code], [code]shape[/code], [code]rid[/code] and [code]face_index[/code], like [method PhysicsDirectSpaceState3D.intersect_ray]. [code]position[/code] is then the exact hit point. Call it from the physics frame ([method Node._physics_process]).
+			</description>
+		</method>
+		<method name="get_distance" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the length of the path flown so far.
+			</description>
+		</method>
+		<method name="get_path" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+				Returns the recorded points in local coordinates (only if [member record_path] was on when the shot started).
+			</description>
+		</method>
+		<method name="get_position" qualifiers="const">
+			<return type="Vector3" />
+			<description>
+				Returns the position of the shot as a local position.
+			</description>
+		</method>
+		<method name="get_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the flight time so far in seconds.
+			</description>
+		</method>
+		<method name="get_velocity" qualifiers="const">
+			<return type="Vector3" />
+			<description>
+				Returns the current velocity.
+			</description>
+		</method>
+		<method name="get_world_position" qualifiers="const">
+			<return type="WorldPosition" />
+			<description>
+				Returns the exact position of the shot.
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<param index="0" name="position" type="Vector3" />
+			<param index="1" name="velocity" type="Vector3" />
+			<description>
+				Starts a shot at a local position with the given velocity (meters per second).
+			</description>
+		</method>
+		<method name="start_at">
+			<return type="void" />
+			<param index="0" name="position" type="WorldPosition" />
+			<param index="1" name="velocity" type="Vector3" />
+			<description>
+				Starts a shot at an exact world position, for example one that came over the network.
+			</description>
+		</method>
+		<method name="trace">
+			<return type="Dictionary" />
+			<param index="0" name="space" type="PhysicsDirectSpaceState3D" />
+			<param index="1" name="position" type="Vector3" />
+			<param index="2" name="velocity" type="Vector3" />
+			<param index="3" name="max_time" type="float" default="-1.0" />
+			<description>
+				Starts a shot and flies it at once, until it hits something or [param max_time] seconds have passed ([member max_time] if negative). Returns the same dictionary as [method advance].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="collide_with_areas" type="bool" setter="set_collide_with_areas" getter="is_collide_with_areas_enabled" default="false">
+			If [code]true[/code], the shot hits [Area3D]s.
+		</member>
+		<member name="collide_with_bodies" type="bool" setter="set_collide_with_bodies" getter="is_collide_with_bodies_enabled" default="true">
+			If [code]true[/code], the shot hits physics bodies.
+		</member>
+		<member name="collision_mask" type="int" setter="set_collision_mask" getter="get_collision_mask" default="4294967295">
+			The physics layers the shot hits.
+		</member>
+		<member name="drag_linear" type="float" setter="set_drag_linear" getter="get_drag_linear" default="0.0">
+			Air drag that grows with the speed: deceleration is [code]drag_linear * speed[/code] (1/s).
+		</member>
+		<member name="drag_quadratic" type="float" setter="set_drag_quadratic" getter="get_drag_quadratic" default="0.0">
+			Air drag that grows with the square of the speed: deceleration is [code]drag_quadratic * speed * speed[/code] (1/m).
+		</member>
+		<member name="exclude" type="Array" setter="set_exclude" getter="get_exclude" default="[]">
+			Bodies (as [RID]) the shot ignores, for example the shooter. To let a shot go through a body after a hit, add its RID here and call [method advance] again.
+		</member>
+		<member name="gravity" type="Vector3" setter="set_gravity" getter="get_gravity">
+			The gravity acceleration. Starts with the project's default gravity.
+		</member>
+		<member name="hit_from_inside" type="bool" setter="set_hit_from_inside" getter="is_hit_from_inside_enabled" default="false">
+			If [code]true[/code], a shot that starts inside a shape hits it at once.
+		</member>
+		<member name="max_segment_length" type="float" setter="set_max_segment_length" getter="get_max_segment_length" default="50.0">
+			The longest piece, in meters, that is checked with one ray.
+		</member>
+		<member name="max_step_time" type="float" setter="set_max_step_time" getter="get_max_step_time" default="0.1">
+			The longest piece, in seconds, so that curves of gravity and drag stay smooth.
+		</member>
+		<member name="max_time" type="float" setter="set_max_time" getter="get_max_time" default="30.0">
+			How long [method trace] flies at most.
+		</member>
+		<member name="origin" type="Object" setter="set_origin" getter="get_origin">
+			The [FloatingOrigin] of the world. Set it before starting the shot, so the shot knows where the zero point is, also after a shift.
+		</member>
+		<member name="record_path" type="bool" setter="set_record_path" getter="is_record_path_enabled" default="false">
+			If [code]true[/code], the points of the flight are kept, see [method get_path].
+		</member>
+	</members>
+</class>

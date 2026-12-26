@@ -170,6 +170,8 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 	bool using_upscaling = scale_type != SCALE_3D_NONE;
 
 	// Motion vectors are produced by the path tracer (rt_velocity_image)
+	bool dlss_rr_in_use = false;
+	bool use_builtin_denoiser = false;
 	bool motion_vectors_required = using_debug_mvs || ce_needs_motion_vectors || using_taa || using_upscaling;
 
 	p_render_data->scene_data->calculate_motion_vectors = motion_vectors_required;
@@ -228,7 +230,14 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 		// _fill_render_list is skipped, but the TLAS build still needs fresh
 		// surface caches.
 		_update_dirty_geometry_instances();
-		render_list[RENDER_LIST_ALPHA].clear();
+		// Surfaces that are not part of the traced scene (material_overlay,
+		// next_pass) are still rastered over the path-traced image.
+		_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR, false, false, false, false, true, true);
+
+		int *overlay_render_info = p_render_data->render_info ? p_render_data->render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE] : (int *)nullptr;
+
+		render_list[RENDER_LIST_ALPHA].sort_by_reverse_depth_and_priority();
+		_fill_instance_data(RENDER_LIST_ALPHA, overlay_render_info);
 	} else {
 		// TLAS is built from rt_instances and the path tracer writes velocity itself,
 		// so this collapses to populating the ALPHA (transparent) list only.
@@ -262,9 +271,16 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 		rt_flags = SceneShaderRaytracing::compute_rt_flags(rt_environment, fog_enabled, volumetric_fog_enabled);
 
 		const bool dlss_rr_enabled = (rt_flags & SceneShaderRaytracing::RT_FLAG_DLSS_RR_ENABLED) != 0;
+		const RSE::PathtracingDenoiser denoiser = SceneShaderRaytracing::get_effective_denoiser(rt_environment);
+		// DLSS Ray Reconstruction only runs under DLSS upscaling; the built-in denoiser takes over everywhere else.
+		dlss_rr_in_use = dlss_rr_enabled && denoiser == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION && scale_type == SCALE_3D_DLSS;
+		use_builtin_denoiser = dlss_rr_enabled && !dlss_rr_in_use;
+		if (!use_builtin_denoiser) {
+			raytracing->free_denoiser_buffers(rb.ptr());
+		}
 		if (dlss_rr_enabled) {
 			raytracing->dlss_rr_ensure_buffers(rb.ptr());
-			using_depth_reconstruct = true;
+			using_depth_reconstruct = dlss_rr_in_use;
 		} else if (raytracing->dlss_rr_has_buffers(rb.ptr())) {
 			raytracing->dlss_rr_free_buffers(rb.ptr());
 		}
@@ -501,11 +517,20 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 		if (rb_data.is_valid() && raytracing->rt_has_depth_texture(rb.ptr())) {
 			RENDER_TIMESTAMP("Copy RT Depth (R32F -> D32F)");
 			RD::get_singleton()->draw_command_begin_label("Copy RT Depth");
-			copy_effects->copy_r32f_to_depth_fb(raytracing->rt_get_depth_texture(rb.ptr()), rb_data->get_depth_fb(), Rect2i(0, 0, rb->get_internal_size().x, rb->get_internal_size().y));
+			copy_effects->copy_r32f_to_depth_fb(raytracing->rt_get_depth_texture(rb.ptr()), rb_data->get_depth_fb(), Rect2i(0, 0, rb->get_internal_size().x, rb->get_internal_size().y),
+					// Overlay surfaces share the traced geometry's depth. The traced depth differs from the raster depth
+					// by rounding, so nudge it away (reverse Z) when an overlay is drawn on top.
+					render_list[RENDER_LIST_ALPHA].elements.size() > 0 ? 1.0f - 1e-5f : 1.0f);
 			RD::get_singleton()->draw_command_end_label();
 		}
 
-		raytracing->copy_output_texture(p_render_data);
+		// DLSS Ray Reconstruction denoises inside the upscaler. Everywhere else the built-in denoiser cleans the
+		// image here, before the transparent pass and the tonemapper see it.
+		RID denoised;
+		if (use_builtin_denoiser) {
+			denoised = raytracing->denoise_output(p_render_data);
+		}
+		raytracing->copy_output_texture(p_render_data, denoised);
 	}
 
 	if (rt_state) {
@@ -577,7 +602,7 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 		_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, p_render_data);
 	}
 
-	if (!pt_transparency) {
+	if (!pt_transparency || render_list[RENDER_LIST_ALPHA].elements.size() > 0) {
 		RENDER_TIMESTAMP("Render 3D Transparent Pass");
 
 		RD::get_singleton()->draw_command_begin_label("Render 3D Transparent Pass");
@@ -622,7 +647,7 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 
 	if (using_upscaling || using_taa) {
 		DLSSRRGuideBuffers dlss_rr_guides;
-		if (raytracing && raytracing->dlss_rr_has_buffers(rb.ptr())) {
+		if (raytracing && dlss_rr_in_use && raytracing->dlss_rr_has_buffers(rb.ptr())) {
 			dlss_rr_guides.active = true;
 			dlss_rr_guides.diffuse_albedo = raytracing->dlss_rr_get_diffuse_albedo(rb.ptr());
 			dlss_rr_guides.specular_albedo = raytracing->dlss_rr_get_specular_albedo(rb.ptr());

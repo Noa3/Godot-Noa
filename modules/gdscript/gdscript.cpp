@@ -33,9 +33,12 @@
 #include "gdscript_analyzer.h"
 #include "gdscript_cache.h"
 #include "gdscript_compiler.h"
+#include "gdscript_function_serializer.h"
 #include "gdscript_helper.h"
 #include "gdscript_linter.h"
+#include "gdscript_native_runtime.h"
 #include "gdscript_parser.h"
+#include "gdscript_precompiled.h"
 #include "gdscript_tokenizer_buffer.h"
 #include "gdscript_warning.h"
 
@@ -45,6 +48,7 @@
 #include "core/templates/rb_set.h"
 
 #ifdef TOOLS_ENABLED
+#include "core/os/os.h"
 #include "editor/gdscript_docgen.h"
 #endif
 
@@ -59,6 +63,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_constants.h"
 #include "core/io/file_access.h"
+#include "core/os/os.h" // GODOT_GDSCRIPT_ROUNDTRIP needs OS also in builds without tests.
 #include "scene/resources/packed_scene.h"
 #include "scene/scene_string_names.h"
 
@@ -805,6 +810,32 @@ Error GDScript::reload(bool p_keep_state) {
 #endif
 
 	valid = false;
+#ifdef TOOLS_ENABLED
+	// The editor never uses precompiled data (it must see changes). A test can ask for it to run an exported game with the editor binary.
+	static const bool use_precompiled = !OS::get_singleton()->get_environment("GODOT_GDSCRIPT_USE_PRECOMPILED").is_empty();
+#else
+	static const bool use_precompiled = true;
+#endif
+	// Data made at export skips parser, analyzer and compiler. If it does not fit, the script is compiled as usual.
+	// Only for the first compile: a script that already has code (a reload while the game runs) is compiled normally.
+	if (use_precompiled && member_functions.is_empty() && implicit_initializer == nullptr) {
+		const Vector<uint8_t> precompiled = GDScriptPrecompiled::find(path);
+		const Error precompiled_err = precompiled.is_empty() ? ERR_FILE_NOT_FOUND : GDScriptPrecompiled::load(this, precompiled, GDScriptPrecompiled::hash_source(source, binary_tokens));
+		if (precompiled_err != ERR_FILE_NOT_FOUND) {
+			print_verbose(vformat("GDScript: precompiled data for \"%s\" %s.", path, precompiled_err == OK ? "loaded" : vformat("not usable (error %d), compiling the script", (int)precompiled_err)));
+		}
+		if (precompiled_err == OK) {
+			GDScriptNativeRuntime::attach(this, GDScriptPrecompiled::hash_source(source, binary_tokens));
+			if (ScriptServer::is_scripting_enabled() || tool) {
+				Error static_err = _static_init();
+				if (static_err) {
+					return static_err;
+				}
+			}
+			reloading = false;
+			return OK;
+		}
+	}
 	GDScriptParser parser;
 	Error err;
 	if (!binary_tokens.is_empty()) {
@@ -878,6 +909,20 @@ Error GDScript::reload(bool p_keep_state) {
 	GDScriptDocGen::generate_docs(this, parser.get_tree());
 #endif
 
+#if defined(TOOLS_ENABLED) && defined(DEBUG_ENABLED)
+	if (!p_keep_state && !OS::get_singleton()->get_environment("GODOT_GDSCRIPT_ROUNDTRIP").is_empty()) {
+		if (OS::get_singleton()->get_environment("GODOT_GDSCRIPT_ROUNDTRIP") == "2") {
+			if (is_root_script() && !path.is_empty()) {
+				GDScriptPrecompiled::roundtrip(this, GDScriptPrecompiled::hash_source(source, binary_tokens));
+			}
+		} else {
+			int replaced = 0;
+			int skipped = 0;
+			GDScriptFunctionSerializer::roundtrip(this, replaced, skipped);
+		}
+	}
+#endif
+
 #ifdef DEBUG_ENABLED
 	for (const GDScriptWarning &warning : parser.get_warnings()) {
 		if (EngineDebugger::is_active()) {
@@ -887,6 +932,8 @@ Error GDScript::reload(bool p_keep_state) {
 		}
 	}
 #endif
+
+	GDScriptNativeRuntime::attach(this, GDScriptPrecompiled::hash_source(source, binary_tokens));
 
 	if (can_run) {
 		err = _static_init();

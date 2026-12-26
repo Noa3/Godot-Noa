@@ -100,6 +100,41 @@ from the project files at export. Needs the project to have its `.meta` files (t
 Differences to know: a catalog update is switched in one step after everything is verified; a pack that does not match
 its hash or the catalog signature is never mounted; scripts are not downloaded (see Safety).
 
+## Background download (Android)
+
+`ContentPacks.start_background_download(key, wifi_only = true)` asks the system to download the packs for an address
+or label and returns at once. The game can be closed or in the background (the player watches a video): the system
+goes on, shows its own download notification, and waits for Wi-Fi if you ask for it. The next time the game runs, the
+finished pack is found, its SHA-256 is checked against the catalog like any other pack, and it is mounted.
+`get_background_status(key)` tells `none / waiting / running / done / failed`; `cancel_background_download(key)`
+stops it. If the game is open and asks for the pack itself, it downloads it itself and the system's copy is canceled.
+
+```gdscript
+if ContentPacks.is_background_download_supported():
+    ContentPacks.start_background_download("dlc", true)   # then the player may close the game
+```
+
+How it works and why: on Android it uses the system's `DownloadManager` (called through Godot's `JavaClassWrapper`, so
+no Java is built into the game). That needs **no new permission and no change of the manifest** (only `INTERNET`, which
+any game that downloads has), no foreground service and no notification permission code; a game that never calls it
+carries no extra part. The file goes to the app's own folder on external storage
+(`Android/data/<package>/files/content_packs`), which the game reads without a permission.
+
+Other ways were looked at (checked 2026-12-26): *user-initiated data transfer jobs* (Android 14+) need
+`RUN_USER_INITIATED_JOBS`, a `JobService` in the manifest and a notification, and the system stops them when the user
+force-stops the app; *WorkManager* work is meant for tasks under 10 minutes and is rescheduled by the system after that;
+a *foreground service* needs a type and a notification. All three need Java code that is built into the game. They
+can follow later if `DownloadManager` is not enough (for example: custom headers, or retry rules).
+Sources: <https://developer.android.com/develop/background-work/background-tasks/data-transfer-options> and
+<https://developer.android.com/develop/background-work/background-tasks/uidt>.
+
+Limits, honestly: **this was not run on an Android device or emulator** (none in the build VM). The decision logic (ask,
+wait, pick up the file, check the hash, replace a bad file, cancel) is tested with a stand-in for the system. The calls into
+Android are written from the documented `DownloadManager` API and need a first try on a phone. Not decided by us and not
+tested: what the system does when the user force-stops the app or clears its data, and how a given phone brand treats background downloads. `DownloadManager` follows the app's network
+security rules: use `https://` (Android blocks plain http for most apps). iOS has no such part yet (it would use a
+background `URLSession`); there the download runs while the game runs.
+
 ## Safety
 
 - A pack is mounted only if its SHA-256 hash is the one in the catalog (local packs too; a pack checked once on
@@ -145,8 +180,7 @@ it is not a safe choice for Google Play or the App Store, and this document is n
 
 ## Limits of this first version
 
-- Android background download (continues while the game is closed) is not in it yet; downloads run while the game
-  runs. Same for iOS.
+- Background download while the game is closed exists for Android only (see above, not tried on a device). iOS: no.
 - Pack files cannot be unmounted: a mounted pack stays for the session. Memory is freed by releasing the assets.
 - Local packs are written next to the game on Windows and Linux only. macOS `.app` bundles, Android, iOS and Web
   keep Local groups in the main pack (Remote works everywhere with HTTP).

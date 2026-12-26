@@ -30,6 +30,7 @@
 
 #include "content_packs.h"
 
+#include "content_background.h"
 #include "content_groups.h"
 
 #include "core/config/engine.h"
@@ -379,6 +380,17 @@ bool ContentPacks::_group_pack_path(const ContentCatalog::Group &p_group, String
 			Ref<FileAccess> f = FileAccess::open(r_path, FileAccess::READ);
 			r_cached = f.is_valid() && int64_t(f->get_length()) == p_group.size;
 		}
+		if (!r_cached) {
+			// The system may have downloaded it in the background (the game was closed or in the background).
+			const String bg = _background_dir();
+			if (!bg.is_empty() && FileAccess::exists(bg.path_join(p_group.file))) {
+				Ref<FileAccess> f = FileAccess::open(bg.path_join(p_group.file), FileAccess::READ);
+				if (f.is_valid() && int64_t(f->get_length()) == p_group.size) {
+					r_path = bg.path_join(p_group.file);
+					r_cached = true;
+				}
+			}
+		}
 		return true;
 	}
 	return false;
@@ -450,6 +462,7 @@ void ContentPacks::_step_group(const String &p_name, GroupState &r_state, const 
 				if (active_downloads >= MAX(1, int(GLOBAL_GET("godot_noa/content_packs/max_parallel_downloads")))) {
 					return; // Wait for a free slot.
 				}
+				_background_cancel_file(g->file); // The game is open: it downloads itself, the system's copy would only be a second one.
 				r_state.download.instantiate();
 				r_state.download->start_file(_group_url(*g), r_state.pack_path + ".part", g->size);
 				active_downloads++;
@@ -1222,6 +1235,256 @@ int ContentPacks::get_reference_count(const String &p_address) const {
 	return it ? it->value.refs : 0;
 }
 
+// ---------------------------------------------------------------- ContentPacks: background downloads
+
+String ContentPacks::_background_dir() const {
+	if (!background_dir_known) {
+		background_dir = ContentBackground::download_dir();
+		background_dir_known = true;
+	}
+	return background_dir;
+}
+
+bool ContentPacks::is_background_download_supported() const {
+	return ContentBackground::is_supported() && !_background_dir().is_empty();
+}
+
+void ContentPacks::_load_background() {
+	if (background_loaded) {
+		return;
+	}
+	background_loaded = true;
+	const String path = String(CACHE_DIR).path_join("background.json");
+	if (!FileAccess::exists(path)) {
+		return;
+	}
+	Ref<JSON> json;
+	json.instantiate();
+	if (json->parse(FileAccess::get_file_as_string(path)) == OK && json->get_data().get_type() == Variant::DICTIONARY) {
+		const Dictionary d = json->get_data();
+		for (const Variant &k : d.keys()) {
+			background_ids[String(k)] = int64_t(d[k]);
+		}
+	}
+}
+
+void ContentPacks::_save_background() const {
+	DirAccess::make_dir_recursive_absolute(CACHE_DIR);
+	Dictionary d;
+	for (const KeyValue<String, int64_t> &kv : background_ids) {
+		d[kv.key] = kv.value;
+	}
+	Ref<FileAccess> f = FileAccess::open(String(CACHE_DIR).path_join("background.json"), FileAccess::WRITE);
+	if (f.is_valid()) {
+		f->store_string(JSON::stringify(d));
+	}
+}
+
+void ContentPacks::_background_cancel_file(const String &p_file) {
+	_load_background();
+	HashMap<String, int64_t>::Iterator it = background_ids.find(p_file);
+	if (!it) {
+		return;
+	}
+	int64_t bytes, total;
+	const ContentBackground::Status s = ContentBackground::query(it->value, bytes, total);
+	if (s == ContentBackground::STATUS_PENDING || s == ContentBackground::STATUS_RUNNING || s == ContentBackground::STATUS_PAUSED) {
+		ContentBackground::cancel(it->value);
+	}
+	background_ids.remove(it);
+	_save_background();
+}
+
+void ContentPacks::_groups_for_key(const String &p_key, Vector<String> &r_groups) {
+	HashSet<String> seen;
+	const auto add = [&](const String &p_group) {
+		for (const String &name : _group_closure(p_group)) {
+			if (!seen.has(name)) {
+				seen.insert(name);
+				r_groups.push_back(name);
+			}
+		}
+	};
+	if (p_key.is_empty()) {
+		for (const ContentCatalog::Group &g : catalog.groups) {
+			add(g.name);
+		}
+		return;
+	}
+	Vector<const ContentCatalog::Entry *> entries;
+	_resolve_keys(p_key, entries);
+	for (const ContentCatalog::Entry *e : entries) {
+		add(e->group);
+	}
+}
+
+// Asks the system to download the packs that an address or label needs (all missing remote packs if the key is empty).
+// The call returns at once; the system goes on when the game is closed. Next start, the finished packs are found,
+// checked (hash) and used like any other pack.
+Dictionary ContentPacks::start_background_download(const String &p_key, bool p_wifi_only) {
+	Dictionary result;
+	result["started"] = 0;
+	result["already_running"] = 0;
+	result["bytes"] = 0;
+	result["error"] = "";
+	String err;
+	if (!_ensure_catalog(err)) {
+		result["error"] = err;
+		return result;
+	}
+	if (!is_background_download_supported()) {
+		result["error"] = "Background downloads are not supported on this platform.";
+		return result;
+	}
+	if (config.base_url.is_empty()) {
+		result["error"] = "The game has no download address.";
+		return result;
+	}
+	_load_background();
+	Vector<String> names;
+	_groups_for_key(p_key, names);
+	int started = 0, running = 0;
+	int64_t bytes = 0;
+	for (const String &name : names) {
+		const ContentCatalog::Group *g = catalog.find_group(name);
+		if (!g || g->delivery != 2) {
+			continue;
+		}
+		HashMap<String, GroupState>::ConstIterator st = group_states.find(name);
+		String path;
+		bool cached = false;
+		_group_pack_path(*g, path, cached);
+		if (cached || (st && (st->value.state == GroupState::READY || st->value.state == GroupState::WORKING))) {
+			continue;
+		}
+		if (background_ids.has(g->file)) {
+			int64_t b, t;
+			const ContentBackground::Status s = ContentBackground::query(background_ids[g->file], b, t);
+			if (s == ContentBackground::STATUS_PENDING || s == ContentBackground::STATUS_RUNNING || s == ContentBackground::STATUS_PAUSED) {
+				running++;
+				continue;
+			}
+		}
+		// A leftover with the same name would make the system refuse the download.
+		const String target = _background_dir().path_join(g->file);
+		DirAccess::make_dir_recursive_absolute(_background_dir());
+		if (FileAccess::exists(target)) {
+			DirAccess::remove_absolute(target);
+		}
+		int64_t id = 0;
+		String enqueue_error;
+		if (!ContentBackground::enqueue(_group_url(*g), g->file, vformat("%s: %s", String(GLOBAL_GET("application/config/name")), name), p_wifi_only, id, enqueue_error)) {
+			result["error"] = enqueue_error;
+			continue;
+		}
+		background_ids[g->file] = id;
+		started++;
+		bytes += g->size;
+	}
+	_save_background();
+	result["started"] = started;
+	result["already_running"] = running;
+	result["bytes"] = bytes;
+	return result;
+}
+
+// state: "none" (nothing queued), "waiting", "running", "done", "failed". "groups" has the same per group.
+Dictionary ContentPacks::get_background_status(const String &p_key) {
+	Dictionary result;
+	result["state"] = "none";
+	result["received"] = 0;
+	result["total"] = 0;
+	result["groups"] = Dictionary();
+	String err;
+	if (!_ensure_catalog(err) || !is_background_download_supported()) {
+		return result;
+	}
+	_load_background();
+	Vector<String> names;
+	_groups_for_key(p_key, names);
+	Dictionary per_group;
+	int64_t received = 0, total = 0;
+	bool any_failed = false, any_running = false, any_waiting = false, any_done = false, any_queued = false;
+	for (const String &name : names) {
+		const ContentCatalog::Group *g = catalog.find_group(name);
+		if (!g || g->delivery != 2) {
+			continue;
+		}
+		String path;
+		bool cached = false;
+		_group_pack_path(*g, path, cached);
+		String state = "none";
+		int64_t b = 0, t = 0;
+		if (cached) {
+			state = "done";
+			b = t = g->size;
+			any_done = true;
+		} else if (background_ids.has(g->file)) {
+			const ContentBackground::Status s = ContentBackground::query(background_ids[g->file], b, t);
+			t = t > 0 ? t : g->size;
+			switch (s) {
+				case ContentBackground::STATUS_PENDING:
+				case ContentBackground::STATUS_PAUSED:
+					state = "waiting";
+					any_waiting = true;
+					any_queued = true;
+					break;
+				case ContentBackground::STATUS_RUNNING:
+					state = "running";
+					any_running = true;
+					any_queued = true;
+					break;
+				case ContentBackground::STATUS_SUCCESSFUL:
+					// Finished, but the file is not (yet) what the catalog says.
+					state = "failed";
+					any_failed = true;
+					break;
+				case ContentBackground::STATUS_FAILED:
+					state = "failed";
+					any_failed = true;
+					break;
+				default:
+					break;
+			}
+		}
+		Dictionary gd;
+		gd["state"] = state;
+		gd["received"] = b;
+		gd["total"] = t > 0 ? t : g->size;
+		per_group[name] = gd;
+		received += b;
+		total += t > 0 ? t : g->size;
+	}
+	result["groups"] = per_group;
+	result["received"] = received;
+	result["total"] = total;
+	if (any_failed) {
+		result["state"] = "failed";
+	} else if (any_running) {
+		result["state"] = "running";
+	} else if (any_waiting) {
+		result["state"] = "waiting";
+	} else if (any_done && !any_queued) {
+		result["state"] = per_group.is_empty() ? "none" : "done";
+	}
+	return result;
+}
+
+void ContentPacks::cancel_background_download(const String &p_key) {
+	String err;
+	if (!_ensure_catalog(err)) {
+		return;
+	}
+	_load_background();
+	Vector<String> names;
+	_groups_for_key(p_key, names);
+	for (const String &name : names) {
+		if (const ContentCatalog::Group *g = catalog.find_group(name)) {
+			_background_cancel_file(g->file);
+		}
+	}
+}
+
 int64_t ContentPacks::clear_cache() {
 	// Deletes downloaded packs that are not needed any more: parts, and packs of other catalogs. Packs mounted in this
 	// session stay (their files are in use) until the game is restarted.
@@ -1261,6 +1524,23 @@ int64_t ContentPacks::clear_cache() {
 	keep.insert("catalog.json");
 	keep.insert("catalog.json.sig");
 	keep.insert("revoked_keys.json");
+	keep.insert("background.json");
+	const String bg_dir = _background_dir();
+	if (!bg_dir.is_empty()) {
+		Ref<DirAccess> bg = DirAccess::open(bg_dir);
+		if (bg.is_valid()) {
+			for (const String &f : bg->get_files()) {
+				if (!keep.has(f) && !keep.has(f.trim_suffix(".ok")) && !keep.has(f.trim_suffix(".part"))) {
+					Ref<FileAccess> fa = FileAccess::open(bg_dir.path_join(f), FileAccess::READ);
+					const int64_t size = fa.is_valid() ? int64_t(fa->get_length()) : 0;
+					fa.unref();
+					if (DirAccess::remove_absolute(bg_dir.path_join(f)) == OK) {
+						freed += size;
+					}
+				}
+			}
+		}
+	}
 	for (const String &f : da->get_files()) {
 		if (keep.has(f)) {
 			continue;
@@ -1306,6 +1586,10 @@ void ContentPacks::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_download_size", "address_or_label"), &ContentPacks::get_download_size, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("get_reference_count", "address"), &ContentPacks::get_reference_count);
 	ClassDB::bind_method(D_METHOD("clear_cache"), &ContentPacks::clear_cache);
+	ClassDB::bind_method(D_METHOD("is_background_download_supported"), &ContentPacks::is_background_download_supported);
+	ClassDB::bind_method(D_METHOD("start_background_download", "address_or_label", "wifi_only"), &ContentPacks::start_background_download, DEFVAL(String()), DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("get_background_status", "address_or_label"), &ContentPacks::get_background_status, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("cancel_background_download", "address_or_label"), &ContentPacks::cancel_background_download, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("get_catalog_version"), &ContentPacks::get_catalog_version);
 	ClassDB::bind_method(D_METHOD("get_catalog_source"), &ContentPacks::get_catalog_source);
 

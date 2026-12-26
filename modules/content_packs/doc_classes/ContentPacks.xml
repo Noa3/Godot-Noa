@@ -24,6 +24,35 @@
 				Switches to the catalog that [method prepare_update] stored, once everything it loaded is checked. The packs that were loaded for it are mounted, old packs that are not mounted in this session are deleted, and [signal catalog_changed] is emitted. Returns [code]false[/code] if there is no prepared update or it is not complete. Assets that are loaded already keep their old data until they are loaded again.
 			</description>
 		</method>
+		<method name="cancel_background_download">
+			<return type="void" />
+			<param index="0" name="address_or_label" type="String" default="&quot;&quot;" />
+			<description>
+				Cancels the background downloads that were started for the packs this address or label needs (all of them if empty). Does nothing if there are none.
+			</description>
+		</method>
+		<method name="get_background_status">
+			<return type="Dictionary" />
+			<param index="0" name="address_or_label" type="String" default="&quot;&quot;" />
+			<description>
+				Returns how the background download of the packs for this address or label stands: [code]state[/code] ([code]"none"[/code], [code]"waiting"[/code], [code]"running"[/code], [code]"done"[/code] or [code]"failed"[/code]), [code]received[/code] and [code]total[/code] (bytes), and [code]groups[/code] with the same for each group. [code]"done"[/code] means the pack is on the device; the game still checks its hash before it uses it.
+			</description>
+		</method>
+		<method name="is_background_download_supported" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the system can download packs while the game is closed (Android). On other platforms downloads run while the game runs.
+			</description>
+		</method>
+		<method name="start_background_download">
+			<return type="Dictionary" />
+			<param index="0" name="address_or_label" type="String" default="&quot;&quot;" />
+			<param index="1" name="wifi_only" type="bool" default="true" />
+			<description>
+				Asks the system to download the remote packs that this address or label needs (all missing ones if empty). The call returns at once and the system goes on when the game is closed or in the background. The next time the game asks for the address, it finds the pack, checks its hash and uses it. With [param wifi_only] the system waits for Wi-Fi.
+				Returns a Dictionary with [code]started[/code], [code]already_running[/code], [code]bytes[/code] and [code]error[/code] (empty if all went well). Check [method is_background_download_supported] first.
+			</description>
+		</method>
 		<method name="check_catalog_update">
 			<return type="ContentOperation" />
 			<description>

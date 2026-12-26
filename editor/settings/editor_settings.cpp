@@ -688,6 +688,8 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	_initial_set("filesystem/on_save/compress_binary_resources", true);
 	_initial_set("filesystem/on_save/safe_save_on_backup_then_rename", true);
 	_initial_set("filesystem/on_save/warn_on_saving_large_text_resources", true);
+	// Godot-Noa: interval of the crash-recovery copies of unsaved scenes; 0 turns them off.
+	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_RANGE, "filesystem/on_save/scene_recovery_interval_secs", 120, "0,3600,10,or_greater,suffix:s")
 
 	// EditorFileServer
 	_initial_set("filesystem/file_server/port", 6010);

@@ -36,6 +36,7 @@
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
@@ -3709,7 +3710,41 @@ uint64_t ResourceImporterScene::get_import_memory_estimate(const String &p_path)
 	// Measured: importing a scene needs about 20 times its file size (decoded textures, mesh copies, LODs).
 	// 30 keeps a margin.
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
-	return file.is_valid() ? uint64_t(file->get_length()) * 30 : 0;
+	if (file.is_null()) {
+		return 0;
+	}
+	uint64_t size = file->get_length();
+
+	if (p_path.get_extension().to_lower() == "gltf") {
+		// A .gltf is a small text file, its data is in separate .bin and picture files, so count those too.
+		JSON json;
+		if (json.parse(file->get_as_text()) == OK && json.get_data().get_type() == Variant::DICTIONARY) {
+			const Dictionary root = json.get_data();
+			const String base_dir = p_path.get_base_dir();
+			for (const String key : { "buffers", "images" }) {
+				if (!root.has(key) || root[key].get_type() != Variant::ARRAY) {
+					continue;
+				}
+				const Array entries = root[key];
+				for (int i = 0; i < entries.size(); i++) {
+					if (entries[i].get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const Dictionary entry = entries[i];
+					const String uri = entry.get("uri", "");
+					if (uri.is_empty() || uri.begins_with("data:")) {
+						// Embedded data is already part of the .gltf file.
+						continue;
+					}
+					Ref<FileAccess> external = FileAccess::open(base_dir.path_join(uri.uri_file_decode()), FileAccess::READ);
+					if (external.is_valid()) {
+						size += external->get_length();
+					}
+				}
+			}
+		}
+	}
+	return size * 30;
 }
 
 void ResourceImporterScene::make_pending_scene_previews() {

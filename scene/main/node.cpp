@@ -31,6 +31,8 @@
 #include "node.h"
 #include "node.compat.inc"
 
+#include "core/os/startup_timeline.h"
+
 STATIC_ASSERT_INCOMPLETE_TYPE(class, Mesh);
 STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 STATIC_ASSERT_INCOMPLETE_TYPE(class, DisplayServer);
@@ -1732,6 +1734,13 @@ void Node::add_child(RequiredParam<Node> p_child, bool p_force_readable_name, In
 		WARN_PRINT(vformat("Adding '%s' as child to '%s' will make owner '%s' inconsistent. Consider unsetting the owner beforehand.", child->get_name(), get_name(), child->data.owner->get_name()));
 	}
 #endif // DEBUG_ENABLED
+
+	if (StartupTimeline::is_enabled() && data.tree && Thread::is_main_thread()) {
+		// Entering the tree costs time per node (theme, notifications): say which class it was (`--startup-timeline`).
+		StartupTimelineScope timeline_scope(String("add_child.") + child->get_class());
+		_add_child_nocheck(child, child->data.name, p_internal);
+		return;
+	}
 
 	_add_child_nocheck(child, child->data.name, p_internal);
 }

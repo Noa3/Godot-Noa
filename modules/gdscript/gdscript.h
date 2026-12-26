@@ -73,6 +73,7 @@ class GDScript : public Script {
 	friend class GDScriptFunction;
 	friend class GDScriptFunctionSerializer;
 	friend class GDScriptPrecompiled;
+	friend struct GDScriptNativeTranslator;
 	friend class GDScriptAnalyzer;
 	friend class GDScriptCompiler;
 	friend class GDScriptDocGen;

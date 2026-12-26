@@ -120,6 +120,7 @@ struct ZoomVor {
 	vec2 cell1;
 	vec2 p1;        // displacement from the nearest and second nearest point, in the stretched metric
 	vec2 p2;
+	vec2 p3;
 	vec2 st;
 	float border;   // twice the distance to the nearest border of the cell
 	vec2 gborder;
@@ -132,6 +133,7 @@ ZoomVor zoom_voronoi(vec2 c, vec2 l, uint salt, float jitter, vec2 st) {
 	v.cell1 = c;
 	v.p1 = vec2(0.0);
 	v.p2 = vec2(0.0);
+	v.p3 = vec2(0.0);
 	v.st = st;
 	v.border = 9.0;
 	v.gborder = vec2(0.0);
@@ -145,14 +147,14 @@ ZoomVor zoom_voronoi(vec2 c, vec2 l, uint salt, float jitter, vec2 st) {
 			float d = max(length(ps), 1.0e-5);
 			vec2 g = ps * st / d;
 			if (d < v.d1) {
-				v.d3 = v.d2; v.g3 = v.g2;
+				v.d3 = v.d2; v.g3 = v.g2; v.p3 = v.p2;
 				v.d2 = v.d1; v.g2 = v.g1; v.p2 = v.p1;
 				v.d1 = d; v.g1 = g; v.p1 = ps; v.cell1 = c + nb;
 			} else if (d < v.d2) {
-				v.d3 = v.d2; v.g3 = v.g2;
+				v.d3 = v.d2; v.g3 = v.g2; v.p3 = v.p2;
 				v.d2 = d; v.g2 = g; v.p2 = ps;
 			} else if (d < v.d3) {
-				v.d3 = d; v.g3 = g;
+				v.d3 = d; v.g3 = g; v.p3 = ps;
 			}
 		}
 	}
@@ -172,6 +174,21 @@ ZoomVor zoom_voronoi(vec2 c, vec2 l, uint salt, float jitter, vec2 st) {
 	v.border *= 2.0;
 	v.gborder *= 2.0;
 	return v;
+}
+
+// Vector from the pixel to the Voronoi vertex of the three nearest points (their circumcenter), in the stretched metric;
+// valid is 0 where the three points are almost on a line (no vertex there).
+vec2 zoom_vertex(ZoomVor v, out float valid) {
+	vec2 a = -v.p1;
+	vec2 b = -v.p2;
+	vec2 c = -v.p3;
+	float d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+	valid = abs(d) > 1.0e-3 ? 1.0 : 0.0;
+	d = abs(d) > 1.0e-3 ? d : 1.0;
+	float a2 = dot(a, a);
+	float b2 = dot(b, b);
+	float c2 = dot(c, c);
+	return vec2(a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y), a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
 }
 
 // Twice the distance from the pixel to the nearest border of its cell, and the derivative along l.

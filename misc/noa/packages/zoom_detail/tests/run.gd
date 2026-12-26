@@ -19,6 +19,7 @@ func _initialize() -> void:
 	test_demo_meshes()
 	test_frame_focus()
 	test_anchor_split()
+	test_strands()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -103,3 +104,45 @@ func test_anchor_split() -> void:
 		check(absf(fposmod(anchor.x + anchor.z - cells_x, 524288.0)) < 1e-6 or absf(fposmod(anchor.x + anchor.z - cells_x, 524288.0) - 524288.0) < 1e-6, "cell + local is the UV position (%s vs %s)" % [anchor.x + anchor.z, cells_x])
 		surface.queue_free()
 		camera.queue_free()
+
+
+func test_strands() -> void:
+	# The hash is the shader's zoom_hash: this value comes from an independent implementation of the same function.
+	check(ZoomStrands.hash32(5, 7, 51) == 3336813827, "strand hash equals the shader hash")
+	check(ZoomStrands.rand_cell(5 + 524288, 7, 51) == ZoomStrands.rand_cell(5, 7, 51), "cell indices wrap like the shader's")
+	var st := {"yarn_height": 0.00011, "yarn_radius": 0.00018, "yarn_width": 0.86, "weave": 1, "density": 0.7, "length_scale": 1.0}
+	var a := ZoomStrands.plan_fabric(0.2015, 0.2008, 0.0015, 1500, st)
+	var b := ZoomStrands.plan_fabric(0.2015, 0.2008, 0.0015, 1500, st)
+	check(a.size() > 20, "fibres are found around a focus (got %d)" % a.size())
+	check(a == b, "the same focus gives the same fibres")
+	# A shifted window sees the same fibres in the overlap: placement depends on the position only.
+	var shifted := ZoomStrands.plan_fabric(0.2019, 0.2008, 0.0015, 100000, st)
+	var all_a := ZoomStrands.plan_fabric(0.2015, 0.2008, 0.0015, 100000, st)
+	var keyed := {}
+	for d in shifted:
+		keyed["%.12f,%.12f" % [d["s"], d["t"]]] = d["length"]
+	var overlap := 0
+	for d in all_a:
+		var dx: float = d["s"] - 0.2019
+		var dy: float = d["t"] - 0.2008
+		if dx * dx + dy * dy < 0.0015 * 0.0015:
+			overlap += 1
+			check(keyed.has("%.12f,%.12f" % [d["s"], d["t"]]), "a fibre in the overlap of two windows is in both")
+	check(overlap > 5, "the two windows overlap in fibres (got %d)" % overlap)
+	# Budget: the nearest fibres are kept.
+	var small := ZoomStrands.plan_fabric(0.2015, 0.2008, 0.0015, 10, st)
+	check(small.size() == 10, "the budget limits the count")
+	check(small[9]["d2"] <= a[10]["d2"] + 1e-18, "the budget keeps the nearest fibres")
+	check(ZoomStrands.plan_fabric(0.2015, 0.2008, 0.0015, 0, st).is_empty(), "budget 0 gives nothing")
+	for d in a:
+		var h: float = d["height"]
+		check(h > -2.0 * st["yarn_height"] and h < st["yarn_height"] + st["yarn_radius"] * 1.2, "a fibre root sits on the fabric surface (height %s)" % h)
+		check(absf((d["dir"] as Vector2).length() - 1.0) < 1e-5, "direction is a unit vector")
+		check(d["radius"] > 0.5e-6 and d["radius"] < 4e-6 and d["length"] > 50e-6 and d["length"] < 400e-6, "fibre size in range")
+	# Off by default, and nothing is built without a focus.
+	var node := ZoomStrands.new()
+	check(not node.enabled, "strands are off by default")
+	check(node.get_strand_count() == 0, "no strands before use")
+	node.free()
+	var mesh := ZoomStrands.make_strand_mesh()
+	check(mesh.get_surface_count() == 1, "strand mesh has one surface")

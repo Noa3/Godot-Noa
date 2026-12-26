@@ -53,6 +53,13 @@ var _last_triangle := 0
 var focus_uv_x := 0.5
 var focus_uv_y := 0.5
 var has_focus := false
+## The same focus in object space (32-bit): the point, the object-space tangents dP/du and dP/dv, the surface normal,
+## and the distance from the camera. ZoomStrands uses them to put real geometry on the surface.
+var focus_point := Vector3.ZERO
+var focus_pu := Vector3.RIGHT
+var focus_pv := Vector3.BACK
+var focus_normal := Vector3.UP
+var focus_distance := 1.0
 
 
 func _ready() -> void:
@@ -251,6 +258,10 @@ func _send(found: Dictionary, cam: Transform3D, me: Transform3D) -> void:
 	var pv: Vector3 = found["pv"]
 	focus_uv_x = uvf[0]
 	focus_uv_y = uvf[1]
+	focus_point = Vector3(p[0], p[1], p[2])
+	focus_pu = pu
+	focus_pv = pv
+	focus_normal = found["normal"]
 	# Focus relative to the camera in view space, in 64-bit: view = Bc^T * (Bo * p + (to - tc)).
 	var bo := me.basis
 	var bc := cam.basis
@@ -261,6 +272,7 @@ func _send(found: Dictionary, cam: Transform3D, me: Transform3D) -> void:
 	var fvy: float = float(bc.y.x) * wx + float(bc.y.y) * wy + float(bc.y.z) * wz
 	var fvz: float = float(bc.z.x) * wx + float(bc.z.y) * wy + float(bc.z.z) * wz
 	var focus_view := Vector3(fvx, fvy, fvz)
+	focus_distance = focus_view.length()
 	# Pseudo-inverse of [pu pv] (object space) -> (du, dv); then to view space.
 	var g00 := pu.dot(pu)
 	var g01 := pu.dot(pv)

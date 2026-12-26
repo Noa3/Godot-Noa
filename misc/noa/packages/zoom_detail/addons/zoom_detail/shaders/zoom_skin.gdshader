@@ -19,12 +19,15 @@ uniform vec4 albedo : source_color = vec4(0.80, 0.55, 0.45, 1.0);
 uniform vec3 blood_color : source_color = vec3(0.78, 0.30, 0.28);
 uniform vec3 pore_color : source_color = vec3(0.60, 0.36, 0.30);
 uniform float tone_depth_m = 0.00006;
-uniform float furrow_depth_m = 0.000025;
-uniform float fine_furrow_depth_m = 0.000006;
+uniform float furrow_depth_m = 0.000012;
+uniform float field_warp : hint_range(0.0, 0.5) = 0.3; // how much the borders of the fields wander
+uniform float field_dome_m = 0.00006;
+uniform float fine_furrow_depth_m = 0.000004;
 uniform float pore_depth_m = 0.00002;
 uniform float plate_height_m = 0.0000004;
 uniform float micro_height_m = 0.0000002;
-uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.46;
+uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.40;
+uniform float oily_sheen : hint_range(0.0, 1.0, 0.01) = 0.15;
 uniform float specular : hint_range(0.0, 1.0, 0.01) = 0.45;
 uniform float normal_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
 uniform float fold_strength : hint_range(0.0, 2.0) = 0.5;
@@ -77,7 +80,7 @@ void fragment() {
 	if (w1 > 0.002) {
 		float T1 = T0 / 32.0;
 		vec2 gw;
-		vec2 warp = 0.3 * vec2(zoom_gnoise(c1, l1, 64u, gw), zoom_gnoise(c1, l1, 65u, gw));
+		vec2 warp = field_warp * vec2(zoom_gnoise(c1, l1, 64u, gw), zoom_gnoise(c1, l1, 65u, gw));
 		ZoomVor v = zoom_voronoi(c1, l1 + warp, 61u, 0.85, vec2(1.0, 1.2));
 		vec2 gedge;
 		float edge = zoom_border(v, gedge);
@@ -85,24 +88,33 @@ void fragment() {
 		vec2 cm = floor(c1 * 0.25); // a coarser lattice: four cells of this band
 		float m = zoom_gnoise(cm, (c1 - cm * 4.0 + l1) * 0.25, 62u, gmod);
 		float depth_mod = 0.25 + 0.75 * smoothstep(-0.35, 0.35, m);
-		float wid = 0.22 + 0.12 * depth_mod;
+		float wid = 0.45 + 0.25 * depth_mod;
 		float s = smoothstep(0.0, wid, edge);
 		float ds = (edge < wid) ? 6.0 * (edge / wid) * (1.0 - edge / wid) / wid : 0.0;
-		float groove = (1.0 - s) * (1.0 - s);
-		G += w1 * furrow_depth_m * depth_mod * 2.0 * (1.0 - s) * ds * gedge / T1;
-		ao *= 1.0 - w1 * 0.25 * depth_mod * groove;
-		shade *= 1.0 - w1 * 0.03 * depth_mod * groove;
-		redness += w1 * 0.25 * groove * depth_mod;
-		// Pores sit where the third border distance is close to the first.
-		float pv = v.d3 - v.d1;
-		float present = step(0.45, zoom_rand(v.cell1, 63u));
-		float pw = 0.2;
-		float e = exp(-(pv / pw) * (pv / pw)) * present;
-		vec2 gpv = v.g3 - v.g1;
-		G += w1 * pore_depth_m * e * 2.0 * pv / (pw * pw) * gpv / T1;
-		pore_dark += w1 * e * 0.55;
-		ao *= 1.0 - w1 * 0.3 * e;
-		rough_add += w1 * 0.12 * e;
+		// Where three furrows meet, the distance to the nearest border has a point; fade the furrows out there so that no
+		// star is left, the pore dent takes over.
+		float pvalid;
+		vec2 pc = zoom_vertex(v, pvalid);
+		float vfade = mix(1.0, smoothstep(0.08, 0.38, length(pc)), pvalid);
+		float groove = (1.0 - s) * (1.0 - s) * vfade;
+		// Furrows: wide, soft and shallow; the fields between them are slightly domed.
+		G += w1 * furrow_depth_m * depth_mod * 2.0 * (1.0 - s) * ds * gedge * vfade / T1;
+		// The dome is a paraboloid around each field's point: it is continuous over the borders, so the borders become
+		// shallow valleys and nothing flips in the middle of a field.
+		G += w1 * field_dome_m * smoothstep(0.0, 0.35, edge) * (-2.0 * v.p1 * v.st) / T1; // zero at the border: no kink
+		ao *= 1.0 - w1 * 0.12 * depth_mod * groove;
+		shade *= 1.0 - w1 * 0.02 * depth_mod * groove;
+		redness += w1 * 0.3 * groove * depth_mod; // blood shows through the thin skin in the furrows
+		// Pores: a round, shallow dent at the corner where three fields meet (Voronoi vertex).
+		float pr = 0.13;
+		vec2 gpr;
+		// Smooth in space (a hashed choice per cell would cut a pore in two where the nearest field changes).
+		float present = smoothstep(-0.15, 0.1, zoom_gnoise(c1, l1, 66u, gpr)) * pvalid;
+		float e = exp(-dot(pc, pc) / (pr * pr)) * present;
+		G += w1 * pore_depth_m * e * 2.0 * (-pc * v.st) / (pr * pr) / T1;
+		pore_dark += w1 * e * 0.5;
+		ao *= 1.0 - w1 * 0.25 * e;
+		rough_add += w1 * 0.1 * e;
 		dbg_cell = v.cell1;
 		dbg_edge = edge;
 	}
@@ -118,12 +130,15 @@ void fragment() {
 		ZoomVor v2 = zoom_voronoi(c2, l2 + warp2, 71u, 0.9, vec2(1.2, 1.0));
 		vec2 gedge2;
 		float edge2 = zoom_border(v2, gedge2);
-		float wid2 = 0.3;
+		float wid2 = 0.5;
 		float s2 = smoothstep(0.0, wid2, edge2);
 		float ds2 = (edge2 < wid2) ? 6.0 * (edge2 / wid2) * (1.0 - edge2 / wid2) / wid2 : 0.0;
 		float present2 = 0.45 + 0.55 * smoothstep(-0.3, 0.3, zoom_gnoise(c2, l2, 72u, gw2));
-		G += w2 * fine_furrow_depth_m * present2 * 2.0 * (1.0 - s2) * ds2 * gedge2 / T2;
-		ao *= 1.0 - w2 * 0.12 * present2 * (1.0 - s2) * (1.0 - s2);
+		float pvalid2;
+		vec2 pc2 = zoom_vertex(v2, pvalid2);
+		float vfade2 = mix(1.0, smoothstep(0.08, 0.38, length(pc2)), pvalid2);
+		G += w2 * fine_furrow_depth_m * present2 * 2.0 * (1.0 - s2) * ds2 * gedge2 * vfade2 / T2;
+		ao *= 1.0 - w2 * 0.06 * present2 * (1.0 - s2) * (1.0 - s2) * vfade2;
 	}
 
 	// Band 3: cell plates. Flat, with thin, low borders, each plate tilted a little.
@@ -179,6 +194,10 @@ void fragment() {
 	ALBEDO = col * shade;
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.5;
+	CLEARCOAT = oily_sheen;
+	CLEARCOAT_ROUGHNESS = 0.3;
+	// Light that scatters through the thin skin at furrow edges and plate borders.
+	BACKLIGHT = vec3(0.35, 0.12, 0.08) * sss_strength * smoothstep(4.0e-5, 4.0e-4, f);
 	ROUGHNESS = zoom_fold_roughness(clamp(roughness + rough_add, 0.05, 1.0), var_unresolved);
 	SPECULAR = specular;
 	// Screen-space scattering blurs over a fixed number of pixels, so it is faded out once a pixel is much smaller

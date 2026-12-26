@@ -72,14 +72,17 @@ void fragment() {
 	float dsf = 1.6 * cos(xf) * (1.0 - tf * tf);
 	float sgn = sw >= 0.0 ? 1.0 : -1.0;
 	float hwid = 0.5 * yarn_width;
-	vec2 tt = (u - 0.5) / hwid; // -1 .. 1 across each yarn, beyond that is the gap
+	// The width of a yarn wanders a little along its length, so that its edges are not cut straight.
+	vec2 hw2 = hwid * vec2(1.0 + 0.07 * sin(PI2 * (3.0 * u.y + 0.37 * yi.x)) + 0.04 * sin(PI2 * (7.0 * u.y + 0.61 * yi.x)),
+			1.0 + 0.07 * sin(PI2 * (3.0 * u.x + 0.41 * yi.y)) + 0.04 * sin(PI2 * (7.0 * u.x + 0.53 * yi.y)));
+	vec2 tt = (u - 0.5) / hw2; // -1 .. 1 across each yarn, beyond that is the gap
 	vec2 q = sqrt(max(1.0 - tt * tt, vec2(0.0)) + 0.02);
 	vec2 prof = q - sqrt(0.02);
 	vec2 dprof = -tt / q * step(abs(tt), vec2(1.0));
 	float hw = R * prof.x + A * sw;    // warp yarn, runs along t
 	float hf = R * prof.y - A * sf;    // weft yarn, runs along s
-	vec2 gw = vec2(R * dprof.x / (hwid * P0), -A * dsw * -kw / P0);
-	vec2 gf = vec2(-A * dsf * kw / P0, R * dprof.y / (hwid * P0));
+	vec2 gw = vec2(R * dprof.x / (hw2.x * P0), -A * dsw * -kw / P0);
+	vec2 gf = vec2(-A * dsf * kw / P0, R * dprof.y / (hw2.y * P0));
 	float wA = 1.0 / (1.0 + exp(-(hw - hf) / 4.0e-5));
 	float height = mix(hf, hw, wA);
 	vec2 g0 = mix(gf, gw, wA);
@@ -88,6 +91,31 @@ void fragment() {
 	vec2 edge_t = smoothstep(vec2(0.8), vec2(1.05), abs(tt));
 	float gap = edge_t.x * edge_t.y; // no yarn at all here: the hole between four yarns
 	float side = warp_top ? edge_t.x : edge_t.y; // the top yarn's own edge: darker where it falls away
+	// Fibres that fray across the edge of the top yarn, each stretch a different length. Smooth along the yarn (no blocks).
+	{
+		vec2 c8 = hit.cell;
+		vec2 l8 = hit.local;
+		zoom_refine(c8, l8, 16.0);
+		float along8 = warp_top ? l8.y : l8.x;
+		float cell8 = mod(warp_top ? c8.y : c8.x, 262144.0);
+		float yid = warp_top ? yi.x : yi.y;
+		float tac = warp_top ? tt.x : tt.y;
+		float at = abs(tac);
+		float sd = tac < 0.0 ? 0.0 : 1.0;
+		vec2 gn;
+		vec2 key = vec2(cell8, mod(yid, 4096.0) * 2.0 + sd + (warp_top ? 0.0 : 8192.0));
+		float n1 = zoom_vnoise(key, vec2(along8, 0.0), 51u, gn);
+		float n2 = zoom_vnoise(vec2(cell8 * 4.0 + floor(along8 * 4.0), key.y), vec2(fract(along8 * 4.0), 0.0), 53u, gn);
+		float press = smoothstep(0.38, 0.62, 0.65 * n1 + 0.35 * n2);
+		float ext = 1.0 + 0.3 * n2;
+		float hx = clamp((at - 0.88) / (ext - 0.88), 0.0, 1.0);
+		float fall = 1.0 - hx * hx * (3.0 - 2.0 * hx);
+		float dfall = -6.0 * hx * (1.0 - hx) / (ext - 0.88);
+		float side_w = smoothstep(0.7, 0.9, at);
+		height += 0.2 * R * fall * press * side_w;
+		float dh = 0.2 * R * dfall * press * side_w * sign(tac) / ((warp_top ? hw2.x : hw2.y) * P0);
+		g0 += warp_top ? vec2(dh, 0.0) : vec2(0.0, dh);
+	}
 
 	// Band 1: ply twist on the yarn that is on top.
 	vec2 c1 = hit.cell;
@@ -113,8 +141,15 @@ void fragment() {
 	// Bands 2 and 3 are hashed, so they only run while a pixel is small enough to resolve a fibre.
 	if (w2 > 0.002) {
 		float x2 = sc * FIB;
-		float fi = floor(x2);
-		float lf = x2 - fi;
+		float yk = yarn_id * 2.0 + (warp_top ? 0.0 : 1.0);
+		float i0 = floor(x2);
+		// Fibres differ in width: the borders between them are jittered.
+		float a0 = i0 + 0.7 * (zoom_rand(vec2(i0 + FIB * c1a, yk), 20u) - 0.5);
+		float fi = x2 < a0 ? i0 - 1.0 : i0;
+		float afi = fi + 0.7 * (zoom_rand(vec2(fi + FIB * c1a, yk), 20u) - 0.5);
+		float afn = fi + 1.0 + 0.7 * (zoom_rand(vec2(fi + 1.0 + FIB * c1a, yk), 20u) - 0.5);
+		float fw = afn - afi;
+		float lf = (x2 - afi) / fw;
 		vec2 fid = vec2(fi + FIB * c1a, yarn_id * 2.0 + (warp_top ? 0.0 : 1.0));
 		float r1 = zoom_rand(fid, 21u);
 		float r2 = zoom_rand(fid, 22u);
@@ -122,9 +157,10 @@ void fragment() {
 		float seg = floor(across * 6.0 + r3 * 6.0);
 		float present = step(0.05, r2) * step(0.12, zoom_rand(vec2(fid.x, seg + 31.0 * fid.y), 24u));
 		float tx = 2.0 * lf - 1.0;
-		float fh = fibre_height_m * (0.6 + 0.8 * r1) * present;
+		float on_top = step(0.88, r3); // a few fibres lie on top of their neighbors
+		float fh = fibre_height_m * (0.35 + 1.3 * r1 * r1 + 1.8 * on_top) * present;
 		float hf2 = fh * (1.0 - tx * tx);
-		vec2 g2 = (-4.0 * fh * tx) * FIB * gsc;
+		vec2 g2 = (-4.0 * fh * tx) * FIB * gsc / fw;
 		float fiber_tint = 1.0 + fibre_variation * (r3 - 0.5) * 2.0;
 		float gap = (1.0 - present);
 		// A second family of fibres lies across the first (loose, fuzzy fibres of a real yarn).

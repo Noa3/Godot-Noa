@@ -3,7 +3,7 @@ extends SceneTree
 ##   xvfb-run -a godot --path misc/noa/packages/zoom_detail --resolution 640x360 -s tests/shots.gd -- \
 ##       --kind=fabric --f=1e-3,1e-4,1e-5,1e-6,1e-7,1e-8,3e-9 --out=/tmp/zoom
 ## Options: --kind=fabric|skin, --f=<pixel sizes in meters per pixel, comma separated>, --out=<folder>, --mode=0|1|2
-## (naive, anchored, auto), --tilt=<degrees>, --u= --v= (focus UV), --min-distance=, --mask=<band bits>, --amount=
+## (naive, anchored, auto), --tilt=<degrees>, --u= --v= (focus UV), --min-distance=, --mask=<band bits>, --amount=, --param=name=value,name=value (shader parameters), --strands=<budget> (loose fibre geometry, fabric)
 
 var args := {}
 
@@ -52,6 +52,15 @@ func _run() -> void:
 		surf.get_zoom_material().set_shader_parameter("sss_strength", float(args["sss"]))
 	surf.get_zoom_material().set_shader_parameter("zoom_debug", int(args.get("debug", "0")))
 	surf.get_zoom_material().set_shader_parameter("zoom_amount", float(args.get("amount", "1.0")))
+	for pair in String(args.get("param", "")).split(","):
+		var kv2 := pair.split("=")
+		if kv2.size() == 2:
+			surf.get_zoom_material().set_shader_parameter(kv2[0], float(kv2[1]))
+	if args.has("strands"):
+		var strands := ZoomStrands.new()
+		strands.enabled = true
+		strands.max_strands = int(args["strands"]) if int(args["strands"]) > 1 else 1500
+		surf.add_child(strands)
 	if args.has("scale"):
 		surf.scale = Vector3.ONE * float(args["scale"])
 		surf.uv_scale_m *= float(args["scale"])

@@ -65,7 +65,7 @@ struct SceneData {
 	vec4 ambient_light_color_energy;
 
 	vec3 reflection_color;
-	uint pad;
+	uint light_counts; // Omni lights in the low 16 bits, spot lights in the high 16 bits.
 
 	float ambient_color_sky_mix;
 	float fog_density;

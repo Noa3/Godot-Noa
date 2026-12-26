@@ -65,6 +65,7 @@ private:
 	float anisotropy = 0.3f;
 	float near_fade = 1.0f;
 	int steps = 20;
+	bool receive_shadows = true;
 
 	// What the beam looks like right now. Compared every frame so the material only changes when something did.
 	struct State {
@@ -128,6 +129,8 @@ public:
 	float get_anisotropy() const;
 	void set_near_fade(float p_distance);
 	float get_near_fade() const;
+	void set_receive_shadows(bool p_receive);
+	bool get_receive_shadows() const;
 	void set_steps(int p_steps);
 	int get_steps() const;
 

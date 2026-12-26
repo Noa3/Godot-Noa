@@ -51,6 +51,9 @@
 		<member name="shape" type="int" setter="set_shape" getter="get_shape" enum="LightBeam3D.Shape" default="0">
 			The shape of the beam. [constant SHAPE_AUTO] makes a cone for a [SpotLight3D] (and without a light) and a sphere for an [OmniLight3D].
 		</member>
+		<member name="receive_shadows" type="bool" setter="set_receive_shadows" getter="get_receive_shadows" default="true">
+			If [code]true[/code], the shadow map of the light cuts the beam: where something blocks the light, the beam is dark, so it shows shafts and stops at walls and objects in the way. Needs the light to have [member Light3D.shadow_enabled]. Works in Forward+ and Mobile; Compatibility cannot read the shadow map and draws the beam without shadows.
+		</member>
 		<member name="steps" type="int" setter="set_steps" getter="get_steps" default="20">
 			Number of ray-marching steps per pixel. Fewer steps are faster and show banding in long, bright beams.
 		</member>

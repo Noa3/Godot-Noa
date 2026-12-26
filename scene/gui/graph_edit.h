@@ -468,6 +468,9 @@ public:
 	// The area of the graph (in the space of the scroll offset) that the minimap shows. By default
 	// the whole scrollable area. Not exposed to scripts; derived classes in C++ can narrow it.
 	virtual Rect2 get_minimap_bounds() const;
+	// The colour of a node in the minimap, or a colour with no alpha for the default (the colour
+	// of its panel). Not exposed to scripts.
+	virtual Color get_minimap_node_color(const GraphElement *p_element) const;
 	void set_minimap_size(Vector2 p_size);
 	Vector2 get_minimap_size() const;
 	void set_minimap_opacity(float p_opacity);

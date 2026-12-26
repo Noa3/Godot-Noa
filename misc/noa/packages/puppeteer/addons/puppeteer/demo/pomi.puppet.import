@@ -1,0 +1,16 @@
+[remap]
+
+importer="noa.puppeteer.figure"
+type="PackedScene"
+uid="uid://cnawd6mvg7yql"
+path="res://.godot/imported/pomi.puppet-b84d1cef584d07c76a5f82df09239b56.scn"
+
+[deps]
+
+source_file="res://addons/puppeteer/demo/pomi.puppet"
+dest_files=["res://.godot/imported/pomi.puppet-b84d1cef584d07c76a5f82df09239b56.scn"]
+
+[params]
+
+auto_blink=true
+auto_breath=true

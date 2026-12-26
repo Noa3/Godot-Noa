@@ -28,6 +28,7 @@ func _initialize() -> void:
 	test_presets_roundtrip()
 	test_features_and_losses()
 	test_refusals()
+	test_occlusion()
 	test_files()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
 	quit(0 if failures == 0 else 1)
@@ -214,6 +215,84 @@ func test_features_and_losses() -> void:
 	# values: the two-slider shape at its keys and in between, the group's turn at the ends of its slider
 	var sets := [{}, {"A": -1.0, "B": 1.0}, {"A": 1.0, "B": -1.0}, {"A": 0.5, "B": 0.25}, {"C": 1.0}, {"C": 0.0, "A": 0.3}]
 	compare(doc, iki, sets, ["m3"])
+
+
+func occlusion_figure(extra := {}) -> PuppeteerDocument:
+	var body := rect_mesh("body", "Body", Rect2(-50, -50, 100, 100))
+	body["occluded_by"] = ["hand"]
+	body["occlusion"] = 0.8
+	var hand := rect_mesh("hand", "Hand", Rect2(0, -50, 60, 100))
+	hand["draw_order"] = 5
+	var doc := {"format": "puppeteer-figure", "version": 1, "name": "Occ", "textures": ["a.png"], "nodes": [body, hand],
+		"parameters": [{"id": "A", "min": -1.0, "max": 1.0, "default": 0.0}, {"id": "B", "min": 0.0, "max": 1.0, "default": 0.0}],
+		"bindings": [{"node": "body", "property": "occlusion", "params": ["A"], "keys": [-1.0, 0.0, 1.0], "values": [0.0, 0.5, 1.0]}],
+		"expressions": [], "motions": [], "physics": []}
+	doc.merge(extra, true)
+	return PuppeteerDocument.from_parts(doc, white(), "user://occ.puppet")
+
+
+func test_occlusion() -> void:
+	var doc := occlusion_figure()
+	check(doc.validate().is_empty(), "the occlusion figure is valid: %s" % str(doc.validate()))
+	var r := PuppeteerIkiExport.export_document(doc.document, doc.images)
+	check(r["ok"], "a figure with occlusion exports: %s" % r["error"])
+	if not r["ok"]:
+		return
+	var parts := {}
+	for p: Dictionary in r["iki"]["parts"]:
+		parts[p["id"]] = p
+	var oc: Dictionary = parts["body"].get("occlusion", {})
+	check(oc.get("by", []) == ["hand"] and oc.get("parameter", "") == "A", "the occluders and the slider are written: %s" % str(oc))
+	var amounts := []
+	for st: Dictionary in oc.get("stops", []):
+		amounts.append(snappedf(float(st["amount"]), 0.0001))
+	check(amounts == [0.0, 0.4, 0.8], "the stops are the rest amount times the key shape: %s" % str(amounts))
+	check(not parts["hand"].has("occlusion"), "the occluder itself is a plain part")
+	check((r["report"]["skipped"] as Array).is_empty(), "nothing is reported as lost: %s" % str(r["report"]["skipped"]))
+	# back: the importer reads it
+	var back := PuppeteerIkiImport.import_model(r["iki"])
+	check(back["ok"] and (back["report"]["skipped"] as Array).is_empty(), "the importer reads occlusion without losses: %s" % str(back["report"]["skipped"]))
+	var nodes := {}
+	for n: Dictionary in back["document"]["nodes"]:
+		nodes[n["id"]] = n
+	check(nodes["body"].get("occluded_by", []) == ["hand"], "the mesh is occluded by the hand again")
+	var bi := PuppeteerKeyShapes.find_binding(back["document"], "body", "occlusion", ["A"])
+	check(not bi.is_empty() and bi["keys"] == [-1.0, 0.0, 1.0] and bi["values"] == [0.0, 0.4, 0.8], "and the key shape comes back: %s" % str(bi))
+	check(PuppeteerFigureData.validate(back["document"]).is_empty(), "the imported figure is valid")
+	# a constant amount is one stop (written on the first slider that is not a spring's output)
+	var constant := occlusion_figure({"bindings": []})
+	var rc := PuppeteerIkiExport.export_document(constant.document, constant.images)
+	var oc2: Dictionary = {}
+	for p: Dictionary in rc["iki"]["parts"]:
+		if p["id"] == "body":
+			oc2 = p["occlusion"]
+	check((oc2["stops"] as Array).size() == 1 and absf(float(oc2["stops"][0]["amount"]) - 0.8) < 0.0001, "a constant amount is one stop: %s" % str(oc2))
+	var back2 := PuppeteerIkiImport.import_model(rc["iki"])
+	var n2 := {}
+	for n: Dictionary in back2["document"]["nodes"]:
+		n2[n["id"]] = n
+	check(absf(float(n2["body"]["occlusion"]) - 0.8) < 0.0001 and (back2["document"]["bindings"] as Array).is_empty(), "and comes back as the mesh's own amount")
+	# Iki's rules: no layer both masked and occluded; occluders are not masked or occluded
+	var both := occlusion_figure()
+	both.document["nodes"][0]["masks"] = ["hand"]
+	check(not PuppeteerFigureData.validate(both.document).is_empty(), "the figure refuses masks together with occlusion itself")
+	var chained := occlusion_figure()
+	chained.document["nodes"][1]["occluded_by"] = ["body"]
+	var rch := PuppeteerIkiExport.export_document(chained.document, chained.images)
+	var parts3 := {}
+	for p: Dictionary in rch["iki"]["parts"]:
+		parts3[p["id"]] = p
+	check(rch["ok"] and "itself masked or occluded" in "\n".join(PackedStringArray(rch["report"]["skipped"])), "an occluder that is occluded itself is reported and left out of the file")
+	check(PuppeteerIkiExport.check(rch["iki"]).is_empty(), "and the file still passes the rules: %s" % str(PuppeteerIkiExport.check(rch["iki"])))
+	var bad := (r["iki"] as Dictionary).duplicate(true)
+	for p: Dictionary in bad["parts"]:
+		if p["id"] == "body":
+			p["occlusion"]["by"] = ["body"]
+	check(not PuppeteerIkiExport.check(bad).is_empty(), "the rules refuse a part that occludes itself")
+	# a figure with no slider cannot say how much
+	var none := occlusion_figure({"parameters": [], "bindings": []})
+	var rn := PuppeteerIkiExport.export_document(none.document, none.images)
+	check(rn["ok"] and "needs a slider" in "\n".join(PackedStringArray(rn["report"]["skipped"])), "without a slider the occlusion is reported as not saved")
 
 
 func test_refusals() -> void:

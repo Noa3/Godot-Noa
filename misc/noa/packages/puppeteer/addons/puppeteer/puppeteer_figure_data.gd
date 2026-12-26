@@ -77,6 +77,10 @@ static func validate(doc: Dictionary) -> PackedStringArray:
 			continue
 		params[String(p["id"])] = true
 	var tex_count := (doc.get("textures", []) as Array).size()
+	var mesh_ids := {}
+	for n: Variant in doc.get("nodes", []):
+		if n is Dictionary and (n as Dictionary).get("type", "") == "mesh":
+			mesh_ids[String((n as Dictionary).get("id", ""))] = true
 	for n: Variant in doc.get("nodes", []):
 		if not (n is Dictionary) or not (n as Dictionary).has("id") or not (n as Dictionary).has("type"):
 			out.append("A node needs \"id\" and \"type\".")
@@ -108,6 +112,15 @@ static func validate(doc: Dictionary) -> PackedStringArray:
 							break
 				if int(d.get("texture", 0)) >= tex_count:
 					out.append("Mesh \"%s\" uses texture %d but the figure lists %d." % [id, int(d.get("texture", 0)), tex_count])
+				if d.has("occluded_by"):
+					if not (d["occluded_by"] is Array):
+						out.append("Mesh \"%s\": \"occluded_by\" must be a list of mesh ids." % id)
+					else:
+						for oid: Variant in d["occluded_by"]:
+							if not mesh_ids.has(String(oid)) or String(oid) == id:
+								out.append("Mesh \"%s\": \"occluded_by\" names \"%s\", which is not another mesh." % [id, String(oid)])
+						if not (d.get("masks", []) as Array).is_empty() and not (d["occluded_by"] as Array).is_empty():
+							out.append("Mesh \"%s\" has \"masks\" and \"occluded_by\"; use one of them." % id)
 			_:
 				out.append("Node \"%s\": unknown type \"%s\" (part, warp, curve or mesh)." % [id, String(d["type"])])
 	for b: Variant in doc.get("bindings", []):

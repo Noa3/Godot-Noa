@@ -150,7 +150,9 @@ func _init() -> void:
 	view.handles_dragged.connect(keys.on_handles_dragged)
 	_tabs.tab_changed.connect(func(_i: int) -> void:
 		keys.set_node(view.selected)
-		_update_physics_pause())
+		_update_physics_pause()
+		if _tabs.get_current_tab_control() != motion_panel.get_parent():
+			motion_panel.stop_preview())
 	physics_panel = PuppeteerPhysicsPanel.new()
 	expression_panel = PuppeteerExpressionPanel.new()
 	motion_panel = PuppeteerMotionPanel.new()
@@ -251,6 +253,7 @@ func set_document(doc: PuppeteerDocument) -> void:
 	if document != null:
 		document.changed.disconnect(_on_document_changed)
 		document.saved.disconnect(_refresh_buttons)
+	motion_panel.stop_preview()
 	document = doc
 	document.changed.connect(_on_document_changed)
 	document.saved.connect(_refresh_buttons)

@@ -9,7 +9,7 @@
 		# The distance of 50000 positions to the player, in one call.
 		var distances := PackedMath.vec3_distance_to(enemy_positions, player.global_position)
 		[/codeblock]
-		[b]Same result everywhere:[/b] the calculations are plain IEEE operations (no fused multiply-add, no fast-math), and sums are added in a fixed order. The result does not depend on the processor, the number of cores or [member parallel_threshold]. Methods that call a function of the engine ([method vec3_normalize], [method vec3_transform]) give the same value as the same call in a script.
+		[b]Same result everywhere:[/b] the calculations are plain IEEE operations (no fused multiply-add, no fast-math), and sums are added in a fixed order. The result does not depend on the processor (also not on the instruction set level, see [member cpu_level]), the number of cores or [member parallel_threshold]. Methods that call a function of the engine ([method vec3_normalize], [method vec3_transform]) give the same value as the same call in a script.
 		[b]Threads:[/b] large arrays are split over the worker threads on their own, you do not have to do anything. From which size on depends on how much work one element is: an addition is limited by memory and only pays off with hundreds of thousands of elements, a transform much earlier. Smaller arrays are done on the calling thread, where waking and joining threads would cost more than it gains. [member parallel_threshold] changes this for tests and measurements.
 		[b]Types:[/b] [PackedFloat32Array] holds 32-bit floats. In a build with double precision the vector methods round their float results to 32 bits.
 		The module can be left out of a build with [code]module_packed_math_enabled=no[/code].
@@ -63,6 +63,12 @@
 			<param index="1" name="b" type="PackedFloat32Array" />
 			<description>
 				Returns the sum of [code]a[i] * b[i][/code]. Same rules as [method sum]. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="get_detected_cpu_level" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the highest CPU level this processor can run: [code]"baseline"[/code], [code]"avx2"[/code] or [code]"avx512"[/code]. Not changed by [member cpu_level].
 			</description>
 		</method>
 		<method name="lerp">
@@ -386,6 +392,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="cpu_level" type="String" setter="set_cpu_level" getter="get_cpu_level" default="&quot;avx512&quot;">
+			The instruction set level of the fast loops that exist in several builds: [code]"baseline"[/code] (what the engine is built for), [code]"avx2"[/code] or [code]"avx512"[/code]. The engine picks the best level the CPU supports when it starts; setting this only lowers it (for tests and measurements, same as the command line option [code]--cpu-level[/code] or the environment variable [code]GODOT_CPU_LEVEL[/code]). [code]"auto"[/code] sets it back to the best. The results are identical on every level. The default shown here is only an example, it depends on the CPU.
+		</member>
 		<member name="parallel_threshold" type="int" setter="set_parallel_threshold" getter="get_parallel_threshold" default="0">
 			[code]0[/code] (the default) lets every method decide by its own cost. [code]-1[/code] never uses other threads. A value above 0 splits every method from that many elements on. The results are the same for every value.
 		</member>

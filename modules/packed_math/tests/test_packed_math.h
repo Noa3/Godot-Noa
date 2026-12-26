@@ -33,6 +33,7 @@
 #include "../packed_math.h"
 
 #include "core/math/random_number_generator.h"
+#include "core/os/cpu_features.h"
 #include "tests/test_macros.h"
 
 namespace TestPackedMath {
@@ -265,6 +266,98 @@ TEST_CASE("[Modules][PackedMath] MultiMesh buffers have the layout of MultiMesh.
 	ERR_PRINT_OFF;
 	CHECK(pm->multimesh_buffer_2d(pos2, random_floats(5, 1), PackedVector2Array(), PackedColorArray()).is_empty());
 	ERR_PRINT_ON;
+}
+
+TEST_CASE("[Modules][PackedMath] CPU levels: parsing, capping and the detected level") {
+	CPUFeatures::Level level;
+	CHECK(CPUFeatures::parse_level("avx2", level));
+	CHECK(level == CPUFeatures::LEVEL_AVX2);
+	CHECK(CPUFeatures::parse_level(" AVX512 ", level));
+	CHECK(level == CPUFeatures::LEVEL_AVX512);
+	CHECK(CPUFeatures::parse_level("baseline", level));
+	CHECK(level == CPUFeatures::LEVEL_BASELINE);
+	CHECK(CPUFeatures::parse_level("sse4.2", level));
+	CHECK(level == CPUFeatures::LEVEL_BASELINE);
+	CHECK(CPUFeatures::parse_level("auto", level));
+	CHECK(level == CPUFeatures::LEVEL_AVX512);
+	CHECK_FALSE(CPUFeatures::parse_level("avx9000", level));
+
+	const CPUFeatures::Level detected = CPUFeatures::get_detected_level();
+	CPUFeatures::set_max_level(CPUFeatures::LEVEL_BASELINE);
+	CHECK(CPUFeatures::get_level() == CPUFeatures::LEVEL_BASELINE);
+	CHECK(CPUFeatures::get_detected_level() == detected);
+	CPUFeatures::set_max_level(CPUFeatures::LEVEL_AVX512);
+	CHECK(CPUFeatures::get_level() == detected);
+	// A level the CPU does not have is never used, whatever is asked for.
+	if (detected < CPUFeatures::LEVEL_AVX512) {
+		CHECK(CPUFeatures::get_level() < CPUFeatures::LEVEL_AVX512);
+	}
+	// Features and level agree.
+	CHECK((detected >= CPUFeatures::LEVEL_AVX2) == CPUFeatures::has_avx2());
+	CHECK((detected >= CPUFeatures::LEVEL_AVX512) == CPUFeatures::has_avx512());
+
+	PackedMath *pm = PackedMath::get_singleton();
+	pm->set_cpu_level("baseline");
+	CHECK(pm->get_cpu_level() == "baseline");
+	ERR_PRINT_OFF;
+	pm->set_cpu_level("nonsense");
+	ERR_PRINT_ON;
+	CHECK(pm->get_cpu_level() == "baseline");
+	pm->set_cpu_level("auto");
+	CHECK(pm->get_cpu_level() == CPUFeatures::get_level_name(detected));
+}
+
+// Runs every loop that has several builds at every level this CPU supports. The results must be bit for bit the same.
+TEST_CASE("[Modules][PackedMath] every CPU level gives the same results, with and without threads") {
+	const int n = 70003;
+	PackedFloat32Array a = random_floats(n, 51);
+	PackedFloat32Array b = random_floats(n, 52);
+	PackedVector3Array v3 = random_vec3(n, 53);
+	PackedVector2Array v2 = random_vec2(n, 54);
+	Transform3D xf3(Basis(Vector3(0.2f, 0.9f, -0.3f).normalized(), 0.9f).scaled(Vector3(1.5f, 0.7f, 2.0f)), Vector3(3, -4, 5));
+	Transform2D xf2(0.4f, Vector2(1.5f, 0.6f), 0.1f, Vector2(7, -2));
+	PackedMath *pm = PackedMath::get_singleton();
+	const CPUFeatures::Level detected = CPUFeatures::get_detected_level();
+
+	Array reference;
+	for (int level = 0; level <= (int)detected; level++) {
+		for (int threads = 0; threads < 2; threads++) {
+			CPUFeatures::set_max_level((CPUFeatures::Level)level);
+			pm->set_parallel_threshold(threads ? 1 : -1);
+			Array results;
+			results.push_back(pm->sum(a));
+			results.push_back(pm->dot(a, b));
+			results.push_back(pm->clamp(a, -5.0f, 12.0f));
+			results.push_back(pm->min(a, b));
+			results.push_back(pm->max(a, b));
+			results.push_back(pm->vec3_length(v3));
+			results.push_back(pm->vec3_distance_to(v3, Vector3(1, -2, 3)));
+			results.push_back(pm->vec3_transform(v3, xf3));
+			results.push_back(pm->vec2_length(v2));
+			results.push_back(pm->vec2_transform(v2, xf2));
+			if (reference.is_empty()) {
+				reference = results;
+			} else {
+				bool same = true;
+				for (int i = 0; i < results.size(); i++) {
+					same = same && results[i] == reference[i];
+				}
+				CHECK_MESSAGE(same, "level ", level, " threads ", threads);
+			}
+		}
+	}
+	// The reference (baseline, one thread) is itself the engine's own calculation.
+	bool matches_engine = true;
+	for (int i = 0; i < n && matches_engine; i += 17) {
+		matches_engine = PackedFloat32Array(reference[5])[i] == (float)v3[i].length() &&
+				PackedVector3Array(reference[7])[i] == xf3.xform(v3[i]) &&
+				PackedFloat32Array(reference[8])[i] == (float)v2[i].length() &&
+				PackedVector2Array(reference[9])[i] == xf2.xform(v2[i]) &&
+				PackedFloat32Array(reference[6])[i] == (float)v3[i].distance_to(Vector3(1, -2, 3));
+	}
+	CHECK(matches_engine);
+	CPUFeatures::set_max_level(CPUFeatures::LEVEL_AVX512);
+	pm->set_parallel_threshold(0);
 }
 
 } // namespace TestPackedMath

@@ -43,3 +43,6 @@ The blocking `reimport_files()` uses the same steps with the modal dialog, so bo
 It is only used when the editor is not in its first scan, not in command line mode, and no open scene is, instances or inherits one of the files (those scenes are reloaded after the import with the changes made before it started, so they keep the blocking import).
 
 Still to do before this is on by default: Play and export wait for the import, saving a scene that misses imports waits and is carried out afterwards, crash recovery knows the state.
+
+### Play and export wait for the import
+While a background import runs, Play (main, current, custom scene, native deploy) and the export buttons (single export, PCK/ZIP, Export All) are not refused: the action is remembered, a note says "starts when the import is finished. Press Stop to cancel.", and it is carried out right after the import (signal `background_import_finished`). The Stop button is active while an action waits and cancels it. Only one action waits, a new one replaces it. Plugins can ask `EditorFileSystem.is_background_importing()`.

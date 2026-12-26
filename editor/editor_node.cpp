@@ -7499,6 +7499,36 @@ void EditorNode::_collect_used_scene_paths(Node *p_node, HashSet<String> &r_path
 	}
 }
 
+bool EditorNode::run_when_import_done(const String &p_what, const Callable &p_action) {
+	EditorFileSystem *fs = EditorFileSystem::get_singleton();
+	if (!fs || !fs->is_background_importing()) {
+		return false;
+	}
+	queued_after_import = p_action;
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("%s starts when the import is finished. Press Stop to cancel."), p_what), EditorToaster::SEVERITY_INFO);
+	project_run_bar->queued_action_changed();
+	return true;
+}
+
+bool EditorNode::cancel_queued_after_import() {
+	if (queued_after_import.is_null()) {
+		return false;
+	}
+	queued_after_import = Callable();
+	project_run_bar->queued_action_changed();
+	return true;
+}
+
+void EditorNode::_background_import_finished() {
+	if (queued_after_import.is_null()) {
+		return;
+	}
+	Callable action = queued_after_import;
+	queued_after_import = Callable();
+	project_run_bar->queued_action_changed();
+	action.call_deferred();
+}
+
 bool EditorNode::is_any_path_used_in_edited_scenes(const Vector<String> &p_paths) {
 	HashSet<String> used;
 	for (int i = 0; i < editor_data.get_edited_scene_count(); i++) {
@@ -10078,6 +10108,7 @@ EditorNode::EditorNode() {
 	EditorFileSystem::get_singleton()->connect("sources_changed", callable_mp(this, &EditorNode::_sources_changed));
 	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &EditorNode::_fs_changed));
 	EditorFileSystem::get_singleton()->connect("resources_reimporting", callable_mp(this, &EditorNode::_resources_reimporting));
+	EditorFileSystem::get_singleton()->connect("background_import_finished", callable_mp(this, &EditorNode::_background_import_finished));
 	EditorFileSystem::get_singleton()->connect("resources_reimported", callable_mp(this, &EditorNode::_resources_reimported));
 	EditorFileSystem::get_singleton()->connect("resources_reload", callable_mp(this, &EditorNode::_resources_changed));
 

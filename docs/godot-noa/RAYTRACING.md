@@ -173,3 +173,7 @@ scenes are unchanged.
 `rendering/pathtracing/light_reuse_spatial` (default off) also reads two random neighbours (radius 8 px). It is the faster variant for real time but biased: neighbours see different lights and no MIS weights are applied, so the picture is about 5 % darker on average, and it does not lower the noise in our test. Leave it off for accumulated pictures and screenshots.
 
 Measured on Lavapipe (64 omni lights, 48 frames, denoiser off, static camera), mean linear brightness against the setting off (0.04146): temporal only 0.04173 (+0.6 %, within noise of the reuse), temporal + spatial 0.03945 (-4.8 %). Temporal std per pixel: 0.0521 off, 0.0265 temporal, 0.0276 temporal + spatial.
+
+## Light limit
+
+The path tracer uploads at most `RT_LIGHTS_MAX` = 1024 lights (nearest and brightest first, 64 KiB of buffer). It used to be 64: a scene with more lights lost the rest, so at 100 lights the picture was 27 % too dark and at 500 lights 88 %. The selection still visits at most 16 lights per hit (see above), so more lights cost mostly memory, not time. Lights past the limit are still dropped; use the Light Budget or merge lights for bigger scenes.

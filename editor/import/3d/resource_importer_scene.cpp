@@ -45,6 +45,7 @@
 #include "core/os/thread.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/import/3d/godot_noa_animation_compress.h"
 #include "editor/import/3d/scene_import_settings.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/3d/importer_mesh_instance_3d.h"
@@ -1338,6 +1339,9 @@ Node *ResourceImporterScene::_post_fix_animations(Node *p_node, Node *p_root, co
 
 		if (use_compression) {
 			_compress_animations(ap, anim_compression_page_size);
+		} else if (GodotNoaAnimationCompress::is_enabled_in_project()) {
+			// Godot-Noa: compress only what passes the error check (project setting, off by default).
+			_compress_animations_checked(ap);
 		}
 
 		for (const StringName &name : anims) {
@@ -2182,6 +2186,21 @@ void ResourceImporterScene::_compress_animations(AnimationPlayer *anim, int p_pa
 	for (const StringName &E : anim_names) {
 		Ref<Animation> a = anim->get_animation(E);
 		a->compress(p_page_size_kb * 1024);
+	}
+}
+
+void ResourceImporterScene::_compress_animations_checked(AnimationPlayer *anim) {
+	const GodotNoaAnimationCompress::Settings settings = GodotNoaAnimationCompress::settings_from_project();
+	LocalVector<StringName> anim_names;
+	anim->get_animation_list(&anim_names);
+	for (const StringName &E : anim_names) {
+		Ref<Animation> a = anim->get_animation(E);
+		const GodotNoaAnimationCompress::Result r = GodotNoaAnimationCompress::compress_checked(a, settings);
+		if (r.compressed) {
+			print_verbose(vformat("Animation '%s' compressed: %d KiB to %d KiB (%d fps, %d KiB pages, largest error %.5f m / %.3f deg / %.5f scale).", E, r.raw_bytes / 1024, r.compressed_bytes / 1024, r.fps, r.page_kb, r.max_position_error, r.max_rotation_error_degrees, r.max_scale_error));
+		} else if (r.raw_bytes > 0) {
+			print_verbose(vformat("Animation '%s' left uncompressed: %s.", E, r.reason));
+		}
 	}
 }
 
@@ -3797,6 +3816,7 @@ void ResourceImporterScene::show_advanced_options(const String &p_path) {
 
 ResourceImporterScene::ResourceImporterScene(const String &p_scene_import_type) {
 	_scene_import_type = p_scene_import_type;
+	GodotNoaAnimationCompress::register_settings();
 }
 
 void ResourceImporterScene::add_scene_importer(Ref<EditorSceneFormatImporter> p_importer, bool p_first_priority) {

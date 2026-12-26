@@ -312,6 +312,9 @@ public:
 	virtual uint64_t get_static_memory_usage() const;
 	virtual uint64_t get_static_memory_peak_usage() const;
 	virtual Dictionary get_memory_info() const;
+	// Godot-Noa: gives memory that was freed by the engine back to the operating system (see docs/godot-noa/MEMORY.md).
+	// It never changes what the game does or shows; it only lowers the process memory. Returns false if the platform has no way to do it.
+	virtual bool trim_memory() { return false; }
 
 	bool is_separate_thread_rendering_enabled() const { return _separate_thread_render; }
 

@@ -33,8 +33,10 @@
 #include "core/object/message_queue.h"
 #include "core/object/ref_counted.h"
 #include "core/os/main_loop.h"
+#include "core/os/thread.h"
 #include "core/os/thread_safe.h"
 #include "core/templates/paged_allocator.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/self_list.h"
 #include "scene/main/scene_tree_fti.h"
 
@@ -211,6 +213,13 @@ private:
 	Color debug_collision_contact_color;
 	Color debug_paths_color;
 	float debug_paths_width = 1.0f;
+	bool trim_after_scene_change = true; // Godot-Noa, see docs/godot-noa/MEMORY.md.
+#ifdef THREADS_ENABLED
+	Thread trim_thread;
+	SafeFlag trim_thread_done;
+	static void _trim_thread_func(void *p_self);
+#endif
+	void _trim_memory_in_background();
 	Ref<ArrayMesh> debug_contact_mesh;
 	Ref<Material> debug_paths_material;
 	Ref<Material> collision_material;

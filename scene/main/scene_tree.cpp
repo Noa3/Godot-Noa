@@ -1697,12 +1697,43 @@ Node *SceneTree::get_current_scene() const {
 	return current_scene;
 }
 
+#ifdef THREADS_ENABLED
+void SceneTree::_trim_thread_func(void *p_self) {
+	SceneTree *tree = static_cast<SceneTree *>(p_self);
+	OS::get_singleton()->trim_memory();
+	tree->trim_thread_done.set();
+}
+#endif
+
+void SceneTree::_trim_memory_in_background() {
+#ifdef THREADS_ENABLED
+	// Giving memory back can take a few milliseconds on a big heap, so it runs on its own thread at low priority.
+	// If the last run is still going (quick successive scene changes), this change does not start another one.
+	if (trim_thread.is_started()) {
+		if (!trim_thread_done.is_set()) {
+			return;
+		}
+		trim_thread.wait_to_finish();
+	}
+	trim_thread_done.clear();
+	Thread::Settings settings;
+	settings.priority = Thread::PRIORITY_LOW;
+	trim_thread.start(_trim_thread_func, this, settings);
+#else
+	OS::get_singleton()->trim_memory();
+#endif
+}
+
 void SceneTree::_flush_scene_change() {
 	if (prev_scene_id.is_valid()) {
 		// Might have already been freed externally.
 		Node *prev_scene = ObjectDB::get_instance<Node>(prev_scene_id);
 		memdelete(prev_scene);
 		prev_scene_id = ObjectID();
+		if (trim_after_scene_change) {
+			// Godot-Noa: the old scene is gone; give its freed memory back to the system.
+			_trim_memory_in_background();
+		}
 	}
 
 	DEV_ASSERT(pending_new_scene_id.is_valid());
@@ -2090,6 +2121,7 @@ SceneTree::SceneTree() {
 	debug_collisions_color = GLOBAL_DEF("debug/shapes/collision/shape_color", Color(0.0, 0.6, 0.7, 0.42));
 	debug_collision_contact_color = GLOBAL_DEF("debug/shapes/collision/contact_color", Color(1.0, 0.2, 0.1, 0.8));
 	debug_paths_color = GLOBAL_DEF("debug/shapes/paths/geometry_color", Color(0.1, 1.0, 0.7, 0.4));
+	trim_after_scene_change = GLOBAL_DEF("godot_noa/memory/trim_after_scene_change", true);
 	debug_paths_width = GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "debug/shapes/paths/geometry_width", PROPERTY_HINT_RANGE, "0.01,10,0.001,or_greater"), 2.0);
 	collision_debug_contacts = GLOBAL_DEF(PropertyInfo(Variant::INT, "debug/shapes/collision/max_contacts_displayed", PROPERTY_HINT_RANGE, "0,20000,1"), 10000);
 	accessibility_upd_per_sec = GLOBAL_GET(SNAME("accessibility/general/updates_per_second"));
@@ -2268,6 +2300,11 @@ SceneTree::SceneTree() {
 }
 
 SceneTree::~SceneTree() {
+#ifdef THREADS_ENABLED
+	if (trim_thread.is_started()) {
+		trim_thread.wait_to_finish();
+	}
+#endif
 	if (prev_scene_id.is_valid()) {
 		Node *prev_scene = ObjectDB::get_instance<Node>(prev_scene_id);
 		memdelete(prev_scene);

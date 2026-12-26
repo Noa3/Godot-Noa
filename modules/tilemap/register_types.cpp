@@ -40,6 +40,7 @@
 #include "editor/tiles_editor_plugin.h"
 #endif
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 
 void initialize_tilemap_module(ModuleInitializationLevel p_level) {
@@ -51,6 +52,8 @@ void initialize_tilemap_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(TileMapPattern);
 		GDREGISTER_CLASS(TileData);
 		GDREGISTER_CLASS(TileMapLayer);
+		// Godot-Noa: see docs/godot-noa/MEMORY.md.
+		GLOBAL_DEF("godot_noa/memory/free_tileset_source_texture", true);
 #ifndef DISABLE_DEPRECATED
 		GDREGISTER_CLASS(TileMap);
 #endif

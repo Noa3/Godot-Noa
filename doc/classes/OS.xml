@@ -897,6 +897,14 @@
 				[b]Note:[/b] This method is currently only implemented on Windows and macOS. On other platforms, it will fallback to [method shell_open] with a directory path of [param file_or_dir_path] prefixed with [code]file://[/code].
 			</description>
 		</method>
+		<method name="trim_memory">
+			<return type="bool" />
+			<description>
+				Godot-Noa: gives memory that the engine has already freed back to the operating system, so the process uses less RAM. It does not free anything the game still uses and never changes what the game does or shows. It can take a few milliseconds on a large heap, so call it where a short pause is fine, for example behind a loading screen. The engine calls it on its own after a scene change if the project setting [code]godot_noa/memory/trim_after_scene_change[/code] is enabled.
+				Returns [code]true[/code] if the platform can do this (Linux with glibc, Windows, macOS and Android), [code]false[/code] if it does nothing.
+				[b]Note:[/b] On Windows, Android and macOS this has not been measured yet.
+			</description>
+		</method>
 		<method name="unset_environment" qualifiers="const">
 			<return type="void" />
 			<param index="0" name="variable" type="String" />

@@ -5010,6 +5010,14 @@ struct AnimationCompressionBufferBitsRead {
 	}
 };
 
+uint64_t Animation::get_compressed_data_size() const {
+	uint64_t size = 0;
+	for (const Compression::Page &page : compression.pages) {
+		size += page.data.size();
+	}
+	return size;
+}
+
 void Animation::compress(uint32_t p_page_size, uint32_t p_fps, float p_split_tolerance) {
 	ERR_FAIL_COND_MSG(compression.enabled, "This animation is already compressed");
 

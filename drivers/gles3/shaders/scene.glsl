@@ -2212,6 +2212,9 @@ void reflection_process(samplerCube reflection_map,
 	if (use_box_project) { //box project
 
 		vec3 nrdir = normalize(ref_normal);
+		// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+		// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+		nrdir = mix(nrdir, vec3(1e-6), vec3(lessThan(abs(nrdir), vec3(1e-6))));
 		vec3 rbmax = (box_extents - local_pos) / nrdir;
 		vec3 rbmin = (-box_extents - local_pos) / nrdir;
 

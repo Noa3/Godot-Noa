@@ -215,6 +215,11 @@ def main():
         check(
             "only be read by Godot-Noa" in log_strong, "export log does not say that only Godot-Noa can read the pack"
         )
+        check(
+            "The biggest files:" in log_strong and "Size by file type:" in log_strong,
+            "export log has no list of the biggest files",
+        )
+        check("[compressed from" in log_strong, "the biggest-files list does not mark compressed files")
         _ = [p for p in (work / "cache").rglob("*.gnz")]
         check(len(_) > 0, "cache folder has no entries")
 

@@ -2745,6 +2745,23 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		rb->ensure_upscaled();
 	}
 
+	if (rb_data.is_valid() && !is_reflection_probe && (RendererRD::DepthPyramid::is_requested(RendererRD::DepthPyramid::KIND_FARTHEST) || RendererRD::DepthPyramid::is_requested(RendererRD::DepthPyramid::KIND_NEAREST))) {
+		// Depth pyramid of the final opaque depth, for occlusion culling and screen space rays.
+		RENDER_TIMESTAMP("Build Depth Pyramid");
+		if (depth_pyramid == nullptr) {
+			depth_pyramid = memnew(RendererRD::DepthPyramid);
+		}
+		// World space to the clip space the shaders use (depth correction and y flip included).
+		Projection correction;
+		correction.set_depth_correction(true);
+		const Projection world_to_view = Projection(p_render_data->scene_data->cam_transform.affine_inverse());
+		Projection pyramid_matrices[RendererSceneRender::MAX_RENDER_VIEWS];
+		for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+			pyramid_matrices[v] = correction * p_render_data->scene_data->view_projection[v] * world_to_view;
+		}
+		depth_pyramid->build(rb, pyramid_matrices, rb->get_view_count());
+	}
+
 	if (scene_state.used_screen_texture || global_surface_data.screen_texture_used) {
 		RENDER_TIMESTAMP("Copy Screen Texture");
 
@@ -5671,6 +5688,11 @@ RenderForwardClustered::RenderForwardClustered() {
 }
 
 RenderForwardClustered::~RenderForwardClustered() {
+	if (depth_pyramid != nullptr) {
+		memdelete(depth_pyramid);
+		depth_pyramid = nullptr;
+	}
+
 	if (ss_effects != nullptr) {
 		memdelete(ss_effects);
 		ss_effects = nullptr;

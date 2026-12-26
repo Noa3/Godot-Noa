@@ -158,6 +158,7 @@ public:
 	void set_collision_mask(uint32_t p_mask);
 	uint32_t get_collision_mask() const { return collision_mask; }
 
+	Vector3 get_focus_position() const { return _get_focus_position(); }
 	float get_height_at(const Vector3 &p_world_position) const;
 	Vector3 get_normal_at(const Vector3 &p_world_position) const;
 	Vector3 intersect_ray(const Vector3 &p_origin, const Vector3 &p_direction, float p_max_distance = 100000.0f) const;

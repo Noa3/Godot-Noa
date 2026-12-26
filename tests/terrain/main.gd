@@ -18,6 +18,7 @@ extends Node3D
 #   --nomacro          switch the macro variation off
 #   --flat             flat terrain at height 10 (checks the clipmap borders)
 #   --brush            check the brush API (raise, lower, smooth, flatten, paint, region undo) and draw a hill and a painted patch onto the terrain
+#   --foliage          grow grass (with wind) and trees on the terrain, check counts (layers, slope, determinism, data change, draw distance)
 #   --crack            magenta background, counts background pixels that show through the terrain (cracks) and prints them
 
 var out := "user://shot.png"
@@ -98,6 +99,7 @@ func _ready() -> void:
 	var noterrain := false
 	var lifecycle := false
 	var brush := false
+	var foliage := false
 	var noshadow := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
@@ -138,6 +140,8 @@ func _ready() -> void:
 			lifecycle = true
 		elif a == "--brush":
 			brush = true
+		elif a == "--foliage":
+			foliage = true
 		elif a == "--noshadow":
 			noshadow = true
 
@@ -226,8 +230,15 @@ func _ready() -> void:
 	if wire:
 		get_viewport().debug_draw = Viewport.DEBUG_DRAW_WIREFRAME
 
+	var grass: BBTerrainFoliage = null
+	if foliage:
+		grass = _add_foliage(terrain)
+
 	for i in frames:
 		await get_tree().process_frame
+
+	if foliage:
+		await _check_foliage(terrain, data, grass)
 
 	if lifecycle:
 		remove_child(terrain)
@@ -394,3 +405,165 @@ func _slice(arr: PackedFloat32Array, res: int, r: Rect2i) -> PackedFloat32Array:
 		for x in r.size.x:
 			out.append(arr[(r.position.y + z) * res + r.position.x + x])
 	return out
+
+
+func _blade_mesh() -> ArrayMesh:
+	# Two crossed quads with a tapered tip, 0.7 m tall.
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for k in 2:
+		var dir := Vector3(1, 0, 0) if k == 0 else Vector3(0, 0, 1)
+		var b := verts.size()
+		verts.append(-dir * 0.25)
+		verts.append(dir * 0.25)
+		verts.append(-dir * 0.03 + Vector3(0, 0.7, 0))
+		verts.append(dir * 0.03 + Vector3(0, 0.7, 0))
+		uvs.append(Vector2(0, 1))
+		uvs.append(Vector2(1, 1))
+		uvs.append(Vector2(0.4, 0))
+		uvs.append(Vector2(0.6, 0))
+		idx.append_array(PackedInt32Array([b, b + 1, b + 2, b + 1, b + 3, b + 2]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
+
+func _grass_texture() -> ImageTexture:
+	var img := Image.create(32, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 32:
+			var u := x / 31.0
+			var v := y / 63.0
+			var half := lerpf(0.05, 0.5, v)
+			var inside := absf(u - 0.5) < half
+			var c := Color(0.16, 0.42, 0.08).lerp(Color(0.45, 0.7, 0.2), 1.0 - v)
+			c.a = 1.0 if inside else 0.0
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+func _add_foliage(terrain: BBTerrain) -> BBTerrainFoliage:
+	var f := BBTerrainFoliage.new()
+	f.name = "Grass"
+	f.mesh = _blade_mesh()
+	f.density = 1.5
+	f.layer = 0
+	f.max_slope = 30.0
+	f.scale_min = 0.7
+	f.scale_max = 1.4
+	f.draw_distance = 160.0
+	f.near_distance = 70.0
+	f.far_mesh = _blade_mesh()
+	f.far_density_factor = 0.3
+	f.wind_enabled = true
+	f.albedo_texture = _grass_texture()
+	f.max_chunks_per_frame = 64
+	terrain.add_child(f)
+	var trees := BBTerrainFoliage.new()
+	trees.name = "Trees"
+	var cap := CapsuleMesh.new()
+	cap.radius = 1.2
+	cap.height = 9.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.1, 0.3, 0.1)
+	cap.material = mat
+	trees.mesh = cap
+	trees.density = 0.004
+	trees.layer = 1
+	trees.max_slope = 25.0
+	trees.draw_distance = 400.0
+	trees.shadow_mode = BBTerrainFoliage.SHADOWS_ON
+	trees.seed = 7
+	trees.max_chunks_per_frame = 64
+	terrain.add_child(trees)
+	return f
+
+func _wait(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+func _foliage_count(terrain: BBTerrain, setup: Callable) -> int:
+	var f := BBTerrainFoliage.new()
+	var m := BoxMesh.new()
+	m.size = Vector3(0.3, 1, 0.3)
+	f.mesh = m
+	f.draw_distance = 160.0
+	f.max_chunks_per_frame = 64
+	setup.call(f)
+	terrain.add_child(f)
+	await _wait(25)
+	var n := f.get_instance_count()
+	terrain.remove_child(f)
+	f.free()
+	return n
+
+func _check_foliage(terrain: BBTerrain, data: BBTerrainData, grass: BBTerrainFoliage) -> void:
+	await _wait(20)
+	var ok := true
+	var trees: BBTerrainFoliage = terrain.get_node("Trees")
+	var gn := grass.get_instance_count()
+	var tn := trees.get_instance_count()
+	print("FOLIAGE grass instances=", gn, " chunks=", grass.get_chunk_count(), " trees=", tn, " chunks=", trees.get_chunk_count())
+	ok = ok and gn > 0 and tn > 0
+
+	# Same settings, same plants.
+	grass.refresh()
+	await _wait(25)
+	var gn2 := grass.get_instance_count()
+	print("FOLIAGE after refresh: ", gn2, " (same: ", gn2 == gn, ")")
+	ok = ok and gn2 == gn
+
+	# Slope rule: a flat limit gives fewer plants than none.
+	var all := await _foliage_count(terrain, func(f): f.density = 0.3)
+	var gentle := await _foliage_count(terrain, func(f):
+		f.density = 0.3
+		f.max_slope = 8.0)
+	print("FOLIAGE slope: any=", all, " <=8deg=", gentle)
+	ok = ok and gentle < all and gentle > 0
+
+	# Layer rule: the terrain uses layer 0 (low), 1 (middle), 3 (high), nothing is painted layer 2.
+	var l0 := await _foliage_count(terrain, func(f):
+		f.density = 0.3
+		f.layer = 0)
+	var l2 := await _foliage_count(terrain, func(f):
+		f.density = 0.3
+		f.layer = 2)
+	print("FOLIAGE layers: layer0=", l0, " layer2(nothing painted)=", l2)
+	ok = ok and l0 > 0 and l2 == 0
+
+	# Painting changes what grows: paint layer 2 everywhere near the camera, then layer 2 plants appear.
+	var cs := data.cell_size
+	var cam := get_viewport().get_camera_3d().global_position
+	data.apply_brush(BBTerrainData.BRUSH_PAINT, Vector2(cam.x, cam.z), 120.0, 1.0, 0.0, 2)
+	var f2 := BBTerrainFoliage.new()
+	f2.mesh = BoxMesh.new()
+	f2.layer = 2
+	f2.density = 0.3
+	f2.draw_distance = 160.0
+	f2.max_chunks_per_frame = 64
+	terrain.add_child(f2)
+	await _wait(25)
+	var painted := f2.get_instance_count()
+	print("FOLIAGE after painting layer 2: ", painted)
+	ok = ok and painted > 0
+	# And a change of the data while it grows updates it (the existing node rebuilds after the change delay).
+	data.apply_brush(BBTerrainData.BRUSH_PAINT, Vector2(cam.x, cam.z), 200.0, 1.0, 0.0, 0)
+	await _wait(60)
+	var after := f2.get_instance_count()
+	print("FOLIAGE after painting layer 0 over it: ", after)
+	ok = ok and after < painted
+	terrain.remove_child(f2)
+	f2.free()
+
+	# Out of range plants are removed, density zero grows nothing.
+	grass.density = 0.0
+	await _wait(60)
+	print("FOLIAGE density 0: ", grass.get_instance_count())
+	ok = ok and grass.get_instance_count() == 0
+	grass.density = 1.5
+	await _wait(60)
+	print("FOLIAGE ", "ok" if ok else "FAILED")

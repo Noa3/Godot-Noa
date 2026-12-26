@@ -4,6 +4,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 
 | Paket | Inhalt |
 | --- | --- |
+| `spline_kit` | Kurvenwerkzeuge auf Path3D/Curve3D: Linien und Spuren wie Unitys Line und Trail Renderer (runde Ecken und Enden, Texturmodi, auch Reifenspuren am Boden), Netze entlang einer Kurve (Straße, Zaun, Rohr, Mauer, Flussbett) mit Kollision und Abschnitten |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 
 ## Aufbau eines Pakets

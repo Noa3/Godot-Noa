@@ -1,0 +1,15 @@
+{
+	"id": "spline_kit",
+	"name": "Spline Kit",
+	"version": "1.0.0",
+	"description": "Curve tools on top of Godot's Path3D and Curve3D: line and trail ribbons like Unity's Line Renderer and Trail Renderer (corner and end cap rounding, texture modes, width curve, colour gradient), and meshes along a curve (roads, fences, pipes, walls) with collision. GDScript and shaders only, runs in every build of Godot-Noa.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/spline_kit",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"After installing, enable the plugin Spline Kit in Project Settings > Plugins once. The nodes RibbonLine3D, RibbonTrail3D and SplineMesh3D then appear in the Create Node dialog.",
+		"Own code only, written from the documented behavior of Unity's Line Renderer and Trail Renderer settings. No Unity code, no third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/spline_kit-1.0.0.zip",
+	"sha256": "9ec9de1cce21e47807686b84b98387449604516de26c8199a74366bbcb843da9"
+}

@@ -2665,8 +2665,17 @@
 			Default solver bias for all physics contacts. Defines how much bodies react to enforce contact separation. See [constant PhysicsServer2D.SPACE_PARAM_CONTACT_DEFAULT_BIAS].
 			Individual shapes can have a specific bias value (see [member Shape2D.custom_solver_bias]).
 		</member>
+		<member name="physics/2d/solver/joint_split_impulse" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [PinJoint2D] corrects its position error with temporary velocities that are dropped after the position update (split impulse) instead of adding it to the real velocity. This removes the energy that the default correction puts into chains and into joints that carry a much heavier body, which can make them fold up or fly apart. Combine it with [member physics/2d/solver/substeps] of 2 or more. The default [code]false[/code] keeps the behavior of existing projects. [GrooveJoint2D] is not affected.
+		</member>
+		<member name="physics/2d/solver/stable_joints" type="bool" setter="" getter="" default="false">
+			Simple switch for stable 2D joints: turns on [member physics/2d/solver/joint_split_impulse] and steps the simulation at least twice per physics tick, but only in ticks where an active body has a joint. Scenes without joints pay nothing. Chains, ropes and joints that carry a much heavier body stay connected instead of folding up or flying apart. In a scene with joints the simulation costs about two to three times as much. The default [code]false[/code] keeps the behavior of existing projects.
+		</member>
 		<member name="physics/2d/solver/solver_iterations" type="int" setter="" getter="" default="16">
 			Number of solver iterations for all contacts and constraints. The greater the number of iterations, the more accurate the collisions will be. However, a greater number of iterations requires more CPU power, which can decrease performance. See [constant PhysicsServer2D.SPACE_PARAM_SOLVER_ITERATIONS].
+		</member>
+		<member name="physics/2d/solver/substeps" type="int" setter="" getter="" default="1">
+			Number of times the 2D physics simulation is stepped (with a shorter time step each) per physics tick. A higher value makes joints, chains and stacks much stiffer without changing [member physics/common/physics_ticks_per_second], so scripts keep running at the same rate. The cost grows with the value: each substep repeats collision detection and solving. [code]2[/code] is a good start for scenes with joints; see also [member physics/2d/solver/joint_split_impulse].
 		</member>
 		<member name="physics/2d/time_before_sleep" type="float" setter="" getter="" default="0.5">
 			Time (in seconds) of inactivity before which a 2D physics body will put to sleep. See [constant PhysicsServer2D.SPACE_PARAM_BODY_TIME_TO_SLEEP].

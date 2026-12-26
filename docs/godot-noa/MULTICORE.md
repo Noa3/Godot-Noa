@@ -39,4 +39,26 @@ Tests: `--test --test-case="*WorkerThreadPool*"`. Run the thread sanitizer with
 * Sub-thread process groups scale well (3.6x with 4 threads on 200 script nodes per group) and
   animation 2.4x (the rest is serial frame work), but only when the developer sets `Sub Thread`.
 
+## Synchronous group tasks (`run_native_group_task`)
+
+Physics steps add a group, then wait for it at once. The waiting thread used to sleep on a semaphore
+while every pool thread was woken one by one (one system call each, all from the calling thread).
+`WorkerThreadPool::run_template_group_task()` / `run_native_group_task()` do the same work, but:
+
+* the calling thread takes part in claiming elements, so it never sleeps while work is left;
+* only one pool thread is woken by the caller, and every thread that picks up a task wakes two more while
+  tasks are waiting (`unnotified_tasks`, doubling per step: 32 threads are up after 5 steps instead of 31
+  system calls from the main thread);
+* tasks nobody has started yet are taken out of the queue when the caller has claimed the last element,
+  so small groups cost no wake-ups at all.
+
+Elements also run on the calling thread, with that thread's state (it is not a pool thread: no `Node`
+thread guards are reset), so the call is only for plain computation. Used by GodotPhysics 2D and 3D
+(constraint setup, island solve). Not used where elements touch scene nodes (`SceneTree` thread groups)
+or where the caller must not block (`add_group_task` for scripts).
+
+Cloud, 4 cores (microseconds per group, async / synchronous): 2 elements 24 / 13, 1000 elements on 4 tasks
+77 / 47, 200000 elements on 4 tasks 1533 / 1274. GodotPhysics 3D pile of 600 boxes on 4 pool threads:
+1075 to 885 µs per frame; 1000 independent islands 357 to 308; 2D 2000 islands 550 to 492.
+
 See the pull requests for the step by step changes and the measured tables.

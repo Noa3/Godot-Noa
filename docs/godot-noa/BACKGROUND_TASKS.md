@@ -57,3 +57,6 @@ While a background import runs, Play (main, current, custom scene, native deploy
 Every imported file is complete before its `.import` file and md5 are written, so a crash or kill during a background import leaves finished files finished and the rest as not imported. The next start imports what is missing before the editor opens its scenes (first scan, blocking). Checked: the editor was killed (`kill -9`) in the middle of a background import of 12 GLB files, restarted, and all imported scenes hash identical to an uninterrupted import. Scene recovery (unsaved scene copies) is not affected: a scene that waits for a file is not open with missing references, because opening it finishes the import first.
 
 To switch back to the blocking import, set `editor/import/background_import` to false in the project settings.
+
+### No modal dialogs at the start of a background import
+The scan after a window focus change used to open two modal progress dialogs for a moment ("Scanning actions..." and "Preparing scenes for reload"). Opening a modal dialog runs the main loop once (a whole frame), so this cost 150 to 250 ms right at the start. Both use the background progress now (the first scan keeps its modal "Scanning actions..."). Measured in the cloud (software renderer): `_update_scan_actions` 299 ms to 75 ms.

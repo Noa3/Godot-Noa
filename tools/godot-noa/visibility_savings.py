@@ -116,6 +116,18 @@ def scenario_cams(kind, rng, yaw):
         x = rng.uniform(-3, 3, 1500)
         z = rng.uniform(0.8, 6, 1500)
         y = rng.uniform(1.0, 2.0, 1500)
+    elif kind == "edge":  # rock at the level edge: camera within 120 degrees of azimuth, 10 to 40 m
+        a = rng.uniform(-np.pi / 3, np.pi / 3, 1500)
+        d = rng.uniform(10, 40, 1500)
+        x, z, y = d * np.sin(a), d * np.cos(a), rng.uniform(1.7, 3.0, 1500)
+    elif kind == "path":  # fixed path (2.5D or rail): line of 60 m, 12 m away, one height
+        x = rng.uniform(-30, 30, 1500)
+        z = np.full(1500, 12.0)
+        y = np.full(1500, 1.7)
+    elif kind == "facade":  # seen from the street only, 10 to 30 m away, any height up to 10 m
+        x = rng.uniform(-15, 15, 1500)
+        z = rng.uniform(10, 30, 1500)
+        y = rng.uniform(1.5, 10.0, 1500)
     else:
         raise ValueError(kind)
     c, s = np.cos(yaw), np.sin(yaw)
@@ -129,10 +141,10 @@ def main():
     center = pos.mean(axis=0)
     rng = np.random.default_rng(1)
     print("triangles", len(idx))
-    for kind in ("street", "room"):
+    for kind in ("street", "room", "edge", "path", "facade"):
         for placements in (1, 8):
             yaws = [0.0] if placements == 1 else list(rng.uniform(0, 2 * np.pi, placements))
-            if kind == "room":
+            if kind in ("room", "edge", "path", "facade"):
                 yaws = [0.0] if placements == 1 else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
             cams = np.concatenate([scenario_cams(kind, rng, y) for y in yaws])
             # Safety margin: every camera sample is jittered by 0.5 m.

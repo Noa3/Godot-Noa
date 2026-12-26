@@ -158,6 +158,7 @@
 /modules/theora/doc_classes/                  @godotengine/audio @godotengine/documentation
 /modules/unity_api/                           @Noa3
 /modules/look_2d/                             @Noa3
+/modules/content_packs/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/theora/editor/                       @godotengine/audio @godotengine/editor
 /modules/vorbis/                              @godotengine/audio
 /modules/vorbis/**/*.py                       @godotengine/audio @godotengine/buildsystem

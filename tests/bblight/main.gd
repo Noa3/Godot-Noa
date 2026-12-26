@@ -14,6 +14,7 @@ extends Node3D
 #   --out=<file.png>  screenshot file (default user://shot.png)
 #   --frames=<n>      frames to wait (default 40)
 #   --level=<0..4>    RenderQuality level (0 = custom, 1 = low ... 4 = ultra); levels switch BBLight on themselves
+#   --ladder=<0..4>   project setting rendering/quality/gi_ladder_from_level (default with --level: 1, so every level uses the ladder; 0 = off)
 #   --budget=<ms>     BBLight time budget; prints the tier changes
 #   --back            at the end switch back to level 0 and print the BBLight settings (must be the project's again)
 #   --seconds=<s>     with --budget: how long to run (default 20)
@@ -104,6 +105,7 @@ func _ready() -> void:
 	var frames := 40
 	var level := -1
 	var budget := 0.0
+	var ladder := 1
 	var seconds := 20.0
 	var dyn := 0
 	var sweep := 0.0
@@ -139,6 +141,8 @@ func _ready() -> void:
 			frames = int(a.substr(9))
 		elif a.begins_with("--level="):
 			level = int(a.substr(8))
+		elif a.begins_with("--ladder="):
+			ladder = int(a.substr(9))
 		elif a.begins_with("--budget="):
 			budget = float(a.substr(9))
 		elif a.begins_with("--seconds="):
@@ -328,6 +332,7 @@ func _ready() -> void:
 		get_viewport().debug_draw = Viewport.DEBUG_DRAW_GI_BUFFER
 
 	if level >= 0:
+		ProjectSettings.set_setting("rendering/quality/gi_ladder_from_level", ladder)
 		RenderQuality.set_level(level)
 	if budget > 0.0:
 		RenderQuality.gi_budget_ms = budget

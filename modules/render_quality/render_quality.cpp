@@ -165,6 +165,17 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			// LEVEL_CUSTOM: not used for presets, see _get_project_preset().
 		} break;
 	}
+	// Global illumination: unless the project asks for the ladder from this level up, a level behaves as it did before BBLight (SDFGI at Ultra
+	// only, with the project's own settings for update speed and resolution, no change to BBLight).
+	const int ladder_from = GLOBAL_GET("rendering/quality/gi_ladder_from_level");
+	const bool use_ladder = p_level != LEVEL_CUSTOM && ladder_from > 0 && int(p_level) >= ladder_from;
+	if (use_ladder) {
+		p.allow_sdfgi = true;
+		p.gi_tier_cap = MAX(p.gi_tier_cap, 0);
+	} else {
+		p.allow_sdfgi = p_level == LEVEL_ULTRA;
+		p.gi_tier_cap = -1;
+	}
 	if (p_level != LEVEL_CUSTOM && p.gi_tier_cap < 0) {
 		// No ladder at this level: the project settings stay in charge of these two.
 		p.gi_half_resolution = GLOBAL_GET("rendering/global_illumination/gi/use_half_resolution");
@@ -571,6 +582,7 @@ RenderQuality::RenderQuality() {
 	singleton = this;
 
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/time_budget_ms", PROPERTY_HINT_RANGE, "0,100,0.1,or_greater,suffix:ms"), 0.0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/quality/gi_ladder_from_level", PROPERTY_HINT_ENUM, "Off (as before),Low,Medium,High,Ultra"), 0);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/quality/level", PROPERTY_HINT_ENUM, "Custom (Project Settings),Low,Medium,High,Ultra"), LEVEL_CUSTOM);
 }
 

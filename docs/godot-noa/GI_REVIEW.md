@@ -136,14 +136,14 @@ No change of base is recommended, so nothing needs Noa's decision here.
 ## 7. What can go into master now
 
 All BBLight settings are off by default (`bblight/enabled`, `dynamic_objects`), so none of the PRs changes an
-existing project's picture. One exception to decide: PR 154 gives the quality levels Medium and High a GI ladder
-(SDFGI allowed with a cap, where only Ultra had SDFGI before). That changes what those levels mean for projects
-that use `RenderQuality` levels. It is a fork-only module, so no upstream project depends on it.
+existing project's picture. PR 154 gives the `RenderQuality` levels a GI ladder, but only when the project turns it
+on with `rendering/quality/gi_ladder_from_level` (off by default, so Medium and High keep no SDFGI and Ultra keeps
+its old behaviour); the 3D templates can switch it on for High once GPU times per rung are known.
 
 | PR | Content | PC status | Can go in without the leak fix |
 |---|---|---|---|
 | 151 | stage 1 probe visibility | in test builds | yes |
-| 154 | stage 2 time budget and quality ladder | in test builds | yes (note the level change above) |
+| 154 | stage 2 time budget and quality ladder | in test builds | yes (the level ladder is opt-in) |
 | 319, 325, 329 | stage 3a/3b-1/3b-1b analytic and automatic proxies | tested, probes OK | yes, behind `dynamic_objects` |
 | 334, 354, 359 | stage 3b-2 mesh distance fields, export, atlas | export tested, moving L at 42 % on PC | yes, behind `dynamic_objects`; the 42 % is open work |
 | 371, 378 | stage 3c light bouncing from moving objects | probe ratio measured, 20 to 25 % deficit | yes, behind `dynamic_objects`; deficit is open work |

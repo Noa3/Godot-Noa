@@ -149,11 +149,16 @@ Die Werte sind eine **erste Schätzung** und warten auf Messungen auf echten Kar
 Konvergenzzeit (Umschalten baut SDFGI neu auf, das gäbe ein Ruckeln und kurzes Dunkel) und Kaskaden
 (hängen am `Environment`). Die Konvergenzzeit legt deshalb die Qualitätsstufe fest.
 
-**Qualitätsstufen.** Low: kein SDFGI (wie bisher). Medium: SDFGI erlaubt, Stufen 0 bis 1, 15 Frames Konvergenz.
-High: Stufen 0 bis 3, 10 Frames. Ultra: Stufen 0 bis 4, 10 Frames. Vorher war SDFGI erst ab Ultra erlaubt.
-Ab Medium schalten die Stufen auch den BBLight-Sichtbarkeitstest ein und stellen beim Wechsel zu
-`LEVEL_CUSTOM` die Werte des Projekts wieder her. Wie bisher gilt eine Stufe nur, wenn das `Environment`
-SDFGI selbst anschaltet.
+**Qualitätsstufen.** Die Leiter gilt nur, wenn das Projekt sie einschaltet:
+`rendering/quality/gi_ladder_from_level` (0 = aus, Standard; 1 bis 4 = Low bis Ultra, ab dieser Stufe aufwärts).
+**Aus** verhält sich alles wie vor BBLight: SDFGI nur ab Ultra, mit den Projekteinstellungen für
+Update-Geschwindigkeit und Auflösung, BBLight bleibt wie im Projekt eingestellt. **An:** Low Stufe 0,
+Medium Stufen 0 bis 1 (15 Frames Konvergenz), High Stufen 0 bis 3 und Ultra Stufen 0 bis 4 (10 Frames), SDFGI
+ist ab der gewählten Stufe erlaubt, und die Stufen schalten den BBLight-Sichtbarkeitstest ein und stellen beim
+Wechsel zu `LEVEL_CUSTOM` die Werte des Projekts wieder her. Wie bisher gilt eine Stufe nur, wenn das
+`Environment` SDFGI selbst anschaltet. Die 3D-Vorlagen können die Leiter für High einschalten, sobald die
+GPU-Zeiten pro Stufe bekannt sind. (Entscheidung des Koordinators 2026-12-26: bestehende Projekte behalten
+Aussehen und Kosten.)
 
 **Regler** (`modules/render_quality/gi_budget.h`, ohne Engine-Abhängigkeit, getrennt testbar):
 - Gleitender Mittelwert der GPU-Zeit (Zeitkonstante 0,5 s).
@@ -170,7 +175,7 @@ SDFGI selbst anschaltet.
 - In der Engine (Software-Vulkan, die dortige GPU-Zeit liegt bei 100 bis 400 ms): `--level=4 --budget=200`
   in `tests/bblight` geht von Stufe 4 auf Stufe 1, probiert Stufe 2 und bleibt dort. Mit
   `GODOT_NOA_FAKE_GPU_MS=14 ... --budget=16.6` (vorgetäuschte Zeit, 3 ms je Stufe) landet es nach 7 s auf Stufe 0.
-- Stufen setzen die Werte: Level 2/3/4 melden Stufe 1/3/4, Level 1 keine Stufe; `--back` stellt die
+- Stufen setzen die Werte (mit `--ladder=1`, der Vorgabe von `--level`): Level 2/3/4 melden Stufe 1/3/4, Level 1 Stufe 0; mit `--ladder=0` melden alle Level keine Stufe; `--back` stellt die
   Projektwerte wieder her; Level 0 mit Budget lässt die BBLight-Einstellungen des Projekts in Ruhe.
 - Nicht getestet: echte GPU-Zeiten und ob die Stufenwerte auf RTX 5090, 3080 und iGPU sinnvolle Abstände
   haben (Bildzeit je Stufe messen und die Tabelle anpassen), VR, Wechsel der Szene mit anderem `Environment`.
@@ -381,6 +386,25 @@ Helligkeitsboden auf dem PC: Mit allen Grafik-PRs im Build sind die Absolutwerte
 0,0981 gegen 0,0203, mit 0,0538 gegen 0,0023). Eingrenzen mit `tests/bblight/main.gd`: `--sky=<f>` skaliert das Himmelslicht (0 = schwarz),
 `--dumpenv` schreibt alle helligkeitsrelevanten Einstellungen (Environment, Kamera-Attribute, Viewport, `rendering/`) nach `user://env_dump.txt`, zwei Builds
 lassen sich dann mit `diff` vergleichen.
+
+## Known open issues (state 2026-12-26, English on purpose: shared with the other threads)
+
+Everything below is off by default (`bblight/enabled`, `dynamic_objects`) or only active with BBLight on, so none of it
+changes an existing project. Measured on the PC unless noted.
+
+- **Thin walls still leak, more than in the cloud.** Closed test room, sun on, mean luminance inside, stock SDFGI
+  to BBLight probe visibility: 0.3 m wall 0.098 to 0.020, 0.2 m 0.128 to 0.063, 0.1 m 0.181 to 0.108 (PR 394
+  @5d617d5fca). Targets were 0.015, 0.05 and 0.08. The cloud reaches 0.0014, 0.0106, 0.0253, but lavapipe filters the
+  3D SDF texture with nearest sampling, so it is no absolute reference. The cause on the PC is not found yet; a GPU
+  ray log (`BBRAYLOG`) and ray-march variants (`BBLIGHT_VARIANT`) exist for debug builds and wait for a PC run.
+  Until fixed, plan with a minimum wall thickness of about 0.3 m at the default 0.2 m cell size.
+- **A moving object blocks light only about 42 % as much as the same static shape** in the PC door test (L-shaped
+  object, 385 to 394). Cloud: equal. Cause open.
+- **Bounce from a moving object is 20 to 25 % too weak** (PC sweep over 8 positions: image 0.72, probes 0.80 of a
+  static box of the same colour). Cause open; light-texture sums show the ring of voxels one cell too thick.
+- **GPU time and memory per rung of the quality ladder are guesses**, not measured on a real card.
+- **The debug dump** (`bblight_debug_dump`, `BBRAYLOG`, debug views, `BBLIGHT_*` environment variables) is for debug
+  builds only and hard-wired to `tests/bblight`. It is removed before a release.
 
 ## Test (Stand 2026-12-26)
 

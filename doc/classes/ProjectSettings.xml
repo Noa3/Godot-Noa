@@ -316,7 +316,7 @@
 		<member name="application/boot_splash/image" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to an image used as the boot splash. If left empty, the default Godot Engine splash will be displayed instead.
 			[b]Note:[/b] Only effective if [member application/boot_splash/show_image] is [code]true[/code].
-			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterised at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterised copy of the SVG and that is used instead.
+			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterized at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterized copy of the SVG and that is used instead.
 			[b]Note:[/b] The image will also show when opening the project in the editor. If you want to display the default splash image in the editor, add an empty override for [code]editor_hint[/code] feature.
 		</member>
 		<member name="application/boot_splash/minimum_display_time" type="int" setter="" getter="" default="0">
@@ -3439,6 +3439,9 @@
 			If [code]true[/code], [OccluderInstance3D] nodes will be usable for occlusion culling in 3D in the root viewport. In custom viewports, [member Viewport.use_occlusion_culling] must be set to [code]true[/code] instead.
 			[b]Note:[/b] Enabling occlusion culling has a cost on the CPU. Only enable occlusion culling if you actually plan to use it. Large open scenes with few or no objects blocking the view will generally not benefit much from occlusion culling. Large open scenes generally benefit more from mesh LOD and visibility ranges ([member GeometryInstance3D.visibility_range_begin] and [member GeometryInstance3D.visibility_range_end]) compared to occlusion culling.
 			[b]Note:[/b] Due to memory constraints, occlusion culling is not supported by default in Web export templates. It can be enabled by compiling custom Web export templates with [code]module_raycast_enabled=yes[/code].
+		</member>
+		<member name="rendering/quality/gi_ladder_from_level" type="int" setter="" getter="" default="0">
+			[b]Godot-Noa only.[/b] From which [RenderQuality] level upwards the levels allow SDFGI, use the global illumination ladder (ray count, half resolution, light update speed) and switch on the BBLight probe visibility test. [code]0[/code] is off: only [constant RenderQuality.LEVEL_ULTRA] allows SDFGI and the project's own settings stay in charge, as before BBLight. [code]1[/code] to [code]4[/code] are [constant RenderQuality.LEVEL_LOW] to [constant RenderQuality.LEVEL_ULTRA]. Has no effect with [constant RenderQuality.LEVEL_CUSTOM].
 		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_count" type="int" setter="" getter="" default="64">
 			Number of cubemaps to store in the reflection atlas. The number of [ReflectionProbe]s in a scene will be limited by this amount. A higher number requires more VRAM.

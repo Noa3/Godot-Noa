@@ -32,6 +32,7 @@
 
 #include "../gdscript.h"
 #include "../gdscript_cache.h"
+#include "../gdscript_function_serializer.h"
 #include "../gdscript_precompiled.h"
 
 #include "core/config/engine.h"
@@ -136,7 +137,7 @@ Error GDScriptPrecompiledExport::get_data(const String &p_script_path, const Str
 	}
 	err = GDScriptPrecompiled::save(script.ptr(), p_source_hash, r_data);
 	if (err != OK) {
-		r_reason = "the script uses something that cannot be saved yet (for example autoloads or objects as constants)";
+		r_reason = vformat("the script uses something that cannot be saved yet (serializer line %d)", GDScriptFunctionSerializer::get_failure_line());
 		return err;
 	}
 

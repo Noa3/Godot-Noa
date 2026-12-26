@@ -75,6 +75,12 @@ watch it), **Expressions** (pose the sliders, press "Set from sliders", Show it 
 sliders, move the playhead, press "Key sliders here"; Play runs it through Godot's AnimationPlayer; "Save as Animation..." gives a
 `.tres` for your own AnimationPlayer). Every change is one Undo step.
 
+## Notes on the figure
+
+The **Notes** tab: pose the sliders so the problem shows, press "Pin a note", click the figure and write what should change. The note
+remembers the place, the layer under it and the pose; click a pin to see that pose again. "Write brief..." writes the open notes as a text
+for whoever redraws or re-rigs the figure. Notes are saved with the figure and are not part of an exported game.
+
 ## Save a copy as `.iki`
 
 **Save as .iki...** in the Studio writes a copy of the open figure in the Iki format, for tools that read it. Your figure and its

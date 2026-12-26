@@ -7,6 +7,10 @@ extends Control
 ## Editor code: it is not part of an exported game.
 
 signal picked(node_id: String)
+## In pin mode a click on the figure asks for a note there: the place in figure units and the id of the layer under it ("" if none).
+signal pin_placed(point: Vector2, node_id: String)
+## A click on an existing pin.
+signal pin_clicked(note_id: String)
 ## The selected handles were dragged by [param delta] (in figure units). [param drag_id] is the same for one drag.
 signal handles_dragged(indices: PackedInt32Array, delta: Vector2, drag_id: int)
 
@@ -30,6 +34,12 @@ var handle_node := "":
 		_handle_points = PackedVector2Array()
 		_redraw_all()
 var handle_selection := {} # index -> true
+## Pinned notes shown on the figure: Array of {id, point (figure units), number, selected, done}.
+var pins: Array = []:
+	set(value):
+		pins = value
+		_redraw_all()
+var pin_mode := false
 
 var _overlay: Control
 var _dragging := false
@@ -171,7 +181,12 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			grab_focus()
-			if handle_node != "":
+			var hit_pin := _pin_at(mb.position)
+			if hit_pin != "":
+				pin_clicked.emit(hit_pin)
+			elif pin_mode and handle_node == "":
+				pin_placed.emit(screen_to_figure(mb.position), pick_at(mb.position))
+			elif handle_node != "":
 				_press_in_handle_mode(mb)
 			else:
 				picked.emit(pick_at(mb.position))
@@ -292,7 +307,33 @@ func _draw() -> void:
 		y += step
 
 
+const PIN_RADIUS := 11.0
+
+
+## The id of the pin under a point of this control ("" if none; the one drawn last wins).
+func _pin_at(screen_point: Vector2) -> String:
+	var found := ""
+	for p: Dictionary in pins:
+		if figure_to_screen(p["point"]).distance_to(screen_point) <= PIN_RADIUS:
+			found = String(p["id"])
+	return found
+
+
+func _draw_pins() -> void:
+	var font := ThemeDB.fallback_font
+	for p: Dictionary in pins:
+		var c := figure_to_screen(p["point"])
+		var done: bool = p.get("done", false)
+		var fill := Color(0.45, 0.8, 0.5) if done else Color(1.0, 0.78, 0.3)
+		_overlay.draw_circle(c, PIN_RADIUS + (3.0 if p.get("selected", false) else 0.0), Color(0, 0, 0, 0.45))
+		_overlay.draw_circle(c, PIN_RADIUS - 1.0, fill)
+		var text := str(p["number"])
+		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		_overlay.draw_string(font, c + Vector2(-w * 0.5, 5.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.1, 0.1, 0.1))
+
+
 func _draw_overlay() -> void:
+	_draw_pins()
 	_draw_handles()
 	if document == null or selected == "":
 		return

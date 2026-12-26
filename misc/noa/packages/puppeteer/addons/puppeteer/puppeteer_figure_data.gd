@@ -16,8 +16,9 @@ const FORMAT_VERSION := 1
 @export var source_path := ""
 
 
-## Reads a ".puppet" file and the pictures next to it. Returns null and fills [param errors] if it does not work.
-static func from_file(path: String, errors: Array = []) -> PuppeteerFigureData:
+## Reads a ".puppet" file and the pictures next to it. Returns null and fills [param errors] if it does not work. With
+## [param keep_notes] false the Studio's pinned notes are left out (what the import does, so a game does not carry them).
+static func from_file(path: String, errors: Array = [], keep_notes := true) -> PuppeteerFigureData:
 	var text := FileAccess.get_file_as_string(path)
 	if text.is_empty():
 		errors.append("Cannot read %s" % path)
@@ -31,6 +32,8 @@ static func from_file(path: String, errors: Array = []) -> PuppeteerFigureData:
 	if not problems.is_empty():
 		errors.append_array(problems)
 		return null
+	if not keep_notes:
+		doc.erase("notes")
 	var data := PuppeteerFigureData.new()
 	data.document = doc
 	data.backend = String(doc.get("backend", "puppeteer"))

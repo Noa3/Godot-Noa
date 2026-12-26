@@ -53,7 +53,7 @@ func _get_option_visibility(_path: String, _option: StringName, _options: Dictio
 
 func _import(source_file: String, save_path: String, options: Dictionary, _platform_variants: Array[String], _gen_files: Array[String]) -> Error:
 	var errors: Array = []
-	var data := PuppeteerFigureData.from_file(source_file, errors)
+	var data := PuppeteerFigureData.from_file(source_file, errors, false) # pinned notes are for the Studio, not for the game
 	if data == null:
 		for e in errors:
 			push_error("Puppeteer: %s" % e)

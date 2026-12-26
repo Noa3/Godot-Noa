@@ -1,6 +1,6 @@
 extends SceneTree
 ## Picture of the Studio on its Motions (or Physics / Expressions) tab with a small motion made by script:
-##   xvfb-run godot --rendering-driver opengl3 --rendering-method gl_compatibility --resolution 1280x720 --path . -s tests/shot_panels.gd -- x.png [motions|physics|expressions]
+##   xvfb-run godot --rendering-driver opengl3 --rendering-method gl_compatibility --resolution 1280x720 --path . -s tests/shot_panels.gd -- x.png [motions|physics|expressions|notes]
 
 func _initialize() -> void:
 	var out := "/tmp/panels.png"
@@ -26,7 +26,7 @@ func _initialize() -> void:
 	for i in 3:
 		await process_frame
 	studio.view.frame_figure()
-	var panel: Control = {"motions": studio.motion_panel, "physics": studio.physics_panel, "expressions": studio.expression_panel}[tab]
+	var panel: Control = {"motions": studio.motion_panel, "physics": studio.physics_panel, "expressions": studio.expression_panel, "notes": studio.notes_panel}[tab]
 	studio._tabs.current_tab = panel.get_parent().get_index()
 	if tab == "motions":
 		studio.motion_panel._select_by_meta(studio.motion_panel._list_motions, "wave")
@@ -38,6 +38,22 @@ func _initialize() -> void:
 	elif tab == "physics":
 		studio.physics_panel._list_springs.select(0)
 		studio.physics_panel._show_selected()
+	elif tab == "notes":
+		for i in 5:
+			await process_frame
+		studio.view.frame_figure()
+		for i in 3:
+			await process_frame
+		studio._sliders["head_angle_z"].value = 12.0
+		studio._sliders["mouth_open"].value = 0.8
+		var id := doc.add_note("The mouth looks too big when the head is tilted. Make the inside darker and smaller.", studio.view.screen_to_figure(Vector2(575 - 232, 466 - 35)), "mouth_open", {"head_angle_z": 12.0, "mouth_open": 0.8})
+		doc.add_note("Leaf outline is jagged here.", studio.view.screen_to_figure(Vector2(640 - 232, 135 - 35)), "leaf", {})
+		doc.set_note_text(id, "The mouth looks too big when the head is tilted. Make the inside darker and smaller.")
+		for i in 3:
+			await process_frame
+		studio.notes_panel._select_by_meta(studio.notes_panel._list_notes, id)
+		studio.notes_panel.refresh()
+		studio.notes_panel._show_selected_fields()
 	else:
 		studio.expression_panel._list_expr.select(0)
 		studio.expression_panel._show_selected()

@@ -22,6 +22,7 @@ var keys: PuppeteerKeyPanel
 var physics_panel: PuppeteerPhysicsPanel
 var expression_panel: PuppeteerExpressionPanel
 var motion_panel: PuppeteerMotionPanel
+var notes_panel: PuppeteerNotesPanel
 
 var _tree: Tree
 var _params_box: VBoxContainer
@@ -150,6 +151,10 @@ func _init() -> void:
 	physics_panel = PuppeteerPhysicsPanel.new()
 	expression_panel = PuppeteerExpressionPanel.new()
 	motion_panel = PuppeteerMotionPanel.new()
+	notes_panel = PuppeteerNotesPanel.new()
+	notes_panel.current_motion = _paused_motion
+	view.pin_placed.connect(notes_panel.on_pin_placed)
+	view.pin_clicked.connect(notes_panel.on_pin_clicked)
 	for panel: PuppeteerTimedPanel in _timed_panels():
 		panel.view = view
 		panel.values_of = _slider_values_of
@@ -173,8 +178,16 @@ func _ready() -> void:
 	_timer.start()
 
 
+## The motion that is selected in the Motions tab and where its playhead is ({} if none): what a note pinned now refers to.
+func _paused_motion() -> Dictionary:
+	var id := motion_panel._selected_meta(motion_panel._list_motions) if motion_panel != null else ""
+	if id.is_empty() or motion_panel._playing or _tabs.get_current_tab_control() != motion_panel.get_parent():
+		return {}
+	return {"id": id, "time": motion_panel._timeline.time}
+
+
 func _timed_panels() -> Array[PuppeteerTimedPanel]:
-	return [physics_panel, expression_panel, motion_panel]
+	return [physics_panel, expression_panel, motion_panel, notes_panel]
 
 
 func _button(text: String, tip: String, callback: Callable) -> Button:

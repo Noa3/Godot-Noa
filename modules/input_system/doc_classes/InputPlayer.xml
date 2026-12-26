@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputPlayer" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		One local player's input: own copy of an action set, devices, control scheme.
+	</brief_description>
+	<description>
+		Put one [InputPlayer] into the scene of each player. When it enters the tree it makes its own copy of [member actions] (or of the project actions, see [method InputManager.get_project_actions], if none is set), enables [member default_action_map] (the first map if empty) and uses [member default_control_scheme] (the first scheme if empty). Read actions with [method find_action], or react to the signals, or set [member notification_behavior] to [constant NOTIFY_CALL_METHODS] to have [code]on_&lt;action_name&gt;(context)[/code] called on the parent node ([code]FireWeapon[/code] calls [code]on_fire_weapon[/code]); it is called when the action is performed and, for value actions, also when it ends with a zero value.
+		With [member auto_switch_control_schemes] the player changes to the control scheme that fits the device that was just used, for example from keyboard to gamepad. A player made by an [InputPlayerManager] keeps the devices it was given. Part of the optional [code]input_system[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_runtime_actions">
+			<return type="InputActionSet" />
+			<description>
+				Returns the player's own copy of the action set.
+			</description>
+		</method>
+		<method name="find_action">
+			<return type="InputAction" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Finds an action of the player's set by [code]"Map/Action"[/code] or by name.
+			</description>
+		</method>
+		<method name="switch_current_action_map">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Disables all maps and enables the named one.
+			</description>
+		</method>
+		<method name="get_current_action_map">
+			<return type="String" />
+			<description>
+				Returns the name of the map in use.
+			</description>
+		</method>
+		<method name="switch_control_scheme">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="devices" type="PackedInt32Array" default="PackedInt32Array()" />
+			<description>
+				Changes the control scheme and optionally the devices that are read. See [method InputActionSet.set_devices] for the numbers.
+			</description>
+		</method>
+		<method name="get_current_control_scheme">
+			<return type="String" />
+			<description>
+				Returns the name of the control scheme in use.
+			</description>
+		</method>
+		<method name="activate_input">
+			<return type="void" />
+			<description>
+				Turns the player's actions on again after [method deactivate_input].
+			</description>
+		</method>
+		<method name="deactivate_input">
+			<return type="void" />
+			<description>
+				Disables all actions of the player, for example while a menu is open.
+			</description>
+		</method>
+		<method name="is_input_active">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the player's input is active.
+			</description>
+		</method>
+		<method name="set_devices">
+			<return type="void" />
+			<param index="0" name="devices" type="PackedInt32Array" />
+			<description>
+				Sets the devices the player reads. Empty reads all.
+			</description>
+		</method>
+		<method name="get_devices">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the devices the player reads.
+			</description>
+		</method>
+		<method name="set_devices_locked">
+			<return type="void" />
+			<param index="0" name="locked" type="bool" />
+			<description>
+				If [code]true[/code], automatic control scheme switching never changes the devices.
+			</description>
+		</method>
+		<method name="are_devices_locked">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the devices are locked.
+			</description>
+		</method>
+		<method name="set_player_index">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Sets the number of the player.
+			</description>
+		</method>
+		<method name="get_player_index">
+			<return type="int" />
+			<description>
+				Returns the number of the player, or [code]-1[/code].
+			</description>
+		</method>
+		<method name="find_player_for_device" qualifiers="static">
+			<return type="InputPlayer" />
+			<param index="0" name="device" type="int" />
+			<description>
+				Returns the player that uses the device, or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_all_players" qualifiers="static">
+			<return type="Array" />
+			<description>
+				Returns all players that exist.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="actions" type="InputActionSet" setter="set_actions" getter="get_actions">
+			The action set to copy.
+		</member>
+		<member name="default_action_map" type="String" setter="set_default_action_map" getter="get_default_action_map">
+			The map enabled at the start.
+		</member>
+		<member name="default_control_scheme" type="String" setter="set_default_control_scheme" getter="get_default_control_scheme">
+			The control scheme used at the start.
+		</member>
+		<member name="auto_switch_control_schemes" type="bool" setter="set_auto_switch_control_schemes" getter="get_auto_switch_control_schemes" default="true">
+			Switches the control scheme to the device that was just used.
+		</member>
+		<member name="notification_behavior" type="int" setter="set_notification_behavior" getter="get_notification_behavior" default="0">
+			How actions are reported: by signals or by calling methods of the parent.
+		</member>
+	</members>
+	<signals>
+		<signal name="action_started">
+			<param index="0" name="context" type="InputActionContext" />
+			<description>
+				Emitted when any action of the player starts.
+			</description>
+		</signal>
+		<signal name="action_performed">
+			<param index="0" name="context" type="InputActionContext" />
+			<description>
+				Emitted when any action of the player is performed.
+			</description>
+		</signal>
+		<signal name="action_canceled">
+			<param index="0" name="context" type="InputActionContext" />
+			<description>
+				Emitted when any action of the player is canceled.
+			</description>
+		</signal>
+		<signal name="control_scheme_changed">
+			<param index="0" name="name" type="String" />
+			<description>
+				Emitted when the control scheme changes.
+			</description>
+		</signal>
+		<signal name="action_map_changed">
+			<param index="0" name="name" type="String" />
+			<description>
+				Emitted when the action map changes.
+			</description>
+		</signal>
+		<signal name="device_lost">
+			<param index="0" name="device" type="int" />
+			<description>
+				Emitted when a gamepad of the player is unplugged.
+			</description>
+		</signal>
+		<signal name="device_regained">
+			<param index="0" name="device" type="int" />
+			<description>
+				Emitted when a gamepad of the player is connected again.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="NOTIFY_SIGNALS" value="0" enum="NotificationBehavior">
+			Actions are reported by the signals of the player.
+		</constant>
+		<constant name="NOTIFY_CALL_METHODS" value="1" enum="NotificationBehavior">
+			The parent node gets [code]on_&lt;action_name&gt;(context)[/code] calls.
+		</constant>
+	</constants>
+</class>

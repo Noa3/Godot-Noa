@@ -1,0 +1,10 @@
+; Godot-Noa test project for FloatingOrigin / WorldPosition (see docs/godot-noa/LARGE_WORLDS.md)
+config_version=5
+
+[application]
+
+config/name="Large world test"
+
+[physics]
+
+3d/physics_engine="GodotPhysics3D"

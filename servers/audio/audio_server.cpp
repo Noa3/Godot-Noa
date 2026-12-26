@@ -41,7 +41,6 @@
 #include "servers/audio/audio_driver.h"
 #include "servers/audio/audio_frame.h"
 #include "servers/audio/audio_speaker_convert.h"
-#include "servers/audio/effects/audio_effect_compressor.h"
 
 #ifdef TOOLS_ENABLED
 #define MARK_EDITED set_edited(true);
@@ -1020,9 +1019,7 @@ void AudioServer::_update_bus_effects(int p_bus) {
 		buses.write[p_bus]->channels.write[i].effect_instances.resize(buses[p_bus]->effects.size());
 		for (int j = 0; j < buses[p_bus]->effects.size(); j++) {
 			Ref<AudioEffectInstance> fx = buses.write[p_bus]->effects.write[j].effect->instantiate();
-			if (Object::cast_to<AudioEffectCompressorInstance>(*fx)) {
-				Object::cast_to<AudioEffectCompressorInstance>(*fx)->set_current_channel(i);
-			}
+			fx->set_current_channel(i);
 			buses.write[p_bus]->channels.write[i].effect_instances.write[j] = fx;
 		}
 	}

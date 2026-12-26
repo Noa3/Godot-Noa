@@ -37,6 +37,8 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
+#include "core/os/os.h"
+#include "editor/audio/audio_bus_meter_debugger.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
@@ -161,7 +163,15 @@ void EditorAudioBus::_notification(int p_what) {
 				float real_peak[2] = { -100, -100 };
 				bool activity_found = false;
 
-				if (AudioServer::get_singleton()->is_bus_channel_active(get_index(), i)) {
+				// While a game runs from the editor, its levels are shown instead of the (silent) editor mixer.
+				float game_left = 0.0f;
+				float game_right = 0.0f;
+				AudioBusMeterDebugger *game_meters = AudioBusMeterDebugger::get_singleton();
+				if (game_meters && game_meters->get_meters().get_peak(AudioServer::get_singleton()->get_bus_name(get_index()), i, game_left, game_right, OS::get_singleton()->get_ticks_usec())) {
+					activity_found = true;
+					real_peak[0] = MAX(real_peak[0], game_left);
+					real_peak[1] = MAX(real_peak[1], game_right);
+				} else if (AudioServer::get_singleton()->is_bus_channel_active(get_index(), i)) {
 					activity_found = true;
 					real_peak[0] = MAX(real_peak[0], AudioServer::get_singleton()->get_bus_peak_volume_left_db(get_index(), i));
 					real_peak[1] = MAX(real_peak[1], AudioServer::get_singleton()->get_bus_peak_volume_right_db(get_index(), i));
@@ -1686,6 +1696,19 @@ void AudioBusesEditorPlugin::edit(Object *p_node) {
 
 bool AudioBusesEditorPlugin::handles(Object *p_node) const {
 	return (Object::cast_to<AudioBusLayout>(p_node) != nullptr);
+}
+
+void AudioBusesEditorPlugin::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			meter_debugger.instantiate();
+			add_debugger_plugin(meter_debugger);
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			remove_debugger_plugin(meter_debugger);
+			meter_debugger.unref();
+		} break;
+	}
 }
 
 AudioBusesEditorPlugin::AudioBusesEditorPlugin(EditorAudioBuses *p_node) {

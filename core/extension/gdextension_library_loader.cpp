@@ -393,7 +393,8 @@ Error GDExtensionLibraryLoader::parse_gdextension_file(const String &p_path) {
 		}
 	}
 
-	library_path = find_extension_library(p_path, config, has_tag);
+	PackedStringArray library_tags;
+	library_path = find_extension_library(p_path, config, has_tag, &library_tags);
 
 	if (library_path.is_empty()) {
 		const String os_arch = OS::get_singleton()->get_name().to_lower() + "." + Engine::get_singleton()->get_architecture_name();
@@ -404,6 +405,15 @@ Error GDExtensionLibraryLoader::parse_gdextension_file(const String &p_path) {
 	if (!library_path.is_resource_file() && !library_path.is_absolute_path()) {
 		library_path = p_path.get_base_dir().path_join(library_path);
 	}
+
+#ifdef REAL_T_IS_DOUBLE
+	// Godot-Noa: a double precision build can only run libraries that were built with precision=double. Nothing in the
+	// .gdextension file says which one a library is, except the "double" tag, so ask for it instead of crashing later.
+	if (!library_tags.has("double")) {
+		WARN_PRINT(vformat("GDExtension %s: this is a double precision build of Godot, but the library entry for it (%s) has no \"double\" tag. A library built without precision=double misbehaves here (wrong sizes of Vector3, Transform3D, ...). Build the extension with precision=double and name its entry e.g. \"%s.double.%s\".",
+				p_path, library_path.get_file(), OS::get_singleton()->get_name().to_lower(), Engine::get_singleton()->get_architecture_name()));
+	}
+#endif
 
 #ifdef TOOLS_ENABLED
 	is_reloadable = config->get_value("configuration", "reloadable", false);

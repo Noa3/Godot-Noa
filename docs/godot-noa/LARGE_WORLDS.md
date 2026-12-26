@@ -91,7 +91,7 @@ Godot hat dafür schon eine eigene Bauart: `scons precision=double` (Editor und 
 - `shift_test.gd`, `projectile_test.gd`, `spaces_test.gd` laufen in beiden Bauarten fehlerfrei.
 - `WorldPosition` ist in beiden Bauarten gleich: der Offset wird immer auf 32 Bit gerundet, das Byteformat ist gleich, ein Server mit `precision=double` und Clients mit Single können sich Positionen schicken.
 
-Nicht gemessen: Mehrverbrauch an Speicher und Zeit, Verhalten der Shader des Forks (Atmosphäre, Wasser, Gelände) mit Weltpositionen weit weg vom Nullpunkt, Jolt in doppelter Genauigkeit.
+Mehrverbrauch, Jolt in doppelter Genauigkeit, alle Module und die Bildtests in Double sind inzwischen gemessen: siehe `PRECISION.md` (Tempo +4 bis +15 %, Speicher von Vektor-Daten ×2, Jolt und GodotPhysics mit Double bis 1000 km sauber). Nicht gemessen: Bildzeit auf echter GPU.
 
 Empfehlung: Für Clients reicht `FloatingOrigin` (normale Vorlagen, keine Zusatzkosten). Die Double-Bauart lohnt für den Server eines Spiels, in dem Spieler weit voneinander entfernt sind (ein Nullpunkt kann nicht für alle nah sein), und für Spiele, die sehr große Strecken ohne Teilräume brauchen. Beides lässt sich mischen.
 

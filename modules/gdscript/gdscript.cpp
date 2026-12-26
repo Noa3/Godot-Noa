@@ -59,6 +59,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/os/os.h" // GODOT_GDSCRIPT_ROUNDTRIP needs OS also in builds without tests.
 #include "core/core_constants.h"
 #include "core/io/file_access.h"
 #include "scene/resources/packed_scene.h"

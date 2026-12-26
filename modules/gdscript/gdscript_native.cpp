@@ -207,6 +207,7 @@ static const char *const OPCODE_NAMES[] = {
 	"ASSERT",
 	"BREAKPOINT",
 	"LINE",
+	"NATIVE",
 	"END"
 };
 static_assert(sizeof(OPCODE_NAMES) / sizeof(OPCODE_NAMES[0]) == GDScriptFunction::OPCODE_END + 1, "Update the opcode names for the native translation.");
@@ -273,6 +274,7 @@ const char *PRELUDE =
 		"typedef struct { float x, y; } V2;\ntypedef struct { float x, y, z; } V3;\n"
 		"typedef struct { void *p; int64_t n; } Arr;\n"
 		"typedef union { int64_t i; double f; V2 v2; V3 v3; Arr a; } Val;\n"
+		"typedef struct { int code; int line; int64_t a; int64_t b; } Err;\n"
 		"#define U(x) ((uint64_t)(x))\n"
 		"static inline V2 mk2(float x, float y) { V2 r = { x, y }; return r; }\n"
 		"static inline V3 mk3(float x, float y, float z) { V3 r = { x, y, z }; return r; }\n"
@@ -297,8 +299,8 @@ const char *PRELUDE =
 		"static inline double v3_len2(V3 a) { return (double)(a.x * a.x + a.y * a.y + a.z * a.z); }\n"
 		"static inline double v3_len(V3 a) { return (double)sqrtf(a.x * a.x + a.y * a.y + a.z * a.z); }\n"
 		"static inline double v3_dot(V3 a, V3 b) { return (double)(a.x * b.x + a.y * b.y + a.z * b.z); }\n"
-		"static inline int64_t idiv(int64_t a, int64_t b, int *err) { if (b == 0) { *err = 1; return 0; } if (b == -1) return (int64_t)(0 - U(a)); return a / b; }\n"
-		"static inline int64_t imod(int64_t a, int64_t b, int *err) { if (b == 0) { *err = 1; return 0; } if (b == -1) return 0; return a % b; }\n";
+		"static inline int64_t idiv(int64_t a, int64_t b, Err *e) { if (b == 0) { e->code = 1; return 0; } if (b == -1) return (int64_t)(0 - U(a)); return a / b; }\n"
+		"static inline int64_t imod(int64_t a, int64_t b, Err *e) { if (b == 0) { e->code = 2; return 0; } if (b == -1) return 0; return a % b; }\n";
 
 struct Insn {
 	int ip = 0;
@@ -533,7 +535,7 @@ struct GDScriptNativeTranslator {
 				case Variant::OP_DIVIDE:
 					if (ints) {
 						r_type = Variant::INT;
-						r_expr = "idiv(" + a + "," + b + ",&err)";
+						r_expr = "idiv(" + a + "," + b + ",e)";
 					} else {
 						r_type = Variant::FLOAT;
 						r_expr = "((double)" + a + " / (double)" + b + ")";
@@ -544,7 +546,7 @@ struct GDScriptNativeTranslator {
 						return false;
 					}
 					r_type = Variant::INT;
-					r_expr = "imod(" + a + "," + b + ",&err)";
+					r_expr = "imod(" + a + "," + b + ",e)";
 					return true;
 				case Variant::OP_LESS:
 					return cmp("<");
@@ -709,7 +711,7 @@ struct GDScriptNativeTranslator {
 		if (!dest(p_dst, tr, d)) {
 			return false;
 		}
-		body += "\t" + d + " = " + expr + ";\n\tif (err) return err;\n";
+		body += "\t" + d + " = " + expr + ";\n\tif (e->code) { e->line = " + itos(current_line) + "; return e->code; }\n";
 		return true;
 	}
 
@@ -801,6 +803,12 @@ struct GDScriptNativeTranslator {
 
 		// Arguments are the first slots after the fixed ones.
 		const int argc = f->get_argument_count();
+		if (f->is_vararg()) {
+			return fail("takes a variable number of arguments");
+		}
+		if (f->_default_arg_count > 0) {
+			return fail("has default argument values");
+		}
 		String prologue;
 		for (int i = 0; i < argc; i++) {
 			const GDScriptDataType &dt = f->argument_types[i];
@@ -974,10 +982,14 @@ struct GDScriptNativeTranslator {
 					const String prefix = bt == Variant::VECTOR2 ? "v2_" : (bt == Variant::VECTOR3 ? "v3_" : "");
 					String expr;
 					Variant::Type rt = Variant::FLOAT;
-					if (prefix.is_empty()) {
+					const bool is_size = _is_array_type(bt) && argn == 0 && m == "size";
+					if (prefix.is_empty() && !is_size) {
 						return fail("method " + m + " on " + Variant::get_type_name(bt));
 					}
-					if (argn == 0 && m == "length_squared") {
+					if (is_size) {
+						expr = "(int64_t)" + base + ".n";
+						rt = Variant::INT;
+					} else if (argn == 0 && m == "length_squared") {
 						expr = prefix + "len2(" + base + ")";
 					} else if (argn == 0 && m == "length") {
 						expr = prefix + "len(" + base + ")";
@@ -1057,7 +1069,7 @@ struct GDScriptNativeTranslator {
 						return fail("indexed access on " + Variant::get_type_name(bt));
 					}
 					const String i = "i" + itos(temp_counter++);
-					body += "\t{ int64_t " + i + " = " + idx + "; if (" + i + " < 0) " + i + " += " + base + ".n; if (" + i + " < 0 || " + i + " >= " + base + ".n) return 2;\n";
+					body += "\t{ int64_t " + i + " = " + idx + "; int64_t " + i + "o = " + i + "; if (" + i + " < 0) " + i + " += " + base + ".n; if (" + i + " < 0 || " + i + " >= " + base + ".n) { e->code = " + String(get ? "3" : "4") + "; e->line = " + itos(current_line) + "; e->a = " + i + "o; e->b = " + itos((int)bt) + "; return e->code; }\n";
 					if (get) {
 						String d;
 						if (!dest(code[ip + 3], et, d)) {
@@ -1201,7 +1213,7 @@ struct GDScriptNativeTranslator {
 				prologue += "\t" + ct + " *m" + itos(member_indices[k]) + " = (" + ct + " *)members[" + itos(k) + "];\n";
 			}
 		}
-		r_code = "int " + p_symbol + "(Val *args, Val *ret, void **members) {\n\tint err = 0; (void)err; (void)args; (void)ret; (void)members;\n" + prologue + decl + body + "}\n";
+		r_code = "int " + p_symbol + "(Val *args, Val *ret, void **members, Err *e) {\n\t(void)args; (void)ret; (void)members; (void)e;\n" + prologue + decl + body + "}\n";
 		return true;
 	}
 
@@ -1212,7 +1224,14 @@ struct GDScriptNativeTranslator {
 		t.code = p_function->code.ptr();
 		t.code_size = p_function->code.size();
 		t.script = p_script;
-		if (t.run(result.code, p_symbol)) {
+		bool translated = t.run(result.code, p_symbol);
+		if (translated && (p_function->get_argument_count() > 8 || t.member_indices.size() > 32)) {
+			// The engine side keeps arguments and members in fixed size tables.
+			t.reason = p_function->get_argument_count() > 8 ? "takes more than 8 arguments" : "uses more than 32 members of the object";
+			t.fail_line = 0;
+			translated = false;
+		}
+		if (translated) {
 			result.ok = true;
 			for (int i = 0; i < p_function->get_argument_count(); i++) {
 				result.info.arg_types.push_back(p_function->argument_types[i].builtin_type);
@@ -1250,7 +1269,7 @@ struct GDScriptNativeTranslator {
 		}
 	}
 
-	static void check_script(const GDScriptParser *p_parser, const String &p_path, Vector<GDScriptNative::Issue> &r_issues) {
+	static void check_script(const GDScriptParser *p_parser, const String &p_path, Vector<GDScriptNative::Issue> &r_issues, Vector<GDScriptNative::LibraryFunction> *r_functions = nullptr, uint32_t p_hash = 0, int p_symbol_start = 0) {
 		Vector<NativeFunctionRef> marked;
 		Vector<StringName> class_path;
 		collect_native(p_parser->get_tree(), class_path, marked);
@@ -1284,7 +1303,23 @@ struct GDScriptNativeTranslator {
 			if (!fn) {
 				continue;
 			}
-			const GDScriptNative::Result result = GDScriptNative::translate(owner, fn->value, "check");
+			String class_path_text;
+			for (const StringName &inner : ref.class_path) {
+				class_path_text += (class_path_text.is_empty() ? "" : "/") + String(inner);
+			}
+			const String symbol = "gdn_" + itos(p_symbol_start + (r_functions ? r_functions->size() : 0));
+			const GDScriptNative::Result result = GDScriptNative::translate(owner, fn->value, symbol);
+			if (result.ok && r_functions) {
+				GDScriptNative::LibraryFunction lf;
+				lf.script = p_path;
+				lf.class_path = class_path_text;
+				lf.name = String(ref.name);
+				lf.hash = p_hash;
+				lf.symbol = symbol;
+				lf.code = result.code;
+				lf.info = result.info;
+				r_functions->push_back(lf);
+			}
 			if (!result.ok) {
 				GDScriptNative::Issue issue;
 				issue.line = result.line > 0 ? result.line : ref.line;
@@ -1362,6 +1397,70 @@ struct GDScriptNativeTranslator {
 
 void GDScriptNative::check(const GDScriptParser *p_parser, const String &p_path, Vector<Issue> &r_issues) {
 	GDScriptNativeTranslator::check_script(p_parser, p_path, r_issues);
+}
+
+void GDScriptNative::translate_script(const GDScriptParser *p_parser, const String &p_path, uint32_t p_hash, int p_symbol_start, Vector<LibraryFunction> &r_functions, Vector<Issue> &r_issues) {
+	GDScriptNativeTranslator::check_script(p_parser, p_path, r_issues, &r_functions, p_hash, p_symbol_start);
+}
+
+static String _int_array(const String &p_name, const Vector<int> &p_values) {
+	String out = "static const int " + p_name + "[] = {";
+	for (int i = 0; i < p_values.size(); i++) {
+		out += itos(p_values[i]) + ",";
+	}
+	if (p_values.is_empty()) {
+		out += "0";
+	}
+	return out + "};\n";
+}
+
+static String _c_string(const String &p_text) {
+	String out = "\"";
+	const CharString utf8 = p_text.utf8();
+	for (int i = 0; i < utf8.length(); i++) {
+		const unsigned char c = utf8[i];
+		if (c == '\\' || c == '"') {
+			out += String::chr('\\');
+			out += String::chr(c);
+		} else if (c < 32 || c > 126) {
+			out += vformat("\\%03o", (int)c);
+		} else {
+			out += String::chr(c);
+		}
+	}
+	return out + "\"";
+}
+
+String GDScriptNative::make_library_source(const Vector<LibraryFunction> &p_functions) {
+	String out = get_prelude();
+	out += "typedef struct { const char *script; const char *class_path; const char *name; uint32_t hash; int (*fn)(Val *, Val *, void **, Err *); int argc; const int *arg_types; int ret_type; int member_count; const int *member_indices; const int *member_types; } Entry;\n";
+	out += "typedef struct { int abi; int count; const Entry *entries; } Table;\n";
+	for (const LibraryFunction &f : p_functions) {
+		out += f.code + "\n";
+	}
+	for (int i = 0; i < p_functions.size(); i++) {
+		const LibraryFunction &f = p_functions[i];
+		Vector<int> arg_types;
+		for (Variant::Type t : f.info.arg_types) {
+			arg_types.push_back(t);
+		}
+		Vector<int> member_types;
+		for (Variant::Type t : f.info.member_types) {
+			member_types.push_back(t);
+		}
+		out += _int_array("at" + itos(i), arg_types);
+		out += _int_array("mi" + itos(i), f.info.member_indices);
+		out += _int_array("mt" + itos(i), member_types);
+	}
+	out += "static const Entry entries[] = {\n";
+	for (int i = 0; i < p_functions.size(); i++) {
+		const LibraryFunction &f = p_functions[i];
+		out += vformat("\t{%s, %s, %s, %su, %s, %d, at%d, %d, %d, mi%d, mt%d},\n", _c_string(f.script), _c_string(f.class_path), _c_string(f.name), String::num_int64(f.hash), f.symbol, f.info.arg_types.size(), i, (int)f.info.ret_type, f.info.member_indices.size(), i, i);
+	}
+	out += "\t{0}\n};\n";
+	out += vformat("static const Table table = {%d, %d, entries};\n", 1, p_functions.size());
+	out += "#if defined(_WIN32)\n__declspec(dllexport)\n#else\n__attribute__((visibility(\"default\")))\n#endif\nconst Table *gdscript_native_get(void) { return &table; }\n";
+	return out;
 }
 
 String GDScriptNative::get_prelude() {

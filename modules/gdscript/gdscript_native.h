@@ -66,9 +66,27 @@ public:
 		String message;
 	};
 
+	// A translated function together with what the game needs to find it again.
+	struct LibraryFunction {
+		String script; // Path of the script as the game loads it, like "res://enemy.gd".
+		String class_path; // Inner classes from the outside in, joined by "/".
+		String name;
+		uint32_t hash = 0; // See GDScriptPrecompiled::hash_source().
+		String symbol; // Name of the C function.
+		String code;
+		FunctionInfo info;
+	};
+
 	// For the editor: looks at the functions marked `@native` of an analyzed script and reports those that cannot be
 	// translated, with the line of the first problem and the reason. Does nothing for a script without `@native`.
 	static void check(const GDScriptParser *p_parser, const String &p_path, Vector<Issue> &r_issues);
+
+	// Translates all functions marked `@native` of a script that was parsed and analyzed. Functions that cannot be translated
+	// are reported in `r_issues` (and left out). `p_symbol_start` numbers the C functions; `p_hash` goes into each entry.
+	static void translate_script(const GDScriptParser *p_parser, const String &p_path, uint32_t p_hash, int p_symbol_start, Vector<LibraryFunction> &r_functions, Vector<Issue> &r_issues);
+
+	// The whole C file for a game: prelude, all functions and the table the engine reads (see GDScriptNativeRuntime).
+	static String make_library_source(const Vector<LibraryFunction> &p_functions);
 
 	// The C code every translated file starts with (types and helper functions).
 	static String get_prelude();

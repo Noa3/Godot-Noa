@@ -51,7 +51,7 @@ static String _hex(const unsigned char *p_hash, int p_length) {
 	return result;
 }
 
-static void _collect_scripts(const String &p_dir, Vector<String> &r_paths) {
+void GDScriptPrecompiledExport::collect_scripts(const String &p_dir, Vector<String> &r_paths) {
 	Ref<DirAccess> da = DirAccess::open(p_dir);
 	if (da.is_null()) {
 		return;
@@ -65,7 +65,7 @@ static void _collect_scripts(const String &p_dir, Vector<String> &r_paths) {
 		if (!name.begins_with(".")) {
 			const String path = p_dir.path_join(name);
 			if (da->current_is_dir()) {
-				_collect_scripts(path, r_paths);
+				collect_scripts(path, r_paths);
 			} else if (name.get_extension() == "gd") {
 				r_paths.push_back(path);
 			}
@@ -77,7 +77,7 @@ static void _collect_scripts(const String &p_dir, Vector<String> &r_paths) {
 
 String GDScriptPrecompiledExport::project_digest() {
 	Vector<String> paths;
-	_collect_scripts("res://", paths);
+	collect_scripts("res://", paths);
 	paths.sort();
 	CryptoCore::SHA256Context context;
 	context.start();

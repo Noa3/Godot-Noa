@@ -4784,6 +4784,9 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 		if (config->specular_occlusion_relative) {
 			global_defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
 		}
+		if (config->specular_dfg_height_correlated) {
+			global_defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
+		}
 		if (config->multiscatter_specular) {
 			global_defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
 		}

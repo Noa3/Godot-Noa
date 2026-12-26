@@ -203,6 +203,7 @@ Config::Config() {
 	specular_occlusion = GLOBAL_GET("rendering/reflections/specular_occlusion/enabled");
 	multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
 	specular_occlusion_relative = GLOBAL_GET("rendering/reflections/specular_occlusion/relative_to_environment");
+	specular_dfg_height_correlated = GLOBAL_GET("rendering/reflections/specular_dfg/height_correlated");
 	use_nearest_mip_filter = GLOBAL_GET("rendering/textures/default_filters/use_nearest_mipmap_filter");
 
 	use_depth_prepass = bool(GLOBAL_GET("rendering/driver/depth_prepass/enable"));

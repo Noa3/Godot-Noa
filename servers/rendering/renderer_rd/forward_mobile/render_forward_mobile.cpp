@@ -3614,6 +3614,10 @@ RenderForwardMobile::RenderForwardMobile() {
 		defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
 	}
 
+	if (GLOBAL_GET("rendering/reflections/specular_dfg/height_correlated")) {
+		defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
+	}
+
 	bool multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
 	if (multiscatter_specular) {
 		defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";

@@ -3393,6 +3393,11 @@
 		<member name="rendering/reflections/sky_reflections/texture_array_reflections.mobile" type="bool" setter="" getter="" default="false">
 			Lower-end override for [member rendering/reflections/sky_reflections/texture_array_reflections] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/reflections/specular_dfg/height_correlated" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the lookup table for the energy of specular reflections (Forward+) uses the height-correlated Smith masking-shadowing function, the same family the direct light already uses, instead of the uncorrelated Schlick-GGX one. The uncorrelated table loses up to 30 % of the energy at grazing angles on rough surfaces, which makes the multiple-scattering compensation and the indirect reflections too strong there. The Mobile and Compatibility renderers use it for the energy compensation of [member rendering/lights_and_shadows/multiscatter_specular/enabled].
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/reflections/specular_occlusion/enabled" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], reduces reflections based on ambient light.
 		</member>

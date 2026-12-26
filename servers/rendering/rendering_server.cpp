@@ -3941,6 +3941,7 @@ void RenderingServer::init() {
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/denoiser_quality", PROPERTY_HINT_ENUM, "Low (fast),Medium,High"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_max_ticks", PROPERTY_HINT_RANGE, "1,10000000,1,or_greater"), 100000.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.35);
 	// Transparency budgets are live UBO parameters.

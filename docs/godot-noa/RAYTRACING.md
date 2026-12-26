@@ -104,6 +104,11 @@ Ray Tracing und Path Tracing zeigen ohne Entrauschen Körnung. Es gibt zwei Deno
   aussetzt, verwirft die Historie. Nur eine Ansicht (kein Multiview).
 - `None` schaltet beides ab und lässt das Rauschen stehen.
 
+Qualität: `rendering/pathtracing/denoiser_quality` (Niedrig, Mittel = Standard, Hoch). Niedrig macht 2 À-trous-Durchläufe
+mit 3x3 (16 Abtastungen je Pixel), Mittel 3 mit 3x3 (24), Hoch 4 mit 5x5 (96). Auf einer RTX 3080 kostete der
+Denoiser bei 1152x648 vor dieser Einstellung etwa 2,2 ms. Gemessen auf Lavapipe: Bodenrauschen 0,0037 (Niedrig),
+0,0031 (Mittel), 0,0030 (Hoch), also kaum Unterschied in einfachen Szenen; Hoch hilft bei feinen Details.
+
 Mit `raytracing=no` ist der Denoiser nicht im Binary. Kosten: sechs Compute-Durchläufe in Render-Auflösung und etwa
 60 Bytes je Pixel an Texturen (bei 1080p rund 125 MB).
 

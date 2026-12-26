@@ -147,6 +147,77 @@ func _ready() -> void:
 		check(rgba_g != null and absf(rgba_g.get_pixel(5, 5).a - 0.5) < 0.02, "GPU RGBA keeps alpha")
 		check(TextureUpscaler.upscale_image_gpu(grey) == null, "GPU leaves greyscale to the CPU")
 
+		# 1c. The last step on the card: mipmaps and block compression.
+		if RenderingServer.has_os_feature("s3tc"):
+			var plain := TextureUpscaler.upscale_image_gpu(src, 2, TextureUpscaler.METHOD_FILTER_SHARPEN, TextureUpscaler.KIND_COLOR, 0.6, 0.0, true)
+			var gc := TextureUpscaler.upscale_image_gpu(src, 2, TextureUpscaler.METHOD_FILTER_SHARPEN, TextureUpscaler.KIND_COLOR, 0.6, 0.0, true, true)
+			check(gc != null and gc.get_format() == Image.FORMAT_DXT1 and gc.has_mipmaps(), "GPU compress: BC1 with mipmaps")
+			if gc != null:
+				check(gc.get_mipmap_count() == 8, "GPU compress: 9 levels for 256 pixels (%d extra)" % gc.get_mipmap_count())
+				var expected := 0
+				var lv := 256
+				while true:
+					var blocks := maxi(1, (lv + 3) / 4)
+					expected += blocks * blocks * 8
+					if lv == 1:
+						break
+					lv = maxi(1, lv / 2)
+				check(gc.get_data().size() == expected, "GPU compress: data size %d (expected %d)" % [gc.get_data().size(), expected])
+				var back: Image = gc.duplicate()
+				back.decompress()
+				var cpu_c: Image = plain.duplicate()
+				cpu_c.generate_mipmaps()
+				cpu_c.compress(Image.COMPRESS_S3TC, Image.COMPRESS_SOURCE_GENERIC)
+				cpu_c.decompress()
+				var err_gpu := 0.0
+				var err_cpu := 0.0
+				for y in 256:
+					for x in 256:
+						var o := plain.get_pixel(x, y)
+						var qa := back.get_pixel(x, y)
+						var qb := cpu_c.get_pixel(x, y)
+						err_gpu += (o.r - qa.r) * (o.r - qa.r) + (o.g - qa.g) * (o.g - qa.g) + (o.b - qa.b) * (o.b - qa.b)
+						err_cpu += (o.r - qb.r) * (o.r - qb.r) + (o.g - qb.g) * (o.g - qb.g) + (o.b - qb.b) * (o.b - qb.b)
+				var psnr_gpu := 10.0 * log(1.0 / (err_gpu / (256.0 * 256.0 * 3.0))) / log(10.0)
+				var psnr_cpu := 10.0 * log(1.0 / (err_cpu / (256.0 * 256.0 * 3.0))) / log(10.0)
+				print("  BC1 PSNR: card encoder %.2f dB, engine's CPU encoder %.2f dB" % [psnr_gpu, psnr_cpu])
+				check(psnr_gpu > psnr_cpu - 3.0 and psnr_gpu > 25.0, "GPU compress: BC1 quality close to the CPU encoder")
+				# The 1x1 level must hold the average colour, and a middle level the shrunken picture.
+				var avg := Color(0, 0, 0)
+				for y in 256:
+					for x in 256:
+						avg += plain.get_pixel(x, y)
+				avg = avg / (256.0 * 256.0)
+				var bpp := 4 if back.get_format() == Image.FORMAT_RGBA8 else 3
+				var bytes := back.get_data()
+				var o8 := back.get_mipmap_offset(8)
+				var top := Color8(bytes[o8], bytes[o8 + 1], bytes[o8 + 2])
+				check(absf(top.r - avg.r) < 0.04 and absf(top.g - avg.g) < 0.04 and absf(top.b - avg.b) < 0.04, "GPU compress: smallest mip is the average colour (%s vs %s)" % [top, avg])
+				var small: Image = plain.duplicate()
+				small.resize(32, 32, Image.INTERPOLATE_TRILINEAR)
+				var o3 := back.get_mipmap_offset(3)
+				var mid_err := 0.0
+				for y in 32:
+					for x in 32:
+						mid_err += absf(bytes[o3 + (y * 32 + x) * bpp + 1] / 255.0 - small.get_pixel(x, y).g)
+				check(mid_err / 1024.0 < 0.04, "GPU compress: 32x32 mip matches the shrunken picture (%.4f)" % (mid_err / 1024.0))
+			var gc3 := TextureUpscaler.upscale_image_gpu(rgba, 2, TextureUpscaler.METHOD_FILTER, TextureUpscaler.KIND_COLOR, 0.6, 0.0, true, true)
+			check(gc3 != null and gc3.get_format() == Image.FORMAT_DXT5, "GPU compress: transparency gives BC3")
+			if gc3 != null:
+				var b3: Image = gc3.duplicate()
+				b3.decompress()
+				check(absf(b3.get_pixel(5, 5).a - 0.5) < 0.03, "GPU compress: BC3 keeps alpha (%.3f)" % b3.get_pixel(5, 5).a)
+			var gc5 := TextureUpscaler.upscale_image_gpu(nrm, 2, TextureUpscaler.METHOD_FILTER, TextureUpscaler.KIND_NORMAL, 0.6, 0.0, true, true)
+			check(gc5 != null and gc5.get_format() == Image.FORMAT_RGTC_RG and gc5.has_mipmaps(), "GPU compress: normal maps give BC5")
+			if gc5 != null:
+				var b5: Image = gc5.duplicate()
+				b5.decompress()
+				var worst5 := 0.0
+				for y in range(0, 64, 5):
+					for x in range(0, 64, 5):
+						worst5 = maxf(worst5, absf(b5.get_pixel(x, y).r - cn.get_pixel(x, y).r) * 255.0)
+				check(worst5 <= 6.0, "GPU compress: BC5 close to the plain normal map (%.1f levels)" % worst5)
+
 	# 2. The node: a run with an awaitable finish and a cache.
 	TextureUpscaler.clear_cache()
 	check(TextureUpscaler.get_cache_size_bytes() == 0, "cache empty after clear")

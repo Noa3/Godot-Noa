@@ -192,3 +192,15 @@ des Gamepads. `InputAction.get_display_string(group, style)` gibt die Taste, die
 einem Composite). `InputGlyphs.get_glyph_id(path, style)` liefert Ids wie `playstation/button_south`; ein `InputGlyphSet`
 ordnet ihnen Texturen zu. Bilder von Knöpfen liefert die Engine nicht mit, ein freies Symbolpaket lässt sich als
 Erweiterung anbieten.
+
+## Editor für `.inputactions`
+
+Ein Doppelklick auf eine `.inputactions`-Datei im Dateisystem öffnet unten das Dock „Input Actions“. Es ist wie der Editor des Unity Input Systems aufgebaut:
+
+- **Action Maps** links: hinzufügen, entfernen, per Doppelklick umbenennen.
+- **Actions** in der Mitte, darunter ihre Bindings. Composites (1D Axis, 2D Vector, Button With One/Two Modifiers) haben ihre Teile als Unterpunkte. Über die Auswahl oben rechts in dieser Spalte zeigt man nur die Bindings eines Control Schemes; dort lassen sich Schemes auch hinzufügen, bearbeiten und entfernen.
+- **Properties** rechts: der normale Inspektor für die Auswahl (Typ, Control Type, Interaktionen, Prozessoren, Pfad, Gruppen).
+- **Listen** setzt den Pfad des gewählten Bindings auf die nächste gedrückte Taste, Maustaste oder Gamepad-Taste (Esc bricht ab).
+- **Save Asset** oder **Auto-Save** schreibt die Datei; Änderungen an der Struktur lassen sich mit Strg+Z zurücknehmen.
+
+Grenzen: Die Pfade der Teile eines Composites und die Gruppen (Schemes) trägt man als Text ein oder setzt sie mit Listen. Der Editor erscheint nur im Editor, nicht im exportierten Spiel.

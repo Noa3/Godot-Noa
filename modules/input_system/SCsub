@@ -10,5 +10,7 @@ env_input_system = env_modules.Clone()
 module_obj = []
 
 env_input_system.add_source_files(module_obj, "*.cpp")
+if env.editor_build:
+    env_input_system.add_source_files(module_obj, "editor/*.cpp")
 
 env.modules_sources += module_obj

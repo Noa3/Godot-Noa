@@ -92,6 +92,7 @@ class InputBinding : public Resource {
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	void set_id(const String &p_id) { id = p_id; }
@@ -189,11 +190,13 @@ private:
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	void set_id(const String &p_id) { id = p_id; }
 	String get_id() const { return id; }
-	void set_action_name(const String &p_name) { name = p_name; }
+	// Renaming also points the bindings of the same action map at the new name.
+	void set_action_name(const String &p_name);
 	String get_action_name() const { return name; }
 	void set_type(ActionType p_type) { type = p_type; }
 	ActionType get_type() const { return type; }
@@ -238,6 +241,7 @@ class InputActionMap : public Resource {
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	TypedArray<InputAction> _get_actions() const;
@@ -301,6 +305,7 @@ class InputActionSet : public Resource {
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	TypedArray<InputActionMap> _get_maps() const;
@@ -318,6 +323,7 @@ public:
 	Ref<InputActionMap> add_action_map(const String &p_name);
 	Ref<InputControlScheme> add_control_scheme(const String &p_name, const String &p_binding_group = String());
 	const Vector<Ref<InputActionMap>> &get_map_list() const { return maps; }
+	const Vector<Ref<InputControlScheme>> &get_scheme_list() const { return schemes; }
 
 	void enable();
 	void disable();

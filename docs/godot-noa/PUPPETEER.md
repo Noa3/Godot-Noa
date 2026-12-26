@@ -173,6 +173,24 @@ timeline moves the playhead and the sliders, Play/Stop with the player in the vi
 `tests/shot_panels.gd`. Not checked: real mouse use of the tabs (dragging the playhead, file dialog), how a spring looks on real art,
 playing a saved `Animation` in a running game's `AnimationPlayer` on a scene other than the test's, the pinned notes (next PR).
 
+## Pinned notes (stage 2f)
+
+`editor/notes.gd` (`PuppeteerNotes`) and the Studio's **Notes** tab (`editor/notes_panel.gd`; pins drawn by the view): press "Pin a note",
+click the figure, type what should change. A note keeps the place (figure units), the layer under the pin, the pose (every slider that is
+not at its default) and, when the Motions tab is open on a motion that is not playing, that motion and its playhead time. Selecting a note
+(in the list or by clicking its pin) puts the sliders back to its pose. Notes can be marked done; they are one undo step each, typing merges.
+They are stored in the figure document under `notes` and saved with the `.puppet` file. **They are left out when the figure is imported for
+a game** (`PuppeteerFigureData.from_file(path, errors, false)`), and not saved to `.iki`.
+
+**Write brief...** writes the open notes as a Markdown text (`PuppeteerNotes.brief()`, English; the person's note texts are copied
+unchanged): number, text, place, layer, pose, motion and time. It is the text the planned AI helper hands to its agent as the revision
+request ("revision-N.md" in the design), and it works as well for a human artist. Not done: a picture of the frame in the brief
+(the pose in numbers has to do for now), moving a pin by dragging.
+
+`tests/run_notes.gd` (40 checks): the data functions (only moved sliders kept, refused points, numbering, done notes out of the brief),
+undo and merging, saving and loading keep the notes, the game's figure data has none, and the Studio tab with a mouse click on the view
+(pin, text, pose comes back, click on a pin makes no new note, done, brief file, remove and undo). Picture: `tests/shot_panels.gd -- x.png notes`.
+
 ## Live2D Cubism backend (stage 3)
 
 Live2D models are **played, not converted**: the binary `.moc3` is not publicly specified and Live2D's licence forbids reverse
@@ -223,4 +241,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, pinned notes, `.inp` import.
+Inverted masks, `.inp` import, the AI helper (design approved, not started), a picture of the frame in the notes brief.

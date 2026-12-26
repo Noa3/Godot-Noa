@@ -397,6 +397,30 @@ func motion_animation(id: String, figure_path := NodePath(".")) -> Animation:
 	return null
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Pinned notes (see PuppeteerNotes)
+
+## Returns the id of the new note, "" if it was refused.
+func add_note(text: String, point: Vector2, node_id: String, pose: Dictionary, motion := {}) -> String:
+	return _make("Pin note", func(doc: Dictionary) -> String: return PuppeteerNotes.add_note(doc, text, point, node_id, pose, motion))
+
+
+func set_note_text(id: String, text: String, merge_key := "") -> bool:
+	return _edit("Change note", merge_key, func(doc: Dictionary) -> bool: return PuppeteerNotes.set_text(doc, id, text))
+
+
+func set_note_done(id: String, done: bool) -> bool:
+	return _edit("Mark note done" if done else "Reopen note", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.set_done(doc, id, done))
+
+
+func move_note(id: String, point: Vector2, node_id: String) -> bool:
+	return _edit("Move note", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.move_note(doc, id, point, node_id))
+
+
+func remove_note(id: String) -> bool:
+	return _edit("Remove note", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.remove_note(doc, id))
+
+
 func _make(action: String, make: Callable) -> String:
 	var made := [""]
 	var ok := _edit(action, "", func(doc: Dictionary) -> bool:

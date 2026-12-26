@@ -82,6 +82,11 @@ A motion drives sliders with curves and fades in and out over the sliders' own v
 slider ids so blinking, breathing, looking at the mouse and lip sync work without setup: `eye_open_left`, `eye_open_right`,
 `look_x`, `look_y`, `mouth_open`, `mouth_smile`, `breath`, `angle_x`, `angle_y`, `angle_z`.
 
+## notes
+
+`{"id", "text", "point": [x, y], "node", "pose": {slider id: value}, "done", "motion": {"id", "time"}?}`: remarks pinned in the Studio
+(see `editor/notes.gd`). Not part of the figure: the import for games leaves them out, nothing reads them at run time.
+
 ## Saving as `.iki`
 
 The Studio can save a copy as an `.iki` model (see `editor/iki_export.gd`). Iki cannot carry `hit_areas`, `draw_order` key shapes, blend

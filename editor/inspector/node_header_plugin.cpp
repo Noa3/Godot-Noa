@@ -42,6 +42,7 @@
 #include "scene/gui/menu_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/main/node.h"
+#include "scene/main/timer.h"
 
 class NodeHeader : public HBoxContainer {
 	GDCLASS(NodeHeader, HBoxContainer);
@@ -62,6 +63,10 @@ class NodeHeader : public HBoxContainer {
 		ur->add_do_property(node, "name", new_name);
 		ur->add_undo_property(node, "name", node->get_name());
 		ur->commit_action();
+	}
+
+	void _refresh_deferred() {
+		callable_mp(this, &NodeHeader::_refresh).call_deferred();
 	}
 
 	void _refresh() {
@@ -172,7 +177,16 @@ public:
 
 		// Follow renames and group changes that happen elsewhere (Hierarchy, Groups dock, undo and redo).
 		node->connect("renamed", callable_mp(this, &NodeHeader::_refresh));
-		EditorUndoRedoManager::get_singleton()->connect("version_changed", callable_mp(this, &NodeHeader::_refresh));
+		// Groups have no change signal and not every change goes through the undo manager (scripts, the Groups
+		// dock, plugins), so also look again from time to time while the header is shown.
+		Timer *poll = memnew(Timer);
+		poll->set_wait_time(0.3);
+		poll->set_autostart(true);
+		poll->connect("timeout", callable_mp(this, &NodeHeader::_refresh));
+		add_child(poll);
+		// version_changed arrives before the methods of the action have run, so look again afterwards.
+		EditorUndoRedoManager::get_singleton()->connect("version_changed", callable_mp(this, &NodeHeader::_refresh_deferred));
+		EditorUndoRedoManager::get_singleton()->connect("history_changed", callable_mp(this, &NodeHeader::_refresh_deferred));
 	}
 };
 
@@ -182,7 +196,7 @@ void NodeHeaderInspectorPlugin::register_classes() {
 
 bool NodeHeaderInspectorPlugin::can_handle(Object *p_object) {
 	Node *node = Object::cast_to<Node>(p_object);
-	return node && node->get_owner() != nullptr;
+	return node && (node->get_owner() != nullptr || node == EditorNode::get_singleton()->get_edited_scene());
 }
 
 void NodeHeaderInspectorPlugin::parse_begin(Object *p_object) {

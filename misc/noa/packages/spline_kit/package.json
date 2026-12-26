@@ -1,7 +1,7 @@
 {
 	"id": "spline_kit",
 	"name": "Spline Kit",
-	"version": "1.4.1",
+	"version": "1.4.2",
 	"description": "Curve tools on top of Godot's Path3D and Curve3D: line and trail ribbons like Unity's Line Renderer and Trail Renderer, meshes along a curve (roads, fences, pipes, walls) with collision and automatic detail levels, objects along a curve (posts, lamps, trees), fitting to the ground, junctions, per-point tangent modes and widths with editor tools, a follower for moving along a curve in the game, the same tools for Path2D (line, follower, objects along a curve), and a river water shader. GDScript and shaders only, runs in every build of Godot-Noa.",
 	"install_to": "res://addons/spline_kit",
 	"addon_dir": "addons/spline_kit",

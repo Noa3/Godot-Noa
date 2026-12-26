@@ -1806,6 +1806,7 @@ void EditorFileSystem::_notification(int p_what) {
 			if (background_import_job) {
 				_abort_background_import();
 			}
+			ResourceImporterScene::discard_pending_scene_previews();
 
 			memdelete(filesystem);
 			memdelete(new_filesystem);
@@ -1849,6 +1850,8 @@ void EditorFileSystem::_notification(int p_what) {
 							done_importing = true;
 						}
 					}
+				} else if (!scanning && !thread.is_started()) {
+					_make_idle_scene_preview();
 				} else if (!scanning && thread.is_started()) {
 					set_process(false);
 					ResourceUID::get_singleton()->clear_copy();
@@ -1926,6 +1929,9 @@ void EditorFileSystem::_complete_scan_changes(bool p_changed) {
 		emit_signal(SNAME("filesystem_changed"));
 	}
 	emit_signal(SNAME("sources_changed"), sources_changed.size() > 0);
+	if (ResourceImporterScene::has_pending_scene_previews()) {
+		set_process(true); // The thumbnails of the imported scenes are made one by one from here on.
+	}
 	if (!scan_changes_pending) {
 		// A play or export that waited for the scan and the import starts now. With another scan queued it keeps waiting.
 		emit_signal(SNAME("background_import_finished"));
@@ -1944,6 +1950,29 @@ bool EditorFileSystem::_can_import_in_background(const Vector<String> &p_files) 
 	return !EditorNode::get_singleton()->is_any_path_used_in_edited_scenes(p_files);
 }
 
+static constexpr int MAX_WAITING_SCENE_PREVIEWS = 16;
+
+void EditorFileSystem::_make_idle_scene_preview() {
+	if (!ResourceImporterScene::has_pending_scene_previews()) {
+		set_process(false);
+		return;
+	}
+	// Later, when a scan or an import runs or a progress dialog is up. One thumbnail renders two frames,
+	// so they are spaced out a little to leave the editor usable between them.
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	if (scanning || scanning_changes || importing || background_import_job || now - last_scene_preview_usec < 150000 || (ProgressDialog::get_singleton() && ProgressDialog::get_singleton()->has_tasks())) {
+		return;
+	}
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::scene preview (idle)");
+		ResourceImporterScene::make_pending_scene_previews(1);
+	}
+	last_scene_preview_usec = OS::get_singleton()->get_ticks_usec();
+	if (!ResourceImporterScene::has_pending_scene_previews()) {
+		set_process(false);
+	}
+}
+
 bool EditorFileSystem::_step_background_import(bool p_modal_wait) {
 	ImportJob *job = background_import_job;
 	ERR_FAIL_NULL_V(job, true);
@@ -1958,25 +1987,25 @@ bool EditorFileSystem::_step_background_import(bool p_modal_wait) {
 			job->steps_finished = _reimport_step(job);
 		}
 
-		// The previews run the main loop, which can call back into the file system (for example a plugin
-		// opening a scene, which finishes this import). So the job is only used again when it still is the same one.
-		// One preview per call: each one renders two frames, and workers hand over many of them at the same time.
+		// The thumbnails wait for the end of the import: they need the renderer, and the first one compiles
+		// shaders (more than a second with an empty shader cache), which would stall the import steps.
+		// Only when many scenes are waiting, they are made in between, because each one holds its nodes and meshes.
+		// They run the main loop, which can call back into the file system (for example a plugin opening
+		// a scene, which finishes this import). So the job is only used again when it still is the same one.
 		// Not while another progress dialog is up (for example the one of a save): the previews run the main loop
-		// again inside that dialog's own main loop, which is too deep. They wait until the dialog is gone.
-		const bool previews_allowed = p_modal_wait || !ProgressDialog::get_singleton() || !ProgressDialog::get_singleton()->has_tasks();
-		const bool made_preview = previews_allowed && ResourceImporterScene::has_pending_scene_previews();
-		if (previews_allowed) {
+		// again inside that dialog's own main loop, which is too deep.
+		const bool dialog_up = !p_modal_wait && ProgressDialog::get_singleton() && ProgressDialog::get_singleton()->has_tasks();
+		bool made_preview = false;
+		if (!dialog_up && ResourceImporterScene::get_pending_scene_preview_count() > MAX_WAITING_SCENE_PREVIEWS) {
 			EDITOR_STALL_SCOPE("EditorFileSystem::scene preview (import)");
 			ResourceImporterScene::make_pending_scene_previews(1);
+			made_preview = true;
 		}
 		if (background_import_job != job) {
 			return true;
 		}
 
 		if (job->steps_finished) {
-			if (ResourceImporterScene::has_pending_scene_previews()) {
-				return false;
-			}
 			break;
 		}
 		if (made_preview || job->waiting_for_workers || OS::get_singleton()->get_ticks_usec() - start_usec > 6000) {

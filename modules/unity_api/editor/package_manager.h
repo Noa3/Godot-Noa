@@ -46,6 +46,7 @@ class PackageManager : public Object {
 	friend class ExtensionCatalog;
 	friend class PackageLock;
 	friend class PackageRestorer;
+	friend class ProjectShare;
 
 	static String _manifest_path();
 	static Dictionary _read_manifest();

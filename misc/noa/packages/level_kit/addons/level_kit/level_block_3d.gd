@@ -85,3 +85,13 @@ func _update_collision() -> void:
 	_body.add_child(holder)
 	# internal children are neither shown in the scene tree nor saved with the scene
 	add_child(_body, false, Node.INTERNAL_MODE_BACK)
+
+
+## Puts a baked node in this block's place in the scene (used by Bake, so undo and redo go through this node).
+func replace_with_baked(baked: Node3D) -> void:
+	LevelBake.swap_in_tree(self, baked)
+
+
+## The reverse of replace_with_baked.
+func restore_from_baked(baked: Node3D) -> void:
+	LevelBake.swap_in_tree(baked, self)

@@ -79,9 +79,9 @@ func _bake(blocks: Array[LevelBlock3D]) -> void:
 	undo.create_action("Bake Level Blocks")
 	for block in blocks:
 		var baked := LevelBake.bake(block)
-		undo.add_do_method(LevelBake, "swap_in_tree", block, baked)
+		undo.add_do_method(block, "replace_with_baked", baked)
 		undo.add_do_reference(baked)
-		undo.add_undo_method(LevelBake, "swap_in_tree", baked, block)
+		undo.add_undo_method(block, "restore_from_baked", baked)
 		undo.add_undo_reference(block)
 	undo.commit_action()
 	print("Level Kit: baked %d block(s)." % blocks.size())

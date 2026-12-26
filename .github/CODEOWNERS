@@ -589,3 +589,4 @@
 /tests/server_runtime/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /tests/server_export/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /tests/large_world/                           @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/packages/nvidia-dlss/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor

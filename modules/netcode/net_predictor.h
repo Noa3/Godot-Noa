@@ -71,6 +71,15 @@ private:
 	double snap_distance = 4.0;
 	double tolerance = 0.005;
 	String position_property = "global_position";
+	bool use_world_position = true;
+	bool simulate_in_cell_frame = true;
+	// Large worlds: the exact position of the character (a WorldPosition), kept next to the node, whose Vector3 is only
+	// a view of it from this computer's origin.
+	int world_index = -1;
+	Variant exact_wp;
+	ObjectID origin_id;
+	bool wp_unplaced = false; // set_world_position() was called before the node could be put there.
+	bool in_simulation = false; // Inside _net_simulate() the node is in the frame of its cell, not at its place.
 
 	// Common.
 	int64_t last_tick = -1;
@@ -108,9 +117,16 @@ private:
 	int _get_owner() const;
 	bool _ensure_schemas(const Dictionary &p_sample_input);
 	void _build_state_schema(Node *p_target);
-	Array _capture_state(Node *p_target) const;
+	Array _capture_state(Node *p_target);
 	static bool _values_close(const Variant &p_a, const Variant &p_b, double p_tolerance);
-	void _apply_state(Node *p_target, const Array &p_state) const;
+	void _apply_state(Node *p_target, const Array &p_state);
+	Node *_get_origin();
+	String _position_name() const;
+	bool _read_position(Node *p_target, Vector3 &r_local) const;
+	void _write_position(Node *p_target, const Vector3 &p_local) const;
+	void _world_sync(Node *p_target);
+	void _world_place(Node *p_target);
+	void _call_simulate(Node *p_target, const Array &p_input, double p_delta);
 	Array _gather_input(Node *p_target);
 	void _simulate(Node *p_target, const Array &p_input, double p_delta);
 	void _client_tick(int64_t p_tick, double p_delta);
@@ -155,6 +171,16 @@ public:
 	void set_tolerance(double p_tolerance) { tolerance = MAX(0.0, p_tolerance); }
 	double get_tolerance() const { return tolerance; }
 	void set_position_property(const String &p_property) { position_property = p_property; }
+	void set_use_world_position(bool p_enabled) { use_world_position = p_enabled; }
+	bool is_using_world_position() const { return use_world_position; }
+	void set_simulate_in_cell_frame(bool p_enabled) { simulate_in_cell_frame = p_enabled; }
+	bool is_simulating_in_cell_frame() const { return simulate_in_cell_frame; }
+	Node *get_target() const { return _get_target(); }
+	// The exact position of the character in a large world (a WorldPosition), or null.
+	Variant get_world_position();
+	// Puts the character at an exact position (for example when it appears). Use this instead of setting the node's position
+	// when the position is far from the zero point.
+	void set_world_position(const Variant &p_position);
 	String get_position_property() const { return position_property; }
 
 	Dictionary get_statistics() const;

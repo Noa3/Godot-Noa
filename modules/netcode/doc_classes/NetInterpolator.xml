@@ -9,6 +9,7 @@
 		Add a [NetClock] to the scene as well: the time stamps come from its estimate of the server time. Without a [NetClock] the local clock is used, which still works but is less exact.
 		On the peer that owns the object (the multiplayer authority) nothing is done while [member skip_authority] is on, so the owner sees its own object directly.
 		For rotations use [code]quaternion[/code] (or [code]basis[/code]) of a [Node3D], not [code]rotation[/code], which jumps when an angle wraps around. Angle values in 2D belong in [member angle_properties].
+		[b]Very large worlds.[/b] If a received value is an exact [code]WorldPosition[/code] (for example from a [NetReplicator] with a world position field) and the property of the target is a [Vector3], the state is kept as the exact position and shown, every frame, where the zero point of this computer ([code]FloatingOrigin[/code]) sees it. It stays right when the zero point moves, and two computers with different zero points show the object at the same place in the world.
 	</description>
 	<tutorials>
 	</tutorials>

@@ -57,7 +57,8 @@ Daraus ergeben sich die Lücken, die BBLight schließen soll:
 | 1 | **Sondensichtbarkeit**: weniger Lecks | klein | **dieser PR** |
 | 2 | **Zeitbudget**: eine Leiter mit 5 GI-Stufen und ein Regler, der anhand der gemessenen GPU-Zeit eine Stufe wählt; eingebunden in die Qualitätsstufen Low bis Ultra (`RenderQuality`) | klein bis mittel | **eigener PR, auf PR 151 gestapelt** |
 | 3a | **Bewegte Objekte, Verdeckung**: die Formen aus `SDFShadowProxy3D` (PR 270) werden jeden Frame ins Distanzfeld geschrieben | klein | **eigener PR, auf PR 154 gestapelt, enthält PR 270** |
-| 3b | **Bewegte Objekte, Mesh-Distanzfelder** (Rang 8 in BILDQUALITAET.md) für kleine und bewegliche Objekte mit eigener Form | groß | nach 3a, Noa hat zugestimmt |
+| 3b-1 | **Automatische Proxies**: jedes bewegte Mesh (GI-Modus Dynamisch) bekommt selbst einen Kasten, nichts von Hand | klein | **eigener PR, auf PR 319 gestapelt** |
+| 3b-2 | **Bewegte Objekte, Mesh-Distanzfelder** (Rang 8 in BILDQUALITAET.md) für kleine und bewegliche Objekte mit eigener Form | groß | nach 3a, Noa hat zugestimmt |
 | 4 | **Detail-Pass**: kurze Strahlen im Distanzfeld je Pixel bei halber oder Viertel-Auflösung, zeitlich gemittelt, über die vorhandene SSIL-Entrauschung | mittel bis groß | später |
 | 5 | **RT-Backend**: Sondenstrahlen per Ray Query auf RT-Karten, SDF auf allen anderen | mittel | nach der Pfadverfolgung |
 
@@ -213,6 +214,22 @@ Der Bau mit `bblight=no` übersetzt und liefert das alte Bild.
 
 **Nicht getestet:** echte GPU und Bildzeit, `y_scale` 50 % und 100 % (getestet nur mit dem Standard 75 %), gedrehte Kästen und
 Kapseln, mehr als eine Kamera, VR, Zusammenspiel mit Gelände, Atmosphäre und Wetter (die liefern keine Proxies).
+
+## Stufe 3b-1: Proxies automatisch
+
+Entwickler müssen keine Proxies von Hand setzen. Jedes sichtbare `MeshInstance3D` mit GI-Modus **Dynamisch** (das ist die
+Einstellung, die Godot schon für bewegte Objekte vorsieht) bekommt einen Kasten, der den Mesh-Grenzen folgt (gedreht und
+skaliert mitgeführt, jeden Frame). Code: `modules/sdf_proxies/sdf_auto_proxies.cpp`, hängt am Leerlauf-Rückruf des SceneTree.
+
+- Einstellung `rendering/global_illumination/bblight/auto_proxies` (Standard an, wirkt nur mit `bblight/dynamic_objects`).
+  Ist `dynamic_objects` aus, wird nichts verfolgt und kein Proxy angelegt.
+- **Abschalten je Objekt:** anderer GI-Modus, Meta `bblight_no_proxy = true`, oder ein eigener `SDFShadowProxy3D` als Kind
+  (der gilt dann statt des automatischen).
+- Test: `--dyn=1 --auto=1` (Kasten ohne Proxy-Knoten, GI-Modus Dynamisch): Innenhelligkeit 0,0227, Bild für Bild gleich
+  wie mit Hand-Proxy. `--auto=2` (Meta gesetzt): 0,0494 wie ohne Objekt.
+- Grenzen: nur Kästen (ein Mesh in L-Form verdeckt zu viel); Gewicht bei vielen dynamischen Meshes: eine Prüfung je Mesh und Frame;
+  in Slim-Builds fällt das Modul weg, wenn das Projekt `SDFShadowProxy3D` nicht benutzt (offen: Erkennung über die Einstellung).
+  Der Weg zu echten Mesh-Distanzfeldern (3b-2) bleibt: Feld je Mesh beim Import (32³), Atlas, Stempeln per Texturzugriff statt Formel.
 
 ## Test (Stand 2026-12-26)
 

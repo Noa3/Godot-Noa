@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "sdf_auto_proxies.h"
 #include "sdf_shadow_proxy_3d.h"
 
 #include "core/object/class_db.h"
@@ -39,7 +40,12 @@ void initialize_sdf_proxies_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(SDFShadowProxy3D);
+	GDREGISTER_INTERNAL_CLASS(SDFAutoProxies);
+	SDFAutoProxies::create();
 }
 
 void uninitialize_sdf_proxies_module(ModuleInitializationLevel p_level) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		SDFAutoProxies::destroy();
+	}
 }

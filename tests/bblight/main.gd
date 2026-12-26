@@ -20,6 +20,7 @@ extends Node3D
 #   --dyn=<0|1|2>     0 no object, 1 moving box with an SDFShadowProxy3D and BBLight dynamic objects on (stage 3), 2 same box, dynamic objects off
 #   --objpos=<x,y,z>  where the box stands (default: in the door, 0,1.1,3.15)
 #   --objsize=<x,y,z> size of the box (default 1.6,2.2,0.5)
+#   --auto=<0|1|2>   1: no hand-placed proxy, the box is a MeshInstance3D with GI mode Dynamic (automatic proxy); 2: same, with meta bblight_no_proxy
 #   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
 
 var thick := 0.3
@@ -52,6 +53,7 @@ func _ready() -> void:
 	var seconds := 20.0
 	var dyn := 0
 	var sweep := 0.0
+	var auto := 0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
@@ -83,6 +85,8 @@ func _ready() -> void:
 		elif a.begins_with("--objsize="):
 			var v := a.substr(10).split(",")
 			obj_size = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--auto="):
+			auto = int(a.substr(7))
 		elif a.begins_with("--sweep="):
 			sweep = float(a.substr(8))
 
@@ -142,12 +146,15 @@ func _ready() -> void:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.2, 0.35, 0.8)
 		dyn_obj.material_override = mat
-		dyn_obj.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		dyn_obj.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC if auto > 0 else GeometryInstance3D.GI_MODE_DISABLED
 		dyn_obj.position = obj_pos
-		var proxy := SDFShadowProxy3D.new()
-		proxy.shape = SDFShadowProxy3D.SHAPE_BOX
-		proxy.box_size = obj_size
-		dyn_obj.add_child(proxy)
+		if auto == 2:
+			dyn_obj.set_meta("bblight_no_proxy", true)
+		if auto == 0:
+			var proxy := SDFShadowProxy3D.new()
+			proxy.shape = SDFShadowProxy3D.SHAPE_BOX
+			proxy.box_size = obj_size
+			dyn_obj.add_child(proxy)
 		add_child(dyn_obj)
 
 	var c := Camera3D.new()

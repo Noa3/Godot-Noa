@@ -3104,6 +3104,9 @@
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.
 		</member>
+		<member name="rendering/global_illumination/bblight/auto_proxies" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/dynamic_objects] is on), every visible [MeshInstance3D] whose [member GeometryInstance3D.gi_mode] is [constant GeometryInstance3D.GI_MODE_DYNAMIC] gets a box proxy that follows its mesh bounds, so moving objects need no hand-placed [code]SDFShadowProxy3D[/code]. To exclude one object, use another GI mode, set the meta [code]bblight_no_proxy[/code] to [code]true[/code], or give it an [code]SDFShadowProxy3D[/code] child, which is used instead.
+		</member>
 		<member name="rendering/global_illumination/bblight/dynamic_objects" type="bool" setter="" getter="" default="false">
 			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/enabled] is [code]true[/code]), moving objects block indirect light. The shapes of all [code]SDFShadowProxy3D[/code] nodes are written into the SDFGI distance field every frame, so the probe rays and the BBLight visibility test see them. The objects do not reflect light back. The number of shapes and cascades that are used follows [member rendering/global_illumination/bblight/quality]: 4 shapes and 2 cascades on [code]Low[/code], up to 32 shapes and all cascades on [code]Ultra[/code]. Costs nothing when no [code]SDFShadowProxy3D[/code] is in the scene.
 		</member>

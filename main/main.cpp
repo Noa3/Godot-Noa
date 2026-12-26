@@ -2322,6 +2322,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	Engine::get_singleton()->set_max_physics_steps_per_frame(GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "physics/common/max_physics_steps_per_frame", PROPERTY_HINT_RANGE, "1,100,1"), 8));
 	Engine::get_singleton()->set_physics_jitter_fix(GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "physics/common/physics_jitter_fix", PROPERTY_HINT_RANGE, "0,2,0.001,or_greater"), 0.5));
 	Engine::get_singleton()->set_max_fps(GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/max_fps", PROPERTY_HINT_RANGE, "0,1000,1"), 0));
+	Engine::get_singleton()->set_max_fps_unfocused(GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/max_fps_unfocused", PROPERTY_HINT_RANGE, "0,1000,1"), 0));
 	if (max_fps >= 0) {
 		Engine::get_singleton()->set_max_fps(max_fps);
 	}
@@ -5415,6 +5416,21 @@ bool Main::iteration() {
 	bool wake_for_events = scene_tree && scene_tree->is_accessibility_enabled();
 
 	GodotProfileZoneGrouped(_profile_zone, "OS::add_frame_delay");
+	{
+		// Only matters when `max_fps_unfocused` is set: no window of the game has the focus.
+		bool any_window_focused = false;
+		if (Engine::get_singleton()->get_max_fps_unfocused() > 0) {
+			for (const DisplayServerEnums::WindowID id : DisplayServer::get_singleton()->get_window_list()) {
+				if (DisplayServer::get_singleton()->window_is_focused(id)) {
+					any_window_focused = true;
+					break;
+				}
+			}
+		} else {
+			any_window_focused = true;
+		}
+		OS::get_singleton()->set_application_unfocused(!any_window_focused);
+	}
 	OS::get_singleton()->add_frame_delay(DisplayServer::get_singleton()->window_can_draw(), wake_for_events);
 
 #ifdef TOOLS_ENABLED

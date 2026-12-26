@@ -690,17 +690,25 @@ uint64_t OS::get_frame_delay(bool p_can_draw) const {
 
 	// Add a dynamic frame delay to decrease CPU/GPU usage. This takes the
 	// previous frame time into account for a smoother result.
-	uint64_t dynamic_delay = 0;
-	if (is_in_low_processor_usage_mode() || !p_can_draw) {
-		dynamic_delay = get_low_processor_usage_mode_sleep_usec();
-	}
-	const int max_fps = Engine::get_singleton()->get_max_fps();
-	if (max_fps > 0 && !Engine::get_singleton()->is_editor_hint()) {
-		// Override the low processor usage mode sleep delay if the target FPS is lower.
-		dynamic_delay = MAX(dynamic_delay, (uint64_t)(1000000 / max_fps));
-	}
+	const uint64_t dynamic_delay = get_min_frame_time_usec(is_in_low_processor_usage_mode() || !p_can_draw, get_low_processor_usage_mode_sleep_usec(), Engine::get_singleton()->get_max_fps(), Engine::get_singleton()->get_max_fps_unfocused(), is_application_unfocused(), Engine::get_singleton()->is_editor_hint());
 
 	return frame_delay + dynamic_delay;
+}
+
+uint64_t OS::get_min_frame_time_usec(bool p_low_processor_or_cannot_draw, uint64_t p_low_processor_sleep_usec, int p_max_fps, int p_max_fps_unfocused, bool p_unfocused, bool p_editor_hint) {
+	uint64_t delay = 0;
+	if (p_low_processor_or_cannot_draw) {
+		delay = p_low_processor_sleep_usec;
+	}
+	if (p_max_fps > 0 && !p_editor_hint) {
+		// Override the low processor usage mode sleep delay if the target FPS is lower.
+		delay = MAX(delay, (uint64_t)(1000000 / p_max_fps));
+	}
+	if (p_unfocused && p_max_fps_unfocused > 0 && !p_editor_hint) {
+		// A second, usually lower, limit while the game is in the background.
+		delay = MAX(delay, (uint64_t)(1000000 / p_max_fps_unfocused));
+	}
+	return delay;
 }
 
 void OS::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {

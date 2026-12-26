@@ -37,6 +37,8 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "servers/rendering/renderer_rd/effects/copy_effects.h"
+#include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_data_rd.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
@@ -171,11 +173,14 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 	Ref<RenderSceneBuffersRD> rb = render_data->render_buffers;
 	ERR_FAIL_COND(rb.is_null());
 
-	if (!rb->get_can_be_storage()) {
-		// The compute pass needs storage images, which some mobile GPUs lack.
+	// The Mobile renderer makes its colour buffer without storage support, so compute shaders cannot write into it.
+	// There the passes work on two images of their own, and the result is drawn back into the colour buffer.
+	const bool write_back = !rb->get_can_be_storage();
+	RendererRD::CopyEffects *copy_effects = RendererRD::CopyEffects::get_singleton();
+	if (write_back && copy_effects == nullptr) {
 		if (!warned_unsupported) {
 			warned_unsupported = true;
-			WARN_PRINT("Post-processing needs storage image support, which this GPU does not offer. The effects are skipped.");
+			WARN_PRINT("Post-processing cannot write into the colour buffer of this renderer. The effects are skipped.");
 		}
 		return;
 	}
@@ -192,12 +197,20 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 
 	const Size2i size = rb->get_internal_size();
 	const uint32_t view_count = rb->get_view_count();
+	// The Mobile renderer stores the colour buffer scaled down (it has no room for values above 1). The shaders work
+	// on the real colour: they scale what they read up and what they write down. Forward+ has a multiplier of 1.
+	const float luminance_multiplier = MAX(rb->get_luminance_multiplier(), 0.001f);
+	p.scale[0] = luminance_multiplier;
+	p.scale[1] = 1.0f / luminance_multiplier;
 	p.size[0] = size.x;
 	p.size[1] = size.y;
 	p.frame = uint32_t(Engine::get_singleton()->get_frames_drawn());
 
 	// The effects read neighboring pixels, so the result always goes into a second texture; the two take turns.
-	rb->create_texture(SNAME("PostProcess"), SNAME("scratch"), rb->get_base_data_format(), RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, Size2i(), 0, 1, true, true);
+	rb->create_texture(SNAME("PostProcess"), SNAME("scratch"), RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, Size2i(), 0, 1, true, true);
+	if (write_back) {
+		rb->create_texture(SNAME("PostProcess"), SNAME("scratch2"), RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, Size2i(), 0, 1, true, true);
+	}
 
 	if (exposure.enabled) {
 		// A map of the luminance with one texel for 8x8 pixels (two of them, for the blur), and one texel for the average.
@@ -262,7 +275,8 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 			d.pixel_size[1] = 1.0f / size.y;
 			d.time = time;
 			d.intensity = valid_passes[i].intensity;
-			d.pad[0] = d.pad[1] = 0.0f;
+			d.source_scale = luminance_multiplier;
+			d.dest_scale = 1.0f / luminance_multiplier;
 			rd->buffer_update(pass_buffers[view * valid_passes.size() + i], 0, sizeof(PassData), &d);
 		}
 	}
@@ -270,6 +284,7 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 	for (uint32_t view = 0; view < view_count; view++) {
 		RID color = rb->get_internal_texture(view);
 		RID scratch = rb->get_texture_slice(SNAME("PostProcess"), SNAME("scratch"), view, 0);
+		RID scratch2 = write_back ? rb->get_texture_slice(SNAME("PostProcess"), SNAME("scratch2"), view, 0) : RID();
 		RID depth = rb->get_depth_texture(view);
 		RID current = color; // Where the image is right now.
 
@@ -299,7 +314,12 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 
 		for (uint32_t i = 0; i < valid_passes.size(); i++) {
 			PostProcessCustomRD::MaterialData *data = valid_passes[i].data;
-			RID dest = (current == color) ? scratch : color;
+			RID dest;
+			if (write_back) {
+				dest = (current == scratch) ? scratch2 : scratch;
+			} else {
+				dest = (current == color) ? scratch : color;
+			}
 			RID shader_rid = custom_rd->get_shader_rid(data->shader_data);
 
 			LocalVector<RD::Uniform> base_uniforms;
@@ -322,7 +342,9 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 			current = dest;
 		}
 
-		if (current != color) {
+		if (current != color && write_back) {
+			copy_effects->copy_raster(current, FramebufferCacheRD::get_singleton()->get_cache(color));
+		} else if (current != color) {
 			RD::Uniform u_current_sampled(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, current }));
 			RD::Uniform u_color_image(RD::UNIFORM_TYPE_IMAGE, 0, color);
 

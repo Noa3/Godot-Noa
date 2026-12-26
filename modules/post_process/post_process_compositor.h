@@ -59,6 +59,7 @@ class PostProcessCompositorEffect : public CompositorEffect {
 		float vignette_color[4] = { 0, 0, 0, 0 };
 		float chromatic_aberration[4] = { 0, 0, 0, 0 };
 		float film_grain[4] = { 0, 0, 0, 0 };
+		float scale[4] = { 1, 1, 0, 0 }; // Colour buffer to real colour, and back. See the luminance multiplier.
 	};
 
 	// Matches the push constant of post_process_exposure.glsl.
@@ -94,7 +95,8 @@ private:
 		float pixel_size[2];
 		float time;
 		float intensity;
-		float pad[2];
+		float source_scale; // Colour buffer to real colour.
+		float dest_scale; // Real colour to colour buffer.
 	};
 
 	Mutex mutex; // The profile is set on the main thread and read on the render thread.

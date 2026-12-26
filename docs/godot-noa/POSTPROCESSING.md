@@ -122,7 +122,12 @@ Spieler-Option: `PostProcess.enabled = false`. Für das ganze Projekt: Projektei
 - Die Effekte laufen vor dem Tonemapping (linear, HDR). Das passt für diese drei Effekte; Filmkorn nach dem
   Tonemapping ist für Stufe 2 vorgemerkt.
 - Zusätzlich zu `Environment`-Effekten (Glow, DoF, Farbkorrektur) gibt es hier bewusst keine Dopplungen.
-- Der Compute-Durchlauf braucht Storage-Bilder; auf GPUs ohne diese Funktion wird er übersprungen.
+- Der Mobile-Renderer legt seinen Farbpuffer absichtlich ohne Storage-Unterstützung an (das liegt nicht an der
+  Grafikkarte). Dort rechnen die Durchläufe deshalb in zwei eigenen Zwischenbildern und zeichnen das Ergebnis am Ende
+  per Raster-Kopie in den Farbpuffer zurück. Der Mobile-Renderer speichert die Farbe außerdem durch einen Faktor
+  geteilt (`luminance_multiplier`, meist 2, weil das Format keine Werte über 1 hält); die Shader rechnen beim Lesen
+  hoch und beim Schreiben herunter, `COLOR` ist also in beiden Renderern die echte Farbe. Geprüft auf Software-Vulkan:
+  gleiche Werte wie Forward+ (Unterschied höchstens 1/255).
 - XR/Multiview ist über Schleife je Ansicht vorgesehen, aber ungetestet.
 
 ## Abstimmung mit anderen Arbeiten

@@ -79,6 +79,9 @@ public:
 	// Checks the hash of the zip file and unpacks it. p_consent must be true if the entry asks for consent.
 	static Dictionary install_archive(const Dictionary &p_entry, const String &p_zip_path, bool p_consent);
 	static Dictionary remove_extension(const String &p_id);
+	// Builds a catalog entry from the record in packages.json (so a project can be restored without the
+	// catalog). Checks everything again; returns an empty Dictionary if the record is not valid.
+	static Dictionary entry_from_record(const String &p_id, const Dictionary &p_record);
 	// Entries: id, name, version, install_to.
 	static Array list_extensions();
 

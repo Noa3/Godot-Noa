@@ -266,6 +266,9 @@ Dictionary ExtensionCatalog::parse_entry(const String &p_json) {
 		return result;
 	}
 	entry["sha256"] = sha;
+	entry["license"] = String(src.get("license", String()));
+	const Variant size = src.get("size_bytes", Variant());
+	entry["size_bytes"] = (size.get_type() == Variant::INT || size.get_type() == Variant::FLOAT) && double(size) >= 0 ? int64_t(size) : int64_t(-1);
 	const Variant consent = src.get("requires_user_consent", Variant());
 	if (consent.get_type() == Variant::DICTIONARY) {
 		Dictionary c;
@@ -460,6 +463,10 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 	rec["install_to"] = install_to;
 	rec["sha256"] = sha;
 	rec["consent_given"] = p_entry.has("requires_user_consent");
+	// Enough to install it again on another computer without the catalog.
+	rec["download_url"] = p_entry.get("download_url", String());
+	rec["size_bytes"] = p_entry.get("size_bytes", int64_t(-1));
+	rec["license"] = p_entry.get("license", String());
 	exts[id] = rec;
 	manifest["extensions"] = exts;
 	PackageManager::_write_manifest(manifest);
@@ -489,6 +496,33 @@ Dictionary ExtensionCatalog::remove_extension(const String &p_id) {
 	manifest["extensions"] = exts;
 	PackageManager::_write_manifest(manifest);
 	return _result(OK, "Removed " + p_id + ".", p_id);
+}
+
+Dictionary ExtensionCatalog::entry_from_record(const String &p_id, const Dictionary &p_record) {
+	const String install_to = String(p_record.get("install_to", String())).trim_suffix("/");
+	const String url = p_record.get("download_url", String());
+	const String sha = String(p_record.get("sha256", String())).to_lower();
+	if (!PackageManager::is_valid_name(p_id) || !is_valid_install_dir(install_to) || !is_allowed_download_url(url) || !is_valid_sha256(sha)) {
+		return Dictionary();
+	}
+	Dictionary e;
+	e["id"] = p_id;
+	e["name"] = String(p_record.get("name", p_id));
+	e["version"] = String(p_record.get("version", String()));
+	e["install_to"] = install_to;
+	e["download_url"] = url;
+	e["sha256"] = sha;
+	e["license"] = String(p_record.get("license", String()));
+	const Variant size = p_record.get("size_bytes", Variant());
+	e["size_bytes"] = (size.get_type() == Variant::INT || size.get_type() == Variant::FLOAT) && double(size) >= 0 ? int64_t(size) : int64_t(-1);
+	if (bool(p_record.get("consent_given", false))) {
+		// The one question of the restore replaces the single consent dialogs.
+		Dictionary c;
+		c["title"] = e["name"];
+		c["text"] = String();
+		e["requires_user_consent"] = c;
+	}
+	return e;
 }
 
 Array ExtensionCatalog::list_extensions() {
@@ -761,6 +795,7 @@ void ExtensionCatalog::_bind_methods() {
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("install_archive", "entry", "zip_path", "consent"), &ExtensionCatalog::install_archive);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("remove_extension", "id"), &ExtensionCatalog::remove_extension);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("list_extensions"), &ExtensionCatalog::list_extensions);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("entry_from_record", "id", "record"), &ExtensionCatalog::entry_from_record);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("get_host_key"), &ExtensionCatalog::get_host_key);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("get_tools_dir"), &ExtensionCatalog::get_tools_dir);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("install_tool_archive", "entry", "zip_path", "consent", "host_key", "tools_dir"), &ExtensionCatalog::install_tool_archive);

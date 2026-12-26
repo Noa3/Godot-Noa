@@ -44,6 +44,8 @@
 class PackageManager : public Object {
 	GDCLASS(PackageManager, Object);
 	friend class ExtensionCatalog;
+	friend class PackageLock;
+	friend class PackageRestorer;
 
 	static String _manifest_path();
 	static Dictionary _read_manifest();

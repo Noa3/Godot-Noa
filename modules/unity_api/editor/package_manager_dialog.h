@@ -39,6 +39,7 @@ class ConfirmationDialog;
 class EditorFileDialog;
 class ExtensionCatalogDialog;
 class Label;
+class PackageRestorer;
 class LineEdit;
 class Tree;
 
@@ -57,6 +58,14 @@ class PackageManagerPlugin : public EditorPlugin {
 	ConfirmationDialog *remove_dialog = nullptr;
 	String remove_name;
 	ExtensionCatalogDialog *extensions_dialog = nullptr;
+	ConfirmationDialog *restore_dialog = nullptr;
+	PackageRestorer *restorer = nullptr;
+
+	void _startup_check();
+	void _ask_restore();
+	void _restore_confirmed();
+	void _restore_finished(const Dictionary &p_result);
+	void _headless_finished(const Dictionary &p_result);
 
 	void _open();
 	void _refresh();

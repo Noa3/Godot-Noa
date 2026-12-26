@@ -1,0 +1,36 @@
+{
+	"dependencies": {
+		"folderpkg": {
+			"path": "/root/.cache/godot_noa_lock_test/src",
+			"source": "folder",
+			"version": "3.0"
+		}
+	},
+	"extensions": {
+		"bad_dir": {
+			"download_url": "https://example.com/a.zip",
+			"install_to": "res://addons/../x",
+			"sha256": "d75623dc879fa67f57557c819470544a2713bc0fc84e1bfa5863b963fa21c7e5"
+		},
+		"bad_http": {
+			"download_url": "http://example.com/a.zip",
+			"install_to": "res://addons/bad_http",
+			"sha256": "d75623dc879fa67f57557c819470544a2713bc0fc84e1bfa5863b963fa21c7e5"
+		},
+		"bad_sha": {
+			"download_url": "https://example.com/a.zip",
+			"install_to": "res://addons/bad_sha",
+			"sha256": "xyz"
+		},
+		"ext_a": {
+			"consent_given": true,
+			"download_url": "https://example.com/a.zip",
+			"install_to": "res://addons/ext_a",
+			"license": "MIT",
+			"name": "Ext A",
+			"sha256": "d75623dc879fa67f57557c819470544a2713bc0fc84e1bfa5863b963fa21c7e5",
+			"size_bytes": 2048.0,
+			"version": "1.2"
+		}
+	}
+}

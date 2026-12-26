@@ -657,13 +657,15 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("editor_ui_screenshot", "Captures an editor window as a PNG (not the game); the main window by default, or a popup menu or dialog via 'window' (id from editor_ui_windows). Needs --enable-mcp-game-control and a window.",
 			Vector<String>{ "window", "string", "crop_x", "number", "crop_y", "number", "crop_w", "number", "crop_h", "number", "scale", "number", "as_file", "boolean" }, Vector<String>{});
 	add_schema("editor_ui_click", "Clicks at a position of the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
-			Vector<String>{ "x", "number", "y", "number", "button", "number", "window", "string" }, Vector<String>{ "x", "y" });
+			Vector<String>{ "x", "number", "y", "number", "button", "number", "window", "string", "close_popups", "boolean" }, Vector<String>{ "x", "y" });
 	add_schema("editor_ui_text", "Types a whole text into the focused control of an editor window (not the game). Needs --enable-mcp-game-control and a window.",
 			Vector<String>{ "text", "string", "window", "string" }, Vector<String>{ "text" });
 	add_schema("editor_ui_windows", "Lists the editor's visible windows including popup menus (id, class, title, position, size). Use the id as 'window' in the other editor_ui_* tools.",
 			Vector<String>{ "visible_only", "boolean" }, Vector<String>{});
-	add_schema("editor_ui_menu_item", "Activates a menu entry by its text (open popup menus first, then any menu). Popup menus are separate windows, so this is more reliable than clicking coordinates.",
-			Vector<String>{ "text", "string", "window", "string" }, Vector<String>{ "text" });
+	add_schema("editor_ui_menu_item", "Activates a menu entry by its text (case-insensitive, trailing dots and spaces ignored, unique prefix or part of the text; English texts work in other languages) or by index in the open popup menu. Open popup menus are searched first, then every menu. On a miss the available entries are listed. Popup menus are separate windows, so this is more reliable than clicking coordinates.",
+			Vector<String>{ "text", "string", "index", "number", "open_only", "boolean", "window", "string" }, Vector<String>{});
+	add_schema("editor_ui_menu_open", "Opens a top level menu (Scene, Project, ...) by its name in the editor's language (English names work too). Returns the entries of the opened menu; on a miss, lists the menu names.",
+			Vector<String>{ "text", "string" }, Vector<String>{ "text" });
 	add_schema("simulate_text", "Types a whole string into the running game's focused control.",
 			Vector<String>{ "text", "string" }, Vector<String>{ "text" });
 	add_schema("editor_ui_key", "Presses a key in the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",

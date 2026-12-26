@@ -91,3 +91,9 @@ Ein gelistetes Werkzeug ist nicht automatisch ein funktionierendes. Geprüft mit
 | `runtime_monitor_properties` | Parameter ist `node` (nicht `nodes`) |
 
 Außerdem behoben: Antworten mit Steuerzeichen (zum Beispiel Farbcodes aus Prozessausgaben) waren ungültiges JSON und ließen Clients abstürzen; der Server maskiert sie jetzt.
+
+## Menüs bedienen (sprachunabhängig)
+
+- `editor_ui_menu_open {text}` öffnet ein Hauptmenü (Scene, Project ...) nach Namen. Ohne Treffer kommt die Liste der Menünamen. Die Antwort enthält die Einträge und die Fenster-ID des Menüs.
+- `editor_ui_menu_item {text}` löst einen Eintrag aus: Groß-/Kleinschreibung, Punkte am Ende, `…` und geschützte Leerzeichen zählen nicht; ein eindeutiger Anfang oder Teil des Textes reicht; der englische Text funktioniert auch im deutschen Editor (er wird mit den Editor-Übersetzungen übersetzt). `index` wählt den Eintrag im offenen Popup-Menü. Ohne Treffer oder bei Mehrdeutigkeit stehen die verfügbaren Einträge in der Fehlermeldung.
+- `editor_ui_click`: Ist ein Popup-Menü offen, schließt der erste Klick daneben nur das Menü. Die Antwort meldet das (`popup_open_before_click`); mit `close_popups: true` werden offene Popups vorher geschlossen.

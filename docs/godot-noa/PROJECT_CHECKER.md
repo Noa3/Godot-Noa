@@ -30,6 +30,7 @@ export template.
 | `missing_reference` | Error | `ext_resource` paths of scenes/resources, `preload("res://…")` / `load("res://…")` with a plain path, the main scene and autoloads that point to a file that does not exist (a moved file that still resolves by its uid is fine). | None. |
 | `no_main_scene` | Warning | The project has scenes but no main scene. | None. |
 | `renderer_2d_project` | Info | No 3D content found anywhere, but the Forward+ renderer. | None. |
+| `large_world_origin` | Info / Warning | A text scene places a 3D node more than 8 km (Warning: more than 20 km) from the origin (positions of all parents are added up), the scene has no `FloatingOrigin` node (nor does a scene that instances it), no script mentions `FloatingOrigin` or `WorldPosition`, and the editor is not a double precision build. Directional lights are ignored. Only when the module `large_world` is in the build. | None. See `LARGE_WORLDS.md`. |
 | `duplicate_file` | Info | Files with exactly the same content (≥ 4 KiB, not in `addons/`). | None, because references are by path. |
 | `unused_file` | Info | Files that nothing reaches. Uses the same analysis as the export option "Strip Unused Files" (`editor/export/godot_noa_strip_unused.*`), so both agree. | None. |
 

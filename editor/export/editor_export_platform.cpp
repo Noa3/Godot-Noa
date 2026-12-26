@@ -1662,10 +1662,19 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		save_info.source_path = path;
 		save_info.file_index++;
 
+		Ref<ConfigFile> config;
+		// Godot-Noa: export plugins may change the bytes of an imported file (never the project file itself).
+		auto get_imported_bytes = [&](const String &p_imported_path) {
+			Vector<uint8_t> data = FileAccess::get_file_as_bytes(p_imported_path);
+			for (int i = 0; i < export_plugins.size(); i++) {
+				data = export_plugins.write[i]->_convert_imported_file(path, p_imported_path, config, data, features);
+			}
+			return data;
+		};
+
 		String type = ResourceLoader::get_resource_type(path);
 
 		bool has_import_file = FileAccess::exists(path + ".import");
-		Ref<ConfigFile> config;
 		if (has_import_file) {
 			config.instantiate();
 			err = config->load(path + ".import");
@@ -1807,13 +1816,13 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 					String remap = F;
 					if (remap == "path") {
 						save_info.path = config->get_value("remap", remap);
-						err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(save_info.path));
+						err = save_proxy.save_file(p_preset, p_udata, save_info, get_imported_bytes(save_info.path));
 					} else if (remap.begins_with("path.")) {
 						String feature = remap.get_slicec('.', 1);
 
 						if (remap_features.has(feature)) {
 							save_info.path = config->get_value("remap", remap);
-							err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(save_info.path));
+							err = save_proxy.save_file(p_preset, p_udata, save_info, get_imported_bytes(save_info.path));
 						} else {
 							// Remove paths if feature not enabled.
 							config->erase_section_key("remap", remap);

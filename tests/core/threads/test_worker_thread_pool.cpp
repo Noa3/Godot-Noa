@@ -108,6 +108,143 @@ TEST_CASE("[WorkerThreadPool] Process elements using group tasks") {
 	}
 }
 
+static void static_count_group_test(void *p_arg, uint32_t p_index) {
+	counter[p_index].increment();
+}
+TEST_CASE("[WorkerThreadPool] Group tasks run every element exactly once, whatever the batch size") {
+	// Sizes around the batch limits, fewer elements than tasks, and many cheap elements.
+	const int sizes[] = { 1, 2, 3, 7, 16, 17, 255, 1023, 1024, 1025, 4097, 100000 };
+	const int task_counts[] = { 1, 2, 3, 8, 64 };
+	for (int count : sizes) {
+		for (int tasks : task_counts) {
+			counter.clear();
+			counter.resize(count);
+			WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(static_count_group_test, nullptr, count, tasks, true);
+			WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+
+			int runs_wrong = 0;
+			for (int i = 0; i < count; i++) {
+				if (counter[i].get() != 1) {
+					runs_wrong++;
+				}
+			}
+			CHECK_MESSAGE(runs_wrong == 0, vformat("%d elements, %d tasks: %d elements did not run exactly once.", count, tasks, runs_wrong));
+		}
+	}
+}
+
+TEST_CASE("[WorkerThreadPool] Group task with default task count and fewer elements than threads") {
+	const int count = 2;
+	counter.clear();
+	counter.resize(count);
+	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(static_count_group_test, nullptr, count, -1, true);
+	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+	CHECK(counter[0].get() == 1);
+	CHECK(counter[1].get() == 1);
+}
+
+TEST_CASE("[WorkerThreadPool] Synchronous group task runs every element exactly once") {
+	const int sizes[] = { 1, 2, 3, 5, 31, 64, 1000, 5000, 100000 };
+	const int task_counts[] = { -1, 1, 2, 3, 100 };
+	for (int count : sizes) {
+		for (int tasks : task_counts) {
+			counter.clear();
+			counter.resize(count);
+			WorkerThreadPool::get_singleton()->run_native_group_task(static_count_group_test, nullptr, count, tasks);
+
+			int runs_wrong = 0;
+			for (int i = 0; i < count; i++) {
+				if (counter[i].get() != 1) {
+					runs_wrong++;
+				}
+			}
+			CHECK_MESSAGE(runs_wrong == 0, vformat("%d elements, %d tasks: %d elements did not run exactly once.", count, tasks, runs_wrong));
+		}
+	}
+	// Nothing to do must not hang.
+	WorkerThreadPool::get_singleton()->run_native_group_task(static_count_group_test, nullptr, 0);
+}
+
+static void static_nested_group_test(void *p_arg, uint32_t p_index) {
+	// A synchronous group started from inside a pool task (and from inside a synchronous group).
+	WorkerThreadPool::get_singleton()->run_native_group_task(static_count_group_test, nullptr, 50);
+	counter[100].increment();
+}
+TEST_CASE("[WorkerThreadPool] Synchronous group task inside group tasks") {
+	for (int round = 0; round < 50; round++) {
+		counter.clear();
+		counter.resize(101);
+		WorkerThreadPool::get_singleton()->run_native_group_task(static_nested_group_test, nullptr, 20);
+		// 20 outer elements, each runs 50 inner elements counting into slots 0..49 and one into slot 100.
+		bool ok = counter[100].get() == 20;
+		for (int i = 0; i < 50; i++) {
+			ok &= counter[i].get() == 20;
+		}
+		CHECK(ok);
+	}
+}
+
+static void static_slot_test(void *p_arg) {
+	counter[(uint64_t)p_arg].increment();
+}
+TEST_CASE("[WorkerThreadPool] Synchronous group task next to other tasks") {
+	for (int round = 0; round < 200; round++) {
+		counter.clear();
+		counter.resize(400);
+		LocalVector<WorkerThreadPool::TaskID> ids;
+		for (int i = 0; i < 20; i++) {
+			ids.push_back(WorkerThreadPool::get_singleton()->add_native_task(static_slot_test, (void *)(uintptr_t)(300 + i), i % 2 == 0));
+		}
+		WorkerThreadPool::get_singleton()->run_native_group_task(static_count_group_test, nullptr, 200, round % 7 == 0 ? 2 : -1);
+		for (WorkerThreadPool::TaskID id : ids) {
+			WorkerThreadPool::get_singleton()->wait_for_task_completion(id);
+		}
+		bool ok = true;
+		for (int i = 0; i < 200; i++) {
+			ok &= counter[i].get() == 1;
+		}
+		for (int i = 300; i < 320; i++) {
+			ok &= counter[i].get() == 1;
+		}
+		CHECK(ok);
+	}
+}
+
+static LocalVector<uint32_t> bench_results;
+static void static_cheap_work(void *p_arg, uint32_t p_index) {
+	// Small element (a few dozen ns): arithmetic steps, written to its own slot so it can't be optimized away.
+	uint32_t v = p_index * 2654435761u;
+	for (int i = 0; i < 48; i++) {
+		v = v * 1664525u + 1013904223u;
+	}
+	bench_results[p_index] = v;
+}
+TEST_CASE("[WorkerThreadPool][.bench] Group task scaling with cheap elements") {
+	// Not run by default: `--test --test-case="*Group task scaling*" --no-skip`.
+	// Prints microseconds per group for different element counts and task counts (= threads used).
+	bench_results.resize(200000);
+	const int max_tasks = MAX(1, WorkerThreadPool::get_singleton()->get_thread_count());
+	const int counts[] = { 2, 8, 64, 1000, 200000 };
+	for (int count : counts) {
+		const int rounds = count >= 100000 ? 30 : 2000;
+		for (int tasks = 1; tasks <= max_tasks; tasks *= 2) {
+			uint64_t start = OS::get_singleton()->get_ticks_usec();
+			for (int r = 0; r < rounds; r++) {
+				WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(static_cheap_work, nullptr, count, tasks, true);
+				WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+			}
+			uint64_t elapsed = OS::get_singleton()->get_ticks_usec() - start;
+			start = OS::get_singleton()->get_ticks_usec();
+			for (int r = 0; r < rounds; r++) {
+				WorkerThreadPool::get_singleton()->run_native_group_task(static_cheap_work, nullptr, count, tasks);
+			}
+			uint64_t elapsed_sync = OS::get_singleton()->get_ticks_usec() - start;
+			print_line(vformat("BENCH elements=%d tasks=%d us_per_group=%.1f sync=%.1f", count, tasks, (double)elapsed / rounds, (double)elapsed_sync / rounds));
+		}
+	}
+	CHECK(bench_results[1] != 0);
+}
+
 static void static_test_daemon(void *p_arg) {
 	while (!exit.is_set()) {
 		counter[0].add(1);

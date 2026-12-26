@@ -11,6 +11,8 @@ def get_doc_classes():
         "Components",
         "Mathf",
         "NodeTags",
+        "PhysicsQueries",
+        "PhysicsQueries2D",
     ]
 
 

@@ -168,6 +168,7 @@
 #include "editor/translations/editor_translation_parser.h"
 #include "editor/translations/packed_scene_translation_parser_plugin.h"
 #include "editor/version_control/version_control_editor_plugin.h"
+#include "main/boot_splash.h"
 #include "main/main.h"
 #include "scene/2d/node_2d.h"
 #include "scene/3d/bone_attachment_3d.h"
@@ -8989,6 +8990,7 @@ EditorNode::EditorNode() {
 	domain->set_enabled(false);
 	domain->set_locale_override(TranslationServer::get_singleton()->get_fallback_locale());
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Load settings.
 	if (!EditorSettings::get_singleton()) {
 		EditorSettings::create();
@@ -9054,6 +9056,7 @@ EditorNode::EditorNode() {
 		}
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Define a minimum window size to prevent UI elements from overlapping or being cut off.
 	Window *w = Object::cast_to<Window>(SceneTree::get_singleton()->get_root());
 	if (w) {
@@ -9219,6 +9222,7 @@ EditorNode::EditorNode() {
 
 	EditorContextMenuPluginManager::create();
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Used for previews.
 	FileDialog::set_get_icon_callback(callable_mp_static(_file_dialog_get_icon));
 	FileDialog::set_get_thumbnail_callback(callable_mp_static(_file_dialog_get_thumbnail));
@@ -9262,6 +9266,7 @@ EditorNode::EditorNode() {
 	icon_manager = memnew(EditorIconManager);
 	gui_base->add_child(icon_manager);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Take up all screen.
 	gui_base->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	gui_base->set_anchor(SIDE_RIGHT, Control::ANCHOR_END);
@@ -9558,6 +9563,7 @@ EditorNode::EditorNode() {
 	gui_base->add_child(clear_cache_dialog);
 	clear_cache_dialog->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_clear_cache_confirmed));
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Command palette and editor shortcuts.
 	command_palette = EditorCommandPalette::get_singleton();
 	command_palette->set_title(TTR("Command Palette"));
@@ -9648,6 +9654,7 @@ EditorNode::EditorNode() {
 	ED_SHORTCUT_AND_COMMAND("editor/editor_next", TTRC("Open the next Editor"));
 	ED_SHORTCUT_AND_COMMAND("editor/editor_prev", TTRC("Open the previous Editor"));
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Editor menu and toolbar.
 	bool can_expand = bool(EDITOR_GET("interface/editor/appearance/expand_to_title")) && DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_EXTEND_TO_TITLE);
 
@@ -9803,6 +9810,7 @@ EditorNode::EditorNode() {
 	p->add_item(TTRC("Hide Update Spinner"), SPINNER_UPDATE_SPINNER_HIDE);
 	_update_update_spinner();
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Instantiate and place editor docks.
 
 	memnew(SceneTreeDock(scene_root, editor_selection, editor_data));
@@ -9837,6 +9845,7 @@ EditorNode::EditorNode() {
 	const int dock_hsize_scaled = dock_hsize * EDSCALE;
 	main_hsplit->set_split_offsets({ dock_hsize_scaled, -dock_hsize_scaled });
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Bottom panels.
 
 	bottom_panel = memnew(EditorBottomPanel);
@@ -10011,6 +10020,7 @@ EditorNode::EditorNode() {
 		print_verbose("Asset Store not available (due to using Web editor, or SSL support disabled).");
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// More visually meaningful to have this later.
 	add_editor_plugin(memnew(AnimationPlayerEditorPlugin));
 	add_editor_plugin(memnew(AnimationTrackKeyEditEditorPlugin));
@@ -10229,6 +10239,7 @@ EditorNode::EditorNode() {
 	ResourceSaver::set_save_callback(_resource_saved);
 	ResourceLoader::set_load_callback(_resource_loaded);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Apply setting presets in case the editor_settings file is missing values.
 	EditorSettingsDialog::update_3d_navigation_preset();
 
@@ -10258,6 +10269,7 @@ EditorNode::EditorNode() {
 	follow_system_theme = EDITOR_GET("interface/theme/follow_system_theme");
 	use_system_accent_color = EDITOR_GET("interface/theme/use_system_accent_color");
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Define the default layout after everything is initialized.
 
 	default_layout.instantiate();

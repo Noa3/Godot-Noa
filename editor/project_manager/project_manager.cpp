@@ -60,6 +60,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
+#include "main/boot_splash.h"
 #include "main/main.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/flow_container.h"
@@ -1693,6 +1694,7 @@ ProjectManager::ProjectManager() {
 	EditorPropertyNameProcessor *epnp = memnew(EditorPropertyNameProcessor);
 	add_child(epnp);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Initialize UI.
 	{
 		int pm_root_dir = EDITOR_GET("interface/editor/localization/ui_layout_direction");
@@ -1721,6 +1723,7 @@ ProjectManager::ProjectManager() {
 	main_vbox = memnew(VBoxContainer);
 	root_container->add_child(main_vbox);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Title bar.
 	bool can_expand = bool(EDITOR_GET("interface/editor/appearance/expand_to_title")) && DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_EXTEND_TO_TITLE);
 
@@ -1824,6 +1827,7 @@ ProjectManager::ProjectManager() {
 	main_view_container->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	main_vbox->add_child(main_view_container);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Project list view.
 	{
 		local_projects_vb = memnew(VBoxContainer);
@@ -2078,6 +2082,7 @@ ProjectManager::ProjectManager() {
 		asset_library_toggle->set_tooltip_text(TTRC("Asset Store not available (due to using Web editor, or because SSL support disabled)."));
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Footer bar.
 	{
 		HBoxContainer *footer_bar = memnew(HBoxContainer);
@@ -2097,6 +2102,7 @@ ProjectManager::ProjectManager() {
 		footer_bar->add_child(version_btn);
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Dialogs.
 	{
 		quick_settings_dialog = memnew(QuickSettingsDialog);
@@ -2334,6 +2340,7 @@ ProjectManager::ProjectManager() {
 		_set_new_tag_name("");
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Initialize project list.
 	{
 		project_list->load_project_list();

@@ -35,6 +35,8 @@
 #include "layer_matrix.h"
 #include "mathf.h"
 #include "node_tags.h"
+#include "physics_queries.h"
+#include "physics_queries_2d.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -63,6 +65,12 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_ABSTRACT_CLASS(Mathf);
 		GDREGISTER_ABSTRACT_CLASS(Components);
 		GDREGISTER_ABSTRACT_CLASS(NodeTags);
+#ifndef PHYSICS_3D_DISABLED
+		GDREGISTER_ABSTRACT_CLASS(PhysicsQueries);
+#endif
+#ifndef PHYSICS_2D_DISABLED
+		GDREGISTER_ABSTRACT_CLASS(PhysicsQueries2D);
+#endif
 #ifdef TOOLS_ENABLED
 		BuildProfiles::register_settings();
 #endif

@@ -471,7 +471,7 @@ void PackageManager::protect_from_git(const String &p_res_dir, bool p_force_igno
 	}
 	Ref<FileAccess> f = FileAccess::open(p_res_dir.path_join(".gitignore"), FileAccess::WRITE);
 	if (f.is_valid()) {
-		f->store_string("# Written by the Godot-Noa package manager: this package is loaded again from packages.json.\n# Delete this file (Package Manager > Take Over) to commit the package like your own code.\n*\n");
+		f->store_string("# Written by the GodotN package manager: this package is loaded again from packages.json.\n# Delete this file (Package Manager > Take Over) to commit the package like your own code.\n*\n");
 	}
 }
 

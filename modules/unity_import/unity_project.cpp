@@ -232,7 +232,7 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 
 	Ref<FileAccess> f = FileAccess::open(project_file, FileAccess::WRITE);
 	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_CANT_CREATE, "Cannot write " + project_file);
-	f->store_line("; Created by Godot-Noa from a Unity project. Unity version: " + unity_version);
+	f->store_line("; Created by GodotN from a Unity project. Unity version: " + unity_version);
 	f->store_line("config_version=5");
 	f->store_line("");
 	f->store_line("[application]");

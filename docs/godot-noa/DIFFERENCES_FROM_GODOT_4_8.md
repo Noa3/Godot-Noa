@@ -1,15 +1,15 @@
-# Godot-Noa: differences from Godot 4.8
+# GodotN: differences from Godot 4.8
 
-This is the living list of what Godot-Noa does differently from the official **Godot 4.8** (stable, released 2026-12-10). Upstream does not mark 4.8 as an "LTS" release, so this page says "Godot 4.8". It is kept by hand, one short entry per change, and every pull request that adds or changes something users can see adds its own line (see [How to keep this file current](#how-to-keep-this-file-current)).
+This is the living list of what GodotN does differently from the official **Godot 4.8** (stable, released 2026-12-10). Upstream does not mark 4.8 as an "LTS" release, so this page says "Godot 4.8". It is kept by hand, one short entry per change, and every pull request that adds or changes something users can see adds its own line (see [How to keep this file current](#how-to-keep-this-file-current)).
 
 The root `README.md` is a separate, later piece of work. This page is the detailed list.
 
 ## How to read this page
 
-**Base.** Godot-Noa follows upstream `master`, which is **4.9-dev** (`version.py`), not the 4.8 branch. Upstream `master` is merged in, never rebased ([FORK.md](FORK.md)). So a Godot-Noa build contains two kinds of difference from 4.8:
+**Base.** GodotN follows upstream `master`, which is **4.9-dev** (`version.py`), not the 4.8 branch. Upstream `master` is merged in, never rebased ([FORK.md](FORK.md)). So a GodotN build contains two kinds of difference from 4.8:
 
 1. **Upstream's own 4.9-dev work.** It is not ours and is not listed here. Look at upstream's changelog for it. Everything that is already in 4.8 (for example `Trail3D`, texture streaming, the `net10.0` / C# 14 move) is upstream's too.
-2. **Godot-Noa's work**, which is what this page lists. A few entries are ported upstream pull requests or third-party code, and they say so.
+2. **GodotN's work**, which is what this page lists. A few entries are ported upstream pull requests or third-party code, and they say so.
 
 **What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `231165739a`, 2026-12-26) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
 
@@ -18,7 +18,7 @@ The root `README.md` is a separate, later piece of work. This page is the detail
 | Tag | Meaning |
 |---|---|
 | **default** | Active in a normal build or project without doing anything. |
-| **new projects** | A project setting that is off for existing projects and on for projects created with Godot-Noa. Existing projects keep their look. |
+| **new projects** | A project setting that is off for existing projects and on for projects created with GodotN. Existing projects keep their look. |
 | **option** | Off until the developer switches it on (project setting, export option or a script call). |
 | **module** | An engine module that does nothing until a scene or script uses its classes. Where noted it is left out of slim exports when unused, and it can be removed at build time with `scons module_<name>_enabled=no`. |
 | **package** | Optional. It is installed into a project or the editor and is not part of the engine. |
@@ -28,10 +28,10 @@ Documents under `docs/godot-noa/` are linked where they exist. Several of them a
 
 ## Fork basics
 
-- **Name and versions.** Releases are named `Godot-Noa_<godot version>-<counter>` (for example `Godot-Noa_4.9-1`). No release has been tagged yet. [FORK.md](FORK.md)
+- **Name and versions.** Releases are named `GodotN_<godot version>-<counter>` (for example `GodotN_4.9-1`). No release has been tagged yet. [FORK.md](FORK.md)
 - **Updates from upstream.** `tools/godot-noa/sync_upstream.sh` merges upstream; the fork's own code lives in new files and folders where possible to keep merges small. [FORK.md](FORK.md)
 - **No GitHub CI.** The inherited workflows only run when started by hand (`workflow_dispatch`). Builds and tests run locally. [FORK.md](FORK.md)
-- **Licence.** Upstream code stays MIT. Material newly written for Godot-Noa carries extra terms that forbid using it to train AI models ([LICENSE-NOA.md](../../LICENSE-NOA.md)). The file is marked as a draft, not reviewed by a lawyer. Code from Blazium and NVIDIA stays under its own MIT licence and cannot be covered by this clause.
+- **Licence.** Upstream code stays MIT. Material newly written for GodotN carries extra terms that forbid using it to train AI models ([LICENSE-NOA.md](../../LICENSE-NOA.md)). The file is marked as a draft, not reviewed by a lawyer. Code from Blazium and NVIDIA stays under its own MIT licence and cannot be covered by this clause.
 - **Look.** Dark grey editor with a gold accent (`#FFC445`) and a new cat-head logo. The original blue is still available as the editor theme preset **Godot Blue**. [BRANDING.md](BRANDING.md)
 - **Own editor translations.** Texts added by the fork are in `editor/translations/godot_noa/` (German so far) and never touch upstream's `.po` files. [TRANSLATIONS.md](TRANSLATIONS.md)
 - **Community fixes.** Upstream pull requests that were rejected or are still open were ported in batches (PRs #12, #24, #31). Batch 1 was tested, batches 2, 4 and 5 are marked "untested" in their pull requests. Each commit names the original upstream PR. Later "port check" commits (PRs #331, #335) restore upstream changes that a merge had lost.
@@ -68,7 +68,7 @@ Goal: the same elements and workflows as Unity (hierarchy, components, prefabs, 
 
 ## Rendering
 
-The rule for everything below that changes how a picture looks: it is an **option** or **new projects**, so an existing project looks the same after switching to Godot-Noa. Fixes of plain bugs are listed separately at the end.
+The rule for everything below that changes how a picture looks: it is an **option** or **new projects**, so an existing project looks the same after switching to GodotN. Fixes of plain bugs are listed separately at the end.
 
 ### Quality, lighting and materials
 

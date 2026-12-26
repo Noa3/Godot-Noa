@@ -1,10 +1,10 @@
-# Godot Engine
+# GodotN
 
 <p align="center">
   <a href="https://github.com/Noa3/Godot-Noa">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="misc/logo/logo_dark.svg">
-      <img src="misc/logo/logo.svg" width="400" alt="Godot-Noa">
+      <img src="misc/logo/logo.svg" width="400" alt="GodotN">
     </picture>
   </a>
 </p>
@@ -60,7 +60,7 @@ This document also includes guidelines for reporting bugs.
 
 ## Support
 
-Godot-Noa is a fork of Godot Engine maintained by Noa. If you like it, you can
+GodotN (formerly called Godot-Noa; the repository keeps that name) is an unofficial fork of Godot Engine maintained by Noa; it is not endorsed by the Godot Foundation. If you like it, you can
 support its development with a donation: **[paypal.me/Noa3Donation](https://paypal.me/Noa3Donation)**.
 This donation goes to Noa for the work on this fork. It does **not** go to the
 Godot Foundation or to the Godot Engine developers.

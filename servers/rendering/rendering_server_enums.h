@@ -736,6 +736,11 @@ enum EnvironmentSSAOQuality {
 	ENV_SSAO_QUALITY_ULTRA,
 };
 
+enum EnvironmentSSAOMethod {
+	ENV_SSAO_METHOD_ASSAO, // Adaptive SSAO, the default.
+	ENV_SSAO_METHOD_GTAO, // Ground truth ambient occlusion (Godot-Noa).
+};
+
 enum EnvironmentSSILQuality {
 	ENV_SSIL_QUALITY_VERY_LOW,
 	ENV_SSIL_QUALITY_LOW,

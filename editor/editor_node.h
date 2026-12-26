@@ -72,6 +72,8 @@ class Window;
 class AudioStreamImportSettingsDialog;
 class AudioStreamPreviewGenerator;
 class BackgroundProgress;
+class EditorBackgroundTasks;
+class EditorBackgroundTasksButton;
 class DependencyErrorDialog;
 class DockSplitContainer;
 class DynamicFontImportSettingsDialog;
@@ -158,6 +160,7 @@ public:
 		UNITY_WINDOW_GAME,
 		UNITY_WINDOW_SCRIPT,
 		UNITY_WINDOW_ASSET_STORE,
+		UNITY_WINDOW_BACKGROUND_TASKS,
 	};
 
 	enum MenuOptions {
@@ -452,6 +455,8 @@ private:
 	AudioStreamPreviewGenerator *audio_preview_gen = nullptr;
 	ProgressDialog *progress_dialog = nullptr;
 	BackgroundProgress *progress_hb = nullptr;
+	EditorBackgroundTasks *background_tasks = nullptr;
+	EditorBackgroundTasksButton *background_tasks_button = nullptr;
 
 	DependencyErrorDialog *dependency_error = nullptr;
 	HashMap<String, HashSet<String>> dependency_errors;

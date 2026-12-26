@@ -453,6 +453,11 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	float pitch_scale_sum = 0.0F;
 	float pitch_scale_weight = 0.0F;
 
+	// Headphone mode: the delay and the filter for each ear come from the listener that hears this sound the loudest.
+	const bool want_binaural = AudioServer::get_singleton()->is_binaural_headphones() && AudioServer::get_singleton()->get_speaker_mode() == AuSE::SPEAKER_MODE_STEREO;
+	float binaural[5] = {}; // On, delay left, delay right, cutoff left, cutoff right.
+	float binaural_loudest = 0.0f;
+
 	bool has_any_listener_in_range = false;
 	linear_attenuation = 0;
 	for (Camera3D *camera : cameras) {
@@ -552,11 +557,33 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 
 		if (AudioServer::get_singleton()->get_speaker_mode() == AuSE::SPEAKER_MODE_STEREO) {
 			listener_volume_vector[0] = _calc_output_vol_stereo(local_pos, cached_global_panning_strength * panning_strength * (1.0f - source_spread));
+
+			if (want_binaural && multiplier > binaural_loudest && dist > CMP_EPSILON) {
+				// The sound reaches the ear that is turned away from it later (Woodworth) and duller, because the head is in the way.
+				// A sound from behind is duller on both ears, and a wide source (see spread) gets less of this.
+				binaural_loudest = multiplier;
+				const float amount = 1.0f - source_spread;
+				const Vector3 direction = local_pos / dist;
+				const float side = CLAMP(direction.x, -1.0f, 1.0f);
+				const float delay = (0.0875f / 343.0f) * (side + Math::asin(side)) * amount;
+				const float behind = MAX(direction.z, 0.0f) * amount;
+				const float near_cutoff = 20000.0f * Math::pow(0.4f, behind);
+				const float far_cutoff = near_cutoff * Math::pow(0.09f, Math::abs(side) * amount);
+				binaural[0] = 1.0f;
+				binaural[1] = delay > 0.0f ? delay : 0.0f;
+				binaural[2] = delay < 0.0f ? -delay : 0.0f;
+				// Under 16 kHz is dull enough to filter, above it nothing is heard of the filter.
+				binaural[3] = (side > 0.0f ? far_cutoff : near_cutoff) < 16000.0f ? (side > 0.0f ? far_cutoff : near_cutoff) : 0.0f;
+				binaural[4] = (side > 0.0f ? near_cutoff : far_cutoff) < 16000.0f ? (side > 0.0f ? near_cutoff : far_cutoff) : 0.0f;
+			}
 		} else {
 			// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to be normalized to 1.0.
 			float tightness = cached_global_panning_strength * 2.0f;
 			tightness *= panning_strength * (1.0f - source_spread);
 			_calc_output_vol(local_pos.normalized(), tightness, listener_volume_vector);
+			// The center and LFE speakers can be turned down for this sound. Their volumes are in the second pair.
+			listener_volume_vector[1].left *= surround_center_level;
+			listener_volume_vector[1].right *= surround_lfe_level;
 		}
 
 		for (AudioFrame &frame : listener_volume_vector) {
@@ -659,7 +686,7 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 		playbacks_signature = playbacks_signature * 31 + (uint64_t)(uintptr_t)playback.ptr();
 	}
-	const bool unchanged = last_update_valid && playbacks_signature == last_playbacks_signature && actual_pitch_scale == last_pitch_scale && linear_attenuation == last_linear_attenuation && attenuation_filter_cutoff_hz == last_filter_cutoff && _bus_volumes_equal(bus_volumes, last_bus_volumes);
+	const bool unchanged = last_update_valid && playbacks_signature == last_playbacks_signature && actual_pitch_scale == last_pitch_scale && linear_attenuation == last_linear_attenuation && attenuation_filter_cutoff_hz == last_filter_cutoff && memcmp(binaural, last_binaural, sizeof(binaural)) == 0 && _bus_volumes_equal(bus_volumes, last_bus_volumes);
 
 	if (!skip_setting_volumes && !unchanged) {
 		last_update_valid = true;
@@ -667,7 +694,18 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		last_pitch_scale = actual_pitch_scale;
 		last_linear_attenuation = linear_attenuation;
 		last_filter_cutoff = attenuation_filter_cutoff_hz;
+		memcpy(last_binaural, binaural, sizeof(binaural));
 		last_bus_volumes = bus_volumes;
+
+		if (want_binaural || binaural_active_on_server) {
+			for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+				if (!AudioServer::get_singleton()->set_playback_binaural(playback, binaural[0] > 0.0f, binaural[1], binaural[2], binaural[3], binaural[4])) {
+					// The playback is only added to the audio server after this update when it just started: send it again next time.
+					last_update_valid = false;
+				}
+			}
+			binaural_active_on_server = binaural[0] > 0.0f;
+		}
 
 		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 			AudioServer::get_singleton()->set_playback_highshelf_params(playback, linear_attenuation, attenuation_filter_cutoff_hz);
@@ -928,6 +966,24 @@ void AudioStreamPlayer3D::_remove_source_modifier(AudioSourceModifier3D *p_modif
 	source_modifiers.erase(p_modifier);
 }
 
+void AudioStreamPlayer3D::set_surround_center_level(float p_level) {
+	surround_center_level = CLAMP(p_level, 0.0f, 1.0f);
+	force_update_panning = true;
+}
+
+float AudioStreamPlayer3D::get_surround_center_level() const {
+	return surround_center_level;
+}
+
+void AudioStreamPlayer3D::set_surround_lfe_level(float p_level) {
+	surround_lfe_level = CLAMP(p_level, 0.0f, 1.0f);
+	force_update_panning = true;
+}
+
+float AudioStreamPlayer3D::get_surround_lfe_level() const {
+	return surround_lfe_level;
+}
+
 void AudioStreamPlayer3D::set_priority(int p_priority) {
 	priority = CLAMP(p_priority, 0, 255);
 }
@@ -1032,6 +1088,10 @@ void AudioStreamPlayer3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_polyphony", "max_polyphony"), &AudioStreamPlayer3D::set_max_polyphony);
 	ClassDB::bind_method(D_METHOD("get_max_polyphony"), &AudioStreamPlayer3D::get_max_polyphony);
 
+	ClassDB::bind_method(D_METHOD("set_surround_center_level", "level"), &AudioStreamPlayer3D::set_surround_center_level);
+	ClassDB::bind_method(D_METHOD("get_surround_center_level"), &AudioStreamPlayer3D::get_surround_center_level);
+	ClassDB::bind_method(D_METHOD("set_surround_lfe_level", "level"), &AudioStreamPlayer3D::set_surround_lfe_level);
+	ClassDB::bind_method(D_METHOD("get_surround_lfe_level"), &AudioStreamPlayer3D::get_surround_lfe_level);
 	ClassDB::bind_method(D_METHOD("set_priority", "priority"), &AudioStreamPlayer3D::set_priority);
 	ClassDB::bind_method(D_METHOD("get_priority"), &AudioStreamPlayer3D::get_priority);
 	ClassDB::bind_method(D_METHOD("set_panning_strength", "panning_strength"), &AudioStreamPlayer3D::set_panning_strength);
@@ -1057,6 +1117,10 @@ void AudioStreamPlayer3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_polyphony", PROPERTY_HINT_NONE, ""), "set_max_polyphony", "get_max_polyphony");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "panning_strength", PROPERTY_HINT_RANGE, "0,3,0.01,or_greater"), "set_panning_strength", "get_panning_strength");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "priority", PROPERTY_HINT_RANGE, "0,255,1"), "set_priority", "get_priority");
+	ADD_GROUP("Surround", "surround_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "surround_center_level", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_surround_center_level", "get_surround_center_level");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "surround_lfe_level", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_surround_lfe_level", "get_surround_lfe_level");
+	ADD_GROUP("", "");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "area_mask", PROPERTY_HINT_LAYERS_3D_PHYSICS), "set_area_mask", "get_area_mask");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "playback_type", PROPERTY_HINT_ENUM, "Default,Stream,Sample"), "set_playback_type", "get_playback_type");

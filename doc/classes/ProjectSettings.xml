@@ -464,6 +464,9 @@
 		<member name="audio/driver/mix_rate.web" type="int" setter="" getter="" default="0">
 			Safer override for [member audio/driver/mix_rate] in the Web platform. Here [code]0[/code] means "let the browser choose" (since some browsers do not like forcing the mix rate).
 		</member>
+		<member name="audio/driver/speaker_mode" type="int" setter="" getter="" default="-1">
+			The speaker setup that the game mixes for. [code]-1[/code] (automatic) uses the setup of the sound device. With another value, the game mixes for that setup and converts the result to the device: more channels than the device are mixed down (the center and the rear channels go into left and right), fewer channels are played on the front speakers only. Can be changed while the game runs with [method AudioServer.set_speaker_mode_override]. Useful to offer a speaker choice in the options of a game, or to hear how a 5.1 mix sounds on two speakers.
+		</member>
 		<member name="audio/driver/output_latency" type="int" setter="" getter="" default="15">
 			Specifies the preferred output latency in milliseconds for audio. Lower values will result in lower audio latency at the cost of increased CPU usage. Low values may result in audible crackling on slower hardware.
 			Audio output latency may be constrained by the host operating system and audio hardware drivers. If the host can not provide the specified audio output latency then Godot will attempt to use the nearest latency allowed by the host. As such you should always use [method AudioServer.get_output_latency] to determine the actual audio output latency.
@@ -476,6 +479,9 @@
 		<member name="audio/general/2d_panning_strength" type="float" setter="" getter="" default="0.5">
 			The base strength of the panning effect for all [AudioStreamPlayer2D] nodes. The panning strength can be further scaled on each Node using [member AudioStreamPlayer2D.panning_strength]. A value of [code]0.0[/code] disables stereo panning entirely, leaving only volume attenuation in place. A value of [code]1.0[/code] completely mutes one of the channels if the sound is located exactly to the left (or right) of the listener.
 			The default value of [code]0.5[/code] is tuned for headphones which means that the opposite side channel goes no lower than 50% of the volume of the nearside channel. You may find that you can set this value higher for speakers to have the same effect since both ears can hear from each speaker.
+		</member>
+		<member name="audio/general/3d_binaural_headphones" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], an [AudioStreamPlayer3D] gives its sound a small delay and a muffling to the ear that is turned away from it, as a head does, when the output is stereo. This helps to hear where a sound is on headphones, also when it is in front or behind. It is meant for headphones and does not suit speakers. It costs a little for each playing 3D sound and does not change music, interface sounds and 2D sounds. Can be changed while the game runs with [method AudioServer.set_binaural_headphones].
 		</member>
 		<member name="audio/general/3d_panning_strength" type="float" setter="" getter="" default="0.5">
 			The base strength of the panning effect for all [AudioStreamPlayer3D] nodes. The panning strength can be further scaled on each Node using [member AudioStreamPlayer3D.panning_strength]. A value of [code]0.0[/code] disables stereo panning entirely, leaving only volume attenuation in place. A value of [code]1.0[/code] completely mutes one of the channels if the sound is located exactly to the left (or right) of the listener.

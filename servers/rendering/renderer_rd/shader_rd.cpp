@@ -1001,6 +1001,16 @@ bool ShaderRD::is_group_enabled(int p_group) const {
 	return group_enabled[p_group];
 }
 
+void ShaderRD::set_group_optional(int p_group, bool p_optional) {
+	ERR_FAIL_INDEX(p_group, group_enabled.size());
+	group_optional.resize_initialized(group_enabled.size());
+	group_optional.write[p_group] = p_optional;
+}
+
+bool ShaderRD::is_group_optional(int p_group) const {
+	return p_group >= 0 && p_group < group_optional.size() && group_optional[p_group];
+}
+
 int64_t ShaderRD::get_group_count() const {
 	return group_enabled.size();
 }

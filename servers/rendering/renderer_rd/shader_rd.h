@@ -64,6 +64,7 @@ private:
 	Vector<uint32_t> variant_to_group;
 	HashMap<int, LocalVector<int>> group_to_variant_map;
 	Vector<bool> group_enabled;
+	Vector<bool> group_optional; // Godot-Noa: groups the shader baker can leave out because most games never use them.
 
 	Vector<RD::PipelineImmutableSampler> immutable_samplers;
 	Vector<uint64_t> dynamic_buffers;
@@ -245,6 +246,9 @@ public:
 	// Enable/disable groups for things that might be enabled at run time.
 	void enable_group(int p_group);
 	bool is_group_enabled(int p_group) const;
+	// Godot-Noa: marks a group that only some games need (for example variants for TAA motion vectors or lightmaps).
+	void set_group_optional(int p_group, bool p_optional);
+	bool is_group_optional(int p_group) const;
 	int64_t get_group_count() const;
 	const LocalVector<int> &get_group_to_variants(int p_group) const;
 

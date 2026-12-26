@@ -32,6 +32,7 @@
 
 #include "content_analyzer.h"
 
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -39,6 +40,7 @@
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_file_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/text_edit.h"
@@ -86,9 +88,66 @@ void ContentPacksEditorPlugin::_analyze() {
 	report_dialog->popup_centered(Size2(700, 450) * EDSCALE);
 }
 
+// Called (after the export that made new keys): says where they are and offers a copy.
+void ContentPacksEditorPlugin::_keys_created(const String &p_dir) {
+	keys_dir = p_dir;
+	keys_dialog->set_text(vformat(TTR("New signing keys for Content Packs were made in:\n%s\n\nGames you publish with these keys only accept content that is signed by them. If the files are lost, you cannot update those games any more.\n\nSave a copy now? Keep the backup key (the file ending in _backup.pem) in a different place than the main key."), p_dir));
+	keys_dialog->popup_centered();
+}
+
+void ContentPacksEditorPlugin::_save_key_copy() {
+	keys_dir = ContentExportPlugin::get_default_key_dir();
+	if (!DirAccess::dir_exists_absolute(keys_dir)) {
+		EditorNode::get_singleton()->show_warning(TTR("There are no signing keys for this project yet. They are made at the first export that has Remote or Local Pack groups."));
+		return;
+	}
+	_choose_key_copy_target();
+}
+
+void ContentPacksEditorPlugin::_choose_key_copy_target() {
+	keys_target_dialog->popup_file_dialog();
+}
+
+void ContentPacksEditorPlugin::_key_copy_target_selected(const String &p_dir) {
+	Ref<DirAccess> src = DirAccess::open(keys_dir);
+	if (src.is_null()) {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Could not read %s."), keys_dir));
+		return;
+	}
+	int copied = 0;
+	for (const String &f : src->get_files()) {
+		if (f.get_extension() == "pem") {
+			if (DirAccess::copy_absolute(keys_dir.path_join(f), p_dir.path_join(f)) == OK) {
+				copied++;
+			}
+		}
+	}
+	if (copied == 0) {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("No key could be copied to %s."), p_dir));
+	} else {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Copied %d key file(s) to %s. Keep them private."), copied, p_dir));
+	}
+}
+
 ContentPacksEditorPlugin::ContentPacksEditorPlugin() {
 	export_plugin.instantiate();
 	add_export_plugin(export_plugin);
+
+	keys_dialog = memnew(ConfirmationDialog);
+	keys_dialog->set_title(TTR("Content Packs: Signing Keys"));
+	keys_dialog->set_ok_button_text(TTR("Save a Copy..."));
+	keys_dialog->set_cancel_button_text(TTR("Later"));
+	keys_dialog->connect(SceneStringName(confirmed), callable_mp(this, &ContentPacksEditorPlugin::_choose_key_copy_target));
+	EditorNode::get_singleton()->get_gui_base()->add_child(keys_dialog);
+
+	keys_target_dialog = memnew(EditorFileDialog);
+	keys_target_dialog->set_title(TTR("Save the key copy in this folder"));
+	keys_target_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_DIR);
+	keys_target_dialog->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
+	keys_target_dialog->connect("dir_selected", callable_mp(this, &ContentPacksEditorPlugin::_key_copy_target_selected));
+	EditorNode::get_singleton()->get_gui_base()->add_child(keys_target_dialog);
+
+	ContentExportPlugin::keys_created_callback = callable_mp(this, &ContentPacksEditorPlugin::_keys_created);
 
 	report_dialog = memnew(AcceptDialog);
 	report_dialog->set_title(TTR("Content Packs: Analyze"));
@@ -100,10 +159,13 @@ ContentPacksEditorPlugin::ContentPacksEditorPlugin() {
 
 	add_tool_menu_item(TTRC("Content Packs: Edit Groups"), callable_mp(this, &ContentPacksEditorPlugin::_edit_groups));
 	add_tool_menu_item(TTRC("Content Packs: Analyze"), callable_mp(this, &ContentPacksEditorPlugin::_analyze));
+	add_tool_menu_item(TTRC("Content Packs: Save Key Copy"), callable_mp(this, &ContentPacksEditorPlugin::_save_key_copy));
 }
 
 ContentPacksEditorPlugin::~ContentPacksEditorPlugin() {
+	ContentExportPlugin::keys_created_callback = Callable();
 	remove_export_plugin(export_plugin);
+	remove_tool_menu_item(TTRC("Content Packs: Save Key Copy"));
 	remove_tool_menu_item(TTRC("Content Packs: Edit Groups"));
 	remove_tool_menu_item(TTRC("Content Packs: Analyze"));
 }

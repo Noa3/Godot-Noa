@@ -137,9 +137,72 @@ bool ContentPacks::_read_config() {
 	Dictionary d = json->get_data();
 	config.present = true;
 	config.base_url = String(d.get("base_url", "")).strip_edges();
-	config.public_key = d.get("public_key", "");
+	const Variant keys = d.get("public_keys", Variant());
+	if (keys.get_type() == Variant::ARRAY) {
+		const Array arr = keys;
+		for (int i = 0; i < arr.size(); i++) {
+			if (arr[i].get_type() == Variant::STRING && !String(arr[i]).is_empty()) {
+				config.public_keys.push_back(arr[i]);
+			}
+		}
+	}
 	config.local_dir = d.get("local_dir", "content");
 	return true;
+}
+
+bool ContentPacks::_verify_signature(const Vector<uint8_t> &p_data, const Vector<uint8_t> &p_signature, String &r_fingerprint) const {
+	for (const String &key : config.public_keys) {
+		const String fp = ContentSecurity::fingerprint(key);
+		if (ContentSecurity::is_revoked(fp, revoked_keys)) {
+			continue;
+		}
+		if (ContentSecurity::verify(p_data, p_signature, key)) {
+			r_fingerprint = fp;
+			return true;
+		}
+	}
+	return false;
+}
+
+void ContentPacks::_load_revoked() {
+	revoked_keys.clear();
+	const String path = String(CACHE_DIR).path_join("revoked_keys.json");
+	if (!FileAccess::exists(path)) {
+		return;
+	}
+	Ref<JSON> json;
+	json.instantiate();
+	if (json->parse(FileAccess::get_file_as_string(path)) == OK && json->get_data().get_type() == Variant::ARRAY) {
+		const Array arr = json->get_data();
+		for (int i = 0; i < arr.size(); i++) {
+			if (arr[i].get_type() == Variant::STRING) {
+				revoked_keys.push_back(arr[i]);
+			}
+		}
+	}
+}
+
+// A catalog that passed the signature check can take trust away from keys; the game remembers that.
+void ContentPacks::_merge_revoked(const ContentCatalog &p_catalog) {
+	bool changed = false;
+	for (const String &r : p_catalog.revoked_keys) {
+		const String rev = r.strip_edges().to_lower();
+		if (rev.length() >= 16 && !revoked_keys.has(rev)) {
+			revoked_keys.push_back(rev);
+			changed = true;
+		}
+	}
+	if (changed) {
+		DirAccess::make_dir_recursive_absolute(CACHE_DIR);
+		Array arr;
+		for (const String &r : revoked_keys) {
+			arr.push_back(r);
+		}
+		Ref<FileAccess> f = FileAccess::open(String(CACHE_DIR).path_join("revoked_keys.json"), FileAccess::WRITE);
+		if (f.is_valid()) {
+			f->store_string(JSON::stringify(arr));
+		}
+	}
 }
 
 String ContentPacks::_local_dir() const {
@@ -174,10 +237,19 @@ bool ContentPacks::_try_catalog_files(const String &p_json_path, const String &p
 			r_error = vformat("%s has no signature.", p_json_path);
 			return false;
 		}
-		if (!ContentSecurity::verify(bytes, FileAccess::get_file_as_bytes(p_sig_path), config.public_key)) {
+		String signer;
+		if (!_verify_signature(bytes, FileAccess::get_file_as_bytes(p_sig_path), signer)) {
 			r_error = vformat("The signature of %s is not valid.", p_json_path);
 			return false;
 		}
+		if (!ContentCatalog::from_json(String::utf8((const char *)bytes.ptr(), bytes.size()), r_catalog, r_error)) {
+			return false;
+		}
+		if (ContentSecurity::is_revoked(signer, r_catalog.revoked_keys)) {
+			r_error = vformat("%s was signed with a key that the developer has withdrawn.", p_json_path);
+			return false;
+		}
+		return true;
 	}
 	return ContentCatalog::from_json(String::utf8((const char *)bytes.ptr(), bytes.size()), r_catalog, r_error);
 }
@@ -197,6 +269,7 @@ bool ContentPacks::_adopt_catalog(const ContentCatalog &p_catalog, const String 
 			group_states[g.name] = old_states[g.name];
 		}
 	}
+	_merge_revoked(catalog);
 	catalog_loaded = true;
 	return true;
 }
@@ -222,7 +295,11 @@ bool ContentPacks::_ensure_catalog(String &r_error) {
 				problems += err + " ";
 			}
 		};
+		_load_revoked();
 		consider(EMBEDDED_CATALOG_PATH, String(), false, "game");
+		if (!best_source.is_empty()) {
+			_merge_revoked(best); // What the game itself says about keys counts before the signed files are looked at.
+		}
 		const String local = _local_dir();
 		consider(local.path_join("catalog.json"), local.path_join("catalog.json.sig"), true, "content folder");
 		consider(String(CACHE_DIR).path_join("catalog.json"), String(CACHE_DIR).path_join("catalog.json.sig"), true, "downloaded update");
@@ -553,13 +630,18 @@ bool ContentPacks::_fetch_catalog(const Ref<ContentOperation> &p_op, ContentCata
 		return false;
 	}
 	const Vector<uint8_t> &bytes = p_op->catalog_download->get_memory();
-	if (!ContentSecurity::verify(bytes, p_op->signature_download->get_memory(), config.public_key)) {
+	String signer;
+	if (!_verify_signature(bytes, p_op->signature_download->get_memory(), signer)) {
 		p_op->_finish(ContentOperation::STATUS_FAILED, Variant(), "The downloaded catalog is not signed by the developer of this game and was not used.");
 		return false;
 	}
 	String err;
 	if (!ContentCatalog::from_json(String::utf8((const char *)bytes.ptr(), bytes.size()), r_fresh, err)) {
 		p_op->_finish(ContentOperation::STATUS_FAILED, Variant(), err);
+		return false;
+	}
+	if (ContentSecurity::is_revoked(signer, r_fresh.revoked_keys)) {
+		p_op->_finish(ContentOperation::STATUS_FAILED, Variant(), "The downloaded catalog was signed with a key that the developer has withdrawn.");
 		return false;
 	}
 	return true;
@@ -1178,6 +1260,7 @@ int64_t ContentPacks::clear_cache() {
 	}
 	keep.insert("catalog.json");
 	keep.insert("catalog.json.sig");
+	keep.insert("revoked_keys.json");
 	for (const String &f : da->get_files()) {
 		if (keep.has(f)) {
 			continue;

@@ -64,6 +64,9 @@ struct ContentCatalog {
 	int64_t created = 0; // Unix time, newer catalogs win.
 	Vector<Group> groups;
 	Vector<Entry> entries;
+	// Fingerprints (start of them, at least 16 hex digits) of signing keys that games must stop trusting once they
+	// have seen this catalog.
+	PackedStringArray revoked_keys;
 
 	HashMap<String, int> group_index;
 	HashMap<String, int> entry_index;
@@ -88,4 +91,8 @@ struct ContentSecurity {
 	// Makes a new key pair (RSA 3072). Returns the private key as PEM; the public one comes with public_from_private().
 	static String generate_private_key(String &r_error);
 	static String public_from_private(const String &p_private_key_pem);
+	// Identifies a public key (SHA-256 of its PEM text, hex). Accepts a private key too and uses its public half.
+	static String fingerprint(const String &p_key_pem);
+	// True if the fingerprint is covered by one of the revoked ones (they may be shortened to 16 digits or more).
+	static bool is_revoked(const String &p_fingerprint, const PackedStringArray &p_revoked);
 };

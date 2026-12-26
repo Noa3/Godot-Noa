@@ -124,7 +124,7 @@ class ContentPacks : public Object {
 	struct Config {
 		bool present = false;
 		String base_url;
-		String public_key;
+		Vector<String> public_keys; // The game accepts a catalog signed by any of them (a spare one for key loss).
 		String local_dir = "content";
 	};
 
@@ -164,6 +164,7 @@ class ContentPacks : public Object {
 	bool direct_mode = false; // Running from the editor or without an export: everything is in the project.
 	ContentCatalog catalog;
 	Config config;
+	PackedStringArray revoked_keys; // Keys that a signed catalog took away trust from; kept in user://.
 	String catalog_source;
 	HashMap<String, GroupState> group_states;
 	HashMap<String, LoadedAsset> loaded;
@@ -180,6 +181,9 @@ class ContentPacks : public Object {
 	bool _read_config();
 	String _local_dir() const;
 	String _cache_dir() const;
+	bool _verify_signature(const Vector<uint8_t> &p_data, const Vector<uint8_t> &p_signature, String &r_fingerprint) const;
+	void _load_revoked();
+	void _merge_revoked(const ContentCatalog &p_catalog);
 	bool _try_catalog_files(const String &p_json_path, const String &p_sig_path, bool p_signed, ContentCatalog &r_catalog, String &r_error);
 	bool _ensure_catalog(String &r_error);
 	bool _adopt_catalog(const ContentCatalog &p_catalog, const String &p_source);

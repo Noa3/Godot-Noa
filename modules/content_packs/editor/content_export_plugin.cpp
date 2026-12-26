@@ -67,7 +67,18 @@ void ContentExportPlugin::_message(const Ref<EditorExportPlatform> &p_platform, 
 void ContentExportPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const {
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_BASE_URL), ""));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_KEY, PROPERTY_HINT_GLOBAL_FILE, "*.pem,*.key"), ""));
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_BACKUP_KEY, PROPERTY_HINT_GLOBAL_FILE, "*.pem,*.key"), ""));
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_SIGN_WITH, PROPERTY_HINT_ENUM, "Main Key,Backup Key"), 0));
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_WITHDRAWN), ""));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_ALLOW_CODE), false));
+}
+
+Callable ContentExportPlugin::keys_created_callback;
+
+String ContentExportPlugin::get_default_key_dir() {
+	const String project = ProjectSettings::get_singleton()->get_resource_path();
+	const String id = String::num_uint64(project.hash64(), 16) + "_" + String(GLOBAL_GET("application/config/name")).validate_filename().left(24);
+	return EditorPaths::get_singleton()->get_data_dir().path_join("content_packs").path_join(id);
 }
 
 // Where the signing key lives when the developer did not pick a file: outside the project, so that it is never exported
@@ -77,39 +88,108 @@ String ContentExportPlugin::_make_key_path(const Ref<EditorExportPreset> &p_pres
 	if (!custom.is_empty()) {
 		return custom;
 	}
-	const String project = ProjectSettings::get_singleton()->get_resource_path();
-	const String id = String::num_uint64(project.hash64(), 16) + "_" + String(GLOBAL_GET("application/config/name")).validate_filename().left(24);
-	return EditorPaths::get_singleton()->get_data_dir().path_join("content_packs").path_join(id).path_join("signing_key.pem");
+	return get_default_key_dir().path_join("signing_key.pem");
 }
 
-bool ContentExportPlugin::_load_or_create_key(const Ref<EditorExportPreset> &p_preset, const Ref<EditorExportPlatform> &p_platform) {
-	const String path = _make_key_path(p_preset);
-	if (FileAccess::exists(path)) {
-		private_key = FileAccess::get_file_as_string(path);
-		public_key = ContentSecurity::public_from_private(private_key);
-		if (public_key.is_empty()) {
-			_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("The signing key \"%s\" could not be read."), path));
-			return false;
-		}
-		key_note = vformat(TTR("Signing key: %s"), path);
+String ContentExportPlugin::_make_backup_key_path(const Ref<EditorExportPreset> &p_preset, const String &p_main_path) const {
+	const String custom = String(p_preset->get(OPTION_BACKUP_KEY)).strip_edges();
+	if (!custom.is_empty()) {
+		return custom;
+	}
+	return p_main_path.get_basename() + "_backup.pem";
+}
+
+bool ContentExportPlugin::_read_or_make_key(const String &p_path, bool p_create, const Ref<EditorExportPlatform> &p_platform, String &r_pem, bool &r_created) {
+	r_created = false;
+	if (FileAccess::exists(p_path)) {
+		r_pem = FileAccess::get_file_as_string(p_path);
 		return true;
 	}
+	if (!p_create) {
+		_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("The key file \"%s\" does not exist."), p_path));
+		return false;
+	}
 	String err;
-	private_key = ContentSecurity::generate_private_key(err);
-	if (private_key.is_empty()) {
+	r_pem = ContentSecurity::generate_private_key(err);
+	if (r_pem.is_empty()) {
 		_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, TTR("Could not make a signing key: ") + err);
 		return false;
 	}
-	DirAccess::make_dir_recursive_absolute(path.get_base_dir());
-	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+	DirAccess::make_dir_recursive_absolute(p_path.get_base_dir());
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	if (f.is_null()) {
-		_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("Could not save the signing key to \"%s\"."), path));
+		_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("Could not save the signing key to \"%s\"."), p_path));
 		return false;
 	}
-	f->store_string(private_key);
-	f.unref();
-	public_key = ContentSecurity::public_from_private(private_key);
-	key_note = vformat(TTR("A new signing key was made: %s. Keep a copy of it safe and secret: games that were published with it only accept content signed by the same key."), path);
+	f->store_string(r_pem);
+	r_created = true;
+	return true;
+}
+
+// Two keys go into the game: the main one and a spare. If the main key is lost or leaked, the next update is signed with
+// the spare one (and withdraws the main one), without a new release of the game.
+bool ContentExportPlugin::_load_or_create_key(const Ref<EditorExportPreset> &p_preset, const Ref<EditorExportPlatform> &p_platform) {
+	const String main_path = _make_key_path(p_preset);
+	const String backup_path = _make_backup_key_path(p_preset, main_path);
+	const bool custom_backup = !String(p_preset->get(OPTION_BACKUP_KEY)).strip_edges().is_empty();
+
+	String main_pem, backup_pem;
+	bool main_created = false, backup_created = false;
+	if (!_read_or_make_key(main_path, true, p_platform, main_pem, main_created)) {
+		return false;
+	}
+	if (!_read_or_make_key(backup_path, !custom_backup, p_platform, backup_pem, backup_created)) {
+		return false;
+	}
+	const bool main_is_private = main_pem.contains("PRIVATE KEY");
+	const bool backup_is_private = backup_pem.contains("PRIVATE KEY");
+	public_key = main_is_private ? ContentSecurity::public_from_private(main_pem) : main_pem.strip_edges();
+	backup_public_key = backup_is_private ? ContentSecurity::public_from_private(backup_pem) : backup_pem.strip_edges();
+	if (public_key.is_empty() || backup_public_key.is_empty()) {
+		_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("The signing key \"%s\" or the backup key \"%s\" could not be read."), main_path, backup_path));
+		return false;
+	}
+	if (public_key == backup_public_key) {
+		_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, TTR("The main key and the backup key are the same key. Use two different keys."));
+		return false;
+	}
+
+	const bool use_backup = int(p_preset->get(OPTION_SIGN_WITH)) == 1;
+	if (use_backup) {
+		if (!backup_is_private) {
+			_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, TTR("\"Sign With\" is set to the backup key, but the backup key file holds only the public half."));
+			return false;
+		}
+		private_key = backup_pem;
+	} else {
+		if (!main_is_private) {
+			_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, TTR("The main key file holds only the public half. Choose \"Backup Key\" under \"Sign With\", or give the private main key."));
+			return false;
+		}
+		private_key = main_pem;
+	}
+
+	{
+		const String signer = ContentSecurity::fingerprint(use_backup ? backup_public_key : public_key);
+		PackedStringArray withdrawn;
+		for (const String &part : String(p_preset->get(OPTION_WITHDRAWN)).split(",", false)) {
+			withdrawn.push_back(part.strip_edges());
+		}
+		if (ContentSecurity::is_revoked(signer, withdrawn)) {
+			_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, TTR("The key that is chosen for signing is also in the list of withdrawn keys. Games would refuse the catalog. Sign with the other key, or take this key out of the list."));
+			return false;
+		}
+	}
+
+	key_note = vformat(TTR("Signing key: %s (fingerprint %s). Backup key: %s (fingerprint %s). Signed with the %s."), main_path, ContentSecurity::fingerprint(public_key).left(16), backup_path, ContentSecurity::fingerprint(backup_public_key).left(16), use_backup ? TTR("backup key") : TTR("main key"));
+	if (main_created || backup_created) {
+		const String text = vformat(TTR("New signing keys were made in %s. Save a copy of both files now, and keep the backup key somewhere else than the main key (for example on a USB stick). Games that were published with these keys only accept content signed by them; without the files you cannot update those games."), main_path.get_base_dir());
+		_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_WARNING, text);
+		key_note += "\n" + text;
+		if (keys_created_callback.is_valid()) {
+			keys_created_callback.call_deferred(main_path.get_base_dir());
+		}
+	}
 	return true;
 }
 
@@ -119,6 +199,7 @@ void ContentExportPlugin::_export_begin(const HashSet<String> &p_features, bool 
 	plan = ContentAnalyzer::Result();
 	private_key = String();
 	public_key = String();
+	backup_public_key = String();
 	key_note = String();
 
 	const Ref<EditorExportPreset> preset = get_export_preset();
@@ -179,7 +260,12 @@ void ContentExportPlugin::_export_begin(const HashSet<String> &p_features, bool 
 	Dictionary config;
 	config["format"] = ContentCatalog::FORMAT;
 	config["base_url"] = base_url;
-	config["public_key"] = public_key;
+	Array public_keys;
+	if (!public_key.is_empty()) {
+		public_keys.push_back(public_key);
+		public_keys.push_back(backup_public_key);
+	}
+	config["public_keys"] = public_keys;
 	config["local_dir"] = "content";
 	add_file(CONFIG_PACK_PATH, _utf8_bytes(JSON::stringify(config, "\t", true, true)), false);
 
@@ -212,6 +298,15 @@ ContentCatalog ContentExportPlugin::_make_catalog() const {
 	c.build_id = build_id;
 	c.created = created;
 	c.game_version = String(GLOBAL_GET("application/config/version"));
+	const Ref<EditorExportPreset> preset = get_export_preset();
+	if (preset.is_valid()) {
+		for (const String &part : String(preset->get(OPTION_WITHDRAWN)).split(",", false)) {
+			const String fp = part.strip_edges().to_lower();
+			if (fp.length() >= 16) {
+				c.revoked_keys.push_back(fp);
+			}
+		}
+	}
 	for (int i = 0; i < groups->get_groups().size(); i++) {
 		Ref<ContentGroup> g = groups->get_groups()[i];
 		if (g.is_null() || !plan.delivery.has(g->get_group_name())) {

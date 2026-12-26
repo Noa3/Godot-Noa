@@ -19,7 +19,7 @@ when no script uses them.
      files stay in the main pack and the export warns.
    - *Remote Pack*: an own pack that goes on your server.
 3. Export options (per preset, "Godot Noa > Content Packs"): *Base Url* (where the game finds the packs and the catalog),
-   *Signing Key File* (optional), *Allow Code In Packs* (off).
+   *Signing Key File*, *Backup Key File*, *Sign With*, *Withdrawn Keys* (all optional), *Allow Code In Packs* (off).
 4. Export as usual. Next to the game you get:
    - `content/` (local packs, `catalog.json`, `catalog.json.sig`): ship it with the game.
    - `<name>.content-server/` (remote packs, `catalog.json`, `catalog.json.sig`): upload its contents to the
@@ -64,11 +64,28 @@ disappear; assets that are already loaded keep their old data until loaded again
 
 - A pack is mounted only if its SHA-256 hash is the one in the catalog (local packs too; a pack checked once on
   this device is not hashed again while size and date are unchanged).
-- A catalog from a server is used only if the RSA signature (SHA-256) matches the public key inside the game. A
+- A catalog from a server is used only if the RSA signature (SHA-256) matches one of the public keys inside the game. A
   catalog that is older than the one in use is refused (replay).
-- The signing key is made on the first export and kept **outside the project**
-  (`<editor data>/content_packs/<project>/signing_key.pem`, or the file you choose). **Keep a copy**: games that
-  were published with it accept only content signed with the same key. Never put it in the project.
+- **Two signing keys.** The first export makes a main key and a backup key
+  (`<editor data>/content_packs/<project>/signing_key.pem` and `signing_key_backup.pem`, or the files you choose in
+  *Signing Key File* / *Backup Key File*). Both public halves go into the game; a catalog signed by either is
+  accepted. The editor tells you when it makes the keys and offers to save a copy (also under
+  **Project > Tools > Content Packs: Save Key Copy**). **Keep a copy of both, and the backup key in a different place
+  than the main key** (for example on a USB stick), never in the project: games that were published with these keys
+  accept only content signed by them. The backup file may hold only the public key if the private half lives
+  somewhere you do not want it on this PC; then you cannot sign with it from here.
+- **If the main key is lost or leaked:** set *Sign With* to *Backup Key* and list the fingerprint of the main key
+  (it is in the export report, 16 digits are enough; several are separated by commas) under *Withdrawn Keys*. Export
+  and upload the update. A game that loads this catalog remembers the withdrawal and refuses everything signed with
+  the withdrawn key from then on, also when it comes from an older cache. Be honest about the limit: until a player's
+  game has loaded that update, a leaked key can still be used against that player, so replace a leaked key quickly.
+  After that, ship a new game version with a new pair of keys. The export refuses to sign with a key that is in the
+  withdrawn list.
+- **https:** downloads use Godot's TLS. On Android the game checks certificates against the phone's own certificate
+  store (like the browser does); where the system gives none, it uses the certificate bundle that is built into Godot.
+  The project setting `network/tls/certificate_bundle_override` replaces both. Plain `http://` works, but Android 9 and
+  newer block it for apps in many cases, so use `https://` for a real server. The editor cannot try this for you:
+  nothing is uploaded, so test with a local server first.
 - A downloaded pack must not change the game's code, so packs hold **no scripts or native libraries by default**:
   the export refuses a group that contains `.gd`, `.cs`, `.gdextension`, `.so`, `.dll`... A scene in a pack may use
   scripts that are in the game. Files that scripts load by a computed path can be listed in `keep_in_main_pack`.

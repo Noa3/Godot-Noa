@@ -44,19 +44,31 @@ class ContentExportPlugin : public EditorExportPlugin {
 	Ref<ContentGroups> groups;
 	ContentAnalyzer::Result plan;
 	String groups_path;
-	String private_key;
+	String private_key; // The key the catalog is signed with.
 	String public_key;
+	String backup_public_key;
 	String base_url;
 	String key_note;
 	int64_t created = 0;
 	String build_id;
 
 	String _make_key_path(const Ref<EditorExportPreset> &p_preset) const;
+	String _make_backup_key_path(const Ref<EditorExportPreset> &p_preset, const String &p_main_path) const;
+	// Reads a key file, or makes a key and saves it there when p_create. Returns false (with a message) on trouble.
+	bool _read_or_make_key(const String &p_path, bool p_create, const Ref<EditorExportPlatform> &p_platform, String &r_pem, bool &r_created);
 	bool _load_or_create_key(const Ref<EditorExportPreset> &p_preset, const Ref<EditorExportPlatform> &p_platform);
 	ContentCatalog _make_catalog() const;
 	void _message(const Ref<EditorExportPlatform> &p_platform, EditorExportPlatform::ExportMessageType p_type, const String &p_text) const;
 
 public:
+	// Where the editor wants to hear about new keys (so that it can offer to save a copy). Argument: the key folder.
+	static Callable keys_created_callback;
+	// The folder of the signing keys of the open project when no file was chosen in the export options.
+	static String get_default_key_dir();
+
+	static constexpr const char *OPTION_BACKUP_KEY = "godot_noa/content_packs/backup_key_file";
+	static constexpr const char *OPTION_SIGN_WITH = "godot_noa/content_packs/sign_with";
+	static constexpr const char *OPTION_WITHDRAWN = "godot_noa/content_packs/withdrawn_keys";
 	static constexpr const char *OPTION_BASE_URL = "godot_noa/content_packs/base_url";
 	static constexpr const char *OPTION_ALLOW_CODE = "godot_noa/content_packs/allow_code_in_packs";
 	static constexpr const char *OPTION_KEY = "godot_noa/content_packs/signing_key_file";

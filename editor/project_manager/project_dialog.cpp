@@ -31,6 +31,7 @@
 #include "project_dialog.h"
 
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
@@ -633,6 +634,16 @@ void ProjectDialog::ok_pressed() {
 			err = ProjectOperations::duplicate_project(project_origin_path, project_destination_path);
 			if (err != OK) {
 				dialog_error->set_text(vformat(TTR("Couldn't duplicate project (error %d)."), err));
+				dialog_error->popup_centered();
+				return;
+			}
+		}
+
+		if (!is_origin_zip && ProjectOperations::unity_project_prepare && !FileAccess::exists(project_destination_path.path_join("project.godot"))) {
+			// Unity project folder: create project.godot (and .gdignore files for Unity's generated folders).
+			err = ProjectOperations::unity_project_prepare(project_destination_path);
+			if (err != OK) {
+				dialog_error->set_text(vformat(TTR("Couldn't convert the Unity project (error %d)."), err));
 				dialog_error->popup_centered();
 				return;
 			}

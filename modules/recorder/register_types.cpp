@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "live_recorder.h"
 #include "movie_capture.h"
 #include "movie_writer_apng.h"
 #include "movie_writer_ffmpeg.h"
@@ -63,6 +64,7 @@ void initialize_recorder_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(MovieCapture);
+	GDREGISTER_CLASS(LiveRecorder);
 	movie_capture_singleton = memnew(MovieCapture);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("MovieCapture", MovieCapture::get_singleton()));
 }

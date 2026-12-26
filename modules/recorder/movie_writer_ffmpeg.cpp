@@ -288,7 +288,7 @@ Error MovieWriterFFmpeg::write_begin(const Size2i &p_movie_size, uint32_t p_fps,
 	ffmpeg = find_ffmpeg();
 	ERR_FAIL_COND_V_MSG(ffmpeg.is_empty(), ERR_UNAVAILABLE, "ffmpeg was not found. Install ffmpeg (https://ffmpeg.org/download.html) or set the project setting editor/movie_writer/ffmpeg/path.");
 
-	extension = Engine::get_singleton()->get_write_movie_path().get_extension().to_lower();
+	extension = p_base_path.get_extension().to_lower();
 	String base = p_base_path.get_basename();
 	if (base.is_relative_path()) {
 		base = "res://" + base;

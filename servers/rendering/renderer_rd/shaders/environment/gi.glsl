@@ -203,8 +203,29 @@ vec3 reconstruct_position(ivec2 screen_pos) {
 // of patterns along the probe grid.
 //
 // Positions are in probe units of the cascade (0 to probe_axis_size - 1 along each axis).
+// Debug builds only: filter the SDF texture by hand (eight texelFetch) as a real GPU does, for machines whose sampler returns the nearest
+// texel (lavapipe). Bit 31 of bblight_steps (environment variable BBLIGHT_EMU, see gi.cpp).
+#ifdef BBLIGHT_EMU_FILTER
+float emu_sdf_filter(uint p_cascade, vec3 p_uvw) {
+	vec3 p = p_uvw * sdfgi.grid_size - 0.5;
+	ivec3 i0 = ivec3(floor(p));
+	vec3 f = p - vec3(i0);
+	ivec3 mx = ivec3(sdfgi.grid_size) - 1;
+	float r = 0.0;
+	for (int k = 0; k < 8; k++) {
+		ivec3 o = ivec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+		float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) * (o.z == 1 ? f.z : 1.0 - f.z);
+		r += w * texelFetch(sampler3D(sdf_cascades[p_cascade], linear_sampler), clamp(i0 + o, ivec3(0), mx), 0).r;
+	}
+	return r;
+}
+#define SDF_R(m_c, m_uvw) (((params.bblight_steps & 0x80000000u) != 0u) ? emu_sdf_filter(m_c, m_uvw) : textureLod(sampler3D(sdf_cascades[m_c], linear_sampler), m_uvw, 0.0).r)
+#else
+#define SDF_R(m_c, m_uvw) textureLod(sampler3D(sdf_cascades[m_c], linear_sampler), m_uvw, 0.0).r
+#endif
+
 float bblight_sdf(uint cascade, vec3 uvw) {
-	return textureLod(sampler3D(sdf_cascades[cascade], linear_sampler), uvw, 0.0).r * 255.0 - 1.0;
+	return SDF_R(cascade, uvw) * 255.0 - 1.0;
 }
 
 // The start of the probe rays: from the surface point out along its normal. At a corner that point can still be in the dilated solid
@@ -400,13 +421,13 @@ void sdfvoxel_gi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_
 #ifdef BBLIGHT_VISIBILITY
 	// Debug views (debug builds, environment variable BBLIGHT_DEBUG_VIEW): 1 the best visibility of the 8 probes, 2 the share of the weight on
 	// probes that are blocked. Shown as the light, so a screenshot of the test scene shows them.
-	if ((params.bblight_steps >> 8) == 1u) {
+	if (((params.bblight_steps >> 8) & 255u) == 1u) {
 		diffuse_light = vec3(debug_max_visibility * 0.1);
-	} else if ((params.bblight_steps >> 8) == 2u) {
+	} else if (((params.bblight_steps >> 8) & 255u) == 2u) {
 		diffuse_light = vec3(debug_bad_weight / max(debug_all_weight, 1e-9) * 0.1);
-	} else if ((params.bblight_steps >> 8) == 3u) {
+	} else if (((params.bblight_steps >> 8) & 255u) == 3u) {
 		diffuse_light = vec3(-log2(max(debug_max_visibility, 1e-6)) / 6.0 * 0.05); // least solid length of the 8 probes, cells
-	} else if ((params.bblight_steps >> 8) == 4u) {
+	} else if (((params.bblight_steps >> 8) & 255u) == 4u) {
 		diffuse_light = vec3(debug_origin_d * 0.05);
 	}
 #endif
@@ -545,7 +566,7 @@ void sdfgi_process(vec3 vertex, vec3 normal, vec3 reflection, float roughness, o
 					vec3 pos = ray_pos - sdfgi.cascades[i].position;
 					pos *= sdfgi.cascades[i].to_cell * pos_to_uvw;
 
-					float fdistance = textureLod(sampler3D(sdf_cascades[i], linear_sampler), pos, 0.0).r * 255.0 - 1.1;
+					float fdistance = SDF_R(i, pos) * 255.0 - 1.1;
 
 					vec4 hit_light = vec4(0.0);
 					if (fdistance < softness) {
@@ -561,7 +582,7 @@ void sdfgi_process(vec3 vertex, vec3 normal, vec3 reflection, float roughness, o
 						pos = ray_pos - sdfgi.cascades[next_i].position;
 						pos *= sdfgi.cascades[next_i].to_cell * pos_to_uvw;
 
-						float fdistance2 = textureLod(sampler3D(sdf_cascades[next_i], linear_sampler), pos, 0.0).r * 255.0 - 1.1;
+						float fdistance2 = SDF_R(next_i, pos) * 255.0 - 1.1;
 
 						vec4 hit_light2 = vec4(0.0);
 						if (fdistance2 < softness) {

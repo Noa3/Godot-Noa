@@ -100,6 +100,50 @@ layout(push_constant, std430) uniform Params {
 params;
 
 const float PI = 3.14159265f;
+
+// Debug builds only: filter the 3D textures by hand (eight texelFetch), as a real GPU does, for machines whose sampler returns the nearest texel
+// (lavapipe). Switched by bit 7 of bblight_flags (environment variable BBLIGHT_EMU).
+#ifdef BBLIGHT_EMU_FILTER
+vec4 emu_filter(uint p_kind, uint p_cascade, vec3 p_uvw) {
+	vec3 p = p_uvw * params.grid_size - 0.5;
+	ivec3 i0 = ivec3(floor(p));
+	vec3 f = p - vec3(i0);
+	ivec3 mx = ivec3(params.grid_size) - 1;
+	vec4 r = vec4(0.0);
+	for (int k = 0; k < 8; k++) {
+		ivec3 o = ivec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+		ivec3 q = clamp(i0 + o, ivec3(0), mx);
+		float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) * (o.z == 1 ? f.z : 1.0 - f.z);
+		vec4 v;
+		if (p_kind == 0u) {
+			v = texelFetch(sampler3D(sdf_cascades[p_cascade], linear_sampler), q, 0);
+#ifndef MODE_RAYLOG
+		} else if (p_kind == 1u) {
+			v = texelFetch(sampler3D(light_cascades[p_cascade], linear_sampler), q, 0);
+		} else if (p_kind == 2u) {
+			v = texelFetch(sampler3D(aniso0_cascades[p_cascade], linear_sampler), q, 0);
+		} else {
+			v = texelFetch(sampler3D(aniso1_cascades[p_cascade], linear_sampler), q, 0);
+#else
+		} else {
+			v = vec4(0.0);
+#endif
+		}
+		r += w * v;
+	}
+	return r;
+}
+#define SDF_TEX(m_c, m_uvw) (((params.bblight_flags & 128u) != 0u) ? emu_filter(0u, m_c, m_uvw) : texture(sampler3D(sdf_cascades[m_c], linear_sampler), m_uvw))
+#define LIGHT_TEX(m_c, m_uvw) (((params.bblight_flags & 128u) != 0u) ? emu_filter(1u, m_c, m_uvw) : texture(sampler3D(light_cascades[m_c], linear_sampler), m_uvw))
+#define ANISO0_TEX(m_c, m_uvw) (((params.bblight_flags & 128u) != 0u) ? emu_filter(2u, m_c, m_uvw) : texture(sampler3D(aniso0_cascades[m_c], linear_sampler), m_uvw))
+#define ANISO1_TEX(m_c, m_uvw) (((params.bblight_flags & 128u) != 0u) ? emu_filter(3u, m_c, m_uvw) : texture(sampler3D(aniso1_cascades[m_c], linear_sampler), m_uvw))
+#else
+#define SDF_TEX(m_c, m_uvw) texture(sampler3D(sdf_cascades[m_c], linear_sampler), m_uvw)
+#define LIGHT_TEX(m_c, m_uvw) texture(sampler3D(light_cascades[m_c], linear_sampler), m_uvw)
+#define ANISO0_TEX(m_c, m_uvw) texture(sampler3D(aniso0_cascades[m_c], linear_sampler), m_uvw)
+#define ANISO1_TEX(m_c, m_uvw) texture(sampler3D(aniso1_cascades[m_c], linear_sampler), m_uvw)
+#endif
+
 const float GOLDEN_ANGLE = PI * (3.0 - sqrt(5.0));
 
 vec3 vogel_hemisphere(uint p_index, uint p_count, float p_offset) {
@@ -200,7 +244,7 @@ void main() {
 		float advance = 0.0;
 		while (advance < max_advance) {
 			vec3 uvw = (pos + ray_dir * advance) * pos_to_uvw;
-			float distance = texture(sampler3D(sdf_cascades[j], linear_sampler), uvw).r * 255.0 - 1.0;
+			float distance = SDF_TEX(j, uvw).r * 255.0 - 1.0;
 			if (steps < 48u) {
 				uint o = 8u + steps * 6u;
 				ray_log.data[o + 0] = float(j);
@@ -274,7 +318,7 @@ void main() {
 	bool buried = false;
 	if ((params.bblight_flags & 1u) != 0u) {
 		vec3 probe_uvw = (probe_pos - cascades.data[params.cascade].offset) * cascades.data[params.cascade].to_cell * pos_to_uvw;
-		buried = texture(sampler3D(sdf_cascades[params.cascade], linear_sampler), probe_uvw).r * 255.0 - 1.0 < 0.0;
+		buried = SDF_TEX(params.cascade, probe_uvw).r * 255.0 - 1.0 < 0.0;
 	}
 
 	for (uint i = 0; i < params.ray_count && !buried; i++) {
@@ -320,7 +364,7 @@ void main() {
 				//read how much to advance from SDF
 				uvw = (pos + ray_dir * advance) * pos_to_uvw;
 
-				float distance = texture(sampler3D(sdf_cascades[j], linear_sampler), uvw).r * 255.0 - 1.0;
+				float distance = SDF_TEX(j, uvw).r * 255.0 - 1.0;
 				if (distance < hit_distance) {
 					//consider hit
 					hit = true;
@@ -349,9 +393,9 @@ void main() {
 				if (j == hit_cascade) {
 					const float EPSILON = 0.001;
 					vec3 hit_gradient = (vec3(
-							texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw + vec3(EPSILON, 0.0, 0.0)).r - texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw - vec3(EPSILON, 0.0, 0.0)).r,
-							texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw + vec3(0.0, EPSILON, 0.0)).r - texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw - vec3(0.0, EPSILON, 0.0)).r,
-							texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw + vec3(0.0, 0.0, EPSILON)).r - texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw - vec3(0.0, 0.0, EPSILON)).r));
+							SDF_TEX(hit_cascade, uvw + vec3(EPSILON, 0.0, 0.0)).r - SDF_TEX(hit_cascade, uvw - vec3(EPSILON, 0.0, 0.0)).r,
+							SDF_TEX(hit_cascade, uvw + vec3(0.0, EPSILON, 0.0)).r - SDF_TEX(hit_cascade, uvw - vec3(0.0, EPSILON, 0.0)).r,
+							SDF_TEX(hit_cascade, uvw + vec3(0.0, 0.0, EPSILON)).r - SDF_TEX(hit_cascade, uvw - vec3(0.0, 0.0, EPSILON)).r));
 					vec3 hit_normal = normalize(hit_gradient);
 					if ((bb & 8u) != 0u) {
 						// In a thin wall the field is flat: no direction (normalize() of nothing is undefined), or the one of the far face. The face
@@ -361,10 +405,10 @@ void main() {
 					}
 					hit_facing = dot(hit_normal, ray_dir);
 
-					vec3 hit_light = texture(sampler3D(light_cascades[hit_cascade], linear_sampler), uvw).rgb;
-					vec4 aniso0 = texture(sampler3D(aniso0_cascades[hit_cascade], linear_sampler), uvw);
+					vec3 hit_light = LIGHT_TEX(hit_cascade, uvw).rgb;
+					vec4 aniso0 = ANISO0_TEX(hit_cascade, uvw);
 					vec3 hit_aniso0 = aniso0.rgb;
-					vec3 hit_aniso1 = vec3(aniso0.a, texture(sampler3D(aniso1_cascades[hit_cascade], linear_sampler), uvw).rg);
+					vec3 hit_aniso1 = vec3(aniso0.a, ANISO1_TEX(hit_cascade, uvw).rg);
 
 					//one liner magic
 					light.rgb = hit_light * (dot(max(vec3(0.0), (hit_normal * hit_aniso0)), vec3(1.0)) + dot(max(vec3(0.0), (-hit_normal * hit_aniso1)), vec3(1.0)));

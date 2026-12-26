@@ -1355,6 +1355,11 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 #endif
 	}
 #endif
+#ifdef DEBUG_ENABLED
+	if (!OS::get_singleton()->get_environment("BBLIGHT_EMU").is_empty()) {
+		push_constant.bblight_flags |= 128u;
+	}
+#endif
 
 	const float sky_irradiance_border_size = p_sky != nullptr ? p_sky->uv_border_size : 0.0f;
 	push_constant.sky_irradiance_border_size[0] = sky_irradiance_border_size;
@@ -2092,7 +2097,7 @@ void GI::SDFGI::bblight_debug_dump() {
 				pc.sky_color_or_orientation[1] = dir.y;
 				pc.sky_color_or_orientation[2] = dir.z;
 				pc.y_mult = y_mult;
-				pc.bblight_flags = 1 | (variant << 1);
+				pc.bblight_flags = 1 | (variant << 1) | (OS::get_singleton()->get_environment("BBLIGHT_EMU").is_empty() ? 0u : 128u);
 				RD::get_singleton()->buffer_clear(log_buffer, 0, sizeof(float) * (8 + 48 * 6));
 				RD::ComputeListID cl = RD::get_singleton()->compute_list_begin();
 				RD::get_singleton()->compute_list_bind_compute_pipeline(cl, gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_RAYLOG].get_rid());
@@ -4608,6 +4613,9 @@ void GI::init(SkyRD *p_sky) {
 #ifdef DEBUG_ENABLED
 		integrate_modes.push_back("\n#define MODE_RAYLOG\n");
 #endif
+#ifdef DEBUG_ENABLED
+		defines += "\n#define BBLIGHT_EMU_FILTER\n";
+#endif
 		sdfgi_shader.integrate.initialize(integrate_modes, defines);
 		sdfgi_shader.integrate_shader = sdfgi_shader.integrate.version_create();
 
@@ -4647,6 +4655,9 @@ void GI::init(SkyRD *p_sky) {
 		String defines = "\n#define SDFGI_OCT_SIZE " + itos(SDFGI::LIGHTPROBE_OCT_SIZE) + "\n";
 #ifndef BBLIGHT_DISABLED
 		defines += "\n#define BBLIGHT_VISIBILITY\n";
+#ifdef DEBUG_ENABLED
+		defines += "\n#define BBLIGHT_EMU_FILTER\n";
+#endif
 #endif
 
 		Vector<ShaderRD::VariantDefine> variants;
@@ -5025,6 +5036,11 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		push_constant.bblight_steps |= uint32_t(debug_view) << 8;
 #endif
 		push_constant.bblight_strength = CLAMP(float(GLOBAL_GET("rendering/global_illumination/bblight/strength")), 0.0f, 1.0f);
+	}
+#endif
+#ifdef DEBUG_ENABLED
+	if (!OS::get_singleton()->get_environment("BBLIGHT_EMU").is_empty()) {
+		push_constant.bblight_steps |= 0x80000000u; // Filter the SDF by hand, see gi.glsl.
 	}
 #endif
 

@@ -1,0 +1,16 @@
+{
+	"id": "vehicle_kit",
+	"name": "Vehicle Kit",
+	"version": "1.0.0",
+	"description": "A wheel collider like Unity's: suspension with spring and damper, forward and sideways friction curves, motor and brake torque, steering, ground hit data with slip for tyre tracks, and wheel poses. GDScript only, runs in every build of Godot-Noa.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/vehicle_kit",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"WheelCollider3D is a global class, no plugin is needed. Put the wheels as children of a RigidBody3D.",
+		"Works with Jolt and Godot Physics. Set the physics tick rate to at least 60.",
+		"Own work, no third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/vehicle_kit-1.0.0.zip",
+	"sha256": "5b60c6708ee6de4a5f7d43f7362f6310f5c008afb01932c8a78dd36da153c943"
+}

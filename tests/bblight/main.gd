@@ -25,6 +25,7 @@ extends Node3D
 #   --lshape=1        the box is an L-shaped prism (1.6 m wide, 2.2 m tall, 0.5 m thick, arm 0.5 m): its gap stays open in the door
 #   --ref=1           with --lshape: the L as static geometry (the reference that SDFGI voxelizes)
 #   --lflip           the L mesh itself is mirrored (the column on the right), for comparing with --objscale=-1,1,1
+#   --many=<n>        n more moving L meshes, each a different mesh (own field), along the back wall of the room
 #   --nosun           sky light only (no direct sun, so a static reference only differs by what it blocks)
 #   --bake=<0|1>      allow baking fields while running (default 1). 0 = like an exported game: only fields that already exist as files are used
 #   --objscale=x,y,z  scale of the object (also of the --ref L), a negative value mirrors it
@@ -51,15 +52,15 @@ func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 	add_child(mi)
 
 # L-shaped prism: a column on the left, a foot along the bottom, centered on its bounds.
-func _l_mesh() -> ArrayMesh:
-	var outline := PackedVector2Array([Vector2(0, 0), Vector2(1.6, 0), Vector2(1.6, 0.5), Vector2(0.5, 0.5), Vector2(0.5, 2.2), Vector2(0, 2.2)])
+func _l_mesh(foot := 1.6) -> ArrayMesh:
+	var outline := PackedVector2Array([Vector2(0, 0), Vector2(foot, 0), Vector2(foot, 0.5), Vector2(0.5, 0.5), Vector2(0.5, 2.2), Vector2(0, 2.2)])
 	var half := 0.25
 	if lflip:
 		for i in outline.size():
-			outline[i].x = 1.6 - outline[i].x
+			outline[i].x = foot - outline[i].x
 		outline.reverse()
 	var tri := Geometry2D.triangulate_polygon(outline)
-	var off := Vector3(-0.8, -1.1, 0)
+	var off := Vector3(-foot * 0.5, -1.1, 0)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(0, tri.size(), 3):
@@ -99,6 +100,7 @@ func _ready() -> void:
 	var ref := 0
 	var fields := 1
 	var nosun := false
+	var many := 0
 	var bake := 1
 	var objscale := Vector3.ONE
 	for a in OS.get_cmdline_user_args():
@@ -134,6 +136,8 @@ func _ready() -> void:
 			obj_size = Vector3(float(v[0]), float(v[1]), float(v[2]))
 		elif a.begins_with("--lshape="):
 			lshape = int(a.substr(9))
+		elif a.begins_with("--many="):
+			many = int(a.substr(7))
 		elif a.begins_with("--bake="):
 			bake = int(a.substr(7))
 		elif a.begins_with("--objscale="):
@@ -253,6 +257,13 @@ func _ready() -> void:
 			dyn_obj.add_child(proxy)
 		if dyn_obj.get_parent() == null:
 			add_child(dyn_obj)
+
+	for i in many:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _l_mesh(1.0 + 0.04 * i)
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		mi.position = Vector3(-2.7 + 0.28 * i, 1.1, -2.8)
+		add_child(mi)
 
 	var c := Camera3D.new()
 	add_child(c)

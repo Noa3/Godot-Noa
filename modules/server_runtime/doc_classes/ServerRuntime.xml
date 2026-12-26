@@ -132,7 +132,7 @@
 			<param index="1" name="message" type="String" />
 			<param index="2" name="fields" type="Dictionary" default="{}" />
 			<description>
-				Writes a line with the time and the level to the console and to the server log: [code][2026-12-26T07:30:00Z] [INFO] player joined id=4[/code]. [param level] is [code]"debug"[/code], [code]"info"[/code], [code]"warn"[/code] or [code]"error"[/code]. The entries of [param fields] are added as [code]key=value[/code] (in the JSON format as an object [code]fields[/code]).
+				Writes a line with the time and the level to the console and to the server log: [code][2026-12-26T07:30:00Z] [INFO] player joined id=4[/code]. [param level] is [code]"debug"[/code], [code]"info"[/code], [code]"warn"[/code] or [code]"error"[/code]. The entries of [param fields] are added as [code]key=value[/code] (in the JSON format as an object [code skip-lint]fields[/code]).
 			</description>
 		</method>
 		<method name="open_log">

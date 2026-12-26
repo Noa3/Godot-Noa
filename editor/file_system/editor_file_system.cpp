@@ -3639,6 +3639,15 @@ Error EditorFileSystem::make_dir_recursive(const String &p_path, const String &p
 Error EditorFileSystem::copy_file(const String &p_from, const String &p_to) {
 	RETURN_IF_ERROR(_copy_file(p_from, p_to));
 
+	// Companion files (like "<script>.gd.layout") follow their file. Copying a whole directory
+	// already copies them as ordinary files.
+	for (const String &extension : companion_extensions) {
+		if (FileAccess::exists(p_from + extension)) {
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+			da->copy(p_from + extension, p_to + extension);
+		}
+	}
+
 	EditorFileSystemDirectory *parent = get_filesystem_path(p_to.get_base_dir());
 	ERR_FAIL_NULL_V(parent, ERR_FILE_NOT_FOUND);
 

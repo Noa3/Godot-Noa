@@ -74,6 +74,7 @@ class GraphScriptView : public VBoxContainer {
 		int to_node = -1;
 		int to_port = -1;
 	} pending;
+	Vector2 last_mouse_position; // In graph coordinates, from the last mouse event.
 	enum DialogMode {
 		DIALOG_EDIT,
 		DIALOG_INSERT,
@@ -135,7 +136,9 @@ class GraphScriptView : public VBoxContainer {
 	void _inline_edited(const String &p_text, int p_node, int p_port);
 	void _move_statement(int p_moved, int p_anchor, int p_port);
 	void _connection_to_empty(const StringName &p_from, int p_from_port, const Vector2 &p_position);
-	void _clear_pending();
+	void _disconnect_value(const PendingDisconnect &p_picked);
+	void _graph_input(const Ref<InputEvent> &p_event);
+	void _finish_drag();
 	void _drag_ended();
 	void _save_layout();
 	void _reset_layout();

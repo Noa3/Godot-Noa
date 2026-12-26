@@ -129,7 +129,7 @@
 			If larger than [member load_distance], cells up to this distance get the stand-in (level 1 of the [CellSource]).
 		</member>
 		<member name="source" type="CellSource" setter="set_source" getter="get_source">
-			Where the content of the cells is.
+			Where the content of the cells is. If empty when the game starts, a [CellSource] with the default path scheme is used.
 		</member>
 		<member name="space_id" type="int" setter="set_space_id" getter="get_space_id" default="0">
 			The [member WorldSpace3D.space_id] the cells belong to.

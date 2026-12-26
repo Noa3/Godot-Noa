@@ -75,7 +75,6 @@ void CellSource::_bind_methods() {
 // ------------------------------------------------------------ WorldStreamer3D
 
 WorldStreamer3D::WorldStreamer3D() {
-	source.instantiate();
 }
 
 void WorldStreamer3D::set_enabled(bool p_enabled) {
@@ -599,6 +598,11 @@ void WorldStreamer3D::_notification(int p_what) {
 			if (Engine::get_singleton()->is_editor_hint()) {
 				return;
 			}
+			if (source.is_null()) {
+				// No source set: use the default path scheme ("res://world/cell_{x}_{y}_{z}.tscn").
+				// Created here and not in the constructor so that the class default stays empty.
+				source.instantiate();
+			}
 			set_process_internal(true);
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
@@ -630,9 +634,6 @@ void WorldStreamer3D::_notification(int p_what) {
 
 PackedStringArray WorldStreamer3D::get_configuration_warnings() const {
 	PackedStringArray warnings = Node::get_configuration_warnings();
-	if (source.is_null()) {
-		warnings.push_back(RTR("Set a Source, it tells the streamer where the content of each cell is."));
-	}
 	if (!_get_container()) {
 		warnings.push_back(RTR("The streamer needs a parent (or a Container) to put the loaded cells under."));
 	}

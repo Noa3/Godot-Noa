@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Texture2D" path="res://art/streamed.png" id="2"]
+[ext_resource type="Resource" path="res://textures/wall.tres" id="3"]
+
+[sub_resource type="CellSource" id="cells"]
+template = "res://world/cell_{x}_{y}_{z}.tscn"
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+metadata/cells = SubResource("cells")
+metadata/streamed = ExtResource("2")
+metadata/wall = ExtResource("3")

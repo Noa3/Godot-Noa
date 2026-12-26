@@ -57,6 +57,10 @@ func request(graph : TextureGraph, priority : int = 0, size_override : int = 0) 
 	r.graph = graph
 	r.priority = priority
 	r.size = size_override
+	if is_shut_down:
+		# Nothing renders any more: the request ends at once, without a message.
+		r.state = RequestState.FAILED
+		return r
 	_sequence += 1
 	r.sequence = _sequence
 	_queue.push_back(r)
@@ -70,6 +74,33 @@ func get_queue_size() -> int:
 func cancel_all() -> void:
 	for r in _queue.duplicate():
 		r.cancel()
+
+## True after [method shutdown]. Requests then give null without a message.
+var is_shut_down : bool = false
+
+## Ends the generator for good: cancels the queue, waits for the buffer that renders now, then frees
+## the generator's own RenderingDevice on its own thread. Call it before [code]get_tree().quit()[/code]
+## if you want to wait for it; a game that just quits gets the same through the autoload's exit.
+## Graphs, textures and results that are still alive afterwards stay valid (ready textures are plain
+## ImageTexture objects); new generation gives null.
+func shutdown() -> void:
+	if is_shut_down:
+		return
+	is_shut_down = true
+	cancel_all()
+	paused = true
+	await wait_idle()
+	mm_renderer.shutdown()
+
+func _exit_tree() -> void:
+	# Synchronous: nothing may be awaited while the tree closes.
+	if is_shut_down:
+		return
+	is_shut_down = true
+	for r in _queue.duplicate():
+		r.state = RequestState.CANCELLED
+		_queue.erase(r)
+	mm_renderer.shutdown()
 
 func _pick_next() -> Request:
 	var best : Request = null
@@ -117,6 +148,8 @@ func get_size_for(graph : TextureGraph, size_override : int) -> int:
 ## Generates [param graph] now and returns the result. [param keep_raw]: skip the cache and the
 ## baked files, and keep the Image objects of the result (used by baking and tests).
 func generate_now(graph : TextureGraph, size_override : int = 0, keep_raw : bool = false) -> TextureGraphResult:
+	if is_shut_down:
+		return null
 	var started : int = Time.get_ticks_msec()
 	if not keep_raw:
 		var baked : TextureGraphResult = graph.load_baked()
@@ -135,8 +168,12 @@ func generate_now(graph : TextureGraph, size_override : int = 0, keep_raw : bool
 		push_error("TextureGraph: generating textures needs the Forward+ or Mobile renderer (a RenderingDevice). With the Compatibility renderer use baked files: set 'Baked folder' on the graph.")
 		return null
 	await _acquire()
+	mm_renderer.clear_failure()
 	var raw : Dictionary = await _render(graph, size)
 	_release()
+	if not mm_renderer.failure.is_empty():
+		# One clear message was printed by the renderer; nothing half made is returned or cached.
+		return null
 	if raw.is_empty():
 		return null
 	var images : Dictionary = raw.images
@@ -273,6 +310,8 @@ func _render(graph : TextureGraph, size : int) -> Dictionary:
 	if mat.get_source(TextureGraph.INPUT_SSS) != null:
 		wanted.push_back(["sss", TextureGraph.OUTPUT_SSS])
 	for w in wanted:
+		if not mm_renderer.failure.is_empty():
+			break
 		var texture = await mat.render_output_to_texture(w[1], Vector2i(size, size))
 		var image : Image = await _read_image(texture)
 		if image != null:

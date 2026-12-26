@@ -21,7 +21,7 @@ func _notification(what : int) -> void:
 				await mm_renderer.thread_run(in_thread_free_rid, [rid, rd])
 
 static func in_thread_free_rid(texture_rid, rendering_device):
-	if texture_rid.is_valid():
+	if texture_rid.is_valid() and is_instance_valid(rendering_device):
 		rendering_device.free_rid(texture_rid)
 
 func get_texture_rid(target_rd : RenderingDevice) -> RID:
@@ -47,7 +47,7 @@ func set_texture_rid(new_rid : RID, size : Vector2i, format : RenderingDevice.Da
 	if new_rid == rid:
 		texture_needs_update = true
 		return
-	if rid.is_valid():
+	if rid.is_valid() and is_instance_valid(rd):
 		rd.free_rid(rid)
 	rd = new_rd
 	rid = new_rid
@@ -56,7 +56,7 @@ func set_texture_rid(new_rid : RID, size : Vector2i, format : RenderingDevice.Da
 	texture_needs_update = true
 
 func in_thread_get_texture() -> Texture2D:
-	if texture_needs_update:
+	if texture_needs_update and is_instance_valid(rd):
 		var byte_data : PackedByteArray = rd.texture_get_data(rid, 0)
 		var image_format : Image.Format
 		match texture_format:
@@ -77,7 +77,7 @@ func in_thread_get_texture() -> Texture2D:
 
 func get_texture() -> Texture2D:
 	if texture_needs_update:
-		if rd and rid.is_valid():
+		if is_instance_valid(rd) and rid.is_valid():
 			await mm_renderer.thread_run(in_thread_get_texture)
 	return texture
 
@@ -109,7 +109,7 @@ func set_texture(new_texture : ImageTexture) -> void:
 				texture.set_image(image)
 				texture_format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
 		texture_size = image.get_size()
-	if rid.is_valid():
+	if rid.is_valid() and is_instance_valid(rd):
 		rd.free_rid(rid)
 	rid = RID()
 

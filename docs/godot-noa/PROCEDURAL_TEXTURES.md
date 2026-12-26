@@ -124,6 +124,24 @@ lassen) ist die nächste Stufe, siehe unten.
 - Bilder: keine Texturen von Material Makers Website, keine Bild-Knoten mit eingebetteten Bildern in den Beispielen
   (geprüft). Nichts von Substance, nichts von Unity oder Unreal.
 
+## Beenden und volle Grafikkarte
+
+- **Beenden**: Das Paket erzeugt ein eigenes lokales `RenderingDevice` auf seinem Render-Thread. Ein lokales
+  Gerät ist ein `Object` ohne Referenzzählung, niemand außer dem Paket gibt es frei. Beim Beenden gibt das
+  Paket es jetzt selbst frei, und zwar auf dem Thread, der es erzeugt hat (`TextureGraphs.shutdown()`).
+  Ein Spiel, das einfach beendet, braucht nichts zu tun: der Autoload ruft es beim Verlassen des Baums auf
+  (`_exit_tree` von `TextureGraphs` und `mm_renderer`). Wer warten will, ruft `await TextureGraphs.shutdown()`
+  vor `get_tree().quit()` auf; ein zweiter Aufruf ist harmlos. Danach liefern `generate_now()` und
+  `request()` still `null`; schon fertige `ImageTexture`-Ergebnisse bleiben gültig.
+- Test: `shutdown` läuft am Ende jedes Testlaufs. Mit dem Schalter `noshutdown` (`-- nodes noshutdown`) lässt
+  das Paket das Gerät wie früher liegen, zum Vergleich der Exit-Codes.
+- Die Meldung „N RIDs ... were leaked“ beim Freigeben kommt von Generatoren, die beim Beenden noch leben; die
+  Engine räumt sie dabei auf. Sie ist harmlos.
+- **Volle Grafikkarte**: Kann das Paket eine Textur oder einen Puffer nicht anlegen, merkt es sich den ersten
+  Fehler, bricht dieses Bild ab und gibt `null` zurück. Es gibt dann eine klare Fehlermeldung („the texture
+  is skipped, the game keeps running ... out of memory“) und nicht eine pro Puffer. Das nächste Bild wird
+  normal versucht (Test `oom`).
+
 ## Grenzen (ehrlich)
 
 - **Renderer**: Erzeugen braucht ein RenderingDevice (Forward+ oder Mobile). Compatibility und Web: Backen.
@@ -152,7 +170,7 @@ lassen) ist die nächste Stufe, siehe unten.
 
 Kommandos (im Ordner des Repos):
 
-    godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified contexts
+    godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified contexts oom
 
 - `nodes`: rendert jeden Knoten einmal (64²) und meldet, was nicht übersetzt.
 - `examples`: erzeugt die 10 Beispiele (256²).
@@ -161,6 +179,7 @@ Kommandos (im Ordner des Repos):
 - `determinism`: zweimal erzeugen, Bild bitgleich.
 - `tiling`: Naht-Messung über den Rand.
 - `contexts`: Knoten, die Nachbarn brauchen (`twist`, `sdf3d_bend`), in einer Kette gerendert.
+- `oom`: Textur-Anlegen schlägt nach drei Texturen fehl (volle Karte): ein Fehler, `null`, danach geht es wieder.
 - `minified`: verkleinerte Knoten- und Rezeptdateien geben dasselbe Bild.
 - Vorschau: `godot --path packages/procedural-textures res://tests/preview.tscn -- <Ordner> <Größe als Zweierpotenz> [Namen]`
   rendert jedes Beispiel als beleuchtete Kugel und Wand (braucht ein Fenster, `xvfb-run` geht);

@@ -23,8 +23,51 @@ func _ready() -> void:
 			"tiling": failures += await test_tiling()
 			"minified": failures += await test_minified()
 			"contexts": failures += await test_contexts()
+			"oom": failures += await test_out_of_memory()
+			"noshutdown": pass
+	if not args.has("noshutdown"):
+		failures += await test_shutdown()
 	print("TESTS DONE, failures: ", failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+## A full graphics card: texture creation fails after a few textures. The graph must give null with
+## one error, no flood, and the next graph (card free again) must work.
+func test_out_of_memory() -> int:
+	var graph : TextureGraph = TextureGraph.new()
+	graph.recipe_path = ExampleDir.path_join("rusted_metal.ptex")
+	graph.use_cache = false
+	mm_renderer.test_fail_creation_after = 3
+	var started : int = Time.get_ticks_msec()
+	var failed : TextureGraphResult = await TextureGraphs.generate_now(graph, 128, true)
+	var took : int = Time.get_ticks_msec() - started
+	mm_renderer.test_fail_creation_after = -1
+	var message : String = mm_renderer.failure
+	var again : TextureGraphResult = await TextureGraphs.generate_now(graph, 128, true)
+	var ok : bool = failed == null and not message.is_empty() and again != null
+	print("out of memory: %s (first graph %s after %d ms, message '%s', next graph %s)" % ["ok" if ok else "FAIL", "gave null" if failed == null else "RENDERED", took, message.left(60), "ok" if again != null else "FAILED"])
+	return 0 if ok else 1
+
+## Ends the generator like a game does before it quits (see TextureGraphs.shutdown). Run the tests with
+## "noshutdown" to leave the device alone, for comparing exit codes. A second call and a request
+## afterwards must be harmless.
+func test_shutdown() -> int:
+	var failures : int = 0
+	var graph : TextureGraph = TextureGraph.new()
+	graph.recipe_path = ExampleDir.path_join("tiles.ptex")
+	graph.use_cache = false
+	var late : TextureGraph = TextureGraph.new()
+	late.recipe_path = ExampleDir.path_join("wood.ptex")
+	late.use_cache = false
+	var before : TextureGraphResult = await TextureGraphs.generate_now(graph, 64, true)
+	await TextureGraphs.shutdown()
+	await TextureGraphs.shutdown()
+	var after : TextureGraphResult = await TextureGraphs.generate_now(late, 64, true)
+	var queued : TextureGraphs.Request = TextureGraphs.request(late, 0, 64)
+	var queued_result : TextureGraphResult = await queued.wait()
+	var ok : bool = before != null and after == null and queued_result == null and TextureGraphs.is_shut_down
+	print("shutdown: %s (result before: %s, result after: %s, queue: %d)" % ["ok" if ok else "FAIL", before != null, after != null, TextureGraphs.get_queue_size()])
+	TextureGraphs.cancel_all()
+	return 0 if ok else 1
 
 ## Nodes that cannot render alone: fast_blur_shader is a helper that only works inside fast_blur, the
 ## two 3D nodes need a shape in front and a ray marcher behind them (they are tested in test_contexts).

@@ -53,6 +53,8 @@ class RIDs:
 			print("RID is invalid")
 
 	func free_rids(rd : RenderingDevice):
+		if not is_instance_valid(rd):
+			return
 		for r in rids.keys():
 			if r.is_valid():
 				#push_warning("Freeing RID %s (%s)" % [ str(r), rids[r] ])
@@ -396,7 +398,16 @@ func create_texture(rd : RenderingDevice, texture_size : Vector2i, texture_type 
 
 	var view : RDTextureView = RDTextureView.new()
 
-	return rd.texture_create(fmt, view, [])
+	var texture_rid : RID = RID()
+	if mm_renderer.test_fail_creation_after == 0:
+		pass # the tests make a full graphics card this way
+	else:
+		if mm_renderer.test_fail_creation_after > 0:
+			mm_renderer.test_fail_creation_after -= 1
+		texture_rid = rd.texture_create(fmt, view, [])
+	if not texture_rid.is_valid():
+		mm_renderer.report_failure("A %d x %d texture could not be created: the graphics card is probably out of memory." % [texture_size.x, texture_size.y])
+	return texture_rid
 
 func create_output_texture(rd : RenderingDevice, texture_size : Vector2i, texture_type : int, is_framebuffer : bool = false) -> RID:
 	var usage_bits : int
@@ -412,6 +423,9 @@ func create_depth_texture(rd : RenderingDevice, texture_size : Vector2i) -> RID:
 
 func get_parameter_uniforms(rd : RenderingDevice, shader : RID, rids : RIDs) -> RID:
 	var parameters_buffer : RID = rd.storage_buffer_create(parameter_values.size(), parameter_values)
+	if not parameters_buffer.is_valid():
+		mm_renderer.report_failure("A buffer of %d bytes could not be created: the graphics card is probably out of memory." % parameter_values.size())
+		return RID()
 	var parameters_uniform : RDUniform = RDUniform.new()
 	parameters_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
 	parameters_uniform.binding = 0
@@ -454,6 +468,9 @@ func create_buffers_uniform_list(rd : RenderingDevice, buffers : Array[PackedByt
 	var binding : int = 0
 	for b in buffers:
 		var buffer : RID = rd.storage_buffer_create(b.size(), b)
+		if not buffer.is_valid():
+			mm_renderer.report_failure("A buffer of %d bytes could not be created: the graphics card is probably out of memory." % b.size())
+			return []
 		rids.add(buffer, "buffer")
 		var uniform : RDUniform = RDUniform.new()
 		uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER

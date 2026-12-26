@@ -25,11 +25,12 @@ signal free_rendering_device
 var started : bool = false
 # Set when the tree is leaving: nothing may be sent to the rendering thread any more.
 var stopped : bool = false
+var shut_down : bool = false
 
 # Nothing is created before the first texture is requested, so a game that includes the
 # package but does not use it at startup pays nothing for it.
 func ensure_started() -> void:
-	if started:
+	if started or shut_down:
 		return
 	started = true
 	shader_error_handler = load("res://addons/noa_textures/engine/shader_error_handler.gd").new()
@@ -144,10 +145,10 @@ func thread_loop():
 		rendering_mutex.lock()
 		var running : bool = rendering_thread_running
 		if not running:
-			# Stop request: drop our reference to the rendering device on the thread that made it,
-			# so that (when nothing else holds it) the device and its Vulkan objects are destroyed
-			# here and not by whichever thread frees the autoload last during shutdown.
-			_rendering_device = null
+			# Stop request: free the rendering device on the thread that made it. A local
+			# RenderingDevice is an Object, not reference counted: nobody else frees it, and a device
+			# that is still alive when the engine shuts down its own Vulkan device can crash the driver.
+			_free_rendering_device()
 			rendering_mutex.unlock()
 			break
 		var rv = rendering_callable.callv(rendering_parameters)
@@ -168,6 +169,11 @@ func thread_run(c : Callable, p : Array = [], stop_thread = false):
 		rendering_thread_working = true
 		while not rendering_mutex.try_lock() and is_inside_tree():
 			await get_tree().process_frame
+		if shut_down and not stop_thread:
+			# Shutdown came while this call waited for its turn.
+			rendering_mutex.unlock()
+			rendering_thread_working = false
+			return null
 		rendering_callable = c
 		rendering_parameters = p
 		rendering_thread_running = not stop_thread
@@ -182,12 +188,87 @@ func thread_run(c : Callable, p : Array = [], stop_thread = false):
 			running = rendering_thread_running
 			rv = rendering_return_value
 			rendering_mutex.unlock()
+			if running and shut_down and (rendering_thread == null or not rendering_thread.is_alive()):
+				# The thread ended (shutdown) after this job was handed over: it will never run.
+				rv = null
+				break
+			if running:
+				OS.delay_usec(100)
 		rendering_thread_working = false
 		if is_inside_tree():
 			await get_tree().process_frame
 		return rv
 	else:
 		return await c.callv(p)
+
+## Set (diagnostics only) to leave the device alone at exit, the behaviour before shutdown() existed.
+## Run the tests with the user argument "noshutdown" to compare.
+var leak_device_on_exit : bool = false
+
+func _free_rendering_device() -> void:
+	var device : RenderingDevice = _rendering_device
+	_rendering_device = null
+	if device == null or not is_instance_valid(device):
+		return
+	if leak_device_on_exit:
+		print("NoaTextures: rendering device left alive on purpose (noshutdown)")
+		return
+	device.free()
+	print("NoaTextures: rendering device freed on its own thread")
+
+## Stops the rendering thread and frees the device on it. Safe to call twice. Work that is already
+## running finishes first; generators that are still alive afterwards find no device and give nothing.
+func shutdown() -> void:
+	if shut_down:
+		return
+	shut_down = true
+	stopped = true
+	if OS.get_cmdline_user_args().has("noshutdown"):
+		leak_device_on_exit = true
+	if rendering_thread != null and rendering_thread.is_started():
+		rendering_mutex.lock()
+		rendering_thread_running = false
+		rendering_mutex.unlock()
+		rendering_semaphore.post()
+		rendering_thread.wait_to_finish()
+		rendering_thread = null
+	elif _rendering_device != null:
+		_free_rendering_device()
+
+## The first thing that went wrong on the device since [method clear_failure] (usually: the graphics
+## card has no free memory). While it is set, every further render step ends at once and without a
+## message, so one full card gives one clear error and not one per buffer.
+var failure : String = ""
+## Tests only: after this many more textures every texture creation fails (-1 = never).
+var test_fail_creation_after : int = -1
+var _failure_msec : int = 0
+var _failure_mutex : Mutex = Mutex.new()
+const FAILURE_HOLD_MSEC : int = 3000
+
+## True while a failure is set. A failure that nobody cleared ends by itself after a few seconds,
+## so a card that was full once does not block the editor previews for ever.
+func has_failed() -> bool:
+	if failure.is_empty():
+		return false
+	if Time.get_ticks_msec() - _failure_msec > FAILURE_HOLD_MSEC:
+		clear_failure()
+		return false
+	return true
+
+func report_failure(message : String) -> void:
+	_failure_mutex.lock()
+	var first : bool = failure.is_empty()
+	if first:
+		failure = message
+		_failure_msec = Time.get_ticks_msec()
+	_failure_mutex.unlock()
+	if first:
+		push_error("TextureGraph: the texture is skipped, the game keeps running. %s" % message)
+
+func clear_failure() -> void:
+	_failure_mutex.lock()
+	failure = ""
+	_failure_mutex.unlock()
 
 func create_rendering_device():
 	rendering_device = RenderingServer.create_local_rendering_device()
@@ -245,11 +326,4 @@ func release_rendering_device(user) -> void:
 	free_rendering_device.emit()
 
 func _exit_tree() -> void:
-	stopped = true
-	if rendering_thread != null and rendering_thread.is_started():
-		rendering_mutex.lock()
-		rendering_thread_running = false
-		rendering_mutex.unlock()
-		rendering_semaphore.post()
-		rendering_thread.wait_to_finish()
-		rendering_thread = null
+	shutdown()

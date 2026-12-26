@@ -26,6 +26,10 @@ A tree (each node names its `parent`, "" = top). Three kinds:
 | `warp` | `rect` [x, y, w, h], `cols`, `rows`, optional `points` | A deformer: a lattice of (cols+1) x (rows+1) control points over `rect`. Everything below it is bent with the lattice (bilinear). Key shapes move the control points. |
 | `mesh` | `vertices`, `uvs` (flat x, y lists), `indices` (triangles), `texture`, `draw_order`, `opacity`, `color`, `blend`, `masks`, `mask_only` | A picture on a triangle mesh. `blend` is `normal`, `add` or `multiply`. `masks` lists mesh ids; the mesh is only drawn where these meshes are opaque. Smaller `draw_order` is drawn first. |
 
+Any node may also carry `hidden` (true: not drawn, key shapes kept) and `source` (`path`, `name`, `layer_id`, `rect`, `missing`),
+written by the PSD import to find the layer again on an update. The document has a matching `source` (`psd`, `canvas`,
+`origin`). Players ignore all of these.
+
 A mesh passes its vertices up through its parents: key-shape offsets first, then each warp and part on the way to the root.
 
 ## parameters

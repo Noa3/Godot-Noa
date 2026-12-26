@@ -31,6 +31,23 @@ func _ready() -> void:
   loudness of an audio bus moves the mouth) work on any figure that names its standard sliders.
 - **Hit areas:** `get_hit_area_at(point)` and the signal `hit_area_pressed` tell which part of the figure was clicked.
 
+## Make a figure from a PSD
+
+Paint the figure in layers (one layer per part: face, eye, eyelash, hair front, hair back, ...; group layers become
+parts). Then **Project > Tools > Puppeteer: Figure from PSD...** picks the PSD and writes `<name>.puppet` and
+`<name>_atlas.png` next to it: the layers are packed into an atlas and every layer gets a mesh that follows its outline.
+(Hidden layers are skipped. 8 and 16 bit RGB/grey PSDs with RLE or uncompressed layers; ZIP-compressed layers are left out
+with a warning.) The figure shows up as a scene like any other; sliders, key shapes and the rest are added on top.
+
+**Painting again is safe.** After you change the PSD run **Puppeteer: Update Figure from PSD...** and pick the same
+`.puppet`. Layers are matched by their Photoshop layer id, then by their path, then by a unique name, so renaming or moving a
+layer keeps its node. Everything you rigged stays: sliders, key shapes, deformers, parents, physics, expressions, motions
+and hand-moved mesh vertices (the vertices move with a layer that moved). What the update cannot keep is reported in a
+window: new layers (added), layers that are gone (the node stays but is hidden, so key shapes are not lost), and layers
+whose size changed (new mesh; their vertex key shapes are dropped because the old offsets no longer fit).
+
+The import tools live in `addons/puppeteer/editor/` and are not part of exported games.
+
 ## Demo
 
 `demo/puppeteer_demo.tscn` shows the figure Pomi with a panel built from the figure's own slider list, the expressions

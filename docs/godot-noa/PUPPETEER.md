@@ -30,6 +30,14 @@ for Inochi2D's `.inp` can be added later from its BSD-2 reference code.
   triangle array (one draw call). A masked mesh sits in a canvas item inside a clip group (`CANVAS_GROUP_MODE_CLIP_ONLY`)
   that draws the mask meshes. Inverted masks are not supported yet.
 
+## PSD import (stage 2a)
+
+`editor/psd_layers.gd` reads layers, groups, ids and pixels of a PSD (own reader; PR 418's reader can replace it once merged).
+`editor/rig_builder.gd` packs the layers into an atlas, builds one mesh per layer (outline with `BitMap` and `Geometry2D`,
+interior points, Delaunay) and writes the `.puppet`. An update matches layers by id, path, name (in that order) and keeps all
+rig data; the report lists added, removed, resized and moved layers. Editor scripts are skipped at export (`editor/export_filter.gd`).
+Tested with a PSD the test writes itself (`tests/run_psd.gd`); the file dialogs in Project > Tools were not clicked through.
+
 ## Measured (Linux container, 4 cores, optimised editor build, GL Compatibility on software rendering; desktop CPU numbers)
 
 Test figure Pomi: 13 meshes, 172 vertices, 24 key-shape bindings, 2 masks, 1 physics spring. `tests/measure.gd`.
@@ -47,4 +55,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, curve deformers (bend a mesh along a Curve2D), the editor (stage 2), the Live2D Cubism backend, `.inp` import.
+Inverted masks, curve deformers (bend a mesh along a Curve2D), the rest of the editor (stage 2b-d: key shape tools, deformers, physics panel), the Live2D Cubism backend, `.inp` import.

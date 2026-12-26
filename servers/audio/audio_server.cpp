@@ -129,6 +129,20 @@ void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
 #endif
 }
 
+bool AudioServer::_is_silent_bus_details(const AudioStreamPlaybackBusDetails &p_details) {
+	for (int i = 0; i < AuSC::MAX_BUSES_PER_PLAYBACK; i++) {
+		if (!p_details.bus_active[i]) {
+			continue;
+		}
+		for (int j = 0; j < AuSC::MAX_CHANNELS_PER_BUS; j++) {
+			if (p_details.volume[i][j].left != 0 || p_details.volume[i][j].right != 0) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 void AudioServer::_mix_step() {
 	bool solo_mode = false;
 
@@ -188,6 +202,40 @@ void AudioServer::_mix_step() {
 		// TODO: Currently this sets the volume of the stream to 0 which creates a linear interpolation between its previous volume and silence.
 		//  A more punchy option for fading out could be to just use the lookahead buffer.
 		bool fading_out = playback->state.load() == AudioStreamPlaybackListNode::FADE_OUT_TO_DELETION || playback->state.load() == AudioStreamPlaybackListNode::FADE_OUT_TO_PAUSE;
+
+		// A looping playback that is silent (all volumes zero, for example because it is out of range) is not mixed at all.
+		// It does not decode, and it jumps to where it would be when it becomes audible again.
+		if (virtual_loops) {
+			AudioStreamPlaybackBusDetails *details = playback->bus_details.load();
+			const bool playing = playback->state.load() == AudioStreamPlaybackListNode::PLAYING;
+			const bool silent = playing && details && _is_silent_bus_details(*details) && _is_silent_bus_details(*playback->prev_bus_details);
+			if (silent) {
+				if (!playback->is_virtual) {
+					double loop_begin, loop_end;
+					if (playback->stream_playback->get_loop_range(loop_begin, loop_end)) {
+						playback->is_virtual = true;
+						playback->virtual_seconds = 0.0;
+					}
+				}
+				if (playback->is_virtual) {
+					playback->virtual_seconds += double(buffer_size) * playback->pitch_scale.get() / get_mix_rate();
+					continue;
+				}
+			} else if (playback->is_virtual) {
+				playback->is_virtual = false;
+				double loop_begin, loop_end;
+				if (playing && playback->stream_playback->get_loop_range(loop_begin, loop_end) && loop_end > loop_begin) {
+					double position = playback->stream_playback->get_playback_position() + playback->virtual_seconds;
+					if (position >= loop_end) {
+						position = loop_begin + Math::fmod(position - loop_begin, loop_end - loop_begin);
+					}
+					playback->stream_playback->seek(position);
+				}
+				for (AudioFrame &frame : playback->lookahead) {
+					frame = AudioFrame(0, 0);
+				}
+			}
+		}
 
 		AudioFrame *buf = mix_buffer.ptrw();
 
@@ -456,6 +504,11 @@ void AudioServer::_mix_step() {
 }
 
 void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r) {
+	// Silent in this step and in the previous one: nothing to add, the output stays exactly as it is.
+	if (p_vol_start.left == 0 && p_vol_start.right == 0 && p_vol_final.left == 0 && p_vol_final.right == 0) {
+		return;
+	}
+
 	// TODO: In the future it could be nice to replace all of these hardcoded effects with something a bit cleaner and more flexible, but for now this is what we do to support 3D audio players.
 	if (p_highshelf_gain != 0) {
 		AudioFilterSW filter;
@@ -485,20 +538,31 @@ void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_sou
 			p_out_buf[frame_idx] += mixed;
 		}
 
-	} else {
+	} else if (p_vol_start.left == p_vol_final.left && p_vol_start.right == p_vol_final.right) {
+		// Steady volume, nothing to ramp.
 		for (unsigned int frame_idx = 0; frame_idx < buffer_size; frame_idx++) {
-			// TODO: Make lerp speed buffer-size-invariant if buffer_size ever becomes a project setting to avoid very small buffer sizes causing pops due to too-fast lerps.
-			float lerp_param = (float)frame_idx / buffer_size;
-			p_out_buf[frame_idx] += (p_vol_final * lerp_param + (1 - lerp_param) * p_vol_start) * p_source_buf[frame_idx];
+			p_out_buf[frame_idx] += p_vol_final * p_source_buf[frame_idx];
+		}
+	} else {
+		// The volume ramps linearly from the start to the final value over the buffer.
+		const AudioFrame step = (p_vol_final - p_vol_start) / (float)buffer_size;
+		AudioFrame vol = p_vol_start;
+		for (unsigned int frame_idx = 0; frame_idx < buffer_size; frame_idx++) {
+			p_out_buf[frame_idx] += vol * p_source_buf[frame_idx];
+			vol += step;
 		}
 	}
 }
 
 AudioServer::AudioStreamPlaybackListNode *AudioServer::_find_playback_list_node(Ref<AudioStreamPlayback> p_playback) {
-	for (AudioStreamPlaybackListNode *playback_list_node : playback_list) {
-		if (playback_list_node->stream_playback == p_playback) {
-			return playback_list_node;
-		}
+	// The playback remembers its entry, so this does not search the list, which would make every update
+	// of a playback cost as much as the number of playbacks (and all updates together the square of it).
+	if (p_playback.is_null()) {
+		return nullptr;
+	}
+	AudioStreamPlaybackListNode *node = static_cast<AudioStreamPlaybackListNode *>(p_playback->audio_server_list_node);
+	if (node && !node->removed_from_playback_list.is_set() && node->stream_playback == p_playback) {
+		return node;
 	}
 	return nullptr;
 }
@@ -541,6 +605,9 @@ void AudioServer::_delete_stream_playback_list_node(AudioStreamPlaybackListNode 
 	playback_list.erase(p_playback_node, [](AudioStreamPlaybackListNode *p) {
 		delete p->prev_bus_details;
 		delete p->bus_details.load();
+		if (p->stream_playback.is_valid() && p->stream_playback->audio_server_list_node == p) {
+			p->stream_playback->audio_server_list_node = nullptr;
+		}
 		p->stream_playback.unref();
 		delete p;
 	});
@@ -1087,6 +1154,7 @@ void AudioServer::start_playback_stream(Ref<AudioStreamPlayback> p_playback, con
 
 	playback_node->state.store(p_paused ? AudioStreamPlaybackListNode::PAUSED : AudioStreamPlaybackListNode::PLAYING);
 
+	p_playback->audio_server_list_node = playback_node;
 	playback_list.insert(playback_node);
 	playback_stream_count.increment();
 	playback_stream_idle_since_msec = 0;
@@ -1331,6 +1399,10 @@ void AudioServer::init_channels_and_buffers() {
 }
 
 void AudioServer::init() {
+	virtual_loops = GLOBAL_DEF_RST("audio/voices/virtual_loops", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_real_voices", PROPERTY_HINT_RANGE, "0,1024,1,or_greater"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_per_sound", PROPERTY_HINT_RANGE, "0,256,1,or_greater"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "audio/voices/inaudible_threshold_db", PROPERTY_HINT_RANGE, "-120,-30,0.1,suffix:dB"), -120.0f);
 	channel_disable_threshold_db = GLOBAL_DEF_RST(PropertyInfo(Variant::FLOAT, "audio/buses/channel_disable_threshold_db", PROPERTY_HINT_RANGE, "-80,0,0.1,suffix:dB"), -60.0);
 	channel_disable_frames = float(GLOBAL_DEF_RST(PropertyInfo(Variant::FLOAT, "audio/buses/channel_disable_time", PROPERTY_HINT_RANGE, "0,5,0.01,or_greater"), 2.0)) * get_mix_rate();
 	// TODO: Buffer size is hardcoded for now. This would be really nice to have as a project setting because currently it limits audio latency to an absolute minimum of 11ms with default mix rate, but there's some additional work required to make that happen. See TODOs in `_mix_step_for_channel`.

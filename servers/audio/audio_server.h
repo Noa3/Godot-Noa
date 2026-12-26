@@ -157,6 +157,9 @@ private:
 		AudioStreamPlaybackBusDetails *prev_bus_details = nullptr;
 		// The next few samples are stored here so we have some time to fade audio out if it ends abruptly at the beginning of the next mix.
 		AudioFrame lookahead[AuSC::LOOKAHEAD_BUFFER_SIZE];
+		// Audio thread only. A silent looping playback is not mixed (see `virtual_loops`) and counts the time it missed.
+		bool is_virtual = false;
+		double virtual_seconds = 0.0;
 	};
 
 	SafeList<AudioStreamPlaybackListNode *> playback_list;
@@ -191,6 +194,9 @@ private:
 	void init_channels_and_buffers();
 
 	void _mix_step();
+	static bool _is_silent_bus_details(const AudioStreamPlaybackBusDetails &p_details);
+	// Project setting audio/voices/virtual_loops.
+	bool virtual_loops = false;
 	void _mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r);
 
 	// Should only be called on the main thread.

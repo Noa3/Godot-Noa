@@ -123,11 +123,20 @@ private:
 	float _get_attenuation_db(float p_distance) const;
 
 	float panning_strength = 1.0f;
+	int priority = 128;
 	float cached_global_panning_strength = 0.5f;
 
 	/// Hash map storing the bus volumes during the panning update.
 	/// This hash map is stored as member for efficiency reasons.
 	HashMap<StringName, Vector<AudioFrame>> bus_volumes;
+
+	// What was last sent to the audio server, so that an unchanged update can be skipped.
+	HashMap<StringName, Vector<AudioFrame>> last_bus_volumes;
+	uint64_t last_playbacks_signature = 0;
+	float last_pitch_scale = 0.0f;
+	float last_linear_attenuation = 0.0f;
+	float last_filter_cutoff = 0.0f;
+	bool last_update_valid = false;
 
 protected:
 	// Where the sound of this player comes from, as heard by one listener. A node that
@@ -217,6 +226,9 @@ public:
 
 	void set_stream_paused(bool p_pause);
 	bool get_stream_paused() const;
+
+	void set_priority(int p_priority);
+	int get_priority() const;
 
 	void set_panning_strength(float p_panning_strength);
 	float get_panning_strength() const;

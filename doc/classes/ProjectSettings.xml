@@ -504,6 +504,18 @@
 		<member name="audio/video/video_delay_compensation_ms" type="int" setter="" getter="" default="0">
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
 		</member>
+		<member name="audio/voices/inaudible_threshold_db" type="float" setter="" getter="" default="-120.0">
+			A sound from [AudioStreamPlayer2D] or [AudioStreamPlayer3D] whose loudest channel is below this level is set to silence. The default is far below anything that can be heard. Values around [code]-70[/code] give the audio server more sounds that it can leave out when [member audio/voices/virtual_loops] is enabled, with no audible change in most games.
+		</member>
+		<member name="audio/voices/max_per_sound" type="int" setter="" getter="" default="0">
+			If above [code]0[/code], at most this many sounds that use the same stream are audible at the same time (for example [code]8[/code] for footsteps). The others are muted, the least important and quietest first, see [member AudioStreamPlayer3D.priority]. Applies to [AudioStreamPlayer2D] and [AudioStreamPlayer3D]. [code]0[/code] means no limit.
+		</member>
+		<member name="audio/voices/max_real_voices" type="int" setter="" getter="" default="0">
+			If above [code]0[/code], at most this many [AudioStreamPlayer2D] and [AudioStreamPlayer3D] sounds are audible at the same time. The others are muted, the least important and quietest first, see [member AudioStreamPlayer3D.priority]. Muted sounds keep playing silently; with [member audio/voices/virtual_loops] they are not even decoded. [code]0[/code] means no limit.
+		</member>
+		<member name="audio/voices/virtual_loops" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a looping sound that is silent (for example because it is out of range, see [member AudioStreamPlayer3D.max_distance], or below [member audio/voices/inaudible_threshold_db]) is not decoded or mixed. When it becomes audible again it continues at the place where it would be if it had been playing all the time. Works for [AudioStreamWAV] (PCM, forward loop), [AudioStreamOggVorbis] and [AudioStreamMP3]. This saves CPU time in scenes with many ambient sources. Requires a restart.
+		</member>
 		<member name="collada/use_ambient" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], ambient lights will be imported from COLLADA models as [DirectionalLight3D]. If [code]false[/code], ambient lights will be ignored.
 		</member>

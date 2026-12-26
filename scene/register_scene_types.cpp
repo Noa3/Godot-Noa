@@ -46,6 +46,7 @@
 #include "scene/animation/animation_tree.h"
 #include "scene/animation/tween.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/audio/audio_voice_limiter.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/aspect_ratio_container.h"
 #include "scene/gui/box_container.h"
@@ -1357,6 +1358,8 @@ void register_scene_types() {
 
 void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
+
+	AudioVoiceLimiter::cleanup();
 
 #ifdef DEBUG_ENABLED
 	SceneDebugger::deinitialize();

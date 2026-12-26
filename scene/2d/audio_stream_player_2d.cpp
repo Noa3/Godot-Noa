@@ -36,6 +36,7 @@
 #include "core/object/class_db.h"
 #include "scene/2d/audio_listener_2d.h"
 #include "scene/audio/audio_stream_player_internal.h"
+#include "scene/audio/audio_voice_limiter.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/world_2d.h"
@@ -57,6 +58,7 @@ void AudioStreamPlayer2D::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			AudioServer::get_singleton()->remove_listener_changed_callback(_listener_changed_cb, this);
+			AudioVoiceLimiter::forget_player(get_instance_id());
 		} break;
 
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
@@ -211,15 +213,57 @@ void AudioStreamPlayer2D::_update_panning() {
 		volume_vector.write[0] = AudioFrame(MAX(prev_sample[0], new_sample[0]), MAX(prev_sample[1], new_sample[1]));
 	}
 
-	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
-		AudioServer::get_singleton()->set_playback_bus_exclusive(playback, actual_bus, volume_vector);
+	// A sound that is too quiet to hear is set to exactly zero, so that the audio server can leave it out (see audio/voices/virtual_loops).
+	{
+		const float inaudible = Math::db_to_linear(GLOBAL_GET_CACHED(float, "audio/voices/inaudible_threshold_db"));
+		float loudest = 0.0f;
+		for (const AudioFrame &frame : volume_vector) {
+			loudest = MAX(loudest, MAX(frame.left, frame.right));
+		}
+		if (loudest < inaudible) {
+			volume_vector.fill(AudioFrame(0, 0));
+		} else if (AudioVoiceLimiter::is_enabled()) {
+			// With a limit of voices, only the most important ones are real, the others are muted.
+			if (AudioVoiceLimiter::get_singleton()->report(get_instance_id(), internal->stream.ptr(), priority, loudest)) {
+				volume_vector.fill(AudioFrame(0, 0));
+			}
+		}
 	}
 
+	// Nothing to tell the audio server when nothing changed since the last update (see AudioStreamPlayer3D).
+	uint64_t playbacks_signature = internal->stream_playbacks.size();
 	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
-		AudioServer::get_singleton()->set_playback_pitch_scale(playback, internal->pitch_scale);
-		if (playback->get_is_sample() && playback->get_sample_playback().is_valid()) {
-			Ref<AudioSamplePlayback> sample_playback = playback->get_sample_playback();
-			AudioServer::get_singleton()->update_sample_playback_pitch_scale(sample_playback, internal->pitch_scale);
+		playbacks_signature = playbacks_signature * 31 + (uint64_t)(uintptr_t)playback.ptr();
+	}
+	bool unchanged = last_update_valid && playbacks_signature == last_playbacks_signature && internal->pitch_scale == last_pitch_scale && actual_bus == last_bus && volume_vector.size() == last_volume_vector.size();
+	if (unchanged) {
+		const AudioFrame *a = volume_vector.ptr();
+		const AudioFrame *b = last_volume_vector.ptr();
+		for (int64_t i = 0; i < volume_vector.size(); i++) {
+			if (a[i].left != b[i].left || a[i].right != b[i].right) {
+				unchanged = false;
+				break;
+			}
+		}
+	}
+
+	if (!unchanged) {
+		last_update_valid = true;
+		last_playbacks_signature = playbacks_signature;
+		last_pitch_scale = internal->pitch_scale;
+		last_bus = actual_bus;
+		last_volume_vector = volume_vector;
+
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+			AudioServer::get_singleton()->set_playback_bus_exclusive(playback, actual_bus, volume_vector);
+		}
+
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+			AudioServer::get_singleton()->set_playback_pitch_scale(playback, internal->pitch_scale);
+			if (playback->get_is_sample() && playback->get_sample_playback().is_valid()) {
+				Ref<AudioSamplePlayback> sample_playback = playback->get_sample_playback();
+				AudioServer::get_singleton()->update_sample_playback_pitch_scale(sample_playback, internal->pitch_scale);
+			}
 		}
 	}
 
@@ -369,6 +413,14 @@ int AudioStreamPlayer2D::get_max_polyphony() const {
 	return internal->max_polyphony;
 }
 
+void AudioStreamPlayer2D::set_priority(int p_priority) {
+	priority = CLAMP(p_priority, 0, 255);
+}
+
+int AudioStreamPlayer2D::get_priority() const {
+	return priority;
+}
+
 void AudioStreamPlayer2D::set_panning_strength(float p_panning_strength) {
 	ERR_FAIL_COND_MSG(p_panning_strength < 0, "Panning strength must be a positive number.");
 	panning_strength = p_panning_strength;
@@ -441,6 +493,8 @@ void AudioStreamPlayer2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_polyphony", "max_polyphony"), &AudioStreamPlayer2D::set_max_polyphony);
 	ClassDB::bind_method(D_METHOD("get_max_polyphony"), &AudioStreamPlayer2D::get_max_polyphony);
 
+	ClassDB::bind_method(D_METHOD("set_priority", "priority"), &AudioStreamPlayer2D::set_priority);
+	ClassDB::bind_method(D_METHOD("get_priority"), &AudioStreamPlayer2D::get_priority);
 	ClassDB::bind_method(D_METHOD("set_panning_strength", "panning_strength"), &AudioStreamPlayer2D::set_panning_strength);
 	ClassDB::bind_method(D_METHOD("get_panning_strength"), &AudioStreamPlayer2D::get_panning_strength);
 
@@ -461,6 +515,7 @@ void AudioStreamPlayer2D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "attenuation", PROPERTY_HINT_EXP_EASING, "attenuation"), "set_attenuation", "get_attenuation");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_polyphony", PROPERTY_HINT_NONE, ""), "set_max_polyphony", "get_max_polyphony");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "panning_strength", PROPERTY_HINT_RANGE, "0,3,0.01,or_greater"), "set_panning_strength", "get_panning_strength");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "priority", PROPERTY_HINT_RANGE, "0,255,1"), "set_priority", "get_priority");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "area_mask", PROPERTY_HINT_LAYERS_2D_PHYSICS), "set_area_mask", "get_area_mask");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "playback_type", PROPERTY_HINT_ENUM, "Default,Stream,Sample"), "set_playback_type", "get_playback_type");

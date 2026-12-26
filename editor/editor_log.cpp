@@ -527,8 +527,12 @@ void EditorLog::_add_log_line(LogMessage &p_message, bool p_replace_previous) {
 		}
 	}
 
-	while (log->get_paragraph_count() > line_limit + 1) {
-		log->remove_paragraph(0, true);
+	const int excess_lines = log->get_paragraph_count() - (line_limit + 1);
+	if (excess_lines > 0) {
+		// Removing a line makes the log update the offsets of every line after it. To not pay for that on every new
+		// line once the log is full, remove some more lines than needed, in a single pass. Never go above the limit.
+		const int removed_lines = MIN(excess_lines + line_limit / 10, log->get_paragraph_count() - 1);
+		log->remove_paragraphs(0, removed_lines, true);
 	}
 }
 

@@ -180,6 +180,7 @@ void GraphScriptView::_build_graph(int p_function) {
 		}
 
 		const Color header = _header_color(node);
+		gn->set_meta("gs_header", header);
 		if (title_base.is_valid()) {
 			Ref<StyleBoxFlat> sb = title_base->duplicate();
 			sb->set_bg_color(header);

@@ -49,6 +49,10 @@ public:
 	// the nodes were a few pixels in the minimap.
 	virtual Rect2 get_minimap_bounds() const override;
 
+	// Nodes are drawn in the colour of their header (meta "gs_header"), so the kinds of nodes can
+	// be told apart in the minimap.
+	virtual Color get_minimap_node_color(const GraphElement *p_element) const override;
+
 	// The bounds for the given node rectangles and view, without any node access (so it can be
 	// tested). Rectangles are in the space of the scroll offset.
 	static Rect2 compute_minimap_bounds(const Vector<Rect2> &p_nodes, const Rect2 &p_view);

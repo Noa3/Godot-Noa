@@ -464,6 +464,30 @@ TEST_CASE("[GraphScriptEdit] a value is taken away or moved to another input") {
 	CHECK(lines_of(new_source)[4] == "\tif false:");
 }
 
+TEST_CASE("[GraphScriptEdit] a value taken from a typed parameter gets a default of that type") {
+	const String source = "extends Node\n\nfunc take(a: int, b: String, c: Vector3, d: Node, e: bool, f):\n\tpass\n\nfunc go():\n\ttake(1 + 2, \"x\" + \"y\", Vector3(1, 2, 3) * 2, get_parent(), 1 == 1, 5 + 5)\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://typed.gd", result);
+	const GraphScriptFunction *func = find_function(result, "go");
+	REQUIRE(func != nullptr);
+	const int call_id = statement_at(*func, 7);
+	REQUIRE(call_id >= 0);
+
+	// Statement inputs: 0 is the flow, then arg0..arg5.
+	const char *expected[] = { "0", "\"\"", "Vector3.ZERO", "null", "false", "null" };
+	for (int i = 0; i < 6; i++) {
+		GraphScriptChange change;
+		String error;
+		String new_source;
+		REQUIRE(GraphScriptEdit::plan_disconnect(source, *func, call_id, i + 1, change, error));
+		REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+		const String line = lines_of(new_source)[6];
+		INFO(line);
+		const String needle = (i == 0 ? String("take(") : String(", ")) + expected[i];
+		CHECK(line.contains(needle));
+	}
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

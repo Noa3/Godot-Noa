@@ -1865,6 +1865,10 @@ void GraphEdit::_minimap_draw() {
 		Ref<StyleBoxFlat> sb_frame = graph_node->is_selected() ? graph_node->theme_cache.panel_selected : graph_node->theme_cache.panel;
 		if (sb_frame.is_valid()) {
 			Color node_color = sb_frame->get_bg_color();
+			const Color custom_color = get_minimap_node_color(graph_node);
+			if (custom_color.a > 0.0f) {
+				node_color = custom_color;
+			}
 			sb_minimap = sb_minimap->duplicate();
 			sb_minimap->set_bg_color(node_color);
 		}
@@ -2780,6 +2784,10 @@ void GraphEdit::_snapping_distance_changed(double) {
 void GraphEdit::_show_grid_toggled() {
 	show_grid = toggle_grid_button->is_pressed();
 	queue_redraw();
+}
+
+Color GraphEdit::get_minimap_node_color(const GraphElement *p_element) const {
+	return Color(0, 0, 0, 0);
 }
 
 Rect2 GraphEdit::get_minimap_bounds() const {

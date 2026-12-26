@@ -31,13 +31,15 @@ is not known.
 - **JPEG decoder (jpg).** Imported pictures are stored as WebP, PNG or VRAM data, so the decoder is only for JPEG files
   that the game reads while it runs. It stays if the project has any `.jpg`/`.jpeg` file, or any script, scene or resource
   names `jpg`/`jpeg`, calls `Image.load`, `Image.load_from_file`, `load_jpg_from_buffer`, `save_jpg`, or loads from
-  `user://`. If it is wrong: loading a JPEG at run time fails with an error and the picture is empty. A game that lets the
+  `user://`. It also stays if code loads extra packs at run time (`load_resource_pack`, content packs: their content is
+  unknown) or models at run time (`GLTFDocument`, `FBXDocument`, `append_from_file`: their textures can be JPEG without
+  the name appearing anywhere). If it is wrong: loading a JPEG at run time fails with an error and the picture is empty. A game that lets the
   player choose pictures from their device without naming `Image.load*` in its code cannot be recognised: use
   `--keep-modules jpg` then.
 - **TLS and Crypto (mbedtls).** In the browser, https and wss are done by the browser, so only the classes `Crypto`,
   `CryptoKey`, `X509Certificate`, `TLSOptions`, `StreamPeerTLS`, `PacketPeerDTLS`, `DTLSServer` and `HMACContext` need the
   module, plus the fork's modules that call it from C++ (content packs, JWT, HTTP server, MCP). It stays if one of those
-  names appears in the project. If it is wrong: creating a `Crypto` object returns nothing and the call that follows fails
+  names appears in the project, or if code loads extra packs at run time (their scripts are unknown). If it is wrong: creating a `Crypto` object returns nothing and the call that follows fails
   at run time. Not done for Android, Linux and Windows: there, https, wss and ENet need TLS, and nothing is tested.
 
 ## What stays a manual choice

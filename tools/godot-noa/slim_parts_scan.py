@@ -39,6 +39,11 @@ TLS_USER_MODULES = ("content_packs", "jwttool", "httpserver", "justamcp")
 # Where https and wss are not done by the browser, the networking classes need TLS too (everything but web).
 NETWORK_CLASSES = {"HTTPRequest", "HTTPClient", "WebSocketPeer", "ENetConnection", "StreamPeerTCP", "TCPServer"}
 
+# Code that brings in files or scripts the scan cannot see: extra packs (their scripts and scenes are unknown) and models
+# loaded at run time (their textures can be JPEG without the name appearing anywhere).
+PACK_USE = re.compile(r"load_resource_pack|ContentPacks|ContentGroups|ContentDownloadScreen|ContentOperation")
+MODEL_USE = re.compile(r"GLTFDocument|GLTFState|FBXDocument|FBXState|append_from_file|append_from_buffer")
+
 JPEG_USE = re.compile(
     r"jpe?g|load_from_file|\bload_jpg|\bsave_jpg|Image\s*\.\s*load\b|\.load\s*\(\s*\"user://|ResourceLoader\s*\.\s*load",
     re.I,
@@ -89,11 +94,25 @@ def parts_to_drop(project, profile_data, platform="web"):
         used.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
 
     # JPEG decoder: imported pictures are stored as WebP, PNG or VRAM data, so the decoder is only for JPEGs read at run time.
+    pack_code = [
+        p for p, t in texts.items() if p.suffix.lower() in (".gd", ".cs", ".tscn", ".tres") and PACK_USE.search(t)
+    ]
+    model_code = [
+        p for p, t in texts.items() if p.suffix.lower() in (".gd", ".cs", ".tscn", ".tres") and MODEL_USE.search(t)
+    ]
     jpeg_files = [p for p in files if p.suffix.lower() in (".jpg", ".jpeg")]
     jpeg_code = [
         p for p, t in texts.items() if p.suffix.lower() in (".gd", ".cs", ".tscn", ".tres") and JPEG_USE.search(t)
     ]
-    if not jpeg_files and not jpeg_code:
+    if pack_code:
+        notes.append(
+            f"JPEG decoder kept: {pack_code[0].relative_to(project).as_posix()} loads extra packs, whose content is unknown."
+        )
+    elif model_code:
+        notes.append(
+            f"JPEG decoder kept: {model_code[0].relative_to(project).as_posix()} loads models at run time, whose textures can be JPEG."
+        )
+    elif not jpeg_files and not jpeg_code:
         drop.append(("jpg", "no .jpg file in the project and no script that loads pictures from files or names jpg"))
     else:
         why = (
@@ -107,7 +126,11 @@ def parts_to_drop(project, profile_data, platform="web"):
     tls_used = sorted(TLS_CLASSES & used)
     for module in TLS_USER_MODULES:
         tls_used += sorted(module_classes(module) & used)
-    if not tls_used:
+    if pack_code:
+        notes.append(
+            f"TLS kept: {pack_code[0].relative_to(project).as_posix()} loads extra packs, whose scripts are unknown."
+        )
+    elif not tls_used:
         drop.append((
             "mbedtls",
             "no Crypto, certificate, TLS or DTLS class, and no content packs, JWT, HTTP server or MCP class in use",

@@ -64,6 +64,21 @@ def main():
         write(packs, "s.tscn", '[node name="X" type="ContentDownloadScreen"]\n')
         check("mbedtls" not in dropped(packs)[0], "a content packs class keeps TLS")
 
+        # Models and packs that the game loads at run time: their textures can be JPEG and their scripts are unknown.
+        gltf = root / "gltf"
+        write(gltf, "project.godot", "config_version=5\n")
+        write(gltf, "m.gd", "func f(path):\n\tvar doc := GLTFDocument.new()\n")
+        check("jpg" not in dropped(gltf)[0], "GLTFDocument keeps the JPEG decoder")
+        check("mbedtls" in dropped(gltf)[0], "GLTFDocument alone does not need TLS")
+        packs_rt = root / "packs_rt"
+        write(packs_rt, "project.godot", "config_version=5\n")
+        write(packs_rt, "p.gd", 'func f():\n\tProjectSettings.load_resource_pack("user://extra.pck")\n')
+        check(dropped(packs_rt)[0] == set(), f"load_resource_pack keeps jpg and mbedtls: {dropped(packs_rt)}")
+        fbx = root / "fbx"
+        write(fbx, "project.godot", "config_version=5\n")
+        write(fbx, "f.gd", "var d := FBXDocument.new()\n")
+        check("jpg" not in dropped(fbx)[0], "FBXDocument keeps the JPEG decoder")
+
         ext = root / "ext"
         write(ext, "project.godot", "config_version=5\n")
         write(ext, "x.gdextension", "[configuration]\n")

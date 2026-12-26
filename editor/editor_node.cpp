@@ -78,6 +78,7 @@
 #include "editor/export/export_template_manager.h"
 #include "editor/export/gdextension_export_plugin.h"
 #include "editor/export/godot_noa_compress_files.h"
+#include "editor/export/godot_noa_hdr_hint.h"
 #include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/godot_noa_texture_scale.h"
 #include "editor/export/project_export.h"
@@ -10114,6 +10115,12 @@ EditorNode::EditorNode() {
 	godot_noa_texture_scale_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_scale_plugin);
+
+	// Godot-Noa: points at HDR textures that are stored uncompressed (message only).
+	Ref<GodotNoaHdrHintPlugin> godot_noa_hdr_hint_plugin;
+	godot_noa_hdr_hint_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_hdr_hint_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;

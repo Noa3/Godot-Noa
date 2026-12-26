@@ -410,6 +410,39 @@ Variant NetStateSchema::_read_field(NetBitReader *p_reader, const Field &p_field
 	return Variant();
 }
 
+Ref<NetStateSchema> NetStateSchema::create_from_sample(const Dictionary &p_sample, double p_float_range) {
+	Ref<NetStateSchema> schema;
+	schema.instantiate();
+	for (const Variant &key : p_sample.keys()) {
+		const String name = key;
+		const Variant &v = p_sample[key];
+		switch (v.get_type()) {
+			case Variant::BOOL:
+				schema->add_bool(name);
+				break;
+			case Variant::INT:
+				schema->add_int(name, -32768, 32767);
+				break;
+			case Variant::FLOAT:
+				schema->add_float(name, -p_float_range, p_float_range, 12);
+				break;
+			case Variant::VECTOR2:
+				schema->add_vector2(name, -p_float_range, p_float_range, 12);
+				break;
+			case Variant::VECTOR3:
+				schema->add_vector3(name, -p_float_range, p_float_range, 12);
+				break;
+			case Variant::QUATERNION:
+				schema->add_quaternion(name, 10);
+				break;
+			default:
+				schema->add_variant(name);
+				break;
+		}
+	}
+	return schema;
+}
+
 Array NetStateSchema::quantize(const Array &p_values) const {
 	ERR_FAIL_COND_V_MSG(p_values.size() != fields.size(), Array(), vformat("NetStateSchema: expected %d values, got %d.", fields.size(), p_values.size()));
 	Array out;

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="FrameDebugger" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Records what the renderer does during one frame, for debugging.
+	</brief_description>
+	<description>
+		The Frame Debugger writes down every render pass, compute pass and draw call that the [RenderingDevice] receives during one frame, together with the reason why each draw call could not be merged into the one before it. The editor shows the result in the [b]Frame Debugger[/b] tab of the debugger.
+		This class only exists in the editor and in debug builds. Export templates built for release do not contain it, so check [method OS.is_debug_build] before using it from a script.
+		It works with the Forward+ and Mobile renderers. The Compatibility renderer does not go through [RenderingDevice] and is not supported yet.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the current renderer can be recorded.
+			</description>
+		</method>
+		<method name="is_capture_pending" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a capture was requested and the frame has not been rendered yet.
+			</description>
+		</method>
+		<method name="request_capture">
+			<return type="void" />
+			<description>
+				Records the next frame that is rendered. When it is done, [signal frame_captured] is emitted.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="frame_captured">
+			<param index="0" name="frame" type="Dictionary" />
+			<description>
+				Emitted when a frame was recorded. The dictionary has the keys [code]strings[/code] (a [PackedStringArray] with the names that the other entries point to), [code]renderer[/code], [code]frame_index[/code] and [code]steps[/code]. Every step is a dictionary with [code]kind[/code] ([code]0[/code] for a render pass, [code]1[/code] for a compute pass), [code]label[/code], [code]target[/code], [code]width[/code], [code]height[/code], [code]draws[/code] and [code]dispatches[/code]. [code]draws[/code] is a [PackedInt64Array] with eight values per draw call: shader name, vertex count, index count, instance count, primitive count, break flags, uniform set difference mask and whether the draw is indexed.
+			</description>
+		</signal>
+	</signals>
+</class>

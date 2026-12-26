@@ -38,7 +38,7 @@ etwa 20 Zeilen.
   zum Emitter.
 - **Kollision ändert nur die Geschwindigkeit.** Der Prozess-Ausgang von Godot hat keinen Anschluss
   für die Position, deshalb gibt es keine Korrektur der Position. Es wird gespiegelt, sobald der nächste
-  Schritt hinter die Fläche führen würde. Bei sehr großem Schritt kann ein Partikel kurz eintauchen.
+  Schritt hinter die Fläche führen würde. Bei einem großen Zeitschritt prallt das Partikel dadurch etwas früher ab (Abstand bis Geschwindigkeit mal Schritt), es taucht aber nicht in die Fläche ein: gemessen mit Schritten von 0,25 s lag der tiefste Punkt bei −0,88 m statt −1 m (`blocks_test`, Fall „0.25 s steps“). Ein Partikel, das schon hinter der Fläche entsteht, wird nach vorn durchgelassen.
 - **Kill = `alive` an den Anschluss Active.** `alive` ist `false`, solange das Partikel in der Form
   liegt (oder außerhalb, wenn `inverted` an ist). Der Active-Anschluss tötet das Partikel in Godot.
 - **Conform to Sphere ist eine eigene Näherung.** Das Unity-Handbuch nennt die Formel nicht, die
@@ -57,7 +57,7 @@ etwa 20 Zeilen.
 
 ## Test
 
-`tests/vfx_blocks` baut vier Partikel-Shader aus den Knoten und misst die Ausdehnung der Wolke im
+`tests/vfx_blocks` baut fünf Partikel-Shader aus den Knoten und misst die Ausdehnung der Wolke im
 Bild (Vulkan, lavapipe): Kugel + Kugel-Geschwindigkeit, Kegel mit Aufwärtsgeschwindigkeit, Aufprall
 auf eine Ebene bei y = −1 (unterster Punkt −1,02 m) und ein Kill-Kasten (Wolke 2,1 m breit bei
 2 m Kasten). Aufruf: `godot --path tests/vfx_blocks -- --out=/tmp/vfx_blocks.png`, am Ende steht
@@ -71,3 +71,5 @@ auf eine Ebene bei y = −1 (unterster Punkt −1,02 m) und ein Kill-Kasten (Wol
   Tab im Shader-Editor.
 - Weitere Blöcke (Force mit Feldern, Vector-Field-Kraft, Output-Kontexte, Orient): gleiche Tabelle, bei Bedarf.
 - Strips: nicht neu gebaut, siehe `VFX_GRAPH_STUDIE.md` (Abschnitt Strips und Import).
+
+**Unabhängig von Fenstergröße und Bildrate:** beide Tests zeichnen in einen eigenen `SubViewport` fester Größe, die Partikel laufen mit festem Schritt (`fixed_fps` 60), und die Grenzen sind Schranken, die aus den Zahlen des Falls folgen (Tempo mal Lebensdauer, Größe des Kastens), keine Messwerte eines Bildes. Die Ausdehnung einer Wolke ist die Vereinigung aller Bilder zwischen 2,0 und 3,5 s. Geprüft in Fenstern von 800x600 und 1024x768.

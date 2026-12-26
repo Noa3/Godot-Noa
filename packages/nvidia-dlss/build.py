@@ -61,7 +61,16 @@ def fetch_godot_cpp():
 def dump_api(godot):
     dump_dir = os.path.join(BUILD, "api")
     os.makedirs(dump_dir, exist_ok=True)
-    run([godot, "--headless", "--dump-extension-api", "--dump-gdextension-interface", "--dump-gdextension-interface-json"], cwd=dump_dir)
+    run(
+        [
+            godot,
+            "--headless",
+            "--dump-extension-api",
+            "--dump-gdextension-interface",
+            "--dump-gdextension-interface-json",
+        ],
+        cwd=dump_dir,
+    )
     for name in ("extension_api.json", "gdextension_interface.h", "gdextension_interface.json"):
         if not os.path.isfile(os.path.join(dump_dir, name)):
             sys.exit(f"{name} was not written. Is --godot an editor build?")
@@ -104,7 +113,9 @@ def vulkan_include():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--godot", help="Your Godot-Noa editor binary (to dump its API).")
-    parser.add_argument("--accept-nvidia-license", action="store_true", help=f"Confirms you accept {NVIDIA_LICENSE_URL}")
+    parser.add_argument(
+        "--accept-nvidia-license", action="store_true", help=f"Confirms you accept {NVIDIA_LICENSE_URL}"
+    )
     parser.add_argument("--target", default="template_debug", choices=["template_debug", "template_release"])
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     parser.add_argument("--install", help="Copy the package into addons/nvidia_dlss of this Godot project.")

@@ -32,7 +32,7 @@ vermutlich ebenfalls an Blazium-Core-Änderungen. Vorgehen: Blazium-Diff gegen d
 Godot-4.8-Basis bilden, die Core-Hooks als kleine separate Patches auf 4.9-dev portieren,
 dann Modul für Modul aktivieren und auf Noas PC testen.
 
-## Skills, Subagents, CLI
+## Skills, Subagents, CLI (siehe misc/noa/ai/README.md)
 
 - Skills und Subagents verweisen auf `project.blazium`, JustAMCP und `blazium-cli`. Sie
   sind erst nützlich, wenn JustAMCP und Autowork im Fork laufen (Stufe 2). Danach:

@@ -1,0 +1,9 @@
+; Benchmark project: many similar moving objects as nodes with scripts, as arrays in a script loop, and as arrays with PackedMath.
+; Run with: godot --headless --path . -s bench.gd
+; Use a release or optimized editor build. Only the cost of the CPU side of one frame is measured (no drawing).
+
+config_version=5
+
+[application]
+
+config/name="Godot-Noa mass objects bench"

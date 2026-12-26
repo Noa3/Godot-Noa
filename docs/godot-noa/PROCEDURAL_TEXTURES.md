@@ -202,7 +202,12 @@ benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
 - **Gruppen und Notizen** („Group“ / Strg+G, „Note“): eine Gruppe ist ein Rahmen um die gewählten Knoten, mit Titel und Farbe;
   zieht man den Rahmen, ziehen die Knoten mit. Eine Notiz ist ein Rahmen mit freiem Text. Beides ist das „Comment“ von
   Material Maker und steht in der Rezeptdatei (Titel, Text, Farbe, Größe); „Arrange“ lässt sie, wo sie sind.
-- **Noch nicht da**: eigene Eingänge/Parameter des Graphen anlegen (Blackboard mit „+“).
+- **Eigene Parameter des Graphen** („Graph Parameters“): man wählt Knoten und Parameter (Zahl, Auswahl, Schalter, Farbe, Größe)
+  und gibt ihnen ein Etikett, zum Beispiel „Rost“. Das Spiel setzt den Wert über die Ressource, ohne das Rezept zu ändern:
+  `texture_graph.parameters = { "Rost": 0.7 }` (das Etikett, oder `"knoten/parameter"`). Ein Wert gleich dem Standard ändert
+  nichts, die Werte gehören zum Cache-Schlüssel. Im Editor erscheinen sie im Inspector, solange kein Knoten gewählt ist; alles
+  ist rückgängig zu machen und steht in der `.ptex` (Material Makers „Parameters“-Knoten, der im Graphen nicht als Knoten
+  gezeichnet wird). Eigene Eingänge für Bilder von außen gibt es noch nicht (dafür dient der Texture-Input-Knoten).
 
 ## Beenden und volle Grafikkarte
 
@@ -237,7 +242,7 @@ benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
   rendern nur mit verbundenen Eingängen, 7 haben keine Bildausgabe (Material-Knoten). `bricks_nontileable`,
   `mesh_3d` und `brush_triplanar` sind entfernt (ihre Voraussetzungen fehlen im Paket).
 - Graphen mit Text-, SDF-, Mesh-Map-, Webcam- oder Pinsel-Knoten laden nicht (nicht übernommen).
-- **Noch nicht da**: eigene Parameter, Gruppen und Notizen im Graph-Editor (siehe dort); Graphen lassen sich auch in
+- **Noch nicht da**: Graphen lassen sich auch in
   Material Maker bauen und als `.ptex` ins Projekt legen. Die Inspector-Knöpfe „Preview“ und „Bake to files“ gibt es auch. GPU-Kompression beim Erzeugen (`Image.compress` rechnet auf der
   CPU und ist langsam, darum nicht Standard). Übersetzen eines Rezepts in fertige Shader (kleinster Export).
   Mehrere Rezepte in einem Durchgang (Atlas). `.ptex` über den Import-Dialog als eigene Ressource.

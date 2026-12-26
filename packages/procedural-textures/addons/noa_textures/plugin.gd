@@ -72,6 +72,9 @@ func _selftest() -> void:
 	for c in ["GraphInspector", "GraphSearchPopup", "GraphBlackboard", "GraphFloatingPanel"]:
 		shared.push_back("%s=%s" % [c, ClassDB.class_exists(c)])
 	print("NOA_TEXTURES shared graph classes: ", ", ".join(shared))
+	if parts[0] == "params":
+		await _selftest_params(parts[1])
+		return
 	if parts[0] == "nodes":
 		await _selftest_nodes(parts[1])
 		return
@@ -458,3 +461,84 @@ func _diff_graphs(a : Dictionary, b : Dictionary) -> String:
 	if a.get("connections") != b.get("connections"):
 		out.push_back("wires %s vs %s" % [a.get("connections"), b.get("connections")])
 	return "; ".join(out).left(300)
+
+## Exposed graph parameters: expose, change from the "nothing selected" inspector, undo, save, reopen.
+## NOA_TEXTURES_SELFTEST="params|<screenshot.png>"
+func _selftest_params(screenshot : String) -> void:
+	var e : TextureGraphEditor = _graph_editor
+	var failures : PackedStringArray = PackedStringArray()
+	await e.new_graph()
+	var noise : String = await e.add_node_of_type("perlin", Vector2(0, 0))
+	var colorize : String = await e.add_node_of_type("colorize", Vector2(300, 0))
+	e.connect_nodes(noise, 0, colorize, 0)
+	e.connect_nodes(colorize, 0, "Material", 0)
+	var states : Array = [ e._snapshot() ]
+	var labels : PackedStringArray = PackedStringArray(["start"])
+	var widget : String = await e.expose_parameter(noise, "scale_x", "Grain")
+	states.push_back(e._snapshot()); labels.push_back("expose Grain")
+	if widget == "" or e.exposed_parameters().size() != 1 or e.exposed_parameters()[0].label != "Grain":
+		failures.push_back("expose did not work: %s" % [e.exposed_parameters()])
+	if await e.expose_parameter(noise, "scale_x", "Again") != "":
+		failures.push_back("the same parameter was exposed twice")
+	var second : String = await e.expose_parameter(noise, "scale_y", "Grain")   # same label: gets a number
+	states.push_back(e._snapshot()); labels.push_back("expose second")
+	if second == "" or e.exposed_parameters().size() != 2 or e.exposed_parameters()[1].label == "Grain":
+		failures.push_back("labels must be unique: %s" % [e.exposed_parameters()])
+	if await e.expose_parameter(noise, "does_not_exist") != "":
+		failures.push_back("an unknown parameter was exposed")
+	# nothing selected: the inspector shows the exposed parameters; a change reaches the node
+	e._edit.set_selected(null)
+	for n in e._nodes.keys():
+		e._nodes[n].selected = false
+	e._show_properties(null)
+	if e._proxy == null or e._proxy.generator != e.graph:
+		failures.push_back("the inspector does not show the graph parameters")
+	else:
+		e._proxy.set("Grain", 7)
+		states.push_back(e._snapshot()); labels.push_back("change Grain")
+		if int(e.graph.get_node(NodePath(noise)).get_parameter("scale_x")) != 7:
+			failures.push_back("changing the exposed value did not change the node")
+	# the game's way: TextureGraph.parameters by label
+	var file : String = "user://selftest_params.ptex"
+	e.path = file
+	e.save()
+	var graph_resource : TextureGraph = TextureGraph.new()
+	graph_resource.recipe_path = file
+	graph_resource.parameters = { "Grain": 3 }
+	graph_resource.use_cache = false
+	var result : TextureGraphResult = await TextureGraphs.generate_now(graph_resource, 64, true)
+	if result == null or not result.has_channel("albedo"):
+		failures.push_back("the saved recipe did not render with parameters")
+	await e.open_file(file)
+	await e.wait_for_previews()
+	if e.exposed_parameters().size() != 2 or e.exposed_parameters()[0].label != "Grain":
+		failures.push_back("exposed parameters were lost on reopening: %s" % [e.exposed_parameters()])
+	else:
+		var reopened : MMGenBase = e.graph.get_node(NodePath(noise))
+		if int(reopened.get_parameter("scale_x")) != 7:
+			failures.push_back("the exposed value was not saved")
+	# remove, then undo and redo everything in order
+	e.unexpose_parameter(e.exposed_parameters()[1].name)
+	if e.exposed_parameters().size() != 1:
+		failures.push_back("remove did not work")
+	var after_remove : Dictionary = e._snapshot()
+	e.undo()
+	await e.wait_for_restore()
+	if e.exposed_parameters().size() != 2:
+		failures.push_back("undo of remove did not bring the parameter back")
+	e.redo()
+	await e.wait_for_restore()
+	if e._snapshot() != after_remove:
+		failures.push_back("redo of remove differs")
+	await e.wait_for_previews()
+	e._edit.set_selected(null)
+	e._show_properties(null)
+	e._open_params_dialog()
+	if e._exposed_list.item_count != e.exposed_parameters().size() or e._expose_node.item_count < 2 or e._expose_param.item_count < 1:
+		failures.push_back("the parameters dialog does not list what it should (%d exposed, %d nodes, %d parameters)" % [e._exposed_list.item_count, e._expose_node.item_count, e._expose_param.item_count])
+	e._preview_toggle.button_pressed = false   # the picture should show the Inspector, not the 3D view
+	for i in 30:
+		await get_tree().process_frame
+	get_tree().root.get_texture().get_image().save_png(screenshot)
+	print("SELFTEST params: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
+	get_tree().quit()

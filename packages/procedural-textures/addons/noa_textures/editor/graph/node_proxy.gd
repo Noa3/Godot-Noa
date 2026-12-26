@@ -14,16 +14,29 @@ var generator : MMGenBase
 var _defs : Array = []
 var _gradients : Dictionary = {}   # name -> Gradient (kept so the inspector can edit it in place)
 var _curves : Dictionary = {}      # name -> Curve
+var _widget_of : Dictionary = {}   # property name -> parameter name of the generator (only with labels)
 
 
-func _init(gen : MMGenBase = null) -> void:
+## With [param use_labels] the properties are called like the parameters' labels (the exposed parameters of a
+## graph have names such as "param0" but labels such as "Rust amount"); changes still use the parameter names.
+func _init(gen : MMGenBase = null, use_labels : bool = false) -> void:
 	generator = gen
 	if gen != null:
 		_defs = gen.get_parameter_defs()
+		if use_labels:
+			for i in _defs.size():
+				var d : Dictionary = _defs[i].duplicate()
+				var property : String = String(d.get("label", d.name)).replace("/", "-")
+				while _widget_of.has(property):
+					property += " "
+				_widget_of[property] = d.name
+				d.name = property
+				_defs[i] = d
 
 
 ## Sets a parameter on the generator and reports the change.
-func _apply(parameter : String, value : Variant) -> void:
+func _apply(property : String, value : Variant) -> void:
+	var parameter : String = _widget_of.get(property, property)
 	var old_value : Variant = MMType.serialize_value(generator.get_parameter(parameter))
 	generator.set_parameter(parameter, value)
 	var new_value : Variant = MMType.serialize_value(generator.get_parameter(parameter))
@@ -112,7 +125,7 @@ func _get(property : StringName) -> Variant:
 	var d : Dictionary = _find_def(name)
 	if d.is_empty():
 		return null
-	var value = generator.get_parameter(name)
+	var value = generator.get_parameter(_widget_of.get(name, name))
 	match d.type:
 		"float":
 			return float(value) if (value is float or value is int) else float(d.get("default", 0.0))

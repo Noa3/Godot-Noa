@@ -11,6 +11,7 @@ extends VBoxContainer
 signal file_changed(path : String, dirty : bool)
 
 const CATALOG : String = "res://addons/noa_textures/editor/node_catalog.json"
+const EXPOSABLE_TYPES : PackedStringArray = ["float", "size", "enum", "boolean", "color"]
 const CLIPBOARD_TAG : String = "noa_textures_nodes"
 const GROUP_COLOR : Color = Color(0.85, 0.65, 0.2, 0.25)
 const NOTE_COLOR : Color = Color(0.95, 0.9, 0.4, 0.3)
@@ -72,6 +73,13 @@ var _redo_button : Button
 var _frames : Dictionary = {}          # generator name -> GraphFrame (groups and notes, the "comment" generator)
 var _frame_widgets : Dictionary = {}   # generator name -> { title, text, color } controls inside the frame
 var _frame_edit_before : Dictionary = {}   # graph before the title, text, colour or size of a frame was edited
+var _params_dialog : AcceptDialog
+var _exposed_list : ItemList
+var _expose_node : OptionButton
+var _expose_param : OptionButton
+var _expose_label : LineEdit
+var _expose_param_names : Array = []   # parameter names behind the entries of _expose_param
+var _expose_widget_names : Array = []  # widget names behind the entries of _exposed_list
 var _clipboard : Dictionary = {}       # the last copied nodes (also put on the system clipboard as JSON)
 
 
@@ -114,6 +122,7 @@ func _build_ui() -> void:
 	_add_button(TTR("Arrange"), arrange_nodes)
 	_add_button(TTR("Group"), func(): group_selection()).tooltip_text = TTR("Draw a group around the selected nodes (Ctrl+G)")
 	_add_button(TTR("Note"), func(): add_note()).tooltip_text = TTR("Add a note with free text")
+	_add_button(TTR("Graph Parameters"), _open_params_dialog).tooltip_text = TTR("Choose which node parameters the game can change")
 	_preview_toggle = _add_button(TTR("3D Preview"), func(): pass)
 	_preview_toggle.toggle_mode = true
 	_preview_toggle.button_pressed = true
@@ -190,7 +199,7 @@ func _build_ui() -> void:
 		_preview_panel = ClassDB.instantiate("GraphFloatingPanel")
 		_preview_panel.set_title(TTR("Material"))
 		_preview_panel.set_content(_material_preview)
-		_preview_panel.set_default_layout(Vector2(12, 12), Vector2(340, 340), true, true)
+		_preview_panel.set_default_layout(Vector2(12, 12), Vector2(320, 280), true, true)
 		_stack.add_child(_preview_panel)
 		_inspector_panel.layout_changed.connect(_save_panel_layout)
 		_blackboard_panel.layout_changed.connect(_save_panel_layout)
@@ -408,7 +417,9 @@ func _on_param_changed(parameter : String, old_value : Variant, new_value : Vari
 	if ur == null:
 		return
 	# Steps with the same name merge: dragging a slider is one step.
-	ur.create_action(TTR("Change %s of %s") % [parameter, node_name], UndoRedo.MERGE_ENDS, self)
+	var what : String = node_name if node_name != "" else TTR("graph")
+	var shown : String = _exposed_label(parameter) if node_name == "" else parameter
+	ur.create_action(TTR("Change %s of %s") % [shown, what], UndoRedo.MERGE_ENDS, self)
 	ur.add_do_method(self, &"_apply_param", _doc_id, node_name, parameter, new_value)
 	ur.add_undo_method(self, &"_apply_param", _doc_id, node_name, parameter, old_value)
 	ur.commit_action(false)
@@ -417,7 +428,7 @@ func _on_param_changed(parameter : String, old_value : Variant, new_value : Vari
 func _apply_param(doc : int, node_name : String, parameter : String, value : Variant) -> void:
 	if doc != _doc_id or graph == null:
 		return
-	var gen : MMGenBase = graph.get_node_or_null(NodePath(node_name))
+	var gen : MMGenBase = graph if node_name == "" else graph.get_node_or_null(NodePath(node_name))
 	if gen == null:
 		return
 	gen.set_parameter(parameter, MMType.deserialize_value(value))
@@ -556,7 +567,7 @@ func _discard() -> void:
 ## Removes the node controls and the graph, keeps file name and state.
 func _clear_graph() -> void:
 	_preview_run += 1
-	_show_properties(null)
+	_show_properties(null, false)
 	for n in _nodes.values():
 		n.queue_free()
 	_nodes.clear()
@@ -1255,6 +1266,210 @@ func _attach_to_frames(only : Array = []) -> void:
 			if frame_rect.encloses(_node_rect(n)):
 				_edit.attach_graph_element_to_frame(n, f)
 
+# ---- graph parameters: what the game may change ----
+
+## The "Parameters" generator of the graph (Material Maker's gen_parameters), or null.
+func _graph_remote() -> MMGenRemote:
+	return graph.get_node_or_null(NodePath("gen_parameters")) as MMGenRemote if graph != null else null
+
+## The same, made when the graph has none yet.
+func _ensure_graph_remote() -> MMGenRemote:
+	var remote : MMGenRemote = _graph_remote()
+	if remote == null and graph != null:
+		remote = await mm_loader.create_gen({ type = "remote", name = "gen_parameters", widgets = [] })
+		if remote != null:
+			remote.position = Vector2(0, -300)
+			graph.add_generator(remote)
+	return remote
+
+## The exposed parameters: [ { name (widget), label, node, parameter } ].
+func exposed_parameters() -> Array:
+	var list : Array = []
+	var remote : MMGenRemote = _graph_remote()
+	if remote == null:
+		return list
+	for w in remote.widgets:
+		if w.get("type", "") != "linked_control" or w.get("linked_widgets", []).is_empty():
+			continue
+		list.push_back({ name = w.name, label = w.get("label", w.name), node = w.linked_widgets[0].node, parameter = w.linked_widgets[0].widget })
+	return list
+
+func _exposed_label(widget_name : String) -> String:
+	for e in exposed_parameters():
+		if e.name == widget_name:
+			return e.label
+	return widget_name
+
+func _exposable_defs(gen : MMGenBase) -> Array:
+	var defs : Array = []
+	if gen == null or gen is MMGenComment or gen is MMGenRemote:
+		return defs
+	for d in gen.get_parameter_defs():
+		if EXPOSABLE_TYPES.has(d.get("type", "")):
+			defs.push_back(d)
+	return defs
+
+## Lets the game change [param parameter] of node [param node_name]. The game uses the label:
+## TextureGraph.parameters = { "Rust": 0.7 }. Returns the widget name, or "" if it was not possible.
+func expose_parameter(node_name : String, parameter : String, label : String = "") -> String:
+	var gen : MMGenBase = graph.get_node_or_null(NodePath(node_name)) if graph != null else null
+	var def : Dictionary = gen.get_parameter_def(parameter) if gen != null else {}
+	if def.is_empty() or not EXPOSABLE_TYPES.has(def.get("type", "")):
+		_set_status(TTR("This parameter cannot be exposed."))
+		return ""
+	for e in exposed_parameters():
+		if e.node == node_name and e.parameter == parameter:
+			_set_status(TTR("This parameter is exposed already."))
+			return ""
+	var before : Dictionary = _snapshot()
+	var remote : MMGenRemote = await _ensure_graph_remote()
+	if remote == null:
+		return ""
+	if label.strip_edges() == "":
+		label = String(def.get("label", parameter))
+	var unique : String = label
+	var n : int = 1
+	while not _label_free(unique):
+		n += 1
+		unique = "%s %d" % [label, n]
+	if not gen.parameters.has(parameter) and def.has("default"):
+		gen.parameters[parameter] = MMType.deserialize_value(def.default)
+	var widget : String = remote.create_linked_control(unique)
+	remote.link_parameter(widget, gen, parameter)
+	_record_structure(TTR("Expose %s") % unique, before)
+	_mark_dirty()
+	_after_exposed_changed()
+	return widget
+
+func _label_free(label : String) -> bool:
+	for e in exposed_parameters():
+		if e.label == label:
+			return false
+	return true
+
+func unexpose_parameter(widget_name : String) -> void:
+	var remote : MMGenRemote = _graph_remote()
+	if remote == null or remote.get_widget(widget_name).is_empty():
+		return
+	var before : Dictionary = _snapshot()
+	var label : String = _exposed_label(widget_name)
+	remote.remove_parameter(widget_name)
+	graph.parameters.erase(widget_name)
+	_record_structure(TTR("Remove %s") % label, before)
+	_mark_dirty()
+	_after_exposed_changed()
+
+func _after_exposed_changed() -> void:
+	if _proxy == null or _proxy.generator == graph:
+		_show_properties(null)
+	if _params_dialog != null and _params_dialog.visible:
+		_refresh_params_dialog()
+
+func _build_params_dialog() -> void:
+	_params_dialog = AcceptDialog.new()
+	_params_dialog.title = TTR("Graph parameters")
+	_params_dialog.ok_button_text = TTR("Close")
+	_params_dialog.min_size = Vector2i(520, 440)
+	var box : VBoxContainer = VBoxContainer.new()
+	var hint : Label = Label.new()
+	hint.text = TTR("Exposed parameters can be changed from outside: in the game with TextureGraph.parameters (by label), and here in the Inspector when no node is selected.")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(480, 0)
+	box.add_child(hint)
+	_exposed_list = ItemList.new()
+	_exposed_list.custom_minimum_size = Vector2(0, 140)
+	_exposed_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(_exposed_list)
+	var remove : Button = Button.new()
+	remove.text = TTR("Remove selected")
+	remove.pressed.connect(func():
+		var picked : PackedInt32Array = _exposed_list.get_selected_items()
+		if not picked.is_empty():
+			unexpose_parameter(_expose_widget_names[picked[0]]))
+	box.add_child(remove)
+	box.add_child(HSeparator.new())
+	var title : Label = Label.new()
+	title.text = TTR("Expose a parameter")
+	box.add_child(title)
+	var grid : GridContainer = GridContainer.new()
+	grid.columns = 2
+	var node_label : Label = Label.new()
+	node_label.text = TTR("Node")
+	grid.add_child(node_label)
+	_expose_node = OptionButton.new()
+	_expose_node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_expose_node.item_selected.connect(func(_i): _fill_expose_parameters())
+	grid.add_child(_expose_node)
+	var param_label : Label = Label.new()
+	param_label.text = TTR("Parameter")
+	grid.add_child(param_label)
+	_expose_param = OptionButton.new()
+	_expose_param.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_expose_param.item_selected.connect(func(i): _expose_label.text = _expose_param.get_item_text(i).get_slice("  (", 0))
+	grid.add_child(_expose_param)
+	var name_label : Label = Label.new()
+	name_label.text = TTR("Label")
+	grid.add_child(name_label)
+	_expose_label = LineEdit.new()
+	_expose_label.tooltip_text = TTR("The game finds the parameter by this name")
+	grid.add_child(_expose_label)
+	box.add_child(grid)
+	var add : Button = Button.new()
+	add.text = TTR("Expose")
+	add.pressed.connect(func():
+		var node_index : int = _expose_node.selected
+		var param_index : int = _expose_param.selected
+		if node_index >= 0 and param_index >= 0:
+			expose_parameter(_expose_node.get_item_metadata(node_index), _expose_param_names[param_index], _expose_label.text))
+	box.add_child(add)
+	_params_dialog.add_child(box)
+	add_child(_params_dialog)
+
+func _open_params_dialog() -> void:
+	if graph == null:
+		return
+	if _params_dialog == null:
+		_build_params_dialog()
+	_refresh_params_dialog()
+	_params_dialog.popup_centered()
+
+func _refresh_params_dialog() -> void:
+	_exposed_list.clear()
+	_expose_widget_names.clear()
+	for e in exposed_parameters():
+		_exposed_list.add_item("%s   (%s.%s)" % [e.label, e.node, e.parameter])
+		_expose_widget_names.push_back(e.name)
+	var selected_node : String = ""
+	var picked : Array = _selected_names()
+	if not picked.is_empty():
+		selected_node = picked[0]
+	_expose_node.clear()
+	var names : Array = _nodes.keys()
+	names.sort()
+	for n in names:
+		var gen : MMGenBase = graph.get_node_or_null(NodePath(n))
+		if _exposable_defs(gen).is_empty():
+			continue
+		_expose_node.add_item("%s  (%s)" % [gen.get_type_name(), n])
+		_expose_node.set_item_metadata(_expose_node.item_count - 1, n)
+		if n == selected_node:
+			_expose_node.select(_expose_node.item_count - 1)
+	_fill_expose_parameters()
+
+func _fill_expose_parameters() -> void:
+	_expose_param.clear()
+	_expose_param_names.clear()
+	_expose_label.text = ""
+	if _expose_node.item_count == 0 or _expose_node.selected < 0:
+		return
+	var gen : MMGenBase = graph.get_node_or_null(NodePath(_expose_node.get_item_metadata(_expose_node.selected)))
+	for d in _exposable_defs(gen):
+		_expose_param.add_item("%s  (%s)" % [d.get("label", d.name), d.name])
+		_expose_param_names.push_back(d.name)
+	if _expose_param.item_count > 0:
+		_expose_param.select(0)
+		_expose_label.text = _expose_param.get_item_text(0).get_slice("  (", 0)
+
 # ---- wires ----
 
 func _connection_request(from : StringName, from_port : int, to : StringName, to_port : int) -> void:
@@ -1320,7 +1535,12 @@ func _release_dock_inspector() -> void:
 	if edited is TextureGraphNodeProxy:
 		EditorInterface.inspect_object(null)
 
-func _show_properties(gen : MMGenBase) -> void:
+func _show_properties(gen : MMGenBase, show_graph : bool = true) -> void:
+	# With nothing selected the Inspector shows the parameters the graph exposes to the game.
+	var graph_params : bool = false
+	if gen == null and show_graph and graph != null and not exposed_parameters().is_empty():
+		gen = graph
+		graph_params = true
 	if _params_in_dock and gen == null:
 		_release_dock_inspector()
 	# The inspector must stop showing the old properties object before it is released.
@@ -1339,16 +1559,16 @@ func _show_properties(gen : MMGenBase) -> void:
 			else:
 				_inspector.edit(null)
 		return
-	_proxy = TextureGraphNodeProxy.new(gen)
+	_proxy = TextureGraphNodeProxy.new(gen, graph_params)
 	_kept_proxies.push_back(_proxy)
 	if _kept_proxies.size() > 8:
 		_kept_proxies.pop_front()
 	_proxy.edited.connect(func():
 		_mark_dirty()
 		_request_previews())
-	_proxy.value_changed.connect(_on_param_changed.bind(gen.name))
-	var title : String = gen.get_type_name()
-	var description : String = gen.get_description()
+	_proxy.value_changed.connect(_on_param_changed.bind("" if graph_params else String(gen.name)))
+	var title : String = TTR("Graph parameters") if graph_params else gen.get_type_name()
+	var description : String = TTR("These can be changed from the game (TextureGraph.parameters).") if graph_params else gen.get_description()
 	if _inspector_title != null:
 		_inspector_title.text = title + ("\n" + description if description != "" else "")
 	if _params_in_dock:

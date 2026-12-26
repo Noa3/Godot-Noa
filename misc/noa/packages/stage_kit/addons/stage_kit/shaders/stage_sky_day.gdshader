@@ -4,7 +4,7 @@ shader_type sky;
 uniform sampler2D clouds : repeat_enable, filter_linear_mipmap;
 uniform vec3 zenith : source_color = vec3(0.10, 0.30, 0.78);
 uniform vec3 horizon : source_color = vec3(0.70, 0.82, 0.95);
-uniform float cloud_cover = 0.52;
+uniform float cloud_cover = 0.5;
 uniform float cloud_scale = 0.35;
 
 // Compatibility treats the colour of a sky shader as sRGB, the other renderers as linear: Stage sets this to true there.
@@ -18,12 +18,13 @@ void sky() {
 	col += vec3(1.0, 0.85, 0.6) * (pow(s, 12.0) * 0.25 + pow(s, 400.0) * 6.0) * smoothstep(-0.05, 0.05, sun.y);
 	if (d.y > 0.0) {
 		vec2 uv = d.xz / (d.y + 0.12) * cloud_scale;
-		float n = texture(clouds, uv).r;
-		float n2 = texture(clouds, uv + sun.xz * 0.02).r; // the second sample, shifted towards the sun, gives the clouds their shading
-		float cover = smoothstep(cloud_cover, cloud_cover + 0.2, n) * smoothstep(0.0, 0.2, d.y);
-		float lit = clamp(0.75 + (n - n2) * 6.0, 0.35, 1.2);
-		vec3 cloud = mix(vec3(0.55, 0.6, 0.72), vec3(1.0, 0.97, 0.92), lit);
-		col = mix(col, cloud * 1.1, cover * 0.95);
+		float n = texture(clouds, uv).r * 0.65 + texture(clouds, uv * 2.9 + 0.37).r * 0.35; // large shapes plus finer wisps
+		float n2 = texture(clouds, uv + sun.xz * 0.02).r * 0.65 + texture(clouds, (uv + sun.xz * 0.02) * 2.9 + 0.37).r * 0.35; // shifted towards the sun: shading
+		float density = smoothstep(cloud_cover, cloud_cover + 0.3, n);
+		float cover = density * smoothstep(0.0, 0.25, d.y); // fades into the haze at the horizon
+		float lit = clamp(0.8 + (n - n2) * 5.0 - density * 0.25, 0.4, 1.2); // thick parts are darker underneath
+		vec3 cloud = mix(vec3(0.5, 0.56, 0.7), vec3(1.0, 0.97, 0.92), lit);
+		col = mix(col, cloud * 1.1, pow(cover, 1.3) * 0.92);
 	} else {
 		col = mix(horizon, vec3(0.25, 0.3, 0.33), clamp(-d.y * 3.0, 0.0, 1.0));
 	}

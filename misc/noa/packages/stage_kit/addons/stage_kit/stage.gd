@@ -31,18 +31,24 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	var glow := {"intensity": 0.2, "threshold": 1.0, "first_level": 3, "compat_gain": 1.0}
+	var glow := {"intensity": 0.2, "threshold": 1.0, "first_level": 3, "compat_gain": 6.0}
 	match preset:
 		"studio":
 			var mat := ShaderMaterial.new()
 			mat.shader = load(DIR + "shaders/stage_sky_studio.gdshader")
-			mat.set_shader_parameter("encode_srgb", _is_compatibility())
+			if _is_compatibility():
+				# Its sky light is stored in a 10-bit texture that clips at 1.0: write the sky 4 times darker
+				# and let the light of the sky be 4 times stronger (see the sky shader).
+				mat.set_shader_parameter("radiance_scale", 4.0)
+				env.background_energy_multiplier = 4.0
+			else:
+				mat.set_shader_parameter("radiance_scale", 1.0)
 			env.sky = Sky.new()
 			env.sky.sky_material = mat
-			# A BG_SKY background would multiply the light of the sky by background_energy_multiplier,
-			# so the lights of the "room" are hidden behind a plain colour instead.
+			# The lights of the "room" are hidden behind a plain colour: a BG_SKY background could not be
+			# dimmed without dimming the light of the sky with it.
 			env.background_mode = Environment.BG_COLOR
-			env.background_color = options.get("background", Color(0.03, 0.033, 0.04))
+			env.background_color = options.get("background", Color(0.03, 0.033, 0.04)) / env.background_energy_multiplier
 			env.tonemap_exposure = options.get("exposure", 1.1)
 			env.ambient_light_energy = options.get("ambient", 1.0)
 		"day", "dusk":
@@ -70,8 +76,8 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 			env.tonemap_exposure = options.get("exposure", 0.9) * (0.7 if _is_compatibility() else 1.0) # Compatibility does not tonemap the sky and lights the sun-lit ground brighter
 			env.ambient_light_energy = options.get("ambient", 0.25)
 			env.fog_enabled = true
-			env.fog_density = options.get("fog", 0.0006)
-			env.fog_aerial_perspective = 0.3
+			env.fog_density = options.get("fog", 0.0012)
+			env.fog_aerial_perspective = 0.55
 			env.fog_sky_affect = 0.0 # the default (1.0) paints the whole sky in the fog colour
 			env.ssr_enabled = _has_screen_space_effects()
 			glow = {"intensity": 0.25, "threshold": 1.5, "first_level": 3, "compat_gain": 1.0}
@@ -90,7 +96,7 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 		# Compatibility glow is weaker for faint glowing points than Forward+, so "space" gets more gain there.
 		env.glow_intensity = glow.intensity * bloom * (glow.compat_gain if _is_compatibility() else 1.0)
-		env.glow_hdr_threshold = glow.threshold
+		env.glow_hdr_threshold = glow.threshold * (0.6 if _is_compatibility() else 1.0)
 		env.glow_bloom = 0.0
 		for i in 7:
 			env.set_glow_level(i, 1.0 if i >= glow.first_level else 0.3)
@@ -107,6 +113,8 @@ static func _apply_quality(parent: Node, options: Dictionary) -> void:
 	var viewport: Viewport = parent if parent is Viewport else (parent.get_viewport() if parent.is_inside_tree() else null)
 	if viewport != null and options.get("msaa", true):
 		viewport.msaa_3d = Viewport.MSAA_4X
+	if viewport != null and _is_compatibility():
+		viewport.use_hdr_2d = true # a 16-bit float target: without it glow only sees values up to 4 in 10 bits
 	if Engine.has_singleton("RenderQuality"):
 		var levels := {"low": 1, "medium": 2, "high": 3, "ultra": 4}
 		Engine.get_singleton("RenderQuality").call("set_level", levels.get(options.get("quality", "high"), 3))
@@ -320,9 +328,13 @@ static func points(parent: Node, positions: PackedVector3Array, colors: PackedCo
 	return add(parent, points_mesh, mat)
 
 
-## Height field mesh. height_fn.call(x, z) returns the height, color_fn.call(height) the vertex colour (sRGB).
-static func terrain(parent: Node, size: float, segments: int, height_fn: Callable, color_fn: Callable) -> MeshInstance3D:
+## Height field mesh. height_fn.call(x, z) returns the height. color_fn (optional) returns the vertex colour (sRGB),
+## called as color_fn.call(height) or color_fn.call(height, slope) (slope 0 flat to 1 vertical); without it
+## the ground gets natural colours: wet sand, grass that darkens with height, forest, rock on steep parts, snow.
+static func terrain(parent: Node, size: float, segments: int, height_fn: Callable, color_fn: Callable = Callable()) -> MeshInstance3D:
 	var step := size / segments
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.05
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for z in segments + 1:
@@ -330,7 +342,17 @@ static func terrain(parent: Node, size: float, segments: int, height_fn: Callabl
 			var wx := (x - segments * 0.5) * step
 			var wz := (z - segments * 0.5) * step
 			var h: float = height_fn.call(wx, wz)
-			st.set_color(color_fn.call(h))
+			var dx: float = (height_fn.call(wx + step, wz) as float) - (height_fn.call(wx - step, wz) as float)
+			var dz: float = (height_fn.call(wx, wz + step) as float) - (height_fn.call(wx, wz - step) as float)
+			var slope := clampf(sqrt(dx * dx + dz * dz) / (2.0 * step) * 0.5, 0.0, 1.0)
+			var color: Color
+			if not color_fn.is_valid():
+				color = _land_color(h, slope, noise.get_noise_2d(wx, wz))
+			elif color_fn.get_argument_count() >= 2:
+				color = color_fn.call(h, slope)
+			else:
+				color = color_fn.call(h)
+			st.set_color(color)
 			st.add_vertex(Vector3(wx, h, wz))
 	for z in segments:
 		for x in segments:
@@ -347,6 +369,23 @@ static func terrain(parent: Node, size: float, segments: int, height_fn: Callabl
 	mat.vertex_color_is_srgb = true
 	mat.roughness = 0.9
 	return add(parent, st.commit(), mat)
+
+
+## Natural ground colour from height, slope and a noise value in -1..1 that breaks up every border.
+static func _land_color(h: float, slope: float, n: float) -> Color:
+	var sand := Color("d8c590")
+	var wet := Color("8a7a58")
+	var grass := Color("45701e").lerp(Color("2a5214"), smoothstep(2.0, 40.0, h))
+	var forest := Color("1f4413")
+	var rock := Color("6b655c")
+	var snow := Color("f4f6f8")
+	var hn := h + n * 2.5 # the noise moves every border, so none of them is a straight line
+	var c := wet.lerp(sand, smoothstep(-1.0, 0.8, hn))
+	c = c.lerp(grass, smoothstep(1.6, 4.5, hn))
+	c = c.lerp(forest, smoothstep(12.0, 28.0, hn) * (1.0 - smoothstep(55.0, 68.0, hn)))
+	c = c.lerp(rock, maxf(smoothstep(0.55, 0.85, slope + n * 0.08), smoothstep(62.0, 78.0, hn)))
+	c = c.lerp(snow, smoothstep(88.0, 100.0, hn + n * 5.0) * (1.0 - smoothstep(0.6, 0.85, slope)))
+	return c * (0.9 + n * 0.12)
 
 
 ## Large water plane at `level` (y). options: color, size (metres), wave_size (metres per normal-map repeat), strength.

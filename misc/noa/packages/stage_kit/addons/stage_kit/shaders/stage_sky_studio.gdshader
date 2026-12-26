@@ -18,8 +18,10 @@ float soft_box(vec3 d, vec3 c, vec3 up, vec2 size, float soft) {
 	return q.x * q.y;
 }
 
-// Compatibility treats the colour of a sky shader as sRGB, the other renderers as linear: Stage sets this to true there.
-uniform bool encode_srgb = false;
+// The Compatibility renderer stores the sky light in a 10-bit texture that clips everything above 1.0, which
+// would flatten the soft boxes. The sky is written divided by radiance_scale and Stage.look multiplies the
+// light of the sky by the same number again (background_energy_multiplier). Only Compatibility needs it.
+uniform float radiance_scale = 4.0;
 
 void sky() {
 	vec3 d = EYEDIR;
@@ -28,8 +30,5 @@ void sky() {
 	col += fill_color * 4.0 * soft_box(d, normalize(vec3(0.8, 0.35, 0.3)), vec3(0.0, 1.0, 0.0), vec2(0.5, 1.0), 0.4);
 	col += vec3(2.5) * soft_box(d, vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec2(1.2, 1.2), 0.6);
 	col += vec3(1.5, 1.35, 1.2) * soft_box(d, normalize(vec3(0.0, 0.2, -1.0)), vec3(0.0, 1.0, 0.0), vec2(1.5, 0.6), 0.6);
-	COLOR = col * energy;
-	if (encode_srgb) {
-		COLOR = max(vec3(1.055) * pow(max(COLOR, vec3(0.0)), vec3(0.416666667)) - vec3(0.055), vec3(0.0));
-	}
+	COLOR = col * energy / radiance_scale;
 }

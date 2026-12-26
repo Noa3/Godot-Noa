@@ -1,0 +1,42 @@
+# Compatibility: gleiche Objekte mit einem Aufruf zeichnen
+
+Der Compatibility-Renderer (OpenGL) zeichnet jedes Objekt mit einem eigenen Zeichenaufruf und schreibt vorher rund 40 Shader-Werte (Transform, Lichtindizes, ...). Bei vielen gleichen Objekten (Bäume, Kisten, Laternen) ist das die Hauptlast der CPU. Forward+ und Mobile fassen solche Objekte schon zusammen (Mobile seit PR 169).
+
+Standard: **aus** (`rendering/limits/opengl/merge_identical_instances`, braucht Neustart). Bestehende Projekte sehen genauso aus wie vorher.
+
+## Was zusammengefasst wird
+
+Aufeinanderfolgende Elemente der sortierten Zeichenliste, die in allem gleich sind außer dem Transform: gleiches Mesh (Fläche, LOD), gleiches Material und Shader, gleiche Flags (z. B. ungleichmäßige Skalierung), gleiche Spiegelung, gleiche Layer-Maske, gleiche Lichtindizes (Omni, Spot, Fläche). Die Transforms landen in einem Puffer im Format eines MultiMesh (3 Zeilen je 4 Werte), der Shader nimmt die vorhandene Instanzierungs-Variante, `WORLD_TRANSFORM` ist die Einheitsmatrix. Das gilt für Farb-, Tiefen-, Transparenz- und Schattendurchgang.
+
+Immer einzeln gezeichnet werden: Objekte mit Skelett oder Blendshapes, Lightmaps, Reflexionssonden, Decals, Schatten werfenden Punktlichtern (eigene Durchgänge), MultiMesh und Partikel, der Bewegungsvektor-Durchgang, und Materialien, deren Shader `MODEL_MATRIX`, `MODEL_NORMAL_MATRIX`, `NODE_POSITION_WORLD`, `NODE_POSITION_VIEW` oder `INSTANCE_ID` liest (das Fragment-Programm kennt die Instanzdaten nicht, `INSTANCE_ID` würde sich ändern). Höchstens 4096 Objekte pro Aufruf.
+
+Code: `drivers/gles3/rasterizer_scene_gles3.cpp` (`_render_list_template`, `_can_merge_instance`, `_instances_can_merge`), Shader-Flag `uses_object_data` in `drivers/gles3/storage/material_storage.cpp`. Keine Shader-Datei geändert.
+
+## Gemessen (Software-OpenGL, llvmpipe, 1280 x 720)
+
+Zeichenaufrufe pro Bild (Haupt / Schatten), aus -> an:
+
+| Szene | Haupt | Schatten |
+|---|---|---|
+| 2000 Objekte, 4 Meshes, 8 Materialien | 1356 -> 78 | 1603 -> 277 |
+| 2000 gleiche Objekte | 1355 -> 3 | 1606 -> 10 |
+| 500 Objekte + 50 Lichter | 498 -> 142 | 545 -> 213 |
+| gemischte Szene (400 Objekte) | 506 -> 469 | 378 -> 337 |
+| 1500 Kisten, Sonne 4 Stufen, ungleichmäßig skaliert | | 519 -> 10 |
+
+Bilder mit "an" und "aus" sind in allen geprüften Szenen **pixelgleich** (größter Unterschied 0): many_meshes, same_mesh, lights, mixed, moving (alle bewegt), transparent, shadow_lights und die Sonnen-Szene aus `tests/far_shadow_reuse`.
+
+CPU-Zeit: auf Software-OpenGL zählt die Rasterisierung mit, daher sind die Zeiten dort nicht aussagekräftig. Die Zeit pro Aufruf auf echter Hardware (Treiber) fehlt noch und ist der eigentliche Gewinn.
+
+## Prüfen
+
+```
+godot --rendering-method gl_compatibility --path tests/renderer_budget -- --scenario=many_meshes --count=2000 --out=/tmp/off.png
+# mit limits/opengl/merge_identical_instances=true in project.godot ([rendering]) wiederholen, Bilder vergleichen
+```
+
+## Offen
+
+- Zeit auf echter GPU und auf Handy/Web (WebGL 2 nutzt denselben Weg).
+- Objekte mit Lichtindizes, die sich gerade unterscheiden, bilden getrennte Läufe; ein Sortierschlüssel, der die Lichter mit einbezieht, würde mehr Läufe bringen.
+- Reflexionssonden und Decals könnten mit Instanzdaten unterstützt werden.

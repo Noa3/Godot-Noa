@@ -413,6 +413,16 @@ private:
 	// Add the first shadowed light to the base light in linear space (rendering/gl_compatibility/linear_shadowed_light_sum).
 	bool linear_additive_sum = false;
 
+	// Draw objects that look the same with one instanced draw call (rendering/limits/opengl/merge_identical_instances).
+	bool merge_identical_instances = false;
+	GLuint merged_instance_buffer = 0;
+	LocalVector<float> merged_instance_data;
+	enum {
+		MAX_MERGED_INSTANCES = 4096,
+	};
+	bool _can_merge_instance(const GeometryInstanceGLES3 *p_inst) const;
+	bool _instances_can_merge(const GeometryInstanceGLES3 *p_a, const GeometryInstanceGLES3 *p_b) const;
+
 	struct SceneState {
 		struct UBO {
 			float projection_matrix[16];

@@ -15,6 +15,7 @@ def can_disable_if_unused():
 def get_doc_classes():
     return [
         "PostProcess",
+        "PostProcessAmbientOcclusion",
         "PostProcessChromaticAberration",
         "PostProcessFilmGrain",
         "PostProcessLocalExposure",

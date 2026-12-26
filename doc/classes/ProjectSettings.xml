@@ -3562,6 +3562,11 @@
 		</member>
 		<member name="rendering/shader_compiler/shader_cache/use_zstd_compression" type="bool" setter="" getter="" default="true">
 		</member>
+		<member name="rendering/shading/burley_diffuse/energy_conserving" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Burley diffuse model ([constant BaseMaterial3D.DIFFUSE_BURLEY], the default of [StandardMaterial3D]) is scaled so that it no longer gives back more light than it receives. Without it a white, rough surface reflects up to 1.04 times the light head-on and up to 1.38 times at a grazing view (and 1.5 at the very edge), so that it glows at its silhouette. The factor depends on the roughness and the view angle only; where the Burley term is below 1 (smooth surfaces and grazing views of medium roughness) it stays as it was. Applies to direct light in Forward+, Mobile and Compatibility. Other diffuse modes and the indirect (ambient) light are not affected.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/shading/overrides/force_lambert_over_burley" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], uses faster but lower-quality Lambert material lighting model instead of Burley.
 		</member>

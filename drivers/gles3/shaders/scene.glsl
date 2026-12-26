@@ -1663,6 +1663,20 @@ float SchlickFresnel(float u) {
 	return m2 * m2 * m; // pow(m,5)
 }
 
+#ifdef DIFFUSE_BURLEY_ENERGY
+// The Burley diffuse term is not normalized: with roughness 1 its albedo is 1.04 head-on and 1.38 at a grazing view (white furnace test),
+// rough white surfaces glow at their edges. This factor removes the surplus (the albedo of the term is computed numerically for the
+// view direction, the excess over 1 is fitted by a polynomial in roughness and 1 - N.V). The term stays untouched where it is below 1.
+float burley_energy_factor(float p_NdotV, float p_roughness) {
+	float m = 1.0 - p_NdotV;
+	float r2 = p_roughness * p_roughness;
+	float r3 = r2 * p_roughness;
+	float excess = r2 * (0.040407 + m * (-0.432478 + m * (1.483155 + m * -1.079206))) +
+			r3 * (-0.005736 + m * (0.546971 + m * (-2.208877 + m * 2.239156)));
+	return 1.0 / (1.0 + max(excess, 0.0));
+}
+#endif // DIFFUSE_BURLEY_ENERGY
+
 float V_Kelemen(float LdotH) {
 	// Kelemen 2001, "A Microfacet Based Coupled Specular-Matte BRDF Model with Importance Sampling"
 	return 0.25 / (LdotH * LdotH + 1e-4);
@@ -1755,6 +1769,9 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 			float FdV = 1.0 + FD90_minus_1 * SchlickFresnel(cNdotV);
 			float FdL = 1.0 + FD90_minus_1 * SchlickFresnel(cNdotL);
 			diffuse_brdf_NL = (1.0 / M_PI) * FdV * FdL * cNdotL;
+#ifdef DIFFUSE_BURLEY_ENERGY
+			diffuse_brdf_NL *= burley_energy_factor(cNdotV, roughness);
+#endif
 		}
 #else
 		// Lambert
@@ -2195,6 +2212,9 @@ void reflection_process(samplerCube reflection_map,
 	if (use_box_project) { //box project
 
 		vec3 nrdir = normalize(ref_normal);
+		// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+		// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+		nrdir = mix(nrdir, vec3(1e-6), vec3(lessThan(abs(nrdir), vec3(1e-6))));
 		vec3 rbmax = (box_extents - local_pos) / nrdir;
 		vec3 rbmin = (-box_extents - local_pos) / nrdir;
 

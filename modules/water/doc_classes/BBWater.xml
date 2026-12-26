@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BBWater" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A body of water with waves, foam and an underwater effect.
+	</brief_description>
+	<description>
+		Draws a rectangle of water at the position of the node. The surface is moved by waves in the vertex shader (Gerstner waves, up to four layers), colored by the depth of the water below it, shows what lies below through refraction, reflects the sky, and has foam where it meets the ground and on the crests. While the camera is below the surface, the screen is fogged with the color of the water.
+		The waves are also computed on the CPU, so [method get_height_at] returns exactly the height that is drawn. Use it to let boats and objects float.
+		Only the position of the node is used; keep it upright. The water reads the screen and depth textures and draws into the transparent pass. It works in Forward+, Mobile and Compatibility; how it behaves under path tracing has not been tested.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_height_at" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="world_position" type="Vector3" />
+			<description>
+				Returns the world height of the water surface above or below [param world_position] (only x and z count), including the waves at the current [member wave_time]. Returns [code]NAN[/code] outside of the water.
+			</description>
+		</method>
+		<method name="is_camera_underwater" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the camera is below the surface.
+			</description>
+		</method>
+		<method name="is_point_underwater" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="world_position" type="Vector3" />
+			<description>
+				Returns [code]true[/code] if the point is below the water surface.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="clarity" type="float" setter="set_clarity" getter="get_clarity" default="2.5">
+			How far you can see through the water, in meters. Red light is absorbed first, so deeper parts of the sea floor look blue.
+		</member>
+		<member name="deep_color" type="Color" setter="set_deep_color" getter="get_deep_color" default="Color(0, 0.12, 0.22, 1)">
+			Color of deep water. Also the color of the fog under the surface.
+		</member>
+		<member name="depth_fade" type="float" setter="set_depth_fade" getter="get_depth_fade" default="4.0">
+			Water depth in meters at which the color has changed from [member shallow_color] to [member deep_color].
+		</member>
+		<member name="detail_scale" type="float" setter="set_detail_scale" getter="get_detail_scale" default="2.0">
+			Size of the ripples. Larger values give finer ripples.
+		</member>
+		<member name="detail_strength" type="float" setter="set_detail_strength" getter="get_detail_strength" default="0.15">
+			Strength of the small ripples on top of the waves. They only change the lighting, not the shape.
+		</member>
+		<member name="foam_color" type="Color" setter="set_foam_color" getter="get_foam_color" default="Color(0.95, 0.97, 1, 1)">
+			Color of the foam.
+		</member>
+		<member name="foam_crest" type="float" setter="set_foam_crest" getter="get_foam_crest" default="0.35">
+			How much foam the wave crests carry. [code]0[/code] switches it off.
+		</member>
+		<member name="foam_distance" type="float" setter="set_foam_distance" getter="get_foam_distance" default="0.6">
+			Width in meters of the foam where the water meets the ground or an object.
+		</member>
+		<member name="follow_camera" type="bool" setter="set_follow_camera" getter="is_following_camera" default="false">
+			If [code]true[/code], the water follows the camera in whole grid cells, so a patch of water can look like an endless ocean. [method get_height_at] then works everywhere.
+		</member>
+		<member name="refraction_strength" type="float" setter="set_refraction_strength" getter="get_refraction_strength" default="0.06">
+			How much the view through the surface is bent by the waves.
+		</member>
+		<member name="roughness" type="float" setter="set_roughness" getter="get_roughness" default="0.04">
+			Roughness of the surface. Low values give sharp reflections of the sky.
+		</member>
+		<member name="shallow_color" type="Color" setter="set_shallow_color" getter="get_shallow_color" default="Color(0.1, 0.5, 0.55, 1)">
+			Color of shallow water.
+		</member>
+		<member name="size" type="Vector2" setter="set_size" getter="get_size" default="Vector2(200, 200)">
+			Size of the water surface in meters, centered on the node. With [member follow_camera] this is the size of the patch around the camera.
+		</member>
+		<member name="subdivisions" type="int" setter="set_subdivisions" getter="get_subdivisions" default="128">
+			Number of grid cells along each side. The waves are made by moving the vertices, so the cells should be smaller than half of [member wave_length].
+		</member>
+		<member name="underwater_density" type="float" setter="set_underwater_density" getter="get_underwater_density" default="0.12">
+			How quickly the underwater fog gets thick with distance.
+		</member>
+		<member name="underwater_effect" type="bool" setter="set_underwater_effect" getter="has_underwater_effect" default="true">
+			Fogs the screen with the color of the water while the camera is below the surface.
+		</member>
+		<member name="wave_amplitude" type="float" setter="set_wave_amplitude" getter="get_wave_amplitude" default="0.35">
+			Height of the largest wave in meters. The waves of the other layers are smaller.
+		</member>
+		<member name="wave_count" type="int" setter="set_wave_count" getter="get_wave_count" default="4">
+			How many wave layers are added (1 to 4). Each layer is shorter, smaller and runs in a slightly different direction.
+		</member>
+		<member name="wave_direction" type="float" setter="set_wave_direction" getter="get_wave_direction" default="0.0">
+			Direction of the largest wave in degrees, around the up axis.
+		</member>
+		<member name="wave_length" type="float" setter="set_wave_length" getter="get_wave_length" default="14.0">
+			Distance between two crests of the largest wave in meters.
+		</member>
+		<member name="wave_speed" type="float" setter="set_wave_speed" getter="get_wave_speed" default="1.0">
+			Speed factor of the waves. [code]1[/code] is the speed of real deep water waves of that length.
+		</member>
+		<member name="wave_spread" type="float" setter="set_wave_spread" getter="get_wave_spread" default="1.0">
+			How far the directions of the wave layers differ. [code]0[/code] makes all waves run the same way.
+		</member>
+		<member name="wave_steepness" type="float" setter="set_wave_steepness" getter="get_wave_steepness" default="0.6">
+			How pointed the crests are. [code]0[/code] gives plain sine waves, values close to [code]1[/code] give sharp crests that would start to loop.
+		</member>
+		<member name="wave_time" type="float" setter="set_wave_time" getter="get_wave_time" default="0.0">
+			The time of the waves in seconds. It runs on its own, set it to move the waves to a given moment.
+		</member>
+	</members>
+</class>

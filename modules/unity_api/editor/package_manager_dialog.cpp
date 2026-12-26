@@ -36,17 +36,20 @@
 #include "package_lock.h"
 #include "package_manager.h"
 #include "package_restorer.h"
+#include "project_share.h"
 
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/version.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -183,6 +186,70 @@ void PackageManagerPlugin::_take_over_pressed() {
 		return;
 	}
 	_show_result(PackageManager::adopt(name));
+}
+
+// Tools > Share Project...
+void PackageManagerPlugin::_share_open() {
+	_share_update_summary();
+	share_dialog->popup_centered(Size2(520, 0) * EDSCALE);
+}
+
+void PackageManagerPlugin::_share_update_summary() {
+	const Dictionary plan = ProjectShare::plan(share_packages->is_pressed());
+	String text = vformat(TTR("%d files, %s."), Array(plan["files"]).size(), String::humanize_size(int64_t(plan["bytes"])));
+	text += "\n" + TTR("Left out: .godot (caches, imported files, export credentials), version control folders, signing keys and certificates, .env files, passwords and keys in export_presets.cfg.");
+	const Array skipped = plan["packages_skipped"];
+	if (skipped.size() > 0) {
+		text += "\n" + vformat(TTR("Packages not packed (%d): the other person is asked once to load them."), skipped.size());
+	}
+	share_summary->set_text(text);
+}
+
+void PackageManagerPlugin::_share_confirmed() {
+	share_file_dialog->set_current_file(ProjectSettings::get_singleton()->get_resource_path().get_file() + ".zip");
+	share_file_dialog->popup_file_dialog();
+}
+
+void PackageManagerPlugin::_share_file_selected(const String &p_path) {
+	const Dictionary r = ProjectShare::share(p_path, share_packages->is_pressed());
+	_show_result(r);
+	dialog->popup_centered_ratio(0.5);
+}
+
+// The project remembers the editor version that saved it. A newer one may have changed files in ways this editor does not know.
+static bool _newer_than_running(const String &p_recorded) {
+	const Vector<String> parts = p_recorded.split(".");
+	if (parts.size() < 3) {
+		return false;
+	}
+	const int rec[3] = { parts[0].to_int(), parts[1].to_int(), parts[2].to_int() };
+	const int cur[3] = { VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH };
+	for (int i = 0; i < 3; i++) {
+		if (rec[i] != cur[i]) {
+			return rec[i] > cur[i];
+		}
+	}
+	return false;
+}
+
+void PackageManagerPlugin::_version_check() {
+	const String recorded = ProjectSettings::get_singleton()->get_setting("godot_noa/project/editor_version", "");
+	if (!recorded.is_empty() && _newer_than_running(recorded)) {
+		version_dialog->set_text(vformat(TTR("This project was last saved with Godot-Noa %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"), recorded, vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)));
+		version_dialog->popup_centered(Size2(520, 0) * EDSCALE);
+		return; // The version is not overwritten while the question is open.
+	}
+	// Remembered in the settings (saved with the next normal save, nothing is written now).
+	ProjectSettings::get_singleton()->set_setting("godot_noa/project/editor_version", String(vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)));
+}
+
+void PackageManagerPlugin::_version_confirmed() {
+	// The decision is made: from now on the version of this editor is the one saved.
+	ProjectSettings::get_singleton()->set_setting("godot_noa/project/editor_version", String(vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)));
+}
+
+void PackageManagerPlugin::_version_quit() {
+	get_tree()->quit(1);
 }
 
 void PackageManagerPlugin::_restore_pressed() {
@@ -326,6 +393,39 @@ PackageManagerPlugin::PackageManagerPlugin() {
 	EditorNode::get_singleton()->get_gui_base()->add_child(extensions_dialog);
 
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "godot_noa/packages/keep_in_git"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, "godot_noa/project/editor_version"), "");
+
+	share_dialog = memnew(ConfirmationDialog);
+	share_dialog->set_title(TTR("Share Project"));
+	share_dialog->set_ok_button_text(TTR("Choose File..."));
+	VBoxContainer *svb = memnew(VBoxContainer);
+	share_dialog->add_child(svb);
+	share_summary = memnew(Label);
+	share_summary->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	share_summary->set_custom_minimum_size(Size2(480, 0) * EDSCALE);
+	svb->add_child(share_summary);
+	share_packages = memnew(CheckBox);
+	share_packages->set_text(TTR("Include packages (works without internet)"));
+	share_packages->set_tooltip_text(TTR("Packs the packages the package manager installed. Packages whose license does not allow passing them on are never packed."));
+	share_packages->connect(SceneStringName(toggled), callable_mp(this, &PackageManagerPlugin::_share_update_summary).unbind(1));
+	svb->add_child(share_packages);
+	share_dialog->connect(SceneStringName(confirmed), callable_mp(this, &PackageManagerPlugin::_share_confirmed));
+	EditorNode::get_singleton()->get_gui_base()->add_child(share_dialog);
+
+	share_file_dialog = memnew(EditorFileDialog);
+	share_file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+	share_file_dialog->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
+	share_file_dialog->add_filter("*.zip", TTR("ZIP archive"));
+	share_file_dialog->connect("file_selected", callable_mp(this, &PackageManagerPlugin::_share_file_selected));
+	EditorNode::get_singleton()->get_gui_base()->add_child(share_file_dialog);
+
+	version_dialog = memnew(ConfirmationDialog);
+	version_dialog->set_title(TTR("Project from a newer version"));
+	version_dialog->set_ok_button_text(TTR("Open anyway"));
+	version_dialog->set_cancel_button_text(TTR("Close editor"));
+	version_dialog->connect(SceneStringName(confirmed), callable_mp(this, &PackageManagerPlugin::_version_confirmed));
+	version_dialog->connect("canceled", callable_mp(this, &PackageManagerPlugin::_version_quit));
+	EditorNode::get_singleton()->get_gui_base()->add_child(version_dialog);
 
 	restore_dialog = memnew(ConfirmationDialog);
 	restore_dialog->set_title(TTR("Load missing packages?"));
@@ -338,8 +438,10 @@ PackageManagerPlugin::PackageManagerPlugin() {
 	restorer->connect("finished", callable_mp(this, &PackageManagerPlugin::_restore_finished));
 	add_child(restorer);
 
+	callable_mp(this, &PackageManagerPlugin::_version_check).call_deferred();
 	callable_mp(this, &PackageManagerPlugin::_startup_check).call_deferred();
 
+	add_tool_menu_item(TTRC("Share Project..."), callable_mp(this, &PackageManagerPlugin::_share_open));
 	add_tool_menu_item(TTRC("Package Manager..."), callable_mp(this, &PackageManagerPlugin::_open));
 }
 

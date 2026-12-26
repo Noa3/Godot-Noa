@@ -53,6 +53,7 @@
 #include "editor/package_restorer.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/prefab_tools.h"
+#include "editor/project_share.h"
 #endif
 
 void initialize_unity_api_module(ModuleInitializationLevel p_level) {
@@ -74,6 +75,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_ABSTRACT_CLASS(PackageManager);
 		GDREGISTER_ABSTRACT_CLASS(ExtensionCatalog);
 		GDREGISTER_ABSTRACT_CLASS(PackageLock);
+		GDREGISTER_ABSTRACT_CLASS(ProjectShare);
 		GDREGISTER_CLASS(PackageRestorer);
 		GDREGISTER_CLASS(AssetLabels);
 		Engine::get_singleton()->add_singleton(Engine::Singleton("AssetLabels", memnew(AssetLabels)));

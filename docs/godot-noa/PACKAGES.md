@@ -109,3 +109,21 @@ Test: `godot --headless --editor --path tools/godot-noa/tests/package_lock` gibt
 - **Paketspeicher pro Rechner:** jedes geprüfte Archiv liegt zusätzlich in `<Editor-Datenordner>/package_store/<sha256>.zip`.
   Beim Wiederherstellen wird zuerst dort gesucht (Hash wird erneut geprüft, beschädigte Dateien werden gelöscht), so geht es
   offline und ohne zweiten Download. Ein Ordner, der im Projekt existiert, wird beim Wiederherstellen nie überschrieben.
+
+## Projekt teilen (Werkzeuge > Share Project...)
+
+Packt eine saubere ZIP für Teammitglieder oder als Sicherung (der Ordner im ZIP trägt den Projektnamen). Ausgelassen werden `.godot`
+(Caches, importierte Dateien, Export-Zugangsdaten), `.git`, `.hg`, `.svn`, Signierschlüssel und Zertifikate (`*.keystore`, `*.jks`,
+`*.p12`, `*.pfx`, `*.pem`, `*.key`, `*.p8`, `*.mobileprovision`), `.env`-Dateien und `export_credentials.cfg`. In `export_presets.cfg`
+werden die Werte von Schlüsseln mit Passwort, Verschlüsselungsschlüssel, Token oder Keystore geleert (die Originaldatei bleibt
+unverändert). `packages.json` ist immer dabei. Mit "Include packages" werden die vom Paketmanager installierten Pakete mitgepackt
+(läuft dann offline), außer solchen mit `no_redistribute` (zum Beispiel DLSS). Die ZIP darf nicht im Projektordner liegen.
+
+## Warnung bei älterer Editor-Version
+
+Das Projekt merkt sich in `godot_noa/project/editor_version` (Hauptversion.Nebenversion.Patch), mit welchem Editor es zuletzt
+gespeichert wurde (kommt mit dem nächsten normalen Speichern, beim Öffnen wird nichts geschrieben). Öffnet ein *älterer* Editor ein
+Projekt, das ein neuerer gespeichert hat, fragt er: "Open anyway" oder "Close editor". Die Prüfung vor dem Öffnen im Projektmanager
+(Kompatibilität mit anderen Godot-Versionen) bleibt unverändert.
+
+Test: `godot --headless --editor --path tools/godot-noa/tests/project_share` gibt `RESULT: PASS` aus.

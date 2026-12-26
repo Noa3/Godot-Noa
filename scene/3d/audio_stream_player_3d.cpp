@@ -57,42 +57,43 @@ private:
 		mutable real_t squared_gain = 0; // temporary
 	};
 
-	Vector<Speaker> speakers;
+	static constexpr unsigned int MAX_SPEAKERS = 7;
+	Speaker speakers[MAX_SPEAKERS];
+	unsigned int speaker_count = 0;
 
 public:
-	Spcap(unsigned int speaker_count, const Vector3 *speaker_directions) {
-		speakers.resize(speaker_count);
-		Speaker *w = speakers.ptrw();
+	Spcap(unsigned int p_speaker_count, const Vector3 *p_speaker_directions) {
+		speaker_count = MIN(p_speaker_count, MAX_SPEAKERS);
 		for (unsigned int speaker_num = 0; speaker_num < speaker_count; speaker_num++) {
-			w[speaker_num].direction = speaker_directions[speaker_num];
-			w[speaker_num].squared_gain = 0.0;
-			w[speaker_num].effective_number_of_speakers = 0.0;
+			speakers[speaker_num].direction = p_speaker_directions[speaker_num];
+			speakers[speaker_num].squared_gain = 0.0;
+			speakers[speaker_num].effective_number_of_speakers = 0.0;
 		}
 		for (unsigned int speaker_num = 0; speaker_num < speaker_count; speaker_num++) {
 			for (unsigned int other_speaker_num = 0; other_speaker_num < speaker_count; other_speaker_num++) {
-				w[speaker_num].effective_number_of_speakers += 0.5 * (1.0 + w[speaker_num].direction.dot(w[other_speaker_num].direction));
+				speakers[speaker_num].effective_number_of_speakers += 0.5 * (1.0 + speakers[speaker_num].direction.dot(speakers[other_speaker_num].direction));
 			}
 		}
 	}
 
 	unsigned int get_speaker_count() const {
-		return (unsigned int)speakers.size();
+		return speaker_count;
 	}
 
 	Vector3 get_speaker_direction(unsigned int index) const {
-		return speakers.ptr()[index].direction;
+		return speakers[index].direction;
 	}
 
 	void calculate(const Vector3 &source_direction, real_t tightness, unsigned int volume_count, real_t *volumes) const {
-		const Speaker *r = speakers.ptr();
+		const Speaker *r = speakers;
 		real_t sum_squared_gains = 0.0;
-		for (unsigned int speaker_num = 0; speaker_num < (unsigned int)speakers.size(); speaker_num++) {
+		for (unsigned int speaker_num = 0; speaker_num < speaker_count; speaker_num++) {
 			real_t initial_gain = 0.5 * Math::pow(static_cast<real_t>(1.0) + r[speaker_num].direction.dot(source_direction), tightness) / r[speaker_num].effective_number_of_speakers;
 			r[speaker_num].squared_gain = initial_gain * initial_gain;
 			sum_squared_gains += r[speaker_num].squared_gain;
 		}
 
-		for (unsigned int speaker_num = 0; speaker_num < MIN(volume_count, (unsigned int)speakers.size()); speaker_num++) {
+		for (unsigned int speaker_num = 0; speaker_num < MIN(volume_count, speaker_count); speaker_num++) {
 			volumes[speaker_num] = Math::sqrt(r[speaker_num].squared_gain / sum_squared_gains);
 		}
 	}
@@ -126,7 +127,14 @@ void AudioStreamPlayer3D::_calc_output_vol(const Vector3 &source_dir, real_t tig
 			break;
 	}
 
-	Spcap spcap(speaker_count, speaker_directions); //TODO: should only be created/recreated once the speaker mode / speaker positions changes
+	// The speaker directions are constant, so the table for each speaker count is built once.
+	static const Spcap spcaps[4] = {
+		Spcap(2, speaker_directions),
+		Spcap(3, speaker_directions),
+		Spcap(5, speaker_directions),
+		Spcap(7, speaker_directions),
+	};
+	const Spcap &spcap = spcaps[speaker_count == 2 ? 0 : (speaker_count == 3 ? 1 : (speaker_count == 5 ? 2 : 3))];
 	real_t volumes[7] = {};
 	spcap.calculate(source_dir, tightness, speaker_count, volumes);
 
@@ -380,6 +388,26 @@ static float _get_max_volume(const FixedVector<AudioFrame, AuSC::MAX_CHANNELS_PE
 	return max_vol;
 }
 
+static bool _bus_volumes_equal(const HashMap<StringName, Vector<AudioFrame>> &p_a, const HashMap<StringName, Vector<AudioFrame>> &p_b) {
+	if (p_a.size() != p_b.size()) {
+		return false;
+	}
+	for (const KeyValue<StringName, Vector<AudioFrame>> &kv : p_a) {
+		const HashMap<StringName, Vector<AudioFrame>>::ConstIterator other = p_b.find(kv.key);
+		if (other == p_b.end() || other->value.size() != kv.value.size()) {
+			return false;
+		}
+		const AudioFrame *a = kv.value.ptr();
+		const AudioFrame *b = other->value.ptr();
+		for (int64_t i = 0; i < kv.value.size(); i++) {
+			if (a[i].left != b[i].left || a[i].right != b[i].right) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 // Interacts with PhysicsServer3D, so can only be called during _physics_process.
 Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	Vector<AudioFrame> output_volume_vector;
@@ -568,8 +596,20 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		actual_pitch_scale = pitch_scale_sum / pitch_scale_weight;
 	}
 
-	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
-		AudioServer::get_singleton()->set_playback_highshelf_params(playback, linear_attenuation, attenuation_filter_cutoff_hz);
+	// A sound that is too quiet to hear is set to exactly zero, so that the audio server can leave it out (see audio/voices/virtual_loops).
+	{
+		const float inaudible = Math::db_to_linear(GLOBAL_GET_CACHED(float, "audio/voices/inaudible_threshold_db"));
+		float loudest = 0.0f;
+		for (const AudioFrame &frame : output_volume_vector) {
+			loudest = MAX(loudest, MAX(frame.left, frame.right));
+		}
+		for (const AudioFrame &frame : output_reverb_vector) {
+			loudest = MAX(loudest, MAX(frame.left, frame.right));
+		}
+		if (loudest < inaudible) {
+			output_volume_vector.fill(AudioFrame(0, 0));
+			output_reverb_vector.fill(AudioFrame(0, 0));
+		}
 	}
 
 	bus_volumes.clear();
@@ -596,7 +636,26 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	const bool skip_setting_volumes = !has_any_listener_in_range && was_further_than_max_distance_last_frame;
 	was_further_than_max_distance_last_frame = !has_any_listener_in_range;
 
-	if (!skip_setting_volumes) {
+	// Nothing to tell the audio server when nothing changed since the last update (a still listener and a still
+	// source, or a source out of range): every call allocates and is a point where the audio thread has to be waited for.
+	uint64_t playbacks_signature = internal->stream_playbacks.size();
+	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+		playbacks_signature = playbacks_signature * 31 + (uint64_t)(uintptr_t)playback.ptr();
+	}
+	const bool unchanged = last_update_valid && playbacks_signature == last_playbacks_signature && actual_pitch_scale == last_pitch_scale && linear_attenuation == last_linear_attenuation && attenuation_filter_cutoff_hz == last_filter_cutoff && _bus_volumes_equal(bus_volumes, last_bus_volumes);
+
+	if (!skip_setting_volumes && !unchanged) {
+		last_update_valid = true;
+		last_playbacks_signature = playbacks_signature;
+		last_pitch_scale = actual_pitch_scale;
+		last_linear_attenuation = linear_attenuation;
+		last_filter_cutoff = attenuation_filter_cutoff_hz;
+		last_bus_volumes = bus_volumes;
+
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+			AudioServer::get_singleton()->set_playback_highshelf_params(playback, linear_attenuation, attenuation_filter_cutoff_hz);
+		}
+
 		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 			AudioServer::get_singleton()->set_playback_bus_volumes_linear(playback, bus_volumes);
 		}

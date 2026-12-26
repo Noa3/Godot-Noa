@@ -129,6 +129,14 @@ private:
 	/// This hash map is stored as member for efficiency reasons.
 	HashMap<StringName, Vector<AudioFrame>> bus_volumes;
 
+	// What was last sent to the audio server, so that an unchanged update can be skipped.
+	HashMap<StringName, Vector<AudioFrame>> last_bus_volumes;
+	uint64_t last_playbacks_signature = 0;
+	float last_pitch_scale = 0.0f;
+	float last_linear_attenuation = 0.0f;
+	float last_filter_cutoff = 0.0f;
+	bool last_update_valid = false;
+
 protected:
 	// Where the sound of this player comes from, as heard by one listener. A node that
 	// plays one voice for an extended source (a line, a volume) can replace the

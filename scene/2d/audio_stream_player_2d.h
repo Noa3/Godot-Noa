@@ -55,6 +55,13 @@ private:
 
 	Vector<AudioFrame> volume_vector;
 
+	// What was last sent to the audio server, so that an unchanged update can be skipped.
+	Vector<AudioFrame> last_volume_vector;
+	StringName last_bus;
+	uint64_t last_playbacks_signature = 0;
+	float last_pitch_scale = 0.0f;
+	bool last_update_valid = false;
+
 	uint64_t last_mix_count = -1;
 	bool force_update_panning = false;
 

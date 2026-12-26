@@ -211,15 +211,52 @@ void AudioStreamPlayer2D::_update_panning() {
 		volume_vector.write[0] = AudioFrame(MAX(prev_sample[0], new_sample[0]), MAX(prev_sample[1], new_sample[1]));
 	}
 
-	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
-		AudioServer::get_singleton()->set_playback_bus_exclusive(playback, actual_bus, volume_vector);
+	// A sound that is too quiet to hear is set to exactly zero, so that the audio server can leave it out (see audio/voices/virtual_loops).
+	{
+		const float inaudible = Math::db_to_linear(GLOBAL_GET_CACHED(float, "audio/voices/inaudible_threshold_db"));
+		float loudest = 0.0f;
+		for (const AudioFrame &frame : volume_vector) {
+			loudest = MAX(loudest, MAX(frame.left, frame.right));
+		}
+		if (loudest < inaudible) {
+			volume_vector.fill(AudioFrame(0, 0));
+		}
 	}
 
+	// Nothing to tell the audio server when nothing changed since the last update (see AudioStreamPlayer3D).
+	uint64_t playbacks_signature = internal->stream_playbacks.size();
 	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
-		AudioServer::get_singleton()->set_playback_pitch_scale(playback, internal->pitch_scale);
-		if (playback->get_is_sample() && playback->get_sample_playback().is_valid()) {
-			Ref<AudioSamplePlayback> sample_playback = playback->get_sample_playback();
-			AudioServer::get_singleton()->update_sample_playback_pitch_scale(sample_playback, internal->pitch_scale);
+		playbacks_signature = playbacks_signature * 31 + (uint64_t)(uintptr_t)playback.ptr();
+	}
+	bool unchanged = last_update_valid && playbacks_signature == last_playbacks_signature && internal->pitch_scale == last_pitch_scale && actual_bus == last_bus && volume_vector.size() == last_volume_vector.size();
+	if (unchanged) {
+		const AudioFrame *a = volume_vector.ptr();
+		const AudioFrame *b = last_volume_vector.ptr();
+		for (int64_t i = 0; i < volume_vector.size(); i++) {
+			if (a[i].left != b[i].left || a[i].right != b[i].right) {
+				unchanged = false;
+				break;
+			}
+		}
+	}
+
+	if (!unchanged) {
+		last_update_valid = true;
+		last_playbacks_signature = playbacks_signature;
+		last_pitch_scale = internal->pitch_scale;
+		last_bus = actual_bus;
+		last_volume_vector = volume_vector;
+
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+			AudioServer::get_singleton()->set_playback_bus_exclusive(playback, actual_bus, volume_vector);
+		}
+
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+			AudioServer::get_singleton()->set_playback_pitch_scale(playback, internal->pitch_scale);
+			if (playback->get_is_sample() && playback->get_sample_playback().is_valid()) {
+				Ref<AudioSamplePlayback> sample_playback = playback->get_sample_playback();
+				AudioServer::get_singleton()->update_sample_playback_pitch_scale(sample_playback, internal->pitch_scale);
+			}
 		}
 	}
 

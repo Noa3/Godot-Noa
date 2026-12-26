@@ -32,6 +32,7 @@
 
 #include "core/io/config_file.h"
 #include "core/object/callable_mp.h"
+#include "editor/export/godot_noa_strip_unused.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/main/timer.h"
 
@@ -423,6 +424,12 @@ void EditorExport::load_config() {
 		for (const String &E : options) {
 			Variant value = config->get_value(option_section, E);
 			preset->set(E, value);
+		}
+
+		// Godot-Noa: a preset saved before "Strip Unused Files" existed keeps exporting everything. Only presets made
+		// from now on start with Leave Out (the option's default).
+		if (!config->has_section_key(option_section, GodotNoaStripUnusedPlugin::OPTION_FILES)) {
+			preset->set(GodotNoaStripUnusedPlugin::OPTION_FILES, GodotNoaStripUnusedPlugin::FILES_OFF);
 		}
 
 		if (credentials->has_section(option_section)) {

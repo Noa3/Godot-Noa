@@ -616,6 +616,28 @@ ShaderTypes::ShaderTypes() {
 		shader_modes[RSE::SHADER_TEXTURE_BLIT].modes.push_back({ PNAME("blend"), "mix", "add", "sub", "mul", "disabled", "premul_alpha" });
 	}
 
+	/************ POST_PROCESS **************************/
+
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["global"].built_ins["TIME"] = constt(ShaderLanguage::TYPE_FLOAT);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["constants"].built_ins["PI"] = constvt(ShaderLanguage::TYPE_FLOAT, { pi_scalar });
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["constants"].built_ins["TAU"] = constvt(ShaderLanguage::TYPE_FLOAT, { tau_scalar });
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["constants"].built_ins["E"] = constvt(ShaderLanguage::TYPE_FLOAT, { e_scalar });
+
+	// The image so far (everything drawn, including transparent objects and particles). Written by the previous effect.
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["COLOR"] = ShaderLanguage::TYPE_VEC4;
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["UV"] = constt(ShaderLanguage::TYPE_VEC2);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["PIXEL"] = constt(ShaderLanguage::TYPE_IVEC2);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["SIZE"] = constt(ShaderLanguage::TYPE_VEC2);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["PIXEL_SIZE"] = constt(ShaderLanguage::TYPE_VEC2);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["DEPTH"] = constt(ShaderLanguage::TYPE_FLOAT);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["LINEAR_DEPTH"] = constt(ShaderLanguage::TYPE_FLOAT);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["VIEW_POSITION"] = constt(ShaderLanguage::TYPE_VEC3);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["INV_PROJECTION_MATRIX"] = constt(ShaderLanguage::TYPE_MAT4);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["INV_VIEW_MATRIX"] = constt(ShaderLanguage::TYPE_MAT4);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["COLOR_TEXTURE"] = constt(ShaderLanguage::TYPE_SAMPLER2D);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].built_ins["DEPTH_TEXTURE"] = constt(ShaderLanguage::TYPE_SAMPLER2D);
+	shader_modes[RSE::SHADER_POST_PROCESS].functions["process"].main_function = true;
+
 	// Must be kept in sync with the Shader::Mode enum.
 	shader_types_list.push_back("spatial");
 	shader_types_list.push_back("canvas_item");
@@ -623,6 +645,7 @@ ShaderTypes::ShaderTypes() {
 	shader_types_list.push_back("sky");
 	shader_types_list.push_back("fog");
 	shader_types_list.push_back("texture_blit");
+	shader_types_list.push_back("post_process");
 	DEV_ASSERT(shader_types_list.size() == Shader::MODE_MAX);
 
 	for (const String &type : shader_types_list) {

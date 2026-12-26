@@ -41,6 +41,9 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_icons.h"
 
+bool (*ProjectOperations::unity_project_detect)(const String &p_dir) = nullptr;
+Error (*ProjectOperations::unity_project_prepare)(const String &p_dir) = nullptr;
+
 static bool is_zip_file(const Ref<DirAccess> &p_d, const String &p_path) {
 	return p_path.has_extension("zip") && p_d->file_exists(p_path);
 }
@@ -115,6 +118,11 @@ Error ProjectOperations::validate_origin_folder(const String &p_path, String &r_
 	Ref<DirAccess> d = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 
 	if (d->dir_exists(p_path) && d->file_exists(p_path.path_join("project.godot"))) {
+		return OK;
+	}
+
+	if (unity_project_detect && unity_project_prepare && unity_project_detect(p_path)) {
+		// A Unity project: project.godot is created when the import is confirmed.
 		return OK;
 	}
 

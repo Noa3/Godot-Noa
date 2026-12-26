@@ -698,6 +698,9 @@ env.Append(RCFLAGS=env.get("rcflags", "").split())
 
 # Feature build profile
 env.disabled_classes = []
+env.profile_used_classes = None  # Godot-Noa: None when the profile has no list of used classes.
+env.profile_scan_complete = True
+env.profile_keep_modules = set()
 if env["build_profile"] != "":
     print(f'Using feature build profile: "{env["build_profile"]}"')
     import json
@@ -706,6 +709,11 @@ if env["build_profile"] != "":
         ft = json.load(open(env["build_profile"], "r", encoding="utf-8"))
         if "disabled_classes" in ft:
             env.disabled_classes = ft["disabled_classes"]
+        # Godot-Noa: all classes the project scan found, and modules to keep whatever the scan found.
+        if "used_classes" in ft:
+            env.profile_used_classes = set(ft["used_classes"])
+            env.profile_scan_complete = ft.get("scan_complete", True)
+        env.profile_keep_modules = {m.strip() for m in ft.get("keep_modules", "").split(",") if m.strip()}
         if "disabled_build_options" in ft:
             dbo = ft["disabled_build_options"]
             for c in dbo:
@@ -1183,6 +1191,26 @@ for name, path in modules_detected.items():
     import config
 
     if config.can_build(env, env["platform"]):
+        # Godot-Noa: a module can opt in with `can_disable_if_unused()`. It is then left out of a build that uses a feature
+        # build profile when the project does not use any of its classes. Anything that cannot be scanned keeps the module in:
+        # the profile lists modules to keep, and a project with C# code (not scanned) keeps all of them.
+        if env["build_profile"] != "" and hasattr(config, "can_disable_if_unused") and config.can_disable_if_unused():
+            module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
+            module_unused = False
+            if module_classes and name not in env.profile_keep_modules:
+                if env.profile_used_classes is not None:
+                    module_unused = env.profile_scan_complete and not any(
+                        c in env.profile_used_classes for c in module_classes
+                    )
+                else:
+                    # An older profile without the list of used classes: the module goes when all its classes are disabled.
+                    module_unused = all(c in env.disabled_classes for c in module_classes)
+            if module_unused:
+                print(f'Module "{name}" is left out: the project does not use any of its classes.')
+                sys.path.remove(path)
+                sys.modules.pop("config")
+                continue
+
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):
             continue

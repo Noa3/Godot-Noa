@@ -11,6 +11,12 @@
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_UNITY_API_ENABLED.
+
+#ifdef MODULE_UNITY_API_ENABLED
+#include "modules/unity_api/editor/prefab_tools.h"
+#endif
+
 void PrefabBreadcrumb::remember_origin(const String &p_from, const String &p_opened) {
 	if (p_from.is_empty() || p_opened.is_empty() || p_from == p_opened) {
 		return;
@@ -50,14 +56,16 @@ void PrefabBreadcrumb::_back_pressed() {
 
 void PrefabBreadcrumb::_update() {
 	const Vector<String> chain = _get_chain();
-	set_visible(chain.size() >= 2);
+	const bool has_path = chain.size() >= 2;
+	back_button->set_visible(has_path);
 
+	set_visible(has_path);
 	for (int i = path_box->get_child_count() - 1; i >= 0; i--) {
 		Node *c = path_box->get_child(i);
 		path_box->remove_child(c);
 		c->queue_free();
 	}
-	if (chain.size() < 2) {
+	if (!has_path) {
 		return;
 	}
 	for (int i = 0; i < chain.size(); i++) {
@@ -103,6 +111,28 @@ PrefabBreadcrumb::PrefabBreadcrumb() {
 	path_box = memnew(HBoxContainer);
 	path_box->set_h_size_flags(SIZE_EXPAND_FILL);
 	add_child(path_box);
-	// The path box takes the free space, so a button such as "Overrides" can be added on its right.
+
 	set_visible(false);
+}
+
+void PrefabOverridesButton::_pressed() {
+#ifdef MODULE_UNITY_API_ENABLED
+	PrefabToolsPlugin::show_overrides_dialog();
+#endif
+}
+
+void PrefabOverridesButton::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_READY: {
+			connect(SceneStringName(pressed), callable_mp(this, &PrefabOverridesButton::_pressed));
+		} break;
+		case NOTIFICATION_THEME_CHANGED: {
+			set_button_icon(get_editor_theme_icon(SNAME("Reload")));
+		} break;
+	}
+}
+
+PrefabOverridesButton::PrefabOverridesButton() {
+	set_theme_type_variation("FlatMenuButton");
+	set_tooltip_text(TTRC("Overrides: show what differs from the prefab in the selected instance. Apply or revert each change."));
 }

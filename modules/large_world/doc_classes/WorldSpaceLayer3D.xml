@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WorldSpaceLayer3D" inherits="CanvasLayer" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Draws another [WorldSpace3D] behind the main 3D view, for example a planet seen from orbit or a miniature world seen from far away.
+	</brief_description>
+	<description>
+		The other space lives in its own 3D world. Nodes that you add as children of this node move into that world when the game runs. A camera of its own follows the main camera: its position is converted into the other space with [method WorldSpace3D.convert_position], so the numbers inside the other space stay small and nothing jitters, however far away or large it is in the main world. The picture is composed behind the main view, so objects of the near world always cover it.
+		The main view needs an [Environment] with [member Environment.background_mode] set to [constant Environment.BG_CANVAS]; use a negative [member CanvasLayer.layer] (the default of this node is [code]-10[/code]). Several layers are drawn in the order of their layers, the farthest space with the lowest layer.
+		The layer follows the camera that is current in its viewport, or [member source_camera]. If a [FloatingOrigin] is in the scene (or set in [member origin]), the absolute position of the camera is used, so the picture does not change when the origin shifts.
+		The other space is only drawn, it has no physics contact with the near world. Use [WorldStreamer3D] to load content around the player.
+		This node is part of an optional module. It does not change existing projects unless you add it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_content_root" qualifiers="const">
+			<return type="Node" />
+			<description>
+				The node that holds the content of the other space (the [SubViewport] that has its own [World3D]). Use it to add content from code.
+			</description>
+		</method>
+		<method name="get_layer_camera" qualifiers="const">
+			<return type="Camera3D" />
+			<description>
+				The camera that looks into the other space. It is moved every frame; do not move it yourself.
+			</description>
+		</method>
+		<method name="get_world_viewport" qualifiers="const">
+			<return type="SubViewport" />
+			<description>
+				The [SubViewport] that renders the other space.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the other space is not drawn and not updated.
+		</member>
+		<member name="far_distance" type="float" setter="set_far_distance" getter="get_far_distance" default="100000.0">
+			Far clip distance of the layer camera, in units of the other space.
+		</member>
+		<member name="near_distance" type="float" setter="set_near_distance" getter="get_near_distance" default="0.05">
+			Near clip distance of the layer camera, in units of the other space.
+		</member>
+		<member name="origin" type="NodePath" setter="set_origin" getter="get_origin" default="NodePath(&quot;&quot;)">
+			The [FloatingOrigin] that gives the absolute position of the main camera. If empty, the first [FloatingOrigin] in the scene is used, if there is one.
+		</member>
+		<member name="source_camera" type="NodePath" setter="set_source_camera" getter="get_source_camera" default="NodePath(&quot;&quot;)">
+			The camera to follow. If empty, the current [Camera3D] of the viewport is used.
+		</member>
+		<member name="source_space_id" type="int" setter="set_source_space_id" getter="get_source_space_id" default="0">
+			The space the main camera is in ([code]0[/code] is the main world).
+		</member>
+		<member name="space_id" type="int" setter="set_space_id" getter="get_space_id" default="1">
+			The [member WorldSpace3D.space_id] of the space that is drawn. A [WorldSpace3D] with this id must be in the scene tree.
+		</member>
+	</members>
+</class>

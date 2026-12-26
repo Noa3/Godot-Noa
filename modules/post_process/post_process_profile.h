@@ -58,5 +58,8 @@ public:
 	// Moves this profile towards p_other by p_weight (0..1). Overrides that are not active in p_other are skipped.
 	void blend_towards(const Ref<PostProcessProfile> &p_other, float p_weight);
 
+	// Lerps numeric, colour and vector values; anything else switches at weight 0.5.
+	static Variant blend_values(const Variant &p_from, const Variant &p_to, float p_weight);
+
 	~PostProcessProfile();
 };

@@ -46,6 +46,9 @@ protected:
 public:
 	virtual void process(const AudioFrame *p_src_frames, AudioFrame *p_dst_frames, int p_frame_count);
 	virtual bool process_silence() const;
+	// Called when the bus creates the instance. Effects that read another bus (side chain) need to know which
+	// channel (stereo pair) of the bus they process.
+	virtual void set_current_channel(int p_channel) {}
 };
 
 class AudioEffect : public Resource {

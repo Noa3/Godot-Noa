@@ -45,10 +45,22 @@ PostProcessShaderState::PostProcessShaderState() {
 	for (int i = 0; i < MODE_MAX; i++) {
 		pipelines[i] = RD::get_singleton()->compute_pipeline_create(shader.version_get_shader(version, i));
 	}
+
+	Vector<String> exposure_modes;
+	exposure_modes.push_back("\n#define MODE_DOWNSAMPLE\n");
+	exposure_modes.push_back("\n#define MODE_BLUR\n");
+	exposure_modes.push_back("\n#define MODE_REFERENCE\n");
+	exposure_modes.push_back("\n#define MODE_APPLY\n");
+	exposure_shader.initialize(exposure_modes);
+	exposure_version = exposure_shader.version_create();
+	for (int i = 0; i < EXPOSURE_MAX; i++) {
+		exposure_pipelines[i] = RD::get_singleton()->compute_pipeline_create(exposure_shader.version_get_shader(exposure_version, i));
+	}
 }
 
 PostProcessShaderState::~PostProcessShaderState() {
 	shader.version_free(version);
+	exposure_shader.version_free(exposure_version);
 }
 
 PostProcessShaderState *PostProcessShaderState::get_or_create() {

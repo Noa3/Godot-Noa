@@ -99,3 +99,71 @@ public:
 
 	PostProcessFilmGrain();
 };
+
+// Brightens dark areas and darkens bright ones depending on their surroundings (local tone mapping), so a
+// dim interior seen next to a bright exterior keeps its detail. Works on the image before tone mapping.
+class PostProcessLocalExposure : public PostProcessOverride {
+	GDCLASS(PostProcessLocalExposure, PostProcessOverride);
+
+	float shadows = 0.3f;
+	float highlights = 0.3f;
+	float max_stops = 2.0f;
+	float blur_radius = 0.1f;
+	float edge_preserve = 0.6f;
+
+protected:
+	static void _bind_methods();
+
+public:
+	void set_shadows(float p_shadows);
+	float get_shadows() const;
+	void set_highlights(float p_highlights);
+	float get_highlights() const;
+	void set_max_stops(float p_max_stops);
+	float get_max_stops() const;
+	void set_blur_radius(float p_blur_radius);
+	float get_blur_radius() const;
+	void set_edge_preserve(float p_edge_preserve);
+	float get_edge_preserve() const;
+
+	PostProcessLocalExposure();
+};
+
+// Changes the screen-space ambient occlusion of the camera's Environment inside the volume (Forward+ only). The
+// calculation stays in the renderer, this only sets the values it uses. Every value is blended from the values of
+// the Environment towards the values here by the intensity and the weight of the volume.
+class PostProcessAmbientOcclusion : public PostProcessOverride {
+	GDCLASS(PostProcessAmbientOcclusion, PostProcessOverride);
+
+public:
+	enum Method {
+		METHOD_SSAO,
+		METHOD_GTAO,
+	};
+
+private:
+	Method method = METHOD_SSAO;
+	float radius = 1.0f;
+	float strength = 2.0f;
+	float power = 1.5f;
+	float direct_light_affect = 0.0f;
+
+protected:
+	static void _bind_methods();
+
+public:
+	void set_method(Method p_method);
+	Method get_method() const;
+	void set_radius(float p_radius);
+	float get_radius() const;
+	void set_strength(float p_strength);
+	float get_strength() const;
+	void set_power(float p_power);
+	float get_power() const;
+	void set_direct_light_affect(float p_direct_light_affect);
+	float get_direct_light_affect() const;
+
+	PostProcessAmbientOcclusion();
+};
+
+VARIANT_ENUM_CAST(PostProcessAmbientOcclusion::Method);

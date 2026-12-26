@@ -1,0 +1,152 @@
+{
+	"connections": [
+		{
+			"from": "gen_inputs",
+			"from_port": 0,
+			"to": "height",
+			"to_port": 0
+		},
+		{
+			"from": "height",
+			"from_port": 0,
+			"to": "occlusion",
+			"to_port": 0
+		},
+		{
+			"from": "occlusion",
+			"from_port": 0,
+			"to": "gen_outputs",
+			"to_port": 0
+		}
+	],
+	"label": "Normal to Occlusion",
+	"longdesc": "Ambient occlusion from a normal map: the height is rebuilt first, then shadowed",
+	"name": "normal_to_ao",
+	"node_position": {
+		"x": 0,
+		"y": 0
+	},
+	"nodes": [
+		{
+			"name": "gen_inputs",
+			"node_position": {
+				"x": -600,
+				"y": 0
+			},
+			"parameters": {},
+			"ports": [
+				{
+					"group_size": 0,
+					"longdesc": "The normal map",
+					"name": "port0",
+					"shortdesc": "Normal map",
+					"type": "rgb"
+				}
+			],
+			"seed": 0,
+			"type": "ios"
+		},
+		{
+			"name": "gen_outputs",
+			"node_position": {
+				"x": 400,
+				"y": 0
+			},
+			"parameters": {},
+			"ports": [
+				{
+					"group_size": 0,
+					"longdesc": "The ambient occlusion map",
+					"name": "port0",
+					"shortdesc": "Occlusion",
+					"type": "f"
+				}
+			],
+			"seed": 0,
+			"type": "ios"
+		},
+		{
+			"name": "height",
+			"node_position": {
+				"x": -300,
+				"y": 0
+			},
+			"parameters": {},
+			"seed": 0,
+			"type": "normal2height"
+		},
+		{
+			"name": "occlusion",
+			"node_position": {
+				"x": 100,
+				"y": 0
+			},
+			"parameters": {},
+			"seed": 0,
+			"type": "occlusion2"
+		},
+		{
+			"name": "gen_parameters",
+			"node_position": {
+				"x": -300,
+				"y": -300
+			},
+			"parameters": {
+				"param0": 10,
+				"param1": 20,
+				"param2": 1.5
+			},
+			"seed": 0,
+			"type": "remote",
+			"widgets": [
+				{
+					"label": "Resolution",
+					"linked_widgets": [
+						{
+							"node": "height",
+							"widget": "param2"
+						}
+					],
+					"longdesc": "Resolution used to rebuild the height",
+					"name": "param0",
+					"shortdesc": "Resolution",
+					"type": "linked_control"
+				},
+				{
+					"label": "Radius",
+					"linked_widgets": [
+						{
+							"node": "occlusion",
+							"widget": "param1"
+						}
+					],
+					"longdesc": "How far the shadowing reaches",
+					"name": "param1",
+					"shortdesc": "Radius",
+					"type": "linked_control"
+				},
+				{
+					"label": "Strength",
+					"linked_widgets": [
+						{
+							"node": "occlusion",
+							"widget": "param2"
+						}
+					],
+					"longdesc": "How dark the hollows get",
+					"name": "param2",
+					"shortdesc": "Strength",
+					"type": "linked_control"
+				}
+			]
+		}
+	],
+	"parameters": {
+		"param0": 10,
+		"param1": 20,
+		"param2": 1.5
+	},
+	"seed_int": 0,
+	"shortdesc": "Normal to Occlusion",
+	"type": "graph"
+}

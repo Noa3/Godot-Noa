@@ -22,6 +22,7 @@ layout(push_constant, std430) uniform Params {
 	vec4 vignette_color; // rgb, unused
 	vec4 chromatic_aberration; // intensity, unused...
 	vec4 film_grain; // intensity, size, response, unused
+	vec4 scale; // colour buffer to real colour, real colour to colour buffer, unused...
 }
 params;
 
@@ -45,12 +46,13 @@ void main() {
 	vec2 pixel = 1.0 / vec2(params.size);
 	vec2 uv = (vec2(pos) + 0.5) * pixel;
 	vec4 color = textureLod(source_color, uv, 0.0);
+	color.rgb *= params.scale.x;
 
 	if ((params.flags & FLAG_CHROMATIC_ABERRATION) != 0u) {
 		// Red and blue are shifted along the line from the center, green stays in place.
 		vec2 offset = (uv - 0.5) * (params.chromatic_aberration.x * 0.03);
-		color.r = textureLod(source_color, uv + offset, 0.0).r;
-		color.b = textureLod(source_color, uv - offset, 0.0).b;
+		color.r = textureLod(source_color, uv + offset, 0.0).r * params.scale.x;
+		color.b = textureLod(source_color, uv - offset, 0.0).b * params.scale.x;
 	}
 
 	if ((params.flags & FLAG_VIGNETTE) != 0u) {
@@ -71,6 +73,7 @@ void main() {
 		color.rgb = max(color.rgb + noise * amount, vec3(0.0));
 	}
 
+	color.rgb *= params.scale.y;
 	imageStore(dest_color, pos, color);
 #endif
 }

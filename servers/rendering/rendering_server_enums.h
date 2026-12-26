@@ -105,6 +105,7 @@ enum ShaderMode {
 	SHADER_SKY,
 	SHADER_FOG,
 	SHADER_TEXTURE_BLIT,
+	SHADER_POST_PROCESS,
 	SHADER_MAX,
 };
 
@@ -481,6 +482,8 @@ enum ViewportScaling3DMode {
 	VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL,
 	VIEWPORT_SCALING_3D_MODE_NEAREST,
 	VIEWPORT_SCALING_3D_MODE_DLSS,
+	// 7 is reserved (FSR 3.1).
+	VIEWPORT_SCALING_3D_MODE_PLUGIN = 8, // A temporal upscaler from a downloadable package, see UpscalerRegistry.
 	VIEWPORT_SCALING_3D_MODE_MAX,
 	VIEWPORT_SCALING_3D_MODE_OFF = 255, // for internal use only
 };
@@ -495,7 +498,7 @@ enum ViewportScaling3DType {
 inline ViewportScaling3DType scaling_3d_mode_type(ViewportScaling3DMode p_mode) {
 	if (p_mode == VIEWPORT_SCALING_3D_MODE_NEAREST || p_mode == VIEWPORT_SCALING_3D_MODE_BILINEAR || p_mode == VIEWPORT_SCALING_3D_MODE_FSR || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL) {
 		return VIEWPORT_SCALING_3D_TYPE_SPATIAL;
-	} else if (p_mode == VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || p_mode == VIEWPORT_SCALING_3D_MODE_DLSS) {
+	} else if (p_mode == VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || p_mode == VIEWPORT_SCALING_3D_MODE_DLSS || p_mode == VIEWPORT_SCALING_3D_MODE_PLUGIN) {
 		return VIEWPORT_SCALING_3D_TYPE_TEMPORAL;
 	}
 	return VIEWPORT_SCALING_3D_TYPE_NONE;
@@ -735,6 +738,11 @@ enum EnvironmentSSAOQuality {
 	ENV_SSAO_QUALITY_ULTRA,
 };
 
+enum EnvironmentSSAOMethod {
+	ENV_SSAO_METHOD_ASSAO, // Adaptive SSAO, the default.
+	ENV_SSAO_METHOD_GTAO, // Ground truth ambient occlusion (Godot-Noa).
+};
+
 enum EnvironmentSSILQuality {
 	ENV_SSIL_QUALITY_VERY_LOW,
 	ENV_SSIL_QUALITY_LOW,
@@ -803,7 +811,8 @@ enum RaytracingMode {
 
 enum PathtracingDenoiser {
 	PT_DENOISER_NONE = 0,
-	PT_DENOISER_DLSS_RAY_RECONSTRUCTION = 1,
+	PT_DENOISER_DLSS_RAY_RECONSTRUCTION = 1, // DLSS Ray Reconstruction when DLSS is active, otherwise the built-in denoiser.
+	PT_DENOISER_BUILTIN = 2, // Built-in temporal + spatial denoiser on any GPU.
 };
 
 enum SubSurfaceScatteringQuality {

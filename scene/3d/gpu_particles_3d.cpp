@@ -439,6 +439,15 @@ PackedStringArray GPUParticles3D::get_configuration_warnings() const {
 	return warnings;
 }
 
+void GPUParticles3D::apply_world_shift(const Vector3 &p_offset) {
+	// Godot-Noa: the world was moved by p_offset (see FloatingOrigin). The node moved with it, so only the particles that
+	// live in world space and the emitter velocity need to follow.
+	previous_position += p_offset;
+	if (!local_coords) {
+		RS::get_singleton()->particles_shift_world(particles, p_offset);
+	}
+}
+
 void GPUParticles3D::restart(bool p_keep_seed) {
 	if (!p_keep_seed && !use_fixed_seed) {
 		set_seed(Math::rand());
@@ -835,6 +844,7 @@ void GPUParticles3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_skin"), &GPUParticles3D::get_skin);
 
 	ClassDB::bind_method(D_METHOD("restart", "keep_seed"), &GPUParticles3D::restart, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("apply_world_shift", "offset"), &GPUParticles3D::apply_world_shift);
 	ClassDB::bind_method(D_METHOD("capture_aabb"), &GPUParticles3D::capture_aabb);
 
 	ClassDB::bind_method(D_METHOD("set_sub_emitter", "path"), &GPUParticles3D::set_sub_emitter);

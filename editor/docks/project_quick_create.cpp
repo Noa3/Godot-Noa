@@ -27,19 +27,19 @@ static ScriptLanguage *_find_language(const String &p_name) {
 const char *get_label(Kind p_kind) {
 	switch (p_kind) {
 		case KIND_FOLDER:
-			return "Folder";
+			return TTRC("Folder");
 		case KIND_GDSCRIPT:
-			return "GDScript";
+			return TTRC("GDScript");
 		case KIND_CSHARP_SCRIPT:
-			return "C# Script";
+			return TTRC("C# Script");
 		case KIND_SCENE:
-			return "Scene (Prefab)";
+			return TTRC("Scene (Prefab)");
 		case KIND_MATERIAL:
-			return "Material";
+			return TTRC("Material");
 		case KIND_SHADER:
-			return "Shader";
+			return TTRC("Shader");
 		case KIND_ANIMATION:
-			return "Animation";
+			return TTRC("Animation");
 		default:
 			return "";
 	}

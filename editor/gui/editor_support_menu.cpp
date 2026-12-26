@@ -35,9 +35,9 @@
 #include "scene/gui/control.h"
 #include "servers/display/display_server.h"
 
-// Godot-Noa: Where donations for Godot-Noa go. Leave empty to show the entry greyed out.
-// Only put a link here that Noa has given or published herself, never an e-mail address.
-static const char *GODOT_NOA_DONATE_URL = "";
+// Godot-Noa: Where donations for Godot-Noa go (Noa's own PayPal link, given by Noa on 2026-12-26).
+// Leave empty to show the entry greyed out. Never put an e-mail address here.
+static const char *GODOT_NOA_DONATE_URL = "https://paypal.me/Noa3Donation";
 
 void EditorSupportMenu::_id_pressed(int p_id) {
 	switch (p_id) {

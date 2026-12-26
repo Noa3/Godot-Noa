@@ -33,6 +33,8 @@
 #include "../visual_shader_group.h"
 #include "../vs_nodes/visual_shader_nodes.h"
 #include "../vs_nodes/visual_shader_particle_nodes.h"
+#include "shader_graph_panels.h"
+#include "shader_graph_search_popup.h"
 
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
@@ -1096,6 +1098,7 @@ void VisualShaderGraphPlugin::add_node(VisualShader::Type p_type, int p_id, bool
 	}
 	graph->add_child(node);
 	node->set_theme(vs_msdf_fonts_theme);
+	editor->_apply_error_mark_if_needed(p_type, p_id, node);
 
 	// Set the node's titlebar color based on its category.
 	if (vsnode->get_category() != VisualShaderNode::CATEGORY_NONE && !is_frame && !is_reroute) {
@@ -1167,7 +1170,9 @@ void VisualShaderGraphPlugin::add_node(VisualShader::Type p_type, int p_id, bool
 		frame_hint_label->set_modulate(Color(1.0, 1.0, 1.0, 0.3));
 		graph_frame->set_autoshrink_enabled(frame_node->is_autoshrink_enabled());
 
-		if (frame_node->get_attached_nodes().is_empty()) {
+		// A tinted frame that does not shrink is used as a sticky note, so it shows no attach hint.
+		bool is_note = frame_node->is_tint_color_enabled() && !frame_node->is_autoshrink_enabled();
+		if (frame_node->get_attached_nodes().is_empty() && !is_note) {
 			frame_hint_label->show();
 		} else {
 			frame_hint_label->hide();
@@ -1963,6 +1968,8 @@ int VisualShaderEditor::_get_default_shader_type() const {
 		return VisualShader::TYPE_FOG;
 	} else if (mode & MODE_FLAGS_TEXTURE_BLIT) {
 		return VisualShader::TYPE_TEXTURE_BLIT;
+	} else if (mode & MODE_FLAGS_POST_PROCESS) {
+		return VisualShader::TYPE_POST_PROCESS;
 	}
 	return VisualShader::TYPE_VERTEX;
 }
@@ -2073,6 +2080,8 @@ void VisualShaderEditor::set_edited_resource(const Ref<Resource> &p_shader) {
 		graph_plugin->register_shader(visual_shader.ptr());
 
 		visual_shader->connect_changed(callable_mp(this, &VisualShaderEditor::_update_preview));
+		visual_shader->connect_changed(callable_mp(this, &VisualShaderEditor::_queue_blackboard_update));
+		visual_shader->connect_changed(callable_mp(this, &VisualShaderEditor::_queue_error_check));
 		_set_mode(visual_shader->get_mode());
 
 		preview_material->set_shader(visual_shader);
@@ -2080,6 +2089,8 @@ void VisualShaderEditor::set_edited_resource(const Ref<Resource> &p_shader) {
 	} else {
 		if (visual_shader.is_valid()) {
 			visual_shader->disconnect_changed(callable_mp(this, &VisualShaderEditor::_update_preview));
+			visual_shader->disconnect_changed(callable_mp(this, &VisualShaderEditor::_queue_blackboard_update));
+			visual_shader->disconnect_changed(callable_mp(this, &VisualShaderEditor::_queue_error_check));
 		}
 		visual_shader.unref();
 		edited_res.unref();
@@ -2312,6 +2323,10 @@ void VisualShaderEditor::_get_current_mode_limits(int &r_begin_type, int &r_end_
 		} break;
 		case Shader::MODE_TEXTURE_BLIT: {
 			r_begin_type = VisualShader::TYPE_TEXTURE_BLIT;
+			r_end_type = VisualShader::TYPE_POST_PROCESS;
+		} break;
+		case Shader::MODE_POST_PROCESS: {
+			r_begin_type = VisualShader::TYPE_POST_PROCESS;
 			r_end_type = VisualShader::TYPE_MAX;
 		} break;
 		default: {
@@ -2802,6 +2817,7 @@ void VisualShaderEditor::_update_preview_parameter_list() {
 }
 
 void VisualShaderEditor::_update_available_nodes() {
+	search_entries_dirty = true;
 	clear_custom_types();
 	Dictionary added;
 
@@ -2900,6 +2916,7 @@ String VisualShaderEditor::_get_description(int p_idx) {
 }
 
 void VisualShaderEditor::_update_options_menu() {
+	search_entries_dirty = true;
 	node_desc->set_text("");
 	highend_label->set_visible(false);
 	members_dialog->get_ok_button()->set_disabled(true);
@@ -3117,6 +3134,7 @@ void VisualShaderEditor::_set_mode(int p_which) {
 		edit_type_sky->set_visible(true);
 		edit_type_fog->set_visible(false);
 		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(false);
 		edit_type = edit_type_sky;
 		custom_mode_box->set_visible(false);
 		varying_button->hide();
@@ -3127,6 +3145,7 @@ void VisualShaderEditor::_set_mode(int p_which) {
 		edit_type_sky->set_visible(false);
 		edit_type_fog->set_visible(true);
 		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(false);
 		edit_type = edit_type_fog;
 		custom_mode_box->set_visible(false);
 		varying_button->hide();
@@ -3137,6 +3156,7 @@ void VisualShaderEditor::_set_mode(int p_which) {
 		edit_type_sky->set_visible(false);
 		edit_type_fog->set_visible(false);
 		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(false);
 		edit_type = edit_type_particles;
 		if ((edit_type->get_selected() + 3) > VisualShader::TYPE_PROCESS) {
 			custom_mode_box->set_visible(false);
@@ -3155,12 +3175,24 @@ void VisualShaderEditor::_set_mode(int p_which) {
 		custom_mode_box->set_visible(false);
 		varying_button->hide();
 		mode = MODE_FLAGS_TEXTURE_BLIT;
+	} else if (p_which == VisualShader::MODE_POST_PROCESS) {
+		edit_type_standard->set_visible(false);
+		edit_type_particles->set_visible(false);
+		edit_type_sky->set_visible(false);
+		edit_type_fog->set_visible(false);
+		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(true);
+		edit_type = edit_type_post_process;
+		custom_mode_box->set_visible(false);
+		varying_button->hide();
+		mode = MODE_FLAGS_POST_PROCESS;
 	} else {
 		edit_type_particles->set_visible(false);
 		edit_type_standard->set_visible(true);
 		edit_type_sky->set_visible(false);
 		edit_type_fog->set_visible(false);
 		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(false);
 		edit_type = edit_type_standard;
 		custom_mode_box->set_visible(false);
 		varying_button->show();
@@ -3178,6 +3210,8 @@ void VisualShaderEditor::_set_mode(int p_which) {
 	} else if (mode & MODE_FLAGS_FOG) {
 		upper_type = VisualShader::TYPE_TEXTURE_BLIT;
 	} else if (mode & MODE_FLAGS_TEXTURE_BLIT) {
+		upper_type = VisualShader::TYPE_POST_PROCESS;
+	} else if (mode & MODE_FLAGS_POST_PROCESS) {
 		upper_type = VisualShader::TYPE_MAX;
 	}
 
@@ -3473,6 +3507,10 @@ void VisualShaderEditor::_update_graph() {
 	graph->set_connection_lines_curvature(graph_lines_curvature);
 
 	exit_group_button->set_visible(!group_edit_stack.is_empty());
+
+	_queue_blackboard_update();
+	_queue_error_check();
+	callable_mp(this, &VisualShaderEditor::_update_graph_inspector).call_deferred();
 }
 
 void VisualShaderEditor::_restore_editor_state() {
@@ -4091,7 +4129,11 @@ void VisualShaderEditor::_frame_autoshrink_enabled_changed(int p_node_id) {
 }
 
 void VisualShaderEditor::_parameter_line_edit_changed(const String &p_text, int p_node_id) {
-	VisualShader::Type type = get_current_shader_type();
+	_rename_parameter(get_current_shader_type(), p_node_id, p_text);
+}
+
+void VisualShaderEditor::_rename_parameter(VisualShader::Type p_type, int p_node_id, const String &p_text) {
+	VisualShader::Type type = p_type;
 
 	Ref<VisualShaderNodeParameter> node = visual_shader->get_node(type, p_node_id);
 	ERR_FAIL_COND(node.is_null());
@@ -4590,7 +4632,12 @@ void VisualShaderEditor::_add_node(int p_idx, const Vector<Variant> &p_ops, cons
 			_setup_node(vsn, p_ops);
 		}
 		VisualShaderNodeParameterRef *parameter_ref = Object::cast_to<VisualShaderNodeParameterRef>(vsn);
-		if (parameter_ref && to_node != -1 && to_slot != -1) {
+		if (parameter_ref && !pending_parameter_ref_name.is_empty()) {
+			// Dropped from the blackboard.
+			parameter_ref->set_shader_rid(visual_shader->get_rid());
+			parameter_ref->set_parameter_name(pending_parameter_ref_name);
+			pending_parameter_ref_name = String();
+		} else if (parameter_ref && to_node != -1 && to_slot != -1) {
 			VisualShaderNode::PortType input_port_type = edited_shader_graph->get_node(to_node)->get_input_port_type(to_slot);
 			bool success = false;
 
@@ -4744,6 +4791,15 @@ void VisualShaderEditor::_add_node(int p_idx, const Vector<Variant> &p_ops, cons
 	Ref<VisualShaderNodeFrame> frame = vsnode;
 	if (frame.is_valid()) {
 		frame->set_size(Size2(320 * EDSCALE, 180 * EDSCALE));
+		if (add_options[p_idx].name == "Sticky Note") {
+			// A sticky note is a plain frame in a note colour that does not shrink around attached nodes,
+			// so the saved file stays compatible with standard Godot.
+			frame->set_size(Size2(240 * EDSCALE, 120 * EDSCALE));
+			frame->set_title(TTR("Note"));
+			frame->set_tint_color_enabled(true);
+			frame->set_tint_color(Color(0.85, 0.7, 0.2, 0.75));
+			frame->set_autoshrink_enabled(false);
+		}
 	}
 
 	Ref<VisualShaderNodeReroute> reroute = vsnode;
@@ -5177,7 +5233,7 @@ void VisualShaderEditor::_connection_to_empty(const String &p_from, int p_from_s
 	if (node.is_valid()) {
 		output_port_type = node->get_output_port_type(from_slot);
 	}
-	_show_members_dialog(true, input_port_type, output_port_type);
+	_show_search_popup(input_port_type, output_port_type);
 }
 
 void VisualShaderEditor::_connection_from_empty(const String &p_to, int p_to_slot, const Vector2 &p_release_position) {
@@ -5189,7 +5245,7 @@ void VisualShaderEditor::_connection_from_empty(const String &p_to, int p_to_slo
 	if (node.is_valid()) {
 		input_port_type = node->get_input_port_type(to_slot);
 	}
-	_show_members_dialog(true, input_port_type, output_port_type);
+	_show_search_popup(input_port_type, output_port_type);
 }
 
 bool VisualShaderEditor::_check_node_drop_on_connection(const Vector2 &p_position, Ref<GraphEdit::Connection> *r_closest_connection, int *r_from_port, int *r_to_port) {
@@ -5758,12 +5814,42 @@ void VisualShaderEditor::_graph_gui_input(const Ref<InputEvent> &p_event) {
 	Ref<InputEventMouseMotion> mm = p_event;
 	Ref<InputEventMouseButton> mb = p_event;
 
+	// Space opens the node search, like in Unity's Shader Graph. Space is also the key to pan the view
+	// with the mouse, so the search only opens when Space is released without a mouse button used.
+	Ref<InputEventKey> space_key = p_event;
+	if (space_key.is_valid() && space_key->get_keycode() == Key::SPACE && !space_key->is_echo()) {
+		if (space_key->is_pressed()) {
+			space_down = !space_key->get_modifiers_mask().has_flag(KeyModifierMask::CTRL | KeyModifierMask::ALT | KeyModifierMask::META);
+			space_used = false;
+		} else if (space_down) {
+			space_down = false;
+			if (!space_used && visual_shader.is_valid()) {
+				_show_search_popup(VisualShaderNode::PORT_TYPE_MAX, VisualShaderNode::PORT_TYPE_MAX);
+			}
+		}
+	} else if (space_down && ((mb.is_valid() && mb->is_pressed()) || (mm.is_valid() && !mm->get_button_mask().is_empty()))) {
+		space_used = true;
+	}
+
 	// Highlight valid connection on which a node can be dropped.
 	if (mm.is_valid() && mm->get_button_mask().has_flag(MouseButtonMask::LEFT)) {
 		Ref<GraphEdit::Connection> closest_connection;
 		graph->reset_all_connection_activity();
 		if (_check_node_drop_on_connection(graph->get_local_mouse_position(), &closest_connection)) {
 			graph->set_connection_activity(closest_connection->from_node, closest_connection->from_port, closest_connection->to_node, closest_connection->to_port, 1.0);
+		}
+	}
+
+	// Double click on a wire adds a redirect point there, like in Unity's Shader Graph.
+	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::LEFT && mb->is_double_click() && edited_shader_graph.is_valid()) {
+		Ref<GraphEdit::Connection> wire = graph->get_closest_connection_at_point(mb->get_position());
+		if (wire.is_valid()) {
+			clicked_connection = wire;
+			saved_node_pos = mb->get_position();
+			saved_node_pos_dirty = true;
+			_connection_menu_id_pressed(int(ConnectionMenuOptions::INSERT_NEW_REROUTE));
+			graph->accept_event();
+			return;
 		}
 	}
 
@@ -6147,6 +6233,11 @@ void VisualShaderEditor::_notification(int p_what) {
 
 			code_preview_button->set_button_icon(Control::get_editor_theme_icon(SNAME("Shader")));
 			shader_preview_button->set_button_icon(Control::get_editor_theme_icon(SNAME("SubViewport")));
+			blackboard_button->set_button_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphBlackboard")));
+			inspector_button->set_button_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphInspector")));
+			blackboard_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphBlackboard")));
+			inspector_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphInspector")));
+			preview_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("SubViewport")));
 			exit_group_button->set_button_icon(Control::get_editor_theme_icon(SNAME("MoveUp")));
 
 			{
@@ -7554,9 +7645,21 @@ Variant VisualShaderEditor::get_drag_data_fw(const Point2 &p_point, Control *p_f
 	return Variant();
 }
 
+bool VisualShaderEditor::_is_blackboard_drag(const Variant &p_data) const {
+	if (p_data.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	Dictionary d = p_data;
+	return d.get("type", Variant()) == Variant(ShaderGraphBlackboard::get_drag_type()) && String(d.get("section", "")) == "parameter";
+}
+
 bool VisualShaderEditor::can_drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) const {
 	if (p_point == Vector2(Math::INF, Math::INF)) {
 		return false;
+	}
+
+	if (p_from == graph && _is_blackboard_drag(p_data)) {
+		return true;
 	}
 
 	if (p_from == graph) {
@@ -7575,6 +7678,11 @@ bool VisualShaderEditor::can_drop_data_fw(const Point2 &p_point, const Variant &
 
 void VisualShaderEditor::drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) {
 	if (p_point == Vector2(Math::INF, Math::INF)) {
+		return;
+	}
+
+	if (p_from == graph && _is_blackboard_drag(p_data)) {
+		_add_parameter_ref_from_blackboard(Dictionary(p_data)["name"], p_point);
 		return;
 	}
 
@@ -7790,12 +7898,657 @@ void VisualShaderEditor::_visibility_changed() {
 void VisualShaderEditor::_show_shader_preview() {
 	shader_preview_showed = !shader_preview_showed;
 	if (shader_preview_showed) {
-		shader_preview_vbox->show();
+		preview_panel->show();
 	} else {
-		shader_preview_vbox->hide();
+		preview_panel->hide();
 
 		_param_unselected();
 	}
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_populate_search_popup() {
+	search_entries_dirty = false;
+	search_popup->clear_entries();
+
+	static Vector<String> type_filter_exceptions;
+	if (type_filter_exceptions.is_empty()) {
+		type_filter_exceptions.append("VisualShaderNodeExpression");
+		type_filter_exceptions.append("VisualShaderNodeReroute");
+		type_filter_exceptions.append("VisualShaderNodeParameterRef");
+	}
+
+	for (int i = 0; i < add_options.size(); i++) {
+		const AddOption &option = add_options[i];
+		if (!_is_add_option_available_in_context(option)) {
+			continue;
+		}
+
+		uint32_t input_mask = 0;
+		uint32_t output_mask = 0;
+		Ref<Texture2D> icon;
+		if (!option.is_custom && !option.type.is_empty()) {
+			icon = EditorNode::get_singleton()->get_class_icon(option.type, "VisualShaderNode");
+			if (!type_filter_exceptions.has(option.type)) {
+				Ref<VisualShaderNode> vsn = Ref<VisualShaderNode>(Object::cast_to<VisualShaderNode>(ClassDB::instantiate(option.type)));
+				if (vsn.is_valid()) {
+					Ref<VisualShaderNodeInput> input = vsn;
+					if (input.is_valid()) {
+						input->set_shader_mode(_get_validation_shader_mode());
+						input->set_shader_type(_get_validation_shader_type());
+						if (!option.ops.is_empty() && option.ops[0].is_string()) {
+							input->set_input_name((String)option.ops[0]);
+						}
+					}
+					input_mask = ShaderGraphSearchPopup::MASK_KNOWN;
+					output_mask = ShaderGraphSearchPopup::MASK_KNOWN;
+					for (int p = 0; p < vsn->get_input_port_count(); p++) {
+						input_mask |= 1u << (int)vsn->get_input_port_type(p);
+					}
+					for (int p = 0; p < vsn->get_output_port_count(); p++) {
+						output_mask |= 1u << (int)vsn->get_output_port_type(p);
+					}
+				}
+			}
+		} else {
+			icon = EditorNode::get_singleton()->get_class_icon("VisualShaderNodeCustom", "VisualShaderNode");
+		}
+
+		search_popup->add_entry(i, option.name, option.category, option.description, icon, input_mask, output_mask);
+	}
+}
+
+void VisualShaderEditor::_show_search_popup(VisualShaderNode::PortType p_input_port_type, VisualShaderNode::PortType p_output_port_type) {
+	if (edited_shader_graph.is_null()) {
+		return;
+	}
+	if (search_entries_dirty) {
+		_populate_search_popup();
+	}
+
+	// A node that gets a wire from an output needs a matching input, and the other way round.
+	uint32_t required_input_mask = 0;
+	uint32_t required_output_mask = 0;
+	for (int p = 0; p < VisualShaderNode::PORT_TYPE_MAX; p++) {
+		if (p_output_port_type != VisualShaderNode::PORT_TYPE_MAX && edited_shader_graph->is_port_types_compatible(p_output_port_type, p)) {
+			required_input_mask |= 1u << p;
+		}
+		if (p_input_port_type != VisualShaderNode::PORT_TYPE_MAX && edited_shader_graph->is_port_types_compatible(p, p_input_port_type)) {
+			required_output_mask |= 1u << p;
+		}
+	}
+	search_popup->set_type_filter(required_input_mask, required_output_mask);
+
+	search_popup_graph_position = graph->get_local_mouse_position();
+	search_popup->popup_at(Point2i(graph->get_screen_position() + graph->get_local_mouse_position()));
+}
+
+void VisualShaderEditor::_search_entry_chosen(int p_id) {
+	if (p_id < 0 || p_id >= add_options.size()) {
+		return;
+	}
+	saved_node_pos_dirty = true;
+	saved_node_pos = search_popup_graph_position;
+	_add_node(p_id, add_options[p_id].ops);
+}
+
+void VisualShaderEditor::_search_canceled() {
+	_member_cancel();
+}
+
+///////////////////////////////////////
+// ERROR MARKS ON NODES
+///////////////////////////////////////
+
+void VisualShaderEditor::_queue_error_check() {
+	if (error_check_queued) {
+		return;
+	}
+	error_check_queued = true;
+	callable_mp(this, &VisualShaderEditor::_update_error_marks).call_deferred();
+}
+
+void VisualShaderEditor::_apply_error_mark(GraphNode *p_node, bool p_enabled) {
+	static const char *styles[] = { "panel", "panel_selected" };
+	for (const char *style_name : styles) {
+		if (!p_enabled) {
+			p_node->remove_theme_style_override(style_name);
+			continue;
+		}
+		Ref<StyleBoxFlat> style = p_node->get_theme_stylebox(style_name, SNAME("GraphNode"));
+		if (style.is_null()) {
+			continue;
+		}
+		style = style->duplicate();
+		style->set_border_color(get_theme_color(SNAME("error_color"), EditorStringName(Editor)));
+		style->set_border_width_all(MAX(2, int(2 * EDSCALE)));
+		p_node->add_theme_style_override(style_name, style);
+	}
+	p_node->set_tooltip_text(p_enabled ? error_node_message : String());
+}
+
+void VisualShaderEditor::_apply_error_mark_if_needed(VisualShader::Type p_type, int p_id, GraphElement *p_element) {
+	GraphNode *node = Object::cast_to<GraphNode>(p_element);
+	if (node && error_node_id == p_id && error_node_type == p_type && !_is_editing_group()) {
+		_apply_error_mark(node, true);
+	}
+}
+
+void VisualShaderEditor::_update_error_marks() {
+	error_check_queued = false;
+
+	VisualShader::Type new_type = VisualShader::TYPE_MAX;
+	int new_id = -1;
+	String new_message;
+
+	if (visual_shader.is_valid() && is_inside_tree()) {
+		const String code = visual_shader->get_code();
+
+		ShaderLanguage::ShaderCompileInfo info;
+		info.functions = ShaderTypes::get_singleton()->get_functions(RSE::ShaderMode(visual_shader->get_mode()));
+		info.render_modes = ShaderTypes::get_singleton()->get_modes(RSE::ShaderMode(visual_shader->get_mode()));
+		info.stencil_modes = ShaderTypes::get_singleton()->get_stencil_modes(RSE::ShaderMode(visual_shader->get_mode()));
+		info.shader_types = ShaderTypes::get_singleton()->get_types();
+		info.global_shader_uniform_type_func = _visual_shader_editor_get_global_shader_uniform_type;
+
+		String preprocessed_code;
+		String error_pp;
+		List<ShaderPreprocessor::FilePosition> err_positions;
+		ShaderPreprocessor preprocessor;
+		if (preprocessor.preprocess_for_editor(code, visual_shader->get_path(), preprocessed_code, &error_pp, &err_positions) == OK) {
+			ShaderLanguage sl;
+			if (sl.compile(preprocessed_code, info) != OK && sl.get_include_positions().size() <= 1) {
+				const int error_line = sl.get_error_line();
+				new_message = sl.get_error_text();
+
+				// The generated code names every node in a comment ("// Caption:id") above its lines.
+				// Walk up from the failing line to that comment, and on to the function it is in.
+				const Vector<String> lines = code.split("\n", true);
+				int i = MIN(error_line - 1, lines.size() - 1);
+				for (; i >= 0; i--) {
+					const String line = lines[i].strip_edges();
+					if (line.begins_with("// ")) {
+						const int colon = line.rfind(":");
+						if (colon > 0 && line.substr(colon + 1).is_valid_int()) {
+							new_id = line.substr(colon + 1).to_int();
+							break;
+						}
+					}
+					if (lines[i].begins_with("void ") || lines[i].begins_with("}")) {
+						break;
+					}
+				}
+				if (new_id != -1) {
+					String function_name;
+					for (int j = i; j >= 0; j--) {
+						if (lines[j].begins_with("}")) {
+							new_id = -1; // Not inside a function.
+							break;
+						}
+						if (lines[j].begins_with("void ")) {
+							function_name = lines[j].substr(5).get_slicec('(', 0).strip_edges();
+							break;
+						}
+					}
+					const VisualShader::Type current = get_current_shader_type();
+					if (new_id != -1) {
+						if (function_name == "vertex") {
+							new_type = VisualShader::TYPE_VERTEX;
+						} else if (function_name == "fragment") {
+							new_type = VisualShader::TYPE_FRAGMENT;
+						} else if (function_name == "light") {
+							new_type = VisualShader::TYPE_LIGHT;
+						} else if (function_name == "start") {
+							new_type = current == VisualShader::TYPE_START_CUSTOM ? current : VisualShader::TYPE_START;
+						} else if (function_name == "process") {
+							new_type = (current == VisualShader::TYPE_PROCESS_CUSTOM || current == VisualShader::TYPE_POST_PROCESS) ? current : VisualShader::TYPE_PROCESS;
+						} else if (function_name == "collide") {
+							new_type = VisualShader::TYPE_COLLIDE;
+						} else if (function_name == "sky") {
+							new_type = VisualShader::TYPE_SKY;
+						} else if (function_name == "fog") {
+							new_type = VisualShader::TYPE_FOG;
+						} else if (function_name == "blit") {
+							new_type = VisualShader::TYPE_TEXTURE_BLIT;
+						} else {
+							new_id = -1;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (new_id == error_node_id && new_type == error_node_type && new_message == error_node_message) {
+		return;
+	}
+
+	// Take the old mark away from the node that is shown, then mark the new one.
+	if (error_node_id != -1 && error_node_type == get_current_shader_type()) {
+		GraphNode *old_node = Object::cast_to<GraphNode>(graph->get_node_or_null(itos(error_node_id)));
+		if (old_node) {
+			_apply_error_mark(old_node, false);
+		}
+	}
+	error_node_id = new_id;
+	error_node_type = new_type;
+	error_node_message = new_message;
+	if (error_node_id != -1 && error_node_type == get_current_shader_type() && !_is_editing_group()) {
+		GraphNode *new_node = Object::cast_to<GraphNode>(graph->get_node_or_null(itos(error_node_id)));
+		if (new_node) {
+			_apply_error_mark(new_node, true);
+		}
+	}
+}
+
+///////////////////////////////////////
+// BLACKBOARD, GRAPH INSPECTOR AND PANELS
+///////////////////////////////////////
+
+static String _get_shader_type_name(VisualShader::Type p_type) {
+	switch (p_type) {
+		case VisualShader::TYPE_VERTEX:
+			return TTR("Vertex");
+		case VisualShader::TYPE_FRAGMENT:
+			return TTR("Fragment");
+		case VisualShader::TYPE_LIGHT:
+			return TTR("Light");
+		case VisualShader::TYPE_START:
+		case VisualShader::TYPE_START_CUSTOM:
+			return TTR("Start");
+		case VisualShader::TYPE_PROCESS:
+		case VisualShader::TYPE_PROCESS_CUSTOM:
+		case VisualShader::TYPE_POST_PROCESS:
+			return TTR("Process");
+		case VisualShader::TYPE_COLLIDE:
+			return TTR("Collide");
+		case VisualShader::TYPE_SKY:
+			return TTR("Sky");
+		case VisualShader::TYPE_FOG:
+			return TTR("Fog");
+		case VisualShader::TYPE_TEXTURE_BLIT:
+			return TTR("Blit");
+		default:
+			return String();
+	}
+}
+
+static StringName _get_varying_type_icon_name(VisualShader::VaryingType p_type) {
+	switch (p_type) {
+		case VisualShader::VARYING_TYPE_FLOAT:
+			return SNAME("float");
+		case VisualShader::VARYING_TYPE_INT:
+		case VisualShader::VARYING_TYPE_UINT:
+			return SNAME("int");
+		case VisualShader::VARYING_TYPE_VECTOR_2D:
+			return SNAME("Vector2");
+		case VisualShader::VARYING_TYPE_VECTOR_3D:
+			return SNAME("Vector3");
+		case VisualShader::VARYING_TYPE_VECTOR_4D:
+			return SNAME("Vector4");
+		case VisualShader::VARYING_TYPE_BOOLEAN:
+			return SNAME("bool");
+		case VisualShader::VARYING_TYPE_TRANSFORM:
+			return SNAME("Transform3D");
+		default:
+			return SNAME("Variant");
+	}
+}
+
+void VisualShaderEditor::_preview_panel_closed() {
+	shader_preview_showed = false;
+	shader_preview_button->set_pressed(false);
+	_param_unselected();
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_toggle_blackboard_panel() {
+	blackboard_panel->set_visible(blackboard_button->is_pressed());
+	if (blackboard_button->is_pressed()) {
+		_update_blackboard();
+	}
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_toggle_inspector_panel() {
+	inspector_panel->set_visible(inspector_button->is_pressed());
+	if (inspector_button->is_pressed()) {
+		_update_graph_inspector();
+	}
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_panel_layout_changed() {
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_save_panel_layout() {
+	vs_editor_cache->set_value("panels", "preview", preview_panel->get_state());
+	vs_editor_cache->set_value("panels", "blackboard", blackboard_panel->get_state());
+	vs_editor_cache->set_value("panels", "inspector", inspector_panel->get_state());
+	vs_editor_cache->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join("vs_editor_cache.cfg"));
+}
+
+void VisualShaderEditor::_load_panel_layout() {
+	if (vs_editor_cache->has_section_key("panels", "preview")) {
+		preview_panel->set_state(vs_editor_cache->get_value("panels", "preview"));
+	}
+	if (vs_editor_cache->has_section_key("panels", "blackboard")) {
+		blackboard_panel->set_state(vs_editor_cache->get_value("panels", "blackboard"));
+	}
+	if (vs_editor_cache->has_section_key("panels", "inspector")) {
+		inspector_panel->set_state(vs_editor_cache->get_value("panels", "inspector"));
+	}
+	shader_preview_showed = preview_panel->is_visible();
+	shader_preview_button->set_pressed(shader_preview_showed);
+	blackboard_button->set_pressed(blackboard_panel->is_visible());
+	inspector_button->set_pressed(inspector_panel->is_visible());
+}
+
+void VisualShaderEditor::_queue_blackboard_update() {
+	if (blackboard_update_queued || !blackboard_panel->is_visible()) {
+		return;
+	}
+	blackboard_update_queued = true;
+	callable_mp(this, &VisualShaderEditor::_update_blackboard).call_deferred();
+}
+
+void VisualShaderEditor::_update_blackboard() {
+	blackboard_update_queued = false;
+	if (!blackboard_panel->is_visible() || !is_inside_tree()) {
+		return;
+	}
+
+	blackboard->clear();
+	if (visual_shader.is_null()) {
+		blackboard->finish_update();
+		return;
+	}
+
+	blackboard->add_section(SNAME("parameter"), TTR("Parameters"));
+	blackboard->add_section(SNAME("varying"), TTR("Varyings"));
+
+	for (int t = 0; t < VisualShader::TYPE_MAX; t++) {
+		const VisualShader::Type type = VisualShader::Type(t);
+		const Vector<int> ids = visual_shader->get_node_list(type);
+		for (int id : ids) {
+			Ref<VisualShaderNodeParameter> parameter = visual_shader->get_node(type, id);
+			if (parameter.is_null()) {
+				continue;
+			}
+			Ref<Texture2D> icon = EditorNode::get_singleton()->get_class_icon(parameter->get_class(), "VisualShaderNode");
+			blackboard->add_entry(SNAME("parameter"), (t << 20) | id, parameter->get_parameter_name(), icon, vformat("%s (%s)", parameter->get_caption(), _get_shader_type_name(type)));
+		}
+	}
+
+	for (int i = 0; i < visual_shader->get_varyings_count(); i++) {
+		const VisualShader::Varying *varying = visual_shader->get_varying_by_index(i);
+		if (!varying) {
+			continue;
+		}
+		const String mode = varying->mode == VisualShader::VARYING_MODE_FRAG_TO_LIGHT ? TTR("Fragment to Light") : TTR("Vertex to Fragment and Light");
+		blackboard->add_entry(SNAME("varying"), i, varying->name, EditorIconManager::get_icon(_get_varying_type_icon_name(varying->type)), mode, false, true);
+	}
+
+	if (inspected_node != -1 && inspected_type != VisualShader::TYPE_MAX) {
+		blackboard->select_entry(SNAME("parameter"), (int(inspected_type) << 20) | inspected_node);
+	}
+	blackboard->finish_update();
+}
+
+void VisualShaderEditor::_blackboard_entry_selected(const StringName &p_section, int p_id) {
+	if (p_section == SNAME("parameter")) {
+		const VisualShader::Type type = VisualShader::Type(p_id >> 20);
+		const int node_id = p_id & 0xFFFFF;
+		_inspect_node(type, node_id);
+		if (type == get_current_shader_type()) {
+			_focus_node(node_id);
+		}
+	} else {
+		const VisualShader::Varying *varying = visual_shader.is_valid() ? visual_shader->get_varying_by_index(p_id) : nullptr;
+		if (varying) {
+			graph_inspector->clear(vformat(TTR("Varying \"%s\". Use a Varying Setter node to write it and a Varying Getter node to read it."), varying->name));
+			inspected_node = -1;
+			inspected_type = VisualShader::TYPE_MAX;
+		}
+	}
+}
+
+void VisualShaderEditor::_blackboard_entry_renamed(const StringName &p_section, int p_id, const String &p_new_name) {
+	if (p_section == SNAME("parameter")) {
+		_rename_parameter(VisualShader::Type(p_id >> 20), p_id & 0xFFFFF, p_new_name);
+		_queue_blackboard_update();
+	}
+}
+
+void VisualShaderEditor::_blackboard_entry_remove_requested(const StringName &p_section, int p_id) {
+	if (visual_shader.is_null()) {
+		return;
+	}
+	if (p_section == SNAME("parameter")) {
+		const VisualShader::Type type = VisualShader::Type(p_id >> 20);
+		if (type != get_current_shader_type()) {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("This parameter is in the %s function. Switch to it to remove the parameter."), _get_shader_type_name(type)), EditorToaster::SEVERITY_INFO);
+			return;
+		}
+		TypedArray<StringName> nodes;
+		nodes.push_back(StringName(itos(p_id & 0xFFFFF)));
+		_delete_nodes_request(nodes);
+	} else {
+		const VisualShader::Varying *varying = visual_shader->get_varying_by_index(p_id);
+		if (varying) {
+			_remove_varying(varying->name);
+		}
+	}
+	_queue_blackboard_update();
+}
+
+void VisualShaderEditor::_blackboard_add_requested(const StringName &p_section) {
+	if (visual_shader.is_null()) {
+		return;
+	}
+	if (p_section == SNAME("varying")) {
+		_show_add_varying_dialog();
+		return;
+	}
+
+	struct ParameterKind {
+		const char *label;
+		const char *type;
+	};
+	static const ParameterKind kinds[] = {
+		{ TTRC("Float"), "VisualShaderNodeFloatParameter" },
+		{ TTRC("Integer"), "VisualShaderNodeIntParameter" },
+		{ TTRC("Unsigned Integer"), "VisualShaderNodeUIntParameter" },
+		{ TTRC("Boolean"), "VisualShaderNodeBooleanParameter" },
+		{ TTRC("Vector2"), "VisualShaderNodeVec2Parameter" },
+		{ TTRC("Vector3"), "VisualShaderNodeVec3Parameter" },
+		{ TTRC("Vector4"), "VisualShaderNodeVec4Parameter" },
+		{ TTRC("Color"), "VisualShaderNodeColorParameter" },
+		{ TTRC("Transform"), "VisualShaderNodeTransformParameter" },
+		{ TTRC("Texture2D"), "VisualShaderNodeTexture2DParameter" },
+	};
+
+	blackboard_add_menu->clear();
+	for (int i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++) {
+		blackboard_add_menu->add_icon_item(EditorNode::get_singleton()->get_class_icon(kinds[i].type, "VisualShaderNode"), TTR(String(kinds[i].label)), i);
+	}
+	blackboard_add_menu->set_position(get_screen_position() + get_local_mouse_position() + Vector2(4, 4) * EDSCALE);
+	blackboard_add_menu->reset_size();
+	blackboard_add_menu->popup();
+}
+
+void VisualShaderEditor::_blackboard_add_parameter(int p_which) {
+	static const char *types[] = {
+		"VisualShaderNodeFloatParameter",
+		"VisualShaderNodeIntParameter",
+		"VisualShaderNodeUIntParameter",
+		"VisualShaderNodeBooleanParameter",
+		"VisualShaderNodeVec2Parameter",
+		"VisualShaderNodeVec3Parameter",
+		"VisualShaderNodeVec4Parameter",
+		"VisualShaderNodeColorParameter",
+		"VisualShaderNodeTransformParameter",
+		"VisualShaderNodeTexture2DParameter",
+	};
+	ERR_FAIL_INDEX(p_which, (int)(sizeof(types) / sizeof(types[0])));
+
+	for (int i = 0; i < add_options.size(); i++) {
+		if (!add_options[i].is_custom && add_options[i].type == types[p_which]) {
+			saved_node_pos_dirty = false;
+			_add_node(i, add_options[i].ops);
+			return;
+		}
+	}
+	// The parameter is not available in this shader mode.
+	EditorToaster::get_singleton()->popup_str(TTR("This kind of parameter is not available in the current shader function."), EditorToaster::SEVERITY_INFO);
+}
+
+void VisualShaderEditor::_add_parameter_ref_from_blackboard(const String &p_name, const Point2 &p_position) {
+	for (int i = 0; i < add_options.size(); i++) {
+		if (!add_options[i].is_custom && add_options[i].type == "VisualShaderNodeParameterRef") {
+			saved_node_pos = p_position;
+			saved_node_pos_dirty = true;
+			pending_parameter_ref_name = p_name;
+			_add_node(i, add_options[i].ops);
+			pending_parameter_ref_name = String();
+			return;
+		}
+	}
+}
+
+void VisualShaderEditor::_focus_node(int p_id) {
+	for (Node *child : graph->iterate_children()) {
+		GraphElement *element = Object::cast_to<GraphElement>(child);
+		if (!element || String(element->get_name()).to_int() != p_id) {
+			continue;
+		}
+		graph->set_selected(element);
+		const real_t zoom = graph->get_zoom();
+		graph->set_scroll_offset(element->get_position_offset() * zoom + element->get_size() * 0.5 - graph->get_size() * 0.5);
+		return;
+	}
+}
+
+void VisualShaderEditor::_reselect_node(int p_id) {
+	for (Node *child : graph->iterate_children()) {
+		GraphElement *element = Object::cast_to<GraphElement>(child);
+		if (element && String(element->get_name()).to_int() == p_id) {
+			graph->set_selected(element);
+			return;
+		}
+	}
+}
+
+void VisualShaderEditor::_graph_selection_changed() {
+	callable_mp(this, &VisualShaderEditor::_update_graph_inspector).call_deferred();
+}
+
+void VisualShaderEditor::_update_graph_inspector() {
+	if (!inspector_panel->is_visible() || edited_shader_graph.is_null()) {
+		return;
+	}
+
+	int selected_count = 0;
+	int selected_id = -1;
+	for (Node *child : graph->iterate_children()) {
+		GraphElement *element = Object::cast_to<GraphElement>(child);
+		if (element && element->is_selected()) {
+			selected_count++;
+			selected_id = String(element->get_name()).to_int();
+		}
+	}
+
+	if (selected_count == 1) {
+		_inspect_node(get_current_shader_type(), selected_id);
+	} else if (selected_count > 1) {
+		graph_inspector->clear(vformat(TTR("%d nodes selected."), selected_count));
+		inspected_node = -1;
+		inspected_type = VisualShader::TYPE_MAX;
+	} else if (inspected_node != -1) {
+		// Keep showing the last node as long as it still exists.
+		Ref<ShaderGraph> g = visual_shader.is_valid() ? visual_shader->get_graph(inspected_type) : edited_shader_graph;
+		if (g.is_null() || g->get_node(inspected_node).is_null()) {
+			graph_inspector->clear(TTR("Select a node to see its properties."));
+			inspected_node = -1;
+			inspected_type = VisualShader::TYPE_MAX;
+		}
+	}
+}
+
+Dictionary VisualShaderEditor::_snapshot_node(const Ref<VisualShaderNode> &p_node) const {
+	Dictionary d;
+	if (p_node.is_null()) {
+		return d;
+	}
+	List<PropertyInfo> props;
+	p_node->get_property_list(&props);
+	for (const PropertyInfo &pi : props) {
+		if (pi.usage & (PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR)) {
+			d[pi.name] = p_node->get(pi.name);
+		}
+	}
+	return d;
+}
+
+void VisualShaderEditor::_inspect_node(VisualShader::Type p_type, int p_id) {
+	Ref<ShaderGraph> g = (visual_shader.is_valid() && group_edit_stack.is_empty()) ? visual_shader->get_graph(p_type) : edited_shader_graph;
+	Ref<VisualShaderNode> node = g.is_valid() ? g->get_node(p_id) : Ref<VisualShaderNode>();
+	if (node.is_null()) {
+		graph_inspector->clear(TTR("Select a node to see its properties."));
+		inspected_node = -1;
+		inspected_type = VisualShader::TYPE_MAX;
+		return;
+	}
+
+	inspected_type = p_type;
+	inspected_node = p_id;
+	inspected_snapshot = _snapshot_node(node);
+
+	Ref<VisualShaderNodeParameter> parameter = node;
+	EditorInspectorVisualShaderModePlugin::set_name_hidden_object(parameter.ptr());
+	Ref<Texture2D> icon = EditorNode::get_singleton()->get_class_icon(node->get_class(), "VisualShaderNode");
+	graph_inspector->edit(node.ptr(), node->get_caption(), icon, parameter.is_valid() ? TTR("Name") : String(), parameter.is_valid() ? parameter->get_parameter_name() : String());
+}
+
+void VisualShaderEditor::_graph_inspector_name_changed(const String &p_name) {
+	if (inspected_node == -1 || visual_shader.is_null()) {
+		return;
+	}
+	Ref<VisualShaderNodeParameter> parameter = visual_shader->get_node(inspected_type, inspected_node);
+	if (parameter.is_null() || parameter->get_parameter_name() == p_name) {
+		return;
+	}
+	_rename_parameter(inspected_type, inspected_node, p_name);
+	_inspect_node(inspected_type, inspected_node);
+}
+
+void VisualShaderEditor::_sync_inspected_node() {
+	// Properties changed in the graph inspector, and the undo and redo of such changes, must reach the node in the graph.
+	// Changes made on the node itself already update it, so they are left alone: the focus tells them apart.
+	if (inspected_node == -1 || !inspector_panel->is_visible() || visual_shader.is_null()) {
+		return;
+	}
+	Control *focus_owner = get_viewport() ? get_viewport()->gui_get_focus_owner() : nullptr;
+	for (Node *n = focus_owner; n && n != graph; n = n->get_parent()) {
+		if (Object::cast_to<GraphElement>(n)) {
+			return; // Editing on a node of the graph.
+		}
+	}
+	Ref<VisualShaderNode> node = visual_shader->get_node(inspected_type, inspected_node);
+	if (node.is_null()) {
+		return;
+	}
+	Dictionary snapshot = _snapshot_node(node);
+	if (snapshot.recursive_equal(inspected_snapshot, 0)) {
+		return;
+	}
+	inspected_snapshot = snapshot;
+	if (inspected_type == get_current_shader_type()) {
+		graph_plugin->update_node_deferred(inspected_type, inspected_node);
+		callable_mp(this, &VisualShaderEditor::_reselect_node).call_deferred(inspected_node);
+	}
+	_queue_blackboard_update();
 }
 
 void VisualShaderEditor::_bind_methods() {
@@ -8007,6 +8760,11 @@ VisualShaderEditor::VisualShaderEditor() {
 	edit_type_texture_blit->select(0);
 	edit_type_texture_blit->connect(SceneStringName(item_selected), callable_mp(this, &VisualShaderEditor::_type_selected));
 
+	edit_type_post_process = memnew(OptionButton);
+	edit_type_post_process->add_item(TTR("Process"));
+	edit_type_post_process->select(0);
+	edit_type_post_process->connect(SceneStringName(item_selected), callable_mp(this, &VisualShaderEditor::_type_selected));
+
 	edit_type = edit_type_standard;
 
 	toolbar_hflow->add_child(custom_mode_box);
@@ -8021,6 +8779,8 @@ VisualShaderEditor::VisualShaderEditor() {
 	toolbar_hflow->move_child(edit_type_fog, 0);
 	toolbar_hflow->add_child(edit_type_texture_blit);
 	toolbar_hflow->move_child(edit_type_texture_blit, 0);
+	toolbar_hflow->add_child(edit_type_post_process);
+	toolbar_hflow->move_child(edit_type_post_process, 0);
 
 	add_node = memnew(Button);
 	add_node->set_theme_type_variation(SceneStringName(FlatButton));
@@ -8058,6 +8818,20 @@ VisualShaderEditor::VisualShaderEditor() {
 	shader_preview_button->set_pressed(true);
 	toolbar_hflow->add_child(shader_preview_button);
 	shader_preview_button->connect(SceneStringName(pressed), callable_mp(this, &VisualShaderEditor::_show_shader_preview));
+
+	blackboard_button = memnew(Button);
+	blackboard_button->set_theme_type_variation(SceneStringName(FlatButton));
+	blackboard_button->set_toggle_mode(true);
+	blackboard_button->set_tooltip_text(TTR("Toggle the blackboard with the parameters and varyings."));
+	toolbar_hflow->add_child(blackboard_button);
+	blackboard_button->connect(SceneStringName(pressed), callable_mp(this, &VisualShaderEditor::_toggle_blackboard_panel));
+
+	inspector_button = memnew(Button);
+	inspector_button->set_theme_type_variation(SceneStringName(FlatButton));
+	inspector_button->set_toggle_mode(true);
+	inspector_button->set_tooltip_text(TTR("Toggle the graph inspector for the selected node."));
+	toolbar_hflow->add_child(inspector_button);
+	inspector_button->connect(SceneStringName(pressed), callable_mp(this, &VisualShaderEditor::_toggle_inspector_panel));
 
 	exit_group_button = memnew(Button);
 	exit_group_button->set_theme_type_variation(SceneStringName(FlatButton));
@@ -8131,13 +8905,18 @@ VisualShaderEditor::VisualShaderEditor() {
 	// SHADER PREVIEW
 	///////////////////////////////////////
 
-	shader_preview_vbox = memnew(VBoxContainer);
-	shader_preview_vbox->set_custom_minimum_size(Size2(200 * EDSCALE, 0));
-	main_box->add_child(shader_preview_vbox);
+	// The preview, the blackboard and the graph inspector float over the graph.
+	// The user moves, folds, resizes and hides them, and the editor remembers where they are.
+	preview_panel = memnew(ShaderGraphFloatingPanel);
+	preview_panel->set_title(TTR("Main Preview"));
+	preview_panel->set_default_layout(Vector2(10, 50), Size2(280, 360), true, false);
+	preview_panel->connect("close_requested", callable_mp(this, &VisualShaderEditor::_preview_panel_closed));
+	preview_panel->connect("layout_changed", callable_mp(this, &VisualShaderEditor::_panel_layout_changed));
+	graph->get_top_layer()->add_child(preview_panel);
 
 	VSplitContainer *preview_split = memnew(VSplitContainer);
 	preview_split->set_v_size_flags(SIZE_EXPAND_FILL);
-	shader_preview_vbox->add_child(preview_split);
+	preview_panel->set_content(preview_split);
 
 	// Initialize material editor.
 	{
@@ -8202,6 +8981,53 @@ VisualShaderEditor::VisualShaderEditor() {
 	param_vbox2 = memnew(VBoxContainer);
 	param_vbox2->set_h_size_flags(SIZE_EXPAND_FILL);
 	sc2->add_child(param_vbox2);
+
+	///////////////////////////////////////
+	// BLACKBOARD AND GRAPH INSPECTOR
+	///////////////////////////////////////
+
+	search_popup = memnew(ShaderGraphSearchPopup);
+	search_popup->connect("entry_chosen", callable_mp(this, &VisualShaderEditor::_search_entry_chosen));
+	search_popup->connect("canceled", callable_mp(this, &VisualShaderEditor::_search_canceled));
+	add_child(search_popup);
+
+	blackboard_panel = memnew(ShaderGraphFloatingPanel);
+	blackboard_panel->set_title(TTR("Blackboard"));
+	blackboard_panel->set_default_layout(Vector2(10, 50), Size2(240, 300), false, false);
+	blackboard_panel->hide();
+	blackboard_panel->connect("close_requested", callable_mp((BaseButton *)blackboard_button, &BaseButton::set_pressed).bind(false));
+	blackboard_panel->connect("layout_changed", callable_mp(this, &VisualShaderEditor::_panel_layout_changed));
+	graph->get_top_layer()->add_child(blackboard_panel);
+
+	blackboard = memnew(ShaderGraphBlackboard);
+	blackboard->connect("entry_selected", callable_mp(this, &VisualShaderEditor::_blackboard_entry_selected));
+	blackboard->connect("entry_renamed", callable_mp(this, &VisualShaderEditor::_blackboard_entry_renamed));
+	blackboard->connect("entry_remove_requested", callable_mp(this, &VisualShaderEditor::_blackboard_entry_remove_requested));
+	blackboard->connect("add_requested", callable_mp(this, &VisualShaderEditor::_blackboard_add_requested));
+	blackboard_panel->set_content(blackboard);
+
+	blackboard_add_menu = memnew(PopupMenu);
+	blackboard_add_menu->connect(SceneStringName(id_pressed), callable_mp(this, &VisualShaderEditor::_blackboard_add_parameter));
+	add_child(blackboard_add_menu);
+
+	inspector_panel = memnew(ShaderGraphFloatingPanel);
+	inspector_panel->set_title(TTR("Graph Inspector"));
+	inspector_panel->set_default_layout(Vector2(260, 50), Size2(300, 360), false, false);
+	inspector_panel->hide();
+	inspector_panel->connect("close_requested", callable_mp((BaseButton *)inspector_button, &BaseButton::set_pressed).bind(false));
+	inspector_panel->connect("layout_changed", callable_mp(this, &VisualShaderEditor::_panel_layout_changed));
+	graph->get_top_layer()->add_child(inspector_panel);
+
+	graph_inspector = memnew(ShaderGraphInspector);
+	graph_inspector->connect("name_changed", callable_mp(this, &VisualShaderEditor::_graph_inspector_name_changed));
+	graph_inspector->connect("property_edited", callable_mp(this, &VisualShaderEditor::_sync_inspected_node).unbind(1));
+	inspector_panel->set_content(graph_inspector);
+
+	graph->connect("node_deselected", callable_mp(this, &VisualShaderEditor::_graph_selection_changed).unbind(1));
+	graph->connect("node_selected", callable_mp(this, &VisualShaderEditor::_graph_selection_changed).unbind(1));
+	EditorUndoRedoManager::get_singleton()->connect("version_changed", callable_mp(this, &VisualShaderEditor::_sync_inspected_node));
+
+	_load_panel_layout();
 
 	///////////////////////////////////////
 	// SHADER NODES TREE
@@ -8502,6 +9328,7 @@ VisualShaderEditor::VisualShaderEditor() {
 	const String input_param_for_sky_shader_mode = TTR("'%s' input parameter for sky shader mode.") + translation_gdsl;
 	const String input_param_for_fog_shader_mode = TTR("'%s' input parameter for fog shader mode.") + translation_gdsl;
 	const String input_param_for_texture_blit_shader_mode = TTR("'%s' input parameter for blit shader mode.") + translation_gdsl;
+	const String input_param_for_post_process_shader_mode = TTR("'%s' input parameter for post-process shader mode.") + translation_gdsl;
 	const String input_param_for_light_shader_mode = TTR("'%s' input parameter for light shader mode.") + translation_gdsl;
 	const String input_param_for_vertex_shader_mode = TTR("'%s' input parameter for vertex shader mode.") + translation_gdsl;
 	const String input_param_for_collide_shader_mode = TTR("'%s' input parameter for collide shader mode." + translation_gdsl);
@@ -8661,6 +9488,18 @@ VisualShaderEditor::VisualShaderEditor() {
 	add_options.push_back(AddOption("Source Texture 2", "Input/TextureBlit", "VisualShaderNodeInput", vformat(input_param_for_texture_blit_shader_mode, "Source Texture 2", "source_texture1"), { "Source Texture 2" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_BLIT, Shader::MODE_TEXTURE_BLIT));
 	add_options.push_back(AddOption("Source Texture 3", "Input/TextureBlit", "VisualShaderNodeInput", vformat(input_param_for_texture_blit_shader_mode, "Source Texture 3", "source_texture2"), { "Source Texture 3" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_BLIT, Shader::MODE_TEXTURE_BLIT));
 	add_options.push_back(AddOption("Source Texture 4", "Input/TextureBlit", "VisualShaderNodeInput", vformat(input_param_for_texture_blit_shader_mode, "Source Texture 4", "source_texture3"), { "Source Texture 4" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_BLIT, Shader::MODE_TEXTURE_BLIT));
+	add_options.push_back(AddOption("Color", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "color", "COLOR"), { "color" }, VisualShaderNode::PORT_TYPE_VECTOR_4D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Color Texture", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "color_texture", "COLOR_TEXTURE"), { "color_texture" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Depth", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "depth", "DEPTH"), { "depth" }, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Depth Texture", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "depth_texture", "DEPTH_TEXTURE"), { "depth_texture" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Inv Projection Matrix", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "inv_projection_matrix", "INV_PROJECTION_MATRIX"), { "inv_projection_matrix" }, VisualShaderNode::PORT_TYPE_TRANSFORM, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Inv View Matrix", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "inv_view_matrix", "INV_VIEW_MATRIX"), { "inv_view_matrix" }, VisualShaderNode::PORT_TYPE_TRANSFORM, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Linear Depth", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "linear_depth", "LINEAR_DEPTH"), { "linear_depth" }, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Pixel Size", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "pixel_size", "PIXEL_SIZE"), { "pixel_size" }, VisualShaderNode::PORT_TYPE_VECTOR_2D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Size", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "size", "SIZE"), { "size" }, VisualShaderNode::PORT_TYPE_VECTOR_2D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Time", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "time", "TIME"), { "time" }, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("UV", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "uv", "UV"), { "uv" }, VisualShaderNode::PORT_TYPE_VECTOR_2D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("View Position", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "view_position", "VIEW_POSITION"), { "view_position" }, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
 
 	// PARTICLES INPUTS
 
@@ -8671,6 +9510,12 @@ VisualShaderEditor::VisualShaderEditor() {
 
 	add_options.push_back(AddOption("EmitParticle", "Particles", "VisualShaderNodeParticleEmit", "", {}, -1, TYPE_FLAGS_PROCESS | TYPE_FLAGS_PROCESS_CUSTOM | TYPE_FLAGS_COLLIDE, Shader::MODE_PARTICLES));
 	add_options.push_back(AddOption("ParticleAccelerator", "Particles", "VisualShaderNodeParticleAccelerator", "", {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleOverLife", "Particles", "VisualShaderNodeParticleOverLife", TTR("Colour, opacity and size over the life of a particle: from the age (0 to 1) it gives values for the Color, Alpha and Scale ports of the output."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleAge", "Particles", "VisualShaderNodeParticleAge", TTR("Counts the age of the particle: 'age' runs from 0 to 1, 'alive' goes into the Active port so the particle ends. Uses CUSTOM.y."), {}, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleAttractPoint", "Particles/Forces", "VisualShaderNodeParticleAttractPoint", TTR("A force towards a point relative to the emitter. Multiply by Delta and add to the velocity."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleDrag", "Particles/Forces", "VisualShaderNodeParticleDrag", TTR("A force against the velocity (air or water resistance). Multiply by Delta and add to the velocity."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleTurbulence", "Particles/Forces", "VisualShaderNodeParticleTurbulence", TTR("A swirling force from a curl-noise field, for smoke and flames. Multiply by Delta and add to the velocity."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleVortex", "Particles/Forces", "VisualShaderNodeParticleVortex", TTR("A force that circles around an axis through the emitter. Multiply by Delta and add to the velocity."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
 	add_options.push_back(AddOption("ParticleRandomness", "Particles", "VisualShaderNodeParticleRandomness", "", {}, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_EMIT | TYPE_FLAGS_PROCESS | TYPE_FLAGS_COLLIDE, Shader::MODE_PARTICLES));
 	add_options.push_back(AddOption("MultiplyByAxisAngle (*)", "Particles/Transform", "VisualShaderNodeParticleMultiplyByAxisAngle", TTR("A node for help to multiply a position input vector by rotation using specific axis. Intended to work with emitters."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT | TYPE_FLAGS_PROCESS | TYPE_FLAGS_COLLIDE, Shader::MODE_PARTICLES));
 
@@ -8681,6 +9526,24 @@ VisualShaderEditor::VisualShaderEditor() {
 
 	add_options.push_back(AddOption("RingEmitter", "Particles/Emitters", "VisualShaderNodeParticleRingEmitter", "", {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT, Shader::MODE_PARTICLES));
 	add_options.push_back(AddOption("SphereEmitter", "Particles/Emitters", "VisualShaderNodeParticleSphereEmitter", "", {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT, Shader::MODE_PARTICLES));
+
+	add_options.push_back(AddOption("Set Position (Sphere)", "Particles/VFX Blocks/Initialize", "VisualShaderNodeVFXSetPositionSphere", TTR("Picks a random position inside a sphere (thickness 1) or in a shell of it (thickness below 1). The direction points from the center to the position."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Set Position (Cone)", "Particles/VFX Blocks/Initialize", "VisualShaderNodeVFXSetPositionCone", TTR("Picks a random position in a cone whose axis is +Y. With volume off, only the base disc is used. The direction points from the center to the position."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Set Position (Box)", "Particles/VFX Blocks/Initialize", "VisualShaderNodeVFXSetPositionBox", TTR("Picks a random position inside a box. The direction points from the center to the position."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Set Position (Circle)", "Particles/VFX Blocks/Initialize", "VisualShaderNodeVFXSetPositionCircle", TTR("Picks a random position on a flat disc in the XZ plane (thickness 1) or on a ring of it. The direction points from the center to the position."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Velocity from Direction & Speed (Spherical)", "Particles/VFX Blocks/Initialize", "VisualShaderNodeVFXVelocityFromDirectionSpeedSpherical", TTR("Velocity that points away from a center point. The speed is random between min_speed and max_speed. While position is not connected, the position of the particle is used."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Conform to Sphere", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXConformToSphere", TTR("Pulls particles toward the surface of a sphere and makes them stick to it. The formula is an own approximation of the idea, not the one of Unity. While position and velocity are not connected, those of the particle are used."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Collision (Plane)", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXCollisionPlane", TTR("Particles bounce off an endless plane when they move into its back side (like Collision Shape, Plane, Solid in Unity). Connect the velocity output to the Velocity port of the particle output (Process)."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Collision (Sphere)", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXCollisionSphere", TTR("Particles bounce off a sphere when they move into it (like Collision Shape, Sphere, Solid in Unity). Connect the velocity output to the Velocity port of the particle output (Process)."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Kill (Sphere)", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXKillSphere", TTR("Result for the Active port of the particle output: false (the particle is killed) while it is inside the sphere, or outside of it if inverted is on."), {}, VisualShaderNode::PORT_TYPE_BOOLEAN, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Kill (Box)", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXKillBox", TTR("Result for the Active port of the particle output: false (the particle is killed) while it is inside the box, or outside of it if inverted is on."), {}, VisualShaderNode::PORT_TYPE_BOOLEAN, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Gravity", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXGravity", TTR("Adds an acceleration to the velocity, by default the one of the earth. While velocity is not connected, the velocity of the particle is used."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Linear Drag", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXLinearDrag", TTR("Slows the particle down in proportion to its speed. While velocity is not connected, the velocity of the particle is used."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Turbulence", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXTurbulence", TTR("A force from a noise field pushes the particles around, with an optional drag. Octaves (1 to 4), roughness and lacunarity shape the noise, evolution_speed moves the field through time. The formula is an own approximation, Unity does not publish theirs. While position and velocity are not connected, those of the particle are used."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Update Age", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXUpdateAge", TTR("Ages the particle (Age Particles and Reap Particles in Unity). The age output runs from 0 to 1 over the lifetime, alive goes to the Active port. The node counts in CUSTOM.y, so do not use that channel for something else. The over-life blocks read the same channel while their age input is not connected."), {}, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Set Color over Life", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXSetColorOverLife", TTR("Blends the color from start_color to end_color over the life of the particle. curve_power bends the blend (1 is linear). Connect the age output of Update Age, or leave age empty to use CUSTOM.y."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Set Size over Life", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXSetSizeOverLife", TTR("Blends the size from start_size to end_size over the life of the particle. Connect the result to the Scale port of the particle output (Process)."), {}, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("Set Alpha over Life", "Particles/VFX Blocks/Update", "VisualShaderNodeVFXSetAlphaOverLife", TTR("Blends the alpha from start_alpha to end_alpha over the life of the particle. Connect the result to the Alpha port of the particle output (Process); the draw material needs transparency."), {}, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
 
 	add_options.push_back(AddOption("ConeVelocity", "Particles/Velocity", "VisualShaderNodeParticleConeVelocity", "", {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT, Shader::MODE_PARTICLES));
 
@@ -9077,6 +9940,7 @@ VisualShaderEditor::VisualShaderEditor() {
 
 	// SPECIAL
 	add_options.push_back(AddOption("Frame", "Special", "VisualShaderNodeFrame", TTR("A rectangular area with a description string for better graph organization.")));
+	add_options.push_back(AddOption("Sticky Note", "Special", "VisualShaderNodeFrame", TTR("A colored note for comments in the graph. Double click the title to change the text.")));
 	add_options.push_back(AddOption("Expression", "Special", "VisualShaderNodeExpression", TTR("Custom Godot Shader Language expression, with custom amount of input and output ports. This is a direct injection of code into the vertex/fragment/light function, do not use it to write the function declarations inside.")));
 	group_node_option_idx = add_options.size();
 	add_options.push_back(AddOption("Group", "Special", "VisualShaderNodeGroup", TTR("A node group/subgraph. Analogous to a function in textual shader languages.")));
@@ -9595,7 +10459,7 @@ void EditorPropertyVisualShaderMode::_option_selected(int p_which) {
 	}
 
 	//4. delete varyings (if needed)
-	if (p_which == VisualShader::MODE_PARTICLES || p_which == VisualShader::MODE_SKY || p_which == VisualShader::MODE_FOG || p_which == VisualShader::MODE_TEXTURE_BLIT) {
+	if (p_which == VisualShader::MODE_PARTICLES || p_which == VisualShader::MODE_SKY || p_which == VisualShader::MODE_FOG || p_which == VisualShader::MODE_TEXTURE_BLIT || p_which == VisualShader::MODE_POST_PROCESS) {
 		int var_count = visual_shader->get_varyings_count();
 
 		if (var_count > 0) {
@@ -9644,11 +10508,16 @@ EditorPropertyVisualShaderMode::EditorPropertyVisualShaderMode() {
 	options->connect(SceneStringName(item_selected), callable_mp(this, &EditorPropertyVisualShaderMode::_option_selected));
 }
 
+ObjectID EditorInspectorVisualShaderModePlugin::name_hidden_object;
+
 bool EditorInspectorVisualShaderModePlugin::can_handle(Object *p_object) {
 	return true; // Can handle everything.
 }
 
 bool EditorInspectorVisualShaderModePlugin::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
+	if (p_path == "parameter_name" && name_hidden_object.is_valid() && p_object->get_instance_id() == name_hidden_object) {
+		return true; // The graph inspector shows the name in its header.
+	}
 	if (p_path == "mode" && p_object->is_class("VisualShader") && p_type == Variant::INT) {
 		EditorPropertyVisualShaderMode *mode_editor = memnew(EditorPropertyVisualShaderMode);
 		Vector<String> options = p_hint_text.split(",");

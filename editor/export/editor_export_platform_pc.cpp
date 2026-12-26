@@ -74,6 +74,7 @@ void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) c
 
 	// Godot-Noa: build and use a template without unused engine parts.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, GodotNoaSlimTemplate::OPTION_NAME, PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_UPDATE_ALL_IF_MODIFIED), false));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, GodotNoaSlimTemplate::KEEP_MODULES_OPTION_NAME), ""));
 }
 
 String EditorExportPlatformPC::get_export_option_warning(const EditorExportPreset *p_preset, const StringName &p_name) const {

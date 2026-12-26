@@ -6,7 +6,7 @@
 # Run (needs a window; on a headless box use xvfb-run):
 #   godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_diag.gd
 # Optional environment variables: MODE=0|1|2 (off, ray tracing, path tracing), OUT=<png path>,
-# TRACE=1 to print the counters every frame.
+# TRACE=1 to print the counters every frame, DENOISER=0|1|2 to pick the denoiser.
 #
 # Expected for this scene: TLAS instances >= 2 and triangles built > 0. If both are 0 while the
 # mode is not Off, the acceleration structure is empty and the image will only show the sky.
@@ -43,6 +43,9 @@ func _initialize() -> void:
 	env.sky = sky
 	# Deliberately NOT setting env.pathtracing_enabled or root.use_pathtracing: the project setting
 	# rendering/raytracing/enabled plus the mode must be enough.
+	if OS.get_environment("DENOISER") != "":
+		# 0 = none, 1 = DLSS Ray Reconstruction (built-in denoiser without DLSS), 2 = built-in.
+		env.pathtracing_denoiser = int(OS.get_environment("DENOISER"))
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	holder.add_child(world_env)

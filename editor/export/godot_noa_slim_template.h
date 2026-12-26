@@ -39,6 +39,9 @@ class Ref;
 class GodotNoaSlimTemplate {
 public:
 	static constexpr const char *OPTION_NAME = "godot_noa/slim_template";
+	// Modules (comma separated, names as in modules/) that stay in the slim template whatever the scan finds, for classes
+	// that the scan cannot see: created from strings, in .pck files, in C# code.
+	static constexpr const char *KEEP_MODULES_OPTION_NAME = "godot_noa/keep_modules";
 
 	// Returns true when the preset asks for a slim template.
 	static bool is_enabled(const Ref<EditorExportPreset> &p_preset);

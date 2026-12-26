@@ -1,0 +1,2572 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Godot-Noa editor texts\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "%d files selected. Only tags shared by all of them are listed; added or removed tags are applied to every file."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "%d kept files have no known format; only the readable strings in them were checked for paths: %s"
+msgstr ""
+
+#: editor/settings/editor_settings_dialog.cpp
+msgid "(conflict)"
+msgstr ""
+
+#: modules/yaml/editor/yaml_editor_plugin.cpp
+msgid "(too many values to show)"
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid ", +%d more"
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "...and %d more files."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "...and %d more scripts."
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "2D Object"
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "3D Object"
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "A project without sample content. Nothing is downloaded."
+msgstr ""
+
+#: modules/justamcp/tools/justamcp_scene_tools_mutations_nodes.cpp
+msgid "AI Local: Add Node"
+msgstr ""
+
+#: modules/justamcp/tools/justamcp_scene_tools_mutations_nodes.cpp
+msgid "AI Local: Delete Node"
+msgstr ""
+
+#: modules/justamcp/tools/justamcp_scene_tools_mutations_nodes.cpp
+msgid "AI Local: Duplicate Node"
+msgstr ""
+
+#: modules/justamcp/tools/justamcp_scene_tools_mutations_nodes.cpp
+msgid "AI Local: Instance Scene"
+msgstr ""
+
+#: modules/justamcp/tools/justamcp_scene_tools_mutations_nodes.cpp
+msgid "AI Local: Set Properties"
+msgstr ""
+
+#: editor/docks/inspector_dock.cpp
+msgid "Activate"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Activate Component"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Active"
+msgstr ""
+
+#: editor/docks/inspector_dock.cpp
+msgid "Active: show or hide the selected node."
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Add"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Activation Track"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Animation Track"
+msgstr ""
+
+#: editor/docks/inspector_dock.cpp
+msgid "Add Component"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Add Open Scenes"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Add Script..."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Timeline Clip"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Timeline Track"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Added node: %s"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track that plays animations on the selected node."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track that shows the selected node while a clip is active."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Animation"
+msgstr ""
+
+#: modules/unity_api/editor/asset_labels.cpp
+msgid "Applies to %d selected files."
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Apply"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Apply All"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Apply Overrides to Prefab"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Apply this override to the prefab"
+msgstr ""
+
+#: modules/unity_api/editor/asset_labels.cpp
+msgid "Asset Labels"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Asset Store"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Asset Tags"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Asset Tags for %d Files"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Asset Tags for: %s"
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "Audio"
+msgstr ""
+
+#: modules/assettags/editor/asset_tag_picker.cpp
+msgid "Available Tags"
+msgstr ""
+
+#: editor/docks/prefab_breadcrumb.cpp
+msgid "Back to the scene this prefab was opened from."
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Build Profiles"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Build Profiles..."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Build Rust Project (Release)"
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Build the Rust project in res://rust with Cargo (debug). A release build is in Project > Tools."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Building slim export template"
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "Camera"
+msgstr ""
+
+#: editor/scene/3d/gizmos/rt_procedural_instance_3d_gizmo_plugin.cpp
+msgid "Change RTProceduralInstance3D Size"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Changes may be lost!"
+msgstr ""
+
+#: editor/project_manager/project_manager.cpp
+msgid "Check Compatibility"
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "Check GitHub for templates again."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "Checked %d files (%d text scenes/resources): %d errors, %d warnings."
+msgstr ""
+
+#: editor/docks/inspector_dock.cpp
+msgid "Child Node..."
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Cleanup Unused"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Click an empty track row to add a clip, drag clips to move, drag their right edge to resize, right-click to delete."
+msgstr ""
+
+#: editor/blazium_module_menu.cpp
+msgid "Close"
+msgstr ""
+
+#: editor/project_manager/project_manager.cpp
+msgid "Compatibility Check: %s"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Component"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Components (%d)"
+msgstr ""
+
+#: servers/rendering/shader_language.cpp
+msgid "Conflicting render modes: '%s' and '%s'. Only one billboard mode can be set."
+msgstr ""
+
+#: editor/editor_log.cpp
+msgid "Console"
+msgstr ""
+
+#: modules/unity_api/editor/error_pause.cpp
+msgid "Console: Toggle Error Pause"
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "Could not copy %s into the project."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Could not create res://rust."
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Could not create the file."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "Could not create the folder for %s."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Could not instantiate the source scene."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Could not load the prefab of the selected instance."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Could not load the source scene."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "Could not reach GitHub (error %d). Check your internet connection."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Could not save the prefab variant."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "Could not write %s to the editor cache."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Could not write all Rust project files."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Could not write the prefab."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Crate name:"
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Create"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Create & Add"
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "Create Empty"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Create Node..."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Create Prefab Variant"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Create Timeline Asset"
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Creates a Cargo project in res://rust with a godot-rust (gdext) example class and a .gdextension file.\nRust is not part of the engine; it is built with Cargo and loaded as a GDExtension.\ngodot-rust is licensed under MPL-2.0. Cargo (rustup.rs) must be installed."
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Current tags: %s"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Current tags: (none)"
+msgstr ""
+
+#: editor/docks/scene_tree_dock.cpp
+msgid "Cut Node(s)"
+msgstr ""
+
+#: editor/docks/inspector_dock.cpp
+msgid "Deactivate"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Deactivate Component"
+msgstr ""
+
+#: editor/settings/shortcut_profiles.cpp
+msgid "Default"
+msgstr ""
+
+#: editor/settings/shortcut_profiles.cpp
+msgid "Delete"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Delete Clip"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Delete Timeline Clip"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Delete Timeline Track"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Delete Track"
+msgstr ""
+
+#: editor/settings/gdextension/project_settings_gdextension.cpp
+msgid "Disabled extensions are not loaded and not exported. Takes effect after restarting the editor."
+msgstr ""
+
+#: modules/yaml/editor/yaml_editor_plugin.cpp
+msgid "Document %d"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Down"
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "Downloading template..."
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "Downloading template... (%d of %d files)"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Edit"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_context_menu_plugin.cpp
+msgid "Edit Asset Tags..."
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "Effects"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Empty list: all scenes are exported. Otherwise only enabled scenes, their dependencies and the main scene are."
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "Empty project"
+msgstr ""
+
+#: editor/settings/gdextension/project_settings_gdextension.cpp
+msgid "Enabled"
+msgstr ""
+
+#: modules/unity_api/editor/error_pause.cpp
+msgid "Error Pause disabled."
+msgstr ""
+
+#: modules/unity_api/editor/error_pause.cpp
+msgid "Error Pause enabled: the game pauses on new errors."
+msgstr ""
+
+#: modules/unity_api/editor/asset_labels.cpp
+msgid "Existing labels: %s"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "File"
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Files are only reported, not left out: some code loads with a computed path, names the whole project, or a file could not be analyzed (see the warnings), so what is used cannot be known for sure. Check the list, add what is needed to \"Keep Files\", or tick \"Strip Unused Files Force\" to leave files out anyway."
+msgstr ""
+
+#: modules/assettags/editor/asset_tag_picker.cpp
+msgid "Filter tags..."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\" can't be read."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\" has no configuration/compatibility_minimum."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\" has no configuration/entry_symbol."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\" has no library for this platform (%s)."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\" needs Godot %s or newer, this is %s."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\" only supports Godot %s or older, this is %s. Look for an updated version of the extension."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\": compatibility_minimum (%s) must be at least 4.1.0."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\": the library file \"%s\" does not exist (not built or not downloaded?)."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Game"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "GameObject"
+msgstr ""
+
+#: editor/scene/scene_tree_editor.cpp
+msgid "Hidden in the editor (H).\nClick to show it again."
+msgstr ""
+
+#: editor/scene/scene_tree_editor.cpp
+msgid "Hidden in the editor.\nClick to show all hidden nodes."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Hide/Show Selected Node(s) in Editor"
+msgstr ""
+
+#: editor/docks/scene_tree_dock.cpp
+msgid "Hierarchy"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Index"
+msgstr ""
+
+#: editor/docks/pinned_inspector.cpp
+msgid "Inspector"
+msgstr ""
+
+#: editor/docks/pinned_inspector.cpp
+msgid "Inspector - %s"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Instantiate Child Scene..."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Isolate Selected Node(s) in Editor"
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "It was renamed in Godot 4, the new name is \"%s\"."
+msgstr ""
+
+#: modules/yaml/editor/yaml_editor_plugin.cpp
+msgid "Key"
+msgstr ""
+
+#: modules/unity_api/editor/asset_labels.cpp
+msgid "Labels, separated by commas:"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Labels..."
+msgstr ""
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Layer Collision Matrix"
+msgstr ""
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Layer Collision Matrix..."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Left out %d of %d files (%s of source files) that nothing in the project uses. Project files are not changed."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Left out %d of %d scripts (%s of source) that nothing in the project uses. Project files are not changed."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Left out anyway, because \"Strip Unused Files Force\" is ticked."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Left out file: %s (%s)"
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Left out script: %s"
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "Light"
+msgstr ""
+
+#: editor/docks/inspector_dock.cpp
+msgid "Lock the Inspector to the current object.\nThe selection can change without changing what is shown here."
+msgstr ""
+
+#: editor/docks/pinned_inspector.cpp
+msgid "Locked: %s"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Modules"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Move Component"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Move Down"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Move Timeline Clip"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Move Up"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "New Timeline Asset"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "New tag (e.g. Environment.Nature.Tree)"
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "No Rust project found. Use Project > Tools > Set Up Rust Project first."
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "No export presets yet. Use \"Open Export Dialog\" to add one."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "No overrides."
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "No templates are available right now. The empty project always works."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Nothing is left out. Tick \"Strip Unused Files Force\" to leave things out anyway."
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Open Export Dialog..."
+msgstr ""
+
+#: editor/docks/inspector_dock.cpp
+msgid "Open the current object in a new Inspector window."
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "Other Node..."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Overrides: %s"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Pause"
+msgstr ""
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Physics 2D"
+msgstr ""
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Physics 3D"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Platforms (export presets)"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Play"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Prefab: Apply Instance Overrides..."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Prefab: Create Variant..."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Prefab: Overrides..."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Prefab: Revert Instance Overrides"
+msgstr ""
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Prepare Template"
+msgstr ""
+
+#: editor/settings/shortcut_profiles.cpp
+msgid "Profile name"
+msgstr ""
+
+#: editor/settings/shortcut_profiles.cpp
+msgid "Profile:"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Project"
+msgstr ""
+
+#: editor/settings/editor_build_profile.cpp
+msgid "Ray Tracing / Path Tracing"
+msgstr ""
+
+#: editor/settings/editor_build_profile.cpp
+msgid "Ray tracing and path tracing renderer (Forward+ with Vulkan). If disabled, the code and its shaders are left out of the build."
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "Refresh"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Remove"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Remove Component"
+msgstr ""
+
+#: editor/docks/scene_tree_dock.cpp
+msgid "Remove Node(s)"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Removed node: %s"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Rename"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Rename selected tag"
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Report only: %d of %d files (%s of source files) are not used by anything in the project. Nothing was left out."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Report only: %d of %d scripts (%s of source) are not used by anything in the project. Nothing was left out."
+msgstr ""
+
+#: editor/inspector/editor_inspector.cpp
+msgid "Reset"
+msgstr ""
+
+#: editor/inspector/editor_inspector.cpp
+msgid "Reset category properties"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Resize Timeline Clip"
+msgstr ""
+
+#: editor/settings/gdextension/project_settings_gdextension.cpp
+msgid "Restart the editor for the changes to take effect."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Restart the editor to load the Rust library."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Revert All"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Revert Prefab Overrides"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Revert this override"
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust Build"
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust build failed (%d errors). See the Output panel."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust build finished with %d warnings."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust build finished."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust project created. Press the Rust button to build it."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust: Cargo was not found. Install Rust from https://rustup.rs and restart the editor."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust: build finished."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust: building (debug)..."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust: building (release)..."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust: building..."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust: could not load %s."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust: library loaded."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Rust: project created in res://rust (crate \"%s\"). Press the Rust button in the toolbar to build it."
+msgstr ""
+
+#: editor/settings/shortcut_profiles.cpp
+msgid "Save"
+msgstr ""
+
+#: editor/settings/shortcut_profiles.cpp
+msgid "Save As..."
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Save Comment"
+msgstr ""
+
+#: editor/settings/shortcut_profiles.cpp
+msgid "Save Shortcut Profile"
+msgstr ""
+
+#: editor/project_manager/project_manager.cpp
+msgid "Scans the project without changing it: GDExtensions that need a different engine version, classes this build doesn't have, and similar problems."
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Scene"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Scene 2D"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Scene 3D"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Scenes In Build"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Script"
+msgstr ""
+
+#: editor/docks/inspector_dock.cpp
+msgid "Script..."
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Select"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Select an instanced prefab in the scene tree first."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Select an instanced prefab in the scene tree, or open a saved scene, to create a variant of it."
+msgstr ""
+
+#: modules/assettags/editor/asset_tag_picker.cpp
+msgid "Selected Tags"
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Set Up Rust Project"
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "Set Up Rust Project..."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Show All Hidden Nodes"
+msgstr ""
+
+#: editor/settings/editor_settings_dialog.cpp
+msgid "Show conflicts only"
+msgstr ""
+
+#: modules/unity_api/editor/component_blocks.cpp
+msgid "Show or hide the properties of this component."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export needs Python and SCons. Install them (pip install scons) and make sure they are on the PATH."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export needs a C++ compiler (g++ or clang++) on the PATH."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export needs the Godot-Noa source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the Godot-Noa repository that matches this editor's version."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export: \"%s\" is not a Godot source folder (SConstruct not found)."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export: cannot write \"%s\"."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export: could not copy the template to \"%s\"."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export: could not scan the project for used engine classes."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export: could not start SCons."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export: the build finished, but no template was found in \"%s\"."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export: the template build failed (exit code %d).\n%s"
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export: the template build was canceled."
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Starting build..."
+msgstr ""
+
+#: editor/run/editor_run_bar.cpp
+msgid "Step Running Project"
+msgstr ""
+
+#: editor/run/editor_run_bar.cpp
+msgid "Step the paused project's execution."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Stop"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Stop and restore the scene to its state before the preview."
+msgstr ""
+
+#: modules/yaml/editor/yaml_editor_plugin.cpp
+msgid "Storage: YAML text (parsed when loaded)."
+msgstr ""
+
+#: modules/yaml/editor/yaml_editor_plugin.cpp
+msgid "Storage: baked binary values."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Strip Unused"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Tag Dictionary"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Tag comment"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Tags"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Tags shared by all %d files: %s"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_dialog.cpp
+msgid "Tags shared by all %d files: (none)"
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "Template:"
+msgstr ""
+
+#: editor/settings/shortcut_profiles.cpp
+msgid "The Default profile cannot be edited. Use Save As to keep your changes in a new profile."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The cached file %s is missing or changed. Pick the template again to download it."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The checksum of %s does not match. The file was not used."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The class \"%s\" (used in %s) is not available in this build."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The downloaded file %s has the wrong size."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The editor is in offline mode (Editor Settings > Network)."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The folder is very large, only part of it was scanned."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The main scene \"%s\" does not exist."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project settings come from a newer, incompatible engine version (config_version %d, supported: %d)."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project uses C#, but this build has no .NET support. C# scripts will not work."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project uses double precision floats, but this build uses single precision. Opening it may lose data."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project uses the feature \"%s\", which this build does not have."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project was created by an older engine version and its settings file will be converted."
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "The project was created, but the template could not be added:"
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project was last edited with Godot %s, which is newer than this version. Opening it here may lose newer settings."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project was last edited with Godot %s. Opening it will change it to %s."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The server answered with HTTP %d for %s."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The template is not downloaded yet and the editor is in offline mode. Change the network mode in the Editor Settings or pick the empty project."
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "The template list could not be updated. Showing the templates downloaded earlier."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The template list has an unexpected format."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The template list has an unsupported format version."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "The template list is made for Godot %s."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "There is no \".godot\" folder (import cache). The first open imports all assets, which can take a while."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "These files could not be analyzed (too large or unreadable), so what they refer to is unknown: %s. %s"
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "This is a Godot 3.x project. Use \"Convert Full Project\" on a copy; scenes and scripts usually still need manual fixes afterwards."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "This object is marked as read-only, so it's not editable."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "This object is read-only."
+msgstr ""
+
+#: modules/rust_support/editor/rust_support_plugin.cpp
+msgid "This project already has a Rust project in res://rust."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "This resource belongs to a scene that was imported, so it's not editable.\nPlease read the documentation relevant to importing scenes to better understand this workflow."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "This resource belongs to a scene that was instantiated or inherited.\nChanges to it must be made inside the original scene."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "This resource was imported, so it's not editable. Change its settings in the import panel and then re-import."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "This scene was imported, so changes to it won't be kept.\nInstantiating or inheriting it will allow you to make changes to it.\nPlease read the documentation relevant to importing scenes to better understand this workflow."
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "This template is downloaded from GitHub when you create the project."
+msgstr ""
+
+#: editor/project_manager/project_template_manager.cpp
+msgid "This template is not in the template list."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Timeline"
+msgstr ""
+
+#: modules/yaml/editor/yaml_editor_plugin.cpp
+msgid "Type"
+msgstr ""
+
+#: editor/docks/hierarchy_create_menu.cpp
+msgid "UI"
+msgstr ""
+
+#: modules/assettags/editor/asset_tags_editor_plugin.cpp
+msgid "Undo Last Change"
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Unused file: %s (%s)"
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Unused script: %s"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Up"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Update Removed Prefab Nodes"
+msgstr ""
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Use this matrix in running games"
+msgstr ""
+
+#: modules/yaml/editor/yaml_editor_plugin.cpp
+msgid "Value"
+msgstr ""
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "When enabled, the collision mask of every physics object that is on exactly one layer is replaced by the matrix row of that layer as soon as it enters the scene tree while the game runs. Masks set by hand on such objects are overridden. Objects on no layer or on several layers, and objects with the meta \"ignore_layer_matrix\", are not changed. Scene files are never modified."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Window"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Write the overrides of this instance and its prefab nodes into \"%s\"?\nAll other instances of that prefab change too. This cannot be undone with Ctrl+Z."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "\"project.godot\" has no config_version. It will be converted to the current format when opened."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "\"project.godot\" is missing or can't be read."
+msgstr ""
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "\"res://\" is named as a whole in: %s. If that code loads files by scanning the project, add them to \"Keep Files\"."
+msgstr ""
+
+#: modules/yaml/editor/yaml_editor_plugin.cpp
+msgid "data"
+msgstr ""
+
+#: modules/unity_api/editor/asset_labels.cpp
+msgid "e.g. Boss, Environment"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "C# Script"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "Folder"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "GDScript"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "Material"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "Scene (Prefab)"
+msgstr ""
+
+#: editor/docks/project_quick_create.cpp
+msgid "Shader"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "%d functions. Select a node to see its line. Edits go into the script text and can be undone in the script editor."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "A simple value, folded into this node. Edit it and press Enter to change the script. Switch off \"Fold simple values\" to see it as nodes."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "A value cannot be empty. Use Edit Code on the node to remove it."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add a statement after the selected statement (or at the start of the function). Your own functions are listed too."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Add to Function"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add..."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Adds:"
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Animator Parameters"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Change the code of the selected node"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Changed the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Conditions"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Could not read %s."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Delete the selected statements from the script"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Deleted from the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Edit Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Fit"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Fold simple values"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Function to show as a graph"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Line %d: %s"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "No script open"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Open as Visual Graph"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Open the script editor at the selected node's line"
+msgstr ""
+
+#: editor/docks/prefab_breadcrumb.cpp
+msgid "Overrides: show what differs from the prefab in the selected instance. Apply or revert each change."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Parameters"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Read the script again"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Redo"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Redo in the script editor"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Reload"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Search name, category or description"
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Search parameters"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a node first."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a statement (or nothing, to add at the start of the function)."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Select a statement to delete. Values go away when the statement that uses them changes."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Set Animator Parameter"
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Sets the condition for two frames, then resets it."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Show in Code"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Show simple values (numbers, text, members, a.b.c) as text inside the node that uses them instead of as separate nodes."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The edit did not give the expected text and was undone."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script changed. The graph was updated, please try again."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script could not be opened in the script editor."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The script has errors, so the graph may be incomplete and editing is off until they are fixed. First error at %s"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The text goes into the script as it is. Use tabs for indentation inside blocks."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "There is no place to add code here."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "This script has no functions."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "To change or remove a value, use Edit Code or connect another value to the input."
+msgstr ""
+
+#: modules/unity_api/editor/animator_parameters.cpp
+msgid "Trigger"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_add_dialog.cpp
+msgid "Type to search. Your own functions appear here too: functions of this script, of autoloads and static functions of scripts with a class_name."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Undo"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Undo in the script editor"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Variables, signals, constants, enums and inner classes. Double-click to jump to the declaration."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_plugin.cpp
+msgid "Visual Script"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Zoom so that the whole function is visible"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "'%s' input parameter for post-process shader mode."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "(no audio)"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "(no method)"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Audio Track"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Signal Track"
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track that plays audio on the selected AudioStreamPlayer node."
+msgstr ""
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track whose clips call a method on the selected node at their start."
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Materials"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Models"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Prefabs"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Assets"
+msgstr ""
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Change Post-Process Volume Size"
+msgstr ""
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Post-Processing"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Process"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Search: %s"
+msgstr ""
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Several prefab instances are selected. Select only one to see its overrides."
+msgstr ""
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Show the post-processing volumes of the scene in the 3D views."
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Icons"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "List"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "One Column Layout"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Project window layout."
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Two Column Layout"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Two Column Layout (Stacked)"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Favorites"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid " + unknown"
+msgstr ""
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "%d background tasks"
+msgstr ""
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "%d entries were skipped because their asset is not in the project (missing .meta file, built-in data, or the folder was not copied)."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%d extensions available."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "%d files, %s."
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "%d textures stored smaller: %s -> %s (%d%% less)."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s %s\n  %s\n"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s (bundle)"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s (tool)"
+msgstr ""
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "%s exists already and was not changed."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s has no download for this computer (%s)."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "(built-in)"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "(not saved)"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "1D Axis"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "1D Axis Composite"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "2D Vector"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "2D Vector Composite"
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "2D textures are also made smaller. They are drawn at the same size but look softer, and tile sets with little space between tiles can show seams. Pixel art is left alone when the project uses Nearest as default filter."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "<No Binding>"
+msgstr ""
+
+#: modules/navigation_mover/navigation_mover_2d.cpp
+msgid "A RigidBody2D is moved by the physics engine. NavigationMover2D moves a CharacterBody2D or any other Node2D. For a RigidBody2D, read get_current_velocity() and apply it yourself."
+msgstr ""
+
+#: modules/navigation_mover/navigation_mover_3d.cpp
+msgid "A RigidBody3D is moved by the physics engine. NavigationMover3D moves a CharacterBody3D or any other Node3D. For a RigidBody3D, read get_current_velocity() and apply it yourself."
+msgstr ""
+
+#: modules/savegame/save_marker.cpp
+msgid "A SaveMarker saves its parent node. Add it as a child of the node that should be saved."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force against the velocity (air or water resistance). Multiply by Delta and add to the velocity."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force that circles around an axis through the emitter. Multiply by Delta and add to the velocity."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force towards a point relative to the emitter. Multiply by Delta and add to the velocity."
+msgstr ""
+
+#: editor/export/godot_noa_compress_files.cpp
+msgid "A pack with compressed files can only be read by Godot-Noa; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A swirling force from a curl-noise field, for smoke and flames. Multiply by Delta and add to the velocity."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Action Maps"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Action type: %s"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Actions"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Action"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Action Map"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Binding"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Composite"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Control Scheme"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add Package from Git URL"
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Add Tag"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add from Folder..."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add from Git URL..."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Addon (not managed)"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Address of the catalog folder (needs an index.json). Only https:// addresses are accepted."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "All"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "All Control Schemes"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Auto Layout"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Auto-Save"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Background Tasks"
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Biggest savings:"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Branch or tag (optional):"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Bundle"
+msgstr ""
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Bundled"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With One Modifier"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With One Modifier Composite"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With Two Modifiers"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With Two Modifiers Composite"
+msgstr ""
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Cancel"
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Change Audio Source Shape"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Choose File..."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose Normal Map"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose Specular Map"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose..."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Cloning..."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Close editor"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Colour, opacity and size over the life of a particle: from the age (0 to 1) it gives values for the Color, Alpha and Scale ports of the output."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Commits the selected package like your own code (removes its .gitignore). Use it when you changed the package."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Composite"
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compress Files"
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by Godot-Noa."
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compressing files..."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Content Packs"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Analyze"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Edit Groups"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Import Unity Addressables"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Save Key Copy"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Signing Keys"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Copied %d key file(s) to %s. Keep them private."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Could not load %s as a texture."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not make a signing key: "
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Could not save %s."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Could not save the node positions to %s."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not save the signing key to \"%s\"."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not sign the catalog: "
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Could not start the download."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Could not start the request."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not store the pack \"%s\"."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not write the catalog to \"%s\"."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not write the pack of the group \"%s\"."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Counts the age of the particle: 'age' runs from 0 to 1, 'alive' goes into the Active port so the particle ends. Uses CUSTOM.y."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Deletes the selected package."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download %d package(s) (%s):"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download %s %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The tool is installed once for the editor in:\n%s\nIt is not part of your project and is never exported with your game."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download: %s"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Downloadable extensions, such as platform SDK bindings."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Downloading %s..."
+msgstr ""
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Downloading content..."
+msgstr ""
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Downloading new content (%s)..."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Downloading..."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Edit Control Scheme"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Error moving:"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Extension"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Extensions"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Extensions..."
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "Failed to export project files."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Fetches all Git and folder packages again."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Fetches the selected package again."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Find"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Forget the node positions you set for this function and arrange it automatically"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Git"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Git address (https://..., git@..., or a local path):"
+msgstr ""
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Group \"%s\" (Unity: \"%s\"): %d entries, %s."
+msgstr ""
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Group \"%s\": not included in the Unity build, left out."
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Height"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "I agree, install"
+msgstr ""
+
+#: editor/import/3d/resource_importer_scene.cpp
+msgid "Import Scene"
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Imported textures are stored with fewer pixels in this export; the project is not changed. A texture still reports its original size, but scripts that read its pixels (Texture2D.get_image()) get the smaller picture. Use the exclude list or the texture's Import settings (Export > Lower Resolution) to keep single textures."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Include packages (works without internet)"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Input Actions"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install extension"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install tool"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install..."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Installed"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs a package from a Git repository."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs a package from a folder on this computer."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs the packages of packages.json that are not in the project yet."
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Later"
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Left as they were:"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Left out: .godot (caches, imported files, export credentials), version control folders, signing keys and certificates, .env files, passwords and keys in export_presets.cfg."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Light Maps"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Listen"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Load Catalog"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Load all"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Load missing packages?"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Loading the catalog..."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Local packs and catalog: %s (ship this folder next to the game)."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Look for a map next to the image, for example hero_n.png or hero_normal.png for hero.png."
+msgstr ""
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Looking for new content..."
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Lower Texture Resolution"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Missing"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Modified"
+msgstr ""
+
+#: editor/settings/editor_build_profile.cpp
+msgid "Module names separated by commas, for example sqlite,weather"
+msgstr ""
+
+#: editor/settings/editor_build_profile.cpp
+msgid "Modules to Keep:"
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Name"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "New signing keys for Content Packs were made in:\n%s\n\nGames you publish with these keys only accept content that is signed by them. If the files are lost, you cannot update those games any more.\n\nSave a copy now? Keep the backup key (the file ending in _backup.pem) in a different place than the main key."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "New signing keys were made in %s. Save a copy of both files now, and keep the backup key somewhere else than the main key (for example on a USB stick). Games that were published with these keys only accept content signed by them; without the files you cannot update those games."
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "No key could be copied to %s."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "No map found next to %s. Looked for names like %s."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "No map set."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "No packages to update."
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "No tags yet. Create groups in the Node dock."
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "No texture was made smaller."
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Normal Map"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Normal and specular maps are used by 2D lights. They are stored as a CanvasTexture on the sprite."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Not in this catalog (skipped): %s"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Not installed"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Not installed by the package manager. It can not be removed or updated here."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Not now"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Nothing is missing."
+msgstr ""
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Nothing is running in the background."
+msgstr ""
+
+#: modules/savegame/save_marker.cpp
+msgid "Nothing is saved yet. List properties of the parent in \"Properties\", or give the parent a _get_save_data() method."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Nothing to install: everything is in the project already."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Only show the bindings of one control scheme."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Open anyway"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package Manager"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package Manager..."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Packages not packed (%d): the other person is asked once to load them."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Packs the packages the package manager installed. Packages whose license does not allow passing them on are never packed."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Press a key or button... (Esc cancels)"
+msgstr ""
+
+#: editor/import/3d/resource_importer_scene.cpp
+msgid "Processing imported meshes"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Project from a newer version"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Properties"
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Radius"
+msgstr ""
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Ready."
+msgstr ""
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Remote Pack"
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Remote packs and catalog: %s (put the files on your server at %s)."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Action"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Action Map"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Binding"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Control Scheme"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Remove Light Map"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Remove Package"
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Remove Tag"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Remove package \"%s\" and delete its files?"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Remove this map"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Rename Action"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Rename Action Map"
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Rename Node"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Renderers: %s"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Restore Missing"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Save Asset"
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "Save PCK"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Save a Copy..."
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Save the key copy in this folder"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Saved %s with %d groups and %d entries."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Search"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Select Package Folder"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Select a package first."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Select an extension first."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Set Binding Path"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Set Light Map"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Sets the path of the selected binding to the next key, mouse button or gamepad control that is pressed."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Share Project"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Share Project..."
+msgstr ""
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Shows the work the editor does in the background."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Shows what the extension needs your agreement for, then downloads and installs it."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Signing key: %s (fingerprint %s). Backup key: %s (fingerprint %s). Signed with the %s."
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size X"
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size Y"
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size Z"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Source"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Specular Map"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Status"
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Tag"
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Tags are the persistent groups of this node."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Take Over"
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Textures without mipmaps (2D, skies, backgrounds) take %s and were not touched. Set the scope to \"All Textures\" to include them."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The catalog address must start with https://"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The catalog is empty or not valid."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The key file \"%s\" does not exist."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The key that is chosen for signing is also in the list of withdrawn keys. Games would refuse the catalog. Sign with the other key, or take this key out of the list."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The main key and the backup key are the same key. Use two different keys."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The main key file holds only the public half. Choose \"Backup Key\" under \"Sign With\", or give the private main key."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The request failed (result %d, HTTP %d)."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The signing key \"%s\" or the backup key \"%s\" could not be read."
+msgstr ""
+
+#: modules/large_world/world_streamer_3d.cpp
+msgid "The streamer needs a parent (or a Container) to put the loaded cells under."
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "There are no signing keys for this project yet. They are made at the first export that has Remote or Local Pack groups."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "There is a Remote Pack group but no download address. Set \"Content Packs > Base Url\" in the export options, otherwise the game cannot download it."
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "There is no content groups file yet. Use \"Content Packs: Edit Groups\" to make %s."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This addon was not installed by the package manager. Delete its folder yourself if you want it gone."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "This extension is not in the loaded catalog."
+msgstr ""
+
+#: scene/2d/audio_source_modifier_2d.cpp
+msgid "This node only works as a child of an AudioStreamPlayer2D."
+msgstr ""
+
+#: scene/3d/audio_source_modifier_3d.cpp
+msgid "This node only works as a child of an AudioStreamPlayer3D."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This package was changed after it was installed. Git does not see the change. Use Take Over to commit it like your own code."
+msgstr ""
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "This project has no Unity Addressables setup (Assets/AddressableAssetsData/AssetGroups is missing)."
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "This project has no Unity Addressables setup (Assets/AddressableAssetsData/AssetGroups is missing). Open a Unity project in this editor first."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This project was last saved with Godot-Noa %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Toggle Input Actions Dock"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Tools are installed one by one, not here: %s"
+msgstr ""
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Unity's own asset bundles are not read and not needed: the packs are built again from the project files by the export. Scripts and native code in a Remote group are refused by the export unless \"Allow Code In Packs\" is on (see the Content Packs docs)."
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Untagged"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Update"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Update All"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Update available"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Updates"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Updating Scene Groups"
+msgstr ""
+
+#: modules/large_world/world_space_layer_3d.cpp
+msgid "Use a negative layer so that this space is drawn behind the main 3D view, and set the Environment background of the main view to Canvas."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Version"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "ZIP archive"
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "\"Sign With\" is set to the backup key, but the backup key file holds only the public half."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "\nThe files are checked against the SHA-256 of the catalog. Plugins are not enabled automatically."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "backup key"
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "main key"
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "the download address"
+msgstr ""
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "waiting"
+msgstr ""
+

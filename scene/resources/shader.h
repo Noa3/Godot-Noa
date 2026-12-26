@@ -49,6 +49,7 @@ public:
 		MODE_SKY,
 		MODE_FOG,
 		MODE_TEXTURE_BLIT,
+		MODE_POST_PROCESS,
 		MODE_MAX
 	};
 

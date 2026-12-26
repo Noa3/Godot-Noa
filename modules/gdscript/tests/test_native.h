@@ -42,6 +42,7 @@
 #include "../gdscript_precompiled.h"
 
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "tests/test_macros.h"
 
 namespace GDScriptTests {
@@ -174,6 +175,65 @@ func vec(a: Vector3, k: float) -> Vector3:
 func vec_value(i: int) -> float:
 	var p := points[i]
 	return p.x * p.y + p.z
+
+@native
+func squares(from: int, to: int, data: PackedFloat32Array) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(to - from)
+	for i in range(from, to):
+		out[i - from] = data[i] * data[i]
+	return out
+
+@native
+func ids(from: int, to: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(to - from)
+	for i in range(from, to):
+		out[i - from] = i * 3 - 1
+	return out
+
+@native
+func points_2d(from: int, to: int, scale: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(to - from)
+	for i in range(from, to):
+		out[i - from] = Vector2(i * 1.0, i * 2.0) * scale
+	return out
+
+@native
+func points_3d(from: int, to: int, data: PackedVector3Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	out.resize(to - from)
+	for i in range(from, to):
+		out[i - from] = data[i] * 2.0 + Vector3(1, 2, 3)
+	return out
+
+@native
+func write_arg(data: PackedFloat32Array) -> PackedFloat32Array:
+	data[0] = 99.0
+	return data
+
+@native
+func copy_then_write(data: PackedFloat32Array) -> float:
+	var c := data
+	c[0] = 5.0
+	return data[0] * 10.0 + c[0]
+
+@native
+func grow_twice(n: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in range(n):
+		out[i] = i + 1.0
+	out.resize(n * 2)
+	out[n * 2 - 1] = 7.0
+	return out
+
+@native
+func resize_result(n: int) -> int:
+	var out := PackedInt32Array()
+	var r := out.resize(n)
+	return r + out.size()
 )";
 
 struct NativeDiffErrors {
@@ -223,7 +283,7 @@ TEST_CASE("[Modules][GDScript][Native] native functions give the same results an
 		MESSAGE(issue.message);
 	}
 	REQUIRE(issues.is_empty());
-	REQUIRE(functions.size() == 12);
+	REQUIRE(functions.size() == 20);
 
 	// Build the library with a C compiler of this computer (the test is skipped when there is none).
 	HashSet<String> features;
@@ -311,6 +371,24 @@ TEST_CASE("[Modules][GDScript][Native] native functions give the same results an
 		{ "vec_value", { 0 } },
 		{ "vec_value", { 1 } },
 		{ "vec_value", { 2 } }, // Out of bounds.
+		{ "squares", { 0, 4, PackedFloat32Array({ 1.5, 2.5, 3.5, 4.5 }) } },
+		{ "squares", { 1, 3, PackedFloat32Array({ 1.5, 2.5, 3.5, 4.5 }) } },
+		{ "squares", { 2, 2, PackedFloat32Array({ 1.5, 2.5, 3.5, 4.5 }) } }, // Empty result.
+		{ "squares", { 0, 5, PackedFloat32Array({ 1.5, 2.5, 3.5, 4.5 }) } }, // Reads out of bounds, the function ends.
+		{ "squares", { 3, 1, PackedFloat32Array({ 1.5, 2.5, 3.5, 4.5 }) } }, // Negative size: message, then goes on.
+		{ "ids", { 0, 6 } },
+		{ "ids", { -2, 3 } },
+		{ "ids", { 5, 5 } },
+		{ "points_2d", { 0, 5, 0.5 } },
+		{ "points_3d", { 0, 2, PackedVector3Array({ Vector3(1, 2, 3), Vector3(-4, 5, 0.5) }) } },
+		{ "points_3d", { 0, 3, PackedVector3Array({ Vector3(1, 2, 3), Vector3(-4, 5, 0.5) }) } }, // Out of bounds.
+		{ "write_arg", { PackedFloat32Array({ 1, 2, 3 }) } },
+		{ "write_arg", { PackedFloat32Array() } }, // Out of bounds.
+		{ "copy_then_write", { PackedFloat32Array({ 1, 2, 3 }) } },
+		{ "grow_twice", { 3 } },
+		{ "grow_twice", { 0 } }, // Writes outside of the empty array.
+		{ "resize_result", { 4 } },
+		{ "resize_result", { -1 } },
 	};
 
 	const uint64_t calls_before = GDScriptNativeRuntime::get_call_count();
@@ -330,6 +408,56 @@ TEST_CASE("[Modules][GDScript][Native] native functions give the same results an
 
 	// All calls on the second object really ran native code (and none on the first).
 	CHECK(GDScriptNativeRuntime::get_call_count() - calls_before == (uint64_t)call_total);
+
+	// A packed array that is only read stays shared with the caller: no copy is made for the call.
+	{
+		PackedFloat32Array shared = PackedFloat32Array({ 1.5, 2.5, 3.5, 4.5 });
+		const PackedFloat32Array other = shared;
+		const float *before = shared.ptr();
+		const Variant result = native_diff_call(native_object, "squares", { 0, 4, shared });
+		CHECK(PackedFloat32Array(result).size() == 4);
+		CHECK(shared.ptr() == before);
+		CHECK(other.ptr() == before);
+		// An array the function writes is the function's own copy: the caller's array stays as it was.
+		const Variant written = native_diff_call(native_object, "write_arg", { shared });
+		CHECK(PackedFloat32Array(written)[0] == 99.0f);
+		CHECK(shared[0] == 1.5f);
+		CHECK(other[0] == 1.5f);
+	}
+
+	// Many calls at the same time (as a job does): the results are the same as in a single thread.
+	{
+		PackedFloat32Array data;
+		data.resize(1000);
+		for (int i = 0; i < 1000; i++) {
+			data.write[i] = i * 0.5f;
+		}
+		const Variant expected = native_diff_call(vm_object, "squares", { 0, 1000, data });
+		struct Work {
+			Object *object;
+			const PackedFloat32Array *data;
+			const Variant *expected;
+			int wrong = 0;
+		};
+		Work work[4];
+		Thread threads[4];
+		for (int t = 0; t < 4; t++) {
+			work[t] = { native_object, &data, &expected };
+			threads[t].start([](void *p_work) {
+				Work *w = static_cast<Work *>(p_work);
+				for (int k = 0; k < 200; k++) {
+					if (!w->expected->hash_compare(native_diff_call(w->object, "squares", { 0, 1000, *w->data }))) {
+						w->wrong++;
+					}
+				}
+			},
+					&work[t]);
+		}
+		for (int t = 0; t < 4; t++) {
+			threads[t].wait_to_finish();
+			CHECK(work[t].wrong == 0);
+		}
+	}
 
 	// The state of both objects must be the same afterwards.
 	for (const char *property : { "counter", "values", "points" }) {

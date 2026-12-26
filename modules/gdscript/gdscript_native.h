@@ -47,6 +47,8 @@ public:
 	struct FunctionInfo {
 		Vector<Variant::Type> arg_types;
 		Variant::Type ret_type = Variant::NIL;
+		// Bit per argument: the function writes elements of this packed array argument (the others are read without a copy).
+		int arg_writes = 0;
 		// Members of the instance the function uses (indices into the member array), in the order the native function receives them.
 		Vector<int> member_indices;
 		Vector<Variant::Type> member_types;

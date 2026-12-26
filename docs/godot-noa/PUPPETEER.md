@@ -38,6 +38,17 @@ interior points, Delaunay) and writes the `.puppet`. An update matches layers by
 rig data; the report lists added, removed, resized and moved layers. Editor scripts are skipped at export (`editor/export_filter.gd`).
 Tested with a PSD the test writes itself (`tests/run_psd.gd`); the file dialogs in Project > Tools were not clicked through.
 
+## Studio (stage 2b, part 1)
+
+`editor/figure_document.gd` (`PuppeteerDocument`) holds the open figure, its pictures and the undo history; every edit is one
+`apply()` call (one undoable step, drags merge by key) and nothing in it knows about windows, so scripts or the editor's MCP
+server can call the same functions. `editor/studio.gd` is the main-screen tab (tree, sliders, toolbar, PSD watcher),
+`editor/studio_view.gd` the view (grid, zoom, pan, picking, selection outline). The PSD watcher compares the modified time with
+the one the figure is up to date with, waits until time and size stay the same on two checks and the file reads completely
+including its merged picture, then merges (asks first if there are unsaved changes). Tested without a window by
+`tests/run_studio.gd` (document, undo, saved copy, window built from a figure, mouse events fed to the view, watcher with a
+half-written file); the editor tab itself and real painting programs are not tested yet.
+
 ## Measured (Linux container, 4 cores, optimised editor build, GL Compatibility on software rendering; desktop CPU numbers)
 
 Test figure Pomi: 13 meshes, 172 vertices, 24 key-shape bindings, 2 masks, 1 physics spring. `tests/measure.gd`.

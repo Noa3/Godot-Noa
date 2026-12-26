@@ -6,7 +6,7 @@
 	<description>
 		Draws the collision shapes of all physics objects in the scene tree in a color that tells what each one is doing: static, kinematic (animatable or frozen), awake, sleeping, character or trigger. Awake rigid bodies get a line that shows their velocity. A text overlay shows how many objects of each kind exist in the 3D and the 2D physics world and warns about setups that usually go wrong, like fast bodies without continuous collision detection, bodies far from the origin, or more bodies than the Jolt limit allows.
 		The debugger only exists in editor and debug builds. It is not part of release export templates, so code that uses it has to check [method ClassDB.class_exists] first.
-		Add it to a scene, or let the project start it: set [code]debug/physics/debugger/enabled[/code] to show it from the start, and [code]debug/physics/debugger/toggle_key[/code] to a key code (for example 4194339 for F8, because F9 is often taken by other debug tools) to show and hide it with that key while the game runs.
+		Add it to a scene, or let the project start it: set [code]debug/physics/debugger/enabled[/code] to show it from the start, and [code]debug/physics/debugger/toggle_key[/code] to a key code (for example 4194335 for F4, because F5 to F8 are used by the editor to run and stop the game and F9 is often taken by other debug tools) to show and hide it with that key while the game runs.
 	</description>
 	<tutorials>
 	</tutorials>

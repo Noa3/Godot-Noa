@@ -1,0 +1,17 @@
+; Godot-Noa test project for BBLight (see docs/godot-noa/BBLIGHT.md)
+config_version=5
+
+[application]
+
+config/name="BBLight test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+
+[rendering]
+
+global_illumination/sdfgi/probe_ray_count=2
+global_illumination/sdfgi/frames_to_converge=0

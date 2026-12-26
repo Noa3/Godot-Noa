@@ -198,6 +198,66 @@ bool SurfaceWeather::_is_target_node(Node *p_node) const {
 	return !p_node->is_in_group(exempt_group);
 }
 
+// Copies of every material of an overlay chain, linked in the same order, with the weather as the last pass.
+Ref<Material> SurfaceWeather::_build_chain_copy(const Ref<Material> &p_original) {
+	Ref<Material> head;
+	Ref<Material> previous;
+	Ref<Material> current = p_original;
+	for (int guard = 0; current.is_valid() && current != material && guard < 16; guard++) {
+		Ref<Material> dup = current->duplicate();
+		ERR_BREAK(dup.is_null());
+		dup->set_next_pass(Ref<Material>());
+		if (previous.is_valid()) {
+			previous->set_next_pass(dup);
+		} else {
+			head = dup;
+		}
+		previous = dup;
+		current = current->get_next_pass();
+	}
+	if (previous.is_valid()) {
+		previous->set_next_pass(material);
+	}
+	return head;
+}
+
+// The developer changed a material of the original chain: copy the values into the private copies.
+void SurfaceWeather::_original_changed(ObjectID p_original_id) {
+	ChainCopy *entry = chain_copies.getptr(p_original_id);
+	if (!entry) {
+		return;
+	}
+	Ref<Material> from = entry->original;
+	Ref<Material> to = entry->copy;
+	for (int guard = 0; from.is_valid() && from != material && to.is_valid() && to != material && guard < 16; guard++) {
+		if (from->get_class() != to->get_class()) {
+			// The structure of the chain changed: build the copy again and hand it to the meshes.
+			Ref<Material> old_copy = entry->copy;
+			entry->copy = _build_chain_copy(entry->original);
+			for (const KeyValue<ObjectID, ObjectID> &kv : chained) {
+				GeometryInstance3D *gi = Object::cast_to<GeometryInstance3D>(ObjectDB::get_instance(kv.key));
+				if (kv.value == p_original_id && gi && gi->get_material_overlay() == old_copy) {
+					gi->set_material_overlay(entry->copy);
+				}
+			}
+			return;
+		}
+		List<PropertyInfo> props;
+		from->get_property_list(&props);
+		for (const PropertyInfo &pi : props) {
+			if (!(pi.usage & PROPERTY_USAGE_STORAGE) || pi.name == "next_pass" || pi.name == "resource_path" || pi.name == "resource_name" || pi.name == "resource_local_to_scene" || pi.name == "script") {
+				continue;
+			}
+			const Variant value = from->get(pi.name);
+			if (to->get(pi.name) != value) {
+				to->set(pi.name, value);
+			}
+		}
+		from = from->get_next_pass();
+		to = to->get_next_pass();
+	}
+}
+
 void SurfaceWeather::_set_overlay(Node *p_node, bool p_on) {
 	GeometryInstance3D *gi = Object::cast_to<GeometryInstance3D>(p_node);
 	if (!gi) {
@@ -216,27 +276,44 @@ void SurfaceWeather::_set_overlay(Node *p_node, bool p_on) {
 		if (overlay == material) {
 			return;
 		}
-		// The developer set an overlay of their own (for example a SurfaceLayerMaterial): the weather goes on top of it
-		// as the last pass of its chain, so both show. It is taken off again when the weather ends.
-		Ref<Material> tail = overlay;
-		while (tail->get_next_pass().is_valid() && tail->get_next_pass() != material) {
-			tail = tail->get_next_pass();
+		// The developer set an overlay of their own (for example a SurfaceLayerMaterial). It may be shared with meshes
+		// outside of the target, so it is not touched: this mesh gets a private copy of the chain with the weather as its last pass.
+		const ObjectID original_id = overlay->get_instance_id();
+		ChainCopy &entry = chain_copies[original_id];
+		if (entry.copy.is_null()) {
+			entry.original = overlay;
+			entry.copy = _build_chain_copy(overlay);
+			// Follow changes the developer makes to the original while the weather runs.
+			Ref<Material> m = overlay;
+			for (int guard = 0; m.is_valid() && m != material && guard < 16; guard++) {
+				m->connect_changed(callable_mp(this, &SurfaceWeather::_original_changed).bind(original_id));
+				m = m->get_next_pass();
+			}
 		}
-		if (tail->get_next_pass() != material) {
-			tail->set_next_pass(material);
-		}
-		chained[node_id] = tail->get_instance_id();
-		chain_refs[tail->get_instance_id()]++;
+		entry.refs++;
+		set_process_internal(true);
+		chained[node_id] = original_id;
+		gi->set_material_overlay(entry.copy);
 	} else if (chained.has(node_id)) {
-		const ObjectID host_id = chained[node_id];
+		const ObjectID original_id = chained[node_id];
 		chained.erase(node_id);
-		int &refs = chain_refs[host_id];
-		refs--;
-		if (refs <= 0) {
-			chain_refs.erase(host_id);
-			Material *host = Object::cast_to<Material>(ObjectDB::get_instance(host_id));
-			if (host && host->get_next_pass() == material) {
-				host->set_next_pass(Ref<Material>());
+		ChainCopy *entry = chain_copies.getptr(original_id);
+		if (entry) {
+			// Give the mesh its own overlay back, unless the developer replaced it in the meantime.
+			if (gi->get_material_overlay() == entry->copy) {
+				gi->set_material_overlay(entry->original);
+			}
+			entry->refs--;
+			if (entry->refs <= 0) {
+				Ref<Material> m = entry->original;
+				const Callable cb = callable_mp(this, &SurfaceWeather::_original_changed).bind(original_id);
+				for (int guard = 0; m.is_valid() && m != material && guard < 16; guard++) {
+					if (m->is_connected(CoreStringName(changed), cb)) {
+						m->disconnect_changed(cb);
+					}
+					m = m->get_next_pass();
+				}
+				chain_copies.erase(original_id);
 			}
 		}
 	} else if (gi->get_material_overlay() == material) {
@@ -337,14 +414,28 @@ void SurfaceWeather::_notification(int p_what) {
 			}
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			transition_time += get_process_delta_time();
-			const float t = transition_duration > 0.0f ? CLAMP(transition_time / transition_duration, 0.0f, 1.0f) : 1.0f;
-			wetness = Math::lerp(from_wetness, to_wetness, t);
-			snow = Math::lerp(from_snow, to_snow, t);
-			_push_parameters();
-			_update_active();
-			if (t >= 1.0f) {
-				transitioning = false;
+			if (transitioning) {
+				transition_time += get_process_delta_time();
+				const float t = transition_duration > 0.0f ? CLAMP(transition_time / transition_duration, 0.0f, 1.0f) : 1.0f;
+				wetness = Math::lerp(from_wetness, to_wetness, t);
+				snow = Math::lerp(from_snow, to_snow, t);
+				_push_parameters();
+				_update_active();
+				if (t >= 1.0f) {
+					transitioning = false;
+				}
+			}
+			// Parameters of a material (albedo, uniforms) do not emit "changed", so the private copies are compared here.
+			if (!chain_copies.is_empty()) {
+				LocalVector<ObjectID> keys;
+				for (const KeyValue<ObjectID, ChainCopy> &kv : chain_copies) {
+					keys.push_back(kv.key);
+				}
+				for (const ObjectID &id : keys) {
+					_original_changed(id);
+				}
+			}
+			if (!transitioning && chain_copies.is_empty()) {
 				set_process_internal(false);
 			}
 		} break;

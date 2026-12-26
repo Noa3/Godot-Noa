@@ -10,7 +10,7 @@ Ein Knoten, der alle Meshes unter sich nass oder verschneit macht: dunklere, gl�
 
 ## Wie es funktioniert
 
-Der Knoten setzt auf jedem Mesh das `material_overlay` (eine zweite, durchscheinende Lage). Die Materialien der Meshes bleiben unverändert und können beliebig sein. Hat ein Mesh schon ein eigenes Overlay (zum Beispiel ein `SurfaceLayerMaterial`), hängt der Knoten das Wetter als letzte Lage an dessen `next_pass`-Kette: Moos und Schnee zeigen sich dann zusammen, und am Ende des Wetters wird die Lage wieder entfernt. Das Wetter hat `render_priority` 1, damit es über den Schichten des Entwicklers liegt. Die Maske für Schnee und Pfützen entsteht aus der Weltposition und der Flächenrichtung, es werden keine Texturen oder UVs gebraucht.
+Der Knoten setzt auf jedem Mesh das `material_overlay` (eine zweite, durchscheinende Lage). Die Materialien der Meshes bleiben unverändert und können beliebig sein. Hat ein Mesh schon ein eigenes Overlay (zum Beispiel ein `SurfaceLayerMaterial`), bekommt dieses Mesh eine private Kopie der `next_pass`-Kette des Entwicklers, mit dem Wetter als letzter Lage: Moos und Schnee zeigen sich dann zusammen. Das Material des Entwicklers selbst wird nie verändert. Teilen sich Meshes außerhalb des `target` dasselbe Overlay-Material, bleiben sie trocken. Endet das Wetter (oder verlässt das Mesh das `target`), bekommt das Mesh sein ursprüngliches Overlay zurück. Ändert der Entwickler das Original während das Wetter läuft (Farbe, Parameter, Shader), wird die Kopie nachgeführt (Abgleich einmal pro Frame, nur solange Kopien existieren; Ändert sich der Aufbau der Kette, wird die Kopie neu gebaut). Das Wetter hat `render_priority` 1, damit es über den Schichten des Entwicklers liegt. Die Maske für Schnee und Pfützen entsteht aus der Weltposition und der Flächenrichtung, es werden keine Texturen oder UVs gebraucht.
 
 - Läuft in Forward+, Mobile und Compatibility.
 - Sind `wetness` und `snow` 0, wird das Overlay von den Meshes genommen: ein trockenes Level kostet nichts (Bild ist pixelgleich zu einem Level ohne den Knoten).
@@ -23,7 +23,7 @@ Der Knoten setzt auf jedem Mesh das `material_overlay` (eine zweite, durchschein
 
 ## Test
 
-`tests/weather`, Argumente `--wet=`, `--snow=`, `--off`, `--fade`, `--reparent`, `--out=`. Geprüft mit Software-Vulkan und Software-OpenGL (Forward+, Mobile, Compatibility): trocken, nass 0,3 und 0,8, Schnee 0,4 bis 1,0, nass mit Schnee, Übergang mit `transition_to`. `--reparent` entfernt den Knoten mit `remove_child` und fügt ihn wieder ein: danach tragen wieder alle 8 Meshes das Overlay (vorher 0 von 8, Fehler im PC-Test). Nicht geprüft: MultiMesh-Gras.
+`tests/weather`, Argumente `--wet=`, `--snow=`, `--off`, `--fade`, `--reparent`, `--shared`, `--out=`. Geprüft mit Software-Vulkan und Software-OpenGL (Forward+, Mobile, Compatibility): trocken, nass 0,3 und 0,8, Schnee 0,4 bis 1,0, nass mit Schnee, Übergang mit `transition_to`. `--reparent` entfernt den Knoten mit `remove_child` und fügt ihn wieder ein: danach tragen wieder alle 8 Meshes das Overlay (vorher 0 von 8, Fehler im PC-Test). `--shared` prüft zwei Meshes mit demselben Overlay-Material, nur eines im `target`: das andere und das gemeinsame Material bleiben unverändert (`next_pass` leer), die Kopie folgt einer Farbänderung des Originals, und nach dem Wetter hat das Mesh das Original zurück. Nicht geprüft: MultiMesh-Gras.
 
 ## Kosten
 

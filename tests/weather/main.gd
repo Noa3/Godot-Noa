@@ -10,6 +10,7 @@ extends Node3D
 #   --time=<s>        advance animation time (ripples) by waiting this many seconds (default 0)
 #   --layer           give the rocks a SurfaceLayerMaterial overlay first (needs the surface_layers module)
 #   --reparent        remove the weather node with remove_child and add it again, then print how many meshes have the overlay
+#   --shared          two meshes share one overlay material, only one is below the target: the shared material must stay untouched (prints SHARED ...)
 #   --fade            use transition_to over 0.2 s instead of setting values directly
 
 func _ready() -> void:
@@ -20,6 +21,7 @@ func _ready() -> void:
 	var frames := 60
 	var fade := false
 	var reparent := false
+	var shared := false
 	var layer := false
 	var use_std := false
 	for a in OS.get_cmdline_user_args():
@@ -33,6 +35,8 @@ func _ready() -> void:
 			out = a.substr(6)
 		elif a.begins_with("--frames="):
 			frames = int(a.substr(9))
+		elif a == "--shared":
+			shared = true
 		elif a == "--reparent":
 			reparent = true
 		elif a == "--fade":
@@ -116,6 +120,23 @@ func _ready() -> void:
 	cam.rotation_degrees = Vector3(-16, 0, 0)
 	add_child(cam)
 
+	var shared_overlay := StandardMaterial3D.new()
+	var inside: MeshInstance3D
+	var outside: MeshInstance3D
+	if shared:
+		shared_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		shared_overlay.albedo_color = Color(1, 0, 0, 0.3)
+		inside = MeshInstance3D.new()
+		inside.mesh = SphereMesh.new()
+		inside.position = Vector3(2, 0.5, 2)
+		inside.material_overlay = shared_overlay
+		world.add_child(inside)
+		outside = MeshInstance3D.new()
+		outside.mesh = SphereMesh.new()
+		outside.position = Vector3(-2, 0.5, 2)
+		outside.material_overlay = shared_overlay
+		add_child(outside)
+
 	if not off:
 		var w = ClassDB.instantiate("SurfaceWeather")
 		w.target = NodePath("../World")
@@ -148,6 +169,23 @@ func _ready() -> void:
 
 	for i in frames:
 		await get_tree().process_frame
+	if shared:
+		var ok := true
+		ok = ok and outside.material_overlay == shared_overlay
+		ok = ok and shared_overlay.next_pass == null
+		ok = ok and inside.material_overlay != shared_overlay
+		ok = ok and inside.material_overlay != null and inside.material_overlay.next_pass != null
+		print("SHARED while wet: outside untouched=", outside.material_overlay == shared_overlay, " shared next_pass=", shared_overlay.next_pass, " inside has copy=", inside.material_overlay != shared_overlay, " ok=", ok)
+		shared_overlay.albedo_color = Color(0, 1, 0, 0.3)
+		await get_tree().process_frame
+		print("SHARED copy follows the original: ", inside.material_overlay.albedo_color == Color(0, 1, 0, 0.3))
+		var wn = get_child(get_child_count() - 1)
+		for n in get_children():
+			if n.get_class() == "SurfaceWeather":
+				n.wetness = 0.0
+				n.snow = 0.0
+		await get_tree().process_frame
+		print("SHARED dry again: inside has the original back=", inside.material_overlay == shared_overlay, " shared next_pass=", shared_overlay.next_pass)
 	if layer:
 		for c in get_node("World").get_children():
 			if c is MeshInstance3D and c.material_overlay:

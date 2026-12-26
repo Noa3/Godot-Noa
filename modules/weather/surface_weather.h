@@ -58,9 +58,16 @@ class SurfaceWeather : public Node {
 	static Ref<Shader> shader;
 
 	HashSet<ObjectID> tracked;
-	// Meshes that have an overlay of their own: node -> the last material of that overlay's chain, where the weather was added.
-	HashMap<ObjectID, ObjectID> chained;
-	HashMap<ObjectID, int> chain_refs;
+	// Meshes that have an overlay of their own (for example a SurfaceLayerMaterial). The developer's materials may be shared
+	// with meshes outside of the target, so they are never changed: the weather works on a private copy of the whole chain,
+	// with the weather as its last pass. One copy serves every mesh that uses the same original overlay.
+	struct ChainCopy {
+		Ref<Material> original;
+		Ref<Material> copy;
+		int refs = 0;
+	};
+	HashMap<ObjectID, ChainCopy> chain_copies; // Key: instance id of the original overlay.
+	HashMap<ObjectID, ObjectID> chained; // Mesh -> instance id of the original overlay it replaced.
 	bool overlay_active = false;
 
 	bool transitioning = false;
@@ -78,6 +85,8 @@ class SurfaceWeather : public Node {
 	void _track_subtree(Node *p_node);
 	void _untrack_all();
 	void _set_overlay(Node *p_node, bool p_on);
+	Ref<Material> _build_chain_copy(const Ref<Material> &p_original);
+	void _original_changed(ObjectID p_original_id);
 	void _update_active();
 	void _node_added(Node *p_node);
 	void _node_removed(Node *p_node);

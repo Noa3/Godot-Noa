@@ -98,15 +98,33 @@ layout(push_constant, std430) uniform Params {
 	float scale;
 
 	float depth_scale;
-	uint pad[3];
+	uint flags;
+	float aspect; // screen width / height
+	float pad;
 }
 params;
+
+// Both corrections change the look of existing projects, so they are project settings (off unless set).
+const uint FLAG_ROUND_KERNEL = 1; // The vertical pass is as wide in pixels as the horizontal one (it was aspect times narrower).
+const uint FLAG_DEPTH_AWARE = 2; // Taps behind a depth jump are replaced by the center colour (no light crosses silhouettes).
 
 layout(set = 0, binding = 0) uniform sampler2D source_image;
 layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_image;
 layout(set = 2, binding = 0) uniform sampler2D source_depth;
 
-void do_filter(inout vec3 color_accum, inout vec3 divisor, vec2 uv, vec2 step, bool p_skin) {
+float linear_depth_at(vec2 p_uv) {
+	float d = texture(source_depth, p_uv).r * 2.0 - 1.0;
+	if (params.orthogonal) {
+		return -(d * (params.camera_z_far - params.camera_z_near) - (params.camera_z_far + params.camera_z_near)) / 2.0;
+	}
+	return 2.0 * params.camera_z_near * params.camera_z_far / (params.camera_z_far + params.camera_z_near + d * (params.camera_z_far - params.camera_z_near));
+}
+
+void do_filter(inout vec3 color_accum, inout vec3 divisor, vec2 uv, vec2 step, bool p_skin, vec3 p_center_color, float p_center_depth) {
+	// World size of one pixel at the center depth, to tell a slanted surface from a depth jump.
+	float world_per_pixel = (params.orthogonal ? 2.0 : 2.0 * p_center_depth) / (params.unit_size * float(params.screen_size.x));
+	float step_pixels = length(step * vec2(params.screen_size));
+
 	// Accumulate the other samples:
 	for (int i = 1; i < kernel_size; i++) {
 		// Fetch color and depth for current sample:
@@ -115,6 +133,14 @@ void do_filter(inout vec3 color_accum, inout vec3 divisor, vec2 uv, vec2 step, b
 
 		if (abs(color.a) < 0.001) {
 			break; //mix no more
+		}
+
+		if ((params.flags & FLAG_DEPTH_AWARE) != 0u) {
+			// A tap that is further away in depth than a surface of about 55 degrees would be has nothing to do with the center.
+			// Its colour is replaced by the center colour, so the energy stays and nothing crosses the edge.
+			float tolerance = 1.5 * abs(kernel[i].y) * step_pixels * world_per_pixel + 0.002 * p_center_depth;
+			float jump = abs(linear_depth_at(offset) - p_center_depth);
+			color.rgb = mix(color.rgb, p_center_color, clamp((jump - tolerance) / tolerance, 0.0, 1.0));
 		}
 
 		vec3 w;
@@ -146,6 +172,9 @@ void main() {
 
 	if (strength > 0.0) {
 		vec2 dir = params.vertical ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
+		if (params.vertical && (params.flags & FLAG_ROUND_KERNEL) != 0u) {
+			dir.y = params.aspect; // uv units differ per axis
+		}
 
 		// Fetch linear depth of current pixel:
 		float depth = texture(source_depth, uv).r * 2.0 - 1.0;
@@ -179,8 +208,8 @@ void main() {
 
 		vec3 color = base_color.rgb * divisor;
 
-		do_filter(color, divisor, uv, step, skin);
-		do_filter(color, divisor, uv, -step, skin);
+		do_filter(color, divisor, uv, step, skin, base_color.rgb, depth);
+		do_filter(color, divisor, uv, -step, skin, base_color.rgb, depth);
 
 		base_color.rgb = color / divisor;
 	}

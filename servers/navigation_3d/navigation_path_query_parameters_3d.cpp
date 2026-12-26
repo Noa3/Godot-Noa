@@ -97,6 +97,22 @@ bool NavigationPathQueryParameters3D::get_simplify_path() const {
 	return simplify_path;
 }
 
+NavigationPathQueryParameters3D::NavigationPathQueryParameters3D() {
+	for (int i = 0; i < 32; i++) {
+		layer_travel_costs[i] = -1.0;
+	}
+}
+
+void NavigationPathQueryParameters3D::set_layer_travel_cost(int p_layer_number, real_t p_cost) {
+	ERR_FAIL_COND_MSG(p_layer_number < 1 || p_layer_number > 32, "Navigation layer number must be between 1 and 32 inclusive.");
+	layer_travel_costs[p_layer_number - 1] = p_cost < 0.0 ? -1.0 : p_cost;
+}
+
+real_t NavigationPathQueryParameters3D::get_layer_travel_cost(int p_layer_number) const {
+	ERR_FAIL_COND_V_MSG(p_layer_number < 1 || p_layer_number > 32, -1.0, "Navigation layer number must be between 1 and 32 inclusive.");
+	return layer_travel_costs[p_layer_number - 1];
+}
+
 void NavigationPathQueryParameters3D::set_simplify_epsilon(real_t p_epsilon) {
 	simplify_epsilon = MAX(0.0, p_epsilon);
 }
@@ -194,6 +210,8 @@ void NavigationPathQueryParameters3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_simplify_path", "enabled"), &NavigationPathQueryParameters3D::set_simplify_path);
 	ClassDB::bind_method(D_METHOD("get_simplify_path"), &NavigationPathQueryParameters3D::get_simplify_path);
 
+	ClassDB::bind_method(D_METHOD("set_layer_travel_cost", "layer_number", "cost"), &NavigationPathQueryParameters3D::set_layer_travel_cost);
+	ClassDB::bind_method(D_METHOD("get_layer_travel_cost", "layer_number"), &NavigationPathQueryParameters3D::get_layer_travel_cost);
 	ClassDB::bind_method(D_METHOD("set_simplify_epsilon", "epsilon"), &NavigationPathQueryParameters3D::set_simplify_epsilon);
 	ClassDB::bind_method(D_METHOD("get_simplify_epsilon"), &NavigationPathQueryParameters3D::get_simplify_epsilon);
 

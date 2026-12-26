@@ -34,6 +34,8 @@ LIGHT_USE_PSSM_BLEND = false
 BASE_PASS = true
 USE_ADDITIVE_LIGHTING = false
 APPLY_TONEMAPPING = true
+// First pass only: the base light and the first shadowed light are added in linear space before the result is encoded.
+ADDITIVE_LINEAR_SUM = false
 // We can only use one type of light per additive pass. This means that if USE_ADDITIVE_LIGHTING is defined, and
 // these are false, we are doing a directional light pass.
 ADDITIVE_OMNI = false
@@ -1591,6 +1593,12 @@ vec3 F0(float metallic, float specular, vec3 albedo) {
 	// see https://google.github.io/filament/Filament.md.html
 	return mix(vec3(dielectric), albedo, vec3(metallic));
 }
+#ifdef SSS_WRAP_LIGHT
+// Cheap stand-in for the screen-space blur of the other renderers: the light wraps past the terminator, red furthest for the
+// skin profile. Set to the subsurface scattering strength of the pixel. Per-pixel lighting only, the shadow of a light still cuts it off.
+float g_sss_wrap = 0.0;
+#endif
+
 #ifndef MODE_RENDER_DEPTH
 
 #ifdef MULTISCATTER_SPECULAR_ENABLED
@@ -1749,6 +1757,18 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 		diffuse_brdf_NL = cNdotL * (1.0 / M_PI);
 #endif
 
+#ifdef SSS_WRAP_LIGHT
+		if (g_sss_wrap > 0.0) {
+#ifdef SSS_MODE_SKIN
+			vec3 wrap = g_sss_wrap * vec3(0.18, 0.1, 0.04);
+#else
+			vec3 wrap = vec3(g_sss_wrap * 0.1);
+#endif
+			// Wrapped lambert per channel, normalized so the fully lit side stays as it was and only light is added past the terminator.
+			vec3 wrapped_NL = max(vec3(0.0), (vec3(NdotL) + wrap) / (vec3(1.0) + wrap)) * (1.0 / M_PI);
+			diffuse_light += light_color * max(wrapped_NL - diffuse_brdf_NL, vec3(0.0)) * attenuation * cc_attenuation;
+		}
+#endif // SSS_WRAP_LIGHT
 		diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation;
 
 #if defined(LIGHT_BACKLIGHT_USED)
@@ -2409,6 +2429,10 @@ void main() {
 #CODE : FRAGMENT
 	}
 
+#ifdef SSS_WRAP_LIGHT
+	g_sss_wrap = sss_strength;
+#endif
+
 	// Keep albedo values in positive number range as negative values "wraparound" into positive numbers resulting in wrong colors
 	albedo = max(albedo, vec3(0.0));
 
@@ -3040,12 +3064,14 @@ void main() {
 	frag_color.rgb = mix(frag_color.rgb, fog.rgb, fog.a);
 #endif // !FOG_DISABLED
 
+#if !(defined(ADDITIVE_LINEAR_SUM) && defined(USE_ADDITIVE_LIGHTING))
 	// Tonemap before writing as we are writing to an sRGB framebuffer
 	frag_color.rgb *= exposure;
 #ifdef APPLY_TONEMAPPING
 	frag_color.rgb = apply_tonemapping(frag_color.rgb);
 #endif
 	frag_color.rgb = linear_to_srgb(frag_color.rgb);
+#endif // !(defined(ADDITIVE_LINEAR_SUM) && defined(USE_ADDITIVE_LIGHTING))
 
 #else // !BASE_PASS
 	frag_color = vec4(0.0, 0.0, 0.0, alpha);
@@ -3313,6 +3339,16 @@ void main() {
 	additive_light_color *= (1.0 - fog.a);
 #endif // !FOG_DISABLED
 
+#if defined(BASE_PASS) && defined(ADDITIVE_LINEAR_SUM)
+	// Add to the base light while both are still linear, then tonemap and encode once.
+	// Adding the encoded values (below) makes the result too bright.
+	frag_color.rgb += additive_light_color;
+	frag_color.rgb *= exposure;
+#ifdef APPLY_TONEMAPPING
+	frag_color.rgb = apply_tonemapping(frag_color.rgb);
+#endif
+	frag_color.rgb = linear_to_srgb(frag_color.rgb);
+#else
 	// Tonemap before writing as we are writing to an sRGB framebuffer
 	additive_light_color *= exposure;
 #ifdef APPLY_TONEMAPPING
@@ -3321,6 +3357,7 @@ void main() {
 	additive_light_color = linear_to_srgb(additive_light_color);
 
 	frag_color.rgb += additive_light_color;
+#endif // defined(BASE_PASS) && defined(ADDITIVE_LINEAR_SUM)
 #endif // USE_ADDITIVE_LIGHTING
 
 #ifndef BLEND_MUL

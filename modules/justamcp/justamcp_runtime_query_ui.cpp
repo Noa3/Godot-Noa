@@ -177,7 +177,15 @@ Dictionary JustAMCPRuntime::_cmd_capture_screenshot(const Dictionary &p_params) 
 		return ret;
 	}
 
-	Ref<ViewportTexture> tex = tree->get_root()->get_texture();
+	String window_error;
+	Window *capture_window = _target_window(p_params, window_error);
+	if (!capture_window) {
+		Dictionary ret;
+		ret["type"] = "error";
+		ret["message"] = window_error;
+		return ret;
+	}
+	Ref<ViewportTexture> tex = capture_window->get_texture();
 	if (tex.is_null()) {
 		Dictionary ret;
 		ret["type"] = "error";

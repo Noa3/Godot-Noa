@@ -48,6 +48,10 @@ private:
 	Dictionary _editor_ui_screenshot(const Dictionary &p_params);
 	Dictionary _editor_ui_click(const Dictionary &p_params);
 	Dictionary _editor_ui_key(const Dictionary &p_params);
+	Dictionary _editor_ui_text(const Dictionary &p_params);
+	Dictionary _editor_ui_windows(const Dictionary &p_params);
+	Dictionary _editor_ui_menu_item(const Dictionary &p_params);
+	Dictionary _simulate_text(const Dictionary &p_params);
 
 	Dictionary _simulate_key(const Dictionary &p_params);
 	Dictionary _simulate_mouse_click(const Dictionary &p_params);

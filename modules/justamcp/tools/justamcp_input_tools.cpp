@@ -214,6 +214,18 @@ Dictionary JustAMCPInputTools::execute_tool(const String &p_tool_name, const Dic
 	if (p_tool_name == "input_replay") {
 		return _input_replay(p_args);
 	}
+	if (p_tool_name == "simulate_text") {
+		return _simulate_text(p_args);
+	}
+	if (p_tool_name == "editor_ui_text") {
+		return _editor_ui_text(p_args);
+	}
+	if (p_tool_name == "editor_ui_windows") {
+		return _editor_ui_windows(p_args);
+	}
+	if (p_tool_name == "editor_ui_menu_item") {
+		return _editor_ui_menu_item(p_args);
+	}
 	if (p_tool_name == "editor_ui_screenshot") {
 		return _editor_ui_screenshot(p_args);
 	}
@@ -393,6 +405,9 @@ Dictionary JustAMCPInputTools::_editor_ui_click(const Dictionary &p_params) {
 	params["x"] = p_params.has("x") ? float(p_params["x"]) : 0.0f;
 	params["y"] = p_params.has("y") ? float(p_params["y"]) : 0.0f;
 	params["button"] = p_params.has("button") ? int(p_params["button"]) : 1;
+	if (p_params.has("window")) {
+		params["window"] = p_params["window"];
+	}
 	return _editor_runtime_command("inject_mouse_click", params);
 }
 
@@ -406,8 +421,57 @@ Dictionary JustAMCPInputTools::_editor_ui_key(const Dictionary &p_params) {
 	}
 	Dictionary params;
 	params["keycode"] = code;
-	if (p_params.has("pressed")) {
-		params["pressed"] = bool(p_params["pressed"]);
+	for (const String key : { "pressed", "window", "unicode", "shift", "ctrl", "alt" }) {
+		if (p_params.has(key)) {
+			params[key] = p_params[key];
+		}
 	}
 	return _editor_runtime_command("inject_key", params);
+}
+
+Dictionary JustAMCPInputTools::_editor_ui_text(const Dictionary &p_params) {
+	if (!p_params.has("text")) {
+		return MCP_INVALID_PARAMS("Missing param: text");
+	}
+	Dictionary params;
+	params["text"] = p_params["text"];
+	if (p_params.has("window")) {
+		params["window"] = p_params["window"];
+	}
+	return _editor_runtime_command("inject_text", params);
+}
+
+Dictionary JustAMCPInputTools::_editor_ui_windows(const Dictionary &p_params) {
+	Dictionary params;
+	if (p_params.has("visible_only")) {
+		params["visible_only"] = p_params["visible_only"];
+	}
+	return _editor_runtime_command("list_windows", params);
+}
+
+Dictionary JustAMCPInputTools::_editor_ui_menu_item(const Dictionary &p_params) {
+	if (!p_params.has("text")) {
+		return MCP_INVALID_PARAMS("Missing param: text");
+	}
+	Dictionary params;
+	params["text"] = p_params["text"];
+	if (p_params.has("window")) {
+		params["window"] = p_params["window"];
+	}
+	return _editor_runtime_command("activate_menu_item", params);
+}
+
+Dictionary JustAMCPInputTools::_simulate_text(const Dictionary &p_params) {
+	if (!_justamcp_game_input_bridge_active()) {
+		return _justamcp_input_bridge_inactive_error();
+	}
+	if (!p_params.has("text")) {
+		return MCP_INVALID_PARAMS("Missing param: text");
+	}
+	Dictionary params;
+	params["text"] = p_params["text"];
+	Dictionary event;
+	event["type"] = "text";
+	event["text"] = p_params["text"];
+	return _deliver_result(event, _send_command("inject_text", params));
 }

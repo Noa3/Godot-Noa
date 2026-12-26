@@ -52,6 +52,7 @@ KEEP_BOTH = {
     "res://ui/menu.tscn": "content group file with the Bundled delivery (only reached by address)",
     "res://server.cfg": "read by the server runtime without being named (exported through the include filter)",
     "res://server/extra_map.tscn": "named in server.cfg",
+    "res://picker/a.tres": "named in a variable that main.gd gives to load(); this must not stop Leave Out",
 }
 SERVER_ONLY = {
     "res://game/server_only/arena.tscn": "main scene of the dedicated server (named in server.cfg)",
@@ -66,6 +67,7 @@ CONTENT_PACKS = {
     "res://bonus/gift.png": "Local content group folder, used by the gift scene",
 }
 STRIP = {
+    "res://picker/unused.tres": "nothing uses it",
     "res://orphans/unused.tscn": "nothing uses it",
     "res://orphans/unused.json": "nothing uses it",
     "res://orphans/unused.png": "nothing uses it",

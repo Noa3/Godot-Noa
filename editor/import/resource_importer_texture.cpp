@@ -294,6 +294,9 @@ void ResourceImporterTexture::get_import_options(const String &p_path, List<Impo
 	// Maximum bound is the highest allowed value for lossy compression (the lowest common denominator).
 	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "process/size_limit", PROPERTY_HINT_RANGE, "0,16383,1"), 0));
 
+	// Godot-Noa: only read by the "Lower Texture Resolution" export option, never at import (see docs/godot-noa/TEXTURE_SCALE.md).
+	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "export/lower_resolution", PROPERTY_HINT_ENUM, "Follow Export Preset,Keep Original,Half,Quarter,Eighth"), 0));
+
 	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "detect_3d/compress_to", PROPERTY_HINT_ENUM, "Disabled,VRAM Compressed,Basis Universal"), (p_preset == PRESET_DETECT) ? 1 : 0));
 
 	// Do path based customization only if a path was passed.

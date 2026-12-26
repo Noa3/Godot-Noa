@@ -30,6 +30,7 @@
 
 #include "post_process.h"
 
+#include "post_process_shader_effect.h"
 #include "post_process_shader_state.h"
 
 #include "core/config/engine.h"
@@ -70,14 +71,8 @@ bool PostProcess::is_enabled() const {
 	return enabled;
 }
 
-struct _VolumeWeight {
-	PostProcessVolume3D *volume = nullptr;
-	float weight = 0.0f;
-	int order = 0;
-};
-
 struct _VolumeWeightComparator {
-	bool operator()(const _VolumeWeight &p_a, const _VolumeWeight &p_b) const {
+	bool operator()(const PostProcessVolumeWeight &p_a, const PostProcessVolumeWeight &p_b) const {
 		if (p_a.volume->get_priority() != p_b.volume->get_priority()) {
 			return p_a.volume->get_priority() < p_b.volume->get_priority();
 		}
@@ -85,26 +80,30 @@ struct _VolumeWeightComparator {
 	}
 };
 
-void PostProcess::blend_volumes(const LocalVector<PostProcessVolume3D *> &p_volumes, const Vector3 &p_position, const Ref<PostProcessProfile> &p_result) {
-	ERR_FAIL_COND(p_result.is_null());
-	p_result->reset_to_neutral();
-
-	LocalVector<_VolumeWeight> weighted;
+// The volumes that reach p_position, from the lowest to the highest priority.
+static void _weigh_volumes(const LocalVector<PostProcessVolume3D *> &p_volumes, const Vector3 &p_position, LocalVector<PostProcessVolumeWeight> &r_weighted) {
 	for (PostProcessVolume3D *volume : p_volumes) {
 		if (!volume->is_inside_tree() || volume->get_profile().is_null()) {
 			continue;
 		}
 		const float w = volume->get_influence_at(p_position);
 		if (w > 0.0f) {
-			weighted.push_back({ volume, w, int(weighted.size()) });
+			r_weighted.push_back({ volume, w, int(r_weighted.size()) });
 		}
 	}
 
 	// Volumes with a higher priority are applied last, so they win where volumes overlap.
-	SortArray<_VolumeWeight, _VolumeWeightComparator> sorter;
-	sorter.sort(weighted.ptr(), weighted.size());
+	SortArray<PostProcessVolumeWeight, _VolumeWeightComparator> sorter;
+	sorter.sort(r_weighted.ptr(), r_weighted.size());
+}
 
-	for (const _VolumeWeight &entry : weighted) {
+void PostProcess::blend_volumes(const LocalVector<PostProcessVolume3D *> &p_volumes, const Vector3 &p_position, const Ref<PostProcessProfile> &p_result) {
+	ERR_FAIL_COND(p_result.is_null());
+	p_result->reset_to_neutral();
+
+	LocalVector<PostProcessVolumeWeight> weighted;
+	_weigh_volumes(p_volumes, p_position, weighted);
+	for (const PostProcessVolumeWeight &entry : weighted) {
 		p_result->blend_towards(entry.volume->get_profile(), entry.weight);
 	}
 }
@@ -122,7 +121,7 @@ bool PostProcess::_renderer_supported() {
 		// Compatibility renderer or headless: compositor effects are not available.
 		if (!warned_renderer && !volumes.is_empty() && rs && DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() != "headless") {
 			warned_renderer = true;
-			WARN_PRINT("Post-processing volumes need the Forward+ or Mobile renderer. They have no effect with the Compatibility renderer.");
+			WARN_PRINT("The built-in post-processing effects need the Forward+ or Mobile renderer. The same goes for shader effects.");
 		}
 		return false;
 	}
@@ -135,8 +134,14 @@ void PostProcess::idle_callback() {
 	}
 }
 
+void PostProcess::_release_shader_effects(CameraState &p_state) {
+	p_state.shader_entries.clear();
+	p_state.shader_order.clear();
+}
+
 void PostProcess::_release_camera(CameraState &p_state) {
 	Camera3D *camera = ObjectDB::get_instance<Camera3D>(p_state.camera_id);
+	_release_shader_effects(p_state);
 	if (camera && p_state.attached) {
 		// Give the camera back what it had before.
 		Ref<Compositor> current = camera->get_compositor();
@@ -155,12 +160,30 @@ void PostProcess::_release_all() {
 	cameras.clear();
 }
 
-void PostProcess::_update() {
-	// The editor's own viewports are left alone: the effects show in the running game.
-	if (Engine::get_singleton()->is_editor_hint()) {
-		return;
+void PostProcess::add_preview_camera(Camera3D *p_camera) {
+	ERR_FAIL_NULL(p_camera);
+	if (!preview_cameras.has(p_camera->get_instance_id())) {
+		preview_cameras.push_back(p_camera->get_instance_id());
 	}
-	const bool active = enabled && bool(GLOBAL_GET("rendering/post_process/enabled")) && !volumes.is_empty() && _renderer_supported();
+}
+
+void PostProcess::remove_preview_camera(Camera3D *p_camera) {
+	ERR_FAIL_NULL(p_camera);
+	preview_cameras.erase(p_camera->get_instance_id());
+}
+
+void PostProcess::set_editor_preview(bool p_enabled) {
+	editor_preview = p_enabled;
+}
+
+bool PostProcess::is_editor_preview() const {
+	return editor_preview;
+}
+
+void PostProcess::_update() {
+	const bool in_editor = Engine::get_singleton()->is_editor_hint();
+	const bool active = enabled && bool(GLOBAL_GET("rendering/post_process/enabled")) && !volumes.is_empty() && (!in_editor || editor_preview);
+	rd_supported = _renderer_supported();
 	if (!active) {
 		if (!cameras.is_empty()) {
 			_release_all();
@@ -168,25 +191,43 @@ void PostProcess::_update() {
 		return;
 	}
 
-	// Group the volumes by the viewport they are in and handle the camera that viewport renders with.
-	HashMap<Viewport *, LocalVector<PostProcessVolume3D *>> by_viewport;
-	for (PostProcessVolume3D *volume : volumes) {
-		if (!volume->is_inside_tree()) {
-			continue;
-		}
-		Viewport *viewport = volume->get_viewport();
-		if (viewport) {
-			by_viewport[viewport].push_back(volume);
-		}
-	}
-
 	for (KeyValue<ObjectID, CameraState> &E : cameras) {
 		E.value.seen = false;
 	}
-	for (KeyValue<Viewport *, LocalVector<PostProcessVolume3D *>> &E : by_viewport) {
-		Camera3D *camera = E.key->get_camera_3d();
-		if (camera) {
-			_update_camera(camera, E.value);
+
+	if (in_editor) {
+		// The 3D editor viewports are not part of the edited scene, so volumes are matched by world.
+		for (const ObjectID &id : preview_cameras) {
+			Camera3D *camera = ObjectDB::get_instance<Camera3D>(id);
+			if (!camera || !camera->is_inside_tree()) {
+				continue;
+			}
+			Ref<World3D> world = camera->get_world_3d();
+			LocalVector<PostProcessVolume3D *> in_world;
+			for (PostProcessVolume3D *volume : volumes) {
+				if (volume->is_inside_tree() && volume->get_world_3d() == world) {
+					in_world.push_back(volume);
+				}
+			}
+			_update_camera(camera, in_world);
+		}
+	} else {
+		// Group the volumes by the viewport they are in and handle the camera that viewport renders with.
+		HashMap<Viewport *, LocalVector<PostProcessVolume3D *>> by_viewport;
+		for (PostProcessVolume3D *volume : volumes) {
+			if (!volume->is_inside_tree()) {
+				continue;
+			}
+			Viewport *viewport = volume->get_viewport();
+			if (viewport) {
+				by_viewport[viewport].push_back(volume);
+			}
+		}
+		for (KeyValue<Viewport *, LocalVector<PostProcessVolume3D *>> &E : by_viewport) {
+			Camera3D *camera = E.key->get_camera_3d();
+			if (camera) {
+				_update_camera(camera, E.value);
+			}
 		}
 	}
 
@@ -208,14 +249,38 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 	state.camera_id = p_camera->get_instance_id();
 	state.seen = true;
 
-	if (state.effect.is_null()) {
-		state.effect.instantiate();
-		state.compositor.instantiate();
+	if (state.blended.is_null()) {
 		state.blended.instantiate();
 	}
+	if (rd_supported && state.effect.is_null()) {
+		state.effect.instantiate();
+		state.compositor.instantiate();
+	}
 
-	blend_volumes(p_volumes, p_camera->get_global_position(), state.blended);
-	const bool visible = state.effect->set_profile(state.blended);
+	LocalVector<PostProcessVolumeWeight> weighted;
+	_weigh_volumes(p_volumes, p_camera->get_global_position(), weighted);
+	state.blended->reset_to_neutral();
+	for (const PostProcessVolumeWeight &entry : weighted) {
+		state.blended->blend_towards(entry.volume->get_profile(), entry.weight);
+	}
+	const bool custom_visible = _update_shader_effects(state, weighted);
+	if (!rd_supported) {
+		return;
+	}
+
+	Vector<PostProcessCompositorEffect::CustomPass> custom_passes;
+	if (custom_visible) {
+		for (Shader *shader : state.shader_order) {
+			ShaderEntry &entry = state.shader_entries[shader];
+			if (entry.material.is_valid() && entry.intensity > 0.001f) {
+				PostProcessCompositorEffect::CustomPass pass;
+				pass.material = entry.material->get_rid();
+				pass.intensity = CLAMP(entry.intensity, 0.0f, 1.0f);
+				custom_passes.push_back(pass);
+			}
+		}
+	}
+	const bool visible = state.effect->set_profile(state.blended) | state.effect->set_custom_passes(custom_passes);
 	if (visible != state.enabled) {
 		state.enabled = visible;
 		state.effect->set_enabled(visible);
@@ -245,6 +310,85 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 		RS::get_singleton()->camera_set_compositor(p_camera->get_camera(), state.compositor->get_rid());
 		state.attached = true;
 	}
+}
+
+bool PostProcess::_update_shader_effects(CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted) {
+	RenderingServer *rs = RenderingServer::get_singleton();
+
+	for (KeyValue<Shader *, ShaderEntry> &E : p_state.shader_entries) {
+		E.value.seen = false;
+		E.value.intensity = 0.0f;
+		E.value.params.clear();
+	}
+	p_state.shader_order.clear();
+
+	// Blend the parameters of every shader effect, per shader, in priority order. Effects run in the order
+	// they are met here: the lower priority volumes first, inside a profile top to bottom.
+	for (const PostProcessVolumeWeight &weighted : p_weighted) {
+		Ref<PostProcessProfile> profile = weighted.volume->get_profile();
+		TypedArray<PostProcessOverride> overrides = profile->get_overrides();
+		for (int i = 0; i < overrides.size(); i++) {
+			Ref<PostProcessShaderEffect> effect = overrides[i];
+			if (effect.is_null() || !effect->is_active() || effect->get_material().is_null()) {
+				continue;
+			}
+			Ref<ShaderMaterial> source = effect->get_material();
+			Ref<Shader> shader = source->get_shader();
+			if (shader.is_null() || shader->get_mode() != Shader::MODE_POST_PROCESS) {
+				continue;
+			}
+
+			ShaderEntry &entry = p_state.shader_entries[shader.ptr()];
+			entry.shader = shader;
+			if (!entry.seen) {
+				p_state.shader_order.push_back(shader.ptr());
+			}
+			entry.seen = true;
+			entry.intensity = Math::lerp(entry.intensity, effect->get_intensity(), weighted.weight);
+
+			List<PropertyInfo> uniforms;
+			shader->get_shader_uniform_list(&uniforms);
+			for (const PropertyInfo &pi : uniforms) {
+				Variant value = source->get_shader_parameter(pi.name);
+				if (value.get_type() == Variant::NIL) {
+					value = rs->shader_get_parameter_default(shader->get_rid(), pi.name);
+				}
+				HashMap<StringName, Variant>::Iterator existing = entry.params.find(pi.name);
+				if (existing) {
+					existing->value = PostProcessProfile::blend_values(existing->value, value, weighted.weight);
+				} else {
+					entry.params[pi.name] = value;
+				}
+			}
+		}
+	}
+
+	// Drop what is no longer used.
+	LocalVector<Shader *> unused;
+	for (KeyValue<Shader *, ShaderEntry> &E : p_state.shader_entries) {
+		if (!E.value.seen) {
+			unused.push_back(E.key);
+		}
+	}
+	for (Shader *shader : unused) {
+		p_state.shader_entries.erase(shader);
+	}
+
+	for (KeyValue<Shader *, ShaderEntry> &E : p_state.shader_entries) {
+		ShaderEntry &entry = E.value;
+		if (entry.material.is_null()) {
+			entry.material.instantiate();
+			entry.material->set_shader(entry.shader);
+		}
+		for (const KeyValue<StringName, Variant> &P : entry.params) {
+			HashMap<StringName, Variant>::Iterator old = entry.applied.find(P.key);
+			if (!old || !(old->value == P.value)) {
+				entry.material->set_shader_parameter(P.key, P.value);
+				entry.applied[P.key] = P.value;
+			}
+		}
+	}
+	return !p_state.shader_entries.is_empty();
 }
 
 PostProcess::PostProcess() {

@@ -34,6 +34,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
@@ -255,6 +256,61 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	if (EditorBuildProfileManager::get_singleton()->detect_and_save(profile_path) != OK) {
 		r_error = TTR("Slim export: could not scan the project for used engine classes.");
 		return String();
+	}
+
+	// Modules that the developer wants to keep in any case (the scan cannot see everything).
+	String keep_modules = p_preset->has(KEEP_MODULES_OPTION_NAME) ? String(p_preset->get(KEEP_MODULES_OPTION_NAME)).strip_edges() : String();
+	const bool server_flavor = p_preset->is_dedicated_server();
+	if (server_flavor) {
+		// A dedicated server starts its runtime (stop signals, console) without a script naming it.
+		keep_modules += String(keep_modules.is_empty() ? "" : ",") + "server_runtime";
+		Ref<JSON> profile_json;
+		profile_json.instantiate();
+		if (profile_json->parse(FileAccess::get_file_as_string(profile_path)) == OK && profile_json->get_data().get_type() == Variant::DICTIONARY) {
+			Dictionary profile_data = profile_json->get_data();
+			// No window, no graphics, no sound card: a server draws nothing. Same list as `build_slim_template.py --server`.
+			Dictionary options = profile_data.get("disabled_build_options", Dictionary());
+			static const char *server_options[] = { "x11", "wayland", "pulseaudio", "alsa", "accesskit", "sdl", "vulkan", "d3d12", "metal", "opengl3", "rendering_device", "forward_plus_renderer", "forward_mobile_renderer", "raytracing", nullptr };
+			for (int i = 0; server_options[i]; i++) {
+				options[server_options[i]] = false;
+			}
+			profile_data["disabled_build_options"] = options;
+			// The placeholders that the server export puts into the pack in place of textures, materials, meshes, sounds and
+			// fonts. The project scan cannot see them (the project has the originals).
+			static const char *keep_classes[] = { "AudioStreamWAV", "FontFile", "PlaceholderCubemap", "PlaceholderCubemapArray", "PlaceholderMaterial", "PlaceholderMesh", "PlaceholderTexture2D", "PlaceholderTexture2DArray", "PlaceholderTexture3D", nullptr };
+			Array disabled = profile_data.get("disabled_classes", Array());
+			Array used = profile_data.get("used_classes", Array());
+			const bool has_used = profile_data.has("used_classes");
+			for (int i = 0; keep_classes[i]; i++) {
+				disabled.erase(String(keep_classes[i]));
+				if (has_used && !used.has(String(keep_classes[i]))) {
+					used.push_back(String(keep_classes[i]));
+				}
+			}
+			profile_data["disabled_classes"] = disabled;
+			if (has_used) {
+				used.sort();
+				profile_data["used_classes"] = used;
+			}
+			Ref<FileAccess> pf = FileAccess::open(profile_path, FileAccess::WRITE);
+			if (pf.is_valid()) {
+				pf->store_string(JSON::stringify(profile_data, "\t"));
+			}
+		}
+	}
+	if (!keep_modules.is_empty()) {
+		Ref<JSON> profile_json;
+		profile_json.instantiate();
+		if (profile_json->parse(FileAccess::get_file_as_string(profile_path)) == OK && profile_json->get_data().get_type() == Variant::DICTIONARY) {
+			Dictionary profile_data = profile_json->get_data();
+			String merged = String(profile_data.get("keep_modules", ""));
+			merged += String(merged.is_empty() ? "" : ",") + keep_modules;
+			profile_data["keep_modules"] = merged;
+			Ref<FileAccess> pf = FileAccess::open(profile_path, FileAccess::WRITE);
+			if (pf.is_valid()) {
+				pf->store_string(JSON::stringify(profile_data, "\t"));
+			}
+		}
 	}
 
 	// 2. Cache key: profile + platform + arch + target + engine version.

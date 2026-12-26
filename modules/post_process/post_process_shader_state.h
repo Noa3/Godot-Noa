@@ -33,6 +33,7 @@
 #include "servers/rendering/rendering_device.h"
 
 #include "modules/post_process/post_process.glsl.gen.h"
+#include "modules/post_process/post_process_exposure.glsl.gen.h"
 
 // The compiled compute shader and pipelines of the built-in effects. Created on first use on the render
 // thread, freed (also on the render thread) when the module shuts down.
@@ -44,10 +45,22 @@ public:
 		MODE_MAX
 	};
 
+	// The passes of the local exposure (post_process_exposure.glsl).
+	enum ExposureMode {
+		EXPOSURE_DOWNSAMPLE,
+		EXPOSURE_BLUR,
+		EXPOSURE_REFERENCE,
+		EXPOSURE_APPLY,
+		EXPOSURE_MAX
+	};
+
 private:
 	PostProcessShaderRD shader;
 	RID version;
 	RID pipelines[MODE_MAX];
+	PostProcessExposureShaderRD exposure_shader;
+	RID exposure_version;
+	RID exposure_pipelines[EXPOSURE_MAX];
 
 	static PostProcessShaderState *singleton;
 
@@ -64,4 +77,6 @@ public:
 
 	RID get_shader(Mode p_mode) { return shader.version_get_shader(version, p_mode); }
 	RID get_pipeline(Mode p_mode) const { return pipelines[p_mode]; }
+	RID get_exposure_shader(ExposureMode p_mode) { return exposure_shader.version_get_shader(exposure_version, p_mode); }
+	RID get_exposure_pipeline(ExposureMode p_mode) const { return exposure_pipelines[p_mode]; }
 };

@@ -84,5 +84,8 @@
 		<constant name="MODE_TEXTURE_BLIT" value="5" enum="Mode">
 			Mode used for drawing to DrawableTexture resources via blit calls.
 		</constant>
+		<constant name="MODE_POST_PROCESS" value="6" enum="Mode">
+			Mode used for full-screen post-processing effects that run after everything (including transparent objects and particles) has been drawn. Only available with the Forward+ and Mobile renderers. Used by [code skip-lint]PostProcessShaderEffect[/code] when the [code]post_process[/code] module is enabled.
+		</constant>
 	</constants>
 </class>

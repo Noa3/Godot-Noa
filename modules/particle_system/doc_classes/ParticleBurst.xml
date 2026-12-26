@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParticleBurst" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		One burst of particles at a given time, like the bursts of Unity's emission module.
+	</brief_description>
+	<description>
+		A burst emits a number of particles at once. It can repeat: [member cycles] says how often, [member interval] the time between two repeats. Put bursts into [member ParticleSystem3D.bursts].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="count_max" type="int" setter="set_count_max" getter="get_count_max" default="30">
+			The largest number of particles of one burst. The number is chosen at random between [member count_min] and [member count_max].
+		</member>
+		<member name="count_min" type="int" setter="set_count_min" getter="get_count_min" default="30">
+			The smallest number of particles of one burst.
+		</member>
+		<member name="cycles" type="int" setter="set_cycles" getter="get_cycles" default="1">
+			How many times the burst goes off. [code]0[/code] repeats it for as long as the system runs.
+		</member>
+		<member name="interval" type="float" setter="set_interval" getter="get_interval" default="0.01">
+			The time, in seconds, between two repeats of the burst.
+		</member>
+		<member name="probability" type="float" setter="set_probability" getter="get_probability" default="1.0">
+			The chance that a burst really goes off. [code]1[/code] is always, [code]0.5[/code] every second time on average.
+		</member>
+		<member name="time" type="float" setter="set_time" getter="get_time" default="0.0">
+			The time, in seconds after the start of the system (or of each loop), of the first burst.
+		</member>
+	</members>
+</class>

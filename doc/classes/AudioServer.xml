@@ -118,6 +118,12 @@
 				[b]Note:[/b] The returned value is equivalent to the result of [method @GlobalScope.db_to_linear] on the result of [method get_bus_volume_db].
 			</description>
 		</method>
+		<method name="get_driver_speaker_mode" qualifiers="const">
+			<return type="int" enum="AudioServer.SpeakerMode" />
+			<description>
+				Returns the speaker configuration of the sound device, which is not always the one that the game mixes for (see [method get_speaker_mode]).
+			</description>
+		</method>
 		<method name="get_driver_name" qualifiers="const">
 			<return type="String" />
 			<description>
@@ -177,6 +183,12 @@
 				[b]Note:[/b] This can be expensive; it is not recommended to call [method get_output_latency] every frame.
 			</description>
 		</method>
+		<method name="get_speaker_mode_override" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the speaker mode that was set with [method set_speaker_mode_override], or [code]-1[/code] for the one of the device.
+			</description>
+		</method>
 		<method name="get_speaker_mode" qualifiers="const">
 			<return type="int" enum="AudioServer.SpeakerMode" />
 			<description>
@@ -193,6 +205,12 @@
 			<return type="float" />
 			<description>
 				Returns the relative time until the next mix occurs, in seconds.
+			</description>
+		</method>
+		<method name="is_binaural_headphones" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the headphone mode for 3D sounds is on. See [member ProjectSettings.audio/general/3d_binaural_headphones].
 			</description>
 		</method>
 		<method name="is_bus_bypassing_effects" qualifiers="const">
@@ -318,6 +336,13 @@
 				Connects the output of the bus at [param bus_idx] to the bus named [param send].
 			</description>
 		</method>
+		<method name="set_binaural_headphones">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Turns the headphone mode for 3D sounds on or off. See [member ProjectSettings.audio/general/3d_binaural_headphones].
+			</description>
+		</method>
 		<method name="set_bus_solo">
 			<return type="void" />
 			<param index="0" name="bus_idx" type="int" />
@@ -341,6 +366,13 @@
 			<description>
 				Sets the volume as a linear value of the bus at index [param bus_idx] to [param volume_linear].
 				[b]Note:[/b] Using this method is equivalent to calling [method set_bus_volume_db] with the result of [method @GlobalScope.linear_to_db] on a value.
+			</description>
+		</method>
+		<method name="set_speaker_mode_override">
+			<return type="void" />
+			<param index="0" name="mode" type="int" />
+			<description>
+				Sets the speaker mode that the game mixes for: a value of [enum SpeakerMode], or [code]-1[/code] for the one of the sound device. If it is not the one of the device, the result is converted: a mix with more channels than the device is mixed down, one with fewer plays on the front speakers only. The change takes a moment and may be heard as a short interruption. See also [member ProjectSettings.audio/driver/speaker_mode].
 			</description>
 		</method>
 		<method name="set_enable_tagging_used_audio_streams">

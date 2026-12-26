@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetSimulatedPeer" inherits="MultiplayerPeer" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A multiplayer peer that makes the connection worse on purpose, to test a game.
+	</brief_description>
+	<description>
+		Wraps another [MultiplayerPeer] (for example an [ENetMultiplayerPeer]) and delays, drops and duplicates the packets that arrive. Use it to see how a game feels with 100 ms ping, jitter and packet loss on your own computer.
+		[codeblock]
+		var enet = ENetMultiplayerPeer.new()
+		enet.create_client("127.0.0.1", 7000)
+		var bad = NetSimulatedPeer.new()
+		bad.peer = enet
+		bad.latency = 0.05
+		bad.jitter = 0.02
+		bad.loss = 0.05
+		multiplayer.multiplayer_peer = bad
+		[/codeblock]
+		Delay and loss work on incoming packets, so wrap the peer on every side that should be affected; the round trip is the sum of both sides. Unreliable packets can be lost and arrive in a different order (when their transfer mode is unordered). Reliable packets are never lost: a "lost" one arrives late, as a real retransmission would. Packets of ordered modes keep their order.
+		Do not ship a game that uses this class on purpose.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="wrap_with_project_settings" qualifiers="static">
+			<return type="MultiplayerPeer" />
+			<param index="0" name="peer" type="MultiplayerPeer" />
+			<description>
+				Returns the given peer wrapped in a [NetSimulatedPeer] if the project setting [code]netcode/simulation/enabled[/code] is on, with the delay, jitter, loss and duplicates from the other [code]netcode/simulation/*[/code] settings. Otherwise returns the peer unchanged. Use it where the connection is created:
+				[codeblock]
+				var peer = ENetMultiplayerPeer.new()
+				peer.create_client("127.0.0.1", 7777)
+				multiplayer.multiplayer_peer = NetSimulatedPeer.wrap_with_project_settings(peer)
+				[/codeblock]
+				This is a test tool: it only works in the editor and in debug builds, an exported release game never simulates a bad connection, even if the setting was left on. The numbers are per direction on the computer that wraps the peer (set a delay on both server and client to add up).
+			</description>
+		</method>
+		<method name="get_statistics" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the number of packets [code]delivered[/code], [code]dropped[/code], [code]duplicated[/code] and still [code]waiting[/code].
+			</description>
+		</method>
+		<method name="set_random_seed">
+			<return type="void" />
+			<param index="0" name="seed" type="int" />
+			<description>
+				Sets the seed of the random numbers, so that a test loses the same packets every time.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="duplicate" type="float" setter="set_duplicate" getter="get_duplicate" default="0.0">
+			The share of unreliable packets (from [code]0.0[/code] to [code]1.0[/code]) that arrive twice.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], packets pass without changes.
+		</member>
+		<member name="jitter" type="float" setter="set_jitter" getter="get_jitter" default="0.0">
+			Up to this many extra seconds of delay, chosen at random for each packet.
+		</member>
+		<member name="latency" type="float" setter="set_latency" getter="get_latency" default="0.0">
+			Seconds every incoming packet is delayed.
+		</member>
+		<member name="loss" type="float" setter="set_loss" getter="get_loss" default="0.0">
+			The share of packets (from [code]0.0[/code] to [code]1.0[/code]) that are lost.
+		</member>
+		<member name="peer" type="MultiplayerPeer" setter="set_peer" getter="get_peer">
+			The peer that does the real work. Set it before assigning this object to the multiplayer API.
+		</member>
+	</members>
+</class>

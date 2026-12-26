@@ -32,6 +32,9 @@
 
 #include "core/error/error_macros.h"
 #include "core/io/resource_importer.h"
+#include "core/os/mutex.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
 #include "scene/3d/importer_mesh_instance_3d.h"
 #include "scene/resources/3d/box_shape_3d.h"
@@ -80,6 +83,9 @@ public:
 	virtual void get_import_options(const String &p_path, List<ResourceImporter::ImportOption> *r_options);
 	virtual Variant get_option_visibility(const String &p_path, const String &p_scene_import_type, const String &p_option, const HashMap<StringName, Variant> &p_options);
 	virtual void handle_compatibility_options(HashMap<StringName, Variant> &p_import_params) const {}
+	// True when import_scene() for this file may run in a worker thread: it must not use the scene tree, the editor
+	// UI or the file system tree. The options are the saved import options of the file (may be empty before the first import).
+	virtual bool can_import_threaded(const String &p_path, const HashMap<StringName, Variant> &p_options) const { return false; }
 };
 
 VARIANT_BITFIELD_CAST(EditorSceneFormatImporter::ImportFlags)
@@ -137,6 +143,9 @@ public:
 	void add_import_option(const String &p_name, const Variant &p_default_value);
 	void add_import_option_advanced(Variant::Type p_type, const String &p_name, const Variant &p_default_value, PropertyHint p_hint = PROPERTY_HINT_NONE, const String &p_hint_string = String(), int p_usage_flags = PROPERTY_USAGE_DEFAULT);
 
+	// Plugins that keep no state between calls and do not touch the editor may run while other scenes import in worker threads.
+	virtual bool can_run_in_thread() const { return false; }
+
 	virtual void get_internal_import_options(InternalImportCategory p_category, List<ResourceImporter::ImportOption> *r_options);
 	virtual Variant get_internal_option_visibility(InternalImportCategory p_category, const String &p_scene_import_type, const String &p_option, const HashMap<StringName, Variant> &p_options) const;
 	virtual Variant get_internal_option_update_view_required(InternalImportCategory p_category, const String &p_option, const HashMap<StringName, Variant> &p_options) const;
@@ -157,6 +166,13 @@ class ResourceImporterScene : public ResourceImporter {
 
 	static Vector<Ref<EditorSceneFormatImporter>> scene_importers;
 	static Vector<Ref<EditorScenePostImportPlugin>> post_importer_plugins;
+
+	struct PendingScenePreview {
+		String path;
+		Node *scene = nullptr;
+	};
+	static Mutex pending_previews_mutex;
+	static LocalVector<PendingScenePreview> pending_previews;
 
 	enum LightBakeMode {
 		LIGHT_BAKE_DISABLED,
@@ -211,7 +227,31 @@ class ResourceImporterScene : public ResourceImporter {
 	static Error _check_resource_save_paths(ResourceUID::ID p_source_id, const String &p_hash_suffix, const Dictionary &p_data);
 	Array _get_skinned_pose_transforms(ImporterMeshInstance3D *p_src_mesh_node);
 	void _replace_owner(Node *p_node, Node *p_scene, Node *p_new_owner);
-	Node *_generate_meshes(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, Vector<Vector<uint8_t>> &r_lightmap_caches);
+
+	// Settings and results of the per-mesh work of the import (lightmap unwrap, LODs, shadow mesh).
+	struct MeshProcessing {
+		bool generate_lods = false;
+		float merge_angle = 20.0f;
+		bool create_shadow_meshes = false;
+		bool bake_lightmaps = false;
+		String save_to_file;
+		Transform3D transform; // Of the mesh node in the scene, for the lightmap unwrap.
+		Array skin_pose_transforms;
+		Vector<uint8_t> lightmap_cache; // Result of the unwrap.
+	};
+	struct MeshProcessingRun {
+		LocalVector<Ref<ImporterMesh>> meshes;
+		LocalVector<MeshProcessing *> processing;
+		float lightmap_texel_size = 0.0f;
+		const Vector<uint8_t> *src_lightmap_cache = nullptr;
+	};
+	void _resolve_mesh_processing(ImporterMeshInstance3D *p_src_mesh_node, const Ref<ImporterMesh> &p_mesh, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, MeshProcessing &r_processing);
+	static void _run_mesh_processing(const Ref<ImporterMesh> &p_mesh, MeshProcessing &r_processing, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache);
+	static void _add_lightmap_cache(Vector<Vector<uint8_t>> &r_lightmap_caches, const Vector<uint8_t> &p_lightmap_cache);
+	void _mesh_processing_thread(uint32_t p_index, MeshProcessingRun *p_run);
+	void _collect_mesh_processing(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, HashMap<ImporterMesh *, MeshProcessing> &r_processing, LocalVector<Ref<ImporterMesh>> &r_order);
+	void _process_meshes_in_parallel(Node *p_scene, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, HashMap<ImporterMesh *, MeshProcessing> &r_processing);
+	Node *_generate_meshes(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, Vector<Vector<uint8_t>> &r_lightmap_caches, HashMap<ImporterMesh *, MeshProcessing> &p_processing);
 	void _add_shapes(Node *p_node, const Vector<Ref<Shape3D>> &p_shapes);
 	void _copy_meta(Object *p_src_object, Object *p_dst_object);
 	Node *_replace_node_with_type_and_script(Node *p_node, String p_node_type, Ref<Script> p_script);
@@ -279,6 +319,16 @@ public:
 	virtual void handle_compatibility_options(HashMap<StringName, Variant> &p_import_params) const override;
 	// Import scenes *after* everything else (such as textures).
 	virtual int get_import_order() const override { return ResourceImporter::IMPORT_ORDER_SCENE; }
+
+	// Scenes can be imported in worker threads when no script or plugin runs on the result and the format importer allows it.
+	virtual bool can_import_threaded_for_file(const String &p_path) const override;
+	virtual uint64_t get_import_memory_estimate(const String &p_path) const override;
+	// Scene previews need the renderer on the main thread. Worker imports queue them, the editor makes them here.
+	// Each preview renders two frames. p_max_count limits how many are made in one call (-1 = all of them).
+	static void make_pending_scene_previews(int p_max_count = -1);
+	static bool has_pending_scene_previews();
+	static int get_pending_scene_preview_count();
+	static void discard_pending_scene_previews();
 
 	void _pre_fix_global(Node *p_scene, const HashMap<StringName, Variant> &p_options) const;
 	Node *_pre_fix_node(Node *p_node, Node *p_root, HashMap<Ref<ImporterMesh>, Vector<Ref<Shape3D>>> &r_collision_map, Pair<PackedVector3Array, PackedInt32Array> *r_occluder_arrays, List<Pair<NodePath, Node *>> &r_node_renames, const HashMap<StringName, Variant> &p_options);

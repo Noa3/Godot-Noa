@@ -1007,7 +1007,7 @@ _FORCE_INLINE_ static uint32_t _indices_to_primitives(RSE::PrimitiveType p_primi
 	static const uint32_t subtractor[RSE::PRIMITIVE_MAX] = { 0, 0, 1, 0, 2 };
 	return (p_indices - subtractor[p_primitive]) / divisor[p_primitive];
 }
-void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi, bool p_using_opaque_gi, bool p_using_motion_pass, bool p_append, bool p_alpha_only) {
+void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi, bool p_using_opaque_gi, bool p_using_motion_pass, bool p_append, bool p_alpha_only, bool p_overlay_only) {
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 
 	if (p_render_list == RENDER_LIST_OPAQUE) {
@@ -1106,7 +1106,7 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
 				bool has_alpha_surface = false;
 				const GeometryInstanceSurfaceDataCache *s = inst->surface_caches;
 				while (s) {
-					if (s->rt_pass_flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) {
+					if (p_overlay_only ? (!s->rt_base_pass && (s->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA)) : (s->rt_pass_flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA)) {
 						has_alpha_surface = true;
 						break;
 					}
@@ -1206,6 +1206,11 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
 		// which covers both raster-only and RT-only instances before this loop runs.
 
 		while (surf) {
+			if (p_overlay_only && surf->rt_base_pass) {
+				// Path-traced base surface: only overlay / next_pass surfaces are rastered.
+				surf = surf->next;
+				continue;
+			}
 			surf->sort.uses_forward_gi = 0;
 			surf->sort.uses_lightmap = 0;
 			surf->uses_lightmap_specular = false;
@@ -1252,7 +1257,7 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
 
 				// Alpha-only (RT) routes via rt_pass_flags so RT-overridden
 				// surfaces stay out of the raster overlay; raster path uses flags.
-				const uint32_t pass_flags = p_alpha_only ? surf->rt_pass_flags : surf->flags;
+				const uint32_t pass_flags = (p_alpha_only && !p_overlay_only) ? surf->rt_pass_flags : surf->flags;
 
 				if (!p_alpha_only && !force_alpha && (pass_flags & (GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH | GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE))) {
 					rl->add_element(surf);
@@ -1561,6 +1566,7 @@ void RenderForwardClustered::_process_ssao(Ref<RenderSceneBuffersRD> p_render_bu
 	settings.detail = environment_get_ssao_detail(p_environment);
 	settings.horizon = environment_get_ssao_horizon(p_environment);
 	settings.sharpness = environment_get_ssao_sharpness(p_environment);
+	settings.method = environment_get_ssao_method(p_environment);
 	settings.full_screen_size = p_render_buffers->get_internal_size();
 
 	ss_effects->ssao_allocate_buffers(p_render_buffers, rb_data->ss_effects_data.ssao, settings);
@@ -5501,6 +5507,20 @@ RenderForwardClustered::RenderForwardClustered() {
 			defines += "\n#define USE_VERTEX_LIGHTING\n";
 		}
 
+		bool specular_occlusion_relative = GLOBAL_GET("rendering/reflections/specular_occlusion/relative_to_environment");
+		if (specular_occlusion_relative) {
+			defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
+		}
+
+		if (bool(GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving"))) {
+			defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
+		}
+
+		bool narrow_split_blend = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/narrow_split_blend");
+		if (narrow_split_blend) {
+			defines += "\n#define DIRECTIONAL_SHADOW_NARROW_BLEND\n";
+		}
+
 		bool multi_bounce_occlusion = GLOBAL_GET("rendering/lights_and_shadows/multi_bounce_occlusion/enabled");
 		if (multi_bounce_occlusion) {
 			defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
@@ -5546,6 +5566,10 @@ RenderForwardClustered::RenderForwardClustered() {
 			defines += "\n#define USE_DOUBLE_PRECISION \n";
 		}
 #endif
+
+		if (bool(GLOBAL_GET("rendering/environment/subsurface_scattering/exact_thickness"))) {
+			defines += "\n#define SSS_EXACT_THICKNESS\n";
+		}
 
 		scene_shader.init(defines);
 	}
@@ -5621,7 +5645,11 @@ RenderForwardClustered::RenderForwardClustered() {
 	/* DFG LUT */
 	{
 		Vector<String> modes;
-		modes.push_back("\n");
+		if (GLOBAL_GET("rendering/reflections/specular_dfg/height_correlated")) {
+			modes.push_back("\n#define DFG_HEIGHT_CORRELATED\n");
+		} else {
+			modes.push_back("\n");
+		}
 		dfg_lut.shader.initialize(modes);
 		dfg_lut.shader_version = dfg_lut.shader.version_create();
 		dfg_lut.pipeline = RD::get_singleton()->compute_pipeline_create(dfg_lut.shader.version_get_shader(dfg_lut.shader_version, 0));

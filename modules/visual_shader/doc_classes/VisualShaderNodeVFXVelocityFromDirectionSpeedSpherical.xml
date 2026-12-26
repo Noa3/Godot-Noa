@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXVelocityFromDirectionSpeedSpherical" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Velocity from Direction &amp; Speed (Spherical): a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Velocity that points away from a center point. The speed is random between min_speed and max_speed. While position is not connected, the position of the particle is used.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

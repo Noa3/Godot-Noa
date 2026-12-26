@@ -47,7 +47,7 @@
 //   payload: dependencies, then the script tree (names of all scripts), then the data of every script in the same order.
 // All sizes read from the data are checked against what is left before anything is allocated.
 
-static constexpr uint32_t MAGIC = 0x43504447; // "GDPC"
+static constexpr uint32_t PRECOMPILED_MAGIC = 0x43504447; // "GDPC"
 static constexpr uint32_t MAX_SCRIPTS = 4096;
 static constexpr uint32_t MAX_DEPTH = 64;
 
@@ -81,7 +81,7 @@ bool GDScriptPrecompiled::_write_member_info(Serializer::Writer &w, const String
 	w.i32(p_info.index);
 	w.name(p_info.setter);
 	w.name(p_info.getter);
-	return Serializer::_write_type(w, p_info.data_type) && Serializer::_write_variant(w, Dictionary(p_info.property_info));
+	return Serializer::_write_type(w, p_info.data_type) && Serializer::_write_property_info(w, p_info.property_info);
 }
 
 bool GDScriptPrecompiled::_write_tree(Serializer::Writer &w, const GDScript *p_script) {
@@ -102,6 +102,9 @@ bool GDScriptPrecompiled::_write_tree(Serializer::Writer &w, const GDScript *p_s
 bool GDScriptPrecompiled::_write_function_blob(Serializer::Writer &w, const GDScriptFunction *p_function) {
 	Vector<uint8_t> blob;
 	if (Serializer::serialize(p_function, blob) != OK) {
+		if (!OS::get_singleton()->get_environment("GODOT_GDSCRIPT_ROUNDTRIP_VERBOSE").is_empty()) {
+			fprintf(stderr, "GDScript precompiled: cannot save function %s (serializer line %d)\n", String(p_function->get_name()).utf8().get_data(), Serializer::get_failure_line());
+		}
 		return false;
 	}
 	// The function writer has its own writer, so references to other scripts are collected again here.
@@ -164,7 +167,7 @@ bool GDScriptPrecompiled::_write_payload(Serializer::Writer &w, const GDScript *
 	w.u32(p_script->_signals.size());
 	for (const KeyValue<StringName, MethodInfo> &E : p_script->_signals) {
 		w.name(E.key);
-		if (!Serializer::_write_variant(w, Dictionary(E.value))) {
+		if (!Serializer::_write_method_info(w, E.value)) {
 			return false;
 		}
 	}
@@ -227,6 +230,7 @@ Error GDScriptPrecompiled::save(const GDScript *p_root, uint32_t p_source_hash, 
 
 	Serializer::Writer payload;
 	payload.own_path = path;
+	Serializer::reset_failure_line();
 	if (!_write_tree(payload, p_root) || !_write_payloads(payload, p_root)) {
 		return ERR_UNAVAILABLE;
 	}
@@ -236,7 +240,11 @@ Error GDScriptPrecompiled::save(const GDScript *p_root, uint32_t p_source_hash, 
 	// The payload is mostly lists of small numbers and compresses well. The check value covers the stored (compressed) bytes.
 	Vector<uint8_t> stored;
 	stored.resize(Compression::get_max_compressed_buffer_size(payload.data.size(), Compression::MODE_ZSTD));
+	// Saving happens once per script at export (and is cached), loading is not slower with a stronger level: use a high one.
+	const int previous_level = Compression::zstd_level;
+	Compression::zstd_level = 19;
 	const int64_t stored_size = Compression::compress(stored.ptrw(), payload.data.ptr(), payload.data.size(), Compression::MODE_ZSTD);
+	Compression::zstd_level = previous_level;
 	ERR_FAIL_COND_V(stored_size <= 0, ERR_BUG);
 	stored.resize(stored_size);
 
@@ -244,7 +252,7 @@ Error GDScriptPrecompiled::save(const GDScript *p_root, uint32_t p_source_hash, 
 	ERR_FAIL_COND_V(CryptoCore::sha256(stored.ptr(), stored.size(), hash) != OK, ERR_BUG);
 
 	Serializer::Writer header;
-	header.u32(MAGIC);
+	header.u32(PRECOMPILED_MAGIC);
 	header.u32(FORMAT_VERSION);
 	header.u8(sizeof(void *));
 	header.u8(sizeof(real_t));
@@ -267,7 +275,7 @@ static constexpr uint32_t MAX_PAYLOAD_SIZE = 64 * 1024 * 1024;
 
 // `r_payload` covers the stored (compressed) bytes, `r_raw_size` is the size they must have after decompressing.
 static Error _check_header(GDScriptFunctionSerializer::Reader &r, uint32_t p_source_hash, GDScriptFunctionSerializer::Reader &r_payload, uint32_t &r_raw_size) {
-	if (r.u32() != MAGIC || r.failed) {
+	if (r.u32() != PRECOMPILED_MAGIC || r.failed) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
 	if (r.u32() != GDScriptPrecompiled::FORMAT_VERSION) {
@@ -308,11 +316,9 @@ bool GDScriptPrecompiled::_read_member_info(Serializer::Reader &r, GDScript *p_s
 	r_info.index = r.i32();
 	r_info.setter = r.name();
 	r_info.getter = r.name();
-	Variant property_info;
-	if (r.failed || r_info.index < 0 || !Serializer::_read_type(r, p_script, r_info.data_type) || !Serializer::_read_variant(r, p_script, property_info) || property_info.get_type() != Variant::DICTIONARY) {
+	if (r.failed || r_info.index < 0 || !Serializer::_read_type(r, p_script, r_info.data_type) || !Serializer::_read_property_info(r, r_info.property_info)) {
 		return false;
 	}
-	r_info.property_info = PropertyInfo::from_dict(property_info);
 	return true;
 }
 
@@ -501,11 +507,11 @@ bool GDScriptPrecompiled::_read_payload(Serializer::Reader &r, GDScript *p_scrip
 	const uint32_t signal_count = r.count();
 	for (uint32_t i = 0; i < signal_count && !r.failed; i++) {
 		const StringName name = r.name();
-		Variant info;
-		if (!Serializer::_read_variant(r, p_script, info) || info.get_type() != Variant::DICTIONARY) {
+		MethodInfo info;
+		if (!Serializer::_read_method_info(r, p_script, info)) {
 			return false;
 		}
-		p_script->_signals[name] = MethodInfo::from_dict(info);
+		p_script->_signals[name] = info;
 	}
 	Variant rpc_config;
 	if (!Serializer::_read_variant(r, p_script, rpc_config) || rpc_config.get_type() != Variant::DICTIONARY) {
@@ -622,7 +628,7 @@ Error GDScriptPrecompiled::roundtrip(GDScript *p_root, uint32_t p_source_hash) {
 	Vector<uint8_t> data;
 	Error err = save(p_root, p_source_hash, data);
 	if (err != OK) {
-		fprintf(stderr, "GDScript roundtrip: cannot save script %s (error %d)\n", p_root->get_path().utf8().get_data(), (int)err);
+		fprintf(stderr, "GDScript roundtrip: cannot save script %s (error %d, serializer line %d)\n", p_root->get_path().utf8().get_data(), (int)err, Serializer::get_failure_line());
 		return err;
 	}
 	err = load(p_root, data, p_source_hash);

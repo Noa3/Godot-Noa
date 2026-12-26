@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetInterpolator" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shows a remote object smoothly by drawing it a short time in the past.
+	</brief_description>
+	<description>
+		Remote objects are updated only a few times per second, so shown directly they jerk. This node keeps the states it receives and draws the object [member interpolation_delay] seconds in the past, between two states, which looks smooth.
+		Add it as a child of the object, list the properties in [member properties], and set [member synchronizer_path] to a [MultiplayerSynchronizer] that replicates them. Every state that the synchronizer applies is then captured and shown smoothly. Or call [method push_values] with states you received yourself.
+		Add a [NetClock] to the scene as well: the time stamps come from its estimate of the server time. Without a [NetClock] the local clock is used, which still works but is less exact.
+		On the peer that owns the object (the multiplayer authority) nothing is done while [member skip_authority] is on, so the owner sees its own object directly.
+		For rotations use [code]quaternion[/code] (or [code]basis[/code]) of a [Node3D], not [code]rotation[/code], which jumps when an angle wraps around. Angle values in 2D belong in [member angle_properties].
+		[b]Very large worlds.[/b] If a received value is an exact [code]WorldPosition[/code] (for example from a [NetReplicator] with a world position field) and the property of the target is a [Vector3], the state is kept as the exact position and shown, every frame, where the zero point of this computer ([code]FloatingOrigin[/code]) sees it. It stays right when the zero point moves, and two computers with different zero points show the object at the same place in the world.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_at">
+			<return type="void" />
+			<param index="0" name="time" type="float" />
+			<description>
+				Sets the properties of the target to the state at [param time]. This is done every frame with [method get_render_time]; call it yourself only for tests.
+			</description>
+		</method>
+		<method name="capture_target">
+			<return type="void" />
+			<param index="0" name="server_time" type="float" default="-1.0" />
+			<description>
+				Reads the properties from the target and stores them as a new state. This is what happens when the synchronizer applies new values. A property that still holds the value this node wrote last is not counted as changed by the network. If [param server_time] is negative, the time stamp is the current server time minus half the round trip.
+			</description>
+		</method>
+		<method name="get_buffer" qualifiers="const">
+			<return type="NetSnapshotBuffer" />
+			<description>
+				Returns the buffer with the stored states.
+			</description>
+		</method>
+		<method name="get_render_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the server time that is shown now: the current server time minus [member interpolation_delay].
+			</description>
+		</method>
+		<method name="get_starved_frames" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many frames had no newer state within [member max_extrapolation]. If this keeps growing, raise [member interpolation_delay] or the send rate.
+			</description>
+		</method>
+		<method name="push_values">
+			<return type="void" />
+			<param index="0" name="values" type="Array" />
+			<param index="1" name="server_time" type="float" default="-1.0" />
+			<description>
+				Stores a state, one value for each entry of [member properties]. [param server_time] is the server time at which the state was valid; if it is negative, the current server time minus half the round trip is used.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="angle_properties" type="PackedStringArray" setter="set_angle_properties" getter="get_angle_properties" default="PackedStringArray()">
+			The entries of [member properties] that are angles in radians ([code]rotation[/code] of a [Node2D]).
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the node does not change the target.
+		</member>
+		<member name="interpolation_delay" type="float" setter="set_interpolation_delay" getter="get_interpolation_delay" default="0.1">
+			How far in the past remote objects are drawn, in seconds. It should be a little more than the time between two states plus the jitter of the connection, so that two states are always there to interpolate between.
+		</member>
+		<member name="max_extrapolation" type="float" setter="set_max_extrapolation" getter="get_max_extrapolation" default="0.25">
+			How long, in seconds, the object continues with its last speed when no new state arrives.
+		</member>
+		<member name="properties" type="PackedStringArray" setter="set_properties" getter="get_properties" default="PackedStringArray(&quot;position&quot;)">
+			The properties of the target that are interpolated, for example [code]position[/code] and [code]quaternion[/code].
+		</member>
+		<member name="skip_authority" type="bool" setter="set_skip_authority" getter="is_skip_authority" default="true">
+			If [code]true[/code], the peer that owns the target does not interpolate it.
+		</member>
+		<member name="synchronizer_path" type="NodePath" setter="set_synchronizer_path" getter="get_synchronizer_path" default="NodePath(&quot;&quot;)">
+			A [MultiplayerSynchronizer] whose received states are captured. Leave it empty to feed states by hand with [method push_values].
+		</member>
+		<member name="target_path" type="NodePath" setter="set_target_path" getter="get_target_path" default="NodePath(&quot;..&quot;)">
+			The node whose properties are interpolated. By default the parent.
+		</member>
+		<member name="teleport_distance" type="float" setter="set_teleport_distance" getter="get_teleport_distance" default="0.0">
+			Positions further apart than this are not interpolated (the object jumps). [code]0.0[/code] turns this off.
+		</member>
+	</members>
+</class>

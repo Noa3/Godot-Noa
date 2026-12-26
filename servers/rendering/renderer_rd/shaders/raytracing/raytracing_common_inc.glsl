@@ -85,6 +85,54 @@ float rt_ndc_depth(vec3 p_world_pos) {
 	return clip_pos.z / clip_pos.w;
 }
 
+#ifdef RT_RADIANCE_CACHE
+// World-space radiance cache, stage 1: a hash grid of cells with a stored key and four counters, no lighting yet.
+// The cell is a cube of RT_RC_CELL_SIZE metres; RT_RC_CELL_COUNT (power of two) must match RC_CELL_COUNT in render_raytracing.cpp.
+#define RT_RC_CELL_SIZE 0.5
+#define RT_RC_CELL_COUNT 1048576u
+layout(set = 0, binding = 44, std430) buffer RTRadianceCache {
+	uvec4 rt_rc_cells[]; // x = key check (hash of the cell, never 0), y/z/w reserved for the radiance sum and count.
+};
+
+ivec3 rt_rc_cell(vec3 p_world_pos) {
+	return ivec3(floor(p_world_pos / RT_RC_CELL_SIZE));
+}
+
+uint rt_rc_hash(ivec3 p_cell) {
+	uvec3 c = uvec3(p_cell);
+	uint h = c.x * 0x8da6b343u ^ c.y * 0xd8163841u ^ c.z * 0xcb1ab31fu;
+	h ^= h >> 16u;
+	h *= 0x7feb352du;
+	h ^= h >> 15u;
+	h *= 0x846ca68bu;
+	h ^= h >> 16u;
+	return h;
+}
+
+uint rt_rc_index(ivec3 p_cell) {
+	return rt_rc_hash(p_cell) & (RT_RC_CELL_COUNT - 1u);
+}
+#endif
+
+#ifdef RT_LIGHT_REUSE_ENABLED
+// Light reservoirs of the primary hits, one texel per pixel, two frames. See lights_evaluate_direct_lighting_reuse().
+layout(set = 0, binding = 42, rgba32ui) uniform uimage2D rt_reservoirs_0;
+layout(set = 0, binding = 43, rgba32ui) uniform uimage2D rt_reservoirs_1;
+
+// A frame writes the image selected by its parity and reads the other one.
+uvec4 rt_reservoir_load_prev(ivec2 p_pixel) {
+	return get_rt_param(RT_PARAM_LIGHT_REUSE_PARITY) < 0.5 ? imageLoad(rt_reservoirs_1, p_pixel) : imageLoad(rt_reservoirs_0, p_pixel);
+}
+
+void rt_reservoir_store_cur(ivec2 p_pixel, uvec4 p_value) {
+	if (get_rt_param(RT_PARAM_LIGHT_REUSE_PARITY) < 0.5) {
+		imageStore(rt_reservoirs_0, p_pixel, p_value);
+	} else {
+		imageStore(rt_reservoirs_1, p_pixel, p_value);
+	}
+}
+#endif
+
 #ifdef DLSS_RR_ENABLED
 layout(set = 0, binding = 9, rgba16f) uniform image2D dlss_rr_diffuse_albedo;
 layout(set = 0, binding = 10, rgba16f) uniform image2D dlss_rr_specular_albedo;

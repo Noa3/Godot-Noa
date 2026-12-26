@@ -77,7 +77,7 @@ private:
 		float max_history;
 		float luminance_sigma;
 		float spatial_strength;
-		float pad0;
+		int32_t kernel_radius;
 	};
 
 	PtDenoiseShaderRD shader;
@@ -85,7 +85,6 @@ private:
 	RID shader_rid[MODE_MAX];
 	RID pipeline[MODE_MAX];
 
-	static constexpr int ATROUS_ITERATIONS = 4;
 
 	// Frame each view last used the denoiser: a gap (mode switched off and on, view hidden) drops the history.
 	HashMap<RenderSceneBuffersRD *, uint64_t> last_frame;

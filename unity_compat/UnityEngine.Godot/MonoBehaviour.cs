@@ -1,0 +1,139 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+
+namespace UnityEngine
+{
+    public abstract class Behaviour : Component
+    {
+        public bool enabled { get; set; } = true;
+        public bool isActiveAndEnabled => enabled && gameObject.activeInHierarchy;
+    }
+
+    public class YieldInstruction { }
+    public sealed class WaitForSeconds : YieldInstruction { internal float remaining; public WaitForSeconds(float s) { remaining = s; } }
+    public sealed class WaitForSecondsRealtime : YieldInstruction { internal float remaining; public WaitForSecondsRealtime(float s) { remaining = s; } }
+    public sealed class WaitForEndOfFrame : YieldInstruction { }
+    public sealed class WaitForFixedUpdate : YieldInstruction { }
+    public sealed class WaitUntil : YieldInstruction { internal Func<bool> pred; public WaitUntil(Func<bool> p) { pred = p; } }
+    public sealed class WaitWhile : YieldInstruction { internal Func<bool> pred; public WaitWhile(Func<bool> p) { pred = p; } }
+
+    public class Coroutine : YieldInstruction
+    {
+        internal readonly Stack<IEnumerator> stack = new Stack<IEnumerator>();
+        internal object waiting;
+        internal bool finished;
+    }
+
+    public class MonoBehaviour : Behaviour
+    {
+        // Lifecycle methods are private in most Unity scripts, so they are found by name via reflection.
+        internal bool awoken, started, destroyed;
+        readonly List<Coroutine> coroutines = new List<Coroutine>();
+        MethodInfo mAwake, mOnEnable, mStart, mUpdate, mFixedUpdate, mLateUpdate, mOnDisable, mOnDestroy;
+        bool wasEnabled;
+
+        static MethodInfo Find(Type t, string name)
+        {
+            for (var type = t; type != null && type != typeof(MonoBehaviour); type = type.BaseType)
+            {
+                var m = type.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+                if (m != null) return m;
+            }
+            return null;
+        }
+
+        internal void Bind()
+        {
+            var t = GetType();
+            mAwake = Find(t, "Awake"); mOnEnable = Find(t, "OnEnable"); mStart = Find(t, "Start");
+            mUpdate = Find(t, "Update"); mFixedUpdate = Find(t, "FixedUpdate"); mLateUpdate = Find(t, "LateUpdate");
+            mOnDisable = Find(t, "OnDisable"); mOnDestroy = Find(t, "OnDestroy");
+        }
+
+        void Call(MethodInfo m)
+        {
+            if (m == null) return;
+            try { m.Invoke(this, null); }
+            catch (TargetInvocationException e) { Debug.LogError($"{GetType().Name}.{m.Name}: {e.InnerException}"); }
+        }
+
+        bool Active => enabled && gameObject.activeInHierarchy;
+
+        internal void RunAwake() { if (awoken) return; awoken = true; Call(mAwake); }
+        internal void RunFrame(bool late)
+        {
+            bool active = Active;
+            if (active != wasEnabled) { wasEnabled = active; Call(active ? mOnEnable : mOnDisable); }
+            if (!active) return;
+            if (!started) { started = true; Call(mStart); }
+            if (late) Call(mLateUpdate); else Call(mUpdate);
+        }
+        internal void RunFixed() { if (Active && started) Call(mFixedUpdate); }
+        internal void RunDestroy() { if (destroyed) return; destroyed = true; if (wasEnabled) Call(mOnDisable); Call(mOnDestroy); coroutines.Clear(); }
+
+        public Coroutine StartCoroutine(IEnumerator routine)
+        {
+            var c = new Coroutine();
+            c.stack.Push(routine);
+            coroutines.Add(c);
+            Step(c); // Unity runs the first segment immediately.
+            return c;
+        }
+        public void StopCoroutine(Coroutine c) { if (c != null) { c.finished = true; coroutines.Remove(c); } }
+        public void StopAllCoroutines() => coroutines.Clear();
+
+        internal void TickCoroutines(bool endOfFrame, bool fixedStep)
+        {
+            for (int i = coroutines.Count - 1; i >= 0; i--)
+            {
+                if (i >= coroutines.Count) continue;
+                var c = coroutines[i];
+                bool ready;
+                switch (c.waiting)
+                {
+                    case null: ready = !endOfFrame && !fixedStep; break;
+                    case WaitForSeconds w: w.remaining -= Time.deltaTime; ready = !endOfFrame && !fixedStep && w.remaining <= 0f; break;
+                    case WaitForSecondsRealtime w: w.remaining -= Time.unscaledDeltaTime; ready = !endOfFrame && !fixedStep && w.remaining <= 0f; break;
+                    case WaitForEndOfFrame _: ready = endOfFrame; break;
+                    case WaitForFixedUpdate _: ready = fixedStep; break;
+                    case WaitUntil w: ready = !endOfFrame && !fixedStep && w.pred(); break;
+                    case WaitWhile w: ready = !endOfFrame && !fixedStep && !w.pred(); break;
+                    case Coroutine inner: ready = inner.finished; break;
+                    default: ready = !endOfFrame && !fixedStep; break;
+                }
+                if (ready) Step(c);
+                if (c.finished) coroutines.Remove(c);
+            }
+        }
+
+        void Step(Coroutine c)
+        {
+            while (c.stack.Count > 0)
+            {
+                var top = c.stack.Peek();
+                bool more;
+                try { more = top.MoveNext(); }
+                catch (Exception e) { Debug.LogError($"Coroutine in {GetType().Name}: {e}"); c.finished = true; return; }
+                if (!more) { c.stack.Pop(); continue; }
+                var cur = top.Current;
+                if (cur is IEnumerator nested) { c.stack.Push(nested); continue; }
+                c.waiting = cur;
+                return;
+            }
+            c.finished = true;
+        }
+
+        public void Invoke(string method, float time) => StartCoroutine(InvokeRoutine(method, time, 0f, false));
+        public void InvokeRepeating(string method, float time, float repeatRate) => StartCoroutine(InvokeRoutine(method, time, repeatRate, true));
+        public void CancelInvoke() => StopAllCoroutines();
+        IEnumerator InvokeRoutine(string method, float time, float rate, bool repeat)
+        {
+            yield return new WaitForSeconds(time);
+            var m = GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            do { m?.Invoke(this, null); if (repeat) yield return new WaitForSeconds(rate); } while (repeat);
+        }
+        public static void print(object message) => Debug.Log(message);
+    }
+}

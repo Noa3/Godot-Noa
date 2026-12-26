@@ -429,9 +429,11 @@ void CSGShape3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 	collision_mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, collision_array);
 	p_gizmo->add_collision_triangles(collision_mesh->generate_triangle_mesh());
 
+#ifndef PHYSICS_3D_DISABLED
 	if (cs->is_using_collision() && cs->is_root_shape()) {
 		p_gizmo->set_collision_meshes_are_snap_source(true);
 	}
+#endif // PHYSICS_3D_DISABLED
 
 	if (p_gizmo->is_selected()) {
 		// Draw a translucent representation of the CSG node

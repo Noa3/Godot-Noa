@@ -35,6 +35,7 @@
 #include "gdscript_function.h"
 #include "gdscript_utility_functions.h"
 
+#include "core/config/engine.h"
 #include "core/io/marshalls.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
@@ -46,7 +47,7 @@
 //   header: magic, format version
 //   function: see `_write_function()`
 
-static constexpr uint32_t MAGIC = 0x46534447; // "GDSF"
+static constexpr uint32_t FUNCTION_MAGIC = 0x46534447; // "GDSF"
 
 enum VariantTag : uint8_t {
 	TAG_PLAIN, // Stored with `encode_variant()`, contains no objects.
@@ -55,6 +56,7 @@ enum VariantTag : uint8_t {
 	TAG_RESOURCE, // A resource that was loaded from a file, stored as path.
 	TAG_ARRAY, // Stored element by element, so typing and the read-only flag survive.
 	TAG_DICTIONARY, // Same for dictionaries.
+	TAG_SINGLETON, // An engine singleton (`Time`, `OS`, `Input`, ...), stored as its name.
 };
 
 #ifdef TOOLS_ENABLED
@@ -179,6 +181,14 @@ static bool _has_object(const Variant &p_variant) {
 }
 
 static int _failure_line = 0;
+int GDScriptFunctionSerializer::get_failure_line() {
+	return _failure_line;
+}
+
+void GDScriptFunctionSerializer::reset_failure_line() {
+	_failure_line = 0;
+}
+
 static bool _fail(int p_line) {
 	if (_failure_line == 0) {
 		_failure_line = p_line; // Keep the innermost place, it is the cause.
@@ -277,6 +287,20 @@ bool GDScriptFunctionSerializer::_write_variant(Writer &r_writer, const Variant 
 			r_writer.name(native_class->get_name());
 			return true;
 		}
+		// Engine singletons are constants of the script. The game has the same singletons (the ones that only exist in the
+		// editor and the ones that were registered while the game runs are left out), found again by name when loading.
+		List<Engine::Singleton> singletons;
+		Engine::get_singleton()->get_singletons(&singletons);
+		for (const Engine::Singleton &singleton : singletons) {
+			if (singleton.ptr == object) {
+				if (singleton.editor_only || singleton.user_created) {
+					return _fail(__LINE__);
+				}
+				r_writer.u8(TAG_SINGLETON);
+				r_writer.name(singleton.name);
+				return true;
+			}
+		}
 		if (const Resource *resource = Object::cast_to<Resource>(object)) {
 			const String path = resource->get_path();
 			if (path.is_empty() || path.contains("::")) {
@@ -347,6 +371,35 @@ bool GDScriptFunctionSerializer::_write_variant(Writer &r_writer, const Variant 
 
 #ifdef TOOLS_ENABLED
 
+bool GDScriptFunctionSerializer::_write_property_info(Writer &r_writer, const PropertyInfo &p_info) {
+	r_writer.u8((uint8_t)p_info.type);
+	r_writer.name(p_info.name);
+	r_writer.name(p_info.class_name);
+	r_writer.i32((int32_t)p_info.hint);
+	r_writer.str(p_info.hint_string);
+	r_writer.u32(p_info.usage);
+	return true;
+}
+
+// Same content as `MethodInfo::from_dict()` restores, in a compact form: the dictionary form repeats the key names for every
+// argument and was more than half of the data of a function.
+bool GDScriptFunctionSerializer::_write_method_info(Writer &r_writer, const MethodInfo &p_info) {
+	r_writer.name(p_info.name);
+	r_writer.u32(p_info.flags);
+	_write_property_info(r_writer, p_info.return_val);
+	r_writer.u32(p_info.arguments.size());
+	for (const PropertyInfo &argument : p_info.arguments) {
+		_write_property_info(r_writer, argument);
+	}
+	r_writer.u32(p_info.default_arguments.size());
+	for (const Variant &default_argument : p_info.default_arguments) {
+		if (!_write_variant(r_writer, default_argument)) {
+			return _fail(__LINE__);
+		}
+	}
+	return true;
+}
+
 bool GDScriptFunctionSerializer::_write_function(Writer &w, const GDScriptFunction *f) {
 	const Descriptors &d = Descriptors::get();
 
@@ -362,7 +415,7 @@ bool GDScriptFunctionSerializer::_write_function(Writer &w, const GDScriptFuncti
 	if (!_write_type(w, f->return_type)) {
 		return _fail(__LINE__);
 	}
-	if (!_write_variant(w, Dictionary(f->method_info)) || !_write_variant(w, f->rpc_config)) {
+	if (!_write_method_info(w, f->method_info) || !_write_variant(w, f->rpc_config)) {
 		return _fail(__LINE__);
 	}
 	w.i32(f->_initial_line);
@@ -376,17 +429,21 @@ bool GDScriptFunctionSerializer::_write_function(Writer &w, const GDScriptFuncti
 		w.i32(slot.first);
 		w.u8((uint8_t)slot.second);
 	}
-	// Indexes into the global array depend on the process (autoloads, singletons), so they are stored as names.
 	LocalVector<int> global_positions;
-	bool uses_editor_only = false;
-	if (!_verify(f, f->get_script(), true, &global_positions, &uses_editor_only)) {
-		return _fail(__LINE__);
-	}
-	// The editor sees autoloads as "named globals" which a game does not have. Bytecode made for that cannot be used in a game.
-	if (uses_editor_only) {
+	LocalVector<int> named_global_positions;
+	if (!_verify(f, f->get_script(), true, &global_positions, &named_global_positions)) {
 		return _fail(__LINE__);
 	}
 	Vector<int> code = f->code;
+	// The editor sees autoloads as "named globals", which a game does not have: the game compiles the same access as
+	// `STORE_GLOBAL` with an index into the global array. Both have the same size, so the instruction is changed here and the
+	// index is found by name when the data is loaded.
+	Vector<Pair<int, StringName>> global_fixups;
+	for (const int position : named_global_positions) {
+		global_fixups.push_back(Pair<int, StringName>(position + 2, f->global_names[f->code[position + 2]]));
+		code.write[position] = GDScriptFunction::OPCODE_STORE_GLOBAL;
+	}
+	// Indexes into the global array depend on the process (autoloads, singletons), so they are stored as names.
 	Vector<StringName> global_names_by_index;
 	if (!global_positions.is_empty()) {
 		global_names_by_index.resize(GDScriptLanguage::get_singleton()->get_global_array_size());
@@ -396,21 +453,24 @@ bool GDScriptFunctionSerializer::_write_function(Writer &w, const GDScriptFuncti
 			}
 		}
 	}
-	w.u32(code.size());
-	for (const int position : global_positions) {
-		code.write[position] = 0;
-	}
-	for (const int value : code) {
-		w.i32(value);
-	}
-	w.u32(global_positions.size());
 	for (const int position : global_positions) {
 		const StringName &global_name = global_names_by_index[f->code[position]];
 		if (global_name == StringName()) {
 			return _fail(__LINE__);
 		}
-		w.u32(position);
-		w.name(global_name);
+		global_fixups.push_back(Pair<int, StringName>(position, global_name));
+	}
+	for (const Pair<int, StringName> &fixup : global_fixups) {
+		code.write[fixup.first] = 0;
+	}
+	w.u32(code.size());
+	for (const int value : code) {
+		w.i32(value);
+	}
+	w.u32(global_fixups.size());
+	for (const Pair<int, StringName> &fixup : global_fixups) {
+		w.u32(fixup.first);
+		w.name(fixup.second);
 	}
 	w.u32(f->default_arguments.size());
 	for (const int value : f->default_arguments) {
@@ -602,7 +662,7 @@ bool GDScriptFunctionSerializer::_write_function(Writer &w, const GDScriptFuncti
 Error GDScriptFunctionSerializer::serialize(const GDScriptFunction *p_function, Vector<uint8_t> &r_data) {
 	ERR_FAIL_NULL_V(p_function, ERR_INVALID_PARAMETER);
 	Writer writer;
-	writer.u32(MAGIC);
+	writer.u32(FUNCTION_MAGIC);
 	writer.u32(FORMAT_VERSION);
 	if (!_write_function(writer, p_function)) {
 		return ERR_UNAVAILABLE;
@@ -676,6 +736,47 @@ bool GDScriptFunctionSerializer::_read_type(Reader &r, GDScript *p_context, GDSc
 			return false;
 		}
 		r_type.container_element_types.push_back(element);
+	}
+	return !r.failed;
+}
+
+bool GDScriptFunctionSerializer::_read_property_info(Reader &r, PropertyInfo &r_info) {
+	const uint8_t type = r.u8();
+	r_info.name = r.str();
+	r_info.class_name = r.name();
+	const int32_t hint = r.i32();
+	r_info.hint_string = r.str();
+	r_info.usage = r.u32();
+	if (r.failed || type >= Variant::VARIANT_MAX || hint < 0 || hint >= PROPERTY_HINT_MAX) {
+		r.failed = true;
+		return false;
+	}
+	r_info.type = (Variant::Type)type;
+	r_info.hint = (PropertyHint)hint;
+	return true;
+}
+
+bool GDScriptFunctionSerializer::_read_method_info(Reader &r, GDScript *p_context, MethodInfo &r_info) {
+	r_info.name = r.str();
+	r_info.flags = r.u32();
+	if (!_read_property_info(r, r_info.return_val)) {
+		return false;
+	}
+	const uint32_t argument_count = r.count();
+	for (uint32_t i = 0; i < argument_count && !r.failed; i++) {
+		PropertyInfo argument;
+		if (!_read_property_info(r, argument)) {
+			return false;
+		}
+		r_info.arguments.push_back(argument);
+	}
+	const uint32_t default_count = r.count();
+	for (uint32_t i = 0; i < default_count && !r.failed; i++) {
+		Variant value;
+		if (!_read_variant(r, p_context, value)) {
+			return false;
+		}
+		r_info.default_arguments.push_back(value);
 	}
 	return !r.failed;
 }
@@ -766,6 +867,14 @@ bool GDScriptFunctionSerializer::_read_variant(Reader &r, GDScript *p_context, V
 				dictionary.make_read_only();
 			}
 			r_variant = dictionary;
+			return true;
+		}
+		case TAG_SINGLETON: {
+			const StringName name = r.name();
+			if (r.failed || !Engine::get_singleton()->has_singleton(name) || Engine::get_singleton()->is_singleton_editor_only(name) || Engine::get_singleton()->is_singleton_user_created(name)) {
+				return false;
+			}
+			r_variant = Engine::get_singleton()->get_singleton_object(name);
 			return true;
 		}
 		case TAG_RESOURCE: {
@@ -954,7 +1063,7 @@ static const char *_opcode_layout(int p_opcode) {
 	return nullptr;
 }
 
-bool GDScriptFunctionSerializer::_verify(const GDScriptFunction *f, const GDScript *p_script, bool p_allow_members, LocalVector<int> *r_global_positions, bool *r_uses_editor_only) {
+bool GDScriptFunctionSerializer::_verify(const GDScriptFunction *f, const GDScript *p_script, bool p_allow_members, LocalVector<int> *r_global_positions, LocalVector<int> *r_named_global_positions) {
 	constexpr int MAX_STACK = 1 << 20;
 	constexpr int MAX_INSTRUCTION_ARGS = 1 << 16;
 	constexpr int POINTER_WORDS = sizeof(Variant::ValidatedOperatorEvaluator) / sizeof(int);
@@ -1053,8 +1162,8 @@ bool GDScriptFunctionSerializer::_verify(const GDScriptFunction *f, const GDScri
 		if (layout == nullptr) {
 			return false;
 		}
-		if (opcode == GDScriptFunction::OPCODE_STORE_NAMED_GLOBAL && r_uses_editor_only != nullptr) {
-			*r_uses_editor_only = true;
+		if (opcode == GDScriptFunction::OPCODE_STORE_NAMED_GLOBAL && r_named_global_positions != nullptr) {
+			r_named_global_positions->push_back(ip);
 		}
 		int pos = ip + 1;
 		int variable_extra = -1;
@@ -1199,12 +1308,10 @@ GDScriptFunction *GDScriptFunctionSerializer::_read_function(Reader &r, GDScript
 		discard(f);
 		return nullptr;
 	}
-	Variant method_info;
-	if (!_read_variant(r, p_script, method_info) || method_info.get_type() != Variant::DICTIONARY || !_read_variant(r, p_script, f->rpc_config)) {
+	if (!_read_method_info(r, p_script, f->method_info) || !_read_variant(r, p_script, f->rpc_config)) {
 		discard(f);
 		return nullptr;
 	}
-	f->method_info = MethodInfo::from_dict(method_info);
 	f->_initial_line = r.i32();
 	f->_argument_count = r.i32();
 	f->_vararg_index = r.i32();
@@ -1521,7 +1628,7 @@ GDScriptFunction *GDScriptFunctionSerializer::deserialize(const Vector<uint8_t> 
 	Reader reader;
 	reader.data = p_data.ptr();
 	reader.size = p_data.size();
-	if (reader.u32() != MAGIC) {
+	if (reader.u32() != FUNCTION_MAGIC) {
 		r_error = ERR_FILE_UNRECOGNIZED;
 		return nullptr;
 	}

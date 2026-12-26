@@ -1050,6 +1050,10 @@ EditorExportPlatform::ExportNotifier::ExportNotifier(EditorExportPlatform &p_pla
 	if (!enabled) {
 		return;
 	}
+	platform = &p_platform;
+	preset = p_preset;
+	debug = p_debug;
+	path = p_path;
 	HashSet<String> features = p_platform.get_features(p_preset, p_debug);
 	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
 	//initial export plugin callback
@@ -1072,6 +1076,21 @@ EditorExportPlatform::ExportNotifier::~ExportNotifier() {
 		return;
 	}
 	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
+	// Godot-Noa: extra packs of plugins, only after a main export without errors.
+	if (platform && !skip_extra_packs && platform->extra_pack_name.is_empty()) {
+		bool has_error = false;
+		for (int i = 0; i < platform->get_message_count(); i++) {
+			if (platform->get_message(i).msg_type == EXPORT_MESSAGE_ERROR) {
+				has_error = true;
+				break;
+			}
+		}
+		if (!has_error) {
+			for (int i = 0; i < export_plugins.size(); i++) {
+				export_plugins.write[i]->_export_extra_packs(Ref<EditorExportPlatform>(platform), debug, path);
+			}
+		}
+	}
 	for (int i = 0; i < export_plugins.size(); i++) {
 		if (GDVIRTUAL_IS_OVERRIDDEN_PTR(export_plugins[i], _export_end)) {
 			export_plugins.write[i]->_export_end_script();
@@ -1554,7 +1573,11 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	HashSet<String> paths;
 	Vector<String> path_remaps;
 
-	if (p_preset->get_export_filter() == EditorExportPreset::EXPORT_ALL_RESOURCES) {
+	const bool is_extra_pack = !extra_pack_name.is_empty(); // Godot-Noa: see save_extra_pack().
+
+	if (is_extra_pack) {
+		paths = extra_pack_files;
+	} else if (p_preset->get_export_filter() == EditorExportPreset::EXPORT_ALL_RESOURCES) {
 		//find stuff
 		_export_find_resources(EditorFileSystem::get_singleton()->get_filesystem(), paths);
 	} else if (p_preset->get_export_filter() == EditorExportPreset::EXCLUDE_SELECTED_RESOURCES) {
@@ -1596,11 +1619,13 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		}
 	}
 
-	//add native icons to non-resource include list
-	_edit_filter_list(paths, String("*.icns"), false);
-	_edit_filter_list(paths, String("*.ico"), false);
+	if (!is_extra_pack) {
+		//add native icons to non-resource include list
+		_edit_filter_list(paths, String("*.icns"), false);
+		_edit_filter_list(paths, String("*.ico"), false);
 
-	_edit_filter_list(paths, p_preset->get_include_filter(), false);
+		_edit_filter_list(paths, p_preset->get_include_filter(), false);
+	}
 	_edit_filter_list(paths, p_preset->get_exclude_filter(), true);
 
 	// Ignore import files, since these are automatically added to the jar later with the resources
@@ -1728,10 +1753,19 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		save_info.source_path = path;
 		save_info.file_index++;
 
+		Ref<ConfigFile> config;
+		// Godot-Noa: export plugins may change the bytes of an imported file (never the project file itself).
+		auto get_imported_bytes = [&](const String &p_imported_path) {
+			Vector<uint8_t> data = FileAccess::get_file_as_bytes(p_imported_path);
+			for (int i = 0; i < export_plugins.size(); i++) {
+				data = export_plugins.write[i]->_convert_imported_file(path, p_imported_path, config, data, features);
+			}
+			return data;
+		};
+
 		String type = ResourceLoader::get_resource_type(path);
 
 		bool has_import_file = FileAccess::exists(path + ".import");
-		Ref<ConfigFile> config;
 		if (has_import_file) {
 			config.instantiate();
 			err = config->load(path + ".import");
@@ -1873,13 +1907,13 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 					String remap = F;
 					if (remap == "path") {
 						save_info.path = config->get_value("remap", remap);
-						err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(save_info.path));
+						err = save_proxy.save_file(p_preset, p_udata, save_info, get_imported_bytes(save_info.path));
 					} else if (remap.begins_with("path.")) {
 						String feature = remap.get_slicec('.', 1);
 
 						if (remap_features.has(feature)) {
 							save_info.path = config->get_value("remap", remap);
-							err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(save_info.path));
+							err = save_proxy.save_file(p_preset, p_udata, save_info, get_imported_bytes(save_info.path));
 						} else {
 							// Remove paths if feature not enabled.
 							config->erase_section_key("remap", remap);
@@ -2008,6 +2042,10 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 				return err;
 			}
 		}
+	}
+
+	if (is_extra_pack) {
+		return OK; // Settings, UID cache and class list live in the main pack.
 	}
 
 	const FilteredCache filtered_cache = _get_filtered_cache(paths);
@@ -2659,6 +2697,19 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 	return OK;
 }
 
+Error EditorExportPlatform::save_extra_pack(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_name, const HashSet<String> &p_files, const String &p_path) {
+	ERR_FAIL_COND_V_MSG(p_name.is_empty(), ERR_INVALID_PARAMETER, "An extra pack needs a name.");
+	ERR_FAIL_COND_V_MSG(!extra_pack_name.is_empty(), ERR_BUSY, "An extra pack is already being written.");
+	ERR_FAIL_COND_V_MSG(p_files.is_empty(), ERR_INVALID_PARAMETER, "An extra pack needs files.");
+	DirAccess::make_dir_recursive_absolute(p_path.get_base_dir());
+	extra_pack_name = p_name;
+	extra_pack_files = p_files;
+	Error err = save_pack(p_preset, p_debug, p_path);
+	extra_pack_name = String();
+	extra_pack_files.clear();
+	return err;
+}
+
 Error EditorExportPlatform::save_pack_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files, bool p_embed, int64_t *r_embedded_start, int64_t *r_embedded_size) {
 	return save_pack(p_preset, p_debug, p_path, p_so_files, _save_pack_patch_file, _remove_pack_file, p_embed, r_embedded_start, r_embedded_size);
 }
@@ -2724,6 +2775,7 @@ Error EditorExportPlatform::export_zip(const Ref<EditorExportPreset> &p_preset, 
 
 Error EditorExportPlatform::export_pack_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, const Vector<String> &p_patches, BitField<EditorExportPlatform::DebugFlags> p_flags) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags);
+	notifier.skip_extra_packs = true;
 	RETURN_IF_ERROR(_load_patches(p_preset, p_patches.is_empty() ? p_preset->get_patches() : p_patches));
 	Error err = save_pack_patch(p_preset, p_debug, p_path);
 	_unload_patches();
@@ -2732,6 +2784,7 @@ Error EditorExportPlatform::export_pack_patch(const Ref<EditorExportPreset> &p_p
 
 Error EditorExportPlatform::export_zip_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, const Vector<String> &p_patches, BitField<EditorExportPlatform::DebugFlags> p_flags) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags);
+	notifier.skip_extra_packs = true;
 	RETURN_IF_ERROR(_load_patches(p_preset, p_patches.is_empty() ? p_preset->get_patches() : p_patches));
 	Error err = save_zip_patch(p_preset, p_debug, p_path);
 	_unload_patches();

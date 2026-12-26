@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ContentGroup" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Files that are exported and delivered together.
+	</brief_description>
+	<description>
+		A group is one pack file when the game is exported (unless it is [constant DELIVERY_BUNDLED]). Files that two groups both need are copied into both packs; to keep one copy, put the file into a group of its own.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="delivery" type="int" setter="set_delivery" getter="get_delivery" enum="ContentGroup.Delivery" default="0">
+			How the group gets to the player.
+		</member>
+		<member name="entries" type="ContentEntry[]" setter="set_entries" getter="get_entries" default="[]">
+			The files and folders of the group, as [ContentEntry] resources.
+		</member>
+		<member name="group_name" type="String" setter="set_group_name" getter="get_group_name" default="&quot;&quot;">
+			The name of the group. Letters, digits, [code]_[/code] and [code]-[/code]; it becomes part of the pack file name.
+		</member>
+	</members>
+	<constants>
+		<constant name="DELIVERY_BUNDLED" value="0" enum="Delivery">
+			The files stay in the main pack of the game. The group only gives them addresses.
+		</constant>
+		<constant name="DELIVERY_LOCAL_PACK" value="1" enum="Delivery">
+			The group is its own pack in the folder [code]content[/code] next to the game (Windows and Linux; other platforms keep the files in the main pack and warn).
+		</constant>
+		<constant name="DELIVERY_REMOTE_PACK" value="2" enum="Delivery">
+			The group is its own pack that you put on a server. The game downloads it when something in it is needed, and checks it before it is used. Set the address of the server in the export options.
+		</constant>
+	</constants>
+</class>

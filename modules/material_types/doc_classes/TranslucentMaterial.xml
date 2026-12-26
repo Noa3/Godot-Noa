@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TranslucentMaterial" inherits="ShaderPresetMaterial" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Wax, leaves, marble, snow and other materials that let light shine through, with presets that work at once.
+	</brief_description>
+	<description>
+		A material with subsurface scattering and light shining through thin parts (transmittance), with values in units you can reason about. [member preset] fills in the other values for wax, a leaf, marble or snow. The distance is set in centimeters in the shader parameter [code]light_distance_cm[/code]: the distance at which the light shining through has fallen to 37 percent.
+		Light shining through needs a light with shadows in the scene (it reads the shadow map to find out how thick a part is), and it needs the Forward+ renderer. The strength [code]sss_strength[/code] scales both the scattering and the light shining through. With [member ProjectSettings.rendering/environment/subsurface_scattering/exact_thickness] on (new projects), thin parts read as thin and the centimeter values mean what they say.
+		This material is part of an optional module. It does not change existing projects unless you use it. The settings are shader parameters, so [method ShaderMaterial.set_shader_parameter] works. The shader belongs to the class and is not saved with the material.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="preset" type="int" setter="set_preset" getter="get_preset" enum="TranslucentMaterial.Preset" default="0">
+			Fills in colour, roughness, scattering strength and light distance with values for a kind of material. It only sets the values once; change them afterwards as you like. This property is not saved, the values are.
+		</member>
+	</members>
+	<constants>
+		<constant name="PRESET_CUSTOM" value="0" enum="Preset">
+			Does not change any value.
+		</constant>
+		<constant name="PRESET_WAX" value="1" enum="Preset">
+			Candle wax, warm light, 1.5 cm.
+		</constant>
+		<constant name="PRESET_LEAF" value="2" enum="Preset">
+			A green leaf. Uses the backlight (light from behind, no thickness measured from the shadow map), so it looks the same at any distance and also works in Mobile and Compatibility. Works with a single double-sided quad.
+		</constant>
+		<constant name="PRESET_MARBLE" value="3" enum="Preset">
+			Polished marble, 0.85 cm.
+		</constant>
+		<constant name="PRESET_SNOW" value="4" enum="Preset">
+			Fresh snow with a blue shine, 4 cm.
+		</constant>
+		<constant name="PRESET_MAX" value="5" enum="Preset">
+			Represents the size of the [enum Preset] enum.
+		</constant>
+	</constants>
+</class>

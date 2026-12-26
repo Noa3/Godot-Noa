@@ -1,0 +1,15 @@
+; Godot-Noa test project for the connections of the ambient occlusion override to the Environment,
+; see tests/ao_signal/main.gd
+config_version=5
+
+[application]
+
+config/name="ao_signal"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]

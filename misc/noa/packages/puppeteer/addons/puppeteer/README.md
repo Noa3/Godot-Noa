@@ -53,6 +53,14 @@ one, for a shape that depends on both, like head turn and nod), put the sliders 
 - **Part:** type the move, rotation or scale; for any node also the opacity (and draw order of a mesh).
 - **Add key here / Remove key / Remove all** manage the keys. Every change is undoable, and one drag is one step.
 
+### Lattices, curves and starting rigs
+
+The **Rig** menu in the Studio wraps the selected layer in a lattice (drag its points to bend the art), a curve (hair locks, tails) or a
+group, and can add starting rigs from layer names: if your layers are called like `Face`, `Eye L`, `Eye R`, `Iris L`, `Brow L`, `Nose`,
+`Mouth`, `Lip lower`, `Hair front`, `Hair back`, `Hair side L`, `Body`, the presets add head turn/nod/tilt, blinking, gaze, mouth, breathing
+and hair sway as sliders with key shapes. It is a starting point; every value can be changed with the key shape tools, and Undo takes
+it all back at once.
+
 ## Open an `.iki` file
 
 The Studio's **Open...** button also takes `.iki` files, the open character format of the [Iki project](https://github.com/zeikar/iki)

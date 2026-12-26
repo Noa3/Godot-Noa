@@ -42,7 +42,7 @@ static func _same_params(a: Array, b: Array) -> bool:
 static func properties_of(node_type: String) -> PackedStringArray:
 	match node_type:
 		"part": return PackedStringArray(["translate", "rotate", "scale", "opacity"])
-		"warp": return PackedStringArray(["offsets"])
+		"warp", "curve": return PackedStringArray(["offsets"])
 		"mesh": return PackedStringArray(["offsets", "opacity", "draw_order"])
 	return PackedStringArray()
 
@@ -60,6 +60,8 @@ static func rest_value(property: String, node: Dictionary) -> Variant:
 				count = (node.get("vertices", []) as Array).size()
 			elif node["type"] == "warp":
 				count = 2 * (int(node["cols"]) + 1) * (int(node["rows"]) + 1)
+			elif node["type"] == "curve":
+				count = 2 * int(node["count"])
 			var zeros := []
 			zeros.resize(count)
 			zeros.fill(0.0)

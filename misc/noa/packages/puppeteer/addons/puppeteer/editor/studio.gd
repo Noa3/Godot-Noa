@@ -46,6 +46,9 @@ var _psd_candidate := Vector2i.ZERO # (time, size) seen on the last check, waiti
 var _psd_unreadable := 0
 var _psd_pending := false # a changed PSD waits for the person (unsaved changes)
 var _timer: Timer
+var _rig_menu: MenuButton
+
+enum RigItem { LATTICE_3, LATTICE_5, CURVE_H, CURVE_V, GROUP, REMOVE, PRESETS, PRESET_FIRST = 100 }
 
 
 func _init() -> void:
@@ -69,6 +72,23 @@ func _init() -> void:
 	_watch.tooltip_text = "Update the figure when the PSD is saved by the painting program"
 	_watch.button_pressed = true
 	bar.add_child(_watch)
+	bar.add_child(VSeparator.new())
+	_rig_menu = MenuButton.new()
+	_rig_menu.text = "Rig"
+	_rig_menu.tooltip_text = "Lattices, curves and groups around the selected layer, and starting rigs made from layer names"
+	var rig_popup := _rig_menu.get_popup()
+	rig_popup.add_item("Lattice 3 x 3 around selection", RigItem.LATTICE_3)
+	rig_popup.add_item("Lattice 5 x 5 around selection", RigItem.LATTICE_5)
+	rig_popup.add_item("Curve, horizontal, around selection", RigItem.CURVE_H)
+	rig_popup.add_item("Curve, vertical, around selection", RigItem.CURVE_V)
+	rig_popup.add_item("Group selection", RigItem.GROUP)
+	rig_popup.add_item("Remove selected lattice, curve or group", RigItem.REMOVE)
+	rig_popup.add_separator()
+	rig_popup.add_item("Add all presets from layer names", RigItem.PRESETS)
+	for i in PuppeteerPresets.KINDS.size():
+		rig_popup.add_item("Preset: " + String(PuppeteerPresets.TITLES[PuppeteerPresets.KINDS[i]]), RigItem.PRESET_FIRST + i)
+	rig_popup.id_pressed.connect(_on_rig_item)
+	bar.add_child(_rig_menu)
 	bar.add_child(VSeparator.new())
 	bar.add_child(_button("Fit", "Show the whole figure", func() -> void: view.frame_figure()))
 	_status = Label.new()
@@ -400,6 +420,44 @@ func _on_tree_edited() -> void:
 	var item := _tree.get_edited()
 	if item != null and document != null:
 		document.set_node_hidden(String(item.get_metadata(0)), not item.is_checked(1))
+
+
+## The menu "Rig": works on the node selected in the tree (a layer, group, lattice or curve).
+func _on_rig_item(item_id: int) -> void:
+	if document == null:
+		return
+	var sel := view.selected
+	if item_id == RigItem.PRESETS or item_id >= RigItem.PRESET_FIRST:
+		var kinds: Array = [] if item_id == RigItem.PRESETS else [PuppeteerPresets.KINDS[item_id - RigItem.PRESET_FIRST]]
+		var report := document.apply_presets(kinds)
+		_set_status("Presets: %d added. Undo is available." % (report["applied"] as Array).size())
+		_show_text(PuppeteerPresets.describe(report))
+		return
+	if sel == "":
+		_set_status("Select a layer in the list first.")
+		return
+	var made := ""
+	match item_id:
+		RigItem.LATTICE_3: made = document.add_lattice([sel], 3, 3)
+		RigItem.LATTICE_5: made = document.add_lattice([sel], 5, 5)
+		RigItem.CURVE_H: made = document.add_curve([sel], 5, false)
+		RigItem.CURVE_V: made = document.add_curve([sel], 5, true)
+		RigItem.GROUP:
+			var box := PuppeteerDeformers.bounds_of(document.document, [sel])
+			made = document.add_group([sel], "Group", box.get_center())
+		RigItem.REMOVE:
+			var node := document.find_node(sel)
+			if not node.is_empty() and node["type"] != "mesh" and document.remove_deformer(sel):
+				_set_status("Removed %s; its layers stay where they are." % sel)
+			else:
+				_set_status("Select a lattice, curve or group to remove.")
+			return
+	if made == "":
+		_set_status("That did not work: the layer needs to be in the figure and have a size.")
+		return
+	_on_view_picked(made)
+	_tabs.current_tab = 1
+	_set_status("Added %s. Pick a slider in Key shapes and move its points to shape it." % made)
 
 
 func _on_view_picked(id: String) -> void:

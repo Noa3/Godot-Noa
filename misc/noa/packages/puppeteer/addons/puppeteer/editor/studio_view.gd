@@ -316,6 +316,13 @@ func _draw_overlay() -> void:
 	elif node["type"] == "warp":
 		var r: Array = node["rect"]
 		_overlay.draw_rect(Rect2(figure_to_screen(Vector2(r[0], r[1])), Vector2(r[2], r[3]) * zoom), gold, false, 2.0)
+	elif node["type"] == "curve":
+		var ctrl := backend.map_to_figure(selected, backend.get_local_points(selected))
+		var line := PackedVector2Array()
+		for p in ctrl:
+			line.append(figure_to_screen(p))
+		if line.size() >= 2:
+			_overlay.draw_polyline(line, gold, 2.0)
 	else:
 		var box := Rect2()
 		var first := true

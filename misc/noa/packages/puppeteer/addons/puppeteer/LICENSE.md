@@ -8,7 +8,7 @@ The package contains no code and no files from third parties (the Iki format des
 
 The `.iki` importer (`editor/iki_import.gd`) reads the open character format of the Iki project, https://github.com/zeikar/iki,
 Copyright (c) zeikar, MIT License. Only the format description was used to write it; no Iki code, no example characters and no
-art are part of this package. The MIT notice of that project:
+art are part of this package. The presets (`editor/presets.gd`) take the proportions of its auto-rig description (head units, how far features slide, the depth of the nose) as a model, with own numbers and own code. The MIT notice of that project:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
 > files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,

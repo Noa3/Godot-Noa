@@ -264,6 +264,43 @@ func remove_binding(node_id: String, property: String, params: Array) -> bool:
 	return _edit("Remove key shape of %s" % node_id, "", func(doc: Dictionary) -> bool: return PuppeteerKeyShapes.remove_binding(doc, node_id, property, params))
 
 
+## Puts the nodes [param ids] (which must share a parent) under a new lattice, curve or group; one undoable step. Return the new
+## node's id, "" if it did not work.
+func add_lattice(ids: Array, cols := 3, rows := 3) -> String:
+	return _make("Add lattice", func(doc: Dictionary) -> String: return PuppeteerDeformers.add_lattice(doc, ids, cols, rows))
+
+
+func add_curve(ids: Array, count := 5, vertical := false) -> String:
+	return _make("Add curve", func(doc: Dictionary) -> String: return PuppeteerDeformers.add_curve(doc, ids, count, vertical))
+
+
+func add_group(ids: Array, display_name := "Group", origin := Vector2.ZERO) -> String:
+	return _make("Add group", func(doc: Dictionary) -> String: return PuppeteerDeformers.group(doc, ids, "group", display_name, origin))
+
+
+## Takes a lattice, curve or group out again; its children keep their place.
+func remove_deformer(id: String) -> bool:
+	return _edit("Remove %s" % id, "", func(doc: Dictionary) -> bool: return PuppeteerDeformers.remove_deformer(doc, id))
+
+
+## Adds starting rigs from layers with role names (see [PuppeteerPresets]); [param kinds] empty = all. One undoable step, and none
+## if nothing was added. Returns the report (applied, skipped, parameters, roles).
+func apply_presets(kinds: Array = []) -> Dictionary:
+	var report := [{}]
+	_edit("Add presets", "", func(doc: Dictionary) -> bool:
+		report[0] = PuppeteerPresets.apply(doc, kinds)
+		return not (report[0]["applied"] as Array).is_empty())
+	return report[0]
+
+
+func _make(action: String, make: Callable) -> String:
+	var made := [""]
+	var ok := _edit(action, "", func(doc: Dictionary) -> bool:
+		made[0] = make.call(doc)
+		return made[0] != "")
+	return made[0] if ok else ""
+
+
 ## Runs [param edit] on a copy of the document; if it returns true the result is one undoable step.
 func _edit(action: String, merge_key: String, edit: Callable) -> bool:
 	var next := document.duplicate(true)

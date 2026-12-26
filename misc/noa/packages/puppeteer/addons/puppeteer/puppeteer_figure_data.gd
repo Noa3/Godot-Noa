@@ -89,6 +89,11 @@ static func validate(doc: Dictionary) -> PackedStringArray:
 			"warp":
 				if not d.has("rect") or not d.has("cols") or not d.has("rows") or int(d["cols"]) < 1 or int(d["rows"]) < 1:
 					out.append("Warp \"%s\" needs \"rect\", \"cols\" and \"rows\" (at least 1)." % id)
+			"curve":
+				if not d.has("from") or not d.has("to") or int(d.get("count", 0)) < 3 or (d["from"] as Array).size() != 2 or (d["to"] as Array).size() != 2:
+					out.append("Curve \"%s\" needs \"from\" and \"to\" ([x, y]) and \"count\" (at least 3 control points)." % id)
+				elif d["from"] == d["to"]:
+					out.append("Curve \"%s\": \"from\" and \"to\" must differ." % id)
 			"mesh":
 				var vc: int = (d.get("vertices", []) as Array).size() / 2
 				if vc < 3 or (d.get("uvs", []) as Array).size() != vc * 2 or (d.get("indices", []) as Array).size() % 3 != 0 or (d.get("indices", []) as Array).is_empty():
@@ -101,7 +106,7 @@ static func validate(doc: Dictionary) -> PackedStringArray:
 				if int(d.get("texture", 0)) >= tex_count:
 					out.append("Mesh \"%s\" uses texture %d but the figure lists %d." % [id, int(d.get("texture", 0)), tex_count])
 			_:
-				out.append("Node \"%s\": unknown type \"%s\" (part, warp or mesh)." % [id, String(d["type"])])
+				out.append("Node \"%s\": unknown type \"%s\" (part, warp, curve or mesh)." % [id, String(d["type"])])
 	for b: Variant in doc.get("bindings", []):
 		if not (b is Dictionary):
 			out.append("A binding must be an object.")

@@ -1212,6 +1212,12 @@ void ParticlesStorage::update_particles() {
 			particles->request_process_time = 0.0;
 		}
 
+		// Godot-Noa: the world origin was shifted but no simulation step ran (paused, fixed FPS between two steps):
+		// run a step with no time passing, so that the particles still move with the world.
+		if (particles->pending_world_shift != Vector3()) {
+			_particles_process(particles, 0.0);
+		}
+
 		// Copy particles to instance buffer and pack Color/Custom.
 		// We don't have camera information here, so don't copy here if we need camera information for view depth or align mode.
 

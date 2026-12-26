@@ -164,7 +164,7 @@ uniform float lifetime;
 uniform bool clear;
 uniform uint total_particles;
 uniform bool use_fractional_delta;
-uniform vec3 world_shift; // Godot-Noa: the world origin was shifted, move the particles.
+uniform vec3 world_shift;
 
 uint hash(uint x) {
 	x = ((x >> uint(16)) ^ x) * uint(0x45d9f3b);

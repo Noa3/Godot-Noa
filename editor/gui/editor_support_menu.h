@@ -33,13 +33,13 @@
 #include "scene/gui/popup_menu.h"
 
 // Godot-Noa: Small menu behind every "Donate" / "Support Development" entry.
-// The user chooses between supporting Godot Engine itself and Godot-Noa.
+// The user chooses between supporting Godot Engine itself and GodotN.
 class EditorSupportMenu : public PopupMenu {
 	GDCLASS(EditorSupportMenu, PopupMenu);
 
 	enum {
 		ITEM_GODOT,
-		ITEM_GODOT_NOA,
+		ITEM_GODOTN,
 	};
 
 	String ref;

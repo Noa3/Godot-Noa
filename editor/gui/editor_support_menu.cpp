@@ -35,17 +35,17 @@
 #include "scene/gui/control.h"
 #include "servers/display/display_server.h"
 
-// Godot-Noa: Where donations for Godot-Noa go (Noa's own PayPal link, given by Noa on 2026-12-26).
+// Godot-Noa: Where donations for GodotN go (Noa's own PayPal link, given by Noa on 2026-12-26).
 // Leave empty to show the entry greyed out. Never put an e-mail address here.
-static const char *GODOT_NOA_DONATE_URL = "https://paypal.me/Noa3Donation";
+static const char *GODOTN_DONATE_URL = "https://paypal.me/Noa3Donation";
 
 void EditorSupportMenu::_id_pressed(int p_id) {
 	switch (p_id) {
 		case ITEM_GODOT: {
 			OS::get_singleton()->shell_open(vformat("https://fund.godotengine.org/?ref=%s", ref));
 		} break;
-		case ITEM_GODOT_NOA: {
-			const String url = GODOT_NOA_DONATE_URL;
+		case ITEM_GODOTN: {
+			const String url = GODOTN_DONATE_URL;
 			if (!url.is_empty()) {
 				OS::get_singleton()->shell_open(url);
 			}
@@ -65,9 +65,9 @@ void EditorSupportMenu::popup_below(Control *p_control) {
 EditorSupportMenu::EditorSupportMenu() {
 	add_item(TTRC("Godot Engine"), ITEM_GODOT);
 	set_item_tooltip(-1, TTRC("Support the development of Godot Engine."));
-	add_item(TTRC("Godot-Noa"), ITEM_GODOT_NOA);
-	set_item_tooltip(-1, TTRC("Support the development of Godot-Noa."));
-	if (String(GODOT_NOA_DONATE_URL).is_empty()) {
+	add_item(TTRC("GodotN"), ITEM_GODOTN);
+	set_item_tooltip(-1, TTRC("Support the development of GodotN."));
+	if (String(GODOTN_DONATE_URL).is_empty()) {
 		set_item_disabled(-1, true);
 	}
 	connect("id_pressed", callable_mp(this, &EditorSupportMenu::_id_pressed));

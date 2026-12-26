@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXCollisionSphere" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Collision (Sphere): a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Particles bounce off a sphere when they move into it (like Collision Shape, Sphere, Solid in Unity). Connect the velocity output to the Velocity port of the particle output (Process).
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

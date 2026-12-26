@@ -1,0 +1,8 @@
+config_version=5
+
+[application]
+config/name="vfx_blocks_tests"
+run/main_scene="res://blocks_test.tscn"
+
+[rendering]
+renderer/rendering_method="forward_plus"

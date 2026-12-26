@@ -1334,6 +1334,10 @@ void main() {
 	hvec3 geo_normal = normalize(normal);
 #endif // NORMAL_USED
 
+#if defined(SSS_WRAP_LIGHT) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
+	g_sss_wrap = half(sss_strength);
+#endif
+
 #ifdef LIGHT_TRANSMITTANCE_USED
 #ifdef SSS_MODE_SKIN
 	transmittance_color.a = sss_strength;

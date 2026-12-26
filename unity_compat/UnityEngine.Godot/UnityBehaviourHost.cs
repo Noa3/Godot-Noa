@@ -1,0 +1,104 @@
+using System;
+using System.Collections;
+using System.Linq;
+using System.Reflection;
+
+namespace UnityEngine
+{
+    // Godot node that carries one Unity script. The importer attaches this script to a child of the GameObject node and
+    // stores the script's file and serialized fields in the node metadata "unity_components" (entry index in "unity_index").
+    [Godot.GlobalClass]
+    public partial class UnityBehaviourHost : Godot.Node
+    {
+        [Godot.Export] public string ScriptName { get; set; } = "";
+        [Godot.Export] public Godot.Collections.Dictionary Fields { get; set; } = new Godot.Collections.Dictionary();
+
+        MonoBehaviour instance;
+
+        public override void _EnterTree()
+        {
+            UnityRuntime.EnsureStarted(GetTree());
+            var go = GameObject.FromNode(GetParent() as Godot.Node3D);
+            if (go == null) { Debug.LogError("UnityBehaviourHost must be a child of a Node3D."); return; }
+            var type = FindType(ScriptName);
+            if (type == null) { Debug.LogWarning($"Unity script '{ScriptName}' was not found in any loaded assembly."); return; }
+            instance = (MonoBehaviour)Activator.CreateInstance(type, nonPublic: true);
+            instance.Attach(go);
+            go.RegisterExisting(instance);
+            Inject(instance, Fields);
+            UnityRuntime.RegisterBehaviour(instance);
+        }
+
+        public override void _ExitTree()
+        {
+            if (instance != null) UnityRuntime.UnregisterBehaviour(instance);
+            instance = null;
+        }
+
+        static Type FindType(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            name = System.IO.Path.GetFileNameWithoutExtension(name);
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] types;
+                try { types = asm.GetTypes(); } catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray(); }
+                foreach (var t in types)
+                    if (t.Name == name && typeof(MonoBehaviour).IsAssignableFrom(t) && !t.IsAbstract) return t;
+            }
+            return null;
+        }
+
+        static void Inject(object target, Godot.Collections.Dictionary fields)
+        {
+            foreach (var f in target.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                bool serialized = f.IsPublic || f.GetCustomAttribute<SerializeField>() != null;
+                if (!serialized || f.IsInitOnly || f.GetCustomAttribute<HideInInspector>() != null && !fields.ContainsKey(f.Name)) continue;
+                if (!fields.ContainsKey(f.Name)) continue;
+                try { f.SetValue(target, SerializedValue.Convert(fields[f.Name].Obj, f.FieldType)); }
+                catch (Exception e) { Debug.LogWarning($"Field {target.GetType().Name}.{f.Name}: {e.Message}"); }
+            }
+        }
+    }
+
+    static class SerializedValue
+    {
+        public static object Convert(object v, Type t)
+        {
+            if (v == null) return t.IsValueType ? Activator.CreateInstance(t) : null;
+            if (t == typeof(int)) return (int)System.Convert.ToDouble(v);
+            if (t == typeof(long)) return (long)System.Convert.ToDouble(v);
+            if (t == typeof(float)) return System.Convert.ToSingle(v);
+            if (t == typeof(double)) return System.Convert.ToDouble(v);
+            if (t == typeof(bool)) return System.Convert.ToDouble(v) != 0.0;
+            if (t == typeof(string)) return v.ToString();
+            if (t.IsEnum) return Enum.ToObject(t, (int)System.Convert.ToDouble(v));
+            if (v is Godot.Collections.Dictionary d)
+            {
+                float F(string k, float def = 0f) => d.ContainsKey(k) ? System.Convert.ToSingle(d[k].Obj) : def;
+                if (t == typeof(Vector3)) return new Vector3(F("x"), F("y"), F("z"));
+                if (t == typeof(Vector2)) return new Vector2(F("x"), F("y"));
+                if (t == typeof(Quaternion)) return new Quaternion(F("x"), F("y"), F("z"), F("w", 1f));
+                if (t == typeof(Color)) return new Color(F("r", 1f), F("g", 1f), F("b", 1f), F("a", 1f));
+                // Object references ({fileID, guid}) are not resolved yet.
+                return null;
+            }
+            if (v is Godot.Collections.Array arr && t.IsArray)
+            {
+                var et = t.GetElementType();
+                var result = Array.CreateInstance(et, arr.Count);
+                for (int i = 0; i < arr.Count; i++) result.SetValue(Convert(arr[i].Obj, et), i);
+                return result;
+            }
+            if (v is Godot.Collections.Array arr2 && t.IsGenericType && t.GetGenericTypeDefinition() == typeof(System.Collections.Generic.List<>))
+            {
+                var et = t.GetGenericArguments()[0];
+                var list = (IList)Activator.CreateInstance(t);
+                for (int i = 0; i < arr2.Count; i++) list.Add(Convert(arr2[i].Obj, et));
+                return list;
+            }
+            return null;
+        }
+    }
+}

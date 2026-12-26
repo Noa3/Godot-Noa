@@ -1,0 +1,489 @@
+/**************************************************************************/
+/*  material_types.cpp                                                    */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "material_types.h"
+
+#include "core/object/class_db.h"
+
+HashMap<StringName, Ref<Shader>> ShaderPresetMaterial::shaders;
+
+void ShaderPresetMaterial::_bind_methods() {
+}
+
+void ShaderPresetMaterial::_validate_property(PropertyInfo &p_property) const {
+	// The shader belongs to the class. It is neither shown nor saved, so a later version of the shader reaches
+	// every scene and no scene carries a copy of the code.
+	if (p_property.name == "shader") {
+		p_property.usage = PROPERTY_USAGE_NONE;
+	}
+}
+
+void ShaderPresetMaterial::_use_shader(const StringName &p_id, const char *p_code) {
+	Ref<Shader> shader;
+	HashMap<StringName, Ref<Shader>>::Iterator it = shaders.find(p_id);
+	if (it) {
+		shader = it->value;
+	} else {
+		shader.instantiate();
+		shader->set_code(String::utf8(p_code));
+		shaders[p_id] = shader;
+	}
+	set_shader(shader);
+}
+
+void ShaderPresetMaterial::cleanup_shaders() {
+	shaders.clear();
+}
+
+static const char *sheen_shader_code = R"GDSHADER(
+// Godot-Noa: shader of SheenMaterial (cloth, velvet, satin).
+shader_type spatial;
+render_mode diffuse_lambert, specular_schlick_ggx;
+
+group_uniforms surface;
+uniform vec4 albedo : source_color = vec4(0.45, 0.06, 0.1, 1.0);
+uniform sampler2D albedo_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float normal_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.85;
+uniform vec2 uv_scale = vec2(1.0, 1.0);
+
+group_uniforms sheen;
+uniform vec4 sheen_color : source_color = vec4(0.95, 0.5, 0.55, 1.0);
+uniform float sheen_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float sheen_roughness : hint_range(0.05, 1.0, 0.01) = 0.35;
+
+void fragment() {
+	vec2 uv = UV * uv_scale;
+	ALBEDO = albedo.rgb * texture(albedo_texture, uv).rgb;
+	ROUGHNESS = roughness;
+	SPECULAR = 0.25;
+	NORMAL_MAP = texture(normal_texture, uv).rgb;
+	NORMAL_MAP_DEPTH = normal_strength;
+}
+
+void light() {
+	// Diffuse: plain Lambert (cloth has no hard specular highlight).
+	float n_dot_l = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += n_dot_l * ATTENUATION * LIGHT_COLOR / PI;
+
+	// Sheen: Charlie distribution with the Neubelt visibility term (the cloth model of the Filament renderer).
+	float n_dot_v = clamp(dot(NORMAL, VIEW), 0.001, 1.0);
+	vec3 h = normalize(LIGHT + VIEW);
+	float n_dot_h = clamp(dot(NORMAL, h), 0.0, 1.0);
+	float alpha = sheen_roughness * sheen_roughness;
+	float inv_alpha = 1.0 / alpha;
+	float sin2h = max(1.0 - n_dot_h * n_dot_h, 0.0078125);
+	float d = (2.0 + inv_alpha) * pow(sin2h, inv_alpha * 0.5) / (2.0 * PI);
+	float v = 1.0 / (4.0 * (n_dot_l + n_dot_v - n_dot_l * n_dot_v));
+	SPECULAR_LIGHT += sheen_color.rgb * sheen_strength * d * v * n_dot_l * ATTENUATION * LIGHT_COLOR;
+}
+)GDSHADER";
+
+SheenMaterial::SheenMaterial() {
+	_use_shader(SNAME("SheenMaterial"), sheen_shader_code);
+}
+
+static const char *iridescent_shader_code = R"GDSHADER(
+// Godot-Noa: shader of IridescentMaterial (thin-film interference, an approximation). Thickness in nm.
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+
+group_uniforms surface;
+uniform vec4 albedo : source_color = vec4(0.04, 0.04, 0.06, 1.0);
+uniform sampler2D albedo_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float normal_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.15;
+uniform float metallic : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform vec2 uv_scale = vec2(1.0, 1.0);
+
+group_uniforms film;
+uniform float iridescence : hint_range(0.0, 1.0, 0.01) = 1.0;
+uniform float film_thickness : hint_range(50.0, 1500.0, 1.0) = 420.0;
+uniform float film_ior : hint_range(1.0, 2.6, 0.01) = 1.45;
+uniform sampler2D thickness_texture : filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform float thickness_variation : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float film_metallic : hint_range(0.0, 1.0, 0.01) = 0.8;
+
+void fragment() {
+	vec2 uv = UV * uv_scale;
+	vec3 base = albedo.rgb * texture(albedo_texture, uv).rgb;
+	NORMAL_MAP = texture(normal_texture, uv).rgb;
+	NORMAL_MAP_DEPTH = normal_strength;
+
+	// Path difference inside the film for the red, green and blue wavelengths (nm).
+	float cos_i = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+	float sin2_t = (1.0 - cos_i * cos_i) / (film_ior * film_ior);
+	float cos_t = sqrt(max(1.0 - sin2_t, 0.0));
+	float thickness = film_thickness * mix(1.0, texture(thickness_texture, uv).r * 2.0, thickness_variation);
+	vec3 wavelength = vec3(650.0, 532.0, 450.0);
+	vec3 phase = 4.0 * PI * film_ior * thickness * cos_t / wavelength;
+	// One phase jump of half a wave at the top of the film: no thickness, no reflection.
+	vec3 film = 0.5 - 0.5 * cos(phase);
+	// The thin-film reflection tints the specular colour, so the film acts like a colored metal.
+	vec3 tint = clamp(film * 1.7, 0.0, 1.0);
+
+	ALBEDO = mix(base, tint, iridescence);
+	METALLIC = mix(metallic, film_metallic, iridescence);
+	ROUGHNESS = roughness;
+	SPECULAR = 0.5;
+}
+)GDSHADER";
+
+IridescentMaterial::IridescentMaterial() {
+	_use_shader(SNAME("IridescentMaterial"), iridescent_shader_code);
+}
+
+static const char *skin_shader_code = R"GDSHADER(
+// Godot-Noa: shader of SkinMaterial (human skin).
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx, sss_mode_skin;
+
+group_uniforms surface;
+uniform vec4 albedo : source_color = vec4(0.86, 0.62, 0.52, 1.0);
+uniform sampler2D albedo_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float normal_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.5;
+uniform float specular : hint_range(0.0, 1.0, 0.01) = 0.4;
+uniform sampler2D ao_texture : filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform vec4 ao_tint : source_color = vec4(0.6, 0.2, 0.15, 1.0);
+uniform vec2 uv_scale = vec2(1.0, 1.0);
+
+group_uniforms pores;
+uniform sampler2D detail_normal_texture : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float detail_scale : hint_range(1.0, 64.0, 0.1) = 16.0;
+uniform float detail_strength : hint_range(0.0, 2.0, 0.01) = 0.0;
+
+group_uniforms subsurface;
+uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.6;
+uniform sampler2D sss_mask : filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform vec4 transmittance_color : source_color = vec4(0.85, 0.2, 0.12, 1.0);
+// Distance in cm at which light shining through falls to 37 percent (ears are about 0.5 cm thick). Needs a light with shadows.
+uniform float light_distance_cm : hint_range(0.05, 20.0, 0.05) = 0.6;
+uniform float transmittance_boost : hint_range(0.0, 1.0, 0.01) = 0.2;
+
+group_uniforms fuzz;
+uniform float fuzz : hint_range(0.0, 1.0, 0.01) = 0.25;
+
+void fragment() {
+	vec2 uv = UV * uv_scale;
+	vec3 base = albedo.rgb * texture(albedo_texture, uv).rgb;
+	float ao = texture(ao_texture, uv).r;
+	// Cavities are not just darker, they are redder: blood shows through the thin skin there.
+	ALBEDO = base * mix(ao_tint.rgb, vec3(1.0), ao);
+	ROUGHNESS = roughness;
+	SPECULAR = specular;
+
+	vec3 n = texture(normal_texture, uv).rgb * 2.0 - 1.0;
+	if (detail_strength > 0.0) {
+		// Pores and fine wrinkles: a second normal map at a small scale, added to the first.
+		vec3 d = texture(detail_normal_texture, UV * detail_scale).rgb * 2.0 - 1.0;
+		n = normalize(vec3(n.xy + d.xy * detail_strength, n.z));
+	}
+	NORMAL_MAP = n * 0.5 + 0.5;
+	NORMAL_MAP_DEPTH = normal_strength;
+
+	SSS_STRENGTH = sss_strength * texture(sss_mask, uv).r;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	// Light that shines through thin parts. Only Forward+ has it (the Mobile shader does not compile with it).
+	SSS_TRANSMITTANCE_COLOR = transmittance_color;
+	SSS_TRANSMITTANCE_DEPTH = light_distance_cm * 0.0825; // The engine's depth is 8.25 times the distance in meters.
+	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
+#endif
+
+	// Peach fuzz: the fine hair on skin catches light at grazing angles.
+	RIM = fuzz;
+	RIM_TINT = 0.4;
+	AO = ao;
+	AO_LIGHT_AFFECT = 0.5;
+}
+)GDSHADER";
+
+SkinMaterial::SkinMaterial() {
+	_use_shader(SNAME("SkinMaterial"), skin_shader_code);
+}
+
+static const char *translucent_shader_code = R"GDSHADER(
+// Godot-Noa: shader of TranslucentMaterial (wax, leaves, marble, snow and other light-through materials).
+shader_type spatial;
+// Double sided: leaves and thin shells are single surfaces, and the shadow map needs the back face of them to measure thickness.
+render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
+
+group_uniforms surface;
+uniform vec4 albedo : source_color = vec4(0.93, 0.84, 0.66, 1.0);
+uniform sampler2D albedo_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float normal_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.45;
+uniform float specular : hint_range(0.0, 1.0, 0.01) = 0.5;
+uniform vec2 uv_scale = vec2(1.0, 1.0);
+
+group_uniforms subsurface;
+// Strength of the screen-space scattering. It also scales the light shining through (the engine multiplies both).
+uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.7;
+uniform sampler2D sss_mask : filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform vec4 transmittance_color : source_color = vec4(1.0, 0.62, 0.3, 1.0);
+// Distance in cm at which light shining through falls to 37 percent. Needs a light with shadows.
+uniform float light_distance_cm : hint_range(0.05, 50.0, 0.05) = 1.5;
+uniform float transmittance_boost : hint_range(0.0, 1.0, 0.01) = 0.3;
+
+group_uniforms backlight;
+// Light that arrives from behind the surface, for parts of a fixed thickness such as leaves. It does not need the shadow map to
+// measure a thickness, so it looks the same at any distance, and it works in Mobile and Compatibility too. Other objects still
+// shade it. 0 = off.
+uniform vec4 backlight_color : source_color = vec4(0.55, 0.9, 0.3, 1.0);
+uniform float backlight_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+
+void fragment() {
+	vec2 uv = UV * uv_scale;
+	ALBEDO = albedo.rgb * texture(albedo_texture, uv).rgb;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility keeps colour uniforms in sRGB and converts only ALBEDO and EMISSION itself, so BACKLIGHT needs it done here.
+	vec3 backlight_srgb = backlight_color.rgb;
+	vec3 backlight_linear = mix(pow((backlight_srgb + 0.055) / 1.055, vec3(2.4)), backlight_srgb / 12.92, step(backlight_srgb, vec3(0.04045)));
+	BACKLIGHT = backlight_linear * backlight_strength;
+#else
+	BACKLIGHT = backlight_color.rgb * backlight_strength;
+#endif
+	ROUGHNESS = roughness;
+	SPECULAR = specular;
+	NORMAL_MAP = texture(normal_texture, uv).rgb;
+	NORMAL_MAP_DEPTH = normal_strength;
+	SSS_STRENGTH = sss_strength * texture(sss_mask, uv).r;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	SSS_TRANSMITTANCE_COLOR = transmittance_color;
+	SSS_TRANSMITTANCE_DEPTH = light_distance_cm * 0.0825; // The engine's depth is 8.25 times the distance in meters.
+	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
+#endif
+}
+)GDSHADER";
+
+TranslucentMaterial::TranslucentMaterial() {
+	_use_shader(SNAME("TranslucentMaterial"), translucent_shader_code);
+	set_preset(PRESET_WAX);
+	preset = PRESET_CUSTOM; // The values are wax, but the inspector should not claim a preset the user may have changed.
+}
+
+void TranslucentMaterial::set_preset(Preset p_preset) {
+	preset = p_preset;
+	// Light distance in cm is the e-fold distance of the transmitted light. Skin and marble follow the diffusion lengths of
+	// Jensen et al. 2001 (about 0.4 cm and 0.85 cm for red), wax, leaf and snow are artistic estimates.
+	struct PresetValues {
+		Color albedo;
+		float roughness;
+		float sss_strength;
+		Color transmittance_color;
+		float light_distance_cm;
+		float boost;
+		float backlight;
+	};
+	static const PresetValues values[PRESET_MAX] = {
+		{ Color(), 0, 0, Color(), 0, 0, 0 }, // custom: nothing is changed
+		{ Color(0.93, 0.84, 0.66), 0.45f, 0.7f, Color(1.0, 0.62, 0.3), 1.5f, 0.3f, 0.0f }, // wax
+		// Leaf: a fixed thickness, so no scattering or shadow-map thickness (those need a sharp map and fade out with distance);
+		// the light from behind is the backlight, which is the same at any distance and also works in Mobile and Compatibility.
+		{ Color(0.22, 0.5, 0.1), 0.55f, 0.0f, Color(0.6, 1.0, 0.25), 1.0f, 0.3f, 0.6f }, // leaf
+		{ Color(0.92, 0.9, 0.86), 0.15f, 0.6f, Color(0.95, 0.92, 0.85), 0.85f, 0.2f, 0.0f }, // marble
+		{ Color(0.95, 0.97, 1.0), 0.6f, 0.7f, Color(0.65, 0.85, 1.0), 4.0f, 0.3f, 0.0f }, // snow
+	};
+	if (p_preset != PRESET_CUSTOM) {
+		const PresetValues &v = values[p_preset];
+		set_shader_parameter("albedo", v.albedo);
+		set_shader_parameter("roughness", v.roughness);
+		set_shader_parameter("sss_strength", v.sss_strength);
+		set_shader_parameter("transmittance_color", v.transmittance_color);
+		set_shader_parameter("light_distance_cm", v.light_distance_cm);
+		set_shader_parameter("transmittance_boost", v.boost);
+		set_shader_parameter("backlight_strength", v.backlight);
+	}
+	notify_property_list_changed();
+}
+
+TranslucentMaterial::Preset TranslucentMaterial::get_preset() const {
+	return preset;
+}
+
+void TranslucentMaterial::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_preset", "preset"), &TranslucentMaterial::set_preset);
+	ClassDB::bind_method(D_METHOD("get_preset"), &TranslucentMaterial::get_preset);
+	// Not stored: a preset only fills in the values below it, which are stored themselves.
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "preset", PROPERTY_HINT_ENUM, "Custom,Wax,Leaf,Marble,Snow", PROPERTY_USAGE_EDITOR), "set_preset", "get_preset");
+
+	BIND_ENUM_CONSTANT(PRESET_CUSTOM);
+	BIND_ENUM_CONSTANT(PRESET_WAX);
+	BIND_ENUM_CONSTANT(PRESET_LEAF);
+	BIND_ENUM_CONSTANT(PRESET_MARBLE);
+	BIND_ENUM_CONSTANT(PRESET_SNOW);
+}
+
+static const char *hair_shader_code = R"GDSHADER(
+// Godot-Noa: shader of HairMaterial (hair and fur cards).
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_schlick_ggx;
+
+group_uniforms colour;
+uniform vec4 root_color : source_color = vec4(0.09, 0.055, 0.035, 1.0);
+uniform vec4 tip_color : source_color = vec4(0.32, 0.2, 0.1, 1.0);
+uniform bool tip_at_v_one = true;
+uniform float gradient_start : hint_range(0.0, 1.0, 0.01) = 0.1;
+uniform float gradient_end : hint_range(0.0, 1.0, 0.01) = 0.9;
+uniform float color_variation : hint_range(0.0, 1.0, 0.01) = 0.15;
+
+group_uniforms strands;
+uniform sampler2D strand_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform sampler2D flow_texture : hint_anisotropy, filter_linear_mipmap, repeat_enable;
+uniform float alpha_cutoff : hint_range(0.0, 1.0, 0.01) = 0.5;
+uniform vec2 uv_scale = vec2(1.0, 1.0);
+
+group_uniforms light;
+uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.4;
+uniform float anisotropy : hint_range(0.0, 1.0, 0.01) = 0.85;
+uniform float specular : hint_range(0.0, 1.0, 0.01) = 0.6;
+uniform float translucency : hint_range(0.0, 1.0, 0.01) = 0.25;
+uniform float sheen : hint_range(0.0, 1.0, 0.01) = 0.2;
+
+void fragment() {
+	vec2 uv = UV * uv_scale;
+	vec4 strand = texture(strand_texture, uv);
+	ALPHA = strand.a;
+	ALPHA_SCISSOR_THRESHOLD = alpha_cutoff;
+
+	float t = tip_at_v_one ? UV.y : 1.0 - UV.y;
+	t = smoothstep(gradient_start, gradient_end, t);
+	// A little brightness variation per strand (the strand texture's colour).
+	vec3 base = mix(root_color.rgb, tip_color.rgb, t) * mix(vec3(1.0), strand.rgb * 1.6, color_variation);
+	ALBEDO = base;
+	ROUGHNESS = roughness;
+	SPECULAR = specular;
+	ANISOTROPY = anisotropy;
+	ANISOTROPY_FLOW = texture(flow_texture, uv).rg;
+	BACKLIGHT = base * translucency;
+	RIM = sheen;
+	RIM_TINT = 0.5;
+}
+)GDSHADER";
+
+HairMaterial::HairMaterial() {
+	_use_shader(SNAME("HairMaterial"), hair_shader_code);
+}
+
+static const char *eye_shader_code = R"GDSHADER(
+// Godot-Noa: shader of EyeMaterial (iris below a glossy cornea, pupil, sclera).
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+
+group_uniforms layout;
+uniform vec2 iris_center = vec2(0.5, 0.5);
+uniform float iris_radius : hint_range(0.01, 0.5, 0.001) = 0.18;
+
+group_uniforms iris;
+uniform vec4 iris_color_inner : source_color = vec4(0.35, 0.22, 0.08, 1.0);
+uniform vec4 iris_color_outer : source_color = vec4(0.12, 0.3, 0.2, 1.0);
+uniform sampler2D iris_texture : source_color, filter_linear_mipmap, repeat_disable, hint_default_white;
+uniform float iris_texture_amount : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float pupil_size : hint_range(0.0, 1.0, 0.01) = 0.35;
+uniform float limbal_ring : hint_range(0.0, 1.0, 0.01) = 0.6;
+uniform float iris_depth : hint_range(0.0, 0.2, 0.001) = 0.045;
+
+group_uniforms sclera;
+uniform vec4 sclera_color : source_color = vec4(0.9, 0.88, 0.86, 1.0);
+uniform sampler2D sclera_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform float redness : hint_range(0.0, 1.0, 0.01) = 0.0;
+
+group_uniforms surface;
+uniform float cornea_roughness : hint_range(0.0, 0.5, 0.005) = 0.04;
+uniform float sclera_roughness : hint_range(0.0, 1.0, 0.01) = 0.3;
+uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void fragment() {
+	// Tangent frame from the screen-space derivatives, so the mesh needs no tangents.
+	vec3 dp1 = dFdx(VERTEX);
+	vec3 dp2 = dFdy(VERTEX);
+	vec2 duv1 = dFdx(UV);
+	vec2 duv2 = dFdy(UV);
+	vec3 dp2perp = cross(dp2, NORMAL);
+	vec3 dp1perp = cross(NORMAL, dp1);
+	vec3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
+	vec3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+	float inv_max = inversesqrt(max(dot(tangent, tangent), dot(bitangent, bitangent)) + 1e-12);
+	tangent *= inv_max;
+	bitangent *= inv_max;
+	vec3 view = normalize(VIEW);
+	vec3 view_t = vec3(dot(view, tangent), dot(view, bitangent), dot(view, NORMAL));
+
+	vec2 uvc = UV - iris_center;
+	// Where the cornea ends (seen straight from the front) the surface turns into sclera.
+	float iris_mask = 1.0 - smoothstep(iris_radius * 0.96, iris_radius * 1.04, length(uvc));
+
+	// The iris lies below the cornea: shift what is seen there against the view direction.
+	vec2 ruv = uvc + view_t.xy / max(view_t.z, 0.25) * iris_depth;
+	float r = length(ruv) / iris_radius;
+	float ang = atan(ruv.y, ruv.x);
+
+	// Iris: colour from the pupil edge to the outer edge, radial streaks, a lighter ring around the pupil.
+	float streaks = value_noise(vec2(ang * 9.0, r * 3.0)) * 0.6 + value_noise(vec2(ang * 23.0, r * 6.0)) * 0.4;
+	vec3 iris = mix(iris_color_inner.rgb, iris_color_outer.rgb, smoothstep(0.25, 0.95, r));
+	iris *= 0.65 + 0.7 * streaks;
+	iris = mix(iris, texture(iris_texture, ruv / iris_radius * 0.5 + 0.5).rgb, iris_texture_amount);
+	iris *= 1.0 - limbal_ring * smoothstep(0.7, 1.0, r);
+	float pupil_r = mix(0.15, 0.6, pupil_size);
+	float pupil = smoothstep(pupil_r + 0.04, pupil_r - 0.04, r);
+	iris *= 1.0 - pupil;
+
+	vec3 sclera = sclera_color.rgb * texture(sclera_texture, UV * 4.0).rgb;
+	float veins = value_noise(UV * 60.0) * value_noise(UV * 25.0 + 7.0);
+	sclera = mix(sclera, vec3(0.75, 0.25, 0.22), redness * smoothstep(0.15, 0.6, veins));
+
+	ALBEDO = mix(sclera, iris, iris_mask);
+	ROUGHNESS = mix(sclera_roughness, cornea_roughness, iris_mask);
+	// The cornea is a wet, clear dome over the iris and the sclera is wet as well.
+	SPECULAR = 0.55;
+	SSS_STRENGTH = sss_strength * (1.0 - iris_mask);
+}
+)GDSHADER";
+
+EyeMaterial::EyeMaterial() {
+	_use_shader(SNAME("EyeMaterial"), eye_shader_code);
+}

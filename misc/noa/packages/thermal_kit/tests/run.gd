@@ -179,8 +179,18 @@ func test_linux_source() -> void:
 	write_file(sys.path_join("class/hwmon/hwmon4/temp1_input"), "99000\n")  # ignored
 	write_file(sys.path_join("class/hwmon/hwmon5/name"), "broken\n")
 	write_file(sys.path_join("class/hwmon/hwmon5/temp1_input"), "-273150\n")  # unplugged sensor, skipped
+	var linux := OS.get_name() == "Linux"
+	if linux:
+		# A sensor that is not connected: every read fails (ENODATA / EIO) and the end of the file is never reported.
+		# /proc/self/mem does the same for a read at offset 0. The file is linked into the fake tree like a sensor.
+		write_file(sys.path_join("class/hwmon/hwmon6/name"), "unplugged\n")
+		OS.execute("ln", ["-s", "/proc/self/mem", sys.path_join("class/hwmon/hwmon6/temp1_input")])
 	var s := ThermalSourceLinux.new()
 	s.sys_root = sys
+	if linux:
+		var started := Time.get_ticks_msec()
+		check(s._read_text("/proc/self/mem") == "", "a file that fails every read gives an empty text and does not hang")
+		check(Time.get_ticks_msec() - started < 2000, "reading a file that never ends is quick")
 	# Real files of /proc and /sys report a wrong size (0 or 4096): they must be read line by line.
 	if OS.get_name() == "Linux" and FileAccess.file_exists("/proc/self/status"):
 		check(s._read_text("/proc/self/status").contains("Name:"), "a file of /proc is read completely")
@@ -190,6 +200,16 @@ func test_linux_source() -> void:
 	check(r.level == 2, "91 C with default thresholds [80,88,95,100] is moderate (got %d)" % r.level)
 	check(str(r.extra.get("hottest_sensor", "")).contains("amdgpu"), "hottest sensor named")
 	check(r.extra.get("sensors_read", 0) == 2, "2 sensors counted (ignored and impossible ones skipped), got %s" % r.extra.get("sensors_read"))
+	if linux:
+		# The unplugged sensor is paused after three failed polls, so it is not asked on every poll.
+		s.poll()
+		s.poll()
+		var dead_pause := 0
+		for sensor in s._sensors:
+			if str(sensor["name"]).contains("unplugged"):
+				dead_pause = int(sensor["retry_at"])
+		check(dead_pause > 0, "a sensor that fails three polls in a row is paused")
+		check(s.poll().available, "the other sensors keep working next to a failing one")
 	# only_names narrows to the cpu
 	s.only_names = PackedStringArray(["x86_pkg"])
 	s.rescan()

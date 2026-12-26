@@ -30,6 +30,7 @@
 
 #include "unity_scene_converter.h"
 
+#include "unity_line_converter.h"
 #include "unity_project.h"
 
 #include "core/io/image.h"
@@ -70,6 +71,8 @@ enum {
 	CLASS_MESH_COLLIDER = 64,
 	CLASS_BOX_COLLIDER = 65,
 	CLASS_AUDIO_SOURCE = 82,
+	CLASS_TRAIL_RENDERER = 96,
+	CLASS_LINE_RENDERER = 120,
 	CLASS_RENDER_SETTINGS = 104,
 	CLASS_LIGHT = 108,
 	CLASS_MONO_BEHAVIOUR = 114,
@@ -739,6 +742,32 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				a->set_volume_db(Math::linear_to_db(UnityYAML::to_float(c->data.get("m_Volume", 1.0), 1.0)));
 				_add_node(r_primary, a, p_name, "Audio");
 			} break;
+			case CLASS_TRAIL_RENDERER:
+			case CLASS_LINE_RENDERER: {
+				UnityLineConverter::Inputs inputs;
+				inputs.component = c;
+				inputs.name = p_name;
+				Variant mats = c->data.get("m_Materials", Array());
+				if (mats.get_type() == Variant::ARRAY && Array(mats).size() > 0) {
+					Array arr = mats;
+					inputs.material = _load_material(arr[0]);
+				}
+				Node3D *line = c->class_id == CLASS_TRAIL_RENDERER ? UnityLineConverter::convert_trail(inputs, warnings) : UnityLineConverter::convert_line(inputs, warnings);
+				if (line) {
+					_add_node(r_primary, line, p_name, c->class_id == CLASS_TRAIL_RENDERER ? "Trail" : "Line");
+				}
+			} break;
+			case CLASS_MONO_BEHAVIOUR: {
+				if (UnityLineConverter::is_spline_container(c->data)) {
+					UnityLineConverter::Inputs inputs;
+					inputs.component = c;
+					inputs.name = p_name;
+					Node3D *spline = UnityLineConverter::convert_spline_container(inputs, warnings);
+					if (spline) {
+						_add_node(r_primary, spline, p_name, "Spline");
+					}
+				}
+			} break;
 			default:
 				break;
 		}
@@ -747,6 +776,9 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 	// Scripts and unsupported components are recorded on the primary node.
 	Array script_info;
 	for (const UnityYAML::Document *c : p_components) {
+		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityLineConverter::is_spline_container(c->data)) {
+			continue; // Converted to a Path3D above.
+		}
 		if (c->class_id == CLASS_MONO_BEHAVIOUR) {
 			Dictionary info;
 			const String script_guid = _ref_guid(c->data.get("m_Script", Variant()));
@@ -776,6 +808,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				case CLASS_LIGHT:
 				case CLASS_CAMERA:
 				case CLASS_AUDIO_SOURCE:
+				case CLASS_TRAIL_RENDERER:
+				case CLASS_LINE_RENDERER:
 				case 81: // AudioListener is implicit in Godot.
 					break;
 				default:

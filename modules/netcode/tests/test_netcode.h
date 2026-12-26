@@ -505,6 +505,37 @@ TEST_CASE("[NetStateSchema] fields can be saved as data") {
 	CHECK(t->encode(state) == s->encode(state));
 }
 
+TEST_CASE("[NetSnapshotBuffer] exact world positions are interpolated exactly (needs the large world module)") {
+	if (!ClassDB::class_exists("WorldPosition")) {
+		return;
+	}
+	auto make = [](const Vector3i &p_cell, const Vector3 &p_offset, int p_space) {
+		Variant v = ClassDB::instantiate("WorldPosition");
+		Object *o = v;
+		o->set("space_id", p_space);
+		o->set("cell", p_cell);
+		o->set("offset", p_offset);
+		return v;
+	};
+	Ref<NetSnapshotBuffer> buf;
+	buf.instantiate();
+	// 3 million meters from the origin, where a float cannot tell 1 m steps apart reliably.
+	buf->push(0.0, make_values(make(Vector3i(3000, 0, 0), Vector3(0.25, 0, 0), 0)));
+	buf->push(1.0, make_values(make(Vector3i(3000, 0, 0), Vector3(4.25, 0, 0), 0)));
+	const Array mid_sample = buf->sample(0.5);
+	Object *mid = mid_sample[0];
+	REQUIRE(mid != nullptr);
+	CHECK(Vector3i(mid->get("cell")) == Vector3i(3000, 0, 0));
+	CHECK(Vector3(mid->get("offset")).x == doctest::Approx(2.25));
+	// A jump into another space is not interpolated.
+	buf->push(2.0, make_values(make(Vector3i(0, 0, 0), Vector3(1, 0, 0), 5)));
+	const Array held_sample = buf->sample(1.5);
+	Object *held = held_sample[0];
+	REQUIRE(held != nullptr);
+	CHECK(int(held->get("space_id")) == 0);
+	CHECK(Vector3(held->get("offset")).x == doctest::Approx(4.25));
+}
+
 TEST_CASE("[NetStateSchema] exact world positions (needs the large world module)") {
 	if (!ClassDB::class_exists("WorldPosition")) {
 		return; // Not part of this build.
@@ -539,7 +570,9 @@ TEST_CASE("[NetStateSchema] exact world positions (needs the large world module)
 	const Array applied = s->decode(delta, s->quantize(state));
 	REQUIRE(applied.size() == 2);
 	CHECK(bool(applied[1]) == false);
-	CHECK(Vector3i(Object::cast_to<Object>(applied[0])->get("cell")) == Vector3i(-1500000, 7, 123456));
+	Object *kept = applied[0];
+	REQUIRE(kept != nullptr);
+	CHECK(Vector3i(kept->get("cell")) == Vector3i(-1500000, 7, 123456));
 }
 
 } // namespace TestNetcode

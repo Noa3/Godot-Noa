@@ -103,10 +103,12 @@ Variant NetSnapshotBuffer::interpolate_values(const Variant &p_from, const Varia
 			// Another space (a different scale or world): nothing to slide between.
 			return p_weight >= 1.0 ? p_to : p_from;
 		}
-		const Variant arg = p_to;
+		// relative_to() is "this as seen from the other": the way from a to b is b.relative_to(a).
+		Object *b = p_to;
+		const Variant arg = p_from;
 		const Variant *args[1] = { &arg };
 		Callable::CallError err;
-		const Variant diff = a->callp(SNAME("relative_to"), args, 1, err);
+		const Variant diff = b->callp(SNAME("relative_to"), args, 1, err);
 		if (err.error != Callable::CallError::CALL_OK || diff.get_type() != Variant::VECTOR3) {
 			// Different spaces or no common reference: jump.
 			return p_weight >= 1.0 ? p_to : p_from;

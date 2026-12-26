@@ -32,6 +32,43 @@ func _filled(x: int, y: int, layer: int) -> bool:
 	# Smooth blobs, roughly like terrain: about 45 percent of the cells are solid.
 	return sin(x * 0.07 + layer) + sin(y * 0.05 + layer * 0.5) + sin((x + y) * 0.031) > 0.2
 
+# Greedy rectangle cover: horizontal runs per row, then equal runs on consecutive rows are stacked.
+# With cut > 0, runs and stacks are cut at multiples of cut tiles (a physics quadrant).
+func _count_rects(layer: TileMapLayer, cut: int) -> int:
+	var rows := {}
+	for c in layer.get_used_cells():
+		if not rows.has(c.y):
+			rows[c.y] = []
+		rows[c.y].append(c.x)
+	var runs := {}
+	for y in rows.keys():
+		var xs: Array = rows[y]
+		xs.sort()
+		var start: int = xs[0]
+		var prev: int = xs[0]
+		for i in range(1, xs.size() + 1):
+			var ends: bool = i == xs.size() or xs[i] != prev + 1 or (cut > 0 and xs[i] % cut == 0)
+			if ends:
+				var key := Vector2i(start, prev)
+				if not runs.has(key):
+					runs[key] = []
+				runs[key].append(y)
+				if i < xs.size():
+					start = xs[i]
+			if i < xs.size():
+				prev = xs[i]
+	var count := 0
+	for key in runs.keys():
+		var ys: Array = runs[key]
+		ys.sort()
+		var p: int = ys[0]
+		for i in range(1, ys.size() + 1):
+			if i == ys.size() or ys[i] != p + 1 or (cut > 0 and ys[i] % cut == 0):
+				count += 1
+			if i < ys.size():
+				p = ys[i]
+	return count
+
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var layers := int(args[0]) if args.size() > 0 else 1
@@ -115,49 +152,17 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var t_load := _ms(t0)
 
-	# Optional: how many shapes a merged collision would need (script-level merge per layer).
+	# Optional: how many rectangles a merge of the solid tiles needs, once cut at the quadrant
+	# borders (about what Godot's per-quadrant merge produces) and once over the whole layer.
+	var quad_rects := 0
 	var merged_polys := 0
 	var t_merge := 0.0
 	if merge > 0:
 		t0 = Time.get_ticks_usec()
 		for layer in nodes:
-			var polys: Array[PackedVector2Array] = []
-			# Merge row runs first (cheap), then merge runs of equal extent vertically.
-			var rows := {}
-			for c in layer.get_used_cells():
-				if not rows.has(c.y):
-					rows[c.y] = []
-				rows[c.y].append(c.x)
-			var runs := {}
-			for y in rows.keys():
-				var xs: Array = rows[y]
-				xs.sort()
-				var start: int = xs[0]
-				var prev: int = xs[0]
-				for i in range(1, xs.size() + 1):
-					if i == xs.size() or xs[i] != prev + 1:
-						var key := Vector2i(start, prev)
-						if not runs.has(key):
-							runs[key] = []
-						runs[key].append(y)
-						if i < xs.size():
-							start = xs[i]
-					if i < xs.size():
-						prev = xs[i]
-			# Each run key now lists the rows it occurs on; consecutive rows form one rectangle.
-			for key in runs.keys():
-				var ys: Array = runs[key]
-				ys.sort()
-				var s: int = ys[0]
-				var p: int = ys[0]
-				for i in range(1, ys.size() + 1):
-					if i == ys.size() or ys[i] != p + 1:
-						merged_polys += 1
-						if i < ys.size():
-							s = ys[i]
-					if i < ys.size():
-						p = ys[i]
+			quad_rects += _count_rects(layer, quadrant)
+			merged_polys += _count_rects(layer, 0)
 		t_merge = _ms(t0)
 
-	print("RESULT layers=%d side=%d quadrant=%d solid_cells=%d | tileset=%.1f fill=%.1f enter_tree+first_update=%.1f edit2000=%.1f frame=%.3f save=%.1f (%.0f KiB) load+first_update=%.1f | active_bodies=%d mem_MiB=%.0f | merged_rects=%d merge_ms=%.1f" % [layers, side, quadrant, solid_cells, t_tileset, t_fill, t_enter, t_edit, frame_ms, t_save, size_kb, t_load, bodies, mem, merged_polys, t_merge])
+	print("RESULT layers=%d side=%d quadrant=%d solid_cells=%d | tileset=%.1f fill=%.1f enter_tree+first_update=%.1f edit2000=%.1f frame=%.3f save=%.1f (%.0f KiB) load+first_update=%.1f | active_bodies=%d mem_MiB=%.0f | quadrant_rects=%d full_rects=%d merge_ms=%.1f" % [layers, side, quadrant, solid_cells, t_tileset, t_fill, t_enter, t_edit, frame_ms, t_save, size_kb, t_load, bodies, mem, quad_rects, merged_polys, t_merge])
 	get_tree().quit()

@@ -96,3 +96,47 @@ static func rock(seed_value := 4) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+## A small car made of boxes and cylinders, front towards -z, wheels on y = 0.
+static func car() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Car"
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(0.72, 0.08, 0.06)
+	paint.metallic = 0.6
+	paint.roughness = 0.28
+	paint.clearcoat_enabled = true
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.05, 0.08, 0.1)
+	glass.metallic = 0.4
+	glass.roughness = 0.1
+	var rubber := StandardMaterial3D.new()
+	rubber.albedo_color = Color(0.03, 0.03, 0.03)
+	rubber.roughness = 0.9
+	var parts := [
+		[Vector3(1.8, 0.55, 4.2), Vector3(0, 0.62, 0), paint],
+		[Vector3(1.55, 0.5, 2.1), Vector3(0, 1.12, 0.35), glass],
+		[Vector3(1.5, 0.08, 1.9), Vector3(0, 1.4, 0.35), paint],
+	]
+	for part in parts:
+		var node := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = part[0]
+		node.mesh = box
+		node.position = part[1]
+		node.material_override = part[2]
+		root.add_child(node)
+	for x in [-0.92, 0.92]:
+		for z in [-1.35, 1.35]:
+			var wheel := MeshInstance3D.new()
+			var cylinder := CylinderMesh.new()
+			cylinder.top_radius = 0.34
+			cylinder.bottom_radius = 0.34
+			cylinder.height = 0.26
+			wheel.mesh = cylinder
+			wheel.rotation_degrees = Vector3(0, 0, 90)
+			wheel.position = Vector3(x, 0.34, z)
+			wheel.material_override = rubber
+			root.add_child(wheel)
+	return root

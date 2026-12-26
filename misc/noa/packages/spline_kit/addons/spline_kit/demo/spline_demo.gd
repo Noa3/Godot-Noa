@@ -3,13 +3,15 @@ extends Node3D
 ## soft shoulders, a wooden fence with posts, street lamps, rocks along the river, trees, skid marks, a river with
 ## flowing water. Roads, fences and water are all made from Path3D curves by the kit's nodes.
 ## Everything (textures too) is built here in code. Run it with F5, or take a picture:
-##   godot --path . -- --shot=out.png --view=overview|road|fence|river|paint|top [--wet]
+##   godot --path . -- --shot=out.png --view=overview|road|fence|river|paint|car|top [--wet]
 
 var _shot := ""
 var _view := "overview"
 var _terrain: DemoTerrain
 var _road_path: Path3D
 var _river_path: Path3D
+var _road_mesh: SplineMesh3D
+var _car: SplineFollower3D
 
 const RIVER_XZ := [Vector2(-135, -30), Vector2(-90, -22), Vector2(-48, -36), Vector2(-5, -26), Vector2(38, -12), Vector2(80, -26), Vector2(135, -12)]
 const ROAD_XZ := [Vector2(-125, 24), Vector2(-80, 14), Vector2(-38, 30), Vector2(8, 18), Vector2(48, 34), Vector2(90, 17), Vector2(125, 28)]
@@ -28,6 +30,7 @@ func _ready() -> void:
 	_build_fence()
 	_build_lamps_and_trees()
 	_build_rocks()
+	_build_car()
 	_place_camera()
 	if _shot != "":
 		for i in 8:
@@ -145,6 +148,7 @@ func _build_road() -> void:
 	road.ground_cut = 0.0
 	road.ground_smoothing = 6.0
 	_road_path.add_child(road)
+	_road_mesh = road
 	# Skid marks: ribbons lying on the road. The road node knows where its surface is.
 	var length := _road_path.curve.get_baked_length()
 	for lane: float in [-1.05, 1.05]:
@@ -153,11 +157,7 @@ func _build_road() -> void:
 		skid.width_multiplier = 0.3
 		skid.corner_vertices = 3
 		skid.end_cap_vertices = 5
-		var fade := Gradient.new()
-		fade.set_color(0, Color(0.02, 0.02, 0.02, 0.0))
-		fade.add_point(0.15, Color(0.02, 0.02, 0.02, 0.85))
-		fade.set_color(1, Color(0.02, 0.02, 0.02, 0.0))
-		skid.color_gradient = fade
+		skid.color_gradient = skid_gradient()
 		skid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_road_path.add_child(skid)
 		var points := PackedVector3Array()
@@ -167,6 +167,17 @@ func _build_road() -> void:
 			points.push_back(frame.origin + frame.basis.x * (lane + sin(o * 0.3) * 0.3) + frame.basis.y * 0.012)
 			o += 0.5
 		skid.positions = points
+
+
+## Dark rubber that fades in and out. A new Gradient has two points (black and white): set both ends first, then add the
+## middle one, otherwise the white default stays at the end.
+static func skid_gradient() -> Gradient:
+	var fade := Gradient.new()
+	fade.set_color(0, Color(0.03, 0.03, 0.03, 0.0))
+	fade.set_color(1, Color(0.03, 0.03, 0.03, 0.0))
+	fade.add_point(0.15, Color(0.03, 0.03, 0.03, 0.85))
+	fade.add_point(0.85, Color(0.03, 0.03, 0.03, 0.85))
+	return fade
 
 
 func _build_fence() -> void:
@@ -280,6 +291,30 @@ func _build_river() -> void:
 	_river_path.add_child(water)
 
 
+func _build_car() -> void:
+	# A car that drives the road: the follower takes position and tilt from the road surface (ground included).
+	_car = SplineFollower3D.new()
+	_car.name = "CarFollower"
+	_car.speed = 14.0
+	_car.acceleration = 4.0
+	_car.loop_mode = SplineFollower3D.LoopMode.LOOP
+	_car.look_ahead = 3.0
+	_car.rotation_smoothing = 12.0
+	_car.lateral_offset = 1.6
+	_car.autoplay = _shot == ""
+	_road_path.add_child(_car)
+	_car.surface = _car.get_path_to(_road_mesh)
+	_car.add_child(DemoProps.car())
+	_car.distance = _road_path.curve.get_baked_length() * 0.34 + 17.0
+	# the road mesh is built after this node's first frame; place the car once more then
+	_place_car_later.call_deferred()
+
+
+func _place_car_later() -> void:
+	await get_tree().process_frame
+	_car.distance = _car.distance
+
+
 func _build_rocks() -> void:
 	var rocks := SplineScatter3D.new()
 	rocks.name = "Rocks"
@@ -334,7 +369,14 @@ func _place_camera() -> void:
 			cam.global_position = at3 + f3.basis.x * 6.5 + Vector3(0, 2.4, 0) - (-f3.basis.z) * 8.0
 			cam.global_position.y = _terrain.get_height_at(cam.global_position) + 2.0
 			cam.look_at(at3 + (-f3.basis.z) * 14.0 - f3.basis.x * 1.0)
+		"car":
+			var f5 := road_curve.sample_baked_with_rotation(road_curve.get_baked_length() * 0.34 + 4.0, true, true)
+			var at5 := _road_path.global_transform * f5.origin
+			cam.global_position = at5 + Vector3(2.4, 1.5, 0) - (-f5.basis.z) * 1.0
+			cam.global_position.y = _terrain.get_height_at(cam.global_position) + 1.7
+			cam.look_at(at5 + (-f5.basis.z) * 13.0 + Vector3(0, 0.6, 0))
 		"paint":
+			_car.visible = false
 			var f4 := road_curve.sample_baked_with_rotation(road_curve.get_baked_length() * 0.34 + 14.0, true, true)
 			var at4 := _road_path.global_transform * f4.origin
 			cam.global_position = at4 + Vector3(0, 9, 0)

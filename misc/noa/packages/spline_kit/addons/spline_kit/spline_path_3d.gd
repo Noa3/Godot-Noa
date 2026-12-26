@@ -174,6 +174,33 @@ func restore(state: Dictionary) -> void:
 	_emit_changed()
 
 
+## Adds a point at the end of the curve (in this node's space) and returns its index. The new point gets
+## [member default_mode] and the width of the last point. With [param min_distance] above 0 nothing is added while the
+## position is closer than that to the last point (so a moving object can call this every frame).
+func append_point(local_position: Vector3, min_distance := 0.0) -> int:
+	if curve == null:
+		curve = Curve3D.new()
+	var n := curve.point_count
+	if n > 0 and min_distance > 0.0 and curve.get_point_position(n - 1).distance_to(local_position) < min_distance:
+		return -1
+	curve.add_point(local_position)
+	return curve.point_count - 1
+
+
+## Removes the points that lie before [param meters] along the curve, keeping at least two (the tail of a snake or a
+## trail). The curve starts at the first kept point afterwards.
+func trim_start(meters: float) -> int:
+	if curve == null or curve.point_count <= 2:
+		return 0
+	_update_offsets()
+	var removed := 0
+	while curve.point_count > 2 and _point_offsets.size() > 1 and _point_offsets[1] <= meters:
+		curve.remove_point(0)
+		_update_offsets()
+		removed += 1
+	return removed
+
+
 ## Adds a point at a distance along the curve without changing the curve's shape. Returns its index.
 func insert_point_at_offset(offset: float) -> int:
 	if curve == null or curve.point_count < 2:

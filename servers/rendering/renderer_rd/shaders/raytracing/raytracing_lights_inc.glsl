@@ -332,13 +332,11 @@ uint lights_directional_count(uint light_count) {
 	return count;
 }
 
-// Index of the light with the stable identifier p_id, tried at p_hint first. False if it is gone.
+// Index of the light with the stable identifier p_id. p_hint is the old index modulo 64: the buffer is sorted by
+// score, so a light moves little between frames and only the indices hint, hint + 64, ... are tried. False if not found.
 bool lights_find_by_id(uint p_id, uint p_hint, uint p_count, out uint r_idx) {
 	r_idx = p_hint;
-	if (p_hint < p_count && rt_light_buffer[p_hint].id == p_id) {
-		return true;
-	}
-	for (uint i = 0u; i < p_count; i++) {
+	for (uint i = p_hint; i < p_count; i += 64u) {
 		if (rt_light_buffer[i].id == p_id) {
 			r_idx = i;
 			return true;

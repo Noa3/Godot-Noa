@@ -428,9 +428,9 @@ inline uint16_t rt_snorm16(float p_value) {
 }
 
 enum {
-	RT_LIGHTS_MAX = 64,
-	RT_LIGHTS_FRUSTUM_BUDGET = 48,
-	RT_LIGHTS_INDIRECT_BUDGET = RT_LIGHTS_MAX - RT_LIGHTS_FRUSTUM_BUDGET,
+	// Lights uploaded to the path tracer, nearest and brightest first. Lights beyond this are dropped, which darkens a
+	// scene that has more of them, so keep it well above what scenes use (64 KiB of buffer at 1024).
+	RT_LIGHTS_MAX = 1024,
 };
 
 constexpr uint32_t RT_OFFSET_NONE = 0xFFFFFFFFu;

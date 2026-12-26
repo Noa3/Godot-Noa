@@ -4790,6 +4790,9 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 		if (config->specular_dfg_height_correlated) {
 			global_defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
 		}
+		if (config->burley_diffuse_energy) {
+			global_defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
+		}
 		if (config->multiscatter_specular) {
 			global_defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
 		}

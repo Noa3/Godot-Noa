@@ -37,7 +37,7 @@ Every frame before drawing (`RenderingServer.frame_pre_draw`):
 3. Rooms that were reached are shown at once. Rooms that were not reached are hidden after `hide_delay_frames` (8) frames. A room that flips again soon waits longer (up to 60 frames), so a room at the edge of a portal does not flicker and the per-object cost of switching is paid rarely.
 
 Hiding uses the new server call `RenderingServer.instance_set_cull_hidden(instance, hidden)`. It is a separate flag on the instance, so `visible` of a node is never touched and nothing a script sets is overwritten. A hidden instance is skipped when the camera and the sun are culled, and as a shadow caster of omni and spot lights. It is **not** skipped for SDFGI, BBLight and path tracing, which need the geometry that the camera does not see, so the lighting does not change when a room is hidden.
-**Limits:** reflection probes and extra viewports (`SubViewport` cameras, mirrors) are culled with the same flag. A probe that updates only once, or a second camera that is not in `cameras`, does not see rooms that are hidden at that moment. Add such cameras to `RoomCulling3D.cameras`, or keep what they must see outside of rooms.
+**Limits:** reflection probe captures ignore the flag, so reflections do not lose hidden rooms. Extra viewports (`SubViewport` cameras, mirrors) are culled with it: add their cameras to `RoomCulling3D.cameras`, or keep what they must see outside of rooms.
 
 Not handled (everything is shown instead, never the other way round): orthogonal cameras, no camera at all, rooms without any portal.
 

@@ -208,3 +208,12 @@ Rect2 GraphScriptGraphEdit::get_minimap_bounds() const {
 	}
 	return compute_minimap_bounds(rects, Rect2(get_scroll_offset(), get_size()));
 }
+
+Color GraphScriptGraphEdit::get_minimap_node_color(const GraphElement *p_element) const {
+	if (p_element && p_element->has_meta("gs_header")) {
+		Color color = p_element->get_meta("gs_header");
+		GraphElement *element = const_cast<GraphElement *>(p_element); // is_selected() is not const.
+		return element->is_selected() ? color.lightened(0.25) : color;
+	}
+	return GraphEdit::get_minimap_node_color(p_element);
+}

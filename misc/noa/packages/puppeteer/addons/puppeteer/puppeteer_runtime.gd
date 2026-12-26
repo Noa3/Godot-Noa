@@ -31,6 +31,7 @@ var _standard := {}
 var _nodes: Array = []
 var _node_index := {}
 var _bindings: Array = []
+var _binding_of_doc: Array = [] # document binding index -> index in _bindings (-1 = skipped)
 var _meshes: Array = [] # indices of mesh nodes in _nodes
 var _draw_items: Array = [] # RIDs we created
 var _groups: Array = [] # mask groups
@@ -110,6 +111,7 @@ func teardown() -> void:
 	_nodes.clear()
 	_meshes.clear()
 	_bindings.clear()
+	_binding_of_doc.clear()
 	_params.clear()
 	_param_index.clear()
 	_materials.clear()
@@ -253,6 +255,7 @@ func _load_nodes() -> void:
 
 func _load_bindings() -> void:
 	for d: Dictionary in _doc.get("bindings", []):
+		_binding_of_doc.append(-1)
 		if not _node_index.has(String(d["node"])):
 			continue
 		var node_i: int = _node_index[String(d["node"])]
@@ -275,7 +278,36 @@ func _load_bindings() -> void:
 		for v in d["values"]:
 			b["values"].append(_binding_value(prop, v))
 		(_nodes[node_i]["binding_ids"] as Array).append(_bindings.size())
+		_binding_of_doc[_binding_of_doc.size() - 1] = _bindings.size()
 		_bindings.append(b)
+
+
+func apply_binding_values(bindings: Array) -> bool:
+	var old: Array = _doc.get("bindings", [])
+	if bindings.size() != old.size() or _binding_of_doc.size() != old.size():
+		return false
+	var changed: Array[int] = []
+	for i in old.size():
+		var n: Dictionary = bindings[i]
+		var o: Dictionary = old[i]
+		if n["node"] != o["node"] or n["property"] != o["property"] or n["params"] != o["params"] or n["keys"] != o["keys"]:
+			return false
+		if n["values"] != o["values"]:
+			changed.append(i)
+	for i in changed:
+		var n: Dictionary = bindings[i]
+		(old[i] as Dictionary)["values"] = (n["values"] as Array).duplicate(true)
+		var bi: int = _binding_of_doc[i]
+		if bi < 0:
+			continue
+		var b: Dictionary = _bindings[bi]
+		var prop := String(n["property"])
+		var values := []
+		for v in n["values"]:
+			values.append(_binding_value(prop, v))
+		b["values"] = values
+		b["dirty"] = true
+	return true
 
 
 func _binding_value(prop: String, v: Variant) -> Variant:

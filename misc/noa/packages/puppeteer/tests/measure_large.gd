@@ -51,11 +51,20 @@ func _measure(extra: int) -> void:
 		if n["type"] == "mesh":
 			meshes += 1
 	var events := 40
+	# one edit that makes the key first, so the timed ones are plain value changes
+	doc.add_offsets("head_warp", ["head_angle_x"], [30.0], PackedInt32Array([0]), PackedVector2Array([Vector2(0.1, 0.0)]), "drag:0")
 	# the whole reaction of the Studio to one drag event
 	var t0 := Time.get_ticks_usec()
 	for i in events:
 		doc.add_offsets("head_warp", ["head_angle_x"], [30.0], PackedInt32Array([0]), PackedVector2Array([Vector2(0.1, 0.0)]), "drag:1")
 	var whole := float(Time.get_ticks_usec() - t0) / 1000.0 / events
+	# the same with the next frame, which evaluates what the drag changed (the figure moves on screen then)
+	var be0 := studio.view.figure.get_backend() as PuppeteerRuntime
+	t0 = Time.get_ticks_usec()
+	for i in events:
+		doc.add_offsets("head_warp", ["head_angle_x"], [30.0], PackedInt32Array([0]), PackedVector2Array([Vector2(0.1, 0.0)]), "drag:3")
+		be0.advance(1.0 / 60.0)
+	var with_frame := float(Time.get_ticks_usec() - t0) / 1000.0 / events
 	# the edit alone
 	doc.changed.disconnect(studio._on_document_changed)
 	t0 = Time.get_ticks_usec()
@@ -84,6 +93,6 @@ func _measure(extra: int) -> void:
 		studio.view.figure.set_parameter("head_angle_x", sin(i) * 20.0)
 		be.advance(1.0 / 60.0)
 	var frame := float(Time.get_ticks_usec() - t0) / 1000.0 / events
-	print("meshes %3d: drag event %.2f ms (edit %.2f, figure rebuild %.2f of which make_figure_data %.2f, signatures %.2f); a frame with a moving slider %.2f ms" % [meshes, whole, edit, rebuild, data, signatures, frame])
+	print("meshes %3d: drag event + next frame %.2f ms; drag event %.2f ms (edit %.2f, figure rebuild %.2f of which make_figure_data %.2f, signatures %.2f); a frame with a moving slider %.2f ms" % [meshes, with_frame, whole, edit, rebuild, data, signatures, frame])
 	studio.queue_free()
 	await process_frame

@@ -104,6 +104,13 @@ func set_physics_enabled(_on: bool) -> void:
 	pass
 
 
+## Takes new values for existing key shapes ([param bindings] is the figure document's "bindings" array) without rebuilding the
+## figure; the Studio uses it while a point is dragged. Returns false if the key shapes differ in more than their values (other
+## nodes, sliders or key positions), or if the backend cannot do it: the caller then rebuilds the figure.
+func apply_binding_values(_bindings: Array) -> bool:
+	return false
+
+
 ## Moves time forward: motions, expressions, physics, then the picture is updated.
 func advance(_delta: float) -> void:
 	pass

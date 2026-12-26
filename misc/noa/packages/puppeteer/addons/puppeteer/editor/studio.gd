@@ -351,7 +351,13 @@ func _on_redo() -> void:
 # ---------------------------------------------------------------------------------------------------------------
 # Showing the document
 
-func _on_document_changed(_what: String) -> void:
+func _on_document_changed(what: String) -> void:
+	# Dragging a point only changes the values of a key shape: update the figure in place (a rebuild of a figure with hundreds
+	# of meshes costs more than a frame). If anything else changed with it, the figure says no and is rebuilt.
+	if what == "bindings" and document != null and view.figure.apply_binding_values(document.document.get("bindings", [])):
+		_refresh_buttons()
+		view.queue_redraw()
+		return
 	_rebuild_all()
 
 

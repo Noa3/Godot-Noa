@@ -219,6 +219,11 @@ func reset_parameters() -> void:
 		_backend.set_parameter(p.id, p.default_value)
 
 
+## Gives the figure new values for its existing key shapes without rebuilding it (see [method PuppeteerBackend.apply_binding_values]).
+func apply_binding_values(bindings: Array) -> bool:
+	return _backend != null and _backend.apply_binding_values(bindings)
+
+
 func get_parts() -> Array:
 	return _backend.get_parts() if _backend != null else []
 

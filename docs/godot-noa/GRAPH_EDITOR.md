@@ -74,9 +74,15 @@ Eigene Icons: `editor/icons/ShaderGraphBlackboard.svg`, `ShaderGraphInspector.sv
   Knoten einen roten Rand, die Fehlermeldung steht im Tooltip. Die Marke verschwindet, sobald der Fehler
   weg ist. Das geht auch ohne offenes Codefenster.
 
+## Teil 3a: Umleitpunkt
+
+Doppelklick auf einen Draht setzt dort einen Umleitpunkt (`VisualShaderNodeReroute`), wie in Unity.
+Dasselbe geht weiter über Rechtsklick auf den Draht > Insert New Reroute. Die Datei ändert sich nicht.
+Dazu ein Fix im Such-Popup: Das Schließen ohne Auswahl wird jetzt über die Fenster-Benachrichtigung
+erkannt (das Signal `popup_hide` ließ sich bei dieser Klasse nicht verbinden).
+
 ## Noch offen
 
-Teil 3: Master-Stack mit Vertex- und Fragment-Blöcken (nur eine Ansicht, die gespeicherte Datei bleibt
-Godot-kompatibel, Blöcke mit Verbindung oder Wert bleiben sichtbar), Notizzettel, Umleitpunkt per
-Doppelklick auf den Draht.
+Master-Stack mit Vertex- und Fragment-Blöcken (nur eine Ansicht, die gespeicherte Datei bleibt
+Godot-kompatibel, Blöcke mit Verbindung oder Wert bleiben sichtbar) und Notizzettel.
 Offen und nicht geplant: Feld-Docking an die Seitenränder (die Felder schweben).

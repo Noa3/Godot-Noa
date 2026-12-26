@@ -5829,6 +5829,19 @@ void VisualShaderEditor::_graph_gui_input(const Ref<InputEvent> &p_event) {
 		}
 	}
 
+	// Double click on a wire adds a redirect point there, like in Unity's Shader Graph.
+	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::LEFT && mb->is_double_click() && edited_shader_graph.is_valid()) {
+		Ref<GraphEdit::Connection> wire = graph->get_closest_connection_at_point(mb->get_position());
+		if (wire.is_valid()) {
+			clicked_connection = wire;
+			saved_node_pos = mb->get_position();
+			saved_node_pos_dirty = true;
+			_connection_menu_id_pressed(int(ConnectionMenuOptions::INSERT_NEW_REROUTE));
+			graph->accept_event();
+			return;
+		}
+	}
+
 	Ref<VisualShaderNode> selected_vsnode;
 	// Right click actions.
 	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::RIGHT) {

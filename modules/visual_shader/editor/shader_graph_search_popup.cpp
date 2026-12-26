@@ -305,6 +305,11 @@ void ShaderGraphSearchPopup::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			search->set_right_icon(get_editor_theme_icon(SNAME("Search")));
 		} break;
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (!is_visible()) {
+				_popup_hidden();
+			}
+		} break;
 	}
 }
 
@@ -418,6 +423,4 @@ ShaderGraphSearchPopup::ShaderGraphSearchPopup() {
 	description->set_custom_minimum_size(Size2(0, 48) * EDSCALE);
 	description->set_modulate(Color(1, 1, 1, 0.75));
 	box->add_child(description);
-
-	connect("popup_hide", callable_mp(this, &ShaderGraphSearchPopup::_popup_hidden));
 }

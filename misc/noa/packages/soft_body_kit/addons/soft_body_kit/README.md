@@ -16,7 +16,7 @@ Das Paket hat **drei Stufen**. Man nimmt die billigste, die gut genug aussieht.
 2. **Projekt > Projekteinstellungen > Plugins > Soft Body Kit** einschalten. Das gibt das **Mal-Werkzeug** im 3D-Editor und die Einstellungen unter *Noa > Soft Body*. Die Knoten laufen auch ohne Plugin, nur das Malen geht dann nicht.
 3. Nur für `SoftObject3D`: **Physik-Engine** auf **Jolt Physics** stellen.
 
-Demo: `res://addons/soft_body_kit/demo/soft_demo.tscn` (eine Figur mit zwei weichen Regionen, eine Hand aus `SoftCollider3D`, die mit **P** zudrückt, vier Gegenstände; Tasten 1 bis 4 Qualität, R lässt die Gegenstände fallen, C schaltet Körperformen, Leertaste lässt die Figur schwanken, Maus dreht und zoomt).
+Demo: `res://addons/soft_body_kit/demo/soft_demo.tscn` (eine schlichte Schaufensterpuppe mit Hemd und Hose und zwei weichen Regionen (Bauch, Oberarme), eine Hand aus `SoftCollider3D`, die mit **P** zudrückt, vier Gegenstände (Gelee-Kugel, Kissen, fester Würfel, Ball); Tasten 1 bis 4 Qualität, Tab wechselt zwischen Figur und Gegenständen, R lässt die Gegenstände fallen, C schaltet Körperformen, Leertaste lässt die Figur schwanken, Maus dreht und zoomt).
 
 ## Weiche Regionen auf einer Figur
 
@@ -60,7 +60,7 @@ Gemessen (Cloud, 60 Bilder/s): Soll 2,6 / 4,2 / 7,5 / 1,8 Hz ergibt 2,65 / 4,09 
 
 ## Freie Objekte: SoftObject3D
 
-Ein `SoftBody3D` mit eigenem Netz (Kugel, Quader, Torus; Netze mit gemeinsamen Eckpunkten, sonst verliert Jolt den Druck). `substance`: `JELLY` (wackelt, hohe Dämpfung), `CUSHION` (nachgiebig, behält die Form), `TYRE` (fest, mit Luft), `BALL` (prall), `CUSTOM`. `size` ist die Form **ohne Luft**, `pressure_scale` bläht auf. `color` oder `surface_material`. Der Knoten wartet, bis das Netz fertig ist, bevor er in die Physik geht. `get_world_center()`, weil sich ein `SoftBody3D` im Spiel selbst auf den Weltursprung setzt (wie beim Cloth Kit).
+Ein `SoftBody3D` mit eigenem Netz (Kugel, Quader, Torus; **der Torus faltet sich in Jolt zusammen** und taugt kaum als Reifen, Kugel und Quader gehen gut; Netze mit gemeinsamen Eckpunkten, sonst verliert Jolt den Druck). `substance`: `JELLY` (wackelt, hohe Dämpfung), `CUSHION` (nachgiebig, behält die Form), `TYRE` (fest, mit Luft), `BALL` (prall), `CUSTOM`. `size` ist die Form **ohne Luft**, `pressure_scale` bläht auf. `color` oder `surface_material`. Der Knoten wartet, bis das Netz fertig ist, bevor er in die Physik geht. `get_world_center()`, weil sich ein `SoftBody3D` im Spiel selbst auf den Weltursprung setzt (wie beim Cloth Kit).
 
 ## Kosten im Griff
 

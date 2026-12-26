@@ -134,6 +134,17 @@ public:
 	bool is_running() const { return running; }
 	double get_uptime() const;
 
+	// Writes a line to the console and to the server log: `[time] [LEVEL] message key=value`.
+	// Levels: debug, info, warn, error. Everything the engine prints (print(), push_warning(), push_error(), script errors)
+	// goes to the server log, too, when `server_log` is set.
+	void log(const String &p_level, const String &p_message, const Dictionary &p_fields = Dictionary());
+	// Only the file, not the console (for tests and bulk output). Not exposed to scripts.
+	void write_log_only(const String &p_level, const String &p_message, const Dictionary &p_fields = Dictionary());
+	// Starts or stops the server log file. Called by start() with the options; scripts can call it, too.
+	bool open_log(const String &p_path, const String &p_format = "text", int p_max_megabytes = 10, int p_keep_files = 5);
+	void close_log();
+	bool is_log_open() const;
+
 	void request_shutdown(const String &p_reason = "requested", int p_exit_code = 0);
 	bool is_shutdown_requested() const { return shutdown_requested_flag; }
 

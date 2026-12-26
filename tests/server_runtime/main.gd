@@ -15,6 +15,7 @@ func _ready() -> void:
 	print("TEST max_players=", ServerRuntime.get_option("max_players"), " from ", ServerRuntime.get_option_source("max_players"))
 	ServerRuntime.shutdown_requested.connect(func(reason: String, code: int) -> void:
 		print("TEST shutdown_requested reason=", reason, " code=", code))
+	ServerRuntime.log("info", "test line", {"id": 4})
 	ServerRuntime.register_command("say", _on_say, "Tells all players something.", "say <text>")
 	if stubborn:
 		get_tree().auto_accept_quit = false

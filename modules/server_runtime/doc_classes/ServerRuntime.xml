@@ -43,6 +43,12 @@
 				Runs a command line as if it had been typed in the terminal and returns the text it produced. Words are split at spaces; use double quotes for a word with spaces. Emits [signal command_executed].
 			</description>
 		</method>
+		<method name="close_log">
+			<return type="void" />
+			<description>
+				Closes the server log file. Happens by itself in [method stop].
+			</description>
+		</method>
 		<method name="get_command_names" qualifiers="const">
 			<return type="PackedStringArray" />
 			<description>
@@ -102,6 +108,12 @@
 				Returns [code]true[/code] if the option is set on the command line, in the environment or in the file.
 			</description>
 		</method>
+		<method name="is_log_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a server log file is open.
+			</description>
+		</method>
 		<method name="is_running" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -112,6 +124,25 @@
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] once a stop was requested by a signal, the [code]quit[/code] command or [method request_shutdown].
+			</description>
+		</method>
+		<method name="log">
+			<return type="void" />
+			<param index="0" name="level" type="String" />
+			<param index="1" name="message" type="String" />
+			<param index="2" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Writes a line with the time and the level to the console and to the server log: [code][2026-12-26T07:30:00Z] [INFO] player joined id=4[/code]. [param level] is [code]"debug"[/code], [code]"info"[/code], [code]"warn"[/code] or [code]"error"[/code]. The entries of [param fields] are added as [code]key=value[/code] (in the JSON format as an object [code]fields[/code]).
+			</description>
+		</method>
+		<method name="open_log">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="format" type="String" default="&quot;text&quot;" />
+			<param index="2" name="max_megabytes" type="int" default="10" />
+			<param index="3" name="keep_files" type="int" default="5" />
+			<description>
+				Writes a server log to [param path] ([code]user://[/code] paths work). Everything the engine prints ([method @GlobalScope.print], [method @GlobalScope.push_warning], [method @GlobalScope.push_error], script errors) and every [method log] call goes in. [param format] is [code]"text"[/code] or [code]"json"[/code] (one JSON object per line with [code]time[/code], [code]level[/code], [code]message[/code]). At [param max_megabytes] the file is renamed to [code]path.1[/code] (older ones move up to [code]path.N[/code], N = [param keep_files]); 0 means no limit. A start keeps the log of the last run as [code]path.1[/code]. The options [code]--server-log=path[/code], [code]--server-log-format[/code], [code]--server-log-max-mb[/code] and [code]--server-log-files[/code] do this in [method start].
 			</description>
 		</method>
 		<method name="register_command">

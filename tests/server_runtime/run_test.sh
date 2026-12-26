@@ -41,6 +41,22 @@ check "unknown command" "grep -q \"Unknown command 'nosuch'\" $OUT/1.log"
 check "signal emitted" "grep -q 'TEST shutdown_requested reason=SIGTERM code=0' $OUT/1.log"
 check "close request delivered" "grep -q 'TEST close_request' $OUT/1.log"
 
+# 1b. Server log: text and json.
+"$GODOT" --headless --path "$DIR" -- --server --port=$PORT --server-log="$OUT/server.log" --server-log-format=json < /dev/null > "$OUT/1b.log" 2>&1 &
+PID=$!
+sleep 3
+kill -TERM $PID; wait $PID
+check "json log has our line" "grep -q '\"message\":\"test line\"' $OUT/server.log && grep -q '\"level\":\"info\"' $OUT/server.log"
+check "json log has engine output" "grep -q 'Server runtime ready' $OUT/server.log || grep -q 'Server is stopping' $OUT/server.log"
+check "every log line is json" "python3 -c \"import json,sys; [json.loads(l) for l in open('$OUT/server.log')]\""
+"$GODOT" --headless --path "$DIR" -- --server --port=$PORT --server-log="$OUT/server.log" < /dev/null > "$OUT/1c.log" 2>&1 &
+PID=$!
+sleep 3
+kill -TERM $PID; wait $PID
+check "old log kept as .1" "[ -s $OUT/server.log.1 ]"
+check "text log line" "grep -q '\[INFO\] test line id=4' $OUT/server.log"
+check "console line has time and level" "grep -q '\[20[0-9-]*T[0-9:]*Z\] \[INFO\] test line id=4' $OUT/1c.log"
+
 # 2. quit command.
 mkfifo "$OUT/in2"
 "$GODOT" --headless --path "$DIR" -- --server --port=$PORT < "$OUT/in2" > "$OUT/2.log" 2>&1 &

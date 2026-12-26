@@ -32,6 +32,9 @@
 
 #include "../server_runtime.h"
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/object/callable_mp.h"
 #include "tests/test_macros.h"
 
@@ -151,6 +154,53 @@ TEST_CASE("[ServerRuntime] The config command hides secrets") {
 	CHECK(text.contains("7777"));
 	CHECK(String(r->get_option("password")) == "hunter2");
 	OS::get_singleton()->unset_environment("GODOT_NOA_TEST_PASSWORD");
+	memdelete(r);
+}
+
+TEST_CASE("[ServerRuntime] Server log: text, json and rotation") {
+	const String dir = OS::get_singleton()->get_cache_path().path_join("server_runtime_test_log");
+	DirAccess::make_dir_recursive_absolute(dir);
+	const String path = dir.path_join("server.log");
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(path + ".1");
+	DirAccess::remove_absolute(path + ".2");
+
+	ServerRuntime *r = memnew(ServerRuntime);
+	CHECK(r->open_log(path, "text", 1, 2));
+	CHECK(r->is_log_open());
+	Dictionary fields;
+	fields["id"] = 4;
+	r->log("info", "player joined", fields);
+	r->close_log();
+	String text = FileAccess::get_file_as_string(path);
+	CHECK(text.contains("[INFO] player joined id=4"));
+	CHECK(text.begins_with("["));
+
+	// json: one object per line.
+	CHECK(r->open_log(path, "json", 1, 2));
+	r->log("warn", "slow tick", fields);
+	r->close_log();
+	text = FileAccess::get_file_as_string(path);
+	CHECK(FileAccess::exists(path + ".1")); // The first start's log was kept.
+	Ref<JSON> json;
+	json.instantiate();
+	CHECK(json->parse(text.strip_edges()) == OK);
+	Dictionary d = json->get_data();
+	CHECK(String(d["level"]) == "warn");
+	CHECK(String(d["message"]) == "slow tick");
+	CHECK(int(Dictionary(d["fields"])["id"]) == 4);
+
+	// rotation at 1 MB
+	CHECK(r->open_log(path, "text", 1, 2));
+	const String filler = String("x").repeat(100);
+	for (int i = 0; i < 25000; i++) {
+		r->write_log_only("debug", filler);
+	}
+	r->close_log();
+	CHECK(FileAccess::exists(path + ".1"));
+	Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ);
+	CHECK(f->get_length() < 1024 * 1024 + 4096);
+	CHECK(!FileAccess::exists(path + ".3"));
 	memdelete(r);
 }
 

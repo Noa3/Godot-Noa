@@ -14,6 +14,7 @@ layout(push_constant, std430) uniform Params {
 	ivec2 size; // Size of the image written by this pass.
 	ivec2 src_size; // Size of the image read by this pass.
 	vec4 a; // Blur: direction (xy), spread in texels, edge strength. Apply: shadows, highlights, max stops, intensity.
+	vec4 scale; // Colour buffer to real colour, real colour to colour buffer (Mobile stores colours scaled down).
 }
 params;
 
@@ -43,7 +44,7 @@ void main() {
 	for (int y = 0; y < 4; y++) {
 		for (int x = 0; x < 4; x++) {
 			vec2 p = origin + (vec2(x, y) + 0.5) * 0.25 * cell;
-			sum += luma_log2(textureLod(source_color, p / vec2(params.src_size), 0.0).rgb);
+			sum += luma_log2(textureLod(source_color, p / vec2(params.src_size), 0.0).rgb * params.scale.x);
 		}
 	}
 	imageStore(dest_map, pos, vec4(sum / 16.0));
@@ -90,13 +91,14 @@ layout(r16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_map;
 shared float partial[64];
 
 void main() {
-	// 32x32 taps spread over the map; each of the 64 threads adds up 16 of them.
+	// Every texel of the map counts (no sampling grid that a small bright spot could slip through). The 64 threads
+	// of the group take every 64th texel each.
 	uint id = gl_LocalInvocationID.y * 8u + gl_LocalInvocationID.x;
+	uint width = uint(params.src_size.x);
+	uint count = width * uint(params.src_size.y);
 	float sum = 0.0;
-	for (uint i = 0u; i < 16u; i++) {
-		uint index = id * 16u + i;
-		vec2 uv = (vec2(float(index % 32u), float(index / 32u)) + 0.5) / 32.0;
-		sum += textureLod(source_map, uv, 0.0).r;
+	for (uint i = id; i < count; i += 64u) {
+		sum += texelFetch(source_map, ivec2(int(i % width), int(i / width)), 0).r;
 	}
 	partial[id] = sum;
 	barrier();
@@ -105,7 +107,7 @@ void main() {
 		for (uint i = 0u; i < 64u; i++) {
 			total += partial[i];
 		}
-		imageStore(dest_map, ivec2(0), vec4(total / 1024.0));
+		imageStore(dest_map, ivec2(0), vec4(total / float(count)));
 	}
 }
 
@@ -131,7 +133,7 @@ void main() {
 	float d = local_level - reference;
 	float stops = -d * (d > 0.0 ? params.a.y : params.a.x);
 	stops = clamp(stops, -params.a.z, params.a.z) * params.a.w;
-	color.rgb *= exp2(stops);
+	color.rgb *= exp2(stops); // A gain, so the colour buffer scale cancels out.
 	imageStore(dest_color, pos, color);
 }
 

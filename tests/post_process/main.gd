@@ -10,6 +10,8 @@ extends Node3D
 #   --edge=<0..1>         edge preservation (default 0.6)
 #   --disabled            turn the PostProcess singleton off
 #   --scale=<0.5..1>      render scale of the 3D view (default 1)
+#   --pan=<n>             move a small, very bright quad across the view in n frames and print the mean of a fixed patch
+#                         every frame (PAN <frame> <value>), to look for flicker
 #   --out=<file.png>      where to save the screenshot
 #   --frames=<n>          frames to wait before the screenshot (default 20)
 
@@ -24,6 +26,7 @@ func _ready() -> void:
 	var scale := 1.0
 	var out := "user://shot.png"
 	var frames := 20
+	var pan := 0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--local="):
 			local = float(a.substr(8))
@@ -41,6 +44,8 @@ func _ready() -> void:
 			disabled = true
 		elif a.begins_with("--scale="):
 			scale = float(a.substr(8))
+		elif a.begins_with("--pan="):
+			pan = int(a.substr(6))
 		elif a.begins_with("--out="):
 			out = a.substr(6)
 		elif a.begins_with("--frames="):
@@ -98,6 +103,34 @@ func _ready() -> void:
 		add_child(vol)
 	if disabled:
 		PostProcess.enabled = false
+
+	if pan > 0:
+		var lamp := MeshInstance3D.new()
+		var lamp_mesh := QuadMesh.new()
+		lamp_mesh.size = Vector2(0.4, 0.4)
+		lamp.mesh = lamp_mesh
+		var lm := StandardMaterial3D.new()
+		lm.albedo_color = Color(0, 0, 0)
+		lm.emission_enabled = true
+		lm.emission = Color(1, 1, 1)
+		lm.emission_energy_multiplier = 30.0
+		lamp.material_override = lm
+		lamp.position = Vector3(8.0, 0, 0.5)
+		add_child(lamp)
+		for i in 5:
+			await get_tree().process_frame
+		for i in pan:
+			lamp.position.x = lerpf(8.0, -8.0, float(i) / float(pan))
+			await RenderingServer.frame_post_draw
+			var img_i := get_viewport().get_texture().get_image()
+			var patch := img_i.get_region(Rect2i(700, 380, 200, 100))
+			var sum := 0.0
+			for y in patch.get_height():
+				for x in patch.get_width():
+					sum += patch.get_pixel(x, y).get_luminance()
+			print("PAN ", i, " ", sum / float(patch.get_width() * patch.get_height()))
+		get_tree().quit()
+		return
 
 	for i in frames:
 		await get_tree().process_frame

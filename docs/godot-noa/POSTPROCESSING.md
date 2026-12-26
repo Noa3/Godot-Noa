@@ -82,11 +82,18 @@ ist. Das ist lokales Tonemapping, nur ohne Änderung am Renderer, daher im Modul
   Mittelwert hell/dunkel ohne Effekt 244/41, mit Standardwerten 226/60, mit `shadows`=`highlights`=1 und
   `max_stops`=4 139/133. Bei diesen Extremwerten sieht man an der Kante einen Lichthof (ohne Kantenschutz breit,
   mit `edge_preserve` 0,6 nur noch eine schmale Linie). Bildzeit nicht messbar (Software-Vulkan); auf dem PC zu messen.
+- Mobile-Renderer: geht mit PR 104 (Zwischenbilder, `luminance_multiplier`); die Belichtung liest und schreibt wie die
+  anderen Effekte in Farbpuffer-Einheiten (die Verstärkung kürzt sich heraus, nur die Helligkeitskarte rechnet hoch).
+  Geprüft auf Software-Vulkan, Testbild wie oben: Forward+ 226/60, Mobile 225/56 (Mobile hält keine Werte über 2,
+  sehr helle Flächen sind dort schon vor dem Effekt abgeschnitten; das ist der kleine Unterschied).
+- Flackern: Der Referenzwert ist der Mittelwert über jedes Texel der Karte (kein Raster, durch das ein kleiner heller
+  Fleck schlüpfen könnte). Messung: ein heller Fleck (0,4 Einheiten, Helligkeit 30) wandert in 120 Bildern durchs
+  Bild; ein fester Bildausschnitt ändert sich dabei höchstens um 0,01 Stufen (8 Bit) von Bild zu Bild, in Forward+
+  und Mobile. Eine zeitliche Glättung war deshalb nicht nötig.
 - Grenzen: Der Referenzwert ist der Durchschnitt des ganzen Bildes, nicht die Belichtung der Kamera
   (`CameraAttributes`). Beides lässt sich kombinieren, die automatische Belichtung wirkt danach. Es gibt keine zeitliche
-  Glättung: ändert sich das Bild sprunghaft (Schnitt), springt auch der Effekt. Wie alle Effekte hier: nur Forward+
-  (im Mobile-Renderer fehlen Storage-Bilder, die Effekte werden übersprungen; im Compatibility-Renderer gibt es keine
-  Compositor-Effekte).
+  Glättung: bei einem Kameraschnitt wirkt der Effekt sofort (gewollt). Compatibility-Renderer: keine Compositor-Effekte,
+  der Effekt wird übersprungen.
 
 ## So benutzt man es
 

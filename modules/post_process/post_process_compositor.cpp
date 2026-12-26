@@ -111,7 +111,7 @@ bool PostProcessCompositorEffect::set_custom_passes(const Vector<CustomPass> &p_
 }
 
 // Runs the passes of the local exposure: p_source is read, the result goes to p_dest.
-void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure) {
+void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure, float p_luminance_multiplier) {
 	RD *rd = RD::get_singleton();
 	const Size2i map_size = rd->texture_size(p_map_a);
 
@@ -133,6 +133,8 @@ void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state,
 		ep.a[1] = p_a1;
 		ep.a[2] = p_a2;
 		ep.a[3] = p_a3;
+		ep.scale[0] = p_luminance_multiplier;
+		ep.scale[1] = 1.0f / p_luminance_multiplier;
 
 		RD::ComputeListID list = rd->compute_list_begin();
 		rd->compute_list_bind_compute_pipeline(list, p_state->get_exposure_pipeline(p_mode));
@@ -287,18 +289,25 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 		RID scratch2 = write_back ? rb->get_texture_slice(SNAME("PostProcess"), SNAME("scratch2"), view, 0) : RID();
 		RID depth = rb->get_depth_texture(view);
 		RID current = color; // Where the image is right now.
+		// The image that comes next. Mobile cannot write into the colour buffer, so there the two own images take turns.
+		auto next_image = [&]() {
+			if (write_back) {
+				return (current == scratch) ? scratch2 : scratch;
+			}
+			return (current == color) ? scratch : color;
+		};
 
 		if (exposure.enabled) {
-			RID dest = (current == color) ? scratch : color;
+			RID dest = next_image();
 			RID lum_a = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_a"), view, 0);
 			RID lum_b = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_b"), view, 0);
 			RID reference = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_reference"), view, 0);
-			_run_exposure(state, uniform_set_cache, sampler, current, dest, lum_a, lum_b, reference, size, exposure);
+			_run_exposure(state, uniform_set_cache, sampler, current, dest, lum_a, lum_b, reference, size, exposure, luminance_multiplier);
 			current = dest;
 		}
 
 		if (p.flags != 0) {
-			RID dest = (current == color) ? scratch : color;
+			RID dest = next_image();
 			RD::Uniform u_color_sampled(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, current }));
 			RD::Uniform u_dest_image(RD::UNIFORM_TYPE_IMAGE, 0, dest);
 
@@ -314,12 +323,7 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 
 		for (uint32_t i = 0; i < valid_passes.size(); i++) {
 			PostProcessCustomRD::MaterialData *data = valid_passes[i].data;
-			RID dest;
-			if (write_back) {
-				dest = (current == scratch) ? scratch2 : scratch;
-			} else {
-				dest = (current == color) ? scratch : color;
-			}
+			RID dest = next_image();
 			RID shader_rid = custom_rd->get_shader_rid(data->shader_data);
 
 			LocalVector<RD::Uniform> base_uniforms;

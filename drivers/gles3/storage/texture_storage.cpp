@@ -3515,9 +3515,20 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
 	glBindTexture(GL_TEXTURE_2D, rt->backbuffer);
 	uint32_t texture_size_bytes = 0;
 
+	// The render target's own format (RGB10_A2) has only 2 bits of alpha. The back buffer also holds the contents of transparent canvas
+	// groups, whose soft alpha edges would turn into 4 steps, so it uses 8 bits per channel unless it is a float (HDR) target.
+	GLenum backbuffer_internal_format = rt->color_internal_format;
+	GLenum backbuffer_format = rt->color_format;
+	GLenum backbuffer_type = rt->color_type;
+	if (!rt->hdr) {
+		backbuffer_internal_format = GL_RGBA8;
+		backbuffer_format = GL_RGBA;
+		backbuffer_type = GL_UNSIGNED_BYTE;
+	}
+
 	for (int l = 0; l < count; l++) {
 		texture_size_bytes += width * height * 4;
-		glTexImage2D(GL_TEXTURE_2D, l, rt->color_internal_format, width, height, 0, rt->color_format, rt->color_type, nullptr);
+		glTexImage2D(GL_TEXTURE_2D, l, backbuffer_internal_format, width, height, 0, backbuffer_format, backbuffer_type, nullptr);
 		width = MAX(1, (width / 2));
 		height = MAX(1, (height / 2));
 	}

@@ -10,7 +10,8 @@
 # from the shadow map; without shadows the raster shows 0 for them.
 #
 # Expected: "none" is dark in both (below 0.02). "back": ratio PT / raster between 0.8 and 1.2. "trans": raster above 0
-# (about 0.02) and pathtraced above 0. "sss" and "skin": the raster shows 0 with sun shadows (its backlight is shadowed
+# (about 0.0002: since the transmittance thickness fix the raster adds the light's transmittance bias to the measured
+# thickness, so a 2 cm plate counts as thicker than it is) and pathtraced above 0 (it measures the real thickness). "sss" and "skin": the raster shows 0 with sun shadows (its backlight is shadowed
 # by the plate itself), the path tracer lets light through parts thinner than 5 cm, so pathtraced above 0 is expected
 # and the raster 0.0000 is not an error. A pathtraced 0.0000 for any of the three means the plate shadows itself.
 extends SceneTree

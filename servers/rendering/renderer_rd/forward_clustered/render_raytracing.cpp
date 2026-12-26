@@ -3036,6 +3036,15 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 	// Textures
 	// Albedo is a color texture - needs sRGB->linear conversion
 	RID albedo_rd = get_material_texture("texture_albedo", true);
+	if (!albedo_rd.is_valid()) {
+		// Custom shaders: common names of the main colour texture, used while the hit group compiles.
+		for (const char *tex_name : { "albedo_texture", "base_texture", "albedo_tex" }) {
+			albedo_rd = get_material_texture(tex_name, true);
+			if (albedo_rd.is_valid()) {
+				break;
+			}
+		}
+	}
 	if (albedo_rd.is_valid()) {
 		mat.albedo_texture.index = bindless_block->add_texture(albedo_rd);
 	}
@@ -3109,13 +3118,21 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 	// Material properties
 	// Colors declared with source_color in Godot shaders are stored in sRGB;
 	// material_get_param returns the raw sRGB value, so we convert to linear here.
-	Variant albedo_var = material_storage->material_get_param(p_material_rid, "albedo");
-	if (albedo_var.get_type() == Variant::COLOR) {
-		Color c = ((Color)albedo_var).srgb_to_linear();
-		mat.albedo_color[0] = c.r;
-		mat.albedo_color[1] = c.g;
-		mat.albedo_color[2] = c.b;
-		mat.albedo_color[3] = c.a;
+	// A custom shader's own colour is the fallback while its hit group compiles (the default hit group shades
+	// from this entry), so also try the names such shaders usually give it.
+	for (const char *albedo_name : { "albedo", "albedo_color", "base_color", "color" }) {
+		Variant albedo_var = material_storage->material_get_param(p_material_rid, albedo_name);
+		if (albedo_var.get_type() == Variant::COLOR) {
+			Color c = ((Color)albedo_var).srgb_to_linear();
+			mat.albedo_color[0] = c.r;
+			mat.albedo_color[1] = c.g;
+			mat.albedo_color[2] = c.b;
+			mat.albedo_color[3] = c.a;
+			break;
+		}
+		if (is_base_material) {
+			break;
+		}
 	}
 
 	const bool is_builtin_standard = material_storage->material_is_builtin_standard_3d(p_material_rid);

@@ -8,10 +8,10 @@ extends RefCounted
 ## Coordinates: Iki has +y up and the canvas center as origin, Puppeteer has +y down and the same origin, so y and rotation
 ## change sign. Every Iki part becomes a mesh whose vertices already include the part's own position, rotation and size; a part
 ## that has transform key shapes gets a wrapper part (rotating about the part's center). Matrix deformers become parts, warp
-## deformers become warps, parameters, expressions, motions and loops carry over.
+## deformers become warps, occlusion (a part hidden where others cover it) becomes "occluded_by" plus a key shape on "occlusion", parameters, expressions, motions and loops carry over.
 ##
 ## What does not carry over is listed in the report ("skipped" and "approximated"), never dropped silently:
-## occlusion (a part hidden where others cover it), chain physics, a matrix deformer hanging from a warp (it rides the warp
+## chain physics, a matrix deformer hanging from a warp (it rides the warp
 ## rigidly in Iki), several scale key shapes on one channel (summed in Iki, multiplied here), spring physics details (the spring constants are converted to frequency and damping, the inputs are normalized a
 ## little differently) and spring inputs in "lag" mode.
 ##
@@ -36,6 +36,8 @@ var _deformer_kind := {} # iki deformer id -> "matrix" | "warp"
 var _deformer_by_id := {}
 var _texture_ok := []
 var _part_ids := {}
+var _mesh_ids := {} # figure node ids of the parts that became meshes
+var _pending_occlusion: Array = []
 var _approx_seen := {}
 var _lag_inputs := 0
 
@@ -434,6 +436,10 @@ func _read_parts() -> void:
 			continue
 		_add_part(p, order)
 		order += 1
+	for want: Dictionary in _pending_occlusion: # the occluders are known only when every part has been read
+		var keyed := _read_occlusion(want["mesh"], want["occlusion"], want["what"])
+		if not keyed.is_empty():
+			_add_binding(String(want["mesh"]["id"]), "occlusion", [String(want["occlusion"]["parameter"])], keyed[0], keyed[1])
 
 
 func _add_part(p: Dictionary, order: int) -> void:
@@ -543,9 +549,10 @@ func _add_part(p: Dictionary, order: int) -> void:
 				_skip("%s: its clipping mask \"%s\" does not exist." % [what, String(mid)])
 		if not masks.is_empty():
 			mesh["masks"] = masks
-	if p.has("occlusion"):
-		_skip("%s: occlusion (hidden where other parts cover it) is not supported; the part is always drawn." % what)
 	(_doc["nodes"] as Array).append(mesh)
+	_mesh_ids[node_id] = true
+	if p.has("occlusion") and p["occlusion"] is Dictionary:
+		_pending_occlusion.append({"mesh": mesh, "occlusion": p["occlusion"], "what": what})
 	for b: Dictionary in opacity_bindings:
 		_linear_binding(node_id, "opacity", b, t, what)
 	# Offsets are in the part's own ±0.5 square: scale and turn them like the vertices (without the position).
@@ -560,6 +567,44 @@ func _add_part(p: Dictionary, order: int) -> void:
 	elif p.has("warps") or p.has("warp2d") or p.has("warps2d"):
 		_skip("%s: vertex shapes need a mesh; they are left out." % what)
 	_report["parts"] += 1
+
+
+## Occlusion: the part is hidden where the "by" parts cover it ("occluded_by"). One stop is a constant amount (the mesh's own
+## "occlusion"); several stops become a key shape on the "occlusion" property of the mesh. Returns [keys, values] for the key
+## shape, or an empty array when none is needed.
+func _read_occlusion(mesh: Dictionary, occ: Dictionary, what: String) -> Array:
+	var by := []
+	var listed: Variant = occ.get("by", [])
+	if not (listed is Array) or not (occ.get("stops", []) is Array):
+		_skip("%s: occlusion is not in the expected form (\"by\" and \"stops\" are lists); it is left out." % what)
+		return []
+	for oid: Variant in listed:
+		if _part_ids.has(String(oid)) and _mesh_ids.has(_part_ids[String(oid)]) and _part_ids[String(oid)] != mesh["id"]:
+			by.append(_part_ids[String(oid)])
+		else:
+			_skip("%s: its occluder \"%s\" does not exist." % [what, String(oid)])
+	if by.is_empty():
+		return []
+	if mesh.has("masks"):
+		_skip("%s: it is clipped and occluded (Iki does not allow both); the occlusion is left out." % what)
+		return []
+	var stops: Array = occ.get("stops", [])
+	if stops.is_empty():
+		_skip("%s: occlusion without stops." % what)
+		return []
+	mesh["occluded_by"] = by
+	var pid := String(occ.get("parameter", ""))
+	if stops.size() == 1 or not _param_info.has(pid):
+		if stops.size() > 1:
+			_skip("%s: occlusion keyed on the unknown parameter \"%s\"; the first stop's amount is used." % [what, pid])
+		mesh["occlusion"] = clampf(float(stops[0].get("amount", 1.0)), 0.0, 1.0)
+		return []
+	var keys := []
+	var values := []
+	for st: Dictionary in stops:
+		keys.append(float(st.get("value", 0.0)))
+		values.append(clampf(float(st.get("amount", 1.0)), 0.0, 1.0))
+	return [keys, values]
 
 
 # ---------------------------------------------------------------------------------------------------------------

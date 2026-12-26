@@ -206,6 +206,16 @@ func test_tree_changes() -> void:
 	mp._on_play()
 	check(mp._playing and mp._player.is_playing(), "and Play starts it again")
 	mp._on_play()
+	# changing the tab stops the preview (it must not go on in a hidden tab)
+	mp._on_play()
+	check(mp._playing, "playing before the tab change")
+	studio._tabs.current_tab = 2
+	check(not mp._playing and not mp._player.is_playing() and mp._play.text == "Play", "opening another tab stops the preview")
+	studio._tabs.current_tab = studio._tabs.get_tab_idx_from_control(mp.get_parent())
+	mp._on_play()
+	check(mp._playing, "and Play works again when the tab is back")
+	studio.set_document(PuppeteerDocument.load_file("res://addons/puppeteer/demo/pomi.puppet"))
+	check(not mp._playing, "loading another figure stops the preview")
 	# only the motion panel's tab page out and back
 	var page := mp.get_parent()
 	var tabs := page.get_parent()

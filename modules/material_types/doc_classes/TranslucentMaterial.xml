@@ -23,7 +23,7 @@
 			Candle wax, warm light, 1.5 cm.
 		</constant>
 		<constant name="PRESET_LEAF" value="2" enum="Preset">
-			A green leaf, 1 cm. Works with a single double-sided quad.
+			A green leaf. Uses the backlight (light from behind, no thickness measured from the shadow map), so it looks the same at any distance and also works in Mobile and Compatibility. Works with a single double-sided quad.
 		</constant>
 		<constant name="PRESET_MARBLE" value="3" enum="Preset">
 			Polished marble, 0.85 cm.

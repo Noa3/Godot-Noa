@@ -220,3 +220,34 @@ Limits:
 ## Clear coat
 
 `clearcoat` and `clearcoat_roughness` of BaseMaterial3D (and `CLEARCOAT` / `CLEARCOAT_ROUGHNESS` in custom shaders) are rendered like the rasterizer does: a second near-mirror GGX layer on the geometric normal (the coat ignores the normal map) with Kelemen visibility and an IOR 1.5 Fresnel, the base specular scaled by `1 - Fr`, and the base F0 recomputed for the coat interface. Direct light adds the coat lobe next to the base lobe. For bounces, each path picks the coat with probability equal to its Fresnel weight (the weights cancel, so the throughput is unchanged) and follows the mirror direction around the geometric normal; otherwise it continues with the base layer. Not covered: the coat's own tint or thickness (BaseMaterial3D has none), and area-light projections.
+
+## Maps and features under path tracing
+
+Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere per row in raster and path tracing and prints OK or DIFFERENT, so the rows marked "unverified" get decided on the PC. "Works" = same inputs, same model as the rasterizer (global illumination makes small differences normal).
+
+| Map or feature | Path tracing | Notes |
+|---|---|---|
+| Albedo colour and texture | Works | Alpha too. |
+| Normal map and strength | Works | `normal_scale`. |
+| Roughness / metallic textures and channel | Works | Channel selection honoured. |
+| ORM texture | Works | |
+| Ambient occlusion map | Works | `ao_light_affect` is unverified. |
+| Emission colour, texture, add/mix, on UV2 | Works | |
+| UV1/UV2 scale and offset, triplanar (local/world) | Works | |
+| Heightmap / parallax | Missing | Ignored in the fixed hit path. |
+| Detail layers (albedo, normal, mask) | Missing | Ignored in the fixed hit path. |
+| Rim | Missing | Known gap. |
+| Clear coat | Works (PR 548) | Coat lobe and mirror bounce. |
+| Anisotropy / flow map | Missing | Declared for custom shaders, not used by the BRDF. |
+| Backlight | Works | Backlight texture unused. |
+| Subsurface scattering | Differs | Soft glow past the terminator instead of the screen-space blur. |
+| Transmittance | Works | Ray-traced thickness. |
+| Refraction | Missing | No screen-space refraction in the path tracer; use alpha or real glass. |
+| Alpha scissor | Works | Any-hit test. |
+| Alpha hash | Unverified | Test decides. |
+| Alpha blend | Works | Layers are peeled. |
+| Vertex colour as albedo | Works | Through a custom hit group (compiles in the background). |
+| Unshaded, toon/Burley diffuse, toon specular | Works | Shading mode flags. |
+| Proximity and distance fade | Works | |
+| Custom ShaderMaterial | Works | Custom hit groups, derivatives supported; screen/depth-texture shaders differ. |
+| SkinMaterial / EyeMaterial / HairMaterial | Works | Look-alike while the hit group compiles (see above). |

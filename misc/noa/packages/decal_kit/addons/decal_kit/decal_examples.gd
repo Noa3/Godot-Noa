@@ -122,7 +122,7 @@ static func _ribbon(variant: DecalVariant, width: float, strength: float) -> Rib
 
 
 static func puddle_style() -> DecalStyle:
-	var style := _style([DecalTextures.puddle(1), DecalTextures.puddle(2), DecalTextures.puddle(3), DecalTextures.puddle(4), DecalTextures.puddle(5)], 1.0, 1.0)
+	var style := _style([DecalTextures.puddle(1), DecalTextures.puddle(2), DecalTextures.puddle(3), DecalTextures.puddle(4), DecalTextures.puddle(5), DecalTextures.puddle(6), DecalTextures.puddle(7), DecalTextures.puddle(8)], 1.0, 1.0)
 	style.depth_factor = 0.3
 	style.normal_fade = 0.6
 	style.distance_fade_begin = 60.0

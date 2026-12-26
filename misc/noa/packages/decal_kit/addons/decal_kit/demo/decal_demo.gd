@@ -180,7 +180,7 @@ func _build_world() -> void:
 
 	puddles = DecalPuddles3D.new()
 	puddles.extents = Vector2(14, 8)
-	puddles.puddle_count = 16
+	puddles.puddle_count = 30
 	puddles.position = Vector3(1.0, 0, 3.0)
 	puddles.follow_weather = true
 	add_child(puddles)

@@ -12,8 +12,8 @@ extends Node3D
 ## Area on the ground that is covered, centered on this node. The box is [member extents] in x and z.
 @export var extents := Vector2(20.0, 20.0)
 @export_range(0, 500, 1) var puddle_count := 24
-@export_range(0.1, 20.0, 0.01, "or_greater", "suffix:m") var min_size := 0.8
-@export_range(0.1, 20.0, 0.01, "or_greater", "suffix:m") var max_size := 2.2
+@export_range(0.1, 20.0, 0.01, "or_greater", "suffix:m") var min_size := 1.2
+@export_range(0.1, 20.0, 0.01, "or_greater", "suffix:m") var max_size := 4.5
 @export_flags_3d_physics var ground_mask := 1
 @export_range(0.0, 90.0, 1.0, "degrees") var max_slope := 15.0
 @export var seed_value := 1
@@ -63,7 +63,8 @@ func scatter() -> void:
 		var query := PhysicsRayQueryParameters3D.create(origin + Vector3.UP * 20.0, origin - Vector3.UP * 40.0, ground_mask)
 		var hit := space.intersect_ray(query)
 		var threshold := lerpf(first_at, all_at, rng.randf())
-		var size := rng.randf_range(min_size, max_size)
+		# Many small ones and a few big: the sizes are squared towards the small end.
+		var size := lerpf(min_size, max_size, pow(rng.randf(), 2.2))
 		var angle := rng.randf() * TAU
 		var variant := style.pick_variant(rng.randf())
 		if hit.is_empty() or (hit["normal"] as Vector3).y < cos_limit or variant == null:

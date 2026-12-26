@@ -1,5 +1,6 @@
 .godot/
 *.lmbake
-bake*.exr
-bake*.import
+*.exr
+*.exr.import
+*.png.import
 *.uid

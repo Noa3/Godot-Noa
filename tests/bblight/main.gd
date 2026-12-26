@@ -17,9 +17,16 @@ extends Node3D
 #   --budget=<ms>     BBLight time budget; prints the tier changes
 #   --back            at the end switch back to level 0 and print the BBLight settings (must be the project's again)
 #   --seconds=<s>     with --budget: how long to run (default 20)
+#   --dyn=<0|1|2>     0 no object, 1 moving box with an SDFShadowProxy3D and BBLight dynamic objects on (stage 3), 2 same box, dynamic objects off
+#   --objpos=<x,y,z>  where the box stands (default: in the door, 0,1.1,3.15)
+#   --objsize=<x,y,z> size of the box (default 1.6,2.2,0.5)
+#   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
 
 var thick := 0.3
 var door := false
+var obj_pos := Vector3(0, 1.1, 3.15)
+var obj_size := Vector3(1.6, 2.2, 0.5)
+var dyn_obj: MeshInstance3D = null
 
 func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
@@ -43,6 +50,8 @@ func _ready() -> void:
 	var level := -1
 	var budget := 0.0
 	var seconds := 20.0
+	var dyn := 0
+	var sweep := 0.0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
@@ -66,10 +75,21 @@ func _ready() -> void:
 			budget = float(a.substr(9))
 		elif a.begins_with("--seconds="):
 			seconds = float(a.substr(10))
+		elif a.begins_with("--dyn="):
+			dyn = int(a.substr(6))
+		elif a.begins_with("--objpos="):
+			var v := a.substr(9).split(",")
+			obj_pos = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--objsize="):
+			var v := a.substr(10).split(",")
+			obj_size = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--sweep="):
+			sweep = float(a.substr(8))
 
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/enabled", bb == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/quality", quality)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/strength", strength)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/dynamic_objects", dyn == 1)
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -113,6 +133,23 @@ func _ready() -> void:
 	# Something to look at inside.
 	_box(Vector3(0, 0.5, -0.5), Vector3(1, 1, 1), Color(0.6, 0.3, 0.3))
 
+	if dyn >= 1 or sweep > 0.0:
+		# A moving object: SDFGI does not bake it (GI mode disabled), the proxy tells BBLight about it.
+		dyn_obj = MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = obj_size
+		dyn_obj.mesh = bm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.2, 0.35, 0.8)
+		dyn_obj.material_override = mat
+		dyn_obj.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		dyn_obj.position = obj_pos
+		var proxy := SDFShadowProxy3D.new()
+		proxy.shape = SDFShadowProxy3D.SHAPE_BOX
+		proxy.box_size = obj_size
+		dyn_obj.add_child(proxy)
+		add_child(dyn_obj)
+
 	var c := Camera3D.new()
 	add_child(c)
 	if cam == "out":
@@ -135,7 +172,24 @@ func _ready() -> void:
 			await get_tree().process_frame
 	for i in frames:
 		await get_tree().process_frame
+	if sweep > 0.0 and dyn_obj != null:
+		var n := int(ceil(sweep))
+		for k in n + 1:
+			var f := float(k) / float(n)
+			dyn_obj.position = Vector3(lerpf(-6.0, 6.0, f), obj_pos.y, obj_pos.z)
+			for i in 40:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out.replace(".png", "") + "_" + str(k) + ".png")
 	await RenderingServer.frame_post_draw
+	# Average GPU time of the last frames (only a rough guide on software Vulkan).
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var gpu_sum := 0.0
+	for i in 20:
+		await RenderingServer.frame_post_draw
+		gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+	print("GPU_MS_AVG ", snappedf(gpu_sum / 20.0, 0.1))
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(out)
 	var small := img.duplicate()

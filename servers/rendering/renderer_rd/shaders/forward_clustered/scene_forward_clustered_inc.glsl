@@ -212,6 +212,7 @@ layout(set = 0, binding = 2) uniform sampler shadow_sampler;
 #define SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR (1 << 2)
 #define SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR (1 << 3)
 #define SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS (1 << 4)
+#define SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS (1 << 5)
 
 layout(set = 0, binding = 3, std430) restrict readonly buffer OmniLights {
 	LightData data[];
@@ -347,12 +348,12 @@ struct ImplementationData {
 	uint ss_effects_flags;
 	float ssao_light_affect;
 	float ssao_ao_affect;
-	uint pad1;
+	float sdf_far_shadow_max_distance;
 
 	mat4 sdf_to_bounds;
 
 	ivec3 sdf_offset;
-	uint pad2;
+	float sdf_far_shadow_penumbra;
 
 	ivec3 sdf_size;
 	bool gi_upscale_for_msaa;
@@ -503,6 +504,174 @@ layout(set = 1, binding = 35) uniform texture2D ssr_buffer;
 layout(set = 1, binding = 36) uniform texture2D ssr_mip_level_buffer;
 layout(set = 1, binding = 37) uniform texture2DArray sscs_buffer;
 #endif // USE_MULTIVIEW
+
+// Godot-Noa: SDFGI distance field cascades, used for shadows beyond the shadow map range.
+layout(set = 1, binding = 39) uniform texture3D sdfgi_sdf_cascades[SDFGI_MAX_CASCADES];
+
+// Godot-Noa: simple shapes that stand in for moving objects (SDFShadowProxy3D). They are given in world space relative to the
+// camera and each one is a world to local transform plus its shape: x = type (0 box, 1 sphere, 2 capsule), y z w = size.
+#define SDF_PROXY_MAX 32
+struct SDFProxy {
+	vec4 inv_row0;
+	vec4 inv_row1;
+	vec4 inv_row2;
+	vec4 shape;
+};
+
+layout(set = 1, binding = 40, std430) restrict readonly buffer SDFProxies {
+	uvec4 header; // x = number of proxies.
+	SDFProxy data[SDF_PROXY_MAX];
+}
+sdf_proxies;
+
+// Signed distance in meters from p_pos (world space relative to the camera) to proxy p_index. Negative inside.
+float sdf_proxy_distance(uint p_index, vec3 p_pos) {
+	vec3 local = vec3(dot(sdf_proxies.data[p_index].inv_row0.xyz, p_pos) + sdf_proxies.data[p_index].inv_row0.w,
+			dot(sdf_proxies.data[p_index].inv_row1.xyz, p_pos) + sdf_proxies.data[p_index].inv_row1.w,
+			dot(sdf_proxies.data[p_index].inv_row2.xyz, p_pos) + sdf_proxies.data[p_index].inv_row2.w);
+	vec4 shape = sdf_proxies.data[p_index].shape;
+	if (shape.x < 0.5) {
+		vec3 q = abs(local) - shape.yzw;
+		return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+	} else if (shape.x < 1.5) {
+		return length(local) - shape.y;
+	}
+	// Capsule along Y: shape.y = radius, shape.z = half length of the straight part.
+	local.y -= clamp(local.y, -shape.z, shape.z);
+	return length(local) - shape.y;
+}
+
+// Distance to the nearest surface in SDFGI cells, read from one cascade.
+// The cascade index is a switch on constants because indexing the array with a per-pixel value is not allowed.
+float sdfgi_far_shadow_sample(uint p_cascade, vec3 p_uvw) {
+#define SDFGI_FAR_SHADOW_CASE(m_i) \
+	case m_i: \
+		return textureLod(sampler3D(sdfgi_sdf_cascades[m_i], SAMPLER_LINEAR_CLAMP), p_uvw, 0.0).r * 255.0 - 1.0;
+	switch (p_cascade) {
+		SDFGI_FAR_SHADOW_CASE(0)
+		SDFGI_FAR_SHADOW_CASE(1)
+		SDFGI_FAR_SHADOW_CASE(2)
+		SDFGI_FAR_SHADOW_CASE(3)
+		SDFGI_FAR_SHADOW_CASE(4)
+		SDFGI_FAR_SHADOW_CASE(5)
+		SDFGI_FAR_SHADOW_CASE(6)
+		SDFGI_FAR_SHADOW_CASE(7)
+	}
+	return 255.0;
+#undef SDFGI_FAR_SHADOW_CASE
+}
+
+// Finest SDFGI cascade that contains p_pos, keeping two cells away from its border (the outermost texels of a cascade are not reliable). Returns max_cascades if there is none.
+// The search starts at p_first, because a ray towards the light rarely moves into a finer cascade than the one before.
+uint sdfgi_far_shadow_cascade(vec3 p_pos, uint p_first, out vec3 r_cell_pos) {
+	for (uint i = p_first; i < sdfgi.max_cascades; i++) {
+		vec3 q = (p_pos - sdfgi.cascades[i].position) * sdfgi.cascades[i].to_cell;
+		if (all(greaterThan(q, vec3(2.0))) && all(lessThan(q, sdfgi.grid_size - 2.0))) {
+			r_cell_pos = q;
+			return i;
+		}
+	}
+	r_cell_pos = vec3(0.0);
+	return sdfgi.max_cascades;
+}
+
+// Soft shadow for a directional light, found by sphere tracing the SDFGI distance field towards the light.
+// p_pos, p_dir and p_normal are in camera-aligned world space with the SDFGI y scale already applied.
+// p_dir points to the light. p_penumbra is the tangent of the half angle of the light.
+// The soft edge comes from how close the ray passes to the nearest surface compared to how far it has travelled.
+// The distance field only knows whole cells, so it cannot tell the surface being shaded from a nearby occluder.
+// Where the nearest surface is as close as the plane of the shaded surface itself, it is taken to be that surface and ignored.
+float sdfgi_far_shadow(vec3 p_pos, vec3 p_dir, vec3 p_normal, float p_max_distance, float p_penumbra) {
+	const int MAX_STEPS = 40;
+	uint proxy_count = min(sdf_proxies.header.x, uint(SDF_PROXY_MAX));
+
+	// A surface that faces away from the light is dark anyway, do not trace it.
+	if (dot(p_normal, p_dir) <= 0.0) {
+		return 1.0;
+	}
+
+	vec3 cell_pos;
+	uint cascade = sdfgi_far_shadow_cascade(p_pos, 0u, cell_pos);
+	if (cascade >= sdfgi.max_cascades) {
+		return 1.0; // Outside of the distance field.
+	}
+
+	// Fade the shadow out towards the border of the outermost cascade, where the field ends and the shadow would stop abruptly.
+	float coverage = 1.0;
+	if (cascade == sdfgi.max_cascades - 1u) {
+		vec3 inner = min(cell_pos, sdfgi.grid_size - cell_pos);
+		coverage = smoothstep(1.0, sdfgi.grid_size.x * 0.2, min(inner.x, min(inner.y, inner.z)));
+	}
+
+	float pixel_cell_size = 1.0 / sdfgi.cascades[cascade].to_cell;
+	// Lift off the surface a little so it does not shadow itself. The shadow then starts at the foot of an object.
+	vec3 origin = p_pos + p_normal * (pixel_cell_size * 0.75);
+
+	// A proxy that the shaded point is on or next to is the object's own shape and must not shadow it.
+	// The mask has one bit per proxy that does count.
+	uint proxy_mask = 0u;
+	float proxy_skin = 0.5 + pixel_cell_size;
+	for (uint i = 0u; i < proxy_count; i++) {
+		vec3 world_pos = vec3(p_pos.x, p_pos.y / sdfgi.y_mult, p_pos.z);
+		if (sdf_proxy_distance(i, world_pos) > proxy_skin) {
+			proxy_mask |= (1u << i);
+		}
+	}
+
+	float shadow = 1.0;
+	float previous_lit = 1.0;
+	float t = pixel_cell_size * 0.25;
+
+	for (int step = 0; step < MAX_STEPS; step++) {
+		vec3 pos = origin + p_dir * t;
+
+		cascade = sdfgi_far_shadow_cascade(pos, uint(max(int(cascade) - 1, 0)), cell_pos);
+		if (cascade >= sdfgi.max_cascades) {
+			break; // Left the distance field: nothing more to find.
+		}
+
+		float cell_size = 1.0 / sdfgi.cascades[cascade].to_cell;
+		float d = sdfgi_far_shadow_sample(cascade, cell_pos / sdfgi.grid_size) * cell_size;
+
+		// Is the nearest surface only the shaded surface itself? Its plane is dot(pos - p_pos, p_normal) away.
+		float plane_distance = dot(pos - p_pos, p_normal);
+		float own = smoothstep(plane_distance - 2.0 * cell_size, plane_distance - cell_size, d);
+
+		// The edge is at least two cells wide: the field stores whole cell distances, so a narrower edge shows the cells as steps.
+		float lit = mix(clamp(d / max(t * p_penumbra, cell_size * 2.0), 0.0, 1.0), 1.0, own);
+
+		// An occluder has to show in two samples in a row. The field has thin spikes that are one sample wide
+		// and would draw dark dashes on open ground.
+		shadow = min(shadow, max(lit, previous_lit));
+		previous_lit = lit;
+
+		// The proxies are exact, so they need no two-sample rule. Distances are in meters, the field in the scaled space.
+		float proxy_d = 1e10;
+		if (proxy_mask != 0u) {
+			vec3 world_pos = vec3(pos.x, pos.y / sdfgi.y_mult, pos.z);
+			for (uint i = 0u; i < proxy_count; i++) {
+				if ((proxy_mask & (1u << i)) != 0u) {
+					proxy_d = min(proxy_d, sdf_proxy_distance(i, world_pos));
+				}
+			}
+			proxy_d *= min(1.0, sdfgi.y_mult);
+			shadow = min(shadow, clamp(proxy_d / max(t * p_penumbra, cell_size), 0.0, 1.0));
+		}
+
+		if (shadow < 0.01) {
+			break;
+		}
+
+		t += max(min(d, proxy_d), cell_size * 0.5);
+
+		if (t > p_max_distance) {
+			break;
+		}
+	}
+
+	shadow = shadow * shadow * (3.0 - 2.0 * shadow);
+	return mix(1.0, shadow, coverage);
+}
 
 #endif
 

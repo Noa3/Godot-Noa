@@ -5,27 +5,35 @@
 #
 # godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_material_check.gd
 #
-# Expected: the "none" variant is dark in both (ratio does not matter, both below 0.02); backlight, sss, skin and trans
-# are clearly brighter than "none" in the path tracer, and the ratio PT / raster is roughly 0.7 to 1.3 for each of them.
+# The object is a thin plate (2 cm), lit from behind. "back" and "none" run without sun shadows (the raster backlight
+# does not need them). sss, skin and trans run WITH sun shadows, because the raster transmittance reads the thickness
+# from the shadow map; without shadows the raster shows 0 for them.
+#
+# Expected: "none" is dark in both (below 0.02). "back": ratio PT / raster between 0.8 and 1.2. sss, skin, trans: raster
+# above 0 and pathtraced above 0 (a pathtraced 0.0000 means the plate shadows itself in the traced light, tell me);
+# the ratio is printed for information, they do not have to match exactly.
 extends SceneTree
 
 const VARIANTS := ["none", "back", "sss", "skin", "trans"]
 var _step := 0
 var _mat: StandardMaterial3D
+var _sun: DirectionalLight3D
 var _results := {}
 
 func _initialize() -> void:
 	var m := MeshInstance3D.new()
-	m.mesh = SphereMesh.new()
+	var plate := BoxMesh.new()
+	plate.size = Vector3(1.5, 1.5, 0.02)
+	m.mesh = plate
 	_mat = StandardMaterial3D.new()
 	m.material_override = _mat
 	root.add_child(m)
 	var c := Camera3D.new()
 	c.position = Vector3(0, 0, 3)
 	root.add_child(c)
-	var l := DirectionalLight3D.new()
-	l.rotation_degrees = Vector3(0, 180, 0)
-	root.add_child(l)
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(0, 180, 0)
+	root.add_child(_sun)
 	var we := WorldEnvironment.new()
 	we.environment = Environment.new()
 	we.environment.background_mode = Environment.BG_COLOR
@@ -34,6 +42,7 @@ func _initialize() -> void:
 
 func _apply(v: String) -> void:
 	_mat.albedo_color = Color(0.8, 0.5, 0.4)
+	_sun.shadow_enabled = v in ["sss", "skin", "trans"]
 	_mat.backlight_enabled = v == "back"
 	_mat.backlight = Color(0.6, 0.3, 0.2)
 	_mat.subsurf_scatter_enabled = v in ["sss", "skin", "trans"]

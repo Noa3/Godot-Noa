@@ -4072,11 +4072,11 @@ static float _rt_dominant_layer_alpha() {
 	return (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_dominant_layer_alpha");
 }
 
-// Surfaces that are not a mesh's first material (material_overlay, next_pass chains) are not traced. With a transparency
-// layer budget above zero the raster overlay is skipped as well, so they would silently vanish.
-static void _warn_skipped_layer_surface() {
-	if ((int)GLOBAL_GET_CACHED(int, "rendering/pathtracing/max_transparency_layers") > 0) {
-		WARN_PRINT_ONCE("Path tracing does not draw material_overlay or next_pass materials while rendering/pathtracing/max_transparency_layers is above 0. Set it to 0 to draw them with the raster overlay (without path traced transparency).");
+// Surfaces that are not a mesh's first material (material_overlay, next_pass chains) are not traced. Transparent ones are
+// drawn by the raster overlay over the traced image; an opaque one would be hidden by the traced surface, so it is not drawn.
+static void _warn_skipped_layer_surface(bool p_opaque) {
+	if (p_opaque) {
+		WARN_PRINT_ONCE("Path tracing does not draw an opaque material_overlay or next_pass material. Make it transparent (alpha blending, add or mul) to see it over the path traced image.");
 	}
 }
 
@@ -4558,7 +4558,7 @@ void RTTlasBuilder::_gather_mm_surfaces(const Instance &p_inst, const InstanceMa
 		const bool transparent = blend_class != ShaderData::RT_BLEND_OPAQUE;
 		const uint8_t tlas_mask = p_masks.for_surface(transparent);
 		if (!mm_surf->rt_base_pass) {
-			_warn_skipped_layer_surface();
+			_warn_skipped_layer_surface(!transparent);
 		}
 		if (tlas_mask == 0 || !mm_surf->rt_base_pass) {
 			continue;
@@ -4692,7 +4692,7 @@ bool RTTlasBuilder::_plan_mesh_instance(const RTPlanContext &p_ctx, RTPlanScratc
 	bool all_hit_groups_ready = true;
 	for (const SurfaceCache *surf = p_inst.surface_caches; surf; surf = surf->next) {
 		if (!surf->rt_base_pass) {
-			_warn_skipped_layer_surface();
+			_warn_skipped_layer_surface(_blend_class(surf->shader, instance_alpha) == ShaderData::RT_BLEND_OPAQUE);
 			continue;
 		}
 		const ShaderData::RTBlendClass blend_class = _blend_class(surf->shader, instance_alpha);

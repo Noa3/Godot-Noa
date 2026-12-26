@@ -66,3 +66,15 @@ nur in Forward+ eingeschaltet (`#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS` g
 - Auge: keine Kaustik an der Iris, keine Verformung der Pupille; die UV-Anordnung muss zum Netz passen.
 - Sheen und Irisieren wirken nur auf Lichter (Sheen) beziehungsweise auf Spiegelung (Irisieren) wie beschrieben,
   nicht auf Pfad-Verfolgung (nicht getestet).
+
+## Licht durch dünne Teile in Zentimetern: `TranslucentMaterial` und die Dicke der Haut
+
+(Nachtrag, auf diesem PR; braucht PR 322 `exact_thickness` für die Zentimeterwerte, in neuen Projekten an.)
+
+Befund: Godots Transmittance-"Tiefe" ist die Dicke, bei der das Licht ganz weg ist, geteilt durch etwa 8 (Licht = `exp(-(8,25 * Dicke / Tiefe)^2)`). Wer "Tiefe 0,5" einstellt, bekommt schon nach 6 cm kein Licht mehr, und mit der alten Schattenverschiebung (5 cm) liest sich jedes dünne Teil als mindestens 5 cm dick. Darum wirkte das Durchscheinen oft "kaputt".
+
+- `SkinMaterial`: der Parameter `transmittance_depth` heißt jetzt `light_distance_cm` (Standard 0,6): die Strecke in Zentimetern, nach der das durchscheinende Licht auf 37 % gefallen ist. Ohren (etwa 0,5 cm) leuchten, Wangen (mehrere cm) nicht.
+- `TranslucentMaterial` (neu): Wachs, Blatt, Marmor, Schnee. Die Eigenschaft `preset` füllt Farbe, Rauheit, Streuung und Licht-Entfernung; sie wird nicht gespeichert, die Werte schon. Entfernungen: Haut 0,6 cm, Wachs 1,5, Blatt 1,0 (geht schon mit einem doppelseitigen Quad), Marmor 0,85, Schnee 4,0. Haut und Marmor folgen den Diffusionslängen aus Jensen et al. 2001 (rund 0,4 cm und 0,85 cm für Rot), die anderen sind geschätzt (künstlerisch).
+- Licht: braucht ein Licht mit Schatten (die Dicke kommt aus der Schattenkarte), nur Forward+. `sss_strength` skaliert Streuung und Durchscheinen zugleich (so rechnet die Engine).
+- Hinweis im Inspector (Editor): bei Materialien mit Transmittance (SkinMaterial, TranslucentMaterial, StandardMaterial3D mit Transmittance) erscheint eine gelbe Zeile, wenn in der bearbeiteten Szene kein sichtbares Licht Schatten wirft, und eine zweite, wenn `exact_thickness` aus ist.
+- Test: `tests/translucent_presets` (`--scene=slab --preset=wax --thick_cm=1.5`, `--scene=gallery --out=x.png`).

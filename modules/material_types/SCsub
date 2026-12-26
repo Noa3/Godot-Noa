@@ -8,3 +8,6 @@ env_material_types = env_modules.Clone()
 
 # Godot source files
 env_material_types.add_source_files(env.modules_sources, "*.cpp")
+
+if env.editor_build:
+    env_material_types.add_source_files(env.modules_sources, "editor/*.cpp")

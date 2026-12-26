@@ -98,7 +98,7 @@ class PostProcess : public Object {
 	void _release_shader_effects(CameraState &p_state);
 	void _update_ambient_occlusion(Camera3D *p_camera, CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted);
 	void _release_ambient_occlusion(CameraState &p_state);
-	void _source_environment_changed(uint64_t p_camera_id);
+	void _source_environment_changed();
 	void _release_camera(CameraState &p_state);
 	void _release_all();
 	bool _renderer_supported();

@@ -42,7 +42,10 @@ def make_strand(root, n, d0, length, pts=6, gravity=0.0, curl=0.0, rng=None, lif
     for i in range(pts - 1):
         d = unit(d + up * gravity * (i + 1) / pts + rnd * 0.15)
         p.append(p[-1] + d * step)
-    return np.array(p)
+    p = np.array(p)
+    for _ in range(2):  # Laplacian smoothing of the interior points removes the visible corners of long strands
+        p[1:-1] = 0.25 * p[:-2] + 0.5 * p[1:-1] + 0.25 * p[2:]
+    return p
 
 
 def ribbons(strands, width, rng, tip=0.25, refs=None, tones=None):

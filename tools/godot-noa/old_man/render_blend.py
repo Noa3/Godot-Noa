@@ -87,7 +87,8 @@ def hair_mat(vc=True):
     m = bpy.data.materials.new("hair"); m.use_nodes = True; nt = m.node_tree; b = nt.nodes["Principled BSDF"]
     if vc:
         a = nt.nodes.new("ShaderNodeVertexColor"); a.layer_name = "Col"; nt.links.new(a.outputs["Color"], b.inputs["Base Color"])
-    b.inputs["Base Color"].default_value = (0.62, 0.61, 0.60, 1); b.inputs["Roughness"].default_value = 0.45
+    b.inputs["Base Color"].default_value = (0.62, 0.61, 0.60, 1); b.inputs["Roughness"].default_value = 0.55
+    b.inputs["Specular IOR Level"].default_value = 0.2
     return m
 for o in bpy.data.objects:
     if o.type != "MESH": continue

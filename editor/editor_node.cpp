@@ -2615,6 +2615,10 @@ void EditorNode::_save_scene(String p_file, int idx) {
 	EDITOR_STALL_SCOPE_DETAIL("EditorNode::_save_scene", p_file);
 	ERR_FAIL_COND_MSG(!saving_scene.is_empty() && saving_scene == p_file, "Scene saved while already being saved!");
 
+	if (_queue_save_for_import(p_file, idx)) {
+		return;
+	}
+
 	Node *scene = editor_data.get_edited_scene_root(idx);
 
 	if (!scene) {
@@ -3559,6 +3563,12 @@ static String _get_unsaved_scene_dialog_text(String p_scene_filename, uint64_t p
 void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 	if (!p_confirmed) { // FIXME: this may be a hack.
 		current_menu_option = (MenuOptions)p_option;
+	}
+
+	if ((p_option == SCENE_QUIT || p_option == PROJECT_QUIT_TO_PROJECT_MANAGER || p_option == PROJECT_RELOAD_CURRENT_PROJECT) && EditorFileSystem::get_singleton()->is_background_importing()) {
+		// Leaving: a waiting play or export is dropped, the import is finished first and the scenes that waited are saved.
+		queued_after_import = Callable();
+		EditorFileSystem::get_singleton()->finish_background_import();
 	}
 
 	constexpr int button_mask_full = int(MouseButtonMask::LEFT | MouseButtonMask::RIGHT | MouseButtonMask::MIDDLE | MouseButtonMask::MB_XBUTTON1 | MouseButtonMask::MB_XBUTTON2);
@@ -5093,6 +5103,20 @@ int EditorNode::new_scene() {
 Error EditorNode::load_scene(const String &p_scene, bool p_ignore_broken_deps, bool p_set_inherited, bool p_force_open_imported, bool p_update_tabs) {
 	EDITOR_STALL_SCOPE_DETAIL("EditorNode::load_scene", p_scene);
 	const String lpath = ProjectSettings::get_singleton()->localize_path(ResourceUID::ensure_path(p_scene));
+
+	if (EditorFileSystem::get_singleton()->is_background_importing()) {
+		// A scene that uses files that are not imported yet would load without them (and lose them when saved).
+		bool uses_pending = EditorFileSystem::get_singleton()->is_import_pending(lpath);
+		List<String> dependencies;
+		ResourceLoader::get_dependencies(lpath, &dependencies);
+		for (const String &dependency : dependencies) {
+			const String path = dependency.get_slice("::", 2).is_empty() ? dependency : dependency.get_slice("::", 2);
+			uses_pending = uses_pending || EditorFileSystem::get_singleton()->is_import_pending(path);
+		}
+		if (uses_pending) {
+			EditorFileSystem::get_singleton()->finish_background_import();
+		}
+	}
 	_update_prev_closed_scenes(lpath, false);
 
 	if (!p_set_inherited) {
@@ -7485,6 +7509,108 @@ void EditorNode::reload_scene(const String &p_path) {
 	}
 }
 
+void EditorNode::_collect_used_scene_paths(Node *p_node, HashSet<String> &r_paths) {
+	if (!p_node->get_scene_file_path().is_empty()) {
+		r_paths.insert(p_node->get_scene_file_path());
+	}
+	Ref<SceneState> inherited_state = p_node->get_scene_inherited_state();
+	while (inherited_state.is_valid()) {
+		r_paths.insert(inherited_state->get_path());
+		inherited_state = inherited_state->get_base_scene_state();
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_used_scene_paths(p_node->get_child(i), r_paths);
+	}
+}
+
+bool EditorNode::run_when_import_done(const String &p_what, const Callable &p_action) {
+	EditorFileSystem *fs = EditorFileSystem::get_singleton();
+	// Also while the scan for the changed files runs: it has not found them yet, so the game would start without them.
+	if (!fs || !(fs->is_background_importing() || fs->is_scanning_changes())) {
+		return false;
+	}
+	queued_after_import = p_action;
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("%s starts when the import is finished. Press Stop to cancel."), p_what), EditorToaster::SEVERITY_INFO);
+	project_run_bar->queued_action_changed();
+	return true;
+}
+
+bool EditorNode::cancel_queued_after_import() {
+	if (queued_after_import.is_null()) {
+		return false;
+	}
+	queued_after_import = Callable();
+	project_run_bar->queued_action_changed();
+	return true;
+}
+
+bool EditorNode::_queue_save_for_import(const String &p_file, int p_idx) {
+	EditorFileSystem *fs = EditorFileSystem::get_singleton();
+	if (!fs || !fs->is_background_importing()) {
+		return false;
+	}
+
+	// The scene waits when it uses a file that is not imported yet: saved now, it would lose that reference.
+	HashSet<String> used;
+	List<String> dependencies;
+	ResourceLoader::get_dependencies(p_file, &dependencies);
+	for (const String &dependency : dependencies) {
+		used.insert(dependency.get_slice("::", 2).is_empty() ? dependency : dependency.get_slice("::", 2));
+	}
+	Node *root = editor_data.get_edited_scene_root(p_idx);
+	if (root) {
+		_collect_used_scene_paths(root, used);
+	}
+	for (const String &path : used) {
+		if (fs->is_import_pending(path)) {
+			if (!queued_save_paths.has(p_file)) {
+				queued_save_paths.insert(p_file);
+				EditorToaster::get_singleton()->popup_str(vformat(TTR("'%s' is saved when the import is finished."), p_file.get_file()), EditorToaster::SEVERITY_INFO);
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+void EditorNode::_background_import_finished() {
+	// Saves that waited are done first, then the play or export action.
+	if (!queued_save_paths.is_empty()) {
+		Vector<String> paths;
+		for (const String &path : queued_save_paths) {
+			paths.push_back(path);
+		}
+		queued_save_paths.clear();
+		for (const String &path : paths) {
+			save_scene_if_open(path);
+		}
+	}
+	if (queued_after_import.is_null()) {
+		return;
+	}
+	Callable action = queued_after_import;
+	queued_after_import = Callable();
+	project_run_bar->queued_action_changed();
+	action.call_deferred();
+}
+
+bool EditorNode::is_any_path_used_in_edited_scenes(const Vector<String> &p_paths) {
+	HashSet<String> used;
+	for (int i = 0; i < editor_data.get_edited_scene_count(); i++) {
+		used.insert(editor_data.get_scene_path(i));
+		Node *root = editor_data.get_edited_scene_root(i);
+		if (root) {
+			_collect_used_scene_paths(root, used);
+		}
+	}
+	for (const String &path : p_paths) {
+		if (used.has(path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void EditorNode::find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list) {
 	bool valid_instance_found = false;
 
@@ -7525,7 +7651,8 @@ void EditorNode::find_all_instances_inheriting_path_in_node(Node *p_root, Node *
 }
 
 void EditorNode::preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes) {
-	EditorProgress progress("preload_reimporting_scene", TTR("Preparing scenes for reload"), editor_data.get_edited_scene_count());
+	// Not a modal dialog: opening one runs the main loop (a whole frame) and this is quick work.
+	EditorProgress progress("preload_reimporting_scene", TTR("Preparing scenes for reload"), editor_data.get_edited_scene_count(), false, true);
 
 	int original_edited_scene_idx = editor_data.get_edited_scene();
 
@@ -8778,6 +8905,10 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
+	settings["rendering/environment/subsurface_scattering/round_kernel"] = true;
+	settings["rendering/environment/subsurface_scattering/depth_aware"] = true;
+	settings["rendering/environment/subsurface_scattering/wrap_light"] = true;
+	settings["rendering/environment/subsurface_scattering/exact_thickness"] = true;
 	settings["rendering/driver/threads/thread_model"] = OS::RENDER_SEPARATE_THREAD;
 	return settings;
 }
@@ -10047,6 +10178,7 @@ EditorNode::EditorNode() {
 	EditorFileSystem::get_singleton()->connect("sources_changed", callable_mp(this, &EditorNode::_sources_changed));
 	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &EditorNode::_fs_changed));
 	EditorFileSystem::get_singleton()->connect("resources_reimporting", callable_mp(this, &EditorNode::_resources_reimporting));
+	EditorFileSystem::get_singleton()->connect("background_import_finished", callable_mp(this, &EditorNode::_background_import_finished));
 	EditorFileSystem::get_singleton()->connect("resources_reimported", callable_mp(this, &EditorNode::_resources_reimported));
 	EditorFileSystem::get_singleton()->connect("resources_reload", callable_mp(this, &EditorNode::_resources_changed));
 

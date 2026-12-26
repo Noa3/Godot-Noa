@@ -1168,6 +1168,9 @@
 		<member name="editor/import/atlas_max_width" type="int" setter="" getter="" default="2048">
 			The maximum width to use when importing textures as an atlas. The value will be rounded to the nearest power of two when used. Use this to prevent imported textures from growing too large in the other direction.
 		</member>
+		<member name="editor/import/background_import" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the import that follows a file change while the editor is open (for example after switching back to the editor window) runs in the background and the editor stays usable. Play and export wait for it, and a scene that uses files that are not imported yet is saved when the import is done. If [code]false[/code], the import blocks the editor with a progress dialog, as in Godot.
+		</member>
 		<member name="editor/import/reimport_missing_imported_files" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="editor/import/use_multiple_threads" type="bool" setter="" getter="" default="true">
@@ -3038,6 +3041,22 @@
 		<member name="rendering/environment/ssil/quality" type="int" setter="" getter="" default="2">
 			Sets the quality of the screen-space indirect lighting effect. Higher values take more samples and so will result in better quality, at the cost of performance. Setting to [code]Ultra[/code] will use the [member rendering/environment/ssil/adaptive_target] setting.
 		</member>
+		<member name="rendering/environment/subsurface_scattering/depth_aware" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the subsurface scattering blur compares the depth of each sample with the depth of the pixel it blurs and ignores samples behind a depth jump, so light of one object no longer spreads over the edge onto another object behind it. Costs one more depth fetch per sample. Off by default so existing projects look the same; on in new projects.
+			[b]Note:[/b] Forward+ only. Changing this requires restarting.
+		</member>
+		<member name="rendering/environment/subsurface_scattering/exact_thickness" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the thickness used for transmittance (light shining through a thin part) is corrected for the [member Light3D.shadow_transmittance_bias]: the shadow map is read at a point pushed into the surface by that bias, which made every part look at least about as thick as the bias (5 cm by default), so transmittance depths in the centimeter range did nothing. With the correction a thin leaf reads as thin and the transmitted light follows [code]exp(-(8.25 * thickness / depth)^2)[/code]. Applies to directional, omni and area lights; spot lights are unchanged. Off by default so existing projects look the same; on in new projects.
+			[b]Note:[/b] Forward+ only. Changing this requires restarting.
+		</member>
+		<member name="rendering/environment/subsurface_scattering/round_kernel" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the vertical pass of the subsurface scattering blur is as wide in pixels as the horizontal one. Without it the vertical blur is narrower by the aspect ratio of the screen (1.78 times at 16:9). Off by default so existing projects look the same; on in new projects.
+			[b]Note:[/b] Forward+ only. Changing this requires restarting.
+		</member>
+		<member name="rendering/environment/subsurface_scattering/wrap_light" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], materials with subsurface scattering get a cheap stand-in for the screen-space blur in the Mobile and Compatibility renderers: light wraps a little past the terminator of every light, red furthest for the skin profile. The strength is the subsurface scattering strength of the material. The shadow of a light still cuts it off, so shadow edges stay hard. Costs a few extra instructions in the light function of materials that use subsurface scattering only.
+			[b]Note:[/b] Forward+ has the real blur and ignores this setting. Compatibility uses it for per-pixel lighting only. Changing this requires restarting.
+		</member>
 		<member name="rendering/environment/subsurface_scattering/subsurface_scattering_depth_scale" type="float" setter="" getter="" default="0.01">
 			Scales the depth over which the subsurface scattering effect is applied. A high value may allow light to scatter into a part of the mesh or another mesh that is close in screen space but far in depth. See also [member rendering/environment/subsurface_scattering/subsurface_scattering_scale].
 			[b]Note:[/b] This property is only read when the project starts. To set the subsurface scattering depth scale at runtime, call [method RenderingServer.sub_surface_scattering_set_scale] instead.
@@ -3121,6 +3140,9 @@
 		</member>
 		<member name="rendering/gl_compatibility/item_buffer_size" type="int" setter="" getter="" default="16384">
 			Maximum number of canvas items commands that can be drawn in a single viewport update. If more render commands are issued they will be ignored. Decreasing this limit may improve performance on bandwidth limited devices. Increase this limit if you find that not all objects are being drawn in a frame.
+		</member>
+		<member name="rendering/gl_compatibility/linear_shadowed_light_sum" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Compatibility renderer adds the first light that casts shadows (a [DirectionalLight3D], or an [OmniLight3D] or [SpotLight3D] when no directional light casts shadows) to the other light in linear color space, and encodes the sum once. Without this, both are encoded separately and added, which makes surfaces lit by a shadow-casting light brighter than in Forward+ and Mobile. Further shadow-casting lights on the same object are still added after encoding. Requires a restart.
 		</member>
 		<member name="rendering/gl_compatibility/nvidia_disable_threaded_optimization" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.

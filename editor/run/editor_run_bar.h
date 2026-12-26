@@ -129,6 +129,7 @@ public:
 	void play_custom_scene(const String &p_custom, const Vector<String> &p_play_args = Vector<String>());
 
 	void stop_playing();
+	void queued_action_changed();
 	bool is_playing() const;
 	String get_playing_scene() const;
 

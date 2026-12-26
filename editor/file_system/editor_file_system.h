@@ -33,6 +33,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader_constants.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/mutex.h"
 #include "core/os/semaphore.h"
 #include "core/os/thread.h"
@@ -41,11 +42,14 @@
 #include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "scene/main/node.h"
+#include "servers/display/display_server_enums.h"
 
 class ResourceFormatImporter;
 class FileAccess;
 
 struct EditorProgressBG;
+struct EditorProgress;
+struct EditorStallScope;
 class EditorBackgroundTask;
 class EditorFileSystemDirectory : public Object {
 	GDCLASS(EditorFileSystemDirectory, Object);
@@ -274,7 +278,7 @@ class EditorFileSystem : public Node {
 	List<ItemAction> scan_actions;
 	bool updating_scan_actions = false;
 
-	bool _update_scan_actions();
+	bool _update_scan_actions(bool p_allow_background = false, bool *r_background_started = nullptr);
 
 	void _update_extensions();
 
@@ -383,10 +387,72 @@ class EditorFileSystem : public Node {
 		Mutex results_mutex;
 		LocalVector<ReimportResult> results; // Finished by a worker, to be applied on the main thread.
 		// Files that need a lot of memory (scenes) wait until the ones running have finished enough to stay in the budget.
+		HashSet<String> *pending = nullptr; // Of the job, files are removed when applied.
 		Mutex memory_mutex;
 		uint64_t memory_budget = UINT64_MAX;
 		uint64_t memory_used = 0;
 	};
+
+	// A running import. reimport_files() steps it with a modal dialog; the background import steps it once per frame.
+	struct ImportJob {
+		enum Phase {
+			PHASE_FILES,
+			PHASE_GROUP_RUNNING,
+			PHASE_GROUP_FILES,
+			PHASE_FINISHED,
+		};
+
+		Vector<ImportFile> files;
+		HashSet<String> groups;
+		Vector<String> reloads;
+		HashSet<String> pending; // Files not imported yet.
+		int total = 0;
+		bool use_multiple_threads = false;
+		bool blocking = true;
+		bool waiting_for_workers = false;
+		bool steps_finished = false; // All files are imported. The previews of the scenes may still be pending.
+		bool old_low_processor_usage_mode = false;
+		DisplayServerEnums::VSyncMode old_vsync_mode = DisplayServerEnums::VSYNC_ENABLED;
+
+		Phase phase = PHASE_FILES;
+		int index = 0;
+		int from = 0;
+
+		// The worker group that is running.
+		ImportThreadData *tdata = nullptr;
+		Semaphore group_sem;
+		WorkerThreadPool::GroupID group_task = 0;
+		int group_count = 0;
+		int group_done = 0;
+		Ref<ResourceImporter> group_importer;
+		EditorStallScope *group_scope = nullptr;
+
+		// Files that belong to a group file.
+		HashMap<String, Vector<String>> group_files;
+		Vector<String> group_keys;
+		int group_index = 0;
+	};
+
+	ImportJob *_reimport_begin(const Vector<String> &p_files, EditorProgress *p_progress, bool p_blocking);
+	bool _reimport_step(ImportJob *p_job);
+	void _reimport_peek(const ImportJob *p_job, String &r_label, int &r_progress) const;
+	void _reimport_end(ImportJob *p_job);
+	void _reimport_emit_done(ImportJob *p_job);
+
+	// Import in the background (see _update_scan_actions): one step per frame, the editor stays usable.
+	ImportJob *background_import_job = nullptr;
+	EditorProgress *background_import_progress = nullptr;
+	Vector<String> background_reloads;
+	bool background_fs_changed = false;
+	bool _can_import_in_background(const Vector<String> &p_files) const;
+	bool _step_background_import(bool p_modal_wait = false); // True when it finished and the scan was completed.
+	// The thumbnails of imported scenes are made when the editor is idle (see _make_idle_scene_preview).
+	uint64_t last_scene_preview_usec = 0;
+	void _make_idle_scene_preview();
+	void _finish_background_import(); // Finishes it at once, with the progress dialog.
+	void _abort_background_import();
+	void _complete_scan_changes(bool p_changed);
+	bool _finish_scan_actions(bool p_fs_changed, const Vector<String> &p_reloads);
 
 	void _reimport_thread(uint32_t p_index, ImportThreadData *p_import_data);
 	void _apply_import_results(ImportThreadData *p_import_data);
@@ -442,6 +508,14 @@ public:
 	EditorFileSystemDirectory *get_filesystem();
 	bool is_scanning() const;
 	bool is_importing() const { return importing; }
+	// True while an import runs in the background (see filesystem/import/background_import).
+	bool is_background_importing() const { return background_import_job != nullptr; }
+	// True from the focus change until the scan of the changed files and their import are done.
+	bool is_scanning_changes() const { return scanning_changes && !first_scan; }
+	// True while a background import has not imported this file yet.
+	bool is_import_pending(const String &p_path) const;
+	// Finishes a running background import at once, with the progress dialog.
+	void finish_background_import();
 	bool doing_first_scan() const { return first_scan; }
 	float get_scanning_progress() const;
 	void scan();

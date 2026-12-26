@@ -1,3 +1,4 @@
+@tool
 extends "res://addons/noa_textures/parser/parser_base.gd"
 
 const RULES : Array = [

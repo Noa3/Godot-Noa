@@ -364,8 +364,21 @@ SceneShaderRaytracing::~SceneShaderRaytracing() {
 	if (raygen_shader_version.is_valid()) {
 		raygen_shader.version_free(raygen_shader_version);
 	}
+	if (noop_hit_version.is_valid()) {
+		noop_hit_shader.version_free(noop_hit_version);
+	}
 
 	singleton = nullptr;
+}
+
+RD::HitGroup SceneShaderRaytracing::_empty_hit_group() {
+	RD::HitGroup hit_group;
+	if (noop_hit_version.is_valid()) {
+		RD::PipelineShader noop;
+		noop.shader = noop_hit_shader.version_get_shader(noop_hit_version, 0);
+		hit_group.closest_hit_shader = noop;
+	}
+	return hit_group;
 }
 
 void SceneShaderRaytracing::invalidate_pipeline_bundles() {
@@ -1171,7 +1184,7 @@ bool SceneShaderRaytracing::_build_initial_bundle(uint32_t p_rt_flags, PipelineB
 	RD::HitGroup hg0_default;
 	hg0_default.closest_hit_shader = base_ps;
 	hg0_default.any_hit_shader = base_ps;
-	const RD::HitGroup empty_hg;
+	const RD::HitGroup empty_hg = _empty_hit_group();
 
 	// HG[0]=default, HG[1]=empty until rebuild maps custom slots.
 	LocalVector<RD::HitGroup> hit_groups;
@@ -1529,7 +1542,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 	hg0_default.any_hit_shader = base_ps;
 
 	// No-op HG: failed / pending slots + trailing SBT sentinel (never default material).
-	const RD::HitGroup empty_hg;
+	const RD::HitGroup empty_hg = _empty_hit_group();
 
 	// Layout: [0] default [1..n-1] custom or empty [n] sentinel.
 	LocalVector<RD::HitGroup> hit_groups;
@@ -1756,6 +1769,12 @@ void SceneShaderRaytracing::init(const String p_defines) {
 		modes_ptr[mask] = _raygen_variant_preamble(mask);
 	}
 	raygen_shader.initialize(modes, p_defines);
+	{
+		Vector<String> noop_modes;
+		noop_modes.push_back("");
+		noop_hit_shader.initialize(noop_modes);
+		noop_hit_version = noop_hit_shader.version_create();
+	}
 
 	// Slot 0: default HG (source_hash stays zero).
 	{

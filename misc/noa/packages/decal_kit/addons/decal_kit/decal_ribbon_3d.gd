@@ -85,6 +85,7 @@ func _ready() -> void:
 		set_physics_process(false)
 		set_process(false)
 		return
+	add_to_group(&"floating_origin_listener")
 	_manager = DecalManager.of(self)
 	_query = PhysicsRayQueryParameters3D.new()
 	_query.collision_mask = ground_mask
@@ -236,6 +237,18 @@ func _process(delta: float) -> void:
 		return
 	_timer = 0.0
 	_update_strands()
+
+
+## Called by a FloatingOrigin (group floating_origin_listener) after the world was moved by [param offset]:
+## the ribbons that are being drawn keep their place and go on from the new position. Call it yourself
+## for another way of recentring the world.
+func apply_world_shift(offset: Vector3) -> void:
+	_last_raw += offset
+	if _strand != null:
+		_strand.shift_world(offset)
+	for strand in _strands:
+		if strand != _strand:
+			strand.shift_world(offset)
 
 
 func _update_strands() -> void:

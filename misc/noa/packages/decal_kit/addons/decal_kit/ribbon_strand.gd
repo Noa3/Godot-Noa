@@ -73,6 +73,27 @@ func _init(p_style: RibbonStyle, p_container: Node3D, p_ground: Callable, start_
 	_rows_per_section = 16
 
 
+## The world was moved by [param offset] (a floating origin): the points and the meshes that are still
+## rebuilt go with it. The finished sections are nodes in the container, which moves with the world.
+func shift_world(offset: Vector3) -> void:
+	for i in _points.size():
+		_points[i] += offset
+	_tip_point += offset
+	_last_tip_built += offset
+	var shifted := {}
+	var all_meshes: Array = [_committed]
+	for section in sections:
+		all_meshes.append(section.data)
+	if _head != null:
+		all_meshes.append(_head.data)
+	if _settled != null:
+		all_meshes.append(_settled.data)
+	for mesh_data in all_meshes:
+		if mesh_data != null and not shifted.has(mesh_data.get_instance_id()):
+			shifted[mesh_data.get_instance_id()] = true
+			mesh_data.origin += offset
+
+
 func get_point_count() -> int:
 	return _points.size()
 

@@ -6,7 +6,7 @@
 	<description>
 		A [NavigationAgent3D] that moves its parent for you. Give it a destination with [method set_destination] and the parent walks there along the navigation mesh, with a maximum [member speed], [member acceleration], braking and turning, so no script is needed for the common case. It is the equivalent of the "NavMesh Agent" component of other engines, search terms: nav mesh agent, set destination, remaining distance, stopping distance, auto braking.
 		The parent can be a [CharacterBody3D] (it is moved with [method CharacterBody3D.move_and_slide], follows the floor and gets gravity while it walks) or any other [Node3D] (it is moved along the path, including height, directly). A [RigidBody3D] is not moved: use [method get_current_velocity] and apply it yourself.
-		All features of [NavigationAgent3D] keep working, for example avoidance ([member NavigationAgent3D.avoidance_enabled]), [member NavigationAgent3D.navigation_layers] (the "area mask"), and the signals [signal NavigationAgent3D.navigation_finished] and [signal NavigationAgent3D.target_reached]. [member NavigationAgent3D.target_desired_distance] is replaced by [member stopping_distance]. While no destination is active, the node does not touch the parent, so your own movement code can still be used.
+		All features of [NavigationAgent3D] keep working, for example avoidance ([member NavigationAgent3D.avoidance_enabled]), [member NavigationAgent3D.navigation_layers] (the "area mask"), and the signals [signal NavigationAgent3D.navigation_finished] and [signal NavigationAgent3D.target_reached]. [member NavigationAgent3D.target_desired_distance] is replaced by [member stopping_distance], and [member NavigationAgent3D.max_speed] by [member speed]. While no destination is active, the node does not touch the parent, so your own movement code can still be used.
 		[codeblock]
 		# The parent walks to the click position.
 		$NavigationMover3D.set_destination(click_position)
@@ -27,7 +27,7 @@
 		<method name="get_destination" qualifiers="const">
 			<return type="Vector3" />
 			<description>
-				Returns the last destination, the same as [method NavigationAgent3D.get_target_position]. After [method set_destination] this is the position moved onto the navigation mesh.
+				Returns the last destination, the same as [member NavigationAgent3D.target_position]. After [method set_destination] this is the position moved onto the navigation mesh.
 			</description>
 		</method>
 		<method name="get_remaining_distance">
@@ -75,7 +75,7 @@
 		</member>
 		<member name="path_desired_distance" type="float" setter="set_path_desired_distance" getter="get_path_desired_distance" overrides="NavigationAgent3D" default="0.3" />
 		<member name="speed" type="float" setter="set_speed" getter="get_speed" default="3.5">
-			The maximum speed in meters per second.
+			The maximum speed in meters per second. It also sets [member NavigationAgent3D.max_speed], which limits the avoidance.
 		</member>
 		<member name="stopped" type="bool" setter="set_stopped" getter="is_stopped" default="false">
 			If [code]true[/code], the agent decelerates and stands still but keeps its destination. Set it to [code]false[/code] to continue.

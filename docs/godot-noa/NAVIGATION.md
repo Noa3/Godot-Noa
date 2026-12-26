@@ -21,7 +21,7 @@ nachprüfen.
 | Agent Types (mehrere Größen, eigene Meshes) | je Größe eine eigene Map und Region per Skript; keine Editor-Verwaltung | 🟡 Lücke zwei |
 | Navigation-Fenster mit Visualisierung | Debug-Menü „Navigation sichtbar“ | ✅ |
 
-Reihenfolge der Arbeit: 1. `NavigationMover3D` (dieser PR), 2. 2D-Gegenstück, 3. Agent-Typen im Editor und Area-Namen mit
+Reihenfolge der Arbeit: 1. `NavigationMover3D`, 2. `NavigationMover2D`, 3. Agent-Typen im Editor und Area-Namen mit
 Kosten, 4. Carving zur Laufzeit.
 
 ## NavigationMover3D
@@ -37,7 +37,11 @@ Hilfe und in der Suche findet man ihn auch unter „NavMesh Agent“.
 - Alles von `NavigationAgent3D` bleibt: Ausweichen, Layer, Signale (`navigation_finished`, `target_reached`).
   `target_desired_distance` wird durch `stopping_distance` ersetzt (Mindestwert 0,05 m, damit das Ankommen sicher klappt).
 
-Die Klasse gehört zum Modul `navigation_mover` und fliegt aus Spielen, die sie nicht benutzen (`can_disable_if_unused`).
+`NavigationMover2D` ist das 2D-Gegenstück (`NavigationAgent2D`, Eltern: `CharacterBody2D` oder beliebiger `Node2D`, Einheiten
+in Pixeln). Das Drehen ist dort standardmäßig aus; ist es an, schaut die +X-Achse in Laufrichtung (Sprite blickt nach rechts).
+`speed` setzt zugleich das Limit des Ausweichens (`max_speed`), das deshalb im Inspector fehlt.
+
+Beide Klassen gehören zum Modul `navigation_mover` und fliegt aus Spielen, die sie nicht benutzen (`can_disable_if_unused`).
 Abschalten beim Bauen: `module_navigation_mover_enabled=no`.
 
 ## Abbildung Unity-Komponente → Godot-Node (für den Projekt-Import)
@@ -47,7 +51,7 @@ Erinnerung an die serialisierten Felder (`m_…`) und sind **nicht an einem echt
 
 | Unity | Godot-Noa | Hinweis |
 |---|---|---|
-| NavMeshAgent (195) | `NavigationMover3D` unter dem Objekt | |
+| NavMeshAgent (195) | `NavigationMover3D` unter dem Objekt, in 2D-Szenen `NavigationMover2D` | Einheiten: Unity-Meter, 2D in Pixeln, Umrechnung nach der Pixel-pro-Einheit des Spiels |
 | `m_Speed` | `speed` | |
 | `m_AngularSpeed` | `angular_speed` | beide in Grad pro Sekunde |
 | `m_Acceleration` | `acceleration` | |
@@ -67,8 +71,13 @@ Erinnerung an die serialisierten Felder (`m_…`) und sind **nicht an einem echt
 
 - Die **Komponenten** (Agent, Obstacle, Link) und ihre Einstellungen kommen mit; die Figuren laufen nach dem Import
   also wieder, sobald ein Ziel gesetzt wird.
-- **C#-Skripte werden nicht übersetzt.** Ein Skript, das `agent.SetDestination(...)` aufruft, läuft nach dem Import
-  nicht; der Aufruf muss in GDScript neu geschrieben werden. Er ist dort eine Zeile: `$NavigationMover3D.set_destination(ziel)`.
+- **C#-Skripte werden vom Import nicht übersetzt**, aber sie müssen auch nicht in GDScript umgeschrieben werden: der
+  .NET-Build des Forks führt C# aus, und die Klassen dieses Moduls stehen dort wie alle Engine-Klassen zur Verfügung
+  (Godots C#-API nennt Methoden in PascalCase, also `SetDestination(ziel)` auf einem `NavigationMover3D`).
+  Ein Unity-Skript bleibt damit in C#, nur seine Engine-Aufrufe (`agent.SetDestination(...)`, `transform`,
+  `Input`, ...) müssen auf Godot-Typen angepasst werden. In GDScript ist es eine Zeile:
+  `$NavigationMover3D.set_destination(ziel)`. Ungeprüft: ob die Bindings für Klassen aus Modulen im Fork-Build bereits
+  erzeugt werden (Godots Glue-Generator macht das normalerweise selbst); das bitte beim ersten C#-Test am PC ansehen.
 - Das **gebackene NavMesh** (NavMeshData) wird nicht gelesen. Die Region wird aus der importierten Geometrie neu gebacken.
 - Pakete-Komponenten (Surface, Modifier, Link) sind Skripte des AI-Navigation-Pakets. Der Import erkennt sie nur am
   Skriptnamen, solange die Skript-GUIDs des Pakets nicht aus einem echten Projekt belegt sind.

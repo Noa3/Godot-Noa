@@ -11,9 +11,11 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #define MAX_CASCADES 8
 
 layout(set = 0, binding = 1) uniform texture3D sdf_cascades[MAX_CASCADES];
+#ifndef MODE_RAYLOG
 layout(set = 0, binding = 2) uniform texture3D light_cascades[MAX_CASCADES];
 layout(set = 0, binding = 3) uniform texture3D aniso0_cascades[MAX_CASCADES];
 layout(set = 0, binding = 4) uniform texture3D aniso1_cascades[MAX_CASCADES];
+#endif
 
 layout(set = 0, binding = 6) uniform sampler linear_sampler;
 
@@ -30,6 +32,15 @@ layout(set = 0, binding = 7, std140) uniform Cascades {
 }
 cascades;
 
+#ifdef MODE_RAYLOG
+// Diagnostics (debug builds only): the steps of one probe ray, written for a comparison with the same ray marched on the CPU.
+layout(set = 0, binding = 15, std430) restrict buffer RayLog {
+	float data[];
+}
+ray_log;
+#endif
+
+#ifndef MODE_RAYLOG
 layout(r32ui, set = 0, binding = 8) uniform restrict uimage2DArray lightprobe_texture_data;
 layout(rgba16i, set = 0, binding = 9) uniform restrict iimage2DArray lightprobe_history_texture;
 layout(rgba32i, set = 0, binding = 10) uniform restrict iimage2D lightprobe_average_texture;
@@ -48,6 +59,8 @@ layout(set = 1, binding = 0) uniform texture2DArray sky_irradiance;
 layout(set = 1, binding = 0) uniform texture2D sky_irradiance;
 #endif
 layout(set = 1, binding = 1) uniform sampler linear_sampler_mipmaps;
+
+#endif // !MODE_RAYLOG
 
 #define HISTORY_BITS 10
 
@@ -79,7 +92,10 @@ layout(push_constant, std430) uniform Params {
 
 	vec2 sky_irradiance_border_size;
 	bool store_ambient_texture;
-	uint bblight_flags; // Bit 0: BBLight is on, probes inside geometry see nothing.
+	// Bit 0: BBLight is on, probes inside geometry see nothing. Bits 1 to 5 are experiments of the debug builds (set by the environment variable
+	// BBLIGHT_VARIANT): 1 hits count at a distance of half a cell, 2 half steps, 3 the hit face is the one that looks at the ray,
+	// 4 the probes show the share of escaping, front and back facing rays instead of light, 5 hits ignore the face weights.
+	uint bblight_flags;
 }
 params;
 
@@ -153,6 +169,72 @@ struct SH {
 
 shared SH sh_accum[64]; //8x8
 
+#ifdef MODE_RAYLOG
+void main() {
+	if (gl_GlobalInvocationID.x != 0u || gl_GlobalInvocationID.y != 0u) {
+		return;
+	}
+	// The probe cell is passed in scroll, the ray direction in sky_color_or_orientation. Same marching as MODE_PROCESS.
+	float probe_cell_size = float(params.grid_size.x / float(params.probe_axis_size - 1)) / cascades.data[params.cascade].to_cell;
+	vec3 probe_pos = cascades.data[params.cascade].offset + vec3(params.scroll) * probe_cell_size;
+	vec3 pos_to_uvw = 1.0 / params.grid_size;
+	vec3 ray_dir = params.sky_color_or_orientation;
+	vec3 ray_pos = probe_pos;
+	vec3 inv_dir = 1.0 / ray_dir;
+	bool hit = false;
+	uint hit_cascade = 0;
+	vec3 abs_ray_dir = abs(ray_dir);
+	ray_pos += ray_dir * 1.0 / max(abs_ray_dir.x, max(abs_ray_dir.y, abs_ray_dir.z)) * params.ray_bias / cascades.data[params.cascade].to_cell;
+	float hit_distance = (params.bblight_flags & 2u) != 0u ? 0.5 : 0.05;
+	float step_scale = (params.bblight_flags & 4u) != 0u ? 0.5 : 1.0;
+	uint steps = 0;
+	for (uint j = params.cascade; j < params.max_cascades; j++) {
+		vec3 pos = (ray_pos - cascades.data[j].offset) * cascades.data[j].to_cell;
+		if (any(lessThan(pos, vec3(0.0))) || any(greaterThanEqual(pos, params.grid_size))) {
+			continue;
+		}
+		vec3 t0 = -pos * inv_dir;
+		vec3 t1 = (params.grid_size - pos) * inv_dir;
+		vec3 tmax = max(t0, t1);
+		float max_advance = min(tmax.x, min(tmax.y, tmax.z));
+		float advance = 0.0;
+		while (advance < max_advance) {
+			vec3 uvw = (pos + ray_dir * advance) * pos_to_uvw;
+			float distance = texture(sampler3D(sdf_cascades[j], linear_sampler), uvw).r * 255.0 - 1.0;
+			if (steps < 48u) {
+				uint o = 8u + steps * 6u;
+				ray_log.data[o + 0] = float(j);
+				ray_log.data[o + 1] = advance;
+				ray_log.data[o + 2] = uvw.x * params.grid_size.x;
+				ray_log.data[o + 3] = uvw.y * params.grid_size.x;
+				ray_log.data[o + 4] = uvw.z * params.grid_size.x;
+				ray_log.data[o + 5] = distance;
+			}
+			steps++;
+			if (distance < hit_distance) {
+				hit = true;
+				break;
+			}
+			advance += distance * step_scale;
+			if (steps > 400u) {
+				break;
+			}
+		}
+		if (hit) {
+			hit_cascade = j;
+			break;
+		}
+		pos += ray_dir * max_advance;
+		pos /= cascades.data[j].to_cell;
+		pos += cascades.data[j].offset;
+		ray_pos = pos;
+	}
+	ray_log.data[0] = float(steps);
+	ray_log.data[1] = hit ? 1.0 : 0.0;
+	ray_log.data[2] = float(hit_cascade);
+	return;
+}
+#else
 void main() {
 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(pos, params.image_size))) { //too large, do nothing
@@ -207,6 +289,11 @@ void main() {
 		bool hit = false;
 		uint hit_cascade;
 
+		uint bb = (params.bblight_flags & 1u) != 0u ? params.bblight_flags : 0u;
+		float hit_distance = (bb & 2u) != 0u ? 0.5 : 0.05;
+		float step_scale = (bb & 4u) != 0u ? 0.5 : 1.0;
+		float hit_facing = 0.0;
+
 		float bias = params.ray_bias;
 		vec3 abs_ray_dir = abs(ray_dir);
 		ray_pos += ray_dir * 1.0 / max(abs_ray_dir.x, max(abs_ray_dir.y, abs_ray_dir.z)) * bias / cascades.data[params.cascade].to_cell;
@@ -234,13 +321,13 @@ void main() {
 				uvw = (pos + ray_dir * advance) * pos_to_uvw;
 
 				float distance = texture(sampler3D(sdf_cascades[j], linear_sampler), uvw).r * 255.0 - 1.0;
-				if (distance < 0.05) {
+				if (distance < hit_distance) {
 					//consider hit
 					hit = true;
 					break;
 				}
 
-				advance += distance;
+				advance += distance * step_scale;
 			}
 
 			if (hit) {
@@ -261,10 +348,18 @@ void main() {
 			for (uint j = params.cascade; j < params.max_cascades; j++) {
 				if (j == hit_cascade) {
 					const float EPSILON = 0.001;
-					vec3 hit_normal = normalize(vec3(
+					vec3 hit_gradient = (vec3(
 							texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw + vec3(EPSILON, 0.0, 0.0)).r - texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw - vec3(EPSILON, 0.0, 0.0)).r,
 							texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw + vec3(0.0, EPSILON, 0.0)).r - texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw - vec3(0.0, EPSILON, 0.0)).r,
 							texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw + vec3(0.0, 0.0, EPSILON)).r - texture(sampler3D(sdf_cascades[hit_cascade], linear_sampler), uvw - vec3(0.0, 0.0, EPSILON)).r));
+					vec3 hit_normal = normalize(hit_gradient);
+					if ((bb & 8u) != 0u) {
+						// In a thin wall the field is flat: no direction (normalize() of nothing is undefined), or the one of the far face. The face
+						// that counts is the one that looks at the ray.
+						hit_normal = dot(hit_gradient, hit_gradient) > 1e-12 ? hit_normal : -ray_dir;
+						hit_normal = dot(hit_normal, ray_dir) > 0.0 ? -hit_normal : hit_normal;
+					}
+					hit_facing = dot(hit_normal, ray_dir);
 
 					vec3 hit_light = texture(sampler3D(light_cascades[hit_cascade], linear_sampler), uvw).rgb;
 					vec4 aniso0 = texture(sampler3D(aniso0_cascades[hit_cascade], linear_sampler), uvw);
@@ -273,6 +368,9 @@ void main() {
 
 					//one liner magic
 					light.rgb = hit_light * (dot(max(vec3(0.0), (hit_normal * hit_aniso0)), vec3(1.0)) + dot(max(vec3(0.0), (-hit_normal * hit_aniso1)), vec3(1.0)));
+					if ((bb & 32u) != 0u) {
+						light.rgb = hit_light;
+					}
 					light.a = 1.0;
 				}
 			}
@@ -297,6 +395,10 @@ void main() {
 			light.a = 0.0;
 		} else {
 			light = vec4(0, 0, 0, 0);
+		}
+
+		if ((bb & 16u) != 0u) {
+			light.rgb = hit ? vec3(0.0, hit_facing < 0.0 ? 1.0 : 0.0, hit_facing < 0.0 ? 0.0 : 1.0) : vec3(1.0, 0.0, 0.0);
 		}
 
 		vec3 ray_dir2 = ray_dir * ray_dir;
@@ -628,3 +730,4 @@ void main() {
 
 #endif
 }
+#endif // MODE_RAYLOG

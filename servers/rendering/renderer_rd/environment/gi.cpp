@@ -1348,6 +1348,11 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 #ifndef BBLIGHT_DISABLED
 	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled")) {
 		push_constant.bblight_flags |= 1; // Probes inside geometry see nothing.
+#ifdef DEBUG_ENABLED
+		// Experiments with the probe rays, chosen per run (see the comment at bblight_flags in sdfgi_integrate.glsl).
+		static const uint32_t variant = uint32_t(OS::get_singleton()->get_environment("BBLIGHT_VARIANT").to_int());
+		push_constant.bblight_flags |= (variant & 0x3Fu) << 1;
+#endif
 	}
 #endif
 
@@ -2018,6 +2023,144 @@ void GI::SDFGI::bblight_debug_dump() {
 				}
 				print_line(vformat("BBRAYS probe x=%.1f y=%.2f z=%.1f: %d of %d rays leave the cascade, %d hit.%s", wx, (org.y + py * probe_cells) * cs / y_mult, (org.z + pzi * probe_cells) * cs, escaped, N, hit, where));
 			}
+		}
+		{
+			// A few single rays of the probe in the middle of the room (x = 0, z = 0): the same ray marched by the GPU (MODE_RAYLOG of
+			// sdfgi_integrate.glsl, with the real sampler and texture format) and by the CPU in float on the bytes read back. One line per ray:
+			// where it ends, and every step as cascade:advance:position(cells):distance read. If the lines differ, the GPU reads the field differently.
+			const int probe_cells = S / (probe_axis_count - 1);
+			const int py = CLAMP(int(Math::round((1.5f * y_mult / cs - org.y) / float(probe_cells))), 0, probe_axis_count - 1);
+			const int pxi = CLAMP(int(Math::round((0.0f / cs - org.x) / float(probe_cells))), 0, probe_axis_count - 1);
+			const int pzi = CLAMP(int(Math::round((0.0f / cs - org.z) / float(probe_cells))), 0, probe_axis_count - 1);
+			const uint32_t variant = uint32_t(OS::get_singleton()->get_environment("BBLIGHT_VARIANT").to_int());
+			const float hit_distance = (variant & 1u) ? 0.5f : 0.05f;
+			const float step_scale = (variant & 2u) ? 0.5f : 1.0f;
+			const Vector3 probe_cell = Vector3(pxi, py, pzi);
+			const Vector3 probe = probe_cell * probe_cells;
+
+			RID log_buffer = RD::get_singleton()->storage_buffer_create(sizeof(float) * (8 + 48 * 6));
+			Vector<RD::Uniform> uniforms;
+			{
+				RD::Uniform u;
+				u.binding = 1;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+					u.append_id(j < cascades.size() ? cascades[j].sdf_tex : RendererRD::TextureStorage::get_singleton()->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				}
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 6;
+				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+				u.append_id(RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 7;
+				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+				u.append_id(cascades_ubo);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 15;
+				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+				u.append_id(log_buffer);
+				uniforms.push_back(u);
+			}
+			RID log_set = RD::get_singleton()->uniform_set_create(uniforms, gi->sdfgi_shader.integrate.version_get_shader(gi->sdfgi_shader.integrate_shader, SDFGIShader::INTEGRATE_MODE_RAYLOG), 0);
+
+			const Vector3 dirs[] = { Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(0, -1, 0), Vector3(1, 1, 1), Vector3(-1, 0.5, -1) };
+			for (const Vector3 &d0 : dirs) {
+				Vector3 dir = d0;
+				dir.y *= y_mult;
+				dir.normalize();
+				SDFGIShader::IntegratePushConstant pc = {};
+				pc.grid_size[0] = pc.grid_size[1] = pc.grid_size[2] = S;
+				pc.max_cascades = cascades.size();
+				pc.probe_axis_size = probe_axis_count;
+				pc.cascade = 0;
+				pc.ray_bias = probe_bias;
+				pc.image_size[0] = probe_axis_count * probe_axis_count;
+				pc.image_size[1] = probe_axis_count;
+				pc.scroll[0] = pxi;
+				pc.scroll[1] = py;
+				pc.scroll[2] = pzi;
+				pc.sky_color_or_orientation[0] = dir.x;
+				pc.sky_color_or_orientation[1] = dir.y;
+				pc.sky_color_or_orientation[2] = dir.z;
+				pc.y_mult = y_mult;
+				pc.bblight_flags = 1 | (variant << 1);
+				RD::get_singleton()->buffer_clear(log_buffer, 0, sizeof(float) * (8 + 48 * 6));
+				RD::ComputeListID cl = RD::get_singleton()->compute_list_begin();
+				RD::get_singleton()->compute_list_bind_compute_pipeline(cl, gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_RAYLOG].get_rid());
+				RD::get_singleton()->compute_list_bind_uniform_set(cl, log_set, 0);
+				RD::get_singleton()->compute_list_set_push_constant(cl, &pc, sizeof(pc));
+				RD::get_singleton()->compute_list_dispatch_threads(cl, 8, 8, 1);
+				RD::get_singleton()->compute_list_end();
+				Vector<uint8_t> bytes = RD::get_singleton()->buffer_get_data(log_buffer);
+				const float *g = (const float *)bytes.ptr();
+				const int gpu_steps = int(g[0]);
+				String gline = vformat("BBRAYLOG gpu dir=(%.2f,%.2f,%.2f) steps=%d hit=%d cascade=%d:", dir.x, dir.y, dir.z, gpu_steps, int(g[1]), int(g[2]));
+				for (int i = 0; i < MIN(gpu_steps, 48); i++) {
+					const float *e = g + 8 + i * 6;
+					gline += vformat(" %d:%.2f:(%.2f,%.2f,%.2f):%.3f", int(e[0]), e[1], e[2], e[3], e[4], e[5]);
+				}
+
+				// The same on the CPU, cascade 0 only (a ray that leaves it goes on in the coarser cascades on the GPU).
+				auto sample = [&](const Vector3 &p_g) {
+					const Vector3 q = p_g - Vector3(0.5, 0.5, 0.5);
+					const int x0 = Math::floor(q.x), y0 = Math::floor(q.y), z0 = Math::floor(q.z);
+					const float fx = q.x - x0, fy = q.y - y0, fz = q.z - z0;
+					float acc = 0.0f;
+					for (int k = 0; k < 8; k++) {
+						const int dx = k & 1, dy = (k >> 1) & 1, dz = (k >> 2) & 1;
+						const int ix = CLAMP(x0 + dx, 0, S - 1), iy2 = CLAMP(y0 + dy, 0, S - 1), iz = CLAMP(z0 + dz, 0, S - 1);
+						const float w = (dx ? fx : 1.0f - fx) * (dy ? fy : 1.0f - fy) * (dz ? fz : 1.0f - fz);
+						acc += w * float(sd[size_t(ix) + size_t(iy2) * S + size_t(iz) * S * S]);
+					}
+					return acc - 1.0f;
+				};
+				// For every position the GPU read: what the CPU gets there with linear and with nearest filtering.
+				String gline2 = "BBRAYLOG gpu-vs-cpu-at-gpu-positions (gpu/linear/nearest):";
+				for (int i = 0; i < MIN(gpu_steps, 48); i++) {
+					const float *e = g + 8 + i * 6;
+					const Vector3 at(e[2], e[3], e[4]);
+					const int nx = CLAMP(int(Math::floor(at.x)), 0, S - 1), ny = CLAMP(int(Math::floor(at.y)), 0, S - 1), nz = CLAMP(int(Math::floor(at.z)), 0, S - 1);
+					gline2 += vformat(" %.3f/%.3f/%d", e[5], sample(at), int(sd[size_t(nx) + size_t(ny) * S + size_t(nz) * S * S]) - 1);
+				}
+				print_line(gline);
+				print_line(gline2);
+
+				const Vector3 inv = Vector3(1.0f / dir.x, 1.0f / dir.y, 1.0f / dir.z);
+				const float bias_cells = probe_bias / MAX(Math::abs(dir.x), MAX(Math::abs(dir.y), Math::abs(dir.z)));
+				const Vector3 start = probe + dir * bias_cells;
+				const Vector3 t0 = -start * inv, t1 = (Vector3(S, S, S) - start) * inv;
+				const Vector3 tmax = Vector3(MAX(t0.x, t1.x), MAX(t0.y, t1.y), MAX(t0.z, t1.z));
+				const float max_advance = MIN(tmax.x, MIN(tmax.y, tmax.z));
+				float advance = 0.0f;
+				bool hit_it = false;
+				int n = 0;
+				String cline;
+				while (advance < max_advance && n < 400) {
+					const Vector3 at = start + dir * advance;
+					const float dist = sample(at);
+					if (n < 48) {
+						cline += vformat(" 0:%.2f:(%.2f,%.2f,%.2f):%.3f", advance, at.x, at.y, at.z, dist);
+					}
+					n++;
+					if (dist < hit_distance) {
+						hit_it = true;
+						break;
+					}
+					advance += dist * step_scale;
+				}
+				print_line(vformat("BBRAYLOG cpu dir=(%.2f,%.2f,%.2f) steps=%d hit=%d:", dir.x, dir.y, dir.z, n, hit_it ? 1 : 0) + cline);
+			}
+			RD::get_singleton()->free_rid(log_set);
+			RD::get_singleton()->free_rid(log_buffer);
 		}
 		Vector<uint8_t> pic;
 		pic.resize(S * S);
@@ -4462,6 +4605,9 @@ void GI::init(SkyRD *p_sky) {
 		integrate_modes.push_back("\n#define MODE_STORE\n");
 		integrate_modes.push_back("\n#define MODE_SCROLL\n");
 		integrate_modes.push_back("\n#define MODE_SCROLL_STORE\n");
+#ifdef DEBUG_ENABLED
+		integrate_modes.push_back("\n#define MODE_RAYLOG\n");
+#endif
 		sdfgi_shader.integrate.initialize(integrate_modes, defines);
 		sdfgi_shader.integrate_shader = sdfgi_shader.integrate.version_create();
 

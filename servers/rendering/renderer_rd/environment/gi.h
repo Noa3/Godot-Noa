@@ -423,6 +423,9 @@ private:
 			INTEGRATE_MODE_STORE,
 			INTEGRATE_MODE_SCROLL,
 			INTEGRATE_MODE_SCROLL_STORE,
+#ifdef DEBUG_ENABLED
+			INTEGRATE_MODE_RAYLOG, // Diagnostics: the steps of one probe ray.
+#endif
 			INTEGRATE_MODE_MAX
 		};
 		struct IntegratePushConstant {

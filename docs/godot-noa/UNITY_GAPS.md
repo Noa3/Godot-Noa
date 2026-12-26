@@ -23,6 +23,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | `Mathf` (SmoothDamp, Repeat, DeltaAngle, MoveTowardsAngle …) | `@GlobalScope`-Mathe, kein SmoothDamp | 🟡 | B | **erledigt**: Modul `unity_api`, Klasse `Mathf` |
 | Tags & Layers (Tag-Liste, Layer-Manager) | Gruppen, Layer-Namen je Typ | 🟡 | B | Einheitlicher Tag/Layer-Editor in Project Settings |
 | Animator (State Machine, Parameter, Transitions) | AnimationTree + StateMachine | 🟡 vorhanden, Bedienung anders | B | Editor-Ansicht angleichen |
+| Humanoid-Rig (Avatar, Auto-Konfiguration) | `BoneMap` + `SkeletonProfileHumanoid`, Auto-Mapping per Hand im Import | 🟡 | B | **Stufe 1 erledigt**: Modul `humanoid_setup` (Knopf „Set Up Humanoid“ im Import-Dialog), siehe `HUMANOID_SETUP.md` |
 | Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
 | Cinemachine | Camera2D/3D, keine Virtual Cameras | ❌ | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt) |
 | UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |

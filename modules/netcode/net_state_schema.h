@@ -79,6 +79,7 @@ public:
 	Array get_fields() const;
 	int get_field_count() const { return fields.size(); }
 	String get_field_name(int p_index) const;
+	FieldType get_field_type(int p_index) const;
 	int find_field(const String &p_name) const;
 
 	void add_bool(const String &p_name);

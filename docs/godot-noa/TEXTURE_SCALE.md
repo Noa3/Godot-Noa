@@ -25,7 +25,7 @@ project and ignore the exclude list, the scope and the minimum size. The option 
 does not use it.
 
 After the export a short report appears in the export log: how many textures got smaller, size before and after, the five
-biggest savings, and how many were left as they were and why.
+biggest savings, and how many were left as they were and why, with their size. When textures without mipmaps (2D, skies, backgrounds) take 1 MiB or more and the scope is "3D only", the report points that out, because big sky pictures are not covered by that scope.
 
 ## How it works
 
@@ -42,7 +42,7 @@ pixels. 3D uses UV coordinates and does not care about the pixel count.
   mipmap code, which renormalises) and stored the same way as before (lossless PNG/WebP, lossy WebP with the import
   quality, or an uncompressed format). VRAM compressed textures without mipmaps and Basis Universal textures are left alone.
   Results are cached.
-* SVG textures, cube maps, texture arrays and 3D textures are left alone.
+* SVG textures, cube maps, texture arrays, 3D textures and streamed textures (`.stex`) are left alone.
 
 ## What to know
 

@@ -699,6 +699,7 @@ void FileSystemDock::_notification(int p_what) {
 		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED:
 		case NOTIFICATION_THEME_CHANGED: {
 			_update_display_mode(true);
+			layout_menu_button->set_button_icon(get_editor_theme_icon(SNAME("GuiTabMenuHl")));
 
 			StringName mode_icon = "Panels1";
 			if (display_mode == DISPLAY_MODE_VSPLIT) {
@@ -3269,6 +3270,46 @@ void FileSystemDock::_rescan() {
 	EditorFileSystem::get_singleton()->scan();
 }
 
+enum LayoutMenuId {
+	LAYOUT_ONE_COLUMN,
+	LAYOUT_TWO_COLUMN,
+	LAYOUT_TWO_COLUMN_STACKED,
+	LAYOUT_ICONS,
+	LAYOUT_LIST,
+};
+
+void FileSystemDock::_layout_menu_prepare() {
+	PopupMenu *p = layout_menu_button->get_popup();
+	p->set_item_checked(p->get_item_index(LAYOUT_ONE_COLUMN), display_mode == DISPLAY_MODE_TREE_ONLY);
+	p->set_item_checked(p->get_item_index(LAYOUT_TWO_COLUMN), display_mode == DISPLAY_MODE_HSPLIT);
+	p->set_item_checked(p->get_item_index(LAYOUT_TWO_COLUMN_STACKED), display_mode == DISPLAY_MODE_VSPLIT);
+	const bool two = display_mode != DISPLAY_MODE_TREE_ONLY;
+	p->set_item_checked(p->get_item_index(LAYOUT_ICONS), file_list_display_mode == FILE_LIST_DISPLAY_THUMBNAILS);
+	p->set_item_checked(p->get_item_index(LAYOUT_LIST), file_list_display_mode == FILE_LIST_DISPLAY_LIST);
+	p->set_item_disabled(p->get_item_index(LAYOUT_ICONS), !two);
+	p->set_item_disabled(p->get_item_index(LAYOUT_LIST), !two);
+}
+
+void FileSystemDock::_layout_menu_pressed(int p_id) {
+	switch (p_id) {
+		case LAYOUT_ONE_COLUMN:
+		case LAYOUT_TWO_COLUMN:
+		case LAYOUT_TWO_COLUMN_STACKED: {
+			const DisplayMode mode = p_id == LAYOUT_ONE_COLUMN ? DISPLAY_MODE_TREE_ONLY : (p_id == LAYOUT_TWO_COLUMN ? DISPLAY_MODE_HSPLIT : DISPLAY_MODE_VSPLIT);
+			if (mode != display_mode) {
+				set_display_mode(mode);
+				emit_signal(SNAME("display_mode_changed"));
+			}
+		} break;
+		case LAYOUT_ICONS: {
+			set_file_list_display_mode(FILE_LIST_DISPLAY_THUMBNAILS);
+		} break;
+		case LAYOUT_LIST: {
+			set_file_list_display_mode(FILE_LIST_DISPLAY_LIST);
+		} break;
+	}
+}
+
 void FileSystemDock::_change_split_mode() {
 	DisplayMode next_mode = DISPLAY_MODE_TREE_ONLY;
 	if (display_mode == DISPLAY_MODE_VSPLIT) {
@@ -4958,6 +4999,25 @@ FileSystemDock::FileSystemDock() {
 	button_toggle_display_mode->set_tooltip_text(TTRC("Change Split Mode"));
 	button_toggle_display_mode->set_theme_type_variation("FlatMenuButton");
 	toolbar_hbc->add_child(button_toggle_display_mode);
+
+	// Unity's two Project window layouts. They are stored with the editor layout (display mode, view mode).
+	layout_menu_button = memnew(MenuButton);
+	layout_menu_button->set_flat(false);
+	layout_menu_button->set_theme_type_variation("FlatMenuButton");
+	layout_menu_button->set_tooltip_text(TTRC("Project window layout."));
+	layout_menu_button->set_accessibility_name(TTRC("Project window layout."));
+	{
+		PopupMenu *p = layout_menu_button->get_popup();
+		p->add_radio_check_item(TTRC("One Column Layout"), LAYOUT_ONE_COLUMN);
+		p->add_radio_check_item(TTRC("Two Column Layout"), LAYOUT_TWO_COLUMN);
+		p->add_radio_check_item(TTRC("Two Column Layout (Stacked)"), LAYOUT_TWO_COLUMN_STACKED);
+		p->add_separator();
+		p->add_radio_check_item(TTRC("Icons"), LAYOUT_ICONS);
+		p->add_radio_check_item(TTRC("List"), LAYOUT_LIST);
+		p->connect("about_to_popup", callable_mp(this, &FileSystemDock::_layout_menu_prepare));
+		p->connect(SceneStringName(id_pressed), callable_mp(this, &FileSystemDock::_layout_menu_pressed));
+	}
+	toolbar_hbc->add_child(layout_menu_button);
 
 	toolbar2_hbc = memnew(HBoxContainer);
 	top_vbc->add_child(toolbar2_hbc);

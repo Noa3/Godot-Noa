@@ -67,6 +67,14 @@ Stand der offenen PRs (2026-12-25). Alles ist additiv; ein normales 4.x-Projekt 
 | Unity-Import (#7) | Eigener Weg „Unity-Projekt importieren“, ändert Godot-Projekte nicht. |
 | Community-Fixes (#12) | Bugfixes im Engine-Code, kein Formatwechsel. |
 
+### Sichtbare Änderung: eigene Himmels-Shader mit `HALF_RES_COLOR` / `QUARTER_RES_COLOR` (PR 121)
+
+Das ist die eine Fork-Änderung, die ein bestehendes Projekt anders aussehen lassen kann. Ein eigener Himmels-Shader (`shader_type sky`) mit `render_mode use_half_res_pass` oder `use_quarter_res_pass`, der `HALF_RES_COLOR` oder `QUARTER_RES_COLOR` liest, bekam bisher den Helligkeitsfaktor des Environments (`Environment.background_energy_multiplier`) doppelt: einmal beim Schreiben des Puffers und noch einmal beim Zusammensetzen. Außerdem wurde die Alpha des Puffers durch den Belichtungsfaktor der Kamera geteilt. Beides ist in `sky.glsl` behoben (nur die Farbe wird zurückgerechnet, die Alpha bleibt wie geschrieben).
+
+Wer wirkt betroffen: nur Projekte, die einen solchen Himmels-Shader selbst geschrieben haben **und** `background_energy_multiplier` ≠ 1 oder Kamera-Belichtung (Auto-Exposure, physikalische Kamera) benutzen. Bei Energie 1 und ohne Belichtung ändert sich nichts. Die eingebauten Himmel (Procedural, Physical, Panorama, `AtmosphereSkyMaterial` ohne Wolken) benutzen die Puffer nicht. Wolken des Fork-Himmels benutzen sie (siehe `CLOUDS.md`).
+
+Wenn ein solcher Himmel nach dem Wechsel dunkler (Energie > 1) oder heller (Energie < 1) wirkt als vorher: vorher war er falsch skaliert (um Energie² statt Energie). Wer das alte Aussehen braucht, rechnet im Shader die Farbe aus `HALF_RES_COLOR` mit dem alten Faktor selbst um oder stellt die Energie entsprechend ein.
+
 ## Hin und zurück (Godot-Noa → Upstream)
 
 Ein Projekt, das nur Standard-Knoten benutzt, lässt sich jederzeit wieder mit Upstream 4.9 öffnen. Benutzt es Fork-Klassen (z. B. `Timeline`, `BBMeshInstance`), fehlen diese in Upstream: die Knoten werden dort nicht geladen. Das ist gewollt und ändert die Dateien nicht von allein; wer zurück will, sollte vorher keine Fork-Knoten in den Szenen haben. `--check-project-compat` in Upstream gibt es nicht; in Godot-Noa zeigt die Prüfung nur, was **dieser** Build nicht kennt.

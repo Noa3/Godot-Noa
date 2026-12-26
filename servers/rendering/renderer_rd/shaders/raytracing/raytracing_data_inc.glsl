@@ -91,6 +91,12 @@ struct InstanceMotionData {
 #define RT_MAT_FLAG_UV2_TRIPLANAR_WORLD 65536u
 #define RT_MAT_FLAG_INSTANCE_FADE 131072u
 #define RT_MAT_FLAG_SSS_SKIN 262144u
+#define RT_MAT_FLAG_DETAIL 524288u
+#define RT_MAT_FLAG_DETAIL_UV2 1048576u
+#define RT_MAT_FLAG_HEIGHTMAP 2097152u
+#define RT_MAT_FLAG_HEIGHTMAP_DEEP 4194304u
+#define RT_MAT_FLAG_HEIGHTMAP_INVERT 8388608u
+#define RT_MAT_FLAG_DETAIL_WHITEOUT 16777216u
 
 // Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 // Blend class of transparent surfaces (bits 25-27). Opaque surfaces leave 0.
@@ -151,6 +157,14 @@ struct MaterialData {
 	float transmittance_boost;
 	float clearcoat; // BaseMaterial3D clearcoat strength, 0 = off.
 	float clearcoat_roughness;
+	uint detail_albedo_texture; // BaseMaterial3D detail layers: texture_detail_albedo, _normal, _mask.
+	uint detail_normal_texture;
+	uint detail_mask_texture;
+	uint heightmap_texture; // texture_heightmap (red channel).
+	float heightmap_scale;
+	uint heightmap_flip; // fp16x2.
+	uint heightmap_layers; // Deep parallax: min layers in the low 16 bits, max layers in the high 16 bits.
+	uint detail_blend_mode; // 0 mix, 1 add, 2 sub, 3 mul.
 };
 
 // Bindless index of a MaterialData *_texture.

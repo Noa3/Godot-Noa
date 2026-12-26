@@ -234,8 +234,8 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Ambient occlusion map | Works | `ao_light_affect` is unverified. |
 | Emission colour, texture, add/mix, on UV2 | Works | |
 | UV1/UV2 scale and offset, triplanar (local/world) | Works | |
-| Heightmap / parallax | Missing | Ignored in the fixed hit path. |
-| Detail layers (albedo, normal, mask) | Missing | Ignored in the fixed hit path. |
+| Heightmap / parallax | Works (PR in review) | Simple and deep parallax; not with UV1 triplanar, like raster. |
+| Detail layers (albedo, normal, mask) | Works (PR in review) | Blend modes, UV1/UV2, whiteout setting. |
 | Rim | Missing | Known gap. |
 | Clear coat | Works (PR 548) | Coat lobe and mirror bounce. |
 | Anisotropy / flow map | Missing | Declared for custom shaders, not used by the BRDF. |

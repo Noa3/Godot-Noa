@@ -705,6 +705,14 @@ void BaseMaterial3D::_update_shader() {
 		rt.subsurface_skin = features[FEATURE_SUBSURFACE_SCATTERING] && flags[FLAG_SUBSURFACE_MODE_SKIN];
 		rt.transmittance = features[FEATURE_SUBSURFACE_TRANSMITTANCE];
 		rt.clearcoat = features[FEATURE_CLEARCOAT];
+		rt.detail = features[FEATURE_DETAIL];
+		rt.detail_uv2 = detail_uv == DETAIL_UV_2;
+		rt.detail_blend_mode = detail_blend_mode;
+		rt.detail_whiteout = GLOBAL_GET_CACHED(bool, "rendering/textures/detail_normal/whiteout_blend");
+		// Heightmapping is not combined with UV1 triplanar mapping, like the rasterizer.
+		rt.heightmap = features[FEATURE_HEIGHT_MAPPING] && !flags[FLAG_UV1_USE_TRIPLANAR];
+		rt.heightmap_deep = deep_parallax;
+		rt.heightmap_invert = flags[FLAG_INVERT_HEIGHTMAP];
 		_material_set_param(shader_names->rt_base_material_state, rt.encode());
 	}
 

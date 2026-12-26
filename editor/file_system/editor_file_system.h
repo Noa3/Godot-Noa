@@ -311,7 +311,11 @@ class EditorFileSystem : public Node {
 		bool threaded = false;
 		int order = 0;
 		bool operator<(const ImportFile &p_if) const {
-			return order == p_if.order ? (importer < p_if.importer) : (order < p_if.order);
+			if (order != p_if.order) {
+				return order < p_if.order;
+			}
+			// Files of one importer that can use threads are kept together, so they form one group.
+			return importer == p_if.importer ? (threaded && !p_if.threaded) : (importer < p_if.importer);
 		}
 	};
 
@@ -382,6 +386,24 @@ class EditorFileSystem : public Node {
 
 	void _reimport_thread(uint32_t p_index, ImportThreadData *p_import_data);
 	void _apply_import_results(ImportThreadData *p_import_data);
+
+	// Some importers (for example glTF extracting textures) call update_file() and reimport_append() while they run in a
+	// worker. These change the file system tree, so the worker asks the main thread, which answers while it waits for
+	// the import group (see _service_main_thread_requests).
+	struct MainThreadRequest {
+		bool append = false;
+		String file;
+		HashMap<StringName, Variant> custom_options;
+		String custom_importer;
+		Variant generator_parameters;
+		Error result = OK;
+		Semaphore done;
+	};
+	Mutex main_thread_requests_mutex;
+	LocalVector<MainThreadRequest *> main_thread_requests;
+	SafeFlag serving_main_thread_requests;
+	Error _request_on_main_thread(MainThreadRequest &p_request);
+	void _service_main_thread_requests();
 
 	static ResourceUID::ID _resource_saver_get_resource_id_for_path(const String &p_path, bool p_generate);
 

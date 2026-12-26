@@ -32,6 +32,7 @@
 
 #include "core/error/error_macros.h"
 #include "core/io/resource_importer.h"
+#include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
@@ -82,6 +83,9 @@ public:
 	virtual void get_import_options(const String &p_path, List<ResourceImporter::ImportOption> *r_options);
 	virtual Variant get_option_visibility(const String &p_path, const String &p_scene_import_type, const String &p_option, const HashMap<StringName, Variant> &p_options);
 	virtual void handle_compatibility_options(HashMap<StringName, Variant> &p_import_params) const {}
+	// True when import_scene() for this file may run in a worker thread: it must not use the scene tree, the editor
+	// UI or the file system tree. The options are the saved import options of the file (may be empty before the first import).
+	virtual bool can_import_threaded(const String &p_path, const HashMap<StringName, Variant> &p_options) const { return false; }
 };
 
 VARIANT_BITFIELD_CAST(EditorSceneFormatImporter::ImportFlags)
@@ -139,6 +143,9 @@ public:
 	void add_import_option(const String &p_name, const Variant &p_default_value);
 	void add_import_option_advanced(Variant::Type p_type, const String &p_name, const Variant &p_default_value, PropertyHint p_hint = PROPERTY_HINT_NONE, const String &p_hint_string = String(), int p_usage_flags = PROPERTY_USAGE_DEFAULT);
 
+	// Plugins that keep no state between calls and do not touch the editor may run while other scenes import in worker threads.
+	virtual bool can_run_in_thread() const { return false; }
+
 	virtual void get_internal_import_options(InternalImportCategory p_category, List<ResourceImporter::ImportOption> *r_options);
 	virtual Variant get_internal_option_visibility(InternalImportCategory p_category, const String &p_scene_import_type, const String &p_option, const HashMap<StringName, Variant> &p_options) const;
 	virtual Variant get_internal_option_update_view_required(InternalImportCategory p_category, const String &p_option, const HashMap<StringName, Variant> &p_options) const;
@@ -159,6 +166,13 @@ class ResourceImporterScene : public ResourceImporter {
 
 	static Vector<Ref<EditorSceneFormatImporter>> scene_importers;
 	static Vector<Ref<EditorScenePostImportPlugin>> post_importer_plugins;
+
+	struct PendingScenePreview {
+		String path;
+		Node *scene = nullptr;
+	};
+	static Mutex pending_previews_mutex;
+	static LocalVector<PendingScenePreview> pending_previews;
 
 	enum LightBakeMode {
 		LIGHT_BAKE_DISABLED,
@@ -305,6 +319,11 @@ public:
 	virtual void handle_compatibility_options(HashMap<StringName, Variant> &p_import_params) const override;
 	// Import scenes *after* everything else (such as textures).
 	virtual int get_import_order() const override { return ResourceImporter::IMPORT_ORDER_SCENE; }
+
+	// Scenes can be imported in worker threads when no script or plugin runs on the result and the format importer allows it.
+	virtual bool can_import_threaded_for_file(const String &p_path) const override;
+	// Scene previews need the renderer on the main thread. Worker imports queue them, the editor makes them here.
+	static void make_pending_scene_previews();
 
 	void _pre_fix_global(Node *p_scene, const HashMap<StringName, Variant> &p_options) const;
 	Node *_pre_fix_node(Node *p_node, Node *p_root, HashMap<Ref<ImporterMesh>, Vector<Ref<Shape3D>>> &r_collision_map, Pair<PackedVector3Array, PackedInt32Array> *r_occluder_arrays, List<Pair<NodePath, Node *>> &r_node_renames, const HashMap<StringName, Variant> &p_options);

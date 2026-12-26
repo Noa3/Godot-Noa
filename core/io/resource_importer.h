@@ -156,6 +156,8 @@ public:
 
 	virtual Error import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files = nullptr, Variant *r_metadata = nullptr) = 0;
 	virtual bool can_import_threaded() const { return false; }
+	// Importers that can only import some files in a worker thread (for example scenes without scripts) override this.
+	virtual bool can_import_threaded_for_file(const String &p_path) const { return can_import_threaded(); }
 	virtual void import_threaded_begin() {}
 	virtual void import_threaded_end() {}
 

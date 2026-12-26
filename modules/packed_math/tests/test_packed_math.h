@@ -161,6 +161,36 @@ TEST_CASE("[Modules][PackedMath] vector arrays match the engine's own vector fun
 	CHECK(ok);
 }
 
+TEST_CASE("[Modules][PackedMath] vec2_warp bends points with a lattice") {
+	PackedMath *pm = memnew(PackedMath);
+	const Rect2 rect(-10, -20, 40, 60);
+	PackedVector2Array lattice;
+	for (int j = 0; j <= 3; j++) {
+		for (int i = 0; i <= 2; i++) {
+			lattice.push_back(rect.position + Vector2(rect.size.x * i / 2, rect.size.y * j / 3));
+		}
+	}
+	PackedVector2Array points;
+	points.push_back(Vector2(0, 0));
+	points.push_back(Vector2(25, 33));
+	points.push_back(Vector2(-30, -50)); // outside the rectangle
+	// At rest the warp changes nothing.
+	PackedVector2Array rest = pm->vec2_warp(points, lattice, rect, 2, 3);
+	CHECK(rest.size() == 3);
+	for (int i = 0; i < 3; i++) {
+		CHECK(rest[i].is_equal_approx(points[i]));
+	}
+	// Moving every control point moves every point by the same amount.
+	for (int i = 0; i < lattice.size(); i++) {
+		lattice.write[i] += Vector2(5, -3);
+	}
+	PackedVector2Array moved = pm->vec2_warp(points, lattice, rect, 2, 3);
+	for (int i = 0; i < 3; i++) {
+		CHECK(moved[i].is_equal_approx(points[i] + Vector2(5, -3)));
+	}
+	memdelete(pm);
+}
+
 TEST_CASE("[Modules][PackedMath] threads do not change any result") {
 	const int n = 300007;
 	PackedFloat32Array a = random_floats(n, 11);

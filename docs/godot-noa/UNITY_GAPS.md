@@ -24,7 +24,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Tags & Layers (Tag-Liste, Layer-Manager) | Gruppen, Layer-Namen je Typ | 🟡 | B | Einheitlicher Tag/Layer-Editor in Project Settings |
 | Animator (State Machine, Parameter, Transitions) | AnimationTree + StateMachine | 🟡 vorhanden, Bedienung anders | B | Editor-Ansicht angleichen |
 | Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
-| Cinemachine | Camera2D/3D, keine Virtual Cameras | ❌ | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt) |
+| Cinemachine | Camera2D/3D, keine Virtual Cameras | ✅ 3D | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt, Shake); 2D folgt |
 | UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |
 | Input System (Actions, Maps, Rebinding) | InputMap | ✅ | – | Doku-Mapping |
 | Physics (Rigidbody, Collider, Layer-Matrix) | CharacterBody/RigidBody/Area, Layer-Bitmasken | 🟡 | B | Layer-Collision-Matrix im Editor |

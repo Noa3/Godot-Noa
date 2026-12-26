@@ -173,9 +173,26 @@ Kurven, die wachsen: `SplinePath3D.append_point(position, min_abstand)` hängt e
 
 `snap_paths()` (Menü *Spline > Snap Roads to Junction*, mit Rückgängig für `SplinePath3D`) setzt die Enden der Straßen `mouth_distance` vor den Knoten und dreht sie, sodass sie gerade darauf zulaufen. `match_road` (an) übernimmt Bordstein, Schulter und Materialien von der ersten angeschlossenen Straße mit `SplineProfile.road(...)`, sodass beides um die Ecken weiterläuft (sonst `curb_*`, `shoulder`, `curb_material`, `shoulder_material` selbst setzen). Grenze: die Fahrbahnmarkierung läuft in der Kreuzung nicht weiter.
 
+## 2D: SplinePath2D, SplineLine2D, SplineFollower2D, SplineScatter2D
+
+Dieselben Werkzeuge gibt es für `Path2D`, von oben gesehen (Wege, Flüsse, Zäune, Seile, Rennstrecken) oder von der Seite (Hügel, Brücken). Sie nutzen Godots eigene `Curve2D`, es gibt kein zweites Kurvenformat.
+
+| Klasse | Aufgabe |
+| --- | --- |
+| `SplinePath2D` | `Path2D` mit Tangenten-Modi je Punkt (Free, Aligned, Mirrored, Smooth, Linear), Breite je Punkt, Einrasten am Raster, `insert_point_at_offset`, `subdivide`, `reverse`, `append_point`, `trim_start`, `snapshot`/`restore` für Rückgängig. Neues Signal `curve_changed` |
+| `SplineLine2D` | eine `Line2D`, die der Kurve folgt: Punkte in gleichem Abstand (`segment_length`), alle Einstellungen von `Line2D` (Textur gekachelt, Farbverlauf, Gelenke, Kappen) und die Breite je Punkt der `SplinePath2D` wird zur `width_curve` |
+| `SplineFollower2D` | wie `SplineFollower3D`: Tempo in Pixel pro Sekunde nach Bogenlänge, `acceleration`, `speed_curve`, `loop_mode`, `wait_for_growth`, `look_ahead`, `lateral_offset`, `rotation_offset_degrees` (für Bilder, die nach oben zeigen: 90) |
+| `SplineScatter2D` + `SplinePiece2D` | Objekte entlang der Kurve: Zaunpfosten, Bäume, Steine, Straßennägel. Bilder werden mit einem `MultiMesh` je Art gezeichnet (hunderte Objekte = ein Zeichenaufruf), Szenen werden instanziert. `spacing`, `even_spacing`, `side`, `lateral_offset`/`jitter`, zufällige Drehung und Größe, `start_piece`/`end_piece` |
+
+`SplineLine2D` und `SplineScatter2D` als Kind unter die `Path2D` setzen (oder `path` auf eine zeigen lassen), sie bauen neu, sobald sich die Kurve ändert. Bei einer einfachen `Path2D` (ohne `SplinePath2D`) `rebuild()` selbst aufrufen, wenn die Kurve ausgetauscht wird.
+
+Nicht enthalten: eine gefüllte Fläche mit Randbildern (wie Unitys Sprite Shape) – die gehört in das 2D-Modul des Forks.
+
 ## Demo
 
 `demo/spline_demo.tscn` baut eine kleine Landschaft nur aus Code: Hügel mit Gras, Erde und Fels, Fluss mit Wasser-Shader (Tiefe, Brechung, Schaum am Ufer), Straße mit abgenutzten Markierungen, Rissen, Bordstein und weicher Schulter auf dem Boden, Holzzaun, Laternen, Bäume, Felsen und zwei Bremsspuren (`RibbonLine3D`). Texturen und Modelle werden zur Laufzeit erzeugt, es gibt keine fremden Dateien. Der Wasser-Shader nutzt Bildschirm- und Tiefentextur und fällt in Compatibility auf eine einfachere Brechung zurück.
+
+`demo/spline_demo_2d.tscn` ist die 2D-Demo von oben: Erdweg mit abgenutztem Rand und gestrichelter Mittellinie, Fluss mit Steinen, Zaun, Bäume, Bremsspuren und ein Auto, das den Weg entlangfährt. Alle Bilder werden im Code gezeichnet.
 
 ## Ursprung
 

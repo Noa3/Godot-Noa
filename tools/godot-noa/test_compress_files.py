@@ -119,7 +119,11 @@ def main():
                 ],
                 env=env,
             )
-            lines = [line for line in r.stdout.splitlines() if line.startswith(("FILE:", "SEEK:", "TEX:", "PACK:"))]
+            lines = [
+                line
+                for line in r.stdout.splitlines()
+                if line.startswith(("FILE:", "SEEK:", "TEX:", "PACK:", "STREAM:", "THREAD:"))
+            ]
             if any(line.startswith("PACK:ERROR") for line in lines):
                 failures.append(f"engine could not load {[p.name for p in packs]}: {lines[0]}")
             return lines
@@ -153,7 +157,17 @@ def main():
             )
             files = {path: fl for path, _o, _s, fl in measure.read_pack(pack.read_bytes())}
             compressed = {p for p, fl in files.items() if fl & 0x100}
-            for must in ("data/big.json",):
+            if not pack.name.startswith("enc"):
+                raw = pack.read_bytes()
+                methods = {
+                    p: struct.unpack_from("<I", raw, o + 4)[0] for p, o, _s, fl in measure.read_pack(raw) if fl & 0x100
+                }
+                check(
+                    methods.get("data/large.json") == 2,
+                    f"{pack.name}: data/large.json (1 MiB and more) should be stored in chunks (method 2)",
+                )
+                check(methods.get("data/big.json") == 1, f"{pack.name}: data/big.json should be one block (method 1)")
+            for must in ("data/big.json", "data/large.json"):
                 check(must in compressed, f"{pack.name}: {must} should be compressed")
             flat_tex = [p for p in files if p.startswith(".godot/imported/tex_a.png-") and p.endswith(".ctex")]
             noisy_tex = [p for p in files if p.startswith(".godot/imported/tex_c.png-") and p.endswith(".ctex")]

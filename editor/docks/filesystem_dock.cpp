@@ -4048,7 +4048,7 @@ void FileSystemDock::_add_create_options(PopupMenu *p_popup, const String &p_bas
 	for (int k = 0; k < ProjectQuickCreate::KIND_MAX; k++) {
 		const ProjectQuickCreate::Kind kind = (ProjectQuickCreate::Kind)k;
 		if (ProjectQuickCreate::is_available(kind)) {
-			p_popup->add_icon_item(get_editor_theme_icon(ProjectQuickCreate::get_icon(kind)), TTR(String(ProjectQuickCreate::get_label(kind))), QUICK_CREATE_BASE + k);
+			p_popup->add_icon_item(get_editor_theme_icon(ProjectQuickCreate::get_icon(kind)), TTR(ProjectQuickCreate::get_label(kind)), QUICK_CREATE_BASE + k);
 		}
 	}
 	// Options for CONTEXT_SLOT_FILESYSTEM_CREATE are added with an offset, to avoid conflicts in case plugins add options for both FileSystem slots.

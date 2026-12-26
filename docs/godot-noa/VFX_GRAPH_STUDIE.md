@@ -58,3 +58,14 @@ SDF-Kraft, Depth-Buffer-Kollision und Datenaustausch zwischen Systemen: nicht pl
 
 - Reicht „deckt die üblichen Effekte ab, Strips später“? Das ist unsere Empfehlung.
 - Sollen wir mit Schritt 1 und 2 anfangen? Beide hängen am Graph-Editor aus dem Thread „Postprocessing und Effekte visuell bauen“ (PR 123, 198, 212); die Absprache dort ist nötig, bevor Knoten gebaut werden.
+
+## Strips und Import `.vfx` (Stand 2026-12-26, nach den Blöcken)
+
+**Strips: schon abgedeckt, nichts neu bauen.** Godot hat zwei Dinge, die zusammen Unitys Strips und Trail Renderer ersetzen:
+
+- *Partikelspuren* in `GPUParticles3D` (`trail_enabled`, `trail_lifetime`, Draw-Pass `RibbonTrailMesh` oder `TubeTrailMesh`): jedes Partikel zieht ein Band hinter sich her. Das entspricht dem Output „Particle Strip“ des VFX Graph und dem Trails-Modul des Particle System. Es läuft mit `ParticleSystem3D` (erbt von `GPUParticles3D`) und mit den Blöcken, die Spur folgt der Bewegung, die die Blöcke erzeugen.
+- `Trail3D` (Upstream, `scene/3d/trail_3d.h`): eine Spur hinter einem bewegten Knoten, mit Breitenkurve, Farbverlauf, Länge oder Lebensdauer. Das entspricht dem Trail Renderer.
+
+Was bleibt, sind Unterschiede, keine Lücken im Renderer: ein Strip in Unity hat Attribute je Strip (`stripIndex`, `particleIndexInStrip`) und eigene Spawn-Regeln je Strip, das gibt es hier nicht. In Godot ersetzt der Spur-Mesh den Partikel-Mesh (Unity zeichnet das Partikel meist zusätzlich). Ein kleiner, sinnvoller Schritt wäre der **Import des Trails-Moduls** im Importer (PR 302: `trail_enabled`, Lebensdauer, Breite, mit Warnung wegen des ersetzten Meshes); dort steht es heute nur als Warnung. Das ist nicht gebaut.
+
+**Import von `.vfx`: nach heutigem Stand nicht realistisch.** Die Datei ist ein von Unity erzeugter Text mit vielen verschachtelten Objekten (Kontexte, Blöcke, Operatoren, Slots). Nach meinem Kenntnisstand ist dieser Aufbau nicht dokumentiert und ändert sich mit der Version des VFX-Graph-Pakets. Ohne Dekompilierung und ohne den Paketcode (Lizenz) ließe er sich nur aus echten Beispieldateien ableiten, und ich habe keine. Außerdem hat Unitys Graph Operatoren, Kurven, Verläufe, Unterdiagramme und Ereignisse, die teils gar nicht auf unsere Knoten passen. Diese Einschätzung ist **nicht an einer Datei geprüft**. Sinnvoll wäre erst: Noa legt einen kleinen eigenen Effekt aus Unity ab (nur Spawn, Initialize, Update, Quad-Output), dann lässt sich sagen, ob sich ein Import für diesen Ausschnitt lohnt. Bis dahin ist der Weg „Effekt in Godot mit den Blöcken nachbauen“.

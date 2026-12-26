@@ -258,12 +258,28 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 		report->store_line("");
 		report->store_line("Unity version: " + (unity_version.is_empty() ? String("unknown") : unity_version));
 		report->store_line("");
-		report->store_string(build_package_report(p_dir));
+		Vector<String> wanted;
+		report->store_string(build_package_report(p_dir, &wanted));
+		if (!wanted.is_empty()) {
+			// The package manager reads this on opening, resolves the ids in the extension catalog and asks once.
+			Array ids;
+			for (const String &w : wanted) {
+				ids.push_back(w);
+			}
+			Dictionary d;
+			d["wanted"] = ids;
+			Ref<FileAccess> wf = FileAccess::open(p_dir.path_join("packages.wanted.json"), FileAccess::WRITE);
+			if (wf.is_valid()) {
+				wf->store_string(JSON::stringify(d, "\t"));
+			}
+			report->store_line("");
+			report->store_line("`packages.wanted.json` lists the catalog packages this project needs; the package manager offers them when the project is opened.");
+		}
 	}
 	return OK;
 }
 
-String UnityProject::build_package_report(const String &p_dir) {
+String UnityProject::build_package_report(const String &p_dir, Vector<String> *r_wanted) {
 	String out = "## Packages\n\n";
 	Ref<FileAccess> f = FileAccess::open(p_dir.path_join("Packages/manifest.json"), FileAccess::READ);
 	if (f.is_null()) {
@@ -297,12 +313,19 @@ String UnityProject::build_package_report(const String &p_dir) {
 		const String status = entry.get("status", "");
 		const String counterpart = entry.get("counterpart", "");
 		const String note = entry.get("note", "");
+		const String catalog_id = entry.get("catalog_id", "");
 		String line = vformat("`%s` %s", id, version);
 		if (!counterpart.is_empty()) {
 			line += " -> " + counterpart;
 		}
 		if (!note.is_empty()) {
 			line += " (" + note + ")";
+		}
+		if (!catalog_id.is_empty() && (status == "ok" || status == "partial")) {
+			line += vformat(" [catalog: %s]", catalog_id);
+			if (r_wanted && !r_wanted->has(catalog_id)) {
+				r_wanted->push_back(catalog_id);
+			}
 		}
 		if (status == "ok") {
 			mapped.push_back(line);

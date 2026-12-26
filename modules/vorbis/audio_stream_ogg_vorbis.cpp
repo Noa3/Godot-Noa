@@ -251,6 +251,15 @@ int AudioStreamPlaybackOggVorbis::get_loop_count() const {
 	return loops;
 }
 
+bool AudioStreamPlaybackOggVorbis::get_loop_range(double &r_begin, double &r_end) const {
+	if (vorbis_stream.is_null() || !(looping_override ? looping : vorbis_stream->loop)) {
+		return false;
+	}
+	r_begin = vorbis_stream->get_loop_offset();
+	r_end = vorbis_stream->get_length();
+	return r_end > r_begin;
+}
+
 double AudioStreamPlaybackOggVorbis::get_playback_position() const {
 	return double(frames_mixed) / (double)vorbis_data->get_sampling_rate();
 }

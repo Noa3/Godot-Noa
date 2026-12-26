@@ -5,10 +5,9 @@
 #VERSION_DEFINES
 
 /* Include half precision types. */
+#include "../billboard_inc.glsl"
 #include "../half_inc.glsl"
 #include "scene_forward_clustered_inc.glsl"
-
-#include "../billboard_inc.glsl"
 
 #ifdef MODE_RT_CAPTURE
 #include "rt_capture_inc.glsl"
@@ -1076,10 +1075,9 @@ layout(location = 2) out vec2 motion_vector;
 #define SPECULAR_SCHLICK_GGX
 #endif
 
+#include "../material_inputs_inc.glsl"
 #include "../scene_forward_gi_inc.glsl"
 #include "../scene_forward_lights_inc.glsl"
-
-#include "../material_inputs_inc.glsl"
 
 #endif //!defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
 
@@ -2716,7 +2714,23 @@ void fragment_shader(in SceneData scene_data) {
 					shadow_z *= directional_lights.data[i].shadow_z_range.x;
 					float z = trans_coord.z * directional_lights.data[i].shadow_z_range.x;
 
+#ifdef SSS_EXACT_THICKNESS
+					transmittance_z = transmittance_thickness(shadow_z - z, directional_lights.data[i].shadow_transmittance_bias.x, dot(geo_normal, directional_lights.data[i].direction));
+#else
+#ifdef SSS_EXACT_THICKNESS
+					transmittance_z = transmittance_thickness(shadow_z - z, directional_lights.data[i].shadow_transmittance_bias.y, dot(geo_normal, directional_lights.data[i].direction));
+#else
+#ifdef SSS_EXACT_THICKNESS
+					transmittance_z = transmittance_thickness(shadow_z - z, directional_lights.data[i].shadow_transmittance_bias.z, dot(geo_normal, directional_lights.data[i].direction));
+#else
+#ifdef SSS_EXACT_THICKNESS
+					transmittance_z = transmittance_thickness(shadow_z - z, directional_lights.data[i].shadow_transmittance_bias.w, dot(geo_normal, directional_lights.data[i].direction));
+#else
 					transmittance_z = z - shadow_z;
+#endif
+#endif
+#endif
+#endif
 				} else if (depth_z < directional_lights.data[i].shadow_split_offsets.y) {
 					vec4 trans_vertex = vec4(vertex - geo_normal * directional_lights.data[i].shadow_transmittance_bias.y, 1.0);
 					vec4 trans_coord = directional_lights.data[i].shadow_matrix2 * trans_vertex;

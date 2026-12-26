@@ -1,0 +1,99 @@
+{
+	"name": "normal_roughness",
+	"node_position": {
+		"x": 0,
+		"y": 0
+	},
+	"parameters": {
+		"amount": 0.6,
+		"base": 0.4,
+		"radius": 2.0,
+		"size": 10
+	},
+	"seed_int": 0,
+	"shader_model": {
+		"code": [
+			"float $(name_uv)_d = $(name)_detail($uv);"
+		],
+		"global": "",
+		"inputs": [
+			{
+				"default": "vec3(0.5, 0.5, 0.0)",
+				"function": true,
+				"label": "",
+				"longdesc": "The normal map (Material Maker's internal format, see Texture Input)",
+				"name": "in",
+				"shortdesc": "Normal map",
+				"type": "rgb"
+			}
+		],
+		"instance": [
+			"float $(name)_detail(vec2 uv) {",
+			"\tfloat e = $radius / $size;",
+			"\tvec3 c = $in(uv);",
+			"\tvec3 s = $in(uv + vec2(e, 0.0)) + $in(uv - vec2(e, 0.0)) + $in(uv + vec2(0.0, e)) + $in(uv - vec2(0.0, e));",
+			"\treturn clamp(length(s * 0.25 - c) * 8.0, 0.0, 1.0);",
+			"}"
+		],
+		"longdesc": "Roughness that follows the fine detail of a normal map: rough where the surface is busy, smooth where it is calm",
+		"name": "Normal to Roughness",
+		"outputs": [
+			{
+				"f": "clamp($base + $amount * $(name_uv)_d, 0.0, 1.0)",
+				"longdesc": "The roughness",
+				"shortdesc": "Roughness",
+				"type": "f"
+			}
+		],
+		"parameters": [
+			{
+				"default": 10,
+				"first": 6,
+				"label": "Size",
+				"last": 12,
+				"longdesc": "Resolution the detail is measured at",
+				"name": "size",
+				"shortdesc": "Size",
+				"type": "size"
+			},
+			{
+				"control": "None",
+				"default": 2.0,
+				"label": "Radius",
+				"longdesc": "How far, in pixels, a pixel is compared with its surroundings",
+				"max": 32.0,
+				"min": 0.5,
+				"name": "radius",
+				"shortdesc": "Radius",
+				"step": 0.1,
+				"type": "float"
+			},
+			{
+				"control": "None",
+				"default": 0.4,
+				"label": "Base",
+				"longdesc": "Roughness of a calm surface",
+				"max": 1.0,
+				"min": 0.0,
+				"name": "base",
+				"shortdesc": "Base",
+				"step": 0.01,
+				"type": "float"
+			},
+			{
+				"control": "None",
+				"default": 0.6,
+				"label": "Amount",
+				"longdesc": "How much the detail adds",
+				"max": 4.0,
+				"min": 0.0,
+				"name": "amount",
+				"shortdesc": "Amount",
+				"step": 0.01,
+				"type": "float"
+			}
+		],
+		"shortdesc": "Normal to Roughness"
+	},
+	"type": "shader"
+}

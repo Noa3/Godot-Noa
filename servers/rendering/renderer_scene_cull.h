@@ -1377,6 +1377,8 @@ public:
 	PASS1RC(float, environment_get_ssao_detail, RID)
 	PASS1RC(float, environment_get_ssao_horizon, RID)
 	PASS1RC(float, environment_get_ssao_sharpness, RID)
+	PASS2(environment_set_ssao_method, RID, RSE::EnvironmentSSAOMethod)
+	PASS1RC(RSE::EnvironmentSSAOMethod, environment_get_ssao_method, RID)
 	PASS1RC(float, environment_get_ssao_direct_light_affect, RID)
 	PASS1RC(float, environment_get_ssao_ao_channel_affect, RID)
 

@@ -42,6 +42,7 @@ class GDScriptCompiler {
 	HashSet<GDScript *> parsed_classes;
 	HashSet<GDScript *> parsing_classes;
 	GDScript *main_script = nullptr;
+	bool dry_run = false; // Only builds the functions, to look at them. The script is not registered anywhere.
 
 	struct FunctionLambdaInfo {
 		GDScriptFunction *function = nullptr;
@@ -178,6 +179,7 @@ public:
 	static void make_scripts(GDScript *p_script, const GDScriptParser::ClassNode *p_class, bool p_keep_state);
 	Error compile(const GDScriptParser *p_parser, GDScript *p_script, bool p_keep_state = false);
 
+	void set_dry_run(bool p_dry_run) { dry_run = p_dry_run; }
 	String get_error() const;
 	int get_error_line() const;
 	int get_error_column() const;

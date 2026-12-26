@@ -391,6 +391,21 @@
 				Submits [param draw_list] for rendering on the GPU with the given parameters stored in the [param buffer] at [param offset]. Parameters being integers: vertex count, instance count, first vertex, first instance. And when using indices: index count, instance count, first index, vertex offset, first instance. Buffer must have been created with [constant STORAGE_BUFFER_USAGE_DISPATCH_INDIRECT] flag.
 			</description>
 		</method>
+		<method name="draw_list_draw_indirect_count">
+			<return type="void" />
+			<param index="0" name="draw_list" type="int" />
+			<param index="1" name="use_indices" type="bool" />
+			<param index="2" name="buffer" type="RID" />
+			<param index="3" name="offset" type="int" />
+			<param index="4" name="count_buffer" type="RID" />
+			<param index="5" name="count_offset" type="int" default="0" />
+			<param index="6" name="max_draw_count" type="int" default="1" />
+			<param index="7" name="stride" type="int" default="0" />
+			<description>
+				Like [method draw_list_draw_indirect], but the number of draws is read from a 32-bit unsigned integer stored in [param count_buffer] at [param count_offset] on the GPU, and is clamped to [param max_draw_count]. Both buffers must have been created with [constant STORAGE_BUFFER_USAGE_DISPATCH_INDIRECT] flag.
+				If [method has_feature] returns [code]false[/code] for [constant SUPPORTS_DRAW_INDIRECT_COUNT], all [param max_draw_count] entries are drawn, so the entries after the GPU count must be zero-sized draws (index or vertex count 0).
+			</description>
+		</method>
 		<method name="draw_list_enable_scissor">
 			<return type="void" />
 			<param index="0" name="draw_list" type="int" />
@@ -2857,6 +2872,9 @@
 		</constant>
 		<constant name="SUPPORTS_RASTERIZATION_RATE_MAP" value="14" enum="Features">
 			Support for rasterization rate maps. The current implementation targets Metal on Apple platforms. This allows for foveated rendering, which is used by the visionOS XR module.
+		</constant>
+		<constant name="SUPPORTS_DRAW_INDIRECT_COUNT" value="19" enum="Features">
+			Support for indirect draws whose draw count is read from a GPU buffer, see [method draw_list_draw_indirect_count].
 		</constant>
 		<constant name="LIMIT_MAX_BOUND_UNIFORM_SETS" value="0" enum="Limit">
 			Maximum number of uniform sets that can be bound at a given time.

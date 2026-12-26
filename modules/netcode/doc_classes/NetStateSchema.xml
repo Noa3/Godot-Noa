@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetStateSchema" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Describes the state of a networked object and packs it into few bytes.
+	</brief_description>
+	<description>
+		List the values of an object once (type, range, exactness), then [method encode] turns an [Array] with one value per field into a small byte array and [method decode] turns it back. Ranges and bits decide the exactness: a position in [code]-1000..1000[/code] with 20 bits is exact to about 2 mm and costs 60 bits for three axes instead of 96 or 192.
+		A state can also be sent as a difference to an earlier state that the receiver is known to have (the baseline): only the fields that changed by at least one step are sent, so a standing object costs about one byte. The sender must use the same baseline the receiver uses. Use [method quantize] to get the baseline as the receiver sees it, and only use a state as baseline after the receiver confirmed it.
+		Bytes from the network can be damaged or made up. [method decode] returns an empty array for anything that does not fit, and never crashes. Fields of type [constant FIELD_VARIANT] hold only simple values (booleans, numbers, strings, vectors, colors), no objects, arrays or dictionaries.
+		[codeblock]
+		var schema = NetStateSchema.new()
+		schema.add_vector3("position", -1000, 1000, 20)
+		schema.add_quaternion("rotation")
+		schema.add_int("health", 0, 100)
+		var bytes = schema.encode([position, quaternion, health])
+		var values = schema.decode(bytes)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_angle">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="bits" type="int" default="12" />
+			<description>
+				Adds an angle in radians (wrapped to one turn).
+			</description>
+		</method>
+		<method name="add_bool">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Adds a boolean, which takes one bit.
+			</description>
+		</method>
+		<method name="add_float">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="min" type="float" />
+			<param index="2" name="max" type="float" />
+			<param index="3" name="bits" type="int" default="16" />
+			<description>
+				Adds a float inside [param min] to [param max] with [param bits] bits.
+			</description>
+		</method>
+		<method name="add_int">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="min" type="int" />
+			<param index="2" name="max" type="int" />
+			<description>
+				Adds an integer from [param min] to [param max]. It takes only as many bits as the range needs.
+			</description>
+		</method>
+		<method name="add_quaternion">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="bits" type="int" default="10" />
+			<description>
+				Adds a rotation, which takes 2 + 3 × [param bits] bits.
+			</description>
+		</method>
+		<method name="add_variant">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Adds a simple value (boolean, number, string, vector or color), stored with its type. Up to 1024 bytes. Use it for rare values such as names.
+			</description>
+		</method>
+		<method name="add_world_position">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="bits" type="int" default="20" />
+			<description>
+				Adds an exact world position (a [code]WorldPosition[/code] of the large world module): the space and cell as small whole numbers and the offset inside the cell with [param bits] bits per axis (20 bits are about 1 mm in a cell of 1024 m). Needs the large world module in the build.
+			</description>
+		</method>
+		<method name="add_vector2">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="min" type="float" />
+			<param index="2" name="max" type="float" />
+			<param index="3" name="bits" type="int" default="16" />
+			<description>
+				Adds a [Vector2] whose components are inside [param min] to [param max].
+			</description>
+		</method>
+		<method name="add_vector3">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="min" type="float" />
+			<param index="2" name="max" type="float" />
+			<param index="3" name="bits" type="int" default="16" />
+			<description>
+				Adds a [Vector3] whose components are inside [param min] to [param max].
+			</description>
+		</method>
+		<method name="decode" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="baseline" type="Array" default="[]" />
+			<description>
+				Returns the values in [param bytes]. If the data is a difference, [param baseline] must be the state it was made against. Returns an empty array if the data is damaged, cut off, or needs a baseline that is not given.
+			</description>
+		</method>
+		<method name="encode" qualifiers="const">
+			<return type="PackedByteArray" />
+			<param index="0" name="values" type="Array" />
+			<param index="1" name="baseline" type="Array" default="[]" />
+			<description>
+				Packs [param values] (one per field, in order). With an empty [param baseline] the whole state is written. Otherwise only the fields that differ from [param baseline] are written.
+			</description>
+		</method>
+		<method name="find_field" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the index of the field with that name, or [code]-1[/code].
+			</description>
+		</method>
+		<method name="get_field_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of fields.
+			</description>
+		</method>
+		<method name="get_field_name" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the name of a field.
+			</description>
+		</method>
+		<method name="get_field_type" qualifiers="const">
+			<return type="int" enum="NetStateSchema.FieldType" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the type of a field.
+			</description>
+		</method>
+		<method name="values_equal" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="a" type="Array" />
+			<param index="1" name="b" type="Array" />
+			<description>
+				Returns [code]true[/code] if both states pack to the same bits, that is, if they cannot be told apart on the network.
+			</description>
+		</method>
+		<method name="quantize" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="values" type="Array" />
+			<description>
+				Returns [param values] as the receiver sees them after packing and unpacking.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="fields" type="Array" setter="set_fields" getter="get_fields" default="[]">
+			The fields as an array of dictionaries with the keys [code]name[/code], [code]type[/code] (a [enum FieldType]), [code]min[/code], [code]max[/code] and [code]bits[/code]. Use the [code]add_*[/code] methods to build it.
+		</member>
+	</members>
+	<constants>
+		<constant name="FIELD_BOOL" value="0" enum="FieldType">
+			One bit.
+		</constant>
+		<constant name="FIELD_INT" value="1" enum="FieldType">
+			An integer in a range.
+		</constant>
+		<constant name="FIELD_FLOAT" value="2" enum="FieldType">
+			A float in a range.
+		</constant>
+		<constant name="FIELD_VECTOR2" value="3" enum="FieldType">
+			A [Vector2] in a range.
+		</constant>
+		<constant name="FIELD_VECTOR3" value="4" enum="FieldType">
+			A [Vector3] in a range.
+		</constant>
+		<constant name="FIELD_QUATERNION" value="5" enum="FieldType">
+			A rotation.
+		</constant>
+		<constant name="FIELD_ANGLE" value="6" enum="FieldType">
+			An angle in radians.
+		</constant>
+		<constant name="FIELD_VARIANT" value="7" enum="FieldType">
+			A simple value such as a string.
+		</constant>
+		<constant name="FIELD_WORLD_POSITION" value="8" enum="FieldType">
+			An exact world position.
+		</constant>
+	</constants>
+</class>

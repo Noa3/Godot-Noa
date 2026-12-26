@@ -6127,6 +6127,8 @@ bool RenderingDeviceDriverD3D12::has_feature(Features p_feature) {
 			return shader_capabilities.buffer_device_address_supported();
 		case SUPPORTS_IMAGE_ATOMIC_32_BIT:
 			return true;
+		case SUPPORTS_DRAW_INDIRECT_COUNT:
+			return true;
 		case SUPPORTS_VULKAN_MEMORY_MODEL:
 			return false;
 		case SUPPORTS_POINT_SIZE:

@@ -41,13 +41,14 @@
 #include "editor/docks/groups_dock.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_node.h"
-#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/gui/filter_line_edit.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
+#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
@@ -1050,6 +1051,7 @@ void SceneTreeEditor::_node_renamed(Node *p_node) {
 }
 
 void SceneTreeEditor::_update_tree(bool p_scroll_to_selected) {
+	EDITOR_STALL_SCOPE("SceneTreeEditor::_update_tree");
 	if (!is_inside_tree()) {
 		tree_dirty = false;
 		return;

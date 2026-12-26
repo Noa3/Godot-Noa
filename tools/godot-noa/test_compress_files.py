@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -81,7 +82,16 @@ def main():
                 .replace("mipmaps/generate=false", "mipmaps/generate=true")
             )
             imp.write_text(text)
+            # The editor only reimports when the .import file looks newer than what it saw, and a file written in
+            # the same second as the import before it does not: make it newer, and remove the old result.
+            later = time.time() + 10
+            os.utime(imp, (later, later))
+            for old in (project / ".godot" / "imported").glob(f"{name}.png-*"):
+                old.unlink()
         run([editor, "--headless", "--path", project, "--import"], env=env)
+        for name in ("tex_a", "tex_b"):
+            if "path.s3tc" not in (project / f"{name}.png.import").read_text():
+                sys.exit(f"Test setup error: {name}.png was not reimported as a VRAM compressed texture.")
 
         def export(name, edits, patch_base=None, key=False):
             run_env = dict(env, GODOT_SCRIPT_ENCRYPTION_KEY=KEY) if key else env
@@ -119,7 +129,11 @@ def main():
                 ],
                 env=env,
             )
-            lines = [line for line in r.stdout.splitlines() if line.startswith(("FILE:", "SEEK:", "TEX:", "PACK:"))]
+            lines = [
+                line
+                for line in r.stdout.splitlines()
+                if line.startswith(("FILE:", "SEEK:", "TEX:", "PACK:", "STREAM:", "THREAD:"))
+            ]
             if any(line.startswith("PACK:ERROR") for line in lines):
                 failures.append(f"engine could not load {[p.name for p in packs]}: {lines[0]}")
             return lines
@@ -153,7 +167,21 @@ def main():
             )
             files = {path: fl for path, _o, _s, fl in measure.read_pack(pack.read_bytes())}
             compressed = {p for p, fl in files.items() if fl & 0x100}
-            for must in ("data/big.json",):
+            if not pack.name.startswith("enc"):
+                raw = pack.read_bytes()
+                methods = {
+                    p: struct.unpack_from("<I", raw, o + 4)[0] for p, o, _s, fl in measure.read_pack(raw) if fl & 0x100
+                }
+                check(
+                    methods.get("data/large.json") == 2,
+                    f"{pack.name}: data/large.json (1 MiB and more) should be stored in chunks (method 2)",
+                )
+                check(methods.get("data/big.json") == 1, f"{pack.name}: data/big.json should be one block (method 1)")
+                check(
+                    methods.get("data/repeat.bin") == 1,
+                    f"{pack.name}: data/repeat.bin repeats over long distances and should be stored as one block (method 1)",
+                )
+            for must in ("data/big.json", "data/large.json", "data/repeat.bin"):
                 check(must in compressed, f"{pack.name}: {must} should be compressed")
             flat_tex = [p for p in files if p.startswith(".godot/imported/tex_a.png-") and p.endswith(".ctex")]
             noisy_tex = [p for p in files if p.startswith(".godot/imported/tex_c.png-") and p.endswith(".ctex")]
@@ -187,6 +215,11 @@ def main():
         check(
             "only be read by Godot-Noa" in log_strong, "export log does not say that only Godot-Noa can read the pack"
         )
+        check(
+            "The biggest files:" in log_strong and "Size by file type:" in log_strong,
+            "export log has no list of the biggest files",
+        )
+        check("[compressed from" in log_strong, "the biggest-files list does not mark compressed files")
         _ = [p for p in (work / "cache").rglob("*.gnz")]
         check(len(_) > 0, "cache folder has no entries")
 

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SaveCloudProvider" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Interface for cloud save packages.
+	</brief_description>
+	<description>
+		Extend this class (in a script or a GDExtension) and set it with [member SaveSystem.cloud_provider] to connect a cloud service. The engine itself talks to no service.
+		After each successful local save the provider gets [method _upload_slot]. All methods are called on the main thread and must not block: start the network work and return.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_delete_slot" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Called when a slot is deleted locally. Delete it in the cloud too.
+			</description>
+		</method>
+		<method name="_download_slot" qualifiers="virtual">
+			<return type="PackedByteArray" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Return the save file of [param slot] as it was given to [method _upload_slot], or an empty array. Used by [method SaveSystem.cloud_pull_slot].
+			</description>
+		</method>
+		<method name="_get_provider_name" qualifiers="virtual const">
+			<return type="String" />
+			<description>
+				Return the name of the service.
+			</description>
+		</method>
+		<method name="_is_available" qualifiers="virtual const">
+			<return type="bool" />
+			<description>
+				Return [code]true[/code] if the service can be used now (signed in, online).
+			</description>
+		</method>
+		<method name="_list_remote_slots" qualifiers="virtual">
+			<return type="Dictionary[]" />
+			<description>
+				Return one [Dictionary] per slot in the cloud, with at least [code]slot[/code], and if known [code]sequence[/code] and [code]saved_at[/code].
+			</description>
+		</method>
+		<method name="_upload_slot" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="file_data" type="PackedByteArray" />
+			<param index="2" name="sequence" type="int" />
+			<description>
+				Called after a slot was saved. [param file_data] is the complete save file, [param sequence] counts up with every save. Do not block: start the upload and return.
+			</description>
+		</method>
+	</methods>
+</class>

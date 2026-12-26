@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NavigationMover2D" inherits="NavigationAgent2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A 2D navigation agent that also walks its parent node to the destination.
+	</brief_description>
+	<description>
+		A [NavigationAgent2D] that moves its parent for you. Give it a destination with [method set_destination] and the parent walks there along the navigation polygons, with a maximum [member speed], [member acceleration] and braking, so no script is needed for the common case. It is the equivalent of the "NavMesh Agent" component of other engines used in 2D, search terms: nav mesh agent, set destination, remaining distance, stopping distance, auto braking.
+		The parent can be a [CharacterBody2D] (it is moved with [method CharacterBody2D.move_and_slide]) or any other [Node2D] (it is moved along the path directly). A [RigidBody2D] is not moved: use [method get_current_velocity] and apply it yourself. Distances and speeds are in pixels.
+		All features of [NavigationAgent2D] keep working, for example avoidance ([member NavigationAgent2D.avoidance_enabled]), [member NavigationAgent2D.navigation_layers] (the "area mask"), and the signals [signal NavigationAgent2D.navigation_finished] and [signal NavigationAgent2D.target_reached]. [member NavigationAgent2D.target_desired_distance] is replaced by [member stopping_distance], and [member NavigationAgent2D.max_speed] by [member speed]. While no destination is active, the node does not touch the parent, so your own movement code can still be used.
+		[codeblock]
+		# The parent walks to the click position.
+		$NavigationMover2D.set_destination(get_global_mouse_position())
+		[/codeblock]
+		Part of the optional [code]navigation_mover[/code] module. It needs the 2D navigation.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_current_velocity" qualifiers="const">
+			<return type="Vector2" />
+			<description>
+				Returns the velocity the agent wants to move with right now (after acceleration and braking, before avoidance). Useful when [member update_position] is [code]false[/code] or the parent is a [RigidBody2D].
+			</description>
+		</method>
+		<method name="get_destination" qualifiers="const">
+			<return type="Vector2" />
+			<description>
+				Returns the last destination, the same as [member NavigationAgent2D.target_position]. After [method set_destination] this is the position moved onto the navigation polygons.
+			</description>
+		</method>
+		<method name="get_remaining_distance">
+			<return type="float" />
+			<description>
+				Returns the length of the remaining path from the parent's position to the end of the path. Returns [code]0.0[/code] when there is no active destination.
+			</description>
+		</method>
+		<method name="has_path">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a destination is active and a path to it exists.
+			</description>
+		</method>
+		<method name="reset_path">
+			<return type="void" />
+			<description>
+				Ends the current navigation. The parent decelerates and stands still. It works by making the current position the target, so [signal NavigationAgent2D.target_reached] is emitted.
+			</description>
+		</method>
+		<method name="set_destination">
+			<return type="bool" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Sets the destination in global coordinates and starts walking. Calling it again changes the destination. If the navigation map is ready, the position is moved to the closest point of the navigation polygons first (see [method get_destination]). Returns [code]false[/code] if the node is not in the scene tree or its parent is not a [Node2D].
+			</description>
+		</method>
+		<method name="warp">
+			<return type="void" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Puts the parent at [param position] at once and stops its movement. A running navigation plans its path again from there. The position is not moved onto the navigation polygons.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="acceleration" type="float" setter="set_acceleration" getter="get_acceleration" default="800.0">
+			How fast the speed changes, in pixels per second squared. [code]0[/code] changes the speed at once.
+		</member>
+		<member name="angular_speed" type="float" setter="set_angular_speed" getter="get_angular_speed" default="360.0">
+			How fast the parent turns towards its direction of movement, in degrees per second. The parent faces along its [code]+X[/code] axis, like a sprite that looks to the right. [code]0[/code] stops turning.
+		</member>
+		<member name="auto_braking" type="bool" setter="set_auto_braking" getter="get_auto_braking" default="true">
+			If [code]true[/code], the agent slows down in time to stand still at the destination. If [code]false[/code], it keeps its speed until it arrives and stops at once.
+		</member>
+		<member name="path_desired_distance" type="float" setter="set_path_desired_distance" getter="get_path_desired_distance" overrides="NavigationAgent2D" default="8.0" />
+		<member name="speed" type="float" setter="set_speed" getter="get_speed" default="200.0">
+			The maximum speed in pixels per second. It also sets [member NavigationAgent2D.max_speed], which limits the avoidance.
+		</member>
+		<member name="stopped" type="bool" setter="set_stopped" getter="is_stopped" default="false">
+			If [code]true[/code], the agent decelerates and stands still but keeps its destination. Set it to [code]false[/code] to continue.
+		</member>
+		<member name="stopping_distance" type="float" setter="set_stopping_distance" getter="get_stopping_distance" default="0.0">
+			The agent counts as arrived when it is this close to the destination. A value below one pixel is raised to one pixel so that arriving always completes. This replaces [member NavigationAgent2D.target_desired_distance].
+		</member>
+		<member name="update_position" type="bool" setter="set_update_position" getter="get_update_position" default="true">
+			If [code]false[/code], the agent does not move the parent. Read [method get_current_velocity] and move it yourself.
+		</member>
+		<member name="update_rotation" type="bool" setter="set_update_rotation" getter="get_update_rotation" default="false">
+			If [code]true[/code], the agent turns the parent towards its direction of movement.
+		</member>
+	</members>
+</class>

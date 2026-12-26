@@ -53,7 +53,10 @@
 
 // A compressed file starts with this header (in the pack, after decryption): magic, method, compressed size.
 #define PACK_COMPRESSED_MAGIC 0x315A4E47 // "GNZ1" in ASCII.
-#define PACK_COMPRESSED_METHOD_ZSTD 1
+#define PACK_COMPRESSED_METHOD_ZSTD 1 // The whole file is one Zstandard frame; it is unpacked into memory when opened.
+// Files of 1 MiB and more: split (256 KiB each) into independent Zstandard frames, unpacked on demand and in parallel. After the
+// header: chunk size (uint32), chunk count (uint32), the packed size of every chunk (uint32 each), the chunks.
+#define PACK_COMPRESSED_METHOD_ZSTD_CHUNKED 2
 #define PACK_COMPRESSED_HEADER_SIZE 16
 
 enum PackFlags {
@@ -204,6 +207,16 @@ class FileAccessPack : public FileAccess {
 	// A compressed file is unpacked into memory when it is opened; reads and seeks then work on this buffer.
 	Vector<uint8_t> unpacked;
 	bool in_memory = false;
+	// A big compressed file is read in chunks: only the chunks a read touches are unpacked.
+	bool chunked = false;
+	uint32_t chunk_size = 0;
+	Vector<uint32_t> chunk_packed; // Packed size of every chunk.
+	Vector<uint64_t> chunk_offset; // Where every chunk starts, counted from chunk_data_base in the (decrypted) pack file.
+	uint64_t chunk_data_base = 0;
+	mutable Vector<uint8_t> chunk_cache; // The last chunk that was unpacked for a partial read.
+	mutable int64_t cached_chunk = -1;
+	String _open_compressed(); // Empty if it worked, otherwise what went wrong.
+	bool _read_chunked(uint8_t *p_dst, uint64_t p_start, uint64_t p_length) const;
 	virtual Error open_internal(const String &p_path, int p_mode_flags) override;
 	virtual uint64_t _get_modified_time(const String &p_file) override { return 0; }
 	virtual uint64_t _get_access_time(const String &p_file) override { return 0; }

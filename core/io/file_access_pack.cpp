@@ -35,6 +35,7 @@
 #include "core/io/file_access_patched.h"
 #include "core/io/marshalls.h"
 #include "core/object/script_language.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/version.h"
 
@@ -460,7 +461,7 @@ void FileAccessPack::seek(uint64_t p_position) {
 		eof = false;
 	}
 
-	if (!in_memory) {
+	if (!in_memory && !chunked) {
 		f->seek(off + p_position);
 	}
 	pos = p_position;
@@ -505,6 +506,13 @@ uint64_t FileAccessPack::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
 		memcpy(p_dst, unpacked.ptr() + (pos - to_read), to_read);
 		return to_read;
 	}
+	if (chunked) {
+		if (!_read_chunked(p_dst, pos - to_read, to_read)) {
+			eof = true;
+			return 0;
+		}
+		return to_read;
+	}
 	f->get_buffer(p_dst, to_read);
 
 	return to_read;
@@ -541,36 +549,182 @@ bool FileAccessPack::file_exists(const String &p_name) {
 void FileAccessPack::close() {
 	f = Ref<FileAccess>();
 	unpacked.clear();
+	chunk_cache.clear();
+	cached_chunk = -1;
+	chunked = false;
 	in_memory = false;
 }
 
-// Reads a compressed file from the pack: a header (magic, method, size of the compressed data), then the data.
-// Returns an empty string on success, otherwise what went wrong.
-static String _unpack_compressed(const Ref<FileAccess> &p_file, uint64_t p_unpacked_size, Vector<uint8_t> &r_out) {
+struct PackChunkJob {
+	const uint8_t *src = nullptr;
+	uint32_t src_size = 0;
+	uint8_t *dst = nullptr;
+	uint32_t dst_size = 0;
+	bool ok = false;
+};
+
+static void _unpack_chunk_job(void *p_userdata, uint32_t p_index) {
+	PackChunkJob &job = ((PackChunkJob *)p_userdata)[p_index];
+	job.ok = Compression::decompress(job.dst, job.dst_size, job.src, job.src_size, Compression::MODE_ZSTD) == (int64_t)job.dst_size;
+}
+
+static void _run_chunk_jobs(Vector<PackChunkJob> &p_jobs) {
+	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+	if (p_jobs.size() > 1 && pool && pool->get_thread_count() > 1) {
+		WorkerThreadPool::GroupID group = pool->add_native_group_task(&_unpack_chunk_job, p_jobs.ptrw(), p_jobs.size(), -1, true, "Godot-Noa: unpack pack file");
+		pool->wait_for_group_task_completion(group);
+	} else {
+		for (int i = 0; i < p_jobs.size(); i++) {
+			_unpack_chunk_job(p_jobs.ptrw(), i);
+		}
+	}
+}
+
+// Reads the header of a compressed file (magic, method, size of what follows). Method 1 is unpacked right away into
+// unpacked; method 2 reads the chunk table and leaves the chunks for _read_chunked().
+String FileAccessPack::_open_compressed() {
 	uint8_t header[PACK_COMPRESSED_HEADER_SIZE];
-	if (p_file->get_buffer(header, PACK_COMPRESSED_HEADER_SIZE) != PACK_COMPRESSED_HEADER_SIZE) {
+	if (f->get_buffer(header, PACK_COMPRESSED_HEADER_SIZE) != PACK_COMPRESSED_HEADER_SIZE) {
 		return "can't read the compressed data.";
 	}
 	const uint32_t magic = decode_uint32(header);
 	const uint32_t method = decode_uint32(header + 4);
 	const uint64_t packed_size = decode_uint64(header + 8);
-	if (magic != PACK_COMPRESSED_MAGIC || method != PACK_COMPRESSED_METHOD_ZSTD) {
-		return "the compressed data is damaged or uses an unknown method.";
+	if (magic != PACK_COMPRESSED_MAGIC) {
+		return "the compressed data is damaged.";
 	}
-	if (packed_size > INT32_MAX || p_unpacked_size > INT32_MAX) {
+	if (method != PACK_COMPRESSED_METHOD_ZSTD && method != PACK_COMPRESSED_METHOD_ZSTD_CHUNKED) {
+		return vformat("it was compressed with method %d, which this build does not know (made by a newer Godot-Noa?).", (int)method);
+	}
+	if (pf.size > UINT32_MAX || packed_size > UINT32_MAX) {
 		return "the file is too large.";
 	}
-	Vector<uint8_t> packed;
-	packed.resize(packed_size);
-	if (p_file->get_buffer(packed.ptrw(), packed_size) != packed_size) {
-		return "can't read the compressed data.";
+
+	if (method == PACK_COMPRESSED_METHOD_ZSTD) {
+		if (pf.size > INT32_MAX || packed_size > INT32_MAX) {
+			return "the file is too large.";
+		}
+		Vector<uint8_t> packed;
+		packed.resize(packed_size);
+		if (f->get_buffer(packed.ptrw(), packed_size) != packed_size) {
+			return "can't read the compressed data.";
+		}
+		unpacked.resize_uninitialized(pf.size);
+		const int64_t got = Compression::decompress(unpacked.ptrw(), pf.size, packed.ptr(), packed_size, Compression::MODE_ZSTD);
+		if (got != (int64_t)pf.size) {
+			return "can't unpack the data.";
+		}
+		in_memory = true;
+		return String();
 	}
-	r_out.resize(p_unpacked_size);
-	const int64_t got = Compression::decompress(r_out.ptrw(), p_unpacked_size, packed.ptr(), packed_size, Compression::MODE_ZSTD);
-	if (got != (int64_t)p_unpacked_size) {
-		return "can't unpack the data.";
+
+	// Chunked: chunk size, chunk count, packed size of each chunk.
+	uint8_t table_head[8];
+	if (packed_size < 8 || f->get_buffer(table_head, 8) != 8) {
+		return "can't read the chunk table.";
 	}
+	chunk_size = decode_uint32(table_head);
+	const uint32_t count = decode_uint32(table_head + 4);
+	if (chunk_size == 0 || chunk_size > 64 * 1024 * 1024 || count == 0 || (uint64_t)count != (pf.size + chunk_size - 1) / chunk_size || packed_size < 8 + (uint64_t)count * 4) {
+		return "the chunk table is damaged.";
+	}
+	chunk_packed.resize(count);
+	chunk_offset.resize(count);
+	Vector<uint8_t> sizes;
+	sizes.resize((int64_t)count * 4);
+	if (f->get_buffer(sizes.ptrw(), sizes.size()) != (uint64_t)sizes.size()) {
+		return "can't read the chunk table.";
+	}
+	uint64_t total = 0;
+	for (uint32_t i = 0; i < count; i++) {
+		chunk_packed.write[i] = decode_uint32(sizes.ptr() + i * 4);
+		chunk_offset.write[i] = total;
+		total += chunk_packed[i];
+	}
+	if (total + 8 + (uint64_t)count * 4 != packed_size) {
+		return "the chunk table does not match the data.";
+	}
+	chunk_data_base = f->get_position();
+	chunked = true;
 	return String();
+}
+
+// Unpacks the bytes [p_start, p_start + p_length) of a chunked file into p_dst. Chunks that are read completely are
+// unpacked straight into p_dst, several at a time; chunks at the edges go through a one-chunk cache.
+bool FileAccessPack::_read_chunked(uint8_t *p_dst, uint64_t p_start, uint64_t p_length) const {
+	const uint64_t end = p_start + p_length;
+	const uint64_t count = chunk_packed.size();
+	const uint64_t first = p_start / chunk_size;
+	const uint64_t last = (end - 1) / chunk_size;
+
+	Vector<PackChunkJob> jobs;
+	Vector<uint8_t> packed; // The packed bytes of every chunk that is unpacked into p_dst, one after the other.
+	{
+		uint64_t packed_total = 0;
+		for (uint64_t c = first; c <= last; c++) {
+			const uint64_t cstart = c * chunk_size;
+			const uint64_t chunk_len = (c == count - 1) ? pf.size - cstart : chunk_size;
+			if (p_start <= cstart && end >= cstart + chunk_len) {
+				packed_total += chunk_packed[c];
+			}
+		}
+		packed.resize_uninitialized(packed_total);
+	}
+	uint64_t packed_pos = 0;
+	for (uint64_t c = first; c <= last; c++) {
+		const uint64_t cstart = c * chunk_size;
+		const uint64_t chunk_len = (c == count - 1) ? pf.size - cstart : chunk_size;
+		if (p_start <= cstart && end >= cstart + chunk_len) {
+			f->seek(chunk_data_base + chunk_offset[c]);
+			if (f->get_buffer(packed.ptrw() + packed_pos, chunk_packed[c]) != chunk_packed[c]) {
+				ERR_PRINT(vformat("Can't read compressed pack-referenced file \"%s\" from pack \"%s\".", path, pf.pack));
+				return false;
+			}
+			PackChunkJob job;
+			job.src = packed.ptr() + packed_pos;
+			job.src_size = chunk_packed[c];
+			job.dst = p_dst + (cstart - p_start);
+			job.dst_size = chunk_len;
+			jobs.push_back(job);
+			packed_pos += chunk_packed[c];
+		}
+	}
+	_run_chunk_jobs(jobs);
+	for (const PackChunkJob &job : jobs) {
+		if (!job.ok) {
+			ERR_PRINT(vformat("Can't unpack pack-referenced file \"%s\" from pack \"%s\".", path, pf.pack));
+			return false;
+		}
+	}
+
+	// The chunks at the start and end that are only partly read.
+	for (uint64_t c = first; c <= last; c++) {
+		const uint64_t cstart = c * chunk_size;
+		const uint64_t chunk_len = (c == count - 1) ? pf.size - cstart : chunk_size;
+		if (p_start <= cstart && end >= cstart + chunk_len) {
+			continue;
+		}
+		if ((int64_t)c != cached_chunk) {
+			Vector<uint8_t> one;
+			one.resize_uninitialized(chunk_packed[c]);
+			f->seek(chunk_data_base + chunk_offset[c]);
+			if (f->get_buffer(one.ptrw(), chunk_packed[c]) != chunk_packed[c]) {
+				ERR_PRINT(vformat("Can't read compressed pack-referenced file \"%s\" from pack \"%s\".", path, pf.pack));
+				return false;
+			}
+			chunk_cache.resize_uninitialized(chunk_len);
+			cached_chunk = -1;
+			if (Compression::decompress(chunk_cache.ptrw(), chunk_len, one.ptr(), one.size(), Compression::MODE_ZSTD) != (int64_t)chunk_len) {
+				ERR_PRINT(vformat("Can't unpack pack-referenced file \"%s\" from pack \"%s\".", path, pf.pack));
+				return false;
+			}
+			cached_chunk = c;
+		}
+		const uint64_t from = MAX(p_start, cstart);
+		const uint64_t to = MIN(end, cstart + chunk_len);
+		memcpy(p_dst + (from - p_start), chunk_cache.ptr() + (from - cstart), to - from);
+	}
+	return true;
 }
 
 FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFile &p_file, const Vector<uint8_t> &p_decryption_key) {
@@ -629,13 +783,15 @@ FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFil
 	}
 
 	if (pf.compressed) {
-		const String problem = _unpack_compressed(f, pf.size, unpacked);
-		f = Ref<FileAccess>(); // Never serve the compressed bytes as the file.
-		if (problem.is_empty()) {
-			in_memory = true;
-		} else {
+		const String problem = _open_compressed();
+		if (!problem.is_empty()) {
+			f = Ref<FileAccess>(); // Never serve the compressed bytes as the file.
 			unpacked.clear();
+			in_memory = false;
+			chunked = false;
 			ERR_PRINT(vformat(R"(Can't open pack-referenced file "%s" from pack "%s": %s)", p_path, pf.pack, problem));
+		} else if (in_memory) {
+			f = Ref<FileAccess>(); // Everything is in memory now.
 		}
 	}
 	pos = 0;

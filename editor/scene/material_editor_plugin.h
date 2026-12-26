@@ -40,6 +40,7 @@
 class Camera3D;
 class ColorRect;
 class DirectionalLight3D;
+class GPUParticles3D;
 class HBoxContainer;
 class MeshInstance3D;
 class SubViewport;
@@ -88,6 +89,16 @@ class MaterialEditor : public Control {
 	Ref<BoxMesh> box_mesh;
 	Ref<QuadMesh> quad_mesh;
 	HBoxContainer *layout_3d = nullptr;
+
+	// 3D particle materials: a particle system that plays the shader.
+	GPUParticles3D *particles_instance = nullptr;
+	Ref<QuadMesh> particles_mesh;
+	Ref<StandardMaterial3D> particles_draw_material;
+	Ref<Material> particles_watched_material;
+	bool particles_mode = false;
+
+	void _set_particles_mode(bool p_enabled);
+	void _particles_material_changed();
 
 	Button *sphere_switch = nullptr;
 	Button *box_switch = nullptr;

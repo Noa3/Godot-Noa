@@ -1417,10 +1417,24 @@ String VisualShaderNodeParticleOutput::generate_code(Shader::Mode p_mode, Visual
 				} else {
 					axis = p_input_vars[rotation_axis];
 				}
-				code += tab + "TRANSFORM " + op + " __build_rotation_mat4(" + axis + ", " + p_input_vars[rotation] + ");\n";
+				if (shader_type == VisualShader::TYPE_PROCESS) {
+					// Keep the position: the engine already moved the particle before the process function runs.
+					code += tab + "{\n";
+					code += tab + "	mat4 __rotation = __build_rotation_mat4(" + axis + ", " + p_input_vars[rotation] + ");\n";
+					code += tab + "	__rotation[3] = vec4(TRANSFORM[3].xyz, 1.0);\n";
+					code += tab + "	TRANSFORM = __rotation;\n";
+					code += tab + "}\n";
+				} else {
+					code += tab + "TRANSFORM " + op + " __build_rotation_mat4(" + axis + ", " + p_input_vars[rotation] + ");\n";
+				}
 			}
 			if (!p_input_vars[scale].is_empty()) { // scale
-				code += tab + "TRANSFORM " + op + " mat4(vec4(" + p_input_vars[scale] + ", 0, 0, 0), vec4(0, " + p_input_vars[scale] + ", 0, 0), vec4(0, 0, " + p_input_vars[scale] + ", 0), vec4(0, 0, 0, 1));\n";
+				if (shader_type == VisualShader::TYPE_PROCESS) {
+					// Keep the position: the engine already moved the particle before the process function runs.
+					code += tab + "TRANSFORM = mat4(vec4(" + p_input_vars[scale] + ", 0, 0, 0), vec4(0, " + p_input_vars[scale] + ", 0, 0), vec4(0, 0, " + p_input_vars[scale] + ", 0), vec4(TRANSFORM[3].xyz, 1));\n";
+				} else {
+					code += tab + "TRANSFORM " + op + " mat4(vec4(" + p_input_vars[scale] + ", 0, 0, 0), vec4(0, " + p_input_vars[scale] + ", 0, 0), vec4(0, 0, " + p_input_vars[scale] + ", 0), vec4(0, 0, 0, 1));\n";
+				}
 			}
 		}
 		if (!p_input_vars[0].is_empty()) { // Active (end).

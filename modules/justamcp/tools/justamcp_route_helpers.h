@@ -23,7 +23,11 @@
 #include "core/string/ustring.h"
 #include "servers/display/display_server.h"
 
+#include "core/config/engine.h"
+
 #ifdef TOOLS_ENABLED
+#include "justamcp_debugger_tools.h"
+
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "scene/main/node.h"
@@ -41,6 +45,15 @@ inline Dictionary justamcp_normalize_runtime_result(const Dictionary &p_raw) {
 	Dictionary out = p_raw.duplicate();
 	out["ok"] = true;
 	return out;
+}
+
+// True in the editor process: the runtime tools then act on the game that is running, via the debugger.
+inline bool justamcp_runtime_tools_target_game() {
+#ifdef TOOLS_ENABLED
+	return Engine::get_singleton() && Engine::get_singleton()->is_editor_hint();
+#else
+	return false;
+#endif
 }
 
 inline Dictionary justamcp_runtime_bridge_execute(const String &p_internal_name, const Dictionary &p_args) {
@@ -63,7 +76,7 @@ inline Dictionary justamcp_runtime_bridge_execute(const String &p_internal_name,
 			return MCP_ERROR(-32000, "time_scale must be from 0 to 16.");
 		}
 	}
-	if (!JustAMCPRuntime::get_singleton()) {
+	if (!JustAMCPRuntime::get_singleton() && !justamcp_runtime_tools_target_game()) {
 		return MCP_ERROR(-32000, "JustAMCPRuntime not initialized or game bridge inactive. Start play mode with MCP enabled, or ensure '--enable-mcp' / feature flags are active.");
 	}
 	String cmd = p_internal_name;
@@ -119,6 +132,22 @@ inline Dictionary justamcp_runtime_bridge_execute(const String &p_internal_name,
 	if (p_internal_name == "runtime_batch_get_properties" && runtime_args.has("node_paths") && !runtime_args.has("nodes")) {
 		runtime_args["nodes"] = runtime_args["node_paths"];
 	}
+#ifdef TOOLS_ENABLED
+	if (justamcp_runtime_tools_target_game()) {
+		// In the editor these tools are about the running game, not the editor itself: send them over
+		// the debugger connection and report success only when the game answered.
+		int timeout_ms = 15000;
+		if (runtime_args.has("timeout_ms")) {
+			timeout_ms = CLAMP(int(runtime_args["timeout_ms"]) + 5000, 1000, 120000);
+		}
+		Dictionary reply;
+		String error;
+		if (!JustAMCPDebuggerBridge::send_game_command(cmd, runtime_args, timeout_ms, reply, error)) {
+			return MCP_ERROR(-32000, error.is_empty() ? String("The game did not answer.") : error);
+		}
+		return justamcp_normalize_runtime_result(reply);
+	}
+#endif
 	return justamcp_normalize_runtime_result(JustAMCPRuntime::get_singleton()->execute_command(cmd, runtime_args));
 }
 

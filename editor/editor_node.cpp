@@ -79,6 +79,7 @@
 #include "editor/export/gdextension_export_plugin.h"
 #include "editor/export/godot_noa_compress_files.h"
 #include "editor/export/godot_noa_strip_unused.h"
+#include "editor/export/godot_noa_texture_scale.h"
 #include "editor/export/godot_noa_texture_streaming.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
@@ -86,10 +87,13 @@
 #include "editor/file_system/dependency_editor.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_about.h"
+#include "editor/gui/editor_background_tasks.h"
+#include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/gui/progress_dialog.h"
@@ -240,6 +244,10 @@ extern void godot_js_os_download_buffer(const uint8_t *p_buf, int p_buf_size, co
 #endif // WEB_ENABLED
 
 EditorNode *EditorNode::singleton = nullptr;
+
+static void _refresh_stall_log() {
+	EditorStallLog::set_threshold_ms(EDITOR_GET("interface/editor/performance/log_blocking_operations_ms"));
+}
 
 static const String EDITOR_NODE_CONFIG_SECTION = "EditorNode";
 
@@ -961,6 +969,8 @@ void EditorNode::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_PROCESS: {
+			EditorStallLog::frame_tick();
+
 			if (editor_data.is_scene_changed(-1)) {
 				scene_tabs->update_scene_tabs();
 			}
@@ -1085,6 +1095,9 @@ void EditorNode::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_READY: {
+			EditorSettings::get_singleton()->connect("settings_changed", callable_mp_static(&_refresh_stall_log));
+			_refresh_stall_log();
+
 			// Store the default order of bottom docks. It can only be determined dynamically.
 			PackedStringArray bottom_docks;
 			bottom_docks.reserve_exact(bottom_panel->get_tab_count());
@@ -1407,6 +1420,7 @@ void EditorNode::_resources_changed(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_fs_changed() {
+	EDITOR_STALL_SCOPE("EditorNode::_fs_changed");
 	for (FileDialog *E : file_dialogs) {
 		E->invalidate();
 	}
@@ -1524,6 +1538,7 @@ void EditorNode::_fs_changed() {
 }
 
 void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
+	EDITOR_STALL_SCOPE("EditorNode::_resources_reimporting");
 	// This will copy all the modified properties of the nodes into 'scenes_modification_table'
 	// before they are actually reimported. It's important to do this before the reimportation
 	// because if a mesh is present in an inherited scene, the resource will be modified in
@@ -1553,6 +1568,7 @@ void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
+	EDITOR_STALL_SCOPE("EditorNode::_resources_reimported");
 	int current_tab = scene_tabs->get_current_tab();
 
 	for (const String &res_path : resources_reimported) {
@@ -1736,6 +1752,7 @@ void EditorNode::_resave_externally_modified_scenes(String p_str) {
 }
 
 void EditorNode::_reload_modified_scenes() {
+	EDITOR_STALL_SCOPE("EditorNode::_reload_modified_scenes");
 	int current_idx = editor_data.get_edited_scene();
 
 	for (int i = 0; i < editor_data.get_edited_scene_count(); i++) {
@@ -2596,7 +2613,12 @@ static void _reset_animation_mixers(Node *p_node, List<Pair<AnimationMixer *, Re
 }
 
 void EditorNode::_save_scene(String p_file, int idx) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorNode::_save_scene", p_file);
 	ERR_FAIL_COND_MSG(!saving_scene.is_empty() && saving_scene == p_file, "Scene saved while already being saved!");
+
+	if (_queue_save_for_import(p_file, idx)) {
+		return;
+	}
 
 	Node *scene = editor_data.get_edited_scene_root(idx);
 
@@ -3542,6 +3564,12 @@ static String _get_unsaved_scene_dialog_text(String p_scene_filename, uint64_t p
 void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 	if (!p_confirmed) { // FIXME: this may be a hack.
 		current_menu_option = (MenuOptions)p_option;
+	}
+
+	if ((p_option == SCENE_QUIT || p_option == PROJECT_QUIT_TO_PROJECT_MANAGER || p_option == PROJECT_RELOAD_CURRENT_PROJECT) && EditorFileSystem::get_singleton()->is_background_importing()) {
+		// Leaving: a waiting play or export is dropped, the import is finished first and the scenes that waited are saved.
+		queued_after_import = Callable();
+		EditorFileSystem::get_singleton()->finish_background_import();
 	}
 
 	constexpr int button_mask_full = int(MouseButtonMask::LEFT | MouseButtonMask::RIGHT | MouseButtonMask::MIDDLE | MouseButtonMask::MB_XBUTTON1 | MouseButtonMask::MB_XBUTTON2);
@@ -5074,7 +5102,22 @@ int EditorNode::new_scene() {
 }
 
 Error EditorNode::load_scene(const String &p_scene, bool p_ignore_broken_deps, bool p_set_inherited, bool p_force_open_imported, bool p_update_tabs) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorNode::load_scene", p_scene);
 	const String lpath = ProjectSettings::get_singleton()->localize_path(ResourceUID::ensure_path(p_scene));
+
+	if (EditorFileSystem::get_singleton()->is_background_importing()) {
+		// A scene that uses files that are not imported yet would load without them (and lose them when saved).
+		bool uses_pending = EditorFileSystem::get_singleton()->is_import_pending(lpath);
+		List<String> dependencies;
+		ResourceLoader::get_dependencies(lpath, &dependencies);
+		for (const String &dependency : dependencies) {
+			const String path = dependency.get_slice("::", 2).is_empty() ? dependency : dependency.get_slice("::", 2);
+			uses_pending = uses_pending || EditorFileSystem::get_singleton()->is_import_pending(path);
+		}
+		if (uses_pending) {
+			EditorFileSystem::get_singleton()->finish_background_import();
+		}
+	}
 	_update_prev_closed_scenes(lpath, false);
 
 	if (!p_set_inherited) {
@@ -6224,15 +6267,21 @@ void EditorNode::progress_end_task(const String &p_task) {
 }
 
 void EditorNode::progress_add_task_bg(const String &p_task, const String &p_label, int p_steps) {
-	singleton->progress_hb->add_task(p_task, p_label, p_steps);
+	if (EditorBackgroundTasks::get_singleton()) {
+		EditorBackgroundTasks::get_singleton()->external_begin(p_task, p_label, p_steps);
+	}
 }
 
 void EditorNode::progress_task_step_bg(const String &p_task, int p_step) {
-	singleton->progress_hb->task_step(p_task, p_step);
+	if (EditorBackgroundTasks::get_singleton()) {
+		EditorBackgroundTasks::get_singleton()->external_step(p_task, p_step);
+	}
 }
 
 void EditorNode::progress_end_task_bg(const String &p_task) {
-	singleton->progress_hb->end_task(p_task);
+	if (EditorBackgroundTasks::get_singleton()) {
+		EditorBackgroundTasks::get_singleton()->external_end(p_task);
+	}
 }
 
 void EditorNode::_progress_dialog_visibility_changed() {
@@ -7461,6 +7510,108 @@ void EditorNode::reload_scene(const String &p_path) {
 	}
 }
 
+void EditorNode::_collect_used_scene_paths(Node *p_node, HashSet<String> &r_paths) {
+	if (!p_node->get_scene_file_path().is_empty()) {
+		r_paths.insert(p_node->get_scene_file_path());
+	}
+	Ref<SceneState> inherited_state = p_node->get_scene_inherited_state();
+	while (inherited_state.is_valid()) {
+		r_paths.insert(inherited_state->get_path());
+		inherited_state = inherited_state->get_base_scene_state();
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_used_scene_paths(p_node->get_child(i), r_paths);
+	}
+}
+
+bool EditorNode::run_when_import_done(const String &p_what, const Callable &p_action) {
+	EditorFileSystem *fs = EditorFileSystem::get_singleton();
+	// Also while the scan for the changed files runs: it has not found them yet, so the game would start without them.
+	if (!fs || !(fs->is_background_importing() || fs->is_scanning_changes())) {
+		return false;
+	}
+	queued_after_import = p_action;
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("%s starts when the import is finished. Press Stop to cancel."), p_what), EditorToaster::SEVERITY_INFO);
+	project_run_bar->queued_action_changed();
+	return true;
+}
+
+bool EditorNode::cancel_queued_after_import() {
+	if (queued_after_import.is_null()) {
+		return false;
+	}
+	queued_after_import = Callable();
+	project_run_bar->queued_action_changed();
+	return true;
+}
+
+bool EditorNode::_queue_save_for_import(const String &p_file, int p_idx) {
+	EditorFileSystem *fs = EditorFileSystem::get_singleton();
+	if (!fs || !fs->is_background_importing()) {
+		return false;
+	}
+
+	// The scene waits when it uses a file that is not imported yet: saved now, it would lose that reference.
+	HashSet<String> used;
+	List<String> dependencies;
+	ResourceLoader::get_dependencies(p_file, &dependencies);
+	for (const String &dependency : dependencies) {
+		used.insert(dependency.get_slice("::", 2).is_empty() ? dependency : dependency.get_slice("::", 2));
+	}
+	Node *root = editor_data.get_edited_scene_root(p_idx);
+	if (root) {
+		_collect_used_scene_paths(root, used);
+	}
+	for (const String &path : used) {
+		if (fs->is_import_pending(path)) {
+			if (!queued_save_paths.has(p_file)) {
+				queued_save_paths.insert(p_file);
+				EditorToaster::get_singleton()->popup_str(vformat(TTR("'%s' is saved when the import is finished."), p_file.get_file()), EditorToaster::SEVERITY_INFO);
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+void EditorNode::_background_import_finished() {
+	// Saves that waited are done first, then the play or export action.
+	if (!queued_save_paths.is_empty()) {
+		Vector<String> paths;
+		for (const String &path : queued_save_paths) {
+			paths.push_back(path);
+		}
+		queued_save_paths.clear();
+		for (const String &path : paths) {
+			save_scene_if_open(path);
+		}
+	}
+	if (queued_after_import.is_null()) {
+		return;
+	}
+	Callable action = queued_after_import;
+	queued_after_import = Callable();
+	project_run_bar->queued_action_changed();
+	action.call_deferred();
+}
+
+bool EditorNode::is_any_path_used_in_edited_scenes(const Vector<String> &p_paths) {
+	HashSet<String> used;
+	for (int i = 0; i < editor_data.get_edited_scene_count(); i++) {
+		used.insert(editor_data.get_scene_path(i));
+		Node *root = editor_data.get_edited_scene_root(i);
+		if (root) {
+			_collect_used_scene_paths(root, used);
+		}
+	}
+	for (const String &path : p_paths) {
+		if (used.has(path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void EditorNode::find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list) {
 	bool valid_instance_found = false;
 
@@ -7501,7 +7652,8 @@ void EditorNode::find_all_instances_inheriting_path_in_node(Node *p_root, Node *
 }
 
 void EditorNode::preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes) {
-	EditorProgress progress("preload_reimporting_scene", TTR("Preparing scenes for reload"), editor_data.get_edited_scene_count());
+	// Not a modal dialog: opening one runs the main loop (a whole frame) and this is quick work.
+	EditorProgress progress("preload_reimporting_scene", TTR("Preparing scenes for reload"), editor_data.get_edited_scene_count(), false, true);
 
 	int original_edited_scene_idx = editor_data.get_edited_scene();
 
@@ -8484,6 +8636,8 @@ void EditorNode::_build_unity_menus() {
 	window_menu->add_item(TTRC("Game"), UNITY_WINDOW_GAME);
 	window_menu->add_item(TTRC("Script"), UNITY_WINDOW_SCRIPT);
 	window_menu->add_item(TTRC("Asset Store"), UNITY_WINDOW_ASSET_STORE);
+	window_menu->add_separator();
+	window_menu->add_item(TTRC("Background Tasks"), UNITY_WINDOW_BACKGROUND_TASKS);
 	_add_to_main_menu(TTRC("Window"), window_menu);
 }
 
@@ -8532,6 +8686,9 @@ void EditorNode::_unity_menu_option(int p_option) {
 		} break;
 		case UNITY_WINDOW_ASSET_STORE: {
 			_focus_main_screen("Asset Store");
+		} break;
+		case UNITY_WINDOW_BACKGROUND_TASKS: {
+			background_tasks_button->show_panel(false);
 		} break;
 	}
 }
@@ -8748,7 +8905,18 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["input_devices/joypads/ignore_joypad_on_unfocused_application"] = true;
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
+	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
+	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;
+	settings["rendering/reflections/specular_occlusion/relative_to_environment"] = true;
+	settings["rendering/reflections/specular_dfg/height_correlated"] = true;
+	settings["rendering/shading/burley_diffuse/energy_conserving"] = true;
+	settings["rendering/textures/detail_normal/whiteout_blend"] = true;
+	settings["rendering/textures/triplanar/whiteout_normal_blend"] = true;
+	settings["rendering/environment/subsurface_scattering/round_kernel"] = true;
+	settings["rendering/environment/subsurface_scattering/depth_aware"] = true;
+	settings["rendering/environment/subsurface_scattering/wrap_light"] = true;
+	settings["rendering/environment/subsurface_scattering/exact_thickness"] = true;
 	settings["rendering/driver/threads/thread_model"] = OS::RENDER_SEPARATE_THREAD;
 	return settings;
 }
@@ -8756,6 +8924,8 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 EditorNode::EditorNode() {
 	DEV_ASSERT(!singleton);
 	singleton = this;
+
+	background_tasks = memnew(EditorBackgroundTasks);
 
 	// Detecting headless mode, that means the editor is running in command line.
 	cmdline_mode = (DisplayServer::get_singleton()->get_name() == "headless");
@@ -9566,6 +9736,9 @@ EditorNode::EditorNode() {
 	renderer->set_tooltip_text(TTRC("Choose a renderer.\n\nNotes:\n- On mobile platforms, the Mobile renderer is used if Forward+ is selected here.\n- On the web platform, the Compatibility renderer is always used."));
 	renderer->set_accessibility_name(TTRC("Renderer"));
 
+	background_tasks_button = memnew(EditorBackgroundTasksButton);
+	right_menu_hb->add_child(background_tasks_button);
+
 	right_menu_hb->add_child(renderer);
 
 	if (can_expand) {
@@ -9937,6 +10110,12 @@ EditorNode::EditorNode() {
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_compress_files_plugin);
 
+	// Godot-Noa: option to store imported textures with fewer pixels in the export.
+	Ref<GodotNoaTextureScalePlugin> godot_noa_texture_scale_plugin;
+	godot_noa_texture_scale_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_scale_plugin);
+
 	// Godot-Noa: per export preset switch for texture streaming and its memory budget.
 	Ref<GodotNoaTextureStreamingPlugin> godot_noa_texture_streaming_plugin;
 	godot_noa_texture_streaming_plugin.instantiate();
@@ -10013,6 +10192,7 @@ EditorNode::EditorNode() {
 	EditorFileSystem::get_singleton()->connect("sources_changed", callable_mp(this, &EditorNode::_sources_changed));
 	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &EditorNode::_fs_changed));
 	EditorFileSystem::get_singleton()->connect("resources_reimporting", callable_mp(this, &EditorNode::_resources_reimporting));
+	EditorFileSystem::get_singleton()->connect("background_import_finished", callable_mp(this, &EditorNode::_background_import_finished));
 	EditorFileSystem::get_singleton()->connect("resources_reimported", callable_mp(this, &EditorNode::_resources_reimported));
 	EditorFileSystem::get_singleton()->connect("resources_reload", callable_mp(this, &EditorNode::_resources_changed));
 
@@ -10169,6 +10349,7 @@ EditorNode::~EditorNode() {
 	memdelete(editor_plugins_force_over);
 	memdelete(editor_plugins_force_input_forwarding);
 	memdelete(progress_hb);
+	memdelete(background_tasks);
 	memdelete(project_upgrade_tool);
 	memdelete(editor_dock_manager);
 

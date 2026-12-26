@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SaveMarker" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Marks the properties of its parent node that are saved.
+	</brief_description>
+	<description>
+		Add a [SaveMarker] as a child of any node and list the parent's properties in [member properties]. [method SaveSystem.collect_state] gathers the values of all markers in the running scene and [method SaveSystem.apply_state] puts them back.
+		Which properties are restored is decided by the marker in the scene, never by the save file, and values of a wrong type are skipped.
+		A parent can add more values with the methods [code]_get_save_data() -> Dictionary[/code] and [code]_apply_save_data(data: Dictionary)[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_effective_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the id used in the saved state: [member save_id], or the path of the parent node when it is empty.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the marker is ignored.
+		</member>
+		<member name="properties" type="PackedStringArray" setter="set_properties" getter="get_properties" default="PackedStringArray()">
+			The properties of the parent to save, for example [code]position[/code] or [code]scale:x[/code].
+		</member>
+		<member name="save_id" type="String" setter="set_save_id" getter="get_save_id" default="&quot;&quot;">
+			A stable id for this node in the saved state. If empty, the path of the parent in the scene tree is used.
+		</member>
+	</members>
+</class>

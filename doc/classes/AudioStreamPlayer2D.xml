@@ -84,6 +84,9 @@
 		<member name="playing" type="bool" setter="set_playing" getter="is_playing" default="false">
 			If [code]true[/code], audio is playing or is queued to be played (see [method play]).
 		</member>
+		<member name="priority" type="int" setter="set_priority" getter="get_priority" default="128">
+			How important this sound is, from [code]0[/code] (most important) to [code]255[/code]. Only used when [member ProjectSettings.audio/voices/max_real_voices] or [member ProjectSettings.audio/voices/max_per_sound] limit the number of voices: sounds with a lower number are kept, and among equal ones the louder sound at the listener. Muted sounds keep playing silently and come back in time.
+		</member>
 		<member name="stream" type="AudioStream" setter="set_stream" getter="get_stream">
 			The [AudioStream] object to be played.
 		</member>

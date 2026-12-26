@@ -1532,11 +1532,11 @@ msgstr ""
 
 #: editor/docks/filesystem_dock.cpp
 msgid "List"
-msgstr ""
+msgstr "Liste"
 
 #: editor/docks/filesystem_dock.cpp
 msgid "One Column Layout"
-msgstr ""
+msgstr "Layout mit einer Spalte"
 
 #: editor/docks/filesystem_dock.cpp
 msgid "Project window layout."
@@ -1544,13 +1544,1029 @@ msgstr "Layout des Project-Fensters."
 
 #: editor/docks/filesystem_dock.cpp
 msgid "Two Column Layout"
-msgstr ""
+msgstr "Layout mit zwei Spalten"
 
 #: editor/docks/filesystem_dock.cpp
 msgid "Two Column Layout (Stacked)"
-msgstr ""
+msgstr "Layout mit zwei Spalten (übereinander)"
 
 #: editor/docks/filesystem_dock.cpp
 msgid "Favorites"
 msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid " + unknown"
+msgstr " + unbekannt"
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "%d background tasks"
+msgstr "%d Hintergrundaufgaben"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "%d entries were skipped because their asset is not in the project (missing .meta file, built-in data, or the folder was not copied)."
+msgstr "%d Einträge wurden übersprungen, weil ihr Asset nicht im Projekt ist (fehlende .meta-Datei, eingebaute Daten oder der Ordner wurde nicht kopiert)."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%d extensions available."
+msgstr "%d Erweiterungen verfügbar."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "%d files, %s."
+msgstr "%d Dateien, %s."
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "%d textures stored smaller: %s -> %s (%d%% less)."
+msgstr "%d Texturen kleiner gespeichert: %s -> %s (%d%% weniger)."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s %s\n  %s\n"
+msgstr "%s %s\n  %s\n"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s (bundle)"
+msgstr "%s (Bundle)"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s (tool)"
+msgstr "%s (Werkzeug)"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "%s exists already and was not changed."
+msgstr "%s existiert schon und wurde nicht geändert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s has no download for this computer (%s)."
+msgstr "Für diesen Computer (%s) gibt es keinen Download von %s."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "(built-in)"
+msgstr "(eingebaut)"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "(not saved)"
+msgstr "(nicht gespeichert)"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "1D Axis"
+msgstr "1D-Achse"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "1D Axis Composite"
+msgstr "1D-Achsen-Composite"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "2D Vector"
+msgstr "2D-Vektor"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "2D Vector Composite"
+msgstr "2D-Vektor-Composite"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "2D textures are also made smaller. They are drawn at the same size but look softer, and tile sets with little space between tiles can show seams. Pixel art is left alone when the project uses Nearest as default filter."
+msgstr "2D-Texturen werden ebenfalls verkleinert. Sie werden in gleicher Größe gezeichnet, wirken aber weicher, und TileSets mit wenig Abstand zwischen den Kacheln können Nähte zeigen. Pixel Art bleibt unberührt, wenn das Projekt Nearest als Standardfilter nutzt."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "<No Binding>"
+msgstr "<Kein Binding>"
+
+#: modules/navigation_mover/navigation_mover_2d.cpp
+msgid "A RigidBody2D is moved by the physics engine. NavigationMover2D moves a CharacterBody2D or any other Node2D. For a RigidBody2D, read get_current_velocity() and apply it yourself."
+msgstr "Ein RigidBody2D wird von der Physik-Engine bewegt. NavigationMover2D bewegt einen CharacterBody2D oder einen anderen Node2D. Bei einem RigidBody2D lies get_current_velocity() und wende den Wert selbst an."
+
+#: modules/navigation_mover/navigation_mover_3d.cpp
+msgid "A RigidBody3D is moved by the physics engine. NavigationMover3D moves a CharacterBody3D or any other Node3D. For a RigidBody3D, read get_current_velocity() and apply it yourself."
+msgstr "Ein RigidBody3D wird von der Physik-Engine bewegt. NavigationMover3D bewegt einen CharacterBody3D oder einen anderen Node3D. Bei einem RigidBody3D lies get_current_velocity() und wende den Wert selbst an."
+
+#: modules/savegame/save_marker.cpp
+msgid "A SaveMarker saves its parent node. Add it as a child of the node that should be saved."
+msgstr "Ein SaveMarker speichert seinen übergeordneten Node. Füge ihn als Kind des Nodes hinzu, der gespeichert werden soll."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force against the velocity (air or water resistance). Multiply by Delta and add to the velocity."
+msgstr "Eine Kraft gegen die Geschwindigkeit (Luft- oder Wasserwiderstand). Mit Delta multiplizieren und zur Geschwindigkeit addieren."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force that circles around an axis through the emitter. Multiply by Delta and add to the velocity."
+msgstr "Eine Kraft, die um eine Achse durch den Emitter kreist. Mit Delta multiplizieren und zur Geschwindigkeit addieren."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force towards a point relative to the emitter. Multiply by Delta and add to the velocity."
+msgstr "Eine Kraft zu einem Punkt relativ zum Emitter. Mit Delta multiplizieren und zur Geschwindigkeit addieren."
+
+#: editor/export/godot_noa_compress_files.cpp
+msgid "A pack with compressed files can only be read by Godot-Noa; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas."
+msgstr "Ein Pack mit komprimierten Dateien kann nur von Godot-Noa gelesen werden; andere Godot-Builds lehnen es ab. Es werden nur Dateien komprimiert, die mindestens 10 % kleiner werden. Nicht bei ZIP-Exporten, Sparse-Packs oder Patch-Deltas."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A swirling force from a curl-noise field, for smoke and flames. Multiply by Delta and add to the velocity."
+msgstr "Eine wirbelnde Kraft aus einem Curl-Noise-Feld, für Rauch und Flammen. Mit Delta multiplizieren und zur Geschwindigkeit addieren."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Action Maps"
+msgstr "Action Maps"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Action type: %s"
+msgstr "Action-Typ: %s"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Actions"
+msgstr "Actions"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Action"
+msgstr "Action hinzufügen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Action Map"
+msgstr "Action Map hinzufügen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Binding"
+msgstr "Binding hinzufügen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Composite"
+msgstr "Composite hinzufügen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Control Scheme"
+msgstr "Control Scheme hinzufügen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add Package from Git URL"
+msgstr "Paket von Git-URL hinzufügen"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Add Tag"
+msgstr "Tag hinzufügen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add from Folder..."
+msgstr "Aus Ordner hinzufügen …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add from Git URL..."
+msgstr "Von Git-URL hinzufügen …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Addon (not managed)"
+msgstr "Addon (nicht verwaltet)"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Address of the catalog folder (needs an index.json). Only https:// addresses are accepted."
+msgstr "Adresse des Katalogordners (braucht eine index.json). Nur https://-Adressen werden akzeptiert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "All"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "All Control Schemes"
+msgstr "Alle Control Schemes"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Auto Layout"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Auto-Save"
+msgstr "Automatisch speichern"
+
+#: editor/editor_node.cpp
+msgid "Background Tasks"
+msgstr "Hintergrundaufgaben"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Biggest savings:"
+msgstr "Größte Einsparungen:"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Branch or tag (optional):"
+msgstr "Branch oder Tag (optional):"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Bundle"
+msgstr "Bundle"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Bundled"
+msgstr "Gebündelt"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With One Modifier"
+msgstr "Button mit einem Modifier"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With One Modifier Composite"
+msgstr "Button-mit-einem-Modifier-Composite"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With Two Modifiers"
+msgstr "Button mit zwei Modifiern"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With Two Modifiers Composite"
+msgstr "Button-mit-zwei-Modifiern-Composite"
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Cancel"
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Change Audio Source Shape"
+msgstr "Form der Audioquelle ändern"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Choose File..."
+msgstr "Datei wählen …"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose Normal Map"
+msgstr "Normal Map wählen"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose Specular Map"
+msgstr "Specular Map wählen"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose..."
+msgstr "Wählen …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Cloning..."
+msgstr "Klone …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Close editor"
+msgstr "Editor schließen"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Colour, opacity and size over the life of a particle: from the age (0 to 1) it gives values for the Color, Alpha and Scale ports of the output."
+msgstr "Farbe, Deckkraft und Größe über die Lebensdauer eines Partikels: Aus dem Alter (0 bis 1) liefert es Werte für die Ports Color, Alpha und Scale der Ausgabe."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Commits the selected package like your own code (removes its .gitignore). Use it when you changed the package."
+msgstr "Übernimmt das gewählte Paket wie deinen eigenen Code (entfernt seine .gitignore). Nutze es, wenn du das Paket geändert hast."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Composite"
+msgstr "Composite"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compress Files"
+msgstr "Dateien komprimieren"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by Godot-Noa."
+msgstr "%d Dateien komprimiert (%d aus dem Cache): %s kleiner (%s auf %s). Dieses Pack kann nur von Godot-Noa gelesen werden."
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compressing files..."
+msgstr "Komprimiere Dateien …"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Content Packs"
+msgstr "Content Packs"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Analyze"
+msgstr "Content Packs: Analysieren"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Edit Groups"
+msgstr "Content Packs: Gruppen bearbeiten"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Import Unity Addressables"
+msgstr "Content Packs: Unity Addressables importieren"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Save Key Copy"
+msgstr "Content Packs: Schlüsselkopie speichern"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Signing Keys"
+msgstr "Content Packs: Signaturschlüssel"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Copied %d key file(s) to %s. Keep them private."
+msgstr "%d Schlüsseldatei(en) nach %s kopiert. Halte sie geheim."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Could not load %s as a texture."
+msgstr "%s konnte nicht als Textur geladen werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not make a signing key: "
+msgstr "Signaturschlüssel konnte nicht erstellt werden: "
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Could not save %s."
+msgstr "%s konnte nicht gespeichert werden."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Could not save the node positions to %s."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not save the signing key to \"%s\"."
+msgstr "Der Signaturschlüssel konnte nicht nach \"%s\" gespeichert werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not sign the catalog: "
+msgstr "Der Katalog konnte nicht signiert werden: "
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Could not start the download."
+msgstr "Der Download konnte nicht gestartet werden."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Could not start the request."
+msgstr "Die Anfrage konnte nicht gestartet werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not store the pack \"%s\"."
+msgstr "Das Pack \"%s\" konnte nicht gespeichert werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not write the catalog to \"%s\"."
+msgstr "Der Katalog konnte nicht nach \"%s\" geschrieben werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not write the pack of the group \"%s\"."
+msgstr "Das Pack der Gruppe \"%s\" konnte nicht geschrieben werden."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Counts the age of the particle: 'age' runs from 0 to 1, 'alive' goes into the Active port so the particle ends. Uses CUSTOM.y."
+msgstr "Zählt das Alter des Partikels: 'age' läuft von 0 bis 1, 'alive' geht in den Port Active, damit der Partikel endet. Nutzt CUSTOM.y."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Deletes the selected package."
+msgstr "Löscht das gewählte Paket."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download %d package(s) (%s):"
+msgstr "%d Paket(e) herunterladen (%s):"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download %s %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The tool is installed once for the editor in:\n%s\nIt is not part of your project and is never exported with your game."
+msgstr "%s %s herunterladen von:\n%s\n\nDie Datei wird gegen den SHA-256 des Katalogs geprüft. Das Werkzeug wird einmal für den Editor installiert in:\n%s\nEs ist nicht Teil deines Projekts und wird nie mit deinem Spiel exportiert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download: %s"
+msgstr "Download: %s"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Downloadable extensions, such as platform SDK bindings."
+msgstr "Herunterladbare Erweiterungen, etwa Plattform-SDK-Anbindungen."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Downloading %s..."
+msgstr "Lade %s herunter …"
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Downloading content..."
+msgstr "Lade Inhalte herunter …"
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Downloading new content (%s)..."
+msgstr "Lade neue Inhalte herunter (%s) …"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Downloading..."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Edit Control Scheme"
+msgstr "Control Scheme bearbeiten"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Error moving:"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Extension"
+msgstr "Erweiterung"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Extensions"
+msgstr "Erweiterungen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Extensions..."
+msgstr "Erweiterungen …"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Failed to export project files."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Fetches all Git and folder packages again."
+msgstr "Holt alle Git- und Ordner-Pakete erneut."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Fetches the selected package again."
+msgstr "Holt das gewählte Paket erneut."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Find"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Forget the node positions you set for this function and arrange it automatically"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Git"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Git address (https://..., git@..., or a local path):"
+msgstr "Git-Adresse (https://..., git@... oder ein lokaler Pfad):"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Group \"%s\" (Unity: \"%s\"): %d entries, %s."
+msgstr "Gruppe \"%s\" (Unity: \"%s\"): %d Einträge, %s."
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Group \"%s\": not included in the Unity build, left out."
+msgstr "Gruppe \"%s\": nicht im Unity-Build enthalten, weggelassen."
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Height"
+msgstr "Höhe"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "I agree, install"
+msgstr "Ich stimme zu, installieren"
+
+#: editor/import/3d/resource_importer_scene.cpp
+msgid "Import Scene"
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Imported textures are stored with fewer pixels in this export; the project is not changed. A texture still reports its original size, but scripts that read its pixels (Texture2D.get_image()) get the smaller picture. Use the exclude list or the texture's Import settings (Export > Lower Resolution) to keep single textures."
+msgstr "Importierte Texturen werden in diesem Export mit weniger Pixeln gespeichert; das Projekt bleibt unverändert. Eine Textur meldet weiterhin ihre ursprüngliche Größe, aber Skripte, die ihre Pixel lesen (Texture2D.get_image()), bekommen das kleinere Bild. Nutze die Ausschlussliste oder die Import-Einstellungen der Textur (Export > Lower Resolution), um einzelne Texturen zu behalten."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Include packages (works without internet)"
+msgstr "Pakete einbinden (funktioniert ohne Internet)"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Input Actions"
+msgstr "Input Actions"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install extension"
+msgstr "Erweiterung installieren"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install tool"
+msgstr "Werkzeug installieren"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install..."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Installed"
+msgstr "Installiert"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs a package from a Git repository."
+msgstr "Installiert ein Paket aus einem Git-Repository."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs a package from a folder on this computer."
+msgstr "Installiert ein Paket aus einem Ordner auf diesem Computer."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs the packages of packages.json that are not in the project yet."
+msgstr "Installiert die Pakete aus packages.json, die noch nicht im Projekt sind."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Later"
+msgstr "Später"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Left as they were:"
+msgstr "Unverändert gelassen:"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Left out: .godot (caches, imported files, export credentials), version control folders, signing keys and certificates, .env files, passwords and keys in export_presets.cfg."
+msgstr "Weggelassen: .godot (Caches, importierte Dateien, Export-Zugangsdaten), Versionsverwaltungsordner, Signaturschlüssel und Zertifikate, .env-Dateien, Passwörter und Schlüssel in export_presets.cfg."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Light Maps"
+msgstr "Light Maps"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Listen"
+msgstr "Anhören"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Load Catalog"
+msgstr "Katalog laden"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Load all"
+msgstr "Alle laden"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Load missing packages?"
+msgstr "Fehlende Pakete laden?"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Loading the catalog..."
+msgstr "Lade den Katalog …"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Local packs and catalog: %s (ship this folder next to the game)."
+msgstr "Lokale Packs und Katalog: %s (liefere diesen Ordner neben dem Spiel aus)."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Look for a map next to the image, for example hero_n.png or hero_normal.png for hero.png."
+msgstr "Sucht neben dem Bild nach einer Map, zum Beispiel hero_n.png oder hero_normal.png für hero.png."
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Looking for new content..."
+msgstr "Suche nach neuen Inhalten …"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Lower Texture Resolution"
+msgstr "Texturauflösung verringern"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Missing"
+msgstr "Fehlt"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Modified"
+msgstr ""
+
+#: editor/settings/editor_build_profile.cpp
+msgid "Module names separated by commas, for example sqlite,weather"
+msgstr "Modulnamen, durch Kommas getrennt, zum Beispiel sqlite,weather"
+
+#: editor/settings/editor_build_profile.cpp
+msgid "Modules to Keep:"
+msgstr "Beizubehaltende Module:"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Name"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "New signing keys for Content Packs were made in:\n%s\n\nGames you publish with these keys only accept content that is signed by them. If the files are lost, you cannot update those games any more.\n\nSave a copy now? Keep the backup key (the file ending in _backup.pem) in a different place than the main key."
+msgstr "Neue Signaturschlüssel für Content Packs wurden erstellt in:\n%s\n\nSpiele, die du mit diesen Schlüsseln veröffentlichst, akzeptieren nur Inhalte, die damit signiert sind. Gehen die Dateien verloren, kannst du diese Spiele nicht mehr aktualisieren.\n\nJetzt eine Kopie speichern? Bewahre den Backup-Schlüssel (die Datei auf _backup.pem) an einem anderen Ort auf als den Hauptschlüssel."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "New signing keys were made in %s. Save a copy of both files now, and keep the backup key somewhere else than the main key (for example on a USB stick). Games that were published with these keys only accept content signed by them; without the files you cannot update those games."
+msgstr "Neue Signaturschlüssel wurden in %s erstellt. Speichere jetzt eine Kopie beider Dateien und bewahre den Backup-Schlüssel an einem anderen Ort als den Hauptschlüssel auf (zum Beispiel auf einem USB-Stick). Mit diesen Schlüsseln veröffentlichte Spiele akzeptieren nur damit signierte Inhalte; ohne die Dateien kannst du diese Spiele nicht aktualisieren."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "No key could be copied to %s."
+msgstr "Es konnte kein Schlüssel nach %s kopiert werden."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "No map found next to %s. Looked for names like %s."
+msgstr "Keine Map neben %s gefunden. Gesucht wurde nach Namen wie %s."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "No map set."
+msgstr "Keine Map gesetzt."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "No packages to update."
+msgstr "Keine Pakete zu aktualisieren."
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "No tags yet. Create groups in the Node dock."
+msgstr "Noch keine Tags. Erstelle Gruppen im Node-Dock."
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "No texture was made smaller."
+msgstr "Keine Textur wurde verkleinert."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Normal Map"
+msgstr "Normal Map"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Normal and specular maps are used by 2D lights. They are stored as a CanvasTexture on the sprite."
+msgstr "Normal und Specular Maps werden von 2D-Lichtern genutzt. Sie werden als CanvasTexture am Sprite gespeichert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Not in this catalog (skipped): %s"
+msgstr "Nicht in diesem Katalog (übersprungen): %s"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Not installed"
+msgstr "Nicht installiert"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Not installed by the package manager. It can not be removed or updated here."
+msgstr "Nicht vom Package Manager installiert. Es kann hier nicht entfernt oder aktualisiert werden."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Not now"
+msgstr "Nicht jetzt"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Nothing is missing."
+msgstr "Nichts fehlt."
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Nothing is running in the background."
+msgstr "Im Hintergrund läuft nichts."
+
+#: modules/savegame/save_marker.cpp
+msgid "Nothing is saved yet. List properties of the parent in \"Properties\", or give the parent a _get_save_data() method."
+msgstr "Es wird noch nichts gespeichert. Trage Properties des übergeordneten Nodes unter \"Properties\" ein oder gib ihm eine Methode _get_save_data()."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Nothing to install: everything is in the project already."
+msgstr "Nichts zu installieren: Alles ist schon im Projekt."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Only show the bindings of one control scheme."
+msgstr "Nur die Bindings eines Control Schemes zeigen."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Open anyway"
+msgstr "Trotzdem öffnen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package"
+msgstr "Paket"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package Manager"
+msgstr "Package Manager"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package Manager..."
+msgstr "Package Manager …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Packages not packed (%d): the other person is asked once to load them."
+msgstr "Nicht gepackte Pakete (%d): Die andere Person wird einmal gefragt, ob sie sie lädt."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Packs the packages the package manager installed. Packages whose license does not allow passing them on are never packed."
+msgstr "Packt die vom Package Manager installierten Pakete. Pakete, deren Lizenz die Weitergabe nicht erlaubt, werden nie gepackt."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Press a key or button... (Esc cancels)"
+msgstr "Taste oder Button drücken … (Esc bricht ab)"
+
+#: editor/import/3d/resource_importer_scene.cpp
+msgid "Processing imported meshes"
+msgstr "Verarbeite importierte Meshes"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Project from a newer version"
+msgstr "Projekt aus einer neueren Version"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Properties"
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Radius"
+msgstr "Radius"
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Ready."
+msgstr "Bereit."
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Remote Pack"
+msgstr "Remote Pack"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Remote packs and catalog: %s (put the files on your server at %s)."
+msgstr "Remote Packs und Katalog: %s (lege die Dateien auf deinem Server unter %s ab)."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Action"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Action Map"
+msgstr "Action Map entfernen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Binding"
+msgstr "Binding entfernen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Control Scheme"
+msgstr "Control Scheme entfernen"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Remove Light Map"
+msgstr "Light Map entfernen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Remove Package"
+msgstr "Paket entfernen"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Remove Tag"
+msgstr "Tag entfernen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Remove package \"%s\" and delete its files?"
+msgstr "Paket \"%s\" entfernen und seine Dateien löschen?"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Remove this map"
+msgstr "Diese Map entfernen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Rename Action"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Rename Action Map"
+msgstr "Action Map umbenennen"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Rename Node"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Renderers: %s"
+msgstr "Renderer: %s"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Restore Missing"
+msgstr "Fehlende wiederherstellen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Save Asset"
+msgstr "Asset speichern"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Save PCK"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Save a Copy..."
+msgstr "Kopie speichern …"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Save the key copy in this folder"
+msgstr "Schlüsselkopie in diesem Ordner speichern"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Saved %s with %d groups and %d entries."
+msgstr "%s mit %d Gruppen und %d Einträgen gespeichert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Search"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Select Package Folder"
+msgstr "Paketordner wählen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Select a package first."
+msgstr "Wähle zuerst ein Paket."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Select an extension first."
+msgstr "Wähle zuerst eine Erweiterung."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Set Binding Path"
+msgstr "Binding-Pfad setzen"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Set Light Map"
+msgstr "Light Map setzen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Sets the path of the selected binding to the next key, mouse button or gamepad control that is pressed."
+msgstr "Setzt den Pfad des gewählten Bindings auf die nächste gedrückte Taste, Maustaste oder das nächste Gamepad-Element."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Share Project"
+msgstr "Projekt teilen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Share Project..."
+msgstr "Projekt teilen …"
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Shows the work the editor does in the background."
+msgstr "Zeigt die Arbeit, die der Editor im Hintergrund erledigt."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Shows what the extension needs your agreement for, then downloads and installs it."
+msgstr "Zeigt, wofür die Erweiterung deine Zustimmung braucht, und lädt sie dann herunter und installiert sie."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Signing key: %s (fingerprint %s). Backup key: %s (fingerprint %s). Signed with the %s."
+msgstr "Signaturschlüssel: %s (Fingerabdruck %s). Backup-Schlüssel: %s (Fingerabdruck %s). Signiert mit dem %s."
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size X"
+msgstr "Größe X"
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size Y"
+msgstr "Größe Y"
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size Z"
+msgstr "Größe Z"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Source"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Specular Map"
+msgstr "Specular Map"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Status"
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Tag"
+msgstr "Tag"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Tags are the persistent groups of this node."
+msgstr "Tags sind die persistenten Gruppen dieses Nodes."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Take Over"
+msgstr "Übernehmen"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Textures without mipmaps (2D, skies, backgrounds) take %s and were not touched. Set the scope to \"All Textures\" to include them."
+msgstr "Texturen ohne Mipmaps (2D, Himmel, Hintergründe) belegen %s und wurden nicht angefasst. Setze den Umfang auf \"All Textures\", um sie einzuschließen."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The catalog address must start with https://"
+msgstr "Die Katalogadresse muss mit https:// beginnen."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The catalog is empty or not valid."
+msgstr "Der Katalog ist leer oder ungültig."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The key file \"%s\" does not exist."
+msgstr "Die Schlüsseldatei \"%s\" existiert nicht."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The key that is chosen for signing is also in the list of withdrawn keys. Games would refuse the catalog. Sign with the other key, or take this key out of the list."
+msgstr "Der zum Signieren gewählte Schlüssel steht auch in der Liste der zurückgezogenen Schlüssel. Spiele würden den Katalog ablehnen. Signiere mit dem anderen Schlüssel oder nimm diesen Schlüssel aus der Liste."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The main key and the backup key are the same key. Use two different keys."
+msgstr "Hauptschlüssel und Backup-Schlüssel sind derselbe Schlüssel. Nutze zwei verschiedene Schlüssel."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The main key file holds only the public half. Choose \"Backup Key\" under \"Sign With\", or give the private main key."
+msgstr "Die Hauptschlüssel-Datei enthält nur die öffentliche Hälfte. Wähle \"Backup Key\" unter \"Sign With\" oder gib den privaten Hauptschlüssel an."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The request failed (result %d, HTTP %d)."
+msgstr "Die Anfrage ist fehlgeschlagen (Ergebnis %d, HTTP %d)."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The signing key \"%s\" or the backup key \"%s\" could not be read."
+msgstr "Der Signaturschlüssel \"%s\" oder der Backup-Schlüssel \"%s\" konnte nicht gelesen werden."
+
+#: modules/large_world/world_streamer_3d.cpp
+msgid "The streamer needs a parent (or a Container) to put the loaded cells under."
+msgstr "Der Streamer braucht einen übergeordneten Node (oder einen Container), unter den die geladenen Zellen kommen."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "There are no signing keys for this project yet. They are made at the first export that has Remote or Local Pack groups."
+msgstr "Für dieses Projekt gibt es noch keine Signaturschlüssel. Sie werden beim ersten Export mit Remote- oder Local-Pack-Gruppen erstellt."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "There is a Remote Pack group but no download address. Set \"Content Packs > Base Url\" in the export options, otherwise the game cannot download it."
+msgstr "Es gibt eine Remote-Pack-Gruppe, aber keine Download-Adresse. Setze \"Content Packs > Base Url\" in den Exportoptionen, sonst kann das Spiel sie nicht herunterladen."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "There is no content groups file yet. Use \"Content Packs: Edit Groups\" to make %s."
+msgstr "Es gibt noch keine Content-Gruppen-Datei. Nutze \"Content Packs: Edit Groups\", um %s zu erstellen."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This addon was not installed by the package manager. Delete its folder yourself if you want it gone."
+msgstr "Dieses Addon wurde nicht vom Package Manager installiert. Lösche seinen Ordner selbst, wenn du es entfernen willst."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "This extension is not in the loaded catalog."
+msgstr "Diese Erweiterung ist nicht im geladenen Katalog."
+
+#: scene/2d/audio_source_modifier_2d.cpp
+msgid "This node only works as a child of an AudioStreamPlayer2D."
+msgstr "Dieser Node funktioniert nur als Kind eines AudioStreamPlayer2D."
+
+#: scene/3d/audio_source_modifier_3d.cpp
+msgid "This node only works as a child of an AudioStreamPlayer3D."
+msgstr "Dieser Node funktioniert nur als Kind eines AudioStreamPlayer3D."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This package was changed after it was installed. Git does not see the change. Use Take Over to commit it like your own code."
+msgstr "Dieses Paket wurde nach der Installation geändert. Git sieht die Änderung nicht. Nutze Take Over, um es wie deinen eigenen Code zu übernehmen."
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "This project has no Unity Addressables setup (Assets/AddressableAssetsData/AssetGroups is missing)."
+msgstr "Dieses Projekt hat kein Unity-Addressables-Setup (Assets/AddressableAssetsData/AssetGroups fehlt)."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "This project has no Unity Addressables setup (Assets/AddressableAssetsData/AssetGroups is missing). Open a Unity project in this editor first."
+msgstr "Dieses Projekt hat kein Unity-Addressables-Setup (Assets/AddressableAssetsData/AssetGroups fehlt). Öffne zuerst ein Unity-Projekt in diesem Editor."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This project was last saved with Godot-Noa %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"
+msgstr "Dieses Projekt wurde zuletzt mit Godot-Noa %s gespeichert. Dieser Editor ist %s und damit älter. Beim Speichern hier können Dateien so geändert werden, dass die neuere Version sie nicht versteht.\n\nTrotzdem öffnen?"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Toggle Input Actions Dock"
+msgstr "Input-Actions-Dock umschalten"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Tools are installed one by one, not here: %s"
+msgstr "Werkzeuge werden einzeln installiert, nicht hier: %s"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Unity's own asset bundles are not read and not needed: the packs are built again from the project files by the export. Scripts and native code in a Remote group are refused by the export unless \"Allow Code In Packs\" is on (see the Content Packs docs)."
+msgstr "Unitys eigene Asset Bundles werden nicht gelesen und nicht gebraucht: Der Export baut die Packs aus den Projektdateien neu. Skripte und nativer Code in einer Remote-Gruppe werden vom Export abgelehnt, solange \"Allow Code In Packs\" nicht aktiv ist (siehe Content-Packs-Doku)."
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Untagged"
+msgstr "Untagged"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Update"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Update All"
+msgstr "Alle aktualisieren"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Update available"
+msgstr "Update verfügbar"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Updates"
+msgstr "Updates"
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Updating Scene Groups"
+msgstr ""
+
+#: modules/large_world/world_space_layer_3d.cpp
+msgid "Use a negative layer so that this space is drawn behind the main 3D view, and set the Environment background of the main view to Canvas."
+msgstr "Nutze einen negativen Layer, damit dieser Bereich hinter der 3D-Hauptansicht gezeichnet wird, und setze den Environment-Hintergrund der Hauptansicht auf Canvas."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Version"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "ZIP archive"
+msgstr "ZIP-Archiv"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "\"Sign With\" is set to the backup key, but the backup key file holds only the public half."
+msgstr "\"Sign With\" steht auf dem Backup-Schlüssel, aber die Backup-Schlüssel-Datei enthält nur die öffentliche Hälfte."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "\nThe files are checked against the SHA-256 of the catalog. Plugins are not enabled automatically."
+msgstr "\nDie Dateien werden gegen den SHA-256 des Katalogs geprüft. Plugins werden nicht automatisch aktiviert."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "backup key"
+msgstr "Backup-Schlüssel"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "main key"
+msgstr "Hauptschlüssel"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "the download address"
+msgstr "die Download-Adresse"
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "waiting"
+msgstr "wartet"
 

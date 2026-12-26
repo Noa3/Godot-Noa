@@ -38,6 +38,7 @@
 #include "core/templates/hash_map.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/resources/compositor.h"
+#include "scene/resources/environment.h"
 #include "scene/resources/material.h"
 
 struct PostProcessVolumeWeight {
@@ -71,12 +72,19 @@ class PostProcess : public Object {
 		bool seen = false;
 		bool attached = false;
 		bool enabled = false;
+		// Ambient occlusion override: a copy of the Environment the camera renders with, with the occlusion values changed.
+		Ref<Environment> ao_environment;
+		Ref<Environment> ao_source; // The Environment the copy was made from.
+		Ref<Environment> ao_user_environment; // What the camera itself has (may be null).
+		bool ao_attached = false;
+		bool ao_dirty = true;
 		HashMap<Shader *, ShaderEntry> shader_entries;
 		LocalVector<Shader *> shader_order; // The order the shaders run in.
 	};
 
 	bool enabled = true;
 	bool warned_renderer = false;
+	bool warned_environment = false;
 	bool editor_preview = true;
 	bool rd_supported = false;
 	LocalVector<ObjectID> preview_cameras;
@@ -88,6 +96,9 @@ class PostProcess : public Object {
 	void _update_camera(Camera3D *p_camera, const LocalVector<PostProcessVolume3D *> &p_volumes);
 	bool _update_shader_effects(CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted);
 	void _release_shader_effects(CameraState &p_state);
+	void _update_ambient_occlusion(Camera3D *p_camera, CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted);
+	void _release_ambient_occlusion(CameraState &p_state);
+	void _source_environment_changed();
 	void _release_camera(CameraState &p_state);
 	void _release_all();
 	bool _renderer_supported();

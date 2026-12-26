@@ -8,6 +8,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | `spline_kit` | Kurvenwerkzeuge auf Path3D/Curve3D: Linien und Spuren wie Unitys Line und Trail Renderer (runde Ecken und Enden, Texturmodi, auch Reifenspuren am Boden), Netze entlang einer Kurve (Straße, Zaun, Rohr, Mauer, Flussbett) mit Kollision und Abschnitten |
 | `aseprite_import` | Importer für Aseprite-Dateien (.aseprite, .ase) als SpriteFrames: Ebenen pro Bild zusammengesetzt, Tags als Animationen (vor, zurück, Ping-Pong), Bildzeiten, Slices mit Pivot und 9-Slice-Rand |
 | `psd_import` | Importer für Photoshop-Dateien (.psd) als Textur: das zusammengefasste Bild (RGB/Graustufen, 8 und 16 Bit, mit Transparenz), Ebenen als Slices (Name, Rechteck) |
+| `test_framework` | Tests für GDScript wie Unitys Test Framework: `TestCase` mit `test_`-Methoden, before/after, Assertions, `await`, Überspringen, Test-Runner-Panel im Editor, Kommandozeile mit JUnit-XML für Build-Server |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 
 ## Aufbau eines Pakets

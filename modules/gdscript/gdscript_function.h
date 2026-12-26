@@ -345,6 +345,7 @@ private:
 	friend class GDScriptCompiler;
 	friend class GDScriptByteCodeGenerator;
 	friend class GDScriptLanguage;
+	friend class GDScriptFunctionSerializer;
 
 	StringName name;
 	StringName source;

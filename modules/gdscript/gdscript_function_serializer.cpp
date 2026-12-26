@@ -1,0 +1,1273 @@
+/**************************************************************************/
+/*  gdscript_function_serializer.cpp                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "gdscript_function_serializer.h"
+
+#include "gdscript.h"
+#include "gdscript_cache.h"
+#include "gdscript_function.h"
+#include "gdscript_utility_functions.h"
+
+#include "core/io/marshalls.h"
+#include "core/io/resource_loader.h"
+#include "core/object/class_db.h"
+#include "core/object/method_bind.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
+
+// Layout of one function (all integers little endian, strings UTF-8 with a 32 bit length in front):
+//   header: magic, format version
+//   function: see `_write_function()`
+
+static constexpr uint32_t MAGIC = 0x46534447; // "GDSF"
+
+enum VariantTag : uint8_t {
+	TAG_PLAIN, // Stored with `encode_variant()`, contains no objects.
+	TAG_SCRIPT, // A GDScript, stored as path and the names of its inner classes.
+	TAG_NATIVE_CLASS, // A `GDScriptNativeClass`, stored as the class name.
+	TAG_RESOURCE, // A resource that was loaded from a file, stored as path.
+	TAG_ARRAY, // Stored element by element, so typing and the read-only flag survive.
+	TAG_DICTIONARY, // Same for dictionaries.
+};
+
+struct GDScriptFunctionSerializer::Writer {
+	Vector<uint8_t> data;
+
+	void bytes(const uint8_t *p_bytes, int p_count) {
+		const int old_size = data.size();
+		data.resize(old_size + p_count);
+		if (p_count > 0) {
+			memcpy(data.ptrw() + old_size, p_bytes, p_count);
+		}
+	}
+	void u8(uint8_t p_value) { data.push_back(p_value); }
+	void u32(uint32_t p_value) {
+		uint8_t buffer[4];
+		encode_uint32(p_value, buffer);
+		bytes(buffer, 4);
+	}
+	void i32(int32_t p_value) { u32((uint32_t)p_value); }
+	void str(const String &p_string) {
+		const CharString utf8 = p_string.utf8();
+		u32(utf8.length());
+		bytes((const uint8_t *)utf8.get_data(), utf8.length());
+	}
+	void name(const StringName &p_name) { str(String(p_name)); }
+};
+
+struct GDScriptFunctionSerializer::Reader {
+	const uint8_t *data = nullptr;
+	int size = 0;
+	int pos = 0;
+	bool failed = false;
+
+	bool has(int p_count) {
+		if (failed || p_count < 0 || size - pos < p_count) {
+			failed = true;
+			return false;
+		}
+		return true;
+	}
+	uint8_t u8() {
+		if (!has(1)) {
+			return 0;
+		}
+		return data[pos++];
+	}
+	uint32_t u32() {
+		if (!has(4)) {
+			return 0;
+		}
+		const uint32_t value = decode_uint32(data + pos);
+		pos += 4;
+		return value;
+	}
+	int32_t i32() { return (int32_t)u32(); }
+	// Reads an element count and rejects counts that cannot fit in the rest of the data (every element needs a byte).
+	uint32_t count() {
+		const uint32_t value = u32();
+		if (value > (uint32_t)(size - pos)) {
+			failed = true;
+			return 0;
+		}
+		return value;
+	}
+	String str() {
+		const uint32_t length = count();
+		if (failed) {
+			return String();
+		}
+		String result = String::utf8((const char *)data + pos, length);
+		pos += length;
+		return result;
+	}
+	StringName name() { return StringName(str()); }
+};
+
+#ifdef TOOLS_ENABLED
+
+// Reverse lookup from the engine pointers a compiled function holds to something that can be saved.
+// Built once, the first time a function is saved. Several descriptions can lead to the same pointer; any of them is fine.
+namespace {
+
+struct Descriptors {
+	struct TypeName {
+		uint8_t type = 0;
+		StringName name;
+	};
+	struct TypeIndex {
+		uint8_t type = 0;
+		int index = 0;
+	};
+	struct Operator {
+		uint8_t op = 0;
+		uint8_t type_a = 0;
+		uint8_t type_b = 0;
+	};
+
+	HashMap<Variant::ValidatedOperatorEvaluator, Operator> operators;
+	HashMap<Variant::ValidatedSetter, TypeName> setters;
+	HashMap<Variant::ValidatedGetter, TypeName> getters;
+	HashMap<Variant::ValidatedKeyedSetter, uint8_t> keyed_setters;
+	HashMap<Variant::ValidatedKeyedGetter, uint8_t> keyed_getters;
+	HashMap<Variant::ValidatedIndexedSetter, uint8_t> indexed_setters;
+	HashMap<Variant::ValidatedIndexedGetter, uint8_t> indexed_getters;
+	HashMap<Variant::ValidatedBuiltInMethod, TypeName> builtin_methods;
+	HashMap<Variant::ValidatedConstructor, TypeIndex> constructors;
+	HashMap<Variant::ValidatedUtilityFunction, StringName> utilities;
+	HashMap<GDScriptUtilityFunctions::FunctionPtr, StringName> gds_utilities;
+
+	Descriptors() {
+		for (int op = 0; op < Variant::OP_MAX; op++) {
+			for (int a = 0; a < Variant::VARIANT_MAX; a++) {
+				for (int b = 0; b < Variant::VARIANT_MAX; b++) {
+					Variant::ValidatedOperatorEvaluator evaluator = Variant::get_validated_operator_evaluator((Variant::Operator)op, (Variant::Type)a, (Variant::Type)b);
+					if (evaluator && !operators.has(evaluator)) {
+						operators.insert(evaluator, { (uint8_t)op, (uint8_t)a, (uint8_t)b });
+					}
+				}
+			}
+		}
+		for (int t = 0; t < Variant::VARIANT_MAX; t++) {
+			const Variant::Type type = (Variant::Type)t;
+			List<StringName> members;
+			Variant::get_member_list(type, &members);
+			for (const StringName &member : members) {
+				Variant::ValidatedSetter setter = Variant::get_member_validated_setter(type, member);
+				if (setter && !setters.has(setter)) {
+					setters.insert(setter, { (uint8_t)t, member });
+				}
+				Variant::ValidatedGetter getter = Variant::get_member_validated_getter(type, member);
+				if (getter && !getters.has(getter)) {
+					getters.insert(getter, { (uint8_t)t, member });
+				}
+			}
+			Variant::ValidatedKeyedSetter keyed_setter = Variant::get_member_validated_keyed_setter(type);
+			if (keyed_setter && !keyed_setters.has(keyed_setter)) {
+				keyed_setters.insert(keyed_setter, (uint8_t)t);
+			}
+			Variant::ValidatedKeyedGetter keyed_getter = Variant::get_member_validated_keyed_getter(type);
+			if (keyed_getter && !keyed_getters.has(keyed_getter)) {
+				keyed_getters.insert(keyed_getter, (uint8_t)t);
+			}
+			Variant::ValidatedIndexedSetter indexed_setter = Variant::get_member_validated_indexed_setter(type);
+			if (indexed_setter && !indexed_setters.has(indexed_setter)) {
+				indexed_setters.insert(indexed_setter, (uint8_t)t);
+			}
+			Variant::ValidatedIndexedGetter indexed_getter = Variant::get_member_validated_indexed_getter(type);
+			if (indexed_getter && !indexed_getters.has(indexed_getter)) {
+				indexed_getters.insert(indexed_getter, (uint8_t)t);
+			}
+			List<StringName> methods;
+			Variant::get_builtin_method_list(type, &methods);
+			for (const StringName &method : methods) {
+				Variant::ValidatedBuiltInMethod builtin = Variant::get_validated_builtin_method(type, method);
+				if (builtin && !builtin_methods.has(builtin)) {
+					builtin_methods.insert(builtin, { (uint8_t)t, method });
+				}
+			}
+			const int constructor_count = Variant::get_constructor_count(type);
+			for (int c = 0; c < constructor_count; c++) {
+				Variant::ValidatedConstructor constructor = Variant::get_validated_constructor(type, c);
+				if (constructor && !constructors.has(constructor)) {
+					constructors.insert(constructor, { (uint8_t)t, c });
+				}
+			}
+		}
+		List<StringName> utility_names;
+		Variant::get_utility_function_list(&utility_names);
+		for (const StringName &utility : utility_names) {
+			Variant::ValidatedUtilityFunction function = Variant::get_validated_utility_function(utility);
+			if (function && !utilities.has(function)) {
+				utilities.insert(function, utility);
+			}
+		}
+		List<StringName> gds_names;
+		GDScriptUtilityFunctions::get_function_list(&gds_names);
+		for (const StringName &gds : gds_names) {
+			GDScriptUtilityFunctions::FunctionPtr function = GDScriptUtilityFunctions::get_function(gds);
+			if (function && !gds_utilities.has(function)) {
+				gds_utilities.insert(function, gds);
+			}
+		}
+	}
+
+	static const Descriptors &get() {
+		static Descriptors descriptors;
+		return descriptors;
+	}
+};
+
+} // namespace
+
+// Typed containers return a null object (not nil) when they have no script.
+static bool _has_object(const Variant &p_variant) {
+	return p_variant.get_type() != Variant::NIL && (p_variant.get_type() != Variant::OBJECT || p_variant.operator Object *() != nullptr);
+}
+
+static int _failure_line = 0;
+static bool _fail(int p_line) {
+	if (_failure_line == 0) {
+		_failure_line = p_line; // Keep the innermost place, it is the cause.
+	}
+	return false;
+}
+
+// True if the value is not a container and can be stored with `encode_variant()` without losing anything.
+static bool _is_plain(const Variant &p_variant) {
+	switch (p_variant.get_type()) {
+		case Variant::OBJECT:
+			return p_variant.operator Object *() == nullptr;
+		case Variant::CALLABLE:
+			return p_variant.operator Callable().is_null();
+		case Variant::SIGNAL:
+			return p_variant.operator Signal().is_null();
+		case Variant::RID:
+			return !p_variant.operator ::RID().is_valid();
+		default:
+			return true;
+	}
+}
+
+bool GDScriptFunctionSerializer::_write_script(Writer &r_writer, const GDScript *p_script) {
+	ERR_FAIL_NULL_V(p_script, false);
+	Vector<StringName> chain;
+	const GDScript *current = p_script;
+	while (current->_owner != nullptr) {
+		const GDScript *owner = current->_owner;
+		StringName inner_name;
+		for (const KeyValue<StringName, Ref<GDScript>> &E : owner->subclasses) {
+			if (E.value.ptr() == current) {
+				inner_name = E.key;
+				break;
+			}
+		}
+		if (inner_name == StringName()) {
+			return _fail(__LINE__);
+		}
+		chain.push_back(inner_name);
+		current = owner;
+	}
+	const String path = current->get_path();
+	if (path.is_empty() || path.contains("::")) {
+		return _fail(__LINE__); // Built-in script, it has no file to load it from.
+	}
+	r_writer.str(path);
+	r_writer.u32(chain.size());
+	for (int i = chain.size() - 1; i >= 0; i--) {
+		r_writer.name(chain[i]);
+	}
+	return true;
+}
+
+bool GDScriptFunctionSerializer::_write_type(Writer &r_writer, const GDScriptDataType &p_type) {
+	r_writer.u8((uint8_t)p_type.kind);
+	r_writer.u8((uint8_t)p_type.builtin_type);
+	r_writer.name(p_type.native_type);
+	const Script *type_script = p_type.script_type_ref.is_valid() ? p_type.script_type_ref.ptr() : p_type.script_type;
+	if (type_script != nullptr) {
+		const GDScript *script = Object::cast_to<GDScript>(type_script);
+		if (script == nullptr) {
+			return _fail(__LINE__);
+		}
+		r_writer.u8(1);
+		if (!_write_script(r_writer, script)) {
+			return _fail(__LINE__);
+		}
+	} else {
+		if (p_type.kind == GDScriptDataType::SCRIPT || p_type.kind == GDScriptDataType::GDSCRIPT) {
+			return _fail(__LINE__);
+		}
+		r_writer.u8(0);
+	}
+	r_writer.u32(p_type.container_element_types.size());
+	for (const GDScriptDataType &element : p_type.container_element_types) {
+		if (!_write_type(r_writer, element)) {
+			return _fail(__LINE__);
+		}
+	}
+	return true;
+}
+
+bool GDScriptFunctionSerializer::_write_variant(Writer &r_writer, const Variant &p_variant) {
+	if (p_variant.get_type() == Variant::OBJECT && p_variant.operator Object *() != nullptr) {
+		Object *object = p_variant.operator Object *();
+		if (const GDScript *script = Object::cast_to<GDScript>(object)) {
+			r_writer.u8(TAG_SCRIPT);
+			return _write_script(r_writer, script);
+		}
+		if (const GDScriptNativeClass *native_class = Object::cast_to<GDScriptNativeClass>(object)) {
+			r_writer.u8(TAG_NATIVE_CLASS);
+			r_writer.name(native_class->get_name());
+			return true;
+		}
+		if (const Resource *resource = Object::cast_to<Resource>(object)) {
+			const String path = resource->get_path();
+			if (path.is_empty() || path.contains("::")) {
+				return _fail(__LINE__); // Not a saved resource: it only exists inside this script.
+			}
+			r_writer.u8(TAG_RESOURCE);
+			r_writer.str(path);
+			return true;
+		}
+		return _fail(__LINE__);
+	}
+	if (p_variant.get_type() == Variant::ARRAY) {
+		const Array array = p_variant;
+		if (_has_object(array.get_typed_script())) {
+			return _fail(__LINE__);
+		}
+		r_writer.u8(TAG_ARRAY);
+		r_writer.u32(array.get_typed_builtin());
+		r_writer.name(array.get_typed_class_name());
+		r_writer.u8(array.is_read_only() ? 1 : 0);
+		r_writer.u32(array.size());
+		for (int i = 0; i < array.size(); i++) {
+			if (!_write_variant(r_writer, array[i])) {
+				return _fail(__LINE__);
+			}
+		}
+		return true;
+	}
+	if (p_variant.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_variant;
+		if (_has_object(dictionary.get_typed_key_script()) || _has_object(dictionary.get_typed_value_script())) {
+			return _fail(__LINE__);
+		}
+		r_writer.u8(TAG_DICTIONARY);
+		r_writer.u32(dictionary.get_typed_key_builtin());
+		r_writer.name(dictionary.get_typed_key_class_name());
+		r_writer.u32(dictionary.get_typed_value_builtin());
+		r_writer.name(dictionary.get_typed_value_class_name());
+		r_writer.u8(dictionary.is_read_only() ? 1 : 0);
+		const Array keys = dictionary.keys();
+		r_writer.u32(keys.size());
+		for (int i = 0; i < keys.size(); i++) {
+			if (!_write_variant(r_writer, keys[i]) || !_write_variant(r_writer, dictionary[keys[i]])) {
+				return _fail(__LINE__);
+			}
+		}
+		return true;
+	}
+	if (!_is_plain(p_variant)) {
+		return _fail(__LINE__);
+	}
+	int length = 0;
+	if (encode_variant(p_variant, nullptr, length, false) != OK || length <= 0) {
+		return _fail(__LINE__);
+	}
+	Vector<uint8_t> buffer;
+	buffer.resize(length);
+	if (encode_variant(p_variant, buffer.ptrw(), length, false) != OK) {
+		return _fail(__LINE__);
+	}
+	r_writer.u8(TAG_PLAIN);
+	r_writer.u32(length);
+	r_writer.bytes(buffer.ptr(), length);
+	return true;
+}
+
+#endif // TOOLS_ENABLED
+
+#ifdef TOOLS_ENABLED
+
+bool GDScriptFunctionSerializer::_write_function(Writer &w, const GDScriptFunction *f) {
+	const Descriptors &d = Descriptors::get();
+
+	w.name(f->name);
+	w.name(f->source);
+	w.u8(f->_static ? 1 : 0);
+	w.u32(f->argument_types.size());
+	for (const GDScriptDataType &type : f->argument_types) {
+		if (!_write_type(w, type)) {
+			return _fail(__LINE__);
+		}
+	}
+	if (!_write_type(w, f->return_type)) {
+		return _fail(__LINE__);
+	}
+	if (!_write_variant(w, Dictionary(f->method_info)) || !_write_variant(w, f->rpc_config)) {
+		return _fail(__LINE__);
+	}
+	w.i32(f->_initial_line);
+	w.i32(f->_argument_count);
+	w.i32(f->_vararg_index);
+	w.i32(f->_stack_size);
+	w.i32(f->_instruction_args_size);
+
+	w.u32(f->temporary_slots.size());
+	for (const Pair<int, Variant::Type> &slot : f->temporary_slots) {
+		w.i32(slot.first);
+		w.u8((uint8_t)slot.second);
+	}
+	w.u32(f->code.size());
+	for (const int value : f->code) {
+		w.i32(value);
+	}
+	w.u32(f->default_arguments.size());
+	for (const int value : f->default_arguments) {
+		w.i32(value);
+	}
+	w.u32(f->constants.size());
+	for (const Variant &constant : f->constants) {
+		if (!_write_variant(w, constant)) {
+			return _fail(__LINE__);
+		}
+	}
+	w.u32(f->constant_map.size());
+	for (const KeyValue<StringName, Variant> &E : f->constant_map) {
+		w.name(E.key);
+		if (!_write_variant(w, E.value)) {
+			return _fail(__LINE__);
+		}
+	}
+	w.u32(f->global_names.size());
+	for (const StringName &global_name : f->global_names) {
+		w.name(global_name);
+	}
+
+	// Pointer tables. Names are only for error messages in debug builds, they are kept so those stay identical.
+	auto write_names = [&w](const Vector<String> &p_names) {
+		w.u32(p_names.size());
+		for (const String &n : p_names) {
+			w.str(n);
+		}
+	};
+#ifdef DEBUG_ENABLED
+#define NAMES(m_name) f->m_name
+#else
+#define NAMES(m_name) Vector<String>()
+#endif
+
+	w.u32(f->operator_funcs.size());
+	for (const Variant::ValidatedOperatorEvaluator evaluator : f->operator_funcs) {
+		const Descriptors::Operator *desc = d.operators.getptr(evaluator);
+		if (!desc) {
+			return _fail(__LINE__);
+		}
+		w.u8(desc->op);
+		w.u8(desc->type_a);
+		w.u8(desc->type_b);
+	}
+	write_names(NAMES(operator_names));
+
+	w.u32(f->setters.size());
+	for (const Variant::ValidatedSetter setter : f->setters) {
+		const Descriptors::TypeName *desc = d.setters.getptr(setter);
+		if (!desc) {
+			return _fail(__LINE__);
+		}
+		w.u8(desc->type);
+		w.name(desc->name);
+	}
+	write_names(NAMES(setter_names));
+
+	w.u32(f->getters.size());
+	for (const Variant::ValidatedGetter getter : f->getters) {
+		const Descriptors::TypeName *desc = d.getters.getptr(getter);
+		if (!desc) {
+			return _fail(__LINE__);
+		}
+		w.u8(desc->type);
+		w.name(desc->name);
+	}
+	write_names(NAMES(getter_names));
+
+	w.u32(f->keyed_setters.size());
+	for (const Variant::ValidatedKeyedSetter setter : f->keyed_setters) {
+		const uint8_t *type = d.keyed_setters.getptr(setter);
+		if (!type) {
+			return _fail(__LINE__);
+		}
+		w.u8(*type);
+	}
+	w.u32(f->keyed_getters.size());
+	for (const Variant::ValidatedKeyedGetter getter : f->keyed_getters) {
+		const uint8_t *type = d.keyed_getters.getptr(getter);
+		if (!type) {
+			return _fail(__LINE__);
+		}
+		w.u8(*type);
+	}
+	w.u32(f->indexed_setters.size());
+	for (const Variant::ValidatedIndexedSetter setter : f->indexed_setters) {
+		const uint8_t *type = d.indexed_setters.getptr(setter);
+		if (!type) {
+			return _fail(__LINE__);
+		}
+		w.u8(*type);
+	}
+	w.u32(f->indexed_getters.size());
+	for (const Variant::ValidatedIndexedGetter getter : f->indexed_getters) {
+		const uint8_t *type = d.indexed_getters.getptr(getter);
+		if (!type) {
+			return _fail(__LINE__);
+		}
+		w.u8(*type);
+	}
+
+	w.u32(f->builtin_methods.size());
+	for (const Variant::ValidatedBuiltInMethod method : f->builtin_methods) {
+		const Descriptors::TypeName *desc = d.builtin_methods.getptr(method);
+		if (!desc) {
+			return _fail(__LINE__);
+		}
+		w.u8(desc->type);
+		w.name(desc->name);
+	}
+	write_names(NAMES(builtin_methods_names));
+
+	w.u32(f->constructors.size());
+	for (const Variant::ValidatedConstructor constructor : f->constructors) {
+		const Descriptors::TypeIndex *desc = d.constructors.getptr(constructor);
+		if (!desc) {
+			return _fail(__LINE__);
+		}
+		w.u8(desc->type);
+		w.i32(desc->index);
+	}
+	write_names(NAMES(constructors_names));
+
+	w.u32(f->utilities.size());
+	for (const Variant::ValidatedUtilityFunction utility : f->utilities) {
+		const StringName *name = d.utilities.getptr(utility);
+		if (!name) {
+			return _fail(__LINE__);
+		}
+		w.name(*name);
+	}
+	write_names(NAMES(utilities_names));
+
+	w.u32(f->gds_utilities.size());
+	for (const GDScriptUtilityFunctions::FunctionPtr utility : f->gds_utilities) {
+		const StringName *name = d.gds_utilities.getptr(utility);
+		if (!name) {
+			return _fail(__LINE__);
+		}
+		w.name(*name);
+	}
+	write_names(NAMES(gds_utilities_names));
+#undef NAMES
+
+	w.u32(f->methods.size());
+	for (const MethodBind *method : f->methods) {
+		if (method == nullptr || ClassDB::get_method(method->get_instance_class(), method->get_name()) != method) {
+			return _fail(__LINE__);
+		}
+		w.name(method->get_instance_class());
+		w.name(method->get_name());
+	}
+
+	w.u32(f->container_types.size());
+	for (const ContainerType &type : f->container_types) {
+		w.u8((uint8_t)type.variant_type);
+		w.name(type.class_name);
+		if (type.script.is_valid()) {
+			const GDScript *script = Object::cast_to<GDScript>(type.script.ptr());
+			if (script == nullptr) {
+				return _fail(__LINE__);
+			}
+			w.u8(1);
+			if (!_write_script(w, script)) {
+				return _fail(__LINE__);
+			}
+		} else {
+			w.u8(0);
+		}
+	}
+
+	w.u32(f->lambdas.size());
+	for (const GDScriptFunction *lambda : f->lambdas) {
+		if (lambda == nullptr) {
+			return _fail(__LINE__);
+		}
+		const GDScript::LambdaInfo *info = f->_script->lambda_info.getptr(const_cast<GDScriptFunction *>(lambda));
+		w.i32(info ? info->capture_count : 0);
+		w.u8(info && info->use_self ? 1 : 0);
+		if (!_write_function(w, lambda)) {
+			return _fail(__LINE__);
+		}
+	}
+	return true;
+}
+
+Error GDScriptFunctionSerializer::serialize(const GDScriptFunction *p_function, Vector<uint8_t> &r_data) {
+	ERR_FAIL_NULL_V(p_function, ERR_INVALID_PARAMETER);
+	Writer writer;
+	writer.u32(MAGIC);
+	writer.u32(FORMAT_VERSION);
+	if (!_write_function(writer, p_function)) {
+		return ERR_UNAVAILABLE;
+	}
+	r_data = writer.data;
+	return OK;
+}
+
+#endif // TOOLS_ENABLED
+
+Ref<GDScript> GDScriptFunctionSerializer::_read_script(Reader &r, GDScript *p_context) {
+	const String path = r.str();
+	const uint32_t depth = r.count();
+	if (r.failed) {
+		return Ref<GDScript>();
+	}
+	GDScript *context_root = p_context->get_root_script();
+	Ref<GDScript> script;
+	if (context_root->get_path() == path) {
+		script = Ref<GDScript>(context_root);
+	} else {
+		Error err = OK;
+		script = GDScriptCache::get_shallow_script(path, err, context_root->get_path());
+		if (script.is_null()) {
+			r.failed = true;
+			return Ref<GDScript>();
+		}
+	}
+	for (uint32_t i = 0; i < depth; i++) {
+		const StringName inner_name = r.name();
+		if (r.failed) {
+			return Ref<GDScript>();
+		}
+		const Ref<GDScript> *inner = script->subclasses.getptr(inner_name);
+		if (inner == nullptr) {
+			r.failed = true;
+			return Ref<GDScript>();
+		}
+		script = *inner;
+	}
+	return script;
+}
+
+bool GDScriptFunctionSerializer::_read_type(Reader &r, GDScript *p_context, GDScriptDataType &r_type) {
+	const uint8_t kind = r.u8();
+	const uint8_t builtin = r.u8();
+	r_type.native_type = r.name();
+	const uint8_t has_script = r.u8();
+	if (r.failed || kind > GDScriptDataType::GDSCRIPT || builtin >= Variant::VARIANT_MAX || has_script > 1) {
+		return false;
+	}
+	r_type.kind = (GDScriptDataType::Kind)kind;
+	r_type.builtin_type = (Variant::Type)builtin;
+	if (has_script) {
+		Ref<GDScript> script = _read_script(r, p_context);
+		if (script.is_null()) {
+			return false;
+		}
+		r_type.script_type_ref = script;
+		r_type.script_type = script.ptr();
+	} else if (r_type.kind == GDScriptDataType::SCRIPT || r_type.kind == GDScriptDataType::GDSCRIPT) {
+		return false;
+	}
+	const uint32_t elements = r.count();
+	for (uint32_t i = 0; i < elements; i++) {
+		GDScriptDataType element;
+		if (!_read_type(r, p_context, element)) {
+			return false;
+		}
+		r_type.container_element_types.push_back(element);
+	}
+	return !r.failed;
+}
+
+bool GDScriptFunctionSerializer::_read_variant(Reader &r, GDScript *p_context, Variant &r_variant) {
+	const uint8_t tag = r.u8();
+	if (r.failed) {
+		return false;
+	}
+	switch (tag) {
+		case TAG_PLAIN: {
+			const uint32_t length = r.count();
+			if (r.failed) {
+				return false;
+			}
+			int used = 0;
+			if (decode_variant(r_variant, r.data + r.pos, (int)length, &used, false) != OK || used != (int)length) {
+				return false;
+			}
+			r.pos += length;
+			return true;
+		}
+		case TAG_SCRIPT: {
+			Ref<GDScript> script = _read_script(r, p_context);
+			if (script.is_null()) {
+				return false;
+			}
+			r_variant = script;
+			return true;
+		}
+		case TAG_NATIVE_CLASS: {
+			const StringName class_name = r.name();
+			if (r.failed || !ClassDB::class_exists(class_name)) {
+				return false;
+			}
+			Ref<GDScriptNativeClass> native_class = memnew(GDScriptNativeClass(class_name));
+			r_variant = native_class;
+			return true;
+		}
+		case TAG_ARRAY: {
+			const uint32_t builtin = r.u32();
+			const StringName class_name = r.name();
+			const bool read_only = r.u8() != 0;
+			const uint32_t size = r.count();
+			if (r.failed || builtin >= Variant::VARIANT_MAX) {
+				return false;
+			}
+			Array array;
+			if (builtin != Variant::NIL) {
+				array = Array(array, builtin, class_name, Variant());
+			}
+			for (uint32_t i = 0; i < size; i++) {
+				Variant element;
+				if (!_read_variant(r, p_context, element)) {
+					return false;
+				}
+				array.push_back(element);
+			}
+			if (read_only) {
+				array.make_read_only();
+			}
+			r_variant = array;
+			return true;
+		}
+		case TAG_DICTIONARY: {
+			const uint32_t key_builtin = r.u32();
+			const StringName key_class_name = r.name();
+			const uint32_t value_builtin = r.u32();
+			const StringName value_class_name = r.name();
+			const bool read_only = r.u8() != 0;
+			const uint32_t size = r.count();
+			if (r.failed || key_builtin >= Variant::VARIANT_MAX || value_builtin >= Variant::VARIANT_MAX) {
+				return false;
+			}
+			Dictionary dictionary;
+			if (key_builtin != Variant::NIL || value_builtin != Variant::NIL) {
+				dictionary = Dictionary(dictionary, key_builtin, key_class_name, Variant(), value_builtin, value_class_name, Variant());
+			}
+			for (uint32_t i = 0; i < size; i++) {
+				Variant key;
+				Variant value;
+				if (!_read_variant(r, p_context, key) || !_read_variant(r, p_context, value)) {
+					return false;
+				}
+				dictionary[key] = value;
+			}
+			if (read_only) {
+				dictionary.make_read_only();
+			}
+			r_variant = dictionary;
+			return true;
+		}
+		case TAG_RESOURCE: {
+			const String path = r.str();
+			if (r.failed) {
+				return false;
+			}
+			Ref<Resource> resource = ResourceLoader::load(path);
+			if (resource.is_null()) {
+				return false;
+			}
+			r_variant = resource;
+			return true;
+		}
+		default:
+			return false;
+	}
+}
+
+GDScriptFunction *GDScriptFunctionSerializer::_read_function(Reader &r, GDScript *p_script) {
+	GDScriptFunction *f = memnew(GDScriptFunction);
+	f->_script = p_script;
+
+	// The destructor of a function removes the function with the same name from its script. A half-read function must not
+	// take a real one with it, so it is renamed before it is thrown away.
+	auto neutralize = [p_script](auto &&self, GDScriptFunction *p_function) -> void {
+		for (GDScriptFunction *lambda : p_function->lambdas) {
+			self(self, lambda);
+			p_script->lambda_info.erase(lambda);
+		}
+		p_function->name = StringName("@discarded");
+	};
+	auto discard = [&neutralize](GDScriptFunction *p_function) {
+		neutralize(neutralize, p_function);
+		memdelete(p_function);
+	};
+
+	f->name = r.name();
+	f->source = r.name();
+	f->_static = r.u8() != 0;
+	const uint32_t argument_count = r.count();
+	for (uint32_t i = 0; i < argument_count; i++) {
+		GDScriptDataType type;
+		if (!_read_type(r, p_script, type)) {
+			discard(f);
+			return nullptr;
+		}
+		f->argument_types.push_back(type);
+	}
+	if (!_read_type(r, p_script, f->return_type)) {
+		discard(f);
+		return nullptr;
+	}
+	Variant method_info;
+	if (!_read_variant(r, p_script, method_info) || method_info.get_type() != Variant::DICTIONARY || !_read_variant(r, p_script, f->rpc_config)) {
+		discard(f);
+		return nullptr;
+	}
+	f->method_info = MethodInfo::from_dict(method_info);
+	f->_initial_line = r.i32();
+	f->_argument_count = r.i32();
+	f->_vararg_index = r.i32();
+	f->_stack_size = r.i32();
+	f->_instruction_args_size = r.i32();
+
+	const uint32_t slot_count = r.count();
+	for (uint32_t i = 0; i < slot_count; i++) {
+		const int index = r.i32();
+		const uint8_t type = r.u8();
+		if (type >= Variant::VARIANT_MAX) {
+			r.failed = true;
+			break;
+		}
+		f->temporary_slots.push_back(Pair<int, Variant::Type>(index, (Variant::Type)type));
+	}
+	const uint32_t code_size = r.count();
+	if (!r.failed && (int64_t)code_size * 4 <= r.size - r.pos) {
+		f->code.resize(code_size);
+		for (uint32_t i = 0; i < code_size; i++) {
+			f->code.write[i] = r.i32();
+		}
+	} else {
+		r.failed = true;
+	}
+	const uint32_t default_count = r.count();
+	if (!r.failed) {
+		f->default_arguments.resize(default_count);
+		for (uint32_t i = 0; i < default_count && !r.failed; i++) {
+			f->default_arguments.write[i] = r.i32();
+		}
+	}
+	const uint32_t constant_count = r.count();
+	if (!r.failed) {
+		f->constants.resize(constant_count);
+		for (uint32_t i = 0; i < constant_count; i++) {
+			if (!_read_variant(r, p_script, f->constants.write[i])) {
+				discard(f);
+				return nullptr;
+			}
+		}
+	}
+	const uint32_t constant_map_count = r.count();
+	for (uint32_t i = 0; i < constant_map_count && !r.failed; i++) {
+		const StringName constant_name = r.name();
+		Variant value;
+		if (!_read_variant(r, p_script, value)) {
+			discard(f);
+			return nullptr;
+		}
+		f->constant_map.insert(constant_name, value);
+	}
+	const uint32_t global_name_count = r.count();
+	for (uint32_t i = 0; i < global_name_count && !r.failed; i++) {
+		f->global_names.push_back(r.name());
+	}
+
+	auto read_names = [&r](Vector<String> &r_names) {
+		const uint32_t n = r.count();
+		for (uint32_t i = 0; i < n && !r.failed; i++) {
+			r_names.push_back(r.str());
+		}
+	};
+	[[maybe_unused]] Vector<String> unused_names;
+#ifdef DEBUG_ENABLED
+#define NAMES(m_name) f->m_name
+#else
+#define NAMES(m_name) unused_names
+#endif
+	auto read_type_byte = [&r]() -> Variant::Type {
+		const uint8_t type = r.u8();
+		if (type >= Variant::VARIANT_MAX) {
+			r.failed = true;
+			return Variant::NIL;
+		}
+		return (Variant::Type)type;
+	};
+
+	uint32_t n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		const uint8_t op = r.u8();
+		const Variant::Type a = read_type_byte();
+		const Variant::Type b = read_type_byte();
+		if (op >= Variant::OP_MAX) {
+			r.failed = true;
+			break;
+		}
+		Variant::ValidatedOperatorEvaluator evaluator = Variant::get_validated_operator_evaluator((Variant::Operator)op, a, b);
+		if (!evaluator) {
+			r.failed = true;
+			break;
+		}
+		f->operator_funcs.push_back(evaluator);
+	}
+	read_names(NAMES(operator_names));
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		const Variant::Type type = read_type_byte();
+		const StringName member = r.name();
+		Variant::ValidatedSetter setter = r.failed ? nullptr : Variant::get_member_validated_setter(type, member);
+		if (!setter) {
+			r.failed = true;
+			break;
+		}
+		f->setters.push_back(setter);
+	}
+	read_names(NAMES(setter_names));
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		const Variant::Type type = read_type_byte();
+		const StringName member = r.name();
+		Variant::ValidatedGetter getter = r.failed ? nullptr : Variant::get_member_validated_getter(type, member);
+		if (!getter) {
+			r.failed = true;
+			break;
+		}
+		f->getters.push_back(getter);
+	}
+	read_names(NAMES(getter_names));
+
+#define READ_TYPE_TABLE(m_table, m_getter) \
+	n = r.count(); \
+	for (uint32_t i = 0; i < n && !r.failed; i++) { \
+		const Variant::Type type = read_type_byte(); \
+		auto entry = r.failed ? nullptr : m_getter(type); \
+		if (!entry) { \
+			r.failed = true; \
+			break; \
+		} \
+		f->m_table.push_back(entry); \
+	}
+	READ_TYPE_TABLE(keyed_setters, Variant::get_member_validated_keyed_setter)
+	READ_TYPE_TABLE(keyed_getters, Variant::get_member_validated_keyed_getter)
+	READ_TYPE_TABLE(indexed_setters, Variant::get_member_validated_indexed_setter)
+	READ_TYPE_TABLE(indexed_getters, Variant::get_member_validated_indexed_getter)
+#undef READ_TYPE_TABLE
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		const Variant::Type type = read_type_byte();
+		const StringName method = r.name();
+		Variant::ValidatedBuiltInMethod builtin = r.failed ? nullptr : Variant::get_validated_builtin_method(type, method);
+		if (!builtin) {
+			r.failed = true;
+			break;
+		}
+		f->builtin_methods.push_back(builtin);
+	}
+	read_names(NAMES(builtin_methods_names));
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		const Variant::Type type = read_type_byte();
+		const int index = r.i32();
+		if (r.failed || index < 0 || index >= Variant::get_constructor_count(type)) {
+			r.failed = true;
+			break;
+		}
+		Variant::ValidatedConstructor constructor = Variant::get_validated_constructor(type, index);
+		if (!constructor) {
+			r.failed = true;
+			break;
+		}
+		f->constructors.push_back(constructor);
+	}
+	read_names(NAMES(constructors_names));
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		const StringName utility = r.name();
+		Variant::ValidatedUtilityFunction function = r.failed ? nullptr : Variant::get_validated_utility_function(utility);
+		if (!function) {
+			r.failed = true;
+			break;
+		}
+		f->utilities.push_back(function);
+	}
+	read_names(NAMES(utilities_names));
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		const StringName utility = r.name();
+		GDScriptUtilityFunctions::FunctionPtr function = r.failed ? nullptr : GDScriptUtilityFunctions::get_function(utility);
+		if (!function) {
+			r.failed = true;
+			break;
+		}
+		f->gds_utilities.push_back(function);
+	}
+	read_names(NAMES(gds_utilities_names));
+#undef NAMES
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		const StringName class_name = r.name();
+		const StringName method_name = r.name();
+		const MethodBind *method = r.failed ? nullptr : ClassDB::get_method(class_name, method_name);
+		if (!method) {
+			r.failed = true;
+			break;
+		}
+		f->methods.push_back(method);
+	}
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		ContainerType type;
+		const uint8_t variant_type = r.u8();
+		type.class_name = r.name();
+		const uint8_t has_script = r.u8();
+		if (r.failed || variant_type >= Variant::VARIANT_MAX || has_script > 1) {
+			r.failed = true;
+			break;
+		}
+		type.variant_type = (Variant::Type)variant_type;
+		if (has_script) {
+			Ref<GDScript> script = _read_script(r, p_script);
+			if (script.is_null()) {
+				break;
+			}
+			type.script = script;
+		}
+		f->container_types.push_back(type);
+	}
+
+	n = r.count();
+	for (uint32_t i = 0; i < n && !r.failed; i++) {
+		GDScript::LambdaInfo info;
+		info.capture_count = r.i32();
+		info.use_self = r.u8() != 0;
+		GDScriptFunction *lambda = r.failed ? nullptr : _read_function(r, p_script);
+		if (lambda == nullptr) {
+			r.failed = true;
+			break;
+		}
+		p_script->lambda_info.insert(lambda, info);
+		f->lambdas.push_back(lambda);
+	}
+
+	if (r.failed) {
+		discard(f);
+		return nullptr;
+	}
+	// (Pointers are set up below, like `GDScriptByteCodeGenerator::write_end()` does.)
+
+	// Set up the raw pointers and counts exactly like `GDScriptByteCodeGenerator::write_end()` does.
+	f->_code_size = f->code.size();
+	f->_code_ptr = f->code.is_empty() ? nullptr : f->code.ptrw();
+	if (f->default_arguments.is_empty()) {
+		f->_default_arg_count = 0;
+		f->_default_arg_ptr = nullptr;
+	} else {
+		f->_default_arg_count = f->default_arguments.size() - 1;
+		f->_default_arg_ptr = f->default_arguments.ptr();
+	}
+	f->_constant_count = f->constants.size();
+	f->_constants_ptr = f->constants.is_empty() ? nullptr : f->constants.ptrw();
+	f->_global_names_count = f->global_names.size();
+	f->_global_names_ptr = f->global_names.is_empty() ? nullptr : f->global_names.ptr();
+	f->_operator_funcs_count = f->operator_funcs.size();
+	f->_operator_funcs_ptr = f->operator_funcs.is_empty() ? nullptr : f->operator_funcs.ptr();
+	f->_setters_count = f->setters.size();
+	f->_setters_ptr = f->setters.is_empty() ? nullptr : f->setters.ptr();
+	f->_getters_count = f->getters.size();
+	f->_getters_ptr = f->getters.is_empty() ? nullptr : f->getters.ptr();
+	f->_keyed_setters_count = f->keyed_setters.size();
+	f->_keyed_setters_ptr = f->keyed_setters.is_empty() ? nullptr : f->keyed_setters.ptr();
+	f->_keyed_getters_count = f->keyed_getters.size();
+	f->_keyed_getters_ptr = f->keyed_getters.is_empty() ? nullptr : f->keyed_getters.ptr();
+	f->_indexed_setters_count = f->indexed_setters.size();
+	f->_indexed_setters_ptr = f->indexed_setters.is_empty() ? nullptr : f->indexed_setters.ptr();
+	f->_indexed_getters_count = f->indexed_getters.size();
+	f->_indexed_getters_ptr = f->indexed_getters.is_empty() ? nullptr : f->indexed_getters.ptr();
+	f->_builtin_methods_count = f->builtin_methods.size();
+	f->_builtin_methods_ptr = f->builtin_methods.is_empty() ? nullptr : f->builtin_methods.ptr();
+	f->_constructors_count = f->constructors.size();
+	f->_constructors_ptr = f->constructors.is_empty() ? nullptr : f->constructors.ptr();
+	f->_utilities_count = f->utilities.size();
+	f->_utilities_ptr = f->utilities.is_empty() ? nullptr : f->utilities.ptr();
+	f->_gds_utilities_count = f->gds_utilities.size();
+	f->_gds_utilities_ptr = f->gds_utilities.is_empty() ? nullptr : f->gds_utilities.ptr();
+	f->_methods_count = f->methods.size();
+	f->_methods_ptr = f->methods.is_empty() ? nullptr : f->methods.ptrw();
+	f->_lambdas_count = f->lambdas.size();
+	f->_lambdas_ptr = f->lambdas.is_empty() ? nullptr : f->lambdas.ptrw();
+	f->_container_types_count = f->container_types.size();
+	f->_container_types_ptr = f->container_types.ptr();
+#ifdef DEBUG_ENABLED
+	f->func_cname = (String(f->source) + " - " + String(f->name)).utf8();
+	f->_func_cname = f->func_cname.get_data();
+#endif
+	return f;
+}
+
+GDScriptFunction *GDScriptFunctionSerializer::deserialize(const Vector<uint8_t> &p_data, GDScript *p_script, Error &r_error) {
+	ERR_FAIL_NULL_V(p_script, nullptr);
+	Reader reader;
+	reader.data = p_data.ptr();
+	reader.size = p_data.size();
+	if (reader.u32() != MAGIC) {
+		r_error = ERR_FILE_UNRECOGNIZED;
+		return nullptr;
+	}
+	if (reader.u32() != FORMAT_VERSION) {
+		r_error = ERR_FILE_UNRECOGNIZED;
+		return nullptr;
+	}
+	GDScriptFunction *function = _read_function(reader, p_script);
+	if (function == nullptr || reader.failed || reader.pos != reader.size) {
+		if (function != nullptr) {
+			function->name = StringName("@discarded");
+			memdelete(function);
+		}
+		r_error = ERR_FILE_CORRUPT;
+		return nullptr;
+	}
+	r_error = OK;
+	return function;
+}
+
+#ifdef TOOLS_ENABLED
+
+void GDScriptFunctionSerializer::roundtrip(GDScript *p_script, int &r_replaced, int &r_skipped) {
+	for (const KeyValue<StringName, Ref<GDScript>> &E : p_script->subclasses) {
+		roundtrip(E.value.ptr(), r_replaced, r_skipped);
+	}
+
+	HashSet<GDScriptFunction *> seen;
+	Vector<GDScriptFunction *> functions;
+	auto add = [&](GDScriptFunction *p_function) {
+		if (p_function != nullptr && !seen.has(p_function)) {
+			seen.insert(p_function);
+			functions.push_back(p_function);
+		}
+	};
+	for (const KeyValue<StringName, GDScriptFunction *> &E : p_script->member_functions) {
+		add(E.value);
+	}
+	add(p_script->initializer);
+	add(p_script->implicit_initializer);
+	add(p_script->implicit_ready);
+	add(p_script->static_initializer);
+	add(p_script->_get_function);
+	add(p_script->_set_function);
+
+	HashMap<GDScriptFunction *, GDScriptFunction *> replacements;
+	for (GDScriptFunction *old_function : functions) {
+		Vector<uint8_t> data;
+		_failure_line = 0;
+		if (serialize(old_function, data) != OK) {
+			fprintf(stderr, "GDScript roundtrip: cannot save %s (serializer line %d)\n", (String(old_function->source) + " - " + String(old_function->name)).utf8().get_data(), _failure_line);
+			r_skipped++;
+			continue;
+		}
+		Error err = OK;
+		GDScriptFunction *new_function = deserialize(data, p_script, err);
+		if (new_function == nullptr) {
+			fprintf(stderr, "GDScript roundtrip: cannot load %s (error %d)\n", (String(old_function->source) + " - " + String(old_function->name)).utf8().get_data(), (int)err);
+			r_skipped++;
+			continue;
+		}
+		replacements.insert(old_function, new_function);
+		r_replaced++;
+	}
+
+	// A function removes the member function with its own name when it is deleted. Lambdas can have the same name as a
+	// real function (e.g. `_static_init`), so their names are replaced first.
+	auto forget_lambdas = [p_script](auto &&self, GDScriptFunction *p_function) -> void {
+		for (GDScriptFunction *lambda : p_function->lambdas) {
+			self(self, lambda);
+			p_script->lambda_info.erase(lambda);
+			lambda->name = StringName("@discarded");
+		}
+	};
+	for (const KeyValue<GDScriptFunction *, GDScriptFunction *> &R : replacements) {
+		GDScriptFunction *old_function = R.key;
+		GDScriptFunction *new_function = R.value;
+		const StringName name = old_function->name;
+		const GDScriptFunction *const *member = p_script->member_functions.getptr(name);
+		const bool is_member = member != nullptr && *member == old_function;
+
+		if (p_script->initializer == old_function) {
+			p_script->initializer = new_function;
+		}
+		if (p_script->implicit_initializer == old_function) {
+			p_script->implicit_initializer = new_function;
+		}
+		if (p_script->implicit_ready == old_function) {
+			p_script->implicit_ready = new_function;
+		}
+		if (p_script->static_initializer == old_function) {
+			p_script->static_initializer = new_function;
+		}
+		if (p_script->_get_function == old_function) {
+			p_script->_get_function = new_function;
+		}
+		if (p_script->_set_function == old_function) {
+			p_script->_set_function = new_function;
+		}
+		forget_lambdas(forget_lambdas, old_function);
+		memdelete(old_function); // Also removes the entry with its name from `member_functions`.
+		if (is_member) {
+			p_script->member_functions[name] = new_function;
+		}
+	}
+}
+
+#endif // TOOLS_ENABLED

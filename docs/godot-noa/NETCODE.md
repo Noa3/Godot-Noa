@@ -7,7 +7,7 @@ Godots Multiplayer (`MultiplayerAPI`, `MultiplayerSynchronizer`, `MultiplayerSpa
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 1 | `NetClock` (gemeinsame Uhr und Ticks), `NetInterpolator` (fremde Objekte glatt zeigen), `NetSnapshotBuffer`, `NetSimulatedPeer` (schlechte Verbindung testen) | dieser PR |
-| 2 | Kompakter Zustand: Quantisierung, Delta gegen bestätigten Stand, nur Nahes senden; exakte Weltpositionen (`WorldPosition` aus `large_world`) | geplant |
+| 2 | Kompakter Zustand: `NetBitWriter`/`NetBitReader`, `NetStateSchema` (Quantisierung, Delta), `NetReplicator` (nur Nahes, nur Geändertes, Bandbreitenlimit); exakte Weltpositionen (`WorldPosition` aus `large_world`) | Stufe 2 (PR auf Stufe 1 gestapelt) |
 | 3 | Vorhersage mit Korrektur (eigene Figur sofort, Server entscheidet, Abgleich per Wiederholung der Eingaben) | geplant |
 | 4 | Lag-Ausgleich auf dem Server (Treffer gegen den Zustand, den der Schütze gesehen hat) | geplant |
 | 5 | Rollback (optional, für Kampfspiele) | geplant |
@@ -24,6 +24,17 @@ Hinweise: Drehungen als `quaternion` oder `basis` übertragen, nicht als `rotati
 
 `NetSimulatedPeer` umhüllt einen beliebigen `MultiplayerPeer` und verzögert, verliert oder verdoppelt ankommende Pakete (`latency`, `jitter`, `loss`, `duplicate`, feste `set_random_seed` für wiederholbare Tests). Zuverlässige Pakete gehen nie verloren, sie kommen verspätet an wie bei einer erneuten Sendung; geordnete Pakete bleiben in Reihenfolge.
 
+## Stufe 2 benutzen: `NetReplicator`
+
+Für viele Objekte, die sich oft ändern (Spieler, Gegner, Geschosse). Der Server sendet jedem Client nur, was er braucht.
+
+1. `NetClock` und `NetReplicator` auf Server und allen Clients mit gleichem Namen und Pfad anlegen.
+2. `NetStateSchema` bauen: `add_vector3("position", -1000, 1000, 20)`, `add_quaternion("rotation")`, `add_int("health", 0, 100)` ... und im Replicator `schema` und `properties` setzen (ein Eigenschaftsname je Feld, gleiche Reihenfolge, auf beiden Seiten gleich).
+3. Jedes Objekt auf beiden Seiten mit `register_entity(node)` anmelden (gleicher Pfad gibt dieselbe ID; bei wechselnden Namen eigene ID übergeben). Ein `NetInterpolator` als Kind zeigt die Zustände glatt (seine Eigenschaften werden gesetzt).
+4. Optional auf dem Server: `interest_radius` und je Client `set_peer_view_entity(peer, id)` (die eigene Figur) oder `set_peer_view_position`; `bandwidth_limit` in Bytes pro Sekunde und Client.
+
+Wie es funktioniert: Jedes Paket hat eine Nummer; der Client bestätigt Pakete (unzuverlässig, kurz). Der Server sendet je Objekt nur die Felder, die sich gegenüber dem zuletzt bestätigten Stand um mindestens einen Quantisierungsschritt geändert haben. Fehlt dem Client der Bezugsstand (verlorenes Paket, Objekt neu), meldet er das und bekommt den vollen Stand. Ruhende Objekte werden nur noch einmal pro Sekunde wiederholt (bei unbestätigtem Stand viermal pro Sekunde). Beim Verlassen der Reichweite (mit 15 % Spielraum, damit nichts am Rand flackert) bekommt der Client `entity_left`. Defekte oder erfundene Pakete werden verworfen, nichts davon kann den Client zum Absturz bringen. Positionen als `WorldPosition` (`add_world_position`) laufen exakt über den Draht (Zelle als kleine Ganzzahl, Versatz mit z. B. 20 Bit).
+
 ## Gemessen (zwei Prozesse, ENet auf Loopback, Server sendet 10 Hz, Client 60 Bilder/s)
 
 Das Objekt bewegt sich auf einer bekannten Kurve der Serverzeit; der Client protokolliert jedes Bild (`tests/netcode`).
@@ -37,10 +48,21 @@ Das Objekt bewegt sich auf einer bekannten Kurve der Serverzeit; der Client prot
 
 Abweichung der Uhr des Clients von der Serverzeit: 2 bis 7 ms (bei 200 bis 400 ms Ping). Der Abstand vom Sollort ist gegen den eingestellten Rückstand gerechnet.
 
+### Stufe 2: 60 Objekte (jedes zweite bewegt sich, 20 Hz), ein Client, ENet auf Loopback
+
+`tests/netcode/run_repl.sh`. Ein Zustand: Position (Vector2, 16 Bit je Achse) und Leben (0 bis 100). Vergleich: ungepackt sind es etwa 28 Byte je Objekt und Sendung (Variant-Kodierung von Godots MultiplayerSynchronizer, geschätzt), also 60 × 20 × 28 ≈ 33 KB/s.
+
+| Verbindung | Reichweite | Server sendet | Fehler der angezeigten Position |
+| --- | --- | --- | --- |
+| 0 ms, ohne Verlust | alle 60 | 4,0 KB/s | 0,7 px Mittel |
+| 50 ms ±10, 5 % Verlust je Seite | 500 px (etwa 13 von 60 sichtbar) | 0,68 KB/s | 0,7 px Mittel, 15 px schlimmster Fall |
+| dasselbe, Limit 400 B/s | 500 px | 0,24 KB/s | 2,1 px Mittel |
+
 ## Test selbst ausführen
 
     bin/godot.<plattform>.editor... --headless --test --test-case="*NetClock*,*NetSnapshotBuffer*,*NetSimulatedPeer*,*NetInterpolator*"
     tests/netcode/run_test.sh <godot-binary> [latency] [jitter] [loss] [raw|interp] [delay] [seconds]
+    tests/netcode/run_repl.sh <godot-binary> [latency] [jitter] [loss] [radius] [limit] [seconds]
 
 ## Modul entfernen
 

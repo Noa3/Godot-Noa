@@ -30,10 +30,12 @@
 
 #pragma once
 
+#include "../net_bit_stream.h"
 #include "../net_clock.h"
 #include "../net_interpolator.h"
 #include "../net_simulated_peer.h"
 #include "../net_snapshot_buffer.h"
+#include "../net_state_schema.h"
 
 #include "core/os/os.h"
 #include "scene/2d/node_2d.h"
@@ -356,6 +358,221 @@ TEST_CASE("[SceneTree][NetInterpolator] draws the target between two received st
 	CHECK(target->get_position().x == doctest::Approx(20.0));
 
 	memdelete(target);
+}
+
+TEST_CASE("[NetBitStream] bits, varints and zigzag round trip") {
+	Ref<NetBitWriter> w;
+	w.instantiate();
+	w->write_bool(true);
+	w->write_uint(5, 3);
+	w->write_bits(0xABCDEF123456ULL, 48);
+	w->write_varint(300);
+	w->write_zigzag(-70000);
+	w->write_zigzag(12);
+	w->write_bits(UINT64_MAX, 64);
+	CHECK(w->get_bit_count() == 1 + 3 + 48 + 16 + 24 + 8 + 64);
+	Ref<NetBitReader> r;
+	r.instantiate();
+	r->set_bytes(w->get_bytes());
+	CHECK(r->read_bool() == true);
+	CHECK(r->read_uint(3) == 5);
+	CHECK(r->read_bits(48) == 0xABCDEF123456ULL);
+	CHECK(r->read_varint() == 300);
+	CHECK(r->read_zigzag() == -70000);
+	CHECK(r->read_zigzag() == 12);
+	CHECK(r->read_bits(64) == UINT64_MAX);
+	CHECK(r->is_valid());
+	// Reading past the end makes the reader invalid, it does not crash.
+	r->read_bits(9);
+	CHECK_FALSE(r->is_valid());
+}
+
+TEST_CASE("[NetBitStream] quantized floats, vectors, angles and rotations stay within their step") {
+	Ref<NetBitWriter> w;
+	w.instantiate();
+	w->write_float(12.345, -100, 100, 16);
+	w->write_vector3(Vector3(1.5, -20.25, 99.0), -128, 128, 16);
+	w->write_angle(-Math::PI / 2, 12);
+	const Quaternion q = Quaternion(Vector3(1, 2, 3).normalized(), 1.1);
+	w->write_quaternion(q, 10);
+	Ref<NetBitReader> r;
+	r.instantiate();
+	r->set_bytes(w->get_bytes());
+	CHECK(r->read_float(-100, 100, 16) == doctest::Approx(12.345).epsilon(0.0005));
+	const Vector3 v = r->read_vector3(-128, 128, 16);
+	CHECK(v.distance_to(Vector3(1.5, -20.25, 99.0)) < 0.01);
+	CHECK(Math::angle_difference(r->read_angle(12), -Math::PI / 2) == doctest::Approx(0.0).epsilon(0.01));
+	const Quaternion q2 = r->read_quaternion(10);
+	CHECK(q.angle_to(q2) < 0.01);
+	CHECK(r->is_valid());
+	CHECK(NetBitWriter::quantize_float(0.5, 0, 1, 8) == doctest::Approx(0.5).epsilon(0.01));
+	// A quaternion and its negative are the same rotation.
+	Ref<NetBitWriter> w2;
+	w2.instantiate();
+	w2->write_quaternion(Quaternion(-q.x, -q.y, -q.z, -q.w), 10);
+	r->set_bytes(w2->get_bytes());
+	CHECK(q.angle_to(r->read_quaternion(10)) < 0.01);
+}
+
+static Ref<NetStateSchema> make_schema() {
+	Ref<NetStateSchema> s;
+	s.instantiate();
+	s->add_vector3("position", -1000, 1000, 20);
+	s->add_quaternion("rotation");
+	s->add_int("health", 0, 100);
+	s->add_bool("crouching");
+	s->add_variant("name");
+	return s;
+}
+
+static Array make_state(const Vector3 &p_pos, int p_health, bool p_crouch, const String &p_name) {
+	Array a;
+	a.push_back(p_pos);
+	a.push_back(Quaternion(Vector3(0, 1, 0), 0.5));
+	a.push_back(p_health);
+	a.push_back(p_crouch);
+	a.push_back(p_name);
+	return a;
+}
+
+TEST_CASE("[NetStateSchema] full state round trip") {
+	Ref<NetStateSchema> s = make_schema();
+	const Array state = make_state(Vector3(10.5, 2, -300), 77, true, "Anna");
+	const PackedByteArray bytes = s->encode(state);
+	const Array back = s->decode(bytes);
+	REQUIRE(back.size() == 5);
+	CHECK(Vector3(back[0]).distance_to(Vector3(10.5, 2, -300)) < 0.01);
+	CHECK(int(back[2]) == 77);
+	CHECK(bool(back[3]) == true);
+	CHECK(String(back[4]) == "Anna");
+	// The sender can know what the receiver sees.
+	const Array q = s->quantize(state);
+	CHECK(Vector3(q[0]).is_equal_approx(Vector3(back[0])));
+}
+
+TEST_CASE("[NetStateSchema] a delta is smaller and applies on the baseline") {
+	Ref<NetStateSchema> s = make_schema();
+	const Array a = make_state(Vector3(10, 2, -300), 77, false, "Anna");
+	Array b = a.duplicate();
+	b[0] = Vector3(10.2, 2, -300);
+	const PackedByteArray full = s->encode(b);
+	const Array base = s->quantize(a);
+	const PackedByteArray delta = s->encode(b, base);
+	CHECK(delta.size() < full.size());
+	const Array decoded = s->decode(delta, base);
+	REQUIRE(decoded.size() == 5);
+	CHECK(Vector3(decoded[0]).distance_to(Vector3(10.2, 2, -300)) < 0.01);
+	CHECK(int(decoded[2]) == 77);
+	CHECK(String(decoded[4]) == "Anna");
+	// Nothing changed (apart from noise below the step size): only the header and the change bits.
+	Array same = a.duplicate();
+	same[0] = Vector3(10.0000001, 2, -300);
+	const PackedByteArray nothing = s->encode(same, base);
+	CHECK(nothing.size() <= 2);
+	// A delta without its baseline is refused, not guessed.
+	CHECK(s->decode(delta).is_empty());
+	CHECK(s->decode(delta, Array()).is_empty());
+}
+
+TEST_CASE("[NetStateSchema] damaged data never crashes") {
+	Ref<NetStateSchema> s = make_schema();
+	const Array base = s->quantize(make_state(Vector3(1, 2, 3), 5, false, "x"));
+	uint64_t seed = 12345;
+	for (int round = 0; round < 500; round++) {
+		PackedByteArray junk;
+		const int n = round % 40;
+		for (int i = 0; i < n; i++) {
+			seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+			junk.push_back(uint8_t(seed >> 56));
+		}
+		s->decode(junk);
+		s->decode(junk, base);
+	}
+	// Truncated real data is refused.
+	PackedByteArray good = s->encode(make_state(Vector3(1, 2, 3), 5, true, "Tom"));
+	PackedByteArray cut = good.slice(0, good.size() - 3);
+	CHECK(s->decode(cut).is_empty());
+}
+
+TEST_CASE("[NetStateSchema] fields can be saved as data") {
+	Ref<NetStateSchema> s = make_schema();
+	Ref<NetStateSchema> t;
+	t.instantiate();
+	t->set_fields(s->get_fields());
+	CHECK(t->get_field_count() == 5);
+	CHECK(t->find_field("health") == 2);
+	const Array state = make_state(Vector3(1, 1, 1), 9, false, "x");
+	CHECK(t->encode(state) == s->encode(state));
+}
+
+TEST_CASE("[NetSnapshotBuffer] exact world positions are interpolated exactly (needs the large world module)") {
+	if (!ClassDB::class_exists("WorldPosition")) {
+		return;
+	}
+	auto make = [](const Vector3i &p_cell, const Vector3 &p_offset, int p_space) {
+		Variant v = ClassDB::instantiate("WorldPosition");
+		Object *o = v;
+		o->set("space_id", p_space);
+		o->set("cell", p_cell);
+		o->set("offset", p_offset);
+		return v;
+	};
+	Ref<NetSnapshotBuffer> buf;
+	buf.instantiate();
+	// 3 million meters from the origin, where a float cannot tell 1 m steps apart reliably.
+	buf->push(0.0, make_values(make(Vector3i(3000, 0, 0), Vector3(0.25, 0, 0), 0)));
+	buf->push(1.0, make_values(make(Vector3i(3000, 0, 0), Vector3(4.25, 0, 0), 0)));
+	const Array mid_sample = buf->sample(0.5);
+	Object *mid = mid_sample[0];
+	REQUIRE(mid != nullptr);
+	CHECK(Vector3i(mid->get("cell")) == Vector3i(3000, 0, 0));
+	CHECK(Vector3(mid->get("offset")).x == doctest::Approx(2.25));
+	// A jump into another space is not interpolated.
+	buf->push(2.0, make_values(make(Vector3i(0, 0, 0), Vector3(1, 0, 0), 5)));
+	const Array held_sample = buf->sample(1.5);
+	Object *held = held_sample[0];
+	REQUIRE(held != nullptr);
+	CHECK(int(held->get("space_id")) == 0);
+	CHECK(Vector3(held->get("offset")).x == doctest::Approx(4.25));
+}
+
+TEST_CASE("[NetStateSchema] exact world positions (needs the large world module)") {
+	if (!ClassDB::class_exists("WorldPosition")) {
+		return; // Not part of this build.
+	}
+	Ref<NetStateSchema> s;
+	s.instantiate();
+	s->add_world_position("where");
+	s->add_bool("flag");
+	Variant created = ClassDB::instantiate("WorldPosition");
+	Object *wp = created;
+	wp->set("space_id", 3);
+	wp->set("cell", Vector3i(-1500000, 7, 123456));
+	wp->set("offset", Vector3(12.25, -300.5, 400.125));
+	Array state;
+	state.push_back(created);
+	state.push_back(true);
+	const PackedByteArray bytes = s->encode(state);
+	// Cell and space are exact, the offset is exact to about 1 mm.
+	CHECK(bytes.size() < 20);
+	const Array back = s->decode(bytes);
+	REQUIRE(back.size() == 2);
+	Object *b = back[0];
+	REQUIRE(b != nullptr);
+	CHECK(int(b->get("space_id")) == 3);
+	CHECK(Vector3i(b->get("cell")) == Vector3i(-1500000, 7, 123456));
+	CHECK(Vector3(b->get("offset")).distance_to(Vector3(12.25, -300.5, 400.125)) < 0.005);
+	// A delta in which only the flag changed does not carry the position again.
+	Array next = state.duplicate();
+	next[1] = false;
+	const PackedByteArray delta = s->encode(next, s->quantize(state));
+	CHECK(delta.size() <= 2);
+	const Array applied = s->decode(delta, s->quantize(state));
+	REQUIRE(applied.size() == 2);
+	CHECK(bool(applied[1]) == false);
+	Object *kept = applied[0];
+	REQUIRE(kept != nullptr);
+	CHECK(Vector3i(kept->get("cell")) == Vector3i(-1500000, 7, 123456));
 }
 
 } // namespace TestNetcode

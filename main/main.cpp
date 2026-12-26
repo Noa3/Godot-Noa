@@ -4743,8 +4743,11 @@ int Main::start() {
 				OS::get_singleton()->benchmark_end_measure("Startup", "Load Autoloads");
 
 				// Godot-Noa: a dedicated server export starts its runtime (stop signals, console commands). Modules that are left out do nothing here.
-				if (Object *server_runtime = Engine::get_singleton()->get_singleton_object("ServerRuntime")) {
-					server_runtime->call(SNAME("_on_main_started"));
+				// The check comes first: get_singleton_object() prints an error when the module is not in the build.
+				if (Engine::get_singleton()->has_singleton("ServerRuntime")) {
+					if (Object *server_runtime = Engine::get_singleton()->get_singleton_object("ServerRuntime")) {
+						server_runtime->call(SNAME("_on_main_started"));
+					}
 				}
 			}
 		}

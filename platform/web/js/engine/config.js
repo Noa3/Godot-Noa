@@ -247,7 +247,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 * -  ``'compile'``: the download is over, the browser is compiling the engine (WebAssembly). No percentage is available.
 		 * -  ``'prepare'``: the engine is compiled, its file system is being set up. No percentage is available.
 		 * -  ``'start'``: the engine boots, loads the project and runs the first frame. No percentage is available.
-		 * -  ``'ready'``: the first frame has been drawn.
+		 * -  ``'ready'``: the engine has drawn its first frame (reported by the engine itself, also when it runs in a worker), or has quit before that.
 		 *
 		 * The page can only repaint between the stages, not inside one: while the engine boots in the page's main thread,
 		 * the browser cannot update the page (except for CSS animations that run on the compositor). Before ``'start'``
@@ -379,9 +379,10 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	/**
 	 * @ignore
 	 * @param {function()} cleanup
+	 * @param {function()=} onFirstFrame
 	 * @return {!Object}
 	 */
-	Config.prototype.getGodotConfig = function (cleanup) {
+	Config.prototype.getGodotConfig = function (cleanup, onFirstFrame) {
 		// Try to find a canvas
 		if (!(this.canvas instanceof HTMLCanvasElement)) {
 			const nodes = document.getElementsByTagName('canvas');
@@ -419,6 +420,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 			'debugPort': this.debugPort,
 			'onExecute': this.onExecute,
 			'onTerminatePID': this.onTerminatePID,
+			'onFirstFrame': onFirstFrame,
 			'onExit': function (p_code) {
 				cleanup(); // We always need to call the cleanup callback to free memory.
 				if (typeof (onExit) === 'function') {

@@ -210,6 +210,9 @@ const Engine = (function () {
 					try {
 						config = me.config.getGodotConfig(function () {
 							me.rtenv = null;
+							reportStage(me, 'ready'); // The engine quit, there will be no first frame.
+						}, function () {
+							reportStage(me, 'ready');
 						});
 					} catch (e) {
 						return Promise.reject(e);
@@ -235,8 +238,6 @@ const Engine = (function () {
 							me.rtenv['callMain'](me.config.args);
 							initPromise = null;
 							me.installServiceWorker();
-							// The first frame has been drawn when `callMain` returns (single-threaded builds).
-							reportStage(me, 'ready');
 							resolve();
 						});
 					});

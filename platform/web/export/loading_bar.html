@@ -506,12 +506,14 @@ const engine = new Engine(GODOT_CONFIG);
 			},
 			'onStage': onStage,
 		}).then(() => {
-			// The same as 'ready' for an engine file from before the stages existed.
+			// With stages, the page is hidden by the 'ready' stage (the first frame). The game has started here, but
+			// with the engine in a worker it may not have drawn yet. Without stages (an engine file from before they
+			// existed) this is the only signal there is.
 			if (!stageSeen) {
 				engineReady = true;
-			}
-			if (!held) {
-				setStatusMode('hidden');
+				if (!held) {
+					setStatusMode('hidden');
+				}
 			}
 		}, displayFailureNotice);
 	}

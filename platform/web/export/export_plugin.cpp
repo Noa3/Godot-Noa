@@ -417,7 +417,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/export_icon"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/custom_html_shell", PROPERTY_HINT_FILE, "*.html"), ""));
 	// Godot-Noa: ready-made pages with a loading bar (like the WebGL templates in Unity). "Classic" is the page that Godot has always exported.
-	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "html/template", PROPERTY_HINT_ENUM, "Classic,Loading Bar,Thin Loading Bar"), 0));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "html/template", PROPERTY_HINT_ENUM, "Classic,Loading Bar,Thin Loading Bar"), 1));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::COLOR, "html/loading_bar_color", PROPERTY_HINT_COLOR_NO_ALPHA), Color(1.0, 0.769, 0.271)));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/head_include", PROPERTY_HINT_MULTILINE_TEXT, "monospace,no_wrap"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "html/canvas_resize_policy", PROPERTY_HINT_ENUM, "None,Project,Adaptive"), 2));

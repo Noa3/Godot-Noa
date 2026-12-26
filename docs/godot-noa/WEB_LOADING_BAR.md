@@ -9,8 +9,8 @@ Export preset (Web) > `Html > Template`:
 
 | Template | What the player sees |
 | --- | --- |
-| Classic (default) | The page Godot has always exported (boot splash and a plain `<progress>` element). Existing presets keep it. |
-| Loading Bar | The boot splash with a bar, the stage in words ("Downloading", "Compiling the engine", "Starting the game"), percent and megabytes while downloading, and three steps (Download, Prepare, Start). English and German texts, chosen by the browser language. |
+| Classic | The page Godot has always exported (boot splash and a plain `<progress>` element). Web presets saved before this option existed keep it. |
+| Loading Bar (default for new presets) | The boot splash with a bar, the stage in words ("Downloading", "Compiling the engine", "Starting the game"), percent and megabytes while downloading, and three steps (Download, Prepare, Start). English and German texts, chosen by the browser language. |
 | Thin Loading Bar | Only a thin bar at the bottom edge, no text (the text stays for screen readers). |
 
 `Html > Loading Bar Color` sets the bar color (default gold). The splash image and background color are the
@@ -42,7 +42,11 @@ frames during a 1.5 s blocked start). Before the start the engine waits one fram
 game" is on screen first. This wait only happens when the page asks for stages.
 
 Builds made with `proxy_to_pthread=yes` run the engine in a worker. There the page stays responsive, but
-`callMain` may return before the first frame, so "Done" can come slightly early. Not tested.
+`callMain` returns long before the first frame, so the page used to hide too early (an empty canvas for
+a moment, measured: 0.2 to 0.5 s). The engine now reports the first frame itself (`godot_js_os_first_frame`,
+called after the first main loop iteration), and the "ready" stage comes from that, in every build. In such
+a build `JavaScriptBridge.eval` runs in the worker, which has no `window`, so `GodotNoaLoading` cannot be
+called from the game there.
 
 ## Feeding the bar from the game (for example shader warm-up)
 

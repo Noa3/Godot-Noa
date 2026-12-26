@@ -177,6 +177,8 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
 	// Immediately run the first iteration.
 	// We are inside an animation frame, we want to immediately draw on the newly setup canvas.
 	main_loop_callback();
+	// Godot-Noa: tell the page that the first frame has been drawn (for the page's loading screen).
+	godot_js_os_first_frame();
 
 	return os->get_exit_code();
 }

@@ -51,6 +51,7 @@ class RenderForwardClusteredPT : public RenderForwardClustered {
 	uint32_t rt_capture_preload_version = 0;
 
 	bool _setup_rt();
+	RTViewportState *_rt_record_and_build(const RenderDataRD *p_render_data, uint32_t p_rt_flags, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index);
 	void _record_rt_captures(const RenderDataRD *p_render_data, uint32_t p_rt_flags, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index);
 	bool _record_rt_capture(RD::DrawListID p_draw_list, uint32_t p_element);
 	bool _rt_capture_variant_ready(const SceneShaderForwardClustered::ShaderData *p_shader);

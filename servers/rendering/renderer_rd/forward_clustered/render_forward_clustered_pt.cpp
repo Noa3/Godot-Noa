@@ -299,8 +299,7 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 			pt_sky_screen = raytracing->rt_has_sky_texture(rb.ptr());
 		}
 
-		_record_rt_captures(p_render_data, rt_flags, samplers, scene_uniform_buffer_index);
-		rt_state = raytracing->build_tlas(p_render_data, rt_flags, rt_capture_requests);
+		rt_state = _rt_record_and_build(p_render_data, rt_flags, samplers, scene_uniform_buffer_index);
 		if (rt_state) {
 			if (rt_flags & SceneShaderRaytracing::RT_FLAG_DECALS_ENABLED) {
 				raytracing->build_decal_volumes(rt_state, p_render_data);
@@ -722,6 +721,13 @@ bool RenderForwardClusteredPT::_setup_rt() {
 	}
 
 	return true;
+}
+
+// Phases 1 and 2 of the frame (see the comment at the top): records the captures of deformed surfaces and builds the
+// acceleration structures of this view. Needs the scene uniform buffer of the view and fresh surface caches.
+RTViewportState *RenderForwardClusteredPT::_rt_record_and_build(const RenderDataRD *p_render_data, uint32_t p_rt_flags, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index) {
+	_record_rt_captures(p_render_data, p_rt_flags, p_samplers, p_uniform_buffer_index);
+	return raytracing->build_tlas(p_render_data, p_rt_flags, rt_capture_requests);
 }
 
 void RenderForwardClusteredPT::_record_rt_captures(const RenderDataRD *p_render_data, uint32_t p_rt_flags, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index) {

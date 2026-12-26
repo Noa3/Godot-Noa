@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="tilemap_scale"
+run/main_scene="res://main.tscn"
+
+[physics]
+
+2d/physics_engine="GodotPhysics2D"

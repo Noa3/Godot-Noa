@@ -1,0 +1,266 @@
+# Godot-Noa: differences from Godot 4.8
+
+This is the living list of what Godot-Noa does differently from the official **Godot 4.8** (stable, released 2026-12-10). Upstream does not mark 4.8 as an "LTS" release, so this page says "Godot 4.8". It is kept by hand, one short entry per change, and every pull request that adds or changes something users can see adds its own line (see [How to keep this file current](#how-to-keep-this-file-current)).
+
+The root `README.md` is a separate, later piece of work. This page is the detailed list.
+
+## How to read this page
+
+**Base.** Godot-Noa follows upstream `master`, which is **4.9-dev** (`version.py`), not the 4.8 branch. Upstream `master` is merged in, never rebased ([FORK.md](FORK.md)). So a Godot-Noa build contains two kinds of difference from 4.8:
+
+1. **Upstream's own 4.9-dev work.** It is not ours and is not listed here. Look at upstream's changelog for it. Everything that is already in 4.8 (for example `Trail3D`, texture streaming, the `net10.0` / C# 14 move) is upstream's too.
+2. **Godot-Noa's work**, which is what this page lists. A few entries are ported upstream pull requests or third-party code, and they say so.
+
+**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `b638e520a3`, 2026-12-26) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
+
+**Status tags**
+
+| Tag | Meaning |
+|---|---|
+| **default** | Active in a normal build or project without doing anything. |
+| **new projects** | A project setting that is off for existing projects and on for projects created with Godot-Noa. Existing projects keep their look. |
+| **option** | Off until the developer switches it on (project setting, export option or a script call). |
+| **module** | An engine module that does nothing until a scene or script uses its classes. Where noted it is left out of slim exports when unused, and it can be removed at build time with `scons module_<name>_enabled=no`. |
+| **package** | Optional. It is installed into a project or the editor and is not part of the engine. |
+| **tool** | Editor only. It is not in exported games. |
+
+Documents under `docs/godot-noa/` are linked where they exist. Several of them are still in German (the code and this page are English).
+
+## Fork basics
+
+- **Name and versions.** Releases are named `Godot-Noa_<godot version>-<counter>` (for example `Godot-Noa_4.9-1`). No release has been tagged yet. [FORK.md](FORK.md)
+- **Updates from upstream.** `tools/godot-noa/sync_upstream.sh` merges upstream; the fork's own code lives in new files and folders where possible to keep merges small. [FORK.md](FORK.md)
+- **No GitHub CI.** The inherited workflows only run when started by hand (`workflow_dispatch`). Builds and tests run locally. [FORK.md](FORK.md)
+- **Licence.** Upstream code stays MIT. Material newly written for Godot-Noa carries extra terms that forbid using it to train AI models ([LICENSE-NOA.md](../../LICENSE-NOA.md)). The file is marked as a draft, not reviewed by a lawyer. Code from Blazium and NVIDIA stays under its own MIT licence and cannot be covered by this clause.
+- **Look.** Dark grey editor with a gold accent (`#FFC445`) and a new cat-head logo. The original blue is still available as the editor theme preset **Godot Blue**. [BRANDING.md](BRANDING.md)
+- **Own editor translations.** Texts added by the fork are in `editor/translations/godot_noa/` (German so far) and never touch upstream's `.po` files. [TRANSLATIONS.md](TRANSLATIONS.md)
+- **Community fixes.** Upstream pull requests that were rejected or are still open were ported in batches (PRs #12, #24, #31). Batch 1 was tested, batches 2, 4 and 5 are marked "untested" in their pull requests. Each commit names the original upstream PR. Later "port check" commits (PRs #331, #335) restore upstream changes that a merge had lost.
+
+## Editor: a Unity-style workflow
+
+Goal: the same elements and workflows as Unity (hierarchy, components, prefabs, project window), not a pixel copy. Only layout and behaviour are followed, never Unity assets. [UI-REWORK.md](UI-REWORK.md), [UNITY_GAPS.md](UNITY_GAPS.md)
+
+![Project window, two-column layout](images/changes/project-window-two-column.png)
+
+- **Layout** (**default**). Panels are named Hierarchy, Project and Console, the run bar is centred, and Step was added. Layout presets "2 by 3", "Tall" and "Wide" are in the Layout menu.
+- **Keyboard shortcuts** (**default**). A Unity shortcut preset is applied at start; Godot's own shortcuts stay available through the editor setting `interface/keyboard_shortcuts/preset`. Some Unity commands have no Godot equivalent yet, the list is in [UI-REWORK.md](UI-REWORK.md).
+- **Hierarchy.** Unity-style create menu, instanced scenes in blue, a prefab breadcrumb with a back arrow, and **H / Shift+H** to hide or isolate nodes in the viewports. Hiding is editor-only: the node's `visible` property and the scene file are not changed.
+- **Inspector.** Header with name and tag, component blocks (Active, Move, Remove), Transform block on top with Godot's base classes folded (switchable), a lock button and extra Inspector windows.
+- **Prefabs.** Variants, Revert and Apply, an Overrides dialog with Apply and Revert per entry, an Overrides button on selected instances, overrides on child nodes, and removed nodes of an instance are saved.
+- **Project window.** One-column or two-column layout (menu), two-column with breadcrumb, size slider and thumbnails. Create menu with in-place naming, `t:` type filter, asset labels with an `l:` filter, an Assets root and saved searches under Favorites.
+- **Console.** Identical messages are collapsed even when not adjacent, and **Error Pause** is in Project > Tools > Console.
+- **Tags, layers, components.** `NodeTags` (one tag per node), a layer collision matrix, and `GetComponent` / `AddComponent`-style helpers for nodes (module `unity_api`, which also adds a `Mathf` class). [UNITY_GAPS.md](UNITY_GAPS.md)
+- **Timeline** (module). `TimelineAsset` and a `Timeline` node with an editor panel, audio and signal tracks. The Animator parameter panel and script API follow Unity's names.
+- **Visual graph view of scripts** (module `graph_script`, **tool**). Right-click a `.gd` file and choose **Open as Visual Graph**. The `.gd` file stays the only source; the graph is a second view of the same file, with flow wires, collapsed values and a minimap. [VISUAL_SCRIPT.md](VISUAL_SCRIPT.md)
+
+![Script shown as a graph](images/changes/visual-script-graph.png)
+
+- **Shader graph editor** (**tool**). `VisualShader` gets a floating Blackboard, Graph Inspector and Main Preview, a search popup and error marks, the way Unity's Shader Graph is organised. [GRAPH_EDITOR.md](GRAPH_EDITOR.md)
+
+![Graph editor panels](images/changes/graph-editor-panels.png)
+
+- **Background work** (**default**, **tool**). A Background Tasks window shows work on worker threads; the import after a file change runs in the background without the blocking dialog (setting `editor/import/background_import`, on by default), and Play and Export wait for it. Scene import processes meshes and several glTF scenes in parallel (see [Performance](#performance)). [BACKGROUND_TASKS.md](BACKGROUND_TASKS.md), [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md)
+- **Stall log** (**option**, **tool**). `interface/editor/performance/log_blocking_operations_ms` prints every operation that blocks the main thread longer than the given time. [STALL_LOG.md](STALL_LOG.md)
+- **Opening older projects.** "Back Up Project First" is pre-selected, and "Check Compatibility" reports classes and API that this build does not know. The file formats are unchanged, so a project that opens in upstream 4.9 opens here. [COMPATIBILITY.md](COMPATIBILITY.md)
+- **Share Project** writes a clean ZIP and warns about older editor versions. **GDExtensions** can be disabled per project (`gdextension/disabled_extensions`), and an export leaves disabled libraries out.
+- **Quality levels and project templates** (**default** for new projects from a template). See [Rendering](#rendering).
+- **Rust** (**package**). Not built into the engine: the editor-only `rust_support` module adds Project > Tools > Set Up Rust Project (a [godot-rust](https://github.com/godot-rust/gdext) GDExtension template) and a background Rust Build button. [RUST.md](RUST.md)
+
+## Rendering
+
+The rule for everything below that changes how a picture looks: it is an **option** or **new projects**, so an existing project looks the same after switching to Godot-Noa. Fixes of plain bugs are listed separately at the end.
+
+### Quality, lighting and materials
+
+- **Quality levels** (module `render_quality`, **option**). `RenderQuality` offers Low, Medium, High, Ultra and Custom (setting `rendering/quality/level`, also changeable at run time by script so players can pick). Custom, the default, changes nothing. Templates for new projects start with a level. [GRAFIK.md](GRAFIK.md)
+- **Downloadable project templates.** Templates live in the repository under `templates/` and are downloaded only when chosen in the New Project dialog, so the editor stays small. [GRAFIK.md](GRAFIK.md)
+- **Ray tracing and path tracing** (**option**). Ported from [NVIDIA's path tracer](https://github.com/NVIDIA-RTX/godot) (MIT) on top of 4.9-dev. The master switch `rendering/raytracing/enabled` is off by default; modes are Off, Ray tracing (preview) and Path tracing, and `allow_player_switch` lets a game offer the choice to players. A built-in denoiser works on any GPU that has Vulkan ray-tracing pipelines; NVIDIA's DLSS Ray Reconstruction is NVIDIA-only. Light selection with ReSTIR DI and a radiance cache (stage 1) are in. The page itself still says "work in progress". [RAYTRACING.md](RAYTRACING.md)
+
+![Raster, ray tracing and path tracing](images/changes/path-tracing-modes.jpg)
+
+- **GTAO** (**option**). `Environment.ssao_method` can be set to Ground-Truth AO in Forward+; ASSAO stays the default. An ambient-occlusion override can also be placed in a post-processing volume. [GTAO.md](GTAO.md)
+- **Material and shadow corrections** (**new projects**). Each of these is a project setting that is off for existing projects: whiteout blending of detail normal maps (`rendering/textures/detail_normal/whiteout_blend`) and of triplanar normals (`rendering/textures/triplanar/whiteout_normal_blend`), height-correlated specular occlusion in the DFG table (`rendering/reflections/specular_dfg/height_correlated`), specular occlusion relative to the environment (`rendering/reflections/specular_occlusion/relative_to_environment`), a wider blend of soft sun shadow splits (`rendering/lights_and_shadows/directional_shadow/narrow_split_blend`), multi-bounce AO now also in Mobile and Compatibility (`rendering/lights_and_shadows/multi_bounce_occlusion/enabled`), and energy-conserving Burley diffuse (`rendering/shading/burley_diffuse/energy_conserving`). The ranked list with the reasons is in [MATERIAL_CHECKS.md](MATERIAL_CHECKS.md); each setting has its own page, for example [DETAIL_NORMALS.md](DETAIL_NORMALS.md) and [BURLEY_DIFFUSE.md](BURLEY_DIFFUSE.md).
+- **Mobile and Compatibility renderers.** Multiple-scattering specular compensation, a cheap subsurface wrap light (`rendering/environment/subsurface_scattering/wrap_light`, **option**), and a switch for adding the first shadowed light in linear space (**option**). [COMPAT_LIGHT_SUM.md](COMPAT_LIGHT_SUM.md)
+- **AtmosphereSkyMaterial** (module `atmosphere`). A physically based sky with multiple scattering (Rayleigh, Mie, ozone), after the published model of Hillaire (2020), with optional light colouring and aerial perspective. [ATMOSPHERE.md](ATMOSPHERE.md)
+
+![Sky through the day](images/changes/atmosphere-times-of-day.jpg)
+
+- **SurfaceLayerMaterial** (module `surface_layers`). Moss, dirt, dust or snow laid over any material by surface direction, noise and height, triplanar, no UVs needed. [MATERIAL_LAYERS.md](MATERIAL_LAYERS.md)
+
+![Surface layers in three renderers](images/changes/surface-layers.png)
+
+- **SurfaceWeather** (module `weather`). One node makes all meshes below it wet or snowy, with puddles and ripples; `transition_to()` fades between states. [WEATHER.md](WEATHER.md)
+
+![Dry, wet and snow](images/changes/surface-weather.jpg)
+
+- **Material types** (module `material_types`). `SheenMaterial` (cloth), `IridescentMaterial`, `SkinMaterial`, `HairMaterial` and an eye material. Nothing changes until one is assigned. [MATERIAL_TYPES.md](MATERIAL_TYPES.md)
+
+![Sheen, iridescent, skin, hair and eye](images/changes/material-types.png)
+
+- **Translucent materials.** `TranslucentMaterial` presets with transmittance in centimetres, and a leaf preset that uses a back light instead of shadow-map thickness.
+- **Post-processing** (module `post_process`). Volumes and profiles with vignette, chromatic fringe, film grain, local exposure and the ambient-occlusion override, custom effects written as shaders with an editor preview, Forward+ and Mobile. Nothing is drawn unless a volume reaches the camera. [POSTPROCESSING.md](POSTPROCESSING.md)
+
+![Post-processing volumes](images/changes/post-process-volumes.jpg)
+
+### Geometry and visibility
+
+- **BBMesh** (module, **default** on). A cluster level-of-detail system for large static meshes, built on meshoptimizer (MIT). It can be turned off with `rendering/bb_mesh/enabled`; automatic use on big meshes (`auto_apply`) stays off. Limits: selection runs on the CPU, static triangle meshes only. A GPU version is only a design note so far. [BBMESH.md](BBMESH.md), [BBMESH_GPU.md](BBMESH_GPU.md)
+- **Rooms and portals** (module `room_culling`, **option**: only active with a `RoomCulling3D` node). `Room3D` boxes and `Portal3D` doors; hidden rooms are skipped when culling, which cooperates with occlusion culling. [ROOM_CULLING.md](ROOM_CULLING.md)
+- **Dynamic resolution** (module, **option**, off by default). `DynamicResolution` follows the GPU time with a minimum and maximum scale; project setting `rendering/scaling_3d/dynamic_resolution/enabled`.
+- **Upscaler plug-in interface** (**default**, no vendor code). A small interface so DLSS, FSR 4 or XeSS can be added as packages. No NVIDIA or AMD code or binary is in the repository. [UPSCALER_PACKAGES.md](UPSCALER_PACKAGES.md)
+- **Indirect draws with a GPU-side count** in `RenderingDevice` (PR #316), the base for GPU-driven rendering.
+
+### Bug fixes found while checking
+
+Not switchable, they only remove wrong results: NaN in box-projected reflections along an axis (#406), a wrong filter step of the reflection probe at roughness 1.0 (#400), a division by zero in bent-normal specular occlusion (#184), the subsurface-scattering blur that bled over depth edges (#311), and invalid ray-tracing hit groups (#180, VUID 07999).
+
+![Subsurface scattering, before and after the fix](images/changes/sss-leak-before-after.png)
+
+## 2D
+
+- **Sorting Layers** (**default**, no effect until used). Named layers and `order_in_layer` on every `CanvasItem` (project setting `rendering/2d/sorting/layers`), as in Unity. Scenes without them draw as before. [SORTING_LAYERS.md](SORTING_LAYERS.md)
+- **Light maps in the Inspector** (module `look_2d`, **tool**). `Sprite2D` shows a Light Maps block with Normal Map and Specular Map slots and a one-click setup. [LOOK_2D.md](LOOK_2D.md)
+
+![Light maps block in the Inspector](images/changes/light-maps-inspector.png)
+
+- **SpriteSheet and SpriteSlice** (module `sprite_sheet`). Named regions on a texture with pivot, 9-slice border and outline. [SPRITE_SHEET.md](SPRITE_SHEET.md)
+- **NavigationMover2D.** See [Navigation](#navigation).
+- **Tile map scale check.** Measured numbers for `TileMapLayer` with Unity-sized scenes, no engine change. [TILEMAP_SCALE.md](TILEMAP_SCALE.md)
+
+## Particles and effects
+
+- **ParticleSystem3D** (module `particle_system`). A Unity-style timeline on `GPUParticles3D`: duration, looping, loop count, bursts, rate curve. [PARTIKEL.md](PARTIKEL.md), [UNITY_PARTICLES.md](UNITY_PARTICLES.md)
+- **Emission shapes.** Cone, hemisphere, circle, edge and rectangle, with direction from the shape (`ParticleProcessMaterial`).
+- **Particles in the shader editor.** Force nodes, templates and a "VFX block" set (Gravity, Drag, Turbulence, age, colour over life) as `VisualShader` nodes with an editor preview. [VFX_GRAPH_BLOECKE.md](VFX_GRAPH_BLOECKE.md)
+
+![Particle timeline cases](images/changes/particle-system-timeline.png)
+
+## Audio
+
+- **Audio mixer** (module `audio_mixer`). Snapshots with timed blending, named parameters so scripts need no bus numbers, and `AudioEffectDuck` (lower a bus while another is loud). Nothing happens until a script calls it. [AUDIO_MIXER.md](AUDIO_MIXER.md)
+- **AudioShapePlayer3D / 2D** (module `spatial_audio`). One voice for a stream, road or forest: it plays from the point of its shape that is nearest to the listener. [SPATIAL_AUDIO.md](SPATIAL_AUDIO.md)
+- **AudioOcclusion3D / 2D.** Walls between source and listener damp the sound, with a per-frame query budget (`audio/occlusion/max_queries_per_frame`, default 64).
+- **Many sources, cheaper.** Virtual loops and a voice limit (new projects get virtual loops), measurements in [AUDIO_MESSUNG.md](AUDIO_MESSUNG.md).
+- **Speaker and headphone modes.** `audio/driver/speaker_mode` (default Automatic) for stereo, 3.1, 5.1 and 7.1, centre and LFE level per source, and a binaural headphone mode (`audio/general/3d_binaural_headphones`, **option**).
+
+## Physics and navigation
+
+- **Jolt limits raised.** Default `max_bodies` 10240 → 65536, `max_body_pairs` 65536 → 262144, `max_contact_constraints` 20480 → 102400 (PR #441). The effect on memory use was not measured.
+- **Godot Physics 2D.** `Cast Shape` stops fast bodies with CCD (PR #438).
+- **Integer division by zero.** `int / 0`, `% 0` and the `Vector*i` forms crashed release templates with SIGFPE because the guard existed only in debug builds. They now report an error and give 0 in release builds too (PR #211).
+
+### Navigation
+
+- **NavigationMover3D / NavigationMover2D** (module `navigation_mover`). A node that walks its parent to a target along the navigation path, like Unity's NavMesh Agent. `NavigationAgent3D` alone only computes a path.
+- **Agent types and areas.** `NavigationSurface3D` with `agent_type`, area costs, per-agent costs and run-time carving. [NAVIGATION.md](NAVIGATION.md)
+
+## Gameplay systems (modules)
+
+All of these do nothing until a project uses their classes.
+
+- **Input** (module `input_system`). `InputManager` (named axes and buttons like Unity's Input Manager), action assets (`.inputactions` with an editor, maps, bindings, composites, interactions), `InputPlayer` / `InputPlayerManager` for local players and control schemes, rebinding, and button glyphs. Godot's own `Input` and `InputMap` stay as they are. [INPUT.md](INPUT.md)
+- **Save games** (module `savegame`). Slots with thumbnails, safe writes with backups and a recovery path, versions with upgrade steps, background saving, and a `PlayerPrefs` look-alike for ported Unity projects. Loading never runs code from the file. [SAVEGAME.md](SAVEGAME.md)
+- **Netcode** (module `netcode`). Shared clock, interpolation, compact state replication, prediction with correction, lag compensation for shots, and optional rollback for fighting games; exact world positions for large worlds; a connection simulator and the example project "Netcode Arena". Built on Godot's multiplayer API, not replacing it. [NETCODE.md](NETCODE.md)
+- **Large worlds** (module `large_world`). `FloatingOrigin` keeps the player near zero, `WorldPosition` stays exact, plus `WorldAnchor3D`, `ProjectileTracer3D`, nested `WorldSpace3D`, and cell streaming around the player. The page says from which distance jitter starts (about 2 km in the 32-bit build). [LARGE_WORLDS.md](LARGE_WORLDS.md)
+
+![Camera jitter with and without FloatingOrigin](images/large-worlds-jitter.png)
+
+- **Content Packs** (module `content_packs`). Loading parts of a game by address, packs downloaded when needed, live updates and background download on Android. This is the counterpart to Unity's Addressables, including an importer of a Unity Addressables setup. A project without `content_groups.tres` exports exactly as before. [CONTENT_PACKS.md](CONTENT_PACKS.md)
+- **Dedicated servers** (module `server_runtime`). `ServerRuntime` for a clean stop, console commands and a log file (text or JSON lines). See also [Export](#export). [SERVER_RUNTIME.md](SERVER_RUNTIME.md)
+- **Parallel and PackedMath** (modules). `Parallel.collect` spreads a calculation over all cores; `PackedMath` runs one calculation over a whole `Packed*Array`, including MultiMesh buffers from position arrays. [PARALLEL.md](PARALLEL.md), [PACKED_MATH.md](PACKED_MATH.md)
+- **`@native`** (GDScript annotation). A pure calculation on typed values is compiled to machine code **at export** (the project files stay unchanged) and runs with the same result as the script. The compiler (zig) is a downloadable tool package. [NATIVE_FUNCTIONS.md](NATIVE_FUNCTIONS.md)
+
+## Performance
+
+Every number says where it was measured. Cloud means a 4-core container, "author's PC" means the author's Linux PC with Vulkan.
+
+| Change | Result | Source |
+|---|---|---|
+| Per-mesh import work on the worker pool | 16 meshes of 4k triangles with lightmap UVs: 44 s → 24 s (cloud). Same mesh data. | [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md) |
+| glTF/GLB scenes imported in worker threads | 12 files of 20k triangles: 11.0 s → 4.3 s (cloud). Same data. | [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md) |
+| `@native` instead of a script loop | 1,000,000 floats, 20 arithmetic steps per element: 448 ms → 15.1 ms on one thread, 5.1 ms with `Parallel.collect` (exported release build, cloud). Little work per element gains much less. | [NATIVE_FUNCTIONS.md](NATIVE_FUNCTIONS.md) |
+| Slim 2D export template | 56.1 MB → 37.3 MB, game starts (author's PC, Linux). | [SLIM_EXPORT.md](SLIM_EXPORT.md) |
+
+Also merged without a number on this page: imports scenes in the background and stepped per frame, scene groups updated in the background, thumbnails made only when the editor is idle, limit for scenes imported at once by memory, work for many changed scripts spread over frames and cores (see [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md)).
+
+## Export
+
+Everything here changes only the exported copy, never the project files.
+
+- **Slim templates** (**option**). The export preset option "Slim Template" builds a template with only the engine parts the project uses. `tools/godot-noa/build_slim_template.py` does the same from the command line. Fork modules that opt in (`can_disable_if_unused`) drop out when no class of theirs is used; projects with C# keep all of them. [SLIM_EXPORT.md](SLIM_EXPORT.md)
+- **Strip Unused Scripts / Files** (**option**; "Leave Out" is the default for new presets). Leaves out `.gd` files and scenes, resources and assets that nothing can reach, with a "Report Only" mode. The analysis reads source text only, so paths built from parts are not followed (warning or "Keep"). [STRIP_UNUSED.md](STRIP_UNUSED.md)
+- **Compress Files** (**option**, off). Lossless Zstandard compression inside the `.pck`, only for files that shrink by at least 10 %. Measured savings (author's PC, Zstd 3 / 19): 2 % / ~3 % for a small 3D demo, 37 % for a platformer, 26 % / 36 % for a texture-heavy demo, 75 % / 76 % for a pack of lightmaps. [PCK_COMPRESSION.md](PCK_COMPRESSION.md)
+- **Lower texture resolution** (**option**). Per export preset (Original, Half, Quarter, Eighth) and per texture in the Import dock. The texture still reports its original size, so 2D drawing is unchanged. [TEXTURE_SCALE.md](TEXTURE_SCALE.md)
+- **Export size report** (**default**). The export log names the ten biggest files and the size per file type. [EXPORT_BIGGEST_FILES.md](EXPORT_BIGGEST_FILES.md)
+- **Precompiled scripts** (**option**, off). GDScript is stored as compiled functions in the export. [precompiled-scripts.md](precompiled-scripts.md)
+- **Dedicated server export** (**option**). Besides the upstream placeholders, sounds become silent clips of the same length, `server_only` folders stay out of the game, and `server.cfg`, start scripts, a systemd unit and a `Dockerfile` are written next to the program. [SERVER_EXPORT.md](SERVER_EXPORT.md)
+- **Web.** The web template link was fixed for builds without a rendering device (PR #459).
+
+## Packages and the package manager
+
+- **Package manager** (**tool**). Project > Tools > Package Manager installs git or folder packages into `res://packages/` and records them in `packages.json`, with a shared store, lock data and headless restore. [PACKAGES.md](PACKAGES.md)
+- **Extension catalog.** Downloadable extensions and tools with SHA-256 check, a consent text and no automatic activation. The default catalog is in `misc/noa/extensions/catalog/` and has entries for Steam (GodotSteam), Discord, Xbox, the zig compiler and our own packages. Nothing from those vendors is stored in the engine.
+Wind Kit, Spline Kit and Decal Kit live in `misc/noa/packages/` and are offered through the extension catalog.
+
+- **Wind Kit** (**package**). Shared wind for grass, trees, particles and water.
+- **Spline Kit** (**package**). Ribbon lines and trails, meshes along a curve, `SplinePath3D` with junctions and curbs, skid marks, and 2D versions.
+
+![Spline Kit river](images/changes/spline-kit-river.jpg)
+
+- **Decal Kit** (**package**). Spawn decals by surface and weather, tyre tracks as a continuous ribbon, footprints, puddles that fill the hollows of the ground.
+
+![Decal Kit in three renderers](images/changes/decal-kit-renderers.png)
+
+- **Procedural textures** (**package** `noa_textures`). Texture graphs compatible with [Material Maker](https://github.com/RodZill4/material-maker) (MIT) with a graph editor; the game ships the recipe and builds the textures when loading. [PROCEDURAL_TEXTURES.md](PROCEDURAL_TEXTURES.md)
+
+![Procedural texture examples](images/changes/procedural-textures.jpg)
+
+## Importing from Unity
+
+Only publicly documented behaviour is used, no Unity code or assets.
+
+- **Unity project import** (module `unity_import`, **tool**). Scenes, prefabs, materials and the project folder; navigation agents, obstacles and off-mesh links; splines, `TrailRenderer` and `LineRenderer`; particle systems become `ParticleSystem3D`. Whatever cannot be converted is named in an import report. [UNITY_LINES_IMPORT.md](UNITY_LINES_IMPORT.md), [UNITY_PARTICLES_IMPORT.md](UNITY_PARTICLES_IMPORT.md)
+- **C# compatibility.** Only a feasibility study and a first tested slice (`unity_compat/UnityEngine.Core`). Unity `MonoBehaviour` scripts do not run 1:1. [UNITY_CSHARP_COMPAT.md](UNITY_CSHARP_COMPAT.md)
+- **C# runtime.** .NET 10 / C# 14 are already in upstream; this repository documents the runtime per platform. [DOTNET.md](DOTNET.md)
+
+## AI and automation tooling (third party)
+
+From [Blazium](https://github.com/blazium-games/blazium) (MIT, copyright headers kept; notes in [BLAZIUM.md](../../misc/noa/BLAZIUM.md)):
+
+- Modules `dotenv`, `dotini`, `dotcsv`, `yaml` and `jwttool`, and further modules `goap`, `httpserver`, `semanticsearch`, `remote_control` and `assettags` (not every Blazium module is in; more are in open pull requests).
+- **JustAMCP and Autowork.** An MCP server in the editor that lets an AI agent or script drive the editor (scene tree, screenshots, input, export checks) plus test running by `--aw-*` options. It is only active when started with `--enable-mcp`. A stdio bridge (`godot --headless --quiet --mcp-stdio-proxy`) replaces Blazium's Go program, which is not used. [CLI_COMMANDS.md](../../misc/noa/CLI_COMMANDS.md), [MCP_TESTING.md](../../misc/noa/MCP_TESTING.md)
+
+The engine, the editor and exported games contain no language model. The tools above only expose editor functions to an agent that the user runs.
+
+## Known limits
+
+- **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds and consoles are not in `master`.
+- **Not yet tested in the GUI:** the "Slim Template" source path set in the export dialog and its Cancel button ([SLIM_EXPORT.md](SLIM_EXPORT.md)).
+- **Path tracing** is documented as work in progress and needs Vulkan ray-tracing pipelines; DLSS parts are Windows-only and need NVIDIA's runtime files, which are not in the repository.
+- **Community fix batches 2, 4 and 5** came in untested (see [Fork basics](#fork-basics)).
+- **Visual script, import and graph tools** are first versions; the Unity importer converts a subset and reports the rest.
+- Some documents in `docs/godot-noa/` are German and some still describe the state of an earlier stage.
+
+## In testing (not in `master` yet)
+
+Open pull requests at the time of writing, grouped by topic. They are **not** part of the list above, and nothing here is a promise. Find them under [Pull requests](https://github.com/Noa3/Godot-Noa/pulls).
+
+- **Rendering:** BBLight (SDFGI improvements, #151 and following), god rays (#149), far shadows (#61, #187, #270), volumetric clouds (#121), fog zones (#157, #172, #186), light beams (#153), light budget (#347, #351), neutral tonemapper (#486), terrain (#98, #103, #105) and water (#110), FSR 3.1 (#197), DLSS and XeSS package sources (#189, #191, #451).
+- **Editor:** Puppeteer 2D figures (#482), UI Toolkit (#412), frame debugger (#209, #217), memory profiler (#232), project checker (#139), IK posing (#124, #125, #129), recorder (#481, #496, #506).
+- **Packages:** Level Kit, Cloth Kit, Destruction Kit, Soft Body Kit, Fluid Kit, LOD Kit, Physics Kit, Git Support, Thermal Kit.
+- **Export and platform:** safe file writes (#141), crash recovery of scenes (#144), shader warm-up (#152, #499), PSO tracing (#173), web loading bars (#446), animated boot splash (#492), DirectX 11 compatibility (#165), ARM64 (#502), console preparation (#485, #493, #507).
+- **Blazium:** further modules (#74 to #87, #456).
+- **Integration branches** (#455 to #474) bundle many of the above for testing; they are not extra features.
+
+## How to keep this file current
+
+Every pull request that adds, changes or removes something a user can notice adds or edits **one entry** here, in the same pull request:
+
+1. Put it in the section that fits (or add a short section). One or two plain sentences, English.
+2. Start with the **name in bold** and name the **status tag** (default, new projects, option, module, package, tool).
+3. Link the page under `docs/godot-noa/` if there is one. Put the pull request number only where it helps to find the code.
+4. State a number only with its conditions (where it was measured, what was compared) and link its source. No number without a source.
+5. Say honestly what is untested, what is third-party code (and its licence), and what upstream already did.
+6. Do not describe upstream's own 4.9-dev work as ours.
+7. Work that is not merged yet goes to "In testing" and moves up when it is in `master`. Do not list something as available before.
+8. Keep pictures small (about 1000 px wide, under 200 KB) in `images/changes/`, only from our own scenes, no screenshots of the desktop or of other people's projects. Name the picture after what it shows.

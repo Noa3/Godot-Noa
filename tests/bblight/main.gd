@@ -22,6 +22,10 @@ extends Node3D
 #   --objsize=<x,y,z> size of the box (default 1.6,2.2,0.5)
 #   --auto=<0|1|2>   1: no hand-placed proxy, the box is a MeshInstance3D with GI mode Dynamic (automatic proxy); 2: same, with meta bblight_no_proxy
 #   --skel=1|2        with --auto=1 (2: the same figure as a plain box, to compare): the box is a 0.8 x 1.8 x 0.3 m figure on a Skeleton3D (hips, legs, chest, head): capsules instead of a box
+#   --lshape=1        the box is an L-shaped prism (1.6 m wide, 2.2 m tall, 0.5 m thick, arm 0.5 m): its gap stays open in the door
+#   --ref=1           with --lshape: the L as static geometry (the reference that SDFGI voxelizes)
+#   --nosun           sky light only (no direct sun, so a static reference only differs by what it blocks)
+#   --fields=<0|1>    BBLight mesh fields on (default 1) or off (the box)
 #   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
 
 var thick := 0.3
@@ -42,6 +46,33 @@ func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 	mi.position = pos
 	add_child(mi)
 
+# L-shaped prism: a column on the left, a foot along the bottom, centered on its bounds.
+func _l_mesh() -> ArrayMesh:
+	var outline := PackedVector2Array([Vector2(0, 0), Vector2(1.6, 0), Vector2(1.6, 0.5), Vector2(0.5, 0.5), Vector2(0.5, 2.2), Vector2(0, 2.2)])
+	var tri := Geometry2D.triangulate_polygon(outline)
+	var half := 0.25
+	var off := Vector3(-0.8, -1.1, 0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, tri.size(), 3):
+		for k in [0, 1, 2]:
+			var p := outline[tri[i + k]]
+			st.add_vertex(Vector3(p.x, p.y, half) + off)
+		for k in [0, 2, 1]:
+			var p := outline[tri[i + k]]
+			st.add_vertex(Vector3(p.x, p.y, -half) + off)
+	for i in outline.size():
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		var a0 := Vector3(a.x, a.y, half) + off
+		var a1 := Vector3(a.x, a.y, -half) + off
+		var b0 := Vector3(b.x, b.y, half) + off
+		var b1 := Vector3(b.x, b.y, -half) + off
+		for v in [a0, b0, b1, a0, b1, a1]:
+			st.add_vertex(v)
+	st.generate_normals()
+	return st.commit()
+
 func _ready() -> void:
 	var bb := 1
 	var quality := 1
@@ -56,6 +87,10 @@ func _ready() -> void:
 	var sweep := 0.0
 	var auto := 0
 	var skel := 0
+	var lshape := 0
+	var ref := 0
+	var fields := 1
+	var nosun := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
@@ -87,6 +122,14 @@ func _ready() -> void:
 		elif a.begins_with("--objsize="):
 			var v := a.substr(10).split(",")
 			obj_size = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--lshape="):
+			lshape = int(a.substr(9))
+		elif a == "--nosun":
+			nosun = true
+		elif a.begins_with("--ref="):
+			ref = int(a.substr(6))
+		elif a.begins_with("--fields="):
+			fields = int(a.substr(9))
 		elif a.begins_with("--skel="):
 			skel = int(a.substr(7))
 		elif a.begins_with("--auto="):
@@ -98,6 +141,8 @@ func _ready() -> void:
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/quality", quality)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/strength", strength)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/dynamic_objects", dyn == 1)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/mesh_fields", fields == 1)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/bake_fields_at_runtime", true)
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -114,7 +159,7 @@ func _ready() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, 35, 0)
-	sun.light_energy = 1.5
+	sun.light_energy = 0.0 if nosun else 1.5
 	sun.shadow_enabled = true
 	add_child(sun)
 
@@ -141,12 +186,20 @@ func _ready() -> void:
 	# Something to look at inside.
 	_box(Vector3(0, 0.5, -0.5), Vector3(1, 1, 1), Color(0.6, 0.3, 0.3))
 
-	if dyn >= 1 or sweep > 0.0:
+	if lshape == 1 and ref == 1:
+		var rm := MeshInstance3D.new()
+		rm.mesh = _l_mesh()
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = Color(0.2, 0.35, 0.8)
+		rm.material_override = rmat
+		rm.position = obj_pos
+		add_child(rm)
+	elif dyn >= 1 or sweep > 0.0:
 		# A moving object: SDFGI does not bake it (GI mode disabled), the proxy tells BBLight about it.
 		dyn_obj = MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = obj_size
-		dyn_obj.mesh = bm
+		dyn_obj.mesh = _l_mesh() if lshape == 1 else bm
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.2, 0.35, 0.8)
 		dyn_obj.material_override = mat

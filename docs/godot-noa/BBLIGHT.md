@@ -244,6 +244,29 @@ skaliert mitgeführt, jeden Frame). Code: `modules/sdf_proxies/sdf_auto_proxies.
   der `config.py` des Moduls, ausgewertet in der SConstruct. Wer `bblight/enabled` erst zur Laufzeit per Skript setzt, wird wie bei
   BBLight selbst nicht erkannt.
 
+## Stufe 3b-2, erste Scheibe: Distanzfeld je Mesh
+
+Ein Mesh, das kein Kasten ist (L-Form, Ring, Bogen), bekommt ein echtes Distanzfeld statt des Kastens. Das Feld ist ein Würfel
+aus 32 mal 32 mal 32 Werten (8 Bit, 0,5 = auf der Fläche) über den Mesh-Grenzen plus 10 % Rand, vorzeichenbehaftet.
+- **Backen** (`modules/sdf_proxies/mesh_sdf.cpp`): Abstand zum nächsten Dreieck, Vorzeichen über eine Strahlparität. Läuft in einem
+  Hintergrund-Job des `WorkerThreadPool`, einmal je Mesh-Ressource (alle Instanzen teilen es). Bis es fertig ist, gilt der Kasten.
+  Bis 20 000 Dreiecke (Brute Force, sonst bleibt es beim Kasten). Ein Feld wird nur behalten, wenn das Mesh weniger als 70 %
+  seiner Grenzbox füllt, sonst reicht der Kasten.
+- **Stempel-Pass:** neue Form 3 im Shader, liest das Feld per Textur (bis 8 verschiedene Felder je Frame, der Rest bleibt Kasten).
+  Außerhalb der Feldbox gilt Abstand zur Box plus Randwert. Fernschatten (PR 61/270) sehen das Feld als seine Box.
+- Einstellungen: `bblight/mesh_fields` (Standard an, wirkt mit `auto_proxies`), `bblight/bake_fields_at_runtime` (Standard aus).
+- **Nie beim ersten Gebrauch im fertigen Spiel:** Backen läuft nur im Editor (und in Spielen, die aus dem Editor starten) oder wenn
+  `bake_fields_at_runtime` an ist. Ein exportiertes Spiel backt nichts; Meshes ohne fertiges Feld behalten Kasten oder Kapseln.
+  **Noch offen:** das Feld beim Export mitliefern (Import-Pipeline, komprimiert im Import-Cache). Bis dahin haben exportierte Spiele
+  nur Kästen und Kapseln, das Licht dort ist also einfacher als im Editor. Das muss vor dem Merge der Reihe gelöst sein oder
+  deutlich dokumentiert werden.
+- Test (`tests/bblight`, Software-Vulkan, `--lshape=1 --nosun`, nur Himmelslicht, Blick ins Zimmer): Innenhelligkeit ohne Objekt
+  0,0090; L als **statische Referenz** (SDFGI voxelisiert es selbst) 0,0029; L als Distanzfeld **0,0029**; L als Kasten 0,0007
+  (sperrt auch die Lücke). Mit Sonne ist die Referenz dunkler, weil das statische L auch den Sonnenfleck im Licht-Cache wegnimmt, das
+  kann ein bewegtes Objekt nicht (kein Licht im Feld, siehe 3a).
+- Nicht getestet: Bildzeit (Backen und Stempeln), große Meshes, gedrehte und ungleich skalierte Instanzen, Meshes mit offenen
+  Rändern (Vorzeichen per Parität wird dort falsch), mehr als 8 verschiedene Felder.
+
 ## Test (Stand 2026-12-26)
 
 Gebaut und gelaufen in der Cloud-VM mit Software-Vulkan (lavapipe, kein echter Grafikchip).

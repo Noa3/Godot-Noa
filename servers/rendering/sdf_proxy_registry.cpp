@@ -51,7 +51,7 @@ uint32_t SDFProxyRegistry::create_proxy() {
 	return handle;
 }
 
-void SDFProxyRegistry::update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size) {
+void SDFProxyRegistry::update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size, uint32_t p_field, float p_field_scale) {
 	MutexLock lock(mutex);
 	ERR_FAIL_UNSIGNED_INDEX(p_handle, entries.size());
 	ERR_FAIL_COND(!entries[p_handle].used);
@@ -59,6 +59,49 @@ void SDFProxyRegistry::update_proxy(uint32_t p_handle, const Transform3D &p_worl
 	proxy.transform = p_world_transform;
 	proxy.shape = p_shape;
 	proxy.size = p_size;
+	proxy.field = p_field;
+	proxy.field_scale = p_field_scale;
+}
+
+uint32_t SDFProxyRegistry::create_field(const Vector<uint8_t> &p_data, uint32_t p_size, float p_range) {
+	MutexLock lock(mutex);
+	uint32_t index;
+	if (!free_fields.is_empty()) {
+		index = free_fields[free_fields.size() - 1];
+		free_fields.resize(free_fields.size() - 1);
+	} else {
+		index = fields.size();
+		fields.push_back(Field());
+	}
+	Field &f = fields[index];
+	f.data = p_data;
+	f.size = p_size;
+	f.range = p_range;
+	f.used = true;
+	return index + 1;
+}
+
+void SDFProxyRegistry::free_field(uint32_t p_id) {
+	MutexLock lock(mutex);
+	ERR_FAIL_COND(p_id == 0 || p_id > fields.size());
+	ERR_FAIL_COND(!fields[p_id - 1].used);
+	fields[p_id - 1].used = false;
+	fields[p_id - 1].data.clear();
+	free_fields.push_back(p_id - 1);
+}
+
+bool SDFProxyRegistry::get_field(uint32_t p_id, Field &r_field) const {
+	MutexLock lock(mutex);
+	if (p_id == 0 || p_id > fields.size() || !fields[p_id - 1].used) {
+		return false;
+	}
+	r_field = fields[p_id - 1];
+	return true;
+}
+
+bool SDFProxyRegistry::has_field(uint32_t p_id) const {
+	MutexLock lock(mutex);
+	return p_id != 0 && p_id <= fields.size() && fields[p_id - 1].used;
 }
 
 void SDFProxyRegistry::free_proxy(uint32_t p_handle) {

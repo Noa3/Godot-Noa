@@ -3107,6 +3107,9 @@
 		<member name="rendering/global_illumination/bblight/auto_proxies" type="bool" setter="" getter="" default="true">
 			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/dynamic_objects] is on), every visible [MeshInstance3D] whose [member GeometryInstance3D.gi_mode] is [constant GeometryInstance3D.GI_MODE_DYNAMIC] gets a box proxy that follows its mesh bounds, so moving objects need no hand-placed [code]SDFShadowProxy3D[/code]. To exclude one object, use another GI mode, set the meta [code]bblight_no_proxy[/code] to [code]true[/code], or give it an [code]SDFShadowProxy3D[/code] child, which is used instead.
 		</member>
+		<member name="rendering/global_illumination/bblight/bake_fields_at_runtime" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code], mesh distance fields may be baked while the game runs, which can cost some CPU time in background threads. In the editor (and in a game started from the editor) fields are always baked on demand; in an exported game they never are unless this is on.
+		</member>
 		<member name="rendering/global_illumination/bblight/dynamic_objects" type="bool" setter="" getter="" default="false">
 			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/enabled] is [code]true[/code]), moving objects block indirect light. The shapes of all [code]SDFShadowProxy3D[/code] nodes are written into the SDFGI distance field every frame, so the probe rays and the BBLight visibility test see them. The objects do not reflect light back. The number of shapes and cascades that are used follows [member rendering/global_illumination/bblight/quality]: 4 shapes and 2 cascades on [code]Low[/code], up to 32 shapes and all cascades on [code]Ultra[/code]. Costs nothing when no [code]SDFShadowProxy3D[/code] is in the scene.
 		</member>
@@ -3114,6 +3117,9 @@
 			[b]Godot-Noa only.[/b] If [code]true[/code], BBLight extensions to SDFGI are active. At the moment this is the probe visibility test: before a probe adds light to a surface point, a short ray is traced through the signed distance field from the point to the probe. Probes that have a wall, floor or ceiling in between are faded out. This greatly reduces light leaking into closed rooms, at the cost of extra GPU time in the global illumination pass (see [member rendering/global_illumination/bblight/quality]).
 			Only has an effect when SDFGI is enabled in the [Environment] and the Forward+ renderer is used. Existing projects look the same as before while this is [code]false[/code].
 			[b]Note:[/b] The value is read every frame, so a game can switch it at run-time with [method ProjectSettings.set_setting]. Builds made with [code]bblight=no[/code] leave the code out and ignore this setting.
+		</member>
+		<member name="rendering/global_illumination/bblight/mesh_fields" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/auto_proxies] is on), automatic proxies of meshes that are far from a box (an L shape, a ring) use a baked distance field of the mesh instead of a box. The field is baked in a background job, the box is used until it is ready. Exported games do not bake fields at first use, see [member rendering/global_illumination/bblight/bake_fields_at_runtime].
 		</member>
 		<member name="rendering/global_illumination/bblight/quality" type="int" setter="" getter="" default="1">
 			[b]Godot-Noa only.[/b] How many steps the BBLight probe visibility test may take along each ray: [code]0[/code] Low (6), [code]1[/code] Medium (10), [code]2[/code] High (16), [code]3[/code] Ultra (24). More steps catch thin walls reliably and cover longer distances between the surface and the probe, but cost more GPU time. In open space the test needs only one or two steps whatever the setting.

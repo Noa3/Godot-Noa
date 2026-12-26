@@ -31,6 +31,7 @@
 #include "net_predictor.h"
 
 #include "net_clock.h"
+#include "net_simulated_peer.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -342,7 +343,7 @@ void NetPredictor::_server_tick(int64_t p_tick, double p_delta) {
 			// The schemas are built from the owner's inputs; before the first input arrives there is nothing to do.
 			return;
 		}
-		if (!api->get_peer_ids().has(owner)) {
+		if (!api->get_peer_ids().has(owner) || !NetSimulatedPeer::can_send_to(api->get_multiplayer_peer(), owner)) {
 			// The owner has left (or is not here yet): there is nobody to simulate, and nothing is "missed".
 			input_buffer.clear();
 			last_input.clear();

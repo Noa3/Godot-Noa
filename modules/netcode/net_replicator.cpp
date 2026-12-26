@@ -32,6 +32,7 @@
 
 #include "net_clock.h"
 #include "net_interpolator.h"
+#include "net_simulated_peer.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -335,6 +336,9 @@ void NetReplicator::_server_send(int64_t p_tick, int p_tick_rate) {
 
 	for (KeyValue<int, Peer> &P : peers) {
 		Peer &peer = P.value;
+		if (!NetSimulatedPeer::can_send_to(get_multiplayer()->get_multiplayer_peer(), P.key)) {
+			continue; // Just kicked or leaving: nothing can be sent to it any more.
+		}
 		struct Candidate {
 			uint32_t index;
 			int64_t stale;

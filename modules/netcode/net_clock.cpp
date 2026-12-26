@@ -116,7 +116,16 @@ bool NetClock::is_server_clock() const {
 	}
 	Ref<MultiplayerAPI> api = get_multiplayer();
 	// Without a connection the clock is its own master: single player and local tests count ticks too.
-	return api.is_null() || !api->has_multiplayer_peer() || api->is_server();
+	if (api.is_null() || !api->has_multiplayer_peer()) {
+		return true;
+	}
+	// A peer that was closed (the host left, this client was kicked) is still set; asking it for its id prints an error
+	// every frame. The clock then stays what it was.
+	if (api->get_multiplayer_peer()->get_connection_status() == MultiplayerPeer::CONNECTION_DISCONNECTED) {
+		return was_server_clock;
+	}
+	was_server_clock = api->is_server();
+	return was_server_clock;
 }
 
 void NetClock::set_tick_rate(int p_rate) {

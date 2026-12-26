@@ -35,8 +35,12 @@
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#ifndef _2D_DISABLED
 #include "scene/2d/node_2d.h"
+#endif // _2D_DISABLED
+#ifndef _3D_DISABLED
 #include "scene/3d/node_3d.h"
+#endif // _3D_DISABLED
 #include "scene/main/multiplayer_api.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -253,9 +257,43 @@ void NetLagCompensator::_bind_methods() {
 // ---------------------------------------------------------------------------------------------------------------------
 // Targets
 
+// Nodes that can be targets. A build without 2D or without 3D nodes (disable_2d, disable_3d) has no such nodes, so only the
+// other kind counts there (and nothing at all if both are off).
+static bool _is_target_node(const Node *p_node) {
+#ifndef _3D_DISABLED
+	if (Object::cast_to<Node3D>(p_node)) {
+		return true;
+	}
+#endif // _3D_DISABLED
+#ifndef _2D_DISABLED
+	if (Object::cast_to<Node2D>(p_node)) {
+		return true;
+	}
+#endif // _2D_DISABLED
+	return false;
+}
+
+// The place of a target as a 3D transform (a 2D node lies in the plane z = 0).
+static bool _read_global_transform(Node *p_node, Transform3D &r_xform) {
+#ifndef _3D_DISABLED
+	if (Node3D *n3 = Object::cast_to<Node3D>(p_node)) {
+		r_xform = n3->get_global_transform();
+		return true;
+	}
+#endif // _3D_DISABLED
+#ifndef _2D_DISABLED
+	if (Node2D *n2 = Object::cast_to<Node2D>(p_node)) {
+		const Transform2D x = n2->get_global_transform();
+		r_xform = Transform3D(Basis(Vector3(x[0].x, x[0].y, 0), Vector3(x[1].x, x[1].y, 0), Vector3(0, 0, 1)), Vector3(x[2].x, x[2].y, 0));
+		return true;
+	}
+#endif // _2D_DISABLED
+	return false;
+}
+
 void NetLagCompensator::register_target(Node *p_node, const String &p_world_position_property, int p_owner_peer) {
 	ERR_FAIL_NULL_MSG(p_node, "NetLagCompensator: register_target() needs a node.");
-	ERR_FAIL_COND_MSG(!Object::cast_to<Node3D>(p_node) && !Object::cast_to<Node2D>(p_node), vformat("NetLagCompensator: '%s' is neither a Node2D nor a Node3D and cannot be a target.", p_node->get_name()));
+	ERR_FAIL_COND_MSG(!_is_target_node(p_node), vformat("NetLagCompensator: '%s' is neither a Node2D nor a Node3D and cannot be a target.", p_node->get_name()));
 	Target &t = targets[p_node->get_instance_id()];
 	t.id = p_node->get_instance_id();
 	t.world_position_property = p_world_position_property;
@@ -304,12 +342,7 @@ bool NetLagCompensator::_read_node(Node *p_node, const Target &p_target, Frame &
 	if (!p_node || !p_node->is_inside_tree()) {
 		return false;
 	}
-	if (Node3D *n3 = Object::cast_to<Node3D>(p_node)) {
-		r_frame.xform = n3->get_global_transform();
-	} else if (Node2D *n2 = Object::cast_to<Node2D>(p_node)) {
-		const Transform2D x = n2->get_global_transform();
-		r_frame.xform = Transform3D(Basis(Vector3(x[0].x, x[0].y, 0), Vector3(x[1].x, x[1].y, 0), Vector3(0, 0, 1)), Vector3(x[2].x, x[2].y, 0));
-	} else {
+	if (!_read_global_transform(p_node, r_frame.xform)) {
 		return false;
 	}
 	r_frame.world_position = Variant();

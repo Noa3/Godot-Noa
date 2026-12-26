@@ -666,4 +666,15 @@ TEST_CASE("[NetSimulatedPeer] wrap_with_project_settings follows the project set
 	ProjectSettings::get_singleton()->set_setting("netcode/simulation/loss_percent", 0.0);
 }
 
+TEST_CASE("[NetSimulatedPeer] can_send_to treats peers of other kinds as connected") {
+	Ref<FakePeer> fake;
+	fake.instantiate();
+	CHECK(NetSimulatedPeer::can_send_to(fake, 5));
+	CHECK(NetSimulatedPeer::can_send_to(Ref<MultiplayerPeer>(), 5));
+	Ref<NetSimulatedPeer> sim;
+	sim.instantiate();
+	sim->set_peer(fake);
+	CHECK(NetSimulatedPeer::can_send_to(sim, 5));
+}
+
 } // namespace TestNetcode

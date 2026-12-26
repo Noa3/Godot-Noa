@@ -3045,6 +3045,10 @@
 			If [code]true[/code], the subsurface scattering blur compares the depth of each sample with the depth of the pixel it blurs and ignores samples behind a depth jump, so light of one object no longer spreads over the edge onto another object behind it. Costs one more depth fetch per sample. Off by default so existing projects look the same; on in new projects.
 			[b]Note:[/b] Forward+ only. Changing this requires restarting.
 		</member>
+		<member name="rendering/environment/subsurface_scattering/exact_thickness" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the thickness used for transmittance (light shining through a thin part) is corrected for the [member Light3D.shadow_transmittance_bias]: the shadow map is read at a point pushed into the surface by that bias, which made every part look at least about as thick as the bias (5 cm by default), so transmittance depths in the centimeter range did nothing. With the correction a thin leaf reads as thin and the transmitted light follows [code]exp(-(8.25 * thickness / depth)^2)[/code]. Applies to directional, omni and area lights; spot lights are unchanged. Off by default so existing projects look the same; on in new projects.
+			[b]Note:[/b] Forward+ only. Changing this requires restarting.
+		</member>
 		<member name="rendering/environment/subsurface_scattering/round_kernel" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the vertical pass of the subsurface scattering blur is as wide in pixels as the horizontal one. Without it the vertical blur is narrower by the aspect ratio of the screen (1.78 times at 16:9). Off by default so existing projects look the same; on in new projects.
 			[b]Note:[/b] Forward+ only. Changing this requires restarting.

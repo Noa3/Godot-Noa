@@ -28,6 +28,14 @@ half D_GGX(half NoH, half roughness, hvec3 n, hvec3 h) {
 }
 
 #ifdef LIGHT_TRANSMITTANCE_USED
+#ifdef SSS_EXACT_THICKNESS
+// The shadow map is read at a point pushed p_bias into the surface (against the normal), which makes the measured distance
+// shorter by p_bias times the angle to the light. Add it back, so a thin part reads as thin and not as "about the bias".
+// p_measured is the distance from the entry surface to the pushed point, p_NdotL the geometric normal dot the direction to the light.
+float transmittance_thickness(float p_measured, float p_bias, float p_NdotL) {
+	return max(p_measured + p_bias * max(-p_NdotL, 0.0), 0.0);
+}
+#endif
 #ifdef SSS_MODE_SKIN
 hvec3 SSS_skin(half NdotL, half transmittance_depth, half transmittance_z, half transmittance_boost, hvec4 transmittance_color, hvec3 light_color) {
 	half scale = half(8.25) / transmittance_depth;
@@ -661,7 +669,11 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		pos = pos * 0.5 + 0.5;
 		pos = uv_rect.xy + pos * uv_rect.zw;
 		float shadow_z = textureLod(sampler2D(shadow_atlas, SAMPLER_LINEAR_CLAMP), pos, 0.0).r;
+#ifdef SSS_EXACT_THICKNESS
+		transmittance_z = half(transmittance_thickness((shadow_z - depth) / omni_lights.data[idx].inv_radius, omni_lights.data[idx].transmittance_bias, dot(normal, light_rel_vec / light_length)));
+#else
 		transmittance_z = half((depth - shadow_z) / omni_lights.data[idx].inv_radius);
+#endif
 	}
 #endif // !SHADOWS_DISABLED
 #endif // LIGHT_TRANSMITTANCE_USED
@@ -1243,7 +1255,11 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			pos = pos * 0.5 + 0.5;
 			pos = uv_rect.xy + pos * uv_rect.zw;
 			float shadow_z = textureLod(sampler2D(shadow_atlas, SAMPLER_LINEAR_CLAMP), pos, 0.0).r;
+#ifdef SSS_EXACT_THICKNESS
+			transmittance_z = half(transmittance_thickness((shadow_z - depth) / inv_center_range, area_lights.data[idx].transmittance_bias, dot(vec3(normal), normalize(-vec3(light_to_vert)))));
+#else
 			transmittance_z = half((depth - shadow_z) / inv_center_range);
+#endif
 		}
 #endif
 		// transmission can't use ltc_diffuse_tex_color, because for backface pixels texture would have to be sampled for opposite normal direction.

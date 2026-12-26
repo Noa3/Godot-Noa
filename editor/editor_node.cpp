@@ -8906,6 +8906,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/environment/subsurface_scattering/round_kernel"] = true;
 	settings["rendering/environment/subsurface_scattering/depth_aware"] = true;
+	settings["rendering/environment/subsurface_scattering/exact_thickness"] = true;
 	settings["rendering/driver/threads/thread_model"] = OS::RENDER_SEPARATE_THREAD;
 	return settings;
 }

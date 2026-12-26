@@ -34,6 +34,19 @@ godot --path tests/sss --rendering-method forward_plus -- --scene=leak|glow|term
 ```
 Einstellungen in `tests/sss/project.godot` (beide Zeilen `environment/subsurface_scattering/...` auf `true` stellen). Gefragt: Bildzeit des SSS-Durchgangs mit und ohne `depth_aware`, Blick auf Köpfe in Bewegung.
 
+## Transmittance: Dicke stimmt (`exact_thickness`, eigener PR, auf PR 311 gestapelt)
+
+Befund: die Schattenkarte wird an einem Punkt gelesen, der um die "Transmittance-Verschiebung" des Lichts (0,05 m) in die Fläche geschoben ist, und die gemessene Strecke wird dann nur mit `abs()` benutzt. Ein dünnes Teil sieht darum immer "etwa 5 cm dick" aus, Tiefen im Zentimeterbereich bewirken nichts, und die Durchleuchtung ist nicht monoton in der Dicke. Messung (Platte, Licht dahinter, Tiefe 0,4, durchgelassenes Grün; Formel exp(-(8,25·d/Tiefe)²) = 1 / 0,84 / 0,35 / 0,014 bei 0 / 2 / 5 / 10 cm):
+
+| Dicke | alt (Richtungslicht) | neu (Richtungslicht) | neu, relativ | neu (Omni), relativ |
+|---|---|---|---|---|
+| 0 cm | 0,228 | 0,413 | 1,00 | 1,00 |
+| 2 cm | 0,361 | 0,351 | 0,85 | 0,84 |
+| 5 cm | 0,392 | 0,143 | 0,35 | 0,34 |
+| 10 cm | 0,081 | 0,006 | 0,014 | 0,014 |
+
+Alt steigt von 0 bis 5 cm an (Spitze bei der Verschiebung) und ist bei 10 cm noch 6 % statt 1 %. Neu folgt der Formel. Einstellung `rendering/environment/subsurface_scattering/exact_thickness` (aus; an für neue Projekte): die Verschiebung mal Winkel zum Licht wird wieder zugerechnet. Gilt für Richtungs-, Omni- und Flächenlichter (Fläche nicht gemessen); Spotlichter unverändert (dort ist die Tiefe der Fläche nicht verschoben). Test: `--scene=slab --thick_cm=<n> [--light=omni] [--depth=0.4]`.
+
 ## Noch offen
 
-Mobile und Compatibility: günstige Haut-Beleuchtung (Wrap-Licht mit Farbe) als eigener PR, wenn sie lohnt.
+Mobile und Compatibility: günstige Haut-Beleuchtung (Wrap-Licht mit Farbe), siehe PR 315. Voreinstellungen für Transmittance (Haut, Wachs, Blatt, Marmor, Schnee, Dicken in cm) und Inspector-Hinweis auf dem Materialtyp-PR 116.

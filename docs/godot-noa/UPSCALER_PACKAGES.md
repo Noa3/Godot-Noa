@@ -43,9 +43,15 @@ Only Forward+ supports upscaler packages.
 
 | | Windows | Linux |
 | --- | --- | --- |
-| DLSS upscaling, Ray Reconstruction (NGX) | planned | planned (NVIDIA driver, Vulkan) |
+| DLSS upscaling (NGX) | planned | `packages/nvidia-dlss`, built on your machine (NVIDIA driver, Vulkan) |
+| DLSS Ray Reconstruction (NGX) | planned | planned |
 | DLSS Frame Generation | Streamline only | not available |
 | FSR 4 | planned, untested (no AMD card for tests) | not offered by AMD |
+
+## The NVIDIA package
+
+`packages/nvidia-dlss` holds the source of the DLSS package (a GDExtension with godot-cpp). It does not contain NVIDIA's SDK:
+`build.py` downloads it from NVIDIA after you accept NVIDIA's licence, and builds on your machine. See its README.
 
 ## Order of work
 

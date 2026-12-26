@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Add this effect to the bus that should get quieter (for example [code]Music[/code]) and set [member sidechain] to the bus that triggers it (for example [code]Voice[/code]). While the side chain bus is louder than [member threshold_db], the effect lowers its own bus by [member duck_db]. When the side chain gets quiet again, it waits [member hold_ms] and then returns to normal volume over [member release_ms].
-		The side chain bus is mixed before the bus that is ducked, so in the audio bus list it has to stand [b]after[/b] (to the right of) the bus with this effect. Both can send to [code]Master[/code] as usual. The side chain bus itself is not changed.
+		The mixer works through the buses from the right to the left of the bus list. A side chain bus to the [b]right[/b] of the bus with this effect is already finished when the effect runs, so the effect hears all of it, including its effects, its volume and the buses that send to it. A side chain bus to the left also works for sounds that play directly on it, but the effect then hears them before the effects and the volume of the side chain bus and without the buses that send to it, so the level differs a little. Both can send to [code]Master[/code] as usual. The side chain bus itself is not changed.
 		Unlike [AudioEffectCompressor] with a side chain, the effect has one simple setting for the amount, and the volume change is smooth, with no pumping on the pauses between words.
 		This class is part of the optional [code]audio_mixer[/code] module and can be left out of a build with [code]module_audio_mixer_enabled=no[/code].
 	</description>

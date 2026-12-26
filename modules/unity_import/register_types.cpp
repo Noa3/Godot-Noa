@@ -46,6 +46,10 @@ static void _editor_init() {
 	Ref<ResourceImporterUnityMaterial> material_importer;
 	material_importer.instantiate();
 	ResourceFormatImporter::get_singleton()->add_importer(material_importer);
+
+	Ref<ResourceImporterUnityAudioMixer> mixer_importer;
+	mixer_importer.instantiate();
+	ResourceFormatImporter::get_singleton()->add_importer(mixer_importer);
 }
 
 void initialize_unity_import_module(ModuleInitializationLevel p_level) {
@@ -54,6 +58,7 @@ void initialize_unity_import_module(ModuleInitializationLevel p_level) {
 	}
 	GDREGISTER_CLASS(ResourceImporterUnityScene);
 	GDREGISTER_CLASS(ResourceImporterUnityMaterial);
+	GDREGISTER_CLASS(ResourceImporterUnityAudioMixer);
 	EditorNode::add_init_callback(_editor_init);
 
 	// Lets the project manager import a plain Unity project folder.

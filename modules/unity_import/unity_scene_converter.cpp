@@ -30,6 +30,7 @@
 
 #include "unity_scene_converter.h"
 
+#include "unity_audio_mixer.h"
 #include "unity_project.h"
 
 #include "core/io/image.h"
@@ -737,6 +738,18 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				}
 				a->set_autoplay(UnityYAML::to_int(c->data.get("m_PlayOnAwake", 1), 1) != 0);
 				a->set_volume_db(Math::linear_to_db(UnityYAML::to_float(c->data.get("m_Volume", 1.0), 1.0)));
+				// The mixer group the source plays through becomes the bus (see UnityAudioMixer).
+				const Variant output_group = c->data.get("m_OutputAudioMixerGroup", Variant());
+				if (output_group.get_type() == Variant::DICTIONARY) {
+					const String mixer_path = UnityProject::get_path(_ref_guid(output_group));
+					const int64_t group_id = UnityYAML::to_int(Dictionary(output_group).get("fileID", 0));
+					const String bus = mixer_path.is_empty() ? String() : UnityAudioMixer::get_bus_name(mixer_path, group_id);
+					if (!bus.is_empty()) {
+						a->set_bus(bus);
+					} else if (group_id != 0) {
+						_warn("The mixer group of the audio source was not found, it plays on the Master bus.");
+					}
+				}
 				_add_node(r_primary, a, p_name, "Audio");
 			} break;
 			default:

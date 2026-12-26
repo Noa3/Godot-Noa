@@ -35,10 +35,20 @@ tools/godot-noa/mcp_call.py call take_game_screenshot
 Regeln des Servers, die man kennen muss:
 1. Eine Sitzung beginnt **nur lesend**. `--write` stellt sie auf schreibend und liest vorher den Editorzustand, weil der Server ein
    Schreiben vor dem ersten Lesen ablehnt.
-2. Eingaben ins Spiel gehen nur, wenn das Spiel läuft und `--enable-mcp-game-control` gesetzt ist.
+2. Spiel und Editor sind getrennt. Eingaben (`simulate_*`) und Laufzeit-Werkzeuge (`take_game_screenshot`, `runtime_get_tree`,
+   `runtime_click_button_by_text` ...) gehen über die Debugger-Verbindung **in den Spielprozess**; das Spiel muss laufen und der Editor
+   mit `--enable-mcp-game-control` gestartet sein. Erfolg (`delivered:true`) wird erst gemeldet, wenn das Spiel den Befehl bestätigt hat;
+   sonst kommt ein Fehler. Nicht unterstützt (ehrlicher Fehler): `simulate_touch`, `input_record`, `input_replay`.
+   Fürs Editorfenster selbst gibt es eigene Werkzeuge: `editor_ui_screenshot`, `editor_ui_click`, `editor_ui_key` (Editor mit Fenster).
 3. Werkzeuge zum Auswerten von Code (`eval`, `execute_gdscript_snippet`) sind gesperrt, solange `blazium/justamcp/allow_eval` aus ist.
 4. Werkzeugnamen mit `search` suchen; ein Wort findet am meisten (zum Beispiel `screenshot`, `scene`, `node`, `input`).
 
 Nützlich zum Testen: `editor_state`, `editor_get_errors`, `editor_play_scene`, `editor_run_scene` (mit `duration_ms` und `inputs`,
-macht am Ende ein Foto), `simulate_mouse_click`, `simulate_key`, `take_game_screenshot`, `editor_take_screenshot`, `node_add`,
+macht am Ende ein Foto), `simulate_mouse_click`, `simulate_key`, `take_game_screenshot` (Spiel), `editor_ui_screenshot` (Editorfenster), `node_add`,
 `node_get_properties`, `run_tests`.
+
+## Prüfen, dass es wirkt (nicht nur `sent:true`)
+
+Ein Testprojekt mit einem Button, der beim Drücken eine Datei in `user://` schreibt: Spiel mit `editor_play_scene --write` starten,
+`simulate_mouse_click` auf den Button, dann die Datei prüfen. Im Container (ohne Bildschirm) so geprüft: Mausklick, Taste und
+`runtime_click_button_by_text` kamen im Spiel an; Bildschirmfotos brauchen ein Fenster und müssen auf dem PC geprüft werden.

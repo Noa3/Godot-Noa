@@ -29,15 +29,21 @@
 
 #include "justamcp_input_tools.h"
 
-#include "core/io/file_access.h"
-#include "core/io/json.h"
+#include "core/os/keyboard.h"
+#include "core/os/os.h"
 
 #include "../justamcp_mcp_tool_macros.h"
 #include "../justamcp_runtime.h"
 
 #ifdef TOOLS_ENABLED
+#include "justamcp_debugger_tools.h"
+
 #include "editor/editor_interface.h"
 #endif
+
+// Input for the running game. The events go to the game process over the debugger connection (the same
+// channel the other runtime tools use), where the module's runtime injects them. A call succeeds only
+// when the game confirms the injection; it never reports "sent" for something nobody received.
 
 void JustAMCPInputTools::_bind_methods() {}
 
@@ -46,11 +52,7 @@ JustAMCPInputTools::~JustAMCPInputTools() {}
 
 static bool _justamcp_game_input_bridge_active() {
 #ifdef TOOLS_ENABLED
-
-	if (EditorInterface::get_singleton() && EditorInterface::get_singleton()->is_playing_scene()) {
-		return true;
-	}
-	return false;
+	return EditorInterface::get_singleton() && EditorInterface::get_singleton()->is_playing_scene();
 #else
 	return JustAMCPRuntime::get_singleton() != nullptr;
 #endif
@@ -60,15 +62,128 @@ static Dictionary _justamcp_input_bridge_inactive_error() {
 	return MCP_ERROR(-32000, "Game input bridge inactive. Start play mode with MCP enabled before simulating input.");
 }
 
-void JustAMCPInputTools::_write_commands(const Array &p_events) {
-	String json = JSON::stringify(p_events);
-	Ref<FileAccess> file = FileAccess::open(COMMANDS_PATH, FileAccess::WRITE);
-	if (file.is_valid()) {
-		file->store_string(json);
-		file->close();
-	} else {
-		ERR_PRINT("[MCP Input] Failed to write commands");
+static Vector2 _event_position(const Dictionary &p_event) {
+	const Dictionary pos = p_event.get("position", Dictionary());
+	return Vector2(float(pos.get("x", p_event.get("x", 0.0))), float(pos.get("y", p_event.get("y", 0.0))));
+}
+
+// Asks the game to run one runtime command and checks its answer.
+static String _send_command(const String &p_command, const Dictionary &p_params) {
+#ifdef TOOLS_ENABLED
+	Dictionary reply;
+	String error;
+	if (!JustAMCPDebuggerBridge::send_game_command(p_command, p_params, 10000, reply, error)) {
+		return error.is_empty() ? String("The game did not answer.") : error;
 	}
+	if (String(reply.get("type", "")) == "error" || (reply.has("ok") && !bool(reply["ok"]))) {
+		return String(reply.get("message", reply.get("error", "The game refused the command.")));
+	}
+	return String();
+#else
+	JustAMCPRuntime *runtime = JustAMCPRuntime::get_singleton();
+	if (!runtime) {
+		return "Game control is not available.";
+	}
+	const Dictionary reply = runtime->execute_command(p_command, p_params);
+	if (String(reply.get("type", "")) == "error") {
+		return String(reply.get("message", "The game refused the command."));
+	}
+	return String();
+#endif
+}
+
+static int _keycode_from_variant(const Variant &p_key) {
+	if (p_key.get_type() == Variant::INT || p_key.get_type() == Variant::FLOAT) {
+		return int(p_key);
+	}
+	const String name = String(p_key).strip_edges();
+	if (name.is_empty()) {
+		return -1;
+	}
+	int code = int(find_keycode(name));
+	if (code == 0 && name.length() == 1) {
+		code = int(name.to_upper()[0]);
+	}
+	return code == 0 ? -1 : code;
+}
+
+String JustAMCPInputTools::_deliver_to_game(const Dictionary &p_event, bool p_tap) {
+	const String type = String(p_event.get("type", ""));
+	Dictionary params;
+	String command;
+	bool has_pressed = p_event.has("pressed");
+	bool pressed = bool(p_event.get("pressed", true));
+
+	if (type == "key") {
+		const int code = _keycode_from_variant(p_event.get("keycode", Variant()));
+		if (code < 0) {
+			return "Unknown keycode: " + String(p_event.get("keycode", ""));
+		}
+		command = "inject_key";
+		params["keycode"] = code;
+	} else if (type == "action") {
+		command = "inject_action";
+		params["action"] = p_event.get("action", "");
+	} else if (type == "mouse_button") {
+		const Vector2 pos = _event_position(p_event);
+		command = "inject_mouse_click";
+		params["x"] = pos.x;
+		params["y"] = pos.y;
+		params["button"] = int(p_event.get("button", 1));
+	} else if (type == "mouse_motion") {
+		const Vector2 pos = _event_position(p_event);
+		const Dictionary rel = p_event.get("relative", Dictionary());
+		Dictionary d;
+		d["x"] = pos.x;
+		d["y"] = pos.y;
+		d["relative_x"] = float(rel.get("x", p_event.get("relative_x", 0.0)));
+		d["relative_y"] = float(rel.get("y", p_event.get("relative_y", 0.0)));
+		return _send_command("inject_mouse_motion", d);
+	} else if (type == "joypad_button" || type == "joypad_motion") {
+		command = "inject_gamepad";
+		params["device"] = int(p_event.get("device", 0));
+		if (type == "joypad_button") {
+			params["type"] = "button";
+			params["index"] = int(p_event.get("button_index", 0));
+			params["pressure"] = float(p_event.get("pressure", 1.0));
+			params["pressed"] = pressed;
+		} else {
+			params["type"] = "axis";
+			params["index"] = int(p_event.get("axis", 0));
+			params["value"] = float(p_event.get("axis_value", 0.0));
+		}
+		return _send_command(command, params);
+	} else {
+		return "Event type '" + type + "' is not supported for the running game (key, action, mouse_button, mouse_motion, joypad_button and joypad_motion are).";
+	}
+
+	if (p_tap && (!has_pressed || pressed)) {
+		// A tap: press, let the game run a few frames, release. A same-frame press and release is lost to
+		// code that polls Input.
+		params["pressed"] = true;
+		String err = _send_command(command, params);
+		if (!err.is_empty()) {
+			return err;
+		}
+		OS::get_singleton()->delay_usec(70000);
+		params["pressed"] = false;
+		return _send_command(command, params);
+	}
+	if (has_pressed) {
+		params["pressed"] = pressed;
+	}
+	return _send_command(command, params);
+}
+
+Dictionary JustAMCPInputTools::_deliver_result(const Dictionary &p_event, const String &p_error) {
+	if (!p_error.is_empty()) {
+		return MCP_ERROR(-32000, p_error);
+	}
+	Dictionary res;
+	res["sent"] = true;
+	res["delivered"] = true;
+	res["event"] = p_event;
+	return MCP_SUCCESS(res);
 }
 
 Dictionary JustAMCPInputTools::execute_tool(const String &p_tool_name, const Dictionary &p_args) {
@@ -99,6 +214,15 @@ Dictionary JustAMCPInputTools::execute_tool(const String &p_tool_name, const Dic
 	if (p_tool_name == "input_replay") {
 		return _input_replay(p_args);
 	}
+	if (p_tool_name == "editor_ui_screenshot") {
+		return _editor_ui_screenshot(p_args);
+	}
+	if (p_tool_name == "editor_ui_click") {
+		return _editor_ui_click(p_args);
+	}
+	if (p_tool_name == "editor_ui_key") {
+		return _editor_ui_key(p_args);
+	}
 
 	return MCP_ERROR(-32601, "Method not found: " + p_tool_name);
 }
@@ -110,123 +234,49 @@ Dictionary JustAMCPInputTools::_simulate_key(const Dictionary &p_params) {
 	if (!p_params.has("keycode")) {
 		return MCP_INVALID_PARAMS("Missing param: keycode");
 	}
-	String keycode = p_params["keycode"];
-
-	bool pressed = p_params.has("pressed") ? bool(p_params["pressed"]) : true;
-	bool shift = p_params.has("shift") ? bool(p_params["shift"]) : false;
-	bool ctrl = p_params.has("ctrl") ? bool(p_params["ctrl"]) : false;
-	bool alt = p_params.has("alt") ? bool(p_params["alt"]) : false;
-
 	Dictionary event;
 	event["type"] = "key";
-	event["keycode"] = keycode;
-	event["pressed"] = pressed;
-	event["shift"] = shift;
-	event["ctrl"] = ctrl;
-	event["alt"] = alt;
-
-	Array events;
-	events.push_back(event);
-	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	event["keycode"] = p_params["keycode"];
+	if (p_params.has("pressed")) {
+		event["pressed"] = bool(p_params["pressed"]);
+	}
+	return _deliver_result(event, _deliver_to_game(event, true));
 }
 
 Dictionary JustAMCPInputTools::_simulate_mouse_click(const Dictionary &p_params) {
 	if (!_justamcp_game_input_bridge_active()) {
 		return _justamcp_input_bridge_inactive_error();
 	}
-	int button = p_params.has("button") ? int(p_params["button"]) : 1;
-	bool pressed = p_params.has("pressed") ? bool(p_params["pressed"]) : true;
-	bool double_click = p_params.has("double_click") ? bool(p_params["double_click"]) : false;
-	bool auto_release = p_params.has("auto_release") ? bool(p_params["auto_release"]) : true;
-	float x = p_params.has("x") ? float(p_params["x"]) : 0.0;
-	float y = p_params.has("y") ? float(p_params["y"]) : 0.0;
-
-	Dictionary press_event;
-	press_event["type"] = "mouse_button";
-	press_event["button"] = button;
-	press_event["pressed"] = pressed;
-	press_event["double_click"] = double_click;
+	Dictionary event;
+	event["type"] = "mouse_button";
+	event["button"] = p_params.has("button") ? int(p_params["button"]) : 1;
 	Dictionary pos;
-	pos["x"] = x;
-	pos["y"] = y;
-	press_event["position"] = pos;
-
-	if (pressed && auto_release) {
-		Dictionary release_event = press_event.duplicate();
-		release_event["pressed"] = false;
-
-		Dictionary sequence_data;
-		Array seq_events;
-		seq_events.push_back(press_event);
-		seq_events.push_back(release_event);
-		sequence_data["sequence_events"] = seq_events;
-		sequence_data["frame_delay"] = 1;
-
-		String json = JSON::stringify(sequence_data);
-		Ref<FileAccess> file = FileAccess::open(COMMANDS_PATH, FileAccess::WRITE);
-		if (file.is_null()) {
-			return MCP_INTERNAL("Failed to write commands");
-		}
-		file->store_string(json);
-		file->close();
-
-		Dictionary res;
-		res["sent"] = true;
-		res["event"] = press_event;
-		res["auto_release"] = true;
-		return MCP_SUCCESS(res);
+	pos["x"] = p_params.has("x") ? float(p_params["x"]) : 0.0f;
+	pos["y"] = p_params.has("y") ? float(p_params["y"]) : 0.0f;
+	event["position"] = pos;
+	const bool pressed = p_params.has("pressed") ? bool(p_params["pressed"]) : true;
+	const bool auto_release = p_params.has("auto_release") ? bool(p_params["auto_release"]) : true;
+	if (!pressed || !auto_release) {
+		event["pressed"] = pressed;
 	}
-
-	Array events;
-	events.push_back(press_event);
-	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = press_event;
-	return MCP_SUCCESS(res);
+	return _deliver_result(event, _deliver_to_game(event, true));
 }
 
 Dictionary JustAMCPInputTools::_simulate_mouse_move(const Dictionary &p_params) {
 	if (!_justamcp_game_input_bridge_active()) {
 		return _justamcp_input_bridge_inactive_error();
 	}
-	float x = p_params.has("x") ? float(p_params["x"]) : 0.0;
-	float y = p_params.has("y") ? float(p_params["y"]) : 0.0;
-	float rel_x = p_params.has("relative_x") ? float(p_params["relative_x"]) : 0.0;
-	float rel_y = p_params.has("relative_y") ? float(p_params["relative_y"]) : 0.0;
-	int button_mask = p_params.has("button_mask") ? int(p_params["button_mask"]) : 0;
-	bool unhandled = p_params.has("unhandled") ? bool(p_params["unhandled"]) : false;
-
 	Dictionary event;
 	event["type"] = "mouse_motion";
 	Dictionary pos;
-	pos["x"] = x;
-	pos["y"] = y;
+	pos["x"] = p_params.has("x") ? float(p_params["x"]) : 0.0f;
+	pos["y"] = p_params.has("y") ? float(p_params["y"]) : 0.0f;
 	event["position"] = pos;
 	Dictionary rel;
-	rel["x"] = rel_x;
-	rel["y"] = rel_y;
+	rel["x"] = p_params.has("relative_x") ? float(p_params["relative_x"]) : 0.0f;
+	rel["y"] = p_params.has("relative_y") ? float(p_params["relative_y"]) : 0.0f;
 	event["relative"] = rel;
-	event["button_mask"] = button_mask;
-
-	if (unhandled || button_mask > 0) {
-		event["unhandled"] = true;
-	}
-
-	Array events;
-	events.push_back(event);
-	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	return _deliver_result(event, _deliver_to_game(event, false));
 }
 
 Dictionary JustAMCPInputTools::_simulate_action(const Dictionary &p_params) {
@@ -236,89 +286,41 @@ Dictionary JustAMCPInputTools::_simulate_action(const Dictionary &p_params) {
 	if (!p_params.has("action")) {
 		return MCP_INVALID_PARAMS("Missing param: action");
 	}
-	String action_name = p_params["action"];
-
-	bool pressed = p_params.has("pressed") ? bool(p_params["pressed"]) : true;
-	float strength = p_params.has("strength") ? float(p_params["strength"]) : 1.0;
-
 	Dictionary event;
 	event["type"] = "action";
-	event["action"] = action_name;
-	event["pressed"] = pressed;
-	event["strength"] = strength;
-
-	Array events;
-	events.push_back(event);
-	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	event["action"] = String(p_params["action"]);
+	if (p_params.has("pressed")) {
+		event["pressed"] = bool(p_params["pressed"]);
+	}
+	return _deliver_result(event, _deliver_to_game(event, true));
 }
 
 Dictionary JustAMCPInputTools::_simulate_touch(const Dictionary &p_params) {
 	if (!_justamcp_game_input_bridge_active()) {
 		return _justamcp_input_bridge_inactive_error();
 	}
-	int index = p_params.has("index") ? int(p_params["index"]) : 0;
-	Dictionary position = p_params.get("position", Dictionary());
-	float x = p_params.has("x") ? float(p_params["x"]) : float(position.get("x", 0.0));
-	float y = p_params.has("y") ? float(p_params["y"]) : float(position.get("y", 0.0));
-	String action = p_params.get("action", "");
-	bool pressed = p_params.has("pressed") ? bool(p_params["pressed"]) : (action != "release");
-	bool double_tap = p_params.has("double_tap") ? bool(p_params["double_tap"]) : false;
-
-	Dictionary event;
-	event["type"] = action == "move" ? "screen_drag" : "screen_touch";
-	event["index"] = index;
-	event["pressed"] = pressed;
-	event["double_tap"] = double_tap;
-	Dictionary pos;
-	pos["x"] = x;
-	pos["y"] = y;
-	event["position"] = pos;
-
-	Array events;
-	events.push_back(event);
-	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	return MCP_ERROR(-32000, "simulate_touch is not supported yet. Use simulate_mouse_click for taps; the game treats the mouse as a touch when emulation is on.");
 }
 
 Dictionary JustAMCPInputTools::_simulate_gamepad(const Dictionary &p_params) {
 	if (!_justamcp_game_input_bridge_active()) {
 		return _justamcp_input_bridge_inactive_error();
 	}
-	int device = p_params.has("device") ? int(p_params["device"]) : 0;
-
 	Dictionary event;
 	if (p_params.has("button_index") || p_params.has("button")) {
 		event["type"] = "joypad_button";
-		event["device"] = device;
 		event["button_index"] = p_params.has("button_index") ? int(p_params["button_index"]) : int(p_params["button"]);
 		event["pressed"] = p_params.has("pressed") ? bool(p_params["pressed"]) : true;
-		event["pressure"] = p_params.has("pressure") ? float(p_params["pressure"]) : 1.0;
+		event["pressure"] = p_params.has("pressure") ? float(p_params["pressure"]) : 1.0f;
 	} else if (p_params.has("axis")) {
 		event["type"] = "joypad_motion";
-		event["device"] = device;
 		event["axis"] = int(p_params["axis"]);
-		event["axis_value"] = p_params.has("axis_value") ? float(p_params["axis_value"]) : 0.0;
+		event["axis_value"] = p_params.has("axis_value") ? float(p_params["axis_value"]) : 0.0f;
 	} else {
 		return MCP_INVALID_PARAMS("Missing joypad parameters (button_index or axis).");
 	}
-
-	Array events;
-	events.push_back(event);
-	_write_commands(events);
-
-	Dictionary res;
-	res["sent"] = true;
-	res["event"] = event;
-	return MCP_SUCCESS(res);
+	event["device"] = p_params.has("device") ? int(p_params["device"]) : 0;
+	return _deliver_result(event, _deliver_to_game(event, false));
 }
 
 Dictionary JustAMCPInputTools::_simulate_sequence(const Dictionary &p_params) {
@@ -328,79 +330,84 @@ Dictionary JustAMCPInputTools::_simulate_sequence(const Dictionary &p_params) {
 	if (!p_params.has("events") || p_params["events"].get_type() != Variant::ARRAY) {
 		return MCP_INVALID_PARAMS("Missing required parameter: events (Array)");
 	}
-	Array events = p_params["events"];
+	const Array events = p_params["events"];
 	if (events.is_empty()) {
 		return MCP_INVALID_PARAMS("Events array is empty");
 	}
-
-	int frame_delay = p_params.has("frame_delay") ? int(p_params["frame_delay"]) : 1;
+	const int frame_delay = p_params.has("frame_delay") ? int(p_params["frame_delay"]) : 1;
 
 	for (int i = 0; i < events.size(); i++) {
-		if (events[i].get_type() != Variant::DICTIONARY) {
-			return MCP_INVALID_PARAMS("Invalid event in sequence");
-		}
-		Dictionary event_data = events[i];
-		if (!event_data.has("type") || String(event_data["type"]).is_empty()) {
+		if (events[i].get_type() != Variant::DICTIONARY || String(Dictionary(events[i]).get("type", "")).is_empty()) {
 			return MCP_INVALID_PARAMS("Invalid event in sequence");
 		}
 	}
-
-	if (frame_delay <= 0) {
-		_write_commands(events);
-	} else {
-		Dictionary sequence_data;
-		sequence_data["sequence_events"] = events;
-		sequence_data["frame_delay"] = frame_delay;
-
-		String json = JSON::stringify(sequence_data);
-		Ref<FileAccess> file = FileAccess::open(COMMANDS_PATH, FileAccess::WRITE);
-		if (file.is_null()) {
-			return MCP_INTERNAL("Failed to write commands");
+	for (int i = 0; i < events.size(); i++) {
+		// Events of a sequence are single edges (press or release) as written; no automatic tap.
+		const String err = _deliver_to_game(events[i], false);
+		if (!err.is_empty()) {
+			return MCP_ERROR(-32000, vformat("Event %d of the sequence failed: %s", i, err));
 		}
-		file->store_string(json);
-		file->close();
+		if (frame_delay > 0 && i + 1 < events.size()) {
+			OS::get_singleton()->delay_usec(uint64_t(frame_delay) * 17000);
+		}
 	}
-
 	Dictionary res;
 	res["sent"] = true;
+	res["delivered"] = true;
 	res["event_count"] = events.size();
 	res["frame_delay"] = frame_delay;
 	return MCP_SUCCESS(res);
 }
 
 Dictionary JustAMCPInputTools::_input_record(const Dictionary &p_args) {
-	Dictionary result;
-	bool state = p_args.get("state", true);
-
-	Dictionary event;
-	event["type"] = "meta";
-	event["action"] = state ? "record_start" : "record_stop";
-
-	Array events;
-	events.push_back(event);
-	_write_commands(events);
-
-	result["sent"] = true;
-	result["recording"] = state;
-	result["message"] = state ? "Started buffering OS Input events." : "Stopped tracking inputs.";
-	return MCP_SUCCESS(result);
+	return MCP_ERROR(-32000, "input_record is not available: this build does not record input. Use simulate_sequence with the events you want.");
 }
 
 Dictionary JustAMCPInputTools::_input_replay(const Dictionary &p_args) {
-	Dictionary result;
-	String sequence_buffer = p_args.get("sequence_buffer_id", "");
+	return MCP_ERROR(-32000, "input_replay is not available: this build does not record input. Use simulate_sequence with the events you want.");
+}
 
-	Dictionary event;
-	event["type"] = "meta";
-	event["action"] = "replay_buffer";
-	event["sequence_buffer_id"] = sequence_buffer;
+// Tools for the editor's own window (not the game): they use the module's runtime inside the editor process,
+// which exists when the editor was started with --enable-mcp-game-control.
+static Dictionary _editor_runtime_command(const String &p_command, const Dictionary &p_params) {
+	JustAMCPRuntime *runtime = JustAMCPRuntime::get_singleton();
+	if (!runtime || !runtime->is_enabled()) {
+		return MCP_ERROR(-32000, "Editor window tools need the editor to run with --enable-mcp-game-control (and a window, not --headless).");
+	}
+	Dictionary reply = runtime->execute_command(p_command, p_params);
+	if (String(reply.get("type", "")) == "error" || (reply.has("ok") && !bool(reply["ok"]))) {
+		return MCP_ERROR(-32000, String(reply.get("message", reply.get("error", "The editor window refused the command."))));
+	}
+	if (!reply.has("ok")) {
+		reply["ok"] = true;
+	}
+	return reply;
+}
 
-	Array events;
-	events.push_back(event);
-	_write_commands(events);
+Dictionary JustAMCPInputTools::_editor_ui_screenshot(const Dictionary &p_params) {
+	return _editor_runtime_command("capture_screenshot", p_params);
+}
 
-	result["sent"] = true;
-	result["replaying"] = true;
-	result["sequence_buffer_id"] = sequence_buffer;
-	return MCP_SUCCESS(result);
+Dictionary JustAMCPInputTools::_editor_ui_click(const Dictionary &p_params) {
+	Dictionary params;
+	params["x"] = p_params.has("x") ? float(p_params["x"]) : 0.0f;
+	params["y"] = p_params.has("y") ? float(p_params["y"]) : 0.0f;
+	params["button"] = p_params.has("button") ? int(p_params["button"]) : 1;
+	return _editor_runtime_command("inject_mouse_click", params);
+}
+
+Dictionary JustAMCPInputTools::_editor_ui_key(const Dictionary &p_params) {
+	if (!p_params.has("keycode")) {
+		return MCP_INVALID_PARAMS("Missing param: keycode");
+	}
+	const int code = _keycode_from_variant(p_params["keycode"]);
+	if (code < 0) {
+		return MCP_INVALID_PARAMS("Unknown keycode: " + String(p_params["keycode"]));
+	}
+	Dictionary params;
+	params["keycode"] = code;
+	if (p_params.has("pressed")) {
+		params["pressed"] = bool(p_params["pressed"]);
+	}
+	return _editor_runtime_command("inject_key", params);
 }

@@ -839,7 +839,10 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 			ci->canvas_group_owner = nullptr; //must be cleared
 		}
 
-		if (canvas_group_owner == nullptr && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+		// A canvas group item is only a shape for its group's composite. Without an active group it has nothing to composite, and inside another
+		// group (a nested one) there is no second back buffer to composite it from: its children are drawn as part of the outer group and the
+		// shape is left out (drawn as an ordinary item it would be an opaque patch the size of the group's rectangle).
+		if (ci != canvas_group_owner && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 			skip_item = true;
 		}
 

@@ -37,7 +37,9 @@
 #include "scene/gui/label.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/split_container.h"
+#include "scene/gui/texture_rect.h"
 #include "scene/gui/tree.h"
+#include "scene/resources/image_texture.h"
 
 static String _escape_bbcode(const String &p_text) {
 	return p_text.replace("[", "[lb]");
@@ -119,6 +121,62 @@ String FrameDebuggerPanel::_describe_break(uint32_t p_flags, uint32_t p_set_mask
 	}
 	if (reasons.is_empty()) {
 		return TTR("Same state as the previous draw call");
+	}
+	return String(", ").join(reasons);
+}
+
+String FrameDebuggerPanel::_describe_break_short(uint32_t p_flags, uint32_t p_set_mask) const {
+	if (p_flags & FrameCapture::BREAK_FIRST_IN_PASS) {
+		return TTR("First in pass");
+	}
+	Vector<String> reasons;
+	if (p_flags & FrameCapture::BREAK_SHADER) {
+		reasons.push_back(TTR("Shader"));
+	}
+	if (p_flags & FrameCapture::BREAK_PIPELINE_STATE) {
+		reasons.push_back(TTR("Render state"));
+	}
+	for (uint32_t i = 0; i < 16; i++) {
+		if (p_set_mask & (1u << i)) {
+			switch (i) {
+				case 0: {
+					reasons.push_back(TTR("Scene data"));
+				} break;
+				case 1: {
+					reasons.push_back(TTR("Pass data"));
+				} break;
+				case 2: {
+					reasons.push_back(TTR("Transforms"));
+				} break;
+				case 3: {
+					reasons.push_back(TTR("Material"));
+				} break;
+				default: {
+					reasons.push_back(vformat(TTR("Uniform set %d"), i));
+				} break;
+			}
+		}
+	}
+	if (p_flags & FrameCapture::BREAK_VERTEX_ARRAY) {
+		reasons.push_back(TTR("Mesh"));
+	}
+	if (p_flags & FrameCapture::BREAK_INDEX_ARRAY) {
+		reasons.push_back(TTR("Index buffer"));
+	}
+	if (p_flags & FrameCapture::BREAK_INDIRECT) {
+		reasons.push_back(TTR("Indirect"));
+	}
+	if (p_flags & FrameCapture::BREAK_SCISSOR) {
+		reasons.push_back(TTR("Scissor"));
+	}
+	if (p_flags & FrameCapture::BREAK_VIEWPORT) {
+		reasons.push_back(TTR("Viewport"));
+	}
+	if (p_flags & FrameCapture::BREAK_PUSH_CONSTANT) {
+		reasons.push_back(TTR("Per-draw values"));
+	}
+	if (reasons.is_empty()) {
+		return TTR("Same state");
 	}
 	return String(", ").join(reasons);
 }
@@ -254,6 +312,31 @@ bool FrameDebuggerPanel::handle_debug_message(const String &p_message, const Arr
 		_update_buttons();
 		return true;
 	}
+	if (p_message == "frame_debugger:image") {
+		ERR_FAIL_COND_V(p_data.size() < 4, true);
+		const int step = p_data[0];
+		const int limit = p_data[1];
+		if (Vector2i(step, limit) != latest_image_request) {
+			return true; // The selection moved on in the meantime.
+		}
+		const Vector<uint8_t> png = p_data[2];
+		const String note = p_data[3];
+		Ref<Image> image;
+		if (!png.is_empty()) {
+			image.instantiate();
+			if (image->load_png_from_buffer(png) != OK) {
+				image.unref();
+			}
+		}
+		if (image.is_valid()) {
+			preview->set_texture(ImageTexture::create_from_image(image));
+			preview_note->set_text(note);
+		} else {
+			preview->set_texture(Ref<Texture2D>());
+			preview_note->set_text(note.is_empty() ? TTR("No picture available.") : note);
+		}
+		return true;
+	}
 	if (p_message == "frame_debugger:unavailable") {
 		waiting_for_capture = false;
 		status_label->set_text(TTR("The Frame Debugger needs the Forward+ or Mobile renderer. The Compatibility renderer is not supported yet."));
@@ -269,6 +352,8 @@ bool FrameDebuggerPanel::handle_debug_message(const String &p_message, const Arr
 void FrameDebuggerPanel::_show_capture() {
 	tree->clear();
 	details->clear();
+	preview->set_texture(Ref<Texture2D>());
+	latest_image_request = Vector2i(-1, -1);
 	TreeItem *root = tree->create_item();
 
 	uint64_t primitives = capture.get_primitive_count();
@@ -312,7 +397,8 @@ void FrameDebuggerPanel::_show_capture() {
 			item->set_text(COLUMN_INDICES, draw.indexed ? _format_count(draw.index_count) : String("-"));
 			item->set_text(COLUMN_INSTANCES, _format_count(draw.instances));
 			item->set_text(COLUMN_PRIMITIVES, _format_count(draw.primitives));
-			item->set_text(COLUMN_REASON, _describe_break(draw.break_flags, draw.set_mask));
+			item->set_text(COLUMN_REASON, _describe_break_short(draw.break_flags, draw.set_mask));
+			item->set_tooltip_text(COLUMN_REASON, _describe_break(draw.break_flags, draw.set_mask));
 			for (int c = COLUMN_VERTICES; c <= COLUMN_PRIMITIVES; c++) {
 				item->set_text_alignment(c, HORIZONTAL_ALIGNMENT_RIGHT);
 			}
@@ -338,6 +424,20 @@ void FrameDebuggerPanel::_show_capture() {
 	}
 }
 
+void FrameDebuggerPanel::_request_image(int p_step, int p_draw_limit) {
+	latest_image_request = Vector2i(p_step, p_draw_limit);
+	if (session.is_null() || !session->is_active()) {
+		preview->set_texture(Ref<Texture2D>());
+		preview_note->set_text(TTR("The game is not running."));
+		return;
+	}
+	preview_note->set_text(TTR("Loading picture..."));
+	Array args;
+	args.push_back(p_step);
+	args.push_back(p_draw_limit);
+	session->send_message("frame_debugger:image", args);
+}
+
 void FrameDebuggerPanel::_item_selected() {
 	TreeItem *item = tree->get_selected();
 	if (!item) {
@@ -348,12 +448,19 @@ void FrameDebuggerPanel::_item_selected() {
 	switch (meta.z) {
 		case 0: {
 			text = _describe_pass(meta.x);
+			if (capture.steps[meta.x].kind == FrameCapture::STEP_DRAW_LIST) {
+				_request_image(meta.x, -1);
+			}
 		} break;
 		case 1: {
 			text = _describe_draw(meta.x, meta.y);
+			_request_image(meta.x, meta.y + 1);
 		} break;
 		case 2: {
 			text = _describe_dispatch(meta.x, meta.y);
+			latest_image_request = Vector2i(-1, -1);
+			preview->set_texture(Ref<Texture2D>());
+			preview_note->set_text(TTR("Compute passes have no picture."));
 		} break;
 	}
 	details->clear();
@@ -416,17 +523,17 @@ FrameDebuggerPanel::FrameDebuggerPanel() {
 	tree->set_column_title(COLUMN_INDICES, TTRC("Indices"));
 	tree->set_column_title(COLUMN_INSTANCES, TTRC("Instances"));
 	tree->set_column_title(COLUMN_PRIMITIVES, TTRC("Primitives"));
-	tree->set_column_title(COLUMN_REASON, TTRC("Why it starts a new draw call"));
+	tree->set_column_title(COLUMN_REASON, TTRC("Why a new draw call"));
 	tree->set_column_expand(COLUMN_NAME, true);
-	tree->set_column_custom_minimum_width(COLUMN_NAME, 150 * EDSCALE);
+	tree->set_column_custom_minimum_width(COLUMN_NAME, 120 * EDSCALE);
 	tree->set_column_expand(COLUMN_SHADER, true);
-	tree->set_column_custom_minimum_width(COLUMN_SHADER, 170 * EDSCALE);
+	tree->set_column_custom_minimum_width(COLUMN_SHADER, 130 * EDSCALE);
 	for (int c = COLUMN_VERTICES; c <= COLUMN_PRIMITIVES; c++) {
 		tree->set_column_expand(c, false);
-		tree->set_column_custom_minimum_width(c, 70 * EDSCALE);
+		tree->set_column_custom_minimum_width(c, 62 * EDSCALE);
 	}
 	tree->set_column_expand(COLUMN_REASON, true);
-	tree->set_column_custom_minimum_width(COLUMN_REASON, 340 * EDSCALE);
+	tree->set_column_custom_minimum_width(COLUMN_REASON, 200 * EDSCALE);
 	for (int c = 0; c < COLUMN_MAX; c++) {
 		tree->set_column_clip_content(c, true);
 	}
@@ -437,12 +544,29 @@ FrameDebuggerPanel::FrameDebuggerPanel() {
 	tree->connect(SceneStringName(item_selected), callable_mp(this, &FrameDebuggerPanel::_item_selected));
 	split->add_child(tree);
 
+	VBoxContainer *side = memnew(VBoxContainer);
+	side->set_custom_minimum_size(Size2(200 * EDSCALE, 0));
+	split->add_child(side);
+
+	preview = memnew(TextureRect);
+	preview->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+	preview->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
+	preview->set_custom_minimum_size(Size2(0, 120 * EDSCALE));
+	preview->set_v_size_flags(SIZE_EXPAND_FILL);
+	preview->set_stretch_ratio(2.0);
+	side->add_child(preview);
+
+	preview_note = memnew(Label);
+	preview_note->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	preview_note->set_text(TTR("Select a pass or draw call to see the render target right after it."));
+	side->add_child(preview_note);
+
 	details = memnew(RichTextLabel);
 	details->set_use_bbcode(true);
-	details->set_custom_minimum_size(Size2(200 * EDSCALE, 0));
 	details->set_selection_enabled(true);
-	split->add_child(details);
-	split->set_split_offset(-240 * EDSCALE);
+	details->set_v_size_flags(SIZE_EXPAND_FILL);
+	side->add_child(details);
+	split->set_split_offset(-300 * EDSCALE);
 
 	set_enabled(false);
 }

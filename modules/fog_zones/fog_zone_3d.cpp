@@ -576,7 +576,7 @@ FogZone3D::State FogZone3D::_compute_state() {
 				continue;
 			}
 			const float range = MAX(light->get_param(Light3D::PARAM_RANGE), 0.01f);
-			const Color c = light->get_color();
+			const Color c = light->get_color().srgb_to_linear(); // The shader works in linear light.
 			const float energy = light->get_param(Light3D::PARAM_ENERGY) * light_glow;
 			const Transform3D t = light->get_global_transform();
 			SpotLight3D *spot = Object::cast_to<SpotLight3D>(light);
@@ -606,7 +606,7 @@ FogZone3D::State FogZone3D::_compute_state() {
 			// A light shines along its -Z axis; the sun is in the opposite direction.
 			state.sun_direction = sun->get_global_transform().basis.get_column(2).normalized();
 			const float energy = sun->get_param(Light3D::PARAM_ENERGY);
-			const Color c = sun->get_color();
+			const Color c = sun->get_color().srgb_to_linear();
 			state.sun_color = Color(c.r * energy * sun_glow, c.g * energy * sun_glow, c.b * energy * sun_glow);
 		}
 	}

@@ -105,8 +105,8 @@ void PostProcessProfile::reset_to_neutral() {
 	ClassDB::get_inheriters_from_class(SNAME("PostProcessOverride"), classes);
 
 	for (const StringName &cls : classes) {
-		if (!ClassDB::can_instantiate(cls)) {
-			continue;
+		if (!ClassDB::can_instantiate(cls) || cls == SNAME("PostProcessShaderEffect")) {
+			continue; // Shader effects are blended by PostProcess, one per shader.
 		}
 		Ref<PostProcessOverride> o = get_override(cls);
 		if (o.is_null()) {
@@ -130,6 +130,31 @@ void PostProcessProfile::reset_to_neutral() {
 		o->set_intensity(0.0f);
 		o->set_active(true);
 	}
+}
+
+Variant PostProcessProfile::blend_values(const Variant &p_from, const Variant &p_to, float p_weight) {
+	if (p_from.get_type() == p_to.get_type()) {
+		switch (p_to.get_type()) {
+			case Variant::FLOAT: {
+				return Math::lerp(float(p_from), float(p_to), p_weight);
+			}
+			case Variant::COLOR: {
+				return Color(p_from).lerp(Color(p_to), p_weight);
+			}
+			case Variant::VECTOR2: {
+				return Vector2(p_from).lerp(Vector2(p_to), p_weight);
+			}
+			case Variant::VECTOR3: {
+				return Vector3(p_from).lerp(Vector3(p_to), p_weight);
+			}
+			case Variant::VECTOR4: {
+				return Vector4(p_from).lerp(Vector4(p_to), p_weight);
+			}
+			default: {
+			}
+		}
+	}
+	return p_weight >= 0.5f ? p_to : p_from;
 }
 
 void PostProcessProfile::blend_towards(const Ref<PostProcessProfile> &p_other, float p_weight) {
@@ -157,24 +182,7 @@ void PostProcessProfile::blend_towards(const Ref<PostProcessProfile> &p_other, f
 			}
 			const Variant a = dst->get(pi.name);
 			const Variant b = src->get(pi.name);
-			Variant r;
-			switch (pi.type) {
-				case Variant::FLOAT: {
-					r = Math::lerp(float(a), float(b), w);
-				} break;
-				case Variant::COLOR: {
-					r = Color(a).lerp(Color(b), w);
-				} break;
-				case Variant::VECTOR2: {
-					r = Vector2(a).lerp(Vector2(b), w);
-				} break;
-				case Variant::VECTOR3: {
-					r = Vector3(a).lerp(Vector3(b), w);
-				} break;
-				default: {
-					r = w >= 0.5f ? b : a;
-				} break;
-			}
+			const Variant r = blend_values(a, b, w);
 			dst->set(pi.name, r);
 		}
 	}

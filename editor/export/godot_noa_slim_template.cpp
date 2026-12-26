@@ -34,6 +34,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
@@ -255,6 +256,23 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	if (EditorBuildProfileManager::get_singleton()->detect_and_save(profile_path) != OK) {
 		r_error = TTR("Slim export: could not scan the project for used engine classes.");
 		return String();
+	}
+
+	// Modules that the developer wants to keep in any case (the scan cannot see everything).
+	const String keep_modules = p_preset->has(KEEP_MODULES_OPTION_NAME) ? String(p_preset->get(KEEP_MODULES_OPTION_NAME)).strip_edges() : String();
+	if (!keep_modules.is_empty()) {
+		Ref<JSON> profile_json;
+		profile_json.instantiate();
+		if (profile_json->parse(FileAccess::get_file_as_string(profile_path)) == OK && profile_json->get_data().get_type() == Variant::DICTIONARY) {
+			Dictionary profile_data = profile_json->get_data();
+			String merged = String(profile_data.get("keep_modules", ""));
+			merged += String(merged.is_empty() ? "" : ",") + keep_modules;
+			profile_data["keep_modules"] = merged;
+			Ref<FileAccess> pf = FileAccess::open(profile_path, FileAccess::WRITE);
+			if (pf.is_valid()) {
+				pf->store_string(JSON::stringify(profile_data, "\t"));
+			}
+		}
 	}
 
 	// 2. Cache key: profile + platform + arch + target + engine version.

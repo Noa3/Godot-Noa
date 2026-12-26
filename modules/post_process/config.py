@@ -12,8 +12,10 @@ def get_doc_classes():
         "PostProcess",
         "PostProcessChromaticAberration",
         "PostProcessFilmGrain",
+        "PostProcessLocalExposure",
         "PostProcessOverride",
         "PostProcessProfile",
+        "PostProcessShaderEffect",
         "PostProcessVignette",
         "PostProcessVolume3D",
     ]

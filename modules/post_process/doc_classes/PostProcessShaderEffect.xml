@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessShaderEffect" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A post-processing effect you build yourself as a shader, usually as a graph in the visual shader editor.
+	</brief_description>
+	<description>
+		Add a [PostProcessShaderEffect] to a [PostProcessProfile] to run your own effect. The [member material] holds a shader of the type [code]post_process[/code]. It runs for every pixel of the 3D view after everything has been drawn, including transparent objects and particles, and before tone mapping. [code]COLOR[/code] holds the image so far (linear colour, HDR); write the result back to it. A new effect made in the editor already contains a visual shader that passes the colour through. Build your effect between the [b]Color[/b] input and the [b]Color[/b] output.
+		[codeblock]
+		shader_type post_process;
+
+		uniform float amount = 1.0;
+
+		void process() {
+		    float gray = dot(COLOR.rgb, vec3(0.2126, 0.7152, 0.0722));
+		    COLOR.rgb = mix(COLOR.rgb, vec3(gray), amount);
+		}
+		[/codeblock]
+		Besides [code]COLOR[/code] the shader can read [code]UV[/code], [code]SIZE[/code], [code]PIXEL_SIZE[/code], [code]TIME[/code], [code]DEPTH[/code] (raw depth buffer value), [code]LINEAR_DEPTH[/code] (distance in front of the camera), [code]VIEW_POSITION[/code], [code]INV_PROJECTION_MATRIX[/code], [code]INV_VIEW_MATRIX[/code] and the textures [code]COLOR_TEXTURE[/code] and [code]DEPTH_TEXTURE[/code], which can be sampled at any position (for blurs and outlines).
+		The [member PostProcessOverride.intensity] blended from the volumes fades between the image before and after the shader, so an effect fades in and out at the edge of a [PostProcessVolume3D]. Shader parameters are blended between overlapping volumes by their weight: numbers, colors and vectors are mixed, everything else switches at half.
+		Several shader effects in one profile run one after the other, each one seeing the result of the one before. They run after the built-in effects.
+		[b]Note:[/b] [code]post_process[/code] shaders need the Forward+ or Mobile renderer. With the Compatibility renderer they are skipped.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_template_shader" qualifiers="static">
+			<return type="Shader" />
+			<description>
+				Returns a new shader for an effect: a visual shader that passes [code]COLOR[/code] through, ready to be extended (a text shader if the build has no visual shader module).
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="material" type="ShaderMaterial" setter="set_material" getter="get_material">
+			The material with the effect's shader and parameters.
+		</member>
+	</members>
+</class>

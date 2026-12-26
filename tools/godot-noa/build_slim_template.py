@@ -38,6 +38,12 @@ def main():
     ap.add_argument(
         "--profile", help="Where to write the build profile (default: <project>/godot-noa-build-profile.json)."
     )
+    ap.add_argument(
+        "--keep-modules",
+        default="",
+        help="Modules (comma separated, names as in modules/) that stay in the template whatever the scan finds, "
+        "for classes the scan cannot see: created from strings, in .pck files, in C# code.",
+    )
     ap.add_argument("--keep-profile", action="store_true", help="Use an existing profile, skip the project scan.")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--export-preset", help="Also export the project with this preset using the slim template.")
@@ -54,6 +60,14 @@ def main():
         run([args.editor, "--headless", "--path", project, "--detect-build-profile", profile])
     if not profile.exists():
         sys.exit(f"Build profile {profile} not found.")
+
+    if args.keep_modules:
+        import json
+
+        data = json.loads(profile.read_text(encoding="utf-8"))
+        merged = [m for m in data.get("keep_modules", "").split(",") if m.strip()] + args.keep_modules.split(",")
+        data["keep_modules"] = ",".join(m.strip() for m in merged if m.strip())
+        profile.write_text(json.dumps(data, indent="\t"), encoding="utf-8")
 
     digest = hashlib.sha256(profile.read_bytes()).hexdigest()[:12]
     print(f"Build profile: {profile} (sha256 {digest})")

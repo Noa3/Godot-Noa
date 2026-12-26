@@ -98,6 +98,12 @@ func get_rect() -> Rect2:
 	return Rect2()
 
 
+## Turns the spring physics off and on (the Studio pauses it while key shapes are edited, so a point does not swing away under
+## the mouse). Off means the springs are at rest. Backends without physics of their own ignore it.
+func set_physics_enabled(_on: bool) -> void:
+	pass
+
+
 ## Moves time forward: motions, expressions, physics, then the picture is updated.
 func advance(_delta: float) -> void:
 	pass

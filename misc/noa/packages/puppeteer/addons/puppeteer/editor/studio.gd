@@ -148,7 +148,9 @@ func _init() -> void:
 	keys.set_slider = _set_slider
 	_tabs.add_child(keys)
 	view.handles_dragged.connect(keys.on_handles_dragged)
-	_tabs.tab_changed.connect(func(_i: int) -> void: keys.set_node(view.selected))
+	_tabs.tab_changed.connect(func(_i: int) -> void:
+		keys.set_node(view.selected)
+		_update_physics_pause())
 	physics_panel = PuppeteerPhysicsPanel.new()
 	expression_panel = PuppeteerExpressionPanel.new()
 	motion_panel = PuppeteerMotionPanel.new()
@@ -380,8 +382,14 @@ func _tree_signature() -> Array:
 	return out
 
 
+## The springs rest while the Key shapes tab is open: a point on a spring (a leaf) would keep swinging away from the mouse.
+func _update_physics_pause() -> void:
+	view.figure.physics_enabled = _tabs.get_current_tab_control() != keys
+
+
 func _rebuild_figure() -> void:
 	view.figure.data = document.make_figure_data() if document != null else null
+	_update_physics_pause()
 	if document == null:
 		return
 	for id: String in _values:

@@ -21,6 +21,8 @@ func _initialize() -> void:
 	await process_frame
 	DirAccess.make_dir_recursive_absolute(DIR)
 	await test_panels()
+	await test_tree_changes()
+	await test_physics_pause()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
 	quit(0 if failures == 0 else 1)
 
@@ -170,5 +172,109 @@ func test_panels() -> void:
 		for i: Dictionary in p["inputs"]:
 			rest += 1 if String(i["param"]) == "head_angle_x" else 0
 	check(rest == 0 and not d2.document["standard"].values().has("head_angle_x"), "springs and the standard map no longer name it")
+	studio.queue_free()
+	await process_frame
+
+
+## The editor takes the Studio (and so its panels) out of the tree and puts it back, for example at start-up. Nothing may break.
+func test_tree_changes() -> void:
+	var doc := PuppeteerDocument.load_file("res://addons/puppeteer/demo/pomi.puppet")
+	var studio := PuppeteerStudio.new()
+	studio.size = Vector2(1200, 700)
+	root.add_child(studio)
+	studio._timer.stop()
+	await process_frame
+	studio.set_document(doc)
+	await process_frame
+	var mp := studio.motion_panel
+	mp.refresh()
+	mp._select_by_meta(mp._list_motions, "nod")
+	mp._show_selected()
+	# the whole Studio out of the tree and back, twice
+	for round in 2:
+		root.remove_child(studio)
+		await process_frame
+		root.add_child(studio)
+		await process_frame
+	mp._on_play()
+	check(mp._playing and mp._player != null and mp._player.get_parent() == studio.view and mp._player.is_playing(), "Play works after the Studio was taken out of the tree and put back")
+	# taken out while playing: the preview stops and Play works again
+	root.remove_child(studio)
+	check(not mp._playing and mp._play.text == "Play", "taking the panel out of the tree stops the preview")
+	root.add_child(studio)
+	await process_frame
+	mp._on_play()
+	check(mp._playing and mp._player.is_playing(), "and Play starts it again")
+	mp._on_play()
+	# only the motion panel's tab page out and back
+	var page := mp.get_parent()
+	var tabs := page.get_parent()
+	tabs.remove_child(page)
+	await process_frame
+	tabs.add_child(page)
+	await process_frame
+	mp._on_play()
+	check(mp._playing, "Play works after only its tab page was taken out and put back")
+	mp._on_play()
+	# a player that is gone is made again
+	mp._player.queue_free()
+	await process_frame
+	mp._on_play()
+	check(mp._playing and is_instance_valid(mp._player), "a freed preview player is made again")
+	mp._on_play()
+	# the timers go on after the round trip
+	var counts := [0, 0]
+	studio._timer.wait_time = 0.15
+	studio._timer.timeout.connect(func() -> void: counts[0] += 1)
+	studio.helper_panel._timer.wait_time = 0.15
+	studio.helper_panel._timer.timeout.connect(func() -> void: counts[1] += 1)
+	studio._timer.start()
+	studio.helper_panel._timer.start()
+	root.remove_child(studio)
+	await process_frame
+	root.add_child(studio)
+	await create_timer(0.6).timeout
+	check(counts[0] > 0 and counts[1] > 0, "the Studio's and the helper's timers still run after a round trip: %s" % str(counts))
+	studio.queue_free()
+	await process_frame
+
+
+## The springs rest while the Key shapes tab is open (a point on a leaf would swing away from the mouse), and swing again elsewhere.
+func test_physics_pause() -> void:
+	var doc := PuppeteerDocument.load_file("res://addons/puppeteer/demo/pomi.puppet")
+	var studio := PuppeteerStudio.new()
+	studio.size = Vector2(1200, 700)
+	root.add_child(studio)
+	studio._timer.stop()
+	await process_frame
+	studio.set_document(doc)
+	await process_frame
+	var fig := studio.view.figure
+	var swing := func(target: float) -> float:
+		fig.set_parameter("head_angle_x", 0.0)
+		for i in 10:
+			await process_frame
+		fig.set_parameter("head_angle_x", target)
+		var most := 0.0
+		var until := Time.get_ticks_msec() + 700
+		while Time.get_ticks_msec() < until:
+			await process_frame
+			most = maxf(most, absf((fig.get_backend() as PuppeteerRuntime).get_effective_parameter("sprout_sway")))
+		return most
+	studio._tabs.current_tab = 0
+	check(fig.physics_enabled, "physics runs on the Parameters tab")
+	var moving: float = await swing.call(25.0)
+	check(moving > 0.02, "and the leaf swings: %f" % moving)
+	studio._tabs.current_tab = 1
+	check(not fig.physics_enabled, "physics is paused on the Key shapes tab")
+	var still: float = await swing.call(-25.0)
+	check(still < 0.0001, "the leaf does not swing there: %f" % still)
+	doc.add_note("x", Vector2.ZERO, "", {})
+	await process_frame
+	check(not fig.physics_enabled, "and stays paused when the figure is rebuilt")
+	studio._tabs.current_tab = 2
+	check(fig.physics_enabled, "physics runs again on the Physics tab")
+	var again: float = await swing.call(25.0)
+	check(again > 0.02, "and the leaf swings again: %f" % again)
 	studio.queue_free()
 	await process_frame

@@ -52,6 +52,7 @@ var _expressions := {}
 var _expr_weight := {} # id -> current weight
 var _expr_target := ""
 var _physics: Array = []
+var _physics_enabled := true
 var _hit_areas: Array = []
 var _eval_usec := 0
 var _draw_usec := 0
@@ -671,8 +672,17 @@ func _update_expressions(delta: float) -> void:
 			_final[pi] = (_params[pi] as PuppeteerParameter).clamp_value(_final[pi])
 
 
+func set_physics_enabled(on: bool) -> void:
+	_physics_enabled = on
+
+
 func _update_physics(delta: float) -> void:
 	if _physics.is_empty():
+		return
+	if not _physics_enabled:
+		for p: Dictionary in _physics:
+			p["x"] = 0.0
+			p["v"] = 0.0
 		return
 	# Fixed small steps keep the spring stable at any frame rate.
 	var steps := clampi(ceili(delta * 120.0), 1, 8) if delta > 0.0 else 0

@@ -2951,7 +2951,7 @@ void ResourceImporterScene::_process_meshes_in_parallel(Node *p_scene, const Dic
 		run.processing.push_back(&r_processing[mesh.ptr()]);
 	}
 
-	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &ResourceImporterScene::_mesh_processing_thread, &run, run.meshes.size(), -1, false, TTR("Processing imported meshes"));
+	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &ResourceImporterScene::_mesh_processing_thread, &run, run.meshes.size(), -1, true, TTR("Processing imported meshes"));
 	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
 #endif
 }

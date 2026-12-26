@@ -125,7 +125,7 @@ Die Fernschatten benutzen dieses Feld, statt ein zweites zu erzeugen.
 
 **So funktioniert es:** Für jeden Pixel hinter der Entfernung, an der die
 Schattenkarte ausblendet, läuft ein Strahl zur Sonne (Sphere Tracing, höchstens
-48 Schritte). In jedem Schritt wird die Entfernung zum nächsten Objekt aus dem
+40 Schritte). In jedem Schritt wird die Entfernung zum nächsten Objekt aus dem
 Distanzfeld der feinsten passenden Cascade gelesen. Trifft der Strahl ein
 Objekt, ist der Pixel im Schatten. Streift er eins, ergibt das Verhältnis
 „Abstand zum Objekt zu zurückgelegter Strecke“ einen weichen Rand
@@ -157,6 +157,42 @@ Sonne in Grad, Standard 2).
 - Nicht in Volumetric Fog und nicht für Objekte, die SDFGI nicht sieht.
 - Die Bindung der Distanzfeld-Texturen im Szenen-Shader ist neu (8 Texturen);
   bei ausgeschalteter Einstellung wird nichts davon gelesen.
+
+**Überarbeitung nach dem PC-Test (RTX 3080):**
+- *Rechteckiger Rand, wo das Feld endet:* Der Strahl startet nicht mehr nahe am
+  Feldrand (2 Zellen Abstand nötig), und im äußersten Cascade blendet der
+  Schatten über 20 % der Feldbreite sanft aus. Der dunklere Innenbereich ist
+  weg, der Übergang ist weich.
+- *Türme beschatten sich selbst, Schatten beginnt neben dem Fuß:* Der Strahl
+  startet nur noch eine Dreiviertel-Zelle entlang der Normale über der Fläche
+  (vorher 1,5 Zellen entlang Licht und Normale), und das Feld zählt dort nicht
+  als Hindernis, wo es nur die Fläche des Pixels selbst beschreibt (Ebene
+  senkrecht zur Normale). Pixel, die der Sonne abgewandt sind, bekommen sofort
+  „kein Fernschatten“. Der Schatten setzt jetzt direkt am Fuß an. Die dunklen
+  Flecken auf den Türmen sind echte Schatten anderer Türme (gleich in der
+  Vergleichsaufnahme mit großer Schattenentfernung).
+- *Dünne dunkle Linien am Horizont:* Sie kamen von einzelnen Abtastwerten des
+  Feldes, die zu klein waren (Ausreißer von einer Zelle), nicht von Cascade-
+  Rändern. Ein Strahl zählt jetzt nur dann als verdeckt, wenn zwei Abtastungen
+  hintereinander klein sind. Rest: auf dem Software-Treiber etwa ein schwacher
+  Pixel (87 % Helligkeit) an einer Stelle; auf der GPU nicht beurteilbar.
+- *Die zwei kleinsten Türme werfen kaum Schatten:* Das ist die Auflösung des
+  Feldes. In der Ansicht von oben (Kamera 420 m hoch) liegt der Boden in den
+  gröbsten Cascades mit 8 bis 16 m Zellen, ein Turm von wenigen Metern
+  Kantenlänge ist dort kleiner als eine Zelle. Bodennah (feine Cascades) werfen
+  dieselben Türme Schatten. Abhilfe: kleinere kleinste Zelle, mehr Cascades
+  oder später Mesh-Distanzfelder (Nr. 8).
+
+**Kosten:** Gemessen auf Noas RTX 3080 (960x540, 6 Cascades, Testszene) vor der
+Überarbeitung: 1,47 ms aus, 4,02 ms an, also etwa +2,5 ms. Die überarbeitete
+Fassung ist nicht neu gemessen (die Cloud-VM hat keinen echten Grafikchip, die
+Zeiten dort schwanken um Faktor 2 und sind unbrauchbar). Der Strahl läuft nur für
+Pixel hinter der Schattenentfernung und nur für Pixel, die der Sonne zugewandt
+sind. Eine Variante mit weniger Schritten (28 statt 40, größere Schrittweite)
+wurde ausprobiert und verworfen: Sie bringt die Linien am Horizont zurück.
+Mögliche spätere Einsparungen: Berechnung in halber Auflösung mit
+tiefenbewusstem Hochskalieren (größerer Umbau), oder weniger Schritte, wenn die
+Kamera nah am Boden ist.
 
 **Dateien:** `servers/rendering/renderer_rd/shaders/forward_clustered/`
 (`scene_forward_clustered_inc.glsl`: Funktion `sdfgi_far_shadow`;

@@ -125,6 +125,100 @@ def run(cmd, env=None, timeout=300):
         sys.exit(f"Timed out: {' '.join(str(c) for c in cmd)}\n{(e.stdout or '')[-1500:]}")
 
 
+def test_unity_addressables(editor, check):
+    """A fake Unity project with an Addressables setup becomes content groups."""
+    with tempfile.TemporaryDirectory(prefix="godot-noa-unity-") as tmp:
+        work = Path(tmp)
+        proj = work / "unity"
+        (proj / "Assets" / "AddressableAssetsData" / "AssetGroups" / "Schemas").mkdir(parents=True)
+        (proj / "project.godot").write_text('config_version=5\n\n[application]\nconfig/name="UnityAddr"\n')
+        guids = {}
+
+        def asset(rel, guid, text="x\n"):
+            f = proj / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+            Path(str(f) + ".meta").write_text(f"fileFormatVersion: 2\nguid: {guid}\n")
+            guids[rel] = guid
+
+        asset("Assets/Levels/level1.prefab", "a" * 32)
+        asset("Assets/Levels/level2.prefab", "b" * 32)
+        asset("Assets/Hero/hero.prefab", "c" * 32)
+        asset("Assets/Dlc/extra.prefab", "d" * 32)
+        asset("Assets/Old/skipped.prefab", "e" * 32)
+        data = proj / "Assets" / "AddressableAssetsData"
+        (data / "AddressableAssetSettings.asset").write_text(
+            "MonoBehaviour:\n  m_ProfileEntryNames:\n"
+            "  - m_Id: loc1\n    m_Name: Local.LoadPath\n    m_InlineUsage: 0\n"
+            "  - m_Id: rem1\n    m_Name: Remote.LoadPath\n    m_InlineUsage: 0\n"
+        )
+
+        def schema(name, guid, load_id, include=1):
+            asset(
+                f"Assets/AddressableAssetsData/AssetGroups/Schemas/{name}.asset",
+                guid,
+                f"MonoBehaviour:\n  m_IncludeInBuild: {include}\n  m_LoadPath:\n    m_Id: {load_id}\n",
+            )
+
+        schema("Local_Schema", "1" * 32, "loc1")
+        schema("Remote_Schema", "2" * 32, "rem1")
+        schema("Skip_Schema", "3" * 32, "loc1", include=0)
+
+        def group(file, name, schema_guid, entries):
+            body = f"MonoBehaviour:\n  m_GroupName: {name}\n  m_SerializeEntries:\n"
+            for guid, address, labels in entries:
+                body += f"  - m_GUID: {guid}\n    m_Address: {address}\n    m_ReadOnly: 0\n"
+                if labels:
+                    body += "    m_SerializedLabels:\n" + "".join(f"    - {x}\n" for x in labels)
+                else:
+                    body += "    m_SerializedLabels: []\n"
+                body += "    FlaggedDuringContentUpdateRestriction: 0\n"
+            body += (
+                "  m_ReadOnly: 0\n  m_SchemaSet:\n    m_Schemas:\n"
+                f"    - {{fileID: 11400000, guid: {schema_guid}, type: 2}}\n"
+            )
+            (data / "AssetGroups" / file).write_text(body)
+
+        group(
+            "Default Local Group.asset",
+            "Default Local Group (Default)",
+            "1" * 32,
+            [
+                ("c" * 32, "hero", []),
+                ("d" * 32, "Assets/Dlc/extra.prefab", ["dlc", "seasonal"]),
+                ("f" * 32, "Assets/Gone/missing.prefab", []),
+            ],
+        )
+        group(
+            "Remote Levels.asset",
+            "Remote Levels",
+            "2" * 32,
+            [("a" * 32, "Assets/Levels/level1.prefab", []), ("b" * 32, "lvl2", [])],
+        )
+        group("Skipped Group.asset", "Skipped Group", "3" * 32, [("e" * 32, "old", [])])
+
+        env = dict(os.environ, HOME=str(work / "home"), XDG_DATA_HOME=str(work / "data"))
+        r = run(
+            [
+                editor,
+                "--headless",
+                "--editor",
+                "--path",
+                proj,
+                "--script",
+                HERE / "tests" / "check_unity_addressables.gd",
+            ],
+            env=env,
+        )
+        text = r.stdout + r.stderr
+        results = re.findall(r"^RESULT: (\S+) (ok|FAIL) ?(.*)$", text, re.M)
+        for name, status, detail in results:
+            check(status == "ok", f"unity addressables: {name} {detail if status == 'FAIL' else ''}")
+        check("DONE failed=0" in text, "unity addressables: finished without failures")
+        if "DONE" not in text:
+            sys.stdout.write(text[-3000:])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--editor", required=True)
@@ -371,6 +465,8 @@ def main():
         text = r.stdout + r.stderr
         check("is code" in text and not (out3 / "game.content-server").exists(), "scripts: refused by default")
         server.shutdown()
+
+    test_unity_addressables(editor, check)
 
     if failures:
         print(f"\n{len(failures)} check(s) failed.")

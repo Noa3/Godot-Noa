@@ -60,6 +60,46 @@ plus what the keys need, and only then `apply_update()` switches (the running ga
 anything fails, nothing changes). Stale packs are deleted afterwards. Addresses that the new catalog no longer lists
 disappear; assets that are already loaded keep their old data until loaded again.
 
+## Coming from Unity Addressables
+
+**Import the setup.** Open the Unity project in the Godot-Noa editor (the project folder becomes the Godot project),
+then use **Project > Tools > Content Packs: Import Unity Addressables**. It reads
+`Assets/AddressableAssetsData` and makes a content groups file:
+
+| Unity | Content Packs |
+| --- | --- |
+| Addressable group | `ContentGroup` (name made safe: letters, digits, `_`, `-`) |
+| Group with a Remote load path | *Remote Pack* |
+| Group with a Local load path | *Bundled* (part of the game, like Unity's local groups) |
+| "Include in build" off | group left out (the report says so) |
+| Entry address (also a custom one) | `ContentEntry.address` (the asset path is the default, like in Unity) |
+| Folder entry | folder entry: every file below gets an address |
+| Labels | labels |
+
+The import never overwrites your own groups: if `content_groups.tres` exists, it writes
+`content_groups_from_unity.tres` next to it. The report lists what was taken over and what was skipped (assets that are
+not in the project). From scripts: `ContentUnityImport.import_addressables(save_path, overwrite)`.
+**Unity's asset bundles are not read** (a Unity bundle holds Unity's own serialized data): the packs are built again
+from the project files at export. Needs the project to have its `.meta` files (the Unity import keeps them).
+
+**Calls you know.** The names are our own, the ideas are the same:
+
+| Unity (`Addressables.`) | Content Packs (`ContentPacks.`) |
+| --- | --- |
+| `LoadAssetAsync(key)` | `load_asset(key)`; `await op.completed`, then `op.result` |
+| `InstantiateAsync(key)` | `instantiate(key)` |
+| `Release(handle)` / `ReleaseInstance` | `release(op)` or `op.release()` (reference counted) |
+| `GetDownloadSizeAsync(key)` | `get_download_size(key)` |
+| `DownloadDependenciesAsync(key)` | `download(key)` (progress through `get_progress()` and `download_progress`) |
+| `LoadResourceLocationsAsync(label)` | `get_addresses(label)` |
+| `CheckForCatalogUpdates()` | `check_catalog_update()` |
+| `UpdateCatalogs()` | `prepare_update()` then `apply_update()` |
+| `ClearDependencyCacheAsync` | `clear_cache()` |
+| `AsyncOperationHandle` | `ContentOperation` (`status`, `progress`, `result`, `completed`) |
+
+Differences to know: a catalog update is switched in one step after everything is verified; a pack that does not match
+its hash or the catalog signature is never mounted; scripts are not downloaded (see Safety).
+
 ## Safety
 
 - A pack is mounted only if its SHA-256 hash is the one in the catalog (local packs too; a pack checked once on
@@ -112,7 +152,7 @@ it is not a safe choice for Google Play or the App Store, and this document is n
   keep Local groups in the main pack (Remote works everywhere with HTTP).
 - References from C# code or from computed paths in scripts are not seen by the analysis: put such files into
   a group or into `keep_in_main_pack`.
-- Unity's own asset bundles cannot be read; a Unity project is exported again from the Godot-Noa editor.
+- Unity's own asset bundles cannot be read; a Unity project is exported again from the Godot-Noa editor (see "Coming from Unity Addressables").
 - Nothing is uploaded by the editor.
 
 ## Test

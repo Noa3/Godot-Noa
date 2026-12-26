@@ -30,12 +30,19 @@
 
 #include "register_types.h"
 
+#include "spot_light_2d.h"
+
+#include "core/object/class_db.h"
+
 #ifdef TOOLS_ENABLED
 #include "editor/light_maps.h"
 #include "editor/plugins/editor_plugin.h"
 #endif
 
 void initialize_look_2d_module(ModuleInitializationLevel p_level) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDREGISTER_CLASS(SpotLight2D);
+	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		LightMapsPlugin::register_classes();

@@ -1,0 +1,50 @@
+# Puppeteer (2D figures)
+
+Optional package `misc/noa/packages/puppeteer` (GDScript only; the one engine addition is `PackedMath.vec2_warp`, which the
+package uses when the build has it and replaces with a script loop when it does not). It plays animated 2D figures:
+layered art on meshes, sliders with key shapes, warp deformers, masks, spring physics, expressions and motions. The user
+documentation is `addons/puppeteer/README.md`, the file format is `addons/puppeteer/FORMAT.md`.
+
+## Why an own format
+
+Live2D's `.moc3` is a closed format. Its model data is evaluated only by Live2D's Cubism Core, a proprietary library that
+comes in Live2D's SDK download and may not be passed on (Live2D Proprietary Software License Agreement: no sublicensing,
+bundling or reverse engineering; a game that uses it needs a Publication License, small-scale developers can be exempted,
+"Expandable Applications" cannot). A converter would need to read `.moc3` itself. So Puppeteer has its own open format and
+runtime, and Live2D models are meant to be played through Live2D's own SDK as a second backend, never converted.
+
+Inochi2D (BSD-2 libraries, open format) was looked at as the base. Its JSON payload is not documented (only the container and
+blending are), the schema lives in the code and is still moving, so the format here is small and written down. An importer
+for Inochi2D's `.inp` can be added later from its BSD-2 reference code.
+
+## How it is built
+
+- `PuppeteerBackend` is the one interface (parameters with group, range and default, parts, expressions, motions, hit areas,
+  `advance`). `PuppeteerFigure` (Node2D) only talks to it, so Inspector, scripts and AnimationPlayer work the same for every
+  backend. `PuppeteerRuntime` is the own player.
+- The Inspector list comes from `_get_property_list` of the node: `parameters/<id>` with the real range, a subgroup per parameter
+  group, the default as revert value. Only values that differ from the default are written to the scene file.
+- Evaluation: key shapes (1 or 2 parameters, linear / bilinear) give part transforms, mesh vertex offsets and warp
+  lattice offsets; vertices go up through warps and parts; only what changed is recomputed. Vertex work uses `PackedMath`.
+- Drawing: unmasked meshes that follow each other in the draw order and share a picture and blend mode are merged into one
+  triangle array (one draw call). A masked mesh sits in a canvas item inside a clip group (`CANVAS_GROUP_MODE_CLIP_ONLY`)
+  that draws the mask meshes. Inverted masks are not supported yet.
+
+## Measured (Linux container, 4 cores, optimised editor build, GL Compatibility on software rendering; desktop CPU numbers)
+
+Test figure Pomi: 13 meshes, 172 vertices, 24 key-shape bindings, 2 masks, 1 physics spring. `tests/measure.gd`.
+
+| Figures | Sliders changing | Script time per figure and frame | Draw calls per figure |
+| --- | --- | --- | --- |
+| 1 / 10 / 50 | head angle and mouth (typical) | 0.21 / 0.18 / 0.23 ms | 6 |
+| 1 / 10 / 50 | all 13 every frame (worst case) | 0.28 / 0.23 / 0.27 ms | 6 |
+| 1 / 10 / 50 | nothing | 0.05 ms | 6 (cached) |
+
+Before merging meshes into batches there were 13 draw calls per figure. Where the time goes (per frame, head and mouth moving):
+mesh vertices 77 us (of which the warp loop 57 us before `vec2_warp`, now native), bindings 27 us, uploads 11 us, parts 8 us.
+Phones are slower than this machine by a factor not measured here; the figures to watch are the draw calls and the masks,
+which cost an offscreen pass each in a clip group.
+
+## Not done yet
+
+Inverted masks, curve deformers (bend a mesh along a Curve2D), the editor (stage 2), the Live2D Cubism backend, `.inp` import.

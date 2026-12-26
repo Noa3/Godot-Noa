@@ -1,0 +1,136 @@
+@tool
+class_name PuppeteerFigureData
+extends Resource
+## A figure of Puppeteer's own format: the document (see FORMAT.md) and its textures. The import of a ".puppet"
+## file makes one of these, with the pictures embedded, so exported games need nothing else.
+
+const FORMAT_NAME := "puppeteer-figure"
+const FORMAT_VERSION := 1
+
+## "puppeteer" = played by [PuppeteerRuntime]. Other values name a backend of another system (see FORMAT.md).
+@export var backend := "puppeteer"
+## The parsed JSON document.
+@export var document := {}
+@export var textures: Array[Texture2D] = []
+## For messages and for backends that need the file next to it. Not used by the Puppeteer runtime.
+@export var source_path := ""
+
+
+## Reads a ".puppet" file and the pictures next to it. Returns null and fills [param errors] if it does not work.
+static func from_file(path: String, errors: Array = []) -> PuppeteerFigureData:
+	var text := FileAccess.get_file_as_string(path)
+	if text.is_empty():
+		errors.append("Cannot read %s" % path)
+		return null
+	var json := JSON.new()
+	if json.parse(text) != OK or not (json.data is Dictionary):
+		errors.append("%s is not valid JSON: line %d: %s" % [path, json.get_error_line(), json.get_error_message()])
+		return null
+	var doc: Dictionary = json.data
+	var problems := validate(doc)
+	if not problems.is_empty():
+		errors.append_array(problems)
+		return null
+	var data := PuppeteerFigureData.new()
+	data.document = doc
+	data.backend = String(doc.get("backend", "puppeteer"))
+	data.source_path = path
+	var dir := path.get_base_dir()
+	for tex_name in doc.get("textures", []):
+		var tex_path := String(tex_name)
+		if tex_path.is_relative_path():
+			tex_path = dir.path_join(tex_path)
+		var img := Image.new()
+		var bytes := FileAccess.get_file_as_bytes(tex_path)
+		var load_err := ERR_FILE_UNRECOGNIZED
+		match tex_path.get_extension().to_lower():
+			"png": load_err = img.load_png_from_buffer(bytes)
+			"jpg", "jpeg": load_err = img.load_jpg_from_buffer(bytes)
+			"webp": load_err = img.load_webp_from_buffer(bytes)
+		if bytes.is_empty() or load_err != OK or img.is_empty():
+			errors.append("Cannot read the texture %s" % tex_path)
+			return null
+		img.generate_mipmaps()
+		data.textures.append(ImageTexture.create_from_image(img))
+	return data
+
+
+## Checks a document. Returns the problems (empty = fine). Written to give a message a person can act on.
+static func validate(doc: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	if doc.get("format", "") != FORMAT_NAME:
+		out.append("Not a Puppeteer figure: \"format\" must be \"%s\"." % FORMAT_NAME)
+		return out
+	if int(doc.get("version", 0)) > FORMAT_VERSION:
+		out.append("This figure uses format version %d, this package reads up to %d. Update the package." % [int(doc.get("version", 0)), FORMAT_VERSION])
+		return out
+	if String(doc.get("backend", "puppeteer")) != "puppeteer":
+		return out
+	var ids := {}
+	var params := {}
+	for p: Variant in doc.get("parameters", []):
+		if not (p is Dictionary) or not (p as Dictionary).has("id"):
+			out.append("A parameter has no \"id\".")
+			continue
+		params[String(p["id"])] = true
+	var tex_count := (doc.get("textures", []) as Array).size()
+	for n: Variant in doc.get("nodes", []):
+		if not (n is Dictionary) or not (n as Dictionary).has("id") or not (n as Dictionary).has("type"):
+			out.append("A node needs \"id\" and \"type\".")
+			continue
+		var d: Dictionary = n
+		var id := String(d["id"])
+		if ids.has(id):
+			out.append("The node id \"%s\" is used twice." % id)
+		ids[id] = true
+		match String(d["type"]):
+			"part":
+				pass
+			"warp":
+				if not d.has("rect") or not d.has("cols") or not d.has("rows") or int(d["cols"]) < 1 or int(d["rows"]) < 1:
+					out.append("Warp \"%s\" needs \"rect\", \"cols\" and \"rows\" (at least 1)." % id)
+			"mesh":
+				var vc: int = (d.get("vertices", []) as Array).size() / 2
+				if vc < 3 or (d.get("uvs", []) as Array).size() != vc * 2 or (d.get("indices", []) as Array).size() % 3 != 0 or (d.get("indices", []) as Array).is_empty():
+					out.append("Mesh \"%s\": \"vertices\" and \"uvs\" need the same number of pairs (at least 3) and \"indices\" a multiple of 3." % id)
+				else:
+					for ix: Variant in d["indices"]:
+						if int(ix) < 0 or int(ix) >= vc:
+							out.append("Mesh \"%s\": index %d is outside the %d vertices." % [id, int(ix), vc])
+							break
+				if int(d.get("texture", 0)) >= tex_count:
+					out.append("Mesh \"%s\" uses texture %d but the figure lists %d." % [id, int(d.get("texture", 0)), tex_count])
+			_:
+				out.append("Node \"%s\": unknown type \"%s\" (part, warp or mesh)." % [id, String(d["type"])])
+	for b: Variant in doc.get("bindings", []):
+		if not (b is Dictionary):
+			out.append("A binding must be an object.")
+			continue
+		var bd: Dictionary = b
+		var pids: Array = bd.get("params", [])
+		if pids.is_empty() or pids.size() > 2:
+			out.append("A binding for \"%s\" needs one or two parameters." % String(bd.get("node", "?")))
+			continue
+		for pid in pids:
+			if not params.has(String(pid)):
+				out.append("A binding of \"%s\" uses the unknown parameter \"%s\"." % [String(bd.get("node", "?")), String(pid)])
+		var count := 1
+		if pids.size() == 1:
+			count = (bd.get("keys", []) as Array).size()
+		else:
+			var keys: Array = bd.get("keys", [])
+			if keys.size() != 2:
+				out.append("A two-parameter binding of \"%s\" needs keys as two lists." % String(bd.get("node", "?")))
+				continue
+			count = (keys[0] as Array).size() * (keys[1] as Array).size()
+		if count != (bd.get("values", []) as Array).size():
+			out.append("A binding of \"%s\" has %d values for %d key positions." % [String(bd.get("node", "?")), (bd.get("values", []) as Array).size(), count])
+	return out
+
+
+func save_document(path: String) -> Error:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(JSON.stringify(document, "\t", false))
+	return OK

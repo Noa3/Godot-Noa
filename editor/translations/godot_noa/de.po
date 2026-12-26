@@ -104,7 +104,7 @@ msgstr "Offene Szenen hinzufügen"
 
 #: editor/editor_node.cpp
 msgid "Add Script..."
-msgstr "Skript hinzufügen..."
+msgstr "Skript hinzufügen …"
 
 #: modules/timeline/editor/timeline_editor.cpp
 msgid "Add Timeline Clip"
@@ -332,7 +332,7 @@ msgstr "Create Empty"
 
 #: editor/editor_node.cpp
 msgid "Create Node..."
-msgstr "Create Node..."
+msgstr "Node erstellen …"
 
 #: modules/unity_api/editor/prefab_tools.cpp
 msgid "Create Prefab Variant"
@@ -1457,4 +1457,72 @@ msgstr ""
 #: modules/graph_script/editor/graph_script_view.cpp
 msgid "Zoom so that the whole function is visible"
 msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "'%s' input parameter for post-process shader mode."
+msgstr "Eingabeparameter „%s“ für den Post-Process-Shader-Modus."
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "(no audio)"
+msgstr "(kein Audio)"
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "(no method)"
+msgstr "(keine Methode)"
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Audio Track"
+msgstr "Audiospur hinzufügen"
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Signal Track"
+msgstr "Signalspur hinzufügen"
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track that plays audio on the selected AudioStreamPlayer node."
+msgstr "Fügt eine Spur hinzu, die Audio auf dem gewählten AudioStreamPlayer-Node abspielt."
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track whose clips call a method on the selected node at their start."
+msgstr "Fügt eine Spur hinzu, deren Clips zu Beginn eine Methode des gewählten Nodes aufrufen."
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Materials"
+msgstr "Alle Materialien"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Models"
+msgstr "Alle Modelle"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Prefabs"
+msgstr "Alle Prefabs"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Assets"
+msgstr "Assets"
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Change Post-Process Volume Size"
+msgstr "Größe des Post-Process-Volumes ändern"
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Post-Processing"
+msgstr "Post-Processing"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Process"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Search: %s"
+msgstr "Suche: %s"
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Several prefab instances are selected. Select only one to see its overrides."
+msgstr "Mehrere Prefab-Instanzen sind gewählt. Wähle nur eine, um ihre Overrides zu sehen."
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Show the post-processing volumes of the scene in the 3D views."
+msgstr "Zeigt die Post-Processing-Volumes der Szene in den 3D-Ansichten."
 

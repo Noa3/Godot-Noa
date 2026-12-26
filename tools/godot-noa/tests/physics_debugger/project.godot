@@ -1,0 +1,15 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+
+config_version=5
+
+[application]
+
+config/name="Physics debugger check"
+run/main_scene=""
+
+[debug]
+
+physics/debugger/enabled=true
+physics/debugger/toggle_key=4194340

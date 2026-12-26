@@ -5487,10 +5487,54 @@ void EditorInspector::update_tree() {
 	}
 	use_folding = old_use_folding_state;
 
+	_arrange_unity_blocks();
 	_apply_category_folds();
 
 	// The minimum size of the properties could have changed.
 	update_minimum_size();
+}
+
+void EditorInspector::_arrange_unity_blocks() {
+	// Unity-like order for nodes: the block with the Transform first, the general Godot class blocks folded.
+	// Controlled by the editor setting "interface/inspector/unity_style_blocks".
+	if (!is_main_editor_inspector() || !Object::cast_to<Node>(get_edited_object()) || !EDITOR_GET("interface/inspector/unity_style_blocks")) {
+		return;
+	}
+	int first_category = -1;
+	int transform_start = -1;
+	int transform_end = main_vbox->get_child_count();
+	for (int i = 0; i < main_vbox->get_child_count(); i++) {
+		EditorInspectorCategory *category = Object::cast_to<EditorInspectorCategory>(main_vbox->get_child(i));
+		if (!category) {
+			continue;
+		}
+		if (first_category < 0) {
+			first_category = i;
+		}
+		if (transform_start >= 0 && transform_end == main_vbox->get_child_count()) {
+			transform_end = i;
+		}
+		if (transform_start < 0 && (category->doc_class_name == "Node3D" || category->doc_class_name == "Node2D")) {
+			transform_start = i;
+		}
+	}
+	if (first_category >= 0 && transform_start > first_category) {
+		for (int k = 0; k < transform_end - transform_start; k++) {
+			main_vbox->move_child(main_vbox->get_child(transform_start + k), first_category + k);
+		}
+	}
+	// Fold the general base classes once; afterwards the user's choice counts.
+	for (int i = 0; i < main_vbox->get_child_count(); i++) {
+		EditorInspectorCategory *category = Object::cast_to<EditorInspectorCategory>(main_vbox->get_child(i));
+		if (!category) {
+			continue;
+		}
+		const String cls = category->doc_class_name;
+		if ((cls == "Node" || cls == "CanvasItem" || cls == "VisualInstance3D" || cls == "GeometryInstance3D") && !unity_default_folded_seen.has(cls)) {
+			unity_default_folded_seen.insert(cls);
+			folded_categories.insert(category->label);
+		}
+	}
 }
 
 void EditorInspector::_category_folded(bool p_folded, EditorInspectorCategory *p_category) {

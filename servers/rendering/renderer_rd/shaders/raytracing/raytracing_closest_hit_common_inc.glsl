@@ -635,7 +635,18 @@ vec3 ambient_approx(vec3 N, vec3 V, MaterialResult m, MaterialProperties materia
 		}
 	}
 
-	return baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient + specular;
+	vec3 result_diffuse = baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient;
+	if (material.clearcoat > 0.0 && (flags & SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP) != 0u) {
+		// Clear coat like the rasterizer: the coat reflects the sky along the geometric normal with its Fresnel weight,
+		// the layers below get the rest.
+		float coat_rough = mix(0.001, 0.1, material.clearcoatRoughness);
+		vec3 Ng = material.geometricNormal;
+		float coat_fresnel = mix(0.04, 1.0, pow(1.0 - max(dot(Ng, V), 1e-4), 5.0)) * material.clearcoat;
+		vec3 coat_ref = normalize(mix(reflect(-V, Ng), Ng, coat_rough));
+		vec3 coat_specular = radiance_octmap_sample(rt_sky_oct_uv(coat_ref), sqrt(coat_rough)) * sky_scale;
+		return (result_diffuse + specular) * (1.0 - coat_fresnel) + coat_specular * coat_fresnel;
+	}
+	return result_diffuse + specular;
 }
 
 #ifdef RT_LIGHT_REUSE_ENABLED

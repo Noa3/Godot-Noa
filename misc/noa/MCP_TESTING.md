@@ -72,3 +72,22 @@ Spielfoto. Ergebnis `PASS`/`FAIL` je Zeile, Rückgabewert 0 nur bei lauter PASS.
 - `take_game_screenshot` und `editor_ui_screenshot` nehmen `crop_x`, `crop_y`, `crop_w`, `crop_h` (Ausschnitt in Pixeln), `scale` (0 bis 1)
   und `as_file: true` (PNG in den Temp-Ordner, Antwort enthält nur `path`).
 - `mcp_call.py --out bild.png call take_game_screenshot` speichert das Bild selbst (aus base64 oder aus der Temp-Datei).
+
+## Welche Werkzeuge wirklich funktionieren (Stand: Prüfung im Container, ohne Fenster)
+
+Ein gelistetes Werkzeug ist nicht automatisch ein funktionierendes. Geprüft mit `mcp_call.py` gegen einen Editor ohne Fenster:
+
+| Werkzeug | Ergebnis |
+|---|---|
+| `editor_state`, `wait_for_idle`, `get_export_info`, `list_export_presets`, `export_audit_log` | funktioniert |
+| `get_performance_monitors`, `get_editor_performance`, `profiling_monitor`, `profiling_detect_bottlenecks` | funktioniert; `measured_process` sagt, ob Editor oder Spiel gemessen wurde (ohne laufendes Spiel: Editor) |
+| `runtime_perf_capture`, `profiler_capture`, `runtime_perf_compare` | **war kaputt** (immer 0 Bilder, weil der Aufruf pro Bild aus Blazium fehlte), jetzt behoben: Aufnahme zählt Bilder über `process_frame`. Mit Fenster (echtes Rendern) noch auf dem PC prüfen; im Container nur Zeiten ohne GPU. |
+| `diff_images` | **war kaputt** (verglich ohne Pfade zwei Platzhalter und meldete "match"), jetzt behoben: zwei Bilder Pflicht (`image_a`, `image_b`), Pixel für Pixel, `threshold`, `output` (Differenzbild) |
+| `runtime_compare_screenshots` | funktioniert (Parameter `image_a`, `image_b`) |
+| `create_export_preset` | **war unvollständig** (Export brach mit Konfigurationsfehlern ab), schreibt jetzt alle Pflichtschlüssel und `export_path` |
+| `export_project` | funktioniert, wenn die Vorlagen installiert sind; Parameter `preset_name`/`preset_index` (auch `preset`), `output_path`. Der Fehlertext enthält jetzt das Ende der Ausgabe ohne Farbcodes; ohne Vorlagen steht dort "No export template found". |
+| `export_smoke` | nur für Dateien in den Export-Ordnern des Projekts; nicht mit einem fremden Programm prüfbar |
+| `take_game_screenshot`, `editor_ui_screenshot` | braucht ein Fenster (im Container "get_image() failed", das ist ehrlich) |
+| `runtime_monitor_properties` | Parameter ist `node` (nicht `nodes`) |
+
+Außerdem behoben: Antworten mit Steuerzeichen (zum Beispiel Farbcodes aus Prozessausgaben) waren ungültiges JSON und ließen Clients abstürzen; der Server maskiert sie jetzt.

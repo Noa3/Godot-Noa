@@ -330,7 +330,19 @@ void JustAMCPServer::_deferred_complete_tool_dict(const Variant &p_request_id, c
 	} else if (err.get_type() == Variant::STRING) {
 		error_msg = err;
 	} else {
-		error_msg = "Unknown error";
+		// ok=false without an "error" field: use the field that says why, or name the fields we got.
+		for (const char *key : { "message", "error_message", "reason", "detail" }) {
+			if (error_msg.is_empty() && result.has(key)) {
+				error_msg = String(result[key]);
+			}
+		}
+		if (error_msg.is_empty()) {
+			String keys;
+			for (const Variant &k : result.keys()) {
+				keys += (keys.is_empty() ? "" : ", ") + String(k);
+			}
+			error_msg = "The tool failed without giving a reason (result fields: " + keys + ").";
+		}
 	}
 	send_tool_result(p_request_id, false, err, error_msg);
 }

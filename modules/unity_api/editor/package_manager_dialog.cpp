@@ -235,7 +235,7 @@ static bool _newer_than_running(const String &p_recorded) {
 void PackageManagerPlugin::_version_check() {
 	const String recorded = ProjectSettings::get_singleton()->get_setting("godot_noa/project/editor_version", "");
 	if (!recorded.is_empty() && _newer_than_running(recorded)) {
-		version_dialog->set_text(vformat(TTR("This project was last saved with Godot-Noa %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"), recorded, vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)));
+		version_dialog->set_text(vformat(TTR("This project was last saved with GodotN %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"), recorded, vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)));
 		version_dialog->popup_centered(Size2(520, 0) * EDSCALE);
 		return; // The version is not overwritten while the question is open.
 	}

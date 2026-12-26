@@ -58,7 +58,7 @@ void EditorStallLog::scope_end(const char *p_name, uint64_t p_start_usec, const 
 		scope_usec_in_frame += elapsed;
 	}
 	if (threshold_ms > 0 && elapsed >= uint64_t(threshold_ms) * 1000) {
-		print_line(vformat("[Godot-Noa] Editor blocked for %d ms: %s%s", int(elapsed / 1000), p_name, p_detail.is_empty() ? String() : " (" + p_detail + ")"));
+		print_line(vformat("[GodotN] Editor blocked for %d ms: %s%s", int(elapsed / 1000), p_name, p_detail.is_empty() ? String() : " (" + p_detail + ")"));
 	}
 }
 
@@ -77,7 +77,7 @@ void EditorStallLog::frame_tick() {
 		const uint64_t frame = now - last_frame_usec;
 		if (frame >= uint64_t(threshold_ms) * 1000 && scope_usec_in_frame < frame / 2) {
 			// Long frame that no scope explains: something that is not measured yet, or rendering itself.
-			print_line(vformat("[Godot-Noa] Editor frame took %d ms, cause unknown (measured scopes: %d ms).", int(frame / 1000), int(scope_usec_in_frame / 1000)));
+			print_line(vformat("[GodotN] Editor frame took %d ms, cause unknown (measured scopes: %d ms).", int(frame / 1000), int(scope_usec_in_frame / 1000)));
 		}
 	}
 	last_frame_usec = now;

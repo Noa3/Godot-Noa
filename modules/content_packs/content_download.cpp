@@ -323,7 +323,7 @@ bool ContentDownload::poll(uint64_t p_budget_usec) {
 				switch (client->get_status()) {
 					case HTTPClient::STATUS_CONNECTED: {
 						Vector<String> headers;
-						headers.push_back("User-Agent: Godot-Noa ContentPacks");
+						headers.push_back("User-Agent: GodotN ContentPacks");
 						headers.push_back("Accept-Encoding: identity");
 						if (existing > 0) {
 							headers.push_back(vformat("Range: bytes=%d-", existing));

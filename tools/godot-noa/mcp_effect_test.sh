@@ -58,5 +58,6 @@ $CALL --write call runtime_click_button_by_text '{"text":"Click me"}' >/dev/null
 if [ -z "$MODE" ]; then
   $CALL call take_game_screenshot | head -c 300 | grep -q 'get_image\|error' && check "game screenshot returns an image" no || check "game screenshot returns an image" ok
 fi
+$CALL --write call memory_report | grep -q memory_report && check "memory_report answers from the game" ok || check "memory_report answers from the game" no
 $CALL --write call debug_stop >/dev/null 2>&1
 exit $FAIL

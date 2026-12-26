@@ -63,6 +63,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "main/boot_splash.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
@@ -708,7 +709,7 @@ Error EditorExportPlatform::_flush_pending_compression(const Ref<EditorExportPre
 		return OK;
 	}
 	pd->ep->step(TTR("Compressing files..."), 2, false);
-	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "Godot-Noa: compress files for the pack");
+	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "GodotN: compress files for the pack");
 	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
 
 	Vector<PackData::PendingFile> pending = pd->pending;
@@ -1544,6 +1545,23 @@ Vector<String> EditorExportPlatform::get_forced_export_files(const Ref<EditorExp
 	}
 	if (!splash.is_empty() && FileAccess::exists(splash) && icon != splash) {
 		files.push_back(splash);
+	}
+	if (splash.get_extension().to_lower() == "svg" && FileAccess::exists(splash)) {
+		// Godot-Noa: an SVG splash is rasterised at the real window size at run time. Export templates built without
+		// the SVG module cannot do that, so a picture of it goes into the export as a fallback.
+		const String baked_path = BootSplash::get_baked_image_path();
+		const Vector<uint8_t> svg_bytes = FileAccess::get_file_as_bytes(splash);
+		const Size2 svg_size = BootSplash::get_svg_size(svg_bytes);
+		const float scale = (svg_size.x > 0 && svg_size.y > 0) ? 1280.0f / MAX(svg_size.x, svg_size.y) : 1.0f;
+		Ref<Image> baked;
+		baked.instantiate();
+		if (ImageLoader::load_image(splash, baked, Ref<FileAccess>(), ImageFormatLoader::FLAG_NONE, scale) == OK && !baked->is_empty()) {
+			const String baked_global = ProjectSettings::get_singleton()->globalize_path(baked_path);
+			DirAccess::make_dir_recursive_absolute(baked_global.get_base_dir());
+			if (baked->save_png(baked_global) == OK) {
+				files.push_back(baked_path);
+			}
+		}
 	}
 
 	String extension_list_config_file = GDExtension::get_extension_list_config_file();
@@ -2717,7 +2735,7 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		}
 		f->store_32(pack_flags);
 		f->seek(end_pos);
-		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by Godot-Noa."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
+		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
 	}
 
 	int dir_padding = _get_pad(PCK_PADDING, f->get_position());

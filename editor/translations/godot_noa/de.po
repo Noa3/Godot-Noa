@@ -923,8 +923,8 @@ msgid "Slim export needs a C++ compiler (g++ or clang++) on the PATH."
 msgstr "Der schlanke Export braucht einen C++-Compiler (g++ oder clang++) im PATH."
 
 #: editor/export/godot_noa_slim_template.cpp
-msgid "Slim export needs the Godot-Noa source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the Godot-Noa repository that matches this editor's version."
-msgstr "Der schlanke Export braucht den Godot-Noa-Quellcode. Die Editor-Einstellung \"Export > Godot Noa > Engine Source Path\" (oder die Umgebungsvariable GODOT_NOA_SOURCE) auf einen Klon des Godot-Noa-Repositorys setzen, der zur Version dieses Editors passt."
+msgid "Slim export needs the GodotN source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the GodotN repository that matches this editor's version."
+msgstr "Der schlanke Export braucht den GodotN-Quellcode. Die Editor-Einstellung \"Export > Godot Noa > Engine Source Path\" (oder die Umgebungsvariable GODOT_NOA_SOURCE) auf einen Klon des GodotN-Repositorys setzen, der zur Version dieses Editors passt."
 
 #: editor/export/godot_noa_slim_template.cpp
 msgid "Slim export: \"%s\" is not a Godot source folder (SConstruct not found)."
@@ -1655,8 +1655,8 @@ msgid "A force towards a point relative to the emitter. Multiply by Delta and ad
 msgstr "Eine Kraft zu einem Punkt relativ zum Emitter. Mit Delta multiplizieren und zur Geschwindigkeit addieren."
 
 #: editor/export/godot_noa_compress_files.cpp
-msgid "A pack with compressed files can only be read by Godot-Noa; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas."
-msgstr "Ein Pack mit komprimierten Dateien kann nur von Godot-Noa gelesen werden; andere Godot-Builds lehnen es ab. Es werden nur Dateien komprimiert, die mindestens 10 % kleiner werden. Nicht bei ZIP-Exporten, Sparse-Packs oder Patch-Deltas."
+msgid "A pack with compressed files can only be read by GodotN; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas."
+msgstr "Ein Pack mit komprimierten Dateien kann nur von GodotN gelesen werden; andere Godot-Builds lehnen es ab. Es werden nur Dateien komprimiert, die mindestens 10 % kleiner werden. Nicht bei ZIP-Exporten, Sparse-Packs oder Patch-Deltas."
 
 #: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
 msgid "A swirling force from a curl-noise field, for smoke and flames. Multiply by Delta and add to the velocity."
@@ -1819,8 +1819,8 @@ msgid "Compress Files"
 msgstr "Dateien komprimieren"
 
 #: editor/export/editor_export_platform.cpp
-msgid "Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by Godot-Noa."
-msgstr "%d Dateien komprimiert (%d aus dem Cache): %s kleiner (%s auf %s). Dieses Pack kann nur von Godot-Noa gelesen werden."
+msgid "Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."
+msgstr "%d Dateien komprimiert (%d aus dem Cache): %s kleiner (%s auf %s). Dieses Pack kann nur von GodotN gelesen werden."
 
 #: editor/export/editor_export_platform.cpp
 msgid "Compressing files..."
@@ -2495,8 +2495,8 @@ msgid "This project has no Unity Addressables setup (Assets/AddressableAssetsDat
 msgstr "Dieses Projekt hat kein Unity-Addressables-Setup (Assets/AddressableAssetsData/AssetGroups fehlt). Öffne zuerst ein Unity-Projekt in diesem Editor."
 
 #: modules/unity_api/editor/package_manager_dialog.cpp
-msgid "This project was last saved with Godot-Noa %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"
-msgstr "Dieses Projekt wurde zuletzt mit Godot-Noa %s gespeichert. Dieser Editor ist %s und damit älter. Beim Speichern hier können Dateien so geändert werden, dass die neuere Version sie nicht versteht.\n\nTrotzdem öffnen?"
+msgid "This project was last saved with GodotN %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"
+msgstr "Dieses Projekt wurde zuletzt mit GodotN %s gespeichert. Dieser Editor ist %s und damit älter. Beim Speichern hier können Dateien so geändert werden, dass die neuere Version sie nicht versteht.\n\nTrotzdem öffnen?"
 
 #: modules/input_system/editor/input_actions_editor_plugin.cpp
 msgid "Toggle Input Actions Dock"

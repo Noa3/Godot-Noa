@@ -139,7 +139,7 @@ func teeth() -> BaseMaterial3D:
 	return m
 
 func caruncle() -> BaseMaterial3D:
-	var m := plain(Color(0.55, 0.22, 0.20), 0.22, 0.5)
+	var m := plain(Color(0.50, 0.25, 0.23), 0.22, 0.5)
 	m.clearcoat_enabled = true
 	m.clearcoat = 0.5
 	return m
@@ -152,7 +152,7 @@ func mucosa() -> BaseMaterial3D:
 
 func wet_rim() -> BaseMaterial3D:
 	# Tear meniscus / wet lid margin: pale pink, very smooth, clear coat.
-	var m := plain(Color(0.45, 0.27, 0.24), 0.10, 0.5)
+	var m := plain(Color(0.40, 0.29, 0.27), 0.10, 0.5)
 	m.clearcoat_enabled = true
 	m.clearcoat = 0.5
 	m.clearcoat_roughness = 0.03

@@ -284,7 +284,7 @@ def main():
         bpy.context.scene.collection.objects.link(ob)
         hair_objs.append(ob)
     for nm, c_ in hair_mod.caruncles(jp, lashes).items():
-        ob = uv_ellipsoid(nm, M2B(c_), (0.0019, 0.0024, 0.0014))
+        ob = uv_ellipsoid(nm, M2B(c_), (0.0013, 0.0017, 0.0010))
         for p_ in ob.data.polygons:
             p_.use_smooth = True
     for o in (head, el, er, teeth_u, teeth_l, tongue, cavity):

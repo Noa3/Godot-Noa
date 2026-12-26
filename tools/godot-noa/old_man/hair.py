@@ -91,11 +91,11 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     # ---- eyebrows: thick, long, grey, a few stray hairs
     strands, refs = [], []
     for s in (1, -1):
-        for _ in range(760):
+        for _ in range(540):
             u = rng.random() ** 0.85
             cx = s * (0.0105 + 0.045 * u)
             cy = ey + 0.0185 + 0.0105 * np.sin(np.pi * min(u * 0.92, 1)) - 0.010 * u * u
-            th = 0.0085 * (1 - 0.55 * u) + 0.002
+            th = 0.0072 * (1 - 0.5 * u) + 0.0015
             off = (rng.random() - 0.5) * 2 * th
             # find surface: z guess from eyeball front plus brow ridge
             r_, n_ = surf((cx, cy + off), ez + 0.03)
@@ -105,7 +105,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             ln = rng.uniform(0.0065, 0.0115) * (rng.uniform(1.5, 2.0) if tuft else 1.0)
             strands.append(make_strand(r_, n_, d0, ln, 6, gravity=0.05 if tuft else 0.10, curl=0.3 if tuft else 0.15, rng=rng, lift=0.22))
             refs.append(n_)
-    out["Brows"] = ribbons(strands, 0.00017, rng, 0.08, refs, [(t, t, t * 0.98) for t in np.clip(rng.normal(0.80, 0.07, len(strands)), 0.6, 0.95)])
+    out["Brows"] = ribbons(strands, 0.00015, rng, 0.08, refs, [(t, t, t * 0.98) for t in np.clip(rng.normal(0.74, 0.12, len(strands)), 0.45, 0.95)])
 
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
     strands, refs = [], []
@@ -135,8 +135,8 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     my = joints["helper-upper-teeth"][1] - 0.0155
     ear = (np.abs(X) > 0.062) & (np.hypot(Z - (ez - 0.075), Y - (ey - 0.017)) < 0.046)
 
-    def tone_for(n_, dark=0.10):
-        t_ = np.clip(rng.normal(0.68, 0.16, n_), 0.35, 1.0)
+    def tone_for(n_, dark=0.10, mean=0.68):
+        t_ = np.clip(rng.normal(mean, 0.16, n_), 0.35, 1.0)
         t_ = np.where(rng.random(n_) < dark, t_ * 0.55, t_)
         warm = rng.random(n_) < 0.12
         return [(t, t * 0.99, t * (0.86 if w else 0.95)) for t, w in zip(t_, warm)]
@@ -145,6 +145,8 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     hl = ey + 0.064 - 0.030 * smooth(0.05, 0.078, np.abs(X))
     scalp = ((Y > hl) | ((Z < ez - 0.05) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
     cand = np.nonzero(scalp)[0]
+    ear_d = np.hypot(Z - (ez - 0.075), Y - (ey - 0.017))
+    cand = cand[rng.random(len(cand)) > smooth(0.062, 0.046, ear_d[cand]) * (np.abs(X[cand]) > 0.05)]  # ragged, not hard-edged, hair line above the ear
     pick = rng.choice(cand, size=min(52000, 4 * len(cand)), replace=True)
     centre = np.array([0.0, ey + 0.015, ez - 0.045])
     strands, refs = [], []
@@ -164,7 +166,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
         strands.append(make_strand(r_, n_, flow, ln * (1 - 0.35 * front), 6, gravity=1.0 - 0.45 * front, curl=0.55, rng=rng, lift=0.35))
         refs.append(n_)
     strands = push_out(strands, tree, head_v, vn)
-    out["Hair"] = ribbons(strands, 0.00020, rng, 0.07, refs, tone_for(len(strands), 0.08))
+    out["Hair"] = ribbons(strands, 0.00020, rng, 0.07, refs, tone_for(len(strands), 0.12, 0.60))
 
     # ---- beard and moustache
     edge = my + 0.010 + 0.026 * smooth(0.03, 0.09, np.abs(X))
@@ -270,8 +272,6 @@ def caruncles(joints, lashes):
     for side, nm, e, k2 in ((1, "Caruncle_L", np.array(joints["joint-l-eye"]), "l_eyelashes_2"),
                             (-1, "Caruncle_R", np.array(joints["joint-r-eye"]), "r_eyelashes_2")):
         H = lashes[k2]
-        d = np.linalg.norm(H - e, axis=1)
-        r = H[d < np.percentile(d, 50)]
-        inner = r[np.argmin(np.abs(r[:, 0]))]
-        out[nm] = inner + (e - inner) * 0.10 + np.array([0.0, -0.0004, -0.0012])
+        inner = H[np.argmin(np.abs(H[:, 0]))]  # the corner nearest the nose: smallest |x| of the whole upper-lid row
+        out[nm] = inner + (e - inner) * 0.28 + np.array([0.0, -0.0003, -0.0014])
     return out

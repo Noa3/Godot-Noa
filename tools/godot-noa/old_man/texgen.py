@@ -236,8 +236,8 @@ def main():
     ex = abs(eL[0])
     # mouth line: front-most surface at x=0 near the upper teeth height
     up_y = jp["helper-upper-teeth"][1]
-    col = valid & (np.abs(x) < 0.002) & (np.abs(y - (up_y + 0.011)) < 0.0012)
-    my = up_y + 0.011
+    col = valid & (np.abs(x) < 0.002) & (np.abs(y - (up_y - 0.0155)) < 0.0012)
+    my = up_y - 0.0155  # mouth line measured on the mesh (lips_solid centre 0.7177); +0.011 was 2.6 cm too high
     nose_tip = P[valid][np.argmax(z[valid])]
     log("eye y", round(ey, 4), "mouth y", round(my, 4), "nose tip", nose_tip.round(4))
 
@@ -264,7 +264,7 @@ def main():
     for k in range(6):
         yk = ey + 0.036 + 0.0105 * k + 0.0032 * (1 - (x / 0.07) ** 2) + 0.0042 * (nz1(26, 100 + k) - 0.5) * 2
         amp = np.clip((nz1(16, 200 + k) - 0.30) * 2.6, 0, 1)
-        H += fh_win * amp * groove(np.abs(y - yk), 0.00085 + 0.0002 * k, 0.85 + 0.2 * (nz1(40, 300 + k) - 0.5))
+        H += fh_win * amp * (1.0 - 0.09 * k) * groove(np.abs(y - yk), 0.00085 + 0.0002 * k, 0.85 + 0.2 * (nz1(40, 300 + k) - 0.5))
     # fine secondary forehead creases between the main lines
     for k in range(7):
         yk = ey + 0.041 + 0.0105 * k + 0.0030 * (1 - (x / 0.07) ** 2) + 0.0050 * (nz1(20, 150 + k) - 0.5) * 2
@@ -423,7 +423,7 @@ def main():
     spk[ys_[sel], xs_[sel]] = rng.uniform(0.4, 1.0, len(sel))
     spk = ndi.gaussian_filter(spk, 0.5)
     spk = np.clip(spk * 3.2, 0, 1) * beard
-    alb = alb * (1 - 0.14 * beard[..., None] * np.array([0.9, 1.0, 0.55], np.float32))
+    alb = alb * (1 - 0.11 * beard[..., None] * np.array([0.95, 1.0, 0.85], np.float32))
     alb = alb * (1 - 0.65 * spk[..., None]) + np.array([0.50, 0.49, 0.47], np.float32) * 0.65 * spk[..., None]
     alb = np.clip(alb, 0, 1)
     log("colour done")

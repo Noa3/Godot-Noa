@@ -101,6 +101,12 @@ layout(set = 0, binding = 45, std430) buffer RTRadianceCache1 {
 	uvec4 rt_rc_cells_1[];
 };
 
+// The position a surface point is filed under: pushed a tenth of a cell out along its geometric normal. Floors and walls often
+// lie exactly on a cell boundary (y = 0), where a rounding error would move a point between two cells from one query to the next.
+vec3 rt_rc_pos(vec3 p_world_pos, vec3 p_geometry_normal) {
+	return p_world_pos + p_geometry_normal * (0.1 * RT_RC_CELL_SIZE);
+}
+
 ivec3 rt_rc_cell(vec3 p_world_pos) {
 	return ivec3(floor(p_world_pos / RT_RC_CELL_SIZE));
 }

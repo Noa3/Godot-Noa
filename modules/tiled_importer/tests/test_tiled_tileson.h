@@ -93,30 +93,52 @@ static const char *TMX_ANIMATED = R"(<?xml version="1.0" encoding="UTF-8"?>
  <layer id="1" name="L" width="3" height="1"><data encoding="csv">1,2,3</data></layer>
 </map>)";
 
+// Tileson lists every tile of the tileset (also those without data), so look tiles up by their id.
+static Object *find_tile(const Array &p_tiles, int p_id) {
+	for (int i = 0; i < p_tiles.size(); i++) {
+		Object *tile = p_tiles[i];
+		if (tile && int(tile->call("get_id")) == p_id) {
+			return tile;
+		}
+	}
+	return nullptr;
+}
+
 static void check_animated_map(const Ref<RefCounted> &p_map) {
 	REQUIRE(p_map.is_valid());
 	Array tilesets = p_map->call("get_tilesets");
 	REQUIRE(tilesets.size() == 1);
-	Array tiles = Object::cast_to<RefCounted>(tilesets[0].operator Object *())->call("get_tiles");
-	REQUIRE(tiles.size() == 2);
-	Object *first = tiles[0];
-	Object *last = tiles[1];
-	CHECK_MESSAGE(int(first->call("get_id")) == 0, "Tile ids are 0-based (first tile).");
-	CHECK_MESSAGE(int(last->call("get_id")) == 2, "Tile ids are 0-based (last tile).");
+	Object *tileset = tilesets[0];
+	REQUIRE(tileset != nullptr);
+	Array tiles = tileset->call("get_tiles");
+	CHECK_MESSAGE(tiles.size() == 3, "One tile per tileset cell.");
+
+	Object *first = find_tile(tiles, 0);
+	Object *last = find_tile(tiles, 2);
+	REQUIRE_MESSAGE(first != nullptr, "Tile ids are 0-based (first tile).");
+	REQUIRE_MESSAGE(last != nullptr, "Tile ids are 0-based (last tile).");
 
 	Object *animation = first->call("get_animation");
 	REQUIRE(animation != nullptr);
 	Array frames = animation->call("get_frames");
 	REQUIRE(frames.size() == 2);
-	CHECK_MESSAGE(int(Object::cast_to<RefCounted>(frames[0].operator Object *())->call("get_tile_id")) == 0, "First frame is the tile itself.");
-	CHECK(int(Object::cast_to<RefCounted>(frames[1].operator Object *())->call("get_tile_id")) == 1);
+	Object *frame0 = frames[0];
+	Object *frame1 = frames[1];
+	REQUIRE(frame0 != nullptr);
+	REQUIRE(frame1 != nullptr);
+	CHECK_MESSAGE(int(frame0->call("get_tile_id")) == 0, "First frame is the tile itself.");
+	CHECK(int(frame1->call("get_tile_id")) == 1);
 
 	Array first_props = first->call("get_properties");
 	REQUIRE(first_props.size() == 1);
-	CHECK_MESSAGE(String(Object::cast_to<RefCounted>(first_props[0].operator Object *())->call("get_value")) == "hello", "A property without type is a string.");
+	Object *first_prop = first_props[0];
+	REQUIRE(first_prop != nullptr);
+	CHECK_MESSAGE(String(first_prop->call("get_value")) == "hello", "A property without type is a string.");
 	Array last_props = last->call("get_properties");
 	REQUIRE(last_props.size() == 1);
-	CHECK(String(Object::cast_to<RefCounted>(last_props[0].operator Object *())->call("get_value")) == "last");
+	Object *last_prop = last_props[0];
+	REQUIRE(last_prop != nullptr);
+	CHECK(String(last_prop->call("get_value")) == "last");
 }
 
 TEST_CASE("[Modules][TiledImporter] tmj: tile ids, animation frames and properties") {

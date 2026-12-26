@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/config_file.h"
 #include "core/os/shared_object.h"
 #include "core/variant/typed_array.h"
 #include "editor/export/editor_export_platform.h"
@@ -123,8 +124,15 @@ protected:
 	void skip();
 
 	virtual void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features);
+	// Godot-Noa: lets a plugin change the bytes of an imported file (for example a .ctex) before it is written to the
+	// export. p_source_path is the project file (res://a.png), p_imported_path the file in .godot/imported. The project
+	// files are never touched. Returns p_data unchanged by default.
+	virtual Vector<uint8_t> _convert_imported_file(const String &p_source_path, const String &p_imported_path, const Ref<ConfigFile> &p_import_config, const Vector<uint8_t> &p_data, const HashSet<String> &p_features);
 	virtual void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags);
 	virtual void _export_end();
+	// Godot-Noa: called once the platform has written its main export (all other plugins are still active), before
+	// _export_end(). A plugin can write more packs with EditorExportPlatform::save_extra_pack().
+	virtual void _export_extra_packs(const Ref<EditorExportPlatform> &p_platform, bool p_debug, const String &p_path) {}
 	virtual void _end_generate_apple_embedded_project(const String &p_path, bool p_will_build_archive);
 
 	static void _bind_methods();

@@ -464,6 +464,9 @@
 		<member name="audio/driver/mix_rate.web" type="int" setter="" getter="" default="0">
 			Safer override for [member audio/driver/mix_rate] in the Web platform. Here [code]0[/code] means "let the browser choose" (since some browsers do not like forcing the mix rate).
 		</member>
+		<member name="audio/driver/speaker_mode" type="int" setter="" getter="" default="-1">
+			The speaker setup that the game mixes for. [code]-1[/code] (automatic) uses the setup of the sound device. With another value, the game mixes for that setup and converts the result to the device: more channels than the device are mixed down (the center and the rear channels go into left and right), fewer channels are played on the front speakers only. Can be changed while the game runs with [method AudioServer.set_speaker_mode_override]. Useful to offer a speaker choice in the options of a game, or to hear how a 5.1 mix sounds on two speakers.
+		</member>
 		<member name="audio/driver/output_latency" type="int" setter="" getter="" default="15">
 			Specifies the preferred output latency in milliseconds for audio. Lower values will result in lower audio latency at the cost of increased CPU usage. Low values may result in audible crackling on slower hardware.
 			Audio output latency may be constrained by the host operating system and audio hardware drivers. If the host can not provide the specified audio output latency then Godot will attempt to use the nearest latency allowed by the host. As such you should always use [method AudioServer.get_output_latency] to determine the actual audio output latency.
@@ -476,6 +479,9 @@
 		<member name="audio/general/2d_panning_strength" type="float" setter="" getter="" default="0.5">
 			The base strength of the panning effect for all [AudioStreamPlayer2D] nodes. The panning strength can be further scaled on each Node using [member AudioStreamPlayer2D.panning_strength]. A value of [code]0.0[/code] disables stereo panning entirely, leaving only volume attenuation in place. A value of [code]1.0[/code] completely mutes one of the channels if the sound is located exactly to the left (or right) of the listener.
 			The default value of [code]0.5[/code] is tuned for headphones which means that the opposite side channel goes no lower than 50% of the volume of the nearside channel. You may find that you can set this value higher for speakers to have the same effect since both ears can hear from each speaker.
+		</member>
+		<member name="audio/general/3d_binaural_headphones" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], an [AudioStreamPlayer3D] gives its sound a small delay and a muffling to the ear that is turned away from it, as a head does, when the output is stereo. This helps to hear where a sound is on headphones, also when it is in front or behind. It is meant for headphones and does not suit speakers. It costs a little for each playing 3D sound and does not change music, interface sounds and 2D sounds. Can be changed while the game runs with [method AudioServer.set_binaural_headphones].
 		</member>
 		<member name="audio/general/3d_panning_strength" type="float" setter="" getter="" default="0.5">
 			The base strength of the panning effect for all [AudioStreamPlayer3D] nodes. The panning strength can be further scaled on each Node using [member AudioStreamPlayer3D.panning_strength]. A value of [code]0.0[/code] disables stereo panning entirely, leaving only volume attenuation in place. A value of [code]1.0[/code] completely mutes one of the channels if the sound is located exactly to the left (or right) of the listener.
@@ -501,8 +507,24 @@
 			If [code]true[/code], text-to-speech support is enabled on startup, otherwise it is enabled the first time any TTS method is used. See also [method DisplayServer.tts_get_voices] and [method DisplayServer.tts_speak].
 			[b]Note:[/b] Enabling TTS can cause additional idle CPU usage and interfere with the sleep mode, so consider disabling it if TTS is not used.
 		</member>
+		<member name="audio/occlusion/max_queries_per_frame" type="int" setter="" getter="" default="64">
+			The most physics ray queries per physics frame that all [AudioOcclusion2D] and [AudioOcclusion3D] nodes together may use. When there are more nodes than the budget allows, each node updates less often. The sound changes smoothly in between. Each node uses about two queries per ray.
+		</member>
 		<member name="audio/video/video_delay_compensation_ms" type="int" setter="" getter="" default="0">
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
+		</member>
+		<member name="audio/voices/inaudible_threshold_db" type="float" setter="" getter="" default="-120.0">
+			A sound from [AudioStreamPlayer2D] or [AudioStreamPlayer3D] whose loudest channel is below this level is set to silence. The default is far below anything that can be heard. Values around [code]-70[/code] give the audio server more sounds that it can leave out when [member audio/voices/virtual_loops] is enabled, with no audible change in most games.
+		</member>
+		<member name="audio/voices/max_per_sound" type="int" setter="" getter="" default="0">
+			If above [code]0[/code], at most this many sounds that use the same stream are audible at the same time (for example [code]8[/code] for footsteps). The others are muted, the least important and quietest first, see [member AudioStreamPlayer3D.priority]. Applies to [AudioStreamPlayer2D] and [AudioStreamPlayer3D]. [code]0[/code] means no limit.
+		</member>
+		<member name="audio/voices/max_real_voices" type="int" setter="" getter="" default="0">
+			If above [code]0[/code], at most this many [AudioStreamPlayer2D] and [AudioStreamPlayer3D] sounds are audible at the same time. The others are muted, the least important and quietest first, see [member AudioStreamPlayer3D.priority]. Muted sounds keep playing silently; with [member audio/voices/virtual_loops] they are not even decoded. [code]0[/code] means no limit.
+			Suggested values: about [code]128[/code] for desktop games and [code]32[/code] for phones. At 2000 playing sounds, the audio thread went from 60% of a CPU core to 14% with a limit of 128, 9% with 64 and 7% with 32 (measured in the cloud with the dummy audio driver; phones have slower cores, so test there). A limit also helps against many copies of the same sound, see [member audio/voices/max_per_sound].
+		</member>
+		<member name="audio/voices/virtual_loops" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a looping sound that is silent (for example because it is out of range, see [member AudioStreamPlayer3D.max_distance], or below [member audio/voices/inaudible_threshold_db]) is not decoded or mixed. When it becomes audible again it continues at the place where it would be if it had been playing all the time. Works for [AudioStreamWAV] (PCM, forward loop), [AudioStreamOggVorbis] and [AudioStreamMP3]. This saves CPU time in scenes with many ambient sources. Requires a restart. It is off here for existing projects, so that they sound as before. New projects created in the editor get it turned on, together with [member audio/voices/inaudible_threshold_db] at [code]-70[/code].
 		</member>
 		<member name="collada/use_ambient" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], ambient lights will be imported from COLLADA models as [DirectionalLight3D]. If [code]false[/code], ambient lights will be ignored.

@@ -12,7 +12,7 @@ Groups (all return a new array and leave the arguments unchanged):
 
 - Float arrays: `add`, `sub`, `mul`, `div`, `min`, `max`, `add_scalar`, `mul_scalar`, `mul_add`, `lerp`, `clamp`, `abs`, `sqrt`; reductions `sum`, `dot`, `min_value`, `max_value`.
 - Vector3 and Vector2 arrays (`vec3_*`, `vec2_*`): `add`, `sub`, `scale`, `scale_each`, `lerp`, `normalize`, `transform`, `length`, `length_squared`, `dot`, `distance`, `distance_to`, `distance_squared_to`; `vec3_cross`.
-- `parallel_threshold` (default 32768 elements, `-1` = never): from this size on, the work is split over the worker threads.
+- Threads: large arrays are split over the worker threads automatically, from a size that depends on the cost of the operation (cheap ones such as `add` and `sum` late, `vec3_transform` earlier, MultiMesh buffers very late; one table `AUTO_THREAD_THRESHOLD` in `packed_math.cpp`). `parallel_threshold` = 0 (default) is this automatic mode, `-1` never uses other threads, a value above 0 forces that size for every operation (tests, measurements).
 
 ## Same result on every machine
 

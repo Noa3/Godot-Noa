@@ -77,7 +77,7 @@ static void both_ways(Fn p_fn, Variant &r_single, Variant &r_threaded) {
 	r_single = p_fn(pm);
 	pm->set_parallel_threshold(1);
 	r_threaded = p_fn(pm);
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 }
 
 TEST_CASE("[Modules][PackedMath] float arrays match the same loop element by element") {
@@ -101,7 +101,7 @@ TEST_CASE("[Modules][PackedMath] float arrays match the same loop element by ele
 	PackedFloat32Array sq = pm->sqrt(pm->abs(a));
 	PackedFloat32Array adds = pm->add_scalar(a, 1.5f);
 	PackedFloat32Array muls = pm->mul_scalar(a, -2.0f);
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 
 	bool ok = add.size() == n && sub.size() == n && mul.size() == n && div.size() == n;
 	for (int i = 0; i < n && ok; i++) {
@@ -133,7 +133,7 @@ TEST_CASE("[Modules][PackedMath] vector arrays match the engine's own vector fun
 	PackedFloat32Array dist = pm->vec3_distance(a, b);
 	PackedFloat32Array dist_to = pm->vec3_distance_to(a, Vector3(1, 2, 3));
 	PackedFloat32Array dist2_to = pm->vec3_distance_squared_to(a, Vector3(1, 2, 3));
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 	bool ok = true;
 	for (int i = 0; i < n && ok; i++) {
 		ok = add[i] == a[i] + b[i] && scale[i] == a[i] * f[i] && lerp[i] == a[i].lerp(b[i], 0.25f) && cross[i] == a[i].cross(b[i]) &&
@@ -152,7 +152,7 @@ TEST_CASE("[Modules][PackedMath] vector arrays match the engine's own vector fun
 	PackedVector2Array xform2 = pm->vec2_transform(a2, xf2);
 	PackedFloat32Array len2 = pm->vec2_length(a2);
 	PackedFloat32Array dist2 = pm->vec2_distance_to(a2, Vector2(1, 2));
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 	ok = true;
 	for (int i = 0; i < n && ok; i++) {
 		ok = add2[i] == a2[i] + b2[i] && norm2[i] == a2[i].normalized() && xform2[i] == xf2.xform(a2[i]) &&
@@ -238,7 +238,7 @@ TEST_CASE("[Modules][PackedMath] MultiMesh buffers have the layout of MultiMesh.
 	PackedVector3Array scales3 = random_vec3(n, 45);
 	PackedFloat32Array full3 = pm->multimesh_buffer_3d(pos3, angles, scales3, colors);
 	PackedFloat32Array plain3 = pm->multimesh_buffer_3d(pos3, PackedFloat32Array(), PackedVector3Array(), PackedColorArray());
-	pm->set_parallel_threshold(32768);
+	pm->set_parallel_threshold(0);
 
 	REQUIRE(plain.size() == n * 8);
 	REQUIRE(full.size() == n * 12);

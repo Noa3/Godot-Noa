@@ -30,6 +30,7 @@
 
 #include "resource_importer_unity.h"
 
+#include "unity_import_report.h"
 #include "unity_scene_converter.h"
 
 #include "core/io/resource_saver.h"
@@ -61,9 +62,13 @@ void ResourceImporterUnityScene::get_import_options(const String &p_path, List<I
 
 Error ResourceImporterUnityScene::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
 	Vector<String> warnings;
+	UnityImportReport::begin_file(p_source_file);
 	Node *root = UnitySceneConverter::convert_file(p_source_file, warnings);
-	for (const String &w : warnings) {
-		WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+	UnityImportReport::end_file();
+	if (!UnityImportReport::is_summary_only()) {
+		for (const String &w : warnings) {
+			WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+		}
 	}
 	ERR_FAIL_NULL_V_MSG(root, ERR_PARSE_ERROR, vformat("Could not convert Unity file '%s'.", p_source_file));
 
@@ -101,9 +106,13 @@ void ResourceImporterUnityMaterial::get_import_options(const String &p_path, Lis
 
 Error ResourceImporterUnityMaterial::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
 	HashSet<String> warnings;
+	UnityImportReport::begin_file(p_source_file);
 	Ref<Material> mat = UnitySceneConverter::convert_material_file(p_source_file, &warnings);
-	for (const String &w : warnings) {
-		WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+	UnityImportReport::end_file();
+	if (!UnityImportReport::is_summary_only()) {
+		for (const String &w : warnings) {
+			WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+		}
 	}
 	ERR_FAIL_COND_V_MSG(mat.is_null(), ERR_PARSE_ERROR, vformat("Could not convert Unity material '%s'.", p_source_file));
 	return ResourceSaver::save(mat, p_save_path + ".res");

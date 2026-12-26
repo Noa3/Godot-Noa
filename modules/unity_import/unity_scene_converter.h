@@ -84,7 +84,7 @@ private:
 	static int64_t _ref_id(const Variant &p_ref);
 	static String _ref_guid(const Variant &p_ref);
 
-	void _warn(const String &p_message);
+	void _warn(const String &p_message, bool p_counted = true);
 	void _apply_trs(Node3D *p_node);
 
 	Node3D *_build_game_object(const UnityYAML::Document &p_go);

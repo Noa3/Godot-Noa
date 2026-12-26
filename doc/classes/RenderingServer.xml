@@ -4861,7 +4861,10 @@
 		<constant name="SHADER_TEXTURE_BLIT" value="5" enum="ShaderMode">
 			Shader is a texture_blit shader.
 		</constant>
-		<constant name="SHADER_MAX" value="6" enum="ShaderMode">
+		<constant name="SHADER_POST_PROCESS" value="6" enum="ShaderMode">
+			Shader is a post_process shader.
+		</constant>
+		<constant name="SHADER_MAX" value="7" enum="ShaderMode">
 			Represents the size of the [enum ShaderMode] enum.
 		</constant>
 		<constant name="MATERIAL_RENDER_PRIORITY_MIN" value="-128">

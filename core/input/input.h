@@ -127,6 +127,7 @@ private:
 	bool device_orientation_enabled = false;
 	Quaternion device_orientation;
 	Vector2 mouse_pos;
+	uint64_t last_input_event_usec = 0;
 	int64_t mouse_window = 0;
 	bool legacy_just_pressed_behavior = false;
 	bool disable_input = false;
@@ -415,6 +416,7 @@ public:
 	Point2 warp_mouse_motion(const Ref<InputEventMouseMotion> &p_motion, const Rect2 &p_rect);
 
 	void parse_input_event(RequiredParam<InputEvent> p_event);
+	uint64_t get_last_input_event_usec() const { return last_input_event_usec; }
 
 	void set_gravity(const Vector3 &p_gravity);
 	void set_accelerometer(const Vector3 &p_accel);

@@ -49,12 +49,15 @@ public:
 		MODE_SKY,
 		MODE_FOG,
 		MODE_TEXTURE_BLIT,
+		MODE_POST_PROCESS,
 		MODE_MAX
 	};
 
 private:
 	mutable RID shader_rid;
 	mutable String preprocessed_code;
+	// Same source preprocessed with `RT=1`; consumed by ray-tracing pipelines.
+	mutable String preprocessed_code_rt;
 	mutable Mutex shader_rid_mutex;
 
 	Mode mode = MODE_SPATIAL;

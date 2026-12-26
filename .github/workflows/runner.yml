@@ -1,5 +1,5 @@
 name: 🔗 GHA
-on: [push, pull_request, merge_group, workflow_dispatch]
+on: [workflow_dispatch] # Godot-Noa: kein automatisches CI bei push/pull_request, Tests laufen lokal (siehe docs/godot-noa/FORK.md)
 
 concurrency:
   group: ${{ github.workflow }}|${{ github.ref_name }}

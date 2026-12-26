@@ -88,40 +88,15 @@ Für Weltraumspiele und sehr kleine Welten gibt es `WorldSpace3D`: ein Raum in e
 
 Jeder Raum hat `space_id`, `parent_space_id`, `origin_in_parent` (eine `WorldPosition` im Elternraum) und `unit_scale` (Einheiten des Elternraums je Einheit dieses Raums). Während die Knoten im Baum sind, kennt eine Registry alle Räume. `WorldSpace3D.convert_position(position, to_space)` rechnet eine `WorldPosition` über beliebig viele Ebenen in einen anderen verbundenen Raum um (in 64 Bit, getestet: ein Punkt im Innenraum, der 1,5e11 m vom Sonnenursprung entfernt ist, bleibt bei der Hin- und Rückrechnung auf 1 mm genau, zwei Punkte 1 mm auseinander bleiben 1 mm auseinander); `convert_vector` und `get_relative_scale` rechnen Längen und Richtungen um. Ein `FloatingOrigin` mit der passenden `space_id` hält den Spieler in seinem Raum nahe null.
 
-Was dieser Schritt noch nicht tut: ferne Räume als kleine Kopie zeichnen (wie ein Planet am Himmel) und Inhalte um den Spieler laden und entladen. Der Plan dafür: jeder Raum bekommt eine eigene Physikwelt (SubViewport mit eigener `World3D`), der Raum um den Spieler wird fein geladen, entfernte Räume werden durch einfache Stellvertreter ersetzt und in der Ferne verkleinert über der Kamera gezeichnet. Das Laden übernimmt der Thread „Spielinhalte bei Bedarf nachladen“, die Darstellung der Gelände-/Himmelskörper der Thread zu Gelände und Atmosphäre.
+## Ferne Räume zeichnen: WorldSpaceLayer3D
 
-## Was beim Verschieben passiert
+`WorldSpaceLayer3D` (eine `CanvasLayer`) zeichnet einen anderen Raum hinter dem normalen 3D-Bild: ein Planet in 30 000 km Entfernung, eine Miniaturwelt aus der Sicht eines Riesen. Der andere Raum bekommt eine eigene 3D-Welt (eigene `World3D` in einem `SubViewport`); Knoten, die man unter den Layer hängt, ziehen beim Start dorthin um. Eine eigene Kamera folgt der Hauptkamera: ihre Position wird jedes Bild mit `WorldSpace3D.convert_position` in den anderen Raum umgerechnet (in 64 Bit, mit dem absoluten Ort aus dem `FloatingOrigin`, sonst über `source_space_id`). Im fernen Raum bleiben die Zahlen deshalb klein, und das Bild ändert sich nicht, wenn der Nullpunkt verschoben wird. Nahe Objekte verdecken den fernen Raum immer.
 
-- Alle `Node3D` unter der Wurzel (außer in der Ignore-Gruppe) werden um `-Zellen * Zellgröße` verschoben, die Wurzel selbst nicht. `top_level`-Knoten werden einzeln verschoben. Bodys, Areas, Lichter, Meshes, Navigationsregionen laufen so mit; Geschwindigkeiten bleiben, Areas lösen kein Signal aus (getestet).
-- Ist die Physik-Interpolation an, wird sie für die verschobenen Knoten zurückgesetzt (sonst würden die Objekte einen Frame lang über die Karte fliegen).
-- `Camera3D` und `AudioStreamPlayer3D` setzen beim Zurücksetzen ihre Geschwindigkeitsverfolgung für den Doppler-Effekt zurück (kleine Engine-Änderung, gilt auch für normale Teleports): sonst gäbe es einen Frame mit riesiger Geschwindigkeit.
-- Partikel in Weltkoordinaten (`local_coords` aus) werden mitgenommen: `GPUParticles3D.apply_world_shift(offset)` und `CPUParticles3D.apply_world_shift(offset)` (vom `FloatingOrigin` automatisch gerufen). Bei GPU-Partikeln verschiebt der Prozess-Shader alle Partikel einschließlich der Spuren-Plätze (neue Schnittstelle `RenderingServer.particles_shift_world`, Forward+/Mobile in Vulkan getestet, die Compatibility-Variante ebenfalls, mit Software-GL getestet); steht ein System still (Pause, `speed_scale` 0), läuft ein eigener Verschiebe-Durchgang ohne Simulation.
-- Ein laufendes `NavigationAgent3D` bekommt sein Ziel um die Verschiebung korrigiert (noch nicht getestet).
-- Ohne Physik-Interpolation bleiben die Vorwerte der Instanzen unverändert: Kamera und Objekte sind gemeinsam verschoben, die Bewegungsvektoren für TAA sollten damit stimmen (am PC prüfen).
-- Das optionale globale Shader-Parameter (`shader_parameter`, ein `vec3`) enthält den Nullpunkt modulo `shader_wrap_size`, damit Muster nach Weltposition (Wolken, Wasser, Rauschen) nicht springen.
-- Die Verschiebung läuft im Physik-Tick (Priorität 1000, nach den Knoten, die den Spieler bewegen).
+Einrichtung: `WorldSpace3D` für den fernen Raum in die Szene, `WorldSpaceLayer3D` mit `space_id` dazu (Layer negativ, Standard -10), Inhalt als Kinder, und im Environment des Hauptbilds den Hintergrund auf „Canvas“ stellen. Mehrere Layer werden nach ihrer Layer-Nummer gezeichnet, der fernste Raum zuerst. Der ferne Raum ist nur Bild, er hat keinen Physikkontakt mit der nahen Welt.
 
-## Grenzen (Stand Stufe 1)
+Gemessen (Cloud, lavapipe, Forward+ und Mobile, `tests/large_world/render_layer.gd`): Planet mit 6400 km Radius in 30 000 km Abstand hat die erwartete Größe (10 160 Pixel, Erwartung ca. 9700), wird beim Heranfliegen um 10 000 km 2,4-mal größer (erwartet 2,25), bleibt nach der Verschiebung des Nullpunkts um 9766 Zellen exakt gleich, wird von einem nahen Körper vollständig verdeckt (0 Pixel Durchschlag) und verschwindet bei `enabled = false`.
 
-- Eine Verschiebung weckt schlafende Körper und kann in sehr großen Szenen einen Frame lang ruckeln (viele statische Körper).
-- SDFGI, Volumennebel mit Zeit-Glättung und Reflexionssonden zeichnen nach dem Verschieben einmal neu. Nicht gemessen (keine GPU in der Cloud).
-- Code, der Weltpositionen länger als einen Tick in `Vector3` hält, muss `origin_shifted` auswerten oder `WorldPosition` nehmen.
-- Doppelte Genauigkeit und verschachtelte Räume mit eigenem Maßstab folgen in eigenen PRs (siehe unten).
-
-## Bildtests beim Verschieben (Stufe 1b)
-
-`tests/large_world/render_shift.gd` zeichnet eine Szene bei 1,5 km, verschiebt die Welt um eine Zelle und vergleicht die Bilder davor und danach (Forward+, lavapipe, Pixel mit Abweichung über 8/255):
-
-| Fall | ohne Partikel-Schnittstelle | mit |
-|---|---|---|
-| GPU-Partikel in Weltkoordinaten (eingefroren) | alle Partikel und ihre Schatten weg (3830 Pixel anders) | 0 Pixel an Partikeln, nur Schattenkanten eine Texelbreite versetzt (312 Pixel) |
-| GPU-Partikel mit Spuren (Ribbon) | – | Spuren am richtigen Ort, nur Schattenkanten |
-| CPU-Partikel | – | am richtigen Ort |
-| Laufende Partikel mit Spuren | – | Abweichung nach der Verschiebung genauso groß wie ohne Verschiebung (durch die Bewegung) |
-| Volumennebel mit Omni-Licht | – | kein Aufblitzen (0 Pixel über der Schwelle, Rauschen wie im Ruhezustand) |
-| TAA | – | kein Geisterbild; Kanten brauchen etwa 40 Bilder, bis das Bild wieder zum Vorher gleicht (Unterschied unter 0,2 von 255 im Mittel) |
-
-Schattenkanten verschieben sich um ein Texel, weil die Schattenkarte an der Weltposition ausgerichtet wird; das ist normal und unabhängig von den Partikeln.
+Was noch fehlt: Inhalte um den Spieler laden und entladen (macht der Thread „Spielinhalte bei Bedarf nachladen“), Entfernungsnebel/Atmosphärenübergang zwischen Layer und Hauptbild und Beleuchtung des fernen Raums durch eine Sonne des nahen Raums (heute eigene Lichter im fernen Raum). Im Editor wird der Layer nicht gerendert (Kinder bleiben dort in der Szene).
 
 ## Plan
 
@@ -129,7 +104,8 @@ Schattenkanten verschieben sich um ein Texel, weil die Schattenkarte an der Welt
 2. `ProjectileTracer3D` und `WorldAnchor3D` (dieser PR).
 3. Doppelte Genauigkeit geprüft (siehe oben, Dokumentation).
 4. `WorldSpace3D`: Umrechnung zwischen verschachtelten Räumen (PR 239).
-5. Partikel in Weltkoordinaten, Bildtests beim Verschieben (Stufe 1b, dieser PR). Danach: ferne Räume als kleine Kopie zeichnen, Laden um den Spieler.
+5. Partikel in Weltkoordinaten, Bildtests beim Verschieben (Stufe 1b, PR 251, 260).
+6. Ferne Räume zeichnen: `WorldSpaceLayer3D` (dieser PR). Danach: Laden um den Spieler.
 
 ## Testen
 
@@ -137,6 +113,7 @@ Schattenkanten verschieben sich um ein Texel, weil die Schattenkarte an der Welt
 godot --headless --path tests/large_world -s shift_test.gd         # Funktionstest, Exitcode 0 = gut
 godot --headless --path tests/large_world -s projectile_test.gd     # Schuss und WorldAnchor3D
 godot --headless --path tests/large_world -s spaces_test.gd         # verschachtelte Räume
+xvfb-run godot --path tests/large_world --resolution 640x400 -s render_layer.gd   # ferner Raum als Layer, Exitcode 0 = gut
 godot --headless --path tests/large_world -s measure_precision.gd  # Messtabellen
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_jitter.gd -- [--origin] --distances=0,1e4,1e5,1e6
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_shift.gd -- --case=particles|trails|cpu|fog|taa [--noshift] [--live]

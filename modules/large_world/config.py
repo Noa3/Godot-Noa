@@ -13,7 +13,14 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["WorldPosition", "FloatingOrigin", "WorldAnchor3D", "ProjectileTracer3D", "WorldSpace3D"]
+    return [
+        "WorldPosition",
+        "FloatingOrigin",
+        "WorldAnchor3D",
+        "ProjectileTracer3D",
+        "WorldSpace3D",
+        "WorldSpaceLayer3D",
+    ]
 
 
 def get_doc_path():

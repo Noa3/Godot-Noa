@@ -7,7 +7,7 @@
 		A solar system, a planet, a ship and its interior can be spaces inside each other. Inside a space the numbers stay small and normal (a door is 2 units high), however big or small the space is seen from outside. An ant world can be a space where one unit is a millimeter of the world around it.
 		Add a [WorldSpace3D] for each space that has its own scale, give it a unique [member space_id] (the main world is [code]0[/code]), the [member parent_space_id] it sits in, its position in the parent ([member origin_in_parent]) and its [member unit_scale]. The spaces register themselves while they are in the tree. [method convert_position] then converts a [WorldPosition] from any space into any connected space; [method convert_vector] converts lengths and directions.
 		The conversion is calculated in 64-bit floats, so it keeps about 15 digits. A [FloatingOrigin] with the same [member FloatingOrigin.space_id] keeps the player near zero inside a space.
-		This node only describes and converts spaces. It does not render a distant space as a small copy and does not load or unload content; both are planned on top of it.
+		This node only describes and converts spaces. A distant space is drawn by [WorldSpaceLayer3D]; loading and unloading content is planned on top of it.
 		This node is part of an optional module. It does not change existing projects unless you add it.
 	</description>
 	<tutorials>

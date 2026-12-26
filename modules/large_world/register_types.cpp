@@ -35,6 +35,7 @@
 #include "world_anchor_3d.h"
 #include "world_position.h"
 #include "world_space_3d.h"
+#include "world_space_layer_3d.h"
 
 #include "core/object/class_db.h"
 
@@ -48,6 +49,7 @@ void initialize_large_world_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(WorldAnchor3D);
 	GDREGISTER_CLASS(ProjectileTracer3D);
 	GDREGISTER_CLASS(WorldSpace3D);
+	GDREGISTER_CLASS(WorldSpaceLayer3D);
 }
 
 void uninitialize_large_world_module(ModuleInitializationLevel p_level) {

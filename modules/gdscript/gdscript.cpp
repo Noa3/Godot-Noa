@@ -46,12 +46,8 @@
 #include "core/object/class_db.h"
 #include "core/templates/rb_set.h"
 
-#include "gdscript_function_serializer.h"
-#include "gdscript_precompiled.h"
-
-#include "core/os/os.h"
-
 #ifdef TOOLS_ENABLED
+#include "core/os/os.h"
 #include "editor/gdscript_docgen.h"
 #endif
 

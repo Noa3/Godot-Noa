@@ -396,7 +396,7 @@
 			<param index="0" name="draw_list" type="int" />
 			<param index="1" name="use_indices" type="bool" />
 			<param index="2" name="buffer" type="RID" />
-			<param index="3" name="offset" type="int" default="0" />
+			<param index="3" name="offset" type="int" />
 			<param index="4" name="count_buffer" type="RID" />
 			<param index="5" name="count_offset" type="int" default="0" />
 			<param index="6" name="max_draw_count" type="int" default="1" />

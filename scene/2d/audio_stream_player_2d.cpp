@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/2d/audio_listener_2d.h"
+#include "scene/2d/audio_source_modifier_2d.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/audio/audio_voice_limiter.h"
 #include "scene/main/viewport.h"
@@ -176,6 +177,13 @@ void AudioStreamPlayer2D::_update_panning() {
 			source_pos = emitter.position;
 			source_spread = CLAMP(emitter.spread, 0.0f, 1.0f);
 			extra_volume_linear = Math::db_to_linear(emitter.extra_volume_db);
+		}
+
+		// Children that change how the sound is heard, for example walls in between.
+		for (AudioSourceModifier2D *modifier : source_modifiers) {
+			AudioSourceModifier2D::Adjustment adjustment;
+			modifier->modify(vp->get_instance_id(), listener_in_global, source_pos, adjustment);
+			extra_volume_linear *= Math::db_to_linear(adjustment.volume_db);
 		}
 
 		if (listener) {
@@ -411,6 +419,16 @@ void AudioStreamPlayer2D::set_max_polyphony(int p_max_polyphony) {
 
 int AudioStreamPlayer2D::get_max_polyphony() const {
 	return internal->max_polyphony;
+}
+
+void AudioStreamPlayer2D::_add_source_modifier(AudioSourceModifier2D *p_modifier) {
+	if (!source_modifiers.has(p_modifier)) {
+		source_modifiers.push_back(p_modifier);
+	}
+}
+
+void AudioStreamPlayer2D::_remove_source_modifier(AudioSourceModifier2D *p_modifier) {
+	source_modifiers.erase(p_modifier);
 }
 
 void AudioStreamPlayer2D::set_priority(int p_priority) {

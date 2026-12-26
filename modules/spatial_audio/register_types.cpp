@@ -34,9 +34,15 @@
 
 #ifndef _2D_DISABLED
 #include "audio_shape_player_2d.h"
+#ifndef PHYSICS_2D_DISABLED
+#include "audio_occlusion_2d.h"
+#endif
 #endif
 #ifndef _3D_DISABLED
 #include "audio_shape_player_3d.h"
+#ifndef PHYSICS_3D_DISABLED
+#include "audio_occlusion_3d.h"
+#endif
 #endif
 
 #ifdef TOOLS_ENABLED
@@ -50,9 +56,15 @@ void initialize_spatial_audio_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 #ifndef _2D_DISABLED
 		GDREGISTER_CLASS(AudioShapePlayer2D);
+#ifndef PHYSICS_2D_DISABLED
+		GDREGISTER_CLASS(AudioOcclusion2D);
+#endif
 #endif
 #ifndef _3D_DISABLED
 		GDREGISTER_CLASS(AudioShapePlayer3D);
+#ifndef PHYSICS_3D_DISABLED
+		GDREGISTER_CLASS(AudioOcclusion3D);
+#endif
 #endif
 	}
 

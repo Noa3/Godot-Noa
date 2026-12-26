@@ -501,6 +501,9 @@
 			If [code]true[/code], text-to-speech support is enabled on startup, otherwise it is enabled the first time any TTS method is used. See also [method DisplayServer.tts_get_voices] and [method DisplayServer.tts_speak].
 			[b]Note:[/b] Enabling TTS can cause additional idle CPU usage and interfere with the sleep mode, so consider disabling it if TTS is not used.
 		</member>
+		<member name="audio/occlusion/max_queries_per_frame" type="int" setter="" getter="" default="64">
+			The most physics ray queries per physics frame that all [AudioOcclusion2D] and [AudioOcclusion3D] nodes together may use. When there are more nodes than the budget allows, each node updates less often. The sound changes smoothly in between. Each node uses about two queries per ray.
+		</member>
 		<member name="audio/video/video_delay_compensation_ms" type="int" setter="" getter="" default="0">
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
 		</member>

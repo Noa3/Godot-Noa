@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/fixed_vector.h"
+#include "core/templates/local_vector.h"
 #include "scene/3d/node_3d.h"
 #include "servers/audio/audio_server_constants.h"
 #include "servers/audio/audio_server_enums.h"
@@ -43,6 +44,7 @@ class AudioStream;
 class AudioStreamPlayback;
 class AudioStreamPlayerInternal;
 class VelocityTracker3D;
+class AudioSourceModifier3D;
 
 class AudioStreamPlayer3D : public Node3D {
 	GDCLASS(AudioStreamPlayer3D, Node3D);
@@ -124,6 +126,8 @@ private:
 
 	float panning_strength = 1.0f;
 	int priority = 128;
+
+	LocalVector<AudioSourceModifier3D *> source_modifiers;
 	float cached_global_panning_strength = 0.5f;
 
 	/// Hash map storing the bus volumes during the panning update.
@@ -164,6 +168,10 @@ protected:
 #endif // DISABLE_DEPRECATED
 
 public:
+	// Used by AudioSourceModifier3D children.
+	void _add_source_modifier(AudioSourceModifier3D *p_modifier);
+	void _remove_source_modifier(AudioSourceModifier3D *p_modifier);
+
 	void set_stream(Ref<AudioStream> p_stream);
 	Ref<AudioStream> get_stream() const;
 

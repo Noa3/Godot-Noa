@@ -33,3 +33,22 @@ Dieselbe Stelle nutzt später die Verdeckung durch Wände (zusätzliche Dämpfun
 ## Messungen
 
 Siehe `docs/godot-noa/AUDIO_MESSUNG.md` (Ausgangslage mit 100, 500 und 2000 Quellen).
+
+## Verdeckung durch Wände (AudioOcclusion3D / AudioOcclusion2D)
+
+Ein Kindknoten eines `AudioStreamPlayer3D` (auch `AudioShapePlayer3D`) oder `AudioStreamPlayer2D`. Pro Hörer werden Strahlen vom Hörer zur Quelle durch die Physikwelt geschickt und die durchquerten Wände gezählt (nach jedem Treffer geht der Strahl hinter der Wand weiter, höchstens `max_walls`). Jede Wand macht den Klang um `volume_per_wall_db` leiser (3D zusätzlich dumpfer, `filter_per_wall_db`, über den Dämpfungsfilter des Players). Mit `ray_count` > 1 gehen weitere Strahlen neben die Quelle, das Ergebnis ist der Mittelwert, ein Klang halb hinter einer Ecke ist also nur halb verdeckt. Der Wert wird über `smoothing` (Standard 0,15 s) angeglichen, es gibt kein Knacken.
+
+- Ohne den Knoten ändert sich nichts. `enabled = false` kostet nichts.
+- Quellen außerhalb von `max_distance` schicken keine Strahlen.
+- Die Fläche, auf der die Quelle sitzt, zählt nicht (`source_clearance`).
+- Budget: `audio/occlusion/max_queries_per_frame` (Standard 64) für alle Knoten zusammen. Neue Quellen kommen zuerst dran, das Auffrischen bekannter Werte darf höchstens die Hälfte nutzen. Bei mehr Knoten als das Budget erlaubt, wird seltener aufgefrischt. Der Wert zwischendurch bleibt, geglättet.
+- Eigene Knoten für andere Effekte (zum Beispiel Räume) können von `AudioSourceModifier3D/2D` erben.
+
+Messung (Dummy-Treiber, Sinus plus 6 kHz, Wand zwischen Hörer und Quelle, Wand wird bei 2 s entfernt und bei 4 s wieder eingesetzt):
+
+| | Pegel (RMS) | Hochton-Anteil |
+|---|---|---|
+| ohne Wand | 0,1036 | 0,0609 |
+| mit Wand | 0,0379 (-8,7 dB) | 0,0073 (-18 dB) |
+
+Der Übergang dauert etwa 0,5 s ohne Sprung. 2D: -6 dB pro Wand, ebenso glatt. 400 verdeckte Quellen: Physikschritt 1,1 ms im Mittel mit Budget 64, alle Werte nach etwa 5 s bekannt.

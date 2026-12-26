@@ -97,7 +97,7 @@ static void _fill_tileson_layer_defaults(Dictionary &p_layer) {
 	}
 }
 
-static void _fill_tileson_defaults(Dictionary &p_dict) {
+void tiled_fill_tileson_defaults(Dictionary &p_dict) {
 	if (p_dict.get("tilesets", Variant()).get_type() == Variant::ARRAY) {
 		Array tilesets = p_dict["tilesets"];
 		for (int i = 0; i < tilesets.size(); i++) {
@@ -154,7 +154,7 @@ Node *TiledTilemapCreator::create_tilemap(const String &p_source_file) {
 	if (trimmed.begins_with("{") || trimmed.begins_with("[")) {
 		map_json = raw_text;
 	} else if (!extracted_dict.is_empty()) {
-		_fill_tileson_defaults(extracted_dict);
+		tiled_fill_tileson_defaults(extracted_dict);
 		map_json = JSON::stringify(extracted_dict);
 	} else {
 		map_json = raw_text;

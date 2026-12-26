@@ -115,6 +115,9 @@ func _process(_d: float) -> bool:
 	elif phase == 14 and v == "change_later" and _quad.material_override != null:
 		_set_params(_quad.material_override, v, true)
 	if phase == FRAMES - 1:
+		# Custom hit groups compile in the background: hold the last frame until they are live, so the picture is the real one.
+		if RenderingServer.get_rendering_not_ready_reasons() != 0:
+			return false
 		var img := root.get_texture().get_image()
 		var w := img.get_width()
 		var h := img.get_height()

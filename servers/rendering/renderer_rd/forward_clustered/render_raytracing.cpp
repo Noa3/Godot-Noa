@@ -5703,6 +5703,23 @@ void RenderRaytracing::update_scene_ubo(RTViewportState *p_state, const RenderDa
 	RID reflection_probe_instance = p_render_data->reflection_probe.is_valid() ? RendererRD::LightStorage::get_singleton()->reflection_probe_instance_get_probe(p_render_data->reflection_probe) : RID();
 	float luminance_multiplier = p_render_data->render_buffers.is_valid() ? p_render_data->render_buffers->get_luminance_multiplier() : 1.0;
 
+	// A plain colour background must not show an assigned Sky to primary rays (the sky may still light the scene).
+	p_state->background_color[3] = 0.0f;
+	if (env.is_valid()) {
+		RSE::EnvironmentBG bg = owner->environment_get_background(env);
+		if (bg == RSE::ENV_BG_COLOR || bg == RSE::ENV_BG_CLEAR_COLOR) {
+			Color c = (bg == RSE::ENV_BG_CLEAR_COLOR ? p_default_bg_color : owner->environment_get_bg_color(env)).srgb_to_linear();
+			float energy = owner->environment_get_bg_energy_multiplier(env) * owner->environment_get_bg_intensity(env);
+			if (p_render_data->camera_attributes.is_valid()) {
+				energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
+			}
+			p_state->background_color[0] = c.r * energy;
+			p_state->background_color[1] = c.g * energy;
+			p_state->background_color[2] = c.b * energy;
+			p_state->background_color[3] = 1.0f;
+		}
+	}
+
 	// Keep the arguments in sync with the _setup_environment() call in the PT camera pass.
 	p_render_data->scene_data->update_ubo(p_state->scene_ubo, owner->get_debug_draw_mode(), env, reflection_probe_instance, p_render_data->camera_attributes, false, p_screen_size, p_screen_size, p_default_bg_color, luminance_multiplier, false, false);
 }
@@ -5843,6 +5860,9 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_TRANSPARENCY_INDIRECT_RANGE] = (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_indirect_range");
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_TRANSPARENCY_INDIRECT_FADE] = (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_indirect_fade");
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_SKY_SCREEN_ENABLED] = p_state->sky_screen_enabled ? 1.0f : 0.0f;
+		for (int i = 0; i < 4; i++) {
+			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BACKGROUND_COLOR + i] = p_state->background_color[i];
+		}
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_LIGHT_REUSE_PARITY] = float(p_state->frame_counter & 1u);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_FRAME_INDEX] = float(p_state->frame_counter++);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DECAL_COUNT] = float(p_state->decal_count);

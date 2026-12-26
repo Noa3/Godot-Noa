@@ -9,6 +9,10 @@
 #   furnace           uniform sky and ambient 1.0, white matte  -> energy conservation, the ratio should be 1, value 1
 #   textured_sun      sun only, checker albedo texture          -> colour handling of textures with direct light
 #   textured_ambient  uniform sky, checker albedo texture       -> the same with sky light
+#   sky_furnace       a real Sky resource of one uniform colour 1.0, white matte -> ratio 1 means the sky path is right
+#   sky_unused        a bright Sky assigned but background colour black and ambient disabled -> both renderers must stay dark
+#   sky_and_sun       default procedural sky plus the sun, white matte -> the realistic case behind the map check
+#   sky_procedural    default procedural sky, white matte        -> the same with a gradient and a sun disc
 #
 # godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_brightness_check.gd
 #
@@ -17,7 +21,7 @@
 # (colour space). Each row uses the same sun and sky for both renderers.
 extends SceneTree
 
-const VARIANTS := ["sun_diffuse", "sun_specular", "ambient_diffuse", "ambient_specular", "furnace", "textured_sun", "textured_ambient"]
+const VARIANTS := ["sun_diffuse", "sun_specular", "ambient_diffuse", "ambient_specular", "furnace", "textured_sun", "textured_ambient", "sky_furnace", "sky_procedural", "sky_unused", "sky_and_sun"]
 const SETTLE_FRAMES := 24
 
 var _step := 0
@@ -68,6 +72,38 @@ func _apply(v: String) -> void:
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if sky else Environment.AMBIENT_SOURCE_DISABLED
 	_env.ambient_light_color = Color(level, level, level)
 	_env.ambient_light_energy = 1.0
+	_env.sky = null
+	if v == "sky_unused":
+		var su := Sky.new()
+		su.sky_material = ProceduralSkyMaterial.new()
+		_env.sky = su
+		_env.background_mode = Environment.BG_COLOR
+		_env.background_color = Color(0, 0, 0)
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		_sun.visible = false
+	elif v == "sky_and_sun":
+		var ss := Sky.new()
+		ss.sky_material = ProceduralSkyMaterial.new()
+		_env.sky = ss
+		_env.background_mode = Environment.BG_SKY
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		_sun.visible = true
+	if v == "sky_furnace" or v == "sky_procedural":
+		var sm := ProceduralSkyMaterial.new()
+		if v == "sky_furnace":
+			for prop in ["sky_top_color", "sky_horizon_color", "ground_horizon_color", "ground_bottom_color"]:
+				sm.set(prop, Color(1, 1, 1))
+			sm.sun_angle_max = 0.0
+			sm.sun_curve = 1.0
+			sm.sky_energy_multiplier = 1.0
+		var sk := Sky.new()
+		sk.sky_material = sm
+		_env.sky = sk
+		_env.background_mode = Environment.BG_SKY
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		_sun.visible = false
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
 	match v:
 		"sun_specular", "ambient_specular":

@@ -36,7 +36,9 @@
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/dialogs.h"
 
+class CheckBox;
 class ItemList;
+class LineEdit;
 class Tree;
 
 // Scene list of the project, stored in the project settings. When the list
@@ -63,10 +65,13 @@ class BuildProfilesExportPlugin : public EditorExportPlugin {
 
 	HashSet<String> included;
 	bool active = false;
+	String export_path;
+	bool export_debug = false;
 
 public:
 	virtual String get_name() const override { return "GodotNoaBuildProfiles"; }
 	virtual void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override;
+	virtual void _export_end() override;
 	virtual void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) override;
 };
 
@@ -75,6 +80,9 @@ class BuildProfilesDialog : public ConfirmationDialog {
 
 	Tree *scene_tree = nullptr;
 	ItemList *platform_list = nullptr;
+	CheckBox *steam_enabled = nullptr;
+	LineEdit *steam_app_id = nullptr;
+	LineEdit *steam_depot_id = nullptr;
 	Vector<BuildProfiles::SceneEntry> entries;
 
 	void _refresh_tree();

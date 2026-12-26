@@ -32,6 +32,8 @@
 
 #include "build_profiles.h"
 
+#include "steam_export.h"
+
 #include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
@@ -43,14 +45,18 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/tree.h"
 
 const char *BuildProfiles::SETTING_SCENES = "godot_noa/build/scenes_in_build";
 
 void BuildProfiles::register_settings() {
+	SteamExport::register_settings();
 	GLOBAL_DEF(PropertyInfo(Variant::ARRAY, SETTING_SCENES, PROPERTY_HINT_ARRAY_TYPE, "Dictionary"), Array());
 }
 
@@ -123,7 +129,25 @@ HashSet<String> BuildProfiles::compute_included_files() {
 	return result;
 }
 
+void BuildProfilesExportPlugin::_export_end() {
+	if (!bool(GLOBAL_GET(SteamExport::SETTING_ENABLED)) || export_path.is_empty()) {
+		return;
+	}
+	Ref<EditorExportPlatform> platform = get_export_platform();
+	const String os = platform.is_valid() ? platform->get_os_name() : String();
+	if (os != "Windows" && os != "Linux" && os != "macOS") {
+		return;
+	}
+	Dictionary r = SteamExport::write_files(export_path, export_debug);
+	if (int(r["error"]) != OK) {
+		WARN_PRINT("Steam build scripts: " + String(r["message"]));
+	}
+	export_path = String();
+}
+
 void BuildProfilesExportPlugin::_export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) {
+	export_path = p_path;
+	export_debug = p_debug;
 	included.clear();
 	bool any = false;
 	for (const BuildProfiles::SceneEntry &e : BuildProfiles::get_scenes()) {
@@ -136,6 +160,11 @@ void BuildProfilesExportPlugin::_export_begin(const HashSet<String> &p_features,
 }
 
 void BuildProfilesExportPlugin::_export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) {
+	if (p_path == "res://steam_appid.txt") {
+		// Only the build adds this file, next to the executable, and only for debug exports.
+		skip();
+		return;
+	}
 	if (p_path == "res://asset_labels.json") {
 		// Editor-only data (asset labels), never part of a game.
 		skip();
@@ -230,11 +259,19 @@ void BuildProfilesDialog::_open_export() {
 void BuildProfilesDialog::_confirmed() {
 	_sync_from_tree();
 	BuildProfiles::set_scenes(entries);
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	ps->set_setting(SteamExport::SETTING_ENABLED, steam_enabled->is_pressed());
+	ps->set_setting(SteamExport::SETTING_APP_ID, steam_app_id->get_text().strip_edges());
+	ps->set_setting(SteamExport::SETTING_DEPOT_ID, steam_depot_id->get_text().strip_edges());
+	ps->save();
 }
 
 void BuildProfilesDialog::popup_dialog() {
 	entries = BuildProfiles::get_scenes();
 	_refresh_tree();
+	steam_enabled->set_pressed(GLOBAL_GET(SteamExport::SETTING_ENABLED));
+	steam_app_id->set_text(GLOBAL_GET(SteamExport::SETTING_APP_ID));
+	steam_depot_id->set_text(GLOBAL_GET(SteamExport::SETTING_DEPOT_ID));
 
 	platform_list->clear();
 	EditorExport *ee = EditorExport::get_singleton();
@@ -312,6 +349,31 @@ BuildProfilesDialog::BuildProfilesDialog() {
 	down->set_text(TTR("Down"));
 	down->connect(SceneStringName(pressed), callable_mp(this, &BuildProfilesDialog::_move_selected).bind(1));
 	buttons->add_child(down);
+
+	right->add_child(memnew(HSeparator));
+	Label *steam_label = memnew(Label);
+	steam_label->set_text(TTR("Steam"));
+	right->add_child(steam_label);
+	steam_enabled = memnew(CheckBox);
+	steam_enabled->set_text(TTR("Create Steam build scripts after desktop exports"));
+	steam_enabled->set_tooltip_text(TTR("Writes a SteamCMD script into a steam_build folder next to the export folder. Debug exports also get steam_appid.txt next to the executable."));
+	right->add_child(steam_enabled);
+	HBoxContainer *steam_ids = memnew(HBoxContainer);
+	right->add_child(steam_ids);
+	steam_ids->add_child(memnew(Label(TTR("App ID"))));
+	steam_app_id = memnew(LineEdit);
+	steam_app_id->set_placeholder(TTR("Number from Steamworks"));
+	steam_app_id->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	steam_ids->add_child(steam_app_id);
+	steam_ids->add_child(memnew(Label(TTR("Depot ID"))));
+	steam_depot_id = memnew(LineEdit);
+	steam_depot_id->set_placeholder(TTR("Empty: App ID + 1"));
+	steam_depot_id->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	steam_ids->add_child(steam_depot_id);
+	Label *steam_hint = memnew(Label);
+	steam_hint->set_text(TTR("No account name or password is stored here or written to the scripts. SteamCMD asks for them when you upload."));
+	steam_hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	right->add_child(steam_hint);
 }
 
 void BuildProfilesPlugin::_open() {

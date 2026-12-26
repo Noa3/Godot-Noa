@@ -3813,7 +3813,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb.mobile", 16);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames", PROPERTY_HINT_RANGE, "1,600,1"), 30);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters", PROPERTY_HINT_RANGE, "1,1000,1"), 8);
-	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/positional_shadow/static_cache/lod_camera_tolerance", PROPERTY_HINT_RANGE, "0,50,0.1,or_greater,suffix:m"), 0.0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age", PROPERTY_HINT_RANGE, "0,3600,1,or_greater,suffix:frames"), 0);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/2d/shadow_atlas/size", PROPERTY_HINT_RANGE, "128,16384"), 2048);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/2d/batching/item_buffer_size", PROPERTY_HINT_RANGE, "128,1048576,1"), 16384);
@@ -3957,7 +3957,7 @@ void RenderingServer::init() {
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/max_bounces", PROPERTY_HINT_RANGE, "0,4,1"), 1); // Ray tracing (preview) mode: 0 = direct light and shadows only (cheapest, no bounced light or reflections), 1 = one bounce (default).
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
-	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighbouring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
+	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighboring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.

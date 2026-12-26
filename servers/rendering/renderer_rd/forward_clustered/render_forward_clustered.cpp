@@ -3031,6 +3031,41 @@ void RenderForwardClustered::_render_buffers_debug_draw(const RenderDataRD *p_re
 	}
 }
 
+uint64_t RenderForwardClustered::_shadow_lod_signature(const PagedArray<RenderGeometryInstance *> &p_instances, float p_lod_distance_multiplier, float p_screen_mesh_lod_threshold, const Transform3D &p_main_cam_transform) {
+	if (p_screen_mesh_lod_threshold <= 0.0) {
+		return 0; // Every surface is drawn with its full detail.
+	}
+	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
+	uint64_t signature = 0;
+	for (uint32_t i = 0; i < p_instances.size(); i++) {
+		GeometryInstanceForwardClustered *inst = static_cast<GeometryInstanceForwardClustered *>(p_instances[i]);
+		uint64_t levels = 0;
+		bool has_lods = false;
+		float lod_distance = -1.0;
+		for (GeometryInstanceSurfaceDataCache *surf = inst->surface_caches; surf; surf = surf->next) {
+			if (!mesh_storage->mesh_surface_has_lod(surf->surface)) {
+				continue;
+			}
+			if (lod_distance < 0.0) {
+				lod_distance = inst->transformed_aabb.distance_to(p_main_cam_transform.origin);
+			}
+			uint32_t indices = 0;
+			const uint32_t lod = mesh_storage->mesh_surface_get_lod(surf->surface, inst->lod_model_scale * inst->lod_bias, lod_distance * p_lod_distance_multiplier, p_screen_mesh_lod_threshold, indices);
+			levels = levels * 31 + lod + 1;
+			has_lods = true;
+		}
+		if (has_lods) {
+			// Order independent, like the content id of the casters.
+			uint64_t h = (uint64_t(reinterpret_cast<uintptr_t>(inst)) + levels * 0x9E3779B97F4A7C15ULL) * 0xFF51AFD7ED558CCDULL;
+			h ^= h >> 33;
+			h *= 0xC4CEB9FE1A85EC53ULL;
+			h ^= h >> 33;
+			signature += h;
+		}
+	}
+	return signature;
+}
+
 void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas, int p_pass, const PagedArray<RenderGeometryInstance *> &p_instances, float p_lod_distance_multiplier, float p_screen_mesh_lod_threshold, bool p_open_pass, bool p_close_pass, bool p_clear_region, RenderingServerTypes::RenderInfo *p_render_info, const Size2i &p_viewport_size, const Transform3D &p_main_cam_transform, const RenderShadowData *p_shadow_data) {
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 
@@ -3206,7 +3241,7 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
 		bool reuse = false;
 		ShadowCacheCopy before, after;
 		if (use_cache) {
-			_shadow_cache_plan(*p_shadow_data, p_light, p_pass, render_texture, Vector2i(), p_pass, face_size, reuse, before, after);
+			_shadow_cache_plan(*p_shadow_data, p_light, p_pass, render_texture, Vector2i(), p_pass, face_size, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, p_main_cam_transform, reuse, before, after);
 			if (!reuse) {
 				_render_shadow_append(render_fb, p_shadow_data->static_instances, light_projection, light_transform, zfar, 0, 0, reverse_cull_face, false, false, use_pancake, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, Rect2(), false, true, true, true, p_render_info, p_viewport_size, p_main_cam_transform);
 				scene_state.shadow_passes[scene_state.shadow_passes.size() - 1].cache_after = after;
@@ -3235,7 +3270,7 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
 		// Positional shadow in the atlas: the casters that did not change come from the kept copy (or are drawn and kept), then the moving ones.
 		bool reuse = false;
 		ShadowCacheCopy before, after;
-		_shadow_cache_plan(*p_shadow_data, p_light, p_pass, light_storage->shadow_atlas_get_texture(p_shadow_atlas), atlas_rect.position, 0, atlas_rect.size.x, reuse, before, after);
+		_shadow_cache_plan(*p_shadow_data, p_light, p_pass, light_storage->shadow_atlas_get_texture(p_shadow_atlas), atlas_rect.position, 0, atlas_rect.size.x, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, p_main_cam_transform, reuse, before, after);
 		if (!reuse) {
 			_render_shadow_append(render_fb, p_shadow_data->static_instances, light_projection, light_transform, zfar, 0, 0, reverse_cull_face, using_dual_paraboloid, using_dual_paraboloid_flip, use_pancake, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, atlas_rect, flip_y, true, p_open_pass, p_close_pass, p_render_info, p_viewport_size, p_main_cam_transform);
 			scene_state.shadow_passes[scene_state.shadow_passes.size() - 1].cache_after = after;

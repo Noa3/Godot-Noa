@@ -140,7 +140,11 @@ private:
 			uint32_t extent = 0;
 			uint64_t bytes = 0;
 			uint64_t last_used_frame = 0;
+			uint64_t lod_signature = 0; // The levels of detail the copy was drawn with.
+			uint64_t built_frame = 0;
 		} static_shadow_copy[6];
+		uint32_t static_shadow_restores = 0;
+		uint32_t static_shadow_stores = 0;
 
 		LightInstance() {}
 	};
@@ -469,6 +473,7 @@ private:
 
 	bool static_shadow_cache_enabled = false;
 	uint64_t static_shadow_cache_budget = 0;
+	uint64_t static_shadow_cache_lod_max_age = 0; // Frames a copy may keep outdated levels of detail (0: never).
 	uint64_t static_shadow_cache_bytes = 0;
 	bool static_shadow_cache_failed = false; // Copying depth did not work on this device.
 	LocalVector<RID> static_shadow_cache_lights; // Lights that hold at least one copy.
@@ -1230,11 +1235,15 @@ public:
 	virtual bool shadow_static_cache_matches(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent) const override;
 	virtual bool shadow_static_cache_can_store(RID p_light_instance, int p_pass, uint32_t p_extent) const override;
 	virtual void shadow_static_cache_release(RID p_light_instance) override;
+	virtual void shadow_static_cache_take_stats(RID p_light_instance, uint32_t &r_restores, uint32_t &r_stores) override;
+	// True if the stored copy may be used for casters with these levels of detail: they are the same ones, or
+	// the copy is younger than the lod_max_age setting.
+	bool shadow_static_cache_lod_ok(RID p_light_instance, int p_pass, uint64_t p_lod_signature, uint64_t p_frame) const;
 	virtual void shadow_static_cache_sweep(uint64_t p_frame) override;
 	// Puts the stored copy back. Returns false if there is none that matches.
-	bool shadow_static_cache_restore(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent, RID p_dst_texture, const Vector2i &p_dst_pos, uint32_t p_dst_layer);
+	bool shadow_static_cache_restore(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_dst_texture, const Vector2i &p_dst_pos, uint32_t p_dst_layer, uint64_t p_frame);
 	// Copies what was drawn so far into the light's stored copy.
-	bool shadow_static_cache_store(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent, RID p_src_texture, const Vector2i &p_src_pos, uint32_t p_src_layer, uint64_t p_frame);
+	bool shadow_static_cache_store(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_src_texture, const Vector2i &p_src_pos, uint32_t p_src_layer, uint64_t p_frame);
 
 	/* DIRECTIONAL SHADOW */
 

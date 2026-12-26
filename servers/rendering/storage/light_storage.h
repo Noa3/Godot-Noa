@@ -130,6 +130,11 @@ public:
 	// True if a copy of this size could be stored without going over the memory limit.
 	virtual bool shadow_static_cache_can_store(RID p_light_instance, int p_pass, uint32_t p_extent) const { return false; }
 	virtual void shadow_static_cache_release(RID p_light_instance) {}
+	// How often the light's copies were put back and how often they were made since the last call (then reset).
+	virtual void shadow_static_cache_take_stats(RID p_light_instance, uint32_t &r_restores, uint32_t &r_stores) {
+		r_restores = 0;
+		r_stores = 0;
+	}
 	// Frees copies that were not used for a long time.
 	virtual void shadow_static_cache_sweep(uint64_t p_frame) {}
 	virtual bool light_instance_is_shadow_visible_at_position(RID p_light, const Vector3 &p_position) const = 0;

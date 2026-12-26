@@ -128,8 +128,19 @@ func _frame_test() -> void:
 	var frames := _i("frames", 120)
 	var light_range := float(args.get("range", "40"))
 	var mats := _make_materials(kinds)
-	var box := BoxMesh.new()
+	var box: Mesh = BoxMesh.new()
 	box.size = Vector3(1, 2, 1)
+	if _i("lod", 0) == 1:
+		# A sphere with levels of detail, made like the importer does it for every imported mesh.
+		var sph := SphereMesh.new()
+		sph.radial_segments = 64
+		sph.rings = 32
+		sph.height = 2.0
+		var im := ImporterMesh.new()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, sph.get_mesh_arrays(), [], {}, null, "s")
+		im.generate_lods(25.0, 25.0, [])
+		print("RESULT lod_count=%d" % im.get_surface_lod_count(0))
+		box = im.get_mesh()
 	var side := int(ceil(sqrt(float(n))))
 	var spacing := 3.0
 
@@ -145,6 +156,8 @@ func _frame_test() -> void:
 		cam.look_at(Vector3(side * spacing * 0.5, 0, side * spacing * 0.4))
 	cam.current = true
 
+	var cam_base := cam.position
+	var cam_target := Vector3(30, 0, 8) if args.get("cam", "wide") == "near" else Vector3(side * spacing * 0.5, 0, side * spacing * 0.4)
 	var transforms: Array[Transform3D] = []
 	for i in n:
 		transforms.append(Transform3D(Basis(), Vector3(i % side, 0.0, i / side) * spacing))
@@ -217,6 +230,24 @@ func _frame_test() -> void:
 		ground.position = Vector3(side * spacing * 0.5, -1.1, side * spacing * 0.5)
 		add_child(ground)
 
+	# A static alpha tested caster whose texture is updated at runtime (events test).
+	var tex_img: Image = null
+	var tex_res: ImageTexture = null
+	if _i("events", 0) == 1:
+		tex_img = Image.create(16, 16, false, Image.FORMAT_RGBA8)
+		tex_img.fill(Color(1, 1, 1, 1))
+		tex_res = ImageTexture.create_from_image(tex_img)
+		var am := StandardMaterial3D.new()
+		am.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		am.albedo_texture = tex_res
+		var amb := BoxMesh.new()
+		amb.size = Vector3(6, 0.3, 6)
+		var amesh := MeshInstance3D.new()
+		amesh.mesh = amb
+		amesh.material_override = am
+		amesh.position = Vector3(26.0, 4.0, 14.0)
+		add_child(amesh)
+
 	var mover_nodes: Array[MeshInstance3D] = []
 	for i in movers:
 		var mi := MeshInstance3D.new()
@@ -256,6 +287,15 @@ func _frame_test() -> void:
 				var m := StandardMaterial3D.new()
 				static_nodes[30].material_override = m
 				static_nodes[30].scale = Vector3(1, 4, 1)
+			elif f == 185 and tex_img != null:
+				for y in 16:
+					for x in 16:
+						tex_img.set_pixel(x, y, Color(1, 1, 1, 1.0 if (x / 4 + y / 4) % 2 == 0 else 0.0))
+				tex_res.update(tex_img)
+		if _i("camorbit", 0) == 1:
+			# Slow dolly so that the levels of detail of the meshes change while the lights stay still.
+			cam.position = cam_base + (cam_base - cam_target).normalized() * (sin(f * 0.04) + 1.0) * float(_i("camrange", 60))
+			cam.look_at(cam_target)
 		if _i("lightmove", 0) == 1 and light_nodes.size() > 0:
 			light_nodes[0].position.x = 8.0 + sin(f * 0.05) * 4.0
 		if _i("allmove", 0) == 1:
@@ -263,7 +303,7 @@ func _frame_test() -> void:
 				static_nodes[k].position.y = sin(f * 0.1 + k) * 0.3
 		var t := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
-		if shot_prefix != "" and f in [60, 81, 82, 100, 111, 112, 130, 141, 142, 160, 171, 172, 200]:
+		if shot_prefix != "" and f in [60, 81, 82, 100, 111, 112, 130, 141, 142, 160, 171, 172, 186, 200]:
 			get_viewport().get_texture().get_image().save_png("%s_%d.png" % [shot_prefix, f])
 		var dt := (Time.get_ticks_usec() - t) / 1000.0
 		if f >= 30:

@@ -2104,13 +2104,13 @@ void RendererSceneRenderRD::_run_shadow_cache_copy(const ShadowCacheCopy &p_copy
 	}
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 	if (p_copy.restore) {
-		light_storage->shadow_static_cache_restore(p_copy.light, p_copy.pass, p_copy.id, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer);
+		light_storage->shadow_static_cache_restore(p_copy.light, p_copy.pass, p_copy.id, p_copy.lod_signature, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer, RSG::rasterizer->get_frame_number());
 	} else {
-		light_storage->shadow_static_cache_store(p_copy.light, p_copy.pass, p_copy.id, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer, RSG::rasterizer->get_frame_number());
+		light_storage->shadow_static_cache_store(p_copy.light, p_copy.pass, p_copy.id, p_copy.lod_signature, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer, RSG::rasterizer->get_frame_number());
 	}
 }
 
-void RendererSceneRenderRD::_shadow_cache_plan(const RenderShadowData &p_data, RID p_light, int p_pass, RID p_texture, const Vector2i &p_position, uint32_t p_layer, uint32_t p_extent, bool &r_reuse, ShadowCacheCopy &r_before, ShadowCacheCopy &r_after) {
+void RendererSceneRenderRD::_shadow_cache_plan(const RenderShadowData &p_data, RID p_light, int p_pass, RID p_texture, const Vector2i &p_position, uint32_t p_layer, uint32_t p_extent, float p_lod_distance_multiplier, float p_screen_mesh_lod_threshold, const Transform3D &p_main_cam_transform, bool &r_reuse, ShadowCacheCopy &r_before, ShadowCacheCopy &r_after) {
 	r_reuse = false;
 	r_before = ShadowCacheCopy();
 	r_after = ShadowCacheCopy();
@@ -2124,11 +2124,12 @@ void RendererSceneRenderRD::_shadow_cache_plan(const RenderShadowData &p_data, R
 	copy.light = p_light;
 	copy.pass = p_pass;
 	copy.id = p_data.cache_id;
+	copy.lod_signature = _shadow_lod_signature(p_data.static_instances, p_lod_distance_multiplier, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLE_LOD ? 0.0f : p_screen_mesh_lod_threshold, p_main_cam_transform);
 	copy.extent = p_extent;
 	copy.texture = p_texture;
 	copy.position = p_position;
 	copy.layer = p_layer;
-	if (p_data.cache_mode == RenderShadowData::CACHE_REUSE && light_storage->shadow_static_cache_matches(p_light, p_pass, p_data.cache_id, p_extent)) {
+	if (p_data.cache_mode == RenderShadowData::CACHE_REUSE && light_storage->shadow_static_cache_matches(p_light, p_pass, p_data.cache_id, p_extent) && light_storage->shadow_static_cache_lod_ok(p_light, p_pass, copy.lod_signature, RSG::rasterizer->get_frame_number())) {
 		copy.restore = true;
 		r_before = copy;
 		r_reuse = true;

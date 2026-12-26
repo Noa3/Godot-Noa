@@ -24,8 +24,13 @@ script that moves, hides or re-materials a static object makes it moving again i
 Never static (always drawn as moving): skeletons and blend shapes, animated shaders (TIME), materials with
 their own `vertex()` function (it can read global uniforms), materials that use a live viewport texture,
 per-instance shader uniforms, visibility ranges, everything that is not a plain mesh (MultiMesh, particles,
-CSG output is a mesh and is fine), and meshes with levels of detail (the level follows the camera, a kept
-copy would not; `lod_camera_tolerance` > 0 allows them and remakes the copy when the camera moved that far).
+CSG output is a mesh and is fine), and alpha tested casters whose texture was changed at runtime
+(`ImageTexture.update`, `texture_replace`, ...; the shadow follows the texture content and Godot has no change
+notice for that, so such a caster is treated as moving from the first change on).
+
+Meshes with levels of detail are fine. A shadow draws the level the camera distance picks, so the kept copy
+stores which level each static caster had (a signature over all of them, computed when the pass is drawn) and is
+made again only when a caster really changes level. The image is the same as without the cache.
 
 ## When it is used
 
@@ -36,6 +41,30 @@ copy would not; `lod_camera_tolerance` > 0 allows them and remakes the copy when
 - Copies that were not used for 600 frames are freed. Total video memory is capped by
   `static_cache/max_memory_mb` (64, mobile 16); lights that do not fit draw as before.
 - Not used for reflection probes, the sun, or in Compatibility.
+
+## Texture changes and levels of detail
+
+- **Textures.** A shadow follows the alpha of an alpha tested material, and Godot has no change notice for the
+  content of a texture. So a texture that was changed after it was created (`ImageTexture.update`, a replaced
+  texture, a proxy, 3D textures) is remembered (`updated_at_runtime`) and a count of such textures goes up
+  (`texture_runtime_update_epoch`). When the count changes, every caster re-checks its materials; a caster
+  whose alpha tested material uses such a texture is treated as moving from then on (never kept), so the light's
+  copy is made again without it. Opaque materials are not affected (their shadow does not read textures).
+  Material parameter changes and texture swaps already bump the instance revision.
+- **Levels of detail.** A shadow pass draws the level the camera distance picks. Meshes with levels of detail
+  (Godot makes them for every imported mesh) are kept like any other caster, and the renderer computes a
+  signature of the chosen level of every static caster when it draws the pass. A copy is only put back if the
+  signature is the same, else the static casters are drawn again and the copy is made again. The image is the
+  same as without the cache (0 difference at 13 frames, Forward+ and Mobile).
+  Cost: with a still camera the copy is reused every frame. A moving camera changes the level of one caster
+  or another from time to time: in the test (2,500 spheres with 9 levels, 3 spot lights) a slow dolly
+  (0.08 m per frame) made the copy about every 4th frame, a fast one made it so often that the "4 builds in a row" rule
+  switched the light's cache off for 180 frames (then it costs what it cost before).
+- `static_cache/lod_max_age` (frames, default 0 = exact) lets a copy keep outdated levels of detail for that long.
+  That changes the image a little: with 10 frames, at most 25/255 on about 300 pixels of 230,000 (silhouette of
+  the coarse level in a shadow), with 30 frames up to 42/255 on about 700 pixels. Without the cache a shadow that
+  is not redrawn also keeps the levels of detail it was drawn with, so this is the same kind of staleness.
+  With 10 frames the copy was reused 235 times and made 24 times in the same run in which exact mode gave up.
 
 ## Memory
 
@@ -92,6 +121,10 @@ GPU times on real hardware are still missing.
   `--shots=prefix` saves frames around them. Run once as is and once with a project override
   `rendering/lights_and_shadows/positional_shadow/static_cache/enabled=false` (override.cfg, needs a restart)
   and compare the images.
+  It also adds a static alpha tested box whose texture is changed at frame 185; run it with `--movers=1`,
+  the moving caster makes the light redraw so a kept copy would show the old holes.
+- `--lod=1` uses spheres with levels of detail (made with `ImporterMesh.generate_lods`, needs
+  `module_meshoptimizer_enabled=yes` in a minimal build), `--camorbit=1 --camrange=8` moves the camera so levels change.
 - `--lightmove=1`, `--allmove=1`, `--movers=0` cover the fall-back cases.
 - `--mode=memory` (cost per plain node) and `--mode=cull --merge=1|--multimesh=1` (what merging static meshes
   would save: 5.8 ms CPU at 17,750 visible objects in Forward+, but worse shadows and culling; not built).

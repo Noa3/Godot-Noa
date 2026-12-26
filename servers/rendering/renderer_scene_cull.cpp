@@ -2476,10 +2476,26 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 	bool animated_material_found = false;
 
 	const uint64_t cache_frame = RSG::rasterizer->get_frame_number();
+	if (light->static_cache_active) {
+		// What the renderer did with the kept copy since this light was updated last.
+		uint32_t restores = 0;
+		uint32_t stores = 0;
+		RSG::light_storage->shadow_static_cache_take_stats(light->instance, restores, stores);
+		if (restores > 0) {
+			light->static_cache_build_streak = 0;
+		} else if (stores > 0) {
+			light->static_cache_build_streak++;
+			if (light->static_cache_build_streak >= 4) {
+				// The kept copy never gets used (the light or its casters change all the time). Stop paying for it for a while.
+				light->static_cache_disabled_until = cache_frame + 180;
+				light->static_cache_build_streak = 0;
+				light->static_cache_hot = 0;
+				RSG::light_storage->shadow_static_cache_release(light->instance);
+			}
+		}
+	}
 	// The static shadow cache only pays for lights that are redrawn again and again, and not for those whose cache never helps.
 	light->static_cache_active = shadow_static_cache_allowed && light->static_cache_hot >= 3 && cache_frame >= light->static_cache_disabled_until;
-	light->static_cache_reused = false;
-	light->static_cache_built = false;
 
 	switch (RSG::light_storage->light_get_type(p_instance->base)) {
 		case RSE::LIGHT_DIRECTIONAL: {
@@ -2715,35 +2731,17 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 		}
 	}
 
-	if (light->static_cache_active) {
-		if (light->static_cache_reused) {
-			light->static_cache_build_streak = 0;
-		} else if (light->static_cache_built) {
-			light->static_cache_build_streak++;
-			if (light->static_cache_build_streak >= 4) {
-				// The kept copy never gets used (the light or its casters change all the time). Stop paying for it for a while.
-				light->static_cache_disabled_until = cache_frame + 180;
-				light->static_cache_build_streak = 0;
-				light->static_cache_hot = 0;
-				RSG::light_storage->shadow_static_cache_release(light->instance);
-			}
-		}
-	}
-
 	return animated_material_found;
 }
 
 void RendererSceneCull::_shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame) {
 	p_geom->shadow_flags_frame = p_frame;
+	p_geom->shadow_flags_epoch = RSG::texture_storage->texture_runtime_update_epoch();
 	p_geom->shadow_may_change = false;
-	p_geom->mesh_has_lods = false;
 
 	if (p_instance->base_type != RSE::INSTANCE_MESH) {
 		p_geom->shadow_may_change = true;
 		return;
-	}
-	if (p_instance->base.is_valid()) {
-		p_geom->mesh_has_lods = RSG::mesh_storage->mesh_has_lods(p_instance->base);
 	}
 	if (p_instance->material_override.is_valid()) {
 		p_geom->shadow_may_change = RSG::material_storage->material_shadow_may_change(p_instance->material_override);
@@ -2775,14 +2773,10 @@ bool RendererSceneCull::_shadow_caster_is_static(Instance *p_instance, InstanceG
 	if (p_instance->scenario && p_instance->array_index >= 0 && (p_instance->scenario->instance_data[p_instance->array_index].flags & (InstanceData::FLAG_USES_MESH_INSTANCE | InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK))) {
 		return false;
 	}
-	if (p_geom->shadow_flags_frame == UINT64_MAX || p_frame - p_geom->shadow_flags_frame >= 60) {
+	if (p_geom->shadow_flags_frame == UINT64_MAX || p_frame - p_geom->shadow_flags_frame >= 60 || p_geom->shadow_flags_epoch != RSG::texture_storage->texture_runtime_update_epoch()) {
 		_shadow_static_cache_refresh_flags(p_instance, p_geom, p_frame);
 	}
 	if (p_geom->shadow_may_change) {
-		return false;
-	}
-	// The level of detail of a mesh follows the camera. Without a tolerance such meshes stay out so the result stays exact.
-	if (p_geom->mesh_has_lods && shadow_static_cache_lod_tolerance <= 0.0) {
 		return false;
 	}
 	return true;
@@ -2794,7 +2788,6 @@ void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, Inst
 	const uint64_t frame = RSG::rasterizer->get_frame_number();
 	uint64_t key = 0;
 	uint32_t static_count = 0;
-	bool static_has_lods = false;
 
 	for (int j = 0; j < (int)instance_shadow_cull_result.size(); j++) {
 		Instance *instance = instance_shadow_cull_result[j];
@@ -2820,7 +2813,6 @@ void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, Inst
 			h ^= h >> 33;
 			key += h;
 			static_count++;
-			static_has_lods = static_has_lods || geom->mesh_has_lods;
 		} else {
 			r_shadow_data.instances.push_back(geom->geometry_instance);
 		}
@@ -2840,14 +2832,11 @@ void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, Inst
 		key ^= (uint64_t(static_count) << 40) ^ (uint64_t(p_pass) << 56) ^ (uint64_t(extent) << 20) ^ (p_light_instance->shadow_revision * 0x9E3779B97F4A7C15ULL);
 		key |= 1; // Never 0.
 
-		const bool lod_stale = static_has_lods && p_light->static_cache_camera[p_pass].distance_to(p_camera_origin) > shadow_static_cache_lod_tolerance;
-		if (!lod_stale && light_storage->shadow_static_cache_matches(p_light->instance, p_pass, key, extent)) {
+		// Whether the casters' levels of detail still match is decided where they are chosen, when the pass is drawn.
+		if (light_storage->shadow_static_cache_matches(p_light->instance, p_pass, key, extent)) {
 			mode = RendererSceneRender::RenderShadowData::CACHE_REUSE;
-			p_light->static_cache_reused = true;
 		} else if (light_storage->shadow_static_cache_can_store(p_light->instance, p_pass, extent)) {
 			mode = RendererSceneRender::RenderShadowData::CACHE_BUILD;
-			p_light->static_cache_camera[p_pass] = p_camera_origin;
-			p_light->static_cache_built = true;
 		}
 	}
 
@@ -3763,7 +3752,6 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		if (shadow_static_cache_allowed) {
 			shadow_static_cache_min_frames = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames"));
 			shadow_static_cache_min_casters = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters"));
-			shadow_static_cache_lod_tolerance = MAX(0.0, GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/positional_shadow/static_cache/lod_camera_tolerance"));
 			RSG::light_storage->shadow_static_cache_sweep(RSG::rasterizer->get_frame_number());
 		}
 

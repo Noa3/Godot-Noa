@@ -646,8 +646,8 @@ public:
 		bool material_is_animated;
 		// Static shadow cache: whether the shadow can change without the instance being updated, rechecked from time to time.
 		bool shadow_may_change = true;
-		bool mesh_has_lods = false;
 		uint64_t shadow_flags_frame = UINT64_MAX;
+		uint64_t shadow_flags_epoch = 0;
 		uint32_t projector_count = 0;
 		uint32_t softshadow_count = 0;
 
@@ -735,9 +735,6 @@ public:
 		uint32_t static_cache_build_streak = 0; // Builds in a row that were never reused.
 		uint64_t static_cache_disabled_until = 0;
 		bool static_cache_active = false; // For the current update.
-		bool static_cache_reused = false;
-		bool static_cache_built = false;
-		Vector3 static_cache_camera[6];
 
 	private:
 		// Instead of a single dirty flag, we maintain a count
@@ -1145,7 +1142,6 @@ public:
 	bool shadow_static_cache_allowed = false;
 	uint32_t shadow_static_cache_min_frames = 30;
 	uint32_t shadow_static_cache_min_casters = 8;
-	real_t shadow_static_cache_lod_tolerance = 0.0;
 	void _shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
 	bool _shadow_caster_is_static(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
 	void _shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found);

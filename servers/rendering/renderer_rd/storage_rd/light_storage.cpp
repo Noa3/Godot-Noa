@@ -77,6 +77,7 @@ LightStorage::LightStorage() {
 	lightmap_probe_capture_update_speed = GLOBAL_GET("rendering/lightmapping/probe_capture/update_speed");
 
 	static_shadow_cache_enabled = GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/enabled");
+	static_shadow_cache_lod_max_age = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age"))));
 	static_shadow_cache_budget = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb")))) * 1024 * 1024;
 }
 
@@ -3036,6 +3037,27 @@ void LightStorage::shadow_static_cache_release(RID p_light_instance) {
 	}
 }
 
+void LightStorage::shadow_static_cache_take_stats(RID p_light_instance, uint32_t &r_restores, uint32_t &r_stores) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	r_restores = 0;
+	r_stores = 0;
+	if (li) {
+		r_restores = li->static_shadow_restores;
+		r_stores = li->static_shadow_stores;
+		li->static_shadow_restores = 0;
+		li->static_shadow_stores = 0;
+	}
+}
+
+bool LightStorage::shadow_static_cache_lod_ok(RID p_light_instance, int p_pass, uint64_t p_lod_signature, uint64_t p_frame) const {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li || p_pass < 0 || p_pass >= 6) {
+		return false;
+	}
+	const LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	return copy.lod_signature == p_lod_signature || (static_shadow_cache_lod_max_age > 0 && p_frame - copy.built_frame <= static_shadow_cache_lod_max_age);
+}
+
 void LightStorage::shadow_static_cache_sweep(uint64_t p_frame) {
 	// Copies that were not touched for ten seconds' worth of frames go away; the light is probably not redrawn anymore.
 	const uint64_t max_age = 600;
@@ -3062,16 +3084,21 @@ void LightStorage::shadow_static_cache_sweep(uint64_t p_frame) {
 	}
 }
 
-bool LightStorage::shadow_static_cache_restore(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent, RID p_dst_texture, const Vector2i &p_dst_pos, uint32_t p_dst_layer) {
+bool LightStorage::shadow_static_cache_restore(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_dst_texture, const Vector2i &p_dst_pos, uint32_t p_dst_layer, uint64_t p_frame) {
 	if (!shadow_static_cache_matches(p_light_instance, p_pass, p_content_id, p_extent) || p_dst_texture.is_null()) {
 		return false;
 	}
 	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
-	const LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	if (!shadow_static_cache_lod_ok(p_light_instance, p_pass, p_lod_signature, p_frame)) {
+		return false;
+	}
+	li->static_shadow_restores++;
+	copy.last_used_frame = p_frame; // Keeps a copy that keeps being used from being swept.
 	return RD::get_singleton()->texture_copy(copy.texture, p_dst_texture, Vector3(), Vector3(p_dst_pos.x, p_dst_pos.y, 0), Vector3(p_extent, p_extent, 1), 0, 0, 0, p_dst_layer) == OK;
 }
 
-bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent, RID p_src_texture, const Vector2i &p_src_pos, uint32_t p_src_layer, uint64_t p_frame) {
+bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, uint64_t p_content_id, uint64_t p_lod_signature, uint32_t p_extent, RID p_src_texture, const Vector2i &p_src_pos, uint32_t p_src_layer, uint64_t p_frame) {
 	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
 	if (!li || p_pass < 0 || p_pass >= 6 || p_src_texture.is_null() || !shadow_static_cache_can_store(p_light_instance, p_pass, p_extent)) {
 		return false;
@@ -3111,7 +3138,10 @@ bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, u
 		return false;
 	}
 	copy.content_id = p_content_id;
+	copy.lod_signature = p_lod_signature;
+	copy.built_frame = p_frame;
 	copy.last_used_frame = p_frame;
+	li->static_shadow_stores++;
 	return true;
 }
 

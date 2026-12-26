@@ -3623,6 +3623,10 @@ RenderForwardMobile::RenderForwardMobile() {
 		defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
 	}
 
+	if (GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving")) {
+		defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
+	}
+
 	bool multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
 	if (multiscatter_specular) {
 		defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";

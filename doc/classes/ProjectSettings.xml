@@ -2796,14 +2796,14 @@
 			The maximum angular velocity that a [RigidBody3D] can reach, in radians per second.
 			This is mainly used as a fail-safe, to prevent the simulation from exploding, as fast-moving objects colliding with complex physics structures can otherwise cause them to go out of control. Fast-moving objects can also cause a lot of stress on the collision detection system, which can slow down the simulation considerably.
 		</member>
-		<member name="physics/jolt_physics_3d/limits/max_bodies" type="int" setter="" getter="" default="10240">
+		<member name="physics/jolt_physics_3d/limits/max_bodies" type="int" setter="" getter="" default="65536">
 			The maximum number of [PhysicsBody3D] to support at the same time, awake or sleeping. When this limit is exceeded, an error is reported and anything past that point is undefined behavior.
 			[b]Note:[/b] This limit also applies within the editor.
 		</member>
-		<member name="physics/jolt_physics_3d/limits/max_body_pairs" type="int" setter="" getter="" default="65536">
+		<member name="physics/jolt_physics_3d/limits/max_body_pairs" type="int" setter="" getter="" default="262144">
 			The maximum number of body pairs to allow processing of. When this limit is exceeded, a warning is reported and collisions will randomly be ignored while bodies pass through each other.
 		</member>
-		<member name="physics/jolt_physics_3d/limits/max_contact_constraints" type="int" setter="" getter="" default="20480">
+		<member name="physics/jolt_physics_3d/limits/max_contact_constraints" type="int" setter="" getter="" default="102400">
 			The maximum number of contact constraints to allow processing of. When this limit is exceeded, a warning is reported and collisions will randomly be ignored while bodies pass through each other.
 		</member>
 		<member name="physics/jolt_physics_3d/limits/max_linear_velocity" type="float" setter="" getter="" default="500.0">
@@ -2925,6 +2925,10 @@
 			[b]Note:[/b] This property is only read when the project starts. To toggle 2D vertex snapping at runtime, use [method RenderingServer.viewport_set_snap_2d_vertices_to_pixel] on the root [Viewport] instead.
 			[b]Note:[/b] [Control] nodes are snapped to the nearest pixel by default. This is controlled by [member gui/common/snap_controls_to_pixels].
 			[b]Note:[/b] It is not recommended to use this setting together with [member rendering/2d/snap/snap_2d_transforms_to_pixel], as movement may appear even less smooth. Prefer only enabling that setting instead.
+		</member>
+		<member name="rendering/2d/sorting/layers" type="PackedStringArray" setter="" getter="" default="PackedStringArray(&quot;Default&quot;)">
+			The ordered list of sorting layers for 2D nodes. Names further down the list are drawn in front of the ones above. A node uses a layer through [member CanvasItem.sorting_layer] and [member CanvasItem.order_in_layer]. Nodes without a sorting layer keep using [member CanvasItem.z_index].
+			The list is turned into Z index ranges, so the more layers there are, the smaller the range of [member CanvasItem.order_in_layer] inside each layer (up to 8 layers allow about [code]-511[/code] to [code]511[/code]). The layer named [code]"Default"[/code] sits at Z index [code]0[/code], where nodes without a sorting layer also are.
 		</member>
 		<member name="rendering/anti_aliasing/quality/msaa_2d" type="int" setter="" getter="" default="0">
 			Sets the number of multisample antialiasing (MSAA) samples to use for 2D/Canvas rendering (as a power of two). MSAA is used to reduce aliasing around the edges of polygons. A higher MSAA value results in smoother edges but can be significantly slower on some hardware, especially integrated graphics due to their limited memory bandwidth. This has no effect on shader-induced aliasing or texture aliasing.
@@ -3547,6 +3551,9 @@
 		<member name="rendering/scaling_3d/mode.macos" type="int" setter="" getter="">
 			macOS override for [member rendering/scaling_3d/mode]. This allows selecting the MetalFX spatial and MetalFX temporal scaling modes, which are exclusive to platforms where the Metal rendering driver is used.
 		</member>
+		<member name="rendering/scaling_3d/plugin" type="String" setter="" getter="" default="&quot;&quot;">
+			Name of the upscaler package that [constant Viewport.SCALING_3D_MODE_PLUGIN] uses, for example [code]"dlss"[/code]. If empty, the first installed package that runs on the player's GPU is used. A game can change it while running with [method UpscalerRegistry.set_active_plugin]. See [UpscalerRegistry].
+		</member>
 		<member name="rendering/scaling_3d/scale" type="float" setter="" getter="" default="1.0">
 			Scales the 3D render buffer based on the viewport size uses an image filter specified in [member rendering/scaling_3d/mode] to scale the output image to the full viewport size. Values lower than [code]1.0[/code] can be used to speed up 3D rendering at the cost of quality (undersampling). Values greater than [code]1.0[/code] are only valid for bilinear mode and can be used to improve 3D rendering quality at a high performance cost (supersampling). See also [member rendering/anti_aliasing/quality/msaa_3d] for multi-sample antialiasing, which is significantly cheaper but only smooths the edges of polygons.
 			[b]Note:[/b] When using the [b]Nearest[/b] scaling mode, to avoid uneven pixel scaling, it's highly recommended to use a value equal to an integer divisor with a dividend of [code]1[/code]. For example, it's best to use a scale of [code]0.5[/code] (1/2), [code]0.3333[/code] (1/3), [code]0.25[/code] (1/4), [code]0.2[/code] (1/5), and so on.
@@ -3561,6 +3568,11 @@
 		<member name="rendering/shader_compiler/shader_cache/strip_debug.release" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="rendering/shader_compiler/shader_cache/use_zstd_compression" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="rendering/shading/burley_diffuse/energy_conserving" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Burley diffuse model ([constant BaseMaterial3D.DIFFUSE_BURLEY], the default of [StandardMaterial3D]) is scaled so that it no longer gives back more light than it receives. Without it a white, rough surface reflects up to 1.04 times the light head-on and up to 1.38 times at a grazing view (and 1.5 at the very edge), so that it glows at its silhouette. The factor depends on the roughness and the view angle only; where the Burley term is below 1 (smooth surfaces and grazing views of medium roughness) it stays as it was. Applies to direct light in Forward+, Mobile and Compatibility. Other diffuse modes and the indirect (ambient) light are not affected.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
 		<member name="rendering/shading/overrides/force_lambert_over_burley" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], uses faster but lower-quality Lambert material lighting model instead of Burley.

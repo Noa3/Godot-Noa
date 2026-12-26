@@ -2944,6 +2944,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_DLSS);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_MAX);
 
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_UPDATE_DISABLED);
@@ -3744,15 +3745,15 @@ RSE::RaytracingMode RenderingServer::get_raytracing_mode() const {
 }
 
 bool RenderingServer::is_raytracing_available() const {
-#ifdef RAYTRACING_DISABLED
-	return false; // Built with raytracing=no.
+#if defined(RAYTRACING_DISABLED) || !defined(RD_ENABLED)
+	return false; // Built with raytracing=no, or without the RenderingDevice (web, no Vulkan or Metal).
 #else
 	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
 		return false;
 	}
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
-#endif // RAYTRACING_DISABLED
+#endif // RAYTRACING_DISABLED || !RD_ENABLED
 }
 
 RSE::RaytracingMode RenderingServer::get_effective_raytracing_mode() const {
@@ -3825,6 +3826,7 @@ void RenderingServer::init() {
 
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/relative_to_environment", false);
 	GLOBAL_DEF_RST("rendering/reflections/specular_dfg/height_correlated", false);
+	GLOBAL_DEF_RST("rendering/shading/burley_diffuse/energy_conserving", false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/roughness_layers", PROPERTY_HINT_RANGE, "1,32,1"), 8);
 	GLOBAL_DEF_RST("rendering/reflections/sky_reflections/texture_array_reflections", true);
 	GLOBAL_DEF("rendering/reflections/sky_reflections/texture_array_reflections.mobile", false);
@@ -3889,7 +3891,7 @@ void RenderingServer::init() {
 		String mode_hints;
 		String mode_hints_metal;
 		{
-			Vector<String> mode_hints_arr = { "Bilinear (Fastest):0", "FSR 1.0 (Fast):1", "FSR 2.2 (Slow):2", "MetalFX (Spatial):3", "MetalFX (Temporal):4", "Nearest:5", "NVIDIA DLSS:6" };
+			Vector<String> mode_hints_arr = { "Bilinear (Fastest):0", "FSR 1.0 (Fast):1", "FSR 2.2 (Slow):2", "MetalFX (Spatial):3", "MetalFX (Temporal):4", "Nearest:5", "NVIDIA DLSS:6", "Upscaler Package:8" };
 			mode_hints = String(",").join(mode_hints_arr);
 			mode_hints_metal = String(",").join(mode_hints_arr);
 		}
@@ -3898,6 +3900,8 @@ void RenderingServer::init() {
 		GLOBAL_DEF_NOVAL(PropertyInfo(Variant::INT, "rendering/scaling_3d/mode.ios", PROPERTY_HINT_ENUM, mode_hints_metal), 0);
 		GLOBAL_DEF_NOVAL(PropertyInfo(Variant::INT, "rendering/scaling_3d/mode.macos", PROPERTY_HINT_ENUM, mode_hints_metal), 0);
 	}
+	// Name of the upscaler package that the "Upscaler Package" mode uses. Empty = the first one that runs on this GPU.
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, "rendering/scaling_3d/plugin", PROPERTY_HINT_ENUM_SUGGESTION, "dlss,fsr4"), "");
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/scaling_3d/scale", PROPERTY_HINT_RANGE, "0.1,2.0,0.0001"), 1.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/scaling_3d/fsr_sharpness", PROPERTY_HINT_RANGE, "0,2,0.01"), 0.2f);
 
@@ -3946,8 +3950,11 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/raytracing/allow_player_switch", true);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 2);
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/max_bounces", PROPERTY_HINT_RANGE, "0,4,1"), 1); // Ray tracing (preview) mode: 0 = direct light and shadows only (cheapest, no bounced light or reflections), 1 = one bounce (default).
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighboring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
+	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
+	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/denoiser_quality", PROPERTY_HINT_ENUM, "Low (fast),Medium,High"), 1);

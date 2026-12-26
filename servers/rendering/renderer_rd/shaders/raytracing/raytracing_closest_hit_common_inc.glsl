@@ -727,6 +727,16 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 	if (surface_is_unshaded(h.geometry_idx)) {
 		return (m.albedo + m.emissive) * emission_weight;
 	}
+#ifdef RT_RADIANCE_CACHE_DEBUG
+	if (!p_is_indirect && get_total_bounces(payload.packed_bounces_flags) == 0u) {
+		// Each cell gets its own colour from its hash; a cell that the cache has stored something in is brighter.
+		ivec3 cell = rt_rc_cell(h.hit_pos);
+		uint cell_hash = rt_rc_hash(cell);
+		vec3 cell_color = vec3(float(cell_hash & 255u), float((cell_hash >> 8u) & 255u), float((cell_hash >> 16u) & 255u)) / 255.0;
+		uint used = rt_rc_cells[rt_rc_index(cell)].x != 0u ? 1u : 0u;
+		return cell_color * (0.5 + 0.5 * float(used));
+	}
+#endif
 	vec3 lit = m.emissive * emission_weight;
 	MaterialProperties material = material_properties_from_result(h, m, N, V);
 	uint light_count = uint(get_rt_param(RT_PARAM_LIGHT_COUNT));

@@ -93,6 +93,20 @@ half SchlickFresnel(half u) {
 	return m2 * m2 * m; // pow(m,5)
 }
 
+#ifdef DIFFUSE_BURLEY_ENERGY
+// The Burley diffuse term is not normalized: with roughness 1 its albedo is 1.04 head-on and 1.38 at a grazing view (white furnace test),
+// rough white surfaces glow at their edges. This factor removes the surplus (the albedo of the term is computed numerically for the
+// view direction, the excess over 1 is fitted by a polynomial in roughness and 1 - N.V). The term stays untouched where it is below 1.
+float burley_energy_factor(float p_NdotV, float p_roughness) {
+	float m = 1.0 - p_NdotV;
+	float r2 = p_roughness * p_roughness;
+	float r3 = r2 * p_roughness;
+	float excess = r2 * (0.040407 + m * (-0.432478 + m * (1.483155 + m * -1.079206))) +
+			r3 * (-0.005736 + m * (0.546971 + m * (-2.208877 + m * 2.239156)));
+	return 1.0 / (1.0 + max(excess, 0.0));
+}
+#endif // DIFFUSE_BURLEY_ENERGY
+
 hvec3 F0(half metallic, half specular, hvec3 albedo) {
 	half dielectric = half(0.16) * specular * specular;
 	// use albedo * metallic as colored specular reflectance at 0 angle for metallic materials;
@@ -273,6 +287,9 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 				half FdV = half(1.0) + FD90_minus_1 * SchlickFresnel(cNdotV);
 				half FdL = half(1.0) + FD90_minus_1 * SchlickFresnel(cNdotL);
 				diffuse_brdf_NL = half(1.0 / M_PI) * FdV * FdL * cNdotL;
+#ifdef DIFFUSE_BURLEY_ENERGY
+				diffuse_brdf_NL *= half(burley_energy_factor(float(cNdotV), float(roughness)));
+#endif
 			}
 #else
 			// lambert
@@ -1398,6 +1415,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		if (reflections.data[ref_index].box_project) { //box project
 
 			vec3 nrdir = normalize(local_ref_vec);
+			// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+			// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+			nrdir = mix(nrdir, vec3(1e-6), lessThan(abs(nrdir), vec3(1e-6)));
 			vec3 rbmax = (box_extents - local_pos) / nrdir;
 			vec3 rbmin = (-box_extents - local_pos) / nrdir;
 
@@ -1429,6 +1449,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		if (reflections.data[ref_index].box_project) { // Box project.
 
 			vec3 nrdir = normalize(local_cc_ref_vec);
+			// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+			// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+			nrdir = mix(nrdir, vec3(1e-6), lessThan(abs(nrdir), vec3(1e-6)));
 			vec3 rbmax = (box_extents - local_pos) / nrdir;
 			vec3 rbmin = (-box_extents - local_pos) / nrdir;
 

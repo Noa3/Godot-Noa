@@ -76,3 +76,21 @@ Export `@native`-Funktionen in Maschinencode übersetzt, siehe `NATIVE_FUNCTIONS
 Der Eintrag `zig.json` nennt die offiziellen `ziglang`-Dateien (Wheels, das sind Zip-Dateien) des zig-Projekts auf PyPI,
 Version 0.17.1, mit den Hashes, die PyPI dafür angibt. Die Hashes der Dateien für Linux und Windows x86_64 wurden nach dem
 Herunterladen nachgerechnet. Größe: etwa 100 MB Download, etwa 360 MB entpackt.
+
+## Projekt im Team oder als ZIP weitergeben
+
+`res://packages.json` ist die Sperrdatei des Projekts (sortiert, eine Zeile pro Eintrag, merged gut in Git). Sie nennt je Paket die
+genaue Quelle: bei Git-Paketen Adresse, Ref und Commit; bei Erweiterungen `download_url`, `sha256`, `size_bytes` und `license`.
+Sie gehört in Git und in jede ZIP. Die Pakete selbst (`res://packages/`, `res://addons/<ordner>/`) sind normale Projektdateien und
+werden **nicht** automatisch ignoriert, damit Änderungen und Offline-Arbeit sicher sind.
+
+- **Öffnen:** fehlt etwas, fragt der Editor einmal ("This project needs N package(s) ... Load all"), mit Anzahl, Größe, Quelle und
+  Lizenz. Bis zur Antwort wird nichts geladen oder ausgeführt, das Projekt öffnet normal. "Not now" lässt alles wie es ist;
+  später geht es über Paketmanager > Restore Missing.
+- **Prüfungen:** jede Zeile der Datei wird wie ein Katalogeintrag geprüft (nur https, gültiger SHA-256, Zielordner direkt unter
+  `res://addons/` oder `res://packages/`); ungültige Zeilen erscheinen nie in der Liste. Ein Download mit falschem Hash wird nicht entpackt.
+- **Build-Server:** `godot --headless --editor --path <projekt> -- --restore-packages` lädt alles ohne Rückfrage (wer den Befehl startet,
+  stimmt zu), gibt das Ergebnis aus und beendet sich mit 0 (ok) oder 1 (Fehler). Ist nichts zu laden, beendet er sich sofort mit 0.
+- Plugins werden nie automatisch aktiviert.
+
+Test: `godot --headless --editor --path tools/godot-noa/tests/package_lock` gibt `RESULT: PASS` aus.

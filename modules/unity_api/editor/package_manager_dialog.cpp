@@ -33,10 +33,13 @@
 #include "package_manager_dialog.h"
 
 #include "extension_catalog_dialog.h"
+#include "package_lock.h"
 #include "package_manager.h"
+#include "package_restorer.h"
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
@@ -47,6 +50,8 @@
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/tree.h"
+#include "scene/main/scene_tree.h"
+#include "servers/display/display_server.h"
 
 String PackageManagerPlugin::_selected_name() const {
 	TreeItem *item = tree->get_selected();
@@ -166,7 +171,56 @@ void PackageManagerPlugin::_extensions_pressed() {
 }
 
 void PackageManagerPlugin::_restore_pressed() {
-	_show_result(PackageManager::restore());
+	_ask_restore();
+}
+
+// One question for everything the project lists and this computer does not have yet.
+void PackageManagerPlugin::_ask_restore() {
+	const Array missing = PackageLock::get_missing();
+	if (missing.is_empty()) {
+		status->set_text(TTR("Nothing is missing."));
+		return;
+	}
+	restore_dialog->set_text(PackageLock::describe(missing));
+	restore_dialog->popup_centered(Size2(560, 0) * EDSCALE);
+}
+
+void PackageManagerPlugin::_restore_confirmed() {
+	if (!restorer->is_running()) {
+		restorer->start();
+	}
+}
+
+void PackageManagerPlugin::_restore_finished(const Dictionary &p_result) {
+	_show_result(p_result);
+	EditorFileSystem::get_singleton()->scan();
+}
+
+// A project with missing packages opens as usual; the question comes once, and nothing is loaded before the answer.
+// For build servers: godot --headless --editor --path <project> -- --restore-packages loads everything without
+// a question (the person who starts the command agrees by starting it) and quits.
+void PackageManagerPlugin::_startup_check() {
+	const bool restore_and_quit = OS::get_singleton()->get_cmdline_user_args().find("--restore-packages") != nullptr;
+	if (PackageLock::get_missing().is_empty()) {
+		if (restore_and_quit) {
+			print_line("Nothing is missing.");
+			get_tree()->quit(0);
+		}
+		return;
+	}
+	if (restore_and_quit) {
+		restorer->connect("finished", callable_mp(this, &PackageManagerPlugin::_headless_finished));
+		restorer->start();
+		return;
+	}
+	if (DisplayServer::get_singleton()->get_name() != "headless") {
+		_ask_restore();
+	}
+}
+
+void PackageManagerPlugin::_headless_finished(const Dictionary &p_result) {
+	print_line(String(p_result["message"]));
+	get_tree()->quit(int(p_result["error"]) == OK ? 0 : 1);
 }
 
 PackageManagerPlugin::PackageManagerPlugin() {
@@ -254,6 +308,19 @@ PackageManagerPlugin::PackageManagerPlugin() {
 
 	extensions_dialog = memnew(ExtensionCatalogDialog);
 	EditorNode::get_singleton()->get_gui_base()->add_child(extensions_dialog);
+
+	restore_dialog = memnew(ConfirmationDialog);
+	restore_dialog->set_title(TTR("Load missing packages?"));
+	restore_dialog->set_ok_button_text(TTR("Load all"));
+	restore_dialog->set_cancel_button_text(TTR("Not now"));
+	restore_dialog->connect(SceneStringName(confirmed), callable_mp(this, &PackageManagerPlugin::_restore_confirmed));
+	EditorNode::get_singleton()->get_gui_base()->add_child(restore_dialog);
+
+	restorer = memnew(PackageRestorer);
+	restorer->connect("finished", callable_mp(this, &PackageManagerPlugin::_restore_finished));
+	add_child(restorer);
+
+	callable_mp(this, &PackageManagerPlugin::_startup_check).call_deferred();
 
 	add_tool_menu_item(TTRC("Package Manager..."), callable_mp(this, &PackageManagerPlugin::_open));
 }

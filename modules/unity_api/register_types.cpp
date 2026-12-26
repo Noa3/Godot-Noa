@@ -47,8 +47,10 @@
 #include "editor/error_pause.h"
 #include "editor/extension_catalog.h"
 #include "editor/layer_matrix_editor.h"
+#include "editor/package_lock.h"
 #include "editor/package_manager.h"
 #include "editor/package_manager_dialog.h"
+#include "editor/package_restorer.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/prefab_tools.h"
 #endif
@@ -71,6 +73,8 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_ABSTRACT_CLASS(PackageManager);
 		GDREGISTER_ABSTRACT_CLASS(ExtensionCatalog);
+		GDREGISTER_ABSTRACT_CLASS(PackageLock);
+		GDREGISTER_CLASS(PackageRestorer);
 		GDREGISTER_CLASS(AssetLabels);
 		Engine::get_singleton()->add_singleton(Engine::Singleton("AssetLabels", memnew(AssetLabels)));
 		GDREGISTER_CLASS(BuildProfilesExportPlugin);

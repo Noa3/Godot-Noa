@@ -210,6 +210,32 @@ TEST_CASE("[WorkerThreadPool] Synchronous group task next to other tasks") {
 	}
 }
 
+TEST_CASE("[WorkerThreadPool] Adding many native tasks at once") {
+	const int sizes[] = { 0, 1, 2, 3, 8, 33, 200 };
+	for (int round = 0; round < 20; round++) {
+		for (int count : sizes) {
+			counter.clear();
+			counter.resize(MAX(count, 1));
+			LocalVector<void *> userdata;
+			LocalVector<WorkerThreadPool::TaskID> ids;
+			userdata.resize(count);
+			ids.resize(count);
+			for (int i = 0; i < count; i++) {
+				userdata[i] = (void *)(uintptr_t)i;
+			}
+			WorkerThreadPool::get_singleton()->add_native_tasks(static_slot_test, userdata.ptr(), count, round % 2 == 0, ids.ptr());
+			for (int i = 0; i < count; i++) {
+				WorkerThreadPool::get_singleton()->wait_for_task_completion(ids[i]);
+			}
+			bool ok = true;
+			for (int i = 0; i < count; i++) {
+				ok &= counter[i].get() == 1;
+			}
+			CHECK_MESSAGE(ok, vformat("%d tasks added at once did not all run exactly once.", count));
+		}
+	}
+}
+
 static LocalVector<uint32_t> bench_results;
 static void static_cheap_work(void *p_arg, uint32_t p_index) {
 	// Small element (a few dozen ns): arithmetic steps, written to its own slot so it can't be optimized away.

@@ -1940,6 +1940,19 @@ void GI::SDFGI::bblight_debug_dump() {
 			col += vformat(" %d", sd[idx_of(0.1f, 0.2f * i + 0.1f, 0.1f)]);
 		}
 		print_line(col);
+		// The door of the test (z = 3.15): the field around the L-shaped object (x from -1 to 2 m at 0.2 m and at 1.5 m height, and up at x = 0.2 m).
+		for (const float y : { 0.2f, 1.5f }) {
+			String door_row = vformat("BBSDFDOOR y=%.1f x=-1..2 step 0.1:", y);
+			for (int i = 0; i < 31; i++) {
+				door_row += vformat(" %d", sd[idx_of(-1.0f + 0.1f * i, y, 3.15f)]);
+			}
+			print_line(door_row);
+		}
+		String door_col = "BBSDFDOORCOL x=0.2 y=0..2.4 step 0.1:";
+		for (int i = 0; i < 25; i++) {
+			door_col += vformat(" %d", sd[idx_of(0.2f, 0.1f * i, 3.15f)]);
+		}
+		print_line(door_col);
 		Vector<uint8_t> pic;
 		pic.resize(S * S);
 		const int iy = CLAMP(int(Math::floor(1.5f * y_mult / cs)) - org.y, 0, S - 1);

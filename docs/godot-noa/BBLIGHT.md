@@ -82,12 +82,18 @@ Sondengitter. Ab etwa 1 Zelle Festkörper wird die Sonde ausgeblendet, ab 2 Zell
 Zwei Details, die nötig waren:
 
 - **Strahlstart abseits der Wand.** Ein Bildpunkt sitzt auf seiner Wand, an einer Ecke auf zwei
-  oder drei. Der Strahl startet deshalb ein Stück weit entlang des Anstiegs des Distanzfelds
-  (einmal je Bildpunkt, nicht je Sonde), sonst zählen die eigenen Wände als Hindernis und an
-  den Ecken entstehen helle oder dunkle Linien. Der Anstieg wird über zwei Zellen gemessen,
-  weil die Voxel neben einer Wand eine etwa eine Zelle dicke Schicht mit flachem Feld bilden.
-- **Rückfall.** Ist keine einzige Sonde sichtbar (Bildpunkt direkt an einem großen Objekt),
-  wird weich auf das normale SDFGI-Ergebnis zurückgeblendet. Es bleibt stetig statt schwarz.
+  oder drei. Der Strahl startet deshalb eine Zelle weiter entlang der Flächennormale (die immer
+  zur offenen Seite zeigt), sonst zählen die eigenen Wände als Hindernis. (Die erste Fassung schob den
+  Start entlang des Anstiegs des Distanzfelds; an Ecken hat der Anstieg keine klare Richtung und der Start
+  landete in der Wand. Auf echter Hardware zeigten sich dadurch Linien von einer Zelle Breite an allen
+  Raumkanten.) Festkörper zählt nur, wenn der Strahl wirklich darin liegt, nicht schon in der Nähe einer
+  zweiten Wand.
+- **Nie ganz null.** Das Gewicht einer Sonde fällt stetig mit der Länge im Festkörper (eine Zelle: 1/64). Sind in einer Ecke
+  alle Sonden gesperrt, gewinnen die am wenigsten gesperrten, statt dass auf das normale SDFGI-Ergebnis
+  zurückgefallen wird (das leckt dort).
+- **Sonden im Festkörper** (die Mitte einer dünnen Wand) bleiben dunkel (Integrationsshader, nur mit BBLight) und
+  zählen beim Nachschlagen nicht. Ihre Strahlen begännen im Festkörper und läsen je nach Rundung des gefilterten Feldes
+  das Licht der Außenseite: auf einer RTX 3080 leckte das bei 0,3 m Wand das Fünffache gegenüber Software-Vulkan.
 
 **Einstellungen** (Projekteinstellungen, `rendering/global_illumination/bblight/`):
 

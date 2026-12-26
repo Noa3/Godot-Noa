@@ -195,6 +195,10 @@ void main() {
 		buried = texture(sampler3D(sdf_cascades[params.cascade], linear_sampler), probe_uvw).r * 255.0 - 1.0 < 0.0;
 	}
 
+	// BBLight: a ray counts as hit half a cell before the voxel center of a solid cell, which is where the surface of that cell is. With the
+	// 0.05 of the plain test a ray can slip between the samples through a wall that is one or two cells thick, or through a hole in it.
+	float hit_distance = (params.bblight_flags & 1u) != 0u ? 0.5 : 0.05;
+
 	for (uint i = 0; i < params.ray_count && !buried; i++) {
 		vec3 ray_dir = vogel_hemisphere(ray_offset + i * ray_mult, ray_total, offset);
 		ray_dir.y *= params.y_mult;
@@ -234,7 +238,7 @@ void main() {
 				uvw = (pos + ray_dir * advance) * pos_to_uvw;
 
 				float distance = texture(sampler3D(sdf_cascades[j], linear_sampler), uvw).r * 255.0 - 1.0;
-				if (distance < 0.05) {
+				if (distance < hit_distance) {
 					//consider hit
 					hit = true;
 					break;

@@ -30,6 +30,8 @@
 
 #include "bb_mesh_budget.h"
 
+#include "core/os/thread.h"
+
 BBMeshBudget *BBMeshBudget::singleton = nullptr;
 
 void BBMeshBudget::create() {
@@ -63,6 +65,7 @@ void BBMeshBudget::untrack(BBMeshData *p_data) {
 }
 
 uint64_t BBMeshBudget::get_used_bytes() const {
+	DEV_ASSERT(Thread::is_main_thread()); // The cache fields are read without a lock.
 	MutexLock lock(const_cast<BBMeshBudget *>(this)->mutex);
 	uint64_t total = 0;
 	for (const BBMeshData *data : list) {
@@ -83,6 +86,7 @@ uint64_t BBMeshBudget::get_last_use_msec() const {
 }
 
 MemoryBudget::Reclaim BBMeshBudget::reclaim(uint64_t p_wanted, MemoryBudget::Level p_level, uint64_t p_now_msec) {
+	DEV_ASSERT(Thread::is_main_thread()); // An instance may be creating its surface on the main thread; never clear in parallel.
 	MemoryBudget::Reclaim result;
 	if (p_level != MemoryBudget::LEVEL_CACHE) {
 		return result;

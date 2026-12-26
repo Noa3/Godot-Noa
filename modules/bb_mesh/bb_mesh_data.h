@@ -59,7 +59,10 @@ protected:
 	static void _bind_methods();
 
 public:
-	void set_surface_arrays(const Array &p_arrays) { surface_arrays = p_arrays; }
+	void set_surface_arrays(const Array &p_arrays) {
+		surface_arrays = p_arrays;
+		surface_cache_valid = false; // The converted copy no longer matches.
+	}
 	Array get_surface_arrays() const { return surface_arrays; }
 	void set_indices(const PackedInt32Array &p_v) { indices = p_v; }
 	PackedInt32Array get_indices() const { return indices; }

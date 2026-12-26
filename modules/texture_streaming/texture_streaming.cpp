@@ -683,7 +683,8 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 	// at least half of it and gets what the other consumers do not hold. Without it, memory_budget_mb works as before.
 	const uint64_t shared_budget_bytes = MemoryBudget::get_streaming_budget_bytes();
 	if (shared_budget_bytes > 0) {
-		budget_bytes = shared_budget_bytes;
+		// A script that sets memory_budget_mb_override wins over the shared budget.
+		budget_bytes = setting_budget_mb_override != UINT32_MAX ? uint64_t(setting_budget_mb_override) * 1024ull * 1024ull : shared_budget_bytes;
 	}
 	if (budget_bytes > 0) {
 		// Symmetric hysteresis with a 10% total deadband.
@@ -776,7 +777,9 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 	}
 
 	texture_streaming_total_memory.store(memory, std::memory_order_relaxed);
-	MemoryBudget::set_streaming_used_bytes(memory);
+	// What streaming holds now and what it is shrinking to: the difference is on its way out (it shrinks one mip per
+	// operation), so the other consumers are not asked to give back for it.
+	MemoryBudget::set_streaming_bytes(memory, MIN(memory, assigned_bytes));
 }
 
 void TextureStreaming::_texture_reload_thread_func(void *p_udata) {

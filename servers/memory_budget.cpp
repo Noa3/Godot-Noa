@@ -40,6 +40,7 @@ uint64_t MemoryBudget::last_update_msec = 0;
 std::atomic<uint64_t> MemoryBudget::budget_bytes[MemoryBudget::POOL_MAX] = { 0, 0 };
 std::atomic<uint64_t> MemoryBudget::others_vram_bytes = 0;
 std::atomic<uint64_t> MemoryBudget::streaming_used_bytes = 0;
+std::atomic<uint64_t> MemoryBudget::streaming_target_bytes = 0;
 
 void MemoryBudget::register_settings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "godot_noa/memory/budget/vram_mb", PROPERTY_HINT_RANGE, "0,1048576,1,or_greater,suffix:MB"), 0);
@@ -201,7 +202,8 @@ void MemoryBudget::update(uint64_t p_now_msec) {
 	if (settings.budget_bytes[POOL_VRAM] > 0) {
 		// The consumers keep at least half of the budget; above that they only get what streaming does not hold.
 		const uint64_t budget = settings.budget_bytes[POOL_VRAM];
-		const uint64_t streaming = streaming_used_bytes.load(std::memory_order_relaxed);
+		// Streaming that is still shrinking counts with the size it shrinks to.
+		const uint64_t streaming = MIN(streaming_used_bytes.load(std::memory_order_relaxed), streaming_target_bytes.load(std::memory_order_relaxed));
 		const uint64_t allowed = MAX(budget > streaming ? budget - streaming : 0, budget / 2);
 		if (vram_used > allowed) {
 			reclaim_pool(POOL_VRAM, vram_used - allowed, max_level, p_now_msec);

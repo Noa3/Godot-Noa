@@ -100,6 +100,7 @@ private:
 	static std::atomic<uint64_t> budget_bytes[POOL_MAX];
 	static std::atomic<uint64_t> others_vram_bytes;
 	static std::atomic<uint64_t> streaming_used_bytes;
+	static std::atomic<uint64_t> streaming_target_bytes;
 
 public:
 	static constexpr uint64_t UPDATE_INTERVAL_MSEC = 250;
@@ -122,7 +123,12 @@ public:
 	static uint64_t get_budget_bytes(Pool p_pool) { return budget_bytes[p_pool].load(std::memory_order_relaxed); }
 
 	// Texture streaming (any thread, lock-free): publish what it holds, ask what it may hold.
-	static void set_streaming_used_bytes(uint64_t p_bytes) { streaming_used_bytes.store(p_bytes, std::memory_order_relaxed); }
+	// p_used_bytes: what it holds now. p_target_bytes: what it is shrinking to (equal to p_used_bytes when it is not shrinking).
+	// The difference counts as promised: other consumers are not asked to give back for bytes that streaming is already freeing.
+	static void set_streaming_bytes(uint64_t p_used_bytes, uint64_t p_target_bytes) {
+		streaming_used_bytes.store(p_used_bytes, std::memory_order_relaxed);
+		streaming_target_bytes.store(p_target_bytes, std::memory_order_relaxed);
+	}
 	// The VRAM share of texture streaming: max(budget - what the other consumers hold, budget / 2). 0 = no shared budget.
 	static uint64_t get_streaming_budget_bytes();
 

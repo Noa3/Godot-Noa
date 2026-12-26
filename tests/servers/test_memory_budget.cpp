@@ -194,6 +194,18 @@ TEST_CASE("[MemoryBudget] Texture streaming keeps half of the VRAM budget and ge
 	MemoryBudget::update(400000);
 	CHECK_EQ(MemoryBudget::get_streaming_budget_bytes(), 50 * mb); // The floor.
 
+	// Streaming that is shrinking counts with its target: others above their half are asked for less.
+	others.used = 80 * mb;
+	MemoryBudget::set_streaming_bytes(60 * mb, 20 * mb);
+	others.can_free[MemoryBudget::LEVEL_CACHE] = 80 * mb;
+	MemoryBudget::update(450000);
+	CHECK_EQ(others.asked, 0); // 80 MB is the most the others may hold next to 20 MB of streaming, so nothing is asked.
+	MemoryBudget::set_streaming_bytes(60 * mb, 60 * mb);
+	MemoryBudget::update(460000);
+	CHECK_EQ(others.asked, 1); // Streaming really holds 60 MB: the others have to go down to 50 MB.
+	CHECK_EQ(others.used, 50 * mb);
+	MemoryBudget::set_streaming_bytes(0, 0);
+
 	ProjectSettings::get_singleton()->set_setting("godot_noa/memory/budget/vram_mb", 0);
 	MemoryBudget::update(500000);
 	CHECK_EQ(MemoryBudget::get_streaming_budget_bytes(), 0);

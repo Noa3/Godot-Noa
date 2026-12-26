@@ -39,6 +39,8 @@ class GodotNoaCompressFilesPlugin : public EditorExportPlugin {
 	GDSOFTCLASS(GodotNoaCompressFilesPlugin, EditorExportPlugin);
 
 public:
+	// Project setting: new export presets start with Compress Files on (set by the project templates).
+	static constexpr const char *SETTING_DEFAULT_ON = "export/compress_files/default_for_new_presets";
 	static constexpr const char *OPTION_COMPRESS = "godot_noa/compress_files";
 	static constexpr const char *OPTION_LEVEL = "godot_noa/compress_files_level";
 	static constexpr const char *OPTION_CACHE = "godot_noa/compress_files_cache";

@@ -9931,6 +9931,7 @@ EditorNode::EditorNode() {
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_strip_unused_plugin);
 
 	// Godot-Noa: options for compressing files inside the exported pack.
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, GodotNoaCompressFilesPlugin::SETTING_DEFAULT_ON), false);
 	Ref<GodotNoaCompressFilesPlugin> godot_noa_compress_files_plugin;
 	godot_noa_compress_files_plugin.instantiate();
 

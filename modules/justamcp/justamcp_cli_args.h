@@ -19,6 +19,8 @@ public:
 	static String mcp_client_id();
 	static String mcp_client_secret();
 	static bool has_mcp_oauth_override();
+	// --mcp-token-file <path>: the editor writes its session token there (readable by the owner only).
+	static String mcp_token_file();
 	static bool enable_mcp();
 	static bool enable_mcp_game_control();
 	static bool disable_game_mcp();

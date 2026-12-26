@@ -35,6 +35,7 @@
 #include "core/os/mutex.h"
 #include "core/os/thread.h"
 #include "core/templates/safe_refcount.h"
+#include "servers/audio/audio_channel_map.h"
 #include "servers/audio/audio_driver.h"
 
 #include <windows.h>
@@ -53,6 +54,7 @@ class AudioDriverWASAPI : public AudioDriver {
 		WORD format_tag = 0;
 		WORD bits_per_sample = 0;
 		unsigned int channels = 0;
+		unsigned int channel_mask = 0; // Which speakers the channels are for (WAVEFORMATEXTENSIBLE), 0 if unknown.
 		unsigned int frame_size = 0;
 
 		String device_name = "Default"; // Output OR Input
@@ -70,6 +72,7 @@ class AudioDriverWASAPI : public AudioDriver {
 	Vector<int32_t> samples_in;
 
 	unsigned int channels = 0;
+	AudioChannelMap::Map channel_map; // From the channels that Godot mixes to the channels of the device.
 	int mix_rate = 0;
 	int buffer_frames = 0;
 	int target_latency_ms = 0;

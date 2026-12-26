@@ -1,0 +1,25 @@
+{
+	"id": "psd_import",
+	"name": "PSD Importer",
+	"version": "1.0.0",
+	"description": "Imports Photoshop files (.psd) as textures: the merged picture (RGB, grayscale, with or without transparency, 8 and 16 bit) and, as slices, the name and rectangle of every layer (stored as metadata and as a SpriteSheet when the editor has that class). GDScript only, runs in every build of Godot-Noa.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/psd_import",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"After installing, enable the plugin PSD Importer in Project Settings > Plugins once. .psd files in the project are then imported as textures.",
+		"The merged picture needs the PSD to be saved with Maximize Compatibility (Photoshop's default); files without it import as an error.",
+		"Written from the public description of the PSD file format. No Adobe code, no third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/psd_import-1.0.0.zip",
+	"sha256": "31cce7c1eac03e29765c255215b0c5c276f9fd0b93b02fb719a6ca5357a3f52d",
+	"category": "Tools",
+	"tags": [
+		"psd",
+		"photoshop",
+		"sprite",
+		"import",
+		"texture",
+		"2d"
+	]
+}

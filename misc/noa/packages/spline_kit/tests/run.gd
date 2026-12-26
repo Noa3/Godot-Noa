@@ -26,6 +26,7 @@ func _initialize() -> void:
 	await test_spline_path()
 	await test_junction()
 	await test_follower()
+	await test_2d()
 	test_demo_skid()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
@@ -874,6 +875,111 @@ func test_follower() -> void:
 	check(added == 5 and snake.curve.point_count == 5, "append_point honors the minimum distance, added %d" % added)
 	var removed := snake.trim_start(5.0)
 	check(removed >= 1 and snake.curve.point_count >= 2 and snake.point_modes.size() == snake.curve.point_count, "trim_start drops old points, removed %d" % removed)
+	root.queue_free()
+
+
+func test_2d() -> void:
+	var root := Node2D.new()
+	get_root().add_child(root)
+	var sp := SplinePath2D.new()
+	sp.curve = Curve2D.new()
+	root.add_child(sp)
+	await process_frame
+	for p in [Vector2(0, 0), Vector2(100, 50), Vector2(200, 0), Vector2(300, 50)]:
+		sp.curve.add_point(p)
+	check(sp.point_modes.size() == 4 and sp.point_widths.size() == 4, "2D: per-point arrays follow added points")
+	check(sp.curve.get_point_out(1).length() > 1.0 and sp.curve.get_point_in(1).is_equal_approx(-sp.curve.get_point_out(1)), "2D: smooth point has mirrored handles")
+	sp.set_point_mode(1, SplinePath2D.TangentMode.LINEAR)
+	check(sp.curve.get_point_in(1) == Vector2.ZERO and sp.curve.get_point_out(1) == Vector2.ZERO, "2D: linear point has no handles")
+	sp.set_point_mode(1, SplinePath2D.TangentMode.SMOOTH)
+	for i in 4:
+		sp.set_point_width(i, float(i + 1))
+	sp.curve.add_point(Vector2(150, 40), Vector2.ZERO, Vector2.ZERO, 2)
+	check(sp.point_modes.size() == 5 and is_equal_approx(sp.point_widths[2], 2.5), "2D: inserting a point inserts its data, widths %s" % str(sp.point_widths))
+	sp.curve.remove_point(2)
+	check(sp.point_widths == PackedFloat32Array([1, 2, 3, 4]), "2D: removing a point removes its data")
+	var snap := sp.snapshot()
+	var before := sp.curve.point_count
+	sp.subdivide()
+	check(sp.curve.point_count == before * 2 - 1 and sp.point_widths.size() == sp.curve.point_count, "2D: subdivide")
+	sp.restore(snap)
+	check(sp.curve.point_count == before and sp.point_widths == PackedFloat32Array([1, 2, 3, 4]), "2D: restore")
+	var first := sp.curve.get_point_position(0)
+	sp.reverse()
+	check(sp.curve.get_point_position(sp.curve.point_count - 1).is_equal_approx(first) and is_equal_approx(sp.point_widths[0], 4.0), "2D: reverse")
+	sp.reverse()
+	# append / trim
+	var n := sp.curve.point_count
+	sp.append_point(Vector2(400, 0), 5.0)
+	check(sp.curve.point_count == n + 1 and sp.point_modes.size() == n + 1, "2D: append_point")
+	sp.trim_start(50.0)
+	check(sp.point_modes.size() == sp.curve.point_count, "2D: trim_start keeps arrays in step")
+	# SplineLine2D
+	var line := SplineLine2D.new()
+	line.width = 10.0
+	line.segment_length = 10.0
+	sp.add_child(line)
+	await process_frame
+	check(line.points.size() > 10, "2D: line has points, got %d" % line.points.size())
+	check(line.width_curve != null and line.width_curve.sample_baked(1.0) > line.width_curve.sample_baked(0.0), "2D: line width follows point widths")
+	var before_points := line.points.size()
+	sp.append_point(Vector2(500, 60), 5.0)
+	await process_frame
+	await process_frame
+	check(line.points.size() > before_points, "2D: line follows a growing curve")
+	# SplineFollower2D
+	var plain := Path2D.new()
+	plain.curve = Curve2D.new()
+	plain.curve.add_point(Vector2(0, 0))
+	plain.curve.add_point(Vector2(100, 0))
+	root.add_child(plain)
+	var f := SplineFollower2D.new()
+	f.speed = 10.0
+	f.autoplay = false
+	plain.add_child(f)
+	await process_frame
+	for i in 4:
+		f.advance(0.5)
+	check(absf(f.distance - 20.0) < 0.01 and f.global_position.distance_to(Vector2(20, 0)) < 0.3, "2D: follower moved 20 px, at %s" % str(f.global_position))
+	check(absf(f.global_rotation) < 0.001, "2D: follower faces along the curve")
+	f.speed = 1000.0
+	var reached := [false]
+	f.reached_end.connect(func(): reached[0] = true)
+	f.advance(1.0)
+	check(reached[0] and absf(f.distance - 100.0) < 0.01, "2D: follower stops at the end and signals")
+	f.loop_mode = SplineFollower2D.LoopMode.LOOP
+	f.play()
+	f.distance = 95.0
+	f.advance(0.01)
+	check(f.distance < 20.0, "2D: follower loops")
+	f.lateral_offset = 7.0
+	check(f.get_frame_at(10.0).origin.distance_to(Vector2(10, 7)) < 0.5, "2D: lateral offset is right of travel, got %s" % str(f.get_frame_at(10.0).origin))
+	check(absf(f.get_nearest_distance(Vector2(40, 30)) - 40.0) < 0.5, "2D: nearest distance")
+	# Scatter
+	var piece := SplinePiece2D.new()
+	piece.texture = ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGBA8))
+	var sc := SplineScatter2D.new()
+	sc.body = piece
+	sc.spacing = 25.0
+	plain.add_child(sc)
+	await process_frame
+	check(sc.get_object_count() == 5, "2D: scatter even spacing 100/25 -> 5, got %d" % sc.get_object_count())
+	var plan := sc.get_plan()
+	check(plan[1]["transform"].origin.distance_to(Vector2(25, 0)) < 0.5, "2D: scatter positions")
+	check(sc.get_child_count(true) == 1 and sc.get_child(0, true) is MultiMeshInstance2D, "2D: scatter uses one MultiMesh")
+	sc.side = SplineScatter2D.Side.BOTH
+	sc.lateral_offset = 10.0
+	sc.rebuild()
+	check(sc.get_object_count() == 10, "2D: both sides doubles the objects, got %d" % sc.get_object_count())
+	var ys := []
+	for e in sc.get_plan():
+		ys.append(snappedf(e["transform"].origin.y, 0.01))
+	check(ys.has(10.0) and ys.has(-10.0), "2D: sides are +-10 px, got %s" % str(ys))
+	sc.side = SplineScatter2D.Side.CENTER
+	sc.start_piece = piece
+	sc.end_piece = piece
+	sc.rebuild()
+	check(sc.get_object_count() >= 5, "2D: start/end pieces")
 	root.queue_free()
 
 

@@ -162,7 +162,7 @@ TEST_CASE("[Modules][PackedMath] vector arrays match the engine's own vector fun
 }
 
 TEST_CASE("[Modules][PackedMath] vec2_warp bends points with a lattice") {
-	PackedMath *pm = memnew(PackedMath);
+	PackedMath *pm = PackedMath::get_singleton();
 	const Rect2 rect(-10, -20, 40, 60);
 	PackedVector2Array lattice;
 	for (int j = 0; j <= 3; j++) {
@@ -188,7 +188,6 @@ TEST_CASE("[Modules][PackedMath] vec2_warp bends points with a lattice") {
 	for (int i = 0; i < 3; i++) {
 		CHECK(moved[i].is_equal_approx(points[i] + Vector2(5, -3)));
 	}
-	memdelete(pm);
 }
 
 TEST_CASE("[Modules][PackedMath] threads do not change any result") {

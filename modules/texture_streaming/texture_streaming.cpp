@@ -41,6 +41,7 @@
 #include "core/variant/callable.h"
 #include "core/variant/variant.h"
 #include "servers/display/display_server.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -677,7 +678,13 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 
 	// Phase 2: Budget fitting - iteratively reduce textures until within memory budget.
 	uint64_t assigned_bytes = total_requested_bytes;
-	const uint64_t budget_bytes = setting_budget_enabled ? uint64_t(_get_memory_budget_mb()) * 1024ull * 1024ull : 0;
+	uint64_t budget_bytes = setting_budget_enabled ? uint64_t(_get_memory_budget_mb()) * 1024ull * 1024ull : 0;
+	// Godot-Noa: a shared VRAM budget (godot_noa/memory/budget/vram_mb) takes the place of memory_budget_mb; streaming keeps
+	// at least half of it and gets what the other consumers do not hold. Without it, memory_budget_mb works as before.
+	const uint64_t shared_budget_bytes = MemoryBudget::get_streaming_budget_bytes();
+	if (shared_budget_bytes > 0) {
+		budget_bytes = shared_budget_bytes;
+	}
 	if (budget_bytes > 0) {
 		// Symmetric hysteresis with a 10% total deadband.
 		const uint64_t budget_high = budget_bytes + (budget_bytes / 20); // +5% = trigger reduction
@@ -769,6 +776,7 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 	}
 
 	texture_streaming_total_memory.store(memory, std::memory_order_relaxed);
+	MemoryBudget::set_streaming_used_bytes(memory);
 }
 
 void TextureStreaming::_texture_reload_thread_func(void *p_udata) {

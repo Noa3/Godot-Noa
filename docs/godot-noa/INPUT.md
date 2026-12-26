@@ -10,7 +10,7 @@ optionalen Modul `input_system`. Es fällt aus Spielen heraus, die keine seiner 
 | Input Manager (`Input.GetAxis`, `GetButton`, `GetKey`, Achsen in den Projekteinstellungen) | `InputManager` | PR A (PR 237) |
 | Input System (Action-Asset, Action Maps, Bindings, Composites, Prozessoren, Interaktionen) | `InputActionSet` und Verwandte | PR B (dieser Stand) |
 | `PlayerInput`, Control Schemes, mehrere lokale Spieler | `InputPlayer`, `InputPlayerManager` | PR C (dieser Stand) |
-| Rebinding mit Speichern, Tastensymbole je Gerät | | PR D |
+| Rebinding mit Speichern, Tastensymbole je Gerät | `InputRebindOperation`, Overrides am Binding, `InputGlyphs`, `InputGlyphSet` | PR D (dieser Stand) |
 | Editor für das Action-Asset | | PR E |
 | Import (`InputManager.asset`, `.inputactions`) | Importer-Thread, Format siehe unten | mit PR B/E |
 
@@ -138,7 +138,7 @@ Tasten gelten nach ihrer Position auf der Tastatur, nicht nach dem Aufdruck.
 - `<Mouse>/position` ist in Godot-Koordinaten (Ursprung oben links), das Mausrad liefert 1 je Raste.
 - Interaktionen am Binding werden zu denen der Action hinzugefügt (sie gelten für die ganze Action), nicht nur für dieses Binding.
 - Godot meldet linke und rechte Umschalt-/Strg-/Alt-Taste als eine Taste.
-- Noch nicht in diesem Stand: Rebinding (PR D), Editor (PR E).
+- Noch nicht in diesem Stand: Editor (PR E).
 
 ## Spieler: `InputPlayer` und `InputPlayerManager`
 
@@ -166,3 +166,29 @@ gibt es auch für den manuellen Weg. Geteilte Bildschirme (Split-Screen) gehöre
 
 **Projekt-Asset:** Die Projekteinstellung `input_actions/project_actions` nennt ein `.inputactions`-Asset, das beim
 Spielstart aktiviert wird (`InputManager.get_project_actions()`); ein `InputPlayer` ohne eigenes Asset nutzt eine Kopie davon.
+
+## Rebinding und Symbole
+
+**Neu belegen:** `InputRebindOperation` wartet auf die nächste Eingabe (Taste, Maustaste, Gamepad-Knopf, Stick weit genug
+bewegt) und legt sie auf ein Binding. Das Ereignis wird verbraucht, kein anderer Knoten reagiert auf die gewählte Taste.
+Escape bricht ab (`cancel_paths`), `excluded_paths` und `allowed_device_classes` schränken ein.
+
+```gdscript
+var op := InputRebindOperation.new()
+op.binding = jump_action.get_bindings()[0]
+op.completed.connect(func(path): button.text = InputGlyphs.get_display_name(path))
+op.start()
+```
+
+Die gewählte Taste steht als **Override** am Binding (`override_path`); die Asset-Datei bleibt unverändert, und
+`remove_override()` stellt die Voreinstellung wieder her. Speichern und Laden:
+`save_binding_overrides_as_json()` / `load_binding_overrides_from_json()` (Text, lässt sich in den Spielstand legen) oder
+`save_binding_overrides()` / `load_binding_overrides()` (Datei, Voreinstellung `user://input_bindings.json`).
+`find_bindings_with_path()` zeigt doppelt belegte Tasten. Kopien (`instantiate()`, `InputPlayer`) übernehmen die Overrides.
+
+**Namen und Symbole:** `InputGlyphs.get_display_name(path, style)` gibt kurze Namen für Eingabeaufforderungen ("Space", "A",
+"Cross", "ZR", "Left Stick Up"); `get_style_for_device(device)` erkennt Xbox, PlayStation, Nintendo oder generisch am Namen
+des Gamepads. `InputAction.get_display_string(group, style)` gibt die Taste, die gerade eine Aktion auslöst ("W/S/A/D" bei
+einem Composite). `InputGlyphs.get_glyph_id(path, style)` liefert Ids wie `playstation/button_south`; ein `InputGlyphSet`
+ordnet ihnen Texturen zu. Bilder von Knöpfen liefert die Engine nicht mit, ein freies Symbolpaket lässt sich als
+Erweiterung anbieten.

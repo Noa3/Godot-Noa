@@ -16,6 +16,31 @@
 				Returns [code]true[/code] if the binding is used with the control scheme whose binding group is [param group]. Bindings without groups are used with every scheme.
 			</description>
 		</method>
+		<method name="set_override_path">
+			<return type="void" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Sets the control the player chose.
+			</description>
+		</method>
+		<method name="get_override_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the control the player chose, empty if none.
+			</description>
+		</method>
+		<method name="get_effective_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the control that is read: the override if set, else the original.
+			</description>
+		</method>
+		<method name="remove_override">
+			<return type="void" />
+			<description>
+				Goes back to the original control.
+			</description>
+		</method>
 	</methods>
 	<members>
 		<member name="id" type="String" setter="set_id" getter="get_id">

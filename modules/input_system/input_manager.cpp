@@ -31,6 +31,7 @@
 #include "input_manager.h"
 
 #include "input_actions.h"
+#include "input_rebinding.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -103,6 +104,13 @@ void idle_end_frame() {
 } // namespace
 
 void InputManagerHost::input(const Ref<InputEvent> &p_event) {
+	// A rebinding in progress takes the event; nobody else should act on the key the player picked.
+	if (InputRebindOperation::_dispatch(p_event)) {
+		if (get_viewport()) {
+			get_viewport()->set_input_as_handled();
+		}
+		return;
+	}
 	if (InputManager::get_singleton()) {
 		InputManager::get_singleton()->_on_input_event(p_event);
 	}

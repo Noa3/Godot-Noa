@@ -30,6 +30,9 @@
 
 #include "input_actions.h"
 
+#include "input_glyphs.h"
+
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
@@ -111,6 +114,10 @@ void InputBinding::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_binding_name"), &InputBinding::get_binding_name);
 	ClassDB::bind_method(D_METHOD("set_control_path", "path"), &InputBinding::set_control_path);
 	ClassDB::bind_method(D_METHOD("get_control_path"), &InputBinding::get_control_path);
+	ClassDB::bind_method(D_METHOD("set_override_path", "path"), &InputBinding::set_override_path);
+	ClassDB::bind_method(D_METHOD("get_override_path"), &InputBinding::get_override_path);
+	ClassDB::bind_method(D_METHOD("get_effective_path"), &InputBinding::get_effective_path);
+	ClassDB::bind_method(D_METHOD("remove_override"), &InputBinding::remove_override);
 	ClassDB::bind_method(D_METHOD("set_interactions", "interactions"), &InputBinding::set_interactions);
 	ClassDB::bind_method(D_METHOD("get_interactions"), &InputBinding::get_interactions);
 	ClassDB::bind_method(D_METHOD("set_processors", "processors"), &InputBinding::set_processors);
@@ -149,7 +156,7 @@ bool InputBinding::matches_group(const String &p_group) const {
 }
 
 const Vector<InputControl> &InputBinding::get_controls() const {
-	return cached_controls(path);
+	return cached_controls(get_effective_path());
 }
 
 const Vector<InputSpec> &InputBinding::get_processor_specs() const {
@@ -161,7 +168,7 @@ const Vector<InputSpec> &InputBinding::get_processor_specs() const {
 }
 
 InputValue InputBinding::read(const InputDevices &p_devices) const {
-	return InputSpecs::apply_processors(read_path(path, p_devices), get_processor_specs());
+	return InputSpecs::apply_processors(read_path(get_effective_path(), p_devices), get_processor_specs());
 }
 
 // ---- InputAction -----------------------------------------------------------------------------------------------
@@ -195,6 +202,7 @@ void InputAction::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("was_canceled_this_frame"), &InputAction::was_canceled_this_frame);
 	ClassDB::bind_method(D_METHOD("get_action_map"), &InputAction::get_action_map);
 	ClassDB::bind_method(D_METHOD("get_bindings"), &InputAction::get_bindings);
+	ClassDB::bind_method(D_METHOD("get_display_string", "group", "style"), &InputAction::get_display_string, DEFVAL(String()), DEFVAL("xbox"));
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "id"), "set_id", "get_id");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name"), "set_action_name", "get_action_name");
@@ -261,6 +269,31 @@ Ref<InputActionMap> InputAction::get_action_map() const {
 
 TypedArray<InputBinding> InputAction::get_bindings() const {
 	return map ? map->get_bindings_for_action(name) : TypedArray<InputBinding>();
+}
+
+String InputAction::get_display_string(const String &p_group, const String &p_style) const {
+	if (!map) {
+		return String();
+	}
+	const Vector<Ref<InputBinding>> &all = map->get_binding_list();
+	for (int i = 0; i < all.size(); i++) {
+		const Ref<InputBinding> &b = all[i];
+		if (b->get_action() != name || b->is_part_of_composite() || !b->matches_group(p_group)) {
+			continue;
+		}
+		if (!b->is_composite()) {
+			return InputGlyphs::get_display_name(b->get_effective_path(), p_style);
+		}
+		String text;
+		for (int j = i + 1; j < all.size() && all[j]->is_part_of_composite() && all[j]->get_action() == name; j++) {
+			if (j > i + 1) {
+				text += "/";
+			}
+			text += InputGlyphs::get_display_name(all[j]->get_effective_path(), p_style);
+		}
+		return text;
+	}
+	return String();
 }
 
 void InputAction::_emit(Phase p_phase, const String &p_interaction, bool p_finishes) {
@@ -366,7 +399,7 @@ bool InputAction::_read_bindings(const Vector<Ref<InputBinding>> &p_bindings, co
 		if (b->is_composite()) {
 			HashMap<String, String> parts;
 			for (int j = i + 1; j < p_bindings.size() && p_bindings[j].is_valid() && p_bindings[j]->is_part_of_composite() && p_bindings[j]->get_action() == name; j++) {
-				parts[p_bindings[j]->get_binding_name().to_lower()] = p_bindings[j]->get_control_path();
+				parts[p_bindings[j]->get_binding_name().to_lower()] = p_bindings[j]->get_effective_path();
 			}
 			v = InputSpecs::apply_processors(_read_composite(b, parts, p_devices), b->get_processor_specs());
 		} else {
@@ -753,6 +786,12 @@ void InputActionSet::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_active_control_scheme"), &InputActionSet::get_active_control_scheme);
 	ClassDB::bind_method(D_METHOD("update", "delta"), &InputActionSet::update);
 	ClassDB::bind_method(D_METHOD("instantiate"), &InputActionSet::instantiate);
+	ClassDB::bind_method(D_METHOD("save_binding_overrides_as_json"), &InputActionSet::save_binding_overrides_as_json);
+	ClassDB::bind_method(D_METHOD("load_binding_overrides_from_json", "json", "remove_existing"), &InputActionSet::load_binding_overrides_from_json, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("remove_all_binding_overrides"), &InputActionSet::remove_all_binding_overrides);
+	ClassDB::bind_method(D_METHOD("save_binding_overrides", "file"), &InputActionSet::save_binding_overrides, DEFVAL("user://input_bindings.json"));
+	ClassDB::bind_method(D_METHOD("load_binding_overrides", "file"), &InputActionSet::load_binding_overrides, DEFVAL("user://input_bindings.json"));
+	ClassDB::bind_method(D_METHOD("find_bindings_with_path", "path", "group"), &InputActionSet::find_bindings_with_path, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("to_json"), &InputActionSet::to_json);
 	ClassDB::bind_static_method("InputActionSet", D_METHOD("from_json", "json"), &InputActionSet::from_json);
 
@@ -935,8 +974,92 @@ Ref<InputActionSet> InputActionSet::instantiate() const {
 	if (copy.is_valid()) {
 		copy->set_devices(get_devices());
 		copy->active_scheme = active_scheme;
+		copy->load_binding_overrides_from_json(save_binding_overrides_as_json(), false);
 	}
 	return copy;
+}
+
+// ---- Rebinding -------------------------------------------------------------------------------------------------
+
+String InputActionSet::save_binding_overrides_as_json() const {
+	Array list;
+	for (const Ref<InputActionMap> &m : maps) {
+		for (const Ref<InputBinding> &b : m->get_binding_list()) {
+			if (!b->get_override_path().is_empty() && !b->get_id().is_empty()) {
+				Dictionary d;
+				d["id"] = b->get_id();
+				d["path"] = b->get_override_path();
+				list.push_back(d);
+			}
+		}
+	}
+	Dictionary root;
+	root["bindings"] = list;
+	return JSON::stringify(root, "\t", false);
+}
+
+void InputActionSet::remove_all_binding_overrides() {
+	for (const Ref<InputActionMap> &m : maps) {
+		for (const Ref<InputBinding> &b : m->get_binding_list()) {
+			b->remove_override();
+		}
+	}
+}
+
+void InputActionSet::load_binding_overrides_from_json(const String &p_json, bool p_remove_existing) {
+	Ref<JSON> json;
+	json.instantiate();
+	ERR_FAIL_COND_MSG(json->parse(p_json) != OK || json->get_data().get_type() != Variant::DICTIONARY, "InputActionSet: the binding overrides are not valid JSON.");
+	if (p_remove_existing) {
+		remove_all_binding_overrides();
+	}
+	const Array list = Dictionary(json->get_data()).get("bindings", Array());
+	HashMap<String, String> by_id;
+	for (int i = 0; i < list.size(); i++) {
+		const Dictionary d = list[i];
+		by_id[d.get("id", "")] = d.get("path", "");
+	}
+	for (const Ref<InputActionMap> &m : maps) {
+		for (const Ref<InputBinding> &b : m->get_binding_list()) {
+			HashMap<String, String>::Iterator it = by_id.find(b->get_id());
+			if (it && !b->get_id().is_empty()) {
+				b->set_override_path(it->value);
+			}
+		}
+	}
+}
+
+Error InputActionSet::save_binding_overrides(const String &p_file) const {
+	Error err = OK;
+	Ref<FileAccess> file = FileAccess::open(p_file, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("InputActionSet: cannot write '%s'.", p_file));
+	file->store_string(save_binding_overrides_as_json());
+	return OK;
+}
+
+Error InputActionSet::load_binding_overrides(const String &p_file) {
+	if (!FileAccess::exists(p_file)) {
+		return ERR_FILE_NOT_FOUND;
+	}
+	Error err = OK;
+	const String text = FileAccess::get_file_as_string(p_file, &err);
+	if (err != OK) {
+		return err;
+	}
+	load_binding_overrides_from_json(text, true);
+	return OK;
+}
+
+TypedArray<InputBinding> InputActionSet::find_bindings_with_path(const String &p_path, const String &p_group) const {
+	TypedArray<InputBinding> out;
+	for (const Ref<InputActionMap> &m : maps) {
+		for (const Ref<InputBinding> &b : m->get_binding_list()) {
+			if (!b->is_composite() && b->get_effective_path().nocasecmp_to(p_path) == 0 && b->matches_group(p_group)) {
+				out.push_back(b);
+			}
+		}
+	}
+	return out;
 }
 
 // ---- JSON ------------------------------------------------------------------------------------------------------

@@ -116,6 +116,48 @@
 				Reads a set from JSON text. Returns [code]null[/code] and prints an error if the text is not valid.
 			</description>
 		</method>
+		<method name="save_binding_overrides_as_json" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the controls the player changed, as JSON text, to store with the other settings.
+			</description>
+		</method>
+		<method name="load_binding_overrides_from_json">
+			<return type="void" />
+			<param index="0" name="json" type="String" />
+			<param index="1" name="remove_existing" type="bool" default="true" />
+			<description>
+				Puts controls saved by [method save_binding_overrides_as_json] back on their bindings (found by id). The asset file itself is not changed.
+			</description>
+		</method>
+		<method name="remove_all_binding_overrides">
+			<return type="void" />
+			<description>
+				Sets all bindings back to the controls of the asset.
+			</description>
+		</method>
+		<method name="save_binding_overrides" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="file" type="String" default="&quot;user://input_bindings.json&quot;" />
+			<description>
+				Writes the overrides to a file. Returns an [enum Error] code.
+			</description>
+		</method>
+		<method name="load_binding_overrides">
+			<return type="int" />
+			<param index="0" name="file" type="String" default="&quot;user://input_bindings.json&quot;" />
+			<description>
+				Reads the overrides from a file. Returns [constant ERR_FILE_NOT_FOUND] if there is none.
+			</description>
+		</method>
+		<method name="find_bindings_with_path" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="group" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the bindings that use the control, optionally only those of one binding group. Use it to warn when a key is used twice.
+			</description>
+		</method>
 	</methods>
 	<members>
 		<member name="name" type="String" setter="set_set_name" getter="get_set_name">

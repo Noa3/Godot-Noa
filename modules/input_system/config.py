@@ -19,9 +19,12 @@ def get_doc_classes():
         "InputActionSet",
         "InputBinding",
         "InputControlScheme",
+        "InputGlyphSet",
+        "InputGlyphs",
         "InputManager",
         "InputPlayer",
         "InputPlayerManager",
+        "InputRebindOperation",
     ]
 
 

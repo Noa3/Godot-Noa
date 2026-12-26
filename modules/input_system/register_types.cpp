@@ -32,8 +32,10 @@
 
 #include "input_actions.h"
 #include "input_actions_format.h"
+#include "input_glyphs.h"
 #include "input_manager.h"
 #include "input_player.h"
+#include "input_rebinding.h"
 
 #include "core/config/engine.h"
 #include "core/io/resource_loader.h"
@@ -58,6 +60,9 @@ void initialize_input_system_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(InputActionSet);
 	GDREGISTER_CLASS(InputPlayer);
 	GDREGISTER_CLASS(InputPlayerManager);
+	GDREGISTER_CLASS(InputRebindOperation);
+	GDREGISTER_ABSTRACT_CLASS(InputGlyphs);
+	GDREGISTER_CLASS(InputGlyphSet);
 	actions_loader.instantiate();
 	ResourceLoader::add_resource_format_loader(actions_loader);
 	actions_saver.instantiate();

@@ -1,0 +1,15 @@
+{
+	"id": "git_support",
+	"name": "Git Support",
+	"version": "1.0.0",
+	"description": "Version control in the editor: marks on changed files and folders in the project window, a Git dock to commit, push, pull and switch branches, differences for text and pictures, history, warnings before secrets are committed, a hint when somebody else changed the same file, and Git LFS locks. Works with GitHub, GitLab, GitGud, Codeberg, Gitea, Bitbucket, SourceHut and your own server through the installed git. GDScript only.",
+	"install_to": "res://addons/git_support",
+	"addon_dir": "addons/git_support",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"Needs git on the computer (git-scm.com). Sign-in, SSH keys, commit signing and Git LFS work as set up for git; the package never sees or stores a password.",
+		"After installing, enable the plugin Git Support in Project Settings > Plugins once. The marks in the project window need Godot-Noa's FileSystemDock.set_path_marks; without it the Git dock still works.",
+		"Written for Godot-Noa. No third-party code or assets."
+	]
+}

@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "audio_effect_duck.h"
 #include "audio_mixer.h"
 #include "audio_mixer_snapshot.h"
 
@@ -46,6 +47,7 @@ void initialize_audio_mixer_module(ModuleInitializationLevel p_level) {
 	}
 	GDREGISTER_CLASS(AudioMixerSnapshot);
 	GDREGISTER_CLASS(AudioMixer);
+	GDREGISTER_CLASS(AudioEffectDuck);
 
 	// Names that scripts can use instead of bus indices: parameter name -> target such as "Music/volume_db".
 	GLOBAL_DEF(PropertyInfo(Variant::DICTIONARY, "audio/mixer/exposed_parameters", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:;%d/%d:", Variant::STRING, PROPERTY_HINT_NONE, Variant::STRING, PROPERTY_HINT_NONE)), Dictionary());

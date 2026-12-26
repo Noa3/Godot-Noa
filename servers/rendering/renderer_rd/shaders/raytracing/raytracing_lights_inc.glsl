@@ -34,7 +34,7 @@ struct RTLightPacked {
 	uint orientation_xy; // snorm16 quaternion x, y.
 	uint orientation_zw; // snorm16 quaternion z, w.
 	uint projector_texture; // index : 24, unused : 8.
-	uint reserved0; // Free for future fields, keeps the 64-byte stride.
+	uint id; // Stable 18-bit light identifier (C++ rt_light_id()).
 	uint reserved1;
 	uint reserved2;
 };
@@ -330,6 +330,21 @@ uint lights_directional_count(uint light_count) {
 		count++;
 	}
 	return count;
+}
+
+// Index of the light with the stable identifier p_id, tried at p_hint first. False if it is gone.
+bool lights_find_by_id(uint p_id, uint p_hint, uint p_count, out uint r_idx) {
+	r_idx = p_hint;
+	if (p_hint < p_count && rt_light_buffer[p_hint].id == p_id) {
+		return true;
+	}
+	for (uint i = 0u; i < p_count; i++) {
+		if (rt_light_buffer[i].id == p_id) {
+			r_idx = i;
+			return true;
+		}
+	}
+	return false;
 }
 
 // Cheap estimate of how much light p_light delivers to p_hit_pos (irradiance, no shadow, no BRDF), used as the

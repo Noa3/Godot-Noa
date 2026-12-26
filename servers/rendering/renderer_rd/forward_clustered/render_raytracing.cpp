@@ -5486,6 +5486,7 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 		r_ld.energy.indirect = rt_half(ls->light_get_param(p_base, RSE::LIGHT_PARAM_INDIRECT_ENERGY));
 		r_ld.masks.cull_mask = ls->light_get_cull_mask(p_base);
 		r_ld.masks.type = p_type;
+		r_ld.id = rt_light_id(p_base);
 		r_ld.masks.shadow_ray_mask = p_state ? p_state->shadow_groups.ray_mask_for_caster_mask(ls->light_get_shadow_caster_mask(p_base)) : uint32_t(RT_SHADOW_GROUPS_MASK);
 		r_ld.attenuation_shadow.attenuation = rt_half(p_attenuation);
 		r_ld.attenuation_shadow.shadow_opacity = rt_half(p_shadow_opacity);
@@ -5777,6 +5778,7 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_TRANSPARENCY_INDIRECT_RANGE] = (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_indirect_range");
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_TRANSPARENCY_INDIRECT_FADE] = (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_indirect_fade");
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_SKY_SCREEN_ENABLED] = p_state->sky_screen_enabled ? 1.0f : 0.0f;
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_LIGHT_REUSE_PARITY] = float(p_state->frame_counter & 1u);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_FRAME_INDEX] = float(p_state->frame_counter++);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DECAL_COUNT] = float(p_state->decal_count);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DECAL_MODE] = float(GLOBAL_GET_CACHED(int, "rendering/pathtracing/decals"));
@@ -6038,6 +6040,28 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		uniforms.push_back(u);
 	} else if (rb->has_texture(RB_SCOPE_RT_TIMING, RB_TEX_RT_TIMING)) {
 		rb->clear_context(RB_SCOPE_RT_TIMING);
+	}
+
+	// Bindings 42-43: light reservoirs of the primary hits, one image per frame parity (RT_FLAG_LIGHT_REUSE_ENABLED).
+	if (p_rt_flags & SceneShaderRaytracing::RT_FLAG_LIGHT_REUSE_ENABLED) {
+		const StringName names[2] = { RB_TEX_RT_RESTIR_0, RB_TEX_RT_RESTIR_1 };
+		for (int i = 0; i < 2; i++) {
+			if (!rb->has_texture(RB_SCOPE_RT_RESTIR, names[i])) {
+				rb->create_texture(RB_SCOPE_RT_RESTIR, names[i], RD::DATA_FORMAT_R32G32B32A32_UINT,
+						RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT, RD::TEXTURE_SAMPLES_1);
+				// Empty history: count 0 marks a texel as unused.
+				RD::get_singleton()->texture_clear(rb->get_texture(RB_SCOPE_RT_RESTIR, names[i]), Color(0, 0, 0, 0), 0, 1, 0, 1);
+			}
+		}
+		for (int i = 0; i < 2; i++) {
+			RD::Uniform u;
+			u.binding = 42 + i;
+			u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+			u.append_id(rb->get_texture(RB_SCOPE_RT_RESTIR, names[i]));
+			uniforms.push_back(u);
+		}
+	} else if (rb->has_texture(RB_SCOPE_RT_RESTIR, RB_TEX_RT_RESTIR_0)) {
+		rb->clear_context(RB_SCOPE_RT_RESTIR);
 	}
 
 	// Bindings 36-38: decal volumes, compiled in only with RT_FLAG_DECALS_ENABLED. Textures are bindless (set 1).

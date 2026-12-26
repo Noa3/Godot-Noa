@@ -75,6 +75,7 @@ private:
 		float grain = 0.4f;
 		bool tileable = true;
 		bool restore_original_size = true;
+		bool use_gpu = true;
 		bool compress = true;
 		bool srgb = true;
 		bool use_cache = true;
@@ -91,6 +92,7 @@ private:
 		String error;
 		String note; // Non-fatal remarks (for example "stored uncompressed").
 		bool from_cache = false;
+		bool on_gpu = false;
 		int scale = 2; // This texture's factor: the run's scale, or the factor back to the size the texture reports.
 		bool prepared = false;
 		SafeFlag done;
@@ -108,6 +110,7 @@ private:
 	float grain = 0.4f;
 	bool tileable = true;
 	bool restore_original_size = true;
+	bool use_gpu = true;
 	bool compress = true;
 	bool srgb = true;
 	bool use_cache = true;
@@ -146,6 +149,9 @@ protected:
 public:
 	// The filter itself, usable without the node.
 	static Ref<Image> upscale_image(const Ref<Image> &p_image, int p_scale = 2, Method p_method = METHOD_FILTER_SHARPEN_GRAIN, Kind p_kind = KIND_COLOR, float p_sharpen = 0.6f, float p_grain = 0.4f, bool p_tileable = true);
+	// The same filter on the graphics card. Returns null (without an error) when there is no usable device.
+	static Ref<Image> upscale_image_gpu(const Ref<Image> &p_image, int p_scale = 2, Method p_method = METHOD_FILTER_SHARPEN_GRAIN, Kind p_kind = KIND_COLOR, float p_sharpen = 0.6f, float p_grain = 0.4f, bool p_tileable = true);
+	static bool is_gpu_available();
 	static bool looks_like_pixel_art(const Ref<Image> &p_image);
 
 	void set_paths(const PackedStringArray &p_paths) { paths = p_paths; }
@@ -166,6 +172,8 @@ public:
 	bool is_tileable() const { return tileable; }
 	void set_restore_original_size(bool p_enable) { restore_original_size = p_enable; }
 	bool get_restore_original_size() const { return restore_original_size; }
+	void set_use_gpu(bool p_enable) { use_gpu = p_enable; }
+	bool get_use_gpu() const { return use_gpu; }
 	void set_compress(bool p_enable) { compress = p_enable; }
 	bool get_compress() const { return compress; }
 	void set_srgb(bool p_enable) { srgb = p_enable; }
@@ -188,6 +196,7 @@ public:
 	String get_note(const String &p_path) const;
 	PackedStringArray get_failed_paths() const;
 	bool was_cached(const String &p_path) const;
+	bool was_calculated_on_gpu(const String &p_path) const;
 
 	static int64_t get_cache_size_bytes();
 	static void clear_cache();

@@ -29,6 +29,8 @@
 
 #include "texture_upscaler.h"
 
+#include "texture_upscale_gpu.h"
+
 #include "core/config/engine.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
@@ -326,6 +328,51 @@ Ref<Image> TextureUpscaler::upscale_image(const Ref<Image> &p_image, int p_scale
 	return work;
 }
 
+Ref<Image> TextureUpscaler::upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable) {
+#ifdef TEXTURE_UPSCALE_GPU
+	if (p_image.is_null() || p_image->is_empty() || p_scale < 2 || p_scale > 8 || !TextureUpscaleGPU::is_available()) {
+		return Ref<Image>();
+	}
+	Ref<Image> src = _copy_image(p_image);
+	if (!_make_8bit(src).is_empty()) {
+		return Ref<Image>();
+	}
+	bool alpha = false;
+	if (_components(src->get_format(), alpha) < 3) {
+		return Ref<Image>(); // Greyscale and two-channel maps stay on the CPU.
+	}
+	TextureUpscaleGPU::Settings settings;
+	settings.scale = p_scale;
+	settings.tileable = p_tileable;
+	settings.normals = p_kind == KIND_NORMAL;
+	if (p_kind == KIND_COLOR && p_method != METHOD_FILTER) {
+		settings.sharpen = p_sharpen;
+		if (p_method == METHOD_FILTER_SHARPEN_GRAIN && p_grain > 0.0f) {
+			settings.grain_amplitude = p_grain * CLAMP(_fine_detail(src, p_tileable), 0.0f, 12.0f);
+		}
+	}
+	const bool was_rgb = src->get_format() == Image::FORMAT_RGB8;
+	if (was_rgb) {
+		src->convert(Image::FORMAT_RGBA8);
+	}
+	Ref<Image> result = TextureUpscaleGPU::upscale(src, settings);
+	if (result.is_valid() && was_rgb) {
+		result->convert(Image::FORMAT_RGB8);
+	}
+	return result;
+#else
+	return Ref<Image>();
+#endif
+}
+
+bool TextureUpscaler::is_gpu_available() {
+#ifdef TEXTURE_UPSCALE_GPU
+	return TextureUpscaleGPU::initialize();
+#else
+	return false;
+#endif
+}
+
 bool TextureUpscaler::looks_like_pixel_art(const Ref<Image> &p_image) {
 	if (p_image.is_null() || p_image->is_empty()) {
 		return false;
@@ -573,7 +620,14 @@ void TextureUpscaler::_work_item(Item *p_item) {
 	if (run.kind == KIND_COLOR && looks_like_pixel_art(source)) {
 		p_item->error = "Looks like pixel art or flat colours (256 colours or fewer): a smoothing filter would ruin it, so it was left alone.";
 	} else {
-		Ref<Image> result = upscale_image(source, p_item->scale, run.method, run.kind, run.sharpen, run.grain, run.tileable);
+		Ref<Image> result;
+		if (run.use_gpu) {
+			result = upscale_image_gpu(source, p_item->scale, run.method, run.kind, run.sharpen, run.grain, run.tileable);
+			p_item->on_gpu = result.is_valid();
+		}
+		if (result.is_null()) {
+			result = upscale_image(source, p_item->scale, run.method, run.kind, run.sharpen, run.grain, run.tileable);
+		}
 		if (result.is_null()) {
 			p_item->error = "The image could not be upscaled (see the log).";
 		} else {
@@ -618,6 +672,10 @@ void TextureUpscaler::start(const PackedStringArray &p_paths) {
 	run.kind = kind;
 	run.scale = scale;
 	run.restore_original_size = restore_original_size;
+	run.use_gpu = use_gpu;
+	if (use_gpu) {
+		is_gpu_available(); // Creates the device on the main thread; the workers only use it.
+	}
 	run.sharpen = sharpen;
 	run.grain = grain;
 	run.tileable = tileable;
@@ -795,6 +853,11 @@ PackedStringArray TextureUpscaler::get_failed_paths() const {
 	return failed;
 }
 
+bool TextureUpscaler::was_calculated_on_gpu(const String &p_path) const {
+	Item *const *item = items_by_path.getptr(p_path);
+	return item && (*item)->on_gpu;
+}
+
 bool TextureUpscaler::was_cached(const String &p_path) const {
 	Item *const *item = items_by_path.getptr(p_path);
 	return item && (*item)->from_cache;
@@ -826,6 +889,8 @@ void TextureUpscaler::_notification(int p_what) {
 
 void TextureUpscaler::_bind_methods() {
 	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("upscale_image", "image", "scale", "method", "kind", "sharpen", "grain", "tileable"), &TextureUpscaler::upscale_image, DEFVAL(2), DEFVAL(METHOD_FILTER_SHARPEN_GRAIN), DEFVAL(KIND_COLOR), DEFVAL(0.6f), DEFVAL(0.4f), DEFVAL(true));
+	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("upscale_image_gpu", "image", "scale", "method", "kind", "sharpen", "grain", "tileable"), &TextureUpscaler::upscale_image_gpu, DEFVAL(2), DEFVAL(METHOD_FILTER_SHARPEN_GRAIN), DEFVAL(KIND_COLOR), DEFVAL(0.6f), DEFVAL(0.4f), DEFVAL(true));
+	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("is_gpu_available"), &TextureUpscaler::is_gpu_available);
 	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("looks_like_pixel_art", "image"), &TextureUpscaler::looks_like_pixel_art);
 	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("get_cache_size_bytes"), &TextureUpscaler::get_cache_size_bytes);
 	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("clear_cache"), &TextureUpscaler::clear_cache);
@@ -848,6 +913,8 @@ void TextureUpscaler::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_tileable"), &TextureUpscaler::is_tileable);
 	ClassDB::bind_method(D_METHOD("set_restore_original_size", "enable"), &TextureUpscaler::set_restore_original_size);
 	ClassDB::bind_method(D_METHOD("get_restore_original_size"), &TextureUpscaler::get_restore_original_size);
+	ClassDB::bind_method(D_METHOD("set_use_gpu", "enable"), &TextureUpscaler::set_use_gpu);
+	ClassDB::bind_method(D_METHOD("get_use_gpu"), &TextureUpscaler::get_use_gpu);
 	ClassDB::bind_method(D_METHOD("set_compress", "enable"), &TextureUpscaler::set_compress);
 	ClassDB::bind_method(D_METHOD("get_compress"), &TextureUpscaler::get_compress);
 	ClassDB::bind_method(D_METHOD("set_srgb", "enable"), &TextureUpscaler::set_srgb);
@@ -870,6 +937,7 @@ void TextureUpscaler::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_note", "path"), &TextureUpscaler::get_note);
 	ClassDB::bind_method(D_METHOD("get_failed_paths"), &TextureUpscaler::get_failed_paths);
 	ClassDB::bind_method(D_METHOD("was_cached", "path"), &TextureUpscaler::was_cached);
+	ClassDB::bind_method(D_METHOD("was_calculated_on_gpu", "path"), &TextureUpscaler::was_calculated_on_gpu);
 	ClassDB::bind_method(D_METHOD("_finish_run"), &TextureUpscaler::_finish_run);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "paths", PROPERTY_HINT_ARRAY_TYPE, "String"), "set_paths", "get_paths");
@@ -881,6 +949,7 @@ void TextureUpscaler::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "grain", PROPERTY_HINT_RANGE, "0,2,0.01"), "set_grain", "get_grain");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "tileable"), "set_tileable", "is_tileable");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "restore_original_size"), "set_restore_original_size", "get_restore_original_size");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_gpu"), "set_use_gpu", "get_use_gpu");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "compress"), "set_compress", "get_compress");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "srgb"), "set_srgb", "is_srgb");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_cache"), "set_use_cache", "get_use_cache");

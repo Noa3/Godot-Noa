@@ -16,9 +16,17 @@ $Wall.material_override.albedo_texture = up.get_result("res://textures/wall.png"
 
 Put it next to `ShaderWarmupScreen` in the loading screen: both report progress and both can be awaited.
 
-- **Method:** the built-in method is a filter on the CPU in worker threads: Lanczos, an optional unsharp mask and optional
-  fine grain whose size follows the texture's own finest detail. It runs on every graphics card, needs no extra file and
-  no model. 1024 x 1024 result: about 0.1 s (filter), 0.35 s (with sharpening and grain), single thread.
+- **Method:** the built-in method is a filter: Lanczos, an optional unsharp mask and optional fine grain whose size
+  follows the texture's own finest detail. It needs no extra file and no model.
+  - **CPU** (always there, the fallback): worker threads, 1024 x 1024 result in about 0.1 s (filter) to 0.35 s (with
+    sharpening and grain) per thread.
+  - **Graphics card** (`use_gpu`, default on, colour images with 3 or 4 channels): the same filter as compute shaders
+    (`upscale_gpu.glsl`) on a rendering device of its own, created and used by one thread of its own, so the game's
+    rendering is not touched and the CPU is free. Needs a rendering device (Vulkan, Metal, D3D12); with the
+    Compatibility renderer it still works where the driver can create one, and falls back to the CPU otherwise.
+    The result is read back, so the cache, mipmaps and compression work as for the CPU.
+    GPU and CPU results differ by 0.1 to 0.2 levels on average and 2 levels at most (rounding), tested on a software
+    Vulkan device. Speed on a real card is not measured yet.
 - **Seamless:** with `tileable` (default) the edges wrap around, so a tiling texture stays seamless.
 - **Exported smaller:** a texture that was exported at a lower resolution (export option "Lower Texture Resolution",
   `docs/godot-noa/TEXTURE_SCALE.md`) still reports its original size. With `restore_original_size` (default) the node
@@ -41,10 +49,14 @@ Put it next to `ShaderWarmupScreen` in the loading screen: both report progress 
   Lanczos 31.04 / 0.809, Lanczos + sharpen 30.68 / 0.824, x4plus 27.65 / 0.704, animevideov3-x2 29.65 / 0.767. The big
   model invents structure (denim turned into a building front), so no model is shipped. The interface stays open for one.
 - The editor tool, and upscaling in the background by camera distance.
+- Compression on the GPU (Betsy). Exported games only get compressed results if the templates are built with
+  `cvtt_export_templates=yes` or `betsy_export_templates=yes`; plan video memory for uncompressed results otherwise.
 
 ## Tests
 
-`modules/texture_upscale/tests/project` (run `godot --headless --path modules/texture_upscale/tests/project`): 30 checks
-for the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run, cache hit and miss,
-`max_size`, cancel, an empty list, pruning and freeing a running node. Run on a software Vulkan device and the dummy
-display driver; not run on a real graphics card or in an exported game.
+`modules/texture_upscale/tests/project`. Run `godot --headless --path modules/texture_upscale/tests/project` for the 34
+CPU checks, and with a display and `--rendering-driver vulkan` for 16 more that compare the graphics card with the CPU
+(50 in all). They cover the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run,
+cache hit and miss, `max_size`, cancel, an empty list, pruning, freeing a running node and textures exported smaller.
+Run on a software Vulkan device (lavapipe) and the dummy display driver; not run on a real graphics card or in an
+exported game.

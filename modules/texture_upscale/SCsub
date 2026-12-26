@@ -6,5 +6,11 @@ Import("env_modules")
 
 env_texture_upscale = env_modules.Clone()
 
+if env["rendering_device"]:
+    # The same filter on the graphics card, in compute shaders.
+    env_texture_upscale.GLSL_HEADER("upscale_gpu.glsl")
+    env_texture_upscale.Depends(Glob("*.glsl.gen.h"), ["#glsl_builders.py"])
+    env_texture_upscale.Append(CPPDEFINES=["TEXTURE_UPSCALE_GPU"])
+
 # Godot source files
 env_texture_upscale.add_source_files(env.modules_sources, "*.cpp")

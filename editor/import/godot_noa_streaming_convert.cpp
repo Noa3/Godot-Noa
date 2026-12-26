@@ -318,6 +318,46 @@ static Vector<uint8_t> _base64_decode(const String &p_text) {
 	return out;
 }
 
+GodotNoaStreamingConvert::AutoMode GodotNoaStreamingConvert::get_auto_mode() {
+	if (!ProjectSettings::get_singleton()->has_setting(SETTING_MODE)) {
+		return AUTO_OFF;
+	}
+	return AutoMode(CLAMP(int(GLOBAL_GET(SETTING_MODE)), int(AUTO_OFF), int(AUTO_CONVERT)));
+}
+
+HashSet<String> GodotNoaStreamingConvert::load_skip_list(const String &p_skip_path) {
+	HashSet<String> skip;
+	Ref<ConfigFile> cf;
+	cf.instantiate();
+	if (!p_skip_path.is_empty() && FileAccess::exists(p_skip_path) && cf->load(p_skip_path) == OK) {
+		for (const String &s : PackedStringArray(cf->get_value("skip", "sources", PackedStringArray()))) {
+			skip.insert(s);
+		}
+	}
+	return skip;
+}
+
+static Error _save_skip_list(const String &p_skip_path, const HashSet<String> &p_skip) {
+	Vector<String> sorted;
+	for (const String &s : p_skip) {
+		sorted.push_back(s);
+	}
+	sorted.sort();
+	if (sorted.is_empty()) {
+		if (FileAccess::exists(p_skip_path)) {
+			Ref<DirAccess> da = DirAccess::create_for_path(p_skip_path);
+			return da->remove(p_skip_path);
+		}
+		return OK;
+	}
+	Ref<ConfigFile> cf;
+	cf.instantiate();
+	cf->set_value("skip", "sources", PackedStringArray(sorted));
+	Ref<DirAccess> da = DirAccess::create_for_path(p_skip_path);
+	da->make_dir_recursive(p_skip_path.get_base_dir());
+	return GodotNoaStreamingConvert::write_file_atomic(p_skip_path, _string_to_bytes(cf->encode_to_text()));
+}
+
 Vector<String> GodotNoaStreamingConvert::get_backed_up_sources(const String &p_backup_path) {
 	Vector<String> result;
 	Ref<ConfigFile> backup = _load_backup(p_backup_path);
@@ -330,7 +370,7 @@ Vector<String> GodotNoaStreamingConvert::get_backed_up_sources(const String &p_b
 	return result;
 }
 
-Error GodotNoaStreamingConvert::convert(const Vector<String> &p_sources, const String &p_backup_path, Vector<String> *r_converted, const Callable &p_progress) {
+Error GodotNoaStreamingConvert::convert(const Vector<String> &p_sources, const String &p_backup_path, Vector<String> *r_converted, const Callable &p_progress, const String &p_skip_path) {
 	if (r_converted) {
 		r_converted->clear();
 	}
@@ -415,10 +455,20 @@ Error GodotNoaStreamingConvert::convert(const Vector<String> &p_sources, const S
 	if (r_converted) {
 		*r_converted = sources;
 	}
+	if (!p_skip_path.is_empty()) {
+		HashSet<String> skip = load_skip_list(p_skip_path);
+		bool changed = false;
+		for (const String &source : sources) {
+			changed = skip.erase(source) || changed;
+		}
+		if (changed) {
+			_save_skip_list(p_skip_path, skip);
+		}
+	}
 	return OK;
 }
 
-Error GodotNoaStreamingConvert::revert(const String &p_backup_path, Vector<String> *r_restored, int *r_edited, const Callable &p_progress) {
+Error GodotNoaStreamingConvert::revert(const String &p_backup_path, Vector<String> *r_restored, int *r_edited, const Callable &p_progress, const String &p_skip_path) {
 	if (!FileAccess::exists(p_backup_path)) {
 		return ERR_FILE_NOT_FOUND;
 	}
@@ -456,6 +506,13 @@ Error GodotNoaStreamingConvert::revert(const String &p_backup_path, Vector<Strin
 		}
 	}
 
+	if (!p_skip_path.is_empty()) {
+		HashSet<String> skip = load_skip_list(p_skip_path);
+		for (const String &source : restored) {
+			skip.insert(source);
+		}
+		_save_skip_list(p_skip_path, skip);
+	}
 	Ref<DirAccess> da = DirAccess::create_for_path(p_backup_path);
 	da->remove(p_backup_path);
 	if (r_restored) {

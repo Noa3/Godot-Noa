@@ -609,6 +609,7 @@ private:
 	void _check_system_theme_changed();
 
 	void _tool_menu_option(int p_idx);
+	void _streaming_convert_auto_pass();
 	void _export_as_menu_option(int p_idx);
 	void _update_file_menu_opened();
 	void _palette_quick_open_dialog();

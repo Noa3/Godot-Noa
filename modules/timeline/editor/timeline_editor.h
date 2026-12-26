@@ -58,6 +58,8 @@ class TimelineEditor : public EditorDock {
 	Button *play_button = nullptr;
 	Button *add_activation_button = nullptr;
 	Button *add_animation_button = nullptr;
+	Button *add_audio_button = nullptr;
+	Button *add_signal_button = nullptr;
 
 	// Values of the animated properties before a preview, restored when it ends.
 	struct SavedValue {

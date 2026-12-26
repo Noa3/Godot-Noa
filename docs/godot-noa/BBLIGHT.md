@@ -287,11 +287,27 @@ aus 32 mal 32 mal 32 Werten (8 Bit, 0,5 = auf der Fläche) über den Mesh-Grenze
   (nie zu groß geschätzt). Test: Skalierung (1; 0,8; 1,2) liefert 0,0029 wie die statische Referenz. Spiegelung (-1; 1; 1) liefert
   dasselbe Bild (0,0055) wie ein von Hand gespiegeltes Mesh, die Handhabung der negativen Skalierung stimmt also. Das Feld liegt bei dieser
   Lage (Säule rechts in der Tür) mit 0,0055 gegen 0,0074 der statischen Referenz etwa 25 % darunter, bei der Säule links bei 0,0029 gegen 0,0029;
-  Ursache nicht geklärt (vermutlich die grobe Auflösung an der Türkante).
+  Ursache später gefunden, siehe unten (Abstandsboden).
 - **Speichergrenze:** Felder dürfen zusammen `bblight/field_memory_mb` (Standard 16) belegen, danach bleibt es beim Kasten.
   Auf der Grafikkarte werden die Texturen der Felder, die lange nicht gebraucht wurden, wieder freigegeben (ab 64 zwischengespeicherten).
-  Statt eines Atlas gibt es bis zu 8 verschiedene Felder je Frame als eigene Texturen (die nächsten zur Kamera); ein Atlas
-  bringt erst etwas bei vielen verschiedenen Objekten.
+  Der erste Entwurf (bis 8 Felder je Frame als eigene Texturen, die nächsten zur Kamera) ist durch einen echten Atlas ersetzt, siehe unten.
+
+## Stufe 3b-2, dritte Scheibe: Abstandsboden, Atlas, ruhige Auswahl
+
+- **Abstandsboden.** Das Feld statischer Meshes hält den Abstand zur nächsten festen Voxelmitte, ein Nachbar eines festen Voxels ist also
+  mindestens eine Zelle entfernt. Der Stempel schrieb dort kleinere Werte, der Strahltest (Treffer unter 0,05 Zellen) reichte dadurch bis
+  eine Zelle weiter hinaus als bei statischer Geometrie, und das Feld sperrte mehr als die Referenz. Jetzt: fest, wenn die Voxelmitte höchstens
+  eine halbe Zelle von der Fläche liegt, sonst mindestens 1,0. Test: Säule rechts in der Tür, Referenz gegen Feld bei Verschiebungen um -0,05, 0 und 0,05 m:
+  0,0074/0,0074, 0,0074/0,0079, 0,0079/0,0079 (vorher 0,0074/0,0055). Die Reste liegen je nach Lage auf beiden Seiten, ein Vorzeichen ist nicht
+  mehr zu sehen. Die Säule links lag schon vorher gleich (0,0029).
+- **Atlas statt acht Texturen.** Alle Felder liegen in einer 3D-Textur (4 x 4 x 4 Plätze à 32³ = 2 MB). Ein Feld behält seinen Platz,
+  solange es gebraucht wird, es gibt also keine Auswahl je Frame und nichts blinkt. 64 verschiedene Felder gleichzeitig; ein Platz wird nur
+  wiederverwendet, wenn er seit 120 Frames nicht gebraucht wurde. Wer keinen Platz bekommt, bleibt beim Kasten (mit `--verbose` steht
+  „no free atlas slot“ im Protokoll). 50 bewegte Objekte, die dasselbe Mesh benutzen, brauchen genau einen Platz. Test: 21 verschiedene Felder
+  bekommen je einen Platz, nichts wird neu vergeben, das Bild der Tür bleibt gleich (0,0029 gegen 0,0030).
+- **Ruhige Proxy-Auswahl.** Es werden höchstens 4/8/16/32 Proxies je Qualität geschrieben (die nächsten zur Kamera). Ein Proxy, der letztes Mal
+  dabei war, zählt als 25 % näher, damit Objekte an der Grenze nicht von Frame zu Frame ein- und ausgetauscht werden und das Licht flackert.
+  Mehr Objekte als das Limit: die fernsten fehlen, ohne zu springen.
 
 ## Test (Stand 2026-12-26)
 

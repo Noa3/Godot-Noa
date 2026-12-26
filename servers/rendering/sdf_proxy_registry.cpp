@@ -121,9 +121,10 @@ void SDFProxyRegistry::free_proxy(uint32_t p_handle) {
 void SDFProxyRegistry::get_proxies(LocalVector<Proxy> &r_proxies) const {
 	MutexLock lock(mutex);
 	r_proxies.clear();
-	for (const Entry &entry : entries) {
-		if (entry.used) {
-			r_proxies.push_back(entry.proxy);
+	for (uint32_t i = 0; i < entries.size(); i++) {
+		if (entries[i].used) {
+			r_proxies.push_back(entries[i].proxy);
+			r_proxies[r_proxies.size() - 1].handle = i;
 		}
 	}
 }

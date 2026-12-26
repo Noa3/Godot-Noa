@@ -56,6 +56,7 @@ public:
 		Shape shape = SHAPE_BOX;
 		Vector3 size;
 		uint32_t field = 0; // SHAPE_FIELD: id from create_field().
+		uint32_t handle = 0; // Set by get_proxies(): stays the same while the proxy exists.
 		float field_scale = 1.0; // SHAPE_FIELD: distance range of the field in meters (distance of a stored value 1.0 from the surface).
 	};
 

@@ -318,8 +318,6 @@ private:
 		RID bblight_stamp_shader_version;
 		PipelineDeferredRD bblight_stamp_pipeline;
 
-		static const uint32_t BBLIGHT_MAX_FIELDS = 8;
-
 		struct BBLightStampPushConstant {
 			uint32_t first_proxy;
 			uint32_t proxy_count;
@@ -459,12 +457,18 @@ private:
 	} sdfgi_shader;
 
 #ifndef BBLIGHT_DISABLED
-	// BBLight: GPU copies of the baked mesh fields (SDFProxyRegistry fields), by field id.
-	HashMap<uint32_t, RID> bblight_field_textures;
-	HashMap<uint32_t, uint64_t> bblight_field_last_used; // Frame of the last use, to drop the least recently used textures.
+	// BBLight: GPU copies of the baked mesh fields (SDFProxyRegistry fields) live in one 3D atlas, 4 x 4 x 4 fields of 32^3.
+	// A field keeps its slot while it is used, so which objects get a field does not change from frame to frame (no flicker).
+	// When all slots are taken, a slot that was not used for a while is reused; objects without a slot are drawn as boxes.
+	static const uint32_t BBLIGHT_ATLAS_CELLS = 4;
+	static const uint32_t BBLIGHT_ATLAS_SLOTS = BBLIGHT_ATLAS_CELLS * BBLIGHT_ATLAS_CELLS * BBLIGHT_ATLAS_CELLS;
+	RID bblight_field_atlas;
+	uint32_t bblight_slot_field[BBLIGHT_ATLAS_SLOTS] = {}; // Field id per slot, 0 = free.
+	uint64_t bblight_slot_used[BBLIGHT_ATLAS_SLOTS] = {}; // Frame of the last use.
+	HashMap<uint32_t, uint32_t> bblight_field_slots; // Field id -> slot.
 	uint64_t bblight_field_frame = 0;
-	RID bblight_field_texture(uint32_t p_field_id);
-	void bblight_prune_field_textures();
+	int bblight_field_slot(uint32_t p_field_id); // -1: no slot available, use the box.
+	void bblight_prune_field_slots();
 #endif
 
 public:
@@ -735,6 +739,7 @@ public:
 		void bblight_restore_dynamic();
 		void bblight_stamp_dynamic(const Vector3 &p_camera);
 		RID bblight_proxy_buffer;
+		HashSet<uint32_t> bblight_selected; // Proxies written last time: they are kept unless clearly farther than the replacement.
 #endif
 		int get_pending_region_data(int p_region, Vector3i &r_local_offset, Vector3i &r_local_size, AABB &r_bounds) const;
 		void update_cascades();

@@ -1546,47 +1546,76 @@ void GI::SDFGI::update_cascades() {
 }
 
 #ifndef BBLIGHT_DISABLED
-RID GI::bblight_field_texture(uint32_t p_field_id) {
-	bblight_field_last_used[p_field_id] = bblight_field_frame;
-	HashMap<uint32_t, RID>::Iterator it = bblight_field_textures.find(p_field_id);
+int GI::bblight_field_slot(uint32_t p_field_id) {
+	HashMap<uint32_t, uint32_t>::Iterator it = bblight_field_slots.find(p_field_id);
 	if (it) {
-		return it->value;
+		bblight_slot_used[it->value] = bblight_field_frame;
+		return int(it->value);
 	}
-	SDFProxyRegistry::Field field;
-	if (!SDFProxyRegistry::get_singleton()->get_field(p_field_id, field) || field.size == 0 || field.data.size() != int(field.size * field.size * field.size)) {
-		return RID();
-	}
-	RD::TextureFormat tf;
-	tf.format = RD::DATA_FORMAT_R8_UNORM;
-	tf.width = field.size;
-	tf.height = field.size;
-	tf.depth = field.size;
-	tf.texture_type = RD::TEXTURE_TYPE_3D;
-	tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT;
-	Vector<Vector<uint8_t>> data;
-	data.push_back(field.data);
-	RID texture = RD::get_singleton()->texture_create(tf, RD::TextureView(), data);
-	RD::get_singleton()->set_resource_name(texture, "BBLight Mesh Field");
-	bblight_field_textures[p_field_id] = texture;
-	return texture;
-}
 
-void GI::bblight_prune_field_textures() {
-	// Textures of fields that are gone, and the ones not used for a long time when many are cached (the GPU copy is made again on demand).
-	bblight_field_frame++;
-	static const uint64_t UNUSED_FRAMES = 600;
-	static const uint32_t MAX_CACHED = 64;
-	LocalVector<uint32_t> gone;
-	for (const KeyValue<uint32_t, RID> &kv : bblight_field_textures) {
-		const bool stale = bblight_field_textures.size() > MAX_CACHED && bblight_field_frame - bblight_field_last_used[kv.key] > UNUSED_FRAMES;
-		if (stale || !SDFProxyRegistry::get_singleton()->has_field(kv.key)) {
-			gone.push_back(kv.key);
+	// A free slot, or the least recently used one that was not needed for a while (never one used in the last frames).
+	static const uint64_t REUSE_AFTER_FRAMES = 120;
+	int slot = -1;
+	for (uint32_t i = 0; i < BBLIGHT_ATLAS_SLOTS; i++) {
+		if (bblight_slot_field[i] == 0) {
+			slot = int(i);
+			break;
+		}
+		if (bblight_field_frame - bblight_slot_used[i] > REUSE_AFTER_FRAMES && (slot < 0 || bblight_slot_used[i] < bblight_slot_used[slot])) {
+			slot = int(i);
 		}
 	}
-	for (uint32_t id : gone) {
-		RD::get_singleton()->free_rid(bblight_field_textures[id]);
-		bblight_field_textures.erase(id);
-		bblight_field_last_used.erase(id);
+	if (slot < 0) {
+		print_verbose(vformat("BBLight: no free atlas slot for mesh field %d, its object keeps the box.", p_field_id));
+		return -1;
+	}
+
+	SDFProxyRegistry::Field field;
+	if (!SDFProxyRegistry::get_singleton()->get_field(p_field_id, field) || field.size != 32 || field.data.size() != 32 * 32 * 32) {
+		return -1;
+	}
+	if (bblight_field_atlas.is_null()) {
+		RD::TextureFormat tf;
+		tf.format = RD::DATA_FORMAT_R8_UNORM;
+		tf.width = tf.height = tf.depth = 32 * BBLIGHT_ATLAS_CELLS;
+		tf.texture_type = RD::TEXTURE_TYPE_3D;
+		tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		bblight_field_atlas = RD::get_singleton()->texture_create(tf, RD::TextureView());
+		RD::get_singleton()->set_resource_name(bblight_field_atlas, "BBLight Mesh Field Atlas");
+	}
+
+	// Upload through a small texture and copy it into the slot.
+	RD::TextureFormat tf;
+	tf.format = RD::DATA_FORMAT_R8_UNORM;
+	tf.width = tf.height = tf.depth = 32;
+	tf.texture_type = RD::TEXTURE_TYPE_3D;
+	tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+	Vector<Vector<uint8_t>> data;
+	data.push_back(field.data);
+	RID source = RD::get_singleton()->texture_create(tf, RD::TextureView(), data);
+	const uint32_t s = uint32_t(slot);
+	const Vector3 origin = Vector3(s % BBLIGHT_ATLAS_CELLS, (s / BBLIGHT_ATLAS_CELLS) % BBLIGHT_ATLAS_CELLS, s / (BBLIGHT_ATLAS_CELLS * BBLIGHT_ATLAS_CELLS)) * 32.0;
+	RD::get_singleton()->texture_copy(source, bblight_field_atlas, Vector3(), origin, Vector3(32, 32, 32), 0, 0, 0, 0);
+	RD::get_singleton()->free_rid(source);
+
+	if (bblight_slot_field[s] != 0) {
+		bblight_field_slots.erase(bblight_slot_field[s]);
+	}
+	bblight_slot_field[s] = p_field_id;
+	bblight_slot_used[s] = bblight_field_frame;
+	bblight_field_slots[p_field_id] = s;
+	print_verbose(vformat("BBLight: mesh field %d now in atlas slot %d.", p_field_id, slot));
+	return slot;
+}
+
+void GI::bblight_prune_field_slots() {
+	// Called once per stamp pass: counts the frames and frees the slots of fields that are gone.
+	bblight_field_frame++;
+	for (uint32_t i = 0; i < BBLIGHT_ATLAS_SLOTS; i++) {
+		if (bblight_slot_field[i] != 0 && !SDFProxyRegistry::get_singleton()->has_field(bblight_slot_field[i])) {
+			bblight_field_slots.erase(bblight_slot_field[i]);
+			bblight_slot_field[i] = 0;
+		}
 	}
 }
 #endif
@@ -1636,7 +1665,9 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 				if (taken[i]) {
 					continue;
 				}
-				const real_t distance = p_camera.distance_squared_to(all[i].transform.origin);
+				// Hysteresis: a proxy that was written last frame counts as 25 % nearer, so objects at the edge of the limit do not
+				// swap in and out from frame to frame (that would make the light flicker).
+				const real_t distance = p_camera.distance_squared_to(all[i].transform.origin) * (bblight_selected.has(all[i].handle) ? 0.5625 : 1.0);
 				if (best < 0 || distance < best_distance) {
 					best = int(i);
 					best_distance = distance;
@@ -1646,16 +1677,16 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 			proxies.push_back(all[best]);
 		}
 	}
+	bblight_selected.clear();
+	for (const SDFProxyRegistry::Proxy &proxy : proxies) {
+		bblight_selected.insert(proxy.handle);
+	}
 	if (proxies.is_empty()) {
 		return;
 	}
 
-	// Mesh fields: each one that is used needs a GPU texture, at most BBLIGHT_MAX_FIELDS different ones per frame.
-	// The others (and fields that are gone) are drawn as their box.
-	gi->bblight_prune_field_textures();
-	RID field_textures[SDFGIShader::BBLIGHT_MAX_FIELDS];
-	uint32_t field_ids[SDFGIShader::BBLIGHT_MAX_FIELDS];
-	uint32_t field_count = 0;
+	// Mesh fields: each field that is used has a slot in the atlas, and keeps it. A field without a slot is drawn as its box.
+	gi->bblight_prune_field_slots();
 	LocalVector<int> field_slot;
 	field_slot.resize(proxies.size());
 	for (uint32_t i = 0; i < proxies.size(); i++) {
@@ -1663,24 +1694,11 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 		if (proxies[i].shape != SDFProxyRegistry::SHAPE_FIELD) {
 			continue;
 		}
-		int found = -1;
-		for (uint32_t f = 0; f < field_count; f++) {
-			if (field_ids[f] == proxies[i].field) {
-				found = int(f);
-			}
-		}
-		if (found < 0 && field_count < SDFGIShader::BBLIGHT_MAX_FIELDS) {
-			const RID texture = gi->bblight_field_texture(proxies[i].field);
-			if (texture.is_valid()) {
-				field_ids[field_count] = proxies[i].field;
-				field_textures[field_count] = texture;
-				found = int(field_count++);
-			}
-		}
-		if (found < 0) {
+		const int slot = gi->bblight_field_slot(proxies[i].field);
+		if (slot < 0) {
 			proxies[i].shape = SDFProxyRegistry::SHAPE_BOX;
 		} else {
-			field_slot[i] = found;
+			field_slot[i] = slot;
 		}
 	}
 
@@ -1792,10 +1810,7 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 			continue;
 		}
 		Cascade &c = cascades[ci];
-		uint64_t signature = 1469598103934665603ULL;
-		for (uint32_t f = 0; f < field_count; f++) {
-			signature = (signature ^ field_textures[f].get_id()) * 1099511628211ULL;
-		}
+		const uint64_t signature = gi->bblight_field_atlas.get_id();
 		if (c.bblight_stamp_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(c.bblight_stamp_uniform_set) || c.bblight_stamp_signature != signature) {
 			if (c.bblight_stamp_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(c.bblight_stamp_uniform_set)) {
 				RD::get_singleton()->free_rid(c.bblight_stamp_uniform_set);
@@ -1821,9 +1836,7 @@ void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
 				RD::Uniform u;
 				u.binding = 2;
 				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t f = 0; f < SDFGIShader::BBLIGHT_MAX_FIELDS; f++) {
-					u.append_id(f < field_count ? field_textures[f] : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
-				}
+				u.append_id(gi->bblight_field_atlas.is_valid() ? gi->bblight_field_atlas : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
 				uniforms.push_back(u);
 			}
 			{
@@ -3851,10 +3864,9 @@ GI::~GI() {
 
 	sdfgi_shader.debug_pipeline.free();
 #ifndef BBLIGHT_DISABLED
-	for (const KeyValue<uint32_t, RID> &kv : bblight_field_textures) {
-		RD::get_singleton()->free_rid(kv.value);
+	if (bblight_field_atlas.is_valid()) {
+		RD::get_singleton()->free_rid(bblight_field_atlas);
 	}
-	bblight_field_textures.clear();
 	sdfgi_shader.bblight_stamp_pipeline.free();
 	if (sdfgi_shader.bblight_stamp_shader.is_valid()) {
 		sdfgi_shader.bblight_stamp.version_free(sdfgi_shader.bblight_stamp_shader);

@@ -13,6 +13,9 @@ const AUTOLOADS : Dictionary = {
 	"TextureGraphs": "res://addons/noa_textures/runtime/texture_graphs.gd",
 }
 
+const SELFTEST_TIMEOUT : float = 300.0
+
+var _selftest_mode : String = ""
 var _export_plugin : EditorExportPlugin
 var _inspector_plugin : EditorInspectorPlugin
 var _graph_editor : TextureGraphEditor
@@ -66,6 +69,21 @@ func open_recipe(recipe_path : String) -> void:
 ## for the previews, saves a picture of the editor window and quits.
 func _selftest() -> void:
 	var parts : PackedStringArray = OS.get_environment("NOA_TEXTURES_SELFTEST").split("|")
+	var seconds : float = float(OS.get_environment("NOA_TEXTURES_SELFTEST_TIMEOUT")) if OS.get_environment("NOA_TEXTURES_SELFTEST_TIMEOUT") != "" else SELFTEST_TIMEOUT
+	_selftest_mode = parts[0]
+	print("NOA_TEXTURES_SELFTEST: running '%s' (gives up after %d s; set NOA_TEXTURES_SELFTEST_TIMEOUT to change)" % [parts[0], int(seconds)])
+	# A step that never ends must not keep the editor open: say which test hung and leave with exit code 3.
+	get_tree().create_timer(seconds).timeout.connect(func():
+		var editor_state : String = "graph %s, loading %s, undo/redo running %s" % ["open" if _graph_editor.graph != null else "none", _graph_editor._loading, _graph_editor._restoring]
+		printerr("SELFTEST %s: FAILED, no result after %d s (%s)" % [_selftest_mode, int(seconds), editor_state])
+		get_tree().quit(3))
+	if parts.size() < 2:
+		parts.push_back("user://selftest.png")
+	var known : PackedStringArray = PackedStringArray(["params", "nodes", "preview", "undo", "edit", "new"])
+	if not known.has(parts[0]) and not FileAccess.file_exists(parts[0]):
+		printerr("SELFTEST %s: FAILED, unknown test (known: %s, or the path of a .ptex file)" % [parts[0], ", ".join(known)])
+		get_tree().quit(2)
+		return
 	await get_tree().create_timer(2.0).timeout
 	EditorInterface.set_main_screen_editor("Textures")
 	var shared : PackedStringArray = PackedStringArray()
@@ -97,7 +115,7 @@ func _selftest() -> void:
 	var image : Image = get_tree().root.get_texture().get_image()
 	image.save_png(parts[1])
 	print("NOA_TEXTURES_SELFTEST done, nodes: ", _graph_editor._nodes.size())
-	get_tree().quit()
+	_selftest_exit(PackedStringArray())
 
 ## Builds a small graph through the editor's own functions, saves it, loads it again and checks it.
 ## NOA_TEXTURES_SELFTEST="edit|<screenshot.png>"; prints "SELFTEST edit: ok" or the failures.
@@ -180,7 +198,7 @@ func _selftest_edit(screenshot : String) -> void:
 		await get_tree().process_frame
 	get_tree().root.get_texture().get_image().save_png(screenshot)
 	print("SELFTEST edit: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
-	get_tree().quit()
+	_selftest_exit(failures)
 
 ## Changes a graph through the editor, then undoes and redoes everything and compares the graph at every step.
 ## NOA_TEXTURES_SELFTEST="undo|<screenshot.png>"
@@ -239,7 +257,7 @@ func _selftest_undo(screenshot : String) -> void:
 		await get_tree().process_frame
 	get_tree().root.get_texture().get_image().save_png(screenshot)
 	print("SELFTEST undo: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
-	get_tree().quit()
+	_selftest_exit(failures)
 
 ## Opens a recipe, renders the 3D material preview in the background and takes a picture of each shape.
 ## NOA_TEXTURES_SELFTEST="preview|<screenshot.png>|<recipe.ptex>"
@@ -278,7 +296,7 @@ func _selftest_preview(screenshot : String, recipe : String) -> void:
 		await get_tree().process_frame
 	get_tree().root.get_texture().get_image().save_png(screenshot)
 	print("SELFTEST preview: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
-	get_tree().quit()
+	_selftest_exit(failures)
 
 ## Copy, paste, duplicate, delete, groups and notes, each undone and redone against the whole graph.
 ## NOA_TEXTURES_SELFTEST="nodes|<screenshot.png>"
@@ -397,7 +415,7 @@ func _selftest_nodes(screenshot : String) -> void:
 	var sequence : Array = await _selftest_nodes_sequence(e)
 	failures.append_array(sequence)
 	print("SELFTEST nodes: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
-	get_tree().quit()
+	_selftest_exit(failures)
 
 func _selftest_nodes_sequence(e : TextureGraphEditor) -> PackedStringArray:
 	var failures : PackedStringArray = PackedStringArray()
@@ -541,4 +559,8 @@ func _selftest_params(screenshot : String) -> void:
 		await get_tree().process_frame
 	get_tree().root.get_texture().get_image().save_png(screenshot)
 	print("SELFTEST params: ", "ok" if failures.is_empty() else "FAILED " + str(failures))
-	get_tree().quit()
+	_selftest_exit(failures)
+
+## Ends the editor after a self test: exit code 0 when nothing failed, 1 otherwise.
+func _selftest_exit(failures : PackedStringArray) -> void:
+	get_tree().quit(0 if failures.is_empty() else 1)

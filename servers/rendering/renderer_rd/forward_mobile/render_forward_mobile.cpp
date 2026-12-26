@@ -3609,6 +3609,11 @@ RenderForwardMobile::RenderForwardMobile() {
 		defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
 	}
 
+	bool specular_occlusion_relative = GLOBAL_GET("rendering/reflections/specular_occlusion/relative_to_environment");
+	if (specular_occlusion_relative) {
+		defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
+	}
+
 	bool multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
 	if (multiscatter_specular) {
 		defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";

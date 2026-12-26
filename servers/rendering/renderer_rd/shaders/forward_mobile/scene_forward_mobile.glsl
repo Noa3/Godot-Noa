@@ -1597,6 +1597,9 @@ void main() {
 	hvec3 direct_specular_light = hvec3(0.0);
 	hvec3 diffuse_light = hvec3(0.0);
 	hvec3 ambient_light = hvec3(0.0);
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	half environment_ambient_luminance = half(0.0); // Godot-Noa: ambient light of the environment before GI and occlusion.
+#endif
 
 #ifndef MODE_UNSHADED
 	// Used in regular draw pass and when drawing SDFs for SDFGI and materials for VoxelGI.
@@ -1679,6 +1682,9 @@ void main() {
 #if defined(CUSTOM_IRRADIANCE_USED)
 	ambient_light = mix(ambient_light, custom_irradiance.rgb, custom_irradiance.a);
 #endif // CUSTOM_IRRADIANCE_USED
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	environment_ambient_luminance = dot(ambient_light, hvec3(0.3, 0.59, 0.11));
+#endif
 #ifdef LIGHT_CLEARCOAT_USED
 	hvec3 cc_specular_light = hvec3(0.0);
 	hvec3 cc_ref_vec = hvec3(0.0);
@@ -1936,6 +1942,12 @@ void main() {
 	indirect_specular_light *= specular_occlusion;
 #else // BENT_NORMAL_MAP_USED
 	half specular_occlusion = (ambient_light.r * half(0.3) + ambient_light.g * half(0.59) + ambient_light.b * half(0.11)) * half(2.0); // Luminance of ambient light.
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	if (environment_ambient_luminance > half(0.001)) {
+		// Measure it against the ambient light of the environment, so a dark environment does not hide reflections.
+		specular_occlusion = max(specular_occlusion, specular_occlusion / environment_ambient_luminance);
+	}
+#endif
 	specular_occlusion = min(specular_occlusion * half(4.0), half(1.0)); // This multiplication preserves speculars on bright areas.
 
 	half reflective_f = (half(1.0) - roughness) * metallic;

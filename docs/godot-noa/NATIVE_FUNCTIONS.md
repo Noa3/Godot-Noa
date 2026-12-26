@@ -14,8 +14,8 @@ func sum_squares(values: PackedFloat32Array) -> float:
 
 - In the editor, in debug builds and in any game without native code the function runs in the
   GDScript VM as always. Nothing about your project changes.
-- An export may translate the marked functions to C and compile them (see "Export" below, not part of this
-  first step). The exported copy gets the faster version, the project files stay as they are.
+- An export may translate the marked functions to C and compile them (a later step). The exported copy gets the
+  faster version, the project files stay as they are.
 - A function that cannot be translated keeps running in the VM. The editor says why, at the function.
 
 ## Stock Godot cannot open these scripts
@@ -25,6 +25,19 @@ func sum_squares(values: PackedFloat32Array) -> float:
 in stock Godot, do not use `@native`. Upstream has no annotation of this name (checked against the
 annotation list of this version); if one appears, the name is defined in one place
 (`GDScriptParser` constructor) and can be changed.
+
+## The editor tells you at once
+
+When you edit a script, every `@native` function is checked. If it cannot be translated, the script editor shows a
+warning (`NATIVE_FUNCTION_NOT_TRANSLATABLE`) at the line that is the problem, with the reason, for example:
+
+> Function "with_print" is marked @native but cannot be translated to native code: it calls a utility function
+> such as print(), str() or randi() (only math functions are translated). It runs in the VM as usual.
+
+The function keeps working in the VM, nothing is silently dropped. What can be translated: `int`, `float`, `bool`,
+`Vector2`, `Vector3` and the packed arrays `PackedFloat32Array`, `PackedInt32Array`, `PackedVector2Array`,
+`PackedVector3Array` as arguments and members; `if`, `while`, `for` over ranges and ints; math functions
+(`sqrt`, `sin`, `abs`, `min`, `max`, `clamp`, ...) and a few Vector functions. Everything else is reported.
 
 ## Where it can be used
 

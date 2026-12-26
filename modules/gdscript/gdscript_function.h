@@ -344,6 +344,7 @@ private:
 	friend class GDScript;
 	friend class GDScriptCompiler;
 	friend class GDScriptByteCodeGenerator;
+	friend struct GDScriptNativeTranslator;
 	friend class GDScriptLanguage;
 	friend class GDScriptFunctionSerializer;
 	friend class GDScriptPrecompiled;

@@ -51,11 +51,11 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 	Preset p;
 	switch (p_level) {
 		case LEVEL_LOW: {
-			// Weak GPUs and integrated graphics: render at 77 % and upscale, cheap shadows, no screen-space effects.
+			// Weak GPUs and integrated graphics: render at 67 % and upscale, cheap shadows, no screen-space effects.
 			p.msaa_3d = Viewport::MSAA_DISABLED;
 			p.screen_space_aa = Viewport::SCREEN_SPACE_AA_FXAA;
 			p.scaling_3d_mode = Viewport::SCALING_3D_MODE_FSR;
-			p.scaling_3d_scale = 0.77;
+			p.scaling_3d_scale = 0.67;
 			p.mesh_lod_threshold = 4.0;
 			p.anisotropic_filtering = Viewport::ANISOTROPY_2X;
 			p.positional_shadow_atlas_size = 2048;
@@ -114,7 +114,7 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_16;
 			p.volumetric_fog_size = 64;
 			p.volumetric_fog_depth = 64;
-			p.allow_sdfgi = false; // Global illumination is the expensive step: Ultra only.
+			// Global illumination from High on: it is the biggest step towards a lit, grounded picture.
 		} break;
 		case LEVEL_ULTRA: {
 			p.msaa_3d = Viewport::MSAA_4X;
@@ -129,11 +129,12 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.positional_shadow_filter = RSE::SHADOW_QUALITY_SOFT_HIGH;
 			p.ssao_quality = RSE::ENV_SSAO_QUALITY_HIGH;
 			p.ssao_half_size = false;
-			p.ssil_quality = RSE::ENV_SSIL_QUALITY_MEDIUM;
+			p.use_taa = true;
+			p.ssil_quality = RSE::ENV_SSIL_QUALITY_HIGH;
+			p.ssil_half_size = false;
 			p.ssr_half_size = false;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_HIGH;
-			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_32;
-			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_10_FRAMES;
+			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_64;
 			p.volumetric_fog_size = 96;
 			p.volumetric_fog_depth = 96;
 		} break;
@@ -188,7 +189,8 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 
 	root->set_msaa_3d(Viewport::MSAA(p_preset.msaa_3d));
 	root->set_screen_space_aa(Viewport::ScreenSpaceAA(p_preset.screen_space_aa));
-	root->set_use_taa(p_preset.use_taa);
+	// TAA exists in the Forward+ renderer only.
+	root->set_use_taa(p_preset.use_taa && method == "forward_plus");
 	root->set_mesh_lod_threshold(p_preset.mesh_lod_threshold);
 	root->set_anisotropic_filtering_level(Viewport::AnisotropicFiltering(p_preset.anisotropic_filtering));
 	root->set_positional_shadow_atlas_size(p_preset.positional_shadow_atlas_size);

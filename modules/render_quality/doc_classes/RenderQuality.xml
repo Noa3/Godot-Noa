@@ -47,16 +47,16 @@
 			Does nothing. The individual project settings (anti-aliasing, shadows, SSAO and so on) are used as they are.
 		</constant>
 		<constant name="LEVEL_LOW" value="1" enum="Level">
-			For weak graphics cards and integrated graphics. FXAA, 3D rendering at 77 % with FSR 1.0 upscaling, hard shadows at 2048, no screen-space effects, no glow.
+			For weak graphics cards and integrated graphics. FXAA, 3D rendering at 67 % with FSR 1.0 upscaling, hard shadows at 2048, no screen-space effects, no glow.
 		</constant>
 		<constant name="LEVEL_MEDIUM" value="2" enum="Level">
 			SMAA, soft shadows at 4096, ambient occlusion and glow. No indirect lighting, reflections or volumetric fog.
 		</constant>
 		<constant name="LEVEL_HIGH" value="3" enum="Level">
-			2× MSAA with SMAA, medium soft shadows, ambient occlusion, screen-space indirect lighting, screen-space reflections, glow, volumetric fog. No SDFGI.
+			2× MSAA with SMAA, medium soft shadows, ambient occlusion, screen-space indirect lighting, screen-space reflections, glow, volumetric fog, and SDFGI global illumination with 16 rays when the [Environment] enables it.
 		</constant>
 		<constant name="LEVEL_ULTRA" value="4" enum="Level">
-			4× MSAA with SMAA, 8192 shadows with the best filter, full-resolution ambient occlusion and reflections, 16× anisotropic filtering, and SDFGI global illumination when the [Environment] enables it.
+			4× MSAA with SMAA, 8192 shadows with the best filter, full-resolution ambient occlusion, indirect lighting and reflections, temporal anti-aliasing (Forward+ only), 16× anisotropic filtering, and SDFGI global illumination with 64 rays when the [Environment] enables it.
 		</constant>
 	</constants>
 </class>

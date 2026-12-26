@@ -1,7 +1,7 @@
 {
 	"id": "physics_kit",
 	"name": "Physics Kit",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "2D effectors and joints like Unity's: Area, Point, Buoyancy, Surface and Platform effectors and Distance, Fixed, Target and Friction joints, built on Godot's own 2D physics. GDScript only, runs in every build of Godot-Noa.",
 	"install_to": "res://addons/physics_kit",
 	"addon_dir": "addons/physics_kit",

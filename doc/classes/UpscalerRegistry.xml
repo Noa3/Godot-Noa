@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UpscalerRegistry" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Singleton that lists the upscaler packages (DLSS, FSR 4, ...) installed in the project.
+	</brief_description>
+	<description>
+		Upscaler packages register an [UpscalerPlugin] here. A game offers the player the plugins from [method get_available_plugin_names], which are those that run on the player's GPU, and activates one with [method set_active_plugin] while the viewport uses [constant Viewport.SCALING_3D_MODE_PLUGIN].
+		[codeblock]
+		func apply_upscaler(choice: String):
+		    var registry = UpscalerRegistry
+		    if choice in registry.get_available_plugin_names():
+		        registry.set_active_plugin(choice)
+		        get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_PLUGIN
+		    else:
+		        get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+		[/codeblock]
+		The licence of a vendor package often asks for credits or a notice to the vendor. Read [method UpscalerPlugin._get_license_notice] of each plugin you ship.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_active_plugin_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				The plugin that [constant Viewport.SCALING_3D_MODE_PLUGIN] uses: the one from [method set_active_plugin], else [member ProjectSettings.rendering/scaling_3d/plugin], else the first available one. Empty if there is none.
+			</description>
+		</method>
+		<method name="get_available_plugin_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Names of the plugins that run on this GPU. Available once the rendering device exists.
+			</description>
+		</method>
+		<method name="get_plugin" qualifiers="const">
+			<return type="UpscalerPlugin" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the plugin with this name, or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_plugin_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Names of all registered plugins, also those that do not run on this GPU.
+			</description>
+		</method>
+		<method name="is_plugin_available" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if the plugin is registered and runs on this GPU.
+			</description>
+		</method>
+		<method name="register_plugin">
+			<return type="int" enum="Error" />
+			<param index="0" name="plugin" type="UpscalerPlugin" />
+			<description>
+				Registers a plugin. Packages call this while their extension initializes at [constant GDExtension.INITIALIZATION_LEVEL_SERVERS].
+			</description>
+		</method>
+		<method name="set_active_plugin">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Chooses the plugin that [constant Viewport.SCALING_3D_MODE_PLUGIN] uses. Viewports switch at the next frame.
+			</description>
+		</method>
+		<method name="unregister_plugin">
+			<return type="void" />
+			<param index="0" name="plugin" type="UpscalerPlugin" />
+			<description>
+				Removes a plugin. Packages call this when their extension shuts down.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -42,6 +42,7 @@
 #include "core/version.h"
 #include "drivers/vulkan/rendering_device_driver_vulkan.h"
 #include "drivers/vulkan/vulkan_hooks.h"
+#include "servers/rendering/upscaler_plugin.h"
 
 #ifndef DEV_ENABLED
 #include "core/os/os.h"
@@ -467,6 +468,17 @@ Error RenderingContextDriverVulkan::_initialize_instance_extensions() {
 	}
 	if (want_debug_utils) {
 		_register_requested_instance_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, false);
+	}
+
+	// Upscaler packages (DLSS, ...) can ask for extra instance extensions. They are optional here:
+	// a package that cannot run without them reports itself as unavailable.
+	if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+		for (const String &extension_name : upscaler_registry->collect_vulkan_instance_extensions()) {
+			const CharString extension_name_utf8 = extension_name.utf8();
+			if (!requested_instance_extensions.has(extension_name_utf8)) {
+				_register_requested_instance_extension(extension_name_utf8, false);
+			}
+		}
 	}
 
 	// Load instance extensions that are available.

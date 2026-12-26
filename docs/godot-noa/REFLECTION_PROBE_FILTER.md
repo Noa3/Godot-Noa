@@ -24,13 +24,21 @@ Cloud (Software-Vulkan, Forward+, Fehler gegen diese Referenz):
 
 Rohwerte der ersten Fläche (Raum, Rauheit 0,5 / 0,8 / 0,9 bis 1,0): always 0,672 / 0,337 / 0,168, once 0,651 / 0,309 / 0,150 (bei 1,0 0,147). Ab Rauheit 0,9 sind die Werte konstant, weil die Stufen 5 und 6 an der Stelle schon gleich flach sind.
 
-Ergebnis in der Cloud: Die Probe filtert in der Software so breit wie gemeint (Mitte des Raums: Decke plus Rückwand 83 % nach Monte Carlo, gemessen etwa 90 %); weder der schnelle Filter noch Importance Sampling ist dort stark zu eng. Die Beobachtung vom PC (praktisch gar keine Filterung bei Rauheit 1,0) ist in der Cloud nicht nachzustellen. Ein Fix am Shader ohne Messung auf der GPU wäre geraten, deshalb ändert dieser PR die Engine nicht.
+Ergebnis in der Cloud: Die Probe filtert in der Software so breit wie gemeint (Mitte des Raums: Decke plus Rückwand 83 % nach Monte Carlo, gemessen etwa 90 %); weder der schnelle Filter noch Importance Sampling ist dort stark zu eng.
 
-## Was der PC prüfen soll
+PC (RTX 3080, Forward+, Rauheit 0,5 / 0,8 / 0,9 / 1,0): `always` Fehler 0,0753 / 0,0726 / 0,0600 / 0,0442, gesamt 0,0630; `once` 0,0512 / 0,0244 / 0,0403 / 0,0525, gesamt 0,0421. Rohwerte Raum `always` 0,6724 / 0,3372 / 0,1683 / 0,1683, `once` 0,6514 / 0,3095 / 0,1500 / 0,1470, weiß 1,000 / 0,5271 / 0,2664 / 0,2664. Das ist bis auf die vierte Stelle dasselbe wie in der Cloud: **die Filterung der Probe ist auf der GPU nicht zu eng**, die gröbste Stufe ist auf beiden Geräten gleich. Deshalb ändert dieser PR die Engine nicht.
+
+Der Widerspruch aus `tests/probe_roughness` bleibt (PC 0,105, Cloud 0,191 bei Rauheit 1,0, die Frame-Zahl ändert in der Cloud nichts: 2, 4, 10 und 60 Frames geben dieselben Werte). Da die Stufe selbst gleich ist, liegt der Unterschied im Aufbau dieser Szene oder beim Nachschlagen auf dem Boden (Box-Projektion, Material des Bodens), nicht im Filter. Der PC-Wert gleicht dem eines Spiegels: er ist die Deckenhelligkeit (0,0931 bei Decke 0,1) und bei weißer Decke 0,8879, wie sie die Cloud bei kleiner Rauheit liefert. Die Eingrenzung steht in der Prüfliste unten.
+
+## Offen: Boden in `tests/probe_roughness` auf der GPU
+
+Bitte am PC (Forward+), jeweils mit `--raw`:
 
 ```
-godot --path tests/probe_filter --rendering-method forward_plus -- --mode=always --raw --rough=0.5,0.8,0.9,1.0
-godot --path tests/probe_filter --rendering-method forward_plus -- --mode=once   --raw --rough=0.5,0.8,0.9,1.0
+godot --path tests/probe_roughness --rendering-method forward_plus -- --raw --rough=0.9,0.95,0.99,0.995,1.0
+godot --path tests/probe_roughness --rendering-method forward_plus -- --raw --rough=0.9,0.995,1.0 --once
+godot --path tests/probe_roughness --rendering-method forward_plus -- --raw --rough=0.9,0.995,1.0 --nobox
+godot --path tests/probe_roughness --rendering-method forward_plus -- --raw --rough=1.0 --frames=120
 ```
 
-Cloud-Sollwerte: `always` gesamt etwa 0,06 bis 0,07, `once` etwa 0,05; Rohwert Rauheit 1,0 (erste Fläche, Raum): always 0,168, once 0,147; weiße Wände 0,266. Auf der GPU weicht es ab, wenn die Rohwerte deutlich zur Deckenhelligkeit 0,1 hin gehen (Raum ≈ 0,10 statt 0,15 bis 0,17) oder der Gesamtfehler bei `always` über 0,1 liegt. Danach `fast_filter_high_quality=true` (Zeile unter `[rendering]` in `tests/probe_filter/project.godot`: `reflections/sky_reflections/fast_filter_high_quality=true`) und `--mode=once` gegeneinander lesen: ist nur `always` zu eng, liegt es am schnellen Filter auf der GPU; sind beide zu eng, an den Mips der verkleinerten Octmap oder am Nachschlagen.
+Cloud (Forward+, Gesamtfehler je Rauheit, Boden 0,3 bis 1,0 siehe Test): `always` 0,9: 0,147, 0,995: 0,165, 1,0: 0,199; `once` 0,9: 0,083, 0,995: 0,127, 1,0: 0,132. In der Cloud fällt der Wert zwischen Rauheit 0,995 (x = −4,5: 0,50) und 1,0 (0,19) stark ab, weil die Stufe 5 noch von der Position abhängt und die Stufe 6 flach ist. Zeigt der PC schon bei 0,9 bis 0,995 den Deckenwert, ist die Stufe an der Stelle des Bodens falsch; kommt er erst bei 1,0, liegt es am Nachschlagen bei genau `sqrt(1,0) · 6 = 6,0`; hilft `--frames=120`, war die Probe noch nicht fertig.

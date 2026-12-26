@@ -151,7 +151,7 @@ never set that parameter, so those switches were always off in the path tracer; 
 - Back lighting: the backlight colour leaks light past the terminator, like the rasterizer (the backlight texture is not used).
 - Transmittance: same model as the rasterizer's `SSS()`: a Gaussian of the distance the light travels inside the object (`exp(-(8.25 * t / depth)^2)`, or the multi-Gaussian skin profile in skin mode), times `clamp(boost - NdotL, 0, 1) / pi`, tinted with the transmittance colour and albedo. The rasterizer reads the distance from the shadow map; the path tracer traces a ray from the surface along the light direction and takes the distance to where it leaves the object (`lights_translucent_thickness()`), then casts the shadow ray from that exit point. Thick parts (a head seen from the shadow side) get nothing, thin parts (ears, nose edge, leaves) glow. It costs one extra ray per light sample, only on surfaces with transmittance and only where `NdotL < boost`. Earlier versions folded transmittance into the backlight, which added a flat glow everywhere and turned skin orange.
 - Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer adds an albedo-coloured soft glow past the terminator (redder in skin mode). Exact blur radii are not reproduced.
-- Rim (`rim`, `rim_tint`): not implemented in the path tracer (known gap).
+- Rim (`rim`, `rim_tint`): added to the diffuse light of every light like the rasterizer; the rim texture (`texture_rim`) is not used.
 
 Test: lavapipe sphere lit from behind, mean colour of the dark side: none 0.7/0.5/0.4, backlight 10.8/3.3/1.6, SSS 9.0/3.3/1.9, skin 9.0/2.1/0.9, transmittance 13.0/3.0/1.7 (8 bit).
 
@@ -236,7 +236,7 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | UV1/UV2 scale and offset, triplanar (local/world) | Works | |
 | Heightmap / parallax | Works (PR in review) | Simple and deep parallax; not with UV1 triplanar, like raster. |
 | Detail layers (albedo, normal, mask) | Works (PR in review) | Blend modes, UV1/UV2, whiteout setting. |
-| Rim | Missing | Known gap. |
+| Rim | Works (PR in review) | Strength and tint; the rim texture is not used. Lights behind the surface are shaded when rim is on. |
 | Clear coat | Works (PR 548) | Coat lobe and mirror bounce. |
 | Anisotropy / flow map | Missing | Declared for custom shaders, not used by the BRDF. |
 | Backlight | Works | Backlight texture unused. |

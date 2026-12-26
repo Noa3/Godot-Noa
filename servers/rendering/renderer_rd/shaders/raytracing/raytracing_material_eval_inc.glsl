@@ -19,6 +19,8 @@ struct MaterialResult {
 	float transmittance_boost; // SSS_TRANSMITTANCE_BOOST
 	float clearcoat; // CLEARCOAT, 0 = off.
 	float clearcoat_roughness; // CLEARCOAT_ROUGHNESS
+	float rim; // RIM, 0 = off.
+	float rim_tint; // RIM_TINT
 };
 
 // Sensible default for a mid-grey diffuse surface.
@@ -38,6 +40,8 @@ MaterialResult default_material_result(vec3 geometry_normal) {
 	r.transmittance_boost = 0.0;
 	r.clearcoat = 0.0;
 	r.clearcoat_roughness = 0.5;
+	r.rim = 0.0;
+	r.rim_tint = 0.0;
 	return r;
 }
 

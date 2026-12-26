@@ -35,7 +35,18 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/bb_terrain_editor_plugin.h"
+#include "editor/plugins/editor_plugin.h"
+#endif
+
 void initialize_terrain_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(BBTerrainEditorPlugin);
+		EditorPlugins::add_by_type<BBTerrainEditorPlugin>();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

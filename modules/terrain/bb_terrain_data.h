@@ -33,6 +33,7 @@
 #include "core/io/image.h"
 #include "core/io/resource.h"
 #include "core/math/color.h"
+#include "core/math/rect2i.h"
 #include "core/math/vector2.h"
 #include "core/math/vector3.h"
 #include "core/templates/vector.h"
@@ -44,6 +45,14 @@ class BBTerrainData : public Resource {
 	GDCLASS(BBTerrainData, Resource);
 
 public:
+	enum BrushMode {
+		BRUSH_RAISE,
+		BRUSH_LOWER,
+		BRUSH_SMOOTH,
+		BRUSH_FLATTEN,
+		BRUSH_PAINT,
+	};
+
 	static constexpr int MIN_RESOLUTION = 3;
 	static constexpr int MAX_RESOLUTION = 8193;
 
@@ -96,6 +105,19 @@ public:
 	Ref<Image> get_splat_image();
 	Ref<Image> get_normal_image() const;
 
+	// Region access (used by the editor for undo). A region is clipped to the grid; the arrays are row by row.
+	Rect2i clip_region(const Rect2i &p_region) const;
+	Vector<float> get_height_region(const Rect2i &p_region) const;
+	void set_height_region(const Rect2i &p_region, const Vector<float> &p_heights);
+	Vector<uint8_t> get_splat_region(const Rect2i &p_region);
+	void set_splat_region(const Rect2i &p_region, const Vector<uint8_t> &p_splat);
+
+	// One brush dab at a local position (x, z in meters). p_strength is meters for raise and lower, a fraction (0..1) for the other modes.
+	// p_falloff 0 gives a hard edge, 1 a fully soft one. Returns the changed cell region (empty when nothing was hit).
+	Rect2i apply_brush(BrushMode p_mode, const Vector2 &p_local_xz, float p_radius, float p_strength, float p_falloff, int p_layer = 0, float p_target_height = 0.0f);
+
 	Vector3 intersect_ray(const Vector3 &p_origin, const Vector3 &p_direction, float p_max_distance = 100000.0f);
 	void notify_changed();
 };
+
+VARIANT_ENUM_CAST(BBTerrainData::BrushMode);

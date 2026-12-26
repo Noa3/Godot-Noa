@@ -7,4 +7,11 @@ Import("env_modules")
 env_terrain = env_modules.Clone()
 
 # Godot source files
-env_terrain.add_source_files(env.modules_sources, "*.cpp")
+module_obj = []
+
+env_terrain.add_source_files(module_obj, "*.cpp")
+
+if env.editor_build:
+    env_terrain.add_source_files(module_obj, "editor/*.cpp")
+
+env.modules_sources += module_obj

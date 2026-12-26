@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CloudShadows3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shadows of the clouds of a [CloudLayer] on the ground.
+	</brief_description>
+	<description>
+		Darkens the ground (and everything else in the area) where a cloud is between a point and the sun. A [Decal] around the camera shows the shadow. It is computed on the CPU from the same [CloudLayer] the sky draws, a few times a second, so it follows the wind and the sun. The cost in the frame is one decal.
+		Put the node under the [DirectionalLight3D] of the sun (or set [member light]). The shadow fades out when the sun is lower than about 10 degrees, where it would be stretched into long streaks. The decal darkens the surface colour, so the light of the sky is dimmed a bit too; keep [member strength] moderate.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_shadow_at" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Returns how much the shadow darkens [param position] (world space) right now, from [code]0.0[/code] to [member strength]. For gameplay, for example solar panels.
+			</description>
+		</method>
+		<method name="get_shadow_texture" qualifiers="const">
+			<return type="Texture2D" />
+			<description>
+				Returns the texture the decal shows (the alpha channel is the shadow), or [code]null[/code] before the first update.
+			</description>
+		</method>
+		<method name="update_now">
+			<return type="void" />
+			<description>
+				Recomputes the shadow now instead of at the next [member update_interval].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="clouds" type="CloudLayer" setter="set_clouds" getter="get_clouds">
+			The cloud layer that casts the shadows. Use the same one as the sky.
+		</member>
+		<member name="cull_mask" type="int" setter="set_cull_mask" getter="get_cull_mask" default="1048575">
+			Only objects on these render layers get the shadow.
+		</member>
+		<member name="depth" type="float" setter="set_depth" getter="get_depth" default="1500.0">
+			How far the decal reaches along the direction to the sun, in meters. It has to be about [member size] times the cosine of the sun height, or the shadow ends early on the ground.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], there are no shadows.
+		</member>
+		<member name="follow_camera" type="bool" setter="set_follow_camera" getter="get_follow_camera" default="true">
+			If [code]true[/code], the shadow area follows the camera (in steps of one texel). Otherwise it stays around the node.
+		</member>
+		<member name="light" type="NodePath" setter="set_light" getter="get_light" default="NodePath(&quot;&quot;)">
+			The sun. If empty, the parent node is used when it is a [DirectionalLight3D].
+		</member>
+		<member name="resolution" type="int" setter="set_resolution" getter="get_resolution" default="64">
+			Size of the shadow texture in texels per side. Each update computes [code]resolution * resolution[/code] light rays on the CPU.
+		</member>
+		<member name="size" type="float" setter="set_size" getter="get_size" default="600.0">
+			Side of the square area around the camera that gets shadows, in meters.
+		</member>
+		<member name="strength" type="float" setter="set_strength" getter="get_strength" default="0.7">
+			How dark the shadow under a thick cloud gets, from [code]0.0[/code] to [code]1.0[/code].
+		</member>
+		<member name="update_interval" type="float" setter="set_update_interval" getter="get_update_interval" default="0.25">
+			How often, in seconds, the shadow is checked for changes (wind, sun, camera).
+		</member>
+	</members>
+</class>

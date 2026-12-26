@@ -6,7 +6,8 @@ Ein Knoten, der alle Meshes unter sich nass oder verschneit macht: dunklere, gl�
 
 1. Knoten `SurfaceWeather` als Kind des Knotens anlegen, der das Level enthält (oder `target` auf einen anderen Knoten setzen).
 2. `wetness` und `snow` (0 bis 1) einstellen, oder im Spiel `transition_to(nass, schnee, sekunden)` aufrufen.
-3. Meshes, die trocken bleiben sollen (Innenräume), in die Gruppe `weather_exempt` legen.
+3. Optional: `clouds` auf die `CloudLayer` des Himmels setzen (siehe `CLOUDS.md`): `wetness` und `snow` heben dann deren `weather_boost` an, der Himmel zieht zu.
+4. Meshes, die trocken bleiben sollen (Innenräume), in die Gruppe `weather_exempt` legen.
 
 ## Wie es funktioniert
 

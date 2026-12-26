@@ -173,7 +173,28 @@ void SurfaceWeather::_ensure_material() {
 	_push_parameters();
 }
 
+void SurfaceWeather::set_clouds(const Ref<Resource> &p_clouds) {
+	if (p_clouds.is_valid() && !ClassDB::is_parent_class(p_clouds->get_class_name(), "CloudLayer")) {
+		WARN_PRINT("SurfaceWeather.clouds expects a CloudLayer resource.");
+		return;
+	}
+	clouds = p_clouds;
+	_push_parameters();
+}
+
+Ref<Resource> SurfaceWeather::get_clouds() const {
+	return clouds;
+}
+
 void SurfaceWeather::_push_parameters() {
+	if (clouds.is_valid()) {
+		// Rain and snow come with clouds: the layer gets denser and covers more of the sky as the weather turns.
+		clouds->set("weather_boost", CLAMP(MAX(wetness, snow), 0.0f, 1.0f));
+	}
+	_push_material_parameters();
+}
+
+void SurfaceWeather::_push_material_parameters() {
 	if (material.is_null()) {
 		return;
 	}
@@ -529,6 +550,8 @@ void SurfaceWeather::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_target"), &SurfaceWeather::get_target);
 	ClassDB::bind_method(D_METHOD("set_exempt_group", "group"), &SurfaceWeather::set_exempt_group);
 	ClassDB::bind_method(D_METHOD("get_exempt_group"), &SurfaceWeather::get_exempt_group);
+	ClassDB::bind_method(D_METHOD("set_clouds", "clouds"), &SurfaceWeather::set_clouds);
+	ClassDB::bind_method(D_METHOD("get_clouds"), &SurfaceWeather::get_clouds);
 	ClassDB::bind_method(D_METHOD("set_wetness", "wetness"), &SurfaceWeather::set_wetness);
 	ClassDB::bind_method(D_METHOD("get_wetness"), &SurfaceWeather::get_wetness);
 	ClassDB::bind_method(D_METHOD("set_snow", "snow"), &SurfaceWeather::set_snow);
@@ -555,6 +578,8 @@ void SurfaceWeather::_bind_methods() {
 	ADD_GROUP("Weather", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wetness", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_wetness", "get_wetness");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "snow", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_snow", "get_snow");
+
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "clouds", PROPERTY_HINT_RESOURCE_TYPE, "CloudLayer", PROPERTY_USAGE_DEFAULT), "set_clouds", "get_clouds");
 
 	ADD_GROUP("Wet Surfaces", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "puddles", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_puddles", "get_puddles");

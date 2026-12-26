@@ -13,7 +13,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["AtmosphereSkyMaterial"]
+    return ["AtmosphereSkyMaterial", "CloudLayer", "CloudShadows3D"]
 
 
 def get_doc_path():

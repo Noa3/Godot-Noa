@@ -53,6 +53,9 @@ void DynamicResolution::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_max_scale"), &DynamicResolution::get_max_scale);
 	ClassDB::bind_method(D_METHOD("set_step", "step"), &DynamicResolution::set_step);
 	ClassDB::bind_method(D_METHOD("get_step"), &DynamicResolution::get_step);
+	ClassDB::bind_method(D_METHOD("set_scale_cap", "scale"), &DynamicResolution::set_scale_cap);
+	ClassDB::bind_method(D_METHOD("get_scale_cap"), &DynamicResolution::get_scale_cap);
+	ClassDB::bind_method(D_METHOD("get_user_scale"), &DynamicResolution::get_user_scale);
 	ClassDB::bind_method(D_METHOD("get_current_scale"), &DynamicResolution::get_current_scale);
 	ClassDB::bind_method(D_METHOD("get_smoothed_gpu_time"), &DynamicResolution::get_smoothed_gpu_time);
 	ClassDB::bind_method(D_METHOD("is_gpu_timing_available"), &DynamicResolution::is_gpu_timing_available);
@@ -62,6 +65,7 @@ void DynamicResolution::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "min_scale", PROPERTY_HINT_RANGE, "0.25,1,0.01"), "set_min_scale", "get_min_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_scale", PROPERTY_HINT_RANGE, "0.25,2,0.01"), "set_max_scale", "get_max_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "step", PROPERTY_HINT_RANGE, "0.01,0.25,0.01"), "set_step", "get_step");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "scale_cap", PROPERTY_HINT_RANGE, "0,2,0.01"), "set_scale_cap", "get_scale_cap");
 
 	ADD_SIGNAL(MethodInfo("scale_changed", PropertyInfo(Variant::FLOAT, "scale")));
 }
@@ -70,7 +74,36 @@ void DynamicResolution::_apply_config() {
 	config.target_ms = 1000.0f / MAX(target_fps, 1.0f);
 	// The measured time arrives a few frames late, so wait a little longer than the controller default.
 	config.lower_cooldown_frames = 6;
-	controller.set_config(config);
+	// The upper limit is the lowest of: max_scale, the scale the player chose, and the cap of another system.
+	DynamicResolutionController::Config effective = config;
+	if (enabled) {
+		effective.max_scale = MIN(effective.max_scale, user_scale);
+	}
+	if (scale_cap > 0.0f) {
+		effective.max_scale = MIN(effective.max_scale, scale_cap);
+	}
+	effective.min_scale = MIN(effective.min_scale, effective.max_scale);
+	controller.set_config(effective);
+}
+
+void DynamicResolution::_apply_scale(Viewport *p_viewport, float p_scale) {
+	last_applied = p_scale;
+	p_viewport->set_scaling_3d_scale(p_scale);
+	emit_signal(SNAME("scale_changed"), p_scale);
+}
+
+// Applies new limits at once: the scale never stays above the upper limit.
+void DynamicResolution::_refresh_limits() {
+	const float before = controller.get_scale();
+	_apply_config();
+	if (!enabled) {
+		return;
+	}
+	SceneTree *tree = SceneTree::get_singleton();
+	if (tree && tree->get_root() && controller.get_scale() != before) {
+		controller.reset(controller.get_scale());
+		_apply_scale(tree->get_root(), controller.get_scale());
+	}
 }
 
 void DynamicResolution::_start() {
@@ -104,6 +137,19 @@ void DynamicResolution::_update() {
 	}
 	Viewport *viewport = tree->get_root();
 	const RID rid = viewport->get_viewport_rid();
+
+	// Somebody else (the player's graphics menu, a script) set the scale: that is the new upper limit.
+	const float current = viewport->get_scaling_3d_scale();
+	if (!Math::is_equal_approx(current, last_applied)) {
+		user_scale = current;
+		last_applied = current;
+		_apply_config();
+		controller.reset(MIN(current, controller.get_config().max_scale));
+		if (!Math::is_equal_approx(controller.get_scale(), current)) {
+			_apply_scale(viewport, controller.get_scale());
+		}
+	}
+
 	if (!measuring) {
 		RenderingServer::get_singleton()->viewport_set_measure_render_time(rid, true);
 		measuring = true;
@@ -123,8 +169,7 @@ void DynamicResolution::_update() {
 	const float before = controller.get_scale();
 	const float next = controller.update(gpu_ms);
 	if (next != before) {
-		viewport->set_scaling_3d_scale(next);
-		emit_signal(SNAME("scale_changed"), next);
+		_apply_scale(viewport, next);
 	}
 }
 
@@ -137,13 +182,21 @@ void DynamicResolution::set_enabled(bool p_enabled) {
 	enabled = p_enabled;
 	if (p_enabled) {
 		started = true; // A script that enables it before the first frame keeps its own values.
-		restore_scale = viewport ? viewport->get_scaling_3d_scale() : 1.0f;
+		user_scale = viewport ? viewport->get_scaling_3d_scale() : 1.0f;
+		last_applied = user_scale;
 		_apply_config();
-		controller.reset(MIN(restore_scale, config.max_scale));
+		controller.reset(MIN(user_scale, controller.get_config().max_scale));
 		measuring = false;
 		missing_samples = 0;
-	} else if (viewport) {
-		viewport->set_scaling_3d_scale(restore_scale);
+		if (viewport && !Math::is_equal_approx(controller.get_scale(), user_scale)) {
+			_apply_scale(viewport, controller.get_scale());
+		}
+	} else {
+		if (viewport && Math::is_equal_approx(viewport->get_scaling_3d_scale(), last_applied)) {
+			// Give back the scale the player had chosen (unless something else changed it meanwhile).
+			viewport->set_scaling_3d_scale(user_scale);
+		}
+		_apply_config();
 	}
 }
 
@@ -162,29 +215,42 @@ float DynamicResolution::get_target_fps() const {
 
 void DynamicResolution::set_min_scale(float p_scale) {
 	config.min_scale = p_scale;
-	_apply_config();
+	_refresh_limits();
 }
 
 float DynamicResolution::get_min_scale() const {
-	return controller.get_config().min_scale;
+	return config.min_scale;
 }
 
 void DynamicResolution::set_max_scale(float p_scale) {
 	config.max_scale = p_scale;
-	_apply_config();
+	_refresh_limits();
 }
 
 float DynamicResolution::get_max_scale() const {
-	return controller.get_config().max_scale;
+	return config.max_scale;
 }
 
 void DynamicResolution::set_step(float p_step) {
 	config.step = p_step;
-	_apply_config();
+	_refresh_limits();
 }
 
 float DynamicResolution::get_step() const {
-	return controller.get_config().step;
+	return config.step;
+}
+
+void DynamicResolution::set_scale_cap(float p_scale) {
+	scale_cap = p_scale <= 0.0f ? 0.0f : CLAMP(p_scale, 0.1f, 2.0f);
+	_refresh_limits();
+}
+
+float DynamicResolution::get_scale_cap() const {
+	return scale_cap;
+}
+
+float DynamicResolution::get_user_scale() const {
+	return user_scale;
 }
 
 float DynamicResolution::get_current_scale() const {

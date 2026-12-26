@@ -12,7 +12,8 @@
 		    DynamicResolution.min_scale = 0.6
 		    DynamicResolution.enabled = true
 		[/codeblock]
-		The scale value that was set when [member enabled] became [code]true[/code] is restored when it is turned off. While it is on, do not set [member Viewport.scaling_3d_scale] of the root viewport yourself.
+		[b]Who decides the upper limit.[/b] The scale is never raised above the lowest of: [member max_scale], the scale the player chose, and [member scale_cap]. The player's scale is the value of [member Viewport.scaling_3d_scale] of the root viewport when [member enabled] became [code]true[/code]. If anything else sets that property later (for example a graphics menu), the new value becomes the player's scale and the new upper limit. When [member enabled] is turned off, the player's scale is put back.
+		[b]Working with other systems.[/b] A system that wants to lower the resolution for another reason, such as the thermal_kit package, must not write [member Viewport.scaling_3d_scale] while this is on. It sets [member scale_cap] instead (and sets it back to [code]0.0[/code] when it is done): thermal_kit sets the upper limit, this class moves below it. A cap below [member min_scale] wins over [member min_scale].
 		It works with every 3D scaling mode ([member Viewport.scaling_3d_mode]), including FSR, and needs GPU timing. The Compatibility renderer and drivers without timestamp queries give no GPU time; then [method is_gpu_timing_available] becomes [code]false[/code] and the scale stays unchanged.
 	</description>
 	<tutorials>
@@ -22,6 +23,12 @@
 			<return type="float" />
 			<description>
 				Returns the scale the controller last chose. It is only applied to the root viewport while [member enabled] is [code]true[/code].
+			</description>
+		</method>
+		<method name="get_user_scale" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the scale the player or project chose, which is the upper limit together with [member max_scale] and [member scale_cap].
 			</description>
 		</method>
 		<method name="get_smoothed_gpu_time" qualifiers="const">
@@ -46,6 +53,9 @@
 		</member>
 		<member name="min_scale" type="float" setter="set_min_scale" getter="get_min_scale" default="0.5">
 			The lowest scale that will be used.
+		</member>
+		<member name="scale_cap" type="float" setter="set_scale_cap" getter="get_scale_cap" default="0.0">
+			An upper limit for the scale that another system sets, for example a reaction to a hot device. [code]0.0[/code] means no cap. It also lowers a scale that is above it at once.
 		</member>
 		<member name="step" type="float" setter="set_step" getter="get_step" default="0.05">
 			Scale changes are multiples of this value. Larger steps change the picture more visibly but allocate render buffers less often.

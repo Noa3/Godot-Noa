@@ -34,6 +34,8 @@
 
 #include "core/object/object.h"
 
+class Viewport;
+
 // Keeps the GPU time of the main viewport near a target by changing the 3D resolution scale.
 //
 // Off unless the project setting "rendering/scaling_3d/dynamic_resolution/enabled" is on or a script
@@ -49,7 +51,9 @@ class DynamicResolution : public Object {
 	bool measuring = false;
 	bool gpu_timing_available = true;
 	int missing_samples = 0;
-	float restore_scale = 1.0f;
+	float user_scale = 1.0f; // The scale the player or the project chose, the upper limit.
+	float last_applied = 1.0f; // The last value this class wrote to the viewport.
+	float scale_cap = 0.0f; // Upper limit set by another system, 0 = none.
 	float target_fps = 60.0f;
 	DynamicResolutionController controller;
 	DynamicResolutionController::Config config;
@@ -57,6 +61,8 @@ class DynamicResolution : public Object {
 	void _start();
 	void _apply_config();
 	void _update();
+	void _apply_scale(Viewport *p_viewport, float p_scale);
+	void _refresh_limits();
 
 protected:
 	static void _bind_methods();
@@ -79,6 +85,10 @@ public:
 
 	void set_step(float p_step);
 	float get_step() const;
+
+	void set_scale_cap(float p_scale);
+	float get_scale_cap() const;
+	float get_user_scale() const;
 
 	float get_current_scale() const;
 	float get_smoothed_gpu_time() const;

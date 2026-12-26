@@ -126,4 +126,16 @@ TEST_CASE("[DynamicResolution] Scale is a multiple of the step") {
 	CHECK(Math::abs(steps - Math::round(steps)) < 0.001f);
 }
 
+TEST_CASE("[DynamicResolution] A lower upper limit pulls the scale down at once") {
+	DynamicResolutionController c;
+	c.reset(1.0f);
+	DynamicResolutionController::Config config = c.get_config();
+	config.max_scale = 0.7f; // For example a cap from a thermal reaction.
+	c.set_config(config);
+	CHECK(c.get_scale() == doctest::Approx(0.7f));
+	config.max_scale = 1.0f;
+	c.set_config(config);
+	CHECK(run(c, 5.0f, 1000) == doctest::Approx(1.0f));
+}
+
 } // namespace TestDynamicResolution

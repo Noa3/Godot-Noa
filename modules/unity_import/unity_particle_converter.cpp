@@ -84,6 +84,7 @@ enum {
 };
 
 const int CURVE_SAMPLES = 64;
+const char *WORLD_GRAVITY_META = "_unity_world_gravity";
 
 double parse_number(const Variant &p_value, double p_default = 0.0) {
 	if (p_value.get_type() == Variant::STRING) {
@@ -1191,7 +1192,9 @@ Node3D *UnityParticleConverter::convert(const Inputs &p_inputs, HashSet<String> 
 		b.warn("simulation space 'custom' was converted to local space.");
 	}
 	if (space != 0 && b.gravity_scale != 0.0) {
-		b.warn("gravity in local simulation space follows the rotation of the node (Unity keeps it pointing down).");
+		// Unity's gravity always points down in the world; the engine applies it in the space of the emitter.
+		// apply_world_gravity() turns it once the node has its final place in the tree.
+		node->set_meta(WORLD_GRAVITY_META, Vector3(0, -9.81 * b.gravity_scale, 0));
 	}
 	const double sim_speed = UnityYAML::to_float(b.sys.get("simulationSpeed", 1.0), 1.0);
 	node->set_speed_scale(sim_speed);
@@ -1223,4 +1226,23 @@ Node3D *UnityParticleConverter::convert(const Inputs &p_inputs, HashSet<String> 
 		return holder;
 	}
 	return node;
+}
+
+void UnityParticleConverter::apply_world_gravity(Node3D *p_node, const Transform3D &p_parent_global) {
+	if (!p_node) {
+		return;
+	}
+	const Transform3D global = p_parent_global * p_node->get_transform();
+	GPUParticles3D *gp = Object::cast_to<GPUParticles3D>(p_node);
+	if (gp && gp->has_meta(WORLD_GRAVITY_META)) {
+		const Vector3 world_gravity = gp->get_meta(WORLD_GRAVITY_META);
+		gp->remove_meta(WORLD_GRAVITY_META);
+		Ref<ParticleProcessMaterial> pm = gp->get_process_material();
+		if (pm.is_valid()) {
+			pm->set_gravity(global.basis.inverse().xform(world_gravity));
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		apply_world_gravity(Object::cast_to<Node3D>(p_node->get_child(i)), global);
+	}
 }

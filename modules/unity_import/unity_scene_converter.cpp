@@ -1147,6 +1147,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	}
 
 	if (depth == 0) {
+		UnityParticleConverter::apply_world_gravity(root);
 		_set_owner(root, root);
 	}
 	return root;

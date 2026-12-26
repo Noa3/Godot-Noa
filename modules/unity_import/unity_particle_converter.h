@@ -61,4 +61,8 @@ public:
 	// shape module is rotated (the process material cannot rotate its shape).
 	static Node3D *convert(const Inputs &p_inputs, HashSet<String> *r_warnings);
 
+	// Systems in local simulation space apply gravity in the space of the emitter, but Unity's gravity points down in the
+	// world. Call this once on the finished tree: it turns the gravity of every such system into the emitter's space.
+	static void apply_world_gravity(Node3D *p_node, const Transform3D &p_parent_global = Transform3D());
+
 };

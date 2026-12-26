@@ -443,7 +443,7 @@ class EditorFileSystem : public Node {
 	Vector<String> background_reloads;
 	bool background_fs_changed = false;
 	bool _can_import_in_background(const Vector<String> &p_files) const;
-	bool _step_background_import(); // True when it finished and the scan was completed.
+	bool _step_background_import(bool p_modal_wait = false); // True when it finished and the scan was completed.
 	void _finish_background_import(); // Finishes it at once, with the progress dialog.
 	void _abort_background_import();
 	void _complete_scan_changes(bool p_changed);

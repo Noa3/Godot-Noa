@@ -47,6 +47,7 @@
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_stall_log.h"
+#include "editor/gui/progress_dialog.h"
 #include "editor/import/3d/resource_importer_scene.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/script/script_editor_plugin.h"
@@ -1929,7 +1930,7 @@ bool EditorFileSystem::_can_import_in_background(const Vector<String> &p_files) 
 	return !EditorNode::get_singleton()->is_any_path_used_in_edited_scenes(p_files);
 }
 
-bool EditorFileSystem::_step_background_import() {
+bool EditorFileSystem::_step_background_import(bool p_modal_wait) {
 	ImportJob *job = background_import_job;
 	ERR_FAIL_NULL_V(job, true);
 
@@ -1946,8 +1947,11 @@ bool EditorFileSystem::_step_background_import() {
 		// The previews run the main loop, which can call back into the file system (for example a plugin
 		// opening a scene, which finishes this import). So the job is only used again when it still is the same one.
 		// One preview per call: each one renders two frames, and workers hand over many of them at the same time.
-		const bool made_preview = ResourceImporterScene::has_pending_scene_previews();
-		{
+		// Not while another progress dialog is up (for example the one of a save): the previews run the main loop
+		// again inside that dialog's own main loop, which is too deep. They wait until the dialog is gone.
+		const bool previews_allowed = p_modal_wait || !ProgressDialog::get_singleton() || !ProgressDialog::get_singleton()->has_tasks();
+		const bool made_preview = previews_allowed && ResourceImporterScene::has_pending_scene_previews();
+		if (previews_allowed) {
 			EDITOR_STALL_SCOPE("EditorFileSystem::scene preview (import)");
 			ResourceImporterScene::make_pending_scene_previews(1);
 		}
@@ -1989,7 +1993,7 @@ void EditorFileSystem::_finish_background_import() {
 		_reimport_peek(background_import_job, label, progress);
 		ep->step(label, progress, false);
 		const bool waiting = background_import_job->waiting_for_workers;
-		if (_step_background_import()) {
+		if (_step_background_import(true)) {
 			break;
 		}
 		if (waiting) {

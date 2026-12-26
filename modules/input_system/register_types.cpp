@@ -33,6 +33,7 @@
 #include "input_actions.h"
 #include "input_actions_format.h"
 #include "input_manager.h"
+#include "input_player.h"
 
 #include "core/config/engine.h"
 #include "core/io/resource_loader.h"
@@ -55,6 +56,8 @@ void initialize_input_system_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(InputActionMap);
 	GDREGISTER_CLASS(InputControlScheme);
 	GDREGISTER_CLASS(InputActionSet);
+	GDREGISTER_CLASS(InputPlayer);
+	GDREGISTER_CLASS(InputPlayerManager);
 	actions_loader.instantiate();
 	ResourceLoader::add_resource_format_loader(actions_loader);
 	actions_saver.instantiate();

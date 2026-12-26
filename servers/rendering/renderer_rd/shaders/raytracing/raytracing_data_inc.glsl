@@ -146,6 +146,11 @@ struct MaterialData {
 	float emission_indirect; // BaseMaterial3D emission_indirect_energy, see MaterialResult::emission_indirect.
 	vec3 backlight_color; // BaseMaterial3D backlight plus transmittance, linear.
 	float subsurface_strength; // BaseMaterial3D subsurface_scattering_strength, 0 = off.
+	vec4 transmittance_color; // BaseMaterial3D transmittance_color (linear rgb, strength in alpha), alpha 0 = off.
+	float transmittance_depth;
+	float transmittance_boost;
+	float transmittance_padding0;
+	float transmittance_padding1;
 };
 
 // Bindless index of a MaterialData *_texture.
@@ -172,13 +177,9 @@ float rt_entry_alpha(MaterialData p_mat, float p_alpha, float p_scissor_threshol
 	return p_alpha * rt_instance_alpha(p_mat);
 }
 
-// Light that leaks past the terminator of a BaseMaterial3D. The path tracer has no screen-space blur and no
-// shadow-map thickness, so transmittance and subsurface scattering become a soft glow past the terminator.
-vec3 rt_transmittance_backlight(vec4 p_color, float p_depth, float p_boost) {
-	// Thin objects (small depth) let more light through; boost lifts it further.
-	return p_color.rgb * (p_color.a * (exp(-0.35 * p_depth) * 0.5 + p_boost * 0.5));
-}
-
+// Light that leaks past the terminator of a BaseMaterial3D. The path tracer has no screen-space blur, so
+// backlight and subsurface scattering become a soft glow past the terminator. Transmittance is not part of
+// it: it needs the thickness along the light (lights_transmittance_term()).
 vec3 rt_sss_backlight(vec3 p_albedo, float p_strength, bool p_skin) {
 	vec3 tint = p_skin ? vec3(1.0, 0.45, 0.3) : vec3(1.0);
 	return p_albedo * tint * (0.35 * p_strength);

@@ -756,9 +756,9 @@ void main() {
 	if (sss_strength > 0.0) {
 		m.backlight += rt_sss_backlight(albedo, sss_strength, (rt_entry_material_flags(h.geometry_idx) & RT_MAT_FLAG_SSS_SKIN) != 0u);
 	}
-	if (transmittance_color.a > 0.0) {
-		m.backlight += rt_transmittance_backlight(transmittance_color, transmittance_depth, transmittance_boost);
-	}
+	m.transmittance_color = transmittance_color;
+	m.transmittance_depth = transmittance_depth;
+	m.transmittance_boost = transmittance_boost;
 	// view space -> world space
 	mat3 view_to_world = mat3(inv_view_matrix);
 	m.normal = normalize(view_to_world * normal);
@@ -834,6 +834,9 @@ void main() {
 	m.emission_indirect = mat.emission_indirect;
 	m.normal = final_normal;
 	m.backlight = rt_material_backlight(mat, albedo);
+	m.transmittance_color = mat.transmittance_color;
+	m.transmittance_depth = mat.transmittance_depth;
+	m.transmittance_boost = mat.transmittance_boost;
 
 	// Proximity/distance fade (BaseMaterial3D feature, mirrors raster).
 	if ((mat.flags & (RT_MAT_FLAG_PROXIMITY_FADE | RT_MAT_FLAG_DISTANCE_FADE)) != 0u) {

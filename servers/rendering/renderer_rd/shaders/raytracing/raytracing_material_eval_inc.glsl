@@ -14,6 +14,9 @@ struct MaterialResult {
 	float emission_indirect; // EMISSION_INDIRECT: weight of emissive (and unshaded) radiance on indirect paths.
 	vec3 normal; // Final shading normal (world space, after normal mapping).
 	vec3 backlight; // Light "leaking through" thin/translucent surfaces (BACKLIGHT).
+	vec4 transmittance_color; // SSS_TRANSMITTANCE_COLOR (linear rgb, strength in alpha), alpha 0 = off.
+	float transmittance_depth; // SSS_TRANSMITTANCE_DEPTH
+	float transmittance_boost; // SSS_TRANSMITTANCE_BOOST
 };
 
 // Sensible default for a mid-grey diffuse surface.
@@ -28,6 +31,9 @@ MaterialResult default_material_result(vec3 geometry_normal) {
 	r.emission_indirect = 1.0;
 	r.normal = geometry_normal;
 	r.backlight = vec3(0.0);
+	r.transmittance_color = vec4(0.0);
+	r.transmittance_depth = 0.1;
+	r.transmittance_boost = 0.0;
 	return r;
 }
 

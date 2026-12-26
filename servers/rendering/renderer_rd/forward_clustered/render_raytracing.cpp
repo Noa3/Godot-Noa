@@ -3288,8 +3288,8 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 	// Also weights unshaded albedo, so it is read with the emission feature disabled.
 	mat.emission_indirect = get_float("emission_indirect_energy", 1.0f);
 
-	// Back lighting, transmittance and subsurface scattering. The path tracer has no screen-space blur or
-	// shadow-map thickness, so all three feed one soft light leak past the terminator (see rt_material_backlight()).
+	// Back lighting and subsurface scattering. The path tracer has no screen-space blur, so both feed one soft
+	// light leak past the terminator (see rt_material_backlight()). Transmittance is handled separately.
 	auto get_color = [&](const StringName &p_param, const Color &p_default) -> Color {
 		const Variant v = material_storage->material_get_param(p_material_rid, p_param);
 		return v.get_type() == Variant::COLOR ? ((Color)v).srgb_to_linear() : p_default;
@@ -3301,14 +3301,15 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.backlight_color[2] += c.b;
 	}
 	if (rt_state.transmittance) {
+		// Not a backlight: the shader measures how far each light travels inside the object, like raster does
+		// with the shadow map (see lights_transmittance_term()).
 		const Color c = get_color("transmittance_color", Color(1, 1, 1, 1));
-		// Thin objects (small depth) let more light through; boost lifts it further.
-		const float depth = get_float("transmittance_depth", 0.1f);
-		const float boost = get_float("transmittance_boost", 0.0f);
-		const float amount = c.a * (Math::exp(-0.35f * depth) * 0.5f + boost * 0.5f);
-		mat.backlight_color[0] += c.r * amount;
-		mat.backlight_color[1] += c.g * amount;
-		mat.backlight_color[2] += c.b * amount;
+		mat.transmittance_color[0] = c.r;
+		mat.transmittance_color[1] = c.g;
+		mat.transmittance_color[2] = c.b;
+		mat.transmittance_color[3] = c.a;
+		mat.transmittance_depth = get_float("transmittance_depth", 0.1f);
+		mat.transmittance_boost = get_float("transmittance_boost", 0.0f);
 	}
 
 

@@ -11,7 +11,7 @@ The root `README.md` is a separate, later piece of work. This page is the detail
 1. **Upstream's own 4.9-dev work.** It is not ours and is not listed here. Look at upstream's changelog for it. Everything that is already in 4.8 (for example `Trail3D`, texture streaming, the `net10.0` / C# 14 move) is upstream's too.
 2. **GodotN's work**, which is what this page lists. A few entries are ported upstream pull requests or third-party code, and they say so.
 
-**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `b638e520a3`, 2026-12-26) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
+**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `231165739a`, 2026-12-26) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
 
 **Status tags**
 
@@ -124,6 +124,7 @@ Not switchable, they only remove wrong results: NaN in box-projected reflections
 ![Light maps block in the Inspector](images/changes/light-maps-inspector.png)
 
 - **SpriteSheet and SpriteSlice** (module `sprite_sheet`). Named regions on a texture with pivot, 9-slice border and outline. [SPRITE_SHEET.md](SPRITE_SHEET.md)
+- **Rule tiles** (module `rule_tiles`). The counterpart of Unity's Rule Tile for `TileMapLayer`: `TileRule` (3x3 neighbour conditions: any, this, not this; rotated or mirrored; single or random output), `TileRuleSet` and a `TileRuleResolver` node that re-resolves changed cells and their neighbours while painting. The inspector shows the neighbours as a 3x3 button grid. `TileMapLayer` gets a `cells_updated` signal that is only emitted when something is connected, so other projects behave as before. [RULE_TILES.md](RULE_TILES.md)
 - **NavigationMover2D.** See [Navigation](#navigation).
 - **Tile map scale check.** Measured numbers for `TileMapLayer` with Unity-sized scenes, no engine change. [TILEMAP_SCALE.md](TILEMAP_SCALE.md)
 
@@ -147,6 +148,12 @@ Not switchable, they only remove wrong results: NaN in box-projected reflections
 
 - **Jolt limits raised.** Default `max_bodies` 10240 → 65536, `max_body_pairs` 65536 → 262144, `max_contact_constraints` 20480 → 102400 (PR #441). The effect on memory use was not measured.
 - **Godot Physics 2D.** `Cast Shape` stops fast bodies with CCD (PR #438).
+- **Stable 2D joints** (**option**). `physics/2d/solver/substeps` (default 1) steps the 2D simulation N times per tick, and `physics/2d/solver/joint_split_impulse` (default off) lets `PinJoint2D` correct its position error without adding energy to the velocity. The single switch `physics/2d/solver/stable_joints` (default off) turns on the split impulse and at least two substeps, but only in ticks where an active body has a joint. Measured in the cloud (4 cores, physics benchmark of PR #437), a swinging 30-link chain had a largest joint gap of 57 px by default and 0.96 px with two substeps and the split impulse; scenes without joints cost the same (7.5 vs 7.1 ms with a pile of bodies). `GrooveJoint2D` is not changed. (PR #479)
+- **Unity-style physics queries** (module `unity_api`). `PhysicsQueries` (3D) and `PhysicsQueries2D` wrap `PhysicsDirectSpaceState3D/2D` with the calls Unity users know: `raycast`, `linecast`, sphere/box/capsule casts, overlaps, `check_*` and `closest_point`. They work with Jolt and Godot Physics; layer masks are plain bit masks, and hits are dictionaries. Nothing existing changes. `ComputePenetration` is not included. [UNITY_PHYSICS_QUERIES.md](UNITY_PHYSICS_QUERIES.md)
+- **Physics debugger** (module `physics_debugger`, **option**, **tool**: built for the editor and debug templates only, so release exports do not contain it). `PhysicsDebugger` colours collision shapes by body state, draws a velocity line for awake rigid bodies, and shows object counts, pairs, islands and step time. It warns about fast bodies without continuous collision detection, about reaching the Jolt body limit and about bodies far from the origin. It is off until `debug/physics/debugger/enabled` is set or the node is added, and it never changes the simulation. [PHYSICS_DEBUGGER.md](PHYSICS_DEBUGGER.md)
+
+![Physics debugger overlay](images/physics_debugger.png)
+
 - **Integer division by zero.** `int / 0`, `% 0` and the `Vector*i` forms crashed release templates with SIGFPE because the guard existed only in debug builds. They now report an error and give 0 in release builds too (PR #211).
 
 ### Navigation
@@ -169,6 +176,19 @@ All of these do nothing until a project uses their classes.
 - **Dedicated servers** (module `server_runtime`). `ServerRuntime` for a clean stop, console commands and a log file (text or JSON lines). See also [Export](#export). [SERVER_RUNTIME.md](SERVER_RUNTIME.md)
 - **Parallel and PackedMath** (modules). `Parallel.collect` spreads a calculation over all cores; `PackedMath` runs one calculation over a whole `Packed*Array`, including MultiMesh buffers from position arrays. [PARALLEL.md](PARALLEL.md), [PACKED_MATH.md](PACKED_MATH.md)
 - **`@native`** (GDScript annotation). A pure calculation on typed values is compiled to machine code **at export** (the project files stay unchanged) and runs with the same result as the script. The compiler (zig) is a downloadable tool package. [NATIVE_FUNCTIONS.md](NATIVE_FUNCTIONS.md)
+
+## Platform services and console preparation
+
+GodotN contains no console SDK, header, document or code derived from them, and builds no console port. It only adds a neutral layer that a developer with a console manufacturer's licence can fill in. The public facts, with sources and date, and the differences to upstream that could affect a port are in [CONSOLES.md](CONSOLES.md).
+
+- **PlatformServices** (module `platform_services`, **module**). One interface for what a platform adds around the game: users and sign-in, controller-to-user binding with controller-lost handling, suspend and resume, save limits (they feed `savegame/max_size_mb`), achievements, presence, on-screen keyboard, language, content restrictions and permissions. Without a provider it behaves like a PC with one local, signed-in user. A provider (script or GDExtension) implements only what its platform has; the rest is reported once as "not implemented". Slim exports leave it out when unused. (PR #485)
+- **Console simulator** (module `console_simulator`, **option**, **tool**: editor builds only, no export template contains it). Runs a game on a PC as if on a console: controller-only input, memory and video-memory limits, suspend and resume, several users with controller binding, controller unplug, a safe-area overlay, fixed resolutions and frame rates, denied permissions and content restrictions. Start it with `--console-profile=NAME_OR_FILE`, the project setting `console_simulator/profile` or `ConsoleSimulator.start()`. The built-in profiles `home_like`, `handheld_like` and `low_spec` use example numbers, not the specification of any device. It needs one small core hook, `Input::set_event_filter_function()` (null by default). (PR #493)
+
+## Start-up
+
+- **Animated boot splash** (project settings `application/boot_splash/*`, **option**, all off by default). A project that sets none of them looks and behaves exactly as before. `image` now also takes an SVG, rasterised at the real window size. With an `animation` (Fade In, Pulse, Reveal or Shimmer), a `progress_bar`, `fade_out_time` or a `custom_animation_script`, the splash stays up and keeps moving while the autoloads and the main scene load on a worker thread, then goes straight into the game. The editor and the project manager show their splash with a light shimmer (`--no-splash-animation` turns it off). The SVG module now initialises at core level because the splash is drawn before the scene level exists. An SVG splash gets a baked PNG fallback in exports. Tested in the cloud (software Vulkan); not tested on real GPUs, D3D12, Metal, Compatibility/OpenGL, Windows, macOS, Wayland, Android or iOS. [BOOT_SPLASH.md](BOOT_SPLASH.md) (PR #492)
+
+![Boot splash phases (shown with the pre-rename logo)](images/changes/boot-splash-phases.png)
 
 ## Performance
 
@@ -227,14 +247,15 @@ Only publicly documented behaviour is used, no Unity code or assets.
 
 From [Blazium](https://github.com/blazium-games/blazium) (MIT, copyright headers kept; notes in [BLAZIUM.md](../../misc/noa/BLAZIUM.md)):
 
-- Modules `dotenv`, `dotini`, `dotcsv`, `yaml` and `jwttool`, and further modules `goap`, `httpserver`, `semanticsearch`, `remote_control` and `assettags` (not every Blazium module is in; more are in open pull requests).
+- Modules `dotenv`, `dotini`, `dotcsv`, `yaml` and `jwttool`, and further modules `goap`, `httpserver`, `semanticsearch`, `remote_control` and `assettags`.
+- Nine more modules (PR #456, **module**): `sqlite3` (SQLite databases), `tiled_importer` (Tiled maps), `json_module` (JSON files), `clickertools` (big numbers for clicker games), `socketio`, `rcon`, `dragonbones` (animation), `trenchbroom` (map import) and `navimesh_export`. Seven of them opt in to being left out of slim exports when no class is used. `tiled_importer` and `navimesh_export` are editor-only by default. Their copyright notices are in `COPYRIGHT.txt`. Not every Blazium module is in; one rating document (#83) is still open.
 - **JustAMCP and Autowork.** An MCP server in the editor that lets an AI agent or script drive the editor (scene tree, screenshots, input, export checks) plus test running by `--aw-*` options. It is only active when started with `--enable-mcp`. A stdio bridge (`godot --headless --quiet --mcp-stdio-proxy`) replaces Blazium's Go program, which is not used. [CLI_COMMANDS.md](../../misc/noa/CLI_COMMANDS.md), [MCP_TESTING.md](../../misc/noa/MCP_TESTING.md)
 
 The engine, the editor and exported games contain no language model. The tools above only expose editor functions to an agent that the user runs.
 
 ## Known limits
 
-- **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds and consoles are not in `master`.
+- **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).
 - **Not yet tested in the GUI:** the "Slim Template" source path set in the export dialog and its Cancel button ([SLIM_EXPORT.md](SLIM_EXPORT.md)).
 - **Path tracing** is documented as work in progress and needs Vulkan ray-tracing pipelines; DLSS parts are Windows-only and need NVIDIA's runtime files, which are not in the repository.
 - **Community fix batches 2, 4 and 5** came in untested (see [Fork basics](#fork-basics)).
@@ -248,9 +269,8 @@ Open pull requests at the time of writing, grouped by topic. They are **not** pa
 - **Rendering:** BBLight (SDFGI improvements, #151 and following), god rays (#149), far shadows (#61, #187, #270), volumetric clouds (#121), fog zones (#157, #172, #186), light beams (#153), light budget (#347, #351), neutral tonemapper (#486), terrain (#98, #103, #105) and water (#110), FSR 3.1 (#197), DLSS and XeSS package sources (#189, #191, #451).
 - **Editor:** Puppeteer 2D figures (#482), UI Toolkit (#412), frame debugger (#209, #217), memory profiler (#232), project checker (#139), IK posing (#124, #125, #129), recorder (#481, #496, #506).
 - **Packages:** Level Kit, Cloth Kit, Destruction Kit, Soft Body Kit, Fluid Kit, LOD Kit, Physics Kit, Git Support, Thermal Kit.
-- **Export and platform:** safe file writes (#141), crash recovery of scenes (#144), shader warm-up (#152, #499), PSO tracing (#173), web loading bars (#446), animated boot splash (#492), DirectX 11 compatibility (#165), ARM64 (#502), console preparation (#485, #493, #507).
-- **Blazium:** further modules (#74 to #87, #456).
-- **Integration branches** (#455 to #474) bundle many of the above for testing; they are not extra features.
+- **Export and platform:** safe file writes (#141), crash recovery of scenes (#144), shader warm-up (#152, #499), PSO tracing (#173), web loading bars (#446), DirectX 11 compatibility (#165), ARM64 (#502), external platform template and link tool (#507).
+- **Integration branches** (#455 to #474, some already merged) bundle many of the above for testing; they are not extra features.
 
 ## How to keep this file current
 

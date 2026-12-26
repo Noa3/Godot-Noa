@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualTreeAsset" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A parsed .uxml file.
+	</brief_description>
+	<description>
+		A [VisualTreeAsset] holds the structure of a UXML file. UXML is the layout format of Unity's UI Toolkit: namespaced element names ([code]ui:Label[/code]), [code]name[/code], [code]class[/code] and [code]style[/code] attributes, [code]&lt;Style src="..."/&gt;[/code], [code]&lt;Template&gt;[/code] with [code]&lt;Instance&gt;[/code] and [code]&lt;AttributeOverrides&gt;[/code]. Paths in the Unity form [code]project://database/Assets/...[/code] are mapped to [code]res://Assets/...[/code].
+		Supported elements: VisualElement, Box, GroupBox, Label, Button, RepeatButton, TextField (also multiline), Toggle, Slider, SliderInt, ProgressBar, DropdownField, Foldout, ScrollView, Image, TwoPaneSplitView, TabView/Tab. Other elements load as a plain [VisualElement] with a warning.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_errors" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the problems found while parsing and building, each as [code]path:line: message[/code].
+			</description>
+		</method>
+		<method name="get_source_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the UXML text the asset was parsed from.
+			</description>
+		</method>
+		<method name="instantiate">
+			<return type="VisualElement" />
+			<description>
+				Builds the element tree and returns its root, a [VisualElement] named [code]TemplateContainer[/code]. The caller owns the result.
+			</description>
+		</method>
+		<method name="parse_text">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Parses UXML text and replaces the content.
+			</description>
+		</method>
+	</methods>
+</class>

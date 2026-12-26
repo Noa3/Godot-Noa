@@ -1,0 +1,8 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="VisualTreeAsset" path="res://main.uxml" id="2"]
+
+[node name="Main" type="UIDocument"]
+visual_tree_asset = ExtResource("2")
+script = ExtResource("1")

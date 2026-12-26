@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualElement" inherits="Container" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The basic element of the UI Toolkit module: a styled rectangle with flexbox layout.
+	</brief_description>
+	<description>
+		A [VisualElement] is a [Container] that is styled with USS and arranges its children with flexbox: [code]flex-direction[/code], [code]flex-wrap[/code], [code]flex-grow[/code] / [code]flex-shrink[/code] / [code]flex-basis[/code], [code]align-items[/code], [code]align-self[/code], [code]align-content[/code], [code]justify-content[/code], margins, padding, borders, [code]position: absolute[/code] and the fork's [code]gap[/code]. It is the counterpart of Unity's [code]VisualElement[/code].
+		Other elements ([Label], [Button], [LineEdit], ...) are normal Godot controls. They are styled through the same metadata, so [method UIElements.add_to_class_list] and the other [UIElements] helpers work on any [Control].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_to_class_list">
+			<return type="void" />
+			<param index="0" name="class_name" type="String" />
+			<description>
+				Adds a USS class to the element.
+			</description>
+		</method>
+		<method name="class_list_contains" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="class_name" type="String" />
+			<description>
+				Returns [code]true[/code] if the element has the USS class.
+			</description>
+		</method>
+		<method name="query">
+			<return type="Control" />
+			<param index="0" name="selector" type="String" />
+			<description>
+				Returns the first element below this one that matches the selector (same syntax as in a style sheet, for example [code]"#name"[/code] or [code]".card > Label"[/code]), or [code]null[/code].
+			</description>
+		</method>
+		<method name="query_all">
+			<return type="Control[]" />
+			<param index="0" name="selector" type="String" />
+			<description>
+				Returns all elements below this one that match the selector, in tree order.
+			</description>
+		</method>
+		<method name="refresh_styles">
+			<return type="void" />
+			<description>
+				Resolves the cascade for this element and its descendants now. Style changes through the other methods are applied at the end of the frame.
+			</description>
+		</method>
+		<method name="remove_from_class_list">
+			<return type="void" />
+			<param index="0" name="class_name" type="String" />
+			<description>
+				Removes a USS class from the element.
+			</description>
+		</method>
+		<method name="request_layout">
+			<return type="void" />
+			<description>
+				Asks for the children to be arranged again.
+			</description>
+		</method>
+		<method name="set_style_property">
+			<return type="void" />
+			<param index="0" name="property" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Sets one inline style declaration, for example [code]set_style_property("background-color", "#ff0000")[/code]. An empty value removes it. Inline styles beat every selector.
+			</description>
+		</method>
+		<method name="toggle_in_class_list">
+			<return type="void" />
+			<param index="0" name="class_name" type="String" />
+			<description>
+				Adds the USS class if it is missing, removes it otherwise.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="classes" type="PackedStringArray" setter="set_classes" getter="get_classes" default="PackedStringArray()">
+			USS classes of the element, as in the [code]class[/code] attribute of UXML.
+		</member>
+		<member name="element_name" type="String" setter="set_element_name" getter="get_element_name" default="&quot;&quot;">
+			The element name, matched by [code]#name[/code] selectors. Same as the [code]name[/code] attribute in UXML.
+		</member>
+		<member name="inline_style" type="String" setter="set_inline_style" getter="get_inline_style" default="&quot;&quot;">
+			Inline style declarations, as in the [code]style[/code] attribute of UXML: [code]"width: 100px; color: red"[/code].
+		</member>
+		<member name="style_sheets" type="StyleSheet[]" setter="set_style_sheets" getter="get_style_sheets" default="[]">
+			Style sheets that apply to this element and everything below it.
+		</member>
+	</members>
+</class>

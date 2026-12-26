@@ -6074,6 +6074,14 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin_for_screen(DisplayS
 	draw_graph.add_draw_list_set_viewport(viewport);
 	draw_graph.add_draw_list_set_scissor(viewport);
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		RenderingDeviceObserver::DrawListInfo info;
+		info.region = viewport;
+		observer->draw_list_begin(this, info);
+	}
+#endif
+
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
 
@@ -6203,8 +6211,88 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer, 
 	draw_graph.add_draw_list_set_viewport(viewport_rect);
 	draw_graph.add_draw_list_set_scissor(viewport_rect);
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_draw_list_begin(framebuffer, p_draw_flags, viewport_rect);
+	}
+#endif
+
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
+
+#ifdef DEBUG_ENABLED
+void RenderingDevice::_observer_draw_list_begin(const Framebuffer *p_framebuffer, BitField<DrawFlags> p_draw_flags, const Rect2i &p_region) {
+	RenderingDeviceObserver::DrawListInfo info;
+	info.region = p_region;
+	uint32_t color_index = 0;
+	for (int i = 0; i < p_framebuffer->texture_ids.size(); i++) {
+		const Texture *texture = texture_owner.get_or_null(p_framebuffer->texture_ids[i]);
+		if (texture == nullptr) {
+			continue;
+		}
+		RenderingDeviceObserver::Attachment attachment;
+		attachment.texture = p_framebuffer->texture_ids[i];
+		attachment.format = texture->format;
+		attachment.format_name = texture->format < DATA_FORMAT_MAX ? FORMAT_NAMES[texture->format] : "";
+		attachment.samples = texture->samples;
+		attachment.width = texture->width;
+		attachment.height = texture->height;
+		if (texture->usage_flags & TEXTURE_USAGE_COLOR_ATTACHMENT_BIT) {
+			attachment.is_color = true;
+			attachment.cleared = color_index < 8 && p_draw_flags.has_flag(DrawFlags(DRAW_CLEAR_COLOR_0 << color_index));
+			color_index++;
+		} else if (texture->usage_flags & (TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT)) {
+			attachment.is_depth_stencil = true;
+			attachment.cleared = p_draw_flags.has_flag(DRAW_CLEAR_DEPTH);
+		}
+		info.attachments.push_back(attachment);
+	}
+	observer->draw_list_begin(this, info);
+}
+
+bool RenderingDevice::_observer_draw(bool p_use_indices, uint32_t p_instances, uint32_t p_procedural_vertices, bool p_indirect) {
+	RenderingDeviceObserver::DrawInfo info;
+	info.pipeline = draw_list.state.pipeline;
+	info.shader = draw_list.state.pipeline_shader;
+	info.vertex_array = draw_list.state.vertex_array;
+	info.index_array = draw_list.state.index_array;
+	info.set_count = MIN(draw_list.state.set_count, RenderingDeviceObserver::MAX_SETS);
+	for (uint32_t i = 0; i < info.set_count; i++) {
+		if (draw_list.state.sets[i].pipeline_expected_format != 0) {
+			info.sets[i] = draw_list.state.sets[i].uniform_set;
+		}
+	}
+	info.vertex_count = p_procedural_vertices > 0 ? p_procedural_vertices : draw_list.validation.vertex_array_size;
+	info.index_count = p_use_indices ? draw_list.validation.index_array_count : 0;
+	info.instances = p_instances;
+	info.indexed = p_use_indices;
+	info.indirect = p_indirect;
+	info.primitive_divisor = MAX(draw_list.validation.pipeline_primitive_divisor, 1u);
+	info.viewport = draw_list.viewport;
+	return observer->draw_list_draw(this, info);
+}
+
+void RenderingDevice::_observer_compute_dispatch(uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups) {
+	RenderingDeviceObserver::ComputeInfo info;
+	info.pipeline = compute_list.state.pipeline;
+	info.shader = compute_list.state.pipeline_shader;
+	info.set_count = MIN(compute_list.state.set_count, RenderingDeviceObserver::MAX_SETS);
+	for (uint32_t i = 0; i < info.set_count; i++) {
+		if (compute_list.state.sets[i].pipeline_expected_format != 0) {
+			info.sets[i] = compute_list.state.sets[i].uniform_set;
+		}
+	}
+	info.groups[0] = p_x_groups;
+	info.groups[1] = p_y_groups;
+	info.groups[2] = p_z_groups;
+	observer->compute_list_dispatch(this, info);
+}
+
+String RenderingDevice::get_shader_debug_name(RID p_shader) {
+	const Shader *shader = shader_owner.get_or_null(p_shader);
+	return shader ? shader->name : String();
+}
+#endif
 
 #ifndef DISABLE_DEPRECATED
 Error RenderingDevice::draw_list_begin_split(RID p_framebuffer, uint32_t p_splits, DrawListID *r_split_ids, InitialAction p_initial_color_action, FinalAction p_final_color_action, InitialAction p_initial_depth_action, FinalAction p_final_depth_action, const Vector<Color> &p_clear_color_values, float p_clear_depth, uint32_t p_clear_stencil, const Rect2 &p_region, const Vector<RID> &p_storage_textures) {
@@ -6524,6 +6612,9 @@ void RenderingDevice::draw_list_set_push_constant(DrawListID p_list, const void 
 
 #ifdef DEBUG_ENABLED
 	draw_list.validation.pipeline_push_constant_supplied = true;
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_push_constant(p_data, p_data_size);
+	}
 #endif
 }
 
@@ -6573,6 +6664,11 @@ void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint
 				ERR_FAIL_MSG(vformat("Uniforms supplied for set (%d, which was just freed) are not the same format as required by the pipeline shader. Pipeline shader requires the following bindings:\n%s", i, _shader_uniform_debug(draw_list.state.pipeline_shader)));
 			}
 		}
+	}
+#endif
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording) && !_observer_draw(p_use_indices, p_instances, p_procedural_vertices, false)) {
+		return; // The Frame Debugger asked to leave this draw call out.
 	}
 #endif
 	thread_local LocalVector<RDD::UniformSetID> valid_descriptor_ids;
@@ -6740,6 +6836,12 @@ void RenderingDevice::draw_list_draw_indirect(DrawListID p_list, bool p_use_indi
 	}
 #endif
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording) && !_observer_draw(p_use_indices, 1, 0, true)) {
+		return; // The Frame Debugger asked to leave this draw call out.
+	}
+#endif
+
 	// Prepare descriptor sets if the API doesn't use pipeline barriers.
 	if (!driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS)) {
 		for (uint32_t i = 0; i < draw_list.state.set_count; i++) {
@@ -6808,6 +6910,11 @@ void RenderingDevice::draw_list_set_viewport(DrawListID p_list, const Rect2i &p_
 
 	draw_list.viewport = p_rect;
 	draw_graph.add_draw_list_set_viewport(p_rect);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_viewport(p_rect);
+	}
+#endif
 }
 
 void RenderingDevice::draw_list_enable_scissor(DrawListID p_list, const Rect2 &p_rect) {
@@ -6825,6 +6932,11 @@ void RenderingDevice::draw_list_enable_scissor(DrawListID p_list, const Rect2 &p
 	}
 
 	draw_graph.add_draw_list_set_scissor(rect);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_scissor(rect);
+	}
+#endif
 }
 
 void RenderingDevice::draw_list_disable_scissor(DrawListID p_list) {
@@ -6833,6 +6945,11 @@ void RenderingDevice::draw_list_disable_scissor(DrawListID p_list) {
 	ERR_FAIL_COND(!draw_list.active);
 
 	draw_graph.add_draw_list_set_scissor(draw_list.viewport);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_scissor(draw_list.viewport);
+	}
+#endif
 }
 
 uint32_t RenderingDevice::draw_list_get_current_pass() {
@@ -6855,6 +6972,11 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_switch_to_next_pass() {
 	draw_graph.add_draw_list_next_subpass(RDD::COMMAND_BUFFER_TYPE_PRIMARY);
 
 	_draw_list_start(viewport);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_next_subpass();
+	}
+#endif
 
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
@@ -6902,6 +7024,12 @@ void RenderingDevice::draw_list_end() {
 	}
 
 	draw_list_bound_textures.clear();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_end(this);
+	}
+#endif
 }
 
 /***************************/
@@ -7195,6 +7323,12 @@ RenderingDevice::ComputeListID RenderingDevice::compute_list_begin() {
 
 	draw_graph.add_compute_list_begin();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->compute_list_begin();
+	}
+#endif
+
 	return ID_TYPE_COMPUTE_LIST;
 }
 
@@ -7460,6 +7594,11 @@ void RenderingDevice::compute_list_dispatch(ComputeListID p_list, uint32_t p_x_g
 	}
 	draw_graph.add_compute_list_dispatch(p_x_groups, p_y_groups, p_z_groups);
 	compute_list.state.dispatch_count++;
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_compute_dispatch(p_x_groups, p_y_groups, p_z_groups);
+	}
+#endif
 }
 
 void RenderingDevice::compute_list_dispatch_threads(ComputeListID p_list, uint32_t p_x_threads, uint32_t p_y_threads, uint32_t p_z_threads) {
@@ -7598,6 +7737,11 @@ void RenderingDevice::compute_list_dispatch_indirect(ComputeListID p_list, RID p
 
 	draw_graph.add_compute_list_dispatch_indirect(buffer->driver_id, p_offset);
 	compute_list.state.dispatch_count++;
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_compute_dispatch(0, 0, 0); // The group count lives in the GPU buffer.
+	}
+#endif
 
 	if (buffer->draw_tracker != nullptr) {
 		draw_graph.add_compute_list_usage(buffer->draw_tracker, RDG::RESOURCE_USAGE_INDIRECT_BUFFER_READ);
@@ -7634,6 +7778,12 @@ void RenderingDevice::compute_list_end() {
 	ERR_FAIL_COND(!compute_list.active);
 
 	draw_graph.add_compute_list_end();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->compute_list_end();
+	}
+#endif
 
 	compute_list = ComputeList();
 }
@@ -8477,6 +8627,12 @@ void RenderingDevice::_draw_command_begin_label(String p_label_name, const Color
 void RenderingDevice::draw_command_begin_label(const Span<char> p_label_name, const Color &p_color) {
 	ERR_RENDER_THREAD_GUARD();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->label_begin(p_label_name);
+	}
+#endif
+
 	if (!context->is_debug_utils_enabled()) {
 		if (Engine::get_singleton() && Engine::get_singleton()->is_gpu_markers_enabled()) {
 			WARN_PRINT_ONCE("GPU markers are unavailable for this rendering driver or build.");
@@ -8501,6 +8657,12 @@ void RenderingDevice::draw_command_insert_label(String p_label_name, const Color
 
 void RenderingDevice::draw_command_end_label() {
 	ERR_RENDER_THREAD_GUARD();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->label_end();
+	}
+#endif
 
 	draw_graph.end_label();
 }
@@ -8546,6 +8708,13 @@ RenderingDevice::DriverWorkarounds RenderingDevice::get_driver_workarounds() con
 void RenderingDevice::swap_buffers(bool p_present) {
 	ERR_RENDER_THREAD_GUARD();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->frame_end(this);
+		observer_recording = false;
+	}
+#endif
+
 	GodotProfileZoneGroupedFirst(_profile_zone, "_end_frame");
 	_end_frame();
 
@@ -8557,6 +8726,12 @@ void RenderingDevice::swap_buffers(bool p_present) {
 
 	GodotProfileZoneGrouped(_profile_zone, "_begin_frame");
 	_begin_frame(true);
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer != nullptr) && is_main_instance) {
+		observer_recording = observer->frame_begin();
+	}
+#endif
 }
 
 void RenderingDevice::submit() {

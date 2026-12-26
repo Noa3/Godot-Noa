@@ -44,6 +44,7 @@
 #include "servers/rendering/rendering_device_driver.h"
 #include "servers/rendering/rendering_device_enums.h"
 #include "servers/rendering/rendering_device_graph.h"
+#include "servers/rendering/rendering_device_observer.h"
 
 class RDTextureFormat;
 class RDTextureView;
@@ -2065,6 +2066,21 @@ public:
 	void draw_command_begin_label(const Span<char> p_label_name, const Color &p_color = Color(1, 1, 1, 1));
 	void draw_command_end_label();
 	void draw_command_set_label_prefix(const String &p_prefix);
+
+#ifdef DEBUG_ENABLED
+	// Debug builds only: lets the Frame Debugger watch the commands of single frames.
+	static void set_observer(RenderingDeviceObserver *p_observer) { observer = p_observer; }
+	String get_shader_debug_name(RID p_shader);
+
+private:
+	static inline RenderingDeviceObserver *observer = nullptr;
+	bool observer_recording = false; // True while the frame that is being built is recorded.
+	bool _observer_draw(bool p_use_indices, uint32_t p_instances, uint32_t p_procedural_vertices, bool p_indirect);
+	void _observer_compute_dispatch(uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups);
+	void _observer_draw_list_begin(const Framebuffer *p_framebuffer, BitField<DrawFlags> p_draw_flags, const Rect2i &p_region);
+
+public:
+#endif
 
 	String get_device_vendor_name() const;
 	String get_device_name() const;

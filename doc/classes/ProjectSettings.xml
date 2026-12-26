@@ -3261,6 +3261,19 @@
 		<member name="rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], directional lights with shadows keep casting soft shadows beyond [member DirectionalLight3D.directional_shadow_max_distance]. The shadows are traced through the signed distance field that SDFGI builds, so they come from the large, static geometry that SDFGI sees (terrain, buildings, rocks) and are much softer and coarser than shadow maps. They fade in where the shadow maps fade out.
+			[b]Note:[/b] Only works in the Forward+ renderer, and only while [member Environment.sdfgi_enabled] is [code]true[/code] for the active [Environment]. Shadows can only come from geometry inside the SDFGI cascades, see [member Environment.sdfgi_max_distance].
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/max_distance" type="float" setter="" getter="" default="1000.0">
+			The longest distance, in meters, that a far shadow ray travels towards the light before it is considered unblocked. Rays also stop when they leave the SDFGI cascades.
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/softness" type="float" setter="" getter="" default="2.0">
+			The smallest apparent size of the light, in degrees, used for far shadows. Larger values give wider, softer shadow edges. The [member Light3D.light_angular_distance] of the light is used if it is larger.
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/use_proxies" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], far shadows also include the shapes of [SDFShadowProxy3D] nodes, so that moving objects cast far shadows. Does nothing without such nodes.
+		</member>
 		<member name="rendering/lights_and_shadows/tighter_shadow_caster_culling" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], items that cannot cast shadows into the view frustum will not be rendered into shadow maps.
 			This can increase performance.

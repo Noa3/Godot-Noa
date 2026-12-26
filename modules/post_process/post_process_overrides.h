@@ -99,3 +99,32 @@ public:
 
 	PostProcessFilmGrain();
 };
+
+// Brightens dark areas and darkens bright ones depending on their surroundings (local tone mapping), so a
+// dim interior seen next to a bright exterior keeps its detail. Works on the image before tone mapping.
+class PostProcessLocalExposure : public PostProcessOverride {
+	GDCLASS(PostProcessLocalExposure, PostProcessOverride);
+
+	float shadows = 0.3f;
+	float highlights = 0.3f;
+	float max_stops = 2.0f;
+	float blur_radius = 0.1f;
+	float edge_preserve = 0.6f;
+
+protected:
+	static void _bind_methods();
+
+public:
+	void set_shadows(float p_shadows);
+	float get_shadows() const;
+	void set_highlights(float p_highlights);
+	float get_highlights() const;
+	void set_max_stops(float p_max_stops);
+	float get_max_stops() const;
+	void set_blur_radius(float p_blur_radius);
+	float get_blur_radius() const;
+	void set_edge_preserve(float p_edge_preserve);
+	float get_edge_preserve() const;
+
+	PostProcessLocalExposure();
+};

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Animators" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads and writes the parameters of an [AnimationTree] by name.
+	</brief_description>
+	<description>
+		Gives scripts the familiar "set a parameter by name" way of driving an animation state machine. A name is looked up as a transition condition first ([code]parameters/conditions/name[/code]) and then as any other parameter ([code]parameters/name[/code]), so state machine conditions and blend positions use the same calls. All methods are static. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_bool" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<description>
+				Returns the boolean parameter [param name], or [code]false[/code] and an error if it does not exist.
+			</description>
+		</method>
+		<method name="get_float" qualifiers="static">
+			<return type="float" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<description>
+				Returns the float parameter [param name], or [code]0.0[/code] and an error if it does not exist.
+			</description>
+		</method>
+		<method name="get_integer" qualifiers="static">
+			<return type="int" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<description>
+				Returns the integer parameter [param name], or [code]0[/code] and an error if it does not exist.
+			</description>
+		</method>
+		<method name="get_parameter_names" qualifiers="static">
+			<return type="PackedStringArray" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<description>
+				Returns the names of all parameters of [param tree], without the [code]parameters/[/code] prefix.
+			</description>
+		</method>
+		<method name="has_parameter" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if [param tree] has a parameter or condition called [param name].
+			</description>
+		</method>
+		<method name="reset_trigger" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<description>
+				Sets the trigger [param name] back to [code]false[/code] right away.
+			</description>
+		</method>
+		<method name="set_bool" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="value" type="bool" />
+			<description>
+				Sets the boolean parameter or condition [param name].
+			</description>
+		</method>
+		<method name="set_float" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="value" type="float" />
+			<description>
+				Sets the float parameter [param name].
+			</description>
+		</method>
+		<method name="set_integer" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="value" type="int" />
+			<description>
+				Sets the integer parameter [param name].
+			</description>
+		</method>
+		<method name="set_trigger" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="tree" type="AnimationTree" />
+			<param index="1" name="name" type="String" />
+			<description>
+				Sets the condition [param name] to [code]true[/code] and resets it to [code]false[/code] after two frames, so that exactly one transition can use it.
+			</description>
+		</method>
+	</methods>
+</class>

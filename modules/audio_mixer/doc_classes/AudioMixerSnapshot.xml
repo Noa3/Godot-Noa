@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioMixerSnapshot" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A saved state of the audio buses that can be blended in at any time.
+	</brief_description>
+	<description>
+		A snapshot remembers values of the audio buses: volumes, mute and bypass switches, whether an effect is on, and number settings of effects. Use it for moods such as "menu", "under water" or "combat", and blend between them with [method AudioMixer.transition_to_snapshot].
+		A snapshot only changes the values it contains. Everything else keeps its current value.
+		The values are stored in [member values] as a [Dictionary] from target to value. A target is a text that points at one value of the mixer:
+		[codeblock lang=text]
+		"Music/volume_db"            volume of the bus "Music" in decibels
+		"Music/mute"                 true or false
+		"Music/bypass"               true or false (bypass the effects of the bus)
+		"Music/effect/0/enabled"     the first effect of the bus is on or off
+		"Music/effect/0/cutoff_hz"   a number setting of the first effect
+		[/codeblock]
+		Numbers fade smoothly during a transition. On/off values and whole numbers switch when the transition is halfway.
+		This class is part of the optional [code]audio_mixer[/code] module and can be left out of a build with [code]module_audio_mixer_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply">
+			<return type="void" />
+			<param index="0" name="time" type="float" default="0.0" />
+			<description>
+				Blends the mixer to this snapshot over [param time] seconds. The same as [method AudioMixer.transition_to_snapshot].
+			</description>
+		</method>
+		<method name="capture_all">
+			<return type="void" />
+			<param index="0" name="include_effects" type="bool" default="true" />
+			<description>
+				Stores the current values of all buses, see [method capture_bus].
+			</description>
+		</method>
+		<method name="capture_bus">
+			<return type="void" />
+			<param index="0" name="bus" type="StringName" />
+			<param index="1" name="include_effects" type="bool" default="true" />
+			<description>
+				Stores the current volume, mute and bypass of the bus [param bus]. With [param include_effects] it also stores for every effect whether it is on and all its number settings (for example [code]cutoff_hz[/code] of a filter).
+			</description>
+		</method>
+		<method name="erase_value">
+			<return type="void" />
+			<param index="0" name="target" type="String" />
+			<description>
+				Removes the value for [param target]. The snapshot no longer changes it.
+			</description>
+		</method>
+		<method name="get_targets" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns all targets that this snapshot sets.
+			</description>
+		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="target" type="String" />
+			<param index="1" name="default" type="Variant" default="null" />
+			<description>
+				Returns the value stored for [param target], or [param default] if there is none.
+			</description>
+		</method>
+		<method name="has_value" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="target" type="String" />
+			<description>
+				Returns [code]true[/code] if the snapshot sets [param target].
+			</description>
+		</method>
+		<method name="set_value">
+			<return type="void" />
+			<param index="0" name="target" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets the value for [param target], for example [code]set_value("Music/volume_db", -12.0)[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="values" type="Dictionary" setter="set_values" getter="get_values" default="{}">
+			All values of the snapshot, from target to value.
+		</member>
+	</members>
+</class>

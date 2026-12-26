@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetSnapshotBuffer" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Keeps time stamped states of a networked object and reads the state at any time in between.
+	</brief_description>
+	<description>
+		Stores the states ([Array] of values, one per tracked property) that a remote object had at certain times, oldest first. [method sample] returns the state for a time between two stored states by interpolating, [float], [Vector2], [Vector3], [Color], [Quaternion], [Basis], [Transform2D] and [Transform3D] values smoothly. Other values (booleans, integers, strings, ...) change when the newer state is reached. If the time is newer than the newest state, the buffer continues with the last known speed for up to [member max_extrapolation] seconds and then holds the last state.
+		Objects that have the methods [code]relative_to(other)[/code] (returns a [Vector3]) and [code]moved_by(offset)[/code] (returns a moved copy), such as an exact world position from the large world module, are interpolated through these two methods, so the result stays exact far from the origin.
+		[NetInterpolator] uses this class. Use it directly when you receive states by your own means.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all states.
+			</description>
+		</method>
+		<method name="get_newest_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the time of the newest state, or [code]0.0[/code] if the buffer is empty.
+			</description>
+		</method>
+		<method name="get_oldest_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the time of the oldest state, or [code]0.0[/code] if the buffer is empty.
+			</description>
+		</method>
+		<method name="get_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of stored states.
+			</description>
+		</method>
+		<method name="has_samples_around" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="time" type="float" />
+			<description>
+				Returns [code]true[/code] if there is a state at or before [param time] and one at or after it, so that [method sample] interpolates and does not extrapolate or hold.
+			</description>
+		</method>
+		<method name="interpolate_values" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="from" type="Variant" />
+			<param index="1" name="to" type="Variant" />
+			<param index="2" name="weight" type="float" />
+			<param index="3" name="teleport_distance" type="float" default="0.0" />
+			<description>
+				Interpolates one value the way [method sample] does. If [param teleport_distance] is greater than [code]0.0[/code] and the two positions are further apart, the result is [param from] until [param weight] reaches [code]1.0[/code].
+			</description>
+		</method>
+		<method name="push">
+			<return type="void" />
+			<param index="0" name="time" type="float" />
+			<param index="1" name="values" type="Array" />
+			<description>
+				Adds the state that the object had at [param time] (in seconds, for example server time). States may arrive out of order and are sorted in. A second state with the same time replaces the first. The oldest states are dropped when [member capacity] is exceeded.
+			</description>
+		</method>
+		<method name="sample" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="time" type="float" />
+			<description>
+				Returns the state at [param time]. Returns an empty array if the buffer is empty.
+			</description>
+		</method>
+		<method name="trim_before">
+			<return type="void" />
+			<param index="0" name="time" type="float" />
+			<description>
+				Removes states that are older than needed to sample [param time] and later.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="angle_indices" type="PackedInt32Array" setter="set_angle_indices" getter="get_angle_indices" default="PackedInt32Array()">
+			Indices of the values that are angles in radians. They are interpolated the short way around the circle and are not extrapolated.
+		</member>
+		<member name="capacity" type="int" setter="set_capacity" getter="get_capacity" default="64">
+			The most states that are kept.
+		</member>
+		<member name="max_extrapolation" type="float" setter="set_max_extrapolation" getter="get_max_extrapolation" default="0.25">
+			How many seconds past the newest state the buffer continues with the last known speed. [code]0.0[/code] holds the last state.
+		</member>
+		<member name="teleport_distance" type="float" setter="set_teleport_distance" getter="get_teleport_distance" default="0.0">
+			If two neighboring positions are further apart than this, the object jumps instead of sliding across the map (respawn, teleport). [code]0.0[/code] turns this off.
+		</member>
+	</members>
+</class>

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SurfaceWeather" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Makes the surfaces below a node wet or snowy.
+	</brief_description>
+	<description>
+		Draws wet surfaces, puddles with rain ripples and snow cover over all meshes below [member target]. It uses the [member GeometryInstance3D.material_overlay] of the meshes, so their own materials are not changed and work with any material or shader. Snow lies on faces that look upwards, wet surfaces get darker and glossier, and flat ground collects mirror-like puddles.
+		Add the node as a child of the node that holds your level and set [member wetness] and [member snow], or call [method transition_to] to change the weather over time. While both are [code]0.0[/code] the overlay is taken off the meshes, so a dry level costs nothing. If a mesh already has a material overlay of its own, the weather is added as the last pass of that overlay's [member Material.next_pass] chain, so both show.
+		The weather is only applied while the game runs, not in the editor, so it is never saved into your scenes. It works in Forward+, Mobile and Compatibility. Rain itself (falling drops, sound) is not part of this node.
+		This node is part of an optional module. It does not change existing projects unless you add it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Looks for meshes below [member target] again. Call it after you moved or added meshes in a way that does not add nodes to the tree. New nodes that enter the tree are picked up automatically.
+			</description>
+		</method>
+		<method name="transition_to">
+			<return type="void" />
+			<param index="0" name="wetness" type="float" />
+			<param index="1" name="snow" type="float" />
+			<param index="2" name="duration" type="float" />
+			<description>
+				Changes [member wetness] and [member snow] smoothly to the given values over [param duration] seconds.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the weather is taken off all meshes.
+		</member>
+		<member name="exempt_group" type="StringName" setter="set_exempt_group" getter="get_exempt_group" default="&amp;&quot;weather_exempt&quot;">
+			Meshes in this group do not get the weather, for example indoor floors or a mesh that should stay dry.
+		</member>
+		<member name="noise_scale" type="float" setter="set_noise_scale" getter="get_noise_scale" default="0.35">
+			Size of the large patches of snow, in 1/meters. Higher values give smaller patches.
+		</member>
+		<member name="puddles" type="float" setter="set_puddles" getter="get_puddles" default="0.5">
+			How much of the flat ground collects water when [member wetness] is above [code]0.35[/code]. Puddles are mirror-like and show rain ripples.
+		</member>
+		<member name="ripples" type="float" setter="set_ripples" getter="get_ripples" default="1.0">
+			Strength of the rain ripples in puddles. [code]0.0[/code] turns them off.
+		</member>
+		<member name="snow" type="float" setter="set_snow" getter="get_snow" default="0.0">
+			Amount of snow, from [code]0.0[/code] to [code]1.0[/code]. Snow settles on faces that look upwards and spreads with higher values.
+		</member>
+		<member name="snow_color" type="Color" setter="set_snow_color" getter="get_snow_color" default="Color(0.93, 0.95, 1, 1)">
+			Colour of the snow.
+		</member>
+		<member name="snow_roughness" type="float" setter="set_snow_roughness" getter="get_snow_roughness" default="0.75">
+			Roughness of the snow surface.
+		</member>
+		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;..&quot;)">
+			The node whose meshes ([MeshInstance3D] and [MultiMeshInstance3D], also below it) get the weather. The default is the parent of this node.
+		</member>
+		<member name="wet_darkening" type="float" setter="set_wet_darkening" getter="get_wet_darkening" default="0.7">
+			How much wet surfaces get darker.
+		</member>
+		<member name="wetness" type="float" setter="set_wetness" getter="get_wetness" default="0.0">
+			How wet the surfaces are, from [code]0.0[/code] to [code]1.0[/code]. Wet surfaces get darker and glossier. Above [code]0.35[/code] puddles form on flat ground.
+		</member>
+	</members>
+</class>

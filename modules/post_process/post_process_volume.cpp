@@ -77,6 +77,7 @@ void PostProcessVolume3D::_notification(int p_what) {
 void PostProcessVolume3D::set_global(bool p_global) {
 	global = p_global;
 	notify_property_list_changed();
+	update_gizmos();
 }
 
 bool PostProcessVolume3D::is_global() const {
@@ -85,6 +86,7 @@ bool PostProcessVolume3D::is_global() const {
 
 void PostProcessVolume3D::set_size(const Vector3 &p_size) {
 	size = p_size.max(Vector3());
+	update_gizmos();
 }
 
 Vector3 PostProcessVolume3D::get_size() const {
@@ -93,6 +95,7 @@ Vector3 PostProcessVolume3D::get_size() const {
 
 void PostProcessVolume3D::set_blend_distance(float p_distance) {
 	blend_distance = MAX(p_distance, 0.0f);
+	update_gizmos();
 }
 
 float PostProcessVolume3D::get_blend_distance() const {

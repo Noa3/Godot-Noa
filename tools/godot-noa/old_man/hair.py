@@ -16,6 +16,20 @@ def unit(a):
     return a / (np.linalg.norm(a, axis=-1, keepdims=True) + 1e-12)
 
 
+def push_out(strands, tree, head_v, vn, margin=0.0016):
+    """Keeps hair points outside the skin: a point closer than `margin` along the normal of the nearest vertex is lifted."""
+    pts = np.concatenate(strands)
+    d, i = tree.query(pts)
+    side = np.einsum("ij,ij->i", pts - head_v[i], vn[i])
+    fix = (side < margin) & (d < 0.02)
+    pts[fix] += vn[i][fix] * (margin - side[fix])[:, None]
+    out, k = [], 0
+    for s_ in strands:
+        out.append(pts[k:k + len(s_)])
+        k += len(s_)
+    return out
+
+
 def make_strand(root, n, d0, length, pts=6, gravity=0.0, curl=0.0, rng=None, lift=0.35):
     """Polyline from `root`. d0: wanted growth direction (will be tilted off the skin by `lift`)."""
     d = unit(d0 - n * np.dot(d0, n))
@@ -30,9 +44,9 @@ def make_strand(root, n, d0, length, pts=6, gravity=0.0, curl=0.0, rng=None, lif
     return np.array(p)
 
 
-def ribbons(strands, width, rng, tip=0.25, refs=None):
+def ribbons(strands, width, rng, tip=0.25, refs=None, tones=None):
     """strands: list of (k,3) arrays. Returns verts, faces, uvs (u constant per strand for the colour lookup)."""
-    V, F, UV = [], [], []
+    V, F, UV, COL = [], [], [], []
     for si, s in enumerate(strands):
         k = len(s)
         t = unit(np.gradient(s, axis=0))
@@ -44,15 +58,18 @@ def ribbons(strands, width, rng, tip=0.25, refs=None):
             V.append(s[i] - w[i] * wid[i] / 2)
             V.append(s[i] + w[i] * wid[i] / 2)
         u = rng.random()
+        tone = tones[si] if tones is not None else (1.0, 1.0, 1.0)
         for i in range(k):
             vv = i / (k - 1)
             UV.append((u, vv))
             UV.append((u, vv))
+            COL.append(tone)
+            COL.append(tone)
         for i in range(k - 1):
             a = base + 2 * i
             F.append((a, a + 1, a + 3))
             F.append((a, a + 3, a + 2))
-    return np.array(V), np.array(F), np.array(UV)
+    return np.array(V), np.array(F), np.array(UV), np.array(COL)
 
 
 def build_all(head_v, head_t, joints, lashes, seed=5):
@@ -86,7 +103,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             ln = rng.uniform(0.007, 0.014) * (1.6 if rng.random() < 0.06 else 1.0)
             strands.append(make_strand(r_, n_, d0, ln, 5, gravity=0.12, curl=0.3, rng=rng, lift=0.45))
             refs.append(n_)
-    out["Brows"] = ribbons(strands, 0.00021, rng, 0.25, refs)
+    out["Brows"] = ribbons(strands, 0.00021, rng, 0.25, refs, [(0.78, 0.78, 0.76)] * len(strands))
 
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
     strands, refs = [], []
@@ -110,25 +127,64 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
                 refs.append(np.array([side * 1.0, 0, 0]))
     out["Lashes"] = ribbons(strands, 0.00022, rng, 0.2, refs)
 
-    # ---- sparse white fringe: sides and back below the bald crown, not on the ears
-    cand = np.nonzero((head_v[:, 1] < ey + 0.092) & (head_v[:, 1] > ey - 0.075) &
-                      ((head_v[:, 2] < ez - 0.045) | (np.abs(head_v[:, 0]) > 0.072)) &
-                      (head_v[:, 2] < ez + 0.0))[0]
-    ear = (np.abs(head_v[cand, 0]) > 0.062) & (np.hypot(head_v[cand, 2] - (ez - 0.075), head_v[cand, 1] - (ey - 0.017)) < 0.046)
-    cand = cand[~ear]
-    # temple edge: thin out towards the front
-    keep = rng.random(len(cand)) < np.clip((ez - 0.0 - head_v[cand, 2]) / 0.06 + 0.35, 0.1, 1.0)
-    cand = cand[keep]
-    # about 4500 strands
-    pick = rng.choice(cand, size=min(5200, len(cand)), replace=False)
+    smooth = lambda a_, b_, x_: np.clip((x_ - a_) / (b_ - a_), 0, 1) ** 2 * (3 - 2 * np.clip((x_ - a_) / (b_ - a_), 0, 1))
+    X, Y, Z = head_v[:, 0], head_v[:, 1], head_v[:, 2]
+    my = joints["helper-upper-teeth"][1] + 0.011
+    ear = (np.abs(X) > 0.062) & (np.hypot(Z - (ez - 0.075), Y - (ey - 0.017)) < 0.046)
+
+    def tone_for(n_, dark=0.10):
+        t_ = np.clip(rng.normal(0.68, 0.16, n_), 0.35, 1.0)
+        t_ = np.where(rng.random(n_) < dark, t_ * 0.55, t_)
+        warm = rng.random(n_) < 0.12
+        return [(t, t * 0.99, t * (0.86 if w else 0.95)) for t, w in zip(t_, warm)]
+
+    # ---- scalp hair: tousled white hair from the hairline back, longer at the sides
+    hl = ey + 0.064 - 0.030 * smooth(0.05, 0.078, np.abs(X))
+    scalp = ((Y > hl) | ((Z < ez - 0.05) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
+    cand = np.nonzero(scalp)[0]
+    pick = rng.choice(cand, size=min(60000, 3 * len(cand)), replace=True)
+    centre = np.array([0.0, ey + 0.015, ez - 0.045])
+    strands, refs = [], []
+    for i in pick:
+        r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
+        out_d = unit(np.array([r_[0] - centre[0], 0.0, r_[2] - centre[2]]))
+        flow = unit(out_d * 0.55 + np.array([0, -1.0, 0]) * 0.45 + rng.standard_normal(3) * 0.4)
+        side = smooth(0.04, 0.085, abs(r_[0])) + smooth(ez - 0.02, ez - 0.07, r_[2])
+        ln = rng.uniform(0.020, 0.058) * (1.0 + 0.7 * min(side, 1.0)) * (1.25 if rng.random() < 0.05 else 1.0)
+        strands.append(make_strand(r_, n_, flow, ln, 7, gravity=0.9, curl=1.25, rng=rng, lift=0.5))
+        refs.append(n_)
+    strands = push_out(strands, tree, head_v, vn)
+    out["Hair"] = ribbons(strands, 0.00024, rng, 0.15, refs, tone_for(len(strands), 0.08))
+
+    # ---- beard and moustache
+    edge = ey - 0.050 + 0.022 * smooth(0.03, 0.085, np.abs(X))
+    cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
+    lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
+    mous = (Y > my + 0.008) & (Y < my + 0.024) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
+    lips = (np.abs(X) < 0.029) & (Y > my - 0.0125) & (Y < my + 0.008)
+    nostril = (Y > my + 0.016) & (np.abs(X) < 0.02) & (vn[:, 1] < -0.2)
+    beard = ((cheek & (Y < my + 0.04)) | lower | mous) & ~lips & ~nostril & ~ear & (Y < ey - 0.03)
+    beard |= mous & ~nostril
+    cand = np.nonzero(beard)[0]
+    # thin out towards the upper edge of the cheeks and the neck
+    prob = (1 - 0.75 * smooth(edge[cand] - 0.018, edge[cand], Y[cand])) * (0.45 + 0.55 * smooth(0.652, 0.69, Y[cand]))
+    cand = cand[rng.random(len(cand)) < prob]
+    pick = rng.choice(cand, size=min(52000, len(cand)), replace=False)
     strands, refs = [], []
     for i in pick:
         r_, n_ = head_v[i], vn[i]
-        ln = rng.uniform(0.010, 0.026) * (1.6 if rng.random() < 0.08 else 1.0)
-        side_flow = np.array([np.sign(r_[0]) * 0.2, -1.0, -0.25 * (r_[2] > ez - 0.0)])
-        strands.append(make_strand(r_, n_, unit(side_flow), ln, 6, gravity=0.35, curl=0.6, rng=rng, lift=0.5))
+        is_m = (r_[1] > my + 0.006) and abs(r_[0]) < 0.032
+        low = smooth(my - 0.005, 0.67, r_[1])  # 0 near the mouth, 1 at the chin and below
+        if is_m:
+            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.5, -0.85, 0.35]) + rng.standard_normal(3) * 0.18)
+            ln = rng.uniform(0.012, 0.024)
+        else:
+            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.25 * (1 - low), -1.0, 0.18 + 0.2 * low]) + rng.standard_normal(3) * 0.22)
+            ln = (rng.uniform(0.008, 0.018) * (1 - low) + rng.uniform(0.020, 0.042) * low) * (1.4 if rng.random() < 0.07 else 1.0)
+        strands.append(make_strand(r_, n_, flow, ln * rng.uniform(0.55, 1.45), 4, gravity=0.3, curl=1.0, rng=rng, lift=0.5))
         refs.append(n_)
-    out["HairFringe"] = ribbons(strands, 0.00013, rng, 0.15, refs)
+    strands = push_out(strands, tree, head_v, vn, 0.0012)
+    out["Beard"] = ribbons(strands, 0.00019, rng, 0.2, refs, tone_for(len(strands), 0.14))
     return out
 
 

@@ -211,8 +211,8 @@ def main():
     head.name = "Head"
     jp = dict(zip([str(n) for n in d["joint_names"]], d["joint_pos"]))
     # Eyes. MakeHuman eye sockets are made for a 30 mm helper eye: use a slightly large eye and a slight lid-gap
-    el = make_eye("Eye_L", Vector(M2B(jp["joint-l-eye"])))
-    er = make_eye("Eye_R", Vector(M2B(jp["joint-r-eye"])))
+    el = make_eye("Eye_L", Vector(M2B(jp["joint-l-eye"])) + Vector((0, 0, -0.0013)))
+    er = make_eye("Eye_R", Vector(M2B(jp["joint-r-eye"])) + Vector((0, 0, -0.0013)))
     # Teeth, gums, tongue, mouth interior
     up = jp["helper-upper-teeth"]
     lo = jp["helper-lower-teeth"]
@@ -230,7 +230,7 @@ def main():
     tr = np.concatenate([tr, np.array([(p.vertices[0], p.vertices[2], p.vertices[3]) for p in head.data.polygons])])
     lashes = {k: d[k] for k in ("l_eyelashes_1", "l_eyelashes_2", "r_eyelashes_1", "r_eyelashes_2")}
     hair_objs = []
-    for nm, (hv, hf, huv) in hair_mod.build_all(gco_h, tr, jp, lashes).items():
+    for nm, (hv, hf, huv, hcol) in hair_mod.build_all(gco_h, tr, jp, lashes).items():
         bv = np.stack([hv[:, 0], -hv[:, 2], hv[:, 1]], 1)
         me = bpy.data.meshes.new(nm)
         me.from_pydata(bv.tolist(), [], hf.tolist())
@@ -238,6 +238,8 @@ def main():
         uvl = me.uv_layers.new(name="UVMap")
         loop_uv = huv[np.array([l.vertex_index for l in me.loops])]
         uvl.data.foreach_set("uv", loop_uv.flatten())
+        ca = me.color_attributes.new(name="Col", type="BYTE_COLOR", domain="POINT")
+        ca.data.foreach_set("color", np.concatenate([hcol, np.ones((len(hcol), 1))], 1).flatten().tolist())
         ob = bpy.data.objects.new(nm, me)
         bpy.context.scene.collection.objects.link(ob)
         hair_objs.append(ob)
@@ -273,7 +275,7 @@ def main():
     bpy.ops.export_scene.gltf(filepath=os.path.join(out, "old_man.glb"), export_format="GLB", use_selection=True,
                               export_apply=False, export_morph=True, export_morph_normal=True, export_tangents=True,
                               export_materials="NONE", export_yup=True, export_image_format="NONE",
-                              export_cameras=False, export_lights=False, export_extras=True)
+                              export_cameras=False, export_vertex_color="ACTIVE", export_lights=False, export_extras=True)
     print("OBJECTS", [o.name for o in bpy.data.objects])
     print("HEAD verts", len(head.data.vertices), "shapes", len(head.data.shape_keys.key_blocks))
 

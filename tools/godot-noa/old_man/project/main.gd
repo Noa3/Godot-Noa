@@ -1,9 +1,9 @@
 extends Node3D
 ## Old-man benchmark scene. Arguments after `--`:
 ##   --assets=<dir>        folder with old_man.glb and tex/ (default res://assets)
-##   --light=studio|window|lamp
+##   --light=studio|window|lamp|portrait
 ##   --mode=raster|pt      raster = Forward+, pt = path tracing (needs a ray tracing GPU)
-##   --view=front|three|eyes|macro
+##   --view=front|three|eyes|macro|portrait
 ##   --t=<seconds>         time in the 15 s sequence (stills; default 0)
 ##   --skin=std|noa  --eye=std|noa  --hair=std|noa   materials (std = StandardMaterial3D everywhere)
 ##   --out=<png>           still mode: wait --settle frames, save the viewport, print frame times, quit
@@ -95,7 +95,7 @@ func _load_character(path: String) -> void:
 			tl.set_surface_override_material(0, mats.wet_rim())
 			tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var hair_off := args.has("no-hair")
-	for n in ["Brows", "Lashes", "HairFringe"]:
+	for n in ["Brows", "Lashes", "Hair", "Beard"]:
 		var mi := _find(n) as MeshInstance3D
 		if hair_off:
 			mi.visible = false
@@ -103,7 +103,10 @@ func _load_character(path: String) -> void:
 		var col := Color(0.62, 0.61, 0.59)
 		if n == "Lashes":
 			col = Color(0.20, 0.18, 0.16)
-		mi.set_surface_override_material(0, mats.hair_std(col))
+		var hm := mats.hair_std(col)
+		if n == "Hair" or n == "Beard" or n == "Brows":
+			hm.vertex_color_use_as_albedo = true
+		mi.set_surface_override_material(0, hm)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 func _build_environment() -> void:
@@ -135,6 +138,10 @@ func _build_camera() -> void:
 			look = Vector3(0, 0.79, 0.12)
 			pos = Vector3(0.0, 0.79, 0.62)
 			cam.fov = 8.0
+		"portrait":
+			look = Vector3(0, 0.775, 0.05)
+			pos = Vector3(0, 0.775, 1.05)
+			cam.fov = 14.0
 		"macro":
 			look = Vector3(0.03, 0.74, 0.14)
 			pos = Vector3(0.03, 0.74, 0.5)

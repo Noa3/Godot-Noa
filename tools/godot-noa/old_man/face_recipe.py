@@ -50,7 +50,7 @@ FACE = [
 ]
 
 # Units baked into the neutral face (an alert old man does not have half-closed eyes by default).
-BAKED_UNITS = [("eye-left-opened-up", 0.55), ("eye-right-opened-up", 0.5)]
+BAKED_UNITS = [("eye-left-opened-up", 0.35), ("eye-right-opened-up", 0.3)]
 
 # The 34 FACS-like units of MakeHuman (CC0) used as the base of our blend shape set.
 EXPRESSION_UNITS = [

@@ -261,14 +261,14 @@ def main():
 
     # forehead lines
     fh_win = smooth(0.072, 0.052, np.abs(x)) * smooth(ey + 0.022, ey + 0.034, y) * smooth(ey + 0.092, ey + 0.080, y) * facefront
-    for k in range(5):
-        yk = ey + 0.038 + 0.0105 * k + 0.0032 * (1 - (x / 0.07) ** 2) + 0.0022 * (nz1(30, 100 + k) - 0.5) * 2
+    for k in range(6):
+        yk = ey + 0.036 + 0.0105 * k + 0.0032 * (1 - (x / 0.07) ** 2) + 0.0022 * (nz1(30, 100 + k) - 0.5) * 2
         amp = np.clip((nz1(22, 200 + k) - 0.18) * 2.4, 0, 1)
-        H += fh_win * amp * groove(np.abs(y - yk), 0.00075 + 0.0002 * k, 0.45 + 0.1 * (nz1(40, 300 + k) - 0.5))
+        H += fh_win * amp * groove(np.abs(y - yk), 0.00085 + 0.0002 * k, 0.85 + 0.2 * (nz1(40, 300 + k) - 0.5))
     # glabella: two vertical lines + a short horizontal one at the nose root
     gl_win = smooth(ey + 0.006, ey + 0.012, y) * smooth(ey + 0.030, ey + 0.022, y) * facefront
     for s in (-1, 1):
-        H += gl_win * groove(np.abs(x - s * 0.0055 - 0.0008 * (nz1(12, 400 + s) - 0.5)), 0.0007, 0.3)
+        H += gl_win * groove(np.abs(x - s * 0.0055 - 0.0008 * (nz1(12, 400 + s) - 0.5)), 0.0009, 0.7)
     # crow's feet (rays from the outer eye corners) + lower lid creases
     for s, e in ((1, eL), (-1, eR)):
         cx, cy = e[0] + s * 0.0158, e[1] - 0.001
@@ -276,41 +276,49 @@ def main():
             a = np.radians(a_deg + 4 * (rng.random() - 0.5))
             ex2, ey2 = cx + s * ln * np.cos(a), cy + ln * np.sin(a)
             dd, t = seg_dist(x, y, cx, cy, ex2, ey2)
-            H += facefront * (1 - smooth(0.2, 1.0, t)) * groove(dd, 0.00065, 0.38) * np.clip(nz1(10, 500 + int(a_deg) + 7 * s) * 1.8, 0, 1)
+            H += facefront * (1 - smooth(0.2, 1.0, t)) * groove(dd, 0.00075, 0.7) * np.clip(nz1(10, 500 + int(a_deg) + 7 * s) * 1.8, 0, 1)
         rr = np.hypot(x - e[0], y - e[1])
         below = smooth(e[1] - 0.004, e[1] - 0.010, y) * smooth(0.022, 0.012, np.abs(x - e[0]))
         for k in range(3):
             rk = 0.0165 + 0.0042 * k
-            H += facefront * below * groove(np.abs(rr - rk), 0.0007, 0.34) * np.clip(nz1(14, 600 + k + 3 * s) * 2.0 - 0.15, 0, 1)
+            H += facefront * below * groove(np.abs(rr - rk), 0.0008, 0.6) * np.clip(nz1(14, 600 + k + 3 * s) * 2.0 - 0.15, 0, 1)
     # marionette lines and a secondary nasolabial line
     for s in (-1, 1):
         pts = [(s * 0.027, my - 0.001), (s * 0.030, my - 0.012), (s * 0.028, my - 0.026), (s * 0.024, my - 0.036)]
         dd = poly_dist(x, y, pts)
-        H += facefront * smooth(0.0, 0.01, 0.045 - np.abs(x)) * groove(dd, 0.0011, 0.55)
+        H += facefront * smooth(0.0, 0.01, 0.045 - np.abs(x)) * groove(dd, 0.0013, 1.0)
         pts = [(s * 0.017, my + 0.020), (s * 0.026, my + 0.010), (s * 0.032, my - 0.001)]
-        H += facefront * groove(poly_dist(x, y, pts), 0.0010, 0.4)
+        H += facefront * groove(poly_dist(x, y, pts), 0.0012, 0.8)
     # vertical lip lines (smoker/age lines) around the mouth
     lip_win = smooth(0.030, 0.022, np.abs(x)) * (smooth(my - 0.022, my - 0.004, y) * smooth(my + 0.022, my + 0.004, y))
     lip_win *= 1 - 0.8 * smooth(0.0035, 0.0, np.abs(y - my))
     for i in range(18):
         xi = rng.uniform(-0.026, 0.026)
         wob = 0.0012 * (nz1(8, 700 + i) - 0.5) * 2
-        H += facefront * lip_win * groove(np.abs(x - xi - wob), 0.00026, 0.15) * np.clip(nz1(6, 800 + i) * 2 - 0.2, 0, 1)
+        H += facefront * lip_win * groove(np.abs(x - xi - wob), 0.0003, 0.25) * np.clip(nz1(6, 800 + i) * 2 - 0.2, 0, 1)
     # neck folds (horizontal) and a few cords
     neck_win = smooth(0.0, 0.2, N[..., 2]) * smooth(0.690, 0.680, y) * smooth(0.618, 0.628, y) * smooth(0.06, 0.04, np.abs(x))
     for k in range(4):
         yk = 0.667 - 0.0125 * k + 0.0035 * (x / 0.05) ** 2 + 0.002 * (nz1(30, 900 + k) - 0.5) * 2
-        H += neck_win * groove(np.abs(y - yk), 0.0012, 0.7) * np.clip(nz1(25, 910 + k) * 2.0 - 0.1, 0, 1)
+        H += neck_win * groove(np.abs(y - yk), 0.0014, 1.1) * np.clip(nz1(25, 910 + k) * 2.0 - 0.1, 0, 1)
     # general crepey fine wrinkles (aged skin): anisotropic noise that is weak on the scalp and lips
     crepe = (ndi.gaussian_filter(rng.standard_normal((n, n)).astype(np.float32), (0.5 / mm_px, 0.25 / mm_px)))
-    H += 0.02 * crepe / (crepe.std() + 1e-6) * (1 - scalp_f) * (1 - 0.7 * lips_f)
+    H += 0.07 * crepe / (crepe.std() + 1e-6) * (1 - scalp_f) * (1 - 0.7 * lips_f)
+    # weathered leather network: short crossing fine creases on cheeks, temples and under the eyes
+    cheek_z = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
+    zone = np.clip(cheek_z * 1.4 + smooth(0.052, 0.07, np.abs(x)) * smooth(ey - 0.03, ey + 0.0, y) * smooth(ey + 0.05, ey + 0.03, y) * facefront +
+                   0.7 * np.maximum(smooth(0.03, 0.015, np.hypot(x - ex, y - (ey - 0.02))), smooth(0.03, 0.015, np.hypot(x + ex, y - (ey - 0.02)))), 0, 1) * (1 - lips_f)
+    for si, cell in enumerate((2.8, 4.5)):
+        rg = 1 - np.abs(2 * noise2d(n, cell / mm_px, 91 + si, 2) - 1)
+        net = smooth(0.90, 0.985, rg)
+        H += -0.17 * net * zone * (0.5 + 0.5 * noise2d(n, 9 / mm_px, 95 + si))
     log("macro height done")
 
     # ---------------- colour ----------------
     lf1 = noise2d(n, 18 / mm_px, 21, 3)
     lf2 = noise2d(n, 60 / mm_px, 22, 2)
     blotch = (lf1 - 0.5) * 2
-    base = np.array([0.565, 0.314, 0.223], np.float32)[None, None, :] * np.ones((n, n, 1), np.float32)
+    base = np.array([0.53, 0.305, 0.215], np.float32)[None, None, :] * np.ones((n, n, 1), np.float32)
     mel = 1 + 0.12 * blotch + 0.07 * (lf2 - 0.5) * 2
     alb = base * mel[..., None]
     # haemoglobin: cheeks, nose, ears, bald scalp; weaker forehead
@@ -358,7 +366,7 @@ def main():
     lf3 = noise2d(n, 9 / mm_px, 24, 3)
     alb[..., 0] *= 1 + 0.07 * (lf3 - 0.5) * 2
     alb[..., 1] *= 1 + 0.05 * (noise2d(n, 11 / mm_px, 25, 2) - 0.5) * 2
-    alb *= np.array([1.0, 1.035, 0.99], np.float32)
+    alb *= np.array([1.0, 1.0, 0.98], np.float32)
     # bluish-green veins at the temples and under the eyes
     temple = smooth(0.045, 0.058, np.abs(x)) * smooth(ey - 0.02, ey + 0.0, y) * smooth(ey + 0.06, ey + 0.04, y) * smooth(ez + 0.01, ez - 0.02, z)
     temple = np.maximum(temple, 0.5 * smooth(0.022, 0.012, np.hypot(np.abs(x) - 0.03, y - (ey - 0.022))) * facefront)

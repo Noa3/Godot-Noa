@@ -38,7 +38,7 @@ strength by a mask (nose and cheeks most, lips and scalp least).
 
 ```
 godot --path tools/godot-noa/old_man/project --rendering-method forward_plus -- \
-    --assets=<out dir> --light=studio|window|lamp --mode=raster|pt --view=front|three|eyes|macro \
+    --assets=<out dir> --light=studio|window|lamp|portrait --mode=raster|pt --view=front|three|eyes|macro|portrait \
     --t=<seconds in the sequence> --out=still.png --size=1920x1080 [--settle=N --exposure=F --spp=N --bounces=N]
 ```
 
@@ -61,3 +61,8 @@ widen, small head recoil); 6 to 9 s the smile grows, left side a little earlier 
 Duchenne squint); then a hold with small variations and a warm closed-mouth smile at the end. Blinks follow a fixed
 seeded pattern (one double blink), saccades are small and jump three times a second, breathing moves the head 1 mm
 at 0.24 Hz.
+
+
+## Portrait direction (craggy, white beard, low-key side light)
+
+On Noa's request (mood reference only; the man stays invented) the character has deeper wrinkles, natural weathered skin colour, a full grey-white beard, tousled white hair and a dramatic low-key light: `--light=portrait --view=portrait`. Skin maps are 5120 px (0.217 mm/texel). Cycles reference: `reference/cycles_portrait_v1.png`.

@@ -83,8 +83,10 @@ def eye_mat(d):
     b.inputs["Coat Weight"].default_value = 1.0; b.inputs["Coat Roughness"].default_value = 0.02; b.inputs["Coat IOR"].default_value = 1.38
     b.inputs["Subsurface Weight"].default_value = 0.0
     return m
-def hair_mat():
-    m = bpy.data.materials.new("hair"); m.use_nodes = True; b = m.node_tree.nodes["Principled BSDF"]
+def hair_mat(vc=True):
+    m = bpy.data.materials.new("hair"); m.use_nodes = True; nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    if vc:
+        a = nt.nodes.new("ShaderNodeVertexColor"); a.layer_name = "Col"; nt.links.new(a.outputs["Color"], b.inputs["Base Color"])
     b.inputs["Base Color"].default_value = (0.62, 0.61, 0.60, 1); b.inputs["Roughness"].default_value = 0.45
     return m
 for o in bpy.data.objects:
@@ -94,7 +96,7 @@ for o in bpy.data.objects:
     if n.startswith("Head"): o.data.materials.append(skin)
     elif n.startswith("Eye"): o.data.materials.append(eye_mat(tex_dir) if tex_dir else mat("eye", (0.8, 0.78, 0.74), 0.2, coat=1.0))
     elif n.startswith("TearLine"): o.data.materials.append(mat("wet", (0.62, 0.36, 0.30), 0.06, coat=1.0))
-    elif n in ("Brows", "Lashes", "HairFringe"): o.data.materials.append(hair_mat())
+    elif n in ("Brows", "Lashes", "Hair", "Beard"): o.data.materials.append(hair_mat(n != "Lashes"))
     elif n.startswith("Teeth"): o.data.materials.append(mat("teeth", (0.62, 0.55, 0.40), 0.3))
     else: o.data.materials.append(mat("pink", (0.35, 0.08, 0.07), 0.4))
 sc = bpy.context.scene
@@ -116,8 +118,16 @@ a = math.radians(yaw)
 c.location = ctr + Vector((math.sin(a) * dist, -math.cos(a) * dist, 0)); bc.look_at(c, ctr)
 if "--nohair" in argv:
     for o in bpy.data.objects:
-        if o.name in ("Brows", "Lashes", "HairFringe"): o.hide_render = True
-for pos, e, sz in (((-0.6, -0.8, 0.5), 45, 0.8), ((0.9, -0.5, 0.1), 12, 0.8), ((0.0, 0.9, 0.4), 30, 0.5)):
+        if o.name in ("Brows", "Lashes", "Hair", "Beard"): o.hide_render = True
+LIGHTS = (((-0.6, -0.8, 0.5), 45, 0.8), ((0.9, -0.5, 0.1), 12, 0.8), ((0.0, 0.9, 0.4), 30, 0.5))
+if "--portrait" in argv:
+    # low-key: one softbox high left, a thin hair light behind
+    LIGHTS = (((-0.75, -0.85, 0.42), 16, 0.45), ((0.9, -0.7, -0.1), 0.3, 0.6), ((-0.5, 0.8, 0.4), 14, 0.4))
+    w.node_tree.nodes["Background"].inputs[1].default_value = 0.01
+if cam_mode == "portrait":
+    c.data.sensor_fit = "VERTICAL"; c.data.sensor_height = 24.0; c.data.lens = 12.0 / math.tan(math.radians(7.0))
+    ctr = Vector((0, -0.05, 0.775)); c.location = ctr + Vector((0, -1.0, 0)); bc.look_at(c, ctr)
+for pos, e, sz in LIGHTS:
     ld = bpy.data.lights.new("k", "AREA"); ld.energy = e; ld.size = sz
     lo = bpy.data.objects.new("k", ld); sc.collection.objects.link(lo)
     lo.location = ctr + Vector(pos); bc.look_at(lo, ctr)

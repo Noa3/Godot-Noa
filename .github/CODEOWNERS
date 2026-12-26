@@ -569,6 +569,8 @@
 /tools/godot-noa/                             @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /docs/godot-noa/                              @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /misc/noa/packages/                           @Noa3 @godotengine/tests @godotengine/editor
+/misc/noa/packages/**/tests/*.py              @Noa3 @godotengine/tests @godotengine/editor @godotengine/buildsystem
+/misc/noa/packages/**/tests/*.sh              @Noa3 @godotengine/tests @godotengine/editor @godotengine/buildsystem
 /tests/editor/                                @Noa3 @godotengine/tests @godotengine/editor
 /drivers/aftermath/                           @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /drivers/streamline/                          @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor

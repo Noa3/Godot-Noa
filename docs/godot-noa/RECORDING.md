@@ -1,0 +1,41 @@
+# Recording images, GIFs and videos
+
+Godot-Noa records from a running game like Unity's Recorder. The engine part is the `recorder` module plus changes to the Movie Maker (`servers/movie_writer`); the user part is the optional package `recorder_kit` (`misc/noa/packages/recorder_kit`, see its README for usage).
+
+## What exists in Godot
+
+- **Movie Maker** (`--write-movie <file>`, editor film reel): offline recording of the main window. `--fixed-fps` forces the frame time, audio comes from the dummy audio driver in sync. Writers by extension: `.png` (numbered PNG + WAV), `.avi` (MJPEG), `.ogv` (Theora + Vorbis, editor only). `MovieWriter` can be subclassed from GDExtension, but not from script with audio (the audio block is a raw pointer).
+- Viewport screenshots (`Viewport.get_texture().get_image()`), `SubViewport` of any size, `EditorInterface.get_editor_viewport_3d/2d`.
+- Not there: choosing the source or the size independent of the window, start and stop from the game, motion blur or settle frames, GIF, APNG, animated WebP, H.264/AV1/VP9 files.
+
+## What this stage adds
+
+`MovieWriter` (core, small): the first captured frame decides the movie size (the writer is opened lazily), any viewport can be the source, recording can be paused and resumed (the game keeps running at the same frame time and the audio is drained), disk space is checked every 30 frames and recording stops cleanly below `editor/movie_writer/min_free_space_mb` (512), and two things that make frames better:
+
+- **Samples per frame** (`editor/movie_writer/samples_per_frame`, `shutter`): the main loop runs N times the movie rate and N pictures are averaged (premultiplied by alpha, 8 bit sums in 32 bit). That is real motion blur and antialiasing, because game time and physics advance between the samples. The audio parts of the samples add up to exactly one frame of audio (also when the sample rate is not divisible).
+- **Settle frames** (`settle_frames`): after the game advanced, it stands still (time scale 0, audio not mixed) for K iterations and the picture is taken at the last one. Path tracing, TAA, SDFGI and SSR converge on a still scene, with no ghost from the previous output frame once K is larger than the history length (TAA about 8, path tracing as many frames as you want samples). Costs K+1 iterations per sample.
+
+`MovieCapture` (module `recorder`, singleton): script access, see `modules/recorder/doc_classes/MovieCapture.xml`. The module is left out of slim export templates unless the game uses the class (`can_disable_if_unused`) and with `module_recorder_enabled=no`.
+
+## Codec and patent check (2026-12-26, not legal advice)
+
+| Format | Status | In Godot-Noa |
+| --- | --- | --- |
+| PNG, JPG, EXR sequences, WAV | free | built in |
+| APNG, animated WebP (libwebp, BSD + patent grant), GIF (LZW patent expired 2004) | free | built in (next stage) |
+| Theora video + Vorbis audio in Ogg | BSD, royalty-free (Xiph) | built in (editor) |
+| VP9 (libvpx, BSD + Google patent grant), AV1 (libaom, SVT-AV1, rav1e: BSD + AOMedia royalty-free licence), Opus | free under their licences, but Sisvel runs pools that claim VP9 and AV1 (about EUR 0.11 to 0.32 per consumer device, no software exemption stated; AOMedia disputes it) | not in the editor; optional downloadable encoder later; meanwhile through the developer's own ffmpeg |
+| H.264/AVC | Via LA pool, fees for distributors (in 2026 the streaming fee schedule was raised), x264 is GPL | never bundled; only through the developer's ffmpeg (software encoder or GPU encoder NVENC/AMF/QSV) |
+| H.265/HEVC, AAC | several pools (Access Advance, Via LA, Velos), x265 is GPL | never bundled; only through the developer's ffmpeg |
+| ffmpeg | LGPL or GPL depending on its build | never bundled, never linked; run as an external process through a pipe (arguments as a list, no shell), the path the developer chose or what is on `PATH`. The developer is responsible for the codec license of what they output. No automatic download. |
+
+Sources: Via LA AVC streaming fee change (Tom's Hardware, 2026-04-03), Sisvel AV1 programme page, AOMedia `PATENTS` files of libaom and SVT-AV1.
+
+Defaults for beginners: without ffmpeg a file that plays everywhere they need is Theora/OGV or animated WebP; if ffmpeg is missing the dialog says in one sentence what installing it adds (MP4/MKV/WebM, AV1, H.264) with a link. Nothing is downloaded.
+
+## Plan
+
+1. Stage 1 (done): offline video and PNG sequence, sources, size, samples, settle frames, start/stop, CLI.
+2. Writers: GIF (palette, dithering), APNG, animated WebP, JPG sequence, ffmpeg pipe (mp4, mkv, webm, mov).
+3. Live mode (thread-encoded, little cost), audio capture with the real audio driver.
+4. Editor window (source, size, frame rate, range, output folder and naming, size estimate), single images and EXR.

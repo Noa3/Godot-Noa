@@ -5,6 +5,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | Paket | Inhalt |
 | --- | --- |
 | `decal_kit` | Decals: ein Aufruf setzt Einschuss, Blut oder Fußabdruck nach Fläche und Wetter; Pool, Budget, projizierte und geschnittene Mesh-Decals, am Knochen, Spuren, Pfützen, Malen im Editor |
+| `recorder_kit` | Recording from the game like Unity's Recorder: image sequences and video, offline (every frame fully rendered, audio in sync), the game view, a camera or a single node with a transparent background at any size, motion blur and antialiasing from several samples per frame, path tracing and TAA converge before each frame, start and stop by time or animation, command line |
 | `spline_kit` | Kurvenwerkzeuge auf Path3D/Curve3D: Linien und Spuren wie Unitys Line und Trail Renderer (runde Ecken und Enden, Texturmodi, auch Reifenspuren am Boden), Netze entlang einer Kurve (Straße, Zaun, Rohr, Mauer, Flussbett) mit Kollision und Abschnitten |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 

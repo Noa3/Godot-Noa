@@ -48,7 +48,9 @@ velocity (viscosity) and pull on each other (cohesion). Two and three dimensions
 
 - Needs compute shaders: **Forward+ or Mobile renderer** (Vulkan, Direct3D 12, Metal). With the Compatibility renderer
   and without a window the nodes fall back to the **CPU solver** in script: a few hundred particles (1200 in 3D, 1500
-  in 2D at most), shown as spheres (3D) or blobs (2D). It is meant for small effects and puzzles.
+  in 2D at most), shown as spheres (3D) or blobs (2D). It is meant for small effects and puzzles. In an exported game
+  on Linux or Windows (with native functions on, `gdscript/native_functions`) the CPU solver runs as native code, about
+  12 times faster (3072 particles: 670 ms to 55 ms per frame in a test); in the editor it runs as script.
 - The box does not rotate or scale. Move it with its position.
 - Colliders are simple shapes (box, sphere, capsule, cylinder, plane). Other `CollisionShape` types count as their
   bounding box. Triangle meshes and terrain are not colliders yet; put boxes or a plane there.
@@ -84,6 +86,7 @@ their own numbers (`density_2d`, `particle_spacing_2d`) because a 2D world is me
 ```
 godot --headless --path misc/noa/packages/fluid_kit -s tests/run.gd                                        # CPU solver
 godot --path misc/noa/packages/fluid_kit --rendering-method forward_plus -s tests/run.gd                   # and GPU solver
+godot --headless --path misc/noa/packages/fluid_kit -s tests/solver_reference.gd -- time                  # speed of the CPU solver
 ```
 
 Checks: the floor carries exactly the weight of the water, the volume is kept, the water comes to rest, slime spreads

@@ -225,6 +225,7 @@ void FloatingOrigin::_notification(int p_what) {
 			_update_shader_parameter();
 		} break;
 		case NOTIFICATION_ENTER_TREE: {
+			add_to_group(SNAME("floating_origin")); // So that a WorldAnchor3D finds it.
 			if (!Engine::get_singleton()->is_editor_hint()) {
 				set_physics_process_internal(enabled);
 			}

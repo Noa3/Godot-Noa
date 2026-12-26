@@ -31,6 +31,8 @@
 #include "register_types.h"
 
 #include "floating_origin.h"
+#include "projectile_tracer_3d.h"
+#include "world_anchor_3d.h"
 #include "world_position.h"
 
 #include "core/object/class_db.h"
@@ -42,6 +44,8 @@ void initialize_large_world_module(ModuleInitializationLevel p_level) {
 	WorldPosition::init_settings();
 	GDREGISTER_CLASS(WorldPosition);
 	GDREGISTER_CLASS(FloatingOrigin);
+	GDREGISTER_CLASS(WorldAnchor3D);
+	GDREGISTER_CLASS(ProjectileTracer3D);
 }
 
 void uninitialize_large_world_module(ModuleInitializationLevel p_level) {

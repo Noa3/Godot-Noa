@@ -327,6 +327,7 @@ public:
 	// Each preview renders two frames. p_max_count limits how many are made in one call (-1 = all of them).
 	static void make_pending_scene_previews(int p_max_count = -1);
 	static bool has_pending_scene_previews();
+	static int get_pending_scene_preview_count();
 	static void discard_pending_scene_previews();
 
 	void _pre_fix_global(Node *p_scene, const HashMap<StringName, Variant> &p_options) const;

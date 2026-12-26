@@ -3760,6 +3760,11 @@ bool ResourceImporterScene::has_pending_scene_previews() {
 	return !pending_previews.is_empty();
 }
 
+int ResourceImporterScene::get_pending_scene_preview_count() {
+	MutexLock lock(pending_previews_mutex);
+	return pending_previews.size();
+}
+
 void ResourceImporterScene::make_pending_scene_previews(int p_max_count) {
 	ERR_FAIL_COND(!Thread::is_main_thread());
 	LocalVector<PendingScenePreview> previews;

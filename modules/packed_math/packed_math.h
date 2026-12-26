@@ -42,7 +42,19 @@ class PackedMath : public Object {
 
 	static PackedMath *singleton;
 
-	int parallel_threshold = 32768;
+	int parallel_threshold = 0; // 0: by the cost of each operation, -1: never, above 0: this many elements for every operation.
+
+public:
+	// How much work one element is. Decides from which size an operation is split over the threads.
+	enum Cost {
+		COST_CHEAP, // One or two simple operations per element (add, sum): limited by memory, threads help late.
+		COST_MEDIUM, // A square root or a few more operations (length, normalize, distance).
+		COST_HEAVY, // A matrix per element (transform).
+		COST_BUFFER, // Writes 8 to 16 floats per element (MultiMesh buffers).
+	};
+
+private:
+	bool _use_threads(int p_count, Cost p_cost) const;
 
 protected:
 	static void _bind_methods();

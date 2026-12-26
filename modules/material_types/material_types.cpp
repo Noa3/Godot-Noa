@@ -187,7 +187,8 @@ group_uniforms subsurface;
 uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.6;
 uniform sampler2D sss_mask : filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform vec4 transmittance_color : source_color = vec4(0.85, 0.2, 0.12, 1.0);
-uniform float transmittance_depth : hint_range(0.0, 2.0, 0.01) = 0.1;
+// Distance in cm at which light shining through falls to 37 percent (ears are about 0.5 cm thick). Needs a light with shadows.
+uniform float light_distance_cm : hint_range(0.05, 20.0, 0.05) = 0.6;
 uniform float transmittance_boost : hint_range(0.0, 1.0, 0.01) = 0.2;
 
 group_uniforms fuzz;
@@ -215,7 +216,7 @@ void fragment() {
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// Light that shines through thin parts. Only Forward+ has it (the Mobile shader does not compile with it).
 	SSS_TRANSMITTANCE_COLOR = transmittance_color;
-	SSS_TRANSMITTANCE_DEPTH = transmittance_depth;
+	SSS_TRANSMITTANCE_DEPTH = light_distance_cm * 0.0825; // The engine's depth is 8.25 times the distance in meters.
 	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
 #endif
 
@@ -229,6 +230,100 @@ void fragment() {
 
 SkinMaterial::SkinMaterial() {
 	_use_shader(SNAME("SkinMaterial"), skin_shader_code);
+}
+
+static const char *translucent_shader_code = R"GDSHADER(
+// Godot-Noa: shader of TranslucentMaterial (wax, leaves, marble, snow and other light-through materials).
+shader_type spatial;
+// Double sided: leaves and thin shells are single surfaces, and the shadow map needs the back face of them to measure thickness.
+render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
+
+group_uniforms surface;
+uniform vec4 albedo : source_color = vec4(0.93, 0.84, 0.66, 1.0);
+uniform sampler2D albedo_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float normal_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.45;
+uniform float specular : hint_range(0.0, 1.0, 0.01) = 0.5;
+uniform vec2 uv_scale = vec2(1.0, 1.0);
+
+group_uniforms subsurface;
+// Strength of the screen-space scattering. It also scales the light shining through (the engine multiplies both).
+uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.7;
+uniform sampler2D sss_mask : filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform vec4 transmittance_color : source_color = vec4(1.0, 0.62, 0.3, 1.0);
+// Distance in cm at which light shining through falls to 37 percent. Needs a light with shadows.
+uniform float light_distance_cm : hint_range(0.05, 50.0, 0.05) = 1.5;
+uniform float transmittance_boost : hint_range(0.0, 1.0, 0.01) = 0.3;
+
+void fragment() {
+	vec2 uv = UV * uv_scale;
+	ALBEDO = albedo.rgb * texture(albedo_texture, uv).rgb;
+	ROUGHNESS = roughness;
+	SPECULAR = specular;
+	NORMAL_MAP = texture(normal_texture, uv).rgb;
+	NORMAL_MAP_DEPTH = normal_strength;
+	SSS_STRENGTH = sss_strength * texture(sss_mask, uv).r;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	SSS_TRANSMITTANCE_COLOR = transmittance_color;
+	SSS_TRANSMITTANCE_DEPTH = light_distance_cm * 0.0825; // The engine's depth is 8.25 times the distance in meters.
+	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
+#endif
+}
+)GDSHADER";
+
+TranslucentMaterial::TranslucentMaterial() {
+	_use_shader(SNAME("TranslucentMaterial"), translucent_shader_code);
+	set_preset(PRESET_WAX);
+	preset = PRESET_CUSTOM; // The values are wax, but the inspector should not claim a preset the user may have changed.
+}
+
+void TranslucentMaterial::set_preset(Preset p_preset) {
+	preset = p_preset;
+	// Light distance in cm is the e-fold distance of the transmitted light. Skin and marble follow the diffusion lengths of
+	// Jensen et al. 2001 (about 0.4 cm and 0.85 cm for red), wax, leaf and snow are artistic estimates.
+	struct PresetValues {
+		Color albedo;
+		float roughness;
+		float sss_strength;
+		Color transmittance_color;
+		float light_distance_cm;
+		float boost;
+	};
+	static const PresetValues values[PRESET_MAX] = {
+		{ Color(), 0, 0, Color(), 0, 0 }, // custom: nothing is changed
+		{ Color(0.93, 0.84, 0.66), 0.45f, 0.7f, Color(1.0, 0.62, 0.3), 1.5f, 0.3f }, // wax
+		{ Color(0.22, 0.5, 0.1), 0.55f, 0.8f, Color(0.6, 1.0, 0.25), 1.0f, 0.3f }, // leaf (the light through is multiplied by the albedo, so the colour is bright)
+		{ Color(0.92, 0.9, 0.86), 0.15f, 0.6f, Color(0.95, 0.92, 0.85), 0.85f, 0.2f }, // marble
+		{ Color(0.95, 0.97, 1.0), 0.6f, 0.7f, Color(0.65, 0.85, 1.0), 4.0f, 0.3f }, // snow
+	};
+	if (p_preset != PRESET_CUSTOM) {
+		const PresetValues &v = values[p_preset];
+		set_shader_parameter("albedo", v.albedo);
+		set_shader_parameter("roughness", v.roughness);
+		set_shader_parameter("sss_strength", v.sss_strength);
+		set_shader_parameter("transmittance_color", v.transmittance_color);
+		set_shader_parameter("light_distance_cm", v.light_distance_cm);
+		set_shader_parameter("transmittance_boost", v.boost);
+	}
+	notify_property_list_changed();
+}
+
+TranslucentMaterial::Preset TranslucentMaterial::get_preset() const {
+	return preset;
+}
+
+void TranslucentMaterial::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_preset", "preset"), &TranslucentMaterial::set_preset);
+	ClassDB::bind_method(D_METHOD("get_preset"), &TranslucentMaterial::get_preset);
+	// Not stored: a preset only fills in the values below it, which are stored themselves.
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "preset", PROPERTY_HINT_ENUM, "Custom,Wax,Leaf,Marble,Snow", PROPERTY_USAGE_EDITOR), "set_preset", "get_preset");
+
+	BIND_ENUM_CONSTANT(PRESET_CUSTOM);
+	BIND_ENUM_CONSTANT(PRESET_WAX);
+	BIND_ENUM_CONSTANT(PRESET_LEAF);
+	BIND_ENUM_CONSTANT(PRESET_MARBLE);
+	BIND_ENUM_CONSTANT(PRESET_SNOW);
 }
 
 static const char *hair_shader_code = R"GDSHADER(

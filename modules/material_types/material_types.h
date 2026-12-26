@@ -85,6 +85,36 @@ public:
 	SkinMaterial();
 };
 
+// Wax, leaves, marble, snow: light shines through thin parts (needs a light with shadows) and scatters under the surface.
+// The preset fills in values that work at once, with distances in centimeters.
+class TranslucentMaterial : public ShaderPresetMaterial {
+	GDCLASS(TranslucentMaterial, ShaderPresetMaterial);
+
+public:
+	enum Preset {
+		PRESET_CUSTOM,
+		PRESET_WAX,
+		PRESET_LEAF,
+		PRESET_MARBLE,
+		PRESET_SNOW,
+		PRESET_MAX,
+	};
+
+private:
+	Preset preset = PRESET_CUSTOM;
+
+protected:
+	static void _bind_methods();
+
+public:
+	void set_preset(Preset p_preset);
+	Preset get_preset() const;
+
+	TranslucentMaterial();
+};
+
+VARIANT_ENUM_CAST(TranslucentMaterial::Preset);
+
 // Hair and fur cards: anisotropic highlight along the strands, root to tip colour, translucency.
 class HairMaterial : public ShaderPresetMaterial {
 	GDCLASS(HairMaterial, ShaderPresetMaterial);

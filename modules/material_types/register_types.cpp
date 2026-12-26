@@ -34,7 +34,24 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/editor_node.h"
+#include "editor/inspector/editor_inspector.h"
+#include "editor/translucency_hint_plugin.h"
+
+static void _editor_init() {
+	Ref<EditorInspectorPluginTranslucencyHint> plugin;
+	plugin.instantiate();
+	EditorInspector::add_inspector_plugin(plugin);
+}
+#endif
+
 void initialize_material_types_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		EditorNode::add_init_callback(_editor_init);
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
@@ -42,6 +59,7 @@ void initialize_material_types_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SheenMaterial);
 	GDREGISTER_CLASS(IridescentMaterial);
 	GDREGISTER_CLASS(SkinMaterial);
+	GDREGISTER_CLASS(TranslucentMaterial);
 	GDREGISTER_CLASS(HairMaterial);
 	GDREGISTER_CLASS(EyeMaterial);
 }

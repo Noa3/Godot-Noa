@@ -30,6 +30,7 @@
 
 #include "unity_project.h"
 
+#include "unity_input.h"
 #include "unity_yaml.h"
 
 #include "core/config/project_settings.h"
@@ -246,5 +247,15 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 	f->store_line("[unity_import]");
 	f->store_line("");
 	f->store_line("source_unity_version=\"" + unity_version.c_escape() + "\"");
+	f->store_line("");
+	// Input: the old Input Manager axes and the Input System action asset (a no-op for the engine without the
+	// input_system module, where these settings are only stored).
+	Vector<String> input_warnings;
+	for (const String &line : UnityInput::make_project_settings(p_dir, input_warnings)) {
+		f->store_line(line);
+	}
+	for (const String &warning : input_warnings) {
+		WARN_PRINT(warning);
+	}
 	return OK;
 }

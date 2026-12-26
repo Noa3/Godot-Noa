@@ -85,6 +85,25 @@ float rt_ndc_depth(vec3 p_world_pos) {
 	return clip_pos.z / clip_pos.w;
 }
 
+#ifdef RT_LIGHT_REUSE_ENABLED
+// Light reservoirs of the primary hits, one texel per pixel, two frames. See lights_evaluate_direct_lighting_reuse().
+layout(set = 0, binding = 42, rgba32ui) uniform uimage2D rt_reservoirs_0;
+layout(set = 0, binding = 43, rgba32ui) uniform uimage2D rt_reservoirs_1;
+
+// A frame writes the image selected by its parity and reads the other one.
+uvec4 rt_reservoir_load_prev(ivec2 p_pixel) {
+	return get_rt_param(RT_PARAM_LIGHT_REUSE_PARITY) < 0.5 ? imageLoad(rt_reservoirs_1, p_pixel) : imageLoad(rt_reservoirs_0, p_pixel);
+}
+
+void rt_reservoir_store_cur(ivec2 p_pixel, uvec4 p_value) {
+	if (get_rt_param(RT_PARAM_LIGHT_REUSE_PARITY) < 0.5) {
+		imageStore(rt_reservoirs_0, p_pixel, p_value);
+	} else {
+		imageStore(rt_reservoirs_1, p_pixel, p_value);
+	}
+}
+#endif
+
 #ifdef DLSS_RR_ENABLED
 layout(set = 0, binding = 9, rgba16f) uniform image2D dlss_rr_diffuse_albedo;
 layout(set = 0, binding = 10, rgba16f) uniform image2D dlss_rr_specular_albedo;

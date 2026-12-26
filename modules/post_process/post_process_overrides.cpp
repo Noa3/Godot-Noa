@@ -218,3 +218,76 @@ float PostProcessLocalExposure::get_edge_preserve() const {
 PostProcessLocalExposure::PostProcessLocalExposure() {
 	set_intensity(1.0f);
 }
+
+/* Ambient occlusion */
+
+void PostProcessAmbientOcclusion::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_method", "method"), &PostProcessAmbientOcclusion::set_method);
+	ClassDB::bind_method(D_METHOD("get_method"), &PostProcessAmbientOcclusion::get_method);
+	ClassDB::bind_method(D_METHOD("set_radius", "radius"), &PostProcessAmbientOcclusion::set_radius);
+	ClassDB::bind_method(D_METHOD("get_radius"), &PostProcessAmbientOcclusion::get_radius);
+	ClassDB::bind_method(D_METHOD("set_strength", "strength"), &PostProcessAmbientOcclusion::set_strength);
+	ClassDB::bind_method(D_METHOD("get_strength"), &PostProcessAmbientOcclusion::get_strength);
+	ClassDB::bind_method(D_METHOD("set_power", "power"), &PostProcessAmbientOcclusion::set_power);
+	ClassDB::bind_method(D_METHOD("get_power"), &PostProcessAmbientOcclusion::get_power);
+	ClassDB::bind_method(D_METHOD("set_direct_light_affect", "direct_light_affect"), &PostProcessAmbientOcclusion::set_direct_light_affect);
+	ClassDB::bind_method(D_METHOD("get_direct_light_affect"), &PostProcessAmbientOcclusion::get_direct_light_affect);
+
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "method", PROPERTY_HINT_ENUM, "SSAO,GTAO"), "set_method", "get_method");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "radius", PROPERTY_HINT_RANGE, "0.01,16,0.01,or_greater,suffix:m"), "set_radius", "get_radius");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "strength", PROPERTY_HINT_RANGE, "0,16,0.01,or_greater"), "set_strength", "get_strength");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "power", PROPERTY_HINT_RANGE, "0.01,16,0.01,or_greater"), "set_power", "get_power");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "direct_light_affect", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_direct_light_affect", "get_direct_light_affect");
+
+	BIND_ENUM_CONSTANT(METHOD_SSAO);
+	BIND_ENUM_CONSTANT(METHOD_GTAO);
+}
+
+void PostProcessAmbientOcclusion::set_method(Method p_method) {
+	method = p_method;
+	emit_changed();
+}
+
+PostProcessAmbientOcclusion::Method PostProcessAmbientOcclusion::get_method() const {
+	return method;
+}
+
+void PostProcessAmbientOcclusion::set_radius(float p_radius) {
+	radius = MAX(p_radius, 0.01f);
+	emit_changed();
+}
+
+float PostProcessAmbientOcclusion::get_radius() const {
+	return radius;
+}
+
+void PostProcessAmbientOcclusion::set_strength(float p_strength) {
+	strength = MAX(p_strength, 0.0f);
+	emit_changed();
+}
+
+float PostProcessAmbientOcclusion::get_strength() const {
+	return strength;
+}
+
+void PostProcessAmbientOcclusion::set_power(float p_power) {
+	power = MAX(p_power, 0.01f);
+	emit_changed();
+}
+
+float PostProcessAmbientOcclusion::get_power() const {
+	return power;
+}
+
+void PostProcessAmbientOcclusion::set_direct_light_affect(float p_direct_light_affect) {
+	direct_light_affect = CLAMP(p_direct_light_affect, 0.0f, 1.0f);
+	emit_changed();
+}
+
+float PostProcessAmbientOcclusion::get_direct_light_affect() const {
+	return direct_light_affect;
+}
+
+PostProcessAmbientOcclusion::PostProcessAmbientOcclusion() {
+	set_intensity(1.0f);
+}

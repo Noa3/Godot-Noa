@@ -1601,6 +1601,33 @@ float g_sss_wrap = 0.0;
 
 #ifndef MODE_RENDER_DEPTH
 
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+// Multiple-scattering energy compensation for renderers without the DFG lookup texture (Compatibility).
+// Single-scattering specular loses energy on rough surfaces, which makes rough metals too dark. Forward+ undoes this
+// with the DFG lookup texture, see get_energy_compensation() in scene_forward_clustered_inc.glsl (Filament, listing "energycompensationimpl").
+// This is a polynomial fit of the same directional albedo E(roughness, NdotV) that integrate_dfg.glsl stores in the green channel,
+// so the renderers agree. The mean error of the compensation factor is below 2 %, the worst case about 10 % at grazing angles.
+float multiscatter_directional_albedo(float p_roughness, float p_NdotV) {
+	float r = clamp(p_roughness, 0.04, 1.0);
+	float n = clamp(p_NdotV, 0.05, 1.0);
+	float r2 = r * r;
+#ifdef SPECULAR_DFG_HEIGHT_CORRELATED
+	float e = 1.019736 + n * (0.067174 + n * (0.286188 + n * (-1.061541 + n * 0.612972))) + r * (-0.721318 + n * (0.074741 + n * (2.598833 + n * -1.112982))) + r2 * (1.896736 + n * (-3.582526 + n * 0.033193)) + r2 * r * (-1.957545 + n * 1.422631) + r2 * r2 * 0.719416;
+#else
+	float e = 0.975971 + n * (0.655901 + n * (-0.859781 + n * (-0.250018 + n * 0.344595))) + r * (-1.992728 + n * (0.964809 + n * (3.683141 + n * -1.179236))) + r2 * (3.838666 + n * (-6.533296 + n * -0.895365)) + r2 * r * (-2.259371 + n * 3.689950) + r2 * r2 * 0.119554;
+#endif // SPECULAR_DFG_HEIGHT_CORRELATED
+	return clamp(e, 0.25, 1.0);
+}
+
+vec3 multiscatter_energy_compensation(vec3 f0, float roughness, float NdotV) {
+	float inv_e = 1.0 / multiscatter_directional_albedo(roughness, NdotV);
+	return vec3(1.0) + f0 * (inv_e - 1.0);
+}
+
+// Applied to direct and indirect specular, set once per fragment in main().
+vec3 energy_compensation = vec3(1.0);
+#endif // MULTISCATTER_SPECULAR_ENABLED
+
 #if !defined(USE_VERTEX_LIGHTING) || defined(USE_SH_LIGHTMAP)
 #if !defined(DISABLE_LIGHT_DIRECTIONAL) || !defined(DISABLE_LIGHT_OMNI) || !defined(DISABLE_LIGHT_SPOT) || !defined(DISABLE_LIGHT_AREA) || defined(USE_ADDITIVE_LIGHTING) || defined(USE_SH_LIGHTMAP)
 
@@ -1799,7 +1826,11 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 	float f90 = clamp(50.0 * f0.g, 0.0, 1.0);
 	vec3 F = f0 + (f90 - f0) * cLdotH5;
 
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+	vec3 specular_brdf_NL = energy_compensation * cNdotL * D * F * G;
+#else
 	vec3 specular_brdf_NL = cNdotL * D * F * G;
+#endif
 
 	specular_light += specular_brdf_NL * light_color * attenuation * cc_attenuation * specular_amount;
 #endif
@@ -2585,6 +2616,9 @@ void main() {
 	vec3 lightmap_specular_light = vec3(0.0);
 	vec3 diffuse_light = vec3(0.0, 0.0, 0.0);
 	vec3 ambient_light = vec3(0.0, 0.0, 0.0);
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	float environment_ambient_luminance = 0.0; // Godot-Noa: ambient light of the environment before GI and occlusion.
+#endif
 
 #ifdef BASE_PASS
 	/////////////////////// LIGHTING //////////////////////////////
@@ -2679,6 +2713,9 @@ void main() {
 #if defined(CUSTOM_IRRADIANCE_USED)
 	ambient_light = mix(ambient_light, custom_irradiance.rgb, custom_irradiance.a);
 #endif // CUSTOM_IRRADIANCE_USED
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	environment_ambient_luminance = dot(ambient_light, vec3(0.3, 0.59, 0.11));
+#endif
 
 #ifndef DISABLE_LIGHTMAP
 #ifdef USE_LIGHTMAP_CAPTURE
@@ -2798,15 +2835,35 @@ void main() {
 #endif // USE_LIGHTMAP_CAPTURE
 #endif // !DISABLE_LIGHTMAP
 
+#ifdef MULTI_BOUNCE_OCCLUSION_ENABLED
+	// Godot-Noa: multi-bounce ambient-occlusion approximation, same as in the Forward+ renderer:
+	// https://blog.selfshadow.com/publications/s2016-shading-course/activision/s2016_pbs_activision_occlusion.pdf#page=78
+	{
+		vec3 a = vec3(2.0404) * albedo - vec3(0.3324);
+		vec3 b = vec3(-4.7951) * albedo + vec3(0.6417);
+		vec3 c = vec3(2.7552) * albedo + vec3(0.6903);
+		vec3 x = vec3(ao);
+		vec3 bounce_occlusion = max(x, ((x * a + b) * x + c) * x);
+		ambient_light *= bounce_occlusion;
+	}
+#else // MULTI_BOUNCE_OCCLUSION_ENABLED
 	ambient_light *= ao;
+#endif // MULTI_BOUNCE_OCCLUSION_ENABLED
 #ifndef SPECULAR_OCCLUSION_DISABLED
 #ifdef BENT_NORMAL_MAP_USED
 	float cos_b = max(dot(reflect(-view, normal), bent_normal_vector), 0.0);
-	float specular_occlusion = clamp((ao - (1.0 - cos_b)) / roughness, 0.0, 1.0);
+	// A mirror (roughness 0) would divide by zero here, and 0 / 0 is not a number when ao is 1 and the reflection points away from the bent normal.
+	float specular_occlusion = clamp((ao - (1.0 - cos_b)) / max(roughness, 0.01), 0.0, 1.0);
 	specular_occlusion = mix(specular_occlusion, cos_b * (1.0 - ao), roughness);
 	specular_light *= specular_occlusion;
 #else // BENT_NORMAL_MAP_USED
 	float specular_occlusion = (ambient_light.r * 0.3 + ambient_light.g * 0.59 + ambient_light.b * 0.11) * 2.0; // Luminance of ambient light.
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	if (environment_ambient_luminance > 0.001) {
+		// Measure it against the ambient light of the environment, so a dark environment does not hide reflections.
+		specular_occlusion = max(specular_occlusion, specular_occlusion / environment_ambient_luminance);
+	}
+#endif
 	specular_occlusion = min(specular_occlusion * 4.0, 1.0); // This multiplication preserves speculars on bright areas.
 
 	float reflective_f = (1.0 - roughness) * metallic;
@@ -2840,6 +2897,12 @@ void main() {
 
 		float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
 		vec2 env = vec2(-1.04, 1.04) * a004 + r.zw;
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+		// The approximation above has its own directional albedo (env.x + env.y), so the indirect light is compensated with that one,
+		// which keeps a white metal sphere in a white world exactly as bright as the world. The direct light uses the fitted albedo.
+		energy_compensation = multiscatter_energy_compensation(f0, roughness, ndotv);
+		specular_light *= vec3(1.0) + f0 * (1.0 / max(env.x + env.y, 0.1) - 1.0);
+#endif
 		specular_light *= env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0);
 #endif
 	}

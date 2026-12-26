@@ -7651,7 +7651,8 @@ void EditorNode::find_all_instances_inheriting_path_in_node(Node *p_root, Node *
 }
 
 void EditorNode::preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes) {
-	EditorProgress progress("preload_reimporting_scene", TTR("Preparing scenes for reload"), editor_data.get_edited_scene_count());
+	// Not a modal dialog: opening one runs the main loop (a whole frame) and this is quick work.
+	EditorProgress progress("preload_reimporting_scene", TTR("Preparing scenes for reload"), editor_data.get_edited_scene_count(), false, true);
 
 	int original_edited_scene_idx = editor_data.get_edited_scene();
 
@@ -8903,7 +8904,13 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["input_devices/joypads/ignore_joypad_on_unfocused_application"] = true;
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
+	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
+	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;
+	settings["rendering/reflections/specular_occlusion/relative_to_environment"] = true;
+	settings["rendering/reflections/specular_dfg/height_correlated"] = true;
+	settings["rendering/textures/detail_normal/whiteout_blend"] = true;
+	settings["rendering/textures/triplanar/whiteout_normal_blend"] = true;
 	settings["rendering/environment/subsurface_scattering/round_kernel"] = true;
 	settings["rendering/environment/subsurface_scattering/depth_aware"] = true;
 	settings["rendering/environment/subsurface_scattering/wrap_light"] = true;

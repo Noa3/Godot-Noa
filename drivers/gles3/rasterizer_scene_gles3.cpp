@@ -4781,6 +4781,18 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 		if (!config->specular_occlusion) {
 			global_defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
 		}
+		if (config->multi_bounce_occlusion) {
+			global_defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
+		}
+		if (config->specular_occlusion_relative) {
+			global_defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
+		}
+		if (config->specular_dfg_height_correlated) {
+			global_defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
+		}
+		if (config->multiscatter_specular) {
+			global_defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
+		}
 		if (bool(GLOBAL_GET("rendering/environment/subsurface_scattering/wrap_light"))) {
 			global_defines += "\n#define SSS_WRAP_LIGHT\n";
 		}

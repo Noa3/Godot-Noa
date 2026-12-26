@@ -51,7 +51,11 @@ struct RTBaseMaterialState {
 	uint32_t orm : 1;
 	uint32_t ambient_occlusion : 1;
 	uint32_t roughness_texture_channel : 3; // BaseMaterial3D::TextureChannel.
-	uint32_t unused : 16;
+	uint32_t backlight : 1;
+	uint32_t subsurface : 1;
+	uint32_t subsurface_skin : 1;
+	uint32_t transmittance : 1;
+	uint32_t unused : 12;
 
 	RTBaseMaterialState() { std::memset(this, 0, sizeof(*this)); }
 

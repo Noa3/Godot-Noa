@@ -3244,6 +3244,11 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/narrow_split_blend" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], soft directional light shadows blend into the next shadow split only over the last 10% of a split, as the hard shadows and the Mobile and Compatibility renderers do. If [code]false[/code], the soft shadows of the Forward+ renderer blend over the whole split when [member DirectionalLight3D.directional_shadow_blend_splits] is enabled, so a split only has its sharp shadows at its very start. The narrow blend is also cheaper, because the next split is only sampled where it is blended in.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Only affects the Forward+ renderer. Changing this setting requires a restart.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/size" type="int" setter="" getter="" default="4096">
 			The directional shadow's size in pixels. Higher values will result in sharper shadows, at the cost of performance. The value is rounded up to the nearest power of 2.
 		</member>
@@ -3260,7 +3265,12 @@
 		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
-			[b]Note:[/b] Multi-bounce occlusion is only supported in the Forward+ rendering method.
+			Supported in all rendering methods. [b]Note:[/b] Mobile and Compatibility only apply it from this version on, so a project that had it enabled there will look brighter in occluded places. Needs ambient occlusion from a texture ([member BaseMaterial3D.ao_enabled]) or from an Environment ambient occlusion effect (Forward+ only).
+		</member>
+		<member name="rendering/lights_and_shadows/multiscatter_specular/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], adds the light that a rough specular reflection loses when it scatters more than once on the surface. Without it, rough metals are too dark. The Forward+ renderer always does this. With this setting, the Mobile and Compatibility renderers do it too, so rough metals look the same in all three renderers. The effect is largest on metals with high roughness. It costs a few arithmetic instructions per pixel.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/atlas_16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the omni/spot shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
@@ -3383,8 +3393,18 @@
 		<member name="rendering/reflections/sky_reflections/texture_array_reflections.mobile" type="bool" setter="" getter="" default="false">
 			Lower-end override for [member rendering/reflections/sky_reflections/texture_array_reflections] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/reflections/specular_dfg/height_correlated" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the lookup table for the energy of specular reflections (Forward+) uses the height-correlated Smith masking-shadowing function, the same family the direct light already uses, instead of the uncorrelated Schlick-GGX one. The uncorrelated table loses up to 30 % of the energy at grazing angles on rough surfaces, which makes the multiple-scattering compensation and the indirect reflections too strong there. In the Mobile and Compatibility renderers there is no such table, so the setting changes only one thing there: the energy compensation of the [i]direct[/i] light (sun, lamps) of [member rendering/lights_and_shadows/multiscatter_specular/enabled], and only while that setting is on. Their indirect reflections use an analytic approximation that does not depend on it, and without [member rendering/lights_and_shadows/multiscatter_specular/enabled] it changes nothing in those two renderers.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/reflections/specular_occlusion/enabled" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], reduces reflections based on ambient light.
+		</member>
+		<member name="rendering/reflections/specular_occlusion/relative_to_environment" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the brightness of the ambient light that reduces reflections (see [member rendering/reflections/specular_occlusion/enabled]) is measured relative to the ambient light of the [Environment] and not as an absolute value. With the absolute value, reflections fade out when the [member Environment.ambient_light_energy] is low or the ambient light is dark, even in places that are not occluded. Places that are occluded (ambient occlusion, GI that is darker than the environment) still reduce reflections. Only changes the case without a bent normal map.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
 		<member name="rendering/renderer/rendering_method" type="String" setter="" getter="" default="&quot;forward_plus&quot;">
 			Sets the renderer that will be used by the project. Options are:
@@ -3616,6 +3636,16 @@
 		</member>
 		<member name="rendering/textures/streaming/min_lod" type="int" setter="" getter="" default="0">
 			The minimum LOD (mipmap level) that streamed textures start at when loaded. Higher values result in lower initial resolution and faster loading. Valid values are [code]0[/code] (full resolution) to [code]13[/code] (lowest resolution).
+		</member>
+		<member name="rendering/textures/detail_normal/whiteout_blend" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the detail normal map of a [BaseMaterial3D] is laid on top of its normal map with the whiteout method, so both keep their shape. If [code]false[/code], the detail normal map replaces the normal map wherever the detail layer is visible.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart. Does not change materials with their own [ShaderMaterial] shader.
+		</member>
+		<member name="rendering/textures/triplanar/whiteout_normal_blend" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [BaseMaterial3D] materials with [member BaseMaterial3D.uv1_triplanar] and a normal map blend the three projections of the normal map in world (or object) space with the whiteout method, and tilt each one by the surface normal. If [code]false[/code], the three tangent-space normals are averaged in the tangent frame of the mesh, which is only right for the projection along the dominant axis of each vertex, so slopes, rounded shapes and CSG are lit wrongly.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart. Does not change materials with their own [ShaderMaterial] shader, or materials with [member BaseMaterial3D.detail_enabled].
 		</member>
 		<member name="rendering/textures/vram_compression/cache_gpu_compressor" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the GPU texture compressor will cache the local RenderingDevice and its resources (shaders and pipelines), making subsequent imports faster at the cost of increased memory usage.

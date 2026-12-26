@@ -3609,6 +3609,25 @@ RenderForwardMobile::RenderForwardMobile() {
 		defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
 	}
 
+	bool multi_bounce_occlusion = GLOBAL_GET("rendering/lights_and_shadows/multi_bounce_occlusion/enabled");
+	if (multi_bounce_occlusion) {
+		defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
+	}
+
+	bool specular_occlusion_relative = GLOBAL_GET("rendering/reflections/specular_occlusion/relative_to_environment");
+	if (specular_occlusion_relative) {
+		defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
+	}
+
+	if (GLOBAL_GET("rendering/reflections/specular_dfg/height_correlated")) {
+		defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
+	}
+
+	bool multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
+	if (multiscatter_specular) {
+		defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
+	}
+
 	{
 		//lightmaps
 		scene_state.max_lightmaps = MAX_LIGHTMAPS;

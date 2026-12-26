@@ -33,6 +33,7 @@
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_data_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h"
+#include "core/config/project_settings.h"
 #include "servers/rendering/renderer_compositor.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
 #include "servers/rendering/rendering_server_globals.h"
@@ -168,6 +169,11 @@ RID RenderRaytracingDenoiser::process(RenderSceneBuffersRD *p_rb, const RenderDa
 	pc.luminance_sigma = 4.0f;
 	pc.spatial_strength = 1.0f;
 
+	// rendering/pathtracing/denoiser_quality: 0 low (2 passes of 3x3), 1 medium (3 passes of 3x3), 2 high (4 passes of 5x5).
+	const int quality = CLAMP(int(GLOBAL_GET_CACHED(int, "rendering/pathtracing/denoiser_quality")), 0, 2);
+	const int atrous_iterations = quality == 0 ? 2 : (quality == 1 ? 3 : 4);
+	pc.kernel_radius = quality == 2 ? 2 : 1;
+
 	RD::get_singleton()->draw_command_begin_label("PT Denoise");
 	RD::ComputeListID cl = RD::get_singleton()->compute_list_begin();
 
@@ -189,8 +195,8 @@ RID RenderRaytracingDenoiser::process(RenderSceneBuffersRD *p_rb, const RenderDa
 	RID src = ping;
 	RID dst = pong;
 	RD::get_singleton()->compute_list_bind_compute_pipeline(cl, pipeline[MODE_ATROUS]);
-	for (int i = 0; i < ATROUS_ITERATIONS; i++) {
-		const bool last = i == ATROUS_ITERATIONS - 1;
+	for (int i = 0; i < atrous_iterations; i++) {
+		const bool last = i == atrous_iterations - 1;
 		pc.step_size = 1 << i;
 		pc.final_pass = last ? 1 : 0;
 		RID out = last ? result : dst;

@@ -48,6 +48,7 @@ Goal: the same elements and workflows as Unity (hierarchy, components, prefabs, 
 - **Inspector.** Header with name and tag, component blocks (Active, Move, Remove), Transform block on top with Godot's base classes folded (switchable), a lock button and extra Inspector windows.
 - **Prefabs.** Variants, Revert and Apply, an Overrides dialog with Apply and Revert per entry, an Overrides button on selected instances, overrides on child nodes, and removed nodes of an instance are saved.
 - **Project window.** One-column or two-column layout (menu), two-column with breadcrumb, size slider and thumbnails. Create menu with in-place naming, `t:` type filter, asset labels with an `l:` filter, an Assets root and saved searches under Favorites.
+- **Project Checker** (module `project_checker`, **tool**). Project > Tools > Project Checker looks through the project for things that cost size or speed or are broken, with the console checks of PR #497; `godot --headless --editor --check-project` runs it from a build script. [PROJECT_CHECKER.md](PROJECT_CHECKER.md)
 - **Console.** Identical messages are collapsed even when not adjacent, and **Error Pause** is in Project > Tools > Console.
 - **Tags, layers, components.** `NodeTags` (one tag per node), a layer collision matrix, and `GetComponent` / `AddComponent`-style helpers for nodes (module `unity_api`, which also adds a `Mathf` class). [UNITY_GAPS.md](UNITY_GAPS.md)
 - **Timeline** (module). `TimelineAsset` and a `Timeline` node with an editor panel, audio and signal tracks. The Animator parameter panel and script API follow Unity's names.
@@ -154,6 +155,8 @@ Not switchable, they only remove wrong results: NaN in box-projected reflections
 
 ![Physics debugger overlay](images/physics_debugger.png)
 
+- **Unity physics import** (module `unity_import`). Rigidbodies, colliders, joints and physics materials of Unity scenes are converted to Godot nodes; the 2D half is called by the 2D import. [UNITY_PHYSICS_IMPORT.md](UNITY_PHYSICS_IMPORT.md)
+
 - **Integer division by zero.** `int / 0`, `% 0` and the `Vector*i` forms crashed release templates with SIGFPE because the guard existed only in debug builds. They now report an error and give 0 in release builds too (PR #211).
 
 ### Navigation
@@ -231,6 +234,10 @@ Wind Kit, Spline Kit and Decal Kit live in `misc/noa/packages/` and are offered 
 
 ![Decal Kit in three renderers](images/changes/decal-kit-renderers.png)
 
+- **Physics Kit** (**package**). 2D effectors like Unity's (Area, Point, Buoyancy, Surface, Platform) and Distance, Fixed, Target and Friction joints on Godot's own 2D physics. GDScript only.
+
+- **Vehicle Kit** (**package**). A wheel collider like Unity's: suspension, friction curves, motor and brake torque, steering and slip data for tyre tracks. GDScript only.
+
 - **Puppeteer** (**package**, PR #482 and following). Animated 2D figures with an open format: layered art on meshes, sliders with key shapes, warp deformers, masks, spring physics, expressions and motions, plus a Puppeteer Studio editor window, PSD import, an Iki import and export, and an optional Live2D Cubism backend that only works with the SDK the user supplies. The one engine addition is `PackedMath.vec2_warp`, which the package replaces with a script loop when the build lacks it. [PUPPETEER.md](PUPPETEER.md)
 
 - **Procedural textures** (**package** `noa_textures`). Texture graphs compatible with [Material Maker](https://github.com/RodZill4/material-maker) (MIT) with a graph editor; the game ships the recipe and builds the textures when loading. [PROCEDURAL_TEXTURES.md](PROCEDURAL_TEXTURES.md)
@@ -269,8 +276,8 @@ The engine, the editor and exported games contain no language model. The tools a
 Open pull requests at the time of writing, grouped by topic. They are **not** part of the list above, and nothing here is a promise. Find them under [Pull requests](https://github.com/Noa3/Godot-Noa/pulls).
 
 - **Rendering:** BBLight (SDFGI improvements, #151 and following), god rays (#149), far shadows (#61, #187, #270), volumetric clouds (#121), fog zones (#157, #172, #186), light beams (#153), light budget (#347, #351), neutral tonemapper (#486), terrain (#98, #103, #105) and water (#110), FSR 3.1 (#197), DLSS and XeSS package sources (#189, #191, #451).
-- **Editor:** UI Toolkit (#412), frame debugger (#209, #217), memory profiler (#232), project checker (#139), IK posing (#124, #125, #129), recorder (#481, #496, #506).
-- **Packages:** Level Kit, Cloth Kit, Destruction Kit, Soft Body Kit, Fluid Kit, LOD Kit, Physics Kit, Git Support, Thermal Kit.
+- **Editor:** UI Toolkit (#412), frame debugger (#209, #217), memory profiler (#232), IK posing (#124, #125, #129), recorder (#481, #496, #506).
+- **Packages:** Level Kit, Cloth Kit, Destruction Kit, Soft Body Kit, Fluid Kit, LOD Kit, Git Support, Thermal Kit.
 - **Export and platform:** safe file writes (#141), crash recovery of scenes (#144), shader warm-up (#152, #499), PSO tracing (#173), web loading bars (#446), DirectX 11 compatibility (#165), ARM64 (#502), external platform template and link tool (#507).
 - **Integration branches** (#455 to #474, some already merged) bundle many of the above for testing; they are not extra features.
 

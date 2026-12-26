@@ -129,6 +129,27 @@
 				Returns a new array with every element multiplied by [param value].
 			</description>
 		</method>
+		<method name="multimesh_buffer_2d">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="positions" type="PackedVector2Array" />
+			<param index="1" name="angles" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="2" name="scales" type="PackedVector2Array" default="PackedVector2Array()" />
+			<param index="3" name="colors" type="PackedColorArray" default="PackedColorArray()" />
+			<description>
+				Returns a buffer for [member MultiMesh.buffer] of a 2D [MultiMesh]: one transform per position, made from the position, the rotation angle in radians (default 0) and the scale (default 1, 1), like [code]Transform2D(angle, scale, 0.0, position)[/code]. If [param colors] is not empty, the color of every instance follows its transform, so the [MultiMesh] needs [member MultiMesh.use_colors]. [param angles], [param scales] and [param colors] must be empty or as large as [param positions].
+				This is the step between data in arrays and drawing many similar objects at once: keep positions in a Packed array, change them with [PackedMath], and give the buffer to the [MultiMesh] once per frame.
+			</description>
+		</method>
+		<method name="multimesh_buffer_3d">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="positions" type="PackedVector3Array" />
+			<param index="1" name="yaw_angles" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="2" name="scales" type="PackedVector3Array" default="PackedVector3Array()" />
+			<param index="3" name="colors" type="PackedColorArray" default="PackedColorArray()" />
+			<description>
+				Returns a buffer for [member MultiMesh.buffer] of a 3D [MultiMesh]: one transform per position, made from the position, a rotation around the Y axis in radians (default 0) and the scale (default 1, 1, 1). If [param colors] is not empty, the color of every instance follows its transform, so the [MultiMesh] needs [member MultiMesh.use_colors]. [param yaw_angles], [param scales] and [param colors] must be empty or as large as [param positions].
+			</description>
+		</method>
 		<method name="sqrt">
 			<return type="PackedFloat32Array" />
 			<param index="0" name="a" type="PackedFloat32Array" />

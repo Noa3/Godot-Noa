@@ -33,10 +33,12 @@
 #include "../net_bit_stream.h"
 #include "../net_clock.h"
 #include "../net_interpolator.h"
+#include "../net_lag_compensator.h"
 #include "../net_simulated_peer.h"
 #include "../net_snapshot_buffer.h"
 #include "../net_state_schema.h"
 
+#include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "scene/2d/node_2d.h"
 #include "scene/main/scene_tree.h"
@@ -573,6 +575,95 @@ TEST_CASE("[NetStateSchema] exact world positions (needs the large world module)
 	Object *kept = applied[0];
 	REQUIRE(kept != nullptr);
 	CHECK(Vector3i(kept->get("cell")) == Vector3i(-1500000, 7, 123456));
+}
+
+TEST_CASE("[NetLagCompensator] hit shapes: sphere, capsule and box") {
+	const Vector3 forward(1, 0, 0);
+	Vector3 n;
+	// Sphere: the ray from x = -10 meets a sphere of radius 1 at the origin at x = -1.
+	CHECK(NetHitMath::ray_sphere(Vector3(-10, 0, 0), forward, Vector3(), 1.0, &n) == doctest::Approx(9.0));
+	CHECK(n.x == doctest::Approx(-1.0));
+	CHECK(NetHitMath::ray_sphere(Vector3(-10, 2, 0), forward, Vector3(), 1.0) < 0);
+	CHECK(NetHitMath::ray_sphere(Vector3(10, 0, 0), forward, Vector3(), 1.0) < 0); // Behind the ray.
+	CHECK(NetHitMath::ray_sphere(Vector3(0.2, 0, 0), forward, Vector3(), 1.0) == doctest::Approx(0.0)); // Starts inside.
+
+	// Capsule: radius 0.5, height 2, standing: side hit, hit on the round top, and a miss above it.
+	const Transform3D stand;
+	CHECK(NetHitMath::ray_capsule(Vector3(-5, 0, 0), forward, stand, 0.5, 2.0, &n) == doctest::Approx(4.5));
+	CHECK(n.x == doctest::Approx(-1.0));
+	CHECK(NetHitMath::ray_capsule(Vector3(0, 5, 0), Vector3(0, -1, 0), stand, 0.5, 2.0, &n) == doctest::Approx(4.0));
+	CHECK(n.y == doctest::Approx(1.0));
+	CHECK(NetHitMath::ray_capsule(Vector3(-5, 1.2, 0), forward, stand, 0.5, 2.0) < 0);
+	CHECK(NetHitMath::ray_capsule(Vector3(-5, 0.9, 0), forward, stand, 0.5, 2.0) >= 0); // Just below the rim of the top.
+	// The same capsule lying down (rotated about Z by 90 degrees) now lies along X.
+	const Transform3D lying(Basis(Vector3(0, 0, 1), Math::PI * 0.5), Vector3());
+	CHECK(NetHitMath::ray_capsule(Vector3(-5, 0, 0), forward, lying, 0.5, 2.0) == doctest::Approx(4.0));
+
+	// Box 2 x 2 x 2: from the side and from a rotated side; a miss.
+	CHECK(NetHitMath::ray_box(Vector3(-5, 0, 0), forward, stand, Vector3(2, 2, 2), &n) == doctest::Approx(4.0));
+	CHECK(n.x == doctest::Approx(-1.0));
+	CHECK(NetHitMath::ray_box(Vector3(-5, 1.5, 0), forward, stand, Vector3(2, 2, 2)) < 0);
+	CHECK(NetHitMath::ray_box(Vector3(0, 0, 0), forward, stand, Vector3(2, 2, 2)) == doctest::Approx(0.0));
+}
+
+TEST_CASE("[SceneTree][NetLagCompensator] a shot is tested against where the target was") {
+	Node2D *target = memnew(Node2D);
+	SceneTree::get_singleton()->get_root()->add_child(target);
+	NetLagCompensator *lag = memnew(NetLagCompensator);
+	SceneTree::get_singleton()->get_root()->add_child(lag);
+	lag->add_hitbox(target, "body", NetLagCompensator::SHAPE_SPHERE, Vector3(1, 0, 0));
+
+	// The target runs along X at 10 units per tick.
+	for (int tick = 10; tick <= 14; tick++) {
+		target->set_position(Vector2((tick - 10) * 10, 0));
+		lag->record_frame(tick);
+	}
+	// Now it stands at x = 40. The shooter fired from (0, -10) straight up (+Y... into the screen is -Y: use +Y).
+	// At tick 12 the target was at x = 20.
+	const Dictionary at12 = lag->raycast(Vector2(20, -10), Vector2(0, 1), 100.0, 12);
+	CHECK(bool(at12["hit"]));
+	CHECK(StringName(at12["hitbox"]) == StringName("body"));
+	CHECK(double(at12["distance"]) == doctest::Approx(9.0));
+	CHECK(Vector2(at12["position"]).y == doctest::Approx(-1.0));
+	// The same shot against the present misses: the target is no longer there.
+	CHECK_FALSE(bool(lag->raycast(Vector2(20, -10), Vector2(0, 1), 100.0, -1)["hit"]));
+	// A shot at its present place misses in the past.
+	CHECK_FALSE(bool(lag->raycast(Vector2(40, -10), Vector2(0, 1), 100.0, 11)["hit"]));
+	// Too far away.
+	CHECK_FALSE(bool(lag->raycast(Vector2(20, -10), Vector2(0, 1), 5.0, 12)["hit"]));
+	// A tick between two remembered ones uses the older one.
+	CHECK(bool(lag->raycast(Vector2(20, -10), Vector2(0, 1), 100.0, 12)["hit"]));
+	// Ignoring the node (the shooter's own body).
+	CHECK_FALSE(bool(lag->raycast(Vector2(20, -10), Vector2(0, 1), 100.0, 12, target)["hit"]));
+	// Bad input does not crash.
+	CHECK_FALSE(bool(lag->raycast(Vector3(NAN, 0, 0), Vector3(1, 0, 0))["hit"]));
+	CHECK_FALSE(bool(lag->raycast(Vector3(), Vector3())["hit"]));
+	// A sphere around a point: the target at tick 12 is within 5 of (22, 0).
+	CHECK(lag->overlap_sphere(Vector2(22, 0), 5.0, 12).size() == 1);
+	CHECK(lag->overlap_sphere(Vector2(22, 0), 5.0, 14).size() == 0);
+
+	memdelete(lag);
+	memdelete(target);
+}
+
+TEST_CASE("[NetSimulatedPeer] wrap_with_project_settings follows the project settings") {
+	Ref<FakePeer> fake;
+	fake.instantiate();
+	// Off by default: the same peer comes back.
+	CHECK(NetSimulatedPeer::wrap_with_project_settings(fake) == Ref<MultiplayerPeer>(fake));
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/enabled", true);
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/latency_ms", 80.0);
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/loss_percent", 5.0);
+	ERR_PRINT_OFF; // The warning that tells the developer that a bad connection is simulated.
+	Ref<MultiplayerPeer> wrapped = NetSimulatedPeer::wrap_with_project_settings(fake);
+	ERR_PRINT_ON;
+	NetSimulatedPeer *sim = Object::cast_to<NetSimulatedPeer>(wrapped.ptr());
+	REQUIRE(sim != nullptr);
+	CHECK(sim->get_latency() == doctest::Approx(0.08));
+	CHECK(sim->get_loss() == doctest::Approx(0.05));
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/enabled", false);
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/latency_ms", 0.0);
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/loss_percent", 0.0);
 }
 
 } // namespace TestNetcode

@@ -79,6 +79,7 @@
 #include "editor/export/gdextension_export_plugin.h"
 #include "editor/export/godot_noa_compress_files.h"
 #include "editor/export/godot_noa_strip_unused.h"
+#include "editor/export/godot_noa_texture_scale.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -1416,6 +1417,7 @@ void EditorNode::_resources_changed(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_fs_changed() {
+	EDITOR_STALL_SCOPE("EditorNode::_fs_changed");
 	for (FileDialog *E : file_dialogs) {
 		E->invalidate();
 	}
@@ -1533,6 +1535,7 @@ void EditorNode::_fs_changed() {
 }
 
 void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
+	EDITOR_STALL_SCOPE("EditorNode::_resources_reimporting");
 	// This will copy all the modified properties of the nodes into 'scenes_modification_table'
 	// before they are actually reimported. It's important to do this before the reimportation
 	// because if a mesh is present in an inherited scene, the resource will be modified in
@@ -1562,6 +1565,7 @@ void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
+	EDITOR_STALL_SCOPE("EditorNode::_resources_reimported");
 	int current_tab = scene_tabs->get_current_tab();
 
 	for (const String &res_path : resources_reimported) {
@@ -9948,6 +9952,12 @@ EditorNode::EditorNode() {
 	godot_noa_compress_files_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_compress_files_plugin);
+
+	// Godot-Noa: option to store imported textures with fewer pixels in the export.
+	Ref<GodotNoaTextureScalePlugin> godot_noa_texture_scale_plugin;
+	godot_noa_texture_scale_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_scale_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;

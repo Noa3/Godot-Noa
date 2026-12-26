@@ -30,6 +30,7 @@
 
 #include "packed_math.h"
 
+#include "core/math/color.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/object/worker_thread_pool.h"
@@ -389,6 +390,88 @@ PackedFloat32Array PackedMath::vec2_distance_squared_to(const PackedVector2Array
 	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [&p_point](const Vector2 &a) { return (float)a.distance_squared_to(p_point); });
 }
 
+// MultiMesh buffers. The layout is the one of MultiMesh.buffer: per instance the transform (8 floats in 2D, 12 in 3D, as rows),
+// then the color (4 floats) when colors are given.
+
+PackedFloat32Array PackedMath::multimesh_buffer_2d(const PackedVector2Array &p_positions, const PackedFloat32Array &p_angles, const PackedVector2Array &p_scales, const PackedColorArray &p_colors) const {
+	const int n = p_positions.size();
+	ERR_FAIL_COND_V_MSG(!p_angles.is_empty() && p_angles.size() != n, PackedFloat32Array(), _size_error("multimesh_buffer_2d", n, p_angles.size()));
+	ERR_FAIL_COND_V_MSG(!p_scales.is_empty() && p_scales.size() != n, PackedFloat32Array(), _size_error("multimesh_buffer_2d", n, p_scales.size()));
+	ERR_FAIL_COND_V_MSG(!p_colors.is_empty() && p_colors.size() != n, PackedFloat32Array(), _size_error("multimesh_buffer_2d", n, p_colors.size()));
+	const int stride = p_colors.is_empty() ? 8 : 12;
+	PackedFloat32Array out;
+	out.resize((int64_t)n * stride);
+	float *o = out.ptrw();
+	const Vector2 *pos = p_positions.ptr();
+	const float *angle = p_angles.is_empty() ? nullptr : p_angles.ptr();
+	const Vector2 *scale = p_scales.is_empty() ? nullptr : p_scales.ptr();
+	const Color *color = p_colors.is_empty() ? nullptr : p_colors.ptr();
+	_for_pieces(n, PIECE_SIZE, PM_PARALLEL(n), [&](int p_begin, int p_end) {
+		for (int i = p_begin; i < p_end; i++) {
+			const Transform2D t(angle ? angle[i] : 0.0f, scale ? scale[i] : Vector2(1, 1), 0.0f, pos[i]);
+			float *d = o + (int64_t)i * stride;
+			d[0] = t.columns[0][0];
+			d[1] = t.columns[1][0];
+			d[2] = 0;
+			d[3] = t.columns[2][0];
+			d[4] = t.columns[0][1];
+			d[5] = t.columns[1][1];
+			d[6] = 0;
+			d[7] = t.columns[2][1];
+			if (color) {
+				d[8] = color[i].r;
+				d[9] = color[i].g;
+				d[10] = color[i].b;
+				d[11] = color[i].a;
+			}
+		}
+	});
+	return out;
+}
+
+PackedFloat32Array PackedMath::multimesh_buffer_3d(const PackedVector3Array &p_positions, const PackedFloat32Array &p_yaw_angles, const PackedVector3Array &p_scales, const PackedColorArray &p_colors) const {
+	const int n = p_positions.size();
+	ERR_FAIL_COND_V_MSG(!p_yaw_angles.is_empty() && p_yaw_angles.size() != n, PackedFloat32Array(), _size_error("multimesh_buffer_3d", n, p_yaw_angles.size()));
+	ERR_FAIL_COND_V_MSG(!p_scales.is_empty() && p_scales.size() != n, PackedFloat32Array(), _size_error("multimesh_buffer_3d", n, p_scales.size()));
+	ERR_FAIL_COND_V_MSG(!p_colors.is_empty() && p_colors.size() != n, PackedFloat32Array(), _size_error("multimesh_buffer_3d", n, p_colors.size()));
+	const int stride = p_colors.is_empty() ? 12 : 16;
+	PackedFloat32Array out;
+	out.resize((int64_t)n * stride);
+	float *o = out.ptrw();
+	const Vector3 *pos = p_positions.ptr();
+	const float *yaw = p_yaw_angles.is_empty() ? nullptr : p_yaw_angles.ptr();
+	const Vector3 *scale = p_scales.is_empty() ? nullptr : p_scales.ptr();
+	const Color *color = p_colors.is_empty() ? nullptr : p_colors.ptr();
+	_for_pieces(n, PIECE_SIZE, PM_PARALLEL(n), [&](int p_begin, int p_end) {
+		for (int i = p_begin; i < p_end; i++) {
+			Basis b = yaw ? Basis(Vector3(0, 1, 0), yaw[i]) : Basis();
+			if (scale) {
+				b.scale_local(scale[i]);
+			}
+			float *d = o + (int64_t)i * stride;
+			d[0] = b.rows[0][0];
+			d[1] = b.rows[0][1];
+			d[2] = b.rows[0][2];
+			d[3] = pos[i].x;
+			d[4] = b.rows[1][0];
+			d[5] = b.rows[1][1];
+			d[6] = b.rows[1][2];
+			d[7] = pos[i].y;
+			d[8] = b.rows[2][0];
+			d[9] = b.rows[2][1];
+			d[10] = b.rows[2][2];
+			d[11] = pos[i].z;
+			if (color) {
+				d[12] = color[i].r;
+				d[13] = color[i].g;
+				d[14] = color[i].b;
+				d[15] = color[i].a;
+			}
+		}
+	});
+	return out;
+}
+
 void PackedMath::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_parallel_threshold", "threshold"), &PackedMath::set_parallel_threshold);
 	ClassDB::bind_method(D_METHOD("get_parallel_threshold"), &PackedMath::get_parallel_threshold);
@@ -439,6 +522,9 @@ void PackedMath::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("vec2_distance", "a", "b"), &PackedMath::vec2_distance);
 	ClassDB::bind_method(D_METHOD("vec2_distance_to", "a", "point"), &PackedMath::vec2_distance_to);
 	ClassDB::bind_method(D_METHOD("vec2_distance_squared_to", "a", "point"), &PackedMath::vec2_distance_squared_to);
+
+	ClassDB::bind_method(D_METHOD("multimesh_buffer_2d", "positions", "angles", "scales", "colors"), &PackedMath::multimesh_buffer_2d, DEFVAL(PackedFloat32Array()), DEFVAL(PackedVector2Array()), DEFVAL(PackedColorArray()));
+	ClassDB::bind_method(D_METHOD("multimesh_buffer_3d", "positions", "yaw_angles", "scales", "colors"), &PackedMath::multimesh_buffer_3d, DEFVAL(PackedFloat32Array()), DEFVAL(PackedVector3Array()), DEFVAL(PackedColorArray()));
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "parallel_threshold"), "set_parallel_threshold", "get_parallel_threshold");
 }

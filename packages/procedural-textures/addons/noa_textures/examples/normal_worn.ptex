@@ -1,0 +1,434 @@
+{
+	"connections": [
+		{
+			"from": "normal_in",
+			"from_port": 0,
+			"to": "curvature",
+			"to_port": 0
+		},
+		{
+			"from": "curvature",
+			"from_port": 1,
+			"to": "wear",
+			"to_port": 0
+		},
+		{
+			"from": "normal_in",
+			"from_port": 0,
+			"to": "hollow_source",
+			"to_port": 0
+		},
+		{
+			"from": "hollow_source",
+			"from_port": 2,
+			"to": "dirt",
+			"to_port": 0
+		},
+		{
+			"from": "metal",
+			"from_port": 0,
+			"to": "worn_paint",
+			"to_port": 0
+		},
+		{
+			"from": "paint",
+			"from_port": 0,
+			"to": "worn_paint",
+			"to_port": 1
+		},
+		{
+			"from": "wear",
+			"from_port": 0,
+			"to": "worn_paint",
+			"to_port": 2
+		},
+		{
+			"from": "dirt_color",
+			"from_port": 0,
+			"to": "albedo",
+			"to_port": 0
+		},
+		{
+			"from": "worn_paint",
+			"from_port": 0,
+			"to": "albedo",
+			"to_port": 1
+		},
+		{
+			"from": "dirt",
+			"from_port": 0,
+			"to": "albedo",
+			"to_port": 2
+		},
+		{
+			"from": "wear",
+			"from_port": 0,
+			"to": "metallic",
+			"to_port": 0
+		},
+		{
+			"from": "normal_in",
+			"from_port": 0,
+			"to": "detail_roughness",
+			"to_port": 0
+		},
+		{
+			"from": "metal_roughness",
+			"from_port": 0,
+			"to": "roughness",
+			"to_port": 0
+		},
+		{
+			"from": "detail_roughness",
+			"from_port": 0,
+			"to": "roughness",
+			"to_port": 1
+		},
+		{
+			"from": "wear",
+			"from_port": 0,
+			"to": "roughness",
+			"to_port": 2
+		},
+		{
+			"from": "normal_in",
+			"from_port": 0,
+			"to": "normal",
+			"to_port": 0
+		},
+		{
+			"from": "normal_in",
+			"from_port": 0,
+			"to": "ao",
+			"to_port": 0
+		},
+		{
+			"from": "albedo",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 0
+		},
+		{
+			"from": "metallic",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 1
+		},
+		{
+			"from": "roughness",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 2
+		},
+		{
+			"from": "normal",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 4
+		},
+		{
+			"from": "ao",
+			"from_port": 0,
+			"to": "Material",
+			"to_port": 5
+		}
+	],
+	"label": "Graph",
+	"name": "normal_worn",
+	"node_position": {
+		"x": 0,
+		"y": 0
+	},
+	"nodes": [
+		{
+			"name": "normal_in",
+			"node_position": {
+				"x": 0,
+				"y": 0
+			},
+			"parameters": {
+				"clamp": false,
+				"filter": true,
+				"kind": 1,
+				"texture": "res://addons/noa_textures/examples/inputs/brick_normal.png"
+			},
+			"type": "texture_input"
+		},
+		{
+			"name": "curvature",
+			"node_position": {
+				"x": 260,
+				"y": 0
+			},
+			"parameters": {
+				"size": 9,
+				"strength": 4.0,
+				"width": 4.0
+			},
+			"type": "normal_curvature"
+		},
+		{
+			"name": "wear",
+			"node_position": {
+				"x": 520,
+				"y": 0
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 2,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.0,
+							"g": 0.0,
+							"pos": 0.08,
+							"r": 0.0
+						},
+						{
+							"a": 1,
+							"b": 1.0,
+							"g": 1.0,
+							"pos": 0.4,
+							"r": 1.0
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "hollow_source",
+			"node_position": {
+				"x": 260,
+				"y": 150
+			},
+			"parameters": {
+				"size": 9,
+				"strength": 4.0,
+				"width": 4.0
+			},
+			"type": "normal_curvature"
+		},
+		{
+			"name": "dirt",
+			"node_position": {
+				"x": 520,
+				"y": 150
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 2,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.0,
+							"g": 0.0,
+							"pos": 0.2,
+							"r": 0.0
+						},
+						{
+							"a": 1,
+							"b": 0.7,
+							"g": 0.7,
+							"pos": 0.6,
+							"r": 0.7
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "paint",
+			"node_position": {
+				"x": 0,
+				"y": 150
+			},
+			"parameters": {
+				"color": {
+					"a": 1.0,
+					"b": 0.07,
+					"g": 0.09,
+					"r": 0.3,
+					"type": "Color"
+				}
+			},
+			"type": "uniform"
+		},
+		{
+			"name": "metal",
+			"node_position": {
+				"x": 0,
+				"y": 300
+			},
+			"parameters": {
+				"color": {
+					"a": 1.0,
+					"b": 0.54,
+					"g": 0.52,
+					"r": 0.52,
+					"type": "Color"
+				}
+			},
+			"type": "uniform"
+		},
+		{
+			"name": "dirt_color",
+			"node_position": {
+				"x": 0,
+				"y": 450
+			},
+			"parameters": {
+				"color": {
+					"a": 1.0,
+					"b": 0.05,
+					"g": 0.07,
+					"r": 0.09,
+					"type": "Color"
+				}
+			},
+			"type": "uniform"
+		},
+		{
+			"name": "worn_paint",
+			"node_position": {
+				"x": 780,
+				"y": 0
+			},
+			"parameters": {
+				"amount": 1.0,
+				"blend_type": 0
+			},
+			"type": "blend"
+		},
+		{
+			"name": "albedo",
+			"node_position": {
+				"x": 1040,
+				"y": 0
+			},
+			"parameters": {
+				"amount": 1.0,
+				"blend_type": 0
+			},
+			"type": "blend"
+		},
+		{
+			"name": "metallic",
+			"node_position": {
+				"x": 780,
+				"y": 150
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.0,
+							"g": 0.0,
+							"pos": 0.0,
+							"r": 0.0
+						},
+						{
+							"a": 1,
+							"b": 1.0,
+							"g": 1.0,
+							"pos": 1.0,
+							"r": 1.0
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
+			"name": "detail_roughness",
+			"node_position": {
+				"x": 260,
+				"y": 300
+			},
+			"parameters": {
+				"amount": 0.7,
+				"base": 0.45,
+				"radius": 2.0,
+				"size": 9
+			},
+			"type": "normal_roughness"
+		},
+		{
+			"name": "metal_roughness",
+			"node_position": {
+				"x": 0,
+				"y": 600
+			},
+			"parameters": {
+				"color": 0.35
+			},
+			"type": "uniform_greyscale"
+		},
+		{
+			"name": "roughness",
+			"node_position": {
+				"x": 780,
+				"y": 300
+			},
+			"parameters": {
+				"amount": 1.0,
+				"blend_type": 0
+			},
+			"type": "blend"
+		},
+		{
+			"name": "normal",
+			"node_position": {
+				"x": 260,
+				"y": 450
+			},
+			"parameters": {
+				"strength": 1.0
+			},
+			"type": "normal_strength"
+		},
+		{
+			"name": "ao",
+			"node_position": {
+				"x": 260,
+				"y": 600
+			},
+			"parameters": {},
+			"type": "normal_to_ao"
+		},
+		{
+			"export_paths": {},
+			"name": "Material",
+			"node_position": {
+				"x": 1300,
+				"y": 0
+			},
+			"parameters": {
+				"albedo_color": {
+					"a": 1.0,
+					"b": 1,
+					"g": 1,
+					"r": 1,
+					"type": "Color"
+				},
+				"ao": 1,
+				"depth_scale": 0.0,
+				"emission_energy": 1,
+				"metallic": 1,
+				"normal": 1,
+				"roughness": 1,
+				"size": 11,
+				"sss": 0
+			},
+			"type": "material"
+		}
+	],
+	"parameters": {},
+	"type": "graph"
+}

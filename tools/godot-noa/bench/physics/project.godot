@@ -1,0 +1,15 @@
+; Benchmark and stability checks for physics (3D: Jolt and Godot Physics, 2D: Godot Physics).
+; Run with run.py (it sets the physics engine and the tick rate and calls the editor build).
+; Use an optimized editor build. A debug build measures the interpreter, not the physics.
+
+config_version=5
+
+[application]
+
+config/name="Godot-Noa physics bench"
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+common/physics_ticks_per_second=60
+common/physics_interpolation=false

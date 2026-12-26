@@ -67,6 +67,7 @@ class LiveRecorder : public RefCounted {
 	bool begun = false;
 	uint64_t start_usec = 0;
 	uint64_t emitted = 0;
+	uint64_t skip_counted_to = 0; // Timeline slots already counted as skipped.
 	Ref<Image> last_image;
 
 	// Audio: the Master bus is tapped, resampled to the rate of the writer and cut into one block per movie frame.

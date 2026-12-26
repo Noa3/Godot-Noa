@@ -156,7 +156,9 @@ void LiveRecorder::_on_frame_post_draw() {
 		MutexLock lock(mutex);
 		if (int(queue.size()) >= max_queue) {
 			// The encoder is behind: skip this picture, the next one repeats the newest.
-			frames_skipped += due;
+			// Count each missed timeline slot once, not once per drawn frame.
+			frames_skipped += should_have - MAX(emitted, skip_counted_to);
+			skip_counted_to = should_have;
 			return;
 		}
 	}
@@ -243,6 +245,7 @@ Error LiveRecorder::start(const String &p_path, const Dictionary &p_options) {
 
 	begun = false;
 	emitted = 0;
+	skip_counted_to = 0;
 	frames_captured = frames_written = frames_skipped = frames_repeated = audio_underruns = 0;
 	worker_exit = false;
 	worker_failed = false;

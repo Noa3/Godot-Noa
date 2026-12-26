@@ -298,11 +298,14 @@ bool LightMapsInspectorPlugin::can_handle(Object *p_object) {
 }
 
 bool LightMapsInspectorPlugin::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
-	// Placed right below the texture: "centered" is the property that follows it.
-	if (p_path == "centered") {
+	// Placed right below the texture, before the "Offset" group starts. A control added
+	// for "texture" normally lands above the property, so it is marked "add to end",
+	// which puts it after the texture editor. (Putting it before "centered" would hide
+	// it inside the collapsed "Offset" group.)
+	if (p_path == "texture") {
 		Sprite2D *sprite = Object::cast_to<Sprite2D>(p_object);
 		if (sprite) {
-			add_custom_control(memnew(LightMapsPanel(sprite)));
+			add_property_editor(p_path, memnew(LightMapsPanel(sprite)), true);
 		}
 	}
 	return false;

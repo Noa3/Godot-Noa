@@ -1216,6 +1216,20 @@ GodotPhysicsDirectSpaceState2D *GodotSpace2D::get_direct_state() {
 	return direct_access;
 }
 
+int GodotSpace2D::get_effective_substeps() const {
+	if (!stable_joints || substeps >= 2) {
+		return substeps;
+	}
+	for (const SelfList<GodotBody2D> *b = active_list.first(); b; b = b->next()) {
+		for (const Pair<GodotConstraint2D *, int> &c : b->self()->get_constraint_list()) {
+			if (c.first->is_joint()) {
+				return 2;
+			}
+		}
+	}
+	return substeps;
+}
+
 GodotSpace2D::GodotSpace2D() {
 	body_linear_velocity_sleep_threshold = GLOBAL_GET("physics/2d/sleep_threshold_linear");
 	body_angular_velocity_sleep_threshold = GLOBAL_GET("physics/2d/sleep_threshold_angular");
@@ -1223,6 +1237,7 @@ GodotSpace2D::GodotSpace2D() {
 	solver_iterations = GLOBAL_GET("physics/2d/solver/solver_iterations");
 	substeps = MAX(1, (int)GLOBAL_GET("physics/2d/solver/substeps"));
 	joint_split_impulse = GLOBAL_GET("physics/2d/solver/joint_split_impulse");
+	stable_joints = GLOBAL_GET("physics/2d/solver/stable_joints");
 	contact_recycle_radius = GLOBAL_GET("physics/2d/solver/contact_recycle_radius");
 	contact_max_separation = GLOBAL_GET("physics/2d/solver/contact_max_separation");
 	contact_max_allowed_penetration = GLOBAL_GET("physics/2d/solver/contact_max_allowed_penetration");

@@ -1,4 +1,4 @@
-; Regression test for the opt-in 2D joint settings (physics/2d/solver/substeps, joint_split_impulse):
+; Regression test for the opt-in 2D joint settings (physics/2d/solver/stable_joints):
 ; a 30 link chain with a 20 times heavier end must hang straight and stay connected.
 ; Run: godot --headless --fixed-fps 60 --path tools/godot-noa/tests/physics_2d_joints -s check.gd
 ; Prints RESULT: PASS with the project's settings below and FAIL with the defaults (pass "defaults" after "--").
@@ -12,5 +12,4 @@ config/name="Godot-Noa physics 2D joints test"
 [physics]
 
 common/physics_ticks_per_second=60
-2d/solver/substeps=2
-2d/solver/joint_split_impulse=true
+2d/solver/stable_joints=true

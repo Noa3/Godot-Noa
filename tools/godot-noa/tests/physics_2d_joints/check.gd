@@ -11,8 +11,7 @@ var _worst := 0.0
 
 func _initialize() -> void:
 	if "defaults" in OS.get_cmdline_user_args():
-		ProjectSettings.set_setting("physics/2d/solver/substeps", 1)
-		ProjectSettings.set_setting("physics/2d/solver/joint_split_impulse", false)
+		ProjectSettings.set_setting("physics/2d/solver/stable_joints", false)
 	var anchor := StaticBody2D.new()
 	anchor.position = Vector2(0, TOP)
 	root.add_child(anchor)

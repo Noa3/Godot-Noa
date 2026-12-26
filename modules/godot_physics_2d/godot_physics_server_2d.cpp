@@ -1298,7 +1298,7 @@ void GodotPhysicsServer2D::step(real_t p_step) {
 	collision_pairs = 0;
 	for (GodotSpace2D *E : active_spaces) {
 		// Substeps run the whole simulation step several times with a shorter delta (opt-in, default 1).
-		const int substeps = E->get_substeps();
+		const int substeps = E->get_effective_substeps();
 		for (int i = 0; i < substeps; i++) {
 			stepper->step(E, p_step / substeps);
 		}

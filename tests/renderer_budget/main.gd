@@ -7,12 +7,14 @@ extends Node3D
 # Or all renderers and scenarios:  tools/godot-noa/renderer_budget.sh <godot-binary>
 #
 # User arguments (after "--"):
-#   --scenario=<name>   many_meshes (default), same_mesh, lights, lights_moving, shadow_lights, transparent, multimesh, moving, mixed
+#   --scenario=<name>   many_meshes (default), same_mesh, lights, lights_moving, shadow_lights, transparent, multimesh, moving, mixed, materials
 #   --count=<n>         number of objects or lights (default 2000)
 #   --frames=<n>        frames to measure (default 120)
 #   --warmup=<n>        frames to skip before measuring (default 90, shaders and pipelines compile there)
 #   --size=<WxH>        window size (default 1280x720)
 #   --sun-shadows       one directional light with 4 shadow cascades (default on, --no-sun-shadows to turn off)
+#   --materials=<k>     for "materials": number of different materials, all with the same shader (default 1)
+#   --textures=<t>      for "materials": textures per material, 0 to 3, each material gets its own (default 0)
 #   --move=<percent>    percent of the objects that move every frame (default 0, "moving" uses 100)
 #   --out=<file.png>    save a screenshot at the end
 # Output: one line "BUDGET key=value ...". Times are milliseconds per frame. On a software Vulkan device (lavapipe) only the
@@ -25,6 +27,8 @@ var warmup := 90
 var sun_shadows := true
 var move_percent := 0.0
 var out := ""
+var material_count := 1
+var texture_count := 0
 var camera: Camera3D
 var movers: Array[Node3D] = []
 var frame_index := 0
@@ -57,6 +61,10 @@ func _ready() -> void:
 			move_percent = float(a.substr(7))
 		elif a == "--no-sun-shadows":
 			sun_shadows = false
+		elif a.begins_with("--materials="):
+			material_count = int(a.substr(12))
+		elif a.begins_with("--textures="):
+			texture_count = int(a.substr(11))
 		elif a.begins_with("--out="):
 			out = a.substr(6)
 		elif a.begins_with("--size="):
@@ -122,6 +130,8 @@ func _build_world() -> void:
 			_scatter(count, 2, 6, true, false)
 		"multimesh":
 			_multimesh(count)
+		"materials":
+			_materials(count)
 		"mixed":
 			_mixed(count)
 		"lights", "lights_moving":
@@ -282,3 +292,38 @@ func _mixed(n: int) -> void:
 		l.shadow_enabled = i % 6 == 0
 		l.position = Vector3((i % 6 - 2.5) * 6.0, 3.0, (i / 6 - 1.5) * 6.0)
 		add_child(l)
+
+
+# Many small objects of one mesh and one shader, spread over --materials different materials (and --textures own textures
+# each). With one material equal objects can be drawn together; with many materials every draw binds another material.
+# This is the case Unity's SRP Batcher is made for (same shader, different material data).
+func _materials(n: int) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.5, 0.5, 0.5)
+	var mats: Array[Material] = []
+	for k in material_count:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color.from_hsv(float(k % 64) / 64.0, 0.6, 0.9)
+		m.roughness = 0.2 + 0.6 * float(k % 5) / 5.0
+		if texture_count > 0:
+			m.albedo_texture = _tiny_texture(k, 0)
+		if texture_count > 1:
+			m.normal_enabled = true
+			m.normal_texture = _tiny_texture(k, 1)
+		if texture_count > 2:
+			m.roughness_texture = _tiny_texture(k, 2)
+		mats.append(m)
+	var side := int(ceil(sqrt(float(n))))
+	for i in n:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mats[i % material_count]
+		mi.position = Vector3((i % side - side / 2.0) * 0.8, 0.3, (i / side - side / 2.0) * 0.8)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+
+
+func _tiny_texture(k: int, channel: int) -> ImageTexture:
+	var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	img.fill(Color.from_hsv(fposmod(float(k) * 0.37 + float(channel) * 0.2, 1.0), 0.5, 0.8))
+	return ImageTexture.create_from_image(img)

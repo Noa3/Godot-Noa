@@ -172,6 +172,9 @@ private:
 	HashSet<String> favorites;
 
 	Button *button_toggle_display_mode = nullptr;
+	MenuButton *layout_menu_button = nullptr; // Unity names: One Column Layout, Two Column Layout.
+	void _layout_menu_pressed(int p_id);
+	void _layout_menu_prepare();
 	Button *button_file_list_display_mode = nullptr;
 	Button *button_hist_next = nullptr;
 	Button *button_hist_prev = nullptr;

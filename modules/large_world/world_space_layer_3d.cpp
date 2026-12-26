@@ -189,7 +189,7 @@ void WorldSpaceLayer3D::_notification(int p_what) {
 PackedStringArray WorldSpaceLayer3D::get_configuration_warnings() const {
 	PackedStringArray warnings = CanvasLayer::get_configuration_warnings();
 	if (get_layer() >= 0) {
-		warnings.push_back(TTR("Use a negative layer so that this space is drawn behind the main 3D view, and set the Environment background of the main view to Canvas."));
+		warnings.push_back(RTR("Use a negative layer so that this space is drawn behind the main 3D view, and set the Environment background of the main view to Canvas."));
 	}
 	return warnings;
 }

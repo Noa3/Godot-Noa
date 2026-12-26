@@ -34,6 +34,12 @@ extends Node3D
 #   --bake=<0|1>      allow baking fields while running (default 1). 0 = like an exported game: only fields that already exist as files are used
 #   --objscale=x,y,z  scale of the object (also of the --ref L), a negative value mirrors it
 #   --fields=<0|1>    BBLight mesh fields on (default 1) or off (the box)
+#   --sky=<f>         scale of the sky's light (default 1; 0 = a black sky): with --nosun the image then only holds what BBLight and the ambient light add
+#   --dumpenv         writes everything that sets the brightness (Environment, camera attributes, viewport and rendering settings, engine version) to user://env_dump.txt
+#                     and prints it: to compare two builds with diff
+#   --sky=<f>         scale of the sky's light (default 1; 0 = a black sky): with --nosun the image then only holds what BBLight and the ambient light add
+#   --dumpenv         writes everything that sets the brightness (Environment, camera attributes, viewport and rendering settings, engine version) to
+#                     user://env_dump.txt and prints it, to compare two builds with diff
 #   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
 
 var thick := 0.3
@@ -100,6 +106,8 @@ func _ready() -> void:
 	var seconds := 20.0
 	var dyn := 0
 	var sweep := 0.0
+	var sky_scale := 1.0
+	var dumpenv := false
 	var auto := 0
 	var skel := 0
 	var lshape := 0
@@ -169,6 +177,10 @@ func _ready() -> void:
 			skel = int(a.substr(7))
 		elif a.begins_with("--auto="):
 			auto = int(a.substr(7))
+		elif a.begins_with("--sky="):
+			sky_scale = float(a.substr(6))
+		elif a == "--dumpenv":
+			dumpenv = true
 		elif a.begins_with("--sweep="):
 			sweep = float(a.substr(8))
 
@@ -183,7 +195,13 @@ func _ready() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color *= sky_scale
+	sky_material.sky_horizon_color *= sky_scale
+	sky_material.ground_bottom_color *= sky_scale
+	sky_material.ground_horizon_color *= sky_scale
+	sky_material.sky_energy_multiplier = sky_scale
+	sky.sky_material = sky_material
 	env.sky = sky
 	env.sdfgi_enabled = true
 	env.sdfgi_cascades = 3
@@ -296,6 +314,8 @@ func _ready() -> void:
 		c.look_at_from_position(Vector3(0, 1.5, 2.4), Vector3(0, 1.0, -3.0))
 	c.fov = 75
 	c.current = true
+	if dumpenv:
+		_dump_env(env, c)
 
 	if level >= 0:
 		RenderQuality.set_level(level)
@@ -345,3 +365,38 @@ func _ready() -> void:
 	if level >= 0:
 		print("LEVEL ", level, " tier ", RenderQuality.get_gi_tier(), " bblight=", ProjectSettings.get_setting("rendering/global_illumination/bblight/enabled"), "/", ProjectSettings.get_setting("rendering/global_illumination/bblight/quality"), " gpu ms ", RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
 	get_tree().quit()
+
+
+# Everything that decides how bright the picture is, one "name = value" line each, sorted, so that two builds can be compared with diff.
+func _dump_env(p_env: Environment, p_camera: Camera3D) -> void:
+	var lines := PackedStringArray()
+	lines.append("VERSION " + str(Engine.get_version_info()))
+	lines.append("FEATURE editor=" + str(OS.has_feature("editor")) + " debug=" + str(OS.is_debug_build()) + " renderer=" + RenderingServer.get_current_rendering_method())
+	for prop in p_env.get_property_list():
+		if prop.usage & PROPERTY_USAGE_STORAGE:
+			lines.append("ENV " + prop.name + " = " + str(p_env.get(prop.name)))
+	var sky_mat := p_env.sky.sky_material
+	for prop in sky_mat.get_property_list():
+		if prop.usage & PROPERTY_USAGE_STORAGE:
+			lines.append("SKY " + prop.name + " = " + str(sky_mat.get(prop.name)))
+	var attrs: CameraAttributes = p_camera.attributes
+	if attrs == null:
+		attrs = get_viewport().world_3d.camera_attributes
+	lines.append("CAMERA_ATTRIBUTES " + ("none" if attrs == null else attrs.get_class()))
+	if attrs != null:
+		for prop in attrs.get_property_list():
+			if prop.usage & PROPERTY_USAGE_STORAGE:
+				lines.append("ATTR " + prop.name + " = " + str(attrs.get(prop.name)))
+	var vp := get_viewport()
+	for name in ["msaa_3d", "screen_space_aa", "use_taa", "use_debanding", "use_occlusion_culling", "scaling_3d_mode", "scaling_3d_scale", "positional_shadow_atlas_size", "fsr_sharpness", "texture_mipmap_bias"]:
+		lines.append("VIEWPORT " + name + " = " + str(vp.get(name)))
+	for prop in ProjectSettings.get_property_list():
+		var n: String = prop.name
+		if n.begins_with("rendering/") or n.begins_with("display/"):
+			lines.append("PROJECT " + n + " = " + str(ProjectSettings.get_setting(n)))
+	lines.sort()
+	var text := "\n".join(lines) + "\n"
+	var f := FileAccess.open("user://env_dump.txt", FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+	print("ENV_DUMP written to ", ProjectSettings.globalize_path("user://env_dump.txt"), " (", lines.size(), " lines)")

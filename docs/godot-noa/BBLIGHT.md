@@ -281,7 +281,10 @@ aus 32 mal 32 mal 32 Werten (8 Bit, 0,5 = auf der Fläche) über den Mesh-Grenze
   Meshes, die erst zur Laufzeit entstehen, behalten Kasten oder Kapseln.
 - **Getestet:** Lauf 1 backt und schreibt die Datei, Lauf 2 mit `--bake=0` (wie ein exportiertes Spiel) lädt sie und liefert dasselbe
   Bild (0,0029). Echter Export mit dem Editor-Build (`--export-pack`, Szene mit einem L-Mesh, GI-Modus Dynamisch): das Plugin backt das Feld (1,3 KB), legt
-  es in den Cache und die Paketdatei enthält `.godot/bblight_fields/<Schlüssel>.fld`. **Nicht getestet:** dass ein Spiel aus diesem Paket das Feld lädt (das Laden aus einer
+  es in den Cache und die Paketdatei enthält `.godot/bblight_fields/<Schlüssel>.fld`. Das geht auch **ohne Fenster** (`--headless --export-pack`),
+  das Backen im Plugin braucht keine Grafikkarte, und mit oder ohne vorherigen `--import`. Prüfskript: `tests/bblight_export/check_export.sh <Editor-Build>`
+  (Testprojekt mit einem L in einer Szene, einem importierten `.obj`-L und einem Kasten; erwartet 2 Dateien im Paket, der Kasten bekommt keine).
+  Dass der Test `tests/bblight` keine Felder packt, ist richtig: dort entsteht das L erst zur Laufzeit und die Einstellungen werden erst im Skript gesetzt. **Nicht getestet:** dass ein Spiel aus diesem Paket das Feld lädt (das Laden aus einer
   Datei ist mit `--bake=0` getestet, das Lesen aus dem Paket nicht), Export für Android/Web.
 - **Skinned Meshes** (Skin oder Skelett) bekommen nie ein Feld, sie behalten Kapseln.
 - **Skalierung und Spiegelung:** das Feld wird mit dem Betrag der Skalierung gestreckt, Entfernungen mit der kleinsten Achse
@@ -355,6 +358,20 @@ Danach: Mittel über das Bild ohne die Kiste, bewegt gegen statisch: 0,98 (Kiste
 etwa das 1,2-Fache. Im Fernfeld (Tür/Innenraum, 3 bis 8 m entfernt) kommt weiter zu wenig an (Kiste nahe: 44 %, weit: etwa 8 bis 15 %). Der Auszug
 der Lichttextur zeigt gleiche Schattenseiten wie bei der statischen Kiste, die Ursache liegt also nicht im geschriebenen Licht, sondern im Weg dorthin.
 Offen. Wiederholen mit `tests/bblight/compare_bounce.sh <godot> [x,y,z] [Sonne]`.
+
+Zweite Nachmessung (PC und Cloud gegeneinander): `compare_bounce.sh` druckt in Debug- und Editor-Builds zusätzlich die Summe der Sondenhelligkeit
+je Kaskade (Rot minus Grün, bewegt gegen statisch). Der PC (RTX 3080) liefert dort 0,74 / 0,86 / 1,08 (Kaskade 0 bis 2) und 0,69 im Bild, die Cloud
+0,68 / 0,85 / 1,2: die Sonden stimmen überein, die Bildmittelung in der Cloud (0,98) war zu gnädig. Das Verhältnis hängt aber stark daran, wie die
+Kiste auf den Voxeln liegt: stehen ihre Flächen genau auf Zellgrenzen (Position 1,8 / 1,0 / 4,8 bei Zellen von 0,2 m), liegt es bei 0,67 bis 0,75, bei
+um Zentimeter verschobener Kiste zwischen 0,67 und 0,95 (Sonden) und 0,9 bis 1,6 (Bild). Es ist also kein fester Faktor, und eine einzelne Lage sagt
+wenig: immer mehrere Lagen mitteln. Die Lichttexturen zeigen, dass bei Gleichstand (Zellmitte genau eine halbe Zelle von der Fläche) der erste
+Voxel außerhalb auch als fest gilt; der Lichtring ist dann eine Zelle dicker und innen gefüllt, und im ersten festen Voxel ist das Licht nach oben
+dreimal schwächer als bei der statischen Kiste.
+
+Helligkeitsboden auf dem PC: Mit allen Grafik-PRs im Build sind die Absolutwerte dort höher (Tür-Test ohne Objekt 0,0384 gegen 0,0185, Leck-Test ohne BBLight
+0,0981 gegen 0,0203, mit 0,0538 gegen 0,0023). Eingrenzen mit `tests/bblight/main.gd`: `--sky=<f>` skaliert das Himmelslicht (0 = schwarz),
+`--dumpenv` schreibt alle helligkeitsrelevanten Einstellungen (Environment, Kamera-Attribute, Viewport, `rendering/`) nach `user://env_dump.txt`, zwei Builds
+lassen sich dann mit `diff` vergleichen.
 
 ## Test (Stand 2026-12-26)
 

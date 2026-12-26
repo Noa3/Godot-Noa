@@ -366,25 +366,36 @@ ProjectCheckerDialog::ProjectCheckerDialog() {
 
 // -------------------------------------------------------------------------------------------------------------
 
-static String _cli_value(const String &p_name) {
+static List<String> _cli_all_args() {
 	List<String> args = OS::get_singleton()->get_cmdline_args();
 	for (const String &arg : OS::get_singleton()->get_cmdline_user_args()) {
 		args.push_back(arg);
 	}
-	for (const String &arg : args) {
-		if (arg.begins_with(p_name + "=")) {
-			return arg.substr(p_name.length() + 1);
+	return args;
+}
+
+// Accepts "--name=value" and "--name value".
+static String _cli_value(const String &p_name) {
+	const List<String> args = _cli_all_args();
+	for (List<String>::ConstIterator it = args.begin(); it != args.end(); ++it) {
+		if (it->begins_with(p_name + "=")) {
+			return it->substr(p_name.length() + 1);
+		}
+		if (*it == p_name) {
+			List<String>::ConstIterator next = it;
+			++next;
+			if (next != args.end() && !next->begins_with("-")) {
+				return *next;
+			}
+			ERR_PRINT(vformat("Project Checker: %s needs a value, for example %s=<value>.", p_name, p_name));
+			return String();
 		}
 	}
 	return String();
 }
 
 static bool _cli_has(const String &p_name) {
-	List<String> args = OS::get_singleton()->get_cmdline_args();
-	for (const String &arg : OS::get_singleton()->get_cmdline_user_args()) {
-		args.push_back(arg);
-	}
-	for (const String &arg : args) {
+	for (const String &arg : _cli_all_args()) {
 		if (arg == p_name) {
 			return true;
 		}

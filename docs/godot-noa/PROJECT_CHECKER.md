@@ -6,8 +6,8 @@ words. It is the Godot-Noa counterpart of what other engines call a project audi
 - **Editor**: Project → Tools → Project Checker…, then "Run Checks".
 - **Command line** (for build scripts):
   `godot --headless --editor --path <project> --check-project`
-  - `--check-project-report=<file.json>` also writes the findings as JSON.
-  - `--check-project-fail-on=error|warning|info|none` sets which findings make the exit code 1 (default `error`).
+  - `--check-project-report=<file.json>` (or `--check-project-report <file.json>`) also writes the findings as JSON. A missing value is reported as an error.
+  - `--check-project-fail-on=error|warning|info|none` (the space form works too) sets which findings make the exit code 1 (default `error`).
   - The editor has to start (`--editor`), because the checks use the imported project. Run it after the project was
     imported once (`godot --headless --import`) so that global script classes are known.
 

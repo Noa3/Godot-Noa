@@ -35,6 +35,7 @@
 
 #include "core/io/config_file.h"
 #include "core/io/file_access.h"
+#include "core/object/class_db.h"
 #include "core/string/translation_server.h"
 
 // -------------------------------------------------------------------------------------------------------------
@@ -177,7 +178,52 @@ static Ref<ConfigFile> _load_import(ProjectChecker::Context &p_ctx, const String
 	return cf;
 }
 
+// Options of the texture importer that the "Texture2D Streamed" importer cannot do (kept in step with
+// GodotNoaStreamingConvert::can_carry_over_options in the editor). Transparency is not looked at here: the convert tool
+// opens the picture for that, this check only counts.
+static bool _streaming_options_supported(const Ref<ConfigFile> &p_import) {
+	const struct {
+		const char *key;
+		Variant default_value;
+	} checks[] = {
+		{ "mipmaps/limit", -1 },
+		{ "mipmaps/preserve_alpha_test_coverage", false },
+		{ "process/channel_remap/red", 0 },
+		{ "process/channel_remap/green", 1 },
+		{ "process/channel_remap/blue", 2 },
+		{ "process/channel_remap/alpha", 3 },
+		{ "process/premult_alpha", false },
+		{ "process/normal_map_invert_y", false },
+		{ "process/hdr_as_srgb", false },
+		{ "process/hdr_clamp_exposure", false },
+		{ "process/size_limit", 0 },
+		{ "export/lower_resolution", 0 },
+	};
+	for (const auto &c : checks) {
+		if (p_import->get_value("params", c.key, c.default_value) != c.default_value) {
+			return false;
+		}
+	}
+	return !(bool(p_import->get_value("params", "compress/high_quality", false)) && int(p_import->get_value("params", "compress/high_quality_mode", 0)) != 0);
+}
+
 void ProjectChecker::_check_textures(Context &p_ctx) {
+	// Texture streaming needs the Forward+ or Mobile renderer and the streamed texture class in this editor.
+	int streaming_min_size = 512;
+	bool streaming_possible = p_ctx.opts.offer_streaming_convert && p_ctx.enabled("texture_streaming_candidates") && ClassDB::class_exists("StreamedTexture2D");
+	if (streaming_possible) {
+		Ref<ConfigFile> project;
+		project.instantiate();
+		if (project->load(p_ctx.disk("res://project.godot")) == OK) {
+			const String renderer = project->get_value("rendering", "renderer/rendering_method", "forward_plus");
+			streaming_possible = renderer == "forward_plus" || renderer == "mobile";
+			streaming_min_size = project->get_value("rendering", "textures/streaming/auto_import/min_size", 512);
+		}
+	}
+	int streaming_count = 0;
+	int64_t streaming_bytes = 0;
+	Vector<String> streaming_examples;
+
 	for (const String &path : p_ctx.files) {
 		if (!ProjectCheckerUtil::is_image_extension(path.get_extension().to_lower())) {
 			continue;
@@ -197,6 +243,14 @@ void ProjectChecker::_check_textures(Context &p_ctx) {
 		const bool in_3d = p_ctx.textures_in_3d.has(path);
 		const int longest = MAX(w, h);
 		const String category = TTR("Textures");
+
+		if (streaming_possible && in_3d && mode == 2 && mipmaps && longest >= streaming_min_size && _streaming_options_supported(cf)) {
+			streaming_count++;
+			streaming_bytes += estimate_gpu_bytes(w, h, mode, mipmaps);
+			if (streaming_examples.size() < 5) {
+				streaming_examples.push_back(path);
+			}
+		}
 
 		if (longest > p_ctx.opts.max_texture_size && (size_limit == 0 || size_limit > p_ctx.opts.max_texture_size)) {
 			const double scale = double(p_ctx.opts.max_texture_size) / longest;
@@ -244,6 +298,19 @@ void ProjectChecker::_check_textures(Context &p_ctx) {
 							ProjectCheckerUtil::human_size(now), ProjectCheckerUtil::human_size(then)),
 					now - then, fix);
 		}
+	}
+
+	if (streaming_possible && streaming_count > 0 && streaming_bytes >= p_ctx.opts.streaming_hint_min_bytes) {
+		String list;
+		for (const String &example : streaming_examples) {
+			list += "\n" + example;
+		}
+		if (streaming_count > streaming_examples.size()) {
+			list += "\n" + vformat(TTR("... and %d more"), streaming_count - streaming_examples.size());
+		}
+		p_ctx.report("texture_streaming_candidates", SEVERITY_INFO, TTR("Textures"), "res://project.godot", -1,
+				vformat(TTR("%d large 3D textures (about %s of graphics memory) could use texture streaming"), streaming_count, ProjectCheckerUtil::human_size(streaming_bytes)),
+				TTR("Texture streaming keeps only the sharp levels of a texture that are seen up close, and loads the small ones first, so a big scene starts faster and needs less graphics memory. It works on textures imported as \"Texture2D Streamed\". Open Project > Tools > Convert 3D Textures to Streamed... : it lists these textures, says why it keeps back the ones it cannot convert (transparency, 2D use, ...), and can undo everything. Streaming is then switched on under Project Settings > Rendering > Textures > Streaming. Nothing is changed by this check.") + "\n" + list);
 	}
 }
 

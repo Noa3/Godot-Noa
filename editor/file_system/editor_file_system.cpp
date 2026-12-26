@@ -1905,6 +1905,16 @@ void EditorFileSystem::_abort_background_import() {
 	WARN_PRINT("The import was aborted. Files that were not imported yet will be imported the next time the project opens.");
 }
 
+bool EditorFileSystem::is_import_pending(const String &p_path) const {
+	return background_import_job && background_import_job->pending.has(p_path);
+}
+
+void EditorFileSystem::finish_background_import() {
+	if (background_import_job) {
+		_finish_background_import();
+	}
+}
+
 void EditorFileSystem::_complete_scan_changes(bool p_changed) {
 	// Set first_scan to false before the signals so the function doing_first_scan can return false
 	// in editor_node to start the export if needed.
@@ -3590,6 +3600,9 @@ void EditorFileSystem::_apply_import_results(ImportThreadData *p_import_data) {
 	}
 	for (const ReimportResult &result : finished) {
 		_reimport_file_apply(result, true);
+		if (p_import_data->pending) {
+			p_import_data->pending->erase(result.file);
+		}
 	}
 }
 
@@ -3682,6 +3695,7 @@ EditorFileSystem::ImportJob *EditorFileSystem::_reimport_begin(const Vector<Stri
 			ifile.path = file;
 			ResourceFormatImporter::get_singleton()->get_import_order_threads_and_importer(file, ifile.order, ifile.threaded, ifile.importer);
 			job->reloads.push_back(file);
+			job->pending.insert(file);
 			job->files.push_back(ifile);
 		}
 
@@ -3759,6 +3773,10 @@ bool EditorFileSystem::_reimport_step(ImportJob *p_job) {
 					_find_group_files(filesystem, job.group_files, job.groups);
 					for (const KeyValue<String, Vector<String>> &E : job.group_files) {
 						job.group_keys.push_back(E.key);
+						job.pending.insert(E.key);
+						for (const String &member : E.value) {
+							job.pending.insert(member);
+						}
 					}
 				}
 				job.phase = ImportJob::PHASE_GROUP_FILES;
@@ -3777,6 +3795,7 @@ bool EditorFileSystem::_reimport_step(ImportJob *p_job) {
 					if (job.from - i == 0) {
 						// Single file, do not use threads.
 						_reimport_file(job.files[i].path);
+						job.pending.erase(job.files[i].path);
 						job.from = i + 1;
 						job.index++;
 					} else {
@@ -3795,6 +3814,7 @@ bool EditorFileSystem::_reimport_step(ImportJob *p_job) {
 						job.tdata->reimport_from = job.from;
 						job.tdata->reimport_files = job.files.ptr();
 						job.tdata->imported_sem = &job.group_sem;
+						job.tdata->pending = &job.pending;
 						{
 							// By default scenes may use half of the free memory; the setting overrides it.
 							const uint64_t configured_mb = int64_t(EDITOR_GET("filesystem/import/memory_budget_mb"));
@@ -3819,6 +3839,7 @@ bool EditorFileSystem::_reimport_step(ImportJob *p_job) {
 				}
 			} else {
 				_reimport_file(job.files[i].path);
+				job.pending.erase(job.files[i].path);
 
 				// We need to increment the counter, maybe the next file is multithreaded
 				// and doesn't have the same importer.
@@ -3887,6 +3908,10 @@ bool EditorFileSystem::_reimport_step(ImportJob *p_job) {
 			job.reloads.append_array(group_files);
 			if (err == OK) {
 				_reimport_file(key);
+			}
+			job.pending.erase(key);
+			for (const String &member : group_files) {
+				job.pending.erase(member);
 			}
 			return false;
 		}
@@ -4269,6 +4294,7 @@ void EditorFileSystem::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_scanning"), &EditorFileSystem::is_scanning);
 	ClassDB::bind_method(D_METHOD("is_importing"), &EditorFileSystem::is_importing);
 	ClassDB::bind_method(D_METHOD("is_background_importing"), &EditorFileSystem::is_background_importing);
+	ClassDB::bind_method(D_METHOD("is_import_pending", "path"), &EditorFileSystem::is_import_pending);
 	ClassDB::bind_method(D_METHOD("get_scanning_progress"), &EditorFileSystem::get_scanning_progress);
 	ClassDB::bind_method(D_METHOD("scan"), &EditorFileSystem::scan);
 	ClassDB::bind_method(D_METHOD("scan_sources"), &EditorFileSystem::scan_changes);

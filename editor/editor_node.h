@@ -1075,6 +1075,8 @@ public:
 	void find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list);
 	static void _collect_used_scene_paths(Node *p_node, HashSet<String> &r_paths);
 	Callable queued_after_import;
+	HashSet<String> queued_save_paths; // Scenes whose save waits for the background import.
+	bool _queue_save_for_import(const String &p_file, int p_idx);
 	void _background_import_finished();
 	void preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes);
 	void reload_instances_with_path_in_edited_scenes();

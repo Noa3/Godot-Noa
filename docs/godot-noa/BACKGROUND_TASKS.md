@@ -46,3 +46,8 @@ Still to do before this is on by default: Play and export wait for the import, s
 
 ### Play and export wait for the import
 While a background import runs, Play (main, current, custom scene, native deploy) and the export buttons (single export, PCK/ZIP, Export All) are not refused: the action is remembered, a note says "starts when the import is finished. Press Stop to cancel.", and it is carried out right after the import (signal `background_import_finished`). The Stop button is active while an action waits and cancels it. Only one action waits, a new one replaces it. Plugins can ask `EditorFileSystem.is_background_importing()`.
+
+### Saving, opening and closing during a background import
+- Saving a scene that uses a file the import has not finished (`EditorFileSystem.is_import_pending()`; checked on the saved dependencies and the instanced scenes in the open scene) is remembered, a note says "is saved when the import is finished", and the save is done right after the import. Scenes whose files are all there save at once.
+- Opening a scene that uses such a file finishes the import first (with the progress dialog), so it loads with all its files.
+- Quitting, reloading the project or going to the project manager drops a waiting Play/export, finishes the import and saves the scenes that waited before it asks about unsaved changes.

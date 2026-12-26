@@ -157,6 +157,7 @@
 /modules/theora/**/SCsub                      @godotengine/audio @godotengine/buildsystem
 /modules/theora/doc_classes/                  @godotengine/audio @godotengine/documentation
 /modules/unity_api/                           @Noa3
+/modules/sprite_atlas/                         @Noa3
 /modules/theora/editor/                       @godotengine/audio @godotengine/editor
 /modules/vorbis/                              @godotengine/audio
 /modules/vorbis/**/*.py                       @godotengine/audio @godotengine/buildsystem
@@ -562,4 +563,5 @@
 /modules/remote_control/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/semanticsearch/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/unity_api/                           @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/sprite_atlas/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/yaml/                                @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor

@@ -2852,7 +2852,8 @@ void main() {
 #ifndef SPECULAR_OCCLUSION_DISABLED
 #ifdef BENT_NORMAL_MAP_USED
 	float cos_b = max(dot(reflect(-view, normal), bent_normal_vector), 0.0);
-	float specular_occlusion = clamp((ao - (1.0 - cos_b)) / roughness, 0.0, 1.0);
+	// A mirror (roughness 0) would divide by zero here, and 0 / 0 is not a number when ao is 1 and the reflection points away from the bent normal.
+	float specular_occlusion = clamp((ao - (1.0 - cos_b)) / max(roughness, 0.01), 0.0, 1.0);
 	specular_occlusion = mix(specular_occlusion, cos_b * (1.0 - ao), roughness);
 	specular_light *= specular_occlusion;
 #else // BENT_NORMAL_MAP_USED

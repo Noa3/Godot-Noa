@@ -1954,7 +1954,8 @@ void main() {
 #ifdef BENT_NORMAL_MAP_USED
 	// Simplified bent normal occlusion.
 	half cos_b = max(dot(reflect(-view, normal), bent_normal_vector), half(0.0));
-	half specular_occlusion = clamp((ao - (half(1.0) - cos_b)) / roughness, half(0.0), half(1.0));
+	// A mirror (roughness 0) would divide by zero here, and 0 / 0 is not a number when ao is 1 and the reflection points away from the bent normal.
+	half specular_occlusion = clamp((ao - (half(1.0) - cos_b)) / max(roughness, half(0.01)), half(0.0), half(1.0));
 	specular_occlusion = mix(specular_occlusion, cos_b * (half(1.0) - ao), roughness);
 	indirect_specular_light *= specular_occlusion;
 #else // BENT_NORMAL_MAP_USED

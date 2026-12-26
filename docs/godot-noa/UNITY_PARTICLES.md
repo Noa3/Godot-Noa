@@ -19,8 +19,8 @@ Spalte "Stand": **ja** = gleiches Ergebnis, **nah** = ähnlich, Unterschiede in 
 
 | Unity-Modul / Wert | In Godot-Noa | Stand | Anmerkung / Plan |
 |---|---|---|---|
-| Main: Duration, Looping, Start Delay | `one_shot`, `emitting` | fehlt | Knoten `ParticleSystem3D` (PR 3) |
-| Main: Prewarm | `preprocess` | ja | |
+| Main: Duration, Looping, Start Delay | `ParticleSystem3D`: `duration`, `looping`, `start_delay` | ja | **neu** (PR 3) |
+| Main: Prewarm | `ParticleSystem3D.prewarm` | nah | nur, wenn die Engine selbst emittiert (keine Bursts) |
 | Main: Start Lifetime (Konstante) | `lifetime` | ja | |
 | Main: Start Lifetime (zwei Konstanten) | `lifetime_randomness` | ja | |
 | Main: Start Lifetime (Kurven) | - | nah | Mittelwert, Import meldet es |
@@ -32,12 +32,12 @@ Spalte "Stand": **ja** = gleiches Ergebnis, **nah** = ähnlich, Unterschiede in 
 | Main: Simulation Space Local / World | `local_coords` | ja | |
 | Main: Simulation Space Custom | - | fehlt | selten |
 | Main: Simulation Speed | `speed_scale` | ja | |
-| Main: Max Particles | `amount` | nah | siehe Emission |
-| Main: Play On Awake, Stop Action | `emitting`, Signal `finished` | nah | `ParticleSystem3D` (PR 3) |
+| Main: Max Particles | `ParticleSystem3D.max_particles` | ja | reserviert nur, was gebraucht wird |
+| Main: Play On Awake, Stop Action | `ParticleSystem3D.play_on_awake`, Signal `finished`; `Play/Stop/Pause/Clear/Emit` | nah | Stop Action (Destroy/Disable) fehlt: auf `finished` reagieren |
 | Main: Culling Mode | `visibility_aabb` | nah | Pausieren/Nachholen: PR 5 |
-| Emission: Rate over Time | `amount / lifetime` | nah | feste Rate, Kurve über die Dauer fehlt |
-| Emission: Bursts (Zeit, Anzahl, Zyklen, Intervall, Wahrscheinlichkeit) | nur `explosiveness` | fehlt | `ParticleSystem3D` (PR 3) |
-| Emission: Rate over Distance | - | fehlt | `ParticleSystem3D` (PR 3) |
+| Emission: Rate over Time | `ParticleSystem3D.rate_over_time` | nah | feste Rate, Kurve über die Dauer fehlt |
+| Emission: Bursts (Zeit, Anzahl, Zyklen, Intervall, Wahrscheinlichkeit) | `ParticleSystem3D.bursts` (`ParticleBurst`) | ja | **neu** (PR 3) |
+| Emission: Rate over Distance | `ParticleSystem3D.rate_over_distance` | nah | pro Bild gebündelt, nicht entlang des Wegs verteilt |
 | Shape: Sphere | `EMISSION_SHAPE_SPHERE` + `particle_flag_direction_from_shape` | ja | **neu**: Richtung aus der Form |
 | Shape: Hemisphere | `EMISSION_SHAPE_HEMISPHERE` | ja | **neu** |
 | Shape: Cone (Base / Volume, Angle, Radius, Length, Arc, Thickness) | `EMISSION_SHAPE_CONE` | ja | **neu**, Länge 0 = Base |
@@ -97,10 +97,23 @@ Wichtig für den Bau von Hand und den Import:
 
 Test: `tests/unity_particles/modules_test.gd` (zwölf Zellen mit je einem Modul und seinem Gegenstück ohne), Bilder für Vulkan und OpenGL in `/mnt/project-files/unity-particles/`.
 
+## Stand PR 3 (`ParticleSystem3D`)
+
+Neuer Knoten im Modul `particle_system` (`module_particle_system_enabled=no` schaltet ihn ab): ein `GPUParticles3D`, der den Zeitablauf des Unity-Systems fährt. Das Aussehen kommt weiter vom Partikelmaterial; der Knoten entscheidet, **wann** emittiert wird.
+
+- **Zwei Wege:** Ohne Bursts und ohne `rate_over_distance` emittiert die Engine selbst (gleichmäßig, `rate_over_time` je Sekunde, billigster Weg). Mit Bursts, `rate_over_distance` oder nach `emit()` emittiert der Knoten jedes Partikel selbst mit `emit_particle()`. Die eigene Emission der Engine ist dann aus: Godot schaltet sie beim ersten `emit_particle()` ohnehin ab und räumt alle Partikel weg, beides gleichzeitig geht nicht.
+- **Platz:** `amount` wird aus Rate, Bursts und `lifetime` geschätzt (höchstens `max_particles`). `lifetime` muss die längste Lebensdauer sein; kürzere macht `lifetime_randomness` am Material.
+- **Compatibility-Renderer (OpenGL):** kann keine Partikel von Hand emittieren. Dort fährt der Knoten die Bursts über die Engine-Emission: ein einzelner, nicht schleifender Burst wird zu `one_shot` + `explosiveness 1` (Zeitpunkt = `start_delay` + Burst-Zeit), alle anderen Bursts werden gleichmäßig über die Schleife als zusätzliche Rate verteilt (richtige Menge, nicht der richtige Augenblick). `rate_over_distance` und `emit()` tun dort nichts; der Knoten warnt im Editor und einmal zur Laufzeit.
+- **Von `GPUParticles3D` versteckt:** `emitting`, `amount`, `amount_ratio`, `one_shot`, `explosiveness`, `preprocess` (gehören dem Zeitablauf).
+- **API wie Unity:** `play()`, `stop(behavior)`, `pause()`, `clear()`, `emit(count)`, `is_playing()`, `is_paused()`, `is_stopped()`; Signal `finished`, wenn nach dem Ende eines nicht schleifenden Systems alle Partikel verschwunden sind. `pause()` setzt `speed_scale` auf 0, bis `play()` weitermacht.
+- **Vorschau im Editor:** `edit_preview` lässt das System im Editor laufen und startet es bei jeder Änderung neu. Die Wiedergabe-Knöpfe der `GPUParticles3D`-Leiste wirken nicht auf den Zeitablauf dieses Knotens (Vorschau im Editor ist noch ohne eigene Leiste).
+
+Test: `tests/unity_particles/timeline_test.gd` (Rate, einzelner Burst, drei Bursts mit Zyklen, Rate over Distance, Startverzögerung, `emit()`), Bilder in `/mnt/project-files/unity-particles/` (`zeitlinie-vulkan-lavapipe.png`, `zeitlinie-opengl-llvmpipe.png`).
+
 ## Plan der weiteren Schritte
 
 1. ~~**PR 2, Material:**~~ Kraft über Lebensdauer, Speed Modifier, Farbe und Rotation nach Tempo, Noise, Texture-Sheet-Zeilen, gestrecktes Billboard (dieser Stand).
-2. **PR 3, `ParticleSystem3D`:** Dauer, Schleife, Start-Verzögerung, Bursts, Rate over Distance, `Play/Stop/Pause/Emit/Clear` wie bei Unity (für die C#-Schicht aus PR 7).
+2. ~~**PR 3, `ParticleSystem3D`:**~~ Dauer, Schleife, Startverzögerung, Bursts, Rate over Distance, `Play/Stop/Pause/Emit/Clear` (dieser Stand; die C#-Schicht aus PR 7 kann darauf aufsetzen).
 3. **PR 4, Import:** `.unity`/`.prefab` lesen (`ParticleSystem`, `ParticleSystemRenderer`), Kurven und Verläufe in Texturen backen, den Rest im Importbericht nennen. Baut auf `modules/unity_import` (PR 7) auf.
 4. **PR 5, Tempo:** viele kleine Systeme, Schlafen und Culling außerhalb des Bildes, Pool, gemeinsame Draw Calls. Erst messen.
 5. **VFX Graph:** zuerst prüfen, wie viel sich auf den Graph-Editor (VisualShader, Partikel-Knoten aus PR 123) abbilden lässt. Quellen nur Handbuch und frei lizenzierte Beispiele.

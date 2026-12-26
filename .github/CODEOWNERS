@@ -7,6 +7,12 @@
 /.github/                                     @godotengine/buildsystem
 /*                                            @godotengine/buildsystem
 
+# Godot-Noa fallback for new fork-only directories (every upstream entry below overrides it),
+# so that a new module, driver or package needs no CODEOWNERS line of its own.
+/modules/                                     @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/drivers/                                     @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/packages/                                    @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+
 # Core
 
 /core/                                        @godotengine/core
@@ -157,6 +163,7 @@
 /modules/theora/**/SCsub                      @godotengine/audio @godotengine/buildsystem
 /modules/theora/doc_classes/                  @godotengine/audio @godotengine/documentation
 /modules/unity_api/                           @Noa3
+/modules/sprite_sheet/                         @Noa3
 /modules/look_2d/                             @Noa3
 /modules/content_packs/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/theora/editor/                       @godotengine/audio @godotengine/editor
@@ -532,6 +539,8 @@
 /tests/**/*.py                                @godotengine/tests @godotengine/buildsystem
 /tests/**/SConstruct                          @godotengine/tests @godotengine/buildsystem
 /tests/**/SCsub                               @godotengine/tests @godotengine/buildsystem
+/tests/**/*.sh                                @godotengine/tests @godotengine/buildsystem
+/tests/**/*.bat                               @godotengine/tests @godotengine/buildsystem
 
 # Thirdparty
 
@@ -549,6 +558,7 @@
 /modules/large_world/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/graph_script/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/render_quality/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/dynamic_resolution/                  @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/post_process/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/particle_effects/                    @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/rust_support/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
@@ -575,6 +585,7 @@
 /modules/remote_control/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/semanticsearch/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/unity_api/                           @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/sprite_sheet/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/look_2d/                             @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/packed_math/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/parallel/                            @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
@@ -598,3 +609,5 @@
 /modules/sqlite3/                             @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/tiled_importer/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/trenchbroom/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/room_culling/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/tests/room_culling/                          @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor

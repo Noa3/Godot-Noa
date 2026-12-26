@@ -60,6 +60,8 @@ What the scan cannot see, so these keep modules in:
 
 Modules that also provide project settings, importers or other things without a class must not opt in.
 
+The modules `post_process` and `particle_effects` opt in. (The opt-in itself is only the `can_disable_if_unused()` line; a build with a profile that lists none of their classes was not run for these two.)
+
 Checked with an editor build and four small projects (empty, GDScript using `SQLite`, a scene with `AtmosphereSkyMaterial`, a project with a `.cs` file): the empty project leaves out `sqlite3`, `json_module` and `dragonbones`, the `SQLite` project keeps `sqlite3`, the scene project keeps `atmosphere`, the C# project keeps everything, and `keep_modules` keeps what it names.
 
 ## Measured results (Noa's PC, Linux/Vulkan, 16 jobs)

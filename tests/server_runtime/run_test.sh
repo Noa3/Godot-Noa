@@ -105,5 +105,11 @@ check "second signal stops at once with 130" "[ $CODE -eq 130 ]"
 timeout 4 "$GODOT" --headless --path "$DIR" -- --port=$PORT < /dev/null > "$OUT/6.log" 2>&1
 check "not started without --server" "grep -q 'TEST running=false' $OUT/6.log && ! grep -q 'Server runtime ready' $OUT/6.log"
 
+# 6. A server.cfg with only comments (as the export writes it) must start without any warning or error.
+printf '# the settings go here\n[server]\n# port=7777\n# max_players=16\n' > "$OUT/comments.cfg"
+timeout 4 "$GODOT" --headless --path "$DIR" -- --server --port=$PORT --config="$OUT/comments.cfg" < /dev/null > "$OUT/7.log" 2>&1
+check "comment-only server.cfg is read" "grep -q 'TEST running=true' $OUT/7.log"
+check "comment-only server.cfg prints no error" "! grep -qi 'nonexistent section\|ERROR' $OUT/7.log"
+
 echo "logs in $OUT"
 exit $FAIL

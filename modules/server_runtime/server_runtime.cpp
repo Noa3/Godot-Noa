@@ -328,8 +328,11 @@ void ServerRuntime::_ensure_config_loaded() {
 			continue;
 		}
 		config_file_path = path;
-		for (const String &key : cf->get_section_keys("server")) {
-			file_values[_normalize_name(key)] = String(cf->get_value("server", key));
+		// A file with only comments under [server] has no section, which is fine.
+		if (cf->has_section("server")) {
+			for (const String &key : cf->get_section_keys("server")) {
+				file_values[_normalize_name(key)] = String(cf->get_value("server", key));
+			}
 		}
 		break;
 	}

@@ -974,7 +974,7 @@ func _evaluate_meshes() -> void:
 			n["geom_dirty"] = false
 			_rect_dirty = true
 			if n["track_bounds"]:
-				n["bounds"] = _bounds_of(v)
+				n["bounds"] = _bounds_of(n)
 			if n["group"] >= 0:
 				_upload_mesh(n)
 				_groups[n["group"]]["dirty"] = true
@@ -1039,16 +1039,25 @@ func _upload_group(g: Dictionary) -> void:
 				PackedInt32Array(), PackedFloat32Array(), _texture_rid(n))
 
 
-## The bounds of a list of points.
-static func _bounds_of(pts: PackedVector2Array) -> Rect2:
+## The bounds of a mesh's points. Four calls of PackedMath instead of a loop in the script (the points of every mesh in an occlusion move
+## often, and a crowd of figures has hundreds of them).
+func _bounds_of(n: Dictionary) -> Rect2:
+	var pts: PackedVector2Array = n["vertices"]
 	if pts.is_empty():
 		return Rect2()
-	var lo := pts[0]
-	var hi := lo
-	for p in pts:
-		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
-		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
-	return Rect2(lo, hi - lo)
+	if not n.has("axis_x"):
+		var ax := PackedVector2Array()
+		ax.resize(pts.size())
+		ax.fill(Vector2.RIGHT)
+		var ay := PackedVector2Array()
+		ay.resize(pts.size())
+		ay.fill(Vector2.DOWN)
+		n["axis_x"] = ax
+		n["axis_y"] = ay
+	var xs: PackedFloat32Array = PackedMath.vec2_dot(pts, n["axis_x"])
+	var ys: PackedFloat32Array = PackedMath.vec2_dot(pts, n["axis_y"])
+	var lo := Vector2(PackedMath.min_value(xs), PackedMath.min_value(ys))
+	return Rect2(lo, Vector2(PackedMath.max_value(xs), PackedMath.max_value(ys)) - lo)
 
 
 ## Brings an occlusion group up to date. The group (a buffer, a clear and a composite on the GPU) is only used while it can change

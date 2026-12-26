@@ -73,6 +73,8 @@ Gemessen (`tests/netcode/run_lag.sh`: ein Bot läuft mit bis zu 240 px/s hin und
 | 50 ms ±10, 2 % Verlust je Seite (RTT 150 ms) | 48 von 48 | 12 | 11 Ticks |
 | 100 ms ±30, 5 % Verlust je Seite (RTT 270 ms) | 45 von 47 | 10 | 15 Ticks (3 Schüsse über dem Limit, auf 0,3 s gekappt) |
 
+Mit `large_world` (PR 210) geprüft (`tests/netcode/lag_world.gd`, ein Ziel 40 Millionen Einheiten vom Ursprung, Schütze 300 Einheiten daneben): Abstand 299,0000, Unterschied zwischen zwei Ticks genau 4,0000; in float32 allein wäre das bei dieser Entfernung nicht darstellbar.
+
 Ein Tick Genauigkeit: Die Positionen werden einmal je Tick vor dem Physikschritt des Spiels gemerkt.
 
 ## Gemessen (zwei Prozesse, ENet auf Loopback, Server sendet 10 Hz, Client 60 Bilder/s)
@@ -105,6 +107,7 @@ Abweichung der Uhr des Clients von der Serverzeit: 2 bis 7 ms (bei 200 bis 400 m
     tests/netcode/run_repl.sh <godot-binary> [latency] [jitter] [loss] [radius] [limit] [seconds]
     tests/netcode/run_predict.sh <godot-binary> [latency] [jitter] [loss] [seconds]
     tests/netcode/run_lag.sh <godot-binary> [latency] [jitter] [loss] [seconds]
+    <godot-binary mit large_world> --headless --path tests/netcode --script lag_world.gd
 
 ## Modul entfernen
 

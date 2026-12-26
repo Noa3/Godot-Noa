@@ -23,6 +23,8 @@ func _initialize() -> void:
 	await test_spline_mesh()
 	await test_ground()
 	await test_scatter()
+	await test_spline_path()
+	await test_junction()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -555,3 +557,185 @@ func test_scatter() -> void:
 	check(on_ground, "posts stand on the ground plus the height offset")
 	ground_path.queue_free()
 	fake.queue_free()
+
+
+func test_spline_path() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var sp := SplinePath3D.new()
+	sp.curve = Curve3D.new()
+	root.add_child(sp)
+	await process_frame
+	for p in [Vector3(0, 0, 0), Vector3(10, 0, 5), Vector3(20, 0, 0), Vector3(30, 0, 5)]:
+		sp.curve.add_point(p)
+	check(sp.point_modes.size() == 4 and sp.point_widths.size() == 4, "per-point arrays follow added points, got %d/%d" % [sp.point_modes.size(), sp.point_widths.size()])
+	check(sp.get_point_mode(1) == SplinePath3D.TangentMode.SMOOTH, "new points are Smooth")
+	check(sp.curve.get_point_out(1).length() > 1.0 and sp.curve.get_point_in(1).is_equal_approx(-sp.curve.get_point_out(1)), "smooth point has mirrored handles")
+	check(absf(sp.curve.get_point_out(1).normalized().dot(Vector3(1, 0, 0)) - 1.0) < 0.001, "smooth tangent points from the previous to the next point")
+	# Linear
+	sp.set_point_mode(1, SplinePath3D.TangentMode.LINEAR)
+	check(sp.curve.get_point_in(1) == Vector3.ZERO and sp.curve.get_point_out(1) == Vector3.ZERO, "linear point has no handles")
+	sp.set_point_mode(1, SplinePath3D.TangentMode.SMOOTH)
+	# Widths and inserting/removing points through Godot's own curve API.
+	for i in 4:
+		sp.set_point_width(i, float(i + 1))
+	sp.curve.add_point(Vector3(15, 0, 4), Vector3.ZERO, Vector3.ZERO, 2)
+	check(sp.point_modes.size() == 5 and is_equal_approx(sp.point_widths[2], 2.5) and is_equal_approx(sp.point_widths[3], 3.0), "inserting a point inserts its data in the right place, widths %s" % str(sp.point_widths))
+	sp.curve.remove_point(2)
+	check(sp.point_widths == PackedFloat32Array([1, 2, 3, 4]), "removing a point removes its data, widths %s" % str(sp.point_widths))
+	# Mirrored and aligned
+	sp.point_modes[1] = SplinePath3D.TangentMode.MIRRORED
+	sp.curve.set_point_out(1, Vector3(3, 1, 2))
+	check(sp.curve.get_point_in(1).is_equal_approx(Vector3(-3, -1, -2)), "mirrored: in handle follows out handle")
+	sp.set_point_mode(1, SplinePath3D.TangentMode.ALIGNED)
+	sp.curve.set_point_in(1, Vector3(-6, 0, 0))
+	var out1 := sp.curve.get_point_out(1)
+	check(is_equal_approx(out1.length(), Vector3(3, 1, 2).length()) and out1.normalized().is_equal_approx(Vector3(1, 0, 0)), "aligned: out handle keeps its length and turns opposite")
+	sp.set_all_modes(SplinePath3D.TangentMode.SMOOTH)
+	# Width along the curve
+	sp.point_widths = PackedFloat32Array([1, 1, 3, 3])
+	check(is_equal_approx(sp.get_width_scale(0.0), 1.0) and is_equal_approx(sp.get_width_scale(sp.curve.get_baked_length()), 3.0), "width at the ends")
+	var mid := sp.get_width_scale(sp.curve.get_baked_length() * 0.5)
+	check(mid > 1.3 and mid < 2.7, "width in the middle is between, got %.2f" % mid)
+	sp.point_widths = PackedFloat32Array([1, 2, 3, 4])
+	# Insert without changing the shape
+	var before := PackedVector3Array()
+	for i in 21:
+		before.push_back(sp.curve.sample_baked(sp.curve.get_baked_length() * i / 20.0))
+	var length_before := sp.curve.get_baked_length()
+	var at := sp.insert_point_at_offset(length_before * 0.4)
+	check(sp.curve.point_count == 5 and at >= 1 and at <= 3, "insert_point_at_offset adds one point, index %d" % at)
+	check(absf(sp.curve.get_baked_length() - length_before) < 0.2, "insert keeps the length, %.3f vs %.3f" % [sp.curve.get_baked_length(), length_before])
+	var worst := 0.0
+	for i in 21:
+		var q := sp.curve.sample_baked(sp.curve.get_baked_length() * i / 20.0)
+		worst = maxf(worst, q.distance_to(before[i]))
+	check(worst < 0.3, "insert keeps the shape, worst %.3f" % worst)
+	check(sp.point_widths[at] > sp.point_widths[at - 1] and sp.point_widths[at] < sp.point_widths[at + 1], "inserted width lies between its neighbors")
+	# Subdivide, reverse, snapshot
+	sp.subdivide()
+	check(sp.curve.point_count == 9 and sp.point_modes.size() == 9, "subdivide doubles the segments, got %d" % sp.curve.point_count)
+	var first := sp.curve.get_point_position(0)
+	var last := sp.curve.get_point_position(sp.curve.point_count - 1)
+	var snap := sp.snapshot()
+	sp.reverse()
+	check(sp.curve.get_point_position(0).is_equal_approx(last) and sp.curve.get_point_position(8).is_equal_approx(first), "reverse swaps the ends")
+	check(is_equal_approx(sp.point_widths[0], snap["widths"][8]), "reverse swaps the widths")
+	sp.restore(snap)
+	check(sp.curve.get_point_position(0).is_equal_approx(first) and sp.point_widths == snap["widths"], "restore puts the snapshot back")
+	# Grid
+	var grid := SplinePath3D.new()
+	grid.curve = Curve3D.new()
+	grid.snap_grid = 1.0
+	root.add_child(grid)
+	await process_frame
+	grid.curve.add_point(Vector3(0, 0, 0))
+	grid.curve.add_point(Vector3(5, 0, 0))
+	grid.curve.set_point_position(1, Vector3(5.3, 0.2, 2.7))
+	check(grid.curve.get_point_position(1).is_equal_approx(Vector3(5, 0, 3)), "grid snapping, got %s" % str(grid.curve.get_point_position(1)))
+	# Ground
+	var terrain := FakeGround.new()
+	root.add_child(terrain)
+	var grounded := SplinePath3D.new()
+	grounded.curve = Curve3D.new()
+	root.add_child(grounded)
+	grounded.snap_to_ground = true
+	grounded.ground_mode = SplineGround.Mode.METHOD
+	grounded.ground_node = grounded.get_path_to(terrain)
+	grounded.ground_offset = 0.5
+	await process_frame
+	grounded.curve.add_point(Vector3(0, 9, 0))
+	grounded.curve.add_point(Vector3(10, 9, 0))
+	grounded.curve.set_point_position(1, Vector3(20, 7, 4))
+	var expected := terrain.get_height_at(Vector3(20, 7, 4)) + 0.5
+	check(absf(grounded.curve.get_point_position(1).y - expected) < 0.001, "moved point snaps to the ground, y %.3f vs %.3f" % [grounded.curve.get_point_position(1).y, expected])
+	grounded.curve.set_point_position(0, Vector3(0, 30, 0))
+	grounded.snap_all_to_ground()
+	check(absf(grounded.curve.get_point_position(0).y - (terrain.get_height_at(Vector3.ZERO) + 0.5)) < 0.001, "snap_all_to_ground")
+	# The mesh follows the per-point width.
+	var wide := SplinePath3D.new()
+	wide.curve = Curve3D.new()
+	root.add_child(wide)
+	await process_frame
+	wide.curve.add_point(Vector3(0, 0, 0))
+	wide.curve.add_point(Vector3(0, 0, -40))
+	wide.set_all_modes(SplinePath3D.TangentMode.LINEAR)
+	var strip := SplineMesh3D.new()
+	strip.profile = SplineProfile.flat(2.0)
+	strip.segment_length = 2.0
+	wide.add_child(strip)
+	strip.rebuild()
+	var narrow_box := strip.mesh.get_aabb().size.x
+	wide.set_point_width(1, 3.0)
+	strip.rebuild()
+	var wide_box := strip.mesh.get_aabb().size.x
+	check(absf(narrow_box - 2.0) < 0.01 and absf(wide_box - 6.0) < 0.05, "mesh width follows point width: %.2f -> %.2f" % [narrow_box, wide_box])
+	root.queue_free()
+
+
+func test_junction() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var roads: Array[SplinePath3D] = []
+	# Three roads end around the origin: west, east and south.
+	var ends := [Vector3(-9, 0, 0.5), Vector3(8, 0, -0.5), Vector3(1.0, 0, 10)]
+	var starts := [Vector3(-60, 0, 0), Vector3(60, 0, 0), Vector3(0, 0, 70)]
+	for i in 3:
+		var sp := SplinePath3D.new()
+		sp.curve = Curve3D.new()
+		root.add_child(sp)
+		sp.curve.add_point(starts[i])
+		sp.curve.add_point(ends[i])
+		roads.append(sp)
+	var junction := SplineJunction3D.new()
+	junction.width = 6.0
+	root.add_child(junction)
+	await process_frame
+	for sp in roads:
+		junction.connections.append(junction.get_path_to(sp))
+	junction.connections = junction.connections
+	junction.rebuild()
+	check(junction.get_mouth_count() == 3, "three mouths, got %d" % junction.get_mouth_count())
+	check(junction.get_triangle_count() >= 3 * 8, "junction has triangles, got %d" % junction.get_triangle_count())
+	var mesh: ArrayMesh = junction.get_child(0, true).mesh
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var up_faces := 0
+	var area := 0.0
+	for t in idx.size() / 3:
+		var p0 := verts[idx[t * 3]]
+		var p1 := verts[idx[t * 3 + 1]]
+		var p2 := verts[idx[t * 3 + 2]]
+		var n := (p2 - p0).cross(p1 - p0)
+		if n.y > 0.0:
+			up_faces += 1
+		area += absf(n.y) * 0.5
+	check(up_faces == idx.size() / 3, "all junction faces point up (%d of %d)" % [up_faces, idx.size() / 3])
+	check(area > 40.0 and area < 400.0, "junction area is sensible, got %.1f" % area)
+	var box := mesh.get_aabb()
+	check(box.grow(0.1).has_point(Vector3(-9, 0, 3.5)) or box.grow(0.5).has_point(Vector3(-9, 0, -2.5)), "the west mouth corner lies in the junction")
+	# Moving a road rebuilds the junction.
+	var tri_before := junction.get_triangle_count()
+	junction.mouth_distance = 5.0
+	junction.snap_paths()
+	for i in 3:
+		var end_point := roads[i].curve.get_point_position(1)
+		check(absf(end_point.length() - 5.0) < 0.05, "snap_paths puts road %d at 5 m, got %.2f" % [i, end_point.length()])
+		# The curve arrives radially: the handle on the road side points away from the node.
+		var handle := roads[i].curve.get_point_in(1)
+		check(handle.normalized().dot(end_point.normalized()) > 0.99, "snapped road %d arrives straight" % i)
+	check(roads[0].get_point_mode(1) == SplinePath3D.TangentMode.ALIGNED, "snapped end is an aligned point")
+	# A plain Path3D works too, and a two-road junction is a bend or a straight piece.
+	var plain := Path3D.new()
+	plain.curve = Curve3D.new()
+	plain.curve.add_point(Vector3(0, 0, -50))
+	plain.curve.add_point(Vector3(0, 0, -5))
+	root.add_child(plain)
+	var two := SplineJunction3D.new()
+	root.add_child(two)
+	await process_frame
+	two.connections = [two.get_path_to(plain), two.get_path_to(roads[2])]
+	two.rebuild()
+	check(two.get_mouth_count() == 2 and two.get_triangle_count() > 0, "two roads make a joint")
+	root.queue_free()

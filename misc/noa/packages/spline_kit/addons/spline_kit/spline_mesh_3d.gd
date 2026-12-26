@@ -200,6 +200,7 @@ var _sections := 0
 var _chunks: Array[LodChunk] = []
 var _camera_position := Vector3.INF
 var _lod_distance_used := 0.0
+var _width_source: SplinePath3D
 
 
 ## One far-away mesh that replaces several finer sections.
@@ -316,6 +317,7 @@ func rebuild() -> void:
 	if source == null or source.curve == null or profile == null:
 		return
 	var curve := source.curve
+	_width_source = source as SplinePath3D
 	var length := curve.get_baked_length()
 	if length <= 0.001 or curve.point_count < 2:
 		return
@@ -529,6 +531,11 @@ func _prepare_ground(source: Path3D, from_offset: float, to_offset: float, lengt
 
 
 # Half of the profile's width, without the draped shoulder points.
+## Half of the width of the profile, in meters (what the width handles of a [SplinePath3D] are drawn against).
+func get_half_width() -> float:
+	return _profile_half_width()
+
+
 func _profile_half_width() -> float:
 	if profile == null:
 		return 0.0
@@ -582,8 +589,13 @@ func _build_range(curve: Curve3D, space: Transform3D, from_offset: float, to_off
 		var frame := curve.sample_baked_with_rotation(minf(o, length - 0.0005), true, true)
 		frames.push_back(space * frame)
 		distances.push_back(o)
-		if width_curve != null:
-			width_scale.push_back(width_curve.sample_baked(o / length))
+		if width_curve != null or _width_source != null:
+			var factor := 1.0
+			if width_curve != null:
+				factor *= width_curve.sample_baked(o / length)
+			if _width_source != null:
+				factor *= _width_source.get_width_scale(o)
+			width_scale.push_back(factor)
 		if height_curve != null:
 			height_scale.push_back(height_curve.sample_baked(o / length))
 	if _ground != null:

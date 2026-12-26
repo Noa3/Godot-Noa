@@ -16,7 +16,14 @@ Teil 2 (Version 1.1):
 - Neue Demo mit Hügeln, Himmel, Straße, Zaun, Laternen, Bäumen und Fluss, alles per Code erzeugt (keine fremden Texturen).
 - `SplineMesh3D` wählt Abschnittslänge und Detailstufen jetzt selbst nach der Länge der Straße.
 
-Folgt in weiteren Teilen: Editor-Werkzeuge (Tangenten-Modi, Breite je Punkt, Kreuzungen), Folgen der Kurve im Spiel, 2D, Import von Unitys Splines.
+Teil 3 (Version 1.2):
+
+- **SplinePath3D**: eine `Path3D` mit Tangenten-Modus und Breite je Punkt, Einfügen, Unterteilen, Umkehren und Einrasten (Raster, Boden).
+- **SplineJunction3D**: Kreuzungen und Einmündungen mit gerundeten Ecken.
+- **Editor-Werkzeuge** (Plugin): Breiten-Griffe an jedem Punkt, Menü *Spline* in der 3D-Leiste, alles mit Rückgängig.
+- Kleinigkeiten: Objekte sinken in Hänge ein (`slope_sink`), dünnerer unregelmäßiger Schaum am Ufer, Linienfarben stimmen jetzt in Forward+ mit Compatibility überein.
+
+Folgt in weiteren Teilen: Folgen der Kurve im Spiel, 2D, Import von Unitys Splines.
 
 ## Installieren
 
@@ -98,7 +105,7 @@ Fertige Profile: `SplineProfile.road(breite, bordhöhe, bordbreite)` (Fläche 0 
 
 Der Detailwechsel hängt an der aktuellen 3D-Kamera und läuft jedes Bild (ein paar Vergleiche je Chunk). Im Editor ohne Kamera bleibt alles fein. Für einen anderen Betrachter `update_lod(weltposition)` selbst aufrufen. Gemessen an einer 2 km langen Straße mit drei Materialien (Draws im Bild, Compatibility, Kamera am Anfang): ein Netz 2, 50-m-Stücke ohne Stufen 82, mit Automatik 26. Mit Sonnenschatten 8, 90 und 34.
 
-Grenzen: Gabelungen und Kreuzungen gibt es noch nicht (eine Kurve = ein Strang), und die Kollision ist ein Dreiecksnetz (genau, aber nicht so schnell wie Primitive).
+Grenzen: Kreuzungen baut `SplineJunction3D` (siehe unten), und die Kollision ist ein Dreiecksnetz (genau, aber nicht so schnell wie Primitive).
 
 ### Gelände
 
@@ -119,6 +126,27 @@ Unter **Ground** kann `SplineMesh3D` dem Boden folgen: `ground_mode` = `RAYCAST`
 | `section_length`, `view_distance`, `cast_shadow` | Meshes laufen als MultiMesh je Abschnitt (wenige Draws), Szenen als einzelne Instanzen |
 
 `compute_plan()` / `get_plan()` liefern die Plätze, `get_object_count()` die Anzahl.
+
+## SplinePath3D (Editor-Werkzeuge)
+
+`SplinePath3D` ist eine normale `Path3D`: Godots eigene Werkzeuge (Punkte setzen und ziehen, Griffe, Neigung, Schließen) funktionieren wie gewohnt, und alles, was eine `Path3D` liest, liest auch sie. Dazu kommt Zusatzwissen je Punkt, das beim Einfügen und Löschen von Punkten mitwandert:
+
+| Einstellung | Bedeutung |
+| --- | --- |
+| `point_modes` | Tangenten-Modus je Punkt: **Free** (Griffe frei), **Aligned** (beide Griffe auf einer Linie, der andere dreht mit), **Mirrored** (zusätzlich gleich lang), **Smooth** (Griffe kommen automatisch aus den Nachbarpunkten, nichts zu ziehen), **Linear** (Ecke ohne Griffe) |
+| `point_widths` | Breitenfaktor je Punkt (1 = Breite des Profils). Eine `SplineMesh3D` darunter wird dort breiter oder schmaler, weich dazwischen |
+| `default_mode` | Modus neuer Punkte (Standard Smooth: Punkte setzen reicht für eine glatte Straße) |
+| `snap_grid`, `snap_to_ground`, `ground_*` | bewegte Punkte rasten im Raster ein und/oder setzen sich auf den Boden (Physik oder `get_height_at`) |
+
+Methoden: `set_point_mode`, `set_all_modes`, `set_point_width`, `insert_point_at_offset(meter)` (ändert die Form nicht), `subdivide()`, `reverse()`, `snap_all_to_ground()`, `snap_all_to_grid()`, `snapshot()` / `restore()` (für Rückgängig). Griffe der Modi Mirrored und Aligned werden nach jeder Änderung nachgeführt, auch beim Rückgängig von Godots eigenen Schritten.
+
+Mit eingeschaltetem Plugin zeigt der Editor an jedem Punkt eine gelbe Querlinie mit zwei Griffen, die man zieht, um die Breite zu ändern (Strg rastet in 0,1-Schritten ein). Das Menü **Spline** in der 3D-Leiste (sichtbar, wenn eine `SplinePath3D` gewählt ist) schaltet alle Punkte auf einen Modus, unterteilt, kehrt um, rastet ein und setzt die Breiten zurück. Jeder Schritt ist ein Undo-Schritt. Den Modus eines einzelnen Punkts stellt man im Inspektor unter `point_modes` ein.
+
+## SplineJunction3D (Kreuzungen)
+
+`SplineJunction3D` dorthin stellen, wo sich Straßen treffen, und die Straßen (`Path3D` oder `SplinePath3D`) in `connections` eintragen. Von jeder Straße gilt das Ende, das dem Knoten am nächsten liegt. Die Fläche dazwischen wird gefüllt, die Ecken zwischen zwei Nachbarstraßen werden gerundet (`corner_rounding`, `corner_segments`). Das geht für Einmündungen, Kreuzungen mit vier oder mehr Armen und Knicke mit zwei. `width` ist die Fahrbahnbreite am Ende (mal Breitenfaktor des Endpunkts), `material` und `uv_scale` bestimmen das Aussehen, `ground_*` legt die Fläche auf den Boden.
+
+`snap_paths()` (Menü *Spline > Snap Roads to Junction*, mit Rückgängig für `SplinePath3D`) setzt die Enden der Straßen `mouth_distance` vor den Knoten und dreht sie, sodass sie gerade darauf zulaufen. Grenzen: Bordsteine und Schultern der Straßen enden an der Mündung (die Kreuzung selbst ist nur Fahrbahn), und die Fahrbahnmarkierung läuft in der Kreuzung nicht weiter.
 
 ## Demo
 

@@ -5,6 +5,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | Paket | Inhalt |
 | --- | --- |
 | `decal_kit` | Decals: ein Aufruf setzt Einschuss, Blut oder Fußabdruck nach Fläche und Wetter; Pool, Budget, projizierte und geschnittene Mesh-Decals, am Knochen, Spuren, Pfützen, Malen im Editor |
+| `physics_kit` | 2D-Effektoren und -Gelenke wie in Unity: Area, Point, Buoyancy, Surface und Platform Effector; Distance-, Fixed-, Target- und Friction-Gelenk (auf Godots 2D-Physik) |
 | `puppeteer` | Animated 2D figures like Live2D with an open `.puppet` format: layered art on meshes, sliders with key shapes shown in the Inspector, warp deformers, masks, spring physics, expressions, motions, eye blink, look at the mouse, lip sync |
 | `spline_kit` | Kurvenwerkzeuge auf Path3D/Curve3D: Linien und Spuren wie Unitys Line und Trail Renderer (runde Ecken und Enden, Texturmodi, auch Reifenspuren am Boden), Netze entlang einer Kurve (Straße, Zaun, Rohr, Mauer, Flussbett) mit Kollision und Abschnitten |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |

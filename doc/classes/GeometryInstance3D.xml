@@ -68,7 +68,7 @@
 		</member>
 		<member name="shader_compile_mode" type="int" setter="set_shader_compile_mode" getter="get_shader_compile_mode" enum="GeometryInstance3D.ShaderCompileMode" default="0">
 			What this instance does while the shader of one of its materials is still compiling. [constant SHADER_COMPILE_MODE_DEFAULT] follows the project setting [member ProjectSettings.rendering/shader_compiler/async_compile/mode].
-			[b]Note:[/b] Only supported when using the Forward+ rendering method. Other renderers always wait.
+			[b]Note:[/b] Only supported when using the Forward+ rendering method, or the Compatibility rendering method with a driver that has [code]GL_KHR_parallel_shader_compile[/code]. Other renderers always wait.
 		</member>
 		<member name="transparency" type="float" setter="set_transparency" getter="get_transparency" default="0.0" keywords="opacity">
 			The transparency applied to the whole geometry (as a multiplier of the materials' existing transparency). [code]0.0[/code] is fully opaque, while [code]1.0[/code] is fully transparent. Values greater than [code]0.0[/code] (exclusive) will force the geometry's materials to go through the transparent pipeline, which is slower to render and can exhibit rendering issues due to incorrect transparency sorting. However, unlike using a transparent material, setting [member transparency] to a value greater than [code]0.0[/code] (exclusive) will [i]not[/i] disable shadow rendering.

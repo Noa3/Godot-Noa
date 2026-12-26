@@ -36,6 +36,7 @@
 #include "core/config/project_settings.h"
 #include "core/math/geometry_2d.h"
 #include "core/math/transform_interpolator.h"
+#include "drivers/gles3/rasterizer_scene_gles3.h"
 #include "drivers/gles3/rasterizer_util_gles3.h"
 #include "drivers/gles3/storage/config.h"
 #include "drivers/gles3/storage/mesh_storage.h"
@@ -712,9 +713,26 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 
 		if (material_data) {
 			if (material_data->shader_data->version.is_valid() && material_data->shader_data->valid) {
-				// Bind uniform buffer and textures
-				material_data->bind_uniforms();
-				shader_version = material_data->shader_data->version;
+				bool material_ready = true;
+				if (unlikely(CanvasShaderGLES3::is_async_compile_enabled())) {
+					// A shader that is still compiling in the background is left out or replaced (see RSE::ShaderCompileMode).
+					const RSE::ShaderCompileMode compile_mode = RSE::ShaderCompileMode(RenderShaderCompile::default_mode.get());
+					if (compile_mode != RSE::SHADER_COMPILE_MODE_WAIT) {
+						material_ready = material_storage->shaders.canvas_shader.version_is_ready(material_data->shader_data->version);
+						if (!material_ready) {
+							RasterizerSceneGLES3::get_singleton()->note_async_hidden_surface();
+							RenderingServerDefault::redraw_request(); // Come back when the shader is done.
+							if (compile_mode == RSE::SHADER_COMPILE_MODE_HIDE) {
+								continue;
+							}
+						}
+					}
+				}
+				if (material_ready) {
+					// Bind uniform buffer and textures
+					material_data->bind_uniforms();
+					shader_version = material_data->shader_data->version;
+				}
 			}
 		}
 

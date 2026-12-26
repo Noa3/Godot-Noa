@@ -110,6 +110,20 @@ func _ready() -> void:
 		add_child(we)
 		phase = "measure"
 		last_usec = Time.get_ticks_usec()
+	elif mode == "canvas":
+		# 2D: many different canvas item shaders on the first frame (what a 2D game or a web export shows when it starts).
+		for i in 24:
+			var csh := Shader.new()
+			csh.code = "shader_type canvas_item;\nvoid fragment() { float n = 0.0; for (int k = 0; k < %d; k++) { n += sin(float(k) + UV.x * %d.0); } COLOR = vec4(vec3(%f, UV.y, 0.5 + 0.02 * n), 1.0); }" % [8 + i * 3, i + 2, i / 24.0]
+			var cm := ShaderMaterial.new()
+			cm.shader = csh
+			var cr := ColorRect.new()
+			cr.material = cm
+			cr.position = Vector2((i % 6) * 52, floorf(i / 6.0) * 44)
+			cr.size = Vector2(48, 40)
+			add_child(cr)
+		phase = "measure"
+		last_usec = Time.get_ticks_usec()
 	elif mode == "empty":
 		# Only a camera and a light: what the first frame costs without any scene shaders.
 		var cam := Camera3D.new()

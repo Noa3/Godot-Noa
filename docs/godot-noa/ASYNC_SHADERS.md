@@ -1,4 +1,4 @@
-# Asynchronous shader compilation (Forward+)
+# Asynchronous shader compilation (Forward+ and Compatibility)
 
 By default a new material stalls the game: the render thread waits until the shader code is compiled and the first
 pipeline exists. Godot-Noa can leave that wait out. Three modes decide what a surface does while its shader is still
@@ -50,9 +50,34 @@ If a level is entered without a warm-up and the first picture must not be an emp
   shader (used by placeholders) always compiles first. Only high and low priority exist in the worker pool, so
   "nearest to the camera first" is not possible, and low priority work uses only a part of the threads.
 
+## Compatibility renderer (OpenGL, OpenGL ES, WebGL 2)
+
+The driver compiles on its own threads when it has `GL_KHR_parallel_shader_compile` (desktop drivers, ANGLE,
+Android 3.2+ and WebGL 2 in the browsers that offer it; the web export asks for it when the page starts). Stock Godot
+asks for the result of every shader right after it handed it over, so the render thread waits for each of them. Now:
+
+* Without any setting changed, all variants of a shader (depth, colour, ...) are handed to the driver together and
+  only then asked for their result, so a driver with several compile threads works on them at the same time. The
+  result is the same as before.
+* With mode Hide or Placeholder, a shader is handed to the driver and asked again every frame by
+  `GL_COMPLETION_STATUS_KHR`, which never blocks. Until it is done the object (3D) or canvas item (2D) is left out
+  (Hide), or drawn with the default material (Placeholder; in 2D the item is drawn without its custom shader).
+  The picture is the same as in Wait mode once everything is ready, shadows and depth included: the 3D surface is
+  left out in all passes, because one check per shader decides.
+* The specializations that other shaders needed lately (lights, shadows, fog, ...) are started together with a new
+  shader, so that its first draw rarely has to compile one on the spot. What is still missing compiles on the spot
+  as in stock Godot.
+* At most a few milliseconds per frame are spent on handing shaders to the driver (some drivers parse the code in
+  the calling thread). More shaders wait for the next frame.
+* `GeometryInstance3D.shader_compile_mode` works per object. 2D has the project setting only.
+* Without `GL_KHR_parallel_shader_compile` all of this is off and the renderer behaves exactly as before.
+
+`rendering/shader_compiler/async_compile/mode` is shared with Forward+. The default is Wait.
+
 ## Limits
 
-* Forward+ only. Mobile and Compatibility ignore the setting and wait as before.
+* Forward+ and Compatibility (OpenGL, web). Mobile ignores the setting and waits as before. Compatibility needs
+  `GL_KHR_parallel_shader_compile`; without it everything waits as before (see below).
 * Placeholder is the plain default material (white, lit). A texture-aware placeholder needs the albedo texture of the
   real material and is not done.
 * Shown surfaces still wait when the renderer needs a new kind of pipeline for the whole scene (the first shadow, the
@@ -69,6 +94,20 @@ glow, SSAO, particles. Longest frame while the scene appears:
 | Wait | 11.7 s | first frame |
 | Hide | 1.5 s | what is left is the first draw of the default material and particles (0.9 s without any scene object) |
 | Placeholder | 1.5 s | final picture identical to Wait |
+
+Compatibility renderer, same test project (`mode=lazy`, Mesa llvmpipe with its own shader cache switched off, 4 cores):
+
+| Mode | 3D longest frame | 2D longest frame (24 shaders, `mode=canvas`) |
+| --- | --- | --- |
+| Wait | 12.6 s | 2.4 s |
+| Hide | 0.8 s | 0.2 s |
+| Placeholder | 1.3 s | 0.3 s |
+
+Without `GL_KHR_parallel_shader_compile` (forced off) Wait is 11.9 s and Hide/Placeholder fall back to waiting
+(11.3 s). Mesa runs the compile on the calling thread to a good part, so llvmpipe shows the benefit of not waiting
+but not of compiling in parallel; a real NVIDIA/AMD driver has to be measured on the PC. The picture is identical in
+all modes. A run with the shader cache of the game already filled is as slow as in stock Godot on llvmpipe (loading
+program binaries recompiles there) and is not changed.
 
 Without any scene object, camera and light only, the first frame costs 0.19 s. Frame times are not representative
 for real GPUs; lavapipe rasterises on the same cores the compile threads use.

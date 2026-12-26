@@ -9,6 +9,11 @@ Export preset > Options > `Godot Noa`:
 | `Strip Unused Files Force` (off) | Leave files out even when the analysis found code whose loads it cannot follow (see below). |
 | `Keep Files` | Wildcard patterns (one per line or comma separated) for scripts and files that must stay, e.g. `res://data/mods/*`. |
 
+**Default:** a new export preset starts with `Strip Unused Files` = `Leave Out`. Presets saved before the option
+existed (no `strip_unused_files` line in `export_presets.cfg`) stay at `Off`, so nothing changes for existing
+projects. `Leave Out` turns into a report only when the analysis finds code with a load it cannot follow (see below),
+so the default cannot silently drop files in that case. `Strip Unused Scripts` stays off.
+
 Works for every platform (Android, Web, desktop). Project files are never changed, only the exported output.
 Everything left out is listed in the export log (files with their sizes, biggest first). **Recommended
 order: set `Report Only`, read the list, add `Keep Files` where needed, then switch to `Leave Out`.**
@@ -17,7 +22,9 @@ order: set `Report Only`, read the list, add `Keep Files` where needed, then swi
 
 It starts from what is always needed and follows every reference it can find. Always needed: `project.godot`
 (main scene, autoloads, icon, theme, translations, input, ...), everything in `res://addons/`, GDExtensions
-(`.gdextension`), `default_bus_layout.tres`, files matched by the preset's include filter, and `Keep Files`.
+(`.gdextension`), `default_bus_layout.tres`, `server.cfg` (read by the server runtime), the content groups file
+(`content_groups.tres`, or the file named in the setting `godot_noa/content_packs/groups_file`; its files are only reached by address
+when the game runs, so everything it names stays, including the files of Local and Remote packs), files matched by the preset's include filter, and `Keep Files`.
 
 A script or file is **kept** when something kept names it:
 
@@ -84,3 +91,12 @@ compares the `.pck` with what must stay or go. Needs no export templates.
 Internals: `editor/export/godot_noa_strip_unused.{h,cpp}`. The plugin's name starts with `AA_` on purpose: export
 plugins run sorted by name and this one must run before the `GDScript` plugin, which converts and saves a script
 right away.
+
+## Newer systems (checked by `tools/godot-noa/test_strip_unused_systems.py`)
+
+With `Leave Out` and no `Force`, these stay in the export: files of content groups (also in the extra packs), streamed
+textures (`.stex`), texture graph recipes with the pictures they name and their baked folders, world cells named by a
+template such as `res://world/cell_{x}_{y}_{z}.tscn`, files named in `server.cfg`, and the `server_only` folders in a
+dedicated server export (a player export leaves them out, as before). Files that no file names are left out.
+Not covered by the test: imported Unity scenes (they are scenes like any other once imported) and the terrain system
+(not in this branch).

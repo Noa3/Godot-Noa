@@ -30,6 +30,7 @@
 
 #include "godot_noa_strip_unused.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -559,7 +560,7 @@ static Vector<String> _split_patterns(const String &p_text) {
 
 void GodotNoaStripUnusedPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const {
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_SCRIPTS), false));
-	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_FILES, PROPERTY_HINT_ENUM, "Off,Report Only,Leave Out"), FILES_OFF));
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_FILES, PROPERTY_HINT_ENUM, "Off,Report Only,Leave Out"), FILES_LEAVE_OUT));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_FORCE), false));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_KEEP, PROPERTY_HINT_MULTILINE_TEXT), ""));
 }
@@ -596,8 +597,23 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 	// default bus layout (loaded without being named), and whatever the preset includes by pattern.
 	input.root_paths.push_back("res://project.godot");
 	const Vector<String> include_patterns = _split_patterns(preset->get_include_filter());
+	// Files that the engine or one of its modules loads by a fixed name (or a name from a project setting), which no
+	// file of the project names: the content groups (their files are only reached by address when the game runs) and
+	// the server runtime's config file.
+	HashSet<String> engine_loaded;
+	engine_loaded.insert("res://default_bus_layout.tres");
+	engine_loaded.insert("res://export_presets.cfg");
+	engine_loaded.insert("res://override.cfg");
+	engine_loaded.insert("res://server.cfg");
+	engine_loaded.insert("res://content_groups.tres");
+	if (ProjectSettings::get_singleton()->has_setting("godot_noa/content_packs/groups_file")) {
+		const String groups_file = ProjectSettings::get_singleton()->get_setting("godot_noa/content_packs/groups_file");
+		if (!groups_file.is_empty()) {
+			engine_loaded.insert(groups_file.begins_with("res://") ? groups_file : "res://" + groups_file);
+		}
+	}
 	auto is_root = [&](const String &p_file) {
-		if (p_file.begins_with("res://addons/") || p_file == "res://default_bus_layout.tres" || p_file == "res://export_presets.cfg" || p_file == "res://override.cfg" || p_file.get_extension().to_lower() == "gdextension") {
+		if (p_file.begins_with("res://addons/") || engine_loaded.has(p_file) || p_file.get_extension().to_lower() == "gdextension") {
 			return true;
 		}
 		for (const String &pattern : include_patterns) {

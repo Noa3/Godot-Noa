@@ -1851,7 +1851,15 @@ void EditorFileSystem::_notification(int p_what) {
 						}
 					}
 				} else if (!scanning && !thread.is_started()) {
-					_make_idle_scene_preview();
+					if (!update_script_paths_documentation.is_empty()) {
+						// The rest of the documentation of changed scripts, a slice per frame.
+						if (!importing && !background_import_job && !(ProgressDialog::get_singleton() && ProgressDialog::get_singleton()->has_tasks())) {
+							EDITOR_STALL_SCOPE("EditorFileSystem::script documentation (slice)");
+							_update_script_documentation();
+						}
+					} else {
+						_make_idle_scene_preview();
+					}
 				} else if (!scanning && thread.is_started()) {
 					set_process(false);
 					ResourceUID::get_singleton()->clear_copy();
@@ -2460,9 +2468,16 @@ void EditorFileSystem::_update_script_documentation() {
 
 	MutexLock update_script_lock(update_script_mutex);
 
+	// Loading a script parses and compiles it (about 20 ms each). After the first scan, many changed scripts at
+	// once (a git checkout) are handled a few at a time, one slice per frame, so the editor stays usable.
+	// The scripts cannot be compiled in parallel: the compiler's cache is locked while it works.
+	const bool sliced = !first_scan;
+	const uint64_t start_usec = OS::get_singleton()->get_ticks_usec();
+	LocalVector<String> handled_paths;
+
 	EditorProgress *ep = nullptr;
 	if (update_script_paths_documentation.size() > 1) {
-		if (MessageQueue::get_singleton()->is_flushing()) {
+		if (sliced || MessageQueue::get_singleton()->is_flushing()) {
 			// Use background progress when message queue is flushing.
 			ep = memnew(EditorProgress("update_script_paths_documentation", TTR("Updating scripts documentation"), update_script_paths_documentation.size(), false, true));
 		} else {
@@ -2472,6 +2487,10 @@ void EditorFileSystem::_update_script_documentation() {
 
 	int step_count = 0;
 	for (const String &path : update_script_paths_documentation) {
+		if (sliced && !handled_paths.is_empty() && OS::get_singleton()->get_ticks_usec() - start_usec > 8000) {
+			break;
+		}
+		handled_paths.push_back(path);
 		int index = -1;
 		EditorFileSystemDirectory *efd = find_file(path, &index);
 
@@ -2534,7 +2553,12 @@ void EditorFileSystem::_update_script_documentation() {
 
 	memdelete(ep);
 
-	update_script_paths_documentation.clear();
+	for (const String &path : handled_paths) {
+		update_script_paths_documentation.erase(path);
+	}
+	if (!update_script_paths_documentation.is_empty()) {
+		set_process(true); // The rest follows in the next frames.
+	}
 }
 
 bool EditorFileSystem::_should_reload_script(const String &p_path) {

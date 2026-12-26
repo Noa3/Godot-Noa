@@ -93,6 +93,7 @@ private:
 	void _resolve_pending_links();
 	HashMap<String, Ref<Material>> material_cache;
 	bool camera_made_current = false;
+	int baked_light_count = 0; // Lights in Mixed or Baked mode; a LightmapGI node is only added when there are some.
 
 	HashSet<String> *warnings = nullptr;
 	Node3D *root = nullptr;

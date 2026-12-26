@@ -3746,6 +3746,10 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				if (uses_additive_lighting) {
 					spec_constants |= SceneShaderGLES3::USE_ADDITIVE_LIGHTING;
 
+					if (pass == 0 && linear_additive_sum) {
+						spec_constants |= SceneShaderGLES3::ADDITIVE_LINEAR_SUM;
+					}
+
 					if (pass < int32_t(inst->light_passes.size())) {
 						// Rendering positional lights.
 						if (inst->light_passes[pass].is_omni) {
@@ -4689,6 +4693,8 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 
 	cull_argument.set_page_pool(&cull_argument_pool);
 
+	linear_additive_sum = GLOBAL_GET("rendering/gl_compatibility/linear_shadowed_light_sum");
+
 	// Quality settings.
 	use_physical_light_units = GLOBAL_GET("rendering/lights_and_shadows/use_physical_light_units");
 
@@ -4786,6 +4792,9 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 		}
 		if (config->multiscatter_specular) {
 			global_defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
+		}
+		if (bool(GLOBAL_GET("rendering/environment/subsurface_scattering/wrap_light"))) {
+			global_defines += "\n#define SSS_WRAP_LIGHT\n";
 		}
 		material_storage->shaders.scene_shader.initialize(global_defines);
 		scene_globals.shader_default_version = material_storage->shaders.scene_shader.version_create();

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/fixed_vector.h"
+#include "core/templates/local_vector.h"
 #include "scene/3d/node_3d.h"
 #include "servers/audio/audio_server_constants.h"
 #include "servers/audio/audio_server_enums.h"
@@ -43,6 +44,7 @@ class AudioStream;
 class AudioStreamPlayback;
 class AudioStreamPlayerInternal;
 class VelocityTracker3D;
+class AudioSourceModifier3D;
 
 class AudioStreamPlayer3D : public Node3D {
 	GDCLASS(AudioStreamPlayer3D, Node3D);
@@ -123,13 +125,41 @@ private:
 	float _get_attenuation_db(float p_distance) const;
 
 	float panning_strength = 1.0f;
+	int priority = 128;
+	float surround_center_level = 1.0f;
+	float surround_lfe_level = 1.0f;
+
+	LocalVector<AudioSourceModifier3D *> source_modifiers;
 	float cached_global_panning_strength = 0.5f;
 
 	/// Hash map storing the bus volumes during the panning update.
 	/// This hash map is stored as member for efficiency reasons.
 	HashMap<StringName, Vector<AudioFrame>> bus_volumes;
 
+	// What was last sent to the audio server, so that an unchanged update can be skipped.
+	HashMap<StringName, Vector<AudioFrame>> last_bus_volumes;
+	uint64_t last_playbacks_signature = 0;
+	float last_pitch_scale = 0.0f;
+	float last_linear_attenuation = 0.0f;
+	float last_filter_cutoff = 0.0f;
+	bool last_update_valid = false;
+	// Headphone mode: delay and low-pass of each ear that were last sent to the audio server (on, delay left, delay right, cutoff left, cutoff right).
+	float last_binaural[5] = {};
+	bool binaural_active_on_server = false;
+
 protected:
+	// Where the sound of this player comes from, as heard by one listener. A node that
+	// plays one voice for an extended source (a line, a volume) can replace the
+	// position of the node by the point that is nearest to the listener. This is
+	// called once per listener from the audio update, which runs in the physics step.
+	struct ListenerEmitter {
+		Vector3 position; // Global position the sound is heard from.
+		float spread = 0.0f; // 0 = comes from the position, 1 = comes from all around the listener.
+		float extra_volume_db = 0.0f; // Additional gain, for example for occlusion.
+		float extra_filter_db = 0.0f; // Additional (negative) high shelf gain, for example for occlusion.
+	};
+	virtual bool _get_emitter_for_listener(uint64_t p_listener_id, const Vector3 &p_listener_origin, ListenerEmitter &r_emitter) { return false; }
+
 	void _notification(int p_what);
 	static void _bind_methods();
 
@@ -143,6 +173,10 @@ protected:
 #endif // DISABLE_DEPRECATED
 
 public:
+	// Used by AudioSourceModifier3D children.
+	void _add_source_modifier(AudioSourceModifier3D *p_modifier);
+	void _remove_source_modifier(AudioSourceModifier3D *p_modifier);
+
 	void set_stream(Ref<AudioStream> p_stream);
 	Ref<AudioStream> get_stream() const;
 
@@ -205,6 +239,14 @@ public:
 
 	void set_stream_paused(bool p_pause);
 	bool get_stream_paused() const;
+
+	void set_priority(int p_priority);
+	int get_priority() const;
+
+	void set_surround_center_level(float p_level);
+	float get_surround_center_level() const;
+	void set_surround_lfe_level(float p_level);
+	float get_surround_lfe_level() const;
 
 	void set_panning_strength(float p_panning_strength);
 	float get_panning_strength() const;

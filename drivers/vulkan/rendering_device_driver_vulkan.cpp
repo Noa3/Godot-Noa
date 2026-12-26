@@ -658,6 +658,21 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
 				_register_requested_device_extension(extension_name_utf8, false);
 			}
 		}
+		// Features that packages ask for by name need their extension, too.
+		for (const String &feature_name : upscaler_registry->collect_vulkan_device_features()) {
+			const char *extension_name = nullptr;
+			if (feature_name == "mutable_descriptor_type") {
+				extension_name = VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME;
+			} else if (feature_name == "shader_integer_dot_product") {
+				extension_name = VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME;
+			} else {
+				WARN_PRINT(vformat("An upscaler package asked for the unknown Vulkan feature '%s'; ignored.", feature_name));
+				continue;
+			}
+			if (!requested_device_extensions.has(extension_name)) {
+				_register_requested_device_extension(extension_name, false);
+			}
+		}
 	}
 
 	uint32_t device_extension_count = 0;
@@ -1567,6 +1582,49 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		print_line("Vulkan: NVIDIA ray tracing validation enabled; messages are printed as Vulkan validation errors, annotated with the acceleration structures they reference.");
 	} else if (Engine::get_singleton()->is_raytracing_validation_enabled()) {
 		WARN_PRINT("Vulkan: --raytracing-validation was requested, but the driver doesn't expose VK_NV_ray_tracing_validation.");
+	}
+
+	// Features that upscaler packages asked for by name. Each is enabled only if its extension is enabled and the GPU supports it.
+	VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutable_descriptor_type_features = {};
+	VkPhysicalDeviceShaderIntegerDotProductFeaturesKHR shader_integer_dot_product_features = {};
+	{
+		const RenderingContextDriverVulkan::Functions &functions = context_driver->functions_get();
+		PackedStringArray enabled_package_features;
+		UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton();
+		if (upscaler_registry && functions.GetPhysicalDeviceFeatures2 != nullptr) {
+			for (const String &feature_name : upscaler_registry->collect_vulkan_device_features()) {
+				if (feature_name == "mutable_descriptor_type" && enabled_device_extension_names.has(VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME)) {
+					VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT supported = {};
+					supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT;
+					VkPhysicalDeviceFeatures2 query = {};
+					query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+					query.pNext = &supported;
+					functions.GetPhysicalDeviceFeatures2(physical_device, &query);
+					if (supported.mutableDescriptorType) {
+						mutable_descriptor_type_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT;
+						mutable_descriptor_type_features.pNext = create_info_next;
+						mutable_descriptor_type_features.mutableDescriptorType = VK_TRUE;
+						create_info_next = &mutable_descriptor_type_features;
+						enabled_package_features.push_back(feature_name);
+					}
+				} else if (feature_name == "shader_integer_dot_product" && enabled_device_extension_names.has(VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME)) {
+					VkPhysicalDeviceShaderIntegerDotProductFeaturesKHR supported = {};
+					supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES_KHR;
+					VkPhysicalDeviceFeatures2 query = {};
+					query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+					query.pNext = &supported;
+					functions.GetPhysicalDeviceFeatures2(physical_device, &query);
+					if (supported.shaderIntegerDotProduct) {
+						shader_integer_dot_product_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES_KHR;
+						shader_integer_dot_product_features.pNext = create_info_next;
+						shader_integer_dot_product_features.shaderIntegerDotProduct = VK_TRUE;
+						create_info_next = &shader_integer_dot_product_features;
+						enabled_package_features.push_back(feature_name);
+					}
+				}
+			}
+			upscaler_registry->set_enabled_vulkan_features(enabled_package_features);
+		}
 	}
 
 	VkPhysicalDeviceVulkan11Features vulkan_1_1_features = {};

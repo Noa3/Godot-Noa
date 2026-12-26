@@ -14,7 +14,7 @@ code or binary is in the repository, in the editor or in an exported game unless
 
 * `UpscalerPlugin` (class, `servers/rendering/upscaler_plugin.h`): a package implements it as a GDExtension.
   Virtual methods: `_get_name`, `_get_features`, `_initialize`, `_get_render_size`, `_create_context`,
-  `_destroy_context`, `_evaluate`, `_is_ready`, `_get_vulkan_instance_extensions`, `_get_vulkan_device_extensions`,
+  `_destroy_context`, `_evaluate`, `_is_ready`, `_get_vulkan_instance_extensions`, `_get_vulkan_device_extensions`, `_get_vulkan_device_features`,
   `_get_license_notice`, `_get_license_url`. See `doc/classes/UpscalerPlugin.xml`.
 * `UpscalerRegistry` (singleton): packages register while their extension initializes at the `SERVERS` level.
   That is before the Vulkan instance and device exist, so a package can ask for the extra Vulkan extensions its
@@ -27,6 +27,10 @@ code or binary is in the repository, in the editor or in an exported game unless
   buffer and the native image handles in a `Dictionary`, and runs the engine's motion vector decode pass first.
   Code: `servers/rendering/renderer_rd/effects/upscaler_plugin_effect.cpp`, branch `SCALE_3D_PLUGIN` in
   `RenderForwardClustered::_render_3d_upscaling`.
+
+Packages can also ask for Vulkan device features by name (`_get_vulkan_device_features`): `mutable_descriptor_type`
+(needed by Intel XeSS) and `shader_integer_dot_product`. The Vulkan driver enables the extension and the feature if the GPU
+supports it and reports what it enabled as `enabled_features` in the device info that `_initialize` receives.
 
 Only Forward+ supports upscaler packages.
 

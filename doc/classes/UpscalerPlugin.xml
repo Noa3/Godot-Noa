@@ -90,6 +90,12 @@
 				Vulkan device extensions the vendor library needs. Called while the device is created. [param instance] is the [code]VkInstance[/code] and [param physical_device] the [code]VkPhysicalDevice[/code]. The engine enables those that the GPU supports; missing ones are not an error, [method _initialize] decides whether the plugin can run.
 			</description>
 		</method>
+		<method name="_get_vulkan_device_features" qualifiers="virtual const">
+			<return type="PackedStringArray" />
+			<description>
+				Vulkan device features the vendor library needs, by name. Called while the device is created. Known names: [code]"mutable_descriptor_type"[/code] ([code]VK_EXT_mutable_descriptor_type[/code]) and [code]"shader_integer_dot_product"[/code] ([code]VK_KHR_shader_integer_dot_product[/code]). The engine enables the extension and the feature if the GPU supports it; unknown names are ignored with a warning. Which features were enabled is in the [code]enabled_features[/code] entry of the dictionary that [method _initialize] receives. Missing features are not an error, [method _initialize] decides whether the plugin can run.
+			</description>
+		</method>
 		<method name="_get_vulkan_instance_extensions" qualifiers="virtual const">
 			<return type="PackedStringArray" />
 			<description>
@@ -100,7 +106,7 @@
 			<return type="bool" />
 			<param index="0" name="device_info" type="Dictionary" />
 			<description>
-				Called once on the render thread after the device exists. [param device_info] has [code]api[/code], [code]instance[/code], [code]physical_device[/code], [code]device[/code], [code]queue[/code], [code]queue_family_index[/code], [code]device_name[/code] and [code]vendor[/code]. Return [code]false[/code] if the plugin cannot run on this GPU or driver.
+				Called once on the render thread after the device exists. [param device_info] has [code]api[/code], [code]instance[/code], [code]physical_device[/code], [code]device[/code], [code]queue[/code], [code]queue_family_index[/code], [code]device_name[/code], [code]vendor[/code] and [code]enabled_features[/code] ([PackedStringArray], see [method _get_vulkan_device_features]). Return [code]false[/code] if the plugin cannot run on this GPU or driver.
 			</description>
 		</method>
 		<method name="_is_ready" qualifiers="virtual const">

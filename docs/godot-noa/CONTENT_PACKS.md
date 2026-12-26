@@ -135,6 +135,22 @@ tested: what the system does when the user force-stops the app or clears its dat
 security rules: use `https://` (Android blocks plain http for most apps). iOS has no such part yet (it would use a
 background `URLSession`); there the download runs while the game runs.
 
+### Try it on a phone (three steps)
+
+The folder `tools/godot-noa/content_packs_android_demo` makes a tiny game with a 12 MB Remote pack and three buttons.
+
+1. **Make and export the game.** `python3 tools/godot-noa/content_packs_android_demo/make_demo.py ~/phone-test`, open that
+   folder in the Godot-Noa editor, add an Android export preset (Internet permission on), set *Content Packs > Base Url*
+   to `http://<address of your PC>:8000` and export the APK. Install it on the phone.
+2. **Serve the pack from your PC.** In the folder `<export name>.content-server` that the export made, run
+   `python3 -m http.server 8000` (phone and PC in the same network). Nothing is uploaded anywhere.
+3. **Try it.** On the phone press "1. Download in the background", then close the game or watch a video. The system shows
+   a download notification. Open the game again: "On the device" should say `true`; press "2. Load the content".
+
+Please report what the screen says, whether the notification appeared, and whether it also works with the game closed.
+If nothing downloads over plain `http://`, Android's cleartext rule is the likely reason: then serve the folder with
+`https://` (any static host or a local server with a certificate the phone trusts) and try again.
+
 ## Safety
 
 - A pack is mounted only if its SHA-256 hash is the one in the catalog (local packs too; a pack checked once on

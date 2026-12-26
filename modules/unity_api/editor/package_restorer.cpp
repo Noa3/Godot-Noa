@@ -81,6 +81,17 @@ void PackageRestorer::_next() {
 		return;
 	}
 	const Dictionary entry = queue[0];
+	// Already on this computer (checked again by hash): no network needed.
+	const String stored = ExtensionCatalog::store_find(entry["sha256"]);
+	if (!stored.is_empty()) {
+		const Dictionary r = ExtensionCatalog::install_archive(entry, stored, true);
+		if (int(r["error"]) == OK) {
+			restored++;
+			queue.remove_at(0);
+			_next();
+			return;
+		}
+	}
 	download_path = OS::get_singleton()->get_cache_path().path_join("godot_noa_restore_" + itos(Time::get_singleton()->get_ticks_usec()) + ".zip");
 	http->set_download_file(download_path);
 	if (http->request(entry["download_url"]) != OK) {

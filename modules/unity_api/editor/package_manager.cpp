@@ -327,6 +327,9 @@ Dictionary PackageManager::_install_dir(const String &p_source_dir, const String
 	const String target = get_packages_dir().path_join(name);
 	DirAccess::make_dir_recursive_absolute(ProjectSettings::get_singleton()->globalize_path(get_packages_dir()));
 	Ref<DirAccess> target_da = DirAccess::open(target);
+	// An update keeps what the folder had: no .gitignore stays none (and a taken-over package stays taken over).
+	const bool existed = target_da.is_valid();
+	const bool had_ignore = existed && FileAccess::exists(target.path_join(".gitignore"));
 	if (target_da.is_valid()) {
 		target_da->erase_contents_recursive();
 	} else {
@@ -341,6 +344,14 @@ Dictionary PackageManager::_install_dir(const String &p_source_dir, const String
 	Dictionary manifest = _read_manifest();
 	Dictionary deps = manifest["dependencies"];
 	p_entry["version"] = String(_package_info(target)["version"]);
+	if (!existed || had_ignore) {
+		protect_from_git(target, had_ignore);
+	}
+	const Dictionary old_entry = deps.get(name, Dictionary());
+	if (bool(old_entry.get("adopted", false))) {
+		p_entry["adopted"] = true;
+	}
+	p_entry["tree_hash"] = tree_hash(target);
 	deps[name] = p_entry;
 	manifest["dependencies"] = deps;
 	_write_manifest(manifest);
@@ -450,6 +461,124 @@ Dictionary PackageManager::remove(const String &p_name) {
 	return _result(OK, "Removed " + p_name + ".", p_name);
 }
 
+bool PackageManager::keep_in_git() {
+	return bool(ProjectSettings::get_singleton()->get_setting("godot_noa/packages/keep_in_git", false));
+}
+
+void PackageManager::protect_from_git(const String &p_res_dir, bool p_force_ignore) {
+	if (keep_in_git() && !p_force_ignore) {
+		return;
+	}
+	Ref<FileAccess> f = FileAccess::open(p_res_dir.path_join(".gitignore"), FileAccess::WRITE);
+	if (f.is_valid()) {
+		f->store_string("# Written by the Godot-Noa package manager: this package is loaded again from packages.json.\n# Delete this file (Package Manager > Take Over) to commit the package like your own code.\n*\n");
+	}
+}
+
+static void _collect_files(const String &p_dir, const String &p_rel, Vector<String> &r_files) {
+	Ref<DirAccess> da = DirAccess::open(p_dir.path_join(p_rel));
+	if (da.is_null()) {
+		return;
+	}
+	da->list_dir_begin();
+	for (String n = da->get_next(); !n.is_empty(); n = da->get_next()) {
+		if (n == "." || n == "..") {
+			continue;
+		}
+		const String rel = p_rel.is_empty() ? n : p_rel.path_join(n);
+		if (da->current_is_dir()) {
+			_collect_files(p_dir, rel, r_files);
+		} else if (rel != ".gitignore") {
+			r_files.push_back(rel);
+		}
+	}
+	da->list_dir_end();
+}
+
+String PackageManager::tree_hash(const String &p_res_dir) {
+	Vector<String> files;
+	_collect_files(p_res_dir, String(), files);
+	files.sort();
+	String all;
+	for (const String &rel : files) {
+		all += rel + String::chr(0) + FileAccess::get_sha256(p_res_dir.path_join(rel)) + "\n";
+	}
+	return all.sha256_text();
+}
+
+// The folder and the record of a package or an extension, from packages.json.
+static bool _record_for(Dictionary &p_manifest, const String &p_id, Dictionary &r_record, String &r_folder, bool &r_is_ext) {
+	Dictionary deps = p_manifest.get("dependencies", Dictionary());
+	Dictionary exts = p_manifest.get("extensions", Dictionary());
+	if (deps.has(p_id) && deps[p_id].get_type() == Variant::DICTIONARY) {
+		r_record = deps[p_id];
+		r_folder = PackageManager::get_packages_dir().path_join(p_id);
+		r_is_ext = false;
+		return true;
+	}
+	if (exts.has(p_id) && exts[p_id].get_type() == Variant::DICTIONARY) {
+		r_record = exts[p_id];
+		r_folder = String(r_record.get("install_to", String()));
+		r_is_ext = true;
+		return true;
+	}
+	return false;
+}
+
+PackedStringArray PackageManager::get_modified() {
+	PackedStringArray out;
+	Dictionary manifest = _read_manifest();
+	Vector<String> ids;
+	for (const String key : { "dependencies", "extensions" }) {
+		Dictionary d = manifest.get(key, Dictionary());
+		for (const KeyValue<Variant, Variant> &kv : d) {
+			ids.push_back(kv.key);
+		}
+	}
+	for (const String &id : ids) {
+		Dictionary rec;
+		String folder;
+		bool is_ext;
+		if (!is_valid_name(id) || !_record_for(manifest, id, rec, folder, is_ext)) {
+			continue;
+		}
+		const String recorded = rec.get("tree_hash", String());
+		if (recorded.is_empty() || bool(rec.get("adopted", false)) || !DirAccess::dir_exists_absolute(ProjectSettings::get_singleton()->globalize_path(folder))) {
+			continue;
+		}
+		if (tree_hash(folder) != recorded) {
+			out.push_back(id);
+		}
+	}
+	return out;
+}
+
+Dictionary PackageManager::adopt(const String &p_name) {
+	Dictionary manifest = _read_manifest();
+	Dictionary rec;
+	String folder;
+	bool is_ext;
+	if (!is_valid_name(p_name) || !_record_for(manifest, p_name, rec, folder, is_ext)) {
+		return _result(ERR_DOES_NOT_EXIST, "This package is not listed in packages.json.", p_name);
+	}
+	if (is_ext && !ExtensionCatalog::is_valid_install_dir(folder)) {
+		return _result(ERR_INVALID_DATA, "The install folder in packages.json is not valid.", p_name);
+	}
+	if (bool(rec.get("no_redistribute", false))) {
+		return _result(ERR_UNAUTHORIZED, "The license of this package does not allow passing it on, so it stays out of Git.", p_name);
+	}
+	DirAccess::remove_absolute(ProjectSettings::get_singleton()->globalize_path(folder.path_join(".gitignore")));
+	rec["adopted"] = true;
+	rec["tree_hash"] = tree_hash(folder);
+	manifest[is_ext ? "extensions" : "dependencies"] = [&]() {
+		Dictionary d = manifest.get(is_ext ? "extensions" : "dependencies", Dictionary());
+		d[p_name] = rec;
+		return d;
+	}();
+	_write_manifest(manifest);
+	return _result(OK, p_name + " is now part of the project and will be committed.", p_name);
+}
+
 Dictionary PackageManager::restore() {
 	Dictionary manifest = _read_manifest();
 	Dictionary deps = manifest["dependencies"];
@@ -549,6 +678,9 @@ void PackageManager::_bind_methods() {
 	ClassDB::bind_static_method("PackageManager", D_METHOD("update", "name"), &PackageManager::update);
 	ClassDB::bind_static_method("PackageManager", D_METHOD("remove", "name"), &PackageManager::remove);
 	ClassDB::bind_static_method("PackageManager", D_METHOD("restore"), &PackageManager::restore);
+	ClassDB::bind_static_method("PackageManager", D_METHOD("get_modified"), &PackageManager::get_modified);
+	ClassDB::bind_static_method("PackageManager", D_METHOD("adopt", "name"), &PackageManager::adopt);
+	ClassDB::bind_static_method("PackageManager", D_METHOD("tree_hash", "dir"), &PackageManager::tree_hash);
 	ClassDB::bind_static_method("PackageManager", D_METHOD("is_valid_name", "name"), &PackageManager::is_valid_name);
 	ClassDB::bind_static_method("PackageManager", D_METHOD("is_allowed_git_source", "url"), &PackageManager::is_allowed_git_source);
 }

@@ -85,6 +85,17 @@ public:
 	// Entries: id, name, version, install_to.
 	static Array list_extensions();
 
+	// The per-computer store of downloaded archives, <editor data folder>/package_store/<sha256>.zip. Every
+	// archive that passed the hash check is kept there, so the next project (or the same one without a network)
+	// does not download it again. A stored file is checked again before it is used; a damaged one is deleted.
+	// set_store_dir() replaces the folder (for tests); an empty path goes back to the default.
+	static String get_store_dir();
+	static void set_store_dir(const String &p_dir);
+	// Copies the archive into the store if its hash is p_sha256. Returns true if it is in the store afterwards.
+	static bool store_put(const String &p_zip_path, const String &p_sha256);
+	// The path of the stored archive for p_sha256, or an empty string.
+	static String store_find(const String &p_sha256);
+
 	static bool is_tool(const Dictionary &p_entry);
 	// "<os>.<arch>" of the computer the editor runs on, for example "linuxbsd.x86_64".
 	static String get_host_key();

@@ -267,6 +267,7 @@ Dictionary ExtensionCatalog::parse_entry(const String &p_json) {
 	}
 	entry["sha256"] = sha;
 	entry["license"] = String(src.get("license", String()));
+	entry["no_redistribute"] = bool(src.get("no_redistribute", false));
 	const Variant size = src.get("size_bytes", Variant());
 	entry["size_bytes"] = (size.get_type() == Variant::INT || size.get_type() == Variant::FLOAT) && double(size) >= 0 ? int64_t(size) : int64_t(-1);
 	const Variant consent = src.get("requires_user_consent", Variant());
@@ -441,6 +442,8 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 
 	const String target_abs = ProjectSettings::get_singleton()->globalize_path(install_to);
 	Ref<DirAccess> old_da = DirAccess::open(install_to);
+	const bool existed = old_da.is_valid();
+	const bool had_ignore = existed && FileAccess::exists(install_to.path_join(".gitignore"));
 	if (old_da.is_valid()) {
 		old_da->erase_contents_recursive();
 	} else {
@@ -464,6 +467,18 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 	rec["sha256"] = sha;
 	rec["consent_given"] = p_entry.has("requires_user_consent");
 	// Enough to install it again on another computer without the catalog.
+	store_put(p_zip_path, sha);
+	// Git skips the unchanged package. A folder that existed keeps its state; a package that must not be passed on
+	// (its license) is ignored in any case.
+	const bool no_redistribute = bool(p_entry.get("no_redistribute", false));
+	if (!existed || had_ignore || no_redistribute) {
+		PackageManager::protect_from_git(install_to, no_redistribute || had_ignore);
+	}
+	rec["no_redistribute"] = no_redistribute;
+	if (bool(Dictionary(exts.get(id, Dictionary())).get("adopted", false))) {
+		rec["adopted"] = true;
+	}
+	rec["tree_hash"] = PackageManager::tree_hash(install_to);
 	rec["download_url"] = p_entry.get("download_url", String());
 	rec["size_bytes"] = p_entry.get("size_bytes", int64_t(-1));
 	rec["license"] = p_entry.get("license", String());
@@ -513,6 +528,7 @@ Dictionary ExtensionCatalog::entry_from_record(const String &p_id, const Diction
 	e["download_url"] = url;
 	e["sha256"] = sha;
 	e["license"] = String(p_record.get("license", String()));
+	e["no_redistribute"] = bool(p_record.get("no_redistribute", false));
 	const Variant size = p_record.get("size_bytes", Variant());
 	e["size_bytes"] = (size.get_type() == Variant::INT || size.get_type() == Variant::FLOAT) && double(size) >= 0 ? int64_t(size) : int64_t(-1);
 	if (bool(p_record.get("consent_given", false))) {
@@ -554,6 +570,61 @@ String ExtensionCatalog::get_host_key() {
 		os = "linuxbsd";
 	}
 	return os + "." + Engine::get_singleton()->get_architecture_name();
+}
+
+static String store_dir_override;
+
+String ExtensionCatalog::get_store_dir() {
+	if (!store_dir_override.is_empty()) {
+		return store_dir_override;
+	}
+	if (EditorPaths::get_singleton()) {
+		return EditorPaths::get_singleton()->get_data_dir().path_join("package_store");
+	}
+	return OS::get_singleton()->get_data_path().path_join("package_store");
+}
+
+void ExtensionCatalog::set_store_dir(const String &p_dir) {
+	store_dir_override = p_dir;
+}
+
+bool ExtensionCatalog::store_put(const String &p_zip_path, const String &p_sha256) {
+	const String sha = p_sha256.to_lower();
+	if (!is_valid_sha256(sha) || FileAccess::get_sha256(p_zip_path).to_lower() != sha) {
+		return false;
+	}
+	const String target = get_store_dir().path_join(sha + ".zip");
+	if (FileAccess::exists(target)) {
+		return true;
+	}
+	DirAccess::make_dir_recursive_absolute(get_store_dir());
+	// Copy to a temporary name first: a half-written file must never be taken for an archive.
+	const String tmp = target + ".part";
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	if (da->copy(p_zip_path, tmp) != OK) {
+		return false;
+	}
+	if (da->rename(tmp, target) != OK) {
+		DirAccess::remove_absolute(tmp);
+		return false;
+	}
+	return true;
+}
+
+String ExtensionCatalog::store_find(const String &p_sha256) {
+	const String sha = p_sha256.to_lower();
+	if (!is_valid_sha256(sha)) {
+		return String();
+	}
+	const String path = get_store_dir().path_join(sha + ".zip");
+	if (!FileAccess::exists(path)) {
+		return String();
+	}
+	if (FileAccess::get_sha256(path).to_lower() != sha) {
+		DirAccess::remove_absolute(path);
+		return String();
+	}
+	return path;
 }
 
 String ExtensionCatalog::get_tools_dir() {
@@ -794,6 +865,8 @@ void ExtensionCatalog::_bind_methods() {
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("parse_entry", "json"), &ExtensionCatalog::parse_entry);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("install_archive", "entry", "zip_path", "consent"), &ExtensionCatalog::install_archive);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("remove_extension", "id"), &ExtensionCatalog::remove_extension);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("set_store_dir", "dir"), &ExtensionCatalog::set_store_dir);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("store_find", "sha256"), &ExtensionCatalog::store_find);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("list_extensions"), &ExtensionCatalog::list_extensions);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("entry_from_record", "id", "record"), &ExtensionCatalog::entry_from_record);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("get_host_key"), &ExtensionCatalog::get_host_key);

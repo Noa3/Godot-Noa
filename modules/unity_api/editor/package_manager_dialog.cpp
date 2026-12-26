@@ -37,6 +37,7 @@
 #include "package_manager.h"
 #include "package_restorer.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -62,6 +63,7 @@ void PackageManagerPlugin::_refresh() {
 	tree->clear();
 	TreeItem *root = tree->create_item();
 	const Array packages = PackageManager::list_installed();
+	const PackedStringArray modified = PackageManager::get_modified();
 	for (int i = 0; i < packages.size(); i++) {
 		const Dictionary p = packages[i];
 		TreeItem *item = tree->create_item(root);
@@ -81,6 +83,10 @@ void PackageManagerPlugin::_refresh() {
 		item->set_text(3, bool(p["installed"]) ? TTR("Installed") : TTR("Missing"));
 		if (!bool(p["installed"])) {
 			item->set_custom_color(3, Color(1, 0.6, 0.3));
+		} else if (modified.has(String(p["name"]))) {
+			item->set_text(3, TTR("Modified"));
+			item->set_custom_color(3, Color(1, 0.6, 0.3));
+			item->set_tooltip_text(3, TTR("This package was changed after it was installed. Git does not see the change. Use Take Over to commit it like your own code."));
 		}
 	}
 }
@@ -170,6 +176,15 @@ void PackageManagerPlugin::_extensions_pressed() {
 	extensions_dialog->open();
 }
 
+void PackageManagerPlugin::_take_over_pressed() {
+	const String name = _selected_name();
+	if (name.is_empty()) {
+		status->set_text(TTR("Select a package first."));
+		return;
+	}
+	_show_result(PackageManager::adopt(name));
+}
+
 void PackageManagerPlugin::_restore_pressed() {
 	_ask_restore();
 }
@@ -242,6 +257,7 @@ PackageManagerPlugin::PackageManagerPlugin() {
 		{ TTRC("Add from Folder..."), TTRC("Installs a package from a folder on this computer."), &PackageManagerPlugin::_add_folder_pressed },
 		{ TTRC("Update"), TTRC("Fetches the selected package again."), &PackageManagerPlugin::_update_pressed },
 		{ TTRC("Update All"), TTRC("Fetches all Git and folder packages again."), &PackageManagerPlugin::_update_all_pressed },
+		{ TTRC("Take Over"), TTRC("Commits the selected package like your own code (removes its .gitignore). Use it when you changed the package."), &PackageManagerPlugin::_take_over_pressed },
 		{ TTRC("Remove"), TTRC("Deletes the selected package."), &PackageManagerPlugin::_remove_pressed },
 		{ TTRC("Extensions..."), TTRC("Downloadable extensions, such as platform SDK bindings."), &PackageManagerPlugin::_extensions_pressed },
 		{ TTRC("Restore Missing"), TTRC("Installs the packages of packages.json that are not in the project yet."), &PackageManagerPlugin::_restore_pressed },
@@ -308,6 +324,8 @@ PackageManagerPlugin::PackageManagerPlugin() {
 
 	extensions_dialog = memnew(ExtensionCatalogDialog);
 	EditorNode::get_singleton()->get_gui_base()->add_child(extensions_dialog);
+
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "godot_noa/packages/keep_in_git"), false);
 
 	restore_dialog = memnew(ConfirmationDialog);
 	restore_dialog->set_title(TTR("Load missing packages?"));

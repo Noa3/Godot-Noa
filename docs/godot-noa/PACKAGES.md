@@ -94,3 +94,18 @@ werden **nicht** automatisch ignoriert, damit Änderungen und Offline-Arbeit sic
 - Plugins werden nie automatisch aktiviert.
 
 Test: `godot --headless --editor --path tools/godot-noa/tests/package_lock` gibt `RESULT: PASS` aus.
+
+## Git, Paketspeicher und eigene Änderungen
+
+- **Git sieht nur die Liste.** Jeder Ordner, den der Paketmanager anlegt (`res://packages/<name>`, `res://addons/<ordner>`), bekommt
+  eine `.gitignore` mit `*`. So landen unveränderte Pakete nicht im Repository (auch nicht in einem öffentlichen), mit oder ohne
+  das Git-Paket des Editors; `packages.json` bringt sie wieder zurück. Bereits vorhandene Ordner bleiben unverändert, auch bei Updates.
+- **Projekteinstellung `godot_noa/packages/keep_in_git`** (Standard aus): an, dann bekommen *neue* Pakete keine `.gitignore`
+  (manche Teams wollen alles im Repository). Pakete mit `"no_redistribute": true` im Katalogeintrag (Lizenz erlaubt keine
+  Weitergabe, zum Beispiel NVIDIAs DLSS) bleiben immer ignoriert und lassen sich nicht übernehmen.
+- **Änderungen an Paketen:** der Paketmanager merkt sich einen Hash der installierten Dateien. Wurde ein Paket danach verändert,
+  steht in der Liste "Modified" mit Warnung, denn Git sieht die Änderung nicht. **Take Over** löscht die `.gitignore`, das Paket wird
+  wie eigener Code committet (und künftig nicht mehr als verändert gemeldet).
+- **Paketspeicher pro Rechner:** jedes geprüfte Archiv liegt zusätzlich in `<Editor-Datenordner>/package_store/<sha256>.zip`.
+  Beim Wiederherstellen wird zuerst dort gesucht (Hash wird erneut geprüft, beschädigte Dateien werden gelöscht), so geht es
+  offline und ohne zweiten Download. Ein Ordner, der im Projekt existiert, wird beim Wiederherstellen nie überschrieben.

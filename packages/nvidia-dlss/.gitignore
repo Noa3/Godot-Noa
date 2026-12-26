@@ -1,0 +1,7 @@
+# Everything build.py downloads or builds. NVIDIA's SDK, headers and runtime libraries must never be committed.
+build/
+bin/
+*.so
+*.so.*
+*.a
+.sconsign.dblite

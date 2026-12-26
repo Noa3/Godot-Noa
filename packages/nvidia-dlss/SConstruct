@@ -1,0 +1,25 @@
+#!/usr/bin/env python
+# Builds the NVIDIA DLSS package. Call build.py, not scons directly: it fetches godot-cpp, the API dump of this
+# engine and NVIDIA's SDK first (after you accept NVIDIA's licence) and passes their paths in.
+
+import os
+
+godot_cpp = ARGUMENTS.get("godot_cpp", "build/godot-cpp")
+ngx_sdk = ARGUMENTS.get("ngx_sdk", "build/ngx-sdk")
+vulkan_include = ARGUMENTS.get("vulkan_include", "")
+
+env = SConscript(os.path.join(godot_cpp, "SConstruct"))
+
+if env["platform"] != "linux" or env["arch"] != "x86_64":
+    raise Exception("The DLSS package builds for Linux x86_64 only for now (Windows is planned).")
+
+env.Append(CPPPATH=["src/", os.path.join(ngx_sdk, "include")])
+if vulkan_include:
+    env.Append(CPPPATH=[vulkan_include])
+
+env.Append(LIBPATH=[os.path.join(ngx_sdk, "lib", "Linux_x86_64")])
+env.Append(LIBS=["nvsdk_ngx", "dl"])
+
+sources = Glob("src/*.cpp")
+library = env.SharedLibrary("bin/libnvidia_dlss{}{}".format(env["suffix"], env["SHLIBSUFFIX"]), source=sources)
+Default(library)

@@ -5482,9 +5482,9 @@ void Viewport::_bind_methods() {
 #endif
 #else
 #ifndef FSR3_DISABLED
-		const char *scaling_3d_hint = "Nearest (Fastest):5,Bilinear (Fastest):0,FSR 1.0 (Fast):1,FSR 2.2 (Slow):2,FSR 3.1 (Slow):7,NVIDIA DLSS (Temporal):6";
+		const char *scaling_3d_hint = "Nearest (Fastest):5,Bilinear (Fastest):0,FSR 1.0 (Fast):1,FSR 2.2 (Slow):2,FSR 3.1 (Slow):7,NVIDIA DLSS (Temporal):6,Upscaler Package (Temporal):8";
 #else
-		const char *scaling_3d_hint = "Nearest (Fastest):5,Bilinear (Fastest):0,FSR 1.0 (Fast):1,FSR 2.2 (Slow):2,NVIDIA DLSS (Temporal):6";
+		const char *scaling_3d_hint = "Nearest (Fastest):5,Bilinear (Fastest):0,FSR 1.0 (Fast):1,FSR 2.2 (Slow):2,NVIDIA DLSS (Temporal):6,Upscaler Package (Temporal):8";
 #endif
 #endif
 		ADD_PROPERTY(PropertyInfo(Variant::INT, "scaling_3d_mode", PROPERTY_HINT_ENUM, scaling_3d_hint), "set_scaling_3d_mode", "get_scaling_3d_mode");
@@ -5557,6 +5557,7 @@ void Viewport::_bind_methods() {
 	BIND_ENUM_CONSTANT(SCALING_3D_MODE_NEAREST);
 	BIND_ENUM_CONSTANT(SCALING_3D_MODE_DLSS);
 	BIND_ENUM_CONSTANT(SCALING_3D_MODE_FSR3);
+	BIND_ENUM_CONSTANT(SCALING_3D_MODE_PLUGIN);
 	BIND_ENUM_CONSTANT(SCALING_3D_MODE_MAX);
 
 	BIND_ENUM_CONSTANT(MSAA_DISABLED);

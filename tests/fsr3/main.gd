@@ -4,7 +4,7 @@ extends Node3D
 # temporal upscalers against native resolution. The camera pose only depends on the frame number, so every mode ends up
 # at the same pose.
 # User arguments (after "--"):
-#   --mode=<none|bilinear|fsr1|fsr2|fsr3>   upscaler (default none)
+#   --mode=<none|bilinear|fsr1|fsr2|fsr3|plugin>   upscaler (default none)
 #   --scale=<0.25..1>                       3D render scale (default 0.5)
 #   --sharp=<0..2>                          fsr_sharpness (default 0.2)
 #   --frames=<n>                            number of frames to run before the screenshot (default 40)
@@ -47,6 +47,9 @@ func _ready() -> void:
 			vp.scaling_3d_scale = scale
 		"fsr3":
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR3
+			vp.scaling_3d_scale = scale
+		"plugin":
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_PLUGIN
 			vp.scaling_3d_scale = scale
 	vp.fsr_sharpness = sharp
 	print("MODE ", mode, " enum=", vp.scaling_3d_mode, " scale=", vp.scaling_3d_scale)

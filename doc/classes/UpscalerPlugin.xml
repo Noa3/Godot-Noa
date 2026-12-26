@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UpscalerPlugin" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Base class for temporal upscalers that come from a downloadable package, such as NVIDIA DLSS or AMD FSR 4.
+	</brief_description>
+	<description>
+		A package (a GDExtension) implements this class to offer its own temporal upscaler to the renderer. The engine contains no vendor code: without a package, the [UpscalerRegistry] is empty and [constant Viewport.SCALING_3D_MODE_PLUGIN] falls back to FSR 2.
+		The package registers an instance with [method UpscalerRegistry.register_plugin] while its extension initializes at [constant GDExtension.INITIALIZATION_LEVEL_SERVERS]. That is before the Vulkan instance and device are created, so the package can still ask for the Vulkan extensions its vendor library needs, see [method _get_vulkan_instance_extensions] and [method _get_vulkan_device_extensions].
+		The renderer calls the plugin in this order:
+		1. [method _initialize] once the device exists. Return [code]false[/code] if this GPU or driver cannot run the plugin; it is then not offered to the player.
+		2. [method _get_render_size] to find the internal resolution for the requested scale.
+		3. [method _create_context] once per viewport and size, [method _destroy_context] when the viewport is resized, the plugin changes or the viewport goes away.
+		4. [method _evaluate] every frame, inside the render graph, with the native command buffer.
+		[b]Note:[/b] Only the Forward+ renderer supports upscaler packages. The plugin is called on the render thread.
+		[b]Note:[/b] Resources are passed as native handles ([code]VkImage[/code], [code]VkImageView[/code], ...) in [int] values. Resources the engine passes are valid only during the call.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_create_context" qualifiers="virtual">
+			<return type="int" />
+			<param index="0" name="info" type="Dictionary" />
+			<description>
+				Creates the plugin's state for one viewport and returns a non-zero handle that the engine passes back to [method _evaluate] and [method _destroy_context]. Return [code]0[/code] if this size cannot be handled; the engine then shows the unscaled frame.
+				[param info] has the keys [code]render_size[/code] ([Vector2i]), [code]target_size[/code] ([Vector2i]), [code]view_count[/code] ([int]) and [code]features[/code] ([int], a combination of [enum Feature]).
+			</description>
+		</method>
+		<method name="_destroy_context" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="context" type="int" />
+			<description>
+				Frees the state that [method _create_context] returned.
+			</description>
+		</method>
+		<method name="_evaluate" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="context" type="int" />
+			<param index="1" name="params" type="Dictionary" />
+			<description>
+				Upscales one view. Runs inside the render graph, so the native command buffer in [code]params["command_buffer"][/code] is recording and the textures are in the layouts listed below. [param params] has these keys:
+				[b]Scalars[/b]: [code]device_api[/code] ([String], [code]"vulkan"[/code] or [code]"d3d12"[/code]), [code]view[/code] ([int]), [code]render_size[/code] and [code]target_size[/code] ([Vector2i]), [code]jitter[/code] ([Vector2], in render pixels), [code]delta_time[/code], [code]sharpness[/code] (0 to 1), [code]z_near[/code], [code]z_far[/code], [code]fovy[/code] (radians), [code]reverse_depth[/code] ([bool]), [code]reset_accumulation[/code] ([bool]), [code]command_buffer[/code] ([int], native handle).
+				[b]Matrices[/b]: [code]reprojection[/code], [code]cam_projection[/code], [code]prev_cam_projection[/code] ([Projection]), [code]cam_transform[/code], [code]prev_cam_transform[/code] ([Transform3D]).
+				[b]Textures[/b], each a [Dictionary] with [code]image[/code], [code]view[/code], [code]memory[/code], [code]native_format[/code], [code]usage_flags[/code], [code]width[/code], [code]height[/code], [code]layers[/code], [code]mipmaps[/code] and [code]layout[/code] (the Vulkan image layout): [code]color[/code], [code]depth[/code], [code]velocity[/code], optional [code]reactive[/code] and [code]exposure[/code], and the output [code]output[/code] (layout [code]VK_IMAGE_LAYOUT_GENERAL[/code], all others [code]VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL[/code]).
+				[code]guides[/code] is a [Dictionary] of further input textures by name. The raytraced renderer adds [code]diffuse_albedo[/code], [code]specular_albedo[/code], [code]normal_roughness[/code] and [code]specular_motion_vectors[/code] when the plugin offers [constant FEATURE_RAY_RECONSTRUCTION].
+			</description>
+		</method>
+		<method name="_get_display_name" qualifiers="virtual const">
+			<return type="String" />
+			<description>
+				The name shown to the player, for example [code]"NVIDIA DLSS"[/code]. Default: the same as [method _get_name].
+			</description>
+		</method>
+		<method name="_get_features" qualifiers="virtual const">
+			<return type="int" />
+			<description>
+				The features this plugin offers, a combination of [enum Feature]. Default: [constant FEATURE_UPSCALING].
+			</description>
+		</method>
+		<method name="_get_license_notice" qualifiers="virtual const">
+			<return type="String" />
+			<description>
+				What the vendor's licence asks of a developer who ships a game with this package (for example a logo on the splash screen and a notice to the vendor before release). Tools show it to the developer before an export.
+			</description>
+		</method>
+		<method name="_get_license_url" qualifiers="virtual const">
+			<return type="String" />
+			<description>
+				Link to the vendor's licence text.
+			</description>
+		</method>
+		<method name="_get_name" qualifiers="virtual required const">
+			<return type="String" />
+			<description>
+				The stable id of this plugin, for example [code]"dlss"[/code]. Project settings and scripts use it, see [member ProjectSettings.rendering/scaling_3d/plugin].
+			</description>
+		</method>
+		<method name="_get_render_size" qualifiers="virtual const">
+			<return type="Vector2i" />
+			<param index="0" name="target_size" type="Vector2i" />
+			<param index="1" name="scale" type="float" />
+			<description>
+				Returns the internal render size for an output of [param target_size] and a scale (0.5 renders half the pixels per axis). Use it to clamp the scale to what the vendor library supports. Default: [param target_size] times [param scale], rounded up.
+			</description>
+		</method>
+		<method name="_get_vulkan_device_extensions" qualifiers="virtual const">
+			<return type="PackedStringArray" />
+			<param index="0" name="instance" type="int" />
+			<param index="1" name="physical_device" type="int" />
+			<description>
+				Vulkan device extensions the vendor library needs. Called while the device is created. [param instance] is the [code]VkInstance[/code] and [param physical_device] the [code]VkPhysicalDevice[/code]. The engine enables those that the GPU supports; missing ones are not an error, [method _initialize] decides whether the plugin can run.
+			</description>
+		</method>
+		<method name="_get_vulkan_instance_extensions" qualifiers="virtual const">
+			<return type="PackedStringArray" />
+			<description>
+				Vulkan instance extensions the vendor library needs. Called before the instance is created.
+			</description>
+		</method>
+		<method name="_initialize" qualifiers="virtual">
+			<return type="bool" />
+			<param index="0" name="device_info" type="Dictionary" />
+			<description>
+				Called once on the render thread after the device exists. [param device_info] has [code]api[/code], [code]instance[/code], [code]physical_device[/code], [code]device[/code], [code]queue[/code], [code]queue_family_index[/code], [code]device_name[/code] and [code]vendor[/code]. Return [code]false[/code] if the plugin cannot run on this GPU or driver.
+			</description>
+		</method>
+		<method name="_is_ready" qualifiers="virtual const">
+			<return type="bool" />
+			<param index="0" name="context" type="int" />
+			<description>
+				Return [code]false[/code] while the plugin still warms up and has produced no valid frame yet. The engine then shows the unscaled frame. Default: [code]true[/code].
+			</description>
+		</method>
+		<method name="_needs_decoded_motion_vectors" qualifiers="virtual const">
+			<return type="bool" />
+			<description>
+				If [code]true[/code] (the default), the engine runs a pass before [method _evaluate] that replaces the "no motion" marker in the velocity buffer (sky and other pixels without motion data) by real camera motion.
+			</description>
+		</method>
+		<method name="_shutdown" qualifiers="virtual">
+			<return type="void" />
+			<description>
+				Called when the rendering device goes away.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="FEATURE_UPSCALING" value="1" enum="Feature" is_bitfield="true">
+			The plugin upscales a lower resolution frame.
+		</constant>
+		<constant name="FEATURE_RAY_RECONSTRUCTION" value="2" enum="Feature" is_bitfield="true">
+			The plugin also denoises ray or path traced frames, using the guide buffers.
+		</constant>
+		<constant name="FEATURE_FRAME_GENERATION" value="4" enum="Feature" is_bitfield="true">
+			The plugin can create extra frames between rendered ones.
+		</constant>
+	</constants>
+</class>

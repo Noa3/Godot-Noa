@@ -78,6 +78,7 @@
 #include "servers/rendering/storage/render_data_extension.h"
 #include "servers/rendering/storage/render_scene_buffers.h"
 #include "servers/rendering/storage/render_scene_data.h"
+#include "servers/rendering/upscaler_plugin.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
 #include "servers/text/text_server_extension.h"
@@ -152,6 +153,7 @@ static bool has_server_feature_callback(const String &p_feature) {
 }
 
 static MovieWriterPNGWAV *writer_pngwav = nullptr;
+static UpscalerRegistry *upscaler_registry = nullptr;
 
 void register_server_types() {
 	OS::get_singleton()->benchmark_begin_measure("Servers", "Register Extensions");
@@ -167,6 +169,12 @@ void register_server_types() {
 	GDREGISTER_NATIVE_STRUCT(CaretInfo, "Rect2 leading_caret;Rect2 trailing_caret;TextServer::Direction leading_direction;TextServer::Direction trailing_direction");
 
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TextServerManager", TextServerManager::get_singleton(), "TextServerManager"));
+
+	// Upscaler packages (DLSS, FSR 4, ...) register here while their extension initializes at the SERVERS level.
+	GDREGISTER_VIRTUAL_CLASS(UpscalerPlugin);
+	GDREGISTER_ABSTRACT_CLASS(UpscalerRegistry);
+	upscaler_registry = memnew(UpscalerRegistry);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("UpscalerRegistry", UpscalerRegistry::get_singleton(), "UpscalerRegistry"));
 
 	OS::get_singleton()->set_has_server_feature_callback(has_server_feature_callback);
 
@@ -404,6 +412,11 @@ void unregister_server_types() {
 	ServersDebugger::deinitialize();
 #endif
 	memdelete(shader_types);
+	if (upscaler_registry) {
+		upscaler_registry->shutdown_plugins();
+		memdelete(upscaler_registry);
+		upscaler_registry = nullptr;
+	}
 	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterPNGWAV)) {
 		memdelete(writer_pngwav);
 	}

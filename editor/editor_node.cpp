@@ -121,6 +121,7 @@
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/inspector/multi_node_edit.h"
+#include "editor/inspector/node_header_plugin.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/plugins/editor_plugin_list.h"
 #include "editor/plugins/editor_resource_conversion_plugin.h"
@@ -9027,6 +9028,10 @@ EditorNode::EditorNode() {
 		Ref<EditorInspectorPluginAudioStreamWAV> plugin;
 		plugin.instantiate();
 		EditorInspector::add_inspector_plugin(plugin);
+
+		Ref<NodeHeaderInspectorPlugin> node_header;
+		node_header.instantiate();
+		EditorInspector::add_inspector_plugin(node_header);
 	}
 
 	editor_selection = memnew(EditorSelection);

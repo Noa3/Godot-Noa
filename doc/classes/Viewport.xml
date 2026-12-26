@@ -588,7 +588,11 @@
 			Use AMD FidelityFX Super Resolution 3.1 temporal upscaling for the viewport's 3D buffer. The amount of scaling can be set using [member Viewport.scaling_3d_scale]. Values less than [code]1.0[/code] will result in the viewport being upscaled using FSR3. Values greater than [code]1.0[/code] are not supported and will fall back to bilinear scaling. Like FSR2, it needs motion vectors and costs more than the spatial modes, but it gives a cleaner result on thin geometry.
 			[b]Note:[/b] Only supported when the Forward+ renderer is in use. Existing projects keep the mode they use. The mode can be left out of the engine build with the [code]fsr3=no[/code] SCons option, in which case this mode falls back to [constant SCALING_3D_MODE_FSR2].
 		</constant>
-		<constant name="SCALING_3D_MODE_MAX" value="8" enum="Scaling3DMode">
+		<constant name="SCALING_3D_MODE_PLUGIN" value="8" enum="Scaling3DMode">
+			Use the temporal upscaler of an installed upscaler package, for example NVIDIA DLSS or AMD FSR 4. Which one is chosen by [method UpscalerRegistry.set_active_plugin] or [member ProjectSettings.rendering/scaling_3d/plugin]. If no package is installed, or none runs on this GPU, this falls back to [constant SCALING_3D_MODE_FSR2].
+			[b]Note:[/b] Only supported by the Forward+ renderer. The amount of scaling can be set using [member scaling_3d_scale]; a package may limit it.
+		</constant>
+		<constant name="SCALING_3D_MODE_MAX" value="9" enum="Scaling3DMode">
 			Represents the size of the [enum Scaling3DMode] enum.
 		</constant>
 		<constant name="MSAA_DISABLED" value="0" enum="MSAA">

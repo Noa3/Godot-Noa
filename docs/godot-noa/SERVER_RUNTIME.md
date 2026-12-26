@@ -1,6 +1,6 @@
 # Spiele als Server betreiben (Modul `server_runtime`)
 
-Godot kann ein Spiel ohne Grafik starten (`--headless`) und hat einen Export-Modus „Dedicated Server“ (Texturen, Sounds und Shader werden durch Platzhalter ersetzt, Feature-Tag `dedicated_server`). Was für den Betrieb fehlt, bringt das Singleton `ServerRuntime`: sauberes Beenden, Befehle im Terminal und Einstellungen von außen. Bestehende Projekte ändern sich nicht; ohne `--server` oder `dedicated_server`-Export bleibt alles aus.
+Godot kann ein Spiel ohne Grafik starten (`--headless`) und hat einen Export-Modus „Dedicated Server“ (Texturen, Materialien und Meshes werden durch Platzhalter ersetzt, Feature-Tag `dedicated_server`). Was für den Betrieb fehlt, bringt das Singleton `ServerRuntime`: sauberes Beenden, Befehle im Terminal und Einstellungen von außen. Bestehende Projekte ändern sich nicht; ohne `--server` oder `dedicated_server`-Export bleibt alles aus.
 
 ## Starten
 

@@ -61,6 +61,7 @@ class RichTextLabel;
 class ShaderGraphBlackboard;
 class ShaderGraphFloatingPanel;
 class ShaderGraphInspector;
+class ShaderGraphSearchPopup;
 class ShaderMaterial;
 class Tree;
 
@@ -584,6 +585,24 @@ class VisualShaderEditor : public ScriptEditorBase {
 	void _add_parameter_ref_from_blackboard(const String &p_name, const Point2 &p_position);
 	bool _is_blackboard_drag(const Variant &p_data) const;
 	PopupMenu *blackboard_add_menu = nullptr;
+	ShaderGraphSearchPopup *search_popup = nullptr;
+	bool search_entries_dirty = true;
+	Point2 search_popup_graph_position;
+	bool space_down = false;
+	bool space_used = false;
+	void _populate_search_popup();
+	void _show_search_popup(VisualShaderNode::PortType p_input_port_type, VisualShaderNode::PortType p_output_port_type);
+	void _search_entry_chosen(int p_id);
+	void _search_canceled();
+
+	VisualShader::Type error_node_type = VisualShader::TYPE_MAX;
+	int error_node_id = -1;
+	String error_node_message;
+	bool error_check_queued = false;
+	void _queue_error_check();
+	void _update_error_marks();
+	void _apply_error_mark(GraphNode *p_node, bool p_enabled);
+	void _apply_error_mark_if_needed(VisualShader::Type p_type, int p_id, GraphElement *p_element);
 	String pending_parameter_ref_name;
 	bool blackboard_update_queued = false;
 	Dictionary inspected_snapshot;

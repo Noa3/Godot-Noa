@@ -8,7 +8,7 @@ Oberfläche. Kein Unity-Code, keine Unity-Dateien, eigene Icons.
 
 | Shader Graph | VisualShader (Master) |
 |---|---|
-| Knotensuche mit Typfilter | Dialog "Add Node" mit Suche. Ein Draht, der ins Leere gezogen wird, öffnet ihn mit Filter auf den Porttyp. Keine Leertaste. |
+| Knotensuche mit Typfilter | Dialog "Add Node" mit Suche. Ein Draht, der ins Leere gezogen wird, öffnet ihn mit Filter auf den Porttyp. Keine Leertaste. (Teil 2 ersetzt das durch das Such-Popup.) |
 | Vorschau am Knoten | Ja, pro Port, einklappbar. |
 | Farben nach Typ | Ja (Portfarben). |
 | Gruppen | `VisualShaderNodeFrame` (Rahmen mit Titel und Farbe) und `VisualShaderGroup` (wiederverwendbare Untergraphen). |
@@ -20,7 +20,7 @@ Oberfläche. Kein Unity-Code, keine Unity-Dateien, eigene Icons.
 | Graph Inspector | Fehlt. Knoteneigenschaften nur auf dem Knoten. |
 | Main Preview verschiebbar | Fest in der rechten Spalte. |
 | Notizzettel | Fehlt (Rahmen ohne Titel sind der Ersatz). |
-| Fehlermarke am Knoten | Fehlt (Fehler stehen nur unter dem Code). |
+| Fehlermarke am Knoten | Fehlt (Fehler stehen nur unter dem Code). Teil 2 bringt sie. |
 
 ## Was dieser Teil bringt (Teil 1: Felder)
 
@@ -57,8 +57,26 @@ VisualShader nicht:
 
 Eigene Icons: `editor/icons/ShaderGraphBlackboard.svg`, `ShaderGraphInspector.svg`.
 
+## Teil 2: Suche und Fehlermarken
+
+- **Such-Popup** (`ShaderGraphSearchPopup`, `shader_graph_search_popup.{h,cpp}`): Leertaste im Graphen
+  (beim Loslassen, damit Leertaste plus Maus weiter schwenkt) oder ein Draht, der ins Leere gezogen
+  wird, öffnet ein kleines Suchfenster an der Maus. Mehrere Suchwörter, Treffer im Namen zählen mehr als
+  in Kategorie und Beschreibung, Pfeiltasten, Enter, Esc, Doppelklick. Ohne Text: Kategorien, zuletzt
+  gewählte Knoten oben. Der Typfilter zeigt nach einem Draht nur Knoten mit passendem Port. Der
+  Dialog "Add Node..." in der Werkzeugleiste bleibt wie er ist.
+  Allgemeine Klasse: Einträge mit `add_entry(id, name, kategorie, beschreibung, icon, input_mask,
+  output_mask)`, `set_type_filter`, `popup_at`, Signale `entry_chosen(id)` und `canceled`. Die Masken
+  haben ein Bit je Porttyp (Numerierung gehört dem Besitzer), `MASK_KNOWN` markiert, dass die Ports
+  bekannt sind.
+- **Fehlermarke am Knoten**: Nach jeder Änderung wird der erzeugte Shader geprüft. Liegt der Fehler in
+  den Zeilen eines Knotens (der erzeugte Code nennt jeden Knoten in einem Kommentar), bekommt dieser
+  Knoten einen roten Rand, die Fehlermeldung steht im Tooltip. Die Marke verschwindet, sobald der Fehler
+  weg ist. Das geht auch ohne offenes Codefenster.
+
 ## Noch offen
 
-Teil 2: Suchfenster (Leertaste, Typfilter, Tastatur) als allgemeine Klasse, Fehlermarke am Knoten.
-Teil 3: Notizzettel, Umleitpunkt per Doppelklick auf den Draht.
+Teil 3: Master-Stack mit Vertex- und Fragment-Blöcken (nur eine Ansicht, die gespeicherte Datei bleibt
+Godot-kompatibel, Blöcke mit Verbindung oder Wert bleiben sichtbar), Notizzettel, Umleitpunkt per
+Doppelklick auf den Draht.
 Offen und nicht geplant: Feld-Docking an die Seitenränder (die Felder schweben).

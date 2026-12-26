@@ -34,6 +34,7 @@
 #include "../vs_nodes/visual_shader_nodes.h"
 #include "../vs_nodes/visual_shader_particle_nodes.h"
 #include "shader_graph_panels.h"
+#include "shader_graph_search_popup.h"
 
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
@@ -1097,6 +1098,7 @@ void VisualShaderGraphPlugin::add_node(VisualShader::Type p_type, int p_id, bool
 	}
 	graph->add_child(node);
 	node->set_theme(vs_msdf_fonts_theme);
+	editor->_apply_error_mark_if_needed(p_type, p_id, node);
 
 	// Set the node's titlebar color based on its category.
 	if (vsnode->get_category() != VisualShaderNode::CATEGORY_NONE && !is_frame && !is_reroute) {
@@ -2077,6 +2079,7 @@ void VisualShaderEditor::set_edited_resource(const Ref<Resource> &p_shader) {
 
 		visual_shader->connect_changed(callable_mp(this, &VisualShaderEditor::_update_preview));
 		visual_shader->connect_changed(callable_mp(this, &VisualShaderEditor::_queue_blackboard_update));
+		visual_shader->connect_changed(callable_mp(this, &VisualShaderEditor::_queue_error_check));
 		_set_mode(visual_shader->get_mode());
 
 		preview_material->set_shader(visual_shader);
@@ -2085,6 +2088,7 @@ void VisualShaderEditor::set_edited_resource(const Ref<Resource> &p_shader) {
 		if (visual_shader.is_valid()) {
 			visual_shader->disconnect_changed(callable_mp(this, &VisualShaderEditor::_update_preview));
 			visual_shader->disconnect_changed(callable_mp(this, &VisualShaderEditor::_queue_blackboard_update));
+			visual_shader->disconnect_changed(callable_mp(this, &VisualShaderEditor::_queue_error_check));
 		}
 		visual_shader.unref();
 		edited_res.unref();
@@ -2811,6 +2815,7 @@ void VisualShaderEditor::_update_preview_parameter_list() {
 }
 
 void VisualShaderEditor::_update_available_nodes() {
+	search_entries_dirty = true;
 	clear_custom_types();
 	Dictionary added;
 
@@ -2909,6 +2914,7 @@ String VisualShaderEditor::_get_description(int p_idx) {
 }
 
 void VisualShaderEditor::_update_options_menu() {
+	search_entries_dirty = true;
 	node_desc->set_text("");
 	highend_label->set_visible(false);
 	members_dialog->get_ok_button()->set_disabled(true);
@@ -3501,6 +3507,7 @@ void VisualShaderEditor::_update_graph() {
 	exit_group_button->set_visible(!group_edit_stack.is_empty());
 
 	_queue_blackboard_update();
+	_queue_error_check();
 	callable_mp(this, &VisualShaderEditor::_update_graph_inspector).call_deferred();
 }
 
@@ -5215,7 +5222,7 @@ void VisualShaderEditor::_connection_to_empty(const String &p_from, int p_from_s
 	if (node.is_valid()) {
 		output_port_type = node->get_output_port_type(from_slot);
 	}
-	_show_members_dialog(true, input_port_type, output_port_type);
+	_show_search_popup(input_port_type, output_port_type);
 }
 
 void VisualShaderEditor::_connection_from_empty(const String &p_to, int p_to_slot, const Vector2 &p_release_position) {
@@ -5227,7 +5234,7 @@ void VisualShaderEditor::_connection_from_empty(const String &p_to, int p_to_slo
 	if (node.is_valid()) {
 		input_port_type = node->get_input_port_type(to_slot);
 	}
-	_show_members_dialog(true, input_port_type, output_port_type);
+	_show_search_popup(input_port_type, output_port_type);
 }
 
 bool VisualShaderEditor::_check_node_drop_on_connection(const Vector2 &p_position, Ref<GraphEdit::Connection> *r_closest_connection, int *r_from_port, int *r_to_port) {
@@ -5795,6 +5802,23 @@ void VisualShaderEditor::_node_selected(Object *p_node) {
 void VisualShaderEditor::_graph_gui_input(const Ref<InputEvent> &p_event) {
 	Ref<InputEventMouseMotion> mm = p_event;
 	Ref<InputEventMouseButton> mb = p_event;
+
+	// Space opens the node search, like in Unity's Shader Graph. Space is also the key to pan the view
+	// with the mouse, so the search only opens when Space is released without a mouse button used.
+	Ref<InputEventKey> space_key = p_event;
+	if (space_key.is_valid() && space_key->get_keycode() == Key::SPACE && !space_key->is_echo()) {
+		if (space_key->is_pressed()) {
+			space_down = !space_key->get_modifiers_mask().has_flag(KeyModifierMask::CTRL | KeyModifierMask::ALT | KeyModifierMask::META);
+			space_used = false;
+		} else if (space_down) {
+			space_down = false;
+			if (!space_used && visual_shader.is_valid()) {
+				_show_search_popup(VisualShaderNode::PORT_TYPE_MAX, VisualShaderNode::PORT_TYPE_MAX);
+			}
+		}
+	} else if (space_down && ((mb.is_valid() && mb->is_pressed()) || (mm.is_valid() && !mm->get_button_mask().is_empty()))) {
+		space_used = true;
+	}
 
 	// Highlight valid connection on which a node can be dropped.
 	if (mm.is_valid() && mm->get_button_mask().has_flag(MouseButtonMask::LEFT)) {
@@ -7859,6 +7883,240 @@ void VisualShaderEditor::_show_shader_preview() {
 	_save_panel_layout();
 }
 
+void VisualShaderEditor::_populate_search_popup() {
+	search_entries_dirty = false;
+	search_popup->clear_entries();
+
+	static Vector<String> type_filter_exceptions;
+	if (type_filter_exceptions.is_empty()) {
+		type_filter_exceptions.append("VisualShaderNodeExpression");
+		type_filter_exceptions.append("VisualShaderNodeReroute");
+		type_filter_exceptions.append("VisualShaderNodeParameterRef");
+	}
+
+	for (int i = 0; i < add_options.size(); i++) {
+		const AddOption &option = add_options[i];
+		if (!_is_add_option_available_in_context(option)) {
+			continue;
+		}
+
+		uint32_t input_mask = 0;
+		uint32_t output_mask = 0;
+		Ref<Texture2D> icon;
+		if (!option.is_custom && !option.type.is_empty()) {
+			icon = EditorNode::get_singleton()->get_class_icon(option.type, "VisualShaderNode");
+			if (!type_filter_exceptions.has(option.type)) {
+				Ref<VisualShaderNode> vsn = Ref<VisualShaderNode>(Object::cast_to<VisualShaderNode>(ClassDB::instantiate(option.type)));
+				if (vsn.is_valid()) {
+					Ref<VisualShaderNodeInput> input = vsn;
+					if (input.is_valid()) {
+						input->set_shader_mode(_get_validation_shader_mode());
+						input->set_shader_type(_get_validation_shader_type());
+						if (!option.ops.is_empty() && option.ops[0].is_string()) {
+							input->set_input_name((String)option.ops[0]);
+						}
+					}
+					input_mask = ShaderGraphSearchPopup::MASK_KNOWN;
+					output_mask = ShaderGraphSearchPopup::MASK_KNOWN;
+					for (int p = 0; p < vsn->get_input_port_count(); p++) {
+						input_mask |= 1u << (int)vsn->get_input_port_type(p);
+					}
+					for (int p = 0; p < vsn->get_output_port_count(); p++) {
+						output_mask |= 1u << (int)vsn->get_output_port_type(p);
+					}
+				}
+			}
+		} else {
+			icon = EditorNode::get_singleton()->get_class_icon("VisualShaderNodeCustom", "VisualShaderNode");
+		}
+
+		search_popup->add_entry(i, option.name, option.category, option.description, icon, input_mask, output_mask);
+	}
+}
+
+void VisualShaderEditor::_show_search_popup(VisualShaderNode::PortType p_input_port_type, VisualShaderNode::PortType p_output_port_type) {
+	if (edited_shader_graph.is_null()) {
+		return;
+	}
+	if (search_entries_dirty) {
+		_populate_search_popup();
+	}
+
+	// A node that gets a wire from an output needs a matching input, and the other way round.
+	uint32_t required_input_mask = 0;
+	uint32_t required_output_mask = 0;
+	for (int p = 0; p < VisualShaderNode::PORT_TYPE_MAX; p++) {
+		if (p_output_port_type != VisualShaderNode::PORT_TYPE_MAX && edited_shader_graph->is_port_types_compatible(p_output_port_type, p)) {
+			required_input_mask |= 1u << p;
+		}
+		if (p_input_port_type != VisualShaderNode::PORT_TYPE_MAX && edited_shader_graph->is_port_types_compatible(p, p_input_port_type)) {
+			required_output_mask |= 1u << p;
+		}
+	}
+	search_popup->set_type_filter(required_input_mask, required_output_mask);
+
+	search_popup_graph_position = graph->get_local_mouse_position();
+	search_popup->popup_at(Point2i(graph->get_screen_position() + graph->get_local_mouse_position()));
+}
+
+void VisualShaderEditor::_search_entry_chosen(int p_id) {
+	if (p_id < 0 || p_id >= add_options.size()) {
+		return;
+	}
+	saved_node_pos_dirty = true;
+	saved_node_pos = search_popup_graph_position;
+	_add_node(p_id, add_options[p_id].ops);
+}
+
+void VisualShaderEditor::_search_canceled() {
+	_member_cancel();
+}
+
+///////////////////////////////////////
+// ERROR MARKS ON NODES
+///////////////////////////////////////
+
+void VisualShaderEditor::_queue_error_check() {
+	if (error_check_queued) {
+		return;
+	}
+	error_check_queued = true;
+	callable_mp(this, &VisualShaderEditor::_update_error_marks).call_deferred();
+}
+
+void VisualShaderEditor::_apply_error_mark(GraphNode *p_node, bool p_enabled) {
+	static const char *styles[] = { "panel", "panel_selected" };
+	for (const char *style_name : styles) {
+		if (!p_enabled) {
+			p_node->remove_theme_style_override(style_name);
+			continue;
+		}
+		Ref<StyleBoxFlat> style = p_node->get_theme_stylebox(style_name, SNAME("GraphNode"));
+		if (style.is_null()) {
+			continue;
+		}
+		style = style->duplicate();
+		style->set_border_color(get_theme_color(SNAME("error_color"), EditorStringName(Editor)));
+		style->set_border_width_all(MAX(2, int(2 * EDSCALE)));
+		p_node->add_theme_style_override(style_name, style);
+	}
+	p_node->set_tooltip_text(p_enabled ? error_node_message : String());
+}
+
+void VisualShaderEditor::_apply_error_mark_if_needed(VisualShader::Type p_type, int p_id, GraphElement *p_element) {
+	GraphNode *node = Object::cast_to<GraphNode>(p_element);
+	if (node && error_node_id == p_id && error_node_type == p_type && !_is_editing_group()) {
+		_apply_error_mark(node, true);
+	}
+}
+
+void VisualShaderEditor::_update_error_marks() {
+	error_check_queued = false;
+
+	VisualShader::Type new_type = VisualShader::TYPE_MAX;
+	int new_id = -1;
+	String new_message;
+
+	if (visual_shader.is_valid() && is_inside_tree()) {
+		const String code = visual_shader->get_code();
+
+		ShaderLanguage::ShaderCompileInfo info;
+		info.functions = ShaderTypes::get_singleton()->get_functions(RSE::ShaderMode(visual_shader->get_mode()));
+		info.render_modes = ShaderTypes::get_singleton()->get_modes(RSE::ShaderMode(visual_shader->get_mode()));
+		info.stencil_modes = ShaderTypes::get_singleton()->get_stencil_modes(RSE::ShaderMode(visual_shader->get_mode()));
+		info.shader_types = ShaderTypes::get_singleton()->get_types();
+		info.global_shader_uniform_type_func = _visual_shader_editor_get_global_shader_uniform_type;
+
+		String preprocessed_code;
+		String error_pp;
+		List<ShaderPreprocessor::FilePosition> err_positions;
+		ShaderPreprocessor preprocessor;
+		if (preprocessor.preprocess_for_editor(code, visual_shader->get_path(), preprocessed_code, &error_pp, &err_positions) == OK) {
+			ShaderLanguage sl;
+			if (sl.compile(preprocessed_code, info) != OK && sl.get_include_positions().size() <= 1) {
+				const int error_line = sl.get_error_line();
+				new_message = sl.get_error_text();
+
+				// The generated code names every node in a comment ("// Caption:id") above its lines.
+				// Walk up from the failing line to that comment, and on to the function it is in.
+				const Vector<String> lines = code.split("\n", true);
+				int i = MIN(error_line - 1, lines.size() - 1);
+				for (; i >= 0; i--) {
+					const String line = lines[i].strip_edges();
+					if (line.begins_with("// ")) {
+						const int colon = line.rfind(":");
+						if (colon > 0 && line.substr(colon + 1).is_valid_int()) {
+							new_id = line.substr(colon + 1).to_int();
+							break;
+						}
+					}
+					if (lines[i].begins_with("void ") || lines[i].begins_with("}")) {
+						break;
+					}
+				}
+				if (new_id != -1) {
+					String function_name;
+					for (int j = i; j >= 0; j--) {
+						if (lines[j].begins_with("}")) {
+							new_id = -1; // Not inside a function.
+							break;
+						}
+						if (lines[j].begins_with("void ")) {
+							function_name = lines[j].substr(5).get_slicec('(', 0).strip_edges();
+							break;
+						}
+					}
+					const VisualShader::Type current = get_current_shader_type();
+					if (new_id != -1) {
+						if (function_name == "vertex") {
+							new_type = VisualShader::TYPE_VERTEX;
+						} else if (function_name == "fragment") {
+							new_type = VisualShader::TYPE_FRAGMENT;
+						} else if (function_name == "light") {
+							new_type = VisualShader::TYPE_LIGHT;
+						} else if (function_name == "start") {
+							new_type = current == VisualShader::TYPE_START_CUSTOM ? current : VisualShader::TYPE_START;
+						} else if (function_name == "process") {
+							new_type = (current == VisualShader::TYPE_PROCESS_CUSTOM || current == VisualShader::TYPE_POST_PROCESS) ? current : VisualShader::TYPE_PROCESS;
+						} else if (function_name == "collide") {
+							new_type = VisualShader::TYPE_COLLIDE;
+						} else if (function_name == "sky") {
+							new_type = VisualShader::TYPE_SKY;
+						} else if (function_name == "fog") {
+							new_type = VisualShader::TYPE_FOG;
+						} else if (function_name == "blit") {
+							new_type = VisualShader::TYPE_TEXTURE_BLIT;
+						} else {
+							new_id = -1;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (new_id == error_node_id && new_type == error_node_type && new_message == error_node_message) {
+		return;
+	}
+
+	// Take the old mark away from the node that is shown, then mark the new one.
+	if (error_node_id != -1 && error_node_type == get_current_shader_type()) {
+		GraphNode *old_node = Object::cast_to<GraphNode>(graph->get_node_or_null(itos(error_node_id)));
+		if (old_node) {
+			_apply_error_mark(old_node, false);
+		}
+	}
+	error_node_id = new_id;
+	error_node_type = new_type;
+	error_node_message = new_message;
+	if (error_node_id != -1 && error_node_type == get_current_shader_type() && !_is_editing_group()) {
+		GraphNode *new_node = Object::cast_to<GraphNode>(graph->get_node_or_null(itos(error_node_id)));
+		if (new_node) {
+			_apply_error_mark(new_node, true);
+		}
+	}
+}
+
 ///////////////////////////////////////
 // BLACKBOARD, GRAPH INSPECTOR AND PANELS
 ///////////////////////////////////////
@@ -8703,6 +8961,11 @@ VisualShaderEditor::VisualShaderEditor() {
 	///////////////////////////////////////
 	// BLACKBOARD AND GRAPH INSPECTOR
 	///////////////////////////////////////
+
+	search_popup = memnew(ShaderGraphSearchPopup);
+	search_popup->connect("entry_chosen", callable_mp(this, &VisualShaderEditor::_search_entry_chosen));
+	search_popup->connect("canceled", callable_mp(this, &VisualShaderEditor::_search_canceled));
+	add_child(search_popup);
 
 	blackboard_panel = memnew(ShaderGraphFloatingPanel);
 	blackboard_panel->set_title(TTR("Blackboard"));

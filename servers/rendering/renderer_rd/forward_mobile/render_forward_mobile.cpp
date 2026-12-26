@@ -3627,6 +3627,10 @@ RenderForwardMobile::RenderForwardMobile() {
 		defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
 	}
 
+	if (GLOBAL_GET("rendering/lights_and_shadows/area_light/accurate_texture")) {
+		defines += "\n#define AREA_TEX_TAPS 4\n";
+	}
+
 	bool multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
 	if (multiscatter_specular) {
 		defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";

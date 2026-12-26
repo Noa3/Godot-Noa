@@ -61,4 +61,4 @@ Neu bauen oder neu fitten: die Koeffizienten stammen aus einer Anpassung an die 
 
 ## Flächenlicht mit Textur (AreaLight3D)
 
-Siehe `AREA_LIGHT_SURFACE.md`. Offen (nicht behoben): die Textur wird als ein gefilterter Punktzugriff gelesen, bei Bildern mit starkem Kontrast stimmt die Farbaufteilung auf Wänden nicht, Forward+ verwischt stärker als Mobile; bei Spiegelung auf Böden gilt das auch ab Rauheit 0,15. Compatibility: Textur beleuchtet nicht, keine Schatten.
+Siehe `AREA_LIGHT_SURFACE.md`. Behoben mit Einstellung `rendering/lights_and_shadows/area_light/accurate_texture`: Forward+ und Mobile erzeugten die kleineren Bildstufen mit verschiedenen Weichzeichnern, und die Textur wurde als ein Punktzugriff gelesen (Farbaufteilung bei starkem Kontrast ungenau). Offen: Compatibility beleuchtet nicht mit dem Bild und hat keine Schatten.

@@ -8910,6 +8910,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/reflections/specular_occlusion/relative_to_environment"] = true;
 	settings["rendering/reflections/specular_dfg/height_correlated"] = true;
 	settings["rendering/shading/burley_diffuse/energy_conserving"] = true;
+	settings["rendering/lights_and_shadows/area_light/accurate_texture"] = true;
 	settings["rendering/textures/detail_normal/whiteout_blend"] = true;
 	settings["rendering/textures/triplanar/whiteout_normal_blend"] = true;
 	settings["rendering/environment/subsurface_scattering/round_kernel"] = true;

@@ -5625,6 +5625,10 @@ RenderForwardClustered::RenderForwardClustered() {
 			defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
 		}
 
+		if (bool(GLOBAL_GET("rendering/lights_and_shadows/area_light/accurate_texture"))) {
+			defines += "\n#define AREA_TEX_TAPS 4\n";
+		}
+
 		bool narrow_split_blend = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/narrow_split_blend");
 		if (narrow_split_blend) {
 			defines += "\n#define DIRECTIONAL_SHADOW_NARROW_BLEND\n";

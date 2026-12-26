@@ -11,12 +11,14 @@ extends Node3D
 #
 # User arguments (after "--"):  --out=<file.png> (a picture per roughness and pass)  --frames=<n>  --samples=<n> (default 4000)
 # --rough=0.3,0.6,1.0  --nobox (turn the box projection off, for comparison)  --raw (print the raw values)
+# --dim=<v> (brightness of the ceiling and the back wall in the second picture, default 0.1; at roughness 1 the engine value follows it almost 1:1)
 #
 # Traps found while building it: the probe fades out within blend_distance of the box faces (the floor lies on the box face, so the
 # fade is off here); the walls must lie inside the capture range (the far plane ends at the box); with a pure black background a metal sphere showed
 # no probe reflection in Forward+ (seen once, cause not searched), so the sky is 0.2; colors are sRGB, radiance is linear.
 
 const HALF := Vector3(5, 3, 5) # the probe box
+var DIM := 0.1 # brightness of the ceiling and the back wall in the second picture
 const SKY := 0.2 # radiance outside the open sides
 const ROOM := Vector3(4.9, 2.9, 4.9) # inner faces of the walls, so that the walls lie inside the capture range (the far plane ends at the probe box)
 const POSITIONS := [-4.5, -3.5, -2.0, -0.5, 1.0, 2.5, 4.0]
@@ -43,7 +45,7 @@ func _radiance(face: int, bright: bool) -> float:
 	if face == 0:
 		return 1.0
 	if face == 1 or face == 2:
-		return 1.0 if bright else 0.1
+		return 1.0 if bright else DIM
 	return SKY
 
 func _hit_face(origin: Vector3, dir: Vector3) -> int:
@@ -101,7 +103,7 @@ func _reference(x: float, roughness: float, samples: int, bright: bool) -> float
 
 func _paint(bright: bool) -> void:
 	# order: left, ceiling, back
-	var colors := [1.0, 1.0 if bright else 0.1, 1.0 if bright else 0.1]
+	var colors := [1.0, 1.0 if bright else DIM, 1.0 if bright else DIM]
 	for i in 3:
 		wall_materials[i].albedo_color = Color(colors[i], colors[i], colors[i]).linear_to_srgb()
 
@@ -122,6 +124,8 @@ func _ready() -> void:
 			rough = []
 			for s in arg.substr(8).split(","):
 				rough.append(float(s))
+		elif arg.begins_with("--dim="):
+			DIM = float(arg.substr(6))
 		elif arg == "--nobox":
 			projection = false
 

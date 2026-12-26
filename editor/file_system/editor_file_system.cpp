@@ -2664,6 +2664,7 @@ void EditorFileSystem::filesystem_changed() {
 }
 
 Error EditorFileSystem::_reimport_group(const String &p_group_file, const Vector<String> &p_files) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::_reimport_group", p_group_file);
 	String importer_name;
 
 	HashMap<String, HashMap<StringName, Variant>> source_file_options;
@@ -2860,6 +2861,7 @@ Error EditorFileSystem::_reimport_group(const String &p_group_file, const Vector
 }
 
 Error EditorFileSystem::_reimport_file(const String &p_file, const HashMap<StringName, Variant> &p_custom_options, const String &p_custom_importer, Variant *p_generator_parameters, bool p_update_file_system) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::_reimport_file", p_file);
 	print_verbose(vformat("EditorFileSystem: Importing file: %s", p_file));
 	uint64_t start_time = OS::get_singleton()->get_ticks_msec();
 
@@ -3366,7 +3368,10 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	ep->step(TTR("Executing pre-reimport operations..."), 0, true);
 
 	// Emit the resource_reimporting signal for the single file before the actual importation.
-	emit_signal(SNAME("resources_reimporting"), reloads);
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::resources_reimporting handlers");
+		emit_signal(SNAME("resources_reimporting"), reloads);
+	}
 
 #ifdef WEB_ENABLED
 	// On web, busy-wait loops on the main thread block the JavaScript event loop,
@@ -3409,6 +3414,7 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 					tdata.imported_sem = &imported_sem;
 
 					int item_count = i - from + 1;
+					EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::import group", vformat("%s, %d files", reimport_files[from].importer, item_count));
 					WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &EditorFileSystem::_reimport_thread, &tdata, item_count, -1, false, vformat(TTR("Import resources of type: %s"), reimport_files[from].importer));
 
 					int imported_count = 0;
@@ -3462,8 +3468,11 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	}
 	ep->step(TTR("Finalizing Asset Import..."), p_files.size());
 
-	ResourceUID::get_singleton()->update_cache(); // After reimporting, update the cache.
-	_save_filesystem_cache();
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::reimport_files finalize");
+		ResourceUID::get_singleton()->update_cache(); // After reimporting, update the cache.
+		_save_filesystem_cache();
+	}
 
 	memdelete(ep);
 
@@ -3478,9 +3487,13 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	ep = memnew(EditorProgress("reimport", TTR("(Re)Importing Assets"), p_files.size()));
 	ep->step(TTR("Executing post-reimport operations..."), 0, true);
 	if (!is_scanning()) {
+		EDITOR_STALL_SCOPE("EditorFileSystem::filesystem_changed handlers (after reimport)");
 		emit_signal(SNAME("filesystem_changed"));
 	}
-	emit_signal(SNAME("resources_reimported"), reloads);
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::resources_reimported handlers");
+		emit_signal(SNAME("resources_reimported"), reloads);
+	}
 	memdelete(ep);
 }
 

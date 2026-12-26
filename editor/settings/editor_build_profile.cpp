@@ -424,6 +424,26 @@ String EditorBuildProfile::get_force_detect_classes() const {
 	return force_detect_classes;
 }
 
+void EditorBuildProfile::set_used_classes(const HashSet<StringName> &p_classes, bool p_scan_complete) {
+	used_classes = p_classes;
+	has_used_classes = true;
+	scan_complete = p_scan_complete;
+}
+
+void EditorBuildProfile::clear_used_classes() {
+	used_classes.clear();
+	has_used_classes = false;
+	scan_complete = true;
+}
+
+void EditorBuildProfile::set_keep_modules(const String &p_modules) {
+	keep_modules = p_modules;
+}
+
+String EditorBuildProfile::get_keep_modules() const {
+	return keep_modules;
+}
+
 String EditorBuildProfile::get_build_option_name(BuildOption p_build_option) {
 	ERR_FAIL_INDEX_V(p_build_option, BUILD_OPTION_MAX, String());
 	const char *build_option_names[BUILD_OPTION_MAX] = {
@@ -567,6 +587,20 @@ Error EditorBuildProfile::save_to_file(const String &p_path) {
 		data["force_detect_classes"] = force_detect_classes;
 	}
 
+	// Godot-Noa: used by SCons to leave out optional modules that the project does not use.
+	if (has_used_classes) {
+		Array used_arr;
+		for (const StringName &E : used_classes) {
+			used_arr.push_back(String(E));
+		}
+		used_arr.sort();
+		data["used_classes"] = used_arr;
+		data["scan_complete"] = scan_complete;
+	}
+	if (!keep_modules.is_empty()) {
+		data["keep_modules"] = keep_modules;
+	}
+
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_CANT_CREATE, "Cannot create file '" + p_path + "'.");
 
@@ -628,6 +662,17 @@ Error EditorBuildProfile::load_from_file(const String &p_path) {
 	if (data.has("force_detect_classes")) {
 		force_detect_classes = data["force_detect_classes"];
 	}
+
+	clear_used_classes();
+	if (data.has("used_classes")) {
+		Array used_arr = data["used_classes"];
+		for (int i = 0; i < used_arr.size(); i++) {
+			used_classes.insert(used_arr[i]);
+		}
+		has_used_classes = true;
+		scan_complete = data.get("scan_complete", true);
+	}
+	keep_modules = data.get("keep_modules", "");
 
 	return OK;
 }
@@ -916,6 +961,29 @@ void EditorBuildProfileManager::_find_files(EditorFileSystemDirectory *p_dir, co
 	}
 }
 
+// Godot-Noa: true if the project contains C# code (the scan cannot see which classes it uses).
+static bool _project_has_csharp_files(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return false;
+	}
+	da->list_dir_begin();
+	String name = da->get_next();
+	while (!name.is_empty()) {
+		if (!name.begins_with(".")) {
+			if (da->current_is_dir()) {
+				if (_project_has_csharp_files(p_dir.path_join(name))) {
+					return true;
+				}
+			} else if (name.get_extension().to_lower() == "cs" || name.get_extension().to_lower() == "csproj") {
+				return true;
+			}
+		}
+		name = da->get_next();
+	}
+	return false;
+}
+
 void EditorBuildProfileManager::_detect_from_project() {
 	EditorNode::get_singleton()->progress_add_task("detect_classes_from_project", TTRC("Scanning Project for Used Classes"), 3, true);
 
@@ -1050,6 +1118,11 @@ void EditorBuildProfileManager::_detect_from_project() {
 	}
 
 	edited->clear_disabled_classes();
+
+	// Godot-Noa: remember all used classes for the module opt-out. C# code cannot be scanned, so the list is then incomplete
+	// and no optional module is left out.
+	const bool scan_complete = !_project_has_csharp_files("res://");
+	edited->set_used_classes(all_used_classes, scan_complete);
 
 	LocalVector<StringName> all_classes;
 	ClassDB::get_class_list(all_classes);
@@ -1363,6 +1436,7 @@ void EditorBuildProfileManager::_update_edited_profile() {
 	_fill_classes_from(classes, "Resource", class_selected);
 
 	force_detect_classes->set_text(edited->get_force_detect_classes());
+	keep_modules->set_text(edited->get_keep_modules());
 
 	updating_build_options = false;
 
@@ -1374,6 +1448,13 @@ void EditorBuildProfileManager::_force_detect_classes_changed(const String &p_te
 		return;
 	}
 	edited->set_force_detect_classes(force_detect_classes->get_text());
+}
+
+void EditorBuildProfileManager::_keep_modules_changed(const String &p_text) {
+	if (updating_build_options) {
+		return;
+	}
+	edited->set_keep_modules(keep_modules->get_text());
 }
 
 void EditorBuildProfileManager::_set_profile_path(const String &p_path) {
@@ -1526,6 +1607,13 @@ EditorBuildProfileManager::EditorBuildProfileManager() {
 	force_detect_classes->set_accessibility_name(TTRC("Forced Classes on Detect:"));
 	main_vbc->add_margin_child(TTRC("Forced Classes on Detect:"), force_detect_classes);
 	force_detect_classes->connect(SceneStringName(text_changed), callable_mp(this, &EditorBuildProfileManager::_force_detect_classes_changed));
+
+	// Godot-Noa: modules that are never left out of the build, for classes that the scan cannot see (created from strings, in .pck files).
+	keep_modules = memnew(LineEdit);
+	keep_modules->set_accessibility_name(TTRC("Modules to Keep:"));
+	keep_modules->set_placeholder(TTRC("Module names separated by commas, for example sqlite,weather"));
+	main_vbc->add_margin_child(TTRC("Modules to Keep:"), keep_modules);
+	keep_modules->connect(SceneStringName(text_changed), callable_mp(this, &EditorBuildProfileManager::_keep_modules_changed));
 
 	set_title(TTRC("Edit Compilation Configuration Profile"));
 

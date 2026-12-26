@@ -282,6 +282,188 @@ TEST_CASE("[GraphScriptEdit] an unknown name is caught by the type analysis") {
 	CHECK_FALSE(GraphScriptEdit::check_change(SAMPLE, change, new_source, error));
 }
 
+static const char *MOVE_SAMPLE =
+		"extends Node\n"
+		"\n"
+		"func go(a: int):\n"
+		"\tprint(\"one\")\n"
+		"\tprint(\"two\")\n"
+		"\tif a > 1:\n"
+		"\t\tprint(\"yes\")\n"
+		"\t\tprint(\"yes2\")\n"
+		"\tprint(\"three\")\n"
+		"\n"
+		"func other():\n"
+		"\tif randf() > 0.5:\n"
+		"\t\tprint(\"only\")\n"
+		"\tprint(\"last\")\n";
+
+static int statement_at(const GraphScriptFunction &p_func, int p_line) {
+	for (const GraphScriptNode &n : p_func.nodes) {
+		if (n.kind != GraphScriptNode::KIND_VALUE && n.range.start_line == p_line && !(n.kind == GraphScriptNode::KIND_ENTRY)) {
+			return n.id;
+		}
+	}
+	return -1;
+}
+
+static int exec_port(const GraphScriptFunction &p_func, int p_node, const String &p_name) {
+	const GraphScriptNode &n = p_func.nodes[p_func.find_node(p_node)];
+	for (int i = 0; i < n.outputs.size(); i++) {
+		if (n.outputs[i].exec && n.outputs[i].name == p_name) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+static bool do_move(const GraphScriptFunction &p_func, int p_line, int p_anchor_line, const String &p_port, String &r_result, String &r_error) {
+	const int moved = statement_at(p_func, p_line);
+	int anchor = statement_at(p_func, p_anchor_line);
+	if (p_anchor_line == 0) {
+		for (const GraphScriptNode &n : p_func.nodes) {
+			if (n.kind == GraphScriptNode::KIND_ENTRY) {
+				anchor = n.id;
+			}
+		}
+	}
+	REQUIRE(moved >= 0);
+	REQUIRE(anchor >= 0);
+	const int port = exec_port(p_func, anchor, p_port);
+	REQUIRE(port >= 0);
+	GraphScriptChange change;
+	return GraphScriptEdit::move_statement(MOVE_SAMPLE, p_func, moved, anchor, port, change, r_result, r_error);
+}
+
+TEST_CASE("[GraphScriptEdit] a statement moves behind another one") {
+	GraphScriptResult result;
+	GraphScriptReader::read(MOVE_SAMPLE, "res://m.gd", result);
+	const GraphScriptFunction *func = find_function(result, "go");
+	REQUIRE(func != nullptr);
+
+	String moved;
+	String error;
+	// print("three") goes behind print("one").
+	REQUIRE(do_move(*func, 9, 4, "Next", moved, error));
+	const Vector<String> lines = lines_of(moved);
+	CHECK(lines[3] == "\tprint(\"one\")");
+	CHECK(lines[4] == "\tprint(\"three\")");
+	CHECK(lines[5] == "\tprint(\"two\")");
+	CHECK(lines.size() == lines_of(MOVE_SAMPLE).size());
+}
+
+TEST_CASE("[GraphScriptEdit] moving out of a block and into a block changes the indentation") {
+	GraphScriptResult result;
+	GraphScriptReader::read(MOVE_SAMPLE, "res://m.gd", result);
+	const GraphScriptFunction *func = find_function(result, "go");
+	REQUIRE(func != nullptr);
+
+	String moved;
+	String error;
+	// print("yes") leaves the if block and lands behind print("one").
+	REQUIRE(do_move(*func, 7, 4, "Next", moved, error));
+	Vector<String> lines = lines_of(moved);
+	CHECK(lines[4] == "\tprint(\"yes\")");
+
+	// print("one") goes into the True block, in front of print("yes").
+	REQUIRE(do_move(*func, 4, 6, "True", moved, error));
+	lines = lines_of(moved);
+	bool found = false;
+	for (int i = 0; i + 1 < lines.size(); i++) {
+		if (lines[i] == "\t\tprint(\"one\")" && lines[i + 1] == "\t\tprint(\"yes\")") {
+			found = true;
+		}
+	}
+	CHECK(found);
+
+	// print("three") becomes the first statement of the function.
+	REQUIRE(do_move(*func, 9, 0, "Start", moved, error));
+	lines = lines_of(moved);
+	CHECK(lines[3] == "\tprint(\"three\")");
+	CHECK(lines[4] == "\tprint(\"one\")");
+}
+
+TEST_CASE("[GraphScriptEdit] moves that make no sense are refused") {
+	GraphScriptResult result;
+	GraphScriptReader::read(MOVE_SAMPLE, "res://m.gd", result);
+	const GraphScriptFunction *func = find_function(result, "go");
+	REQUIRE(func != nullptr);
+
+	String moved;
+	String error;
+	// The if block into itself.
+	CHECK_FALSE(do_move(*func, 6, 7, "Next", moved, error));
+	CHECK(!error.is_empty());
+	// Where it already is.
+	CHECK_FALSE(do_move(*func, 5, 4, "Next", moved, error));
+	CHECK_FALSE(do_move(*func, 4, 0, "Start", moved, error));
+}
+
+TEST_CASE("[GraphScriptEdit] the only statement of a block leaves a pass behind") {
+	GraphScriptResult result;
+	GraphScriptReader::read(MOVE_SAMPLE, "res://m.gd", result);
+	const GraphScriptFunction *func = find_function(result, "other");
+	REQUIRE(func != nullptr);
+
+	String moved;
+	String error;
+	// print("only") goes behind print("last").
+	REQUIRE(do_move(*func, 13, 14, "Next", moved, error));
+	const Vector<String> lines = lines_of(moved);
+	CHECK(lines[11] == "\tif randf() > 0.5:");
+	CHECK(lines[12] == "\t\tpass");
+	CHECK(lines[13] == "\tprint(\"last\")");
+	CHECK(lines[14] == "\tprint(\"only\")");
+}
+
+TEST_CASE("[GraphScriptEdit] a value is taken away or moved to another input") {
+	GraphScriptResult result;
+	GraphScriptReader::read(MOVE_SAMPLE, "res://m.gd", result);
+	const GraphScriptFunction *func = find_function(result, "go");
+	REQUIRE(func != nullptr);
+
+	// The condition of the if gets a default.
+	const int if_id = statement_at(*func, 6);
+	REQUIRE(if_id >= 0);
+	GraphScriptChange change;
+	String error;
+	String new_source;
+	REQUIRE(GraphScriptEdit::plan_disconnect(MOVE_SAMPLE, *func, if_id, 1, change, error));
+	REQUIRE(GraphScriptEdit::check_change(MOVE_SAMPLE, change, new_source, error));
+	CHECK(lines_of(new_source)[5] == "\tif false:");
+
+	// Flow wires are not values.
+	CHECK_FALSE(GraphScriptEdit::plan_disconnect(MOVE_SAMPLE, *func, if_id, 0, change, error));
+
+	// The parameter `a` moves from the condition of the if to the argument of print("one").
+	int entry_id = -1;
+	for (const GraphScriptNode &n : func->nodes) {
+		if (n.kind == GraphScriptNode::KIND_ENTRY) {
+			entry_id = n.id;
+		}
+	}
+	const String source = "extends Node\n\nfunc go(a: bool):\n\tprint(\"one\")\n\tif a:\n\t\tpass\n";
+	GraphScriptResult result2;
+	GraphScriptReader::read(source, "res://m2.gd", result2);
+	const GraphScriptFunction *func2 = find_function(result2, "go");
+	REQUIRE(func2 != nullptr);
+	entry_id = -1;
+	for (const GraphScriptNode &n : func2->nodes) {
+		if (n.kind == GraphScriptNode::KIND_ENTRY) {
+			entry_id = n.id;
+		}
+	}
+	const int print_id = statement_at(*func2, 4);
+	const int if2_id = statement_at(*func2, 5);
+	REQUIRE(entry_id >= 0);
+	REQUIRE(print_id >= 0);
+	REQUIRE(if2_id >= 0);
+	REQUIRE(GraphScriptEdit::plan_reconnect(source, *func2, entry_id, 1, if2_id, 1, print_id, 1, change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	CHECK(lines_of(new_source)[3] == "\tprint(a)");
+	CHECK(lines_of(new_source)[4] == "\tif false:");
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

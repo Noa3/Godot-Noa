@@ -49,12 +49,12 @@
 #include "core/string/print_string.h"
 #include "core/string/translation_server.h"
 #include "core/version.h"
-#include "editor/blazium_module_menu.h"
 #include "editor/animation/animation_player_editor_plugin.h"
 #include "editor/asset_library/asset_library_editor_plugin.h"
 #include "editor/audio/audio_stream_editor_plugin.h"
 #include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/editor_audio_buses.h"
+#include "editor/blazium_module_menu.h"
 #include "editor/debugger/debugger_editor_plugin.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
@@ -66,7 +66,6 @@
 #include "editor/docks/import_dock.h"
 #include "editor/docks/inspector_dock.h"
 #include "editor/docks/scene_tree_dock.h"
-#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_data.h"
 #include "editor/editor_interface.h"
@@ -78,6 +77,7 @@
 #include "editor/export/editor_export.h"
 #include "editor/export/export_template_manager.h"
 #include "editor/export/gdextension_export_plugin.h"
+#include "editor/export/godot_noa_compress_files.h"
 #include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
@@ -121,6 +121,7 @@
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/inspector/multi_node_edit.h"
+#include "editor/inspector/node_header_plugin.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/plugins/editor_plugin_list.h"
 #include "editor/plugins/editor_resource_conversion_plugin.h"
@@ -135,6 +136,7 @@
 #include "editor/scene/3d/node_3d_editor_viewport.h"
 #include "editor/scene/3d/root_motion_editor_plugin.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
+#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/scene/material_editor_plugin.h"
 #include "editor/scene/particle_process_material_editor_plugin.h"
@@ -148,10 +150,10 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_layouts_dialog.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/settings/unity_layout_presets.h"
-#include "editor/settings/unity_shortcut_preset.h"
 #include "editor/settings/editor_settings_dialog.h"
 #include "editor/settings/project_settings_editor.h"
+#include "editor/settings/unity_layout_presets.h"
+#include "editor/settings/unity_shortcut_preset.h"
 #include "editor/shader/editor_native_shader_source_visualizer.h"
 #include "editor/shader/shader_editor_plugin.h"
 #include "editor/shader/shader_text_editor.h"
@@ -9027,6 +9029,10 @@ EditorNode::EditorNode() {
 		Ref<EditorInspectorPluginAudioStreamWAV> plugin;
 		plugin.instantiate();
 		EditorInspector::add_inspector_plugin(plugin);
+
+		Ref<NodeHeaderInspectorPlugin> node_header;
+		node_header.instantiate();
+		EditorInspector::add_inspector_plugin(node_header);
 	}
 
 	editor_selection = memnew(EditorSelection);
@@ -9923,6 +9929,12 @@ EditorNode::EditorNode() {
 	godot_noa_strip_unused_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_strip_unused_plugin);
+
+	// Godot-Noa: options for compressing files inside the exported pack.
+	Ref<GodotNoaCompressFilesPlugin> godot_noa_compress_files_plugin;
+	godot_noa_compress_files_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_compress_files_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;

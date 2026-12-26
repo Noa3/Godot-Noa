@@ -30,6 +30,7 @@
 
 #include "graph_script_edit.h"
 
+#include "graph_script_nodes.h"
 #include "graph_script_reader.h"
 
 #include "modules/gdscript/gdscript_analyzer.h"
@@ -131,6 +132,63 @@ bool trailing_is_free(const String &p_line, int p_from_column) {
 
 bool leading_is_free(const String &p_line, int p_to_column) {
 	return is_blank(p_line.substr(0, CLAMP(p_to_column, 0, p_line.length())));
+}
+
+// The one change that turns p_old into p_new: everything in front and behind that is equal
+// stays out of it.
+bool diff_change(const String &p_old, const String &p_new, GraphScriptChange &r_change) {
+	const int max_common = MIN(p_old.length(), p_new.length());
+	int prefix = 0;
+	while (prefix < max_common && p_old[prefix] == p_new[prefix]) {
+		prefix++;
+	}
+	int suffix = 0;
+	while (suffix < max_common - prefix && p_old[p_old.length() - 1 - suffix] == p_new[p_new.length() - 1 - suffix]) {
+		suffix++;
+	}
+	if (prefix == p_old.length() && prefix == p_new.length()) {
+		return false;
+	}
+	auto position = [&](int p_offset, int &r_line, int &r_column) {
+		r_line = 0;
+		int line_start = 0;
+		for (int i = 0; i < p_offset; i++) {
+			if (p_old[i] == '\n') {
+				r_line++;
+				line_start = i + 1;
+			}
+		}
+		r_column = p_offset - line_start;
+	};
+	r_change = GraphScriptChange();
+	position(prefix, r_change.start_line, r_change.start_column);
+	position(p_old.length() - suffix, r_change.end_line, r_change.end_column);
+	r_change.text = p_new.substr(prefix, p_new.length() - suffix - prefix);
+	return true;
+}
+
+// The text that stands for the output of a node when it is used as an input elsewhere.
+bool source_text_of_output(const String &p_source, const GraphScriptNode &p_from, int p_from_port, String &r_text, String &r_error) {
+	if (p_from.outputs[p_from_port].is_variable) {
+		r_text = p_from.outputs[p_from_port].name;
+	} else if (p_from.kind == GraphScriptNode::KIND_VALUE && p_from.range.is_valid()) {
+		r_text = GraphScriptEdit::wrap_if_needed(GraphScriptReader::get_range_text(split_lines(p_source), p_from.range));
+	} else {
+		r_error = "The result of a statement can only be used through a variable. Store it in a variable in the code first.";
+		return false;
+	}
+	if (r_text.is_empty()) {
+		r_error = "The graph is out of date.";
+		return false;
+	}
+	return true;
+}
+
+bool ranges_overlap(const GraphScriptRange &p_a, const GraphScriptRange &p_b) {
+	auto before = [](int p_line_a, int p_col_a, int p_line_b, int p_col_b) {
+		return p_line_a < p_line_b || (p_line_a == p_line_b && p_col_a <= p_col_b);
+	};
+	return !(before(p_a.end_line, p_a.end_column, p_b.start_line, p_b.start_column) || before(p_b.end_line, p_b.end_column, p_a.start_line, p_a.start_column));
 }
 
 } // namespace
@@ -381,17 +439,7 @@ bool GraphScriptEdit::plan_connect(const String &p_source, const GraphScriptFunc
 	}
 
 	String text;
-	if (from.outputs[p_from_port].is_variable) {
-		text = from.outputs[p_from_port].name;
-	} else if (from.kind == GraphScriptNode::KIND_VALUE && from.range.is_valid()) {
-		const Vector<String> lines = split_lines(p_source);
-		text = wrap_if_needed(GraphScriptReader::get_range_text(lines, from.range));
-	} else {
-		r_error = "The result of a statement can only be used through a variable. Store it in a variable in the code first.";
-		return false;
-	}
-	if (text.is_empty()) {
-		r_error = "The graph is out of date.";
+	if (!source_text_of_output(p_source, from, p_from_port, text, r_error)) {
 		return false;
 	}
 	const GraphScriptRange &target = to.inputs[p_to_port].range;
@@ -400,6 +448,220 @@ bool GraphScriptEdit::plan_connect(const String &p_source, const GraphScriptFunc
 		return false;
 	}
 	return plan_replace(p_source, target, text, r_change, r_error);
+}
+
+bool GraphScriptEdit::plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error) {
+	const int index = p_function.find_node(p_to_node);
+	if (index < 0 || p_to_port < 0 || p_to_port >= p_function.nodes[index].inputs.size()) {
+		r_error = "The graph is out of date.";
+		return false;
+	}
+	const GraphScriptPort &port = p_function.nodes[index].inputs[p_to_port];
+	if (port.exec) {
+		r_error = "Flow wires are changed by connecting the statement to its new place.";
+		return false;
+	}
+	if (!port.range.is_valid()) {
+		r_error = "This input has no value in the code.";
+		return false;
+	}
+	return plan_replace(p_source, port.range, GraphScriptNodes::get_placeholder(port.type), r_change, r_error);
+}
+
+bool GraphScriptEdit::plan_reconnect(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, int p_from_port, int p_old_to_node, int p_old_to_port, int p_new_to_node, int p_new_to_port, GraphScriptChange &r_change, String &r_error) {
+	const int from_index = p_function.find_node(p_from_node);
+	const int old_index = p_function.find_node(p_old_to_node);
+	const int new_index = p_function.find_node(p_new_to_node);
+	if (from_index < 0 || old_index < 0 || new_index < 0) {
+		r_error = "The graph is out of date.";
+		return false;
+	}
+	const GraphScriptNode &from = p_function.nodes[from_index];
+	const GraphScriptNode &old_to = p_function.nodes[old_index];
+	const GraphScriptNode &new_to = p_function.nodes[new_index];
+	if (p_from_port < 0 || p_from_port >= from.outputs.size() || p_old_to_port < 0 || p_old_to_port >= old_to.inputs.size() || p_new_to_port < 0 || p_new_to_port >= new_to.inputs.size()) {
+		r_error = "The graph is out of date.";
+		return false;
+	}
+	if (from.outputs[p_from_port].exec || old_to.inputs[p_old_to_port].exec || new_to.inputs[p_new_to_port].exec) {
+		r_error = "Only values can be moved to another input.";
+		return false;
+	}
+	if (old_index == new_index && p_old_to_port == p_new_to_port) {
+		r_error = "That is where the value already goes.";
+		return false;
+	}
+	if (from_index == new_index) {
+		r_error = "A node cannot use its own value.";
+		return false;
+	}
+	const GraphScriptRange &old_range = old_to.inputs[p_old_to_port].range;
+	const GraphScriptRange &new_range = new_to.inputs[p_new_to_port].range;
+	if (!old_range.is_valid() || !new_range.is_valid()) {
+		r_error = "This input has no value in the code yet. Write it in the code first.";
+		return false;
+	}
+	if (ranges_overlap(old_range, new_range)) {
+		r_error = "The two inputs are part of the same expression. Edit it in the code.";
+		return false;
+	}
+	String text;
+	if (!source_text_of_output(p_source, from, p_from_port, text, r_error)) {
+		return false;
+	}
+
+	GraphScriptChange first;
+	GraphScriptChange second;
+	if (!plan_replace(p_source, old_range, GraphScriptNodes::get_placeholder(old_to.inputs[p_old_to_port].type), first, r_error) || !plan_replace(p_source, new_range, text, second, r_error)) {
+		return false;
+	}
+	// Apply the one that is later in the text first, so the earlier range stays valid.
+	const bool second_is_later = second.start_line > first.start_line || (second.start_line == first.start_line && second.start_column > first.start_column);
+	const GraphScriptChange &later = second_is_later ? second : first;
+	const GraphScriptChange &earlier = second_is_later ? first : second;
+	const String result = apply_change(apply_change(p_source, later), earlier);
+	if (!diff_change(p_source, result, r_change)) {
+		r_error = "That is where the value already goes.";
+		return false;
+	}
+	return true;
+}
+
+bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFunction &p_function, int p_move_node, int p_anchor_node, int p_anchor_port, GraphScriptChange &r_change, String &r_new_source, String &r_error) {
+	const int move_index = p_function.find_node(p_move_node);
+	const int anchor_index = p_function.find_node(p_anchor_node);
+	if (move_index < 0 || anchor_index < 0) {
+		r_error = "The graph is out of date.";
+		return false;
+	}
+	const GraphScriptNode &moved = p_function.nodes[move_index];
+	const GraphScriptNode &anchor = p_function.nodes[anchor_index];
+	if (moved.kind != GraphScriptNode::KIND_STATEMENT || !moved.range.is_valid()) {
+		r_error = "Only statements can be moved.";
+		return false;
+	}
+	if (anchor.kind == GraphScriptNode::KIND_VALUE || !anchor.range.is_valid() || p_anchor_port < 0 || p_anchor_port >= anchor.outputs.size() || !anchor.outputs[p_anchor_port].exec) {
+		r_error = "The graph is out of date.";
+		return false;
+	}
+	if (move_index == anchor_index) {
+		r_error = "A statement cannot follow itself.";
+		return false;
+	}
+	const GraphScriptRange &mr = moved.range;
+	const GraphScriptRange &ar = anchor.range;
+	if (anchor.kind != GraphScriptNode::KIND_ENTRY && ar.start_line >= mr.start_line && ar.end_line <= mr.end_line) {
+		r_error = "A statement cannot be moved into its own block.";
+		return false;
+	}
+
+	const Vector<String> lines = split_lines(p_source);
+	if (mr.end_line > lines.size() || ar.end_line > lines.size()) {
+		r_error = "The graph is out of date.";
+		return false;
+	}
+	if (!leading_is_free(lines[mr.start_line - 1], mr.start_column - 1) || !trailing_is_free(lines[mr.end_line - 1], mr.end_column - 1)) {
+		r_error = "This statement shares its line with other code. Edit it in the code.";
+		return false;
+	}
+
+	// Where it goes: after the anchor's block (Next, Done) or in front of the first
+	// statement that is already in the block the output leads to.
+	const String port_name = anchor.outputs[p_anchor_port].name;
+	int exec_outputs = 0;
+	for (const GraphScriptPort &out : anchor.outputs) {
+		if (out.exec) {
+			exec_outputs++;
+		}
+	}
+	const bool after_anchor = anchor.kind != GraphScriptNode::KIND_ENTRY && (port_name == "Next" || port_name == "Done" || exec_outputs == 1);
+	int insert_at = 0; // Line index, the block goes in front of this line.
+	String target_indent;
+	if (after_anchor) {
+		if (!leading_is_free(lines[ar.start_line - 1], ar.start_column - 1) || !trailing_is_free(lines[ar.end_line - 1], ar.end_column - 1)) {
+			r_error = "The statement before shares its line with other code. Edit it in the code.";
+			return false;
+		}
+		insert_at = ar.end_line;
+		target_indent = leading_whitespace(lines[ar.start_line - 1]);
+	} else {
+		int first_id = -1;
+		for (const GraphScriptEdge &e : p_function.edges) {
+			if (e.exec && e.from_node == p_anchor_node && e.from_port == p_anchor_port) {
+				first_id = e.to_node;
+				break;
+			}
+		}
+		const int first_index = first_id >= 0 ? p_function.find_node(first_id) : -1;
+		if (first_index < 0 || !p_function.nodes[first_index].range.is_valid()) {
+			r_error = "There is no statement in that branch to put it in front of. Add one in the code first.";
+			return false;
+		}
+		const GraphScriptRange &fr = p_function.nodes[first_index].range;
+		if (!leading_is_free(lines[fr.start_line - 1], fr.start_column - 1)) {
+			r_error = "The statement there shares its line with other code. Edit it in the code.";
+			return false;
+		}
+		insert_at = fr.start_line - 1;
+		target_indent = leading_whitespace(lines[fr.start_line - 1]);
+	}
+	if (insert_at >= mr.start_line - 1 && insert_at <= mr.end_line) {
+		r_error = "The statement is already there.";
+		return false;
+	}
+
+	// The statement's lines with the indentation of the new place.
+	const String base_indent = leading_whitespace(lines[mr.start_line - 1]);
+	Vector<String> block;
+	for (int i = mr.start_line - 1; i < mr.end_line; i++) {
+		const String &line = lines[i];
+		if (is_blank(line)) {
+			block.push_back(String());
+		} else if (line.begins_with(base_indent)) {
+			block.push_back(target_indent + line.substr(base_indent.length()));
+		} else {
+			r_error = "The indentation of this statement is not regular. Edit it in the code.";
+			return false;
+		}
+	}
+
+	for (int attempt = 0; attempt < 2; attempt++) {
+		const bool use_pass = attempt == 1;
+		Vector<String> out;
+		for (int i = 0; i <= lines.size(); i++) {
+			if (i == insert_at) {
+				out.append_array(block);
+			}
+			if (i == lines.size()) {
+				break;
+			}
+			if (i >= mr.start_line - 1 && i < mr.end_line) {
+				if (use_pass && i == mr.start_line - 1) {
+					out.push_back(base_indent + "pass");
+				}
+				continue;
+			}
+			out.push_back(lines[i]);
+		}
+		String result;
+		for (int i = 0; i < out.size(); i++) {
+			result += (i > 0 ? "\n" : "") + out[i];
+		}
+		GraphScriptChange change;
+		if (!diff_change(p_source, result, change)) {
+			r_error = "The statement is already there.";
+			return false;
+		}
+		String check_error;
+		if (check_change(p_source, change, r_new_source, check_error)) {
+			r_change = change;
+			return true;
+		}
+		if (attempt == 0) {
+			r_error = check_error; // The first reason is the one that is shown.
+		}
+	}
+	return false;
 }
 
 bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error) {

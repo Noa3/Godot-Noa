@@ -64,6 +64,35 @@ TEST_CASE("[PostProcessProfile] neutral profile has every effect at intensity 0"
 	CHECK(vignette->get_smoothness() == doctest::Approx(0.4f));
 	CHECK(profile->get_override("PostProcessChromaticAberration").is_valid());
 	CHECK(profile->get_override("PostProcessFilmGrain").is_valid());
+
+	Ref<PostProcessLocalExposure> exposure = profile->get_override("PostProcessLocalExposure");
+	REQUIRE(exposure.is_valid());
+	CHECK(exposure->get_intensity() == 0.0f);
+	CHECK(exposure->get_shadows() == doctest::Approx(0.3f));
+}
+
+TEST_CASE("[PostProcessLocalExposure] values are limited and blended by the weight") {
+	Ref<PostProcessLocalExposure> exposure;
+	exposure.instantiate();
+	CHECK(exposure->get_intensity() == doctest::Approx(1.0f));
+	exposure->set_shadows(4.0f);
+	exposure->set_max_stops(-1.0f);
+	exposure->set_blur_radius(0.0f);
+	CHECK(exposure->get_shadows() == doctest::Approx(1.0f));
+	CHECK(exposure->get_max_stops() == doctest::Approx(0.0f));
+	CHECK(exposure->get_blur_radius() == doctest::Approx(0.02f));
+
+	exposure->set_shadows(0.8f);
+	Ref<PostProcessProfile> source;
+	source.instantiate();
+	source->add_override(exposure);
+	Ref<PostProcessProfile> result;
+	result.instantiate();
+	result->reset_to_neutral();
+	result->blend_towards(source, 0.5f);
+	Ref<PostProcessLocalExposure> out = result->get_override("PostProcessLocalExposure");
+	CHECK(out->get_intensity() == doctest::Approx(0.5f));
+	CHECK(out->get_shadows() == doctest::Approx(0.55f));
 }
 
 TEST_CASE("[PostProcessProfile] blending moves values by the weight") {

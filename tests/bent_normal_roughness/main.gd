@@ -2,7 +2,11 @@ extends Node3D
 
 # A mirror sphere (roughness 0) with a bent normal map that tilts away from parts of the reflection, ambient occlusion 1.
 # There the specular occlusion divides 0 by the roughness. The sphere is drawn with roughness 0 and again with 0.005, which looks the same.
-# Prints "BENT roughness0 bad_pixels=<count of pixels that differ by more than 0.05> max_diff=<largest difference> nan=<pixels that are not finite>".
+# Prints "BENT roughness0 bad_pixels=<count of pixels that differ by more than 0.07> max_diff=<largest difference> nan=<pixels that are not finite>".
+# The limit is 0.07 because a mirror of roughness 0 and one of 0.005 are not exactly the same picture even where nothing is wrong:
+# Forward+ (which this change does not touch) shows up to three pixels on the silhouette of the sphere that differ by up to 0.055,
+# on a real GPU as well as in software. The error this test is for gave 0.10 in Mobile and 0.62 in Compatibility (289 and 263 pixels
+# over 0.05).
 #
 # User arguments (after "--"): --out=<file.png>  --frames=<n>  --glow (turn on glow: a NaN pixel then spreads)
 
@@ -91,7 +95,7 @@ func _ready() -> void:
 				continue
 			var d := maxf(absf(ca.r - cb.r), maxf(absf(ca.g - cb.g), absf(ca.b - cb.b)))
 			max_diff = maxf(max_diff, d)
-			if d > 0.05:
+			if d > 0.07:
 				bad += 1
 	print("BENT roughness0 bad_pixels=%d max_diff=%.3f nan=%d" % [bad, max_diff, nan])
 	get_tree().quit()

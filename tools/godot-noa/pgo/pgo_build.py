@@ -170,7 +170,9 @@ def evaluate(base, pgo, args, holdout):
                     if m in r and r[m] < best.get((m, label), float("inf")):
                         best[(m, label)] = r[m]
         for m in metrics:
-            if (m, "base") in best and (m, "pgo") in best and best[(m, "base")] > 0:
+            # Below 0.05 ms per frame (or 5 us for one call) the timer resolution of the benchmark dominates.
+            floor = 5.0 if m.endswith("_us_each") else 0.05
+            if (m, "base") in best and (m, "pgo") in best and best[(m, "base")] >= floor:
                 b, p = best[(m, "base")], best[(m, "pgo")]
                 change = 100.0 * (p / b - 1.0)
                 kind = "holdout" if name in holdout else "trained"

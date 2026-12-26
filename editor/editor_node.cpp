@@ -1417,6 +1417,7 @@ void EditorNode::_resources_changed(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_fs_changed() {
+	EDITOR_STALL_SCOPE("EditorNode::_fs_changed");
 	for (FileDialog *E : file_dialogs) {
 		E->invalidate();
 	}
@@ -1534,6 +1535,7 @@ void EditorNode::_fs_changed() {
 }
 
 void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
+	EDITOR_STALL_SCOPE("EditorNode::_resources_reimporting");
 	// This will copy all the modified properties of the nodes into 'scenes_modification_table'
 	// before they are actually reimported. It's important to do this before the reimportation
 	// because if a mesh is present in an inherited scene, the resource will be modified in
@@ -1563,6 +1565,7 @@ void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
+	EDITOR_STALL_SCOPE("EditorNode::_resources_reimported");
 	int current_tab = scene_tabs->get_current_tab();
 
 	for (const String &res_path : resources_reimported) {

@@ -40,6 +40,7 @@
 #include "core/string/translation_server.h"
 #include "core/templates/hash_map.h"
 #include "core/version.h"
+#include "editor/project_manager/precision_editor.h"
 #include "editor/project_manager/project_list.h"
 #include "editor/project_upgrade/renames_map_3_to_4.h"
 
@@ -174,7 +175,13 @@ void ProjectCompatCheck::_check_project_file(const String &p_project_path, Resul
 		if (feature == "C#") {
 			r_result.findings.push_back({ SEVERITY_WARNING, TTR("The project uses C#, but this build has no .NET support. C# scripts will not work.") });
 		} else if (feature == "Double Precision") {
-			r_result.findings.push_back({ SEVERITY_WARNING, TTR("The project uses double precision floats, but this build uses single precision. Opening it may lose data. Open it with a double precision build of Godot-Noa (see docs/godot-noa/PRECISION.md).") });
+			String looked_for;
+			const String other_editor = PrecisionEditor::get_editor_for_features(features, nullptr, &looked_for);
+			if (!other_editor.is_empty()) {
+				r_result.findings.push_back({ SEVERITY_INFO, vformat(TTR("The project uses double precision floats. The project manager opens it with the double precision editor \"%s\"."), other_editor) });
+			} else {
+				r_result.findings.push_back({ SEVERITY_WARNING, vformat(TTR("The project uses double precision floats, but this build uses single precision. Opening it may lose data. No double precision editor was found next to this one (looked for \"%s\"); see docs/godot-noa/PRECISION.md."), looked_for) });
+			}
 		} else if (ProjectList::project_feature_looks_like_version(feature)) {
 			int project_version[3];
 			parse_version(feature, project_version, 0);
@@ -191,7 +198,12 @@ void ProjectCompatCheck::_check_project_file(const String &p_project_path, Resul
 
 #ifdef REAL_T_IS_DOUBLE
 	if (!features.has("Double Precision") && !features.is_empty()) {
-		r_result.findings.push_back({ SEVERITY_INFO, TTR("The project was saved with normal precision, this build uses double precision. Saving it here marks it as a double precision project; builds with normal precision will warn when they open it.") });
+		const String other_editor = PrecisionEditor::get_editor_for_features(features);
+		if (!other_editor.is_empty()) {
+			r_result.findings.push_back({ SEVERITY_INFO, vformat(TTR("The project was saved with normal precision. The project manager opens it with the editor \"%s\"."), other_editor) });
+		} else {
+			r_result.findings.push_back({ SEVERITY_INFO, TTR("The project was saved with normal precision, this build uses double precision. Saving it here marks it as a double precision project; builds with normal precision will warn when they open it.") });
+		}
 	}
 #endif
 

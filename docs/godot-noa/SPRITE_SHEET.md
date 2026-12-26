@@ -31,4 +31,4 @@ Rechtsklick auf ein Bild im FileSystem-Dock, dann **Sprite Editor...**. Das Fens
 - **Add Sprite to Scene** legt den Ausschnitt als `Sprite2D` (Ursprung = Pivot) unter den gewählten Knoten oder die Szenenwurzel, rückgängig machbar. Mit dem Haken „With collision from outline“ wird ein `StaticBody2D` mit `CollisionPolygon2D` aus dem Umriss daraus.
 - Mausrad zoomt, mittlere oder rechte Maustaste verschiebt die Ansicht, **Fit** passt ein.
 
-Prüfung in der Cloud: `tools/godot-noa/tests/sprite_editor` (öffnet das Fenster im echten Editor und bedient es). Zurück im Fenster gibt es noch kein Rückgängig; **Cancel** ist die Sicherung.
+Prüfung in der Cloud: `tools/godot-noa/tests/sprite_editor` (öffnet das Fenster im echten Editor und bedient es). Im Fenster gibt es **Undo** und **Redo** (Knöpfe oben, Strg+Z und Strg+Umschalt+Z im Bild); **Cancel** verwirft alles.

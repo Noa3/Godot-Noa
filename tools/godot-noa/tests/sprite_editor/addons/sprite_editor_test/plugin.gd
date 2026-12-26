@@ -111,6 +111,29 @@ func _go():
 	await get_tree().create_timer(0.3).timeout
 	print("after move x: ", posx.value)
 	ok = ok and absf(posx.value - 90) <= 1
+	# Undo and redo through the window's buttons.
+	var undo_btn = _find(win, "Button", "Undo")[0]
+	var redo_btn = _find(win, "Button", "Redo")[0]
+	undo_btn.pressed.emit()
+	await get_tree().create_timer(0.2).timeout
+	print("undo move: x=", posx.value, " w=", sizex.value)
+	ok = ok and absf(posx.value - 100) <= 1 and absf(sizex.value - 26) <= 1
+	undo_btn.pressed.emit()
+	await get_tree().create_timer(0.2).timeout
+	print("undo resize: w=", sizex.value)
+	ok = ok and absf(sizex.value - 20) <= 1
+	undo_btn.pressed.emit()
+	await get_tree().create_timer(0.2).timeout
+	print("undo create: slices=", list.item_count)
+	ok = ok and list.item_count == 4
+	redo_btn.pressed.emit()
+	redo_btn.pressed.emit()
+	redo_btn.pressed.emit()
+	await get_tree().create_timer(0.2).timeout
+	print("redo x3: slices=", list.item_count, " x=", posx.value, " w=", sizex.value)
+	ok = ok and list.item_count == 5 and absf(posx.value - 90) <= 1 and absf(sizex.value - 26) <= 1
+	print("undo disabled after full redo? redo btn disabled: ", redo_btn.disabled)
+	ok = ok and redo_btn.disabled
 	# Select the second slice, go to Pivot & Borders, generate the outline.
 	list.select(1)
 	list.item_selected.emit(1)

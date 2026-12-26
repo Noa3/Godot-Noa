@@ -2,7 +2,7 @@
 
 Opens the Sprite Editor window in a real editor and drives it: automatic slicing through its dialog,
 cutting, resizing and moving a slice with the mouse, pivot preset, outline, "Add Sprite to Scene"
-with collision, and Apply (writes `sheet.sheet.tres`).
+with collision, Undo/Redo, and Apply (writes `sheet.sheet.tres`).
 
 ```
 python3 make_sheet.py

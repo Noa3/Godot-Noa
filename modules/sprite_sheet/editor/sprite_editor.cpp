@@ -39,6 +39,7 @@
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -127,6 +128,15 @@ private:
 	int drag_edges = 0;
 	int drag_border = 0;
 	Rect2i create_rect;
+	bool edit_started = false; // "edit_begin" was sent for the current drag.
+
+	// Tells the window to remember the state before the first change of a drag.
+	void _begin_edit() {
+		if (!edit_started) {
+			edit_started = true;
+			emit_signal(SNAME("edit_begin"));
+		}
+	}
 
 	Vector2 _to_screen(const Vector2 &p_image) const { return origin + p_image * zoom; }
 	Vector2 _to_image(const Vector2 &p_screen) const { return (p_screen - origin) / zoom; }
@@ -256,6 +266,10 @@ private:
 			} break;
 			case DRAG_MOVE: {
 				ERR_FAIL_INDEX(selected, sheet->get_slice_count());
+				if (delta == Vector2i()) {
+					break;
+				}
+				_begin_edit();
 				Rect2i rect = drag_start_rect;
 				rect.position += delta;
 				rect.position = rect.position.clamp(Vector2i(), (tex_size - rect.size).max(Vector2i()));
@@ -264,6 +278,10 @@ private:
 			} break;
 			case DRAG_RESIZE: {
 				ERR_FAIL_INDEX(selected, sheet->get_slice_count());
+				if (delta == Vector2i()) {
+					break;
+				}
+				_begin_edit();
 				int l = drag_start_rect.position.x;
 				int t = drag_start_rect.position.y;
 				int r = drag_start_rect.get_end().x;
@@ -285,6 +303,10 @@ private:
 			} break;
 			case DRAG_PIVOT: {
 				ERR_FAIL_INDEX(selected, sheet->get_slice_count());
+				if (delta_screen.length() < 1.0) {
+					break;
+				}
+				_begin_edit();
 				Ref<SpriteSlice> slice = sheet->get_slice(selected);
 				const Rect2i rect = slice->get_rect();
 				const Vector2 image = _to_image(p_pos);
@@ -304,6 +326,10 @@ private:
 			} break;
 			case DRAG_BORDER: {
 				ERR_FAIL_INDEX(selected, sheet->get_slice_count());
+				if (delta_screen.length() < 1.0) {
+					break;
+				}
+				_begin_edit();
 				Ref<SpriteSlice> slice = sheet->get_slice(selected);
 				const Rect2i rect = slice->get_rect();
 				const Vector2i pixel = _to_pixel(p_pos);
@@ -337,6 +363,7 @@ private:
 			do {
 				name = "sprite_" + itos(n++);
 			} while (sheet->find_slice(name).is_valid());
+			emit_signal(SNAME("edit_begin"));
 			Ref<SpriteSlice> slice;
 			slice.instantiate();
 			slice->set_slice_name(name);
@@ -346,6 +373,7 @@ private:
 			_select(sheet->get_slice_count() - 1);
 		}
 		drag = DRAG_NONE;
+		edit_started = false;
 		create_rect = Rect2i();
 		queue_redraw();
 	}
@@ -354,6 +382,9 @@ protected:
 	static void _bind_methods() {
 		ADD_SIGNAL(MethodInfo("selection_changed", PropertyInfo(Variant::INT, "index")));
 		ADD_SIGNAL(MethodInfo("slice_edited"));
+		ADD_SIGNAL(MethodInfo("edit_begin"));
+		ADD_SIGNAL(MethodInfo("undo_requested"));
+		ADD_SIGNAL(MethodInfo("redo_requested"));
 		ADD_SIGNAL(MethodInfo("slices_changed"));
 	}
 
@@ -537,6 +568,7 @@ public:
 					return;
 				}
 				grab_focus();
+				edit_started = false;
 				drag_start_screen = pos;
 				drag_start_px = _to_pixel(pos);
 
@@ -594,7 +626,20 @@ public:
 		}
 
 		Ref<InputEventKey> k = p_event;
+		if (k.is_valid() && k->is_pressed() && k->is_command_or_control_pressed() && !k->is_echo()) {
+			if (k->get_keycode() == Key::Z) {
+				emit_signal(k->is_shift_pressed() ? SNAME("redo_requested") : SNAME("undo_requested"));
+				accept_event();
+				return;
+			}
+			if (k->get_keycode() == Key::Y) {
+				emit_signal(SNAME("redo_requested"));
+				accept_event();
+				return;
+			}
+		}
 		if (k.is_valid() && k->is_pressed() && k->get_keycode() == Key::KEY_DELETE && selected >= 0 && selected < sheet->get_slice_count()) {
+			emit_signal(SNAME("edit_begin"));
 			sheet->remove_slice(selected);
 			selected = -1;
 			emit_signal(SNAME("slices_changed"));
@@ -650,6 +695,110 @@ class SpriteEditorWindow : public ConfirmationDialog {
 	CheckBox *add_collision = nullptr;
 	Vector<Control *> panel_controls;
 	bool updating_panel = false;
+
+	// Undo: whole-sheet snapshots. Sprite sheets are small, so this is simple and robust.
+	struct SliceState {
+		String name;
+		Rect2i rect;
+		Vector2 pivot;
+		Vector4i border;
+		PackedVector2Array outline;
+	};
+	struct Snapshot {
+		Vector<SliceState> slices;
+		int selected = -1;
+	};
+	Vector<Snapshot> undo_stack;
+	Vector<Snapshot> redo_stack;
+	int last_edit_group = -1;
+	uint64_t last_edit_time = 0;
+	Button *undo_button = nullptr;
+	Button *redo_button = nullptr;
+
+	Snapshot _capture() const {
+		Snapshot snapshot;
+		for (int i = 0; i < working->get_slice_count(); i++) {
+			Ref<SpriteSlice> slice = working->get_slice(i);
+			SliceState state;
+			state.name = slice->get_slice_name();
+			state.rect = slice->get_rect();
+			state.pivot = slice->get_pivot();
+			state.border = slice->get_border();
+			state.outline = slice->get_outline();
+			snapshot.slices.push_back(state);
+		}
+		snapshot.selected = canvas->get_selected();
+		return snapshot;
+	}
+
+	void _restore(const Snapshot &p_snapshot) {
+		working->clear_slices();
+		for (const SliceState &state : p_snapshot.slices) {
+			Ref<SpriteSlice> slice;
+			slice.instantiate();
+			slice->set_slice_name(state.name);
+			slice->set_rect(state.rect);
+			slice->set_pivot(state.pivot);
+			slice->set_border(state.border);
+			slice->set_outline(state.outline);
+			working->add_slice(slice);
+		}
+		canvas->select(p_snapshot.selected < working->get_slice_count() ? p_snapshot.selected : -1);
+		_refresh_list();
+		_refresh_panel();
+		canvas->queue_redraw();
+	}
+
+	void _update_undo_buttons() {
+		undo_button->set_disabled(undo_stack.is_empty());
+		redo_button->set_disabled(redo_stack.is_empty());
+	}
+
+	// Remembers the state before a change. Changes of the same kind that follow each other
+	// quickly (typing in a number field) count as one step.
+	void _push_undo(int p_group = -1) {
+		const uint64_t now = OS::get_singleton()->get_ticks_msec();
+		if (p_group >= 0 && p_group == last_edit_group && now - last_edit_time < 800 && !undo_stack.is_empty()) {
+			last_edit_time = now;
+			return;
+		}
+		last_edit_group = p_group;
+		last_edit_time = now;
+		undo_stack.push_back(_capture());
+		if (undo_stack.size() > 200) {
+			undo_stack.remove_at(0);
+		}
+		redo_stack.clear();
+		_update_undo_buttons();
+	}
+
+	void _undo() {
+		if (undo_stack.is_empty()) {
+			return;
+		}
+		redo_stack.push_back(_capture());
+		const Snapshot snapshot = undo_stack[undo_stack.size() - 1];
+		undo_stack.resize(undo_stack.size() - 1);
+		last_edit_group = -1;
+		_restore(snapshot);
+		_update_undo_buttons();
+	}
+
+	void _redo() {
+		if (redo_stack.is_empty()) {
+			return;
+		}
+		undo_stack.push_back(_capture());
+		const Snapshot snapshot = redo_stack[redo_stack.size() - 1];
+		redo_stack.resize(redo_stack.size() - 1);
+		last_edit_group = -1;
+		_restore(snapshot);
+		_update_undo_buttons();
+	}
+
+	void _on_edit_begin() {
+		_push_undo();
+	}
 
 	ConfirmationDialog *grid_dialog = nullptr;
 	SpinBox *grid_cell_x = nullptr;
@@ -800,6 +949,7 @@ class SpriteEditorWindow : public ConfirmationDialog {
 			name_edit->set_text(slice->get_slice_name());
 			return;
 		}
+		_push_undo();
 		slice->set_slice_name(name);
 		_refresh_list();
 	}
@@ -817,6 +967,7 @@ class SpriteEditorWindow : public ConfirmationDialog {
 		Rect2i rect(Vector2i(pos_x->get_value(), pos_y->get_value()), Vector2i(size_x->get_value(), size_y->get_value()));
 		rect.size = rect.size.max(Vector2i(1, 1)).min(tex_size);
 		rect.position = rect.position.clamp(Vector2i(), tex_size - rect.size);
+		_push_undo(1);
 		slice->set_rect(rect);
 		canvas->queue_redraw();
 		_refresh_panel();
@@ -827,6 +978,7 @@ class SpriteEditorWindow : public ConfirmationDialog {
 		if (updating_panel || slice.is_null()) {
 			return;
 		}
+		_push_undo(2);
 		slice->set_pivot(Vector2(pivot_x->get_value(), pivot_y->get_value()));
 		canvas->queue_redraw();
 		_refresh_panel();
@@ -837,6 +989,7 @@ class SpriteEditorWindow : public ConfirmationDialog {
 		if (updating_panel || slice.is_null() || p_index >= 9) {
 			return;
 		}
+		_push_undo();
 		slice->set_pivot(Vector2((p_index % 3) * 0.5, (p_index / 3) * 0.5));
 		canvas->queue_redraw();
 		_refresh_panel();
@@ -853,12 +1006,14 @@ class SpriteEditorWindow : public ConfirmationDialog {
 		border.z = MIN(border.z, rect.size.x - border.x);
 		border.y = MIN(border.y, rect.size.y);
 		border.w = MIN(border.w, rect.size.y - border.y);
+		_push_undo(3);
 		slice->set_border(border);
 		canvas->queue_redraw();
 		_refresh_panel();
 	}
 
 	void _on_generate_outline(bool p_all) {
+		_push_undo();
 		if (p_all) {
 			for (int i = 0; i < working->get_slice_count(); i++) {
 				working->generate_outline(i, outline_alpha->get_value(), outline_detail->get_value());
@@ -874,6 +1029,7 @@ class SpriteEditorWindow : public ConfirmationDialog {
 		if (index < 0 || index >= working->get_slice_count()) {
 			return;
 		}
+		_push_undo();
 		working->remove_slice(index);
 		canvas->select(-1);
 		_on_slices_changed();
@@ -886,6 +1042,7 @@ class SpriteEditorWindow : public ConfirmationDialog {
 	}
 
 	void _on_grid_confirmed() {
+		_push_undo();
 		const int count = working->slice_grid(Vector2i(grid_cell_x->get_value(), grid_cell_y->get_value()), Vector2i(grid_offset_x->get_value(), grid_offset_y->get_value()), Vector2i(grid_padding_x->get_value(), grid_padding_y->get_value()), grid_skip_empty->is_pressed(), grid_prefix->get_text(), grid_replace->is_pressed());
 		canvas->select(-1);
 		_on_slices_changed();
@@ -893,6 +1050,7 @@ class SpriteEditorWindow : public ConfirmationDialog {
 	}
 
 	void _on_auto_confirmed() {
+		_push_undo();
 		const int count = working->slice_automatic(auto_alpha->get_value(), auto_min_size->get_value(), auto_merge->get_value(), auto_prefix->get_text(), auto_replace->is_pressed());
 		canvas->select(-1);
 		_on_slices_changed();
@@ -900,6 +1058,7 @@ class SpriteEditorWindow : public ConfirmationDialog {
 	}
 
 	void _on_clear() {
+		_push_undo();
 		working->clear_slices();
 		canvas->select(-1);
 		_on_slices_changed();
@@ -1082,6 +1241,20 @@ public:
 		toolbar->add_child(detail_mode_button);
 		toolbar->add_child(memnew(VSeparator));
 
+		undo_button = memnew(Button);
+		undo_button->set_text(TTR("Undo"));
+		undo_button->set_tooltip_text(TTR("Undo the last change in this window (Ctrl+Z in the picture)."));
+		undo_button->set_disabled(true);
+		undo_button->connect(SceneStringName(pressed), callable_mp(this, &SpriteEditorWindow::_undo));
+		toolbar->add_child(undo_button);
+		redo_button = memnew(Button);
+		redo_button->set_text(TTR("Redo"));
+		redo_button->set_tooltip_text(TTR("Redo (Ctrl+Shift+Z or Ctrl+Y in the picture)."));
+		redo_button->set_disabled(true);
+		redo_button->connect(SceneStringName(pressed), callable_mp(this, &SpriteEditorWindow::_redo));
+		toolbar->add_child(redo_button);
+		toolbar->add_child(memnew(VSeparator));
+
 		_build_slice_dialogs();
 		Button *grid_button = memnew(Button);
 		grid_button->set_text(TTR("Slice by Grid..."));
@@ -1114,6 +1287,9 @@ public:
 		canvas->connect("selection_changed", callable_mp(this, &SpriteEditorWindow::_on_selection_changed));
 		canvas->connect("slice_edited", callable_mp(this, &SpriteEditorWindow::_on_slice_edited));
 		canvas->connect("slices_changed", callable_mp(this, &SpriteEditorWindow::_on_slices_changed));
+		canvas->connect("edit_begin", callable_mp(this, &SpriteEditorWindow::_on_edit_begin));
+		canvas->connect("undo_requested", callable_mp(this, &SpriteEditorWindow::_undo));
+		canvas->connect("redo_requested", callable_mp(this, &SpriteEditorWindow::_redo));
 		body->add_child(canvas);
 		fit_button->connect(SceneStringName(pressed), callable_mp(canvas, &SpriteEditorCanvas::fit));
 

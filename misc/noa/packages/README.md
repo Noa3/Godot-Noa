@@ -1,9 +1,10 @@
 # Optionale Pakete
 
-Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der Entwickler wählt sie im Paketmanager unter **Extensions...**, der Editor lädt das ZIP und prüft den SHA-256 aus dem Katalog. Alles darunter ist Quelltext, das ZIP und der Katalogeintrag werden daraus gebaut.
+Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der Entwickler wählt sie im Paketmanager under **Extensions...**, der Editor lädt das ZIP und prüft den SHA-256 aus dem Katalog. Alles darunter ist Quelltext, das ZIP und der Katalogeintrag werden daraus gebaut.
 
 | Paket | Inhalt |
 | --- | --- |
+| `decal_kit` | Decals: ein Aufruf setzt Einschuss, Blut oder Fußabdruck nach Fläche und Wetter; Pool, Budget, projizierte und geschnittene Mesh-Decals, am Knochen, Spuren, Pfützen, Malen im Editor |
 | `spline_kit` | Kurvenwerkzeuge auf Path3D/Curve3D: Linien und Spuren wie Unitys Line und Trail Renderer (runde Ecken und Enden, Texturmodi, auch Reifenspuren am Boden), Netze entlang einer Kurve (Straße, Zaun, Rohr, Mauer, Flussbett) mit Kollision und Abschnitten |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 

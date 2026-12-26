@@ -136,6 +136,17 @@ int64_t Compression::compress(uint8_t *p_dst, const uint8_t *p_src, int64_t p_sr
 	ERR_FAIL_V(-1);
 }
 
+int64_t Compression::compress_zstd(uint8_t *p_dst, const uint8_t *p_src, int64_t p_src_size, int p_level) {
+	ZSTD_CCtx *cctx = ZSTD_createCCtx();
+	ERR_FAIL_NULL_V(cctx, -1);
+	const size_t ret = ZSTD_compressCCtx(cctx, p_dst, ZSTD_compressBound(p_src_size), p_src, p_src_size, p_level);
+	ZSTD_freeCCtx(cctx);
+	if (ZSTD_isError(ret)) {
+		return -1;
+	}
+	return (int64_t)ret;
+}
+
 int64_t Compression::get_max_compressed_buffer_size(int64_t p_src_size, Mode p_mode) {
 	switch (p_mode) {
 		case MODE_BROTLI: {

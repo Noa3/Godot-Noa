@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetBitReader" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads values that [NetBitWriter] wrote.
+	</brief_description>
+	<description>
+		Call [method set_bytes] with the received data, then read the values in the same order and with the same arguments as they were written. Data from the network can be damaged or made up on purpose. Reading past the end, or an impossible value, does not crash: the reader becomes invalid and returns zeros. Check [method is_valid] after reading and drop the message if it is [code]false[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_bits_left" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many bits are left to read.
+			</description>
+		</method>
+		<method name="is_valid" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]false[/code] after a read that went past the end or found a bad value.
+			</description>
+		</method>
+		<method name="read_angle">
+			<return type="float" />
+			<param index="0" name="bits" type="int" default="12" />
+			<description>
+				Reads an angle written by [method NetBitWriter.write_angle], in radians from [code]0[/code] to [code]TAU[/code].
+			</description>
+		</method>
+		<method name="read_bits">
+			<return type="int" />
+			<param index="0" name="bits" type="int" />
+			<description>
+				Reads [param bits] bits (0 to 64) as a number.
+			</description>
+		</method>
+		<method name="read_bool">
+			<return type="bool" />
+			<description>
+				Reads one bit.
+			</description>
+		</method>
+		<method name="read_bytes">
+			<return type="PackedByteArray" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Reads [param count] whole bytes.
+			</description>
+		</method>
+		<method name="read_float">
+			<return type="float" />
+			<param index="0" name="min" type="float" />
+			<param index="1" name="max" type="float" />
+			<param index="2" name="bits" type="int" />
+			<description>
+				Reads a float written by [method NetBitWriter.write_float].
+			</description>
+		</method>
+		<method name="read_quaternion">
+			<return type="Quaternion" />
+			<param index="0" name="bits_per_component" type="int" default="10" />
+			<description>
+				Reads a rotation written by [method NetBitWriter.write_quaternion].
+			</description>
+		</method>
+		<method name="read_uint">
+			<return type="int" />
+			<param index="0" name="bits" type="int" />
+			<description>
+				Reads a number written by [method NetBitWriter.write_uint].
+			</description>
+		</method>
+		<method name="read_varint">
+			<return type="int" />
+			<description>
+				Reads a number written by [method NetBitWriter.write_varint].
+			</description>
+		</method>
+		<method name="read_vector2">
+			<return type="Vector2" />
+			<param index="0" name="min" type="float" />
+			<param index="1" name="max" type="float" />
+			<param index="2" name="bits" type="int" />
+			<description>
+				Reads a vector written by [method NetBitWriter.write_vector2].
+			</description>
+		</method>
+		<method name="read_vector3">
+			<return type="Vector3" />
+			<param index="0" name="min" type="float" />
+			<param index="1" name="max" type="float" />
+			<param index="2" name="bits" type="int" />
+			<description>
+				Reads a vector written by [method NetBitWriter.write_vector3].
+			</description>
+		</method>
+		<method name="read_zigzag">
+			<return type="int" />
+			<description>
+				Reads a number written by [method NetBitWriter.write_zigzag].
+			</description>
+		</method>
+		<method name="set_bytes">
+			<return type="void" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+				Sets the data to read and starts at the beginning.
+			</description>
+		</method>
+	</methods>
+</class>

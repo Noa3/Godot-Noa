@@ -218,3 +218,109 @@ float PostProcessLocalExposure::get_edge_preserve() const {
 PostProcessLocalExposure::PostProcessLocalExposure() {
 	set_intensity(1.0f);
 }
+
+/* God rays */
+
+void PostProcessGodRays::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_strength", "strength"), &PostProcessGodRays::set_strength);
+	ClassDB::bind_method(D_METHOD("get_strength"), &PostProcessGodRays::get_strength);
+	ClassDB::bind_method(D_METHOD("set_tint", "tint"), &PostProcessGodRays::set_tint);
+	ClassDB::bind_method(D_METHOD("get_tint"), &PostProcessGodRays::get_tint);
+	ClassDB::bind_method(D_METHOD("set_spread", "spread"), &PostProcessGodRays::set_spread);
+	ClassDB::bind_method(D_METHOD("get_spread"), &PostProcessGodRays::get_spread);
+	ClassDB::bind_method(D_METHOD("set_reach", "reach"), &PostProcessGodRays::set_reach);
+	ClassDB::bind_method(D_METHOD("get_reach"), &PostProcessGodRays::get_reach);
+	ClassDB::bind_method(D_METHOD("set_fade_distance", "fade_distance"), &PostProcessGodRays::set_fade_distance);
+	ClassDB::bind_method(D_METHOD("get_fade_distance"), &PostProcessGodRays::get_fade_distance);
+	ClassDB::bind_method(D_METHOD("set_samples", "samples"), &PostProcessGodRays::set_samples);
+	ClassDB::bind_method(D_METHOD("get_samples"), &PostProcessGodRays::get_samples);
+	ClassDB::bind_method(D_METHOD("set_use_directional_light", "use"), &PostProcessGodRays::set_use_directional_light);
+	ClassDB::bind_method(D_METHOD("get_use_directional_light"), &PostProcessGodRays::get_use_directional_light);
+	ClassDB::bind_method(D_METHOD("set_sun_direction", "direction"), &PostProcessGodRays::set_sun_direction);
+	ClassDB::bind_method(D_METHOD("get_sun_direction"), &PostProcessGodRays::get_sun_direction);
+
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "strength", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_strength", "get_strength");
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "tint", PROPERTY_HINT_COLOR_NO_ALPHA), "set_tint", "get_tint");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "spread", PROPERTY_HINT_RANGE, "2,90,0.5,degrees"), "set_spread", "get_spread");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "reach", PROPERTY_HINT_RANGE, "0.1,1,0.01"), "set_reach", "get_reach");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_distance", PROPERTY_HINT_RANGE, "0,500,0.5,or_greater,suffix:m"), "set_fade_distance", "get_fade_distance");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "samples", PROPERTY_HINT_RANGE, "8,128,1"), "set_samples", "get_samples");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_directional_light"), "set_use_directional_light", "get_use_directional_light");
+	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "sun_direction"), "set_sun_direction", "get_sun_direction");
+}
+
+void PostProcessGodRays::set_strength(float p_strength) {
+	strength = MAX(p_strength, 0.0f);
+	emit_changed();
+}
+
+float PostProcessGodRays::get_strength() const {
+	return strength;
+}
+
+void PostProcessGodRays::set_tint(const Color &p_tint) {
+	tint = p_tint;
+	emit_changed();
+}
+
+Color PostProcessGodRays::get_tint() const {
+	return tint;
+}
+
+void PostProcessGodRays::set_spread(float p_spread) {
+	spread = CLAMP(p_spread, 2.0f, 90.0f);
+	emit_changed();
+}
+
+float PostProcessGodRays::get_spread() const {
+	return spread;
+}
+
+void PostProcessGodRays::set_reach(float p_reach) {
+	reach = CLAMP(p_reach, 0.1f, 1.0f);
+	emit_changed();
+}
+
+float PostProcessGodRays::get_reach() const {
+	return reach;
+}
+
+void PostProcessGodRays::set_fade_distance(float p_fade_distance) {
+	fade_distance = MAX(p_fade_distance, 0.0f);
+	emit_changed();
+}
+
+float PostProcessGodRays::get_fade_distance() const {
+	return fade_distance;
+}
+
+void PostProcessGodRays::set_samples(int p_samples) {
+	samples = CLAMP(p_samples, 8, 128);
+	emit_changed();
+}
+
+int PostProcessGodRays::get_samples() const {
+	return samples;
+}
+
+void PostProcessGodRays::set_use_directional_light(bool p_use) {
+	use_directional_light = p_use;
+	emit_changed();
+}
+
+bool PostProcessGodRays::get_use_directional_light() const {
+	return use_directional_light;
+}
+
+void PostProcessGodRays::set_sun_direction(const Vector3 &p_direction) {
+	sun_direction = p_direction;
+	emit_changed();
+}
+
+Vector3 PostProcessGodRays::get_sun_direction() const {
+	return sun_direction;
+}
+
+PostProcessGodRays::PostProcessGodRays() {
+	set_intensity(1.0f);
+}

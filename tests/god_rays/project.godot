@@ -1,0 +1,12 @@
+; Godot-Noa test project for the light shafts of the post-processing module (see docs/godot-noa/GOD_RAYS.md)
+config_version=5
+
+[application]
+
+config/name="God rays test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540

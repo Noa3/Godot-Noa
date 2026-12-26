@@ -28,4 +28,4 @@ Mit der Einstellung an werden die drei Projektionen nach dem Whiteout-Verfahren 
 
 ## Noch offen
 
-Die Detail-Normal-Map (Punkt 5) und Bent-Normal-Maps laufen weiter über den alten Weg.
+Materialien mit eingeschalteter Detail-Ebene (`detail_enabled`) und Bent-Normal-Maps laufen weiter über den alten Weg, weil die Detail-Normal-Map im Tangentenrahmen des Netzes kombiniert wird.

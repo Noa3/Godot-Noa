@@ -1172,7 +1172,8 @@ uniform vec2 heightmap_flip;
 				texfilter_height_str);
 	}
 	// Godot-Noa: Blend the three projections of a triplanar normal map in world (or object) space, see rendering/textures/triplanar/whiteout_normal_blend.
-	const bool triplanar_whiteout_normal = flags[FLAG_UV1_USE_TRIPLANAR] && features[FEATURE_NORMAL_MAPPING] && GLOBAL_GET_CACHED(bool, "rendering/textures/triplanar/whiteout_normal_blend");
+	// Not with a detail layer: the detail normal map is combined with the base one in the tangent frame of the mesh.
+	const bool triplanar_whiteout_normal = flags[FLAG_UV1_USE_TRIPLANAR] && features[FEATURE_NORMAL_MAPPING] && !features[FEATURE_DETAIL] && GLOBAL_GET_CACHED(bool, "rendering/textures/triplanar/whiteout_normal_blend");
 	if (flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += "varying vec3 uv1_triplanar_pos;\n";
 	}

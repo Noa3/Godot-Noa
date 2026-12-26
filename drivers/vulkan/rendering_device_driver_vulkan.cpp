@@ -8115,6 +8115,14 @@ RenderingDeviceDriverVulkan::~RenderingDeviceDriverVulkan() {
 
 	memdelete(powervr_rogue_shader_crash_workaround_mutex);
 
+#if VULKAN_RAYTRACING_ENABLED
+	// The hit group libraries are cached for the whole life of the driver, so free them here.
+	for (KeyValue<RTHitGroupLibraryKey, RaytracingPipelineID> &kv : rt_hit_group_library_cache) {
+		raytracing_pipeline_free(kv.value);
+	}
+	rt_hit_group_library_cache.clear();
+#endif
+
 	for (VmaPool &pool : small_allocs_pools) {
 		vmaDestroyPool(allocator, pool);
 	}

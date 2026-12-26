@@ -24,6 +24,12 @@ func _ready():
 	b.size = Vector2(100, 40)
 	b.pressed.connect(func(): _mark("pressed.txt"))
 	add_child(b)
+	var le = LineEdit.new()
+	le.position = Vector2(0, 100)
+	le.size = Vector2(200, 30)
+	le.text_changed.connect(func(t): _mark("text_" + t + ".txt"))
+	add_child(le)
+	le.grab_focus()
 func _input(e):
 	if e is InputEventKey and e.pressed and e.keycode == KEY_A:
 		_mark("key.txt")
@@ -41,6 +47,10 @@ $CALL --write call simulate_mouse_click '{"x":20,"y":10}' | grep -q '"delivered"
 [ -f "$UD/pressed.txt" ] && check "mouse click pressed the button in the game" ok || check "mouse click pressed the button in the game" no
 $CALL --write call simulate_key '{"keycode":"A"}' >/dev/null; sleep 1
 [ -f "$UD/key.txt" ] && check "key reached the game" ok || check "key reached the game" no
+$CALL --write call simulate_mouse_click '{"x":20,"y":110}' >/dev/null; sleep 1
+$CALL --write call simulate_text '{"text":"XYZ"}' >/dev/null; sleep 1
+[ -f "$UD/text_XYZ.txt" ] && check "simulate_text typed a string into the focused field" ok || check "simulate_text typed a string into the focused field" no
+$CALL --write call editor_ui_windows | grep -q '"windows"' && check "editor_ui_windows lists windows" ok || check "editor_ui_windows lists windows" no
 rm -f "$UD"/pressed.txt
 $CALL --write call runtime_click_button_by_text '{"text":"Click me"}' >/dev/null; sleep 1
 [ -f "$UD/pressed.txt" ] && check "runtime_click_button_by_text acts in the game" ok || check "runtime_click_button_by_text acts in the game" no

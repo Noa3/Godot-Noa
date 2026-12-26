@@ -38,6 +38,7 @@
 #include "core/os/thread.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 
 #include <atomic>
 
@@ -153,7 +154,11 @@ private:
 	void _find_ui_elements_recursive(Node *p_node, const String &p_text, const String &p_type, bool p_visible_only, int p_limit, Array &r_results);
 	Node *_find_button_by_text_recursive(Node *p_node, const String &p_text);
 	Node *_find_button_recursive(Node *p_node, const String &p_name);
-	void _inject_event(const Ref<InputEvent> &p_event);
+	void _inject_event(const Ref<InputEvent> &p_event, Window *p_window = nullptr);
+	Window *_target_window(const Dictionary &p_params, String &r_error);
+	Dictionary _cmd_inject_text(const Dictionary &p_params);
+	Dictionary _cmd_list_windows(const Dictionary &p_params);
+	Dictionary _cmd_activate_menu_item(const Dictionary &p_params);
 
 	void _broadcast_signal_event(const String &p_node_path, const String &p_signal_name, const Array &p_args);
 	void _quit_engine();

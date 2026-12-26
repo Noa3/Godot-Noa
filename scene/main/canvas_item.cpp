@@ -34,6 +34,7 @@
 STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #ifndef _2D_DISABLED
@@ -759,7 +760,9 @@ void CanvasItem::set_z_index(int p_z) {
 	ERR_THREAD_GUARD;
 	ERR_FAIL_COND_MSG(p_z < RSE::CANVAS_ITEM_Z_MIN || p_z > RSE::CANVAS_ITEM_Z_MAX, vformat("Tried to set Z index to an invalid value: %d. Z index must be between %d and %d.", p_z, RSE::CANVAS_ITEM_Z_MIN, RSE::CANVAS_ITEM_Z_MAX));
 	z_index = p_z;
-	RS::get_singleton()->canvas_item_set_z_index(canvas_item, z_index);
+	if (sorting_layer.is_empty()) {
+		RS::get_singleton()->canvas_item_set_z_index(canvas_item, z_index);
+	}
 	update_configuration_warnings();
 }
 
@@ -769,7 +772,9 @@ void CanvasItem::set_z_as_relative(bool p_enabled) {
 		return;
 	}
 	z_relative = p_enabled;
-	RS::get_singleton()->canvas_item_set_z_as_relative_to_parent(canvas_item, p_enabled);
+	if (sorting_layer.is_empty()) {
+		RS::get_singleton()->canvas_item_set_z_as_relative_to_parent(canvas_item, p_enabled);
+	}
 }
 
 bool CanvasItem::is_z_relative() const {
@@ -782,8 +787,87 @@ int CanvasItem::get_z_index() const {
 	return z_index;
 }
 
+PackedStringArray CanvasItem::get_sorting_layer_names() {
+	PackedStringArray names = GLOBAL_GET("rendering/2d/sorting/layers");
+	if (names.is_empty()) {
+		names.push_back("Default");
+	}
+	return names;
+}
+
+int CanvasItem::_get_sorting_z() const {
+	// Layers are spread around the Default layer, which sits at Z index 0: nodes without a sorting
+	// layer (Z index 0) share its place, so they mix with the Default layer like in Unity.
+	const PackedStringArray names = get_sorting_layer_names();
+	const int count = names.size();
+	const int default_index = MAX(0, names.find("Default"));
+	// A layer that is no longer in the list counts as Default.
+	int index = names.find(String(sorting_layer));
+	if (index < 0) {
+		index = default_index;
+	}
+	const int reach = MAX(1, MAX(default_index, count - 1 - default_index));
+	const int band = MIN(1024, (2 * RSE::CANVAS_ITEM_Z_MAX - 2) / (2 * reach + 1));
+	const int half = MAX(0, band / 2 - 1);
+	return (index - default_index) * band + CLAMP(order_in_layer, -half, half);
+}
+
+void CanvasItem::_update_sorting() {
+	if (sorting_layer.is_empty()) {
+		RS::get_singleton()->canvas_item_set_z_index(canvas_item, z_index);
+		RS::get_singleton()->canvas_item_set_z_as_relative_to_parent(canvas_item, z_relative);
+	} else {
+		RS::get_singleton()->canvas_item_set_z_index(canvas_item, _get_sorting_z());
+		RS::get_singleton()->canvas_item_set_z_as_relative_to_parent(canvas_item, false);
+	}
+}
+
+void CanvasItem::_sorting_settings_changed() {
+	SceneTree *tree = SceneTree::get_singleton();
+	if (tree) {
+		tree->call_group("_sorting_layer_items", "_update_sorting");
+	}
+}
+
+void CanvasItem::set_sorting_layer(const StringName &p_layer) {
+	ERR_THREAD_GUARD;
+	if (sorting_layer == p_layer) {
+		return;
+	}
+	const bool was_empty = sorting_layer.is_empty();
+	sorting_layer = p_layer;
+	if (was_empty && !sorting_layer.is_empty()) {
+		add_to_group("_sorting_layer_items");
+	} else if (!was_empty && sorting_layer.is_empty()) {
+		remove_from_group("_sorting_layer_items");
+	}
+	_update_sorting();
+	notify_property_list_changed();
+}
+
+StringName CanvasItem::get_sorting_layer() const {
+	ERR_READ_THREAD_GUARD_V(StringName());
+	return sorting_layer;
+}
+
+void CanvasItem::set_order_in_layer(int p_order) {
+	ERR_THREAD_GUARD;
+	order_in_layer = p_order;
+	if (!sorting_layer.is_empty()) {
+		_update_sorting();
+	}
+}
+
+int CanvasItem::get_order_in_layer() const {
+	ERR_READ_THREAD_GUARD_V(0);
+	return order_in_layer;
+}
+
 int CanvasItem::get_effective_z_index() const {
 	ERR_READ_THREAD_GUARD_V(0);
+	if (!sorting_layer.is_empty()) {
+		return _get_sorting_z();
+	}
 	int effective_z_index = z_index;
 	if (is_z_relative()) {
 		CanvasItem *p = get_parent_item();
@@ -1396,6 +1480,13 @@ void CanvasItem::_validate_property(PropertyInfo &p_property) const {
 	if (hide_clip_children && p_property.name == "clip_children") {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
+	if (p_property.name == "sorting_layer") {
+		p_property.hint = PROPERTY_HINT_ENUM_SUGGESTION;
+		p_property.hint_string = String(",").join(get_sorting_layer_names());
+	}
+	if (!sorting_layer.is_empty() && (p_property.name == "z_index" || p_property.name == "z_as_relative")) {
+		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
+	}
 }
 
 PackedStringArray CanvasItem::get_configuration_warnings() const {
@@ -1483,6 +1574,12 @@ void CanvasItem::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_z_index", "z_index"), &CanvasItem::set_z_index);
 	ClassDB::bind_method(D_METHOD("get_z_index"), &CanvasItem::get_z_index);
 
+	ClassDB::bind_method(D_METHOD("set_sorting_layer", "layer"), &CanvasItem::set_sorting_layer);
+	ClassDB::bind_method(D_METHOD("get_sorting_layer"), &CanvasItem::get_sorting_layer);
+	ClassDB::bind_method(D_METHOD("set_order_in_layer", "order"), &CanvasItem::set_order_in_layer);
+	ClassDB::bind_method(D_METHOD("get_order_in_layer"), &CanvasItem::get_order_in_layer);
+	ClassDB::bind_static_method("CanvasItem", D_METHOD("get_sorting_layer_names"), &CanvasItem::get_sorting_layer_names);
+	ClassDB::bind_method(D_METHOD("_update_sorting"), &CanvasItem::_update_sorting);
 	ClassDB::bind_method(D_METHOD("set_z_as_relative", "enable"), &CanvasItem::set_z_as_relative);
 	ClassDB::bind_method(D_METHOD("is_z_relative"), &CanvasItem::is_z_relative);
 
@@ -1592,6 +1689,8 @@ void CanvasItem::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "z_index", PROPERTY_HINT_RANGE, itos(RSE::CANVAS_ITEM_Z_MIN) + "," + itos(RSE::CANVAS_ITEM_Z_MAX) + ",1"), "set_z_index", "get_z_index");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "z_as_relative"), "set_z_as_relative", "is_z_relative");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "y_sort_enabled"), "set_y_sort_enabled", "is_y_sort_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "sorting_layer", PROPERTY_HINT_ENUM_SUGGESTION, ""), "set_sorting_layer", "get_sorting_layer");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "order_in_layer", PROPERTY_HINT_RANGE, "-511,511,1,or_less,or_greater"), "set_order_in_layer", "get_order_in_layer");
 
 	ADD_GROUP("Texture", "texture_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "texture_filter", PROPERTY_HINT_ENUM, "Inherit,Nearest,Linear,Nearest Mipmap,Linear Mipmap,Nearest Mipmap Anisotropic,Linear Mipmap Anisotropic"), "set_texture_filter", "get_texture_filter");

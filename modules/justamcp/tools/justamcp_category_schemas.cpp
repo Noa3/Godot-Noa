@@ -652,12 +652,20 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("input_replay", "Streams input buffer traces driving Godot inputs mapped deterministically accurately replaying test routines safely.",
 			Vector<String>{ "sequence_buffer_id", "string" }, Vector<String>{ "sequence_buffer_id" });
 
-	add_schema("editor_ui_screenshot", "Captures the editor's own window as a PNG (not the game). Needs --enable-mcp-game-control and a window.",
-			Vector<String>{}, Vector<String>{});
+	add_schema("editor_ui_screenshot", "Captures an editor window as a PNG (not the game); the main window by default, or a popup menu or dialog via 'window' (id from editor_ui_windows). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{ "window", "string" }, Vector<String>{});
 	add_schema("editor_ui_click", "Clicks at a position of the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
-			Vector<String>{ "x", "number", "y", "number", "button", "number" }, Vector<String>{ "x", "y" });
+			Vector<String>{ "x", "number", "y", "number", "button", "number", "window", "string" }, Vector<String>{ "x", "y" });
+	add_schema("editor_ui_text", "Types a whole text into the focused control of an editor window (not the game). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{ "text", "string", "window", "string" }, Vector<String>{ "text" });
+	add_schema("editor_ui_windows", "Lists the editor's visible windows including popup menus (id, class, title, position, size). Use the id as 'window' in the other editor_ui_* tools.",
+			Vector<String>{ "visible_only", "boolean" }, Vector<String>{});
+	add_schema("editor_ui_menu_item", "Activates a menu entry by its text (open popup menus first, then any menu). Popup menus are separate windows, so this is more reliable than clicking coordinates.",
+			Vector<String>{ "text", "string", "window", "string" }, Vector<String>{ "text" });
+	add_schema("simulate_text", "Types a whole string into the running game's focused control.",
+			Vector<String>{ "text", "string" }, Vector<String>{ "text" });
 	add_schema("editor_ui_key", "Presses a key in the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
-			Vector<String>{ "keycode", "string", "pressed", "boolean" }, Vector<String>{ "keycode" });
+			Vector<String>{ "keycode", "string", "pressed", "boolean", "window", "string", "unicode", "string", "shift", "boolean", "ctrl", "boolean", "alt", "boolean" }, Vector<String>{ "keycode" });
 
 	current_category = "particle_tools";
 	is_core = false;

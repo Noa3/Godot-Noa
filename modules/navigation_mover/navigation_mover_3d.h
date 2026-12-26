@@ -90,6 +90,11 @@ public:
 	bool get_use_gravity() const;
 	void set_stopped(bool p_stopped);
 	bool is_stopped() const;
+	// Area costs: the cost of walking on an area (navigation layer 1 to 32) for this agent only.
+	void set_area_cost(int p_area, real_t p_cost);
+	real_t get_area_cost(int p_area) const;
+	void reset_area_cost(int p_area);
+
 	void set_agent_type(const String &p_type);
 	String get_agent_type() const;
 

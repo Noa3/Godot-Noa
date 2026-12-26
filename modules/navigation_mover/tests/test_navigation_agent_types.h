@@ -33,9 +33,12 @@
 #ifndef NAVIGATION_3D_DISABLED
 
 #include "../navigation_agent_types.h"
+#include "../navigation_areas.h"
+#include "../navigation_mover_3d.h"
 #include "../navigation_surface_3d.h"
 
 #include "core/config/project_settings.h"
+#include "scene/3d/node_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/3d/world_3d.h"
@@ -106,6 +109,39 @@ TEST_CASE("[SceneTree][NavigationSurface3D] agent type sets the mesh size and th
 
 	memdelete(surface);
 	NavigationAgentTypes::free_all_maps();
+}
+
+TEST_CASE("[SceneTree][NavigationAreas] area cost, surface area and agent override") {
+	CHECK(NavigationAreas::get_area_cost(3) == doctest::Approx(1.0));
+	ProjectSettings::get_singleton()->set_setting("navigation/areas/layer_3/cost", 4.0);
+	CHECK(NavigationAreas::get_area_cost(3) == doctest::Approx(4.0));
+
+	NavigationSurface3D *surface = memnew(NavigationSurface3D);
+	SceneTree::get_singleton()->get_root()->add_child(surface);
+	CHECK(surface->get_navigation_layers() == 1u);
+	CHECK(surface->get_travel_cost() == doctest::Approx(1.0));
+	surface->set_area(3);
+	CHECK(surface->get_navigation_layers() == 4u);
+	CHECK(surface->get_travel_cost() == doctest::Approx(4.0));
+	surface->set_area(0); // Leaves layers and cost as they are.
+	CHECK(surface->get_navigation_layers() == 4u);
+	memdelete(surface);
+
+	Node3D *body = memnew(Node3D);
+	NavigationMover3D *mover = memnew(NavigationMover3D);
+	body->add_child(mover);
+	SceneTree::get_singleton()->get_root()->add_child(body);
+	CHECK(mover->get_navigation_layers() == 0xFFFFFFFFu);
+	CHECK(mover->get_area_cost(3) == doctest::Approx(4.0));
+	mover->set_area_cost(3, 10.0);
+	CHECK(mover->get_area_cost(3) == doctest::Approx(10.0));
+	CHECK(mover->get_layer_travel_cost(3) == doctest::Approx(10.0));
+	mover->reset_area_cost(3);
+	CHECK(mover->get_area_cost(3) == doctest::Approx(4.0));
+	CHECK(mover->get_layer_travel_cost(3) < 0.0);
+	memdelete(body);
+
+	ProjectSettings::get_singleton()->set_setting("navigation/areas/layer_3/cost", 1.0);
 }
 
 } // namespace TestNavigationAgentTypes

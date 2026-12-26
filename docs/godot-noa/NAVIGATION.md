@@ -14,15 +14,15 @@ nachprüfen.
 | Speed, Angular Speed, Acceleration, Stopping Distance, Auto Braking | im Skript selbst zu schreiben | ✅ mit `NavigationMover3D` |
 | Remaining Distance, Is Stopped, ResetPath, Warp | im Skript selbst | ✅ mit `NavigationMover3D` |
 | Obstacle Avoidance (Radius, Höhe, Priorität) | `NavigationAgent3D` (RVO, Layer/Mask, Priorität) | ✅ vorhanden |
-| Area Mask und Area-Kosten | Navigation-Layer an Region und Agent, `enter_cost`/`travel_cost` je Region | 🟡 Kosten je Region statt je Area-Typ, keine Namen im Editor |
-| NavMesh Obstacle mit Carving | `NavigationObstacle3D` (Ausweichen zur Laufzeit; Ausschneiden nur beim Backen) | 🟡 Carving zur Laufzeit fehlt |
+| Area Mask und Area-Kosten | Navigation-Layer an Region und Agent, `enter_cost`/`travel_cost` je Region | ✅ jetzt Areas mit Kosten (`NavigationAreas`, `NavigationSurface3D.area`) und Kosten je Agent |
+| NavMesh Obstacle mit Carving | `NavigationObstacle3D` (Ausweichen zur Laufzeit; Ausschneiden nur beim Backen) | ✅ jetzt `NavigationSurface3D.rebake_on_obstacle_change` (ganzes Mesh neu backen, im Thread) |
 | NavMesh Link / Off-Mesh Link | `NavigationLink3D` | ✅ vorhanden |
 | NavMesh Modifier (Area überschreiben, Kinder) | keine Entsprechung je Objekt | ❌ |
 | Agent Types (mehrere Größen, eigene Meshes) | je Größe eine eigene Map und Region per Skript | ✅ jetzt `NavigationAgentTypes` + `NavigationSurface3D` |
 | Navigation-Fenster mit Visualisierung | Debug-Menü „Navigation sichtbar“ | ✅ |
 
 Reihenfolge der Arbeit: 1. `NavigationMover3D`, 2. `NavigationMover2D`, 3. Agent-Typen (3D), 4. Area-Namen mit
-Kosten, 5. Carving zur Laufzeit.
+Kosten, 5. Carving zur Laufzeit (3, 4 und 5 sind umgesetzt).
 
 ## NavigationMover3D
 
@@ -57,6 +57,30 @@ Unity kennt benannte Agent-Typen (Radius, Höhe, Stufenhöhe, Neigung), je Typ e
 - Die Karten je Typ und Welt entstehen beim ersten Gebrauch und werden beim Beenden freigegeben.
 - Nicht dabei: ein eigenes Navigations-Fenster im Editor (die Typen stehen in den Projekteinstellungen), und 2D.
 
+## Areas mit Kosten (3D)
+
+- Eine Area ist eine Navigation-Layer-Nummer 1 bis 32. Der Name ist der Layer-Name aus den Projekteinstellungen
+  (`layer_names/3d_navigation/layer_N`), die Kosten stehen in `navigation/areas/layer_N/cost` (Standard 1,0).
+- `NavigationSurface3D.area` legt die Region auf genau diese Layer und gibt ihr diese Kosten (Unity: ein Polygon hat eine Area).
+  `0` lässt Layer und Kosten der Region unverändert.
+- `NavigationMover3D.set_area_cost(area, kosten)` überschreibt die Kosten nur für diesen Agenten (Unity: `SetAreaCost`),
+  `reset_area_cost` nimmt es zurück. Dafür gibt es eine kleine Engine-Änderung: `NavigationPathQueryParameters3D` und
+  `NavigationAgent3D` haben `set_layer_travel_cost(layer, kosten)`; die Suche nimmt für Regionen auf dieser Layer die Kosten
+  des Agenten statt der Regionskosten (die niedrigste passende Layer gewinnt, nur die Reise-, nicht die Eintrittskosten).
+  Die Änderung berührt vier Upstream-Dateien (Pfadsuche, Query-Parameter, Agent, Doku) und kann bei Godot-Updates Merge-Arbeit machen.
+- Eine Area gilt für einen Agenten nur, wenn sie in seinen `navigation_layers` ist. Der `NavigationMover3D` läuft standardmäßig auf
+  allen Layern (wie Unitys „Everything“-Maske); normale `NavigationAgent3D` behalten Layer 1.
+- Sperren geht wie bisher über die Maske: Area aus den `navigation_layers` nehmen (Unity: Not Walkable).
+
+## Carving zur Laufzeit (3D)
+
+`NavigationSurface3D.rebake_on_obstacle_change`: backt das Mesh neu (im Thread, höchstens alle `rebake_delay` Sekunden), sobald sich ein
+`NavigationObstacle3D` mit `affect_navigation_mesh` bewegt, seine Form ändert oder in die Szene kommt oder sie verlässt. Das ist ehrlich
+eine Neuberechnung des **ganzen** Meshes, kein kachelweises Update wie bei Unity: gut für kleine und mittlere Level und Hindernisse,
+die sich selten ändern (Türen, Kisten), schlecht für viele ständig bewegte. Die Hindernisse müssen im Parse-Bereich der Region liegen
+(Standard: Kinder der Surface), und das Mesh sollte aus Kollisionsformen oder Skript-Geometrie gebacken werden, weil das Parsen sichtbarer
+Meshes zur Laufzeit langsam ist. `request_rebake()` stößt ein Backen von Hand an.
+
 ## Abbildung Unity-Komponente → Godot-Node (für den Projekt-Import)
 
 Unity-Klassen-IDs: NavMeshAgent 195, NavMeshObstacle 208, OffMeshLink 191. Die Feldnamen stammen aus der
@@ -73,10 +97,10 @@ Erinnerung an die serialisierten Felder (`m_…`) und sind **nicht an einem echt
 | `m_Radius`, `m_Height` | `radius`, `height` | |
 | `m_AvoidancePriority` (0 = wichtigste, 50 Standard) | `avoidance_priority` (höher = wichtiger) | `1 - Wert / 99` |
 | `m_ObstacleAvoidanceType` 0 | `avoidance_enabled = false` | sonst `true` |
-| `m_WalkableMask` | `navigation_layers` | Area-Index → Layer-Bit |
+| `m_WalkableMask` | `navigation_layers` | Area-Index → Layer-Bit; Kosten je Area in `navigation/areas/layer_N/cost` |
 | `m_AgentTypeID` | `agent_type` (Name aus den Projekteinstellungen) | Unity-Typen als Einträge in `navigation/agent_types` anlegen |
 | `m_BaseOffset` | `path_height_offset` | Vorzeichen prüfen |
-| NavMeshObstacle (208) | `NavigationObstacle3D` | Radius bzw. Größe; „Carve“ → `affect_navigation_mesh` |
+| NavMeshObstacle (208) | `NavigationObstacle3D` | Radius bzw. Größe; „Carve“ → `affect_navigation_mesh` und `carve_navigation_mesh`, dazu `rebake_on_obstacle_change` an der Surface |
 | OffMeshLink (191) | `NavigationLink3D` | Start/Ende, `bidirectional` |
 | NavMeshSurface (Skript des Pakets) | `NavigationSurface3D` | **gebackene Daten werden nicht übernommen**, im Editor neu backen |
 | NavMeshLink, NavMeshModifier (Skripte) | `NavigationLink3D` / keine Entsprechung | |

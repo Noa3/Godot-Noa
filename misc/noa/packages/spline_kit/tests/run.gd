@@ -25,6 +25,8 @@ func _initialize() -> void:
 	await test_scatter()
 	await test_spline_path()
 	await test_junction()
+	await test_follower()
+	test_demo_skid()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -726,6 +728,19 @@ func test_junction() -> void:
 		var handle := roads[i].curve.get_point_in(1)
 		check(handle.normalized().dot(end_point.normalized()) > 0.99, "snapped road %d arrives straight" % i)
 	check(roads[0].get_point_mode(1) == SplinePath3D.TangentMode.ALIGNED, "snapped end is an aligned point")
+	# Curbs and shoulders continue round the corners when a road has a road profile.
+	var road_mesh := SplineMesh3D.new()
+	road_mesh.profile = SplineProfile.road(6.0, 0.15, 0.3, 2.0)
+	roads[0].add_child(road_mesh)
+	junction.rebuild()
+	var edge: MeshInstance3D = null
+	for c in junction.get_children(true):
+		if c.name == "SplineJunctionEdge":
+			edge = c
+	check(edge != null and edge.mesh != null and edge.mesh.get_surface_count() == 2, "junction has curb and shoulder surfaces")
+	if edge != null and edge.mesh != null:
+		check(edge.mesh.get_aabb().size.y > 0.1, "curb stands up, height %.2f" % edge.mesh.get_aabb().size.y)
+	road_mesh.queue_free()
 	# A plain Path3D works too, and a two-road junction is a bend or a straight piece.
 	var plain := Path3D.new()
 	plain.curve = Curve3D.new()
@@ -739,3 +754,134 @@ func test_junction() -> void:
 	two.rebuild()
 	check(two.get_mouth_count() == 2 and two.get_triangle_count() > 0, "two roads make a joint")
 	root.queue_free()
+
+
+func straight_path(length: float) -> Path3D:
+	var p := Path3D.new()
+	p.curve = Curve3D.new()
+	p.curve.add_point(Vector3.ZERO)
+	p.curve.add_point(Vector3(0, 0, -length))
+	return p
+
+
+func test_follower() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var path := straight_path(100.0)
+	root.add_child(path)
+	var f := SplineFollower3D.new()
+	f.speed = 10.0
+	f.autoplay = false
+	path.add_child(f)
+	await process_frame
+	for i in 4:
+		f.advance(0.5)
+	check(absf(f.distance - 20.0) < 0.01, "distance after 2 s at 10 m/s, got %.3f" % f.distance)
+	check(f.global_position.is_equal_approx(Vector3(0, 0, -20)), "node sits on the curve, got %s" % str(f.global_position))
+	check((-f.global_transform.basis.z).is_equal_approx(Vector3(0, 0, -1)), "node looks along the curve")
+	check(absf(f.get_progress() - 0.2) < 0.001 and absf(f.get_remaining() - 80.0) < 0.01, "progress and remaining")
+	# Even speed on a curve: equal distances in equal times.
+	var arc := Path3D.new()
+	arc.curve = Curve3D.new()
+	arc.curve.add_point(Vector3(0, 0, 0), Vector3.ZERO, Vector3(0, 0, -20))
+	arc.curve.add_point(Vector3(30, 0, -30), Vector3(-10, 0, 0), Vector3.ZERO)
+	root.add_child(arc)
+	var g := SplineFollower3D.new()
+	g.speed = 6.0
+	g.autoplay = false
+	arc.add_child(g)
+	await process_frame
+	var last := g.global_position
+	var worst := 0.0
+	var best := 100.0
+	for i in 20:
+		g.advance(0.1)
+		var step := g.global_position.distance_to(last)
+		worst = maxf(worst, step)
+		best = minf(best, step)
+		last = g.global_position
+	check(worst < 0.62 and best > 0.55, "even speed on a curve, steps %.3f..%.3f for 0.6" % [best, worst])
+	# End behaviors.
+	var ends := {"reached": 0, "looped": 0}
+	f.reached_end.connect(func(): ends["reached"] += 1)
+	f.looped.connect(func(): ends["looped"] += 1)
+	f.distance = 95.0
+	f.play()
+	f.advance(1.0)
+	check(f.distance == 100.0 and ends["reached"] == 1 and not f.is_playing(), "stop at the end, signal once")
+	f.loop_mode = SplineFollower3D.LoopMode.LOOP
+	f.distance = 95.0
+	f.play()
+	f.advance(1.0)
+	check(absf(f.distance - 5.0) < 0.01 and ends["looped"] == 1, "loop wraps, got %.2f" % f.distance)
+	f.loop_mode = SplineFollower3D.LoopMode.PING_PONG
+	f.distance = 95.0
+	f.advance(1.0)
+	check(absf(f.distance - 95.0) < 0.01, "ping-pong bounces back to 95, got %.2f" % f.distance)
+	f.advance(1.0)
+	check(f.distance < 90.0 and f.get_current_speed() < 0.0, "ping-pong moves backwards afterwards")
+	f.loop_mode = SplineFollower3D.LoopMode.STOP
+	# Ramp and speed curve.
+	var h := SplineFollower3D.new()
+	h.autoplay = false
+	h.speed = 10.0
+	h.acceleration = 5.0
+	path.add_child(h)
+	await process_frame
+	h.advance(1.0)
+	check(absf(h.get_current_speed() - 5.0) < 0.001 and absf(h.distance - 5.0) < 0.001, "acceleration ramps the speed")
+	h.distance = 0.0
+	h.acceleration = 0.0
+	h.speed_curve = Curve.new()
+	h.speed_curve.add_point(Vector2(0, 0.5))
+	h.speed_curve.add_point(Vector2(1, 0.5))
+	h.advance(1.0)
+	check(absf(h.distance - 5.0) < 0.05, "speed curve halves the speed, got %.2f" % h.distance)
+	# Nearest point.
+	var nearest := h.get_nearest_distance(Vector3(3, 0, -40))
+	check(absf(nearest - 40.0) < 0.5, "nearest point at 40 m, got %.2f" % nearest)
+	h.snap_to_nearest(Vector3(2, 0, -70))
+	check(absf(h.distance - 70.0) < 0.5, "snap to nearest")
+	# Offsets.
+	h.lateral_offset = 2.0
+	h.height_offset = 1.0
+	h.distance = 10.0
+	check(h.global_position.distance_to(Vector3(2, 1, -10)) < 0.01, "lateral and height offset, got %s" % str(h.global_position))
+	# A growing curve: the follower waits at the end and moves on.
+	var short_path := straight_path(10.0)
+	root.add_child(short_path)
+	var w := SplineFollower3D.new()
+	w.autoplay = false
+	w.speed = 5.0
+	w.wait_for_growth = true
+	short_path.add_child(w)
+	await process_frame
+	w.play()
+	w.advance(3.0)
+	check(w.distance == 10.0 and w.is_playing(), "waits at the end")
+	short_path.curve.add_point(Vector3(0, 0, -40))
+	w.advance(2.0)
+	check(absf(w.distance - 20.0) < 0.05, "moves on when the curve grew, got %.2f" % w.distance)
+	# Growing and trimming a SplinePath3D.
+	var snake := SplinePath3D.new()
+	snake.curve = Curve3D.new()
+	root.add_child(snake)
+	await process_frame
+	var added := 0
+	for i in 20:
+		if snake.append_point(Vector3(0, 0, -i * 0.5), 2.0) >= 0:
+			added += 1
+	check(added == 5 and snake.curve.point_count == 5, "append_point honors the minimum distance, added %d" % added)
+	var removed := snake.trim_start(5.0)
+	check(removed >= 1 and snake.curve.point_count >= 2 and snake.point_modes.size() == snake.curve.point_count, "trim_start drops old points, removed %d" % removed)
+	root.queue_free()
+
+
+func test_demo_skid() -> void:
+	# The demo's skid marks must be dark along their whole length (a fresh Gradient ends in white).
+	var gradient := preload("res://addons/spline_kit/demo/spline_demo.gd").skid_gradient()
+	var worst := 0.0
+	for i in 21:
+		var c := gradient.sample(i / 20.0)
+		worst = maxf(worst, maxf(c.r, maxf(c.g, c.b)))
+	check(worst < 0.1, "skid gradient stays dark, brightest channel %.2f" % worst)

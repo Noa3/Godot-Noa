@@ -23,7 +23,14 @@ Teil 3 (Version 1.2):
 - **Editor-Werkzeuge** (Plugin): Breiten-Griffe an jedem Punkt, Menü *Spline* in der 3D-Leiste, alles mit Rückgängig.
 - Kleinigkeiten: Objekte sinken in Hänge ein (`slope_sink`), dünnerer unregelmäßiger Schaum am Ufer, Linienfarben stimmen jetzt in Forward+ mit Compatibility überein.
 
-Folgt in weiteren Teilen: Folgen der Kurve im Spiel, 2D, Import von Unitys Splines.
+Teil 4 (Version 1.3):
+
+- **SplineFollower3D**: Folgen der Kurve im Spiel (Tempo in m/s, Rampe, Tempo-Kurve, Endverhalten, nächster Punkt, wachsende Kurve, auf einer Straße fahren).
+- Bordsteine und Schultern einer **SplineJunction3D** laufen um die runden Ecken (Maße und Materialien kommen von der angeschlossenen Straße).
+- `SplinePath3D.append_point()` und `trim_start()` für Kurven, die im Spiel wachsen (Schlange, Spur, Straße im Bau).
+- Demo mit fahrendem Auto. Die Bremsspuren waren zu hell (ein neuer `Gradient` hat als zweiten Punkt Weiß): behoben, plus Messprogramm `tests/measure_skid.gd`.
+
+Folgt in weiteren Teilen: 2D, Import von Unitys Splines.
 
 ## Installieren
 
@@ -142,11 +149,29 @@ Methoden: `set_point_mode`, `set_all_modes`, `set_point_width`, `insert_point_at
 
 Mit eingeschaltetem Plugin zeigt der Editor an jedem Punkt eine gelbe Querlinie mit zwei Griffen, die man zieht, um die Breite zu ändern (Strg rastet in 0,1-Schritten ein). Das Menü **Spline** in der 3D-Leiste (sichtbar, wenn eine `SplinePath3D` gewählt ist) schaltet alle Punkte auf einen Modus, unterteilt, kehrt um, rastet ein und setzt die Breiten zurück. Jeder Schritt ist ein Undo-Schritt. Den Modus eines einzelnen Punkts stellt man im Inspektor unter `point_modes` ein.
 
+## SplineFollower3D (Folgen im Spiel)
+
+`SplineFollower3D` bewegt sich selbst (oder den Knoten in `target`) mit einer Geschwindigkeit in Metern pro Sekunde an einer `Path3D` entlang. Die Strecke wird nach Bogenlänge gemessen, also ist das Tempo auf jeder Kurve gleichmäßig. Gegenüber `PathFollow3D` kommt dazu:
+
+| Einstellung | Bedeutung |
+| --- | --- |
+| `speed`, `acceleration` | Zieltempo (negativ = rückwärts) und wie schnell es erreicht wird (0 = sofort) |
+| `speed_curve` | Tempo-Faktor entlang der Strecke (x = Anteil 0 bis 1): langsamer in Kurven, schneller auf Geraden |
+| `loop_mode` | `STOP` (Signal `reached_end`), `LOOP` (Signal `looped`), `PING_PONG` |
+| `wait_for_growth` | bleibt am Ende stehen und fährt weiter, sobald die Kurve länger wird (Straße im Bau, wachsende Schlange) |
+| `look_ahead`, `rotation_smoothing`, `rotation_mode` | glatteres Drehen: Richtung von weiter vorn, weiche Drehung, ohne Drehung, nur Gieren |
+| `lateral_offset`, `height_offset` | Spur rechts der Fahrtrichtung, Höhe über der Kurve |
+| `surface` | eine `SplineMesh3D`: Position und Neigung kommen von der Straßenfläche samt Gelände statt von der bloßen Kurve |
+
+Abfragen: `get_nearest_distance(weltposition)` und `snap_to_nearest(weltposition)` (nächster Punkt der Kurve), `get_progress()`, `get_remaining()`, `get_current_speed()`, `get_frame_at(meter)`. `advance(delta)` bewegt von Hand (zum Testen oder für eigene Zeitsteuerung).
+
+Kurven, die wachsen: `SplinePath3D.append_point(position, min_abstand)` hängt einen Punkt an (gut jedes Bild aufrufbar), `trim_start(meter)` entfernt hinten Punkte.
+
 ## SplineJunction3D (Kreuzungen)
 
 `SplineJunction3D` dorthin stellen, wo sich Straßen treffen, und die Straßen (`Path3D` oder `SplinePath3D`) in `connections` eintragen. Von jeder Straße gilt das Ende, das dem Knoten am nächsten liegt. Die Fläche dazwischen wird gefüllt, die Ecken zwischen zwei Nachbarstraßen werden gerundet (`corner_rounding`, `corner_segments`). Das geht für Einmündungen, Kreuzungen mit vier oder mehr Armen und Knicke mit zwei. `width` ist die Fahrbahnbreite am Ende (mal Breitenfaktor des Endpunkts), `material` und `uv_scale` bestimmen das Aussehen, `ground_*` legt die Fläche auf den Boden.
 
-`snap_paths()` (Menü *Spline > Snap Roads to Junction*, mit Rückgängig für `SplinePath3D`) setzt die Enden der Straßen `mouth_distance` vor den Knoten und dreht sie, sodass sie gerade darauf zulaufen. Grenzen: Bordsteine und Schultern der Straßen enden an der Mündung (die Kreuzung selbst ist nur Fahrbahn), und die Fahrbahnmarkierung läuft in der Kreuzung nicht weiter.
+`snap_paths()` (Menü *Spline > Snap Roads to Junction*, mit Rückgängig für `SplinePath3D`) setzt die Enden der Straßen `mouth_distance` vor den Knoten und dreht sie, sodass sie gerade darauf zulaufen. `match_road` (an) übernimmt Bordstein, Schulter und Materialien von der ersten angeschlossenen Straße mit `SplineProfile.road(...)`, sodass beides um die Ecken weiterläuft (sonst `curb_*`, `shoulder`, `curb_material`, `shoulder_material` selbst setzen). Grenze: die Fahrbahnmarkierung läuft in der Kreuzung nicht weiter.
 
 ## Demo
 

@@ -30,11 +30,15 @@
 
 #include "godot_noa_compress_files.h"
 
+#include "core/config/project_settings.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/export/editor_export_preset.h"
 
 void GodotNoaCompressFilesPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const {
-	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_COMPRESS), false));
+	// Project templates switch this project setting on, so that the export presets the developer adds later
+	// start with Compress Files on. It is off for all other projects.
+	const bool on_for_new_presets = GLOBAL_GET(SETTING_DEFAULT_ON);
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_COMPRESS), on_for_new_presets));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_LEVEL, PROPERTY_HINT_ENUM, "Fast,Balanced,Strong,Maximum"), 2));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_CACHE), true));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_EXCLUDE, PROPERTY_HINT_MULTILINE_TEXT), "*.ogv, *.webm, *.mp4, *.mkv, *.mov"));

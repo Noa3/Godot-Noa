@@ -12,6 +12,11 @@ Measure beforehand what it would save with the tool described at the end.
 | `Compress Files Cache` (on) | Keeps compressed files in the editor's cache folder (`godot_noa_pack_compression`, never in the project, at most 4 GiB). A second export takes unchanged files from there instead of compressing again. |
 | `Compress Files Exclude` | Patterns of files that stay uncompressed. Default: video (`*.ogv, *.webm, *.mp4, *.mkv, *.mov`). |
 
+**New presets in template projects.** The 2D project templates set the project setting
+`export/compress_files/default_for_new_presets` to on. Every export preset you add to such a project then starts with
+`Compress Files` on (level `Strong`); you can still switch it off per preset. The setting is off in all other projects,
+so existing projects and presets do not change.
+
 What to know:
 
 - **Only Godot-Noa can read such a pack.** The pack gets format version 5 (same layout as version 4 plus a flag per

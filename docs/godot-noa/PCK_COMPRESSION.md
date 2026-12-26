@@ -1,14 +1,72 @@
-# Lossless compression of the exported pack: measure first
+# Lossless compression of the exported pack
 
-A `.pck` stores every file as it is, without compression. Before the format is changed to compress files, the
-size has to be measured on real games. This tool does that without changing anything:
+Export option **Compress Files** (off by default) stores files in the `.pck` compressed with Zstandard, losslessly.
+Measure beforehand what it would save with the tool described at the end.
+
+## Compress Files (export preset > Options > `Godot Noa`)
+
+| Option | What it does |
+| --- | --- |
+| `Compress Files` (off) | Compress files inside the pack. Only files that get at least 10% smaller are stored compressed, the others stay as they are (and load as fast as before). |
+| `Compress Files Level` | `Fast` (Zstd 3), `Balanced` (9), `Strong` (19, default), `Maximum` (22). Strong costs time only when exporting; unpacking is about as fast at every level. |
+| `Compress Files Cache` (on) | Keeps compressed files in the editor's cache folder (`godot_noa_pack_compression`, never in the project, at most 4 GiB). A second export takes unchanged files from there instead of compressing again. |
+| `Compress Files Exclude` | Patterns of files that stay uncompressed. Default: video (`*.ogv, *.webm, *.mp4, *.mkv, *.mov`). |
+
+What to know:
+
+- **Only Godot-Noa can read such a pack.** The pack gets format version 5 (same layout as version 4 plus a flag per
+  file) and only when at least one file is compressed. Stock Godot refuses it with "Pack version unsupported: 5"
+  instead of reading compressed bytes as if they were the files. Packs without compressed files stay version 4 and
+  load everywhere. Old version 2 to 4 packs load in Godot-Noa as before.
+- A compressed file is unpacked into memory when the game opens it, then reads and seeks work on that copy. That is
+  fine for textures, scenes and data. Files over 1 GiB are not compressed, and video is excluded by default,
+  because a video player reads big files piece by piece.
+- Compression happens when the pack is written, after all export plugins (so after a sprite atlas, for example),
+  and **before encryption**. Encrypted data does not compress, so the order matters: with PCK encryption on, files
+  are compressed first and then encrypted.
+- Patch packs (`--export-patch`) compress their changed files too and load on top of a compressed base. Delta-encoded
+  patch files, sparse packs and ZIP exports are not compressed (ZIP deflates anyway). The web export has its own
+  option (`Compress Download`, gzip of the whole download); with both on, files are compressed twice for little gain.
+- Several files are compressed at the same time on all cores.
+- **Steam** compresses its downloads itself, so players of a Steam game see little difference in download size; the
+  gain there is install size. A compressed pack also changes more bytes between two versions, which can make Steam
+  updates bigger than with a plain pack. Check with your own build before you decide.
+
+## What it saves (PC measurement, four public demo projects, Zstd 3 / Zstd 19)
+
+| Project | Pack | Saved |
+| --- | --- | --- |
+| truck_town | 5.7 MiB | 2% / ~3% |
+| platformer | 2.6 MiB | 37% (audio samples and scenes) |
+| material_testers | 158.9 MiB | 26% / 36% (textures 25% / 35%) |
+| global_illumination | 50.8 MiB | 75% / 76% (lightmap texture arrays) |
+
+GPU-compressed textures and lightmaps gain most; PNG, Ogg and fonts hardly shrink.
+
+## Load time
+
+A game pays for unpacking once per file, when it opens it. Test on the cloud machine with an unoptimized editor
+build (`optimize=none`, which makes Zstd about five times slower than in a release build) and warm file cache,
+1070 resources including 16 textures of 1024x1024, 13.9 MB uncompressed: loading all of them took 258 ms plain,
+275 ms at `Fast` and 322 ms at `Strong`. A release build is much faster, and a hard disk reads the smaller pack
+faster, so the real figure has to come from a release build on the target machine:
+
+    python3 tools/godot-noa/test_compress_files.py --editor <editor>      # correctness
+    godot --headless --path <empty project> --script tools/godot-noa/tests/bench_load.gd -- game.pck 7
+
+Run the last command on a plain and on a compressed pack and compare the milliseconds.
+
+## The measuring tool
+
+A `.pck` stores every file as it is unless Compress Files is on. This tool measures, without changing anything,
+what compressing the files of a pack would save:
 
     python3 tools/godot-noa/measure_pck_compression.py game.pck
     python3 tools/godot-noa/measure_pck_compression.py game.pck --levels 3 19 --min-size 0
 
 For each file type it prints how much smaller the files get with Zstandard (default levels 1, 3, 9, 19), how fast
 they unpack, and how much of the whole pack would be saved if only files that shrink by at least 10% were
-compressed. It reads a `.pck` or an executable with an embedded pack; encrypted files are counted but not
+compressed. Files that are already compressed by Compress Files are listed but not measured again. It reads a `.pck` or an executable with an embedded pack; encrypted files are counted but not
 measured (encrypted data does not compress). Needs `pip install zstandard`.
 
 ## What is already compressed in a pack
@@ -29,8 +87,5 @@ icons imported as textures, two glTF models, two fonts, 20 s of audio as WAV and
 | `.import` | 209 KiB | 13% | 15% | many tiny text files |
 | `.scn`, `.fontdata`, `.sample`, `.oggvorbisstr` | 1.8 MiB | 0 to 4% | 0 to 4% | already compressed |
 
-Whole pack: 7% at zstd 3, 15% at zstd 19. Unpacking runs at about 700 to 1200 MB/s per core at zstd 3 for
-textures, so load time is not the problem; the open question is files that are read with seek or streamed
-(audio, video, texture streaming) and PCK encryption, patch packs and Steam updates (Steam compresses
-downloads itself, and a compressed pack changes more bytes between versions). **These numbers come from
-noise images and are only a guide; the real answer needs packs of real games.**
+Whole pack: 7% at zstd 3, 15% at zstd 19. These numbers come from noise images and are only a guide; the PC
+measurement above is from real projects.

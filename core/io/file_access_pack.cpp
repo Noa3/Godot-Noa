@@ -30,8 +30,10 @@
 
 #include "file_access_pack.h"
 
+#include "core/io/compression.h"
 #include "core/io/file_access_encrypted.h"
 #include "core/io/file_access_patched.h"
+#include "core/io/marshalls.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "core/version.h"
@@ -46,7 +48,7 @@ Error PackedData::add_pack(const String &p_path, bool p_replace_files, uint64_t 
 	return ERR_FILE_UNRECOGNIZED;
 }
 
-void PackedData::add_path(const String &p_pkg_path, const String &p_path, uint64_t p_ofs, uint64_t p_size, const uint8_t *p_md5, PackSource *p_src, bool p_replace_files, bool p_encrypted, bool p_bundle, bool p_delta, const String &p_salt) {
+void PackedData::add_path(const String &p_pkg_path, const String &p_path, uint64_t p_ofs, uint64_t p_size, const uint8_t *p_md5, PackSource *p_src, bool p_replace_files, bool p_encrypted, bool p_bundle, bool p_delta, const String &p_salt, bool p_compressed) {
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5(simplified_path.md5_buffer());
 
@@ -56,6 +58,7 @@ void PackedData::add_path(const String &p_pkg_path, const String &p_path, uint64
 	pf.encrypted = p_encrypted;
 	pf.bundle = p_bundle;
 	pf.delta = p_delta;
+	pf.compressed = p_compressed;
 	pf.pack = p_pkg_path;
 	pf.salt = p_salt;
 	pf.offset = p_ofs;
@@ -292,10 +295,15 @@ bool PackedSourcePCK::try_open_pack(const String &p_path, bool p_replace_files, 
 	uint32_t ver_minor = f->get_32();
 	uint32_t ver_patch = f->get_32(); // Not used for validation.
 
-	ERR_FAIL_COND_V_MSG(version != PACK_FORMAT_VERSION_V4 && version != PACK_FORMAT_VERSION_V3 && version != PACK_FORMAT_VERSION_V2, false, vformat("Pack version unsupported: %d.", version));
+	ERR_FAIL_COND_V_MSG(version != PACK_FORMAT_VERSION_V5 && version != PACK_FORMAT_VERSION_V4 && version != PACK_FORMAT_VERSION_V3 && version != PACK_FORMAT_VERSION_V2, false, vformat("Pack version unsupported: %d.", version));
 	ERR_FAIL_COND_V_MSG(ver_major > GODOT_VERSION_MAJOR || (ver_major == GODOT_VERSION_MAJOR && ver_minor > GODOT_VERSION_MINOR), false, vformat("Pack created with a newer version of the engine: %d.%d.%d.", ver_major, ver_minor, ver_patch));
 
 	uint32_t pack_flags = f->get_32();
+	// Version 5 is the layout of version 4 with compressed files; treat it as 4 from here on.
+	if (version == PACK_FORMAT_VERSION_V5) {
+		ERR_FAIL_COND_V_MSG(!(pack_flags & PACK_COMPRESSED_FILES), false, "Pack version 5 without compressed-files flag is unsupported.");
+		version = PACK_FORMAT_VERSION_V4;
+	}
 	bool enc_directory = (pack_flags & PACK_DIR_ENCRYPTED);
 	bool rel_filebase = (pack_flags & PACK_REL_FILEBASE); // Note: Always enabled for V3.
 	bool sparse_bundle = (pack_flags & PACK_SPARSE_BUNDLE);
@@ -366,7 +374,7 @@ bool PackedSourcePCK::try_open_pack(const String &p_path, bool p_replace_files, 
 		if (flags & PACK_FILE_REMOVAL) { // The file was removed.
 			PackedData::get_singleton()->remove_path(path);
 		} else {
-			PackedData::get_singleton()->add_path(p_path, path, file_base + ofs, size, md5, this, p_replace_files, (flags & PACK_FILE_ENCRYPTED), sparse_bundle, (flags & PACK_FILE_DELTA), salt);
+			PackedData::get_singleton()->add_path(p_path, path, file_base + ofs, size, md5, this, p_replace_files, (flags & PACK_FILE_ENCRYPTED), sparse_bundle, (flags & PACK_FILE_DELTA), salt, (flags & PACK_FILE_COMPRESSED));
 		}
 	}
 
@@ -433,6 +441,9 @@ Error FileAccessPack::open_internal(const String &p_path, int p_mode_flags) {
 }
 
 bool FileAccessPack::is_open() const {
+	if (in_memory) {
+		return true;
+	}
 	if (f.is_valid()) {
 		return f->is_open();
 	} else {
@@ -441,7 +452,7 @@ bool FileAccessPack::is_open() const {
 }
 
 void FileAccessPack::seek(uint64_t p_position) {
-	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
+	ERR_FAIL_COND_MSG(f.is_null() && !in_memory, "File must be opened before use.");
 
 	if (p_position > pf.size) {
 		eof = true;
@@ -449,7 +460,9 @@ void FileAccessPack::seek(uint64_t p_position) {
 		eof = false;
 	}
 
-	f->seek(off + p_position);
+	if (!in_memory) {
+		f->seek(off + p_position);
+	}
 	pos = p_position;
 }
 
@@ -470,7 +483,7 @@ bool FileAccessPack::eof_reached() const {
 }
 
 uint64_t FileAccessPack::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
-	ERR_FAIL_COND_V_MSG(f.is_null(), -1, "File must be opened before use.");
+	ERR_FAIL_COND_V_MSG(f.is_null() && !in_memory, -1, "File must be opened before use.");
 	ERR_FAIL_COND_V(!p_dst && p_length > 0, -1);
 
 	if (eof) {
@@ -488,16 +501,22 @@ uint64_t FileAccessPack::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
 	if (to_read <= 0) {
 		return 0;
 	}
+	if (in_memory) {
+		memcpy(p_dst, unpacked.ptr() + (pos - to_read), to_read);
+		return to_read;
+	}
 	f->get_buffer(p_dst, to_read);
 
 	return to_read;
 }
 
 void FileAccessPack::set_big_endian(bool p_big_endian) {
-	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
+	ERR_FAIL_COND_MSG(f.is_null() && !in_memory, "File must be opened before use.");
 
 	FileAccess::set_big_endian(p_big_endian);
-	f->set_big_endian(p_big_endian);
+	if (f.is_valid()) {
+		f->set_big_endian(p_big_endian);
+	}
 }
 
 Error FileAccessPack::get_error() const {
@@ -521,6 +540,37 @@ bool FileAccessPack::file_exists(const String &p_name) {
 
 void FileAccessPack::close() {
 	f = Ref<FileAccess>();
+	unpacked.clear();
+	in_memory = false;
+}
+
+// Reads a compressed file from the pack: a header (magic, method, size of the compressed data), then the data.
+// Returns an empty string on success, otherwise what went wrong.
+static String _unpack_compressed(const Ref<FileAccess> &p_file, uint64_t p_unpacked_size, Vector<uint8_t> &r_out) {
+	uint8_t header[PACK_COMPRESSED_HEADER_SIZE];
+	if (p_file->get_buffer(header, PACK_COMPRESSED_HEADER_SIZE) != PACK_COMPRESSED_HEADER_SIZE) {
+		return "can't read the compressed data.";
+	}
+	const uint32_t magic = decode_uint32(header);
+	const uint32_t method = decode_uint32(header + 4);
+	const uint64_t packed_size = decode_uint64(header + 8);
+	if (magic != PACK_COMPRESSED_MAGIC || method != PACK_COMPRESSED_METHOD_ZSTD) {
+		return "the compressed data is damaged or uses an unknown method.";
+	}
+	if (packed_size > INT32_MAX || p_unpacked_size > INT32_MAX) {
+		return "the file is too large.";
+	}
+	Vector<uint8_t> packed;
+	packed.resize(packed_size);
+	if (p_file->get_buffer(packed.ptrw(), packed_size) != packed_size) {
+		return "can't read the compressed data.";
+	}
+	r_out.resize(p_unpacked_size);
+	const int64_t got = Compression::decompress(r_out.ptrw(), p_unpacked_size, packed.ptr(), packed_size, Compression::MODE_ZSTD);
+	if (got != (int64_t)p_unpacked_size) {
+		return "can't unpack the data.";
+	}
+	return String();
 }
 
 FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFile &p_file, const Vector<uint8_t> &p_decryption_key) {
@@ -576,6 +626,17 @@ FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFil
 		ERR_FAIL_COND_MSG(err != OK, vformat(R"(Can't open encrypted pack-referenced file "%s" from pack "%s" due to error "%s".)", p_path, pf.pack, error_names[err]));
 		f = fae;
 		off = 0;
+	}
+
+	if (pf.compressed) {
+		const String problem = _unpack_compressed(f, pf.size, unpacked);
+		f = Ref<FileAccess>(); // Never serve the compressed bytes as the file.
+		if (problem.is_empty()) {
+			in_memory = true;
+		} else {
+			unpacked.clear();
+			ERR_PRINT(vformat(R"(Can't open pack-referenced file "%s" from pack "%s": %s)", p_path, pf.pack, problem));
+		}
 	}
 	pos = 0;
 	eof = false;

@@ -129,3 +129,5 @@ profile itself (see below), worth it only for projects that are sure to have no 
 
 Web template sizes with identical flags (same machine, `optimize=size lto=none threads=no`): full template wasm 32.3 MB
 (zip 9.85 MB); slim 2D 21.0 MB (zip 6.57 MB, -35 %); slim 3D (`truck_town`) 23.8 MB (zip 7.34 MB, -26 %).
+
+See `SLIM_PARTS.md` for what each engine part costs in the web template and which ones are left out automatically.

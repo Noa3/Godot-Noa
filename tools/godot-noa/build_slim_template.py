@@ -122,6 +122,12 @@ def main():
         help="Template for a dedicated server: no window system, graphics API, renderer or sound driver, and the "
         "server_runtime module stays in. The template only runs headless (as the 'dedicated_server' export does).",
     )
+    ap.add_argument(
+        "--keep-all-parts",
+        action="store_true",
+        help="Web: do not leave out the JPEG decoder and TLS/Crypto (mbedtls) even if the project provably does not use "
+        "them (about 2 % and 2.3 % of the wasm, see slim_parts_scan.py).",
+    )
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--export-preset", help="Also export the project with this preset using the slim template.")
     ap.add_argument("--export-path", help="Output path for --export-preset.")
@@ -157,10 +163,27 @@ def main():
                 "(user input, downloads) is not known: it needs the advanced text server if it is in such a script."
             )
 
+    drop_parts = []
+    if args.platform == "web" and not args.keep_all_parts and not args.server:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import json
+
+        import slim_parts_scan
+
+        wanted_keep = {m.strip() for m in args.keep_modules.split(",") if m.strip()}
+        drop_parts, notes = slim_parts_scan.parts_to_drop(
+            project, json.loads(profile.read_text(encoding="utf-8")), "web"
+        )
+        drop_parts = [(m, why) for m, why in drop_parts if m not in wanted_keep]
+        for module, why in drop_parts:
+            print(f"Leaving out engine part {module}: {why}")
+        for note in notes:
+            print(note)
+
     keep_modules = args.keep_modules
     if args.server:
         keep_modules = (keep_modules + "," if keep_modules else "") + "server_runtime"
-    if keep_modules or args.server or fallback_text:
+    if keep_modules or args.server or fallback_text or drop_parts:
         import json
 
         data = json.loads(profile.read_text(encoding="utf-8"))
@@ -173,6 +196,8 @@ def main():
             data["disabled_classes"] = [c for c in data.get("disabled_classes", []) if c not in SERVER_KEEP_CLASSES]
             if "used_classes" in data:
                 data["used_classes"] = sorted(set(data["used_classes"]) | set(SERVER_KEEP_CLASSES))
+        for module, _why in drop_parts:
+            data.setdefault("disabled_build_options", {})[f"module_{module}_enabled"] = False
         if fallback_text:
             options = data.setdefault("disabled_build_options", {})
             options["module_text_server_adv_enabled"] = False

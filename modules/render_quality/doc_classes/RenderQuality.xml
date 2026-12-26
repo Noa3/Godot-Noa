@@ -4,7 +4,7 @@
 		Quality levels for 3D rendering that the player can switch at runtime.
 	</brief_description>
 	<description>
-		[RenderQuality] bundles the 3D quality settings of a game into four levels: [constant LEVEL_LOW], [constant LEVEL_MEDIUM], [constant LEVEL_HIGH] and [constant LEVEL_ULTRA]. A level sets anti-aliasing, 3D resolution scale, shadow resolution and filtering, texture filtering, mesh level of detail, and the quality of screen-space ambient occlusion, indirect lighting, reflections, subsurface scattering, SDFGI and volumetric fog. It also decides which of these effects an [Environment] may use: an effect is on when the [Environment] asks for it and the level allows it.
+		[RenderQuality] bundles the 3D quality settings of a game into four levels: [constant LEVEL_LOW], [constant LEVEL_MEDIUM], [constant LEVEL_HIGH] and [constant LEVEL_ULTRA]. A level sets anti-aliasing, 3D resolution scale, shadow resolution and filtering, texture filtering, mesh level of detail, and the quality of screen-space ambient occlusion, indirect lighting, reflections, subsurface scattering, SDFGI and volumetric fog. From Medium upwards the levels also switch on the BBLight probe visibility test of SDFGI ([code]rendering/global_illumination/bblight/*[/code]) and restore the project's values at [constant LEVEL_CUSTOM]. It also decides which of these effects an [Environment] may use: an effect is on when the [Environment] asks for it and the level allows it.
 		The level is chosen with the project setting [code]rendering/quality/level[/code]. New projects created from a Godot-Noa template start with [constant LEVEL_HIGH]. The default [constant LEVEL_CUSTOM] does nothing, so the individual project settings stay in charge and existing projects keep their look.
 		[codeblock]
 		func _on_quality_option_selected(index):
@@ -22,6 +22,12 @@
 				Returns the English name of [param level], for example [code]"High"[/code].
 			</description>
 		</method>
+		<method name="get_gi_tier" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the rung of the global illumination ladder in use, from [code]0[/code] (cheapest) to [code]4[/code], or [code]-1[/code] when no ladder is active (level [constant LEVEL_LOW], or [constant LEVEL_CUSTOM] without a [member gi_budget_ms]). See [member gi_budget_ms].
+			</description>
+		</method>
 		<method name="sync_environments">
 			<return type="void" />
 			<description>
@@ -30,11 +36,24 @@
 		</method>
 	</methods>
 	<members>
+		<member name="gi_budget_ms" type="float" setter="set_gi_budget_ms" getter="get_gi_budget_ms" default="0.0">
+			[b]Godot-Noa only.[/b] BBLight time budget in milliseconds of GPU time per frame, [code]0[/code] for off. The project setting is [code]rendering/global_illumination/bblight/time_budget_ms[/code].
+			SDFGI global illumination is expensive, and how much of it a card can afford depends on the card and the scene. With a budget, the game measures the GPU time of its frames and moves along a ladder of five rungs: from 8 rays, half resolution GI and slow light updates (rung 0) up to 32 rays, full resolution and fast light updates (rung 4). When the frames stay over the budget for about a second, it steps down one rung (faster when far over). When they stay well under the budget for several seconds, it tries one rung up, and undoes that when the frame goes over the budget again, waiting longer for the next try.
+			The ladder starts at the highest rung the [member level] allows: [constant LEVEL_MEDIUM] up to rung 1, [constant LEVEL_HIGH] up to rung 3, [constant LEVEL_ULTRA] up to rung 4. At [constant LEVEL_LOW] SDFGI is off. At [constant LEVEL_CUSTOM] a budget allows all five rungs and changes only the ray count, half resolution GI and light update speed.
+			The budget covers the whole frame, not only global illumination, and only global illumination is changed. If the rest of the frame is already over the budget, the ladder stays at rung 0.
+			[b]Note:[/b] Needs a graphics driver that reports GPU render time (Vulkan, Direct3D 12, Metal). Without it, the budget is ignored and a warning is printed. The Compatibility renderer has no SDFGI, so nothing happens there.
+		</member>
 		<member name="level" type="int" setter="set_level" getter="get_level" enum="RenderQuality.Level" default="0">
 			The current quality level. Setting it applies the level immediately and emits [signal level_changed].
 		</member>
 	</members>
 	<signals>
+		<signal name="gi_tier_changed">
+			<param index="0" name="tier" type="int" />
+			<description>
+				Emitted when the rung of the global illumination ladder changes, by a new level or by the time budget. See [member gi_budget_ms].
+			</description>
+		</signal>
 		<signal name="level_changed">
 			<param index="0" name="level" type="int" />
 			<description>
@@ -50,13 +69,13 @@
 			For weak graphics cards and integrated graphics. FXAA, 3D rendering at 77 % with FSR 1.0 upscaling, hard shadows at 2048, no screen-space effects, no glow.
 		</constant>
 		<constant name="LEVEL_MEDIUM" value="2" enum="Level">
-			SMAA, soft shadows at 4096, ambient occlusion and glow. No indirect lighting, reflections or volumetric fog.
+			SMAA, soft shadows at 4096, ambient occlusion and glow. SDFGI with half resolution GI and few rays when the [Environment] enables it (rungs 0 to 1, see [member gi_budget_ms]). No screen-space indirect lighting, reflections or volumetric fog.
 		</constant>
 		<constant name="LEVEL_HIGH" value="3" enum="Level">
-			2× MSAA with SMAA, medium soft shadows, ambient occlusion, screen-space indirect lighting, screen-space reflections, glow, volumetric fog. No SDFGI.
+			2× MSAA with SMAA, medium soft shadows, ambient occlusion, screen-space indirect lighting, screen-space reflections, glow, volumetric fog, and SDFGI when the [Environment] enables it (rungs 0 to 3, see [member gi_budget_ms]).
 		</constant>
 		<constant name="LEVEL_ULTRA" value="4" enum="Level">
-			4× MSAA with SMAA, 8192 shadows with the best filter, full-resolution ambient occlusion and reflections, 16× anisotropic filtering, and SDFGI global illumination when the [Environment] enables it.
+			4× MSAA with SMAA, 8192 shadows with the best filter, full-resolution ambient occlusion and reflections, 16× anisotropic filtering, and SDFGI global illumination with all five rungs when the [Environment] enables it.
 		</constant>
 	</constants>
 </class>

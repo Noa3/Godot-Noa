@@ -13,6 +13,10 @@ extends Node3D
 #   --thin=<m>        wall thickness (default 0.3)
 #   --out=<file.png>  screenshot file (default user://shot.png)
 #   --frames=<n>      frames to wait (default 40)
+#   --level=<0..4>    RenderQuality level (0 = custom, 1 = low ... 4 = ultra); levels switch BBLight on themselves
+#   --budget=<ms>     BBLight time budget; prints the tier changes
+#   --back            at the end switch back to level 0 and print the BBLight settings (must be the project's again)
+#   --seconds=<s>     with --budget: how long to run (default 20)
 
 var thick := 0.3
 var door := false
@@ -36,6 +40,9 @@ func _ready() -> void:
 	var cam := "in"
 	var out := "user://shot.png"
 	var frames := 40
+	var level := -1
+	var budget := 0.0
+	var seconds := 20.0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
@@ -53,6 +60,12 @@ func _ready() -> void:
 			out = a.substr(6)
 		elif a.begins_with("--frames="):
 			frames = int(a.substr(9))
+		elif a.begins_with("--level="):
+			level = int(a.substr(8))
+		elif a.begins_with("--budget="):
+			budget = float(a.substr(9))
+		elif a.begins_with("--seconds="):
+			seconds = float(a.substr(10))
 
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/enabled", bb == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/quality", quality)
@@ -112,6 +125,14 @@ func _ready() -> void:
 	c.fov = 75
 	c.current = true
 
+	if level >= 0:
+		RenderQuality.set_level(level)
+	if budget > 0.0:
+		RenderQuality.gi_budget_ms = budget
+		RenderQuality.gi_tier_changed.connect(func(t): print("TIER ", t, " at ", snappedf(Time.get_ticks_msec() / 1000.0, 0.1), " s, gpu ms ", snappedf(RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), 0.1)))
+		var t0 := Time.get_ticks_msec()
+		while (Time.get_ticks_msec() - t0) / 1000.0 < seconds:
+			await get_tree().process_frame
 	for i in frames:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
@@ -125,4 +146,9 @@ func _ready() -> void:
 			var col: Color = small.get_pixel(x, y)
 			sum += col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722
 	print("MEAN_LUMA ", snappedf(sum / (32.0 * 18.0), 0.0001), " bb=", bb, " quality=", quality, " cam=", cam, " door=", door)
+	if "--back" in OS.get_cmdline_user_args():
+		RenderQuality.set_level(0)
+		print("BACK tier ", RenderQuality.get_gi_tier(), " bblight=", ProjectSettings.get_setting("rendering/global_illumination/bblight/enabled"), "/", ProjectSettings.get_setting("rendering/global_illumination/bblight/quality"))
+	if level >= 0:
+		print("LEVEL ", level, " tier ", RenderQuality.get_gi_tier(), " bblight=", ProjectSettings.get_setting("rendering/global_illumination/bblight/enabled"), "/", ProjectSettings.get_setting("rendering/global_illumination/bblight/quality"), " gpu ms ", RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
 	get_tree().quit()

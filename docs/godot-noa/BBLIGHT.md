@@ -55,7 +55,7 @@ Daraus ergeben sich die Lücken, die BBLight schließen soll:
 | Stufe | Inhalt | Aufwand | Stand |
 |---|---|---|---|
 | 1 | **Sondensichtbarkeit**: weniger Lecks | klein | **dieser PR** |
-| 2 | **Zeitbudget**: Qualitätsstufen und ein Regler, der Strahlen, Konvergenzzeit, Kaskaden und Halbauflösung an eine Ziel-Bildzeit anpasst; Einbindung in die Qualitätsstufen (`RenderQuality`) | klein bis mittel | nächste Stufe |
+| 2 | **Zeitbudget**: eine Leiter mit 5 GI-Stufen und ein Regler, der anhand der gemessenen GPU-Zeit eine Stufe wählt; eingebunden in die Qualitätsstufen Low bis Ultra (`RenderQuality`) | klein bis mittel | **eigener PR, auf PR 151 gestapelt** |
 | 3 | **Bewegte Objekte**: Mesh-Distanzfelder (Rang 8 in BILDQUALITAET.md) für wenige große bewegliche Objekte, einfach beleuchtet | groß | Noa entscheidet, ob |
 | 4 | **Detail-Pass**: kurze Strahlen im Distanzfeld je Pixel bei halber oder Viertel-Auflösung, zeitlich gemittelt, über die vorhandene SSIL-Entrauschung | mittel bis groß | später |
 | 5 | **RT-Backend**: Sondenstrahlen per Ray Query auf RT-Karten, SDF auf allen anderen | mittel | nach der Pfadverfolgung |
@@ -117,6 +117,51 @@ betroffen (SDFGI gibt es dort nicht).
 - An einzelnen Ecken bleibt eine dünne, schwache Linie (Zellgröße), siehe Bild.
 - Kosten: bis zu 8 Strahlen je Bildpunkt im GI-Pass. Gemessen ist nur in der Cloud mit
   Software-Vulkan, die echte Bildzeit auf der RTX 5090, 3080 und der iGPU fehlt noch.
+
+## Stufe 2: Zeitbudget und Qualitätsleiter
+
+**Idee.** SDFGI kostet je nach Karte und Szene sehr unterschiedlich viel. Statt einer festen Einstellung
+gibt es eine **Leiter mit 5 Stufen**, und ein kleiner Regler wählt anhand der gemessenen GPU-Zeit die
+höchste Stufe, die ins Budget passt. Das Budget (`rendering/global_illumination/bblight/time_budget_ms`
+oder `RenderQuality.gi_budget_ms`, 0 = aus) gilt für die ganze Bildzeit, verändert wird aber nur die GI.
+
+| Stufe | Strahlen je Sonde und Frame | GI-Auflösung | Licht-Update | BBLight-Qualität |
+|---|---|---|---|---|
+| 0 | 8 | halb | 16 Frames | Niedrig |
+| 1 | 16 | halb | 8 Frames | Niedrig |
+| 2 | 16 | voll | 4 Frames | Mittel |
+| 3 | 32 | voll | 2 Frames | Hoch |
+| 4 | 32 | voll | 2 Frames | Ultra |
+
+Die Werte sind eine **erste Schätzung** und warten auf Messungen auf echten Karten. Nicht auf der Leiter:
+Konvergenzzeit (Umschalten baut SDFGI neu auf, das gäbe ein Ruckeln und kurzes Dunkel) und Kaskaden
+(hängen am `Environment`). Die Konvergenzzeit legt deshalb die Qualitätsstufe fest.
+
+**Qualitätsstufen.** Low: kein SDFGI (wie bisher). Medium: SDFGI erlaubt, Stufen 0 bis 1, 15 Frames Konvergenz.
+High: Stufen 0 bis 3, 10 Frames. Ultra: Stufen 0 bis 4, 10 Frames. Vorher war SDFGI erst ab Ultra erlaubt.
+Ab Medium schalten die Stufen auch den BBLight-Sichtbarkeitstest ein und stellen beim Wechsel zu
+`LEVEL_CUSTOM` die Werte des Projekts wieder her. Wie bisher gilt eine Stufe nur, wenn das `Environment`
+SDFGI selbst anschaltet.
+
+**Regler** (`modules/render_quality/gi_budget.h`, ohne Engine-Abhängigkeit, getrennt testbar):
+- Gleitender Mittelwert der GPU-Zeit (Zeitkonstante 0,5 s).
+- Runter: Mittelwert eine Sekunde über dem Budget, bei mehr als 150 Prozent des Budgets schon nach 0,3 s.
+- Rauf: Mittelwert mindestens 4 s unter 75 Prozent des Budgets. Der Schritt ist auf Probe: geht das Bild
+  danach wieder übers Budget, wird er zurückgenommen und der nächste Versuch wartet doppelt so lange (bis 64 s).
+- Nach jedem Schritt wird der Mittelwert kurz nicht beachtet (1,5 s, bei stark überzogenem Budget 0,5 s).
+- Liefert der Treiber keine GPU-Zeit, wird das Budget nach 300 Frames mit einer Warnung ignoriert.
+
+**Test.**
+- Simulation des Reglers ohne Engine: `g++ -std=c++17 -I modules/render_quality tests/bblight/test_gi_budget.cpp -o /tmp/t && /tmp/t`
+  (Sechs Fälle: pendelt sich ein, fällt bei schwererer Szene, steigt langsam wieder, schnell bei starker
+  Überschreitung, aus bei Budget 0, wenig Wechsel bei Rauschen. Ergebnis: OK.)
+- In der Engine (Software-Vulkan, die dortige GPU-Zeit liegt bei 100 bis 400 ms): `--level=4 --budget=200`
+  in `tests/bblight` geht von Stufe 4 auf Stufe 1, probiert Stufe 2 und bleibt dort. Mit
+  `GODOT_NOA_FAKE_GPU_MS=14 ... --budget=16.6` (vorgetäuschte Zeit, 3 ms je Stufe) landet es nach 7 s auf Stufe 0.
+- Stufen setzen die Werte: Level 2/3/4 melden Stufe 1/3/4, Level 1 keine Stufe; `--back` stellt die
+  Projektwerte wieder her; Level 0 mit Budget lässt die BBLight-Einstellungen des Projekts in Ruhe.
+- Nicht getestet: echte GPU-Zeiten und ob die Stufenwerte auf RTX 5090, 3080 und iGPU sinnvolle Abstände
+  haben (Bildzeit je Stufe messen und die Tabelle anpassen), VR, Wechsel der Szene mit anderem `Environment`.
 
 ## Test (Stand 2026-12-26)
 

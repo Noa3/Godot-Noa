@@ -68,6 +68,14 @@
 				Adds a simple value (boolean, number, string, vector or color), stored with its type. Up to 1024 bytes. Use it for rare values such as names.
 			</description>
 		</method>
+		<method name="add_world_position">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="bits" type="int" default="20" />
+			<description>
+				Adds an exact world position (a [code]WorldPosition[/code] of the large world module): the space and cell as small whole numbers and the offset inside the cell with [param bits] bits per axis (20 bits are about 1 mm in a cell of 1024 m). Needs the large world module in the build.
+			</description>
+		</method>
 		<method name="add_vector2">
 			<return type="void" />
 			<param index="0" name="name" type="String" />
@@ -124,6 +132,14 @@
 				Returns the name of a field.
 			</description>
 		</method>
+		<method name="values_equal" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="a" type="Array" />
+			<param index="1" name="b" type="Array" />
+			<description>
+				Returns [code]true[/code] if both states pack to the same bits, that is, if they cannot be told apart on the network.
+			</description>
+		</method>
 		<method name="quantize" qualifiers="const">
 			<return type="Array" />
 			<param index="0" name="values" type="Array" />
@@ -161,6 +177,9 @@
 		</constant>
 		<constant name="FIELD_VARIANT" value="7" enum="FieldType">
 			A simple value such as a string.
+		</constant>
+		<constant name="FIELD_WORLD_POSITION" value="8" enum="FieldType">
+			An exact world position.
 		</constant>
 	</constants>
 </class>

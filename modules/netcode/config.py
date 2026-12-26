@@ -17,6 +17,7 @@ def get_doc_classes():
         "NetBitWriter",
         "NetClock",
         "NetInterpolator",
+        "NetReplicator",
         "NetSimulatedPeer",
         "NetSnapshotBuffer",
         "NetStateSchema",

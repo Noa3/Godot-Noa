@@ -27,6 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+
 #pragma once
 
 #include "net_bit_stream.h"
@@ -48,6 +49,7 @@ public:
 		FIELD_QUATERNION,
 		FIELD_ANGLE,
 		FIELD_VARIANT,
+		FIELD_WORLD_POSITION,
 	};
 
 	struct Field {
@@ -87,10 +89,17 @@ public:
 	void add_quaternion(const String &p_name, int p_bits = 10);
 	void add_angle(const String &p_name, int p_bits = 12);
 	void add_variant(const String &p_name);
+	void add_world_position(const String &p_name, int p_bits = 20);
 
 	// Returns the values as the receiver sees them after packing and unpacking.
 	Array quantize(const Array &p_values) const;
 	PackedByteArray encode(const Array &p_values, const Array &p_baseline = Array()) const;
+	// The same, into a stream that holds more than one state. Returns false if the values do not fit the schema.
+	bool encode_into(NetBitWriter *p_writer, const Array &p_values, const Array &p_baseline = Array()) const;
+	// Reads one state from the stream and leaves the stream after it. Returns an empty array if a baseline was
+	// needed and is missing (the stream is still advanced past the state); check the reader's is_valid() for damage.
+	Array decode_from(NetBitReader *p_reader, const Array &p_baseline = Array()) const;
+	bool values_equal(const Array &p_a, const Array &p_b) const;
 	// Returns an empty array if the data is damaged or does not fit the schema.
 	Array decode(const PackedByteArray &p_bytes, const Array &p_baseline = Array()) const;
 };

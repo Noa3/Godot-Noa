@@ -27,6 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+
 #include "net_state_schema.h"
 
 #include "core/io/marshalls.h"
@@ -46,6 +47,8 @@ void NetStateSchema::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_quaternion", "name", "bits"), &NetStateSchema::add_quaternion, DEFVAL(10));
 	ClassDB::bind_method(D_METHOD("add_angle", "name", "bits"), &NetStateSchema::add_angle, DEFVAL(12));
 	ClassDB::bind_method(D_METHOD("add_variant", "name"), &NetStateSchema::add_variant);
+	ClassDB::bind_method(D_METHOD("add_world_position", "name", "bits"), &NetStateSchema::add_world_position, DEFVAL(20));
+	ClassDB::bind_method(D_METHOD("values_equal", "a", "b"), &NetStateSchema::values_equal);
 	ClassDB::bind_method(D_METHOD("quantize", "values"), &NetStateSchema::quantize);
 	ClassDB::bind_method(D_METHOD("encode", "values", "baseline"), &NetStateSchema::encode, DEFVAL(Array()));
 	ClassDB::bind_method(D_METHOD("decode", "bytes", "baseline"), &NetStateSchema::decode, DEFVAL(Array()));
@@ -60,6 +63,7 @@ void NetStateSchema::_bind_methods() {
 	BIND_ENUM_CONSTANT(FIELD_QUATERNION);
 	BIND_ENUM_CONSTANT(FIELD_ANGLE);
 	BIND_ENUM_CONSTANT(FIELD_VARIANT);
+	BIND_ENUM_CONSTANT(FIELD_WORLD_POSITION);
 }
 
 void NetStateSchema::set_fields(const Array &p_fields) {
@@ -71,7 +75,7 @@ void NetStateSchema::set_fields(const Array &p_fields) {
 		Field f;
 		f.name = d.get("name", "");
 		const int type = d.get("type", FIELD_FLOAT);
-		ERR_FAIL_INDEX(type, FIELD_VARIANT + 1);
+		ERR_FAIL_INDEX(type, FIELD_WORLD_POSITION + 1);
 		f.type = FieldType(type);
 		f.min = d.get("min", 0.0);
 		f.max = d.get("max", 1.0);
@@ -239,6 +243,26 @@ bool NetStateSchema::_is_safe_variant_data(const PackedByteArray &p_bytes) {
 	return true;
 }
 
+void NetStateSchema::add_world_position(const String &p_name, int p_bits) {
+	ERR_FAIL_COND(p_bits < 4 || p_bits > 32);
+	Field f;
+	f.name = p_name;
+	f.type = FIELD_WORLD_POSITION;
+	f.bits = p_bits;
+	ADD_FIELD_OR_FAIL(f);
+}
+
+// The exact world position of the large world module is used by name, so that this module does not depend on it.
+static double _world_cell_size() {
+	const MethodBind *mb = ClassDB::get_method(SNAME("WorldPosition"), SNAME("get_cell_size"));
+	if (!mb) {
+		return 1024.0;
+	}
+	Callable::CallError err;
+	const Variant v = mb->call(nullptr, nullptr, 0, err);
+	return err.error == Callable::CallError::CALL_OK ? double(v) : 1024.0;
+}
+
 int NetStateSchema::_int_bits(const Field &p_field) {
 	const uint64_t range = uint64_t(p_field.max - p_field.min);
 	int bits = 0;
@@ -272,6 +296,25 @@ void NetStateSchema::_write_field(NetBitWriter *p_writer, const Field &p_field, 
 		case FIELD_ANGLE:
 			p_writer->write_angle(double(p_value), p_field.bits);
 			break;
+		case FIELD_WORLD_POSITION: {
+			Object *obj = p_value;
+			const double half = _world_cell_size() * 0.5;
+			if (!obj || !ClassDB::is_parent_class(obj->get_class_name(), SNAME("WorldPosition"))) {
+				ERR_PRINT(vformat("NetStateSchema: field '%s' needs a WorldPosition.", p_field.name));
+				p_writer->write_varint(0);
+				p_writer->write_zigzag(0);
+				p_writer->write_zigzag(0);
+				p_writer->write_zigzag(0);
+				p_writer->write_vector3(Vector3(), -half, half, p_field.bits);
+				break;
+			}
+			const Vector3i cell = obj->get(SNAME("cell"));
+			p_writer->write_varint(uint64_t(int(obj->get(SNAME("space_id")))));
+			p_writer->write_zigzag(cell.x);
+			p_writer->write_zigzag(cell.y);
+			p_writer->write_zigzag(cell.z);
+			p_writer->write_vector3(obj->get(SNAME("offset")), -half, half, p_field.bits);
+		} break;
 		case FIELD_VARIANT: {
 			// Only simple values: objects, arrays and dictionaries cannot be decoded from the network safely.
 			int len = 0;
@@ -316,6 +359,28 @@ Variant NetStateSchema::_read_field(NetBitReader *p_reader, const Field &p_field
 			return p_reader->read_quaternion(p_field.bits);
 		case FIELD_ANGLE:
 			return p_reader->read_angle(p_field.bits);
+		case FIELD_WORLD_POSITION: {
+			const uint64_t space = p_reader->read_varint();
+			const int64_t cx = p_reader->read_zigzag();
+			const int64_t cy = p_reader->read_zigzag();
+			const int64_t cz = p_reader->read_zigzag();
+			const double half = _world_cell_size() * 0.5;
+			const Vector3 offset = p_reader->read_vector3(-half, half, p_field.bits);
+			if (!p_reader->is_valid() || space > uint64_t(INT32_MAX) || Math::abs(cx) > INT32_MAX || Math::abs(cy) > INT32_MAX || Math::abs(cz) > INT32_MAX) {
+				p_reader->invalidate();
+				return Variant();
+			}
+			Variant created = ClassDB::instantiate(SNAME("WorldPosition"));
+			Object *obj = created;
+			if (!obj) {
+				p_reader->invalidate(); // The large world module is not part of this build.
+				return Variant();
+			}
+			obj->set(SNAME("space_id"), int(space));
+			obj->set(SNAME("cell"), Vector3i(int32_t(cx), int32_t(cy), int32_t(cz)));
+			obj->set(SNAME("offset"), offset);
+			return created;
+		}
 		case FIELD_VARIANT: {
 			const uint64_t len = p_reader->read_varint();
 			if (len > uint64_t(MAX_VARIANT_BYTES)) {
@@ -360,18 +425,34 @@ Array NetStateSchema::quantize(const Array &p_values) const {
 	return out;
 }
 
-PackedByteArray NetStateSchema::encode(const Array &p_values, const Array &p_baseline) const {
-	ERR_FAIL_COND_V_MSG(p_values.size() != fields.size(), PackedByteArray(), vformat("NetStateSchema: expected %d values, got %d.", fields.size(), p_values.size()));
+bool NetStateSchema::values_equal(const Array &p_a, const Array &p_b) const {
+	if (p_a.size() != fields.size() || p_b.size() != fields.size()) {
+		return false;
+	}
+	for (int i = 0; i < fields.size(); i++) {
+		Ref<NetBitWriter> a;
+		a.instantiate();
+		Ref<NetBitWriter> b;
+		b.instantiate();
+		_write_field(a.ptr(), fields[i], p_a[i]);
+		_write_field(b.ptr(), fields[i], p_b[i]);
+		if (a->get_bytes() != b->get_bytes()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool NetStateSchema::encode_into(NetBitWriter *p_writer, const Array &p_values, const Array &p_baseline) const {
+	ERR_FAIL_COND_V_MSG(p_values.size() != fields.size(), false, vformat("NetStateSchema: expected %d values, got %d.", fields.size(), p_values.size()));
 	const bool delta = !p_baseline.is_empty();
-	ERR_FAIL_COND_V_MSG(delta && p_baseline.size() != fields.size(), PackedByteArray(), "NetStateSchema: the baseline must have one value per field.");
-	Ref<NetBitWriter> w;
-	w.instantiate();
-	w->write_bool(delta);
+	ERR_FAIL_COND_V_MSG(delta && p_baseline.size() != fields.size(), false, "NetStateSchema: the baseline must have one value per field.");
+	p_writer->write_bool(delta);
 	if (!delta) {
 		for (int i = 0; i < fields.size(); i++) {
-			_write_field(w.ptr(), fields[i], p_values[i]);
+			_write_field(p_writer, fields[i], p_values[i]);
 		}
-		return w->get_bytes();
+		return true;
 	}
 	// Which fields changed (compared as packed bits, so noise below the step size is not sent)?
 	Vector<bool> changed;
@@ -384,41 +465,60 @@ PackedByteArray NetStateSchema::encode(const Array &p_values, const Array &p_bas
 		_write_field(a.ptr(), fields[i], p_values[i]);
 		_write_field(b.ptr(), fields[i], p_baseline[i]);
 		changed.write[i] = a->get_bytes() != b->get_bytes();
-		w->write_bool(changed[i]);
+		p_writer->write_bool(changed[i]);
 	}
 	for (int i = 0; i < fields.size(); i++) {
 		if (changed[i]) {
-			_write_field(w.ptr(), fields[i], p_values[i]);
+			_write_field(p_writer, fields[i], p_values[i]);
 		}
 	}
+	return true;
+}
+
+PackedByteArray NetStateSchema::encode(const Array &p_values, const Array &p_baseline) const {
+	Ref<NetBitWriter> w;
+	w.instantiate();
+	if (!encode_into(w.ptr(), p_values, p_baseline)) {
+		return PackedByteArray();
+	}
 	return w->get_bytes();
+}
+
+Array NetStateSchema::decode_from(NetBitReader *p_reader, const Array &p_baseline) const {
+	const bool delta = p_reader->read_bool();
+	if (!p_reader->is_valid()) {
+		return Array();
+	}
+	Array out;
+	if (!delta) {
+		for (int i = 0; i < fields.size(); i++) {
+			out.push_back(_read_field(p_reader, fields[i]));
+		}
+		return p_reader->is_valid() ? out : Array();
+	}
+	Vector<bool> changed;
+	changed.resize(fields.size());
+	for (int i = 0; i < fields.size(); i++) {
+		changed.write[i] = p_reader->read_bool();
+	}
+	const bool have_baseline = p_baseline.size() == fields.size();
+	for (int i = 0; i < fields.size(); i++) {
+		if (changed[i]) {
+			const Variant v = _read_field(p_reader, fields[i]);
+			out.push_back(v);
+		} else {
+			out.push_back(have_baseline ? p_baseline[i] : Variant());
+		}
+	}
+	if (!p_reader->is_valid() || !have_baseline) {
+		return Array();
+	}
+	return out;
 }
 
 Array NetStateSchema::decode(const PackedByteArray &p_bytes, const Array &p_baseline) const {
 	Ref<NetBitReader> r;
 	r.instantiate();
 	r->set_bytes(p_bytes);
-	const bool delta = r->read_bool();
-	if (!r->is_valid()) {
-		return Array();
-	}
-	Array out;
-	if (!delta) {
-		for (int i = 0; i < fields.size(); i++) {
-			out.push_back(_read_field(r.ptr(), fields[i]));
-		}
-		return r->is_valid() ? out : Array();
-	}
-	if (p_baseline.size() != fields.size()) {
-		return Array(); // We do not have the state this difference is made against.
-	}
-	Vector<bool> changed;
-	changed.resize(fields.size());
-	for (int i = 0; i < fields.size(); i++) {
-		changed.write[i] = r->read_bool();
-	}
-	for (int i = 0; i < fields.size(); i++) {
-		out.push_back(changed[i] ? _read_field(r.ptr(), fields[i]) : p_baseline[i]);
-	}
-	return r->is_valid() ? out : Array();
+	return decode_from(r.ptr(), p_baseline);
 }

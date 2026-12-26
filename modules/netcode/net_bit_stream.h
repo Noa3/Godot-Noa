@@ -27,6 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+
 #pragma once
 
 #include "core/object/ref_counted.h"
@@ -55,6 +56,7 @@ public:
 	void write_quaternion(const Quaternion &p_value, int p_bits_per_component = 10);
 	void write_angle(double p_radians, int p_bits = 12);
 	void write_bytes(const PackedByteArray &p_data);
+	void append(const NetBitWriter *p_other);
 	int64_t get_bit_count() const { return bit_count; }
 	PackedByteArray get_bytes() const;
 	void clear();

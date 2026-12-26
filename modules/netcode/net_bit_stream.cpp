@@ -27,6 +27,7 @@
 /* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
+
 #include "net_bit_stream.h"
 
 #include "core/math/quaternion.h"
@@ -163,6 +164,18 @@ void NetBitWriter::write_angle(double p_radians, int p_bits) {
 void NetBitWriter::write_bytes(const PackedByteArray &p_data) {
 	for (int i = 0; i < p_data.size(); i++) {
 		write_bits(p_data[i], 8);
+	}
+}
+
+void NetBitWriter::append(const NetBitWriter *p_other) {
+	ERR_FAIL_NULL(p_other);
+	// Copy bit by bit in pieces of 8: the other writer is a few bytes long, this is not a hot path.
+	const PackedByteArray other = p_other->get_bytes();
+	int64_t left = p_other->bit_count;
+	for (int i = 0; i < other.size() && left > 0; i++) {
+		const int n = int(MIN(int64_t(8), left));
+		write_bits(other[i], n);
+		left -= n;
 	}
 }
 

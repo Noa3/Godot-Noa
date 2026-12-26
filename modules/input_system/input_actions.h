@@ -81,6 +81,7 @@ class InputBinding : public Resource {
 	String processors;
 	String groups;
 	String action;
+	String override_path;
 	bool composite = false;
 	bool part_of_composite = false;
 
@@ -99,6 +100,11 @@ public:
 	String get_binding_name() const { return name; }
 	void set_control_path(const String &p_path) { path = p_path; }
 	String get_control_path() const { return path; }
+	// A path chosen by the player. It replaces the control path while set; the original stays for "reset to default".
+	void set_override_path(const String &p_path) { override_path = p_path; }
+	String get_override_path() const { return override_path; }
+	String get_effective_path() const { return override_path.is_empty() ? path : override_path; }
+	void remove_override() { override_path = String(); }
 	void set_interactions(const String &p_text) { interactions = p_text; }
 	String get_interactions() const { return interactions; }
 	void set_processors(const String &p_text) { processors = p_text; }
@@ -213,6 +219,8 @@ public:
 	bool was_canceled_this_frame() const { return canceled_frame != 0 && canceled_frame == current_frame; }
 	Ref<InputActionMap> get_action_map() const;
 	TypedArray<InputBinding> get_bindings() const;
+	// The name of the control that drives the action in a binding group and style, for prompts: "Space", "A", "W/A/S/D".
+	String get_display_string(const String &p_group = String(), const String &p_style = "xbox") const;
 
 	void _set_map(InputActionMap *p_map) { map = p_map; }
 	// One step. `p_bindings` are all bindings of the map this action belongs to.
@@ -323,6 +331,14 @@ public:
 	// One step of all enabled maps; the runtime calls this every frame for enabled sets.
 	void update(double p_delta);
 	Ref<InputActionSet> instantiate() const;
+	// Rebinding: the paths the player changed, as JSON text (and back), so they can be stored with the other settings.
+	String save_binding_overrides_as_json() const;
+	void load_binding_overrides_from_json(const String &p_json, bool p_remove_existing = true);
+	void remove_all_binding_overrides();
+	Error save_binding_overrides(const String &p_file = "user://input_bindings.json") const;
+	Error load_binding_overrides(const String &p_file = "user://input_bindings.json");
+	// Bindings that use the control, optionally only those of one binding group. For warnings about double use.
+	TypedArray<InputBinding> find_bindings_with_path(const String &p_path, const String &p_group = String()) const;
 	String to_json() const;
 	static Ref<InputActionSet> from_json(const String &p_json);
 	void _relink();

@@ -101,6 +101,14 @@
 				Returns the bindings of the action.
 			</description>
 		</method>
+		<method name="get_display_string" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="group" type="String" default="&quot;&quot;" />
+			<param index="1" name="style" type="String" default="&quot;xbox&quot;" />
+			<description>
+				Returns the name of the control that drives the action for the binding group and style, for prompts: [code]"Space"[/code], [code]"Cross"[/code], [code]"W/S/A/D"[/code] for a composite. Uses the control the player chose, if the binding was rebound.
+			</description>
+		</method>
 	</methods>
 	<members>
 		<member name="name" type="String" setter="set_action_name" getter="get_action_name">

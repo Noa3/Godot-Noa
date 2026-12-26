@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TimelineClip" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A time range on a [TimelineTrack].
+	</brief_description>
+	<description>
+		A clip occupies the time from [member start] for [member duration] seconds. On animation tracks it plays [member animation] starting at [member animation_offset].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_end">
+			<return type="float" />
+			<description>
+				Returns [code]start + duration[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="start" type="float" setter="set_start" getter="get_start" default="0.0">
+			Start time on the timeline, in seconds.
+		</member>
+		<member name="duration" type="float" setter="set_duration" getter="get_duration" default="1.0">
+			Length of the clip, in seconds.
+		</member>
+		<member name="animation" type="Animation" setter="set_animation" getter="get_animation" default="null">
+			The animation played by this clip. Its track paths are relative to the track target.
+		</member>
+		<member name="arguments" type="Array" setter="set_arguments" getter="get_arguments" default="[]">
+			Arguments passed to [member method] on signal tracks.
+		</member>
+		<member name="audio" type="AudioStream" setter="set_audio" getter="get_audio">
+			The stream that plays in the clip on audio tracks. It starts at [member animation_offset] seconds into the stream and is cut at the end of the clip.
+		</member>
+		<member name="method" type="StringName" setter="set_method" getter="get_method" default="&amp;&quot;&quot;">
+			Method that is called on the track's target at [member start] on signal tracks. The clip's duration only sets its width in the editor.
+		</member>
+		<member name="animation_offset" type="float" setter="set_animation_offset" getter="get_animation_offset" default="0.0">
+			Position in [member animation] where the clip starts playing, in seconds.
+		</member>
+	</members>
+</class>

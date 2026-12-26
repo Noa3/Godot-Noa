@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RenderQuality" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Quality levels for 3D rendering that the player can switch at runtime.
+	</brief_description>
+	<description>
+		[RenderQuality] bundles the 3D quality settings of a game into four levels: [constant LEVEL_LOW], [constant LEVEL_MEDIUM], [constant LEVEL_HIGH] and [constant LEVEL_ULTRA]. A level sets anti-aliasing, 3D resolution scale, shadow resolution and filtering, texture filtering, mesh level of detail, and the quality of screen-space ambient occlusion, indirect lighting, reflections, subsurface scattering, SDFGI and volumetric fog. It also decides which of these effects an [Environment] may use: an effect is on when the [Environment] asks for it and the level allows it.
+		The level is chosen with the project setting [code]rendering/quality/level[/code]. New projects created from a Godot-Noa template start with [constant LEVEL_HIGH]. The default [constant LEVEL_CUSTOM] does nothing, so the individual project settings stay in charge and existing projects keep their look.
+		[codeblock]
+		func _on_quality_option_selected(index):
+		    RenderQuality.set_level(index + RenderQuality.LEVEL_LOW)
+		[/codeblock]
+		[b]Note:[/b] The levels have no effect in the editor itself. They apply to the running game. The Compatibility renderer ignores the settings it does not support, such as screen-space effects and SDFGI.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_level_name" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="level" type="int" enum="RenderQuality.Level" />
+			<description>
+				Returns the English name of [param level], for example [code]"High"[/code].
+			</description>
+		</method>
+		<method name="sync_environments">
+			<return type="void" />
+			<description>
+				Applies the current level to the [Environment] resources in use right now. This happens automatically every half second or so. Call it right after you change the environment of the current scene if you need the effect immediately.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="level" type="int" setter="set_level" getter="get_level" enum="RenderQuality.Level" default="0">
+			The current quality level. Setting it applies the level immediately and emits [signal level_changed].
+		</member>
+	</members>
+	<signals>
+		<signal name="level_changed">
+			<param index="0" name="level" type="int" />
+			<description>
+				Emitted when [member level] changes.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="LEVEL_CUSTOM" value="0" enum="Level">
+			Does nothing. The individual project settings (anti-aliasing, shadows, SSAO and so on) are used as they are.
+		</constant>
+		<constant name="LEVEL_LOW" value="1" enum="Level">
+			For weak graphics cards and integrated graphics. FXAA, 3D rendering at 77 % with FSR 1.0 upscaling, hard shadows at 2048, no screen-space effects, no glow.
+		</constant>
+		<constant name="LEVEL_MEDIUM" value="2" enum="Level">
+			SMAA, soft shadows at 4096, ambient occlusion and glow. No indirect lighting, reflections or volumetric fog.
+		</constant>
+		<constant name="LEVEL_HIGH" value="3" enum="Level">
+			2× MSAA with SMAA, medium soft shadows, ambient occlusion, screen-space indirect lighting, screen-space reflections, glow, volumetric fog. No SDFGI.
+		</constant>
+		<constant name="LEVEL_ULTRA" value="4" enum="Level">
+			4× MSAA with SMAA, 8192 shadows with the best filter, full-resolution ambient occlusion and reflections, 16× anisotropic filtering, and SDFGI global illumination when the [Environment] enables it.
+		</constant>
+	</constants>
+</class>

@@ -43,6 +43,7 @@
 #include "editor/gui/editor_quick_open_dialog.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/run/editor_run_native.h"
+#include "editor/run/game_view_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/project_settings_editor.h"
@@ -97,6 +98,7 @@ void EditorRunBar::_notification(int p_what) {
 			_update_play_buttons();
 			profiler_autostart_indicator->set_button_icon(get_editor_theme_icon(SNAME("ProfilerAutostartWarning")));
 			pause_button->set_button_icon(get_editor_theme_icon(SNAME("Pause")));
+			step_button->set_button_icon(get_editor_theme_icon(SNAME("DebugNext")));
 			stop_button->set_button_icon(get_editor_theme_icon(SNAME("Stop")));
 
 			if (is_movie_maker_enabled()) {
@@ -114,6 +116,20 @@ void EditorRunBar::_notification(int p_what) {
 			write_movie_button->set_button_icon(get_editor_theme_icon(SNAME("MainMovieWrite")));
 
 		} break;
+	}
+}
+
+void EditorRunBar::_pause_toggled(bool p_pressed) {
+	step_button->set_disabled(!p_pressed);
+}
+
+void EditorRunBar::_step_pressed() {
+	ScriptEditorDebugger *dbg = EditorDebuggerNode::get_singleton()->get_current_debugger();
+	if (dbg && dbg->is_breaked()) {
+		// Stopped in the script debugger (error or breakpoint): step one line.
+		EditorDebuggerNode::get_singleton()->debug_next();
+	} else if (GameView::get_singleton()) {
+		GameView::get_singleton()->step_frame(); // Advance exactly one frame.
 	}
 }
 
@@ -375,6 +391,9 @@ void EditorRunBar::_run_scene(const String &p_scene_path, const Vector<String> &
 }
 
 void EditorRunBar::_run_native(const Ref<EditorExportPreset> &p_preset) {
+	if (EditorNode::get_singleton()->run_when_import_done(TTR("Run"), callable_mp(this, &EditorRunBar::_run_native).bind(p_preset))) {
+		return;
+	}
 	EditorNode::get_singleton()->try_autosave();
 
 	if (run_native->is_deploy_debug_remote_enabled()) {
@@ -414,9 +433,17 @@ void EditorRunBar::recovery_mode_reload_project() {
 	EditorNode::get_singleton()->trigger_menu_option(EditorNode::PROJECT_RELOAD_CURRENT_PROJECT, false);
 }
 
+void EditorRunBar::queued_action_changed() {
+	stop_button->set_disabled(editor_run.get_status() == EditorRun::STATUS_STOP && !EditorNode::get_singleton()->has_queued_after_import());
+}
+
 void EditorRunBar::play_main_scene(bool p_from_native, const Vector<String> &p_play_args) {
 	if (Engine::get_singleton()->is_recovery_mode_hint()) {
 		EditorToaster::get_singleton()->popup_str(TTR("Recovery Mode is enabled. Disable it to run the project."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	if (EditorNode::get_singleton()->run_when_import_done(TTR("Run"), callable_mp(this, &EditorRunBar::play_main_scene).bind(p_from_native, p_play_args))) {
+		_reset_play_buttons();
 		return;
 	}
 
@@ -433,6 +460,11 @@ void EditorRunBar::play_main_scene(bool p_from_native, const Vector<String> &p_p
 void EditorRunBar::play_current_scene(bool p_reload, const Vector<String> &p_play_args) {
 	if (Engine::get_singleton()->is_recovery_mode_hint()) {
 		EditorToaster::get_singleton()->popup_str(TTR("Recovery Mode is enabled. Disable it to run the project."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+
+	if (EditorNode::get_singleton()->run_when_import_done(TTR("Run"), callable_mp(this, &EditorRunBar::play_current_scene).bind(p_reload, p_play_args))) {
+		_reset_play_buttons();
 		return;
 	}
 
@@ -455,6 +487,11 @@ void EditorRunBar::play_custom_scene(const String &p_custom, const Vector<String
 		return;
 	}
 
+	if (EditorNode::get_singleton()->run_when_import_done(TTR("Run"), callable_mp(this, &EditorRunBar::play_custom_scene).bind(p_custom, p_play_args))) {
+		_reset_play_buttons();
+		return;
+	}
+
 	stop_playing();
 
 	current_mode = RunMode::RUN_CUSTOM;
@@ -462,6 +499,9 @@ void EditorRunBar::play_custom_scene(const String &p_custom, const Vector<String
 }
 
 void EditorRunBar::stop_playing() {
+	if (EditorNode::get_singleton()->cancel_queued_after_import()) {
+		return;
+	}
 	if (editor_run.get_status() == EditorRun::STATUS_STOP) {
 		return;
 	}
@@ -638,6 +678,17 @@ EditorRunBar::EditorRunBar() {
 	ED_SHORTCUT("editor/pause_running_project", TTRC("Pause Running Project"), Key::F7);
 	ED_SHORTCUT_OVERRIDE("editor/pause_running_project", "macos", KeyModifierMask::META | KeyModifierMask::CTRL | Key::Y);
 	pause_button->set_shortcut(ED_GET_SHORTCUT("editor/pause_running_project"));
+	pause_button->connect("toggled", callable_mp(this, &EditorRunBar::_pause_toggled));
+
+	// Unity-style Step button: advance execution while paused.
+	step_button = memnew(Button);
+	main_hbox->add_child(step_button);
+	step_button->set_theme_type_variation("RunBarButton");
+	step_button->set_tooltip_text(TTRC("Step the paused project's execution."));
+	step_button->set_disabled(true);
+	ED_SHORTCUT("editor/step_running_project", TTRC("Step Running Project"), KeyModifierMask::SHIFT | Key::F7);
+	step_button->set_shortcut(ED_GET_SHORTCUT("editor/step_running_project"));
+	step_button->connect(SceneStringName(pressed), callable_mp(this, &EditorRunBar::_step_pressed));
 
 	stop_button = memnew(Button);
 	main_hbox->add_child(stop_button);

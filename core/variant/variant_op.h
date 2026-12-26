@@ -131,13 +131,32 @@ public:
 	using ReturnType = R;
 };
 
+// Integer division and modulo by zero trap on the CPU (SIGFPE on x86), so the evaluators below must never reach the
+// hardware division with a zero divisor. The validated/ptr variants are called without any other check (cached by the
+// GDScript VM in release builds, GDExtension, C#): they print an error and return zero.
+// Vectors use 32 bit components, so a 64 bit scalar divisor is truncated before the division and must be checked that way.
+template <typename A, typename B>
+_FORCE_INLINE_ bool is_zero_divisor(const B &p_divisor) {
+	if constexpr (std::is_same_v<B, Vector2i>) {
+		return p_divisor.x == 0 || p_divisor.y == 0;
+	} else if constexpr (std::is_same_v<B, Vector3i>) {
+		return p_divisor.x == 0 || p_divisor.y == 0 || p_divisor.z == 0;
+	} else if constexpr (std::is_same_v<B, Vector4i>) {
+		return p_divisor.x == 0 || p_divisor.y == 0 || p_divisor.z == 0 || p_divisor.w == 0;
+	} else if constexpr (std::is_same_v<A, int64_t>) {
+		return p_divisor == 0;
+	} else {
+		return int32_t(p_divisor) == 0;
+	}
+}
+
 template <typename R, typename A, typename B>
 class OperatorEvaluatorDivNZ {
 public:
 	static void evaluate(const Variant &p_left, const Variant &p_right, Variant *r_ret, bool &r_valid) {
 		const A &a = VariantInternalAccessor<A>::get(&p_left);
 		const B &b = VariantInternalAccessor<B>::get(&p_right);
-		if (b == 0) {
+		if (unlikely(is_zero_divisor<A>(b))) {
 			r_valid = false;
 			*r_ret = "Division by zero error";
 			return;
@@ -146,9 +165,19 @@ public:
 		r_valid = true;
 	}
 	static inline void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
+		if (unlikely(is_zero_divisor<A>(VariantInternalAccessor<B>::get(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			VariantInternalAccessor<R>::get(r_ret) = R();
+			return;
+		}
 		VariantInternalAccessor<R>::get(r_ret) = VariantInternalAccessor<A>::get(p_left) / VariantInternalAccessor<B>::get(p_right);
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<A>(PtrToArg<B>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			PtrToArg<R>::encode(R(), r_ret);
+			return;
+		}
 		PtrToArg<R>::encode(PtrToArg<A>::convert(p_left) / PtrToArg<B>::convert(p_right), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<R>::VARIANT_TYPE; }
@@ -170,9 +199,19 @@ public:
 	}
 	static void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
 		VariantTypeChanger<Vector2i>::change(r_ret);
+		if (unlikely(is_zero_divisor<Vector2i>(VariantInternalAccessor<Vector2i>::get(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			VariantInternalAccessor<Vector2i>::get(r_ret) = Vector2i();
+			return;
+		}
 		VariantInternalAccessor<Vector2i>::get(r_ret) = VariantInternalAccessor<Vector2i>::get(p_left) / VariantInternalAccessor<Vector2i>::get(p_right);
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<Vector2i>(PtrToArg<Vector2i>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			PtrToArg<Vector2i>::encode(Vector2i(), r_ret);
+			return;
+		}
 		PtrToArg<Vector2i>::encode(PtrToArg<Vector2i>::convert(p_left) / PtrToArg<Vector2i>::convert(p_right), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<Vector2i>::VARIANT_TYPE; }
@@ -194,9 +233,19 @@ public:
 	}
 	static void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
 		VariantTypeChanger<Vector3i>::change(r_ret);
+		if (unlikely(is_zero_divisor<Vector3i>(VariantInternalAccessor<Vector3i>::get(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			VariantInternalAccessor<Vector3i>::get(r_ret) = Vector3i();
+			return;
+		}
 		VariantInternalAccessor<Vector3i>::get(r_ret) = VariantInternalAccessor<Vector3i>::get(p_left) / VariantInternalAccessor<Vector3i>::get(p_right);
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<Vector3i>(PtrToArg<Vector3i>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			PtrToArg<Vector3i>::encode(Vector3i(), r_ret);
+			return;
+		}
 		PtrToArg<Vector3i>::encode(PtrToArg<Vector3i>::convert(p_left) / PtrToArg<Vector3i>::convert(p_right), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<Vector3i>::VARIANT_TYPE; }
@@ -218,9 +267,19 @@ public:
 	}
 	static void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
 		VariantTypeChanger<Vector4i>::change(r_ret);
+		if (unlikely(is_zero_divisor<Vector4i>(VariantInternalAccessor<Vector4i>::get(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			VariantInternalAccessor<Vector4i>::get(r_ret) = Vector4i();
+			return;
+		}
 		VariantInternalAccessor<Vector4i>::get(r_ret) = VariantInternalAccessor<Vector4i>::get(p_left) / VariantInternalAccessor<Vector4i>::get(p_right);
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<Vector4i>(PtrToArg<Vector4i>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			PtrToArg<Vector4i>::encode(Vector4i(), r_ret);
+			return;
+		}
 		PtrToArg<Vector4i>::encode(PtrToArg<Vector4i>::convert(p_left) / PtrToArg<Vector4i>::convert(p_right), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<Vector4i>::VARIANT_TYPE; }
@@ -232,7 +291,7 @@ public:
 	static void evaluate(const Variant &p_left, const Variant &p_right, Variant *r_ret, bool &r_valid) {
 		const int64_t &a = VariantInternalAccessor<int64_t>::get(&p_left);
 		const int64_t &b = VariantInternalAccessor<int64_t>::get(&p_right);
-		if (unlikely(b == 0)) {
+		if (unlikely(is_zero_divisor<int64_t>(b))) {
 			r_valid = false;
 			*r_ret = "Division by zero error";
 			return;
@@ -241,9 +300,19 @@ public:
 		r_valid = true;
 	}
 	static inline void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
+		if (unlikely(is_zero_divisor<int64_t>(VariantInternalAccessor<int64_t>::get(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			VariantInternalAccessor<int64_t>::get(r_ret) = int64_t();
+			return;
+		}
 		VariantInternalAccessor<int64_t>::get(r_ret) = Math::division_no_overflow(VariantInternalAccessor<int64_t>::get(p_left), VariantInternalAccessor<int64_t>::get(p_right));
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<int64_t>(PtrToArg<int64_t>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Division by zero error.");
+			PtrToArg<int64_t>::encode(int64_t(), r_ret);
+			return;
+		}
 		PtrToArg<int64_t>::encode(Math::division_no_overflow(PtrToArg<int64_t>::convert(p_left), PtrToArg<int64_t>::convert(p_right)), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<int64_t>::VARIANT_TYPE; }
@@ -267,7 +336,7 @@ public:
 	static void evaluate(const Variant &p_left, const Variant &p_right, Variant *r_ret, bool &r_valid) {
 		const A &a = VariantInternalAccessor<A>::get(&p_left);
 		const B &b = VariantInternalAccessor<B>::get(&p_right);
-		if (b == 0) {
+		if (unlikely(is_zero_divisor<A>(b))) {
 			r_valid = false;
 			*r_ret = "Modulo by zero error";
 			return;
@@ -276,9 +345,19 @@ public:
 		r_valid = true;
 	}
 	static inline void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
+		if (unlikely(is_zero_divisor<A>(VariantInternalAccessor<B>::get(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			VariantInternalAccessor<R>::get(r_ret) = R();
+			return;
+		}
 		VariantInternalAccessor<R>::get(r_ret) = VariantInternalAccessor<A>::get(p_left) % VariantInternalAccessor<B>::get(p_right);
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<A>(PtrToArg<B>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			PtrToArg<R>::encode(R(), r_ret);
+			return;
+		}
 		PtrToArg<R>::encode(PtrToArg<A>::convert(p_left) % PtrToArg<B>::convert(p_right), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<R>::VARIANT_TYPE; }
@@ -300,9 +379,19 @@ public:
 	}
 	static void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
 		VariantTypeChanger<Vector2i>::change(r_ret);
+		if (unlikely(is_zero_divisor<Vector2i>(VariantInternalAccessor<Vector2i>::get(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			VariantInternalAccessor<Vector2i>::get(r_ret) = Vector2i();
+			return;
+		}
 		VariantInternalAccessor<Vector2i>::get(r_ret) = VariantInternalAccessor<Vector2i>::get(p_left) % VariantInternalAccessor<Vector2i>::get(p_right);
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<Vector2i>(PtrToArg<Vector2i>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			PtrToArg<Vector2i>::encode(Vector2i(), r_ret);
+			return;
+		}
 		PtrToArg<Vector2i>::encode(PtrToArg<Vector2i>::convert(p_left) % PtrToArg<Vector2i>::convert(p_right), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<Vector2i>::VARIANT_TYPE; }
@@ -324,9 +413,19 @@ public:
 	}
 	static void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
 		VariantTypeChanger<Vector3i>::change(r_ret);
+		if (unlikely(is_zero_divisor<Vector3i>(VariantInternalAccessor<Vector3i>::get(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			VariantInternalAccessor<Vector3i>::get(r_ret) = Vector3i();
+			return;
+		}
 		VariantInternalAccessor<Vector3i>::get(r_ret) = VariantInternalAccessor<Vector3i>::get(p_left) % VariantInternalAccessor<Vector3i>::get(p_right);
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<Vector3i>(PtrToArg<Vector3i>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			PtrToArg<Vector3i>::encode(Vector3i(), r_ret);
+			return;
+		}
 		PtrToArg<Vector3i>::encode(PtrToArg<Vector3i>::convert(p_left) % PtrToArg<Vector3i>::convert(p_right), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<Vector3i>::VARIANT_TYPE; }
@@ -348,9 +447,19 @@ public:
 	}
 	static void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
 		VariantTypeChanger<Vector4i>::change(r_ret);
+		if (unlikely(is_zero_divisor<Vector4i>(VariantInternalAccessor<Vector4i>::get(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			VariantInternalAccessor<Vector4i>::get(r_ret) = Vector4i();
+			return;
+		}
 		VariantInternalAccessor<Vector4i>::get(r_ret) = VariantInternalAccessor<Vector4i>::get(p_left) % VariantInternalAccessor<Vector4i>::get(p_right);
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<Vector4i>(PtrToArg<Vector4i>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			PtrToArg<Vector4i>::encode(Vector4i(), r_ret);
+			return;
+		}
 		PtrToArg<Vector4i>::encode(PtrToArg<Vector4i>::convert(p_left) % PtrToArg<Vector4i>::convert(p_right), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<Vector4i>::VARIANT_TYPE; }
@@ -362,7 +471,7 @@ public:
 	static void evaluate(const Variant &p_left, const Variant &p_right, Variant *r_ret, bool &r_valid) {
 		const int64_t &a = VariantInternalAccessor<int64_t>::get(&p_left);
 		const int64_t &b = VariantInternalAccessor<int64_t>::get(&p_right);
-		if (unlikely(b == 0)) {
+		if (unlikely(is_zero_divisor<int64_t>(b))) {
 			r_valid = false;
 			*r_ret = "Modulo by zero error";
 			return;
@@ -371,9 +480,19 @@ public:
 		r_valid = true;
 	}
 	static inline void validated_evaluate(const Variant *p_left, const Variant *p_right, Variant *r_ret) {
+		if (unlikely(is_zero_divisor<int64_t>(VariantInternalAccessor<int64_t>::get(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			VariantInternalAccessor<int64_t>::get(r_ret) = int64_t();
+			return;
+		}
 		VariantInternalAccessor<int64_t>::get(r_ret) = Math::modulo_no_overflow(VariantInternalAccessor<int64_t>::get(p_left), VariantInternalAccessor<int64_t>::get(p_right));
 	}
 	static void ptr_evaluate(const void *p_left, const void *p_right, void *r_ret) {
+		if (unlikely(is_zero_divisor<int64_t>(PtrToArg<int64_t>::convert(p_right)))) {
+			ERR_PRINT_ONCE("Modulo by zero error.");
+			PtrToArg<int64_t>::encode(int64_t(), r_ret);
+			return;
+		}
 		PtrToArg<int64_t>::encode(Math::modulo_no_overflow(PtrToArg<int64_t>::convert(p_left), PtrToArg<int64_t>::convert(p_right)), r_ret);
 	}
 	static Variant::Type get_return_type() { return GetTypeInfo<int64_t>::VARIANT_TYPE; }

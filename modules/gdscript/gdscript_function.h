@@ -310,6 +310,7 @@ public:
 		OPCODE_ASSERT,
 		OPCODE_BREAKPOINT,
 		OPCODE_LINE,
+		OPCODE_NATIVE, // Never made by the compiler: a function that has native code starts here (see GDScriptNativeRuntime).
 		OPCODE_END
 	};
 
@@ -344,7 +345,11 @@ private:
 	friend class GDScript;
 	friend class GDScriptCompiler;
 	friend class GDScriptByteCodeGenerator;
+	friend struct GDScriptNativeTranslator;
+	friend class GDScriptNativeRuntime;
 	friend class GDScriptLanguage;
+	friend class GDScriptFunctionSerializer;
+	friend class GDScriptPrecompiled;
 
 	StringName name;
 	StringName source;
@@ -389,6 +394,8 @@ private:
 	Vector<ContainerType> container_types;
 
 	int _code_size = 0;
+	const void *native_entry = nullptr; // Native version of the function, if the game ships one.
+	int _native_start = 0; // First instruction to run when `native_entry` is set.
 	int _default_arg_count = 0;
 	int _constant_count = 0;
 	int _global_names_count = 0;

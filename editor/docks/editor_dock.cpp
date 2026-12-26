@@ -258,6 +258,21 @@ Ref<Shortcut> EditorDock::get_dock_shortcut() const {
 	return shortcut;
 }
 
+String EditorDock::resolve_legacy_title(const String &p_name) {
+	if (p_name == "Scene") {
+		return "Hierarchy";
+	} else if (p_name == "FileSystem") {
+		return "Project";
+	} else if (p_name == "Output") {
+		return "Console";
+	} else if (p_name == "2D") {
+		return "Scene 2D";
+	} else if (p_name == "3D") {
+		return "Scene 3D";
+	}
+	return p_name;
+}
+
 void EditorDock::set_default_slot(DockSlot p_slot) {
 	ERR_FAIL_INDEX(p_slot, DOCK_SLOT_MAX);
 	default_slot = p_slot;

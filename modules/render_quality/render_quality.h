@@ -1,0 +1,145 @@
+/**************************************************************************/
+/*  render_quality.h                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/object/object.h"
+#include "core/templates/hash_map.h"
+#include "core/variant/binder_common.h"
+
+class Environment;
+
+// Quality levels (Low to Ultra) for 3D rendering that a game can switch at runtime.
+//
+// The level is set in the project settings ("rendering/quality/level") and can be changed from a script
+// with RenderQuality.set_level(). The level `LEVEL_CUSTOM` does nothing: the individual project settings
+// stay in charge, so existing projects keep their look.
+class RenderQuality : public Object {
+	GDCLASS(RenderQuality, Object);
+
+public:
+	enum Level {
+		LEVEL_CUSTOM,
+		LEVEL_LOW,
+		LEVEL_MEDIUM,
+		LEVEL_HIGH,
+		LEVEL_ULTRA,
+		LEVEL_MAX,
+	};
+
+	// All values a level controls. Also used to read the project settings back for LEVEL_CUSTOM.
+	struct Preset {
+		int msaa_3d = 0; // Viewport::MSAA
+		int screen_space_aa = 0; // Viewport::ScreenSpaceAA
+		bool use_taa = false;
+		int scaling_3d_mode = 0; // Viewport::Scaling3DMode
+		float scaling_3d_scale = 1.0;
+		float mesh_lod_threshold = 1.0;
+		int anisotropic_filtering = 2; // Viewport::AnisotropicFiltering
+		int positional_shadow_atlas_size = 4096;
+		int directional_shadow_size = 4096;
+		bool directional_shadow_16_bits = true;
+		int directional_shadow_filter = 2; // RSE::ShadowQuality
+		int positional_shadow_filter = 2; // RSE::ShadowQuality
+		int ssao_quality = 2; // RSE::EnvironmentSSAOQuality
+		bool ssao_half_size = true;
+		int ssao_blur_passes = 2;
+		int ssil_quality = 2; // RSE::EnvironmentSSILQuality
+		bool ssil_half_size = true;
+		int ssil_blur_passes = 4;
+		bool ssr_half_size = true;
+		int sss_quality = 1; // RSE::SubSurfaceScatteringQuality
+		int sdfgi_ray_count = 1; // RSE::EnvironmentSDFGIRayCount
+		int sdfgi_frames_to_converge = 0; // RSE::EnvironmentSDFGIFramesToConverge
+		int volumetric_fog_size = 64;
+		int volumetric_fog_depth = 64;
+
+		// Effects an Environment may use at this level. An effect is on when the Environment
+		// asks for it and the level allows it.
+		bool allow_ssao = true;
+		bool allow_ssil = true;
+		bool allow_ssr = true;
+		bool allow_sdfgi = true;
+		bool allow_glow = true;
+		bool allow_volumetric_fog = true;
+	};
+
+private:
+	static RenderQuality *singleton;
+
+	// An effect flag of an Environment: what the developer set, and what this class last wrote.
+	struct EffectFlag {
+		bool wanted = false;
+		bool applied = false;
+	};
+
+	struct EnvironmentState {
+		bool tracked = false;
+		EffectFlag ssao;
+		EffectFlag ssil;
+		EffectFlag ssr;
+		EffectFlag sdfgi;
+		EffectFlag glow;
+		EffectFlag volumetric_fog;
+	};
+
+	Level level = LEVEL_CUSTOM;
+	bool started = false;
+	int sync_countdown = 0;
+	HashMap<ObjectID, EnvironmentState> environments;
+
+	static Preset _get_preset(Level p_level);
+	static Preset _get_project_preset();
+
+	void _apply_viewport_and_server_settings(const Preset &p_preset);
+	void _sync_environment(Environment *p_environment, const Preset &p_preset);
+	void _sync_environments(const Preset &p_preset);
+	void _restore_environments();
+	void _start();
+	bool _can_apply() const;
+
+protected:
+	static void _bind_methods();
+
+public:
+	static RenderQuality *get_singleton() { return singleton; }
+	static void idle_callback();
+
+	void set_level(Level p_level);
+	Level get_level() const;
+	String get_level_name(Level p_level) const;
+
+	void sync_environments();
+
+	RenderQuality();
+	~RenderQuality();
+};
+
+VARIANT_ENUM_CAST(RenderQuality::Level);

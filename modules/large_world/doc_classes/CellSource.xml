@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CellSource" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Tells a [WorldStreamer3D] where the content of a cell of the world is.
+	</brief_description>
+	<description>
+		There are two schemes. With [constant SCHEME_PATH] the template is a file path such as [code]res://world/cell_{x}_{y}_{z}.tscn[/code], loaded in the background with [ResourceLoader]; this needs no package. With [constant SCHEME_ADDRESS] the template is an address such as [code]world/cell_{x}_{y}_{z}[/code], loaded through the [code]ContentPacks[/code] singleton if the project has the content packs module (the address scheme reports an error and loads nothing otherwise).
+		In the template, [code]{x}[/code], [code]{y}[/code] and [code]{z}[/code] are the cell numbers, [code]{level}[/code] is [code]0[/code] for the full cell and [code]1[/code] for the cheap stand-in of a distant cell, and [code]{space}[/code] is the space id. A cell without a file or address simply stays empty. A script can override [method _resolve] for any other rule.
+		This resource is part of an optional module. It does not change existing projects unless you use it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_resolve" qualifiers="virtual const">
+			<return type="String" />
+			<param index="0" name="space_id" type="int" />
+			<param index="1" name="cell" type="Vector3i" />
+			<param index="2" name="level" type="int" />
+			<description>
+				Return the path or address of the cell, or an empty string to use the template.
+			</description>
+		</method>
+		<method name="resolve" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="space_id" type="int" />
+			<param index="1" name="cell" type="Vector3i" />
+			<param index="2" name="level" type="int" />
+			<description>
+				Returns the path or address of the cell, empty if it has no content at that level.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="scheme" type="int" setter="set_scheme" getter="get_scheme" enum="CellSource.Scheme" default="0">
+			How the template is read.
+		</member>
+		<member name="template" type="String" setter="set_template" getter="get_template" default="&quot;res://world/cell_{x}_{y}_{z}.tscn&quot;">
+			Path or address with the placeholders [code]{x}[/code], [code]{y}[/code], [code]{z}[/code], [code]{level}[/code] and [code]{space}[/code].
+		</member>
+	</members>
+	<constants>
+		<constant name="SCHEME_PATH" value="0" enum="Scheme">
+			The template is a file path, loaded with [ResourceLoader].
+		</constant>
+		<constant name="SCHEME_ADDRESS" value="1" enum="Scheme">
+			The template is an address of the [code]ContentPacks[/code] singleton.
+		</constant>
+	</constants>
+</class>

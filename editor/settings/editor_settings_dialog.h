@@ -38,6 +38,8 @@ class EditorEventSearchBar;
 class EventListenerLineEdit;
 class InputEventConfigurationDialog;
 class PanelContainer;
+class ShortcutProfileBar;
+class CheckBox;
 class SectionedInspector;
 class TabContainer;
 class TextureRect;
@@ -57,6 +59,9 @@ class EditorSettingsDialog : public AcceptDialog {
 	CheckButton *advanced_switch = nullptr;
 	SectionedInspector *inspector = nullptr;
 	EditorEventSearchBar *shortcut_search_bar = nullptr;
+	CheckBox *conflicts_only = nullptr;
+	HashSet<String> conflicting_shortcuts;
+	void _compute_shortcut_conflicts();
 
 	// Shortcuts
 	enum ShortcutButton {

@@ -60,6 +60,7 @@ public:
 		BUILD_OPTION_D3D12,
 		BUILD_OPTION_METAL,
 		BUILD_OPTION_OPENGL,
+		BUILD_OPTION_RAYTRACING,
 		BUILD_OPTION_PHYSICS_2D,
 		BUILD_OPTION_PHYSICS_GODOT_2D,
 		BUILD_OPTION_PHYSICS_3D,
@@ -88,6 +89,13 @@ private:
 	HashSet<StringName> collapsed_classes;
 
 	String force_detect_classes;
+
+	// Godot-Noa: all classes the project scan found (with parents), so optional modules whose classes are not used can be left out.
+	HashSet<StringName> used_classes;
+	bool has_used_classes = false;
+	bool scan_complete = true;
+	// Modules that stay in the build whatever the scan found, comma separated (names as in modules/).
+	String keep_modules;
 
 	bool build_options_disabled[BUILD_OPTION_MAX] = {};
 	static const char *build_option_identifiers[BUILD_OPTION_MAX];
@@ -120,6 +128,11 @@ public:
 	String get_force_detect_classes() const;
 
 	void clear_disabled_classes();
+
+	void set_used_classes(const HashSet<StringName> &p_classes, bool p_scan_complete);
+	void clear_used_classes();
+	void set_keep_modules(const String &p_modules);
+	String get_keep_modules() const;
 
 	Error save_to_file(const String &p_path);
 	Error load_from_file(const String &p_path);
@@ -174,6 +187,7 @@ class EditorBuildProfileManager : public AcceptDialog {
 	String profile_path;
 
 	LineEdit *force_detect_classes = nullptr;
+	LineEdit *keep_modules = nullptr;
 
 	void _profile_action(int p_action);
 	void _action_confirm();
@@ -200,6 +214,7 @@ class EditorBuildProfileManager : public AcceptDialog {
 	void _detect_from_project();
 
 	void _force_detect_classes_changed(const String &p_text);
+	void _keep_modules_changed(const String &p_text);
 
 	struct DetectedFile {
 		uint32_t timestamp = 0;

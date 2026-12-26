@@ -40,6 +40,7 @@
 #include "scene/gui/menu_button.h"
 #include "scene/gui/tree.h"
 
+class CheckBox;
 class EditorFileDialog;
 class EditorObjectSelector;
 
@@ -75,6 +76,10 @@ class InspectorDock : public EditorDock {
 	EditorData *editor_data = nullptr;
 
 	EditorInspector *inspector = nullptr;
+	Control *inspector_container = nullptr;
+	class PinnedInspector *locked_inspector = nullptr;
+	Button *lock_button = nullptr;
+	Button *new_inspector_button = nullptr;
 
 	Object *current = nullptr;
 
@@ -87,6 +92,8 @@ class InspectorDock : public EditorDock {
 	Button *resource_save_button = nullptr;
 	MenuButton *resource_extra_button = nullptr;
 	LineEdit *search = nullptr;
+	CheckBox *active_check = nullptr;
+	MenuButton *add_component_button = nullptr;
 
 	MenuButton *object_menu = nullptr;
 	EditorObjectSelector *object_selector = nullptr;
@@ -103,6 +110,12 @@ class InspectorDock : public EditorDock {
 	EditorPropertyNameProcessor::Style property_name_style;
 	List<Pair<StringName, Variant>> stored_properties;
 
+	Object *_get_target() const;
+	void _lock_toggled(bool p_pressed);
+	void _unlock();
+	void _open_new_inspector();
+	void _active_toggled(bool p_pressed);
+	void _add_component_option(int p_id);
 	void _prepare_menu();
 	void _menu_option(int p_option);
 	void _menu_confirm_current();

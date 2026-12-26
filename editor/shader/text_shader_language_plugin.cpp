@@ -111,6 +111,14 @@ void blit() {
 }
 )";
 			} break;
+			case Shader::MODE_POST_PROCESS: {
+				code += R"(
+void process() {
+	// Called once for every pixel of the image, after everything (including transparent
+	// objects and particles) has been drawn. COLOR holds the image so far.
+}
+)";
+			} break;
 			case Shader::MODE_MAX: {
 				ERR_FAIL_V_MSG(Ref<Shader>(), "Invalid shader mode for text shader editor.");
 			} break;

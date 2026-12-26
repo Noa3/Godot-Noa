@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TimelineTrack" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A track of a [TimelineAsset] that controls one node.
+	</brief_description>
+	<description>
+		An activation track shows its [member target] while one of its clips is active. An animation track plays the animations of its clips on the [member target].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_end">
+			<return type="float" />
+			<description>
+				Returns the end time of the last clip.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="track_type" type="int" setter="set_track_type" getter="get_track_type" default="0">
+			What the track does. See [enum TrackType].
+		</member>
+		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;&quot;)">
+			The controlled node, relative to the parent of the [Timeline] node.
+		</member>
+		<member name="clips" type="TimelineClip[]" setter="set_clips" getter="get_clips" default="[]">
+			The clips of the track.
+		</member>
+	</members>
+	<constants>
+		<constant name="TRACK_ACTIVATION" value="0" enum="TrackType">
+			The target is visible while a clip is active.
+		</constant>
+		<constant name="TRACK_ANIMATION" value="1" enum="TrackType">
+			Plays the animation of each clip on the target.
+		</constant>
+		<constant name="TRACK_AUDIO" value="2" enum="TrackType">
+			Plays the audio of each clip on the target, which must be an [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D].
+		</constant>
+		<constant name="TRACK_SIGNAL" value="3" enum="TrackType">
+			Calls the method of each clip on the target at the clip's start.
+		</constant>
+	</constants>
+</class>

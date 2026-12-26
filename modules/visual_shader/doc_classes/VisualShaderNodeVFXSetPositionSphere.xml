@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXSetPositionSphere" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Set Position (Sphere): a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Picks a random position inside a sphere (thickness 1) or in a shell of it (thickness below 1). The direction points from the center to the position.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

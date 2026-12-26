@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SurfaceLayerMaterial" inherits="Material" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A layer such as moss, dirt, dust or snow that is blended over a surface by direction, height and noise.
+	</brief_description>
+	<description>
+		Draws a layer of material over another material. Set it as [member GeometryInstance3D.material_overlay] of a mesh: the material of the mesh stays as it is (any material or shader works), and this layer lies on top where it should. Where it lies is decided by the direction of the surface (for example faces that look up), noise, an optional height limit in the world and an optional vertex colour. The layer has its own colour, normal and ORM textures, applied triplanar, so no UVs are needed.
+		One material per kind of layer (moss, dirt, snow) can be shared by many meshes. Use one overlay per mesh, for several layers at once use [member Material.next_pass] of the overlay.
+		The layer is blended over the surface in a second pass, so it costs one more draw of the mesh. It does not cast shadows of its own and has no height displacement. It works in Forward+, Mobile and Compatibility.
+		This material is part of an optional module. It does not change existing projects unless you use it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="albedo" type="Color" setter="set_albedo" getter="get_albedo" default="Color(1, 1, 1, 1)">
+			Colour of the layer, multiplied with [member albedo_texture]. Its alpha scales how much of the layer shows.
+		</member>
+		<member name="albedo_texture" type="Texture2D" setter="set_albedo_texture" getter="get_albedo_texture" default="null">
+			Colour texture of the layer, applied triplanar (from three sides, so no UVs are needed). Its brightness also breaks up the edge of the layer, see [member height_blend].
+		</member>
+		<member name="ao_strength" type="float" setter="set_ao_strength" getter="get_ao_strength" default="1.0">
+			How strongly the occlusion channel (red) of [member orm_texture] darkens the layer.
+		</member>
+		<member name="coverage" type="float" setter="set_coverage" getter="get_coverage" default="0.5">
+			How much of the surface the layer covers by direction. [code]0.0[/code] covers nothing, [code]0.5[/code] covers faces that look at least halfway into [member direction], [code]1.0[/code] covers everything.
+		</member>
+		<member name="direction" type="Vector3" setter="set_direction" getter="get_direction" default="Vector3(0, 1, 0)">
+			World direction that the layer settles on. Up (the default) is moss, snow or dust on top, sideways is moss on the north side, down is dripstone.
+		</member>
+		<member name="height_base" type="float" setter="set_height_base" getter="get_height_base" default="0.0">
+			World height in meters where the height limit starts, see [member height_mode].
+		</member>
+		<member name="height_blend" type="float" setter="set_height_blend" getter="get_height_blend" default="0.3">
+			How much the brightness of [member albedo_texture] roughens the edge of the layer, so dark spots of the texture end later.
+		</member>
+		<member name="height_mode" type="int" setter="set_height_mode" getter="get_height_mode" default="0">
+			Limits the layer by world height: [constant HEIGHT_OFF], [constant HEIGHT_BELOW] (full below [member height_base], fades out over [member height_range], for dirt near the ground) or [constant HEIGHT_ABOVE] (for a snow line).
+		</member>
+		<member name="height_range" type="float" setter="set_height_range" getter="get_height_range" default="1.0">
+			Distance in meters over which the layer fades at the height limit.
+		</member>
+		<member name="metallic" type="float" setter="set_metallic" getter="get_metallic" default="0.0">
+			Metallic value of the layer, multiplied with the blue channel of [member orm_texture].
+		</member>
+		<member name="noise_scale" type="float" setter="set_noise_scale" getter="get_noise_scale" default="0.6">
+			Size of the noise that breaks up the edge of the layer, in 1/meters. Higher values give smaller patches.
+		</member>
+		<member name="noise_strength" type="float" setter="set_noise_strength" getter="get_noise_strength" default="0.6">
+			How much noise breaks up the edge of the layer. [code]0.0[/code] gives a clean edge by direction only.
+		</member>
+		<member name="normal_strength" type="float" setter="set_normal_strength" getter="get_normal_strength" default="1.0">
+			Strength of [member normal_texture].
+		</member>
+		<member name="normal_texture" type="Texture2D" setter="set_normal_texture" getter="get_normal_texture" default="null">
+			Normal map of the layer, applied triplanar.
+		</member>
+		<member name="opacity" type="float" setter="set_opacity" getter="get_opacity" default="1.0">
+			Overall opacity of the layer.
+		</member>
+		<member name="orm_texture" type="Texture2D" setter="set_orm_texture" getter="get_orm_texture" default="null">
+			Occlusion (red), roughness (green) and metallic (blue) texture of the layer, applied triplanar.
+		</member>
+		<member name="roughness" type="float" setter="set_roughness" getter="get_roughness" default="1.0">
+			Roughness of the layer, multiplied with the green channel of [member orm_texture].
+		</member>
+		<member name="sharpness" type="float" setter="set_sharpness" getter="get_sharpness" default="4.0">
+			How sharp the edge of the layer is. High values give a hard edge, low values a long soft one.
+		</member>
+		<member name="triplanar_sharpness" type="float" setter="set_triplanar_sharpness" getter="get_triplanar_sharpness" default="4.0">
+			How quickly the three projections of the textures blend where the surface turns. Higher values give sharper seams but less stretching.
+		</member>
+		<member name="use_vertex_color" type="bool" setter="set_use_vertex_color" getter="get_use_vertex_color" default="false">
+			If [code]true[/code], the red channel of the vertex colour of the mesh is multiplied into the layer, so you can paint where it lies.
+		</member>
+		<member name="uv_scale" type="float" setter="set_uv_scale" getter="get_uv_scale" default="0.5">
+			Repeats of the textures per meter.
+		</member>
+		<member name="world_origin_parameter" type="StringName" setter="set_world_origin_parameter" getter="get_world_origin_parameter" default="&amp;&quot;&quot;">
+			Name of the global shader parameter ([code]vec3[/code]) that holds the zero point of a [FloatingOrigin] (set [member FloatingOrigin.shader_parameter] to the same name and add the parameter in the project's shader globals). The noise, the world space texture and the height limits then use the position in the whole world, so the layer does not jump when the world is shifted. Empty: positions are used as they are.
+		</member>
+		<member name="world_space" type="bool" setter="set_world_space" getter="get_world_space" default="false">
+			If [code]true[/code], the textures are mapped in world space (they continue across meshes but slide when the object moves). If [code]false[/code], they are mapped in the space of the mesh and move with it.
+		</member>
+	</members>
+	<constants>
+		<constant name="HEIGHT_OFF" value="0" enum="HeightMode">
+			The layer is not limited by height.
+		</constant>
+		<constant name="HEIGHT_BELOW" value="1" enum="HeightMode">
+			The layer is full below [member height_base] and fades out above it.
+		</constant>
+		<constant name="HEIGHT_ABOVE" value="2" enum="HeightMode">
+			The layer is full above [member height_base] and fades out below it.
+		</constant>
+	</constants>
+</class>

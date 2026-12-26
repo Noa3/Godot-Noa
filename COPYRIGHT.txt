@@ -53,6 +53,16 @@ Copyright: 2011, Ole Kniemeyer, MAXON, www.maxon.net
  2007-2014, Juan Linietsky, Ariel Manzur
 License: Expat and Zlib
 
+Files: packages/procedural-textures/addons/noa_textures/engine/*
+ packages/procedural-textures/addons/noa_textures/examples/*
+ packages/procedural-textures/addons/noa_textures/nodes/*
+ packages/procedural-textures/addons/noa_textures/parser/*
+ packages/procedural-textures/addons/noa_textures/shader_functions.tres
+ packages/procedural-textures/addons/noa_textures/types/*
+Comment: Material Maker generator engine, node library and example graphs (shortened for use as a package)
+Copyright: 2018-present, Rodolphe Suescun and contributors
+License: Expat
+
 Files: misc/dist/linux/org.godotengine.Godot.appdata.xml
 Comment: Linux AppStream Metadata File
 Copyright: 2017-2022, Rémi Verschelde

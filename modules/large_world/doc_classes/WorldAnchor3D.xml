@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WorldAnchor3D" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Puts a networked object at the same exact place for every player in a large world.
+	</brief_description>
+	<description>
+		Add this node as a child of every object that is replicated in a large world, and add its [member space_id], [member cell] and [member offset] to the object's [MultiplayerSynchronizer]. The side that owns the object (the multiplayer authority) writes the exact position of the object into these properties every physics frame. Every other side moves the object there, converting with its own [FloatingOrigin]. Each player can have a different zero point; the object still appears at the right place.
+		If the position is also needed in scripts, [member world_position] gives it as a [WorldPosition].
+		With [member mode] set to [constant MODE_AUTO] (the default), the authority sends and the others receive. Without a multiplayer peer, the node sends, which is harmless.
+		This node is part of an optional module. It does not change existing projects unless you add it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_to_object">
+			<return type="void" />
+			<description>
+				Moves the parent to the position in the properties now.
+			</description>
+		</method>
+		<method name="update_from_object">
+			<return type="void" />
+			<description>
+				Writes the position of the parent into the properties now.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="cell" type="Vector3i" setter="set_cell" getter="get_cell" default="Vector3i(0, 0, 0)">
+			The cell of the position, see [member WorldPosition.cell].
+		</member>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="WorldAnchor3D.Mode" default="0">
+			Whether this node writes or reads the position.
+		</member>
+		<member name="offset" type="Vector3" setter="set_offset" getter="get_offset" default="Vector3(0, 0, 0)">
+			The offset inside the cell, see [member WorldPosition.offset].
+		</member>
+		<member name="origin" type="NodePath" setter="set_origin" getter="get_origin" default="NodePath(&quot;&quot;)">
+			The [FloatingOrigin] to convert with. If empty, the first [FloatingOrigin] in the scene is used.
+		</member>
+		<member name="space_id" type="int" setter="set_space_id" getter="get_space_id" default="0">
+			The space of the position, see [member WorldPosition.space_id].
+		</member>
+		<member name="world_position" type="WorldPosition" setter="set_world_position" getter="get_world_position">
+			The three properties as one [WorldPosition]. Not saved.
+		</member>
+	</members>
+	<constants>
+		<constant name="MODE_AUTO" value="0" enum="Mode">
+			The multiplayer authority sends, all others receive.
+		</constant>
+		<constant name="MODE_SEND" value="1" enum="Mode">
+			Always writes the position of the object into the properties.
+		</constant>
+		<constant name="MODE_RECEIVE" value="2" enum="Mode">
+			Always moves the object to the position in the properties.
+		</constant>
+	</constants>
+</class>

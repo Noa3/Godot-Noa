@@ -1,0 +1,50 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Wind Kit"
+run/main_scene="res://addons/wind_kit/demo/wind_demo.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/wind_kit/plugin.cfg")
+
+[shader_globals]
+
+wind_direction={
+"type": "vec3",
+"value": Vector3(1, 0, 0.2)
+}
+wind_strength={
+"type": "float",
+"value": 1.0
+}
+wind_time={
+"type": "float",
+"value": 0.0
+}
+wind_turbulence={
+"type": "float",
+"value": 0.6
+}
+wind_gust_wavelength={
+"type": "float",
+"value": 50.0
+}
+wind_gust_speed={
+"type": "float",
+"value": 4.0
+}
+wind_gustiness={
+"type": "float",
+"value": 0.45
+}

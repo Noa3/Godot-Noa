@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessFilmGrain" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Adds animated noise, like film grain.
+	</brief_description>
+	<description>
+		Adds per-pixel noise that changes every frame. The strength is [member PostProcessOverride.intensity].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="response" type="float" setter="set_response" getter="get_response" default="0.8">
+			How much the grain concentrates in the mid-tones. [code]0[/code] spreads it evenly, [code]1[/code] keeps pure black and white clean.
+		</member>
+		<member name="size" type="float" setter="set_size" getter="get_size" default="1.0">
+			Grain size in pixels.
+		</member>
+	</members>
+</class>

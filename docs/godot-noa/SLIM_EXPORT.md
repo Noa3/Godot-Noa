@@ -48,6 +48,29 @@ and link errors. If you add a module or feature, it must be switchable (SCons op
 `module_<name>_enabled`, with `#ifdef` guards at every use outside the module) so that this check passes.
 Typical failure: core/scene/editor code that references a disabled module's classes without a guard.
 
+Developers can also switch whole areas off (2D only, 3D without physics, without navigation, ...). A guard
+that is missing there only shows up in that combination, so before a release run
+
+    python3 tools/godot-noa/check_slim_build.py --editor bin/godot.linuxbsd.editor.x86_64 --combo all
+
+(or `--combo 3d-no-physics --combo no-navigation`, see `--help`). Every combination is a full build.
+
+## Modules that switch themselves off
+
+A Godot-Noa module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. The project scan writes all classes it found into the build profile (`used_classes`, including `RefCounted` and `Object` classes, because the GDScript scan finds class names), and SCons leaves out an opt-in module when none of the classes in its `get_doc_classes()` is in that list. The developer does not have to think of it.
+
+What the scan cannot see, so these keep modules in:
+
+- **C# code:** a project with `.cs` or `.csproj` files is marked `scan_complete: false` and keeps all opt-in modules.
+- **Classes created from strings, loaded `.pck` files, GDExtensions that load other classes:** list the module in `keep_modules` of the profile. Ways to set it: the field "Modules to Keep" in the build profile dialog, the export option `godot_noa/keep_modules` (comma separated module names, like `sqlite3,json_module`), or `--keep-modules` of `build_slim_template.py`.
+- A profile without `used_classes` (made by an older version) falls back to the old rule: a module goes only when all its classes are disabled in the profile, so almost never. Make a new profile.
+
+Modules that also provide project settings, importers or other things without a class must not opt in.
+
+The modules `post_process` and `particle_effects` opt in. (The opt-in itself is only the `can_disable_if_unused()` line; a build with a profile that lists none of their classes was not run for these two.)
+
+Checked with an editor build and four small projects (empty, GDScript using `SQLite`, a scene with `AtmosphereSkyMaterial`, a project with a `.cs` file): the empty project leaves out `sqlite3`, `json_module` and `dragonbones`, the `SQLite` project keeps `sqlite3`, the scene project keeps `atmosphere`, the C# project keeps everything, and `keep_modules` keeps what it names.
+
 ## Measured results (Noa's PC, Linux/Vulkan, 16 jobs)
 
 - 2D project: slim release template 37.3 MB vs 56.1 MB for the normal one (about 33 % smaller); export runs, game starts.

@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PackedMath" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Fast calculations on whole Packed arrays, for thousands of values at once.
+	</brief_description>
+	<description>
+		[PackedMath] does one calculation for every element of a [PackedFloat32Array], [PackedVector2Array] or [PackedVector3Array] in native code, instead of a loop in a script. Every method returns a new array and leaves its arguments unchanged. A calculation on two arrays needs arrays of the same size; otherwise an error is printed and an empty array is returned.
+		[codeblock]
+		# The distance of 50000 positions to the player, in one call.
+		var distances := PackedMath.vec3_distance_to(enemy_positions, player.global_position)
+		[/codeblock]
+		[b]Same result everywhere:[/b] the calculations are plain IEEE operations (no fused multiply-add, no fast-math), and sums are added in a fixed order. The result does not depend on the processor, the number of cores or [member parallel_threshold]. Methods that call a function of the engine ([method vec3_normalize], [method vec3_transform]) give the same value as the same call in a script.
+		[b]Threads:[/b] arrays with at least [member parallel_threshold] elements are split over the worker threads. Smaller arrays are done on the calling thread, where splitting would cost more than it gains.
+		[b]Types:[/b] [PackedFloat32Array] holds 32-bit floats. In a build with double precision the vector methods round their float results to 32 bits.
+		The module can be left out of a build with [code]module_packed_math_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="abs">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<description>
+				Returns the absolute value of every element.
+			</description>
+		</method>
+		<method name="add">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<description>
+				Returns a new array with [code]a[i] + b[i][/code] for every pair of elements (a + b). The arrays must have the same size, otherwise an error is printed and an empty array is returned.
+			</description>
+		</method>
+		<method name="add_scalar">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Returns a new array with [param value] added to every element.
+			</description>
+		</method>
+		<method name="clamp">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="min" type="float" />
+			<param index="2" name="max" type="float" />
+			<description>
+				Returns a new array with every element limited to the range from [param min] to [param max].
+			</description>
+		</method>
+		<method name="div">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<description>
+				Returns a new array with [code]a[i] / b[i][/code] for every pair of elements (a / b, with the usual float rules for division by zero). The arrays must have the same size, otherwise an error is printed and an empty array is returned.
+			</description>
+		</method>
+		<method name="dot">
+			<return type="float" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<description>
+				Returns the sum of [code]a[i] * b[i][/code]. Same rules as [method sum]. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="lerp">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<param index="2" name="weight" type="float" />
+			<description>
+				Returns the linear interpolation between the elements of [param a] and [param b], like [method @GlobalScope.lerp]. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="max">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<description>
+				Returns the larger element of every pair. The arrays must have the same size. NaN values give no defined result.
+			</description>
+		</method>
+		<method name="max_value">
+			<return type="float" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<description>
+				Returns the largest element. Prints an error and returns [code]0.0[/code] if the array is empty.
+			</description>
+		</method>
+		<method name="min">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<description>
+				Returns the smaller element of every pair. The arrays must have the same size. NaN values give no defined result.
+			</description>
+		</method>
+		<method name="min_value">
+			<return type="float" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<description>
+				Returns the smallest element. Prints an error and returns [code]0.0[/code] if the array is empty.
+			</description>
+		</method>
+		<method name="mul">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<description>
+				Returns a new array with [code]a[i] * b[i][/code] for every pair of elements (a * b). The arrays must have the same size, otherwise an error is printed and an empty array is returned.
+			</description>
+		</method>
+		<method name="mul_add">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<param index="2" name="c" type="PackedFloat32Array" />
+			<description>
+				Returns [code]a[i] * b[i] + c[i][/code] for every index. The multiplication and the addition are rounded one after the other, never fused, so the result is the same on every machine.
+			</description>
+		</method>
+		<method name="mul_scalar">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Returns a new array with every element multiplied by [param value].
+			</description>
+		</method>
+		<method name="multimesh_buffer_2d">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="positions" type="PackedVector2Array" />
+			<param index="1" name="angles" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="2" name="scales" type="PackedVector2Array" default="PackedVector2Array()" />
+			<param index="3" name="colors" type="PackedColorArray" default="PackedColorArray()" />
+			<description>
+				Returns a buffer for [member MultiMesh.buffer] of a 2D [MultiMesh]: one transform per position, made from the position, the rotation angle in radians (default 0) and the scale (default 1, 1), like [code]Transform2D(angle, scale, 0.0, position)[/code]. If [param colors] is not empty, the color of every instance follows its transform, so the [MultiMesh] needs [member MultiMesh.use_colors]. [param angles], [param scales] and [param colors] must be empty or as large as [param positions].
+				This is the step between data in arrays and drawing many similar objects at once: keep positions in a Packed array, change them with [PackedMath], and give the buffer to the [MultiMesh] once per frame.
+			</description>
+		</method>
+		<method name="multimesh_buffer_3d">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="positions" type="PackedVector3Array" />
+			<param index="1" name="yaw_angles" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="2" name="scales" type="PackedVector3Array" default="PackedVector3Array()" />
+			<param index="3" name="colors" type="PackedColorArray" default="PackedColorArray()" />
+			<description>
+				Returns a buffer for [member MultiMesh.buffer] of a 3D [MultiMesh]: one transform per position, made from the position, a rotation around the Y axis in radians (default 0) and the scale (default 1, 1, 1). If [param colors] is not empty, the color of every instance follows its transform, so the [MultiMesh] needs [member MultiMesh.use_colors]. [param yaw_angles], [param scales] and [param colors] must be empty or as large as [param positions].
+			</description>
+		</method>
+		<method name="sqrt">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<description>
+				Returns the square root of every element. The result is correctly rounded, so it is the same on every machine.
+			</description>
+		</method>
+		<method name="sub">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<param index="1" name="b" type="PackedFloat32Array" />
+			<description>
+				Returns a new array with [code]a[i] - b[i][/code] for every pair of elements (a - b). The arrays must have the same size, otherwise an error is printed and an empty array is returned.
+			</description>
+		</method>
+		<method name="sum">
+			<return type="float" />
+			<param index="0" name="a" type="PackedFloat32Array" />
+			<description>
+				Returns the sum of all elements, added in double precision. The order of the additions is fixed (it does not depend on the number of threads or cores), so the result is always the same for the same array. It can differ in the last digits from a plain loop in a script, which adds in another order.
+			</description>
+		</method>
+		<method name="vec2_add">
+			<return type="PackedVector2Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="b" type="PackedVector2Array" />
+			<description>
+				Returns [code]a[i] + b[i][/code] for every index. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec2_distance">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="b" type="PackedVector2Array" />
+			<description>
+				Returns [method Vector2.distance_to] for every pair of elements. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec2_distance_squared_to">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="point" type="Vector2" />
+			<description>
+				Returns the squared distance from every element to [param point]. Cheaper than [method vec2_distance_to] when only comparing distances.
+			</description>
+		</method>
+		<method name="vec2_distance_to">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="point" type="Vector2" />
+			<description>
+				Returns the distance from every element to [param point].
+			</description>
+		</method>
+		<method name="vec2_dot">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="b" type="PackedVector2Array" />
+			<description>
+				Returns [method Vector2.dot] for every pair of elements. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec2_length">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<description>
+				Returns [method Vector2.length] for every element.
+			</description>
+		</method>
+		<method name="vec2_length_squared">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<description>
+				Returns [method Vector2.length_squared] for every element.
+			</description>
+		</method>
+		<method name="vec2_lerp">
+			<return type="PackedVector2Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="b" type="PackedVector2Array" />
+			<param index="2" name="weight" type="float" />
+			<description>
+				Returns [method Vector2.lerp] for every pair of elements. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec2_normalize">
+			<return type="PackedVector2Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<description>
+				Returns [method Vector2.normalized] for every element.
+			</description>
+		</method>
+		<method name="vec2_scale">
+			<return type="PackedVector2Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="factor" type="float" />
+			<description>
+				Returns every [Vector2] multiplied by [param factor].
+			</description>
+		</method>
+		<method name="vec2_scale_each">
+			<return type="PackedVector2Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="factors" type="PackedFloat32Array" />
+			<description>
+				Returns [code]a[i] * factors[i][/code] for every index. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec2_sub">
+			<return type="PackedVector2Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="b" type="PackedVector2Array" />
+			<description>
+				Returns [code]a[i] - b[i][/code] for every index. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec2_transform">
+			<return type="PackedVector2Array" />
+			<param index="0" name="a" type="PackedVector2Array" />
+			<param index="1" name="transform" type="Transform2D" />
+			<description>
+				Returns every element transformed by [param transform], like [code]transform * v[/code] in a script.
+			</description>
+		</method>
+		<method name="vec3_add">
+			<return type="PackedVector3Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="b" type="PackedVector3Array" />
+			<description>
+				Returns [code]a[i] + b[i][/code] for every index. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec3_cross">
+			<return type="PackedVector3Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="b" type="PackedVector3Array" />
+			<description>
+				Returns [method Vector3.cross] for every pair of elements. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec3_distance">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="b" type="PackedVector3Array" />
+			<description>
+				Returns [method Vector3.distance_to] for every pair of elements. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec3_distance_squared_to">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="point" type="Vector3" />
+			<description>
+				Returns the squared distance from every element to [param point]. Cheaper than [method vec3_distance_to] when only comparing distances.
+			</description>
+		</method>
+		<method name="vec3_distance_to">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="point" type="Vector3" />
+			<description>
+				Returns the distance from every element to [param point].
+			</description>
+		</method>
+		<method name="vec3_dot">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="b" type="PackedVector3Array" />
+			<description>
+				Returns [method Vector3.dot] for every pair of elements. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec3_length">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<description>
+				Returns [method Vector3.length] for every element.
+			</description>
+		</method>
+		<method name="vec3_length_squared">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<description>
+				Returns [method Vector3.length_squared] for every element.
+			</description>
+		</method>
+		<method name="vec3_lerp">
+			<return type="PackedVector3Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="b" type="PackedVector3Array" />
+			<param index="2" name="weight" type="float" />
+			<description>
+				Returns [method Vector3.lerp] for every pair of elements. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec3_normalize">
+			<return type="PackedVector3Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<description>
+				Returns [method Vector3.normalized] for every element.
+			</description>
+		</method>
+		<method name="vec3_scale">
+			<return type="PackedVector3Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="factor" type="float" />
+			<description>
+				Returns every [Vector3] multiplied by [param factor].
+			</description>
+		</method>
+		<method name="vec3_scale_each">
+			<return type="PackedVector3Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="factors" type="PackedFloat32Array" />
+			<description>
+				Returns [code]a[i] * factors[i][/code] for every index. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec3_sub">
+			<return type="PackedVector3Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="b" type="PackedVector3Array" />
+			<description>
+				Returns [code]a[i] - b[i][/code] for every index. The arrays must have the same size.
+			</description>
+		</method>
+		<method name="vec3_transform">
+			<return type="PackedVector3Array" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="transform" type="Transform3D" />
+			<description>
+				Returns every element transformed by [param transform], like [code]transform * v[/code] in a script.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="parallel_threshold" type="int" setter="set_parallel_threshold" getter="get_parallel_threshold" default="32768">
+			From this many elements on, a calculation is split over the worker threads. [code]-1[/code] never uses other threads. The results are the same for every value.
+		</member>
+	</members>
+</class>

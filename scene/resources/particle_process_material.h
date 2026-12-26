@@ -77,10 +77,20 @@ public:
 		PARTICLE_FLAG_DAMPING_AS_FRICTION,
 		PARTICLE_FLAG_INHERIT_EMITTER_SCALE,
 		PARTICLE_FLAG_PRESERVE_COLOR,
+		PARTICLE_FLAG_DIRECTION_FROM_SHAPE,
+		PARTICLE_FLAG_FORCE_LOCAL_SPACE,
+		PARTICLE_FLAG_STRETCH_TO_VELOCITY,
 		PARTICLE_FLAG_MAX
 	};
 
 	// When extending, make sure not to overflow the size of the MaterialKey below.
+	enum AnimRowMode {
+		ANIM_ROW_WHOLE_SHEET,
+		ANIM_ROW_SINGLE,
+		ANIM_ROW_RANDOM,
+		ANIM_ROW_MAX
+	};
+
 	enum EmissionShape {
 		EMISSION_SHAPE_POINT,
 		EMISSION_SHAPE_SPHERE,
@@ -89,6 +99,11 @@ public:
 		EMISSION_SHAPE_POINTS,
 		EMISSION_SHAPE_DIRECTED_POINTS,
 		EMISSION_SHAPE_RING,
+		EMISSION_SHAPE_CONE,
+		EMISSION_SHAPE_HEMISPHERE,
+		EMISSION_SHAPE_CIRCLE,
+		EMISSION_SHAPE_EDGE,
+		EMISSION_SHAPE_RECTANGLE,
 		EMISSION_SHAPE_MAX
 	};
 
@@ -117,7 +132,7 @@ private:
 		uint64_t texture_mask : PARAM_MAX;
 		uint64_t texture_color : 1;
 		uint64_t particle_flags : PARTICLE_FLAG_MAX;
-		uint64_t emission_shape : 3;
+		uint64_t emission_shape : 4;
 		uint64_t invalid_key : 1;
 		uint64_t has_emission_color : 1;
 		uint64_t sub_emitter : 3;
@@ -134,6 +149,12 @@ private:
 		uint64_t use_rotation_3d : 1;
 		uint64_t use_rotation_velocity_3d : 1;
 		uint64_t use_rotation_velocity_3d_curve : 1;
+		uint64_t force_curve : 1;
+		uint64_t speed_modifier : 1;
+		uint64_t color_by_speed : 1;
+		uint64_t rotation_by_speed : 1;
+		uint64_t noise_enabled : 1;
+		uint64_t anim_row_mode : 2;
 
 		MaterialKey() {
 			memset(this, 0, sizeof(MaterialKey));
@@ -181,6 +202,12 @@ private:
 		mk.orbit_uses_curve_xyz = texture ? 1 : 0;
 		mk.use_scale_3d = use_scale_3d ? 1 : 0;
 		mk.use_rotation_3d = use_rotation_3d ? 1 : 0;
+		mk.force_curve = force_curve.is_valid() ? 1 : 0;
+		mk.speed_modifier = speed_modifier_curve.is_valid() ? 1 : 0;
+		mk.color_by_speed = color_by_speed_ramp.is_valid() ? 1 : 0;
+		mk.rotation_by_speed = rotation_by_speed_curve.is_valid() ? 1 : 0;
+		mk.noise_enabled = noise_enabled ? 1 : 0;
+		mk.anim_row_mode = anim_row_mode;
 		mk.use_rotation_velocity_3d = using_rotation_velocity_3d;
 		if (using_rotation_velocity_3d) {
 			texture = Object::cast_to<CurveXYZTexture>(rotation_velocity_3d_curve.ptr());
@@ -285,6 +312,30 @@ private:
 		StringName emission_ring_cone_angle;
 		StringName emission_shape_offset;
 		StringName emission_shape_scale;
+		StringName force_curve;
+		StringName force_scale;
+		StringName speed_modifier_curve;
+		StringName color_by_speed_ramp;
+		StringName color_by_speed_range;
+		StringName rotation_by_speed_curve;
+		StringName rotation_by_speed_range;
+		StringName noise_strength;
+		StringName noise_frequency;
+		StringName noise_scroll_speed;
+		StringName noise_octaves;
+		StringName noise_damping;
+		StringName anim_rows;
+		StringName anim_row;
+		StringName stretch_length_scale;
+		StringName stretch_speed_scale;
+		StringName emission_cone_angle;
+		StringName emission_cone_length;
+		StringName emission_shape_radius;
+		StringName emission_shape_arc;
+		StringName emission_shape_thickness;
+		StringName emission_randomize_direction;
+		StringName emission_spherize_direction;
+		StringName emission_randomize_position;
 
 		StringName turbulence_enabled;
 		StringName turbulence_noise_strength;
@@ -354,6 +405,32 @@ private:
 	int emission_point_count = 1;
 	Vector3 emission_shape_offset;
 	Vector3 emission_shape_scale;
+	Ref<Texture2D> force_curve;
+	real_t force_scale = 1.0f;
+	Ref<Texture2D> speed_modifier_curve;
+	Ref<Texture2D> color_by_speed_ramp;
+	Vector2 color_by_speed_range = Vector2(0.0f, 1.0f);
+	Ref<Texture2D> rotation_by_speed_curve;
+	Vector2 rotation_by_speed_range = Vector2(0.0f, 1.0f);
+	bool noise_enabled = false;
+	real_t noise_strength = 1.0f;
+	real_t noise_frequency = 0.5f;
+	real_t noise_scroll_speed = 0.0f;
+	int noise_octaves = 1;
+	bool noise_damping = false;
+	AnimRowMode anim_row_mode = ANIM_ROW_WHOLE_SHEET;
+	int anim_rows = 1;
+	int anim_row = 0;
+	real_t stretch_length_scale = 2.0f;
+	real_t stretch_speed_scale = 0.0f;
+	real_t emission_cone_angle = 25.0f;
+	real_t emission_cone_length = 5.0f;
+	real_t emission_shape_radius = 1.0f;
+	real_t emission_shape_arc = 360.0f;
+	real_t emission_shape_thickness = 1.0f;
+	real_t emission_randomize_direction = 0.0f;
+	real_t emission_spherize_direction = 0.0f;
+	real_t emission_randomize_position = 0.0f;
 
 	bool turbulence_enabled;
 	Vector3 turbulence_noise_speed;
@@ -461,6 +538,43 @@ public:
 	void set_particle_flag(ParticleFlags p_particle_flag, bool p_enable);
 	bool get_particle_flag(ParticleFlags p_particle_flag) const;
 
+	void set_force_curve(const Ref<Texture2D> &p_curve);
+	Ref<Texture2D> get_force_curve() const;
+	void set_force_scale(real_t p_scale);
+	real_t get_force_scale() const;
+	void set_speed_modifier_curve(const Ref<Texture2D> &p_curve);
+	Ref<Texture2D> get_speed_modifier_curve() const;
+	void set_color_by_speed_ramp(const Ref<Texture2D> &p_ramp);
+	Ref<Texture2D> get_color_by_speed_ramp() const;
+	void set_color_by_speed_range(const Vector2 &p_range);
+	Vector2 get_color_by_speed_range() const;
+	void set_rotation_by_speed_curve(const Ref<Texture2D> &p_curve);
+	Ref<Texture2D> get_rotation_by_speed_curve() const;
+	void set_rotation_by_speed_range(const Vector2 &p_range);
+	Vector2 get_rotation_by_speed_range() const;
+	void set_noise_enabled(bool p_enabled);
+	bool is_noise_enabled() const;
+	void set_noise_strength(real_t p_strength);
+	real_t get_noise_strength() const;
+	void set_noise_frequency(real_t p_frequency);
+	real_t get_noise_frequency() const;
+	void set_noise_scroll_speed(real_t p_speed);
+	real_t get_noise_scroll_speed() const;
+	void set_noise_octaves(int p_octaves);
+	int get_noise_octaves() const;
+	void set_noise_damping(bool p_damping);
+	bool get_noise_damping() const;
+	void set_anim_row_mode(AnimRowMode p_mode);
+	AnimRowMode get_anim_row_mode() const;
+	void set_anim_rows(int p_rows);
+	int get_anim_rows() const;
+	void set_anim_row(int p_row);
+	int get_anim_row() const;
+	void set_stretch_length_scale(real_t p_scale);
+	real_t get_stretch_length_scale() const;
+	void set_stretch_speed_scale(real_t p_scale);
+	real_t get_stretch_speed_scale() const;
+
 	void set_emission_shape(EmissionShape p_shape);
 	void set_emission_sphere_radius(real_t p_radius);
 	void set_emission_box_extents(Vector3 p_extents);
@@ -473,6 +587,14 @@ public:
 	void set_emission_ring_inner_radius(real_t p_radius);
 	void set_emission_ring_cone_angle(real_t p_angle);
 	void set_emission_point_count(int p_count);
+	void set_emission_cone_angle(real_t p_angle);
+	void set_emission_cone_length(real_t p_length);
+	void set_emission_shape_radius(real_t p_radius);
+	void set_emission_shape_arc(real_t p_arc);
+	void set_emission_shape_thickness(real_t p_thickness);
+	void set_emission_randomize_direction(real_t p_amount);
+	void set_emission_spherize_direction(real_t p_amount);
+	void set_emission_randomize_position(real_t p_distance);
 
 	EmissionShape get_emission_shape() const;
 	real_t get_emission_sphere_radius() const;
@@ -486,6 +608,14 @@ public:
 	real_t get_emission_ring_inner_radius() const;
 	real_t get_emission_ring_cone_angle() const;
 	int get_emission_point_count() const;
+	real_t get_emission_cone_angle() const;
+	real_t get_emission_cone_length() const;
+	real_t get_emission_shape_radius() const;
+	real_t get_emission_shape_arc() const;
+	real_t get_emission_shape_thickness() const;
+	real_t get_emission_randomize_direction() const;
+	real_t get_emission_spherize_direction() const;
+	real_t get_emission_randomize_position() const;
 
 	void set_turbulence_enabled(bool p_turbulence_enabled);
 	void set_turbulence_noise_strength(float p_turbulence_noise_strength);
@@ -572,5 +702,6 @@ public:
 VARIANT_ENUM_CAST(ParticleProcessMaterial::Parameter)
 VARIANT_ENUM_CAST(ParticleProcessMaterial::ParticleFlags)
 VARIANT_ENUM_CAST(ParticleProcessMaterial::EmissionShape)
+VARIANT_ENUM_CAST(ParticleProcessMaterial::AnimRowMode)
 VARIANT_ENUM_CAST(ParticleProcessMaterial::SubEmitterMode)
 VARIANT_ENUM_CAST(ParticleProcessMaterial::CollisionMode)

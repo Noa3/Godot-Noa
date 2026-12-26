@@ -54,6 +54,7 @@ class FileDialog;
 class HBoxContainer;
 class ImageTexture;
 class MenuBar;
+class BlaziumModuleMenu;
 class MenuButton;
 class OptionButton;
 class Panel;
@@ -71,6 +72,8 @@ class Window;
 class AudioStreamImportSettingsDialog;
 class AudioStreamPreviewGenerator;
 class BackgroundProgress;
+class EditorBackgroundTasks;
+class EditorBackgroundTasksButton;
 class DependencyErrorDialog;
 class DockSplitContainer;
 class DynamicFontImportSettingsDialog;
@@ -145,6 +148,21 @@ public:
 		ACTION_ON_STOP_CLOSE_BUTTOM_PANEL,
 	};
 
+	enum UnityMenuOptions {
+		UNITY_NEW_NODE,
+		UNITY_INSTANTIATE_SCENE,
+		UNITY_TOGGLE_EDITOR_HIDDEN,
+		UNITY_ISOLATE_SELECTION,
+		UNITY_SHOW_ALL_HIDDEN,
+		UNITY_ADD_SCRIPT,
+		UNITY_WINDOW_2D,
+		UNITY_WINDOW_3D,
+		UNITY_WINDOW_GAME,
+		UNITY_WINDOW_SCRIPT,
+		UNITY_WINDOW_ASSET_STORE,
+		UNITY_WINDOW_BACKGROUND_TASKS,
+	};
+
 	enum MenuOptions {
 		// Scene menu.
 		SCENE_NEW_SCENE,
@@ -205,6 +223,8 @@ public:
 		LAYOUT_SAVE,
 		LAYOUT_DELETE,
 		LAYOUT_DEFAULT,
+		LAYOUT_UNITY_PRESET_FIRST, // Godot-Noa: Unity layout presets (3 entries).
+		LAYOUT_UNITY_PRESET_LAST = LAYOUT_UNITY_PRESET_FIRST + 2,
 
 		// Help menu.
 		HELP_SEARCH,
@@ -354,6 +374,7 @@ private:
 	Control *menu_btn_spacer = nullptr;
 	MenuButton *main_menu_button = nullptr;
 	MenuBar *main_menu_bar = nullptr;
+	BlaziumModuleMenu *blazium_module_menu = nullptr;
 
 	PopupMenu *apple_menu = nullptr;
 	PopupMenu *file_menu = nullptr;
@@ -361,6 +382,9 @@ private:
 	PopupMenu *debug_menu = nullptr;
 	PopupMenu *settings_menu = nullptr;
 	PopupMenu *help_menu = nullptr;
+	PopupMenu *gameobject_menu = nullptr; // Unity-style menus (Godot-Noa).
+	PopupMenu *component_menu = nullptr;
+	PopupMenu *window_menu = nullptr;
 	PopupMenu *tool_menu = nullptr;
 	PopupMenu *export_as_menu = nullptr;
 	Button *export_button = nullptr;
@@ -431,6 +455,8 @@ private:
 	AudioStreamPreviewGenerator *audio_preview_gen = nullptr;
 	ProgressDialog *progress_dialog = nullptr;
 	BackgroundProgress *progress_hb = nullptr;
+	EditorBackgroundTasks *background_tasks = nullptr;
+	EditorBackgroundTasksButton *background_tasks_button = nullptr;
 
 	DependencyErrorDialog *dependency_error = nullptr;
 	HashMap<String, HashSet<String>> dependency_errors;
@@ -751,6 +777,10 @@ private:
 	void _build_project_menu(bool p_dark_mode);
 	void _build_settings_menu(bool p_dark_mode);
 	void _build_help_menu(bool p_dark_mode);
+	void _build_unity_menus();
+	void _editor_hidden_changed();
+	void _unity_menu_option(int p_option);
+	void _focus_main_screen(const String &p_name);
 
 	void _update_main_menu_type();
 	void _add_to_main_menu(const String &p_name, PopupMenu *p_menu);
@@ -820,6 +850,16 @@ public:
 	static bool immediate_confirmation_dialog(const String &p_text, const String &p_ok_text = TTRC("OK"), const String &p_cancel_text = TTRC("Cancel"), uint32_t p_wrap_width = 0);
 
 	static bool is_cmdline_mode();
+
+	// While a background import runs, things that need the imported files (Play, export) wait for it:
+	// the action is carried out when the import is done. Returns true when it was queued (the caller returns),
+	// false when no import runs (the caller goes on). Only one action waits, a new one replaces it.
+	bool run_when_import_done(const String &p_what, const Callable &p_action);
+	bool cancel_queued_after_import();
+	bool has_queued_after_import() const { return queued_after_import.is_valid(); }
+
+	// True when an open scene is one of the paths or instances or inherits one of them.
+	bool is_any_path_used_in_edited_scenes(const Vector<String> &p_paths);
 
 	static HashMap<String, Variant> get_initial_settings();
 
@@ -1033,6 +1073,11 @@ public:
 	void reload_scene(const String &p_path);
 
 	void find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list);
+	static void _collect_used_scene_paths(Node *p_node, HashSet<String> &r_paths);
+	Callable queued_after_import;
+	HashSet<String> queued_save_paths; // Scenes whose save waits for the background import.
+	bool _queue_save_for_import(const String &p_file, int p_idx);
+	void _background_import_finished();
 	void preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes);
 	void reload_instances_with_path_in_edited_scenes();
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXSetPositionCircle" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Set Position (Circle): a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Picks a random position on a flat disc in the XZ plane (thickness 1) or on a ring of it. The direction points from the center to the position.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

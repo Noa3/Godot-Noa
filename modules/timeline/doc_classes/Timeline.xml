@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Timeline" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Plays a [TimelineAsset].
+	</brief_description>
+	<description>
+		Plays the tracks of [member asset] with tracks across several nodes. Track targets are paths relative to the parent of this node. Playback is done by an internal [AnimationPlayer]. The module can be left out of a build with [code]module_timeline_enabled=no[/code].
+		[b]Signal tracks:[/b] a signal clip calls its method when playback passes its start. [method seek] never calls it, so scrubbing in the editor, jumping while playing, and seeking while paused or stopped run no game logic; skipped signals are not made up for.
+		[b]Audio tracks:[/b] audio starts when playback reaches the clip. Seeking into a clip while the timeline is stopped or paused does not start the sound; seeking while it plays continues the sound at the matching position in the stream.
+		[b]Targets:[/b] a track target that does not exist (for example [code]../Sfx[/code] instead of [code]Sfx[/code], since paths start at the parent of this node) or an audio track whose target is not an [AudioStreamPlayer] gives a warning when [method play] is called and is marked in the editor.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_duration">
+			<return type="float" />
+			<description>
+				Returns the length of the timeline in seconds.
+			</description>
+		</method>
+		<method name="get_missing_targets" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns a message for every track whose target node cannot be found or has the wrong type. Empty if all targets are fine.
+			</description>
+		</method>
+		<method name="get_time">
+			<return type="float" />
+			<description>
+				Returns the current playback position in seconds.
+			</description>
+		</method>
+		<method name="is_playing">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the timeline is playing.
+			</description>
+		</method>
+		<method name="pause">
+			<return type="void" />
+			<description>
+				Pauses playback.
+			</description>
+		</method>
+		<method name="play">
+			<return type="void" />
+			<param index="0" name="from_start" type="bool" default="true" />
+			<description>
+				Starts playback. If [param from_start] is [code]false[/code], resumes from the paused position.
+			</description>
+		</method>
+		<method name="seek">
+			<return type="void" />
+			<param index="0" name="time" type="float" />
+			<description>
+				Jumps to [param time] (seconds) and updates all targets.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Stops playback.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="asset" type="TimelineAsset" setter="set_asset" getter="get_asset" default="null">
+			The timeline to play.
+		</member>
+		<member name="autoplay" type="bool" setter="set_autoplay" getter="is_autoplay" default="false">
+			If [code]true[/code], plays when the node is ready (in running games only).
+		</member>
+		<member name="loop" type="bool" setter="set_loop" getter="is_loop" default="false">
+			If [code]true[/code], playback loops.
+		</member>
+		<member name="speed_scale" type="float" setter="set_speed_scale" getter="get_speed_scale" default="1.0">
+			Playback speed multiplier.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<description>
+				Emitted when playback reaches the end.
+			</description>
+		</signal>
+	</signals>
+</class>

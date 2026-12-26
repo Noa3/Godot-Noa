@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WorldStreamer3D" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Loads and unloads the cells of a big world around one or more observers.
+	</brief_description>
+	<description>
+		The world is cut into cubes of [member cell_size]. Each cell has a scene (see [CellSource]) whose origin is the minimum corner of the cell. Cells within [member load_distance] of an observer are loaded in the background, nearest first, and added under the parent (or [member container]), so a [FloatingOrigin] moves them with the rest of the world. Cells leave only beyond [member unload_distance], so standing on a border does not make cells flicker. With [member proxy_distance] larger than the load distance, cells in between get the cheap stand-in (level 1) and are replaced by the full cell when the observer comes close.
+		Observers are the current camera ([member camera_observer]), nodes added with [method track_node], or positions added with [method set_observer]. A server calls [method set_observer] with the [WorldPosition] of each player; the union of all surroundings stays loaded. A client only has its own camera.
+		The streamer needs neither a package nor a [FloatingOrigin], but uses an origin to place cells. It does not decide what is in a cell; it also does not load physics or navigation specially, the cell scene brings its own.
+		This node is part of an optional module. It does not change existing projects unless you add it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear_observers">
+			<return type="void" />
+			<description>
+				Removes all observers.
+			</description>
+		</method>
+		<method name="get_cell_corner" qualifiers="const">
+			<return type="WorldPosition" />
+			<param index="0" name="cell" type="Vector3i" />
+			<description>
+				The absolute position of the minimum corner of the cell.
+			</description>
+		</method>
+		<method name="get_cell_node" qualifiers="const">
+			<return type="Node" />
+			<param index="0" name="cell" type="Vector3i" />
+			<description>
+				The scene instance of a loaded cell, or [code]null[/code] (not loaded, or the cell is empty).
+			</description>
+		</method>
+		<method name="get_loaded_cells" qualifiers="const">
+			<return type="Vector3i[]" />
+			<description>
+				All cells that are loaded (empty cells included).
+			</description>
+		</method>
+		<method name="get_observer_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Number of observers added with [method set_observer] or [method track_node].
+			</description>
+		</method>
+		<method name="get_pending_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Number of cells that are being loaded.
+			</description>
+		</method>
+		<method name="is_cell_loaded" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="cell" type="Vector3i" />
+			<description>
+				Returns [code]true[/code] if the cell is loaded.
+			</description>
+		</method>
+		<method name="is_idle" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when nothing is being loaded and the wanted cells are all there.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Updates the wanted cells now, without waiting for [member update_interval].
+			</description>
+		</method>
+		<method name="remove_observer">
+			<return type="void" />
+			<param index="0" name="key" type="Variant" />
+			<description>
+				Removes an observer, for example when a player leaves.
+			</description>
+		</method>
+		<method name="set_observer">
+			<return type="void" />
+			<param index="0" name="key" type="Variant" />
+			<param index="1" name="position" type="WorldPosition" />
+			<description>
+				Adds or moves an observer, for example a player on a server. [param key] is any id (a peer id or a name).
+			</description>
+		</method>
+		<method name="track_node">
+			<return type="void" />
+			<param index="0" name="key" type="Variant" />
+			<param index="1" name="node" type="Node" />
+			<description>
+				Adds an observer that follows a [Node3D]. The absolute position is taken through the [FloatingOrigin].
+			</description>
+		</method>
+		<method name="world_to_cell" qualifiers="const">
+			<return type="Vector3i" />
+			<param index="0" name="position" type="WorldPosition" />
+			<description>
+				The cell that holds the position.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="camera_observer" type="bool" setter="set_camera_observer" getter="is_camera_observer" default="true">
+			If [code]true[/code], the current [Camera3D] is an observer too. A dedicated server has none.
+		</member>
+		<member name="cell_size" type="float" setter="set_cell_size" getter="get_cell_size" default="256.0">
+			Edge length of a cell, in units of the space.
+		</member>
+		<member name="container" type="NodePath" setter="set_container" getter="get_container" default="NodePath(&quot;&quot;)">
+			Where the cells are added. If empty, the parent of the streamer.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], nothing new is wanted, so cells are unloaded once they are beyond the unload distance of no observer.
+		</member>
+		<member name="load_distance" type="float" setter="set_load_distance" getter="get_load_distance" default="512.0">
+			Cells closer than this to an observer are loaded.
+		</member>
+		<member name="max_concurrent_loads" type="int" setter="set_max_concurrent_loads" getter="get_max_concurrent_loads" default="4">
+			How many cells are loaded in the background at the same time.
+		</member>
+		<member name="max_instances_per_frame" type="int" setter="set_max_instances_per_frame" getter="get_max_instances_per_frame" default="1">
+			How many loaded cells are added to the tree per frame. Keep it low to avoid hitches.
+		</member>
+		<member name="origin" type="NodePath" setter="set_origin" getter="get_origin" default="NodePath(&quot;&quot;)">
+			The [FloatingOrigin] used to place cells. If empty, the first one in the scene.
+		</member>
+		<member name="proxy_distance" type="float" setter="set_proxy_distance" getter="get_proxy_distance" default="0.0">
+			If larger than [member load_distance], cells up to this distance get the stand-in (level 1 of the [CellSource]).
+		</member>
+		<member name="source" type="CellSource" setter="set_source" getter="get_source">
+			Where the content of the cells is. If empty when the game starts, a [CellSource] with the default path scheme is used.
+		</member>
+		<member name="space_id" type="int" setter="set_space_id" getter="get_space_id" default="0">
+			The [member WorldSpace3D.space_id] the cells belong to.
+		</member>
+		<member name="unload_distance" type="float" setter="set_unload_distance" getter="get_unload_distance" default="768.0">
+			Loaded cells stay until they are farther than this from every observer. Never smaller than [member load_distance].
+		</member>
+		<member name="update_interval" type="float" setter="set_update_interval" getter="get_update_interval" default="0.1">
+			How often (seconds) the wanted cells are recalculated. [code]0[/code] means every frame.
+		</member>
+		<member name="vertical" type="bool" setter="set_vertical" getter="is_vertical" default="false">
+			If [code]false[/code], cells are a single layer (y is always 0) and everything above and below belongs to it. Turn on for space or underground worlds.
+		</member>
+	</members>
+	<signals>
+		<signal name="cell_load_failed">
+			<param index="0" name="cell" type="Vector3i" />
+			<param index="1" name="message" type="String" />
+			<description>
+				Emitted when a cell could not be loaded.
+			</description>
+		</signal>
+		<signal name="cell_loaded">
+			<param index="0" name="cell" type="Vector3i" />
+			<param index="1" name="node" type="Node" />
+			<description>
+				Emitted when a cell is in the tree. [param node] is [code]null[/code] for a cell without content.
+			</description>
+		</signal>
+		<signal name="cell_unloaded">
+			<param index="0" name="cell" type="Vector3i" />
+			<description>
+				Emitted when a cell leaves.
+			</description>
+		</signal>
+	</signals>
+</class>

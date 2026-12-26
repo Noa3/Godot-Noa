@@ -197,6 +197,19 @@ func _hide_node(doc: Dictionary, id: String, hidden: bool) -> void:
 				n.erase("hidden")
 
 
+## Hides a layer where other layers cover it ([param occluders] empty = remove it); [param amount] 0 to 1. One undoable step; false
+## (nothing changed) if the edit is not allowed, see [PuppeteerOcclusionTools].
+func set_occlusion(id: String, occluders: Array, amount := 1.0) -> bool:
+	return _edit("Hide %s behind other layers" % id if not occluders.is_empty() else "Remove occlusion of %s" % id, "",
+			func(doc: Dictionary) -> bool: return PuppeteerOcclusionTools.set_occluders(doc, id, occluders, amount))
+
+
+## A layer that is not drawn itself but still masks or occludes other layers.
+func set_mask_only(id: String, mask_only: bool) -> bool:
+	return _edit("%s %s" % ["Stop drawing" if mask_only else "Draw", id], "",
+			func(doc: Dictionary) -> bool: return PuppeteerOcclusionTools.set_mask_only(doc, id, mask_only))
+
+
 func set_parameter_default(id: String, value: float) -> void:
 	apply("Set default of %s" % id, _set_default.bind(id, value), "default:" + id)
 

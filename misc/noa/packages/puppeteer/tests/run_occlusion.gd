@@ -19,6 +19,8 @@ func _initialize() -> void:
 	await process_frame
 	test_format()
 	await test_runtime()
+	test_edits()
+	await test_studio()
 	if DisplayServer.get_name() != "headless":
 		await test_picture()
 	else:
@@ -56,6 +58,66 @@ func test_format() -> void:
 	var not_list := make_doc([quad("a", -50, -50, 50, 50, 1, {"occluded_by": "b"}), quad("b", 0, -50, 50, 50, 2)])
 	check(not PuppeteerFigureData.validate(not_list.document).is_empty(), "occluded_by must be a list")
 	check(PuppeteerKeyShapes.properties_of("mesh").has("occlusion") and PuppeteerKeyShapes.rest_value("occlusion", {"type": "mesh"}) == 1.0, "the key shape property exists")
+
+
+## The document edits behind the Studio's menu: one undoable step each, refused when Iki's and our rules say no.
+func test_edits() -> void:
+	var doc := make_doc([quad("a", -50, -50, 50, 50, 1), quad("b", 0, -50, 50, 50, 2), quad("c", -50, -50, 0, 50, 3),
+			{"id": "g", "type": "part", "name": "Group", "parent": ""}])
+	check(PuppeteerOcclusionTools.candidates(doc.document, "a") == ["b", "c"], "candidates are the other meshes: %s" % str(PuppeteerOcclusionTools.candidates(doc.document, "a")))
+	check(doc.set_occlusion("a", ["b", "c"], 0.6), "a layer can be hidden behind two others")
+	var a := doc.find_node("a")
+	check(a["occluded_by"] == ["b", "c"] and is_equal_approx(float(a["occlusion"]), 0.6), "the layer has the occluders and the amount")
+	check(PuppeteerOcclusionTools.candidates(doc.document, "b") == ["c"], "an occluded layer cannot occlude another one: %s" % str(PuppeteerOcclusionTools.candidates(doc.document, "b")))
+	check(PuppeteerFigureData.validate(doc.document).is_empty(), "the figure stays valid")
+	check(doc.set_occlusion("a", ["b"], 1.0) and not doc.find_node("a").has("occlusion"), "an amount of 1 is the default and is not written")
+	check(doc.set_occlusion("a", []) and not doc.find_node("a").has("occluded_by"), "an empty list removes the occlusion")
+	check(not doc.set_occlusion("a", []), "removing what is not there changes nothing")
+	check(not doc.set_occlusion("a", ["a"]) and not doc.set_occlusion("a", ["g"]) and not doc.set_occlusion("a", ["zzz"]) and not doc.set_occlusion("g", ["b"]), "itself, a group, an unknown id, and a group as the layer are refused")
+	var masked := make_doc([quad("a", -50, -50, 50, 50, 1, {"masks": ["b"]}), quad("b", 0, -50, 50, 50, 2)])
+	check(not masked.set_occlusion("a", ["b"]), "a masked layer cannot be occluded")
+	# undo and redo
+	check(doc.set_occlusion("a", ["c"], 0.5), "again")
+	doc.undo()
+	check(not doc.find_node("a").has("occluded_by"), "undo takes it back")
+	doc.redo()
+	check(doc.find_node("a")["occluded_by"] == ["c"], "redo brings it back")
+	check(doc.set_mask_only("b", true) and doc.find_node("b")["mask_only"] and not doc.set_mask_only("b", true) and doc.set_mask_only("b", false) and not doc.find_node("b").has("mask_only"), "mask-only on and off")
+	check(not doc.set_mask_only("g", true), "a group is not mask-only")
+
+
+func test_studio() -> void:
+	var doc := PuppeteerDocument.load_file("res://addons/puppeteer/demo/pomi.puppet")
+	var studio := PuppeteerStudio.new()
+	studio.size = Vector2(1200, 700)
+	root.add_child(studio)
+	studio._timer.stop()
+	await process_frame
+	studio.set_document(doc)
+	await process_frame
+	var meshes := []
+	for n: Dictionary in doc.document["nodes"]:
+		if n["type"] == "mesh":
+			meshes.append(n["id"])
+	var layer: String = meshes[0]
+	var other: String = meshes[1]
+	studio._on_view_picked(layer)
+	studio._on_rig_item(PuppeteerStudio.RigItem.OCCLUDE)
+	check(studio._occlusion_dialog != null and studio._occlusion_dialog._ids.has(other) and not studio._occlusion_dialog._ids.has(layer), "the dialog lists the other layers")
+	studio._occlusion_dialog._list.select(studio._occlusion_dialog._ids.find(other), false)
+	studio._occlusion_dialog._amount.value = 0.7
+	studio._occlusion_dialog.confirmed.emit()
+	await process_frame
+	var n := doc.find_node(layer)
+	check(n.get("occluded_by", []) == [other] and is_equal_approx(float(n.get("occlusion", 1.0)), 0.7), "the dialog's choice reaches the document: %s" % str(n.get("occluded_by")))
+	check(studio.view.figure.get_backend() != null and (studio.view.figure.get_backend() as PuppeteerRuntime)._groups.any(func(g: Dictionary) -> bool: return g.get("kind", "") == "occlusion"), "and the figure draws it")
+	studio._on_rig_item(PuppeteerStudio.RigItem.UNOCCLUDE)
+	check(not doc.find_node(layer).has("occluded_by"), "the menu removes it")
+	doc.undo()
+	check(doc.find_node(layer).has("occluded_by"), "undo brings it back")
+	studio._on_rig_item(PuppeteerStudio.RigItem.MASK_ONLY)
+	check(bool(doc.find_node(layer).get("mask_only", false)), "the menu makes the layer mask-only")
+	studio.queue_free()
 
 
 func make_figure(doc: PuppeteerDocument) -> PuppeteerFigure:

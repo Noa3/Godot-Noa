@@ -268,13 +268,23 @@ by `1 - coverage * amount`, where coverage is 1 where the occluder's picture tim
 band). Several occluders multiply, which is the union of their shapes. An occluder is drawn into the buffer only; its own picture is drawn
 where it normally is (set `mask_only` to hide that). A mesh uses `masks` or `occluded_by`, not both (`PuppeteerFigureData.validate`).
 Cost: one extra group per occluded mesh plus one triangle array per occluder, like a masked mesh. In a headless run (dummy renderer) the
-shader is not set. The Studio has no button for it yet; the importer sets it from `.iki` and the exporter writes it back.
+shader is not set. The importer sets it from `.iki` and the exporter writes it back.
 `tests/run_occlusion.gd` (25 checks with a window: it reads the picture back and checks pixels for the amounts 0, 0.5 and 1, two occluders,
 a see-through occluder, something drawn behind, and a key shape on a slider; 16 headless: format and evaluation) and the occlusion part of
 `tests/run_iki_export.gd` (round trip, rules).
 
 Not carried over from `.iki` after this step: chain physics (`physicsChains`; none of the twelve example models uses them, and a chain needs
 a physics type of its own), which stay in the report.
+
+### Setting it in the Studio (0.12.5)
+
+The Studio's **Rig** menu has three entries for the selected picture layer: **Hide selected layer behind other layers...** opens a list
+of the other picture layers (layers that are masked or themselves occluded are left out, Iki allows neither) with a slider for the
+amount; **Remove occlusion of selected layer**; and **Selected layer only masks and occludes (not drawn)**, which sets `mask_only` for a
+helper layer that should hide others without showing itself (a hidden layer, by the check box, does the same). Each is one undo step
+(`PuppeteerDocument.set_occlusion`, `set_mask_only`; the rules are in `PuppeteerOcclusionTools`). A slider changes the amount through a key
+shape on the property `occlusion` in the Key shapes tab. Saved as `.iki`, an occluder that is hidden is reported: Iki saves it with opacity 0
+and so it covers nothing there.
 
 ## Motions preview
 
@@ -330,4 +340,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Chain physics from `.iki`, a Studio control for `occluded_by`, `.inp` import, an MCP route for the AI helper, moving a pin by dragging.
+Chain physics from `.iki` (only if a real figure uses them or hair and tails clearly gain over the springs we have; none of the example models does), `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

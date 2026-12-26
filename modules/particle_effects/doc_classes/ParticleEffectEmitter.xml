@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParticleEffectEmitter" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		One emitter of a particle effect.
+	</brief_description>
+	<description>
+		One emitter of a [ParticleEffect]: how its particles are made ([member process_material], usually a particle shader), how they are drawn ([member draw_mesh], a mesh with a material), and the amount, lifetime and so on. A [ParticleEffect3D] makes one [GPUParticles3D] for each emitter.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="emitter_name" type="String" setter="set_emitter_name" getter="get_emitter_name" default="&quot;Emitter&quot;">
+			Name of the emitter. The [GPUParticles3D] that plays it gets this name.
+		</member>
+		<member name="position" type="Vector3" setter="set_position" getter="get_position" default="Vector3(0, 0, 0)">
+			Where the emitter sits, relative to the [ParticleEffect3D].
+		</member>
+		<member name="process_material" type="Material" setter="set_process_material" getter="get_process_material" default="">
+			The material that makes and moves the particles: a [ShaderMaterial] with a particle shader or a [ParticleProcessMaterial].
+		</member>
+		<member name="draw_mesh" type="Mesh" setter="set_draw_mesh" getter="get_draw_mesh" default="">
+			The mesh that is drawn for each particle. Its material decides how it looks.
+		</member>
+		<member name="amount" type="int" setter="set_amount" getter="get_amount" default="32">
+			How many particles exist at the same time.
+		</member>
+		<member name="lifetime" type="float" setter="set_lifetime" getter="get_lifetime" default="1.0">
+			How long a particle lives, in seconds.
+		</member>
+		<member name="one_shot" type="bool" setter="set_one_shot" getter="get_one_shot" default="false">
+			If [code]true[/code], the emitter plays once and then stops.
+		</member>
+		<member name="explosiveness" type="float" setter="set_explosiveness" getter="get_explosiveness" default="0.0">
+			How many particles are born at the same moment. 0 spreads them evenly, 1 makes a burst.
+		</member>
+		<member name="pre_process_time" type="float" setter="set_pre_process_time" getter="get_pre_process_time" default="0.0">
+			Seconds that are simulated when the emitter starts, so the effect is already running.
+		</member>
+		<member name="local_coords" type="bool" setter="set_local_coords" getter="get_local_coords" default="false">
+			If [code]true[/code], particles move with the effect. If [code]false[/code], they stay in the world once they are born.
+		</member>
+		<member name="draw_order" type="int" setter="set_draw_order" getter="get_draw_order" enum="ParticleEffectEmitter.DrawOrder" default="0">
+			In which order the particles are drawn.
+		</member>
+		<member name="visibility_aabb" type="AABB" setter="set_visibility_aabb" getter="get_visibility_aabb" default="AABB(-4, -4, -4, 8, 8, 8)">
+			Box that must be visible for the particles to be drawn. Make it big enough for the whole effect.
+		</member>
+	</members>
+	<constants>
+		<constant name="DRAW_ORDER_INDEX" value="0" enum="DrawOrder">
+			Particles are drawn in the order they were made.
+		</constant>
+		<constant name="DRAW_ORDER_LIFETIME" value="1" enum="DrawOrder">
+			Oldest particles first.
+		</constant>
+		<constant name="DRAW_ORDER_REVERSE_LIFETIME" value="2" enum="DrawOrder">
+			Youngest particles first.
+		</constant>
+		<constant name="DRAW_ORDER_VIEW_DEPTH" value="3" enum="DrawOrder">
+			Farthest from the camera first. Good for smoke.
+		</constant>
+	</constants>
+</class>

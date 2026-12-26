@@ -148,3 +148,73 @@ float PostProcessFilmGrain::get_response() const {
 PostProcessFilmGrain::PostProcessFilmGrain() {
 	set_intensity(0.3f);
 }
+
+/* Local exposure */
+
+void PostProcessLocalExposure::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_shadows", "shadows"), &PostProcessLocalExposure::set_shadows);
+	ClassDB::bind_method(D_METHOD("get_shadows"), &PostProcessLocalExposure::get_shadows);
+	ClassDB::bind_method(D_METHOD("set_highlights", "highlights"), &PostProcessLocalExposure::set_highlights);
+	ClassDB::bind_method(D_METHOD("get_highlights"), &PostProcessLocalExposure::get_highlights);
+	ClassDB::bind_method(D_METHOD("set_max_stops", "max_stops"), &PostProcessLocalExposure::set_max_stops);
+	ClassDB::bind_method(D_METHOD("get_max_stops"), &PostProcessLocalExposure::get_max_stops);
+	ClassDB::bind_method(D_METHOD("set_blur_radius", "blur_radius"), &PostProcessLocalExposure::set_blur_radius);
+	ClassDB::bind_method(D_METHOD("get_blur_radius"), &PostProcessLocalExposure::get_blur_radius);
+	ClassDB::bind_method(D_METHOD("set_edge_preserve", "edge_preserve"), &PostProcessLocalExposure::set_edge_preserve);
+	ClassDB::bind_method(D_METHOD("get_edge_preserve"), &PostProcessLocalExposure::get_edge_preserve);
+
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shadows", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_shadows", "get_shadows");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "highlights", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_highlights", "get_highlights");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_stops", PROPERTY_HINT_RANGE, "0,4,0.1,suffix:EV"), "set_max_stops", "get_max_stops");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "blur_radius", PROPERTY_HINT_RANGE, "0.02,0.5,0.01"), "set_blur_radius", "get_blur_radius");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "edge_preserve", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_edge_preserve", "get_edge_preserve");
+}
+
+void PostProcessLocalExposure::set_shadows(float p_shadows) {
+	shadows = CLAMP(p_shadows, 0.0f, 1.0f);
+	emit_changed();
+}
+
+float PostProcessLocalExposure::get_shadows() const {
+	return shadows;
+}
+
+void PostProcessLocalExposure::set_highlights(float p_highlights) {
+	highlights = CLAMP(p_highlights, 0.0f, 1.0f);
+	emit_changed();
+}
+
+float PostProcessLocalExposure::get_highlights() const {
+	return highlights;
+}
+
+void PostProcessLocalExposure::set_max_stops(float p_max_stops) {
+	max_stops = CLAMP(p_max_stops, 0.0f, 4.0f);
+	emit_changed();
+}
+
+float PostProcessLocalExposure::get_max_stops() const {
+	return max_stops;
+}
+
+void PostProcessLocalExposure::set_blur_radius(float p_blur_radius) {
+	blur_radius = CLAMP(p_blur_radius, 0.02f, 0.5f);
+	emit_changed();
+}
+
+float PostProcessLocalExposure::get_blur_radius() const {
+	return blur_radius;
+}
+
+void PostProcessLocalExposure::set_edge_preserve(float p_edge_preserve) {
+	edge_preserve = CLAMP(p_edge_preserve, 0.0f, 1.0f);
+	emit_changed();
+}
+
+float PostProcessLocalExposure::get_edge_preserve() const {
+	return edge_preserve;
+}
+
+PostProcessLocalExposure::PostProcessLocalExposure() {
+	set_intensity(1.0f);
+}

@@ -55,8 +55,20 @@ void PostProcessCompositorEffect::_validate_property(PropertyInfo &p_property) c
 bool PostProcessCompositorEffect::set_profile(const Ref<PostProcessProfile> &p_profile) {
 	Params p;
 	p.flags = 0;
+	LocalExposure exposure;
 
 	if (p_profile.is_valid()) {
+		Ref<PostProcessLocalExposure> local = p_profile->get_override(SNAME("PostProcessLocalExposure"));
+		if (local.is_valid() && local->get_intensity() > 0.0001f && (local->get_shadows() > 0.0001f || local->get_highlights() > 0.0001f)) {
+			exposure.enabled = true;
+			exposure.shadows = local->get_shadows();
+			exposure.highlights = local->get_highlights();
+			exposure.max_stops = local->get_max_stops();
+			exposure.intensity = MIN(local->get_intensity(), 1.0f);
+			exposure.blur_radius = local->get_blur_radius();
+			exposure.edge_preserve = local->get_edge_preserve();
+		}
+
 		Ref<PostProcessVignette> vignette = p_profile->get_override(SNAME("PostProcessVignette"));
 		if (vignette.is_valid() && vignette->get_intensity() > 0.0001f) {
 			p.flags |= FLAG_VIGNETTE;
@@ -86,7 +98,8 @@ bool PostProcessCompositorEffect::set_profile(const Ref<PostProcessProfile> &p_p
 
 	MutexLock lock(mutex);
 	params = p;
-	return p.flags != 0;
+	local_exposure = exposure;
+	return p.flags != 0 || exposure.enabled;
 }
 
 bool PostProcessCompositorEffect::set_custom_passes(const Vector<CustomPass> &p_passes) {
@@ -95,15 +108,61 @@ bool PostProcessCompositorEffect::set_custom_passes(const Vector<CustomPass> &p_
 	return !p_passes.is_empty();
 }
 
+// Runs the passes of the local exposure: p_source is read, the result goes to p_dest.
+void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure) {
+	RD *rd = RD::get_singleton();
+	const Size2i map_size = rd->texture_size(p_map_a);
+
+	// Run one pass; p_inputs are the sampled textures from binding 0 on, p_output the image that is written.
+	auto run = [&](PostProcessShaderState::ExposureMode p_mode, const Vector<RID> &p_inputs, RID p_output, const Size2i &p_out_size, const Size2i &p_in_size, float p_a0, float p_a1, float p_a2, float p_a3) {
+		RID shader = p_state->get_exposure_shader(p_mode);
+		LocalVector<RD::Uniform> inputs;
+		for (int i = 0; i < p_inputs.size(); i++) {
+			inputs.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, i, Vector<RID>({ p_sampler, p_inputs[i] })));
+		}
+		RD::Uniform u_output(RD::UNIFORM_TYPE_IMAGE, 0, p_output);
+
+		ExposureParams ep;
+		ep.size[0] = p_out_size.x;
+		ep.size[1] = p_out_size.y;
+		ep.src_size[0] = p_in_size.x;
+		ep.src_size[1] = p_in_size.y;
+		ep.a[0] = p_a0;
+		ep.a[1] = p_a1;
+		ep.a[2] = p_a2;
+		ep.a[3] = p_a3;
+
+		RD::ComputeListID list = rd->compute_list_begin();
+		rd->compute_list_bind_compute_pipeline(list, p_state->get_exposure_pipeline(p_mode));
+		rd->compute_list_bind_uniform_set(list, p_cache->get_cache_vec(shader, 0, inputs), 0);
+		rd->compute_list_bind_uniform_set(list, p_cache->get_cache(shader, 1, u_output), 1);
+		rd->compute_list_set_push_constant(list, &ep, sizeof(ExposureParams));
+		rd->compute_list_dispatch(list, (p_out_size.x + 7) / 8, (p_out_size.y + 7) / 8, 1);
+		rd->compute_list_end();
+	};
+
+	// The blur radius is a fraction of the image height; the nine taps reach four spreads to each side.
+	const float spread = MAX(p_exposure.blur_radius * float(map_size.y) / 4.0f, 0.5f);
+	const float edge = p_exposure.edge_preserve * 1.5f;
+
+	run(PostProcessShaderState::EXPOSURE_DOWNSAMPLE, Vector<RID>({ p_source }), p_map_a, map_size, p_size, 0, 0, 0, 0);
+	run(PostProcessShaderState::EXPOSURE_BLUR, Vector<RID>({ p_map_a }), p_map_b, map_size, map_size, 1.0f, 0.0f, spread, edge);
+	run(PostProcessShaderState::EXPOSURE_BLUR, Vector<RID>({ p_map_b }), p_map_a, map_size, map_size, 0.0f, 1.0f, spread, edge);
+	run(PostProcessShaderState::EXPOSURE_REFERENCE, Vector<RID>({ p_map_a }), p_reference, Size2i(1, 1), map_size, 0, 0, 0, 0);
+	run(PostProcessShaderState::EXPOSURE_APPLY, Vector<RID>({ p_source, p_map_a, p_reference }), p_dest, p_size, p_size, p_exposure.shadows, p_exposure.highlights, p_exposure.max_stops, p_exposure.intensity);
+}
+
 void PostProcessCompositorEffect::_render(int p_effect_callback_type, const RenderData *p_render_data) {
 	Params p;
+	LocalExposure exposure;
 	Vector<CustomPass> passes;
 	{
 		MutexLock lock(mutex);
 		p = params;
+		exposure = local_exposure;
 		passes = custom_passes;
 	}
-	if (p.flags == 0 && passes.is_empty()) {
+	if (p.flags == 0 && !exposure.enabled && passes.is_empty()) {
 		return;
 	}
 
@@ -140,6 +199,15 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 	// The effects read neighboring pixels, so the result always goes into a second texture; the two take turns.
 	rb->create_texture(SNAME("PostProcess"), SNAME("scratch"), rb->get_base_data_format(), RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, Size2i(), 0, 1, true, true);
 
+	if (exposure.enabled) {
+		// A map of the luminance with one texel for 8x8 pixels (two of them, for the blur), and one texel for the average.
+		const Size2i map_size(MAX((size.x + 7) / 8, 1), MAX((size.y + 7) / 8, 1));
+		const uint32_t usage = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
+		rb->create_texture(SNAME("PostProcess"), SNAME("exposure_a"), RD::DATA_FORMAT_R16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, map_size, 0, 1, true, true);
+		rb->create_texture(SNAME("PostProcess"), SNAME("exposure_b"), RD::DATA_FORMAT_R16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, map_size, 0, 1, true, true);
+		rb->create_texture(SNAME("PostProcess"), SNAME("exposure_reference"), RD::DATA_FORMAT_R16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, Size2i(1, 1), 0, 1, true, true);
+	}
+
 	RID sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
 	RID effect_shader = state->get_shader(PostProcessShaderState::MODE_EFFECTS);
 	RID copy_shader = state->get_shader(PostProcessShaderState::MODE_COPY);
@@ -162,7 +230,7 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 			}
 		}
 	}
-	if (p.flags == 0 && valid_passes.is_empty()) {
+	if (p.flags == 0 && !exposure.enabled && valid_passes.is_empty()) {
 		return;
 	}
 
@@ -205,18 +273,28 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 		RID depth = rb->get_depth_texture(view);
 		RID current = color; // Where the image is right now.
 
+		if (exposure.enabled) {
+			RID dest = (current == color) ? scratch : color;
+			RID lum_a = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_a"), view, 0);
+			RID lum_b = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_b"), view, 0);
+			RID reference = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_reference"), view, 0);
+			_run_exposure(state, uniform_set_cache, sampler, current, dest, lum_a, lum_b, reference, size, exposure);
+			current = dest;
+		}
+
 		if (p.flags != 0) {
-			RD::Uniform u_color_sampled(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, color }));
-			RD::Uniform u_scratch_image(RD::UNIFORM_TYPE_IMAGE, 0, scratch);
+			RID dest = (current == color) ? scratch : color;
+			RD::Uniform u_color_sampled(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, current }));
+			RD::Uniform u_dest_image(RD::UNIFORM_TYPE_IMAGE, 0, dest);
 
 			RD::ComputeListID list = rd->compute_list_begin();
 			rd->compute_list_bind_compute_pipeline(list, state->get_pipeline(PostProcessShaderState::MODE_EFFECTS));
 			rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(effect_shader, 0, u_color_sampled), 0);
-			rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(effect_shader, 1, u_scratch_image), 1);
+			rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(effect_shader, 1, u_dest_image), 1);
 			rd->compute_list_set_push_constant(list, &p, sizeof(Params));
 			rd->compute_list_dispatch(list, groups_x, groups_y, 1);
 			rd->compute_list_end();
-			current = scratch;
+			current = dest;
 		}
 
 		for (uint32_t i = 0; i < valid_passes.size(); i++) {

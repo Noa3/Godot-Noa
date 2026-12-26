@@ -64,6 +64,7 @@ void initialize_post_process_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(PostProcessVignette);
 	GDREGISTER_CLASS(PostProcessChromaticAberration);
 	GDREGISTER_CLASS(PostProcessFilmGrain);
+	GDREGISTER_CLASS(PostProcessLocalExposure);
 	GDREGISTER_CLASS(PostProcessShaderEffect);
 	GDREGISTER_CLASS(PostProcessProfile);
 	GDREGISTER_CLASS(PostProcessVolume3D);

@@ -33,7 +33,11 @@
 #include "post_process_profile.h"
 
 #include "core/os/mutex.h"
+#include "core/templates/local_vector.h"
 #include "scene/resources/compositor.h"
+
+class PostProcessShaderState;
+class UniformSetCacheRD;
 
 // Applies the built-in post-processing effects with one compute pass on the 3D renderer's colour buffer.
 // Internal: PostProcess creates one per camera and feeds it the blended profile every frame.
@@ -57,6 +61,23 @@ class PostProcessCompositorEffect : public CompositorEffect {
 		float film_grain[4] = { 0, 0, 0, 0 };
 	};
 
+	// Matches the push constant of post_process_exposure.glsl.
+	struct ExposureParams {
+		int32_t size[2] = { 0, 0 };
+		int32_t src_size[2] = { 0, 0 };
+		float a[4] = { 0, 0, 0, 0 };
+	};
+
+	struct LocalExposure {
+		bool enabled = false;
+		float shadows = 0.0f;
+		float highlights = 0.0f;
+		float max_stops = 0.0f;
+		float intensity = 0.0f;
+		float blur_radius = 0.0f;
+		float edge_preserve = 0.0f;
+	};
+
 public:
 	// One user-made post_process shader, run after the built-in effects in the order given.
 	struct CustomPass {
@@ -78,12 +99,14 @@ private:
 
 	Mutex mutex; // The profile is set on the main thread and read on the render thread.
 	Params params;
+	LocalExposure local_exposure;
 	Vector<CustomPass> custom_passes;
 	LocalVector<RID> pass_buffers; // Render thread. One uniform buffer per pass and view.
 
 	static void _free_buffers(const Array &p_buffers);
 	bool warned_unsupported = false;
 
+	void _run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure);
 	void _render(int p_effect_callback_type, const RenderData *p_render_data);
 
 protected:

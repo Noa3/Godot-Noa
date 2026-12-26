@@ -32,7 +32,7 @@ Modul. Was den Renderer-Ablauf ändert (zum Beispiel ein neues Gebuffer), gehör
 
 1. **Modul `post_process`** (dieser PR): `PostProcessVolume3D` (global oder Box mit Überblendung,
    Priorität, Gewicht), `PostProcessProfile` mit `PostProcessVignette`, `PostProcessChromaticAberration`
-   und `PostProcessFilmGrain`. Ein Compute-Durchlauf als `CompositorEffect` nach den transparenten Objekten,
+   und `PostProcessFilmGrain` (später kam `PostProcessLocalExposure` dazu, siehe unten). Ein Compute-Durchlauf als `CompositorEffect` nach den transparenten Objekten,
    vor dem Tonemapping. Singleton `PostProcess` zum An- und Ausschalten (Optionsmenü des Spiels).
 2. **Editor-Vorschau und Gizmo** (Stufe 2a, erledigt): Schalter „Post-Processing“ in der Werkzeugleiste der
    3D-Ansicht (an oder aus, wird pro Projekt gemerkt). Die Volumes der bearbeiteten Szene wirken dann in den
@@ -59,6 +59,34 @@ Modul. Was den Renderer-Ablauf ändert (zum Beispiel ein neues Gebuffer), gehör
    `RenderQuality` schaltet teure Effekte auf niedriger Stufe ab; Vorschau im Editor-Viewport.
 
 Die visuelle Programmiersprache ist ein eigener Thread.
+
+## Lokale Belichtung (`PostProcessLocalExposure`)
+
+Für Bilder mit sehr großem Helligkeitsumfang (dunkler Raum neben sonniger Straße): helle Bereiche werden
+abgedunkelt, dunkle aufgehellt, je nachdem, wie hell ihre Umgebung im Vergleich zum Durchschnitt des ganzen Bildes
+ist. Das ist lokales Tonemapping, nur ohne Änderung am Renderer, daher im Modul.
+
+- Ablauf (alles Compute, vor dem Tonemapping, vor den anderen Effekten): 1) das Bild wird auf eine Karte der
+  Log2-Helligkeit verkleinert (ein Texel je 8×8 Pixel), 2) die Karte wird zweimal (waagerecht, senkrecht) unscharf
+  gerechnet, wobei Texel mit stark anderer Helligkeit weniger zählen (Kantenschutz gegen Lichthöfe), 3) ein
+  Referenzwert (Durchschnitt der Karte) wird gebildet, 4) jedes Pixel wird um
+  `-(lokal - Referenz) * Stärke` Blendenstufen belichtet, begrenzt auf `max_stops`.
+- Einstellungen: `shadows` (wie stark Dunkles aufgehellt wird), `highlights` (wie stark Helles abgedunkelt wird),
+  `max_stops`, `blur_radius` (Reichweite der „Umgebung“ als Anteil der Bildhöhe), `edge_preserve`. Die Standardwerte
+  sind mild. `intensity` blendet den Effekt ein und aus (und zwischen Volumes über).
+- Aus, solange kein Volume mit diesem Effekt die Kamera erreicht. Bestehende Projekte sehen unverändert aus.
+  Intensität 0 kostet nichts (es läuft kein Durchlauf).
+- Dunkler als 2^-7 (rund 0,008) zählt für den Durchschnitt nicht mehr mit, damit reines Schwarz (Himmel-Leere,
+  Letterbox) das Referenzbild nicht nach unten zieht.
+- Messung in der Cloud (lavapipe, 960×540, Testbild mit heller und dunkler Fläche, gleiches Streifenmuster):
+  Mittelwert hell/dunkel ohne Effekt 244/41, mit Standardwerten 226/60, mit `shadows`=`highlights`=1 und
+  `max_stops`=4 139/133. Bei diesen Extremwerten sieht man an der Kante einen Lichthof (ohne Kantenschutz breit,
+  mit `edge_preserve` 0,6 nur noch eine schmale Linie). Bildzeit nicht messbar (Software-Vulkan); auf dem PC zu messen.
+- Grenzen: Der Referenzwert ist der Durchschnitt des ganzen Bildes, nicht die Belichtung der Kamera
+  (`CameraAttributes`). Beides lässt sich kombinieren, die automatische Belichtung wirkt danach. Es gibt keine zeitliche
+  Glättung: ändert sich das Bild sprunghaft (Schnitt), springt auch der Effekt. Wie alle Effekte hier: nur Forward+
+  (im Mobile-Renderer fehlen Storage-Bilder, die Effekte werden übersprungen; im Compatibility-Renderer gibt es keine
+  Compositor-Effekte).
 
 ## So benutzt man es
 

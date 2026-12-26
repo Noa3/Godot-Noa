@@ -71,6 +71,10 @@ class GDScript : public Script {
 
 	friend class GDScriptInstance;
 	friend class GDScriptFunction;
+	friend class GDScriptFunctionSerializer;
+	friend class GDScriptPrecompiled;
+	friend struct GDScriptNativeTranslator;
+	friend class GDScriptNativeRuntime;
 	friend class GDScriptAnalyzer;
 	friend class GDScriptCompiler;
 	friend class GDScriptDocGen;
@@ -340,6 +344,7 @@ public:
 
 class GDScriptInstance : public ScriptInstance {
 	friend class GDScript;
+	friend class GDScriptNativeRuntime;
 	friend class GDScriptFunction;
 	friend class GDScriptLambdaCallable;
 	friend class GDScriptLambdaSelfCallable;

@@ -31,8 +31,8 @@
 #pragma once
 
 #include "core/io/image.h"
-#include "core/templates/safe_refcount.h"
 #include "core/templates/rid.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/variant.h"
 #include "servers/display/display_server_enums.h"
@@ -496,6 +496,7 @@ public:
 
 	virtual void particles_set_emission_transform(RID p_particles, const Transform3D &p_transform) = 0; // This is only used for 2D, in 3D it's automatic.
 	virtual void particles_set_emitter_velocity(RID p_particles, const Vector3 &p_velocity) = 0;
+	virtual void particles_shift_world(RID p_particles, const Vector3 &p_offset) = 0; // Godot-Noa: moves all particles that live in world space (the world origin was shifted).
 	virtual void particles_set_interp_to_end(RID p_particles, float p_interp) = 0;
 
 	/* PARTICLES COLLISION API */

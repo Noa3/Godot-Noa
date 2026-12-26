@@ -236,6 +236,10 @@ vec3 bblight_clear_origin(uint cascade, vec3 pos) {
 }
 
 float bblight_probe_visibility(uint cascade, vec3 from, vec3 to) {
+	// A probe inside geometry (the middle of a thin wall) belongs to neither side of it.
+	if (bblight_sdf(cascade, to * sdfgi.probe_to_uvw) < 0.0) {
+		return 0.0;
+	}
 	vec3 dir = to - from;
 	float len = length(dir);
 	if (len < 0.0001) {
@@ -270,8 +274,8 @@ float bblight_probe_visibility(uint cascade, vec3 from, vec3 to) {
 		solid_length += advance * (1.0 - smoothstep(0.2, 1.0, d));
 		t += advance * to_probe;
 	}
-	// About one cell of solid is a thin wall, two cells block the probe completely.
-	return 1.0 - smoothstep(0.0, 1.5, solid_length);
+	// A wall is at least one cell of solid, even a 10 cm one: that blocks the probe completely.
+	return 1.0 - smoothstep(0.0, 0.8, solid_length);
 }
 
 #endif // BBLIGHT_VISIBILITY

@@ -1344,6 +1344,12 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 	push_constant.image_size[0] = probe_axis_count * probe_axis_count;
 	push_constant.image_size[1] = probe_axis_count;
 	push_constant.store_ambient_texture = RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_enabled(p_env);
+	push_constant.bblight_flags = 0;
+#ifndef BBLIGHT_DISABLED
+	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled")) {
+		push_constant.bblight_flags |= 1; // Probes inside geometry see nothing.
+	}
+#endif
 
 	const float sky_irradiance_border_size = p_sky != nullptr ? p_sky->uv_border_size : 0.0f;
 	push_constant.sky_irradiance_border_size[0] = sky_irradiance_border_size;
@@ -1447,6 +1453,7 @@ void GI::SDFGI::store_probes() {
 	push_constant.image_size[0] = probe_axis_count * probe_axis_count;
 	push_constant.image_size[1] = probe_axis_count;
 	push_constant.store_ambient_texture = false;
+	push_constant.bblight_flags = 0;
 
 	push_constant.sky_flags = 0;
 	push_constant.y_mult = y_mult;
@@ -2848,6 +2855,7 @@ void GI::SDFGI::render_region(Ref<RenderSceneBuffersRD> p_render_buffers, int p_
 				ipush_constant.sky_color_or_orientation[2] = 0;
 				ipush_constant.y_mult = y_mult;
 				ipush_constant.store_ambient_texture = false;
+				ipush_constant.bblight_flags = 0;
 
 				ipush_constant.image_size[0] = probe_axis_count * probe_axis_count;
 				ipush_constant.image_size[1] = probe_axis_count;

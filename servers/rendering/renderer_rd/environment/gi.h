@@ -455,7 +455,7 @@ private:
 
 			float sky_irradiance_border_size[2];
 			uint32_t store_ambient_texture;
-			uint32_t pad;
+			uint32_t bblight_flags;
 		};
 
 		SdfgiIntegrateShaderRD integrate;

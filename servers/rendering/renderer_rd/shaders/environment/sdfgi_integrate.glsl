@@ -79,7 +79,7 @@ layout(push_constant, std430) uniform Params {
 
 	vec2 sky_irradiance_border_size;
 	bool store_ambient_texture;
-	uint pad;
+	uint bblight_flags; // Bit 0: BBLight is on, probes inside geometry see nothing.
 }
 params;
 
@@ -186,7 +186,16 @@ void main() {
 	uint ray_mult = params.history_size;
 	uint ray_total = ray_mult * params.ray_count;
 
-	for (uint i = 0; i < params.ray_count; i++) {
+	// BBLight: a probe that sits inside geometry (the middle of a thin wall) has no view of anything. Its rays would start in the solid and take
+	// whatever the voxel there stores (the light of the wall's far face, or nothing, depending on rounding of the filtered field), so it
+	// would leak the light of the other side of the wall into the probe interpolation. Such a probe stays dark, on every machine alike.
+	bool buried = false;
+	if ((params.bblight_flags & 1u) != 0u) {
+		vec3 probe_uvw = (probe_pos - cascades.data[params.cascade].offset) * cascades.data[params.cascade].to_cell * pos_to_uvw;
+		buried = texture(sampler3D(sdf_cascades[params.cascade], linear_sampler), probe_uvw).r * 255.0 - 1.0 < 0.0;
+	}
+
+	for (uint i = 0; i < params.ray_count && !buried; i++) {
 		vec3 ray_dir = vogel_hemisphere(ray_offset + i * ray_mult, ray_total, offset);
 		ray_dir.y *= params.y_mult;
 		ray_dir = normalize(ray_dir);

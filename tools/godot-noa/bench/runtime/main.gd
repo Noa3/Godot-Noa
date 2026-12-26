@@ -393,6 +393,45 @@ func _setup_areas_rays() -> void:
 		_root2d.add_child(r)
 
 
+func _setup_areas_rays_3d() -> void:
+	var shape := SphereShape3D.new()
+	shape.radius = 0.5
+	for i in n:
+		var a := Area3D.new()
+		var c := CollisionShape3D.new()
+		c.shape = shape
+		a.add_child(c)
+		a.position = Vector3((i % 30) * 1.2, (i / 30) * 1.2, 0)
+		_root3d.add_child(a)
+		var r := RayCast3D.new()
+		r.target_position = Vector3(0, 0, 5)
+		r.position = a.position
+		_root3d.add_child(r)
+
+
+# Control tree without text (no font needed): rows of panels inside containers, resized every frame so the
+# containers sort their children again.
+func _setup_ui_containers() -> void:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(root)
+	_driver_nodes.append(root)
+	var vbox := VBoxContainer.new()
+	vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(vbox)
+	var rows := maxi(1, n / 20)
+	for r in rows:
+		var hbox := HBoxContainer.new()
+		hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vbox.add_child(hbox)
+		for c in 20:
+			var p := ColorRect.new()
+			p.color = Color(randf(), randf(), randf())
+			p.custom_minimum_size = Vector2(4, 2)
+			p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			hbox.add_child(p)
+
+
 func _setup_signals_groups() -> void:
 	var recv := Node.new()
 	var s := GDScript.new()
@@ -431,6 +470,9 @@ func _process(delta: float) -> void:
 			for node in _driver_nodes:
 				node.position = Vector3(i % 100, 0, i / 100) * 2.0 + Vector3(sin(t), 0, 0)
 				i += 1
+		"ui_containers":
+			var root: Control = _driver_nodes[0]
+			root.size = Vector2(800 + (_frame % 8) * 10, 600 + (_frame % 5) * 10)
 		"churn":
 			_churn_step()
 		"order_check":

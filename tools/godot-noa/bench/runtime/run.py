@@ -35,13 +35,15 @@ FULL = {
     "animation_players": (2000, 300),
     "tweens_timers": (2000, 300),
     "areas_rays": (1000, 300),
+    "areas_rays_3d": (1000, 300),
+    "ui_containers": (4000, 300),
     "load_scene": (20000, 1),
     "load_scripts": (100, 1),
 }
 QUICK = {k: (max(1, v[0] // 10), max(1, v[1] // 3) if v[1] > 1 else 1) for k, v in FULL.items()}
 
 
-def run_one(godot, name, n, frames, extra):
+def run_one(godot, name, n, frames, extra, project=HERE):
     cmd = [
         os.path.abspath(godot),
         "--headless",
@@ -53,7 +55,7 @@ def run_one(godot, name, n, frames, extra):
         f"n={n}",
         f"frames={frames}",
     ]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=HERE)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=project)
     for line in p.stdout.splitlines():
         if line.startswith("RESULT "):
             _, scen, js = line.split(" ", 2)
@@ -85,6 +87,7 @@ def main():
     ap.add_argument("--scenarios")
     ap.add_argument("--repeat", type=int, default=3, help="runs per scenario; the best (lowest wall time) is kept")
     ap.add_argument("--compare", nargs=2)
+    ap.add_argument("--project", default=HERE, help="copy of this project folder to run (for changed project settings)")
     ap.add_argument(
         "--godot-arg", action="append", default=[], help="extra engine argument, e.g. --physics-engine=Jolt"
     )
@@ -99,7 +102,7 @@ def main():
         n, frames = table[name]
         best = None
         for _ in range(a.repeat):
-            r = run_one(a.godot, name, n, frames, a.godot_arg)
+            r = run_one(a.godot, name, n, frames, a.godot_arg, a.project)
             if r and (
                 best is None
                 or r["wall_ms_per_frame"] + r.get("instantiate_us_each", 0)

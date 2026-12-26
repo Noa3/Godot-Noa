@@ -162,6 +162,28 @@ func _setup_physics_3d_islands() -> void:
 		rb.position = pos + Vector3(0.1, 1.5, 0.0)
 		add_child(rb)
 
+func _setup_physics_3d_stacks() -> void:
+	# n boxes in stacks of 4 on a floor, bodies never sleep: many separate islands that stay active
+	var box := BoxShape3D.new()
+	var floor_body := StaticBody3D.new()
+	var fs := CollisionShape3D.new()
+	var fb := BoxShape3D.new()
+	fb.size = Vector3(1000, 1, 1000)
+	fs.shape = fb
+	floor_body.add_child(fs)
+	floor_body.position.y = -0.5
+	add_child(floor_body)
+	var side := int(ceil(sqrt(float(n) / 4.0)))
+	for i in n:
+		var stack := i / 4
+		var rb := RigidBody3D.new()
+		rb.can_sleep = false
+		var cs := CollisionShape3D.new()
+		cs.shape = box
+		rb.add_child(cs)
+		rb.position = Vector3((stack % side) * 3.0, 0.5 + (i % 4) * 1.02, (stack / side) * 3.0)
+		add_child(rb)
+
 func _setup_physics_3d_pile() -> void:
 	# n boxes dropped into one pile = one big island (Amdahl case)
 	var box := BoxShape3D.new()

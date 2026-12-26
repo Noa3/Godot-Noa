@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Thread scaling benchmark: runs each scenario with 1, 2, 4, ... pool threads and prints a table.
 
-  run.py --godot <binary> [--threads 1,2,4,8,16,32] [--scenarios a,b] [--repeat 3] [--out x.json] [--pin]
+  run.py --godot <binary> [--threads 1,2,4,8,16,32] [--scenarios a,b] [--repeat 3] [--out x.json] [--pin] [--physics3d "Jolt Physics"]
 
 The pool size is set per run through a copy of the project (threading/worker_pool/max_threads).
 --pin additionally limits the process to that many CPUs with taskset, so a run with 2 threads on a
@@ -26,24 +26,28 @@ SCENARIOS = {
     "anim_threaded": ("anim_threaded", 200, 60, 40),
     "physics_3d_islands": ("physics_3d_islands", 1000, 120, 0),
     "physics_3d_pile": ("physics_3d_pile", 600, 120, 0),
+    "physics_3d_stacks": ("physics_3d_stacks", 4000, 120, 0),
+    "physics_3d_pile_big": ("physics_3d_pile", 3000, 120, 0),
     "physics_2d_islands": ("physics_2d_islands", 2000, 120, 0),
 }
 
 
-def prepare(threads):
+def prepare(threads, physics3d=None):
     d = tempfile.mkdtemp(prefix="thrbench_")
     for f in os.listdir(HERE):
         if f.endswith((".gd", ".tscn", ".godot")):
             shutil.copy(os.path.join(HERE, f), d)
     p = os.path.join(d, "project.godot")
     s = open(p).read().replace("worker_pool/max_threads=-1", f"worker_pool/max_threads={threads}")
+    if physics3d:
+        s = s.replace('3d/physics_engine="GodotPhysics3D"', f'3d/physics_engine="{physics3d}"')
     open(p, "w").write(s)
     return d
 
 
-def run_one(godot, label, threads, pin, extra):
+def run_one(godot, label, threads, pin, extra, physics3d=None):
     scen, n, frames, work = SCENARIOS[label]
-    d = prepare(threads)
+    d = prepare(threads, physics3d)
     try:
         cmd = [os.path.abspath(godot), "--headless", "--fixed-fps", "60", "--path", d, *extra, "--",
                f"scenario={scen}", f"n={n}", f"frames={frames}", f"work={work}"]
@@ -67,6 +71,7 @@ def main():
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--pin", action="store_true")
     ap.add_argument("--out")
+    ap.add_argument("--physics3d", help='3D physics engine for the physics_3d_* scenarios, e.g. "Jolt Physics" (default GodotPhysics3D)')
     ap.add_argument("--godot-arg", action="append", default=[])
     a = ap.parse_args()
     threads = [int(x) for x in a.threads.split(",")]
@@ -76,7 +81,7 @@ def main():
         for t in threads:
             best = None
             for _ in range(a.repeat):
-                r = run_one(a.godot, label, t, a.pin, a.godot_arg)
+                r = run_one(a.godot, label, t, a.pin, a.godot_arg, a.physics3d)
                 if r and (best is None or r["us_per_frame"] < best["us_per_frame"]):
                     best = r
             results[label][t] = best["us_per_frame"] if best else None

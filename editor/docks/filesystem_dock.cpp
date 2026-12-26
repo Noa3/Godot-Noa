@@ -455,8 +455,8 @@ void FileSystemDock::_update_tree(const Vector<String> &p_uncollapsed_paths, boo
 		};
 		static const SavedSearch saved_searches[] = {
 			{ TTRC("All Materials"), "t:material" },
-			{ TTRC("All Models"), ".glb" },
-			{ TTRC("All Prefabs"), ".tscn" },
+			{ TTRC("All Models"), ".glb,.gltf,.fbx,.blend,.obj,.dae" },
+			{ TTRC("All Prefabs"), ".tscn,.scn" },
 		};
 		for (const SavedSearch &saved : saved_searches) {
 			TreeItem *ti = tree->create_item(favorites_item);
@@ -3224,6 +3224,17 @@ bool FileSystemDock::_matches_all_search_tokens(const String &p_text, const Stri
 			// singleton (modules/unity_api); without it nothing matches.
 			Object *labels = Engine::get_singleton()->get_singleton_object("AssetLabels");
 			if (!labels || p_path.is_empty() || !labels->call("path_has_label", p_path, t.substr(2))) {
+				return false;
+			}
+			continue;
+		}
+		if (t.begins_with(".") && t.contains(",")) {
+			// Several file extensions, e.g. ".glb,.fbx": any of them (used by the saved searches).
+			bool any = false;
+			for (const String &ext : t.split(",", false)) {
+				any = any || s.ends_with(ext);
+			}
+			if (!any) {
 				return false;
 			}
 			continue;

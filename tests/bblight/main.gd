@@ -35,6 +35,7 @@ extends Node3D
 #   --objscale=x,y,z  scale of the object (also of the --ref L), a negative value mirrors it
 #   --fields=<0|1>    BBLight mesh fields on (default 1) or off (the box)
 #   --sky=<f>         scale of the sky's light (default 1; 0 = a black sky): with --nosun the image then only holds what BBLight and the ambient light add
+#   --debugdraw=<sdfgi|probes|gi>  debug view of the viewport (SDFGI voxels, SDFGI probes, or the GI buffer): to see whether two machines voxelize the walls the same way
 #   --dumpenv         writes everything that sets the brightness (Environment, camera attributes, viewport and rendering settings, engine version) to user://env_dump.txt
 #                     and prints it: to compare two builds with diff
 #   --sky=<f>         scale of the sky's light (default 1; 0 = a black sky): with --nosun the image then only holds what BBLight and the ambient light add
@@ -108,6 +109,7 @@ func _ready() -> void:
 	var sweep := 0.0
 	var sky_scale := 1.0
 	var dumpenv := false
+	var debugdraw := ""
 	var auto := 0
 	var skel := 0
 	var lshape := 0
@@ -179,6 +181,8 @@ func _ready() -> void:
 			auto = int(a.substr(7))
 		elif a.begins_with("--sky="):
 			sky_scale = float(a.substr(6))
+		elif a.begins_with("--debugdraw="):
+			debugdraw = a.substr(12)
 		elif a == "--dumpenv":
 			dumpenv = true
 		elif a.begins_with("--sweep="):
@@ -316,6 +320,12 @@ func _ready() -> void:
 	c.current = true
 	if dumpenv:
 		_dump_env(env, c)
+	if debugdraw == "sdfgi":
+		get_viewport().debug_draw = Viewport.DEBUG_DRAW_SDFGI
+	elif debugdraw == "probes":
+		get_viewport().debug_draw = Viewport.DEBUG_DRAW_SDFGI_PROBES
+	elif debugdraw == "gi":
+		get_viewport().debug_draw = Viewport.DEBUG_DRAW_GI_BUFFER
 
 	if level >= 0:
 		RenderQuality.set_level(level)

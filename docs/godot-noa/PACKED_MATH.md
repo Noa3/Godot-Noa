@@ -22,6 +22,18 @@ Groups (all return a new array and leave the arguments unchanged):
 - Vector functions call the engine's own functions per element (`normalized`, `lerp`, `xform`), so the value equals the same call in a script. The tests check this element by element, with and without threads.
 - Not defined: NaN inputs to `min`, `max`, `min_value`, `max_value`, `clamp`.
 
+## Many similar objects (swarms, bullets, crowds)
+
+For thousands of objects of one kind, keep the data in Packed arrays instead of one node with a script each, change it with `PackedMath`, and draw it with one `MultiMesh`:
+
+```gdscript
+# positions, velocities: PackedVector2Array; multimesh: a 2D MultiMesh with instance_count = positions.size()
+positions = PackedMath.vec2_add(positions, PackedMath.vec2_scale(velocities, delta))
+multimesh.buffer = PackedMath.multimesh_buffer_2d(positions)   # optional: angles, scales, colors
+```
+
+`multimesh_buffer_2d` / `multimesh_buffer_3d` make the buffer of `MultiMesh.buffer` (transform, then color if given). Measured per frame (`tools/godot-noa/bench/mass-objects`, container, 4 cores, unoptimised build, nothing drawn): 1000 objects 0.70 ms as nodes with `_process`, 0.12 ms as arrays in a script loop, 0.02 ms with `PackedMath`; 10 000 objects 6.6 / 1.2 / 0.19 ms; 100 000 objects 68 / 12 / 0.9 ms. Building the MultiMesh buffer in a script loop costs 2.7 ms for 10 000 objects, `multimesh_buffer_2d` 0.29 ms. The gain is there from about 1000 objects and grows evenly; there is no threshold below which it does not pay. The price: these objects are not nodes (no physics bodies, no signals, no per-object scenes). That is why it is a package for masses and never replaces nodes. The layout of the buffer was taken from the engine's MultiMesh code and checked with tests; checking it against a real drawn MultiMesh is part of the PC test.
+
 ## Use in the editor
 
 C++ code of the editor calls `WorkerThreadPool` directly; `PackedMath` is the script interface. Together with `Parallel` (module `parallel`) a script can first cut work into ranges and then use `PackedMath` inside each range.

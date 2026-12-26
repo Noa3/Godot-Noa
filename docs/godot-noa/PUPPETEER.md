@@ -243,6 +243,20 @@ MCP stays out for now. Not verified with a real agent.
   figure after each edit, not the edit itself (0.13 / 0.76 / 1.40 ms). Godot accumulates mouse motion to one event per frame, so 160 meshes
   fit in a 60 fps frame; a drag that updates the existing figure in place instead of rebuilding it would be the next step if needed.
 
+## Dragging points in place (0.12.2)
+
+A drag only changes the values of a key shape. `PuppeteerDocument.add_offsets` now tells its listeners `changed("bindings")`, and the Studio
+hands the document's key shapes to `PuppeteerFigure.apply_binding_values` (`PuppeteerBackend.apply_binding_values`, implemented by
+`PuppeteerRuntime`) instead of rebuilding the figure. The runtime compares the key shapes with the ones it has: if only values differ
+it takes them and marks those key shapes dirty (the next frame evaluates them), otherwise (a new key or key shape, other sliders or nodes,
+another backend) it answers false and the Studio rebuilds as before. Undo, redo and every other edit still rebuild.
+
+Cloud numbers (`tests/measure_large.gd`, headless, 4 cores, ms per drag event including the next frame that evaluates the change; before
+in brackets): 13 meshes 0.26 (1.7), 163 meshes 1.6 (8.4 + frame), 313 meshes 3.0 (15.3 + frame). Drawing on a real GPU is not included.
+`tests/run_drag.gd` (20 checks) drags 30 random events on a figure with 53 meshes and compares the in-place result with a figure built from
+scratch in four poses (difference < 0.0001), checks that the backend object is the same (no rebuild) for value changes and different after a
+new key, undo and redo, and the refusal rules.
+
 ## Live2D Cubism backend (stage 3)
 
 Live2D models are **played, not converted**: the binary `.moc3` is not publicly specified and Live2D's licence forbids reverse

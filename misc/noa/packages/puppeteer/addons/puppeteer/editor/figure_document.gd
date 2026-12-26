@@ -97,14 +97,16 @@ func apply(action: String, mutator: Callable, merge_key := "") -> void:
 
 
 ## One undoable step that replaces the document and, if given, the pictures.
-func set_state(action: String, new_document: Dictionary, new_images: Array[Image], merge_key := "") -> void:
+## [param kind] is what listeners are told ("edit", or "bindings" when only the values of key shapes changed, so the Studio can
+## update the figure in place).
+func set_state(action: String, new_document: Dictionary, new_images: Array[Image], merge_key := "", kind := "edit") -> void:
 	var before_doc := document
 	var before_images := images
 	_undo.create_action(merge_key if merge_key != "" else action, UndoRedo.MERGE_ENDS if merge_key != "" else UndoRedo.MERGE_DISABLE)
 	_undo.add_do_method(_restore.bind(new_document, new_images))
 	_undo.add_undo_method(_restore.bind(before_doc, before_images))
 	_undo.commit_action()
-	changed.emit("edit") # after the step is on the stack, so has_undo() and is_dirty() are right in the listeners
+	changed.emit(kind) # after the step is on the stack, so has_undo() and is_dirty() are right in the listeners
 
 
 func undo() -> void:
@@ -274,7 +276,7 @@ func set_key_value(node_id: String, property: String, params: Array, at: Array, 
 ## Moves vertices (or lattice points) of a mesh (or warp) at the key for the current parameter values. [param deltas] are in the
 ## space the points are stored in (see [method PuppeteerRuntime.get_local_points]).
 func add_offsets(node_id: String, params: Array, at: Array, indices: PackedInt32Array, deltas: PackedVector2Array, merge_key := "") -> bool:
-	return _edit("Move points of %s" % node_id, merge_key, func(doc: Dictionary) -> bool: return PuppeteerKeyShapes.add_offsets(doc, node_id, params, at, indices, deltas))
+	return _edit("Move points of %s" % node_id, merge_key, func(doc: Dictionary) -> bool: return PuppeteerKeyShapes.add_offsets(doc, node_id, params, at, indices, deltas), "bindings")
 
 
 func remove_key(node_id: String, property: String, params: Array, axis: int, at_value: float) -> bool:
@@ -459,11 +461,11 @@ func _make(action: String, make: Callable) -> String:
 
 
 ## Runs [param edit] on a copy of the document; if it returns true the result is one undoable step.
-func _edit(action: String, merge_key: String, edit: Callable) -> bool:
+func _edit(action: String, merge_key: String, edit: Callable, kind := "edit") -> bool:
 	var next := document.duplicate(true)
 	if not edit.call(next):
 		return false
-	set_state(action, next, images, merge_key)
+	set_state(action, next, images, merge_key, kind)
 	return true
 
 

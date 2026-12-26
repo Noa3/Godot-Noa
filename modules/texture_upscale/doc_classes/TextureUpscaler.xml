@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TextureUpscaler" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Makes textures larger while a game loads, and keeps the result on disk.
+	</brief_description>
+	<description>
+		[TextureUpscaler] lets a game ship smaller textures and enlarge them at load time. Call [method start] with the paths of the textures, wait for [signal finished] (for example behind the same loading screen as [ShaderWarmup]) and take the results with [method get_result] or the [signal texture_ready] signal.
+		The built-in method is a filter: Lanczos resampling, optionally followed by sharpening and fine grain ([member method]). It works on the CPU in worker threads, on every graphics card, and needs no extra files. The result gets mipmaps and, when this build can compress for the graphics card's format, is compressed, so video memory stays small. Without compression an enlarged texture needs four times the memory of the original.
+		Results are stored in [code]user://texture_upscale_cache[/code] with a key made of the texture's pixels and all settings. The next start reads them from there instead of calculating again. The folder is kept below [member cache_limit_mb] by deleting the oldest files.
+		[codeblock]
+		func _ready():
+		    var up = TextureUpscaler.new()
+		    up.scale = 2
+		    add_child(up)
+		    up.progress_changed.connect(func(p, status): $ProgressBar.value = p * 100.0)
+		    up.start(["res://textures/wall.png", "res://textures/floor.png"])
+		    await up.finished
+		    $Wall.material_override.albedo_texture = up.get_result("res://textures/wall.png")
+		[/codeblock]
+		[b]What it does not do:[/b] it does not invent detail. It makes the texture larger and a little crisper; the grain option adds fine noise of the size the texture already has, so a close-up does not look smeared. Pixel art and images with 256 colours or fewer are left alone and reported through [signal texture_failed]. HDR textures are not supported. Set [member kind] to [constant KIND_DATA] for roughness, metallic and mask maps and to [constant KIND_NORMAL] for normal maps; these get the plain filter only.
+		[b]Note:[/b] Do not change the properties while a run is in progress; the run uses the values it started with. Nothing of this class costs anything while no node is in the scene.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel">
+			<return type="void" />
+			<description>
+				Stops after the textures that are already being calculated. [signal finished] is emitted afterwards.
+			</description>
+		</method>
+		<method name="clear_cache" qualifiers="static">
+			<return type="void" />
+			<description>
+				Deletes every file in the cache folder.
+			</description>
+		</method>
+		<method name="get_cache_size_bytes" qualifiers="static">
+			<return type="int" />
+			<description>
+				Returns the size of the cache folder in bytes.
+			</description>
+		</method>
+		<method name="get_error" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns why [param path] was not upscaled, or an empty string.
+			</description>
+		</method>
+		<method name="get_failed_paths" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the paths that could not be upscaled, for example because they are pixel art or too large.
+			</description>
+		</method>
+		<method name="get_note" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns a remark about [param path] that is not an error, for example that the result is stored uncompressed because this build cannot compress for the graphics card's format. Empty if there is none.
+			</description>
+		</method>
+		<method name="get_progress" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns how much of the list is done, from 0 to 1.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="Texture2D" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns the upscaled texture for [param path], or [code]null[/code] if it is not ready or failed.
+			</description>
+		</method>
+		<method name="get_status" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns a short text for a loading screen.
+			</description>
+		</method>
+		<method name="is_finished" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after a run has ended.
+			</description>
+		</method>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a run is in progress.
+			</description>
+		</method>
+		<method name="looks_like_pixel_art" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="image" type="Image" />
+			<description>
+				Returns [code]true[/code] for colour images with 256 colours or fewer. A smoothing filter would ruin those.
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<param index="0" name="paths" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Starts a run for [param paths], or for [member paths] when the array is empty. The node must be in the scene tree. Paths can be imported textures ([code]res://[/code]) or plain image files.
+			</description>
+		</method>
+		<method name="upscale_image" qualifiers="static">
+			<return type="Image" />
+			<param index="0" name="image" type="Image" />
+			<param index="1" name="scale" type="int" default="2" />
+			<param index="2" name="method" type="int" enum="TextureUpscaler.Method" default="2" />
+			<param index="3" name="kind" type="int" enum="TextureUpscaler.Kind" default="0" />
+			<param index="4" name="sharpen" type="float" default="0.6" />
+			<param index="5" name="grain" type="float" default="0.4" />
+			<param index="6" name="tileable" type="bool" default="true" />
+			<description>
+				Enlarges one image with the same filter the node uses and returns the new image (8 bits per channel, no mipmaps). It runs on the calling thread and takes a moment for large images. With [param tileable] the edges wrap around, so a tiling texture stays seamless. Returns [code]null[/code] and prints an error if the image cannot be handled.
+			</description>
+		</method>
+		<method name="was_cached" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns [code]true[/code] if the result for [param path] was read from the cache folder instead of being calculated.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="autostart" type="bool" setter="set_autostart" getter="get_autostart" default="false">
+			Starts with [member paths] when the node enters the scene tree in a running game.
+		</member>
+		<member name="cache_limit_mb" type="int" setter="set_cache_limit_mb" getter="get_cache_limit_mb" default="512">
+			The cache folder is cut below this size after each run. [code]0[/code] means no limit.
+		</member>
+		<member name="compress" type="bool" setter="set_compress" getter="get_compress" default="true">
+			Compresses the result for the graphics card's format when this build can. Otherwise the texture is stored uncompressed.
+		</member>
+		<member name="grain" type="float" setter="set_grain" getter="get_grain" default="0.4">
+			Strength of the fine grain, relative to the finest detail the texture has. Only used with [constant METHOD_FILTER_SHARPEN_GRAIN] and [constant KIND_COLOR].
+		</member>
+		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="TextureUpscaler.Kind" default="0">
+			What the texture holds. See [enum Kind].
+		</member>
+		<member name="max_size" type="int" setter="set_max_size" getter="get_max_size" default="4096">
+			Textures whose result would be larger than this on one side are skipped.
+		</member>
+		<member name="method" type="int" setter="set_method" getter="get_method" enum="TextureUpscaler.Method" default="2">
+			The filter. See [enum Method].
+		</member>
+		<member name="paths" type="PackedStringArray" setter="set_paths" getter="get_paths" default="PackedStringArray()">
+			The textures to upscale when [method start] has no argument.
+		</member>
+		<member name="restore_original_size" type="bool" setter="set_restore_original_size" getter="get_restore_original_size" default="true">
+			For textures that were exported at a lower resolution (the export option "Lower Texture Resolution"): the texture still reports its original size, so the factor that brings it back to that size is used instead of [member scale]. Textures that hold as many pixels as they report use [member scale].
+		</member>
+		<member name="scale" type="int" setter="set_scale" getter="get_scale" default="2">
+			How many times larger the result is on each side, from 2 to 8.
+		</member>
+		<member name="sharpen" type="float" setter="set_sharpen" getter="get_sharpen" default="0.6">
+			Strength of the sharpening.
+		</member>
+		<member name="srgb" type="bool" setter="set_srgb" getter="is_srgb" default="true">
+			Treats colour maps as sRGB when compressing.
+		</member>
+		<member name="tileable" type="bool" setter="set_tileable" getter="is_tileable" default="true">
+			Wraps the edges around so that tiling textures stay seamless. Turn it off for textures that do not tile.
+		</member>
+		<member name="use_cache" type="bool" setter="set_use_cache" getter="get_use_cache" default="true">
+			Reads and writes the cache folder.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<description>
+				Emitted when a run has ended, also when nothing was to be done or it was cancelled.
+			</description>
+		</signal>
+		<signal name="progress_changed">
+			<param index="0" name="progress" type="float" />
+			<param index="1" name="status" type="String" />
+			<description>
+				Emitted when another texture is done.
+			</description>
+		</signal>
+		<signal name="texture_failed">
+			<param index="0" name="path" type="String" />
+			<param index="1" name="reason" type="String" />
+			<description>
+				Emitted when a texture was not upscaled.
+			</description>
+		</signal>
+		<signal name="texture_ready">
+			<param index="0" name="path" type="String" />
+			<param index="1" name="texture" type="Texture2D" />
+			<description>
+				Emitted when the upscaled texture for [param path] is ready.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="METHOD_FILTER" value="0" enum="Method">
+			Lanczos resampling only.
+		</constant>
+		<constant name="METHOD_FILTER_SHARPEN" value="1" enum="Method">
+			Lanczos, then an unsharp mask.
+		</constant>
+		<constant name="METHOD_FILTER_SHARPEN_GRAIN" value="2" enum="Method">
+			Lanczos, an unsharp mask and fine grain.
+		</constant>
+		<constant name="KIND_COLOR" value="0" enum="Kind">
+			A colour map such as albedo or emission.
+		</constant>
+		<constant name="KIND_DATA" value="1" enum="Kind">
+			A data map such as roughness, metallic, ambient occlusion or a mask. Only the plain filter is used.
+		</constant>
+		<constant name="KIND_NORMAL" value="2" enum="Kind">
+			A normal map. The plain filter is used and the vectors are made unit length again.
+		</constant>
+	</constants>
+</class>

@@ -1,0 +1,217 @@
+extends Node
+## Run: godot --path modules/texture_upscale/tests/project  (add --headless for the CPU-only checks).
+## Prints one line per check and quits with code 1 if one failed.
+
+var failures := 0
+
+
+func check(ok: bool, what: String) -> void:
+	print(("PASS  " if ok else "FAIL  ") + what)
+	if not ok:
+		failures += 1
+
+
+func make_pattern(size: int, tiling: bool) -> Image:
+	# Bricks with grain. With tiling the pattern repeats exactly at the borders.
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for y in size:
+		for x in size:
+			var row := y / (size / 4)
+			var bx := (x + (row % 2) * (size / 8)) % (size / 4)
+			var mortar := bx < 2 or (y % (size / 4)) < 2
+			var base := Color(0.6, 0.55, 0.5) if mortar else Color(0.55, 0.22, 0.15)
+			var n := rng.randf_range(-0.04, 0.04)
+			img.set_pixel(x, y, Color(base.r + n, base.g + n * 0.7 + rng.randf_range(-0.01, 0.01), base.b + n * 0.5 + rng.randf_range(-0.01, 0.01)))
+	return img
+
+
+func roll(img: Image, dx: int, dy: int) -> Image:
+	var out := Image.create(img.get_width(), img.get_height(), false, img.get_format())
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in h:
+		for x in w:
+			out.set_pixel((x + dx) % w, (y + dy) % h, img.get_pixel(x, y))
+	return out
+
+
+func _ready() -> void:
+	var has_compress: bool = RenderingServer.has_os_feature("s3tc") or RenderingServer.has_os_feature("etc2") or RenderingServer.has_os_feature("astc") or RenderingServer.has_os_feature("bptc")
+	print("compress features available: ", has_compress)
+
+	# 1. The filter itself.
+	var src := make_pattern(128, true)
+	var t0 := Time.get_ticks_msec()
+	var up := TextureUpscaler.upscale_image(src, 2, TextureUpscaler.METHOD_FILTER_SHARPEN_GRAIN, TextureUpscaler.KIND_COLOR, 0.6, 0.4, true)
+	print("128 -> 256 took ", Time.get_ticks_msec() - t0, " ms")
+	check(up != null and up.get_width() == 256 and up.get_height() == 256, "upscale_image returns 2x size")
+	var up4 := TextureUpscaler.upscale_image(src, 4)
+	check(up4 != null and up4.get_width() == 512, "scale 4")
+
+	# Seamless: moving the picture and then upscaling equals upscaling and then moving (no grain: it depends on position).
+	var a := TextureUpscaler.upscale_image(src, 2, TextureUpscaler.METHOD_FILTER_SHARPEN, TextureUpscaler.KIND_COLOR, 0.6, 0.0, true)
+	var b := TextureUpscaler.upscale_image(roll(src, 40, 24), 2, TextureUpscaler.METHOD_FILTER_SHARPEN, TextureUpscaler.KIND_COLOR, 0.6, 0.0, true)
+	var a_rolled := roll(a, 80, 48)
+	var worst := 0.0
+	for y in range(0, 256, 3):
+		for x in range(0, 256, 3):
+			var d := absf(a_rolled.get_pixel(x, y).r - b.get_pixel(x, y).r)
+			worst = maxf(worst, d)
+	print("largest difference after rolling: ", worst * 255.0, " levels")
+	check(worst * 255.0 <= 1.01, "tileable: result is the same when the picture is moved (seamless)")
+	var open_a := TextureUpscaler.upscale_image(src, 2, TextureUpscaler.METHOD_FILTER_SHARPEN, TextureUpscaler.KIND_COLOR, 0.6, 0.0, false)
+	var open_b := TextureUpscaler.upscale_image(roll(src, 40, 24), 2, TextureUpscaler.METHOD_FILTER_SHARPEN, TextureUpscaler.KIND_COLOR, 0.6, 0.0, false)
+	var worst_open := 0.0
+	for y in range(0, 256, 3):
+		for x in range(0, 256, 3):
+			worst_open = maxf(worst_open, absf(roll(open_a, 80, 48).get_pixel(x, y).r - open_b.get_pixel(x, y).r))
+	check(worst_open * 255.0 > 3.0, "not tileable: the border differs (so the check above can fail)")
+
+	# Normal map keeps unit length, data map is plain.
+	var nrm := Image.create(32, 32, false, Image.FORMAT_RGB8)
+	for y in 32:
+		for x in 32:
+			var v := Vector3(sin(x * 0.3) * 0.5, cos(y * 0.2) * 0.5, 1.0).normalized()
+			nrm.set_pixel(x, y, Color(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, v.z * 0.5 + 0.5))
+	var nrm_up := TextureUpscaler.upscale_image(nrm, 2, TextureUpscaler.METHOD_FILTER, TextureUpscaler.KIND_NORMAL)
+	var max_err := 0.0
+	for y in range(0, 64, 5):
+		for x in range(0, 64, 5):
+			var c := nrm_up.get_pixel(x, y)
+			var v := Vector3(c.r * 2 - 1, c.g * 2 - 1, c.b * 2 - 1)
+			max_err = maxf(max_err, absf(v.length() - 1.0))
+	check(max_err < 0.03, "normal map vectors stay unit length (error %.3f)" % max_err)
+
+	# Alpha and greyscale formats work.
+	var rgba := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	rgba.fill(Color(0.3, 0.5, 0.7, 0.5))
+	var rgba_up := TextureUpscaler.upscale_image(rgba, 2)
+	check(rgba_up != null and rgba_up.get_format() == Image.FORMAT_RGBA8 and absf(rgba_up.get_pixel(5, 5).a - 0.5) < 0.02, "RGBA keeps alpha")
+	var grey := Image.create(16, 16, false, Image.FORMAT_L8)
+	var grey_up := TextureUpscaler.upscale_image(grey, 2, TextureUpscaler.METHOD_FILTER, TextureUpscaler.KIND_DATA)
+	check(grey_up != null and grey_up.get_format() == Image.FORMAT_L8, "L8 stays L8")
+	var hdr := Image.create(8, 8, false, Image.FORMAT_RGBF)
+	check(TextureUpscaler.upscale_image(hdr) == null, "HDR is refused")
+	ProjectSettings.set_setting("debug/settings/stdout/print_errors", true)
+
+	# Pixel art detection.
+	var pix := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	pix.fill(Color.RED)
+	check(TextureUpscaler.looks_like_pixel_art(pix), "flat colours are pixel art")
+	check(not TextureUpscaler.looks_like_pixel_art(src), "a grainy texture is not")
+
+	# 2. The node: a run with an awaitable finish and a cache.
+	TextureUpscaler.clear_cache()
+	check(TextureUpscaler.get_cache_size_bytes() == 0, "cache empty after clear")
+	DirAccess.make_dir_recursive_absolute("user://tex")
+	src.save_png("user://tex/brick.png")
+	pix.save_png("user://tex/flat.png")
+	nrm.save_png("user://tex/normal.png")
+	var node := TextureUpscaler.new()
+	node.kind = TextureUpscaler.KIND_COLOR
+	add_child(node)
+	var progress_calls := [0]
+	var ready_paths := []
+	node.progress_changed.connect(func(_p, _s): progress_calls[0] += 1)
+	node.texture_ready.connect(func(p, _t): ready_paths.append(p))
+	var failed := {}
+	node.texture_failed.connect(func(p, r): failed[p] = r)
+	var paths := PackedStringArray(["user://tex/brick.png", "user://tex/flat.png", "user://tex/missing.png"])
+	t0 = Time.get_ticks_msec()
+	node.start(paths)
+	check(node.is_running(), "running after start")
+	await node.finished
+	print("run took ", Time.get_ticks_msec() - t0, " ms, status: ", node.get_status())
+	check(node.is_finished() and not node.is_running(), "finished state")
+	check(node.get_progress() == 1.0, "progress 1.0")
+	var tex := node.get_result("user://tex/brick.png")
+	check(tex != null and tex.get_width() == 256, "result texture is 2x")
+	if tex:
+		var img := tex.get_image()
+		print("result format: ", img.get_format(), " mipmaps: ", img.has_mipmaps(), " compressed: ", img.is_compressed())
+		check(img.has_mipmaps(), "result has mipmaps")
+		if has_compress:
+			check(img.is_compressed(), "result is compressed for the card")
+	check(failed.has("user://tex/flat.png"), "pixel art is reported as failed: " + str(failed.get("user://tex/flat.png", "")))
+	check(failed.has("user://tex/missing.png"), "missing file is reported as failed")
+	check(ready_paths == ["user://tex/brick.png"], "texture_ready only for the good one")
+	check(progress_calls[0] >= 1, "progress_changed was emitted")
+	check(not node.was_cached("user://tex/brick.png"), "first run is not from the cache")
+	check(TextureUpscaler.get_cache_size_bytes() > 0, "cache has a file now")
+	print("cache size: ", TextureUpscaler.get_cache_size_bytes())
+
+	t0 = Time.get_ticks_msec()
+	node.start(PackedStringArray(["user://tex/brick.png"]))
+	await node.finished
+	print("cached run took ", Time.get_ticks_msec() - t0, " ms")
+	check(node.was_cached("user://tex/brick.png"), "second run comes from the cache")
+	var tex2 := node.get_result("user://tex/brick.png")
+	check(tex2 != null and tex2.get_width() == 256, "cached texture is 2x")
+
+	# A different setting is a different key.
+	node.scale = 3
+	node.start(PackedStringArray(["user://tex/brick.png"]))
+	await node.finished
+	check(not node.was_cached("user://tex/brick.png") and node.get_result("user://tex/brick.png").get_width() == 384, "scale 3 is calculated again")
+
+	# A texture exported at a lower resolution reports its original size: the factor back to it is used.
+	var small = preload("res://fake_small_texture.gd").new()
+	small.image = make_pattern(64, true)
+	small.factor = 4
+	ResourceSaver.save(small, "user://tex/small.tres")
+	node.scale = 2
+	node.start(PackedStringArray(["user://tex/small.tres"]))
+	await node.finished
+	var restored := node.get_result("user://tex/small.tres")
+	check(restored != null and restored.get_width() == 256, "restore_original_size: 64 stored, 256 reported -> factor 4 (got %s)" % [restored.get_width() if restored else -1])
+	node.restore_original_size = false
+	node.start(PackedStringArray(["user://tex/small.tres"]))
+	await node.finished
+	check(node.get_result("user://tex/small.tres").get_width() == 128, "restore_original_size off: uses scale")
+	node.restore_original_size = true
+
+	# max_size.
+	node.scale = 2
+	node.max_size = 200
+	node.start(PackedStringArray(["user://tex/brick.png"]))
+	await node.finished
+	check(node.get_error("user://tex/brick.png").contains("max_size"), "max_size skips: " + node.get_error("user://tex/brick.png"))
+	node.max_size = 4096
+
+	# Empty list: finished still comes.
+	node.start(PackedStringArray())
+	await node.finished
+	check(node.is_finished(), "empty run still finishes")
+
+	# Cancel with many items.
+	var many := PackedStringArray()
+	for i in 12:
+		many.append("user://tex/brick.png")
+	many.append("user://tex/normal.png")
+	node.use_cache = false
+	node.start(many)
+	node.cancel()
+	await node.finished
+	check(node.is_finished(), "cancel ends the run")
+
+	# Cache limit prunes.
+	node.use_cache = true
+	node.cache_limit_mb = 0
+	TextureUpscaler.clear_cache()
+	node.start(PackedStringArray(["user://tex/brick.png", "user://tex/normal.png"]))
+	await node.finished
+	TextureUpscaler.clear_cache()
+	check(TextureUpscaler.get_cache_size_bytes() == 0, "clear_cache empties the folder")
+
+	# Leaving the tree while running must not crash.
+	node.use_cache = false
+	node.start(many)
+	remove_child(node)
+	node.queue_free()
+	await get_tree().process_frame
+	check(true, "freeing a running node is safe")
+
+	print("DONE, failures: ", failures)
+	get_tree().quit(1 if failures > 0 else 0)

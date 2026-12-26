@@ -45,10 +45,28 @@ zwischengespeichert und wiederholt sich ohne Treffer nur alle 60 Bilder. Mit `su
 
 Die Kosten hängen von der Bildfläche ab, die die Zone bedeckt, nicht von der Zahl der Lichter.
 
+## Licht und Schatten im Nebel
+
+`receive_light` (Standard an): die Sonne und bis zu `max_lamps` (0 bis 4, Standard 3) Omni- und Spot-Lichter, die die Zone
+erreichen, leuchten im Nebel, mit Farbe, Energie, Reichweite, Abfall und Spotkegel des Lichts (`light_glow` skaliert).
+Die Lichter werden im Baum gesucht (die der Mitte der Zone nächsten) und alle 60 Bilder neu, ihre Werte jedes Bild.
+
+`receive_shadows` (Standard an): für jeden Nebelschritt und jedes Licht läuft ein Schattenstrahl vom Punkt zum Licht
+(`shadow_steps` Schritte, bei der Sonne `shadow_distance` Meter lang, bei einer Lampe bis zur Lampe). Der Strahl wird in
+den Bildschirm projiziert und gegen den Tiefenpuffer geprüft: liegt ein Punkt des Strahls bis zu `shadow_thickness` Meter
+hinter einer sichtbaren Fläche, ist das Licht blockiert. Die Schritte liegen gleichmäßig, die Dicke ist mindestens 1,3 Schrittlängen, damit
+dünne Säulen nicht durchrutschen. So schneiden Wände, Säulen und Fensterrahmen sichtbare Lichtschächte in den Nebel, auch für
+farbige Lampen. Es braucht keine Änderung am Renderer und läuft in Forward+, Mobile und Compatibility gleich.
+
+Kosten: Nebelschritte × (1 + Lampen) × `shadow_steps` Tiefenlesungen je Pixel (Standard 24 × 4 × 12 am Maximum). Wenn es zu
+teuer ist: `shadow_steps`, `steps` oder `max_lamps` senken, oder `receive_shadows` ausschalten (dann nur Licht ohne
+Schatten). Beide Schalter aus = Nebel mit eigener Farbe wie vorher.
+
 ## Grenzen
 
-- Der Nebel bekommt die Schatten der Sonne nicht: keine Lichtstrahlen mit Schatten. Dafür bleibt der Volumetric Fog in
-  Forward+ mit schattenwerfendem Licht (Stufe 4 verbessert ihn), oder die God Rays als Bildeffekt.
+- Schatten im Nebel kommen aus dem Bild der Kamera (siehe oben): was nicht im Bild ist, wirft keinen Schatten in den
+  Nebel, und ein sehr nahes dünnes Objekt kann Nebel hinter sich fälschlich abdunkeln (`shadow_thickness`). Die echte
+  Schattenkarte des Lichts wird nicht gelesen: das ginge nur mit einer Änderung an allen drei Renderern.
 - Glas und Partikel stehen nicht im Tiefenpuffer: die Zone wird über sie gezeichnet.
 - Mehrere Zonen werden nacheinander übereinander gelegt, die weiter entfernte zuerst (normale Sortierung transparenter
   Objekte nach der Mitte).
@@ -56,7 +74,8 @@ Die Kosten hängen von der Bildfläche ab, die die Zone bedeckt, nicht von der Z
 
 ## Test
 
-`tests/fog_zones`: Säulen, tiefe Sonne, eine Zone. Aufrufe nach `--`: `--preset=0..4` (0 = keine Zone), `--shape=box|sphere`,
+`tests/fog_zones` (zusätzlich `--scene=hall` = Halle mit drei Fenstern und tiefer Sonne draußen, `--light=0|1`, `--shadows=0|1`,
+`--lamp=0|1|2` = farbige Omni-/Spot-Lampe, `--shadow_steps=`, `--thick=`, `--dist=`): Säulen, tiefe Sonne, eine Zone. Aufrufe nach `--`: `--preset=0..4` (0 = keine Zone), `--shape=box|sphere`,
 `--camera=front|inside|side`, `--sun=`, `--density=`, `--scale=`, `--time=<n>`, `--out=`. Im Cloud-Test (Software-Vulkan und
 Software-GL, 960×540): alle vier Presets, Forward+, Mobile und Compatibility, Kamera davor, drin und seitlich, Ellipsoid.
 Bildzeiten gibt es erst vom PC.

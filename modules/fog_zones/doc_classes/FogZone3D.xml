@@ -7,6 +7,7 @@
 		Place it where fog should be: a mist over a meadow, dust in a room, haze between the trees of a forest. Choose a [member preset] for a good start and change the values to taste. The fog is ray-marched in a shader and blended over the scene. It ends at the scene depth, so floors, walls and objects stay in front of it or inside it as they should, and it looks right when the camera is inside.
 		It works in the Forward+, Mobile and Compatibility renderers and needs no volumetric fog in the [Environment].
 		The fog glows in the light of the strongest visible [DirectionalLight3D] of the world ([member sun_glow]): the fog is brighter when you look toward the sun. Its own colour is lit by [member ambient].
+		With [member receive_light] the omni and spot lights near the zone light it too (up to [member max_lamps]), so a colored lamp makes a colored glow. With [member receive_shadows] the light is blocked: walls, columns and window frames cut visible shafts into the fog. The shadows are found by following a ray from every fog sample toward the light through the picture the camera sees, so only what is on screen casts a shadow into the fog (see [member shadow_steps], [member shadow_distance], [member shadow_thickness]). Both switches work in every renderer and can be turned off per zone.
 		[b]Note:[/b] The fog does not receive the shadows of the sun. Objects do not cut light shafts into it. For shafts with shadows use the volumetric fog of the [Environment] (Forward+) with a shadow-casting light.
 		[b]Note:[/b] Overlapping zones are blended one after the other (the one that is farther from the camera first). Transparent objects are not part of the depth buffer, so a zone is drawn over glass and particles.
 	</description>
@@ -45,6 +46,27 @@
 		</member>
 		<member name="preset" type="int" setter="set_preset" getter="get_preset" enum="FogZone3D.Preset" default="0">
 			Choosing a preset copies its values into [member color], [member density], [member height_falloff], [member edge_softness], the noise values, [member ambient], [member sun_glow] and [member anisotropy]. Those values are what is saved, so changing them afterwards is fine. [member size] and [member shape] stay as they are.
+		</member>
+		<member name="light_glow" type="float" setter="set_light_glow" getter="get_light_glow" default="1.0">
+			Strength of the omni and spot lights in the fog. Needs [member receive_light].
+		</member>
+		<member name="max_lamps" type="int" setter="set_max_lamps" getter="get_max_lamps" default="3">
+			How many omni and spot lights (the ones closest to the zone that reach it) light the fog, from 0 to 4. Each costs time, more with [member receive_shadows].
+		</member>
+		<member name="receive_light" type="bool" setter="set_receive_light" getter="get_receive_light" default="true">
+			If [code]true[/code], the sun and the omni and spot lights near the zone light the fog. If [code]false[/code], the fog only has its own colour lit by [member ambient].
+		</member>
+		<member name="receive_shadows" type="bool" setter="set_receive_shadows" getter="get_receive_shadows" default="true">
+			If [code]true[/code], what the camera sees blocks the light in the fog, which makes shafts of light behind columns, trees and windows. Costs [member shadow_steps] extra reads of the depth for every fog step and light. Objects outside the picture do not cast shadows into the fog.
+		</member>
+		<member name="shadow_distance" type="float" setter="set_shadow_distance" getter="get_shadow_distance" default="30.0">
+			How far a shadow ray toward the sun reaches, in meters. Rays toward lamps end at the lamp.
+		</member>
+		<member name="shadow_steps" type="int" setter="set_shadow_steps" getter="get_shadow_steps" default="12">
+			Steps of every shadow ray, from 1 to 24. Few steps are cheap but let thin things slip through and make the fog grainy.
+		</member>
+		<member name="shadow_thickness" type="float" setter="set_shadow_thickness" getter="get_shadow_thickness" default="3.0">
+			How far behind a visible surface a ray still counts as blocked, in meters. A larger value catches thin columns, a smaller one makes fewer wrong shadows behind objects close to the camera.
 		</member>
 		<member name="shape" type="int" setter="set_shape" getter="get_shape" enum="FogZone3D.Shape" default="0">
 			The shape of the zone.

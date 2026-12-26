@@ -3718,6 +3718,9 @@ void GI::init(SkyRD *p_sky) {
 	{
 		//calculate tables
 		String defines = "\n#define SDFGI_OCT_SIZE " + itos(SDFGI::LIGHTPROBE_OCT_SIZE) + "\n";
+#ifndef BBLIGHT_DISABLED
+		defines += "\n#define BBLIGHT_VISIBILITY\n";
+#endif
 
 		Vector<ShaderRD::VariantDefine> variants;
 		for (uint32_t vrs = 0; vrs < 2; vrs++) {
@@ -4067,6 +4070,18 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 
 	bool use_sdfgi = p_render_buffers->has_custom_data(RB_SCOPE_SDFGI);
 	bool use_voxel_gi_instances = push_constant.max_voxel_gi_instances > 0;
+
+	push_constant.bblight_steps = 0;
+	push_constant.bblight_strength = 0.0f;
+#ifndef BBLIGHT_DISABLED
+	if (use_sdfgi && GLOBAL_GET("rendering/global_illumination/bblight/enabled")) {
+		// Quality: Low, Medium, High, Ultra. More steps catch thinner walls and longer probe distances.
+		static const uint32_t steps_by_quality[4] = { 6, 10, 16, 24 };
+		int quality = CLAMP(int(GLOBAL_GET("rendering/global_illumination/bblight/quality")), 0, 3);
+		push_constant.bblight_steps = steps_by_quality[quality];
+		push_constant.bblight_strength = CLAMP(float(GLOBAL_GET("rendering/global_illumination/bblight/strength")), 0.0f, 1.0f);
+	}
+#endif
 
 	Ref<SDFGI> sdfgi;
 	if (use_sdfgi) {

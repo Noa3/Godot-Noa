@@ -793,8 +793,8 @@ public:
 
 		float z_near;
 		float z_far;
-		float pad2;
-		float pad3;
+		uint32_t bblight_steps;
+		float bblight_strength;
 	};
 
 	RID sdfgi_ubo;

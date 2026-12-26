@@ -3104,6 +3104,17 @@
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.
 		</member>
+		<member name="rendering/global_illumination/bblight/enabled" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code], BBLight extensions to SDFGI are active. At the moment this is the probe visibility test: before a probe adds light to a surface point, a short ray is traced through the signed distance field from the point to the probe. Probes that have a wall, floor or ceiling in between are faded out. This greatly reduces light leaking into closed rooms, at the cost of extra GPU time in the global illumination pass (see [member rendering/global_illumination/bblight/quality]).
+			Only has an effect when SDFGI is enabled in the [Environment] and the Forward+ renderer is used. Existing projects look the same as before while this is [code]false[/code].
+			[b]Note:[/b] The value is read every frame, so a game can switch it at run-time with [method ProjectSettings.set_setting]. Builds made with [code]bblight=no[/code] leave the code out and ignore this setting.
+		</member>
+		<member name="rendering/global_illumination/bblight/quality" type="int" setter="" getter="" default="1">
+			[b]Godot-Noa only.[/b] How many steps the BBLight probe visibility test may take along each ray: [code]0[/code] Low (6), [code]1[/code] Medium (10), [code]2[/code] High (16), [code]3[/code] Ultra (24). More steps catch thin walls reliably and cover longer distances between the surface and the probe, but cost more GPU time. In open space the test needs only one or two steps whatever the setting.
+		</member>
+		<member name="rendering/global_illumination/bblight/strength" type="float" setter="" getter="" default="1.0">
+			[b]Godot-Noa only.[/b] How strongly the BBLight visibility test changes the weight of each probe, from [code]0.0[/code] (no change, same as off) to [code]1.0[/code] (probes behind geometry contribute almost nothing). Lower values keep some of the old, smooth look at the price of some leaking.
+		</member>
 		<member name="rendering/global_illumination/gi/use_half_resolution" type="bool" setter="" getter="" default="false" keywords="size">
 			If [code]true[/code], renders [VoxelGI] and SDFGI ([member Environment.sdfgi_enabled]) buffers at halved resolution (e.g. 960×540 when the viewport size is 1920×1080). This improves performance significantly when VoxelGI or SDFGI is enabled, at the cost of artifacts that may be visible on polygon edges. The loss in quality becomes less noticeable as the viewport resolution increases. [LightmapGI] rendering is not affected by this setting.
 			[b]Note:[/b] This property is only read when the project starts. To set half-resolution GI at run-time, call [method RenderingServer.gi_set_use_half_resolution] instead.

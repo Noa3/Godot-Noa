@@ -1,0 +1,128 @@
+extends Node3D
+
+# Test scene for BBLight (probe visibility for SDFGI): a closed room with 0.3 m thick walls on a sunlit ground.
+# The inside of the room only sees its own dark walls, so every bit of light in it is light that leaked in from the
+# bright outside probes. Prints the mean brightness of the image, so runs can be compared.
+#
+# User arguments (after "--"):
+#   --bb=<0|1>        BBLight off or on (default 1)
+#   --quality=<0..3>  BBLight quality (default 1)
+#   --strength=<f>    BBLight strength (default 1)
+#   --cam=<in|out|door>  camera inside the room (default), outside looking at the room, inside looking at the door
+#   --door            cut a door into the front wall
+#   --thin=<m>        wall thickness (default 0.3)
+#   --out=<file.png>  screenshot file (default user://shot.png)
+#   --frames=<n>      frames to wait (default 40)
+
+var thick := 0.3
+var door := false
+
+func _box(pos: Vector3, size: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = 1.0
+	mi.material_override = mat
+	mi.position = pos
+	add_child(mi)
+
+func _ready() -> void:
+	var bb := 1
+	var quality := 1
+	var strength := 1.0
+	var cam := "in"
+	var out := "user://shot.png"
+	var frames := 40
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--bb="):
+			bb = int(a.substr(5))
+		elif a.begins_with("--quality="):
+			quality = int(a.substr(10))
+		elif a.begins_with("--strength="):
+			strength = float(a.substr(11))
+		elif a.begins_with("--cam="):
+			cam = a.substr(6)
+		elif a == "--door":
+			door = true
+		elif a.begins_with("--thin="):
+			thick = float(a.substr(7))
+		elif a.begins_with("--out="):
+			out = a.substr(6)
+		elif a.begins_with("--frames="):
+			frames = int(a.substr(9))
+
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/enabled", bb == 1)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/quality", quality)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/strength", strength)
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky.sky_material = ProceduralSkyMaterial.new()
+	env.sky = sky
+	env.sdfgi_enabled = true
+	env.sdfgi_cascades = 3
+	env.sdfgi_use_occlusion = false
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, 35, 0)
+	sun.light_energy = 1.5
+	sun.shadow_enabled = true
+	add_child(sun)
+
+	# Ground and room.
+	_box(Vector3(0, -0.2, 0), Vector3(60, 0.4, 60), Color(0.85, 0.75, 0.55))
+	var h := 3.0
+	var w := 6.0
+	var wall := Color(0.7, 0.7, 0.7)
+	var t := thick
+	_box(Vector3(0, h + t * 0.5, 0), Vector3(w + 2 * t, t, w + 2 * t), wall) # ceiling
+	_box(Vector3(0, h * 0.5, -(w + t) * 0.5), Vector3(w + 2 * t, h, t), wall) # back
+	_box(Vector3(-(w + t) * 0.5, h * 0.5, 0), Vector3(t, h, w), wall) # left
+	_box(Vector3((w + t) * 0.5, h * 0.5, 0), Vector3(t, h, w), wall) # right
+	var zf := (w + t) * 0.5
+	if door:
+		var dw := 1.4
+		var dh := 2.2
+		var side := (w + 2 * t - dw) * 0.5
+		_box(Vector3(-(dw + side) * 0.5, h * 0.5, zf), Vector3(side, h, t), wall)
+		_box(Vector3((dw + side) * 0.5, h * 0.5, zf), Vector3(side, h, t), wall)
+		_box(Vector3(0, dh + (h - dh) * 0.5, zf), Vector3(dw, h - dh, t), wall)
+	else:
+		_box(Vector3(0, h * 0.5, zf), Vector3(w + 2 * t, h, t), wall) # front
+	# Something to look at inside.
+	_box(Vector3(0, 0.5, -0.5), Vector3(1, 1, 1), Color(0.6, 0.3, 0.3))
+
+	var c := Camera3D.new()
+	add_child(c)
+	if cam == "out":
+		c.position = Vector3(9, 4, 9)
+		c.look_at_from_position(c.position, Vector3(0, 1.0, 0))
+	elif cam == "door":
+		c.look_at_from_position(Vector3(0, 1.5, -2.4), Vector3(0, 1.2, 3.5))
+	else:
+		c.look_at_from_position(Vector3(0, 1.5, 2.4), Vector3(0, 1.0, -3.0))
+	c.fov = 75
+	c.current = true
+
+	for i in frames:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(out)
+	var small := img.duplicate()
+	small.resize(32, 18, Image.INTERPOLATE_BILINEAR)
+	var sum := 0.0
+	for y in 18:
+		for x in 32:
+			var col: Color = small.get_pixel(x, y)
+			sum += col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722
+	print("MEAN_LUMA ", snappedf(sum / (32.0 * 18.0), 0.0001), " bb=", bb, " quality=", quality, " cam=", cam, " door=", door)
+	get_tree().quit()

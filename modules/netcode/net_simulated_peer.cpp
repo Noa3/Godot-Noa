@@ -31,9 +31,50 @@
 #include "net_simulated_peer.h"
 
 #include "core/config/project_settings.h"
+#include "core/core_globals.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+
+bool NetSimulatedPeer::can_send_to(const Ref<MultiplayerPeer> &p_peer, int p_id) {
+	Ref<MultiplayerPeer> inner = p_peer;
+	while (inner.is_valid()) {
+		const NetSimulatedPeer *sim = Object::cast_to<NetSimulatedPeer>(inner.ptr());
+		if (!sim) {
+			break;
+		}
+		inner = sim->get_peer();
+	}
+	// An ENetMultiplayerPeer has get_peer(id) with the state of the connection (used by name, the module may be absent).
+	if (inner.is_null() || p_id <= 1 || !inner->has_method(SNAME("get_peer"))) {
+		return true;
+	}
+	const Variant id = p_id;
+	const Variant *args[1] = { &id };
+	Callable::CallError ce;
+	// A peer that was kicked at once (disconnect_peer(id, true)) is removed from ENet without the multiplayer API being told,
+	// so it is still listed, and asking ENet for it prints an error.
+	const bool printing = CoreGlobals::print_error_enabled;
+	CoreGlobals::print_error_enabled = false;
+	const Variant packet_peer = inner->callp(SNAME("get_peer"), args, 1, ce);
+	CoreGlobals::print_error_enabled = printing;
+	if (ce.error != Callable::CallError::CALL_OK) {
+		return true;
+	}
+	Object *obj = Object::cast_to<Object>(packet_peer);
+	if (!obj) {
+		return false; // ENet does not know the peer any more.
+	}
+	if (!obj->has_method(SNAME("is_active"))) {
+		return true;
+	}
+	if (!bool(obj->call(SNAME("is_active")))) {
+		return false;
+	}
+	// Disconnecting, disconnected or zombie: the numbers of ENetPacketPeer.PeerState from "disconnect later" on.
+	const int state = obj->has_method(SNAME("get_state")) ? int(obj->call(SNAME("get_state"))) : 5;
+	return state == 5;
+}
 
 Ref<MultiplayerPeer> NetSimulatedPeer::wrap_with_project_settings(const Ref<MultiplayerPeer> &p_peer) {
 	ERR_FAIL_COND_V_MSG(p_peer.is_null(), p_peer, "NetSimulatedPeer: wrap_with_project_settings() needs a peer.");

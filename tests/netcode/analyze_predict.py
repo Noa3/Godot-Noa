@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Compares the guesses of the client with what the server did, tick by tick.
 
-usage: analyze_predict.py server.log client.log
+usage: analyze_predict.py server.log client.log [missed_inputs late_inputs]
+
+missed_inputs and late_inputs are the counters of the server (from its statistics): every input that did not arrive in time
+makes the server repeat the last one, which is a small, expected correction at that place.
 """
 
 import math
@@ -52,7 +55,19 @@ if big:
 # server, is a mistake of the code or of the log labels.
 expected = [(0, 150), (260, 340), (440, 520)]
 unexpected = [e for e in events if not any(lo <= e[0] <= hi for lo, hi in expected)] if big else []
-if unexpected:
-    print(f"RESULT: FAIL, {len(unexpected)} stretch(es) of wrong ticks that no push or start explains")
+# A connection is allowed to drop an input now and then (the test runs with packet loss): the server then repeats the last
+# input, which is a small, expected correction. So many small stretches are accepted as the server reports lost inputs
+# (one per missed or late input) and none of them is larger than one tick of full speed (about 5). A stretch beyond that
+# (the wrong labels of a stall were 3 to 20 and came with no missed input) is a mistake.
+missed = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+late = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+allowance = missed + late
+small = [e for e in unexpected if e[2] <= 6.0]
+explained = small[:allowance] if len(small) == len(unexpected) else []
+unexplained = [e for e in unexpected if e not in explained]
+if explained:
+    print(f"  {len(explained)} small stretch(es) explained by {missed} missed and {late} late input(s) of the server")
+if unexplained:
+    print(f"RESULT: FAIL, {len(unexplained)} stretch(es) of wrong ticks that no push, start or lost input explains")
     sys.exit(1)
-print("RESULT: PASS (wrong ticks only at the start and after the two pushes)")
+print("RESULT: PASS (wrong ticks only at the start, after the two pushes and at lost inputs)")

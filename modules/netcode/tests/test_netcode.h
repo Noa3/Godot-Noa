@@ -43,7 +43,9 @@
 #include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "scene/2d/node_2d.h"
+#ifndef _3D_DISABLED
 #include "scene/3d/node_3d.h"
+#endif // _3D_DISABLED
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_macros.h"
@@ -703,6 +705,7 @@ TEST_CASE("[NetWorld] exact positions far from the zero point (needs the large w
 	CHECK(NetWorld::value_for_property(nullptr, Vector3(), Vector3(1, 2, 3)) == Variant(Vector3(1, 2, 3)));
 }
 
+#ifndef _3D_DISABLED
 TEST_CASE("[SceneTree][NetPredictor] keeps an exact position for a character far from the zero point (needs the large world module)") {
 	if (!ClassDB::class_exists("WorldPosition")) {
 		return;
@@ -732,6 +735,18 @@ TEST_CASE("[SceneTree][NetPredictor] keeps an exact position for a character far
 	REQUIRE(NetWorld::relative_to(got, NetWorld::to_world(nullptr, Vector3(10, 0, 0)), delta));
 	CHECK(delta.length() < 0.001);
 	memdelete(character);
+}
+#endif // _3D_DISABLED
+
+TEST_CASE("[NetSimulatedPeer] can_send_to treats peers of other kinds as connected") {
+	Ref<FakePeer> fake;
+	fake.instantiate();
+	CHECK(NetSimulatedPeer::can_send_to(fake, 5));
+	CHECK(NetSimulatedPeer::can_send_to(Ref<MultiplayerPeer>(), 5));
+	Ref<NetSimulatedPeer> sim;
+	sim.instantiate();
+	sim->set_peer(fake);
+	CHECK(NetSimulatedPeer::can_send_to(sim, 5));
 }
 
 } // namespace TestNetcode

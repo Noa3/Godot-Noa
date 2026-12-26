@@ -1,0 +1,9 @@
+; Godot-Noa test project for the ambient occlusion method (GTAO / SSAO), see docs/godot-noa/GTAO.md
+config_version=5
+
+[application]
+
+config/name="gtao"
+run/main_scene="res://main.tscn"
+
+[rendering]

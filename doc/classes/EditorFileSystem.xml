@@ -36,6 +36,19 @@
 				Returns the scan progress for 0 to 1 if the FS is being scanned.
 			</description>
 		</method>
+		<method name="is_background_importing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if resources are being imported in the background, so the editor stays usable (editor setting [code]filesystem/import/background_import[/code]). Play and export wait until it is done.
+			</description>
+		</method>
+		<method name="is_import_pending" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns [code]true[/code] if a background import is running and has not imported the file at [param path] yet.
+			</description>
+		</method>
 		<method name="is_importing" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -79,6 +92,11 @@
 		</method>
 	</methods>
 	<signals>
+		<signal name="background_import_finished">
+			<description>
+				Emitted when the scan for changed files, and the import it started (in the background or not), is done.
+			</description>
+		</signal>
 		<signal name="filesystem_changed">
 			<description>
 				Emitted if the filesystem changed.

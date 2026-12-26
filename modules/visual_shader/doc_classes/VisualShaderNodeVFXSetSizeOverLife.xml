@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXSetSizeOverLife" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Set Size over Life: a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Blends the size from start_size to end_size over the life of the particle. Connect the result to the Scale port of the particle output (Process).
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

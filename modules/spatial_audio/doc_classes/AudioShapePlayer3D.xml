@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioShapePlayer3D" inherits="AudioStreamPlayer3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Plays one sound along a line or inside a volume, from the point that is nearest to the listener.
+	</brief_description>
+	<description>
+		Plays one sound for a source that is not a point, for example a stream, a road, a coast, rain or a forest. Instead of many [AudioStreamPlayer3D] nodes along the line, one [AudioShapePlayer3D] uses one voice and always plays from the point of its shape that is nearest to the listener. The point follows the listener smoothly, so there are no clicks or jumps when the nearest point switches at a bend or between two arms of a path.
+		Inside the volume, and close to a wide source, the sound is spread so that it comes from around the listener instead of from a single direction. How wide the source seems is controlled by [member spread_radius]. All other properties, such as the attenuation model, [member AudioStreamPlayer3D.unit_size], [member AudioStreamPlayer3D.max_distance], the bus and the polyphony, work as in [AudioStreamPlayer3D] and use the distance to the nearest point.
+		The Doppler effect and the emission angle are not used, because the sound has no single position or direction.
+		If the shape cannot be used (no [Path3D] set, for example), the node behaves like an [AudioStreamPlayer3D] at its own position.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_nearest_point" qualifiers="const">
+			<return type="Vector3" />
+			<param index="0" name="global_point" type="Vector3" />
+			<description>
+				Returns the point of the shape that is nearest to [param global_point], in global space. If [param global_point] is inside a volume, it is returned unchanged. If the shape cannot be used, the global position of the node is returned.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="area_node" type="NodePath" setter="set_area_node" getter="get_area_node" default="NodePath(&quot;&quot;)">
+			The [Area3D] that is the volume when [member source_shape] is [constant SHAPE_AREA]. The shapes of the area are used, wherever it is placed in the scene.
+		</member>
+		<member name="follow_smoothing" type="float" setter="set_follow_smoothing" getter="get_follow_smoothing" default="0.1">
+			Time in seconds in which the sound slides to a new nearest point. [code]0.0[/code] turns the smoothing off. The smoothing is relative to the listener, so the sound does not lag behind when the listener walks along the line.
+		</member>
+		<member name="height" type="float" setter="set_height" getter="get_height" default="4.0">
+			Total height of the capsule, including both caps, for [constant SHAPE_CAPSULE]. The capsule stands along the local Y axis.
+		</member>
+		<member name="path_node" type="NodePath" setter="set_path_node" getter="get_path_node" default="NodePath(&quot;&quot;)">
+			The [Path3D] that is the line when [member source_shape] is [constant SHAPE_PATH]. Its transform is used.
+		</member>
+		<member name="radius" type="float" setter="set_radius" getter="get_radius" default="2.0">
+			Radius of the sphere or the capsule.
+		</member>
+		<member name="size" type="Vector3" setter="set_size" getter="get_size" default="Vector3(4, 2, 4)">
+			Size of the box for [constant SHAPE_BOX]. The box uses the transform of the node.
+		</member>
+		<member name="source_shape" type="int" setter="set_source_shape" getter="get_source_shape" enum="AudioShapePlayer3D.SourceShape" default="1">
+			The shape the sound comes from.
+		</member>
+		<member name="spread_radius" type="float" setter="set_spread_radius" getter="get_spread_radius" default="0.0">
+			How wide the source is, in meters, for the sound that comes from around the listener: at this distance from the source, half of the directional effect is gone, and inside a volume none is left. [code]0.0[/code] picks a value from the shape: the narrowest part of a volume, or 2 m for a path.
+		</member>
+	</members>
+	<constants>
+		<constant name="SHAPE_PATH" value="0" enum="SourceShape">
+			The sound follows a [Path3D].
+		</constant>
+		<constant name="SHAPE_BOX" value="1" enum="SourceShape">
+			The sound fills a box.
+		</constant>
+		<constant name="SHAPE_SPHERE" value="2" enum="SourceShape">
+			The sound fills a sphere.
+		</constant>
+		<constant name="SHAPE_CAPSULE" value="3" enum="SourceShape">
+			The sound fills a capsule.
+		</constant>
+		<constant name="SHAPE_AREA" value="4" enum="SourceShape">
+			The sound fills an [Area3D]. It uses the physics server to find the nearest point.
+		</constant>
+	</constants>
+</class>

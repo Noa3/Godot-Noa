@@ -45,12 +45,14 @@
 #include "scene/main/viewport.h"
 #include "scene/resources/blit_material.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/gradient_texture.h"
 #include "scene/resources/particle_process_material.h"
 #include "scene/resources/sky.h"
 #include "servers/rendering/rendering_server.h"
 
 // 3D.
 #include "scene/3d/camera_3d.h"
+#include "scene/3d/gpu_particles_3d.h"
 #include "scene/3d/light_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
 
@@ -181,7 +183,53 @@ void MaterialEditor::_update_rotation() {
 	rotation->set_transform(t);
 }
 
+void MaterialEditor::_set_particles_mode(bool p_enabled) {
+	if (particles_mode == p_enabled) {
+		return;
+	}
+	particles_mode = p_enabled;
+
+	if (particles_mode) {
+		// Particles use meters, so the camera looks at a larger area than for a material sphere.
+		camera->set_perspective(40, 0.1, 100);
+		camera->set_transform(Transform3D(Basis(), Vector3(0, 1.4, 5.5)));
+		sphere_instance->hide();
+		box_instance->hide();
+		quad_instance->hide();
+		layout_3d->hide();
+		particles_instance->show();
+		rot = Vector2();
+		_update_rotation();
+	} else {
+		camera->set_perspective(20, 0.1, 10);
+		camera->set_transform(Transform3D(Basis(), Vector3(0, 0, 1.1)));
+		particles_instance->set_emitting(false);
+		particles_instance->hide();
+		// Back to the shape that is selected.
+		sphere_instance->set_visible(!box_switch->is_pressed() && !quad_switch->is_pressed());
+		box_instance->set_visible(box_switch->is_pressed());
+		quad_instance->set_visible(quad_switch->is_pressed());
+		if (particles_watched_material.is_valid()) {
+			particles_watched_material->disconnect_changed(callable_mp(this, &MaterialEditor::_particles_material_changed));
+			particles_watched_material.unref();
+		}
+		Vector2 stored = EditorSettings::get_singleton()->get_project_metadata("inspector_options", "material_preview_rotation", Vector2(-15.0, 30.0));
+		_set_rotation(stored.x, stored.y);
+	}
+}
+
+void MaterialEditor::_particles_material_changed() {
+	// A changed shader needs fresh particles, because the start function only runs when a particle is born.
+	if (particles_mode) {
+		particles_instance->restart();
+	}
+}
+
 void MaterialEditor::edit(Ref<Material> p_material, const Ref<Environment> &p_env) {
+	if (particles_watched_material.is_valid()) {
+		particles_watched_material->disconnect_changed(callable_mp(this, &MaterialEditor::_particles_material_changed));
+		particles_watched_material.unref();
+	}
 	material = p_material;
 	camera->set_environment(p_env);
 
@@ -189,7 +237,18 @@ void MaterialEditor::edit(Ref<Material> p_material, const Ref<Environment> &p_en
 	if (material.is_valid()) {
 		Shader::Mode mode = p_material->get_shader_mode();
 		switch (mode) {
+			case Shader::MODE_PARTICLES:
+				layout_error->hide();
+				layout_2d->hide();
+				_set_particles_mode(true);
+				particles_instance->set_process_material(material);
+				particles_instance->restart();
+				particles_watched_material = material;
+				particles_watched_material->connect_changed(callable_mp(this, &MaterialEditor::_particles_material_changed));
+				vc->show();
+				break;
 			case Shader::MODE_CANVAS_ITEM:
+				_set_particles_mode(false);
 				layout_error->hide();
 				layout_3d->hide();
 				layout_2d->show();
@@ -197,6 +256,7 @@ void MaterialEditor::edit(Ref<Material> p_material, const Ref<Environment> &p_en
 				vc->hide();
 				break;
 			case Shader::MODE_SPATIAL:
+				_set_particles_mode(false);
 				layout_error->hide();
 				layout_2d->hide();
 				if (!autohide_buttons) {
@@ -208,6 +268,7 @@ void MaterialEditor::edit(Ref<Material> p_material, const Ref<Environment> &p_en
 				vc->show();
 				break;
 			default:
+				_set_particles_mode(false);
 				layout_error->show();
 				layout_2d->hide();
 				layout_3d->hide();
@@ -361,6 +422,43 @@ MaterialEditor::MaterialEditor() {
 	box_instance->set_mesh(box_mesh);
 	quad_mesh.instantiate();
 	quad_instance->set_mesh(quad_mesh);
+
+	// Particle shaders: a soft round sprite per particle, colored by the particle colour.
+	particles_instance = memnew(GPUParticles3D);
+	rotation->add_child(particles_instance);
+	particles_instance->hide();
+	particles_instance->set_amount(300);
+	particles_instance->set_lifetime(3.0);
+	particles_instance->set_pre_process_time(3.0);
+	particles_instance->set_visibility_aabb(AABB(Vector3(-10, -10, -10), Vector3(20, 20, 20)));
+	particles_instance->set_emitting(true);
+	{
+		Ref<Gradient> gradient;
+		gradient.instantiate();
+		gradient->set_color(0, Color(1, 1, 1, 1));
+		gradient->set_color(1, Color(1, 1, 1, 0));
+		Ref<GradientTexture2D> sprite;
+		sprite.instantiate();
+		sprite->set_gradient(gradient);
+		sprite->set_fill(GradientTexture2D::FILL_RADIAL);
+		sprite->set_fill_from(Vector2(0.5, 0.5));
+		sprite->set_fill_to(Vector2(1.0, 0.5));
+		sprite->set_width(64);
+		sprite->set_height(64);
+
+		particles_draw_material.instantiate();
+		particles_draw_material->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);
+		particles_draw_material->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA);
+		particles_draw_material->set_billboard_mode(BaseMaterial3D::BILLBOARD_PARTICLES);
+		particles_draw_material->set_flag(BaseMaterial3D::FLAG_BILLBOARD_KEEP_SCALE, true);
+		particles_draw_material->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
+		particles_draw_material->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, sprite);
+
+		particles_mesh.instantiate();
+		particles_mesh->set_size(Size2(0.25, 0.25));
+		particles_mesh->set_material(particles_draw_material);
+		particles_instance->set_draw_pass_mesh(0, particles_mesh);
+	}
 
 	layout_3d = memnew(HBoxContainer);
 	add_child(layout_3d);

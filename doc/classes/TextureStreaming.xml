@@ -18,6 +18,18 @@
 				Forces all currently queued texture streaming operations to complete immediately, bypassing the normal gradual transition and I/O throttling. This immediately loads or unloads mipmap levels to reach the target resolution for all managed textures, then emits the [signal flush_completed] signal. Useful during loading screens or when teleporting the player to ensure all textures are at their optimal resolution without a visible transition.
 			</description>
 		</method>
+		<method name="get_external_memory_bytes" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the bytes that other parts of the engine hold and have reported to the shared texture memory budget, for example upscaled textures. They count towards [method get_memory_budget_bytes_used] and make streaming fit its textures into less memory, see [method set_external_memory_bytes].
+			</description>
+		</method>
+		<method name="get_external_memory_room_bytes" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many more bytes a consumer of the shared budget may take now. Returns the maximum unsigned 64-bit value when no budget is active ([member ProjectSettings.rendering/textures/streaming/memory_budget_enabled] is off or streaming is off). A consumer may always use up to half of the budget; above that only memory that streaming does not use.
+			</description>
+		</method>
 		<method name="get_load_stats" qualifiers="const">
 			<return type="Dictionary" />
 			<description>
@@ -27,13 +39,21 @@
 		<method name="get_memory_budget_bytes_used">
 			<return type="int" />
 			<description>
-				Returns the current VRAM usage of streamed textures in bytes. This represents the total memory consumed by all streamed textures at their currently loaded mipmap levels.
+				Returns the current VRAM usage of streamed textures in bytes. This represents the total memory consumed by all streamed textures at their currently loaded mipmap levels, plus the bytes reported with [method set_external_memory_bytes].
 			</description>
 		</method>
 		<method name="reset_load_stats">
 			<return type="void" />
 			<description>
 				Sets all counters of [method get_load_stats] back to zero.
+			</description>
+		</method>
+		<method name="set_external_memory_bytes">
+			<return type="void" />
+			<param index="0" name="consumer" type="StringName" />
+			<param index="1" name="bytes" type="int" />
+			<description>
+				Reports how much texture memory [param consumer] holds now (the total, not a change; [code]0[/code] removes it). The bytes count against the same budget as streamed textures. When memory is short streaming gives way first: it fits its textures into the budget minus the reported bytes, but never below half of the budget. A consumer keeps at least half of the budget for itself and has to release anything above that when the budget is exceeded.
 			</description>
 		</method>
 	</methods>

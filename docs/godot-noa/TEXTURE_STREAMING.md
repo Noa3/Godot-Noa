@@ -60,3 +60,26 @@ helps when the disk is the limit (cold cache, many small reads at queue depth 1)
 waiting. So the order is: measure on a PC with a real GPU and NVMe first, then build the step with the biggest share
 (for example reading several mips in parallel with a priority queue, or uploading only the new mip instead of the
 whole chain), then a platform backend behind one interface, with the normal file read as fallback everywhere.
+
+## One memory budget for streaming and other texture users
+
+`rendering/textures/streaming/memory_budget_mb` (with `memory_budget_enabled`) is the one number a developer sets.
+Other parts that keep textures in memory by choice, for example neural texture upscaling, report their bytes to
+`TextureMemoryBudget` (`servers/rendering/texture_memory_budget.h`, always in the build, so a consumer works with or
+without the `texture_streaming` module):
+
+| Call | Meaning |
+| --- | --- |
+| `set_external_bytes(consumer, bytes)` | The total this consumer holds now (0 removes it). Any thread. |
+| `get_external_room_bytes()` | How much more it may take. `UINT64_MAX` when there is no budget (then the consumer keeps to its own number). |
+| `get_external_excess_bytes()` | How much it has to give back. 0 when all is fine. |
+
+From script: `TextureStreaming.set_external_memory_bytes(&"name", bytes)`, `get_external_memory_room_bytes()`.
+
+Who gives way when memory is short: **streaming first**, because it drops a mip level by itself and without a visible
+break. It fits its textures into `max(budget - external, budget / 2)`. Each side keeps at least half of the budget;
+above its half a consumer only gets what streaming does not use, and has to hand back `get_external_excess_bytes()`
+when the total is over the budget. `TextureStreaming.get_memory_budget_bytes_used()` counts both.
+
+There is a budget only while texture streaming is on and `memory_budget_enabled` is set. Without it a consumer uses
+its own limit.

@@ -43,6 +43,7 @@
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
+#include "servers/rendering/texture_memory_budget.h"
 
 // Helper macros for code outside of the rendering server, but that is
 // called by the rendering server.
@@ -105,7 +106,20 @@ TextureStreaming *TextureStreaming::get_singleton() {
 }
 
 uint64_t TextureStreaming::get_memory_budget_bytes_used() {
-	return texture_streaming_total_memory.load(std::memory_order_relaxed);
+	// Streamed textures plus what other parts report through TextureMemoryBudget (for example upscaled textures).
+	return texture_streaming_total_memory.load(std::memory_order_relaxed) + TextureMemoryBudget::get_external_bytes();
+}
+
+uint64_t TextureStreaming::get_external_memory_bytes() const {
+	return TextureMemoryBudget::get_external_bytes();
+}
+
+void TextureStreaming::set_external_memory_bytes(const StringName &p_consumer, uint64_t p_bytes) {
+	TextureMemoryBudget::set_external_bytes(p_consumer, p_bytes);
+}
+
+uint64_t TextureStreaming::get_external_memory_room_bytes() const {
+	return TextureMemoryBudget::get_external_room_bytes();
 }
 
 Dictionary TextureStreaming::get_load_stats() const {
@@ -150,6 +164,9 @@ void TextureStreaming::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "memory_budget_mb_override", PROPERTY_HINT_RANGE, "0,65535,1"), "set_memory_budget_mb_override", "get_memory_budget_mb_override");
 
 	ClassDB::bind_method(D_METHOD("get_memory_budget_bytes_used"), &TextureStreaming::get_memory_budget_bytes_used);
+	ClassDB::bind_method(D_METHOD("get_external_memory_bytes"), &TextureStreaming::get_external_memory_bytes);
+	ClassDB::bind_method(D_METHOD("set_external_memory_bytes", "consumer", "bytes"), &TextureStreaming::set_external_memory_bytes);
+	ClassDB::bind_method(D_METHOD("get_external_memory_room_bytes"), &TextureStreaming::get_external_memory_room_bytes);
 	ClassDB::bind_method(D_METHOD("get_load_stats"), &TextureStreaming::get_load_stats);
 	ClassDB::bind_method(D_METHOD("reset_load_stats"), &TextureStreaming::reset_load_stats);
 
@@ -707,7 +724,11 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 
 	// Phase 2: Budget fitting - iteratively reduce textures until within memory budget.
 	uint64_t assigned_bytes = total_requested_bytes;
-	const uint64_t budget_bytes = setting_budget_enabled ? uint64_t(_get_memory_budget_mb()) * 1024ull * 1024ull : 0;
+	const uint64_t full_budget_bytes = setting_budget_enabled ? uint64_t(_get_memory_budget_mb()) * 1024ull * 1024ull : 0;
+	// Publish the budget so other memory users (TextureMemoryBudget) see it, then fit into what they leave:
+	// max(budget - external, budget / 2).
+	TextureMemoryBudget::set_streaming_state(full_budget_bytes, texture_streaming_total_memory.load(std::memory_order_relaxed));
+	const uint64_t budget_bytes = TextureMemoryBudget::get_streaming_budget_bytes();
 	if (budget_bytes > 0) {
 		// Symmetric hysteresis with a 10% total deadband.
 		const uint64_t budget_high = budget_bytes + (budget_bytes / 20); // +5% = trigger reduction
@@ -799,6 +820,7 @@ void TextureStreaming::_feedback_buffer_process(uint64_t p_ticks_msec) {
 	}
 
 	texture_streaming_total_memory.store(memory, std::memory_order_relaxed);
+	TextureMemoryBudget::set_streaming_state(full_budget_bytes, memory);
 }
 
 void TextureStreaming::_texture_reload_thread_func(void *p_udata) {

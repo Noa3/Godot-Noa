@@ -648,6 +648,10 @@ public:
 
 	// Status API
 	uint64_t get_memory_budget_bytes_used();
+	// Memory held by other parts that share the budget (TextureMemoryBudget in servers/rendering).
+	uint64_t get_external_memory_bytes() const;
+	void set_external_memory_bytes(const StringName &p_consumer, uint64_t p_bytes);
+	uint64_t get_external_memory_room_bytes() const;
 
 	// Godot-Noa: measurement of the reload path. Times are microseconds summed over all reloads since the last reset.
 	Dictionary get_load_stats() const;

@@ -102,6 +102,14 @@ int Engine::get_max_fps() const {
 	return _max_fps;
 }
 
+void Engine::set_max_fps_unfocused(int p_fps) {
+	_max_fps_unfocused = p_fps > 0 ? p_fps : 0;
+}
+
+int Engine::get_max_fps_unfocused() const {
+	return _max_fps_unfocused;
+}
+
 void Engine::set_audio_output_latency(int p_msec) {
 	_audio_output_latency = p_msec > 1 ? p_msec : 1;
 }

@@ -36,6 +36,25 @@ TEST_FORCE_LINK(test_os)
 
 namespace TestOS {
 
+TEST_CASE("[OS] Minimum frame time from FPS limits") {
+	// No limit by default.
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 0, 0, false, false) == 0);
+	// Low processor mode (or a window that cannot draw) uses the sleep time.
+	CHECK(OS::get_min_frame_time_usec(true, 6900, 0, 0, false, false) == 6900);
+	// A lower FPS limit wins over the low processor sleep time.
+	CHECK(OS::get_min_frame_time_usec(true, 6900, 30, 0, false, false) == 33333);
+	// The unfocused limit only counts while unfocused, and never in the editor.
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 0, 10, false, false) == 0);
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 0, 10, true, false) == 100000);
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 0, 10, true, true) == 0);
+	// The stricter of the two limits applies.
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 5, 10, true, false) == 200000);
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 60, 10, false, false) == 16666);
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 60, 10, true, false) == 100000);
+	// Unfocused limit at 0 changes nothing.
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 60, 0, true, false) == 16666);
+}
+
 TEST_CASE("[OS] Environment variables") {
 #ifdef WINDOWS_ENABLED
 	CHECK_MESSAGE(

@@ -187,6 +187,7 @@ func test_linux_source() -> void:
 		OS.execute("ln", ["-s", "/proc/self/mem", sys.path_join("class/hwmon/hwmon6/temp1_input")])
 	var s := ThermalSourceLinux.new()
 	s.sys_root = sys
+	s.threaded = false  # the checks below read inside poll(); the threaded source has its own test at the end
 	if linux:
 		var started := Time.get_ticks_msec()
 		check(s._read_text("/proc/self/mem") == "", "a file that fails every read gives an empty text and does not hang")
@@ -237,6 +238,7 @@ func test_linux_source() -> void:
 	check(s.poll().level == 0, "released after the hold time")
 	# empty or missing tree
 	var empty := ThermalSourceLinux.new()
+	empty.threaded = false
 	empty.sys_root = tmp_root.path_join("does_not_exist")
 	var er := empty.poll()
 	check(not er.available and er.note.contains("no readable sensors"), "missing /sys is reported: " + er.note)
@@ -246,7 +248,48 @@ func test_linux_source() -> void:
 	s.rescan()
 	var ur := s.poll()
 	check(ur.available and is_nan(ur.temperature_c) or not ur.available, "garbage values do not crash")
+	test_linux_threaded()
 	_remove_dir(tmp_root)
+
+
+## The sensors are read by a worker thread: poll() itself must stay far below a millisecond (a real machine needs 5 to
+## 60 ms for the files) and still deliver the values of the finished read.
+func test_linux_threaded() -> void:
+	var sys := tmp_root.path_join("sys_threaded")
+	for i in 60:
+		write_file(sys.path_join("class/hwmon/hwmon%d/name" % i), "chip%d\n" % i)
+		write_file(sys.path_join("class/hwmon/hwmon%d/temp1_input" % i), "%d\n" % (40000 + i * 100))
+		write_file(sys.path_join("class/hwmon/hwmon%d/temp1_label" % i), "core\n")
+	write_file(sys.path_join("class/hwmon/hwmon7/temp1_input"), "77000\n")  # the hottest of 40.0 ... 45.9 C
+	var s := ThermalSourceLinux.new()
+	s.sys_root = sys
+	s.only_names = PackedStringArray(["chip7", "chip8"])
+	s.start(null)
+	var got := false
+	var begin := Time.get_ticks_msec()
+	var first := s.poll()
+	check(first.available or first.note != "", "the first poll answers at once, with values or with the reason: " + first.note)
+	var times: Array[int] = []
+	var last: ThermalReading = first
+	for i in 40:
+		var t0 := Time.get_ticks_usec()
+		last = s.poll()
+		times.append(Time.get_ticks_usec() - t0)
+		if last.available:
+			got = true
+		OS.delay_msec(5)
+	times.sort()
+	check(got and is_equal_approx(last.temperature_c, 77.0), "the threaded source delivers the values of a finished read (%s)" % last.note)
+	check(times[times.size() / 2] < 300, "poll() itself takes far less than a millisecond (median %d us, worst %d us)" % [times[times.size() / 2], times[times.size() - 1]])
+	s.wait_for_read()
+	# The same work done inside the call, for comparison: all 60 sensors, a few files each.
+	var sync := ThermalSourceLinux.new()
+	sync.sys_root = sys
+	sync.threaded = false
+	var t1 := Time.get_ticks_usec()
+	sync.poll()
+	var sync_us := Time.get_ticks_usec() - t1
+	print("note: reading 60 fake sensors inside poll(): %d us; threaded poll(), median: %d us" % [sync_us, times[times.size() / 2]])
 
 
 func _remove_dir(path: String) -> void:

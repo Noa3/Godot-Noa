@@ -20,6 +20,8 @@ extends ThermalSource
 @export var throttle_hold_seconds: float = 30.0
 ## Where /sys is, for tests with a fake tree.
 @export var sys_root: String = "/sys"
+## Read the sensors in a worker thread (see [method poll]). Off: they are read inside poll().
+@export var threaded: bool = true
 
 ## A sensor that could not be read this many polls in a row is paused for [constant SENSOR_PAUSE_MSEC].
 const SENSOR_FAILS_BEFORE_PAUSE := 3
@@ -31,6 +33,9 @@ var _last_throttle_total: int = -1
 var _throttle_until_msec: int = 0
 var _scanned: bool = false
 var _now_msec: int = -1  # tests set this; -1 uses the real clock
+var _mutex := Mutex.new()
+var _snapshot: Dictionary = {}  # the last finished read, replaced as a whole under the mutex
+var _task_id: int = -1
 
 
 func get_id() -> String:
@@ -38,7 +43,11 @@ func get_id() -> String:
 
 
 func start(_governor: Node) -> void:
-	_scan()
+	if threaded:
+		# The first read (it also scans the folders) starts now, so that the first poll already has values.
+		_task_id = WorkerThreadPool.add_task(_read_all.bind(self), false, "Thermal kit: read sensors")
+	else:
+		_scan()
 
 
 ## Forgets the found sensors and looks again at the next poll.
@@ -145,11 +154,12 @@ func _read_temperature(path: String) -> float:
 	return value
 
 
-func poll() -> ThermalReading:
+## Reads all sensors and the throttle counters. Runs in a worker thread (see [method poll]); the result is one
+## Dictionary that replaces the previous one as a whole.
+## [param keep_alive] is the source itself, bound by the callers: a running task then keeps it from being freed.
+func _read_all(_keep_alive: Object = null) -> void:
 	if not _scanned:
 		_scan()
-	if _sensors.is_empty() and _cpu_counters.is_empty():
-		return ThermalReading.unavailable(get_id(), "no readable sensors under %s" % sys_root)
 	var hottest := NAN
 	var hottest_name := ""
 	var read_count := 0
@@ -170,9 +180,51 @@ func poll() -> ThermalReading:
 		if is_nan(hottest) or t > hottest:
 			hottest = t
 			hottest_name = s["name"]
-	var throttled := _check_throttle()
-	if read_count == 0 and _cpu_counters.is_empty():
-		return ThermalReading.unavailable(get_id(), "%d sensors found, none readable (the system hides them from apps)" % _sensors.size())
+	var counter_total := -1
+	if not _cpu_counters.is_empty():
+		counter_total = 0
+		for path in _cpu_counters:
+			var text := _read_text(path)
+			if text.is_valid_int():
+				counter_total += text.to_int()
+	var snap := {
+		"sensors_found": _sensors.size(),
+		"counters": _cpu_counters.size(),
+		"read_count": read_count,
+		"hottest": hottest,
+		"hottest_name": hottest_name,
+		"counter_total": counter_total,
+	}
+	_mutex.lock()
+	_snapshot = snap
+	_mutex.unlock()
+
+
+## The reading of the sensors. Reading the files takes 5 to 60 ms on a real machine, which would be a visible hitch
+## on the main thread, so a worker thread reads them and this call returns the values of the last finished read
+## (one poll old) and starts the next read. The first poll after [method start] may still have to say "not read yet".
+## With [member threaded] off the files are read in this call (for tests and tools).
+func poll() -> ThermalReading:
+	if not threaded:
+		_read_all()
+	else:
+		if _task_id >= 0 and WorkerThreadPool.is_task_completed(_task_id):
+			WorkerThreadPool.wait_for_task_completion(_task_id)
+			_task_id = -1
+		if _task_id < 0:
+			_task_id = WorkerThreadPool.add_task(_read_all.bind(self), false, "Thermal kit: read sensors")
+	_mutex.lock()
+	var snap := _snapshot
+	_mutex.unlock()
+	if snap.is_empty():
+		return ThermalReading.unavailable(get_id(), "the sensors are being read for the first time")
+	if int(snap["sensors_found"]) == 0 and int(snap["counters"]) == 0:
+		return ThermalReading.unavailable(get_id(), "no readable sensors under %s" % sys_root)
+	var throttled := _check_throttle(int(snap["counter_total"]))
+	if int(snap["read_count"]) == 0 and int(snap["counters"]) == 0:
+		return ThermalReading.unavailable(get_id(), "%d sensors found, none readable (the system hides them from apps)" % int(snap["sensors_found"]))
+	var hottest: float = snap["hottest"]
+	var hottest_name: String = snap["hottest_name"]
 	var r := ThermalReading.new()
 	r.source = get_id()
 	r.real = true
@@ -181,20 +233,22 @@ func poll() -> ThermalReading:
 	if throttled:
 		r.level = maxi(r.level, ThermalLevel.MODERATE)
 	r.extra["hottest_sensor"] = hottest_name
-	r.extra["sensors_read"] = read_count
+	r.extra["sensors_read"] = int(snap["read_count"])
 	r.extra["cpu_throttling"] = throttled
-	r.note = "%d sensors, hottest %s" % [read_count, hottest_name if hottest_name != "" else "none"]
+	r.note = "%d sensors, hottest %s" % [int(snap["read_count"]), hottest_name if hottest_name != "" else "none"]
 	return r
 
 
-func _check_throttle() -> bool:
-	if _cpu_counters.is_empty():
+## Waits for the read that is running, if any (for tests).
+func wait_for_read() -> void:
+	if _task_id >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task_id)
+		_task_id = -1
+
+
+func _check_throttle(total: int) -> bool:
+	if total < 0:
 		return false
-	var total := 0
-	for path in _cpu_counters:
-		var t := _read_text(path)
-		if t.is_valid_int():
-			total += t.to_int()
 	var now := _now()
 	if _last_throttle_total >= 0 and total > _last_throttle_total:
 		_throttle_until_msec = now + int(throttle_hold_seconds * 1000.0)

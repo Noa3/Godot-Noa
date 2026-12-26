@@ -1967,6 +1967,15 @@ RenderForwardClustered::Scale3DMode RenderForwardClustered::_resolve_scale_3d_mo
 	}
 }
 
+bool RenderForwardClustered::_plugin_supports_ray_reconstruction() const {
+	UpscalerRegistry *registry = UpscalerRegistry::get_singleton();
+	if (!registry) {
+		return false;
+	}
+	Ref<UpscalerPlugin> plugin = registry->get_active_plugin();
+	return plugin.is_valid() && plugin->get_features().has_flag(UpscalerPlugin::FEATURE_RAY_RECONSTRUCTION);
+}
+
 void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_data, Scale3DMode p_scale_type, bool p_using_taa, double p_time_step, const DLSSRRGuideBuffers &p_dlss_rr) {
 	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
 	ERR_FAIL_COND(rb.is_null());

@@ -44,6 +44,7 @@
 // Headers of NVIDIA's NGX SDK. They come from the SDK the developer downloaded (see build.py);
 // they are not part of this repository.
 #include <nvsdk_ngx_helpers_vk.h>
+#include <nvsdk_ngx_helpers_dlssd_vk.h>
 
 #include <nvsdk_ngx_helpers.h>
 #include <nvsdk_ngx_vk.h>
@@ -127,7 +128,7 @@ struct NGXSetup {
 	std::string project_id;
 	std::string engine_version;
 
-	NGXSetup() {
+	explicit NGXSetup(NVSDK_NGX_Feature p_feature = NVSDK_NGX_Feature_SuperSampling) {
 		data_path = get_data_path();
 		lib_dir = get_library_dir();
 		paths[0] = lib_dir.c_str();
@@ -138,7 +139,7 @@ struct NGXSetup {
 		Dictionary version = Engine::get_singleton() ? Engine::get_singleton()->get_version_info() : Dictionary();
 		engine_version = String(version.get("string", "4.9")).utf8().get_data();
 		info.SDKVersion = NVSDK_NGX_Version_API;
-		info.FeatureID = NVSDK_NGX_Feature_SuperSampling;
+		info.FeatureID = p_feature;
 		info.Identifier.IdentifierType = NVSDK_NGX_Application_Identifier_Type_Project_Id;
 		info.Identifier.v.ProjectDesc.ProjectId = project_id.c_str();
 		info.Identifier.v.ProjectDesc.EngineType = NVSDK_NGX_ENGINE_TYPE_CUSTOM;
@@ -209,7 +210,7 @@ String DLSSPlugin::_get_display_name() const {
 }
 
 int32_t DLSSPlugin::_get_features() const {
-	return FEATURE_UPSCALING;
+	return FEATURE_UPSCALING | (rr_available ? FEATURE_RAY_RECONSTRUCTION : 0);
 }
 
 String DLSSPlugin::_get_license_url() const {
@@ -228,26 +229,45 @@ String DLSSPlugin::_get_license_notice() const {
 			_get_license_url();
 }
 
+// Super Resolution and Ray Reconstruction may ask for different extensions; the plug-in offers both, so it asks for the union.
+static const NVSDK_NGX_Feature FEATURES[] = { NVSDK_NGX_Feature_SuperSampling, NVSDK_NGX_Feature_RayReconstruction };
+
 PackedStringArray DLSSPlugin::_get_vulkan_instance_extensions() const {
-	NGXSetup setup;
-	uint32_t count = 0;
-	VkExtensionProperties *props = nullptr;
-	NVSDK_NGX_Result res = NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements(&setup.info, &count, &props);
-	if (NVSDK_NGX_FAILED(res) || props == nullptr) {
-		return PackedStringArray();
+	PackedStringArray ret;
+	for (NVSDK_NGX_Feature feature : FEATURES) {
+		NGXSetup setup(feature);
+		uint32_t count = 0;
+		VkExtensionProperties *props = nullptr;
+		NVSDK_NGX_Result res = NVSDK_NGX_VULKAN_GetFeatureInstanceExtensionRequirements(&setup.info, &count, &props);
+		if (NVSDK_NGX_FAILED(res) || props == nullptr) {
+			continue;
+		}
+		for (const String &name : to_names(count, props)) {
+			if (!ret.has(name)) {
+				ret.push_back(name);
+			}
+		}
 	}
-	return to_names(count, props);
+	return ret;
 }
 
 PackedStringArray DLSSPlugin::_get_vulkan_device_extensions(int64_t p_instance, int64_t p_physical_device) const {
-	NGXSetup setup;
-	uint32_t count = 0;
-	VkExtensionProperties *props = nullptr;
-	NVSDK_NGX_Result res = NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements((VkInstance)p_instance, (VkPhysicalDevice)p_physical_device, &setup.info, &count, &props);
-	if (NVSDK_NGX_FAILED(res) || props == nullptr) {
-		return PackedStringArray();
+	PackedStringArray ret;
+	for (NVSDK_NGX_Feature feature : FEATURES) {
+		NGXSetup setup(feature);
+		uint32_t count = 0;
+		VkExtensionProperties *props = nullptr;
+		NVSDK_NGX_Result res = NVSDK_NGX_VULKAN_GetFeatureDeviceExtensionRequirements((VkInstance)p_instance, (VkPhysicalDevice)p_physical_device, &setup.info, &count, &props);
+		if (NVSDK_NGX_FAILED(res) || props == nullptr) {
+			continue;
+		}
+		for (const String &name : to_names(count, props)) {
+			if (!ret.has(name)) {
+				ret.push_back(name);
+			}
+		}
 	}
-	return to_names(count, props);
+	return ret;
 }
 
 bool DLSSPlugin::_initialize(const Dictionary &p_device_info) {
@@ -297,6 +317,11 @@ bool DLSSPlugin::_initialize(const Dictionary &p_device_info) {
 		return false;
 	}
 
+	// Ray Reconstruction needs its own runtime library (libnvidia-ngx-dlssd.so); without it only upscaling is offered.
+	int rr_ok = 0;
+	NVSDK_NGX_Parameter_GetI(capabilities, NVSDK_NGX_Parameter_SuperSamplingDenoising_Available, &rr_ok);
+	rr_available = rr_ok != 0;
+
 	initialized = true;
 	return true;
 }
@@ -345,6 +370,7 @@ void DLSSPlugin::_shutdown() {
 	}
 	NVSDK_NGX_VULKAN_Shutdown1((VkDevice)vk_device);
 	initialized = false;
+	rr_available = false;
 }
 
 Vector2i DLSSPlugin::_get_render_size(const Vector2i &p_target_size, float p_scale) const {
@@ -481,9 +507,24 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 	Dictionary exposure_dict = p_params.get("exposure", Dictionary());
 	bool has_exposure = p_params.get("exposure", Variant()).get_type() == Variant::DICTIONARY;
 
+	// The path traced renderer hands over guide buffers when it wants Ray Reconstruction: it denoises and upscales in one step.
+	Dictionary guides = p_params.get("guides", Dictionary());
+	TextureRef diffuse_albedo = make_resource(guides.get("diffuse_albedo", Variant()), false);
+	TextureRef specular_albedo = make_resource(guides.get("specular_albedo", Variant()), false);
+	TextureRef normal_roughness = make_resource(guides.get("normal_roughness", Variant()), false);
+	TextureRef specular_mvec = make_resource(guides.get("specular_motion_vectors", Variant()), false);
+	const bool use_rr = rr_available && diffuse_albedo.valid && specular_albedo.valid && normal_roughness.valid;
+	if (!guides.is_empty() && !use_rr) {
+		WARN_PRINT_ONCE("DLSS package: guide buffers were passed but Ray Reconstruction is not available; upscaling without denoising.");
+	}
+	// Ray Reconstruction has no exposure input; DLSS Super Resolution does (otherwise it measures exposure itself).
+	if (use_rr) {
+		has_exposure = false;
+	}
+
 	// NGX creates a feature on a command buffer, so it happens here, on the first frame (and again if the
-	// depth convention or the exposure input changed, because both are creation flags).
-	if (view.feature && (view.reverse_depth != reverse_depth || view.has_exposure != has_exposure)) {
+	// depth convention, the exposure input or the feature itself changed, because those are creation flags).
+	if (view.feature && (view.reverse_depth != reverse_depth || view.has_exposure != has_exposure || view.ray_reconstruction != use_rr)) {
 		_wait_idle();
 		_release_view(view);
 	}
@@ -493,22 +534,37 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 			context->failed = true;
 			ERR_FAIL_MSG("DLSS package: could not allocate NGX parameters.");
 		}
-		NVSDK_NGX_DLSS_Create_Params create = {};
-		create.Feature.InWidth = context->render_size.x;
-		create.Feature.InHeight = context->render_size.y;
-		create.Feature.InTargetWidth = context->target_size.x;
-		create.Feature.InTargetHeight = context->target_size.y;
-		create.Feature.InPerfQualityValue = (NVSDK_NGX_PerfQuality_Value)context->perf_quality;
 		// The engine renders in linear HDR, with motion vectors at render resolution and not jittered.
 		int flags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
 		if (reverse_depth) {
 			flags |= NVSDK_NGX_DLSS_Feature_Flags_DepthInverted;
 		}
-		if (!has_exposure) {
-			flags |= NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
+		if (use_rr) {
+			NVSDK_NGX_DLSSD_Create_Params create = {};
+			create.InDenoiseMode = NVSDK_NGX_DLSS_Denoise_Mode_DLUnified;
+			// The engine packs roughness into the alpha channel of the normals buffer.
+			create.InRoughnessMode = NVSDK_NGX_DLSS_Roughness_Mode_Packed;
+			create.InUseHWDepth = NVSDK_NGX_DLSS_Depth_Type_HW;
+			create.InWidth = context->render_size.x;
+			create.InHeight = context->render_size.y;
+			create.InTargetWidth = context->target_size.x;
+			create.InTargetHeight = context->target_size.y;
+			create.InPerfQualityValue = (NVSDK_NGX_PerfQuality_Value)context->perf_quality;
+			create.InFeatureCreateFlags = flags;
+			res = NGX_VULKAN_CREATE_DLSSD_EXT1((VkDevice)vk_device, cmd, 1, 1, &view.feature, view.params, &create);
+		} else {
+			NVSDK_NGX_DLSS_Create_Params create = {};
+			create.Feature.InWidth = context->render_size.x;
+			create.Feature.InHeight = context->render_size.y;
+			create.Feature.InTargetWidth = context->target_size.x;
+			create.Feature.InTargetHeight = context->target_size.y;
+			create.Feature.InPerfQualityValue = (NVSDK_NGX_PerfQuality_Value)context->perf_quality;
+			if (!has_exposure) {
+				flags |= NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
+			}
+			create.InFeatureCreateFlags = flags;
+			res = NGX_VULKAN_CREATE_DLSS_EXT1((VkDevice)vk_device, cmd, 1, 1, &view.feature, view.params, &create);
 		}
-		create.InFeatureCreateFlags = flags;
-		res = NGX_VULKAN_CREATE_DLSS_EXT1((VkDevice)vk_device, cmd, 1, 1, &view.feature, view.params, &create);
 		if (NVSDK_NGX_FAILED(res) || !view.feature) {
 			context->failed = true;
 			_release_view(view);
@@ -516,6 +572,7 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 		}
 		view.reverse_depth = reverse_depth;
 		view.has_exposure = has_exposure;
+		view.ray_reconstruction = use_rr;
 	}
 
 	TextureRef color = make_resource(p_params.get("color", Variant()), false);
@@ -527,25 +584,50 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 
 	Vector2i render_size = p_params.get("render_size", context->render_size);
 	Vector2 jitter = p_params.get("jitter", Vector2());
-
-	NVSDK_NGX_VK_DLSS_Eval_Params eval = {};
-	eval.Feature.pInColor = &color.resource;
-	eval.Feature.pInOutput = &output.resource;
-	eval.Feature.InSharpness = 0.0f; // Sharpening is no longer part of DLSS.
-	eval.pInDepth = &depth.resource;
-	eval.pInMotionVectors = &velocity.resource;
-	eval.pInExposureTexture = exposure.valid ? &exposure.resource : nullptr;
-	eval.InJitterOffsetX = jitter.x;
-	eval.InJitterOffsetY = jitter.y;
-	eval.InRenderSubrectDimensions.Width = (unsigned int)render_size.x;
-	eval.InRenderSubrectDimensions.Height = (unsigned int)render_size.y;
-	eval.InReset = bool(p_params.get("reset_accumulation", false)) ? 1 : 0;
+	const int reset = bool(p_params.get("reset_accumulation", false)) ? 1 : 0;
 	// The engine's velocity is in units of the screen; NGX wants pixels (the same convention FSR 2 uses).
-	eval.InMVScaleX = (float)render_size.x;
-	eval.InMVScaleY = (float)render_size.y;
-	eval.InFrameTimeDeltaInMsec = float(p_params.get("delta_time", 0.0)) * 1000.0f;
+	const float mv_scale_x = (float)render_size.x;
+	const float mv_scale_y = (float)render_size.y;
+	const float frame_time_ms = float(p_params.get("delta_time", 0.0)) * 1000.0f;
 
-	NVSDK_NGX_Result res = NGX_VULKAN_EVALUATE_DLSS_EXT(cmd, view.feature, view.params, &eval);
+	NVSDK_NGX_Result res;
+	if (use_rr) {
+		NVSDK_NGX_VK_DLSSD_Eval_Params eval = {};
+		eval.pInDiffuseAlbedo = &diffuse_albedo.resource;
+		eval.pInSpecularAlbedo = &specular_albedo.resource;
+		eval.pInNormals = &normal_roughness.resource; // Roughness is in the alpha channel (packed mode).
+		eval.pInColor = &color.resource;
+		eval.pInOutput = &output.resource;
+		eval.pInDepth = &depth.resource;
+		eval.pInMotionVectors = &velocity.resource;
+		eval.pInMotionVectorsReflections = specular_mvec.valid ? &specular_mvec.resource : nullptr;
+		eval.InJitterOffsetX = jitter.x;
+		eval.InJitterOffsetY = jitter.y;
+		eval.InRenderSubrectDimensions.Width = (unsigned int)render_size.x;
+		eval.InRenderSubrectDimensions.Height = (unsigned int)render_size.y;
+		eval.InReset = reset;
+		eval.InMVScaleX = mv_scale_x;
+		eval.InMVScaleY = mv_scale_y;
+		eval.InFrameTimeDeltaInMsec = frame_time_ms;
+		res = NGX_VULKAN_EVALUATE_DLSSD_EXT(cmd, view.feature, view.params, &eval);
+	} else {
+		NVSDK_NGX_VK_DLSS_Eval_Params eval = {};
+		eval.Feature.pInColor = &color.resource;
+		eval.Feature.pInOutput = &output.resource;
+		eval.Feature.InSharpness = 0.0f; // Sharpening is no longer part of DLSS.
+		eval.pInDepth = &depth.resource;
+		eval.pInMotionVectors = &velocity.resource;
+		eval.pInExposureTexture = exposure.valid ? &exposure.resource : nullptr;
+		eval.InJitterOffsetX = jitter.x;
+		eval.InJitterOffsetY = jitter.y;
+		eval.InRenderSubrectDimensions.Width = (unsigned int)render_size.x;
+		eval.InRenderSubrectDimensions.Height = (unsigned int)render_size.y;
+		eval.InReset = reset;
+		eval.InMVScaleX = mv_scale_x;
+		eval.InMVScaleY = mv_scale_y;
+		eval.InFrameTimeDeltaInMsec = frame_time_ms;
+		res = NGX_VULKAN_EVALUATE_DLSS_EXT(cmd, view.feature, view.params, &eval);
+	}
 	if (NVSDK_NGX_FAILED(res)) {
 		context->failed = true;
 		ERR_FAIL_MSG("DLSS package: NGX failed to evaluate DLSS (result 0x" + String::num_int64((int64_t)res, 16) + ").");

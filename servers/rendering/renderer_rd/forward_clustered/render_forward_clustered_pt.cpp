@@ -265,8 +265,10 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 
 		const bool dlss_rr_enabled = (rt_flags & SceneShaderRaytracing::RT_FLAG_DLSS_RR_ENABLED) != 0;
 		const RSE::PathtracingDenoiser denoiser = SceneShaderRaytracing::get_effective_denoiser(rt_environment);
-		// DLSS Ray Reconstruction only runs under DLSS upscaling; the built-in denoiser takes over everywhere else.
-		dlss_rr_in_use = dlss_rr_enabled && denoiser == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION && scale_type == SCALE_3D_DLSS;
+		// Ray Reconstruction only runs under DLSS upscaling, or under an upscaler package that offers it (the NVIDIA
+		// package); the built-in denoiser takes over everywhere else.
+		const bool rr_upscaler = scale_type == SCALE_3D_DLSS || (scale_type == SCALE_3D_PLUGIN && _plugin_supports_ray_reconstruction());
+		dlss_rr_in_use = dlss_rr_enabled && denoiser == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION && rr_upscaler;
 		use_builtin_denoiser = dlss_rr_enabled && !dlss_rr_in_use;
 		if (!use_builtin_denoiser) {
 			raytracing->free_denoiser_buffers(rb.ptr());

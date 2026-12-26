@@ -56,6 +56,7 @@ class DLSSPlugin : public UpscalerPlugin {
 		NVSDK_NGX_Parameter *params = nullptr;
 		bool reverse_depth = false;
 		bool has_exposure = false;
+		bool ray_reconstruction = false;
 	};
 
 	struct Context {
@@ -68,6 +69,7 @@ class DLSSPlugin : public UpscalerPlugin {
 
 	bool initialized = false;
 	bool needs_driver_update = false;
+	bool rr_available = false;
 	NVSDK_NGX_Parameter *capabilities = nullptr;
 	int64_t vk_device = 0;
 	int64_t vk_instance = 0;

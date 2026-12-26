@@ -13,7 +13,7 @@ nur, wenn der Nebel an ist (er verfärbt dann die ganze Szene). Mobile und Compa
 
 `LightBeam3D` (Modul `light_beams`) wird als Kind eines `SpotLight3D` (Kegel) oder `OmniLight3D` (Leuchtkugel)
 eingefügt. Standardmäßig folgt er dem Licht: Farbe, Energie, Reichweite und Winkel kommen vom Licht, und der Strahl
-verschwindet, wenn das Licht ausgeblendet oder auf Energie 0 gestellt wird. Ohne Licht als Elternknoten gelten die
+verschwindet, wenn das Licht ausgeblendet oder auf Energie 0 gestellt wird. Die Lichtfarbe wird dabei von sRGB nach linear umgerechnet (wie bei Flächen), damit der Kegel dieselbe Farbe hat wie der Lichtfleck auf dem Boden; die eigene `color` bleibt unverändert. Ohne Licht als Elternknoten gelten die
 eigenen Werte (`range`, `angle`, `color`, `strength`).
 
 ```gdscript

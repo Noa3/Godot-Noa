@@ -1909,6 +1909,44 @@ void GI::SDFGI::bblight_debug_dump() {
 	if (++frame != 80 || OS::get_singleton()->get_environment("BBLIGHT_PROBE_DUMP").is_empty()) {
 		return;
 	}
+	{
+		// The static signed distance field of the finest cascade as the GPU voxelized it: the raw bytes (0 = solid, else distance in cells + 1)
+		// along a line across the room of tests/bblight (x from -4 to 4 m at the height 1.5 m, z = 0) and along a vertical line (y from 0 to 4.4 m at x = 0, z = 0),
+		// and a picture of the horizontal slice. Compare the lines of two machines: where do the thin walls hold, where do they have holes?
+		Vector<uint8_t> sd = RD::get_singleton()->texture_get_data(cascades[0].sdf_tex, 0);
+		const int S = cascade_size;
+		const float cs = cascades[0].cell_size;
+		const Vector3i org = cascades[0].position - Vector3i(1, 1, 1) * int32_t(S >> 1);
+		auto idx_of = [&](float p_x, float p_y, float p_z) {
+			const int ix = CLAMP(int(Math::floor(p_x / cs)) - org.x, 0, S - 1);
+			const int iy = CLAMP(int(Math::floor(p_y * y_mult / cs)) - org.y, 0, S - 1);
+			const int iz = CLAMP(int(Math::floor(p_z / cs)) - org.z, 0, S - 1);
+			return size_t(ix) + size_t(iy) * S + size_t(iz) * S * S;
+		};
+		String row = "BBSDFROW x=-4..4 step 0.2:";
+		for (int i = 0; i < 40; i++) {
+			row += vformat(" %d", sd[idx_of(-4.0f + 0.2f * i + 0.1f, 1.5f, 0.1f)]);
+		}
+		print_line(row);
+		String col = "BBSDFCOL y=0..4.4 step 0.2:";
+		for (int i = 0; i < 22; i++) {
+			col += vformat(" %d", sd[idx_of(0.1f, 0.2f * i + 0.1f, 0.1f)]);
+		}
+		print_line(col);
+		Vector<uint8_t> pic;
+		pic.resize(S * S);
+		const int iy = CLAMP(int(Math::floor(1.5f * y_mult / cs)) - org.y, 0, S - 1);
+		for (int z = 0; z < S; z++) {
+			for (int x = 0; x < S; x++) {
+				const uint8_t v = sd[size_t(x) + size_t(iy) * S + size_t(z) * S * S];
+				pic.write[x + z * S] = v == 0 ? 255 : (v < 10 ? v * 12 : 120);
+			}
+		}
+		Ref<Image> img = Image::create_from_data(S, S, false, Image::FORMAT_L8, pic);
+		img->resize(S * 4, S * 4, Image::INTERPOLATE_NEAREST);
+		img->save_png("user://bblight_sdf_slice.png");
+		print_line(vformat("BBSDFSLICE written to %s (cascade 0 origin %s, cell %f)", OS::get_singleton()->get_user_data_dir() + "/bblight_sdf_slice.png", String(Vector3(org)), cs));
+	}
 	for (uint32_t ci = 0; ci < MIN<uint32_t>(cascades.size(), 3); ci++) {
 		Vector<uint8_t> d = RD::get_singleton()->texture_get_data(lightprobe_data, ci);
 		const uint32_t *p = (const uint32_t *)d.ptr();

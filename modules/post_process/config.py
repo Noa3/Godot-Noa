@@ -1,6 +1,6 @@
 def can_build(env, platform):
     # Post-processing runs as a compositor effect on the 3D renderers (Forward+ and Mobile).
-    return not env["disable_3d"]
+    return not env["disable_3d"] and env["rendering_device"]
 
 
 def configure(env):

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SpriteSheet" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A texture with named slices that can be turned into sprites.
+	</brief_description>
+	<description>
+		Holds a [Texture2D] and a list of [SpriteSlice]s, similar to a sliced sprite sheet in other engines. Slices can be made by a grid ([method slice_grid]) or automatically from the image's transparency ([method slice_automatic]) and then adjusted (pivot, 9-slice border, outline). [method create_sprite] and [method create_nine_patch] return ready-made nodes, [method get_slice_texture] an [AtlasTexture] for one slice.
+		Reading the image needs a texture whose pixels can be read, which is the case for normal imported textures.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_slice">
+			<return type="void" />
+			<param index="0" name="slice" type="SpriteSlice" />
+			<description>
+				Adds [param slice] to the end of the list.
+			</description>
+		</method>
+		<method name="clear_slices">
+			<return type="void" />
+			<description>
+				Removes all slices.
+			</description>
+		</method>
+		<method name="create_nine_patch" qualifiers="const">
+			<return type="NinePatchRect" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns a new [NinePatchRect] for the slice named [param name] with its texture, size and margins from [member SpriteSlice.border], positioned so that the pivot is at the node's origin. The caller owns the node. Returns [code]null[/code] if there is no such slice.
+			</description>
+		</method>
+		<method name="create_sprite" qualifiers="const">
+			<return type="Sprite2D" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns a new [Sprite2D] for the slice named [param name]: its texture is an [AtlasTexture] of the slice and the node's origin is the slice's pivot. The caller owns the node. Returns [code]null[/code] if there is no such slice.
+			</description>
+		</method>
+		<method name="find_slice" qualifiers="const">
+			<return type="SpriteSlice" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the slice with the given name, or [code]null[/code].
+			</description>
+		</method>
+		<method name="generate_outline">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="alpha_threshold" type="float" default="0.1" />
+			<param index="2" name="epsilon" type="float" default="2.0" />
+			<description>
+				Sets [member SpriteSlice.outline] of the slice at [param index] to the outline of its opaque pixels. A larger [param epsilon] simplifies the outline more.
+			</description>
+		</method>
+		<method name="get_slice" qualifiers="const">
+			<return type="SpriteSlice" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the slice at [param index].
+			</description>
+		</method>
+		<method name="get_slice_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of slices.
+			</description>
+		</method>
+		<method name="get_slice_texture" qualifiers="const">
+			<return type="AtlasTexture" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns a new [AtlasTexture] showing only the slice named [param name]. Its [member AtlasTexture.filter_clip] is on, so filtering does not pick up neighboring pixels.
+			</description>
+		</method>
+		<method name="remove_slice">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Removes the slice at [param index].
+			</description>
+		</method>
+		<method name="slice_automatic">
+			<return type="int" />
+			<param index="0" name="alpha_threshold" type="float" default="0.05" />
+			<param index="1" name="min_size" type="int" default="4" />
+			<param index="2" name="merge_distance" type="int" default="0" />
+			<param index="3" name="prefix" type="String" default="&quot;sprite&quot;" />
+			<param index="4" name="replace" type="bool" default="true" />
+			<description>
+				Makes one slice for each separate group of pixels with an alpha above [param alpha_threshold] and returns how many were added. Groups smaller than [param min_size] pixels in width or height are ignored; groups closer than [param merge_distance] pixels are joined into one. Slices are named [code]prefix_0[/code], [code]prefix_1[/code], ... in reading order. With [param replace], existing slices are removed first.
+			</description>
+		</method>
+		<method name="slice_grid">
+			<return type="int" />
+			<param index="0" name="cell_size" type="Vector2i" />
+			<param index="1" name="offset" type="Vector2i" default="Vector2i(0, 0)" />
+			<param index="2" name="padding" type="Vector2i" default="Vector2i(0, 0)" />
+			<param index="3" name="skip_empty" type="bool" default="true" />
+			<param index="4" name="prefix" type="String" default="&quot;sprite&quot;" />
+			<param index="5" name="replace" type="bool" default="true" />
+			<description>
+				Cuts the texture into cells of [param cell_size], starting at [param offset] with [param padding] pixels between cells, and returns how many slices were added. With [param skip_empty], cells without any visible pixel are left out. With [param replace], existing slices are removed first.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="slices" type="SpriteSlice[]" setter="_set_slices" getter="_get_slices" default="[]">
+			The slices of this sheet.
+		</member>
+		<member name="texture" type="Texture2D" setter="set_texture" getter="get_texture">
+			The texture that is sliced.
+		</member>
+	</members>
+</class>

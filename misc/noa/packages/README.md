@@ -5,6 +5,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | Paket | Inhalt |
 | --- | --- |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
+| `git_support` | Git im Editor: Marken auf geänderten Dateien im Projektfenster, Git-Dock mit Commit, Push, Pull, Branches, Unterschieden und Verlauf; GitHub, GitLab, GitGud, Codeberg, Gitea, Bitbucket u. a. über das installierte git |
 
 ## Aufbau eines Pakets
 

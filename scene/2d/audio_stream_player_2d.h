@@ -77,6 +77,16 @@ private:
 	float cached_global_panning_strength = 0.5f;
 
 protected:
+	// Where the sound of this player comes from, as heard by one listener. A node that
+	// plays one voice for an extended source (a line, an area) can replace the position
+	// of the node by the point that is nearest to the listener.
+	struct ListenerEmitter {
+		Vector2 position; // Global position the sound is heard from.
+		float spread = 0.0f; // 0 = comes from the position, 1 = comes from everywhere.
+		float extra_volume_db = 0.0f; // Additional gain, for example for occlusion.
+	};
+	virtual bool _get_emitter_for_listener(uint64_t p_listener_id, const Vector2 &p_listener_position, ListenerEmitter &r_emitter) { return false; }
+
 	void _notification(int p_what);
 	static void _bind_methods();
 

@@ -448,7 +448,22 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 			listener_node = listener;
 		}
 
-		Vector3 local_pos = listener_node->get_global_transform().orthonormalized().affine_inverse().xform(global_pos);
+		// By default the sound comes from the position of this node. A subclass can move it
+		// (for a sound along a line or inside a volume) and widen it, so that it comes from
+		// around the listener.
+		Vector3 source_pos = global_pos;
+		ListenerEmitter emitter;
+		float source_spread = 0.0f;
+		float extra_volume_linear = 1.0f;
+		float extra_filter_db = 0.0f;
+		if (_get_emitter_for_listener(listener_node->get_instance_id(), listener_node->get_global_transform().origin, emitter)) {
+			source_pos = emitter.position;
+			source_spread = CLAMP(emitter.spread, 0.0f, 1.0f);
+			extra_volume_linear = Math::db_to_linear(emitter.extra_volume_db);
+			extra_filter_db = emitter.extra_filter_db;
+		}
+
+		Vector3 local_pos = listener_node->get_global_transform().orthonormalized().affine_inverse().xform(source_pos);
 
 		float dist = local_pos.length();
 
@@ -481,7 +496,8 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 			multiplier *= MAX(0, 1.0 - (dist / max_distance));
 		}
 
-		float db_att = (1.0 - MIN(1.0, multiplier)) * attenuation_filter_db;
+		float db_att = (1.0 - MIN(1.0, multiplier)) * attenuation_filter_db + extra_filter_db;
+		multiplier *= extra_volume_linear;
 
 		if (emission_angle_enabled) {
 			Vector3 listenertopos = global_pos - listener_node->get_global_transform().origin;
@@ -501,11 +517,11 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		}
 
 		if (AudioServer::get_singleton()->get_speaker_mode() == AuSE::SPEAKER_MODE_STEREO) {
-			listener_volume_vector[0] = _calc_output_vol_stereo(local_pos, cached_global_panning_strength * panning_strength);
+			listener_volume_vector[0] = _calc_output_vol_stereo(local_pos, cached_global_panning_strength * panning_strength * (1.0f - source_spread));
 		} else {
 			// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to be normalized to 1.0.
 			float tightness = cached_global_panning_strength * 2.0f;
-			tightness *= panning_strength;
+			tightness *= panning_strength * (1.0f - source_spread);
 			_calc_output_vol(local_pos.normalized(), tightness, listener_volume_vector);
 		}
 

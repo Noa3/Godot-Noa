@@ -103,6 +103,10 @@ public:
 	PackedFloat32Array vec2_distance_to(const PackedVector2Array &p_a, const Vector2 &p_point) const;
 	PackedFloat32Array vec2_distance_squared_to(const PackedVector2Array &p_a, const Vector2 &p_point) const;
 
+	// Buffers for MultiMesh.buffer.
+	PackedFloat32Array multimesh_buffer_2d(const PackedVector2Array &p_positions, const PackedFloat32Array &p_angles, const PackedVector2Array &p_scales, const PackedColorArray &p_colors) const;
+	PackedFloat32Array multimesh_buffer_3d(const PackedVector3Array &p_positions, const PackedFloat32Array &p_yaw_angles, const PackedVector3Array &p_scales, const PackedColorArray &p_colors) const;
+
 	PackedMath();
 	~PackedMath();
 };

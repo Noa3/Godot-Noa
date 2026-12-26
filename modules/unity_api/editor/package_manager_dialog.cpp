@@ -65,7 +65,13 @@ void PackageManagerPlugin::_refresh() {
 		item->set_tooltip_text(0, String(p["path"]));
 		item->set_text(1, p["version"]);
 		const String source = p["source"];
-		item->set_text(2, source == "git" ? TTR("Git") : (source == "folder" ? TTR("Folder") : TTR("Addon")));
+		const bool managed = p.get("managed", false);
+		item->set_text(2, source == "git" ? TTR("Git") : (source == "folder" ? TTR("Folder") : (source == "extension" ? TTR("Extension") : TTR("Addon (not managed)"))));
+		item->set_metadata(1, managed);
+		if (!managed) {
+			item->set_custom_color(0, Color(0.7, 0.7, 0.7));
+			item->set_tooltip_text(0, TTR("Not installed by the package manager. It can not be removed or updated here."));
+		}
 		item->set_tooltip_text(2, String(p["url"]));
 		item->set_text(3, bool(p["installed"]) ? TTR("Installed") : TTR("Missing"));
 		if (!bool(p["installed"])) {
@@ -140,6 +146,11 @@ void PackageManagerPlugin::_remove_pressed() {
 	remove_name = _selected_name();
 	if (remove_name.is_empty()) {
 		status->set_text(TTR("Select a package first."));
+		return;
+	}
+	TreeItem *sel = tree->get_selected();
+	if (sel && !bool(sel->get_metadata(1))) {
+		status->set_text(TTR("This addon was not installed by the package manager. Delete its folder yourself if you want it gone."));
 		return;
 	}
 	remove_dialog->set_text(vformat(TTR("Remove package \"%s\" and delete its files?"), remove_name));

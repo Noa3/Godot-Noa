@@ -94,6 +94,27 @@ func _enter_tree():
 	print("index: ", idx)
 	ok = ok and idx == PackedStringArray(["steam.json", "ok-1.json"])
 
+	# The package manager only removes what it installed itself.
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://addons/handmade"))
+	var hf := FileAccess.open("res://addons/handmade/my_work.txt", FileAccess.WRITE)
+	hf.store_string("precious")
+	hf.close()
+	for n in ["handmade", "t"]:
+		r = PackageManager.remove(n)
+		print("remove not managed ", n, ": ", r)
+		ok = ok and r.error == ERR_UNAUTHORIZED
+	ok = ok and FileAccess.file_exists("res://addons/handmade/my_work.txt") and FileAccess.file_exists("res://addons/t/plugin.gd")
+	var managed := {}
+	for p in PackageManager.list_installed(): managed[p.name] = p.managed
+	print("managed: ", managed)
+	ok = ok and managed.get("handmade") == false and managed.get("t") == false and managed.get("steam_ext") == true
+	r = PackageManager.remove("steam_ext")
+	print("remove via package manager: ", r)
+	ok = ok and r.error == 0 and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://addons/steam_ext")) and ExtensionCatalog.list_extensions().is_empty()
+	OS.execute("rm", ["-rf", ProjectSettings.globalize_path("res://addons/handmade")])
+	r = ExtensionCatalog.install_archive(e, good, true)
+	ok = ok and r.error == 0
+
 	# Remove, also with a manipulated packages.json.
 	r = ExtensionCatalog.remove_extension("steam_ext")
 	print("remove: ", r)

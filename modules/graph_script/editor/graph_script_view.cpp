@@ -648,10 +648,72 @@ void GraphScriptView::_connection_to_empty(const StringName &p_from, int p_from_
 	// input end ends in _drag_ended instead.
 	const PendingDisconnect picked = pending;
 	pending = PendingDisconnect();
-	if (picked.to_node < 0 || String(p_from).substr(1).to_int() != picked.from_node || p_from_port != picked.from_port) {
+	if (picked.to_node < 0) {
+		// A new wire from an output, dropped on empty space: the Add menu opens with what fits.
+		_add_for_wire(String(p_from).substr(1).to_int(), p_from_port);
+		return;
+	}
+	if (String(p_from).substr(1).to_int() != picked.from_node || p_from_port != picked.from_port) {
 		return;
 	}
 	_disconnect_value(picked);
+}
+
+void GraphScriptView::_add_for_wire(int p_node, int p_port) {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	const int index = func->find_node(p_node);
+	if (index < 0 || p_port < 0 || p_port >= func->nodes[index].outputs.size()) {
+		return;
+	}
+	const GraphScriptNode &from = func->nodes[index];
+	const GraphScriptPort &out = from.outputs[p_port];
+	Vector<GraphScriptNodeEntry> entries = GraphScriptNodes::get_builtin_entries();
+	GraphScriptNodes::collect_project(script_path, source_text, entries);
+
+	if (out.exec) {
+		// A flow wire: new statements go right behind this statement. (The first place of a
+		// branch is changed by connecting a statement to it.)
+		if (from.kind != GraphScriptNode::KIND_STATEMENT || out.name != "Next") {
+			_fail(TTR("To add a statement at the start of a branch, add it after another statement and connect it there."));
+			return;
+		}
+		add_from_node = p_node;
+		add_from_flow = true;
+		add_dialog->popup_entries(entries, TTR("Add after this Statement"));
+		return;
+	}
+
+	String current;
+	if (!_prepare_edit(current)) {
+		return;
+	}
+	func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	String value_text;
+	String error;
+	if (!GraphScriptEdit::get_value_text(current, *func, p_node, p_port, value_text, error)) {
+		_fail(error);
+		return;
+	}
+	Vector<GraphScriptNodeEntry> fitting;
+	for (const GraphScriptNodeEntry &entry : entries) {
+		GraphScriptNodeEntry made;
+		if (GraphScriptNodes::make_entry_for_value(entry, out.type, value_text, made)) {
+			fitting.push_back(made);
+		}
+	}
+	if (fitting.is_empty()) {
+		_fail(TTR("Nothing in the Add menu takes this value."));
+		return;
+	}
+	add_from_node = p_node;
+	add_from_flow = false;
+	add_dialog->popup_entries(fitting, out.type.is_empty() ? vformat(TTR("Use %s"), value_text) : vformat(TTR("Use %s (%s)"), value_text, out.type));
 }
 
 void GraphScriptView::_disconnect_value(const PendingDisconnect &p_picked) {
@@ -874,16 +936,26 @@ void GraphScriptView::_insert_code(const String &p_code) {
 	if (!func) {
 		return;
 	}
+	const int from_wire = add_from_node;
+	const bool from_flow = add_from_flow;
+	add_from_node = -1;
+	add_from_flow = false;
+	if (from_wire >= 0) {
+		// The menu was opened from a wire: that decides the place.
+		const int from_index = func->find_node(from_wire);
+		node = from_index >= 0 ? &func->nodes[from_index] : nullptr;
+	}
 	GraphScriptChange change;
 	String new_source;
 	String error;
 
 	bool planned = false;
-	if (node && node->kind == GraphScriptNode::KIND_VALUE) {
+	if (from_wire >= 0 && !from_flow) {
+		planned = GraphScriptEdit::plan_insert_for_value(current, *func, from_wire, p_code, change, error);
+	} else if (node && node->kind == GraphScriptNode::KIND_VALUE) {
 		_fail(TTR("Select a statement (or nothing, to add at the start of the function)."));
 		return;
-	}
-	if (node && node->kind == GraphScriptNode::KIND_STATEMENT) {
+	} else if (node && node->kind == GraphScriptNode::KIND_STATEMENT) {
 		planned = GraphScriptEdit::plan_insert_after(current, *node, p_code, change, error);
 	} else {
 		// Nothing or the function's start selected: add at the top of the function body.
@@ -909,6 +981,8 @@ void GraphScriptView::_add_pressed() {
 	if (!_get_current_function()) {
 		return;
 	}
+	add_from_node = -1;
+	add_from_flow = false;
 	Vector<GraphScriptNodeEntry> entries = GraphScriptNodes::get_builtin_entries();
 	GraphScriptNodes::collect_project(script_path, source_text, entries);
 	add_dialog->popup_entries(entries);

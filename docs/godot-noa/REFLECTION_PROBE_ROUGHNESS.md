@@ -43,7 +43,7 @@ Bei Rauheit 1,0 gibt die Engine auf dem ganzen Boden denselben Wert (Software-Vu
 | 0,5 | 0,451 | 0,553 |
 | 1,0 | 0,815 | 1,000 |
 
-Der Wert ist linear in `dim`: etwa 90 % des Ergebnisses kommen von Decke und Rückwand, nur rund 10 % von der linken Wand und dem Himmel. Auf der echten GPU ist es noch mehr (0,105 bei `dim` 0,1, also fast 100 % Decke). Die Auswertung der Rauheit 1,0 liest über `ref_vec = normal` (Rauheit⁴-Mischung) und die gröbste Stufe der Probe, und diese Stufe ist enger als ein Cosinus-Lappen: ein Punkt in einem Raum 9,8 × 5,8 × 9,8 m bekäme mit einem Cosinus-Lappen die Decke zu etwa 55 bis 65 %, die Engine liefert 90 bis 99 %.
+Der Wert ist linear in `dim`: etwa 90 % des Ergebnisses kommen von Decke und Rückwand, nur rund 10 % von der linken Wand und dem Himmel. Auf der echten GPU ist es noch mehr (0,105 bei `dim` 0,1, also fast 100 % Decke). Die Auswertung der Rauheit 1,0 liest über `ref_vec = normal` (Rauheit⁴-Mischung) und die gröbste Stufe der Probe, und diese Stufe ist enger als ein Cosinus-Lappen: ein Punkt auf dem Boden dieses Raums (9,8 × 5,8 × 9,8 m) bekäme mit einem Cosinus-Lappen (Monte Carlo nachgerechnet) Decke und Rückwand zusammen zu 41 % (x = −4,5), 56 % (x = −2), 59 % (x = 1) und 45 % (x = 4), die Engine liefert 90 bis 99 %.
 
 Das ist unabhängig von der Box-Projektion (mit und ohne gleich konstant) und kein Zeichen, dass die Probe auf der GPU „zu dunkel“ wäre: der Wert ist die Helligkeit der Decke. Ob die gröbste Filterstufe der Probe zu eng gefiltert wird (und auf der GPU mehr als in der Software), ist ein eigener Befund und wird erst untersucht, wenn der Koordinator es will. Die Einstellungen `sky_reflections/ggx_samples`, `texture_array_reflections` und `roughness_layers` ändern den Wert in der Cloud nicht.
 

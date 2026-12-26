@@ -1,7 +1,7 @@
 {
 	"id": "soft_body_kit",
 	"name": "Soft Body Kit",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Soft tissue for characters (belly, upper arm, thigh, cheek, anything you paint) and jelly-like objects: cheap jiggle bones, precise soft regions on a skinned mesh with painted weights and material presets, free soft objects (jelly, cushion, tyre, ball), colliders that dent the tissue, quality levels, sleeping and a budget. GDScript only.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/soft_body_kit",
@@ -11,6 +11,6 @@
 		"Enable the plugin Soft Body Kit in Project Settings > Plugins once to get the paint tool in the 3D editor and the settings under Noa > Soft Body.",
 		"Own work. No third-party code or assets."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/soft_body_kit-1.0.0.zip",
-	"sha256": "04366a7b29a7ca05e6239dde170b7ad49311698e4b87065fb9c34d38ca7f7ed5"
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/soft_body_kit-1.0.1.zip",
+	"sha256": "4e0247d3079cad6e206b12a8a79a3e8bcf5e9ac6de5a0c714a5d2c3fac341384"
 }

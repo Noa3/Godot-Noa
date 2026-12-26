@@ -1,7 +1,7 @@
 {
 	"id": "decal_kit",
 	"name": "Decal Kit",
-	"version": "1.2.2",
+	"version": "1.2.3",
 	"description": "Decals for games: one call puts a bullet hole, blood or footprint on a surface, by surface and weather. Pool, budget, fading by age and distance, projected decals, mesh decals cut from the geometry (cheap, every renderer), decals that follow a skeleton, footprint trails, tyre tracks as one continuous ribbon (smooth, on uneven ground, skid and mud), puddles that grow with the rain, and a painting tool for graffiti, cracks and dirt. GDScript only, runs in every build of Godot-Noa.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/decal_kit",
@@ -10,6 +10,6 @@
 		"The runtime part (DecalManager, DecalTrail3D, DecalRibbon3D, DecalPathStrip3D, DecalPuddles3D) needs no plugin. Enable the plugin Decal Kit in Project Settings > Plugins only for the painting tool in the editor.",
 		"Example textures are drawn by code (DecalTextures), no image files. No third-party code or assets."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/decal_kit-1.2.2.zip",
-	"sha256": "a4a1ecf545079157c26373c6470e6b2ea99c768689ca86be061f098c7a38b893"
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/decal_kit-1.2.3.zip",
+	"sha256": "10749e84221f7ed98ce9a7a1292d0a7afe4ed8c6e52c8f6861d6f345e7476a6c"
 }

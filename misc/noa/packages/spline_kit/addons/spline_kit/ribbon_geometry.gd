@@ -96,13 +96,9 @@ class Buffers:
 		indices.push_back(c)
 
 
-## Builds the arrays for [method ArrayMesh.add_surface_from_arrays].
-## [param points] in the node's space, [param widths] (full width) and [param colors] one per point.
-## [param settings] keys: loop (bool), corner_vertices (int), end_cap_vertices (int), view_aligned (bool),
-## normal (Vector3, the flat ribbon's surface normal), texture_mode (TextureMode), texture_scale (Vector2),
-## miter_limit (float). Returns an empty dictionary when there are too few usable points; otherwise
-## [code]{"arrays": Array, "flags": int, "vertex_count": int, "length": float}[/code].
-static func build(points: PackedVector3Array, widths: PackedFloat32Array, colors: PackedColorArray, settings: Dictionary) -> Dictionary:
+## The plain script version of [method build]: one pass, no native code. Faster than [method build_kernel] where
+## [RibbonKernel] runs in the script VM, and the reference that the kernel is tested against.
+static func build_script(points: PackedVector3Array, widths: PackedFloat32Array, colors: PackedColorArray, settings: Dictionary) -> Dictionary:
 	var loop: bool = settings.get("loop", false)
 	var corners: int = maxi(int(settings.get("corner_vertices", 0)), 0)
 	var caps: int = maxi(int(settings.get("end_cap_vertices", 0)), 0)
@@ -251,3 +247,66 @@ static func build(points: PackedVector3Array, widths: PackedFloat32Array, colors
 		arrays[Mesh.ARRAY_CUSTOM1] = b.custom1
 		flags = (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 	return {"arrays": arrays, "flags": flags, "vertex_count": b.vertices.size(), "length": total}
+
+
+## Builds the arrays for [method ArrayMesh.add_surface_from_arrays].
+## [param points] in the node's space, [param widths] (full width) and [param colors] one per point.
+## [param settings] keys: loop (bool), corner_vertices (int), end_cap_vertices (int), view_aligned (bool),
+## normal (Vector3, the flat ribbon's surface normal), texture_mode (TextureMode), texture_scale (Vector2),
+## miter_limit (float). Returns an empty dictionary when there are too few usable points; otherwise
+## [code]{"arrays": Array, "flags": int, "vertex_count": int, "length": float}[/code].
+##
+## Uses [RibbonKernel] when its functions run as native code (an export for Linux or Windows), and the plain script
+## version otherwise; both give the same mesh.
+static func build(points: PackedVector3Array, widths: PackedFloat32Array, colors: PackedColorArray, settings: Dictionary) -> Dictionary:
+	if RibbonKernel.is_native():
+		return build_kernel(points, widths, colors, settings)
+	return build_script(points, widths, colors, settings)
+
+
+## The same as [method build], always through [RibbonKernel] (native code where there is some, the script VM otherwise).
+static func build_kernel(points: PackedVector3Array, widths: PackedFloat32Array, colors: PackedColorArray, settings: Dictionary) -> Dictionary:
+	var loop: bool = settings.get("loop", false)
+	var corners: int = maxi(int(settings.get("corner_vertices", 0)), 0)
+	var caps: int = maxi(int(settings.get("end_cap_vertices", 0)), 0)
+	var texture_mode: int = settings.get("texture_mode", TextureMode.STRETCH)
+	var texture_scale: Vector2 = settings.get("texture_scale", Vector2.ONE)
+	var view_aligned: bool = settings.get("view_aligned", true)
+	var normal: Vector3 = settings.get("normal", Vector3.BACK)
+	var miter_limit: float = settings.get("miter_limit", 3.0)
+
+	var prepared := RibbonKernel.prepare(points, widths, colors.to_byte_array().to_float32_array(), loop)
+	var n := prepared.size() / 8
+	if n < 2 or (loop and n < 3):
+		return {}
+	var built := RibbonKernel.vertices(prepared, PackedFloat32Array([
+			1.0 if loop else 0.0, corners, caps, 1.0 if view_aligned else 0.0, normal.x, normal.y, normal.z,
+			texture_mode, texture_scale.x, texture_scale.y, miter_limit]))
+	var count := int(built[0])
+	var length := built[2]
+	var at := 4
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _cut(built, at, count * 3).to_vector3_array()
+	at += count * 3
+	arrays[Mesh.ARRAY_NORMAL] = _cut(built, at, count * 3).to_vector3_array()
+	at += count * 3
+	arrays[Mesh.ARRAY_TEX_UV] = _cut(built, at, count * 2).to_vector2_array()
+	at += count * 2
+	arrays[Mesh.ARRAY_TEX_UV2] = _cut(built, at, count * 2).to_vector2_array()
+	at += count * 2
+	arrays[Mesh.ARRAY_COLOR] = _cut(built, at, count * 4).to_color_array()
+	at += count * 4
+	var flags := 0
+	if view_aligned:
+		arrays[Mesh.ARRAY_CUSTOM0] = built.slice(at, at + count * 4)
+		at += count * 4
+		arrays[Mesh.ARRAY_CUSTOM1] = built.slice(at, at + count * 4)
+		flags = (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+	arrays[Mesh.ARRAY_INDEX] = RibbonKernel.indices(built, view_aligned, normal)
+	return {"arrays": arrays, "flags": flags, "vertex_count": count, "length": length}
+
+
+# Floats [from, from + count) of [param data] as bytes, ready for to_vector3_array() and the like.
+static func _cut(data: PackedFloat32Array, from: int, count: int) -> PackedByteArray:
+	return data.slice(from, from + count).to_byte_array()

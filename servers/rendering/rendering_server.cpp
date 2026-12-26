@@ -3808,6 +3808,12 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile", 0);
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/atlas_16_bits", true);
+	GLOBAL_DEF_RST("rendering/lights_and_shadows/positional_shadow/static_cache/enabled", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb", PROPERTY_HINT_RANGE, "0,1024,1"), 64);
+	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb.mobile", 16);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames", PROPERTY_HINT_RANGE, "1,600,1"), 30);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters", PROPERTY_HINT_RANGE, "1,1000,1"), 8);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/positional_shadow/static_cache/lod_camera_tolerance", PROPERTY_HINT_RANGE, "0,50,0.1,or_greater,suffix:m"), 0.0);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/2d/shadow_atlas/size", PROPERTY_HINT_RANGE, "128,16384"), 2048);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/2d/batching/item_buffer_size", PROPERTY_HINT_RANGE, "128,1048576,1"), 16384);

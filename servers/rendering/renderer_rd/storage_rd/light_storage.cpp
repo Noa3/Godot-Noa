@@ -75,6 +75,9 @@ LightStorage::LightStorage() {
 	}
 
 	lightmap_probe_capture_update_speed = GLOBAL_GET("rendering/lightmapping/probe_capture/update_speed");
+
+	static_shadow_cache_enabled = GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/enabled");
+	static_shadow_cache_budget = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb")))) * 1024 * 1024;
 }
 
 LightStorage::~LightStorage() {
@@ -622,6 +625,7 @@ void LightStorage::light_instance_free(RID p_light) {
 		ForwardIDType forward_id_type = _light_type_to_forward_id_type(light_instance->light_type);
 		ForwardIDStorage::get_singleton()->free_forward_id(forward_id_type, light_instance->forward_id);
 	}
+	shadow_static_cache_release(p_light);
 	light_instance_owner.free(p_light);
 }
 
@@ -2814,7 +2818,12 @@ RD::DataFormat LightStorage::get_shadow_atlas_depth_format(bool p_16_bits) {
 }
 
 uint32_t LightStorage::get_shadow_atlas_depth_usage_bits() {
-	return RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	uint32_t bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	if (singleton && singleton->static_shadow_cache_enabled) {
+		// The static shadow cache copies parts of the atlas out and back in.
+		bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+	}
+	return bits;
 }
 
 /* DIRECTIONAL SHADOW */
@@ -2949,7 +2958,161 @@ RD::DataFormat LightStorage::get_cubemap_depth_format() {
 }
 
 uint32_t LightStorage::get_cubemap_depth_usage_bits() {
-	return RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT;
+	uint32_t bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT;
+	if (singleton && singleton->static_shadow_cache_enabled) {
+		bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+	}
+	return bits;
+}
+
+/* STATIC SHADOW CACHE */
+
+uint32_t LightStorage::shadow_static_cache_extent(RID p_shadow_atlas, RID p_light_instance) {
+	// Has to match the rectangle the shadow renderers draw into.
+	ShadowAtlas *atlas = shadow_atlas_owner.get_or_null(p_shadow_atlas);
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!atlas || !li) {
+		return 0;
+	}
+	const HashMap<RID, uint32_t>::Iterator E = atlas->shadow_owners.find(p_light_instance);
+	if (!E) {
+		return 0;
+	}
+	const uint32_t key = E->value;
+	const uint32_t quadrant = (key >> QUADRANT_SHIFT) & 0x3;
+	const uint32_t subdivision = atlas->quadrants[quadrant].subdivision;
+	if (subdivision == 0) {
+		return 0;
+	}
+	const uint32_t shadow_size = (uint32_t(atlas->size) >> 1) / subdivision;
+	if (li->light_type == RSE::LIGHT_OMNI) {
+		if (light_omni_get_shadow_mode(li->light) == RSE::LIGHT_OMNI_SHADOW_CUBE) {
+			return shadow_size / 2;
+		}
+		return shadow_size > 2 ? shadow_size - 2 : 0;
+	}
+	return shadow_size;
+}
+
+bool LightStorage::shadow_static_cache_matches(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent) const {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li || p_pass < 0 || p_pass >= 6) {
+		return false;
+	}
+	const LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	return copy.texture.is_valid() && copy.content_id == p_content_id && copy.extent == p_extent;
+}
+
+bool LightStorage::shadow_static_cache_can_store(RID p_light_instance, int p_pass, uint32_t p_extent) const {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li || p_pass < 0 || p_pass >= 6 || p_extent == 0 || !static_shadow_cache_enabled || static_shadow_cache_failed) {
+		return false;
+	}
+	const LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	if (copy.texture.is_valid() && copy.extent == p_extent) {
+		return true; // Reuses the memory it already has.
+	}
+	const uint64_t bytes = uint64_t(p_extent) * p_extent * 4; // Worst case: 32 bit depth.
+	return static_shadow_cache_bytes - copy.bytes + bytes <= static_shadow_cache_budget;
+}
+
+void LightStorage::shadow_static_cache_release(RID p_light_instance) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li) {
+		return;
+	}
+	bool had_copy = false;
+	for (int i = 0; i < 6; i++) {
+		LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[i];
+		if (copy.texture.is_valid()) {
+			RD::get_singleton()->free_rid(copy.texture);
+			static_shadow_cache_bytes -= MIN(static_shadow_cache_bytes, copy.bytes);
+			copy = LightInstance::StaticShadowCopy();
+			had_copy = true;
+		}
+	}
+	if (had_copy) {
+		static_shadow_cache_lights.erase(p_light_instance);
+	}
+}
+
+void LightStorage::shadow_static_cache_sweep(uint64_t p_frame) {
+	// Copies that were not touched for ten seconds' worth of frames go away; the light is probably not redrawn anymore.
+	const uint64_t max_age = 600;
+	for (uint32_t i = 0; i < static_shadow_cache_lights.size();) {
+		const RID light = static_shadow_cache_lights[i];
+		LightInstance *li = light_instance_owner.get_or_null(light);
+		bool keep = false;
+		if (li) {
+			for (int j = 0; j < 6; j++) {
+				if (li->static_shadow_copy[j].texture.is_valid() && p_frame - li->static_shadow_copy[j].last_used_frame <= max_age) {
+					keep = true;
+				}
+			}
+		}
+		if (keep) {
+			i++;
+		} else {
+			if (li) {
+				shadow_static_cache_release(light); // Erases the entry from the list.
+			} else {
+				static_shadow_cache_lights.remove_at_unordered(i);
+			}
+		}
+	}
+}
+
+bool LightStorage::shadow_static_cache_restore(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent, RID p_dst_texture, const Vector2i &p_dst_pos, uint32_t p_dst_layer) {
+	if (!shadow_static_cache_matches(p_light_instance, p_pass, p_content_id, p_extent) || p_dst_texture.is_null()) {
+		return false;
+	}
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	const LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	return RD::get_singleton()->texture_copy(copy.texture, p_dst_texture, Vector3(), Vector3(p_dst_pos.x, p_dst_pos.y, 0), Vector3(p_extent, p_extent, 1), 0, 0, 0, p_dst_layer) == OK;
+}
+
+bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent, RID p_src_texture, const Vector2i &p_src_pos, uint32_t p_src_layer, uint64_t p_frame) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+	if (!li || p_pass < 0 || p_pass >= 6 || p_src_texture.is_null() || !shadow_static_cache_can_store(p_light_instance, p_pass, p_extent)) {
+		return false;
+	}
+	LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[p_pass];
+	copy.content_id = 0; // Not valid until the copy went through.
+	if (copy.texture.is_valid() && copy.extent != p_extent) {
+		RD::get_singleton()->free_rid(copy.texture);
+		static_shadow_cache_bytes -= MIN(static_shadow_cache_bytes, copy.bytes);
+		copy.texture = RID();
+		copy.bytes = 0;
+	}
+	if (copy.texture.is_null()) {
+		RD::TextureFormat tf = RD::get_singleton()->texture_get_format(p_src_texture);
+		tf.width = p_extent;
+		tf.height = p_extent;
+		tf.depth = 1;
+		tf.array_layers = 1;
+		tf.mipmaps = 1;
+		tf.texture_type = RD::TEXTURE_TYPE_2D;
+		tf.usage_bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		tf.shareable_formats.clear();
+		copy.texture = RD::get_singleton()->texture_create(tf, RD::TextureView());
+		if (copy.texture.is_null()) {
+			static_shadow_cache_failed = true;
+			return false;
+		}
+		copy.bytes = uint64_t(p_extent) * p_extent * (tf.format == RD::DATA_FORMAT_D16_UNORM ? 2 : 4);
+		static_shadow_cache_bytes += copy.bytes;
+		if (!static_shadow_cache_lights.has(p_light_instance)) {
+			static_shadow_cache_lights.push_back(p_light_instance);
+		}
+	}
+	copy.extent = p_extent;
+	if (RD::get_singleton()->texture_copy(p_src_texture, copy.texture, Vector3(p_src_pos.x, p_src_pos.y, 0), Vector3(), Vector3(p_extent, p_extent, 1), 0, 0, p_src_layer, 0) != OK) {
+		static_shadow_cache_failed = true;
+		return false;
+	}
+	copy.content_id = p_content_id;
+	copy.last_used_frame = p_frame;
+	return true;
 }
 
 bool LightStorage::get_shadow_cubemaps_used() const {

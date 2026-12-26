@@ -87,6 +87,8 @@ public:
 		// classification flags.
 		virtual void set_code_rt(const String &p_code_rt) {}
 		virtual bool is_animated() const = 0;
+		// True if the shader has its own vertex code (that can read global uniforms and move the shadow without a TIME use).
+		virtual bool has_custom_vertex() const { return false; }
 		virtual bool casts_shadows() const = 0;
 		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const = 0;
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const = 0;
@@ -541,6 +543,7 @@ public:
 
 	virtual bool material_is_animated(RID p_material) override;
 	virtual bool material_casts_shadows(RID p_material) override;
+	virtual bool material_shadow_may_change(RID p_material) override;
 	virtual RSE::CullMode material_get_cull_mode(RID p_material) const override;
 
 	virtual void material_get_instance_shader_parameters(RID p_material, List<InstanceShaderParam> *r_parameters) override;

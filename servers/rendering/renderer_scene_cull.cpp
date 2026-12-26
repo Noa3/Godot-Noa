@@ -2475,6 +2475,12 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 
 	bool animated_material_found = false;
 
+	const uint64_t cache_frame = RSG::rasterizer->get_frame_number();
+	// The static shadow cache only pays for lights that are redrawn again and again, and not for those whose cache never helps.
+	light->static_cache_active = shadow_static_cache_allowed && light->static_cache_hot >= 3 && cache_frame >= light->static_cache_disabled_until;
+	light->static_cache_reused = false;
+	light->static_cache_built = false;
+
 	switch (RSG::light_storage->light_get_type(p_instance->base)) {
 		case RSE::LIGHT_DIRECTIONAL: {
 		} break;
@@ -2521,27 +2527,11 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 
 					RendererSceneRender::RenderShadowData &shadow_data = render_shadow_data[max_shadows_used++];
 
-					if (!light->is_shadow_update_full()) {
+					if (!light->is_shadow_update_full() && !light->static_cache_active) {
 						light_culler->cull_regular_light(instance_shadow_cull_result);
 					}
 
-					for (int j = 0; j < (int)instance_shadow_cull_result.size(); j++) {
-						Instance *instance = instance_shadow_cull_result[j];
-						const bool is_inactive_particle = (instance->base_type == RSE::INSTANCE_PARTICLES) && RSG::particles_storage->particles_is_inactive(instance->base);
-						if (!instance->visible || !((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) || !static_cast<InstanceGeometryData *>(instance->base_data)->can_cast_shadows || !(p_visible_layers & instance->layer_mask & RSG::light_storage->light_get_shadow_caster_mask(p_instance->base)) || is_inactive_particle) {
-							continue;
-						} else {
-							if (static_cast<InstanceGeometryData *>(instance->base_data)->material_is_animated) {
-								animated_material_found = true;
-							}
-
-							if (instance->mesh_instance.is_valid()) {
-								RSG::mesh_storage->mesh_instance_check_for_update(instance->mesh_instance);
-							}
-						}
-
-						shadow_data.instances.push_back(static_cast<InstanceGeometryData *>(instance->base_data)->geometry_instance);
-					}
+					_shadow_collect_casters(p_instance, light, shadow_data, i, p_visible_layers, p_shadow_atlas, p_cam_transform.origin, animated_material_found);
 
 					RSG::mesh_storage->update_mesh_instances();
 
@@ -2605,26 +2595,11 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 
 					RendererSceneRender::RenderShadowData &shadow_data = render_shadow_data[max_shadows_used++];
 
-					if (!light->is_shadow_update_full()) {
+					if (!light->is_shadow_update_full() && !light->static_cache_active) {
 						light_culler->cull_regular_light(instance_shadow_cull_result);
 					}
 
-					for (int j = 0; j < (int)instance_shadow_cull_result.size(); j++) {
-						Instance *instance = instance_shadow_cull_result[j];
-						const bool is_inactive_particle = (instance->base_type == RSE::INSTANCE_PARTICLES) && RSG::particles_storage->particles_is_inactive(instance->base);
-						if (!instance->visible || !((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) || !static_cast<InstanceGeometryData *>(instance->base_data)->can_cast_shadows || !(p_visible_layers & instance->layer_mask & RSG::light_storage->light_get_shadow_caster_mask(p_instance->base)) || is_inactive_particle) {
-							continue;
-						} else {
-							if (static_cast<InstanceGeometryData *>(instance->base_data)->material_is_animated) {
-								animated_material_found = true;
-							}
-							if (instance->mesh_instance.is_valid()) {
-								RSG::mesh_storage->mesh_instance_check_for_update(instance->mesh_instance);
-							}
-						}
-
-						shadow_data.instances.push_back(static_cast<InstanceGeometryData *>(instance->base_data)->geometry_instance);
-					}
+					_shadow_collect_casters(p_instance, light, shadow_data, i, p_visible_layers, p_shadow_atlas, p_cam_transform.origin, animated_material_found);
 
 					RSG::mesh_storage->update_mesh_instances();
 					RSG::light_storage->light_instance_set_shadow_transform(light->instance, cm, xform, radius, 0, i, 0);
@@ -2674,26 +2649,11 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 
 			RendererSceneRender::RenderShadowData &shadow_data = render_shadow_data[max_shadows_used++];
 
-			if (!light->is_shadow_update_full()) {
+			if (!light->is_shadow_update_full() && !light->static_cache_active) {
 				light_culler->cull_regular_light(instance_shadow_cull_result);
 			}
 
-			for (int j = 0; j < (int)instance_shadow_cull_result.size(); j++) {
-				Instance *instance = instance_shadow_cull_result[j];
-				const bool is_inactive_particle = (instance->base_type == RSE::INSTANCE_PARTICLES) && RSG::particles_storage->particles_is_inactive(instance->base);
-				if (!instance->visible || !((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) || !static_cast<InstanceGeometryData *>(instance->base_data)->can_cast_shadows || !(p_visible_layers & instance->layer_mask & RSG::light_storage->light_get_shadow_caster_mask(p_instance->base)) || is_inactive_particle) {
-					continue;
-				} else {
-					if (static_cast<InstanceGeometryData *>(instance->base_data)->material_is_animated) {
-						animated_material_found = true;
-					}
-
-					if (instance->mesh_instance.is_valid()) {
-						RSG::mesh_storage->mesh_instance_check_for_update(instance->mesh_instance);
-					}
-				}
-				shadow_data.instances.push_back(static_cast<InstanceGeometryData *>(instance->base_data)->geometry_instance);
-			}
+			_shadow_collect_casters(p_instance, light, shadow_data, 0, p_visible_layers, p_shadow_atlas, p_cam_transform.origin, animated_material_found);
 
 			RSG::mesh_storage->update_mesh_instances();
 
@@ -2741,27 +2701,11 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 
 			RendererSceneRender::RenderShadowData &shadow_data = render_shadow_data[max_shadows_used++];
 
-			if (!light->is_shadow_update_full()) {
+			if (!light->is_shadow_update_full() && !light->static_cache_active) {
 				light_culler->cull_regular_light(instance_shadow_cull_result);
 			}
 
-			for (int j = 0; j < (int)instance_shadow_cull_result.size(); j++) {
-				Instance *instance = instance_shadow_cull_result[j];
-				const bool is_inactive_particle = (instance->base_type == RSE::INSTANCE_PARTICLES) && RSG::particles_storage->particles_is_inactive(instance->base);
-				if (!instance->visible || !((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) || !static_cast<InstanceGeometryData *>(instance->base_data)->can_cast_shadows || !(p_visible_layers & instance->layer_mask & RSG::light_storage->light_get_shadow_caster_mask(p_instance->base)) || is_inactive_particle) {
-					continue;
-				} else {
-					if (static_cast<InstanceGeometryData *>(instance->base_data)->material_is_animated) {
-						animated_material_found = true;
-					}
-
-					if (instance->mesh_instance.is_valid()) {
-						RSG::mesh_storage->mesh_instance_check_for_update(instance->mesh_instance);
-					}
-				}
-
-				shadow_data.instances.push_back(static_cast<InstanceGeometryData *>(instance->base_data)->geometry_instance);
-			}
+			_shadow_collect_casters(p_instance, light, shadow_data, 0, p_visible_layers, p_shadow_atlas, p_cam_transform.origin, animated_material_found);
 
 			RSG::mesh_storage->update_mesh_instances();
 
@@ -2771,7 +2715,151 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 		}
 	}
 
+	if (light->static_cache_active) {
+		if (light->static_cache_reused) {
+			light->static_cache_build_streak = 0;
+		} else if (light->static_cache_built) {
+			light->static_cache_build_streak++;
+			if (light->static_cache_build_streak >= 4) {
+				// The kept copy never gets used (the light or its casters change all the time). Stop paying for it for a while.
+				light->static_cache_disabled_until = cache_frame + 180;
+				light->static_cache_build_streak = 0;
+				light->static_cache_hot = 0;
+				RSG::light_storage->shadow_static_cache_release(light->instance);
+			}
+		}
+	}
+
 	return animated_material_found;
+}
+
+void RendererSceneCull::_shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame) {
+	p_geom->shadow_flags_frame = p_frame;
+	p_geom->shadow_may_change = false;
+	p_geom->mesh_has_lods = false;
+
+	if (p_instance->base_type != RSE::INSTANCE_MESH) {
+		p_geom->shadow_may_change = true;
+		return;
+	}
+	if (p_instance->base.is_valid()) {
+		p_geom->mesh_has_lods = RSG::mesh_storage->mesh_has_lods(p_instance->base);
+	}
+	if (p_instance->material_override.is_valid()) {
+		p_geom->shadow_may_change = RSG::material_storage->material_shadow_may_change(p_instance->material_override);
+	} else if (p_instance->base.is_valid()) {
+		const int surface_count = RSG::mesh_storage->mesh_get_surface_count(p_instance->base);
+		for (int i = 0; i < surface_count && !p_geom->shadow_may_change; i++) {
+			RID mat = i < p_instance->materials.size() && p_instance->materials[i].is_valid() ? p_instance->materials[i] : RSG::mesh_storage->mesh_surface_get_material(p_instance->base, i);
+			if (mat.is_valid() && RSG::material_storage->material_shadow_may_change(mat)) {
+				p_geom->shadow_may_change = true;
+			}
+		}
+	}
+	if (!p_geom->shadow_may_change && p_instance->material_overlay.is_valid() && RSG::material_storage->material_shadow_may_change(p_instance->material_overlay)) {
+		p_geom->shadow_may_change = true;
+	}
+}
+
+bool RendererSceneCull::_shadow_caster_is_static(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame) {
+	// Anything that can change its shadow without the instance being updated is never static.
+	if (p_instance->base_type != RSE::INSTANCE_MESH || p_frame < p_instance->last_change_frame + shadow_static_cache_min_frames) {
+		return false;
+	}
+	if (p_geom->material_is_animated || p_instance->mesh_instance.is_valid() || p_instance->skeleton.is_valid() || p_instance->instance_uniforms.is_allocated()) {
+		return false;
+	}
+	if (p_instance->visibility_range_begin > 0.0f || p_instance->visibility_range_end > 0.0f) {
+		return false;
+	}
+	if (p_instance->scenario && p_instance->array_index >= 0 && (p_instance->scenario->instance_data[p_instance->array_index].flags & (InstanceData::FLAG_USES_MESH_INSTANCE | InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK))) {
+		return false;
+	}
+	if (p_geom->shadow_flags_frame == UINT64_MAX || p_frame - p_geom->shadow_flags_frame >= 60) {
+		_shadow_static_cache_refresh_flags(p_instance, p_geom, p_frame);
+	}
+	if (p_geom->shadow_may_change) {
+		return false;
+	}
+	// The level of detail of a mesh follows the camera. Without a tolerance such meshes stay out so the result stays exact.
+	if (p_geom->mesh_has_lods && shadow_static_cache_lod_tolerance <= 0.0) {
+		return false;
+	}
+	return true;
+}
+
+void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found) {
+	const uint32_t caster_mask = RSG::light_storage->light_get_shadow_caster_mask(p_light_instance->base);
+	const bool use_cache = p_light->static_cache_active;
+	const uint64_t frame = RSG::rasterizer->get_frame_number();
+	uint64_t key = 0;
+	uint32_t static_count = 0;
+	bool static_has_lods = false;
+
+	for (int j = 0; j < (int)instance_shadow_cull_result.size(); j++) {
+		Instance *instance = instance_shadow_cull_result[j];
+		const bool is_inactive_particle = (instance->base_type == RSE::INSTANCE_PARTICLES) && RSG::particles_storage->particles_is_inactive(instance->base);
+		if (!instance->visible || !((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) || !static_cast<InstanceGeometryData *>(instance->base_data)->can_cast_shadows || !(p_visible_layers & instance->layer_mask & caster_mask) || is_inactive_particle) {
+			continue;
+		}
+		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
+		if (geom->material_is_animated) {
+			r_animated_material_found = true;
+		}
+		if (instance->mesh_instance.is_valid()) {
+			RSG::mesh_storage->mesh_instance_check_for_update(instance->mesh_instance);
+		}
+
+		if (use_cache && _shadow_caster_is_static(instance, geom, frame)) {
+			r_shadow_data.static_instances.push_back(geom->geometry_instance);
+			uint64_t h = uint64_t(reinterpret_cast<uintptr_t>(instance)) * 0x9E3779B97F4A7C15ULL + instance->shadow_revision;
+			h ^= h >> 33;
+			h *= 0xFF51AFD7ED558CCDULL;
+			h ^= h >> 33;
+			h *= 0xC4CEB9FE1A85EC53ULL;
+			h ^= h >> 33;
+			key += h;
+			static_count++;
+			static_has_lods = static_has_lods || geom->mesh_has_lods;
+		} else {
+			r_shadow_data.instances.push_back(geom->geometry_instance);
+		}
+	}
+
+	if (!use_cache) {
+		return;
+	}
+
+	const uint32_t dynamic_count = r_shadow_data.instances.size();
+	RendererLightStorage *light_storage = RSG::light_storage;
+	const uint32_t extent = light_storage->shadow_static_cache_extent(p_shadow_atlas, p_light->instance);
+	RendererSceneRender::RenderShadowData::CacheMode mode = RendererSceneRender::RenderShadowData::CACHE_NONE;
+
+	if (extent > 0 && static_count >= shadow_static_cache_min_casters && static_count >= dynamic_count) {
+		// What the copy has to hold: the casters (and their state), the light's own state, which pass of the light, the size.
+		key ^= (uint64_t(static_count) << 40) ^ (uint64_t(p_pass) << 56) ^ (uint64_t(extent) << 20) ^ (p_light_instance->shadow_revision * 0x9E3779B97F4A7C15ULL);
+		key |= 1; // Never 0.
+
+		const bool lod_stale = static_has_lods && p_light->static_cache_camera[p_pass].distance_to(p_camera_origin) > shadow_static_cache_lod_tolerance;
+		if (!lod_stale && light_storage->shadow_static_cache_matches(p_light->instance, p_pass, key, extent)) {
+			mode = RendererSceneRender::RenderShadowData::CACHE_REUSE;
+			p_light->static_cache_reused = true;
+		} else if (light_storage->shadow_static_cache_can_store(p_light->instance, p_pass, extent)) {
+			mode = RendererSceneRender::RenderShadowData::CACHE_BUILD;
+			p_light->static_cache_camera[p_pass] = p_camera_origin;
+			p_light->static_cache_built = true;
+		}
+	}
+
+	r_shadow_data.cache_mode = mode;
+	if (mode == RendererSceneRender::RenderShadowData::CACHE_NONE) {
+		// Not worth it for this light: everything is drawn together as before.
+		r_shadow_data.instances.merge_unordered(r_shadow_data.static_instances);
+		r_shadow_data.static_instances.clear();
+	} else {
+		r_shadow_data.cache_id = key;
+		r_shadow_data.cache_extent = extent;
+	}
 }
 
 void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_screen_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info) {
@@ -3670,6 +3758,15 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		}
 
 		// Positional Shadows
+
+		shadow_static_cache_allowed = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/positional_shadow/static_cache/enabled") && p_reflection_probe.is_null() && RSG::light_storage->shadow_static_cache_available();
+		if (shadow_static_cache_allowed) {
+			shadow_static_cache_min_frames = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames"));
+			shadow_static_cache_min_casters = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters"));
+			shadow_static_cache_lod_tolerance = MAX(0.0, GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/positional_shadow/static_cache/lod_camera_tolerance"));
+			RSG::light_storage->shadow_static_cache_sweep(RSG::rasterizer->get_frame_number());
+		}
+
 		for (uint32_t i = 0; i < (uint32_t)scene_cull_result.lights.size(); i++) {
 			Instance *ins = scene_cull_result.lights[i];
 
@@ -3808,6 +3905,11 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 			bool redraw = RSG::light_storage->shadow_atlas_update_light(p_shadow_atlas, light->instance, coverage, light->last_version);
 
 			if (redraw && max_shadows_used < MAX_UPDATE_SHADOWS) {
+				// Count how often in a row this shadow is redrawn, the static shadow cache is only worth it for those.
+				const uint64_t redraw_frame = RSG::rasterizer->get_frame_number();
+				light->static_cache_hot = (redraw_frame - light->static_cache_last_redraw_frame <= 4) ? MIN(light->static_cache_hot + 1, 1000u) : 0;
+				light->static_cache_last_redraw_frame = redraw_frame;
+
 				//must redraw!
 				RENDER_TIMESTAMP("> Render Light3D " + itos(i));
 				if (_light_instance_update_shadow(ins, p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect, p_shadow_atlas, scenario, p_screen_mesh_lod_threshold, p_visible_layers)) {
@@ -3894,6 +3996,10 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 	for (uint32_t i = 0; i < max_shadows_used; i++) {
 		render_shadow_data[i].instances.clear();
+		render_shadow_data[i].static_instances.clear();
+		render_shadow_data[i].cache_mode = RendererSceneRender::RenderShadowData::CACHE_NONE;
+		render_shadow_data[i].cache_id = 0;
+		render_shadow_data[i].cache_extent = 0;
 	}
 	max_shadows_used = 0;
 
@@ -4532,6 +4638,9 @@ void RendererSceneCull::_update_dirty_instance(Instance *p_instance) const {
 
 	_update_instance(p_instance);
 
+	p_instance->shadow_revision = ++instance_revision_counter;
+	p_instance->last_change_frame = RSG::rasterizer->get_frame_number();
+
 	p_instance->teleported = false;
 	p_instance->update_aabb = false;
 	p_instance->update_dependencies = false;
@@ -4684,6 +4793,7 @@ RendererSceneCull::RendererSceneCull() {
 
 	for (uint32_t i = 0; i < MAX_UPDATE_SHADOWS; i++) {
 		render_shadow_data[i].instances.set_page_pool(&geometry_instance_cull_page_pool);
+		render_shadow_data[i].static_instances.set_page_pool(&geometry_instance_cull_page_pool);
 	}
 	for (uint32_t i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
 		render_sdfgi_data[i].instances.set_page_pool(&geometry_instance_cull_page_pool);

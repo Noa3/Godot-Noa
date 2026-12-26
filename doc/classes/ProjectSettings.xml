@@ -3301,6 +3301,24 @@
 		<member name="rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a [OmniLight3D] or [SpotLight3D] shadow that has to be redrawn every frame (because something moves inside the light's range) keeps the depth of the shadow casters that did not change for a while and only draws the moving ones on top. The result is the same as drawing everything. Costs video memory, see [member rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb]. Only used by the Forward+ and Mobile renderers. Changing this needs a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/lod_camera_tolerance" type="float" setter="" getter="" default="0.0">
+			Meshes with several levels of detail are normally always drawn as moving shadow casters, because the level of detail they use in a shadow follows the camera and a kept copy would not. If this is above [code]0[/code], they may be kept too, and the copy is made again when the camera moved further than this many meters. The shadows of such meshes can then keep their level of detail slightly longer than without the cache.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb" type="int" setter="" getter="" default="64">
+			The most video memory in megabytes the kept shadow depth of all lights may use together. When it is used up, lights without a kept copy draw as usual.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb.mobile" type="int" setter="" getter="" default="16">
+			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb] on mobile devices.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters" type="int" setter="" getter="" default="8">
+			The static shadow cache is only used for a light shadow when at least this many shadow casters did not change and they are at least as many as the moving ones.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames" type="int" setter="" getter="" default="30">
+			How many frames a shadow caster must stay unchanged (position, mesh, material, visibility) before it counts as static for the static shadow cache.
+		</member>
 		<member name="rendering/lights_and_shadows/tighter_shadow_caster_culling" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], items that cannot cast shadows into the view frustum will not be rendered into shadow maps.
 			This can increase performance.

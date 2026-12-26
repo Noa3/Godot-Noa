@@ -60,6 +60,23 @@ class RendererSceneRenderRD : public RendererSceneRender, public RenderingShader
 	friend RendererRD::GI;
 
 protected:
+	// Static shadow cache: a copy between a shadow map and the depth kept for a light, recorded with the shadow passes.
+	struct ShadowCacheCopy {
+		bool restore = false; // Else store.
+		bool valid = false;
+		RID light;
+		int pass = 0;
+		uint64_t id = 0;
+		uint32_t extent = 0;
+		RID texture;
+		Vector2i position;
+		uint32_t layer = 0;
+	};
+	void _run_shadow_cache_copy(const ShadowCacheCopy &p_copy);
+	// Decides how one positional shadow pass uses the kept depth of the static casters. With r_reuse the kept copy
+	// replaces drawing the static casters (do r_before first), else they are drawn and r_after keeps the result.
+	void _shadow_cache_plan(const RenderShadowData &p_data, RID p_light, int p_pass, RID p_texture, const Vector2i &p_position, uint32_t p_layer, uint32_t p_extent, bool &r_reuse, ShadowCacheCopy &r_before, ShadowCacheCopy &r_after);
+
 	RendererRD::ForwardIDStorage *forward_id_storage = nullptr;
 	RendererRD::BokehDOF *bokeh_dof = nullptr;
 	RendererRD::CopyEffects *copy_effects = nullptr;

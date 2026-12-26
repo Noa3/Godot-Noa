@@ -435,6 +435,7 @@ public:
 		virtual bool requires_custom_rt_hit_group() const override;
 
 		virtual bool is_animated() const override;
+		virtual bool has_custom_vertex() const override { return uses_vertex; }
 		virtual bool casts_shadows() const override;
 		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const override;
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const override;

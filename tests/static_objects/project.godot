@@ -1,0 +1,20 @@
+config_version=5
+
+[application]
+
+config/name="Static objects test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=160
+window/size/viewport_height=96
+window/vsync/vsync_mode=0
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+lights_and_shadows/positional_shadow/atlas_size=4096

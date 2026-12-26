@@ -42,6 +42,17 @@ undoable (Undo/Redo) and written by **Save** together with the pictures.
 is saved (it waits until the file is completely written). If the figure has unsaved changes the Studio asks first; the merge
 keeps them and can be undone.
 
+### Key shapes
+
+The tab **Key shapes** (right side) edits what a slider does to the selected node. Pick the parameter (and optionally a second
+one, for a shape that depends on both, like head turn and nod), put the sliders where the shape should be and then:
+
+- **Mesh or warp:** switch on *Move points with the mouse*. Drag a handle, click several with Shift, or drag a box around
+  many; the points follow the pointer even when the head is turned or tilted. The first change at a slider position makes a
+  key there; between keys the figure blends linearly. Double-click a key in the list to move the slider to it.
+- **Part:** type the move, rotation or scale; for any node also the opacity (and draw order of a mesh).
+- **Add key here / Remove key / Remove all** manage the keys. Every change is undoable, and one drag is one step.
+
 ## Make a figure from a PSD
 
 Paint the figure in layers (one layer per part: face, eye, eyelash, hair front, hair back, ...; group layers become

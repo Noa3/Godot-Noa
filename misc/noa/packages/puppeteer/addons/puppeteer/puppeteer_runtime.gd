@@ -487,6 +487,47 @@ func get_mesh_vertices(id: String) -> PackedVector2Array:
 	return PackedVector2Array()
 
 
+## The points of a mesh (its vertices with the key shape offsets, before any parent moves them) or of a warp (its control
+## points), in the space of the node's parent. The Studio edits key shapes with these.
+func get_local_points(id: String) -> PackedVector2Array:
+	if not _node_index.has(id):
+		return PackedVector2Array()
+	var n: Dictionary = _nodes[_node_index[id]]
+	if n["type"] == _NODE_MESH:
+		var v: PackedVector2Array = n["rest_vertices"]
+		if not (n["offsets"] as PackedVector2Array).is_empty():
+			v = _vadd(v, n["offsets"])
+		return v
+	if n["type"] == _NODE_WARP:
+		return n["points"]
+	return PackedVector2Array()
+
+
+## Carries points given in the space of a node's parent through the parents (parts and warps, as they are now) to the figure.
+func map_to_figure(id: String, pts: PackedVector2Array) -> PackedVector2Array:
+	if not _node_index.has(id):
+		return pts
+	var v := pts
+	var acc := Transform2D()
+	var identity := true
+	var p: int = _nodes[_node_index[id]]["parent"]
+	while p >= 0:
+		var a: Dictionary = _nodes[p]
+		if a["type"] == _NODE_PART:
+			acc = (a["xform"] as Transform2D) * acc
+			identity = false
+		else:
+			if not identity:
+				v = PackedMath.vec2_transform(v, acc)
+				acc = Transform2D()
+				identity = true
+			v = _warp(v, a)
+		p = a["parent"]
+	if not identity:
+		v = PackedMath.vec2_transform(v, acc)
+	return v
+
+
 func get_info() -> Dictionary:
 	var verts := 0
 	for mi in _meshes:

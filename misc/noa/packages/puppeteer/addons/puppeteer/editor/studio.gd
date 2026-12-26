@@ -18,9 +18,13 @@ const PSD_RETRIES := 10 # a PSD that cannot be read this many checks in a row is
 
 var document: PuppeteerDocument
 var view: PuppeteerStudioView
+var keys: PuppeteerKeyPanel
 
 var _tree: Tree
 var _params_box: VBoxContainer
+var _tabs: TabContainer
+var _param_sig := 0
+var _tree_sig := 0
 var _status: Label
 var _save_btn: Button
 var _undo_btn: Button
@@ -101,12 +105,22 @@ func _init() -> void:
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	view.picked.connect(_on_view_picked)
 	inner.add_child(view)
+	_tabs = TabContainer.new()
+	_tabs.custom_minimum_size = Vector2(360, 0)
+	inner.add_child(_tabs)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(300, 0)
-	inner.add_child(scroll)
+	scroll.name = "Parameters"
+	_tabs.add_child(scroll)
 	_params_box = VBoxContainer.new()
 	_params_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_params_box)
+	keys = PuppeteerKeyPanel.new()
+	keys.view = view
+	keys.values_of = _slider_values_of
+	keys.set_slider = _set_slider
+	_tabs.add_child(keys)
+	view.handles_dragged.connect(keys.on_handles_dragged)
+	_tabs.tab_changed.connect(func(_i: int) -> void: keys.set_node(view.selected))
 
 	_timer = Timer.new()
 	_timer.wait_time = POLL_SECONDS
@@ -151,7 +165,10 @@ func set_document(doc: PuppeteerDocument) -> void:
 	document.changed.connect(_on_document_changed)
 	document.saved.connect(_refresh_buttons)
 	view.document = document
+	keys.document = document
 	_values.clear()
+	_param_sig = 0
+	_tree_sig = 0
 	_rebuild_all()
 	view.frame_figure()
 	_psd_applied = _psd_time()
@@ -203,10 +220,26 @@ func _on_document_changed(_what: String) -> void:
 func _rebuild_all() -> void:
 	_building = true
 	_rebuild_figure()
-	_rebuild_tree()
-	_rebuild_sliders()
+	var tree_sig := str(_tree_signature()).hash()
+	if tree_sig != _tree_sig:
+		_tree_sig = tree_sig
+		_rebuild_tree()
+	var param_sig := str(document.document.get("parameters", [])).hash() if document != null else 0
+	if param_sig != _param_sig:
+		_param_sig = param_sig
+		_rebuild_sliders()
 	_building = false
+	keys.refresh()
 	_refresh_buttons()
+
+
+## What the tree shows (so that moving a vertex does not rebuild the tree and the sliders).
+func _tree_signature() -> Array:
+	var out := []
+	if document != null:
+		for n: Dictionary in document.document.get("nodes", []):
+			out.append([n["id"], n.get("name", ""), n.get("parent", ""), n.get("draw_order", 0), n.get("hidden", false)])
+	return out
 
 
 func _rebuild_figure() -> void:
@@ -297,7 +330,8 @@ func _slider_row(p: Dictionary) -> Control:
 		if _building:
 			return
 		_values[id] = v
-		view.figure.set_parameter(id, v))
+		view.figure.set_parameter(id, v)
+		keys.refresh())
 	row.add_child(slider)
 	row.add_child(value_label)
 	label.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -308,11 +342,24 @@ func _slider_row(p: Dictionary) -> Control:
 	return row
 
 
+func _slider_values_of(ids: Array) -> Array:
+	var out := []
+	for id in ids:
+		out.append(float(_values.get(String(id), float(document.find_parameter(String(id)).get("default", 0.0)))))
+	return out
+
+
+func _set_slider(id: String, value: float) -> void:
+	if _sliders.has(id):
+		(_sliders[id] as HSlider).value = value
+
+
 func _on_tree_selected() -> void:
 	if _building:
 		return
 	var item := _tree.get_selected()
 	view.set_selected(String(item.get_metadata(0)) if item != null else "")
+	keys.set_node(view.selected)
 
 
 func _on_tree_edited() -> void:
@@ -329,6 +376,7 @@ func _on_view_picked(id: String) -> void:
 		(_items[id] as TreeItem).select(0)
 		_building = false
 	view.set_selected(id)
+	keys.set_node(id)
 
 
 func _refresh_buttons() -> void:

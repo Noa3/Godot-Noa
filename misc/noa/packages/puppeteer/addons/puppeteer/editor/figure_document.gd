@@ -221,6 +221,46 @@ func _remove_parameter(doc: Dictionary, id: String) -> void:
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Key shapes (see PuppeteerKeyShapes for the format). Each call is one undoable step; the same [param merge_key] in a row
+# (one drag with the mouse) makes one step.
+
+func get_binding(node_id: String, property: String, params: Array) -> Dictionary:
+	return PuppeteerKeyShapes.find_binding(document, node_id, property, params)
+
+
+## Makes a key at the given parameter values (a new binding starts as "no effect"; existing shapes stay as they are).
+func add_key(node_id: String, property: String, params: Array, at: Array) -> bool:
+	return _edit("Add key to %s" % node_id, "", func(doc: Dictionary) -> bool: return not PuppeteerKeyShapes.ensure_key(doc, node_id, property, params, at).is_empty())
+
+
+func set_key_value(node_id: String, property: String, params: Array, at: Array, value: Variant, merge_key := "") -> bool:
+	return _edit("Set %s of %s" % [property, node_id], merge_key, func(doc: Dictionary) -> bool: return PuppeteerKeyShapes.set_value(doc, node_id, property, params, at, value))
+
+
+## Moves vertices (or lattice points) of a mesh (or warp) at the key for the current parameter values. [param deltas] are in the
+## space the points are stored in (see [method PuppeteerRuntime.get_local_points]).
+func add_offsets(node_id: String, params: Array, at: Array, indices: PackedInt32Array, deltas: PackedVector2Array, merge_key := "") -> bool:
+	return _edit("Move points of %s" % node_id, merge_key, func(doc: Dictionary) -> bool: return PuppeteerKeyShapes.add_offsets(doc, node_id, params, at, indices, deltas))
+
+
+func remove_key(node_id: String, property: String, params: Array, axis: int, at_value: float) -> bool:
+	return _edit("Remove key of %s" % node_id, "", func(doc: Dictionary) -> bool: return PuppeteerKeyShapes.remove_key(doc, node_id, property, params, axis, at_value))
+
+
+func remove_binding(node_id: String, property: String, params: Array) -> bool:
+	return _edit("Remove key shape of %s" % node_id, "", func(doc: Dictionary) -> bool: return PuppeteerKeyShapes.remove_binding(doc, node_id, property, params))
+
+
+## Runs [param edit] on a copy of the document; if it returns true the result is one undoable step.
+func _edit(action: String, merge_key: String, edit: Callable) -> bool:
+	var next := document.duplicate(true)
+	if not edit.call(next):
+		return false
+	set_state(action, next, images, merge_key)
+	return true
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Files
 
 ## Writes the figure and its pictures. The pictures go next to the figure as "<name>_atlas.png" (or "_atlas_2.png", ...).

@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="HDR calibration test"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+viewport/hdr_2d=true

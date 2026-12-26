@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HDRCalibration" inherits="Control" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A full screen panel that lets the player calibrate HDR output.
+	</brief_description>
+	<description>
+		A calibration screen for games that use HDR output. The player sets two values:
+		- The [b]peak brightness[/b] of the screen. A bright field shows one square per brightness step; a square that cannot be told from the field is as bright as, or brighter than, what the screen can show.
+		- The [b]paper white[/b], also called reference luminance: how bright "white" is, which sets the brightness of menus and text.
+		The values are the same ones the operating system reports and that [method DisplayServer.window_set_hdr_output_max_luminance] and [method DisplayServer.window_set_hdr_output_reference_luminance] take, in nits (cd/m²). They are applied to the window the panel is in, and can be stored in the game's settings with [method save_settings] and [method load_settings]. Negative values mean that the values of the operating system are used.
+		The panel draws colors above [code]1.0[/code], so it needs [member Window.hdr_output_requested] and the project setting [member ProjectSettings.rendering/viewport/hdr_2d]. Without HDR output it still works and says so.
+		Keys: [kbd]Tab[/kbd] switches the test, [kbd]Left[/kbd] and [kbd]Right[/kbd] change the value ([kbd]Ctrl[/kbd] for fine steps), [kbd]R[/kbd] goes back to the system values, [kbd]Enter[/kbd] emits [signal confirmed] and [kbd]Escape[/kbd] emits [signal canceled].
+		[b]Note:[/b] The luminance of the maximum is only used on macOS and Windows, and the reference luminance only on Windows. On other platforms the values of the operating system are used.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_settings">
+			<return type="void" />
+			<description>
+				Sends the chosen values to the window that this panel is in. This is done automatically when [member auto_apply] is [code]true[/code].
+			</description>
+		</method>
+		<method name="get_linear_value_for_nits" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="nits" type="float" />
+			<description>
+				Returns the linear color value (where [code]1.0[/code] is the reference white) that shows [param nits] with the current settings.
+			</description>
+		</method>
+		<method name="is_hdr_output_active" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if HDR output is currently enabled for the window this panel is in.
+			</description>
+		</method>
+		<method name="load_settings">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Reads the values from the [code]hdr[/code] section of a [ConfigFile] at [param path] and sets them.
+			</description>
+		</method>
+		<method name="reset_to_system">
+			<return type="void" />
+			<description>
+				Goes back to the luminance values of the operating system.
+			</description>
+		</method>
+		<method name="save_settings" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Writes the values to the [code]hdr[/code] section of a [ConfigFile] at [param path]. Other sections of an existing file are kept.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_apply" type="bool" setter="set_auto_apply" getter="is_auto_apply" default="true">
+			If [code]true[/code], every change is applied to the window at once.
+		</member>
+		<member name="max_luminance" type="float" setter="set_max_luminance" getter="get_max_luminance" default="-1.0">
+			The maximum luminance of the screen in nits. A negative value uses the one of the operating system. Values are limited to the steps of the test, [code]200[/code] to [code]4000[/code].
+		</member>
+		<member name="reference_luminance" type="float" setter="set_reference_luminance" getter="get_reference_luminance" default="-1.0">
+			The reference white luminance in nits. A negative value uses the one of the operating system. Values are limited to [code]80[/code] to [code]500[/code].
+		</member>
+		<member name="section" type="int" setter="set_section" getter="get_section" enum="HDRCalibration.Section" default="0">
+			The test that the keys change.
+		</member>
+	</members>
+	<signals>
+		<signal name="canceled">
+			<description>
+				Emitted when the player presses [kbd]Escape[/kbd].
+			</description>
+		</signal>
+		<signal name="confirmed">
+			<description>
+				Emitted when the player presses [kbd]Enter[/kbd].
+			</description>
+		</signal>
+		<signal name="settings_changed">
+			<param index="0" name="reference_luminance" type="float" />
+			<param index="1" name="max_luminance" type="float" />
+			<description>
+				Emitted when one of the values changed.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SECTION_PEAK" value="0" enum="Section">
+			The peak brightness test.
+		</constant>
+		<constant name="SECTION_PAPER_WHITE" value="1" enum="Section">
+			The paper white test.
+		</constant>
+	</constants>
+</class>

@@ -67,6 +67,9 @@
 		<member name="acceleration" type="float" setter="set_acceleration" getter="get_acceleration" default="8.0">
 			How fast the speed changes, in meters per second squared. [code]0[/code] changes the speed at once.
 		</member>
+		<member name="agent_type" type="String" setter="set_agent_type" getter="get_agent_type" default="&quot;&quot;">
+			The name of the agent type from the project settings (see [NavigationAgentTypes]). The agent searches its path on the navigation map of that type, so it needs a [NavigationSurface3D] of the same type. An empty or unknown name means the default map.
+		</member>
 		<member name="angular_speed" type="float" setter="set_angular_speed" getter="get_angular_speed" default="120.0">
 			How fast the parent turns towards its direction of movement, in degrees per second. The parent looks along its [code]-Z[/code] axis, the way [method Node3D.look_at] expects. [code]0[/code] stops turning.
 		</member>

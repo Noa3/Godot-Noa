@@ -47,6 +47,7 @@ class NavigationMover3D : public NavigationAgent3D {
 	bool update_rotation = true;
 	bool use_gravity = true;
 	bool stopped = false;
+	String agent_type;
 
 	Vector3 current_velocity;
 	real_t pending_delta = 0.0;
@@ -56,6 +57,7 @@ class NavigationMover3D : public NavigationAgent3D {
 	void _physics_step(double p_delta);
 	void _apply_velocity(const Vector3 &p_velocity, real_t p_delta);
 	void _on_velocity_computed(const Vector3 &p_safe_velocity);
+	void _apply_agent_type();
 
 protected:
 	static void _bind_methods();
@@ -88,6 +90,8 @@ public:
 	bool get_use_gravity() const;
 	void set_stopped(bool p_stopped);
 	bool is_stopped() const;
+	void set_agent_type(const String &p_type);
+	String get_agent_type() const;
 
 	bool set_destination(const Vector3 &p_position);
 	Vector3 get_destination() const;

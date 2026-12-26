@@ -1,0 +1,158 @@
+# Prozedurale Texturen (Paket `noa_textures`)
+
+Ziel: Entwickler bauen Texturen als Graph (wie in Substance Designer oder Material Maker) und liefern im Spiel
+nur das **Rezept** aus. Die Texturen entstehen beim Laden auf dem Rechner des Spielers. Das macht Spiele sehr klein
+(Zahlen unten). Das Paket ist optional: Ohne es ist nichts davon im Editor oder im Spiel.
+
+Ort im Repository: `packages/procedural-textures/` (ein Godot-Projekt, das zugleich das Test-Projekt ist; das
+Plug-in liegt in `addons/noa_textures`). Installieren: den Ordner `addons/noa_textures` ins Projekt kopieren und
+das Plug-in aktivieren (es trägt die Autoloads ein).
+
+## Entscheidung: Material Maker als Grundlage, nicht der VisualShader
+
+Geprüft am Code von Material Maker (MIT, Stand 2026-12-24) und am VisualShader dieses Forks:
+
+| | VisualShader | Material Maker |
+|---|---|---|
+| Datenfluss | Wert-Fluss: jeder Knoten bekommt fertige Zwischenwerte | **Funktions-Eingänge**: ein Knoten bekommt seinen Eingang als Funktion `in(uv)` und darf ihn an beliebigen Stellen neu auswerten |
+| Blur, Warp, Tiler, Kantenabnutzung | geht nicht ohne Puffer | geht direkt, auflösungsfrei, ohne Zwischentextur |
+| Mehrere Durchgänge (Distanz, Mehrfach-Blur) | kein Konzept | Puffer-Knoten und Iterations-Puffer, eigene Compute-Läufe |
+| Ausgabe | ein Shader pro Modus | mehrere Kanäle (Albedo, ORM, Normal, Höhe, Emission, ...) aus einem Graph |
+| Bestand | im Fork | 415 fertige Knoten und viele Graphen der Community (`.ptex`) |
+
+Der VisualShader müsste dafür im Kern umgebaut werden (neue Port-Art, Code je Knoten als Funktion). Das kollidiert
+mit dem Editor-Thread und bringt nichts, was Material Maker nicht schon hat. Darum: Datenmodell und Erzeugung aus
+Material Maker (Lizenz MIT, Hinweis bleibt), die Oberfläche später auf den allgemeinen Klassen des Graph-Editors
+(`ShaderGraphBlackboard`, `ShaderGraphInspector`, schwebende Felder), damit beides wie ein Editor wirkt.
+Vorhandene `.ptex`-Dateien aus Material Maker laufen unverändert.
+
+## Aufbau
+
+```
+packages/procedural-textures/addons/noa_textures/
+  plugin.gd, plugin.cfg   Editor: Autoloads, Export-Filter, Inspector-Knöpfe (nur im Editor)
+  editor/                 Export-Plugin, Inspector-Plugin, Minifier (nicht im Spiel)
+  runtime/                TextureGraph (Resource), TextureGraphs (Autoload, Warteschlange), Cache, Ergebnis
+  engine/ types/ parser/  Material-Maker-Erzeugung (gekürzt, siehe CHANGES-FROM-MATERIAL-MAKER.md)
+  nodes/                  415 Knoten (.mmg); im Export nur die benutzten
+  examples/               10 Beispielgraphen (Ziegel, Stein, Holz, Lava, Marmor, ...)
+```
+
+## Drei Wege, vom Entwickler pro Graph gewählt
+
+1. **Beim Export backen** (`TextureGraph.bake_to_files(prefix)` oder der Knopf „Bake to files“ im Inspector):
+   schreibt normale Bilddateien (`_albedo.png`, `_orm.png`, `_normal.png`, `_height.exr`, ...). Der Editor
+   importiert sie wie jede Textur (VRAM-Kompression, Mipmaps). Mit `baked_folder` am Graph lädt das Spiel diese
+   Dateien statt zu erzeugen; Rezept, Knoten und Erzeuger kommen dann nicht in den Export. Der einzige Weg für den
+   Compatibility-Renderer und Web.
+2. **Beim Spielstart erzeugen**: `var result := await graph.generate()` (etwa im Ladebildschirm, vor oder zusammen
+   mit dem Shader-Warm-up). `result.create_material()` oder `result.apply_to(material)` füllt ein
+   `StandardMaterial3D`; die einzelnen Texturen stehen in `result.textures["albedo"|"orm"|"emission"|"normal"|"height"|"sss"]`.
+3. **Im Spiel nachladen** über die Warteschlange: `var r := TextureGraphs.request(graph, priority)`;
+   `await r.wait()` oder `r.completed`. Höhere Priorität zuerst, `r.cancel()` bricht ab, solange es nicht läuft,
+   `TextureGraphs.paused = true` hält die Schlange an (Cutscenes). Die GPU-Arbeit läuft auf einem eigenen
+   RenderingDevice in einem eigenen Thread, Mipmaps und Formatumwandlung im Worker-Thread-Pool. Der Hauptthread
+   erzeugt nur die fertigen `ImageTexture` (ein Ergebnis pro Bild). Ein laufender Durchgang lässt sich auf der GPU
+   nicht mehr abbrechen, sein Ergebnis wird dann verworfen.
+
+Dazu kommt ein **Cache** unter `user://noa_texture_cache/` (Rezept, Größe, Seed und Parameter bestimmen den
+Schlüssel): der zweite Start braucht 2 ms statt Sekunden (Test: 4191 ms, danach 2 ms). 16-Bit-Höhe und Mipmaps
+bleiben darin erhalten.
+
+## Qualität
+
+- Zwischenstufen sind 16 Bit Gleitkomma (RGBA16F); Höhe bleibt als 16-Bit-Textur (R16F), Albedo, ORM, Normal und
+  Emission werden zum Schluss 8 Bit. Backen schreibt Höhe als EXR (16 Bit).
+- Normal: Ausgabe des Material-Knotens in Godots Ausrichtung; Mipmaps der Normal-Karte werden normalisiert.
+- ORM (Occlusion, Roughness, Metallic in einer Textur) spart zwei Texturen je Material; `apply_to` stellt die
+  Kanäle am `StandardMaterial3D` ein.
+- Nahtlos: gemessen an den zehn Beispielen (Schritt über den Rand gegenüber Schritt im Bild: 0,0 bis 2,0, Grenze
+  2,5), siehe `tests/run_tests.gd` `tiling`.
+- Mipmaps: Standard an.
+
+## Zahlen (lavapipe in der Cloud-Sandbox, ohne GPU; auf Noas PC wird es deutlich schneller sein, das ist ungemessen)
+
+Zehn Beispiel-Materialien bei 1024 × 1024, jeweils alle Kanäle:
+
+| | Größe |
+|---|---|
+| Rezepte (JSON, roh) | 95 KB (4 bis 35 KB je Material) |
+| Dieselben Texturen als PNG/EXR | 28,5 MB |
+| Dieselben Texturen als importierte, VRAM-komprimierte Texturen (BPTC/S3TC, mit Mipmaps) | **27,0 MB** |
+
+Das Spiel liefert also rund 0,35 % davon aus. Dazu kommt einmalig der Erzeuger: Quelltext von Engine und Laufzeit
+433 KB (zstd etwa 67 KB), und je Rezept die benutzten Knoten (nach dem Verkleinern im Export 15 bis 57 KB,
+zstd 4 bis 11 KB). Beispiel Ziegel: Rezept 16 KB + 11 Knoten gegenüber 3,4 MB Texturen.
+
+Erzeugungszeit (lavapipe, CPU-Emulation einer GPU, 1024², alle Kanäle): Ziegel 4,4 s, Stein 1,9 s, Holz 2,2 s,
+Lava 3,0 s, Marmor 8,6 s. Das sagt nur etwas über die Größenordnung; eine echte GPU rechnet diese Läufe in
+Millisekunden bis wenigen Zehntel-Sekunden (Messung auf dem PC steht aus).
+
+Startkosten eines Spiels, das das Paket enthält, aber beim Start keine Textur erzeugt: Thread, Renderinggerät,
+Knotenbibliothek und Generator-Skripte laden erst bei der ersten Anfrage. Die sieben Autoload-Skripte selbst kosten
+trotzdem Startzeit: gemessen auf der langsamen Cloud-Maschine (Quelltext, kein Export) 0,65 s ohne Paket und etwa
+0,85 s mit Paket (Schwankung ±50 ms, im Export sind die Skripte vorübersetzt, daher dort weniger; nicht gemessen).
+Wer ausschließlich gebackene Dateien lädt, schaltet das Plug-in vor dem Export ab (dann verschwinden die Autoloads) und
+hat keine Startkosten.
+
+## Export
+
+Das Export-Plugin nimmt nur auf, was die `TextureGraph`-Ressourcen des Projekts brauchen: die Rezepte (verkleinert),
+die Knoten-Dateien, die sie direkt oder über andere Knoten benutzen, ohne die Export-Vorlagen des Material-Knotens.
+Beispiele, Editor-Skripte und alle anderen Knoten bleiben draußen. Graphen mit `baked_folder` und vorhandenen
+Dateien bringen nichts davon mit. Die verkleinerten Dateien erzeugen Bild für Bild dasselbe Ergebnis (Test `minified`).
+Ein „fertiger Shader statt Erzeuger“ (Rezept im Editor zu GLSL-Passes übersetzen, im Spiel nur den Shader laufen
+lassen) ist die nächste Stufe, siehe unten.
+
+## Lizenz
+
+- Material Maker: MIT, Copyright 2018-present Rodolphe Suescun and contributors. Die Datei
+  `addons/noa_textures/LICENSE-MATERIAL-MAKER.md` muss mit ausgeliefert werden; `COPYRIGHT.txt` führt die Dateien.
+- Knotenbibliothek geprüft: in keinem der 399 Knoten, der Beispiele und `shader_functions.tres` steht ein Hinweis auf
+  fremde Quellen (gesucht nach Shadertoy, Quilez, Hoskins, Gustavson, Credit, Copyright, License, „based on“,
+  „taken from“, Links). Einzige Fundstelle: ein Kommentar, dass Matrixwerte aus Wikipedia (ITU-R BT.709) stammen
+  (Zahlen, keine Urheberschaft). Das ist **keine** Zusicherung, dass jede Rauschfunktion neu erfunden wurde: Material
+  Maker erklärt alle Dateien als MIT, wenn nicht anders vermerkt, und nichts ist anders vermerkt. Klassische
+  Rauschfunktionen und `rgb2hsv`/`hsv2rgb` kommen in vielen Projekten vor.
+- Bilder: keine Texturen von Material Makers Website, keine Bild-Knoten mit eingebetteten Bildern in den Beispielen
+  (geprüft). Nichts von Substance, nichts von Unity oder Unreal.
+
+## Grenzen (ehrlich)
+
+- **Renderer**: Erzeugen braucht ein RenderingDevice (Forward+ oder Mobile). Compatibility und Web: Backen.
+  Dann kommt aus `generate()` eine Fehlermeldung, wenn keine gebackenen Dateien da sind.
+- **Gleiche Bilder auf verschiedenen Grafikkarten**: Auf demselben Rechner und Treiber ist das Ergebnis
+  Bit für Bit gleich (Test `determinism`, lavapipe). Zwischen Grafikkarten ist es nicht garantiert: Material Makers
+  Zufallsfunktionen (`rand`, `rand2`, `rand3`) benutzen `fract(cos(...) * 43758.5)`, und `cos` ist auf GPUs nicht
+  bitgenau festgelegt. Muster mit Zufall (Flecken, Risse) können von Grafikkarte zu Grafikkarte leicht anders
+  aussehen; die Struktur bleibt gleich. Wer es bitgleich braucht, backt. Messung zwischen RTX 5090 und lavapipe
+  steht aus (`tests/compare_folders.py`).
+- **6 von 392 Knoten** rendern allein nicht (3D-/Netz-Knoten und Hilfsknoten: `brush_triplanar`, `mesh_3d`,
+  `sdf3d_bend`, `twist`, `bricks_nontileable`, `fast_blur_shader`); 7 weitere nur mit verbundenen Eingängen,
+  7 haben keine Bildausgabe (Material-Knoten). Der Test `nodes` listet sie.
+- Graphen mit Text-, SDF-, Mesh-Map-, Webcam- oder Pinsel-Knoten laden nicht (nicht übernommen).
+- **Noch nicht da**: Editor-Oberfläche für den Graphen (Stufe 2: eigenes GraphEdit auf den allgemeinen Klassen
+  des Graph-Editor-Threads, Knotenkatalog mit Suche, Vorschau je Knoten, Mehrkanal-Ausgabeknoten); bis dahin
+  werden Graphen in Material Maker selbst gebaut und als `.ptex` ins Projekt gelegt, die Inspector-Knöpfe
+  „Preview“ und „Bake to files“ gibt es schon. GPU-Kompression beim Erzeugen (`Image.compress` rechnet auf der
+  CPU und ist langsam, darum nicht Standard). Übersetzen eines Rezepts in fertige Shader (kleinster Export).
+  Mehrere Rezepte in einem Durchgang (Atlas). `.ptex` über den Import-Dialog als eigene Ressource.
+- Nur mit Godot 4.8 (Standard-Build) und lavapipe in der Cloud getestet, nicht mit dem Fork-Build, nicht auf einer
+  echten GPU, nicht im exportierten Spiel (der Export-Filter ist ungeprüft, es gibt in der Cloud keine Export-Vorlagen).
+
+## Tests
+
+Kommandos (im Ordner des Repos):
+
+    godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified
+
+- `nodes`: rendert jeden Knoten einmal (64²) und meldet, was nicht übersetzt.
+- `examples`: erzeugt die 10 Beispiele (256²).
+- `queue`: Priorität (2, 1, 0) und Abbrechen.
+- `cache`: zweiter Aufruf kommt aus dem Cache.
+- `determinism`: zweimal erzeugen, Bild bitgleich.
+- `tiling`: Naht-Messung über den Rand.
+- `minified`: verkleinerte Knoten- und Rezeptdateien geben dasselbe Bild.
+- Messung: `godot --path packages/procedural-textures res://tests/measure.tscn -- <Ordner> <Größe als Zweierpotenz>`
+  schreibt alle Beispiele als Dateien und gibt die Zeit aus; `tests/compare_folders.py` vergleicht zwei Ordner
+  (zwei Grafikkarten).

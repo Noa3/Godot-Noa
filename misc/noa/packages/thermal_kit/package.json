@@ -1,7 +1,7 @@
 {
 	"id": "thermal_kit",
 	"name": "Thermal Kit",
-	"version": "1.1.2",
+	"version": "1.1.3",
 	"description": "Catch overheating in the game: reads the device's heat state (Android thermal status and headroom, Linux sensors), falls back openly to frame-time pressure where a platform reports nothing, and lets the developer decide with rules when what reacts (3D resolution (works with DynamicResolution), frame rate cap, quality level, any property, groups of nodes, own code). Includes a simulated heat state and a debug overlay for testing without a phone. GDScript only, runs in every build of Godot-Noa.",
 	"install_to": "res://addons/thermal_kit",
 	"addon_dir": "addons/thermal_kit",

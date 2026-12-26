@@ -64,7 +64,7 @@ Welche Quelle auf welcher Plattform antwortet, steht im Bericht (`governor.forma
 | Plattform | Quelle | Stand |
 | --- | --- | --- |
 | Android 10 und neuer | `ThermalSourceAndroid`: Wärmestatus des Systems und ab Android 11 die Reserve-Vorhersage (`PowerManager`), über das mitgelieferte AndroidRuntime-Plugin der Engine | **auf einem echten Handy noch nicht ausprobiert**; die Umrechnung ist mit einem Ersatz-PowerManager getestet |
-| Linux, Steam Deck | `ThermalSourceLinux`: `/sys/class/thermal`, `/sys/class/hwmon` (CPU, Grafikkarte), Drossel-Zähler der CPU | geprüft mit einem nachgebauten `/sys`; die Schwellen (80, 88, 95, 100 °C) sind einstellbar |
+| Linux, Steam Deck | `ThermalSourceLinux`: `/sys/class/thermal`, `/sys/class/hwmon` (CPU, Grafikkarte), Drossel-Zähler der CPU; die Dateien liest ein Worker-Thread, `poll()` gibt die Werte des letzten fertigen Lesens zurück (ein Intervall alt) | geprüft mit einem nachgebauten `/sys`; die Schwellen (80, 88, 95, 100 °C) sind einstellbar |
 | Android unter 10, Windows, macOS, iOS, Web | keine Wärmequelle in dieser Version | Ersatz: `ThermalSourceLoad` misst, wie viele Bilder die Bildrate verfehlen. Das ist **eine Schätzung, kein Sensor**; sie wird als solche gemeldet und nur benutzt, wenn kein echter Sensor antwortet (oder mit `frame_time_always`) |
 
 Warum nicht mehr: Windows hat keine allgemeine Wärme-Schnittstelle für Spiele, und für iOS und macOS (`ProcessInfo.thermalState`) braucht es ein kleines Stück Engine-Code in Objective-C, das hier nicht auf einem Gerät geprüft werden konnte. Das ist eine mögliche zweite Stufe.

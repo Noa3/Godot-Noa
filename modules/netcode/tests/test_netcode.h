@@ -38,6 +38,7 @@
 #include "../net_snapshot_buffer.h"
 #include "../net_state_schema.h"
 
+#include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "scene/2d/node_2d.h"
 #include "scene/main/scene_tree.h"
@@ -643,6 +644,26 @@ TEST_CASE("[SceneTree][NetLagCompensator] a shot is tested against where the tar
 
 	memdelete(lag);
 	memdelete(target);
+}
+
+TEST_CASE("[NetSimulatedPeer] wrap_with_project_settings follows the project settings") {
+	Ref<FakePeer> fake;
+	fake.instantiate();
+	// Off by default: the same peer comes back.
+	CHECK(NetSimulatedPeer::wrap_with_project_settings(fake) == Ref<MultiplayerPeer>(fake));
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/enabled", true);
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/latency_ms", 80.0);
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/loss_percent", 5.0);
+	ERR_PRINT_OFF; // The warning that tells the developer that a bad connection is simulated.
+	Ref<MultiplayerPeer> wrapped = NetSimulatedPeer::wrap_with_project_settings(fake);
+	ERR_PRINT_ON;
+	NetSimulatedPeer *sim = Object::cast_to<NetSimulatedPeer>(wrapped.ptr());
+	REQUIRE(sim != nullptr);
+	CHECK(sim->get_latency() == doctest::Approx(0.08));
+	CHECK(sim->get_loss() == doctest::Approx(0.05));
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/enabled", false);
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/latency_ms", 0.0);
+	ProjectSettings::get_singleton()->set_setting("netcode/simulation/loss_percent", 0.0);
 }
 
 } // namespace TestNetcode

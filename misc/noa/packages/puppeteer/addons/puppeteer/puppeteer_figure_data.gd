@@ -130,6 +130,47 @@ static func validate(doc: Dictionary) -> PackedStringArray:
 			count = (keys[0] as Array).size() * (keys[1] as Array).size()
 		if count != (bd.get("values", []) as Array).size():
 			out.append("A binding of \"%s\" has %d values for %d key positions." % [String(bd.get("node", "?")), (bd.get("values", []) as Array).size(), count])
+	out.append_array(_validate_timed(doc, params))
+	return out
+
+
+## Spring physics, expressions and motions: ids once, only known sliders, keys in time order.
+static func _validate_timed(doc: Dictionary, params: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	for kind: String in ["physics", "expressions", "motions"]:
+		var seen := {}
+		for e: Variant in doc.get(kind, []):
+			if not (e is Dictionary) or not (e as Dictionary).has("id"):
+				out.append("An entry of \"%s\" has no \"id\"." % kind)
+				continue
+			var d: Dictionary = e
+			var id := String(d["id"])
+			if seen.has(id):
+				out.append("The %s id \"%s\" is used twice." % [kind, id])
+			seen[id] = true
+			match kind:
+				"physics":
+					var o: Variant = d.get("output")
+					if not (o is Dictionary) or not params.has(String((o as Dictionary).get("param", ""))):
+						out.append("Spring \"%s\" has no known output slider." % id)
+					for inp: Variant in d.get("inputs", []):
+						if not (inp is Dictionary) or not params.has(String((inp as Dictionary).get("param", ""))):
+							out.append("Spring \"%s\" has an unknown input slider." % id)
+				"expressions":
+					for en: Variant in d.get("entries", []):
+						if not (en is Dictionary) or not params.has(String((en as Dictionary).get("param", ""))) or not (en as Dictionary).has("value"):
+							out.append("Expression \"%s\" has an entry for an unknown slider or without a value." % id)
+				"motions":
+					for c: Variant in d.get("curves", []):
+						if not (c is Dictionary) or not params.has(String((c as Dictionary).get("param", ""))):
+							out.append("Motion \"%s\" has a curve for an unknown slider." % id)
+							continue
+						var last := -INF
+						for k: Variant in (c as Dictionary).get("keys", []):
+							if not (k is Array) or (k as Array).size() != 2 or float(k[0]) < last:
+								out.append("Motion \"%s\", slider \"%s\": keys must be [time, value] in time order." % [id, String(c["param"])])
+								break
+							last = float(k[0])
 	return out
 
 

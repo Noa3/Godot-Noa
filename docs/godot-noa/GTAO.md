@@ -43,7 +43,7 @@ Bild: `/mnt/project-files/ao/ao_vergleich.png` (aus / SSAO / GTAO, gleiche Szene
 
 - Bildzeit (ms) am PC: SSAO gegen GTAO je Qualitätsstufe, 1080p und 4K.
 - HBAO als zweite Art (eigene Umsetzung nach dem Paper; NVIDIA HBAO+ ist unter der NVIDIA-1-Way-Lizenz und wird nicht verwendet). Bleibt nur, wenn es bei ähnlicher Qualität schneller als GTAO oder bei gleicher Zeit besser als SSAO ist.
-- Günstige Mobile-Variante, Volume-Überschreibung (Art, Intensität, Radius mit Überblendung), AO per Raytracing.
+- Günstige Mobile-Variante, AO per Raytracing. Die Volume-Überschreibung (Art, Radius, Stärke, Potenz mit Überblendung) ist `PostProcessAmbientOcclusion` im Modul `post_process`, siehe `POSTPROCESSING.md`.
 
 ## Prüfen am PC
 

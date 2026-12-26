@@ -112,7 +112,8 @@ void TiledFrame::_bind_methods() {
 }
 
 int TiledFrame::get_tile_id() const {
-	return frame ? frame->getTileId() : 0;
+	// Tileson stores the frame's tile id incremented by one; return the 0-based local id like TiledTile::get_id().
+	return frame ? int(frame->getTileId()) - 1 : -1;
 }
 int TiledFrame::get_duration() const {
 	return frame ? frame->getDuration() : 0;

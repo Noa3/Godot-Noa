@@ -177,6 +177,10 @@ Error TiledXMLParser::simple_element(const String &element_name, const Dictionar
 		} else if (dict_key == "frame" || dict_key == "property") {
 			Dictionary dict;
 			insert_attributes(dict, attribs);
+			if (dict_key == "property" && !dict.has("type")) {
+				// Tiled omits the type attribute for string properties.
+				dict["type"] = "string";
+			}
 			_current_array.push_back(dict);
 			if (dict.has("type") && String(dict["type"]) == "list") {
 				_current_dictionary = dict;

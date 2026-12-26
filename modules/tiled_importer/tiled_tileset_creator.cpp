@@ -179,7 +179,10 @@ TileData *TiledTilesetCreator::create_tile_if_not_existing_and_get_tiledata(int 
 		if (tile_at_coords == Vector2i(-1, -1)) {
 			_current_atlas_source->create_tile(tile_coords);
 		} else if (tile_at_coords != tile_coords) {
-			ERR_PRINT("WARNING: tile_at_coords not equal tile_coords! -> Tile skipped");
+			// Tiles that are frames of another tile's animation have no tile of their own in Godot.
+			if (_current_atlas_source->get_tile_animation_frames_count(tile_at_coords) <= 1) {
+				ERR_PRINT("WARNING: tile_at_coords not equal tile_coords! -> Tile skipped");
+			}
 			return nullptr;
 		}
 		return _current_atlas_source->get_tile_data(tile_coords, 0);

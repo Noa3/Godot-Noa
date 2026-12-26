@@ -86,6 +86,7 @@
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_about.h"
 #include "editor/gui/editor_bottom_panel.h"
+#include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
@@ -9120,6 +9121,7 @@ EditorNode::EditorNode() {
 	main_vsplit->set_vertical(true);
 	main_vsplit->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	main_vbox->add_child(main_vsplit);
+	main_vbox->add_child(memnew(EditorStatusLine));
 
 	main_hsplit = memnew(DockSplitContainer);
 	main_hsplit->set_name("DockHSplitMain");

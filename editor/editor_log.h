@@ -180,6 +180,7 @@ private:
 	void _editor_settings_changed();
 
 protected:
+	static void _bind_methods();
 	void _notification(int p_what);
 	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
 

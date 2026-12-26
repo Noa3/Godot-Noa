@@ -17,7 +17,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCEN3 = ["stack", "heavy", "pyramid", "pile", "tunnel", "chain", "ghost", "roll", "many", "bigpile", "query", "vehicle", "determinism"]
-SCEN2 = ["stack", "heavy", "pyramid", "pile", "tunnel", "chain", "ghost", "roll", "query", "determinism"]
+SCEN2 = ["stack", "heavy", "pyramid", "pile", "tunnel", "chain", "hang", "ghost", "roll", "query", "determinism"]
 
 
 def make_project(engine3d, engine2d, extra):
@@ -37,9 +37,9 @@ def make_project(engine3d, engine2d, extra):
     return d
 
 
-def run_one(godot, project, script, scenario, timeout):
+def run_one(godot, project, script, scenario, timeout, extra=()):
     env = dict(os.environ, XDG_DATA_HOME=project + "/xdg", XDG_CONFIG_HOME=project + "/xdg", XDG_CACHE_HOME=project + "/xdg")
-    cmd = [godot, "--headless", "--fixed-fps", "60", "--path", project, "-s", script, "--", "scenario=" + scenario]
+    cmd = [godot, "--headless", "--fixed-fps", "60", "--path", project, "-s", script, "--", "scenario=" + scenario, *extra]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
@@ -55,6 +55,7 @@ def main():
     ap.add_argument("--engines", default="Jolt Physics,GodotPhysics3D")
     ap.add_argument("--dims", default="3d,2d")
     ap.add_argument("--scenarios", default="")
+    ap.add_argument("--arg", action="append", default=[], help="extra script argument, e.g. endmass=5")
     ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--setting", action="append", default=[], help="extra project setting section/name=value (value as in project.godot)")
     a = ap.parse_args()
@@ -68,9 +69,9 @@ def main():
             for sc in (SCEN3 if dim == "3d" else SCEN2):
                 if wanted and sc not in wanted:
                     continue
-                lines, errors = run_one(a.godot, project, script, sc, a.timeout)
+                lines, errors = run_one(a.godot, project, script, sc, a.timeout, a.arg)
                 if sc == "determinism" and lines:
-                    again, _ = run_one(a.godot, project, script, sc, a.timeout)
+                    again, _ = run_one(a.godot, project, script, sc, a.timeout, a.arg)
                     same = again == lines
                     lines = [lines[0] + " same_in_second_process=%s" % same]
                 for l in lines:

@@ -222,18 +222,21 @@ func chain() -> void:
 		j.node_b = j.get_path_to(b)
 		links.append(b)
 		prev = b
-	var st := {"worst": 0.0}
+	var st := {"worst": 0.0, "sum": 0.0, "n": 0}
 	var cb := func(_i: int) -> void:
 		for i in range(1, links.size()):
 			var a: RigidBody3D = links[i - 1]
 			var b: RigidBody3D = links[i]
 			var ea: Vector3 = a.global_transform * Vector3(link_len * 0.5, 0, 0)
 			var eb: Vector3 = b.global_transform * Vector3(-link_len * 0.5, 0, 0)
-			st.worst = maxf(st.worst, ea.distance_to(eb))
+			var gap := ea.distance_to(eb)
+			st.worst = maxf(st.worst, gap)
+			st.sum += gap
+			st.n += 1
 	var times := await Harness.run_ticks(self, 600, cb)
 	var last: RigidBody3D = links[links.size() - 1]
 	var speed_end := last.linear_velocity.length()
-	Harness.result("chain", {"links": count, "max_gap_m": st.worst, "end_speed": speed_end, "ms_tick": Harness.average(times)})
+	Harness.result("chain", {"links": count, "max_gap_m": st.worst, "mean_gap_m": st.sum / maxi(st.n, 1), "end_speed": speed_end, "ms_tick": Harness.average(times)})
 
 
 # A character walks at 5 m/s over a floor made of 200 boxes next to each other, then over a floor of one box. A snag shows as a drop of speed or a hop at a seam.

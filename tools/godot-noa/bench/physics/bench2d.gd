@@ -7,6 +7,7 @@ extends SceneTree
 const Harness := preload("res://harness.gd")
 
 var _world: Node2D
+var _end_mass := 20.0
 
 
 func _init() -> void:
@@ -18,7 +19,9 @@ func _start() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("scenario="):
 			name = a.substr(9)
-	var list: Array = ["stack", "heavy", "pyramid", "pile", "tunnel", "chain", "ghost", "roll", "query", "determinism"] if name == "all" else [name]
+		elif a.begins_with("endmass="):
+			_end_mass = float(a.substr(8))
+	var list: Array = ["stack", "heavy", "pyramid", "pile", "tunnel", "chain", "hang", "ghost", "roll", "query", "determinism"] if name == "all" else [name]
 	for s in list:
 		_world = Node2D.new()
 		root.add_child(_world)
@@ -206,7 +209,7 @@ func chain() -> void:
 		cs.shape = s
 		cs.rotation = PI / 2
 		b.add_child(cs)
-		b.mass = 1.0 if i < count - 1 else 20.0
+		b.mass = 1.0 if i < count - 1 else _end_mass
 		b.position = Vector2(link_len * (i + 0.5), -4000)
 		_world.add_child(b)
 		var j := PinJoint2D.new()
@@ -216,16 +219,61 @@ func chain() -> void:
 		j.node_b = j.get_path_to(b)
 		links.append(b)
 		prev = b
-	var st := {"worst": 0.0}
+	var st := {"worst": 0.0, "sum": 0.0, "n": 0}
 	var cb := func(_i: int) -> void:
 		for i in range(1, links.size()):
 			var a: RigidBody2D = links[i - 1]
 			var b: RigidBody2D = links[i]
 			var ea: Vector2 = a.global_transform * Vector2(link_len * 0.5, 0)
 			var eb: Vector2 = b.global_transform * Vector2(-link_len * 0.5, 0)
-			st.worst = maxf(st.worst, ea.distance_to(eb))
+			var gap := ea.distance_to(eb)
+			st.worst = maxf(st.worst, gap)
+			st.sum += gap
+			st.n += 1
 	var times := await Harness.run_ticks(self, 600, cb)
-	Harness.result("chain", {"links": count, "max_gap_px": st.worst, "end_speed": links[links.size() - 1].linear_velocity.length(), "ms_tick": Harness.average(times)})
+	Harness.result("chain", {"links": count, "max_gap_px": st.worst, "mean_gap_px": st.sum / maxi(st.n, 1), "end_speed": links[links.size() - 1].linear_velocity.length(), "ms_tick": Harness.average(times)})
+
+
+# The same chain, hanging straight down with a 20 times heavier end: the stretch of the joints from second 5 to 15, which depends less on chance than the swinging chain.
+func hang() -> void:
+	var anchor := StaticBody2D.new()
+	anchor.position = Vector2(0, -4000)
+	_world.add_child(anchor)
+	var links: Array = []
+	var prev: PhysicsBody2D = anchor
+	var link_len := 50.0
+	var count := 30
+	for i in count:
+		var b := RigidBody2D.new()
+		var cs := CollisionShape2D.new()
+		var s := CapsuleShape2D.new()
+		s.radius = 8.0
+		s.height = link_len + 16.0
+		cs.shape = s
+		b.add_child(cs)
+		b.mass = 1.0 if i < count - 1 else _end_mass
+		b.position = Vector2(0, -4000 + link_len * (i + 0.5))
+		_world.add_child(b)
+		var j := PinJoint2D.new()
+		j.position = Vector2(0, -4000 + link_len * i)
+		_world.add_child(j)
+		j.node_a = j.get_path_to(prev)
+		j.node_b = j.get_path_to(b)
+		links.append(b)
+		prev = b
+	var st := {"worst": 0.0, "sum": 0.0, "n": 0}
+	var cb := func(i: int) -> void:
+		if i < 300:
+			return
+		for k in range(1, links.size()):
+			var a: RigidBody2D = links[k - 1]
+			var b: RigidBody2D = links[k]
+			var gap: float = (a.global_transform * Vector2(0, link_len * 0.5)).distance_to(b.global_transform * Vector2(0, -link_len * 0.5))
+			st.worst = maxf(st.worst, gap)
+			st.sum += gap
+			st.n += 1
+	await Harness.run_ticks(self, 900, cb)
+	Harness.result("hang", {"end_mass": _end_mass, "links": count, "max_gap_px": st.worst, "mean_gap_px": st.sum / maxi(st.n, 1), "end_below_start_px": links[links.size() - 1].position.y - (-4000)})
 
 
 # A character (CharacterBody2D) runs at 500 px/s over 200 tiles of 100 px next to each other, then over one long box.

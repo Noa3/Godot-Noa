@@ -99,6 +99,10 @@ func _load_character(path: String) -> void:
 	(_find("Teeth_Lower") as MeshInstance3D).set_surface_override_material(0, mats.teeth())
 	(_find("Tongue") as MeshInstance3D).set_surface_override_material(0, mats.mucosa())
 	(_find("MouthInterior") as MeshInstance3D).set_surface_override_material(0, mats.mucosa())
+	for n in ["Caruncle_L", "Caruncle_R"]:
+		var cm := _find(n) as MeshInstance3D
+		if cm:
+			cm.set_surface_override_material(0, mats.caruncle())
 	for n in ["TearLine_L", "TearLine_R"]:
 		var tl := _find(n) as MeshInstance3D
 		if tl:

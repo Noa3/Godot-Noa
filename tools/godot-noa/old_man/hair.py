@@ -31,7 +31,7 @@ def push_out(strands, tree, head_v, vn, margin=0.0016):
 
 
 def make_strand(root, n, d0, length, pts=6, gravity=0.0, curl=0.0, rng=None, lift=0.35):
-    pts = int(np.clip(round(length * 140) + 3, max(pts, 5), 8))  # longer strands get more segments (no visible kinks)
+    pts = int(np.clip(round(length * (190 if length > 0.035 else 140)) + 3, max(pts, 5), 11 if length > 0.035 else 8))  # longer strands get more segments (no visible kinks)
     """Polyline from `root`. d0: wanted growth direction (will be tilted off the skin by `lift`)."""
     d = unit(d0 - n * np.dot(d0, n))
     d = unit(d * (1 - lift) + n * lift)
@@ -166,7 +166,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     out["Hair"] = ribbons(strands, 0.00020, rng, 0.07, refs, tone_for(len(strands), 0.08))
 
     # ---- beard and moustache
-    edge = ey - 0.072 + 0.030 * smooth(0.03, 0.085, np.abs(X))
+    edge = ey - 0.060 + 0.030 * smooth(0.03, 0.085, np.abs(X))
     cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
     lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
     mous = (Y > my + 0.008) & (Y < my + 0.024) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
@@ -177,8 +177,9 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     beard &= ~((np.abs(X) < 0.045) & (Y > my + 0.027))  # nothing on the nose and its flanks
     cand = np.nonzero(beard)[0]
     # thin out towards the upper edge of the cheeks and the neck
-    prob = (1 - 0.92 * smooth(edge[cand] - 0.03, edge[cand], Y[cand])) * (0.45 + 0.55 * smooth(0.652, 0.69, Y[cand]))
+    prob = (1 - 0.92 * smooth(edge[cand] - 0.03, edge[cand], Y[cand]) * smooth(0.035, 0.055, np.abs(X[cand]))) * (0.45 + 0.55 * smooth(0.652, 0.69, Y[cand]))
     cand = cand[rng.random(len(cand)) < prob]
+    print('beard cand', len(cand), 'cheek', int(cheek.sum()), 'lower', int(lower.sum()), 'mous', int(mous.sum()))
     pick = rng.choice(cand, size=min(90000, 4 * len(cand)), replace=True)
     strands, refs = [], []
     def clump_vec(r):
@@ -187,6 +188,8 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
         g = np.random.default_rng(abs(hash(k)) % (2**32))
         return g.standard_normal(3), g.uniform(0.6, 1.5)
     for pi_, i in enumerate(pick):
+        if abs(X[i]) > 0.04 and Y[i] > edge[i] - 0.004 and rng.random() < 0.8:
+            continue
         under = pi_ % 3 == 0  # every third strand is a short dense undercoat that hides the skin
         r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
         cv, cl = clump_vec(r_)
@@ -202,12 +205,22 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             ln = (rng.uniform(0.006, 0.014) * (1 - low) + rng.uniform(0.016, 0.038) * low) * cl * (1.5 if rng.random() < 0.07 else 1.0)
         strands.append(make_strand(r_, n_, flow, ln * rng.uniform(0.55, 1.45) * (0.35 if under else 1.0), 4, gravity=0.3, curl=1.0, rng=rng, lift=0.5))
         refs.append(n_)
+    # No hair on the nose or its flanks, whatever the emitter did: drop strands whose root or any point lies there.
+    def in_nose(p):  # hard box: the nose bridge and the nostril flanks, never any hair
+        return (np.abs(p[..., 0]) < 0.052) & (p[..., 1] > my + 0.030) & (p[..., 2] > ez - 0.005)
+    def fade_w(p):  # soft ragged fade at the upper edge of the moustache and on the cheeks beside the nose
+        w_ = smooth(my + 0.004, my + 0.024, p[..., 1]) * smooth(0.085, 0.045, np.abs(p[..., 0])) * (p[..., 2] > ez - 0.02)
+        return float(w_.max())
     strands = push_out(strands, tree, head_v, vn, 0.0012)
+    keep = [i for i, s_ in enumerate(strands) if not in_nose(s_).any() and rng.random() >= fade_w(s_) ** 0.8]
+    strands = [strands[i] for i in keep]
+    refs = [refs[i] for i in keep]
+    print("beard strands %d, with a root or point in the nose box: %d" % (len(strands), sum(int(in_nose(s_).any()) for s_ in strands)))
     out["Beard"] = ribbons(strands, 0.00021, rng, 0.08, refs, tone_for(len(strands), 0.12))
     return out
 
 
-def tear_lines(joints, lashes, radius=0.00030, seg=6):
+def tear_lines(joints, lashes, radius=0.00017, seg=5):
     """Thin tubes along the lid margins (upper row inner->outer, lower row outer->inner): the wet rim / tear meniscus.
     Positions come from the lash helper rows of the base mesh. Returns dict name -> (verts, faces)."""
     out = {}
@@ -234,10 +247,30 @@ def tear_lines(joints, lashes, radius=0.00030, seg=6):
             for j in range(seg):
                 ang = 2 * np.pi * j / seg
                 V.append(loop[i] + (a * np.cos(ang) + b * np.sin(ang)) * radius)
+        grng = np.random.default_rng(31 + side)
+        gap = np.zeros(n_pts, bool)
+        for _ in range(4):  # the wet line is partly broken, not a closed wire
+            g0 = int(grng.integers(0, n_pts - 5))
+            gap[g0:g0 + int(grng.integers(3, 7))] = True
         for i in range(n_pts - 1):
+            if gap[i]:
+                continue
             for j in range(seg):
                 a0, a1 = i * seg + j, i * seg + (j + 1) % seg
                 F.append((a0, a1, a1 + seg))
                 F.append((a0, a1 + seg, a0 + seg))
         out[nm] = (np.array(V), np.array(F))
+    return out
+
+
+def caruncles(joints, lashes):
+    """Centres (glTF space) of the lacrimal caruncle at the inner corner of each eye."""
+    out = {}
+    for side, nm, e, k2 in ((1, "Caruncle_L", np.array(joints["joint-l-eye"]), "l_eyelashes_2"),
+                            (-1, "Caruncle_R", np.array(joints["joint-r-eye"]), "r_eyelashes_2")):
+        H = lashes[k2]
+        d = np.linalg.norm(H - e, axis=1)
+        r = H[d < np.percentile(d, 50)]
+        inner = r[np.argmin(np.abs(r[:, 0]))]
+        out[nm] = inner + (e - inner) * 0.10 + np.array([0.0, -0.0004, -0.0012])
     return out

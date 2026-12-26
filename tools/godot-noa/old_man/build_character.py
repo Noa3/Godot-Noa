@@ -238,6 +238,7 @@ def main():
         uvl = me.uv_layers.new(name="UVMap")
         loop_uv = huv[np.array([l.vertex_index for l in me.loops])]
         uvl.data.foreach_set("uv", loop_uv.flatten())
+        me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))  # shared vertices: 3x smaller glTF
         ca = me.color_attributes.new(name="Col", type="BYTE_COLOR", domain="POINT")
         ca.data.foreach_set("color", np.concatenate([hcol, np.ones((len(hcol), 1))], 1).flatten().tolist())
         ob = bpy.data.objects.new(nm, me)
@@ -282,6 +283,10 @@ def main():
         ob = bpy.data.objects.new(nm, me)
         bpy.context.scene.collection.objects.link(ob)
         hair_objs.append(ob)
+    for nm, c_ in hair_mod.caruncles(jp, lashes).items():
+        ob = uv_ellipsoid(nm, M2B(c_), (0.0019, 0.0024, 0.0014))
+        for p_ in ob.data.polygons:
+            p_.use_smooth = True
     for o in (head, el, er, teeth_u, teeth_l, tongue, cavity):
         o.select_set(False)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, "oldman_geometry.blend"))

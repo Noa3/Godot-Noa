@@ -310,8 +310,29 @@ def main():
     crepe = (ndi.gaussian_filter(rng.standard_normal((n, n)).astype(np.float32), (0.5 / mm_px, 0.25 / mm_px)))
     H += 0.07 * crepe / (crepe.std() + 1e-6) * (1 - 0.35 * scalp_f) * (1 - 0.7 * lips_f)
     # orange-peel relief (about 0.8 to 1.6 mm cells): breaks up smooth cheeks and the nose
-    peel = noise2d(n, 0.9 / mm_px, 97, 2) - 0.5
-    H += 0.07 * peel / (peel.std() + 1e-6) * (1 - 0.3 * scalp_f) * (1 - 0.85 * lips_f)
+    def nz_xy(cell_x_mm, cell_y_mm, seed):
+        # value noise in the 3D face frame (x lateral, y up), so the grain can be stretched along the face, not along UV axes
+        g = np.random.default_rng(seed).random((512, 512)).astype(np.float32)
+        g = ndi.gaussian_filter(g, 1.0, mode="wrap")
+        cx, cy = cell_x_mm / 1000.0, cell_y_mm / 1000.0
+        u_ = ((x / cx) % 500).astype(np.float32)
+        v_ = ((y / cy) % 500).astype(np.float32)
+        z_ = ndi.map_coordinates(g, [v_.ravel(), u_.ravel()], order=1, mode="wrap").reshape(x.shape).astype(np.float32)
+        del u_, v_
+        return ((z_ - z_.mean()) / (z_.std() + 1e-6)).astype(np.float32)
+    peel_fine = nz_xy(0.55, 0.55, 97)      # lids and temples: very fine
+    peel_nose = nz_xy(1.7, 1.5, 98)        # nose and cheeks near it: coarse, pitted
+    peel_fore = nz_xy(4.5, 1.0, 99)        # forehead: stretched sideways between the creases
+    peel_cheek = nz_xy(1.0, 1.4, 96)       # cheeks: medium, slightly vertical
+    w_fore = smooth(ey + 0.03, ey + 0.05, y) * facefront
+    w_nose = np.clip(smooth(0.03, 0.012, np.abs(x)) * smooth(ey + 0.01, ey - 0.02, y) * smooth(my, my + 0.02, y), 0, 1)
+    w_fine = np.clip(lids_f * 1.5 + smooth(0.03, 0.012, np.minimum(np.hypot(x - eL[0], y - eL[1]), np.hypot(x - eR[0], y - eR[1]))), 0, 1)
+    w_cheek = np.clip(1 - w_fore - w_nose - w_fine, 0, 1)
+    wsum = w_fore + w_nose + w_fine + w_cheek + 1e-6
+    peel = (w_fore * peel_fore + w_nose * peel_nose + w_fine * peel_fine + w_cheek * peel_cheek) / np.sqrt(wsum)
+    H += 0.07 * peel * (1 - 0.3 * scalp_f) * (1 - 0.85 * lips_f)
+    del peel, peel_fine, peel_nose, peel_fore, peel_cheek, w_fore, w_nose, w_fine, w_cheek, wsum
+    import gc; gc.collect()
     # weathered leather network: short crossing fine creases on cheeks, temples and under the eyes
     cheek_z = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
     zone = np.clip(cheek_z * 1.4 + smooth(0.052, 0.07, np.abs(x)) * smooth(ey - 0.03, ey + 0.0, y) * smooth(ey + 0.05, ey + 0.03, y) * facefront +

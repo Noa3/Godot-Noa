@@ -37,6 +37,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Addressables / AssetBundles | PCK/DLC-Pakete | 🟡 | C | |
 | Console (Collapse, Clear on Play, Error Pause, Filter) | Output-Dock hat Collapse (aufeinanderfolgende), Typfilter, Clear-on-Play; fehlt: Error Pause | 🟡 | B | **Error Pause erledigt** (Projekt → Werkzeuge → Console: Toggle Error Pause); Ort/Aussehen gehört dem Editor-Thread |
 | Profiler / Frame Debugger | Debugger-Profiler, kein Frame Debugger | 🟡 | C | |
+| Project Auditor (findet Probleme vor dem Build) | nichts Vergleichbares | ❌ | B | **Stufe 1 erledigt**: Modul `project_checker` (Projekt → Tools → Project Checker, auch per Kommandozeile), siehe `PROJECT_CHECKER.md` |
 | Build Profiles (Szenenliste, Plattform, Overrides) | Export-Presets | 🟡 | A | **Stufe 1 erledigt**: Dialog Projekt → Tools → Build Profiles (Szenenliste, Export-Presets), Export nimmt nur Szenen der Liste plus Abhängigkeiten und Hauptszene. Offen: Unity-Overrides je Profil, Abschnitt „ungenutzten Code weglassen“ (Export-Thread) |
 | Editor-Skripting (`[MenuItem]`, CustomEditor, Gizmos, `[ExecuteInEditMode]`) | EditorPlugin, `@tool` | ✅ | – | Doku-Mapping |
 

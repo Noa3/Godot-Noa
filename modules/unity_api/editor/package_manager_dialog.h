@@ -80,6 +80,7 @@ class PackageManagerPlugin : public EditorPlugin {
 	void _remove_pressed();
 	void _remove_confirmed();
 	void _restore_pressed();
+	void _take_over_pressed();
 	void _extensions_pressed();
 
 public:

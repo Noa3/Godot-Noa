@@ -78,6 +78,21 @@ public:
 	static Dictionary remove(const String &p_name);
 	// Installs the packages of packages.json that are missing, e.g. after cloning the project.
 	static Dictionary restore();
+
+	// Git and installed packages. A package folder that the package manager creates gets a .gitignore with "*", so
+	// Git skips the unchanged package (it can always be loaded again from packages.json). The project setting
+	// godot_noa/packages/keep_in_git (default off) turns that off for new packages; a package whose entry says
+	// "no_redistribute" (its license forbids passing it on) is ignored in any case. Folders that already
+	// exist are left as they are.
+	static bool keep_in_git();
+	static void protect_from_git(const String &p_res_dir, bool p_force_ignore = false);
+	// SHA-256 over the names and file hashes of a folder (the root .gitignore is left out).
+	static String tree_hash(const String &p_res_dir);
+	// Ids (package names and extension ids) whose folder differs from what was installed and that were not
+	// taken over; such changes stay out of Git, so the dialog warns about them.
+	static PackedStringArray get_modified();
+	// "Take over": removes the .gitignore so that the package is committed like own code, and remembers that.
+	static Dictionary adopt(const String &p_name);
 };
 
 #endif // TOOLS_ENABLED

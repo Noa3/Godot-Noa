@@ -81,5 +81,53 @@ func _enter_tree():
 	ok = ok and done[0] != null and done[0].error == 0 and DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://packages/folderpkg"))
 	ok = ok and PackageLock.get_missing().is_empty()
 
+	# The per-computer store: the installed archive is kept by hash and found again, a damaged one is dropped.
+	var store := base.path_join("store")
+	ExtensionCatalog.set_store_dir(store)
+	ok = ok and ExtensionCatalog.store_find(sha) == ""
+	var e2: Dictionary = ExtensionCatalog.entry_from_record("ext_a", manifest.extensions.ext_a)
+	OS.execute("rm", ["-rf", ProjectSettings.globalize_path("res://addons/ext_a")])
+	r = ExtensionCatalog.install_archive(e2, zip, true)
+	ok = ok and r.error == 0
+	var stored: String = ExtensionCatalog.store_find(sha)
+	print("stored: ", stored)
+	ok = ok and stored != "" and FileAccess.get_sha256(stored) == sha
+	var damaged := FileAccess.open(stored, FileAccess.WRITE)
+	damaged.store_string("broken")
+	damaged.close()
+	ok = ok and ExtensionCatalog.store_find(sha) == "" and not FileAccess.file_exists(stored)
+
+	# Git skips an unchanged package; a change is noticed; "Take Over" commits it; license-bound ones cannot be taken over.
+	ok = ok and FileAccess.get_file_as_string("res://addons/ext_a/.gitignore").contains("\n*\n")
+	ok = ok and FileAccess.get_file_as_string("res://packages/folderpkg/.gitignore").contains("\n*\n")
+	ok = ok and PackageManager.get_modified().is_empty()
+	var w := FileAccess.open("res://packages/folderpkg/new.txt", FileAccess.WRITE)
+	w.store_string("mine")
+	w.close()
+	ok = ok and PackageManager.get_modified() == PackedStringArray(["folderpkg"])
+	r = PackageManager.adopt("folderpkg")
+	print("adopt: ", r)
+	ok = ok and r.error == 0 and not FileAccess.file_exists("res://packages/folderpkg/.gitignore")
+	ok = ok and PackageManager.get_modified().is_empty()
+	# Updating a package that was taken over does not bring the .gitignore back.
+	r = PackageManager.update("folderpkg")
+	print("update: ", r)
+	ok = ok and not FileAccess.file_exists("res://packages/folderpkg/.gitignore")
+	var nr_zip := base.path_join("nr.zip")
+	_zip(nr_zip, {"n.txt": "N"})
+	var nr := {"id": "nr_ext", "name": "NR", "version": "1", "install_to": "res://addons/nr_ext", "sha256": FileAccess.get_sha256(nr_zip), "download_url": "https://example.com/n.zip", "no_redistribute": true}
+	var nre: Dictionary = ExtensionCatalog.parse_entry(JSON.stringify(nr)).entry
+	ok = ok and nre.no_redistribute
+	ProjectSettings.set_setting("godot_noa/packages/keep_in_git", true)
+	r = ExtensionCatalog.install_archive(nre, nr_zip, true)
+	ok = ok and r.error == 0 and FileAccess.file_exists("res://addons/nr_ext/.gitignore")
+	r = PackageManager.adopt("nr_ext")
+	ok = ok and r.error == ERR_UNAUTHORIZED and FileAccess.file_exists("res://addons/nr_ext/.gitignore")
+	# With the setting on, other new packages are not ignored.
+	r = ExtensionCatalog.install_archive(ExtensionCatalog.entry_from_record("ext_a", manifest.extensions.ext_a), zip, true)
+	ok = ok and r.error == 0 and FileAccess.file_exists("res://addons/ext_a/.gitignore") # existing folder keeps its state
+	ExtensionCatalog.remove_extension("nr_ext")
+	ExtensionCatalog.set_store_dir("")
+
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	get_tree().quit()

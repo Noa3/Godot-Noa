@@ -2,7 +2,9 @@
 
 Untersuchung, kein Code. Ziel (Noa): Unitys VFX Graph (Partikel-Effekte als Graph, auf der GPU) so weit übernehmen, wie es auf unseren Graph-Editor (`VisualShader` mit den Partikel-Funktionen, die Graph-Bedienung aus PR 198/212) passt.
 
-**Quellen und Grenzen.** Die Unity-Dokumentation (docs.unity3d.com) ist aus der Cloud nicht erreichbar (Netzwerk gesperrt), daher ist die Tabelle aus dem öffentlich dokumentierten Aufbau des VFX Graph zusammengestellt und noch **nicht Zeile für Zeile gegen die Handbuchseiten geprüft**. Kein Unity-Code, keine Dekompilierung. Sinnvoll wäre: Noa erlaubt `docs.unity3d.com` für die Cloud, oder wir prüfen die Tabelle am PC gegen das Handbuch und einen in Unity gebauten Beispiel-Effekt.
+**Quellen und Grenzen.** Nachgeführt am 2026-12-26: die Seiten des Unity-Handbuchs zu den Kontexten, zu Set Position (Cone), Velocity from Direction & Speed (Spherical), Conform to Sphere, Collision Shape und Kill Shape sind jetzt gelesen (Lesezugriff über die Websuche, curl bleibt gesperrt). Gelesen sind **nicht** alle Seiten: die Tabelle unten ist weiter aus dem Aufbau zusammengestellt, nur Spawn, Initialize, Update und die genannten Blöcke sind gegen das Handbuch geprüft. Der Spawn-Kontext hat dort Loop Duration, Loop Count, Delay Before Loop und Delay After Loop; Blöcke schreiben Attribute mit Composition (Set, Add, Multiply, Blend). Für Conform to Sphere nennt das Handbuch keine Formel. Kein Unity-Code, keine Dekompilierung.
+
+**Gebaut seit der Studie:** Schritt 2 als zehn Knoten (PR 327, `VFX_GRAPH_BLOECKE.md`), Schritt 1 als Erweiterung von `ParticleSystem3D` (Schleifenzahl, Pausen, Raten-Kurve, `UNITY_PARTICLES.md` Abschnitt PR 6) statt als eigener Reiter im Shader-Editor.
 
 ## Aufbau des VFX Graph und was Godot hat
 

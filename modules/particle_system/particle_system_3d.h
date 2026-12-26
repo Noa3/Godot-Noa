@@ -34,6 +34,7 @@
 
 #include "core/variant/typed_array.h"
 #include "scene/3d/gpu_particles_3d.h"
+#include "scene/resources/curve.h"
 
 // Godot-Noa: a GPUParticles3D that follows the timeline of Unity's Particle System: duration, looping, start delay,
 // prewarm, rate over time, rate over distance, bursts, and Play/Stop/Pause/Emit/Clear.
@@ -50,10 +51,20 @@ public:
 	};
 
 private:
+	enum Phase {
+		PHASE_BEFORE, // Delay before a loop.
+		PHASE_ACTIVE, // The timeline of one loop runs.
+		PHASE_AFTER, // Delay after a loop.
+	};
+
 	double duration = 5.0;
 	bool looping = true;
 	bool prewarm = false;
 	double start_delay = 0.0;
+	int loop_count = 0;
+	double delay_before_loop = 0.0;
+	double delay_after_loop = 0.0;
+	Ref<Curve> rate_curve;
 	bool play_on_awake = true;
 	bool edit_preview = true;
 	double rate_over_time = 10.0;
@@ -72,6 +83,9 @@ private:
 	bool setup_queued = false;
 	bool engine_emitting = false;
 	double system_time = 0.0;
+	Phase phase = PHASE_BEFORE;
+	double phase_time = 0.0;
+	int loops_done = 0;
 	double delay_left = 0.0;
 	double rate_accum = 0.0;
 	double distance_accum = 0.0;
@@ -82,6 +96,12 @@ private:
 	bool _wants_manual() const;
 	bool _can_emit_by_hand() const;
 	double _effective_rate() const;
+	double _cycle_length() const;
+	double _curve_average() const;
+	double _curve_max() const;
+	double _rate_integral(double p_from, double p_to) const;
+	void _set_engine_emission(bool p_on);
+	void _on_rate_curve_changed();
 	int _capacity_estimate() const;
 	void _queue_setup();
 	void _setup_deferred();
@@ -106,6 +126,14 @@ public:
 	bool is_prewarm() const { return prewarm; }
 	void set_start_delay(double p_delay);
 	double get_start_delay() const { return start_delay; }
+	void set_loop_count(int p_count);
+	int get_loop_count() const { return loop_count; }
+	void set_delay_before_loop(double p_delay);
+	double get_delay_before_loop() const { return delay_before_loop; }
+	void set_delay_after_loop(double p_delay);
+	double get_delay_after_loop() const { return delay_after_loop; }
+	void set_rate_curve(const Ref<Curve> &p_curve);
+	Ref<Curve> get_rate_curve() const { return rate_curve; }
 	void set_play_on_awake(bool p_play);
 	bool get_play_on_awake() const { return play_on_awake; }
 	void set_edit_preview(bool p_preview);

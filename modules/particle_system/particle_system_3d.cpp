@@ -44,12 +44,67 @@ bool ParticleSystem3D::_can_emit_by_hand() const {
 }
 
 bool ParticleSystem3D::_wants_manual() const {
-	return _can_emit_by_hand() && (script_emit || rate_over_distance > 0.0 || bursts.size() > 0);
+	return _can_emit_by_hand() && (script_emit || rate_over_distance > 0.0 || bursts.size() > 0 || rate_curve.is_valid());
+}
+
+double ParticleSystem3D::_cycle_length() const {
+	return delay_before_loop + duration + delay_after_loop;
+}
+
+double ParticleSystem3D::_curve_average() const {
+	if (rate_curve.is_null()) {
+		return 1.0;
+	}
+	double sum = 0.0;
+	const int n = 32;
+	for (int i = 0; i < n; i++) {
+		sum += MAX(rate_curve->sample((i + 0.5f) / n), 0.0f);
+	}
+	return sum / n;
+}
+
+double ParticleSystem3D::_curve_max() const {
+	if (rate_curve.is_null()) {
+		return 1.0;
+	}
+	double best = 0.0;
+	const int n = 32;
+	for (int i = 0; i <= n; i++) {
+		best = MAX(best, (double)rate_curve->sample(float(i) / n));
+	}
+	return best;
+}
+
+// The rate over time is a rate per second, multiplied by the curve (over the normalized time of the loop).
+double ParticleSystem3D::_rate_integral(double p_from, double p_to) const {
+	if (rate_curve.is_null()) {
+		return rate_over_time * (p_to - p_from);
+	}
+	const int steps = CLAMP((int)Math::ceil((p_to - p_from) / (duration / 32.0)), 1, 16);
+	const double dt = (p_to - p_from) / steps;
+	double sum = 0.0;
+	for (int i = 0; i < steps; i++) {
+		const double t = p_from + (i + 0.5) * dt;
+		sum += MAX(rate_curve->sample(CLAMP(t / duration, 0.0, 1.0)), 0.0f) * dt;
+	}
+	return rate_over_time * sum;
+}
+
+// The engine emits by itself without a manual path. A delay of a loop switches that emission off and on again.
+void ParticleSystem3D::_set_engine_emission(bool p_on) {
+	if (manual || single_burst || engine_emitting == p_on) {
+		return;
+	}
+	if (p_on && _effective_rate() <= 0.0) {
+		return;
+	}
+	engine_emitting = p_on;
+	set_emitting(p_on);
 }
 
 // Without emit_particle() (Compatibility renderer), the bursts of a loop are spread over the loop as extra rate.
 double ParticleSystem3D::_effective_rate() const {
-	double rate = rate_over_time;
+	double rate = rate_over_time * _curve_average();
 	for (int i = 0; i < bursts.size(); i++) {
 		const Ref<ParticleBurst> b = bursts[i];
 		if (b.is_null()) {
@@ -67,9 +122,9 @@ int ParticleSystem3D::_capacity_estimate() const {
 	}
 	const double life = get_lifetime();
 	// Particles alive at once: the steady rate plus every burst that can still be alive.
-	double total = rate_over_time * life;
+	double total = rate_over_time * _curve_max() * life;
 	// A loop shorter than the lifetime lets the bursts of several loops overlap.
-	const double loops_in_life = looping ? MAX(1.0, Math::ceil(life / MAX(duration, 0.001)) + 1.0) : 1.0;
+	const double loops_in_life = looping ? MAX(1.0, Math::ceil(life / MAX(_cycle_length(), 0.001)) + 1.0) : 1.0;
 	for (int i = 0; i < bursts.size(); i++) {
 		const Ref<ParticleBurst> b = bursts[i];
 		if (b.is_null()) {
@@ -145,6 +200,9 @@ void ParticleSystem3D::_begin_emission() {
 		engine_emitting = false;
 	}
 	has_last_position = false;
+	if (delay_before_loop > 0.0) {
+		_set_engine_emission(false);
+	}
 }
 
 void ParticleSystem3D::_emit_count(int p_count) {
@@ -159,7 +217,7 @@ void ParticleSystem3D::_advance_interval(double p_from, double p_to) {
 	if (!manual || p_to <= p_from) {
 		return;
 	}
-	rate_accum += rate_over_time * (p_to - p_from);
+	rate_accum += _rate_integral(p_from, p_to);
 	const int n = (int)Math::floor(rate_accum);
 	if (n > 0) {
 		rate_accum -= n;
@@ -199,26 +257,54 @@ void ParticleSystem3D::_advance(double p_delta) {
 		_begin_emission();
 	}
 
-	const double from = system_time;
-	const double to = from + p_delta;
-	if (to >= duration) {
-		_advance_interval(from, duration);
-		if (looping) {
-			double rest = to - duration;
-			for (int guard = 0; rest >= duration && guard < 8; guard++) {
-				_advance_interval(0.0, duration);
-				rest -= duration;
+	// One loop = delay before, the timeline, delay after. Several short loops can pass in one frame.
+	double left = p_delta;
+	for (int guard = 0; left > 0.0 && guard < 600; guard++) {
+		if (phase == PHASE_BEFORE) {
+			const double need = delay_before_loop - phase_time;
+			if (left < need) {
+				phase_time += left;
+				left = 0.0;
+			} else {
+				left -= MAX(need, 0.0);
+				phase = PHASE_ACTIVE;
+				phase_time = 0.0;
+				system_time = 0.0;
+				_set_engine_emission(true);
 			}
-			_advance_interval(0.0, rest);
-			system_time = rest;
+		} else if (phase == PHASE_ACTIVE) {
+			const double step = MIN(left, duration - system_time);
+			_advance_interval(system_time, system_time + step);
+			system_time += step;
+			left -= step;
+			if (system_time >= duration - 1e-9) {
+				loops_done++;
+				if (!looping || (loop_count > 0 && loops_done >= loop_count)) {
+					system_time = duration;
+					_finish_emission();
+					return;
+				}
+				phase = PHASE_AFTER;
+				phase_time = 0.0;
+				if (delay_after_loop > 0.0) {
+					_set_engine_emission(false);
+				}
+			}
 		} else {
-			system_time = duration;
-			_finish_emission();
-			return;
+			const double need = delay_after_loop - phase_time;
+			if (left < need) {
+				phase_time += left;
+				left = 0.0;
+			} else {
+				left -= MAX(need, 0.0);
+				phase = PHASE_BEFORE;
+				phase_time = 0.0;
+				system_time = 0.0;
+				if (delay_before_loop > 0.0) {
+					_set_engine_emission(false);
+				}
+			}
 		}
-	} else {
-		_advance_interval(from, to);
-		system_time = to;
 	}
 
 	if (manual && rate_over_distance > 0.0) {
@@ -249,6 +335,9 @@ void ParticleSystem3D::play() {
 	playing = true;
 	paused = false;
 	system_time = 0.0;
+	phase = PHASE_BEFORE;
+	phase_time = 0.0;
+	loops_done = 0;
 	rate_accum = 0.0;
 	distance_accum = 0.0;
 	finish_left = -1.0;
@@ -336,6 +425,36 @@ void ParticleSystem3D::set_start_delay(double p_delay) {
 	start_delay = MAX(0.0, p_delay);
 }
 
+void ParticleSystem3D::set_loop_count(int p_count) {
+	loop_count = MAX(0, p_count);
+}
+
+void ParticleSystem3D::set_delay_before_loop(double p_delay) {
+	delay_before_loop = MAX(0.0, p_delay);
+	_queue_setup();
+}
+
+void ParticleSystem3D::set_delay_after_loop(double p_delay) {
+	delay_after_loop = MAX(0.0, p_delay);
+	_queue_setup();
+}
+
+void ParticleSystem3D::_on_rate_curve_changed() {
+	_queue_setup();
+}
+
+void ParticleSystem3D::set_rate_curve(const Ref<Curve> &p_curve) {
+	const Callable changed = callable_mp(this, &ParticleSystem3D::_on_rate_curve_changed);
+	if (rate_curve.is_valid() && rate_curve->is_connected(CoreStringName(changed), changed)) {
+		rate_curve->disconnect(CoreStringName(changed), changed);
+	}
+	rate_curve = p_curve;
+	if (rate_curve.is_valid()) {
+		rate_curve->connect(CoreStringName(changed), changed);
+	}
+	_queue_setup();
+}
+
 void ParticleSystem3D::set_play_on_awake(bool p_play) {
 	play_on_awake = p_play;
 }
@@ -378,6 +497,9 @@ PackedStringArray ParticleSystem3D::get_configuration_warnings() const {
 	}
 	if (!_can_emit_by_hand() && (bursts.size() > 0 || rate_over_distance > 0.0)) {
 		warnings.push_back(RTR("The Compatibility renderer cannot emit particles by hand. Bursts are spread evenly over the duration, a single burst is played once, and the rate over distance is ignored."));
+	}
+	if (!_can_emit_by_hand() && rate_curve.is_valid()) {
+		warnings.push_back(RTR("The Compatibility renderer cannot emit particles by hand. The rate curve is replaced by its average."));
 	}
 	return warnings;
 }
@@ -433,6 +555,14 @@ void ParticleSystem3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_prewarm"), &ParticleSystem3D::is_prewarm);
 	ClassDB::bind_method(D_METHOD("set_start_delay", "delay"), &ParticleSystem3D::set_start_delay);
 	ClassDB::bind_method(D_METHOD("get_start_delay"), &ParticleSystem3D::get_start_delay);
+	ClassDB::bind_method(D_METHOD("set_loop_count", "count"), &ParticleSystem3D::set_loop_count);
+	ClassDB::bind_method(D_METHOD("get_loop_count"), &ParticleSystem3D::get_loop_count);
+	ClassDB::bind_method(D_METHOD("set_delay_before_loop", "delay"), &ParticleSystem3D::set_delay_before_loop);
+	ClassDB::bind_method(D_METHOD("get_delay_before_loop"), &ParticleSystem3D::get_delay_before_loop);
+	ClassDB::bind_method(D_METHOD("set_delay_after_loop", "delay"), &ParticleSystem3D::set_delay_after_loop);
+	ClassDB::bind_method(D_METHOD("get_delay_after_loop"), &ParticleSystem3D::get_delay_after_loop);
+	ClassDB::bind_method(D_METHOD("set_rate_curve", "curve"), &ParticleSystem3D::set_rate_curve);
+	ClassDB::bind_method(D_METHOD("get_rate_curve"), &ParticleSystem3D::get_rate_curve);
 	ClassDB::bind_method(D_METHOD("set_play_on_awake", "play"), &ParticleSystem3D::set_play_on_awake);
 	ClassDB::bind_method(D_METHOD("get_play_on_awake"), &ParticleSystem3D::get_play_on_awake);
 	ClassDB::bind_method(D_METHOD("set_edit_preview", "preview"), &ParticleSystem3D::set_edit_preview);
@@ -459,6 +589,9 @@ void ParticleSystem3D::_bind_methods() {
 	ADD_GROUP("Main", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "duration", PROPERTY_HINT_RANGE, "0.05,600,0.01,or_greater,suffix:s"), "set_duration", "get_duration");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "looping"), "set_looping", "is_looping");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "loop_count", PROPERTY_HINT_RANGE, "0,1000,1,or_greater"), "set_loop_count", "get_loop_count");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "delay_before_loop", PROPERTY_HINT_RANGE, "0,60,0.01,or_greater,suffix:s"), "set_delay_before_loop", "get_delay_before_loop");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "delay_after_loop", PROPERTY_HINT_RANGE, "0,60,0.01,or_greater,suffix:s"), "set_delay_after_loop", "get_delay_after_loop");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "prewarm"), "set_prewarm", "is_prewarm");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "start_delay", PROPERTY_HINT_RANGE, "0,60,0.01,or_greater,suffix:s"), "set_start_delay", "get_start_delay");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_particles", PROPERTY_HINT_RANGE, "1,1000000,1,or_greater"), "set_max_particles", "get_max_particles");
@@ -466,6 +599,7 @@ void ParticleSystem3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "edit_preview"), "set_edit_preview", "get_edit_preview");
 	ADD_GROUP("Emission", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "rate_over_time", PROPERTY_HINT_RANGE, "0,10000,0.01,or_greater,suffix:/s"), "set_rate_over_time", "get_rate_over_time");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "rate_curve", PROPERTY_HINT_RESOURCE_TYPE, "Curve"), "set_rate_curve", "get_rate_curve");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "rate_over_distance", PROPERTY_HINT_RANGE, "0,1000,0.01,or_greater,suffix:/m"), "set_rate_over_distance", "get_rate_over_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "bursts", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:ParticleBurst", Variant::OBJECT, PROPERTY_HINT_RESOURCE_TYPE)), "set_bursts", "get_bursts");
 

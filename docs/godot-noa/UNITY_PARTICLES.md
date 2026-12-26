@@ -132,6 +132,18 @@ Zuerst gemessen, dann gebaut. Die Cloud hat nur eine Software-GPU (lavapipe): di
 - *Abstands-Stufen (weniger Partikel in der Ferne):* ohne GPU-Messung nicht zu belegen.
 - *Von Hand emittierte Partikel außerhalb der Sicht verwerfen:* ausprobiert (Sichtbarkeitsmelder am Knoten), im Test kein sichtbarer Unterschied, wieder verworfen.
 
+## Stand PR 6 (Spawn wie im VFX Graph)
+
+`ParticleSystem3D` bekommt die Begriffe des Spawn-Kontexts aus Unitys VFX Graph (Loop Duration, Loop Count, Delay Before/After Loop, Variable Spawn Rate):
+
+| Neu | Wirkung |
+| --- | --- |
+| `loop_count` | Zahl der Schleifen, danach hört das System auf (`finished` kommt nach der letzten Lebensdauer). 0 = ohne Ende. |
+| `delay_before_loop`, `delay_after_loop` | Pause vor und nach jeder Schleife, in der nichts emittiert wird. `start_delay` bleibt die einmalige Wartezeit nach `play()`. |
+| `rate_curve` | Faktor auf `rate_over_time` über die Zeit der Schleife (x 0 bis 1). Variable Spawn Rate. |
+
+Die Engine-Emission wird in den Pausen aus- und danach wieder eingeschaltet, deshalb brauchen Pausen und Schleifenzahl keinen Handbetrieb. Nur die Kurve braucht ihn (die Engine kann die Rate nicht ändern). Compatibility-Renderer: Kurve wird durch ihren Mittelwert ersetzt (Warnung im Inspektor). Test: `tests/unity_particles/spawn_test.gd` zählt Partikel-Pixel (Pause ohne Partikel, spätere Rate über 3-mal der frühen, Schleifenzahl 2 endet nach rund 1,8 s). Unity-Terminologie siehe `VFX_GRAPH_STUDIE.md`. Einen eigenen Spawn-Reiter im Shader-Editor gibt es nicht: die Felder stehen im Inspektor von `ParticleSystem3D`, das ist die Stelle, an der der Zeitablauf wohnt.
+
 ## Plan der weiteren Schritte
 
 1. ~~**PR 2, Material:**~~ Kraft über Lebensdauer, Speed Modifier, Farbe und Rotation nach Tempo, Noise, Texture-Sheet-Zeilen, gestrecktes Billboard (dieser Stand).

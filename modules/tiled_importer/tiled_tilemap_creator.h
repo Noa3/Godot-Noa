@@ -52,6 +52,9 @@
 class Sprite2D;
 class CollisionObject2D;
 
+// Adds the fields Tileson treats as required to a dictionary built from a .tmx file.
+void tiled_fill_tileson_defaults(Dictionary &p_dict);
+
 class TiledTilemapCreator {
 public:
 	enum GodotType {

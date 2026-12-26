@@ -37,6 +37,9 @@
 
 #include "modules/tiled_importer/tiled_dictionary_builder.h"
 
+// Defined in tiled_tilemap_creator.cpp (the header needs the Tileson include path, which tests do not have).
+void tiled_fill_tileson_defaults(Dictionary &p_dict);
+
 namespace TestTiledTileson {
 
 static String map_with(const String &p_layer_fields, const String &p_layer_tail = "\"data\":[1,1,1,1]", int p_columns = 2, bool p_infinite = false) {
@@ -45,8 +48,15 @@ static String map_with(const String &p_layer_fields, const String &p_layer_tail 
 			R"("layers":[{"type":"tilelayer","id":1,"name":"Ground","opacity":1,"visible":true,"x":0,"y":0,"width":2,"height":2,)" + p_layer_fields + p_layer_tail + "}]}";
 }
 
+static Ref<RefCounted> &parser_holder() {
+	static Ref<RefCounted> holder;
+	return holder;
+}
+
 static Ref<RefCounted> parse(const String &p_json) {
-	Ref<RefCounted> parser = Ref<RefCounted>(Object::cast_to<RefCounted>(ClassDB::instantiate("TiledTileson")));
+	// The parsed map points into the parser's data, so keep the parser alive until the next call.
+	Ref<RefCounted> &parser = parser_holder();
+	parser = Ref<RefCounted>(Object::cast_to<RefCounted>(ClassDB::instantiate("TiledTileson")));
 	REQUIRE(parser.is_valid());
 	ERR_PRINT_OFF;
 	Ref<RefCounted> map = parser->call("parse_string", p_json);
@@ -118,8 +128,9 @@ static void check_animated_map(const Ref<RefCounted> &p_map) {
 	REQUIRE_MESSAGE(first != nullptr, "Tile ids are 0-based (first tile).");
 	REQUIRE_MESSAGE(last != nullptr, "Tile ids are 0-based (last tile).");
 
-	Object *animation = first->call("get_animation");
-	REQUIRE(animation != nullptr);
+	// Keep the returned reference alive while it is used.
+	Ref<RefCounted> animation = first->call("get_animation");
+	REQUIRE(animation.is_valid());
 	Array frames = animation->call("get_frames");
 	REQUIRE(frames.size() == 2);
 	Object *frame0 = frames[0];
@@ -143,6 +154,7 @@ static void check_animated_map(const Ref<RefCounted> &p_map) {
 
 TEST_CASE("[Modules][TiledImporter] tmj: tile ids, animation frames and properties") {
 	check_animated_map(parse(String(TMJ_ANIMATED)));
+	parser_holder().unref();
 }
 
 TEST_CASE("[Modules][TiledImporter] tmx: tile ids, animation frames and properties without type") {
@@ -151,10 +163,12 @@ TEST_CASE("[Modules][TiledImporter] tmx: tile ids, animation frames and properti
 	bytes.resize(xml.length());
 	memcpy(bytes.ptrw(), xml.get_data(), xml.length());
 	ERR_PRINT_OFF;
-	const Dictionary dict = TiledDictionaryBuilder::get_dictionary(bytes, "res://test.tmx");
+	Dictionary dict = TiledDictionaryBuilder::get_dictionary(bytes, "res://test.tmx");
 	ERR_PRINT_ON;
 	REQUIRE(!dict.is_empty());
+	tiled_fill_tileson_defaults(dict);
 	check_animated_map(parse(JSON::stringify(dict)));
+	parser_holder().unref();
 }
 
 } // namespace TestTiledTileson

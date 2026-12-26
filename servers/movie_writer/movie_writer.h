@@ -92,7 +92,7 @@ class MovieWriter : public Object {
 	void _write_captured(const Ref<Image> &p_image);
 
 	enum {
-		MAX_WRITERS = 8
+		MAX_WRITERS = 16
 	};
 	static MovieWriter *writers[];
 	static uint32_t writer_count;

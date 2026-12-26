@@ -90,6 +90,13 @@ func _process(delta: float) -> void:
 	if _finished or not _ready_done:
 		return
 	_game_time += delta
+	if not _mc.is_available():
+		# The engine closed the movie: the writer failed (see the error above) or the disk is nearly full.
+		_finished = true
+		recording_finished.emit(_mc.get_frames_written())
+		if settings.quit_when_done:
+			get_tree().quit()
+		return
 	if not _started:
 		if settings.start_on == RecorderSettings.StartOn.TIME and _game_time + 0.0001 >= settings.start_time:
 			start_recording()

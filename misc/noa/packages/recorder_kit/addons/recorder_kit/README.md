@@ -2,7 +2,7 @@
 
 Record images, image sequences and videos from a running game, like Unity's Recorder. Part of the optional packages of Godot-Noa. Design, formats and the codec licence check: `docs/godot-noa/RECORDING.md`.
 
-**Stage 1 (this version): offline recording.** Every frame is rendered completely, however long it takes, and the game advances by exactly one frame time between frames, so the result is perfect even for scenes the computer cannot run in real time. Audio is recorded in sync. It uses the Movie Maker of the engine (the `recorder` module and `MovieCapture`).
+**Offline recording.** Every frame is rendered completely, however long it takes, and the game advances by exactly one frame time between frames, so the result is perfect even for scenes the computer cannot run in real time. Audio is recorded in sync. It uses the Movie Maker of the engine (the `recorder` module and `MovieCapture`).
 
 ## Quick start
 
@@ -11,8 +11,15 @@ Turn on Movie Maker mode in the editor (the film reel in the top right), set **P
 | Extension | Result |
 | --- | --- |
 | `.png` | numbered PNG files and a WAV file next to them, lossless (turn it into a video with any encoder) |
+| `.jpg` | numbered JPG files and a WAV file, small previews |
 | `.avi` | MJPEG video with audio |
-| `.ogv` | Theora video and Vorbis audio, plays in Godot and most players |
+| `.ogv` | Theora video and Vorbis audio, plays in Godot and most players (the one-click video without ffmpeg) |
+| `.gif` | animated GIF: own palette for every frame, dithering, only changed areas stored, at most 50 frames per second, no audio |
+| `.apng` | animated PNG: lossless, with alpha, plays in browsers, no audio |
+| `.webp` | animated WebP: small, with alpha, lossy or lossless, plays in browsers, no audio |
+| `.mp4` `.mkv` `.webm` `.mov` | video with audio through the ffmpeg you installed (see below) |
+
+**ffmpeg.** Godot-Noa never ships or downloads ffmpeg. If an `ffmpeg` is on your `PATH` (or set in Project Settings > Editor > Movie Writer > Ffmpeg > Path) the four video extensions work: `.webm` uses VP9, `.mkv` AV1 (VP9 if there is no AV1 encoder), `.mp4` and `.mov` H.264, all with Opus or AAC audio; the codec setting overrides that (AV1, VP9, H.264, H.265, ProRes), hardware encoders (NVENC, AMF, QSV, VideoToolbox) are used when the software encoder is missing. H.264, H.265 and AAC are covered by patent pools, so the licence for those outputs is yours; the open choices are VP9 and AV1. Installing ffmpeg adds MP4/MKV/WebM files with audio and the modern codecs: https://ffmpeg.org/download.html. It is started as a separate program with its arguments as a list (no shell). Frames go to it as raw video, the sound is joined at the end; both temporary files are removed.
 
 The recording starts with the first frame. To change what is recorded, enable the plugin (it adds the autoload `RecorderCLI`) and pass arguments after `--`, or use an `OfflineRecorder` node:
 

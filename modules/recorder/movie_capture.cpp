@@ -30,6 +30,8 @@
 
 #include "movie_capture.h"
 
+#include "movie_writer_ffmpeg.h"
+
 #include "core/object/class_db.h"
 #include "servers/movie_writer/movie_writer.h"
 
@@ -141,6 +143,18 @@ int MovieCapture::get_min_free_space_mb() const {
 	return w ? int(w->get_min_free_space() / (1024 * 1024)) : 0;
 }
 
+String MovieCapture::find_ffmpeg() const {
+	return MovieWriterFFmpeg::find_ffmpeg();
+}
+
+PackedStringArray MovieCapture::get_ffmpeg_encoders() const {
+	PackedStringArray out;
+	for (const String &e : MovieWriterFFmpeg::list_encoders()) {
+		out.push_back(e);
+	}
+	return out;
+}
+
 int MovieCapture::get_fps() const {
 	MovieWriter *w = _writer(false);
 	return w ? int(w->get_fps()) : 0;
@@ -193,6 +207,9 @@ void MovieCapture::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_settle_frames"), &MovieCapture::get_settle_frames);
 	ClassDB::bind_method(D_METHOD("set_min_free_space_mb", "megabytes"), &MovieCapture::set_min_free_space_mb);
 	ClassDB::bind_method(D_METHOD("get_min_free_space_mb"), &MovieCapture::get_min_free_space_mb);
+
+	ClassDB::bind_method(D_METHOD("find_ffmpeg"), &MovieCapture::find_ffmpeg);
+	ClassDB::bind_method(D_METHOD("get_ffmpeg_encoders"), &MovieCapture::get_ffmpeg_encoders);
 
 	ClassDB::bind_method(D_METHOD("get_fps"), &MovieCapture::get_fps);
 	ClassDB::bind_method(D_METHOD("get_frames_written"), &MovieCapture::get_frames_written);

@@ -31,13 +31,34 @@
 #include "register_types.h"
 
 #include "movie_capture.h"
+#include "movie_writer_apng.h"
+#include "movie_writer_ffmpeg.h"
+#include "movie_writer_gif.h"
+#include "movie_writer_jpg_sequence.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
+#include "servers/movie_writer/movie_writer.h"
 
 static MovieCapture *movie_capture_singleton = nullptr;
+static MovieWriterJPGSequence *writer_jpg = nullptr;
+static MovieWriterAPNG *writer_apng = nullptr;
+static MovieWriterGIF *writer_gif = nullptr;
+static MovieWriterFFmpeg *writer_ffmpeg = nullptr;
 
 void initialize_recorder_module(ModuleInitializationLevel p_level) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SERVERS) {
+		// The writers are chosen by the file extension of --write-movie. The last one added wins.
+		writer_jpg = memnew(MovieWriterJPGSequence);
+		MovieWriter::add_writer(writer_jpg);
+		writer_apng = memnew(MovieWriterAPNG);
+		MovieWriter::add_writer(writer_apng);
+		writer_gif = memnew(MovieWriterGIF);
+		MovieWriter::add_writer(writer_gif);
+		writer_ffmpeg = memnew(MovieWriterFFmpeg);
+		MovieWriter::add_writer(writer_ffmpeg);
+		return;
+	}
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
@@ -47,6 +68,17 @@ void initialize_recorder_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_recorder_module(ModuleInitializationLevel p_level) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SERVERS) {
+		memdelete(writer_jpg);
+		memdelete(writer_apng);
+		memdelete(writer_gif);
+		memdelete(writer_ffmpeg);
+		writer_jpg = nullptr;
+		writer_apng = nullptr;
+		writer_gif = nullptr;
+		writer_ffmpeg = nullptr;
+		return;
+	}
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

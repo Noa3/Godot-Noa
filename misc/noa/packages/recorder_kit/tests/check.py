@@ -3,6 +3,8 @@
 import glob
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 import numpy as np
@@ -126,6 +128,92 @@ if f:
         len(cols) and abs(cols.mean() - 320) < 40,
         str(cols.mean() if len(cols) else None),
     )
+
+
+# ---- other writers: 20 frames of 160x90 at 20 fps ----
+def cube_visible(img):
+    return int(red_mask(img.convert("RGB")).sum()) > 20
+
+
+f = sorted(glob.glob(f"{out}/jpg/shot*.jpg"))
+check("jpg: 20 files", len(f) == 20, str(len(f)))
+if f:
+    check("jpg: size 160x90 and cube", Image.open(f[10]).size == (160, 90) and cube_visible(Image.open(f[10])))
+check(
+    "jpg: WAV written",
+    os.path.exists(f"{out}/jpg/shot.wav") and os.path.getsize(f"{out}/jpg/shot.wav") > 44 + 20 * 2400 * 8 - 64,
+)
+
+p = f"{out}/apng/shot.apng"
+if os.path.exists(p):
+    im = Image.open(p)
+    check("apng: 20 frames", getattr(im, "n_frames", 1) == 20, str(getattr(im, "n_frames", 1)))
+    im.seek(10)
+    check("apng: size and cube", im.size == (160, 90) and cube_visible(im.convert("RGBA")))
+    check("apng: frame time 50 ms", abs(im.info.get("duration", 0) - 50) <= 1, str(im.info.get("duration")))
+else:
+    check("apng: file exists", False)
+
+p = f"{out}/gif/shot.gif"
+if os.path.exists(p):
+    im = Image.open(p)
+    check("gif: 20 frames", im.n_frames == 20, str(im.n_frames))
+    im.seek(10)
+    check("gif: size and cube", im.size == (160, 90) and cube_visible(im.convert("RGB")))
+    total = 0
+    for i in range(im.n_frames):
+        im.seek(i)
+        total += im.info.get("duration", 0)
+    check("gif: total time 1 s", abs(total - 1000) <= 50, str(total))
+    im.seek(0)
+    first = np.asarray(im.convert("RGB")).astype(int)
+    ref = np.asarray(Image.open(sorted(glob.glob(f"{out}/jpg/shot*.jpg"))[0]).convert("RGB")).astype(int)
+    check(
+        "gif: first frame close to the JPG reference",
+        np.abs(first - ref).mean() < 12,
+        f"{np.abs(first - ref).mean():.1f}",
+    )
+else:
+    check("gif: file exists", False)
+
+p = f"{out}/webp/shot.webp"
+if os.path.exists(p):
+    im = Image.open(p)
+    check("webp: 20 frames", getattr(im, "n_frames", 1) == 20, str(getattr(im, "n_frames", 1)))
+    im.seek(10)
+    check("webp: size and cube", im.size == (160, 90) and cube_visible(im.convert("RGBA")))
+else:
+    check("webp: file exists", False)
+
+if shutil.which("ffprobe"):
+    for ext, wh in (("webm", (320, 180)), ("mp4", (320, 180)), ("mkv", (320, 180))):
+        p = f"{out}/{ext}/shot.{ext}"
+        if not os.path.exists(p):
+            check(f"{ext}: file exists", False)
+            continue
+        info = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name,width,height,nb_frames:format=duration",
+                "-of",
+                "default=noprint_wrappers=1",
+                p,
+            ],
+            capture_output=True,
+            text=True,
+        ).stdout
+        check(
+            f"{ext}: video and audio streams",
+            "codec_type=video" in info and "codec_type=audio" in info,
+            info.replace("\n", " ")[:120],
+        )
+        check(f"{ext}: size {wh[0]}x{wh[1]}", f"width={wh[0]}" in info and f"height={wh[1]}" in info)
+        dur = [float(x.split("=")[1]) for x in info.split() if x.startswith("duration=") and x.split("=")[1] != "N/A"]
+        check(f"{ext}: about 1 s long", bool(dur) and all(0.9 < d < 1.2 for d in dur), str(dur))
+        check(f"{ext}: temp files removed", not glob.glob(f"{out}/{ext}/*tmp*"))
 
 print("FAILED" if failed else "ALL PASSED")
 sys.exit(1 if failed else 0)

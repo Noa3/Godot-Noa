@@ -386,8 +386,14 @@ void MovieWriter::_write_captured(const Ref<Image> &p_image) {
 		print_line(vformat(U"Recording started: %s×%s @ %d FPS, %d sample(s) per frame, %d settle frame(s).", movie_size.width, movie_size.height, fps, samples_per_frame, settle_frames));
 	}
 	const uint64_t encoding_start_usec = Time::get_singleton()->get_ticks_usec();
-	write_frame(p_image, audio_mix_buffer.ptr());
+	const Error write_err = write_frame(p_image, audio_mix_buffer.ptr());
 	encoding_time_usec += Time::get_singleton()->get_ticks_usec() - encoding_start_usec;
+	if (write_err != OK) {
+		ERR_PRINT(vformat("MovieWriter could not write frame %d (error %d). Recording is stopped.", frames_written, int(write_err)));
+		capturing = false;
+		finish();
+		return;
+	}
 	frames_written++;
 }
 

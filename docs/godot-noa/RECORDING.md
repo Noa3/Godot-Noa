@@ -17,6 +17,20 @@ Godot-Noa records from a running game like Unity's Recorder. The engine part is 
 
 `MovieCapture` (module `recorder`, singleton): script access, see `modules/recorder/doc_classes/MovieCapture.xml`. The module is left out of slim export templates unless the game uses the class (`can_disable_if_unused`) and with `module_recorder_enabled=no`.
 
+## Writers (module `recorder`, `modules/webp`)
+
+By file extension of `--write-movie`; the last registered writer for an extension wins. `MovieWriter` now takes up to 16 writers.
+
+| Extension | Writer | Notes |
+| --- | --- | --- |
+| `.jpg` | `MovieWriterJPGSequence` | numbered JPG + WAV, quality from `editor/movie_writer/video_quality` |
+| `.apng` | `MovieWriterAPNG` | re-chunks the engine's PNG encoder output (IDAT to fdAT), loops from `editor/movie_writer/animation_loops` |
+| `.gif` | `MovieWriterGIF` | median cut per frame, Floyd-Steinberg (`gif/dither`), frame differencing with a transparent index (`gif/change_threshold`), LZW, above 50 fps only every n-th frame is stored (viewers treat delays below 2 centiseconds as 10) |
+| `.webp` | `MovieWriterWebP` (in `modules/webp`) | libwebp `WebPAnimEncoder`; `webp/lossless`, `webp/effort`, quality from `video_quality` |
+| `.mp4 .mkv .webm .mov` | `MovieWriterFFmpeg` | only if an ffmpeg is found (`ffmpeg/path` or PATH); raw RGB over stdin, `-vf crop to even size, BT.709 limited range`, WAV joined at the end; `ffmpeg/codec`, `ffmpeg/ten_bit`, `ffmpeg/extra_arguments` (a list), `ffmpeg/audio` |
+
+`FileAccessUnixPipe::store_buffer` now writes the whole buffer (it used to give up after a partial write on its non-blocking pipe, which made it unusable for large buffers such as video frames); it waits up to 30 seconds for the reader.
+
 ## Codec and patent check (2026-12-26, not legal advice)
 
 | Format | Status | In Godot-Noa |
@@ -36,6 +50,6 @@ Defaults for beginners: without ffmpeg a file that plays everywhere they need is
 ## Plan
 
 1. Stage 1 (done): offline video and PNG sequence, sources, size, samples, settle frames, start/stop, CLI.
-2. Writers: GIF (palette, dithering), APNG, animated WebP, JPG sequence, ffmpeg pipe (mp4, mkv, webm, mov).
+2. Writers (done): GIF (palette, dithering), APNG, animated WebP, JPG sequence, ffmpeg pipe (mp4, mkv, webm, mov).
 3. Live mode (thread-encoded, little cost), audio capture with the real audio driver.
 4. Editor window (source, size, frame rate, range, output folder and naming, size estimate), single images and EXR.

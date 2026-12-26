@@ -23,6 +23,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="find_ffmpeg" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path of the ffmpeg that video files ([code].mp4[/code], [code].mkv[/code], [code].webm[/code], [code].mov[/code]) are encoded with: the project setting [code]editor/movie_writer/ffmpeg/path[/code], else the first [code]ffmpeg[/code] on [code]PATH[/code]. Empty if there is none. Godot-Noa never bundles or downloads ffmpeg; it is started as a separate program with its arguments as a list, not through a shell.
+			</description>
+		</method>
 		<method name="finish">
 			<return type="void" />
 			<description>
@@ -33,6 +39,12 @@
 			<return type="int" />
 			<description>
 				Returns the frame rate of the movie, or 0 when the Movie Maker is not active.
+			</description>
+		</method>
+		<method name="get_ffmpeg_encoders" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the video and audio encoders of the ffmpeg from [method find_ffmpeg], for example [code]libsvtav1[/code] or [code]h264_nvenc[/code]. Empty if there is no ffmpeg.
 			</description>
 		</method>
 		<method name="get_frames_written" qualifiers="const">

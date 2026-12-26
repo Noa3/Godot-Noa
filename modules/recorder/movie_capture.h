@@ -33,6 +33,7 @@
 #include "core/object/object.h"
 #include "core/templates/rid.h"
 #include "core/variant/dictionary.h"
+#include "core/variant/variant.h"
 
 class MovieWriter;
 
@@ -69,6 +70,10 @@ public:
 	int get_settle_frames() const;
 	void set_min_free_space_mb(int p_mb);
 	int get_min_free_space_mb() const;
+
+	// The ffmpeg the movie writers would use (project setting or PATH), and its encoder names. Empty if there is none.
+	String find_ffmpeg() const;
+	PackedStringArray get_ffmpeg_encoders() const;
 
 	int get_fps() const;
 	int64_t get_frames_written() const;

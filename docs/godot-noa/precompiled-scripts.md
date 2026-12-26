@@ -101,6 +101,32 @@ von Prozess zu Prozess verschieden und werden deshalb als Namen gespeichert und 
 wird normal kompiliert. `assert()`/`breakpoint` stehen im Debug-Bytecode und sind in Release-Vorlagen wirkungslos, wie
 bisher.
 
+## Größe des Pakets und „Compress Files“
+
+Messung (Cloud-Rechner, Editor aus master mit PR 118, `--export-pack`, Standard-Skriptmodus komprimierte Tokens,
+Compress Files Stufe Strong; Pack-Größe in Byte, aus den öffentlichen godot-demo-projects):
+
+| Projekt (Skripte) | ohne alles | + vorkompiliert | nur Compress Files | beides |
+| --- | --- | --- | --- | --- |
+| 2d/physics_tests (32) | 167 100 | 227 644 (+60 544) | 126 412 | 186 956 (+60 544) |
+| 3d/physics_tests (32) | 524 332 | 572 856 (+48 524) | 236 908 | 285 432 (+48 524) |
+| 2d/finite_state_machine (19) | 200 296 | 218 796 (+18 500) | 178 904 | 197 404 (+18 500) |
+| 2d/role_playing_game (14) | 524 784 | 541 212 (+16 428) | 424 192 | 440 620 (+16 428) |
+| audio/rhythm_game (12) | 2 810 676 | 2 828 800 (+18 124) | 2 802 692 | 2 820 816 (+18 124) |
+| 3d/voxel (12) | 163 904 | 182 636 (+18 732) | 132 496 | 151 228 (+18 732) |
+
+- Vorkompilierte Skripte kosten etwa 1 bis 2 KB je Skript (in diesen Projekten 16 bis 61 KB insgesamt), weil das Paket
+  die normalen Skriptdateien (für den Rückfall, wenn die Vorlage nicht passt) **und** die vorkompilierten Daten enthält.
+- **Compress Files macht die vorkompilierten Daten nicht kleiner**: der Zuwachs ist mit und ohne Compress Files
+  byte-genau gleich. Die Daten sind schon mit Zstd 19 gepackt, die Option speichert nur Dateien, die dadurch mindestens 10 %
+  kleiner werden, also lässt sie sie unverändert. Compress Files lohnt sich für den Rest des Pakets (Szenen, Texturen,
+  Audio; hier 3 % bis 55 %), nicht für die Skripte.
+- Rechenregel: Bei einem Spiel mit 500 Skripten sind das grob 0,5 bis 1 MB mehr. Das ist bei Spielen mit Texturen und
+  Audio klein, bei einem winzigen Spiel sichtbar. Wer jedes Kilobyte braucht, lässt `Vorkompilierte Skripte` aus; dann
+  ändert sich die Ladezeit nicht, aber das Paket bleibt klein.
+- Nicht gemessen: Ladezeit mit Compress Files und vorkompilierten Skripten zusammen (die Skriptdaten bleiben
+  unkomprimiert, es gibt also keinen zusätzlichen Entpackschritt für sie).
+
 ## Beweis, dass nichts anders läuft
 
 Ein Testmodus (nur Debug-Build, Umgebungsvariable) schickt jedes kompilierte Skript durch Speichern und Laden, bevor es

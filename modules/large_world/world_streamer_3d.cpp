@@ -582,7 +582,7 @@ void WorldStreamer3D::_update_cells() {
 	}
 	todo.sort();
 	for (const Todo &t : todo) {
-		if (pending.size() >= max_concurrent_loads) {
+		if (int(pending.size()) >= max_concurrent_loads) {
 			dirty = true; // Come back when a slot is free.
 			break;
 		}

@@ -216,3 +216,9 @@ Limits:
 - If `vertex()` changes `VERTEX` or `UV`, the derivatives still follow the unmodified triangle.
 - The values are per hit, not per pixel quad: there is no 2x2 quantization, so `Coarse` and `Fine`
   are the same.
+
+## Look while a custom shader compiles
+
+Custom hit groups (ShaderMaterial, the fork's SkinMaterial, EyeMaterial and HairMaterial) compile in the background. Until a group is ready its surfaces use the default hit group, which shades from the material table entry. For a custom shader that entry is filled from uniforms with common names: colour `albedo`, `albedo_color`, `base_color`, `color`; colour texture `texture_albedo`, `albedo_texture`, `base_texture`, `albedo_tex`; normal map `texture_normal`, `normal_texture`, `normal_tex`, `normal_map` with strength `normal_scale` or `normal_strength`; and `roughness`, `specular`. Other shaders show white until their group is ready.
+
+`RenderingServer.get_rendering_not_ready_reasons()` reports `RENDERING_NOT_READY_RT_SHADER_COMPILATION` while any group or pipeline is compiling and `RENDERING_NOT_READY_RT_PENDING_SURFACES` while surfaces wait for their entry. Warm-up code, screenshot tools and benchmarks should wait until it returns 0 for several frames in a row. The Vulkan pipeline cache covers the hit group libraries and the linked pipeline, so a second start skips the driver compile; the GLSL to SPIR-V step is repeated on every start.

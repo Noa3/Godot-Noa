@@ -3050,13 +3050,25 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 	}
 
 	RID normal_rd = get_material_texture("texture_normal");
+	if (!normal_rd.is_valid()) {
+		// Custom shaders: common names of the normal map, so the fallback look while the hit group compiles keeps relief.
+		for (const char *tex_name : { "normal_texture", "normal_tex", "normal_map" }) {
+			normal_rd = get_material_texture(tex_name);
+			if (normal_rd.is_valid()) {
+				break;
+			}
+		}
+	}
 	if (normal_rd.is_valid()) {
 		mat.normal_texture.index = bindless_block->add_texture(normal_rd);
 		mat.flags |= RT_MAT_FLAG_HAS_NORMAL_MAP;
 
-		Variant normal_scale_var = material_storage->material_get_param(p_material_rid, "normal_scale");
-		if (normal_scale_var.get_type() == Variant::FLOAT) {
-			mat.normal_map_depth = normal_scale_var;
+		for (const char *scale_name : { "normal_scale", "normal_strength" }) {
+			Variant normal_scale_var = material_storage->material_get_param(p_material_rid, scale_name);
+			if (normal_scale_var.get_type() == Variant::FLOAT) {
+				mat.normal_map_depth = normal_scale_var;
+				break;
+			}
 		}
 	}
 

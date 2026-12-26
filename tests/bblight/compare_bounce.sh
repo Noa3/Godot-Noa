@@ -1,13 +1,13 @@
 #!/bin/bash
 # Compares the light that a moving red object throws back with the same box as static geometry (what SDFGI lights itself).
-# usage: compare_bounce.sh <godot binary> [objpos x,y,z] [sun energy]   (run from the repository root, needs python3 with PIL and numpy)
+# usage: [FRAMES=100] compare_bounce.sh <godot binary> [objpos x,y,z] [sun energy]   (run from the repository root, needs python3 with PIL and numpy)
 # Pictures go to /tmp/bblight_cmp_*.png. The result lines:
 #   dyn    = (moving box, bounce_light on) - (moving box, bounce_light off): the light the moving box throws back
 #   static = (static red box) - (static black box): the same for geometry that SDFGI lights itself
 # Both are averages of the red channel (0..255) over pixels that do not belong to the box. They should be close to each other.
 godot=$1; pos=${2:-1.8,1.0,4.8}; sun=${3:-0.5}
 run() { # name, extra args
-	"$godot" --path tests/bblight --rendering-method forward_plus -- --door --cam=out --sun=$sun --objpos=$pos --objsize=2,2,2 --bb=1 --quality=3 --frames=100 --out=/tmp/bblight_cmp_$1.png "${@:2}" > /dev/null 2>&1
+	"$godot" --path tests/bblight --rendering-method forward_plus -- --door --cam=out --sun=$sun --objpos=$pos --objsize=2,2,2 --bb=1 --quality=3 --frames=${FRAMES:-100} --out=/tmp/bblight_cmp_$1.png "${@:2}" > /dev/null 2>&1
 }
 run nob --dyn=1 --auto=1 --bounce=0 --objcol=1,0.05,0.05
 run bounce --dyn=1 --auto=1 --bounce=1 --objcol=1,0.05,0.05

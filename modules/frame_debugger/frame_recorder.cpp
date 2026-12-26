@@ -31,6 +31,7 @@
 #include "frame_recorder.h"
 
 #include "frame_debugger.h"
+#include "frame_preview.h"
 
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
@@ -73,11 +74,28 @@ void FrameRecorder::_begin_step(FrameCapture::StepKind p_kind) {
 	subpass = 0;
 }
 
+void FrameRecorder::request_image(int p_step, int p_draw_limit) {
+	MutexLock lock(image_mutex);
+	image_requested = true;
+	requested_step = p_step;
+	requested_limit = p_draw_limit;
+}
+
 bool FrameRecorder::frame_begin() {
+	image_mode = false;
 	if (!capture_requested.is_set()) {
-		return false;
+		MutexLock lock(image_mutex);
+		if (!image_requested) {
+			return false;
+		}
+		image_requested = false;
+		image_mode = true;
+		image_done = false;
+		target_step = requested_step;
+		target_limit = requested_limit;
+	} else {
+		capture_requested.clear();
 	}
-	capture_requested.clear();
 	capture = FrameCapture();
 	labels.clear();
 	shader_names.clear();
@@ -88,6 +106,17 @@ bool FrameRecorder::frame_begin() {
 }
 
 void FrameRecorder::frame_end(RenderingDevice *p_rd) {
+	if (image_mode) {
+		if (!image_done) {
+			_deliver_image(Vector<uint8_t>(), "This frame has no such pass or draw call any more. Capture the frame again.");
+		}
+		image_mode = false;
+		capture = FrameCapture();
+		labels.clear();
+		shader_names.clear();
+		current_step = -1;
+		return;
+	}
 	capture.renderer = vformat("%s, %s", p_rd->get_device_api_name(), p_rd->get_device_name());
 	capture.frame_index = Engine::get_singleton()->get_frames_drawn();
 	const Vector<uint8_t> packed = capture.to_packed_bytes();
@@ -146,6 +175,8 @@ void FrameRecorder::draw_list_begin(RenderingDevice *p_rd, const DrawListInfo &p
 		target += " (MSAA)";
 	}
 	step.target = capture.intern(target);
+	list_first_step = current_step;
+	list_attachments = p_info.attachments;
 
 	scissor = p_info.region;
 	viewport = p_info.region;
@@ -187,6 +218,15 @@ void FrameRecorder::draw_list_set_viewport(const Rect2i &p_rect) {
 bool FrameRecorder::draw_list_draw(RenderingDevice *p_rd, const DrawInfo &p_info) {
 	if (current_step < 0) {
 		return true;
+	}
+	if (image_mode && !image_done && list_first_step >= 0 && list_first_step <= target_step) {
+		// Leave out everything that comes after the requested step, so the picture shows the state right after it.
+		if (current_step > target_step) {
+			return false;
+		}
+		if (current_step == target_step && target_limit >= 0 && capture.steps[current_step].draws.size() >= target_limit) {
+			return false;
+		}
 	}
 	FrameCapture::Draw draw;
 	draw.shader = _get_shader_name(p_rd, p_info.shader);
@@ -250,7 +290,59 @@ bool FrameRecorder::draw_list_draw(RenderingDevice *p_rd, const DrawInfo &p_info
 }
 
 void FrameRecorder::draw_list_end(RenderingDevice *p_rd) {
+	if (image_mode && !image_done && list_first_step >= 0 && list_first_step <= target_step && target_step <= current_step) {
+		_read_image(p_rd);
+		image_done = true;
+	}
 	current_step = -1;
+	list_first_step = -1;
+}
+
+void FrameRecorder::_read_image(RenderingDevice *p_rd) {
+	const Attachment *chosen = nullptr;
+	for (const Attachment &attachment : list_attachments) {
+		if (attachment.is_color) {
+			chosen = &attachment;
+			break;
+		}
+	}
+	if (chosen == nullptr) {
+		for (const Attachment &attachment : list_attachments) {
+			if (attachment.is_depth_stencil) {
+				chosen = &attachment;
+				break;
+			}
+		}
+	}
+	if (chosen == nullptr) {
+		_deliver_image(Vector<uint8_t>(), "This pass draws to the window itself. Its picture is the last one you can see in the game.");
+		return;
+	}
+	if (chosen->samples != RenderingDeviceCommons::TEXTURE_SAMPLES_1) {
+		_deliver_image(Vector<uint8_t>(), "This pass renders into a multisampled target (MSAA), which cannot be read back. Turn MSAA off to see it.");
+		return;
+	}
+	const Vector<uint8_t> data = p_rd->texture_get_data(chosen->texture, 0);
+	if (data.is_empty()) {
+		_deliver_image(Vector<uint8_t>(), "The render target could not be read back.");
+		return;
+	}
+	String error;
+	Ref<Image> image = FramePreview::create(chosen->format, chosen->width, chosen->height, data, chosen->format_name, error);
+	if (image.is_null()) {
+		_deliver_image(Vector<uint8_t>(), error);
+		return;
+	}
+	const int max_width = 960;
+	if (image->get_width() > max_width) {
+		image->resize(max_width, image->get_height() * max_width / image->get_width(), Image::INTERPOLATE_BILINEAR);
+	}
+	const String kind = chosen->is_depth_stencil ? "Depth" : "Color";
+	_deliver_image(image->save_png_to_buffer(), vformat("%s target %s, %dx%d", kind, String(chosen->format_name), chosen->width, chosen->height));
+}
+
+void FrameRecorder::_deliver_image(const Vector<uint8_t> &p_png, const String &p_note) {
+	callable_mp(debugger, &FrameDebugger::_image_captured).call_deferred(target_step, target_limit, p_png, p_note);
 }
 
 void FrameRecorder::compute_list_begin() {

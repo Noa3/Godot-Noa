@@ -32,6 +32,7 @@
 
 #include "frame_capture.h"
 
+#include "core/os/mutex.h"
 #include "core/templates/safe_refcount.h"
 #include "servers/rendering/rendering_device_observer.h"
 
@@ -54,6 +55,12 @@ class FrameRecorder : public RenderingDeviceObserver {
 	FrameDebugger *debugger = nullptr;
 	SafeFlag capture_requested;
 
+	// A picture of the render target after a pass (or after the first draw calls of a pass) was requested.
+	Mutex image_mutex;
+	bool image_requested = false;
+	int requested_step = 0;
+	int requested_limit = -1;
+
 	// Only used on the rendering thread while a frame is recorded.
 	FrameCapture capture;
 	Vector<String> labels;
@@ -65,6 +72,16 @@ class FrameRecorder : public RenderingDeviceObserver {
 	Rect2i scissor;
 	Rect2i viewport;
 
+	// While a picture is recorded (rendering thread).
+	bool image_mode = false;
+	bool image_done = false;
+	int target_step = 0;
+	int target_limit = -1;
+	int list_first_step = -1;
+	Vector<Attachment> list_attachments;
+
+	void _read_image(RenderingDevice *p_rd);
+	void _deliver_image(const Vector<uint8_t> &p_png, const String &p_note);
 	String _get_label_path() const;
 	int _get_shader_name(RenderingDevice *p_rd, RID p_shader);
 	void _begin_step(FrameCapture::StepKind p_kind);
@@ -72,6 +89,7 @@ class FrameRecorder : public RenderingDeviceObserver {
 public:
 	void request_capture() { capture_requested.set(); }
 	bool is_capture_requested() const { return capture_requested.is_set(); }
+	void request_image(int p_step, int p_draw_limit);
 
 	virtual bool frame_begin() override;
 	virtual void frame_end(RenderingDevice *p_rd) override;

@@ -44,6 +44,7 @@ class FrameDebugger : public Object {
 
 	FrameRecorder *recorder = nullptr;
 	bool requested_by_editor = false;
+	bool image_requested_by_editor = false;
 
 	static Error _parse_message(void *p_user, const String &p_msg, const Array &p_args, bool &r_captured);
 
@@ -59,9 +60,13 @@ public:
 	bool is_available() const;
 	bool is_capture_pending() const;
 	void request_capture();
+	// Renders the next frame again and returns the render target after the given step (0-based, in the order of the capture)
+	// and after the first p_draw_limit draw calls of that step. p_draw_limit -1 means the whole step.
+	void request_step_image(int p_step, int p_draw_limit = -1);
 
 	// Called on the main thread once the rendering thread finished recording.
 	void _frame_captured(const Vector<uint8_t> &p_packed, int p_draw_calls, int p_passes);
+	void _image_captured(int p_step, int p_draw_limit, const Vector<uint8_t> &p_png, const String &p_note);
 
 	FrameDebugger();
 	~FrameDebugger();

@@ -32,6 +32,9 @@ FULL = {
     "teardown": (20000, 1),
     "teardown_grouped": (20000, 1),
     "signals_groups": (5000, 300),
+    "animation_players": (2000, 300),
+    "tweens_timers": (2000, 300),
+    "areas_rays": (1000, 300),
     "load_scene": (20000, 1),
     "load_scripts": (100, 1),
 }

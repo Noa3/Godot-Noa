@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Packs a project folder into a PCK (format 2, uncompressed) without needing an editor.
 
-Export templates cannot run a project folder (no --path), but they run "<name>.pck" next to the binary
-or --main-pack. This is enough for small test projects made of text files (project.godot, .tscn, .gd).
+Export templates cannot run a project folder (no --path, no --main-pack), but they load "<binary name>.pck"
+next to the binary. This is enough for small test projects made of text files (project.godot, .tscn, .gd).
 Usage: make_test_pck.py <project folder> <out.pck>
 """
 

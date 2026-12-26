@@ -36,6 +36,7 @@
 #include "net_lag_compensator.h"
 #include "net_predictor.h"
 #include "net_replicator.h"
+#include "net_rollback.h"
 #include "net_simulated_peer.h"
 #include "net_snapshot_buffer.h"
 #include "net_state_schema.h"
@@ -57,6 +58,7 @@ void initialize_netcode_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(NetReplicator);
 	GDREGISTER_CLASS(NetPredictor);
 	GDREGISTER_CLASS(NetLagCompensator);
+	GDREGISTER_CLASS(NetRollback);
 
 	// Test a bad connection without writing code: set these, and wrap the peer with
 	// NetSimulatedPeer.wrap_with_project_settings(). Only debug builds and the editor obey them.

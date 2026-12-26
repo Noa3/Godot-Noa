@@ -656,6 +656,12 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.renames["INV_VIEW_MATRIX"] = "inv_view_matrix";
 		actions.renames["PROJECTION_MATRIX"] = "projection_matrix";
 		actions.renames["INV_PROJECTION_MATRIX"] = "inv_projection_matrix";
+		actions.renames["shadow_find_directional"] = "shadow_find_directional";
+		actions.renames["shadow_find_omni"] = "shadow_find_omni";
+		actions.renames["shadow_find_spot"] = "shadow_find_spot";
+		actions.renames["shadow_directional"] = "shadow_directional";
+		actions.renames["shadow_omni"] = "shadow_omni";
+		actions.renames["shadow_spot"] = "shadow_spot";
 		actions.renames["MODELVIEW_MATRIX"] = "modelview";
 		actions.renames["MODELVIEW_NORMAL_MATRIX"] = "modelview_normal";
 		actions.renames["MAIN_CAM_INV_VIEW_MATRIX"] = "scene_data.main_cam_inv_view_matrix";

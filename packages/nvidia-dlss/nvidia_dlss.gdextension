@@ -1,0 +1,12 @@
+[configuration]
+
+entry_symbol = "nvidia_dlss_init"
+compatibility_minimum = "4.3"
+; Loads at the servers level, before the Vulkan device exists, so the package can ask for the Vulkan extensions NGX needs.
+reloadable = false
+
+[libraries]
+
+linux.x86_64.editor = "res://addons/nvidia_dlss/bin/libnvidia_dlss.linux.template_debug.x86_64.so"
+linux.x86_64.debug = "res://addons/nvidia_dlss/bin/libnvidia_dlss.linux.template_debug.x86_64.so"
+linux.x86_64.release = "res://addons/nvidia_dlss/bin/libnvidia_dlss.linux.template_release.x86_64.so"

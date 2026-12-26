@@ -19,3 +19,16 @@ Cloud, Software-Vulkan, `tools/godot-noa/tests/sprite_sheet` (`RESULT PASS`): Ra
 
 ## Noch offen (Stufe 2)
 Das **Fenster** dazu: Rechtsklick auf eine Textur > „Sprite Editor“, Ausschnitte ziehen, Pivot und Ränder anfassen, Raster-/Autoschnitt per Knopf, Vorschau, danach Ausschnitt per Ziehen in die Szene (fertiger Sprite mit Pivot und Umriss als Kollision). Dazu optional ein Importer, der `SpriteSheet` neben der Textur ablegt. Stufe 1 ist absichtlich ohne Oberfläche, damit die Datenstruktur und die Algorithmen unabhängig getestet sind.
+
+## Sprite Editor (Fenster)
+
+Rechtsklick auf ein Bild im FileSystem-Dock, dann **Sprite Editor...**. Das Fenster arbeitet auf einer Kopie, erst **Apply** schreibt die Datei `<bild>.sheet.tres` neben das Bild (eine `SpriteSheet`-Resource); **Cancel** verwirft alles.
+
+- **Slices**-Modus: auf leere Fläche ziehen schneidet einen neuen Ausschnitt, ein Ausschnitt lässt sich verschieben, an den acht Griffen in der Größe ändern, **Entf** löscht ihn.
+- **Pivot & Borders**-Modus: den roten Pivot und die grünen 9-Slice-Linien ziehen. Der Pivot rastet an Ecken, Kanten und Mitte ein.
+- **Slice by Grid...** und **Slice Automatically...** rufen `slice_grid` und `slice_automatic` auf. **Generate Outline** zeichnet den Umriss nach (violett).
+- Rechts stehen Name, Position, Größe, Pivot (Vorgaben oder Zahlen), Ränder und Umriss-Einstellungen für den gewählten Ausschnitt.
+- **Add Sprite to Scene** legt den Ausschnitt als `Sprite2D` (Ursprung = Pivot) unter den gewählten Knoten oder die Szenenwurzel, rückgängig machbar. Mit dem Haken „With collision from outline“ wird ein `StaticBody2D` mit `CollisionPolygon2D` aus dem Umriss daraus.
+- Mausrad zoomt, mittlere oder rechte Maustaste verschiebt die Ansicht, **Fit** passt ein.
+
+Prüfung in der Cloud: `tools/godot-noa/tests/sprite_editor` (öffnet das Fenster im echten Editor und bedient es). Zurück im Fenster gibt es noch kein Rückgängig; **Cancel** ist die Sicherung.

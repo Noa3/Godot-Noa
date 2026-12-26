@@ -301,8 +301,8 @@ def main():
         server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(state))
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
-        def game(scenario, *extra, content_dir=content_dir1, pack=None):
-            e = dict(env, GODOT_NOA_CONTENT_DIR=str(content_dir))
+        def game(scenario, *extra, content_dir=content_dir1, pack=None, extra_env=None):
+            e = dict(env, GODOT_NOA_CONTENT_DIR=str(content_dir), **(extra_env or {}))
             r = run(
                 [
                     editor,
@@ -455,6 +455,57 @@ def main():
         check("withdrawn keys" in r.stdout + r.stderr, "keys: signing with a withdrawn key is refused")
         preset.write_text(base_cfg)
         state.root = server_dir1
+
+        # 7e. Background download: the "system" (this script) does the download while the game is closed.
+        fake = work / "fake_system"
+        bg_env = {"GODOT_NOA_CONTENT_FAKE_BACKGROUND": str(fake)}
+
+        def system_finishes(source, tamper=False):
+            """Plays the part of the system's download manager for every request in the queue."""
+            done = 0
+            for req in sorted((fake / "queue").glob("*.json")):
+                if (fake / "queue" / (req.stem + ".cancel")).exists() or (
+                    fake / "queue" / (req.stem + ".status")
+                ).exists():
+                    continue
+                info = json.loads(req.read_text())
+                (fake / "files").mkdir(parents=True, exist_ok=True)
+                data = bytearray((Path(source) / info["file"]).read_bytes())
+                if tamper:
+                    data[3000] ^= 0xFF
+                (fake / "files" / info["file"]).write_bytes(bytes(data))
+                (fake / "queue" / (req.stem + ".status")).write_text("successful")
+                done += 1
+            return done
+
+        state.root = server_dir1
+        reset_cache()
+        shutil.rmtree(fake, ignore_errors=True)
+        game("bg_start", extra_env=bg_env)
+        check(system_finishes(server_dir1) == 1, "background: the system got one request")
+        state.log.clear()
+        game("bg_use", extra_env=bg_env)
+        check(not any(p.endswith(".pck") for p, _ in state.log), "background: the pack was not fetched by the game")
+
+        # A pack that the system loaded but that was changed on the way is not used; the game loads it itself.
+        reset_cache()
+        shutil.rmtree(fake, ignore_errors=True)
+        game("bg_start", extra_env=bg_env)
+        system_finishes(server_dir1, tamper=True)
+        state.log.clear()
+        game("bg_use", extra_env=bg_env)
+        check(
+            any(p.endswith(".pck") for p, _ in state.log),
+            "background: a bad file from the system was replaced by a download",
+        )
+
+        # Canceling.
+        reset_cache()
+        shutil.rmtree(fake, ignore_errors=True)
+        game("bg_start", extra_env=bg_env)
+        game("bg_cancel", extra_env=bg_env)
+        check(len(list((fake / "queue").glob("*.cancel"))) == 1, "background: the request was canceled")
+        state.log.clear()
 
         # 8. Scripts are not allowed in a pack by default.
         (project / "levels" / "helper.gd").write_text("extends Node\n")

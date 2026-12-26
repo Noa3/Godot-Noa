@@ -164,7 +164,13 @@ class ContentPacks : public Object {
 	bool direct_mode = false; // Running from the editor or without an export: everything is in the project.
 	ContentCatalog catalog;
 	Config config;
-	PackedStringArray revoked_keys; // Keys that a signed catalog took away trust from; kept in user://.
+	PackedStringArray revoked_keys;
+	// Background downloads that the system does for us (file name of the pack -> id of the system download).
+	HashMap<String, int64_t> background_ids;
+	bool background_loaded = false;
+	mutable String background_dir;
+	mutable bool background_dir_known = false;
+	// Keys that a signed catalog took away trust from; kept in user://.
 	String catalog_source;
 	HashMap<String, GroupState> group_states;
 	HashMap<String, LoadedAsset> loaded;
@@ -181,6 +187,11 @@ class ContentPacks : public Object {
 	bool _read_config();
 	String _local_dir() const;
 	String _cache_dir() const;
+	String _background_dir() const;
+	void _load_background();
+	void _save_background() const;
+	void _background_cancel_file(const String &p_file);
+	void _groups_for_key(const String &p_key, Vector<String> &r_groups);
 	bool _verify_signature(const Vector<uint8_t> &p_data, const Vector<uint8_t> &p_signature, String &r_fingerprint) const;
 	void _load_revoked();
 	void _merge_revoked(const ContentCatalog &p_catalog);
@@ -229,6 +240,10 @@ public:
 	int64_t get_download_size(const String &p_key);
 	int get_reference_count(const String &p_address) const;
 	int64_t clear_cache();
+	bool is_background_download_supported() const;
+	Dictionary start_background_download(const String &p_key = String(), bool p_wifi_only = true);
+	Dictionary get_background_status(const String &p_key = String());
+	void cancel_background_download(const String &p_key = String());
 	String get_catalog_version();
 	String get_catalog_source();
 

@@ -25,6 +25,9 @@ func _run() -> void:
 		"update": await _update()
 		"check_bad": await _check_bad()
 		"key_update": await _key_update()
+		"bg_start": await _bg_start()
+		"bg_use": await _bg_use()
+		"bg_cancel": await _bg_cancel()
 		"local_tamper": await _local_tamper()
 		"offline": await _offline()
 		"direct": await _direct()
@@ -138,6 +141,33 @@ func _key_update() -> void:
 	ok("key_prepare", prep.succeeded(), prep.get_error_message())
 	ok("key_apply", ContentPacks.apply_update())
 	ok("key_new_catalog", ContentPacks.has_address("levels/level3.tscn"))
+
+func _bg_start() -> void:
+	ok("bg_supported", ContentPacks.is_background_download_supported())
+	ok("bg_none_before", ContentPacks.get_background_status("levels/level1.tscn").state == "none")
+	var r: Dictionary = ContentPacks.start_background_download("levels/level1.tscn", true)
+	ok("bg_started", r.started == 1 and r.bytes > 100000 and r.error == "", str(r))
+	var again: Dictionary = ContentPacks.start_background_download("levels/level1.tscn", true)
+	ok("bg_not_twice", again.started == 0 and again.already_running == 1, str(again))
+	var st: Dictionary = ContentPacks.get_background_status("levels/level1.tscn")
+	ok("bg_waiting", st.state == "waiting" and st.groups.has("levels"), str(st))
+	ok("bg_not_available_yet", not ContentPacks.is_available("levels/level1.tscn"))
+
+func _bg_use() -> void:
+	var st: Dictionary = ContentPacks.get_background_status("levels/level1.tscn")
+	ok("bg_done", st.state == "done", str(st))
+	ok("bg_no_download_needed", ContentPacks.get_download_size("levels/level1.tscn") == 0)
+	var op = ContentPacks.load_asset("levels/level1.tscn")
+	await op.completed
+	ok("bg_load", op.succeeded(), op.get_error_message())
+	if op.succeeded():
+		var n = op.result.instantiate()
+		ok("bg_texture", n.get_node("A").texture.get_width() == 400, str(n.get_node("A").texture.get_width()))
+		n.free()
+
+func _bg_cancel() -> void:
+	ContentPacks.cancel_background_download("levels/level1.tscn")
+	ok("bg_canceled", ContentPacks.get_background_status("levels/level1.tscn").state == "none")
 
 func _check_bad() -> void:
 	var chk = ContentPacks.check_catalog_update()

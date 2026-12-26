@@ -35,6 +35,7 @@
 #include "upscale_gpu.glsl.gen.h"
 
 #include "core/os/mutex.h"
+#include "core/os/os.h"
 #include "core/os/semaphore.h"
 #include "core/os/thread.h"
 #include "core/templates/local_vector.h"
@@ -73,7 +74,7 @@ struct PushConstant {
 	float sharpen;
 	float sigma;
 	float grain_amplitude;
-	float pad;
+	int32_t row_offset;
 };
 static_assert(sizeof(PushConstant) == 48, "The push constant must match the shader.");
 
@@ -83,7 +84,7 @@ struct CompressPushConstant {
 	int32_t mode;
 	int32_t normals;
 	int32_t offset;
-	int32_t pad;
+	int32_t row_offset;
 };
 static_assert(sizeof(CompressPushConstant) == 32, "The push constant must match the shader.");
 
@@ -428,7 +429,7 @@ static Ref<Image> run_job(const Ref<Image> &p_image, const TextureUpscaleGPU::Se
 				d.cpc.mode = p_settings.compress == TextureUpscaleGPU::COMPRESS_BC1 ? 0 : (p_settings.compress == TextureUpscaleGPU::COMPRESS_BC3 ? 1 : 2);
 				d.cpc.normals = p_settings.normals ? 1 : 0;
 				d.cpc.offset = p_offset;
-				d.cpc.pad = 0;
+				d.cpc.row_offset = 0;
 				d.groups_x = (p_dw + 7) / 8;
 				d.groups_y = (p_dh + 7) / 8;
 				dispatches.push_back(d);
@@ -480,22 +481,54 @@ static Ref<Image> run_job(const Ref<Image> &p_image, const TextureUpscaleGPU::Se
 		if (sets_ok) {
 			// Compression is only attempted when every set was built; without it the plain image is read back.
 			const int run_count = compress_ok ? (int)dispatches.size() : upscale_dispatches;
-			RD::ComputeListID list = rd->compute_list_begin();
-			for (int i = 0; i < run_count; i++) {
-				const Dispatch &d = dispatches[i];
-				rd->compute_list_bind_compute_pipeline(list, pipelines[d.pass]);
-				rd->compute_list_bind_uniform_set(list, d.set, 0);
-				if (d.pass >= PASS_MIP) {
-					rd->compute_list_set_push_constant(list, &d.cpc, sizeof(CompressPushConstant));
-				} else {
-					rd->compute_list_set_push_constant(list, &d.pc, sizeof(PushConstant));
-				}
-				rd->compute_list_dispatch(list, d.groups_x, d.groups_y, 1);
-				rd->compute_list_add_barrier(list);
+			// Small textures go to the card in one piece. A big one is cut into bands of rows, each its own short
+			// submit with a pause after it, so that the game's own frames are never stuck behind a long job.
+			const bool banded = p_settings.tile_pixels > 0 && (int64_t)w2 * h2 > p_settings.tile_pixels;
+			RD::ComputeListID list = RD::INVALID_ID;
+			if (!banded) {
+				list = rd->compute_list_begin();
 			}
-			rd->compute_list_end();
-			rd->submit();
-			rd->sync();
+			for (int i = 0; i < run_count; i++) {
+				Dispatch &d = dispatches[i];
+				const bool compress_pass = d.pass >= PASS_MIP;
+				const int width = compress_pass ? d.cpc.dst_size[0] : d.pc.dst_size[0];
+				int bands_groups = d.groups_y;
+				if (banded) {
+					bands_groups = MAX(1, (int)(p_settings.tile_pixels / ((int64_t)MAX(width, 1) * 8)));
+				}
+				for (int first = 0; first < d.groups_y; first += bands_groups) {
+					const int count = MIN(bands_groups, d.groups_y - first);
+					if (compress_pass) {
+						d.cpc.row_offset = first * 8;
+					} else {
+						d.pc.row_offset = first * 8;
+					}
+					if (banded) {
+						list = rd->compute_list_begin();
+					}
+					rd->compute_list_bind_compute_pipeline(list, pipelines[d.pass]);
+					rd->compute_list_bind_uniform_set(list, d.set, 0);
+					if (compress_pass) {
+						rd->compute_list_set_push_constant(list, &d.cpc, sizeof(CompressPushConstant));
+					} else {
+						rd->compute_list_set_push_constant(list, &d.pc, sizeof(PushConstant));
+					}
+					rd->compute_list_dispatch(list, d.groups_x, count, 1);
+					if (banded) {
+						rd->compute_list_end();
+						rd->submit();
+						rd->sync();
+						OS::get_singleton()->delay_usec(500);
+					} else {
+						rd->compute_list_add_barrier(list);
+					}
+				}
+			}
+			if (!banded) {
+				rd->compute_list_end();
+				rd->submit();
+				rd->sync();
+			}
 			if (compress_ok) {
 				Vector<uint8_t> data = rd->buffer_get_data(block_buffer);
 				if (data.size() == (int64_t)total_uints * 4) {

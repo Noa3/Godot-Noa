@@ -1,14 +1,14 @@
 # PGO release recipe
 
-`pgo_build.py` builds an engine template with profile-guided optimisation and checks the result.
+`pgo_build.py` builds an engine template with profile-guided optimization and checks the result.
 
 ```
 python3 tools/godot-noa/pgo/pgo_build.py --out ~/pgo-run                 # your normal scons setup, add --scons-arg=...
 python3 tools/godot-noa/pgo/pgo_build.py --out /tmp/pgo-run --minimal    # small CPU-only build, for a quick trial
 ```
 
-It builds three times (baseline, instrumented, optimised), trains with the runtime benchmarks and compares
-base and optimised binaries on every benchmark. It exits with 1 if any scenario is more than 3 % slower.
+It builds three times (baseline, instrumented, optimized), trains with the runtime benchmarks and compares
+base and optimized binaries on every benchmark. It exits with 1 if any scenario is more than 3 % slower.
 
 - Training mix: process/script/signal/tween/animation/instancing/loading benchmarks, GodotPhysics 2D and 3D,
   Jolt (3D, through a project copy with the Jolt setting), 2D and 3D areas and rays, containers (UI), and the

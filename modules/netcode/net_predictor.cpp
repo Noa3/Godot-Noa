@@ -31,6 +31,7 @@
 #include "net_predictor.h"
 
 #include "net_clock.h"
+#include "net_world.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -64,8 +65,15 @@ void NetPredictor::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_correction_smoothing"), &NetPredictor::get_correction_smoothing);
 	ClassDB::bind_method(D_METHOD("set_snap_distance", "distance"), &NetPredictor::set_snap_distance);
 	ClassDB::bind_method(D_METHOD("get_snap_distance"), &NetPredictor::get_snap_distance);
+	ClassDB::bind_method(D_METHOD("get_simulating_tick"), &NetPredictor::get_simulating_tick);
 	ClassDB::bind_method(D_METHOD("set_tolerance", "tolerance"), &NetPredictor::set_tolerance);
 	ClassDB::bind_method(D_METHOD("get_tolerance"), &NetPredictor::get_tolerance);
+	ClassDB::bind_method(D_METHOD("set_use_world_position", "enabled"), &NetPredictor::set_use_world_position);
+	ClassDB::bind_method(D_METHOD("is_using_world_position"), &NetPredictor::is_using_world_position);
+	ClassDB::bind_method(D_METHOD("set_simulate_in_cell_frame", "enabled"), &NetPredictor::set_simulate_in_cell_frame);
+	ClassDB::bind_method(D_METHOD("is_simulating_in_cell_frame"), &NetPredictor::is_simulating_in_cell_frame);
+	ClassDB::bind_method(D_METHOD("get_world_position"), &NetPredictor::get_world_position);
+	ClassDB::bind_method(D_METHOD("set_world_position", "position"), &NetPredictor::set_world_position);
 	ClassDB::bind_method(D_METHOD("set_position_property", "property"), &NetPredictor::set_position_property);
 	ClassDB::bind_method(D_METHOD("get_position_property"), &NetPredictor::get_position_property);
 	ClassDB::bind_method(D_METHOD("get_statistics"), &NetPredictor::get_statistics);
@@ -87,6 +95,8 @@ void NetPredictor::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tolerance", PROPERTY_HINT_RANGE, "0,1,0.0001,or_greater"), "set_tolerance", "get_tolerance");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "snap_distance", PROPERTY_HINT_RANGE, "0,1000,0.01,or_greater,suffix:m"), "set_snap_distance", "get_snap_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "position_property"), "set_position_property", "get_position_property");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_world_position"), "set_use_world_position", "is_using_world_position");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "simulate_in_cell_frame"), "set_simulate_in_cell_frame", "is_simulating_in_cell_frame");
 
 	ADD_SIGNAL(MethodInfo("corrected", PropertyInfo(Variant::FLOAT, "error")));
 }
@@ -139,9 +149,112 @@ int NetPredictor::_get_owner() const {
 	return target ? target->get_multiplayer_authority() : MultiplayerPeer::TARGET_PEER_SERVER;
 }
 
+// The state property that holds the position of the character: position_property, or else "global_position" or "position".
+String NetPredictor::_position_name() const {
+	if (state_properties.has(position_property)) {
+		return position_property;
+	}
+	if (state_properties.has("global_position")) {
+		return "global_position";
+	}
+	if (state_properties.has("position")) {
+		return "position";
+	}
+	return position_property;
+}
+
+Node *NetPredictor::_get_origin() {
+	Node *o = origin_id.is_valid() ? Object::cast_to<Node>(ObjectDB::get_instance(origin_id)) : nullptr;
+	if (o && o->is_inside_tree()) {
+		return o;
+	}
+	o = NetWorld::find_origin(this);
+	origin_id = o ? o->get_instance_id() : ObjectID();
+	return o;
+}
+
+bool NetPredictor::_read_position(Node *p_target, Vector3 &r_local) const {
+	bool valid = false;
+	const Variant v = p_target->get_indexed(NodePath(String(":") + _position_name()).get_as_property_path().get_subnames(), &valid);
+	if (!valid || v.get_type() != Variant::VECTOR3) {
+		return false;
+	}
+	r_local = v;
+	return true;
+}
+
+void NetPredictor::_write_position(Node *p_target, const Vector3 &p_local) const {
+	p_target->set_indexed(NodePath(String(":") + _position_name()).get_as_property_path().get_subnames(), p_local);
+}
+
+// Makes sure that the exact position fits the node. If the game moved the node itself (a teleport), the node wins.
+void NetPredictor::_world_sync(Node *p_target) {
+	if (in_simulation) {
+		return;
+	}
+	if (wp_unplaced && NetWorld::is_world_position(exact_wp)) {
+		// The game chose the place before the node was in the tree: the exact position wins over where the node is.
+		wp_unplaced = false;
+		_world_place(p_target);
+		return;
+	}
+	Vector3 current;
+	if (!_read_position(p_target, current)) {
+		return;
+	}
+	Node *origin = _get_origin();
+	bool need = !NetWorld::is_world_position(exact_wp);
+	if (!need) {
+		Vector3 expected;
+		if (!NetWorld::to_local(origin, exact_wp, expected)) {
+			need = true;
+		} else {
+			// The node was put there from the exact position, so it can only differ by the rounding of 32-bit numbers.
+			const double tolerance = 0.05 + 2e-6 * MAX(double(expected.length()), double(current.length()));
+			need = double((current - expected).length()) > tolerance;
+		}
+	}
+	if (need) {
+		exact_wp = NetWorld::to_world(origin, current);
+	}
+}
+
+// Puts the node where the exact position is, as seen from this computer's origin.
+void NetPredictor::_world_place(Node *p_target) {
+	Vector3 local;
+	if (NetWorld::to_local(_get_origin(), exact_wp, local)) {
+		_write_position(p_target, local);
+	}
+}
+
+Variant NetPredictor::get_world_position() {
+	Node *target = _get_target();
+	if (!use_world_position || !target) {
+		return Variant();
+	}
+	_world_sync(target);
+	return NetWorld::duplicate(exact_wp);
+}
+
+void NetPredictor::set_world_position(const Variant &p_position) {
+	ERR_FAIL_COND_MSG(!NetWorld::is_world_position(p_position), "NetPredictor.set_world_position: the position must be a WorldPosition.");
+	exact_wp = NetWorld::duplicate(p_position);
+	Node *target = _get_target();
+	if (target) {
+		_world_place(target);
+		wp_unplaced = false;
+	} else {
+		wp_unplaced = true;
+	}
+}
+
 void NetPredictor::_build_state_schema(Node *p_target) {
 	Ref<NetStateSchema> schema;
 	schema.instantiate();
+	const String position_name = _position_name();
+	// Decided by the build and the settings only (not by whether an origin exists on this computer), so that the server
+	// and every client choose the same format. A server without any FloatingOrigin works with it as well.
+	const bool world = use_world_position && ClassDB::class_exists(SNAME("WorldPosition"));
 	for (const String &name : state_properties) {
 		bool valid = false;
 		const Variant v = p_target->get_indexed(NodePath(String(":") + name).get_as_property_path().get_subnames(), &valid);
@@ -160,7 +273,13 @@ void NetPredictor::_build_state_schema(Node *p_target) {
 				schema->add_vector2(name, -value_range, value_range, 24);
 				break;
 			case Variant::VECTOR3:
-				schema->add_vector3(name, -value_range, value_range, 24);
+				if (world && name == position_name) {
+					// A large world: the position travels as an exact WorldPosition (cell and offset), so that every
+					// computer, each with its own origin, agrees on where the character is.
+					schema->add_world_position(name, 24);
+				} else {
+					schema->add_vector3(name, -value_range, value_range, 24);
+				}
 				break;
 			case Variant::QUATERNION:
 				schema->add_quaternion(name, 14);
@@ -184,6 +303,13 @@ bool NetPredictor::_ensure_schemas(const Dictionary &p_sample_input) {
 		ERR_FAIL_COND_V(state_schema.is_null(), false);
 	}
 	ERR_FAIL_COND_V_MSG(state_schema->get_field_count() != state_properties.size(), false, "NetPredictor: state_schema must have one field per entry of state_properties.");
+	world_index = -1;
+	if (use_world_position) {
+		const int index = state_properties.find(_position_name());
+		if (index >= 0 && state_schema->get_field_type(index) == NetStateSchema::FIELD_WORLD_POSITION) {
+			world_index = index;
+		}
+	}
 	if (input_schema.is_null() || input_schema_auto) {
 		// Built from the first input: the names and types of its entries.
 		ERR_FAIL_COND_V_MSG(p_sample_input.is_empty(), false, "NetPredictor: _net_gather_input() must return a Dictionary with at least one entry.");
@@ -223,10 +349,17 @@ bool NetPredictor::_ensure_schemas(const Dictionary &p_sample_input) {
 	return true;
 }
 
-Array NetPredictor::_capture_state(Node *p_target) const {
+Array NetPredictor::_capture_state(Node *p_target) {
+	if (world_index >= 0) {
+		_world_sync(p_target);
+	}
 	Array out;
-	for (const String &name : state_properties) {
-		out.push_back(p_target->get_indexed(NodePath(String(":") + name).get_as_property_path().get_subnames()));
+	for (int i = 0; i < state_properties.size(); i++) {
+		if (i == world_index && NetWorld::is_world_position(exact_wp)) {
+			out.push_back(exact_wp); // Never changed after it was made, so the history can keep it.
+		} else {
+			out.push_back(p_target->get_indexed(NodePath(String(":") + state_properties[i]).get_as_property_path().get_subnames()));
+		}
 	}
 	return out;
 }
@@ -244,13 +377,25 @@ bool NetPredictor::_values_close(const Variant &p_a, const Variant &p_b, double 
 			return (Vector3(p_a) - Vector3(p_b)).length() <= p_tolerance;
 		case Variant::QUATERNION:
 			return Quaternion(p_a).angle_to(Quaternion(p_b)) <= p_tolerance;
+		case Variant::OBJECT: {
+			Vector3 delta;
+			if (NetWorld::relative_to(p_a, p_b, delta)) {
+				return delta.length() <= p_tolerance;
+			}
+			return p_a == p_b;
+		}
 		default:
 			return p_a == p_b;
 	}
 }
 
-void NetPredictor::_apply_state(Node *p_target, const Array &p_state) const {
+void NetPredictor::_apply_state(Node *p_target, const Array &p_state) {
 	for (int i = 0; i < state_properties.size() && i < p_state.size(); i++) {
+		if (i == world_index && NetWorld::is_world_position(p_state[i])) {
+			exact_wp = NetWorld::duplicate(p_state[i]);
+			_world_place(p_target);
+			continue;
+		}
 		p_target->set_indexed(NodePath(String(":") + state_properties[i]).get_as_property_path().get_subnames(), p_state[i]);
 	}
 }
@@ -270,7 +415,38 @@ Array NetPredictor::_gather_input(Node *p_target) {
 	return out;
 }
 
+// One tick of the character's script. In a large world the character is simulated in a frame around the middle of its own
+// cell, where numbers are small and exact on every computer, and then put back where this computer's origin sees it.
 void NetPredictor::_simulate(Node *p_target, const Array &p_input, double p_delta) {
+	if (world_index < 0) {
+		_call_simulate(p_target, p_input, p_delta);
+		return;
+	}
+	_world_sync(p_target);
+	Variant center;
+	if (simulate_in_cell_frame && NetWorld::is_world_position(exact_wp)) {
+		center = NetWorld::cell_center(exact_wp);
+		Vector3 in_frame;
+		if (NetWorld::relative_to(exact_wp, center, in_frame)) {
+			_write_position(p_target, in_frame);
+		} else {
+			center = Variant();
+		}
+	}
+	in_simulation = true;
+	_call_simulate(p_target, p_input, p_delta);
+	in_simulation = false;
+	Vector3 after;
+	if (_read_position(p_target, after)) {
+		const Variant moved = center.get_type() == Variant::NIL ? NetWorld::to_world(_get_origin(), after) : NetWorld::moved_by(center, after);
+		if (NetWorld::is_world_position(moved)) {
+			exact_wp = moved;
+		}
+	}
+	_world_place(p_target);
+}
+
+void NetPredictor::_call_simulate(Node *p_target, const Array &p_input, double p_delta) {
 	ERR_FAIL_COND_MSG(!p_target->has_method(SNAME("_net_simulate")), "NetPredictor: the target needs a function _net_simulate(input, delta).");
 	Dictionary d;
 	for (int i = 0; i < input_schema->get_field_count() && i < p_input.size(); i++) {
@@ -297,13 +473,17 @@ void NetPredictor::_client_tick(int64_t p_tick, double p_delta) {
 	if (!target) {
 		return;
 	}
+	simulating_tick = p_tick;
 	Array input = _gather_input(target);
+	simulating_tick = -1;
 	if (input.is_empty() || !schemas_ready) {
 		return;
 	}
 	// Simulate with the input as the server will see it (after it went through the compact format), or the guess drifts.
 	input = input_schema->quantize(input);
+	simulating_tick = p_tick;
 	_simulate(target, input, p_delta);
+	simulating_tick = -1;
 	Frame f;
 	f.tick = p_tick;
 	f.input = input;
@@ -326,7 +506,9 @@ void NetPredictor::_server_tick(int64_t p_tick, double p_delta) {
 	Array input;
 	if (local_owner) {
 		// The host (or a single player game) plays on the server itself: no network between input and simulation.
+		simulating_tick = p_tick;
 		input = _gather_input(target);
+		simulating_tick = -1;
 		if (input.is_empty() || !schemas_ready) {
 			return;
 		}
@@ -366,7 +548,9 @@ void NetPredictor::_server_tick(int64_t p_tick, double p_delta) {
 			input_buffer.erase(k);
 		}
 	}
+	simulating_tick = p_tick;
 	_simulate(target, input, p_delta);
+	simulating_tick = -1;
 	last_processed_tick = p_tick;
 	if (!local_owner && (p_tick % state_send_interval) == 0) {
 		int64_t newest = p_tick;
@@ -465,6 +649,7 @@ void NetPredictor::_net_state(int64_t p_tick, const PackedByteArray &p_bytes, in
 	r->set_bytes(p_bytes);
 	const Array server_state = state_schema->decode_from(r.ptr());
 	if (!r->is_valid() || server_state.size() != state_properties.size()) {
+		ERR_PRINT_ONCE("NetPredictor: the state from the server could not be read. The server and the client must be the same build and use the same state_properties, state_schema and use_world_position.");
 		return;
 	}
 	last_ack_tick = p_tick;
@@ -517,7 +702,9 @@ void NetPredictor::_net_state(int64_t p_tick, const PackedByteArray &p_bytes, in
 	_apply_state(target, server_state);
 	const double dt = clock->get_tick_duration();
 	for (Frame &f : rest) {
+		simulating_tick = f.tick;
 		_simulate(target, f.input, dt);
+		simulating_tick = -1;
 		f.state_after = _capture_state(target);
 		stat_replayed_ticks++;
 	}

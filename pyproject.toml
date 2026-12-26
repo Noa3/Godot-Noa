@@ -73,6 +73,8 @@ skip = [
 	"core/string/locales.h",
 	"DONORS.md",
 	"docs/godot-noa/*", # German texts of the fork.
+	"misc/noa/packages/*.md", # German texts of the packages.
+	"misc/noa/packages/*/addons/*/README.md",
 	"editor/import/unicode_ranges.inc",
 	"editor/project_converter_3_to_4.cpp",
 	"platform/android/java/lib/src/main/java/com/*",
@@ -106,5 +108,6 @@ ignore-words-list = [
 	"te",
 	"textin",
 	"thirdparty",
+	"tread",
 	"vai",
 ]

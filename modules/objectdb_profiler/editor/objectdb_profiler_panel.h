@@ -78,7 +78,7 @@ protected:
 	void _on_debug_breaked(bool p_reallydid, bool p_can_debug, const String &p_reason, bool p_has_stackdump);
 	void _show_selected_snapshot();
 	void _on_snapshot_deselected();
-	Ref<DirAccess> _get_and_create_snapshot_storage_dir();
+	Ref<DirAccess> _get_and_create_snapshot_storage_dir(bool p_create = true);
 	TreeItem *_add_snapshot_button(const String &p_snapshot_file_name, const String &p_full_file_path);
 	void _snapshot_rmb(const Vector2 &p_pos, MouseButton p_button);
 	void _rmb_menu_pressed(int p_tool, bool p_confirm_override);

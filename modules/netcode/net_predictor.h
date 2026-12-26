@@ -71,6 +71,15 @@ private:
 	double snap_distance = 4.0;
 	double tolerance = 0.005;
 	String position_property = "global_position";
+	bool use_world_position = true;
+	bool simulate_in_cell_frame = true;
+	// Large worlds: the exact position of the character (a WorldPosition), kept next to the node, whose Vector3 is only
+	// a view of it from this computer's origin.
+	int world_index = -1;
+	Variant exact_wp;
+	ObjectID origin_id;
+	bool wp_unplaced = false; // set_world_position() was called before the node could be put there.
+	bool in_simulation = false; // Inside _net_simulate() the node is in the frame of its cell, not at its place.
 
 	// Common.
 	int64_t last_tick = -1;
@@ -90,6 +99,7 @@ private:
 	HashMap<int64_t, Array> input_buffer;
 	Array last_input;
 	int64_t last_processed_tick = -1;
+	int64_t simulating_tick = -1; // The tick that _net_simulate() is playing right now (also during a replay).
 	int64_t window_missed = 0;
 	int64_t window_late = 0; // The most ticks an input of this window came too late.
 	int64_t window_ticks = 0;
@@ -107,9 +117,16 @@ private:
 	int _get_owner() const;
 	bool _ensure_schemas(const Dictionary &p_sample_input);
 	void _build_state_schema(Node *p_target);
-	Array _capture_state(Node *p_target) const;
+	Array _capture_state(Node *p_target);
 	static bool _values_close(const Variant &p_a, const Variant &p_b, double p_tolerance);
-	void _apply_state(Node *p_target, const Array &p_state) const;
+	void _apply_state(Node *p_target, const Array &p_state);
+	Node *_get_origin();
+	String _position_name() const;
+	bool _read_position(Node *p_target, Vector3 &r_local) const;
+	void _write_position(Node *p_target, const Vector3 &p_local) const;
+	void _world_sync(Node *p_target);
+	void _world_place(Node *p_target);
+	void _call_simulate(Node *p_target, const Array &p_input, double p_delta);
 	Array _gather_input(Node *p_target);
 	void _simulate(Node *p_target, const Array &p_input, double p_delta);
 	void _client_tick(int64_t p_tick, double p_delta);
@@ -148,9 +165,22 @@ public:
 	double get_correction_smoothing() const { return correction_smoothing; }
 	void set_snap_distance(double p_distance) { snap_distance = MAX(0.0, p_distance); }
 	double get_snap_distance() const { return snap_distance; }
+	// The tick that _net_gather_input() / _net_simulate() is working on; -1 outside of them. After a stall several ticks are
+	// played in one frame, then NetClock.get_tick() is the newest one for all of them: use this instead.
+	int64_t get_simulating_tick() const { return simulating_tick; }
 	void set_tolerance(double p_tolerance) { tolerance = MAX(0.0, p_tolerance); }
 	double get_tolerance() const { return tolerance; }
 	void set_position_property(const String &p_property) { position_property = p_property; }
+	void set_use_world_position(bool p_enabled) { use_world_position = p_enabled; }
+	bool is_using_world_position() const { return use_world_position; }
+	void set_simulate_in_cell_frame(bool p_enabled) { simulate_in_cell_frame = p_enabled; }
+	bool is_simulating_in_cell_frame() const { return simulate_in_cell_frame; }
+	Node *get_target() const { return _get_target(); }
+	// The exact position of the character in a large world (a WorldPosition), or null.
+	Variant get_world_position();
+	// Puts the character at an exact position (for example when it appears). Use this instead of setting the node's position
+	// when the position is far from the zero point.
+	void set_world_position(const Variant &p_position);
 	String get_position_property() const { return position_property; }
 
 	Dictionary get_statistics() const;

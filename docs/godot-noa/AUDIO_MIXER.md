@@ -48,8 +48,12 @@ A value set through a parameter is not changed by snapshots until `clear_paramet
 `AudioEffectDuck` makes a bus quieter while another bus is loud (music under speech). Add it to the
 bus that should get quieter (Audio panel > Add Effect > `AudioEffectDuck`), set `sidechain` to the loud bus
 (for example `Voice`) and choose `duck_db` (how much), `threshold_db`, `attack_ms`, `hold_ms`, `release_ms`.
-Order in the bus list: the side chain bus must stand **after** (to the right of) the bus with the effect,
-because buses are mixed from the right to the left. All settings can be faded by snapshots and parameters, e.g.
+Order in the bus list: the effect reads the side chain bus while the mixer works through the buses from the right
+to the left. A side chain bus to the **right** of (after) the bus with the effect is already finished, so the effect
+hears everything on it: its effects, its volume and the buses that send to it. A side chain bus to the **left** also
+works for sounds that play directly on it, in the same block, but the effect then hears them before the side chain
+bus's own effects and volume, and without buses that send to it (a small difference in level). Put the side chain
+bus to the right of the ducked bus when it has effects or children. All settings can be faded by snapshots and parameters, e.g.
 `AudioMixer.expose_parameter("DuckAmount", "Music/effect/0/duck_db")`.
 
 ## Tests

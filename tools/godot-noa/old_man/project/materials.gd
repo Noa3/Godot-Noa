@@ -55,7 +55,7 @@ func skin_std(opts: Dictionary) -> BaseMaterial3D:
 	m.uv2_scale = Vector3(ds, ds, 1.0)
 	m.subsurf_scatter_enabled = true
 	m.subsurf_scatter_skin_mode = true
-	m.subsurf_scatter_strength = opts.get("sss", 0.6)
+	m.subsurf_scatter_strength = opts.get("sss", 0.4)
 	m.subsurf_scatter_transmittance_enabled = opts.get("trans", true)
 	m.subsurf_scatter_transmittance_color = Color(0.85, 0.2, 0.12)
 	m.subsurf_scatter_transmittance_depth = 0.012
@@ -79,7 +79,7 @@ func skin_noa(opts: Dictionary) -> Material:
 	m.set_shader_parameter("detail_normal_texture", tex("skin_detail_normal.png", true, true))
 	m.set_shader_parameter("detail_scale", skin_info.get("detail_scale", 30.0))
 	m.set_shader_parameter("detail_strength", 0.8)
-	m.set_shader_parameter("sss_strength", opts.get("sss", 0.6))
+	m.set_shader_parameter("sss_strength", opts.get("sss", 0.4))
 	return m
 
 func eye_std(clearcoat := true) -> BaseMaterial3D:
@@ -138,7 +138,7 @@ func mucosa() -> BaseMaterial3D:
 func wet_rim() -> BaseMaterial3D:
 	# Tear meniscus / wet lid margin: pale pink, very smooth, clear coat.
 	var m := plain(Color(0.62, 0.36, 0.30), 0.06, 0.7)
-	m.clearcoat_enabled = clearcoat
+	m.clearcoat_enabled = true
 	m.clearcoat = 1.0
 	m.clearcoat_roughness = 0.03
 	return m

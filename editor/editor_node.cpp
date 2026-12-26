@@ -80,6 +80,7 @@
 #include "editor/export/godot_noa_compress_files.h"
 #include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/godot_noa_texture_scale.h"
+#include "editor/export/godot_noa_texture_streaming.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -10114,6 +10115,12 @@ EditorNode::EditorNode() {
 	godot_noa_texture_scale_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_scale_plugin);
+
+	// Godot-Noa: per export preset switch for texture streaming and its memory budget.
+	Ref<GodotNoaTextureStreamingPlugin> godot_noa_texture_streaming_plugin;
+	godot_noa_texture_streaming_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_streaming_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;

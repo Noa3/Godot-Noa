@@ -15,7 +15,7 @@
 			How far "the surroundings" reach, as a fraction of the image height. Small values add local contrast, large values only even out big areas.
 		</member>
 		<member name="edge_preserve" type="float" setter="set_edge_preserve" getter="get_edge_preserve" default="0.6">
-			How strongly the blur stops at brightness edges. [code]0[/code] is a plain blur, which leaves a bright or dark halo next to strong edges. Higher values avoid halos but follow edges more closely.
+			How strongly the effect stops at brightness edges. It limits the blur between differently bright areas and also makes the per-pixel lookup follow the edges of the full resolution image. [code]0[/code] is a plain blur with a plain bilinear lookup, which leaves a soft bright or dark halo next to strong edges. Higher values give sharper edges but follow the image more closely.
 		</member>
 		<member name="highlights" type="float" setter="set_highlights" getter="get_highlights" default="0.3">
 			How much areas that are brighter than the image average are darkened. [code]0[/code] leaves them alone, [code]1[/code] pulls them all the way to the average (limited by [member max_stops]).

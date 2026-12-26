@@ -439,7 +439,9 @@ static constexpr int64_t COMPRESS_MIN_SIZE = 1024;
 static constexpr int64_t COMPRESS_MAX_SIZE = 1024LL * 1024 * 1024; // The file is unpacked into memory when it is opened.
 static constexpr int64_t COMPRESS_CHUNKED_FROM = 1024 * 1024; // Files this big are stored in chunks (method 2).
 static constexpr int64_t COMPRESS_SINGLE_TRY_UP_TO = 32 * 1024 * 1024; // Files up to this size are also tried as one block (see _compress_pending_file).
-static constexpr int64_t COMPRESS_CHUNK_SIZE = 256 * 1024; // Small enough to unpack many at once, big enough to lose little compression (about 1 point).
+static constexpr int64_t COMPRESS_CHUNK_SIZE = 1024 * 1024; // Other files: independent chunks of this size (256 KiB lost 3 points against big chunks on VRAM textures).
+static constexpr int64_t COMPRESS_TEXTURE_CHUNK_SIZE = 4 * 1024 * 1024; // Textures: chunks of up to this size inside one mip level; every mip level starts a new chunk.
+static constexpr int64_t COMPRESS_MIP_CHUNK_MIN = 64 * 1024; // Mip levels smaller than this share a chunk with the levels after them.
 static constexpr uint64_t COMPRESS_BATCH_BYTES = 256ULL * 1024 * 1024;
 static constexpr uint64_t COMPRESS_CACHE_LIMIT = 4ULL * 1024 * 1024 * 1024;
 
@@ -461,6 +463,68 @@ bool EditorExportPlatform::_wants_compression(const Ref<EditorExportPreset> &p_p
 	return true;
 }
 
+// Where the mip levels of a .ctex file with raw GPU-compressed data start (offsets into the file). Empty for anything else.
+static Vector<int64_t> _texture_mip_starts(const String &p_path, const Vector<uint8_t> &p_data) {
+	Vector<int64_t> starts;
+	if (!p_path.ends_with(".ctex") || p_data.size() < 52 || p_data[0] != 'G' || p_data[1] != 'S' || p_data[2] != 'T' || p_data[3] != '2') {
+		return starts;
+	}
+	const uint8_t *d = p_data.ptr();
+	const uint32_t data_format = decode_uint32(d + 36);
+	const uint32_t w = decode_uint16(d + 40);
+	const uint32_t h = decode_uint16(d + 42);
+	const uint32_t mipmaps = decode_uint32(d + 44);
+	const uint32_t format = decode_uint32(d + 48);
+	if (data_format != 0 || format >= Image::FORMAT_MAX || w == 0 || h == 0 || mipmaps == 0) {
+		return starts;
+	}
+	const Image::Format fmt = Image::Format(format);
+	if (Image::get_image_data_size(w, h, fmt, true) + 52 != p_data.size()) {
+		return starts; // Not the layout we expect: no hints.
+	}
+	const int levels = Image::get_image_required_mipmaps(w, h, fmt) + 1;
+	for (int i = 0; i < levels; i++) {
+		starts.push_back(52 + Image::get_image_mipmap_offset(w, h, fmt, i));
+	}
+	return starts;
+}
+
+// Cuts a file into the chunks that are compressed on their own. Textures: a new chunk at the start of every mip level
+// that is big enough (a game that streams mip levels then unpacks nothing it does not need), chunks of up to
+// COMPRESS_TEXTURE_CHUNK_SIZE inside a level. Everything else: chunks of COMPRESS_CHUNK_SIZE.
+Vector<int64_t> EditorExportPlatform::_plan_chunks(const String &p_path, const Vector<uint8_t> &p_data) {
+	const int64_t size = p_data.size();
+	Vector<int64_t> lengths;
+	auto add_segment = [&](int64_t p_from, int64_t p_to, int64_t p_max) {
+		const int64_t len = p_to - p_from;
+		const int64_t pieces = (len + p_max - 1) / p_max;
+		for (int64_t i = 0; i < pieces; i++) {
+			const int64_t a = p_from + len * i / pieces;
+			const int64_t b = p_from + len * (i + 1) / pieces;
+			lengths.push_back(b - a);
+		}
+	};
+	const Vector<int64_t> mips = _texture_mip_starts(p_path, p_data);
+	if (mips.is_empty()) {
+		add_segment(0, size, COMPRESS_CHUNK_SIZE);
+		return lengths;
+	}
+	// Segment borders: the header goes with the first level, small levels go together with the ones after them.
+	Vector<int64_t> borders;
+	borders.push_back(0);
+	for (int i = 1; i < mips.size(); i++) {
+		const int64_t level_size = (i + 1 < mips.size() ? mips[i + 1] : size) - mips[i];
+		if (level_size >= COMPRESS_MIP_CHUNK_MIN) {
+			borders.push_back(mips[i]);
+		}
+	}
+	borders.push_back(size);
+	for (int i = 0; i + 1 < borders.size(); i++) {
+		add_segment(borders[i], borders[i + 1], COMPRESS_TEXTURE_CHUNK_SIZE);
+	}
+	return lengths;
+}
+
 // Runs on a worker thread: fills stored/compressed of one pending file, from the cache if possible.
 void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_index) {
 	PackData *pd = (PackData *)p_userdata;
@@ -473,7 +537,7 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 	for (int i = 0; i < 16; i++) {
 		key += String::num_int64(hash[i], 16, false).lpad(2, "0");
 	}
-	key += vformat("_%d_%d_c%d_%d_s%d", (int64_t)data.size(), pf.level, (int)(COMPRESS_CHUNKED_FROM / 1024), (int)(COMPRESS_CHUNK_SIZE / 1024), (int)(COMPRESS_SINGLE_TRY_UP_TO / (1024 * 1024)));
+	key += vformat("_%d_%d_c%d_%d_%d_s%d_v3", (int64_t)data.size(), pf.level, (int)(COMPRESS_CHUNKED_FROM / 1024), (int)(COMPRESS_CHUNK_SIZE / 1024), (int)(COMPRESS_TEXTURE_CHUNK_SIZE / 1024), (int)(COMPRESS_SINGLE_TRY_UP_TO / (1024 * 1024)));
 	const String cache_file = pf.cache_dir.path_join(key + ".gnz");
 	const String cache_raw = pf.cache_dir.path_join(key + ".raw"); // Remembers that the file is not worth compressing.
 
@@ -485,7 +549,7 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 		Ref<FileAccess> cf = FileAccess::open(cache_file, FileAccess::READ);
 		if (cf.is_valid() && cf->get_length() > PACK_COMPRESSED_HEADER_SIZE && cf->get_length() < (uint64_t)data.size()) {
 			Vector<uint8_t> blob = cf->get_buffer(cf->get_length());
-			if (decode_uint32(blob.ptr()) == PACK_COMPRESSED_MAGIC && (decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKED) && decode_uint64(blob.ptr() + 8) == (uint64_t)blob.size() - PACK_COMPRESSED_HEADER_SIZE) {
+			if (decode_uint32(blob.ptr()) == PACK_COMPRESSED_MAGIC && (decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKED || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKS) && decode_uint64(blob.ptr() + 8) == (uint64_t)blob.size() - PACK_COMPRESSED_HEADER_SIZE) {
 				pf.stored = blob;
 				pf.compressed = true;
 				pf.cached = true;
@@ -502,17 +566,19 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 	Vector<uint8_t> chunked; // Empty when not tried or not worth it.
 	if (data.size() >= COMPRESS_CHUNKED_FROM) {
 		// Independent chunks: a game unpacks only what it reads, and several chunks at the same time.
-		const int64_t count = (data.size() + COMPRESS_CHUNK_SIZE - 1) / COMPRESS_CHUNK_SIZE;
+		const Vector<int64_t> lengths = _plan_chunks(pf.simplified_path, data);
+		const int64_t count = lengths.size();
 		Vector<Vector<uint8_t>> chunks;
 		chunks.resize(count);
-		int64_t total = 8 + count * 4;
+		int64_t total = 4 + count * 8;
 		bool failed = false;
+		int64_t start = 0;
 		for (int64_t c = 0; c < count && !failed; c++) {
-			const int64_t start = c * COMPRESS_CHUNK_SIZE;
-			const int64_t len = MIN(COMPRESS_CHUNK_SIZE, data.size() - start);
+			const int64_t len = lengths[c];
 			Vector<uint8_t> buf;
 			buf.resize(Compression::get_max_compressed_buffer_size(len, Compression::MODE_ZSTD));
 			const int64_t n = Compression::compress_zstd(buf.ptrw(), data.ptr() + start, len, pf.level);
+			start += len;
 			if (n <= 0) {
 				failed = true;
 				break;
@@ -525,16 +591,16 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 			chunked.resize(PACK_COMPRESSED_HEADER_SIZE + total);
 			uint8_t *dst = chunked.ptrw();
 			encode_uint32(PACK_COMPRESSED_MAGIC, dst);
-			encode_uint32(PACK_COMPRESSED_METHOD_ZSTD_CHUNKED, dst + 4);
+			encode_uint32(PACK_COMPRESSED_METHOD_ZSTD_CHUNKS, dst + 4);
 			encode_uint64(total, dst + 8);
 			dst += PACK_COMPRESSED_HEADER_SIZE;
-			encode_uint32(COMPRESS_CHUNK_SIZE, dst);
-			encode_uint32(count, dst + 4);
-			dst += 8;
+			encode_uint32(count, dst);
+			dst += 4;
 			for (int64_t c = 0; c < count; c++) {
-				encode_uint32(chunks[c].size(), dst + c * 4);
+				encode_uint32(lengths[c], dst + c * 8);
+				encode_uint32(chunks[c].size(), dst + c * 8 + 4);
 			}
-			dst += count * 4;
+			dst += count * 8;
 			for (int64_t c = 0; c < count; c++) {
 				memcpy(dst, chunks[c].ptr(), chunks[c].size());
 				dst += chunks[c].size();
@@ -546,7 +612,9 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 	// huge is also tried as one block, and that wins when it is clearly smaller than the chunks (10%) or when the
 	// chunks were not worth it at all.
 	Vector<uint8_t> single;
-	if (data.size() < COMPRESS_CHUNKED_FROM || data.size() <= COMPRESS_SINGLE_TRY_UP_TO) {
+	// Textures are left out: a game streams their mip levels and unpacks them on several cores, which one block rules out.
+	const bool keep_chunks = !chunked.is_empty() && pf.simplified_path.ends_with(".ctex");
+	if (!keep_chunks && (data.size() < COMPRESS_CHUNKED_FROM || data.size() <= COMPRESS_SINGLE_TRY_UP_TO)) {
 		single.resize(PACK_COMPRESSED_HEADER_SIZE + Compression::get_max_compressed_buffer_size(data.size(), Compression::MODE_ZSTD));
 		const int64_t packed_size = Compression::compress_zstd(single.ptrw() + PACK_COMPRESSED_HEADER_SIZE, data.ptr(), data.size(), pf.level);
 		if (is_worth(packed_size)) {

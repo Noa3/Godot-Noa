@@ -21,9 +21,9 @@ func _space(id: int, parent: int, origin: WorldPosition, scale: float) -> WorldS
 	return s
 
 func _initialize() -> void:
-	# Main world (0, meters): a planet at 1.5e11 m. Space 1 = planet, 1 unit = 1 m, centre at the origin of that space.
+	# Main world (0, meters): a planet at 1.5e11 m. Space 1 = planet, 1 unit = 1 m, center at the origin of that space.
 	var planet := _space(1, 0, WorldPosition.from_doubles(1.5e11, 0, 0), 1.0)
-	# Space 2 = a ship above the planet, 7000 km from the centre, in planet units.
+	# Space 2 = a ship above the planet, 7000 km from the center, in planet units.
 	var ship := _space(2, 1, WorldPosition.from_doubles(7.0e6, 0, 0, 1), 1.0)
 	# Space 3 = the ship's interior, 20 units of the ship space from the ship origin, 1 unit = 1 m too.
 	var interior := _space(3, 2, WorldPosition.from_doubles(20.0, 0, 0, 2), 1.0)

@@ -2139,9 +2139,12 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 #endif
 				sdfgi->update_cascades();
 				sdfgi->pre_process_gi(p_render_data->scene_data->cam_transform, p_render_data);
+#ifndef BBLIGHT_DISABLED
+				sdfgi->bblight_stamp_dynamic(p_render_data->scene_data->cam_transform.origin); // Moving objects block probe rays, the visibility test and the direct light of SDFGI.
+#endif
 				sdfgi->update_light();
 #ifndef BBLIGHT_DISABLED
-				sdfgi->bblight_stamp_dynamic(p_render_data->scene_data->cam_transform.origin); // Moving objects block probe rays and the visibility test.
+				sdfgi->bblight_light_dynamic(); // Moving objects throw light back.
 #endif
 			}
 		}

@@ -51,7 +51,7 @@ uint32_t SDFProxyRegistry::create_proxy() {
 	return handle;
 }
 
-void SDFProxyRegistry::update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size, uint32_t p_field, float p_field_scale) {
+void SDFProxyRegistry::update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size, uint32_t p_field, float p_field_scale, const Color &p_albedo) {
 	MutexLock lock(mutex);
 	ERR_FAIL_UNSIGNED_INDEX(p_handle, entries.size());
 	ERR_FAIL_COND(!entries[p_handle].used);
@@ -61,6 +61,7 @@ void SDFProxyRegistry::update_proxy(uint32_t p_handle, const Transform3D &p_worl
 	proxy.size = p_size;
 	proxy.field = p_field;
 	proxy.field_scale = p_field_scale;
+	proxy.albedo = p_albedo;
 }
 
 uint32_t SDFProxyRegistry::create_field(const Vector<uint8_t> &p_data, uint32_t p_size, float p_range, uint64_t p_max_bytes) {

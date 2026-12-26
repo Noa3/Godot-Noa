@@ -58,6 +58,7 @@ Daraus ergeben sich die Lücken, die BBLight schließen soll:
 | 2 | **Zeitbudget**: eine Leiter mit 5 GI-Stufen und ein Regler, der anhand der gemessenen GPU-Zeit eine Stufe wählt; eingebunden in die Qualitätsstufen Low bis Ultra (`RenderQuality`) | klein bis mittel | **eigener PR, auf PR 151 gestapelt** |
 | 3a | **Bewegte Objekte, Verdeckung**: die Formen aus `SDFShadowProxy3D` (PR 270) werden jeden Frame ins Distanzfeld geschrieben | klein | **eigener PR, auf PR 154 gestapelt, enthält PR 270** |
 | 3b-1 | **Automatische Proxies**: jedes bewegte Mesh (GI-Modus Dynamisch) bekommt selbst einen Kasten, nichts von Hand | klein | **eigener PR, auf PR 319 gestapelt** |
+| 3c | **Bewegte Objekte werfen Licht zurück** und werfen Schatten in die GI-Lichttexturen | mittel | **eigener PR, auf 3b-2 (dritte Scheibe) gestapelt** |
 | 3b-2 | **Bewegte Objekte, Mesh-Distanzfelder** (Rang 8 in BILDQUALITAET.md) für kleine und bewegliche Objekte mit eigener Form | groß | nach 3a, Noa hat zugestimmt |
 | 4 | **Detail-Pass**: kurze Strahlen im Distanzfeld je Pixel bei halber oder Viertel-Auflösung, zeitlich gemittelt, über die vorhandene SSIL-Entrauschung | mittel bis groß | später |
 | 5 | **RT-Backend**: Sondenstrahlen per Ray Query auf RT-Karten, SDF auf allen anderen | mittel | nach der Pfadverfolgung |
@@ -308,6 +309,38 @@ aus 32 mal 32 mal 32 Werten (8 Bit, 0,5 = auf der Fläche) über den Mesh-Grenze
 - **Ruhige Proxy-Auswahl.** Es werden höchstens 4/8/16/32 Proxies je Qualität geschrieben (die nächsten zur Kamera). Ein Proxy, der letztes Mal
   dabei war, zählt als 25 % näher, damit Objekte an der Grenze nicht von Frame zu Frame ein- und ausgetauscht werden und das Licht flackert.
   Mehr Objekte als das Limit: die fernsten fehlen, ohne zu springen.
+
+## Stufe 3c: bewegte Objekte werfen Licht zurück
+
+Bis Stufe 3b waren bewegte Objekte schwarze Verdecker: Strahlen blieben an ihnen hängen und lasen dort ein Licht von null (oder das
+Licht, das benachbarte Wände in die Luftvoxel „geblutet“ haben). Jetzt sind sie Flächen mit eigener Farbe.
+
+- **Reihenfolge je Frame.** Davor: Objekte der letzten Frame aus dem Feld nehmen, `update_cascades`, `pre_process_gi`. Neu: **Stempeln vor
+  dem Direktlicht** (`update_light`). Der Strahltest für die Sonne und andere Lichter im Direktlicht-Pass sieht die Objekte jetzt, sie werfen
+  also Schatten auf die GI-Flächen. Das war vorher nicht so: ein Kasten in der Tür ließ 6 bis 10 Mal mehr Licht in den Raum als eine
+  statische Kiste an derselben Stelle (Mittel 0,0235 gegen 0,0023). Danach `update_light`, danach der **Licht-Pass**.
+- **Licht-Pass** (`bblight_stamp.glsl`, Variante `MODE_BOUNCE`, `bblight_light_dynamic()`): je Kaskade ein Durchlauf über das Gitter.
+  Für jedes Voxel im Objekt und im Ring um die Fläche (bis 1,75 Zellen), das in der statischen Welt Luft ist: Normale aus dem Gefälle des Abstands,
+  Albedo des nächsten Proxys (aus dem Material des Meshes, sonst Grau), Licht wie im Direktlicht-Pass von SDFGI: Sonne, Punkt- und
+  Spotlichter aus derselben Lichtliste (Flächenlichter nicht), Schatten per Strahl im statischen Feld (ohne die Objekte), dazu das Sondenlicht auf
+  den Seiten, die die Sonne nicht trifft (Mehrfachreflexion mit `bounce_feedback`). Geschrieben wird im selben Format wie SDFGI (RGBE9995 und
+  ein Gewicht je Richtung), die Sondenstrahlen lesen es ohne Änderung.
+- **Sichern und Zurücksetzen.** Die drei Lichttexturen der Kaskade werden nach `update_light` kopiert und am Anfang der nächsten Frame
+  zurückkopiert, wie das Distanzfeld. Kosten: ein Durchlauf über 128³ je Kaskade plus drei Kopien von zusammen etwa 20 MB je Kaskade.
+  Speicher für die Sicherung wird erst angelegt, wenn die Einstellung an ist und ein Objekt in der Kaskade steht.
+- **Einstellung** `rendering/global_illumination/bblight/bounce_light` (Standard an, wirkt nur mit `dynamic_objects`). Aus: Objekte
+  verdecken und werfen Schatten, aber keine Farbe zurück.
+- **Messung** (Software-Vulkan, nur Vergleich der Bilder). Raum mit Tür, Kasten in der Tür:
+  statische Kiste 0,0023, bewegter Kasten mit Rückstrahlen 0,0026, ohne 0,0024 (vorher 0,0235). L-Mesh ohne Sonne: Referenz 0,0029, bewegt
+  0,0029. Außen, rotes Objekt (2 m Kasten) im Sonnenlicht neben dem Haus, Unterschied zur Szene ohne Rückstrahlen im roten Kanal:
+  Boden neben dem Objekt +0,67 (statische Referenz +0,61), Hauswand nahe dem Objekt +0,12 gegen +1,02, Tür/Innenraum +0,43 gegen +3,51.
+  Das Licht in der Nähe stimmt also, das Fernfeld (Licht, das über die Schattenseite des Objekts und mehrere Sprünge weit kommt) ist mit etwa 12 %
+  der Referenz zu schwach. Die Ursache ist nicht gefunden; geprüft und ausgeschlossen: Zahl der Seiten (alle sechs gültig ändert fast nichts),
+  Schattenprüfung (aus: nur Nahfeld stärker), Sondenindex (gleiche Rechnung wie im Direktlicht-Pass).
+- **Grenzen.** Objekte verdecken sich beim Licht nicht gegenseitig (die Schattenprüfung läuft im statischen Feld). Nur die eigene Kaskade
+  wird für den Schatten abgetastet, ein Strahl, der sie verlässt, zählt als frei. Nur Sonne, Punkt und Spot, keine Flächenlichter, keine
+  Eigenleuchten. Das Licht auf statischen Flächen aktualisiert SDFGI nur alle paar Frames (`frames_to_update_lights`): wandert ein Objekt
+  fort, bleibt sein Schatten auf dem GI-Licht so lange stehen.
 
 ## Test (Stand 2026-12-26)
 

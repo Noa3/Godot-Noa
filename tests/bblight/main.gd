@@ -8,7 +8,7 @@ extends Node3D
 #   --bb=<0|1>        BBLight off or on (default 1)
 #   --quality=<0..3>  BBLight quality (default 1)
 #   --strength=<f>    BBLight strength (default 1)
-#   --cam=<in|out|door>  camera inside the room (default), outside looking at the room, inside looking at the door
+#   --cam=<in|out|door|obj>  camera inside the room (default), outside looking at the room, inside looking at the door, inside looking at the sunlit patch at the door
 #   --door            cut a door into the front wall
 #   --thin=<m>        wall thickness (default 0.3)
 #   --out=<file.png>  screenshot file (default user://shot.png)
@@ -25,6 +25,9 @@ extends Node3D
 #   --lshape=1        the box is an L-shaped prism (1.6 m wide, 2.2 m tall, 0.5 m thick, arm 0.5 m): its gap stays open in the door
 #   --ref=1           with --lshape: the L as static geometry (the reference that SDFGI voxelizes)
 #   --lflip           the L mesh itself is mirrored (the column on the right), for comparing with --objscale=-1,1,1
+#   --objcol=r,g,b    color of the object (default 0.2,0.35,0.8)
+#   --bounce=<0|1>    moving objects throw light back (default 1)
+#   --ref=2           the box as static geometry (the reference that SDFGI lights itself); needs --objsize, --objpos
 #   --many=<n>        n more moving L meshes, each a different mesh (own field), along the back wall of the room
 #   --nosun           sky light only (no direct sun, so a static reference only differs by what it blocks)
 #   --bake=<0|1>      allow baking fields while running (default 1). 0 = like an exported game: only fields that already exist as files are used
@@ -38,6 +41,7 @@ var obj_pos := Vector3(0, 1.1, 3.15)
 var obj_size := Vector3(1.6, 2.2, 0.5)
 var dyn_obj: MeshInstance3D = null
 var lflip := false
+var obj_col := Color(0.2, 0.35, 0.8)
 
 func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
@@ -103,6 +107,7 @@ func _ready() -> void:
 	var many := 0
 	var bake := 1
 	var objscale := Vector3.ONE
+	var bounce := 1
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
@@ -143,6 +148,11 @@ func _ready() -> void:
 		elif a.begins_with("--objscale="):
 			var v := a.substr(11).split(",")
 			objscale = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--objcol="):
+			var v := a.substr(9).split(",")
+			obj_col = Color(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--bounce="):
+			bounce = int(a.substr(9))
 		elif a == "--lflip":
 			lflip = true
 		elif a == "--nosun":
@@ -163,6 +173,7 @@ func _ready() -> void:
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/strength", strength)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/dynamic_objects", dyn == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/mesh_fields", fields == 1)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/bounce_light", bounce == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/bake_fields_at_runtime", bake == 1)
 
 	var env := Environment.new()
@@ -207,7 +218,9 @@ func _ready() -> void:
 	# Something to look at inside.
 	_box(Vector3(0, 0.5, -0.5), Vector3(1, 1, 1), Color(0.6, 0.3, 0.3))
 
-	if lshape == 1 and ref == 1:
+	if ref == 2:
+		_box(obj_pos, obj_size, obj_col)
+	elif lshape == 1 and ref == 1:
 		var rm := MeshInstance3D.new()
 		rm.mesh = _l_mesh()
 		var rmat := StandardMaterial3D.new()
@@ -223,7 +236,7 @@ func _ready() -> void:
 		bm.size = obj_size
 		dyn_obj.mesh = _l_mesh() if lshape == 1 else bm
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.2, 0.35, 0.8)
+		mat.albedo_color = obj_col
 		dyn_obj.material_override = mat
 		dyn_obj.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC if auto > 0 else GeometryInstance3D.GI_MODE_DISABLED
 		dyn_obj.position = obj_pos
@@ -270,6 +283,9 @@ func _ready() -> void:
 	if cam == "out":
 		c.position = Vector3(9, 4, 9)
 		c.look_at_from_position(c.position, Vector3(0, 1.0, 0))
+	elif cam == "obj":
+		# Inside, looking at the sunlit patch at the door from the side, where the object throws its light.
+		c.look_at_from_position(Vector3(2.5, 1.3, -0.6), Vector3(-1.2, 0.5, 2.4))
 	elif cam == "door":
 		c.look_at_from_position(Vector3(0, 1.5, -2.4), Vector3(0, 1.2, 3.5))
 	else:
@@ -310,10 +326,14 @@ func _ready() -> void:
 	var small := img.duplicate()
 	small.resize(32, 18, Image.INTERPOLATE_BILINEAR)
 	var sum := 0.0
+	var rgb := Vector3.ZERO
 	for y in 18:
 		for x in 32:
 			var col: Color = small.get_pixel(x, y)
 			sum += col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722
+			rgb += Vector3(col.r, col.g, col.b)
+	rgb /= 32.0 * 18.0
+	print("MEAN_RGB ", snappedf(rgb.x, 0.0001), " ", snappedf(rgb.y, 0.0001), " ", snappedf(rgb.z, 0.0001))
 	print("MEAN_LUMA ", snappedf(sum / (32.0 * 18.0), 0.0001), " bb=", bb, " quality=", quality, " cam=", cam, " door=", door)
 	if "--back" in OS.get_cmdline_user_args():
 		RenderQuality.set_level(0)

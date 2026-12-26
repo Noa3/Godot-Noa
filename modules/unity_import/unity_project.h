@@ -1,0 +1,63 @@
+/**************************************************************************/
+/*  unity_project.h                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/os/mutex.h"
+#include "core/string/ustring.h"
+#include "core/templates/hash_map.h"
+#include "core/variant/dictionary.h"
+
+// GUID database of a Unity project that was copied to res:// (built from the ".meta" files).
+class UnityProject {
+	static Mutex mutex;
+	static HashMap<String, String> guid_to_path;
+	static HashMap<String, Dictionary> meta_cache;
+	static bool scanned;
+	static uint64_t last_scan_msec;
+
+	static void _scan_dir(const String &p_dir);
+
+public:
+	static const char *BUILTIN_EXTRA_GUID; // Unity's built-in "Library/unity default resources" GUID.
+
+	// Forces a rescan on the next lookup.
+	static void invalidate();
+	// Returns the res:// path of the asset with this GUID, or an empty string.
+	static String get_path(const String &p_guid);
+	// Parsed ".meta" file of an asset (cached).
+	static Dictionary get_meta(const String &p_asset_path);
+	// Name of a sub asset (e.g. a mesh inside an FBX) from the importer's name tables.
+	static String get_sub_asset_name(const String &p_asset_path, int64_t p_file_id);
+
+	// Detection and conversion of a whole Unity project folder (filesystem paths, not res://).
+	static bool is_unity_project(const String &p_dir);
+	static Error prepare_godot_project(const String &p_dir);
+};

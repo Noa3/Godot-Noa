@@ -206,7 +206,7 @@ Dictionary JustAMCPRuntime::_cmd_runtime_capabilities(const Dictionary &p_params
 	const char *all_cmds[] = {
 		"ping", "get_tree", "get_node", "set_property", "call_method",
 		"get_metrics", "capture_screenshot", "capture_viewport",
-		"inject_action", "inject_key", "inject_mouse_click", "inject_mouse_motion",
+		"inject_action", "inject_key", "inject_text", "list_windows", "activate_menu_item", "inject_mouse_click", "inject_mouse_motion",
 		"watch_signal", "unwatch_signal",
 		"inject_drag", "inject_scroll", "inject_gesture", "inject_gamepad",
 		"find_nodes", "get_node_property", "call_node_method",

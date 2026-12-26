@@ -38,6 +38,7 @@
 #include "servers/rendering/renderer_rd/effects/motion_vectors_store.h"
 #include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/effects/taa.h"
+#include "servers/rendering/renderer_rd/effects/upscaler_plugin_effect.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #ifndef RAYTRACING_DISABLED
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing.h"
@@ -118,6 +119,7 @@ public:
 		RenderSceneBuffersRD *render_buffers = nullptr;
 		RendererRD::FSR2Context *fsr2_context = nullptr;
 		RendererRD::DLSSContext *dlss_context = nullptr;
+		RendererRD::UpscalerPluginContext *plugin_context = nullptr;
 #ifdef METAL_MFXTEMPORAL_ENABLED
 		RendererRD::MFXTemporalContext *mfx_temporal_context = nullptr;
 #endif
@@ -176,6 +178,8 @@ public:
 
 		void ensure_dlss(RendererRD::DLSSEffect *effect);
 		RendererRD::DLSSContext *get_dlss_context() const { return dlss_context; }
+		void ensure_plugin_upscaler(RendererRD::UpscalerPluginEffect *effect, const Ref<UpscalerPlugin> &p_plugin);
+		RendererRD::UpscalerPluginContext *get_plugin_context() const { return plugin_context; }
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 		bool ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect);
@@ -541,7 +545,7 @@ protected:
 	void _render_list_with_draw_list(RenderListParameters *p_params, RID p_framebuffer, BitField<RD::DrawFlags> p_draw_flags = RD::DRAW_DEFAULT_ALL, const Vector<Color> &p_clear_color_values = Vector<Color>(), float p_clear_depth_value = 0.0, uint32_t p_clear_stencil_value = 0, const Rect2 &p_region = Rect2());
 
 	void _fill_instance_data(RenderListType p_render_list, int *p_render_info = nullptr, uint32_t p_offset = 0, int32_t p_max_elements = -1, bool p_update_buffer = true);
-	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi = false, bool p_using_opaque_gi = false, bool p_using_motion_pass = false, bool p_append = false, bool p_alpha_only = false);
+	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi = false, bool p_using_opaque_gi = false, bool p_using_motion_pass = false, bool p_append = false, bool p_alpha_only = false, bool p_overlay_only = false);
 
 	HashMap<Size2i, RID> sdfgi_framebuffer_size_cache;
 
@@ -851,6 +855,7 @@ protected:
 	RendererRD::TAA *taa = nullptr;
 	RendererRD::FSR2Effect *fsr2_effect = nullptr;
 	RendererRD::DLSSEffect *dlss_effect = nullptr;
+	RendererRD::UpscalerPluginEffect *plugin_upscaler_effect = nullptr;
 	RendererRD::SSEffects *ss_effects = nullptr;
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -917,6 +922,7 @@ protected:
 		SCALE_3D_FSR2,
 		SCALE_3D_MFX,
 		SCALE_3D_DLSS,
+		SCALE_3D_PLUGIN, // A temporal upscaler from a downloadable package (UpscalerPlugin).
 	};
 
 	// Optional DLSS Ray Reconstruction guide buffers. Supplied by the caller so
@@ -931,6 +937,7 @@ protected:
 	};
 
 	Scale3DMode _resolve_scale_3d_mode(Ref<RenderSceneBuffersRD> p_render_buffers) const;
+	void _initialize_upscaler_plugins();
 	void _render_3d_upscaling(const RenderDataRD *p_render_data, Scale3DMode p_scale_type, bool p_using_taa, double p_time_step, const DLSSRRGuideBuffers &p_dlss_rr);
 	virtual void _free_rt_viewport_state(RenderSceneBuffersRD *p_render_buffers);
 	// Compiles pipelines a subclass draws the surface with, after the surface cache's own were queued.

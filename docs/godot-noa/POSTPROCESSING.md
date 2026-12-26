@@ -144,3 +144,13 @@ Spieler-Option: `PostProcess.enabled = false`. Für das ganze Projekt: Projektei
 - **Qualitätsstufen** (`RenderQuality`): Stufe 4 hängt Effekte an die Stufen. Bis dahin steuert das Spiel es selbst.
 - **Slim Export**: Das Modul ist wie jedes andere abschaltbar. Ein Eintrag im Build-Profil (Erkennung „Projekt
   benutzt keine Volumes“) kommt, wenn die Stufe-2-Klassen feststehen.
+
+## Ambient Occlusion im Volume (`PostProcessAmbientOcclusion`)
+
+Die Verdeckung selbst bleibt im Renderer (SSAO und GTAO, `Environment.ssao_*`, nur Forward+); ins Postprocessing kommt nur der Regler. Ein Volume kann damit Methode, Radius, Stärke, Potenz und Direktlicht-Anteil ändern, zum Beispiel enge, starke Verdeckung in einer Höhle und keine im Freien. Überblenden und Priorität wie bei den anderen Overrides.
+
+- Mechanik: Solange ein Volume mit diesem Override die Kamera erreicht, rendert die Kamera mit einer Kopie ihres `Environment` (aus `Camera3D.environment`, sonst aus der Welt). In der Kopie sind die Verdeckungs-Werte vom Wert des `Environment` Richtung Wert des Overrides verschoben, um `intensity` mal Gewicht des Volumes, Volumes mit niedriger Priorität zuerst. Gesetzt wird die Kopie direkt am RenderingServer (`camera_set_environment`), am Kamera-Knoten ändert sich nichts und nichts wird gespeichert. Ein Volume mit dem Override schaltet die Verdeckung ein, wenn das `Environment` sie aus hat. Änderungen am `Environment` und ein Wechsel von `Camera3D.environment` werden verfolgt.
+- Die Methode wird nicht gemischt: es gilt die des Volumes mit Anteil ab 0,5.
+- Ohne Volume, das die Kamera erreicht, ist alles wie vorher; Mobile und Compatibility haben keine Bildschirm-Verdeckung, dort passiert nichts. Ohne `Environment` (weder an der Kamera noch in der Welt) gibt es eine Warnung und keinen Effekt.
+- Messung (Forward+, Cloud, `tests/ao_volume`, weißer Boden an weißer Wand, Verdeckung am Boden in 0,25 / 0,5 / 1,0 / 2,0 m Abstand zur Wand): direkt am `Environment` 0,659 / 0,781 / 0,921 / 0,991, Volume mit gleichen Werten genau gleich, Volume-Box außerhalb der Kamera 1,000, Kamera mit eigenem `Environment` 0,659 / … gleich, `Environment` auf Ambient-Energie 0,5 gestellt: 0,330 / 0,389 / 0,460 / 0,491 (die Kopie folgt, genau die Hälfte), Volume entfernt wieder 1,000. Mit Intensität 0,5 liegen die Werte auf halbem Weg (Radius 1,5, Potenz 1,25): 0,645 / 0,804 / 0,952 / 0,991.
+- Kosten: eine `Environment`-Kopie je Kamera, solange das Override wirkt, und sechs Vergleiche je Frame; gerechnet wird nichts zusätzlich.

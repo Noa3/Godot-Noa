@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeParticleVortex" inherits="VisualShaderNodeParticleForce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Pushes a particle around an axis through the emitter.
+	</brief_description>
+	<description>
+		Gives a force that circles around [code]axis[/code], through a point [code]center[/code] away from the emitter origin. [code]strength[/code] grows with the distance from the axis.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

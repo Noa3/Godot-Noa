@@ -996,7 +996,17 @@ static Error _debugger_capture_callback(void *p_user, const String &p_msg, const
 		}
 	}
 
-	Dictionary response = JustAMCPPerfCollector::execute_runtime_perf_command(command, params);
+	Dictionary response;
+	if (JustAMCPPerfCollector::is_runtime_perf_command(command)) {
+		response = JustAMCPPerfCollector::execute_runtime_perf_command(command, params);
+	} else if (JustAMCPRuntime::get_singleton() && JustAMCPRuntime::get_singleton()->is_enabled()) {
+		// Input, screenshots and the other runtime tools run here, in the game process.
+		response = JustAMCPRuntime::get_singleton()->execute_command(command, params);
+	} else {
+		response["ok"] = false;
+		response["type"] = "error";
+		response["message"] = "Game control is not enabled in the running game. Start the editor with --enable-mcp-game-control or set blazium/justamcp/game_control_enabled.";
+	}
 	if (EngineDebugger::is_active() && EngineDebugger::get_singleton()) {
 		Array reply;
 		reply.push_back(req_id);
@@ -1803,6 +1813,13 @@ Dictionary JustAMCPPerfCollector::compare_captures(const Dictionary &p_before, c
 	res["summary"] = vformat("verdict=%s p50: %.2f->%.2fms p95: %.2f->%.2fms max: %.2f->%.2fms hitches: %d->%d",
 			verdict, b_p50, a_p50, b_p95, a_p95, b_max, a_max, int(b_hitches), int(a_hitches));
 	return res;
+}
+
+bool JustAMCPPerfCollector::is_runtime_perf_command(const String &p_command) {
+	return p_command == "performance" || p_command == "get_performance_monitors" || p_command == "blazium_performance" || p_command == "get_performance_metrics" ||
+			p_command == "feel_metrics" || p_command == "runtime_feel_metrics" ||
+			p_command == "perf_capture_start" || p_command == "perf_capture_poll" || p_command == "perf_capture_stop" ||
+			p_command == "profiler_capture_start" || p_command == "profiler_capture_poll" || p_command == "profiler_capture_stop";
 }
 
 Dictionary JustAMCPPerfCollector::execute_runtime_perf_command(const String &p_command, const Dictionary &p_params) {

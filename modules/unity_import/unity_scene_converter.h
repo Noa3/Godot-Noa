@@ -1,0 +1,113 @@
+/**************************************************************************/
+/*  unity_scene_converter.h                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "unity_yaml.h"
+
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
+#include "scene/3d/node_3d.h"
+#include "scene/resources/material.h"
+#include "scene/resources/mesh.h"
+#include "scene/resources/texture.h"
+
+// Converts a Unity ".unity" scene or ".prefab" into a tree of Godot nodes.
+// Components without a Godot counterpart (scripts, animators, ...) are not lost silently:
+// scripts are kept as node metadata ("unity_components") and everything else is listed in the warnings.
+class UnitySceneConverter {
+public:
+	struct TRS {
+		Vector3 position;
+		Quaternion rotation;
+		Vector3 scale = Vector3(1, 1, 1);
+	};
+
+private:
+	String path;
+	bool is_scene = false;
+	int depth = 0;
+	Vector<UnityYAML::Document> docs;
+	HashMap<int64_t, int> doc_index;
+
+	HashMap<int64_t, Node3D *> go_nodes; // GameObject file id -> node.
+	HashMap<int64_t, Node3D *> transform_nodes; // Transform file id -> node.
+	HashMap<Node3D *, TRS> node_trs;
+	HashMap<int64_t, UnitySceneConverter *> instances; // PrefabInstance file id -> converter that built it.
+	HashMap<int64_t, Node3D *> instance_roots;
+	LocalVector<UnitySceneConverter *> owned_converters;
+	HashSet<int64_t> instances_in_progress;
+	struct PendingLink {
+		Node3D *link = nullptr;
+		int64_t start_transform = 0;
+		int64_t end_transform = 0;
+	};
+	LocalVector<PendingLink> pending_links;
+	static Transform3D _global_transform(const Node3D *p_node);
+	void _add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name);
+	void _resolve_pending_links();
+	HashMap<String, Ref<Material>> material_cache;
+	bool camera_made_current = false;
+
+	HashSet<String> *warnings = nullptr;
+	Node3D *root = nullptr;
+
+	const UnityYAML::Document *_doc(int64_t p_id) const;
+	static int64_t _ref_id(const Variant &p_ref);
+	static String _ref_guid(const Variant &p_ref);
+
+	void _warn(const String &p_message);
+	void _apply_trs(Node3D *p_node);
+
+	Node3D *_build_game_object(const UnityYAML::Document &p_go);
+	void _add_components(const UnityYAML::Document &p_go, const String &p_name, Node3D *&r_primary, const Vector<const UnityYAML::Document *> &p_components);
+	Node3D *_resolve_transform(int64_t p_transform_id);
+	Node3D *_create_instance(int64_t p_instance_id);
+	void _apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source);
+
+	Ref<Mesh> _load_mesh(const Variant &p_ref);
+	Ref<Material> _load_material(const Variant &p_ref);
+	Ref<Texture2D> _load_texture(const Variant &p_ref);
+	Ref<Material> _convert_material(const String &p_mat_path);
+	void _add_node(Node3D *&r_primary, Node3D *p_node, const String &p_go_name, const String &p_suffix);
+
+	static void _set_owner(Node *p_node, Node *p_owner);
+
+public:
+	// Material conversion is also used by the standalone ".mat" importer.
+	static Ref<Material> convert_material_file(const String &p_path, HashSet<String> *r_warnings);
+
+	// Returns the converted tree (caller owns it) or nullptr on failure.
+	static Node *convert_file(const String &p_path, Vector<String> &r_warnings);
+
+	Node *convert(const String &p_path, HashSet<String> *p_warnings, int p_depth);
+	~UnitySceneConverter();
+};

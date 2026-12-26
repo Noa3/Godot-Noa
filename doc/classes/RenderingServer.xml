@@ -1486,6 +1486,14 @@
 				Sets the variables to be used with the screen-space ambient occlusion (SSAO) post-process effect. See [Environment] for more details.
 			</description>
 		</method>
+		<method name="environment_set_ssao_method">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="method" type="int" enum="RenderingServer.EnvironmentSSAOMethod" />
+			<description>
+				Sets the algorithm of the screen-space ambient occlusion (SSAO) post-process effect. See [Environment] for more details.
+			</description>
+		</method>
 		<method name="environment_set_ssao_quality">
 			<return type="void" />
 			<param index="0" name="quality" type="int" enum="RenderingServer.EnvironmentSSAOQuality" />
@@ -3432,6 +3440,14 @@
 			<param index="1" name="enable" type="bool" />
 			<description>
 				If [code]true[/code], particles use local coordinates. If [code]false[/code] they use global coordinates. Equivalent to [member GPUParticles3D.local_coords].
+			</description>
+		</method>
+		<method name="particles_shift_world">
+			<return type="void" />
+			<param index="0" name="particles" type="RID" />
+			<param index="1" name="offset" type="Vector3" />
+			<description>
+				Moves all particles that live in world space by [param offset], after the whole world was moved by that vector. Used by [method GPUParticles3D.apply_world_shift]. Does nothing for particles that use local coordinates.
 			</description>
 		</method>
 		<method name="positional_soft_shadow_filter_set_quality">
@@ -5440,7 +5456,10 @@
 			Use nearest-neighbor filtering for the viewport's 3D buffer. This looks crisper than [constant VIEWPORT_SCALING_3D_MODE_BILINEAR] and has no additional rendering cost. The amount of scaling can be set using [member Viewport.scaling_3d_scale]. Values greater than [code]1.0[/code] are not supported and bilinear downsampling will be used instead. A value of [code]1.0[/code] disables scaling.
 			[b]Note:[/b] When using the [b]Nearest[/b] scaling mode, to avoid uneven pixel scaling, it's highly recommended to use a value equal to an integer divisor with a dividend of [code]1[/code]. For example, it's best to use a scale of [code]0.5[/code] (1/2), [code]0.3333[/code] (1/3), [code]0.25[/code] (1/4), [code]0.2[/code] (1/5), and so on.
 		</constant>
-		<constant name="VIEWPORT_SCALING_3D_MODE_MAX" value="6" enum="ViewportScaling3DMode">
+		<constant name="VIEWPORT_SCALING_3D_MODE_PLUGIN" value="8" enum="ViewportScaling3DMode">
+			Use the temporal upscaler of an installed upscaler package, see [constant Viewport.SCALING_3D_MODE_PLUGIN] and [UpscalerRegistry].
+		</constant>
+		<constant name="VIEWPORT_SCALING_3D_MODE_MAX" value="9" enum="ViewportScaling3DMode">
 			Represents the size of the [enum ViewportScaling3DMode] enum.
 		</constant>
 		<constant name="VIEWPORT_UPDATE_DISABLED" value="0" enum="ViewportUpdateMode">
@@ -5869,6 +5888,12 @@
 		</constant>
 		<constant name="ENV_SSAO_QUALITY_ULTRA" value="4" enum="EnvironmentSSAOQuality">
 			Highest quality screen-space ambient occlusion. Uses the adaptive target setting which can be dynamically adjusted to smoothly balance performance and visual quality.
+		</constant>
+		<constant name="ENV_SSAO_METHOD_ASSAO" value="0" enum="EnvironmentSSAOMethod">
+			Adaptive screen-space ambient occlusion (the default).
+		</constant>
+		<constant name="ENV_SSAO_METHOD_GTAO" value="1" enum="EnvironmentSSAOMethod">
+			Ground-truth ambient occlusion.
 		</constant>
 		<constant name="ENV_SSIL_QUALITY_VERY_LOW" value="0" enum="EnvironmentSSILQuality">
 			Lowest quality of screen-space indirect lighting.

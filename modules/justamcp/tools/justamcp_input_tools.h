@@ -39,9 +39,19 @@ class JustAMCPInputTools : public Object {
 
 private:
 	EditorPlugin *editor_plugin = nullptr;
-	const String COMMANDS_PATH = "user://mcp_input_commands";
 
-	void _write_commands(const Array &p_events);
+	// Sends one event to the running game over the debugger connection. Returns an error text, empty if the
+	// game confirmed that it injected the event.
+	String _deliver_to_game(const Dictionary &p_event, bool p_tap);
+	Dictionary _deliver_result(const Dictionary &p_event, const String &p_error);
+
+	Dictionary _editor_ui_screenshot(const Dictionary &p_params);
+	Dictionary _editor_ui_click(const Dictionary &p_params);
+	Dictionary _editor_ui_key(const Dictionary &p_params);
+	Dictionary _editor_ui_text(const Dictionary &p_params);
+	Dictionary _editor_ui_windows(const Dictionary &p_params);
+	Dictionary _editor_ui_menu_item(const Dictionary &p_params);
+	Dictionary _simulate_text(const Dictionary &p_params);
 
 	Dictionary _simulate_key(const Dictionary &p_params);
 	Dictionary _simulate_mouse_click(const Dictionary &p_params);

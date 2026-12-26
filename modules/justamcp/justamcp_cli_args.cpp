@@ -100,6 +100,16 @@ String JustAMCPCliArgs::mcp_client_secret() {
 	return String();
 }
 
+String JustAMCPCliArgs::mcp_token_file() {
+	const List<String> &args = OS::get_singleton()->get_cmdline_args();
+	for (const List<String>::Element *E = args.front(); E; E = E->next()) {
+		if (E->get() == "--mcp-token-file" && E->next()) {
+			return E->next()->get();
+		}
+	}
+	return String();
+}
+
 bool JustAMCPCliArgs::has_mcp_oauth_override() {
 	return !mcp_client_id().is_empty() && !mcp_client_secret().is_empty();
 }

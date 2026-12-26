@@ -137,15 +137,19 @@ public:
 	static bool _write_function(Writer &r_writer, const GDScriptFunction *p_function);
 	static bool _write_script(Writer &r_writer, const GDScript *p_script);
 	static bool _write_type(Writer &r_writer, const GDScriptDataType &p_type);
+	static bool _write_property_info(Writer &r_writer, const PropertyInfo &p_info);
+	static bool _write_method_info(Writer &r_writer, const MethodInfo &p_info);
 	static bool _write_variant(Writer &r_writer, const Variant &p_variant);
 #endif
 	static GDScriptFunction *_read_function(Reader &r_reader, GDScript *p_script, bool p_allow_members);
 	// Checks that the bytecode only does things the VM can safely do (see the comment above the implementation).
 	// `r_global_positions` gets the position of every operand that is an index into the global array of the language.
-	// `r_uses_editor_only` is set when the function reads a global that only exists in the editor (see `STORE_NAMED_GLOBAL`).
-	static bool _verify(const GDScriptFunction *p_function, const GDScript *p_script, bool p_allow_members, LocalVector<int> *r_global_positions = nullptr, bool *r_uses_editor_only = nullptr);
+	// `r_named_global_positions` gets the position of every `STORE_NAMED_GLOBAL` instruction (a global that only the editor has).
+	static bool _verify(const GDScriptFunction *p_function, const GDScript *p_script, bool p_allow_members, LocalVector<int> *r_global_positions = nullptr, LocalVector<int> *r_named_global_positions = nullptr);
 	static Ref<GDScript> _read_script(Reader &r_reader, GDScript *p_context);
 	static bool _read_type(Reader &r_reader, GDScript *p_context, GDScriptDataType &r_type);
+	static bool _read_property_info(Reader &r_reader, PropertyInfo &r_info);
+	static bool _read_method_info(Reader &r_reader, GDScript *p_context, MethodInfo &r_info);
 	static bool _read_variant(Reader &r_reader, GDScript *p_context, Variant &r_variant);
 
 	// Bump when the layout changes. Caches written by another version are never read.
@@ -164,6 +168,10 @@ public:
 	// Loads a function for `p_script`. Returns null and sets `r_error` if the data is damaged, from another version or
 	// refers to something that no longer exists.
 	static GDScriptFunction *deserialize(const Vector<uint8_t> &p_data, GDScript *p_script, Error &r_error);
+
+	// The line in the serializer where the last save failed (0 if it did not fail), to find out why something cannot be saved.
+	static int get_failure_line();
+	static void reset_failure_line();
 
 	// Used by the tests to check a function without loading it.
 	static bool verify(const GDScriptFunction *p_function, const GDScript *p_script) { return _verify(p_function, p_script, true); }

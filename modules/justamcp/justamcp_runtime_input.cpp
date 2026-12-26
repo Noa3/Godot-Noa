@@ -48,6 +48,7 @@
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/main/window.h"
 #include "servers/audio/audio_server.h"
 
@@ -55,13 +56,14 @@
 #include "editor/settings/editor_settings.h"
 #endif
 
-void JustAMCPRuntime::_inject_event(const Ref<InputEvent> &p_event) {
+void JustAMCPRuntime::_inject_event(const Ref<InputEvent> &p_event, Window *p_window) {
 	if (OS::get_singleton()) {
 		JustAMCPPerfCollector::note_input_received(OS::get_singleton()->get_ticks_usec());
 	}
 	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
 	if (tree && tree->get_root()) {
-		tree->get_root()->push_input(p_event);
+		Window *target = p_window ? p_window : static_cast<Window *>(tree->get_root());
+		target->push_input(p_event);
 
 		static String input_mode = OS::get_singleton()->get_environment("BLAZIUM_MCP_INPUT_MODE");
 		if (input_mode == "os") {
@@ -121,6 +123,27 @@ Dictionary JustAMCPRuntime::_cmd_inject_key(const Dictionary &p_params) {
 		return ret;
 	}
 
+	String window_error;
+	Window *window = _target_window(p_params, window_error);
+	if (!window) {
+		Dictionary ret;
+		ret["type"] = "error";
+		ret["message"] = window_error;
+		return ret;
+	}
+	// A printable key also carries its character, so text fields receive it (not only shortcuts).
+	char32_t unicode = 0;
+	if (p_params.has("unicode")) {
+		const String u = p_params["unicode"];
+		unicode = u.is_empty() ? 0 : u[0];
+	} else if (keycode >= 32 && keycode < 127 && !p_params.get("no_unicode", false)) {
+		unicode = char32_t(keycode);
+		const bool shift = p_params.get("shift", false);
+		if (unicode >= 'A' && unicode <= 'Z' && !shift) {
+			unicode = unicode - 'A' + 'a';
+		}
+	}
+
 	const bool has_pressed = p_params.has("pressed") || p_params.has("hold");
 	const bool pressed = p_params.has("pressed") ? bool(p_params.get("pressed", true)) : true;
 
@@ -128,15 +151,23 @@ Dictionary JustAMCPRuntime::_cmd_inject_key(const Dictionary &p_params) {
 		Ref<InputEventKey> press;
 		press.instantiate();
 		press->set_keycode((Key)keycode);
+		press->set_physical_keycode((Key)keycode);
+		press->set_key_label((Key)keycode);
+		press->set_unicode(unicode);
+		press->set_shift_pressed(p_params.get("shift", false));
+		press->set_ctrl_pressed(p_params.get("ctrl", false));
+		press->set_alt_pressed(p_params.get("alt", false));
 		press->set_pressed(true);
-		_inject_event(press);
+		_inject_event(press, window);
 	}
 	if (!has_pressed || !pressed) {
 		Ref<InputEventKey> release;
 		release.instantiate();
 		release->set_keycode((Key)keycode);
+		release->set_physical_keycode((Key)keycode);
+		release->set_key_label((Key)keycode);
 		release->set_pressed(false);
-		_inject_event(release);
+		_inject_event(release, window);
 	}
 
 	Dictionary ret;
@@ -146,6 +177,14 @@ Dictionary JustAMCPRuntime::_cmd_inject_key(const Dictionary &p_params) {
 }
 
 Dictionary JustAMCPRuntime::_cmd_inject_mouse_click(const Dictionary &p_params) {
+	String window_error;
+	Window *window = _target_window(p_params, window_error);
+	if (!window) {
+		Dictionary ret;
+		ret["type"] = "error";
+		ret["message"] = window_error;
+		return ret;
+	}
 	float x = p_params.get("x", 0.0f);
 	float y = p_params.get("y", 0.0f);
 	Vector2 pos(x, y);
@@ -168,7 +207,7 @@ Dictionary JustAMCPRuntime::_cmd_inject_mouse_click(const Dictionary &p_params) 
 		press->set_button_index(button);
 		press->set_button_mask(MouseButtonMask::LEFT);
 		press->set_pressed(true);
-		_inject_event(press);
+		_inject_event(press, window);
 	}
 	if (!has_pressed || !pressed) {
 		Ref<InputEventMouseButton> release;
@@ -178,7 +217,7 @@ Dictionary JustAMCPRuntime::_cmd_inject_mouse_click(const Dictionary &p_params) 
 		release->set_button_index(button);
 		release->set_button_mask(MouseButtonMask::NONE);
 		release->set_pressed(false);
-		_inject_event(release);
+		_inject_event(release, window);
 	}
 
 	Dictionary ret;
@@ -189,6 +228,14 @@ Dictionary JustAMCPRuntime::_cmd_inject_mouse_click(const Dictionary &p_params) 
 }
 
 Dictionary JustAMCPRuntime::_cmd_inject_mouse_motion(const Dictionary &p_params) {
+	String window_error;
+	Window *window = _target_window(p_params, window_error);
+	if (!window) {
+		Dictionary ret;
+		ret["type"] = "error";
+		ret["message"] = window_error;
+		return ret;
+	}
 	float x = p_params.get("x", 0.0f);
 	float y = p_params.get("y", 0.0f);
 	float rel_x = p_params.get("relative_x", 0.0f);
@@ -200,7 +247,7 @@ Dictionary JustAMCPRuntime::_cmd_inject_mouse_motion(const Dictionary &p_params)
 	motion->set_position(pos);
 	motion->set_global_position(pos);
 	motion->set_relative(Vector2(rel_x, rel_y));
-	_inject_event(motion);
+	_inject_event(motion, window);
 
 	Dictionary ret;
 	ret["type"] = "input_injected";
@@ -394,5 +441,182 @@ Dictionary JustAMCPRuntime::_cmd_inject_gamepad(const Dictionary &p_params) {
 	Dictionary ret;
 	ret["type"] = "input_injected";
 	ret["device"] = device;
+	return ret;
+}
+
+// Finds a window by id (instance id), name or title; empty means the main window.
+static void _collect_windows(Node *p_node, Vector<Window *> &r_windows) {
+	if (Window *w = Object::cast_to<Window>(p_node)) {
+		r_windows.push_back(w);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_windows(p_node->get_child(i), r_windows);
+	}
+}
+
+Window *JustAMCPRuntime::_target_window(const Dictionary &p_params, String &r_error) {
+	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
+	if (!tree || !tree->get_root()) {
+		r_error = "No SceneTree or window available";
+		return nullptr;
+	}
+	if (!p_params.has("window") || String(p_params["window"]).is_empty() || String(p_params["window"]) == "main") {
+		return tree->get_root();
+	}
+	const Variant wanted = p_params["window"];
+	Vector<Window *> windows;
+	_collect_windows(tree->get_root(), windows);
+	for (Window *w : windows) {
+		if (wanted.get_type() == Variant::INT || wanted.get_type() == Variant::FLOAT || String(wanted).is_valid_int()) {
+			if (uint64_t(w->get_instance_id()) == uint64_t(int64_t(wanted))) {
+				return w;
+			}
+		} else if (String(w->get_name()) == String(wanted) || w->get_title() == String(wanted)) {
+			return w;
+		}
+	}
+	r_error = "Window not found: " + String(wanted) + " (use list_windows)";
+	return nullptr;
+}
+
+Dictionary JustAMCPRuntime::_cmd_list_windows(const Dictionary &p_params) {
+	Dictionary ret;
+	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
+	if (!tree || !tree->get_root()) {
+		ret["type"] = "error";
+		ret["message"] = "No SceneTree available";
+		return ret;
+	}
+	const bool visible_only = p_params.get("visible_only", true);
+	Vector<Window *> windows;
+	_collect_windows(tree->get_root(), windows);
+	Array list;
+	for (Window *w : windows) {
+		if (visible_only && !w->is_visible()) {
+			continue;
+		}
+		Dictionary d;
+		d["id"] = uint64_t(w->get_instance_id());
+		d["class"] = w->get_class();
+		d["name"] = String(w->get_name());
+		d["title"] = w->get_title();
+		d["main"] = (w == tree->get_root());
+		d["visible"] = w->is_visible();
+		d["embedded"] = w->is_embedded();
+		d["position"] = Vector2(w->get_position());
+		d["size"] = Vector2(w->get_size());
+		list.push_back(d);
+	}
+	ret["type"] = "windows";
+	ret["windows"] = list;
+	return ret;
+}
+
+static PopupMenu *_find_menu_item(Node *p_node, const String &p_text, int &r_index) {
+	if (PopupMenu *pm = Object::cast_to<PopupMenu>(p_node)) {
+		for (int i = 0; i < pm->get_item_count(); i++) {
+			if (!pm->is_item_separator(i) && !pm->is_item_disabled(i) && pm->get_item_text(i).strip_edges().nocasecmp_to(p_text) == 0) {
+				r_index = i;
+				return pm;
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		if (PopupMenu *r = _find_menu_item(p_node->get_child(i), p_text, r_index)) {
+			return r;
+		}
+	}
+	return nullptr;
+}
+
+Dictionary JustAMCPRuntime::_cmd_activate_menu_item(const Dictionary &p_params) {
+	Dictionary ret;
+	const String text = String(p_params.get("text", "")).strip_edges();
+	if (text.is_empty()) {
+		ret["type"] = "error";
+		ret["message"] = "Missing 'text'";
+		return ret;
+	}
+	String window_error;
+	Window *window = _target_window(p_params, window_error);
+	if (!window) {
+		ret["type"] = "error";
+		ret["message"] = window_error;
+		return ret;
+	}
+	// Open popup menus are searched first (visible ones), then every menu below the window.
+	int index = -1;
+	PopupMenu *menu = nullptr;
+	Vector<Window *> windows;
+	_collect_windows(window, windows);
+	for (Window *w : windows) {
+		if (PopupMenu *pm = Object::cast_to<PopupMenu>(w)) {
+			if (!pm->is_visible()) {
+				continue;
+			}
+			for (int i = 0; i < pm->get_item_count(); i++) {
+				if (!pm->is_item_separator(i) && !pm->is_item_disabled(i) && pm->get_item_text(i).strip_edges().nocasecmp_to(text) == 0) {
+					menu = pm;
+					index = i;
+					break;
+				}
+			}
+		}
+		if (menu) {
+			break;
+		}
+	}
+	if (!menu && !bool(p_params.get("open_only", false))) {
+		menu = _find_menu_item(window, text, index);
+	}
+	if (!menu) {
+		ret["type"] = "error";
+		ret["message"] = "No enabled menu entry named '" + text + "' found";
+		return ret;
+	}
+	menu->activate_item(index);
+	ret["type"] = "input_injected";
+	ret["menu"] = String(menu->get_name());
+	ret["index"] = index;
+	return ret;
+}
+
+Dictionary JustAMCPRuntime::_cmd_inject_text(const Dictionary &p_params) {
+	Dictionary ret;
+	const String text = p_params.get("text", "");
+	if (text.is_empty()) {
+		ret["type"] = "error";
+		ret["message"] = "Missing 'text'";
+		return ret;
+	}
+	String window_error;
+	Window *window = _target_window(p_params, window_error);
+	if (!window) {
+		ret["type"] = "error";
+		ret["message"] = window_error;
+		return ret;
+	}
+	for (int i = 0; i < text.length(); i++) {
+		const char32_t c = text[i];
+		Key key = Key::NONE;
+		if (c >= 'a' && c <= 'z') {
+			key = (Key)(c - 'a' + 'A');
+		} else if (c < 127 && c >= 32) {
+			key = (Key)c;
+		}
+		for (int phase = 0; phase < 2; phase++) {
+			Ref<InputEventKey> ev;
+			ev.instantiate();
+			ev->set_keycode(key);
+			ev->set_physical_keycode(key);
+			ev->set_key_label(key);
+			ev->set_unicode(phase == 0 ? c : 0);
+			ev->set_shift_pressed(c >= 'A' && c <= 'Z');
+			ev->set_pressed(phase == 0);
+			_inject_event(ev, window);
+		}
+	}
+	ret["type"] = "input_injected";
+	ret["characters"] = text.length();
 	return ret;
 }

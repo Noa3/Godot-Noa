@@ -36,6 +36,9 @@
 #include "core/variant/typed_array.h"
 #include "scene/main/node.h"
 
+class Viewport;
+class World3D;
+
 class Camera3D;
 class Node3D;
 class Portal3D;
@@ -113,6 +116,7 @@ private:
 	HashMap<ObjectID, ObjectID> instance_owner; // VisualInstance3D -> Room3D.
 	HashMap<ObjectID, ObjectID> dynamic_rooms; // Node3D in the dynamic group -> Room3D (0: outside).
 	HashSet<ObjectID> pinned_objects;
+	LocalVector<ObjectID> viewports; // Every Viewport (windows and SubViewports) in the tree, to find the cameras that render.
 	int camera_room_hint = 0;
 	LocalVector<Plane> last_planes;
 	LocalVector<bool> last_visible;
@@ -143,6 +147,8 @@ private:
 	void _update_dynamic();
 
 	void _update();
+	void _collect_viewports(Node *p_node);
+	bool _viewport_renders(Viewport *p_viewport, const Ref<World3D> &p_world) const;
 	void _collect_cameras(LocalVector<CameraData> &r_cameras) const;
 	void _visit(int p_room, const LocalVector<Plane> &p_planes, int p_depth, const Vector3 &p_eye, VisitState &r_state);
 	void _set_room_hidden(Room3D *p_room, bool p_hidden);

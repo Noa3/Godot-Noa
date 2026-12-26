@@ -57,7 +57,11 @@ class Client:
     def tool(self, name, arguments=None):
         reply = self.rpc("tools/call", {"name": name, "arguments": arguments or {}})
         if "error" in reply:
-            return reply["error"].get("message", str(reply["error"]))
+            err = reply["error"]
+            text = err.get("message", str(err))
+            if err.get("data"):
+                text += "\n" + json.dumps(err["data"])[:2000]
+            return text
         content = reply.get("result", {}).get("content", [])
         return content[0].get("text", "") if content else json.dumps(reply.get("result", {}))
 

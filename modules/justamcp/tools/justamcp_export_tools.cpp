@@ -294,6 +294,18 @@ Dictionary JustAMCPExportTools::_export_project(const Dictionary &p_params) {
 	justamcp_report_progress(0, 2, "Preparing export");
 	int preset_index = p_params.has("preset_index") ? int(p_params["preset_index"]) : -1;
 	String preset_name = p_params.has("preset_name") ? String(p_params["preset_name"]) : "";
+	// "preset" or "name" may carry the preset name (or its index as a number), like in the other export tools.
+	for (const char *alias : { "preset", "name" }) {
+		if (preset_name.is_empty() && preset_index < 0 && p_params.has(alias)) {
+			const Variant v = p_params[alias];
+			if (v.get_type() == Variant::INT || v.get_type() == Variant::FLOAT) {
+				preset_index = int(v);
+			} else {
+				preset_name = String(v);
+			}
+		}
+	}
+	const String output_override = String(p_params.get("output_path", p_params.get("path", "")));
 	bool debug = p_params.has("debug") ? bool(p_params["debug"]) : true;
 
 	String presets_path = "res://export_presets.cfg";
@@ -334,7 +346,14 @@ Dictionary JustAMCPExportTools::_export_project(const Dictionary &p_params) {
 	}
 
 	if (target_section.is_empty()) {
-		return MCP_NOT_FOUND("Export preset");
+		String names;
+		for (int i = 0; cfg->has_section("preset." + itos(i)); i++) {
+			names += (i ? ", " : "") + String(cfg->get_value("preset." + itos(i), "name", ""));
+		}
+		return MCP_ERROR(-32000, "Export preset not found (give preset_name, or preset_index). Available presets: " + (names.is_empty() ? String("none") : names));
+	}
+	if (!output_override.is_empty()) {
+		target_path = output_override;
 	}
 
 	if (target_path.is_empty()) {
@@ -359,14 +378,29 @@ Dictionary JustAMCPExportTools::_export_project(const Dictionary &p_params) {
 	justamcp_report_progress(1, 2, "Running export");
 	Dictionary run = _run_blocking(godot_path, args);
 	const int exit_code = int(run.get("exit_code", -1));
-	const String output = String(run.get("stdout", ""));
+	String output = String(run.get("stdout", ""));
+	{
+		// Drop the color codes of the child process output.
+		String plain;
+		for (int i = 0; i < output.length(); i++) {
+			if (output[i] == 0x1b && i + 1 < output.length() && output[i + 1] == '[') {
+				i += 2;
+				while (i < output.length() && ((output[i] >= '0' && output[i] <= '9') || output[i] == ';')) {
+					i++;
+				}
+				continue;
+			}
+			plain += output[i];
+		}
+		output = plain;
+	}
 	if (!bool(run.get("ok", false)) || exit_code != 0) {
 		Dictionary data;
 		data["preset"] = target_name;
 		data["export_path"] = export_path;
 		data["exit_code"] = exit_code;
 		data["stdout"] = output.substr(MAX(0, output.length() - 4000));
-		return MCP_ERROR_DATA(-32000, "Export failed.", data);
+		return MCP_ERROR_DATA(-32000, vformat("Export failed (exit code %d). Last output: %s", exit_code, output.substr(MAX(0, output.length() - 600)).strip_edges()), data);
 	}
 
 	Dictionary res;

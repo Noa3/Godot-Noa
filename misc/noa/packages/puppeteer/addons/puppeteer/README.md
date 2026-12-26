@@ -31,6 +31,17 @@ func _ready() -> void:
   loudness of an audio bus moves the mouth) work on any figure that names its standard sliders.
 - **Hit areas:** `get_hit_area_at(point)` and the signal `hit_area_pressed` tell which part of the figure was clicked.
 
+## The Studio
+
+The plugin adds a main-screen tab **Puppeteer** (next to 2D, 3D, Script). **Open...** a `.puppet` figure: the parts as a tree
+(checkbox = show/hide), the figure in the middle (mouse wheel zooms, middle button or Space + left button pans, a click picks
+the mesh under the pointer), the sliders of all parameters by group on the right (double-click a name to reset). Changes are
+undoable (Undo/Redo) and written by **Save** together with the pictures.
+
+**Update from PSD** merges the painting program's PSD into the open figure, and **Watch PSD** does that by itself when the PSD
+is saved (it waits until the file is completely written). If the figure has unsaved changes the Studio asks first; the merge
+keeps them and can be undone.
+
 ## Make a figure from a PSD
 
 Paint the figure in layers (one layer per part: face, eye, eyelash, hair front, hair back, ...; group layers become

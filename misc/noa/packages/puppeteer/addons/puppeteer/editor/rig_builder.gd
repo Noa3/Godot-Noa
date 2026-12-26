@@ -163,7 +163,8 @@ static func build_document(psd: Dictionary, existing: Dictionary, options: Dicti
 		var src := {"path": l["path"], "name": l["name"], "layer_id": l["id"], "rect": [l["rect"].position.x, l["rect"].position.y, l["rect"].size.x, l["rect"].size.y]}
 		var old_src: Dictionary = node.get("source", {})
 		node["source"] = src
-		node.erase("hidden")
+		if bool(old_src.get("missing", false)):
+			node.erase("hidden") # the layer is back; a node hidden by the person stays hidden
 		if is_new:
 			node["parent"] = id_of_path.get(l["group_path"], "") if not String(l["group_path"]).is_empty() else ""
 			report["added"].append(l["path"])

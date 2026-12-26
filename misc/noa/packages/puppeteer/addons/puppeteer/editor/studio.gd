@@ -1,0 +1,424 @@
+@tool
+class_name PuppeteerStudio
+extends VBoxContainer
+## The Puppeteer Studio: one window (a main-screen tab of the editor) to look at and rig a figure.
+##
+## Left the parts of the figure as a tree (with a checkbox to show or hide each), in the middle the figure with zoom and pan,
+## right the sliders of the parameters by group. Above: open, save, undo, redo, and the link to the PSD the figure was made
+## from: when the PSD is saved by the painting program the figure is updated by itself (unsaved changes in the Studio are kept
+## because the update merges into them; if there are unsaved changes the Studio asks first).
+##
+## The window only shows a [PuppeteerDocument] and calls its functions; all editing logic lives there.
+## Editor code: it is not part of an exported game.
+
+const _Tools := preload("res://addons/puppeteer/editor/psd_tools.gd")
+
+const POLL_SECONDS := 1.0
+const PSD_RETRIES := 10 # a PSD that cannot be read this many checks in a row is reported
+
+var document: PuppeteerDocument
+var view: PuppeteerStudioView
+
+var _tree: Tree
+var _params_box: VBoxContainer
+var _status: Label
+var _save_btn: Button
+var _undo_btn: Button
+var _redo_btn: Button
+var _psd_btn: Button
+var _watch: CheckBox
+var _banner: PanelContainer
+var _banner_label: Label
+var _open_dialog: FileDialog
+var _report_dialog: AcceptDialog
+var _sliders := {} # parameter id -> HSlider
+var _values := {} # parameter id -> float (what the sliders show; kept when the figure is rebuilt)
+var _items := {} # node id -> TreeItem
+var _building := false
+
+var _psd_applied := 0 # modified time of the PSD the figure is up to date with
+var _psd_candidate := Vector2i.ZERO # (time, size) seen on the last check, waiting to stay the same
+var _psd_unreadable := 0
+var _psd_pending := false # a changed PSD waits for the person (unsaved changes)
+var _timer: Timer
+
+
+func _init() -> void:
+	name = "Puppeteer"
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var bar := HBoxContainer.new()
+	add_child(bar)
+	bar.add_child(_button("Open...", "Open a .puppet figure", _show_open))
+	_save_btn = _button("Save", "Save the figure and its pictures", _on_save)
+	bar.add_child(_save_btn)
+	_undo_btn = _button("Undo", "Undo the last change", _on_undo)
+	bar.add_child(_undo_btn)
+	_redo_btn = _button("Redo", "Redo", _on_redo)
+	bar.add_child(_redo_btn)
+	bar.add_child(VSeparator.new())
+	_psd_btn = _button("Update from PSD", "Read the PSD again and merge it into the figure", _on_update_psd)
+	bar.add_child(_psd_btn)
+	_watch = CheckBox.new()
+	_watch.text = "Watch PSD"
+	_watch.tooltip_text = "Update the figure when the PSD is saved by the painting program"
+	_watch.button_pressed = true
+	bar.add_child(_watch)
+	bar.add_child(VSeparator.new())
+	bar.add_child(_button("Fit", "Show the whole figure", func() -> void: view.frame_figure()))
+	_status = Label.new()
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	bar.add_child(_status)
+
+	_banner = PanelContainer.new()
+	_banner.visible = false
+	var banner_row := HBoxContainer.new()
+	_banner.add_child(banner_row)
+	_banner_label = Label.new()
+	_banner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	banner_row.add_child(_banner_label)
+	banner_row.add_child(_button("Update now", "Merge the changed PSD into the figure. You can undo it.", _on_update_psd))
+	banner_row.add_child(_button("Later", "", func() -> void: _banner.visible = false))
+	add_child(_banner)
+
+	var split := HSplitContainer.new()
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(split)
+	_tree = Tree.new()
+	_tree.custom_minimum_size = Vector2(220, 0)
+	_tree.columns = 2
+	_tree.set_column_expand(1, false)
+	_tree.set_column_custom_minimum_width(1, 28)
+	_tree.hide_root = true
+	_tree.item_selected.connect(_on_tree_selected)
+	_tree.item_edited.connect(_on_tree_edited)
+	split.add_child(_tree)
+	var inner := HSplitContainer.new()
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.add_child(inner)
+	view = PuppeteerStudioView.new()
+	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view.picked.connect(_on_view_picked)
+	inner.add_child(view)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(300, 0)
+	inner.add_child(scroll)
+	_params_box = VBoxContainer.new()
+	_params_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_params_box)
+
+	_timer = Timer.new()
+	_timer.wait_time = POLL_SECONDS
+	_timer.timeout.connect(_poll_psd)
+	add_child(_timer)
+	_refresh_buttons()
+	_set_status("Open a .puppet figure.")
+
+
+func _ready() -> void:
+	_timer.start()
+
+
+func _button(text: String, tip: String, callback: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.tooltip_text = tip
+	b.pressed.connect(callback)
+	return b
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Opening, saving
+
+## Opens a figure in the window. Returns false (and says why in the status line) if it cannot be read.
+func open_figure(path: String) -> bool:
+	var errors := []
+	var doc := PuppeteerDocument.load_file(path, errors)
+	if doc == null:
+		_set_status("Cannot open %s: %s" % [path, "; ".join(PackedStringArray(errors))])
+		return false
+	set_document(doc)
+	_set_status("Opened %s" % path)
+	return true
+
+
+func set_document(doc: PuppeteerDocument) -> void:
+	if document != null:
+		document.changed.disconnect(_on_document_changed)
+		document.saved.disconnect(_refresh_buttons)
+	document = doc
+	document.changed.connect(_on_document_changed)
+	document.saved.connect(_refresh_buttons)
+	view.document = document
+	_values.clear()
+	_rebuild_all()
+	view.frame_figure()
+	_psd_applied = _psd_time()
+	_psd_candidate = Vector2i.ZERO
+	_psd_pending = false
+	_banner.visible = false
+
+
+func _show_open() -> void:
+	if _open_dialog == null:
+		_open_dialog = FileDialog.new()
+		_open_dialog.access = FileDialog.ACCESS_RESOURCES
+		_open_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_open_dialog.title = "Open a figure"
+		_open_dialog.add_filter("*.puppet ; Puppeteer figures")
+		_open_dialog.file_selected.connect(open_figure)
+		add_child(_open_dialog)
+	_open_dialog.popup_centered_ratio(0.6)
+
+
+func _on_save() -> void:
+	if document == null:
+		return
+	var err := document.save()
+	_set_status("Saved %s" % document.path if err == OK else "Cannot save: error %d" % err)
+	if err == OK:
+		var fs := EditorInterface.get_resource_filesystem() if Engine.is_editor_hint() and document.path.begins_with("res://") else null
+		if fs != null:
+			fs.scan()
+
+
+func _on_undo() -> void:
+	if document != null:
+		document.undo()
+
+
+func _on_redo() -> void:
+	if document != null:
+		document.redo()
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Showing the document
+
+func _on_document_changed(_what: String) -> void:
+	_rebuild_all()
+
+
+func _rebuild_all() -> void:
+	_building = true
+	_rebuild_figure()
+	_rebuild_tree()
+	_rebuild_sliders()
+	_building = false
+	_refresh_buttons()
+
+
+func _rebuild_figure() -> void:
+	view.figure.data = document.make_figure_data() if document != null else null
+	if document == null:
+		return
+	for id: String in _values:
+		if not document.find_parameter(id).is_empty():
+			view.figure.set_parameter(id, _values[id])
+	view.queue_redraw()
+
+
+func _rebuild_tree() -> void:
+	var keep := view.selected
+	_tree.clear()
+	_items.clear()
+	if document == null:
+		return
+	var root := _tree.create_item()
+	_add_children(root, "")
+	if keep != "" and _items.has(keep):
+		(_items[keep] as TreeItem).select(0)
+	else:
+		view.set_selected("")
+
+
+func _add_children(parent_item: TreeItem, parent_id: String) -> void:
+	var nodes := document.children_of(parent_id)
+	nodes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("draw_order", 0)) > int(b.get("draw_order", 0)))
+	for n: Dictionary in nodes:
+		var item := _tree.create_item(parent_item)
+		item.set_text(0, String(n.get("name", n["id"])))
+		item.set_metadata(0, n["id"])
+		item.set_tooltip_text(0, "%s (%s)" % [n["id"], n["type"]])
+		item.set_cell_mode(1, TreeItem.CELL_MODE_CHECK)
+		item.set_checked(1, not bool(n.get("hidden", false)))
+		item.set_editable(1, true)
+		item.set_tooltip_text(1, "Visible")
+		if bool(n.get("hidden", false)):
+			item.set_custom_color(0, Color(1, 1, 1, 0.45))
+		_items[n["id"]] = item
+		_add_children(item, n["id"])
+
+
+func _rebuild_sliders() -> void:
+	for c in _params_box.get_children():
+		c.queue_free()
+	_sliders.clear()
+	if document == null:
+		return
+	var groups := {}
+	var order: Array = []
+	for p: Dictionary in document.document.get("parameters", []):
+		var g := String(p.get("group", ""))
+		if not groups.has(g):
+			groups[g] = []
+			order.append(g)
+		groups[g].append(p)
+	for g: String in order:
+		var head := Label.new()
+		head.text = g if g != "" else "Parameters"
+		head.add_theme_color_override("font_color", Color(1.0, 0.78, 0.3))
+		_params_box.add_child(head)
+		for p: Dictionary in groups[g]:
+			_params_box.add_child(_slider_row(p))
+
+
+func _slider_row(p: Dictionary) -> Control:
+	var id := String(p["id"])
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = String(p.get("name", id))
+	label.custom_minimum_size = Vector2(110, 0)
+	label.tooltip_text = id
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = float(p["min"])
+	slider.max_value = float(p["max"])
+	slider.step = (float(p["max"]) - float(p["min"])) / 200.0
+	slider.value = float(_values.get(id, p["default"]))
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.tooltip_text = "%s: %s to %s, default %s. Double-click the name to reset." % [id, p["min"], p["max"], p["default"]]
+	var value_label := Label.new()
+	value_label.custom_minimum_size = Vector2(48, 0)
+	value_label.text = "%.2f" % slider.value
+	slider.value_changed.connect(func(v: float) -> void:
+		value_label.text = "%.2f" % v
+		if _building:
+			return
+		_values[id] = v
+		view.figure.set_parameter(id, v))
+	row.add_child(slider)
+	row.add_child(value_label)
+	label.mouse_filter = Control.MOUSE_FILTER_STOP
+	label.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.double_click and e.button_index == MOUSE_BUTTON_LEFT:
+			slider.value = float(p["default"]))
+	_sliders[id] = slider
+	return row
+
+
+func _on_tree_selected() -> void:
+	if _building:
+		return
+	var item := _tree.get_selected()
+	view.set_selected(String(item.get_metadata(0)) if item != null else "")
+
+
+func _on_tree_edited() -> void:
+	if _building:
+		return
+	var item := _tree.get_edited()
+	if item != null and document != null:
+		document.set_node_hidden(String(item.get_metadata(0)), not item.is_checked(1))
+
+
+func _on_view_picked(id: String) -> void:
+	if id != "" and _items.has(id):
+		_building = true
+		(_items[id] as TreeItem).select(0)
+		_building = false
+	view.set_selected(id)
+
+
+func _refresh_buttons() -> void:
+	var has := document != null
+	_save_btn.disabled = not has or not document.is_dirty()
+	_undo_btn.disabled = not has or not document.can_undo()
+	_redo_btn.disabled = not has or not document.can_redo()
+	_psd_btn.disabled = not has or document.get_psd_path() == ""
+	_undo_btn.tooltip_text = "Undo: %s" % document.get_undo_name() if has and document.can_undo() else "Nothing to undo"
+	_save_btn.text = "Save*" if has and document.is_dirty() else "Save"
+
+
+func _set_status(text: String) -> void:
+	_status.text = text
+	_status.tooltip_text = text
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# PSD
+
+func _psd_time() -> int:
+	if document == null or document.get_psd_path() == "":
+		return 0
+	return FileAccess.get_modified_time(document.get_psd_path())
+
+
+func _on_update_psd() -> void:
+	if document == null:
+		return
+	_banner.visible = false
+	_psd_pending = false
+	var report := document.update_from_psd()
+	_psd_applied = _psd_time()
+	_psd_candidate = Vector2i.ZERO
+	_show_report(report)
+
+
+func _show_report(report: Dictionary) -> void:
+	var text: String = _Tools.describe_report(_with_target(report))
+	if report.get("ok", false):
+		_set_status("Updated from the PSD: %d new, %d gone, %d resized. Undo is available." % [(report["added"] as Array).size(), (report["removed"] as Array).size(), (report["resized"] as Array).size()])
+		if (report["added"] as Array).is_empty() and (report["removed"] as Array).is_empty() and (report["resized"] as Array).is_empty() and (report["moved"] as Array).is_empty() and (report["warnings"] as PackedStringArray).is_empty():
+			return # nothing to tell: pictures and positions were refreshed
+	else:
+		_set_status("PSD update failed: %s" % report.get("error", ""))
+	if _report_dialog == null:
+		_report_dialog = AcceptDialog.new()
+		_report_dialog.title = "Puppeteer"
+		add_child(_report_dialog)
+	_report_dialog.dialog_text = text
+	_report_dialog.popup_centered(Vector2i(560, 360))
+
+
+func _with_target(report: Dictionary) -> Dictionary:
+	var r := report.duplicate()
+	r["target"] = document.path if document != null and document.path != "" else "the figure"
+	return r
+
+
+## Called every second. A PSD counts as changed when its time differs from the one the figure is up to date with; it is
+## read only when time and size were the same on two checks in a row (the painting program has finished writing) and the
+## file can be read completely.
+func _poll_psd() -> void:
+	if document == null or not _watch.button_pressed or _psd_pending:
+		return
+	var psd_path := document.get_psd_path()
+	if psd_path == "" or not FileAccess.file_exists(psd_path):
+		return
+	var t := FileAccess.get_modified_time(psd_path)
+	if t == _psd_applied:
+		_psd_candidate = Vector2i.ZERO
+		_psd_unreadable = 0
+		return
+	var f := FileAccess.open(psd_path, FileAccess.READ)
+	if f == null:
+		return
+	var seen := Vector2i(t, f.get_length())
+	f.close()
+	if seen != _psd_candidate:
+		_psd_candidate = seen
+		return
+	if PuppeteerPsd.read(FileAccess.get_file_as_bytes(psd_path), true)["error"] != "":
+		_psd_unreadable += 1
+		if _psd_unreadable == PSD_RETRIES:
+			_set_status("The PSD cannot be read yet; still waiting for the painting program.")
+		return
+	_psd_unreadable = 0
+	if document.is_dirty():
+		_psd_pending = true
+		_banner_label.text = "The PSD was saved. The figure has unsaved changes; updating merges the PSD into them and can be undone."
+		_banner.visible = true
+		return
+	_on_update_psd()

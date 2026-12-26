@@ -16,7 +16,7 @@ extends RefCounted
 const MAX_SIZE := 16384
 
 
-static func read(bytes: PackedByteArray) -> Dictionary:
+static func read(bytes: PackedByteArray, require_complete := false) -> Dictionary:
 	var warnings: PackedStringArray = []
 	if bytes.size() < 26:
 		return _fail("The file is too small to be a PSD file.")
@@ -81,8 +81,36 @@ static func read(bytes: PackedByteArray) -> Dictionary:
 							planes[ch["id"]] = plane
 					buf.seek(end)
 				rec["planes"] = planes
+	if require_complete:
+		var problem := _check_merged_image(bytes, lm_end, width, height, channels, depth)
+		if problem != "":
+			return _fail(problem)
 	var layers := _build_layers(records, mode, warnings)
 	return {"error": "", "width": width, "height": height, "layers": layers, "warnings": warnings}
+
+
+## The merged picture comes after the layers. Layers do not need it, but a file whose end is missing is one a painting program
+## is still writing, which is what the Studio's watcher wants to know.
+static func _check_merged_image(bytes: PackedByteArray, start: int, width: int, height: int, channels: int, depth: int) -> String:
+	if start + 2 > bytes.size():
+		return "The file is cut off (the merged picture is missing)."
+	var comp := (bytes[start] << 8) | bytes[start + 1]
+	var rest := bytes.size() - (start + 2)
+	if comp == 0:
+		if rest < width * height * channels * (depth / 8):
+			return "The file is cut off (the merged picture is incomplete)."
+	elif comp == 1:
+		var table := channels * height * 2
+		if rest < table:
+			return "The file is cut off (the merged picture is incomplete)."
+		var total := 0
+		for i in channels * height:
+			total += (bytes[start + 2 + i * 2] << 8) | bytes[start + 3 + i * 2]
+		if rest < table + total:
+			return "The file is cut off (the merged picture is incomplete)."
+	elif rest <= 0:
+		return "The file is cut off (the merged picture is missing)."
+	return ""
 
 
 static func _fail(message: String) -> Dictionary:

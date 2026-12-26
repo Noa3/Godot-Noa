@@ -1,0 +1,300 @@
+@tool
+class_name PuppeteerDocument
+extends RefCounted
+## The figure the Puppeteer Studio edits: the parsed ".puppet" document, its pictures and the undo history.
+##
+## Every change goes through [method apply] (or [method set_state] for changes that also replace pictures): one call is
+## one undoable step. There is no window code in here, so scripts (and later the editor's MCP server) can call the same
+## functions the Studio does.
+##
+## Editor code: it is not part of an exported game.
+
+## Emitted after every change, undo and redo included. [param what] is "edit" (a change or a redo) or "undo".
+signal changed(what: String)
+signal saved
+
+var path := ""
+var document := {}
+var images: Array[Image] = []
+
+var _undo := UndoRedo.new()
+var _saved_version := 0
+var _textures := {} # Image instance id -> ImageTexture
+
+
+## Reads a ".puppet" file and its pictures. Returns null and fills [param errors] if that does not work.
+static func load_file(file_path: String, errors: Array = []) -> PuppeteerDocument:
+	var data := PuppeteerFigureData.from_file(file_path, errors)
+	if data == null:
+		return null
+	if data.backend != "puppeteer":
+		errors.append("The Studio edits Puppeteer's own figures; this one is played by the \"%s\" backend." % data.backend)
+		return null
+	var out := PuppeteerDocument.new()
+	out.path = file_path
+	out.document = data.document
+	var dir := file_path.get_base_dir()
+	for tex_name in out.document.get("textures", []):
+		var tex_path := String(tex_name)
+		if tex_path.is_relative_path():
+			tex_path = dir.path_join(tex_path)
+		var img := Image.new()
+		var bytes := FileAccess.get_file_as_bytes(tex_path)
+		match tex_path.get_extension().to_lower():
+			"jpg", "jpeg": img.load_jpg_from_buffer(bytes)
+			"webp": img.load_webp_from_buffer(bytes)
+			_: img.load_png_from_buffer(bytes)
+		out.images.append(img)
+	out._saved_version = out._undo.get_version()
+	return out
+
+
+## A new, empty document in memory (used by tests and by "new from PSD").
+static func from_parts(doc: Dictionary, pictures: Array[Image], file_path := "") -> PuppeteerDocument:
+	var out := PuppeteerDocument.new()
+	out.document = doc
+	out.images = pictures
+	out.path = file_path
+	out._saved_version = out._undo.get_version()
+	return out
+
+
+func is_dirty() -> bool:
+	return _undo.get_version() != _saved_version
+
+
+func can_undo() -> bool:
+	return _undo.has_undo()
+
+
+func can_redo() -> bool:
+	return _undo.has_redo()
+
+
+func get_undo_name() -> String:
+	return _undo.get_current_action_name() if _undo.has_undo() else ""
+
+
+## One undoable step. [param mutator] is called with a copy of the document and changes it in place. Steps with the same
+## [param merge_key] that follow each other (a slider being dragged) become one step.
+func apply(action: String, mutator: Callable, merge_key := "") -> void:
+	var next := document.duplicate(true)
+	mutator.call(next)
+	set_state(action, next, images, merge_key)
+
+
+## One undoable step that replaces the document and, if given, the pictures.
+func set_state(action: String, new_document: Dictionary, new_images: Array[Image], merge_key := "") -> void:
+	var before_doc := document
+	var before_images := images
+	_undo.create_action(merge_key if merge_key != "" else action, UndoRedo.MERGE_ENDS if merge_key != "" else UndoRedo.MERGE_DISABLE)
+	_undo.add_do_method(_restore.bind(new_document, new_images))
+	_undo.add_undo_method(_restore.bind(before_doc, before_images))
+	_undo.commit_action()
+	changed.emit("edit") # after the step is on the stack, so has_undo() and is_dirty() are right in the listeners
+
+
+func undo() -> void:
+	if _undo.has_undo():
+		_undo.undo()
+		changed.emit("undo")
+
+
+func redo() -> void:
+	if _undo.has_redo():
+		_undo.redo()
+		changed.emit("edit")
+
+
+func _restore(doc: Dictionary, pictures: Array[Image]) -> void:
+	document = doc
+	images = pictures
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Reading
+
+func find_node(id: String) -> Dictionary:
+	for n: Dictionary in document.get("nodes", []):
+		if n["id"] == id:
+			return n
+	return {}
+
+
+func children_of(parent_id: String) -> Array:
+	var out := []
+	for n: Dictionary in document.get("nodes", []):
+		if String(n.get("parent", "")) == parent_id:
+			out.append(n)
+	return out
+
+
+func find_parameter(id: String) -> Dictionary:
+	for p: Dictionary in document.get("parameters", []):
+		if p["id"] == id:
+			return p
+	return {}
+
+
+## The figure for a player (the Studio's view): the document and the pictures as textures. Textures are kept between calls
+## so a rebuild after every edit does not upload the pictures again.
+func make_figure_data() -> PuppeteerFigureData:
+	var data := PuppeteerFigureData.new()
+	data.document = document.duplicate(true)
+	data.document["textures"] = _texture_names(images.size())
+	data.source_path = path
+	var live := {}
+	for img in images:
+		var key := img.get_instance_id()
+		live[key] = true
+		if not _textures.has(key):
+			var copy := Image.new()
+			copy.copy_from(img)
+			copy.generate_mipmaps()
+			_textures[key] = ImageTexture.create_from_image(copy)
+		data.textures.append(_textures[key])
+	for key in _textures.keys():
+		if not live.has(key):
+			_textures.erase(key)
+	return data
+
+
+## The problems of the document as a player would see them (empty = fine).
+func validate() -> PackedStringArray:
+	var doc := document.duplicate()
+	doc["textures"] = _texture_names(images.size())
+	return PuppeteerFigureData.validate(doc)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Edits (each one undoable step)
+
+func set_node_hidden(id: String, hidden: bool) -> void:
+	apply("%s %s" % ["Hide" if hidden else "Show", id], _hide_node.bind(id, hidden))
+
+
+func _hide_node(doc: Dictionary, id: String, hidden: bool) -> void:
+	for n: Dictionary in doc["nodes"]:
+		if n["id"] == id:
+			if hidden:
+				n["hidden"] = true
+			else:
+				n.erase("hidden")
+
+
+func set_parameter_default(id: String, value: float) -> void:
+	apply("Set default of %s" % id, _set_default.bind(id, value), "default:" + id)
+
+
+func _set_default(doc: Dictionary, id: String, value: float) -> void:
+	for p: Dictionary in doc["parameters"]:
+		if p["id"] == id:
+			p["default"] = clampf(value, float(p["min"]), float(p["max"]))
+
+
+func add_parameter(id: String, display_name: String, group: String, min_value: float, max_value: float, default_value: float) -> bool:
+	if id.strip_edges() == "" or not find_parameter(id).is_empty() or min_value >= max_value:
+		return false
+	var p := {"id": id, "name": display_name, "group": group, "min": min_value, "max": max_value, "default": clampf(default_value, min_value, max_value)}
+	apply("Add parameter %s" % id, _append_parameter.bind(p))
+	return true
+
+
+func _append_parameter(doc: Dictionary, p: Dictionary) -> void:
+	(doc["parameters"] as Array).append(p)
+
+
+## Removes a parameter and the bindings that listen to it. (Physics and expressions that name it are not touched yet.)
+func remove_parameter(id: String) -> void:
+	apply("Remove parameter %s" % id, _remove_parameter.bind(id))
+
+
+func _remove_parameter(doc: Dictionary, id: String) -> void:
+	var params: Array = doc["parameters"]
+	for i in range(params.size() - 1, -1, -1):
+		if params[i]["id"] == id:
+			params.remove_at(i)
+	var bindings: Array = doc.get("bindings", [])
+	for i in range(bindings.size() - 1, -1, -1):
+		if (bindings[i]["params"] as Array).has(id):
+			bindings.remove_at(i)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Files
+
+## Writes the figure and its pictures. The pictures go next to the figure as "<name>_atlas.png" (or "_atlas_2.png", ...).
+func save(to := "") -> Error:
+	if to != "":
+		path = to
+	if path == "":
+		return ERR_UNCONFIGURED
+	var out := document.duplicate(true)
+	var names := _texture_names(images.size())
+	for i in images.size():
+		var err := images[i].save_png(path.get_base_dir().path_join(names[i]))
+		if err != OK:
+			return err
+	out["textures"] = names
+	for n: Dictionary in out.get("nodes", []):
+		if n.has("indices"): # keep triangle lists integers, see PuppeteerRigBuilder
+			var ints := []
+			for i in n["indices"]:
+				ints.append(int(i))
+			n["indices"] = ints
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(JSON.stringify(out, "\t", false))
+	f.close()
+	_saved_version = _undo.get_version()
+	saved.emit()
+	return OK
+
+
+func _texture_names(count: int) -> Array:
+	var names: Array = []
+	var base := path.get_file().get_basename() if path != "" else "figure"
+	for i in count:
+		names.append("%s_atlas%s.png" % [base, "" if i == 0 else "_%d" % (i + 1)])
+	return names
+
+
+## The PSD the figure was made from, as a path the file system can open ("" if it was not made from one).
+func get_psd_path() -> String:
+	var rel := String(document.get("source", {}).get("psd", ""))
+	if rel == "":
+		return ""
+	if rel.is_relative_path() and path != "":
+		return path.get_base_dir().path_join(rel)
+	return rel
+
+
+## Reads the PSD again and merges it into the figure as one undoable step; sliders, key shapes and everything else the rig
+## author made, unsaved changes included, stay (see [PuppeteerRigBuilder]). Nothing is written to disk. Returns the report
+## ({ok, error, added, removed, resized, moved, ...}).
+func update_from_psd(options := {}) -> Dictionary:
+	var report := PuppeteerRigBuilder._new_report()
+	var psd_path := get_psd_path()
+	if psd_path == "" or not FileAccess.file_exists(psd_path):
+		report["error"] = "The PSD of this figure was not found (%s)." % psd_path
+		return report
+	var psd := PuppeteerPsd.read(FileAccess.get_file_as_bytes(psd_path))
+	if psd["error"] != "":
+		report["error"] = psd["error"]
+		return report
+	var built := PuppeteerRigBuilder.build_document(psd, document, options, path, psd_path)
+	if built["error"] != "":
+		report["error"] = built["error"]
+		return report
+	var rep: Dictionary = built["report"]
+	rep["ok"] = true
+	rep["created"] = false
+	rep["warnings"].append_array(psd["warnings"])
+	var pictures: Array[Image] = []
+	for img: Image in built["atlases"]:
+		pictures.append(img)
+	var next: Dictionary = built["document"]
+	next["textures"] = _texture_names(pictures.size())
+	set_state("Update from PSD", next, pictures)
+	return rep

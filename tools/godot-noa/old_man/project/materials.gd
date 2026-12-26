@@ -1,0 +1,131 @@
+class_name OldManMaterials
+extends RefCounted
+## Material factories. "std" uses StandardMaterial3D only (the path tracer understands it fully, and the raster
+## renderer shows the same thing). "noa" uses the fork's SkinMaterial / EyeMaterial / HairMaterial.
+
+var assets_dir: String
+var skin_info := {}
+var compress := false
+
+func _init(p_dir: String) -> void:
+	assets_dir = p_dir
+	var f := FileAccess.open(assets_dir.path_join("tex/skin_info.json"), FileAccess.READ)
+	if f:
+		skin_info = JSON.parse_string(f.get_as_text())
+
+func tex(file: String, mips := true, normal := false) -> Texture2D:
+	var path := assets_dir.path_join("tex").path_join(file)
+	var img := Image.load_from_file(path)
+	if img == null:
+		push_error("missing texture " + path)
+		return null
+	if img.get_format() == Image.FORMAT_L8 or img.get_format() == Image.FORMAT_LA8 or img.get_format() == Image.FORMAT_RGB8:
+		if img.get_format() != Image.FORMAT_L8:
+			img.convert(Image.FORMAT_RGB8)
+	if mips:
+		img.generate_mipmaps(normal)
+	if compress and img.get_format() == Image.FORMAT_RGB8:
+		img.compress(Image.COMPRESS_BPTC, Image.COMPRESS_SOURCE_NORMAL if normal else Image.COMPRESS_SOURCE_GENERIC)
+	return ImageTexture.create_from_image(img)
+
+func skin_std(opts: Dictionary) -> BaseMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex("skin_albedo.png")
+	m.roughness = 1.0
+	m.roughness_texture = tex("skin_roughness.png")
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.metallic_specular = 0.5
+	m.normal_enabled = true
+	m.normal_texture = tex("skin_normal.png", true, true)
+	m.normal_scale = opts.get("normal_scale", 1.0)
+	m.ao_enabled = true
+	m.ao_texture = tex("skin_ao.png")
+	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.ao_light_affect = 0.35
+	m.detail_enabled = true
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	m.detail_mask = tex("skin_pore_mask.png")
+	m.detail_normal = tex("skin_detail_normal.png", true, true)
+	m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	var ds: float = skin_info.get("detail_scale", 30.0)
+	m.uv2_scale = Vector3(ds, ds, 1.0)
+	m.subsurf_scatter_enabled = true
+	m.subsurf_scatter_skin_mode = true
+	m.subsurf_scatter_strength = opts.get("sss", 0.6)
+	m.subsurf_scatter_transmittance_enabled = true
+	m.subsurf_scatter_transmittance_color = Color(0.85, 0.2, 0.12)
+	m.subsurf_scatter_transmittance_depth = 0.012
+	m.subsurf_scatter_transmittance_boost = 0.2
+	m.rim_enabled = true
+	m.rim = 0.25
+	m.rim_tint = 0.4
+	return m
+
+func skin_noa(opts: Dictionary) -> Material:
+	var m = ClassDB.instantiate("SkinMaterial")
+	if m == null:
+		push_warning("SkinMaterial missing, falling back to std")
+		return skin_std(opts)
+	m.set_shader_parameter("albedo", Color(1, 1, 1))
+	m.set_shader_parameter("albedo_texture", tex("skin_albedo.png"))
+	m.set_shader_parameter("normal_texture", tex("skin_normal.png", true, true))
+	m.set_shader_parameter("ao_texture", tex("skin_ao.png"))
+	m.set_shader_parameter("ao_tint", Color(0.75, 0.45, 0.4))
+	m.set_shader_parameter("roughness", 0.5)
+	m.set_shader_parameter("detail_normal_texture", tex("skin_detail_normal.png", true, true))
+	m.set_shader_parameter("detail_scale", skin_info.get("detail_scale", 30.0))
+	m.set_shader_parameter("detail_strength", 0.8)
+	m.set_shader_parameter("sss_strength", opts.get("sss", 0.6))
+	return m
+
+func eye_std() -> BaseMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex("eye_albedo.png")
+	m.roughness = 0.18
+	m.clearcoat_enabled = true
+	m.clearcoat = 1.0
+	m.clearcoat_roughness = 0.03
+	m.metallic_specular = 0.6
+	return m
+
+func eye_noa() -> Material:
+	var m = ClassDB.instantiate("EyeMaterial")
+	if m == null:
+		return eye_std()
+	m.set_shader_parameter("iris_radius", 0.2034)
+	m.set_shader_parameter("iris_texture", tex("eye_iris.png"))
+	m.set_shader_parameter("iris_texture_amount", 1.0)
+	m.set_shader_parameter("sclera_texture", tex("eye_sclera.png"))
+	m.set_shader_parameter("sclera_color", Color(1, 1, 1))
+	m.set_shader_parameter("pupil_size", 0.3)
+	m.set_shader_parameter("redness", 0.35)
+	return m
+
+func hair_std(color: Color, rough := 0.45) -> BaseMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.metallic_specular = 0.55
+	m.backlight_enabled = true
+	m.backlight = color * 0.4
+	return m
+
+func plain(color: Color, rough: float, spec := 0.5) -> BaseMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic_specular = spec
+	return m
+
+func teeth() -> BaseMaterial3D:
+	var m := plain(Color(0.72, 0.64, 0.48), 0.28, 0.6)
+	m.subsurf_scatter_enabled = true
+	m.subsurf_scatter_strength = 0.3
+	return m
+
+func mucosa() -> BaseMaterial3D:
+	var m := plain(Color(0.42, 0.10, 0.09), 0.22, 0.6)
+	m.subsurf_scatter_enabled = true
+	m.subsurf_scatter_strength = 0.5
+	return m

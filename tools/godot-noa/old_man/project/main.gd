@@ -1,0 +1,181 @@
+extends Node3D
+## Old-man benchmark scene. Arguments after `--`:
+##   --assets=<dir>        folder with old_man.glb and tex/ (default res://assets)
+##   --light=studio|window|lamp
+##   --mode=raster|pt      raster = Forward+, pt = path tracing (needs a ray tracing GPU)
+##   --view=front|three|eyes|macro
+##   --t=<seconds>         time in the 15 s sequence (stills; default 0)
+##   --skin=std|noa  --eye=std|noa  --hair=std|noa   materials (std = StandardMaterial3D everywhere)
+##   --out=<png>           still mode: wait --settle frames, save the viewport, print frame times, quit
+##   --size=WxH  --settle=N  --exposure=F  --compress  --spp=N  --bounces=N  --no-hair
+## For video: use the recorder package (see docs/godot-noa/OLD_MAN_BENCHMARK.md).
+
+var args := {}
+var rig: FaceRig
+var mats: OldManMaterials
+var cam: Camera3D
+var env: Environment
+var head_root: Node3D
+var t := 0.0
+var still := false
+var frames := 0
+var settle := 60
+var out_path := ""
+var gpu_times: Array[float] = []
+var cpu_times: Array[float] = []
+
+func _parse_args() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--"):
+			var kv := a.substr(2).split("=", true, 1)
+			args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+
+func _arg(k: String, d: String) -> String:
+	return String(args.get(k, d))
+
+func _ready() -> void:
+	_parse_args()
+	var assets := _arg("assets", "res://assets")
+	if assets.begins_with("res://"):
+		assets = ProjectSettings.globalize_path(assets)
+	mats = OldManMaterials.new(assets)
+	mats.compress = args.has("compress")
+	if args.has("size"):
+		var s := _arg("size", "1920x1080").split("x")
+		get_window().size = Vector2i(int(s[0]), int(s[1]))
+	_load_character(assets.path_join("old_man.glb"))
+	_build_environment()
+	_build_camera()
+	OldManLighting.apply(_arg("light", "studio"), self, env, float(_arg("exposure", "1.0")))
+	rig.setup(_find("Head") as MeshInstance3D, _find("Eye_L"), _find("Eye_R"), head_root)
+	t = float(_arg("t", "0"))
+	still = args.has("out")
+	out_path = _arg("out", "")
+	settle = int(_arg("settle", "120" if _arg("mode", "raster") == "pt" else "60"))
+	rig.apply(t)
+	_set_mode(_arg("mode", "raster"))
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	print("OLDMAN ready light=%s mode=%s view=%s t=%.2f skin=%s" % [_arg("light", "studio"), _arg("mode", "raster"), _arg("view", "front"), t, _arg("skin", "std")])
+
+func _find(n: String) -> Node:
+	return head_root.find_child(n, true, false)
+
+func _load_character(path: String) -> void:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var err := doc.append_from_file(path, state)
+	if err != OK:
+		push_error("cannot load " + path)
+		get_tree().quit(1)
+		return
+	var scene := doc.generate_scene(state)
+	head_root = Node3D.new()
+	head_root.name = "HeadRoot"
+	add_child(head_root)
+	for c in scene.get_children():
+		scene.remove_child(c)
+		head_root.add_child(c)
+	scene.free()
+	rig = FaceRig.new()
+	add_child(rig)
+	var skin := _arg("skin", "std")
+	var skin_mat: Material = mats.skin_noa({}) if skin == "noa" else mats.skin_std({})
+	(_find("Head") as MeshInstance3D).set_surface_override_material(0, skin_mat)
+	var eye_mat: Material = mats.eye_noa() if _arg("eye", "std") == "noa" else mats.eye_std()
+	(_find("Eye_L") as MeshInstance3D).set_surface_override_material(0, eye_mat)
+	(_find("Eye_R") as MeshInstance3D).set_surface_override_material(0, eye_mat)
+	(_find("Teeth_Upper") as MeshInstance3D).set_surface_override_material(0, mats.teeth())
+	(_find("Teeth_Lower") as MeshInstance3D).set_surface_override_material(0, mats.teeth())
+	(_find("Tongue") as MeshInstance3D).set_surface_override_material(0, mats.mucosa())
+	(_find("MouthInterior") as MeshInstance3D).set_surface_override_material(0, mats.mucosa())
+	var hair_off := args.has("no-hair")
+	for n in ["Brows", "Lashes", "HairFringe"]:
+		var mi := _find(n) as MeshInstance3D
+		if hair_off:
+			mi.visible = false
+			continue
+		var col := Color(0.62, 0.61, 0.59)
+		if n == "Lashes":
+			col = Color(0.20, 0.18, 0.16)
+		mi.set_surface_override_material(0, mats.hair_std(col))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+func _build_environment() -> void:
+	env = Environment.new()
+	env.ssao_enabled = true
+	env.ssao_radius = 0.05
+	env.ssao_intensity = 1.5
+	env.glow_enabled = true
+	env.glow_intensity = 0.15
+	env.glow_strength = 0.8
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+func _build_camera() -> void:
+	cam = Camera3D.new()
+	cam.name = "MainCamera"
+	add_child(cam)
+	cam.current = true
+	var view := _arg("view", "front")
+	var look := Vector3(0, 0.785, 0.05)
+	var pos := Vector3(0, 0.785, 1.05)
+	cam.fov = 17.0
+	match view:
+		"three":
+			pos = look + Vector3(sin(deg_to_rad(28.0)), 0.0, cos(deg_to_rad(28.0))) * 1.0
+			cam.fov = 17.0
+		"eyes":
+			look = Vector3(0, 0.79, 0.12)
+			pos = Vector3(0.0, 0.79, 0.62)
+			cam.fov = 8.0
+		"macro":
+			look = Vector3(0.03, 0.74, 0.14)
+			pos = Vector3(0.03, 0.74, 0.5)
+			cam.fov = 11.0
+	cam.look_at_from_position(pos, look, Vector3.UP)
+	var attrs := CameraAttributesPractical.new()
+	attrs.dof_blur_far_enabled = args.has("dof")
+	attrs.dof_blur_near_enabled = false
+	attrs.dof_blur_far_distance = 1.2
+	attrs.dof_blur_amount = 0.04
+	cam.attributes = attrs
+
+func _set_mode(mode: String) -> void:
+	if mode == "pt":
+		env.pathtracing_enabled = true
+		env.pathtracing_samples_per_pixel = int(_arg("spp", "4"))
+		env.pathtracing_max_bounces = int(_arg("bounces", "6"))
+		env.pathtracing_denoiser = 2
+		RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_PATHTRACED)
+		print("OLDMAN path tracing requested, available=", RenderingServer.is_raytracing_available())
+	else:
+		RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_OFF)
+
+func _process(delta: float) -> void:
+	frames += 1
+	if not still:
+		t += delta
+		rig.apply(fposmod(t, FaceRig.SEQ_LENGTH) if args.has("loop") else minf(t, FaceRig.SEQ_LENGTH))
+		return
+	var vp := get_viewport().get_viewport_rid()
+	if frames > settle - 30:
+		gpu_times.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+		cpu_times.append(RenderingServer.viewport_get_measured_render_time_cpu(vp))
+	if frames >= settle:
+		_finish()
+
+func _finish() -> void:
+	var img := get_viewport().get_texture().get_image()
+	var err := img.save_png(out_path)
+	var g := 0.0
+	var c := 0.0
+	for v in gpu_times:
+		g += v
+	for v in cpu_times:
+		c += v
+	var n := maxf(gpu_times.size(), 1)
+	print("OLDMAN saved %s err=%d size=%s" % [out_path, err, img.get_size()])
+	print("OLDMAN FRAMETIME gpu_ms=%.2f cpu_ms=%.2f (mean of last %d frames)" % [g / n, c / n, gpu_times.size()])
+	get_tree().quit()

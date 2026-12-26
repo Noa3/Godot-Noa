@@ -1,0 +1,124 @@
+"""Quick Cycles (CPU) check render of oldman_geometry.blend with placeholder materials.
+Usage: python render_blend.py -- <blend> <out.png> [--shape name=value ...] [--res W H] [--samples N] [--cam front|three|eye]"""
+import math, os, sys
+sys.path.insert(0, os.path.dirname(__file__))
+import bpy
+import numpy as np
+from mathutils import Vector
+import blender_common as bc
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+bpy.ops.wm.open_mainfile(filepath=argv[0])
+out = argv[1]
+res = (700, 880)
+samples = 32
+cam_mode = "front"
+shapes = {}
+i = 2
+while i < len(argv):
+    if argv[i] == "--shape": k, v = argv[i + 1].split("="); shapes[k] = float(v); i += 2
+    elif argv[i] == "--res": res = (int(argv[i + 1]), int(argv[i + 2])); i += 3
+    elif argv[i] == "--samples": samples = int(argv[i + 1]); i += 2
+    elif argv[i] == "--cam": cam_mode = argv[i + 1]; i += 2
+    else: i += 1
+head = bpy.data.objects["Head"]
+for k, v in shapes.items(): head.data.shape_keys.key_blocks[k].value = v
+
+def mat(name, col, rough=0.5, sss=0.0, sss_col=None, coat=0.0):
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*col, 1); b.inputs["Roughness"].default_value = rough
+    if sss:
+        b.inputs["Subsurface Weight"].default_value = sss
+        b.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.2)
+        b.inputs["Subsurface Scale"].default_value = 0.004
+    if coat: b.inputs["Coat Weight"].default_value = coat
+    return m
+tex_dir = None
+if "--tex" in argv: tex_dir = argv[argv.index("--tex") + 1]
+def skin_with_textures(d):
+    import json
+    info = json.load(open(os.path.join(d, "skin_info.json")))
+    m = bpy.data.materials.new("skin"); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    def img(name, cs):
+        t = nt.nodes.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(os.path.join(d, name)); t.image.colorspace_settings.name = cs
+        t.interpolation = "Cubic"; return t
+    a = img("skin_albedo.png", "sRGB"); nt.links.new(a.outputs["Color"], b.inputs["Base Color"])
+    r = img("skin_roughness.png", "Non-Color"); nt.links.new(r.outputs["Color"], b.inputs["Roughness"])
+    nm = img("skin_normal.png", "Non-Color"); nmn = nt.nodes.new("ShaderNodeNormalMap"); nmn.inputs["Strength"].default_value = 1.0
+    nt.links.new(nm.outputs["Color"], nmn.inputs["Color"])
+    dh = img("skin_detail_height.png", "Non-Color"); dh.interpolation = "Linear"; dh.extension = "REPEAT"
+    uvn = nt.nodes.new("ShaderNodeUVMap"); mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (info["detail_scale"], info["detail_scale"], 1)
+    nt.links.new(uvn.outputs["UV"], mp.inputs["Vector"]); nt.links.new(mp.outputs["Vector"], dh.inputs["Vector"])
+    bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Distance"].default_value = 0.00024; bump.inputs["Strength"].default_value = 0.9
+    nt.links.new(dh.outputs["Color"], bump.inputs["Height"]); nt.links.new(nmn.outputs["Normal"], bump.inputs["Normal"])
+    nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
+    b.inputs["Subsurface Weight"].default_value = 0.7
+    b.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.2)
+    b.inputs["Subsurface Scale"].default_value = 0.004
+    b.inputs["Specular IOR Level"].default_value = 0.5
+    return m
+skin = skin_with_textures(tex_dir) if tex_dir else mat("skin", (0.52, 0.30, 0.22), 0.45, 0.6)
+def eye_mat(d):
+    m = bpy.data.materials.new("eye"); m.use_nodes = True; nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    def img(name, cs):
+        t = nt.nodes.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(os.path.join(d, name)); t.image.colorspace_settings.name = cs; return t
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    ir = 0.2034
+    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1 / (2 * ir), 1 / (2 * ir), 1); mp.inputs["Location"].default_value = (0.5 - 0.5 / (2 * ir), 0.5 - 0.5 / (2 * ir), 0)
+    nt.links.new(uv.outputs["UV"], mp.inputs["Vector"])
+    it = img("eye_iris_pupil.png", "sRGB"); it.extension = "EXTEND"; nt.links.new(mp.outputs["Vector"], it.inputs["Vector"])
+    sc = img("eye_sclera.png", "sRGB"); mp2 = nt.nodes.new("ShaderNodeMapping"); mp2.inputs["Scale"].default_value = (4, 4, 1)
+    nt.links.new(uv.outputs["UV"], mp2.inputs["Vector"]); nt.links.new(mp2.outputs["Vector"], sc.inputs["Vector"])
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ"); vm = nt.nodes.new("ShaderNodeVectorMath"); vm.operation = "DISTANCE"
+    vm.inputs[1].default_value = (0.5, 0.5, 0); nt.links.new(uv.outputs["UV"], vm.inputs[0])
+    ramp = nt.nodes.new("ShaderNodeMapRange"); ramp.inputs["From Min"].default_value = ir * 1.02; ramp.inputs["From Max"].default_value = ir * 0.96
+    nt.links.new(vm.outputs["Value"], ramp.inputs["Value"])
+    mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
+    nt.links.new(ramp.outputs["Result"], mix.inputs["Factor"]); nt.links.new(sc.outputs["Color"], mix.inputs["A"]); nt.links.new(it.outputs["Color"], mix.inputs["B"])
+    nt.links.new(mix.outputs["Result"], b.inputs["Base Color"])
+    b.inputs["Roughness"].default_value = 0.25
+    b.inputs["Coat Weight"].default_value = 1.0; b.inputs["Coat Roughness"].default_value = 0.02; b.inputs["Coat IOR"].default_value = 1.38
+    b.inputs["Subsurface Weight"].default_value = 0.0
+    return m
+def hair_mat():
+    m = bpy.data.materials.new("hair"); m.use_nodes = True; b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (0.62, 0.61, 0.60, 1); b.inputs["Roughness"].default_value = 0.45
+    return m
+for o in bpy.data.objects:
+    if o.type != "MESH": continue
+    o.data.materials.clear()
+    n = o.name
+    if n.startswith("Head"): o.data.materials.append(skin)
+    elif n.startswith("Eye"): o.data.materials.append(eye_mat(tex_dir) if tex_dir else mat("eye", (0.8, 0.78, 0.74), 0.2, coat=1.0))
+    elif n in ("Brows", "Lashes", "HairFringe"): o.data.materials.append(hair_mat())
+    elif n.startswith("Teeth"): o.data.materials.append(mat("teeth", (0.62, 0.55, 0.40), 0.3))
+    else: o.data.materials.append(mat("pink", (0.35, 0.08, 0.07), 0.4))
+sc = bpy.context.scene
+sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = samples; sc.cycles.use_denoising = True; sc.view_settings.view_transform = "AgX" if False else "Filmic" if False else "Standard"
+sc.render.resolution_x, sc.render.resolution_y = res
+w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[1].default_value = 0.35
+c = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(c); sc.camera = c
+top = max(v.co.z for v in head.data.vertices)
+ctr = Vector((0, 0, top - 0.115))
+dist, lens, yaw = 1.1, 85, 0
+if cam_mode == "three": yaw = 30
+if cam_mode == "eye": dist, lens, ctr = 0.6, 100, Vector((0.03, 0, top - 0.115 + 0.0))
+c.data.lens = lens
+if cam_mode in ("video", "videothree"):
+    # same framing as the Godot project: vertical fov 16 degrees, 1.0 m away, looking at (0, 0.80, 0.05) in glTF space
+    c.data.sensor_fit = "VERTICAL"; c.data.sensor_height = 24.0; c.data.lens = 12.0 / math.tan(math.radians(8.5))
+    ctr = Vector((0, -0.05, 0.785)); dist = 1.0; yaw = 28 if cam_mode == "videothree" else 0
+a = math.radians(yaw)
+c.location = ctr + Vector((math.sin(a) * dist, -math.cos(a) * dist, 0)); bc.look_at(c, ctr)
+if "--nohair" in argv:
+    for o in bpy.data.objects:
+        if o.name in ("Brows", "Lashes", "HairFringe"): o.hide_render = True
+for pos, e, sz in (((-0.6, -0.8, 0.5), 45, 0.8), ((0.9, -0.5, 0.1), 12, 0.8), ((0.0, 0.9, 0.4), 30, 0.5)):
+    ld = bpy.data.lights.new("k", "AREA"); ld.energy = e; ld.size = sz
+    lo = bpy.data.objects.new("k", ld); sc.collection.objects.link(lo)
+    lo.location = ctr + Vector(pos); bc.look_at(lo, ctr)
+sc.render.filepath = out
+bpy.ops.render.render(write_still=True)

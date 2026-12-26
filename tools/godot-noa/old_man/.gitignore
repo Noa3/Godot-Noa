@@ -1,0 +1,6 @@
+# generated assets never go into git
+project/assets/
+project/.godot/
+*.npz
+*.glb
+*.blend

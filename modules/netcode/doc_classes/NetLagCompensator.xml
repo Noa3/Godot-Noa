@@ -47,7 +47,7 @@
 			<param index="1" name="direction" type="Variant" />
 			<param index="2" name="max_distance" type="float" default="1000.0" />
 			<description>
-				Reports a shot. Call it on the shooter's computer when the shot is fired. [param origin] is a [Vector2], a [Vector3] or a [code]WorldPosition[/code], [param direction] a [Vector2] or [Vector3]. On a client the shot goes to the server together with the tick the shooter saw ([method get_view_tick]). On the server or in single player it is tested at once. The result arrives in [signal shot_resolved] on the server.
+				Reports a shot. Call it on the shooter's computer when the shot is fired. [param origin] is a [Vector2], a [Vector3] or a [code]WorldPosition[/code], [param direction] a [Vector2] or [Vector3]. In a large world (a [code]FloatingOrigin[/code] in the scene) a [Vector3] origin is the position in this computer's own coordinates; it is turned into an exact [code]WorldPosition[/code] before it is sent, so the server tests the shot at the right place however the origins of the computers differ ([signal shot_resolved] then has [code]origin[/code] and [code]position[/code] as [code]WorldPosition[/code]; show them with [code]FloatingOrigin.to_local()[/code]). On a client the shot goes to the server together with the tick the shooter saw ([method get_view_tick]). On the server or in single player it is tested at once. The result arrives in [signal shot_resolved] on the server.
 			</description>
 		</method>
 		<method name="get_statistics" qualifiers="const">
@@ -102,7 +102,7 @@
 			<param index="1" name="world_position_property" type="String" default="&quot;&quot;" />
 			<param index="2" name="owner_peer" type="int" default="0" />
 			<description>
-				Makes a [Node2D] or [Node3D] a target. [param world_position_property] is the name of a property of the node that holds its [code]WorldPosition[/code], if it has one. [param owner_peer] is the player who controls this node (used to check where that player's shots start); [code]0[/code] uses the multiplayer authority of the node.
+				Makes a [Node2D] or [Node3D] a target. [param world_position_property] is the name of a property of the node that holds its [code]WorldPosition[/code], if it has one. A [Node3D] without such a property needs nothing in a large world: its exact position is the one a [NetPredictor] on it keeps, or else its [code]global_position[/code] seen from the zero point of this computer. [param owner_peer] is the player who controls this node (used to check where that player's shots start); [code]0[/code] uses the multiplayer authority of the node.
 			</description>
 		</method>
 		<method name="unregister_target">

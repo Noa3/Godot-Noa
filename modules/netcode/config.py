@@ -20,6 +20,7 @@ def get_doc_classes():
         "NetLagCompensator",
         "NetPredictor",
         "NetReplicator",
+        "NetRollback",
         "NetSimulatedPeer",
         "NetSnapshotBuffer",
         "NetStateSchema",

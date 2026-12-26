@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PlayerPrefs" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A small key and value store for settings and progress flags.
+	</brief_description>
+	<description>
+		Stores [int], [float], [bool] and [String] values under a key and keeps them between runs. Reading takes a default for keys that are not set:
+		[codeblock]
+		PlayerPrefs.set_int("volume", 7)
+		var volume = PlayerPrefs.get_int("volume", 5)
+		[/codeblock]
+		A key that holds another type than the one asked for counts as not set. Changes are written in the background a short time after the last change ([code]savegame/prefs_autosave_delay[/code]), when the app is paused or closed, and by [method save]. The file is written with the same safety as save slots.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="delete_all">
+			<return type="void" />
+			<description>
+				Removes every key.
+			</description>
+		</method>
+		<method name="delete_key">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Removes the key.
+			</description>
+		</method>
+		<method name="get_bool">
+			<return type="bool" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="default" type="bool" default="false" />
+			<description>
+				Returns the [bool] stored under [param key], or [param default] if the key is not set or holds another type.
+			</description>
+		</method>
+		<method name="get_file_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path of the preferences file.
+			</description>
+		</method>
+		<method name="get_float">
+			<return type="float" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="default" type="float" default="0.0" />
+			<description>
+				Returns the [float] stored under [param key], or [param default] if the key is not set or holds another type.
+			</description>
+		</method>
+		<method name="get_int">
+			<return type="int" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="default" type="int" default="0" />
+			<description>
+				Returns the [int] stored under [param key], or [param default] if the key is not set or holds another type.
+			</description>
+		</method>
+		<method name="get_keys">
+			<return type="PackedStringArray" />
+			<description>
+				Returns all keys, sorted.
+			</description>
+		</method>
+		<method name="get_string">
+			<return type="String" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="default" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the [String] stored under [param key], or [param default] if the key is not set or holds another type.
+			</description>
+		</method>
+		<method name="has_key">
+			<return type="bool" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Returns [code]true[/code] if the key is set.
+			</description>
+		</method>
+		<method name="is_dirty" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if there are changes that are not yet written.
+			</description>
+		</method>
+		<method name="save">
+			<return type="void" />
+			<param index="0" name="wait" type="bool" default="false" />
+			<description>
+				Writes the changes in the background. With [param wait] the call returns when the file is written.
+			</description>
+		</method>
+		<method name="set_bool">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="value" type="bool" />
+			<description>
+				Stores a [bool] under [param key].
+			</description>
+		</method>
+		<method name="set_file_path">
+			<return type="void" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Changes the preferences file (default: [code]savegame/prefs_path[/code]). Unsaved changes are written first, then the new file is read.
+			</description>
+		</method>
+		<method name="set_float">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Stores a [float] under [param key].
+			</description>
+		</method>
+		<method name="set_int">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="value" type="int" />
+			<description>
+				Stores an [int] under [param key].
+			</description>
+		</method>
+		<method name="set_string">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Stores a [String] under [param key].
+			</description>
+		</method>
+	</methods>
+</class>

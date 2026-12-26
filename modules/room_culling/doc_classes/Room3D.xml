@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Room3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A space the player can be in, for example a room of a building. Everything below it is not drawn while the room cannot be seen.
+	</brief_description>
+	<description>
+		A box that marks one room, cave or corridor. Every [VisualInstance3D] below the node (meshes, lights, particles, decals, reflection probes) belongs to the room. When the camera cannot see into the room through open [Portal3D]s, the room is hidden: its objects are not drawn and do not cast shadows, which saves CPU and GPU time in interiors. This is decided by [RoomCulling3D]. Without a [RoomCulling3D] in the scene, rooms do nothing.
+		Things that are not below any [Room3D], such as the outer walls of a building or the terrain, are always drawn. Rooms can be nested: an object belongs to the nearest [Room3D] above it.
+		A room that has no [Portal3D] at all is never hidden, because nothing could show it again.
+		An L-shaped or other room that is not a box can be made of several [Room3D] nodes that are connected by a large open [Portal3D].
+		[b]Note:[/b] Hiding a room does not change the [member Node3D.visible] of any node. Physics, scripts and animations keep running unless [member pause_when_hidden] is set.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="contains_point" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="global_point" type="Vector3" />
+			<description>
+				Returns [code]true[/code] if [param global_point] is inside the box of the room.
+			</description>
+		</method>
+		<method name="get_member_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of [VisualInstance3D] nodes that currently belong to the room.
+			</description>
+		</method>
+		<method name="is_culling_visible" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the room is currently drawn. It is hidden when the camera cannot see it through open portals.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="always_show_rooms" type="Array" setter="set_always_show_rooms" getter="get_always_show_rooms" default="[]">
+			Rooms that are always shown while the camera is in this room, whether a portal leads to them or not. Paths are relative to this node.
+		</member>
+		<member name="hide_lights" type="bool" setter="set_hide_lights" getter="get_hide_lights" default="true">
+			If [code]true[/code], [Light3D] nodes below the room are hidden with it. If [code]false[/code], they are not part of the room and always stay on. A light in a room that is not seen still lights the objects of the rooms that are seen, but only if this is [code]false[/code].
+		</member>
+		<member name="never_show_rooms" type="Array" setter="set_never_show_rooms" getter="get_never_show_rooms" default="[]">
+			Rooms that are never shown while the camera is in this room, even if they could be seen through portals. Paths are relative to this node. Use this for rooms that the player cannot see from here anyway, such as the room behind a glass wall that is painted over.
+		</member>
+		<member name="pause_when_hidden" type="bool" setter="set_pause_when_hidden" getter="get_pause_when_hidden" default="false">
+			If [code]true[/code], the [member Node.process_mode] of this node is set to [constant Node.PROCESS_MODE_DISABLED] while the room is hidden, so scripts, animations and [CPUParticles3D] below it stop. The previous mode is restored when the room is shown again. Only turn this on for rooms whose content does not need to keep running while the player is away.
+		</member>
+		<member name="size" type="Vector3" setter="set_size" getter="get_size" default="Vector3(6, 3, 6)">
+			The size of the box in meters, in the local space of the node. The camera is in the room when it is inside this box. If boxes overlap, the smaller room wins.
+		</member>
+	</members>
+	<signals>
+		<signal name="culling_visibility_changed">
+			<param index="0" name="visible" type="bool" />
+			<description>
+				Emitted when the room is hidden or shown by room culling.
+			</description>
+		</signal>
+	</signals>
+</class>

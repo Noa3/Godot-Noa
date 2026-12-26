@@ -183,3 +183,28 @@ PackedVector2Array GraphScriptGraphEdit::get_connection_line(const Vector2 &p_fr
 	}
 	return standard;
 }
+
+Rect2 GraphScriptGraphEdit::compute_minimap_bounds(const Vector<Rect2> &p_nodes, const Rect2 &p_view) {
+	Rect2 bounds = p_view;
+	for (const Rect2 &node : p_nodes) {
+		bounds = bounds.merge(node);
+	}
+	// A little air around it, so nodes at the edge do not touch the frame.
+	const Vector2 margin = (bounds.size * 0.05).max(Vector2(20, 20));
+	return bounds.grow_individual(margin.x, margin.y, margin.x, margin.y);
+}
+
+Rect2 GraphScriptGraphEdit::get_minimap_bounds() const {
+	Vector<Rect2> rects;
+	const float zoom = get_zoom();
+	for (int i = 0; i < get_child_count(); i++) {
+		const GraphElement *element = Object::cast_to<GraphElement>(get_child(i));
+		if (element && element->is_visible()) {
+			rects.push_back(Rect2(element->get_position_offset() * zoom, element->get_size() * zoom));
+		}
+	}
+	if (rects.is_empty()) {
+		return GraphEdit::get_minimap_bounds();
+	}
+	return compute_minimap_bounds(rects, Rect2(get_scroll_offset(), get_size()));
+}

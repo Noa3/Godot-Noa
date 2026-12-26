@@ -44,9 +44,17 @@ class GraphScriptGraphEdit : public GraphEdit {
 public:
 	virtual PackedVector2Array get_connection_line(const Vector2 &p_from, const Vector2 &p_to) const override;
 
+	// The minimap shows the nodes (and the part of the graph in view), not the whole scrollable
+	// area. That area reaches one window size past the nodes on every side, so on a wide screen
+	// the nodes were a few pixels in the minimap.
+	virtual Rect2 get_minimap_bounds() const override;
+
+	// The bounds for the given node rectangles and view, without any node access (so it can be
+	// tested). Rectangles are in the space of the scroll offset.
+	static Rect2 compute_minimap_bounds(const Vector<Rect2> &p_nodes, const Rect2 &p_view);
+
 	// The routing, without any node or theme access (so it can be tested). The rectangles are
-	// the other nodes, in the same space as the wire ends. The nodes the wire starts and
-	// and ends at. p_standard is the standard line of the wire; when it crosses no node the
+	// the other nodes, in the same space as the wire ends. p_standard is the standard line of the wire; when it crosses no node the
 	// wire keeps it. Returns an empty array when the standard line is fine or no route is
 	// found, so the caller uses the standard line.
 	static PackedVector2Array route(const Vector2 &p_from, const Vector2 &p_to, const Vector<Rect2> &p_obstacles, float p_scale, const PackedVector2Array &p_standard);

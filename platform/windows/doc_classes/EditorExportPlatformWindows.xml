@@ -107,6 +107,9 @@
 			If [code]true[/code], shaders will be compiled and embedded in the application. This option is only supported when using the Forward+ and Mobile renderers.
 			[b]Note:[/b] When exporting as a dedicated server, the shader baker is always disabled since no rendering is performed.
 		</member>
+		<member name="rendering/directx11_compatibility" type="bool" setter="" getter="">
+			If [code]true[/code], the exported game uses the Compatibility renderer with the [code]"opengl3_angle"[/code] driver, which runs on Direct3D 11. Use it for a build that must run on older Windows PCs whose graphics cards support neither Vulkan nor Direct3D 12. Features that need Forward+ or Mobile (for example ray tracing, path tracing, BBMesh and BBLight) are not available in this build. Only the exported game changes, the project settings stay as they are. The export templates need to be built with ANGLE support, otherwise the engine falls back to the native OpenGL driver.
+		</member>
 		<member name="ssh_remote_deploy/cleanup_script" type="String" setter="" getter="">
 			Script code to execute on the remote host when app is finished.
 			The following variables can be used in the script:

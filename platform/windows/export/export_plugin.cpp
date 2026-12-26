@@ -254,7 +254,7 @@ Error EditorExportPlatformWindows::export_project(const Ref<EditorExportPreset> 
 	int export_angle = p_preset->get("application/export_angle");
 	bool include_angle_libs = false;
 	if (export_angle == 0) {
-		include_angle_libs = (String(get_project_setting(p_preset, "rendering/gl_compatibility/driver.windows")) == "opengl3_angle") && (String(get_project_setting(p_preset, "rendering/renderer/rendering_method")) == "gl_compatibility");
+		include_angle_libs = bool(p_preset->get("rendering/directx11_compatibility")) || ((String(get_project_setting(p_preset, "rendering/gl_compatibility/driver.windows")) == "opengl3_angle") && (String(get_project_setting(p_preset, "rendering/renderer/rendering_method")) == "gl_compatibility"));
 	} else if (export_angle == 1) {
 		include_angle_libs = true;
 	}
@@ -274,7 +274,7 @@ Error EditorExportPlatformWindows::export_project(const Ref<EditorExportPreset> 
 	bool agility_sdk_multiarch = p_preset->get("application/d3d12_agility_sdk_multiarch");
 	bool include_d3d12_extra_libs = false;
 	if (export_d3d12 == 0) {
-		include_d3d12_extra_libs = (String(get_project_setting(p_preset, "rendering/rendering_device/driver.windows")) == "d3d12") && (String(get_project_setting(p_preset, "rendering/renderer/rendering_method")) != "gl_compatibility");
+		include_d3d12_extra_libs = !bool(p_preset->get("rendering/directx11_compatibility")) && (String(get_project_setting(p_preset, "rendering/rendering_device/driver.windows")) == "d3d12") && (String(get_project_setting(p_preset, "rendering/renderer/rendering_method")) != "gl_compatibility");
 	} else if (export_d3d12 == 1) {
 		include_d3d12_extra_libs = true;
 	}
@@ -414,6 +414,17 @@ String EditorExportPlatformWindows::get_export_option_warning(const EditorExport
 	return EditorExportPlatformPC::get_export_option_warning(p_preset, p_name);
 }
 
+HashMap<String, Variant> EditorExportPlatformWindows::get_custom_project_settings(const Ref<EditorExportPreset> &p_preset) const {
+	HashMap<String, Variant> settings;
+	if (p_preset.is_valid() && bool(p_preset->get("rendering/directx11_compatibility"))) {
+		// Compatibility renderer (OpenGL) through ANGLE, which runs on Direct3D 11. Only affects the exported game.
+		settings["rendering/renderer/rendering_method"] = "gl_compatibility";
+		settings["rendering/gl_compatibility/driver"] = "opengl3_angle";
+		settings["rendering/gl_compatibility/driver.windows"] = "opengl3_angle";
+	}
+	return settings;
+}
+
 bool EditorExportPlatformWindows::get_export_option_visibility(const EditorExportPreset *p_preset, const String &p_option) const {
 	if (p_preset == nullptr) {
 		return true;
@@ -485,6 +496,8 @@ void EditorExportPlatformWindows::get_export_options(List<ExportOption> *r_optio
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/export_angle", PROPERTY_HINT_ENUM, "Auto,Yes,No"), 0, true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/export_d3d12", PROPERTY_HINT_ENUM, "Auto,Yes,No"), 0, true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "application/d3d12_agility_sdk_multiarch"), true, true));
+
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "rendering/directx11_compatibility"), false));
 
 	String run_script = "Expand-Archive -LiteralPath '{temp_dir}\\{archive_name}' -DestinationPath '{temp_dir}'\n"
 						"$action = New-ScheduledTaskAction -Execute '{temp_dir}\\{exe_name}' -Argument '{cmd_args}'\n"

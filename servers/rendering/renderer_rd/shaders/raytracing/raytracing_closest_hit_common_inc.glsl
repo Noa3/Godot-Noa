@@ -658,8 +658,9 @@ vec3 lights_evaluate_direct_lighting_reuse(vec3 hit_pos, vec3 prev_hit_pos, floa
 	float m_sum = m_new;
 	uint fresh_idx;
 	float fresh_pdf;
-	if (lights_select(hit_pos, 0u, light_count, instance_layers, rng_state, fresh_idx, fresh_pdf)) {
-		float t = lights_selection_weight(hit_pos, lights_get(fresh_idx), instance_layers);
+	const vec4 facing = lights_facing(N, material);
+	if (lights_select(hit_pos, facing, 0u, light_count, instance_layers, rng_state, fresh_idx, fresh_pdf)) {
+		float t = lights_selection_weight(hit_pos, lights_get(fresh_idx), instance_layers, facing);
 		w_sum = t * m_new / max(fresh_pdf, 1e-10);
 		selected = fresh_idx;
 		selected_target = t;
@@ -687,7 +688,7 @@ vec3 lights_evaluate_direct_lighting_reuse(vec3 hit_pos, vec3 prev_hit_pos, floa
 		if (abs(r_depth - hit_t) > 0.1 * hit_t || dot(r_normal, N) < 0.9) {
 			continue;
 		}
-		float t = lights_selection_weight(hit_pos, lights_get(r_idx), instance_layers);
+		float t = lights_selection_weight(hit_pos, lights_get(r_idx), instance_layers, facing);
 		float m = min(float(r_count), float(reservoir_cap) * m_new);
 		float w = t * uintBitsToFloat(r.y) * m;
 		m_sum += m;

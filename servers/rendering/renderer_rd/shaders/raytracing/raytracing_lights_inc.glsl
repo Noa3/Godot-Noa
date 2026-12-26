@@ -347,13 +347,22 @@ bool lights_find_by_id(uint p_id, uint p_hint, uint p_count, out uint r_idx) {
 
 // Cheap estimate of how much light p_light delivers to p_hit_pos (irradiance, no shadow, no BRDF), used as the
 // target of the light selection below. 0 for lights that cannot reach the point (range, spot cone, cull mask).
-float lights_selection_weight(vec3 p_hit_pos, RTLightData p_light, uint p_instance_layers) {
+// p_facing: xyz = surface normal, w = 1 when a light behind the surface adds nothing (plain diffuse), 0 otherwise.
+// Such a surface weights a light by 0.05 + 0.95 * max(N.L, 0), as the raster light selection does; the floor keeps
+// every weight above zero where the light can reach, so the estimate stays unbiased.
+vec4 lights_facing(vec3 N, MaterialProperties material) {
+	return vec4(N, godotShadesBackfacingLight(material) ? 0.0 : 1.0);
+}
+
+float lights_selection_weight(vec3 p_hit_pos, RTLightData p_light, uint p_instance_layers, vec4 p_facing) {
 	if ((p_light.light_masks & p_instance_layers & 0xFFFFFu) == 0u) {
 		return 0.0;
 	}
 	float luminance = dot(p_light.emission, vec3(0.2126, 0.7152, 0.0722));
 	if (p_light.type == RT_LIGHT_TYPE_DIRECTIONAL) {
-		return luminance;
+		// position holds the direction the light travels.
+		float facing = p_facing.w > 0.5 ? 0.05 + 0.95 * max(dot(p_facing.xyz, -p_light.position), 0.0) : 1.0;
+		return luminance * facing;
 	}
 	vec3 to_l = p_light.position - p_hit_pos;
 	float d2 = dot(to_l, to_l);
@@ -362,6 +371,9 @@ float lights_selection_weight(vec3 p_hit_pos, RTLightData p_light, uint p_instan
 	}
 	float d = sqrt(d2);
 	float weight = luminance / max(d2, 0.01);
+	if (p_facing.w > 0.5) {
+		weight *= 0.05 + 0.95 * max(dot(p_facing.xyz, to_l) / max(d, 0.0001), 0.0);
+	}
 	if (p_light.inv_max_range > 0.0) {
 		weight *= pow(clamp(1.0 - d * p_light.inv_max_range, 0.0, 1.0), p_light.attenuation);
 	}
@@ -380,7 +392,7 @@ float lights_selection_weight(vec3 p_hit_pos, RTLightData p_light, uint p_instan
 // chosen more often than dim and far ones. A range of up to RT_LIGHT_RESERVOIR_SIZE lights is visited in full;
 // larger ranges are sampled with RT_LIGHT_RESERVOIR_SIZE uniform candidates. r_select_pdf is the effective
 // probability of the choice, so contribution / r_select_pdf is unbiased. Returns false if no light can reach.
-bool lights_select(vec3 hit_pos, uint first, uint count, uint instance_layers, inout uint rng_state,
+bool lights_select(vec3 hit_pos, vec4 p_facing, uint first, uint count, uint instance_layers, inout uint rng_state,
 		out uint r_idx, out float r_select_pdf) {
 	r_idx = first;
 	r_select_pdf = 1.0;
@@ -395,7 +407,7 @@ bool lights_select(vec3 hit_pos, uint first, uint count, uint instance_layers, i
 
 	for (uint i = 0u; i < k; i++) {
 		uint idx = enumerate_all ? first + i : first + min(uint(rand(rng_state) * float(count)), count - 1u);
-		float weight = lights_selection_weight(hit_pos, lights_get(idx), instance_layers);
+		float weight = lights_selection_weight(hit_pos, lights_get(idx), instance_layers, p_facing);
 		if (weight > 0.0) {
 			weight_sum += weight;
 			if (rand(rng_state) * weight_sum < weight) {
@@ -524,7 +536,7 @@ vec3 lights_evaluate_direct_lighting(
 		uint p_receiver_shadow_mask) {
 	uint idx;
 	float select_pdf;
-	if (!lights_select(hit_pos, 0u, light_count, instance_layers, rng_state, idx, select_pdf)) {
+	if (!lights_select(hit_pos, lights_facing(N, material), 0u, light_count, instance_layers, rng_state, idx, select_pdf)) {
 		return vec3(0.0);
 	}
 
@@ -557,12 +569,12 @@ vec3 lights_evaluate_direct_lighting_per_group(
 
 	uint idx;
 	float select_pdf;
-	if (lights_select(hit_pos, 0u, directional_count, instance_layers, rng_state, idx, select_pdf)) {
+	if (lights_select(hit_pos, lights_facing(N, material), 0u, directional_count, instance_layers, rng_state, idx, select_pdf)) {
 		vec3 contribution = lights_evaluate_directional(lights_get(idx), hit_pos, N, V, material,
 				rng_state, is_indirect_bounce, p_receiver_shadow_mask);
 		result += contribution / max(select_pdf, 1e-10);
 	}
-	if (lights_select(hit_pos, directional_count, light_count - directional_count, instance_layers, rng_state, idx, select_pdf)) {
+	if (lights_select(hit_pos, lights_facing(N, material), directional_count, light_count - directional_count, instance_layers, rng_state, idx, select_pdf)) {
 		vec3 contribution = lights_evaluate_positional(lights_get(idx), hit_pos, N, V, material,
 				rng_state, is_indirect_bounce, p_receiver_shadow_mask);
 		result += contribution / max(select_pdf, 1e-10);

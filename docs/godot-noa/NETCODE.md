@@ -9,7 +9,7 @@ Godots Multiplayer (`MultiplayerAPI`, `MultiplayerSynchronizer`, `MultiplayerSpa
 | 1 | `NetClock` (gemeinsame Uhr und Ticks), `NetInterpolator` (fremde Objekte glatt zeigen), `NetSnapshotBuffer`, `NetSimulatedPeer` (schlechte Verbindung testen) | dieser PR |
 | 2 | Kompakter Zustand: `NetBitWriter`/`NetBitReader`, `NetStateSchema` (Quantisierung, Delta), `NetReplicator` (nur Nahes, nur Geändertes, Bandbreitenlimit); exakte Weltpositionen (`WorldPosition` aus `large_world`) | Stufe 2 (PR auf Stufe 1 gestapelt) |
 | 3 | `NetPredictor`: Vorhersage mit Korrektur (eigene Figur sofort, Server entscheidet, Abgleich per Wiederholung der Eingaben) | Stufe 3 (PR auf Stufe 2 gestapelt) |
-| 4 | Lag-Ausgleich auf dem Server (Treffer gegen den Zustand, den der Schütze gesehen hat) | geplant |
+| 4 | `NetLagCompensator`: Lag-Ausgleich auf dem Server (Treffer gegen den Zustand, den der Schütze gesehen hat) | Stufe 4 (PR auf Stufe 3 gestapelt) |
 | 5 | Rollback (optional, für Kampfspiele) | geplant |
 
 Regeln: Der Server entscheidet, dem Ergebnis des Clients wird nie vertraut. Positionen reisen als exakte Weltposition, nicht als lokale Koordinate eines Spielers (siehe Modul `large_world`).
@@ -55,6 +55,26 @@ Gemessen (`tests/netcode/run_predict.sh`, 60 Ticks/s, Figur läuft nach Eingaben
 
 Die "falschen" Ticks im Protokoll liegen alle zwischen einem Eingriff des Servers und dem Eintreffen der Korrektur beim Client (etwa eine Laufzeit), nicht im Dauerbetrieb.
 
+## Stufe 4 benutzen: `NetLagCompensator`
+
+Ohne Ausgleich trifft ein Schuss, der auf dem Bild des Schützen genau saß, auf dem Server oft daneben, weil das Ziel schon weitergelaufen ist. Der Server merkt sich deshalb, wo jedes Ziel in den letzten 0,3 s war, und prüft den Schuss gegen den Moment, den der Schütze gesehen hat.
+
+1. `NetClock` und `NetLagCompensator` auf Server und Clients mit gleichem Namen und Pfad anlegen. `view_delay` = `interpolation_delay` der `NetInterpolator` (Standard 0,1 s).
+2. Auf dem Server alles trefferfähige anmelden: `lag.add_hitbox(spieler, "body", NetLagCompensator.SHAPE_CAPSULE, Vector3(0.4, 1.8, 0))`, `add_hitbox(spieler, "kopf", SHAPE_SPHERE, Vector3(0.15, 0, 0), Vector3(0, 0.75, 0))`. Kugel, Kapsel und Box werden gerechnet (keine Physikwelt nötig); 2D und 3D gehen (in 2D ist die Kugel ein Kreis).
+3. Beim Schießen auf dem Rechner des Schützen `lag.fire(ursprung, richtung)` aufrufen. Auf dem Server das Signal `shot_resolved(peer_id, result)` verbinden und dort Schaden verteilen (`result.valid`, `result.hit`, `result.target`, `result.hitbox`, `result.position`).
+
+Der Server bleibt der Entscheider: Er geht nie weiter zurück als `max_rewind` (Standard 0,3 s; wer mehr Lag hat, schießt "in die Gegenwart"), prüft, dass der Schuss nahe der eigenen Figur des Schützen beginnt (`max_origin_distance`), begrenzt die Schussfolge (`min_shot_interval`, `max_range`) und verwirft Unsinn (NaN, falsche Typen). Für riesige und winzige Welten kann der Ursprung eine `WorldPosition` sein und ein Ziel seine `WorldPosition` angeben (`register_target(node, "world_position")`): Der Abstand wird dann exakt aus zwei Weltpositionen gerechnet, ein Schuss über sehr große Entfernung hat keinen Rundungsfehler. Mit `raycast(…, tick)` und `overlap_sphere` lassen sich auch eigene Prüfungen (Explosionen, Schwertschlag) in der Vergangenheit machen.
+
+Gemessen (`tests/netcode/run_lag.sh`: ein Bot läuft mit bis zu 240 px/s hin und her, Kreis mit Radius 20; der Client schießt alle 0,2 s genau auf die gezeigte Position, also im Auge des Schützen jedes Mal ein Treffer; 48 Schüsse):
+
+| Verbindung | mit Rewind | ohne Rewind (Gegenwart) | mittlerer Rewind |
+| --- | --- | --- | --- |
+| 0 ms (RTT 17 ms) | 48 von 48 | 19 | 7 Ticks |
+| 50 ms ±10, 2 % Verlust je Seite (RTT 150 ms) | 48 von 48 | 12 | 11 Ticks |
+| 100 ms ±30, 5 % Verlust je Seite (RTT 270 ms) | 45 von 47 | 10 | 15 Ticks (3 Schüsse über dem Limit, auf 0,3 s gekappt) |
+
+Ein Tick Genauigkeit: Die Positionen werden einmal je Tick vor dem Physikschritt des Spiels gemerkt.
+
 ## Gemessen (zwei Prozesse, ENet auf Loopback, Server sendet 10 Hz, Client 60 Bilder/s)
 
 Das Objekt bewegt sich auf einer bekannten Kurve der Serverzeit; der Client protokolliert jedes Bild (`tests/netcode`).
@@ -84,6 +104,7 @@ Abweichung der Uhr des Clients von der Serverzeit: 2 bis 7 ms (bei 200 bis 400 m
     tests/netcode/run_test.sh <godot-binary> [latency] [jitter] [loss] [raw|interp] [delay] [seconds]
     tests/netcode/run_repl.sh <godot-binary> [latency] [jitter] [loss] [radius] [limit] [seconds]
     tests/netcode/run_predict.sh <godot-binary> [latency] [jitter] [loss] [seconds]
+    tests/netcode/run_lag.sh <godot-binary> [latency] [jitter] [loss] [seconds]
 
 ## Modul entfernen
 

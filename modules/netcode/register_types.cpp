@@ -33,6 +33,7 @@
 #include "net_bit_stream.h"
 #include "net_clock.h"
 #include "net_interpolator.h"
+#include "net_lag_compensator.h"
 #include "net_predictor.h"
 #include "net_replicator.h"
 #include "net_simulated_peer.h"
@@ -54,6 +55,7 @@ void initialize_netcode_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(NetStateSchema);
 	GDREGISTER_CLASS(NetReplicator);
 	GDREGISTER_CLASS(NetPredictor);
+	GDREGISTER_CLASS(NetLagCompensator);
 }
 
 void uninitialize_netcode_module(ModuleInitializationLevel p_level) {

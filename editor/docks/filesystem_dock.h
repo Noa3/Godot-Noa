@@ -172,6 +172,12 @@ private:
 	HashSet<String> favorites;
 
 	Button *button_toggle_display_mode = nullptr;
+	HBoxContainer *breadcrumb_hb = nullptr; // Clickable path above the file list (Unity: Assets > Models > ...).
+	void _update_breadcrumb();
+	void _breadcrumb_pressed(const String &p_path);
+	MenuButton *layout_menu_button = nullptr; // Unity names: One Column Layout, Two Column Layout.
+	void _layout_menu_pressed(int p_id);
+	void _layout_menu_prepare();
 	Button *button_file_list_display_mode = nullptr;
 	Button *button_hist_next = nullptr;
 	Button *button_hist_prev = nullptr;

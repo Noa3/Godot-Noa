@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DynamicResolution" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Keeps the GPU frame time near a target by changing the 3D resolution scale of the main viewport.
+	</brief_description>
+	<description>
+		[DynamicResolution] watches the GPU time of the root [Viewport] and lowers [member Viewport.scaling_3d_scale] when frames take longer than [member target_fps] allows. When there is room again it raises the scale one step at a time. GPU time follows the number of pixels, so the scale is chosen with the square root of the ratio between target and measured time, in multiples of [member step], and never leaves the range [member min_scale] to [member max_scale].
+		It is off by default, so no project changes its look or timing unless it asks for it. Turn it on with the project setting [code]rendering/scaling_3d/dynamic_resolution/enabled[/code] or from a script:
+		[codeblock]
+		func _ready():
+		    DynamicResolution.target_fps = 60.0
+		    DynamicResolution.min_scale = 0.6
+		    DynamicResolution.enabled = true
+		[/codeblock]
+		The scale value that was set when [member enabled] became [code]true[/code] is restored when it is turned off. While it is on, do not set [member Viewport.scaling_3d_scale] of the root viewport yourself.
+		It works with every 3D scaling mode ([member Viewport.scaling_3d_mode]), including FSR, and needs GPU timing. The Compatibility renderer and drivers without timestamp queries give no GPU time; then [method is_gpu_timing_available] becomes [code]false[/code] and the scale stays unchanged.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_current_scale" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the scale the controller last chose. It is only applied to the root viewport while [member enabled] is [code]true[/code].
+			</description>
+		</method>
+		<method name="get_smoothed_gpu_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the smoothed GPU time in milliseconds, scaled to the current resolution.
+			</description>
+		</method>
+		<method name="is_gpu_timing_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]false[/code] when the renderer or driver gave no GPU time for a while after [member enabled] was set.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="false">
+			If [code]true[/code], the resolution scale follows the GPU time. Defaults to the project setting [code]rendering/scaling_3d/dynamic_resolution/enabled[/code].
+		</member>
+		<member name="max_scale" type="float" setter="set_max_scale" getter="get_max_scale" default="1.0">
+			The highest scale that will be used. Values above [code]1.0[/code] render at more than the window size.
+		</member>
+		<member name="min_scale" type="float" setter="set_min_scale" getter="get_min_scale" default="0.5">
+			The lowest scale that will be used.
+		</member>
+		<member name="step" type="float" setter="set_step" getter="get_step" default="0.05">
+			Scale changes are multiples of this value. Larger steps change the picture more visibly but allocate render buffers less often.
+		</member>
+		<member name="target_fps" type="float" setter="set_target_fps" getter="get_target_fps" default="60.0">
+			The frame rate the GPU time should fit into. A GPU time of [code]1000 / target_fps[/code] milliseconds is the target.
+		</member>
+	</members>
+	<signals>
+		<signal name="scale_changed">
+			<param index="0" name="scale" type="float" />
+			<description>
+				Emitted after the scale of the root viewport was changed.
+			</description>
+		</signal>
+	</signals>
+</class>

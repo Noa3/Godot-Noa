@@ -1403,6 +1403,8 @@ void AudioServer::init_channels_and_buffers() {
 
 void AudioServer::init() {
 	virtual_loops = GLOBAL_DEF_RST("audio/voices/virtual_loops", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_real_voices", PROPERTY_HINT_RANGE, "0,1024,1,or_greater"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_per_sound", PROPERTY_HINT_RANGE, "0,256,1,or_greater"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "audio/voices/inaudible_threshold_db", PROPERTY_HINT_RANGE, "-120,-30,0.1,suffix:dB"), -120.0f);
 	channel_disable_threshold_db = GLOBAL_DEF_RST(PropertyInfo(Variant::FLOAT, "audio/buses/channel_disable_threshold_db", PROPERTY_HINT_RANGE, "-80,0,0.1,suffix:dB"), -60.0);
 	channel_disable_frames = float(GLOBAL_DEF_RST(PropertyInfo(Variant::FLOAT, "audio/buses/channel_disable_time", PROPERTY_HINT_RANGE, "0,5,0.01,or_greater"), 2.0)) * get_mix_rate();

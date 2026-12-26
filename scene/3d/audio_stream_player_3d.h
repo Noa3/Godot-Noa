@@ -123,6 +123,7 @@ private:
 	float _get_attenuation_db(float p_distance) const;
 
 	float panning_strength = 1.0f;
+	int priority = 128;
 	float cached_global_panning_strength = 0.5f;
 
 	/// Hash map storing the bus volumes during the panning update.
@@ -225,6 +226,9 @@ public:
 
 	void set_stream_paused(bool p_pause);
 	bool get_stream_paused() const;
+
+	void set_priority(int p_priority);
+	int get_priority() const;
 
 	void set_panning_strength(float p_panning_strength);
 	float get_panning_strength() const;

@@ -81,6 +81,7 @@ private:
 	float attenuation = 1.0;
 
 	float panning_strength = 1.0f;
+	int priority = 128;
 	float cached_global_panning_strength = 0.5f;
 
 protected:
@@ -145,6 +146,9 @@ public:
 
 	void set_max_polyphony(int p_max_polyphony);
 	int get_max_polyphony() const;
+
+	void set_priority(int p_priority);
+	int get_priority() const;
 
 	void set_panning_strength(float p_panning_strength);
 	float get_panning_strength() const;

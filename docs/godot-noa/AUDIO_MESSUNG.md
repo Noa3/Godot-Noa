@@ -47,3 +47,9 @@ Was gemacht wurde:
 5. **Virtuelle Schleifen** (`audio/voices/virtual_loops`, Standard aus): eine Schleife mit Pegel null wird weder dekodiert noch gemischt. Kommt sie zurück, springt sie dorthin, wo sie jetzt wäre (geprüft: Position nach dem Zurückkommen gleich der einer ständig hörbaren Kontrollquelle). Für WAV (PCM, vorwärts), Ogg Vorbis und MP3. `audio/voices/inaudible_threshold_db` setzt zu leise Quellen auf exakt null (Standard -120 dB, weit unter dem Hörbaren; um -70 dB sparen große Szenen viel).
 
 Übrig bleibt: viele *nahe, hörbare* Quellen kosten wie bisher (Dekodieren und Mischen). Dafür kommen Priorität und Grenzen (maximale echte Stimmen, maximale Stimmen je Klang).
+
+## Stimmenlimit und Priorität
+
+`audio/voices/max_real_voices` (alle 2D/3D-Player) und `audio/voices/max_per_sound` (gleicher Stream, z. B. 8 gleiche Schritte), beide Standard 0 = kein Limit. `AudioStreamPlayer2D/3D.priority` (0 = wichtigste, Standard 128). Es zählen zuerst die Priorität, dann die Lautstärke am Hörer; wer schon echt ist, bleibt (Bonus 1,4), damit zwei gleich laute Stimmen nicht jedes Bild wechseln. Stumm gestellte Stimmen laufen leise weiter (Schleifen werden mit `virtual_loops` nicht einmal dekodiert) und sind rechtzeitig wieder da.
+
+Test (Cloud): 100 gleiche Töne in 2 bis 101 m Abstand, RMS der Aufnahme: alle 100 = 0,889; nur die 8 nächsten existieren = 0,3661; alle 100 mit `max_per_sound=8` = 0,3661; dasselbe, aber die fernste Quelle hat Priorität 0 = 0,3249 (die fernste ersetzt die achte).

@@ -38,6 +38,7 @@
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/velocity_tracker_3d.h"
 #include "scene/audio/audio_stream_player_internal.h"
+#include "scene/audio/audio_voice_limiter.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "servers/audio/audio_server.h"
@@ -280,6 +281,7 @@ void AudioStreamPlayer3D::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			AudioServer::get_singleton()->remove_listener_changed_callback(_listener_changed_cb, this);
+			AudioVoiceLimiter::forget_player(get_instance_id());
 		} break;
 
 		case NOTIFICATION_TRANSFORM_CHANGED: {
@@ -609,6 +611,12 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		if (loudest < inaudible) {
 			output_volume_vector.fill(AudioFrame(0, 0));
 			output_reverb_vector.fill(AudioFrame(0, 0));
+		} else if (AudioVoiceLimiter::is_enabled()) {
+			// With a limit of voices, only the most important ones are real, the others are muted.
+			if (AudioVoiceLimiter::get_singleton()->report(get_instance_id(), internal->stream.ptr(), priority, loudest)) {
+				output_volume_vector.fill(AudioFrame(0, 0));
+				output_reverb_vector.fill(AudioFrame(0, 0));
+			}
 		}
 	}
 
@@ -901,6 +909,14 @@ int AudioStreamPlayer3D::get_max_polyphony() const {
 	return internal->max_polyphony;
 }
 
+void AudioStreamPlayer3D::set_priority(int p_priority) {
+	priority = CLAMP(p_priority, 0, 255);
+}
+
+int AudioStreamPlayer3D::get_priority() const {
+	return priority;
+}
+
 void AudioStreamPlayer3D::set_panning_strength(float p_panning_strength) {
 	ERR_FAIL_COND_MSG(p_panning_strength < 0, "Panning strength must be a positive number.");
 	panning_strength = p_panning_strength;
@@ -997,6 +1013,8 @@ void AudioStreamPlayer3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_polyphony", "max_polyphony"), &AudioStreamPlayer3D::set_max_polyphony);
 	ClassDB::bind_method(D_METHOD("get_max_polyphony"), &AudioStreamPlayer3D::get_max_polyphony);
 
+	ClassDB::bind_method(D_METHOD("set_priority", "priority"), &AudioStreamPlayer3D::set_priority);
+	ClassDB::bind_method(D_METHOD("get_priority"), &AudioStreamPlayer3D::get_priority);
 	ClassDB::bind_method(D_METHOD("set_panning_strength", "panning_strength"), &AudioStreamPlayer3D::set_panning_strength);
 	ClassDB::bind_method(D_METHOD("get_panning_strength"), &AudioStreamPlayer3D::get_panning_strength);
 
@@ -1019,6 +1037,7 @@ void AudioStreamPlayer3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_distance", PROPERTY_HINT_RANGE, "0,4096,0.01,or_greater,suffix:m"), "set_max_distance", "get_max_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_polyphony", PROPERTY_HINT_NONE, ""), "set_max_polyphony", "get_max_polyphony");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "panning_strength", PROPERTY_HINT_RANGE, "0,3,0.01,or_greater"), "set_panning_strength", "get_panning_strength");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "priority", PROPERTY_HINT_RANGE, "0,255,1"), "set_priority", "get_priority");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "area_mask", PROPERTY_HINT_LAYERS_3D_PHYSICS), "set_area_mask", "get_area_mask");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "playback_type", PROPERTY_HINT_ENUM, "Default,Stream,Sample"), "set_playback_type", "get_playback_type");

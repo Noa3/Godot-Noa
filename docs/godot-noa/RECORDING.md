@@ -35,6 +35,18 @@ By file extension of `--write-movie`; the last registered writer for an extensio
 
 Real-time recording while the game or the editor runs normally. After each drawn frame that the movie needs (`frame_post_draw`), the viewport picture is read back (the only cost on the main thread) and queued to a worker thread that calls the same `MovieWriter` classes. The timeline is constant-frame-rate from the wall clock: slower game = last picture repeated, slower encoder = pictures skipped (`get_stats()` counts both; queue limit 8). Audio: an `AudioEffectCapture` on the Master bus is resampled (linear) to the rate of the writer and cut into one block per movie frame; surplus above half a second is dropped, missing audio is silence (`audio_underruns`). Source is any viewport RID, so the editor 3D and 2D views can be recorded. Not allowed together with the Movie Maker. For the best quality use the offline Movie Maker.
 
+## Recorder window (package `recorder_kit`, `RecorderDock`)
+
+An editor dock (it can float) with source (game view, a camera, one node on a transparent background, editor 3D view, editor 2D view), size (presets up to 8K or free), frame rate, format, start and length, samples per frame, shutter, settle frames, output folder and file name pattern (`{project}`, `{date}`, `{time}`, `{n}`). Settings are kept per project (editor project metadata).
+
+- **Record the game** starts a second process of the editor binary with `--write-movie` and the `--record-*` options of `RecorderCLI`, so every frame is perfect and the editor stays usable. The arguments are a list (`OS.create_process`), no shell.
+- **Record the editor view** uses `LiveRecorder` on the viewport of the editor 3D or 2D view.
+- **Take a picture** saves PNG from the editor views at the chosen size; for the game it records one offline frame (so settle frames and samples apply).
+- The default format is OGV (Theora), which plays almost everywhere and needs nothing installed. Formats that need ffmpeg are greyed out when none is found, with one sentence on what installing it adds and a link; nothing is downloaded.
+- The estimate shows the expected size and the free space. PNG/JPG/AVI/APNG recordings above 200 MB, anything above 5 GiB and anything above half of the free space ask first. The engine itself stops cleanly when the disk is nearly full (`min_free_space_mb`).
+
+Not yet: EXR (HDR) pictures and sequences; they need a capture before tonemapping.
+
 ## Codec and patent check (2026-12-26, not legal advice)
 
 | Format | Status | In Godot-Noa |
@@ -56,4 +68,4 @@ Defaults for beginners: without ffmpeg a file that plays everywhere they need is
 1. Stage 1 (done): offline video and PNG sequence, sources, size, samples, settle frames, start/stop, CLI.
 2. Writers (done): GIF (palette, dithering), APNG, animated WebP, JPG sequence, ffmpeg pipe (mp4, mkv, webm, mov).
 3. Live mode (done): `LiveRecorder`, thread-encoded, audio from the Master bus.
-4. Editor window (source, size, frame rate, range, output folder and naming, size estimate), single images and EXR.
+4. Editor window (done): source, size, frame rate, range, output folder and naming, size estimate, pictures. EXR is still open.

@@ -13,6 +13,8 @@ METHOD=${RK_METHOD:-mobile}
 RUNNER=(xvfb-run -a -s "-screen 0 1280x720x24")
 [ -n "${RK_REAL_DISPLAY:-}" ] && RUNNER=()
 rm -rf "$OUT"; mkdir -p "$OUT"
+# Fills .godot (class names of the scripts); a fresh checkout has none.
+"$GODOT" --headless --path "$HERE" --import --quit > /dev/null 2>&1 || true
 
 run_case() { # name fps extension args...
 	local name=$1 fps=$2 ext=$3; shift 3
@@ -51,4 +53,7 @@ live_case live_gif gif --live-fps=15
 if command -v ffmpeg > /dev/null; then
 	live_case live_mp4 mp4 --live-fps=30 --live-audio
 fi
+# The plan and stills helpers of the Recorder window (no display needed).
+"$GODOT" --headless --path "$HERE" -s tests/plan_test.gd > "$OUT/plan_test.log" 2>&1 || { cat "$OUT/plan_test.log"; echo "plan_test FAILED"; exit 1; }
+grep -c '^PASS' "$OUT/plan_test.log" | sed 's/^/plan_test passes: /'
 python3 -I "$HERE/tests/check.py" "$OUT"

@@ -838,19 +838,35 @@ void UnitySceneConverter::_add_navigation(const UnityYAML::Document &p_component
 		}
 	} else if (p_component.class_id == CLASS_NAV_MESH_OBSTACLE) {
 		const bool box = UnityYAML::to_int(d.get("m_Shape", 0)) == 1;
-		Vector3 size = UnityYAML::to_vector3(d.get("m_Size", Variant()), Vector3(1, 1, 1));
 		if (box) {
-			created->set("radius", MAX(size.x, size.z) * 0.5);
-			created->set("height", size.y);
-			_warn("Box-shaped NavMeshObstacle on '" + p_name + "' became a round obstacle (radius from the larger horizontal size).");
+			// Current Unity files store half sizes in m_Extents; older ones the full size in m_Size.
+			Vector3 extents;
+			if (d.has("m_Extents")) {
+				extents = UnityYAML::to_vector3(d["m_Extents"], Vector3(0.5, 0.5, 0.5));
+			} else {
+				extents = UnityYAML::to_vector3(d.get("m_Size", Variant()), Vector3(1, 1, 1)) * 0.5;
+			}
+			created->set("radius", MAX(extents.x, extents.z));
+			created->set("height", extents.y * 2.0);
+			_warn("Box-shaped NavMeshObstacle on '" + p_name + "' became a round obstacle (radius from the larger horizontal half size).");
 		} else {
 			created->set("radius", UnityYAML::to_float(d.get("m_Radius", 0.5), 0.5));
 			created->set("height", UnityYAML::to_float(d.get("m_Height", 2.0), 2.0));
+		}
+		// The obstacle node itself carries the shape's center.
+		if (Node3D *obstacle_3d = Object::cast_to<Node3D>(created)) {
+			obstacle_3d->set_position(to_godot_position(UnityYAML::to_vector3(d.get("m_Center", Variant()))));
 		}
 		created->set("affect_navigation_mesh", UnityYAML::to_int(d.get("m_Carve", 0)) != 0);
 	} else {
 		created->set("bidirectional", UnityYAML::to_int(d.get("m_BiDirectional", 1), 1) != 0);
 		created->set("enabled", UnityYAML::to_int(d.get("m_Activated", 1), 1) != 0);
+		// Unity's cost override replaces the area cost for this link (-1 = use the area); travel_cost is the closest match.
+		const double cost = UnityYAML::to_float(d.get("m_CostOverride", -1.0), -1.0);
+		if (cost >= 0.0) {
+			created->set("travel_cost", cost);
+			_warn("OffMeshLink cost override on '" + p_name + "' was mapped to travel_cost (a multiplier on the link length in Godot, an absolute cost override in Unity; check the value).");
+		}
 	}
 
 	Node3D *node3d = Object::cast_to<Node3D>(created);

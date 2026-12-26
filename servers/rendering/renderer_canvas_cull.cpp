@@ -583,7 +583,11 @@ void RendererCanvasCull::canvas_item_set_parent(RID p_item, RID p_parent) {
 			canvas->erase_item(canvas_item);
 		} else if (canvas_item_owner.owns(canvas_item->parent)) {
 			Item *item_owner = canvas_item_owner.get_or_null(canvas_item->parent);
-			item_owner->child_items.erase(canvas_item);
+			// Items usually leave in the order they were added, or in reverse, so search from both ends.
+			int64_t child_idx = item_owner->child_items.span().find_from_ends(canvas_item);
+			if (child_idx >= 0) {
+				item_owner->child_items.remove_at(child_idx);
+			}
 
 			if (item_owner->sort_y) {
 				_mark_ysort_dirty(item_owner);

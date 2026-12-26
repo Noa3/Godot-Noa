@@ -118,6 +118,9 @@ public:
 
 	// Algorithms.
 	constexpr int64_t find(const T &p_val, uint64_t p_from = 0) const;
+	/// Like find(), but searches from both ends towards the middle. Cost depends on how close the
+	/// element is to either end, which suits queues and stacks (removing the oldest or the newest).
+	constexpr int64_t find_from_ends(const T &p_val) const;
 	template <typename T1 = T>
 	constexpr int64_t find_sequence(const Span<T1> &p_span, uint64_t p_from = 0) const;
 	constexpr int64_t rfind(const T &p_val, uint64_t p_from) const;
@@ -142,6 +145,24 @@ constexpr int64_t Span<T>::find(const T &p_val, uint64_t p_from) const {
 		if (ptr()[i] == p_val) {
 			return i;
 		}
+	}
+	return -1;
+}
+
+template <typename T>
+constexpr int64_t Span<T>::find_from_ends(const T &p_val) const {
+	const T *data = ptr();
+	uint64_t lo = 0;
+	uint64_t hi = size();
+	while (lo < hi) {
+		if (data[lo] == p_val) {
+			return lo;
+		}
+		hi--;
+		if (data[hi] == p_val) {
+			return hi;
+		}
+		lo++;
 	}
 	return -1;
 }

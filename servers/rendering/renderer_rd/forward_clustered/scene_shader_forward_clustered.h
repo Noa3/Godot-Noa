@@ -145,6 +145,7 @@ public:
 				uint32_t material_debug_mode : 5; // See material_debug_mode_from_environment().
 				uint32_t volumetric_fog_sampling : 2; // RSE::EnvironmentVolumetricFogSampling.
 				uint32_t light_budget_samples : 3; // Light Budget: stochastic samples per pixel, 0 = off.
+				uint32_t light_budget_screen_shadows : 1; // Light Budget: screen space shadows for lights without a shadow map.
 			};
 		};
 

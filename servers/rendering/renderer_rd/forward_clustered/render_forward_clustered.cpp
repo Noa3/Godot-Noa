@@ -42,6 +42,17 @@
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/rendering/storage/ltc_lut.gen.h"
 
+#ifdef LIGHT_BUDGET_ENABLED
+// Light Budget on, and screen space shadows for lights without a shadow map asked for.
+static bool _light_budget_screen_shadows_enabled() {
+	return GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/light_budget/enabled") && GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/light_budget/screen_space_shadows");
+}
+#else
+static bool _light_budget_screen_shadows_enabled() {
+	return false;
+}
+#endif
+
 #include "modules/modules_enabled.gen.h" // For texture_streaming.
 
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
@@ -821,6 +832,17 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 			}
 		}
 	}
+
+	scene_state.ubo.depth_pyramid_valid = 0;
+	scene_state.ubo.depth_pyramid_thickness = 0.5f; // Meters: how far behind a seen surface still counts as blocked.
+#ifdef LIGHT_BUDGET_ENABLED
+	if (rd.is_valid() && depth_pyramid != nullptr && p_opaque_render_buffers && rd->get_view_count() == 1 && _light_budget_screen_shadows_enabled() && depth_pyramid->is_valid(rd, RendererRD::DepthPyramid::KIND_FARTHEST)) {
+		// Current view space to the clip space of the pyramid (previous frame in the opaque pass, current frame in the transparent pass).
+		const Projection pyramid_from_view = depth_pyramid->get_view_projection(rd, RendererRD::DepthPyramid::KIND_FARTHEST, 0) * Projection(p_render_data->scene_data->cam_transform);
+		RendererRD::MaterialStorage::store_camera(pyramid_from_view, scene_state.ubo.depth_pyramid_from_view);
+		scene_state.ubo.depth_pyramid_valid = 1;
+	}
+#endif
 
 	if (get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_UNSHADED) {
 		scene_state.ubo.ss_effects_flags = 0;
@@ -2571,6 +2593,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		// a game can switch it at run time (ProjectSettings.set_setting).
 		if (GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/light_budget/enabled")) {
 			base_specialization.light_budget_samples = CLAMP(GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/light_budget/samples"), 1, 7);
+			base_specialization.light_budget_screen_shadows = _light_budget_screen_shadows_enabled() ? 1 : 0;
 		}
 #endif
 	}
@@ -2752,7 +2775,14 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		rb->ensure_upscaled();
 	}
 
-	if (rb_data.is_valid() && !is_reflection_probe && (RendererRD::DepthPyramid::is_requested(RendererRD::DepthPyramid::KIND_FARTHEST) || RendererRD::DepthPyramid::is_requested(RendererRD::DepthPyramid::KIND_NEAREST))) {
+#ifdef LIGHT_BUDGET_ENABLED
+	if (rb_data.is_valid() && !is_reflection_probe && _light_budget_screen_shadows_enabled()) {
+		// Screen space shadows for lights without a shadow map read the depth pyramid of the last frame.
+		RendererRD::DepthPyramid::request(RendererRD::DepthPyramid::KIND_FARTHEST);
+	}
+#endif
+
+	if (rb_data.is_valid() && !is_reflection_probe && (RendererRD::DepthPyramid::is_requested(RendererRD::DepthPyramid::KIND_FARTHEST) || RendererRD::DepthPyramid::is_requested(RendererRD::DepthPyramid::KIND_FARTHEST))) {
 		// Depth pyramid of the final opaque depth, for occlusion culling and screen space rays.
 		RENDER_TIMESTAMP("Build Depth Pyramid");
 		if (depth_pyramid == nullptr) {
@@ -4076,6 +4106,20 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		u.append_id(texture);
 		uniforms.push_back(u);
 	}
+#ifdef LIGHT_BUDGET_ENABLED
+	{
+		// Depth pyramid for Light Budget screen space shadows, the black default when there is none.
+		RD::Uniform u;
+		u.binding = 40;
+		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+		RID pyramid;
+		if (rb_data.is_valid() && depth_pyramid != nullptr && _light_budget_screen_shadows_enabled() && depth_pyramid->is_valid(rb, RendererRD::DepthPyramid::KIND_FARTHEST)) {
+			pyramid = depth_pyramid->get_texture(rb, RendererRD::DepthPyramid::KIND_FARTHEST);
+		}
+		u.append_id(pyramid.is_valid() ? pyramid : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK));
+		uniforms.push_back(u);
+	}
+#endif // LIGHT_BUDGET_ENABLED
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	{
 		RD::Uniform u;

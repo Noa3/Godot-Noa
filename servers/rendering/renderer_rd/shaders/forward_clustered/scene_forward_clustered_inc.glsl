@@ -169,6 +169,11 @@ uint sc_light_budget_samples() {
 	return (sc_packed_1() >> 15) & 7U;
 }
 
+// Light Budget: screen space shadows (depth pyramid of the last frame) for lights that have no shadow map.
+bool sc_light_budget_screen_shadows() {
+	return ((sc_packed_1() >> 18) & 1U) != 0;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;
@@ -366,6 +371,12 @@ struct ImplementationData {
 	float volumetric_fog_inv_length;
 	float volumetric_fog_detail_spread;
 	uint volumetric_fog_pad;
+
+	mat4 depth_pyramid_from_view; // Current view space to the clip space the depth pyramid was built with.
+	bool depth_pyramid_valid;
+	float depth_pyramid_thickness;
+	uint depth_pyramid_pad0;
+	uint depth_pyramid_pad1;
 };
 
 layout(set = 1, binding = 1, std140) uniform ImplementationDataBlock {
@@ -508,6 +519,15 @@ layout(set = 1, binding = 35) uniform texture2D ssr_buffer;
 layout(set = 1, binding = 36) uniform texture2D ssr_mip_level_buffer;
 layout(set = 1, binding = 37) uniform texture2DArray sscs_buffer;
 #endif // USE_MULTIVIEW
+
+#ifdef LIGHT_BUDGET_ENABLED
+// Farthest-depth chain of the last frame (DepthPyramid::KIND_FARTHEST), for Light Budget screen space shadows.
+#ifdef USE_MULTIVIEW
+layout(set = 1, binding = 40) uniform texture2DArray depth_pyramid_buffer;
+#else
+layout(set = 1, binding = 40) uniform texture2D depth_pyramid_buffer;
+#endif
+#endif
 
 #endif
 

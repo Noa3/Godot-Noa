@@ -375,6 +375,11 @@ protected:
 			float volumetric_fog_inv_length;
 			float volumetric_fog_detail_spread;
 			uint32_t volumetric_fog_pad;
+
+			float depth_pyramid_from_view[16];
+			uint32_t depth_pyramid_valid;
+			float depth_pyramid_thickness;
+			uint32_t depth_pyramid_pad[2];
 		};
 
 		struct PushConstantUbershader {

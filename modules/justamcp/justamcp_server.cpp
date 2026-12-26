@@ -37,6 +37,7 @@
 #ifdef TOOLS_ENABLED
 #include "justamcp_project_settings.h"
 #include "justamcp_tool_dispatch.h"
+#include "tools/justamcp_agent_policy.h"
 #include "tools/justamcp_prompt_executor.h"
 #include "tools/justamcp_resource_executor.h"
 #include "tools/justamcp_task_manager.h"
@@ -53,6 +54,7 @@
 #include "tools/justamcp_settings_resolver.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -605,6 +607,21 @@ void JustAMCPServer::_start_server_internal(bool p_ignore_cmdline_block) {
 	server_started = true;
 	active_listening_port = port;
 	print_line("JustAMCP: Server Activated on port " + itos(port));
+#ifdef TOOLS_ENABLED
+	{
+		const String token_file = JustAMCPCliArgs::mcp_token_file();
+		if (!token_file.is_empty()) {
+			Ref<FileAccess> f = FileAccess::open(token_file, FileAccess::WRITE);
+			if (f.is_valid()) {
+				f->store_string(JustAMCPAgentPolicy::instance_bearer());
+				f.unref();
+				FileAccess::set_unix_permissions(token_file, 0600);
+			} else {
+				WARN_PRINT("JustAMCP: could not write the token file " + token_file);
+			}
+		}
+	}
+#endif
 	emit_signal("server_status_changed", true);
 #ifdef TOOLS_ENABLED
 	if (!runtime_host) {

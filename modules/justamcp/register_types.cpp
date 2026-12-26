@@ -229,6 +229,12 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 			Engine::get_singleton()->add_singleton(Engine::Singleton("JustAMCP", runtime));
 			runtime->set_enabled(true);
 		}
+#ifdef TOOLS_ENABLED
+		if (JustAMCPCliArgs::enable_mcp_game_control() && OS::get_singleton()) {
+			// Games started from this editor inherit it and answer over the debugger connection.
+			OS::get_singleton()->set_environment("JUSTAMCP_GAME_CONTROL", "debugger");
+		}
+#endif
 		JustAMCPPerfCollector::register_debugger_capture();
 		JustAMCPPerfCollector::attach_telemetry_observers();
 	}

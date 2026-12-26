@@ -47,7 +47,7 @@
 //   header: magic, format version
 //   function: see `_write_function()`
 
-static constexpr uint32_t MAGIC = 0x46534447; // "GDSF"
+static constexpr uint32_t FUNCTION_MAGIC = 0x46534447; // "GDSF"
 
 enum VariantTag : uint8_t {
 	TAG_PLAIN, // Stored with `encode_variant()`, contains no objects.
@@ -662,7 +662,7 @@ bool GDScriptFunctionSerializer::_write_function(Writer &w, const GDScriptFuncti
 Error GDScriptFunctionSerializer::serialize(const GDScriptFunction *p_function, Vector<uint8_t> &r_data) {
 	ERR_FAIL_NULL_V(p_function, ERR_INVALID_PARAMETER);
 	Writer writer;
-	writer.u32(MAGIC);
+	writer.u32(FUNCTION_MAGIC);
 	writer.u32(FORMAT_VERSION);
 	if (!_write_function(writer, p_function)) {
 		return ERR_UNAVAILABLE;
@@ -1628,7 +1628,7 @@ GDScriptFunction *GDScriptFunctionSerializer::deserialize(const Vector<uint8_t> 
 	Reader reader;
 	reader.data = p_data.ptr();
 	reader.size = p_data.size();
-	if (reader.u32() != MAGIC) {
+	if (reader.u32() != FUNCTION_MAGIC) {
 		r_error = ERR_FILE_UNRECOGNIZED;
 		return nullptr;
 	}

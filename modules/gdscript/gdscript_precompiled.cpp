@@ -47,7 +47,7 @@
 //   payload: dependencies, then the script tree (names of all scripts), then the data of every script in the same order.
 // All sizes read from the data are checked against what is left before anything is allocated.
 
-static constexpr uint32_t MAGIC = 0x43504447; // "GDPC"
+static constexpr uint32_t PRECOMPILED_MAGIC = 0x43504447; // "GDPC"
 static constexpr uint32_t MAX_SCRIPTS = 4096;
 static constexpr uint32_t MAX_DEPTH = 64;
 
@@ -252,7 +252,7 @@ Error GDScriptPrecompiled::save(const GDScript *p_root, uint32_t p_source_hash, 
 	ERR_FAIL_COND_V(CryptoCore::sha256(stored.ptr(), stored.size(), hash) != OK, ERR_BUG);
 
 	Serializer::Writer header;
-	header.u32(MAGIC);
+	header.u32(PRECOMPILED_MAGIC);
 	header.u32(FORMAT_VERSION);
 	header.u8(sizeof(void *));
 	header.u8(sizeof(real_t));
@@ -275,7 +275,7 @@ static constexpr uint32_t MAX_PAYLOAD_SIZE = 64 * 1024 * 1024;
 
 // `r_payload` covers the stored (compressed) bytes, `r_raw_size` is the size they must have after decompressing.
 static Error _check_header(GDScriptFunctionSerializer::Reader &r, uint32_t p_source_hash, GDScriptFunctionSerializer::Reader &r_payload, uint32_t &r_raw_size) {
-	if (r.u32() != MAGIC || r.failed) {
+	if (r.u32() != PRECOMPILED_MAGIC || r.failed) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
 	if (r.u32() != GDScriptPrecompiled::FORMAT_VERSION) {

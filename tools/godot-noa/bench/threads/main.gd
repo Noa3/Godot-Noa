@@ -43,7 +43,8 @@ func _elem(i: int) -> void:
 	var a := 0.0
 	for k in work:
 		a += float(k + i) * 0.5
-	sink[i % sink.size()] = a
+	if a < -1.0:  # never true; keeps the loop from being treated as dead code without a shared write
+		print(a)
 
 func _setup_pool_group() -> void:
 	# one big group of n elements, `work` loop steps each, repeated `frames` times

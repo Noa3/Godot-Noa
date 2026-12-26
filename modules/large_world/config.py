@@ -20,6 +20,8 @@ def get_doc_classes():
         "ProjectileTracer3D",
         "WorldSpace3D",
         "WorldSpaceLayer3D",
+        "CellSource",
+        "WorldStreamer3D",
     ]
 
 

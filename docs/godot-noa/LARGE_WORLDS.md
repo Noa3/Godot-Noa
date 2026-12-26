@@ -105,7 +105,8 @@ Was noch fehlt: Inhalte um den Spieler laden und entladen (macht der Thread „S
 3. Doppelte Genauigkeit geprüft (siehe oben, Dokumentation).
 4. `WorldSpace3D`: Umrechnung zwischen verschachtelten Räumen (PR 239).
 5. Partikel in Weltkoordinaten, Bildtests beim Verschieben (Stufe 1b, PR 251, 260).
-6. Ferne Räume zeichnen: `WorldSpaceLayer3D` (dieser PR). Danach: Laden um den Spieler.
+6. Ferne Räume zeichnen: `WorldSpaceLayer3D` (PR 271).
+7. Laden um den Spieler: `WorldStreamer3D` und `CellSource` (dieser PR).
 
 ## Testen
 
@@ -114,6 +115,7 @@ godot --headless --path tests/large_world -s shift_test.gd         # Funktionste
 godot --headless --path tests/large_world -s projectile_test.gd     # Schuss und WorldAnchor3D
 godot --headless --path tests/large_world -s spaces_test.gd         # verschachtelte Räume
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_layer.gd   # ferner Raum als Layer, Exitcode 0 = gut
+godot --headless --path tests/large_world -s stream_test.gd         # Laden und Entladen von Zellen
 godot --headless --path tests/large_world -s measure_precision.gd  # Messtabellen
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_jitter.gd -- [--origin] --distances=0,1e4,1e5,1e6
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_shift.gd -- --case=particles|trails|cpu|fog|taa [--noshift] [--live]

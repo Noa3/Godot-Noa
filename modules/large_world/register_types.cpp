@@ -36,6 +36,7 @@
 #include "world_position.h"
 #include "world_space_3d.h"
 #include "world_space_layer_3d.h"
+#include "world_streamer_3d.h"
 
 #include "core/object/class_db.h"
 
@@ -50,6 +51,8 @@ void initialize_large_world_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(ProjectileTracer3D);
 	GDREGISTER_CLASS(WorldSpace3D);
 	GDREGISTER_CLASS(WorldSpaceLayer3D);
+	GDREGISTER_CLASS(CellSource);
+	GDREGISTER_CLASS(WorldStreamer3D);
 }
 
 void uninitialize_large_world_module(ModuleInitializationLevel p_level) {

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputRebindOperation" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Waits for the player to press something and puts it on a binding.
+	</brief_description>
+	<description>
+		The [code]press a key[/code] step of a rebinding screen. Set [member binding], connect [signal completed], call [method start], and the next press of a key, mouse button, gamepad button or a stick pushed far enough replaces the control of the binding (as an override, see [member InputBinding.override_path]). The event is used up, so no other node reacts to the key the player picked. Pressing a control in [member cancel_paths] (Escape by default) ends the operation with [signal canceled].
+		[codeblock]
+		var op := InputRebindOperation.new()
+		op.binding = action.get_bindings()[0]
+		op.completed.connect(func(path): label.text = InputGlyphs.get_display_name(path))
+		op.start()
+		[/codeblock]
+		Keep a reference to the operation while it runs.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="start">
+			<return type="void" />
+			<description>
+				Starts listening.
+			</description>
+		</method>
+		<method name="cancel">
+			<return type="void" />
+			<description>
+				Stops listening and emits [signal canceled].
+			</description>
+		</method>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the operation waits for a press.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="binding" type="InputBinding" setter="set_binding" getter="get_binding">
+			The binding that gets the new control.
+		</member>
+		<member name="cancel_paths" type="PackedStringArray" setter="set_cancel_paths" getter="get_cancel_paths" default="PackedStringArray(&quot;&lt;Keyboard&gt;/escape&quot;)">
+			Controls that cancel the operation.
+		</member>
+		<member name="excluded_paths" type="PackedStringArray" setter="set_excluded_paths" getter="get_excluded_paths">
+			Controls that are ignored.
+		</member>
+		<member name="allowed_device_classes" type="int" setter="set_allowed_device_classes" getter="get_allowed_device_classes" default="7">
+			Which devices are listened to: 1 keyboard and mouse, 2 gamepad, 4 touch, added together.
+		</member>
+		<member name="apply_automatically" type="bool" setter="set_apply_automatically" getter="get_apply_automatically" default="true">
+			If [code]true[/code], the new control is stored in the binding. If [code]false[/code], it is only reported by [signal completed].
+		</member>
+	</members>
+	<signals>
+		<signal name="completed">
+			<param index="0" name="path" type="String" />
+			<description>
+				Emitted when the player picked a control. [param path] is the control path, such as [code]&lt;Keyboard&gt;/e[/code].
+			</description>
+		</signal>
+		<signal name="canceled">
+			<description>
+				Emitted when the operation was canceled.
+			</description>
+		</signal>
+	</signals>
+</class>

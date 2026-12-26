@@ -1963,6 +1963,8 @@ int VisualShaderEditor::_get_default_shader_type() const {
 		return VisualShader::TYPE_FOG;
 	} else if (mode & MODE_FLAGS_TEXTURE_BLIT) {
 		return VisualShader::TYPE_TEXTURE_BLIT;
+	} else if (mode & MODE_FLAGS_POST_PROCESS) {
+		return VisualShader::TYPE_POST_PROCESS;
 	}
 	return VisualShader::TYPE_VERTEX;
 }
@@ -2312,6 +2314,10 @@ void VisualShaderEditor::_get_current_mode_limits(int &r_begin_type, int &r_end_
 		} break;
 		case Shader::MODE_TEXTURE_BLIT: {
 			r_begin_type = VisualShader::TYPE_TEXTURE_BLIT;
+			r_end_type = VisualShader::TYPE_POST_PROCESS;
+		} break;
+		case Shader::MODE_POST_PROCESS: {
+			r_begin_type = VisualShader::TYPE_POST_PROCESS;
 			r_end_type = VisualShader::TYPE_MAX;
 		} break;
 		default: {
@@ -3117,6 +3123,7 @@ void VisualShaderEditor::_set_mode(int p_which) {
 		edit_type_sky->set_visible(true);
 		edit_type_fog->set_visible(false);
 		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(false);
 		edit_type = edit_type_sky;
 		custom_mode_box->set_visible(false);
 		varying_button->hide();
@@ -3127,6 +3134,7 @@ void VisualShaderEditor::_set_mode(int p_which) {
 		edit_type_sky->set_visible(false);
 		edit_type_fog->set_visible(true);
 		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(false);
 		edit_type = edit_type_fog;
 		custom_mode_box->set_visible(false);
 		varying_button->hide();
@@ -3137,6 +3145,7 @@ void VisualShaderEditor::_set_mode(int p_which) {
 		edit_type_sky->set_visible(false);
 		edit_type_fog->set_visible(false);
 		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(false);
 		edit_type = edit_type_particles;
 		if ((edit_type->get_selected() + 3) > VisualShader::TYPE_PROCESS) {
 			custom_mode_box->set_visible(false);
@@ -3155,12 +3164,24 @@ void VisualShaderEditor::_set_mode(int p_which) {
 		custom_mode_box->set_visible(false);
 		varying_button->hide();
 		mode = MODE_FLAGS_TEXTURE_BLIT;
+	} else if (p_which == VisualShader::MODE_POST_PROCESS) {
+		edit_type_standard->set_visible(false);
+		edit_type_particles->set_visible(false);
+		edit_type_sky->set_visible(false);
+		edit_type_fog->set_visible(false);
+		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(true);
+		edit_type = edit_type_post_process;
+		custom_mode_box->set_visible(false);
+		varying_button->hide();
+		mode = MODE_FLAGS_POST_PROCESS;
 	} else {
 		edit_type_particles->set_visible(false);
 		edit_type_standard->set_visible(true);
 		edit_type_sky->set_visible(false);
 		edit_type_fog->set_visible(false);
 		edit_type_texture_blit->set_visible(false);
+		edit_type_post_process->set_visible(false);
 		edit_type = edit_type_standard;
 		custom_mode_box->set_visible(false);
 		varying_button->show();
@@ -3178,6 +3199,8 @@ void VisualShaderEditor::_set_mode(int p_which) {
 	} else if (mode & MODE_FLAGS_FOG) {
 		upper_type = VisualShader::TYPE_TEXTURE_BLIT;
 	} else if (mode & MODE_FLAGS_TEXTURE_BLIT) {
+		upper_type = VisualShader::TYPE_POST_PROCESS;
+	} else if (mode & MODE_FLAGS_POST_PROCESS) {
 		upper_type = VisualShader::TYPE_MAX;
 	}
 
@@ -8007,6 +8030,11 @@ VisualShaderEditor::VisualShaderEditor() {
 	edit_type_texture_blit->select(0);
 	edit_type_texture_blit->connect(SceneStringName(item_selected), callable_mp(this, &VisualShaderEditor::_type_selected));
 
+	edit_type_post_process = memnew(OptionButton);
+	edit_type_post_process->add_item(TTR("Process"));
+	edit_type_post_process->select(0);
+	edit_type_post_process->connect(SceneStringName(item_selected), callable_mp(this, &VisualShaderEditor::_type_selected));
+
 	edit_type = edit_type_standard;
 
 	toolbar_hflow->add_child(custom_mode_box);
@@ -8021,6 +8049,8 @@ VisualShaderEditor::VisualShaderEditor() {
 	toolbar_hflow->move_child(edit_type_fog, 0);
 	toolbar_hflow->add_child(edit_type_texture_blit);
 	toolbar_hflow->move_child(edit_type_texture_blit, 0);
+	toolbar_hflow->add_child(edit_type_post_process);
+	toolbar_hflow->move_child(edit_type_post_process, 0);
 
 	add_node = memnew(Button);
 	add_node->set_theme_type_variation(SceneStringName(FlatButton));
@@ -8502,6 +8532,7 @@ VisualShaderEditor::VisualShaderEditor() {
 	const String input_param_for_sky_shader_mode = TTR("'%s' input parameter for sky shader mode.") + translation_gdsl;
 	const String input_param_for_fog_shader_mode = TTR("'%s' input parameter for fog shader mode.") + translation_gdsl;
 	const String input_param_for_texture_blit_shader_mode = TTR("'%s' input parameter for blit shader mode.") + translation_gdsl;
+	const String input_param_for_post_process_shader_mode = TTR("'%s' input parameter for post-process shader mode.") + translation_gdsl;
 	const String input_param_for_light_shader_mode = TTR("'%s' input parameter for light shader mode.") + translation_gdsl;
 	const String input_param_for_vertex_shader_mode = TTR("'%s' input parameter for vertex shader mode.") + translation_gdsl;
 	const String input_param_for_collide_shader_mode = TTR("'%s' input parameter for collide shader mode." + translation_gdsl);
@@ -8661,6 +8692,18 @@ VisualShaderEditor::VisualShaderEditor() {
 	add_options.push_back(AddOption("Source Texture 2", "Input/TextureBlit", "VisualShaderNodeInput", vformat(input_param_for_texture_blit_shader_mode, "Source Texture 2", "source_texture1"), { "Source Texture 2" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_BLIT, Shader::MODE_TEXTURE_BLIT));
 	add_options.push_back(AddOption("Source Texture 3", "Input/TextureBlit", "VisualShaderNodeInput", vformat(input_param_for_texture_blit_shader_mode, "Source Texture 3", "source_texture2"), { "Source Texture 3" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_BLIT, Shader::MODE_TEXTURE_BLIT));
 	add_options.push_back(AddOption("Source Texture 4", "Input/TextureBlit", "VisualShaderNodeInput", vformat(input_param_for_texture_blit_shader_mode, "Source Texture 4", "source_texture3"), { "Source Texture 4" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_BLIT, Shader::MODE_TEXTURE_BLIT));
+	add_options.push_back(AddOption("Color", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "color", "COLOR"), { "color" }, VisualShaderNode::PORT_TYPE_VECTOR_4D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Color Texture", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "color_texture", "COLOR_TEXTURE"), { "color_texture" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Depth", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "depth", "DEPTH"), { "depth" }, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Depth Texture", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "depth_texture", "DEPTH_TEXTURE"), { "depth_texture" }, VisualShaderNode::PORT_TYPE_SAMPLER, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Inv Projection Matrix", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "inv_projection_matrix", "INV_PROJECTION_MATRIX"), { "inv_projection_matrix" }, VisualShaderNode::PORT_TYPE_TRANSFORM, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Inv View Matrix", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "inv_view_matrix", "INV_VIEW_MATRIX"), { "inv_view_matrix" }, VisualShaderNode::PORT_TYPE_TRANSFORM, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Linear Depth", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "linear_depth", "LINEAR_DEPTH"), { "linear_depth" }, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Pixel Size", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "pixel_size", "PIXEL_SIZE"), { "pixel_size" }, VisualShaderNode::PORT_TYPE_VECTOR_2D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Size", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "size", "SIZE"), { "size" }, VisualShaderNode::PORT_TYPE_VECTOR_2D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("Time", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "time", "TIME"), { "time" }, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("UV", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "uv", "UV"), { "uv" }, VisualShaderNode::PORT_TYPE_VECTOR_2D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
+	add_options.push_back(AddOption("View Position", "Input/PostProcess", "VisualShaderNodeInput", vformat(input_param_for_post_process_shader_mode, "view_position", "VIEW_POSITION"), { "view_position" }, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_POST_PROCESS, Shader::MODE_POST_PROCESS));
 
 	// PARTICLES INPUTS
 
@@ -8671,6 +8714,12 @@ VisualShaderEditor::VisualShaderEditor() {
 
 	add_options.push_back(AddOption("EmitParticle", "Particles", "VisualShaderNodeParticleEmit", "", {}, -1, TYPE_FLAGS_PROCESS | TYPE_FLAGS_PROCESS_CUSTOM | TYPE_FLAGS_COLLIDE, Shader::MODE_PARTICLES));
 	add_options.push_back(AddOption("ParticleAccelerator", "Particles", "VisualShaderNodeParticleAccelerator", "", {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleOverLife", "Particles", "VisualShaderNodeParticleOverLife", TTR("Colour, opacity and size over the life of a particle: from the age (0 to 1) it gives values for the Color, Alpha and Scale ports of the output."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleAge", "Particles", "VisualShaderNodeParticleAge", TTR("Counts the age of the particle: 'age' runs from 0 to 1, 'alive' goes into the Active port so the particle ends. Uses CUSTOM.y."), {}, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleAttractPoint", "Particles/Forces", "VisualShaderNodeParticleAttractPoint", TTR("A force towards a point relative to the emitter. Multiply by Delta and add to the velocity."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleDrag", "Particles/Forces", "VisualShaderNodeParticleDrag", TTR("A force against the velocity (air or water resistance). Multiply by Delta and add to the velocity."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleTurbulence", "Particles/Forces", "VisualShaderNodeParticleTurbulence", TTR("A swirling force from a curl-noise field, for smoke and flames. Multiply by Delta and add to the velocity."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
+	add_options.push_back(AddOption("ParticleVortex", "Particles/Forces", "VisualShaderNodeParticleVortex", TTR("A force that circles around an axis through the emitter. Multiply by Delta and add to the velocity."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_PROCESS, Shader::MODE_PARTICLES));
 	add_options.push_back(AddOption("ParticleRandomness", "Particles", "VisualShaderNodeParticleRandomness", "", {}, VisualShaderNode::PORT_TYPE_SCALAR, TYPE_FLAGS_EMIT | TYPE_FLAGS_PROCESS | TYPE_FLAGS_COLLIDE, Shader::MODE_PARTICLES));
 	add_options.push_back(AddOption("MultiplyByAxisAngle (*)", "Particles/Transform", "VisualShaderNodeParticleMultiplyByAxisAngle", TTR("A node for help to multiply a position input vector by rotation using specific axis. Intended to work with emitters."), {}, VisualShaderNode::PORT_TYPE_VECTOR_3D, TYPE_FLAGS_EMIT | TYPE_FLAGS_PROCESS | TYPE_FLAGS_COLLIDE, Shader::MODE_PARTICLES));
 
@@ -9595,7 +9644,7 @@ void EditorPropertyVisualShaderMode::_option_selected(int p_which) {
 	}
 
 	//4. delete varyings (if needed)
-	if (p_which == VisualShader::MODE_PARTICLES || p_which == VisualShader::MODE_SKY || p_which == VisualShader::MODE_FOG || p_which == VisualShader::MODE_TEXTURE_BLIT) {
+	if (p_which == VisualShader::MODE_PARTICLES || p_which == VisualShader::MODE_SKY || p_which == VisualShader::MODE_FOG || p_which == VisualShader::MODE_TEXTURE_BLIT || p_which == VisualShader::MODE_POST_PROCESS) {
 		int var_count = visual_shader->get_varyings_count();
 
 		if (var_count > 0) {

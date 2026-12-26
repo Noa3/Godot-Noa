@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ContentDownloadScreen" inherits="Control" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A ready-made screen that updates and downloads the content of the game.
+	</brief_description>
+	<description>
+		Looks for a newer content list on the server, loads the packs that changed (only the ones the player already has, plus what [member keys] needs), switches to the new version when everything is checked, and then downloads what [member keys] names. Without a connection the game goes on with what is on the device. Add it to a scene, set [member keys] (addresses or labels) and connect [signal finished].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the screen is working.
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<description>
+				Starts the update and download.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="apply_updates" type="bool" setter="set_apply_updates" getter="is_apply_updates" default="true">
+			If [code]true[/code], a newer content list is loaded and switched to. If [code]false[/code], only [member keys] are downloaded.
+		</member>
+		<member name="auto_start" type="bool" setter="set_auto_start" getter="is_auto_start" default="false">
+			If [code]true[/code], [method start] is called when the screen is ready.
+		</member>
+		<member name="keys" type="PackedStringArray" setter="set_keys" getter="get_keys" default="PackedStringArray()">
+			Addresses or labels that must be on the device when the screen is finished.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<param index="0" name="success" type="bool" />
+			<param index="1" name="message" type="String" />
+			<description>
+				Emitted when the screen is done, or when something failed ([param message] says what).
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="STEP_IDLE" value="0" enum="Step">
+			Not started.
+		</constant>
+		<constant name="STEP_CHECK" value="1" enum="Step">
+			Looking for a newer content list.
+		</constant>
+		<constant name="STEP_UPDATE" value="2" enum="Step">
+			Loading the packs of a newer content list.
+		</constant>
+		<constant name="STEP_DOWNLOAD" value="3" enum="Step">
+			Downloading what the keys need.
+		</constant>
+		<constant name="STEP_DONE" value="4" enum="Step">
+			Finished.
+		</constant>
+	</constants>
+</class>

@@ -31,6 +31,7 @@
 #include "gdscript.h"
 #include "gdscript_analyzer.h"
 #include "gdscript_linter.h"
+#include "gdscript_native.h"
 #include "gdscript_parser.h"
 #include "gdscript_tokenizer.h"
 #include "gdscript_utility_functions.h"
@@ -273,6 +274,17 @@ bool GDScriptEditorLanguage::validate(const String &p_script, const String &p_pa
 			Diagnostic diagnostic(DiagnosticSeverity::WARNING, warning.get_message(), range_of(warning));
 			diagnostic.code = warning.get_name();
 			r_diagnostics->push_back(diagnostic);
+		}
+		if (err == OK) {
+			// Functions marked `@native` that an export cannot translate: shown at the line that is the problem.
+			Vector<GDScriptNative::Issue> native_issues;
+			GDScriptNative::check(&parser, p_path, native_issues);
+			for (const GDScriptNative::Issue &issue : native_issues) {
+				const int line = MAX(issue.line - 1, 0);
+				Diagnostic diagnostic(DiagnosticSeverity::WARNING, issue.message, Range(line, 0, line, MAX(p_script.get_slice("\n", line).length(), 1)));
+				diagnostic.code = "NATIVE_FUNCTION_NOT_TRANSLATABLE";
+				r_diagnostics->push_back(diagnostic);
+			}
 		}
 	}
 	if (err) {

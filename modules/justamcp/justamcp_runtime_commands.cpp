@@ -243,6 +243,8 @@ Dictionary JustAMCPRuntime::execute_command(const String &p_command, const Dicti
 		return _cmd_inject_text(p_params);
 	} else if (p_command == "list_windows") {
 		return _cmd_list_windows(p_params);
+	} else if (p_command == "open_menu") {
+		return _cmd_open_menu(p_params);
 	} else if (p_command == "activate_menu_item") {
 		return _cmd_activate_menu_item(p_params);
 	} else if (p_command == "inject_mouse_click") {

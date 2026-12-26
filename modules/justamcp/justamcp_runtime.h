@@ -159,6 +159,7 @@ private:
 	Dictionary _cmd_inject_text(const Dictionary &p_params);
 	Dictionary _cmd_list_windows(const Dictionary &p_params);
 	Dictionary _cmd_activate_menu_item(const Dictionary &p_params);
+	Dictionary _cmd_open_menu(const Dictionary &p_params);
 
 	void _broadcast_signal_event(const String &p_node_path, const String &p_signal_name, const Array &p_args);
 	void _quit_engine();

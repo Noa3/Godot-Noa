@@ -8,6 +8,7 @@ extends Node3D
 #   --max=<stops>         limit in stops (default 2)
 #   --radius=<0..0.5>     blur radius (default 0.1)
 #   --edge=<0..1>         edge preservation (default 0.6)
+#   --ramp                the dark panel shows a smooth gradient instead of stripes (to look for banding)
 #   --disabled            turn the PostProcess singleton off
 #   --scale=<0.5..1>      render scale of the 3D view (default 1)
 #   --pan=<n>             move a small, very bright quad across the view in n frames and print the mean of a fixed patch
@@ -27,6 +28,7 @@ func _ready() -> void:
 	var out := "user://shot.png"
 	var frames := 20
 	var pan := 0
+	var ramp := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--local="):
 			local = float(a.substr(8))
@@ -44,6 +46,8 @@ func _ready() -> void:
 			disabled = true
 		elif a.begins_with("--scale="):
 			scale = float(a.substr(8))
+		elif a == "--ramp":
+			ramp = true
 		elif a.begins_with("--pan="):
 			pan = int(a.substr(6))
 		elif a.begins_with("--out="):
@@ -67,6 +71,12 @@ func _ready() -> void:
 			img.set_pixel(x, y, Color(v, v, v))
 	var tex := ImageTexture.create_from_image(img)
 
+	var ramp_img := Image.create(256, 1, false, Image.FORMAT_RGB8)
+	for x in 256:
+		var g := lerpf(0.3, 1.0, x / 255.0)
+		ramp_img.set_pixel(x, 0, Color(g, g, g))
+	var ramp_tex := ImageTexture.create_from_image(ramp_img)
+
 	for i in 2:
 		var quad := MeshInstance3D.new()
 		var mesh := QuadMesh.new()
@@ -75,9 +85,9 @@ func _ready() -> void:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = Color(0, 0, 0)
 		m.emission_enabled = true
-		m.emission_texture = tex
+		m.emission_texture = ramp_tex if (ramp and i == 1) else tex
 		m.emission_energy_multiplier = 3.0 if i == 0 else 0.03
-		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR if (ramp and i == 1) else BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		quad.material_override = m
 		quad.position = Vector3(-8.0 if i == 0 else 8.0, 0, 0)
 		add_child(quad)

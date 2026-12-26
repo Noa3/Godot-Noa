@@ -67,7 +67,8 @@ class PostProcessCompositorEffect : public CompositorEffect {
 		int32_t size[2] = { 0, 0 };
 		int32_t src_size[2] = { 0, 0 };
 		float a[4] = { 0, 0, 0, 0 };
-		float scale[4] = { 1, 1, 0, 0 }; // Colour buffer to real colour, and back (Mobile stores the colour scaled down).
+		float scale[4] = { 1, 1, 0, 0 }; // Colour buffer to real colour, and back (Mobile stores the colour scaled down), dither, frame.
+		float extra[4] = { 0, 0, 0, 0 };
 	};
 
 	struct LocalExposure {
@@ -109,7 +110,7 @@ private:
 	static void _free_buffers(const Array &p_buffers);
 	bool warned_unsupported = false;
 
-	void _run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure, float p_luminance_multiplier);
+	void _run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_map_raw, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure, float p_luminance_multiplier, float p_dither, uint32_t p_frame);
 	void _render(int p_effect_callback_type, const RenderData *p_render_data);
 
 protected:

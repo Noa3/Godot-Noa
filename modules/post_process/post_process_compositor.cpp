@@ -111,9 +111,11 @@ bool PostProcessCompositorEffect::set_custom_passes(const Vector<CustomPass> &p_
 }
 
 // Runs the passes of the local exposure: p_source is read, the result goes to p_dest.
-void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure, float p_luminance_multiplier) {
+void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state, UniformSetCacheRD *p_cache, RID p_sampler, RID p_source, RID p_dest, RID p_map_a, RID p_map_b, RID p_map_raw, RID p_reference, const Size2i &p_size, const LocalExposure &p_exposure, float p_luminance_multiplier, float p_dither, uint32_t p_frame) {
 	RD *rd = RD::get_singleton();
 	const Size2i map_size = rd->texture_size(p_map_a);
+	// How closely the map follows the edges of the image when it is read per pixel (per stop of difference).
+	const float range_weight = p_exposure.edge_preserve * 2.0f;
 
 	// Run one pass; p_inputs are the sampled textures from binding 0 on, p_output the image that is written.
 	auto run = [&](PostProcessShaderState::ExposureMode p_mode, const Vector<RID> &p_inputs, RID p_output, const Size2i &p_out_size, const Size2i &p_in_size, float p_a0, float p_a1, float p_a2, float p_a3) {
@@ -135,6 +137,9 @@ void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state,
 		ep.a[3] = p_a3;
 		ep.scale[0] = p_luminance_multiplier;
 		ep.scale[1] = 1.0f / p_luminance_multiplier;
+		ep.scale[2] = p_dither;
+		ep.scale[3] = float(p_frame % 4096);
+		ep.extra[0] = range_weight;
 
 		RD::ComputeListID list = rd->compute_list_begin();
 		rd->compute_list_bind_compute_pipeline(list, p_state->get_exposure_pipeline(p_mode));
@@ -149,11 +154,11 @@ void PostProcessCompositorEffect::_run_exposure(PostProcessShaderState *p_state,
 	const float spread = MAX(p_exposure.blur_radius * float(map_size.y) / 4.0f, 0.5f);
 	const float edge = p_exposure.edge_preserve * 1.5f;
 
-	run(PostProcessShaderState::EXPOSURE_DOWNSAMPLE, Vector<RID>({ p_source }), p_map_a, map_size, p_size, 0, 0, 0, 0);
-	run(PostProcessShaderState::EXPOSURE_BLUR, Vector<RID>({ p_map_a }), p_map_b, map_size, map_size, 1.0f, 0.0f, spread, edge);
+	run(PostProcessShaderState::EXPOSURE_DOWNSAMPLE, Vector<RID>({ p_source }), p_map_raw, map_size, p_size, 0, 0, 0, 0);
+	run(PostProcessShaderState::EXPOSURE_BLUR, Vector<RID>({ p_map_raw }), p_map_b, map_size, map_size, 1.0f, 0.0f, spread, edge);
 	run(PostProcessShaderState::EXPOSURE_BLUR, Vector<RID>({ p_map_b }), p_map_a, map_size, map_size, 0.0f, 1.0f, spread, edge);
 	run(PostProcessShaderState::EXPOSURE_REFERENCE, Vector<RID>({ p_map_a }), p_reference, Size2i(1, 1), map_size, 0, 0, 0, 0);
-	run(PostProcessShaderState::EXPOSURE_APPLY, Vector<RID>({ p_source, p_map_a, p_reference }), p_dest, p_size, p_size, p_exposure.shadows, p_exposure.highlights, p_exposure.max_stops, p_exposure.intensity);
+	run(PostProcessShaderState::EXPOSURE_APPLY, Vector<RID>({ p_source, p_map_a, p_reference, p_map_raw }), p_dest, p_size, p_size, p_exposure.shadows, p_exposure.highlights, p_exposure.max_stops, p_exposure.intensity);
 }
 
 void PostProcessCompositorEffect::_render(int p_effect_callback_type, const RenderData *p_render_data) {
@@ -219,6 +224,7 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 		const Size2i map_size(MAX((size.x + 7) / 8, 1), MAX((size.y + 7) / 8, 1));
 		const uint32_t usage = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
 		rb->create_texture(SNAME("PostProcess"), SNAME("exposure_a"), RD::DATA_FORMAT_R16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, map_size, 0, 1, true, true);
+		rb->create_texture(SNAME("PostProcess"), SNAME("exposure_raw"), RD::DATA_FORMAT_R16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, map_size, 0, 1, true, true);
 		rb->create_texture(SNAME("PostProcess"), SNAME("exposure_b"), RD::DATA_FORMAT_R16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, map_size, 0, 1, true, true);
 		rb->create_texture(SNAME("PostProcess"), SNAME("exposure_reference"), RD::DATA_FORMAT_R16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1, Size2i(1, 1), 0, 1, true, true);
 	}
@@ -301,8 +307,9 @@ void PostProcessCompositorEffect::_render(int p_effect_callback_type, const Rend
 			RID dest = next_image();
 			RID lum_a = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_a"), view, 0);
 			RID lum_b = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_b"), view, 0);
+			RID lum_raw = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_raw"), view, 0);
 			RID reference = rb->get_texture_slice(SNAME("PostProcess"), SNAME("exposure_reference"), view, 0);
-			_run_exposure(state, uniform_set_cache, sampler, current, dest, lum_a, lum_b, reference, size, exposure, luminance_multiplier);
+			_run_exposure(state, uniform_set_cache, sampler, current, dest, lum_a, lum_b, lum_raw, reference, size, exposure, luminance_multiplier, write_back ? 0.5f / 1023.0f : 0.0f, p.frame);
 			current = dest;
 		}
 

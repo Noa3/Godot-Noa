@@ -14,7 +14,8 @@ layout(push_constant, std430) uniform Params {
 	ivec2 size; // Size of the image written by this pass.
 	ivec2 src_size; // Size of the image read by this pass.
 	vec4 a; // Blur: direction (xy), spread in texels, edge strength. Apply: shadows, highlights, max stops, intensity.
-	vec4 scale; // Colour buffer to real colour, real colour to colour buffer (Mobile stores colors scaled down).
+	vec4 scale; // Colour buffer to real colour, real colour to colour buffer (Mobile stores colors scaled down), dither amplitude, frame.
+	vec4 extra; // Apply: how strongly the map follows the edges of the full resolution image.
 }
 params;
 
@@ -114,9 +115,18 @@ void main() {
 #elif defined(MODE_APPLY)
 
 layout(set = 0, binding = 0) uniform sampler2D source_color;
-layout(set = 0, binding = 1) uniform sampler2D source_map;
+layout(set = 0, binding = 1) uniform sampler2D source_map; // Blurred map.
 layout(set = 0, binding = 2) uniform sampler2D source_reference;
+layout(set = 0, binding = 3) uniform sampler2D source_raw; // The map before it was blurred.
 layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_color;
+
+// Small integer hash (PCG variant), returns a value in [0, 1).
+float hash21(uvec2 p, uint seed) {
+	uint h = p.x * 1664525u + p.y * 1013904223u + seed * 747796405u + 2891336453u;
+	h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+	h = (h >> 22u) ^ h;
+	return float(h & 0xFFFFFFu) / 16777216.0;
+}
 
 void main() {
 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
@@ -126,14 +136,49 @@ void main() {
 
 	vec2 uv = (vec2(pos) + 0.5) / vec2(params.size);
 	vec4 color = textureLod(source_color, uv, 0.0);
-	float local_level = textureLod(source_map, uv, 0.0).r;
+
+	// The brightness map has one texel for 8x8 pixels, so reading it with a plain bilinear filter smears an edge over
+	// the width of a texel. Instead the four nearest texels are weighted by how much their unblurred brightness matches
+	// the brightness of this very pixel (a joint bilateral upsample): next to an edge the map then comes from the side
+	// the pixel belongs to.
+	ivec2 map_size = textureSize(source_map, 0);
+	vec2 map_pos = uv * vec2(map_size) - 0.5;
+	ivec2 base = ivec2(floor(map_pos));
+	vec2 f = map_pos - vec2(base);
+	float own = luma_log2(color.rgb * params.scale.x);
+	float sum = 0.0;
+	float total = 0.0;
+	for (int i = 0; i < 4; i++) {
+		ivec2 offset = ivec2(i & 1, i >> 1);
+		ivec2 t = clamp(base + offset, ivec2(0), map_size - 1);
+		float w = (offset.x == 1 ? f.x : 1.0 - f.x) * (offset.y == 1 ? f.y : 1.0 - f.y);
+		float d = own - texelFetch(source_raw, t, 0).r;
+		w *= exp(-d * d * params.extra.x) + 0.002;
+		sum += w * texelFetch(source_map, t, 0).r;
+		total += w;
+	}
+	float local_level = sum / total;
 	float reference = texelFetch(source_reference, ivec2(0), 0).r;
 
 	// Surroundings brighter than the average are pulled down, darker ones are lifted.
 	float d = local_level - reference;
 	float stops = -d * (d > 0.0 ? params.a.y : params.a.x);
 	stops = clamp(stops, -params.a.z, params.a.z) * params.a.w;
-	color.rgb *= exp2(stops); // A gain, so the colour buffer scale cancels out.
+	float gain = exp2(stops);
+
+	// A colour buffer with few bits (Mobile) has visible steps in the dark, and lifting the dark makes them wider.
+	// Noise of the size of one step, added before the gain and only as far as the image is lifted, dissolves the
+	// steps into a fine grain. Where nothing is lifted the image is left untouched.
+	if (params.scale.z > 0.0 && gain > 1.0) {
+		uvec2 p = uvec2(pos);
+		uint seed = uint(params.scale.w);
+		vec3 n1 = vec3(hash21(p, seed), hash21(p, seed + 977u), hash21(p, seed + 1951u));
+		vec3 n2 = vec3(hash21(p, seed + 3203u), hash21(p, seed + 4231u), hash21(p, seed + 5167u));
+		float amount = params.scale.z * clamp(gain - 1.0, 0.0, 1.0);
+		color.rgb = max(color.rgb + (n1 + n2 - 1.0) * amount, vec3(0.0));
+	}
+
+	color.rgb *= gain; // A gain, so the colour buffer scale cancels out.
 	imageStore(dest_color, pos, color);
 }
 

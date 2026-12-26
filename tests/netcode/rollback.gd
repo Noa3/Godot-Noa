@@ -69,6 +69,14 @@ func _begin_when_ready():
 	await create_timer(1.5).timeout   # give the client's clock time to settle
 	rb.start(1.0)
 
+var physics_frames := 0
+func _physics_process(_delta):
+	physics_frames += 1
+	# --stall=MS: this computer's frame takes that long about once a second (a busy machine).
+	if args.has("stall") and physics_frames % 61 == 0:
+		OS.delay_msec(int(args.stall))
+	return false
+
 func _process(_delta):
 	if Time.get_unix_time_from_system() - start_wall > seconds:
 		var st := rb.get_statistics()

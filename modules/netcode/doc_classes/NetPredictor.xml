@@ -29,6 +29,12 @@
 				Returns counters: [code]checked[/code] (server states compared with the guess), [code]corrections[/code] (guess was wrong), [code]replayed_ticks[/code], [code]last_error[/code] and [code]max_error[/code] (size of the last and largest correction), and on the server [code]missed_inputs[/code], [code]late_inputs[/code], [code]rejected_inputs[/code].
 			</description>
 		</method>
+		<method name="get_simulating_tick" qualifiers="const">
+			<return type="int" />
+			<description>
+				The tick that [code]_net_gather_input()[/code] or [code]_net_simulate()[/code] is working on right now (also while a correction plays old ticks again), or [code]-1[/code] outside of them. After a stall (a slow frame, a busy server) several ticks are played in one frame, and [method NetClock.get_tick] is the newest tick for all of them; use this method when the tick number matters (for logs, tick based timers, effects).
+			</description>
+		</method>
 		<method name="reset_statistics">
 			<return type="void" />
 			<description>

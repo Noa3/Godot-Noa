@@ -1,7 +1,7 @@
 class_name LodForest
 extends Node3D
 ## A forest in two layers that fade into each other: the detailed model near the camera and an
-## octahedral impostor beyond [member switch_start] ... [member switch_end] (metres, for a 25 m tree;
+## octahedral impostor beyond [member switch_start] ... [member switch_end] (meters, for a 25 m tree;
 ## taller and shorter trees switch proportionally later and earlier). Both layers are drawn with the
 ## screen-door dither of lod_fade.gdshaderinc, so every pixel belongs to exactly one of them: no
 ## double trees, no holes, no popping.
@@ -32,11 +32,11 @@ extends Node3D
 @export_range(0.0, 20000.0, 10.0, "suffix:m") var far_start := 5600.0
 ## ... and are gone here.
 @export_range(0.0, 20000.0, 10.0, "suffix:m") var far_end := 6000.0
-## Side of a chunk in metres.
+## Side of a chunk in meters.
 @export_range(32.0, 1024.0, 1.0, "suffix:m") var chunk_size := 128.0
 ## The near layer casts shadows (the impostors never do).
 @export var near_casts_shadows := true
-## Colours the impostors (to see where they are drawn).
+## Colors the impostors (to see where they are drawn).
 @export var debug_tint := false:
 	set(value):
 		debug_tint = value
@@ -106,20 +106,20 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	for key: Vector2i in chunks:
-		var centre := Vector3((key.x + 0.5) * chunk_size, 0.0, (key.y + 0.5) * chunk_size)
+		var center := Vector3((key.x + 0.5) * chunk_size, 0.0, (key.y + 0.5) * chunk_size)
 		var by_variant: Dictionary = chunks[key]
 		for v: int in by_variant:
 			var indices: PackedInt32Array = by_variant[v]
-			_add_chunk(centre, transforms, indices, v, quad)
+			_add_chunk(center, transforms, indices, v, quad)
 			_chunk_count += 1
 
 
-## The chunk (a square of [param size] metres on the ground) a point belongs to.
+## The chunk (a square of [param size] meters on the ground) a point belongs to.
 static func chunk_key(point: Vector3, size: float) -> Vector2i:
 	return Vector2i(floori(point.x / size), floori(point.z / size))
 
 
-func _add_chunk(centre: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variant: int, quad: Mesh) -> void:
+func _add_chunk(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variant: int, quad: Mesh) -> void:
 	var info := atlas.variants[variant]
 	var height := float(info.get("height", 10.0))
 	var radius := float(info.get("radius", 5.0))
@@ -140,27 +140,27 @@ func _add_chunk(centre: Vector3, transforms: Array[Transform3D], indices: Packed
 	var margin := chunk_size * 0.75 + radius * max_scale
 
 	var near := MultiMeshInstance3D.new()
-	near.multimesh = _multimesh(near_meshes[variant], centre, transforms, indices, false, variant)
-	near.position = centre
+	near.multimesh = _multimesh(near_meshes[variant], center, transforms, indices, false, variant)
+	near.position = center
 	near.visibility_range_end = switch_end * k_max + margin
 	near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near_casts_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(near)
 
 	var far := MultiMeshInstance3D.new()
-	far.multimesh = _multimesh(quad, centre, transforms, indices, true, variant)
+	far.multimesh = _multimesh(quad, center, transforms, indices, true, variant)
 	far.material_override = _impostor_material
-	far.position = centre
+	far.position = center
 	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	far.visibility_range_begin = maxf(switch_start * k_min - margin, 0.0)
 	if far_end > 0.0:
 		far.visibility_range_end = far_end * k_max + margin
 	var extent := chunk_size * 0.5 + radius * max_scale * 2.0
-	far.multimesh.custom_aabb = AABB(Vector3(-extent, lowest - centre.y - radius * 2.0, -extent),
+	far.multimesh.custom_aabb = AABB(Vector3(-extent, lowest - center.y - radius * 2.0, -extent),
 			Vector3(extent * 2.0, highest - lowest + radius * 4.0 + height * max_scale, extent * 2.0))
 	add_child(far)
 
 
-func _multimesh(mesh: Mesh, centre: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, with_variant: bool, variant: int) -> MultiMesh:
+func _multimesh(mesh: Mesh, center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, with_variant: bool, variant: int) -> MultiMesh:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_custom_data = with_variant
@@ -168,7 +168,7 @@ func _multimesh(mesh: Mesh, centre: Vector3, transforms: Array[Transform3D], ind
 	multimesh.instance_count = indices.size()
 	for n in indices.size():
 		var t := transforms[indices[n]]
-		t.origin -= centre
+		t.origin -= center
 		multimesh.set_instance_transform(n, t)
 		if with_variant:
 			multimesh.set_instance_custom_data(n, Color(float(variant), 0.0, 0.0, 0.0))
@@ -188,7 +188,7 @@ const NEAR_SHADER := preload("res://addons/lod_kit/lod_near.gdshader")
 
 ## A ShaderMaterial for the detailed layer made from a StandardMaterial3D (albedo texture and colour, alpha
 ## scissor, normal map, roughness, metallic, vertex colour). [param model_height] is the height of the
-## model in metres. Other materials are returned as they are, which means they do not fade.
+## model in meters. Other materials are returned as they are, which means they do not fade.
 static func convert_material(source: Material, model_height: float) -> Material:
 	if not source is StandardMaterial3D:
 		return source

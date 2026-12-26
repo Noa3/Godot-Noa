@@ -36,9 +36,9 @@ func _test_frames() -> void:
 				var cell := ImpostorMath.oct_cell(d, grid)
 				check(absf(cell.x - i) < 1e-3 and absf(cell.y - j) < 1e-3,
 						"oct_cell inverts frame_dir (%d,%d,%d) -> %s" % [grid, i, j, cell])
-	# the centre frame looks straight down, the corners look along the horizon
-	var centre := ImpostorMath.frame_dir(3, 3, 7)
-	check(centre.y > 0.999, "centre frame looks from above")
+	# the center frame looks straight down, the corners look along the horizon
+	var center := ImpostorMath.frame_dir(3, 3, 7)
+	check(center.y > 0.999, "center frame looks from above")
 	var corner := ImpostorMath.frame_dir(0, 0, 7)
 	check(corner.y < 0.01, "corner frame looks along the horizon")
 

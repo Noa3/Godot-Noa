@@ -14,7 +14,7 @@ extends Resource
 ## Object-space normals (n * 0.5 + 0.5), alpha = coverage, one layer per variant.
 @export var normal: Texture2DArray
 ## Per variant: {center: Vector3, radius: float, height: float, through: float}. Center and radius
-## are the bounding sphere in model units, height is the model height in metres.
+## are the bounding sphere in model units, height is the model height in meters.
 @export var variants: Array[Dictionary] = []
 
 const MAX_VARIANTS := 64

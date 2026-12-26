@@ -16,7 +16,7 @@ const int MAX_VARIANTS = 64;
 
 uniform sampler2DArray albedo_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2DArray normal_tex : filter_linear_mipmap, repeat_disable;
-uniform vec4 variant_info[MAX_VARIANTS];  // xyz = bounding-sphere centre (model units), w = radius
+uniform vec4 variant_info[MAX_VARIANTS];  // xyz = bounding-sphere center (model units), w = radius
 uniform vec4 variant_lod[MAX_VARIANTS];   // x = model height (m) for the distance scaling, y = light through the leaves (0 = needles)
 uniform float grid = 8.0;
 // Distance band of this layer for a 25 m object: fade in over x..y, fade out over z..w (0 = never).
@@ -48,7 +48,7 @@ vec2 oct_cell(vec3 d) {
 	return (t * 0.5 + 0.5) * (grid - 1.0);
 }
 
-// Frame-local uv of a point Q (object units, relative to the sphere centre) in the frame captured
+// Frame-local uv of a point Q (object units, relative to the sphere center) in the frame captured
 // along the direction of `cell` (orthographic, same camera basis as the baker).
 vec2 frame_uv(vec2 cell, vec3 q, float r) {
 	vec3 d = oct_dir(cell);
@@ -64,13 +64,13 @@ void vertex() {
 	vec4 info = variant_info[id];
 	mat3 m = mat3(MODEL_MATRIX);
 	float s = length(m[1]);
-	vec3 centre = (MODEL_MATRIX * vec4(info.xyz, 1.0)).xyz;
+	vec3 center = (MODEL_MATRIX * vec4(info.xyz, 1.0)).xyz;
 	float rw = info.w * s;
-	vec3 to_cam = CAMERA_POSITION_WORLD - centre;
+	vec3 to_cam = CAMERA_POSITION_WORLD - center;
 	through = variant_lod[id].y;
 	cam_dist = lod_distance(MODEL_MATRIX[3].xyz);
 	band_scaled = lod_band_for_height(band, variant_lod[id].x * s);
-	// objects still drawn in detail: no quad at all (a near quad would rasterise and discard every pixel)
+	// objects still drawn in detail: no quad at all (a near quad would rasterize and discard every pixel)
 	bool hidden = cam_dist < band_scaled.x || (band_scaled.w > 0.0 && cam_dist > band_scaled.w);
 
 	// camera direction in object space, folded onto the captured hemisphere
@@ -87,10 +87,10 @@ void vertex() {
 	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));
 	vec3 upv = cross(fwd, right);
 	vec2 corner = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
-	vec3 world = centre + (right * corner.x + upv * corner.y) * rw;
+	vec3 world = center + (right * corner.x + upv * corner.y) * rw;
 	VERTEX = hidden ? vec3(0.0) : world;
 
-	vec3 q = inverse(m) * (world - centre);
+	vec3 q = inverse(m) * (world - center);
 	base_cell = base;
 	f0 = frame_uv(base, q, info.w);
 	f1 = frame_uv(base + vec2(1.0, 0.0), q, info.w);
@@ -102,7 +102,7 @@ vec4 tap(sampler2DArray t, vec2 cell, vec2 f, float lod) {
 	if (any(lessThan(f, vec2(0.0))) || any(greaterThan(f, vec2(1.0)))) {
 		return vec4(0.0);
 	}
-	// half a texel inset so bilinear filtering never reads the neighbouring frame
+	// half a texel inset so bilinear filtering never reads the neighboring frame
 	vec2 inset = clamp(f, vec2(0.004), vec2(0.996));
 	return textureLod(t, vec3((cell + inset) / grid, layer), lod);
 }
@@ -113,7 +113,7 @@ void fragment() {
 		discard;
 	}
 
-	// cap the mip level so a frame never bleeds into its neighbours in the atlas
+	// cap the mip level so a frame never bleeds into its neighbors in the atlas
 	vec2 c1 = base_cell + vec2(1.0, 0.0), c2 = base_cell + vec2(0.0, 1.0), c3 = base_cell + vec2(1.0, 1.0);
 	float lod = min(textureQueryLod(albedo_tex, (base_cell + f0) / grid).x, 3.5);
 	vec4 a0 = tap(albedo_tex, base_cell, f0, lod), a1 = tap(albedo_tex, c1, f1, lod);

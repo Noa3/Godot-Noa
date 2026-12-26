@@ -7,7 +7,7 @@ extends RefCounted
 const REFERENCE_HEIGHT := 25.0
 
 
-## Hemi-octahedral direction of frame (i, j): uv = (i, j) / (grid - 1), boundary = horizon, centre = zenith.
+## Hemi-octahedral direction of frame (i, j): uv = (i, j) / (grid - 1), boundary = horizon, center = zenith.
 static func frame_dir(i: int, j: int, grid: int) -> Vector3:
 	var t := Vector2(float(i) / (grid - 1), float(j) / (grid - 1)) * 2.0 - Vector2.ONE
 	var p := Vector2(t.x + t.y, t.x - t.y) * 0.5
@@ -29,7 +29,7 @@ static func capture_basis(d: Vector3) -> Basis:
 	return Basis.looking_at(-d, up)
 
 
-## Distance band of a layer for an object of [param height] metres: [code]band[/code] is
+## Distance band of a layer for an object of [param height] meters: [code]band[/code] is
 ## (in_start, in_end, out_start, out_end) for a 25 m object.
 static func band_for_height(band: Vector4, height: float) -> Vector4:
 	var k := clampf(height / REFERENCE_HEIGHT, 0.35, 1.6)

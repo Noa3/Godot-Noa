@@ -1,9 +1,9 @@
 // LOD Kit: crossfade helpers shared by every layer of a LOD chain.
 //
-// A band is vec4(in_start, in_end, out_start, out_end) in metres for a 25 m reference object: the
+// A band is vec4(in_start, in_end, out_start, out_end) in meters for a 25 m reference object: the
 // layer fades in over in_start..in_end and out over out_start..out_end (0 = never). Distances scale
 // with the object height (projected-size LOD: a 3 m hazel switches four times closer than a 30 m fir),
-// clamped so tiny shrubs still keep their detail for a few metres. Adjacent layers use the same band
+// clamped so tiny shrubs still keep their detail for a few meters. Adjacent layers use the same band
 // edges, so the pixels one layer keeps are exactly the ones the next layer does not: the screen-door
 // dither (lod_dither) hands every pixel to exactly one layer, no double object and no hole.
 //

@@ -21,7 +21,7 @@ uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 uv_scale = vec3(1.0, 1.0, 1.0);
 // Light that comes through the leaves (0 = needles and wood).
 uniform float through : hint_range(0.0, 1.0) = 0.0;
-// Height of the model in metres (before the instance scale), for the distance scaling of the band.
+// Height of the model in meters (before the instance scale), for the distance scaling of the band.
 uniform float model_height = 25.0;
 // This layer: vec4(in_start, in_end, out_start, out_end) for a 25 m object. The detailed layer is
 // "in" from the start and fades out where the impostor fades in.

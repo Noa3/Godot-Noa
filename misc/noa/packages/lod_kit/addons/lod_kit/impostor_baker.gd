@@ -12,7 +12,7 @@ extends RefCounted
 ## Every root is a Node3D whose MeshInstance3D descendants make up one object, standing on y = 0 as in
 ## the game. StandardMaterial3D surfaces are captured with their albedo texture, colour, alpha cut and
 ## normal map; a ShaderMaterial is captured when it has the parameters albedo_texture and albedo_color.
-## Anything else comes out grey: give the baker a [code]material_converter[/code] for such materials.
+## Anything else comes out gray: give the baker a [code]material_converter[/code] for such materials.
 ## A root's meta value "lod_through" (0..1) is the light that comes through its leaves (0 = needles, wood).
 ##
 ## All 64 pictures of one object are rendered in the same frame (one small viewport per direction), so
@@ -70,10 +70,10 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 		holder.add_child(model)
 		var surfaces := _collect_surfaces(model)
 		var aabb := _bounds(model)
-		var centre := aabb.get_center()
+		var center := aabb.get_center()
 		var radius := aabb.size.length() * 0.5
 		atlas.variants.append({
-			"center": centre,
+			"center": center,
 			"radius": radius,
 			"height": aabb.end.y,
 			"through": float(root.get_meta("lod_through", 0.0)),
@@ -93,7 +93,7 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 				camera.size = radius * 2.0
 				camera.near = 0.05
 				camera.far = radius * 4.0 + 1.0
-				camera.global_transform = Transform3D(ImpostorMath.capture_basis(d), centre + d * (radius * 2.0))
+				camera.global_transform = Transform3D(ImpostorMath.capture_basis(d), center + d * (radius * 2.0))
 				viewports[k].render_target_update_mode = SubViewport.UPDATE_ONCE
 			for w in WAIT_FRAMES:
 				await RenderingServer.frame_post_draw

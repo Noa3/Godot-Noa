@@ -84,6 +84,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "limit", "number", "cursor", "string", "since_index", "number", "format", "string" }, Vector<String>{}, "forbidden", "worker");
 	add_schema("editor_state", "Returns a live editor snapshot: open scene, playing state, game_status, open dialogs, and new_errors_since_last_request.",
 			Vector<String>{}, Vector<String>{});
+	add_schema("wait_for_idle", "Waits until the editor is idle (no import and no file scan) or timeout_ms passes (default 60000, at most 600000). Returns idle, state (idle/importing/scanning) and waited_ms; editor_state shows the same state and a busy flag.",
+			Vector<String>{ "timeout_ms", "number" }, Vector<String>{});
 	add_schema("editor_dialog_close", "Closes a visible editor dialog by title or the topmost open dialog. Optional action: ok, cancel, reload, keep.",
 			Vector<String>{ "title", "string", "action", "string" }, Vector<String>{});
 	add_schema("editor_get_errors", "Returns recent error and warning lines captured by the JustAMCP engine log hook.",
@@ -206,8 +208,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "image_a", "string", "image_b", "string", "threshold", "number" }, Vector<String>{ "image_a", "image_b" });
 	add_schema("runtime_record_video", "Records PNG frame sequences to res://.video_recordings/. action is start or stop.",
 			Vector<String>{ "action", "string" }, Vector<String>{ "action" });
-	add_schema("take_game_screenshot", "Captures the running game's viewport as a PNG base64 blob natively from the active viewport.",
-			Vector<String>{}, Vector<String>{});
+	add_schema("take_game_screenshot", "Captures the running game's viewport as a PNG base64 blob natively from the active viewport. Optional crop ({x,y,w,h} or crop_x/crop_y/crop_w/crop_h) and scale (0 to 1) shrink it; as_file=true writes the PNG to a temp folder and returns its path instead of base64.",
+			Vector<String>{ "crop_x", "number", "crop_y", "number", "crop_w", "number", "crop_h", "number", "scale", "number", "as_file", "boolean" }, Vector<String>{});
 	add_schema("runtime_info", "Snapshots active engine state including FPS, current scene, and frame counters.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("runtime_get_errors", "Polls the engine's internal error and warning logs incrementally.",
@@ -653,7 +655,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "sequence_buffer_id", "string" }, Vector<String>{ "sequence_buffer_id" });
 
 	add_schema("editor_ui_screenshot", "Captures an editor window as a PNG (not the game); the main window by default, or a popup menu or dialog via 'window' (id from editor_ui_windows). Needs --enable-mcp-game-control and a window.",
-			Vector<String>{ "window", "string" }, Vector<String>{});
+			Vector<String>{ "window", "string", "crop_x", "number", "crop_y", "number", "crop_w", "number", "crop_h", "number", "scale", "number", "as_file", "boolean" }, Vector<String>{});
 	add_schema("editor_ui_click", "Clicks at a position of the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
 			Vector<String>{ "x", "number", "y", "number", "button", "number", "window", "string" }, Vector<String>{ "x", "y" });
 	add_schema("editor_ui_text", "Types a whole text into the focused control of an editor window (not the game). Needs --enable-mcp-game-control and a window.",

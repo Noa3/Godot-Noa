@@ -43,3 +43,6 @@ The blocking `reimport_files()` uses the same steps with the modal dialog, so bo
 It is only used when the editor is not in its first scan, not in command line mode, and no open scene is, instances or inherits one of the files (those scenes are reloaded after the import with the changes made before it started, so they keep the blocking import).
 
 Still to do before this is on by default: Play and export wait for the import, saving a scene that misses imports waits and is carried out afterwards, crash recovery knows the state.
+
+### Scene thumbnails one per frame
+Scenes that are imported in workers get a thumbnail, which the main thread renders (two frames each). When many scenes finish at the same moment, the background import makes one thumbnail per frame instead of all of them in one frame (a long frame of more than a second was measured on a real GPU). The import is only finished when all thumbnails are made.

@@ -1935,23 +1935,30 @@ bool EditorFileSystem::_step_background_import() {
 
 	const uint64_t start_usec = OS::get_singleton()->get_ticks_usec();
 	while (true) {
-		String label;
-		int progress = 0;
-		_reimport_peek(job, label, progress);
-		background_import_progress->step(label, progress, false);
-		const bool finished = _reimport_step(job);
+		if (!job->steps_finished) {
+			String label;
+			int progress = 0;
+			_reimport_peek(job, label, progress);
+			background_import_progress->step(label, progress, false);
+			job->steps_finished = _reimport_step(job);
+		}
 
 		// The previews run the main loop, which can call back into the file system (for example a plugin
 		// opening a scene, which finishes this import). So the job is only used again when it still is the same one.
-		ResourceImporterScene::make_pending_scene_previews();
+		// One preview per call: each one renders two frames, and workers hand over many of them at the same time.
+		const bool made_preview = ResourceImporterScene::has_pending_scene_previews();
+		ResourceImporterScene::make_pending_scene_previews(1);
 		if (background_import_job != job) {
 			return true;
 		}
 
-		if (finished) {
+		if (job->steps_finished) {
+			if (ResourceImporterScene::has_pending_scene_previews()) {
+				return false;
+			}
 			break;
 		}
-		if (job->waiting_for_workers || OS::get_singleton()->get_ticks_usec() - start_usec > 6000) {
+		if (made_preview || job->waiting_for_workers || OS::get_singleton()->get_ticks_usec() - start_usec > 6000) {
 			return false;
 		}
 	}

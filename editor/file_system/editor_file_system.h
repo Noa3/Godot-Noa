@@ -408,6 +408,7 @@ class EditorFileSystem : public Node {
 		bool use_multiple_threads = false;
 		bool blocking = true;
 		bool waiting_for_workers = false;
+		bool steps_finished = false; // All files are imported. The previews of the scenes may still be pending.
 		bool old_low_processor_usage_mode = false;
 		DisplayServerEnums::VSyncMode old_vsync_mode = DisplayServerEnums::VSYNC_ENABLED;
 

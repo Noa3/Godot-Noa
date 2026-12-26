@@ -986,6 +986,9 @@ layout(set = MATERIAL_UNIFORM_SET, binding = 0, std140) uniform MaterialUniforms
 /* clang-format on */
 #endif
 
+// Godot-Noa: shadow lookups for spatial shaders (shadow_find_*, shadow_directional, shadow_omni, shadow_spot).
+#include "../scene_forward_shadow_probe_inc.glsl"
+
 #GLOBALS
 
 #define scene_data scene_data_block.data

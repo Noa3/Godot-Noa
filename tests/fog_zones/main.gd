@@ -12,6 +12,9 @@ extends Node3D
 #   --lamp=<0|1|2>        a coloured lamp in the fog: 1 = omni, 2 = spot (default 0)
 #   --shadow_steps=<n>    steps of the shadow rays (default 8)
 #   --scene=valley|hall  the scene (default valley); hall = a room with windows, the sun outside
+#   --maps=0|1            shadow maps instead of the picture (default 1; Compat always uses the picture)
+#   --pillar=0|1          a pillar just behind the lamp (hall): its shadow shows in the fog
+#   --yaw=<deg>           turn the camera by this angle
 #   --scale=<0.5..1>      render scale of the 3D view (default 1)
 #   --time=<n>            print the frame time of n frames after the warm-up
 #   --out=<file.png>      where to save the screenshot
@@ -29,6 +32,9 @@ func _ready() -> void:
 	var lamp := 0
 	var shadow_steps := 12
 	var scene_name := "valley"
+	var maps := true
+	var pillar := false
+	var yaw := 0.0
 	var shadow_thick := 3.0
 	var shadow_dist := 30.0
 	var out := "user://shot.png"
@@ -53,6 +59,12 @@ func _ready() -> void:
 			lamp = int(a.substr(7))
 		elif a.begins_with("--shadow_steps="):
 			shadow_steps = int(a.substr(15))
+		elif a.begins_with("--maps="):
+			maps = int(a.substr(7)) != 0
+		elif a.begins_with("--pillar="):
+			pillar = int(a.substr(9)) != 0
+		elif a.begins_with("--yaw="):
+			yaw = float(a.substr(6))
 		elif a.begins_with("--scene="):
 			scene_name = a.substr(8)
 		elif a.begins_with("--thick="):
@@ -157,9 +169,19 @@ func _ready() -> void:
 		zone.receive_light = receive_light
 		zone.receive_shadows = receive_shadows
 		zone.shadow_steps = shadow_steps
+		zone.use_shadow_maps = maps
 		zone.shadow_thickness = shadow_thick
 		zone.shadow_distance = shadow_dist
 		add_child(zone)
+
+	if pillar and scene_name == "hall":
+		var pm := MeshInstance3D.new()
+		var pb := BoxMesh.new()
+		pb.size = Vector3(1.2, 7.5, 1.2)
+		pm.mesh = pb
+		pm.material_override = stone
+		pm.position = Vector3(3.5, 3.75, -11.5)
+		add_child(pm)
 
 	if lamp > 0:
 		var l: Light3D
@@ -176,9 +198,21 @@ func _ready() -> void:
 			if scene_name == "hall":
 				l.position = Vector3(3.5, 2.0, -9.0)
 		l.light_color = Color(1.0, 0.25, 0.2)
-		l.light_energy = 4.0
+		l.light_energy = 2.5
 		l.shadow_enabled = true
 		add_child(l)
+		if lamp == 3:
+			# Three lamps in different colours along the hall.
+			l.position = Vector3(-4.0, 2.0, -6.0)
+			var colors := [Color(0.3, 0.5, 1.0), Color(0.3, 1.0, 0.4)]
+			for k in 2:
+				var extra := OmniLight3D.new()
+				extra.omni_range = 14.0
+				extra.light_color = colors[k]
+				extra.light_energy = 2.5
+				extra.shadow_enabled = true
+				extra.position = Vector3(3.5 - k * 7.0, 2.0, -12.0 - k * 4.0)
+				add_child(extra)
 
 	var cam := Camera3D.new()
 	cam.fov = 70.0
@@ -195,6 +229,7 @@ func _ready() -> void:
 		_:
 			cam.position = Vector3(0, 1.7, 8.0)
 			cam.look_at_from_position(cam.position, Vector3(0, 2.0, -20.0))
+	cam.rotate_y(deg_to_rad(-yaw))
 	add_child(cam)
 	cam.current = true
 	get_viewport().scaling_3d_scale = scale

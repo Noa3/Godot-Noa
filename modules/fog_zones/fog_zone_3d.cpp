@@ -69,6 +69,7 @@ uniform int steps = 24;
 uniform int shadow_steps = 12; // 0 = no shadows in the fog.
 uniform float shadow_distance = 30.0;
 uniform float shadow_thickness = 3.0;
+uniform bool shadow_maps = true; // Read the real shadow maps of the lights (Forward+ and Mobile); otherwise the picture is used.
 uniform int lamp_count = 0;
 uniform vec4 lamp_pos[4]; // xyz world position, w 1 / range.
 uniform vec4 lamp_color[4]; // rgb colour * energy * glow.
@@ -120,7 +121,7 @@ float phase(float c, float g) {
 
 // The Henyey-Greenstein phase, softened so that looking into the light glows strongly but does not burn out.
 float soft_phase(float c, float g) {
-	return mix(1.0, phase(c, g), 0.5);
+	return mix(1.0, phase(c, g), 0.35);
 }
 
 float scene_distance(vec2 uv, mat4 inv_projection) {
@@ -167,10 +168,42 @@ float light_visibility(vec3 pv, vec3 toward_light, float len, float jit, mat4 pr
 	}
 	return vis;
 }
+
+// The real shadow maps of the lights, where the renderer can give them to the shader (Forward+ and Mobile).
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+const bool MAPS_AVAILABLE = true;
+int map_find_sun(vec3 to_light) {
+	return shadow_find_directional(to_light);
+}
+int map_find_lamp(vec3 position, bool is_spot) {
+	return is_spot ? shadow_find_spot(position) : shadow_find_omni(position);
+}
+float map_shadow_sun(int light, vec3 position) {
+	return shadow_directional(light, position);
+}
+float map_shadow_lamp(int light, vec3 position, bool is_spot) {
+	return is_spot ? shadow_spot(light, position) : shadow_omni(light, position);
+}
+#else
+const bool MAPS_AVAILABLE = false;
+int map_find_sun(vec3 to_light) {
+	return -1;
+}
+int map_find_lamp(vec3 position, bool is_spot) {
+	return -1;
+}
+float map_shadow_sun(int light, vec3 position) {
+	return 1.0;
+}
+float map_shadow_lamp(int light, vec3 position, bool is_spot) {
+	return 1.0;
+}
+#endif
 )";
 static const char *FOG_BOX = R"(
 // Unit box from -0.5 to 0.5 on every axis.
 bool shape_interval(vec3 o, vec3 d, out vec2 range_t) {
+	range_t = vec2(0.0); // Set first: an out parameter that is only set after an early return makes invalid SPIR-V in some compilers.
 	vec3 dd = vec3(abs(d.x) < 1e-9 ? 1e-9 : d.x, abs(d.y) < 1e-9 ? 1e-9 : d.y, abs(d.z) < 1e-9 ? 1e-9 : d.z);
 	vec3 inv = 1.0 / dd;
 	vec3 t_a = (vec3(-0.5) - o) * inv;
@@ -196,6 +229,7 @@ float shape_height(vec3 p) {
 static const char *FOG_SPHERE = R"(
 // Unit sphere.
 bool shape_interval(vec3 o, vec3 d, out vec2 range_t) {
+	range_t = vec2(0.0); // Set first: an out parameter that is only set after an early return makes invalid SPIR-V in some compilers.
 	float a = dot(d, d);
 	float b = dot(o, d);
 	float c = dot(o, o) - 1.0;
@@ -238,14 +272,18 @@ void fragment() {
 	vec3 sun_view = normalize((VIEW_MATRIX * vec4(sun_world, 0.0)).xyz);
 	bool sun_on = dot(sun_light, vec3(1.0)) > 0.0;
 	// Seen from the camera: how much the sun's light is scattered toward the viewer along this ray.
-	float sun_phase = 0.5 * soft_phase(dot(sun_view, dv), anisotropy);
+	float sun_phase = 0.45 * soft_phase(dot(sun_view, dv), anisotropy);
 
 	int lamps = clamp(lamp_count, 0, 4);
 	vec3 lamp_view_pos[4];
 	vec3 lamp_view_dir[4];
+	int lamp_map[4];
+	bool use_maps = MAPS_AVAILABLE && shadow_maps && shadow_steps > 0;
+	int sun_map = use_maps && sun_on ? map_find_sun(sun_view) : -1;
 	for (int j = 0; j < 4; j++) {
 		lamp_view_pos[j] = (VIEW_MATRIX * vec4(lamp_pos[j].xyz, 1.0)).xyz;
 		lamp_view_dir[j] = normalize((VIEW_MATRIX * vec4(lamp_dir[j].xyz, 0.0)).xyz);
+		lamp_map[j] = (use_maps && j < lamps) ? map_find_lamp(lamp_view_pos[j], lamp_dir[j].w > -1.5) : -1;
 	}
 
 	float trans = 1.0;
@@ -267,7 +305,9 @@ void fragment() {
 		vec3 lit = vec3(ambient);
 		if (sun_on) {
 			float vis = 1.0;
-			if (shadow_steps > 0) {
+			if (use_maps) {
+				vis = map_shadow_sun(sun_map, pv);
+			} else if (shadow_steps > 0) {
 				vis = light_visibility(pv, sun_view, shadow_distance, jit, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
 			}
 			lit += sun_light * (sun_phase * vis);
@@ -288,7 +328,9 @@ void fragment() {
 			}
 			if (att > 0.002) {
 				float vis = 1.0;
-				if (shadow_steps > 0) {
+				if (use_maps) {
+					vis = map_shadow_lamp(lamp_map[j], pv, lamp_dir[j].w > -1.5);
+				} else if (shadow_steps > 0) {
 					vis = light_visibility(pv, ld, dist * 0.97, jit, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
 				}
 				lit += lamp_color[j].rgb * (att * soft_phase(dot(ld, dv), anisotropy) * vis);
@@ -378,6 +420,8 @@ void FogZone3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_receive_light"), &FogZone3D::get_receive_light);
 	ClassDB::bind_method(D_METHOD("set_receive_shadows", "receive"), &FogZone3D::set_receive_shadows);
 	ClassDB::bind_method(D_METHOD("get_receive_shadows"), &FogZone3D::get_receive_shadows);
+	ClassDB::bind_method(D_METHOD("set_use_shadow_maps", "use"), &FogZone3D::set_use_shadow_maps);
+	ClassDB::bind_method(D_METHOD("get_use_shadow_maps"), &FogZone3D::get_use_shadow_maps);
 	ClassDB::bind_method(D_METHOD("set_light_glow", "glow"), &FogZone3D::set_light_glow);
 	ClassDB::bind_method(D_METHOD("get_light_glow"), &FogZone3D::get_light_glow);
 	ClassDB::bind_method(D_METHOD("set_max_lamps", "max"), &FogZone3D::set_max_lamps);
@@ -414,6 +458,7 @@ void FogZone3D::_bind_methods() {
 	ADD_GROUP("Quality", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_max_opacity", "get_max_opacity");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "steps", PROPERTY_HINT_RANGE, "4,64,1"), "set_steps", "get_steps");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_shadow_maps"), "set_use_shadow_maps", "get_use_shadow_maps");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "shadow_steps", PROPERTY_HINT_RANGE, "1,24,1"), "set_shadow_steps", "get_shadow_steps");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shadow_distance", PROPERTY_HINT_RANGE, "1,200,0.5,or_greater,suffix:m"), "set_shadow_distance", "get_shadow_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shadow_thickness", PROPERTY_HINT_RANGE, "0.1,20,0.1,or_greater,suffix:m"), "set_shadow_thickness", "get_shadow_thickness");
@@ -585,6 +630,7 @@ void FogZone3D::_push_parameters() {
 	material->set_shader_parameter("max_opacity", max_opacity);
 	material->set_shader_parameter("steps", steps);
 	material->set_shader_parameter("shadow_steps", receive_shadows ? shadow_steps : 0);
+	material->set_shader_parameter("shadow_maps", use_shadow_maps);
 	material->set_shader_parameter("shadow_distance", shadow_distance);
 	material->set_shader_parameter("shadow_thickness", shadow_thickness);
 }
@@ -758,6 +804,15 @@ void FogZone3D::set_receive_light(bool p_receive) {
 
 bool FogZone3D::get_receive_light() const {
 	return receive_light;
+}
+
+void FogZone3D::set_use_shadow_maps(bool p_use) {
+	use_shadow_maps = p_use;
+	_push_parameters();
+}
+
+bool FogZone3D::get_use_shadow_maps() const {
+	return use_shadow_maps;
 }
 
 void FogZone3D::set_receive_shadows(bool p_receive) {

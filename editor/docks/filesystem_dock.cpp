@@ -642,9 +642,10 @@ void FileSystemDock::_notification(int p_what) {
 
 			always_show_folders = bool(EDITOR_GET("docks/filesystem/always_show_folders"));
 			thumbnail_size_setting = EDITOR_GET("docks/filesystem/thumbnail_size");
-			thumbnail_size_slider->set_value(thumbnail_size_setting);
+			thumbnail_size_slider->set_value_no_signal(thumbnail_size_setting);
 
-			set_file_list_display_mode(FileSystemDock::FILE_LIST_DISPLAY_LIST);
+			// One column shows the list; the two column layouts default to thumbnails (Unity).
+			set_file_list_display_mode(display_mode == DISPLAY_MODE_TREE_ONLY ? FILE_LIST_DISPLAY_LIST : FILE_LIST_DISPLAY_THUMBNAILS);
 
 			_update_display_mode();
 
@@ -751,7 +752,7 @@ void FileSystemDock::_notification(int p_what) {
 			int new_thumbnail_size_setting = EDITOR_GET("docks/filesystem/thumbnail_size");
 			if (new_thumbnail_size_setting != thumbnail_size_setting) {
 				thumbnail_size_setting = new_thumbnail_size_setting;
-				thumbnail_size_slider->set_value(thumbnail_size_setting);
+				thumbnail_size_slider->set_value_no_signal(file_list_display_mode == FILE_LIST_DISPLAY_LIST ? 16 : thumbnail_size_setting);
 				do_redraw = true;
 			}
 
@@ -845,6 +846,54 @@ void FileSystemDock::_set_current_path_line_edit_text(const String &p_path) {
 		current_path_line_edit->set_text(TTR("Favorites"));
 	} else {
 		current_path_line_edit->set_text(current_path);
+	}
+	_update_breadcrumb();
+}
+
+void FileSystemDock::_breadcrumb_pressed(const String &p_path) {
+	_navigate_to_path(p_path);
+}
+
+void FileSystemDock::_update_breadcrumb() {
+	if (!breadcrumb_hb) {
+		return;
+	}
+	for (int i = breadcrumb_hb->get_child_count() - 1; i >= 0; i--) {
+		Node *c = breadcrumb_hb->get_child(i);
+		breadcrumb_hb->remove_child(c);
+		c->queue_free();
+	}
+	Vector<String> parts; // Display name and path pairs.
+	if (current_path == "Favorites") {
+		parts.push_back(TTR("Favorites"));
+		parts.push_back("Favorites");
+	} else {
+		parts.push_back(TTR("Assets"));
+		parts.push_back("res://");
+		String walked = "res://";
+		for (const String &folder : current_path.trim_prefix("res://").trim_suffix("/").split("/", false)) {
+			walked = walked.path_join(folder) + "/";
+			parts.push_back(folder);
+			parts.push_back(walked);
+		}
+	}
+	for (int i = 0; i < parts.size(); i += 2) {
+		if (i > 0) {
+			Label *sep = memnew(Label);
+			sep->set_text(">");
+			sep->set_modulate(Color(1, 1, 1, 0.6));
+			breadcrumb_hb->add_child(sep);
+		}
+		Button *b = memnew(Button);
+		b->set_theme_type_variation("FlatButton");
+		b->set_text(parts[i]);
+		b->set_tooltip_text(parts[i + 1]);
+		if (i + 2 >= parts.size()) {
+			b->set_disabled(true); // The folder shown now.
+		} else {
+			b->connect(SceneStringName(pressed), callable_mp(this, &FileSystemDock::_breadcrumb_pressed).bind(parts[i + 1]));
+		}
+		breadcrumb_hb->add_child(b);
 	}
 }
 
@@ -1077,6 +1126,7 @@ void FileSystemDock::_set_file_display(bool p_active) {
 		button_file_list_display_mode->set_button_icon(get_editor_theme_icon(SNAME("FileList")));
 		button_file_list_display_mode->set_tooltip_text(TTRC("View items as a list."));
 	}
+	thumbnail_size_slider->set_value_no_signal(p_active ? 16 : thumbnail_size_setting);
 
 	_update_file_list(true);
 }
@@ -1184,7 +1234,7 @@ void FileSystemDock::_update_file_list(bool p_keep_selection, const Vector<Strin
 		files->set_fixed_icon_size(Size2(icon_size, icon_size));
 	}
 
-	thumbnail_size_slider->set_visible(use_thumbnails);
+	thumbnail_size_slider->set_visible(true);
 
 	Ref<Texture2D> folder_icon = (use_thumbnails) ? folder_thumbnail : get_theme_icon(SNAME("folder"), SNAME("FileDialog"));
 	const Color default_folder_color = get_theme_color(SNAME("folder_icon_color"), SNAME("FileDialog"));
@@ -3297,6 +3347,10 @@ void FileSystemDock::_layout_menu_pressed(int p_id) {
 		case LAYOUT_TWO_COLUMN_STACKED: {
 			const DisplayMode mode = p_id == LAYOUT_ONE_COLUMN ? DISPLAY_MODE_TREE_ONLY : (p_id == LAYOUT_TWO_COLUMN ? DISPLAY_MODE_HSPLIT : DISPLAY_MODE_VSPLIT);
 			if (mode != display_mode) {
+				if (display_mode == DISPLAY_MODE_TREE_ONLY) {
+					// Coming from One Column: Two Column starts with icons.
+					set_file_list_display_mode(FILE_LIST_DISPLAY_THUMBNAILS);
+				}
 				set_display_mode(mode);
 				emit_signal(SNAME("display_mode_changed"));
 			}
@@ -4216,7 +4270,18 @@ void FileSystemDock::_tree_empty_selected() {
 }
 
 void FileSystemDock::_thumbnail_size_changed(float p_value) {
+	if (p_value < 32) {
+		// Lowest position of the slider: list view. The thumbnail size stays as it was.
+		if (file_list_display_mode != FILE_LIST_DISPLAY_LIST) {
+			_set_file_display(true);
+		}
+		return;
+	}
 	thumbnail_size_setting = p_value;
+	if (file_list_display_mode == FILE_LIST_DISPLAY_LIST) {
+		_set_file_display(false);
+		return;
+	}
 	if (file_list_vb->is_visible()) {
 		_update_file_list(true);
 	}
@@ -5078,6 +5143,9 @@ FileSystemDock::FileSystemDock() {
 	file_list_vb->set_v_size_flags(SIZE_EXPAND_FILL);
 	split_box->add_child(file_list_vb);
 
+	breadcrumb_hb = memnew(HBoxContainer);
+	file_list_vb->add_child(breadcrumb_hb);
+
 	path_hb = memnew(HBoxContainer);
 	path_hb->set_h_size_flags(SIZE_EXPAND_FILL);
 	file_list_vb->add_child(path_hb);
@@ -5114,7 +5182,7 @@ FileSystemDock::FileSystemDock() {
 
 	thumbnail_size_slider = memnew(HSlider);
 	thumbnail_size_slider->set_value(EDITOR_GET("docks/filesystem/thumbnail_size"));
-	thumbnail_size_slider->set_min(32);
+	thumbnail_size_slider->set_min(16); // The lowest position is the list view (Unity: from list to large icons).
 	thumbnail_size_slider->set_max(224);
 	thumbnail_size_slider->set_step(16);
 	thumbnail_size_slider->set_custom_minimum_size(Size2(64 * EDSCALE, 0));

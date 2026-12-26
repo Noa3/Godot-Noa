@@ -292,10 +292,18 @@ public:
 
 	virtual void voxel_gi_set_quality(RSE::VoxelGIQuality) = 0;
 
+	// True if the renderer can keep a copy of far directional shadow splits (see RenderShadowData::cache_id).
+	virtual bool directional_shadow_cache_supported() const { return false; }
+
 	struct RenderShadowData {
 		RID light;
 		int pass = 0;
 		PagedArray<RenderGeometryInstance *> instances;
+		// Directional far split reuse. 0 means "draw as usual". Otherwise this is the id of the
+		// content the split should hold. With cache_reuse set, the content with that id is
+		// copied back from the light's stored copy instead of being drawn again.
+		uint64_t cache_id = 0;
+		bool cache_reuse = false;
 	};
 
 	struct RenderSDFGIData {

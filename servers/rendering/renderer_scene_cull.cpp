@@ -2288,6 +2288,9 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 	cull.shadows[p_shadow_index].cascade_count = splits;
 	cull.shadows[p_shadow_index].light_instance = light->instance;
 	cull.shadows[p_shadow_index].caster_mask = RSG::light_storage->light_get_shadow_caster_mask(p_instance->base);
+	cull.shadows[p_shadow_index].light_data = light;
+	cull.shadows[p_shadow_index].cache_mask = 0;
+	cull.shadows[p_shadow_index].cache_geometry_reused = 0;
 
 	for (int i = 0; i < splits; i++) {
 		RENDER_TIMESTAMP("Cull DirectionalLight3D, Split " + itos(i));
@@ -2319,7 +2322,10 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 
 		// If cascade is within volumetric fog distance, it's possible to observe shadows outside of the receiver bounds so ground clipping is disabled
 		real_t receiver_floor = split_begin < p_fog_length ? -Math::INF : p_ground_level;
-		light_culler->prepare_directional_light_cascade(p_shadow_index, i, receiver_frustum_planes, endpoints, receiver_floor);
+		const bool far_split_cached = far_split_cache_allowed && i >= far_split_cache_first_split;
+		if (!far_split_cached) {
+			light_culler->prepare_directional_light_cascade(p_shadow_index, i, receiver_frustum_planes, endpoints, receiver_floor);
+		}
 
 		// obtain the light frustum ranges (given endpoints)
 
@@ -2437,6 +2443,15 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 		light_frustum_planes.write[4] = Plane(z_vec, z_max + 1e6);
 		light_frustum_planes.write[5] = Plane(-z_vec, -z_min); // z_min is ok, since casters further than far-light plane are not needed
 
+		if (far_split_cached) {
+			// The stored copy has to hold everything the whole shadow map covers, not only what the current view needs.
+			light_frustum_planes.write[0] = Plane(x_vec, x_max_cam);
+			light_frustum_planes.write[1] = Plane(-x_vec, -x_min_cam);
+			light_frustum_planes.write[2] = Plane(y_vec, y_max_cam);
+			light_frustum_planes.write[3] = Plane(-y_vec, -y_min_cam);
+			light_frustum_planes.write[5] = Plane(-z_vec, -MIN(z_min, z_min_cam));
+		}
+
 		// a pre pass will need to be needed to determine the actual z-near to be used
 
 		z_max = z_vec.dot(center) + radius + pancake_size;
@@ -2463,6 +2478,75 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 			cull.shadows[p_shadow_index].cascades[i].bias_scale = (z_max - z_min_cam);
 			cull.shadows[p_shadow_index].cascades[i].range_begin = z_max - z_vec.dot(p_cam_transform.origin);
 			cull.shadows[p_shadow_index].cascades[i].uv_scale = uv_scale;
+		}
+
+		if (far_split_cached) {
+			cull.shadows[p_shadow_index].cache_mask |= 1u << i;
+
+			Cull::Shadow::Cascade &cur = cull.shadows[p_shadow_index].cascades[i];
+			FarSplitCache &fc = light->far_split_cache[i];
+
+			{
+				// Casters are culled against the view the copy has to be right for: the split, made a bit larger
+				// than the camera may move before the copy is replaced.
+				const real_t margin = far_split_cache_max_shift * MAX(MAX(1.0 / cur.uv_scale.x, 1.0 / cur.uv_scale.y), cur.zfar) * 1.05;
+				Vector3 points_center;
+				for (int j = 0; j < 8; j++) {
+					points_center += endpoints[j];
+				}
+				points_center /= 8.0;
+				fc.pending_receiver_planes.resize(receiver_frustum_planes.size());
+				for (int j = 0; j < receiver_frustum_planes.size(); j++) {
+					const Plane &rp = receiver_frustum_planes[j];
+					fc.pending_receiver_planes.write[j] = Plane(rp.normal, rp.d + margin);
+				}
+				for (int j = 0; j < 8; j++) {
+					fc.pending_receiver_points[j] = endpoints[j] + (endpoints[j] - points_center).normalized() * margin * 1.8;
+				}
+				fc.pending_receiver_floor = receiver_floor;
+			}
+			bool culler_prepared = false;
+
+			if (fc.valid) {
+				// Keep using the stored split while the camera stays close to where it was stored.
+				auto close = [](real_t p_a, real_t p_b) {
+					return Math::abs(p_a - p_b) <= 1e-4 * MAX(Math::abs(p_a), Math::abs(p_b)) + 1e-6;
+				};
+				bool reusable = close(fc.split, cur.split) && close(fc.zfar, cur.zfar) && close(fc.shadow_texel_size, cur.shadow_texel_size) && close(fc.uv_scale.x, cur.uv_scale.x) && close(fc.uv_scale.y, cur.uv_scale.y);
+				if (reusable) {
+					for (int a = 0; a < 3; a++) {
+						if (!fc.transform.basis.get_column(a).is_equal_approx(cur.transform.basis.get_column(a))) {
+							reusable = false;
+						}
+					}
+				}
+				if (reusable) {
+					const Vector3 delta = cur.transform.origin - fc.transform.origin;
+					const Basis &fb = fc.transform.basis;
+					reusable = Math::abs(fb.get_column(0).normalized().dot(delta)) <= far_split_cache_max_shift / fc.uv_scale.x &&
+							Math::abs(fb.get_column(1).normalized().dot(delta)) <= far_split_cache_max_shift / fc.uv_scale.y &&
+							Math::abs(fb.get_column(2).normalized().dot(delta)) <= far_split_cache_max_shift * fc.zfar;
+				}
+				if (reusable) {
+					cur.frustum = fc.frustum;
+					cur.projection = fc.projection;
+					cur.transform = fc.transform;
+					cur.zfar = fc.zfar;
+					cur.split = fc.split;
+					cur.shadow_texel_size = fc.shadow_texel_size;
+					cur.bias_scale = fc.bias_scale;
+					cur.uv_scale = fc.uv_scale;
+					// Depends on where the camera is now; the stored split sits at origin.dot(z).
+					const Vector3 fz = fc.transform.basis.get_column(2).normalized();
+					cur.range_begin = fc.transform.origin.dot(fz) - fz.dot(p_cam_transform.origin);
+					cull.shadows[p_shadow_index].cache_geometry_reused |= 1u << i;
+					light_culler->prepare_directional_light_cascade(p_shadow_index, i, fc.receiver_planes, fc.receiver_points, fc.receiver_floor);
+					culler_prepared = true;
+				}
+			}
+			if (!culler_prepared) {
+				light_culler->prepare_directional_light_cascade(p_shadow_index, i, fc.pending_receiver_planes, fc.pending_receiver_points, fc.pending_receiver_floor);
+			}
 		}
 	}
 }
@@ -3348,10 +3432,25 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 							if (!IN_FRUSTUM(cull_data.cull->shadows[j].cascades[k].frustum)) {
 								continue;
 							}
+							const bool far_split_cached = cull_data.cull->shadows[j].cache_mask & (1u << k);
 							if (!light_culler->cull_directional_light(cull_data.scenario->instance_aabbs[i], j, k)) {
 								continue;
 							}
 							cull_result.directional_shadows[j].cascade_geometry_instances[k].push_back(idata.instance_geometry);
+							if (far_split_cached) {
+								const InstanceGeometryData *geom = static_cast<const InstanceGeometryData *>(idata.instance->base_data);
+								// Anything that can change its shadow without the instance being updated keeps the split from being reused.
+								if (base_type != RSE::INSTANCE_MESH || (idata.flags & (InstanceData::FLAG_USES_MESH_INSTANCE | InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK)) || geom->material_is_animated || idata.instance->instance_uniforms.is_allocated()) {
+									cull_result.directional_shadows[j].cascade_cache_blocked[k] = true;
+								}
+								uint64_t h = uint64_t(reinterpret_cast<uintptr_t>(idata.instance)) * 0x9E3779B97F4A7C15ULL + idata.instance->shadow_revision;
+								h ^= h >> 33;
+								h *= 0xFF51AFD7ED558CCDULL;
+								h ^= h >> 33;
+								h *= 0xC4CEB9FE1A85EC53ULL;
+								h ^= h >> 33;
+								cull_result.directional_shadows[j].cascade_cache_key[k] += h;
+							}
 							mesh_visible = true;
 						}
 					}
@@ -3560,6 +3659,13 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		real_t fog_length = scene_render->is_environment(p_environment) && scene_render->environment_get_volumetric_fog_enabled(p_environment) ? scene_render->environment_get_volumetric_fog_length(p_environment) : 0.0f;
 		real_t ground_level = scenario->indexers[Scenario::INDEXER_GEOMETRY].get_bounds().position.y;
 
+		far_split_cache_allowed = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled") && p_reflection_probe.is_null() && scene_render->directional_shadow_cache_supported();
+		if (far_split_cache_allowed) {
+			far_split_cache_first_split = GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/first_split");
+			far_split_cache_max_shift = GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_camera_shift");
+			far_split_cache_max_age = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_age_frames"));
+		}
+
 		for (int i = 0; i < lights_with_shadow.size(); i++) {
 			_light_instance_setup_directional_shadow(i, lights_with_shadow[i], p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect, ground_level, fog_length);
 		}
@@ -3659,11 +3765,52 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 				const Cull::Shadow::Cascade &c = cull.shadows[i].cascades[j];
 				//			print_line("shadow " + itos(i) + " cascade " + itos(j) + " elements: " + itos(c.cull_result.size()));
 				RSG::light_storage->light_instance_set_shadow_transform(cull.shadows[i].light_instance, c.projection, c.transform, c.zfar, c.split, j, c.shadow_texel_size, c.bias_scale, c.range_begin, c.uv_scale);
+
+				uint64_t cache_id = 0;
+				bool cache_reuse = false;
+				if (cull.shadows[i].cache_mask & (1u << j)) {
+					// Far split reuse: decide whether the stored copy of this split still shows the right casters.
+					FarSplitCache &fc = cull.shadows[i].light_data->far_split_cache[j];
+					const bool geometry_reused = cull.shadows[i].cache_geometry_reused & (1u << j);
+					const uint64_t key = scene_cull_result.directional_shadows[i].cascade_cache_key[j];
+					const uint64_t frame = RSG::rasterizer->get_frame_number();
+					if (scene_cull_result.directional_shadows[i].cascade_cache_blocked[j]) {
+						fc.valid = false;
+					} else {
+						if (geometry_reused && fc.valid && fc.key == key && frame - fc.last_render_frame < far_split_cache_max_age) {
+							cache_reuse = true;
+						} else {
+							if (!geometry_reused) {
+								fc.frustum = c.frustum;
+								fc.projection = c.projection;
+								fc.transform = c.transform;
+								fc.zfar = c.zfar;
+								fc.split = c.split;
+								fc.shadow_texel_size = c.shadow_texel_size;
+								fc.bias_scale = c.bias_scale;
+								fc.uv_scale = c.uv_scale;
+								fc.receiver_planes = fc.pending_receiver_planes;
+								for (int k = 0; k < 8; k++) {
+									fc.receiver_points[k] = fc.pending_receiver_points[k];
+								}
+								fc.receiver_floor = fc.pending_receiver_floor;
+							}
+							fc.valid = true;
+							fc.key = key;
+							fc.content_id = ++far_split_cache_content_counter;
+							fc.last_render_frame = frame;
+						}
+						cache_id = fc.content_id;
+					}
+				}
+
 				if (max_shadows_used == MAX_UPDATE_SHADOWS) {
 					continue;
 				}
 				render_shadow_data[max_shadows_used].light = cull.shadows[i].light_instance;
 				render_shadow_data[max_shadows_used].pass = j;
+				render_shadow_data[max_shadows_used].cache_id = cache_id;
+				render_shadow_data[max_shadows_used].cache_reuse = cache_reuse;
 				render_shadow_data[max_shadows_used].instances.merge_unordered(scene_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
 				max_shadows_used++;
 			}
@@ -3894,6 +4041,8 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 	for (uint32_t i = 0; i < max_shadows_used; i++) {
 		render_shadow_data[i].instances.clear();
+		render_shadow_data[i].cache_id = 0;
+		render_shadow_data[i].cache_reuse = false;
 	}
 	max_shadows_used = 0;
 
@@ -4531,6 +4680,8 @@ void RendererSceneCull::_update_dirty_instance(Instance *p_instance) const {
 	_instance_update_list.remove(&p_instance->update_item);
 
 	_update_instance(p_instance);
+
+	p_instance->shadow_revision = ++instance_revision_counter;
 
 	p_instance->teleported = false;
 	p_instance->update_aabb = false;

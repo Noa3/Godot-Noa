@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "unity_physics_converter.h"
 #include "unity_yaml.h"
 
 #include "core/templates/hash_map.h"
@@ -43,7 +44,7 @@
 // Converts a Unity ".unity" scene or ".prefab" into a tree of Godot nodes.
 // Components without a Godot counterpart (scripts, animators, ...) are not lost silently:
 // scripts are kept as node metadata ("unity_components") and everything else is listed in the warnings.
-class UnitySceneConverter {
+class UnitySceneConverter : public UnityPhysicsConverter::Host {
 public:
 	struct TRS {
 		Vector3 position;
@@ -71,6 +72,22 @@ private:
 		int64_t end_transform = 0;
 	};
 	LocalVector<PendingLink> pending_links;
+	struct PendingJoint {
+		Node3D *joint = nullptr;
+		int64_t connected_body = 0; // Rigidbody component file id.
+	};
+	LocalVector<PendingJoint> pending_joints;
+	// Solid colliders of objects below a Rigidbody, waiting to be attached to that body.
+	struct PendingCompound {
+		Node3D *node = nullptr;
+		Vector<Node3D *> shapes;
+	};
+	LocalVector<PendingCompound> pending_compounds;
+	Vector<Node3D *> loose_shapes_out; // Set by _add_components() for the object that was just built.
+	UnityPhysicsConverter physics{ this };
+	bool _has_rigidbody_ancestor(const UnityYAML::Document &p_go) const;
+	void _resolve_pending_joints();
+	void _attach_compound_shapes();
 	static Transform3D _global_transform(const Node3D *p_node);
 	void _add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name);
 	void _resolve_pending_links();
@@ -102,6 +119,10 @@ private:
 	static void _set_owner(Node *p_node, Node *p_owner);
 
 public:
+	// UnityPhysicsConverter::Host
+	void warn(const String &p_message) override { _warn(p_message); }
+	Ref<Mesh> load_mesh(const Variant &p_ref) override { return _load_mesh(p_ref); }
+
 	// Material conversion is also used by the standalone ".mat" importer.
 	static Ref<Material> convert_material_file(const String &p_path, HashSet<String> *r_warnings);
 

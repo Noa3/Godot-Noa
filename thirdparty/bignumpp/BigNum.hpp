@@ -324,6 +324,20 @@ public:
       return;
     }
 
+    // Godot-Noa: a mantissa below 1 with an exponent above 0 (the result of a
+    // division like 1e3 / 5e2 = 0.2e1) is shifted up to [1, 10), or down to a
+    // plain fraction when the exponent runs out. Without this, printing and
+    // comparing such values was wrong ("02" instead of 2).
+    if (std::abs(m) < 1 && e > 0) {
+      while (std::abs(m) < 1 && e > 0) {
+        m *= 10;
+        e--;
+      }
+      if (std::abs(m) < 1) {
+        return; // e == 0: a plain fraction like 0.75
+      }
+    }
+
     // Start normalization
     int n_log;
 #if !CPP26
@@ -345,8 +359,9 @@ public:
     }
 
     // Disregard fractional part if exponent is under mantissa's max decimal
-    // precision
-    if (e < std::numeric_limits<man_t>::max_digits10) {
+    // precision. Godot-Noa: not at e == 0, where the mantissa is the value
+    // itself (5 / 2 is 2.5, not 3).
+    if (e > 0 && e < std::numeric_limits<man_t>::max_digits10) {
       double target_precision = Pow10::get(e).value_or(1.0);
       m = std::round(m * target_precision) / target_precision;
       // m = std::floor(m * target_precision) / target_precision;

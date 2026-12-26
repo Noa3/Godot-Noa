@@ -56,7 +56,7 @@
 			<param index="2" name="tls_options" type="TLSOptions" default="null" />
 			<description>
 				Connects to a Socket.IO server at the given [param url]. Returns [constant OK] on success, or an error code on failure.
-				The [param url] should be in the format [code]ws://host:port[/code] or [code]wss://host:port[/code] for secure connections. The [code]/socket.io/[/code] path and Engine.IO parameters are automatically appended.
+				The [param url] can be [code]ws://host:port[/code] or [code]wss://host:port[/code] for secure connections; [code]http://[/code] and [code]https://[/code] addresses work too and are mapped to [code]ws://[/code] and [code]wss://[/code]. The [code]/socket.io/[/code] path and Engine.IO parameters are automatically appended.
 				The [param auth] dictionary can contain authentication data that will be sent with the initial connection to the main namespace.
 				The [param tls_options] parameter allows you to configure TLS/SSL settings for secure connections. Use [method TLSOptions.client] for standard secure connections.
 				After connecting, the main namespace ("/") is automatically created and will attempt to connect. Listen for the [signal connected] signal to know when the connection is established.

@@ -69,6 +69,19 @@ void SocketIOClient::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("namespace_disconnected", PropertyInfo(Variant::STRING, "namespace_path")));
 }
 
+String SocketIOClient::to_websocket_url(const String &p_url) {
+	// Socket.IO users give http(s):// addresses (that is what the server prints and what the JS client takes);
+	// the transport underneath is a WebSocket.
+	const String lower = p_url.strip_edges();
+	if (lower.to_lower().begins_with("http://")) {
+		return "ws://" + lower.substr(7);
+	}
+	if (lower.to_lower().begins_with("https://")) {
+		return "wss://" + lower.substr(8);
+	}
+	return lower;
+}
+
 Error SocketIOClient::connect_to_url(const String &p_url, const Dictionary &p_auth, const Ref<TLSOptions> &p_tls_options) {
 	ERR_FAIL_COND_V_MSG(connection_state != STATE_DISCONNECTED, ERR_ALREADY_IN_USE, "Already connected or connecting");
 
@@ -81,7 +94,7 @@ Error SocketIOClient::connect_to_url(const String &p_url, const Dictionary &p_au
 	connection_url = p_url;
 
 	// Append /socket.io/ path if not present
-	String full_url = p_url;
+	String full_url = to_websocket_url(p_url);
 	if (!full_url.contains("/socket.io/")) {
 		if (!full_url.ends_with("/")) {
 			full_url += "/";

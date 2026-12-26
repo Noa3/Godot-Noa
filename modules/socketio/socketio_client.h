@@ -88,6 +88,8 @@ public:
 	static SocketIOClient *get_singleton();
 
 	// Connection management
+	// "http://host" becomes "ws://host" and "https://host" becomes "wss://host"; other schemes are left as given.
+	static String to_websocket_url(const String &p_url);
 	Error connect_to_url(const String &p_url, const Dictionary &p_auth = Dictionary(), const Ref<TLSOptions> &p_tls_options = Ref<TLSOptions>());
 	void close();
 	void poll();

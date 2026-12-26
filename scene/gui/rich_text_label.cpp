@@ -4787,16 +4787,24 @@ void RichTextLabel::_remove_frame(HashSet<Item *> &r_erase_list, ItemFrame *p_fr
 }
 
 bool RichTextLabel::remove_paragraph(int p_paragraph, bool p_no_invalidate) {
+	return remove_paragraphs(p_paragraph, 1, p_no_invalidate);
+}
+
+// Godot-Noa: removes several paragraphs in one pass. Every paragraph after the removed ones stores its character
+// and line offsets, so removing them one by one costs a pass over the whole text each time (quadratic for the
+// Output log once it is full). Here the offsets of the following paragraphs are updated once.
+bool RichTextLabel::remove_paragraphs(int p_paragraph, int p_count, bool p_no_invalidate) {
 	_stop_thread();
 	MutexLock data_lock(data_mutex);
 
-	if (p_paragraph >= (int)main->lines.size() || p_paragraph < 0) {
+	if (p_paragraph >= (int)main->lines.size() || p_paragraph < 0 || p_count < 1) {
 		return false;
 	}
+	p_count = MIN(p_count, (int)main->lines.size() - p_paragraph);
 
 	stack_externally_modified = true;
 
-	if (main->lines.size() == 1) {
+	if (p_count == (int)main->lines.size()) {
 		// Clear all.
 		main->_clear_children();
 		current = main;
@@ -4807,22 +4815,21 @@ bool RichTextLabel::remove_paragraph(int p_paragraph, bool p_no_invalidate) {
 		current_char_ofs = 0;
 	} else {
 		HashSet<Item *> erase_list;
-		Line &l = main->lines[p_paragraph];
-		int off = l.char_count;
-		for (int i = p_paragraph; i < (int)main->lines.size(); i++) {
-			if (i == p_paragraph) {
-				_remove_frame(erase_list, main, i, true, off, 0);
-			} else {
-				_remove_frame(erase_list, main, i, false, off, 1);
+		int off = 0;
+		for (int i = p_paragraph; i < p_paragraph + p_count; i++) {
+			off += main->lines[i].char_count;
+			_remove_frame(erase_list, main, i, true, off, 0);
+		}
+		for (int i = p_paragraph + p_count; i < (int)main->lines.size(); i++) {
+			_remove_frame(erase_list, main, i, false, off, p_count);
 
-				Item *it_to = (i + 1 < (int)main->lines.size()) ? main->lines[i + 1].from : nullptr;
-				Line &nl = main->lines[i];
-				while (erase_list.has(nl.from)) {
-					nl.from = _get_next_item(nl.from);
-					if (nl.from == it_to) {
-						nl.from = nullptr;
-						break;
-					}
+			Item *it_to = (i + 1 < (int)main->lines.size()) ? main->lines[i + 1].from : nullptr;
+			Line &nl = main->lines[i];
+			while (erase_list.has(nl.from)) {
+				nl.from = _get_next_item(nl.from);
+				if (nl.from == it_to) {
+					nl.from = nullptr;
+					break;
 				}
 			}
 		}
@@ -4840,7 +4847,11 @@ bool RichTextLabel::remove_paragraph(int p_paragraph, bool p_no_invalidate) {
 			it->subitems.clear();
 			memdelete(it);
 		}
-		main->lines.remove_at(p_paragraph);
+		const uint32_t old_size = main->lines.size();
+		for (uint32_t i = p_paragraph; i + p_count < old_size; i++) {
+			main->lines[i] = main->lines[i + p_count];
+		}
+		main->lines.resize(old_size - p_count);
 		current_char_ofs -= off;
 	}
 
@@ -4865,7 +4876,7 @@ bool RichTextLabel::remove_paragraph(int p_paragraph, bool p_no_invalidate) {
 
 	if (p_no_invalidate) {
 		// Do not invalidate cache, only update vertical offsets of the paragraphs after deleted one and scrollbar.
-		int to_line = main->first_invalid_line.load() - 1;
+		int to_line = main->first_invalid_line.load() - p_count;
 		float total_height = (p_paragraph == 0) ? 0 : _calculate_line_vertical_offset(main->lines[p_paragraph - 1]);
 		for (int i = p_paragraph; i < to_line; i++) {
 			MutexLock lock(main->lines[to_line - 1].text_buf->get_mutex());
@@ -4876,9 +4887,9 @@ bool RichTextLabel::remove_paragraph(int p_paragraph, bool p_no_invalidate) {
 		vscroll->set_max(total_height);
 		updating_scroll = false;
 
-		main->first_invalid_line.store(MAX(main->first_invalid_line.load() - 1, 0));
-		main->first_resized_line.store(MAX(main->first_resized_line.load() - 1, 0));
-		main->first_invalid_font_line.store(MAX(main->first_invalid_font_line.load() - 1, 0));
+		main->first_invalid_line.store(MAX(main->first_invalid_line.load() - p_count, 0));
+		main->first_resized_line.store(MAX(main->first_resized_line.load() - p_count, 0));
+		main->first_invalid_font_line.store(MAX(main->first_invalid_font_line.load() - p_count, 0));
 	} else {
 		// Invalidate cache after the deleted paragraph.
 		main->first_invalid_line.store(MIN(main->first_invalid_line.load(), p_paragraph));

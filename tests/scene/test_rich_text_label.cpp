@@ -157,6 +157,88 @@ TEST_CASE("[SceneTree][RichTextLabel] Font size wrapping paragraph does not add 
 	memdelete(test_label);
 }
 
+TEST_CASE("[SceneTree][RichTextLabel] Removing several paragraphs at once matches removing them one by one") {
+	// Every paragraph is self-contained, like the lines of the Output log.
+	const String content =
+			"first line\n"
+			"[color=red]red[/color] text\n"
+			"plain [b]bold[/b] tail\n"
+			"[table=2][cell]a[/cell][cell]b[/cell][cell]c[/cell][cell]d[/cell][/table]\n"
+			"[i][u]nested[/u][/i] more\n"
+			"[font_size=20]big[/font_size] small\n"
+			"[color=blue][b]blue bold[/b][/color]\n"
+			"last line";
+
+	Window *root = SceneTree::get_singleton()->get_root();
+	for (int from = 0; from < 7; from++) {
+		for (int count = 1; count <= 5 && from + count < 8; count++) {
+			RichTextLabel *one_by_one = memnew(RichTextLabel);
+			RichTextLabel *batch = memnew(RichTextLabel);
+			root->add_child(one_by_one);
+			root->add_child(batch);
+			for (RichTextLabel *label : { one_by_one, batch }) {
+				label->set_use_bbcode(true);
+				label->set_fit_content(true);
+				label->set_text(content);
+			}
+			SceneTree::get_singleton()->process(0);
+			REQUIRE(one_by_one->get_paragraph_count() == batch->get_paragraph_count());
+			REQUIRE(from + count < batch->get_paragraph_count());
+
+			for (int i = 0; i < count; i++) {
+				CHECK(one_by_one->remove_paragraph(from));
+			}
+			CHECK(batch->remove_paragraphs(from, count));
+			SceneTree::get_singleton()->process(0);
+
+			const String info = vformat("from %d, count %d\nbatch: [%s]\none_by_one: [%s]", from, count, batch->get_parsed_text().replace("\n", "|"), one_by_one->get_parsed_text().replace("\n", "|"));
+			CHECK_MESSAGE(batch->get_paragraph_count() == one_by_one->get_paragraph_count(), info);
+			CHECK_MESSAGE(batch->get_parsed_text() == one_by_one->get_parsed_text(), info);
+			CHECK_MESSAGE(batch->get_total_character_count() == one_by_one->get_total_character_count(), info);
+			CHECK_MESSAGE(batch->get_content_height() == one_by_one->get_content_height(), info);
+			const int chars = batch->get_total_character_count();
+			bool same_layout = true;
+			for (int c = 0; c < chars; c++) {
+				same_layout = same_layout && batch->get_character_paragraph(c) == one_by_one->get_character_paragraph(c) && batch->get_character_line(c) == one_by_one->get_character_line(c);
+			}
+			CHECK_MESSAGE(same_layout, info);
+
+			memdelete(one_by_one);
+			memdelete(batch);
+		}
+	}
+}
+
+TEST_CASE("[SceneTree][RichTextLabel] Removing paragraphs that are part of a tag spanning several paragraphs") {
+	RichTextLabel *label = memnew(RichTextLabel);
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->add_child(label);
+	label->set_use_bbcode(true);
+	label->set_text("[color=red]a\nb\nc[/color]\nd\ne");
+	SceneTree::get_singleton()->process(0);
+	const int paragraphs = label->get_paragraph_count();
+	CHECK(label->remove_paragraphs(0, 2));
+	SceneTree::get_singleton()->process(0);
+	CHECK(label->get_paragraph_count() == paragraphs - 2);
+	CHECK(label->get_parsed_text().contains("d"));
+	CHECK(label->get_parsed_text().contains("e"));
+	memdelete(label);
+}
+
+TEST_CASE("[SceneTree][RichTextLabel] Removing more paragraphs than there are clears the label") {
+	RichTextLabel *label = memnew(RichTextLabel);
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->add_child(label);
+	label->set_use_bbcode(true);
+	label->set_text("a\nb\nc");
+	SceneTree::get_singleton()->process(0);
+	CHECK(label->remove_paragraphs(0, 100));
+	CHECK(label->get_parsed_text().is_empty());
+	CHECK_FALSE(label->remove_paragraphs(5, 1));
+	CHECK_FALSE(label->remove_paragraphs(0, 0));
+	memdelete(label);
+}
+
 } // namespace TestRichTextLabel
 
 #endif // ADVANCED_GUI_DISABLED

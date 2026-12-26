@@ -3259,6 +3259,10 @@
 			Decreasing this value may improve GPU performance on certain setups, even if the maximum number of clustered elements is never reached in the project.
 			[b]Note:[/b] This setting is only effective when using the Forward+ rendering method, not Mobile and Compatibility.
 		</member>
+		<member name="rendering/limits/forward_mobile/merge_identical_instances" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the Mobile renderer draws several objects with the same mesh, material and light setup with a single instanced draw call, as the Forward+ renderer does. This lowers the number of draw calls in scenes with many copies of the same mesh, for example trees or props, and mostly helps CPU-bound devices. Set to [code]false[/code] to draw every object with its own draw call.
+			[b]Note:[/b] This setting is only effective when using the Mobile rendering method, not Forward+ and Compatibility.
+		</member>
 		<member name="rendering/limits/global_shader_variables/buffer_size" type="int" setter="" getter="" default="65536">
 			The maximum number of uniforms that can be used by the global shader uniform buffer. Each item takes up one slot. In other words, a single uniform float and a uniform vec4 will take the same amount of space in the buffer.
 			[b]Note:[/b] When using the Compatibility renderer, most mobile devices (and all web exports) will be limited to a maximum size of 1024 due to hardware constraints.

@@ -102,6 +102,51 @@ func _ready() -> void:
 	check(TextureUpscaler.looks_like_pixel_art(pix), "flat colours are pixel art")
 	check(not TextureUpscaler.looks_like_pixel_art(src), "a grainy texture is not")
 
+	# 1b. The same filter on the graphics card must match the CPU result.
+	var gpu := TextureUpscaler.is_gpu_available()
+	print("GPU filter available: ", gpu)
+	if gpu:
+		var cases := {
+			"filter": [TextureUpscaler.METHOD_FILTER, TextureUpscaler.KIND_COLOR, 0.0],
+			"sharpen": [TextureUpscaler.METHOD_FILTER_SHARPEN, TextureUpscaler.KIND_COLOR, 0.0],
+			"sharpen+grain": [TextureUpscaler.METHOD_FILTER_SHARPEN_GRAIN, TextureUpscaler.KIND_COLOR, 0.4],
+		}
+		for name in cases:
+			var c: Array = cases[name]
+			for tile in [true, false]:
+				t0 = Time.get_ticks_msec()
+				var g := TextureUpscaler.upscale_image_gpu(src, 2, c[0], c[1], 0.6, c[2], tile)
+				var gpu_ms := Time.get_ticks_msec() - t0
+				var cpu := TextureUpscaler.upscale_image(src, 2, c[0], c[1], 0.6, c[2], tile)
+				check(g != null and g.get_width() == 256 and g.get_format() == cpu.get_format(), "GPU %s tile=%s: size and format" % [name, tile])
+				if g == null:
+					continue
+				var total := 0.0
+				var worst_gpu := 0.0
+				var n := 0
+				for y in 256:
+					for x in 256:
+						var pa := g.get_pixel(x, y)
+						var pb := cpu.get_pixel(x, y)
+						var d := maxf(absf(pa.r - pb.r), maxf(absf(pa.g - pb.g), absf(pa.b - pb.b))) * 255.0
+						total += d
+						worst_gpu = maxf(worst_gpu, d)
+						n += 1
+				print("  GPU %s tile=%s: mean diff %.3f levels, largest %.1f, GPU call %d ms" % [name, tile, total / n, worst_gpu, gpu_ms])
+				check(total / n < 0.6 and worst_gpu <= 8.0, "GPU %s tile=%s matches the CPU" % [name, tile])
+		var g4 := TextureUpscaler.upscale_image_gpu(src, 4)
+		check(g4 != null and g4.get_width() == 512, "GPU scale 4")
+		var gn := TextureUpscaler.upscale_image_gpu(nrm, 2, TextureUpscaler.METHOD_FILTER, TextureUpscaler.KIND_NORMAL)
+		var cn := TextureUpscaler.upscale_image(nrm, 2, TextureUpscaler.METHOD_FILTER, TextureUpscaler.KIND_NORMAL)
+		var nd := 0.0
+		for y in range(0, 64, 3):
+			for x in range(0, 64, 3):
+				nd = maxf(nd, absf(gn.get_pixel(x, y).r - cn.get_pixel(x, y).r) * 255.0)
+		check(nd <= 3.0, "GPU normal map matches the CPU (%.1f levels)" % nd)
+		var rgba_g := TextureUpscaler.upscale_image_gpu(rgba, 2)
+		check(rgba_g != null and absf(rgba_g.get_pixel(5, 5).a - 0.5) < 0.02, "GPU RGBA keeps alpha")
+		check(TextureUpscaler.upscale_image_gpu(grey) == null, "GPU leaves greyscale to the CPU")
+
 	# 2. The node: a run with an awaitable finish and a cache.
 	TextureUpscaler.clear_cache()
 	check(TextureUpscaler.get_cache_size_bytes() == 0, "cache empty after clear")
@@ -139,6 +184,7 @@ func _ready() -> void:
 	check(ready_paths == ["user://tex/brick.png"], "texture_ready only for the good one")
 	check(progress_calls[0] >= 1, "progress_changed was emitted")
 	check(not node.was_cached("user://tex/brick.png"), "first run is not from the cache")
+	check(node.was_calculated_on_gpu("user://tex/brick.png") == gpu, "node used the GPU exactly when it is available")
 	check(TextureUpscaler.get_cache_size_bytes() > 0, "cache has a file now")
 	print("cache size: ", TextureUpscaler.get_cache_size_bytes())
 

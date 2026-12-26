@@ -86,6 +86,12 @@
 				Returns [code]true[/code] after a run has ended.
 			</description>
 		</method>
+		<method name="is_gpu_available" qualifiers="static">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the graphics card can run the filter. This creates a separate rendering device on first use, so call it from the main thread. It is [code]false[/code] with the dummy display driver and in builds without a rendering device.
+			</description>
+		</method>
 		<method name="is_running" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -119,11 +125,31 @@
 				Enlarges one image with the same filter the node uses and returns the new image (8 bits per channel, no mipmaps). It runs on the calling thread and takes a moment for large images. With [param tileable] the edges wrap around, so a tiling texture stays seamless. Returns [code]null[/code] and prints an error if the image cannot be handled.
 			</description>
 		</method>
+		<method name="upscale_image_gpu" qualifiers="static">
+			<return type="Image" />
+			<param index="0" name="image" type="Image" />
+			<param index="1" name="scale" type="int" default="2" />
+			<param index="2" name="method" type="int" enum="TextureUpscaler.Method" default="2" />
+			<param index="3" name="kind" type="int" enum="TextureUpscaler.Kind" default="0" />
+			<param index="4" name="sharpen" type="float" default="0.6" />
+			<param index="5" name="grain" type="float" default="0.4" />
+			<param index="6" name="tileable" type="bool" default="true" />
+			<description>
+				The same as [method upscale_image], calculated on the graphics card. Returns [code]null[/code], without an error message, if no card can do it or the image has fewer than three channels. The result matches the CPU result within a few levels.
+			</description>
+		</method>
 		<method name="was_cached" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="path" type="String" />
 			<description>
 				Returns [code]true[/code] if the result for [param path] was read from the cache folder instead of being calculated.
+			</description>
+		</method>
+		<method name="was_calculated_on_gpu" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns [code]true[/code] if the result for [param path] was calculated on the graphics card.
 			</description>
 		</method>
 	</methods>
@@ -169,6 +195,9 @@
 		</member>
 		<member name="use_cache" type="bool" setter="set_use_cache" getter="get_use_cache" default="true">
 			Reads and writes the cache folder.
+		</member>
+		<member name="use_gpu" type="bool" setter="set_use_gpu" getter="get_use_gpu" default="true">
+			Calculates on the graphics card when one is usable (colour images with three or four channels), otherwise on the CPU. The card is used through a separate rendering device and compute shaders; the game's own rendering is not touched. The result is read back, so it is cached and compressed like a CPU result.
 		</member>
 	</members>
 	<signals>

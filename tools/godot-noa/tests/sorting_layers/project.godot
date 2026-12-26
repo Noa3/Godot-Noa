@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+config/name="SortTest"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=400
+window/size/viewport_height=200
+
+[rendering]
+renderer/rendering_method="mobile"
+2d/sorting/layers=PackedStringArray("Background", "Default", "Characters", "UI")

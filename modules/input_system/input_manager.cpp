@@ -30,6 +30,8 @@
 
 #include "input_manager.h"
 
+#include "input_actions.h"
+
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
@@ -102,10 +104,19 @@ void InputManagerHost::input(const Ref<InputEvent> &p_event) {
 	}
 }
 
+void InputManagerHost::_notification(int p_what) {
+	if (p_what == NOTIFICATION_PROCESS) {
+		// First thing in the frame, so the actions are current for every other node.
+		InputActionRunner::update_all(get_process_delta_time());
+	}
+}
+
 InputManagerHost::InputManagerHost() {
 	set_name("InputManagerHost");
 	set_process_mode(PROCESS_MODE_ALWAYS);
 	set_process_input(true);
+	set_process_priority(INT32_MIN);
+	set_process(true);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -666,6 +677,22 @@ void InputManager::_on_input_event(const Ref<InputEvent> &p_event) {
 		mouse_delta += motion->get_relative_screen_position();
 		return;
 	}
+	Ref<InputEventScreenTouch> touch = p_event;
+	if (touch.is_valid()) {
+		if (touch->get_index() == 0) {
+			touch_pressed = touch->is_pressed();
+			touch_position = touch->get_position();
+		}
+		return;
+	}
+	Ref<InputEventScreenDrag> drag = p_event;
+	if (drag.is_valid()) {
+		if (drag->get_index() == 0) {
+			touch_position = drag->get_position();
+			touch_delta += drag->get_relative();
+		}
+		return;
+	}
 	Ref<InputEventJoypadButton> joy = p_event;
 	if (joy.is_valid()) {
 		InputButtonRef ref;
@@ -683,6 +710,7 @@ void InputManager::_end_frame(double p_delta) {
 	_update_axes();
 	mouse_delta = Vector2();
 	scroll_delta = Vector2();
+	touch_delta = Vector2();
 	frame++;
 }
 

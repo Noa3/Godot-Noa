@@ -92,6 +92,9 @@ private:
 	uint64_t any_pressed_at = 0;
 	Vector2 mouse_delta;
 	Vector2 scroll_delta;
+	bool touch_pressed = false;
+	Vector2 touch_position;
+	Vector2 touch_delta;
 	HashSet<String> reported_unknown;
 
 	void _ensure_loaded();
@@ -153,6 +156,10 @@ public:
 	bool is_any_key_down() const;
 	Vector2 get_mouse_delta();
 	Vector2 get_mouse_scroll_delta();
+	// The first finger on a touch screen.
+	bool is_touch_pressed() const { return touch_pressed; }
+	Vector2 get_touch_position() const { return touch_position; }
+	Vector2 get_touch_delta() const { return touch_delta; }
 	PackedStringArray get_joystick_names() const;
 
 	// Called by the runtime hook, or directly by tests.
@@ -172,6 +179,7 @@ class InputManagerHost : public Node {
 
 protected:
 	virtual void input(const Ref<InputEvent> &p_event) override;
+	void _notification(int p_what);
 
 public:
 	InputManagerHost();

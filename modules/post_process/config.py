@@ -14,6 +14,7 @@ def get_doc_classes():
         "PostProcessFilmGrain",
         "PostProcessOverride",
         "PostProcessProfile",
+        "PostProcessShaderEffect",
         "PostProcessVignette",
         "PostProcessVolume3D",
     ]

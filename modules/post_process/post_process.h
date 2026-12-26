@@ -38,12 +38,29 @@
 #include "core/templates/hash_map.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/resources/compositor.h"
+#include "scene/resources/material.h"
+
+struct PostProcessVolumeWeight {
+	PostProcessVolume3D *volume = nullptr;
+	float weight = 0.0f;
+	int order = 0;
+};
 
 // Blends the post-processing volumes around each camera and hands the result to the renderer.
 class PostProcess : public Object {
 	GDCLASS(PostProcess, Object);
 
 	static PostProcess *singleton;
+
+	// One user-made post_process shader on one camera, with the parameters blended from the volumes around it.
+	struct ShaderEntry {
+		Ref<Shader> shader;
+		Ref<ShaderMaterial> material;
+		HashMap<StringName, Variant> params;
+		HashMap<StringName, Variant> applied;
+		float intensity = 0.0f;
+		bool seen = false;
+	};
 
 	struct CameraState {
 		ObjectID camera_id;
@@ -54,15 +71,23 @@ class PostProcess : public Object {
 		bool seen = false;
 		bool attached = false;
 		bool enabled = false;
+		HashMap<Shader *, ShaderEntry> shader_entries;
+		LocalVector<Shader *> shader_order; // The order the shaders run in.
 	};
 
 	bool enabled = true;
 	bool warned_renderer = false;
+	bool editor_preview = true;
+	bool rd_supported = false;
+	LocalVector<ObjectID> preview_cameras;
 	LocalVector<PostProcessVolume3D *> volumes;
 	HashMap<ObjectID, CameraState> cameras;
 
 	void _update();
+
 	void _update_camera(Camera3D *p_camera, const LocalVector<PostProcessVolume3D *> &p_volumes);
+	bool _update_shader_effects(CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted);
+	void _release_shader_effects(CameraState &p_state);
 	void _release_camera(CameraState &p_state);
 	void _release_all();
 	bool _renderer_supported();
@@ -76,6 +101,12 @@ public:
 	static void register_volume(PostProcessVolume3D *p_volume);
 	static void unregister_volume(PostProcessVolume3D *p_volume);
 	static void idle_callback();
+
+	// Editor only: cameras of the 3D editor viewports that show the volumes of the edited scene.
+	void add_preview_camera(Camera3D *p_camera);
+	void remove_preview_camera(Camera3D *p_camera);
+	void set_editor_preview(bool p_enabled);
+	bool is_editor_preview() const;
 
 	void set_enabled(bool p_enabled);
 	bool is_enabled() const;

@@ -30,6 +30,7 @@
 
 #include "graph_script_view.h"
 
+#include "../graph_script_class_members.h"
 #include "../graph_script_layout.h"
 #include "../graph_script_nodes.h"
 #include "../graph_script_reader.h"
@@ -706,6 +707,10 @@ void GraphScriptView::_add_for_wire(int p_node, int p_port) {
 		if (GraphScriptNodes::make_entry_for_value(entry, out.type, value_text, made)) {
 			fitting.push_back(made);
 		}
+	}
+	if (GraphScriptClassMembers::has_members(out.type)) {
+		// The methods and properties of the value's own class come with it.
+		GraphScriptClassMembers::collect(out.type, value_text, fitting);
 	}
 	if (fitting.is_empty()) {
 		_fail(TTR("Nothing in the Add menu takes this value."));

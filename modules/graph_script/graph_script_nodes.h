@@ -66,6 +66,9 @@ struct GraphScriptNodeEntry {
 	// (empty: any).
 	String value_template;
 	String value_type;
+	// Comes from the class database: a method or property of the type of a value. Such entries
+	// keep the order they are generated in and are listed behind the basics.
+	bool engine = false;
 };
 
 class GraphScriptNodes {

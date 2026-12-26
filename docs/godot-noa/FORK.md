@@ -53,3 +53,7 @@ Gebaut und getestet wird lokal auf dem PC, z. B.:
 scons platform=linuxbsd tests=yes target=editor dev_build=yes
 bin/godot.linuxbsd.editor.dev.x86_64 --test
 ```
+
+## New fork modules need no CODEOWNERS entry
+
+`.github/CODEOWNERS` has a fallback block near the top (`/modules/`, `/drivers/`, `/packages/`, owned by `@Noa3` and the build system, documentation, tests and editor teams). Every upstream entry below it overrides it, so a new fork module, driver or package is owned without a new line. Do not append lines for new directories there: every such line was a merge conflict with every other open PR. `tests/**/*.sh` and `*.bat` have the build system team like `*.py`; `validate_codeowners.py` must still exit 0.

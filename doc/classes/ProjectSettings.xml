@@ -3200,6 +3200,18 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the far splits of [DirectionalLight3D] shadows are not drawn every frame. A copy of the finished split is kept and put back while the camera stays close to where the copy was made and none of the shadow casters in the split changed. Only works with the Forward+ and Mobile renderers. Costs one extra shadow map per reused split. Splits that contain skinned meshes, blend shapes, animated materials, visibility ranges or instance shader parameters are always drawn. The picture stays the same as without this setting; while the camera moves between two replacements, a few pixels at the very edge of a split can differ slightly.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/first_split" type="int" setter="" getter="" default="2">
+			The first split that may be reused. [code]0[/code] is the closest split, so the default [code]2[/code] reuses the third and fourth split of a 4-split light. Only has an effect for [member rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled].
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_age_frames" type="int" setter="" getter="" default="16">
+			A reused split is drawn again at the latest after this many frames, even if nothing seems to have changed. This also limits how long changes that cannot be detected (for example a global shader parameter that bends vertices) stay wrong.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_camera_shift" type="float" setter="" getter="" default="0.04">
+			How far the camera may move (as a fraction of the width of the split) before the copy of a split is replaced by a new one. Small values replace it more often, large values leave uncovered strips at the edge of the split.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/size" type="int" setter="" getter="" default="4096">
 			The directional shadow's size in pixels. Higher values will result in sharper shadows, at the cost of performance. The value is rounded up to the nearest power of 2.
 		</member>

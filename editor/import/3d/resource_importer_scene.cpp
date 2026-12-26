@@ -30,12 +30,14 @@
 
 #include "resource_importer_scene.h"
 
+#include "core/config/project_settings.h"
 #include "core/error/error_macros.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/object/worker_thread_pool.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/import/3d/scene_import_settings.h"
@@ -2785,7 +2787,176 @@ Array ResourceImporterScene::_get_skinned_pose_transforms(ImporterMeshInstance3D
 	return skin_pose_transform_array;
 }
 
-Node *ResourceImporterScene::_generate_meshes(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, Vector<Vector<uint8_t>> &r_lightmap_caches) {
+void ResourceImporterScene::_resolve_mesh_processing(ImporterMeshInstance3D *p_src_mesh_node, const Ref<ImporterMesh> &p_mesh, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, MeshProcessing &r_processing) {
+	r_processing.generate_lods = p_generate_lods;
+	r_processing.merge_angle = 20.0f;
+	r_processing.create_shadow_meshes = p_create_shadow_meshes;
+	r_processing.bake_lightmaps = p_light_bake_mode == LIGHT_BAKE_STATIC_LIGHTMAPS;
+
+	String mesh_id = p_mesh->get_meta("import_id", p_mesh->get_name());
+
+	if (!mesh_id.is_empty() && p_mesh_data.has(mesh_id)) {
+		Dictionary mesh_settings = p_mesh_data[mesh_id];
+		{
+			//fill node settings for this node with default values
+			List<ImportOption> iopts;
+			get_internal_import_options(INTERNAL_IMPORT_CATEGORY_MESH, &iopts);
+			for (const ImportOption &E : iopts) {
+				if (!mesh_settings.has(E.option.name)) {
+					mesh_settings[E.option.name] = E.default_value;
+				}
+			}
+		}
+
+		if (mesh_settings.has("generate/shadow_meshes")) {
+			int shadow_meshes = mesh_settings["generate/shadow_meshes"];
+			if (shadow_meshes == MESH_OVERRIDE_ENABLE) {
+				r_processing.create_shadow_meshes = true;
+			} else if (shadow_meshes == MESH_OVERRIDE_DISABLE) {
+				r_processing.create_shadow_meshes = false;
+			}
+		}
+
+		if (mesh_settings.has("generate/lightmap_uv")) {
+			int lightmap_uv = mesh_settings["generate/lightmap_uv"];
+			if (lightmap_uv == MESH_OVERRIDE_ENABLE) {
+				r_processing.bake_lightmaps = true;
+			} else if (lightmap_uv == MESH_OVERRIDE_DISABLE) {
+				r_processing.bake_lightmaps = false;
+			}
+		}
+
+		if (mesh_settings.has("generate/lods")) {
+			int lods = mesh_settings["generate/lods"];
+			if (lods == MESH_OVERRIDE_ENABLE) {
+				r_processing.generate_lods = true;
+			} else if (lods == MESH_OVERRIDE_DISABLE) {
+				r_processing.generate_lods = false;
+			}
+		}
+
+		if (mesh_settings.has("lods/normal_merge_angle")) {
+			r_processing.merge_angle = mesh_settings["lods/normal_merge_angle"];
+		}
+
+		if (bool(mesh_settings.get("save_to_file/enabled", false))) {
+			r_processing.save_to_file = mesh_settings.get("save_to_file/path", String());
+			if (!ResourceUID::ensure_path(r_processing.save_to_file).is_resource_file()) {
+				r_processing.save_to_file = "";
+			}
+		}
+
+		for (int i = 0; i < post_importer_plugins.size(); i++) {
+			post_importer_plugins.write[i]->internal_process(EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_MESH, nullptr, p_src_mesh_node, p_mesh, mesh_settings);
+		}
+	}
+
+	if (r_processing.bake_lightmaps) {
+		Transform3D xf;
+		Node3D *n = p_src_mesh_node;
+		while (n) {
+			xf = n->get_transform() * xf;
+			n = n->get_parent_node_3d();
+		}
+		r_processing.transform = xf;
+	}
+
+	if (r_processing.generate_lods) {
+		r_processing.skin_pose_transforms = _get_skinned_pose_transforms(p_src_mesh_node);
+	}
+}
+
+void ResourceImporterScene::_run_mesh_processing(const Ref<ImporterMesh> &p_mesh, MeshProcessing &r_processing, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache) {
+	// This is the expensive part of the mesh import. It only touches the mesh itself, so meshes can be processed
+	// on different threads at the same time.
+	if (r_processing.bake_lightmaps) {
+		p_mesh->lightmap_unwrap_cached(r_processing.transform, p_lightmap_texel_size, p_src_lightmap_cache, r_processing.lightmap_cache);
+	}
+
+	if (r_processing.generate_lods) {
+		p_mesh->generate_lods(r_processing.merge_angle, r_processing.skin_pose_transforms);
+	}
+
+	if (r_processing.create_shadow_meshes) {
+		p_mesh->create_shadow_mesh();
+	}
+
+	p_mesh->optimize_indices();
+}
+
+void ResourceImporterScene::_add_lightmap_cache(Vector<Vector<uint8_t>> &r_lightmap_caches, const Vector<uint8_t> &p_lightmap_cache) {
+	// MD5 is stored at the beginning of the cache data
+	const String new_md5 = String::md5(p_lightmap_cache.ptr());
+
+	for (int i = 0; i < r_lightmap_caches.size(); i++) {
+		String md5 = String::md5(r_lightmap_caches[i].ptr());
+		if (new_md5 < md5) {
+			r_lightmap_caches.insert(i, p_lightmap_cache);
+			return;
+		}
+
+		if (new_md5 == md5) {
+			return;
+		}
+	}
+	r_lightmap_caches.push_back(p_lightmap_cache);
+}
+
+void ResourceImporterScene::_mesh_processing_thread(uint32_t p_index, MeshProcessingRun *p_run) {
+	_run_mesh_processing(p_run->meshes[p_index], *p_run->processing[p_index], p_run->lightmap_texel_size, *p_run->src_lightmap_cache);
+}
+
+void ResourceImporterScene::_collect_mesh_processing(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, HashMap<ImporterMesh *, MeshProcessing> &r_processing, LocalVector<Ref<ImporterMesh>> &r_order) {
+	ImporterMeshInstance3D *src_mesh_node = Object::cast_to<ImporterMeshInstance3D>(p_node);
+	if (src_mesh_node) {
+		Ref<ImporterMesh> importer_mesh = src_mesh_node->get_mesh();
+		// Same rule as in _generate_meshes(): a mesh is processed at its first user, later users share the result.
+		if (importer_mesh.is_valid() && !importer_mesh->has_mesh() && !r_processing.has(importer_mesh.ptr())) {
+			MeshProcessing processing;
+			_resolve_mesh_processing(src_mesh_node, importer_mesh, p_mesh_data, p_generate_lods, p_create_shadow_meshes, p_light_bake_mode, processing);
+			r_processing.insert(importer_mesh.ptr(), processing);
+			r_order.push_back(importer_mesh);
+		}
+	}
+
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_mesh_processing(p_node->get_child(i), p_mesh_data, p_generate_lods, p_create_shadow_meshes, p_light_bake_mode, r_processing, r_order);
+	}
+}
+
+void ResourceImporterScene::_process_meshes_in_parallel(Node *p_scene, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, HashMap<ImporterMesh *, MeshProcessing> &r_processing) {
+#ifdef WEB_ENABLED
+	// Busy-waiting on the main thread freezes the browser tab, same reason as in EditorFileSystem::reimport_files().
+	return;
+#elif defined(THREADS_ENABLED)
+	if (!bool(GLOBAL_GET("editor/import/use_multiple_threads"))) {
+		return;
+	}
+
+	HashMap<ImporterMesh *, MeshProcessing> collected;
+	LocalVector<Ref<ImporterMesh>> order;
+	_collect_mesh_processing(p_scene, p_mesh_data, p_generate_lods, p_create_shadow_meshes, p_light_bake_mode, collected, order);
+	if (order.size() < 2) {
+		// Nothing to gain. The normal path handles a single mesh exactly as before.
+		return;
+	}
+
+	r_processing = collected;
+
+	MeshProcessingRun run;
+	run.lightmap_texel_size = p_lightmap_texel_size;
+	run.src_lightmap_cache = &p_src_lightmap_cache;
+	for (const Ref<ImporterMesh> &mesh : order) {
+		run.meshes.push_back(mesh);
+		run.processing.push_back(&r_processing[mesh.ptr()]);
+	}
+
+	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &ResourceImporterScene::_mesh_processing_thread, &run, run.meshes.size(), -1, false, TTR("Processing imported meshes"));
+	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
+#endif
+}
+
+Node *ResourceImporterScene::_generate_meshes(Node *p_node, const Dictionary &p_mesh_data, bool p_generate_lods, bool p_create_shadow_meshes, LightBakeMode p_light_bake_mode, float p_lightmap_texel_size, const Vector<uint8_t> &p_src_lightmap_cache, Vector<Vector<uint8_t>> &r_lightmap_caches, HashMap<ImporterMesh *, MeshProcessing> &p_processing) {
 	ImporterMeshInstance3D *src_mesh_node = Object::cast_to<ImporterMeshInstance3D>(p_node);
 	if (src_mesh_node) {
 		//is mesh
@@ -2802,115 +2973,20 @@ Node *ResourceImporterScene::_generate_meshes(Node *p_node, const Dictionary &p_
 			if (!importer_mesh->has_mesh()) {
 				//do mesh processing
 
-				bool generate_lods = p_generate_lods;
-				float merge_angle = 20.0f;
-				bool create_shadow_meshes = p_create_shadow_meshes;
-				bool bake_lightmaps = p_light_bake_mode == LIGHT_BAKE_STATIC_LIGHTMAPS;
-				String save_to_file;
-
-				String mesh_id = importer_mesh->get_meta("import_id", importer_mesh->get_name());
-
-				if (!mesh_id.is_empty() && p_mesh_data.has(mesh_id)) {
-					Dictionary mesh_settings = p_mesh_data[mesh_id];
-					{
-						//fill node settings for this node with default values
-						List<ImportOption> iopts;
-						get_internal_import_options(INTERNAL_IMPORT_CATEGORY_MESH, &iopts);
-						for (const ImportOption &E : iopts) {
-							if (!mesh_settings.has(E.option.name)) {
-								mesh_settings[E.option.name] = E.default_value;
-							}
-						}
-					}
-
-					if (mesh_settings.has("generate/shadow_meshes")) {
-						int shadow_meshes = mesh_settings["generate/shadow_meshes"];
-						if (shadow_meshes == MESH_OVERRIDE_ENABLE) {
-							create_shadow_meshes = true;
-						} else if (shadow_meshes == MESH_OVERRIDE_DISABLE) {
-							create_shadow_meshes = false;
-						}
-					}
-
-					if (mesh_settings.has("generate/lightmap_uv")) {
-						int lightmap_uv = mesh_settings["generate/lightmap_uv"];
-						if (lightmap_uv == MESH_OVERRIDE_ENABLE) {
-							bake_lightmaps = true;
-						} else if (lightmap_uv == MESH_OVERRIDE_DISABLE) {
-							bake_lightmaps = false;
-						}
-					}
-
-					if (mesh_settings.has("generate/lods")) {
-						int lods = mesh_settings["generate/lods"];
-						if (lods == MESH_OVERRIDE_ENABLE) {
-							generate_lods = true;
-						} else if (lods == MESH_OVERRIDE_DISABLE) {
-							generate_lods = false;
-						}
-					}
-
-					if (mesh_settings.has("lods/normal_merge_angle")) {
-						merge_angle = mesh_settings["lods/normal_merge_angle"];
-					}
-
-					if (bool(mesh_settings.get("save_to_file/enabled", false))) {
-						save_to_file = mesh_settings.get("save_to_file/path", String());
-						if (!ResourceUID::ensure_path(save_to_file).is_resource_file()) {
-							save_to_file = "";
-						}
-					}
-
-					for (int i = 0; i < post_importer_plugins.size(); i++) {
-						post_importer_plugins.write[i]->internal_process(EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_MESH, nullptr, src_mesh_node, importer_mesh, mesh_settings);
-					}
+				// Meshes that were processed in parallel beforehand only need their results collected here.
+				MeshProcessing local_processing;
+				MeshProcessing *processing = p_processing.getptr(importer_mesh.ptr());
+				if (!processing) {
+					_resolve_mesh_processing(src_mesh_node, importer_mesh, p_mesh_data, p_generate_lods, p_create_shadow_meshes, p_light_bake_mode, local_processing);
+					_run_mesh_processing(importer_mesh, local_processing, p_lightmap_texel_size, p_src_lightmap_cache);
+					processing = &local_processing;
 				}
 
-				if (bake_lightmaps) {
-					Transform3D xf;
-					Node3D *n = src_mesh_node;
-					while (n) {
-						xf = n->get_transform() * xf;
-						n = n->get_parent_node_3d();
-					}
-
-					Vector<uint8_t> lightmap_cache;
-					importer_mesh->lightmap_unwrap_cached(xf, p_lightmap_texel_size, p_src_lightmap_cache, lightmap_cache);
-
-					if (!lightmap_cache.is_empty()) {
-						// MD5 is stored at the beginning of the cache data
-						const String new_md5 = String::md5(lightmap_cache.ptr());
-
-						bool handled = false;
-						for (int i = 0; i < r_lightmap_caches.size(); i++) {
-							String md5 = String::md5(r_lightmap_caches[i].ptr());
-							if (new_md5 < md5) {
-								r_lightmap_caches.insert(i, lightmap_cache);
-								handled = true;
-								break;
-							}
-
-							if (new_md5 == md5) {
-								handled = true;
-								break;
-							}
-						}
-						if (!handled) {
-							r_lightmap_caches.push_back(lightmap_cache);
-						}
-					}
+				if (!processing->lightmap_cache.is_empty()) {
+					_add_lightmap_cache(r_lightmap_caches, processing->lightmap_cache);
 				}
 
-				if (generate_lods) {
-					Array skin_pose_transform_array = _get_skinned_pose_transforms(src_mesh_node);
-					importer_mesh->generate_lods(merge_angle, skin_pose_transform_array);
-				}
-
-				if (create_shadow_meshes) {
-					importer_mesh->create_shadow_mesh();
-				}
-
-				importer_mesh->optimize_indices();
+				const String save_to_file = processing->save_to_file;
 
 				if (!save_to_file.is_empty()) {
 					String save_res_path = ResourceUID::ensure_path(save_to_file);
@@ -2980,7 +3056,7 @@ Node *ResourceImporterScene::_generate_meshes(Node *p_node, const Dictionary &p_
 	}
 
 	for (int i = 0; i < p_node->get_child_count(); i++) {
-		_generate_meshes(p_node->get_child(i), p_mesh_data, p_generate_lods, p_create_shadow_meshes, p_light_bake_mode, p_lightmap_texel_size, p_src_lightmap_cache, r_lightmap_caches);
+		_generate_meshes(p_node->get_child(i), p_mesh_data, p_generate_lods, p_create_shadow_meshes, p_light_bake_mode, p_lightmap_texel_size, p_src_lightmap_cache, r_lightmap_caches, p_processing);
 	}
 
 	return p_node;
@@ -3444,7 +3520,11 @@ Error ResourceImporterScene::import(ResourceUID::ID p_source_id, const String &p
 		}
 	}
 
-	scene = _generate_meshes(scene, mesh_data, gen_lods, create_shadow_meshes, LightBakeMode(light_bake_mode), lightmap_texel_size, src_lightmap_cache, mesh_lightmap_caches);
+	// With many meshes the per-mesh work (lightmap unwrap, LODs, shadow meshes) runs on several threads first.
+	HashMap<ImporterMesh *, MeshProcessing> mesh_processing;
+	_process_meshes_in_parallel(scene, mesh_data, gen_lods, create_shadow_meshes, LightBakeMode(light_bake_mode), lightmap_texel_size, src_lightmap_cache, mesh_processing);
+
+	scene = _generate_meshes(scene, mesh_data, gen_lods, create_shadow_meshes, LightBakeMode(light_bake_mode), lightmap_texel_size, src_lightmap_cache, mesh_lightmap_caches, mesh_processing);
 
 	if (mesh_lightmap_caches.size()) {
 		Ref<FileAccess> f = FileAccess::open(p_source_file + ".unwrap_cache", FileAccess::WRITE);

@@ -3,7 +3,7 @@
 	"name": "Xbox on PC (Microsoft GDK)",
 	"status": "source_only",
 	"description": "Microsoft's MIT-licensed sample extension for GDK, Xbox services and PlayFab (Xbox on PC only).",
-	"license": "MIT (wrapper); GDK and PlayFab have their own terms",
+	"license": "MIT (wrapper); Microsoft GDK and PlayFab terms",
 	"homepage": "https://developer.microsoft.com/en-us/games/articles/2026/07/xbox-godot-sample-v0-2-0/",
 	"source": "https://github.com/microsoft/XBOX-Godot-Sample",
 	"install_to": "res://addons/xbox",
@@ -15,5 +15,12 @@
 	"requires_user_consent": {
 		"title": "Microsoft GDK and PlayFab terms",
 		"text": "This extension needs the Microsoft Game Development Kit and PlayFab. You must install them and accept their licence terms yourself. Godot-Noa ships neither."
-	}
+	},
+	"category": "Services",
+	"tags": [
+		"xbox",
+		"playfab",
+		"gdk"
+	],
+	"no_redistribute": true
 }

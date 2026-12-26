@@ -24,7 +24,7 @@ errors = [(t, math.hypot(client[t][0] - server[t][0], client[t][1] - server[t][1
 if not errors:
     print("no ticks could be compared (the log is empty)")
     sys.exit(1)
-print(f"ticks compared: {len(errors)}")
+print(f"ticks compared: {len(errors)} (client simulated up to tick {max(client)}, server up to tick {max(server)})")
 big = [(t, e) for t, e in errors if e > 0.05]
 print(f"ticks where the guess was wrong by more than 0.05: {len(big)} ({100.0 * len(big) / len(errors):.1f}%)")
 if big:
@@ -37,6 +37,11 @@ if big:
         else:
             events.append([t, t, e])
     for first, last, worst in events:
+        note = ""
+        if last >= ticks[-1] - 2:
+            # The end of a run is not the middle of a game: the client stops sending and the connection closes while the
+            # last ticks are compared. Said here so that a real error is not mistaken for it (and the other way round).
+            note = "  <- reaches the last compared tick (end of the run)"
         print(
-            f"  wrong from tick {int(first)} to {int(last)} ({int(last - first) + 1} ticks), largest error {worst:.1f}"
+            f"  wrong from tick {int(first)} to {int(last)} ({int(last - first) + 1} ticks), largest error {worst:.1f}{note}"
         )

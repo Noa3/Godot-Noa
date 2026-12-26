@@ -1601,6 +1601,29 @@ float g_sss_wrap = 0.0;
 
 #ifndef MODE_RENDER_DEPTH
 
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+// Multiple-scattering energy compensation for renderers without the DFG lookup texture (Compatibility).
+// Single-scattering specular loses energy on rough surfaces, which makes rough metals too dark. Forward+ undoes this
+// with the DFG lookup texture, see get_energy_compensation() in scene_forward_clustered_inc.glsl (Filament, listing "energycompensationimpl").
+// This is a polynomial fit of the same directional albedo E(roughness, NdotV) that integrate_dfg.glsl stores in the green channel,
+// so the renderers agree. The mean error of the compensation factor is below 2 %, the worst case about 10 % at grazing angles.
+float multiscatter_directional_albedo(float p_roughness, float p_NdotV) {
+	float r = clamp(p_roughness, 0.04, 1.0);
+	float n = clamp(p_NdotV, 0.05, 1.0);
+	float r2 = r * r;
+	float e = 0.975971 + n * (0.655901 + n * (-0.859781 + n * (-0.250018 + n * 0.344595))) + r * (-1.992728 + n * (0.964809 + n * (3.683141 + n * -1.179236))) + r2 * (3.838666 + n * (-6.533296 + n * -0.895365)) + r2 * r * (-2.259371 + n * 3.689950) + r2 * r2 * 0.119554;
+	return clamp(e, 0.25, 1.0);
+}
+
+vec3 multiscatter_energy_compensation(vec3 f0, float roughness, float NdotV) {
+	float inv_e = 1.0 / multiscatter_directional_albedo(roughness, NdotV);
+	return vec3(1.0) + f0 * (inv_e - 1.0);
+}
+
+// Applied to direct and indirect specular, set once per fragment in main().
+vec3 energy_compensation = vec3(1.0);
+#endif // MULTISCATTER_SPECULAR_ENABLED
+
 #if !defined(USE_VERTEX_LIGHTING) || defined(USE_SH_LIGHTMAP)
 #if !defined(DISABLE_LIGHT_DIRECTIONAL) || !defined(DISABLE_LIGHT_OMNI) || !defined(DISABLE_LIGHT_SPOT) || !defined(DISABLE_LIGHT_AREA) || defined(USE_ADDITIVE_LIGHTING) || defined(USE_SH_LIGHTMAP)
 
@@ -1799,7 +1822,11 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 	float f90 = clamp(50.0 * f0.g, 0.0, 1.0);
 	vec3 F = f0 + (f90 - f0) * cLdotH5;
 
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+	vec3 specular_brdf_NL = energy_compensation * cNdotL * D * F * G;
+#else
 	vec3 specular_brdf_NL = cNdotL * D * F * G;
+#endif
 
 	specular_light += specular_brdf_NL * light_color * attenuation * cc_attenuation * specular_amount;
 #endif
@@ -2840,6 +2867,12 @@ void main() {
 
 		float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
 		vec2 env = vec2(-1.04, 1.04) * a004 + r.zw;
+#ifdef MULTISCATTER_SPECULAR_ENABLED
+		// The approximation above has its own directional albedo (env.x + env.y), so the indirect light is compensated with that one,
+		// which keeps a white metal sphere in a white world exactly as bright as the world. The direct light uses the fitted albedo.
+		energy_compensation = multiscatter_energy_compensation(f0, roughness, ndotv);
+		specular_light *= vec3(1.0) + f0 * (1.0 / max(env.x + env.y, 0.1) - 1.0);
+#endif
 		specular_light *= env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0);
 #endif
 	}

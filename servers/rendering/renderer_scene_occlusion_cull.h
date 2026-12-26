@@ -33,9 +33,112 @@
 #include "core/io/image.h"
 #include "core/math/projection.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
+#include "core/variant/dictionary.h"
 #include "servers/rendering/rendering_server_enums.h"
 
 #include <cfloat> // FLT_MIN, FLT_MAX
+
+// Watches the cost and the benefit of occlusion culling for one viewport and
+// switches it off for a while when it does not pay for itself.
+// It only ever skips work (the result is "nothing is occluded"), so it can
+// never make an object disappear that would be visible without it.
+class OcclusionCullGuard {
+public:
+	enum State {
+		STATE_OFF, // Guard disabled in the project settings, plain Godot behavior.
+		STATE_ACTIVE, // Occlusion culling is running and being measured.
+		STATE_PAUSED, // Occlusion culling is switched off, a retry is scheduled.
+		STATE_NO_OCCLUDERS, // The scenario has no occluders, nothing to compute.
+	};
+
+	enum Reason {
+		REASON_NONE,
+		REASON_TOO_EXPENSIVE, // Cost per frame above the hard limit.
+		REASON_NOT_WORTH, // Estimated saving smaller than the cost.
+	};
+
+	struct Settings {
+		bool enabled = true;
+		float max_cost_ms = 3.0f;
+		float saved_cost_per_object_us = 8.0f;
+		float retry_seconds = 5.0f;
+
+		static Settings load();
+	};
+
+	// Rough CPU cost of one occlusion test in the culling loop in microseconds, for objects that turn out to be visible (they need the most samples). Measured with tests/occlusion_guard.
+	static constexpr float TEST_COST_US = 0.5f;
+	static constexpr uint32_t WINDOW_FRAMES = 30;
+	static constexpr float MAX_BACKOFF_FACTOR = 12.0f;
+
+private:
+	State state = STATE_ACTIVE;
+	Reason reason = REASON_NONE;
+
+	// Filled by the culling threads.
+	mutable SafeNumeric<uint32_t> frame_tested;
+	mutable SafeNumeric<uint32_t> frame_culled;
+
+	uint32_t window_frames = 0;
+	uint64_t window_update_us = 0;
+	uint64_t window_tested = 0;
+	uint64_t window_culled = 0;
+
+	bool ran_last_frame = false;
+	uint64_t last_update_us = 0;
+	uint64_t resume_at_msec = 0;
+	float backoff = 1.0f;
+	uint32_t pause_count = 0;
+	bool no_occluders = false;
+
+	// Last evaluated window, for the info dictionary.
+	float info_cost_us = 0.0f;
+	float info_saving_us = 0.0f;
+	float info_tested = 0.0f;
+	float info_culled = 0.0f;
+
+	void _evaluate(const Settings &p_settings);
+
+public:
+	OcclusionCullGuard() {}
+	// Buffers are kept by value in hash maps, so the guard has to be copyable. The counters of the culling threads are not copied.
+	OcclusionCullGuard(const OcclusionCullGuard &p_other) { *this = p_other; }
+	OcclusionCullGuard &operator=(const OcclusionCullGuard &p_other) {
+		state = p_other.state;
+		reason = p_other.reason;
+		window_frames = p_other.window_frames;
+		window_update_us = p_other.window_update_us;
+		window_tested = p_other.window_tested;
+		window_culled = p_other.window_culled;
+		ran_last_frame = p_other.ran_last_frame;
+		last_update_us = p_other.last_update_us;
+		resume_at_msec = p_other.resume_at_msec;
+		backoff = p_other.backoff;
+		pause_count = p_other.pause_count;
+		no_occluders = p_other.no_occluders;
+		info_cost_us = p_other.info_cost_us;
+		info_saving_us = p_other.info_saving_us;
+		info_tested = p_other.info_tested;
+		info_culled = p_other.info_culled;
+		return *this;
+	}
+
+	// Returns true when the occlusion buffer should be updated and used this frame.
+	bool begin_frame(const Settings &p_settings, uint64_t p_now_msec);
+	void end_update(uint64_t p_usec);
+	void set_no_occluders(bool p_none) { no_occluders = p_none; }
+
+	// Called by the culling threads once per batch.
+	void add_cull_result(uint32_t p_tested, uint32_t p_culled) const {
+		frame_tested.add(p_tested);
+		frame_culled.add(p_culled);
+	}
+
+	_FORCE_INLINE_ bool is_suspended() const { return state == STATE_PAUSED || state == STATE_NO_OCCLUDERS; }
+	State get_state() const { return state; }
+	Dictionary get_info() const;
+};
 
 class RendererSceneOcclusionCull {
 protected:
@@ -55,9 +158,10 @@ public:
 
 		uint64_t occlusion_frame = 0;
 		Size2i occlusion_buffer_size;
+		bool occluders_present = true;
 
 		_FORCE_INLINE_ bool _is_occluded(const real_t p_bounds[6], const Vector3 &p_cam_position, const Transform3D &p_cam_inv_transform, const Projection &p_cam_projection, real_t p_near, bool p_is_orthogonal) const {
-			if (is_empty()) {
+			if (is_empty() || !occluders_present) {
 				return false;
 			}
 
@@ -159,6 +263,15 @@ public:
 
 	public:
 		static bool occlusion_jitter_enabled;
+
+		OcclusionCullGuard guard;
+
+		// False when the scenario has no occluders: nothing can be occluded and the buffer is not computed.
+		void set_occluders_present(bool p_present) {
+			occluders_present = p_present;
+			guard.set_no_occluders(!p_present);
+		}
+		bool has_occluders() const { return occluders_present; }
 
 		_FORCE_INLINE_ bool is_empty() const {
 			return sizes.is_empty();

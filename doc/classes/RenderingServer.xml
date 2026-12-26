@@ -4194,6 +4194,20 @@
 				[b]Note:[/b] When GPU utilization is low enough during a certain period of time, GPUs will decrease their power state (which in turn decreases core and memory clock speeds). This can cause the reported GPU time to increase if GPU utilization is kept low enough by a framerate cap (compared to what it would be at the GPU's highest power state). Keep this in mind when benchmarking using [method viewport_get_measured_render_time_gpu]. This behavior can be overridden in the graphics driver settings at the cost of higher power usage.
 			</description>
 		</method>
+		<method name="viewport_get_occlusion_culling_info">
+			<return type="Dictionary" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Returns what the occlusion culling guard knows about the given [param viewport]. The guard measures what occlusion culling costs and what it saves, and switches it off for a while when it does not pay for itself. See [member ProjectSettings.rendering/occlusion_culling/guard/enabled].
+				The dictionary has these keys:
+				- [code]state[/code]: [code]"disabled"[/code] (occlusion culling is not used in this viewport), [code]"off"[/code] (the guard is turned off), [code]"active"[/code], [code]"paused"[/code] (the guard switched occlusion culling off for now) or [code]"no_occluders"[/code] (the scene has no [OccluderInstance3D], so nothing is computed).
+				- [code]pause_reason[/code]: [code]"none"[/code], [code]"too_expensive"[/code] or [code]"not_worth"[/code]. Why the last pause happened.
+				- [code]pause_count[/code]: How many times the guard paused occlusion culling in this viewport.
+				- [code]update_cost_us[/code]: Estimated cost per frame in microseconds, averaged over the last measured window.
+				- [code]estimated_saving_us[/code]: Estimated time saved per frame in microseconds, from the number of occluded objects.
+				- [code]tested_objects[/code] and [code]occluded_objects[/code]: Average number of objects per frame that were tested, and how many of them were occluded.
+			</description>
+		</method>
 		<method name="viewport_get_render_info">
 			<return type="int" />
 			<param index="0" name="viewport" type="RID" />

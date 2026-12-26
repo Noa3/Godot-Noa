@@ -3353,6 +3353,20 @@
 			The [url=https://en.wikipedia.org/wiki/Bounding_volume_hierarchy]Bounding Volume Hierarchy[/url] quality to use when updating the acceleration structures on occluder changes. See also [member rendering/occlusion_culling/occlusion_rays_per_thread].
 			[b]Note:[/b] This property is only read when the project starts. To adjust the BVH build quality at runtime, use [method RenderingServer.viewport_set_occlusion_culling_build_quality].
 		</member>
+		<member name="rendering/occlusion_culling/guard/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the engine watches what occlusion culling costs and what it saves in every viewport that uses it. When it costs more than it saves (for example in an open scene where little is hidden), or when it takes more than [member rendering/occlusion_culling/guard/max_cost_ms] per frame, occlusion culling is switched off for a while. After [member rendering/occlusion_culling/guard/retry_seconds] it is tried again, with longer and longer pauses while it stays unhelpful.
+			Pausing only means that fewer objects are skipped. It never hides an object that would be visible without the guard. A scene without [OccluderInstance3D] nodes costs nothing for occlusion culling, with or without the guard.
+			Use [method RenderingServer.viewport_get_occlusion_culling_info] to see what the guard measured.
+		</member>
+		<member name="rendering/occlusion_culling/guard/max_cost_ms" type="float" setter="" getter="" default="3.0">
+			If occlusion culling takes more than this many milliseconds per frame on the CPU, the guard pauses it, however many objects it hides.
+		</member>
+		<member name="rendering/occlusion_culling/guard/retry_seconds" type="float" setter="" getter="" default="5.0">
+			How long the guard waits before it tries occlusion culling again after pausing it. The wait doubles each time the trial run is not worth it again, up to 12 times this value.
+		</member>
+		<member name="rendering/occlusion_culling/guard/saved_cost_per_object_us" type="float" setter="" getter="" default="8.0">
+			The time in microseconds that the guard counts as saved for each object that occlusion culling hides. This is a rough value for draw call and GPU work. If your scene has expensive objects (heavy shaders, many triangles), a higher value keeps occlusion culling running longer. Occlusion culling is paused when the estimated saving is smaller than its cost.
+		</member>
 		<member name="rendering/occlusion_culling/jitter_projection" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the projection used for rendering the occlusion buffer will be jittered. This can help prevent objects being incorrectly culled when visible through small gaps.
 		</member>

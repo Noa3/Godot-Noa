@@ -1644,6 +1644,19 @@ int RendererViewport::viewport_get_render_info(RID p_viewport, RSE::ViewportRend
 	return viewport->render_info.info[p_type][p_info];
 }
 
+Dictionary RendererViewport::viewport_get_occlusion_culling_info(RID p_viewport) {
+	Dictionary info;
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL_V(viewport, info);
+
+	RendererSceneOcclusionCull::HZBuffer *buffer = viewport->use_occlusion_culling ? RendererSceneOcclusionCull::get_singleton()->buffer_get_ptr(p_viewport) : nullptr;
+	if (buffer == nullptr) {
+		info["state"] = "disabled";
+		return info;
+	}
+	return buffer->guard.get_info();
+}
+
 void RendererViewport::viewport_set_debug_draw(RID p_viewport, RSE::ViewportDebugDraw p_draw) {
 	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
 	ERR_FAIL_NULL(viewport);

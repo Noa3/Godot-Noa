@@ -31,11 +31,137 @@
 #include "renderer_scene_occlusion_cull.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "servers/rendering/rendering_server.h"
 
 RendererSceneOcclusionCull *RendererSceneOcclusionCull::singleton = nullptr;
 
 bool RendererSceneOcclusionCull::HZBuffer::occlusion_jitter_enabled = false;
+
+OcclusionCullGuard::Settings OcclusionCullGuard::Settings::load() {
+	Settings settings;
+	settings.enabled = GLOBAL_GET("rendering/occlusion_culling/guard/enabled");
+	settings.max_cost_ms = GLOBAL_GET("rendering/occlusion_culling/guard/max_cost_ms");
+	settings.saved_cost_per_object_us = GLOBAL_GET("rendering/occlusion_culling/guard/saved_cost_per_object_us");
+	settings.retry_seconds = GLOBAL_GET("rendering/occlusion_culling/guard/retry_seconds");
+	return settings;
+}
+
+void OcclusionCullGuard::end_update(uint64_t p_usec) {
+	last_update_us = p_usec;
+}
+
+bool OcclusionCullGuard::begin_frame(const Settings &p_settings, uint64_t p_now_msec) {
+	// Take the counters of the previous frame in any case, so they cannot pile up.
+	const uint32_t tested = frame_tested.get();
+	const uint32_t culled = frame_culled.get();
+	frame_tested.sub(tested);
+	frame_culled.sub(culled);
+
+	if (!p_settings.enabled) {
+		state = STATE_OFF;
+		reason = REASON_NONE;
+		ran_last_frame = false;
+		return true;
+	}
+
+	if (no_occluders) {
+		// Nothing to measure. The module only checks cheaply whether occluders appeared.
+		state = STATE_NO_OCCLUDERS;
+		window_frames = 0;
+		window_update_us = window_tested = window_culled = 0;
+		ran_last_frame = false;
+		return true;
+	}
+
+	if (state == STATE_OFF || state == STATE_NO_OCCLUDERS) {
+		state = STATE_ACTIVE;
+		window_frames = 0;
+		window_update_us = window_tested = window_culled = 0;
+	}
+
+	if (state == STATE_PAUSED) {
+		if (p_now_msec < resume_at_msec) {
+			ran_last_frame = false;
+			return false;
+		}
+		// Time for a trial run: measure a full window again.
+		state = STATE_ACTIVE;
+		window_frames = 0;
+		window_update_us = window_tested = window_culled = 0;
+		ran_last_frame = false;
+	}
+
+	if (ran_last_frame) {
+		window_frames++;
+		window_update_us += last_update_us;
+		window_tested += tested;
+		window_culled += culled;
+		if (window_frames >= WINDOW_FRAMES) {
+			_evaluate(p_settings);
+			if (state == STATE_PAUSED) {
+				// Time-based back off: 5 s, 10 s, 20 s, ... up to MAX_BACKOFF_FACTOR times the base.
+				resume_at_msec = p_now_msec + uint64_t(p_settings.retry_seconds * backoff * 1000.0f);
+				ran_last_frame = false;
+				return false;
+			}
+		}
+	}
+
+	ran_last_frame = true;
+	return true;
+}
+
+void OcclusionCullGuard::_evaluate(const Settings &p_settings) {
+	const float frames = float(window_frames);
+	const float update_us = float(window_update_us) / frames;
+	const float avg_tested = float(window_tested) / frames;
+	const float avg_culled = float(window_culled) / frames;
+
+	const float cost_us = update_us + avg_tested * TEST_COST_US;
+	const float saving_us = avg_culled * p_settings.saved_cost_per_object_us;
+
+	info_cost_us = cost_us;
+	info_saving_us = saving_us;
+	info_tested = avg_tested;
+	info_culled = avg_culled;
+
+	window_frames = 0;
+	window_update_us = window_tested = window_culled = 0;
+
+	if (cost_us > p_settings.max_cost_ms * 1000.0f) {
+		reason = REASON_TOO_EXPENSIVE;
+	} else if (saving_us < cost_us) {
+		reason = REASON_NOT_WORTH;
+	} else {
+		reason = REASON_NONE;
+		backoff = 1.0f;
+		return;
+	}
+
+	state = STATE_PAUSED;
+	pause_count++;
+	if (pause_count > 1) {
+		backoff = MIN(backoff * 2.0f, MAX_BACKOFF_FACTOR);
+	}
+	print_verbose(vformat("Occlusion culling paused (%s): cost %.2f ms, estimated saving %.2f ms, %.0f of %.0f tested objects occluded. Retrying in %.0f s.",
+			reason == REASON_TOO_EXPENSIVE ? "too expensive" : "not worth it", cost_us / 1000.0f, saving_us / 1000.0f, avg_culled, avg_tested, p_settings.retry_seconds * backoff));
+}
+
+Dictionary OcclusionCullGuard::get_info() const {
+	static const char *state_names[] = { "off", "active", "paused", "no_occluders" };
+	static const char *reason_names[] = { "none", "too_expensive", "not_worth" };
+
+	Dictionary info;
+	info["state"] = state_names[state];
+	info["pause_reason"] = reason_names[reason];
+	info["pause_count"] = pause_count;
+	info["update_cost_us"] = info_cost_us;
+	info["estimated_saving_us"] = info_saving_us;
+	info["tested_objects"] = info_tested;
+	info["occluded_objects"] = info_culled;
+	return info;
+}
 
 void RendererSceneOcclusionCull::HZBuffer::clear() {
 	if (sizes.is_empty()) {

@@ -1854,6 +1854,10 @@ ProjectSettings::ProjectSettings() {
 			String("Please include this when reporting the bug on: https://github.com/godotengine/godot/issues"));
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/occlusion_culling/bvh_build_quality", PROPERTY_HINT_ENUM, "Low,Medium,High"), 1);
 	GLOBAL_DEF_RST("rendering/occlusion_culling/jitter_projection", true);
+	GLOBAL_DEF("rendering/occlusion_culling/guard/enabled", true);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/occlusion_culling/guard/max_cost_ms", PROPERTY_HINT_RANGE, "0.1,50,0.1,or_greater,suffix:ms"), 3.0f);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/occlusion_culling/guard/saved_cost_per_object_us", PROPERTY_HINT_RANGE, "0.1,500,0.1,or_greater,suffix:µs"), 8.0f);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/occlusion_culling/guard/retry_seconds", PROPERTY_HINT_RANGE, "0.5,300,0.5,or_greater,suffix:s"), 5.0f);
 
 	GLOBAL_DEF_RST("internationalization/rendering/force_right_to_left_layout_direction", false);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "internationalization/rendering/root_node_layout_direction", PROPERTY_HINT_ENUM, "Based on Application Locale,Left-to-Right,Right-to-Left,Based on System Locale"), 0);

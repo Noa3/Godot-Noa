@@ -291,6 +291,27 @@ ShaderTypes::ShaderTypes() {
 		shader_modes[RSE::SHADER_SPATIAL].functions["intersection"].stage_functions["report_intersection"] = report_func;
 	}
 
+	// Godot-Noa: shadow lookups for volume shaders (fog, light beams). Forward+ and Mobile only. Positions and directions are in view space.
+	{
+		using SF = ShaderLanguage::StageFunctionInfo;
+		auto add = [&](const char *p_name, ShaderLanguage::DataType p_return, ShaderLanguage::DataType p_arg0, const char *p_arg0_name, ShaderLanguage::DataType p_arg1 = ShaderLanguage::TYPE_VOID, const char *p_arg1_name = "") {
+			SF func;
+			func.skip_function = "vertex";
+			func.arguments.push_back(SF::Argument(p_arg0_name, p_arg0));
+			if (p_arg1 != ShaderLanguage::TYPE_VOID) {
+				func.arguments.push_back(SF::Argument(p_arg1_name, p_arg1));
+			}
+			func.return_type = p_return;
+			shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].stage_functions[p_name] = func;
+		};
+		add("shadow_find_directional", ShaderLanguage::TYPE_INT, ShaderLanguage::TYPE_VEC3, "to_light");
+		add("shadow_find_omni", ShaderLanguage::TYPE_INT, ShaderLanguage::TYPE_VEC3, "position");
+		add("shadow_find_spot", ShaderLanguage::TYPE_INT, ShaderLanguage::TYPE_VEC3, "position");
+		add("shadow_directional", ShaderLanguage::TYPE_FLOAT, ShaderLanguage::TYPE_INT, "light", ShaderLanguage::TYPE_VEC3, "position");
+		add("shadow_omni", ShaderLanguage::TYPE_FLOAT, ShaderLanguage::TYPE_INT, "light", ShaderLanguage::TYPE_VEC3, "position");
+		add("shadow_spot", ShaderLanguage::TYPE_FLOAT, ShaderLanguage::TYPE_INT, "light", ShaderLanguage::TYPE_VEC3, "position");
+	}
+
 	// spatial render modes
 	{
 		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({ PNAME("blend"), "mix", "add", "sub", "mul", "premul_alpha", "oit" });

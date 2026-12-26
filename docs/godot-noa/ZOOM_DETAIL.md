@@ -68,6 +68,14 @@ Shimmer for a quarter-pixel camera move: 0.5-4 with fade, 12-20 without (fabric 
 
 ## Testing on a PC
 
+**Zoom video.** `tests/video.gd` renders an even zoom (constant speed on a log scale, slight ease in and out) from a view 1 m wide to 1 µm per pixel, with `ZoomStrands` on and a scale bar with the current width. It steps frame by frame, so it is not real time: a frame is saved only after the surface has its new focus, the strands are built for it and two more frames were drawn, after a warm-up that compiles the shaders. Then it runs ffmpeg if there is one.
+
+```
+godot --path misc/noa/packages/zoom_detail --resolution 1920x1080 -s tests/video.gd -- --out=/tmp/zoom_video --seconds=14 --fps=60
+```
+
+Options: `--kind=fabric|skin`, `--width-start`, `--pixel-end`, `--tilt`, `--u`/`--v`, `--no-strands`, `--no-encode`, `--start-frame`/`--end-frame` (part of the frames), `--ease`.
+
 ```
 godot --headless --path misc/noa/packages/zoom_detail --import
 godot --headless --path misc/noa/packages/zoom_detail -s tests/run.gd                 # CPU checks, RESULT: PASS

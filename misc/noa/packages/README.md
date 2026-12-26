@@ -10,6 +10,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | `level_kit` | Level im Editor bauen wie mit ProBuilder: bearbeitbare Blöcke (Box, Treppe, Bogen, Tür, Zylinder), Extrudieren, Einrücken, Fasen, Schleifenschnitt, Textur pro Fläche, Kollision, Backen zu gewöhnlichen Knoten mit Lightmap-UVs |
 | `cloth_kit` | Stoff für Fahnen, Umhänge, Vorhänge und Tischdecken auf dem Soft Body von Jolt: Formen, Stoffarten, Wind (auch vom Wind Kit), einfache Körperformen für Figuren, Qualitätsstufen, Schlafen und Budget |
 | `soft_body_kit` | Weiches Gewebe für Figuren und Gegenstände: Wackelknochen, weiche Regionen auf dem Netz (im Editor angemalt, Gewebearten), freie Soft Bodies (Gelee, Kissen, Reifen), Kollisionskörper, Qualitätsstufen, Schlafen und Budget |
+| `destruction_kit` | Dinge, die kaputtgehen: Modell einmal im Editor in Stücke schneiden, Bindungen, die bei einem Stoß reißen, Stücke, die abfallen, Grenzen für lose Stücke |
 
 ## Aufbau eines Pakets
 

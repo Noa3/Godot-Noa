@@ -146,6 +146,34 @@ func _ready() -> void:
 		check(small_back, "exported smaller: the small file comes back when far away")
 	mat.albedo_texture = tex
 
+	# The shared memory budget (godot_noa/memory/budget/vram_mb): the queue is one of its consumers.
+	queue.release_all()
+	queue.memory_budget_mb = 0
+	var budget_img := Image.create(512, 512, false, Image.FORMAT_RGBA8)
+	var budget_rng := RandomNumberGenerator.new()
+	budget_rng.seed = 5
+	for y in 512:
+		for x in 512:
+			budget_img.set_pixel(x, y, Color(budget_rng.randf(), budget_rng.randf(), budget_rng.randf()))
+	budget_img.save_png("user://queue_budget.png")
+	var budget_tex := ImageTexture.create_from_image(budget_img)
+	budget_tex.take_over_path("user://queue_budget.png")
+	mat.albedo_texture = budget_tex
+	camera.position = Vector3(0, 0, 0.5)
+	var got_budget := await wait_for(func(): return queue.get_scale_for_path("user://queue_budget.png") == 4, 90.0)
+	check(got_budget and queue.get_used_bytes() > 1000000, "budget test: a 2048 pixel texture is held (%d bytes)" % queue.get_used_bytes())
+	ProjectSettings.set_setting("godot_noa/memory/budget/vram_mb", 1)
+	await get_tree().create_timer(1.0).timeout
+	check(queue.get_scale_for_path("user://queue_budget.png") == 4, "over the shared budget, but quality loss is not allowed: nothing is taken back")
+	ProjectSettings.set_setting("godot_noa/memory/budget/allow_quality_loss", true)
+	var gave_back := await wait_for(func(): return queue.get_scale_for_path("user://queue_budget.png") == 1 and mat.albedo_texture == budget_tex, 10.0)
+	check(gave_back and queue.get_used_bytes() == 0, "quality loss allowed: the registry takes the enlarged texture back")
+	await get_tree().create_timer(1.5).timeout
+	check(queue.get_scale_for_path("user://queue_budget.png") == 1, "and the queue does not make it again while the room is too small")
+	ProjectSettings.set_setting("godot_noa/memory/budget/vram_mb", 0)
+	ProjectSettings.set_setting("godot_noa/memory/budget/allow_quality_loss", false)
+	mat.albedo_texture = tex
+
 	# Leaving the tree gives the textures back.
 	queue.memory_budget_mb = 0
 	mat.albedo_texture = tex

@@ -3100,6 +3100,9 @@
 		<member name="rendering/gl_compatibility/item_buffer_size" type="int" setter="" getter="" default="16384">
 			Maximum number of canvas items commands that can be drawn in a single viewport update. If more render commands are issued they will be ignored. Decreasing this limit may improve performance on bandwidth limited devices. Increase this limit if you find that not all objects are being drawn in a frame.
 		</member>
+		<member name="rendering/gl_compatibility/linear_shadowed_light_sum" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Compatibility renderer adds the first light that casts shadows (a [DirectionalLight3D], or an [OmniLight3D] or [SpotLight3D] when no directional light casts shadows) to the other light in linear color space, and encodes the sum once. Without this, both are encoded separately and added, which makes surfaces lit by a shadow-casting light brighter than in Forward+ and Mobile. Further shadow-casting lights on the same object are still added after encoding. Requires a restart.
+		</member>
 		<member name="rendering/gl_compatibility/nvidia_disable_threaded_optimization" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.

@@ -33,9 +33,15 @@
 #ifdef TOOLS_ENABLED
 
 #include "../editor/gdscript_editor_language.h"
+#include "../editor/gdscript_native_export.h"
 #include "../gdscript.h"
+#include "../gdscript_analyzer.h"
 #include "../gdscript_native.h"
+#include "../gdscript_native_runtime.h"
+#include "../gdscript_parser.h"
+#include "../gdscript_precompiled.h"
 
+#include "core/os/os.h"
 #include "tests/test_macros.h"
 
 namespace GDScriptTests {
@@ -100,6 +106,225 @@ TEST_CASE("[Modules][GDScript][Native] a script without @native gets no native d
 	for (const EditorLanguage::Diagnostic &d : diagnostics) {
 		CHECK(d.code != "NATIVE_FUNCTION_NOT_TRANSLATABLE");
 	}
+	GDScriptLanguage::get_singleton()->finish();
+}
+
+static const char *native_diff_source = R"(extends RefCounted
+
+var counter: int = 0
+var values := PackedFloat32Array([1.5, 2.5, 3.5, 4.5])
+var points := PackedVector3Array([Vector3(1, 2, 3), Vector3(-4, 5, 0.5)])
+
+@native
+func mul_add(a: int, b: int) -> int:
+	return a * b + a - b
+
+@native
+func divide(a: int, b: int) -> int:
+	return a / b
+
+@native
+func modulo(a: int, b: int) -> int:
+	return a % b
+
+@native
+func mix(x: float, y: float) -> float:
+	var r := 0.0
+	for i in range(10):
+		r += x * y / (i + 1.0) - r * 0.25
+	return r
+
+@native
+func sum_values() -> float:
+	var s := 0.0
+	for i in range(values.size()):
+		s += values[i] * 2.0
+	return s
+
+@native
+func read_at(i: int) -> float:
+	return values[i]
+
+@native
+func write_at(i: int, v: float) -> void:
+	values[i] = v
+
+@native
+func bump(n: int) -> int:
+	for i in range(n):
+		counter += i * i
+	return counter
+
+@native
+func vec(a: Vector3, k: float) -> Vector3:
+	var v := a * k + Vector3(1, 2, 3)
+	return v
+
+@native
+func vec_value(i: int) -> float:
+	var p := points[i]
+	return p.x * p.y + p.z
+)";
+
+struct NativeDiffErrors {
+	Vector<String> messages;
+	ErrorHandlerList handler;
+
+	static void _catch(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		static_cast<NativeDiffErrors *>(p_self)->messages.push_back(vformat("%d: %s", p_line, p_error));
+	}
+
+	NativeDiffErrors() {
+		handler.errfunc = _catch;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+
+	~NativeDiffErrors() {
+		remove_error_handler(&handler);
+	}
+};
+
+static Variant native_diff_call(Object *p_object, const StringName &p_method, const Vector<Variant> &p_args) {
+	Vector<const Variant *> storage;
+	for (const Variant &a : p_args) {
+		storage.push_back(&a);
+	}
+	Callable::CallError error;
+	return p_object->callp(p_method, (const Variant **)storage.ptr(), storage.size(), error);
+}
+
+TEST_CASE("[Modules][GDScript][Native] native functions give the same results and errors as the VM") {
+	GDScriptLanguage::get_singleton()->init();
+
+	const String source = native_diff_source;
+	const String vm_path = "res://native_diff_vm.gd";
+	const String native_path = "res://native_diff_native.gd";
+
+	// Translate the functions the way an export does.
+	GDScriptParser parser;
+	REQUIRE(parser.parse(source, native_path, false) == OK);
+	GDScriptAnalyzer analyzer(&parser);
+	REQUIRE(analyzer.analyze() == OK);
+	Vector<GDScriptNative::LibraryFunction> functions;
+	Vector<GDScriptNative::Issue> issues;
+	GDScriptNative::translate_script(&parser, native_path, GDScriptPrecompiled::hash_source(source, Vector<uint8_t>()), 0, functions, issues);
+	for (const GDScriptNative::Issue &issue : issues) {
+		MESSAGE(issue.message);
+	}
+	REQUIRE(issues.is_empty());
+	REQUIRE(functions.size() == 10);
+
+	// Build the library with a C compiler of this computer (the test is skipped when there is none).
+	HashSet<String> features;
+	features.insert("linux");
+	features.insert("x86_64");
+	GDScriptNativeExport::Target target;
+	String reason;
+	if (!GDScriptNativeExport::get_target(features, target, reason)) {
+		GDScriptLanguage::get_singleton()->finish();
+		return;
+	}
+	GDScriptNativeExport::Compiler compiler;
+	if (!OS::get_singleton()->has_feature("linux") || !GDScriptNativeExport::find_compiler(String(), target, compiler, reason)) {
+		MESSAGE("No C compiler found, the differential test is skipped.");
+		GDScriptLanguage::get_singleton()->finish();
+		return;
+	}
+	String library;
+	String log;
+	bool from_cache = false;
+	const String cache_dir = OS::get_singleton()->get_cache_path().path_join("gdscript_native_test");
+	const Error build_err = GDScriptNativeExport::build_library(functions, target, compiler, library, from_cache, log, cache_dir);
+	if (build_err != OK) {
+		MESSAGE(log);
+	}
+	REQUIRE(build_err == OK);
+
+	// One script runs in the VM (made before the library is known), one with the native functions.
+	Ref<GDScript> vm_script;
+	vm_script.instantiate();
+	vm_script->set_source_code(source);
+	vm_script->set_path_cache(vm_path);
+	REQUIRE(vm_script->reload() == OK);
+
+	REQUIRE(GDScriptNativeRuntime::load_library(library) == OK);
+	Ref<GDScript> native_script;
+	native_script.instantiate();
+	native_script->set_source_code(source);
+	native_script->set_path_cache(native_path);
+	REQUIRE(native_script->reload() == OK);
+
+	Callable::CallError error;
+	Variant vm_variant = Object::cast_to<Object>(vm_script.ptr())->callp("new", nullptr, 0, error);
+	Variant native_variant = Object::cast_to<Object>(native_script.ptr())->callp("new", nullptr, 0, error);
+	Object *vm_object = vm_variant;
+	Object *native_object = native_variant;
+	REQUIRE(vm_object != nullptr);
+	REQUIRE(native_object != nullptr);
+
+	struct Call {
+		const char *method;
+		Vector<Variant> args;
+	};
+	const int64_t max = INT64_MAX;
+	const int64_t min = INT64_MIN;
+	const Call calls[] = {
+		{ "mul_add", { 3, 4 } },
+		{ "mul_add", { max, 2 } }, // Overflow wraps around.
+		{ "mul_add", { min, 3 } },
+		{ "mul_add", { max, max } },
+		{ "divide", { 7, 2 } },
+		{ "divide", { -7, 2 } },
+		{ "divide", { 7, 0 } }, // Error, the function ends and returns the default value.
+		{ "modulo", { 7, 3 } },
+		{ "modulo", { -7, 3 } },
+		{ "modulo", { 7, 0 } },
+		{ "mix", { 1.5, 2.25 } },
+		{ "mix", { -0.0, 3.0 } },
+		{ "mix", { 1e300, 1e300 } },
+		{ "sum_values", {} },
+		{ "read_at", { 2 } },
+		{ "read_at", { -1 } }, // Negative indices count from the end.
+		{ "read_at", { 4 } }, // Out of bounds.
+		{ "read_at", { -5 } },
+		{ "write_at", { 1, 9.5 } },
+		{ "write_at", { 7, 1.0 } }, // Out of bounds.
+		{ "sum_values", {} },
+		{ "bump", { 10 } },
+		{ "bump", { 5 } },
+		{ "vec", { Vector3(1, 2, 3), 0.5 } },
+		{ "vec", { Vector3(1e30, -1e30, 0), 1e30 } },
+		{ "vec_value", { 0 } },
+		{ "vec_value", { 1 } },
+		{ "vec_value", { 2 } }, // Out of bounds.
+	};
+
+	const uint64_t calls_before = GDScriptNativeRuntime::get_call_count();
+	int call_total = 0;
+	for (const Call &call : calls) {
+		call_total++;
+		NativeDiffErrors vm_errors;
+		const Variant expected = native_diff_call(vm_object, call.method, call.args);
+		const Vector<String> expected_messages = vm_errors.messages;
+		vm_errors.messages.clear();
+		const Variant actual = native_diff_call(native_object, call.method, call.args);
+
+		INFO(call.method);
+		CHECK_MESSAGE(expected.hash_compare(actual), vformat("%s: VM gives %s, native gives %s", call.method, expected, actual));
+		CHECK(vm_errors.messages == expected_messages);
+	}
+
+	// All calls on the second object really ran native code (and none on the first).
+	CHECK(GDScriptNativeRuntime::get_call_count() - calls_before == (uint64_t)call_total);
+
+	// The state of both objects must be the same afterwards.
+	for (const char *property : { "counter", "values", "points" }) {
+		CHECK_MESSAGE(vm_object->get(property).hash_compare(native_object->get(property)), property);
+	}
+
+	// Without the library a script of another path runs in the VM only.
+	GDScriptNativeRuntime::unload_for_tests();
 	GDScriptLanguage::get_singleton()->finish();
 }
 

@@ -44,7 +44,9 @@ class Surface:
 ## [param distances]: the distance of every ring along the curve, in meters.
 ## [param width_scale] and [param height_scale]: one factor per ring for the profile's x and y (empty means 1).
 ## [param settings] keys: closed_loop (bool, the last ring joins the first), uv_scale (Vector2: meters per texture repeat
-## along the curve in x, repeats across the profile in y), offset (Vector2: shift of the profile).
+## along the curve in x, repeats across the profile in y), offset (Vector2: shift of the profile), ground
+## (a [SplineGround]) and to_world (the Transform3D from the frames' space to world space) for profile points that
+## are draped onto the ground.
 ## Returns an Array with one [Surface] per surface number of the profile (empty surfaces have no indices),
 ## or an empty Array when there is nothing to build.
 static func sweep(profile: SplineProfile, frames: Array[Transform3D], distances: PackedFloat32Array, width_scale: PackedFloat32Array, height_scale: PackedFloat32Array, settings: Dictionary) -> Array:
@@ -58,6 +60,10 @@ static func sweep(profile: SplineProfile, frames: Array[Transform3D], distances:
 	var closed_loop: bool = settings.get("closed_loop", false)
 	var uv_scale: Vector2 = settings.get("uv_scale", Vector2.ONE)
 	var offset: Vector2 = settings.get("offset", Vector2.ZERO)
+	var ground: SplineGround = settings.get("ground", null)
+	var to_world: Transform3D = settings.get("to_world", Transform3D.IDENTITY)
+	var from_world := to_world.affine_inverse()
+	var drape := ground != null and ground.is_active() and profile.has_conform()
 	var pts := profile.points
 	var count := pts.size()
 
@@ -123,10 +129,19 @@ static func sweep(profile: SplineProfile, frames: Array[Transform3D], distances:
 				var normal := (right * n2.x + up * n2.y).normalized()
 				var w := -1.0 if normal.cross(forward).dot(d3) < 0.0 else 1.0
 				var v := (edge_v0[e] if end == 0 else edge_v1[e]) / maxf(run_lengths[run_of[e]], 0.0001)
-				surface.vertices.push_back(frame.origin + right * ((p.x + offset.x) * ws) + up * ((p.y + offset.y) * hs))
+				var position := frame.origin + right * ((p.x + offset.x) * ws) + up * ((p.y + offset.y) * hs)
+				if drape and profile.is_conform((e + end) % count):
+					var world := to_world * position
+					var h := ground.height_at(world)
+					if not is_nan(h):
+						world.y = h + profile.conform_offset
+						position = from_world * world
+				surface.vertices.push_back(position)
 				surface.normals.push_back(normal)
 				surface.tangents.append_array(PackedFloat32Array([forward.x, forward.y, forward.z, w]))
 				surface.uvs.push_back(Vector2(u, v * uv_scale.y))
+	if drape:
+		_normals_from_geometry(profile, surfaces, ring_count, edges, per_ring, slot, closed_loop)
 	for r in range(1, ring_count):
 		for e in edges:
 			var s := profile.get_edge_surface(e)
@@ -141,6 +156,27 @@ static func sweep(profile: SplineProfile, frames: Array[Transform3D], distances:
 		var last := rings - 1
 		_cap(profile, cap_surface, frames[last], width_scale[last] if width_scale.size() > last else 1.0, height_scale[last] if height_scale.size() > last else 1.0, true, offset)
 	return surfaces
+
+
+# Edges with a draped point have a shape the profile does not know: take their normals from the real vertices
+# (edge direction across, ring to ring direction along). The normal points to the left of the walking direction.
+static func _normals_from_geometry(profile: SplineProfile, surfaces: Array, ring_count: int, edges: int, per_ring: PackedInt32Array, slot: PackedInt32Array, closed_loop: bool) -> void:
+	var count := profile.points.size()
+	for e in edges:
+		if not (profile.is_conform(e) or profile.is_conform((e + 1) % count)):
+			continue
+		var s := profile.get_edge_surface(e)
+		var surface: Surface = surfaces[s]
+		for end in 2:
+			for r in ring_count:
+				var prev_ring := (r - 1 + ring_count) % ring_count if closed_loop else maxi(r - 1, 0)
+				var next_ring := (r + 1) % ring_count if closed_loop else mini(r + 1, ring_count - 1)
+				var i := r * per_ring[s] + slot[e] + end
+				var along := surface.vertices[next_ring * per_ring[s] + slot[e] + end] - surface.vertices[prev_ring * per_ring[s] + slot[e] + end]
+				var across := surface.vertices[r * per_ring[s] + slot[e] + 1] - surface.vertices[r * per_ring[s] + slot[e]]
+				var n := across.cross(along)
+				if n.length_squared() > 1e-12:
+					surface.normals[i] = n.normalized()
 
 
 static func _cap(profile: SplineProfile, surface: Surface, frame: Transform3D, ws: float, hs: float, at_end: bool, offset: Vector2) -> void:

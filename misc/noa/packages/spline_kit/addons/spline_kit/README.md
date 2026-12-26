@@ -2,13 +2,21 @@
 
 Werkzeuge rund um Kurven, aufgesetzt auf Godots eigene `Path3D` und `Curve3D` (kein zweites Kurvenformat). Optionales Paket für Godot-Noa, nur GDScript und Shader, läuft in jedem Build des Forks.
 
-Teil 1 (diese Version):
+Teil 1 (Version 1.0):
 
 - **RibbonLine3D**: eine Linie durch Punkte, das Gegenstück zu Unitys *Line Renderer*.
 - **RibbonTrail3D**: eine Spur, die dem Elternknoten folgt, das Gegenstück zu Unitys *Trail Renderer*. Auch Reifenspuren auf dem Boden.
 - **SplineMesh3D** mit **SplineProfile**: ein Querschnitt, der an einer `Path3D` entlang gezogen wird: Straße mit Bordstein, Zaunlatte, Rohr oder Kabel, Mauer, Flussbett.
 
-Folgt in weiteren Teilen: Objekte entlang der Kurve (Zaunpfosten, Laternen, Gleisschwellen), Anpassung ans Gelände, Editor-Werkzeuge (Tangenten-Modi, Breite je Punkt), Folgen der Kurve im Spiel, Import von Unitys Splines.
+Teil 2 (Version 1.1):
+
+- **SplineScatter3D** mit **SplinePiece**: Objekte entlang der Kurve (Zaunpfosten, Laternen, Bäume, Schwellen), mit eigenen Start-, End- und Eckstücken.
+- **Anpassung ans Gelände** (`SplineGround`): Straße, Zaun und Objekte folgen dem Boden, die Straßenkante geht weich in den Hang über.
+- **Wasser-Shader** `spline_water.gdshader` für Flüsse und Kanäle.
+- Neue Demo mit Hügeln, Himmel, Straße, Zaun, Laternen, Bäumen und Fluss, alles per Code erzeugt (keine fremden Texturen).
+- `SplineMesh3D` wählt Abschnittslänge und Detailstufen jetzt selbst nach der Länge der Straße.
+
+Folgt in weiteren Teilen: Editor-Werkzeuge (Tangenten-Modi, Breite je Punkt, Kreuzungen), Folgen der Kurve im Spiel, 2D, Import von Unitys Splines.
 
 ## Installieren
 
@@ -78,14 +86,43 @@ Fertige Profile: `SplineProfile.road(breite, bordhöhe, bordbreite)` (Fläche 0 
 | `width_curve`, `height_curve` | Breite und Höhe des Profils entlang der Kurve (Fluss wird breiter, Straße läuft aus) |
 | `offset` | Profil verschieben (x rechts, y hoch), zum Beispiel zwei Zaunlatten übereinander |
 | `uv_length`, `uv_across` | Meter je Texturwiederholung entlang, Wiederholungen quer. Die V-Koordinate läuft je Flächennummer von 0 bis 1 über das Profil |
-| `section_length` | Schneidet das Netz in Stücke dieser Länge, jedes wird einzeln abgeschnitten |
-| `lod_distance`, `lod_segment_factor` | hinter dieser Entfernung benutzt ein Stück eine gröbere Kopie seiner selbst |
+| `auto_detail` | (an) wählt Abschnittslänge, Detailabstand und Chunk-Größe selbst nach der Länge der Strecke. Unter 200 m bleibt es ein Netz, darüber 50-m-Stücke nah und grobe 400-m-Stücke weit weg. Eigene Werte unten gewinnen. Aus: 0 heißt "aus" |
+| `section_length` | Schneidet das Netz in Stücke dieser Länge, jedes wird einzeln abgeschnitten (0 = automatisch) |
+| `lod_distance`, `lod_segment_factor` | hinter dieser Entfernung zeichnet ein einziges grobes Netz mehrere Stücke auf einmal (0 = automatisch) |
+| `lod_chunk_length` | Länge eines groben Netzes (0 = acht Abschnitte) |
+| `lod_cast_shadow` | ob die groben Netze Schatten werfen (aus, weil jede Schattenkaskade alles erneut zeichnet) |
 | `view_distance` | weiter entfernte Stücke werden nicht gezeichnet |
 | `generate_collision`, `collision_layer`, `collision_mask` | ein StaticBody3D je Stück mit Dreiecksnetz-Form. Im Editor nur mit `collision_in_editor` |
 
 `bake_mesh()` baut die ganze Strecke als ein `ArrayMesh` (zum Speichern als Ressource oder zum Export).
 
-Grenzen in Teil 1: Gabelungen und Kreuzungen gibt es noch nicht (eine Kurve = ein Strang), die Kurve folgt nicht automatisch dem Gelände, und die Kollision ist ein Dreiecksnetz (genau, aber nicht so schnell wie Primitive).
+Der Detailwechsel hängt an der aktuellen 3D-Kamera und läuft jedes Bild (ein paar Vergleiche je Chunk). Im Editor ohne Kamera bleibt alles fein. Für einen anderen Betrachter `update_lod(weltposition)` selbst aufrufen. Gemessen an einer 2 km langen Straße mit drei Materialien (Draws im Bild, Compatibility, Kamera am Anfang): ein Netz 2, 50-m-Stücke ohne Stufen 82, mit Automatik 26. Mit Sonnenschatten 8, 90 und 34.
+
+Grenzen: Gabelungen und Kreuzungen gibt es noch nicht (eine Kurve = ein Strang), und die Kollision ist ein Dreiecksnetz (genau, aber nicht so schnell wie Primitive).
+
+### Gelände
+
+Unter **Ground** kann `SplineMesh3D` dem Boden folgen: `ground_mode` = `RAYCAST` (Physik-Strahl, `ground_mask`) oder `METHOD` (ein Knoten mit `get_height_at(Vector3) -> float`, zum Beispiel BBTerrain, per `ground_node`). Die Höhen werden bei jedem Neubau einmal gemessen und geglättet (`ground_smoothing`). `ground_offset` hebt die Straße minimal an, `ground_cut` begrenzt, wie tief sie in einen Hang schneiden darf, `ground_bank` neigt sie quer zum Hang (0 = nie, 1 = voll). Profilpunkte mit `conform` (bei `SplineProfile.road(..., schulter)` die weiche Schulter) legen sich auf den Boden, statt starr mitzugehen, und ihre Normalen werden neu berechnet.
+
+## SplineScatter3D und SplinePiece
+
+`SplineScatter3D` unter eine `Path3D` stellen und ein `SplinePiece` (Mesh oder Szene, Versatz, Drehung, Größe) als `body` setzen. Die Stücke stehen im Abstand `spacing` entlang der Kurve, auf `side` (Mitte, links, rechts, beide) mit `lateral_offset`. Zusätzlich `start_piece`, `end_piece` und `corner_piece` (an Knicken ab `corner_angle`).
+
+| Einstellung | Bedeutung |
+| --- | --- |
+| `spacing`, `even_spacing`, `spacing_jitter` | Abstand; gleichmäßig auf die Länge verteilt oder fest, mit Streuung |
+| `start_distance`, `end_distance` | Abstand zu Anfang und Ende freilassen |
+| `lateral_offset`, `lateral_jitter`, `height_offset` | seitlich und in der Höhe versetzen |
+| `align_to_curve`, `face_curve`, `yaw_degrees`, `random_yaw_degrees` | Ausrichtung (Laterne zur Straße gedreht, Bäume zufällig) |
+| `scale_min`, `scale_max`, `seed` | Größenstreuung, reproduzierbar |
+| `ground_mode`, `ground_mask`, `ground_node`, `align_to_ground` | Stücke auf den Boden setzen und optional zur Bodenneigung kippen |
+| `section_length`, `view_distance`, `cast_shadow` | Meshes laufen als MultiMesh je Abschnitt (wenige Draws), Szenen als einzelne Instanzen |
+
+`compute_plan()` / `get_plan()` liefern die Plätze, `get_object_count()` die Anzahl.
+
+## Demo
+
+`demo/spline_demo.tscn` baut eine kleine Landschaft nur aus Code: Hügel mit Gras, Erde und Fels, Fluss mit Wasser-Shader (Tiefe, Brechung, Schaum am Ufer), Straße mit abgenutzten Markierungen, Rissen, Bordstein und weicher Schulter auf dem Boden, Holzzaun, Laternen, Bäume, Felsen und zwei Bremsspuren (`RibbonLine3D`). Texturen und Modelle werden zur Laufzeit erzeugt, es gibt keine fremden Dateien. Der Wasser-Shader nutzt Bildschirm- und Tiefentextur und fällt in Compatibility auf eine einfachere Brechung zurück.
 
 ## Ursprung
 

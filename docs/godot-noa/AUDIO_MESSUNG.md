@@ -53,3 +53,7 @@ Was gemacht wurde:
 `audio/voices/max_real_voices` (alle 2D/3D-Player) und `audio/voices/max_per_sound` (gleicher Stream, z. B. 8 gleiche Schritte), beide Standard 0 = kein Limit. `AudioStreamPlayer2D/3D.priority` (0 = wichtigste, Standard 128). Es zählen zuerst die Priorität, dann die Lautstärke am Hörer; wer schon echt ist, bleibt (Bonus 1,4), damit zwei gleich laute Stimmen nicht jedes Bild wechseln. Stumm gestellte Stimmen laufen leise weiter (Schleifen werden mit `virtual_loops` nicht einmal dekodiert) und sind rechtzeitig wieder da.
 
 Test (Cloud): 100 gleiche Töne in 2 bis 101 m Abstand, RMS der Aufnahme: alle 100 = 0,889; nur die 8 nächsten existieren = 0,3661; alle 100 mit `max_per_sound=8` = 0,3661; dasselbe, aber die fernste Quelle hat Priorität 0 = 0,3249 (die fernste ersetzt die achte).
+
+## Kopfhörer-Modus (`audio/general/3d_binaural_headphones`)
+
+500 hörbare 3D-Quellen, Dummy-Treiber: Audio-Thread 26,4 % ohne, 37,8 % mit Kopfhörer-Modus (je Stimme eine Verzögerung für beide Ohren und je ein Tiefpass). Hauptthread unverändert (2,2 % / 2,3 %). Bei 2000 Quellen 55,9 % gegen 64,7 %.

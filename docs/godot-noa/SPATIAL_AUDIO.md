@@ -52,3 +52,27 @@ Messung (Dummy-Treiber, Sinus plus 6 kHz, Wand zwischen Hörer und Quelle, Wand 
 | mit Wand | 0,0379 (-8,7 dB) | 0,0073 (-18 dB) |
 
 Der Übergang dauert etwa 0,5 s ohne Sprung. 2D: -6 dB pro Wand, ebenso glatt. 400 verdeckte Quellen: Physikschritt 1,1 ms im Mittel mit Budget 64, alle Werte nach etwa 5 s bekannt.
+
+## Lautsprechermodus und Kopfhörer
+
+**Wählbarer Modus.** `audio/driver/speaker_mode` (Standard „Automatisch“) oder zur Laufzeit `AudioServer.set_speaker_mode_override(mode)`. Das Spiel mischt dann für Stereo, 3.1, 5.1 oder 7.1 und rechnet das Ergebnis auf die Kanäle des Geräts um (`servers/audio/audio_speaker_convert.*`): mehr Kanäle als das Gerät werden abgemischt (Mitte und hintere Kanäle mit 0,707 nach links und rechts, den Subwoofer-Kanal lässt man weg, weil Godots LFE jeden 3D-Ton voll bekommt), weniger Kanäle spielen nur über die vorderen Lautsprecher. So kann ein Spiel eine Lautsprecherwahl anbieten, und ein Entwickler ohne 5.1-Anlage hört, wie sein Mix auf zwei Lautsprechern klingt. Ohne die Einstellung ändert sich nichts.
+
+Gemessen (Dummy-Treiber, Quelle hinten links, Effektivwerte je Ausgangskanal):
+
+| Fall | L | R | C | LFE | RL | RR |
+|---|---|---|---|---|---|---|
+| Gerät 5.1, automatisch | 0,082 | 0,000 | 0,023 | 0,259 | 0,219 | 0,109 |
+| Gerät Stereo, Spiel 5.1 | 0,253 | 0,094 | | | | |
+| Gerät 5.1, Spiel Stereo | 0,219 | 0,139 | 0 | 0 | 0 | 0 |
+
+(0,253 = 0,082 + 0,707 · 0,023 + 0,707 · 0,219, die Abmischung stimmt.)
+
+**Mitte und LFE je Quelle.** `AudioStreamPlayer3D.surround_center_level` und `surround_lfe_level` (0 bis 1, Standard 1). Mitte 0,5 halbiert den Mittenkanal (0,158 auf 0,079), LFE 0 schaltet den Subwoofer für diesen Ton ab. Für Busse kommt das mit dem Mixer-Thread.
+
+**Kopfhörer-Modus.** `audio/general/3d_binaural_headphones` (aus) oder `AudioServer.set_binaural_headphones(true)`. Bei Stereo-Ausgabe bekommt jede 3D-Quelle Laufzeit und Dämpfung zwischen den Ohren: das abgewandte Ohr hört später (bis ca. 0,66 ms, Woodworth-Formel) und dumpfer (Tiefpass bis ca. 1,8 kHz bei seitlichen Quellen), Quellen von hinten sind auf beiden Ohren etwas dumpfer. Breite Quellen (`spread`) bekommen weniger davon. Musik, Oberflächentöne, 2D-Töne und Busse bleiben unberührt. Das ist die leichte Variante ohne gespeicherte Kopfmodelle (keine Lizenzfrage); Steam Audio (HRTF) wäre die genauere hinter derselben Einstellung.
+
+Gemessen (Sinus 440 Hz + 6 kHz, Quelle 3 m rechts): linkes Ohr 30 Samples (0,68 ms) später und 6-kHz-Anteil -11 dB gegenüber rechts. Beim Kreisen einer Quelle um den Hörer (2 m, 3 s je Runde) wird der Pegelverlauf nicht rauer als ohne Modus (zweite Differenz 502 gegen 500, links). Kosten: 500 gleichzeitig hörbare 3D-Stimmen 26,4 % → 37,8 % eines Kerns im Audio-Thread (ca. +0,02 % je Stimme).
+
+**Nicht gemacht.** Eine Aufweitung für zwei Lautsprecher (Crosstalk-Auslöschung) ist nicht dabei: sie klingt nur auf der Mittelachse gut, und ein Mid/Side-Effekt für Busse gibt es schon (`AudioEffectStereoEnhance`).
+
+**Test.** `tools/godot-noa/speaker_test` (siehe README dort): spielt jeden Lautsprecher mit eigener Anzahl Pieptöne und schreibt den Namen auf den Bildschirm, mit Auswahl des Modus und des Kopfhörer-Modus.

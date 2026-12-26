@@ -126,6 +126,8 @@ private:
 
 	float panning_strength = 1.0f;
 	int priority = 128;
+	float surround_center_level = 1.0f;
+	float surround_lfe_level = 1.0f;
 
 	LocalVector<AudioSourceModifier3D *> source_modifiers;
 	float cached_global_panning_strength = 0.5f;
@@ -141,6 +143,9 @@ private:
 	float last_linear_attenuation = 0.0f;
 	float last_filter_cutoff = 0.0f;
 	bool last_update_valid = false;
+	// Headphone mode: delay and low-pass of each ear that were last sent to the audio server (on, delay left, delay right, cutoff left, cutoff right).
+	float last_binaural[5] = {};
+	bool binaural_active_on_server = false;
 
 protected:
 	// Where the sound of this player comes from, as heard by one listener. A node that
@@ -237,6 +242,11 @@ public:
 
 	void set_priority(int p_priority);
 	int get_priority() const;
+
+	void set_surround_center_level(float p_level);
+	float get_surround_center_level() const;
+	void set_surround_lfe_level(float p_level);
+	float get_surround_lfe_level() const;
 
 	void set_panning_strength(float p_panning_strength);
 	float get_panning_strength() const;

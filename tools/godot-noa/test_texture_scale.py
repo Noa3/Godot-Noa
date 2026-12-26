@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -60,7 +61,9 @@ def main():
         (work / "empty" / "project.godot").write_text("config_version=5\n")
 
         run([editor, "--headless", "--path", project, "--import"], env=env)
-        r = run([editor, "--headless", "--path", project, "--script", HERE / "tests" / "make_scale_fixtures.gd"], env=env)
+        r = run(
+            [editor, "--headless", "--path", project, "--script", HERE / "tests" / "make_scale_fixtures.gd"], env=env
+        )
         if "FIXTURE: texture scale done" not in r.stdout:
             sys.stdout.write((r.stdout + r.stderr)[-3000:])
             sys.exit("Test setup error: fixtures were not made.")
@@ -74,12 +77,20 @@ def main():
                     sys.exit(f"Test setup error: {old!r} not in {imp.name}")
                 text = text.replace(old, new)
             imp.write_text(text)
+            # The editor only reimports when the .import file looks newer than what it saw: make it newer.
+            later = time.time() + 10
+            os.utime(imp, (later, later))
+            for old in (project / ".godot" / "imported").glob(f"{Path(name).name}.png-*"):
+                old.unlink()
 
         mips = {"mipmaps/generate=false": "mipmaps/generate=true"}
         set_import("vram_mips", {"compress/mode=0": "compress/mode=2", **mips})
         set_import("lossless_mips", mips)
         set_import("normal_2d", {"compress/normal_map=0": "compress/normal_map=1"})
-        set_import("keep_me", {"compress/mode=0": "compress/mode=2", **mips, "export/lower_resolution=0": "export/lower_resolution=1"})
+        set_import(
+            "keep_me",
+            {"compress/mode=0": "compress/mode=2", **mips, "export/lower_resolution=0": "export/lower_resolution=1"},
+        )
         set_import("force_eighth", {**mips, "export/lower_resolution=0": "export/lower_resolution=4"})
         set_import("folder/excluded", {"compress/mode=0": "compress/mode=2", **mips})
         run([editor, "--headless", "--path", project, "--import"], env=env)
@@ -101,14 +112,29 @@ def main():
             return pack, r.stdout + r.stderr
 
         def read(pack):
-            r = run([editor, "--headless", "--path", work / "empty", "--script", HERE / "tests" / "check_scale.gd", "--", pack], env=env)
+            r = run(
+                [
+                    editor,
+                    "--headless",
+                    "--path",
+                    work / "empty",
+                    "--script",
+                    HERE / "tests" / "check_scale.gd",
+                    "--",
+                    pack,
+                ],
+                env=env,
+            )
             rows = {}
             for line in r.stdout.splitlines():
                 if line.startswith("PACK:ERROR"):
                     failures.append(f"engine could not load {pack.name}: {line}")
-                if line.startswith("CTEX:"):
+                if line.startswith("CTEX:") and line.count(":") >= 6:
                     parts = line.split(":", 7)
                     rows[parts[1]] = parts[2:]
+            if len(rows) != 8:
+                sys.stdout.write(r.stdout[-3000:])
+                sys.exit(f"Test setup error: {pack.name} does not hold all 8 textures.")
             return rows
 
         def px(row):
@@ -121,7 +147,6 @@ def main():
 
         orig_pack, _ = export("orig", {})
         orig = read(orig_pack)
-        check(len(orig) == 8, f"expected 8 textures in the original pack, got {len(orig)}")
         sizes = {k: v[0] for k, v in orig.items()}
         check(sizes["vram_mips"] == "1024x512", f"original size of vram_mips is {sizes.get('vram_mips')}")
         check(px(orig["vram_mips"]) == "1024x512", "option off must keep the pixels")
@@ -138,8 +163,13 @@ def main():
         check(px(half["folder/excluded"]) == "512x512", "half: folder/excluded is not excluded in this export")
         for k in orig:
             check(half[k][0] == orig[k][0], f"half: {k} reports {half[k][0]} instead of {orig[k][0]}")
-        check(int(half["vram_mips"][3]) < int(orig["vram_mips"][3]) * 0.4, "half: vram_mips file should be about a quarter")
-        check("Lower Texture Resolution" in log or "textures stored smaller" in log, "the report is missing from the log")
+        check(
+            int(half["vram_mips"][3]) < int(orig["vram_mips"][3]) * 0.4,
+            "half: vram_mips file should be about a quarter",
+        )
+        check(
+            "Lower Texture Resolution" in log or "textures stored smaller" in log, "the report is missing from the log"
+        )
 
         # Quarter, all textures, with an exclude list: 2D ones are re-encoded smaller, the normal map stays unit length.
         quarter_pack, log_q = export("quarter", {"godot_noa/texture_scale": 2, **ALL})
@@ -157,7 +187,9 @@ def main():
         check(unit > 0.95, f"quarter: normal map must stay unit length (share {unit})")
 
         # A maximum size.
-        max_pack, _ = export("max", {"godot_noa/texture_scale": 4, "godot_noa/texture_max_size": 256, "godot_noa/texture_min_size": 64})
+        max_pack, _ = export(
+            "max", {"godot_noa/texture_scale": 4, "godot_noa/texture_max_size": 256, "godot_noa/texture_min_size": 64}
+        )
         mx = read(max_pack)
         check(px(mx["vram_mips"]) == "256x128", f"max 256: vram_mips pixels {px(mx['vram_mips'])}")
         check(px(mx["lossless_mips"]) == "256x256", f"max 256: lossless_mips pixels {px(mx['lossless_mips'])}")
@@ -165,7 +197,9 @@ def main():
 
         # The second export of the all-textures case comes from the cache and must give the same file.
         quarter2, _ = export("quarter2", {"godot_noa/texture_scale": 2, **ALL})
-        check(quarter_pack.read_bytes() == quarter2.read_bytes(), "the export from the cache differs from the first one")
+        check(
+            quarter_pack.read_bytes() == quarter2.read_bytes(), "the export from the cache differs from the first one"
+        )
         nocache, _ = export("nocache", {"godot_noa/texture_scale": 2, "godot_noa/texture_scale_cache": "false", **ALL})
         check(quarter_pack.read_bytes() == nocache.read_bytes(), "the export without cache differs")
 

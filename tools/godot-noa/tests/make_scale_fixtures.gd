@@ -4,16 +4,13 @@ extends SceneTree
 # Makes the pictures for the "Lower Texture Resolution" test. The test then sets how each one is imported.
 
 func _pattern(w: int, h: int, seed_value: int) -> Image:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	for y in h:
-		for x in w:
-			var band := (x / 32 + y / 32) % 4
-			img.set_pixel(x, y, Color(0.1 + band * 0.2, float(x) / w, float(y) / h, 1.0))
-	# A few random dots so that the pictures do not compress to nothing.
-	for i in 200:
-		img.set_pixel(rng.randi() % w, rng.randi() % h, Color(rng.randf(), rng.randf(), rng.randf(), 1.0))
+	# Noise (made natively, so it is quick): a picture that does not compress to a few bytes, like a photo or a painted texture.
+	var noise := FastNoiseLite.new()
+	noise.seed = seed_value
+	noise.frequency = 0.2
+	noise.fractal_octaves = 4
+	var img := noise.get_image(w, h, false, false, false)
+	img.convert(Image.FORMAT_RGBA8)
 	return img
 
 func _normal_map(w: int, h: int) -> Image:

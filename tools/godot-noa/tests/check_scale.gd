@@ -21,7 +21,10 @@ func _init() -> void:
 		if cfg.load(src + ".import") != OK:
 			print("CTEX:", source, ":MISSING")
 			continue
-		var ctex: String = cfg.get_value("remap", "path", "")
+		var ctex := ""
+		for key in cfg.get_section_keys("remap"):
+			if key.begins_with("path"):
+				ctex = cfg.get_value("remap", key)
 		var f := FileAccess.open(ctex, FileAccess.READ)
 		if f == null:
 			print("CTEX:", source, ":UNREADABLE")

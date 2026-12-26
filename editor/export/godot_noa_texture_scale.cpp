@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  godot_noa_texture_scale.cpp                                            */
+/*  godot_noa_texture_scale.cpp                                           */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-
 #include "godot_noa_texture_scale.h"
 
 #include "core/config/project_settings.h"
@@ -37,9 +36,9 @@
 #include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/marshalls.h"
-#include "editor/file_system/editor_paths.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/export/editor_export_preset.h"
+#include "editor/file_system/editor_paths.h"
 #include "scene/resources/compressed_texture.h"
 
 // Layout of a .ctex (see ResourceImporterTexture::_save_ctex and CompressedTexture2D::_load_data):
@@ -230,7 +229,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::reduce_ctex(const Vector<uint8_t> &p
 
 	Ref<Image> small = img->duplicate();
 	if (p_normal_map) {
-		// A normal map has to stay unit length: let the mipmap code do the average and normalise.
+		// A normal map has to stay unit length: let the mipmap code do the average and normalize.
 		small->generate_mipmaps(true);
 		small = small->get_image_from_mipmap(p_steps);
 	} else {

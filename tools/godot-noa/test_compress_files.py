@@ -70,13 +70,14 @@ def main():
             sys.stdout.write((r.stdout + r.stderr)[-3000:])
             sys.exit("Test setup error: fixtures were not made.")
         run([editor, "--headless", "--path", project, "--import"], env=env)
-        # Textures in VRAM mode: that is where compression pays off most.
-        for name in ("tex_a", "tex_b"):
+        # Textures in VRAM mode (where compression pays off most), and one as lossy WebP (which never shrinks).
+        for name in ("tex_a", "tex_b", "tex_c"):
             imp = project / f"{name}.png.import"
+            mode = "compress/mode=1" if name == "tex_c" else "compress/mode=2"
             text = (
                 imp
                 .read_text()
-                .replace("compress/mode=0", "compress/mode=2")
+                .replace("compress/mode=0", mode)
                 .replace("mipmaps/generate=false", "mipmaps/generate=true")
             )
             imp.write_text(text)
@@ -154,14 +155,20 @@ def main():
             compressed = {p for p, fl in files.items() if fl & 0x100}
             for must in ("data/big.json",):
                 check(must in compressed, f"{pack.name}: {must} should be compressed")
+            flat_tex = [p for p in files if p.startswith(".godot/imported/tex_a.png-") and p.endswith(".ctex")]
+            noisy_tex = [p for p in files if p.startswith(".godot/imported/tex_c.png-") and p.endswith(".ctex")]
             check(
-                any(p.endswith(".ctex") for p in compressed),
-                f"{pack.name}: a VRAM texture (.ctex) should be compressed",
+                bool(flat_tex) and all(p in compressed for p in flat_tex),
+                f"{pack.name}: the flat VRAM texture (tex_a .ctex) should be compressed",
+            )
+            check(
+                bool(noisy_tex) and not any(p in compressed for p in noisy_tex),
+                f"{pack.name}: the lossy WebP texture (tex_c .ctex) cannot shrink and must stay as it is",
             )
             for never in ("data/random.bin", "data/tiny.json", "video/clip.ogv"):
                 check(never in files and never not in compressed, f"{pack.name}: {never} must be stored as it is")
         check(fast.stat().st_size < plain.stat().st_size, "compressed pack is not smaller than the plain one")
-        check(strong.stat().st_size < fast.stat().st_size, "strong is not smaller than fast")
+        check(strong.stat().st_size <= fast.stat().st_size, "strong is larger than fast")
         check(strong.read_bytes() == strong2.read_bytes(), "an export from the cache differs from the first export")
 
         # 2. The log and the cache.

@@ -53,7 +53,7 @@ func _init() -> void:
 		f.close()
 		if path.ends_with(".ctex"):
 			continue
-	for path in ["res://tex_a.png", "res://tex_b.png"]:
+	for path in ["res://tex_a.png", "res://tex_b.png", "res://tex_c.png"]:
 		var tex = load(path)
 		if tex is Texture2D:
 			var img: Image = tex.get_image()

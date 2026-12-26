@@ -13,13 +13,21 @@ func _write(path: String, data: PackedByteArray) -> void:
 func _init() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	for name in ["tex_a", "tex_b"]:
-		var img := Image.create(256, 256, false, Image.FORMAT_RGBA8)
-		for y in 256:
-			for x in 256:
-				var v := 0.5 + 0.4 * sin(x * 0.05 + y * 0.03) + rng.randf_range(-0.03, 0.03)
-				img.set_pixel(x, y, Color(v, v * 0.8, 1.0 - v, 1.0))
-		img.save_png("res://" + name + ".png")
+	# tex_a: flat bands, which still compress after the GPU texture compression. tex_b: random noise in VRAM mode
+	# (whether that shrinks depends on the GPU compressor). tex_c: random noise saved as lossy WebP inside the
+	# texture file, which never shrinks.
+	var flat := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	for y in 256:
+		for x in 256:
+			var band := (x / 64 + y / 64) % 4
+			flat.set_pixel(x, y, Color(0.2 + band * 0.2, 0.9 - band * 0.2, 0.3, 1.0))
+	flat.save_png("res://tex_a.png")
+	var noisy := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	for y in 256:
+		for x in 256:
+			noisy.set_pixel(x, y, Color(rng.randf(), rng.randf(), rng.randf(), 1.0))
+	noisy.save_png("res://tex_b.png")
+	noisy.save_png("res://tex_c.png")
 
 	var text := ""
 	for i in 3000:

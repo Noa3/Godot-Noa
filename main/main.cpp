@@ -2421,6 +2421,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
 	}
 
+	// Write files through a temporary file that replaces the target when closed, so that a crash or power loss
+	// while saving cannot leave a half-written save game. The log file above is opened before this on purpose,
+	// so it keeps being written in place and survives a crash. The editor has its own setting for this.
+	GLOBAL_DEF("application/config/safe_file_writes", false);
+	if (!editor && !project_manager && GLOBAL_GET("application/config/safe_file_writes")) {
+		FileAccess::set_backup_save(true);
+	}
+
 	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
 #ifdef TOOLS_ENABLED
 		if (!editor && !project_manager) {

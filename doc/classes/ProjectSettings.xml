@@ -356,6 +356,12 @@
 		<member name="application/config/quit_on_go_back" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the application quits automatically when navigating back (e.g. using the system "Back" button on Android).
 		</member>
+		<member name="application/config/safe_file_writes" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], files opened with [constant FileAccess.WRITE] are first written to a temporary file in the same folder. The temporary file replaces the target when the [FileAccess] is closed. If the game crashes, is killed or loses power while saving, the previous version of the file stays intact instead of being cut off halfway. This protects save games, settings and any other file the game writes, including [ConfigFile], [JSON] and [method ResourceSaver.save].
+			New projects created in the editor have this enabled. It is disabled by default for projects that do not set it, so their behavior does not change.
+			[b]Note:[/b] While a file is being written, its changes are not visible to other readers until the file is closed. Writing is slightly slower because every file is moved into place on close. Some antivirus programs can briefly lock files on Windows, which may make closing a file fail; in that case, disable this setting.
+			[b]Note:[/b] The game's log file is not affected, so it still contains everything up to a crash. This setting does not apply to the editor, which has its own [code]filesystem/on_save/safe_save_on_backup_then_rename[/code] editor setting. It is also equivalent to calling [method OS.set_use_file_access_save_and_swap] at startup.
+		</member>
 		<member name="application/config/use_custom_user_dir" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the project will save user data to its own user directory. If [member application/config/custom_user_dir_name] is empty, [code]&lt;OS user data directory&gt;/&lt;project name&gt;[/code] directory will be used. If [code]false[/code], the project will save user data to [code]&lt;OS user data directory&gt;/Godot/app_userdata/&lt;project name&gt;[/code].
 			See also [url=$DOCS_URL/tutorials/io/data_paths.html#accessing-persistent-user-data-user]File paths in Godot projects[/url]. This setting is only effective on desktop platforms.

@@ -52,12 +52,16 @@ bool UnityLightingConverter::apply_light(Light3D *p_light, const Dictionary &p_l
 			r_notes.push_back("Baked light mode: the light also lights objects in real time in Godot (Unity bakes its direct light too).");
 		} break;
 		case MODE_MIXED: {
-			p_light->set_bake_mode(Light3D::BAKE_STATIC);
+			// Mixed (Baked Indirect): indirect light is baked, direct light and shadows stay real-time, which is what
+			// BAKE_DYNAMIC does with a LightmapGI node.
+			p_light->set_bake_mode(Light3D::BAKE_DYNAMIC);
 			baked = true;
 		} break;
 		default: {
-			// Realtime: not part of a bake, direct light only.
-			p_light->set_bake_mode(Light3D::BAKE_DISABLED);
+			// Realtime: stays BAKE_DYNAMIC (the default, so SDFGI keeps using it). finish_lights() turns it into
+			// BAKE_DISABLED only when the scene gets a LightmapGI node.
+			p_light->set_bake_mode(Light3D::BAKE_DYNAMIC);
+			p_light->set_meta("_unity_realtime_light", true);
 		} break;
 	}
 	p_light->set_param(Light3D::PARAM_INDIRECT_ENERGY, (float)UnityYAML::to_float(p_light_data.get("m_BounceIntensity", 1.0), 1.0));
@@ -172,24 +176,31 @@ LightmapGI *UnityLightingConverter::make_lightmap_gi(const Dictionary &p_setting
 		r_notes.push_back("Realtime Global Illumination (Enlighten) is not mapped; use SDFGI for dynamic GI.");
 	}
 	if (UnityYAML::to_int(_get(a, b, "m_MixedBakeMode"), 0) != 0) {
-		r_notes.push_back("Mixed lighting mode (Shadowmask / Subtractive) is not mapped; the shadowmask mode of the LightmapGI node was left off.");
+		r_notes.push_back("Mixed lighting mode Shadowmask or Subtractive is not mapped: Mixed lights behave as Baked Indirect (indirect baked, direct light and shadows real-time), and the shadowmask mode of the LightmapGI node was left off.");
 	}
 	r_notes.push_back("A LightmapGI node was added from the lighting settings but no bake was started; bake it in the editor.");
 	return gi_node;
 }
 
-static void _scale_indirect(Node *p_node, float p_scale) {
+static void _finish_lights(Node *p_node, bool p_has_lightmap, float p_scale) {
 	if (Light3D *l = Object::cast_to<Light3D>(p_node)) {
-		l->set_param(Light3D::PARAM_INDIRECT_ENERGY, l->get_param(Light3D::PARAM_INDIRECT_ENERGY) * p_scale);
+		if (p_has_lightmap) {
+			l->set_param(Light3D::PARAM_INDIRECT_ENERGY, l->get_param(Light3D::PARAM_INDIRECT_ENERGY) * p_scale);
+			if (l->has_meta("_unity_realtime_light")) {
+				// Unity realtime lights are not part of a lightmap bake.
+				l->set_bake_mode(Light3D::BAKE_DISABLED);
+			}
+		}
+		l->remove_meta("_unity_realtime_light");
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
-		_scale_indirect(p_node->get_child(i), p_scale);
+		_finish_lights(p_node->get_child(i), p_has_lightmap, p_scale);
 	}
 }
 
-void UnityLightingConverter::apply_indirect_scale(Node *p_root, float p_scale) {
-	if (p_root && !Math::is_equal_approx(p_scale, 1.0f)) {
-		_scale_indirect(p_root, p_scale);
+void UnityLightingConverter::finish_lights(Node *p_root, bool p_has_lightmap, float p_indirect_scale) {
+	if (p_root) {
+		_finish_lights(p_root, p_has_lightmap, p_indirect_scale);
 	}
 }
 

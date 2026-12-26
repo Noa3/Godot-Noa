@@ -46,17 +46,18 @@ TEST_CASE("[UnityLighting] Light modes and indirect multiplier") {
 	DirectionalLight3D *realtime = memnew(DirectionalLight3D);
 	Dictionary d = UnityYAML::parse_map("m_Lightmapping: 4\nm_BounceIntensity: 2\n");
 	CHECK_FALSE(UnityLightingConverter::apply_light(realtime, d, notes));
-	CHECK(realtime->get_bake_mode() == Light3D::BAKE_DISABLED);
+	CHECK(realtime->get_bake_mode() == Light3D::BAKE_DYNAMIC); // Default until the scene gets a LightmapGI node.
 	CHECK(realtime->get_param(Light3D::PARAM_INDIRECT_ENERGY) == doctest::Approx(2.0));
 
 	OmniLight3D *mixed = memnew(OmniLight3D);
 	CHECK(UnityLightingConverter::apply_light(mixed, UnityYAML::parse_map("m_Lightmapping: 1\nm_BounceIntensity: 0.5\n"), notes));
-	CHECK(mixed->get_bake_mode() == Light3D::BAKE_STATIC);
+	CHECK(mixed->get_bake_mode() == Light3D::BAKE_DYNAMIC); // Baked Indirect: direct light stays real-time.
 	CHECK(mixed->get_param(Light3D::PARAM_INDIRECT_ENERGY) == doctest::Approx(0.5));
 	CHECK(notes.is_empty());
 
 	OmniLight3D *baked = memnew(OmniLight3D);
 	CHECK(UnityLightingConverter::apply_light(baked, UnityYAML::parse_map("m_Lightmapping: 2\n"), notes));
+	CHECK(baked->get_bake_mode() == Light3D::BAKE_STATIC);
 	CHECK(notes.size() == 1); // "also lights in real time" is reported.
 	memdelete(realtime);
 	memdelete(mixed);
@@ -115,6 +116,9 @@ TEST_CASE("[SceneTree][UnityLighting] Scene with a baked light, probes and a lig
 			"--- !u!1 &10\nGameObject:\n  m_Component:\n  - component: {fileID: 11}\n  - component: {fileID: 12}\n  m_Layer: 0\n  m_Name: Sun\n  m_StaticEditorFlags: 0\n"
 			"--- !u!4 &11\nTransform:\n  m_GameObject: {fileID: 10}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}\n"
 			"--- !u!108 &12\nLight:\n  m_GameObject: {fileID: 10}\n  m_Type: 1\n  m_Intensity: 1\n  m_Lightmapping: 2\n  m_BounceIntensity: 1.5\n"
+			"--- !u!1 &30\nGameObject:\n  m_Component:\n  - component: {fileID: 31}\n  - component: {fileID: 32}\n  m_Layer: 0\n  m_Name: Lamp\n"
+			"--- !u!4 &31\nTransform:\n  m_GameObject: {fileID: 30}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}\n"
+			"--- !u!108 &32\nLight:\n  m_GameObject: {fileID: 30}\n  m_Type: 2\n  m_Intensity: 1\n  m_Lightmapping: 4\n"
 			"--- !u!1 &20\nGameObject:\n  m_Component:\n  - component: {fileID: 21}\n  - component: {fileID: 22}\n  m_Layer: 0\n  m_Name: Probes\n"
 			"--- !u!4 &21\nTransform:\n  m_GameObject: {fileID: 20}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}\n"
 			"--- !u!220 &22\nLightProbeGroup:\n  m_GameObject: {fileID: 20}\n  m_SourcePositions:\n  - {x: 1, y: 2, z: 3}\n  - {x: 0, y: 0, z: 0}\n");
@@ -129,6 +133,10 @@ TEST_CASE("[SceneTree][UnityLighting] Scene with a baked light, probes and a lig
 	REQUIRE(sun != nullptr);
 	CHECK(sun->get_bake_mode() == Light3D::BAKE_STATIC);
 	CHECK(sun->get_param(Light3D::PARAM_INDIRECT_ENERGY) == doctest::Approx(4.5)); // 1.5 x Indirect Intensity 3.
+	OmniLight3D *lamp = Object::cast_to<OmniLight3D>(root->find_child("Lamp", true, false));
+	REQUIRE(lamp != nullptr);
+	CHECK(lamp->get_bake_mode() == Light3D::BAKE_DISABLED); // Realtime light in a scene with a LightmapGI node.
+	CHECK_FALSE(lamp->has_meta("_unity_realtime_light"));
 	LightmapProbe *probe = Object::cast_to<LightmapProbe>(root->find_child("Probe0", true, false));
 	REQUIRE(probe != nullptr);
 	CHECK(probe->get_position().is_equal_approx(Vector3(1, 2, -3)));

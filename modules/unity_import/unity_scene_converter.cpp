@@ -1384,6 +1384,8 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 		}
 	}
 
+	bool has_lightmap = false;
+	float lightmap_indirect_scale = 1.0f;
 	if (is_scene && depth == 0) {
 		for (const UnityYAML::Document &d : docs) {
 			if (d.class_id != UnityLightingConverter::CLASS_LIGHTMAP_SETTINGS) {
@@ -1410,10 +1412,14 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 			}
 			if (gi) {
 				root->add_child(gi, true);
-				UnityLightingConverter::apply_indirect_scale(root, indirect_scale);
+				has_lightmap = true;
+				lightmap_indirect_scale = indirect_scale;
 			}
 			break;
 		}
+	}
+	if (depth == 0) {
+		UnityLightingConverter::finish_lights(root, has_lightmap, lightmap_indirect_scale);
 	}
 
 	_attach_compound_shapes();

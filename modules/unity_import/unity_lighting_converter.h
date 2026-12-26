@@ -40,7 +40,7 @@
 #include "scene/3d/visual_instance_3d.h"
 
 // Maps Unity's global illumination settings to Godot (docs/godot-noa/UNITY_QUALITY.md has the table):
-//  - Light: mode (Realtime/Mixed/Baked) -> light_bake_mode, Indirect Multiplier -> light_indirect_energy.
+//  - Light: mode (Realtime/Mixed/Baked) -> light_bake_mode (Mixed = BAKE_DYNAMIC, Baked = BAKE_STATIC), Indirect Multiplier -> light_indirect_energy.
 //  - Renderer: Contribute GI (static flag), Receive GI and Scale In Lightmap -> gi_mode, lightmap_scale.
 //  - LightingSettings / LightmapSettings: bounces, samples, resolution -> a LightmapGI node. The node is only
 //    created when the scene uses baked lighting, and no bake is started.
@@ -71,8 +71,10 @@ public:
 	// p_settings: LightmapSettings document data of the scene, p_lighting: the LightingSettings asset (may be empty).
 	// Returns nullptr when the scene does not use baked lighting. r_indirect_scale is Unity's Indirect Intensity.
 	static LightmapGI *make_lightmap_gi(const Dictionary &p_settings, const Dictionary &p_lighting, bool p_has_baked_lights, Vector<String> &r_notes, float &r_indirect_scale);
-	// Unity's Indirect Intensity has no global Godot counterpart, so it is multiplied into every light.
-	static void apply_indirect_scale(Node *p_root, float p_scale);
+	// Final pass over the converted scene. With a LightmapGI node: Unity's Indirect Intensity (no global Godot
+	// counterpart) is multiplied into every light and Realtime lights become BAKE_DISABLED. Without one, Realtime
+	// lights keep the default so SDFGI still sees them. Always removes the marker meta.
+	static void finish_lights(Node *p_root, bool p_has_lightmap, float p_indirect_scale);
 
 	static Node3D *make_probe_group(const Dictionary &p_group, const String &p_name);
 

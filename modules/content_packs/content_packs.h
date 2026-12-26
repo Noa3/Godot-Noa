@@ -47,7 +47,7 @@ class ContentOperation : public RefCounted {
 
 public:
 	enum Status {
-		STATUS_PENDING,
+		STATUS_WAITING, // Script name STATUS_PENDING; the C++ name avoids the Windows macro STATUS_PENDING.
 		STATUS_RUNNING,
 		STATUS_SUCCEEDED,
 		STATUS_FAILED,
@@ -66,7 +66,7 @@ private:
 	friend class ContentPacks;
 
 	Kind kind = KIND_LOAD;
-	Status status = STATUS_PENDING;
+	Status status = STATUS_WAITING;
 	String address;
 	String error;
 	Variant result;

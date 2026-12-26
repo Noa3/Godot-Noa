@@ -1,0 +1,5 @@
+config_version=5
+[application]
+config/name="arch_compare"
+[physics]
+3d/physics_engine="GodotPhysics3D"

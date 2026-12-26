@@ -42,7 +42,7 @@
 struct ContentBackground {
 	enum Status {
 		STATUS_UNKNOWN,
-		STATUS_PENDING,
+		STATUS_WAITING,
 		STATUS_RUNNING,
 		STATUS_PAUSED,
 		STATUS_SUCCESSFUL,

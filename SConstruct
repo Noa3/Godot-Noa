@@ -623,7 +623,8 @@ if env["precision"] == "double":
 
 
 if env["use_streamline"]:
-    if env["platform"] == "windows":
+    # NVIDIA ships Streamline and DLSS for x86 Windows only, so an ARM build leaves it out.
+    if env["platform"] == "windows" and env["arch"] not in ["arm64", "arm32"]:
         env.AppendUnique(CPPDEFINES=["STREAMLINE_ENABLED"])
     else:
         env["use_streamline"] = False

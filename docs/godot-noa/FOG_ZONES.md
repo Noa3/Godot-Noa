@@ -58,15 +58,20 @@ hinter einer sichtbaren Fläche, ist das Licht blockiert. Die Schritte liegen gl
 dünne Säulen nicht durchrutschen. So schneiden Wände, Säulen und Fensterrahmen sichtbare Lichtschächte in den Nebel, auch für
 farbige Lampen. Es braucht keine Änderung am Renderer und läuft in Forward+, Mobile und Compatibility gleich.
 
-Kosten: Nebelschritte × (1 + Lampen) × `shadow_steps` Tiefenlesungen je Pixel (Standard 24 × 4 × 12 am Maximum). Wenn es zu
+Mit `use_shadow_maps` (Standard an; Forward+ und Mobile) liest der Nebel stattdessen die **echten Schattenkarten** der Lichter
+(Funktionen siehe `SHADOW_LOOKUP.md`): Schatten stimmen auch für Dinge außerhalb des Bildes, die Kamera kann sich drehen, und es
+kostet eine Lesung je Licht und Nebelschritt statt `shadow_steps`. Compatibility hat die Funktionen nicht und benutzt immer
+den Strahl durch das Bild (Beschreibung oben).
+
+Kosten (Strahl durch das Bild): Nebelschritte × (1 + Lampen) × `shadow_steps` Tiefenlesungen je Pixel (Standard 24 × 4 × 12 am Maximum). Wenn es zu
 teuer ist: `shadow_steps`, `steps` oder `max_lamps` senken, oder `receive_shadows` ausschalten (dann nur Licht ohne
 Schatten). Beide Schalter aus = Nebel mit eigener Farbe wie vorher.
 
 ## Grenzen
 
-- Schatten im Nebel kommen aus dem Bild der Kamera (siehe oben): was nicht im Bild ist, wirft keinen Schatten in den
-  Nebel, und ein sehr nahes dünnes Objekt kann Nebel hinter sich fälschlich abdunkeln (`shadow_thickness`). Die echte
-  Schattenkarte des Lichts wird nicht gelesen: das ginge nur mit einer Änderung an allen drei Renderern.
+- In Compatibility kommen die Schatten aus dem Bild der Kamera (siehe oben): was nicht im Bild ist, wirft keinen Schatten in
+  den Nebel, und ein sehr nahes dünnes Objekt kann Nebel hinter sich fälschlich abdunkeln (`shadow_thickness`). In Forward+
+  und Mobile werden die echten Schattenkarten gelesen (harte Schatten, Sonne nur innerhalb der Schattendistanz des Lichts).
 - Glas und Partikel stehen nicht im Tiefenpuffer: die Zone wird über sie gezeichnet.
 - Mehrere Zonen werden nacheinander übereinander gelegt, die weiter entfernte zuerst (normale Sortierung transparenter
   Objekte nach der Mitte).

@@ -223,7 +223,7 @@ static bool _newer_than_running(const String &p_recorded) {
 		return false;
 	}
 	const int rec[3] = { parts[0].to_int(), parts[1].to_int(), parts[2].to_int() };
-	const int cur[3] = { VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH };
+	const int cur[3] = { GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH };
 	for (int i = 0; i < 3; i++) {
 		if (rec[i] != cur[i]) {
 			return rec[i] > cur[i];
@@ -235,17 +235,17 @@ static bool _newer_than_running(const String &p_recorded) {
 void PackageManagerPlugin::_version_check() {
 	const String recorded = ProjectSettings::get_singleton()->get_setting("godot_noa/project/editor_version", "");
 	if (!recorded.is_empty() && _newer_than_running(recorded)) {
-		version_dialog->set_text(vformat(TTR("This project was last saved with GodotN %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"), recorded, vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)));
+		version_dialog->set_text(vformat(TTR("This project was last saved with GodotN %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"), recorded, vformat("%d.%d.%d", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH)));
 		version_dialog->popup_centered(Size2(520, 0) * EDSCALE);
 		return; // The version is not overwritten while the question is open.
 	}
 	// Remembered in the settings (saved with the next normal save, nothing is written now).
-	ProjectSettings::get_singleton()->set_setting("godot_noa/project/editor_version", String(vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)));
+	ProjectSettings::get_singleton()->set_setting("godot_noa/project/editor_version", String(vformat("%d.%d.%d", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH)));
 }
 
 void PackageManagerPlugin::_version_confirmed() {
 	// The decision is made: from now on the version of this editor is the one saved.
-	ProjectSettings::get_singleton()->set_setting("godot_noa/project/editor_version", String(vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)));
+	ProjectSettings::get_singleton()->set_setting("godot_noa/project/editor_version", String(vformat("%d.%d.%d", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH)));
 }
 
 void PackageManagerPlugin::_version_quit() {

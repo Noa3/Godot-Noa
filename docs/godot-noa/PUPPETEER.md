@@ -143,6 +143,39 @@ file and prints the report (local: several of the Iki example files re-save with
 normalisation and a lattice or two). Not checked: that Iki's own web player shows a saved file the same way (no reference render
 here); that the Iki project's own validator accepts it (the validator was read, not run: its rules are rebuilt in `check()`).
 
+## Live2D Cubism backend (stage 3)
+
+Live2D models are **played, not converted**: the binary `.moc3` is not publicly specified and Live2D's licence forbids reverse
+engineering, so Puppeteer neither reads nor converts it. `backends/cubism_backend.gd` (`PuppeteerCubismBackend`) wraps the
+community extension gd_cubism (`GDCubismUserModel`, `GDCubismParameter`, `GDCubismPartOpacity`) behind the same
+`PuppeteerBackend` interface as the own player. The class is looked up by name when the figure loads, so the package has no
+build-time dependency; without the extension the figure shows a configuration warning that names it.
+
+`backends/cubism_files.gd` reads the plain JSON files of a model: model3.json (files, hit areas, EyeBlink and LipSync groups),
+cdi3.json (names and groups of parameters and parts) and the length of each motion (motion3.json `Meta.Duration`). The standard
+sliders (`eye_open_*`, `mouth_open`, `look_*`, `angle_*`, `breath`) are mapped from Cubism's standard ids and from the model's
+blink and lip sync groups, so blinking, looking at the mouse and lip sync work. The figure drives time itself
+(`playback_process_mode` manual, `advance()` per frame). Direct slider control uses `parameter_mode` NONE_PARAMETER; playing a
+motion switches to FULL_PARAMETER and back when it ends, restoring the values the figure had set (the class reference says each
+mode disables the other's way of control).
+
+`editor/cubism_tools.gd`: **Project > Tools > Puppeteer: Figure from Live2D Model...** shows a notice once (confirmed in an
+editor setting): Puppeteer never downloads Live2D's SDK or agrees to its terms for the developer, the developer downloads it
+from Live2D, a release needs a Publication License, **"Expandable Applications" are excluded from the small-scale exemption**
+(links to Live2D's licence pages, no legal conclusions), sample models may not be passed on. Then it writes the small `.puppet`
+stub (`backend` and `model`) next to the model. The export plugin adds the model's data files (model3, moc3, motions, physics,
+expressions, cdi3) to an exported game; textures go the normal way.
+
+`tests/run_cubism.gd` (69 checks) writes the text files of a made-up model (the `.moc3` is a few bytes of text) and replaces the
+extension with `tests/cubism_stub.gd`, written from the class reference of gd_cubism and containing no Live2D code. It proves the
+file reading, the stub file, the notice, the figure plumbing, parameters/parts/expressions/motions/hit areas, the switch between
+direct control and motion playback, and the error texts (extension missing, files missing, model not loadable). **It does not prove
+anything about the real extension.** Not checked, and the first things to look at with a real model (needs the SDK, which only the
+developer can download, so it was not done here): that `get_parameters()` handles keep their value across a mode switch, how the
+mesh coordinates relate to the node (hit test and box use the mesh boxes, not the outline), whether `res://` paths work in an
+exported game, that expressions and physics run in NONE_PARAMETER mode, Core versions and moc3 versions, Windows/macOS/Linux
+builds of the extension, and whether `get_expressions()` returns names or dictionaries (both are handled).
+
 ## Measured (Linux container, 4 cores, optimised editor build, GL Compatibility on software rendering; desktop CPU numbers)
 
 Test figure Pomi: 13 meshes, 172 vertices, 24 key-shape bindings, 2 masks, 1 physics spring. `tests/measure.gd`.
@@ -160,4 +193,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, the rest of the editor (physics panel, expressions, motion preview, pinned notes), the Live2D Cubism backend, `.inp` import.
+Inverted masks, the rest of the editor (physics panel, expressions, motion preview, pinned notes), `.inp` import.

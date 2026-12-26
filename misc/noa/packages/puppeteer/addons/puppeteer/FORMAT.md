@@ -93,3 +93,8 @@ modes, `curve` nodes (saved as lattices), nested lattices, or two-slider key sha
 `PuppeteerFigure` by deriving from `PuppeteerBackend` and registering a factory in `PuppeteerFigure.backend_factories`. The
 `.puppet` file of such a figure holds only `"backend": "<name>"` and the path of the model; the Inspector, scripts and the
 AnimationPlayer work the same.
+
+`"backend": "cubism"` is the Live2D Cubism backend (`backends/cubism_backend.gd`): the file holds only
+`{"format": "puppeteer-figure", "version": 1, "backend": "cubism", "model": "<path of the .model3.json, relative to this file>"}`.
+Motion ids are `Group/Number` (as in the model3.json), expression ids are the expression names, hit area ids the names from the
+model3.json. Slider names and groups come from the model's `.cdi3.json`.

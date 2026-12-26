@@ -4,6 +4,14 @@ Puppeteer is an addition of Godot-Noa ("Noa Additions") and is under the terms i
 
 The package contains no code and no files from third parties (the Iki format description was used for the importer, see the end). The demo figure is painted and rigged by `demo/make_pomi.gd`.
 
+## Live2D
+
+The Cubism backend (`backends/`) and `editor/cubism_tools.gd` contain no code, library or file of Live2D. They read the model's
+plain JSON files (model3.json, cdi3.json, motion3.json, whose structure Live2D documents publicly) and talk to the community
+extension gd_cubism (https://github.com/MizunagiKB/gd_cubism, separate project with its own licence) by class name when it is
+installed. Cubism Core, the SDK and its sample models are Live2D's and are under Live2D's licences, which the developer accepts
+on Live2D's site when downloading them; this package never downloads, bundles or converts them.
+
 ## Iki
 
 The `.iki` importer (`editor/iki_import.gd`) reads the open character format of the Iki project, https://github.com/zeikar/iki,

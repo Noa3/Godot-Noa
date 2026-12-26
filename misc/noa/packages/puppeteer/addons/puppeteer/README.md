@@ -106,5 +106,29 @@ See `docs/godot-noa/PUPPETEER.md` in the repository: time per figure and frame, 
 
 `PuppeteerFigure` talks to a `PuppeteerBackend`. Puppeteer's own player is one backend; another system can be added by
 deriving from `PuppeteerBackend` and registering it in `PuppeteerFigure.backend_factories`. Inspector, scripts and
-AnimationPlayer then work the same for it. A backend for playing Live2D Cubism models through Live2D's own SDK is planned
-(the developer downloads the SDK from Live2D and accepts Live2D's terms there; nothing of Live2D is part of this package).
+AnimationPlayer then work the same for it.
+
+## Playing Live2D Cubism models (optional)
+
+Puppeteer's own figures need none of this. If you already have a Live2D model (`.model3.json` with its `.moc3`, textures and
+motions) and the right to use it, it can be played as a `PuppeteerFigure` too: sliders in the Inspector, expressions, motions
+and hit areas work like for any other figure.
+
+**Nothing of Live2D is part of this package and Puppeteer never downloads anything for you.** A Live2D model is played by the
+community extension [gd_cubism](https://github.com/MizunagiKB/gd_cubism), which you build with the Cubism Core library from
+Live2D's SDK. You download that SDK yourself from [Live2D](https://www.live2d.com/en/sdk/download/native/), where you agree
+to Live2D's Proprietary Software License and Open Software License. The steps to build the extension are in
+[its documentation](https://mizunagikb.github.io/gd_cubism/). Without the extension a Live2D figure shows a warning that says
+so; the rest of Puppeteer is unaffected.
+
+1. Put the model's folder in your project.
+2. **Project > Tools > Puppeteer: Figure from Live2D Model...** (a notice about Live2D's terms is shown once and must be
+   confirmed) and pick the `.model3.json`. A small `<name>.puppet` file is written next to it; it only says which model to play.
+3. Drag the `.puppet` file into a scene like any figure. The export includes the model's files.
+
+**Releasing a game with a Live2D model:** developing and testing need no licence from Live2D, a release needs a Publication
+License. Individuals and small-scale businesses can be exempt, but **not for "Expandable Applications"**. Read
+[Live2D's licence page](https://www.live2d.com/en/sdk/license/) and the page on
+[Expandable Applications](https://www.live2d.com/en/sdk/license/expandable/); this is not legal advice. The sample models of
+Live2D's SDK may not be passed on, also not in a public repository. Puppeteer does not convert `.moc3` files and does not
+read them.

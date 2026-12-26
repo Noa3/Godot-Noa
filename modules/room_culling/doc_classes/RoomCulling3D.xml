@@ -5,8 +5,8 @@
 	</brief_description>
 	<description>
 		Put one [RoomCulling3D] into the scene to use [Room3D] and [Portal3D] nodes. Every frame, before drawing, it finds the room that the camera is in and follows the open [Portal3D]s from there, narrowing the view to the part that goes through each portal. Rooms that are reached are shown, all others are hidden together with everything below them, for the camera and for shadows. Objects below no [Room3D] are always drawn.
-		It only hides what cannot be seen, so the picture is the same with and without it. It does nothing in the editor, and only one [RoomCulling3D] per scene tree is active. Global illumination, path tracing and reflection probes still use hidden objects, so lighting does not change when a room is hidden.
-		What counts as a camera: the current [Camera3D] of the viewport, or the cameras in [member cameras]. If a camera is orthogonal, nothing is hidden.
+		It only hides what cannot be seen, so the picture is the same with and without it. It does nothing in the editor, and only one [RoomCulling3D] per scene tree is active. Global illumination, path tracing and reflection probes still use hidden objects, and hidden objects still cast shadows unless [member Room3D.cast_shadows_when_hidden] is [code]false[/code], so lighting does not change when a room is hidden.
+		What counts as a camera: by default every [Camera3D] that renders this world, that is the current camera of the main window and of every [SubViewport] (split screen, minimap, mirror) that draws now, and a room is shown if any of them can see it. [member cameras] narrows this to the cameras in the list. If a camera is orthogonal, nothing is hidden, so give such a camera (a minimap) up by listing the cameras that matter.
 		[b]Cost:[/b] The work depends on the number of rooms and portals that can be seen, not on the number of objects, and is usually a few microseconds. Switching a room costs one call per object in the room, so a room is hidden only after it has been out of sight for [member hide_delay_frames] frames (shown at once), and rooms that keep coming back wait longer. If the work becomes expensive, it runs less often, see [member max_update_ms].
 		[b]Moving objects:[/b] Nodes that are in the group [member dynamic_group] are assigned to the room that they are in, every [member dynamic_interval] seconds. Use this for characters and vehicles that walk from room to room. [method assign_object] pins an object to a room by hand.
 	</description>
@@ -60,7 +60,7 @@
 			If [code]true[/code], a room that is shown again soon after it was hidden waits longer (up to 60 frames) before it is hidden the next time. This keeps a room that flickers at the edge of a portal from being switched on and off over and over. The wait goes back to [member hide_delay_frames] after 300 frames without a change.
 		</member>
 		<member name="cameras" type="Array" setter="set_cameras" getter="get_cameras" default="[]">
-			The cameras to cull for, as paths. A room is shown if any of them can see it. If empty, the current camera of the viewport that the node is in is used.
+			The cameras to cull for, as paths. A room is shown if any of them can see it. If empty (the default), every camera that renders this world is used: the current camera of the main window and of each [SubViewport] that has a size, is not disabled, is not below a hidden parent control, and shares the world. Viewports with their own [World3D] are ignored. A [SubViewport] that is only drawn on a mesh is counted as drawing, since that is not known. If you list cameras, only these are used.
 		</member>
 		<member name="dynamic_group" type="StringName" setter="set_dynamic_group" getter="get_dynamic_group" default="&amp;&quot;room_dynamic&quot;">
 			Nodes in this group are moved between rooms while they move.

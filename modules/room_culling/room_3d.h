@@ -45,6 +45,7 @@ class Room3D : public Node3D {
 	Vector3 size = Vector3(6, 3, 6);
 	bool hide_lights = true;
 	bool pause_when_hidden = false;
+	bool cast_shadows_when_hidden = true;
 	TypedArray<NodePath> never_show_rooms;
 	TypedArray<NodePath> always_show_rooms;
 
@@ -70,6 +71,9 @@ public:
 
 	void set_hide_lights(bool p_hide);
 	bool get_hide_lights() const { return hide_lights; }
+
+	void set_cast_shadows_when_hidden(bool p_cast);
+	bool get_cast_shadows_when_hidden() const { return cast_shadows_when_hidden; }
 
 	void set_pause_when_hidden(bool p_pause);
 	bool get_pause_when_hidden() const { return pause_when_hidden; }

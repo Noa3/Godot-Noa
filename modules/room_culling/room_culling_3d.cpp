@@ -41,8 +41,10 @@
 #include "scene/3d/light_3d.h"
 #include "scene/3d/occluder_instance_3d.h"
 #include "scene/3d/visual_instance_3d.h"
+#include "scene/main/canvas_item.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
+#include "scene/main/window.h"
 #include "servers/rendering/rendering_server.h"
 
 RoomCulling3D *RoomCulling3D::active_manager = nullptr;
@@ -298,7 +300,7 @@ void RoomCulling3D::_register_instance(VisualInstance3D *p_instance, Room3D *p_r
 	instance_owner[id] = p_room->get_instance_id();
 	p_room->members[id] = p_instance->get_instance();
 	if (p_room->culling_hidden) {
-		RS::get_singleton()->instance_set_cull_hidden(p_instance->get_instance(), true);
+		RS::get_singleton()->instance_set_cull_hidden(p_instance->get_instance(), true, p_room->get_cast_shadows_when_hidden());
 	}
 }
 
@@ -312,7 +314,7 @@ void RoomCulling3D::_unregister_instance(ObjectID p_instance_id) {
 		HashMap<ObjectID, RID>::Iterator member = room->members.find(p_instance_id);
 		if (member) {
 			if (room->culling_hidden && ObjectDB::get_instance(p_instance_id)) {
-				RS::get_singleton()->instance_set_cull_hidden(member->value, false);
+				RS::get_singleton()->instance_set_cull_hidden(member->value, false, true);
 			}
 			room->members.remove(member);
 		}
@@ -341,6 +343,11 @@ void RoomCulling3D::_unregister_subtree(Node *p_node) {
 }
 
 void RoomCulling3D::_node_added(Node *p_node) {
+	Viewport *added_viewport = Object::cast_to<Viewport>(p_node);
+	if (added_viewport) {
+		viewports.push_back(added_viewport->get_instance_id());
+		return;
+	}
 	if (Object::cast_to<Room3D>(p_node) || Object::cast_to<Portal3D>(p_node)) {
 		dirty = true;
 		return;
@@ -356,6 +363,13 @@ void RoomCulling3D::_node_added(Node *p_node) {
 }
 
 void RoomCulling3D::_node_removed(Node *p_node) {
+	if (Object::cast_to<Viewport>(p_node)) {
+		const int64_t at = viewports.find(p_node->get_instance_id());
+		if (at >= 0) {
+			viewports.remove_at(at);
+		}
+		return;
+	}
 	Room3D *room = Object::cast_to<Room3D>(p_node);
 	if (room) {
 		_set_room_hidden(room, false);
@@ -431,13 +445,53 @@ void RoomCulling3D::_update_dynamic() {
 
 // Visibility.
 
+void RoomCulling3D::_collect_viewports(Node *p_node) {
+	if (Object::cast_to<Viewport>(p_node)) {
+		viewports.push_back(p_node->get_instance_id());
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_viewports(p_node->get_child(i));
+	}
+}
+
+// True if the viewport draws the world of the manager now, so that its camera must see what it needs.
+bool RoomCulling3D::_viewport_renders(Viewport *p_viewport, const Ref<World3D> &p_world) const {
+	if (p_viewport->find_world_3d() != p_world) {
+		return false; // Another world has its own scenario, our rooms are not in it.
+	}
+	Window *window = Object::cast_to<Window>(p_viewport);
+	if (window) {
+		return window->is_visible();
+	}
+	SubViewport *sub = Object::cast_to<SubViewport>(p_viewport);
+	if (sub) {
+		if (sub->get_update_mode() == SubViewport::UPDATE_DISABLED || sub->get_size().x <= 0 || sub->get_size().y <= 0) {
+			return false;
+		}
+		// A hidden container does not draw its viewport. Other users of the texture (a mirror on a mesh) are not known, so those count as drawing.
+		CanvasItem *parent = Object::cast_to<CanvasItem>(sub->get_parent());
+		if (parent && !parent->is_visible_in_tree()) {
+			return false;
+		}
+	}
+	return true;
+}
+
 void RoomCulling3D::_collect_cameras(LocalVector<CameraData> &r_cameras) const {
 	LocalVector<Camera3D *> list;
 	if (cameras.is_empty()) {
-		Viewport *viewport = get_viewport();
-		Camera3D *camera = viewport ? viewport->get_camera_3d() : nullptr;
-		if (camera) {
-			list.push_back(camera);
+		// Every camera that renders this world: the main view, split screen, minimaps and mirrors in SubViewports.
+		Viewport *own = get_viewport();
+		const Ref<World3D> world = own ? own->find_world_3d() : Ref<World3D>();
+		for (const ObjectID &id : viewports) {
+			Viewport *viewport = Object::cast_to<Viewport>(ObjectDB::get_instance(id));
+			if (!viewport || !viewport->is_inside_tree() || !_viewport_renders(viewport, world)) {
+				continue;
+			}
+			Camera3D *camera = viewport->get_camera_3d();
+			if (camera && camera->is_inside_tree() && list.find(camera) < 0) {
+				list.push_back(camera);
+			}
 		}
 	} else {
 		for (int i = 0; i < cameras.size(); i++) {
@@ -560,7 +614,7 @@ void RoomCulling3D::_set_room_hidden(Room3D *p_room, bool p_hidden) {
 			dead.push_back(E.key);
 			continue;
 		}
-		RS::get_singleton()->instance_set_cull_hidden(E.value, p_hidden);
+		RS::get_singleton()->instance_set_cull_hidden(E.value, p_hidden, p_room->cast_shadows_when_hidden);
 		changed++;
 	}
 	for (const ObjectID &id : dead) {
@@ -813,6 +867,8 @@ void RoomCulling3D::_connect_tree() {
 		return;
 	}
 	connected = true;
+	viewports.clear();
+	_collect_viewports(get_tree()->get_root());
 	get_tree()->connect(SNAME("node_added"), callable_mp(this, &RoomCulling3D::_node_added));
 	get_tree()->connect(SNAME("node_removed"), callable_mp(this, &RoomCulling3D::_node_removed));
 	RS::get_singleton()->connect(SNAME("frame_pre_draw"), callable_mp(this, &RoomCulling3D::_update));
@@ -823,6 +879,7 @@ void RoomCulling3D::_disconnect_tree() {
 		return;
 	}
 	connected = false;
+	viewports.clear();
 	get_tree()->disconnect(SNAME("node_added"), callable_mp(this, &RoomCulling3D::_node_added));
 	get_tree()->disconnect(SNAME("node_removed"), callable_mp(this, &RoomCulling3D::_node_removed));
 	RS::get_singleton()->disconnect(SNAME("frame_pre_draw"), callable_mp(this, &RoomCulling3D::_update));

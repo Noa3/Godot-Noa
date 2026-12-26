@@ -33,6 +33,7 @@
 #include "room_culling_3d.h"
 
 #include "core/object/class_db.h"
+#include "servers/rendering/rendering_server.h"
 
 void Room3D::_changed() {
 	update_gizmos();
@@ -46,6 +47,18 @@ void Room3D::set_size(const Vector3 &p_size) {
 
 void Room3D::set_hide_lights(bool p_hide) {
 	hide_lights = p_hide;
+}
+
+void Room3D::set_cast_shadows_when_hidden(bool p_cast) {
+	if (cast_shadows_when_hidden == p_cast) {
+		return;
+	}
+	cast_shadows_when_hidden = p_cast;
+	if (culling_hidden) {
+		for (const KeyValue<ObjectID, RID> &E : members) {
+			RS::get_singleton()->instance_set_cull_hidden(E.value, true, cast_shadows_when_hidden);
+		}
+	}
 }
 
 void Room3D::set_pause_when_hidden(bool p_pause) {
@@ -99,6 +112,8 @@ void Room3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_size"), &Room3D::get_size);
 	ClassDB::bind_method(D_METHOD("set_hide_lights", "hide"), &Room3D::set_hide_lights);
 	ClassDB::bind_method(D_METHOD("get_hide_lights"), &Room3D::get_hide_lights);
+	ClassDB::bind_method(D_METHOD("set_cast_shadows_when_hidden", "cast"), &Room3D::set_cast_shadows_when_hidden);
+	ClassDB::bind_method(D_METHOD("get_cast_shadows_when_hidden"), &Room3D::get_cast_shadows_when_hidden);
 	ClassDB::bind_method(D_METHOD("set_pause_when_hidden", "pause"), &Room3D::set_pause_when_hidden);
 	ClassDB::bind_method(D_METHOD("get_pause_when_hidden"), &Room3D::get_pause_when_hidden);
 	ClassDB::bind_method(D_METHOD("set_never_show_rooms", "rooms"), &Room3D::set_never_show_rooms);
@@ -113,6 +128,7 @@ void Room3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "size", PROPERTY_HINT_RANGE, "0.01,100,0.01,or_greater,suffix:m"), "set_size", "get_size");
 	ADD_GROUP("Culling", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "hide_lights"), "set_hide_lights", "get_hide_lights");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "cast_shadows_when_hidden"), "set_cast_shadows_when_hidden", "get_cast_shadows_when_hidden");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "pause_when_hidden"), "set_pause_when_hidden", "get_pause_when_hidden");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "never_show_rooms", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:%s", Variant::NODE_PATH, PROPERTY_HINT_NODE_PATH_VALID_TYPES, "Room3D")), "set_never_show_rooms", "get_never_show_rooms");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "always_show_rooms", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:%s", Variant::NODE_PATH, PROPERTY_HINT_NODE_PATH_VALID_TYPES, "Room3D")), "set_always_show_rooms", "get_always_show_rooms");

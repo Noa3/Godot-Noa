@@ -225,6 +225,138 @@ Dictionary ExtensionCatalog::_parse_tool_entry(const Dictionary &p_src, Dictiona
 	return p_result;
 }
 
+static const char *CATEGORIES[] = { "Graphics", "Physics", "World", "Services", "Tools" };
+
+// category, tags, depends, renderers and size_bytes: all optional, anything unusable is dropped (an old entry shows under "Other").
+static void _parse_group_fields(const Dictionary &p_src, Dictionary &r_entry) {
+	String category = String(p_src.get("category", String())).strip_edges();
+	r_entry["category"] = category.length() <= 40 ? category : String();
+	PackedStringArray tags, depends, renderers;
+	const Variant t = p_src.get("tags", Variant());
+	if (t.get_type() == Variant::ARRAY) {
+		for (const Variant &v : Array(t)) {
+			if (v.get_type() == Variant::STRING && !String(v).is_empty() && String(v).length() <= 30 && tags.size() < 10) {
+				tags.push_back(String(v).strip_edges());
+			}
+		}
+	}
+	const Variant d = p_src.get("depends", Variant());
+	if (d.get_type() == Variant::ARRAY) {
+		for (const Variant &v : Array(d)) {
+			if (v.get_type() == Variant::STRING && PackageManager::is_valid_name(v) && depends.size() < 20) {
+				depends.push_back(v);
+			}
+		}
+	}
+	const Variant r = p_src.get("renderers", Variant());
+	if (r.get_type() == Variant::ARRAY) {
+		for (const Variant &v : Array(r)) {
+			if (v.get_type() == Variant::STRING && (v == "forward_plus" || v == "mobile" || v == "gl_compatibility")) {
+				renderers.push_back(v);
+			}
+		}
+	}
+	r_entry["tags"] = tags;
+	r_entry["depends"] = depends;
+	r_entry["renderers"] = renderers;
+	const Variant size = p_src.get("size_bytes", Variant());
+	r_entry["size_bytes"] = (size.get_type() == Variant::INT || size.get_type() == Variant::FLOAT) && double(size) >= 0 ? int64_t(size) : int64_t(-1);
+}
+
+PackedStringArray ExtensionCatalog::get_categories() {
+	PackedStringArray out;
+	for (const char *c : CATEGORIES) {
+		out.push_back(c);
+	}
+	return out;
+}
+
+String ExtensionCatalog::get_group(const Dictionary &p_entry) {
+	const String cat = p_entry.get("category", String());
+	for (const char *c : CATEGORIES) {
+		if (cat.nocasecmp_to(c) == 0) {
+			return c;
+		}
+	}
+	return "Other";
+}
+
+bool ExtensionCatalog::matches_query(const Dictionary &p_entry, const String &p_query) {
+	String hay = String(p_entry.get("name", String())) + " " + String(p_entry.get("id", String())) + " " + String(p_entry.get("description", String())) + " " + get_group(p_entry);
+	for (const String &t : PackedStringArray(p_entry.get("tags", PackedStringArray()))) {
+		hay += " " + t;
+	}
+	hay = hay.to_lower();
+	for (const String &w : p_query.to_lower().split(" ", false)) {
+		if (!hay.contains(w)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+Dictionary ExtensionCatalog::resolve_install(const Dictionary &p_entry, const Array &p_catalog, const PackedStringArray &p_installed_ids) {
+	Dictionary by_id;
+	for (const Variant &v : p_catalog) {
+		by_id[Dictionary(v).get("id", String())] = v;
+	}
+	Array out;
+	PackedStringArray seen, unknown, tools;
+	int64_t bytes = 0;
+	int unknown_sizes = 0;
+	// Depth first: dependencies before the entry that needs them; "seen" also stops cycles.
+	struct Walker {
+		static void visit(const String &p_id, const Dictionary &p_by_id, const PackedStringArray &p_installed, Array &r_out, PackedStringArray &r_seen, PackedStringArray &r_unknown, PackedStringArray &r_tools, int64_t &r_bytes, int &r_unknown_sizes, int p_depth) {
+			if (r_seen.has(p_id) || p_depth > 10) {
+				return;
+			}
+			r_seen.push_back(p_id);
+			if (!p_by_id.has(p_id)) {
+				if (!p_installed.has(p_id)) {
+					r_unknown.push_back(p_id);
+				}
+				return;
+			}
+			const Dictionary e = p_by_id[p_id];
+			for (const String &d : PackedStringArray(e.get("depends", PackedStringArray()))) {
+				visit(d, p_by_id, p_installed, r_out, r_seen, r_unknown, r_tools, r_bytes, r_unknown_sizes, p_depth + 1);
+			}
+			if (String(e.get("kind", String())) == "bundle") {
+				for (const String &m : PackedStringArray(e.get("includes", PackedStringArray()))) {
+					visit(m, p_by_id, p_installed, r_out, r_seen, r_unknown, r_tools, r_bytes, r_unknown_sizes, p_depth + 1);
+				}
+				return;
+			}
+			if (ExtensionCatalog::is_tool(e)) {
+				r_tools.push_back(String(e.get("name", p_id)));
+				return;
+			}
+			if (p_installed.has(p_id)) {
+				return;
+			}
+			r_out.push_back(e);
+			const int64_t s = e.get("size_bytes", int64_t(-1));
+			if (s < 0) {
+				r_unknown_sizes++;
+			} else {
+				r_bytes += s;
+			}
+		}
+	};
+	Dictionary start = p_entry;
+	if (!by_id.has(start.get("id", String()))) {
+		by_id[start.get("id", String())] = start;
+	}
+	Walker::visit(start.get("id", String()), by_id, p_installed_ids, out, seen, unknown, tools, bytes, unknown_sizes, 0);
+	Dictionary r;
+	r["entries"] = out;
+	r["unknown"] = unknown;
+	r["tools"] = tools;
+	r["bytes"] = bytes;
+	r["unknown_sizes"] = unknown_sizes;
+	return r;
+}
+
 Dictionary ExtensionCatalog::parse_entry(const String &p_json) {
 	Dictionary result = _result(ERR_INVALID_DATA, "The catalog entry is not valid JSON.");
 	const Variant parsed = _parse(p_json);
@@ -243,6 +375,28 @@ Dictionary ExtensionCatalog::parse_entry(const String &p_json) {
 	}
 	if (String(entry["name"]).is_empty()) {
 		entry["name"] = entry["id"];
+	}
+	_parse_group_fields(src, entry);
+	if (entry["kind"] == "bundle") {
+		PackedStringArray includes;
+		const Variant inc = src.get("includes", Variant());
+		if (inc.get_type() == Variant::ARRAY) {
+			for (const Variant &v : Array(inc)) {
+				if (v.get_type() == Variant::STRING && PackageManager::is_valid_name(v) && includes.size() < 50) {
+					includes.push_back(v);
+				}
+			}
+		}
+		if (includes.is_empty()) {
+			result["message"] = "A bundle needs a list of ids in includes.";
+			return result;
+		}
+		entry["includes"] = includes;
+		result["error"] = OK;
+		result["message"] = "";
+		result["id"] = entry["id"];
+		result["entry"] = entry;
+		return result;
 	}
 	if (entry["kind"] == "tool") {
 		return _parse_tool_entry(src, entry, result);
@@ -865,6 +1019,10 @@ void ExtensionCatalog::_bind_methods() {
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("parse_entry", "json"), &ExtensionCatalog::parse_entry);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("install_archive", "entry", "zip_path", "consent"), &ExtensionCatalog::install_archive);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("remove_extension", "id"), &ExtensionCatalog::remove_extension);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("get_categories"), &ExtensionCatalog::get_categories);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("get_group", "entry"), &ExtensionCatalog::get_group);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("matches_query", "entry", "query"), &ExtensionCatalog::matches_query);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("resolve_install", "entry", "catalog", "installed_ids"), &ExtensionCatalog::resolve_install);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("set_store_dir", "dir"), &ExtensionCatalog::set_store_dir);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("store_find", "sha256"), &ExtensionCatalog::store_find);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("list_extensions"), &ExtensionCatalog::list_extensions);

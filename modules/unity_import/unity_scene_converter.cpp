@@ -30,6 +30,7 @@
 
 #include "unity_scene_converter.h"
 
+#include "unity_import_report.h"
 #include "unity_line_converter.h"
 #include "unity_particle_converter.h"
 #include "unity_project.h"
@@ -183,7 +184,10 @@ String UnitySceneConverter::_ref_guid(const Variant &p_ref) {
 	return String(d.get("guid", ""));
 }
 
-void UnitySceneConverter::_warn(const String &p_message) {
+void UnitySceneConverter::_warn(const String &p_message, bool p_counted) {
+	if (p_counted) {
+		UnityImportReport::count("warning:" + UnityImportReport::normalize_message(p_message));
+	}
 	if (warnings) {
 		warnings->insert(p_message);
 	}
@@ -285,7 +289,8 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 
 	const String shader_path = UnityProject::get_path(_ref_guid(mat->data.get("m_Shader", Variant())));
 	if (!shader_path.is_empty()) {
-		_warn("Custom shader " + shader_path + " (used by " + p_mat_path.get_file() + ") was replaced by a StandardMaterial3D.");
+		UnityImportReport::count("shader:" + String(shader_path.get_extension() == "shadergraph" ? "Shader Graph" : "custom shader") + " replaced by StandardMaterial3D");
+		_warn("Custom shader " + shader_path + " (used by " + p_mat_path.get_file() + ") was replaced by a StandardMaterial3D.", false);
 	}
 
 	Color albedo(1, 1, 1, 1);
@@ -838,7 +843,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			}
 			info["fields"] = fields;
 			script_info.push_back(info);
-			_warn("Script " + (script_path.is_empty() ? String("guid:") + script_guid : script_path) + " was not converted (C# is not translated). Its serialized fields are kept in the node metadata \"unity_components\".");
+			UnityImportReport::count("script:C# script not converted");
+			_warn("Script " + (script_path.is_empty() ? String("guid:") + script_guid : script_path) + " was not converted (C# is not translated). Its serialized fields are kept in the node metadata \"unity_components\".", false);
 		} else {
 			switch (c->class_id) {
 				case CLASS_TRANSFORM:
@@ -863,7 +869,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				case 81: // AudioListener is implicit in Godot.
 					break;
 				default:
-					_warn("Component " + class_name_for(c->class_id) + " on '" + p_name + "' is not supported and was skipped.");
+					UnityImportReport::count("component:" + class_name_for(c->class_id));
+					_warn("Component " + class_name_for(c->class_id) + " on '" + p_name + "' is not supported and was skipped.", false);
 					break;
 			}
 		}

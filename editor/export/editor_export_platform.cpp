@@ -709,7 +709,7 @@ Error EditorExportPlatform::_flush_pending_compression(const Ref<EditorExportPre
 		return OK;
 	}
 	pd->ep->step(TTR("Compressing files..."), 2, false);
-	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "Godot-Noa: compress files for the pack");
+	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "GodotN: compress files for the pack");
 	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
 
 	Vector<PackData::PendingFile> pending = pd->pending;
@@ -2735,7 +2735,7 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		}
 		f->store_32(pack_flags);
 		f->seek(end_pos);
-		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by Godot-Noa."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
+		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
 	}
 
 	int dir_padding = _get_pad(PCK_PADDING, f->get_position());

@@ -1,13 +1,13 @@
-# Godot-Noa: Fork-Workflow
+# GodotN: Fork-Workflow
 
-Godot-Noa basiert auf [godotengine/godot](https://github.com/godotengine/godot) und übernimmt dessen Fixes laufend.
+GodotN basiert auf [godotengine/godot](https://github.com/godotengine/godot) und übernimmt dessen Fixes laufend.
 Eigene Änderungen und Community-Fixes liegen als separate Branches/Commits oben drauf.
 
 ## Branches
 
 | Branch | Zweck |
 |---|---|
-| `master` | Godot-Noa-Hauptlinie: Upstream-`master` plus integrierte Noa-Änderungen |
+| `master` | GodotN-Hauptlinie: Upstream-`master` plus integrierte Noa-Änderungen |
 | `claude/...`, `feature/...` | Einzelne Änderungen (Community-Fix, Feature), werden per Pull Request in `master` gemerged |
 
 Upstream wird nie direkt verändert; `master` bekommt Upstream-Änderungen nur per Merge (keine Rebases, damit die Historie stabil bleibt).
@@ -35,12 +35,12 @@ Jeder übernommene Fix kommt mit Hinweis auf den Original-PR in die Commit-Nachr
 
 ## Releases
 
-Namensschema: `Godot-Noa_<Godot-Version>-<Zähler>`, z. B. `Godot-Noa_4.9-1`, danach `Godot-Noa_4.9-2` usw.
-Bei einer neuen Godot-Version beginnt der Zähler wieder bei 1 (z. B. `Godot-Noa_4.10-1`).
+Namensschema: `GodotN_<Godot-Version>-<Zähler>`, z. B. `GodotN_4.9-1`, danach `GodotN_4.9-2` usw.
+Bei einer neuen Godot-Version beginnt der Zähler wieder bei 1 (z. B. `GodotN_4.10-1`).
 
 ```bash
-git tag -a Godot-Noa_4.9-1 -m "Godot-Noa 4.9-1"
-git push origin Godot-Noa_4.9-1
+git tag -a GodotN_4.9-1 -m "GodotN 4.9-1"
+git push origin GodotN_4.9-1
 ```
 
 ## Tests / CI

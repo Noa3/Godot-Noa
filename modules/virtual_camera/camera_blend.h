@@ -31,6 +31,8 @@
 #pragma once
 
 #include "core/math/math_funcs.h"
+#include "core/math/vector2.h"
+#include "core/math/vector2i.h"
 
 // Math shared by the virtual camera classes (3D now, a 2D variant can use the same functions):
 // blend curves and frame-rate independent smoothing. Header only.
@@ -72,6 +74,22 @@ inline float damp_factor(float p_damping, float p_delta) {
 // Smooth, repeatable pseudo noise in about -1..1 (sum of sines), no random state needed.
 inline float noise(float p_x, float p_seed) {
 	return Math::sin(p_x + p_seed * 12.9898f) * 0.5f + Math::sin(p_x * 2.3f + p_seed * 78.233f) * 0.3f + Math::sin(p_x * 4.1f + p_seed * 37.719f) * 0.2f;
+}
+
+// Pixel perfect 2D: the biggest whole-number zoom at which the reference resolution still fits into the viewport.
+inline int integer_scale(const Vector2 &p_viewport, const Vector2i &p_reference) {
+	if (p_reference.x <= 0 || p_reference.y <= 0) {
+		return 1;
+	}
+	return MAX(1, (int)Math::floor(MIN(p_viewport.x / p_reference.x, p_viewport.y / p_reference.y)));
+}
+
+// A position moved to the nearest screen pixel at the given zoom (one screen pixel is 1 / zoom world units).
+inline Vector2 snap_to_pixel(const Vector2 &p_position, float p_zoom) {
+	if (p_zoom <= 0.0f) {
+		return p_position;
+	}
+	return (p_position * p_zoom).round() / p_zoom;
 }
 
 } // namespace CameraBlendMath

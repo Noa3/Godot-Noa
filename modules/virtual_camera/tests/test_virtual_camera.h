@@ -31,10 +31,20 @@
 #pragma once
 
 #include "../camera_blend.h"
+
+#ifndef _3D_DISABLED
 #include "../camera_brain_3d.h"
 #include "../virtual_camera_3d.h"
+#endif
+#ifndef _2D_DISABLED
+#include "../pixel_perfect_camera_2d.h"
 
+#include "scene/2d/camera_2d.h"
+#endif
+
+#ifndef _3D_DISABLED
 #include "scene/3d/camera_3d.h"
+#endif
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_macros.h"
@@ -57,6 +67,7 @@ TEST_CASE("[VirtualCamera] blend curves and damping") {
 	CHECK(1.0f - (1.0f - half) * (1.0f - half) == doctest::Approx(one));
 }
 
+#ifndef _3D_DISABLED
 struct CameraRig {
 	Node3D *root = nullptr;
 	Camera3D *camera = nullptr;
@@ -209,5 +220,57 @@ TEST_CASE("[SceneTree][VirtualCamera] shake fades out") {
 	CHECK(vc->get_shake_transform().is_equal_approx(Transform3D()));
 	CHECK(rig.camera->get_global_position().is_equal_approx(Vector3()));
 }
+
+#endif // _3D_DISABLED
+
+TEST_CASE("[PixelPerfect] integer zoom and pixel snapping") {
+	using namespace CameraBlendMath;
+	CHECK(integer_scale(Vector2(1920, 1080), Vector2i(320, 180)) == 6);
+	CHECK(integer_scale(Vector2(1920, 1200), Vector2i(320, 180)) == 6);
+	CHECK(integer_scale(Vector2(1000, 1000), Vector2i(320, 180)) == 3);
+	CHECK(integer_scale(Vector2(100, 100), Vector2i(320, 180)) == 1); // Smaller than the reference: never below 1.
+	CHECK(integer_scale(Vector2(640, 360), Vector2i(0, 0)) == 1);
+	CHECK(snap_to_pixel(Vector2(10.3, -4.6), 1).is_equal_approx(Vector2(10, -5)));
+	// At zoom 4 a screen pixel is a quarter of a world unit.
+	CHECK(snap_to_pixel(Vector2(10.3, 0.12), 4).is_equal_approx(Vector2(10.25, 0.0)));
+	CHECK(snap_to_pixel(Vector2(1.4, 2.6), 0).is_equal_approx(Vector2(1.4, 2.6)));
+}
+
+#ifndef _2D_DISABLED
+TEST_CASE("[SceneTree][PixelPerfect] the camera is rounded without losing the real position") {
+	Camera2D *cam = memnew(Camera2D);
+	PixelPerfectCamera2D *pp = memnew(PixelPerfectCamera2D);
+	cam->add_child(pp);
+	SceneTree::get_singleton()->get_root()->add_child(cam);
+	pp->set_reference_resolution(Vector2i(32, 18));
+
+	const Size2 vp = cam->get_viewport()->get_visible_rect().size;
+	const int expected = CameraBlendMath::integer_scale(vp, Vector2i(32, 18));
+	cam->set_global_position(Vector2(10.3, 5.6));
+	pp->update();
+	CHECK(pp->get_effective_zoom() == doctest::Approx(expected));
+	CHECK(cam->get_zoom().is_equal_approx(Vector2(expected, expected)));
+	const Vector2 snapped = CameraBlendMath::snap_to_pixel(Vector2(10.3, 5.6), expected);
+	CHECK(cam->get_global_position().is_equal_approx(snapped));
+	// Nothing else moved it: the next update keeps the same unrounded value (no drift).
+	pp->update();
+	CHECK(cam->get_global_position().is_equal_approx(snapped));
+	// Something moved the camera: the new position is the new unrounded one.
+	cam->set_global_position(Vector2(20.1, 0.9));
+	pp->update();
+	CHECK(cam->get_global_position().is_equal_approx(CameraBlendMath::snap_to_pixel(Vector2(20.1, 0.9), expected)));
+	// Off: the camera is left alone.
+	pp->set_enabled(false);
+	cam->set_global_position(Vector2(3.3, 3.3));
+	pp->update();
+	CHECK(cam->get_global_position().is_equal_approx(Vector2(3.3, 3.3)));
+	// Without snapping only the zoom is applied.
+	pp->set_enabled(true);
+	pp->set_snap_position(false);
+	pp->update();
+	CHECK(cam->get_global_position().is_equal_approx(Vector2(3.3, 3.3)));
+	memdelete(cam);
+}
+#endif // _2D_DISABLED
 
 } // namespace TestVirtualCamera

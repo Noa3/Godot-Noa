@@ -349,4 +349,19 @@ TEST_CASE("[Audio][AudioEffectDuck] settings reach the effect and snapshots can 
 	mixer->remove_exposed_parameter("DuckAmount");
 }
 
+TEST_CASE("[AudioEffectDuck] can be set up without an audio server") {
+	// Tools and importers create effects where no audio server runs (when this case runs alone, there is none).
+	Ref<AudioEffectDuck> duck;
+	duck.instantiate();
+	duck->set_sidechain("Voice");
+	duck->set_threshold_db(-20.0f);
+	duck->set_duck_db(-9.0f);
+	duck->set("knee_db", 3.0f);
+	duck->set("sidechain", StringName("Other"));
+	CHECK(duck->get_sidechain() == StringName("Other"));
+	CHECK(duck->get_threshold_db() == doctest::Approx(-20.0f));
+	CHECK(duck->get_duck_db() == doctest::Approx(-9.0f));
+	CHECK(duck->get_knee_db() == doctest::Approx(3.0f));
+}
+
 } // namespace TestAudioMixer

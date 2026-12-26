@@ -6,6 +6,9 @@ sich mit der Szene ändert, möglichst wenig leckt und sich über ein Zeitbudget
 Quellen sind nur öffentliche Paper, Vorträge und Dokumentation. Es wird kein Unity- oder
 Unreal-Code angesehen oder kopiert.
 
+Eine Übersicht aller GI-Wege im Quellcode (Kosten, Schwächen, Empfehlung zur Basis) steht in
+[GI_REVIEW.md](GI_REVIEW.md) (englisch).
+
 ## Kurzfassung
 
 - **Godot hat schon eine Echtzeit-GI: SDFGI.** Sie ist von der Idee her nah an dem, was

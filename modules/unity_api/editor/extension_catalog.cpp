@@ -262,6 +262,25 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 		}
 	}
 
+	// Archives laid out like a project (addons/<folder>/...) are common: the files of the folder that
+	// install_to names are unpacked into install_to. Anything else in such an archive is refused, so the
+	// catalog entry decides where files can go.
+	String skip_prefix = strip ? root + "/" : String();
+	if (strip && root == "addons") {
+		if (!install_to.begins_with("res://addons/")) {
+			unzClose(pkg);
+			return _result(ERR_INVALID_DATA, "The archive is laid out as addons/<folder>, but install_to is not below res://addons/.", id);
+		}
+		const String inner = "addons/" + install_to.trim_suffix("/").get_file() + "/";
+		for (const Item &item : items) {
+			if (item.name != "addons/" && !item.name.begins_with(inner)) {
+				unzClose(pkg);
+				return _result(ERR_INVALID_DATA, "The archive contains files outside " + inner + ": " + item.name, id);
+			}
+		}
+		skip_prefix = inner;
+	}
+
 	const String stage = OS::get_singleton()->get_cache_path().path_join("godot_noa_ext_" + itos(Time::get_singleton()->get_ticks_usec()));
 	DirAccess::make_dir_recursive_absolute(stage);
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
@@ -272,8 +291,8 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 		char fname[16384];
 		unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
 		String name = String::utf8(fname);
-		if (strip) {
-			name = name.substr(root.length() + 1);
+		if (!skip_prefix.is_empty()) {
+			name = name.begins_with(skip_prefix) ? name.substr(skip_prefix.length()) : String();
 		}
 		if (!name.is_empty()) {
 			const String target = stage.path_join(name);

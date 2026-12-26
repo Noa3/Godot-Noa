@@ -33,6 +33,7 @@ Regeln:
 - `requires_user_consent`: der Text wird vor dem Download angezeigt; installiert wird erst nach Klick auf "I agree".
 - `install_to` ist genau ein Ordner unter `res://addons/` oder `res://packages/`. Pfade mit `..`, absolute Pfade, `\`, `:` und Symlinks im Zip werden abgelehnt.
 - Ein einzelner oberster Ordner im Zip (wie bei GitHub-Releases) wird entfernt.
+- Ist das Zip wie ein Projekt aufgebaut (`addons/<ordner>/...`, so sind die meisten Addon-Zips), landet der Inhalt von `addons/<ordner>/` direkt in `install_to` (der Ordnername muss dem letzten Teil von `install_to` entsprechen; weitere Ordner im Zip werden abgelehnt).
 - Plugins werden **nie automatisch aktiviert**; das macht der Entwickler in den Projekteinstellungen.
 - Der Zustand steht im Abschnitt `extensions` von `packages.json`.
 - Standardkatalog: `https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/catalog/` (im Dialog änderbar).

@@ -43,6 +43,24 @@ func _enter_tree():
 	ok = ok and ExtensionCatalog.list_extensions().size() == 1
 	ok = ok and not ("steam_ext" in FileAccess.get_file_as_string("res://project.godot"))
 
+	# Archive laid out like a project: addons/<folder>/... goes straight into install_to.
+	var proj := base.path_join("proj.zip")
+	_zip(proj, {"addons/": "", "addons/godotsteam/": "", "addons/godotsteam/plugin.cfg": "c", "addons/godotsteam/win64/lib.dll": "L"})
+	var pe := _entry("godotsteam", proj)
+	r = ExtensionCatalog.install_archive(pe, proj, true)
+	print("project layout: ", r)
+	ok = ok and r.error == 0 and FileAccess.file_exists("res://addons/godotsteam/plugin.cfg") and FileAccess.file_exists("res://addons/godotsteam/win64/lib.dll") and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://addons/godotsteam/godotsteam"))
+	# Same layout with a second folder or a different folder name is refused.
+	var other := base.path_join("other.zip")
+	_zip(other, {"addons/godotsteam/a.txt": "a", "addons/evil/b.txt": "b"})
+	r = ExtensionCatalog.install_archive(_entry("godotsteam", other), other, true)
+	print("project layout, extra folder: ", r.error)
+	ok = ok and r.error == ERR_INVALID_DATA and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://addons/evil"))
+	r = ExtensionCatalog.install_archive(_entry("steam2", proj, {"install_to": "res://addons/steam2"}), proj, true)
+	print("project layout, other install_to: ", r.error)
+	ok = ok and r.error == ERR_INVALID_DATA and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://addons/steam2"))
+	ExtensionCatalog.remove_extension("godotsteam")
+
 	# Wrong hash.
 	var bad := e.duplicate()
 	bad["sha256"] = "0".repeat(64)

@@ -266,7 +266,14 @@ uniform float backlight_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
 void fragment() {
 	vec2 uv = UV * uv_scale;
 	ALBEDO = albedo.rgb * texture(albedo_texture, uv).rgb;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility keeps colour uniforms in sRGB and converts only ALBEDO and EMISSION itself, so BACKLIGHT needs it done here.
+	vec3 backlight_srgb = backlight_color.rgb;
+	vec3 backlight_linear = mix(pow((backlight_srgb + 0.055) / 1.055, vec3(2.4)), backlight_srgb / 12.92, step(backlight_srgb, vec3(0.04045)));
+	BACKLIGHT = backlight_linear * backlight_strength;
+#else
 	BACKLIGHT = backlight_color.rgb * backlight_strength;
+#endif
 	ROUGHNESS = roughness;
 	SPECULAR = specular;
 	NORMAL_MAP = texture(normal_texture, uv).rgb;

@@ -1593,6 +1593,12 @@ vec3 F0(float metallic, float specular, vec3 albedo) {
 	// see https://google.github.io/filament/Filament.md.html
 	return mix(vec3(dielectric), albedo, vec3(metallic));
 }
+#ifdef SSS_WRAP_LIGHT
+// Cheap stand-in for the screen-space blur of the other renderers: the light wraps past the terminator, red furthest for the
+// skin profile. Set to the subsurface scattering strength of the pixel. Per-pixel lighting only, the shadow of a light still cuts it off.
+float g_sss_wrap = 0.0;
+#endif
+
 #ifndef MODE_RENDER_DEPTH
 
 #if !defined(USE_VERTEX_LIGHTING) || defined(USE_SH_LIGHTMAP)
@@ -1728,6 +1734,18 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 		diffuse_brdf_NL = cNdotL * (1.0 / M_PI);
 #endif
 
+#ifdef SSS_WRAP_LIGHT
+		if (g_sss_wrap > 0.0) {
+#ifdef SSS_MODE_SKIN
+			vec3 wrap = g_sss_wrap * vec3(0.18, 0.1, 0.04);
+#else
+			vec3 wrap = vec3(g_sss_wrap * 0.1);
+#endif
+			// Wrapped lambert per channel, normalized so the fully lit side stays as it was and only light is added past the terminator.
+			vec3 wrapped_NL = max(vec3(0.0), (vec3(NdotL) + wrap) / (vec3(1.0) + wrap)) * (1.0 / M_PI);
+			diffuse_light += light_color * max(wrapped_NL - diffuse_brdf_NL, vec3(0.0)) * attenuation * cc_attenuation;
+		}
+#endif // SSS_WRAP_LIGHT
 		diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation;
 
 #if defined(LIGHT_BACKLIGHT_USED)
@@ -2383,6 +2401,10 @@ void main() {
 	{
 #CODE : FRAGMENT
 	}
+
+#ifdef SSS_WRAP_LIGHT
+	g_sss_wrap = sss_strength;
+#endif
 
 	// Keep albedo values in positive number range as negative values "wraparound" into positive numbers resulting in wrong colors
 	albedo = max(albedo, vec3(0.0));

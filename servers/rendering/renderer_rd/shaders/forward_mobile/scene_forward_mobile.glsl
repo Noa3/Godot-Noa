@@ -8,9 +8,8 @@
 #include "../half_inc.glsl"
 
 /* Include our forward mobile UBOs definitions etc. */
-#include "scene_forward_mobile_inc.glsl"
-
 #include "../billboard_inc.glsl"
+#include "scene_forward_mobile_inc.glsl"
 
 #define SHADER_IS_SRGB false
 #define SHADER_SPACE_FAR 0.0
@@ -1334,6 +1333,10 @@ void main() {
 #ifdef NORMAL_USED
 	hvec3 geo_normal = normalize(normal);
 #endif // NORMAL_USED
+
+#if defined(SSS_WRAP_LIGHT) && !defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
+	g_sss_wrap = half(sss_strength);
+#endif
 
 #ifdef LIGHT_TRANSMITTANCE_USED
 #ifdef SSS_MODE_SKIN

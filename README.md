@@ -58,6 +58,17 @@ The best way to get in touch with the core engine developers is to join the
 To get started contributing to the project, see the [contributing guide](CONTRIBUTING.md).
 This document also includes guidelines for reporting bugs.
 
+## Support
+
+Godot-Noa is a fork of Godot Engine maintained by Noa. If you like it, you can
+support its development with a donation: **[paypal.me/Noa3Donation](https://paypal.me/Noa3Donation)**.
+This donation goes to Noa for the work on this fork. It does **not** go to the
+Godot Foundation or to the Godot Engine developers.
+
+Godot Engine itself is developed by the Godot Foundation and its contributors.
+To support them, please use [Godot's own donation page](https://fund.godotengine.org).
+In the editor, the Donate button lets you choose between the two.
+
 ## Documentation and demos
 
 The official documentation is hosted on [Read the Docs](https://docs.godotengine.org).

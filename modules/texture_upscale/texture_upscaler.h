@@ -76,6 +76,7 @@ private:
 		bool tileable = true;
 		bool restore_original_size = true;
 		bool use_gpu = true;
+		bool gpu_background = false;
 		bool compress = true;
 		bool srgb = true;
 		bool use_cache = true;
@@ -112,6 +113,7 @@ private:
 	bool tileable = true;
 	bool restore_original_size = true;
 	bool use_gpu = true;
+	bool gpu_background = false;
 	bool compress = true;
 	bool srgb = true;
 	bool use_cache = true;
@@ -141,7 +143,7 @@ private:
 	void _clear_items();
 	void _finish_run();
 	static Image::CompressMode _pick_compress_mode();
-	static Ref<Image> _upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable, bool p_block_compress);
+	static Ref<Image> _upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable, bool p_block_compress, bool p_background);
 	void _set_status(const String &p_status);
 
 protected:
@@ -176,6 +178,8 @@ public:
 	bool get_restore_original_size() const { return restore_original_size; }
 	void set_use_gpu(bool p_enable) { use_gpu = p_enable; }
 	bool get_use_gpu() const { return use_gpu; }
+	void set_gpu_background(bool p_enable) { gpu_background = p_enable; }
+	bool get_gpu_background() const { return gpu_background; }
 	void set_compress(bool p_enable) { compress = p_enable; }
 	bool get_compress() const { return compress; }
 	void set_srgb(bool p_enable) { srgb = p_enable; }

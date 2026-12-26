@@ -35,7 +35,7 @@ layout(push_constant, std430) uniform Params {
 	float sharpen;
 	float sigma; // Blur sigma in pixels of the destination.
 	float grain_amplitude; // Already multiplied by the inverse standard deviation of the noise.
-	float pad;
+	int row_offset; // First row of this dispatch (the work can be cut into bands).
 }
 params;
 
@@ -100,7 +100,7 @@ float grain_at(int x, int y, ivec2 size) {
 }
 
 void main() {
-	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, params.row_offset);
 	if (p.x >= params.dst_size.x || p.y >= params.dst_size.y) {
 		return;
 	}

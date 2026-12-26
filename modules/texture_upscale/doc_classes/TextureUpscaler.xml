@@ -172,6 +172,9 @@
 		<member name="compress" type="bool" setter="set_compress" getter="get_compress" default="true">
 			Compresses the result for the graphics card's format. On desktop cards that read S3TC/BC, and when [member use_gpu] is on, the graphics card itself does it as the last compute step (works in exported games). Otherwise the engine's own compressors are used when this build has one (for ETC2 and ASTC on phones); without one the texture is stored uncompressed.
 		</member>
+		<member name="gpu_background" type="bool" setter="set_gpu_background" getter="get_gpu_background" default="false">
+			If [code]true[/code], a large result is calculated on the graphics card in many small steps with short pauses, so that the frames of a running game are not held up. It takes a little longer. [TextureUpscaleQueue] turns this on.
+		</member>
 		<member name="grain" type="float" setter="set_grain" getter="get_grain" default="0.4">
 			Strength of the fine grain, relative to the finest detail the texture has. Only used with [constant METHOD_FILTER_SHARPEN_GRAIN] and [constant KIND_COLOR].
 		</member>

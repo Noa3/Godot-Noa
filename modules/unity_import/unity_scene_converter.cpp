@@ -30,6 +30,7 @@
 
 #include "unity_scene_converter.h"
 
+#include "unity_particle_converter.h"
 #include "unity_project.h"
 
 #include "core/io/image.h"
@@ -70,6 +71,8 @@ enum {
 	CLASS_MESH_COLLIDER = 64,
 	CLASS_BOX_COLLIDER = 65,
 	CLASS_AUDIO_SOURCE = 82,
+	CLASS_PARTICLE_SYSTEM = 198,
+	CLASS_PARTICLE_RENDERER = 199,
 	CLASS_RENDER_SETTINGS = 104,
 	CLASS_LIGHT = 108,
 	CLASS_MONO_BEHAVIOUR = 114,
@@ -739,6 +742,39 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				a->set_volume_db(Math::linear_to_db(UnityYAML::to_float(c->data.get("m_Volume", 1.0), 1.0)));
 				_add_node(r_primary, a, p_name, "Audio");
 			} break;
+			case CLASS_PARTICLE_SYSTEM: {
+				const UnityYAML::Document *renderer = nullptr;
+				for (const UnityYAML::Document *r : p_components) {
+					if (r->class_id == CLASS_PARTICLE_RENDERER) {
+						renderer = r;
+					}
+				}
+				UnityParticleConverter::Inputs inputs;
+				inputs.system = c;
+				inputs.renderer = renderer;
+				inputs.name = p_name;
+				if (renderer) {
+					Variant mats = renderer->data.get("m_Materials", Array());
+					if (mats.get_type() == Variant::ARRAY && Array(mats).size() > 0) {
+						Array arr = mats;
+						inputs.material = _load_material(arr[0]);
+						inputs.material_path = UnityProject::get_path(_ref_guid(arr[0]));
+						if (Array(mats).size() > 1) {
+							_warn("ParticleSystem on '" + p_name + "': only the first material of the renderer is used (trail material and extra materials are not converted).");
+						}
+					}
+					if (UnityYAML::to_int(renderer->data.get("m_RenderMode", 0)) == 4) {
+						inputs.mesh = _load_mesh(renderer->data.get("m_Mesh", Variant()));
+					}
+				}
+				Node3D *particles = UnityParticleConverter::convert(inputs, warnings);
+				if (particles) {
+					_add_node(r_primary, particles, p_name, "Particles");
+				}
+			} break;
+			case CLASS_PARTICLE_RENDERER: {
+				// Handled together with the particle system.
+			} break;
 			default:
 				break;
 		}
@@ -776,6 +812,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				case CLASS_LIGHT:
 				case CLASS_CAMERA:
 				case CLASS_AUDIO_SOURCE:
+				case CLASS_PARTICLE_SYSTEM:
+				case CLASS_PARTICLE_RENDERER:
 				case 81: // AudioListener is implicit in Godot.
 					break;
 				default:
@@ -1109,6 +1147,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	}
 
 	if (depth == 0) {
+		UnityParticleConverter::apply_world_gravity(root);
 		_set_owner(root, root);
 	}
 	return root;

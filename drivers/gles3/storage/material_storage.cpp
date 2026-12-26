@@ -3001,6 +3001,7 @@ void SceneShaderData::set_code(const String &p_code) {
 	uniforms.clear();
 
 	uses_point_size = false;
+	uses_object_data = false;
 	uses_alpha = false;
 	uses_alpha_clip = false;
 	uses_blend_alpha = false;
@@ -3113,6 +3114,12 @@ void SceneShaderData::set_code(const String &p_code) {
 
 	actions.usage_flag_pointers["POINT_SIZE"] = &uses_point_size;
 	actions.usage_flag_pointers["POINT_COORD"] = &uses_point_size;
+
+	actions.usage_flag_pointers["MODEL_MATRIX"] = &uses_object_data;
+	actions.usage_flag_pointers["MODEL_NORMAL_MATRIX"] = &uses_object_data;
+	actions.usage_flag_pointers["NODE_POSITION_WORLD"] = &uses_object_data;
+	actions.usage_flag_pointers["NODE_POSITION_VIEW"] = &uses_object_data;
+	actions.usage_flag_pointers["INSTANCE_ID"] = &uses_object_data;
 
 	actions.write_flag_pointers["MODELVIEW_MATRIX"] = &writes_modelview_or_projection;
 	actions.write_flag_pointers["PROJECTION_MATRIX"] = &writes_modelview_or_projection;

@@ -410,6 +410,16 @@ private:
 	void _geometry_instance_update(RenderGeometryInstance *p_geometry_instance);
 	void _update_dirty_geometry_instances();
 
+	// Draw objects that look the same with one instanced draw call (rendering/limits/opengl/merge_identical_instances).
+	bool merge_identical_instances = false;
+	GLuint merged_instance_buffer = 0;
+	LocalVector<float> merged_instance_data;
+	enum {
+		MAX_MERGED_INSTANCES = 4096,
+	};
+	bool _can_merge_instance(const GeometryInstanceGLES3 *p_inst) const;
+	bool _instances_can_merge(const GeometryInstanceGLES3 *p_a, const GeometryInstanceGLES3 *p_b) const;
+
 	struct SceneState {
 		struct UBO {
 			float projection_matrix[16];

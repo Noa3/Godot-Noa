@@ -318,6 +318,88 @@ TEST_CASE("[ProjectChecker] a project without 3D content on Forward+ gets a hint
 	CHECK(_find(ProjectChecker::run(options), "no_main_scene") != nullptr);
 }
 
+TEST_CASE("[ProjectChecker] console readiness checks run only when asked for") {
+	const String root = TestUtils::get_temp_path("project_checker_console");
+	_clear(root);
+	_write(root, "project.godot",
+			"config_version=5\n\n[application]\n\nrun/main_scene=\"res://main.tscn\"\n\n"
+			"[input]\n\n"
+			"jump={\n\"deadzone\": 0.5,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":32,\"key_label\":0,\"unicode\":32,\"location\":0,\"echo\":false,\"script\":null)\n]\n}\n"
+			"fire={\n\"deadzone\": 0.5,\n\"events\": [Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":0,\"pressure\":0.0,\"pressed\":true,\"script\":null)\n]\n}\n");
+	_write(root, "main.tscn", "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Control\"]\n\n[node name=\"Name\" type=\"LineEdit\" parent=\".\"]\n");
+	_write(root, "main.gd",
+			"extends Control\n\n"
+			"func _process(_d):\n"
+			"\tvar p = get_global_mouse_position()\n"
+			"\tif Input.is_key_pressed(KEY_SPACE):\n\t\tpass\n"
+			"\tvar f = FileAccess.open(\"res://save.dat\", FileAccess.WRITE)\n"
+			"\tvar log = \"/home/me/log.txt\"\n"
+			"\tvar r = HTTPRequest.new()\n"
+			"\tOS.shell_open(\"https://example.com\")\n"
+			"\tget_tree().quit()\n");
+	_write(root, "plugin/ext.gdextension", "[configuration]\nentry_symbol=\"x\"\n");
+
+	ProjectChecker::Options options;
+	options.root = root;
+
+	// Off by default.
+	for (const ProjectChecker::Finding &f : ProjectChecker::run(options)) {
+		CHECK(!f.check.begins_with("console_"));
+	}
+
+	options.console_checks = true;
+	const Vector<ProjectChecker::Finding> all = ProjectChecker::run(options);
+	CHECK(_find(all, "console_mouse_input", "res://main.gd") != nullptr);
+	CHECK(_find(all, "console_keyboard_input", "res://main.gd") != nullptr);
+	CHECK(_find(all, "console_os_process", "res://main.gd") != nullptr);
+	CHECK(_find(all, "console_write_res", "res://main.gd") != nullptr);
+	CHECK(_find(all, "console_absolute_path", "res://main.gd") != nullptr);
+	CHECK(_find(all, "console_quit_item", "res://main.gd") != nullptr);
+	CHECK(_find(all, "console_online_permission", "res://main.gd") != nullptr);
+	CHECK(_find(all, "console_text_input", "res://main.tscn") != nullptr);
+	CHECK(_find(all, "console_gdextension", "res://plugin/ext.gdextension") != nullptr);
+	CHECK(_find(all, "console_no_suspend_handling") != nullptr);
+	CHECK(_find(all, "console_no_controller_loss") != nullptr);
+	CHECK(_find(all, "console_no_safe_area") != nullptr);
+	CHECK(_find(all, "console_window_stretch") != nullptr);
+	CHECK(_find(all, "console_csharp") == nullptr);
+
+	// Only the action without a controller event is reported.
+	const ProjectChecker::Finding *jump = _find(all, "console_action_without_pad");
+	REQUIRE(jump != nullptr);
+	CHECK(jump->title.contains("jump"));
+	int pad_findings = 0;
+	for (const ProjectChecker::Finding &f : all) {
+		if (f.check == "console_action_without_pad") {
+			pad_findings++;
+		}
+	}
+	CHECK(pad_findings == 1);
+
+	// A script that handles all of it and guards the quit call is clean, and a check can be switched off.
+	_write(root, "main.gd",
+			"extends Control\n\n"
+			"func _ready():\n"
+			"\tPlatformServices.suspending.connect(_on_suspend)\n"
+			"\tInput.joy_connection_changed.connect(_on_pad)\n"
+			"\tvar safe = PlatformServices.get_safe_area()\n"
+			"\tif OS.has_feature(\"pc\"):\n\t\tget_tree().quit()\n");
+	options.disabled_checks.insert("console_window_stretch");
+	const Vector<ProjectChecker::Finding> clean = ProjectChecker::run(options);
+	CHECK(_find(clean, "console_quit_item") == nullptr);
+	CHECK(_find(clean, "console_no_suspend_handling") == nullptr);
+	CHECK(_find(clean, "console_no_controller_loss") == nullptr);
+	CHECK(_find(clean, "console_no_safe_area") == nullptr);
+	CHECK(_find(clean, "console_window_stretch") == nullptr);
+	CHECK(_find(clean, "console_mouse_input") == nullptr);
+
+	// A project with C# gets a note and no GDScript-based "nothing reacts" notes.
+	_write(root, "Game.cs", "public partial class Game {}\n");
+	const Vector<ProjectChecker::Finding> cs = ProjectChecker::run(options);
+	CHECK(_find(cs, "console_csharp") != nullptr);
+	CHECK(_find(cs, "console_no_suspend_handling") == nullptr);
+}
+
 TEST_CASE("[ProjectChecker] a file with many findings is cut off with a count") {
 	const String root = TestUtils::get_temp_path("project_checker_many");
 	_clear(root);

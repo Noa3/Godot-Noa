@@ -86,6 +86,8 @@ public:
 		int64_t large_wav_bytes = 2 * 1024 * 1024;
 		// Identical files smaller than this are not worth reporting.
 		int64_t min_duplicate_bytes = 4096;
+		// Console readiness checks (ids start with "console_"). Off by default: most projects are not meant for consoles.
+		bool console_checks = false;
 		// A check that finds more than this many things reports the first ones and then a count.
 		int max_per_check = 200;
 		HashSet<String> disabled_checks;
@@ -125,6 +127,7 @@ public:
 	static constexpr const char *SETTING_MAX_TEXTURE_SIZE = "godot_noa/project_checker/max_texture_size";
 	static constexpr const char *SETTING_DISABLED = "godot_noa/project_checker/disabled_checks";
 	static constexpr const char *SETTING_IGNORED = "godot_noa/project_checker/ignored_findings";
+	static constexpr const char *SETTING_CONSOLE = "godot_noa/project_checker/console_checks";
 
 private:
 	static void _check_textures(Context &p_ctx);
@@ -134,6 +137,7 @@ private:
 	static void _check_references(Context &p_ctx);
 	static void _check_settings(Context &p_ctx);
 	static void _check_unused(Context &p_ctx);
+	static void _check_console(Context &p_ctx);
 };
 
 #endif // TOOLS_ENABLED

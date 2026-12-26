@@ -140,3 +140,16 @@ xvfb-run -a godot --rendering-driver vulkan --path <Projekt mit rendering/raytra
   -s tools/godot-noa/raytracing_diag.gd      # Zähler + Screenshot (TRACE=1: pro Frame)
   -s tools/godot-noa/raytracing_modes_scene.gd  # Off / Ray Tracing / Path Tracing im Vergleich
 ```
+
+## StandardMaterial3D features under path tracing
+
+`BaseMaterial3D` hands its feature switches to the path tracer through the `rt_base_material_state` parameter
+(triplanar, UV2 emission, AO, ORM, fades, back lighting, subsurface scattering, transmittance). The earlier port
+never set that parameter, so those switches were always off in the path tracer; it is set again in
+`BaseMaterial3D::_update_shader`.
+
+- Back lighting: the backlight colour leaks light past the terminator, like the rasterizer (the backlight texture is not used).
+- Transmittance: approximated as backlight tinted with the transmittance colour; thin objects (small depth) let more through, boost lifts it. There is no real thickness measurement.
+- Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer adds an albedo-coloured soft glow past the terminator (redder in skin mode). Exact blur radii are not reproduced.
+
+Test: lavapipe sphere lit from behind, mean colour of the dark side: none 0.7/0.5/0.4, backlight 10.8/3.3/1.6, SSS 9.0/3.3/1.9, skin 9.0/2.1/0.9, transmittance 13.0/3.0/1.7 (8 bit).

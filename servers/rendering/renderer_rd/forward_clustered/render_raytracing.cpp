@@ -3285,6 +3285,37 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 	// Also weights unshaded albedo, so it is read with the emission feature disabled.
 	mat.emission_indirect = get_float("emission_indirect_energy", 1.0f);
 
+	// Back lighting, transmittance and subsurface scattering. The path tracer has no screen-space blur or
+	// shadow-map thickness, so all three feed one soft light leak past the terminator (see rt_material_backlight()).
+	auto get_color = [&](const StringName &p_param, const Color &p_default) -> Color {
+		const Variant v = material_storage->material_get_param(p_material_rid, p_param);
+		return v.get_type() == Variant::COLOR ? ((Color)v).srgb_to_linear() : p_default;
+	};
+	if (rt_state.backlight) {
+		const Color c = get_color("backlight", Color(0, 0, 0, 1));
+		mat.backlight_color[0] += c.r;
+		mat.backlight_color[1] += c.g;
+		mat.backlight_color[2] += c.b;
+	}
+	if (rt_state.transmittance) {
+		const Color c = get_color("transmittance_color", Color(1, 1, 1, 1));
+		// Thin objects (small depth) let more light through; boost lifts it further.
+		const float depth = get_float("transmittance_depth", 0.1f);
+		const float boost = get_float("transmittance_boost", 0.0f);
+		const float amount = c.a * (Math::exp(-0.35f * depth) * 0.5f + boost * 0.5f);
+		mat.backlight_color[0] += c.r * amount;
+		mat.backlight_color[1] += c.g * amount;
+		mat.backlight_color[2] += c.b * amount;
+	}
+
+
+	if (rt_state.subsurface) {
+		mat.subsurface_strength = get_float("subsurface_scattering_strength", 0.0f);
+		if (rt_state.subsurface_skin) {
+			mat.flags |= RT_MAT_FLAG_SSS_SKIN;
+		}
+	}
+
 	// Addressing stored in fp16 slots, packed once below.
 	float uv1_blend_sharpness = 1.0f;
 	float uv2_blend_sharpness = 1.0f;

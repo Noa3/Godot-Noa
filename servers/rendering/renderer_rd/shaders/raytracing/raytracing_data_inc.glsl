@@ -90,6 +90,7 @@ struct InstanceMotionData {
 #define RT_MAT_FLAG_UV2_TRIPLANAR 32768u
 #define RT_MAT_FLAG_UV2_TRIPLANAR_WORLD 65536u
 #define RT_MAT_FLAG_INSTANCE_FADE 131072u
+#define RT_MAT_FLAG_SSS_SKIN 262144u
 
 // Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 // Blend class of transparent surfaces (bits 25-27). Opaque surfaces leave 0.
@@ -143,6 +144,8 @@ struct MaterialData {
 	uint metallic_texture; // texture_metallic, or texture_orm for ORMMaterial3D.
 	uint ao_texture; // AO texture when AO is enabled; 0 (white) otherwise.
 	float emission_indirect; // BaseMaterial3D emission_indirect_energy, see MaterialResult::emission_indirect.
+	vec3 backlight_color; // BaseMaterial3D backlight plus transmittance, linear.
+	float subsurface_strength; // BaseMaterial3D subsurface_scattering_strength, 0 = off.
 };
 
 // Bindless index of a MaterialData *_texture.
@@ -167,6 +170,24 @@ float rt_entry_alpha(MaterialData p_mat, float p_alpha, float p_scissor_threshol
 		p_alpha = (p_mat.flags & RT_MAT_FLAG_ALPHA_SCISSOR) != 0u && p_alpha < p_scissor_threshold ? 0.0 : 1.0;
 	}
 	return p_alpha * rt_instance_alpha(p_mat);
+}
+
+// Light that leaks past the terminator of a BaseMaterial3D. The path tracer has no screen-space blur and no
+// shadow-map thickness, so transmittance and subsurface scattering become a soft glow past the terminator.
+vec3 rt_transmittance_backlight(vec4 p_color, float p_depth, float p_boost) {
+	// Thin objects (small depth) let more light through; boost lifts it further.
+	return p_color.rgb * (p_color.a * (exp(-0.35 * p_depth) * 0.5 + p_boost * 0.5));
+}
+
+vec3 rt_sss_backlight(vec3 p_albedo, float p_strength, bool p_skin) {
+	vec3 tint = p_skin ? vec3(1.0, 0.45, 0.3) : vec3(1.0);
+	return p_albedo * tint * (0.35 * p_strength);
+}
+
+// Backlight of the fixed-function StandardMaterial3D path: its backlight and transmittance colours (folded
+// into backlight_color on the CPU) plus subsurface scattering.
+vec3 rt_material_backlight(MaterialData p_mat, vec3 p_albedo) {
+	return p_mat.backlight_color + rt_sss_backlight(p_albedo, p_mat.subsurface_strength, (p_mat.flags & RT_MAT_FLAG_SSS_SKIN) != 0u);
 }
 
 // BaseMaterial3D roughness, metallic, specular (x, y, z).

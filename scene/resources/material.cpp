@@ -41,6 +41,7 @@
 #include "core/version.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/texture.h"
+#include "servers/rendering/rendering_rt_material_state.h"
 #include "servers/rendering/rendering_server.h"
 
 #include "modules/modules_enabled.gen.h" // For texture_streaming.
@@ -658,6 +659,8 @@ void BaseMaterial3D::init_shaders() {
 	shader_names->albedo_texture_size = "albedo_texture_size";
 	shader_names->z_clip_scale = "z_clip_scale";
 	shader_names->fov_override = "fov_override";
+
+	shader_names->rt_base_material_state = RTBaseMaterialState::PARAM_NAME;
 }
 
 HashMap<uint64_t, Ref<StandardMaterial3D>> BaseMaterial3D::materials_for_2d;
@@ -679,6 +682,29 @@ void BaseMaterial3D::_update_shader() {
 	MaterialKey mk = _compute_key();
 	if (mk == current_key) {
 		return; //no update required in the end
+	}
+
+	{
+		// State compiled into the generated code below, which the path tracer's fixed-function hit group never runs.
+		RTBaseMaterialState rt;
+		rt.uv1_triplanar = flags[FLAG_UV1_USE_TRIPLANAR];
+		rt.uv1_world_triplanar = flags[FLAG_UV1_USE_WORLD_TRIPLANAR];
+		rt.uv2_triplanar = flags[FLAG_UV2_USE_TRIPLANAR];
+		rt.uv2_world_triplanar = flags[FLAG_UV2_USE_WORLD_TRIPLANAR];
+		rt.uv2_vertex_transform = detail_uv == DETAIL_UV_2 && !flags[FLAG_UV2_USE_TRIPLANAR];
+		rt.proximity_fade = proximity_fade_enabled;
+		rt.distance_fade_mode = distance_fade;
+		rt.emission = features[FEATURE_EMISSION];
+		rt.emission_add = emission_op == EMISSION_OP_ADD;
+		rt.emission_on_uv2 = flags[FLAG_EMISSION_ON_UV2];
+		rt.orm = orm;
+		rt.ambient_occlusion = features[FEATURE_AMBIENT_OCCLUSION];
+		rt.roughness_texture_channel = roughness_texture_channel;
+		rt.backlight = features[FEATURE_BACKLIGHT];
+		rt.subsurface = features[FEATURE_SUBSURFACE_SCATTERING];
+		rt.subsurface_skin = features[FEATURE_SUBSURFACE_SCATTERING] && flags[FLAG_SUBSURFACE_MODE_SKIN];
+		rt.transmittance = features[FEATURE_SUBSURFACE_TRANSMITTANCE];
+		_material_set_param(shader_names->rt_base_material_state, rt.encode());
 	}
 
 	{

@@ -90,7 +90,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     # ---- eyebrows: thick, long, grey, a few stray hairs
     strands, refs = [], []
     for s in (1, -1):
-        for _ in range(430):
+        for _ in range(760):
             u = rng.random() ** 0.85
             cx = s * (0.0105 + 0.045 * u)
             cy = ey + 0.0185 + 0.0105 * np.sin(np.pi * min(u * 0.92, 1)) - 0.010 * u * u
@@ -98,12 +98,13 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             off = (rng.random() - 0.5) * 2 * th
             # find surface: z guess from eyeball front plus brow ridge
             r_, n_ = surf((cx, cy + off), ez + 0.03)
-            ang = np.radians(78 - 105 * u + rng.normal(0, 9))
+            tuft = rng.random() < 0.10  # wild long old-man brow hairs, mostly in the outer half and sweeping up/out
+            ang = np.radians(78 - 105 * u + rng.normal(0, 9) + (25 if tuft else 0))
             d0 = np.array([s * np.cos(ang), np.sin(ang), 0.0])
-            ln = rng.uniform(0.007, 0.014) * (1.6 if rng.random() < 0.06 else 1.0)
-            strands.append(make_strand(r_, n_, d0, ln, 5, gravity=0.12, curl=0.3, rng=rng, lift=0.45))
+            ln = rng.uniform(0.008, 0.015) * (rng.uniform(1.6, 2.4) if tuft else 1.0)
+            strands.append(make_strand(r_, n_, d0, ln, 6, gravity=0.05 if tuft else 0.12, curl=0.45 if tuft else 0.25, rng=rng, lift=0.45))
             refs.append(n_)
-    out["Brows"] = ribbons(strands, 0.00021, rng, 0.25, refs, [(0.78, 0.78, 0.76)] * len(strands))
+    out["Brows"] = ribbons(strands, 0.00026, rng, 0.2, refs, [(t, t, t * 0.98) for t in np.clip(rng.normal(0.80, 0.07, len(strands)), 0.6, 0.95)])
 
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
     strands, refs = [], []
@@ -142,16 +143,23 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     hl = ey + 0.064 - 0.030 * smooth(0.05, 0.078, np.abs(X))
     scalp = ((Y > hl) | ((Z < ez - 0.05) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
     cand = np.nonzero(scalp)[0]
-    pick = rng.choice(cand, size=min(60000, 3 * len(cand)), replace=True)
+    pick = rng.choice(cand, size=min(48000, 3 * len(cand)), replace=True)
     centre = np.array([0.0, ey + 0.015, ez - 0.045])
     strands, refs = [], []
+    def hclump(r):
+        k = tuple(np.floor(r / 0.010).astype(int))
+        g = np.random.default_rng((abs(hash(k)) + 17) % (2**32))
+        return g.standard_normal(3), g.uniform(0.65, 1.35)
     for i in pick:
         r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
+        cv, cl = hclump(r_)
+        fly = rng.random() < 0.008
         out_d = unit(np.array([r_[0] - centre[0], 0.0, r_[2] - centre[2]]))
-        flow = unit(out_d * 0.55 + np.array([0, -1.0, 0]) * 0.45 + rng.standard_normal(3) * 0.4)
+        flow = unit(out_d * 0.55 + np.array([0, -1.0, 0]) * 0.45 + cv * 0.55 + rng.standard_normal(3) * (0.45 if fly else 0.10))
         side = smooth(0.04, 0.085, abs(r_[0])) + smooth(ez - 0.02, ez - 0.07, r_[2])
-        ln = rng.uniform(0.020, 0.058) * (1.0 + 0.7 * min(side, 1.0)) * (1.25 if rng.random() < 0.05 else 1.0)
-        strands.append(make_strand(r_, n_, flow, ln, 7, gravity=0.9, curl=1.25, rng=rng, lift=0.5))
+        ln = rng.uniform(0.022, 0.050) * cl * (1.0 + 0.6 * min(side, 1.0)) * (1.25 if fly else 1.0)
+        front = smooth(ez - 0.02, ez + 0.03, r_[2]) * smooth(ey + 0.05, ey + 0.09, r_[1]) * (1 - smooth(0.0, 0.05, abs(r_[0])))
+        strands.append(make_strand(r_, n_, flow, ln * (1 - 0.35 * front), 6, gravity=1.0 - 0.45 * front, curl=0.55, rng=rng, lift=0.35))
         refs.append(n_)
     strands = push_out(strands, tree, head_v, vn)
     out["Hair"] = ribbons(strands, 0.00024, rng, 0.15, refs, tone_for(len(strands), 0.08))
@@ -169,16 +177,19 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     # thin out towards the upper edge of the cheeks and the neck
     prob = (1 - 0.75 * smooth(edge[cand] - 0.018, edge[cand], Y[cand])) * (0.45 + 0.55 * smooth(0.652, 0.69, Y[cand]))
     cand = cand[rng.random(len(cand)) < prob]
-    pick = rng.choice(cand, size=min(52000, len(cand)), replace=False)
+    pick = rng.choice(cand, size=min(66000, 3 * len(cand)), replace=True)
     strands, refs = [], []
     def clump_vec(r):
         # strands of one ~7 mm cell share a random direction/length factor (wiry, clumped beard)
         k = tuple(np.floor(r / 0.007).astype(int))
         g = np.random.default_rng(abs(hash(k)) % (2**32))
         return g.standard_normal(3), g.uniform(0.6, 1.5)
-    for i in pick:
-        r_, n_ = head_v[i], vn[i]
+    for pi_, i in enumerate(pick):
+        under = pi_ % 3 == 0  # every third strand is a short dense undercoat that hides the skin
+        r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
         cv, cl = clump_vec(r_)
+        if (r_[1] > my + 0.006) and abs(r_[0]) < 0.032 and rng.random() > 0.35 + 0.65 * (1 - smooth(0.016, 0.032, abs(r_[0]))):
+            continue  # soft edge of the moustache
         is_m = (r_[1] > my + 0.006) and abs(r_[0]) < 0.032
         low = smooth(my - 0.005, 0.67, r_[1])  # 0 near the mouth, 1 at the chin and below
         if is_m:
@@ -187,10 +198,10 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
         else:
             flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.25 * (1 - low), -1.0, 0.18 + 0.2 * low]) + cv * 0.45 + rng.standard_normal(3) * 0.16)
             ln = (rng.uniform(0.006, 0.014) * (1 - low) + rng.uniform(0.016, 0.038) * low) * cl * (1.5 if rng.random() < 0.07 else 1.0)
-        strands.append(make_strand(r_, n_, flow, ln * rng.uniform(0.55, 1.45), 4, gravity=0.3, curl=1.0, rng=rng, lift=0.5))
+        strands.append(make_strand(r_, n_, flow, ln * rng.uniform(0.55, 1.45) * (0.35 if under else 1.0), 4, gravity=0.3, curl=1.0, rng=rng, lift=0.5))
         refs.append(n_)
     strands = push_out(strands, tree, head_v, vn, 0.0012)
-    out["Beard"] = ribbons(strands, 0.00019, rng, 0.2, refs, tone_for(len(strands), 0.14))
+    out["Beard"] = ribbons(strands, 0.00023, rng, 0.2, refs, tone_for(len(strands), 0.12))
     return out
 
 

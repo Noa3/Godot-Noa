@@ -243,6 +243,29 @@ def main():
         ob = bpy.data.objects.new(nm, me)
         bpy.context.scene.collection.objects.link(ob)
         hair_objs.append(ob)
+    # Shirt: the lower neck/shoulder part of the head mesh pushed outwards, open at the front (V), given thickness.
+    gv = gco_h
+    poly_v = [list(p.vertices) for p in head.data.polygons]
+    keep = [pv for pv in poly_v if gv[pv, 1].max() < 0.660]
+    cen = [gv[pv].mean(0) for pv in keep]
+    zc = float(gv[gv[:, 1] < gv[:, 1].min() + 0.003, 2].mean())
+    keep = [pv for pv, c in zip(keep, cen) if not (c[2] > zc + 0.01 and abs(c[0]) < 0.012 + 0.9 * max(c[1] - 0.628, 0.0))]
+    used = sorted({i for pv in keep for i in pv})
+    remap = {o: n_ for n_, o in enumerate(used)}
+    vn_b = np.array([v.normal[:] for v in head.data.vertices])
+    sh_v = co_b[used] + vn_b[used] * 0.0045
+    me = bpy.data.meshes.new("Shirt")
+    me.from_pydata(sh_v.tolist(), [], [[remap[i] for i in pv] for pv in keep])
+    me.update()
+    for p_ in me.polygons:
+        p_.use_smooth = True
+    shirt = bpy.data.objects.new("Shirt", me)
+    bpy.context.scene.collection.objects.link(shirt)
+    md = shirt.modifiers.new("solid", "SOLIDIFY"); md.thickness = 0.0035; md.offset = 1.0
+    dg = bpy.context.evaluated_depsgraph_get()
+    me2 = bpy.data.meshes.new_from_object(shirt.evaluated_get(dg))
+    shirt.modifiers.clear(); shirt.data = me2
+    hair_objs.append(shirt)
     for nm, (tv, tf) in hair_mod.tear_lines(jp, lashes).items():
         bv = np.stack([tv[:, 0], -tv[:, 2], tv[:, 1]], 1)
         me = bpy.data.meshes.new(nm)

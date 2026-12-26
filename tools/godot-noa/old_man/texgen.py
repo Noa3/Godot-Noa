@@ -262,13 +262,18 @@ def main():
     # forehead lines
     fh_win = smooth(0.072, 0.052, np.abs(x)) * smooth(ey + 0.022, ey + 0.034, y) * smooth(ey + 0.092, ey + 0.080, y) * facefront
     for k in range(6):
-        yk = ey + 0.036 + 0.0105 * k + 0.0032 * (1 - (x / 0.07) ** 2) + 0.0022 * (nz1(30, 100 + k) - 0.5) * 2
-        amp = np.clip((nz1(22, 200 + k) - 0.18) * 2.4, 0, 1)
+        yk = ey + 0.036 + 0.0105 * k + 0.0032 * (1 - (x / 0.07) ** 2) + 0.0042 * (nz1(26, 100 + k) - 0.5) * 2
+        amp = np.clip((nz1(16, 200 + k) - 0.30) * 2.6, 0, 1)
         H += fh_win * amp * groove(np.abs(y - yk), 0.00085 + 0.0002 * k, 0.85 + 0.2 * (nz1(40, 300 + k) - 0.5))
+    # fine secondary forehead creases between the main lines
+    for k in range(7):
+        yk = ey + 0.041 + 0.0105 * k + 0.0030 * (1 - (x / 0.07) ** 2) + 0.0050 * (nz1(20, 150 + k) - 0.5) * 2
+        amp = np.clip((nz1(9, 250 + k) - 0.45) * 3.0, 0, 1)
+        H += fh_win * 0.38 * amp * groove(np.abs(y - yk), 0.00050, 0.8)
     # glabella: two vertical lines + a short horizontal one at the nose root
     gl_win = smooth(ey + 0.006, ey + 0.012, y) * smooth(ey + 0.030, ey + 0.022, y) * facefront
     for s in (-1, 1):
-        H += gl_win * groove(np.abs(x - s * 0.0055 - 0.0008 * (nz1(12, 400 + s) - 0.5)), 0.0009, 0.7)
+        H += gl_win * groove(np.abs(x - s * 0.0058 - 0.0016 * (nz1(8, 400 + s) - 0.5)), 0.0016, 0.36) * np.clip(nz1(7, 420 + s) * 1.8 - 0.1, 0.3, 1)
     # crow's feet (rays from the outer eye corners) + lower lid creases
     for s, e in ((1, eL), (-1, eR)):
         cx, cy = e[0] + s * 0.0158, e[1] - 0.001
@@ -303,10 +308,10 @@ def main():
         H += neck_win * groove(np.abs(y - yk), 0.0014, 1.1) * np.clip(nz1(25, 910 + k) * 2.0 - 0.1, 0, 1)
     # general crepey fine wrinkles (aged skin): anisotropic noise that is weak on the scalp and lips
     crepe = (ndi.gaussian_filter(rng.standard_normal((n, n)).astype(np.float32), (0.5 / mm_px, 0.25 / mm_px)))
-    H += 0.07 * crepe / (crepe.std() + 1e-6) * (1 - scalp_f) * (1 - 0.7 * lips_f)
+    H += 0.07 * crepe / (crepe.std() + 1e-6) * (1 - 0.35 * scalp_f) * (1 - 0.7 * lips_f)
     # orange-peel relief (about 0.8 to 1.6 mm cells): breaks up smooth cheeks and the nose
     peel = noise2d(n, 0.9 / mm_px, 97, 2) - 0.5
-    H += 0.07 * peel / (peel.std() + 1e-6) * (1 - scalp_f) * (1 - 0.85 * lips_f)
+    H += 0.07 * peel / (peel.std() + 1e-6) * (1 - 0.3 * scalp_f) * (1 - 0.85 * lips_f)
     # weathered leather network: short crossing fine creases on cheeks, temples and under the eyes
     cheek_z = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
     zone = np.clip(cheek_z * 1.4 + smooth(0.052, 0.07, np.abs(x)) * smooth(ey - 0.03, ey + 0.0, y) * smooth(ey + 0.05, ey + 0.03, y) * facefront +
@@ -414,7 +419,7 @@ def main():
     Image.fromarray((np.clip(rough, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_roughness.png"))
     Image.fromarray((np.clip(ao, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_ao.png"))
     # pore strength mask (0 on lips and scalp, strongest on nose/cheeks), wrinkle-height preview
-    pore = (0.75 + 0.25 * np.clip(nose + cheek * 0.7 + oily * 0.5, 0, 1)) * (1 - lips_f * 0.9) * (1 - 0.7 * scalp_f) * (1 - 0.5 * lids_f)
+    pore = (0.75 + 0.25 * np.clip(nose + cheek * 0.7 + oily * 0.5, 0, 1)) * (1 - lips_f * 0.9) * (1 - 0.3 * scalp_f) * (1 - 0.5 * lids_f)
     Image.fromarray((np.clip(pore, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_pore_mask.png"))
     hh, pmm = detail_tile(1024, 8.0)
     dn = height_to_normal(hh, pmm, 1.0)

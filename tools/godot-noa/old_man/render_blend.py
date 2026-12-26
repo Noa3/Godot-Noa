@@ -95,6 +95,7 @@ for o in bpy.data.objects:
     n = o.name
     if n.startswith("Head"): o.data.materials.append(skin)
     elif n.startswith("Eye"): o.data.materials.append(eye_mat(tex_dir) if tex_dir else mat("eye", (0.8, 0.78, 0.74), 0.2, coat=1.0))
+    elif n == "Shirt": o.data.materials.append(mat("cloth", (0.06, 0.055, 0.05), 0.95))
     elif n.startswith("TearLine"): o.data.materials.append(mat("wet", (0.62, 0.36, 0.30), 0.06, coat=1.0))
     elif n in ("Brows", "Lashes", "Hair", "Beard"): o.data.materials.append(hair_mat(n != "Lashes"))
     elif n.startswith("Teeth"): o.data.materials.append(mat("teeth", (0.62, 0.55, 0.40), 0.3))

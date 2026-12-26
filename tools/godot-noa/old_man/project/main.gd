@@ -104,6 +104,9 @@ func _load_character(path: String) -> void:
 		if tl:
 			tl.set_surface_override_material(0, mats.wet_rim())
 			tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var shirt := _find("Shirt") as MeshInstance3D
+	if shirt:
+		shirt.set_surface_override_material(0, mats.cloth())
 	var hair_off := args.has("no-hair")
 	for n in ["Brows", "Lashes", "Hair", "Beard"]:
 		var mi := _find(n) as MeshInstance3D

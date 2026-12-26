@@ -31,7 +31,7 @@ static func apply(kind: String, root: Node3D, env: Environment, exposure: float)
 		"portrait":
 			# Low-key character portrait: one hard-ish softbox high on the left, almost black fill, a thin hair light behind.
 			env.background_mode = Environment.BG_COLOR
-			env.background_color = Color(0.004, 0.004, 0.005)
+			env.background_color = Color(0.016, 0.018, 0.024)
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 			env.ambient_light_color = Color(0.5, 0.5, 0.55)
 			env.ambient_light_energy = 0.0012

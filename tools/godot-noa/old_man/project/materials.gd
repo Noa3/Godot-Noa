@@ -110,10 +110,10 @@ func hair_std(color: Color, rough := 0.45) -> BaseMaterial3D:
 	m.albedo_color = color
 	m.roughness = rough
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.metallic_specular = 0.55
+	m.metallic_specular = 0.35
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP  # ribbons facing away from the light must not go black
 	m.backlight_enabled = true
-	m.backlight = color * 0.8
+	m.backlight = color * 0.5
 	return m
 
 func plain(color: Color, rough: float, spec := 0.5) -> BaseMaterial3D:
@@ -121,6 +121,15 @@ func plain(color: Color, rough: float, spec := 0.5) -> BaseMaterial3D:
 	m.albedo_color = color
 	m.roughness = rough
 	m.metallic_specular = spec
+	return m
+
+func cloth() -> BaseMaterial3D:
+	# Dark wool shirt: rough, with a little rim for the fibre fuzz.
+	var m := plain(Color(0.075, 0.068, 0.06), 0.95, 0.2)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.rim_enabled = true
+	m.rim = 0.4
+	m.rim_tint = 0.2
 	return m
 
 func teeth() -> BaseMaterial3D:

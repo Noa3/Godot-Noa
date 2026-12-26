@@ -1,0 +1,7 @@
+; Godot-Noa test project for rooms and portals, see docs/godot-noa/ROOM_CULLING.md
+config_version=5
+
+[application]
+
+config/name="room_culling"
+run/main_scene="res://main.tscn"

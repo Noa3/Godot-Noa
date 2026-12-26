@@ -11,7 +11,7 @@ var weighted := PackedMath.mul_add(values, weights, offsets)   # a * b + c
 Groups (all return a new array and leave the arguments unchanged):
 
 - Float arrays: `add`, `sub`, `mul`, `div`, `min`, `max`, `add_scalar`, `mul_scalar`, `mul_add`, `lerp`, `clamp`, `abs`, `sqrt`; reductions `sum`, `dot`, `min_value`, `max_value`.
-- Vector3 and Vector2 arrays (`vec3_*`, `vec2_*`): `add`, `sub`, `scale`, `scale_each`, `lerp`, `normalize`, `transform`, `length`, `length_squared`, `dot`, `distance`, `distance_to`, `distance_squared_to`; `vec3_cross`.
+- Vector3 and Vector2 arrays (`vec3_*`, `vec2_*`): `add`, `sub`, `scale`, `scale_each`, `lerp`, `normalize`, `transform`, `length`, `length_squared`, `dot`, `distance`, `distance_to`, `distance_squared_to`; `vec3_cross`; `vec2_warp` (bends points with a lattice of control points, for 2D character rigs).
 - `parallel_threshold` (default 32768 elements, `-1` = never): from this size on, the work is split over the worker threads.
 
 ## Same result on every machine

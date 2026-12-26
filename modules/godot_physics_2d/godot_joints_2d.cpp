@@ -244,7 +244,8 @@ void GodotPinJoint2D::solve(real_t p_step) {
 		B->apply_torque_impulse(j * B->get_inv_inertia());
 	}
 
-	Vector2 impulse = M.basis_xform(bias - rel_vel - Vector2(softness, softness) * P);
+	const bool split_bias = A->get_space()->get_joint_split_impulse();
+	Vector2 impulse = M.basis_xform((split_bias ? Vector2() : bias) - rel_vel - Vector2(softness, softness) * P);
 
 	if (dynamic_A) {
 		A->apply_impulse(-impulse, rA);
@@ -254,6 +255,24 @@ void GodotPinJoint2D::solve(real_t p_step) {
 	}
 
 	P += impulse;
+
+	if (split_bias) {
+		// Position error is corrected with pseudo velocities that are dropped after the position update.
+		Vector2 bvA = A->get_biased_linear_velocity() - custom_cross(rA - A->get_center_of_mass(), A->get_biased_angular_velocity());
+		Vector2 rel_bvel;
+		if (B) {
+			rel_bvel = B->get_biased_linear_velocity() - custom_cross(rB - B->get_center_of_mass(), B->get_biased_angular_velocity()) - bvA;
+		} else {
+			rel_bvel = -bvA;
+		}
+		Vector2 bimpulse = M.basis_xform(bias - rel_bvel);
+		if (dynamic_A) {
+			A->apply_bias_impulse(-bimpulse, rA);
+		}
+		if (B && dynamic_B) {
+			B->apply_bias_impulse(bimpulse, rB);
+		}
+	}
 }
 
 void GodotPinJoint2D::set_param(PS2DE::PinJointParam p_param, real_t p_value) {

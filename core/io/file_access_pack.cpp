@@ -571,7 +571,7 @@ static void _unpack_chunk_job(void *p_userdata, uint32_t p_index) {
 static void _run_chunk_jobs(Vector<PackChunkJob> &p_jobs) {
 	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
 	if (p_jobs.size() > 1 && pool && pool->get_thread_count() > 1) {
-		WorkerThreadPool::GroupID group = pool->add_native_group_task(&_unpack_chunk_job, p_jobs.ptrw(), p_jobs.size(), -1, true, "Godot-Noa: unpack pack file");
+		WorkerThreadPool::GroupID group = pool->add_native_group_task(&_unpack_chunk_job, p_jobs.ptrw(), p_jobs.size(), -1, true, "GodotN: unpack pack file");
 		pool->wait_for_group_task_completion(group);
 	} else {
 		for (int i = 0; i < p_jobs.size(); i++) {
@@ -594,7 +594,7 @@ String FileAccessPack::_open_compressed() {
 		return "the compressed data is damaged.";
 	}
 	if (method != PACK_COMPRESSED_METHOD_ZSTD && method != PACK_COMPRESSED_METHOD_ZSTD_CHUNKED) {
-		return vformat("it was compressed with method %d, which this build does not know (made by a newer Godot-Noa?).", (int)method);
+		return vformat("it was compressed with method %d, which this build does not know (made by a newer GodotN?).", (int)method);
 	}
 	if (pf.size > UINT32_MAX || packed_size > UINT32_MAX) {
 		return "the file is too large.";

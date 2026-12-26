@@ -1631,6 +1631,10 @@ void Input::parse_input_event(RequiredParam<InputEvent> p_event) {
 
 	EXTRACT_PARAM_OR_FAIL(event, p_event);
 
+	if (event_filter_function && event_filter_function(event)) {
+		return;
+	}
+
 	if (OS::get_singleton() && event->get_device() != InputEvent::DEVICE_ID_INTERNAL) {
 		last_input_event_usec = OS::get_singleton()->get_ticks_usec();
 	}
@@ -1764,6 +1768,10 @@ void Input::release_pressed_events() {
 
 void Input::set_event_dispatch_function(EventDispatchFunc p_function) {
 	event_dispatch_function = p_function;
+}
+
+void Input::set_event_filter_function(EventFilterFunc p_function) {
+	event_filter_function = p_function;
 }
 
 void Input::joy_button(int p_device, JoyButton p_button, bool p_pressed) {

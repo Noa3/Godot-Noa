@@ -1,0 +1,48 @@
+# Audio mixer: snapshots and named parameters
+
+Godot has audio buses (the "Audio" panel, `AudioServer`). Godot-Noa adds the parts of a mixer that
+were missing: snapshots with smooth blending, and names for values so scripts need no bus numbers.
+Module `audio_mixer`, left out of a game that never names `AudioMixer` or `AudioMixerSnapshot`
+(slim export), or with `module_audio_mixer_enabled=no`. Existing projects sound the same: nothing
+happens until a script calls it.
+
+## Targets
+
+A target is a text that points at one value:
+
+| Target | Value |
+| --- | --- |
+| `Music/volume_db` | volume in dB (fades) |
+| `Music/mute`, `Music/bypass` | true / false |
+| `Music/effect/0/enabled` | effect 0 on or off |
+| `Music/effect/0/cutoff_hz` | any number setting of effect 0 (fades) |
+
+## Snapshots
+
+```gdscript
+var underwater := AudioMixerSnapshot.new()
+underwater.set_value("Music/volume_db", -12.0)
+underwater.set_value("Music/effect/0/cutoff_hz", 900.0)   # low-pass on the Music bus
+AudioMixer.transition_to_snapshot(underwater, 1.5)
+```
+
+`AudioMixerSnapshot.capture_all()` stores what the buses are now, so a snapshot can be built by
+setting up the Audio panel and saving the resource (`.tres`). `transition_to_snapshots(snapshots, weights, time)`
+mixes several, e.g. 70 % "calm" and 30 % "combat". Numbers fade; on/off values switch when the
+transition is halfway. Transitions use real time (not `Engine.time_scale`, not stopped by pause).
+
+## Parameters
+
+Project setting `audio/mixer/exposed_parameters` (name to target) or `AudioMixer.expose_parameter()`:
+
+```gdscript
+AudioMixer.set_parameter("MusicVolume", -6.0)
+AudioMixer.tween_parameter("MusicVolume", -18.0, 0.5)
+AudioMixer.clear_parameter("MusicVolume")  # snapshots may control it again
+```
+
+A value set through a parameter is not changed by snapshots until `clear_parameter`.
+
+## Tests
+
+`bin/godot.linuxbsd.editor.x86_64 --headless --test --test-case="*AudioMixer*"`

@@ -31,6 +31,7 @@
 #include "floating_origin.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/cpu_particles_3d.h"
@@ -223,10 +224,15 @@ void FloatingOrigin::_update_shader_parameter() {
 		v[i] = (real_t)Math::fposmod((double)origin_cell[i] * cs, shader_wrap_size);
 	}
 	RenderingServer *rs = RenderingServer::get_singleton();
-	if (rs->global_shader_parameter_get_type(shader_parameter) == RSE::GLOBAL_VAR_TYPE_MAX) {
-		rs->global_shader_parameter_add(shader_parameter, RSE::GLOBAL_VAR_TYPE_VEC3, v);
-	} else {
+	// The parameter is either declared in the project's shader globals or created here, once. (The type lookup of the
+	// rendering server is for the editor only and must not be used while the game runs.)
+	static HashSet<StringName> created;
+	const bool declared = ProjectSettings::get_singleton()->has_setting("shader_globals/" + String(shader_parameter));
+	if (declared || created.has(shader_parameter)) {
 		rs->global_shader_parameter_set(shader_parameter, v);
+	} else {
+		rs->global_shader_parameter_add(shader_parameter, RSE::GLOBAL_VAR_TYPE_VEC3, v);
+		created.insert(shader_parameter);
 	}
 }
 

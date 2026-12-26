@@ -111,6 +111,51 @@ Gemessen (Cloud, lavapipe, Forward+ und Mobile, `tests/large_world/render_layer.
 
 Was noch fehlt: Inhalte um den Spieler laden und entladen (macht der Thread „Spielinhalte bei Bedarf nachladen“), Entfernungsnebel/Atmosphärenübergang zwischen Layer und Hauptbild und Beleuchtung des fernen Raums durch eine Sonne des nahen Raums (heute eigene Lichter im fernen Raum). Im Editor wird der Layer nicht gerendert (Kinder bleiben dort in der Szene).
 
+## Laden um den Spieler: WorldStreamer3D
+
+`WorldStreamer3D` teilt die Welt in Würfel (`cell_size`) und lädt die Zellen um einen oder mehrere Beobachter im Hintergrund, die nächsten zuerst (`max_concurrent_loads`, `max_instances_per_frame` gegen Ruckler). Zellen im Abstand `load_distance` werden geladen und erst jenseits von `unload_distance` entladen (so flackern Zellen an der Grenze nicht). Mit `proxy_distance` größer als `load_distance` bekommen weiter entfernte Zellen einen billigen Stellvertreter (Stufe 1) und werden beim Näherkommen durch die volle Zelle ersetzt. Eine Zellszene hat ihren Ursprung an der Minimalecke der Zelle und wird unter dem Elternknoten (oder `container`) eingefügt, also bewegt der `FloatingOrigin` sie bei jeder Verschiebung mit; der Streamer rechnet die Platzierung in 64 Bit über `WorldPosition`.
+
+Woher der Inhalt kommt, sagt eine `CellSource`: **Pfad-Schema** (`res://welt/zelle_{x}_{y}_{z}.tscn`, `ResourceLoader` im Hintergrund, braucht kein Paket) oder **Adress-Schema** (`welt/zelle_{x}_{z}_{level}`), das zur Laufzeit den Singleton `ContentPacks` benutzt, falls das Projekt das Modul `content_packs` hat (sonst klare Fehlermeldung, nichts wird geladen). Eine Zelle ohne Datei bleibt leer. Die Schnittstelle zu `ContentPacks` ist nur `has_address`, `load_asset` (Signal `completed`, `succeeded()`, `result`, `cancel()`) und `release`; keines der beiden Module hängt vom anderen ab. Empfehlung für Content Packs: eine Gruppe je Gebiet, nicht je Zelle.
+
+Beobachter: die aktive Kamera (`camera_observer`), Knoten mit `track_node(key, node)` oder Positionen mit `set_observer(key, world_position)`. **Mehrspieler:** Der Server ruft `set_observer(peer_id, world_position)` für jeden Spieler auf (die `WorldPosition` kommt zum Beispiel aus `WorldAnchor3D`), die Vereinigung aller Umgebungen bleibt geladen, `remove_observer` beim Verlassen. Ein Client hat nur seine eigene Kamera. Signale: `cell_loaded`, `cell_unloaded`, `cell_load_failed`.
+
+Gemessen (Cloud, headless, `tests/large_world/stream_test.gd`, 0 Fehler): 16 Zellen im Radius 150 m bei 100-m-Zellen, Hysterese, Vereinigung zweier Beobachter, Stellvertreter und Aufwertung, nach einer Nullpunkt-Verschiebung liegt jede Zelle auf 1 cm genau am absoluten Ort und es werden keine Zellen doppelt geladen, Adress-Schema über einen nachgebauten `ContentPacks` (16 Anfragen, 16 Freigaben). Nicht gemessen: Ladezeit großer Zellen, Zusammenspiel mit dem echten `ContentPacks`, Physik- und Navigationsdaten beim Hinzufügen einer Zelle (der Zellinhalt bringt sie selbst mit).
+
+## Was beim Verschieben passiert
+
+- Alle `Node3D` unter der Wurzel (außer in der Ignore-Gruppe) werden um `-Zellen * Zellgröße` verschoben, die Wurzel selbst nicht. `top_level`-Knoten werden einzeln verschoben. Bodys, Areas, Lichter, Meshes, Navigationsregionen laufen so mit; Geschwindigkeiten bleiben, Areas lösen kein Signal aus (getestet).
+- Ist die Physik-Interpolation an, wird sie für die verschobenen Knoten zurückgesetzt (sonst würden die Objekte einen Frame lang über die Karte fliegen).
+- `Camera3D` und `AudioStreamPlayer3D` setzen beim Zurücksetzen ihre Geschwindigkeitsverfolgung für den Doppler-Effekt zurück (kleine Engine-Änderung, gilt auch für normale Teleports): sonst gäbe es einen Frame mit riesiger Geschwindigkeit.
+- Partikel in Weltkoordinaten (`local_coords` aus) werden mitgenommen: `GPUParticles3D.apply_world_shift(offset)` und `CPUParticles3D.apply_world_shift(offset)` (vom `FloatingOrigin` automatisch gerufen). Bei GPU-Partikeln verschiebt der Prozess-Shader alle Partikel einschließlich der Spuren-Plätze (neue Schnittstelle `RenderingServer.particles_shift_world`, Forward+/Mobile in Vulkan getestet, die Compatibility-Variante ebenfalls (mit Software-GL getestet)); steht ein System still (Pause, `speed_scale` 0), läuft ein eigener Verschiebe-Durchgang ohne Simulation.
+- Ein laufendes `NavigationAgent3D` bekommt sein Ziel um die Verschiebung korrigiert (getestet: `tests/large_world/nav_shift_test.gd`, der Agent erreicht sein Ziel wie ohne Verschiebung).
+- Ohne Physik-Interpolation bleiben die Vorwerte der Instanzen unverändert: Kamera und Objekte sind gemeinsam verschoben, die Bewegungsvektoren für TAA sollten damit stimmen (am PC prüfen).
+- Das optionale globale Shader-Parameter (`shader_parameter`, ein `vec3`) enthält den Nullpunkt modulo `shader_wrap_size`, damit Muster nach Weltposition (Wolken, Wasser, Rauschen) nicht springen.
+- Die Verschiebung läuft im Physik-Tick (Priorität 1000, nach den Knoten, die den Spieler bewegen).
+- Knoten, die Weltpositionen in Variablen merken (Spuren, Reifenspuren), treten der Gruppe `floating_origin_listener` bei und definieren `apply_world_shift(shift)`; der `FloatingOrigin` ruft es nach jeder Verschiebung auf (Spline Kit und Decal Kit tun das, siehe unten).
+- Der Parameter `shader_parameter` wird beim Start angelegt (oder aus den Shader-Globals des Projekts genommen). `SurfaceLayerMaterial` nutzt ihn über `world_origin_parameter` (Rauschen, Welt-Textur und Höhengrenzen springen sonst bei jeder Verschiebung); Test `tests/large_world/render_surface_shift.gd`: mit dem Parameter 0 Pixel Unterschied nach der Verschiebung, ohne ihn 96 797.
+
+## Grenzen (Stand Stufe 1)
+
+- Eine Verschiebung weckt schlafende Körper und kann in sehr großen Szenen einen Frame lang ruckeln (viele statische Körper).
+- SDFGI, Volumennebel mit Zeit-Glättung und Reflexionssonden zeichnen nach dem Verschieben einmal neu. Nicht gemessen (keine GPU in der Cloud).
+- Code, der Weltpositionen länger als einen Tick in `Vector3` hält, muss `origin_shifted` auswerten oder `WorldPosition` nehmen.
+- Nicht gemessen: Verhalten der Shader des Forks mit Weltpositionen weit weg vom Nullpunkt, wenn sie den `shader_parameter` nicht nutzen (Stand: nur `SurfaceLayerMaterial` benutzt Weltpositionen im Shader; die Atmosphäre rechnet mit Richtungen und Höhe aus Skriptwerten).
+
+## Bildtests beim Verschieben (Stufe 1b)
+
+`tests/large_world/render_shift.gd` zeichnet eine Szene bei 1,5 km, verschiebt die Welt um eine Zelle und vergleicht die Bilder davor und danach (Forward+, lavapipe, Pixel mit Abweichung über 8/255):
+
+| Fall | ohne Partikel-Schnittstelle | mit |
+|---|---|---|
+| GPU-Partikel in Weltkoordinaten (eingefroren) | alle Partikel und ihre Schatten weg (3830 Pixel anders) | 0 Pixel an Partikeln, nur Schattenkanten eine Texelbreite versetzt (312 Pixel) |
+| GPU-Partikel mit Spuren (Ribbon) | – | Spuren am richtigen Ort, nur Schattenkanten |
+| CPU-Partikel | – | am richtigen Ort |
+| Laufende Partikel mit Spuren | – | Abweichung nach der Verschiebung genauso groß wie ohne Verschiebung (durch die Bewegung) |
+| Volumennebel mit Omni-Licht | – | kein Aufblitzen (0 Pixel über der Schwelle, Rauschen wie im Ruhezustand) |
+| TAA | – | kein Geisterbild; Kanten brauchen etwa 40 Bilder, bis das Bild wieder zum Vorher gleicht (Unterschied unter 0,2 von 255 im Mittel) |
+
+Schattenkanten verschieben sich um ein Texel, weil die Schattenkarte an der Weltposition ausgerichtet wird; das ist normal und unabhängig von den Partikeln.
+
 ## Plan
 
 1. `WorldPosition`, `FloatingOrigin`, Messungen (PR 210).
@@ -119,7 +164,8 @@ Was noch fehlt: Inhalte um den Spieler laden und entladen (macht der Thread „S
 4. `WorldSpace3D`: Umrechnung zwischen verschachtelten Räumen (PR 239).
 5. Partikel in Weltkoordinaten, Bildtests beim Verschieben (Stufe 1b, PR 251, 260).
 6. Ferne Räume zeichnen: `WorldSpaceLayer3D` (PR 271).
-7. Laden um den Spieler: `WorldStreamer3D` und `CellSource` (dieser PR).
+7. Laden um den Spieler: `WorldStreamer3D` und `CellSource` (PR 276).
+8. Spuren der Pakete und Oberflächenschichten überstehen die Verschiebung (Gruppe `floating_origin_listener`, `world_origin_parameter`).
 
 ## Testen
 

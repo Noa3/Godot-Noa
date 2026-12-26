@@ -34,6 +34,12 @@ godot --path tests/sss --rendering-method forward_plus -- --scene=leak|glow|term
 ```
 Einstellungen in `tests/sss/project.godot` (beide Zeilen `environment/subsurface_scattering/...` auf `true` stellen). Gefragt: Bildzeit des SSS-Durchgangs mit und ohne `depth_aware`, Blick auf Köpfe in Bewegung.
 
+## Mobile und Compatibility: `wrap_light` (eigener PR, auf PR 311 gestapelt)
+
+Mobile hat keinen Weichzeichner im Bild, Compatibility auch nicht. Neue Einstellung `rendering/environment/subsurface_scattering/wrap_light` (aus; an für neue Projekte): jedes Licht eines Materials mit SSS-Stärke > 0 bekommt ein Wrap-Diffuslicht je Farbkanal, normiert so, dass die voll beleuchtete Seite gleich bleibt und nur hinter der Hell-Dunkel-Grenze Licht dazukommt. Haut-Profil Rot 0,18, Grün 0,10, Blau 0,04 mal Stärke, sonst 0,1 mal Stärke. Gleicher Code in `scene_forward_lights_inc.glsl` (Mobile) und `scene.glsl` (Compatibility, nur Pro-Pixel-Beleuchtung).
+
+Messung (Kugel von der Seite beleuchtet, Rot in linearen Werten, Abstand von der Mitte in Radien): ohne Wrap hinter der Grenze 0,0212 (nur Ambient); mit Wrap bei 0,0: 0,178, bei 0,15: 0,080, bei 0,40 wieder 0,0212 (Mobile und Compatibility liefern gleiche Werte). Mit Schatten am Licht reicht der Wrap kürzer (Mobile 0,065 statt 0,080 bei 0,15), weil der Schatten die Eigenfläche abschneidet: **Schattenkanten bleiben hart**, nur die Hell-Dunkel-Grenze wird weicher und wärmer. Kein Ersatz für den echten Weichzeichner, aber für Handys fast kostenlos. Bild: `/mnt/project-files/sss/wrap_light_mobile.png`. Am PC/Handy zu messen: Bildzeit mit und ohne.
+
 ## Noch offen
 
-Mobile und Compatibility: günstige Haut-Beleuchtung (Wrap-Licht mit Farbe) als eigener PR, wenn sie lohnt.
+Voreinstellungen für Transmittance (Haut, Wachs, Blatt, Marmor, Schnee mit Dicken in Zentimetern) und ein Hinweis im Inspector, wenn kein Licht Schatten wirft: auf dem Material-Typ-PR 116.

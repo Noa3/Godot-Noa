@@ -178,7 +178,7 @@ func _scene_texture(skin: bool, out: String, frames: int) -> String:
 
 # Sphere lit from the side. Linear RGB along the equator from the lit side over the terminator into the shadow.
 func _scene_terminator(sss: float, skin: bool, out: String, frames: int) -> String:
-	_light(Vector3(0, -90, 0), 1.5, false) # shines to -x... rotated so light comes from +x
+	_light(Vector3(0, -90, 0), 1.5, int(arg("shadow", 0)) == 1)
 	_sphere(Vector3(0, 0, -4), 1.0, _mat(Color(0.85, 0.55, 0.45), sss, skin, false))
 	var im := await _render(frames)
 	if out != "":

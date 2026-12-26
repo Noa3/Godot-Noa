@@ -27,6 +27,12 @@ half D_GGX(half NoH, half roughness, hvec3 n, hvec3 h) {
 	return saturateHalf(d);
 }
 
+#ifdef SSS_WRAP_LIGHT
+// Cheap stand-in for the screen-space blur (Mobile and Compatibility): the light wraps past the terminator, red furthest for
+// the skin profile. Set by the main shader to the subsurface scattering strength of the pixel. The shadow of a light still cuts it off.
+half g_sss_wrap = half(0.0);
+#endif
+
 #ifdef LIGHT_TRANSMITTANCE_USED
 #ifdef SSS_MODE_SKIN
 hvec3 SSS_skin(half NdotL, half transmittance_depth, half transmittance_z, half transmittance_boost, hvec4 transmittance_color, hvec3 light_color) {
@@ -241,6 +247,18 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 			diffuse_brdf_NL = cNdotL * half(1.0 / M_PI);
 #endif
 
+#ifdef SSS_WRAP_LIGHT
+			if (g_sss_wrap > half(0.0)) {
+#ifdef SSS_MODE_SKIN
+				hvec3 wrap = g_sss_wrap * hvec3(0.18, 0.1, 0.04);
+#else
+				hvec3 wrap = hvec3(g_sss_wrap * half(0.1));
+#endif
+				// Wrapped lambert per channel, normalized so the fully lit side stays as it was and only light is added past the terminator.
+				hvec3 wrapped_NL = max(hvec3(0.0), (hvec3(NdotL) + wrap) / (hvec3(1.0) + wrap)) * half(1.0 / M_PI);
+				diffuse_light += light_color * max(wrapped_NL - diffuse_brdf_NL, hvec3(0.0)) * attenuation * cc_attenuation;
+			}
+#endif // SSS_WRAP_LIGHT
 			diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation;
 
 #if defined(LIGHT_BACKLIGHT_USED)

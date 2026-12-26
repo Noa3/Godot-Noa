@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>$GODOT_PROJECT_NAME</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: $GODOT_SPLASH_COLOR;
+	visibility: hidden;
+	opacity: 1;
+	transition: opacity 0.3s ease-out;
+}
+
+#status.fade-out {
+	opacity: 0;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+/* Loading bar. The fill only moves with "transform", so the browser can keep animating it
+   while the engine boots and the page's main thread is blocked. */
+#status-panel {
+	--accent: $GODOT_LOADING_COLOR;
+	position: absolute;
+	left: 50%;
+	bottom: 3%;
+	width: min(34rem, 86%);
+	box-sizing: border-box;
+	padding: 0.9rem 1.1rem 0.8rem;
+	transform: translateX(-50%);
+	background-color: rgba(28, 28, 30, 0.78);
+	border-radius: 0.75rem;
+	color: #ececec;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	font-size: 0.9rem;
+	line-height: 1.3;
+}
+
+#status-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	margin-bottom: 0.55rem;
+}
+
+#status-detail {
+	color: #b9b9b9;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+#status-track {
+	position: relative;
+	height: 0.45rem;
+	overflow: hidden;
+	border-radius: 0.25rem;
+	background-color: rgba(255, 255, 255, 0.14);
+}
+
+#status-fill {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	overflow: hidden;
+	border-radius: 0.25rem;
+	background-color: var(--accent);
+	transform: scaleX(0);
+	transform-origin: left center;
+	transition: transform 0.35s ease-out;
+}
+
+/* A moving highlight shows that something is still going on when there is no percentage. */
+#status-fill::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 40%;
+	background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+	transform: translateX(-100%);
+	opacity: 0;
+}
+
+#status-panel.busy #status-fill::after {
+	opacity: 1;
+	animation: status-shimmer 1.3s linear infinite;
+}
+
+#status-panel.unknown #status-fill {
+	opacity: 0.55;
+}
+
+@keyframes status-shimmer {
+	from { transform: translateX(-100%); }
+	to { transform: translateX(250%); }
+}
+
+#status-steps {
+	display: flex;
+	justify-content: space-between;
+	margin: 0.6rem 0 0;
+	padding: 0;
+	list-style: none;
+	font-size: 0.75rem;
+	color: #8f8f8f;
+}
+
+#status-steps li.done {
+	color: #d2d2d2;
+}
+
+#status-steps li.current {
+	color: var(--accent);
+}
+
+/* "Thin" style: only a thin bar at the bottom edge, no text. The text stays for screen readers. */
+.loading-thin #status-panel {
+	left: 0;
+	bottom: 0;
+	width: 100%;
+	padding: 0;
+	transform: none;
+	background: none;
+	border-radius: 0;
+}
+
+.loading-thin #status-row, .loading-thin #status-steps {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+.loading-thin #status-track {
+	height: 0.3rem;
+	border-radius: 0;
+	background-color: rgba(255, 255, 255, 0.1);
+}
+
+.loading-thin #status-fill {
+	border-radius: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	#status, #status-fill {
+		transition: none;
+	}
+
+	#status-panel.busy #status-fill::after {
+		animation: none;
+		opacity: 0;
+	}
+}
+
+#status-notice {
+	display: none;
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 50%;
+	transform: translateY(-50%);
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status" class="loading-$GODOT_LOADING_STYLE">
+			<img id="status-splash" class="$GODOT_SPLASH_CLASSES" src="$GODOT_SPLASH" alt="">
+			<div id="status-panel" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+				<div id="status-row">
+					<span id="status-label" aria-live="polite"></span>
+					<span id="status-detail"></span>
+				</div>
+				<div id="status-track"><div id="status-fill"></div></div>
+				<ol id="status-steps">
+					<li data-step="0"></li>
+					<li data-step="1"></li>
+					<li data-step="2"></li>
+				</ol>
+			</div>
+			<div id="status-notice"></div>
+		</div>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusPanel = document.getElementById('status-panel');
+	const statusLabel = document.getElementById('status-label');
+	const statusDetail = document.getElementById('status-detail');
+	const statusFill = document.getElementById('status-fill');
+	const statusSteps = Array.from(document.querySelectorAll('#status-steps li'));
+	const statusNotice = document.getElementById('status-notice');
+
+	const TEXTS = {
+		en: {
+			steps: ['Download', 'Prepare', 'Start'],
+			download: 'Downloading',
+			compile: 'Compiling the engine',
+			prepare: 'Setting up',
+			start: 'Starting the game',
+			ready: 'Done',
+			of: 'of',
+		},
+		de: {
+			steps: ['Download', 'Vorbereiten', 'Start'],
+			download: 'Wird heruntergeladen',
+			compile: 'Engine wird kompiliert',
+			prepare: 'Wird vorbereitet',
+			start: 'Spiel startet',
+			ready: 'Fertig',
+			of: 'von',
+		},
+	};
+	const texts = TEXTS[(navigator.language || 'en').slice(0, 2)] || TEXTS.en;
+
+	// Where the bar stands when a stage begins. The download part is the share of the bytes that arrived.
+	// The other stages cannot report a percentage, so the bar jumps from one mark to the next and shows a moving
+	// highlight until the stage is over.
+	const DOWNLOAD_SHARE = 0.8;
+	const STAGE_MARKS = { download: 0, compile: 0.84, prepare: 0.9, start: 0.96, ready: 1 };
+	const STAGE_STEP = { download: 0, compile: 1, prepare: 1, start: 2, ready: 3 };
+
+	let initializing = true;
+	let stageSeen = false;
+	let currentStage = 'download';
+	let engineReady = false;
+	let held = false;
+	let heldFraction = 0;
+	let heldLabel = '';
+
+	function setFill(fraction, busy, unknown) {
+		const clamped = Math.max(0, Math.min(1, fraction));
+		statusFill.style.transform = `scaleX(${clamped})`;
+		statusPanel.classList.toggle('busy', busy);
+		statusPanel.classList.toggle('unknown', unknown);
+		statusPanel.setAttribute('aria-valuenow', String(Math.round(clamped * 100)));
+	}
+
+	function setStage(stage) {
+		currentStage = stage;
+		const step = STAGE_STEP[stage];
+		statusSteps.forEach((li, i) => {
+			li.textContent = texts.steps[i];
+			li.classList.toggle('done', i < step);
+			li.classList.toggle('current', i === step);
+		});
+		statusLabel.textContent = texts[stage];
+		if (stage === 'download') {
+			return;
+		}
+		statusDetail.textContent = '';
+		setFill(STAGE_MARKS[stage], stage !== 'ready', false);
+	}
+
+	function showDownload(current, total) {
+		if (currentStage !== 'download') {
+			return;
+		}
+		if (current > 0 && total > 0) {
+			const fraction = Math.min(1, current / total);
+			const mb = (value) => (value / 1048576).toFixed(1);
+			statusDetail.textContent = `${Math.floor(fraction * 100)} %  ·  ${mb(Math.min(current, total))} ${texts.of} ${mb(total)} MB`;
+			setFill(fraction * DOWNLOAD_SHARE, false, false);
+		} else {
+			// The total size is not known (for example, a server that compresses on the fly): show activity only.
+			statusDetail.textContent = '';
+			setFill(1, true, true);
+		}
+	}
+
+	function hideOverlay() {
+		if (!initializing) {
+			return;
+		}
+		initializing = false;
+		statusOverlay.classList.add('fade-out');
+		setTimeout(() => statusOverlay.remove(), 350);
+	}
+
+	function setStatusMode(mode) {
+		if (!initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			hideOverlay();
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusPanel.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+	}
+
+	function showHeld() {
+		statusLabel.textContent = heldLabel || texts.start;
+		statusDetail.textContent = `${Math.floor(heldFraction * 100)} %`;
+		statusSteps.forEach((li) => {
+			li.classList.remove('current');
+			li.classList.add('done');
+		});
+		setFill(heldFraction, heldFraction < 1, false);
+	}
+
+	// The game can keep this loading screen up while it loads, and report its own progress. For example
+	// from a script: JavaScriptBridge.eval("GodotNoaLoading.set(0.4, 'Compiling shaders')"). The call must come
+	// before the first frame, for example in the main scene's _ready(). Call done() when the game is ready.
+	window['GodotNoaLoading'] = {
+		// Keeps the loading screen up until done() is called.
+		hold: function (label) {
+			if (!initializing || engineReady) {
+				return;
+			}
+			held = true;
+			heldLabel = label || heldLabel;
+		},
+		// Fraction from 0 to 1 and an optional text. Once the engine has started, the bar shows the game's own progress
+		// (it starts over, the first part was the download and the engine start).
+		set: function (fraction, label) {
+			if (!initializing) {
+				return;
+			}
+			if (!engineReady) {
+				held = true;
+			}
+			heldFraction = Math.max(0, Math.min(1, Number(fraction) || 0));
+			if (label) {
+				heldLabel = String(label);
+			}
+			if (engineReady) {
+				showHeld();
+			}
+		},
+		done: function () {
+			held = false;
+			if (engineReady) {
+				hideOverlay();
+			}
+		},
+	};
+
+	function onStage(stage) {
+		if (!initializing) {
+			return;
+		}
+		stageSeen = true;
+		if (stage === 'ready') {
+			engineReady = true;
+			if (held) {
+				showHeld();
+			} else {
+				setStage('ready');
+				hideOverlay();
+			}
+			return;
+		}
+		setStage(stage);
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		initializing = true;
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		setStage('download');
+		showDownload(0, 0);
+		engine.startGame({
+			'onProgress': function (current, total) {
+				showDownload(current, total);
+				// An engine file from before the stages existed only reports bytes: switch over when they are all here.
+				if (!stageSeen && total > 0 && current >= total && currentStage === 'download') {
+					setStage('prepare');
+				}
+			},
+			'onStage': onStage,
+		}).then(() => {
+			// The same as 'ready' for an engine file from before the stages existed.
+			if (!stageSeen) {
+				engineReady = true;
+			}
+			if (!held) {
+				setStatusMode('hidden');
+			}
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>

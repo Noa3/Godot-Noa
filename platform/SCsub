@@ -15,6 +15,11 @@ for platform in env.platform_exporters:
     for path in glob(f"{platform}/export/*.svg"):
         env.CommandNoCache(path.replace(".svg", "_svg.gen.h"), path, env.Run(platform_builders.export_icon_builder))
 
+# Godot-Noa: embed HTML shells of export platforms (Web loading bar page).
+for platform in env.platform_exporters:
+    for path in glob(f"{platform}/export/*.html"):
+        env.CommandNoCache(path.replace(".html", "_html.gen.h"), path, env.Run(platform_builders.export_html_builder))
+
 
 # Register platform-exclusive APIs
 register_platform_apis = env.CommandNoCache(

@@ -30,6 +30,7 @@
 
 #include "export_plugin.h"
 
+#include "loading_bar_html.gen.h"
 #include "logo_svg.gen.h"
 #include "run_icon_svg.gen.h"
 
@@ -215,6 +216,10 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	godot_splash_classes.push_back("use-filter--" + String(get_project_setting(p_preset, "application/boot_splash/use_filter")));
 	replaces["$GODOT_SPLASH_CLASSES"] = String(" ").join(godot_splash_classes);
 	replaces["$GODOT_SPLASH"] = p_name + ".png";
+
+	// Godot-Noa: settings of the loading bar pages (ignored by other pages).
+	replaces["$GODOT_LOADING_STYLE"] = int(p_preset->get("html/template")) == 2 ? "thin" : "full";
+	replaces["$GODOT_LOADING_COLOR"] = "#" + Color(p_preset->get("html/loading_bar_color")).to_html(false);
 
 	if (p_preset->get("variant/thread_support")) {
 		replaces["$GODOT_THREADS_ENABLED"] = "true";
@@ -411,6 +416,9 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/export_icon"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/custom_html_shell", PROPERTY_HINT_FILE, "*.html"), ""));
+	// Godot-Noa: ready-made pages with a loading bar (like the WebGL templates in Unity). "Classic" is the page that Godot has always exported.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "html/template", PROPERTY_HINT_ENUM, "Classic,Loading Bar,Thin Loading Bar"), 0));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::COLOR, "html/loading_bar_color", PROPERTY_HINT_COLOR_NO_ALPHA), Color(1.0, 0.769, 0.271)));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/head_include", PROPERTY_HINT_MULTILINE_TEXT, "monospace,no_wrap"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "html/canvas_resize_policy", PROPERTY_HINT_ENUM, "None,Project,Adaptive"), 2));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/focus_canvas_on_start"), true));
@@ -433,6 +441,14 @@ bool EditorExportPlatformWeb::get_export_option_visibility(const EditorExportPre
 	bool advanced_options_enabled = p_preset->are_advanced_options_enabled();
 	if (p_option == "custom_template/debug" || p_option == "custom_template/release") {
 		return advanced_options_enabled;
+	}
+
+	if (p_option == "html/template") {
+		return p_preset->get("html/custom_html_shell").operator String().is_empty();
+	}
+
+	if (p_option == "html/loading_bar_color") {
+		return p_preset->get("html/custom_html_shell").operator String().is_empty() && int(p_preset->get("html/template")) > 0;
 	}
 
 	if (p_option == "threads/godot_pool_size" || p_option == "threads/emscripten_pool_size") {
@@ -609,17 +625,23 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	}
 	f.unref();
 
-	// Read the HTML shell file (custom or from template).
-	const String html_path = custom_html.is_empty() ? base_path + ".html" : custom_html;
+	// Read the HTML shell file (custom, one of the Godot-Noa loading bar pages, or from template).
 	Vector<uint8_t> html;
-	f = FileAccess::open(html_path, FileAccess::READ);
-	if (f.is_null()) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not read HTML shell: \"%s\"."), html_path));
-		return ERR_FILE_CANT_READ;
+	if (custom_html.is_empty() && int(p_preset->get("html/template")) > 0) {
+		const size_t shell_length = strlen(_web_loading_bar_html);
+		html.resize(shell_length);
+		memcpy(html.ptrw(), _web_loading_bar_html, shell_length);
+	} else {
+		const String html_path = custom_html.is_empty() ? base_path + ".html" : custom_html;
+		f = FileAccess::open(html_path, FileAccess::READ);
+		if (f.is_null()) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not read HTML shell: \"%s\"."), html_path));
+			return ERR_FILE_CANT_READ;
+		}
+		html.resize(f->get_length());
+		f->get_buffer(html.ptrw(), html.size());
+		f.unref(); // close file.
 	}
-	html.resize(f->get_length());
-	f->get_buffer(html.ptrw(), html.size());
-	f.unref(); // close file.
 
 	// Generate HTML file with replaced strings.
 	_fix_html(html, p_preset, base_name, p_debug, p_flags, shared_objects, file_sizes);

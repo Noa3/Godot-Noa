@@ -31,6 +31,7 @@
 #pragma once
 
 #include "atmosphere_model.h"
+#include "cloud_layer.h"
 
 #include "core/os/mutex.h"
 #include "scene/3d/light_3d.h"
@@ -47,9 +48,12 @@ class AtmosphereSkyMaterial : public Material {
 	GDCLASS(AtmosphereSkyMaterial, Material);
 
 	static Mutex shader_mutex;
-	static RID shader_cache;
+	// 0: no clouds, 1: clouds at full resolution, 2: clouds in a half resolution buffer.
+	static RID shader_cache[3];
 
-	static void _update_shader();
+	static int _variant_for(bool p_clouds, bool p_half_resolution);
+	static RID _get_shader(int p_variant);
+	int _current_variant() const;
 
 	float planet_radius = 6360.0f; // km.
 	float atmosphere_height = 100.0f; // km.
@@ -76,6 +80,7 @@ class AtmosphereSkyMaterial : public Material {
 	float energy_multiplier = 1.0f;
 	int view_samples = 24;
 	Ref<Texture2D> night_sky;
+	Ref<CloudLayer> clouds;
 
 	// Lookup tables.
 	Ref<ImageTexture> transmittance_texture;
@@ -86,13 +91,16 @@ class AtmosphereSkyMaterial : public Material {
 	bool luts_dirty = true;
 	bool luts_update_queued = false;
 
-	mutable bool shader_set = false;
+	int shader_variant = -1;
 
 	void _push_uniforms();
 	void _queue_lut_update();
 	void _update_luts();
 	void _update_model();
 	void _set_param(const StringName &p_name, const Variant &p_value);
+	void _push_cloud_uniforms();
+	void _clouds_changed();
+	void _clouds_moved();
 
 protected:
 	static void _bind_methods();
@@ -144,6 +152,9 @@ public:
 	int get_view_samples() const { return view_samples; }
 	void set_night_sky(const Ref<Texture2D> &p_texture);
 	Ref<Texture2D> get_night_sky() const { return night_sky; }
+	// Clouds over the sky. Without a layer there are none, and the sky costs what it always did.
+	void set_clouds(const Ref<CloudLayer> &p_clouds);
+	Ref<CloudLayer> get_clouds() const { return clouds; }
 
 	// For scripts: the colour of direct sunlight after the air has taken its share, and the sky colour in a direction.
 	Color get_sun_transmittance(const Vector3 &p_sun_direction);

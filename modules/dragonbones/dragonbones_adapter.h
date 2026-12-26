@@ -193,7 +193,7 @@ public:
 	void dispose(bool p_dispose_proxy) override;
 
 	Armature *getArmature() const override { return armature; }
-	Animation *getAnimation() const override { return armature ? armature->getAnimation() : nullptr; }
+	dragonBones::Animation *getAnimation() const override { return armature ? armature->getAnimation() : nullptr; }
 
 	// Keeps the data registered as p_name loaded while this armature lives.
 	void use_data(const std::string &p_name);

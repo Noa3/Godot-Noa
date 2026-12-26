@@ -325,7 +325,7 @@ void DragonBonesArmatureRef::_bind_methods() {
 
 // Animation
 
-Animation *DragonBonesAnimationRef::_resolve() const {
+dragonBones::Animation *DragonBonesAnimationRef::_resolve() const {
 	return owner.is_valid() && owner->get_armature() ? owner->get_armature()->getAnimation() : nullptr;
 }
 
@@ -338,7 +338,7 @@ Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::_state(AnimationState
 	return ref;
 }
 
-AnimationState *dragonbones_play(Animation *p_animation, const String &p_name, int p_play_times) {
+AnimationState *dragonbones_play(dragonBones::Animation *p_animation, const String &p_name, int p_play_times) {
 	std::string name = _std(p_name);
 	if (name.empty()) {
 		// The last animation may be gone after replace_animation().
@@ -364,97 +364,97 @@ AnimationState *dragonbones_play(Animation *p_animation, const String &p_name, i
 
 // The animation to play p_name on, or null (with an error) if it has no such
 // animation. The runtime doesn't report that.
-Animation *DragonBonesAnimationRef::_resolve_for(const String &p_name) const {
-	Animation *a = _resolve();
+dragonBones::Animation *DragonBonesAnimationRef::_resolve_for(const String &p_name) const {
+	dragonBones::Animation *a = _resolve();
 	ERR_FAIL_COND_V_MSG(a && !a->hasAnimation(_std(p_name)), nullptr, vformat("DragonBones: no animation named '%s'.", p_name));
 	return a;
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::play(const String &p_name, int p_play_times) {
-	Animation *a = _resolve();
+	dragonBones::Animation *a = _resolve();
 	return a ? _state(dragonbones_play(a, p_name, p_play_times)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::fade_in(const String &p_name, float p_fade_in_time, int p_play_times, int p_layer, const String &p_group, int p_fade_out_mode) {
-	Animation *a = _resolve_for(p_name);
+	dragonBones::Animation *a = _resolve_for(p_name);
 	return a ? _state(a->fadeIn(_std(p_name), p_fade_in_time, p_play_times, p_layer, _std(p_group), (AnimationFadeOutMode)CLAMP(p_fade_out_mode, 0, 5))) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_play_by_time(const String &p_name, float p_time, int p_play_times) {
-	Animation *a = _resolve_for(p_name);
+	dragonBones::Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndPlayByTime(_std(p_name), p_time, p_play_times)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_play_by_frame(const String &p_name, int p_frame, int p_play_times) {
-	Animation *a = _resolve_for(p_name);
+	dragonBones::Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndPlayByFrame(_std(p_name), MAX(0, p_frame), p_play_times)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_play_by_progress(const String &p_name, float p_progress, int p_play_times) {
-	Animation *a = _resolve_for(p_name);
+	dragonBones::Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndPlayByProgress(_std(p_name), p_progress, p_play_times)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_stop_by_time(const String &p_name, float p_time) {
-	Animation *a = _resolve_for(p_name);
+	dragonBones::Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndStopByTime(_std(p_name), p_time)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_stop_by_frame(const String &p_name, int p_frame) {
-	Animation *a = _resolve_for(p_name);
+	dragonBones::Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndStopByFrame(_std(p_name), MAX(0, p_frame))) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::goto_and_stop_by_progress(const String &p_name, float p_progress) {
-	Animation *a = _resolve_for(p_name);
+	dragonBones::Animation *a = _resolve_for(p_name);
 	return a ? _state(a->gotoAndStopByProgress(_std(p_name), p_progress)) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::get_state(const String &p_name) const {
-	Animation *a = _resolve();
+	dragonBones::Animation *a = _resolve();
 	return a ? _state(a->getState(_std(p_name))) : Ref<DragonBonesAnimationStateRef>();
 }
 
 Ref<DragonBonesAnimationStateRef> DragonBonesAnimationRef::get_last_animation_state() const {
-	Animation *a = _resolve();
+	dragonBones::Animation *a = _resolve();
 	return a ? _state(a->getLastAnimationState()) : Ref<DragonBonesAnimationStateRef>();
 }
 
 void DragonBonesAnimationRef::stop(const String &p_name) {
-	if (Animation *a = _resolve()) {
+	if (dragonBones::Animation *a = _resolve()) {
 		a->stop(_std(p_name));
 	}
 }
 
 void DragonBonesAnimationRef::reset() {
-	if (Animation *a = _resolve()) {
+	if (dragonBones::Animation *a = _resolve()) {
 		a->reset();
 	}
 }
 
 bool DragonBonesAnimationRef::has_animation(const String &p_name) const {
-	Animation *a = _resolve();
+	dragonBones::Animation *a = _resolve();
 	return a && a->hasAnimation(_std(p_name));
 }
 
 bool DragonBonesAnimationRef::is_playing() const {
-	Animation *a = _resolve();
+	dragonBones::Animation *a = _resolve();
 	return a && a->isPlaying();
 }
 
 bool DragonBonesAnimationRef::is_completed() const {
-	Animation *a = _resolve();
+	dragonBones::Animation *a = _resolve();
 	return a && a->isCompleted();
 }
 
 String DragonBonesAnimationRef::get_last_animation_name() const {
-	Animation *a = _resolve();
+	dragonBones::Animation *a = _resolve();
 	return a ? _str(a->getLastAnimationName()) : String();
 }
 
 PackedStringArray DragonBonesAnimationRef::get_animation_names() const {
 	PackedStringArray names;
-	if (Animation *a = _resolve()) {
+	if (dragonBones::Animation *a = _resolve()) {
 		for (const std::string &n : a->getAnimationNames()) {
 			names.push_back(_str(n));
 		}
@@ -464,13 +464,13 @@ PackedStringArray DragonBonesAnimationRef::get_animation_names() const {
 
 void DragonBonesAnimationRef::set_time_scale(float p_scale) {
 	ERR_FAIL_COND(!Math::is_finite(p_scale));
-	if (Animation *a = _resolve()) {
+	if (dragonBones::Animation *a = _resolve()) {
 		a->timeScale = p_scale;
 	}
 }
 
 float DragonBonesAnimationRef::get_time_scale() const {
-	Animation *a = _resolve();
+	dragonBones::Animation *a = _resolve();
 	return a ? a->timeScale : 1.0f;
 }
 

@@ -153,6 +153,37 @@ lassen) ist die nächste Stufe, siehe unten.
 - Bilder: keine Texturen von Material Makers Website, keine Bild-Knoten mit eingebetteten Bildern in den Beispielen
   (geprüft). Nichts von Substance, nichts von Unity oder Unreal.
 
+## Graph-Editor (Hauptansicht „Textures“)
+
+Das Paket bringt einen eigenen Editor für `.ptex`-Graphen (EditorPlugin `noa_textures`, Hauptansicht „Textures“, ein
+`GraphEdit` des Pakets, keine Änderung an der Engine). Er arbeitet auf demselben Graphen, den der Generator im Spiel
+benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
+
+- **Knoten** mit kleiner Vorschau je Knoten (64/128/256 px), Drähte nach Port-Typ gefärbt, Knoten ziehen, löschen
+  (Entf), „Arrange“ ordnet in Spalten von den Quellen zum Material (wird beim Öffnen automatisch einmal angewendet,
+  wenn sich Knoten überdecken, z. B. bei Rezepten aus Material Maker), die Ansicht passt sich beim Öffnen ein.
+- **Suche**: Leertaste, „Add Node“ oder einen Draht in leeren Raum ziehen. 297 Einträge mit Kategorien und
+  Material-Maker-Aliasen (`tools/build_catalog.py` baut den Katalog aus Material Makers Knotenliste, MIT, plus die
+  Knoten dieses Pakets). Ältere Knotenversionen (z. B. `blend`, `bricks`) laden noch, werden aber nicht angeboten.
+- **Parameter** des gewählten Knotens im Inspector: Zahlen, Auswahl, Größe, Schalter, Farbe, Verlauf, Kurve, Text, und
+  für Texture Input die Bilddatei. Polygone, Splines und Pixel-Editoren lassen sich noch nicht bearbeiten.
+- **Material-Knoten** („Material (output)“) ist der Ausgang; mehrere Ausgänge (Albedo, ORM, Normal, Höhe ...) laufen
+  über seine Eingänge.
+- Vorschauen laufen über die Hintergrund-Warteschlange des Generators, der Editor wird nicht blockiert; wer schneller
+  tippt, als gerendert wird, bricht die laufende Vorschau ab und startet sie neu.
+- **Gemeinsame Klassen**: Hat der Editor `GraphFloatingPanel`, `GraphInspector`, `GraphBlackboard` und `GraphSearchPopup`
+  (Fork, Modul `visual_shader`), schweben Inspector und Knotenliste wie im Shader-Graph-Editor über dem Graphen
+  (Lage wird im Projekt gemerkt), und die Suche ist dasselbe Fenster. Ohne sie benutzt das Paket den normalen
+  `EditorInspector`, ein einfaches Suchfenster und ein geteiltes Fenster; alles funktioniert gleich.
+- **Test ohne Bedienung**: `NOA_TEXTURES_SELFTEST="edit|<bild.png>"` startet den Editor, baut einen Graphen über die
+  Funktionen des Editors (Knoten anlegen, verbinden, Parameter setzen, Bilddatei wählen), speichert, öffnet neu,
+  prüft die Suche und macht ein Bild. `NOA_TEXTURES_SELFTEST="<rezept.ptex>|<bild.png>"` öffnet ein Rezept.
+  Getestet mit Godot 4.8 (Standard) und mit einem Fork-Build aus PR 250 unter lavapipe; nicht mit der Maus bedient,
+  nicht auf einer echten Grafikkarte.
+- **Noch nicht da**: eigene Eingänge/Parameter des Graphen anlegen (Blackboard mit „+“), Gruppen und Notizen, Rückgängig/
+  Wiederholen, Mehrfachauswahl kopieren/einfügen, Vorschau großer Bilder im Panel. Rückgängig geht bis dahin nur durch
+  Neuladen der Datei.
+
 ## Beenden und volle Grafikkarte
 
 - **Beenden**: Das Paket erzeugt ein eigenes lokales `RenderingDevice` auf seinem Render-Thread. Ein lokales
@@ -186,10 +217,8 @@ lassen) ist die nächste Stufe, siehe unten.
   rendern nur mit verbundenen Eingängen, 7 haben keine Bildausgabe (Material-Knoten). `bricks_nontileable`,
   `mesh_3d` und `brush_triplanar` sind entfernt (ihre Voraussetzungen fehlen im Paket).
 - Graphen mit Text-, SDF-, Mesh-Map-, Webcam- oder Pinsel-Knoten laden nicht (nicht übernommen).
-- **Noch nicht da**: Editor-Oberfläche für den Graphen (Stufe 2: eigenes GraphEdit auf den allgemeinen Klassen
-  des Graph-Editor-Threads, Knotenkatalog mit Suche, Vorschau je Knoten, Mehrkanal-Ausgabeknoten); bis dahin
-  werden Graphen in Material Maker selbst gebaut und als `.ptex` ins Projekt gelegt, die Inspector-Knöpfe
-  „Preview“ und „Bake to files“ gibt es schon. GPU-Kompression beim Erzeugen (`Image.compress` rechnet auf der
+- **Noch nicht da**: Rückgängig/Wiederholen und eigene Parameter im Graph-Editor (siehe dort); Graphen lassen sich auch in
+  Material Maker bauen und als `.ptex` ins Projekt legen. Die Inspector-Knöpfe „Preview“ und „Bake to files“ gibt es auch. GPU-Kompression beim Erzeugen (`Image.compress` rechnet auf der
   CPU und ist langsam, darum nicht Standard). Übersetzen eines Rezepts in fertige Shader (kleinster Export).
   Mehrere Rezepte in einem Durchgang (Atlas). `.ptex` über den Import-Dialog als eigene Ressource.
 - Nur mit Godot 4.8 (Standard-Build) und lavapipe in der Cloud getestet, nicht mit dem Fork-Build, nicht auf einer

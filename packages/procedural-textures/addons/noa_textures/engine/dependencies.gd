@@ -1,3 +1,4 @@
+@tool
 extends Node
 
 
@@ -212,7 +213,8 @@ func do_update():
 		if reset_stats:
 			render_queue_size = invalidated_buffers
 			reset_stats = false
-		get_tree().call_group("render_counter", "on_counter_change", render_queue_size, invalidated_buffers)
+		if is_inside_tree():   # not any more while the game or editor shuts down
+			get_tree().call_group("render_counter", "on_counter_change", render_queue_size, invalidated_buffers)
 		if invalidated_buffers == 0:
 			emit_signal("render_queue_empty")
 	updating = false

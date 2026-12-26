@@ -64,6 +64,16 @@ class NodeHeader : public HBoxContainer {
 		ur->commit_action();
 	}
 
+	void _refresh() {
+		if (!node || !name_edit) {
+			return;
+		}
+		if (!name_edit->has_focus() && name_edit->get_text() != String(node->get_name())) {
+			name_edit->set_text(node->get_name());
+		}
+		_update_tag_text();
+	}
+
 	void _name_focus_exited() {
 		_name_submitted(name_edit->get_text());
 	}
@@ -159,6 +169,10 @@ public:
 		tag_button->get_popup()->connect("id_pressed", callable_mp(this, &NodeHeader::_tag_selected));
 		add_child(tag_button);
 		_update_tag_text();
+
+		// Follow renames and group changes that happen elsewhere (Hierarchy, Groups dock, undo and redo).
+		node->connect("renamed", callable_mp(this, &NodeHeader::_refresh));
+		EditorUndoRedoManager::get_singleton()->connect("version_changed", callable_mp(this, &NodeHeader::_refresh));
 	}
 };
 

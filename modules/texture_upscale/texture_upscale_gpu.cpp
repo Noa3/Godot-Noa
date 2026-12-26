@@ -106,6 +106,7 @@ Semaphore init_done;
 Semaphore job_available;
 Mutex queue_mutex;
 LocalVector<Job *> queue;
+bool accepting_jobs = true; // Guarded by queue_mutex. False once the device is being shut down.
 
 // Only touched by the GPU thread.
 RenderingDevice *rd = nullptr;
@@ -338,6 +339,9 @@ Ref<Image> TextureUpscaleGPU::upscale(const Ref<Image> &p_image, const Settings 
 	job.settings = p_settings;
 	{
 		MutexLock lock(queue_mutex);
+		if (!accepting_jobs) {
+			return Ref<Image>(); // The game is quitting: the CPU path takes over, nothing waits for a dead thread.
+		}
 		queue.push_back(&job);
 	}
 	job_available.post();
@@ -575,7 +579,9 @@ void TextureUpscaleGPU::free_device() {
 	Job job;
 	job.quit = true;
 	{
+		// Jobs that are already queued still run first; later ones are refused (see upscale()).
 		MutexLock queue_lock(queue_mutex);
+		accepting_jobs = false;
 		queue.push_back(&job);
 	}
 	job_available.post();

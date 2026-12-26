@@ -69,6 +69,27 @@ Ohne `FloatingOrigin` springt die Kante bei 100 km in Stufen von 18 Pixeln (alle
 
 `WorldAnchor3D` als Kind jedes replizierten Objekts hinzufügen und `space_id`, `cell`, `offset` im `MultiplayerSynchronizer` eintragen. Die Seite mit der Autorität schreibt die exakte Position, alle anderen setzen das Objekt mit ihrem eigenen `FloatingOrigin` an die richtige Stelle (getestet mit zwei Welten mit verschiedenem Nullpunkt). `mode` ist `AUTO`: Autorität sendet, die anderen empfangen. Für Vorhersage und Interpolation liefert `world_position` die `WorldPosition`; der Netcode rechnet damit.
 
+## Doppelte Genauigkeit (`precision=double`)
+
+Godot hat dafür schon eine eigene Bauart: `scons precision=double` (Editor und Exportvorlagen müssen beide so gebaut sein, GDExtensions ebenfalls). Dann sind `Vector3`, `Transform3D`, Physik und Strahlen 64 Bit, und der Renderer rechnet kamerarelativ. Im Cloud-Build des Forks (Forward+, lavapipe, GodotPhysics) gemessen:
+
+- Der Fork baut mit `precision=double` ohne Fehler (geprüft mit den Modulen dieses Tests, nicht mit allen Fork-Modulen).
+- `render_jitter.gd` ohne `FloatingOrigin`: die Kante bewegt sich bei 10 km, 100 km, 1000 km und 10 000 km genauso gleichmäßig wie bei 0 km. Der langsame Körper (0,2 m/s) bewegt sich überall um die erwarteten 400 mm.
+- `shift_test.gd`, `projectile_test.gd`, `spaces_test.gd` laufen in beiden Bauarten fehlerfrei.
+- `WorldPosition` ist in beiden Bauarten gleich: der Offset wird immer auf 32 Bit gerundet, das Byteformat ist gleich, ein Server mit `precision=double` und Clients mit Single können sich Positionen schicken.
+
+Nicht gemessen: Mehrverbrauch an Speicher und Zeit, Verhalten der Shader des Forks (Atmosphäre, Wasser, Gelände) mit Weltpositionen weit weg vom Nullpunkt, Jolt in doppelter Genauigkeit.
+
+Empfehlung: Für Clients reicht `FloatingOrigin` (normale Vorlagen, keine Zusatzkosten). Die Double-Bauart lohnt für den Server eines Spiels, in dem Spieler weit voneinander entfernt sind (ein Nullpunkt kann nicht für alle nah sein), und für Spiele, die sehr große Strecken ohne Teilräume brauchen. Beides lässt sich mischen.
+
+## Verschachtelte Räume: WorldSpace3D
+
+Für Weltraumspiele und sehr kleine Welten gibt es `WorldSpace3D`: ein Raum in einem anderen Raum mit eigener Einheit, zum Beispiel Sonnensystem (Raum 0, 1 Einheit = 1 m), Planet (Raum 1), Raumschiff (Raum 2), Innenraum (Raum 3), Käferwelt (Raum 4, `unit_scale = 0.001`: 1 Einheit = 1 mm des Innenraums). In jedem Raum bleiben die Zahlen klein und normal (eine Tür ist 2 Einheiten hoch), egal wie groß oder klein der Raum von außen ist.
+
+Jeder Raum hat `space_id`, `parent_space_id`, `origin_in_parent` (eine `WorldPosition` im Elternraum) und `unit_scale` (Einheiten des Elternraums je Einheit dieses Raums). Während die Knoten im Baum sind, kennt eine Registry alle Räume. `WorldSpace3D.convert_position(position, to_space)` rechnet eine `WorldPosition` über beliebig viele Ebenen in einen anderen verbundenen Raum um (in 64 Bit, getestet: ein Punkt im Innenraum, der 1,5e11 m vom Sonnenursprung entfernt ist, bleibt bei der Hin- und Rückrechnung auf 1 mm genau, zwei Punkte 1 mm auseinander bleiben 1 mm auseinander); `convert_vector` und `get_relative_scale` rechnen Längen und Richtungen um. Ein `FloatingOrigin` mit der passenden `space_id` hält den Spieler in seinem Raum nahe null.
+
+Was dieser Schritt noch nicht tut: ferne Räume als kleine Kopie zeichnen (wie ein Planet am Himmel) und Inhalte um den Spieler laden und entladen. Der Plan dafür: jeder Raum bekommt eine eigene Physikwelt (SubViewport mit eigener `World3D`), der Raum um den Spieler wird fein geladen, entfernte Räume werden durch einfache Stellvertreter ersetzt und in der Ferne verkleinert über der Kamera gezeichnet. Das Laden übernimmt der Thread „Spielinhalte bei Bedarf nachladen“, die Darstellung der Gelände-/Himmelskörper der Thread zu Gelände und Atmosphäre.
+
 ## Was beim Verschieben passiert
 
 - Alle `Node3D` unter der Wurzel (außer in der Ignore-Gruppe) werden um `-Zellen * Zellgröße` verschoben, die Wurzel selbst nicht. `top_level`-Knoten werden einzeln verschoben. Bodys, Areas, Lichter, Meshes, Navigationsregionen laufen so mit; Geschwindigkeiten bleiben, Areas lösen kein Signal aus (getestet).
@@ -91,14 +112,15 @@ Ohne `FloatingOrigin` springt die Kante bei 100 km in Stufen von 18 Pixeln (alle
 
 1. `WorldPosition`, `FloatingOrigin`, Messungen (PR 210).
 2. `ProjectileTracer3D` und `WorldAnchor3D` (dieser PR).
-3. Doppelte Genauigkeit prüfen (Bauart `precision=double`).
-4. Verschachtelte Räume mit eigenem Maßstab (Sonnensystem, Planet, Raumschiff, Käfer) und Laden um den Spieler.
+3. Doppelte Genauigkeit geprüft (siehe oben, Dokumentation).
+4. `WorldSpace3D`: Umrechnung zwischen verschachtelten Räumen (dieser PR). Danach: ferne Räume als kleine Kopie zeichnen, Laden um den Spieler, Partikel im Weltraum (Stufe 1b).
 
 ## Testen
 
 ```
 godot --headless --path tests/large_world -s shift_test.gd         # Funktionstest, Exitcode 0 = gut
 godot --headless --path tests/large_world -s projectile_test.gd     # Schuss und WorldAnchor3D
+godot --headless --path tests/large_world -s spaces_test.gd         # verschachtelte Räume
 godot --headless --path tests/large_world -s measure_precision.gd  # Messtabellen
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_jitter.gd -- [--origin] --distances=0,1e4,1e5,1e6
 ```

@@ -120,7 +120,7 @@ Compress Files Stufe Strong; Pack-Größe in Byte, aus den öffentlichen godot-d
 - **Compress Files macht die vorkompilierten Daten nicht kleiner**: der Zuwachs ist mit und ohne Compress Files
   byte-genau gleich. Die Daten sind schon mit Zstd 19 gepackt, die Option speichert nur Dateien, die dadurch mindestens 10 %
   kleiner werden, also lässt sie sie unverändert. Compress Files lohnt sich für den Rest des Pakets (Szenen, Texturen,
-  Audio; hier 3 % bis 55 %), nicht für die Skripte.
+  Audio; hier 0,3 % bis 55 %), nicht für die Skripte.
 - Rechenregel: Bei einem Spiel mit 500 Skripten sind das grob 0,5 bis 1 MB mehr. Das ist bei Spielen mit Texturen und
   Audio klein, bei einem winzigen Spiel sichtbar. Wer jedes Kilobyte braucht, lässt `Vorkompilierte Skripte` aus; dann
   ändert sich die Ladezeit nicht, aber das Paket bleibt klein.

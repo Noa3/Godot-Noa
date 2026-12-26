@@ -13,10 +13,13 @@ def configure(env):
 
 def get_doc_classes():
     return [
+        "NetBitReader",
+        "NetBitWriter",
         "NetClock",
         "NetInterpolator",
         "NetSimulatedPeer",
         "NetSnapshotBuffer",
+        "NetStateSchema",
     ]
 
 

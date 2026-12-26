@@ -95,6 +95,14 @@ static bool _is_world_position(const Variant &p_value) {
 Variant NetSnapshotBuffer::interpolate_values(const Variant &p_from, const Variant &p_to, double p_weight, double p_teleport_distance) {
 	if (_is_world_position(p_from) && _is_world_position(p_to)) {
 		Object *a = p_from;
+		bool valid_a = false;
+		bool valid_b = false;
+		const Variant space_a = a->get(SNAME("space_id"), &valid_a);
+		const Variant space_b = Object::cast_to<Object>(p_to)->get(SNAME("space_id"), &valid_b);
+		if (valid_a && valid_b && space_a != space_b) {
+			// Another space (a different scale or world): nothing to slide between.
+			return p_weight >= 1.0 ? p_to : p_from;
+		}
 		const Variant arg = p_to;
 		const Variant *args[1] = { &arg };
 		Callable::CallError err;

@@ -30,10 +30,12 @@
 
 #include "register_types.h"
 
+#include "net_bit_stream.h"
 #include "net_clock.h"
 #include "net_interpolator.h"
 #include "net_simulated_peer.h"
 #include "net_snapshot_buffer.h"
+#include "net_state_schema.h"
 
 #include "core/object/class_db.h"
 
@@ -45,6 +47,9 @@ void initialize_netcode_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(NetClock);
 	GDREGISTER_CLASS(NetInterpolator);
 	GDREGISTER_CLASS(NetSimulatedPeer);
+	GDREGISTER_CLASS(NetBitWriter);
+	GDREGISTER_CLASS(NetBitReader);
+	GDREGISTER_CLASS(NetStateSchema);
 }
 
 void uninitialize_netcode_module(ModuleInitializationLevel p_level) {

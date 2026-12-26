@@ -177,6 +177,11 @@ void FloatingOrigin::shift_by_cells(const Vector3i &p_cells) {
 		_fix_after_shift(n, shift);
 	}
 	_update_shader_parameter();
+	// Nodes that remember world positions (trails, tracks, scripts) join this group and get the same vector
+	// as the signal, wherever they are in the tree (the ignore group included).
+	if (is_inside_tree()) {
+		get_tree()->call_group(SNAME("floating_origin_listener"), SNAME("apply_world_shift"), -shift);
+	}
 	emit_signal(SNAME("origin_shifted"), -shift, p_cells);
 }
 

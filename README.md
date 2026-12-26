@@ -1,8 +1,11 @@
 # Godot Engine
 
 <p align="center">
-  <a href="https://godotengine.org">
-    <img src="misc/logo/logo_outlined.svg" width="400" alt="Godot Engine logo">
+  <a href="https://github.com/Noa3/Godot-Noa">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="misc/logo/logo_dark.svg">
+      <img src="misc/logo/logo.svg" width="400" alt="Godot-Noa">
+    </picture>
   </a>
 </p>
 

@@ -65,6 +65,15 @@ uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0); // Towards the sun, world spac
 uniform float anisotropy = 0.5;
 uniform float max_opacity = 0.95;
 uniform int steps = 24;
+// Lights and shadows. The lamps are the omni and spot lights near the zone.
+uniform int shadow_steps = 12; // 0 = no shadows in the fog.
+uniform float shadow_distance = 30.0;
+uniform float shadow_thickness = 3.0;
+uniform int lamp_count = 0;
+uniform vec4 lamp_pos[4]; // xyz world position, w 1 / range.
+uniform vec4 lamp_color[4]; // rgb colour * energy * glow.
+uniform vec4 lamp_dir[4]; // xyz direction a spot shines along, w cosine of its outer angle (-2 for an omni light).
+uniform vec4 lamp_extra[4]; // x spot attenuation, y distance decay.
 
 varying vec3 v_o;
 varying vec3 v_r0;
@@ -109,6 +118,11 @@ float phase(float c, float g) {
 	return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 0.0001), 1.5);
 }
 
+// The Henyey-Greenstein phase, softened so that looking into the light glows strongly but does not burn out.
+float soft_phase(float c, float g) {
+	return mix(1.0, phase(c, g), 0.5);
+}
+
 float scene_distance(vec2 uv, mat4 inv_projection) {
 	float d = textureLod(depth_tex, uv, 0.0).x;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
@@ -124,6 +138,34 @@ float scene_distance(vec2 uv, mat4 inv_projection) {
 #endif
 	vec4 v = inv_projection * vec4(ndc, 1.0);
 	return length(v.xyz / v.w);
+}
+
+// How much of the light reaches a point (view space): the ray toward the light is followed through the screen, and where it
+// passes just behind a surface that the camera sees, that surface stands in its way. Only what the camera sees can cast a shadow.
+float light_visibility(vec3 pv, vec3 toward_light, float len, float jit, mat4 proj, mat4 inv_proj) {
+	int n = clamp(shadow_steps, 1, 24);
+	float vis = 1.0;
+	// The samples are evenly spread, and a surface counts as a blocker for a little more than the gap between two samples,
+	// so that a thin column cannot slip between them.
+	float thick = max(shadow_thickness, 1.3 * len / float(n));
+	for (int i = 0; i < n; i++) {
+		float u = (float(i) + jit) / float(n);
+		vec3 q = pv + toward_light * (len * u);
+		vec4 c = proj * vec4(q, 1.0);
+		if (c.w <= 0.001) {
+			break;
+		}
+		vec2 uv = c.xy / c.w * 0.5 + 0.5;
+		if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+			break;
+		}
+		float rq = length(q);
+		float diff = rq - scene_distance(uv, inv_proj);
+		float bias = 0.05 + 0.01 * rq;
+		float hit = smoothstep(bias, bias * 2.0, diff) * (1.0 - smoothstep(thick * 0.6, thick, diff));
+		vis = min(vis, 1.0 - hit);
+	}
+	return vis;
 }
 )";
 static const char *FOG_BOX = R"(
@@ -194,9 +236,20 @@ void fragment() {
 	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	vec3 sun_world = normalize(sun_direction);
 	vec3 sun_view = normalize((VIEW_MATRIX * vec4(sun_world, 0.0)).xyz);
+	bool sun_on = dot(sun_light, vec3(1.0)) > 0.0;
 	// Seen from the camera: how much the sun's light is scattered toward the viewer along this ray.
-	float sun_phase = phase(dot(sun_view, -dv), anisotropy);
-	float tau = 0.0;
+	float sun_phase = 0.5 * soft_phase(dot(sun_view, dv), anisotropy);
+
+	int lamps = clamp(lamp_count, 0, 4);
+	vec3 lamp_view_pos[4];
+	vec3 lamp_view_dir[4];
+	for (int j = 0; j < 4; j++) {
+		lamp_view_pos[j] = (VIEW_MATRIX * vec4(lamp_pos[j].xyz, 1.0)).xyz;
+		lamp_view_dir[j] = normalize((VIEW_MATRIX * vec4(lamp_dir[j].xyz, 0.0)).xyz);
+	}
+
+	float trans = 1.0;
+	vec3 scatter = vec3(0.0);
 	for (int i = 0; i < count; i++) {
 		float t = t0 + (float(i) + jitter) * dt;
 		vec3 p = v_o + d * t;
@@ -206,13 +259,49 @@ void fragment() {
 			float n = cloud_noise(pw * noise_scale + wind * (TIME * noise_speed));
 			dens *= mix(1.0, clamp(n * 2.0, 0.0, 2.0), noise_amount);
 		}
-		tau += dens * dt;
+		if (dens <= 0.0) {
+			continue;
+		}
+		vec3 pv = dv * t;
+		float jit = fract(jitter + float(i) * 0.61803398);
+		vec3 lit = vec3(ambient);
+		if (sun_on) {
+			float vis = 1.0;
+			if (shadow_steps > 0) {
+				vis = light_visibility(pv, sun_view, shadow_distance, jit, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+			}
+			lit += sun_light * (sun_phase * vis);
+		}
+		for (int j = 0; j < lamps; j++) {
+			vec3 to_lamp = lamp_view_pos[j] - pv;
+			float dist = length(to_lamp);
+			vec3 ld = to_lamp / max(dist, 0.0001);
+			float nd = dist * lamp_pos[j].w;
+			nd *= nd;
+			nd *= nd;
+			nd = max(1.0 - nd, 0.0);
+			float att = nd * nd * pow(max(dist, 0.5), -lamp_extra[j].y);
+			if (lamp_dir[j].w > -1.5) {
+				float scos = max(dot(-ld, lamp_view_dir[j]), lamp_dir[j].w);
+				float rim = max(0.0001, (1.0 - scos) / (1.0 - lamp_dir[j].w));
+				att *= 1.0 - pow(rim, lamp_extra[j].x);
+			}
+			if (att > 0.002) {
+				float vis = 1.0;
+				if (shadow_steps > 0) {
+					vis = light_visibility(pv, ld, dist * 0.97, jit, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+				}
+				lit += lamp_color[j].rgb * (att * soft_phase(dot(ld, dv), anisotropy) * vis);
+			}
+		}
+		float step_trans = exp(-dens * dt);
+		scatter += trans * (1.0 - step_trans) * fog_color * lit;
+		trans *= step_trans;
 	}
 
-	float opacity = min(1.0 - exp(-tau), max_opacity);
-	vec3 light = fog_color * (ambient + sun_light * sun_phase);
-	ALBEDO = light;
-	ALPHA = opacity;
+	float raw = 1.0 - trans;
+	ALBEDO = scatter / max(raw, 0.0001);
+	ALPHA = min(raw, max_opacity);
 }
 )";
 
@@ -236,6 +325,13 @@ static const FogPresetValues FOG_PRESETS[] = {
 	{ Color(1.0f, 0.92f, 0.8f), 0.03f, 0.0f, 0.4f, 0.7f, 1.2f, 0.08f, 0.15f, 1.5f, 0.5f }, // Dusty room
 	{ Color(0.7f, 0.85f, 0.7f), 0.04f, 1.0f, 0.5f, 0.35f, 0.2f, 0.04f, 0.5f, 1.2f, 0.5f }, // Forest haze
 	{ Color(0.45f, 0.55f, 0.4f), 0.18f, 2.5f, 0.5f, 0.6f, 0.3f, 0.03f, 0.8f, 0.2f, 0.2f }, // Swamp
+};
+
+struct FogZoneLampLess {
+	template <typename T>
+	bool operator()(const T &p_a, const T &p_b) const {
+		return p_a.distance < p_b.distance;
+	}
 };
 
 void FogZone3D::cleanup() {
@@ -278,6 +374,20 @@ void FogZone3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_max_opacity"), &FogZone3D::get_max_opacity);
 	ClassDB::bind_method(D_METHOD("set_steps", "steps"), &FogZone3D::set_steps);
 	ClassDB::bind_method(D_METHOD("get_steps"), &FogZone3D::get_steps);
+	ClassDB::bind_method(D_METHOD("set_receive_light", "receive"), &FogZone3D::set_receive_light);
+	ClassDB::bind_method(D_METHOD("get_receive_light"), &FogZone3D::get_receive_light);
+	ClassDB::bind_method(D_METHOD("set_receive_shadows", "receive"), &FogZone3D::set_receive_shadows);
+	ClassDB::bind_method(D_METHOD("get_receive_shadows"), &FogZone3D::get_receive_shadows);
+	ClassDB::bind_method(D_METHOD("set_light_glow", "glow"), &FogZone3D::set_light_glow);
+	ClassDB::bind_method(D_METHOD("get_light_glow"), &FogZone3D::get_light_glow);
+	ClassDB::bind_method(D_METHOD("set_max_lamps", "max"), &FogZone3D::set_max_lamps);
+	ClassDB::bind_method(D_METHOD("get_max_lamps"), &FogZone3D::get_max_lamps);
+	ClassDB::bind_method(D_METHOD("set_shadow_steps", "steps"), &FogZone3D::set_shadow_steps);
+	ClassDB::bind_method(D_METHOD("get_shadow_steps"), &FogZone3D::get_shadow_steps);
+	ClassDB::bind_method(D_METHOD("set_shadow_distance", "distance"), &FogZone3D::set_shadow_distance);
+	ClassDB::bind_method(D_METHOD("get_shadow_distance"), &FogZone3D::get_shadow_distance);
+	ClassDB::bind_method(D_METHOD("set_shadow_thickness", "thickness"), &FogZone3D::set_shadow_thickness);
+	ClassDB::bind_method(D_METHOD("get_shadow_thickness"), &FogZone3D::get_shadow_thickness);
 
 	// The preset is a shortcut in the inspector: choosing one copies its values into the properties below, which are what gets saved.
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "preset", PROPERTY_HINT_ENUM, "Custom,Morning Mist,Dusty Room,Forest Haze,Swamp", PROPERTY_USAGE_EDITOR), "set_preset", "get_preset");
@@ -294,12 +404,19 @@ void FogZone3D::_bind_methods() {
 	ADD_GROUP("", "");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "wind"), "set_wind", "get_wind");
 	ADD_GROUP("Light", "");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "receive_light"), "set_receive_light", "get_receive_light");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "receive_shadows"), "set_receive_shadows", "get_receive_shadows");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "light_glow", PROPERTY_HINT_RANGE, "0,8,0.01,or_greater"), "set_light_glow", "get_light_glow");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_lamps", PROPERTY_HINT_RANGE, "0,4,1"), "set_max_lamps", "get_max_lamps");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "ambient", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_ambient", "get_ambient");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "sun_glow", PROPERTY_HINT_RANGE, "0,8,0.01,or_greater"), "set_sun_glow", "get_sun_glow");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "anisotropy", PROPERTY_HINT_RANGE, "-0.95,0.95,0.01"), "set_anisotropy", "get_anisotropy");
 	ADD_GROUP("Quality", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_max_opacity", "get_max_opacity");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "steps", PROPERTY_HINT_RANGE, "4,64,1"), "set_steps", "get_steps");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "shadow_steps", PROPERTY_HINT_RANGE, "1,24,1"), "set_shadow_steps", "get_shadow_steps");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shadow_distance", PROPERTY_HINT_RANGE, "1,200,0.5,or_greater,suffix:m"), "set_shadow_distance", "get_shadow_distance");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shadow_thickness", PROPERTY_HINT_RANGE, "0.1,20,0.1,or_greater,suffix:m"), "set_shadow_thickness", "get_shadow_thickness");
 
 	BIND_ENUM_CONSTANT(SHAPE_BOX);
 	BIND_ENUM_CONSTANT(SHAPE_ELLIPSOID);
@@ -360,6 +477,45 @@ DirectionalLight3D *FogZone3D::_find_sun() {
 	return best;
 }
 
+// The omni and spot lights that can reach this zone, the ones closest to its center first. Rescanned now and then, not every frame.
+void FogZone3D::_find_lamps() {
+	const uint64_t frame = Engine::get_singleton()->get_frames_drawn();
+	if (lamp_scan_frame != 0 && frame - lamp_scan_frame < 60) {
+		return;
+	}
+	lamp_scan_frame = frame;
+	lamp_ids.clear();
+	SceneTree *tree = get_tree();
+	if (!tree || !tree->get_root() || max_lamps <= 0) {
+		return;
+	}
+	Ref<World3D> world = get_world_3d();
+	const Vector3 center = get_global_position();
+	const float zone_radius = size.length() * 0.5f * MAX(get_global_transform().basis.get_scale().x, 1.0f);
+	struct Candidate {
+		float distance;
+		ObjectID id;
+	};
+	Vector<Candidate> found_lamps;
+	TypedArray<Node> found = tree->get_root()->find_children("*", "Light3D", true, false);
+	for (int i = 0; i < found.size(); i++) {
+		Light3D *light = Object::cast_to<Light3D>(found[i]);
+		if (!light || Object::cast_to<DirectionalLight3D>(light) || !light->is_visible_in_tree() || light->is_negative() || light->get_world_3d() != world) {
+			continue;
+		}
+		const float range = light->get_param(Light3D::PARAM_RANGE);
+		const float distance = light->get_global_position().distance_to(center);
+		if (distance > range + zone_radius) {
+			continue;
+		}
+		found_lamps.push_back({ distance, light->get_instance_id() });
+	}
+	found_lamps.sort_custom<FogZoneLampLess>();
+	for (int i = 0; i < found_lamps.size() && i < MIN(max_lamps, 4); i++) {
+		lamp_ids.push_back(found_lamps[i].id);
+	}
+}
+
 FogZone3D::State FogZone3D::_compute_state() {
 	State state;
 	state.visible = is_visible_in_tree();
@@ -367,7 +523,39 @@ FogZone3D::State FogZone3D::_compute_state() {
 	state.size = size;
 	state.sun_direction = Vector3(0, 1, 0);
 	state.sun_color = Color(0, 0, 0);
-	if (sun_glow > 0.0f && state.visible) {
+	if (state.visible && receive_light && max_lamps > 0) {
+		_find_lamps();
+		for (int i = 0; i < lamp_ids.size() && state.lamp_count < 4; i++) {
+			Light3D *light = ObjectDB::get_instance<Light3D>(lamp_ids[i]);
+			if (!light || !light->is_inside_tree() || !light->is_visible_in_tree()) {
+				continue;
+			}
+			const float range = MAX(light->get_param(Light3D::PARAM_RANGE), 0.01f);
+			const Color c = light->get_color();
+			const float energy = light->get_param(Light3D::PARAM_ENERGY) * light_glow;
+			const Transform3D t = light->get_global_transform();
+			SpotLight3D *spot = Object::cast_to<SpotLight3D>(light);
+			state.lamp_pos.push_back(Vector4(t.origin.x, t.origin.y, t.origin.z, 1.0f / range));
+			state.lamp_color.push_back(Vector4(c.r * energy, c.g * energy, c.b * energy, 0.0f));
+			const float decay = light->get_param(Light3D::PARAM_ATTENUATION);
+			if (spot) {
+				const Vector3 dir = -t.basis.get_column(2).normalized();
+				state.lamp_dir.push_back(Vector4(dir.x, dir.y, dir.z, Math::cos(Math::deg_to_rad(spot->get_param(Light3D::PARAM_SPOT_ANGLE)))));
+				state.lamp_extra.push_back(Vector4(spot->get_param(Light3D::PARAM_SPOT_ATTENUATION), decay, 0, 0));
+			} else {
+				state.lamp_dir.push_back(Vector4(0, 0, -1, -2.0f));
+				state.lamp_extra.push_back(Vector4(1.0f, decay, 0, 0));
+			}
+			state.lamp_count++;
+		}
+	}
+	while (state.lamp_pos.size() < 4) {
+		state.lamp_pos.push_back(Vector4());
+		state.lamp_color.push_back(Vector4());
+		state.lamp_dir.push_back(Vector4(0, 0, -1, -2.0f));
+		state.lamp_extra.push_back(Vector4(1, 1, 0, 0));
+	}
+	if (receive_light && sun_glow > 0.0f && state.visible) {
 		DirectionalLight3D *sun = _find_sun();
 		if (sun) {
 			// A light shines along its -Z axis; the sun is in the opposite direction.
@@ -396,6 +584,9 @@ void FogZone3D::_push_parameters() {
 	material->set_shader_parameter("anisotropy", anisotropy);
 	material->set_shader_parameter("max_opacity", max_opacity);
 	material->set_shader_parameter("steps", steps);
+	material->set_shader_parameter("shadow_steps", receive_shadows ? shadow_steps : 0);
+	material->set_shader_parameter("shadow_distance", shadow_distance);
+	material->set_shader_parameter("shadow_thickness", shadow_thickness);
 }
 
 void FogZone3D::_update(bool p_force) {
@@ -453,6 +644,11 @@ void FogZone3D::_update(bool p_force) {
 	material->set_shader_parameter("shape_size", state.size);
 	material->set_shader_parameter("sun_direction", state.sun_direction);
 	material->set_shader_parameter("sun_light", Vector3(state.sun_color.r, state.sun_color.g, state.sun_color.b));
+	material->set_shader_parameter("lamp_count", state.lamp_count);
+	material->set_shader_parameter("lamp_pos", state.lamp_pos);
+	material->set_shader_parameter("lamp_color", state.lamp_color);
+	material->set_shader_parameter("lamp_dir", state.lamp_dir);
+	material->set_shader_parameter("lamp_extra", state.lamp_extra);
 }
 
 void FogZone3D::_notification(int p_what) {
@@ -539,6 +735,40 @@ FOG_ZONE_SETTER(sun_glow, float, MAX(p_value, 0.0f))
 FOG_ZONE_SETTER(anisotropy, float, CLAMP(p_value, -0.95f, 0.95f))
 FOG_ZONE_SETTER(max_opacity, float, CLAMP(p_value, 0.0f, 1.0f))
 FOG_ZONE_SETTER(steps, int, CLAMP(p_value, 4, 64))
+FOG_ZONE_SETTER(light_glow, float, MAX(p_value, 0.0f))
+FOG_ZONE_SETTER(shadow_steps, int, CLAMP(p_value, 1, 24))
+FOG_ZONE_SETTER(shadow_distance, float, MAX(p_value, 1.0f))
+FOG_ZONE_SETTER(shadow_thickness, float, MAX(p_value, 0.1f))
+
+void FogZone3D::set_max_lamps(int p_max) {
+	max_lamps = CLAMP(p_max, 0, 4);
+	lamp_scan_frame = 0;
+	dirty = true;
+}
+
+int FogZone3D::get_max_lamps() const {
+	return max_lamps;
+}
+
+void FogZone3D::set_receive_light(bool p_receive) {
+	receive_light = p_receive;
+	lamp_scan_frame = 0;
+	dirty = true;
+}
+
+bool FogZone3D::get_receive_light() const {
+	return receive_light;
+}
+
+void FogZone3D::set_receive_shadows(bool p_receive) {
+	receive_shadows = p_receive;
+	dirty = true;
+	_push_parameters();
+}
+
+bool FogZone3D::get_receive_shadows() const {
+	return receive_shadows;
+}
 
 void FogZone3D::set_color(const Color &p_color) {
 	color = p_color;

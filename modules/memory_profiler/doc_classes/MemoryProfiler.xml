@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="MemoryProfiler" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Measures how much memory a running game uses, by resource and by type.
+	</brief_description>
+	<description>
+		The Memory Profiler walks all live resources and nodes and adds up how much memory they hold: data in main memory (arrays, strings, image data) and data on the GPU (textures and meshes, as reported by the rendering server). The result is a snapshot. Two snapshots can be compared to find what grew, for example after unloading a level. The editor shows this in the [b]Memory[/b] tab of the debugger.
+		The sizes are estimates. Engine data that no resource owns (scripts, nodes, caches) is not attributed; compare the totals with [code]static_memory[/code] to see how much that is.
+		This class only exists in the editor and in debug builds. Export templates built for release do not contain it, so check [method OS.is_debug_build] before using it from a script.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="compare_snapshots">
+			<return type="Dictionary[]" />
+			<param index="0" name="before" type="Dictionary" />
+			<param index="1" name="after" type="Dictionary" />
+			<description>
+				Compares two snapshots from [method take_snapshot] and returns what changed, biggest growth first. Every entry has [code]name[/code] (a resource path, or a description for built-in resources), [code]type[/code], [code]kind[/code] ([code]"resource"[/code], [code]"resource_group"[/code], [code]"nodes"[/code], [code]"orphan_nodes"[/code] or [code]"gpu_only"[/code]), [code]change[/code] ([code]"new"[/code], [code]"removed"[/code], [code]"grew"[/code] or [code]"shrank"[/code]), [code]count_before[/code], [code]count_after[/code], [code]cpu_before[/code], [code]cpu_after[/code], [code]gpu_before[/code], [code]gpu_after[/code] (bytes) and [code]delta[/code] (change of CPU plus GPU bytes).
+			</description>
+		</method>
+		<method name="take_snapshot">
+			<return type="Dictionary" />
+			<description>
+				Takes a snapshot. The dictionary has [code]strings[/code], [code]rows[/code] and [code]totals[/code]. [code]totals[/code] holds [code]static_memory[/code], [code]static_peak[/code], [code]texture_mem[/code], [code]buffer_mem[/code], [code]video_mem[/code], [code]objects[/code], [code]nodes[/code], [code]orphan_nodes[/code], [code]resources[/code], [code]cpu_attributed[/code], [code]gpu_attributed[/code], [code]timestamp[/code] and [code]frame[/code]. Use it with [method compare_snapshots] rather than reading [code]rows[/code] directly.
+				Walks every object, so it takes a moment in big games.
+			</description>
+		</method>
+	</methods>
+</class>

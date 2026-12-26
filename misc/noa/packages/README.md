@@ -5,6 +5,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | Paket | Inhalt |
 | --- | --- |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
+| `level_kit` | Level im Editor bauen wie mit ProBuilder: bearbeitbare Blöcke (Box, Treppe, Bogen, Tür, Zylinder), Extrudieren, Einrücken, Fasen, Schleifenschnitt, Textur pro Fläche, Kollision, Backen zu gewöhnlichen Knoten mit Lightmap-UVs |
 
 ## Aufbau eines Pakets
 

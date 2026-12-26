@@ -64,11 +64,16 @@ func _wanted(sensor_name: String) -> bool:
 	return not _matches(ignore_names, sensor_name)
 
 
+## The text of a file below /sys or /proc. Read line by line: such files report a size (often 4096) that does not
+## match their content, and get_as_text() / get_file_as_string() fail on them ("" and an error).
 func _read_text(path: String) -> String:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return ""
-	return f.get_as_text().strip_edges()
+	var text := ""
+	while not f.eof_reached():
+		text += f.get_line() + "\n"
+	return text.strip_edges()
 
 
 ## The names of the folders in [param path], or none when it does not exist (a normal case: not every system has all of /sys).

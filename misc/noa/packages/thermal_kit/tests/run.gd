@@ -181,6 +181,9 @@ func test_linux_source() -> void:
 	write_file(sys.path_join("class/hwmon/hwmon5/temp1_input"), "-273150\n")  # unplugged sensor, skipped
 	var s := ThermalSourceLinux.new()
 	s.sys_root = sys
+	# Real files of /proc and /sys report a wrong size (0 or 4096): they must be read line by line.
+	if OS.get_name() == "Linux" and FileAccess.file_exists("/proc/self/status"):
+		check(s._read_text("/proc/self/status").contains("Name:"), "a file of /proc is read completely")
 	var r := s.poll()
 	check(r.available and r.real, "linux source reads the fake tree: " + r.note)
 	check(is_equal_approx(r.temperature_c, 91.0), "hottest wanted sensor is the gpu at 91 C (got %s)" % r.temperature_c)

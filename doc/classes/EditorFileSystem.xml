@@ -94,7 +94,7 @@
 	<signals>
 		<signal name="background_import_finished">
 			<description>
-				Emitted when an import that ran in the background is done.
+				Emitted when the scan for changed files, and the import it started (in the background or not), is done.
 			</description>
 		</signal>
 		<signal name="filesystem_changed">

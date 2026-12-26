@@ -35,14 +35,12 @@ Import results are untouched. The modal "(Re)Importing Assets" dialog stays: the
 ## Scene groups
 After an import or a file change the editor refreshes the group list of the changed scenes (`scene_groups_cache.cfg`, used by the group dialogs). That loads every scene file. It now runs as the task "Updating Scene Groups" (lane `scene_groups`): the scenes are read on all cores in a worker group, and the cache is written on the main thread when the task is done. The cache content is identical to the old code (same file, checked by checksum). Until the task is done the group dialogs may show the previous list; nothing else depends on it.
 
-## Importing in the background (editor setting `filesystem/import/background_import`, off for now)
+## Importing in the background (project setting `editor/import/background_import`, on by default)
 The import after a file change (window focus, `scan_sources`) can run without the modal "(Re)Importing Assets" dialog. The import is an `ImportJob` that is stepped once per frame (at most about 6 ms of main thread work per frame, one worker group poll, one file or one group file per step). Threaded importers still run in their worker groups; files that need the main thread (scenes with a post-import script, FBX, ...) import one per step and still block the window for that long. The progress shows in the Background Tasks list.
 
 The blocking `reimport_files()` uses the same steps with the modal dialog, so both ways run the same code. Called while a background import runs (for example from the Import dock), it first finishes the background import with the dialog.
 
 It is only used when the editor is not in its first scan, not in command line mode, and no open scene is, instances or inherits one of the files (those scenes are reloaded after the import with the changes made before it started, so they keep the blocking import).
-
-Still to do before this is on by default: Play and export wait for the import, saving a scene that misses imports waits and is carried out afterwards, crash recovery knows the state.
 
 ### Scene thumbnails one per frame
 Scenes that are imported in workers get a thumbnail, which the main thread renders (two frames each). When many scenes finish at the same moment, the background import makes one thumbnail per frame instead of all of them in one frame (a long frame of more than a second was measured on a real GPU). The import is only finished when all thumbnails are made.
@@ -54,3 +52,8 @@ While a background import runs, Play (main, current, custom scene, native deploy
 - Saving a scene that uses a file the import has not finished (`EditorFileSystem.is_import_pending()`; checked on the saved dependencies and the instanced scenes in the open scene) is remembered, a note says "is saved when the import is finished", and the save is done right after the import. Scenes whose files are all there save at once.
 - Opening a scene that uses such a file finishes the import first (with the progress dialog), so it loads with all its files.
 - Quitting, reloading the project or going to the project manager drops a waiting Play/export, finishes the import and saves the scenes that waited before it asks about unsaved changes.
+
+### Crash during an import
+Every imported file is complete before its `.import` file and md5 are written, so a crash or kill during a background import leaves finished files finished and the rest as not imported. The next start imports what is missing before the editor opens its scenes (first scan, blocking). Checked: the editor was killed (`kill -9`) in the middle of a background import of 12 GLB files, restarted, and all imported scenes hash identical to an uninterrupted import. Scene recovery (unsaved scene copies) is not affected: a scene that waits for a file is not open with missing references, because opening it finishes the import first.
+
+To switch back to the blocking import, set `editor/import/background_import` to false in the project settings.

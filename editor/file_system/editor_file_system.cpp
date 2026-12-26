@@ -1936,7 +1936,7 @@ bool EditorFileSystem::_can_import_in_background(const Vector<String> &p_files) 
 	if (!use_threads || first_scan || importing || !EditorNode::get_singleton() || EditorNode::is_cmdline_mode()) {
 		return false;
 	}
-	if (!bool(EDITOR_GET("filesystem/import/background_import"))) {
+	if (!bool(GLOBAL_GET("editor/import/background_import"))) {
 		return false;
 	}
 	// Scenes that are open and use one of the files are reloaded after the import with the changes made

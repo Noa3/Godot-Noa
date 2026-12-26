@@ -1168,6 +1168,9 @@
 		<member name="editor/import/atlas_max_width" type="int" setter="" getter="" default="2048">
 			The maximum width to use when importing textures as an atlas. The value will be rounded to the nearest power of two when used. Use this to prevent imported textures from growing too large in the other direction.
 		</member>
+		<member name="editor/import/background_import" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the import that follows a file change while the editor is open (for example after switching back to the editor window) runs in the background and the editor stays usable. Play and export wait for it, and a scene that uses files that are not imported yet is saved when the import is done. If [code]false[/code], the import blocks the editor with a progress dialog, as in Godot.
+		</member>
 		<member name="editor/import/reimport_missing_imported_files" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="editor/import/use_multiple_threads" type="bool" setter="" getter="" default="true">

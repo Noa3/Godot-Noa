@@ -39,6 +39,19 @@ What to know:
   file of up to 32 MiB (not a texture) is also compressed as one block, and that is stored instead (method 1) when it is at least 10%
   smaller than the chunks (audio samples and big tables that repeat over long distances). Files over 1 GiB are not
   compressed. Video is still excluded by default, because it gains little and is read in many small pieces.
+- **Texture transform (method 4, optional, off by default).** Export option `godot_noa/compress_files_texture_transform`
+  (in the export dialog under Compress Files; it only appears in a build that has `modules/texture_transform`). Block
+  textures are re-ordered before Zstandard: BC1, BC3, BC4, BC5 and ETC2 always; BC7 only in a build made with
+  `noa_texture_transform_bc7=yes` (off by default, its patent question is open, BC7 then stays plain Zstandard chunks).
+  Each chunk of the texture holds whole blocks and keeps the plain frame when the transform does not win, so nothing gets
+  bigger. Chunks are the same as for method 3 (a new chunk at every mip level of 64 KiB and more), only cut on block
+  borders; the 52 byte header of the `.ctex` is a chunk of its own. The pack only gets method 4 for a file where at least
+  one chunk used the transform; everything else stays method 3. The table keeps the transform of a chunk in the top
+  4 bits of its unpacked size. Several chunks are unpacked at the same time on the loading threads, as before.
+  A build without the module (or without BC7) refuses such a file with a message that names what is missing; an older
+  build says "unknown method 4". Measured on the 13 material sets (Zstd 19), % of raw: BC1 58.9 -> 54.6, BC4 65.9 -> 61.1,
+  BC5 77.1 -> 71.5, ETC2 61.7 -> 58.1 (BC7 71.1 -> 66.4 in a build with BC7). Unpacking on one core: 680-840 MB/s
+  (BC7 about 250 MB/s). Study and tests: https://github.com/Noa3/Noa-Compression (`docs/STUDY.md`).
 - Packs written before the chunks existed (method 1) and packs with 256 KiB chunks (method 2) still load. An older build
   of the fork refuses a file with method 3 with "it was compressed with method 3, which this build does not know".
 - Compression happens when the pack is written, after all export plugins (so after a sprite atlas, for example),

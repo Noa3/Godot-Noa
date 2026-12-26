@@ -464,7 +464,7 @@ bool EditorExportPlatform::_wants_compression(const Ref<EditorExportPreset> &p_p
 }
 
 // Where the mip levels of a .ctex file with raw GPU-compressed data start (offsets into the file). Empty for anything else.
-static Vector<int64_t> _texture_mip_starts(const String &p_path, const Vector<uint8_t> &p_data) {
+static Vector<int64_t> _texture_mip_starts(const String &p_path, const Vector<uint8_t> &p_data, int *r_image_format = nullptr) {
 	Vector<int64_t> starts;
 	if (!p_path.ends_with(".ctex") || p_data.size() < 52 || p_data[0] != 'G' || p_data[1] != 'S' || p_data[2] != 'T' || p_data[3] != '2') {
 		return starts;
@@ -482,6 +482,9 @@ static Vector<int64_t> _texture_mip_starts(const String &p_path, const Vector<ui
 	if (Image::get_image_data_size(w, h, fmt, true) + 52 != p_data.size()) {
 		return starts; // Not the layout we expect: no hints.
 	}
+	if (r_image_format) {
+		*r_image_format = int(fmt);
+	}
 	const int levels = Image::get_image_required_mipmaps(w, h, fmt) + 1;
 	for (int i = 0; i < levels; i++) {
 		starts.push_back(52 + Image::get_image_mipmap_offset(w, h, fmt, i));
@@ -492,26 +495,39 @@ static Vector<int64_t> _texture_mip_starts(const String &p_path, const Vector<ui
 // Cuts a file into the chunks that are compressed on their own. Textures: a new chunk at the start of every mip level
 // that is big enough (a game that streams mip levels then unpacks nothing it does not need), chunks of up to
 // COMPRESS_TEXTURE_CHUNK_SIZE inside a level. Everything else: chunks of COMPRESS_CHUNK_SIZE.
-Vector<int64_t> EditorExportPlatform::_plan_chunks(const String &p_path, const Vector<uint8_t> &p_data) {
+// With p_kind != 0 (a block texture layout of the texture transform) the header is a chunk of its own, and every other
+// chunk holds whole blocks; r_kinds then gets the kind of every chunk (0 for the header chunk).
+Vector<int64_t> EditorExportPlatform::_plan_chunks(const String &p_path, const Vector<uint8_t> &p_data, int p_kind, Vector<uint8_t> *r_kinds) {
 	const int64_t size = p_data.size();
 	Vector<int64_t> lengths;
-	auto add_segment = [&](int64_t p_from, int64_t p_to, int64_t p_max) {
+	const int64_t block = (p_kind != 0 && texture_transform_encoder.block_bytes) ? int64_t(texture_transform_encoder.block_bytes(p_kind)) : 0;
+	auto add_segment = [&](int64_t p_from, int64_t p_to, int64_t p_max, uint8_t p_chunk_kind) {
 		const int64_t len = p_to - p_from;
-		const int64_t pieces = (len + p_max - 1) / p_max;
+		// Pieces are cut on block borders when the segment is transformed.
+		const int64_t unit = (block > 0 && p_chunk_kind != 0) ? block : 1;
+		const int64_t units = len / unit;
+		const int64_t pieces = MAX((int64_t)1, (len + p_max - 1) / p_max);
+		int64_t done = 0;
 		for (int64_t i = 0; i < pieces; i++) {
-			const int64_t a = p_from + len * i / pieces;
-			const int64_t b = p_from + len * (i + 1) / pieces;
-			lengths.push_back(b - a);
+			const int64_t b = (i + 1 == pieces) ? len : (units * (i + 1) / pieces) * unit;
+			lengths.push_back(b - done);
+			if (r_kinds) {
+				r_kinds->push_back(p_chunk_kind);
+			}
+			done = b;
 		}
 	};
-	const Vector<int64_t> mips = _texture_mip_starts(p_path, p_data);
+	int image_format = 0;
+	const Vector<int64_t> mips = _texture_mip_starts(p_path, p_data, &image_format);
 	if (mips.is_empty()) {
-		add_segment(0, size, COMPRESS_CHUNK_SIZE);
+		add_segment(0, size, COMPRESS_CHUNK_SIZE, 0);
 		return lengths;
 	}
-	// Segment borders: the header goes with the first level, small levels go together with the ones after them.
+	const bool transformed = block > 0;
+	// Segment borders: the header goes with the first level (a chunk of its own when transformed), small levels go
+	// together with the ones after them.
 	Vector<int64_t> borders;
-	borders.push_back(0);
+	borders.push_back(transformed ? mips[0] : 0);
 	for (int i = 1; i < mips.size(); i++) {
 		const int64_t level_size = (i + 1 < mips.size() ? mips[i + 1] : size) - mips[i];
 		if (level_size >= COMPRESS_MIP_CHUNK_MIN) {
@@ -519,11 +535,16 @@ Vector<int64_t> EditorExportPlatform::_plan_chunks(const String &p_path, const V
 		}
 	}
 	borders.push_back(size);
+	if (transformed) {
+		add_segment(0, mips[0], COMPRESS_CHUNK_SIZE, 0);
+	}
 	for (int i = 0; i + 1 < borders.size(); i++) {
-		add_segment(borders[i], borders[i + 1], COMPRESS_TEXTURE_CHUNK_SIZE);
+		add_segment(borders[i], borders[i + 1], COMPRESS_TEXTURE_CHUNK_SIZE, transformed ? uint8_t(p_kind) : 0);
 	}
 	return lengths;
 }
+
+EditorExportPlatform::TextureTransformEncoder EditorExportPlatform::texture_transform_encoder;
 
 // Runs on a worker thread: fills stored/compressed of one pending file, from the cache if possible.
 void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_index) {
@@ -538,6 +559,9 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 		key += String::num_int64(hash[i], 16, false).lpad(2, "0");
 	}
 	key += vformat("_%d_%d_c%d_%d_%d_s%d_v3", (int64_t)data.size(), pf.level, (int)(COMPRESS_CHUNKED_FROM / 1024), (int)(COMPRESS_CHUNK_SIZE / 1024), (int)(COMPRESS_TEXTURE_CHUNK_SIZE / 1024), (int)(COMPRESS_SINGLE_TRY_UP_TO / (1024 * 1024)));
+	if (pf.transform) {
+		key += vformat("_x%d", texture_transform_encoder.version);
+	}
 	const String cache_file = pf.cache_dir.path_join(key + ".gnz");
 	const String cache_raw = pf.cache_dir.path_join(key + ".raw"); // Remembers that the file is not worth compressing.
 
@@ -549,7 +573,7 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 		Ref<FileAccess> cf = FileAccess::open(cache_file, FileAccess::READ);
 		if (cf.is_valid() && cf->get_length() > PACK_COMPRESSED_HEADER_SIZE && cf->get_length() < (uint64_t)data.size()) {
 			Vector<uint8_t> blob = cf->get_buffer(cf->get_length());
-			if (decode_uint32(blob.ptr()) == PACK_COMPRESSED_MAGIC && (decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKED || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKS) && decode_uint64(blob.ptr() + 8) == (uint64_t)blob.size() - PACK_COMPRESSED_HEADER_SIZE) {
+			if (decode_uint32(blob.ptr()) == PACK_COMPRESSED_MAGIC && (decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKED || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKS || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKS_TRANSFORMED) && decode_uint64(blob.ptr() + 8) == (uint64_t)blob.size() - PACK_COMPRESSED_HEADER_SIZE) {
 				pf.stored = blob;
 				pf.compressed = true;
 				pf.cached = true;
@@ -566,16 +590,43 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 	Vector<uint8_t> chunked; // Empty when not tried or not worth it.
 	if (data.size() >= COMPRESS_CHUNKED_FROM) {
 		// Independent chunks: a game unpacks only what it reads, and several chunks at the same time.
-		const Vector<int64_t> lengths = _plan_chunks(pf.simplified_path, data);
+		int transform_kind = 0;
+		if (pf.transform && texture_transform_encoder.kind_for_format && texture_transform_encoder.encode) {
+			int image_format = 0;
+			if (!_texture_mip_starts(pf.simplified_path, data, &image_format).is_empty()) {
+				transform_kind = texture_transform_encoder.kind_for_format(image_format);
+			}
+		}
+		Vector<uint8_t> kinds;
+		const Vector<int64_t> lengths = _plan_chunks(pf.simplified_path, data, transform_kind, &kinds);
 		const int64_t count = lengths.size();
 		Vector<Vector<uint8_t>> chunks;
 		chunks.resize(count);
 		int64_t total = 4 + count * 8;
 		bool failed = false;
+		bool any_transformed = false;
 		int64_t start = 0;
 		for (int64_t c = 0; c < count && !failed; c++) {
 			const int64_t len = lengths[c];
 			Vector<uint8_t> buf;
+			if (kinds[c] != 0) {
+				// A chunk of the texture transform: it keeps the plain Zstandard frame when that is smaller.
+				const uint32_t bb = texture_transform_encoder.block_bytes(kinds[c]);
+				if (bb == 0 || len % bb != 0 || !texture_transform_encoder.encode(kinds[c], data.ptr() + start, len / bb, pf.level, buf) || buf.is_empty()) {
+					failed = true;
+					break;
+				}
+				if (buf[0] == 0) {
+					kinds.write[c] = 0; // Plain frame: a normal chunk.
+					buf = buf.slice(1);
+				} else {
+					any_transformed = true;
+				}
+				start += len;
+				chunks.write[c] = buf;
+				total += buf.size();
+				continue;
+			}
 			buf.resize(Compression::get_max_compressed_buffer_size(len, Compression::MODE_ZSTD));
 			const int64_t n = Compression::compress_zstd(buf.ptrw(), data.ptr() + start, len, pf.level);
 			start += len;
@@ -591,13 +642,14 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 			chunked.resize(PACK_COMPRESSED_HEADER_SIZE + total);
 			uint8_t *dst = chunked.ptrw();
 			encode_uint32(PACK_COMPRESSED_MAGIC, dst);
-			encode_uint32(PACK_COMPRESSED_METHOD_ZSTD_CHUNKS, dst + 4);
+			// Method 3 unless a chunk really went through the transform: then packs stay readable by builds without it.
+			encode_uint32(any_transformed ? PACK_COMPRESSED_METHOD_ZSTD_CHUNKS_TRANSFORMED : PACK_COMPRESSED_METHOD_ZSTD_CHUNKS, dst + 4);
 			encode_uint64(total, dst + 8);
 			dst += PACK_COMPRESSED_HEADER_SIZE;
 			encode_uint32(count, dst);
 			dst += 4;
 			for (int64_t c = 0; c < count; c++) {
-				encode_uint32(lengths[c], dst + c * 8);
+				encode_uint32(uint32_t(lengths[c]) | (uint32_t(kinds[c]) << PACK_CHUNK_KIND_SHIFT), dst + c * 8);
 				encode_uint32(chunks[c].size(), dst + c * 8 + 4);
 			}
 			dst += count * 8;
@@ -843,6 +895,7 @@ Error EditorExportPlatform::_save_pack_file(const Ref<EditorExportPreset> &p_pre
 		pf.simplified_path = simplified_path;
 		pf.data = p_data;
 		pf.level = _compress_level_for_option(int(p_preset->get("godot_noa/compress_files_level")));
+		pf.transform = texture_transform_encoder.encode != nullptr && bool(p_preset->get("godot_noa/compress_files_texture_transform"));
 		if (bool(p_preset->get("godot_noa/compress_files_cache"))) {
 			pf.cache_dir = EditorPaths::get_singleton()->get_cache_dir().path_join("godot_noa_pack_compression");
 			DirAccess::make_dir_recursive_absolute(pf.cache_dir);

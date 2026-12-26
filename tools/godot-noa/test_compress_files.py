@@ -191,6 +191,12 @@ def main():
             },
         )
 
+        xform_edits = {
+            "compress_files_level=0": "compress_files_level=2",
+            "godot_noa/compress_files=true": "godot_noa/compress_files=true\ngodot_noa/compress_files_texture_transform=true",
+        }
+        xform, log_xform = export("xform", xform_edits)
+
         # 1. Format: plain packs keep version 4; compressed ones are version 5 and only the right files are compressed.
         v, flags = pack_header(plain)
         check(
@@ -276,12 +282,55 @@ def main():
             "reference read shows no data/big.json",
         )
         check(
-            any(line.startswith("TEX:res://tex_a.png:256x256") for line in reference),
+            any(line.startswith("TEX:res://tex_a.png:256x256") for line in reference)
+            and any(line.startswith("TEX:res://tex_d.png:2048x1024") for line in reference),
             "reference read cannot load the texture",
         )
         for pack in (fast, strong, strong2, nocache):
             lines = read(pack)
             check(lines == reference, f"{pack.name}: files differ from the plain pack: {set(lines) ^ set(reference)}")
+
+        # 3b. Texture transform (method 4): chunks of whole blocks that went through the transform, read like all others.
+        raw_x = xform.read_bytes()
+        methods_x = {p: (o, struct.unpack_from("<I", raw_x, o + 4)[0]) for p, o, _s, fl in measure.read_pack(raw_x) if fl & 0x100}
+        tex_x = [p for p in methods_x if p.startswith(".godot/imported/tex_") and p.endswith(".ctex")]
+        kinds_used = set()
+        for p in tex_x:
+            o, m = methods_x[p]
+            if m != 4:
+                continue
+            count = struct.unpack_from("<I", raw_x, o + 16)[0]
+            for i in range(count):
+                kinds_used.add(struct.unpack_from("<I", raw_x, o + 20 + i * 8)[0] >> 28)
+        check(
+            any(methods_x[p][1] == 4 for p in tex_x) and kinds_used - {0},
+            f"xform: at least one texture should use method 4 with a transformed chunk (methods {[methods_x[p][1] for p in tex_x]}, kinds {kinds_used})",
+        )
+        # Method 4 appears only where a chunk really went through the transform; everything else stays method 3 or 1.
+        check(
+            all(m in (1, 2, 3, 4) for _o, m in methods_x.values()),
+            "xform: unexpected pack method",
+        )
+        check(xform.stat().st_size < strong.stat().st_size, "the texture transform made the pack larger than without it")
+        lines_x = read(xform)
+        check(lines_x == reference, f"xform: files differ from the plain pack: {set(lines_x) ^ set(reference)}")
+        # A kind this build does not know (as in a build without the module) must be refused with a message, not crash.
+        broken = bytearray(raw_x)
+        for p in tex_x:
+            o, m = methods_x[p]
+            if m == 4:
+                v = struct.unpack_from("<I", broken, o + 20 + 8 * 1)[0]
+                struct.pack_into("<I", broken, o + 20 + 8 * 1, (v & 0x0FFFFFFF) | (9 << 28))
+                break
+        (work / "xform_unknown_kind.pck").write_bytes(bytes(broken))
+        r = run(
+            [editor, "--headless", "--path", work / "home", "--script", HERE / "tests" / "check_compress.gd", "--", work / "xform_unknown_kind.pck"],
+            env=env,
+        )
+        check(
+            "texture transform that this build does not contain" in r.stdout + r.stderr,
+            "a chunk with an unknown transform kind should be refused with a clear message",
+        )
 
         # 4. Encryption: compression first, encryption on the result.
         enc_edits = {

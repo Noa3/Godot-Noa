@@ -73,6 +73,95 @@ static void _scan_literal(const String &p_literal, HashSet<String> &r_paths, Has
 	}
 }
 
+// True when the argument of load() that starts at p_from is a variable or a member of one ("path", "items[i].path"), and
+// the variable is not a parameter of the function around p_call: then its value is written down somewhere as text, in this
+// project, and that text is already followed. A parameter takes whatever the caller builds, so it stays "computed".
+static bool _is_variable_argument(const String &p_text, int p_from, int p_call) {
+	const char32_t *c = p_text.ptr();
+	const int n = p_text.length();
+	int k = p_from;
+	int first_end = -1;
+	int depth = 0;
+	while (k < n) {
+		const char32_t ch = c[k];
+		if (ch == '[') {
+			depth++;
+			if (first_end < 0) {
+				first_end = k;
+			}
+		} else if (ch == ']') {
+			depth--;
+			if (depth < 0) {
+				return false;
+			}
+		} else if (ch == ')') {
+			break;
+		} else if (ch == '.') {
+			if (first_end < 0) {
+				first_end = k;
+			}
+		} else if (ch == '\n' || ch == '\r' || ch == ',') {
+			return false; // More than one argument, or a call that goes on in the next line: leave it to the cautious rule.
+		} else if (!_is_ident_char(ch) && ch != ' ' && ch != '\t' && ch != '^') {
+			return false; // A call, an operator, a string: computed.
+		}
+		k++;
+	}
+	if (k >= n || depth != 0) {
+		return false;
+	}
+	if (first_end < 0) {
+		first_end = k;
+	}
+	String name = p_text.substr(p_from, first_end - p_from).strip_edges();
+	if (name.is_empty() || name == "self") {
+		return false;
+	}
+
+	// The function around the call: the last line before it that starts with "func" (after tabs, spaces, "static").
+	int line_start = p_call;
+	while (line_start > 0) {
+		// Find the start of the current line, then test it.
+		while (line_start > 0 && c[line_start - 1] != '\n') {
+			line_start--;
+		}
+		int q = line_start;
+		while (q < n && (c[q] == ' ' || c[q] == '\t')) {
+			q++;
+		}
+		if (p_text.substr(q, 7) == "static ") {
+			q += 7;
+		}
+		if (p_text.substr(q, 5) == "func ") {
+			int open = p_text.find("(", q);
+			int close = open >= 0 ? p_text.find(")", open) : -1;
+			if (open < 0 || close < 0) {
+				return false;
+			}
+			const Vector<String> params = p_text.substr(open + 1, close - open - 1).split(",");
+			for (const String &param : params) {
+				String pn = param.strip_edges();
+				int cut = pn.length();
+				for (int i = 0; i < pn.length(); i++) {
+					if (!_is_ident_char(pn[i])) {
+						cut = i;
+						break;
+					}
+				}
+				if (pn.substr(0, cut) == name) {
+					return false;
+				}
+			}
+			return true;
+		}
+		if (line_start == 0) {
+			break;
+		}
+		line_start--; // Step into the previous line.
+	}
+	return true; // Outside of any function (a member initializer): not a parameter.
+}
+
 // Reads a text and notes everything in it that can name another file.
 void GodotNoaStripUnused::_scan_text(const String &p_text, const HashMap<String, String> &p_classes, Scan &r_scan) {
 	const char32_t *c = p_text.ptr();
@@ -132,6 +221,9 @@ void GodotNoaStripUnused::_scan_text(const String &p_text, const HashMap<String,
 		if (p_classes.has(token)) {
 			r_scan.classes.insert(token);
 		}
+		if (token == "DirAccess" || token == "list_dir_begin" || token == "get_files_at" || token == "list_directory" || token == "HTTPRequest") {
+			r_scan.lists_files = true;
+		}
 
 		// load(x) with something other than a plain string: the target is only known while the game runs.
 		if (token == "load" || token == "load_threaded_request") {
@@ -150,7 +242,11 @@ void GodotNoaStripUnused::_scan_text(const String &p_text, const HashMap<String,
 					k++;
 				}
 				if (k < n && c[k] != '"' && c[k] != '\'' && c[k] != ')') {
-					r_scan.dynamic_load = true;
+					if (_is_variable_argument(p_text, k, i)) {
+						r_scan.variable_load = true;
+					} else {
+						r_scan.dynamic_load = true;
+					}
 				}
 			}
 		}
@@ -324,6 +420,23 @@ GodotNoaStripUnused::Result GodotNoaStripUnused::analyze(const Input &p_input) {
 		}
 	}
 
+	// A script that loads with a path nobody can know: all that is near it stays (or, in the project root, only a note).
+	bool lists_files = false;
+	Vector<String> variable_loaders;
+	auto escalate = [&](const String &p_script) {
+		result.unknown_targets = true;
+		String dir = p_script.get_base_dir();
+		if (!dir.ends_with("/")) {
+			dir += "/";
+		}
+		if (dir == "res://") {
+			result.dynamic_load_notes.push_back(vformat("%s loads with a computed path; it is in the project root, so nothing extra was kept. Add what it loads to \"Keep Files\".", p_script));
+		} else {
+			prefixes.push_back(dir);
+			result.dynamic_load_notes.push_back(vformat("%s loads with a computed path; every script and file below %s was kept.", p_script, dir));
+		}
+	};
+
 	// Follow what is kept until nothing new turns up.
 	while (true) {
 		while (!queue.is_empty()) {
@@ -347,17 +460,22 @@ GodotNoaStripUnused::Result GodotNoaStripUnused::analyze(const Input &p_input) {
 			handle_scan(scan);
 
 			if (script_set.has(path)) {
-				if (scan.dynamic_load) {
-					result.unknown_targets = true;
-					String dir = path.get_base_dir();
-					if (!dir.ends_with("/")) {
-						dir += "/";
+				if (scan.lists_files && !lists_files) {
+					// Code that lists folders can make paths that are written nowhere: a path in a variable is no longer safe.
+					lists_files = true;
+					for (const String &loader : variable_loaders) {
+						escalate(loader);
 					}
-					if (dir == "res://") {
-						result.dynamic_load_notes.push_back(vformat("%s loads with a computed path; it is in the project root, so nothing extra was kept. Add what it loads to \"Keep Files\".", path));
+					variable_loaders.clear();
+				}
+				if (scan.dynamic_load) {
+					escalate(path);
+				} else if (scan.variable_load) {
+					if (lists_files) {
+						escalate(path);
 					} else {
-						prefixes.push_back(dir);
-						result.dynamic_load_notes.push_back(vformat("%s loads with a computed path; every script and file below %s was kept.", path, dir));
+						variable_loaders.push_back(path);
+						result.variable_load_scripts.push_back(path);
 					}
 				}
 				if (scan.paths.has("res://")) {
@@ -993,6 +1111,9 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 	}
 	for (const String &note : result.dynamic_load_notes) {
 		message(EditorExportPlatform::EXPORT_MESSAGE_WARNING, note);
+	}
+	if (!result.variable_load_scripts.is_empty()) {
+		message(EditorExportPlatform::EXPORT_MESSAGE_INFO, vformat(TTR("%d scripts load a path that is kept in a variable (%s). Every path that is written as text in the project is kept, so this does not stop \"Leave Out\". Paths that code builds from other data are not known: add them to \"Keep Files\"."), result.variable_load_scripts.size(), String(", ").join(result.variable_load_scripts)));
 	}
 	if (!result.root_scan_notes.is_empty()) {
 		message(EditorExportPlatform::EXPORT_MESSAGE_WARNING,

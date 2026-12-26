@@ -78,6 +78,7 @@ public:
 		HashSet<String> stripped_files;
 		// Scripts that load things with a path that is not a plain string, with what was done about it.
 		Vector<String> dynamic_load_notes;
+		Vector<String> variable_load_scripts; // Scripts that load a path stored in a variable; the paths written as text were kept.
 		// Scripts that name the bare project root "res://" and so might scan the whole project.
 		Vector<String> root_scan_notes;
 		// Kept files that were scanned only for readable strings (unknown binary format), and kept files that could not
@@ -98,6 +99,8 @@ private:
 		HashSet<String> classes; // Global class names used.
 		HashSet<String> strings; // Other string literals that can be a (relative) file name or path.
 		bool dynamic_load = false;
+		bool variable_load = false; // load(x) with x a variable that is not a function parameter (its value is written somewhere as text).
+		bool lists_files = false; // The code lists folders or reads paths from outside, so a path in a variable may not be written anywhere.
 	};
 
 	static void _scan_text(const String &p_text, const HashMap<String, String> &p_classes, Scan &r_scan);

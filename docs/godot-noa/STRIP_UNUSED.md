@@ -100,3 +100,14 @@ template such as `res://world/cell_{x}_{y}_{z}.tscn`, files named in `server.cfg
 dedicated server export (a player export leaves them out, as before). Files that no file names are left out.
 Not covered by the test: imported Unity scenes (they are scenes like any other once imported) and the terrain system
 (not in this branch).
+
+## Paths kept in a variable
+
+`load(path)` with a variable (`load(items[i].path)`, `load(background_path)`) does not stop "Leave Out" any more, as long as
+the variable is not a parameter of the function around it and no script lists folders (`DirAccess`, `list_dir_begin`,
+`HTTPRequest`, ...). The value of such a variable is written somewhere as text (in a script, a scene, a resource), and all
+text paths are followed anyway; the export log lists these scripts as information. A parameter (`func load_plugin(name):
+return load(name)`), a call, a concatenation or code that lists folders still counts as "computed", as before: then the
+export only reports (unless Force is on) and the folder of the loader is kept.
+
+Found with the `material_testers` demo, whose `tester.gd` loads `backgrounds[index].path`.

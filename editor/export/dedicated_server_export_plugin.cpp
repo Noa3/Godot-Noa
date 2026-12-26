@@ -366,6 +366,28 @@ void DedicatedServerExportPlugin::_scan_scripts() const {
 }
 
 void DedicatedServerExportPlugin::_export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) {
+	server_only_dirs.clear();
+	server_only_classes.clear();
+	Ref<EditorExportPreset> begin_preset = get_export_preset();
+	if (begin_preset.is_valid() && !begin_preset->is_dedicated_server()) {
+		// A game for players: server-only folders stay out, and nothing else may point into them.
+		_find_server_only_dirs("res://", 0);
+		if (!server_only_dirs.is_empty()) {
+			for (const String &dir : server_only_dirs) {
+				_collect_server_only_classes(dir, 0);
+			}
+			_check_server_only_references("res://", 0);
+			// project.godot (autoloads and settings) is not in the file list.
+			const String settings = FileAccess::get_file_as_string("res://project.godot");
+			for (const String &dir : server_only_dirs) {
+				if (settings.contains(dir + "/")) {
+					_server_only_error(vformat("project.godot refers to a file in the server-only folder %s (an autoload or a setting). The game for players would not find it. Move it out of the folder, or load it only on the server (OS.has_feature(\"dedicated_server\")).", dir));
+					break;
+				}
+			}
+		}
+		return;
+	}
 	scanned = false;
 	_scan_scripts();
 	report_removed.clear();
@@ -374,8 +396,152 @@ void DedicatedServerExportPlugin::_export_begin(const HashSet<String> &p_feature
 	report_path = p_path;
 }
 
+bool DedicatedServerExportPlugin::_is_in_server_only_dir(const String &p_path) const {
+	for (const String &dir : server_only_dirs) {
+		if (p_path.begins_with(dir + "/")) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void DedicatedServerExportPlugin::_server_only_error(const String &p_message) const {
+	Ref<EditorExportPlatform> platform = get_export_platform();
+	if (platform.is_valid()) {
+		platform->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Server only", p_message);
+	}
+	ERR_PRINT("Server-only folder: " + p_message);
+}
+
+void DedicatedServerExportPlugin::_find_server_only_dirs(const String &p_dir, int p_depth) {
+	if (p_depth > 24) {
+		return;
+	}
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	da->list_dir_begin();
+	String name = da->get_next();
+	while (!name.is_empty()) {
+		if (da->current_is_dir() && !name.begins_with(".")) {
+			const String path = p_dir.path_join(name);
+			if (name == "server_only") {
+				server_only_dirs.insert(path);
+			} else if (!FileAccess::exists(path.path_join("project.godot"))) {
+				_find_server_only_dirs(path, p_depth + 1);
+			}
+		}
+		name = da->get_next();
+	}
+	da->list_dir_end();
+}
+
+void DedicatedServerExportPlugin::_collect_server_only_classes(const String &p_dir, int p_depth) {
+	if (p_depth > 24) {
+		return;
+	}
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	da->list_dir_begin();
+	String name = da->get_next();
+	while (!name.is_empty()) {
+		const String path = p_dir.path_join(name);
+		if (name.begins_with(".")) {
+			// hidden
+		} else if (da->current_is_dir()) {
+			_collect_server_only_classes(path, p_depth + 1);
+		} else if (name.get_extension().to_lower() == "gd") {
+			const String text = FileAccess::get_file_as_string(path);
+			for (const String &line : text.split("\n")) {
+				const String t = line.strip_edges();
+				if (t.begins_with("class_name ")) {
+					const String rest = t.substr(11).strip_edges();
+					int end = 0;
+					while (end < rest.length() && (rest[end] == '_' || (rest[end] >= '0' && rest[end] <= '9') || (rest[end] >= 'a' && rest[end] <= 'z') || (rest[end] >= 'A' && rest[end] <= 'Z'))) {
+						end++;
+					}
+					if (end > 0) {
+						server_only_classes[rest.left(end)] = path;
+					}
+				}
+			}
+		}
+		name = da->get_next();
+	}
+	da->list_dir_end();
+}
+
+static bool _uses_identifier(const String &p_text, const String &p_name) {
+	int from = 0;
+	while (true) {
+		const int at = p_text.find(p_name, from);
+		if (at < 0) {
+			return false;
+		}
+		from = at + p_name.length();
+		auto is_ident = [](char32_t c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+		const bool before_ok = at == 0 || !is_ident(p_text[at - 1]);
+		const bool after_ok = from >= p_text.length() || !is_ident(p_text[from]);
+		if (before_ok && after_ok) {
+			return true;
+		}
+	}
+}
+
+void DedicatedServerExportPlugin::_check_server_only_references(const String &p_dir, int p_depth) {
+	if (p_depth > 24) {
+		return;
+	}
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	da->list_dir_begin();
+	String name = da->get_next();
+	while (!name.is_empty()) {
+		const String path = p_dir.path_join(name);
+		if (name.begins_with(".")) {
+			// .godot and hidden folders
+		} else if (da->current_is_dir()) {
+			if (name != "server_only" && !FileAccess::exists(path.path_join("project.godot"))) {
+				_check_server_only_references(path, p_depth + 1);
+			}
+		} else {
+			const String ext = name.get_extension().to_lower();
+			if (ext == "gd" || ext == "cs" || ext == "tscn" || ext == "tres" || ext == "gdshader") {
+				Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ);
+				if (f.is_valid() && f->get_length() < 8 * 1024 * 1024) {
+					const String text = f->get_as_text();
+					for (const String &dir : server_only_dirs) {
+						if (text.contains(dir + "/")) {
+							_server_only_error(vformat("%s refers to a file in the server-only folder %s, but that folder is not part of the game for players, so it would fail there. Load it only on the server (OS.has_feature(\"dedicated_server\")) and keep the reference inside the server_only folder, or move the file out of it.", path, dir));
+							break;
+						}
+					}
+					if (ext == "gd" || ext == "cs") {
+						for (const KeyValue<String, String> &E : server_only_classes) {
+							if (_uses_identifier(text, E.key)) {
+								_server_only_error(vformat("%s uses the class %s, which is declared in %s inside a server-only folder. That script is not part of the game for players. Use it only from scripts in a server_only folder, or move the class out of it.", path, E.key, E.value));
+							}
+						}
+					}
+				}
+			}
+		}
+		name = da->get_next();
+	}
+	da->list_dir_end();
+}
+
 void DedicatedServerExportPlugin::_export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) {
 	Ref<EditorExportPreset> preset = get_export_preset();
+	if (preset.is_valid() && !preset->is_dedicated_server() && _is_in_server_only_dir(p_path)) {
+		skip();
+		return;
+	}
 	if (preset.is_null() || preset->get_export_filter() != EditorExportPreset::EXPORT_CUSTOMIZED) {
 		return;
 	}

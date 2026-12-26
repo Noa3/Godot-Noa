@@ -52,3 +52,15 @@ Beim Bau fielen zwei Fehler auf, die schlanke Vorlagen ohne `RenderingDevice` tr
 - Die Suche nach Datenzugriffen liest nur Quelltext. Zugriffe, die ein Pfad aus Teilen zusammensetzt oder die über mehrere Skripte laufen, findet sie nicht (dann die Warnung oder „Keep“).
 - Eine Szene, die nur ein sichtbares Mesh hat und eine Kollisionsform daraus beim Start baut (`MeshInstance3D.create_trimesh_collision()`), wird nicht gefunden, wenn der Aufruf in einem Skript steht, das das Mesh nicht mit Pfad nennt: Warnung.
 - Windows, macOS und Android sind nicht gemessen. Die Vorlage für Server auf anderen Plattformen entsteht auf diesem Weg, wurde aber nur für Linux gebaut.
+
+## Nur für den Server: der Ordner `server_only`
+
+Alles in einem Ordner mit dem Namen `server_only` (an beliebiger Stelle unter `res://`, auch mehrere) ist nur im Server-Export. Ein normaler Export für Spieler lässt den Ordner samt Inhalt weg; Bilder, Skripte und Szenen darin kommen nicht in das Spielerpaket (kleiner, und niemand findet dort Serverlogik). Der Export als Dedicated Server enthält ihn.
+
+Verweist anderer Code auf den Ordner, bricht das beim Spieler zur Laufzeit. Deshalb prüft der Export (nur für Spieler-Exporte) vorher und meldet jeden Fund als **Fehler** in der Export-Meldungsliste:
+
+- ein Skript, eine Szene, eine Ressource oder ein Shader außerhalb des Ordners nennt einen Pfad in den Ordner (`res://game/server_only/...`),
+- ein Skript außerhalb nutzt eine `class_name` aus einem Skript im Ordner,
+- `project.godot` verweist hinein (zum Beispiel ein Autoload).
+
+Server-Code, der Nur-Server-Teile laden will, prüft `OS.has_feature("dedicated_server")` und benutzt dann den Pfad aus einem Skript innerhalb des Ordners. Nicht erkannt werden Pfade, die zur Laufzeit zusammengesetzt werden. Projektdateien werden nie geändert, der Ordner bleibt im Projekt.

@@ -26,6 +26,15 @@
 		<member name="animation" type="Animation" setter="set_animation" getter="get_animation" default="null">
 			The animation played by this clip. Its track paths are relative to the track target.
 		</member>
+		<member name="arguments" type="Array" setter="set_arguments" getter="get_arguments" default="[]">
+			Arguments passed to [member method] on signal tracks.
+		</member>
+		<member name="audio" type="AudioStream" setter="set_audio" getter="get_audio">
+			The stream that plays in the clip on audio tracks. It starts at [member animation_offset] seconds into the stream and is cut at the end of the clip.
+		</member>
+		<member name="method" type="StringName" setter="set_method" getter="get_method" default="&amp;&quot;&quot;">
+			Method that is called on the track's target at [member start] on signal tracks. The clip's duration only sets its width in the editor.
+		</member>
 		<member name="animation_offset" type="float" setter="set_animation_offset" getter="get_animation_offset" default="0.0">
 			Position in [member animation] where the clip starts playing, in seconds.
 		</member>

@@ -89,17 +89,41 @@ Bewusst im Binary geblieben (klein, für Szenen-/API-Kompatibilität): die `Rend
 Buffer-Flags im Mesh-Storage sowie die C++-Member von `Environment`, `Viewport` und `Light3D`.
 Szenen, die diese Eigenschaften gespeichert haben, laden weiterhin; die Werte werden ignoriert.
 
+## Denoiser
+
+Ray Tracing und Path Tracing zeigen ohne Entrauschen Körnung. Es gibt zwei Denoiser:
+
+- **DLSS Ray Reconstruction**: nur mit NVIDIA, Windows, Streamline und wenn das Viewport-Skalieren auf DLSS steht.
+- **Eingebauter Denoiser** (`Environment.pathtracing_denoiser`: "Built-in", und Ersatz für "DLSS Ray Reconstruction",
+  wenn DLSS nicht aktiv ist): läuft auf jeder GPU mit Vulkan-Raytracing, also auch auf AMD und unter Linux.
+  Zeitliche Akkumulation mit Reprojektion (Geschwindigkeit, Tiefe und Normale lehnen falsche Historie ab), danach
+  vier À-trous-Durchläufe, geführt von Tiefe, Normale und Luminanzvarianz. Gefiltert wird die Beleuchtung ohne
+  Albedo (Farbe geteilt durch die Albedo-Guides), deshalb bleiben Texturen scharf. Spiegel werden nicht räumlich
+  gefiltert. Eine Änderung, die die Geometrie nicht erklärt (Schatten wandert, Licht schaltet), verkürzt die Historie.
+  Himmel und Pixel ohne Normale laufen unverändert durch. Ein Wechsel des Modus oder ein Viewport, der einen Frame
+  aussetzt, verwirft die Historie. Nur eine Ansicht (kein Multiview).
+- `None` schaltet beides ab und lässt das Rauschen stehen.
+
+Mit `raytracing=no` ist der Denoiser nicht im Binary. Kosten: sechs Compute-Durchläufe in Render-Auflösung und etwa
+60 Bytes je Pixel an Texturen (bei 1080p rund 125 MB).
+
+Messung (Lavapipe, 640x360, ein Sample pro Pixel): Bodenrauschen (Standardabweichung) 0,028 ohne und 0,003 mit
+Denoiser, mittlere Helligkeit 0,736 gegen 0,733. Skripte: `tools/godot-noa/raytracing_diag.gd` (`DENOISER=0|1|2`)
+und `tools/godot-noa/raytracing_denoise_motion.gd` (bewegte Kugel und Kamera, Bilder zum Prüfen auf Nachziehen).
+
+## Helligkeit in allen Modi
+
+`tools/godot-noa/raytracing_greycard.gd` misst eine Graukarte in Off, Ray Tracing und Path Tracing. Direktes
+Sonnenlicht auf einfacher Fläche ist in allen drei Modi gleich. Meshes ohne Material nutzen im Path Tracer jetzt
+dasselbe Standardmaterial wie der Raster (Albedo 0,6, Roughness 0,8, Metallic 0,2). Himmellicht liegt im Path
+Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
+
 ## Async-Shaderkompilierung
 
-`rendering/pathtracing/async_shader_compilation` ist jetzt standardmäßig `false`, damit Objekte nicht
-verspätet erscheinen. Bei `true` bleiben Oberflächen aus dem TLAS, bis ihre Hit-Group kompiliert ist;
+`rendering/pathtracing/async_shader_compilation` ist standardmäßig `false`, damit Objekte nicht verspätet erscheinen.
+Dafür werden neue Materialien beim ersten Auftauchen synchron kompiliert, das kann einen kurzen Ruckler verursachen.
+Geplant ist asynchrone Kompilierung mit einem einfachen Ersatzmaterial, bis der Shader fertig ist. Bei `true` bleiben Oberflächen aus dem TLAS, bis ihre Hit-Group kompiliert ist;
 `RenderingServer.get_rendering_not_ready_reasons()` eignet sich dann für Ladebildschirme.
-
-## Helligkeit
-
-Der Path Tracer ist physikalisch plausibel: eine weiße Fläche unter Sonne (Energie 1, 40° Einfall)
-liefert linear ca. 0,77. Der Raster-Renderer ist dunkler. Für Testszenen daher lieber mittelgrauen
-Albedo verwenden.
 
 ## Testskripte
 

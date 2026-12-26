@@ -105,6 +105,7 @@ enum ShaderMode {
 	SHADER_SKY,
 	SHADER_FOG,
 	SHADER_TEXTURE_BLIT,
+	SHADER_POST_PROCESS,
 	SHADER_MAX,
 };
 
@@ -803,7 +804,8 @@ enum RaytracingMode {
 
 enum PathtracingDenoiser {
 	PT_DENOISER_NONE = 0,
-	PT_DENOISER_DLSS_RAY_RECONSTRUCTION = 1,
+	PT_DENOISER_DLSS_RAY_RECONSTRUCTION = 1, // DLSS Ray Reconstruction when DLSS is active, otherwise the built-in denoiser.
+	PT_DENOISER_BUILTIN = 2, // Built-in temporal + spatial denoiser on any GPU.
 };
 
 enum SubSurfaceScatteringQuality {

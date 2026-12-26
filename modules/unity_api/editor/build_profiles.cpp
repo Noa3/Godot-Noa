@@ -136,6 +136,11 @@ void BuildProfilesExportPlugin::_export_begin(const HashSet<String> &p_features,
 }
 
 void BuildProfilesExportPlugin::_export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) {
+	if (p_path == "res://asset_labels.json") {
+		// Editor-only data (asset labels), never part of a game.
+		skip();
+		return;
+	}
 	if (active && p_type == "PackedScene" && !included.has(p_path)) {
 		skip();
 	}

@@ -34,6 +34,7 @@
 #include "core/io/resource_importer.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/blazium_module_menu.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/editor_debugger_plugin.h"
 #include "editor/docks/editor_dock.h"
@@ -236,6 +237,22 @@ void EditorPlugin::remove_control_from_container(CustomControlContainer p_locati
 			ProjectSettingsEditor::get_singleton()->get_tabs()->remove_child(p_control);
 
 		} break;
+	}
+}
+
+void EditorPlugin::add_blazium_window(const String &p_module, const String &p_title, Control *p_control) {
+	ERR_FAIL_NULL(BlaziumModuleMenu::get_singleton());
+	BlaziumModuleMenu::get_singleton()->add_window(p_module, p_title, p_control);
+}
+
+void EditorPlugin::add_blazium_action(const String &p_module, const String &p_title, const Callable &p_callable) {
+	ERR_FAIL_NULL(BlaziumModuleMenu::get_singleton());
+	BlaziumModuleMenu::get_singleton()->add_action(p_module, p_title, p_callable);
+}
+
+void EditorPlugin::remove_blazium_item(const String &p_module, const String &p_title) {
+	if (BlaziumModuleMenu::get_singleton()) {
+		BlaziumModuleMenu::get_singleton()->remove_item(p_module, p_title);
 	}
 }
 
@@ -641,6 +658,9 @@ void EditorPlugin::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_control_to_container", "container", "control"), &EditorPlugin::add_control_to_container);
 	ClassDB::bind_method(D_METHOD("remove_control_from_container", "container", "control"), &EditorPlugin::remove_control_from_container);
 	ClassDB::bind_method(D_METHOD("add_tool_menu_item", "name", "callable"), &EditorPlugin::add_tool_menu_item);
+	ClassDB::bind_method(D_METHOD("add_blazium_window", "module", "title", "control"), &EditorPlugin::add_blazium_window);
+	ClassDB::bind_method(D_METHOD("add_blazium_action", "module", "title", "callable"), &EditorPlugin::add_blazium_action);
+	ClassDB::bind_method(D_METHOD("remove_blazium_item", "module", "title"), &EditorPlugin::remove_blazium_item);
 	ClassDB::bind_method(D_METHOD("add_tool_submenu_item", "name", "submenu"), &EditorPlugin::add_tool_submenu_item);
 	ClassDB::bind_method(D_METHOD("remove_tool_menu_item", "name"), &EditorPlugin::remove_tool_menu_item);
 	ClassDB::bind_method(D_METHOD("get_export_as_menu"), &EditorPlugin::get_export_as_menu);

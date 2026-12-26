@@ -514,6 +514,10 @@ RenderRaytracing::~RenderRaytracing() {
 		memdelete(bindless_block);
 		bindless_block = nullptr;
 	}
+	if (denoiser) {
+		memdelete(denoiser);
+		denoiser = nullptr;
+	}
 	if (shader) {
 		memdelete(shader);
 		shader = nullptr;
@@ -2894,7 +2898,7 @@ void RenderRaytracing::update_procedural_blas(RTProceduralState *p_state, LocalV
 static RTMaterialData &_rt_default_material() {
 	static RTMaterialData s_default_mat = [] {
 		RTMaterialData mat;
-		mat.data = rt_material_data_default();
+		mat.data = rt_material_data_no_material();
 		return mat;
 	}();
 	return s_default_mat;
@@ -3467,10 +3471,11 @@ void RTMaterialTable::merge_ranges(LocalVector<uint32_t> &r_dirty, uint32_t p_ma
 
 void RTMaterialTable::_grow(uint32_t p_size) {
 	if (entries.is_empty() && p_size > 0) {
-		entries.push_back(rt_material_data_default());
+		entries.push_back(rt_material_data_no_material());
 		dirty.push_back(0);
 	}
-	const RT_MaterialData default_data = rt_material_data_default();
+	// Entries that have no material yet are drawn like a surface without one, as the rasterizer would.
+	const RT_MaterialData default_data = rt_material_data_no_material();
 	while (entries.size() < p_size) {
 		entries.push_back(default_data);
 	}
@@ -6073,7 +6078,34 @@ BitField<RSE::RenderingNotReadyReason> RenderRaytracing::get_not_ready_reasons()
 // Output copy
 // ---------------------------------------------------------------------------
 
-void RenderRaytracing::copy_output_texture(const RenderDataRD *p_render_data) {
+RID RenderRaytracing::denoise_output(const RenderDataRD *p_render_data) {
+	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
+	ERR_FAIL_COND_V(rb.is_null(), RID());
+	// Single view only; the guides and history are per view.
+	if (rb->get_view_count() != 1 || !rt_has_texture(rb.ptr()) || !rt_has_depth_texture(rb.ptr()) || !dlss_rr_has_buffers(rb.ptr())) {
+		return RID();
+	}
+	if (!denoiser) {
+		denoiser = memnew(RenderRaytracingDenoiser);
+	}
+	RenderRaytracingDenoiser::Inputs in;
+	in.noisy_color = rt_get_texture(rb.ptr());
+	in.ndc_depth = rt_get_depth_texture(rb.ptr());
+	in.normal_roughness = dlss_rr_get_normal_roughness(rb.ptr());
+	in.diffuse_albedo = dlss_rr_get_diffuse_albedo(rb.ptr());
+	in.specular_albedo = dlss_rr_get_specular_albedo(rb.ptr());
+	in.velocity = rb->get_velocity_buffer(false);
+	in.specular_velocity = dlss_rr_get_specular_motion_vectors(rb.ptr());
+	return denoiser->process(rb.ptr(), p_render_data, in);
+}
+
+void RenderRaytracing::free_denoiser_buffers(RenderSceneBuffersRD *p_render_buffers) {
+	if (denoiser) {
+		denoiser->free_buffers(p_render_buffers);
+	}
+}
+
+void RenderRaytracing::copy_output_texture(const RenderDataRD *p_render_data, RID p_source) {
 	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
 	ERR_FAIL_COND(rb.is_null());
 
@@ -6083,7 +6115,7 @@ void RenderRaytracing::copy_output_texture(const RenderDataRD *p_render_data) {
 
 	// Copy raytracing output to main color buffer
 	for (uint32_t v = 0; v < rb->get_view_count(); v++) {
-		RID src = rt_get_texture(rb.ptr());
+		RID src = p_source.is_valid() ? p_source : rt_get_texture(rb.ptr());
 		RID dst = rb->get_internal_texture(v);
 		owner->copy_effects->copy_to_rect(src, dst, Rect2i(0, 0, rb->get_internal_size().x, rb->get_internal_size().y), false, false, false, false, false, true);
 	}

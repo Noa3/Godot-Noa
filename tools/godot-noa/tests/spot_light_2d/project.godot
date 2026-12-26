@@ -1,0 +1,12 @@
+config_version=5
+
+[application]
+config/name="SpotLight2DTest"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=1200
+window/size/viewport_height=400
+
+[rendering]
+renderer/rendering_method="mobile"

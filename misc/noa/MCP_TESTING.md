@@ -1,0 +1,66 @@
+# Den Editor per MCP testen (JustAMCP)
+
+Der MCP-Server steckt im Modul `justamcp` (nur im Editor, nie im exportierten Spiel). Er ist **aus**, hört **nur auf 127.0.0.1**,
+`allow_eval` ist aus, und jede Anfrage braucht einen Token (Bearer).
+
+## Starten
+
+```sh
+export BLAZIUM_MCP_TOKEN=ein-langer-zufaelliger-wert-0123456789   # mindestens 16 Zeichen aus A-Z a-z 0-9 . _ -
+godot --editor --path MEIN_PROJEKT --enable-mcp --mcp-port 6506 --mcp-token-file /tmp/mcp.token
+```
+
+- `--enable-mcp` schaltet den Server ein (oder in den Projekteinstellungen `blazium/justamcp/server_enabled`).
+- `--enable-mcp-game-control` zusätzlich, wenn Eingaben (Klicks, Tasten) in das laufende Spiel gesendet werden sollen.
+- Token: Ohne `BLAZIUM_MCP_TOKEN` erzeugt der Editor bei jedem Start einen zufälligen und zeigt ihn nur im Editor. Für Skripte
+  und den PC-Test: Token selbst setzen (Umgebungsvariable) oder `--mcp-token-file` angeben, dann schreibt der Editor ihn in die Datei
+  (nur für den Besitzer lesbar).
+- Ohne Bildschirm (`--headless`) laufen Szenen, Knoten, Eingaben und Logs, aber **keine Bildschirmfotos** (kein Renderer). Für
+  Fotos den Editor mit Bildschirm starten (oder unter Xvfb).
+
+## Benutzen
+
+Der Server bietet sechs Meta-Werkzeuge an (`blazium_search_tools`, `blazium_execute_tool`, `blazium_get_guide`,
+`blazium_list_toolsets`, `blazium_describe_toolset`, `blazium_call_toolset`). Die eigentlichen Werkzeuge ruft man über
+`blazium_execute_tool` mit `tool_name` auf. Das Skript `tools/godot-noa/mcp_call.py` macht das von der Kommandozeile:
+
+```sh
+tools/godot-noa/mcp_call.py search screenshot            # Werkzeuge nach einem Wort suchen
+tools/godot-noa/mcp_call.py call editor_state            # lesen
+tools/godot-noa/mcp_call.py call editor_play_scene --write
+tools/godot-noa/mcp_call.py call simulate_mouse_click '{"x": 20, "y": 10}'
+tools/godot-noa/mcp_call.py call take_game_screenshot
+```
+
+Regeln des Servers, die man kennen muss:
+1. Eine Sitzung beginnt **nur lesend**. `--write` stellt sie auf schreibend und liest vorher den Editorzustand, weil der Server ein
+   Schreiben vor dem ersten Lesen ablehnt.
+2. Spiel und Editor sind getrennt. Eingaben (`simulate_*`) und Laufzeit-Werkzeuge (`take_game_screenshot`, `runtime_get_tree`,
+   `runtime_click_button_by_text` ...) gehen über die Debugger-Verbindung **in den Spielprozess**; das Spiel muss laufen und der Editor
+   mit `--enable-mcp-game-control` gestartet sein. Erfolg (`delivered:true`) wird erst gemeldet, wenn das Spiel den Befehl bestätigt hat;
+   sonst kommt ein Fehler. Nicht unterstützt (ehrlicher Fehler): `simulate_touch`, `input_record`, `input_replay`.
+   Fürs Editorfenster selbst gibt es eigene Werkzeuge: `editor_ui_screenshot`, `editor_ui_click`, `editor_ui_key` (Editor mit Fenster).
+3. Werkzeuge zum Auswerten von Code (`eval`, `execute_gdscript_snippet`) sind gesperrt, solange `blazium/justamcp/allow_eval` aus ist.
+4. Werkzeugnamen mit `search` suchen; ein Wort findet am meisten (zum Beispiel `screenshot`, `scene`, `node`, `input`).
+
+Nützlich zum Testen: `editor_state`, `editor_get_errors`, `editor_play_scene`, `editor_run_scene` (mit `duration_ms` und `inputs`,
+macht am Ende ein Foto), `simulate_mouse_click`, `simulate_key`, `take_game_screenshot` (Spiel), `editor_ui_screenshot` (Editorfenster), `node_add`,
+`node_get_properties`, `run_tests`.
+
+## Prüfen, dass es wirkt (nicht nur `sent:true`)
+
+Ein Testprojekt mit einem Button, der beim Drücken eine Datei in `user://` schreibt: Spiel mit `editor_play_scene --write` starten,
+`simulate_mouse_click` auf den Button, dann die Datei prüfen. Im Container (ohne Bildschirm) so geprüft: Mausklick, Taste und
+`runtime_click_button_by_text` kamen im Spiel an; Bildschirmfotos brauchen ein Fenster und müssen auf dem PC geprüft werden.
+
+Automatisch: `tools/godot-noa/mcp_effect_test.sh <editor-programm> [--headless]` startet einen Editor mit einem Wegwerf-Projekt, spielt es,
+klickt/drückt Tasten über MCP und prüft, dass das Spiel die Wirkung zeigt (Dateien in `user://`). Mit Fenster prüft es zusätzlich das
+Spielfoto. Ergebnis `PASS`/`FAIL` je Zeile, Rückgabewert 0 nur bei lauter PASS.
+
+## Text tippen und Popup-Menüs
+
+- `editor_ui_text` / `simulate_text` tippen einen ganzen Text in das Feld mit dem Fokus (Editor beziehungsweise Spiel). Erst mit einem Klick
+  das Feld fokussieren. `editor_ui_key` / `simulate_key` senden bei druckbaren Tasten jetzt auch das Zeichen (`unicode`, `shift`, `ctrl`, `alt`).
+- Popup-Menüs sind eigene Fenster. `editor_ui_windows` listet alle sichtbaren Fenster mit `id`; mit `window` (id) lassen sich
+  `editor_ui_screenshot`, `editor_ui_click`, `editor_ui_key` und `editor_ui_text` auf ein bestimmtes Fenster richten.
+- `editor_ui_menu_item` löst einen Menüeintrag über seinen Text aus (offene Popup-Menüs zuerst, sonst jedes Menü), ohne Koordinaten.

@@ -41,6 +41,7 @@
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/rendering/storage/ltc_lut.gen.h"
+#include "servers/rendering/upscaler_plugin.h"
 
 #include "modules/modules_enabled.gen.h" // For texture_streaming.
 
@@ -145,6 +146,17 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_dlss(Rende
 	}
 }
 
+void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_plugin_upscaler(RendererRD::UpscalerPluginEffect *effect, const Ref<UpscalerPlugin> &p_plugin) {
+	if (plugin_context && plugin_context->plugin != p_plugin) {
+		// The active plugin changed (for example the player picked another upscaler).
+		memdelete(plugin_context);
+		plugin_context = nullptr;
+	}
+	if (plugin_context == nullptr) {
+		plugin_context = effect->create_context(p_plugin, render_buffers->get_internal_size(), render_buffers->get_target_size(), render_buffers->get_view_count());
+	}
+}
+
 #ifdef METAL_MFXTEMPORAL_ENABLED
 bool RenderForwardClustered::RenderBufferDataForwardClustered::ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect) {
 	if (mfx_temporal_context == nullptr) {
@@ -200,6 +212,11 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::free_data() {
 	if (dlss_context) {
 		memdelete(dlss_context);
 		dlss_context = nullptr;
+	}
+
+	if (plugin_context) {
+		memdelete(plugin_context);
+		plugin_context = nullptr;
 	}
 
 	if (!render_sdfgi_uniform_set.is_null() && RD::get_singleton()->uniform_set_is_valid(render_sdfgi_uniform_set)) {
@@ -1912,12 +1929,39 @@ void RenderForwardClustered::_free_rt_viewport_state(RenderSceneBuffersRD *p_ren
 	// RenderForwardClusteredPT overrides this to release its DLSS RR / RT viewport state.
 }
 
+void RenderForwardClustered::_initialize_upscaler_plugins() {
+	UpscalerRegistry *registry = UpscalerRegistry::get_singleton();
+	if (!registry) {
+		return;
+	}
+
+	RD *rd = RD::get_singleton();
+	Dictionary device_info;
+	device_info["api"] = rd->get_device_api_name().to_lower();
+	device_info["device_name"] = rd->get_device_name();
+	device_info["vendor"] = rd->get_device_vendor_name();
+	device_info["instance"] = (int64_t)rd->get_driver_resource(RD::DRIVER_RESOURCE_TOPMOST_OBJECT, RID(), 0);
+	device_info["physical_device"] = (int64_t)rd->get_driver_resource(RD::DRIVER_RESOURCE_PHYSICAL_DEVICE, RID(), 0);
+	device_info["device"] = (int64_t)rd->get_driver_resource(RD::DRIVER_RESOURCE_LOGICAL_DEVICE, RID(), 0);
+	device_info["queue"] = (int64_t)rd->get_driver_resource(RD::DRIVER_RESOURCE_COMMAND_QUEUE, RID(), 0);
+	device_info["queue_family_index"] = (int64_t)rd->get_driver_resource(RD::DRIVER_RESOURCE_QUEUE_FAMILY, RID(), 0);
+	registry->initialize_for_device(device_info);
+}
+
 RenderForwardClustered::Scale3DMode RenderForwardClustered::_resolve_scale_3d_mode(Ref<RenderSceneBuffersRD> p_render_buffers) const {
 	switch (p_render_buffers->get_scaling_3d_mode()) {
 		case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
 			return SCALE_3D_FSR2;
 		case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
 			return SCALE_3D_DLSS;
+		case RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN: {
+			UpscalerRegistry *registry = UpscalerRegistry::get_singleton();
+			if (registry && registry->get_active_plugin().is_valid() && plugin_upscaler_effect) {
+				return SCALE_3D_PLUGIN;
+			}
+			// The package went away after the buffers were set up: FSR 2 runs on every GPU.
+			return SCALE_3D_FSR2;
+		}
 		case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
 #ifdef METAL_MFXTEMPORAL_ENABLED
 			return SCALE_3D_MFX;
@@ -2039,6 +2083,71 @@ void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_d
 			rb->set_upscaler_ready(dlss_effect->is_ready(rb_data->get_dlss_context()));
 			dlss_effect->upscale(params);
 		}
+	} else if (p_scale_type == SCALE_3D_PLUGIN) {
+		Ref<UpscalerPlugin> plugin = UpscalerRegistry::get_singleton()->get_active_plugin();
+		RENDER_TIMESTAMP("Upscaler Plugin");
+		rb_data->ensure_plugin_upscaler(plugin_upscaler_effect, plugin);
+		RendererRD::UpscalerPluginContext *plugin_context = rb_data->get_plugin_context();
+		if (plugin_context == nullptr) {
+			// The plugin could not create its state for this size. Show the unscaled frame.
+			rb->set_upscaler_ready(false);
+			return;
+		}
+
+		RID exposure;
+		if (RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_render_data->camera_attributes)) {
+			exposure = luminance->get_current_luminance_buffer(rb);
+		}
+
+		RD::get_singleton()->draw_command_begin_label("Upscaler Plugin");
+		for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+			real_t fov = p_render_data->scene_data->cam_projection.get_fov();
+			real_t aspect = p_render_data->scene_data->cam_projection.get_aspect();
+			real_t fovy = p_render_data->scene_data->cam_projection.get_fovy(fov, 1.0 / aspect);
+			RendererRD::UpscalerPluginContext::Parameters params;
+			params.internal_size = rb->get_internal_size();
+			params.target_size = rb->get_target_size();
+			params.view = v;
+			params.sharpness = CLAMP((rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
+			params.color = rb->get_internal_texture(v);
+			params.depth = rb->get_depth_texture(v);
+			params.velocity = rb->get_velocity_buffer(false, v);
+			params.reactive = rb->get_internal_texture_reactive(v);
+			params.exposure = exposure;
+			params.output = rb->get_upscaled_texture(v);
+			params.z_near = p_render_data->scene_data->z_near;
+			params.z_far = p_render_data->scene_data->z_far;
+			params.fovy = Math::deg_to_rad(fovy); // Vertical field of view in radians.
+			params.reverse_depth = true;
+			params.jitter = p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
+			params.delta_time = float(p_time_step);
+			params.reset_accumulation = false; // FIXME: The engine does not provide a way to reset the accumulation.
+
+			// Ray reconstruction guide buffers are supplied by the raytraced path.
+			if (p_dlss_rr.active) {
+				params.guides["diffuse_albedo"] = p_dlss_rr.diffuse_albedo;
+				params.guides["specular_albedo"] = p_dlss_rr.specular_albedo;
+				params.guides["normal_roughness"] = p_dlss_rr.normal_roughness;
+				params.guides["specular_motion_vectors"] = p_dlss_rr.specular_motion_vectors;
+			}
+
+			Projection correction;
+			correction.set_depth_correction(true, true, false);
+
+			const Projection &prev_proj = p_render_data->scene_data->prev_cam_projection;
+			const Projection &cur_proj = p_render_data->scene_data->cam_projection;
+			const Transform3D &prev_transform = p_render_data->scene_data->prev_cam_transform;
+			const Transform3D &cur_transform = p_render_data->scene_data->cam_transform;
+			params.reprojection = (correction * prev_proj) * prev_transform.affine_inverse() * cur_transform * (correction * cur_proj).inverse();
+			params.cam_projection = cur_proj;
+			params.prev_cam_projection = prev_proj;
+			params.cam_transform = cur_transform;
+			params.prev_cam_transform = prev_transform;
+
+			rb->set_upscaler_ready(plugin_upscaler_effect->is_ready(plugin_context));
+			plugin_upscaler_effect->upscale(plugin_context, params);
+		}
+		RD::get_singleton()->draw_command_end_label();
 	} else if (p_scale_type == SCALE_3D_MFX) {
 #ifdef METAL_MFXTEMPORAL_ENABLED
 		bool reset = rb_data->ensure_mfx_temporal(mfx_temporal_effect);
@@ -5722,6 +5831,8 @@ RenderForwardClustered::RenderForwardClustered() {
 	taa = memnew(RendererRD::TAA);
 	fsr2_effect = memnew(RendererRD::FSR2Effect);
 	dlss_effect = memnew(RendererRD::DLSSEffect);
+	_initialize_upscaler_plugins();
+	plugin_upscaler_effect = memnew(RendererRD::UpscalerPluginEffect);
 	ss_effects = memnew(RendererRD::SSEffects);
 	motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
 #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -5763,6 +5874,11 @@ RenderForwardClustered::~RenderForwardClustered() {
 	if (dlss_effect) {
 		memdelete(dlss_effect);
 		dlss_effect = nullptr;
+	}
+
+	if (plugin_upscaler_effect) {
+		memdelete(plugin_upscaler_effect);
+		plugin_upscaler_effect = nullptr;
 	}
 
 	RD::get_singleton()->free_rid(shadow_sampler);

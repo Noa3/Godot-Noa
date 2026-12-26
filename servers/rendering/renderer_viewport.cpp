@@ -55,9 +55,10 @@
 #include "drivers/streamline/streamline_context.h"
 #endif
 
-// No RenderingDevice exists under the Compatibility renderer.
+// No RenderingDevice is used for drawing under the Compatibility renderer. A local device that some module made
+// (for example for compute work on another thread) must not be told about the frame's labels.
 static void _set_gpu_label_prefix(const String &p_prefix) {
-	if (RD::get_singleton()) {
+	if (!RendererCompositor::is_low_end() && RD::get_singleton()) {
 		RD::get_singleton()->draw_command_set_label_prefix(p_prefix);
 	}
 }

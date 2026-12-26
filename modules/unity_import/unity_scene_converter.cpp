@@ -32,6 +32,7 @@
 
 #include "unity_line_converter.h"
 #include "unity_particle_converter.h"
+#include "unity_physics_converter.h"
 #include "unity_project.h"
 
 #include "core/io/image.h"
@@ -41,18 +42,11 @@
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/light_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
-#include "scene/3d/physics/area_3d.h"
-#include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/3d/world_environment.h"
-#include "scene/resources/3d/box_shape_3d.h"
-#include "scene/resources/3d/capsule_shape_3d.h"
-#include "scene/resources/3d/concave_polygon_shape_3d.h"
-#include "scene/resources/3d/convex_polygon_shape_3d.h"
 #include "scene/resources/3d/primitive_meshes.h"
 #include "scene/resources/3d/sky_material.h"
-#include "scene/resources/3d/sphere_shape_3d.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/image_texture.h"
@@ -69,9 +63,6 @@ enum {
 	CLASS_MATERIAL = 21,
 	CLASS_MESH_RENDERER = 23,
 	CLASS_MESH_FILTER = 33,
-	CLASS_RIGIDBODY = 54,
-	CLASS_MESH_COLLIDER = 64,
-	CLASS_BOX_COLLIDER = 65,
 	CLASS_AUDIO_SOURCE = 82,
 	CLASS_NAV_MESH_AGENT = 195,
 	CLASS_NAV_MESH_OBSTACLE = 208,
@@ -83,8 +74,6 @@ enum {
 	CLASS_RENDER_SETTINGS = 104,
 	CLASS_LIGHT = 108,
 	CLASS_MONO_BEHAVIOUR = 114,
-	CLASS_SPHERE_COLLIDER = 135,
-	CLASS_CAPSULE_COLLIDER = 136,
 	CLASS_SKINNED_MESH_RENDERER = 137,
 	CLASS_PREFAB_INSTANCE = 1001,
 	CLASS_SCENE_ROOTS = 1660057539,
@@ -533,10 +522,18 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 	}
 
 	Node3D *primary = nullptr;
+	loose_shapes_out.clear();
 	_add_components(p_go, go_name, primary, comps);
 	if (!primary) {
 		primary = memnew(Node3D);
 		primary->set_name(go_name);
+	}
+	if (!loose_shapes_out.is_empty()) {
+		PendingCompound pc;
+		pc.node = primary;
+		pc.shapes = loose_shapes_out;
+		pending_compounds.push_back(pc);
+		loose_shapes_out.clear();
 	}
 	if (UnityYAML::to_int(p_go.data.get("m_IsActive", 1), 1) == 0) {
 		primary->set_visible(false);
@@ -567,89 +564,28 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 }
 
 void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const String &p_name, Node3D *&r_primary, const Vector<const UnityYAML::Document *> &p_components) {
-	const UnityYAML::Document *rigidbody = nullptr;
-	Vector<const UnityYAML::Document *> colliders;
-	for (const UnityYAML::Document *c : p_components) {
-		if (c->class_id == CLASS_RIGIDBODY) {
-			rigidbody = c;
-		} else if (c->class_id == CLASS_BOX_COLLIDER || c->class_id == CLASS_SPHERE_COLLIDER || c->class_id == CLASS_CAPSULE_COLLIDER || c->class_id == CLASS_MESH_COLLIDER) {
-			colliders.push_back(c);
+	// Physics: bodies, colliders, joints (see UnityPhysicsConverter).
+	{
+		const int layer = (int)UnityYAML::to_int(p_go.data.get("m_Layer", 0));
+		UnityPhysicsConverter::Result3D phys = physics.convert_3d(p_components, p_name, layer, _has_rigidbody_ancestor(p_go));
+		if (phys.body) {
+			_add_node(r_primary, phys.body, p_name, phys.body_suffix);
 		}
-	}
-
-	// Physics body first, so that it becomes the primary node.
-	if (rigidbody) {
-		RigidBody3D *rb = memnew(RigidBody3D);
-		rb->set_mass(UnityYAML::to_float(rigidbody->data.get("m_Mass", 1.0), 1.0));
-		rb->set_linear_damp(UnityYAML::to_float(rigidbody->data.get("m_Drag", 0.0)));
-		rb->set_angular_damp(UnityYAML::to_float(rigidbody->data.get("m_AngularDrag", 0.05)));
-		if (UnityYAML::to_int(rigidbody->data.get("m_UseGravity", 1), 1) == 0) {
-			rb->set_gravity_scale(0.0);
-		}
-		if (UnityYAML::to_int(rigidbody->data.get("m_IsKinematic", 0)) != 0) {
-			rb->set_freeze_mode(RigidBody3D::FREEZE_MODE_KINEMATIC);
-			rb->set_freeze_enabled(true);
-		}
-		_add_node(r_primary, rb, p_name, "Body");
-	} else if (!colliders.is_empty()) {
-		bool all_triggers = true;
-		for (const UnityYAML::Document *c : colliders) {
-			if (UnityYAML::to_int(c->data.get("m_IsTrigger", 0)) == 0) {
-				all_triggers = false;
+		loose_shapes_out = phys.loose_shapes;
+		for (const UnityYAML::Document *c : p_components) {
+			if (c->class_id != UnityPhysicsConverter::CLASS_HINGE_JOINT) {
+				continue;
 			}
-		}
-		if (all_triggers) {
-			_add_node(r_primary, memnew(Area3D), p_name, "Trigger");
-		} else {
-			_add_node(r_primary, memnew(StaticBody3D), p_name, "Body");
-		}
-	}
-
-	Node3D *body = r_primary;
-	for (const UnityYAML::Document *c : colliders) {
-		Ref<Shape3D> shape;
-		Vector3 center = UnityYAML::to_vector3(c->data.get("m_Center", Variant()));
-		Basis shape_basis;
-		if (c->class_id == CLASS_BOX_COLLIDER) {
-			Ref<BoxShape3D> s;
-			s.instantiate();
-			s->set_size(UnityYAML::to_vector3(c->data.get("m_Size", Variant()), Vector3(1, 1, 1)));
-			shape = s;
-		} else if (c->class_id == CLASS_SPHERE_COLLIDER) {
-			Ref<SphereShape3D> s;
-			s.instantiate();
-			s->set_radius(UnityYAML::to_float(c->data.get("m_Radius", 0.5), 0.5));
-			shape = s;
-		} else if (c->class_id == CLASS_CAPSULE_COLLIDER) {
-			Ref<CapsuleShape3D> s;
-			s.instantiate();
-			s->set_radius(UnityYAML::to_float(c->data.get("m_Radius", 0.5), 0.5));
-			s->set_height(UnityYAML::to_float(c->data.get("m_Height", 2.0), 2.0));
-			const int dir = (int)UnityYAML::to_int(c->data.get("m_Direction", 1), 1);
-			if (dir == 0) {
-				shape_basis = Basis(Vector3(0, 0, 1), Math::PI / 2);
-			} else if (dir == 2) {
-				shape_basis = Basis(Vector3(1, 0, 0), Math::PI / 2);
+			if (!Object::cast_to<RigidBody3D>(r_primary)) {
+				_warn("HingeJoint on '" + p_name + "' needs a Rigidbody on the same object; skipped.");
+				continue;
 			}
-			shape = s;
-		} else {
-			Ref<Mesh> mesh = _load_mesh(c->data.get("m_Mesh", Variant()));
-			if (mesh.is_valid()) {
-				if (UnityYAML::to_int(c->data.get("m_Convex", 0)) != 0) {
-					shape = mesh->create_convex_shape(true, false);
-				} else {
-					shape = mesh->create_trimesh_shape();
-				}
-			}
+			PendingJoint pj;
+			pj.joint = physics.convert_hinge_joint(*c, pj.connected_body);
+			pj.joint->set_name("HingeJoint3D");
+			r_primary->add_child(pj.joint, true);
+			pending_joints.push_back(pj);
 		}
-		if (shape.is_null()) {
-			continue;
-		}
-		CollisionShape3D *cs = memnew(CollisionShape3D);
-		cs->set_shape(shape);
-		cs->set_name("CollisionShape3D");
-		cs->set_transform(Transform3D(shape_basis, to_godot_position(center)));
-		body->add_child(cs, true);
 	}
 
 	// Rendering, lights, cameras, audio.
@@ -845,11 +781,6 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				case CLASS_MESH_FILTER:
 				case CLASS_MESH_RENDERER:
 				case CLASS_SKINNED_MESH_RENDERER:
-				case CLASS_RIGIDBODY:
-				case CLASS_BOX_COLLIDER:
-				case CLASS_SPHERE_COLLIDER:
-				case CLASS_CAPSULE_COLLIDER:
-				case CLASS_MESH_COLLIDER:
 				case CLASS_LIGHT:
 				case CLASS_CAMERA:
 				case CLASS_AUDIO_SOURCE:
@@ -863,6 +794,9 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				case 81: // AudioListener is implicit in Godot.
 					break;
 				default:
+					if (UnityPhysicsConverter::is_handled_3d_class(c->class_id)) {
+						break;
+					}
 					_warn("Component " + class_name_for(c->class_id) + " on '" + p_name + "' is not supported and was skipped.");
 					break;
 			}
@@ -962,6 +896,105 @@ void UnitySceneConverter::_add_navigation(const UnityYAML::Document &p_component
 	}
 	created->set_name(p_component.class_id == CLASS_NAV_MESH_AGENT ? "NavigationMover3D" : "NavigationObstacle3D");
 	r_primary->add_child(created, true);
+}
+
+bool UnitySceneConverter::_has_rigidbody_ancestor(const UnityYAML::Document &p_go) const {
+	// Walks up the hierarchy that is visible in this file (nested prefab instances are not followed).
+	const UnityYAML::Document *go = &p_go;
+	for (int guard = 0; guard < 128 && go; guard++) {
+		const UnityYAML::Document *transform = nullptr;
+		Variant list = go->data.get("m_Component", Array());
+		if (list.get_type() == Variant::ARRAY) {
+			Array arr = list;
+			for (const Variant &entry : arr) {
+				if (entry.get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				Dictionary e = entry;
+				const UnityYAML::Document *c = _doc(_ref_id(e.get("component", Variant())));
+				if (c && c->class_id == CLASS_TRANSFORM) {
+					transform = c;
+				}
+			}
+		}
+		if (!transform) {
+			return false;
+		}
+		const UnityYAML::Document *father = _doc(_ref_id(transform->data.get("m_Father", Variant())));
+		if (!father || father->stripped) {
+			return false;
+		}
+		go = _doc(_ref_id(father->data.get("m_GameObject", Variant())));
+		if (!go) {
+			return false;
+		}
+		Variant parent_list = go->data.get("m_Component", Array());
+		if (parent_list.get_type() == Variant::ARRAY) {
+			Array arr = parent_list;
+			for (const Variant &entry : arr) {
+				if (entry.get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				Dictionary e = entry;
+				const UnityYAML::Document *c = _doc(_ref_id(e.get("component", Variant())));
+				if (c && c->class_id == UnityPhysicsConverter::CLASS_RIGIDBODY) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+void UnitySceneConverter::_attach_compound_shapes() {
+	for (const PendingCompound &pc : pending_compounds) {
+		RigidBody3D *body = nullptr;
+		for (Node *p = pc.node->get_parent(); p; p = p->get_parent()) {
+			body = Object::cast_to<RigidBody3D>(p);
+			if (body) {
+				break;
+			}
+		}
+		if (body) {
+			// Shapes keep their place in the world: body-local transform = inverse(body) * object * shape.
+			const Transform3D to_body = _global_transform(body).affine_inverse() * _global_transform(pc.node);
+			for (Node3D *shape : pc.shapes) {
+				shape->set_transform(to_body * shape->get_transform());
+				body->add_child(shape, true);
+			}
+		} else {
+			// The Rigidbody lives in another file (or does not exist): the object keeps its own static body.
+			StaticBody3D *fallback = memnew(StaticBody3D);
+			fallback->set_name("Body");
+			pc.node->add_child(fallback, true);
+			for (Node3D *shape : pc.shapes) {
+				fallback->add_child(shape, true);
+			}
+			_warn("'" + String(pc.node->get_name()) + "' is below a Rigidbody that was not found in this file; its colliders became a static body.");
+		}
+	}
+	pending_compounds.clear();
+}
+
+void UnitySceneConverter::_resolve_pending_joints() {
+	for (const PendingJoint &pj : pending_joints) {
+		if (pj.connected_body == 0) {
+			continue; // Connected to the world.
+		}
+		const UnityYAML::Document *rb = _doc(pj.connected_body);
+		Node3D *target = nullptr;
+		if (rb) {
+			if (Node3D **n = go_nodes.getptr(_ref_id(rb->data.get("m_GameObject", Variant())))) {
+				target = *n;
+			}
+		}
+		if (!target || !Object::cast_to<PhysicsBody3D>(target)) {
+			_warn("HingeJoint '" + String(pj.joint->get_parent() ? pj.joint->get_parent()->get_name() : StringName()) + "': the connected Rigidbody was not found in this file; the joint is attached to the world.");
+			continue;
+		}
+		pj.joint->set("node_b", pj.joint->get_path_to(target));
+	}
+	pending_joints.clear();
 }
 
 Transform3D UnitySceneConverter::_global_transform(const Node3D *p_node) {
@@ -1306,7 +1339,9 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 		}
 	}
 
+	_attach_compound_shapes();
 	_resolve_pending_links();
+	_resolve_pending_joints();
 
 	if (depth == 0) {
 		UnityParticleConverter::apply_world_gravity(root);

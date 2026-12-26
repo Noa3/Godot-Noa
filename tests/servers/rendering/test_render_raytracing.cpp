@@ -120,14 +120,15 @@ TEST_CASE("[RenderRaytracing] Material table merges dirty entries into upload ra
 
 TEST_CASE("[RenderRaytracing] Material table grows with default materials and keeps entry 0 the default") {
 	RTMaterialTable table;
-	RT_MaterialData red = rt_material_data_default();
+	RT_MaterialData red = rt_material_data_no_material();
 	red.albedo_color[1] = 0.0f;
 	table.set(3, red);
 
 	const Span<RT_MaterialData> entries = table.get_entries();
 	REQUIRE(entries.size() == 4);
 	CHECK(memcmp(&entries[0], &entries[1], sizeof(RT_MaterialData)) == 0);
-	CHECK(entries[0].albedo_color[1] == 1.0f);
+	// The default is the rasterizer's default material: albedo 0.6.
+	CHECK(entries[0].albedo_color[1] == 0.6f);
 	CHECK(entries[3].albedo_color[1] == 0.0f);
 	CHECK_FALSE(table.get_buffer().is_valid());
 }

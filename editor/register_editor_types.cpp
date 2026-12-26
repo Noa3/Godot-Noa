@@ -77,6 +77,7 @@
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/inspector/editor_resource_tooltip_plugins.h"
 #include "editor/inspector/input_event_editor_plugin.h"
+#include "editor/inspector/node_header_plugin.h"
 #include "editor/inspector/sub_viewport_preview_editor_plugin.h"
 #include "editor/inspector/tool_button_editor_plugin.h"
 #include "editor/scene/2d/camera_2d_editor_plugin.h"
@@ -184,6 +185,7 @@ void register_editor_types() {
 	GDREGISTER_CLASS(EditorResourceConversionPlugin);
 	GDREGISTER_CLASS(EditorInspector);
 	GDREGISTER_CLASS(EditorInspectorPlugin);
+	NodeHeaderInspectorPlugin::register_classes();
 	GDREGISTER_CLASS(EditorProperty);
 	GDREGISTER_CLASS(ScriptCreateDialog);
 	GDREGISTER_CLASS(EditorFeatureProfile);

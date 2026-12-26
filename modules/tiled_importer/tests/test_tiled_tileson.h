@@ -32,7 +32,10 @@
 
 #include "core/object/class_db.h"
 #include "core/object/ref_counted.h"
+#include "core/io/json.h"
 #include "tests/test_macros.h"
+
+#include "modules/tiled_importer/tiled_dictionary_builder.h"
 
 namespace TestTiledTileson {
 
@@ -66,6 +69,70 @@ TEST_CASE("[Modules][TiledImporter] Layers that cannot be read refuse the map") 
 	const String chunks = R"("startx":0,"starty":0,"chunks":[{"x":0,"y":0,"width":2,"height":2,"data":%s}])";
 	CHECK(parse(map_with("", vformat(chunks, "[1,1,1,1]"), 2, true)).is_valid());
 	CHECK_FALSE(parse(map_with("\"encoding\":\"base64\",", vformat(chunks, "\"AQAAAAEAAAABAAAAAQAAAA==\""), 2, true)).is_valid());
+}
+
+// A map with one embedded tileset of 3 tiles: tile 0 and tile 2 carry collision/properties and tile 0 is animated.
+static const char *TMJ_ANIMATED = R"({"type":"map","version":"1.10","tiledversion":"1.10.2","orientation":"orthogonal","renderorder":"right-down","width":3,"height":1,"tilewidth":16,"tileheight":16,"infinite":false,"nextlayerid":2,"nextobjectid":1,
+"layers":[{"type":"tilelayer","id":1,"name":"L","opacity":1,"visible":true,"x":0,"y":0,"width":3,"height":1,"data":[1,2,3]}],
+"tilesets":[{"firstgid":1,"name":"ts","tilewidth":16,"tileheight":16,"tilecount":3,"columns":3,"spacing":0,"margin":0,"image":"t.png","imagewidth":48,"imageheight":16,
+"tiles":[{"id":0,"animation":[{"tileid":0,"duration":100},{"tileid":1,"duration":100}],"properties":[{"name":"p","type":"string","value":"hello"}]},
+{"id":2,"properties":[{"name":"q","type":"string","value":"last"}]}]}]})";
+
+static const char *TMX_ANIMATED = R"(<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.10.2" orientation="orthogonal" renderorder="right-down" width="3" height="1" tilewidth="16" tileheight="16" infinite="0" nextlayerid="2" nextobjectid="1">
+ <tileset firstgid="1" name="ts" tilewidth="16" tileheight="16" tilecount="3" columns="3">
+  <image source="t.png" width="48" height="16"/>
+  <tile id="0">
+   <properties><property name="p" value="hello"/></properties>
+   <animation><frame tileid="0" duration="100"/><frame tileid="1" duration="100"/></animation>
+  </tile>
+  <tile id="2">
+   <properties><property name="q" value="last"/></properties>
+  </tile>
+ </tileset>
+ <layer id="1" name="L" width="3" height="1"><data encoding="csv">1,2,3</data></layer>
+</map>)";
+
+static void check_animated_map(const Ref<RefCounted> &p_map) {
+	REQUIRE(p_map.is_valid());
+	Array tilesets = p_map->call("get_tilesets");
+	REQUIRE(tilesets.size() == 1);
+	Array tiles = Object::cast_to<RefCounted>(tilesets[0].operator Object *())->call("get_tiles");
+	REQUIRE(tiles.size() == 2);
+	Object *first = tiles[0];
+	Object *last = tiles[1];
+	CHECK_MESSAGE(int(first->call("get_id")) == 0, "Tile ids are 0-based (first tile).");
+	CHECK_MESSAGE(int(last->call("get_id")) == 2, "Tile ids are 0-based (last tile).");
+
+	Object *animation = first->call("get_animation");
+	REQUIRE(animation != nullptr);
+	Array frames = animation->call("get_frames");
+	REQUIRE(frames.size() == 2);
+	CHECK_MESSAGE(int(Object::cast_to<RefCounted>(frames[0].operator Object *())->call("get_tile_id")) == 0, "First frame is the tile itself.");
+	CHECK(int(Object::cast_to<RefCounted>(frames[1].operator Object *())->call("get_tile_id")) == 1);
+
+	Array first_props = first->call("get_properties");
+	REQUIRE(first_props.size() == 1);
+	CHECK_MESSAGE(String(Object::cast_to<RefCounted>(first_props[0].operator Object *())->call("get_value")) == "hello", "A property without type is a string.");
+	Array last_props = last->call("get_properties");
+	REQUIRE(last_props.size() == 1);
+	CHECK(String(Object::cast_to<RefCounted>(last_props[0].operator Object *())->call("get_value")) == "last");
+}
+
+TEST_CASE("[Modules][TiledImporter] tmj: tile ids, animation frames and properties") {
+	check_animated_map(parse(String(TMJ_ANIMATED)));
+}
+
+TEST_CASE("[Modules][TiledImporter] tmx: tile ids, animation frames and properties without type") {
+	const CharString xml = String(TMX_ANIMATED).utf8();
+	PackedByteArray bytes;
+	bytes.resize(xml.length());
+	memcpy(bytes.ptrw(), xml.get_data(), xml.length());
+	ERR_PRINT_OFF;
+	const Dictionary dict = TiledDictionaryBuilder::get_dictionary(bytes, "res://test.tmx");
+	ERR_PRINT_ON;
+	REQUIRE(!dict.is_empty());
+	check_animated_map(parse(JSON::stringify(dict)));
 }
 
 } // namespace TestTiledTileson

@@ -293,6 +293,8 @@ static MovieWriter *movie_writer = nullptr;
 // --still: render a few frames, keep the last one as a single PNG and report errors through the exit code.
 static String still_path;
 static uint64_t still_error_count = 0;
+static uint32_t still_ready_frames = 0; // consecutive frames in which the renderer reported nothing pending
+static uint64_t still_extra_frames = 0; // frames rendered after --quit-after while waiting for shaders
 
 class StillErrorLogger : public Logger {
 public:
@@ -5505,7 +5507,21 @@ bool Main::iteration() {
 #ifdef TOOLS_ENABLED
 	bool quit_after_timeout = false;
 #endif
-	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after)) {
+	if (!still_path.is_empty()) {
+		// Pipelines and shaders can still be compiling after the first frames, which shows as missing materials.
+		// The last frame is kept only after the renderer has had nothing pending for 5 frames in a row.
+		const uint32_t not_ready = RenderingServer::get_singleton()->get_rendering_not_ready_reasons();
+		still_ready_frames = not_ready == 0 ? still_ready_frames + 1 : 0;
+	}
+	bool still_waiting = false;
+	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after) && !still_path.is_empty() && still_ready_frames < 5) {
+		still_extra_frames++;
+		if (still_extra_frames == 1800) {
+			WARN_PRINT("--still: the renderer still reported pending shaders after 1800 extra frames, keeping the last frame anyway.");
+		}
+		still_waiting = still_extra_frames < 1800;
+	}
+	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after) && !still_waiting) {
 #ifdef TOOLS_ENABLED
 		quit_after_timeout = true;
 #endif

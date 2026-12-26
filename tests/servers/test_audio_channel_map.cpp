@@ -135,6 +135,45 @@ TEST_SUITE("[AudioChannelMap]") {
 		CHECK(many.gains[1][ACM::CH_RIGHT] == 1.0f);
 		CHECK(many.gains[5][ACM::CH_LEFT] == 0.0f);
 	}
+
+	TEST_CASE("[AudioChannelMap] Masks of common Windows setups") {
+		struct Setup {
+			uint32_t mask;
+			int device_channels;
+			int godot_channels;
+			bool identity;
+		};
+		const Setup setups[] = {
+			{ 0x4, 1, 2, false }, // KSAUDIO_SPEAKER_MONO
+			{ 0x3, 2, 2, true }, // STEREO
+			{ 0xB, 3, 4, false }, // 2POINT1
+			{ 0x7, 3, 4, false }, // 3.0
+			{ 0x33, 4, 6, false }, // QUAD
+			{ 0x107, 4, 6, false }, // SURROUND (front, center, back center)
+			{ 0x37, 5, 6, false }, // 5.0
+			{ 0x3F, 6, 6, true }, // 5POINT1
+			{ 0x60F, 6, 6, true }, // 5POINT1_SURROUND (side speakers)
+			{ 0x70F, 7, 6, false }, // 6.1
+			{ 0xFF, 8, 6, false }, // 7POINT1 (with front-of-center speakers)
+			{ 0x63F, 8, 8, true }, // 7POINT1_SURROUND
+		};
+		for (const Setup &setup : setups) {
+			const ACM::Map map = ACM::build(setup.mask, setup.device_channels);
+			CHECK_MESSAGE(map.godot_channels == setup.godot_channels, "mask 0x", setup.mask);
+			CHECK_MESSAGE(map.identity == setup.identity, "mask 0x", setup.mask);
+			// The front left channel of Godot always goes to the first speaker (except for a mono device).
+			const bool front_left_first = _device_channel_of(map, ACM::CH_LEFT) == 0 || setup.device_channels == 1;
+			CHECK(front_left_first);
+			// A device channel mixes at most one full channel and the half-power part of the center.
+			for (int d = 0; d < map.device_channels; d++) {
+				float sum = 0.0f;
+				for (int g = 0; g < ACM::GODOT_CHANNELS_MAX; g++) {
+					sum += map.gains[d][g];
+				}
+				CHECK(sum <= 1.71f); // The front speaker plus 0.707 of the center is the most.
+			}
+		}
+	}
 }
 
 } // namespace TestAudioChannelMap

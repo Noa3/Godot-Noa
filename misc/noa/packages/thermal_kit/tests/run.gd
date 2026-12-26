@@ -20,23 +20,24 @@ func check(ok: bool, what: String) -> void:
 
 func _initialize() -> void:
 	await process_frame  # let the root finish its setup
-	test_levels()
-	test_simulated_source()
-	test_android_source()
-	test_linux_source()
-	test_load_source()
-	test_rules_and_delays()
-	test_level_hysteresis()
-	test_reactions_resolution_fps()
-	test_game_changes_value_meanwhile()
-	test_two_rules_same_key()
-	test_property_and_group()
-	test_quality_cap()
-	test_event_reaction()
-	test_report_and_unavailable()
-	test_profile_resource_roundtrip()
-	test_merge_rules()
-	test_release_on_exit()
+	await test_levels()
+	await test_simulated_source()
+	await test_android_source()
+	await test_linux_source()
+	await test_load_source()
+	await test_rules_and_delays()
+	await test_level_hysteresis()
+	await test_reactions_resolution_fps()
+	await test_game_changes_value_meanwhile()
+	await test_two_rules_same_key()
+	await test_property_and_group()
+	await test_dynamic_resolution()
+	await test_quality_cap()
+	await test_event_reaction()
+	await test_report_and_unavailable()
+	await test_profile_resource_roundtrip()
+	await test_merge_rules()
+	await test_release_on_exit()
 	print("%d checks" % checks)
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
@@ -553,6 +554,88 @@ func test_quality_cap() -> void:
 	rq.set("level", 0)
 	g.queue_free()
 	await process_frame
+
+
+class FakeDynamicResolution:
+	extends Object
+	var enabled := false
+	var scale_cap := 0.0
+	var user_scale := 1.0
+	func get_user_scale() -> float:
+		return user_scale
+
+
+func test_dynamic_resolution() -> void:
+	# With the real DynamicResolution module the test uses it; without it a fake stands in with the same three members.
+	var fake: FakeDynamicResolution = null
+	var dr: Object
+	if Engine.has_singleton("DynamicResolution"):
+		dr = Engine.get_singleton("DynamicResolution")
+	else:
+		fake = FakeDynamicResolution.new()
+		Engine.register_singleton(&"DynamicResolution", fake)
+		dr = fake
+	var res := ThermalReactionResolution.new()
+	res.factor = 0.8
+	check(res.get_key() == "viewport::scaling_3d_scale", "dynamic resolution off: the reaction scales the viewport itself")
+	root.scaling_3d_scale = 0.9
+	dr.set("enabled", true)
+	if fake != null:
+		fake.user_scale = 0.9
+	check(res.get_key() == "DynamicResolution::scale_cap", "dynamic resolution on: the reaction uses its scale cap")
+	var user: float = dr.call("get_user_scale")
+	var g := make_governor(profile_with([rule(1, 0.0, 0.0, [res])]))
+	g.simulate(1)
+	run_for(g, 3)
+	check(is_equal_approx(float(dr.get("scale_cap")), user * 0.8), "scale_cap = player's scale %.2f x 0.8 (is %f)" % [user, float(dr.get("scale_cap"))])
+	if fake != null:
+		check(is_equal_approx(root.scaling_3d_scale, 0.9), "the viewport scale is not written by the reaction")
+		fake.user_scale = 1.0  # the player picks 1.0 in the menu: the cap follows at the next poll
+		run_for(g, 2)
+		check(is_equal_approx(fake.scale_cap, 0.8), "the cap follows a changed player scale (is %f)" % fake.scale_cap)
+		fake.user_scale = 0.9
+		run_for(g, 2)
+	# a floor
+	res.minimum_scale = 0.8
+	res.factor = 0.5
+	run_for(g, 2)
+	check(is_equal_approx(float(dr.get("scale_cap")), maxf(0.8, user * 0.5) if user >= 0.8 else user), "minimum_scale holds for the cap too (is %f)" % float(dr.get("scale_cap")))
+	res.minimum_scale = 0.5
+	res.factor = 0.8
+	run_for(g, 2)
+	# switching the dynamic resolution off while the rule is active: the cap is given back, the viewport is scaled instead
+	dr.set("enabled", false)
+	run_for(g, 3)
+	check(is_equal_approx(float(dr.get("scale_cap")), 0.0), "cap given back when dynamic resolution goes off (is %f)" % float(dr.get("scale_cap")))
+	var vp_now: float = root.scaling_3d_scale
+	check(is_equal_approx(vp_now, 0.9 * 0.8), "and the viewport takes over: 0.9 x 0.8 (is %f)" % vp_now)
+	dr.set("enabled", true)
+	run_for(g, 3)  # the viewport is given back; the cap waits until the dynamic resolution has seen the player's scale
+	check(is_equal_approx(root.scaling_3d_scale, 0.9), "switched on again: the viewport scale is given back (is %f)" % root.scaling_3d_scale)
+	await process_frame  # the dynamic resolution takes the new viewport scale as the player's scale
+	await process_frame
+	run_for(g, 3)
+	check(is_equal_approx(float(dr.call("get_user_scale")), 0.9), "the dynamic resolution knows the player's scale 0.9 (is %f)" % float(dr.call("get_user_scale")))
+	check(is_equal_approx(float(dr.get("scale_cap")), 0.9 * 0.8), "and the cap is 0.9 x 0.8 again (is %f)" % float(dr.get("scale_cap")))
+	g.simulate(0)
+	run_for(g, 10)
+	check(is_equal_approx(float(dr.get("scale_cap")), 0.0), "cap back to 0 when the rule ends (is %f)" % float(dr.get("scale_cap")))
+	# somebody else's lower cap stays
+	dr.set("scale_cap", 0.6)
+	g.simulate(1)
+	run_for(g, 3)
+	check(is_equal_approx(float(dr.get("scale_cap")), 0.6), "a lower cap of another system stays (is %f)" % float(dr.get("scale_cap")))
+	g.simulate(0)
+	run_for(g, 10)
+	check(is_equal_approx(float(dr.get("scale_cap")), 0.6), "and is given back as it was")
+	dr.set("scale_cap", 0.0)
+	dr.set("enabled", false)
+	g.queue_free()
+	await process_frame
+	if fake != null:
+		Engine.unregister_singleton(&"DynamicResolution")
+		fake.free()
+	root.scaling_3d_scale = 1.0
 
 
 class CountingReaction:

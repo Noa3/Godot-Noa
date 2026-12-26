@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioEffectDuck" inherits="AudioEffect" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Makes a bus quieter while another bus is loud (for example music under speech).
+	</brief_description>
+	<description>
+		Add this effect to the bus that should get quieter (for example [code]Music[/code]) and set [member sidechain] to the bus that triggers it (for example [code]Voice[/code]). While the side chain bus is louder than [member threshold_db], the effect lowers its own bus by [member duck_db]. When the side chain gets quiet again, it waits [member hold_ms] and then returns to normal volume over [member release_ms].
+		The mixer works through the buses from the right to the left of the bus list. A side chain bus to the [b]right[/b] of the bus with this effect is already finished when the effect runs, so the effect hears all of it, including its effects, its volume and the buses that send to it. A side chain bus to the left also works for sounds that play directly on it, but the effect then hears them before the effects and the volume of the side chain bus and without the buses that send to it, so the level differs a little. Both can send to [code]Master[/code] as usual. The side chain bus itself is not changed.
+		Unlike [AudioEffectCompressor] with a side chain, the effect has one simple setting for the amount, and the volume change is smooth, with no pumping on the pauses between words.
+		This class is part of the optional [code]audio_mixer[/code] module and can be left out of a build with [code]module_audio_mixer_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="attack_ms" type="float" setter="set_attack_ms" getter="get_attack_ms" default="20.0">
+			How fast the bus gets quieter, in milliseconds.
+		</member>
+		<member name="duck_db" type="float" setter="set_duck_db" getter="get_duck_db" default="-12.0">
+			How much quieter the bus gets, in decibels. [code]0[/code] means no change.
+		</member>
+		<member name="hold_ms" type="float" setter="set_hold_ms" getter="get_hold_ms" default="100.0">
+			The time the bus stays quiet after the side chain got quiet, in milliseconds. A longer time avoids that the music swells in every small pause of speech.
+		</member>
+		<member name="knee_db" type="float" setter="set_knee_db" getter="get_knee_db" default="6.0">
+			Width around [member threshold_db] in which the ducking sets in gradually, in decibels. [code]0[/code] switches at the threshold.
+		</member>
+		<member name="release_ms" type="float" setter="set_release_ms" getter="get_release_ms" default="600.0">
+			How fast the bus returns to normal volume, in milliseconds.
+		</member>
+		<member name="sidechain" type="StringName" setter="set_sidechain" getter="get_sidechain" default="&amp;&quot;&quot;">
+			The bus that triggers the ducking. Without a bus, nothing is ducked.
+		</member>
+		<member name="threshold_db" type="float" setter="set_threshold_db" getter="get_threshold_db" default="-30.0">
+			The level of the side chain bus above which the ducking starts, in decibels.
+		</member>
+	</members>
+</class>

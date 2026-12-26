@@ -1,0 +1,10 @@
+; Engine configuration file.
+; Test project for tools/godot-noa/test_content_packs.py (Godot-Noa: Content Packs).
+
+config_version=5
+
+[application]
+
+config/name="ContentPacksTest"
+run/main_scene="res://main.tscn"
+config/version="1.0"

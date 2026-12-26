@@ -220,6 +220,8 @@ func _load_nodes() -> void:
 				n["rest_occlusion"] = clampf(float(d.get("occlusion", 1.0)), 0.0, 1.0)
 				n["occlusion"] = n["rest_occlusion"]
 				n["occludes"] = [] # groups in which this mesh erases another one
+				n["track_bounds"] = false # set for meshes in an occlusion (layer and occluders): their bounds are kept in n["bounds"]
+				n["bounds"] = Rect2()
 				n["mask_only"] = bool(d.get("mask_only", false)) or bool(d.get("hidden", false))
 				n["vertices"] = n["rest_vertices"].duplicate()
 				var colors := PackedColorArray()
@@ -438,7 +440,11 @@ func _create_occlusion_group(mi: int) -> void:
 		erasers.append(e)
 		(_nodes[oi]["occludes"] as Array).append(_groups.size())
 	n["group"] = _groups.size()
-	_groups.append({"item": g, "masks": occluders, "members": [mi], "dirty": true, "order": 0.0, "kind": "occlusion", "erasers": erasers, "material": material})
+	n["track_bounds"] = true
+	for oi: int in occluders:
+		_nodes[oi]["track_bounds"] = true
+	_groups.append({"item": g, "masks": occluders, "members": [mi], "dirty": true, "order": 0.0, "kind": "occlusion", "erasers": erasers,
+			"material": material, "active": true, "draw_index": 0})
 	var it := RenderingServer.canvas_item_create()
 	_draw_items.append(it)
 	RenderingServer.canvas_item_set_parent(it, g)
@@ -459,7 +465,8 @@ render_mode blend_mul;
 uniform float amount = 1.0;
 void fragment() {
 	float cover = smoothstep(0.45, 0.55, texture(TEXTURE, UV).a * COLOR.a);
-	COLOR = vec4(1.0, 1.0, 1.0, 1.0 - cover * amount);
+	float keep = 1.0 - cover * amount;
+	COLOR = vec4(keep, keep, keep, keep); // the group's buffer holds premultiplied colors: scale them like the alpha
 }
 """
 	return _occlusion_shader_instance
@@ -854,6 +861,7 @@ func _evaluate_bindings() -> void:
 					n["occlusion"] = occ
 					if n["group"] >= 0 and _groups[n["group"]].has("material"):
 						(_groups[n["group"]]["material"] as ShaderMaterial).set_shader_parameter("amount", occ)
+						_groups[n["group"]]["dirty"] = true # an amount of 0 switches the group off
 				n["offsets"] = offs
 				if n["opacity"] != op:
 					n["opacity"] = op
@@ -965,6 +973,8 @@ func _evaluate_meshes() -> void:
 			n["vertices"] = v
 			n["geom_dirty"] = false
 			_rect_dirty = true
+			if n["track_bounds"]:
+				n["bounds"] = _bounds_of(v)
 			if n["group"] >= 0:
 				_upload_mesh(n)
 				_groups[n["group"]]["dirty"] = true
@@ -1018,7 +1028,7 @@ func _upload_mesh(n: Dictionary) -> void:
 
 func _upload_group(g: Dictionary) -> void:
 	if g.get("kind", "") == "occlusion":
-		_upload_erasers(g)
+		_update_occlusion(g)
 		return
 	var item: RID = g["item"]
 	RenderingServer.canvas_item_clear(item)
@@ -1029,18 +1039,61 @@ func _upload_group(g: Dictionary) -> void:
 				PackedInt32Array(), PackedFloat32Array(), _texture_rid(n))
 
 
-## The occluders of an occlusion group, drawn as they are now (their shape and how opaque they are).
-func _upload_erasers(g: Dictionary) -> void:
+## The bounds of a list of points.
+static func _bounds_of(pts: PackedVector2Array) -> Rect2:
+	if pts.is_empty():
+		return Rect2()
+	var lo := pts[0]
+	var hi := lo
+	for p in pts:
+		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	return Rect2(lo, hi - lo)
+
+
+## Brings an occlusion group up to date. The group (a buffer, a clear and a composite on the GPU) is only used while it can change
+## the picture: when the amount is 0, or no occluder with enough opacity overlaps the layer, the layer is drawn like any other mesh
+## (it moves out of the group and the group is hidden). Only the occluders that overlap the layer are drawn into the buffer, and each
+## one is given the area it can matter in as its rectangle, so the buffer is not fitted to a big occluder such as a head.
+func _update_occlusion(g: Dictionary) -> void:
+	var n: Dictionary = _nodes[g["members"][0]]
+	var layer_bounds: Rect2 = (n["bounds"] as Rect2).grow(2.0)
 	var occluders: Array = g["masks"]
+	var overlapping := []
 	for k in occluders.size():
-		var n: Dictionary = _nodes[occluders[k]]
+		var o: Dictionary = _nodes[occluders[k]]
+		var area := layer_bounds.intersection(o["bounds"])
+		var useful: bool = layer_bounds.intersects(o["bounds"], true) and _effective_opacity(o) > 0.46
+		RenderingServer.canvas_item_set_visible(g["erasers"][k], useful and not n["mask_only"])
+		if useful:
+			RenderingServer.canvas_item_set_custom_rect(g["erasers"][k], true, area.grow(2.0))
+			overlapping.append(k)
+	var active: bool = float(n["occlusion"]) > 0.001 and not overlapping.is_empty() and not n["mask_only"] and (n["vertices"] as PackedVector2Array).size() > 0
+	if active != g["active"]:
+		_set_occlusion_active(g, n, active)
+	if not active:
+		return
+	for k: int in overlapping:
+		var o: Dictionary = _nodes[occluders[k]]
 		var e: RID = g["erasers"][k]
 		RenderingServer.canvas_item_clear(e)
 		var colors := PackedColorArray()
-		colors.resize((n["vertices"] as PackedVector2Array).size())
-		colors.fill(Color(1, 1, 1, clampf(_effective_opacity(n), 0.0, 1.0)))
-		RenderingServer.canvas_item_add_triangle_array(e, n["indices"], n["vertices"], colors, n["uvs"],
-				PackedInt32Array(), PackedFloat32Array(), _texture_rid(n))
+		colors.resize((o["vertices"] as PackedVector2Array).size())
+		colors.fill(Color(1, 1, 1, clampf(_effective_opacity(o), 0.0, 1.0)))
+		RenderingServer.canvas_item_add_triangle_array(e, o["indices"], o["vertices"], colors, o["uvs"],
+				PackedInt32Array(), PackedFloat32Array(), _texture_rid(o))
+
+
+## Moves the layer's item between its group and the host (where it takes the group's place in the draw order).
+func _set_occlusion_active(g: Dictionary, n: Dictionary, active: bool) -> void:
+	g["active"] = active
+	RenderingServer.canvas_item_set_visible(g["item"], active)
+	if active:
+		RenderingServer.canvas_item_set_parent(n["item"], g["item"])
+		RenderingServer.canvas_item_set_draw_index(n["item"], 0)
+	else:
+		RenderingServer.canvas_item_set_parent(n["item"], _host.get_canvas_item())
+		RenderingServer.canvas_item_set_draw_index(n["item"], int(g["draw_index"]))
 
 
 ## A mesh's opacity with its parents' (what the picture is drawn with).
@@ -1094,6 +1147,7 @@ func _rebuild_layout() -> void:
 	for e: Array in entries:
 		if e[2] == 1:
 			RenderingServer.canvas_item_set_draw_index(e[3], index)
+			_groups[e[1]]["draw_index"] = index
 			index += 1
 			current = {}
 			continue
@@ -1127,11 +1181,16 @@ func _rebuild_layout() -> void:
 	for g: Dictionary in _groups:
 		var members: Array = g["members"].duplicate()
 		members.sort_custom(func(a: int, b: int) -> bool: return _nodes[a]["order"] < _nodes[b]["order"])
+		if g.get("kind", "") == "occlusion":
+			if g["active"]:
+				RenderingServer.canvas_item_set_draw_index(_nodes[members[0]]["item"], 0)
+			else: # drawn like an ordinary mesh, where the group would be
+				RenderingServer.canvas_item_set_draw_index(_nodes[members[0]]["item"], int(g["draw_index"]))
+			for k in (g["erasers"] as Array).size(): # the erasers come after the mesh they erase
+				RenderingServer.canvas_item_set_draw_index(g["erasers"][k], members.size() + k)
+			continue
 		for i in members.size():
 			RenderingServer.canvas_item_set_draw_index(_nodes[members[i]]["item"], i)
-		if g.get("kind", "") == "occlusion": # the erasers come after the mesh they erase
-			for k in (g["erasers"] as Array).size():
-				RenderingServer.canvas_item_set_draw_index(g["erasers"][k], members.size() + k)
 	_order_dirty = false
 
 

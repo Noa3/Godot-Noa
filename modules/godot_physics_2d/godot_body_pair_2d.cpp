@@ -240,6 +240,66 @@ bool GodotBodyPair2D::_test_ccd(real_t p_step, GodotBody2D *p_A, int p_shape_A, 
 	return true;
 }
 
+// `_test_ccd_shape` is the CCD_MODE_CAST_SHAPE counterpart of `_test_ccd`. The swept test of the old implementation
+// made contacts at the end of the motion, which are either missed (thin walls) or point the wrong way, so fast
+// bodies still passed through. Here the whole shape is swept along the motion: when it would reach B during this
+// step, the velocity of A is shortened so that A ends up slightly inside B next frame and is then pushed out by the
+// normal contact solver (same idea as the ray mode, but with the full shape and not only its front point).
+bool GodotBodyPair2D::_test_ccd_shape(real_t p_step, GodotBody2D *p_A, int p_shape_A, const Transform2D &p_xform_A, GodotBody2D *p_B, int p_shape_B, const Transform2D &p_xform_B) {
+	// Work with the motion of A relative to B.
+	const Vector2 relative_velocity = p_A->get_linear_velocity() - p_B->get_linear_velocity();
+	const Vector2 motion = relative_velocity * p_step;
+	const real_t mlen = motion.length();
+	if (mlen < CMP_EPSILON) {
+		return false;
+	}
+	const Vector2 mnormal = motion / mlen;
+
+	real_t min = 0.0, max = 0.0;
+	p_A->get_shape(p_shape_A)->project_rangev(mnormal, p_xform_A, min, max);
+	const real_t extent = max - min;
+
+	// Slow bodies cannot tunnel, the normal contacts are enough.
+	if (mlen <= extent * 0.3) {
+		return false;
+	}
+
+	GodotShape2D *shape_A = p_A->get_shape(p_shape_A);
+	GodotShape2D *shape_B = p_B->get_shape(p_shape_B);
+
+	const auto swept_hits = [&](real_t p_fraction) {
+		return GodotCollisionSolver2D::solve(shape_A, p_xform_A, motion * p_fraction, shape_B, p_xform_B, Vector2(), nullptr, nullptr);
+	};
+
+	if (!swept_hits(1.0)) {
+		return false;
+	}
+
+	// Check one-way collision based on motion direction.
+	if (shape_A->allows_one_way_collision() && p_B->is_shape_set_as_one_way_collision(p_shape_B)) {
+		Vector2 direction = p_xform_B.basis_xform(p_B->get_shape_one_way_collision_direction(p_shape_B)).normalized();
+		if (direction.dot(mnormal) < CMP_EPSILON) {
+			return false;
+		}
+	}
+
+	// The swept volume only grows with the fraction, so bisect for the first fraction that touches B.
+	real_t lo = 0.0, hi = 1.0;
+	for (int i = 0; i < 10; i++) {
+		const real_t mid = (lo + hi) * 0.5;
+		if (swept_hits(mid)) {
+			hi = mid;
+		} else {
+			lo = mid;
+		}
+	}
+
+	// End up slightly inside B (1 % of the size of A along the motion), like the ray mode does.
+	const real_t newlen = mlen * hi + extent * 0.01;
+	p_A->set_linear_velocity(p_B->get_linear_velocity() + mnormal * (newlen / p_step));
+	return true;
+}
+
 real_t combine_bounce(GodotBody2D *A, GodotBody2D *B) {
 	return CLAMP(A->get_bounce() + B->get_bounce(), 0, 1);
 }
@@ -287,10 +347,12 @@ bool GodotBodyPair2D::setup(real_t p_step) {
 
 	Vector2 motion_A, motion_B;
 
-	if (A->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_SHAPE) {
+	// Dynamic bodies with CCD_MODE_CAST_SHAPE are handled by `_test_ccd_shape`; only kinematic bodies
+	// still sweep their shapes to push dynamic bodies out of their way.
+	if (A->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_SHAPE && A->get_mode() == PS2DE::BODY_MODE_KINEMATIC) {
 		motion_A = A->get_motion();
 	}
-	if (B->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_SHAPE) {
+	if (B->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_SHAPE && B->get_mode() == PS2DE::BODY_MODE_KINEMATIC) {
 		motion_B = B->get_motion();
 	}
 
@@ -300,12 +362,12 @@ bool GodotBodyPair2D::setup(real_t p_step) {
 	if (!collided) {
 		oneway_disabled = false;
 
-		if (A->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_RAY && collide_A) {
+		if (A->get_continuous_collision_detection_mode() != PS2DE::CCD_MODE_DISABLED && collide_A) {
 			check_ccd = true;
 			return true;
 		}
 
-		if (B->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_RAY && collide_B) {
+		if (B->get_continuous_collision_detection_mode() != PS2DE::CCD_MODE_DISABLED && collide_B) {
 			check_ccd = true;
 			return true;
 		}
@@ -377,10 +439,14 @@ bool GodotBodyPair2D::pre_solve(real_t p_step) {
 
 			if (A->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_RAY && collide_A) {
 				_test_ccd(p_step, A, shape_A, xform_A, B, shape_B, xform_B);
+			} else if (A->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_SHAPE && collide_A) {
+				_test_ccd_shape(p_step, A, shape_A, xform_A, B, shape_B, xform_B);
 			}
 
 			if (B->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_RAY && collide_B) {
 				_test_ccd(p_step, B, shape_B, xform_B, A, shape_A, xform_A);
+			} else if (B->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_SHAPE && collide_B) {
+				_test_ccd_shape(p_step, B, shape_B, xform_B, A, shape_A, xform_A);
 			}
 		}
 

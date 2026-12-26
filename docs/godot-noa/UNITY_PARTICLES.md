@@ -49,31 +49,31 @@ Spalte "Stand": **ja** = gleiches Ergebnis, **nah** = ähnlich, Unterschiede in 
 | Shape: Randomize Direction, Spherize Direction, Randomize Position | `emission_randomize_direction`, `emission_spherize_direction`, `emission_randomize_position` | ja | **neu** |
 | Velocity over Lifetime: Linear (X, Y, Z, Local / World) | `directional_velocity_curve` | ja | |
 | Velocity over Lifetime: Orbital, Radial | `orbit_velocity`, `radial_velocity` | nah | |
-| Velocity over Lifetime: Speed Modifier | - | fehlt | PR 2 |
-| Limit Velocity over Lifetime | `velocity_limit_curve`, `damping` | nah | PR 2 prüft |
+| Velocity over Lifetime: Speed Modifier | `speed_modifier_curve` | ja | **neu** (PR 2) |
+| Limit Velocity over Lifetime | `velocity_limit_curve` (Obergrenze der Geschwindigkeit), `damping` | nah | Unitys "Dampen" und Achsen einzeln fehlen |
 | Inherit Velocity | `inherit_velocity_ratio` | nah | nur Konstante |
 | Lifetime by Emitter Speed | - | fehlt | selten |
-| Force over Lifetime | `gravity`, `linear_accel`, `radial_accel`, `tangential_accel` | nah | X/Y/Z-Kurven fehlen, PR 2 |
+| Force over Lifetime (X/Y/Z, Local/World) | `force_curve`, `force_scale`, `particle_flag_force_local_space` | ja | **neu** (PR 2); "Randomize" fehlt |
 | Color over Lifetime | `color_ramp` | ja | |
-| Color by Speed | - | fehlt | PR 2 |
+| Color by Speed | `color_by_speed_ramp`, `color_by_speed_range` | ja | **neu** (PR 2) |
 | Size over Lifetime | `scale_curve` (auch XYZ) | ja | |
 | Size by Speed | `scale_over_velocity` | nah | |
 | Rotation over Lifetime | `angular_velocity` + Kurve | ja | |
-| Rotation by Speed | - | fehlt | PR 2 |
+| Rotation by Speed | `rotation_by_speed_curve`, `rotation_by_speed_range` | ja | **neu** (PR 2) |
 | External Forces (Wind Zones) | - | fehlt | Wind-Kit-Paket prüfen |
-| Noise (Strength, Frequency, Scroll, Damping, Octaves) | `turbulence_*` | nah | PR 2 |
+| Noise (Strength, Frequency, Scroll, Damping, Octaves) | `noise_*` (und das alte `turbulence_*`) | nah | **neu** (PR 2), eigene Rechnung (Wertrauschen), Unitys genaue Formel ist nicht dokumentiert; Remap, Quality, Strength-Kurve, Rotation/Size Amount fehlen |
 | Collision: Planes / World | `GPUParticlesCollision3D` (SDF, Heightfield, Box, Sphere) | nah | keine Physik-Körper; Bounce, Dampen: ja |
 | Collision: Lifetime Loss, Kill | `collision_mode` (Hide on contact) | nah | |
 | Triggers | - | fehlt | PR 6 geprüft |
 | Sub Emitters (Birth, Collision, Death) | `sub_emitter_*` | nah | Manual und "Inherit" fehlen |
 | Texture Sheet Animation: Grid, Whole Sheet | `anim_speed`, `anim_offset`, `particles_anim_h_frames` im Material | nah | Import rechnet Zyklen um |
-| Texture Sheet Animation: Single Row, Random Row | - | fehlt | PR 2 |
+| Texture Sheet Animation: Single Row, Random Row | `anim_row_mode`, `anim_rows`, `anim_row` | ja | **neu** (PR 2) |
 | Lights | - | fehlt | selten und teuer, später |
 | Trails (Ratio, Lifetime, Width, Color) | `trail_enabled`, `trail_lifetime`, Ribbon-/Tube-Mesh | nah | |
 | Custom Data | - | fehlt | `userdata`, später |
 | Renderer: Billboard, Mesh | `draw_pass_1`, `BILLBOARD_PARTICLES` | ja | |
-| Renderer: Stretched Billboard | - | fehlt | PR 2 (Speed Scale, Length Scale) |
-| Renderer: Horizontal / Vertical Billboard | `transform_align`, Ausrichtung im Material | nah | |
+| Renderer: Stretched Billboard (Length Scale, Speed Scale) | `particle_flag_stretch_to_velocity`, `stretch_length_scale`, `stretch_speed_scale` + `transform_align = Z_BILLBOARD_Y_TO_VELOCITY` | ja | **neu** (PR 2); Material ohne Billboard-Modus |
+| Renderer: Horizontal / Vertical Billboard | `QuadMesh.orientation = FACE_Y` / `BILLBOARD_FIXED_Y` | ja | |
 | Renderer: Sort Mode, Min/Max Size, Pivot, Flip | `draw_order` | nah | Rest fehlt |
 | Renderer: Material, Cast/Receive Shadows | Material, `GeometryInstance3D` | ja | |
 
@@ -86,9 +86,20 @@ Der Shader enthält den neuen Code nur, wenn eine neue Form oder der Schalter ge
 
 Test: `tests/unity_particles/shapes_test.gd` rendert jede neue Form von der Seite (Befehl steht im Kopf der Datei) und speichert ein Bild.
 
+## Stand PR 2 (Module im Material)
+
+Neu im `ParticleProcessMaterial`, Gruppe "Unity Modules": Force over Lifetime, Speed Modifier, Color by Speed, Rotation by Speed, Noise, Texture-Sheet-Zeilen und gestrecktes Billboard. Alle sind aus, solange nichts gesetzt ist; der Shader enthält ihren Code nur, wenn sie benutzt werden (je ein Bit im Shader-Schlüssel, die Struktur bleibt unter 64 Bit).
+
+Wichtig für den Bau von Hand und den Import:
+- **Kurven brauchen den richtigen Wertebereich.** `Curve` klemmt auf `min_value`/`max_value` (Standard 0 bis 1). Eine Kraft von 4 m/s² oder 720 Grad/s braucht `max_value = 4` beziehungsweise `720`, sonst wird sie auf 1 abgeschnitten. Der Import setzt den Bereich aus den Unity-Kurven.
+- **Gestrecktes Billboard** braucht `GPUParticles3D.transform_align = Z_BILLBOARD_Y_TO_VELOCITY` und ein Material ohne Billboard-Modus (die Engine dreht das Quad zur Kamera und entlang der Geschwindigkeit, das Partikelmaterial stellt die Länge).
+- **Texture Sheet Zeilen:** `anim_rows` muss gleich `particles_anim_v_frames` des Materials sein.
+
+Test: `tests/unity_particles/modules_test.gd` (zwölf Zellen mit je einem Modul und seinem Gegenstück ohne), Bilder für Vulkan und OpenGL in `/mnt/project-files/unity-particles/`.
+
 ## Plan der weiteren Schritte
 
-1. **PR 2, Material:** Kraft über Lebensdauer (X/Y/Z-Kurven), Speed Modifier, Limit Velocity, Farbe und Rotation nach Tempo, Noise nach Unitys Parametern, Texture Sheet (Single / Random Row), Stretched Billboard.
+1. ~~**PR 2, Material:**~~ Kraft über Lebensdauer, Speed Modifier, Farbe und Rotation nach Tempo, Noise, Texture-Sheet-Zeilen, gestrecktes Billboard (dieser Stand).
 2. **PR 3, `ParticleSystem3D`:** Dauer, Schleife, Start-Verzögerung, Bursts, Rate over Distance, `Play/Stop/Pause/Emit/Clear` wie bei Unity (für die C#-Schicht aus PR 7).
 3. **PR 4, Import:** `.unity`/`.prefab` lesen (`ParticleSystem`, `ParticleSystemRenderer`), Kurven und Verläufe in Texturen backen, den Rest im Importbericht nennen. Baut auf `modules/unity_import` (PR 7) auf.
 4. **PR 5, Tempo:** viele kleine Systeme, Schlafen und Culling außerhalb des Bildes, Pool, gemeinsame Draw Calls. Erst messen.

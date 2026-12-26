@@ -124,6 +124,22 @@ void ParticleProcessMaterial::init_shaders() {
 	shader_names->emission_ring_cone_angle = "emission_ring_cone_angle";
 	shader_names->emission_shape_offset = "emission_shape_offset";
 	shader_names->emission_shape_scale = "emission_shape_scale";
+	shader_names->force_curve = "force_curve";
+	shader_names->force_scale = "force_scale";
+	shader_names->speed_modifier_curve = "speed_modifier_curve";
+	shader_names->color_by_speed_ramp = "color_by_speed_ramp";
+	shader_names->color_by_speed_range = "color_by_speed_range";
+	shader_names->rotation_by_speed_curve = "rotation_by_speed_curve";
+	shader_names->rotation_by_speed_range = "rotation_by_speed_range";
+	shader_names->noise_strength = "noise_strength";
+	shader_names->noise_frequency = "noise_frequency";
+	shader_names->noise_scroll_speed = "noise_scroll_speed";
+	shader_names->noise_octaves = "noise_octaves";
+	shader_names->noise_damping = "noise_damping";
+	shader_names->anim_rows = "anim_rows";
+	shader_names->anim_row = "anim_row";
+	shader_names->stretch_length_scale = "stretch_length_scale";
+	shader_names->stretch_speed_scale = "stretch_speed_scale";
 	shader_names->emission_cone_angle = "emission_cone_angle";
 	shader_names->emission_cone_length = "emission_cone_length";
 	shader_names->emission_shape_radius = "emission_shape_radius";
@@ -434,6 +450,71 @@ void ParticleProcessMaterial::_update_shader() {
 	}
 	if (velocity_limit_curve.is_valid()) {
 		code += "uniform sampler2D velocity_limit_curve : repeat_disable;\n";
+	}
+	if (force_curve.is_valid()) {
+		code += "uniform sampler2D force_curve : repeat_disable;\n";
+		code += "uniform float force_scale = 1.0;\n";
+	}
+	if (speed_modifier_curve.is_valid()) {
+		code += "uniform sampler2D speed_modifier_curve : repeat_disable;\n";
+	}
+	if (color_by_speed_ramp.is_valid()) {
+		code += "uniform sampler2D color_by_speed_ramp : repeat_disable;\n";
+		code += "uniform vec2 color_by_speed_range = vec2(0.0, 1.0);\n";
+	}
+	if (rotation_by_speed_curve.is_valid()) {
+		code += "uniform sampler2D rotation_by_speed_curve : repeat_disable;\n";
+		code += "uniform vec2 rotation_by_speed_range = vec2(0.0, 1.0);\n";
+	}
+	if (noise_enabled) {
+		code += "uniform float noise_strength = 1.0;\n";
+		code += "uniform float noise_frequency = 0.5;\n";
+		code += "uniform float noise_scroll_speed = 0.0;\n";
+		code += "uniform int noise_octaves = 1;\n";
+		code += "uniform float noise_damping = 0.0;\n";
+		code += "\n";
+		code += "float unity_noise_hash(vec3 p) {\n";
+		code += "	p = fract(p * vec3(0.1031, 0.1030, 0.0973));\n";
+		code += "	p += dot(p, p.yxz + 33.33);\n";
+		code += "	return fract((p.x + p.y) * p.z);\n";
+		code += "}\n";
+		code += "float unity_value_noise(vec3 p) {\n";
+		code += "	vec3 i = floor(p);\n";
+		code += "	vec3 f = fract(p);\n";
+		code += "	f = f * f * (3.0 - 2.0 * f);\n";
+		code += "	float n000 = unity_noise_hash(i);\n";
+		code += "	float n100 = unity_noise_hash(i + vec3(1.0, 0.0, 0.0));\n";
+		code += "	float n010 = unity_noise_hash(i + vec3(0.0, 1.0, 0.0));\n";
+		code += "	float n110 = unity_noise_hash(i + vec3(1.0, 1.0, 0.0));\n";
+		code += "	float n001 = unity_noise_hash(i + vec3(0.0, 0.0, 1.0));\n";
+		code += "	float n101 = unity_noise_hash(i + vec3(1.0, 0.0, 1.0));\n";
+		code += "	float n011 = unity_noise_hash(i + vec3(0.0, 1.0, 1.0));\n";
+		code += "	float n111 = unity_noise_hash(i + vec3(1.0, 1.0, 1.0));\n";
+		code += "	return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y), mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);\n";
+		code += "}\n";
+		code += "float unity_noise_fbm(vec3 p) {\n";
+		code += "	float sum = 0.0;\n";
+		code += "	float amp = 0.5;\n";
+		code += "	float norm = 0.0;\n";
+		code += "	for (int o = 0; o < noise_octaves; o++) {\n";
+		code += "		sum += unity_value_noise(p) * amp;\n";
+		code += "		norm += amp;\n";
+		code += "		p = p * 2.0 + vec3(17.0, 31.0, 7.0);\n";
+		code += "		amp *= 0.5;\n";
+		code += "	}\n";
+		code += "	return sum / norm;\n";
+		code += "}\n";
+		code += "vec3 unity_noise_vector(vec3 p) {\n";
+		code += "	return vec3(unity_noise_fbm(p), unity_noise_fbm(p + vec3(31.4, 17.3, 9.2)), unity_noise_fbm(p + vec3(11.1, 53.7, 27.9))) * 2.0 - 1.0;\n";
+		code += "}\n\n";
+	}
+	if (anim_row_mode != ANIM_ROW_WHOLE_SHEET) {
+		code += "uniform int anim_rows = 1;\n";
+		code += "uniform int anim_row = 0;\n";
+	}
+	if (particle_flags[PARTICLE_FLAG_STRETCH_TO_VELOCITY]) {
+		code += "uniform float stretch_length_scale = 2.0;\n";
+		code += "uniform float stretch_speed_scale = 0.0;\n";
 	}
 
 	if (collision_mode == COLLISION_RIGID) {
@@ -1031,6 +1112,9 @@ void ParticleProcessMaterial::_update_shader() {
 	code += "		CUSTOM.x = dynamic_params.angle;\n";
 	// Accumulated angle from angular velocity is stored in userdata W
 	code += "		USERDATA1.w = 0.0;\n";
+	if (rotation_by_speed_curve.is_valid()) {
+		code += "		USERDATA3 = vec4(0.0);\n";
+	}
 	code += "	}\n";
 	code += "	COLOR = params.color;\n";
 	code += "	if (RESTART_ROT_SCALE) {\n";
@@ -1165,6 +1249,13 @@ void ParticleProcessMaterial::_update_shader() {
 	code += "		// Copied from previous version.\n";
 	code += "		vec3 pos = TRANSFORM[3].xyz;\n";
 	code += "		force = gravity;\n";
+	if (force_curve.is_valid()) {
+		code += "		vec3 unity_force = texture(force_curve, vec2(lifetime_percent)).xyz * force_scale;\n";
+		if (particle_flags[PARTICLE_FLAG_FORCE_LOCAL_SPACE]) {
+			code += "		unity_force = (EMISSION_TRANSFORM * vec4(unity_force, 0.0)).xyz;\n";
+		}
+		code += "		force += unity_force;\n";
+	}
 	code += "		// Apply linear acceleration.\n";
 	code += "		force += length(USERDATA1.xyz) > 0.0 ? normalize(USERDATA1.xyz) * physics_params.linear_accel : vec3(0.0);\n";
 	code += "		// Apply radial acceleration.\n";
@@ -1251,6 +1342,13 @@ void ParticleProcessMaterial::_update_shader() {
 		code += "		controlled_displacement = mix(controlled_displacement, normalize(noise_direction) * vel_mag * (1.0 + (1.0 - vel_infl) * 0.2), vel_infl);\n";
 		code += "	}\n";
 	}
+	if (noise_enabled) {
+		code += "	{\n";
+		code += "		float noise_s = noise_strength * (noise_damping > 0.5 ? 1.0 / max(noise_frequency, 0.0001) : 1.0);\n";
+		code += "		vec3 noise_p = TRANSFORM[3].xyz * noise_frequency + vec3(0.0, 0.0, TIME * noise_scroll_speed);\n";
+		code += "		controlled_displacement += unity_noise_vector(noise_p) * noise_s;\n";
+		code += "	}\n";
+	}
 	code += "	vec3 final_velocity = controlled_displacement + USERDATA1.xyz;\n\n";
 
 	if (velocity_limit_curve.is_valid()) {
@@ -1258,6 +1356,10 @@ void ParticleProcessMaterial::_update_shader() {
 		code += "	if (length(final_velocity) > 0.001) {\n";
 		code += "		final_velocity = normalize(final_velocity) * min(abs(length(final_velocity)), abs(texture(velocity_limit_curve, vec2(lifetime_percent)).r));\n";
 		code += "	}\n\n";
+	}
+
+	if (speed_modifier_curve.is_valid()) {
+		code += "	final_velocity *= texture(speed_modifier_curve, vec2(lifetime_percent)).r;\n\n";
 	}
 
 	if (particle_flags[PARTICLE_FLAG_DISABLE_Z]) {
@@ -1280,7 +1382,18 @@ void ParticleProcessMaterial::_update_shader() {
 		code += "	base_angle += CUSTOM.y * LIFETIME * dynamic_params.angular_velocity;\n";
 		code += "	CUSTOM.x = base_angle * degree_to_rad;\n";
 	}
-	code += "	COLOR = params.color;\n\n";
+	if (rotation_by_speed_curve.is_valid()) {
+		code += "	{\n";
+		code += "		float rbs_t = clamp((length(final_velocity) - rotation_by_speed_range.x) / max(rotation_by_speed_range.y - rotation_by_speed_range.x, 0.0001), 0.0, 1.0);\n";
+		code += "		USERDATA3.x += texture(rotation_by_speed_curve, vec2(rbs_t)).r * DELTA;\n";
+		code += "		CUSTOM.x += USERDATA3.x * degree_to_rad;\n";
+		code += "	}\n";
+	}
+	code += "	COLOR = params.color;\n";
+	if (color_by_speed_ramp.is_valid()) {
+		code += "	COLOR *= texture(color_by_speed_ramp, vec2(clamp((length(final_velocity) - color_by_speed_range.x) / max(color_by_speed_range.y - color_by_speed_range.x, 0.0001), 0.0, 1.0)));\n";
+	}
+	code += "\n";
 
 	if (particle_flags[PARTICLE_FLAG_DISABLE_Z]) {
 		if (particle_flags[PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY]) {
@@ -1359,7 +1472,21 @@ void ParticleProcessMaterial::_update_shader() {
 	code += "		TRANSFORM[2].xyz *= max(abs(params.scale.z), scale_minimum);\n";
 	code += "	}\n";
 	code += "\n";
-	code += "	CUSTOM.z = params.animation_offset + lifetime_percent * params.animation_speed;\n\n";
+	if (anim_row_mode == ANIM_ROW_WHOLE_SHEET) {
+		code += "	CUSTOM.z = params.animation_offset + lifetime_percent * params.animation_speed;\n\n";
+	} else {
+		code += "	{\n";
+		code += "		float frame_time = params.animation_offset + lifetime_percent * params.animation_speed;\n";
+		code += "		float rows = float(max(anim_rows, 1));\n";
+		if (anim_row_mode == ANIM_ROW_RANDOM) {
+			code += "		uint row_seed = hash(NUMBER + uint(7) + RANDOM_SEED);\n";
+			code += "		float row = floor(rand_from_seed(row_seed) * rows);\n";
+		} else {
+			code += "		float row = float(clamp(anim_row, 0, max(anim_rows, 1) - 1));\n";
+		}
+		code += "		CUSTOM.z = (row + (frame_time - floor(frame_time))) / rows;\n";
+		code += "	}\n\n";
+	}
 	if (using_rotation_velocity_3d && !particle_flags[PARTICLE_FLAG_DISABLE_Z]) {
 		if (rotation_velocity_3d_curve.is_valid()) {
 			code += "	dynamic_params.rotation_velocity_3d *= texture(rotation_velocity_3d_curve, vec2(lifetime_percent)).xyz;\n";
@@ -1412,6 +1539,16 @@ void ParticleProcessMaterial::_update_shader() {
 		TRANSFORM[3] = origin;
 	}
 )";
+	}
+
+	if (particle_flags[PARTICLE_FLAG_STRETCH_TO_VELOCITY]) {
+		code += "	{\n";
+		code += "		// Stretched billboard: the Y axis points along the velocity and is as long as Unity's length scale and speed scale say.\n";
+		code += "		float stretch_speed = length(final_velocity);\n";
+		code += "		vec3 stretch_dir = stretch_speed > 0.0001 ? final_velocity / stretch_speed : normalize_or_else(TRANSFORM[1].xyz, vec3(0.0, 1.0, 0.0));\n";
+		code += "		float stretch_size = max(length(TRANSFORM[1].xyz), 0.001);\n";
+		code += "		TRANSFORM[1].xyz = stretch_dir * (stretch_size * stretch_length_scale + stretch_speed * stretch_speed_scale);\n";
+		code += "	}\n\n";
 	}
 
 	if (sub_emitter_mode != SUB_EMITTER_DISABLED && !RenderingServer::get_singleton()->is_low_end()) {
@@ -1867,6 +2004,183 @@ void ParticleProcessMaterial::set_emission_curve(const Ref<Texture2D> &p_texture
 
 Ref<Texture2D> ParticleProcessMaterial::get_emission_curve() const {
 	return emission_curve;
+}
+
+void ParticleProcessMaterial::set_force_curve(const Ref<Texture2D> &p_texture) {
+	force_curve = p_texture;
+	Variant tex_rid = p_texture.is_valid() ? Variant(p_texture->get_rid()) : Variant();
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->force_curve, tex_rid);
+	_queue_shader_change();
+	notify_property_list_changed();
+}
+
+Ref<Texture2D> ParticleProcessMaterial::get_force_curve() const {
+	return force_curve;
+}
+
+void ParticleProcessMaterial::set_force_scale(real_t p_scale) {
+	force_scale = p_scale;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->force_scale, p_scale);
+}
+
+real_t ParticleProcessMaterial::get_force_scale() const {
+	return force_scale;
+}
+
+void ParticleProcessMaterial::set_speed_modifier_curve(const Ref<Texture2D> &p_texture) {
+	speed_modifier_curve = p_texture;
+	Variant tex_rid = p_texture.is_valid() ? Variant(p_texture->get_rid()) : Variant();
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->speed_modifier_curve, tex_rid);
+	_queue_shader_change();
+	notify_property_list_changed();
+}
+
+Ref<Texture2D> ParticleProcessMaterial::get_speed_modifier_curve() const {
+	return speed_modifier_curve;
+}
+
+void ParticleProcessMaterial::set_color_by_speed_ramp(const Ref<Texture2D> &p_texture) {
+	color_by_speed_ramp = p_texture;
+	Variant tex_rid = p_texture.is_valid() ? Variant(p_texture->get_rid()) : Variant();
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->color_by_speed_ramp, tex_rid);
+	_queue_shader_change();
+	notify_property_list_changed();
+}
+
+Ref<Texture2D> ParticleProcessMaterial::get_color_by_speed_ramp() const {
+	return color_by_speed_ramp;
+}
+
+void ParticleProcessMaterial::set_color_by_speed_range(const Vector2 &p_range) {
+	color_by_speed_range = p_range;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->color_by_speed_range, p_range);
+}
+
+Vector2 ParticleProcessMaterial::get_color_by_speed_range() const {
+	return color_by_speed_range;
+}
+
+void ParticleProcessMaterial::set_rotation_by_speed_curve(const Ref<Texture2D> &p_texture) {
+	rotation_by_speed_curve = p_texture;
+	Variant tex_rid = p_texture.is_valid() ? Variant(p_texture->get_rid()) : Variant();
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->rotation_by_speed_curve, tex_rid);
+	_queue_shader_change();
+	notify_property_list_changed();
+}
+
+Ref<Texture2D> ParticleProcessMaterial::get_rotation_by_speed_curve() const {
+	return rotation_by_speed_curve;
+}
+
+void ParticleProcessMaterial::set_rotation_by_speed_range(const Vector2 &p_range) {
+	rotation_by_speed_range = p_range;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->rotation_by_speed_range, p_range);
+}
+
+Vector2 ParticleProcessMaterial::get_rotation_by_speed_range() const {
+	return rotation_by_speed_range;
+}
+
+void ParticleProcessMaterial::set_noise_enabled(bool p_enabled) {
+	noise_enabled = p_enabled;
+	_queue_shader_change();
+	notify_property_list_changed();
+}
+
+bool ParticleProcessMaterial::is_noise_enabled() const {
+	return noise_enabled;
+}
+
+void ParticleProcessMaterial::set_noise_strength(real_t p_strength) {
+	noise_strength = p_strength;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->noise_strength, p_strength);
+}
+
+real_t ParticleProcessMaterial::get_noise_strength() const {
+	return noise_strength;
+}
+
+void ParticleProcessMaterial::set_noise_frequency(real_t p_frequency) {
+	noise_frequency = p_frequency;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->noise_frequency, p_frequency);
+}
+
+real_t ParticleProcessMaterial::get_noise_frequency() const {
+	return noise_frequency;
+}
+
+void ParticleProcessMaterial::set_noise_scroll_speed(real_t p_speed) {
+	noise_scroll_speed = p_speed;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->noise_scroll_speed, p_speed);
+}
+
+real_t ParticleProcessMaterial::get_noise_scroll_speed() const {
+	return noise_scroll_speed;
+}
+
+void ParticleProcessMaterial::set_noise_octaves(int p_octaves) {
+	noise_octaves = p_octaves;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->noise_octaves, p_octaves);
+}
+
+int ParticleProcessMaterial::get_noise_octaves() const {
+	return noise_octaves;
+}
+
+void ParticleProcessMaterial::set_noise_damping(bool p_damping) {
+	noise_damping = p_damping;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->noise_damping, p_damping ? 1.0f : 0.0f);
+}
+
+bool ParticleProcessMaterial::get_noise_damping() const {
+	return noise_damping;
+}
+
+void ParticleProcessMaterial::set_anim_row_mode(AnimRowMode p_mode) {
+	ERR_FAIL_INDEX(p_mode, ANIM_ROW_MAX);
+	anim_row_mode = p_mode;
+	_queue_shader_change();
+	notify_property_list_changed();
+}
+
+ParticleProcessMaterial::AnimRowMode ParticleProcessMaterial::get_anim_row_mode() const {
+	return anim_row_mode;
+}
+
+void ParticleProcessMaterial::set_anim_rows(int p_rows) {
+	anim_rows = p_rows;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->anim_rows, p_rows);
+}
+
+int ParticleProcessMaterial::get_anim_rows() const {
+	return anim_rows;
+}
+
+void ParticleProcessMaterial::set_anim_row(int p_row) {
+	anim_row = p_row;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->anim_row, p_row);
+}
+
+int ParticleProcessMaterial::get_anim_row() const {
+	return anim_row;
+}
+
+void ParticleProcessMaterial::set_stretch_length_scale(real_t p_scale) {
+	stretch_length_scale = p_scale;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->stretch_length_scale, p_scale);
+}
+
+real_t ParticleProcessMaterial::get_stretch_length_scale() const {
+	return stretch_length_scale;
+}
+
+void ParticleProcessMaterial::set_stretch_speed_scale(real_t p_scale) {
+	stretch_speed_scale = p_scale;
+	RenderingServer::get_singleton()->material_set_param(_get_material(), shader_names->stretch_speed_scale, p_scale);
+}
+
+real_t ParticleProcessMaterial::get_stretch_speed_scale() const {
+	return stretch_speed_scale;
 }
 
 void ParticleProcessMaterial::set_velocity_limit_curve(const Ref<Texture2D> &p_texture) {
@@ -2357,6 +2671,18 @@ void ParticleProcessMaterial::_validate_property(PropertyInfo &p_property) const
 		if (emission_shape != EMISSION_SHAPE_BOX && emission_shape != EMISSION_SHAPE_RECTANGLE) {
 			p_property.usage = PROPERTY_USAGE_NONE;
 		}
+	} else if (p_property.name.begins_with("noise_") && p_property.name != "noise_enabled") {
+		if (!noise_enabled) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	} else if (p_property.name == "anim_rows") {
+		if (anim_row_mode == ANIM_ROW_WHOLE_SHEET) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
+	} else if (p_property.name == "anim_row") {
+		if (anim_row_mode != ANIM_ROW_SINGLE) {
+			p_property.usage = PROPERTY_USAGE_NONE;
+		}
 	} else if (p_property.name == "emission_cone_angle" || p_property.name == "emission_cone_length") {
 		if (emission_shape != EMISSION_SHAPE_CONE) {
 			p_property.usage = PROPERTY_USAGE_NONE;
@@ -2667,6 +2993,42 @@ void ParticleProcessMaterial::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_color_initial_ramp", "ramp"), &ParticleProcessMaterial::set_color_initial_ramp);
 	ClassDB::bind_method(D_METHOD("get_color_initial_ramp"), &ParticleProcessMaterial::get_color_initial_ramp);
 
+	ClassDB::bind_method(D_METHOD("set_force_curve", "curve"), &ParticleProcessMaterial::set_force_curve);
+	ClassDB::bind_method(D_METHOD("get_force_curve"), &ParticleProcessMaterial::get_force_curve);
+	ClassDB::bind_method(D_METHOD("set_force_scale", "scale"), &ParticleProcessMaterial::set_force_scale);
+	ClassDB::bind_method(D_METHOD("get_force_scale"), &ParticleProcessMaterial::get_force_scale);
+	ClassDB::bind_method(D_METHOD("set_speed_modifier_curve", "curve"), &ParticleProcessMaterial::set_speed_modifier_curve);
+	ClassDB::bind_method(D_METHOD("get_speed_modifier_curve"), &ParticleProcessMaterial::get_speed_modifier_curve);
+	ClassDB::bind_method(D_METHOD("set_color_by_speed_ramp", "ramp"), &ParticleProcessMaterial::set_color_by_speed_ramp);
+	ClassDB::bind_method(D_METHOD("get_color_by_speed_ramp"), &ParticleProcessMaterial::get_color_by_speed_ramp);
+	ClassDB::bind_method(D_METHOD("set_color_by_speed_range", "range"), &ParticleProcessMaterial::set_color_by_speed_range);
+	ClassDB::bind_method(D_METHOD("get_color_by_speed_range"), &ParticleProcessMaterial::get_color_by_speed_range);
+	ClassDB::bind_method(D_METHOD("set_rotation_by_speed_curve", "curve"), &ParticleProcessMaterial::set_rotation_by_speed_curve);
+	ClassDB::bind_method(D_METHOD("get_rotation_by_speed_curve"), &ParticleProcessMaterial::get_rotation_by_speed_curve);
+	ClassDB::bind_method(D_METHOD("set_rotation_by_speed_range", "range"), &ParticleProcessMaterial::set_rotation_by_speed_range);
+	ClassDB::bind_method(D_METHOD("get_rotation_by_speed_range"), &ParticleProcessMaterial::get_rotation_by_speed_range);
+	ClassDB::bind_method(D_METHOD("set_noise_enabled", "enabled"), &ParticleProcessMaterial::set_noise_enabled);
+	ClassDB::bind_method(D_METHOD("is_noise_enabled"), &ParticleProcessMaterial::is_noise_enabled);
+	ClassDB::bind_method(D_METHOD("set_noise_strength", "strength"), &ParticleProcessMaterial::set_noise_strength);
+	ClassDB::bind_method(D_METHOD("get_noise_strength"), &ParticleProcessMaterial::get_noise_strength);
+	ClassDB::bind_method(D_METHOD("set_noise_frequency", "frequency"), &ParticleProcessMaterial::set_noise_frequency);
+	ClassDB::bind_method(D_METHOD("get_noise_frequency"), &ParticleProcessMaterial::get_noise_frequency);
+	ClassDB::bind_method(D_METHOD("set_noise_scroll_speed", "speed"), &ParticleProcessMaterial::set_noise_scroll_speed);
+	ClassDB::bind_method(D_METHOD("get_noise_scroll_speed"), &ParticleProcessMaterial::get_noise_scroll_speed);
+	ClassDB::bind_method(D_METHOD("set_noise_octaves", "octaves"), &ParticleProcessMaterial::set_noise_octaves);
+	ClassDB::bind_method(D_METHOD("get_noise_octaves"), &ParticleProcessMaterial::get_noise_octaves);
+	ClassDB::bind_method(D_METHOD("set_noise_damping", "damping"), &ParticleProcessMaterial::set_noise_damping);
+	ClassDB::bind_method(D_METHOD("get_noise_damping"), &ParticleProcessMaterial::get_noise_damping);
+	ClassDB::bind_method(D_METHOD("set_anim_row_mode", "mode"), &ParticleProcessMaterial::set_anim_row_mode);
+	ClassDB::bind_method(D_METHOD("get_anim_row_mode"), &ParticleProcessMaterial::get_anim_row_mode);
+	ClassDB::bind_method(D_METHOD("set_anim_rows", "rows"), &ParticleProcessMaterial::set_anim_rows);
+	ClassDB::bind_method(D_METHOD("get_anim_rows"), &ParticleProcessMaterial::get_anim_rows);
+	ClassDB::bind_method(D_METHOD("set_anim_row", "row"), &ParticleProcessMaterial::set_anim_row);
+	ClassDB::bind_method(D_METHOD("get_anim_row"), &ParticleProcessMaterial::get_anim_row);
+	ClassDB::bind_method(D_METHOD("set_stretch_length_scale", "scale"), &ParticleProcessMaterial::set_stretch_length_scale);
+	ClassDB::bind_method(D_METHOD("get_stretch_length_scale"), &ParticleProcessMaterial::get_stretch_length_scale);
+	ClassDB::bind_method(D_METHOD("set_stretch_speed_scale", "scale"), &ParticleProcessMaterial::set_stretch_speed_scale);
+	ClassDB::bind_method(D_METHOD("get_stretch_speed_scale"), &ParticleProcessMaterial::get_stretch_speed_scale);
 	ClassDB::bind_method(D_METHOD("set_velocity_limit_curve", "curve"), &ParticleProcessMaterial::set_velocity_limit_curve);
 	ClassDB::bind_method(D_METHOD("get_velocity_limit_curve"), &ParticleProcessMaterial::get_velocity_limit_curve);
 
@@ -2812,6 +3174,8 @@ void ParticleProcessMaterial::_bind_methods() {
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_inherit_emitter_scale"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_INHERIT_EMITTER_SCALE);
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_preserve_color"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_PRESERVE_COLOR);
 	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_direction_from_shape"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_DIRECTION_FROM_SHAPE);
+	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_force_local_space"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_FORCE_LOCAL_SPACE);
+	ADD_PROPERTYI(PropertyInfo(Variant::BOOL, "particle_flag_stretch_to_velocity"), "set_particle_flag", "get_particle_flag", PARTICLE_FLAG_STRETCH_TO_VELOCITY);
 	ADD_GROUP("Spawn", "");
 	ADD_SUBGROUP("Position", "");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "emission_shape_offset"), "set_emission_shape_offset", "get_emission_shape_offset");
@@ -2871,6 +3235,33 @@ void ParticleProcessMaterial::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "rotation_velocity_3d_min"), "set_rotation_velocity_3d_min", "get_rotation_velocity_3d_min");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "rotation_velocity_3d_max"), "set_rotation_velocity_3d_max", "get_rotation_velocity_3d_max");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "rotation_velocity_3d_curve", PROPERTY_HINT_RESOURCE_TYPE, CurveXYZTexture::get_class_static()), "set_rotation_velocity_3d_curve", "get_rotation_velocity_3d_curve");
+
+	ADD_GROUP("Unity Modules", "");
+	ADD_SUBGROUP("Force over Lifetime", "force_");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "force_curve", PROPERTY_HINT_RESOURCE_TYPE, CurveXYZTexture::get_class_static()), "set_force_curve", "get_force_curve");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "force_scale", PROPERTY_HINT_RANGE, "-1000,1000,0.01,or_less,or_greater"), "set_force_scale", "get_force_scale");
+	ADD_SUBGROUP("Speed Modifier", "speed_modifier_");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "speed_modifier_curve", PROPERTY_HINT_RESOURCE_TYPE, CurveTexture::get_class_static()), "set_speed_modifier_curve", "get_speed_modifier_curve");
+	ADD_SUBGROUP("Color by Speed", "color_by_speed_");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "color_by_speed_ramp", PROPERTY_HINT_RESOURCE_TYPE, "GradientTexture1D"), "set_color_by_speed_ramp", "get_color_by_speed_ramp");
+	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "color_by_speed_range", PROPERTY_HINT_NONE, "suffix:m/s"), "set_color_by_speed_range", "get_color_by_speed_range");
+	ADD_SUBGROUP("Rotation by Speed", "rotation_by_speed_");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "rotation_by_speed_curve", PROPERTY_HINT_RESOURCE_TYPE, CurveTexture::get_class_static()), "set_rotation_by_speed_curve", "get_rotation_by_speed_curve");
+	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "rotation_by_speed_range", PROPERTY_HINT_NONE, "suffix:m/s"), "set_rotation_by_speed_range", "get_rotation_by_speed_range");
+	ADD_SUBGROUP("Noise", "noise_");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "noise_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_noise_enabled", "is_noise_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "noise_strength", PROPERTY_HINT_RANGE, "0,100,0.001,or_greater"), "set_noise_strength", "get_noise_strength");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "noise_frequency", PROPERTY_HINT_RANGE, "0.001,100,0.001,or_greater"), "set_noise_frequency", "get_noise_frequency");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "noise_scroll_speed", PROPERTY_HINT_RANGE, "-100,100,0.001,or_less,or_greater"), "set_noise_scroll_speed", "get_noise_scroll_speed");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "noise_octaves", PROPERTY_HINT_RANGE, "1,4,1"), "set_noise_octaves", "get_noise_octaves");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "noise_damping"), "set_noise_damping", "get_noise_damping");
+	ADD_SUBGROUP("Texture Sheet Rows", "anim_row");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "anim_row_mode", PROPERTY_HINT_ENUM, "Whole Sheet,Single Row,Random Row"), "set_anim_row_mode", "get_anim_row_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "anim_rows", PROPERTY_HINT_RANGE, "1,1024,1"), "set_anim_rows", "get_anim_rows");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "anim_row", PROPERTY_HINT_RANGE, "0,1023,1"), "set_anim_row", "get_anim_row");
+	ADD_SUBGROUP("Stretched Billboard", "stretch_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "stretch_length_scale", PROPERTY_HINT_RANGE, "0,100,0.001,or_greater"), "set_stretch_length_scale", "get_stretch_length_scale");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "stretch_speed_scale", PROPERTY_HINT_RANGE, "0,100,0.001,or_greater"), "set_stretch_speed_scale", "get_stretch_speed_scale");
 
 	ADD_GROUP("Accelerations", "");
 	ADD_SUBGROUP("Gravity", "");
@@ -2965,6 +3356,13 @@ void ParticleProcessMaterial::_bind_methods() {
 	BIND_ENUM_CONSTANT(PARTICLE_FLAG_INHERIT_EMITTER_SCALE);
 	BIND_ENUM_CONSTANT(PARTICLE_FLAG_PRESERVE_COLOR);
 	BIND_ENUM_CONSTANT(PARTICLE_FLAG_DIRECTION_FROM_SHAPE);
+	BIND_ENUM_CONSTANT(PARTICLE_FLAG_FORCE_LOCAL_SPACE);
+	BIND_ENUM_CONSTANT(PARTICLE_FLAG_STRETCH_TO_VELOCITY);
+
+	BIND_ENUM_CONSTANT(ANIM_ROW_WHOLE_SHEET);
+	BIND_ENUM_CONSTANT(ANIM_ROW_SINGLE);
+	BIND_ENUM_CONSTANT(ANIM_ROW_RANDOM);
+	BIND_ENUM_CONSTANT(ANIM_ROW_MAX);
 	BIND_ENUM_CONSTANT(PARTICLE_FLAG_MAX);
 
 	BIND_ENUM_CONSTANT(EMISSION_SHAPE_POINT);
@@ -3049,6 +3447,17 @@ ParticleProcessMaterial::ParticleProcessMaterial() :
 	set_emission_ring_cone_angle(90);
 	set_emission_shape_offset(Vector3(0.0, 0.0, 0.0));
 	set_emission_shape_scale(Vector3(1.0, 1.0, 1.0));
+	set_force_scale(1.0);
+	set_color_by_speed_range(Vector2(0.0, 1.0));
+	set_rotation_by_speed_range(Vector2(0.0, 1.0));
+	set_noise_strength(1.0);
+	set_noise_frequency(0.5);
+	set_noise_scroll_speed(0.0);
+	set_noise_octaves(1);
+	set_anim_rows(1);
+	set_anim_row(0);
+	set_stretch_length_scale(2.0);
+	set_stretch_speed_scale(0.0);
 	set_emission_cone_angle(25.0);
 	set_emission_cone_length(5.0);
 	set_emission_shape_radius(1.0);

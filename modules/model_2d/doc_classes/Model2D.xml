@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Model2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shows a 3D model among 2D nodes.
+	</brief_description>
+	<description>
+		Draws [member model] with a camera into a small hidden viewport with a transparent background and shows the result as a sprite. The image size is calculated from the model's bounds, the camera rotation and [member pixels_per_unit], and the model's origin stays at this node's position, so a character standing on its origin stands on the node.
+		Because the result is a normal 2D sprite, it sorts like one ([member CanvasItem.z_index], y-sort, tree order) and is lit by [Light2D] nodes and affected by canvas item materials like any sprite. The model itself is lit by a built-in directional light and an ambient color (see [member use_default_light] and [member ambient_color]); it does not see the 3D scene of the game.
+		[b]Cost:[/b] every [Model2D] has its own viewport: a render target of width × height × 4 bytes (color) plus depth, multiplied by the antialiasing samples (see [method get_estimated_memory_bytes]), and one 3D render pass per update. [member update_mode] decides how often: [constant UPDATE_WHEN_VISIBLE] draws every frame while the node is visible, [constant UPDATE_ON_CHANGE] draws once after a change and then costs nothing, [constant UPDATE_ALWAYS] draws every frame. For many models that do not move, use [constant UPDATE_ON_CHANGE].
+		[b]Not yet:[/b] shadows of the model in 2D lights (planned through an occluder), perspective cameras.
+		The module can be left out of a build with [code]module_model_2d_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="compute_layout" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="aabb" type="AABB" />
+			<param index="1" name="rotation_degrees" type="Vector3" />
+			<param index="2" name="pixels_per_unit" type="float" />
+			<param index="3" name="padding" type="int" />
+			<description>
+				Returns how a box of the given bounds is drawn: [code]size[/code] (image size), [code]camera_position[/code], [code]camera_size[/code], [code]camera_far[/code] and [code]sprite_offset[/code].
+			</description>
+		</method>
+		<method name="get_estimated_memory_bytes" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the approximate memory of the render target in bytes.
+			</description>
+		</method>
+		<method name="get_image_size" qualifiers="const">
+			<return type="Vector2i" />
+			<description>
+				Returns the size of the image in pixels, or [code](0, 0)[/code] without a model.
+			</description>
+		</method>
+		<method name="get_model_instance" qualifiers="const">
+			<return type="Node" />
+			<description>
+				Returns the instance of [member model]. Use it to play animations or move parts; with [constant UPDATE_ON_CHANGE] call [method request_update] afterwards.
+			</description>
+		</method>
+		<method name="request_update">
+			<return type="void" />
+			<description>
+				With [constant UPDATE_ON_CHANGE], draws the model once more.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="ambient_color" type="Color" setter="set_ambient_color" getter="get_ambient_color" default="Color(0.6, 0.6, 0.6, 1)">
+			Ambient light color for the model.
+		</member>
+		<member name="antialiasing" type="int" setter="set_antialiasing" getter="get_antialiasing" default="2">
+			Multisample antialiasing of the model's edges: [code]0[/code] disabled, [code]1[/code] 2x, [code]2[/code] 4x, [code]3[/code] 8x. Higher values need more memory and time.
+		</member>
+		<member name="camera_rotation" type="Vector3" setter="set_camera_rotation" getter="get_camera_rotation" default="Vector3(-35.264, 45, 0)">
+			Rotation of the orthogonal camera in degrees. The default is an isometric view.
+		</member>
+		<member name="model" type="PackedScene" setter="set_model" getter="get_model">
+			The 3D scene to show. Its root must be a [Node3D].
+		</member>
+		<member name="padding" type="int" setter="set_padding" getter="get_padding" default="2">
+			Extra pixels around the model so that antialiased edges are not cut off.
+		</member>
+		<member name="pixels_per_unit" type="float" setter="set_pixels_per_unit" getter="get_pixels_per_unit" default="64.0">
+			How many pixels one 3D unit has in the image. Together with the model's size this decides the image size.
+		</member>
+		<member name="update_mode" type="int" setter="set_update_mode" getter="get_update_mode" enum="Model2D.UpdateMode" default="1">
+			How often the model is drawn.
+		</member>
+		<member name="use_default_light" type="bool" setter="set_use_default_light" getter="get_use_default_light" default="true">
+			If [code]true[/code], a directional light lights the model.
+		</member>
+	</members>
+	<constants>
+		<constant name="UPDATE_ALWAYS" value="0" enum="UpdateMode">
+			Draws every frame.
+		</constant>
+		<constant name="UPDATE_WHEN_VISIBLE" value="1" enum="UpdateMode">
+			Draws every frame while this node is visible in the tree.
+		</constant>
+		<constant name="UPDATE_ON_CHANGE" value="2" enum="UpdateMode">
+			Draws once after the model or a setting changed, or after [method request_update]. Costs nothing between changes.
+		</constant>
+	</constants>
+</class>

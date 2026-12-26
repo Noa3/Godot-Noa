@@ -45,6 +45,7 @@
 #include "editor/doc/editor_help.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
@@ -850,6 +851,7 @@ bool EditorFileSystem::_scan_import_support(const Vector<String> &reimports) {
 }
 
 bool EditorFileSystem::_update_scan_actions() {
+	EDITOR_STALL_SCOPE("EditorFileSystem::_update_scan_actions");
 	if (updating_scan_actions) {
 		return false;
 	}
@@ -2354,6 +2356,7 @@ bool EditorFileSystem::_should_reload_script(const String &p_path) {
 }
 
 void EditorFileSystem::_process_update_pending() {
+	EDITOR_STALL_SCOPE("EditorFileSystem::_process_update_pending");
 	_update_script_classes();
 	// Parse documentation second, as it requires the class names to be loaded
 	// because _update_script_documentation loads the scripts completely.
@@ -2605,6 +2608,7 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 }
 
 void EditorFileSystem::_notify_filesystem_changed() {
+	EDITOR_STALL_SCOPE("EditorFileSystem::_notify_filesystem_changed");
 	emit_signal(SNAME("filesystem_changed"));
 	filesystem_changed_queued.clear();
 }
@@ -3345,6 +3349,7 @@ void EditorFileSystem::_reimport_thread(uint32_t p_index, ImportThreadData *p_im
 }
 
 void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
+	EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::reimport_files", vformat("%d files", p_files.size()));
 	ERR_FAIL_COND_MSG(importing, "Attempted to call reimport_files() recursively, this is not allowed.");
 	importing = true;
 

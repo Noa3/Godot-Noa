@@ -1,0 +1,13 @@
+# Using more CPU cores in the editor
+
+Rule: first measure (see STALL_LOG.md), then split the work. Import results must stay the same, so work is only split where each piece touches only its own data.
+
+## Done
+| Where | What | Result (cloud, 4 cores) |
+| --- | --- | --- |
+| Scene import (glTF, FBX, ...) | Per mesh work (lightmap UV unwrap, LODs, shadow mesh, index optimisation) runs on the worker pool. Settings and the post import plugins still run on the main thread, in the same order as before. Used with 2 or more meshes and when `editor/import/use_multiple_threads` is on. | 16 meshes with 4k triangles and lightmap UVs: 44 s down to 24 s. Same mesh data, same lightmap cache, same file size. |
+
+How to repeat the measurement: `python3 gen_mesh_import_test.py 16 4` (project files: benchmarks/mesh-import/, also `hash_meshes.gd` to compare mesh data of two imports) writes `scene.gltf`; put it in an empty project, set `meshes/light_baking=2` in its `.import`, run `godot --headless --path <project> --import` with `[editor] import/use_multiple_threads=true` and `=false` in `project.godot`.
+
+## Candidates (not measured yet)
+Texture compression of many files at once is already threaded by the importer. Still open: thumbnails for scenes and meshes, script checks, export (PCK writing, per file conversion), baking.

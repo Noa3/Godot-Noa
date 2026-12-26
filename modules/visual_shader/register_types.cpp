@@ -36,6 +36,7 @@
 #include "vs_nodes/visual_shader_nodes.h"
 #include "vs_nodes/visual_shader_particle_nodes.h"
 #include "vs_nodes/visual_shader_sdf_nodes.h"
+#include "vs_nodes/visual_shader_vfx_blocks.h"
 
 #include "core/object/class_db.h"
 
@@ -184,6 +185,18 @@ void initialize_visual_shader_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(VisualShaderNodeParticleRandomness);
 		GDREGISTER_CLASS(VisualShaderNodeParticleAccelerator);
 		GDREGISTER_CLASS(VisualShaderNodeParticleEmit);
+
+		GDREGISTER_ABSTRACT_CLASS(VisualShaderNodeVFXBlock);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionSphere);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionCone);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionBox);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionCircle);
+		GDREGISTER_CLASS(VisualShaderNodeVFXVelocityFromDirectionSpeedSpherical);
+		GDREGISTER_CLASS(VisualShaderNodeVFXConformToSphere);
+		GDREGISTER_CLASS(VisualShaderNodeVFXCollisionPlane);
+		GDREGISTER_CLASS(VisualShaderNodeVFXCollisionSphere);
+		GDREGISTER_CLASS(VisualShaderNodeVFXKillSphere);
+		GDREGISTER_CLASS(VisualShaderNodeVFXKillBox);
 #ifdef TOOLS_ENABLED
 	} else if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		EditorNode::add_init_callback(_editor_init);

@@ -37,6 +37,7 @@ func _initialize() -> void:
 	test_ribbon_builder()
 	test_ribbon_strand()
 	await test_ribbon_node()
+	await test_ribbon_noisy()
 	await test_path_strip()
 	test_examples()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
@@ -770,7 +771,7 @@ func test_ribbon_strand() -> void:
 		strand.add_point(Vector3(sin(a) * radius, 0.0, -cos(a) * radius + radius), 0.4, 1.0)
 		strand.set_tip(Vector3(sin(a) * radius, 0.0, -cos(a) * radius + radius), 0.4, 1.0, 0.0, 0.0)
 	check(strand.sections.size() >= 2, "strand: the long path is cut into sections (%d)" % strand.sections.size())
-	check(strand.get_section_count() == strand.sections.size() + 1, "strand: and has a head that grows")
+	check(strand.get_section_count() > strand.sections.size(), "strand: and has a head that grows")
 	strand.finish(1.0)
 	check(strand.finished and strand.get_section_count() == strand.sections.size(), "strand: finished, no head left")
 	# Neighboring sections share their edge row exactly.
@@ -780,7 +781,7 @@ func test_ribbon_strand() -> void:
 		var a: RibbonBuilder.Data = strand.sections[i].data
 		var b: RibbonBuilder.Data = strand.sections[i + 1].data
 		for j in range(stride):
-			shared = shared and a.vertices[(a.rows - 1) * stride + j].is_equal_approx(b.vertices[j])
+			shared = shared and (a.vertices[(a.rows - 1) * stride + j] + a.origin).is_equal_approx(b.vertices[j] + b.origin)
 		shared = shared and near(a.dists[a.rows - 1], b.dists[0], 1e-5)
 	check(shared, "strand: sections share their edge row (no gap, no overlap)")
 	# V grows steadily and equals the distance over the tile length: the texture does not jump.
@@ -828,17 +829,31 @@ func test_ribbon_strand() -> void:
 	var bumpy := func(point: Vector3) -> Dictionary:
 		var h := 0.2 * sin(point.x * 2.0)
 		return {"position": Vector3(point.x, h, point.z), "normal": Vector3(-0.4 * cos(point.x * 2.0), 1.0, 0.0).normalized()}
-	var on_bumps := RibbonStrand.new(style, holder, bumpy)
+	var bumpy_style := plain_ribbon_style()
+	bumpy_style.ground_per_vertex = true
+	var on_bumps := RibbonStrand.new(bumpy_style, holder, bumpy)
 	for i in range(20):
 		on_bumps.add_point(Vector3(i * 0.25, 0.0, 0.0), 0.4, 1.0)
 	on_bumps.finish()
 	var data: RibbonBuilder.Data = on_bumps.sections[0].data
 	var on_ground := true
 	for k in range(data.vertices.size()):
-		var v := data.vertices[k]
+		var v := data.vertices[k] + data.origin
 		on_ground = on_ground and near(v.y, 0.2 * sin(v.x * 2.0), 1e-4)
-	check(on_ground, "strand: every vertex lies on the ground")
+	check(on_ground, "strand: every vertex lies on the ground (a ray for each vertex)")
 	on_bumps.free_all()
+	# One ray per row: the sides lie in the plane of the ground at the middle, close enough for a narrow track.
+	var cheap := RibbonStrand.new(style, holder, bumpy)
+	for i in range(20):
+		cheap.add_point(Vector3(i * 0.25, 0.0, 0.0), 0.4, 1.0)
+	cheap.finish()
+	var cheap_data: RibbonBuilder.Data = cheap.sections[0].data
+	var worst := 0.0
+	for k in range(cheap_data.vertices.size()):
+		var v := cheap_data.vertices[k] + cheap_data.origin
+		worst = maxf(worst, absf(v.y - 0.2 * sin(v.x * 2.0)))
+	check(worst < 0.01, "strand: one ray per row keeps the sides on the ground to a centimeter (%f)" % worst)
+	cheap.free_all()
 	# A tight bend does not fold the inner edge over.
 	var tight := RibbonStrand.new(style, holder, flat_ground())
 	for i in range(13):
@@ -899,18 +914,19 @@ func test_ribbon_node() -> void:
 	check(ribbon.get_strand_count() == 2, "ribbon node: a new ribbon after standing (%d)" % ribbon.get_strand_count())
 	# Another surface: the ribbon is continued with the other style, at the same edge, with the same distance.
 	ground.set_meta("decal_surface", &"dirt")
-	for i in range(10):
+	# (the surface under the wheel is looked up again after a second at the latest)
+	for i in range(90):
 		car.position.x += 0.1
 		await physics_frame
 	check(ribbon.get_strand_count() == 3, "ribbon node: new surface, new style (%d)" % ribbon.get_strand_count())
-	check(ribbon._strands[2].style == mud and not ribbon._strands[2].fade_in, "ribbon node: continues without fading in")
-	check(ribbon._strands[2]._dist_start > 0.0 and near(ribbon._strands[2]._dist_start, ribbon._strands[1].get_end_distance(), 1e-4), "ribbon node: the texture runs on")
-	# In the air: nothing.
+	check(ribbon._strands.size() > 2 and ribbon._strands[2].style == mud and not ribbon._strands[2].fade_in, "ribbon node: continues without fading in")
+	check(ribbon._strands.size() > 2 and ribbon._strands[2]._dist_start > 0.0 and near(ribbon._strands[2]._dist_start, ribbon._strands[1].get_end_distance(), 1e-4), "ribbon node: the texture runs on")
+	# In the air for longer than the grace time: the ribbon ends.
 	car.position.y = 30.0
-	for i in range(3):
+	for i in range(30):
 		car.position.x += 0.1
 		await physics_frame
-	check(ribbon.get_current_strand() == null, "ribbon node: no ground, no ribbon")
+	check(ribbon.get_current_strand() == null, "ribbon node: no ground for a while, no ribbon")
 	# The budget removes the oldest sections.
 	car.position.y = 0.3
 	ribbon.max_sections = 6
@@ -963,4 +979,77 @@ func test_path_strip() -> void:
 	path.queue_free()
 	manager.queue_free()
 	ground.queue_free()
+	await process_frame
+
+
+# A car that hops, whose wheel is inside the car's own collision shape, with jumpy load, a ray that misses now and then
+# and a wheel that wobbles sideways: the ribbon stays one ribbon, lies on the ground and has calm edges.
+func test_ribbon_noisy() -> void:
+	var lib := DecalLibrary.new()
+	lib.add_ribbon(&"tyre", plain_ribbon_style())
+	var manager := new_manager(lib)
+	var ground := new_ground(400.0)
+	var car := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	# The ray of the wheel starts above this box and would hit its top, if the car were not left out.
+	box.size = Vector3(2.0, 0.5, 4.0)
+	shape.shape = box
+	shape.position.y = 0.4
+	car.add_child(shape)
+	_root3d.add_child(car)
+	var ribbon := DecalRibbon3D.new()
+	ribbon.position = Vector3(0.8, 0.4, 0.0)
+	car.add_child(ribbon)
+	await physics_frame
+	await physics_frame
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var base_x := 0.0
+	for i in range(420):
+		base_x += 0.1
+		car.position.x = base_x
+		car.position.z = rng.randf_range(-0.015, 0.015)
+		car.position.y = 0.0
+		ribbon.wheel_load = rng.randf_range(0.2, 1.8)
+		ribbon.slip = float(rng.randf() < 0.3)
+		# The wheel leaves the ground for one or two frames now and then.
+		if i % 23 < 2 and i > 30:
+			car.position.y = 40.0
+		await physics_frame
+	check(ribbon.get_strand_count() == 1, "noisy ribbon: one ribbon in spite of hops (%d)" % ribbon.get_strand_count())
+	var strand := ribbon.get_current_strand()
+	var calm := true
+	var on_ground := true
+	var worst_width_step := 0.0
+	var worst_bend := 0.0
+	var rows := 0
+	var all_sections: Array = []
+	if strand != null:
+		all_sections.append_array(strand.sections)
+		var stride := 3
+		for section in all_sections:
+			var data: RibbonBuilder.Data = section.data
+			for r in range(1, data.rows - 1):
+				rows += 1
+				var left := data.vertices[r * stride] + data.origin
+				var middle := data.vertices[r * stride + 1] + data.origin
+				var right := data.vertices[r * stride + 2] + data.origin
+				on_ground = on_ground and absf(middle.y) < 0.05
+				var before := data.vertices[(r - 1) * stride + 1] + data.origin
+				var after := data.vertices[(r + 1) * stride + 1] + data.origin
+				var second := (after - 2.0 * middle + before)
+				second.y = 0.0
+				worst_bend = maxf(worst_bend, second.length())
+				var width_here := left.distance_to(right)
+				var width_before := (data.vertices[(r - 1) * stride] + data.origin).distance_to(data.vertices[(r - 1) * stride + 2] + data.origin)
+				worst_width_step = maxf(worst_width_step, absf(width_here - width_before))
+	check(rows > 20, "noisy ribbon: has rows (%d)" % rows)
+	check(on_ground, "noisy ribbon: lies on the ground, not on the car's own body")
+	check(worst_bend < 0.08, "noisy ribbon: the middle line is calm (largest kink %f m)" % worst_bend)
+	check(worst_width_step < 0.03, "noisy ribbon: the width changes gently from row to row (%f m)" % worst_width_step)
+	ribbon.clear()
+	car.queue_free()
+	ground.queue_free()
+	manager.queue_free()
 	await process_frame

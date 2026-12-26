@@ -20,6 +20,9 @@ class Data:
 	extends RefCounted
 	var cross := 2
 	var rows := 0
+	## The vertices are stored relative to this point (the mesh sits there in the world), which keeps the numbers small
+	## far from the world's center and saves a pass over all vertices when the mesh is built.
+	var origin := Vector3.ZERO
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var tangents := PackedFloat32Array()
@@ -50,32 +53,57 @@ class Data:
 		colors.append_array(other.colors)
 		dists.append_array(other.dists)
 
-	## Mesh arrays with the vertices moved by [param -origin] (so a mesh can sit at [param origin] in the world
-	## and keep small numbers, which matters far from the world's center).
-	func to_arrays(origin: Vector3 = Vector3.ZERO) -> Array:
+	## Copy one row of [param other] to the end (same [member cross] and [member origin]).
+	func append_row_from(other: Data, row: int) -> void:
+		var stride := cross + 1
+		var a := row * stride
+		vertices.append_array(other.vertices.slice(a, a + stride))
+		normals.append_array(other.normals.slice(a, a + stride))
+		tangents.append_array(other.tangents.slice(a * 4, (a + stride) * 4))
+		uvs.append_array(other.uvs.slice(a, a + stride))
+		colors.append_array(other.colors.slice(a, a + stride))
+		dists.append(other.dists[row])
+		rows += 1
+
+	static var _index_cache := {}
+
+	## The indices of [param row_count] rows with [param cross_segments] quads across (cached).
+	static func indices_for(row_count: int, cross_segments: int) -> PackedInt32Array:
+		var key := row_count * 64 + cross_segments
+		if _index_cache.has(key):
+			return _index_cache[key]
+		var indices := PackedInt32Array()
+		var stride := cross_segments + 1
+		indices.resize((row_count - 1) * cross_segments * 6)
+		var k := 0
+		for r in range(row_count - 1):
+			for j in range(cross_segments):
+				var a := r * stride + j
+				var c := a + stride
+				indices[k] = a
+				indices[k + 1] = c
+				indices[k + 2] = c + 1
+				indices[k + 3] = a
+				indices[k + 4] = c + 1
+				indices[k + 5] = a + 1
+				k += 6
+		if _index_cache.size() > 256:
+			_index_cache.clear()
+		_index_cache[key] = indices
+		return indices
+
+	## Mesh arrays. The vertices are relative to [member origin]: put the mesh instance there.
+	func to_arrays() -> Array:
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		if rows < 2:
 			return arrays
-		var shifted := PackedVector3Array()
-		shifted.resize(vertices.size())
-		for i in range(vertices.size()):
-			shifted[i] = vertices[i] - origin
-		var indices := PackedInt32Array()
-		var stride := cross + 1
-		for r in range(rows - 1):
-			for j in range(cross):
-				var a := r * stride + j
-				var b := a + 1
-				var c := a + stride
-				var d := c + 1
-				indices.append_array(PackedInt32Array([a, c, d, a, d, b]))
-		arrays[Mesh.ARRAY_VERTEX] = shifted
+		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_NORMAL] = normals
 		arrays[Mesh.ARRAY_TANGENT] = tangents
 		arrays[Mesh.ARRAY_COLOR] = colors
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
-		arrays[Mesh.ARRAY_INDEX] = indices
+		arrays[Mesh.ARRAY_INDEX] = indices_for(rows, cross)
 		return arrays
 
 	## Set the alpha of the rows by [param fade]: Callable(distance: float) -> float, multiplied into the strength.
@@ -140,7 +168,7 @@ static func curvature(p0: Vector3, p1: Vector3, p2: Vector3) -> float:
 ## at [param t]; [param p0] and [param p3] are the neighbors. [param ground] is a Callable(point: Vector3) ->
 ## Dictionary with "position" and "normal" (empty = no ground there: the vertex stays where it is).
 ## [param half_width] is already limited to the curve's bend by the caller (see [method limit_width]).
-static func add_row(data: Data, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float, dist: float, half_width: float, tile_length: float, strength: float, skid: float, raised: float, ground: Callable) -> void:
+static func add_row(data: Data, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float, dist: float, half_width: float, tile_length: float, strength: float, skid: float, raised: float, ground: Callable, per_vertex_ground: bool = false) -> void:
 	var center := catmull(p0, p1, p2, p3, t)
 	var tangent := catmull_tangent(p0, p1, p2, p3, t)
 	var hit: Dictionary = ground.call(center) if ground.is_valid() else {}
@@ -157,16 +185,23 @@ static func add_row(data: Data, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vecto
 	var stride := data.cross + 1
 	for j in range(stride):
 		var u := float(j) / data.cross
-		var flat := center + right * ((u * 2.0 - 1.0) * half_width)
+		var offset := right * ((u * 2.0 - 1.0) * half_width)
+		var flat := center + offset
 		var position := flat
 		var normal := up
-		var found: Dictionary = hit if (j == data.cross / 2 and data.cross % 2 == 0 and not hit.is_empty()) else (ground.call(flat) if ground.is_valid() else {})
-		if not found.is_empty():
-			position = found["position"]
-			normal = found["normal"]
+		if per_vertex_ground and not (j == data.cross / 2 and data.cross % 2 == 0):
+			var found: Dictionary = ground.call(flat) if ground.is_valid() else {}
+			if not found.is_empty():
+				position = found["position"]
+				normal = found["normal"]
+			elif not hit.is_empty():
+				position = flat + up * (hit["position"] - center).dot(up)
 		elif not hit.is_empty():
-			position = flat + up * (hit["position"] - center).dot(up)
-		data.vertices.append(position)
+			# One ray per row: the sides lie in the plane of the ground at the middle (a track is narrow).
+			var base: Vector3 = hit["position"]
+			position = flat
+			position.y = base.y - (offset.x * up.x + offset.z * up.z) / maxf(up.y, 0.2)
+		data.vertices.append(position - data.origin)
 		data.normals.append(normal)
 		data.uvs.append(Vector2(u, dist / maxf(tile_length, 1e-3)))
 		data.colors.append(Color(skid, raised, 0.0, strength))

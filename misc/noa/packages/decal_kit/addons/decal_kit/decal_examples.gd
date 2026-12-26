@@ -66,31 +66,46 @@ static func library() -> DecalLibrary:
 
 # Tyre tracks as ribbons: rubber on hard ground, wet (darker), mud on dirt (with a raised edge), snow.
 static func _ribbons(lib: DecalLibrary) -> void:
+	# Rubber on hard ground: rolling leaves a soft gray mark, the tread shows only where the wheel slips.
 	var rubber := _ribbon(DecalTextures.tyre_ribbon(&"rubber"), 0.24, 0.8)
+	rubber.tread_when_slipping = true
+	rubber.skid_darkening = 0.45
+	rubber.edge_irregularity = 0.15
 	lib.add_ribbon(&"tyre", rubber)
-	var wet := _ribbon(DecalTextures.tyre_ribbon(&"rubber"), 0.24, 0.95)
-	wet.wet_darkening = 0.6
-	wet.tint = Color(0.8, 0.82, 0.88)
+	var wet := _ribbon(DecalTextures.tyre_ribbon(&"rubber"), 0.24, 0.9)
+	wet.tread_when_slipping = true
+	wet.wet_darkening = 0.5
+	wet.gloss = 0.35
+	wet.edge_irregularity = 0.15
 	lib.add_ribbon(&"tyre", wet, &"", DecalEntry.Weather.WET)
-	var mud := _ribbon(DecalTextures.tyre_ribbon(&"mud"), 0.27, 0.95)
-	mud.berm = 0.55
+	# Mud: pressed in, the walls catch the light, a raised rim, an uneven border.
+	var mud := _ribbon(DecalTextures.tyre_ribbon(&"mud"), 0.27, 0.9)
+	mud.berm = 0.5
+	mud.depth = 0.85
+	mud.edge_irregularity = 0.5
 	mud.lifetime = 240.0
 	mud.fade_out = 40.0
-	mud.normal_strength = 1.3
-	mud.wet_darkening = 0.35
+	mud.normal_strength = 1.2
+	mud.wet_darkening = 0.3
 	lib.add_ribbon(&"tyre", mud, &"dirt")
-	var mud_wet := _ribbon(DecalTextures.tyre_ribbon(&"mud"), 0.28, 1.0)
+	var mud_wet := _ribbon(DecalTextures.tyre_ribbon(&"mud"), 0.28, 0.95)
 	mud_wet.berm = 0.85
+	mud_wet.depth = 1.0
+	mud_wet.gloss = 0.4
+	mud_wet.wet_darkening = 0.0
+	mud_wet.tint = Color(0.72, 0.7, 0.7)
+	mud_wet.edge_irregularity = 0.55
 	mud_wet.lifetime = 240.0
 	mud_wet.fade_out = 40.0
-	mud_wet.tint = Color(0.75, 0.75, 0.75)
-	mud_wet.normal_strength = 1.4
+	mud_wet.normal_strength = 1.3
 	lib.add_ribbon(&"tyre", mud_wet, &"dirt", DecalEntry.Weather.WET)
-	var snow := _ribbon(DecalTextures.tyre_ribbon(&"snow"), 0.27, 0.95)
+	var snow := _ribbon(DecalTextures.tyre_ribbon(&"snow"), 0.27, 0.9)
 	snow.berm = 0.7
+	snow.depth = 0.7
+	snow.edge_irregularity = 0.35
 	snow.lifetime = 300.0
 	snow.fade_out = 60.0
-	snow.normal_strength = 1.4
+	snow.normal_strength = 1.3
 	snow.skid_darkening = 0.3
 	lib.add_ribbon(&"tyre", snow, &"", DecalEntry.Weather.SNOW)
 	lib.add_ribbon(&"tyre", snow, &"dirt", DecalEntry.Weather.SNOW)
@@ -107,7 +122,7 @@ static func _ribbon(variant: DecalVariant, width: float, strength: float) -> Rib
 
 
 static func puddle_style() -> DecalStyle:
-	var style := _style([DecalTextures.puddle(1), DecalTextures.puddle(2), DecalTextures.puddle(3)], 1.0, 1.0)
+	var style := _style([DecalTextures.puddle(1), DecalTextures.puddle(2), DecalTextures.puddle(3), DecalTextures.puddle(4), DecalTextures.puddle(5)], 1.0, 1.0)
 	style.depth_factor = 0.3
 	style.normal_fade = 0.6
 	style.distance_fade_begin = 60.0

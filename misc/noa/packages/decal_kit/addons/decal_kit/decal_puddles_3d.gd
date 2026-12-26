@@ -17,6 +17,9 @@ extends Node3D
 @export_flags_3d_physics var ground_mask := 1
 @export_range(0.0, 90.0, 1.0, "degrees") var max_slope := 15.0
 @export var seed_value := 1
+## Puddles keep this distance from each other (as a fraction of their sizes), so that they do not pile up. Each puddle
+## texture already has lobes that run into each other, so close groups come from the textures.
+@export_range(0.0, 1.5, 0.01) var spacing := 0.6
 @export var follow_weather := true
 @export_range(0.0, 1.0, 0.01) var wetness := 0.0:
 	set(value):
@@ -64,6 +67,14 @@ func scatter() -> void:
 		var angle := rng.randf() * TAU
 		var variant := style.pick_variant(rng.randf())
 		if hit.is_empty() or (hit["normal"] as Vector3).y < cos_limit or variant == null:
+			continue
+		var crowded := false
+		for other in _puddles:
+			var d := Vector2(other.decal.global_position.x - hit["position"].x, other.decal.global_position.z - hit["position"].z).length()
+			if d < spacing * 0.5 * (other.size.x + size):
+				crowded = true
+				break
+		if crowded:
 			continue
 		var puddle := Puddle.new()
 		var decal := Decal.new()

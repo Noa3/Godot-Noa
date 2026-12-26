@@ -1,0 +1,10 @@
+; Godot-Noa test project: mirror material (roughness 0) with a bent normal map in Mobile and Compatibility (see docs/godot-noa/BENT_NORMAL_ROUGHNESS.md)
+config_version=5
+
+[application]
+
+config/name="bent_normal_roughness"
+run/main_scene="res://main.tscn"
+
+[rendering]
+

@@ -1170,7 +1170,9 @@ void VisualShaderGraphPlugin::add_node(VisualShader::Type p_type, int p_id, bool
 		frame_hint_label->set_modulate(Color(1.0, 1.0, 1.0, 0.3));
 		graph_frame->set_autoshrink_enabled(frame_node->is_autoshrink_enabled());
 
-		if (frame_node->get_attached_nodes().is_empty()) {
+		// A tinted frame that does not shrink is used as a sticky note, so it shows no attach hint.
+		bool is_note = frame_node->is_tint_color_enabled() && !frame_node->is_autoshrink_enabled();
+		if (frame_node->get_attached_nodes().is_empty() && !is_note) {
 			frame_hint_label->show();
 		} else {
 			frame_hint_label->hide();
@@ -4789,6 +4791,15 @@ void VisualShaderEditor::_add_node(int p_idx, const Vector<Variant> &p_ops, cons
 	Ref<VisualShaderNodeFrame> frame = vsnode;
 	if (frame.is_valid()) {
 		frame->set_size(Size2(320 * EDSCALE, 180 * EDSCALE));
+		if (add_options[p_idx].name == "Sticky Note") {
+			// A sticky note is a plain frame in a note colour that does not shrink around attached nodes,
+			// so the saved file stays compatible with standard Godot.
+			frame->set_size(Size2(240 * EDSCALE, 120 * EDSCALE));
+			frame->set_title(TTR("Note"));
+			frame->set_tint_color_enabled(true);
+			frame->set_tint_color(Color(0.85, 0.7, 0.2, 0.75));
+			frame->set_autoshrink_enabled(false);
+		}
 	}
 
 	Ref<VisualShaderNodeReroute> reroute = vsnode;
@@ -9905,6 +9916,7 @@ VisualShaderEditor::VisualShaderEditor() {
 
 	// SPECIAL
 	add_options.push_back(AddOption("Frame", "Special", "VisualShaderNodeFrame", TTR("A rectangular area with a description string for better graph organization.")));
+	add_options.push_back(AddOption("Sticky Note", "Special", "VisualShaderNodeFrame", TTR("A colored note for comments in the graph. Double click the title to change the text.")));
 	add_options.push_back(AddOption("Expression", "Special", "VisualShaderNodeExpression", TTR("Custom Godot Shader Language expression, with custom amount of input and output ports. This is a direct injection of code into the vertex/fragment/light function, do not use it to write the function declarations inside.")));
 	group_node_option_idx = add_options.size();
 	add_options.push_back(AddOption("Group", "Special", "VisualShaderNodeGroup", TTR("A node group/subgraph. Analogous to a function in textual shader languages.")));

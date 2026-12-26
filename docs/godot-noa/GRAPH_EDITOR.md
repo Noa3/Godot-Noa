@@ -81,8 +81,15 @@ Dasselbe geht weiter über Rechtsklick auf den Draht > Insert New Reroute. Die D
 Dazu ein Fix im Such-Popup: Das Schließen ohne Auswahl wird jetzt über die Fenster-Benachrichtigung
 erkannt (das Signal `popup_hide` ließ sich bei dieser Klasse nicht verbinden).
 
+## Teil 3b: Notizzettel
+
+Add Node / Leertaste > "Sticky Note" legt einen gelben Rahmen ohne Schrumpfen und ohne Anhänge-Hinweis an.
+Der Text ist der Titel (Doppelklick auf den Titel ändert ihn). Gespeichert wird ein normaler
+`VisualShaderNodeFrame`, die Datei bleibt also mit jedem Godot lesbar. Ein getönter Rahmen ohne
+Autoshrink zeigt den Hinweis "Drag and drop nodes here" nicht mehr.
+
 ## Noch offen
 
 Master-Stack mit Vertex- und Fragment-Blöcken (nur eine Ansicht, die gespeicherte Datei bleibt
-Godot-kompatibel, Blöcke mit Verbindung oder Wert bleiben sichtbar) und Notizzettel.
+Godot-kompatibel, Blöcke mit Verbindung oder Wert bleiben sichtbar).
 Offen und nicht geplant: Feld-Docking an die Seitenränder (die Felder schweben).

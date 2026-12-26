@@ -1668,6 +1668,9 @@ Node::InternalMode Node::get_internal_mode() const {
 void Node::_add_child_nocheck(Node *p_child, const StringName &p_name, InternalMode p_internal_mode) {
 	//add a child node quickly, without name validation
 
+	// New indices are taken from the counters, so the indices of the existing children must be up to date.
+	_update_children_indices();
+
 	p_child->data.name = p_name;
 	data.children.insert(p_name, p_child);
 
@@ -1772,21 +1775,46 @@ void Node::remove_child(RequiredParam<Node> p_child) {
 
 	data.blocked--;
 
-	if (!data.children_cache_dirty && !data.children_cache.is_empty() && data.children_cache[data.children_cache.size() - 1] == child) {
-		// Removing the last child keeps the cache and the counters valid, so pop it
-		// instead of dirtying the cache. This keeps interleaving removals with reads
-		// (like get_child()) linear, as long as children are removed back to front.
-		data.children_cache.resize(data.children_cache.size() - 1);
-		switch (child->data.internal_mode) {
-			case INTERNAL_MODE_DISABLED: {
-				data.external_children_count_cache--;
-			} break;
-			case INTERNAL_MODE_FRONT: {
-				data.internal_children_front_count_cache--;
-			} break;
-			case INTERNAL_MODE_BACK: {
-				data.internal_children_back_count_cache--;
-			} break;
+	if (!data.children_cache_dirty) {
+		// Removing a child from a valid cache keeps the cache valid and ordered, so remove it from the cache
+		// instead of dirtying it. Otherwise interleaving removals with reads (like get_child()) would rebuild
+		// and sort the whole cache each time. Search from both ends, as removing the first or the last child
+		// is the common case.
+		const uint32_t cache_size = data.children_cache.size();
+		Node *const *cache_ptr = data.children_cache.ptr();
+		uint32_t child_position = cache_size;
+		for (uint32_t lo = 0, hi = cache_size; lo < hi;) {
+			hi--;
+			if (cache_ptr[hi] == child) {
+				child_position = hi;
+				break;
+			}
+			if (cache_ptr[lo] == child) {
+				child_position = lo;
+				break;
+			}
+			lo++;
+		}
+		if (child_position < cache_size) {
+			data.children_cache.remove_at(child_position);
+			switch (child->data.internal_mode) {
+				case INTERNAL_MODE_DISABLED: {
+					data.external_children_count_cache--;
+				} break;
+				case INTERNAL_MODE_FRONT: {
+					data.internal_children_front_count_cache--;
+				} break;
+				case INTERNAL_MODE_BACK: {
+					data.internal_children_back_count_cache--;
+				} break;
+			}
+			if (child_position + 1 < cache_size) {
+				// The `index` of the following children is one too high now. It is only needed by get_index(),
+				// add_child() and when the cache is rebuilt, so renumber lazily (the order is not affected).
+				data.children_index_dirty = true;
+			}
+		} else {
+			data.children_cache_dirty = true;
 		}
 	} else {
 		data.children_cache_dirty = true;
@@ -1834,6 +1862,28 @@ void Node::_update_children_cache_impl() const {
 		}
 	}
 	data.children_cache_dirty = false;
+	data.children_index_dirty = false;
+}
+
+void Node::_update_children_indices_impl() const {
+	// The cache is valid and ordered, only the stored indices are stale.
+	int external = 0;
+	int front = 0;
+	int back = 0;
+	for (Node *child : data.children_cache) {
+		switch (child->data.internal_mode) {
+			case INTERNAL_MODE_DISABLED: {
+				child->data.index = external++;
+			} break;
+			case INTERNAL_MODE_FRONT: {
+				child->data.index = front++;
+			} break;
+			case INTERNAL_MODE_BACK: {
+				child->data.index = back++;
+			} break;
+		}
+	}
+	data.children_index_dirty = false;
 }
 
 template <bool p_include_internal>

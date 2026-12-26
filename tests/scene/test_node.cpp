@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_node)
 
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
+#include "core/math/random_pcg.h"
 #include "core/object/class_db.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
@@ -1051,6 +1052,98 @@ TEST_CASE("[SceneTree][Node] Test the process priority") {
 	memdelete(node2);
 	memdelete(node3);
 	memdelete(node4);
+}
+
+TEST_CASE("[Node] Removing children keeps order and indices") {
+	// Random additions, removals (front, middle, back) and moves, interleaved with reads, compared to a simple model.
+	RandomPCG rng(1234);
+	Node *parent = memnew(Node);
+	LocalVector<Node *> model[3]; // Front internal, ordinary, back internal.
+	LocalVector<Node *> removed;
+
+	auto verify = [&]() {
+		const int total = model[0].size() + model[1].size() + model[2].size();
+		REQUIRE(parent->get_child_count(true) == total);
+		REQUIRE(parent->get_child_count(false) == (int)model[1].size());
+		int position = 0;
+		for (int group = 0; group < 3; group++) {
+			for (uint32_t i = 0; i < model[group].size(); i++) {
+				Node *child = model[group][i];
+				REQUIRE(parent->get_child(position, true) == child);
+				REQUIRE(child->get_index(true) == position);
+				if (group == 1) {
+					REQUIRE(parent->get_child(i, false) == child);
+					REQUIRE(child->get_index(false) == (int)i);
+				}
+				position++;
+			}
+		}
+	};
+
+	for (int step = 0; step < 600; step++) {
+		const uint32_t action = rng.rand() % 10;
+		if (action < 4) {
+			// Add.
+			Node *child = memnew(Node);
+			const uint32_t mode = rng.rand() % 8;
+			const int group = mode == 0 ? 0 : (mode == 1 ? 2 : 1);
+			parent->add_child(child, false, group == 0 ? Node::INTERNAL_MODE_FRONT : (group == 2 ? Node::INTERNAL_MODE_BACK : Node::INTERNAL_MODE_DISABLED));
+			model[group].push_back(child);
+		} else if (action < 8) {
+			// Remove from the front, the back or the middle of a random group.
+			const int group = rng.rand() % 3;
+			if (model[group].is_empty()) {
+				continue;
+			}
+			const uint32_t where = rng.rand() % 3;
+			const uint32_t i = where == 0 ? 0 : (where == 1 ? model[group].size() - 1 : rng.rand() % model[group].size());
+			Node *child = model[group][i];
+			parent->remove_child(child);
+			model[group].remove_at(i);
+			removed.push_back(child);
+			CHECK(child->get_parent() == nullptr);
+		} else if (action == 8 && model[1].size() > 1) {
+			// Move an ordinary child.
+			const uint32_t from = rng.rand() % model[1].size();
+			const uint32_t to = rng.rand() % model[1].size();
+			Node *child = model[1][from];
+			parent->move_child(child, to);
+			model[1].remove_at(from);
+			model[1].insert(to, child);
+		} else if (!removed.is_empty()) {
+			// Re-add a removed node.
+			Node *child = removed[removed.size() - 1];
+			removed.resize(removed.size() - 1);
+			parent->add_child(child);
+			model[1].push_back(child);
+		}
+		if (rng.rand() % 3 != 0) {
+			verify();
+		}
+	}
+	verify();
+
+	// Removing all children from the front, reading the first one each time.
+	while (parent->get_child_count(true) > 0) {
+		Node *first = parent->get_child(0, true);
+		for (int group = 0; group < 3; group++) {
+			if (!model[group].is_empty()) {
+				CHECK(model[group][0] == first);
+				model[group].remove_at(0);
+				break;
+			}
+		}
+		parent->remove_child(first);
+		removed.push_back(first);
+		if (parent->get_child_count(true) % 7 == 0) {
+			verify();
+		}
+	}
+
+	for (Node *child : removed) {
+		memdelete(child);
+	}
+	memdelete(parent);
 }
 
 } // namespace TestNode

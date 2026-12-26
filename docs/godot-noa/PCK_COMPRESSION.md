@@ -18,9 +18,17 @@ What to know:
   file) and only when at least one file is compressed. Stock Godot refuses it with "Pack version unsupported: 5"
   instead of reading compressed bytes as if they were the files. Packs without compressed files stay version 4 and
   load everywhere. Old version 2 to 4 packs load in Godot-Noa as before.
-- A compressed file is unpacked into memory when the game opens it, then reads and seeks work on that copy. That is
-  fine for textures, scenes and data. Files over 1 GiB are not compressed, and video is excluded by default,
-  because a video player reads big files piece by piece.
+- **Small files** (under 1 MiB) are one Zstandard block that is unpacked into memory when the game opens the file.
+  **Bigger files** are stored as independent blocks of 256 KiB (compression method 2, costs about one percentage
+  point of compression). A read unpacks only the blocks it touches, and a read that covers several blocks
+  unpacks them at the same time on the worker threads, straight into the buffer of the caller. Seeking, partial
+  reads and streaming therefore work on big files without unpacking the whole file first, and loading a big
+  texture uses all cores. Data that repeats over long distances (audio samples, big tables) loses much more in
+  blocks, so a file of up to 32 MiB is also compressed as one block, and that is stored instead (method 1) when it
+  is at least 10% smaller than the blocks. Files over 1 GiB are not compressed. Video is still excluded by default, because it
+  gains little and is read in many small pieces.
+- Packs written before the blocks existed (version 5 with method 1 only) still load. An older build of the fork
+  refuses a file with method 2 with "damaged or uses an unknown method".
 - Compression happens when the pack is written, after all export plugins (so after a sprite atlas, for example),
   and **before encryption**. Encrypted data does not compress, so the order matters: with PCK encryption on, files
   are compressed first and then encrypted.
@@ -45,16 +53,26 @@ GPU-compressed textures and lightmaps gain most; PNG, Ogg and fonts hardly shrin
 
 ## Load time
 
-A game pays for unpacking once per file, when it opens it. Test on the cloud machine with an unoptimized editor
-build (`optimize=none`, which makes Zstd about five times slower than in a release build) and warm file cache,
-1070 resources including 16 textures of 1024x1024, 13.9 MB uncompressed: loading all of them took 258 ms plain,
-275 ms at `Fast` and 322 ms at `Strong`. A release build is much faster, and a hard disk reads the smaller pack
-faster, so the real figure has to come from a release build on the target machine:
+A game pays for unpacking once per file, when it opens it. The PC measurement of the first version (one block per
+file, one thread) showed small projects with a few milliseconds more, and big textures loading several times
+slower (material_testers 92 ms raw, 339 ms Fast, 442 ms Strong), because unpacking one big file was limited to one
+core. With blocks, loading scales with the cores. Cloud machine with four cores, unoptimized editor build (Zstd
+about five times slower than in a release build), 8 textures of 2048x2048 in VRAM mode, 21 MiB:
+
+| | load all textures |
+| --- | --- |
+| raw pack | 4 ms |
+| one thread | 132 ms |
+| two threads | 77 ms |
+| four threads | 57 ms |
+
+A release build and more cores are faster. Measure your own game with a release build:
 
     python3 tools/godot-noa/test_compress_files.py --editor <editor>      # correctness
     godot --headless --path <empty project> --script tools/godot-noa/tests/bench_load.gd -- game.pck 7
 
-Run the last command on a plain and on a compressed pack and compare the milliseconds.
+Run the last command on a plain and on a compressed pack and compare the milliseconds. If a game has to start as
+fast as possible, use `Fast`, or leave the option off: the download is smaller, loading takes longer.
 
 ## The measuring tool
 

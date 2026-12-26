@@ -262,9 +262,9 @@ def main():
     # forehead lines
     fh_win = smooth(0.072, 0.052, np.abs(x)) * smooth(ey + 0.022, ey + 0.034, y) * smooth(ey + 0.092, ey + 0.080, y) * facefront
     for k in range(6):
-        yk = ey + 0.036 + 0.0105 * k + 0.0032 * (1 - (x / 0.07) ** 2) + 0.0042 * (nz1(26, 100 + k) - 0.5) * 2
+        yk = ey + 0.036 + 0.0105 * k + 0.0032 * (1 - (x / 0.07) ** 2) + 0.0042 * (nz1(26, 100 + k) - 0.5) * 2 + 0.0028 * (nz1(8, 120 + k) - 0.5) * 2
         amp = np.clip((nz1(16, 200 + k) - 0.30) * 2.6, 0, 1)
-        H += fh_win * amp * (1.0 - 0.09 * k) * groove(np.abs(y - yk), 0.00085 + 0.0002 * k, 0.85 + 0.2 * (nz1(40, 300 + k) - 0.5))
+        H += fh_win * amp * (1.0 - 0.09 * k) * groove(np.abs(y - yk), 0.0012 + 0.0002 * k, (0.60 + 0.35 * nz1(14, 320 + k)) * (0.85 + 0.2 * (nz1(40, 300 + k) - 0.5)))
     # fine secondary forehead creases between the main lines
     for k in range(7):
         yk = ey + 0.041 + 0.0105 * k + 0.0030 * (1 - (x / 0.07) ** 2) + 0.0050 * (nz1(20, 150 + k) - 0.5) * 2

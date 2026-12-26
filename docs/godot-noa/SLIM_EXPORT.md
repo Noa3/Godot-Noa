@@ -77,3 +77,32 @@ Checked with an editor build and four small projects (empty, GDScript using `SQL
 - 3D project (Forward+, RigidBody3D): slim template 38.7 MB; game starts on an RTX 5090 and draws frames.
 - Template build: about 1:35 min with 16 jobs.
 - Not yet tested: the "Slim Template" option in the export dialog with the source path set in the GUI, and the Cancel button.
+
+## Android and Web templates (script only, not yet built or measured)
+
+`build_slim_template.py` also builds slim templates for Android and Web. Same idea, same project scan; the
+"Slim Template" checkbox in the export dialog is still Windows/Linux only (the editor option is a follow-up once
+this is verified on a real build).
+
+    # Android: needs ANDROID_HOME (SDK + NDK) and Java. Several architectures: --arch arm64,x86_64
+    python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
+        --project ~/MyGame --platform android --arch arm64
+    # Web: needs Emscripten (emsdk) on the PATH. Threads and GDExtension support are off unless asked for.
+    python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
+        --project ~/MyGame --platform web
+
+Android: the script runs SCons once per architecture and packs the result with Gradle into `bin/android_release.apk`
+(`--target template_debug` gives `android_debug.apk`). Set it as Custom Template (release/debug) in the Android
+preset (non-Gradle export). With `--android-minify` (SCons `android_minify=yes`) the Java/Kotlin code of that APK is
+also shrunk with R8. Only code is shrunk, not resources: the exporter finds the launcher icons and strings in the
+APK by their original names. Expect a small gain, the native library is the big part. Test on a device.
+
+Web: the script builds `bin/godot.web.template_release.wasm32.nothreads.zip` (name differs with `--web-threads`
+and `--web-extensions`). Set it as Custom Template in the Web preset. Combine with `Godot Noa > Compress Download`
+(see `EXPORT_SIZE.md`).
+
+Measure the result with `tools/godot-noa/measure_export_size.py`.
+
+Unknown until someone builds it: whether a minimal profile compiles for Android and Web (platform code such as the
+Java class wrapper or the JavaScript bridge may reference classes that a profile disables). Run it and report
+errors; `check_slim_build.py` only covers the Linux editor/template build so far.

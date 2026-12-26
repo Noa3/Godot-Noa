@@ -10,6 +10,14 @@ Steps:
 Example:
   python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
       --project ~/MyGame --platform linuxbsd --export-preset "Linux" --export-path ~/MyGame/build/game.x86_64
+
+Android (needs the Android SDK/NDK, ANDROID_HOME, and Java; see docs/godot-noa/EXPORT_SIZE.md):
+  python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
+      --project ~/MyGame --platform android --arch arm64
+
+Web (needs Emscripten on the PATH):
+  python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
+      --project ~/MyGame --platform web
 """
 
 import argparse
@@ -67,9 +75,24 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--editor", required=True, help="Godot-Noa editor binary used to scan the project.")
     ap.add_argument("--project", required=True, help="Project directory (contains project.godot).")
-    ap.add_argument("--platform", default={"win32": "windows", "darwin": "macos"}.get(sys.platform, "linuxbsd"))
+    ap.add_argument(
+        "--platform",
+        default={"win32": "windows", "darwin": "macos"}.get(sys.platform, "linuxbsd"),
+        choices=["windows", "linuxbsd", "macos", "android", "web"],
+    )
     ap.add_argument("--target", default="template_release", choices=["template_release", "template_debug"])
-    ap.add_argument("--arch", default="auto")
+    ap.add_argument(
+        "--arch",
+        default="auto",
+        help="CPU architecture. For android a comma separated list is allowed: arm64,arm32,x86_64,x86 (default arm64).",
+    )
+    ap.add_argument("--web-threads", action="store_true", help="Web: build the variant with thread support.")
+    ap.add_argument("--web-extensions", action="store_true", help="Web: build the variant with GDExtension support.")
+    ap.add_argument(
+        "--android-minify",
+        action="store_true",
+        help="Android: also shrink the Java/Kotlin code of the template APK with R8 (small gain, test on a device).",
+    )
     ap.add_argument(
         "--profile", help="Where to write the build profile (default: <project>/godot-noa-build-profile.json)."
     )
@@ -124,26 +147,52 @@ def main():
     print(f"Build profile: {profile} (sha256 {digest})")
 
     scons = shutil.which("scons") or sys.exit("scons not found (pip install scons).")
-    run(
-        [
-            scons,
-            f"-j{args.jobs}",
-            f"platform={args.platform}",
-            f"target={args.target}",
-            f"arch={args.arch}",
-            f"build_profile={profile}",
-            "optimize=size",
-            "debug_symbols=no",
-            *args.scons_args,
-        ],
-        cwd=REPO,
-    )
+    base = [
+        scons,
+        f"-j{args.jobs}",
+        f"platform={args.platform}",
+        f"target={args.target}",
+        f"build_profile={profile}",
+        "optimize=size",
+        "debug_symbols=no",
+    ]
 
-    bins = sorted((REPO / "bin").glob(f"godot.{args.platform}.{args.target}*"), key=os.path.getmtime)
-    if not bins:
-        sys.exit("Build finished but no template binary was found in bin/.")
-    template = bins[-1]
+    if args.platform == "android":
+        if not os.environ.get("ANDROID_HOME") and not os.environ.get("ANDROID_SDK_ROOT"):
+            sys.exit("Set ANDROID_HOME to the Android SDK (with the NDK installed) first.")
+        archs = ["arm64"] if args.arch == "auto" else args.arch.split(",")
+        for i, arch in enumerate(archs):
+            extra = []
+            if i == len(archs) - 1:
+                # The last run packs all libraries into the template APKs (calls Gradle).
+                extra = ["generate_android_binaries=yes"] + (["android_minify=yes"] if args.android_minify else [])
+            run([*base, f"arch={arch}", *extra, *args.scons_args], cwd=REPO)
+        wanted = "android_debug.apk" if args.target == "template_debug" else "android_release.apk"
+        template = REPO / "bin" / wanted
+        if not template.exists():
+            sys.exit(f"Build finished but {template} was not produced.")
+    elif args.platform == "web":
+        extra = [
+            f"threads={'yes' if args.web_threads else 'no'}",
+            f"dlink_enabled={'yes' if args.web_extensions else 'no'}",
+        ]
+        run([*base, "arch=wasm32", *extra, *args.scons_args], cwd=REPO)
+        zips = sorted((REPO / "bin").glob(f"godot.web.{args.target}.*.zip"), key=os.path.getmtime)
+        if not zips:
+            sys.exit("Build finished but no template zip was found in bin/.")
+        template = zips[-1]
+    else:
+        run([*base, f"arch={args.arch}", *args.scons_args], cwd=REPO)
+        bins = sorted((REPO / "bin").glob(f"godot.{args.platform}.{args.target}*"), key=os.path.getmtime)
+        if not bins:
+            sys.exit("Build finished but no template binary was found in bin/.")
+        template = bins[-1]
     print(f"\nSlim template: {template}\nSize: {template.stat().st_size / 1e6:.1f} MB")
+    if args.platform in ("android", "web"):
+        print(
+            "Use it as Custom Template (release or debug) in the export preset of your project, export, then run\n"
+            "  python3 tools/godot-noa/measure_export_size.py <your exported file>\nto see the result."
+        )
 
     if args.export_preset:
         if not args.export_path:

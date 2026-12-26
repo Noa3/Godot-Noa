@@ -39,12 +39,34 @@ extends Resource
 	set(value):
 		cap_surface = value
 		emit_changed()
+## One entry per point: 1 means the point is draped onto the ground (see [member SplineMesh3D.ground_mode]) instead of
+## following the profile's own height. Used for the soft shoulder of a road. Missing entries mean 0.
+@export var conform := PackedByteArray():
+	set(value):
+		conform = value
+		emit_changed()
+## Height of the draped points above the ground. A little below 0 buries the edge so that no gap shows.
+@export_range(-1.0, 1.0, 0.001, "suffix:m") var conform_offset := -0.03:
+	set(value):
+		conform_offset = value
+		emit_changed()
 
 
 func get_edge_count() -> int:
 	if points.size() < 2:
 		return 0
 	return points.size() if closed else points.size() - 1
+
+
+func is_conform(point: int) -> bool:
+	return point < conform.size() and conform[point] != 0
+
+
+func has_conform() -> bool:
+	for c in conform:
+		if c != 0:
+			return true
+	return false
 
 
 func get_edge_surface(edge: int) -> int:
@@ -66,16 +88,34 @@ static func flat(width := 4.0) -> SplineProfile:
 	return p
 
 
-## A road: surface 0 is the driving surface, surface 1 the curbs (top and both faces).
-static func road(width := 6.0, curb_height := 0.15, curb_width := 0.3) -> SplineProfile:
+## A road: surface 0 is the driving surface, surface 1 the curbs (top and both faces), surface 2 the soft shoulders.
+## With [param shoulder] above 0 the road gets a verge on both sides that is draped onto the ground when the
+## [SplineMesh3D] has a ground, so the edge of the road blends into the terrain instead of hanging over it.
+static func road(width := 6.0, curb_height := 0.15, curb_width := 0.3, shoulder := 0.0) -> SplineProfile:
 	var p := SplineProfile.new()
 	var half := width * 0.5
 	var outer := half + curb_width
-	p.points = PackedVector2Array([
+	var pts := PackedVector2Array()
+	var surfaces := PackedInt32Array()
+	var drape := PackedByteArray()
+	if shoulder > 0.0:
+		pts.push_back(Vector2(-outer - shoulder, 0))
+		drape.push_back(1)
+		surfaces.push_back(2)
+	pts.append_array(PackedVector2Array([
 		Vector2(-outer, 0), Vector2(-outer, curb_height), Vector2(-half, curb_height), Vector2(-half, 0),
 		Vector2(half, 0), Vector2(half, curb_height), Vector2(outer, curb_height), Vector2(outer, 0),
-	])
-	p.edge_surfaces = PackedInt32Array([1, 1, 1, 0, 1, 1, 1])
+	]))
+	for i in 8:
+		drape.push_back(0)
+	surfaces.append_array(PackedInt32Array([1, 1, 1, 0, 1, 1, 1]))
+	if shoulder > 0.0:
+		pts.push_back(Vector2(outer + shoulder, 0))
+		drape.push_back(1)
+		surfaces.push_back(2)
+	p.points = pts
+	p.edge_surfaces = surfaces
+	p.conform = drape
 	return p
 
 

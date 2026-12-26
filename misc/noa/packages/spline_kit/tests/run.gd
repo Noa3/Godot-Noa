@@ -21,6 +21,8 @@ func _initialize() -> void:
 	await test_trail()
 	test_sweep()
 	await test_spline_mesh()
+	await test_ground()
+	await test_scatter()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -296,10 +298,48 @@ func test_spline_mesh() -> void:
 			sections += 1
 		elif c.name.begins_with("SplineBody"):
 			bodies += 1
-	check(sections == 8, "4 sections x (fine + coarse) = 8 mesh nodes, got %d" % sections)
+	check(sections == 5, "4 fine sections + 1 coarse chunk = 5 mesh nodes, got %d" % sections)
+	check(road.get_lod_chunk_count() == 1, "one coarse chunk for 40 m")
 	check(bodies == 4, "4 collision bodies, got %d" % bodies)
 	check(road.mesh.get_surface_count() == 0, "own mesh is empty with sections")
 	check(road.bake_mesh().get_surface_count() == 2, "bake_mesh gives the whole road")
+	# Detail levels follow the camera: near = fine, far = one coarse chunk.
+	road.update_lod(road.to_global(Vector3(0, 1, 0)))
+	check(road.get_coarse_chunk_count() == 0, "camera near the road keeps fine sections")
+	road.update_lod(road.to_global(Vector3(0, 1, 500)))
+	check(road.get_coarse_chunk_count() == 1, "camera far away shows the coarse chunk")
+	var visible_fine := 0
+	var visible_coarse := 0
+	for c in road.get_children(true):
+		if c.name.begins_with("SplineSection") and c.visible:
+			if str(c.name).ends_with("B"):
+				visible_coarse += 1
+			else:
+				visible_fine += 1
+	check(visible_fine == 0 and visible_coarse == 1, "far: 1 draw node instead of 4, got %d/%d" % [visible_fine, visible_coarse])
+	# Automatic sections: a long road is cut by itself, a short one is not.
+	var long_path := Path3D.new()
+	long_path.curve = Curve3D.new()
+	for i in 21:
+		long_path.curve.add_point(Vector3(0, 0, -i * 100.0))
+	root.add_child(long_path)
+	var long_road := SplineMesh3D.new()
+	long_road.profile = SplineProfile.road(6.0, 0.1, 0.3)
+	long_road.segment_length = 2.0
+	long_path.add_child(long_road)
+	long_road.rebuild()
+	check(long_road.get_section_count() == 40, "2 km automatic = 40 sections of 50 m, got %d" % long_road.get_section_count())
+	check(long_road.get_lod_chunk_count() == 5, "2 km automatic = 5 chunks of 400 m, got %d" % long_road.get_lod_chunk_count())
+	long_road.update_lod(long_road.to_global(Vector3(0, 2, 10)))
+	var draw_nodes := 0
+	for c in long_road.get_children(true):
+		if c.name.begins_with("SplineSection") and c.visible:
+			draw_nodes += 1
+	check(draw_nodes < 15, "near the start only a few mesh nodes are drawn, got %d" % draw_nodes)
+	long_road.auto_detail = false
+	long_road.rebuild()
+	check(long_road.get_section_count() == 1, "without auto_detail 0 means one mesh")
+	long_path.queue_free()
 	# Closed curve.
 	var ring := Path3D.new()
 	ring.curve = Curve3D.new()
@@ -319,3 +359,199 @@ func test_spline_mesh() -> void:
 	check(rim.mesh.get_surface_count() == 1, "closed ring is one surface (no caps)")
 	path.queue_free()
 	ring.queue_free()
+
+
+class FakeGround:
+	extends Node
+	## y = 0.1 x + a bump: a stand-in for BBTerrain.
+	func get_height_at(world: Vector3) -> float:
+		return world.x * 0.1 + 0.5 * sin(world.z * 0.5)
+
+
+func line_path(points: Array, closed := false) -> Path3D:
+	var path := Path3D.new()
+	path.curve = Curve3D.new()
+	for p in points:
+		path.curve.add_point(p)
+	path.curve.closed = closed
+	root.add_child(path)
+	return path
+
+
+func test_ground() -> void:
+	var fake := FakeGround.new()
+	fake.name = "FakeGround"
+	root.add_child(fake)
+	var path := line_path([Vector3(0, 0, 0), Vector3(20, 0, 0), Vector3(40, 0, 6)])
+	var road := SplineMesh3D.new()
+	road.profile = SplineProfile.road(6.0, 0.1, 0.3, 2.0)
+	check(road.profile.get_edge_count() == 9, "road with shoulder has 9 edges")
+	check(road.profile.get_surface_count() == 3, "road with shoulder has 3 surfaces")
+	road.ground_mode = SplineGround.Mode.METHOD
+	road.ground_node = NodePath("/root/FakeGround")
+	road.ground_smoothing = 0.0
+	road.ground_offset = 0.0
+	road.segment_length = 1.0
+	path.add_child(road)
+	road.rebuild()
+	check(road.mesh.get_surface_count() == 3, "three surfaces with shoulder")
+	# The center line of the driving surface follows the ground.
+	var top: Array = road.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = top[Mesh.ARRAY_VERTEX]
+	var worst := 0.0
+	for v in vertices:
+		var ground_y := v.x * 0.1 + 0.5 * sin(v.z * 0.5)
+		# the road top is flat across, so compare with the ground at the center line: its height at the same x, z of the center.
+		worst = maxf(worst, absf(v.y - (v.x * 0.1 + 0.5 * sin(v.z * 0.5))))
+	check(worst < 3.0, "road top is near the ground (worst %.2f)" % worst)
+	# The shoulder's outer vertices lie on the ground (offset -0.03).
+	var shoulder: Array = road.mesh.surface_get_arrays(2)
+	var sv: PackedVector3Array = shoulder[Mesh.ARRAY_VERTEX]
+	var touching := 0
+	for v in sv:
+		if absf(v.y - (v.x * 0.1 + 0.5 * sin(v.z * 0.5) - 0.03)) < 0.001:
+			touching += 1
+	check(touching >= sv.size() / 2, "half of the shoulder's vertices are on the ground, got %d of %d" % [touching, sv.size()])
+	# Normals of shoulder edges are unit length and point upward.
+	var normals: PackedVector3Array = shoulder[Mesh.ARRAY_NORMAL]
+	var up_ok := true
+	for n in normals:
+		if absf(n.length() - 1.0) > 0.01 or n.y < 0.3:
+			up_ok = false
+	check(up_ok, "shoulder normals point up")
+	# Without a ground the road is flat on the curve.
+	road.ground_mode = SplineGround.Mode.NONE
+	road.rebuild()
+	var flat_top: Array = road.mesh.surface_get_arrays(0)
+	var flat_v: PackedVector3Array = flat_top[Mesh.ARRAY_VERTEX]
+	check(absf(flat_v[0].y) < 0.001, "no ground: road stays at the curve height")
+	path.queue_free()
+	fake.queue_free()
+
+
+func make_post() -> SplinePiece:
+	var piece := SplinePiece.new()
+	piece.mesh = BoxMesh.new()
+	return piece
+
+
+func test_scatter() -> void:
+	var path := line_path([Vector3(0, 0, 0), Vector3(20, 0, 0)])
+	var scatter := SplineScatter3D.new()
+	scatter.body = make_post()
+	scatter.spacing = 2.5
+	path.add_child(scatter)
+	scatter.rebuild()
+	check(scatter.get_object_count() == 9, "20 m / 2.5 m = 9 posts, got %d" % scatter.get_object_count())
+	var plan := scatter.get_plan()
+	check((plan[0]["transform"] as Transform3D).origin.is_equal_approx(Vector3.ZERO), "first post at the start")
+	check((plan[8]["transform"] as Transform3D).origin.distance_to(Vector3(20, 0, 0)) < 0.01, "last post on the end")
+	# Uneven spacing is made even: 21 m / 2.5 = 8.4 -> 8 steps of 2.625.
+	scatter.spacing = 3.0
+	scatter.rebuild()
+	check(scatter.get_object_count() == 8, "20 m / 3 m rounds to 7 steps = 8 posts, got %d" % scatter.get_object_count())
+	scatter.even_spacing = false
+	scatter.rebuild()
+	check(scatter.get_object_count() == 7, "uneven: 0, 3 ... 18 = 7 posts, got %d" % scatter.get_object_count())
+	scatter.even_spacing = true
+	scatter.spacing = 2.5
+	# Both sides, lateral offset.
+	scatter.side = SplineScatter3D.Side.BOTH
+	scatter.lateral_offset = 3.0
+	scatter.rebuild()
+	check(scatter.get_object_count() == 18, "both sides doubles, got %d" % scatter.get_object_count())
+	var zs := []
+	for entry in scatter.get_plan():
+		zs.push_back(snappedf((entry["transform"] as Transform3D).origin.z, 0.01))
+	check(zs.has(3.0) and zs.has(-3.0), "posts at +-3 m to the side %s" % [zs.slice(0, 3)])
+	# Start and end pieces replace the first and last body piece.
+	scatter.side = SplineScatter3D.Side.CENTER
+	scatter.start_piece = make_post()
+	scatter.end_piece = make_post()
+	scatter.rebuild()
+	check(scatter.get_object_count() == 9, "start and end replace, still 9, got %d" % scatter.get_object_count())
+	var roles := {}
+	for entry in scatter.get_plan():
+		roles[entry["role"]] = roles.get(entry["role"], 0) + 1
+	check(roles.get(&"start", 0) == 1 and roles.get(&"end", 0) == 1 and roles.get(&"body", 0) == 7, "roles %s" % [roles])
+	# Seeded randomness repeats.
+	scatter.random_yaw_degrees = 45.0
+	scatter.scale_min = 0.8
+	scatter.scale_max = 1.2
+	scatter.rebuild()
+	var first := (scatter.get_plan()[1]["transform"] as Transform3D)
+	scatter.rebuild()
+	check((scatter.get_plan()[1]["transform"] as Transform3D).is_equal_approx(first), "same seed, same result")
+	scatter.seed = 99
+	scatter.rebuild()
+	check(not (scatter.get_plan()[1]["transform"] as Transform3D).is_equal_approx(first), "other seed, other result")
+	scatter.random_yaw_degrees = 0.0
+	scatter.scale_min = 1.0
+	scatter.scale_max = 1.0
+	# MultiMesh nodes: one per piece and section.
+	scatter.section_length = 8.0
+	scatter.rebuild()
+	var multis := 0
+	var instances := 0
+	for c in scatter.get_children(true):
+		if c is MultiMeshInstance3D:
+			multis += 1
+			instances += c.multimesh.instance_count
+	check(multis >= 3 and instances == 9, "sections split the MultiMesh (%d nodes, %d instances)" % [multis, instances])
+	# Scene pieces become nodes.
+	var scene := PackedScene.new()
+	var lamp := Node3D.new()
+	lamp.name = "Lamp"
+	scene.pack(lamp)
+	lamp.free()
+	scatter.body.scene = scene
+	scatter.start_piece = null
+	scatter.end_piece = null
+	scatter.rebuild()
+	var lamps := 0
+	for c in scatter.get_children(true):
+		if c.name.begins_with("SplineScatterbody"):
+			lamps += 1
+	check(lamps == 9, "scene pieces are instanced, got %d" % lamps)
+	path.queue_free()
+
+	# Corners: an L-shaped path.
+	var bent := line_path([Vector3(0, 0, 0), Vector3(10, 0, 0), Vector3(10, 0, 10)])
+	var corner_scatter := SplineScatter3D.new()
+	corner_scatter.body = make_post()
+	corner_scatter.corner_piece = make_post()
+	corner_scatter.spacing = 2.5
+	corner_scatter.corner_clearance = 1.0
+	bent.add_child(corner_scatter)
+	corner_scatter.rebuild()
+	var corners := 0
+	var corner_at := Vector3.ZERO
+	for entry in corner_scatter.get_plan():
+		if entry["role"] == &"corner":
+			corners += 1
+			corner_at = (entry["transform"] as Transform3D).origin
+	check(corners == 1, "one corner piece, got %d" % corners)
+	check(corner_at.distance_to(Vector3(10, 0, 0)) < 0.6, "corner piece at the corner, got %s" % corner_at)
+	check(corner_scatter.get_object_count() == 9, "posts 0..20 every 2.5 (9) with the corner one replaced by the piece (stays 9), got %d" % corner_scatter.get_object_count())
+	bent.queue_free()
+
+	# Ground: posts stand on the ground.
+	var fake := FakeGround.new()
+	fake.name = "FakeGround2"
+	root.add_child(fake)
+	var ground_path := line_path([Vector3(0, 0, 0), Vector3(20, 0, 0)])
+	var grounded := SplineScatter3D.new()
+	grounded.body = make_post()
+	grounded.ground_mode = SplineGround.Mode.METHOD
+	grounded.ground_node = NodePath("/root/FakeGround2")
+	grounded.height_offset = 0.5
+	ground_path.add_child(grounded)
+	grounded.rebuild()
+	var on_ground := true
+	for entry in grounded.get_plan():
+		var o: Vector3 = (entry["transform"] as Transform3D).origin
+		if absf(o.y - (o.x * 0.1 + 0.5 * sin(o.z * 0.5) + 0.5)) > 0.001:
+			on_ground = false
+	check(on_ground, "posts stand on the ground plus the height offset")
+	ground_path.queue_free()
+	fake.queue_free()

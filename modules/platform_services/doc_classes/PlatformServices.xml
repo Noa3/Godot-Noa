@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PlatformServices" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Generic services of the platform: users, controllers, suspend and resume, achievements and more.
+	</brief_description>
+	<description>
+		One interface for what a platform adds around the game: user accounts, controller-to-user binding, suspend and resume, achievements, presence, an on-screen keyboard, language, content restrictions and permissions. It knows no platform. A platform port, a store package or the console simulator sets a [PlatformServicesProvider]; without one the services behave like a PC with one signed-in local user.
+		See [code]docs/godot-noa/CONSOLES.md[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_save_limits">
+			<return type="bool" />
+			<description>
+				Lowers [code]savegame/max_size_mb[/code] to the slot limit of the platform, if the save module is in the build. Returns [code]false[/code] if the limit cannot be applied.
+			</description>
+		</method>
+		<method name="assign_controller">
+			<return type="void" />
+			<param index="0" name="device" type="int" />
+			<param index="1" name="user_id" type="String" />
+			<description>
+				Binds the controller [param device] to a user. Emits [signal controller_user_changed].
+			</description>
+		</method>
+		<method name="check_permission" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="permission" type="String" />
+			<param index="1" name="user_id" type="String" default="&quot;&quot;" />
+			<description>
+				Returns a [enum Permission] for a permission such as [code]online_play[/code], [code]chat[/code], [code]user_content[/code], [code]purchases[/code] or [code]voice[/code].
+			</description>
+		</method>
+		<method name="get_achievements" qualifiers="const">
+			<return type="Dictionary[]" />
+			<param index="0" name="user_id" type="String" default="&quot;&quot;" />
+			<description>
+				Returns one [Dictionary] per achievement with [code]id[/code], [code]percent[/code] and [code]unlocked[/code].
+			</description>
+		</method>
+		<method name="get_capabilities" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns what the platform offers, for example [code]users[/code], [code]achievements[/code], [code]presence[/code], [code]text_input[/code], [code]save_limits[/code], [code]content_restrictions[/code], [code]permissions[/code]. [code]controller_assignment[/code], [code]lifecycle[/code] and [code]language[/code] are always there.
+			</description>
+		</method>
+		<method name="get_content_restrictions" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="user_id" type="String" default="&quot;&quot;" />
+			<description>
+				Returns [code]age_limit[/code] ([code]-1[/code] if unknown), [code]rating_system[/code], [code]chat_allowed[/code], [code]user_content_allowed[/code] and [code]purchases_allowed[/code].
+			</description>
+		</method>
+		<method name="get_controller_user" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="device" type="int" />
+			<description>
+				Returns the user of [param device], or an empty string.
+			</description>
+		</method>
+		<method name="get_preferred_languages" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the languages the user prefers, best first.
+			</description>
+		</method>
+		<method name="get_primary_user" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the first signed-in user, or an empty [Dictionary].
+			</description>
+		</method>
+		<method name="get_provider" qualifiers="const">
+			<return type="PlatformServicesProvider" />
+			<description>
+				Returns the current provider, or [code]null[/code] for the default.
+			</description>
+		</method>
+		<method name="get_provider_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of the provider.
+			</description>
+		</method>
+		<method name="get_safe_area" qualifiers="const">
+			<return type="Rect2" />
+			<param index="0" name="size" type="Vector2" default="Vector2(0, 0)" />
+			<description>
+				Returns the part of a window of [param size] (default: the main window) in which important things such as HUD and text should stay, in pixels. Without a provider this is the safe area the display reports (phones), or the whole window. Televisions often crop the edges, which the console simulator can show.
+			</description>
+		</method>
+		<method name="get_save_limits" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns [code]max_slots[/code], [code]max_slot_bytes[/code] and [code]max_total_bytes[/code] of the platform. [code]-1[/code] means no limit.
+			</description>
+		</method>
+		<method name="get_system_language" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the language code of the system, for example [code]de[/code].
+			</description>
+		</method>
+		<method name="get_unassigned_controllers" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the connected controllers that belong to no user.
+			</description>
+		</method>
+		<method name="get_user_controllers" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="user_id" type="String" />
+			<description>
+				Returns the controllers bound to the user.
+			</description>
+		</method>
+		<method name="get_users" qualifiers="const">
+			<return type="Dictionary[]" />
+			<description>
+				Returns the known users. Each [Dictionary] has [code]id[/code], [code]display_name[/code], [code]is_guest[/code] and [code]signed_in[/code].
+			</description>
+		</method>
+		<method name="has_capability" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="capability" type="String" />
+			<description>
+				Returns [code]true[/code] if [method get_capabilities] contains [param capability].
+			</description>
+		</method>
+		<method name="is_constrained" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns the last state given to [method notify_constrained].
+			</description>
+		</method>
+		<method name="is_controller_lost" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="device" type="int" />
+			<description>
+				Returns [code]true[/code] if [param device] is bound to a user but disconnected.
+			</description>
+		</method>
+		<method name="is_pause_recommended" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while any bound controller is disconnected. Games should pause and show a reconnect message.
+			</description>
+		</method>
+		<method name="is_signed_in" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if a user is signed in.
+			</description>
+		</method>
+		<method name="is_suspended" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] between [method notify_suspend] and [method notify_resume].
+			</description>
+		</method>
+		<method name="notify_achievement_changed">
+			<return type="void" />
+			<param index="0" name="user_id" type="String" />
+			<param index="1" name="achievement" type="String" />
+			<param index="2" name="percent" type="float" />
+			<description>
+				For providers: reports a changed achievement.
+			</description>
+		</method>
+		<method name="notify_constrained">
+			<return type="void" />
+			<param index="0" name="constrained" type="bool" />
+			<description>
+				Tells the services that the game is running with fewer resources (for example in the background or in a small window). Emits [signal constrained_changed].
+			</description>
+		</method>
+		<method name="notify_permission_changed">
+			<return type="void" />
+			<param index="0" name="user_id" type="String" />
+			<param index="1" name="permission" type="String" />
+			<description>
+				For providers: reports that [method check_permission] now answers differently.
+			</description>
+		</method>
+		<method name="notify_resume">
+			<return type="void" />
+			<description>
+				Tells the services that the game continues. Emits [signal resumed].
+			</description>
+		</method>
+		<method name="notify_suspend">
+			<return type="void" />
+			<description>
+				Tells the services that the game is about to be suspended. Asks [SaveSystem] (if present) for an autosave and waits for its writer, then emits [signal suspending]. Platform ports and the console simulator call this.
+			</description>
+		</method>
+		<method name="notify_text_input_finished">
+			<return type="void" />
+			<param index="0" name="accepted" type="bool" />
+			<param index="1" name="text" type="String" />
+			<description>
+				For providers: reports the result of [method request_text_input].
+			</description>
+		</method>
+		<method name="notify_user_signed_in">
+			<return type="void" />
+			<param index="0" name="user" type="Dictionary" />
+			<description>
+				For providers: reports that a user signed in. [param user] needs an [code]id[/code].
+			</description>
+		</method>
+		<method name="notify_user_signed_out">
+			<return type="void" />
+			<param index="0" name="user_id" type="String" />
+			<description>
+				For providers: reports that a user signed out. Its controllers are released.
+			</description>
+		</method>
+		<method name="request_sign_in">
+			<return type="void" />
+			<param index="0" name="interactive" type="bool" default="true" />
+			<description>
+				Asks the platform to sign a user in. The result arrives as [signal user_signed_in].
+			</description>
+		</method>
+		<method name="request_text_input">
+			<return type="void" />
+			<param index="0" name="title" type="String" />
+			<param index="1" name="initial_text" type="String" default="&quot;&quot;" />
+			<param index="2" name="max_length" type="int" default="-1" />
+			<param index="3" name="multiline" type="bool" default="false" />
+			<param index="4" name="hint" type="String" default="&quot;&quot;" />
+			<description>
+				Asks the platform for its on-screen keyboard. The answer arrives as [signal text_input_finished]. If the platform has none, the signal comes at once with [code]accepted = false[/code]; use your own text field then.
+			</description>
+		</method>
+		<method name="request_user_switch">
+			<return type="void" />
+			<param index="0" name="controller" type="int" default="-1" />
+			<description>
+				Asks the platform to show its user picker for [param controller] (or any controller if [code]-1[/code]).
+			</description>
+		</method>
+		<method name="set_achievement_progress">
+			<return type="void" />
+			<param index="0" name="achievement" type="String" />
+			<param index="1" name="percent" type="float" />
+			<param index="2" name="user_id" type="String" default="&quot;&quot;" />
+			<description>
+				Sets the progress of [param achievement] in percent. Progress never goes back. Without a provider it is stored in [code]user://platform_services_achievements.json[/code].
+			</description>
+		</method>
+		<method name="set_presence">
+			<return type="void" />
+			<param index="0" name="status" type="String" />
+			<param index="1" name="data" type="Dictionary" default="{}" />
+			<param index="2" name="user_id" type="String" default="&quot;&quot;" />
+			<description>
+				Tells the platform what the user is doing. Does nothing without a provider.
+			</description>
+		</method>
+		<method name="set_provider">
+			<return type="void" />
+			<param index="0" name="provider" type="PlatformServicesProvider" />
+			<description>
+				Sets the provider of the platform. Pass [code]null[/code] to go back to the default (one local user, local achievements, nothing else).
+			</description>
+		</method>
+		<method name="unassign_controller">
+			<return type="void" />
+			<param index="0" name="device" type="int" />
+			<description>
+				Removes the binding of [param device].
+			</description>
+		</method>
+		<method name="unlock_achievement">
+			<return type="void" />
+			<param index="0" name="achievement" type="String" />
+			<param index="1" name="user_id" type="String" default="&quot;&quot;" />
+			<description>
+				Sets the progress of [param achievement] to 100.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="achievement_changed">
+			<param index="0" name="user_id" type="String" />
+			<param index="1" name="achievement" type="String" />
+			<param index="2" name="percent" type="float" />
+			<description>
+				The progress of an achievement changed.
+			</description>
+		</signal>
+		<signal name="constrained_changed">
+			<param index="0" name="constrained" type="bool" />
+			<description>
+				The game runs with fewer resources, or no longer does.
+			</description>
+		</signal>
+		<signal name="controller_lost">
+			<param index="0" name="device" type="int" />
+			<param index="1" name="user_id" type="String" />
+			<description>
+				The controller of a user was disconnected. Pause the game.
+			</description>
+		</signal>
+		<signal name="controller_restored">
+			<param index="0" name="device" type="int" />
+			<param index="1" name="user_id" type="String" />
+			<description>
+				The controller of a user is back.
+			</description>
+		</signal>
+		<signal name="controller_user_changed">
+			<param index="0" name="device" type="int" />
+			<param index="1" name="user_id" type="String" />
+			<description>
+				A controller was bound to a user, or released ([param user_id] empty).
+			</description>
+		</signal>
+		<signal name="permission_changed">
+			<param index="0" name="user_id" type="String" />
+			<param index="1" name="permission" type="String" />
+			<description>
+				A permission of a user changed.
+			</description>
+		</signal>
+		<signal name="resumed">
+			<description>
+				The game continues after a suspend. Network connections and users may have changed: check them.
+			</description>
+		</signal>
+		<signal name="suspending">
+			<description>
+				The game is about to be suspended. Save now; there may be no time later.
+			</description>
+		</signal>
+		<signal name="text_input_finished">
+			<param index="0" name="accepted" type="bool" />
+			<param index="1" name="text" type="String" />
+			<description>
+				The on-screen keyboard was closed.
+			</description>
+		</signal>
+		<signal name="user_signed_in">
+			<param index="0" name="user" type="Dictionary" />
+			<description>
+				A user signed in.
+			</description>
+		</signal>
+		<signal name="user_signed_out">
+			<param index="0" name="user_id" type="String" />
+			<description>
+				A user signed out. Save, and return to the title screen if it was the one playing.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="PERMISSION_ALLOWED" value="0" enum="Permission">
+			The permission is given.
+		</constant>
+		<constant name="PERMISSION_DENIED" value="1" enum="Permission">
+			The permission is not given. The feature must be switched off.
+		</constant>
+		<constant name="PERMISSION_UNKNOWN" value="2" enum="Permission">
+			The platform has not answered yet.
+		</constant>
+	</constants>
+</class>

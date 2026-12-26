@@ -410,6 +410,9 @@ private:
 	void _geometry_instance_update(RenderGeometryInstance *p_geometry_instance);
 	void _update_dirty_geometry_instances();
 
+	// Add the first shadowed light to the base light in linear space (rendering/gl_compatibility/linear_shadowed_light_sum).
+	bool linear_additive_sum = false;
+
 	struct SceneState {
 		struct UBO {
 			float projection_matrix[16];

@@ -73,6 +73,22 @@ int AudioStreamPlaybackWAV::get_loop_count() const {
 	return 0;
 }
 
+bool AudioStreamPlaybackWAV::get_loop_range(double &r_begin, double &r_end) const {
+	// Only plain forward loops of PCM data, which can be sought.
+	if (base.is_null() || base->loop_mode != AudioStreamWAV::LOOP_FORWARD || base->mix_rate == 0) {
+		return false;
+	}
+	if (base->format != AudioStreamWAV::FORMAT_8_BITS && base->format != AudioStreamWAV::FORMAT_16_BITS) {
+		return false;
+	}
+	if (base->loop_end <= base->loop_begin) {
+		return false;
+	}
+	r_begin = double(base->loop_begin) / base->mix_rate;
+	r_end = double(base->loop_end) / base->mix_rate;
+	return true;
+}
+
 double AudioStreamPlaybackWAV::get_playback_position() const {
 	return double(offset) / base->mix_rate;
 }

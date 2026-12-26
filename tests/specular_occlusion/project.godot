@@ -1,0 +1,11 @@
+; Godot-Noa test project for rendering/reflections/specular_occlusion/relative_to_environment (see docs/godot-noa/SPECULAR_OCCLUSION.md)
+config_version=5
+
+[application]
+
+config/name="specular_occlusion"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+reflections/specular_occlusion/relative_to_environment=false

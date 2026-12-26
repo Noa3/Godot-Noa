@@ -339,6 +339,13 @@
 		</member>
 	</members>
 	<signals>
+		<signal name="cells_updated">
+			<param index="0" name="coords" type="Array" />
+			<param index="1" name="forced_cleanup" type="bool" />
+			<description>
+				Emitted when the layer processes changed cells, before it updates rendering and physics. [param coords] lists the cells that changed. Cells set while handling this signal are processed in the same update. This is the same moment as [method _update_cells], without needing a script on the layer. It is only emitted while something is connected.
+			</description>
+		</signal>
 		<signal name="changed">
 			<description>
 				Emitted when this [TileMapLayer]'s properties changes, including changes to its assigned [TileSet].

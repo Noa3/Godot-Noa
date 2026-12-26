@@ -70,6 +70,9 @@ private:
 	bool simplify_path = false;
 	real_t simplify_epsilon = 0.0;
 
+	// Travel costs that replace the cost of regions on a navigation layer. Below zero means no replacement.
+	real_t layer_travel_costs[32];
+
 	LocalVector<RID> _excluded_regions;
 	LocalVector<RID> _included_regions;
 
@@ -79,6 +82,8 @@ private:
 	float path_search_max_distance = 0.0;
 
 public:
+	NavigationPathQueryParameters3D();
+
 	void set_pathfinding_algorithm(const PathfindingAlgorithm p_pathfinding_algorithm);
 	PathfindingAlgorithm get_pathfinding_algorithm() const;
 
@@ -96,6 +101,10 @@ public:
 
 	void set_navigation_layers(uint32_t p_navigation_layers);
 	uint32_t get_navigation_layers() const;
+
+	void set_layer_travel_cost(int p_layer_number, real_t p_cost);
+	real_t get_layer_travel_cost(int p_layer_number) const;
+	const real_t *get_layer_travel_costs() const { return layer_travel_costs; }
 
 	void set_metadata_flags(BitField<NavigationPathQueryParameters3D::PathMetadataFlags> p_flags);
 	BitField<NavigationPathQueryParameters3D::PathMetadataFlags> get_metadata_flags() const;

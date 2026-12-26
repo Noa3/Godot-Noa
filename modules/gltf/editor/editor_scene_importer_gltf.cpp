@@ -108,3 +108,13 @@ Variant EditorSceneFormatImporterGLTF::get_option_visibility(const String &p_pat
 		const String &p_option, const HashMap<StringName, Variant> &p_options) {
 	return true;
 }
+
+bool EditorSceneFormatImporterGLTF::can_import_threaded(const String &p_path, const HashMap<StringName, Variant> &p_options) const {
+	// Extensions written in scripts may use the editor, so their presence keeps the import on the main thread.
+	for (const Ref<GLTFDocumentExtension> &extension : GLTFDocument::get_all_gltf_document_extensions()) {
+		if (extension.is_valid() && extension->get_script_instance()) {
+			return false;
+		}
+	}
+	return true;
+}

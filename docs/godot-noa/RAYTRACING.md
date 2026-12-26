@@ -104,6 +104,11 @@ Ray Tracing und Path Tracing zeigen ohne Entrauschen Körnung. Es gibt zwei Deno
   aussetzt, verwirft die Historie. Nur eine Ansicht (kein Multiview).
 - `None` schaltet beides ab und lässt das Rauschen stehen.
 
+Qualität: `rendering/pathtracing/denoiser_quality` (Niedrig, Mittel = Standard, Hoch). Niedrig macht 2 À-trous-Durchläufe
+mit 3x3 (16 Abtastungen je Pixel), Mittel 3 mit 3x3 (24), Hoch 4 mit 5x5 (96). Auf einer RTX 3080 kostete der
+Denoiser bei 1152x648 vor dieser Einstellung etwa 2,2 ms. Gemessen auf Lavapipe: Bodenrauschen 0,0037 (Niedrig),
+0,0031 (Mittel), 0,0030 (Hoch), also kaum Unterschied in einfachen Szenen; Hoch hilft bei feinen Details.
+
 Mit `raytracing=no` ist der Denoiser nicht im Binary. Kosten: sechs Compute-Durchläufe in Render-Auflösung und etwa
 60 Bytes je Pixel an Texturen (bei 1080p rund 125 MB).
 
@@ -120,10 +125,13 @@ Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
 
 ## Async-Shaderkompilierung
 
-`rendering/pathtracing/async_shader_compilation` ist standardmäßig `false`, damit Objekte nicht verspätet erscheinen.
-Dafür werden neue Materialien beim ersten Auftauchen synchron kompiliert, das kann einen kurzen Ruckler verursachen.
-Geplant ist asynchrone Kompilierung mit einem einfachen Ersatzmaterial, bis der Shader fertig ist. Bei `true` bleiben Oberflächen aus dem TLAS, bis ihre Hit-Group kompiliert ist;
-`RenderingServer.get_rendering_not_ready_reasons()` eignet sich dann für Ladebildschirme.
+`rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler
+aus. Solange der Hit-Group-Shader eines Materials noch kompiliert wird, wird die Oberfläche mit dem Standard-Hit-Group
+und den Standardparametern des Materials (Albedo, Metallic, Roughness) getract, ohne Alpha-Test und ohne eigenen
+Shadercode, und wechselt danach ohne Lücke zum echten Shader. Gemessen (Lavapipe): beide Objekte der Diag-Szene
+sind ab Frame 2 im TLAS, nach 5 Frames ist der echte Hit-Group live. `RenderingServer.get_rendering_not_ready_reasons()`
+meldet `PENDING_SURFACES`, solange noch Ersatz benutzt wird (nützlich für Ladebildschirme). Mit `false` wird
+synchron kompiliert (Ruckler beim ersten Auftauchen, aber nie ein Ersatzbild).
 
 ## Testskripte
 
@@ -132,3 +140,57 @@ xvfb-run -a godot --rendering-driver vulkan --path <Projekt mit rendering/raytra
   -s tools/godot-noa/raytracing_diag.gd      # Zähler + Screenshot (TRACE=1: pro Frame)
   -s tools/godot-noa/raytracing_modes_scene.gd  # Off / Ray Tracing / Path Tracing im Vergleich
 ```
+
+## StandardMaterial3D features under path tracing
+
+`BaseMaterial3D` hands its feature switches to the path tracer through the `rt_base_material_state` parameter
+(triplanar, UV2 emission, AO, ORM, fades, back lighting, subsurface scattering, transmittance). The earlier port
+never set that parameter, so those switches were always off in the path tracer; it is set again in
+`BaseMaterial3D::_update_shader`.
+
+- Back lighting: the backlight colour leaks light past the terminator, like the rasterizer (the backlight texture is not used).
+- Transmittance: approximated as backlight tinted with the transmittance colour; thin objects (small depth) let more through, boost lifts it. There is no real thickness measurement.
+- Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer adds an albedo-coloured soft glow past the terminator (redder in skin mode). Exact blur radii are not reproduced.
+
+Test: lavapipe sphere lit from behind, mean colour of the dark side: none 0.7/0.5/0.4, backlight 10.8/3.3/1.6, SSS 9.0/3.3/1.9, skin 9.0/2.1/0.9, transmittance 13.0/3.0/1.7 (8 bit).
+
+## Light selection (resampled importance sampling)
+
+Next event estimation picks one light per hit. It no longer picks uniformly: `lights_select` estimates each
+candidate's irradiance at the hit (luminance, inverse-square distance, range window, spot cone, cull mask) and picks
+proportionally (RIS, Talbot et al. 2005, written from the paper, vendor-neutral). Up to `RT_LIGHT_RESERVOIR_SIZE` (16)
+lights are all visited, more lights are sampled with 16 uniform candidates. Lights that cannot reach the point cost no
+shadow ray. This is the first stage towards ReSTIR DI (reuse of the choice over frames and neighbours).
+
+Test (lavapipe, 64 coloured omni lights without shadows, 1 sample per pixel, no denoiser): error against the
+rasterizer 0.0932 (uniform) -> 0.0598 (weighted), mean 0.2066 -> 0.2291 (raster 0.2396). Graycard and sun-only
+scenes are unchanged.
+
+## Light reuse over time (ReSTIR DI, stage 2)
+
+`rendering/pathtracing/light_reuse` (default on, path tracing only) keeps one light reservoir per pixel for the primary hit. Each frame the pixel combines its fresh candidates from the selection above with the reservoir of the reprojected pixel of the last frame. History is rejected when depth differs by more than 10 %, the normal differs, or the light is gone. Reservoirs are combined as in Bitterli et al. 2020 (written from the paper, no RTXDI code), and the history count is capped at 5x the fresh sample count. Lights are matched across frames by a stable 18-bit id (`RT_LightData::id`), because the light buffer is sorted by camera distance and indices move. Bounce hits do not use it yet.
+
+`rendering/pathtracing/light_reuse_spatial` (default off) also reads two random neighbours (radius 8 px). It is the faster variant for real time but biased: neighbours see different lights and no MIS weights are applied, so the picture is about 5 % darker on average, and it does not lower the noise in our test. Leave it off for accumulated pictures and screenshots.
+
+Measured on Lavapipe (64 omni lights, 48 frames, denoiser off, static camera), mean linear brightness against the setting off (0.04146): temporal only 0.04173 (+0.6 %, within noise of the reuse), temporal + spatial 0.03945 (-4.8 %). Temporal std per pixel: 0.0521 off, 0.0265 temporal, 0.0276 temporal + spatial.
+
+## Light limit
+
+The path tracer uploads at most `RT_LIGHTS_MAX` = 1024 lights (nearest and brightest first, 64 KiB of buffer). It used to be 64: a scene with more lights lost the rest, so at 100 lights the picture was 27 % too dark and at 500 lights 88 %. The selection still visits at most 16 lights per hit (see above), so more lights cost mostly memory, not time. Lights past the limit are still dropped; use the Light Budget or merge lights for bigger scenes.
+
+With 500 lights and one sample per pixel the picture still ends up about 6 % darker than the rasterizer (measured on the PC, 1024 limit). The selection is unbiased (16 uniform candidates, weight sum scaled by count / 16, a zero-weight set gives zero), and all 500 lights are uploaded, so the likely cause is clipping: a pixel that gets one bright light with a small selection probability exceeds 1.0 and is clamped on display, which lowers the mean of a noisy picture. Check: the same scene with every light at half energy should come closer to 1.0. This is not a systematic loss of light.
+
+## Radiance cache (work in progress)
+
+Plan: a world-space hash grid that stores the light arriving at a cell, so a path that has bounced a few times can read the cache instead of tracing on. It is built in steps, each behind a setting that is off by default, each tested on the PC before the next.
+
+- Step 1 (this one): `rendering/pathtracing/radiance_cache/enabled` allocates a buffer of 2^20 cells of 16 bytes (binding 44, 16 MiB) and compiles the grid helpers (`rt_rc_cell`, `rt_rc_hash`, `rt_rc_index` in `raytracing_common_inc.glsl`, cell size 0.5 m). `radiance_cache/debug_cells` paints every primary hit with a colour taken from its cell hash, so the cells can be seen: flat squares of 0.5 m, no flicker when the camera moves, same colour for the same cell. Nothing is inserted or read yet; lighting is unchanged except for the debug colour.
+- Step 2: insert the radiance of path vertices into cells. Step 3: read the cache after the second bounce. Step 4: temporal blend, cell size by distance from the camera, hash collisions.
+
+## Ray tracing (preview) mode cost
+
+Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracing/preview/max_bounces` bounces (0 to 4, default 1, as before). With 0 the mode only traces shadows from the lights plus the cheap sky ambient of the direct-only path: no bounced light and no reflections, one or two rays per pixel, the cheapest setting. With 1 it also follows one diffuse or specular bounce. A reflections-only preview (a ray only for glossy surfaces, no diffuse bounce) needs a shader change and a GPU to test; it is not in yet.
+
+## Light through thin objects
+
+A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.

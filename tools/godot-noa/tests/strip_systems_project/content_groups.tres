@@ -1,0 +1,29 @@
+[gd_resource type="ContentGroups" format=3]
+
+[sub_resource type="ContentEntry" id="e_levels"]
+asset_path = "res://levels"
+
+[sub_resource type="ContentEntry" id="e_bonus"]
+asset_path = "res://bonus"
+labels = PackedStringArray("dlc")
+
+[sub_resource type="ContentEntry" id="e_menu"]
+asset_path = "res://ui/menu.tscn"
+address = "menu"
+
+[sub_resource type="ContentGroup" id="g_levels"]
+group_name = "levels"
+delivery = 2
+entries = Array[ContentEntry]([SubResource("e_levels")])
+
+[sub_resource type="ContentGroup" id="g_bonus"]
+group_name = "bonus"
+delivery = 1
+entries = Array[ContentEntry]([SubResource("e_bonus")])
+
+[sub_resource type="ContentGroup" id="g_ui"]
+group_name = "ui"
+entries = Array[ContentEntry]([SubResource("e_menu")])
+
+[resource]
+groups = Array[ContentGroup]([SubResource("g_levels"), SubResource("g_bonus"), SubResource("g_ui")])

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ContentEntry" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A file or folder that belongs to a [ContentGroup], with the address a game asks for it by.
+	</brief_description>
+	<description>
+		A folder entry gives every file below it an address (the address of the entry as prefix, or the path without [code]res://[/code] if the entry has none). A file entry gives the file one address. Files that a listed file needs (textures of a scene, for example) travel with it and need no entry.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="address" type="String" setter="set_address" getter="get_address" default="&quot;&quot;">
+			The address of a file entry, or the prefix of the addresses below a folder entry. If empty, the path without [code]res://[/code] is used.
+		</member>
+		<member name="asset_path" type="String" setter="set_asset_path" getter="get_asset_path" default="&quot;&quot;">
+			A file or a folder of the project, for example [code]res://levels[/code].
+		</member>
+		<member name="labels" type="PackedStringArray" setter="set_labels" getter="get_labels" default="PackedStringArray()">
+			Labels of the files. [method ContentPacks.download] and [method ContentPacks.get_addresses] take a label in place of an address.
+		</member>
+	</members>
+</class>

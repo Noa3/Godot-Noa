@@ -42,8 +42,8 @@
 #include "editor/gui/editor_bottom_panel.h"
 #include "editor/gui/editor_quick_open_dialog.h"
 #include "editor/gui/editor_toaster.h"
-#include "editor/run/game_view_plugin.h"
 #include "editor/run/editor_run_native.h"
+#include "editor/run/game_view_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/project_settings_editor.h"
@@ -391,6 +391,9 @@ void EditorRunBar::_run_scene(const String &p_scene_path, const Vector<String> &
 }
 
 void EditorRunBar::_run_native(const Ref<EditorExportPreset> &p_preset) {
+	if (EditorNode::get_singleton()->run_when_import_done(TTR("Run"), callable_mp(this, &EditorRunBar::_run_native).bind(p_preset))) {
+		return;
+	}
 	EditorNode::get_singleton()->try_autosave();
 
 	if (run_native->is_deploy_debug_remote_enabled()) {
@@ -430,9 +433,17 @@ void EditorRunBar::recovery_mode_reload_project() {
 	EditorNode::get_singleton()->trigger_menu_option(EditorNode::PROJECT_RELOAD_CURRENT_PROJECT, false);
 }
 
+void EditorRunBar::queued_action_changed() {
+	stop_button->set_disabled(editor_run.get_status() == EditorRun::STATUS_STOP && !EditorNode::get_singleton()->has_queued_after_import());
+}
+
 void EditorRunBar::play_main_scene(bool p_from_native, const Vector<String> &p_play_args) {
 	if (Engine::get_singleton()->is_recovery_mode_hint()) {
 		EditorToaster::get_singleton()->popup_str(TTR("Recovery Mode is enabled. Disable it to run the project."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	if (EditorNode::get_singleton()->run_when_import_done(TTR("Run"), callable_mp(this, &EditorRunBar::play_main_scene).bind(p_from_native, p_play_args))) {
+		_reset_play_buttons();
 		return;
 	}
 
@@ -449,6 +460,11 @@ void EditorRunBar::play_main_scene(bool p_from_native, const Vector<String> &p_p
 void EditorRunBar::play_current_scene(bool p_reload, const Vector<String> &p_play_args) {
 	if (Engine::get_singleton()->is_recovery_mode_hint()) {
 		EditorToaster::get_singleton()->popup_str(TTR("Recovery Mode is enabled. Disable it to run the project."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+
+	if (EditorNode::get_singleton()->run_when_import_done(TTR("Run"), callable_mp(this, &EditorRunBar::play_current_scene).bind(p_reload, p_play_args))) {
+		_reset_play_buttons();
 		return;
 	}
 
@@ -471,6 +487,11 @@ void EditorRunBar::play_custom_scene(const String &p_custom, const Vector<String
 		return;
 	}
 
+	if (EditorNode::get_singleton()->run_when_import_done(TTR("Run"), callable_mp(this, &EditorRunBar::play_custom_scene).bind(p_custom, p_play_args))) {
+		_reset_play_buttons();
+		return;
+	}
+
 	stop_playing();
 
 	current_mode = RunMode::RUN_CUSTOM;
@@ -478,6 +499,9 @@ void EditorRunBar::play_custom_scene(const String &p_custom, const Vector<String
 }
 
 void EditorRunBar::stop_playing() {
+	if (EditorNode::get_singleton()->cancel_queued_after_import()) {
+		return;
+	}
 	if (editor_run.get_status() == EditorRun::STATUS_STOP) {
 		return;
 	}

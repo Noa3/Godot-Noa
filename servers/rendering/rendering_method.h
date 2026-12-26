@@ -110,6 +110,7 @@ public:
 	virtual void instance_set_visibility_parent(RID p_instance, RID p_parent_instance) = 0;
 
 	virtual void instance_set_ignore_culling(RID p_instance, bool p_enabled) = 0;
+	virtual void instance_set_cull_hidden(RID p_instance, bool p_hidden, bool p_keep_shadows) = 0;
 
 	// don't use these in a game!
 	virtual Vector<ObjectID> instances_cull_aabb(const AABB &p_aabb, RID p_scenario = RID()) const = 0;
@@ -290,6 +291,8 @@ public:
 	virtual float environment_get_ssao_detail(RID p_env) const = 0;
 	virtual float environment_get_ssao_horizon(RID p_env) const = 0;
 	virtual float environment_get_ssao_sharpness(RID p_env) const = 0;
+	virtual void environment_set_ssao_method(RID p_env, RSE::EnvironmentSSAOMethod p_method) = 0;
+	virtual RSE::EnvironmentSSAOMethod environment_get_ssao_method(RID p_env) const = 0;
 	virtual float environment_get_ssao_direct_light_affect(RID p_env) const = 0;
 	virtual float environment_get_ssao_ao_channel_affect(RID p_env) const = 0;
 

@@ -55,6 +55,8 @@ struct GDNErr {
 	int line = 0;
 	int64_t a = 0; // The index.
 	int64_t b = 0; // The Variant type of the indexed value.
+	int cont = 0; // 1: division and modulo by zero give 0 and the function goes on (release builds, like the VM). 0: the function ends.
+	int pending = 0; // Bit mask of the codes 1 and 2 that happened while going on.
 };
 
 struct GDNEntry {
@@ -81,7 +83,7 @@ struct GDNTable {
 // the library (or an editor) never calls this and runs everything in the VM.
 class GDScriptNativeRuntime {
 public:
-	static constexpr int ABI = 1;
+	static constexpr int ABI = 2;
 	static constexpr const char *TABLE_SYMBOL = "gdscript_native_get";
 
 	struct Failure {
@@ -95,6 +97,8 @@ public:
 	static Error load_library(const String &p_path);
 	// How many native calls ran so far. Tests use it to see that native code was really used.
 	static uint64_t get_call_count();
+	// Division by zero continues (release builds) or ends the function (debug builds, the default). For tests.
+	static void set_continue_on_zero_division_for_tests(bool p_continue);
 	// Forgets the library, functions already attached keep running. For tests only.
 	static void unload_for_tests();
 

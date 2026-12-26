@@ -50,6 +50,11 @@ bool searched = false;
 HashMap<String, Vector<const GDNEntry *>> by_script;
 void *library_handle = nullptr;
 uint64_t call_count = 0;
+#ifdef DEBUG_ENABLED
+bool continue_on_zero_division = false;
+#else
+bool continue_on_zero_division = true;
+#endif
 
 void _use_table(const GDNTable *p_table) {
 	table = p_table;
@@ -190,6 +195,10 @@ void GDScriptNativeRuntime::attach(GDScript *p_script, uint32_t p_hash) {
 	}
 }
 
+void GDScriptNativeRuntime::set_continue_on_zero_division_for_tests(bool p_continue) {
+	continue_on_zero_division = p_continue;
+}
+
 uint64_t GDScriptNativeRuntime::get_call_count() {
 	return call_count;
 }
@@ -308,7 +317,15 @@ bool GDScriptNativeRuntime::call(const void *p_entry, GDScriptInstance *p_instan
 	GDNVal ret;
 	memset(&ret, 0, sizeof(ret));
 	GDNErr err;
+	err.cont = continue_on_zero_division ? 1 : 0;
 	const int code = entry->fn(args, &ret, members, &err);
+	// The VM of a release build prints these once and goes on with 0 (see `OperatorEvaluatorDivNZ`).
+	if (err.pending & 1) {
+		ERR_PRINT_ONCE("Division by zero error.");
+	}
+	if (err.pending & 2) {
+		ERR_PRINT_ONCE("Modulo by zero error.");
+	}
 	if (code != 0) {
 		r_failure.line = err.line;
 		switch (err.code) {

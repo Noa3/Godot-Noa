@@ -131,7 +131,8 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
 
     smooth = lambda a_, b_, x_: np.clip((x_ - a_) / (b_ - a_), 0, 1) ** 2 * (3 - 2 * np.clip((x_ - a_) / (b_ - a_), 0, 1))
     X, Y, Z = head_v[:, 0], head_v[:, 1], head_v[:, 2]
-    my = joints["helper-upper-teeth"][1] + 0.011
+    # Mouth line measured on the final mesh (lips_solid centre 0.7177, subnasale 0.7313): the teeth joint sits 1.55 cm above it.
+    my = joints["helper-upper-teeth"][1] - 0.0155
     ear = (np.abs(X) > 0.062) & (np.hypot(Z - (ez - 0.075), Y - (ey - 0.017)) < 0.046)
 
     def tone_for(n_, dark=0.10):
@@ -166,15 +167,15 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     out["Hair"] = ribbons(strands, 0.00020, rng, 0.07, refs, tone_for(len(strands), 0.08))
 
     # ---- beard and moustache
-    edge = ey - 0.060 + 0.030 * smooth(0.03, 0.085, np.abs(X))
+    edge = my + 0.010 + 0.026 * smooth(0.03, 0.09, np.abs(X))
     cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
     lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
-    mous = (Y > my + 0.008) & (Y < my + 0.024) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
-    lips = (np.abs(X) < 0.029) & (Y > my - 0.0125) & (Y < my + 0.008)
+    mous = (Y > my + 0.006) & (Y < my + 0.0165) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
+    lips = (np.abs(X) < 0.029) & (Y > my - 0.0135) & (Y < my + 0.006)
     nostril = (Y > my + 0.016) & (np.abs(X) < 0.02) & (vn[:, 1] < -0.2)
     beard = ((cheek & (Y < my + 0.04)) | lower | mous) & ~lips & ~nostril & ~ear & (Y < ey - 0.03)
     beard |= mous & ~nostril
-    beard &= ~((np.abs(X) < 0.045) & (Y > my + 0.027))  # nothing on the nose and its flanks
+    beard &= ~((np.abs(X) < 0.06) & (Y > my + 0.0175))  # nothing on the nose and its flanks
     cand = np.nonzero(beard)[0]
     # thin out towards the upper edge of the cheeks and the neck
     prob = (1 - 0.92 * smooth(edge[cand] - 0.03, edge[cand], Y[cand]) * smooth(0.035, 0.055, np.abs(X[cand]))) * (0.45 + 0.55 * smooth(0.652, 0.69, Y[cand]))
@@ -207,9 +208,9 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
         refs.append(n_)
     # No hair on the nose or its flanks, whatever the emitter did: drop strands whose root or any point lies there.
     def in_nose(p):  # hard box: the nose bridge and the nostril flanks, never any hair
-        return (np.abs(p[..., 0]) < 0.052) & (p[..., 1] > my + 0.030) & (p[..., 2] > ez - 0.005)
+        return (np.abs(p[..., 0]) < 0.06) & (p[..., 1] > my + 0.0175) & (p[..., 2] > ez - 0.01)
     def fade_w(p):  # soft ragged fade at the upper edge of the moustache and on the cheeks beside the nose
-        w_ = smooth(my + 0.004, my + 0.024, p[..., 1]) * smooth(0.085, 0.045, np.abs(p[..., 0])) * (p[..., 2] > ez - 0.02)
+        w_ = smooth(my + 0.012, my + 0.030, p[..., 1]) * smooth(0.09, 0.05, np.abs(p[..., 0])) * (p[..., 2] > ez - 0.03)
         return float(w_.max())
     strands = push_out(strands, tree, head_v, vn, 0.0012)
     keep = [i for i, s_ in enumerate(strands) if not in_nose(s_).any() and rng.random() >= fade_w(s_) ** 0.8]

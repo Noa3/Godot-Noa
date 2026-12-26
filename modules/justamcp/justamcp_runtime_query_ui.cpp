@@ -256,6 +256,59 @@ Dictionary JustAMCPRuntime::_cmd_capture_screenshot(const Dictionary &p_params) 
 	return ret;
 }
 
+Dictionary JustAMCPRuntime::_cmd_memory_report(const Dictionary &p_params) {
+	Performance *perf = Performance::get_singleton();
+	Dictionary ret;
+	if (!perf) {
+		ret["type"] = "error";
+		ret["message"] = "Performance monitors are not available";
+		return ret;
+	}
+	auto mb = [](double p_bytes) { return Math::round(p_bytes / 1048576.0 * 100.0) / 100.0; };
+	Dictionary memory;
+	memory["static_mb"] = mb(perf->get_monitor(Performance::MEMORY_STATIC));
+	memory["static_max_mb"] = mb(perf->get_monitor(Performance::MEMORY_STATIC_MAX));
+	memory["texture_mb"] = mb(perf->get_monitor(Performance::RENDER_TEXTURE_MEM_USED));
+	memory["buffer_mb"] = mb(perf->get_monitor(Performance::RENDER_BUFFER_MEM_USED));
+	memory["video_mb"] = mb(perf->get_monitor(Performance::RENDER_VIDEO_MEM_USED));
+	Dictionary counts;
+	counts["objects"] = (int64_t)perf->get_monitor(Performance::OBJECT_COUNT);
+	counts["resources"] = (int64_t)perf->get_monitor(Performance::OBJECT_RESOURCE_COUNT);
+	counts["nodes"] = (int64_t)perf->get_monitor(Performance::OBJECT_NODE_COUNT);
+	counts["orphan_nodes"] = (int64_t)perf->get_monitor(Performance::OBJECT_ORPHAN_NODE_COUNT);
+
+	// Cached resources per class: where the instances are, not their size (the engine does not know that for every type).
+	List<Ref<Resource>> cached;
+	ResourceCache::get_cached_resources(&cached);
+	HashMap<String, int> per_class;
+	for (const Ref<Resource> &r : cached) {
+		if (r.is_valid()) {
+			per_class[r->get_class()]++;
+		}
+	}
+	Vector<Pair<int, String>> sorted;
+	for (const KeyValue<String, int> &kv : per_class) {
+		sorted.push_back(Pair<int, String>(kv.value, kv.key));
+	}
+	sorted.sort_custom<PairSort<int, String>>();
+	sorted.reverse();
+	Array classes;
+	const int top = CLAMP(int(p_params.get("top", 15)), 1, 100);
+	for (int i = 0; i < MIN(top, sorted.size()); i++) {
+		Dictionary d;
+		d["class"] = sorted[i].second;
+		d["count"] = sorted[i].first;
+		classes.push_back(d);
+	}
+	ret["type"] = "memory_report";
+	ret["process"] = Engine::get_singleton()->is_editor_hint() ? "editor" : "game";
+	ret["memory"] = memory;
+	ret["counts"] = counts;
+	ret["cached_resources"] = (int64_t)cached.size();
+	ret["top_resource_classes"] = classes;
+	return ret;
+}
+
 Dictionary JustAMCPRuntime::_cmd_capture_viewport(const Dictionary &p_params) {
 	return _cmd_capture_screenshot(p_params);
 }

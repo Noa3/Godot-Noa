@@ -214,6 +214,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{}, Vector<String>{});
 	add_schema("runtime_get_errors", "Polls the engine's internal error and warning logs incrementally.",
 			Vector<String>{ "since_index", "number" }, Vector<String>{});
+	add_schema("memory_report", "Memory numbers of the running game (needs a running game): static memory, objects, nodes, orphan nodes, texture/buffer/video memory, and the resource classes with the most cached instances (top, default 15).",
+			Vector<String>{ "top", "number" }, Vector<String>{});
 	add_schema("runtime_capabilities", "Lists all blazium_ commands currently exposed by this MCP session.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("eval_expression", "Evaluates a sandboxed GDScript expression for rapid diagnostic querying.",
@@ -517,7 +519,11 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("list_export_presets", "Reads and returns all export presets from export_presets.cfg.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("export_project", "Runs a headless export and returns the process exit status and export path.",
-			Vector<String>{ "preset_index", "number", "preset_name", "string", "output_path", "string", "debug", "boolean" }, Vector<String>{}, "required");
+			Vector<String>{ "preset_index", "number", "preset_name", "string", "output_path", "string", "pack_only", "boolean", "debug", "boolean" }, Vector<String>{}, "required");
+	add_schema("export_report", "Exports and returns a size report: files produced (size_bytes), the biggest files in the pack and the size per file type. pack_only=true exports just the .pck/.zip (works without export templates).",
+			Vector<String>{ "preset_index", "number", "preset_name", "string", "output_path", "string", "pack_only", "boolean", "debug", "boolean" }, Vector<String>{}, "required");
+	add_schema("run_engine_tests", "Runs the engine's unit tests (doctest) with this editor binary in a child process and returns counts and the names of failed test cases. Needs a binary built with tests=yes; test_case is a filter like *Tiled*.",
+			Vector<String>{ "test_case", "string", "test_suite", "string" }, Vector<String>{}, "required");
 	add_schema("export_smoke", "Launches an exported binary for a bounded interval and returns exit status, timeout, and the output tail.",
 			Vector<String>{ "path", "string", "timeout_ms", "number" }, Vector<String>{ "path" }, "required");
 	add_schema("export_release", "Exports the project using the release preset.",

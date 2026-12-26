@@ -153,7 +153,7 @@ inline Dictionary justamcp_runtime_bridge_execute(const String &p_internal_name,
 
 inline bool justamcp_is_runtime_bridge_tool(const String &p_name) {
 	return p_name == "take_game_screenshot" || p_name == "runtime_info" ||
-			p_name == "runtime_get_errors" || p_name == "runtime_capabilities" ||
+			p_name == "runtime_get_errors" || p_name == "runtime_capabilities" || p_name == "memory_report" ||
 			p_name == "eval_expression" || p_name == "find_nodes" ||
 			p_name == "runtime_get_tree" || p_name == "runtime_inspect_node" ||
 			p_name == "query_runtime_node" || p_name == "get_node_property" ||

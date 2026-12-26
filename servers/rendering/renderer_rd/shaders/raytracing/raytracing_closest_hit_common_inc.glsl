@@ -620,7 +620,7 @@ vec3 ambient_approx(vec3 N, vec3 V, MaterialResult m, MaterialProperties materia
 // it stands for. A frame resamples its own candidates together with the reservoirs of the reprojected pixel and two
 // neighbours of the previous frame, so a light that worked for the neighbourhood is found again at once. The
 // target is the unshadowed light estimate of lights_selection_weight(); visibility is only traced for the final
-// choice. History is rejected on a different distance or normal. Slightly biased like the unshadowed variant of the paper.
+// choice. History is rejected on a different distance or normal. Temporal reuse alone is unbiased here; the spatial part (RT_LIGHT_REUSE_SPATIAL) is biased dark by a few percent because neighbours see different lights and no MIS weights are applied.
 vec2 rt_reuse_oct_encode(vec3 n) {
 	n /= (abs(n.x) + abs(n.y) + abs(n.z));
 	vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
@@ -639,7 +639,11 @@ vec3 lights_evaluate_direct_lighting_reuse(vec3 hit_pos, vec3 prev_hit_pos, floa
 		MaterialProperties material, inout uint rng_state, bool is_indirect_bounce, uint light_count,
 		uint instance_layers, uint p_receiver_shadow_mask) {
 	const uint reservoir_cap = 5u;
+#ifdef RT_LIGHT_REUSE_SPATIAL
 	const uint neighbour_count = 2u;
+#else
+	const uint neighbour_count = 0u;
+#endif
 	const float neighbour_radius = 8.0;
 
 	ivec2 pixel = ivec2(gl_LaunchIDEXT.xy);

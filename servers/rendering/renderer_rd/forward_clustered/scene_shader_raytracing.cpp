@@ -72,6 +72,7 @@ static constexpr RaygenShaderOption RAYGEN_SHADER_OPTIONS[] = {
 	{ SceneShaderRaytracing::RT_FLAG_SER_ENABLED, "#define USE_SER\n" },
 	{ SceneShaderRaytracing::RT_FLAG_RAY_QUERY_SHADOWS_ENABLED, "#define USE_RAY_QUERY_SHADOWS\n" },
 	{ SceneShaderRaytracing::RT_FLAG_LIGHT_REUSE_ENABLED, "#define RT_LIGHT_REUSE_ENABLED\n" },
+	{ SceneShaderRaytracing::RT_FLAG_LIGHT_REUSE_SPATIAL, "#define RT_LIGHT_REUSE_SPATIAL\n" },
 
 };
 
@@ -758,6 +759,9 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 	}
 	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/light_reuse")) {
 		flags |= RT_FLAG_LIGHT_REUSE_ENABLED;
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/light_reuse_spatial")) {
+			flags |= RT_FLAG_LIGHT_REUSE_SPATIAL;
+		}
 	}
 
 	if (GLOBAL_GET("rendering/pathtracing/use_shader_execution_reordering") && RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_INVOCATION_REORDER)) {
@@ -1025,6 +1029,9 @@ bool SceneShaderRaytracing::_ensure_variant_compile_context(uint32_t p_rt_flags)
 	}
 	if (p_rt_flags & RT_FLAG_LIGHT_REUSE_ENABLED) {
 		inject_define(sources, "#define RT_LIGHT_REUSE_ENABLED\n");
+	}
+	if (p_rt_flags & RT_FLAG_LIGHT_REUSE_SPATIAL) {
+		inject_define(sources, "#define RT_LIGHT_REUSE_SPATIAL\n");
 	}
 
 	// Procedural templates come from intersection stage; strip from base HG0 path.

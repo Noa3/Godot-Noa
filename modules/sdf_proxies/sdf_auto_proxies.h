@@ -65,6 +65,8 @@ class SDFAutoProxies : public Object {
 		MeshSDF sdf;
 		WorkerThreadPool::TaskID task = WorkerThreadPool::INVALID_TASK_ID;
 		SafeFlag done;
+		String key; // Content key of the mesh: a changed mesh gets a new field.
+		bool allow_bake = false; // False in an exported game: the job can only load a field that was shipped with the game.
 		bool ok = false;
 		bool finished = false; // Result collected.
 		uint32_t field_id = 0; // 0: use the box (not baked yet, not worth it, or failed).
@@ -97,6 +99,10 @@ protected:
 	static void _bind_methods() {}
 
 public:
+	// Can this mesh instance use a baked distance field? (Moving, not skinned, not opted out, not given a proxy by hand.)
+	// Shared with the export plugin, which bakes and ships the fields of exactly these meshes.
+	static bool wants_field(MeshInstance3D *p_mesh);
+
 	static void idle_callback();
 	static void create();
 	static void destroy();

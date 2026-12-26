@@ -264,8 +264,34 @@ aus 32 mal 32 mal 32 Werten (8 Bit, 0,5 = auf der Fläche) über den Mesh-Grenze
   0,0090; L als **statische Referenz** (SDFGI voxelisiert es selbst) 0,0029; L als Distanzfeld **0,0029**; L als Kasten 0,0007
   (sperrt auch die Lücke). Mit Sonne ist die Referenz dunkler, weil das statische L auch den Sonnenfleck im Licht-Cache wegnimmt, das
   kann ein bewegtes Objekt nicht (kein Licht im Feld, siehe 3a).
-- Nicht getestet: Bildzeit (Backen und Stempeln), große Meshes, gedrehte und ungleich skalierte Instanzen, Meshes mit offenen
-  Rändern (Vorzeichen per Parität wird dort falsch), mehr als 8 verschiedene Felder.
+- Nicht getestet: Bildzeit (Backen und Stempeln), große Meshes, gedrehte Instanzen, Meshes mit offenen
+  Rändern (Vorzeichen per Parität wird dort falsch), mehr als 8 verschiedene Felder gleichzeitig.
+
+## Stufe 3b-2, zweite Scheibe: Felder im Export, Speichergrenze, Skalierung
+
+- **Dateien statt Backen im fertigen Spiel.** Das Feld eines Meshes liegt in `res://.godot/bblight_fields/<Schlüssel>.fld` (Zstandard,
+  einige KB). Der **Schlüssel stammt aus dem Inhalt** des Meshes (Dreiecke und Formatversion): ein geändertes Mesh bekommt ein neues Feld.
+  Zur Laufzeit lädt der Hintergrund-Job zuerst diese Datei; nur wo Backen erlaubt ist (Editor, oder `bake_fields_at_runtime`),
+  wird gebacken und die Datei geschrieben. Ein exportiertes Spiel backt nie, ohne Datei bleibt der Kasten.
+- **Export-Plugin** (`modules/sdf_proxies/editor/bblight_fields_export.cpp`, nur Editor-Build): läuft nur, wenn `bblight/enabled`,
+  `dynamic_objects`, `auto_proxies` und `mesh_fields` an sind. Es lädt jede exportierte Szene, findet die bewegten Meshes mit
+  GI-Modus Dynamisch (`SDFAutoProxies::wants_field`), backt fehlende Felder (in den Cache des Editors, damit der nächste Export sie
+  wiederverwendet) und legt die Dateien ins Spiel. Meshes, die ein Kasten gut beschreibt (Füllgrad ab 70 %), bekommen keine Datei.
+  Meshes, die erst zur Laufzeit entstehen, behalten Kasten oder Kapseln.
+- **Getestet:** Lauf 1 backt und schreibt die Datei, Lauf 2 mit `--bake=0` (wie ein exportiertes Spiel) lädt sie und liefert dasselbe
+  Bild (0,0029). Echter Export mit dem Editor-Build (`--export-pack`, Szene mit einem L-Mesh, GI-Modus Dynamisch): das Plugin backt das Feld (1,3 KB), legt
+  es in den Cache und die Paketdatei enthält `.godot/bblight_fields/<Schlüssel>.fld`. **Nicht getestet:** dass ein Spiel aus diesem Paket das Feld lädt (das Laden aus einer
+  Datei ist mit `--bake=0` getestet, das Lesen aus dem Paket nicht), Export für Android/Web.
+- **Skinned Meshes** (Skin oder Skelett) bekommen nie ein Feld, sie behalten Kapseln.
+- **Skalierung und Spiegelung:** das Feld wird mit dem Betrag der Skalierung gestreckt, Entfernungen mit der kleinsten Achse
+  (nie zu groß geschätzt). Test: Skalierung (1; 0,8; 1,2) liefert 0,0029 wie die statische Referenz. Spiegelung (-1; 1; 1) liefert
+  dasselbe Bild (0,0055) wie ein von Hand gespiegeltes Mesh, die Handhabung der negativen Skalierung stimmt also. Das Feld liegt bei dieser
+  Lage (Säule rechts in der Tür) mit 0,0055 gegen 0,0074 der statischen Referenz etwa 25 % darunter, bei der Säule links bei 0,0029 gegen 0,0029;
+  Ursache nicht geklärt (vermutlich die grobe Auflösung an der Türkante).
+- **Speichergrenze:** Felder dürfen zusammen `bblight/field_memory_mb` (Standard 16) belegen, danach bleibt es beim Kasten.
+  Auf der Grafikkarte werden die Texturen der Felder, die lange nicht gebraucht wurden, wieder freigegeben (ab 64 zwischengespeicherten).
+  Statt eines Atlas gibt es bis zu 8 verschiedene Felder je Frame als eigene Texturen (die nächsten zur Kamera); ein Atlas
+  bringt erst etwas bei vielen verschiedenen Objekten.
 
 ## Test (Stand 2026-12-26)
 

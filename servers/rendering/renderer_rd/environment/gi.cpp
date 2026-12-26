@@ -1547,6 +1547,7 @@ void GI::SDFGI::update_cascades() {
 
 #ifndef BBLIGHT_DISABLED
 RID GI::bblight_field_texture(uint32_t p_field_id) {
+	bblight_field_last_used[p_field_id] = bblight_field_frame;
 	HashMap<uint32_t, RID>::Iterator it = bblight_field_textures.find(p_field_id);
 	if (it) {
 		return it->value;
@@ -1571,15 +1572,21 @@ RID GI::bblight_field_texture(uint32_t p_field_id) {
 }
 
 void GI::bblight_prune_field_textures() {
+	// Textures of fields that are gone, and the ones not used for a long time when many are cached (the GPU copy is made again on demand).
+	bblight_field_frame++;
+	static const uint64_t UNUSED_FRAMES = 600;
+	static const uint32_t MAX_CACHED = 64;
 	LocalVector<uint32_t> gone;
 	for (const KeyValue<uint32_t, RID> &kv : bblight_field_textures) {
-		if (!SDFProxyRegistry::get_singleton()->has_field(kv.key)) {
+		const bool stale = bblight_field_textures.size() > MAX_CACHED && bblight_field_frame - bblight_field_last_used[kv.key] > UNUSED_FRAMES;
+		if (stale || !SDFProxyRegistry::get_singleton()->has_field(kv.key)) {
 			gone.push_back(kv.key);
 		}
 	}
 	for (uint32_t id : gone) {
 		RD::get_singleton()->free_rid(bblight_field_textures[id]);
 		bblight_field_textures.erase(id);
+		bblight_field_last_used.erase(id);
 	}
 }
 #endif

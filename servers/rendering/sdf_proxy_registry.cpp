@@ -63,8 +63,12 @@ void SDFProxyRegistry::update_proxy(uint32_t p_handle, const Transform3D &p_worl
 	proxy.field_scale = p_field_scale;
 }
 
-uint32_t SDFProxyRegistry::create_field(const Vector<uint8_t> &p_data, uint32_t p_size, float p_range) {
+uint32_t SDFProxyRegistry::create_field(const Vector<uint8_t> &p_data, uint32_t p_size, float p_range, uint64_t p_max_bytes) {
 	MutexLock lock(mutex);
+	if (field_bytes + uint64_t(p_data.size()) > p_max_bytes) {
+		return 0;
+	}
+	field_bytes += p_data.size();
 	uint32_t index;
 	if (!free_fields.is_empty()) {
 		index = free_fields[free_fields.size() - 1];
@@ -85,6 +89,7 @@ void SDFProxyRegistry::free_field(uint32_t p_id) {
 	MutexLock lock(mutex);
 	ERR_FAIL_COND(p_id == 0 || p_id > fields.size());
 	ERR_FAIL_COND(!fields[p_id - 1].used);
+	field_bytes -= MIN<uint64_t>(field_bytes, fields[p_id - 1].data.size());
 	fields[p_id - 1].used = false;
 	fields[p_id - 1].data.clear();
 	free_fields.push_back(p_id - 1);

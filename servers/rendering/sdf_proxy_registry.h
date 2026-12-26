@@ -78,6 +78,7 @@ private:
 	mutable Mutex mutex;
 	LocalVector<Field> fields;
 	LocalVector<uint32_t> free_fields;
+	uint64_t field_bytes = 0;
 	LocalVector<Entry> entries;
 	LocalVector<uint32_t> free_slots;
 	SafeNumeric<uint32_t> count;
@@ -90,7 +91,8 @@ public:
 	void update_proxy(uint32_t p_handle, const Transform3D &p_world_transform, Shape p_shape, const Vector3 &p_size, uint32_t p_field = 0, float p_field_scale = 1.0);
 
 	// Ids start at 1. A field stays until free_field(); proxies that use a freed field are drawn as boxes by the renderer.
-	uint32_t create_field(const Vector<uint8_t> &p_data, uint32_t p_size, float p_range);
+	// Returns 0 (and stores nothing) when the fields would use more than p_max_bytes in total: the object then keeps its box.
+	uint32_t create_field(const Vector<uint8_t> &p_data, uint32_t p_size, float p_range, uint64_t p_max_bytes = UINT64_MAX);
 	void free_field(uint32_t p_id);
 	bool get_field(uint32_t p_id, Field &r_field) const; // Copies the data: call it only when a texture must be made.
 	bool has_field(uint32_t p_id) const;

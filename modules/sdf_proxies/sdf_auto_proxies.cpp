@@ -65,7 +65,15 @@ SDFAutoProxies::~SDFAutoProxies() {
 
 void SDFAutoProxies::_bake_task(void *p_job) {
 	FieldJob *job = static_cast<FieldJob *>(p_job);
-	job->ok = MeshSDF::compute(job->faces, job->sdf);
+	// A field that came with the project (or was baked before) is loaded, never baked again.
+	job->ok = MeshSDF::load(job->key, job->sdf);
+	if (!job->ok && job->allow_bake) {
+		job->ok = MeshSDF::compute(job->faces, job->sdf);
+		if (job->ok) {
+			job->sdf.save(job->key); // Best effort: the editor keeps it for the export.
+		}
+	}
+	job->faces.clear();
 	job->done.set();
 }
 
@@ -81,16 +89,16 @@ SDFAutoProxies::FieldJob *SDFAutoProxies::_field_job(MeshInstance3D *p_mesh) {
 	if (!bool(GLOBAL_GET("rendering/global_illumination/bblight/mesh_fields"))) {
 		return nullptr;
 	}
-	if (!OS::get_singleton()->has_feature("editor") && !bool(GLOBAL_GET("rendering/global_illumination/bblight/bake_fields_at_runtime"))) {
-		return nullptr;
-	}
 	FieldJob *job = memnew(FieldJob);
 	job->faces = mesh->get_faces();
+	job->allow_bake = OS::get_singleton()->has_feature("editor") || bool(GLOBAL_GET("rendering/global_illumination/bblight/bake_fields_at_runtime"));
 	field_jobs[id] = job;
 	if (job->faces.size() > int(MeshSDF::MAX_TRIANGLES) || job->faces.is_empty()) {
 		job->finished = true; // Too big or empty: keeps its box.
+		job->faces.clear();
 		return job;
 	}
+	job->key = MeshSDF::content_key(job->faces);
 	job->task = WorkerThreadPool::get_singleton()->add_native_task(&SDFAutoProxies::_bake_task, job, false, "BBLight mesh field");
 	return job;
 }
@@ -105,7 +113,7 @@ void SDFAutoProxies::_collect_fields() {
 			WorkerThreadPool::get_singleton()->wait_for_task_completion(job->task);
 			job->finished = true;
 			if (job->ok && job->sdf.fill < 0.7f) {
-				job->field_id = registry->create_field(job->sdf.data, MeshSDF::SIZE, job->sdf.range);
+				job->field_id = registry->create_field(job->sdf.data, MeshSDF::SIZE, job->sdf.range, uint64_t(int(GLOBAL_GET("rendering/global_illumination/bblight/field_memory_mb"))) * 1024 * 1024);
 			}
 		}
 		if (ObjectDB::get_instance(kv.key) == nullptr && job->finished) {
@@ -197,6 +205,18 @@ static Skeleton3D *_get_skeleton(MeshInstance3D *p_mesh) {
 	return skeleton;
 }
 
+bool SDFAutoProxies::wants_field(MeshInstance3D *p_mesh) {
+	if (p_mesh->get_mesh().is_null() || p_mesh->get_gi_mode() != GeometryInstance3D::GI_MODE_DYNAMIC || p_mesh->has_meta("bblight_no_proxy") || p_mesh->get_skin().is_valid() || _get_skeleton(p_mesh) != nullptr) {
+		return false;
+	}
+	for (int c = 0; c < p_mesh->get_child_count(); c++) {
+		if (Object::cast_to<SDFShadowProxy3D>(p_mesh->get_child(c))) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // The slow check: does this mesh need a proxy at all? Runs for every tracked mesh once every CHECK_INTERVAL frames.
 bool SDFAutoProxies::_check(MeshInstance3D *p_mesh, const Vector3 &p_camera, bool &r_skeleton) const {
 	static const real_t MAX_DISTANCE = 500.0; // Beyond the reach of the SDFGI cascades.
@@ -273,12 +293,12 @@ void SDFAutoProxies::_write(Entry &p_entry, MeshInstance3D *p_mesh) {
 		if (p_entry.handles.is_empty()) {
 			p_entry.handles.push_back(registry->create_proxy());
 		}
-		FieldJob *job = _field_job(p_mesh);
+		FieldJob *job = wants_field(p_mesh) ? _field_job(p_mesh) : nullptr;
 		if (job != nullptr && job->field_id != 0) {
 			// The baked field of the mesh: its box is the mesh bounds plus a margin.
 			t.origin = global.xform(job->sdf.box.get_center());
-			const real_t mean_scale = (scale.x + scale.y + scale.z) / 3.0;
-			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_FIELD, job->sdf.box.size * 0.5 * scale, job->field_id, job->sdf.range * mean_scale);
+			const real_t min_scale = MIN(scale.x, MIN(scale.y, scale.z)); // Never overestimate a distance when the object is scaled unevenly.
+			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_FIELD, job->sdf.box.size * 0.5 * scale, job->field_id, job->sdf.range * min_scale);
 		} else {
 			registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_BOX, aabb.size * 0.5 * scale);
 		}

@@ -3927,6 +3927,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/global_illumination/bblight/auto_proxies", true);
 	GLOBAL_DEF("rendering/global_illumination/bblight/mesh_fields", true);
 	GLOBAL_DEF("rendering/global_illumination/bblight/bake_fields_at_runtime", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/field_memory_mb", PROPERTY_HINT_RANGE, "1,256,1"), 16);
 
 	GLOBAL_DEF_RST("rendering/environment/fog/use_legacy_blending", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_size", PROPERTY_HINT_RANGE, "16,512,1"), 64);

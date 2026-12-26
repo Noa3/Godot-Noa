@@ -24,7 +24,10 @@ extends Node3D
 #   --skel=1|2        with --auto=1 (2: the same figure as a plain box, to compare): the box is a 0.8 x 1.8 x 0.3 m figure on a Skeleton3D (hips, legs, chest, head): capsules instead of a box
 #   --lshape=1        the box is an L-shaped prism (1.6 m wide, 2.2 m tall, 0.5 m thick, arm 0.5 m): its gap stays open in the door
 #   --ref=1           with --lshape: the L as static geometry (the reference that SDFGI voxelizes)
+#   --lflip           the L mesh itself is mirrored (the column on the right), for comparing with --objscale=-1,1,1
 #   --nosun           sky light only (no direct sun, so a static reference only differs by what it blocks)
+#   --bake=<0|1>      allow baking fields while running (default 1). 0 = like an exported game: only fields that already exist as files are used
+#   --objscale=x,y,z  scale of the object (also of the --ref L), a negative value mirrors it
 #   --fields=<0|1>    BBLight mesh fields on (default 1) or off (the box)
 #   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
 
@@ -33,6 +36,7 @@ var door := false
 var obj_pos := Vector3(0, 1.1, 3.15)
 var obj_size := Vector3(1.6, 2.2, 0.5)
 var dyn_obj: MeshInstance3D = null
+var lflip := false
 
 func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
@@ -49,8 +53,12 @@ func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 # L-shaped prism: a column on the left, a foot along the bottom, centered on its bounds.
 func _l_mesh() -> ArrayMesh:
 	var outline := PackedVector2Array([Vector2(0, 0), Vector2(1.6, 0), Vector2(1.6, 0.5), Vector2(0.5, 0.5), Vector2(0.5, 2.2), Vector2(0, 2.2)])
-	var tri := Geometry2D.triangulate_polygon(outline)
 	var half := 0.25
+	if lflip:
+		for i in outline.size():
+			outline[i].x = 1.6 - outline[i].x
+		outline.reverse()
+	var tri := Geometry2D.triangulate_polygon(outline)
 	var off := Vector3(-0.8, -1.1, 0)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -91,6 +99,8 @@ func _ready() -> void:
 	var ref := 0
 	var fields := 1
 	var nosun := false
+	var bake := 1
+	var objscale := Vector3.ONE
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
@@ -124,6 +134,13 @@ func _ready() -> void:
 			obj_size = Vector3(float(v[0]), float(v[1]), float(v[2]))
 		elif a.begins_with("--lshape="):
 			lshape = int(a.substr(9))
+		elif a.begins_with("--bake="):
+			bake = int(a.substr(7))
+		elif a.begins_with("--objscale="):
+			var v := a.substr(11).split(",")
+			objscale = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a == "--lflip":
+			lflip = true
 		elif a == "--nosun":
 			nosun = true
 		elif a.begins_with("--ref="):
@@ -142,7 +159,7 @@ func _ready() -> void:
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/strength", strength)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/dynamic_objects", dyn == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/mesh_fields", fields == 1)
-	ProjectSettings.set_setting("rendering/global_illumination/bblight/bake_fields_at_runtime", true)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/bake_fields_at_runtime", bake == 1)
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -193,6 +210,7 @@ func _ready() -> void:
 		rmat.albedo_color = Color(0.2, 0.35, 0.8)
 		rm.material_override = rmat
 		rm.position = obj_pos
+		rm.scale = objscale
 		add_child(rm)
 	elif dyn >= 1 or sweep > 0.0:
 		# A moving object: SDFGI does not bake it (GI mode disabled), the proxy tells BBLight about it.
@@ -205,6 +223,7 @@ func _ready() -> void:
 		dyn_obj.material_override = mat
 		dyn_obj.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC if auto > 0 else GeometryInstance3D.GI_MODE_DISABLED
 		dyn_obj.position = obj_pos
+		dyn_obj.scale = objscale
 		if skel == 2 and auto == 1:
 			bm.size = Vector3(0.8, 1.8, 0.3) # Same figure without a skeleton: the box to compare with.
 			dyn_obj.position = Vector3(obj_pos.x, 0.9, obj_pos.z)

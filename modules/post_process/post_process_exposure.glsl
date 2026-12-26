@@ -14,7 +14,7 @@ layout(push_constant, std430) uniform Params {
 	ivec2 size; // Size of the image written by this pass.
 	ivec2 src_size; // Size of the image read by this pass.
 	vec4 a; // Blur: direction (xy), spread in texels, edge strength. Apply: shadows, highlights, max stops, intensity.
-	vec4 scale; // Colour buffer to real colour, real colour to colour buffer (Mobile stores colours scaled down).
+	vec4 scale; // Colour buffer to real colour, real colour to colour buffer (Mobile stores colors scaled down).
 }
 params;
 

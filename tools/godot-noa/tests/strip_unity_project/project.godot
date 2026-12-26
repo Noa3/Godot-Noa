@@ -1,0 +1,9 @@
+; Engine configuration file.
+; Test project for tools/godot-noa/test_strip_unused_systems.py (Strip Unused Files in a project copied from Unity).
+
+config_version=5
+
+[application]
+
+config/name="StripUnityTest"
+run/main_scene="res://main.tscn"

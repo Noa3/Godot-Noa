@@ -1,0 +1,7 @@
+<linker>
+	<assembly fullname="Assembly-CSharp">
+		<type fullname="Game.Plugins.Loaded" preserve="all"/>
+		<type fullname="Game.Missing.Nowhere" preserve="all"/>
+	</assembly>
+	<assembly fullname="My.Plugin" preserve="all"/>
+</linker>

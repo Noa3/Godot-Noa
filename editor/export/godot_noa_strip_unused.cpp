@@ -33,8 +33,10 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
+#include "core/io/xml_parser.h"
 #include "core/object/script_language.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/export/editor_export_preset.h"
@@ -558,6 +560,221 @@ static Vector<String> _split_patterns(const String &p_text) {
 	return patterns;
 }
 
+// -------------------------------------------------------------------------------------------------------------
+// Rules of a Unity project (copied into the project folder, see the Unity import): Unity always includes the folders
+// "Resources" (assets loaded by name) and "StreamingAssets", and its linker keeps what link.xml, [Preserve],
+// [RuntimeInitializeOnLoadMethod] and [assembly: AlwaysLinkAssembly] name. The same files stay here.
+
+static bool _is_unity_project() {
+	return FileAccess::exists("res://ProjectSettings/ProjectVersion.txt") || FileAccess::exists("res://ProjectSettings/ProjectSettings.asset");
+}
+
+static bool _in_unity_always_folder(const String &p_path) {
+	return p_path.contains("/Resources/") || p_path.contains("/StreamingAssets/");
+}
+
+static void _collect_script_files(const String &p_dir, Vector<String> &r_found) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	da->list_dir_begin();
+	String name = da->get_next();
+	while (!name.is_empty()) {
+		const String path = p_dir.path_join(name);
+		if (da->current_is_dir()) {
+			if (!name.begins_with(".")) {
+				_collect_script_files(path, r_found);
+			}
+		} else if (name.ends_with(".cs") || name.ends_with(".gd") || name.ends_with(".asmdef")) {
+			r_found.push_back(path);
+		}
+		name = da->get_next();
+	}
+	da->list_dir_end();
+}
+
+// The first identifier after each of the given keywords ("class Foo", "struct Bar : Base").
+static void _declared_names(const String &p_text, const char *const *p_keywords, HashSet<String> &r_names) {
+	for (int k = 0; p_keywords[k]; k++) {
+		const String keyword = String(p_keywords[k]) + " ";
+		int from = 0;
+		while (true) {
+			const int at = p_text.find(keyword, from);
+			if (at < 0) {
+				break;
+			}
+			from = at + keyword.length();
+			if (at > 0 && _is_ident_char(p_text[at - 1])) {
+				continue; // The end of a longer word, for example "subclass ".
+			}
+			int end = from;
+			while (end < p_text.length() && _is_ident_char(p_text[end])) {
+				end++;
+			}
+			if (end > from) {
+				r_names.insert(p_text.substr(from, end - from));
+			}
+		}
+	}
+}
+
+static bool _has_keep_attribute(const String &p_text) {
+	int from = 0;
+	while (true) {
+		const int open = p_text.find("[", from);
+		if (open < 0) {
+			return false;
+		}
+		const int close = p_text.find("]", open);
+		if (close < 0) {
+			return false;
+		}
+		from = open + 1;
+		if (close - open > 200) {
+			continue;
+		}
+		const String inner = p_text.substr(open + 1, close - open - 1);
+		for (const char *name : { "Preserve", "RuntimeInitializeOnLoadMethod", "AlwaysLinkAssembly" }) {
+			const int at = inner.find(name);
+			if (at < 0) {
+				continue;
+			}
+			const bool starts = at == 0 || !_is_ident_char(inner[at - 1]);
+			const int after = at + String(name).length();
+			const bool ends = after >= inner.length() || !_is_ident_char(inner[after]);
+			if (starts && ends) {
+				return true;
+			}
+		}
+	}
+}
+
+// Returns the files that a Unity project's linker settings keep: types and assemblies named in link.xml files,
+// scripts with [Preserve] or [RuntimeInitializeOnLoadMethod] and assemblies with [assembly: AlwaysLinkAssembly].
+// r_notes gets one line per link.xml entry that matched nothing in the project.
+static void _collect_unity_linker_keeps(const Vector<String> &p_files, HashSet<String> &r_keep, Vector<String> &r_notes) {
+	Vector<String> link_files;
+	for (const String &f : p_files) {
+		if (f.get_file() == "link.xml") {
+			link_files.push_back(f);
+		}
+	}
+	Vector<String> scripts;
+	_collect_script_files("res://", scripts);
+
+	// Which assembly a script belongs to: the nearest folder with an .asmdef, otherwise the default one.
+	HashMap<String, String> asmdef_dirs; // folder (with trailing slash) -> assembly name
+	for (const String &f : scripts) {
+		if (f.ends_with(".asmdef")) {
+			Ref<JSON> json;
+			json.instantiate();
+			if (json->parse(FileAccess::get_file_as_string(f)) == OK && json->get_data().get_type() == Variant::DICTIONARY) {
+				const Dictionary d = json->get_data();
+				if (d.has("name")) {
+					asmdef_dirs[f.get_base_dir() + "/"] = String(d["name"]);
+				}
+			}
+		}
+	}
+	auto assembly_of = [&](const String &p_script) {
+		String dir = p_script.get_base_dir();
+		while (dir.length() >= 6) {
+			const String key = dir + "/";
+			if (asmdef_dirs.has(key)) {
+				return asmdef_dirs[key];
+			}
+			if (dir == "res://") {
+				break;
+			}
+			dir = dir.get_base_dir();
+		}
+		return String("Assembly-CSharp");
+	};
+
+	static const char *const type_keywords[] = { "class", "struct", "interface", "enum", "class_name", nullptr };
+	static const char *const namespace_keywords[] = { "namespace", nullptr };
+	HashMap<String, Vector<String>> by_type;
+	HashMap<String, Vector<String>> by_namespace;
+	HashMap<String, Vector<String>> by_assembly;
+	for (const String &f : scripts) {
+		if (f.ends_with(".asmdef")) {
+			continue;
+		}
+		const String text = FileAccess::get_file_as_string(f);
+		if (f.ends_with(".cs") && _has_keep_attribute(text)) {
+			r_keep.insert(f);
+		}
+		by_assembly[assembly_of(f)].push_back(f);
+		if (link_files.is_empty()) {
+			continue;
+		}
+		HashSet<String> names;
+		_declared_names(text, type_keywords, names);
+		for (const String &n : names) {
+			by_type[n].push_back(f);
+		}
+		HashSet<String> namespaces;
+		_declared_names(text, namespace_keywords, namespaces);
+		for (const String &n : namespaces) {
+			by_namespace[n].push_back(f);
+		}
+	}
+
+	auto keep_all = [&](const Vector<String> &p_list) {
+		for (const String &f : p_list) {
+			r_keep.insert(f);
+		}
+	};
+	for (const String &link : link_files) {
+		Ref<XMLParser> xml;
+		xml.instantiate();
+		if (xml->open(link) != OK) {
+			continue;
+		}
+		String assembly;
+		bool assembly_all = false;
+		while (xml->read() == OK) {
+			const XMLParser::NodeType type = xml->get_node_type();
+			if (type == XMLParser::NODE_ELEMENT_END && xml->get_node_name() == "assembly") {
+				assembly = String();
+				assembly_all = false;
+				continue;
+			}
+			if (type != XMLParser::NODE_ELEMENT) {
+				continue;
+			}
+			const String element = xml->get_node_name();
+			const String fullname = xml->get_named_attribute_value_safe("fullname");
+			const String preserve = xml->get_named_attribute_value_safe("preserve");
+			if (element == "assembly") {
+				assembly = fullname;
+				// An assembly without a preserve value, but with types inside, keeps just those types.
+				assembly_all = preserve == "all" || (preserve.is_empty() && xml->is_empty());
+				if (assembly_all && by_assembly.has(assembly)) {
+					keep_all(by_assembly[assembly]);
+				} else if (assembly_all) {
+					r_notes.push_back(vformat("link.xml: assembly \"%s\" is not in the project (%s)", assembly, link));
+				}
+			} else if (element == "type" && !fullname.is_empty()) {
+				// "Ns.Outer/Nested" and "List`1": the simple name of the outermost type.
+				String simple = fullname.get_slice("/", 0);
+				simple = simple.get_slice("`", 0);
+				simple = simple.get_slice(".", simple.get_slice_count(".") - 1);
+				if (by_type.has(simple)) {
+					keep_all(by_type[simple]);
+				} else if (!assembly_all) {
+					r_notes.push_back(vformat("link.xml: type \"%s\" is not declared in a script of the project (%s)", fullname, link));
+				}
+			} else if (element == "namespace" && !fullname.is_empty()) {
+				if (by_namespace.has(fullname)) {
+					keep_all(by_namespace[fullname]);
+				}
+			}
+		}
+	}
+}
+
 void GodotNoaStripUnusedPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const {
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_SCRIPTS), false));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_FILES, PROPERTY_HINT_ENUM, "Off,Report Only,Leave Out"), FILES_LEAVE_OUT));
@@ -612,8 +829,18 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 			engine_loaded.insert(groups_file.begins_with("res://") ? groups_file : "res://" + groups_file);
 		}
 	}
+	// A project copied from Unity: what Unity's build and linker always keep stays (see above).
+	const bool unity_project = _is_unity_project();
+	HashSet<String> unity_keep;
+	Vector<String> unity_notes;
+	if (unity_project) {
+		_collect_unity_linker_keeps(files, unity_keep, unity_notes);
+	}
 	auto is_root = [&](const String &p_file) {
 		if (p_file.begins_with("res://addons/") || engine_loaded.has(p_file) || p_file.get_extension().to_lower() == "gdextension") {
+			return true;
+		}
+		if (unity_project && (_in_unity_always_folder(p_file) || unity_keep.has(p_file))) {
 			return true;
 		}
 		for (const String &pattern : include_patterns) {
@@ -635,6 +862,19 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 		_collect_unlisted_matches("res://", include_patterns, listed, unlisted);
 		for (const String &f : unlisted) {
 			files.push_back(f);
+		}
+	}
+
+	// Scripts that the linker rules keep but the editor does not list (C# files in a build without .NET) are read too.
+	{
+		HashSet<String> listed;
+		for (const String &f : files) {
+			listed.insert(f);
+		}
+		for (const String &f : unity_keep) {
+			if (!listed.has(f)) {
+				files.push_back(f);
+			}
 		}
 	}
 
@@ -745,6 +985,12 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 		}
 	}
 
+	if (unity_project) {
+		message(EditorExportPlatform::EXPORT_MESSAGE_INFO, vformat(TTR("Unity project: the folders \"Resources\" and \"StreamingAssets\" and %d scripts named by link.xml, [Preserve], [RuntimeInitializeOnLoadMethod] or AlwaysLinkAssembly are kept, as Unity does."), unity_keep.size()));
+		for (const String &note : unity_notes) {
+			message(EditorExportPlatform::EXPORT_MESSAGE_WARNING, note);
+		}
+	}
 	for (const String &note : result.dynamic_load_notes) {
 		message(EditorExportPlatform::EXPORT_MESSAGE_WARNING, note);
 	}

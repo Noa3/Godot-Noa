@@ -704,6 +704,7 @@ void BaseMaterial3D::_update_shader() {
 		rt.subsurface = features[FEATURE_SUBSURFACE_SCATTERING];
 		rt.subsurface_skin = features[FEATURE_SUBSURFACE_SCATTERING] && flags[FLAG_SUBSURFACE_MODE_SKIN];
 		rt.transmittance = features[FEATURE_SUBSURFACE_TRANSMITTANCE];
+		rt.clearcoat = features[FEATURE_CLEARCOAT];
 		_material_set_param(shader_names->rt_base_material_state, rt.encode());
 	}
 

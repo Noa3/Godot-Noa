@@ -149,8 +149,8 @@ struct MaterialData {
 	vec4 transmittance_color; // BaseMaterial3D transmittance_color (linear rgb, strength in alpha), alpha 0 = off.
 	float transmittance_depth;
 	float transmittance_boost;
-	float transmittance_padding0;
-	float transmittance_padding1;
+	float clearcoat; // BaseMaterial3D clearcoat strength, 0 = off.
+	float clearcoat_roughness;
 };
 
 // Bindless index of a MaterialData *_texture.

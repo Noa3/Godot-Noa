@@ -55,7 +55,8 @@ struct RTBaseMaterialState {
 	uint32_t subsurface : 1;
 	uint32_t subsurface_skin : 1;
 	uint32_t transmittance : 1;
-	uint32_t unused : 12;
+	uint32_t clearcoat : 1;
+	uint32_t unused : 11;
 
 	RTBaseMaterialState() { std::memset(this, 0, sizeof(*this)); }
 

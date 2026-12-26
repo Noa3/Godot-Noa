@@ -295,6 +295,9 @@ struct MaterialProperties {
 	float transmittanceDepth;
 	float transmittanceBoost;
 	bool transmittanceSkin; // SSS skin profile instead of a single Gaussian.
+	float clearcoat; // Clear coat layer strength (raster CLEARCOAT), 0 = off.
+	float clearcoatRoughness;
+	float3 geometricNormal; // The coat ignores the normal map, like raster.
 	uint diffuseMode; // GODOT_DIFFUSE_*
 	uint specularMode; // GODOT_SPECULAR_*
 };

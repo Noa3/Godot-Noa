@@ -293,6 +293,9 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	material.transmittanceDepth = 0.1;
 	material.transmittanceBoost = 0.0;
 	material.transmittanceSkin = false;
+	material.clearcoat = 0.0;
+	material.clearcoatRoughness = 0.5;
+	material.geometricNormal = vec3(0.0, 0.0, 1.0);
 	material.diffuseMode = (p_mat_flags >> RT_MAT_DIFFUSE_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	material.specularMode = (p_mat_flags >> RT_MAT_SPECULAR_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	return material;
@@ -306,6 +309,15 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	material.transmittanceDepth = max(m.transmittance_depth, 1e-4);
 	material.transmittanceBoost = m.transmittance_boost;
 	material.transmittanceSkin = (rt_entry_material_flags(h.geometry_idx) & RT_MAT_FLAG_SSS_SKIN) != 0u;
+	material.clearcoat = clamp(m.clearcoat, 0.0, 1.0);
+	material.clearcoatRoughness = clamp(m.clearcoat_roughness, 0.0, 1.0);
+	material.geometricNormal = h.geometry_normal;
+	if (material.clearcoat > 0.0) {
+		// The base layer sits below an IOR 1.5 coat: raster recomputes its F0 for that interface (f0_Clear_Coat_To_Surface()).
+		float f0 = material.dielectricF0;
+		float f0_under = clamp(f0 * (f0 * (0.941892 - 0.263008 * f0) + 0.346479) - 0.0285998, 0.0, 1.0);
+		material.dielectricF0 = mix(f0, f0_under, material.clearcoat);
+	}
 	return material;
 }
 
@@ -782,6 +794,20 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 	}
 
 	MaterialProperties material = material_properties_from_result(h, m, N, V);
+	if (material.clearcoat > 0.0) {
+		// The coat reflects with probability F (its Fresnel weight), the layers below with 1 - F. The weights equal the
+		// probabilities, so the throughput does not change. Like raster the coat mirrors around the geometric normal.
+		float f5 = pow(1.0 - max(dot(h.geometry_normal, V), 1e-4), 5.0);
+		float coat_fresnel = mix(0.04, 1.0, f5) * material.clearcoat;
+		if (rand(ps.rng_state) < coat_fresnel) {
+			float a = mix(0.001, 0.1, material.clearcoatRoughness);
+			vec3 coat_dir = normalize(mix(reflect(-V, h.geometry_normal), h.geometry_normal, a));
+			ps.packed_bounces_flags = inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;
+			ps.offset_normal = h.geometry_normal;
+			ps.next_ray_dir = coat_dir;
+			return true;
+		}
+	}
 	vec3 specular_f0 = baseColorToSpecularF0(material.baseColor, material.metalness, material.dielectricF0);
 	vec3 diffuse_reflectance = baseColorToDiffuseReflectance(material.baseColor, material.metalness);
 	float specular_lum = luminance(specular_f0);

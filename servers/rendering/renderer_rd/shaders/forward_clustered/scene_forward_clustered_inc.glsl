@@ -164,6 +164,11 @@ uint sc_volumetric_fog_sampling() {
 	return (sc_packed_1() >> 13) & 3U;
 }
 
+// Light Budget: number of stochastic light samples per pixel, 0 when disabled.
+uint sc_light_budget_samples() {
+	return (sc_packed_1() >> 15) & 7U;
+}
+
 float sc_luminance_multiplier() {
 	// Not used in clustered renderer but we share some code with the mobile renderer that requires this.
 	return 1.0;

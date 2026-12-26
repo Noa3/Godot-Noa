@@ -3214,6 +3214,12 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/lights_and_shadows/light_budget/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Forward+ renderer limits the light cost per pixel when many [OmniLight3D] and [SpotLight3D] overlap. A pixel then shades its 8 most important lights exactly and takes a few random samples of the others, so the cost no longer grows with the number of lights. The random samples make the lighting slightly noisy, which Temporal Anti-Aliasing (TAA) or an upscaler smooths out. [DirectionalLight3D] and [AreaLight3D] are not affected. Can be changed at run time with [method ProjectSettings.set_setting]. Only has an effect in Forward+ and when the engine was built with [code]light_budget=yes[/code] (the default). See [code]docs/godot-noa/LIGHT_BUDGET.md[/code].
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/samples" type="int" setter="" getter="" default="4">
+			Number of random light samples per pixel when [member rendering/lights_and_shadows/light_budget/enabled] is [code]true[/code]. More samples are less noisy and cost more.
+		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
 			[b]Note:[/b] Multi-bounce occlusion is only supported in the Forward+ rendering method.

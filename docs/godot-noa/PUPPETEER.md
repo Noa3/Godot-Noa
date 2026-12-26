@@ -61,6 +61,32 @@ follows the pointer through a turned warp and a tilted part. `tests/run_keys.gd`
 the shape everywhere, 1D and 2D), undo steps, and the mouse (events fed to the view: drag, box select, two parameters,
 numbers for a part). Still missing: lattice and curve deformers and presets (2c), viewport gizmos for part transforms.
 
+## Opening `.iki` files (stage 2b, part 3)
+
+`editor/iki_import.gd` (`PuppeteerIkiImport.import_file()` / `import_model()`) reads the open `.iki` character format of the
+[Iki project](https://github.com/zeikar/iki) (MIT, format version 1; other versions are refused with a message). The Studio's
+Open button takes `.iki` files: the model becomes a new, unsaved figure (`<name>.puppet` next to it; Save asks before replacing
+a file) and the import report opens in a window. Only data is read (JSON, embedded PNG/JPEG/WebP pictures with size limits);
+nothing in the file is executed or loaded as a resource, external picture links are not fetched.
+
+Conversion: y is flipped and angles change sign. Every part becomes a mesh with its position, size and turn baked in; a part
+with transform key shapes gets a wrapper that turns about the part's centre (exact, also for rotated parts with scale key
+shapes). Matrix deformers become parts, warp deformers warps, vertex shapes (1D, 2D) become `offsets` key shapes, clip masks
+become masks, parameters, expressions, motions and loops carry over, spring physics become springs, the standard parameter map
+is filled from the Live2D-style ids. What does not carry over is listed in the report, never dropped silently: **not carried
+over**: occlusion (hidden where other parts cover), chain physics, parts with unreadable pictures or broken meshes;
+**approximated**: a matrix deformer under a warp (rigid in Iki, bent with the warp here), several scale key shapes on one
+channel (summed in Iki, multiplied here), spring physics (converted to frequency and damping, inputs normalised differently),
+inputs in "lag" mode.
+
+`tests/run_iki.gd` writes a small model by hand and compares every vertex of every part, for four slider settings, with an
+independent evaluation of the Iki rules (translate, rotate, scale added to the part's values, matrix and warp deformers,
+vertex shapes): the largest difference is under 0.02 px. It also checks the refusals and the Studio. With a path after `--` it
+converts any file and prints the report (all ten example files of the Iki project convert and load locally; none of their art
+is in this repository). `tests/shot_iki.gd` takes a picture of the Studio with a file open. The Iki project's format
+description and auto-rig values are the starting points for own presets later; credit and the MIT notice are in the package's
+`LICENSE.md`. Not checked: that the pictures match Iki's own web player pixel by pixel (no reference render here).
+
 ## Measured (Linux container, 4 cores, optimised editor build, GL Compatibility on software rendering; desktop CPU numbers)
 
 Test figure Pomi: 13 meshes, 172 vertices, 24 key-shape bindings, 2 masks, 1 physics spring. `tests/measure.gd`.
@@ -78,4 +104,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, curve deformers (bend a mesh along a Curve2D), the rest of the editor (stage 2b-d: key shape tools, deformers, physics panel), the Live2D Cubism backend, `.inp` import.
+Inverted masks, curve deformers (bend a mesh along a Curve2D), the rest of the editor (stage 2c-d: lattice and curve tools, presets, physics panel), saving `.iki`, the Live2D Cubism backend, `.inp` import.

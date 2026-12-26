@@ -13,6 +13,8 @@ extends RefCounted
 signal changed(what: String)
 signal saved
 
+## True for a figure that exists only in memory (made by an import): it counts as having unsaved changes.
+var never_saved := false
 var path := ""
 var document := {}
 var images: Array[Image] = []
@@ -49,6 +51,17 @@ static func load_file(file_path: String, errors: Array = []) -> PuppeteerDocumen
 	return out
 
 
+## Reads an ".iki" model (see [PuppeteerIkiImport]) into a document that is saved next to it as a ".puppet" file. Returns
+## {document, report}; the document is null if the file cannot be read (the report says why).
+static func from_iki(iki_path: String) -> Dictionary:
+	var result := PuppeteerIkiImport.import_file(iki_path)
+	if not result["ok"]:
+		return {"document": null, "report": result["report"]}
+	var doc := PuppeteerDocument.from_parts(result["document"], result["images"], iki_path.get_basename() + ".puppet")
+	doc.never_saved = true
+	return {"document": doc, "report": result["report"]}
+
+
 ## A new, empty document in memory (used by tests and by "new from PSD").
 static func from_parts(doc: Dictionary, pictures: Array[Image], file_path := "") -> PuppeteerDocument:
 	var out := PuppeteerDocument.new()
@@ -60,7 +73,7 @@ static func from_parts(doc: Dictionary, pictures: Array[Image], file_path := "")
 
 
 func is_dirty() -> bool:
-	return _undo.get_version() != _saved_version
+	return never_saved or _undo.get_version() != _saved_version
 
 
 func can_undo() -> bool:
@@ -288,6 +301,7 @@ func save(to := "") -> Error:
 	f.store_string(JSON.stringify(out, "\t", false))
 	f.close()
 	_saved_version = _undo.get_version()
+	never_saved = false
 	saved.emit()
 	return OK
 

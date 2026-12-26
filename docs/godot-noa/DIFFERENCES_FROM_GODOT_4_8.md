@@ -231,6 +231,8 @@ Wind Kit, Spline Kit and Decal Kit live in `misc/noa/packages/` and are offered 
 
 ![Decal Kit in three renderers](images/changes/decal-kit-renderers.png)
 
+- **Puppeteer** (**package**, PR #482 and following). Animated 2D figures with an open format: layered art on meshes, sliders with key shapes, warp deformers, masks, spring physics, expressions and motions, plus a Puppeteer Studio editor window, PSD import, an Iki import and export, and an optional Live2D Cubism backend that only works with the SDK the user supplies. The one engine addition is `PackedMath.vec2_warp`, which the package replaces with a script loop when the build lacks it. [PUPPETEER.md](PUPPETEER.md)
+
 - **Procedural textures** (**package** `noa_textures`). Texture graphs compatible with [Material Maker](https://github.com/RodZill4/material-maker) (MIT) with a graph editor; the game ships the recipe and builds the textures when loading. [PROCEDURAL_TEXTURES.md](PROCEDURAL_TEXTURES.md)
 
 ![Procedural texture examples](images/changes/procedural-textures.jpg)
@@ -267,7 +269,7 @@ The engine, the editor and exported games contain no language model. The tools a
 Open pull requests at the time of writing, grouped by topic. They are **not** part of the list above, and nothing here is a promise. Find them under [Pull requests](https://github.com/Noa3/Godot-Noa/pulls).
 
 - **Rendering:** BBLight (SDFGI improvements, #151 and following), god rays (#149), far shadows (#61, #187, #270), volumetric clouds (#121), fog zones (#157, #172, #186), light beams (#153), light budget (#347, #351), neutral tonemapper (#486), terrain (#98, #103, #105) and water (#110), FSR 3.1 (#197), DLSS and XeSS package sources (#189, #191, #451).
-- **Editor:** Puppeteer 2D figures (#482), UI Toolkit (#412), frame debugger (#209, #217), memory profiler (#232), project checker (#139), IK posing (#124, #125, #129), recorder (#481, #496, #506).
+- **Editor:** UI Toolkit (#412), frame debugger (#209, #217), memory profiler (#232), project checker (#139), IK posing (#124, #125, #129), recorder (#481, #496, #506).
 - **Packages:** Level Kit, Cloth Kit, Destruction Kit, Soft Body Kit, Fluid Kit, LOD Kit, Physics Kit, Git Support, Thermal Kit.
 - **Export and platform:** safe file writes (#141), crash recovery of scenes (#144), shader warm-up (#152, #499), PSO tracing (#173), web loading bars (#446), DirectX 11 compatibility (#165), ARM64 (#502), external platform template and link tool (#507).
 - **Integration branches** (#455 to #474, some already merged) bundle many of the above for testing; they are not extra features.

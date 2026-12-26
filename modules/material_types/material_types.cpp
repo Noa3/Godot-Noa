@@ -235,7 +235,8 @@ SkinMaterial::SkinMaterial() {
 static const char *translucent_shader_code = R"GDSHADER(
 // Godot-Noa: shader of TranslucentMaterial (wax, leaves, marble, snow and other light-through materials).
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
+// Double sided: leaves and thin shells are single surfaces, and the shadow map needs the back face of them to measure thickness.
+render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
 
 group_uniforms surface;
 uniform vec4 albedo : source_color = vec4(0.93, 0.84, 0.66, 1.0);
@@ -292,7 +293,7 @@ void TranslucentMaterial::set_preset(Preset p_preset) {
 	static const PresetValues values[PRESET_MAX] = {
 		{ Color(), 0, 0, Color(), 0, 0 }, // custom: nothing is changed
 		{ Color(0.93, 0.84, 0.66), 0.45f, 0.7f, Color(1.0, 0.62, 0.3), 1.5f, 0.3f }, // wax
-		{ Color(0.16, 0.38, 0.07), 0.55f, 0.5f, Color(0.3, 0.75, 0.12), 1.0f, 0.3f }, // leaf
+		{ Color(0.22, 0.5, 0.1), 0.55f, 0.8f, Color(0.6, 1.0, 0.25), 1.0f, 0.3f }, // leaf (the light through is multiplied by the albedo, so the colour is bright)
 		{ Color(0.92, 0.9, 0.86), 0.15f, 0.6f, Color(0.95, 0.92, 0.85), 0.85f, 0.2f }, // marble
 		{ Color(0.95, 0.97, 1.0), 0.6f, 0.7f, Color(0.65, 0.85, 1.0), 4.0f, 0.3f }, // snow
 	};

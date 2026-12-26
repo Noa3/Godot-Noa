@@ -64,6 +64,10 @@ func _slab() -> String:
 	box.size = Vector3(2, 2, maxf(t, 0.0005))
 	var mi := MeshInstance3D.new()
 	mi.mesh = box
+	if arg("quad", "0") == "1":
+		var q := QuadMesh.new() # a single surface, like a leaf card
+		q.size = Vector2(2, 2)
+		mi.mesh = q
 	mi.position = Vector3(0, 0, -3)
 	var mat := _make_material(preset_name)
 	mi.material_override = mat
@@ -81,10 +85,14 @@ func _slab() -> String:
 			a += pa.r + pa.g + pa.b
 			b += pb.r + pb.g + pb.b
 	var dist: float = float(mat.get_shader_parameter("light_distance_cm"))
-	return "TRANS preset=%s light_distance_cm=%s thick_cm=%s through_sum=%.4f formula=%.4f" % [preset_name, dist, arg("thick_cm", 1.0), (a - b) / 1600.0, exp(-pow(float(arg("thick_cm", 1.0)) / dist, 2.0))]
+	return "TRANS preset=%s light_distance_cm=%s thick_cm=%s with=%.4f without=%.4f through_sum=%.4f formula=%.4f" % [preset_name, dist, arg("thick_cm", 1.0), a / 1600.0, b / 1600.0, (a - b) / 1600.0, exp(-pow(float(arg("thick_cm", 1.0)) / dist, 2.0))]
 
 func _gallery() -> String:
-	cam.position = Vector3(0, 0, 0.6)
+	cam.position = Vector3(0, 0, -0.5)
+	for c in get_children():
+		if c is DirectionalLight3D:
+			c.directional_shadow_max_distance = 2.0 # small objects: keep the shadow map sharp
+			c.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	var specs := [
 		["wax", CylinderMesh.new(), Vector3(-0.42, 0, -2), 0.012],
 		["leaf", QuadMesh.new(), Vector3(-0.14, 0, -2), 0.0],
@@ -94,13 +102,13 @@ func _gallery() -> String:
 	for s in specs:
 		var mesh: Mesh = s[1]
 		if mesh is CylinderMesh:
-			mesh.top_radius = 0.012
-			mesh.bottom_radius = 0.012
+			mesh.top_radius = 0.006
+			mesh.bottom_radius = 0.006
 			mesh.height = 0.22
 		elif mesh is QuadMesh:
 			mesh.size = Vector2(0.18, 0.22)
 		elif mesh is BoxMesh:
-			mesh.size = Vector3(0.18, 0.22, 0.015)
+			mesh.size = Vector3(0.18, 0.22, 0.008)
 		elif mesh is SphereMesh:
 			mesh.radius = 0.04
 			mesh.height = 0.08

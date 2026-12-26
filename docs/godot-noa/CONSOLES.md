@@ -34,6 +34,7 @@ Module `platform_services` (singleton `PlatformServices`, class `PlatformService
 | Achievements | `unlock_achievement`, `set_achievement_progress`, `get_achievements`, signal `achievement_changed` | stored in `user://platform_services_achievements.json` |
 | Presence | `set_presence` | nothing (logged once with `--verbose`) |
 | On-screen keyboard | `request_text_input`, signal `text_input_finished` | answers at once with `accepted = false`, so the game uses its own field |
+| Safe area | `get_safe_area(size)` (pixels; the display's safe area on phones, else the whole window) | whole window |
 | Language | `get_system_language`, `get_preferred_languages` | the OS locale |
 | Content restrictions | `get_content_restrictions` (`age_limit`, `rating_system`, `chat_allowed`, `user_content_allowed`, `purchases_allowed`) | nothing restricted, age unknown (`-1`) |
 | Permissions | `check_permission("online_play" / "chat" / "user_content" / "purchases" / "voice")` | allowed |
@@ -52,7 +53,81 @@ func _set_achievement_progress(user_id, achievement, percent): ...  # call the p
 
 How the pieces fit with what exists: sign-out and suspend use `SaveSystem` (PR 213) and its `emit_autosave_requested("suspend")`; cloud saves of a platform go through `SaveCloudProvider` as before.
 
+Where the pieces are:
+
+- `modules/platform_services` (all builds, optional, slim-friendly), `modules/console_simulator` (editor builds only).
+- One small core change: `Input::set_event_filter_function()` (an optional filter, null by default).
+
 Not covered, on purpose: payments and purchases, online matchmaking, voice chat, store pages. They differ too much per platform and belong in the port.
+
+## Console simulator
+
+Module `console_simulator` (singleton `ConsoleSimulator`). It runs a game on a PC as if it were on a console and uses the platform services above with its own provider, so the game's console code paths run without any console. It is a development tool: it exists in **editor builds only** (a game started with the editor's Play button runs with the editor binary), never in export templates, and it does nothing inside the editor itself.
+
+Start it:
+
+- `--console-profile=NAME_OR_FILE` on the command line, for example `godot --path my_game --console-profile=home_like`, or
+- the project setting `console_simulator/profile` (name or path of a `.cfg` file), so the editor's Play button uses it, or
+- from a script: `ConsoleSimulator.start("handheld_like")`.
+
+What it enforces:
+
+| Rule | How |
+| --- | --- |
+| Controller-only input | keyboard, mouse and touch events are dropped before the game sees them (a small hook in `Input`, `set_event_filter_function`, null in normal runs). With `virtual_controller` (default) the keyboard drives a simulated pad, table below. |
+| Memory limit | `limit_mb` of the engine's memory (editor builds count allocations) and `video_limit_mb`. At 90 % the game gets `NOTIFICATION_OS_MEMORY_WARNING`; above the limit the simulator logs an error (`action = "warn"`) or ends the game with exit code 77 (`action = "quit"`). |
+| Suspend and resume | `suspend()` asks for an autosave (`SaveSystem`), emits `PlatformServices.suspending`, sends `NOTIFICATION_APPLICATION_PAUSED`, pauses the scene tree and drops all input; `resume()` reverses it. |
+| User switching | several simulated users; `switch_user()` signs the next one in and gives the controller to it; `sign_out_current_user()`; controller unplug and plug-in raise `controller_lost` / `controller_restored`. |
+| Safe area | a shaded border on screen and `PlatformServices.get_safe_area()` returns the same rectangle (`safe_area_percent`). |
+| Fixed resolutions and frame rates | `modes = ["1920x1080@60", ...]`: window size, resizing off, `Engine.max_fps`. F6 switches between modes, like docked and handheld. |
+| Services | denied permissions, content restrictions, save limits (fed into `savegame/max_size_mb`), language, an on-screen keyboard that answers with the initial text, achievements and presence kept in memory. |
+
+Hotkeys (switch off with `hotkeys = false`): F6 next display mode, F8 memory warning, F9 suspend / resume, F10 switch user, F11 unplug / plug in the controller.
+
+Virtual controller (keyboard to pad): Enter, Space = A; Backspace = B; X = X; C = Y; Q / E = left / right shoulder; 1 / 3 = left / right trigger; Tab = Back; P = Start; arrow keys = D-pad; W A S D = left stick; I J K L = right stick; R / F = stick clicks.
+
+Profiles: built-in `home_like` (1080p60 and 2160p30, 8 GB, 90 % safe area, 3 users), `handheld_like` (720p30 and 1080p60, 3 GB, 1 user), `low_spec` (720p30, 2 GB). **The numbers are examples for testing, not the specification of any device.** A `.cfg` file:
+
+```ini
+[simulator]
+name="my_profile"
+controller_only=true
+virtual_controller=true
+hotkeys=true
+hud=true
+language="de"
+# "seconds:action[:argument]". Actions: suspend, resume, switch_user, sign_out, disconnect_controller, reconnect_controller, memory_warning, display_mode[:index], quit[:code]
+timeline=PackedStringArray("30:suspend", "35:resume", "60:disconnect_controller", "65:reconnect_controller")
+
+[display]
+modes=PackedStringArray("1920x1080@60", "1280x720@30")
+safe_area_percent=90.0
+show_safe_area=true
+
+[memory]
+limit_mb=3072
+video_limit_mb=1536
+action="warn"   # or "quit"
+
+[users]
+count=2
+sign_in_at_start=true
+
+[services]
+denied_permissions=PackedStringArray("chat")
+age_limit=12
+chat_allowed=false
+user_content_allowed=true
+purchases_allowed=true
+save_max_slot_bytes=1048576
+save_max_slots=3
+```
+
+The timeline makes runs repeatable without anybody pressing keys (for example on a build machine).
+
+What it does **not** do: it does not emulate CPU or GPU speed, memory layout, file system limits, store rules or any console API, and passing it is not a certification. A physical pad that is "unplugged" in the simulator keeps sending input from its driver; with the virtual controller unplugging is complete. Memory counting needs an editor build (debug allocations).
+
+Not tested yet: Windows and macOS, a physical pad on the PC, running with the editor's Play button (the project setting path is the same code as the command line).
 
 ## What a licensed developer has to add
 
@@ -60,8 +135,8 @@ The engine part that decides everything is the port itself (OS, display server, 
 
 ## Slim rule
 
-The module opts in with `can_disable_if_unused()`: when the project does not use any of its classes, the export template is built without it. Exports of projects that never call `PlatformServices` contain nothing of it.
+The module opts in with `can_disable_if_unused()`: when the project does not use any of its classes, the export template is built without it. Exports of projects that never call `PlatformServices` contain nothing of it. The console simulator is compiled into editor builds only: no export template contains any of it, whatever the project says.
 
 ## Tests
 
-Unit tests for the default behaviour: `bin/godot... --test --test-case="*PlatformServices*"`. Script test with a fake provider: `bin/godot... --headless --path tests/platform_services --script test.gd` (prints `RESULT PASS`). Not tested: the build without the `savegame` module, a template build, Windows/macOS builds.
+Unit tests: `bin/godot... --test --test-case="*PlatformServices*,*ConsoleSimulator*"`. Script tests: `bin/godot... --headless --path tests/platform_services --script test.gd` (fake provider) and `--path tests/console_simulator --script test.gd` (simulator with a timeline, about 3 seconds); both print `RESULT PASS`. Not tested: the build without the `savegame` module, a template build, Windows/macOS builds.

@@ -183,6 +183,9 @@ public:
 	void set_current_bone_idx(int p_bone_idx);
 	int get_current_bone_idx() const;
 
+	// Guesses the profile bones of a skeleton from their names, without showing the mapper.
+	static void run_auto_mapping(Skeleton3D *p_skeleton, Ref<BoneMap> &p_bone_map);
+
 	BoneMapper(Skeleton3D *p_skeleton, Ref<BoneMap> &p_bone_map);
 };
 

@@ -164,10 +164,10 @@ def detail_tile(n=1024, tile_mm=8.0, seed=3):
     edge = np.clip((f2 - f1) / 0.22, 0, 1)  # 0 on cell borders
     furrow = -(1 - edge) ** 2
     # pores: pits at jittered points, density ~ 2.2 per mm^2, radius 0.09 .. 0.17 mm
-    npore = int(2.2 * tile_mm ** 2)
+    npore = int(1.3 * tile_mm ** 2)
     P = rng.random((npore, 2)) * n
-    R = rng.uniform(0.09, 0.17, npore) / px_mm
-    A = rng.uniform(0.5, 1.0, npore)
+    R = rng.uniform(0.07, 0.24, npore) ** 1.0 / px_mm
+    A = rng.uniform(0.25, 1.0, npore) ** 1.5
     pit = np.zeros((n, n), np.float32)
     for (x, y), r, a in zip(P, R, A):
         s = int(r * 3) + 1
@@ -176,7 +176,7 @@ def detail_tile(n=1024, tile_mm=8.0, seed=3):
         xx, yy = np.meshgrid(xs, ys, indexing="ij")
         g = a * np.exp(-((xx + 0.5 - x) ** 2 + (yy + 0.5 - y) ** 2) / (2 * (r * 0.55) ** 2))
         pit[np.ix_(ys % n, xs % n)] = np.minimum(pit[np.ix_(ys % n, xs % n)], -g.T if False else -g)
-    h = 0.05 * furrow + 0.085 * pit  # mm: furrows 35 micrometer, pores 55 micrometer deep
+    h = 0.032 * furrow + 0.085 * pit  # mm: furrows 35 micrometer, pores 55 micrometer deep
     h += 0.01 * (noise2d(n, 40, seed + 1) - 0.5)
     return h.astype(np.float32), px_mm
 
@@ -300,7 +300,10 @@ def main():
     for i in range(18):
         xi = rng.uniform(-0.026, 0.026)
         wob = 0.0012 * (nz1(8, 700 + i) - 0.5) * 2
-        H += facefront * lip_win * groove(np.abs(x - xi - wob), 0.0003, 0.25) * np.clip(nz1(6, 800 + i) * 2 - 0.2, 0, 1)
+        H += facefront * lip_win * groove(np.abs(x - xi - wob), 0.0003, 0.5) * np.clip(nz1(6, 800 + i) * 2 - 0.2, 0, 1)
+    # the seam between the lips (a real lip line instead of a flat bar) with slightly sagging corners
+    seam_y = my + 0.0006 - 0.0016 * (np.abs(x) / 0.024) ** 2 + 0.0004 * (nz1(10, 990) - 0.5) * 2
+    H += facefront * smooth(0.028, 0.020, np.abs(x)) * groove(np.abs(y - seam_y), 0.00055, 1.4)
     # neck folds (horizontal) and a few cords
     neck_win = smooth(0.0, 0.2, N[..., 2]) * smooth(0.690, 0.680, y) * smooth(0.618, 0.628, y) * smooth(0.06, 0.04, np.abs(x))
     for k in range(4):
@@ -347,8 +350,8 @@ def main():
     lf1 = noise2d(n, 18 / mm_px, 21, 3)
     lf2 = noise2d(n, 60 / mm_px, 22, 2)
     blotch = (lf1 - 0.5) * 2
-    base = np.array([0.53, 0.305, 0.215], np.float32)[None, None, :] * np.ones((n, n, 1), np.float32)
-    mel = 1 + 0.12 * blotch + 0.07 * (lf2 - 0.5) * 2
+    base = np.array([0.50, 0.325, 0.245], np.float32)[None, None, :] * np.ones((n, n, 1), np.float32)
+    mel = 1 + 0.19 * blotch + 0.12 * (lf2 - 0.5) * 2
     alb = base * mel[..., None]
     # haemoglobin: cheeks, nose, ears, bald scalp; weaker forehead
     cheek = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
@@ -375,7 +378,7 @@ def main():
     alb[..., 1] *= 1 - 0.16 * ves * near_eye
     alb[..., 2] *= 1 - 0.08 * ves * near_eye
     # lips
-    lipc = np.array([0.40, 0.20, 0.16], np.float32)
+    lipc = np.array([0.44, 0.21, 0.17], np.float32)
     lip_var = 0.9 + 0.2 * noise2d(n, 5 / mm_px, 31)
     alb = alb * (1 - 0.8 * lips_f[..., None]) + lipc * lip_var[..., None] * 0.8 * lips_f[..., None]
     # age spots (two size classes) weighted by region
@@ -409,8 +412,10 @@ def main():
     temple = smooth(0.045, 0.058, np.abs(x)) * smooth(ey - 0.02, ey + 0.0, y) * smooth(ey + 0.06, ey + 0.04, y) * smooth(ez + 0.01, ez - 0.02, z)
     temple = np.maximum(temple, 0.5 * smooth(0.022, 0.012, np.hypot(np.abs(x) - 0.03, y - (ey - 0.022))) * facefront)
     vein_r = 1 - np.abs(2 * noise2d(n, 14 / mm_px, 81, 2) - 1)
-    veins = smooth(0.92, 0.985, vein_r) * temple
-    alb = alb * (1 - 0.35 * veins[..., None]) + np.array([0.20, 0.27, 0.33], np.float32) * 0.35 * veins[..., None]
+    # veins lie below the skin: wide and blurred (a soft bluish-green shade), not painted lines
+    veins = np.clip(ndi.gaussian_filter(smooth(0.90, 0.985, vein_r), 1.0 / mm_px) * 2.2, 0, 1) * temple
+    del vein_r
+    alb = alb * (1 - 0.30 * veins[..., None]) + np.array([0.30, 0.36, 0.40], np.float32) * 0.30 * veins[..., None] * alb.mean(-1, keepdims=True) * 2.2
     # white / grey stubble: bluish-grey underlay + light specks (the strands themselves are hair cards in the engine)
     beard = smooth(ey - 0.045, ey - 0.06, y) * smooth(0.082, 0.07, np.abs(x)) * facefront * (1 - lips_f) * (1 - lids_f) * smooth(my + 0.032, my + 0.018, y) \
         + facefront * smooth(my + 0.012, my + 0.002, y) * smooth(0.032, 0.024, np.abs(x)) * smooth(my + 0.016, my + 0.010, y) * (1 - lips_f)
@@ -449,7 +454,7 @@ def main():
     Image.fromarray((np.clip(rough, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_roughness.png"))
     Image.fromarray((np.clip(ao, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_ao.png"))
     # pore strength mask (0 on lips and scalp, strongest on nose/cheeks), wrinkle-height preview
-    pore = (0.75 + 0.25 * np.clip(nose + cheek * 0.7 + oily * 0.5, 0, 1)) * (1 - lips_f * 0.9) * (1 - 0.3 * scalp_f) * (1 - 0.5 * lids_f)
+    pore = (0.45 + 0.35 * noise2d(n, 7 / mm_px, 75, 3) + 0.2 * np.clip(nose + cheek * 0.7 + oily * 0.5, 0, 1)) * (1 - lips_f * 0.9) * (1 - 0.3 * scalp_f) * (1 - 0.5 * lids_f)
     Image.fromarray((np.clip(pore, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_pore_mask.png"))
     hh, pmm = detail_tile(1024, 8.0)
     dn = height_to_normal(hh, pmm, 1.0)

@@ -17,7 +17,7 @@ func _init(p_dir: String) -> void:
 	if f:
 		skin_info = JSON.parse_string(f.get_as_text())
 
-func tex(file: String, mips := true, normal := false) -> Texture2D:
+func tex(file: String, mips := true, normal := false, bcs := 1.0) -> Texture2D:
 	var path := tex_dir.path_join(file)
 	var img := Image.load_from_file(path)
 	if img == null:
@@ -26,6 +26,9 @@ func tex(file: String, mips := true, normal := false) -> Texture2D:
 	if img.get_format() == Image.FORMAT_L8 or img.get_format() == Image.FORMAT_LA8 or img.get_format() == Image.FORMAT_RGB8:
 		if img.get_format() != Image.FORMAT_L8:
 			img.convert(Image.FORMAT_RGB8)
+	if bcs != 1.0:
+		img.convert(Image.FORMAT_RGB8)
+		img.adjust_bcs(bcs, 1.0, 1.0)
 	if mips:
 		img.generate_mipmaps(normal)
 	if compress and img.get_format() == Image.FORMAT_RGB8:
@@ -35,14 +38,18 @@ func tex(file: String, mips := true, normal := false) -> Texture2D:
 func skin_std(opts: Dictionary) -> BaseMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex("skin_albedo.png")
+	m.albedo_color = Color(1.0, 0.92, 0.88)  # the SSS blur washes the colour out; Cycles' red radius keeps it
 	m.roughness = 1.0
-	m.roughness_texture = tex("skin_roughness.png")
+	if not opts.get("norough", false):
+		m.roughness_texture = tex("skin_roughness.png", true, false, opts.get("rscale", 1.0))
+	else:
+		m.roughness = 0.6
 	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	m.metallic_specular = 0.5
+	m.metallic_specular = opts.get("spec", 0.5)
 	m.normal_enabled = true
 	m.normal_texture = tex("skin_normal.png", true, true)
-	m.normal_scale = opts.get("normal_scale", 1.0)
-	m.ao_enabled = true
+	m.normal_scale = opts.get("nscale", 1.0)
+	m.ao_enabled = not opts.get("noao", false)
 	m.ao_texture = tex("skin_ao.png")
 	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	m.ao_light_affect = 0.35
@@ -61,7 +68,7 @@ func skin_std(opts: Dictionary) -> BaseMaterial3D:
 	m.subsurf_scatter_transmittance_depth = 0.012
 	m.subsurf_scatter_transmittance_boost = 0.2
 	m.rim_enabled = true
-	m.rim = opts.get("rim", 0.25)
+	m.rim = opts.get("rim", 0.0)
 	m.rim_tint = 0.4
 	return m
 
@@ -111,6 +118,10 @@ func hair_std(color: Color, rough := 0.45) -> BaseMaterial3D:
 	m.roughness = rough
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.metallic_specular = 0.35
+	m.disable_receive_shadows = true  # strand-on-strand shadows from the shadow map just make the mass dark and noisy
+	m.emission_enabled = true  # white hair scatters light between strands: lift the dark side
+	m.emission = color
+	m.emission_energy_multiplier = 0.02
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP  # ribbons facing away from the light must not go black
 	m.backlight_enabled = true
 	m.backlight = color * 0.5
@@ -152,8 +163,7 @@ func mucosa() -> BaseMaterial3D:
 
 func wet_rim() -> BaseMaterial3D:
 	# Tear meniscus / wet lid margin: pale pink, very smooth, clear coat.
-	var m := plain(Color(0.40, 0.29, 0.27), 0.10, 0.5)
-	m.clearcoat_enabled = true
-	m.clearcoat = 0.5
+	var m := plain(Color(0.62, 0.40, 0.36), 0.30, 0.4)
+	m.clearcoat_enabled = false
 	m.clearcoat_roughness = 0.03
 	return m

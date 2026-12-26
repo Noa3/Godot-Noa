@@ -43,6 +43,17 @@ def main(data_dir, out_dir):
 
     for u, w in R.BAKED_UNITS:
         verts += w * m.load_target(m.find_target(data_dir, "expression/units/caucasian/" + u), n)
+    # The macro targets leave a boxy 85-degree corner between the face front and the side of the head at the temples
+    # (a thin specular streak in every renderer). Round it with a weighted Laplacian smoothing of that band only.
+    nb = [set() for _ in range(n)]
+    for qd in quads:
+        for i in range(4):
+            nb[qd[i]].add(qd[(i + 1) % 4]); nb[qd[i]].add(qd[(i - 1) % 4])
+    sm = lambda a_, b_, x_: np.clip((x_ - a_) / (b_ - a_), 0, 1) ** 2 * (3 - 2 * np.clip((x_ - a_) / (b_ - a_), 0, 1))
+    wt = sm(0.50, 0.60, np.abs(verts[:, 0])) * sm(7.40, 7.65, verts[:, 1]) * (1 - sm(8.9, 9.1, verts[:, 1])) * (verts[:, 2] > 0.3)
+    for _ in range(40):
+        avg = np.array([verts[list(nb[i])].mean(0) if nb[i] and wt[i] > 0 else verts[i] for i in range(n)])
+        verts = verts + (avg - verts) * (0.5 * wt)[:, None]
     joints = {k: verts[sorted(groups[k])].mean(0) * 0.1 for k in
               ("joint-l-eye", "joint-r-eye", "joint-jaw", "joint-mouth", "helper-upper-teeth",
                "helper-lower-teeth", "helper-tongue")}

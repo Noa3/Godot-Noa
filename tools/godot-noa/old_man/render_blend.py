@@ -112,6 +112,9 @@ ctr = Vector((0, 0, top - 0.115))
 dist, lens, yaw = 1.1, 85, 0
 if cam_mode == "three": yaw = 30
 if cam_mode == "eye": dist, lens, ctr = 0.6, 100, Vector((0.03, 0, top - 0.115 + 0.0))
+CLOSE = {"cheek": ((0.045, -0.10, 0.735), 0), "nose": ((0.0, -0.14, 0.75), 0), "temple": ((-0.065, -0.075, 0.80), -40)}
+if cam_mode in CLOSE:
+    ctr, yaw = Vector(CLOSE[cam_mode][0]), CLOSE[cam_mode][1]; dist, lens = 0.5, 100
 c.data.lens = lens
 if cam_mode in ("video", "videothree"):
     # same framing as the Godot project: vertical fov 16 degrees, 1.0 m away, looking at (0, 0.80, 0.05) in glTF space

@@ -34,10 +34,10 @@ static func apply(kind: String, root: Node3D, env: Environment, exposure: float)
 			env.background_color = Color(0.016, 0.018, 0.024)
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 			env.ambient_light_color = Color(0.5, 0.5, 0.55)
-			env.ambient_light_energy = 0.0012
+			env.ambient_light_energy = 0.0004
 			# Energies are calibrated for --exposure=1.0 (first guesses were 8x too bright; round 2 at 2.7 was still about 2x too bright for a low-key look).
-			_area(root, Vector3(-0.75, 1.2, 0.85), c, Vector2(0.45, 0.45), 1.3, Color(1.0, 0.95, 0.88))
-			_area(root, Vector3(0.9, 0.7, 0.8), c, Vector2(0.6, 0.6), 0.03, Color(0.8, 0.88, 1.0), false)
+			_area(root, Vector3(-0.75, 1.2, 0.85), c, Vector2(0.45, 0.45), 1.6, Color(1.0, 0.95, 0.88))
+			_area(root, Vector3(0.9, 0.7, 0.8), c, Vector2(0.6, 0.6), 0.0, Color(0.8, 0.88, 1.0), false)
 			_area(root, Vector3(-0.5, 1.15, -0.8), c, Vector2(0.2, 0.5), 1.1, Color(1.0, 1.0, 1.0))
 		"window":
 			# Overcast daylight through a tall window on the left, a dim room, warm bounce from the right.
@@ -58,4 +58,5 @@ static func apply(kind: String, root: Node3D, env: Environment, exposure: float)
 			_area(root, Vector3(-0.6, 0.62, 0.7), c, Vector2(0.18, 0.18), 5.0, Color(1.0, 0.62, 0.3))
 			_area(root, Vector3(0.9, 1.0, -0.6), c, Vector2(0.4, 1.0), 4.0, Color(0.55, 0.7, 1.0), false)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = exposure
+	# studio/window/lamp light energies were written for exposure ~0.09 (round 4: blown out at 1.0); portrait is already calibrated
+	env.tonemap_exposure = exposure * (1.0 if kind == "portrait" else 0.09)

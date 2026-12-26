@@ -3,7 +3,7 @@ extends Node3D
 ##   --assets=<dir>        folder with old_man.glb and tex/ (default res://assets)
 ##   --light=studio|window|lamp|portrait
 ##   --mode=raster|pt      raster = Forward+, pt = path tracing (needs a ray tracing GPU)
-##   --view=front|three|eyes|macro|portrait
+##   --view=front|three|eyes|macro|portrait|cheek|nose|temple
 ##   --t=<seconds>         time in the 15 s sequence (stills; default 0)
 ##   --skin=std|noa  --eye=std|noa  --hair=std|noa   materials (std = StandardMaterial3D everywhere)
 ##   --out=<png>           still mode: wait --settle frames, save the viewport, print frame times, quit
@@ -24,6 +24,10 @@ var settle := 60
 var out_path := ""
 var gpu_times: Array[float] = []
 var cpu_times: Array[float] = []
+var ready_done := false
+var ready_streak := 0
+var ready_start_ms := 0
+var frames_waited := 0
 
 func _parse_args() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -63,6 +67,11 @@ func _skin_opts() -> Dictionary:
 	var o := {"trans": _arg("trans", "1") != "0"}
 	if args.has("sss"):
 		o["sss"] = float(_arg("sss", "0.6"))
+	for k_ in ["spec", "nscale", "rscale"]:
+		if args.has(k_):
+			o[k_] = float(_arg(k_, "0"))
+	o["noao"] = args.has("noao")
+	o["norough"] = args.has("norough")
 	if args.has("rim"):
 		o["rim"] = float(_arg("rim", "0.25"))
 	return o
@@ -117,7 +126,7 @@ func _load_character(path: String) -> void:
 		if hair_off:
 			mi.visible = false
 			continue
-		var col := Color(0.62, 0.61, 0.59)
+		var col := Color(0.82, 0.82, 0.82)
 		if n == "Lashes":
 			col = Color(0.20, 0.18, 0.16)
 		var hm := mats.hair_std(col)
@@ -159,6 +168,18 @@ func _build_camera() -> void:
 			look = Vector3(0, 0.775, 0.05)
 			pos = Vector3(0, 0.775, 1.05)
 			cam.fov = 14.0
+		"cheek", "nose", "temple":
+			# close-ups of skin, framed like the Cycles reference (100 mm lens, 0.5 m away)
+			cam.fov = 11.6
+			if view == "cheek":
+				look = Vector3(0.045, 0.735, 0.10)
+				pos = look + Vector3(0, 0, 0.5)
+			elif view == "nose":
+				look = Vector3(0.0, 0.75, 0.14)
+				pos = look + Vector3(0, 0, 0.5)
+			else:
+				look = Vector3(-0.065, 0.80, 0.075)
+				pos = look + Vector3(sin(deg_to_rad(-40.0)), 0.0, cos(deg_to_rad(-40.0))) * 0.5
 		"macro":
 			look = Vector3(0.03, 0.74, 0.14)
 			pos = Vector3(0.03, 0.74, 0.5)
@@ -182,7 +203,28 @@ func _set_mode(mode: String) -> void:
 	else:
 		RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_OFF)
 
+func _wait_ready() -> bool:
+	# Shaders (and, in path tracing, the acceleration structures) compile asynchronously: a still taken before that shows
+	# white eyes and unfinished hair. Wait until the renderer reports no reason to be not ready for 10 frames in a row
+	# (cap 120 s), only then start counting the settle frames.
+	if ready_done or not still or not RenderingServer.has_method("get_rendering_not_ready_reasons"):
+		return true
+	var r := int(RenderingServer.call("get_rendering_not_ready_reasons"))
+	ready_streak = ready_streak + 1 if r == 0 else 0
+	if ready_start_ms == 0:
+		ready_start_ms = Time.get_ticks_msec()
+	var waited := (Time.get_ticks_msec() - ready_start_ms) / 1000.0
+	if ready_streak >= 10 or waited > 120.0:
+		ready_done = true
+		frames = 0
+		print("OLDMAN WAIT_READY done after %.2f s, %d frames (capped=%s, last reasons=%d)" % [waited, frames_waited, str(waited > 120.0), r])
+		return true
+	frames_waited += 1
+	return false
+
 func _process(delta: float) -> void:
+	if not _wait_ready():
+		return
 	frames += 1
 	if not still:
 		t += delta

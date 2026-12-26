@@ -108,7 +108,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             ln = rng.uniform(0.0065, 0.0115) * (rng.uniform(1.5, 2.0) if tuft else 1.0)
             strands.append(make_strand(r_, n_, d0, ln, 6, gravity=0.05 if tuft else 0.10, curl=0.3 if tuft else 0.15, rng=rng, lift=0.22))
             refs.append(n_)
-    out["Brows"] = ribbons(strands, 0.00015, rng, 0.08, refs, [(t, t, t * 0.98) for t in np.clip(rng.normal(0.74, 0.12, len(strands)), 0.45, 0.95)])
+    out["Brows"] = ribbons(strands, 0.00022, rng, 0.08, refs, [(t, t, t * 0.98) for t in np.clip(rng.normal(0.74, 0.12, len(strands)), 0.45, 0.95)])
 
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
     strands, refs = [], []
@@ -150,7 +150,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     cand = np.nonzero(scalp)[0]
     ear_d = np.hypot(Z - (ez - 0.075), Y - (ey - 0.017))
     cand = cand[rng.random(len(cand)) > smooth(0.062, 0.046, ear_d[cand]) * (np.abs(X[cand]) > 0.05)]  # ragged, not hard-edged, hair line above the ear
-    pick = rng.choice(cand, size=min(52000, 4 * len(cand)), replace=True)
+    pick = rng.choice(cand, size=min(80000, 6 * len(cand)), replace=True)
     centre = np.array([0.0, ey + 0.015, ez - 0.045])
     strands, refs = [], []
     def hclump(r):
@@ -164,12 +164,14 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
         out_d = unit(np.array([r_[0] - centre[0], 0.0, r_[2] - centre[2]]))
         flow = unit(out_d * 0.55 + np.array([0, -1.0, 0]) * 0.45 + cv * 0.55 + rng.standard_normal(3) * (0.45 if fly else 0.10))
         side = smooth(0.04, 0.085, abs(r_[0])) + smooth(ez - 0.02, ez - 0.07, r_[2])
-        ln = rng.uniform(0.022, 0.050) * cl * (1.0 + 0.6 * min(side, 1.0)) * (1.25 if fly else 1.0)
+        ln = rng.uniform(0.026, 0.058) * cl * (1.0 + 0.6 * min(side, 1.0)) * (1.25 if fly else 1.0)
+        if rng.random() < 0.33:
+            ln *= 0.5  # dense short undercoat so the scalp does not show through
         front = smooth(ez - 0.02, ez + 0.03, r_[2]) * smooth(ey + 0.05, ey + 0.09, r_[1]) * (1 - smooth(0.0, 0.05, abs(r_[0])))
         strands.append(make_strand(r_, n_, flow, ln * (1 - 0.35 * front), 6, gravity=1.0 - 0.45 * front, curl=0.55, rng=rng, lift=0.35))
         refs.append(n_)
     strands = push_out(strands, tree, head_v, vn)
-    out["Hair"] = ribbons(strands, 0.00020, rng, 0.07, refs, tone_for(len(strands), 0.12, 0.60))
+    out["Hair"] = ribbons(strands, 0.00028, rng, 0.07, refs, tone_for(len(strands), 0.12, 0.60))
 
     # ---- beard and moustache
     edge = my + 0.010 + 0.026 * smooth(0.03, 0.09, np.abs(X))
@@ -222,7 +224,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     strands = [strands[i] for i in keep]
     refs = [refs[i] for i in keep]
     print("beard strands %d, with a root or point in the nose box: %d" % (len(strands), sum(int(in_nose(s_).any()) for s_ in strands)))
-    out["Beard"] = ribbons(strands, 0.00021, rng, 0.08, refs, tone_for(len(strands), 0.12))
+    out["Beard"] = ribbons(strands, 0.00026, rng, 0.08, refs, tone_for(len(strands), 0.12))
     return out
 
 

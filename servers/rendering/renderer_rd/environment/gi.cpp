@@ -1947,6 +1947,102 @@ void GI::SDFGI::bblight_debug_dump() {
 		img->save_png("user://bblight_sdf_slice.png");
 		print_line(vformat("BBSDFSLICE written to %s (cascade 0 origin %s, cell %f)", OS::get_singleton()->get_user_data_dir() + "/bblight_sdf_slice.png", String(Vector3(org)), cs));
 	}
+	{
+		// The light that the room of tests/bblight sees, stage by stage, so that one run on a machine shows where two machines start to differ:
+		// 1. the light of the voxels (direct light pass of SDFGI) along the same line as BBSDFROW: red x 1000, weight of the +x and -x face (0 to 9);
+		// 2. the light of all voxels in the room (|x|, |z| < 3 m, 0.1 to 2.9 m high), on its walls, and outside of it (within 8 m);
+		// 3. the irradiance of the probes (mean of all texels of the octahedral map, red+green+blue / 3 x 1000) as a map of the layers at the heights of the room.
+		const int S = cascade_size;
+		const float cs = cascades[0].cell_size;
+		const Vector3i org = cascades[0].position - Vector3i(1, 1, 1) * int32_t(S >> 1);
+		Vector<uint8_t> ld = RD::get_singleton()->texture_get_data(cascades[0].light_data, 0);
+		Vector<uint8_t> a0 = RD::get_singleton()->texture_get_data(cascades[0].light_aniso_0_tex, 0);
+		const uint32_t *lp = (const uint32_t *)ld.ptr();
+		const uint8_t *q0 = a0.ptr();
+		auto decode = [](uint32_t v, double &r_r, double &r_g, double &r_b) {
+			const double m = Math::pow(2.0, double(v >> 27) - 24.0);
+			r_r = double(v & 0x1FF) * m;
+			r_g = double((v >> 9) & 0x1FF) * m;
+			r_b = double((v >> 18) & 0x1FF) * m;
+		};
+		String row = "BBLIGHTROW x=-4..4 step 0.2 (red*1000/+x/-x):";
+		for (int i = 0; i < 40; i++) {
+			const int ix = CLAMP(int(Math::floor((-4.0f + 0.2f * i + 0.1f) / cs)) - org.x, 0, S - 1);
+			const int iy = CLAMP(int(Math::floor(1.5f * y_mult / cs)) - org.y, 0, S - 1);
+			const int iz = CLAMP(int(Math::floor(0.1f / cs)) - org.z, 0, S - 1);
+			const size_t idx = size_t(ix) + size_t(iy) * S + size_t(iz) * S * S;
+			double r, g, b;
+			decode(lp[idx], r, g, b);
+			row += vformat(" %d/%d/%d", (int)Math::round(r * 1000.0), (int)Math::round(q0[idx * 4 + 0] / 255.0 * 9.0), (int)Math::round(q0[idx * 4 + 3] / 255.0 * 9.0));
+		}
+		print_line(row);
+		double sums[3][3] = {};
+		int counts[3] = {};
+		for (int z = 0; z < S; z++) {
+			for (int y = 0; y < S; y++) {
+				for (int x = 0; x < S; x++) {
+					const uint32_t v = lp[size_t(x) + size_t(y) * S + size_t(z) * S * S];
+					if (v == 0) {
+						continue;
+					}
+					const float wx = (org.x + x + 0.5f) * cs, wy = (org.y + y + 0.5f) * cs / y_mult, wz = (org.z + z + 0.5f) * cs;
+					if (Math::abs(wx) > 8 || Math::abs(wz) > 8 || wy < -1 || wy > 6) {
+						continue;
+					}
+					const bool inside = Math::abs(wx) < 3.0f && Math::abs(wz) < 3.0f && wy > 0.1f && wy < 2.9f;
+					const bool wall = !inside && Math::abs(wx) < 3.5f && Math::abs(wz) < 3.5f && wy > -0.1f && wy < 3.5f;
+					const int k = inside ? 0 : (wall ? 1 : 2);
+					double r, g, b;
+					decode(v, r, g, b);
+					sums[k][0] += r;
+					sums[k][1] += g;
+					sums[k][2] += b;
+					counts[k]++;
+				}
+			}
+		}
+		const char *names[3] = { "room interior", "walls", "outside" };
+		for (int k = 0; k < 3; k++) {
+			print_line(vformat("BBLIGHTSUM %s: %d lit voxels, sum R %f G %f B %f", names[k], counts[k], sums[k][0], sums[k][1], sums[k][2]));
+		}
+
+		Vector<uint8_t> pd = RD::get_singleton()->texture_get_data(lightprobe_data, 0);
+		const uint32_t *pp = (const uint32_t *)pd.ptr();
+		const int osz = SDFGI::LIGHTPROBE_OCT_SIZE + 2;
+		const int axis = probe_axis_count;
+		const int width = axis * axis * osz;
+		const float spacing = float(S) / float(axis - 1) * cs;
+		const Vector3 poff = Vector3(org) * cs;
+		const int py0 = CLAMP(int(Math::round((1.5f * y_mult - poff.y) / spacing)), 0, axis - 1);
+		for (int py = MAX(py0 - 1, 0); py <= MIN(py0 + 1, axis - 1); py++) {
+			print_line(vformat("BBPROBEMAP layer y(world)=%f: rows z=-4.8..4.8, columns x=-4.8..4.8 (probe spacing %f m), mean irradiance x 1000", (poff.y + py * spacing) / y_mult, spacing / 1.0));
+			for (int pz = 0; pz < axis; pz++) {
+				const float wz = poff.z + pz * spacing;
+				if (Math::abs(wz) > 5.0f) {
+					continue;
+				}
+				String line = vformat("z=%.1f:", wz);
+				for (int px = 0; px < axis; px++) {
+					const float wx = poff.x + px * spacing;
+					if (Math::abs(wx) > 5.0f) {
+						continue;
+					}
+					double sum = 0;
+					for (int oy = 0; oy < osz; oy++) {
+						for (int ox = 0; ox < osz; ox++) {
+							const int X = (px + pz * axis) * osz + ox;
+							const int Y = py * osz + oy;
+							double r, g, b;
+							decode(pp[size_t(X) + size_t(Y) * width], r, g, b);
+							sum += (r + g + b) / 3.0;
+						}
+					}
+					line += vformat(" %d@x%.1f", (int)Math::round(sum / (osz * osz) * 1000.0), wx);
+				}
+				print_line(line);
+			}
+		}
+	}
 	for (uint32_t ci = 0; ci < MIN<uint32_t>(cascades.size(), 3); ci++) {
 		Vector<uint8_t> d = RD::get_singleton()->texture_get_data(lightprobe_data, ci);
 		const uint32_t *p = (const uint32_t *)d.ptr();

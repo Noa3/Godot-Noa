@@ -28,17 +28,6 @@ Ergebnis in der Cloud: Die Probe filtert in der Software so breit wie gemeint (M
 
 PC (RTX 3080, Forward+, Rauheit 0,5 / 0,8 / 0,9 / 1,0): `always` Fehler 0,0753 / 0,0726 / 0,0600 / 0,0442, gesamt 0,0630; `once` 0,0512 / 0,0244 / 0,0403 / 0,0525, gesamt 0,0421. Rohwerte Raum `always` 0,6724 / 0,3372 / 0,1683 / 0,1683, `once` 0,6514 / 0,3095 / 0,1500 / 0,1470, weiß 1,000 / 0,5271 / 0,2664 / 0,2664. Das ist bis auf die vierte Stelle dasselbe wie in der Cloud: **die Filterung der Probe ist auf der GPU nicht zu eng**, die gröbste Stufe ist auf beiden Geräten gleich. Deshalb ändert dieser PR die Engine nicht.
 
-Der Widerspruch aus `tests/probe_roughness` bleibt (PC 0,105, Cloud 0,191 bei Rauheit 1,0, die Frame-Zahl ändert in der Cloud nichts: 2, 4, 10 und 60 Frames geben dieselben Werte). Da die Stufe selbst gleich ist, liegt der Unterschied im Aufbau dieser Szene oder beim Nachschlagen auf dem Boden (Box-Projektion, Material des Bodens), nicht im Filter. Der PC-Wert gleicht dem eines Spiegels: er ist die Deckenhelligkeit (0,0931 bei Decke 0,1) und bei weißer Decke 0,8879, wie sie die Cloud bei kleiner Rauheit liefert. Die Eingrenzung steht in der Prüfliste unten.
+Der Widerspruch aus `tests/probe_roughness` (PC 0,093 bis 0,105, Cloud 0,191 bei Rauheit 1,0) hatte einen anderen Grund als den Filter: **die Box-Projektion teilte bei Rauheit 1,0 durch 0 und lieferte NaN**. PC-Messung dazu (`always`, Rohwerte x = −4,5 bis 4,0): Rauheit 0,9 gibt 0,815 0,440 0,271 0,105 0,093 0,091 0,086, 0,995 gibt 0,483 0,388 0,215 0,091 0,091 0,093 0,089, 1,0 gibt überall 0,093; `once` und `--nobox` zeigen dasselbe Muster, `--frames=120` ändert nichts. Bis 0,995 stimmt der PC mit der Cloud überein, nur genau 1,0 weicht ab. Die Erklärung und die Korrektur stehen in [BOX_PROJECTION_AXIS.md](BOX_PROJECTION_AXIS.md) (PR 406). Die Filterstufen selbst sind auf beiden Geräten gleich.
 
-## Offen: Boden in `tests/probe_roughness` auf der GPU
-
-Bitte am PC (Forward+), jeweils mit `--raw`:
-
-```
-godot --path tests/probe_roughness --rendering-method forward_plus -- --raw --rough=0.9,0.95,0.99,0.995,1.0
-godot --path tests/probe_roughness --rendering-method forward_plus -- --raw --rough=0.9,0.995,1.0 --once
-godot --path tests/probe_roughness --rendering-method forward_plus -- --raw --rough=0.9,0.995,1.0 --nobox
-godot --path tests/probe_roughness --rendering-method forward_plus -- --raw --rough=1.0 --frames=120
-```
-
-Cloud (Forward+, Gesamtfehler je Rauheit, Boden 0,3 bis 1,0 siehe Test): `always` 0,9: 0,147, 0,995: 0,165, 1,0: 0,199; `once` 0,9: 0,083, 0,995: 0,127, 1,0: 0,132. In der Cloud fällt der Wert zwischen Rauheit 0,995 (x = −4,5: 0,50) und 1,0 (0,19) stark ab, weil die Stufe 5 noch von der Position abhängt und die Stufe 6 flach ist. Zeigt der PC schon bei 0,9 bis 0,995 den Deckenwert, ist die Stufe an der Stelle des Bodens falsch; kommt er erst bei 1,0, liegt es am Nachschlagen bei genau `sqrt(1,0) · 6 = 6,0`; hilft `--frames=120`, war die Probe noch nicht fertig.
+Die Messungen mit `tests/probe_roughness` bei Rauheit 1,0 in der Doku [REFLECTION_PROBE_ROUGHNESS.md](REFLECTION_PROBE_ROUGHNESS.md) sind darum nur bis 0,995 aussagekräftig; vom Wert bei genau 1,0 gilt das nicht, bis PR 406 drin ist.

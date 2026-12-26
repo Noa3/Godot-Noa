@@ -631,10 +631,10 @@ void WorldStreamer3D::_notification(int p_what) {
 PackedStringArray WorldStreamer3D::get_configuration_warnings() const {
 	PackedStringArray warnings = Node::get_configuration_warnings();
 	if (source.is_null()) {
-		warnings.push_back(TTR("Set a Source, it tells the streamer where the content of each cell is."));
+		warnings.push_back(RTR("Set a Source, it tells the streamer where the content of each cell is."));
 	}
 	if (!_get_container()) {
-		warnings.push_back(TTR("The streamer needs a parent (or a Container) to put the loaded cells under."));
+		warnings.push_back(RTR("The streamer needs a parent (or a Container) to put the loaded cells under."));
 	}
 	return warnings;
 }

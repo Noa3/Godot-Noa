@@ -34,7 +34,9 @@
 
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
+#include "scene/3d/camera_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/skeleton_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "servers/rendering/sdf_proxy_registry.h"
@@ -90,13 +92,126 @@ void SDFAutoProxies::_scan(Node *p_node) {
 	}
 }
 
-void SDFAutoProxies::_release_all() {
+void SDFAutoProxies::_release(Entry &p_entry) {
 	SDFProxyRegistry *registry = SDFProxyRegistry::get_singleton();
-	for (Entry &e : entries) {
-		if (e.has_proxy && registry) {
-			registry->free_proxy(e.handle);
+	if (registry) {
+		for (uint32_t h : p_entry.handles) {
+			registry->free_proxy(h);
 		}
-		e.has_proxy = false;
+	}
+	p_entry.handles.clear();
+}
+
+void SDFAutoProxies::_release_all() {
+	for (Entry &e : entries) {
+		_release(e);
+		e.wanted = false;
+	}
+}
+
+// The skeleton the mesh is skinned to: its skeleton path, or its parent when no path is set.
+static Skeleton3D *_get_skeleton(MeshInstance3D *p_mesh) {
+	Skeleton3D *skeleton = nullptr;
+	if (!p_mesh->get_skeleton_path().is_empty()) {
+		skeleton = Object::cast_to<Skeleton3D>(p_mesh->get_node_or_null(p_mesh->get_skeleton_path()));
+	}
+	if (skeleton == nullptr) {
+		skeleton = Object::cast_to<Skeleton3D>(p_mesh->get_parent());
+	}
+	return skeleton;
+}
+
+// The slow check: does this mesh need a proxy at all? Runs for every tracked mesh once every CHECK_INTERVAL frames.
+bool SDFAutoProxies::_check(MeshInstance3D *p_mesh, const Vector3 &p_camera, bool &r_skeleton) const {
+	static const real_t MAX_DISTANCE = 500.0; // Beyond the reach of the SDFGI cascades.
+	r_skeleton = false;
+	if (!p_mesh->is_inside_tree() || !p_mesh->is_visible_in_tree() || p_mesh->get_gi_mode() != GeometryInstance3D::GI_MODE_DYNAMIC || p_mesh->get_mesh().is_null() || p_mesh->has_meta("bblight_no_proxy")) {
+		return false;
+	}
+	if (p_mesh->get_global_transform().origin.distance_to(p_camera) > MAX_DISTANCE) {
+		return false;
+	}
+	for (int c = 0; c < p_mesh->get_child_count(); c++) {
+		if (Object::cast_to<SDFShadowProxy3D>(p_mesh->get_child(c))) {
+			return false; // The developer placed a proxy by hand.
+		}
+	}
+	r_skeleton = _get_skeleton(p_mesh) != nullptr;
+	return true;
+}
+
+// Writes the proxies of one mesh: a box, or capsules from the long bones of its skeleton.
+void SDFAutoProxies::_write(Entry &p_entry, MeshInstance3D *p_mesh) {
+	SDFProxyRegistry *registry = SDFProxyRegistry::get_singleton();
+	const AABB aabb = p_mesh->get_aabb();
+	const Transform3D global = p_mesh->get_global_transform();
+	const Vector3 scale = global.basis.get_scale_abs();
+
+	LocalVector<Transform3D> capsule_transforms;
+	LocalVector<Vector3> capsule_sizes;
+	if (p_entry.skeleton) {
+		Skeleton3D *skeleton = _get_skeleton(p_mesh);
+		if (skeleton) {
+			const Transform3D to_world = skeleton->get_global_transform();
+			const real_t world_scale = to_world.basis.get_scale_abs().y;
+			const real_t height = aabb.size.y * scale.y;
+			const real_t min_length = 0.12 * height;
+			const real_t radius = 0.06 * height;
+			const int bones = skeleton->get_bone_count();
+			// The longest bones first: they are the limbs and the spine, the parts that block light.
+			LocalVector<Pair<real_t, int>> candidates;
+			for (int b = 0; b < bones; b++) {
+				const int parent = skeleton->get_bone_parent(b);
+				if (parent < 0) {
+					continue;
+				}
+				const real_t length = (skeleton->get_bone_global_pose(b).origin - skeleton->get_bone_global_pose(parent).origin).length() * world_scale;
+				if (length >= min_length) {
+					candidates.push_back(Pair<real_t, int>(length, b));
+				}
+			}
+			struct LongerFirst {
+				bool operator()(const Pair<real_t, int> &p_a, const Pair<real_t, int> &p_b) const { return p_a.first > p_b.first; }
+			};
+			candidates.sort_custom<LongerFirst>();
+			for (uint32_t i = 0; i < candidates.size() && capsule_transforms.size() < MAX_CAPSULES_PER_MESH; i++) {
+				const int b = candidates[i].second;
+				const Vector3 from = to_world.xform(skeleton->get_bone_global_pose(skeleton->get_bone_parent(b)).origin);
+				const Vector3 to = to_world.xform(skeleton->get_bone_global_pose(b).origin);
+				const Vector3 axis = to - from;
+				const real_t length = axis.length();
+				Transform3D t;
+				t.basis = Basis(Quaternion(Vector3(0, 1, 0), axis / length));
+				t.origin = (from + to) * 0.5;
+				capsule_transforms.push_back(t);
+				capsule_sizes.push_back(Vector3(radius, MAX(0.0, length * 0.5 - radius), 0));
+			}
+		}
+	}
+
+	uint32_t count = 0;
+	if (capsule_transforms.is_empty()) {
+		Transform3D t;
+		t.basis = global.basis.orthonormalized();
+		t.origin = global.xform(aabb.get_center());
+		if (p_entry.handles.is_empty()) {
+			p_entry.handles.push_back(registry->create_proxy());
+		}
+		registry->update_proxy(p_entry.handles[0], t, SDFProxyRegistry::SHAPE_BOX, aabb.size * 0.5 * scale);
+		count = 1;
+	} else {
+		for (uint32_t i = 0; i < capsule_transforms.size(); i++) {
+			if (i >= p_entry.handles.size()) {
+				p_entry.handles.push_back(registry->create_proxy());
+			}
+			registry->update_proxy(p_entry.handles[i], capsule_transforms[i], SDFProxyRegistry::SHAPE_CAPSULE, capsule_sizes[i]);
+		}
+		count = capsule_transforms.size();
+	}
+	// Drop handles that are not needed any more (a box became capsules or the other way round).
+	while (p_entry.handles.size() > count) {
+		registry->free_proxy(p_entry.handles[p_entry.handles.size() - 1]);
+		p_entry.handles.resize(p_entry.handles.size() - 1);
 	}
 }
 
@@ -127,44 +242,34 @@ void SDFAutoProxies::_update() {
 		_scan(tree->get_root());
 	}
 
-	SDFProxyRegistry *registry = SDFProxyRegistry::get_singleton();
+	Vector3 camera;
+	if (Camera3D *cam = tree->get_root()->get_camera_3d()) {
+		camera = cam->get_global_transform().origin;
+	}
+
+	// Every mesh is checked once per CHECK_INTERVAL frames (spread over the frames); only meshes that need a proxy
+	// are looked at every frame, to follow their movement.
+	frame++;
 	for (uint32_t i = 0; i < entries.size();) {
 		Entry &e = entries[i];
+		const bool slow = (i % CHECK_INTERVAL) == (frame % CHECK_INTERVAL);
+		if (!e.wanted && !slow) {
+			i++;
+			continue;
+		}
 		MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(e.id));
 		if (mesh == nullptr) {
-			if (e.has_proxy) {
-				registry->free_proxy(e.handle);
-			}
+			_release(e);
 			entries.remove_at_unordered(i);
 			continue;
 		}
-
-		bool want = mesh->is_inside_tree() && mesh->is_visible_in_tree() && mesh->get_gi_mode() == GeometryInstance3D::GI_MODE_DYNAMIC && mesh->get_mesh().is_valid() && !mesh->has_meta("bblight_no_proxy");
-		if (want) {
-			for (int c = 0; c < mesh->get_child_count(); c++) {
-				if (Object::cast_to<SDFShadowProxy3D>(mesh->get_child(c))) {
-					want = false; // The developer placed a proxy by hand.
-					break;
-				}
-			}
+		if (slow) {
+			e.wanted = _check(mesh, camera, e.skeleton);
 		}
-
-		if (want) {
-			const AABB aabb = mesh->get_aabb();
-			const Transform3D global = mesh->get_global_transform();
-			const Vector3 scale = global.basis.get_scale_abs();
-			Transform3D t;
-			t.basis = global.basis.orthonormalized();
-			t.origin = global.xform(aabb.get_center());
-			const Vector3 half = aabb.size * 0.5 * scale;
-			if (!e.has_proxy) {
-				e.handle = registry->create_proxy();
-				e.has_proxy = true;
-			}
-			registry->update_proxy(e.handle, t, SDFProxyRegistry::SHAPE_BOX, half);
-		} else if (e.has_proxy) {
-			registry->free_proxy(e.handle);
-			e.has_proxy = false;
+		if (e.wanted) {
+			_write(e, mesh);
+		} else if (!e.handles.is_empty()) {
+			_release(e);
 		}
 		i++;
 	}

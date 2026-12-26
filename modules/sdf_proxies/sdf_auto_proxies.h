@@ -38,7 +38,7 @@ class Node;
 
 // BBLight (Godot-Noa): gives every moving mesh a proxy without the developer placing one.
 // A MeshInstance3D whose GI mode is "Dynamic" (the setting Godot already uses for objects that move) gets an oriented box
-// that follows its mesh bounds. Opt out per object: set the GI mode to something else, add the meta "bblight_no_proxy",
+// that follows its mesh bounds; with a skeleton it gets capsules along its long bones instead (a box around a figure blocks too much). Opt out per object: set the GI mode to something else, add the meta "bblight_no_proxy",
 // or give it an SDFShadowProxy3D of its own (that one is used instead).
 // Only active while rendering/global_illumination/bblight/dynamic_objects is on, otherwise no proxy exists and nothing is tracked.
 class SDFAutoProxies : public Object {
@@ -46,9 +46,15 @@ class SDFAutoProxies : public Object {
 
 	struct Entry {
 		ObjectID id;
-		uint32_t handle = 0;
-		bool has_proxy = false;
+		LocalVector<uint32_t> handles; // Registry handles: one box, or several capsules for a skeleton.
+		bool wanted = false; // Result of the last (slow) check.
+		bool skeleton = false;
 	};
+
+	static constexpr uint32_t CHECK_INTERVAL = 30; // Frames between two full checks of one mesh.
+	static constexpr uint32_t MAX_CAPSULES_PER_MESH = 8;
+
+	uint32_t frame = 0;
 
 	static SDFAutoProxies *singleton;
 
@@ -60,6 +66,9 @@ class SDFAutoProxies : public Object {
 	void _scan(Node *p_node);
 	void _track(MeshInstance3D *p_mesh);
 	void _release_all();
+	void _release(Entry &p_entry);
+	bool _check(MeshInstance3D *p_mesh, const Vector3 &p_camera, bool &r_skeleton) const;
+	void _write(Entry &p_entry, MeshInstance3D *p_mesh);
 	void _update();
 
 protected:

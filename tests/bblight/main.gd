@@ -21,6 +21,7 @@ extends Node3D
 #   --objpos=<x,y,z>  where the box stands (default: in the door, 0,1.1,3.15)
 #   --objsize=<x,y,z> size of the box (default 1.6,2.2,0.5)
 #   --auto=<0|1|2>   1: no hand-placed proxy, the box is a MeshInstance3D with GI mode Dynamic (automatic proxy); 2: same, with meta bblight_no_proxy
+#   --skel=1|2        with --auto=1 (2: the same figure as a plain box, to compare): the box is a 0.8 x 1.8 x 0.3 m figure on a Skeleton3D (hips, legs, chest, head): capsules instead of a box
 #   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
 
 var thick := 0.3
@@ -54,6 +55,7 @@ func _ready() -> void:
 	var dyn := 0
 	var sweep := 0.0
 	var auto := 0
+	var skel := 0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
@@ -85,6 +87,8 @@ func _ready() -> void:
 		elif a.begins_with("--objsize="):
 			var v := a.substr(10).split(",")
 			obj_size = Vector3(float(v[0]), float(v[1]), float(v[2]))
+		elif a.begins_with("--skel="):
+			skel = int(a.substr(7))
 		elif a.begins_with("--auto="):
 			auto = int(a.substr(7))
 		elif a.begins_with("--sweep="):
@@ -148,6 +152,26 @@ func _ready() -> void:
 		dyn_obj.material_override = mat
 		dyn_obj.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC if auto > 0 else GeometryInstance3D.GI_MODE_DISABLED
 		dyn_obj.position = obj_pos
+		if skel == 2 and auto == 1:
+			bm.size = Vector3(0.8, 1.8, 0.3) # Same figure without a skeleton: the box to compare with.
+			dyn_obj.position = Vector3(obj_pos.x, 0.9, obj_pos.z)
+		if skel == 1 and auto == 1:
+			bm.size = Vector3(0.8, 1.8, 0.3)
+			var sk := Skeleton3D.new()
+			var defs := [["root", -1, Vector3(0, 0, 0)], ["hips", 0, Vector3(0, 0.95, 0)], ["knee_l", 1, Vector3(-0.15, 0.5, 0)], ["foot_l", 2, Vector3(-0.15, 0.05, 0)],
+				["knee_r", 1, Vector3(0.15, 0.5, 0)], ["foot_r", 4, Vector3(0.15, 0.05, 0)], ["chest", 1, Vector3(0, 1.4, 0)], ["head", 6, Vector3(0, 1.75, 0)]]
+			for d in defs:
+				sk.add_bone(d[0])
+			for i in defs.size():
+				var parent: int = defs[i][1]
+				sk.set_bone_parent(i, parent)
+				var local: Vector3 = defs[i][2] - (defs[parent][2] if parent >= 0 else Vector3.ZERO)
+				sk.set_bone_rest(i, Transform3D(Basis(), local))
+			sk.reset_bone_poses()
+			sk.position = Vector3(obj_pos.x, 0.0, obj_pos.z)
+			add_child(sk)
+			dyn_obj.position = Vector3(0, 0.9, 0)
+			sk.add_child(dyn_obj)
 		if auto == 2:
 			dyn_obj.set_meta("bblight_no_proxy", true)
 		if auto == 0:
@@ -155,7 +179,8 @@ func _ready() -> void:
 			proxy.shape = SDFShadowProxy3D.SHAPE_BOX
 			proxy.box_size = obj_size
 			dyn_obj.add_child(proxy)
-		add_child(dyn_obj)
+		if dyn_obj.get_parent() == null:
+			add_child(dyn_obj)
 
 	var c := Camera3D.new()
 	add_child(c)

@@ -590,6 +590,8 @@ void SceneTree::initialize() {
 	GodotProfileZone("SceneTree::initialize");
 	ERR_FAIL_NULL(root);
 	MainLoop::initialize();
+	StartupTimelineScope timeline_scope("SceneTree::initialize");
+	StartupTimeline::mark("scene_tree_initialize_begin");
 	root->_set_tree(this);
 }
 

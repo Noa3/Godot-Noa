@@ -491,6 +491,8 @@ private:
 	bool unsaved_cache = false;
 
 	bool requested_first_scan = false;
+	// Frames to wait before the first scan starts, so the editor is drawn once before the modal progress dialog.
+	int first_scan_delay_frames = 0;
 	bool waiting_for_first_scan = true;
 	bool load_editor_layout_done = false;
 	bool resource_counter_queued = false;

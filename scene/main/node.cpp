@@ -331,10 +331,14 @@ void Node::_propagate_ready() {
 
 	data.blocked--;
 
-	notification(NOTIFICATION_POST_ENTER_TREE);
+	{
+		StartupTimelineScope timeline_scope(StartupTimeline::is_enabled() ? String("post_enter_tree.") + get_class() : String());
+		notification(NOTIFICATION_POST_ENTER_TREE);
+	}
 
 	if (data.ready_first) {
 		data.ready_first = false;
+		StartupTimelineScope timeline_scope(StartupTimeline::is_enabled() ? String("ready.") + get_class() : String());
 		notification(NOTIFICATION_READY);
 		emit_signal(SceneStringName(ready));
 	}
@@ -359,7 +363,10 @@ void Node::_propagate_enter_tree() {
 		E.value.group = data.tree->add_to_group(E.key, this);
 	}
 
-	notification(NOTIFICATION_ENTER_TREE);
+	{
+		StartupTimelineScope timeline_scope(StartupTimeline::is_enabled() ? String("enter_tree.") + get_class() : String());
+		notification(NOTIFICATION_ENTER_TREE);
+	}
 
 	GDVIRTUAL_CALL(_enter_tree);
 

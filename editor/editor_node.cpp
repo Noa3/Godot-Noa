@@ -997,7 +997,12 @@ void EditorNode::_notification(int p_what) {
 			ResourceImporterTexture::get_singleton()->update_imports();
 			ResourceImporterStreamedTexture::get_singleton()->update_imports();
 
-			if (requested_first_scan) {
+			if (requested_first_scan && first_scan_delay_frames > 0) {
+				first_scan_delay_frames--;
+				if (first_scan_delay_frames == 0) {
+					StartupTimeline::mark("editor_first_scan_begins");
+				}
+			} else if (requested_first_scan) {
 				requested_first_scan = false;
 
 				OS::get_singleton()->benchmark_begin_measure("Editor", "First Scan");
@@ -6542,6 +6547,9 @@ void EditorNode::_begin_first_scan() {
 		return;
 	}
 	requested_first_scan = true;
+	// The scan shows a modal progress dialog and runs on the main thread. Let the editor window be drawn once first,
+	// so the first picture is the editor and not the splash screen. Not for command line runs, nobody looks at those.
+	first_scan_delay_frames = cmdline_mode ? 0 : 2;
 }
 
 void EditorNode::detect_build_profile_and_exit(const String &p_path) {
@@ -10379,6 +10387,34 @@ EditorNode::EditorNode() {
 
 	_update_layouts_menu();
 	StartupTimeline::mark("editor_ctor: done");
+	if (StartupTimeline::is_enabled()) {
+		struct Counter {
+			static int count(Node *p_node) {
+				int c = 1;
+				for (int i = 0; i < p_node->get_child_count(true); i++) {
+					c += count(p_node->get_child(i, true));
+				}
+				return c;
+			}
+		};
+		HashMap<String, int> per_class;
+		HashMap<String, int> instances;
+		int total = 0;
+		for (int i = 0; i < gui_base->get_child_count(true); i++) {
+			Node *child = gui_base->get_child(i, true);
+			const int c = Counter::count(child);
+			per_class[child->get_class()] += c;
+			instances[child->get_class()]++;
+			total += c;
+		}
+		for (const KeyValue<String, int> &E : per_class) {
+			if (E.value >= 100) {
+				StartupTimeline::note("nodes." + E.key, vformat("%d nodes in %d", E.value, instances[E.key]));
+			}
+		}
+		StartupTimeline::note("nodes.gui_base_total", itos(total));
+		StartupTimeline::note("nodes.editor_node_total", itos(Counter::count(this)));
+	}
 }
 
 EditorNode::~EditorNode() {

@@ -508,6 +508,39 @@ layout(set = 1, binding = 37) uniform texture2DArray sscs_buffer;
 // Godot-Noa: SDFGI distance field cascades, used for shadows beyond the shadow map range.
 layout(set = 1, binding = 39) uniform texture3D sdfgi_sdf_cascades[SDFGI_MAX_CASCADES];
 
+// Godot-Noa: simple shapes that stand in for moving objects (SDFShadowProxy3D). They are given in world space relative to the
+// camera and each one is a world to local transform plus its shape: x = type (0 box, 1 sphere, 2 capsule), y z w = size.
+#define SDF_PROXY_MAX 32
+struct SDFProxy {
+	vec4 inv_row0;
+	vec4 inv_row1;
+	vec4 inv_row2;
+	vec4 shape;
+};
+
+layout(set = 1, binding = 40, std430) restrict readonly buffer SDFProxies {
+	uvec4 header; // x = number of proxies.
+	SDFProxy data[SDF_PROXY_MAX];
+}
+sdf_proxies;
+
+// Signed distance in meters from p_pos (world space relative to the camera) to proxy p_index. Negative inside.
+float sdf_proxy_distance(uint p_index, vec3 p_pos) {
+	vec3 local = vec3(dot(sdf_proxies.data[p_index].inv_row0.xyz, p_pos) + sdf_proxies.data[p_index].inv_row0.w,
+			dot(sdf_proxies.data[p_index].inv_row1.xyz, p_pos) + sdf_proxies.data[p_index].inv_row1.w,
+			dot(sdf_proxies.data[p_index].inv_row2.xyz, p_pos) + sdf_proxies.data[p_index].inv_row2.w);
+	vec4 shape = sdf_proxies.data[p_index].shape;
+	if (shape.x < 0.5) {
+		vec3 q = abs(local) - shape.yzw;
+		return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+	} else if (shape.x < 1.5) {
+		return length(local) - shape.y;
+	}
+	// Capsule along Y: shape.y = radius, shape.z = half length of the straight part.
+	local.y -= clamp(local.y, -shape.z, shape.z);
+	return length(local) - shape.y;
+}
+
 // Distance to the nearest surface in SDFGI cells, read from one cascade.
 // The cascade index is a switch on constants because indexing the array with a per-pixel value is not allowed.
 float sdfgi_far_shadow_sample(uint p_cascade, vec3 p_uvw) {
@@ -550,6 +583,7 @@ uint sdfgi_far_shadow_cascade(vec3 p_pos, uint p_first, out vec3 r_cell_pos) {
 // Where the nearest surface is as close as the plane of the shaded surface itself, it is taken to be that surface and ignored.
 float sdfgi_far_shadow(vec3 p_pos, vec3 p_dir, vec3 p_normal, float p_max_distance, float p_penumbra) {
 	const int MAX_STEPS = 40;
+	uint proxy_count = min(sdf_proxies.header.x, uint(SDF_PROXY_MAX));
 
 	// A surface that faces away from the light is dark anyway, do not trace it.
 	if (dot(p_normal, p_dir) <= 0.0) {
@@ -572,6 +606,17 @@ float sdfgi_far_shadow(vec3 p_pos, vec3 p_dir, vec3 p_normal, float p_max_distan
 	float pixel_cell_size = 1.0 / sdfgi.cascades[cascade].to_cell;
 	// Lift off the surface a little so it does not shadow itself. The shadow then starts at the foot of an object.
 	vec3 origin = p_pos + p_normal * (pixel_cell_size * 0.75);
+
+	// A proxy that the shaded point is on or next to is the object's own shape and must not shadow it.
+	// The mask has one bit per proxy that does count.
+	uint proxy_mask = 0u;
+	float proxy_skin = 0.5 + pixel_cell_size;
+	for (uint i = 0u; i < proxy_count; i++) {
+		vec3 world_pos = vec3(p_pos.x, p_pos.y / sdfgi.y_mult, p_pos.z);
+		if (sdf_proxy_distance(i, world_pos) > proxy_skin) {
+			proxy_mask |= (1u << i);
+		}
+	}
 
 	float shadow = 1.0;
 	float previous_lit = 1.0;
@@ -599,11 +644,25 @@ float sdfgi_far_shadow(vec3 p_pos, vec3 p_dir, vec3 p_normal, float p_max_distan
 		// and would draw dark dashes on open ground.
 		shadow = min(shadow, max(lit, previous_lit));
 		previous_lit = lit;
+
+		// The proxies are exact, so they need no two-sample rule. Distances are in meters, the field in the scaled space.
+		float proxy_d = 1e10;
+		if (proxy_mask != 0u) {
+			vec3 world_pos = vec3(pos.x, pos.y / sdfgi.y_mult, pos.z);
+			for (uint i = 0u; i < proxy_count; i++) {
+				if ((proxy_mask & (1u << i)) != 0u) {
+					proxy_d = min(proxy_d, sdf_proxy_distance(i, world_pos));
+				}
+			}
+			proxy_d *= min(1.0, sdfgi.y_mult);
+			shadow = min(shadow, clamp(proxy_d / max(t * p_penumbra, cell_size), 0.0, 1.0));
+		}
+
 		if (shadow < 0.01) {
 			break;
 		}
 
-		t += max(d, cell_size * 0.5);
+		t += max(min(d, proxy_d), cell_size * 0.5);
 
 		if (t > p_max_distance) {
 			break;

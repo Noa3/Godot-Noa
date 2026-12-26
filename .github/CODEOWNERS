@@ -543,3 +543,4 @@
 /tools/godot-noa/                             @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /docs/godot-noa/                              @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /tests/editor/                                @Noa3 @godotengine/tests @godotengine/editor
+/modules/sdf_proxies/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests

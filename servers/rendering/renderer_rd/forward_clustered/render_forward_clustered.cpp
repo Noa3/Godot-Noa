@@ -40,6 +40,7 @@
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_default.h"
+#include "servers/rendering/sdf_proxy_registry.h"
 #include "servers/rendering/storage/ltc_lut.gen.h"
 
 #include "modules/modules_enabled.gen.h" // For texture_streaming.
@@ -846,6 +847,7 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 					ss_flags |= SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS;
 					scene_state.ubo.sdf_far_shadow_max_distance = GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/sdf_far_shadows/max_distance");
 					scene_state.ubo.sdf_far_shadow_penumbra = Math::tan(Math::deg_to_rad(0.5f * float(GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/sdf_far_shadows/softness"))));
+					_update_sdf_proxy_buffer(p_render_data, bool(GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/sdf_far_shadows/use_proxies")));
 				}
 			}
 		}
@@ -4060,6 +4062,14 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		uniforms.push_back(u);
 	}
 	{
+		// Godot-Noa: shapes of moving objects for the far shadows.
+		RD::Uniform u;
+		u.binding = 40;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.append_id(sdf_proxy_buffer);
+		uniforms.push_back(u);
+	}
+	{
 		// Godot-Noa: the SDFGI distance field cascades, used for far shadows. Defaults are never read while the flag is off.
 		RD::Uniform u;
 		u.binding = 39;
@@ -4090,6 +4100,58 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 #endif // MODULE_TEXTURE_STREAMING_ENABLED
 
 	return UniformSetCacheRD::get_singleton()->get_cache_vec(scene_shader.get_default_shader_rd(is_multiview), RENDER_PASS_UNIFORM_SET, uniforms);
+}
+
+void RenderForwardClustered::_update_sdf_proxy_buffer(const RenderDataRD *p_render_data, bool p_enabled) {
+	// Layout of the SDFProxies buffer in scene_forward_clustered_inc.glsl: a uvec4 header, then up to 32 proxies of 4 vec4.
+	const uint32_t max_proxies = SDFProxyRegistry::MAX_PROXIES;
+	float data[4 + max_proxies * 16] = {};
+
+	uint32_t count = 0;
+	if (p_enabled && SDFProxyRegistry::get_singleton()->get_count() > 0) {
+		LocalVector<SDFProxyRegistry::Proxy> proxies;
+		SDFProxyRegistry::get_singleton()->get_proxies(proxies);
+
+		// Keep the nearest ones to the camera when there are more than the shader can test.
+		const Vector3 camera = p_render_data->scene_data->cam_transform.origin;
+		LocalVector<bool> taken;
+		taken.resize(proxies.size());
+		for (uint32_t i = 0; i < taken.size(); i++) {
+			taken[i] = false;
+		}
+		while (count < max_proxies && count < proxies.size()) {
+			// The nearest proxy that has not been taken yet.
+			int best = -1;
+			float best_distance = Math::INF;
+			for (uint32_t i = 0; i < proxies.size(); i++) {
+				const float distance = taken[i] ? Math::INF : camera.distance_squared_to(proxies[i].transform.origin);
+				if (best < 0 || distance < best_distance) {
+					best = int(i);
+					best_distance = distance;
+				}
+			}
+			taken[best] = true;
+			const SDFProxyRegistry::Proxy &proxy = proxies[best];
+			// World to local with the origin moved to the camera: local = R^T * (p - (o - c)).
+			const Basis inverse = proxy.transform.basis.transposed();
+			const Vector3 offset = inverse.xform(camera - proxy.transform.origin);
+			float *entry = data + 4 + count * 16;
+			for (int row = 0; row < 3; row++) {
+				entry[row * 4 + 0] = inverse[row][0];
+				entry[row * 4 + 1] = inverse[row][1];
+				entry[row * 4 + 2] = inverse[row][2];
+				entry[row * 4 + 3] = offset[row];
+			}
+			entry[12] = float(proxy.shape);
+			entry[13] = proxy.size.x;
+			entry[14] = proxy.size.y;
+			entry[15] = proxy.size.z;
+			count++;
+		}
+	}
+
+	reinterpret_cast<uint32_t *>(data)[0] = count;
+	RD::get_singleton()->buffer_update(sdf_proxy_buffer, 0, sizeof(data), data);
 }
 
 RID RenderForwardClustered::_setup_sdfgi_render_pass_uniform_set(RID p_albedo_texture, RID p_emission_texture, RID p_emission_aniso_texture, RID p_geom_facing_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index) {
@@ -5506,6 +5568,13 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
+
+	{
+		// Godot-Noa: starts with no proxies, see _update_sdf_proxy_buffer().
+		Vector<uint8_t> zeros;
+		zeros.resize_initialized((4 + SDFProxyRegistry::MAX_PROXIES * 16) * sizeof(float));
+		sdf_proxy_buffer = RD::get_singleton()->storage_buffer_create(zeros.size(), zeros);
+	}
 	preserve_front_facing_when_mirrored = GLOBAL_GET("rendering/shading/overrides/preserve_front_facing_when_mirrored");
 
 	/* SCENE SHADER */
@@ -5694,6 +5763,10 @@ RenderForwardClustered::RenderForwardClustered() {
 }
 
 RenderForwardClustered::~RenderForwardClustered() {
+	if (sdf_proxy_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(sdf_proxy_buffer);
+	}
+
 	if (ss_effects != nullptr) {
 		memdelete(ss_effects);
 		ss_effects = nullptr;

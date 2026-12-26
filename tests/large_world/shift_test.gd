@@ -15,6 +15,11 @@ func check(cond: bool, what: String) -> void:
 func _on_shifted(shift: Vector3, cells: Vector3i) -> void:
 	shifts.append([shift, cells])
 
+class Listener extends Node3D:
+	var got := []
+	func apply_world_shift(offset: Vector3) -> void:
+		got.append(offset)
+
 func _initialize() -> void:
 	_test_world_position()
 	await _test_origin()
@@ -76,6 +81,11 @@ func _test_origin() -> void:
 	stay.position = Vector3(3000, 0, 0)
 	world.add_child(stay)
 
+	var listener := Listener.new()
+	listener.add_to_group("floating_origin_listener")
+	listener.add_to_group("floating_origin_ignore")
+	world.add_child(listener)
+
 	var ball := RigidBody3D.new()
 	var bs := CollisionShape3D.new()
 	bs.shape = SphereShape3D.new()
@@ -107,6 +117,7 @@ func _test_origin() -> void:
 	await physics_frame
 	check(shifts.size() == 1, "one shift happened (got %d)" % shifts.size())
 	check(origin.origin_cell == Vector3i(3, 0, -2), "origin cell is (3, 0, -2), got %s" % str(origin.origin_cell))
+	check(listener.got.size() == 1 and listener.got[0].is_equal_approx(shifts[0][0]), "a floating_origin_listener (also in the ignore group) gets the shift of the signal: %s" % str(listener.got))
 	check(player.global_position.is_equal_approx(Vector3(3000 - 3072, 5, -2000 + 2048)), "player was brought near zero: %s" % str(player.global_position))
 	check(stay.global_position == Vector3(3000, 0, 0), "a node in the ignore group did not move")
 	var abs_pos := origin.to_world_position(player.global_position).to_doubles()

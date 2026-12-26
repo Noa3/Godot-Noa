@@ -246,6 +246,7 @@ private:
 
 		Transform3D emission_transform;
 		Vector3 emitter_velocity;
+		Vector3 pending_world_shift; // Godot-Noa: applied to all particles by the next process pass.
 		float interp_to_end = 0.0;
 		float amount_ratio = 1.0;
 
@@ -273,6 +274,7 @@ private:
 	};
 
 	void _particles_process(Particles *p_particles, double p_delta);
+	void _particles_shift_only(Particles *p_particles);
 	void _particles_allocate_emission_buffer(Particles *particles);
 	void _particles_ensure_unused_emission_buffer(Particles *particles);
 	void _particles_ensure_unused_trail_buffer(Particles *particles);
@@ -290,6 +292,9 @@ private:
 			uint32_t sub_emitter_mode;
 			uint32_t can_emit;
 			uint32_t trail_pass;
+
+			float world_shift[3]; // Godot-Noa
+			uint32_t shift_only; // Godot-Noa: only apply world_shift, do not simulate.
 		};
 
 		ParticlesShaderRD shader;
@@ -495,6 +500,7 @@ public:
 
 	virtual void particles_set_emission_transform(RID p_particles, const Transform3D &p_transform) override;
 	virtual void particles_set_emitter_velocity(RID p_particles, const Vector3 &p_velocity) override;
+	virtual void particles_shift_world(RID p_particles, const Vector3 &p_offset) override;
 	virtual void particles_set_interp_to_end(RID p_particles, float p_interp_to_end) override;
 
 	virtual bool particles_get_emitting(RID p_particles) override;
@@ -566,6 +572,19 @@ public:
 	}
 
 	void particles_get_instance_buffer_motion_vectors_offsets(RID p_particles, uint32_t &r_current_offset, uint32_t &r_prev_offset);
+
+	// Per-instance records written by the copy pass: row-major 3x4 transform, color, custom (20 floats in 3D).
+	_FORCE_INLINE_ RID particles_get_instance_buffer(RID p_particles) const {
+		Particles *particles = particles_owner.get_or_null(p_particles);
+		ERR_FAIL_NULL_V(particles, RID());
+		return particles->particle_instance_buffer;
+	}
+
+	_FORCE_INLINE_ Transform3D particles_get_emission_transform(RID p_particles) const {
+		Particles *particles = particles_owner.get_or_null(p_particles);
+		ERR_FAIL_NULL_V(particles, Transform3D());
+		return particles->emission_transform;
+	}
 
 	virtual void particles_add_collision(RID p_particles, RID p_particles_collision_instance) override;
 	virtual void particles_remove_collision(RID p_particles, RID p_particles_collision_instance) override;

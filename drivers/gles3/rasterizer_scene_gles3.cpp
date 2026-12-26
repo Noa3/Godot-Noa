@@ -287,7 +287,7 @@ void RasterizerSceneGLES3::_geometry_instance_add_surface_with_material(Geometry
 
 	GLES3::SceneMaterialData *material_shadow = nullptr;
 	void *surface_shadow = nullptr;
-	if (!p_material->shader_data->uses_particle_trails && !p_material->shader_data->writes_modelview_or_projection && !p_material->shader_data->uses_vertex && !p_material->shader_data->uses_discard && !p_material->shader_data->uses_depth_prepass_alpha && !p_material->shader_data->uses_alpha_clip && !p_material->shader_data->uses_world_coordinates && !p_material->shader_data->wireframe) {
+	if (!p_material->shader_data->uses_particle_trails && !p_material->shader_data->writes_modelview_or_projection && !p_material->shader_data->uses_vertex && !p_material->shader_data->uses_discard && !p_material->shader_data->uses_depth_prepass_alpha && !p_material->shader_data->uses_alpha_clip && !p_material->shader_data->uses_world_coordinates && !p_material->shader_data->uses_billboard_transform && !p_material->shader_data->wireframe) {
 		flags |= GeometryInstanceSurface::FLAG_USES_SHARED_SHADOW_MATERIAL;
 		material_shadow = static_cast<GLES3::SceneMaterialData *>(GLES3::MaterialStorage::get_singleton()->material_get_data(scene_globals.default_material, RSE::SHADER_SPATIAL));
 
@@ -1208,6 +1208,9 @@ void RasterizerSceneGLES3::environment_set_volumetric_fog_volume_size(int p_size
 }
 
 void RasterizerSceneGLES3::environment_set_volumetric_fog_filter_active(bool p_enable) {
+}
+
+void RasterizerSceneGLES3::environment_set_volumetric_fog_sampling(RSE::EnvironmentVolumetricFogSampling p_sampling) {
 }
 
 Ref<Image> RasterizerSceneGLES3::environment_bake_panorama(RID p_env, bool p_bake_irradiance, const Size2i &p_size) {
@@ -2447,7 +2450,7 @@ void RasterizerSceneGLES3::_render_shadow_pass(RID p_light, RID p_shadow_atlas, 
 	glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
 }
 
-void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, const CameraData *p_prev_camera_data, const PagedArray<RenderGeometryInstance *> &p_instances, const PagedArray<RID> &p_lights, const PagedArray<RID> &p_reflection_probes, const PagedArray<RID> &p_voxel_gi_instances, const PagedArray<RID> &p_decals, const PagedArray<RID> &p_lightmaps, const PagedArray<RID> &p_fog_volumes, RID p_environment, RID p_camera_attributes, RID p_compositor, RID p_shadow_atlas, RID p_occluder_debug_tex, RID p_reflection_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, const RenderShadowData *p_render_shadows, int p_render_shadow_count, const RenderSDFGIData *p_render_sdfgi_regions, int p_render_sdfgi_region_count, float p_window_output_max_value, const RenderSDFGIUpdateData *p_sdfgi_update_data, RenderingServerTypes::RenderInfo *r_render_info) {
+void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_buffers, const CameraData *p_camera_data, const CameraData *p_prev_camera_data, const PagedArray<RenderGeometryInstance *> &p_instances, const PagedArray<RID> &p_lights, const PagedArray<RID> &p_reflection_probes, const PagedArray<RID> &p_voxel_gi_instances, const PagedArray<RID> &p_decals, const PagedArray<RID> &p_lightmaps, const PagedArray<RID> &p_fog_volumes, RID p_environment, RID p_camera_attributes, RID p_compositor, RID p_shadow_atlas, RID p_occluder_debug_tex, RID p_reflection_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, const RenderShadowData *p_render_shadows, int p_render_shadow_count, const RenderSDFGIData *p_render_sdfgi_regions, int p_render_sdfgi_region_count, float p_window_output_max_value, const RenderSDFGIUpdateData *p_sdfgi_update_data, RenderingServerTypes::RenderInfo *r_render_info, const RTCullData *p_rt_cull, RID p_viewport) {
 	GLES3::TextureStorage *texture_storage = GLES3::TextureStorage::get_singleton();
 	GLES3::Config *config = GLES3::Config::get_singleton();
 	RENDER_TIMESTAMP("Setup 3D Scene");
@@ -3743,6 +3746,10 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				if (uses_additive_lighting) {
 					spec_constants |= SceneShaderGLES3::USE_ADDITIVE_LIGHTING;
 
+					if (pass == 0 && linear_additive_sum) {
+						spec_constants |= SceneShaderGLES3::ADDITIVE_LINEAR_SUM;
+					}
+
 					if (pass < int32_t(inst->light_passes.size())) {
 						// Rendering positional lights.
 						if (inst->light_passes[pass].is_omni) {
@@ -4686,6 +4693,8 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 
 	cull_argument.set_page_pool(&cull_argument_pool);
 
+	linear_additive_sum = GLOBAL_GET("rendering/gl_compatibility/linear_shadowed_light_sum");
+
 	// Quality settings.
 	use_physical_light_units = GLOBAL_GET("rendering/lights_and_shadows/use_physical_light_units");
 
@@ -4771,6 +4780,24 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 		}
 		if (!config->specular_occlusion) {
 			global_defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
+		}
+		if (config->multi_bounce_occlusion) {
+			global_defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
+		}
+		if (config->specular_occlusion_relative) {
+			global_defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
+		}
+		if (config->specular_dfg_height_correlated) {
+			global_defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
+		}
+		if (config->burley_diffuse_energy) {
+			global_defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
+		}
+		if (config->multiscatter_specular) {
+			global_defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
+		}
+		if (bool(GLOBAL_GET("rendering/environment/subsurface_scattering/wrap_light"))) {
+			global_defines += "\n#define SSS_WRAP_LIGHT\n";
 		}
 		material_storage->shaders.scene_shader.initialize(global_defines);
 		scene_globals.shader_default_version = material_storage->shaders.scene_shader.version_create();

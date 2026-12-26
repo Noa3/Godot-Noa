@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ShaderPresetMaterial" inherits="ShaderMaterial" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Base class of the materials with a ready-made shader.
+	</brief_description>
+	<description>
+		Base of [SheenMaterial], [IridescentMaterial], [SkinMaterial], [HairMaterial] and [EyeMaterial]. These are [ShaderMaterial]s whose shader is part of the engine: it is neither shown nor saved with the material. Use one of the subclasses.
+		This material is part of an optional module. It does not change existing projects unless you use it, and a project that does not use it can leave the module out of its export template.
+		The settings are shader parameters, so [method ShaderMaterial.set_shader_parameter] and [method ShaderMaterial.get_shader_parameter] work, and they can be animated like those of any [ShaderMaterial]. The shader belongs to the class and is not saved with the material.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

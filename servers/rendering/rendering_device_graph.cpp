@@ -830,6 +830,32 @@ void RenderingDeviceGraph::_add_acceleration_structure_barrier_to_command(RDD::A
 	r_barrier_count++;
 }
 
+void RenderingDeviceGraph::_run_acceleration_structure_build_batch(RDD::CommandBufferID p_command_buffer, const RecordedAccelerationStructureBuild *p_builds, uint32_t p_build_count) {
+	// Generic memory access, as acceleration structure reads are not allowed in global memory barriers on every driver.
+	RDD::MemoryAccessBarrier build_barrier;
+	build_barrier.src_access = RDD::BARRIER_ACCESS_MEMORY_WRITE_BIT;
+	build_barrier.dst_access = RDD::BARRIER_ACCESS_MEMORY_READ_BIT | RDD::BARRIER_ACCESS_MEMORY_WRITE_BIT;
+
+	for (uint32_t i = 0; i < p_build_count; i++) {
+		const RecordedAccelerationStructureBuild &build = p_builds[i];
+		if (build.barrier_before && driver_honors_barriers) {
+			driver->command_pipeline_barrier(p_command_buffer, RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT, RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT, build_barrier, {}, {}, {});
+		}
+
+		switch (build.type) {
+			case RecordedAccelerationStructureBuild::TYPE_BLAS_BUILD: {
+				driver->command_build_blas(p_command_buffer, build.acceleration_structure, build.scratch_buffer, build.scratch_offset);
+			} break;
+			case RecordedAccelerationStructureBuild::TYPE_BLAS_UPDATE: {
+				driver->command_update_blas(p_command_buffer, build.acceleration_structure, build.scratch_buffer, build.scratch_offset);
+			} break;
+			case RecordedAccelerationStructureBuild::TYPE_TLAS_BUILD: {
+				driver->command_build_tlas(p_command_buffer, build.acceleration_structure, build.scratch_buffer, build.scratch_offset, build.instance_buffer, build.instance_offset, build.instance_count);
+			} break;
+		}
+	}
+}
+
 void RenderingDeviceGraph::_run_raytracing_list_command(RDD::CommandBufferID p_command_buffer, const uint8_t *p_instruction_data, uint32_t p_instruction_data_size) {
 	uint32_t instruction_data_cursor = 0;
 	while (instruction_data_cursor < p_instruction_data_size) {
@@ -1017,6 +1043,16 @@ void RenderingDeviceGraph::_run_draw_list_command(RDD::CommandBufferID p_command
 				driver->command_render_draw_indexed_indirect(p_command_buffer, draw_indexed_indirect_instruction->buffer, draw_indexed_indirect_instruction->offset, draw_indexed_indirect_instruction->draw_count, draw_indexed_indirect_instruction->stride);
 				instruction_data_cursor += sizeof(DrawListDrawIndexedIndirectInstruction);
 			} break;
+			case DrawListInstruction::TYPE_DRAW_INDIRECT_COUNT: {
+				const DrawListDrawIndirectCountInstruction *draw_indirect_count_instruction = reinterpret_cast<const DrawListDrawIndirectCountInstruction *>(instruction);
+				driver->command_render_draw_indirect_count(p_command_buffer, draw_indirect_count_instruction->buffer, draw_indirect_count_instruction->offset, draw_indirect_count_instruction->count_buffer, draw_indirect_count_instruction->count_offset, draw_indirect_count_instruction->max_draw_count, draw_indirect_count_instruction->stride);
+				instruction_data_cursor += sizeof(DrawListDrawIndirectCountInstruction);
+			} break;
+			case DrawListInstruction::TYPE_DRAW_INDEXED_INDIRECT_COUNT: {
+				const DrawListDrawIndirectCountInstruction *draw_indexed_indirect_count_instruction = reinterpret_cast<const DrawListDrawIndirectCountInstruction *>(instruction);
+				driver->command_render_draw_indexed_indirect_count(p_command_buffer, draw_indexed_indirect_count_instruction->buffer, draw_indexed_indirect_count_instruction->offset, draw_indexed_indirect_count_instruction->count_buffer, draw_indexed_indirect_count_instruction->count_offset, draw_indexed_indirect_count_instruction->max_draw_count, draw_indexed_indirect_count_instruction->stride);
+				instruction_data_cursor += sizeof(DrawListDrawIndirectCountInstruction);
+			} break;
 			case DrawListInstruction::TYPE_EXECUTE_COMMANDS: {
 				const DrawListExecuteCommandsInstruction *execute_commands_instruction = reinterpret_cast<const DrawListExecuteCommandsInstruction *>(instruction);
 				driver->command_buffer_execute_secondary(p_command_buffer, execute_commands_instruction->command_buffer);
@@ -1122,11 +1158,22 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level, const RecordedC
 		switch (command->type) {
 			case RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD: {
 				const RecordedBottomLevelAccelerationStructureBuildCommand *blas_build_command = reinterpret_cast<const RecordedBottomLevelAccelerationStructureBuildCommand *>(command);
-				driver->command_build_blas(r_command_buffer, blas_build_command->acceleration_structure, blas_build_command->scratch_buffer);
+				driver->command_build_blas(r_command_buffer, blas_build_command->acceleration_structure, blas_build_command->scratch_buffer, 0);
+			} break;
+			case RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_UPDATE: {
+				const RecordedBottomLevelAccelerationStructureBuildCommand *blas_update_command = reinterpret_cast<const RecordedBottomLevelAccelerationStructureBuildCommand *>(command);
+				driver->command_update_blas(r_command_buffer, blas_update_command->acceleration_structure, blas_update_command->scratch_buffer, 0);
 			} break;
 			case RecordedCommand::TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD: {
 				const RecordedTopLevelAccelerationStructureBuildCommand *tlas_build_command = reinterpret_cast<const RecordedTopLevelAccelerationStructureBuildCommand *>(command);
-				driver->command_build_tlas(r_command_buffer, tlas_build_command->acceleration_structure, tlas_build_command->scratch_buffer, tlas_build_command->instance_buffer, tlas_build_command->instance_offset, tlas_build_command->instance_count);
+				driver->command_build_tlas(r_command_buffer, tlas_build_command->acceleration_structure, tlas_build_command->scratch_buffer, 0, tlas_build_command->instance_buffer, tlas_build_command->instance_offset, tlas_build_command->instance_count);
+			} break;
+			case RecordedCommand::TYPE_ACCELERATION_STRUCTURE_BUILD_BATCH: {
+				const RecordedAccelerationStructureBuildBatchCommand *batch_command = reinterpret_cast<const RecordedAccelerationStructureBuildBatchCommand *>(command);
+				_run_acceleration_structure_build_batch(r_command_buffer, batch_command->builds(), batch_command->build_count);
+			} break;
+			case RecordedCommand::TYPE_FULL_BARRIER: {
+				// The barrier itself is recorded with the level, from the command's stages and memory barrier.
 			} break;
 			case RecordedCommand::TYPE_BUFFER_CLEAR: {
 				const RecordedBufferClearCommand *buffer_clear_command = reinterpret_cast<const RecordedBufferClearCommand *>(command);
@@ -1515,6 +1562,13 @@ void RenderingDeviceGraph::_print_render_commands(const RecordedCommandSort *p_s
 			case RecordedCommand::TYPE_DRIVER_CALLBACK: {
 				print_line(command_index, "LEVEL", command_level, "DRIVER CALLBACK");
 			} break;
+			case RecordedCommand::TYPE_ACCELERATION_STRUCTURE_BUILD_BATCH: {
+				const RecordedAccelerationStructureBuildBatchCommand *batch_command = reinterpret_cast<const RecordedAccelerationStructureBuildBatchCommand *>(command);
+				print_line(command_index, "LEVEL", command_level, "ACCELERATION STRUCTURE BUILD BATCH SIZE", batch_command->build_count);
+			} break;
+			case RecordedCommand::TYPE_FULL_BARRIER: {
+				print_line(command_index, "LEVEL", command_level, "FULL BARRIER");
+			} break;
 			case RecordedCommand::TYPE_COMPUTE_LIST: {
 				const RecordedComputeListCommand *compute_list_command = reinterpret_cast<const RecordedComputeListCommand *>(command);
 				print_line(command_index, "LEVEL", command_level, "COMPUTE LIST SIZE", compute_list_command->instruction_data_size);
@@ -1615,6 +1669,12 @@ void RenderingDeviceGraph::_print_draw_list(const uint8_t *p_instruction_data, u
 				const DrawListDrawIndexedIndirectInstruction *draw_indexed_indirect_instruction = reinterpret_cast<const DrawListDrawIndexedIndirectInstruction *>(instruction);
 				print_line("\tDRAW INDEXED INDIRECT BUFFER ID", itos(draw_indexed_indirect_instruction->buffer.id), "OFFSET", draw_indexed_indirect_instruction->offset, "DRAW COUNT", draw_indexed_indirect_instruction->draw_count, "STRIDE", draw_indexed_indirect_instruction->stride);
 				instruction_data_cursor += sizeof(DrawListDrawIndexedIndirectInstruction);
+			} break;
+			case DrawListInstruction::TYPE_DRAW_INDIRECT_COUNT:
+			case DrawListInstruction::TYPE_DRAW_INDEXED_INDIRECT_COUNT: {
+				const DrawListDrawIndirectCountInstruction *draw_indirect_count_instruction = reinterpret_cast<const DrawListDrawIndirectCountInstruction *>(instruction);
+				print_line("\tDRAW INDIRECT COUNT BUFFER ID", itos(draw_indirect_count_instruction->buffer.id), "COUNT BUFFER ID", itos(draw_indirect_count_instruction->count_buffer.id), "MAX DRAW COUNT", draw_indirect_count_instruction->max_draw_count);
+				instruction_data_cursor += sizeof(DrawListDrawIndirectCountInstruction);
 			} break;
 			case DrawListInstruction::TYPE_EXECUTE_COMMANDS: {
 				print_line("\tEXECUTE COMMANDS");
@@ -1854,6 +1914,32 @@ void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceler
 	_add_command_to_graph(trackers.ptr(), usages.ptr(), usages.size(), command_index, command);
 }
 
+void RenderingDeviceGraph::add_blas_update(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers) {
+	int32_t command_index;
+	RecordedBottomLevelAccelerationStructureBuildCommand *command = static_cast<RecordedBottomLevelAccelerationStructureBuildCommand *>(_allocate_command(sizeof(RecordedBottomLevelAccelerationStructureBuildCommand), command_index));
+	command->type = RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_UPDATE;
+	command->self_stages = RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT;
+	command->acceleration_structure = p_acceleration_structure;
+	command->scratch_buffer = p_scratch_buffer;
+
+	thread_local LocalVector<ResourceTracker *> trackers;
+	thread_local LocalVector<ResourceUsage> usages;
+
+	uint32_t resource_count = p_src_trackers.size() + 1;
+	trackers.resize(resource_count);
+	usages.resize(resource_count);
+
+	for (uint32_t i = 0; i < p_src_trackers.size(); ++i) {
+		trackers[i] = p_src_trackers[i];
+		usages[i] = RESOURCE_USAGE_STORAGE_BUFFER_READ;
+	}
+
+	trackers[resource_count - 1] = p_dst_tracker;
+	usages[resource_count - 1] = RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE;
+
+	_add_command_to_graph(trackers.ptr(), usages.ptr(), usages.size(), command_index, command);
+}
+
 void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceleration_structure, RDD::BufferID p_scratch_buffer, RDD::BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count, ResourceTracker *p_dst_tracker, VectorView<ResourceTracker *> p_src_trackers) {
 	int32_t command_index;
 	RecordedTopLevelAccelerationStructureBuildCommand *command = static_cast<RecordedTopLevelAccelerationStructureBuildCommand *>(_allocate_command(sizeof(RecordedTopLevelAccelerationStructureBuildCommand), command_index));
@@ -1882,6 +1968,37 @@ void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceler
 	usages[resource_count - 1] = RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE;
 
 	_add_command_to_graph(trackers.ptr(), usages.ptr(), usages.size(), command_index, command);
+}
+
+void RenderingDeviceGraph::add_acceleration_structure_build_batch(VectorView<RecordedAccelerationStructureBuild> p_builds) {
+	const uint64_t command_size = sizeof(RecordedAccelerationStructureBuildBatchCommand) + p_builds.size() * sizeof(RecordedAccelerationStructureBuild);
+	int32_t command_index;
+	RecordedAccelerationStructureBuildBatchCommand *command = static_cast<RecordedAccelerationStructureBuildBatchCommand *>(_allocate_command(command_size, command_index));
+	command->type = RecordedCommand::TYPE_ACCELERATION_STRUCTURE_BUILD_BATCH;
+	command->self_stages = RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT;
+	command->build_count = p_builds.size();
+
+	RecordedAccelerationStructureBuild *builds = command->builds();
+	for (uint32_t i = 0; i < command->build_count; i++) {
+		builds[i] = p_builds[i];
+	}
+
+	_add_command_to_graph(nullptr, nullptr, 0, command_index, command);
+}
+
+void RenderingDeviceGraph::add_full_barrier() {
+	add_synchronization();
+
+	int32_t command_index;
+	RecordedCommand *command = _allocate_command(sizeof(RecordedCommand), command_index);
+	command->type = RecordedCommand::TYPE_FULL_BARRIER;
+	// Recorded commands only add the stages they use; earlier submissions need every stage.
+	command->previous_stages = RDD::PIPELINE_STAGE_ALL_COMMANDS_BIT;
+	command->memory_barrier.src_access = RDD::BARRIER_ACCESS_MEMORY_WRITE_BIT;
+	command->memory_barrier.dst_access = RDD::BARRIER_ACCESS_MEMORY_READ_BIT | RDD::BARRIER_ACCESS_MEMORY_WRITE_BIT;
+	_add_command_to_graph(nullptr, nullptr, 0, command_index, command);
+	// Only commands recorded before the next synchronization become adjacent; the ones after it must wait as well.
+	command->next_stages = RDD::PIPELINE_STAGE_ALL_COMMANDS_BIT;
 }
 
 void RenderingDeviceGraph::add_buffer_clear(RDD::BufferID p_dst, ResourceTracker *p_dst_tracker, uint32_t p_offset, uint32_t p_size) {
@@ -2286,6 +2403,30 @@ void RenderingDeviceGraph::add_draw_list_draw_indexed_indirect(RDD::BufferID p_b
 	instruction->buffer = p_buffer;
 	instruction->offset = p_offset;
 	instruction->draw_count = p_draw_count;
+	instruction->stride = p_stride;
+	draw_instruction_list.stages.set_flag(RDD::PIPELINE_STAGE_DRAW_INDIRECT_BIT);
+}
+
+void RenderingDeviceGraph::add_draw_list_draw_indirect_count(RDD::BufferID p_buffer, uint32_t p_offset, RDD::BufferID p_count_buffer, uint32_t p_count_offset, uint32_t p_max_draw_count, uint32_t p_stride) {
+	DrawListDrawIndirectCountInstruction *instruction = reinterpret_cast<DrawListDrawIndirectCountInstruction *>(_allocate_draw_list_instruction(sizeof(DrawListDrawIndirectCountInstruction)));
+	instruction->type = DrawListInstruction::TYPE_DRAW_INDIRECT_COUNT;
+	instruction->buffer = p_buffer;
+	instruction->count_buffer = p_count_buffer;
+	instruction->offset = p_offset;
+	instruction->count_offset = p_count_offset;
+	instruction->max_draw_count = p_max_draw_count;
+	instruction->stride = p_stride;
+	draw_instruction_list.stages.set_flag(RDD::PIPELINE_STAGE_DRAW_INDIRECT_BIT);
+}
+
+void RenderingDeviceGraph::add_draw_list_draw_indexed_indirect_count(RDD::BufferID p_buffer, uint32_t p_offset, RDD::BufferID p_count_buffer, uint32_t p_count_offset, uint32_t p_max_draw_count, uint32_t p_stride) {
+	DrawListDrawIndirectCountInstruction *instruction = reinterpret_cast<DrawListDrawIndirectCountInstruction *>(_allocate_draw_list_instruction(sizeof(DrawListDrawIndirectCountInstruction)));
+	instruction->type = DrawListInstruction::TYPE_DRAW_INDEXED_INDIRECT_COUNT;
+	instruction->buffer = p_buffer;
+	instruction->count_buffer = p_count_buffer;
+	instruction->offset = p_offset;
+	instruction->count_offset = p_count_offset;
+	instruction->max_draw_count = p_max_draw_count;
 	instruction->stride = p_stride;
 	draw_instruction_list.stages.set_flag(RDD::PIPELINE_STAGE_DRAW_INDIRECT_BIT);
 }
@@ -2713,6 +2854,9 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers, RD
 			2, // TYPE_TEXTURE_UPDATE
 			2, // TYPE_CAPTURE_TIMESTAMP
 			5, // TYPE_DRIVER_CALLBACK
+			6, // TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_UPDATE
+			6, // TYPE_ACCELERATION_STRUCTURE_BUILD_BATCH
+			0, // TYPE_FULL_BARRIER
 		};
 		static_assert(std_size(PriorityTable) == RecordedCommand::TYPE_MAX, "PriorityTable must have one entry per RecordedCommand::Type");
 

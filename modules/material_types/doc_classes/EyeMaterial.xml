@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EyeMaterial" inherits="ShaderPresetMaterial" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An eye with iris, pupil, sclera and a glossy cornea.
+	</brief_description>
+	<description>
+		The iris is drawn below the glossy surface of the cornea and shifts when seen from the side (parallax refraction), so the eye looks deep. Iris colors, a radial pattern, a darker ring at the edge, the pupil size (animatable) and the sclera with optional red veins are settings; textures can replace the procedural parts.
+		The material expects a mesh whose UV has the iris in a disc around [code]iris_center[/code] with the radius [code]iris_radius[/code] (in UV units). It needs no tangents. Works in Forward+, Mobile and Compatibility.
+		This material is part of an optional module. It does not change existing projects unless you use it, and a project that does not use it can leave the module out of its export template.
+		The settings are shader parameters, so [method ShaderMaterial.set_shader_parameter] and [method ShaderMaterial.get_shader_parameter] work, and they can be animated like those of any [ShaderMaterial]. The shader belongs to the class and is not saved with the material.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

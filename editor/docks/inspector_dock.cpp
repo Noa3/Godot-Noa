@@ -36,6 +36,8 @@
 #include "editor/debugger/editor_debugger_inspector.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/docks/pinned_inspector.h"
+#include "editor/docks/scene_tree_dock.h"
 #include "editor/editor_main_screen.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -48,6 +50,44 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/check_box.h"
+
+void InspectorDock::_active_toggled(bool p_pressed) {
+	// Unity-style "active" checkbox: toggles the visibility of the edited node.
+	Object *target = _get_target();
+	if (!target || !target->is_class("Node")) {
+		return;
+	}
+	bool valid = false;
+	target->get("visible", &valid);
+	if (!valid) {
+		return;
+	}
+	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+	ur->create_action(p_pressed ? TTR("Activate") : TTR("Deactivate"));
+	ur->add_do_property(target, "visible", p_pressed);
+	ur->add_undo_property(target, "visible", !p_pressed);
+	ur->commit_action();
+}
+
+void InspectorDock::_add_component_option(int p_id) {
+	// Unity-style "Add Component": in Godot a component is a script or a child node.
+	// While the Inspector is locked it acts on the locked node, so that node becomes the selection first.
+	if (locked_inspector) {
+		Node *locked_node = Object::cast_to<Node>(locked_inspector->get_edited());
+		if (!locked_node) {
+			return;
+		}
+		EditorSelection *selection = EditorNode::get_singleton()->get_editor_selection();
+		selection->clear();
+		selection->add_node(locked_node);
+	}
+	if (p_id == 0) {
+		SceneTreeDock::get_singleton()->attach_script_to_selected(false);
+	} else {
+		SceneTreeDock::get_singleton()->request_new_node();
+	}
+}
 
 void InspectorDock::_prepare_menu() {
 	PopupMenu *menu = object_menu->get_popup();
@@ -459,6 +499,8 @@ void InspectorDock::_notification(int p_what) {
 		}
 		case NOTIFICATION_THEME_CHANGED:
 		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED: {
+			lock_button->set_button_icon(get_editor_theme_icon(SNAME("Lock")));
+			new_inspector_button->set_button_icon(get_editor_theme_icon(SNAME("MakeFloating")));
 			resource_save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
 			resource_extra_button->set_button_icon(get_editor_theme_icon(SNAME("GuiTabMenuHl")));
 
@@ -568,6 +610,47 @@ void InspectorDock::set_info(const String &p_button_text, const String &p_messag
 void InspectorDock::clear() {
 }
 
+Object *InspectorDock::_get_target() const {
+	return locked_inspector ? locked_inspector->get_edited() : current;
+}
+
+void InspectorDock::_lock_toggled(bool p_pressed) {
+	if (p_pressed) {
+		if (!current) {
+			lock_button->set_pressed_no_signal(false);
+			return;
+		}
+		locked_inspector = memnew(PinnedInspector);
+		locked_inspector->connect("object_gone", callable_mp(this, &InspectorDock::_unlock));
+		inspector_container->add_child(locked_inspector);
+		locked_inspector->edit(current);
+		inspector->hide();
+		update(current);
+	} else {
+		_unlock();
+	}
+}
+
+void InspectorDock::_unlock() {
+	if (locked_inspector) {
+		locked_inspector->queue_free();
+		locked_inspector = nullptr;
+	}
+	inspector->show();
+	lock_button->set_pressed_no_signal(false);
+	update(current);
+}
+
+void InspectorDock::_open_new_inspector() {
+	if (!current) {
+		return;
+	}
+	InspectorWindow *window = memnew(InspectorWindow);
+	EditorNode::get_singleton()->get_gui_base()->add_child(window);
+	window->edit(current);
+	window->popup_centered_clamped(Size2(420, 700) * EDSCALE);
+}
+
 void InspectorDock::update(Object *p_object) {
 	EditorSelectionHistory *editor_history = EditorNode::get_singleton()->get_editor_selection_history();
 
@@ -584,6 +667,21 @@ void InspectorDock::update(Object *p_object) {
 	const bool is_node = is_object && p_object->is_class("Node");
 
 	object_menu->set_disabled(!is_object || is_text_file);
+	{
+		Object *shown = _get_target();
+		const bool shown_is_node = shown && shown->is_class("Node");
+		bool has_visible = false;
+		if (shown_is_node) {
+			bool valid = false;
+			const Variant v = shown->get("visible", &valid);
+			has_visible = valid && v.get_type() == Variant::BOOL;
+			if (has_visible) {
+				active_check->set_pressed_no_signal(v);
+			}
+		}
+		active_check->set_visible(has_visible);
+		add_component_button->set_visible(shown_is_node);
+	}
 	search->set_editable(is_object && !is_text_file);
 	resource_save_button->set_disabled(!is_resource || is_text_file);
 	resource_save_button->set_visible(is_resource || is_text_file);
@@ -677,36 +775,45 @@ void InspectorDock::apply_script_properties(Object *p_object) {
 	si->get_property_list(&properties);
 
 	for (const Pair<StringName, Variant> &E : stored_properties) {
-		Variant current_prop;
-		if (si->get(E.first, current_prop) && current_prop.get_type() == E.second.get_type()) {
-			si->set(E.first, E.second);
-		} else if (E.second.get_type() == Variant::OBJECT) {
-			for (const PropertyInfo &pi : properties) {
-				if (E.first != pi.name) {
-					continue;
-				}
-
-				if (pi.type != Variant::OBJECT) {
-					break;
-				}
-
-				Object *p_property_object = E.second;
-
-				if (p_property_object->is_class(pi.hint_string)) {
-					si->set(E.first, E.second);
-					break;
-				}
-
-				Ref<Script> base_script = p_property_object->get_script();
-				while (base_script.is_valid()) {
-					if (base_script->get_global_name() == pi.hint_string) {
-						si->set(E.first, E.second);
-						break;
-					}
-					base_script = base_script->get_base_script();
-				}
-				break;
+		for (const PropertyInfo &pi : properties) {
+			if ((pi.usage & (PROPERTY_USAGE_CATEGORY | PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP)) || E.first != pi.name) {
+				continue;
 			}
+
+			if (pi.type == Variant::NIL && (pi.usage & PROPERTY_USAGE_NIL_IS_VARIANT)) {
+				si->set(E.first, E.second);
+			} else if (pi.type == Variant::OBJECT && (E.second.get_type() == Variant::OBJECT || E.second.get_type() == Variant::NIL)) {
+				Object *property_object = E.second;
+				if (!property_object || pi.hint_string.is_empty()) {
+					si->set(E.first, E.second);
+				} else {
+					const Vector<String> allowed_types = pi.hint_string.split(",");
+					bool compatible = false;
+					for (const String &allowed_type : allowed_types) {
+						if (property_object->is_class(allowed_type)) {
+							compatible = true;
+						} else {
+							Ref<Script> base_script = property_object->get_script();
+							while (base_script.is_valid()) {
+								if (base_script->get_global_name() == allowed_type) {
+									compatible = true;
+									break;
+								}
+								base_script = base_script->get_base_script();
+							}
+						}
+						if (compatible) {
+							break;
+						}
+					}
+					if (compatible) {
+						si->set(E.first, E.second);
+					}
+				}
+			} else if (pi.type == E.second.get_type()) {
+				si->set(E.first, E.second);
+			}
+			break;
 		}
 	}
 	stored_properties.clear();
@@ -778,6 +885,19 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	backward_popup->connect("about_to_popup", callable_mp(this, &InspectorDock::_prepare_history));
 	backward_popup->connect(SceneStringName(id_pressed), callable_mp(this, &InspectorDock::_select_history));
 
+	lock_button = memnew(Button);
+	lock_button->set_theme_type_variation(SceneStringName(FlatButton));
+	lock_button->set_toggle_mode(true);
+	lock_button->set_tooltip_text(TTRC("Lock the Inspector to the current object.\nThe selection can change without changing what is shown here."));
+	lock_button->connect(SceneStringName(toggled), callable_mp(this, &InspectorDock::_lock_toggled));
+	button_hb->add_child(lock_button);
+
+	new_inspector_button = memnew(Button);
+	new_inspector_button->set_theme_type_variation(SceneStringName(FlatButton));
+	new_inspector_button->set_tooltip_text(TTRC("Open the current object in a new Inspector window."));
+	new_inspector_button->connect(SceneStringName(pressed), callable_mp(this, &InspectorDock::_open_new_inspector));
+	button_hb->add_child(new_inspector_button);
+
 	forward_button = memnew(Button);
 	forward_button->set_theme_type_variation(SceneStringName(FlatButton));
 	forward_button->set_tooltip_text(TTRC("Go to next edited object in history."));
@@ -788,6 +908,12 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	object_selector = memnew(EditorObjectSelector(EditorNode::get_singleton()->get_editor_selection_history()));
 	object_selector->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	object_selector->set_theme_type_variation("FlatMenuButton");
+	active_check = memnew(CheckBox);
+	active_check->set_tooltip_text(TTRC("Active: show or hide the selected node."));
+	active_check->set_visible(false);
+	active_check->connect("toggled", callable_mp(this, &InspectorDock::_active_toggled));
+	general_options_hb->add_child(active_check);
+
 	general_options_hb->add_child(object_selector);
 
 	resource_save_button = memnew(Button);
@@ -893,9 +1019,19 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	mc->set_theme_type_variation("NoBorderBottomPanel");
 	mc->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 
+	inspector_container = mc;
 	inspector = EditorInspector::create_default_inspector(search);
 	mc->add_child(inspector);
 	inspector->connect("resource_selected", callable_mp(this, &InspectorDock::_resource_selected));
+
+	add_component_button = memnew(MenuButton);
+	add_component_button->set_text(TTRC("Add Component"));
+	add_component_button->set_flat(false);
+	add_component_button->set_visible(false);
+	add_component_button->get_popup()->add_item(TTRC("Script..."), 0);
+	add_component_button->get_popup()->add_item(TTRC("Child Node..."), 1);
+	add_component_button->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &InspectorDock::_add_component_option));
+	main_vb->add_child(add_component_button);
 
 	FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &InspectorDock::_files_moved));
 

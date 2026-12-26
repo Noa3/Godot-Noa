@@ -126,6 +126,7 @@ public:
 	static Ref<GDScript> get_cached_script(const String &p_path);
 	static Error finish_compiling(const String &p_owner);
 	static void add_static_script(Ref<GDScript> p_script);
+	static bool has_static_script(const String &p_fqcn) { return singleton != nullptr && singleton->static_gdscript_cache.has(p_fqcn); }
 	static void remove_static_script(const String &p_fqcn);
 
 	static void clear();

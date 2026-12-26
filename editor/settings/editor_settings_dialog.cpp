@@ -46,6 +46,8 @@
 #include "editor/scene/3d/node_3d_editor_plugin.h"
 #include "editor/settings/editor_event_search_bar.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/shortcut_profiles.h"
+#include "scene/gui/check_box.h"
 #include "editor/settings/event_listener_line_edit.h"
 #include "editor/settings/input_event_configuration_dialog.h"
 #include "editor/settings/project_settings_editor.h"
@@ -556,6 +558,10 @@ TreeItem *EditorSettingsDialog::_create_shortcut_treeitem(TreeItem *p_parent, co
 }
 
 bool EditorSettingsDialog::_should_display_shortcut(const String &p_path, const Array &p_events, const String &p_name) const {
+	if (conflicts_only && conflicts_only->is_pressed() && !conflicting_shortcuts.has(p_path)) {
+		return false;
+	}
+
 	const Ref<InputEvent> search_ev = shortcut_search_bar->get_event();
 	if (search_ev.is_valid()) {
 		bool event_match = false;
@@ -588,7 +594,43 @@ bool EditorSettingsDialog::_should_display_shortcut(const String &p_path, const 
 	return false;
 }
 
+void EditorSettingsDialog::_compute_shortcut_conflicts() {
+	// Two editor shortcuts conflict when they use the same key and could be active at the same time.
+	// Approximation: same group (the part before the first "/"), or one of them is a global "editor/" shortcut.
+	conflicting_shortcuts.clear();
+	HashMap<String, Vector<String>> by_event;
+	List<String> slist;
+	EditorSettings::get_singleton()->get_shortcut_list(&slist);
+	for (const String &path : slist) {
+		Ref<Shortcut> sc = EditorSettings::get_singleton()->get_shortcut(path);
+		if (sc.is_null()) {
+			continue;
+		}
+		for (const Variant &v : sc->get_events()) {
+			Ref<InputEventKey> k = v;
+			if (k.is_valid()) {
+				by_event[k->as_text()].push_back(path);
+			}
+		}
+	}
+	for (const KeyValue<String, Vector<String>> &E : by_event) {
+		const Vector<String> &paths = E.value;
+		for (int i = 0; i < paths.size(); i++) {
+			for (int j = i + 1; j < paths.size(); j++) {
+				const String group_a = paths[i].get_slicec('/', 0);
+				const String group_b = paths[j].get_slicec('/', 0);
+				if (paths[i] != paths[j] && (group_a == group_b || group_a == "editor" || group_b == "editor")) {
+					conflicting_shortcuts.insert(paths[i]);
+					conflicting_shortcuts.insert(paths[j]);
+				}
+			}
+		}
+	}
+}
+
 void EditorSettingsDialog::_update_shortcuts() {
+	_compute_shortcut_conflicts();
+
 	// Before clearing the tree, take note of which categories are collapsed so that this state can be maintained when the tree is repopulated.
 	HashMap<String, bool> collapsed;
 
@@ -726,6 +768,10 @@ void EditorSettingsDialog::_update_shortcuts() {
 		bool collapse = !collapsed.has(E) || (collapsed.has(E) && collapsed[E]);
 
 		TreeItem *shortcut_item = _create_shortcut_treeitem(section, E, sc->get_name(), shortcuts_array, !same_as_defaults, false, collapse);
+		if (conflicting_shortcuts.has(E)) {
+			shortcut_item->set_suffix(0, TTR("(conflict)"));
+			shortcut_item->set_custom_color(0, get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
+		}
 		if (!prev_selected_shortcut.is_empty() && sc->get_name() == prev_selected_shortcut) {
 			shortcut_item->select(0);
 		}
@@ -1085,6 +1131,19 @@ EditorSettingsDialog::EditorSettingsDialog() {
 	shortcut_search_bar = memnew(EditorEventSearchBar);
 	shortcut_search_bar->connect(SceneStringName(value_changed), callable_mp(this, &EditorSettingsDialog::_update_shortcuts));
 	tab_shortcuts->add_child(shortcut_search_bar);
+
+	{
+		// Godot-Noa: shortcut profiles and conflict filter (Unity-style Shortcuts Manager).
+		HBoxContainer *profile_row = memnew(HBoxContainer);
+		tab_shortcuts->add_child(profile_row);
+		ShortcutProfileBar *profile_bar = memnew(ShortcutProfileBar);
+		profile_bar->connect("profile_applied", callable_mp(this, &EditorSettingsDialog::_update_shortcuts));
+		profile_bar->connect("profile_applied", callable_mp(this, &EditorSettingsDialog::_settings_changed));
+		profile_row->add_child(profile_bar);
+		conflicts_only = memnew(CheckBox(TTRC("Show conflicts only")));
+		conflicts_only->connect(SceneStringName(toggled), callable_mp(this, &EditorSettingsDialog::_update_shortcuts).unbind(1));
+		profile_row->add_child(conflicts_only);
+	}
 
 	MarginContainer *mc = memnew(MarginContainer);
 	mc->set_v_size_flags(Control::SIZE_EXPAND_FILL);

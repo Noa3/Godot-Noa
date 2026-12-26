@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessVolume3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Applies a post-processing profile to the cameras inside it, or to the whole scene.
+	</brief_description>
+	<description>
+		A volume is either [member global] (affects every camera of its viewport) or a box of [member size] around the node. A camera inside the box gets the full [member profile]; towards the outside the effect fades over [member blend_distance]. Where volumes overlap, the one with the higher [member priority] is applied last and wins; the [member weight] of a volume scales how strongly its values count.
+		The effects run as a compositor effect on the Forward+ and Mobile renderers and show in the running game, not in the editor viewport. The box scale is ignored: [member size] and [member blend_distance] are in meters.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_influence_at" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="point" type="Vector3" />
+			<description>
+				Returns how strongly this volume applies at [param point] (global position), from 0 to 1. Includes [member weight] and the fade at the edge.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="blend_distance" type="float" setter="set_blend_distance" getter="get_blend_distance" default="1.0">
+			Distance outside the box over which the effect fades out. [code]0[/code] switches abruptly at the edge. Ignored when [member global] is on.
+		</member>
+		<member name="global" type="bool" setter="set_global" getter="is_global" default="true">
+			If [code]true[/code], the volume affects every camera in the viewport, wherever it is.
+		</member>
+		<member name="priority" type="float" setter="set_priority" getter="get_priority" default="0.0">
+			Overlapping volumes are applied from the lowest to the highest priority.
+		</member>
+		<member name="profile" type="PostProcessProfile" setter="set_profile" getter="get_profile" default="null">
+			The effects this volume applies.
+		</member>
+		<member name="size" type="Vector3" setter="set_size" getter="get_size" default="Vector3(10, 10, 10)">
+			Size of the box in meters. Ignored when [member global] is on.
+		</member>
+		<member name="weight" type="float" setter="set_weight" getter="get_weight" default="1.0">
+			Overall strength of the volume, from 0 to 1.
+		</member>
+	</members>
+</class>

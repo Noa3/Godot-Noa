@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXKillBox" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Kill (Box): a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Result for the Active port of the particle output: false (the particle is killed) while it is inside the box, or outside of it if inverted is on.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

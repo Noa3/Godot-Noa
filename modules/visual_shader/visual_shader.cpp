@@ -49,7 +49,7 @@ void VisualShaderNode::set_id_scope(const String &p_scope) {
 }
 
 String VisualShaderNode::make_unique_id(VisualShader::Type p_type, int p_id, const String &p_name) const {
-	static const char *typepf[VisualShader::TYPE_MAX + 1] = { "vtx", "frg", "lgt", "start", "process", "collide", "start_custom", "process_custom", "sky", "fog", "texture_blit", "group" };
+	static const char *typepf[VisualShader::TYPE_MAX + 1] = { "vtx", "frg", "lgt", "start", "process", "collide", "start_custom", "process_custom", "sky", "fog", "texture_blit", "post_process", "group" };
 	const bool scoped = p_type == VisualShader::TYPE_MAX && !id_scope.is_empty();
 	return p_name + "_" + (scoped ? id_scope : String(typepf[p_type])) + "_" + itos(p_id);
 }
@@ -1379,6 +1379,7 @@ static const char *type_string[VisualShader::TYPE_MAX] = {
 	"sky",
 	"fog",
 	"texture_blit",
+	"post_process",
 };
 
 void VisualShader::_resource_path_changed() {
@@ -1643,7 +1644,7 @@ void VisualShader::reset_state() {
 }
 
 void VisualShader::_get_property_list(List<PropertyInfo> *p_list) const {
-	p_list->push_back(PropertyInfo(Variant::INT, PNAME("mode"), PROPERTY_HINT_ENUM, "Spatial,CanvasItem,Particles,Sky,Fog,TextureBlit"));
+	p_list->push_back(PropertyInfo(Variant::INT, PNAME("mode"), PROPERTY_HINT_ENUM, "Spatial,CanvasItem,Particles,Sky,Fog,TextureBlit,PostProcess"));
 
 	HashMap<String, String> blend_mode_enums;
 	HashSet<String> toggles;
@@ -1825,7 +1826,7 @@ void VisualShader::_update_shader() const {
 	Vector<ShaderGraph::DefaultTextureParam> default_tex_params;
 	HashSet<StringName> classes;
 	HashMap<int, int> insertion_pos;
-	static const char *shader_mode_str[Shader::MODE_MAX] = { "spatial", "canvas_item", "particles", "sky", "fog", "texture_blit" };
+	static const char *shader_mode_str[Shader::MODE_MAX] = { "spatial", "canvas_item", "particles", "sky", "fog", "texture_blit", "post_process" };
 
 	global_code += String() + "shader_type " + shader_mode_str[shader_mode] + ";\n";
 
@@ -1928,7 +1929,7 @@ void VisualShader::_update_shader() const {
 		global_code += "stencil_mode " + stencil_mode + ";\n\n";
 	}
 
-	static const char *func_name[TYPE_MAX] = { "vertex", "fragment", "light", "start", "process", "collide", "start_custom", "process_custom", "sky", "fog", "blit" };
+	static const char *func_name[TYPE_MAX] = { "vertex", "fragment", "light", "start", "process", "collide", "start_custom", "process_custom", "sky", "fog", "blit", "process" };
 
 	String global_expressions;
 	HashSet<String> used_parameter_names;
@@ -1944,7 +1945,7 @@ void VisualShader::_update_shader() const {
 	}
 
 	for (int i = 0, index = 0; i < TYPE_MAX; i++) {
-		if (!_has_func_name(RSE::ShaderMode(shader_mode), func_name[i])) {
+		if (!_has_func_name(RSE::ShaderMode(shader_mode), func_name[i]) || (shader_mode == Shader::MODE_POST_PROCESS) != (i == TYPE_POST_PROCESS)) {
 			continue;
 		}
 
@@ -2043,7 +2044,7 @@ void VisualShader::_update_shader() const {
 	HashSet<int> empty_funcs;
 
 	for (int i = 0; i < TYPE_MAX; i++) {
-		if (!_has_func_name(RSE::ShaderMode(shader_mode), func_name[i])) {
+		if (!_has_func_name(RSE::ShaderMode(shader_mode), func_name[i]) || (shader_mode == Shader::MODE_POST_PROCESS) != (i == TYPE_POST_PROCESS)) {
 			continue;
 		}
 
@@ -2055,7 +2056,7 @@ void VisualShader::_update_shader() const {
 		HashSet<int> processed;
 
 		bool is_empty_func = false;
-		if (shader_mode != Shader::MODE_PARTICLES && shader_mode != Shader::MODE_SKY && shader_mode != Shader::MODE_FOG && shader_mode != Shader::MODE_TEXTURE_BLIT) {
+		if (shader_mode != Shader::MODE_PARTICLES && shader_mode != Shader::MODE_SKY && shader_mode != Shader::MODE_FOG && shader_mode != Shader::MODE_TEXTURE_BLIT && shader_mode != Shader::MODE_POST_PROCESS) {
 			is_empty_func = true;
 		}
 
@@ -2281,7 +2282,7 @@ void VisualShader::_update_shader() const {
 	final_code += global_expressions;
 	String tcode = shader_code;
 	for (int i = 0; i < TYPE_MAX; i++) {
-		if (!_has_func_name(RSE::ShaderMode(shader_mode), func_name[i])) {
+		if (!_has_func_name(RSE::ShaderMode(shader_mode), func_name[i]) || (shader_mode == Shader::MODE_POST_PROCESS) != (i == TYPE_POST_PROCESS)) {
 			continue;
 		}
 		String func_code = global_code_per_func[ShaderGraph::Type(i)].as_string();
@@ -2375,6 +2376,7 @@ void VisualShader::_bind_methods() {
 	BIND_ENUM_CONSTANT(TYPE_SKY);
 	BIND_ENUM_CONSTANT(TYPE_FOG);
 	BIND_ENUM_CONSTANT(TYPE_TEXTURE_BLIT);
+	BIND_ENUM_CONSTANT(TYPE_POST_PROCESS);
 	BIND_ENUM_CONSTANT(TYPE_MAX);
 
 	BIND_ENUM_CONSTANT(VARYING_MODE_VERTEX_TO_FRAG_LIGHT);
@@ -2708,6 +2710,20 @@ const VisualShaderNodeInput::Port VisualShaderNodeInput::ports[] = {
 	{ Shader::MODE_TEXTURE_BLIT, VisualShader::TYPE_TEXTURE_BLIT, VisualShaderNode::PORT_TYPE_SAMPLER, "source_texture1", "source_texture1" },
 	{ Shader::MODE_TEXTURE_BLIT, VisualShader::TYPE_TEXTURE_BLIT, VisualShaderNode::PORT_TYPE_SAMPLER, "source_texture2", "source_texture2" },
 	{ Shader::MODE_TEXTURE_BLIT, VisualShader::TYPE_TEXTURE_BLIT, VisualShaderNode::PORT_TYPE_SAMPLER, "source_texture3", "source_texture3" },
+
+	// Post process.
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_VECTOR_4D, "color", "COLOR" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_SAMPLER, "color_texture", "COLOR_TEXTURE" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_SCALAR, "depth", "DEPTH" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_SAMPLER, "depth_texture", "DEPTH_TEXTURE" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_TRANSFORM, "inv_projection_matrix", "INV_PROJECTION_MATRIX" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_TRANSFORM, "inv_view_matrix", "INV_VIEW_MATRIX" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_SCALAR, "linear_depth", "LINEAR_DEPTH" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_VECTOR_2D, "pixel_size", "PIXEL_SIZE" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_VECTOR_2D, "size", "SIZE" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_SCALAR, "time", "TIME" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_VECTOR_2D, "uv", "UV" },
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_VECTOR_3D, "view_position", "VIEW_POSITION" },
 
 	{ Shader::MODE_MAX, VisualShader::TYPE_MAX, VisualShaderNode::PORT_TYPE_TRANSFORM, nullptr, nullptr },
 };
@@ -3435,6 +3451,11 @@ const VisualShaderNodeOutput::Port VisualShaderNodeOutput::ports[] = {
 	{ Shader::MODE_TEXTURE_BLIT, VisualShader::TYPE_TEXTURE_BLIT, VisualShaderNode::PORT_TYPE_VECTOR_4D, "Color1", "COLOR1" },
 	{ Shader::MODE_TEXTURE_BLIT, VisualShader::TYPE_TEXTURE_BLIT, VisualShaderNode::PORT_TYPE_VECTOR_4D, "Color2", "COLOR2" },
 	{ Shader::MODE_TEXTURE_BLIT, VisualShader::TYPE_TEXTURE_BLIT, VisualShaderNode::PORT_TYPE_VECTOR_4D, "Color3", "COLOR3" },
+
+	////////////////////////////////////////////////////////////////////////
+	// Post process, Process.
+	////////////////////////////////////////////////////////////////////////
+	{ Shader::MODE_POST_PROCESS, VisualShader::TYPE_POST_PROCESS, VisualShaderNode::PORT_TYPE_VECTOR_4D, "Color", "COLOR" },
 
 	////////////////////////////////////////////////////////////////////////
 	{ Shader::MODE_MAX, VisualShader::TYPE_MAX, VisualShaderNode::PORT_TYPE_TRANSFORM, nullptr, nullptr },

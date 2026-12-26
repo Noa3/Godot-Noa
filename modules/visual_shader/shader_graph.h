@@ -54,6 +54,7 @@ public:
 		TYPE_SKY,
 		TYPE_FOG,
 		TYPE_TEXTURE_BLIT,
+		TYPE_POST_PROCESS,
 		TYPE_MAX
 	};
 

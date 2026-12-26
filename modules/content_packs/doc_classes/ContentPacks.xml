@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ContentPacks" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Loads parts of a game by address, from the game or from packs that are downloaded when they are needed.
+	</brief_description>
+	<description>
+		Put files into [ContentGroup]s (see [ContentGroups]). When the game is exported, each group that is not bundled becomes a pack file next to the game, and a signed catalog lists the addresses, the packs, their sizes and hashes. In the game, ask for an address:
+		[codeblock]
+		var op = ContentPacks.load_asset("levels/level1.tscn")
+		await op.completed
+		if op.succeeded():
+		    add_child(op.result.instantiate())
+		[/codeblock]
+		A pack is mounted only if its SHA-256 hash is the one in the catalog, and a catalog from a server is used only if it is signed with the key of the developer (the public key is in the game). Packs hold no scripts or native code by default.
+		When the game runs from the editor, all groups behave as bundled and the same calls work.
+		Call it from the main thread only.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_update">
+			<return type="bool" />
+			<description>
+				Switches to the catalog that [method prepare_update] stored, once everything it loaded is checked. The packs that were loaded for it are mounted, old packs that are not mounted in this session are deleted, and [signal catalog_changed] is emitted. Returns [code]false[/code] if there is no prepared update or it is not complete. Assets that are loaded already keep their old data until they are loaded again.
+			</description>
+		</method>
+		<method name="cancel_background_download">
+			<return type="void" />
+			<param index="0" name="address_or_label" type="String" default="&quot;&quot;" />
+			<description>
+				Cancels the background downloads that were started for the packs this address or label needs (all of them if empty). Does nothing if there are none.
+			</description>
+		</method>
+		<method name="get_background_status">
+			<return type="Dictionary" />
+			<param index="0" name="address_or_label" type="String" default="&quot;&quot;" />
+			<description>
+				Returns how the background download of the packs for this address or label stands: [code]state[/code] ([code]"none"[/code], [code]"waiting"[/code], [code]"running"[/code], [code]"done"[/code] or [code]"failed"[/code]), [code]received[/code] and [code]total[/code] (bytes), and [code]groups[/code] with the same for each group. [code]"done"[/code] means the pack is on the device; the game still checks its hash before it uses it.
+			</description>
+		</method>
+		<method name="is_background_download_supported" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the system can download packs while the game is closed (Android). On other platforms downloads run while the game runs.
+			</description>
+		</method>
+		<method name="start_background_download">
+			<return type="Dictionary" />
+			<param index="0" name="address_or_label" type="String" default="&quot;&quot;" />
+			<param index="1" name="wifi_only" type="bool" default="true" />
+			<description>
+				Asks the system to download the remote packs that this address or label needs (all missing ones if empty). The call returns at once and the system goes on when the game is closed or in the background. The next time the game asks for the address, it finds the pack, checks its hash and uses it. With [param wifi_only] the system waits for Wi-Fi.
+				Returns a Dictionary with [code]started[/code], [code]already_running[/code], [code]bytes[/code] and [code]error[/code] (empty if all went well). Check [method is_background_download_supported] first.
+			</description>
+		</method>
+		<method name="check_catalog_update">
+			<return type="ContentOperation" />
+			<description>
+				Asks the server for the content list and compares it with the one in use, without changing anything. The result is a [Dictionary] like [method ContentOperation.get_info]: [code]available[/code], [code]changed_groups[/code], [code]new_groups[/code], [code]removed_groups[/code] and [code]download_bytes[/code].
+			</description>
+		</method>
+		<method name="clear_cache">
+			<return type="int" />
+			<description>
+				Deletes downloaded packs that the current content list does not use, unfinished downloads of other versions and old catalogs. Packs mounted in this session stay until the game is restarted. Returns the freed bytes.
+			</description>
+		</method>
+		<method name="download">
+			<return type="ContentOperation" />
+			<param index="0" name="address_or_label" type="String" />
+			<description>
+				Downloads, checks and mounts the packs that the address or label needs, without loading anything. The result is [code]true[/code].
+			</description>
+		</method>
+		<method name="get_addresses">
+			<return type="PackedStringArray" />
+			<param index="0" name="label" type="String" default="&quot;&quot;" />
+			<description>
+				Returns all addresses, or those with the given label.
+			</description>
+		</method>
+		<method name="get_catalog_source">
+			<return type="String" />
+			<description>
+				Where the catalog in use came from: [code]game[/code], [code]content folder[/code], [code]downloaded update[/code] or [code]project[/code] (the game runs from the editor).
+			</description>
+		</method>
+		<method name="get_catalog_version">
+			<return type="String" />
+			<description>
+				The game version (project setting [code]application/config/version[/code]) that was current when the catalog was exported.
+			</description>
+		</method>
+		<method name="get_download_size">
+			<return type="int" />
+			<param index="0" name="address_or_label" type="String" default="&quot;&quot;" />
+			<description>
+				Returns how many bytes still have to be downloaded for the address or label (all content if empty), counting what a stopped download already has.
+			</description>
+		</method>
+		<method name="get_group_info">
+			<return type="Dictionary" />
+			<param index="0" name="group" type="String" />
+			<description>
+				Returns [code]delivery[/code] ([code]bundled[/code], [code]local[/code], [code]remote[/code]), [code]size[/code], [code]requires[/code], [code]state[/code] ([code]not_ready[/code], [code]working[/code], [code]ready[/code], [code]failed[/code]), [code]error[/code] and [code]cached[/code].
+			</description>
+		</method>
+		<method name="get_group_of">
+			<return type="String" />
+			<param index="0" name="address" type="String" />
+			<description>
+				Returns the name of the group the address belongs to.
+			</description>
+		</method>
+		<method name="get_groups">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all groups.
+			</description>
+		</method>
+		<method name="get_labels">
+			<return type="PackedStringArray" />
+			<description>
+				Returns all labels.
+			</description>
+		</method>
+		<method name="get_reference_count" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="address" type="String" />
+			<description>
+				Returns how many operations hold the asset at the address.
+			</description>
+		</method>
+		<method name="has_address">
+			<return type="bool" />
+			<param index="0" name="address" type="String" />
+			<description>
+				Returns [code]true[/code] if the catalog has the address.
+			</description>
+		</method>
+		<method name="has_pending_update" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if [method prepare_update] has a new catalog that was not applied yet.
+			</description>
+		</method>
+		<method name="instantiate">
+			<return type="ContentOperation" />
+			<param index="0" name="address" type="String" />
+			<param index="1" name="parent" type="Node" default="null" />
+			<description>
+				Like [method load_asset] for a scene, and makes an instance of it (added to [param parent] if given). The result is the new [Node]. [method ContentOperation.release] frees the instance.
+			</description>
+		</method>
+		<method name="is_available">
+			<return type="bool" />
+			<param index="0" name="address_or_label" type="String" />
+			<description>
+				Returns [code]true[/code] if everything the address or label needs is on the device and mounted.
+			</description>
+		</method>
+		<method name="load_asset">
+			<return type="ContentOperation" />
+			<param index="0" name="address" type="String" />
+			<description>
+				Makes sure the pack of the address (and the packs it needs) is there, downloads it if necessary, checks it, mounts it and loads the asset. The result is the [Resource]. Several calls for one address share one loaded resource.
+			</description>
+		</method>
+		<method name="prepare_update">
+			<return type="ContentOperation" />
+			<param index="0" name="keys" type="PackedStringArray" default="PackedStringArray()" />
+			<param index="1" name="apply_when_ready" type="bool" default="false" />
+			<description>
+				Fetches a newer content list (only if it is signed by the developer and newer than the one in use) and loads, in the background, the packs of it that changed and that the player already has, plus what [param keys] (addresses or labels) needs. Nothing changes for the running game until [method apply_update] is called, or at once if [param apply_when_ready] is [code]true[/code]. If anything fails, nothing is applied. The result is a [Dictionary] like [method check_catalog_update] plus [code]applied[/code].
+			</description>
+		</method>
+		<method name="release">
+			<return type="void" />
+			<param index="0" name="operation" type="ContentOperation" />
+			<description>
+				Same as [method ContentOperation.release].
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="catalog_changed">
+			<description>
+				Emitted when the game switched to a new catalog.
+			</description>
+		</signal>
+		<signal name="download_progress">
+			<param index="0" name="group" type="String" />
+			<param index="1" name="received" type="int" />
+			<param index="2" name="total" type="int" />
+			<description>
+				Emitted while a pack is downloaded.
+			</description>
+		</signal>
+	</signals>
+</class>

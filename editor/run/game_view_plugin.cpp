@@ -788,6 +788,14 @@ void GameView::_update_debugger_buttons() {
 	}
 }
 
+void GameView::set_suspended(bool p_suspended) {
+	suspend_button->set_pressed(p_suspended); // Emits "toggled", which tells the running game.
+}
+
+void GameView::step_frame() {
+	debugger->next_frame();
+}
+
 void GameView::_suspend_button_toggled(bool p_pressed) {
 	_update_debugger_buttons();
 

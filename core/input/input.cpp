@@ -42,6 +42,8 @@
 #include "core/os/thread.h"
 #endif
 
+#include "drivers/streamline/streamline.h"
+
 #include <thirdparty/gamepadmotionhelpers/GamepadMotion.hpp>
 
 #define STANDARD_GRAVITY 9.80665f
@@ -893,7 +895,9 @@ void Input::_parse_input_event_impl(const Ref<InputEvent> &p_event, bool p_is_em
 	//   require additional handling by this class.
 
 	Ref<InputEventKey> k = p_event;
-	if (k.is_valid() && !k->is_echo() && k->get_keycode() != Key::NONE) {
+	if (k.is_valid() && !k->is_echo() && k->get_keycode() == Key::F13) {
+		Streamline::get_singleton()->emit_marker(STREAMLINE_MARKER_PC_PING);
+	} else if (k.is_valid() && !k->is_echo() && k->get_keycode() != Key::NONE) {
 		if (k->is_pressed()) {
 			keys_pressed.insert(k->get_keycode());
 		} else {
@@ -1626,6 +1630,10 @@ void Input::parse_input_event(RequiredParam<InputEvent> p_event) {
 	_THREAD_SAFE_METHOD_
 
 	EXTRACT_PARAM_OR_FAIL(event, p_event);
+
+	if (OS::get_singleton() && event->get_device() != InputEvent::DEVICE_ID_INTERNAL) {
+		last_input_event_usec = OS::get_singleton()->get_ticks_usec();
+	}
 
 #ifdef DEBUG_ENABLED
 	uint64_t curr_frame = Engine::get_singleton()->get_process_frames();

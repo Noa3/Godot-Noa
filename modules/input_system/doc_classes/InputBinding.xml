@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputBinding" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Connects a control, or a composite of controls, to an action.
+	</brief_description>
+	<description>
+		[member control_path] names a control: [code]&lt;Keyboard&gt;/space[/code], [code]&lt;Mouse&gt;/delta[/code], [code]&lt;Gamepad&gt;/leftStick/up[/code], [code]&lt;Touchscreen&gt;/primaryTouch/press[/code] or a usage such as [code]*/{Submit}[/code]. Keyboard keys follow the position of the key, not the label. For a composite binding, [member control_path] holds the composite with its parameters, for example [code]2DVector(mode=2)[/code], and the parts follow it with [member part_of_composite] set and the part name in [member name].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="matches_group">
+			<return type="bool" />
+			<param index="0" name="group" type="String" />
+			<description>
+				Returns [code]true[/code] if the binding is used with the control scheme whose binding group is [param group]. Bindings without groups are used with every scheme.
+			</description>
+		</method>
+		<method name="set_override_path">
+			<return type="void" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Sets the control the player chose.
+			</description>
+		</method>
+		<method name="get_override_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the control the player chose, empty if none.
+			</description>
+		</method>
+		<method name="get_effective_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the control that is read: the override if set, else the original.
+			</description>
+		</method>
+		<method name="remove_override">
+			<return type="void" />
+			<description>
+				Goes back to the original control.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="id" type="String" setter="set_id" getter="get_id">
+			A stable id.
+		</member>
+		<member name="name" type="String" setter="set_binding_name" getter="get_binding_name">
+			The name of the binding; for a composite part the part name.
+		</member>
+		<member name="control_path" type="String" setter="set_control_path" getter="get_control_path">
+			The control, or for a composite the composite and its parameters.
+		</member>
+		<member name="action" type="String" setter="set_action" getter="get_action">
+			The name of the action the binding feeds.
+		</member>
+		<member name="groups" type="String" setter="set_groups" getter="get_groups">
+			Binding groups (control schemes), separated by [code];[/code].
+		</member>
+		<member name="interactions" type="String" setter="set_interactions" getter="get_interactions">
+			Extra interactions for the action while this binding is used.
+		</member>
+		<member name="processors" type="String" setter="set_processors" getter="get_processors">
+			Processors applied to this binding's value.
+		</member>
+		<member name="composite" type="bool" setter="set_composite" getter="is_composite">
+			[code]true[/code] if this is the head of a composite.
+		</member>
+		<member name="part_of_composite" type="bool" setter="set_part_of_composite" getter="is_part_of_composite">
+			[code]true[/code] if this is a part of the composite before it.
+		</member>
+	</members>
+</class>

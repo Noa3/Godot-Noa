@@ -157,6 +157,20 @@ private:
 		AudioStreamPlaybackBusDetails *prev_bus_details = nullptr;
 		// The next few samples are stored here so we have some time to fade audio out if it ends abruptly at the beginning of the next mix.
 		AudioFrame lookahead[AuSC::LOOKAHEAD_BUFFER_SIZE];
+		// Audio thread only. A silent looping playback is not mixed (see `virtual_loops`) and counts the time it missed.
+		bool is_virtual = false;
+		double virtual_seconds = 0.0;
+		// Headphone mode (see `set_playback_binaural`): the parameters come from the main thread, the rest is audio thread only.
+		SafeFlag binaural_enabled;
+		SafeNumeric<float> binaural_delay_left; // Seconds that the left ear hears the sound later.
+		SafeNumeric<float> binaural_delay_right;
+		SafeNumeric<float> binaural_cutoff_left; // Low-pass of the left ear in Hz, from the shadow of the head. 0 means none.
+		SafeNumeric<float> binaural_cutoff_right;
+		AudioFrame binaural_history[AuSC::LOOKAHEAD_BUFFER_SIZE];
+		AudioFrame binaural_lowpass;
+		float binaural_prev_delay_left = 0.0f;
+		float binaural_prev_delay_right = 0.0f;
+		bool binaural_was_active = false;
 	};
 
 	SafeList<AudioStreamPlaybackListNode *> playback_list;
@@ -191,6 +205,18 @@ private:
 	void init_channels_and_buffers();
 
 	void _mix_step();
+	static bool _is_silent_bus_details(const AudioStreamPlaybackBusDetails &p_details);
+	// Project setting audio/voices/virtual_loops.
+	bool virtual_loops = false;
+
+	// The speaker mode that the game mixes in, instead of the one of the device (-1 = the one of the device).
+	int speaker_mode_override = -1;
+	// Project setting audio/general/3d_binaural_headphones: 3D sounds get time and filter differences between the ears.
+	bool binaural_headphones = false;
+	// Audio thread: scratch space for the conversion to the device and for the headphone processing.
+	Vector<int32_t> speaker_convert_buffer;
+	Vector<AudioFrame> binaural_scratch;
+	void _process_binaural(AudioStreamPlaybackListNode *p_playback, AudioFrame *p_buffer);
 	void _mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r);
 
 	// Should only be called on the main thread.
@@ -304,6 +330,9 @@ public:
 	void set_playback_pitch_scale(Ref<AudioStreamPlayback> p_playback, float p_pitch_scale);
 	void set_playback_paused(Ref<AudioStreamPlayback> p_playback, bool p_paused);
 	void set_playback_highshelf_params(Ref<AudioStreamPlayback> p_playback, float p_gain, float p_attenuation_cutoff_hz);
+	// Delays each ear and filters it, like the head does. Only for stereo output on headphones. Off by default and off again with p_enabled false.
+	// Returns false if the playback is not playing (yet), so the caller has to try again.
+	bool set_playback_binaural(Ref<AudioStreamPlayback> p_playback, bool p_enabled, float p_delay_left_seconds, float p_delay_right_seconds, float p_cutoff_left_hz, float p_cutoff_right_hz);
 
 	bool is_playback_active(Ref<AudioStreamPlayback> p_playback);
 	float get_playback_position(Ref<AudioStreamPlayback> p_playback);
@@ -327,6 +356,11 @@ public:
 	virtual void unlock();
 
 	virtual AuSE::SpeakerMode get_speaker_mode() const;
+	AuSE::SpeakerMode get_driver_speaker_mode() const;
+	void set_speaker_mode_override(int p_mode);
+	int get_speaker_mode_override() const;
+	void set_binaural_headphones(bool p_enabled);
+	bool is_binaural_headphones() const;
 	virtual float get_mix_rate() const;
 	virtual float get_input_mix_rate() const;
 

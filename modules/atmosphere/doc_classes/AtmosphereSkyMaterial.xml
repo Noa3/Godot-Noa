@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AtmosphereSkyMaterial" inherits="Material" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A sky material that draws a physically based atmosphere with multiple scattering.
+	</brief_description>
+	<description>
+		Draws a sky by marching through an atmosphere made of air (Rayleigh scattering), haze (Mie scattering) and ozone, following the model of Hillaire (2020). Two small lookup tables (light that reaches a point from the sun, and light scattered several times) are computed on the CPU, so the shader is cheap and runs in Forward+, Mobile and Compatibility.
+		The sun comes from the first [DirectionalLight3D] of the scene. The sky changes with the height of the sun: blue at noon, orange at sunset, a dark blue band at dusk. Because it is an ordinary sky shader, the sky also lights the scene through the [Sky] radiance, reflections and, if enabled, the path tracer.
+		Use [method apply_to_light] to give the sunlight the colour the atmosphere leaves of it at the current sun height. For distant objects, enable aerial perspective in the fog of the [Environment].
+		This material is part of an optional module. It does not change existing projects unless you assign it to a [Sky].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_to_light">
+			<return type="void" />
+			<param index="0" name="light" type="DirectionalLight3D" />
+			<param index="1" name="base_energy" type="float" default="1.0" />
+			<description>
+				Sets the colour and energy of [param light] to the sunlight that reaches the ground at the light's current direction: [param base_energy] multiplied by the transmittance of the atmosphere. Call it again when the sun moves. Set [member use_light_color] to [code]false[/code] so the sky does not use the tinted light a second time.
+			</description>
+		</method>
+		<method name="get_sky_color">
+			<return type="Color" />
+			<param index="0" name="direction" type="Vector3" />
+			<param index="1" name="sun_direction" type="Vector3" />
+			<description>
+				Returns the colour of the sky in [param direction] when the sun shines from [param sun_direction] (both in world space, as directions). It runs the same calculation as the shader on the CPU, so it is slow and meant for tools, not for every frame.
+			</description>
+		</method>
+		<method name="get_sun_transmittance">
+			<return type="Color" />
+			<param index="0" name="sun_direction" type="Vector3" />
+			<description>
+				Returns how much of the sunlight in each colour reaches the ground when the sun is in [param sun_direction] (pointing towards the sun). Near the horizon it is orange to red, below the horizon it is black.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="atmosphere_height" type="float" setter="set_atmosphere_height" getter="get_atmosphere_height" default="100.0">
+			Thickness of the atmosphere in kilometers. Above it there is no air.
+		</member>
+		<member name="energy_multiplier" type="float" setter="set_energy_multiplier" getter="get_energy_multiplier" default="1.0">
+			Overall brightness multiplier of the sky.
+		</member>
+		<member name="ground_albedo" type="Color" setter="set_ground_albedo" getter="get_ground_albedo" default="Color(0.3, 0.3, 0.3, 1)">
+			Colour of the ground as seen from the sky. Its light also scatters back into the lower sky.
+		</member>
+		<member name="mie_absorption" type="float" setter="set_mie_absorption" getter="get_mie_absorption" default="0.000444">
+			Mie absorption per kilometer at sea level. Haze that absorbs more makes the sky greyer.
+		</member>
+		<member name="mie_anisotropy" type="float" setter="set_mie_anisotropy" getter="get_mie_anisotropy" default="0.8">
+			Directional bias of Mie scattering. Values near [code]1.0[/code] give a tight glow around the sun, [code]0.0[/code] scatters evenly.
+		</member>
+		<member name="mie_scale_height" type="float" setter="set_mie_scale_height" getter="get_mie_scale_height" default="1.2">
+			Height in kilometers over which Mie particles (haze, dust) thin out by a factor of [code]e[/code].
+		</member>
+		<member name="mie_scattering" type="float" setter="set_mie_scattering" getter="get_mie_scattering" default="0.003996">
+			Mie scattering per kilometer at sea level. Higher values give a hazier sky with a stronger glow around the sun.
+		</member>
+		<member name="multi_scattering" type="float" setter="set_multi_scattering" getter="get_multi_scattering" default="1.0">
+			Strength of multiple scattering, from [code]0.0[/code] (off, single scattering only) to [code]1.0[/code]. Multiple scattering fills the shadowed parts of the sky and keeps the sky bright at dusk.
+		</member>
+		<member name="night_sky" type="Texture2D" setter="set_night_sky" getter="get_night_sky" default="null">
+			Optional panorama (equirectangular) shown when the sun is below the horizon, for example stars.
+		</member>
+		<member name="observer_altitude" type="float" setter="set_observer_altitude" getter="get_observer_altitude" default="10.0">
+			Height of the camera above the ground in meters, used for the sky. Raise it for views from mountains or planes.
+		</member>
+		<member name="ozone_amount" type="float" setter="set_ozone_amount" getter="get_ozone_amount" default="1.0">
+			Amount of ozone. Ozone absorbs red light and gives the sky a deeper blue at dusk. [code]0.0[/code] turns it off.
+		</member>
+		<member name="planet_radius" type="float" setter="set_planet_radius" getter="get_planet_radius" default="6360.0">
+			Radius of the planet in kilometers. The default is the Earth.
+		</member>
+		<member name="rayleigh_color" type="Color" setter="set_rayleigh_color" getter="get_rayleigh_color" default="Color(0.1753, 0.4096, 1, 1)">
+			Colour ratio of Rayleigh scattering. The default gives the blue of the Earth's sky.
+		</member>
+		<member name="rayleigh_density" type="float" setter="set_rayleigh_density" getter="get_rayleigh_density" default="0.0331">
+			Rayleigh scattering per kilometer at sea level for the strongest colour channel. Higher values give a thicker, bluer atmosphere.
+		</member>
+		<member name="rayleigh_scale_height" type="float" setter="set_rayleigh_scale_height" getter="get_rayleigh_scale_height" default="8.0">
+			Height in kilometers over which the air thins out by a factor of [code]e[/code].
+		</member>
+		<member name="sun_color" type="Color" setter="set_sun_color" getter="get_sun_color" default="Color(1, 1, 1, 1)">
+			Colour of the sun, used when [member use_light_color] is [code]false[/code].
+		</member>
+		<member name="sun_disk_energy" type="float" setter="set_sun_disk_energy" getter="get_sun_disk_energy" default="30.0">
+			Brightness of the sun disk.
+		</member>
+		<member name="sun_disk_scale" type="float" setter="set_sun_disk_scale" getter="get_sun_disk_scale" default="1.0">
+			Size of the sun disk compared with the real sun (about 0.53 degrees). [code]0.0[/code] hides the disk.
+		</member>
+		<member name="sun_intensity" type="float" setter="set_sun_intensity" getter="get_sun_intensity" default="1.0">
+			Brightness of the sunlight that lights the atmosphere.
+		</member>
+		<member name="use_light_color" type="bool" setter="set_use_light_color" getter="get_use_light_color" default="true">
+			If [code]true[/code], the colour and energy of the first [DirectionalLight3D] are used for the sun, like [PhysicalSkyMaterial] does. If [code]false[/code], [member sun_color] is used and the light only supplies the direction. Set it to [code]false[/code] when you tint the light with [method apply_to_light], so the sky is not tinted twice.
+		</member>
+		<member name="view_samples" type="int" setter="set_view_samples" getter="get_view_samples" default="24">
+			Number of steps along each view ray. More is smoother at the horizon but slower. Between 4 and 64.
+		</member>
+	</members>
+</class>

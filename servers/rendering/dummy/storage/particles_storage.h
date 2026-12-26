@@ -88,6 +88,7 @@ public:
 
 	virtual void particles_set_emission_transform(RID p_particles, const Transform3D &p_transform) override {}
 	virtual void particles_set_emitter_velocity(RID p_particles, const Vector3 &p_velocity) override {}
+	virtual void particles_shift_world(RID p_particles, const Vector3 &p_offset) override {}
 	virtual void particles_set_interp_to_end(RID p_particles, float p_interp) override {}
 
 	virtual bool particles_get_emitting(RID p_particles) override { return false; }

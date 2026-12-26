@@ -1,0 +1,11 @@
+; Godot-Noa test project for TranslucentMaterial presets, see docs/godot-noa/MATERIAL_TYPES.md
+config_version=5
+
+[application]
+
+config/name="translucent_presets"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+environment/subsurface_scattering/exact_thickness=true

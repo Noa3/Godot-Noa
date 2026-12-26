@@ -1,0 +1,16 @@
+{
+	"id": "3d_high",
+	"name": "3D (high quality)",
+	"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; Ultra adds SDFGI global illumination.",
+	"renderer": "forward_plus",
+	"settings": {
+		"application/run/main_scene": "\"res://main.tscn\"",
+		"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+		"rendering/quality/level": "3",
+		"rendering/anti_aliasing/quality/msaa_3d": "1",
+		"rendering/anti_aliasing/quality/screen_space_aa": "2",
+		"rendering/textures/default_filters/anisotropic_filtering_level": "3",
+		"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality": "3",
+		"rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality": "3"
+	}
+}

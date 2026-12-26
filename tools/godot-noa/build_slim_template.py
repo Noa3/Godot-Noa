@@ -42,6 +42,22 @@ SERVER_DISABLED_OPTIONS = [
 ]
 
 
+# Classes that the dedicated server export puts into the pack in place of textures, materials, meshes, sounds and fonts.
+# The project scan cannot see them (the project itself has the originals), so the server template must keep them.
+# Keep in step with editor/export/godot_noa_slim_template.cpp.
+SERVER_KEEP_CLASSES = [
+    "AudioStreamWAV",
+    "FontFile",
+    "PlaceholderCubemap",
+    "PlaceholderCubemapArray",
+    "PlaceholderMaterial",
+    "PlaceholderMesh",
+    "PlaceholderTexture2D",
+    "PlaceholderTexture2DArray",
+    "PlaceholderTexture3D",
+]
+
+
 def run(cmd, **kw):
     print("+", " ".join(str(c) for c in cmd), flush=True)
     subprocess.run([str(c) for c in cmd], check=True, **kw)
@@ -99,6 +115,9 @@ def main():
             options = data.setdefault("disabled_build_options", {})
             for name in SERVER_DISABLED_OPTIONS:
                 options[name] = False
+            data["disabled_classes"] = [c for c in data.get("disabled_classes", []) if c not in SERVER_KEEP_CLASSES]
+            if "used_classes" in data:
+                data["used_classes"] = sorted(set(data["used_classes"]) | set(SERVER_KEEP_CLASSES))
         profile.write_text(json.dumps(data, indent="\t"), encoding="utf-8")
 
     digest = hashlib.sha256(profile.read_bytes()).hexdigest()[:12]

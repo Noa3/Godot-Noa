@@ -275,6 +275,23 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 				options[server_options[i]] = false;
 			}
 			profile_data["disabled_build_options"] = options;
+			// The placeholders that the server export puts into the pack in place of textures, materials, meshes, sounds and
+			// fonts. The project scan cannot see them (the project has the originals).
+			static const char *keep_classes[] = { "AudioStreamWAV", "FontFile", "PlaceholderCubemap", "PlaceholderCubemapArray", "PlaceholderMaterial", "PlaceholderMesh", "PlaceholderTexture2D", "PlaceholderTexture2DArray", "PlaceholderTexture3D", nullptr };
+			Array disabled = profile_data.get("disabled_classes", Array());
+			Array used = profile_data.get("used_classes", Array());
+			const bool has_used = profile_data.has("used_classes");
+			for (int i = 0; keep_classes[i]; i++) {
+				disabled.erase(String(keep_classes[i]));
+				if (has_used && !used.has(String(keep_classes[i]))) {
+					used.push_back(String(keep_classes[i]));
+				}
+			}
+			profile_data["disabled_classes"] = disabled;
+			if (has_used) {
+				used.sort();
+				profile_data["used_classes"] = used;
+			}
 			Ref<FileAccess> pf = FileAccess::open(profile_path, FileAccess::WRITE);
 			if (pf.is_valid()) {
 				pf->store_string(JSON::stringify(profile_data, "\t"));

@@ -622,6 +622,18 @@ void LightStorage::light_instance_free(RID p_light) {
 		ForwardIDType forward_id_type = _light_type_to_forward_id_type(light_instance->light_type);
 		ForwardIDStorage::get_singleton()->free_forward_id(forward_id_type, light_instance->forward_id);
 	}
+	for (int i = 0; i < 4; i++) {
+		if (light_instance->far_split_copy[i].texture.is_valid()) {
+			RD::get_singleton()->free_rid(light_instance->far_split_copy[i].texture);
+		}
+	}
+	for (uint32_t i = 0; i < far_split_stores.size();) {
+		if (far_split_stores[i].light == p_light) {
+			far_split_stores.remove_at_unordered(i);
+		} else {
+			i++;
+		}
+	}
 	light_instance_owner.free(p_light);
 }
 
@@ -2820,12 +2832,23 @@ uint32_t LightStorage::get_shadow_atlas_depth_usage_bits() {
 /* DIRECTIONAL SHADOW */
 
 void LightStorage::update_directional_shadow_atlas() {
+	const bool can_copy = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled");
+	if (directional_shadow.depth.is_valid() && directional_shadow.can_copy != can_copy) {
+		// The atlas has to be created with copy support (or without it again).
+		RD::get_singleton()->free_rid(directional_shadow.depth);
+		directional_shadow.depth = RID();
+		RendererSceneRenderRD::get_singleton()->base_uniforms_changed();
+	}
 	if (directional_shadow.depth.is_null() && directional_shadow.size > 0) {
 		RD::TextureFormat tf;
 		tf.format = get_shadow_atlas_depth_format(directional_shadow.use_16_bits);
 		tf.width = directional_shadow.size;
 		tf.height = directional_shadow.size;
 		tf.usage_bits = get_shadow_atlas_depth_usage_bits();
+		directional_shadow.can_copy = can_copy;
+		if (can_copy) {
+			tf.usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		}
 
 		directional_shadow.depth = RD::get_singleton()->texture_create(tf, RD::TextureView());
 		Vector<RID> fb_tex;
@@ -2847,6 +2870,69 @@ void LightStorage::directional_shadow_atlas_set_size(int p_size, bool p_16_bits)
 		RD::get_singleton()->free_rid(directional_shadow.depth);
 		directional_shadow.depth = RID();
 		RendererSceneRenderRD::get_singleton()->base_uniforms_changed();
+	}
+}
+
+bool LightStorage::directional_shadow_copy_restore(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(li, false);
+	ERR_FAIL_INDEX_V(p_pass, 4, false);
+	const LightInstance::FarSplitCopy &copy = li->far_split_copy[p_pass];
+	if (!directional_shadow.can_copy || directional_shadow.depth.is_null() || copy.texture.is_null() || copy.content_id != p_content_id || copy.size != p_rect.size) {
+		return false;
+	}
+	return RD::get_singleton()->texture_copy(copy.texture, directional_shadow.depth, Vector3(), Vector3(p_rect.position.x, p_rect.position.y, 0), Vector3(p_rect.size.x, p_rect.size.y, 1), 0, 0, 0, 0) == OK;
+}
+
+void LightStorage::directional_shadow_copy_queue_store(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect) {
+	if (!directional_shadow.can_copy) {
+		return;
+	}
+	FarSplitStore store;
+	store.light = p_light;
+	store.pass = p_pass;
+	store.content_id = p_content_id;
+	store.rect = p_rect;
+	far_split_stores.push_back(store);
+}
+
+void LightStorage::directional_shadow_copy_flush_stores() {
+	for (const FarSplitStore &store : far_split_stores) {
+		LightInstance *li = light_instance_owner.get_or_null(store.light);
+		if (!li || store.pass < 0 || store.pass >= 4 || directional_shadow.depth.is_null()) {
+			continue;
+		}
+		LightInstance::FarSplitCopy &copy = li->far_split_copy[store.pass];
+		if (copy.texture.is_valid() && copy.size != store.rect.size) {
+			RD::get_singleton()->free_rid(copy.texture);
+			copy.texture = RID();
+		}
+		if (copy.texture.is_null()) {
+			RD::TextureFormat tf;
+			tf.format = get_shadow_atlas_depth_format(directional_shadow.use_16_bits);
+			tf.width = store.rect.size.x;
+			tf.height = store.rect.size.y;
+			tf.usage_bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+			copy.texture = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			copy.size = store.rect.size;
+		}
+		copy.content_id = 0;
+		if (copy.texture.is_valid() && RD::get_singleton()->texture_copy(directional_shadow.depth, copy.texture, Vector3(store.rect.position.x, store.rect.position.y, 0), Vector3(), Vector3(store.rect.size.x, store.rect.size.y, 1), 0, 0, 0, 0) == OK) {
+			copy.content_id = store.content_id;
+		}
+	}
+	far_split_stores.clear();
+}
+
+void LightStorage::directional_shadow_copy_release(RID p_light, int p_pass) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light);
+	if (!li || p_pass < 0 || p_pass >= 4) {
+		return;
+	}
+	LightInstance::FarSplitCopy &copy = li->far_split_copy[p_pass];
+	if (copy.texture.is_valid()) {
+		RD::get_singleton()->free_rid(copy.texture);
+		copy = LightInstance::FarSplitCopy();
 	}
 }
 

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SmokeCloud3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A cloud of smoke that spreads from a point and stops at walls, like a smoke grenade.
+	</brief_description>
+	<description>
+		Place the node where the smoke should come from and call [method start] (or leave [member auto_start] on). The smoke fills the space around the node, the nearest cells first, until its [member volume] is used up. The way is measured around walls and through doorways, so the smoke does not go through a wall and flows through a door. Walls are found with the physics engine ([member collision_mask]); thin walls and closed doors count too. Doors that open later let the smoke through within half a second.
+		The cloud has its own [member color]. It is lit by the omni and spot lights near it (up to [member max_lamps]), by the strongest [DirectionalLight3D] and by the ambient light of the [Environment]. A light that appears or is switched on, such as a muzzle flash, lights the smoke on that frame. The smoke shades itself (see [member self_shadow_steps]): the side away from a light is darker. With [member receive_shadows] the shadow maps of the lights cut shadows into the smoke (Forward+ and Mobile).
+		The smoke is a 3D grid in memory, ray-marched in a shader and blended over the scene. It ends at the scene depth, so floors, walls and objects stay in front of it or inside it as they should, and it looks right when the camera is inside. It works in the Forward+, Mobile and Compatibility renderers.
+		[b]Note:[/b] The box of the cloud ([member size]) is fixed when the cloud starts, around the position of the node. Rotation and scale of the node are ignored.
+		[b]Note:[/b] The cloud does not run in the editor.
+		[b]Note:[/b] The smoke does not dim the light that reaches things behind it. Compatibility cannot read the shadow maps of lights: there the smoke is lit without them (the smoke still shades itself).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_hole">
+			<return type="void" />
+			<param index="0" name="position" type="Vector3" />
+			<param index="1" name="radius" type="float" />
+			<description>
+				Takes the smoke out of a sphere (a shot, an explosion). The smoke flows back into the hole over [member refill_time].
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all smoke at once and ends the cloud ([signal finished] is emitted).
+			</description>
+		</method>
+		<method name="fade_out">
+			<return type="void" />
+			<description>
+				Lets the smoke thin out over [member fade_time] and ends the cloud.
+			</description>
+		</method>
+		<method name="get_density_at" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Returns how much smoke there is at a world position, from [code]0[/code] to [code]1[/code]. Use it for gameplay, for example to hide a player from sight. It is [code]0[/code] outside the box of the cloud or while the cloud is not running.
+			</description>
+		</method>
+		<method name="is_active" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] between [method start] and the end of the cloud.
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<description>
+				Starts the cloud at the current position of the node. Starting again restarts it.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="ambient" type="float" setter="set_ambient" getter="get_ambient" default="1.0">
+			How strongly the ambient light of the [Environment] shows in the smoke. With a colour ambient light its colour and energy are used; with sky or background ambient light a neutral light of that energy is used.
+		</member>
+		<member name="anisotropy" type="float" setter="set_anisotropy" getter="get_anisotropy" default="0.3">
+			How much more of a light is scattered toward the viewer when looking toward the light.
+		</member>
+		<member name="auto_start" type="bool" setter="set_auto_start" getter="get_auto_start" default="true">
+			Starts the cloud when the node is ready (in the running game).
+		</member>
+		<member name="cell_size" type="float" setter="set_cell_size" getter="get_cell_size" default="0.4">
+			Size of one cell of the grid. Smaller cells give finer walls and edges and cost more memory and time. The grid never has more than about 120000 cells; a larger [member size] gets larger cells.
+		</member>
+		<member name="collision_mask" type="int" setter="set_collision_mask" getter="get_collision_mask" default="1">
+			The physics layers that stop the smoke. [code]0[/code] makes the smoke ignore all walls.
+		</member>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0.72, 0.74, 0.78, 1)">
+			Colour of the smoke.
+		</member>
+		<member name="density" type="float" setter="set_density" getter="get_density" default="2.5">
+			How thick the smoke is, per meter, where it is full. With [code]2.5[/code] about one meter hides almost everything behind it.
+		</member>
+		<member name="emit_time" type="float" setter="set_emit_time" getter="get_emit_time" default="2.0">
+			Time the cloud needs to reach its full size. It grows quickly at first and slows down.
+		</member>
+		<member name="erosion" type="float" setter="set_erosion" getter="get_erosion" default="0.6">
+			How strongly drifting noise bites into the thin edges of the cloud. [code]0[/code] gives a smooth ball.
+		</member>
+		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="4.0">
+			Time the smoke takes to thin out when the cloud ends.
+		</member>
+		<member name="lifetime" type="float" setter="set_lifetime" getter="get_lifetime" default="20.0">
+			Time after which the cloud fades out. [code]0[/code] keeps it until [method fade_out] or [method clear].
+		</member>
+		<member name="light_glow" type="float" setter="set_light_glow" getter="get_light_glow" default="1.0">
+			Strength of the omni and spot lights in the smoke.
+		</member>
+		<member name="max_lamps" type="int" setter="set_max_lamps" getter="get_max_lamps" default="3">
+			How many omni and spot lights (the strongest and nearest, at most 4) light the smoke. [code]0[/code] turns lamp light off.
+		</member>
+		<member name="noise_scale" type="float" setter="set_noise_scale" getter="get_noise_scale" default="0.5">
+			Size of the noise features, per meter.
+		</member>
+		<member name="noise_speed" type="float" setter="set_noise_speed" getter="get_noise_speed" default="0.15">
+			How fast the noise drifts with [member wind].
+		</member>
+		<member name="receive_shadows" type="bool" setter="set_receive_shadows" getter="get_receive_shadows" default="true">
+			The shadow maps of the lights cut shadows into the smoke (Forward+ and Mobile). The lights need [member Light3D.shadow_enabled].
+		</member>
+		<member name="refill_time" type="float" setter="set_refill_time" getter="get_refill_time" default="3.0">
+			Time the smoke takes to flow back into a hole made with [method add_hole].
+		</member>
+		<member name="self_shadow_length" type="float" setter="set_self_shadow_length" getter="get_self_shadow_length" default="6.0">
+			How far the smoke looks toward a light to find out how much of the light it blocks itself.
+		</member>
+		<member name="self_shadow_steps" type="int" setter="set_self_shadow_steps" getter="get_self_shadow_steps" default="3">
+			How many samples the smoke takes toward every light to shade itself. [code]0[/code] turns self shadows off, which makes the smoke cheaper and flatter.
+		</member>
+		<member name="self_shadow_strength" type="float" setter="set_self_shadow_strength" getter="get_self_shadow_strength" default="0.85">
+			How dark the side of the smoke that faces away from a light gets.
+		</member>
+		<member name="size" type="Vector3" setter="set_size" getter="get_size" default="Vector3(14, 8, 14)">
+			Size of the box around the node that the smoke can fill. A cloud cannot leave its box. The box is the part that is ray-marched, so keep it close to the size the cloud will really have.
+		</member>
+		<member name="steps" type="int" setter="set_steps" getter="get_steps" default="32">
+			Number of ray-march steps through the cloud. More steps are smoother and cost more.
+		</member>
+		<member name="sun_glow" type="float" setter="set_sun_glow" getter="get_sun_glow" default="1.0">
+			Strength of the strongest [DirectionalLight3D] in the smoke.
+		</member>
+		<member name="use_shadow_maps" type="bool" setter="set_use_shadow_maps" getter="get_use_shadow_maps" default="true">
+			Turns the lookup of shadow maps off for this cloud (Forward+ and Mobile), which saves time. Same as turning [member receive_shadows] off.
+		</member>
+		<member name="volume" type="float" setter="set_volume" getter="get_volume" default="150.0">
+			Volume of the cloud in cubic meters. About 150 is a ball with a radius of 3.3 m; where walls, floor and ceiling are in the way, the smoke spreads further in the free directions.
+		</member>
+		<member name="wind" type="Vector3" setter="set_wind" getter="get_wind" default="Vector3(0, 0.3, 0)">
+			Direction the noise drifts in.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<description>
+				Emitted when the cloud has ended (faded out, cleared or empty).
+			</description>
+		</signal>
+	</signals>
+</class>

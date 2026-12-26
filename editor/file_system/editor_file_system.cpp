@@ -47,6 +47,7 @@
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_stall_log.h"
+#include "editor/import/3d/resource_importer_scene.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
@@ -54,6 +55,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/resources/packed_scene.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/rendering_server.h"
 
 EditorFileSystem *EditorFileSystem::singleton = nullptr;
 int EditorFileSystem::nb_files_total = 0;
@@ -2516,8 +2518,40 @@ void EditorFileSystem::_get_all_scenes(EditorFileSystemDirectory *p_dir, HashSet
 	}
 }
 
+Error EditorFileSystem::_request_on_main_thread(MainThreadRequest &p_request) {
+	{
+		MutexLock lock(main_thread_requests_mutex);
+		main_thread_requests.push_back(&p_request);
+	}
+	p_request.done.wait();
+	return p_request.result;
+}
+
+void EditorFileSystem::_service_main_thread_requests() {
+	LocalVector<MainThreadRequest *> requests;
+	{
+		MutexLock lock(main_thread_requests_mutex);
+		requests = main_thread_requests;
+		main_thread_requests.clear();
+	}
+	for (MainThreadRequest *request : requests) {
+		if (request->append) {
+			request->result = reimport_append(request->file, request->custom_options, request->custom_importer, request->generator_parameters);
+		} else {
+			update_file(request->file);
+		}
+		request->done.post();
+	}
+}
+
 void EditorFileSystem::update_file(const String &p_file) {
 	ERR_FAIL_COND(p_file.is_empty());
+	if (!Thread::is_main_thread() && serving_main_thread_requests.is_set()) {
+		MainThreadRequest request;
+		request.file = p_file;
+		_request_on_main_thread(request);
+		return;
+	}
 	update_files({ p_file });
 }
 
@@ -3420,12 +3454,37 @@ void EditorFileSystem::_apply_import_results(ImportThreadData *p_import_data) {
 void EditorFileSystem::_reimport_thread(uint32_t p_index, ImportThreadData *p_import_data) {
 	ResourceLoader::set_is_import_thread(true);
 	int file_idx = p_import_data->reimport_from + int(p_index);
+
+	uint64_t memory_needed = 0;
+	Ref<ResourceImporter> file_importer = ResourceFormatImporter::get_singleton()->get_importer_by_name(p_import_data->reimport_files[file_idx].importer);
+	if (file_importer.is_valid()) {
+		memory_needed = file_importer->get_import_memory_estimate(p_import_data->reimport_files[file_idx].path);
+	}
+	if (memory_needed > 0) {
+		// A file always runs when nothing else does, even if it alone is above the budget.
+		while (true) {
+			{
+				MutexLock lock(p_import_data->memory_mutex);
+				if (p_import_data->memory_used == 0 || p_import_data->memory_used + memory_needed <= p_import_data->memory_budget) {
+					p_import_data->memory_used += memory_needed;
+					break;
+				}
+			}
+			OS::get_singleton()->delay_usec(5000);
+		}
+	}
+
 	ReimportResult result;
 	if (_reimport_file_core(p_import_data->reimport_files[file_idx].path, HashMap<StringName, Variant>(), String(), nullptr, result) == OK) {
 		MutexLock lock(p_import_data->results_mutex);
 		p_import_data->results.push_back(result);
 	}
 	ResourceLoader::set_is_import_thread(false);
+
+	if (memory_needed > 0) {
+		MutexLock lock(p_import_data->memory_mutex);
+		p_import_data->memory_used -= memory_needed;
+	}
 
 	p_import_data->imported_sem->post();
 }
@@ -3523,7 +3582,7 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 		}
 
 		if (use_multiple_threads && reimport_files[i].threaded) {
-			if (i + 1 == reimport_files.size() || reimport_files[i + 1].importer != reimport_files[from].importer || groups_to_reimport.has(reimport_files[i + 1].path)) {
+			if (i + 1 == reimport_files.size() || reimport_files[i + 1].importer != reimport_files[from].importer || !reimport_files[i + 1].threaded || groups_to_reimport.has(reimport_files[i + 1].path)) {
 				if (from - i == 0) {
 					// Single file, do not use threads.
 					ep->step(reimport_files[i].path.get_file(), i, false);
@@ -3537,11 +3596,22 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 					}
 
 					importer->import_threaded_begin();
+					serving_main_thread_requests.set();
 
 					ImportThreadData tdata;
 					tdata.reimport_from = from;
 					tdata.reimport_files = reimport_files.ptr();
 					tdata.imported_sem = &imported_sem;
+					{
+						// By default scenes may use half of the free memory; the setting overrides it.
+						const uint64_t configured_mb = int64_t(EDITOR_GET("filesystem/import/memory_budget_mb"));
+						const int64_t available = OS::get_singleton()->get_memory_info()["available"];
+						if (configured_mb > 0) {
+							tdata.memory_budget = configured_mb * 1024 * 1024;
+						} else if (available > 0) {
+							tdata.memory_budget = uint64_t(available) / 2;
+						}
+					}
 
 					int item_count = i - from + 1;
 					EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::import group", vformat("%s, %d files", reimport_files[from].importer, item_count));
@@ -3554,6 +3624,10 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 							ep->step(file_name, from + imported_count, false);
 							// Finished files are applied to the file system tree here, on the main thread.
 							_apply_import_results(&tdata);
+							_service_main_thread_requests();
+							// Workers that create renderer resources (scene import) wait for the main thread to run their commands.
+							RenderingServer::get_singleton()->sync();
+							ResourceImporterScene::make_pending_scene_previews();
 							if (imported_sem.try_wait()) {
 								break;
 							}
@@ -3565,6 +3639,9 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 
 					WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
 					DEV_ASSERT(!imported_sem.try_wait());
+					serving_main_thread_requests.clear();
+					_service_main_thread_requests();
+					ResourceImporterScene::make_pending_scene_previews();
 
 					importer->import_threaded_end();
 				}
@@ -3631,6 +3708,16 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 }
 
 Error EditorFileSystem::reimport_append(const String &p_file, const HashMap<StringName, Variant> &p_custom_options, const String &p_custom_importer, Variant p_generator_parameters) {
+	if (!Thread::is_main_thread() && serving_main_thread_requests.is_set()) {
+		MainThreadRequest request;
+		request.append = true;
+		request.file = p_file;
+		request.custom_options = p_custom_options;
+		request.custom_importer = p_custom_importer;
+		request.generator_parameters = p_generator_parameters;
+		return _request_on_main_thread(request);
+	}
+
 	Vector<String> reloads;
 	reloads.append(p_file);
 

@@ -30,14 +30,19 @@
 
 #include "resource_importer_scene.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/error/error_macros.h"
+#include "core/io/config_file.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/thread.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/import/3d/scene_import_settings.h"
@@ -62,6 +67,7 @@
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/physics_material.h"
 #include "scene/resources/resource_format_text.h"
+#include "servers/display/display_server.h"
 
 void EditorSceneFormatImporter::get_extensions(List<String> *r_extensions) const {
 	Vector<String> arr;
@@ -3346,7 +3352,8 @@ Error ResourceImporterScene::import(ResourceUID::ID p_source_id, const String &p
 	Ref<EditorSceneFormatImporter> importer;
 	String ext = src_path.get_extension().to_lower();
 
-	EditorProgress progress("import", TTR("Import Scene"), 104);
+	// Several scenes can import at once in worker threads, so the task name has to be unique.
+	EditorProgress progress(Thread::is_main_thread() ? String("import") : vformat("import: %s", p_source_file), TTR("Import Scene"), 104);
 	progress.step(TTR("Importing Scene..."), 0);
 
 	for (Ref<EditorSceneFormatImporter> importer_elem : scene_importers) {
@@ -3625,7 +3632,17 @@ Error ResourceImporterScene::import(ResourceUID::ID p_source_id, const String &p
 		print_verbose("Saving scene to: " + p_save_path + ".scn");
 		err = ResourceSaver::save(packer, p_save_path + ".scn", flags); //do not take over, let the changed files reload themselves
 		ERR_FAIL_COND_V_MSG(err != OK, err, "Cannot save scene to file '" + p_save_path + ".scn'.");
-		EditorInterface::get_singleton()->make_scene_preview(p_source_file, scene, 1024);
+		if (Thread::is_main_thread()) {
+			EditorInterface::get_singleton()->make_scene_preview(p_source_file, scene, 1024);
+		} else if (Engine::get_singleton()->is_editor_hint() && DisplayServer::get_singleton()->window_can_draw()) {
+			// The preview is rendered on the main thread, which also frees the scene.
+			MutexLock lock(pending_previews_mutex);
+			PendingScenePreview pending;
+			pending.path = p_source_file;
+			pending.scene = scene;
+			pending_previews.push_back(pending);
+			scene = nullptr;
+		}
 	} else if (_scene_import_type == "ArrayMesh") {
 		_save_scene_as_single_mesh(p_source_file, p_save_path, scene, p_options, flags);
 	} else if (_scene_import_type == "MeshLibrary") {
@@ -3634,7 +3651,9 @@ Error ResourceImporterScene::import(ResourceUID::ID p_source_id, const String &p
 		ERR_FAIL_V_MSG(ERR_FILE_UNRECOGNIZED, "Unknown scene import type: " + _scene_import_type);
 	}
 
-	memdelete(scene);
+	if (scene) {
+		memdelete(scene);
+	}
 
 	//this is not the time to reimport, wait until import process is done, import file is saved, etc.
 	//EditorNode::get_singleton()->reload_scene(p_source_file);
@@ -3644,6 +3663,103 @@ Error ResourceImporterScene::import(ResourceUID::ID p_source_id, const String &p
 
 Vector<Ref<EditorSceneFormatImporter>> ResourceImporterScene::scene_importers;
 Vector<Ref<EditorScenePostImportPlugin>> ResourceImporterScene::post_importer_plugins;
+Mutex ResourceImporterScene::pending_previews_mutex;
+LocalVector<ResourceImporterScene::PendingScenePreview> ResourceImporterScene::pending_previews;
+
+bool ResourceImporterScene::can_import_threaded_for_file(const String &p_path) const {
+	// Post-import plugins and scripts are user code that expects the main thread, and only packed scenes are handled.
+	if (_scene_import_type != "PackedScene") {
+		return false;
+	}
+	for (const Ref<EditorScenePostImportPlugin> &plugin : post_importer_plugins) {
+		if (plugin.is_null() || !plugin->can_run_in_thread()) {
+			return false;
+		}
+	}
+
+	HashMap<StringName, Variant> options;
+	const String import_path = p_path + ".import";
+	if (FileAccess::exists(import_path)) {
+		Ref<ConfigFile> config;
+		config.instantiate();
+		if (config->load(import_path) == OK && config->has_section("params")) {
+			for (const String &key : config->get_section_keys("params")) {
+				options[key] = config->get_value("params", key);
+			}
+		}
+	}
+
+	if (options.has("import_script/path") && !String(options["import_script/path"]).is_empty()) {
+		return false;
+	}
+
+	const String ext = p_path.get_extension().to_lower();
+	for (const Ref<EditorSceneFormatImporter> &importer : scene_importers) {
+		List<String> extensions;
+		importer->get_extensions(&extensions);
+		for (const String &extension : extensions) {
+			if (extension.to_lower() == ext) {
+				return importer->can_import_threaded(p_path, options);
+			}
+		}
+	}
+	return false;
+}
+
+uint64_t ResourceImporterScene::get_import_memory_estimate(const String &p_path) const {
+	// Measured: importing a scene needs about 20 times its file size (decoded textures, mesh copies, LODs).
+	// 30 keeps a margin.
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		return 0;
+	}
+	uint64_t size = file->get_length();
+
+	if (p_path.get_extension().to_lower() == "gltf") {
+		// A .gltf is a small text file, its data is in separate .bin and picture files, so count those too.
+		JSON json;
+		if (json.parse(file->get_as_text()) == OK && json.get_data().get_type() == Variant::DICTIONARY) {
+			const Dictionary root = json.get_data();
+			const String base_dir = p_path.get_base_dir();
+			for (const String key : { "buffers", "images" }) {
+				if (!root.has(key) || root[key].get_type() != Variant::ARRAY) {
+					continue;
+				}
+				const Array entries = root[key];
+				for (int i = 0; i < entries.size(); i++) {
+					if (entries[i].get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const Dictionary entry = entries[i];
+					const String uri = entry.get("uri", "");
+					if (uri.is_empty() || uri.begins_with("data:")) {
+						// Embedded data is already part of the .gltf file.
+						continue;
+					}
+					Ref<FileAccess> external = FileAccess::open(base_dir.path_join(uri.uri_file_decode()), FileAccess::READ);
+					if (external.is_valid()) {
+						size += external->get_length();
+					}
+				}
+			}
+		}
+	}
+	return size * 30;
+}
+
+void ResourceImporterScene::make_pending_scene_previews() {
+	ERR_FAIL_COND(!Thread::is_main_thread());
+	LocalVector<PendingScenePreview> previews;
+	{
+		MutexLock lock(pending_previews_mutex);
+		previews = pending_previews;
+		pending_previews.clear();
+	}
+	for (const PendingScenePreview &preview : previews) {
+		EditorInterface::get_singleton()->make_scene_preview(preview.path, preview.scene, 1024);
+		memdelete(preview.scene);
+	}
+}
 
 bool ResourceImporterScene::has_advanced_options() const {
 	return true;

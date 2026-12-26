@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NetRollback" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Rollback netcode for games like fighting games: every computer plays the whole game at once and corrects itself when a guess about the other players was wrong.
+	</brief_description>
+	<description>
+		With rollback, every player's own input counts at once (after a small fixed [member input_delay]). The inputs of the others are guessed: they keep doing what they did last. When the real input of another player arrives and is different from the guess, the game goes back to the frame where the guess was wrong and plays the frames up to now again with the right inputs. The player sees at most a small jump, never a wait. Only the inputs travel over the network (a few bytes per frame), so every player must see exactly the same game: no server decides, every computer calculates the same thing.
+		This is the right choice for games with few players where the next frame depends on everyone's input and has to be exact (fighting games, platform fighters, some sports and racing games). For shooters with many players, use [NetPredictor] and [NetLagCompensator] instead.
+		Give the node that holds the game (the parent of the [NetRollback] unless you set [member target_path]) four functions:
+		[codeblock]
+		func _net_gather_input() -> Dictionary:
+		    return {"move": int(Input.get_axis("left", "right")), "attack": Input.is_action_pressed("attack")}
+
+		func _net_advance(inputs: Dictionary, delta: float) -> void:
+		    # inputs is { peer_id: { "move": ..., "attack": ... } } for every player.
+		    # Move the whole game by one frame. Do not read the keyboard here.
+		    for id in inputs:
+		        fighters[id].step(inputs[id])
+
+		func _net_save_state() -> Variant:
+		    return {"fighters": ..., "frame_count": frame_count, "rng_state": rng.state}
+
+		func _net_load_state(state: Variant) -> void:
+		    ...
+		[/codeblock]
+		[code]_net_advance()[/code] must be deterministic: the same state and the same inputs must give the same next state on every computer. Use only the state you save (positions, health, timers, the state of your random number generator), not the clock, not [method @GlobalScope.randf], and do not use physics bodies unless you save and restore their whole state. Integers (or fixed-point numbers) are the safest; floats work if all computers run the same build. Input values are rounded to the format they travel in (a [bool], an [int], or a float or vector between [code]-input_range[/code] and [code]input_range[/code] with 12 bits), the same on every computer.
+		Add a [NetClock] with [member NetClock.lead_ticks] [code]0[/code] on all computers (the frames are counted on the shared clock), add a [NetRollback] with the same name and path on all computers, and call [method start] on the host once everybody has joined. The host decides who plays: itself and all connected peers. Every [member checksum_interval] frames the computers compare a checksum of the confirmed state and emit [signal desync_detected] if it differs, which is how a non-deterministic function shows up during development.
+		If another player is more than [member max_rollback_frames] frames behind, the game waits ([method is_stalled]) instead of guessing further. If a player leaves, [signal player_dropped] is emitted and the game stops advancing; end the match then. Joining a match that has started is not supported. The inputs of players are sent to all other players through the host (the packets of a client go to the host and on), so the delay between two clients is the sum of both connections.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_confirmed_frame" qualifiers="const">
+			<return type="int" />
+			<description>
+				The newest frame for which the real inputs of all players are known. Frames up to here will never be played again.
+			</description>
+		</method>
+		<method name="get_frame" qualifiers="const">
+			<return type="int" />
+			<description>
+				The next frame to play (the number of frames played so far).
+			</description>
+		</method>
+		<method name="get_players" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				The peer ids of the players of the running match, sorted. Use this order for anything that must be the same on all computers, such as the spawn positions.
+			</description>
+		</method>
+		<method name="get_statistics" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns counters: [code]rollbacks[/code], [code]resimulated_frames[/code], [code]max_rollback_depth[/code], [code]stalled_frames[/code], [code]desyncs[/code], [code]rejected_packets[/code] and the current [code]frame[/code].
+			</description>
+		</method>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a match is running.
+			</description>
+		</method>
+		<method name="is_stalled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the game is waiting for another player (too far behind to keep guessing).
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<param index="0" name="delay" type="float" default="0.5" />
+			<description>
+				Starts a match on all computers. Call it on the host (the server) after everybody has joined. [param delay] is how many seconds from now frame 0 begins. Emits [signal started] on every computer, which is the moment to set up the game.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Ends the match on this computer.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="checksum_interval" type="int" setter="set_checksum_interval" getter="get_checksum_interval" default="60">
+			Every this many frames the players compare a checksum of the game state. [code]0[/code] turns it off.
+		</member>
+		<member name="input_delay" type="int" setter="set_input_delay" getter="get_input_delay" default="2">
+			Frames between pressing a button and its use. A larger delay means fewer and smaller rollbacks, but a less direct feel. Must be the same on all computers.
+		</member>
+		<member name="input_range" type="float" setter="set_input_range" getter="get_input_range" default="1.0">
+			The range that float and vector inputs are rounded to ([code]-range[/code] to [code]range[/code], 12 bits).
+		</member>
+		<member name="max_rollback_frames" type="int" setter="set_max_rollback_frames" getter="get_max_rollback_frames" default="8">
+			How many frames the game may guess ahead of the slowest other player before it waits.
+		</member>
+		<member name="target_path" type="NodePath" setter="set_target_path" getter="get_target_path" default="NodePath(&quot;..&quot;)">
+			The node with the four functions.
+		</member>
+	</members>
+	<signals>
+		<signal name="desync_detected">
+			<param index="0" name="frame" type="int" />
+			<description>
+				The checksum of the game state differs between players at [param frame]: the game is not deterministic.
+			</description>
+		</signal>
+		<signal name="player_dropped">
+			<param index="0" name="peer_id" type="int" />
+			<description>
+				A player left during the match. The game stops advancing; end the match.
+			</description>
+		</signal>
+		<signal name="rolled_back">
+			<param index="0" name="from_frame" type="int" />
+			<param index="1" name="frames" type="int" />
+			<description>
+				The game went back to [param from_frame] and played [param frames] frames again. Useful to hide the correction (for example, do not replay sounds).
+			</description>
+		</signal>
+		<signal name="started">
+			<description>
+				A match has started on this computer: set up the game now. [method get_players] is known.
+			</description>
+		</signal>
+	</signals>
+</class>

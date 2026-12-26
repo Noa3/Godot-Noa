@@ -90,6 +90,7 @@ private:
 	HashMap<int64_t, Array> input_buffer;
 	Array last_input;
 	int64_t last_processed_tick = -1;
+	int64_t simulating_tick = -1; // The tick that _net_simulate() is playing right now (also during a replay).
 	int64_t window_missed = 0;
 	int64_t window_late = 0; // The most ticks an input of this window came too late.
 	int64_t window_ticks = 0;
@@ -148,6 +149,9 @@ public:
 	double get_correction_smoothing() const { return correction_smoothing; }
 	void set_snap_distance(double p_distance) { snap_distance = MAX(0.0, p_distance); }
 	double get_snap_distance() const { return snap_distance; }
+	// The tick that _net_gather_input() / _net_simulate() is working on; -1 outside of them. After a stall several ticks are
+	// played in one frame, then NetClock.get_tick() is the newest one for all of them: use this instead.
+	int64_t get_simulating_tick() const { return simulating_tick; }
 	void set_tolerance(double p_tolerance) { tolerance = MAX(0.0, p_tolerance); }
 	double get_tolerance() const { return tolerance; }
 	void set_position_property(const String &p_property) { position_property = p_property; }

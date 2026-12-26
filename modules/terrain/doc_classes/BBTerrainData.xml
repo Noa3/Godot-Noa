@@ -12,6 +12,20 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="apply_brush">
+			<return type="Rect2i" />
+			<param index="0" name="mode" type="int" enum="BBTerrainData.BrushMode" />
+			<param index="1" name="local_position" type="Vector2" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="strength" type="float" />
+			<param index="4" name="falloff" type="float" />
+			<param index="5" name="layer" type="int" default="0" />
+			<param index="6" name="target_height" type="float" default="0.0" />
+			<description>
+				Applies one brush dab at [param local_position] (x and z in meters, relative to the terrain). [param radius] is in meters. For [constant BRUSH_RAISE] and [constant BRUSH_LOWER], [param strength] is the height change in meters at the center of the brush. For the other modes it is a fraction from 0 to 1 per dab. [param falloff] is 0 for a hard edge and 1 for a brush that fades from the center. [param layer] (0 to 3) is the layer that [constant BRUSH_PAINT] adds, [param target_height] is the height that [constant BRUSH_FLATTEN] moves toward. The weights of the layers always add up to 1 after painting.
+				Returns the region of vertices that was changed, an empty region if the brush was outside of the terrain. This is the same brush the editor tool uses, so you can sculpt from a script too.
+			</description>
+		</method>
 		<method name="create">
 			<return type="void" />
 			<param index="0" name="resolution" type="int" />
@@ -54,6 +68,13 @@
 			<return type="Image" />
 			<description>
 				Returns the heights as an image in the format [constant Image.FORMAT_RF], one pixel per vertex.
+			</description>
+		</method>
+		<method name="get_height_region" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="region" type="Rect2i" />
+			<description>
+				Returns the heights of a region of vertices, row by row. The region is clipped to the terrain.
 			</description>
 		</method>
 		<method name="get_max_height">
@@ -102,6 +123,13 @@
 				Returns the texture weights as an image in the format [constant Image.FORMAT_RGBA8].
 			</description>
 		</method>
+		<method name="get_splat_region">
+			<return type="PackedByteArray" />
+			<param index="0" name="region" type="Rect2i" />
+			<description>
+				Returns the texture weights of a region of vertices, four bytes per vertex, row by row. The region is clipped to the terrain.
+			</description>
+		</method>
 		<method name="import_heightmap">
 			<return type="void" />
 			<param index="0" name="image" type="Image" />
@@ -148,6 +176,14 @@
 				Sets the height of the vertex [param x], [param z]. The terrain only updates after [method notify_changed].
 			</description>
 		</method>
+		<method name="set_height_region">
+			<return type="void" />
+			<param index="0" name="region" type="Rect2i" />
+			<param index="1" name="heights" type="PackedFloat32Array" />
+			<description>
+				Writes the heights of a region of vertices, row by row. The region must lie inside the terrain and [param heights] must hold exactly one value per vertex of the region. The terrain updates right away.
+			</description>
+		</method>
 		<method name="set_splat">
 			<return type="void" />
 			<param index="0" name="x" type="int" />
@@ -155,6 +191,14 @@
 			<param index="2" name="weights" type="Color" />
 			<description>
 				Sets the texture weights of the vertex [param x], [param z]. The channels red, green, blue and alpha are the weights of the layers 0 to 3. The weights are normalized when the terrain is drawn. The terrain only updates after [method notify_changed].
+			</description>
+		</method>
+		<method name="set_splat_region">
+			<return type="void" />
+			<param index="0" name="region" type="Rect2i" />
+			<param index="1" name="splat" type="PackedByteArray" />
+			<description>
+				Writes the texture weights of a region of vertices, four bytes per vertex, row by row. The region must lie inside the terrain. The terrain updates right away.
 			</description>
 		</method>
 	</methods>
@@ -172,4 +216,21 @@
 			The texture weights, four bytes (red, green, blue, alpha) per vertex in the same order as [member heights].
 		</member>
 	</members>
+	<constants>
+		<constant name="BRUSH_RAISE" value="0" enum="BrushMode">
+			Raises the terrain.
+		</constant>
+		<constant name="BRUSH_LOWER" value="1" enum="BrushMode">
+			Lowers the terrain.
+		</constant>
+		<constant name="BRUSH_SMOOTH" value="2" enum="BrushMode">
+			Moves each vertex toward the average of its neighbors.
+		</constant>
+		<constant name="BRUSH_FLATTEN" value="3" enum="BrushMode">
+			Moves the vertices toward a given height.
+		</constant>
+		<constant name="BRUSH_PAINT" value="4" enum="BrushMode">
+			Adds weight to one texture layer and takes it from the others.
+		</constant>
+	</constants>
 </class>

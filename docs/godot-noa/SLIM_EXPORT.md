@@ -106,3 +106,26 @@ Measure the result with `tools/godot-noa/measure_export_size.py`.
 Unknown until someone builds it: whether a minimal profile compiles for Android and Web (platform code such as the
 Java class wrapper or the JavaScript bridge may reference classes that a profile disables). Run it and report
 errors; `check_slim_build.py` only covers the Linux editor/template build so far.
+
+## Fallback text server (smaller web and Android templates)
+
+The advanced text server (ICU, HarfBuzz, Graphite, Brotli) is a big part of the engine that a 2D game without right-to-left
+or complex scripts does not need. `build_slim_template.py --fallback-text-server` builds the template with the fallback text
+server instead (`module_text_server_adv_enabled=no`). It is **never switched on automatically**: without the advanced
+server, Arabic, Hebrew, Indic scripts, Thai, Khmer, Myanmar and the like are drawn wrongly (no shaping, wrong direction).
+CJK, Latin, Cyrillic and Greek are fine.
+
+Before it builds, `tools/godot-noa/text_server_scan.py` reads the project's text files (translations, scenes, resources,
+scripts, `project.godot`) and names every script that needs the advanced server, with the files where its characters or
+its language code are found, for example `Arabic: ui/menu.tscn (12 characters), i18n/ar.po (language code 'ar')`. If it
+finds any, the build stops; `--force-fallback-text-server` builds anyway. **Text that the game gets at run time (user
+input, downloads, other files than the project's) cannot be known**: if it can be in such a script, keep the advanced
+server.
+
+Measured in the cloud (web template, `optimize=size lto=none`, no threads, emsdk 6.0.12, the 2D platformer demo, slim
+profile): wasm 21.0 MB with the advanced text server, **19.4 MB with the fallback one** (-1.6 MB, -7.6 %); gzip -9
+6.5 MB against 5.9 MB. The game starts and draws in Chromium with both. So it is a small gain compared with the slim
+profile itself (see below), worth it only for projects that are sure to have no such text.
+
+Web template sizes with identical flags (same machine, `optimize=size lto=none threads=no`): full template wasm 32.3 MB
+(zip 9.85 MB); slim 2D 21.0 MB (zip 6.57 MB, -35 %); slim 3D (`truck_town`) 23.8 MB (zip 7.34 MB, -26 %).

@@ -104,6 +104,19 @@ def main():
     )
     ap.add_argument("--keep-profile", action="store_true", help="Use an existing profile, skip the project scan.")
     ap.add_argument(
+        "--fallback-text-server",
+        action="store_true",
+        help="Leave the advanced text server (ICU, HarfBuzz, Graphite) out of the template; it is several MB smaller. "
+        "Right-to-left and complex scripts (Arabic, Hebrew, Indic, Thai, Khmer, ...) are drawn wrongly without it. The "
+        "project files are scanned for them (see text_server_scan.py) and the build stops if any are found, unless "
+        "--force-fallback-text-server is given. Text that the game gets at run time cannot be checked.",
+    )
+    ap.add_argument(
+        "--force-fallback-text-server",
+        action="store_true",
+        help="Build with the fallback text server although the scan found scripts that need the advanced one.",
+    )
+    ap.add_argument(
         "--server",
         action="store_true",
         help="Template for a dedicated server: no window system, graphics API, renderer or sound driver, and the "
@@ -125,10 +138,29 @@ def main():
     if not profile.exists():
         sys.exit(f"Build profile {profile} not found.")
 
+    fallback_text = args.fallback_text_server or args.force_fallback_text_server
+    if fallback_text:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import text_server_scan
+
+        found = text_server_scan.find_complex_scripts(project)
+        if found:
+            print("These scripts need the advanced text server and would be drawn wrongly without it:")
+            print(text_server_scan.describe(found))
+            if not args.force_fallback_text_server:
+                sys.exit(
+                    "Not building with the fallback text server. Use --force-fallback-text-server to build anyway."
+                )
+        else:
+            print(
+                "No right-to-left or complex script found in the project files. Text that the game gets at run time "
+                "(user input, downloads) is not known: it needs the advanced text server if it is in such a script."
+            )
+
     keep_modules = args.keep_modules
     if args.server:
         keep_modules = (keep_modules + "," if keep_modules else "") + "server_runtime"
-    if keep_modules or args.server:
+    if keep_modules or args.server or fallback_text:
         import json
 
         data = json.loads(profile.read_text(encoding="utf-8"))
@@ -141,6 +173,10 @@ def main():
             data["disabled_classes"] = [c for c in data.get("disabled_classes", []) if c not in SERVER_KEEP_CLASSES]
             if "used_classes" in data:
                 data["used_classes"] = sorted(set(data["used_classes"]) | set(SERVER_KEEP_CLASSES))
+        if fallback_text:
+            options = data.setdefault("disabled_build_options", {})
+            options["module_text_server_adv_enabled"] = False
+            options["module_text_server_fb_enabled"] = True
         profile.write_text(json.dumps(data, indent="\t"), encoding="utf-8")
 
     digest = hashlib.sha256(profile.read_bytes()).hexdigest()[:12]

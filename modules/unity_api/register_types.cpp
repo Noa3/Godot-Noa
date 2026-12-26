@@ -51,6 +51,7 @@
 #include "editor/package_manager.h"
 #include "editor/package_manager_dialog.h"
 #include "editor/package_restorer.h"
+#include "editor/light_overview_panel.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/prefab_tools.h"
 #include "editor/project_share.h"
@@ -83,8 +84,10 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(BuildProfilesDialog);
 		GDREGISTER_CLASS(LayerMatrixDialog);
 		AnimatorParametersPlugin::register_classes();
+		LightOverviewPlugin::register_classes();
 		ComponentBlocksPlugin::register_classes();
 		EditorPlugins::add_by_type<AnimatorParametersPlugin>();
+		EditorPlugins::add_by_type<LightOverviewPlugin>();
 		EditorPlugins::add_by_type<BuildProfilesPlugin>();
 		EditorPlugins::add_by_type<ComponentBlocksPlugin>();
 		EditorPlugins::add_by_type<ErrorPausePlugin>();

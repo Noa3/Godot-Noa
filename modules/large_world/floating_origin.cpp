@@ -33,6 +33,8 @@
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/3d/cpu_particles_3d.h"
+#include "scene/3d/gpu_particles_3d.h"
 #include "scene/3d/node_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -129,7 +131,11 @@ void FloatingOrigin::_collect_roots(Node *p_node, bool p_under_root, LocalVector
 
 void FloatingOrigin::_fix_after_shift(Node *p_node, const Vector3 &p_shift) const {
 	// Nodes that keep a world position of their own have to be told, the rest moved with their parents.
-	if (p_node->is_class("NavigationAgent3D")) {
+	if (GPUParticles3D *gp = Object::cast_to<GPUParticles3D>(p_node)) {
+		gp->apply_world_shift(-p_shift);
+	} else if (CPUParticles3D *cp = Object::cast_to<CPUParticles3D>(p_node)) {
+		cp->apply_world_shift(-p_shift);
+	} else if (p_node->is_class("NavigationAgent3D")) {
 		if (!bool(p_node->call("is_navigation_finished"))) {
 			p_node->set("target_position", Vector3(p_node->get("target_position")) - p_shift);
 		}

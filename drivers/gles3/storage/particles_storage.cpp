@@ -479,6 +479,16 @@ void ParticlesStorage::particles_set_emitter_velocity(RID p_particles, const Vec
 	particles->emitter_velocity = p_velocity;
 }
 
+void ParticlesStorage::particles_shift_world(RID p_particles, const Vector3 &p_offset) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL(particles);
+
+	if (particles->use_local_coords) {
+		return;
+	}
+	particles->pending_world_shift += p_offset;
+}
+
 void ParticlesStorage::particles_set_interp_to_end(RID p_particles, float p_interp) {
 	Particles *particles = particles_owner.get_or_null(p_particles);
 	ERR_FAIL_NULL(particles);
@@ -783,6 +793,8 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 	material_storage->shaders.particles_process_shader.version_set_uniform(ParticlesShaderGLES3::CLEAR, p_particles->clear, version, variant, specialization);
 	material_storage->shaders.particles_process_shader.version_set_uniform(ParticlesShaderGLES3::TOTAL_PARTICLES, uint32_t(p_particles->amount), version, variant, specialization);
 	material_storage->shaders.particles_process_shader.version_set_uniform(ParticlesShaderGLES3::USE_FRACTIONAL_DELTA, p_particles->fractional_delta, version, variant, specialization);
+	material_storage->shaders.particles_process_shader.version_set_uniform(ParticlesShaderGLES3::WORLD_SHIFT, p_particles->pending_world_shift, version, variant, specialization);
+	p_particles->pending_world_shift = Vector3();
 
 	p_particles->clear = false;
 

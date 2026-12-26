@@ -52,3 +52,7 @@ macht am Ende ein Foto), `simulate_mouse_click`, `simulate_key`, `take_game_scre
 Ein Testprojekt mit einem Button, der beim Drücken eine Datei in `user://` schreibt: Spiel mit `editor_play_scene --write` starten,
 `simulate_mouse_click` auf den Button, dann die Datei prüfen. Im Container (ohne Bildschirm) so geprüft: Mausklick, Taste und
 `runtime_click_button_by_text` kamen im Spiel an; Bildschirmfotos brauchen ein Fenster und müssen auf dem PC geprüft werden.
+
+Automatisch: `tools/godot-noa/mcp_effect_test.sh <editor-programm> [--headless]` startet einen Editor mit einem Wegwerf-Projekt, spielt es,
+klickt/drückt Tasten über MCP und prüft, dass das Spiel die Wirkung zeigt (Dateien in `user://`). Mit Fenster prüft es zusätzlich das
+Spielfoto. Ergebnis `PASS`/`FAIL` je Zeile, Rückgabewert 0 nur bei lauter PASS.

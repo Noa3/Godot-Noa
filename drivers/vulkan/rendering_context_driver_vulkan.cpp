@@ -885,6 +885,14 @@ Error RenderingContextDriverVulkan::_initialize_devices() {
 		driver_device.vendor = props.vendorID;
 		driver_device.type = DeviceType(props.deviceType);
 
+		VkPhysicalDeviceMemoryProperties memory_properties = {};
+		vkGetPhysicalDeviceMemoryProperties(physical_devices[i], &memory_properties);
+		for (uint32_t j = 0; j < memory_properties.memoryHeapCount; j++) {
+			if (memory_properties.memoryHeaps[j].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+				driver_device.memory_size = MAX(driver_device.memory_size, (uint64_t)memory_properties.memoryHeaps[j].size);
+			}
+		}
+
 		uint32_t queue_family_properties_count = 0;
 		vkGetPhysicalDeviceQueueFamilyProperties(physical_devices[i], &queue_family_properties_count, nullptr);
 

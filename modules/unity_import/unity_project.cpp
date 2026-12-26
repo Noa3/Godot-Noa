@@ -36,6 +36,7 @@
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/os/os.h"
 #include "core/version.h"
 
@@ -44,6 +45,8 @@ HashMap<String, String> UnityProject::guid_to_path;
 HashMap<String, Dictionary> UnityProject::meta_cache;
 bool UnityProject::scanned = false;
 uint64_t UnityProject::last_scan_msec = 0;
+
+#include "unity_package_map.gen.inc"
 
 const char *UnityProject::BUILTIN_EXTRA_GUID = "0000000000000000f000000000000000";
 
@@ -246,5 +249,87 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 	f->store_line("[unity_import]");
 	f->store_line("");
 	f->store_line("source_unity_version=\"" + unity_version.c_escape() + "\"");
+	f.unref();
+
+	// Short import report next to the project (the scene importers add their own warnings to the editor log).
+	Ref<FileAccess> report = FileAccess::open(p_dir.path_join("unity_import_report.md"), FileAccess::WRITE);
+	if (report.is_valid()) {
+		report->store_line("# Unity import report");
+		report->store_line("");
+		report->store_line("Unity version: " + (unity_version.is_empty() ? String("unknown") : unity_version));
+		report->store_line("");
+		report->store_string(build_package_report(p_dir));
+	}
 	return OK;
+}
+
+String UnityProject::build_package_report(const String &p_dir) {
+	String out = "## Packages\n\n";
+	Ref<FileAccess> f = FileAccess::open(p_dir.path_join("Packages/manifest.json"), FileAccess::READ);
+	if (f.is_null()) {
+		return out + "No `Packages/manifest.json` found.\n";
+	}
+	Variant manifest = JSON::parse_string(f->get_as_text());
+	if (manifest.get_type() != Variant::DICTIONARY || !Dictionary(manifest).has("dependencies")) {
+		return out + "`Packages/manifest.json` could not be read.\n";
+	}
+	Dictionary deps = Dictionary(manifest)["dependencies"];
+	Variant map_variant = JSON::parse_string(String::utf8((const char *)UNITY_PACKAGE_MAP_JSON));
+	Dictionary map;
+	if (map_variant.get_type() == Variant::DICTIONARY && Dictionary(map_variant).has("packages")) {
+		map = Dictionary(map_variant)["packages"];
+	}
+
+	Vector<String> builtin, mapped, dropped, missing, unknown;
+	LocalVector<Variant> keys = deps.get_key_list();
+	for (const Variant &k : keys) {
+		const String id = k;
+		const String version = String(deps[k]);
+		if (id.begins_with("com.unity.modules.")) {
+			builtin.push_back(id);
+			continue;
+		}
+		if (!map.has(id)) {
+			unknown.push_back(vformat("`%s` %s", id, version));
+			continue;
+		}
+		Dictionary entry = map[id];
+		const String status = entry.get("status", "");
+		const String counterpart = entry.get("counterpart", "");
+		const String note = entry.get("note", "");
+		String line = vformat("`%s` %s", id, version);
+		if (!counterpart.is_empty()) {
+			line += " -> " + counterpart;
+		}
+		if (!note.is_empty()) {
+			line += " (" + note + ")";
+		}
+		if (status == "ok") {
+			mapped.push_back(line);
+		} else if (status == "partial") {
+			mapped.push_back(line + " [partly]");
+		} else if (status == "no") {
+			dropped.push_back(line);
+		} else {
+			missing.push_back(line);
+		}
+	}
+	auto section = [&](const String &p_title, const Vector<String> &p_lines) {
+		if (p_lines.is_empty()) {
+			return;
+		}
+		out += "### " + p_title + "\n\n";
+		for (const String &l : p_lines) {
+			out += "- " + l + "\n";
+		}
+		out += "\n";
+	};
+	section("Covered by Godot-Noa", mapped);
+	section("Not taken over (no Godot-Noa counterpart planned)", dropped);
+	section("Missing so far", missing);
+	section("Not in the package map (third party or unknown)", unknown);
+	if (!builtin.is_empty()) {
+		out += vformat("%d built-in Unity modules (`com.unity.modules.*`) are not listed.\n", builtin.size());
+	}
+	return out;
 }

@@ -60,4 +60,6 @@ public:
 	// Detection and conversion of a whole Unity project folder (filesystem paths, not res://).
 	static bool is_unity_project(const String &p_dir);
 	static Error prepare_godot_project(const String &p_dir);
+	// Markdown section that names what happens to each package of Packages/manifest.json (filesystem path).
+	static String build_package_report(const String &p_dir);
 };

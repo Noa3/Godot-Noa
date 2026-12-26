@@ -28,7 +28,11 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#ifndef NAVIGATION_3D_DISABLED
+
 #include "navigation_mover_3d.h"
+
+#include "navigation_mover_math.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -43,10 +47,7 @@
 #endif // PHYSICS_3D_DISABLED
 
 real_t NavigationMover3D::braking_speed(real_t p_max_speed, real_t p_acceleration, real_t p_distance_left) {
-	if (p_acceleration <= 0.0) {
-		return p_max_speed;
-	}
-	return MIN(p_max_speed, Math::sqrt(2.0 * p_acceleration * MAX(p_distance_left, (real_t)0.0)));
+	return NavigationMoverMath::braking_speed(p_max_speed, p_acceleration, p_distance_left);
 }
 
 real_t NavigationMover3D::path_length_from(const Vector3 &p_from, const Vector<Vector3> &p_path, int p_index, real_t p_height_offset) {
@@ -61,7 +62,7 @@ real_t NavigationMover3D::path_length_from(const Vector3 &p_from, const Vector<V
 }
 
 real_t NavigationMover3D::effective_stopping_distance(real_t p_stopping_distance) {
-	return MAX(p_stopping_distance, (real_t)0.05);
+	return NavigationMoverMath::effective_stopping_distance(p_stopping_distance);
 }
 
 Node3D *NavigationMover3D::_get_body() const {
@@ -189,6 +190,8 @@ void NavigationMover3D::_apply_velocity(const Vector3 &p_velocity, real_t p_delt
 
 void NavigationMover3D::set_speed(real_t p_speed) {
 	speed = MAX(p_speed, (real_t)0.0);
+	// The avoidance would otherwise cut the speed down to its own limit.
+	set_max_speed(MAX(speed, (real_t)0.01));
 }
 
 real_t NavigationMover3D::get_speed() const {
@@ -336,8 +339,8 @@ PackedStringArray NavigationMover3D::get_configuration_warnings() const {
 }
 
 void NavigationMover3D::_validate_property(PropertyInfo &p_property) const {
-	// The stopping distance replaces this property.
-	if (p_property.name == "target_desired_distance") {
+	// The stopping distance and the speed replace these properties.
+	if (p_property.name == "target_desired_distance" || p_property.name == "max_speed") {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
 }
@@ -393,6 +396,9 @@ void NavigationMover3D::_bind_methods() {
 NavigationMover3D::NavigationMover3D() {
 	// Sensible defaults for a walking character (the base class defaults of 1 m are coarse).
 	set_path_desired_distance(0.3);
+	set_max_speed(MAX(speed, (real_t)0.01));
 	set_target_desired_distance(effective_stopping_distance(stopping_distance));
 	connect("velocity_computed", callable_mp(this, &NavigationMover3D::_on_velocity_computed));
 }
+
+#endif // NAVIGATION_3D_DISABLED

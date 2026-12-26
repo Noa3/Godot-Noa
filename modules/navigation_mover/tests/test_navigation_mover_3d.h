@@ -30,6 +30,8 @@
 
 #pragma once
 
+#ifndef NAVIGATION_3D_DISABLED
+
 #include "../navigation_mover_3d.h"
 
 #include "scene/3d/node_3d.h"
@@ -74,6 +76,9 @@ TEST_CASE("[SceneTree][NavigationMover3D] properties and defaults") {
 
 	mover->set_speed(-4.0);
 	CHECK(mover->get_speed() == doctest::Approx(0.0));
+	// The speed also drives the avoidance limit.
+	mover->set_speed(12.0);
+	CHECK(mover->get_max_speed() == doctest::Approx(12.0));
 
 	// The stopping distance drives the base class target distance.
 	mover->set_stopping_distance(1.5);
@@ -102,3 +107,5 @@ TEST_CASE("[SceneTree][NavigationMover3D] set_destination needs a Node3D parent 
 }
 
 } // namespace TestNavigationMover3D
+
+#endif // NAVIGATION_3D_DISABLED

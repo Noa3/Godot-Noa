@@ -10,7 +10,7 @@ extends Node3D
 # Forward+ and Mobile (the Compatibility renderer shows no probe on the floor in this scene and is not measured).
 #
 # User arguments (after "--"):  --out=<file.png> (a picture per roughness and pass)  --frames=<n>  --samples=<n> (default 4000)
-# --rough=0.3,0.6,1.0  --nobox (turn the box projection off, for comparison)  --raw (print the raw values)
+# --rough=0.3,0.6,1.0  --nobox (turn the box projection off, for comparison)  --raw (print the raw values). With both 0.9999 and 1.0 in --rough it checks that they agree (box projection, axis-aligned direction)
 # --dim=<v> (brightness of the ceiling and the back wall in the second picture, default 0.1; at roughness 1 the engine value follows it almost 1:1)
 #
 # Traps found while building it: the probe fades out within blend_distance of the box faces (the floor lies on the box face, so the
@@ -174,6 +174,7 @@ func _ready() -> void:
 
 	var total_err := 0.0
 	var total_n := 0
+	var by_roughness := {}
 	for r in rough:
 		fm.roughness = r
 		var engine := {}
@@ -208,10 +209,18 @@ func _ready() -> void:
 			var ref_white := _reference(x, r, samples, true)
 			var ref := _reference(x, r, samples, false) / maxf(ref_white, 0.0001)
 			line += " x=%s:%.3f/%.3f" % [x, eng, ref]
+			by_roughness[r] = by_roughness.get(r, []) + [eng]
 			err += absf(eng - ref)
 		line += " err=%.4f" % [err / POSITIONS.size()]
 		total_err += err
 		total_n += POSITIONS.size()
 		print(line)
+	# Roughness 1.0 sends the reflection straight along the floor normal, a direction with two components of exactly zero. The box
+	# projection used to divide by zero there (NaN on some GPUs); 1.0 and 0.9999 must give the same picture.
+	if by_roughness.has(1.0) and by_roughness.has(0.9999):
+		var diff := 0.0
+		for i in POSITIONS.size():
+			diff = maxf(diff, absf(by_roughness[1.0][i] - by_roughness[0.9999][i]))
+		print("PROBE axis_aligned max_diff=%.4f %s" % [diff, "ok" if diff < 0.02 else "FAIL"])
 	print("PROBE total err=%.4f projection=%s" % [total_err / total_n, projection])
 	get_tree().quit()

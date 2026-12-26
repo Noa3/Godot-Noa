@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -46,6 +47,26 @@ RenderQuality *RenderQuality::singleton = nullptr;
 // The environments are checked again this often (in frames), so that scenes that load later
 // or swap their Environment still follow the current level.
 static constexpr int SYNC_INTERVAL_FRAMES = 30;
+
+// The BBLight global illumination ladder, from the cheapest rung (0) to the most detailed. A quality level may use
+// the rungs up to its cap, and the time budget picks one of them. Every rung is a bundle of settings that can be
+// changed without rebuilding SDFGI. (The convergence time cannot, so it is fixed by the level.)
+// The values are a first guess and wait for measurements on real graphics cards.
+struct GITierSettings {
+	int ray_count; // RSE::EnvironmentSDFGIRayCount
+	bool half_resolution;
+	int frames_to_update_light; // RSE::EnvironmentSDFGIFramesToUpdateLight
+	int bblight_quality; // rendering/global_illumination/bblight/quality
+};
+
+static const int GI_TIER_COUNT = 5;
+static const GITierSettings GI_TIERS[GI_TIER_COUNT] = {
+	{ RSE::ENV_SDFGI_RAY_COUNT_8, true, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_16_FRAMES, 0 },
+	{ RSE::ENV_SDFGI_RAY_COUNT_16, true, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_8_FRAMES, 0 },
+	{ RSE::ENV_SDFGI_RAY_COUNT_16, false, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_4_FRAMES, 1 },
+	{ RSE::ENV_SDFGI_RAY_COUNT_32, false, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_2_FRAMES, 2 },
+	{ RSE::ENV_SDFGI_RAY_COUNT_32, false, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_2_FRAMES, 3 },
+};
 
 RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 	Preset p;
@@ -90,11 +111,12 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.ssil_quality = RSE::ENV_SSIL_QUALITY_LOW;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_LOW;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_16;
+			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_15_FRAMES;
+			p.gi_tier_cap = 1; // SDFGI with half resolution GI and few rays, for modest graphics cards.
 			p.volumetric_fog_size = 48;
 			p.volumetric_fog_depth = 48;
 			p.allow_ssil = false;
 			p.allow_ssr = false;
-			p.allow_sdfgi = false;
 			p.allow_volumetric_fog = false;
 		} break;
 		case LEVEL_HIGH: {
@@ -112,9 +134,10 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.ssil_quality = RSE::ENV_SSIL_QUALITY_LOW;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_MEDIUM;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_16;
+			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_10_FRAMES;
+			p.gi_tier_cap = 3;
 			p.volumetric_fog_size = 64;
 			p.volumetric_fog_depth = 64;
-			p.allow_sdfgi = false; // Global illumination is the expensive step: Ultra only.
 		} break;
 		case LEVEL_ULTRA: {
 			p.msaa_3d = Viewport::MSAA_4X;
@@ -134,12 +157,18 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_HIGH;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_32;
 			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_10_FRAMES;
+			p.gi_tier_cap = 4;
 			p.volumetric_fog_size = 96;
 			p.volumetric_fog_depth = 96;
 		} break;
 		default: {
 			// LEVEL_CUSTOM: not used for presets, see _get_project_preset().
 		} break;
+	}
+	if (p_level != LEVEL_CUSTOM && p.gi_tier_cap < 0) {
+		// No ladder at this level: the project settings stay in charge of these two.
+		p.gi_half_resolution = GLOBAL_GET("rendering/global_illumination/gi/use_half_resolution");
+		p.sdfgi_frames_to_update_light = GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_update_lights");
 	}
 	return p;
 }
@@ -168,6 +197,8 @@ RenderQuality::Preset RenderQuality::_get_project_preset() {
 	p.sss_quality = GLOBAL_GET("rendering/environment/subsurface_scattering/subsurface_scattering_quality");
 	p.sdfgi_ray_count = GLOBAL_GET("rendering/global_illumination/sdfgi/probe_ray_count");
 	p.sdfgi_frames_to_converge = GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_converge");
+	p.sdfgi_frames_to_update_light = GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_update_lights");
+	p.gi_half_resolution = GLOBAL_GET("rendering/global_illumination/gi/use_half_resolution");
 	p.volumetric_fog_size = GLOBAL_GET("rendering/environment/volumetric_fog/volume_size");
 	p.volumetric_fog_depth = GLOBAL_GET("rendering/environment/volumetric_fog/volume_depth");
 	return p;
@@ -221,7 +252,137 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 	rs->sub_surface_scattering_set_quality(RSE::SubSurfaceScatteringQuality(p_preset.sss_quality));
 	rs->environment_set_sdfgi_ray_count(RSE::EnvironmentSDFGIRayCount(p_preset.sdfgi_ray_count));
 	rs->environment_set_sdfgi_frames_to_converge(RSE::EnvironmentSDFGIFramesToConverge(p_preset.sdfgi_frames_to_converge));
+	rs->environment_set_sdfgi_frames_to_update_light(RSE::EnvironmentSDFGIFramesToUpdateLight(p_preset.sdfgi_frames_to_update_light));
+	rs->gi_set_use_half_resolution(p_preset.gi_half_resolution);
 	rs->environment_set_volumetric_fog_volume_size(p_preset.volumetric_fog_size, p_preset.volumetric_fog_depth);
+}
+
+void RenderQuality::_restore_bblight_settings() {
+	if (!bblight_saved) {
+		return;
+	}
+	bblight_saved = false;
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	if (ps->has_setting("rendering/global_illumination/bblight/enabled")) {
+		ps->set_setting("rendering/global_illumination/bblight/enabled", saved_bblight_enabled);
+		ps->set_setting("rendering/global_illumination/bblight/quality", saved_bblight_quality);
+	}
+}
+
+void RenderQuality::_apply_gi_tier(int p_tier) {
+	ERR_FAIL_INDEX(p_tier, GI_TIER_COUNT);
+	RenderingServer *rs = RenderingServer::get_singleton();
+	const GITierSettings &tier = GI_TIERS[p_tier];
+	rs->environment_set_sdfgi_ray_count(RSE::EnvironmentSDFGIRayCount(tier.ray_count));
+	rs->environment_set_sdfgi_frames_to_update_light(RSE::EnvironmentSDFGIFramesToUpdateLight(tier.frames_to_update_light));
+	rs->gi_set_use_half_resolution(tier.half_resolution);
+
+	if (level != LEVEL_CUSTOM) {
+		// A level also switches on the BBLight probe visibility test. With the level "Custom" the project decides.
+		ProjectSettings *ps = ProjectSettings::get_singleton();
+		if (ps->has_setting("rendering/global_illumination/bblight/enabled")) {
+			if (!bblight_saved) {
+				bblight_saved = true;
+				saved_bblight_enabled = ps->get_setting("rendering/global_illumination/bblight/enabled");
+				saved_bblight_quality = ps->get_setting("rendering/global_illumination/bblight/quality");
+			}
+			ps->set_setting("rendering/global_illumination/bblight/enabled", true);
+			ps->set_setting("rendering/global_illumination/bblight/quality", tier.bblight_quality);
+		}
+	}
+
+	if (gi_tier != p_tier) {
+		gi_tier = p_tier;
+		emit_signal(SNAME("gi_tier_changed"), gi_tier);
+	}
+}
+
+// Called whenever the level or the budget changes: picks the highest rung the level allows and (re)starts the
+// controller that moves down from there when the frame takes too long.
+void RenderQuality::_restart_gi_budget() {
+	if (!_can_apply() || RenderingServer::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
+		return;
+	}
+	Window *root = SceneTree::get_singleton()->get_root();
+	RenderingServer *rs = RenderingServer::get_singleton();
+
+	int cap = -1;
+	if (level == LEVEL_CUSTOM) {
+		cap = gi_budget_ms > 0.0 ? GI_TIER_COUNT - 1 : -1;
+	} else {
+		cap = _get_preset(level).gi_tier_cap;
+	}
+
+	const bool was_active = gi_tier >= 0;
+	if (cap >= 0) {
+		gi_budget.reset(cap, cap, gi_budget_ms);
+		gi_tier = -1; // Applies the rung and emits the signal, even if it is the same number as before.
+		_apply_gi_tier(cap);
+	} else {
+		gi_tier = -1;
+		if (was_active && level == LEVEL_CUSTOM) {
+			// The budget was switched off at the level "Custom": back to the project's own values.
+			_apply_viewport_and_server_settings(_get_project_preset());
+		}
+		if (level == LEVEL_CUSTOM) {
+			_restore_bblight_settings();
+		}
+	}
+
+	gi_budget_running = cap >= 0 && gi_budget_ms > 0.0;
+	gi_budget_missing_frames = 0;
+	gi_budget_last_ticks = OS::get_singleton()->get_ticks_usec();
+	if (gi_budget_running != gi_budget_measuring) {
+		rs->viewport_set_measure_render_time(root->get_viewport_rid(), gi_budget_running);
+		gi_budget_measuring = gi_budget_running;
+	}
+}
+
+void RenderQuality::_update_gi_budget() {
+	if (!gi_budget_running) {
+		return;
+	}
+	RenderingServer *rs = RenderingServer::get_singleton();
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	const float delta = float(now - gi_budget_last_ticks) / 1000000.0f;
+	gi_budget_last_ticks = now;
+
+	float gpu_ms = rs->viewport_get_measured_render_time_gpu(SceneTree::get_singleton()->get_root()->get_viewport_rid());
+	// Testing aid for machines without GPU timing (software Vulkan): GODOT_NOA_FAKE_GPU_MS=<ms> pretends the frame
+	// takes that long plus 3 ms for every rung of the ladder.
+	static const String fake_gpu_ms = OS::get_singleton()->get_environment("GODOT_NOA_FAKE_GPU_MS");
+	if (!fake_gpu_ms.is_empty()) {
+		gpu_ms = fake_gpu_ms.to_float() + 3.0f * MAX(gi_tier, 0);
+	}
+	if (gpu_ms <= 0.0f) {
+		// The graphics driver gives no GPU timing: the budget cannot work. Say so once and stay on the top rung.
+		if (++gi_budget_missing_frames == 300) {
+			WARN_PRINT("BBLight time budget: the graphics driver reports no GPU render time, so the budget is ignored.");
+			gi_budget_running = false;
+			rs->viewport_set_measure_render_time(SceneTree::get_singleton()->get_root()->get_viewport_rid(), false);
+			gi_budget_measuring = false;
+		}
+		return;
+	}
+	gi_budget_missing_frames = 0;
+
+	const int tier = gi_budget.update(gpu_ms, delta);
+	if (tier != gi_tier) {
+		_apply_gi_tier(tier);
+	}
+}
+
+void RenderQuality::set_gi_budget_ms(float p_budget_ms) {
+	gi_budget_ms = MAX(p_budget_ms, 0.0f);
+	_restart_gi_budget();
+}
+
+float RenderQuality::get_gi_budget_ms() const {
+	return gi_budget_ms;
+}
+
+int RenderQuality::get_gi_tier() const {
+	return gi_tier;
 }
 
 // Follows the developer's choice for one effect: on when the Environment asks for it and the level allows it.
@@ -312,6 +473,7 @@ void RenderQuality::_start() {
 	if (!_can_apply()) {
 		return;
 	}
+	gi_budget_ms = GLOBAL_GET("rendering/global_illumination/bblight/time_budget_ms");
 	const int project_level = GLOBAL_GET("rendering/quality/level");
 	set_level(Level(CLAMP(project_level, 0, LEVEL_MAX - 1)));
 }
@@ -324,6 +486,7 @@ void RenderQuality::idle_callback() {
 		singleton->_start();
 		return;
 	}
+	singleton->_update_gi_budget();
 	if (singleton->level == LEVEL_CUSTOM) {
 		return;
 	}
@@ -352,6 +515,7 @@ void RenderQuality::set_level(Level p_level) {
 			_sync_environments(preset);
 			sync_countdown = SYNC_INTERVAL_FRAMES;
 		}
+		_restart_gi_budget();
 	}
 
 	if (previous != level) {
@@ -385,10 +549,16 @@ void RenderQuality::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_level"), &RenderQuality::get_level);
 	ClassDB::bind_method(D_METHOD("get_level_name", "level"), &RenderQuality::get_level_name);
 	ClassDB::bind_method(D_METHOD("sync_environments"), &RenderQuality::sync_environments);
+	ClassDB::bind_method(D_METHOD("set_gi_budget_ms", "budget_ms"), &RenderQuality::set_gi_budget_ms);
+	ClassDB::bind_method(D_METHOD("get_gi_budget_ms"), &RenderQuality::get_gi_budget_ms);
+	ClassDB::bind_method(D_METHOD("get_gi_tier"), &RenderQuality::get_gi_tier);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "level", PROPERTY_HINT_ENUM, "Custom,Low,Medium,High,Ultra"), "set_level", "get_level");
 
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "gi_budget_ms", PROPERTY_HINT_RANGE, "0,100,0.1,or_greater,suffix:ms"), "set_gi_budget_ms", "get_gi_budget_ms");
+
 	ADD_SIGNAL(MethodInfo("level_changed", PropertyInfo(Variant::INT, "level")));
+	ADD_SIGNAL(MethodInfo("gi_tier_changed", PropertyInfo(Variant::INT, "tier")));
 
 	BIND_ENUM_CONSTANT(LEVEL_CUSTOM);
 	BIND_ENUM_CONSTANT(LEVEL_LOW);
@@ -400,6 +570,7 @@ void RenderQuality::_bind_methods() {
 RenderQuality::RenderQuality() {
 	singleton = this;
 
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/time_budget_ms", PROPERTY_HINT_RANGE, "0,100,0.1,or_greater,suffix:ms"), 0.0);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/quality/level", PROPERTY_HINT_ENUM, "Custom (Project Settings),Low,Medium,High,Ultra"), LEVEL_CUSTOM);
 }
 

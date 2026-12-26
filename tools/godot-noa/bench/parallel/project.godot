@@ -1,0 +1,9 @@
+; Benchmark project for the Parallel jobs (modules/parallel).
+; Run with: godot --headless --path . -s bench.gd
+; Use a release or optimized editor build. A debug build measures the script, not the jobs.
+
+config_version=5
+
+[application]
+
+config/name="Godot-Noa parallel bench"

@@ -145,6 +145,8 @@ TEST_CASE("[RenderRaytracing] BaseMaterial3D state survives the material paramet
 	state.emission_on_uv2 = true;
 	state.ambient_occlusion = true;
 	state.roughness_texture_channel = 4;
+	state.backlight = true;
+	state.subsurface_skin = true;
 
 	const int64_t packed = state.encode();
 	CHECK(packed > 0);
@@ -158,6 +160,10 @@ TEST_CASE("[RenderRaytracing] BaseMaterial3D state survives the material paramet
 	CHECK(decoded.uv2_vertex_transform);
 	CHECK_FALSE(decoded.proximity_fade);
 	CHECK(decoded.distance_fade_mode == 3);
+	CHECK(decoded.backlight);
+	CHECK_FALSE(decoded.subsurface);
+	CHECK(decoded.subsurface_skin);
+	CHECK_FALSE(decoded.transmittance);
 	CHECK(decoded.emission);
 	CHECK_FALSE(decoded.emission_add);
 	CHECK(decoded.emission_on_uv2);

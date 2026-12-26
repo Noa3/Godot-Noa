@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WorldPosition" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An exact position in a very large world, made of a cell and an offset inside the cell.
+	</brief_description>
+	<description>
+		A normal [Vector3] stores its numbers as 32-bit floats. Far from the zero point those numbers become coarse: about 1 mm at 10 km, 6 cm at 1000 km. A [WorldPosition] splits the position into a whole [member cell] (a cube of [method get_cell_size] meters) and an [member offset] inside that cell. The offset is always small, so the position is equally exact everywhere, and it needs no 64-bit floats, so it also works in the normal build and over the network.
+		Use it for everything that must be exact and does not live in the scene as a node: positions you save, send over the network, or compare. Positions of nodes stay normal [Vector3] values, close to the zero point, kept there by [FloatingOrigin]. Use [method FloatingOrigin.to_world_position] and [method FloatingOrigin.to_local] to convert.
+		The [member space_id] says which space the position is in (0 is the main world). Positions of different spaces cannot be measured against each other.
+		The cell size is the project setting [code]large_world/cell_size[/code] (default 1024, rounded to a power of two, needs a restart).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create" qualifiers="static">
+			<return type="WorldPosition" />
+			<param index="0" name="cell" type="Vector3i" />
+			<param index="1" name="offset" type="Vector3" />
+			<param index="2" name="space_id" type="int" default="0" />
+			<description>
+				Creates a position from a cell and an offset. An offset outside the cell is folded into the right cell.
+			</description>
+		</method>
+		<method name="distance_squared_to" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="other" type="WorldPosition" />
+			<description>
+				Returns the squared distance to [param other], calculated in 64-bit floats. Both positions must be in the same space.
+			</description>
+		</method>
+		<method name="distance_to" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="other" type="WorldPosition" />
+			<description>
+				Returns the distance to [param other], calculated in 64-bit floats. Both positions must be in the same space.
+			</description>
+		</method>
+		<method name="duplicate" qualifiers="const">
+			<return type="WorldPosition" />
+			<description>
+				Returns a copy of this position.
+			</description>
+		</method>
+		<method name="from_bytes" qualifiers="static">
+			<return type="WorldPosition" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+				Reads a position written by [method to_bytes]. Returns [code]null[/code] if the data is too short or of an unknown version.
+			</description>
+		</method>
+		<method name="from_doubles" qualifiers="static">
+			<return type="WorldPosition" />
+			<param index="0" name="x" type="float" />
+			<param index="1" name="y" type="float" />
+			<param index="2" name="z" type="float" />
+			<param index="3" name="space_id" type="int" default="0" />
+			<description>
+				Creates a position from three absolute coordinates in meters (GDScript numbers are 64-bit, so they are exact up to about 4e15).
+			</description>
+		</method>
+		<method name="get_cell_size" qualifiers="static">
+			<return type="float" />
+			<description>
+				Returns the size of one cell in meters (project setting [code]large_world/cell_size[/code]).
+			</description>
+		</method>
+		<method name="is_equal" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="other" type="WorldPosition" />
+			<description>
+				Returns [code]true[/code] if both positions are in the same space and have exactly the same cell and offset. Use this instead of [code]==[/code], which compares the objects, not their values.
+			</description>
+		</method>
+		<method name="is_equal_approx" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="other" type="WorldPosition" />
+			<param index="1" name="epsilon" type="float" default="0.001" />
+			<description>
+				Returns [code]true[/code] if both positions are in the same space and closer than [param epsilon] meters.
+			</description>
+		</method>
+		<method name="lerp_to" qualifiers="const">
+			<return type="WorldPosition" />
+			<param index="0" name="to" type="WorldPosition" />
+			<param index="1" name="weight" type="float" />
+			<description>
+				Returns the position between this one and [param to]. Exact over any distance, so it is safe for interpolating network states.
+			</description>
+		</method>
+		<method name="moved_by" qualifiers="const">
+			<return type="WorldPosition" />
+			<param index="0" name="delta" type="Vector3" />
+			<description>
+				Returns a new position that is [param delta] meters away from this one. The cell is adjusted if the offset leaves it.
+			</description>
+		</method>
+		<method name="relative_to" qualifiers="const">
+			<return type="Vector3" />
+			<param index="0" name="other" type="WorldPosition" />
+			<description>
+				Returns the exact vector from [param other] to this position. The difference is calculated in 64-bit floats, so it is precise when the two points are near each other, however far they are from the zero point. Both positions must be in the same space, otherwise an error is printed and a zero vector is returned.
+			</description>
+		</method>
+		<method name="to_bytes" qualifiers="const">
+			<return type="PackedByteArray" />
+			<description>
+				Returns the position as 29 bytes with a stable format (the first byte is the format version). Read it back with [method from_bytes].
+			</description>
+		</method>
+		<method name="to_doubles" qualifiers="const">
+			<return type="PackedFloat64Array" />
+			<description>
+				Returns the three absolute coordinates in meters as 64-bit floats.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="cell" type="Vector3i" setter="set_cell" getter="get_cell" default="Vector3i(0, 0, 0)">
+			The cell the position is in.
+		</member>
+		<member name="offset" type="Vector3" setter="set_offset" getter="get_offset" default="Vector3(0, 0, 0)">
+			The position inside the cell, between half the cell size below and half above zero. A value set outside this range moves the cell.
+		</member>
+		<member name="space_id" type="int" setter="set_space_id" getter="get_space_id" default="0">
+			The space the position is in. [code]0[/code] is the main world.
+		</member>
+	</members>
+</class>

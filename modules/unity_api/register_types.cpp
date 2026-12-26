@@ -45,9 +45,15 @@
 #include "editor/build_profiles.h"
 #include "editor/component_blocks.h"
 #include "editor/error_pause.h"
+#include "editor/extension_catalog.h"
 #include "editor/layer_matrix_editor.h"
+#include "editor/package_lock.h"
+#include "editor/package_manager.h"
+#include "editor/package_manager_dialog.h"
+#include "editor/package_restorer.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/prefab_tools.h"
+#include "editor/project_share.h"
 #endif
 
 void initialize_unity_api_module(ModuleInitializationLevel p_level) {
@@ -66,6 +72,11 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_ABSTRACT_CLASS(PackageManager);
+		GDREGISTER_ABSTRACT_CLASS(ExtensionCatalog);
+		GDREGISTER_ABSTRACT_CLASS(PackageLock);
+		GDREGISTER_ABSTRACT_CLASS(ProjectShare);
+		GDREGISTER_CLASS(PackageRestorer);
 		GDREGISTER_CLASS(AssetLabels);
 		Engine::get_singleton()->add_singleton(Engine::Singleton("AssetLabels", memnew(AssetLabels)));
 		GDREGISTER_CLASS(BuildProfilesExportPlugin);
@@ -78,6 +89,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		EditorPlugins::add_by_type<ComponentBlocksPlugin>();
 		EditorPlugins::add_by_type<ErrorPausePlugin>();
 		EditorPlugins::add_by_type<LayerMatrixPlugin>();
+		EditorPlugins::add_by_type<PackageManagerPlugin>();
 		EditorPlugins::add_by_type<PrefabToolsPlugin>();
 	}
 #endif

@@ -41,6 +41,7 @@
 #include "core/version.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/texture.h"
+#include "servers/rendering/rendering_rt_material_state.h"
 #include "servers/rendering/rendering_server.h"
 
 #include "modules/modules_enabled.gen.h" // For texture_streaming.
@@ -658,6 +659,8 @@ void BaseMaterial3D::init_shaders() {
 	shader_names->albedo_texture_size = "albedo_texture_size";
 	shader_names->z_clip_scale = "z_clip_scale";
 	shader_names->fov_override = "fov_override";
+
+	shader_names->rt_base_material_state = RTBaseMaterialState::PARAM_NAME;
 }
 
 HashMap<uint64_t, Ref<StandardMaterial3D>> BaseMaterial3D::materials_for_2d;
@@ -679,6 +682,29 @@ void BaseMaterial3D::_update_shader() {
 	MaterialKey mk = _compute_key();
 	if (mk == current_key) {
 		return; //no update required in the end
+	}
+
+	{
+		// State compiled into the generated code below, which the path tracer's fixed-function hit group never runs.
+		RTBaseMaterialState rt;
+		rt.uv1_triplanar = flags[FLAG_UV1_USE_TRIPLANAR];
+		rt.uv1_world_triplanar = flags[FLAG_UV1_USE_WORLD_TRIPLANAR];
+		rt.uv2_triplanar = flags[FLAG_UV2_USE_TRIPLANAR];
+		rt.uv2_world_triplanar = flags[FLAG_UV2_USE_WORLD_TRIPLANAR];
+		rt.uv2_vertex_transform = detail_uv == DETAIL_UV_2 && !flags[FLAG_UV2_USE_TRIPLANAR];
+		rt.proximity_fade = proximity_fade_enabled;
+		rt.distance_fade_mode = distance_fade;
+		rt.emission = features[FEATURE_EMISSION];
+		rt.emission_add = emission_op == EMISSION_OP_ADD;
+		rt.emission_on_uv2 = flags[FLAG_EMISSION_ON_UV2];
+		rt.orm = orm;
+		rt.ambient_occlusion = features[FEATURE_AMBIENT_OCCLUSION];
+		rt.roughness_texture_channel = roughness_texture_channel;
+		rt.backlight = features[FEATURE_BACKLIGHT];
+		rt.subsurface = features[FEATURE_SUBSURFACE_SCATTERING];
+		rt.subsurface_skin = features[FEATURE_SUBSURFACE_SCATTERING] && flags[FLAG_SUBSURFACE_MODE_SKIN];
+		rt.transmittance = features[FEATURE_SUBSURFACE_TRANSMITTANCE];
+		_material_set_param(shader_names->rt_base_material_state, rt.encode());
 	}
 
 	{
@@ -1171,8 +1197,14 @@ uniform vec2 heightmap_flip;
 )",
 				texfilter_height_str);
 	}
+	// Godot-Noa: Blend the three projections of a triplanar normal map in world (or object) space, see rendering/textures/triplanar/whiteout_normal_blend.
+	// Not with a detail layer: the detail normal map is combined with the base one in the tangent frame of the mesh.
+	const bool triplanar_whiteout_normal = flags[FLAG_UV1_USE_TRIPLANAR] && features[FEATURE_NORMAL_MAPPING] && !features[FEATURE_DETAIL] && GLOBAL_GET_CACHED(bool, "rendering/textures/triplanar/whiteout_normal_blend");
 	if (flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += "varying vec3 uv1_triplanar_pos;\n";
+	}
+	if (triplanar_whiteout_normal) {
+		code += "varying vec3 uv1_triplanar_normal;\n";
 	}
 	if (flags[FLAG_UV2_USE_TRIPLANAR]) {
 		code += "varying vec3 uv2_triplanar_pos;\n";
@@ -1438,6 +1470,10 @@ void vertex() {)";
 		code += R"(	uv1_power_normal /= dot(uv1_power_normal, vec3(1.0));
 	uv1_triplanar_pos *= vec3(1.0, -1.0, 1.0);
 )";
+		if (triplanar_whiteout_normal) {
+			// The surface normal in the space of the triplanar position (world or object), used to tilt the three projections.
+			code += flags[FLAG_UV1_USE_WORLD_TRIPLANAR] ? "	uv1_triplanar_normal = normal;\n" : "	uv1_triplanar_normal = normalize(NORMAL);\n";
+		}
 	}
 
 	if (flags[FLAG_UV2_USE_TRIPLANAR]) {
@@ -1750,7 +1786,44 @@ void fragment() {)";
 		code += R"(
 	// Normal Map: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (triplanar_whiteout_normal) {
+			// Whiteout blend of the three projections (Ben Golus, "Normal Mapping for a Triplanar Shader"), done in world or object space
+			// instead of in the tangent space of the mesh, which only fits the projection along the dominant axis.
+			// The result is handed to the renderer in the (interpolated) tangent frame of the mesh.
+			code += R"(	{
+		vec3 tp_n = normalize(uv1_triplanar_normal);
+		vec3 tp_x = texture(texture_normal, uv1_triplanar_pos.zy * vec2(-1.0, 1.0)).rgb;
+		vec3 tp_y = texture(texture_normal, uv1_triplanar_pos.xz).rgb;
+		vec3 tp_z = texture(texture_normal, uv1_triplanar_pos.xy).rgb;
+		tp_x.xy = tp_x.xy * 2.0 - 1.0;
+		tp_y.xy = tp_y.xy * 2.0 - 1.0;
+		tp_z.xy = tp_z.xy * 2.0 - 1.0;
+		tp_x.z = sqrt(max(0.0, 1.0 - dot(tp_x.xy, tp_x.xy)));
+		tp_y.z = sqrt(max(0.0, 1.0 - dot(tp_y.xy, tp_y.xy)));
+		tp_z.z = sqrt(max(0.0, 1.0 - dot(tp_z.xy, tp_z.xy)));
+		// Tilt each projection's tangent-space normal by the surface normal seen from that projection, then swizzle it back.
+		tp_x = vec3(tp_x.xy + vec2(-tp_n.z, tp_n.y), tp_x.z * tp_n.x);
+		tp_y = vec3(tp_y.xy + vec2(tp_n.x, -tp_n.z), tp_y.z * tp_n.y);
+		tp_z = vec3(tp_z.xy + tp_n.xy, tp_z.z * tp_n.z);
+		vec3 tp_world = tp_x.zyx * vec3(1.0, 1.0, -1.0) * uv1_power_normal.x + tp_y.xzy * vec3(1.0, 1.0, -1.0) * uv1_power_normal.y + tp_z * uv1_power_normal.z;
+		tp_world = normalize(tp_world);
+)";
+			if (!flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
+				code += "		tp_world = normalize(MODEL_NORMAL_MATRIX * tp_world);\n";
+			}
+			code += R"(		vec3 tp_view = normalize(mat3(VIEW_MATRIX) * tp_world);
+		// Hand the new normal to the renderer as a tangent-space normal in a tangent frame made here from the surface normal.
+		// The frame can be anything perpendicular to the normal, the result does not depend on it. The frame of the mesh would not do,
+		// it changes with the dominant axis from vertex to vertex.
+		vec3 tp_nv = normalize(NORMAL);
+		TANGENT = normalize(abs(tp_nv.x) > abs(tp_nv.z) ? vec3(-tp_nv.y, tp_nv.x, 0.0) : vec3(0.0, -tp_nv.z, tp_nv.y));
+		BINORMAL = cross(tp_nv, TANGENT);
+		vec2 tp_xy = vec2(dot(tp_view, TANGENT), dot(tp_view, BINORMAL));
+		tp_xy *= min(1.0, inversesqrt(max(dot(tp_xy, tp_xy), 1e-6)));
+		NORMAL_MAP = vec3(tp_xy * 0.5 + 0.5, 1.0);
+	}
+)";
+		} else if (flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	NORMAL_MAP = triplanar_texture(texture_normal, uv1_power_normal, uv1_triplanar_pos).rgb;\n";
 		} else {
 			code += "	NORMAL_MAP = texture(texture_normal, base_uv).rgb;\n";
@@ -2064,8 +2137,20 @@ void fragment() {)";
 				break; // Internal value, skip.
 		}
 
-		code += R"(	vec3 detail_norm = mix(NORMAL_MAP, detail_norm_tex.rgb, detail_tex.a);
-	NORMAL_MAP = mix(NORMAL_MAP, detail_norm, detail_mask_tex.r);
+		if (GLOBAL_GET_CACHED(bool, "rendering/textures/detail_normal/whiteout_blend")) {
+			// Godot-Noa: Lay the detail normal on top of the base normal (whiteout blend) instead of replacing it.
+			code += R"(	vec3 detail_base_n = vec3(NORMAL_MAP.xy * 2.0 - 1.0, 0.0);
+	detail_base_n.z = sqrt(max(0.0, 1.0 - dot(detail_base_n.xy, detail_base_n.xy)));
+	vec3 detail_n = vec3(detail_norm_tex.xy * 2.0 - 1.0, 0.0);
+	detail_n.z = sqrt(max(0.0, 1.0 - dot(detail_n.xy, detail_n.xy)));
+	detail_n = normalize(vec3(detail_base_n.xy + detail_n.xy, detail_base_n.z * detail_n.z));
+	vec3 detail_norm = mix(NORMAL_MAP, vec3(detail_n.xy * 0.5 + 0.5, 1.0), detail_tex.a);
+)";
+		} else {
+			code += R"(	vec3 detail_norm = mix(NORMAL_MAP, detail_norm_tex.rgb, detail_tex.a);
+)";
+		}
+		code += R"(	NORMAL_MAP = mix(NORMAL_MAP, detail_norm, detail_mask_tex.r);
 	ALBEDO.rgb = mix(ALBEDO.rgb, detail, detail_mask_tex.r);
 )";
 	}

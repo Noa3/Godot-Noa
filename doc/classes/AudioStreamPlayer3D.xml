@@ -108,11 +108,20 @@
 		<member name="playing" type="bool" setter="set_playing" getter="is_playing" default="false">
 			If [code]true[/code], audio is playing or is queued to be played (see [method play]).
 		</member>
+		<member name="priority" type="int" setter="set_priority" getter="get_priority" default="128">
+			How important this sound is, from [code]0[/code] (most important) to [code]255[/code]. Only used when [member ProjectSettings.audio/voices/max_real_voices] or [member ProjectSettings.audio/voices/max_per_sound] limit the number of voices: sounds with a lower number are kept, and among equal ones the louder sound at the listener. Muted sounds keep playing silently and come back in time.
+		</member>
 		<member name="stream" type="AudioStream" setter="set_stream" getter="get_stream">
 			The [AudioStream] resource to be played.
 		</member>
 		<member name="stream_paused" type="bool" setter="set_stream_paused" getter="get_stream_paused" default="false">
 			If [code]true[/code], the playback is paused. You can resume it by setting [member stream_paused] to [code]false[/code].
+		</member>
+		<member name="surround_center_level" type="float" setter="set_surround_center_level" getter="get_surround_center_level" default="1.0">
+			How much of this sound goes to the center speaker, from [code]0.0[/code] to [code]1.0[/code]. Only has an effect in the surround speaker modes (3.1, 5.1, 7.1). Turn it down for sounds that should not come out of the center speaker, which is often used for voices.
+		</member>
+		<member name="surround_lfe_level" type="float" setter="set_surround_lfe_level" getter="get_surround_lfe_level" default="1.0">
+			How much of this sound goes to the LFE speaker (the subwoofer), from [code]0.0[/code] to [code]1.0[/code]. Only has an effect in the surround speaker modes (3.1, 5.1, 7.1). Every 3D sound is sent to the subwoofer in full by default, which the subwoofer then filters. Set it to [code]0.0[/code] for sounds without any bass that should not rumble.
 		</member>
 		<member name="unit_size" type="float" setter="set_unit_size" getter="get_unit_size" default="10.0">
 			The factor for the attenuation effect. Higher values make the sound audible over a larger distance.

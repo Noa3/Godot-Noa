@@ -1,0 +1,12 @@
+; Godot-Noa test project for rendering/reflections/specular_dfg/height_correlated (see docs/godot-noa/SPECULAR_DFG.md)
+config_version=5
+
+[application]
+
+config/name="specular_dfg"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+reflections/specular_occlusion/enabled=false
+reflections/specular_dfg/height_correlated=false

@@ -1,0 +1,99 @@
+{
+	"name": "normal_curvature",
+	"node_position": {
+		"x": 0,
+		"y": 0
+	},
+	"parameters": {
+		"size": 10,
+		"strength": 1.0,
+		"width": 1.0
+	},
+	"seed_int": 0,
+	"shader_model": {
+		"code": [
+			"float $(name_uv)_c = $(name)_curv($uv);"
+		],
+		"global": "",
+		"inputs": [
+			{
+				"default": "vec3(0.5, 0.5, 0.0)",
+				"function": true,
+				"label": "",
+				"longdesc": "The normal map (Material Maker's internal format, see Texture Input)",
+				"name": "in",
+				"shortdesc": "Normal map",
+				"type": "rgb"
+			}
+		],
+		"instance": [
+			"float $(name)_curv(vec2 uv) {",
+			"\tfloat e = $width / $size;",
+			"\tfloat dx = $in(uv + vec2(e, 0.0)).x - $in(uv - vec2(e, 0.0)).x;",
+			"\tfloat dy = $in(uv + vec2(0.0, e)).y - $in(uv - vec2(0.0, e)).y;",
+			"\t// x and y of the internal format both rise with the height, so a bulge makes them fall away from it",
+			"\treturn (-dx - dy) * $strength * 0.5 / max($width, 0.001);",
+			"}"
+		],
+		"longdesc": "Edges (convex) and hollows (concave) of a normal map, for edge wear and dirt",
+		"name": "Normal Curvature",
+		"outputs": [
+			{
+				"f": "clamp($(name_uv)_c * 0.5 + 0.5, 0.0, 1.0)",
+				"longdesc": "Both, 0.5 where the surface is flat",
+				"shortdesc": "Curvature",
+				"type": "f"
+			},
+			{
+				"f": "clamp($(name_uv)_c, 0.0, 1.0)",
+				"longdesc": "Only the parts that bulge out",
+				"shortdesc": "Edges",
+				"type": "f"
+			},
+			{
+				"f": "clamp(-$(name_uv)_c, 0.0, 1.0)",
+				"longdesc": "Only the parts that sink in",
+				"shortdesc": "Hollows",
+				"type": "f"
+			}
+		],
+		"parameters": [
+			{
+				"default": 10,
+				"first": 6,
+				"label": "Size",
+				"last": 12,
+				"longdesc": "Resolution the slopes are compared at (a power of two)",
+				"name": "size",
+				"shortdesc": "Size",
+				"type": "size"
+			},
+			{
+				"control": "None",
+				"default": 1.0,
+				"label": "Width",
+				"longdesc": "Distance of the two samples, in pixels",
+				"max": 16.0,
+				"min": 0.25,
+				"name": "width",
+				"shortdesc": "Width",
+				"step": 0.05,
+				"type": "float"
+			},
+			{
+				"control": "None",
+				"default": 1.0,
+				"label": "Strength",
+				"longdesc": "How strongly curvature shows",
+				"max": 16.0,
+				"min": 0.0,
+				"name": "strength",
+				"shortdesc": "Strength",
+				"step": 0.01,
+				"type": "float"
+			}
+		],
+		"shortdesc": "Normal Curvature"
+	},
+	"type": "shader"
+}

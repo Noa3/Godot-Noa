@@ -158,6 +158,14 @@ void NavMeshQueries3D::map_query_path(NavMap3D *map, const Ref<NavigationPathQue
 	query_task.navigation_layers = p_query_parameters->get_navigation_layers();
 	query_task.callback = p_callback;
 
+	const real_t *layer_travel_costs = p_query_parameters->get_layer_travel_costs();
+	for (int i = 0; i < 32; i++) {
+		query_task.layer_travel_costs[i] = layer_travel_costs[i];
+		if (layer_travel_costs[i] >= 0.0) {
+			query_task.has_layer_travel_costs = true;
+		}
+	}
+
 	const TypedArray<RID> &_excluded_regions = p_query_parameters->get_excluded_regions();
 	const TypedArray<RID> &_included_regions = p_query_parameters->get_included_regions();
 
@@ -276,6 +284,19 @@ void NavMeshQueries3D::_query_task_find_start_end_positions(NavMeshPathQueryTask
 	}
 }
 
+// The travel cost of a region for a query. A cost given for a navigation layer of the region replaces the cost of the region.
+static real_t _query_task_get_travel_cost(const NavMeshQueries3D::NavMeshPathQueryTask3D &p_query_task, const NavBaseIteration3D *p_owner) {
+	if (p_query_task.has_layer_travel_costs) {
+		const uint32_t layers = p_owner->get_navigation_layers();
+		for (int i = 0; i < 32; i++) {
+			if ((layers & (1u << i)) && p_query_task.layer_travel_costs[i] >= 0.0) {
+				return p_query_task.layer_travel_costs[i];
+			}
+		}
+	}
+	return p_owner->get_travel_cost();
+}
+
 void NavMeshQueries3D::_query_task_search_polygon_connections(NavMeshPathQueryTask3D &p_query_task, const Connection &p_connection, uint32_t p_least_cost_id, const NavigationPoly &p_least_cost_poly, real_t p_poly_enter_cost, const Vector3 &p_end_point) {
 	const NavBaseIteration3D *connection_owner = p_connection.polygon->owner;
 	ERR_FAIL_NULL(connection_owner);
@@ -288,7 +309,7 @@ void NavMeshQueries3D::_query_task_search_polygon_connections(NavMeshPathQueryTa
 			&traversable_polys = p_query_task.path_query_slot->traversable_polys;
 	LocalVector<NavigationPoly> &navigation_polys = p_query_task.path_query_slot->path_corridor;
 
-	real_t poly_travel_cost = p_least_cost_poly.poly->owner->get_travel_cost();
+	real_t poly_travel_cost = _query_task_get_travel_cost(p_query_task, p_least_cost_poly.poly->owner);
 
 	Vector3 new_entry = Geometry3D::get_closest_point_to_segment(p_least_cost_poly.entry, p_connection.pathway_start, p_connection.pathway_end);
 	real_t new_traveled_distance = p_least_cost_poly.entry.distance_to(new_entry) * poly_travel_cost + p_poly_enter_cost + p_least_cost_poly.traveled_distance;
@@ -304,7 +325,7 @@ void NavMeshQueries3D::_query_task_search_polygon_connections(NavMeshPathQueryTa
 		neighbor_poly.traveled_distance = new_traveled_distance;
 		neighbor_poly.distance_to_destination =
 				new_entry.distance_to(p_end_point) *
-				connection_owner->get_travel_cost();
+				_query_task_get_travel_cost(p_query_task, connection_owner);
 		neighbor_poly.entry = new_entry;
 
 		if (neighbor_poly.traversable_poly_index != traversable_polys.INVALID_INDEX) {

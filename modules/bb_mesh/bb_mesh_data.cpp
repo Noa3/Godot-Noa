@@ -32,6 +32,7 @@
 
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
+#include "servers/rendering/rendering_server.h"
 
 #include <thirdparty/meshoptimizer/meshoptimizer.h>
 
@@ -238,75 +239,186 @@ Ref<BBMeshData> BBMeshData::build_from_mesh(const Ref<Mesh> &p_mesh, int p_surfa
 	data->indices = out_idx;
 	data->ranges = out_ranges;
 	data->bounds = out_bounds;
+	data->update_bounding_radius();
 	data->level_count = levels;
 	return data;
 }
 
-PackedInt32Array BBMeshData::select_indices(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px) const {
-	PackedInt32Array out;
+namespace {
+// Monotonic fast log2 (piecewise linear) and its exact inverse; only used for histogram binning.
+constexpr float HIST_LOG_MIN = -10.0f; // 2^-10 px
+constexpr float HIST_LOG_SPAN = 27.0f; // up to 2^17 px
+
+inline float fast_log2(float x) {
+	union {
+		float f;
+		uint32_t u;
+	} v = { x };
+	return (float)((int)(v.u >> 23) - 127) + (float)(v.u & 0x7FFFFF) * (1.0f / 8388608.0f);
+}
+
+inline float fast_exp2(float v) {
+	float e = Math::floor(v);
+	return Math::pow(2.0f, e) * (1.0f + (v - e));
+}
+
+// First bin index k with t_k >= value (t_k = threshold of bin k).
+inline int hist_bin_ceil(float p_value) {
+	if (p_value <= 0.0f) {
+		return 0;
+	}
+	if (p_value >= FLT_MAX) {
+		return BBMeshData::HIST_BINS;
+	}
+	float k = (fast_log2(p_value) - HIST_LOG_MIN) * (BBMeshData::HIST_BINS / HIST_LOG_SPAN);
+	return CLAMP((int)Math::ceil(k), 0, BBMeshData::HIST_BINS);
+}
+} //namespace
+
+const RenderingServerTypes::SurfaceData &BBMeshData::get_surface_cache() const {
+	if (!surface_cache_valid) {
+		Array arrays = surface_arrays.duplicate();
+		PackedInt32Array dummy;
+		dummy.resize(3);
+		dummy.fill(0);
+		arrays[Mesh::ARRAY_INDEX] = dummy;
+		RS::get_singleton()->mesh_create_surface_data_from_arrays(&surface_cache, RSE::PRIMITIVE_TRIANGLES, arrays, Array(), Dictionary(), RSE::ARRAY_FLAG_USE_DYNAMIC_UPDATE);
+		surface_cache_valid = true;
+	}
+	return surface_cache;
+}
+
+void BBMeshData::update_bounding_radius() {
+	float r = 0.0f;
+	const int n = bounds.size() / BOUNDS_STRIDE;
+	const float *b = bounds.ptr();
+	for (int i = 0; i < n; i++) {
+		const float *s = b + i * BOUNDS_STRIDE;
+		r = MAX(r, Vector3(s[0], s[1], s[2]).length() + s[3]);
+	}
+	bounding_radius = r;
+}
+
+// A cluster is selected iff its own projected error <= threshold < its parent's projected error.
+// With d = distance to the bounding sphere center: err * f / (d - r) <= thr  <=>  d >= r + err * f / thr.
+// Compared on squared distances, so no square root per cluster.
+int BBMeshData::select_into(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, uint8_t *r_out, bool p_index16) const {
 	const int n = get_cluster_count();
 	const float *b = bounds.ptr();
 	const int32_t *rg = ranges.ptr();
 	const int32_t *ix = indices.ptr();
-	auto projected = [&](const float *s) -> float {
-		if (s[4] >= FLT_MAX) {
-			return FLT_MAX;
-		}
-		float d = Vector3(s[0], s[1], s[2]).distance_to(p_camera_local) - s[3];
-		d = MAX(d, 0.0001f);
-		return s[4] * p_pixel_factor / d;
-	};
+	const float k = p_pixel_factor / MAX(p_threshold_px, 1e-6f);
+	int out = 0;
 	for (int i = 0; i < n; i++) {
-		const float *self = b + i * BOUNDS_STRIDE;
-		const float *par = self + 5;
-		if (projected(self) <= p_threshold_px && projected(par) > p_threshold_px) {
-			int off = out.size();
-			out.resize(off + rg[i * 2 + 1]);
-			int32_t *w = out.ptrw() + off;
-			for (int t = 0; t < rg[i * 2 + 1]; t++) {
-				w[t] = ix[rg[i * 2] + t];
+		const float *s = b + i * BOUNDS_STRIDE;
+		const float dx = s[0] - p_camera_local.x, dy = s[1] - p_camera_local.y, dz = s[2] - p_camera_local.z;
+		const float d2 = dx * dx + dy * dy + dz * dz;
+		if (s[4] > 0.0f) {
+			const float need = s[3] + s[4] * k;
+			if (d2 < need * need) {
+				continue; // Too coarse for this distance.
 			}
 		}
+		if (s[9] < FLT_MAX) {
+			const float px = s[5] - p_camera_local.x, py = s[6] - p_camera_local.y, pz = s[7] - p_camera_local.z;
+			const float pd2 = px * px + py * py + pz * pz;
+			const float pneed = s[8] + s[9] * k;
+			if (pd2 >= pneed * pneed) {
+				continue; // The parent is already good enough.
+			}
+		}
+		const int32_t *src = ix + rg[i * 2];
+		const int cnt = rg[i * 2 + 1];
+		if (p_index16) {
+			uint16_t *w = reinterpret_cast<uint16_t *>(r_out) + out;
+			for (int t = 0; t < cnt; t++) {
+				w[t] = (uint16_t)src[t];
+			}
+		} else {
+			memcpy(reinterpret_cast<uint32_t *>(r_out) + out, src, sizeof(int32_t) * cnt);
+		}
+		out += cnt;
 	}
 	return out;
 }
 
+PackedInt32Array BBMeshData::select_indices(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px) const {
+	PackedInt32Array out;
+	out.resize(indices.size());
+	int n = select_into(p_camera_local, p_pixel_factor, p_threshold_px, reinterpret_cast<uint8_t *>(out.ptrw()), false);
+	out.resize(n);
+	return out;
+}
+
 int BBMeshData::count_selected_triangles(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px) const {
-	int total = 0;
 	const int n = get_cluster_count();
 	const float *b = bounds.ptr();
 	const int32_t *rg = ranges.ptr();
-	auto projected = [&](const float *s) -> float {
-		if (s[4] >= FLT_MAX) {
-			return FLT_MAX;
-		}
-		float d = MAX(Vector3(s[0], s[1], s[2]).distance_to(p_camera_local) - s[3], 0.0001f);
-		return s[4] * p_pixel_factor / d;
-	};
+	const float k = p_pixel_factor / MAX(p_threshold_px, 1e-6f);
+	int total = 0;
 	for (int i = 0; i < n; i++) {
-		const float *self = b + i * BOUNDS_STRIDE;
-		if (projected(self) <= p_threshold_px && projected(self + 5) > p_threshold_px) {
-			total += rg[i * 2 + 1] / 3;
+		const float *s = b + i * BOUNDS_STRIDE;
+		const float dx = s[0] - p_camera_local.x, dy = s[1] - p_camera_local.y, dz = s[2] - p_camera_local.z;
+		if (s[4] > 0.0f) {
+			const float need = s[3] + s[4] * k;
+			if (dx * dx + dy * dy + dz * dz < need * need) {
+				continue;
+			}
 		}
+		if (s[9] < FLT_MAX) {
+			const float px = s[5] - p_camera_local.x, py = s[6] - p_camera_local.y, pz = s[7] - p_camera_local.z;
+			const float pneed = s[8] + s[9] * k;
+			if (px * px + py * py + pz * pz >= pneed * pneed) {
+				continue;
+			}
+		}
+		total += rg[i * 2 + 1] / 3;
 	}
 	return total;
 }
 
-float BBMeshData::find_threshold_for_budget(const Vector3 &p_camera_local, float p_pixel_factor, int p_triangle_budget) const {
-	// The triangle count falls as the threshold rises; find the smallest threshold that fits the budget.
-	float lo = 0.001f, hi = 100000.0f;
-	if (count_selected_triangles(p_camera_local, p_pixel_factor, lo) <= p_triangle_budget) {
-		return lo;
-	}
-	for (int i = 0; i < 40; i++) {
-		float mid = Math::sqrt(lo * hi);
-		if (count_selected_triangles(p_camera_local, p_pixel_factor, mid) <= p_triangle_budget) {
-			hi = mid;
-		} else {
-			lo = mid;
+void BBMeshData::add_to_histogram(const Vector3 &p_camera_local, float p_pixel_factor, int64_t *r_diff) const {
+	const int n = get_cluster_count();
+	const float *b = bounds.ptr();
+	const int32_t *rg = ranges.ptr();
+	auto projected = [&](const float *s) -> float {
+		if (s[4] <= 0.0f) {
+			return 0.0f;
+		}
+		if (s[4] >= FLT_MAX) {
+			return FLT_MAX;
+		}
+		const float dx = s[0] - p_camera_local.x, dy = s[1] - p_camera_local.y, dz = s[2] - p_camera_local.z;
+		const float d = MAX(Math::sqrt(dx * dx + dy * dy + dz * dz) - s[3], 0.0001f);
+		return s[4] * p_pixel_factor / d;
+	};
+	for (int i = 0; i < n; i++) {
+		const float *s = b + i * BOUNDS_STRIDE;
+		const int lo = hist_bin_ceil(projected(s));
+		const int hi = hist_bin_ceil(projected(s + 5));
+		if (hi > lo) {
+			const int64_t tris = rg[i * 2 + 1] / 3;
+			r_diff[lo] += tris;
+			r_diff[hi] -= tris;
 		}
 	}
-	return hi;
+}
+
+float BBMeshData::threshold_from_histogram(const int64_t *p_diff, int64_t p_triangle_budget) {
+	int64_t run = 0;
+	for (int k = 0; k < HIST_BINS; k++) {
+		run += p_diff[k];
+		if (run <= p_triangle_budget) {
+			return fast_exp2(HIST_LOG_MIN + k * (HIST_LOG_SPAN / HIST_BINS));
+		}
+	}
+	return fast_exp2(HIST_LOG_MIN + HIST_LOG_SPAN);
+}
+
+float BBMeshData::find_threshold_for_budget(const Vector3 &p_camera_local, float p_pixel_factor, int p_triangle_budget) const {
+	int64_t diff[HIST_BINS + 1] = {};
+	add_to_histogram(p_camera_local, p_pixel_factor, diff);
+	return threshold_from_histogram(diff, p_triangle_budget);
 }
 
 int BBMeshData::get_full_index_count() const {

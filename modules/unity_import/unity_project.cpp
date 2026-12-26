@@ -1,0 +1,250 @@
+/**************************************************************************/
+/*  unity_project.cpp                                                     */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "unity_project.h"
+
+#include "unity_yaml.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/config_file.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/os/os.h"
+#include "core/version.h"
+
+Mutex UnityProject::mutex;
+HashMap<String, String> UnityProject::guid_to_path;
+HashMap<String, Dictionary> UnityProject::meta_cache;
+bool UnityProject::scanned = false;
+uint64_t UnityProject::last_scan_msec = 0;
+
+const char *UnityProject::BUILTIN_EXTRA_GUID = "0000000000000000f000000000000000";
+
+static bool _skip_dir(const String &p_name) {
+	return p_name.begins_with(".") || p_name == "Temp" || p_name == "Logs" || p_name == "obj" || p_name == "Library";
+}
+
+void UnityProject::_scan_dir(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	if (da->file_exists(".gdignore")) {
+		return;
+	}
+	da->list_dir_begin();
+	String name = da->get_next();
+	Vector<String> subdirs;
+	while (!name.is_empty()) {
+		if (da->current_is_dir()) {
+			if (!_skip_dir(name)) {
+				subdirs.push_back(name);
+			}
+		} else if (name.ends_with(".meta")) {
+			const String meta_path = p_dir.path_join(name);
+			Ref<FileAccess> f = FileAccess::open(meta_path, FileAccess::READ);
+			if (f.is_valid()) {
+				// The GUID is always one of the first lines.
+				for (int i = 0; i < 12 && !f->eof_reached(); i++) {
+					String line = f->get_line();
+					if (line.begins_with("guid:")) {
+						String guid = line.substr(5).strip_edges();
+						if (!guid.is_empty()) {
+							guid_to_path[guid] = meta_path.substr(0, meta_path.length() - 5);
+						}
+						break;
+					}
+				}
+			}
+		}
+		name = da->get_next();
+	}
+	da->list_dir_end();
+	for (const String &s : subdirs) {
+		_scan_dir(p_dir.path_join(s));
+	}
+}
+
+void UnityProject::invalidate() {
+	MutexLock lock(mutex);
+	scanned = false;
+	meta_cache.clear();
+}
+
+String UnityProject::get_path(const String &p_guid) {
+	if (p_guid.is_empty()) {
+		return String();
+	}
+	MutexLock lock(mutex);
+	if (!scanned) {
+		guid_to_path.clear();
+		_scan_dir("res://");
+		scanned = true;
+		last_scan_msec = OS::get_singleton()->get_ticks_msec();
+	}
+	const String *p = guid_to_path.getptr(p_guid);
+	if (!p) {
+		// Possibly a newly added asset; rescan at most every few seconds.
+		const uint64_t now = OS::get_singleton()->get_ticks_msec();
+		if (now - last_scan_msec > 5000) {
+			_scan_dir("res://");
+			last_scan_msec = now;
+			p = guid_to_path.getptr(p_guid);
+		}
+	}
+	return p ? *p : String();
+}
+
+Dictionary UnityProject::get_meta(const String &p_asset_path) {
+	{
+		MutexLock lock(mutex);
+		const Dictionary *d = meta_cache.getptr(p_asset_path);
+		if (d) {
+			return *d;
+		}
+	}
+	Dictionary meta = UnityYAML::parse_map_file(p_asset_path + ".meta");
+	MutexLock lock(mutex);
+	meta_cache[p_asset_path] = meta;
+	return meta;
+}
+
+String UnityProject::get_sub_asset_name(const String &p_asset_path, int64_t p_file_id) {
+	Dictionary meta = get_meta(p_asset_path);
+	Dictionary importer;
+	for (const Variant &key : meta.get_key_list()) {
+		if (String(key).ends_with("Importer") && meta[key].get_type() == Variant::DICTIONARY) {
+			importer = meta[key];
+		}
+	}
+	if (importer.has("fileIDToRecycleName") && importer["fileIDToRecycleName"].get_type() == Variant::DICTIONARY) {
+		Dictionary table = importer["fileIDToRecycleName"];
+		const String key = itos(p_file_id);
+		if (table.has(key)) {
+			return table[key];
+		}
+	}
+	if (importer.has("internalIDToNameTable") && importer["internalIDToNameTable"].get_type() == Variant::ARRAY) {
+		Array table = importer["internalIDToNameTable"];
+		for (const Variant &entry : table) {
+			if (entry.get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary e = entry;
+			if (e.has("first") && e["first"].get_type() == Variant::DICTIONARY) {
+				Dictionary first = e["first"];
+				for (const Variant &k : first.get_key_list()) {
+					if (UnityYAML::to_int(first[k]) == p_file_id) {
+						return e.get("second", "");
+					}
+				}
+			}
+		}
+	}
+	return String();
+}
+
+bool UnityProject::is_unity_project(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	return da->dir_exists(p_dir.path_join("Assets")) && da->file_exists(p_dir.path_join("ProjectSettings").path_join("ProjectVersion.txt"));
+}
+
+Error UnityProject::prepare_godot_project(const String &p_dir) {
+	ERR_FAIL_COND_V(!is_unity_project(p_dir), ERR_FILE_NOT_FOUND);
+
+	String product_name = p_dir.get_file();
+	String unity_version;
+	{
+		Dictionary version = UnityYAML::parse_map_file(p_dir.path_join("ProjectSettings/ProjectVersion.txt"));
+		unity_version = version.get("m_EditorVersion", "");
+	}
+	{
+		Vector<UnityYAML::Document> docs;
+		if (UnityYAML::parse_file(p_dir.path_join("ProjectSettings/ProjectSettings.asset"), docs) == OK) {
+			for (const UnityYAML::Document &d : docs) {
+				if (d.type_name == "PlayerSettings" && d.data.has("productName")) {
+					String n = d.data["productName"];
+					if (!n.strip_edges().is_empty()) {
+						product_name = n;
+					}
+				}
+			}
+		}
+	}
+	String main_scene;
+	{
+		Vector<UnityYAML::Document> docs;
+		if (UnityYAML::parse_file(p_dir.path_join("ProjectSettings/EditorBuildSettings.asset"), docs) == OK) {
+			for (const UnityYAML::Document &d : docs) {
+				if (d.type_name != "EditorBuildSettings" || !d.data.has("m_Scenes")) {
+					continue;
+				}
+				Array scenes = d.data["m_Scenes"];
+				for (const Variant &s : scenes) {
+					Dictionary sd = s;
+					if (UnityYAML::to_int(sd.get("enabled", 0)) != 0 && String(sd.get("path", "")).begins_with("Assets/")) {
+						main_scene = "res://" + String(sd["path"]);
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	// Keep the engine away from Unity's generated folders.
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	for (const String ignored : { "Library", "Temp", "Logs", "obj", "UserSettings", "Builds", "Build" }) {
+		const String dir = p_dir.path_join(ignored);
+		if (da->dir_exists(dir) && !da->file_exists(dir.path_join(".gdignore"))) {
+			Ref<FileAccess> f = FileAccess::open(dir.path_join(".gdignore"), FileAccess::WRITE);
+		}
+	}
+
+	const String project_file = p_dir.path_join("project.godot");
+	ERR_FAIL_COND_V_MSG(da->file_exists(project_file), ERR_ALREADY_EXISTS, "project.godot already exists.");
+
+	Ref<FileAccess> f = FileAccess::open(project_file, FileAccess::WRITE);
+	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_CANT_CREATE, "Cannot write " + project_file);
+	f->store_line("; Created by Godot-Noa from a Unity project. Unity version: " + unity_version);
+	f->store_line("config_version=5");
+	f->store_line("");
+	f->store_line("[application]");
+	f->store_line("");
+	f->store_line("config/name=\"" + product_name.c_escape() + "\"");
+	if (!main_scene.is_empty()) {
+		f->store_line("run/main_scene=\"" + main_scene.c_escape() + "\"");
+	}
+	f->store_line("config/features=PackedStringArray(\"" GODOT_VERSION_BRANCH "\", \"Forward Plus\")");
+	f->store_line("");
+	f->store_line("[unity_import]");
+	f->store_line("");
+	f->store_line("source_unity_version=\"" + unity_version.c_escape() + "\"");
+	return OK;
+}

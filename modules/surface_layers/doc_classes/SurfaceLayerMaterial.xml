@@ -75,6 +75,9 @@
 		<member name="uv_scale" type="float" setter="set_uv_scale" getter="get_uv_scale" default="0.5">
 			Repeats of the textures per meter.
 		</member>
+		<member name="world_origin_parameter" type="StringName" setter="set_world_origin_parameter" getter="get_world_origin_parameter" default="&amp;&quot;&quot;">
+			Name of the global shader parameter ([code]vec3[/code]) that holds the zero point of a [FloatingOrigin] (set [member FloatingOrigin.shader_parameter] to the same name and add the parameter in the project's shader globals). The noise, the world space texture and the height limits then use the position in the whole world, so the layer does not jump when the world is shifted. Empty: positions are used as they are.
+		</member>
 		<member name="world_space" type="bool" setter="set_world_space" getter="get_world_space" default="false">
 			If [code]true[/code], the textures are mapped in world space (they continue across meshes but slide when the object moves). If [code]false[/code], they are mapped in the space of the mesh and move with it.
 		</member>

@@ -1,0 +1,9 @@
+; Engine configuration file.
+; Test project for tools/godot-noa/test_compress_files.py (Godot-Noa: Compress Files).
+
+config_version=5
+
+[application]
+
+config/name="CompressFilesTest"
+run/main_scene="res://main.tscn"

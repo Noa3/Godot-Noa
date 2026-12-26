@@ -59,4 +59,4 @@ The editor and the project manager show the gold cat head with a light shimmer. 
 
 ## Test project
 
-`tests/boot_splash/` (run `python3 make_fixtures.py` first): the main scene references 24 `.slow` files whose loader takes 250 ms each (stand-in for big textures). Open it with different `application/boot_splash/*` values, `--verbose` and `BOOT_SPLASH_QUIT_AFTER_MSEC=1500`.
+`tools/godot-noa/tests/boot_splash/` (run `python3 make_fixtures.py` first): the main scene references 24 `.slow` files whose loader takes 250 ms each (stand-in for big textures). Open it with different `application/boot_splash/*` values, `--verbose` and `BOOT_SPLASH_QUIT_AFTER_MSEC=1500`.

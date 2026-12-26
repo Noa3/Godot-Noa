@@ -27,7 +27,7 @@
 #pragma dxc diagnostic push
 #pragma dxc diagnostic ignored "-Wambig-lit-shift"
 #endif //__hlsl_dx_compiler
-#include "ffx_core.h"
+#include "../ffx_core.h"
 #ifdef __hlsl_dx_compiler
 #pragma dxc diagnostic pop
 #endif //__hlsl_dx_compiler

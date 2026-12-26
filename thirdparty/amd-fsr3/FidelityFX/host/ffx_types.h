@@ -82,12 +82,12 @@
 /// Maximum supported number of simultaneously bound SRVs.
 ///
 /// @ingroup Defines
-#define FFX_MAX_NUM_SRVS            64
+#define FFX_MAX_NUM_SRVS            16
 
 /// Maximum supported number of simultaneously bound UAVs.
 ///
 /// @ingroup Defines
-#define FFX_MAX_NUM_UAVS            64
+#define FFX_MAX_NUM_UAVS            16
 
 /// Maximum number of constant buffers bound.
 ///

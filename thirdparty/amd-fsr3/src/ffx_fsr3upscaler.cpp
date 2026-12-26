@@ -24,6 +24,13 @@
 #include <cmath>        // for fabs, abs, sinf, sqrt, etc.
 #include <string.h>     // for memset
 #include <cfloat>       // for FLT_EPSILON
+#include <cwchar>       // for wcscpy and wcscmp
+
+// The MSVC "secure" CRT helpers and _countof are not available on other compilers.
+#ifndef _MSC_VER
+#define wcscpy_s(dst, src) wcscpy((dst), (src))
+#define _countof(a) (sizeof(a) / sizeof((a)[0]))
+#endif
 #include <FidelityFX/host/ffx_fsr3upscaler.h>
 
 #define FFX_CPU

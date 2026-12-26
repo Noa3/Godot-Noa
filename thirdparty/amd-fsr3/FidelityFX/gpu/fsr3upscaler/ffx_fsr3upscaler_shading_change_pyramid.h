@@ -273,7 +273,7 @@ FfxFloat16x4 SpdReduce4H(FfxFloat16x4 v0, FfxFloat16x4 v1, FfxFloat16x4 v2, FfxF
 }
 #endif
 
-#include "spd/ffx_spd.h"
+#include "../spd/ffx_spd.h"
 
 void ComputeShadingChangePyramid(FfxUInt32x3 WorkGroupId, FfxUInt32 LocalThreadIndex)
 {

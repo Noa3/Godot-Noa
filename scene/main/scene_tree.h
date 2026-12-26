@@ -211,6 +211,7 @@ private:
 	Color debug_collision_contact_color;
 	Color debug_paths_color;
 	float debug_paths_width = 1.0f;
+	bool trim_after_scene_change = true; // Godot-Noa, see docs/godot-noa/MEMORY.md.
 	Ref<ArrayMesh> debug_contact_mesh;
 	Ref<Material> debug_paths_material;
 	Ref<Material> collision_material;

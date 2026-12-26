@@ -1248,6 +1248,11 @@ PackedByteArray OS_Windows::string_to_multibyte(const String &p_encoding, const 
 	return ret;
 }
 
+bool OS_Windows::trim_memory() {
+	// Godot-Noa: the C runtime allocates from the process heap; compacting it lets Windows take back freed pages.
+	return HeapCompact(GetProcessHeap(), 0) != 0;
+}
+
 Dictionary OS_Windows::get_memory_info() const {
 	Dictionary meminfo;
 

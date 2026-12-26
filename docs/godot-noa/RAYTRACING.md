@@ -149,8 +149,9 @@ never set that parameter, so those switches were always off in the path tracer; 
 `BaseMaterial3D::_update_shader`.
 
 - Back lighting: the backlight colour leaks light past the terminator, like the rasterizer (the backlight texture is not used).
-- Transmittance: approximated as backlight tinted with the transmittance colour; thin objects (small depth) let more through, boost lifts it. There is no real thickness measurement.
+- Transmittance: same model as the rasterizer's `SSS()`: a Gaussian of the distance the light travels inside the object (`exp(-(8.25 * t / depth)^2)`, or the multi-Gaussian skin profile in skin mode), times `clamp(boost - NdotL, 0, 1) / pi`, tinted with the transmittance colour and albedo. The rasterizer reads the distance from the shadow map; the path tracer traces a ray from the surface along the light direction and takes the distance to where it leaves the object (`lights_translucent_thickness()`), then casts the shadow ray from that exit point. Thick parts (a head seen from the shadow side) get nothing, thin parts (ears, nose edge, leaves) glow. It costs one extra ray per light sample, only on surfaces with transmittance and only where `NdotL < boost`. Earlier versions folded transmittance into the backlight, which added a flat glow everywhere and turned skin orange.
 - Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer adds an albedo-coloured soft glow past the terminator (redder in skin mode). Exact blur radii are not reproduced.
+- Rim (`rim`, `rim_tint`): not implemented in the path tracer (known gap).
 
 Test: lavapipe sphere lit from behind, mean colour of the dark side: none 0.7/0.5/0.4, backlight 10.8/3.3/1.6, SSS 9.0/3.3/1.9, skin 9.0/2.1/0.9, transmittance 13.0/3.0/1.7 (8 bit).
 

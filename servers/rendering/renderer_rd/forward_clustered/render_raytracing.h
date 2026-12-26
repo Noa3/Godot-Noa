@@ -219,8 +219,12 @@ struct alignas(16) RT_MaterialData {
 	float emission_indirect; // BaseMaterial3D emission_indirect_energy: emission weight on indirect paths.
 	float backlight_color[3]; // Light leaking through from behind: BaseMaterial3D backlight plus transmittance, linear.
 	float subsurface_strength; // BaseMaterial3D subsurface_scattering_strength, 0 = off. Tints the albedo-coloured backlight.
+	float transmittance_color[4]; // BaseMaterial3D transmittance_color, linear rgb and strength (alpha); alpha 0 = off.
+	float transmittance_depth; // BaseMaterial3D transmittance_depth.
+	float transmittance_boost; // BaseMaterial3D transmittance_boost.
+	float transmittance_padding[2];
 };
-static_assert(sizeof(RT_MaterialData) == 144, "RT_MaterialData must be 144 bytes for std430, with every bitfield struct in one uint");
+static_assert(sizeof(RT_MaterialData) == 176, "RT_MaterialData must be 176 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");
 
 // p_value clamped to [0, 1] as GLSL unpackUnorm4x8() reads one byte.

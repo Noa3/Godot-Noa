@@ -432,6 +432,72 @@ void lights_translucent_shadow_start(inout vec3 p_origin, vec3 p_dir, inout floa
 	}
 }
 
+// Transmittance (BaseMaterial3D transmittance_*), the same model as raster's SSS(): a Gaussian of the distance the
+// light travels inside the object, times clamp(boost - NdotL, 0, 1) / pi. Raster reads that distance from the shadow
+// map; here a ray along the light direction finds where it leaves the object. Thick parts get nothing, so the shadow
+// side of a head stays dark and only ears, fingers and thin edges glow. The shadow ray then starts at the exit point.
+
+// Distance to the first surface along p_dir (where the light leaves the object), or -1 if there is none within p_max.
+float lights_translucent_thickness(vec3 p_origin, vec3 p_dir, float p_max) {
+	rayQueryEXT rq;
+	rayQueryInitializeEXT(rq, tlas, gl_RayFlagsOpaqueEXT, RT_SHADOW_GROUPS_MASK, p_origin, 0.001, p_dir, p_max);
+	while (rayQueryProceedEXT(rq)) {
+	}
+	if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
+		return rayQueryGetIntersectionTEXT(rq, true);
+	}
+	return -1.0;
+}
+
+// Raster's profile as a function of the thickness t; rgb already holds the strength.
+vec3 lights_transmittance_profile(MaterialProperties material, float t) {
+	float d = (8.25 / material.transmittanceDepth) * t;
+	float dd = -d * d;
+	if (material.transmittanceSkin) {
+		return (vec3(0.233, 0.455, 0.649) * exp(dd / 0.0064) +
+				       vec3(0.1, 0.336, 0.344) * exp(dd / 0.0484) +
+				       vec3(0.118, 0.198, 0.0) * exp(dd / 0.187) +
+				       vec3(0.113, 0.007, 0.007) * exp(dd / 0.567) +
+				       vec3(0.358, 0.004, 0.0) * exp(dd / 1.99) +
+				       vec3(0.078, 0.0, 0.0) * exp(dd / 7.41)) *
+				material.transmittanceColor.a;
+	}
+	return exp(dd) * material.transmittanceColor.rgb * material.transmittanceColor.a;
+}
+
+// Diffuse weight of the transmittance term for light direction L and the shadow ray (origin, distance) that
+// belongs to it. False when the material has none or the light is blocked by the thickness.
+bool lights_transmittance_setup(vec3 p_hit_pos, vec3 N, vec3 L, float p_light_dist, MaterialProperties material,
+		out vec3 r_weight, out vec3 r_origin, out float r_dist) {
+	r_weight = vec3(0.0);
+	r_origin = p_hit_pos;
+	r_dist = p_light_dist;
+	if (material.transmittanceColor.a <= 0.0) {
+		return false;
+	}
+	float NdotL = dot(N, L);
+	float facing = clamp(material.transmittanceBoost - NdotL, 0.0, 1.0);
+	if (facing <= 0.0) {
+		return false;
+	}
+	float t = 0.0;
+	if (NdotL < 0.0) {
+		// Past this the profile is below 1e-8 even for skin.
+		float cutoff = min(material.transmittanceDepth * (material.transmittanceSkin ? 1.6 : 0.55), p_light_dist);
+		t = lights_translucent_thickness(p_hit_pos, L, cutoff);
+		if (t < 0.0) {
+			return false;
+		}
+		r_origin = p_hit_pos + L * (t + 0.002);
+		r_dist = p_light_dist - t - 0.002;
+		if (r_dist <= 0.0) {
+			return false;
+		}
+	}
+	r_weight = lights_transmittance_profile(material, t) * (facing * ONE_OVER_PI) * material.baseColor * (1.0 - material.metalness);
+	return true;
+}
+
 // Unweighted contribution of one omni or spot light, one shadow ray.
 vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V, MaterialProperties material,
 		inout uint rng_state, bool is_indirect_bounce, uint p_receiver_shadow_mask) {
@@ -484,6 +550,13 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 	lights_translucent_shadow_start(shadow_origin, L, shadow_dist, N, material);
 	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_dist, p_receiver_shadow_mask, rng_state);
 
+	vec3 transmit_weight, transmit_origin;
+	float transmit_dist;
+	vec3 transmit_light = vec3(0.0);
+	if (lights_transmittance_setup(hit_pos, N, L, shadow_dist, material, transmit_weight, transmit_origin, transmit_dist)) {
+		transmit_light = transmit_weight * lights_shadow_transmittance(light, transmit_origin, L, transmit_dist, p_receiver_shadow_mask, rng_state);
+	}
+
 	// Evaluate BRDF (diffuse incl. backlight, specular separately for specular_amount control).
 	vec3 brdf_diffuse, brdf_specular;
 	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);
@@ -499,7 +572,7 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 	float indirect_mul = is_indirect_bounce ? light.indirect_energy : 1.0;
 
 	// NdotL is already included in brdf_value.
-	return brdf_value * light.emission * projector_color * shadow_transmittance * atten * indirect_mul;
+	return (brdf_value * shadow_transmittance + transmit_light) * light.emission * projector_color * atten * indirect_mul;
 }
 
 // Unweighted contribution of one directional light, one shadow ray.
@@ -518,6 +591,13 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 	lights_translucent_shadow_start(shadow_origin, L, shadow_max, N, material);
 	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_max, p_receiver_shadow_mask, rng_state);
 
+	vec3 transmit_weight, transmit_origin;
+	float transmit_dist;
+	vec3 transmit_light = vec3(0.0);
+	if (lights_transmittance_setup(hit_pos, N, L, ls.max_distance, material, transmit_weight, transmit_origin, transmit_dist)) {
+		transmit_light = transmit_weight * lights_shadow_transmittance(light, transmit_origin, L, transmit_dist, p_receiver_shadow_mask, rng_state);
+	}
+
 	vec3 brdf_diffuse, brdf_specular;
 	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);
 
@@ -526,7 +606,7 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 
 	float indirect_mul = is_indirect_bounce ? light.indirect_energy : 1.0;
 
-	return brdf_value * light.emission * shadow_transmittance * indirect_mul;
+	return (brdf_value * shadow_transmittance + transmit_light) * light.emission * indirect_mul;
 }
 
 // NEE with one shadow ray to a single light selected among all lights.

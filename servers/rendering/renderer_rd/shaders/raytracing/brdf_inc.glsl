@@ -291,6 +291,10 @@ struct MaterialProperties {
 
 	float3 energyCompensation; // Godot's DFG multiscatter compensation: 1 + F0 * (1 / dfg.y - 1).
 	float3 backlight; // BACKLIGHT; light leaking through from behind the surface.
+	float4 transmittanceColor; // Linear rgb, strength in alpha; alpha 0 = off. See lights_transmittance_term().
+	float transmittanceDepth;
+	float transmittanceBoost;
+	bool transmittanceSkin; // SSS skin profile instead of a single Gaussian.
 	uint diffuseMode; // GODOT_DIFFUSE_*
 	uint specularMode; // GODOT_SPECULAR_*
 };
@@ -973,7 +977,7 @@ float3 godotSpecularNdotL(const BrdfData data, uint specularMode, float3 energyC
 
 // True when a light behind the shading normal can still contribute.
 bool godotShadesBackfacingLight(MaterialProperties material) {
-	return any(greaterThan(material.backlight, float3(0.0f, 0.0f, 0.0f))) ||
+	return any(greaterThan(material.backlight, float3(0.0f, 0.0f, 0.0f))) || material.transmittanceColor.a > 0.0f ||
 			material.diffuseMode == GODOT_DIFFUSE_LAMBERT_WRAP || material.diffuseMode == GODOT_DIFFUSE_TOON ||
 			material.specularMode == GODOT_SPECULAR_TOON;
 }

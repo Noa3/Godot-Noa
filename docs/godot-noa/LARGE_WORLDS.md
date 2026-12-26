@@ -95,6 +95,7 @@ Was dieser Schritt noch nicht tut: ferne Räume als kleine Kopie zeichnen (wie e
 - Alle `Node3D` unter der Wurzel (außer in der Ignore-Gruppe) werden um `-Zellen * Zellgröße` verschoben, die Wurzel selbst nicht. `top_level`-Knoten werden einzeln verschoben. Bodys, Areas, Lichter, Meshes, Navigationsregionen laufen so mit; Geschwindigkeiten bleiben, Areas lösen kein Signal aus (getestet).
 - Ist die Physik-Interpolation an, wird sie für die verschobenen Knoten zurückgesetzt (sonst würden die Objekte einen Frame lang über die Karte fliegen).
 - `Camera3D` und `AudioStreamPlayer3D` setzen beim Zurücksetzen ihre Geschwindigkeitsverfolgung für den Doppler-Effekt zurück (kleine Engine-Änderung, gilt auch für normale Teleports): sonst gäbe es einen Frame mit riesiger Geschwindigkeit.
+- Partikel in Weltkoordinaten (`local_coords` aus) werden mitgenommen: `GPUParticles3D.apply_world_shift(offset)` und `CPUParticles3D.apply_world_shift(offset)` (vom `FloatingOrigin` automatisch gerufen). Bei GPU-Partikeln verschiebt der Prozess-Shader alle Partikel einschließlich der Spuren-Plätze (neue Schnittstelle `RenderingServer.particles_shift_world`, Forward+/Mobile in Vulkan getestet, die Compatibility-Variante ist geschrieben, aber noch nicht übersetzt oder getestet); steht ein System still (Pause, `speed_scale` 0), läuft ein eigener Verschiebe-Durchgang ohne Simulation.
 - Ein laufendes `NavigationAgent3D` bekommt sein Ziel um die Verschiebung korrigiert (noch nicht getestet).
 - Ohne Physik-Interpolation bleiben die Vorwerte der Instanzen unverändert: Kamera und Objekte sind gemeinsam verschoben, die Bewegungsvektoren für TAA sollten damit stimmen (am PC prüfen).
 - Das optionale globale Shader-Parameter (`shader_parameter`, ein `vec3`) enthält den Nullpunkt modulo `shader_wrap_size`, damit Muster nach Weltposition (Wolken, Wasser, Rauschen) nicht springen.
@@ -102,18 +103,33 @@ Was dieser Schritt noch nicht tut: ferne Räume als kleine Kopie zeichnen (wie e
 
 ## Grenzen (Stand Stufe 1)
 
-- Bereits ausgestoßene Weltraum-Partikel (`GPUParticles3D` ohne `local_coords`) bleiben für ihre Lebenszeit am alten Ort. Kurzlebige Partikel fallen kaum auf; ein Verschieben der Partikel im Shader ist Stufe 1b.
 - Eine Verschiebung weckt schlafende Körper und kann in sehr großen Szenen einen Frame lang ruckeln (viele statische Körper).
 - SDFGI, Volumennebel mit Zeit-Glättung und Reflexionssonden zeichnen nach dem Verschieben einmal neu. Nicht gemessen (keine GPU in der Cloud).
 - Code, der Weltpositionen länger als einen Tick in `Vector3` hält, muss `origin_shifted` auswerten oder `WorldPosition` nehmen.
 - Doppelte Genauigkeit und verschachtelte Räume mit eigenem Maßstab folgen in eigenen PRs (siehe unten).
+
+## Bildtests beim Verschieben (Stufe 1b)
+
+`tests/large_world/render_shift.gd` zeichnet eine Szene bei 1,5 km, verschiebt die Welt um eine Zelle und vergleicht die Bilder davor und danach (Forward+, lavapipe, Pixel mit Abweichung über 8/255):
+
+| Fall | ohne Partikel-Schnittstelle | mit |
+|---|---|---|
+| GPU-Partikel in Weltkoordinaten (eingefroren) | alle Partikel und ihre Schatten weg (3830 Pixel anders) | 0 Pixel an Partikeln, nur Schattenkanten eine Texelbreite versetzt (312 Pixel) |
+| GPU-Partikel mit Spuren (Ribbon) | – | Spuren am richtigen Ort, nur Schattenkanten |
+| CPU-Partikel | – | am richtigen Ort |
+| Laufende Partikel mit Spuren | – | Abweichung nach der Verschiebung genauso groß wie ohne Verschiebung (durch die Bewegung) |
+| Volumennebel mit Omni-Licht | – | kein Aufblitzen (0 Pixel über der Schwelle, Rauschen wie im Ruhezustand) |
+| TAA | – | kein Geisterbild; Kanten brauchen etwa 40 Bilder, bis das Bild wieder zum Vorher gleicht (Unterschied unter 0,2 von 255 im Mittel) |
+
+Schattenkanten verschieben sich um ein Texel, weil die Schattenkarte an der Weltposition ausgerichtet wird; das ist normal und unabhängig von den Partikeln.
 
 ## Plan
 
 1. `WorldPosition`, `FloatingOrigin`, Messungen (PR 210).
 2. `ProjectileTracer3D` und `WorldAnchor3D` (dieser PR).
 3. Doppelte Genauigkeit geprüft (siehe oben, Dokumentation).
-4. `WorldSpace3D`: Umrechnung zwischen verschachtelten Räumen (dieser PR). Danach: ferne Räume als kleine Kopie zeichnen, Laden um den Spieler, Partikel im Weltraum (Stufe 1b).
+4. `WorldSpace3D`: Umrechnung zwischen verschachtelten Räumen (PR 239).
+5. Partikel in Weltkoordinaten, Bildtests beim Verschieben (Stufe 1b, dieser PR). Danach: ferne Räume als kleine Kopie zeichnen, Laden um den Spieler.
 
 ## Testen
 
@@ -123,6 +139,7 @@ godot --headless --path tests/large_world -s projectile_test.gd     # Schuss und
 godot --headless --path tests/large_world -s spaces_test.gd         # verschachtelte Räume
 godot --headless --path tests/large_world -s measure_precision.gd  # Messtabellen
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_jitter.gd -- [--origin] --distances=0,1e4,1e5,1e6
+xvfb-run godot --path tests/large_world --resolution 640x400 -s render_shift.gd -- --case=particles|trails|cpu|fog|taa [--noshift] [--live]
 ```
 
 ## Modul entfernen

@@ -652,6 +652,13 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("input_replay", "Streams input buffer traces driving Godot inputs mapped deterministically accurately replaying test routines safely.",
 			Vector<String>{ "sequence_buffer_id", "string" }, Vector<String>{ "sequence_buffer_id" });
 
+	add_schema("editor_ui_screenshot", "Captures the editor's own window as a PNG (not the game). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{}, Vector<String>{});
+	add_schema("editor_ui_click", "Clicks at a position of the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{ "x", "number", "y", "number", "button", "number" }, Vector<String>{ "x", "y" });
+	add_schema("editor_ui_key", "Presses a key in the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{ "keycode", "string", "pressed", "boolean" }, Vector<String>{ "keycode" });
+
 	current_category = "particle_tools";
 	is_core = false;
 	add_schema("create_particles", "Instantiates a new particle emitter structure onto a godot node.",

@@ -747,6 +747,18 @@ float RendererEnvironmentStorage::environment_get_ssao_horizon(RID p_env) const 
 	return env->ssao_horizon;
 }
 
+void RendererEnvironmentStorage::environment_set_ssao_method(RID p_env, RSE::EnvironmentSSAOMethod p_method) {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL(env);
+	env->ssao_method = p_method;
+}
+
+RSE::EnvironmentSSAOMethod RendererEnvironmentStorage::environment_get_ssao_method(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, RSE::ENV_SSAO_METHOD_ASSAO);
+	return env->ssao_method;
+}
+
 float RendererEnvironmentStorage::environment_get_ssao_sharpness(RID p_env) const {
 	Environment *env = environment_owner.get_or_null(p_env);
 	ERR_FAIL_NULL_V(env, 0.98);

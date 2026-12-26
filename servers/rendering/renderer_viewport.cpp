@@ -58,9 +58,11 @@
 // No RenderingDevice is used for drawing under the Compatibility renderer. A local device that some module made
 // (for example for compute work on another thread) must not be told about the frame's labels.
 static void _set_gpu_label_prefix(const String &p_prefix) {
+#ifdef RD_ENABLED
 	if (!RendererCompositor::is_low_end() && RD::get_singleton()) {
 		RD::get_singleton()->draw_command_set_label_prefix(p_prefix);
 	}
+#endif // RD_ENABLED
 }
 
 static Transform2D _canvas_get_transform(RendererViewport::Viewport *p_viewport, RendererCanvasCull::Canvas *p_canvas, RendererViewport::Viewport::CanvasData *p_canvas_data, const Vector2 &p_vp_size) {

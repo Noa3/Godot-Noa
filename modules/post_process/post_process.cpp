@@ -35,9 +35,11 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/sort_array.h"
 #include "scene/main/viewport.h"
+#include "scene/resources/3d/world_3d.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -142,6 +144,7 @@ void PostProcess::_release_shader_effects(CameraState &p_state) {
 void PostProcess::_release_camera(CameraState &p_state) {
 	Camera3D *camera = ObjectDB::get_instance<Camera3D>(p_state.camera_id);
 	_release_shader_effects(p_state);
+	_release_ambient_occlusion(p_state);
 	if (camera && p_state.attached) {
 		// Give the camera back what it had before.
 		Ref<Compositor> current = camera->get_compositor();
@@ -244,6 +247,148 @@ void PostProcess::_update() {
 	}
 }
 
+// The signal of an Environment has one connection however many cameras use it (a connection with a bound camera id would be the same
+// connection for every camera: Godot compares only the method), so every copy is made again when any watched Environment changes.
+void PostProcess::_source_environment_changed() {
+	for (KeyValue<ObjectID, CameraState> &E : cameras) {
+		if (E.value.ao_source.is_valid()) {
+			E.value.ao_dirty = true;
+		}
+	}
+}
+
+void PostProcess::_release_ambient_occlusion(CameraState &p_state) {
+	if (p_state.ao_source.is_valid()) {
+		// The connection stays while another camera still uses the same Environment.
+		bool used_by_other = false;
+		for (const KeyValue<ObjectID, CameraState> &E : cameras) {
+			if (&E.value != &p_state && E.value.ao_source == p_state.ao_source) {
+				used_by_other = true;
+				break;
+			}
+		}
+		const Callable changed_callable = callable_mp(this, &PostProcess::_source_environment_changed);
+		if (!used_by_other && p_state.ao_source->is_connected(CoreStringName(changed), changed_callable)) {
+			p_state.ao_source->disconnect(CoreStringName(changed), changed_callable);
+		}
+	}
+	Camera3D *camera = ObjectDB::get_instance<Camera3D>(p_state.camera_id);
+	if (camera && p_state.ao_attached) {
+		// Give the camera back the Environment it had.
+		Ref<Environment> current = camera->get_environment();
+		RS::get_singleton()->camera_set_environment(camera->get_camera(), current.is_valid() ? current->get_rid() : RID());
+	}
+	p_state.ao_attached = false;
+	p_state.ao_dirty = true;
+	p_state.ao_environment.unref();
+	p_state.ao_source.unref();
+	p_state.ao_user_environment.unref();
+}
+
+// The Environment of the camera stays untouched. While a volume with a PostProcessAmbientOcclusion override reaches
+// the camera, the renderer gets a copy of it (set on the rendering server, nothing is saved) with the occlusion
+// values moved towards those of the volumes. Only the Forward+ renderer has screen-space occlusion.
+void PostProcess::_update_ambient_occlusion(Camera3D *p_camera, CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted) {
+	struct Layer {
+		Ref<PostProcessAmbientOcclusion> override;
+		float amount = 0.0f;
+	};
+	LocalVector<Layer> layers;
+	if (RS::get_singleton()->get_current_rendering_method() == "forward_plus") {
+		for (const PostProcessVolumeWeight &entry : p_weighted) {
+			Ref<PostProcessAmbientOcclusion> ao = entry.volume->get_profile()->get_override(SNAME("PostProcessAmbientOcclusion"));
+			if (ao.is_null() || !ao->is_active()) {
+				continue;
+			}
+			const float amount = CLAMP(entry.weight * ao->get_intensity(), 0.0f, 1.0f);
+			if (amount > 0.001f) {
+				layers.push_back({ ao, amount });
+			}
+		}
+	}
+
+	Ref<Environment> user_environment = p_camera->get_environment();
+	Ref<Environment> source = user_environment;
+	if (source.is_null()) {
+		Ref<World3D> world = p_camera->get_world_3d();
+		if (world.is_valid()) {
+			source = world->get_environment();
+		}
+	}
+
+	if (layers.is_empty() || source.is_null()) {
+		if (!layers.is_empty() && !warned_environment) {
+			warned_environment = true;
+			WARN_PRINT("A PostProcessAmbientOcclusion override needs an Environment on the camera or in the world (WorldEnvironment) to change.");
+		}
+		if (p_state.ao_attached || p_state.ao_source.is_valid()) {
+			_release_ambient_occlusion(p_state);
+		}
+		return;
+	}
+
+	// Make a new copy when the Environment was swapped or changed.
+	if (p_state.ao_environment.is_null() || p_state.ao_source != source || p_state.ao_dirty) {
+		if (p_state.ao_source != source && p_state.ao_source.is_valid()) {
+			_release_ambient_occlusion(p_state);
+		}
+		if (p_state.ao_source != source) {
+			p_state.ao_source = source;
+			const Callable changed_callable = callable_mp(this, &PostProcess::_source_environment_changed);
+			if (!source->is_connected(CoreStringName(changed), changed_callable)) {
+				source->connect(CoreStringName(changed), changed_callable);
+			}
+		}
+		p_state.ao_environment = Ref<Environment>(source->duplicate());
+		p_state.ao_dirty = false;
+		p_state.ao_attached = false;
+	}
+
+	// Start from the values of the Environment and move towards each volume, lowest priority first.
+	bool enabled = source->is_ssao_enabled();
+	float radius = source->get_ssao_radius();
+	float strength = source->get_ssao_intensity();
+	float power = source->get_ssao_power();
+	float direct = source->get_ssao_direct_light_affect();
+	Environment::SSAOMethod method = source->get_ssao_method();
+	for (const Layer &layer : layers) {
+		enabled = true; // A volume with this override turns the occlusion on.
+		radius = Math::lerp(radius, layer.override->get_radius(), layer.amount);
+		strength = Math::lerp(strength, layer.override->get_strength(), layer.amount);
+		power = Math::lerp(power, layer.override->get_power(), layer.amount);
+		direct = Math::lerp(direct, layer.override->get_direct_light_affect(), layer.amount);
+		if (layer.amount >= 0.5f) {
+			method = layer.override->get_method() == PostProcessAmbientOcclusion::METHOD_GTAO ? Environment::SSAO_METHOD_GTAO : Environment::SSAO_METHOD_ASSAO;
+		}
+	}
+	// Set only what differs, every set tells the rendering server.
+	Ref<Environment> target = p_state.ao_environment;
+	if (target->is_ssao_enabled() != enabled) {
+		target->set_ssao_enabled(enabled);
+	}
+	if (target->get_ssao_radius() != radius) {
+		target->set_ssao_radius(radius);
+	}
+	if (target->get_ssao_intensity() != strength) {
+		target->set_ssao_intensity(strength);
+	}
+	if (target->get_ssao_power() != power) {
+		target->set_ssao_power(power);
+	}
+	if (target->get_ssao_direct_light_affect() != direct) {
+		target->set_ssao_direct_light_affect(direct);
+	}
+	if (target->get_ssao_method() != method) {
+		target->set_ssao_method(method);
+	}
+
+	if (!p_state.ao_attached || user_environment != p_state.ao_user_environment) {
+		p_state.ao_user_environment = user_environment;
+		RS::get_singleton()->camera_set_environment(p_camera->get_camera(), target->get_rid());
+		p_state.ao_attached = true;
+	}
+}
+
 void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProcessVolume3D *> &p_volumes) {
 	CameraState &state = cameras[p_camera->get_instance_id()];
 	state.camera_id = p_camera->get_instance_id();
@@ -263,6 +408,7 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 	for (const PostProcessVolumeWeight &entry : weighted) {
 		state.blended->blend_towards(entry.volume->get_profile(), entry.weight);
 	}
+	_update_ambient_occlusion(p_camera, state, weighted);
 	const bool custom_visible = _update_shader_effects(state, weighted);
 	if (!rd_supported) {
 		return;

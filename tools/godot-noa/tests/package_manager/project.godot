@@ -1,0 +1,5 @@
+config_version=5
+[application]
+config/name="pm"
+[editor_plugins]
+enabled=PackedStringArray("res://addons/t/plugin.cfg")

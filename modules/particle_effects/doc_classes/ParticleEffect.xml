@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParticleEffect" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Several particle emitters as one asset.
+	</brief_description>
+	<description>
+		A particle effect as one asset: several [ParticleEffectEmitter]s that play together, for example flames, smoke and sparks of a campfire. A [ParticleEffect3D] node plays it. With [member load_template] in the inspector (or [method create_from_template]) you start from a ready-made effect and change it. The templates use visual shaders, so every node can be opened in the visual shader editor, and the shaders expose the parameters [code]speed[/code], [code]turbulence[/code], [code]start_color[/code], [code]end_color[/code], [code]opacity[/code] and [code]force[/code]. Templates need the visual shader module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_template">
+			<return type="void" />
+			<param index="0" name="template" type="int" enum="ParticleEffect.Template" />
+			<description>
+				Replaces the emitters with a ready-made effect. Does nothing for [constant TEMPLATE_NONE].
+			</description>
+		</method>
+		<method name="create_from_template" qualifiers="static">
+			<return type="ParticleEffect" />
+			<param index="0" name="template" type="int" enum="ParticleEffect.Template" />
+			<description>
+				Makes a new effect from a ready-made one.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="emitters" type="ParticleEffectEmitter[]" setter="set_emitters" getter="get_emitters" default="[]">
+			The emitters of this effect.
+		</member>
+		<member name="load_template" type="int" setter="set_load_template" getter="get_load_template" enum="ParticleEffect.Template" default="0">
+			Replaces the emitters with a ready-made effect when set (only in the inspector; always reads as none).
+		</member>
+	</members>
+	<constants>
+		<constant name="TEMPLATE_NONE" value="0" enum="Template">
+			No template.
+		</constant>
+		<constant name="TEMPLATE_FIRE" value="1" enum="Template">
+			Flames.
+		</constant>
+		<constant name="TEMPLATE_SMOKE" value="2" enum="Template">
+			Rising smoke.
+		</constant>
+		<constant name="TEMPLATE_SPARKS" value="3" enum="Template">
+			Sparks that fly up and fall down.
+		</constant>
+		<constant name="TEMPLATE_CAMPFIRE" value="4" enum="Template">
+			Flames, smoke and sparks together, as three emitters.
+		</constant>
+	</constants>
+</class>

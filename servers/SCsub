@@ -6,6 +6,7 @@ Import("env")
 env.servers_sources = []
 
 env.add_source_files(env.servers_sources, "register_server_types.cpp")
+env.add_source_files(env.servers_sources, "memory_budget.cpp")
 
 SConscript("audio/SCsub")
 SConscript("camera/SCsub")

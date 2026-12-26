@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ServerRuntime" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Runs a game as a dedicated server: clean stop on [code]SIGTERM[/code] and Ctrl+C, commands typed in the terminal, and settings from command line, environment and file.
+	</brief_description>
+	<description>
+		[ServerRuntime] is for games that players host themselves on a computer without a screen. Godot already runs without graphics ([code]--headless[/code] and the [i]Dedicated Server[/i] export mode). This singleton adds what such a server needs to be operated:
+		[b]Stopping.[/b] When the system asks the process to stop ([code]SIGTERM[/code] from systemd or Docker, [code]SIGINT[/code] from Ctrl+C, [code]SIGHUP[/code], or the console window of Windows being closed), the game gets a chance to save and tell the players. The runtime emits [signal shutdown_requested] and then behaves like a closed window: nodes get [constant Node.NOTIFICATION_WM_CLOSE_REQUEST] and the tree quits, unless [member SceneTree.auto_accept_quit] is [code]false[/code]. A game that needs more time sets [member SceneTree.auto_accept_quit] to [code]false[/code], finishes its work and calls [method SceneTree.quit] itself. After [member shutdown_grace_seconds] (30 by default) the stop is forced. A second signal stops at once.
+		[b]Console.[/b] Lines typed in the terminal (or sent to the standard input by a process manager) run as commands. Built in: [code]help[/code], [code]status[/code], [code]config[/code], [code]players[/code], [code]kick[/code], [code]quit[/code] ([code skip-lint]stop[/code], [code]exit[/code]). Register your own with [method register_command]; a command with the name of a built-in one replaces it (for example [code]kick[/code], to tell the player why before removing them). A command is a function that takes the words after its name as a [PackedStringArray] and may return a [String] that is printed.
+		[b]Settings.[/b] [method get_option] reads a value from the command line ([code]--port=7777[/code] or [code]--port 7777[/code]; [code]--no-console[/code] switches a flag off), then from the environment ([code]SERVER_PORT[/code]; change the prefix with [member env_prefix]), then from a file ([code]server.cfg[/code] next to the executable, [code]user://server.cfg[/code] or [code]res://server.cfg[/code], or the path in [code]--config[/code] or [code]SERVER_CONFIG[/code]; section [code][server][/code]), and else uses the default. The type of the default decides how the text is read. The command [code]config[/code] hides values of options whose names contain [code]password[/code], [code]secret[/code] or [code]token[/code].
+		[b]Idle.[/b] While the game has a multiplayer server open and nobody is connected, the frame rate is limited to [member idle_max_fps] (10 by default; 0 turns it off), so an empty server does not use a core.
+		[codeblock]
+		func _ready():
+		    ServerRuntime.declare_option("port", 7777, "UDP port")
+		    ServerRuntime.declare_option("max_players", 16)
+		    ServerRuntime.declare_option("password", "")
+		    var peer := ENetMultiplayerPeer.new()
+		    peer.create_server(ServerRuntime.get_option("port"), ServerRuntime.get_option("max_players"))
+		    multiplayer.multiplayer_peer = peer
+
+		    ServerRuntime.shutdown_requested.connect(func(reason, code): save_world())
+		    ServerRuntime.register_command("say", func(args): broadcast(" ".join(args)), "Tells all players something.", "say &lt;text&gt;")
+		[/codeblock]
+		Start it with [code]./game.x86_64 --headless -- --port=7777 --max-players=8[/code]. The runtime starts itself in an export with the [code]dedicated_server[/code] feature and when [code]--server[/code] is on the command line; otherwise call [method start].
+		The module can be left out of a build with [code]module_server_runtime_enabled=no[/code]. Slim export templates leave it out when the project does not use the class (an export in [i]Dedicated Server[/i] mode keeps it).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="declare_option">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="default_value" type="Variant" />
+			<param index="2" name="description" type="String" default="&quot;&quot;" />
+			<description>
+				Announces an option with its default value and a short description. The [code]config[/code] command lists declared options. Declaring is optional; [method get_option] also works with a default given in the call.
+			</description>
+		</method>
+		<method name="execute">
+			<return type="String" />
+			<param index="0" name="line" type="String" />
+			<description>
+				Runs a command line as if it had been typed in the terminal and returns the text it produced. Words are split at spaces; use double quotes for a word with spaces. Emits [signal command_executed].
+			</description>
+		</method>
+		<method name="close_log">
+			<return type="void" />
+			<description>
+				Closes the server log file. Happens by itself in [method stop].
+			</description>
+		</method>
+		<method name="get_command_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all commands, sorted.
+			</description>
+		</method>
+		<method name="get_config_file_path">
+			<return type="String" />
+			<description>
+				Returns the path of the config file that was read, or an empty string if there was none.
+			</description>
+		</method>
+		<method name="get_option">
+			<return type="Variant" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="default_value" type="Variant" default="null" />
+			<description>
+				Returns the value of an option. Command line wins over environment, environment over file, file over default. The default is the one given here, or else the one from [method declare_option]. Its type decides how the text is converted ([bool], [int], [float] or [String]); a text that does not fit gives a warning and the default. Names are not case sensitive and [code]-[/code] equals [code]_[/code].
+			</description>
+		</method>
+		<method name="get_option_source">
+			<return type="String" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns where the value comes from: [code]"command line"[/code], [code]"environment"[/code], [code]"file"[/code] or [code]"default"[/code].
+			</description>
+		</method>
+		<method name="get_options">
+			<return type="Dictionary" />
+			<description>
+				Returns the declared options as a [Dictionary] from name to a dictionary with [code]value[/code], [code]default[/code], [code]description[/code] and [code]source[/code].
+			</description>
+		</method>
+		<method name="get_player_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of peers connected to this server, or 0 if no multiplayer server is open.
+			</description>
+		</method>
+		<method name="get_uptime" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the seconds since [method start], or 0 if the runtime is not running.
+			</description>
+		</method>
+		<method name="has_command" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if a command with this name exists.
+			</description>
+		</method>
+		<method name="has_option">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if the option is set on the command line, in the environment or in the file.
+			</description>
+		</method>
+		<method name="is_log_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a server log file is open.
+			</description>
+		</method>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after [method start].
+			</description>
+		</method>
+		<method name="is_shutdown_requested" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] once a stop was requested by a signal, the [code]quit[/code] command or [method request_shutdown].
+			</description>
+		</method>
+		<method name="log">
+			<return type="void" />
+			<param index="0" name="level" type="String" />
+			<param index="1" name="message" type="String" />
+			<param index="2" name="fields" type="Dictionary" default="{}" />
+			<description>
+				Writes a line with the time and the level to the console and to the server log: [code][2026-12-26T07:30:00Z] [INFO] player joined id=4[/code]. [param level] is [code]"debug"[/code], [code]"info"[/code], [code]"warn"[/code] or [code]"error"[/code]. The entries of [param fields] are added as [code]key=value[/code] (in the JSON format as an object [code skip-lint]fields[/code]).
+			</description>
+		</method>
+		<method name="open_log">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="format" type="String" default="&quot;text&quot;" />
+			<param index="2" name="max_megabytes" type="int" default="10" />
+			<param index="3" name="keep_files" type="int" default="5" />
+			<description>
+				Writes a server log to [param path] ([code]user://[/code] paths work). Everything the engine prints ([method @GlobalScope.print], [method @GlobalScope.push_warning], [method @GlobalScope.push_error], script errors) and every [method log] call goes in. [param format] is [code]"text"[/code] or [code]"json"[/code] (one JSON object per line with [code]time[/code], [code]level[/code], [code]message[/code]). At [param max_megabytes] the file is renamed to [code]path.1[/code] (older ones move up to [code]path.N[/code], N = [param keep_files]); 0 means no limit. A start keeps the log of the last run as [code]path.1[/code]. The options [code]--server-log=path[/code], [code]--server-log-format[/code], [code]--server-log-max-mb[/code] and [code]--server-log-files[/code] do this in [method start].
+			</description>
+		</method>
+		<method name="register_command">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="callable" type="Callable" />
+			<param index="2" name="help" type="String" default="&quot;&quot;" />
+			<param index="3" name="usage" type="String" default="&quot;&quot;" />
+			<description>
+				Adds a console command. [param callable] gets one argument, a [PackedStringArray] with the words after the name, and may return a [String] that is printed. [param help] is the line shown by [code skip-lint]help[/code]; [param usage] is shown by [code]help name[/code]. A command with the same name is replaced, also a built-in one.
+			</description>
+		</method>
+		<method name="reload_config">
+			<return type="void" />
+			<description>
+				Reads the command line, environment and config file again.
+			</description>
+		</method>
+		<method name="request_shutdown">
+			<return type="void" />
+			<param index="0" name="reason" type="String" default="&quot;requested&quot;" />
+			<param index="1" name="exit_code" type="int" default="0" />
+			<description>
+				Stops the server the same way as a [code]SIGTERM[/code] would: emits [signal shutdown_requested], sends [constant Node.NOTIFICATION_WM_CLOSE_REQUEST] and quits the tree.
+			</description>
+		</method>
+		<method name="start">
+			<return type="bool" />
+			<description>
+				Starts the runtime: takes over the stop signals, reads the terminal and applies the idle mode. Returns [code]false[/code] if there is no scene tree yet. Happens by itself in a [code]dedicated_server[/code] export and with [code]--server[/code]. Not in the editor.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Gives the signals and the terminal back. Does not stop the game.
+			</description>
+		</method>
+		<method name="unregister_command">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Removes a command.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="console_enabled" type="bool" setter="set_console_enabled" getter="is_console_enabled" default="true">
+			Whether [method start] reads commands from the terminal. The option [code]--no-console[/code] sets it to [code]false[/code]. A process that runs in the background of a terminal never reads from it.
+		</member>
+		<member name="env_prefix" type="String" setter="set_env_prefix" getter="get_env_prefix" default="&quot;SERVER_&quot;">
+			Prefix of environment variables for options. The option [code]port[/code] is read from [code]SERVER_PORT[/code].
+		</member>
+		<member name="idle_max_fps" type="int" setter="set_idle_max_fps" getter="get_idle_max_fps" default="10">
+			Frame rate limit while a multiplayer server is open and nobody is connected. 0 turns the idle mode off. The option [code]--idle-fps[/code] sets it.
+		</member>
+		<member name="shutdown_grace_seconds" type="float" setter="set_shutdown_grace_seconds" getter="get_shutdown_grace_seconds" default="30.0">
+			Seconds a game may take after a stop request before the stop is forced. 0 means no limit. The option [code]--shutdown-grace[/code] sets it.
+		</member>
+	</members>
+	<signals>
+		<signal name="command_executed">
+			<param index="0" name="line" type="String" />
+			<param index="1" name="output" type="String" />
+			<description>
+				Emitted after a command ran, with the line and the text it produced.
+			</description>
+		</signal>
+		<signal name="shutdown_requested">
+			<param index="0" name="reason" type="String" />
+			<param index="1" name="exit_code" type="int" />
+			<description>
+				Emitted once when the server is asked to stop. Save and tell the players here. It comes only once.
+			</description>
+		</signal>
+	</signals>
+</class>

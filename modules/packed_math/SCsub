@@ -1,0 +1,15 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_packed_math = env_modules.Clone()
+
+# The results must be the same on every machine: no fused multiply-add where the compiler would choose one by itself.
+if env.msvc:
+    env_packed_math.Append(CCFLAGS=["/fp:precise"])
+else:
+    env_packed_math.Append(CCFLAGS=["-ffp-contract=off"])
+
+env_packed_math.add_source_files(env.modules_sources, "*.cpp")

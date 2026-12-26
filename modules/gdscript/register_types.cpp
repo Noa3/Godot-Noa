@@ -41,6 +41,7 @@
 #ifdef TOOLS_ENABLED
 #include "editor/gdscript_editor_language.h"
 #include "editor/gdscript_highlighter.h"
+#include "editor/gdscript_native_export.h"
 #include "editor/gdscript_precompiled_export.h"
 #include "editor/gdscript_translation_parser_plugin.h"
 #include "editor/script/script_editor_plugin.h"
@@ -96,6 +97,76 @@ class GDScriptExportPlugin : public EditorExportPlugin {
 	GDScriptPrecompiledExport::Stats precompile_stats;
 	HashSet<String> precompile_used_files;
 
+	// Native functions (`@native`): a library next to the game, made when the project has such functions.
+	void _tell(const String &p_message) {
+		Ref<EditorExportPlatform> platform = get_export_platform();
+		if (platform.is_valid()) {
+			platform->add_message(EditorExportPlatform::EXPORT_MESSAGE_WARNING, "GDScript", p_message);
+		} else {
+			print_line("GDScript native functions: " + p_message);
+		}
+	}
+
+	// What the game computes when it loads the exported script (see `_export_file`).
+	uint32_t _exported_hash(const String &p_source) const {
+		if (script_mode == EditorExportPreset::MODE_SCRIPT_TEXT) {
+			return GDScriptPrecompiled::hash_source(p_source, Vector<uint8_t>());
+		}
+		GDScriptTokenizerBuffer::CompressMode compress_mode = script_mode == EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED ? GDScriptTokenizerBuffer::COMPRESS_ZSTD : GDScriptTokenizerBuffer::COMPRESS_NONE;
+		const Vector<uint8_t> tokens = GDScriptTokenizerBuffer::parse_code_string(p_source, compress_mode);
+		if (tokens.is_empty()) {
+			return GDScriptPrecompiled::hash_source(p_source, Vector<uint8_t>());
+		}
+		return GDScriptPrecompiled::hash_source(String(), tokens);
+	}
+
+	void _native_functions(const HashSet<String> &p_features) {
+		if (!bool(get_option(GDScriptNativeExport::OPTION_ENABLED))) {
+			return;
+		}
+		Vector<String> paths;
+		GDScriptPrecompiledExport::collect_scripts("res://", paths);
+		paths.sort();
+		Vector<GDScriptNative::LibraryFunction> functions;
+		Vector<GDScriptNative::Issue> issues;
+		for (const String &path : paths) {
+			const Vector<uint8_t> file = FileAccess::get_file_as_bytes(path);
+			const String source = String::utf8(reinterpret_cast<const char *>(file.ptr()), file.size());
+			if (!GDScriptNativeExport::has_marker(source)) {
+				continue;
+			}
+			GDScriptNativeExport::translate_file(path, _exported_hash(source), functions.size(), functions, issues);
+		}
+		for (const GDScriptNative::Issue &issue : issues) {
+			_tell(issue.message);
+		}
+		if (functions.is_empty()) {
+			return;
+		}
+
+		GDScriptNativeExport::Target target;
+		String reason;
+		if (!GDScriptNativeExport::get_target(p_features, target, reason)) {
+			_tell(vformat("%d function(s) marked @native run in the VM, because %s.", functions.size(), reason));
+			return;
+		}
+		GDScriptNativeExport::Compiler compiler;
+		if (!GDScriptNativeExport::find_compiler(String(get_option(GDScriptNativeExport::OPTION_COMPILER)), target, compiler, reason)) {
+			_tell(vformat("%d function(s) marked @native run in the VM (same result, slower), because %s. Install the tool \"zig\" (Project > Tools > Package Manager... > Extensions..., nothing is downloaded without your click) or choose a C compiler in the export option \"%s\".", functions.size(), reason, GDScriptNativeExport::OPTION_COMPILER));
+			return;
+		}
+		String library;
+		String log;
+		bool from_cache = false;
+		if (GDScriptNativeExport::build_library(functions, target, compiler, library, from_cache, log) != OK) {
+			_tell(vformat("%d function(s) marked @native run in the VM, because the C compiler failed: %s", functions.size(), log.strip_edges().left(600)));
+			return;
+		}
+		GDScriptNativeExport::remove_outdated(library.get_base_dir());
+		add_shared_object(library, Vector<String>(), String());
+		print_line(vformat("GDScript native functions: %d function(s) for %s, %s (%s).", functions.size(), target.zig, from_cache ? "from the cache" : "newly compiled", compiler.id));
+	}
+
 	void _precompile_script(const String &p_script_path, const String &p_exported_path, uint32_t p_source_hash) {
 		Vector<uint8_t> data;
 		bool from_cache = false;
@@ -119,6 +190,9 @@ protected:
 	virtual void _get_export_options(const Ref<EditorExportPlatform> &p_export_platform, List<EditorExportPlatform::ExportOption> *r_options) const override {
 		// Precompiled scripts are loaded without parser, analyzer and compiler. Off by default; the project is never changed.
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_PRECOMPILED), false));
+		// Functions marked `@native` become machine code in the export. Only has an effect if the project uses `@native`.
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, GDScriptNativeExport::OPTION_ENABLED), true));
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, GDScriptNativeExport::OPTION_COMPILER, PROPERTY_HINT_GLOBAL_FILE, "*"), ""));
 	}
 
 	virtual void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override {
@@ -141,6 +215,8 @@ protected:
 				project_digest = GDScriptPrecompiledExport::project_digest();
 			}
 		}
+
+		_native_functions(p_features);
 	}
 
 	virtual void _export_end() override {

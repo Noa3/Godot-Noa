@@ -125,7 +125,7 @@ vec3 srgb_to_linear(vec3 color) {
 
 void main() {
 #if defined(MODE_COPY_DEPTH)
-	gl_FragDepth = textureLod(source_depth, uv_interp, 0.0).r;
+	gl_FragDepth = textureLod(source_depth, uv_interp, 0.0).r * params.luminance_multiplier;
 	return;
 #elif defined(MODE_SET_COLOR)
 	frag_color = params.color;

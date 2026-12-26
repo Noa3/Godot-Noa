@@ -34,7 +34,7 @@ struct RTLightPacked {
 	uint orientation_xy; // snorm16 quaternion x, y.
 	uint orientation_zw; // snorm16 quaternion z, w.
 	uint projector_texture; // index : 24, unused : 8.
-	uint reserved0; // Free for future fields, keeps the 64-byte stride.
+	uint id; // Stable 18-bit light identifier (C++ rt_light_id()).
 	uint reserved1;
 	uint reserved2;
 };
@@ -332,8 +332,54 @@ uint lights_directional_count(uint light_count) {
 	return count;
 }
 
-// Mini-batch reservoir selection over rt_light_buffer[first, first + count): draws k
-// candidates and keeps one valid light uniformly. Returns false if none is valid.
+// Index of the light with the stable identifier p_id. p_hint is the old index modulo 64: the buffer is sorted by
+// score, so a light moves little between frames and only the indices hint, hint + 64, ... are tried. False if not found.
+bool lights_find_by_id(uint p_id, uint p_hint, uint p_count, out uint r_idx) {
+	r_idx = p_hint;
+	for (uint i = p_hint; i < p_count; i += 64u) {
+		if (rt_light_buffer[i].id == p_id) {
+			r_idx = i;
+			return true;
+		}
+	}
+	return false;
+}
+
+// Cheap estimate of how much light p_light delivers to p_hit_pos (irradiance, no shadow, no BRDF), used as the
+// target of the light selection below. 0 for lights that cannot reach the point (range, spot cone, cull mask).
+float lights_selection_weight(vec3 p_hit_pos, RTLightData p_light, uint p_instance_layers) {
+	if ((p_light.light_masks & p_instance_layers & 0xFFFFFu) == 0u) {
+		return 0.0;
+	}
+	float luminance = dot(p_light.emission, vec3(0.2126, 0.7152, 0.0722));
+	if (p_light.type == RT_LIGHT_TYPE_DIRECTIONAL) {
+		return luminance;
+	}
+	vec3 to_l = p_light.position - p_hit_pos;
+	float d2 = dot(to_l, to_l);
+	if (p_light.max_range_squared != 0.0 && d2 > p_light.max_range_squared) {
+		return 0.0;
+	}
+	float d = sqrt(d2);
+	float weight = luminance / max(d2, 0.01);
+	if (p_light.inv_max_range > 0.0) {
+		weight *= pow(clamp(1.0 - d * p_light.inv_max_range, 0.0, 1.0), p_light.attenuation);
+	}
+	if (p_light.type == RT_LIGHT_TYPE_SPOT) {
+		vec3 L = to_l / max(d, 0.0001);
+		float one_minus_scos = 1.0 + dot(L, lights_rotate(p_light.orientation, vec3(0.0, 0.0, -1.0)));
+		if (one_minus_scos >= p_light.one_minus_cos_spot) {
+			return 0.0;
+		}
+	}
+	return weight;
+}
+
+// Resampled importance sampling (Talbot et al. 2005) over rt_light_buffer[first, first + count): picks one light
+// with a probability proportional to its estimated contribution at hit_pos, so bright and near lights are
+// chosen more often than dim and far ones. A range of up to RT_LIGHT_RESERVOIR_SIZE lights is visited in full;
+// larger ranges are sampled with RT_LIGHT_RESERVOIR_SIZE uniform candidates. r_select_pdf is the effective
+// probability of the choice, so contribution / r_select_pdf is unbiased. Returns false if no light can reach.
 bool lights_select(vec3 hit_pos, uint first, uint count, uint instance_layers, inout uint rng_state,
 		out uint r_idx, out float r_select_pdf) {
 	r_idx = first;
@@ -342,40 +388,48 @@ bool lights_select(vec3 hit_pos, uint first, uint count, uint instance_layers, i
 		return false;
 	}
 
-	const uint k = min(uint(RT_LIGHT_RESERVOIR_SIZE), count);
-	uint valid_found = 0u;
+	const bool enumerate_all = count <= uint(RT_LIGHT_RESERVOIR_SIZE);
+	const uint k = enumerate_all ? count : uint(RT_LIGHT_RESERVOIR_SIZE);
+	float weight_sum = 0.0;
+	float selected_weight = 0.0;
 
 	for (uint i = 0u; i < k; i++) {
-		uint idx = first + min(uint(rand(rng_state) * float(count)), count - 1u);
-		RTLightData test_light = lights_get(idx);
-
-		// light_cull_mask: the light only affects intersecting layers.
-		bool is_valid = (test_light.light_masks & instance_layers & 0xFFFFFu) != 0u;
-
-		// Range check for positional lights.
-		bool is_positional = (test_light.type == RT_LIGHT_TYPE_OMNI || test_light.type == RT_LIGHT_TYPE_SPOT);
-		if (is_valid && is_positional) {
-			vec3 to_l = test_light.position - hit_pos;
-			float d2 = dot(to_l, to_l);
-			is_valid = (test_light.max_range_squared == 0.0 || d2 <= test_light.max_range_squared);
-		}
-
-		if (is_valid) {
-			valid_found++;
-			if (rand(rng_state) < 1.0 / float(valid_found)) {
+		uint idx = enumerate_all ? first + i : first + min(uint(rand(rng_state) * float(count)), count - 1u);
+		float weight = lights_selection_weight(hit_pos, lights_get(idx), instance_layers);
+		if (weight > 0.0) {
+			weight_sum += weight;
+			if (rand(rng_state) * weight_sum < weight) {
 				r_idx = idx;
+				selected_weight = weight;
 			}
 		}
 	}
 
-	if (valid_found == 0u) {
+	if (weight_sum <= 0.0) {
 		return false;
 	}
 
-	// Estimate valid count from sample ratio, PDF = 1/validCount.
-	float valid_count_estimate = float(count) * (float(valid_found) / float(k));
-	r_select_pdf = 1.0 / max(valid_count_estimate, 1.0);
+	// Chosen with probability weight / weight_sum among the k candidates. Uniform candidates stand for count
+	// lights, so the estimate of all weights is weight_sum * count / k.
+	float pdf = selected_weight / weight_sum;
+	if (!enumerate_all) {
+		pdf = selected_weight * float(k) / (float(count) * weight_sum);
+	}
+	r_select_pdf = pdf;
 	return true;
+}
+
+// A surface with backlight, subsurface or transmittance lets light through a thin object. For a light behind the surface
+// the shadow ray would hit the object's own back face at once, so it starts RT_TRANSLUCENT_THICKNESS inside: parts thinner
+// than that (leaves, ears, wax, a 2 cm plate) pass the light, thicker ones keep blocking it.
+const float RT_TRANSLUCENT_THICKNESS = 0.05;
+
+void lights_translucent_shadow_start(inout vec3 p_origin, vec3 p_dir, inout float p_max_dist, vec3 N, MaterialProperties material) {
+	if (dot(N, p_dir) < 0.0 && any(greaterThan(material.backlight, vec3(0.0)))) {
+		float d = min(RT_TRANSLUCENT_THICKNESS, p_max_dist);
+		p_origin += p_dir * d;
+		p_max_dist -= d;
+	}
 }
 
 // Unweighted contribution of one omni or spot light, one shadow ray.
@@ -426,7 +480,9 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 		return vec3(0.0);
 	}
 
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, hit_pos, L, shadow_dist, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_origin = hit_pos;
+	lights_translucent_shadow_start(shadow_origin, L, shadow_dist, N, material);
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_dist, p_receiver_shadow_mask, rng_state);
 
 	// Evaluate BRDF (diffuse incl. backlight, specular separately for specular_amount control).
 	vec3 brdf_diffuse, brdf_specular;
@@ -457,7 +513,10 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 		return vec3(0.0);
 	}
 
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, hit_pos, L, ls.max_distance, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_origin = hit_pos;
+	float shadow_max = ls.max_distance;
+	lights_translucent_shadow_start(shadow_origin, L, shadow_max, N, material);
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_max, p_receiver_shadow_mask, rng_state);
 
 	vec3 brdf_diffuse, brdf_specular;
 	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);

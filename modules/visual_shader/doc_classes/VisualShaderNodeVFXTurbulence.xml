@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXTurbulence" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Turbulence: a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		A force from a noise field pushes the particles around, with an optional drag. Octaves (1 to 4), roughness and lacunarity shape the noise, evolution_speed moves the field through time. The formula is an own approximation, Unity does not publish theirs. While position and velocity are not connected, those of the particle are used.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

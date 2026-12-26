@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "bb_mesh_budget.h"
 #include "bb_mesh_data.h"
 #include "bb_mesh_instance.h"
 
@@ -42,11 +43,14 @@ void initialize_bb_mesh_module(ModuleInitializationLevel p_level) {
 	}
 	GDREGISTER_CLASS(BBMeshData);
 	GDREGISTER_CLASS(BBMeshInstance);
+	BBMeshBudget::create();
 
 	// Project settings. Users can turn BBMesh off here.
 	GLOBAL_DEF("rendering/bb_mesh/enabled", true);
 	// Triangle budget for the whole view, shared by all BBMesh instances (0 = off).
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/view_triangle_budget", PROPERTY_HINT_RANGE, "0,1000000000,10000,or_greater"), 0);
+	// Upper limit of clusters tested per frame across all instances (spreads the CPU work).
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/max_cluster_tests_per_frame", PROPERTY_HINT_RANGE, "1000,100000000,1000,or_greater"), 100000);
 	// Automatic use for large static meshes: prepared, off until the GPU test passes.
 	GLOBAL_DEF("rendering/bb_mesh/auto_apply", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/min_triangles", PROPERTY_HINT_RANGE, "1000,10000000,1000,or_greater"), 20000);
@@ -56,4 +60,5 @@ void uninitialize_bb_mesh_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	BBMeshBudget::destroy();
 }

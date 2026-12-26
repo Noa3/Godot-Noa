@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NavigationSurface3D" inherits="NavigationRegion3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A navigation region for one agent type.
+	</brief_description>
+	<description>
+		A [NavigationRegion3D] that belongs to an agent type (see [NavigationAgentTypes]), the equivalent of the "NavMesh Surface" component of other engines, search terms: nav mesh surface, agent type, bake. Setting [member agent_type] writes the size of the type into its [NavigationMesh] (agent radius, height, step height, maximum slope) and puts the region on the navigation map of that type. Bake it as any region. Use one surface per agent type, each with its own [NavigationMesh] resource, since the baked data differs. Without an agent type it behaves exactly like a [NavigationRegion3D].
+		[b]Note:[/b] [NavigationMover3D] and [NavigationAgent3D] nodes use the navigation map of their agent type, so a mover only walks on surfaces of the same type.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_agent_type_to_mesh">
+			<return type="bool" />
+			<description>
+				Writes the size of the [member agent_type] into the [NavigationMesh] again, for example after the type was changed in the project settings. Returns [code]false[/code] if there is no mesh or no such type.
+			</description>
+		</method>
+		<method name="apply_area">
+			<return type="void" />
+			<description>
+				Puts the region on the navigation layer of the [member area] and gives it the travel cost of that area from the project settings, again, for example after the cost was changed. Does nothing for area [code]0[/code].
+			</description>
+		</method>
+		<method name="request_rebake">
+			<return type="void" />
+			<description>
+				Bakes the navigation mesh again soon, at the earliest [member rebake_delay] seconds after the last bake, in a thread. Works also if [member rebake_on_obstacle_change] is off.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="agent_type" type="String" setter="set_agent_type" getter="get_agent_type" default="&quot;&quot;">
+			The name of the agent type from the project settings. An empty or unknown name means the default navigation map, and the mesh is left as it is.
+		</member>
+			<member name="area" type="int" setter="set_area" getter="get_area" default="0">
+			The area (navigation layer 1 to 32) of this surface. The region is put on that layer only and gets the travel cost of the area from the project settings ([code]navigation/areas/layer_N/cost[/code], see [NavigationAreas]). [code]0[/code] leaves the layers and the cost of the region as set in the [NavigationRegion3D] properties. An agent only walks on an area if the area is in its [member NavigationAgent3D.navigation_layers]; a [NavigationMover3D] walks on all of them by default.
+		</member>
+	<member name="rebake_delay" type="float" setter="set_rebake_delay" getter="get_rebake_delay" default="0.5">
+			The shortest time in seconds between two bakes. Obstacles that change faster are collected into one bake.
+		</member>
+		<member name="rebake_on_obstacle_change" type="bool" setter="set_rebake_on_obstacle_change" getter="get_rebake_on_obstacle_change" default="false">
+			If [code]true[/code], the navigation mesh is baked again (in a thread) when a [NavigationObstacle3D] with [member NavigationObstacle3D.affect_navigation_mesh] moves, changes its shape or enters or leaves the scene. This is runtime carving: doors, crates and moving obstacles cut the walkable area. The whole mesh is baked again each time, so it suits small and medium levels and obstacles that change rarely. The obstacles must be inside what the mesh parses as source geometry (children of this node by default). Baking from visual meshes at runtime is slow, so give the mesh collision shapes or [NavigationMeshSourceGeometryData3D] as source.
+		</member>
+	</members>
+</class>

@@ -123,6 +123,8 @@ protected:
 public:
 	AABB get_aabb() const override;
 
+	void apply_world_shift(const Vector3 &p_offset);
+
 	void set_emitting(bool p_emitting);
 	void set_amount(int p_amount);
 	void set_lifetime(double p_lifetime);

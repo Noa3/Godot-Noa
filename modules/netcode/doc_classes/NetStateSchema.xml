@@ -132,6 +132,13 @@
 				Returns the name of a field.
 			</description>
 		</method>
+		<method name="get_field_type" qualifiers="const">
+			<return type="int" enum="NetStateSchema.FieldType" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the type of a field.
+			</description>
+		</method>
 		<method name="values_equal" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="a" type="Array" />

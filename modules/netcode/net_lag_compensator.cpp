@@ -31,6 +31,7 @@
 #include "net_lag_compensator.h"
 
 #include "net_clock.h"
+#include "net_world.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -318,6 +319,11 @@ bool NetLagCompensator::_read_node(Node *p_node, const Target &p_target, Frame &
 		if (_is_world_position(wp)) {
 			r_frame.world_position = _call(wp, SNAME("duplicate"), Variant(), false); // A copy: the game may change it later.
 		}
+	} else if (Object::cast_to<Node3D>(p_node)) {
+		// No property named: the exact position the netcode keeps for the character (a NetPredictor on it), or else the
+		// node's position seen from this computer's origin (without an origin: from the zero point). Nil without the large
+		// world module.
+		r_frame.world_position = NetWorld::exact_position(p_node, "global_position");
 	}
 	return true;
 }
@@ -589,8 +595,13 @@ void NetLagCompensator::fire(const Variant &p_origin, const Variant &p_direction
 	ERR_FAIL_NULL_MSG(clock, "NetLagCompensator: there is no NetClock. Add a NetClock node (on server and clients) first.");
 	ERR_FAIL_COND_MSG(!is_inside_tree(), "NetLagCompensator: fire() needs the node to be in the scene tree.");
 	Variant origin = p_origin;
-	if (_is_world_position(p_origin)) {
-		origin = _call(p_origin, SNAME("to_bytes"), Variant(), false); // An object cannot travel; its 29 bytes can.
+	if (p_origin.get_type() == Variant::VECTOR3 && NetWorld::find_origin(this)) {
+		// A large world: every computer has its own origin, so a Vector3 means something else on the server. Send the
+		// exact position instead.
+		origin = NetWorld::to_world(NetWorld::find_origin(this), p_origin);
+	}
+	if (_is_world_position(origin)) {
+		origin = _call(origin, SNAME("to_bytes"), Variant(), false); // An object cannot travel; its 29 bytes can.
 	}
 	if (clock->is_server_clock()) {
 		// The host (or a single player game) shoots in its own world. It goes through the same checks and the same

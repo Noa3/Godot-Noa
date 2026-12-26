@@ -19,6 +19,7 @@
 		The server only accepts inputs from the owner, simulates at most one input per tick (a client cannot move faster by sending more), and refuses inputs far in the future. If a client's input is late, the server repeats the last input and tells the client to send earlier.
 		Set [member visual_path] to a child that holds the character's picture (for example a [Sprite2D] or a [Node3D] with the model): after a correction it glides to the new place instead of jumping.
 		Without a network connection (single player) or on the host, [code]_net_simulate()[/code] runs directly every tick, so the same script works everywhere.
+		[b]Very large worlds.[/b] If the build has the large world module (see [code]FloatingOrigin[/code]) and the character is a [Node3D] whose position is one of the [member state_properties] (see [member position_property]), nothing has to be done: the position is kept and sent as an exact [code]WorldPosition[/code] (cell and offset), because in a large world every computer moves its own zero point ([code]FloatingOrigin[/code]) at its own times, so the same [Vector3] means a different place on each. The node's [Vector3] is only a view of the exact position from this computer's origin; the history of guesses, the corrections and the state sent to the client all use the exact position, so they stay right when the origin moves. [code]_net_simulate()[/code] is played in a frame around the middle of the character's own cell (small numbers, the same on every computer), so a character 100 km or 1000 km from the zero point moves as exactly as one at the origin. In [code]_net_simulate()[/code] only use the character's own state and the input (as always), and treat [code]position[/code] as a position relative to that frame. Place the character at the start with [method set_world_position], not with the node's position, when it is far from the zero point.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -33,6 +34,19 @@
 			<return type="int" />
 			<description>
 				The tick that [code]_net_gather_input()[/code] or [code]_net_simulate()[/code] is working on right now (also while a correction plays old ticks again), or [code]-1[/code] outside of them. After a stall (a slow frame, a busy server) several ticks are played in one frame, and [method NetClock.get_tick] is the newest tick for all of them; use this method when the tick number matters (for logs, tick based timers, effects).
+			</description>
+		</method>
+		<method name="get_world_position">
+			<return type="WorldPosition" />
+			<description>
+				Returns the exact position of the character as a [code]WorldPosition[/code] (a copy), or [code]null[/code] if there is none (the large world module is not part of the build, or [member use_world_position] is off). If the game moved the node on its own (a teleport), the node's place is taken. Inside [code]_net_simulate()[/code] it returns the position at the start of the tick.
+			</description>
+		</method>
+		<method name="set_world_position">
+			<return type="void" />
+			<param index="0" name="position" type="WorldPosition" />
+			<description>
+				Puts the character at an exact position (and moves the node there, as seen from this computer's origin). Use it where the character appears or is teleported, on the server and on the owner's computer, when the position is far from the zero point: the node's [Vector3] cannot hold it exactly. A teleport that the server does with this method reaches the owner as a correction.
 			</description>
 		</method>
 		<method name="reset_statistics">
@@ -56,13 +70,19 @@
 			The peer that plays this character. [code]0[/code] uses the multiplayer authority of the character.
 		</member>
 		<member name="position_property" type="String" setter="set_position_property" getter="get_position_property" default="&quot;global_position&quot;">
-			The property that tells where the character is, to measure corrections.
+			The property that tells where the character is, to measure corrections. In a large world this is the position that is kept exact (see the description); if it is not one of the [member state_properties], [code]global_position[/code] or [code]position[/code] is used.
+		</member>
+		<member name="simulate_in_cell_frame" type="bool" setter="set_simulate_in_cell_frame" getter="is_simulating_in_cell_frame" default="true">
+			Only for large worlds (see the description). If [code]true[/code], [code]_net_simulate()[/code] is played in a frame around the middle of the character's own cell, so it is exact however far from the zero point the character is. Turn it off if [code]_net_simulate()[/code] depends on things around the character that stand at their place in this computer's world (for example collisions of [method CharacterBody3D.move_and_slide]); then the character is simulated at its place, which is exact only near this computer's origin.
 		</member>
 		<member name="snap_distance" type="float" setter="set_snap_distance" getter="get_snap_distance" default="4.0">
 			A correction larger than this (in units) is not smoothed: the character jumps.
 		</member>
 		<member name="tolerance" type="float" setter="set_tolerance" getter="get_tolerance" default="0.005">
 			How far (in units, or radians for rotations) the server's state may differ from the client's guess before the guess counts as wrong. A replay never ends exactly on the same number, so a tiny difference is not a correction.
+		</member>
+		<member name="use_world_position" type="bool" setter="set_use_world_position" getter="is_using_world_position" default="true">
+			If [code]true[/code] and the large world module is part of the build, the position (the property of [member position_property], or [code]global_position[/code] or [code]position[/code] of [member state_properties]) is kept and sent as an exact [code]WorldPosition[/code]. The server and the clients must use the same value.
 		</member>
 		<member name="state_properties" type="PackedStringArray" setter="set_state_properties" getter="get_state_properties" default="PackedStringArray()">
 			The properties of the character that [code]_net_simulate()[/code] changes and that the server sends back, for example [code]position[/code] and [code]velocity[/code]. Supported types: bool, int, float, Vector2, Vector3, Quaternion.

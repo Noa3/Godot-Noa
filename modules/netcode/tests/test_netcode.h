@@ -34,13 +34,16 @@
 #include "../net_clock.h"
 #include "../net_interpolator.h"
 #include "../net_lag_compensator.h"
+#include "../net_predictor.h"
 #include "../net_simulated_peer.h"
 #include "../net_snapshot_buffer.h"
 #include "../net_state_schema.h"
+#include "../net_world.h"
 
 #include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "scene/2d/node_2d.h"
+#include "scene/3d/node_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_macros.h"
@@ -664,6 +667,71 @@ TEST_CASE("[NetSimulatedPeer] wrap_with_project_settings follows the project set
 	ProjectSettings::get_singleton()->set_setting("netcode/simulation/enabled", false);
 	ProjectSettings::get_singleton()->set_setting("netcode/simulation/latency_ms", 0.0);
 	ProjectSettings::get_singleton()->set_setting("netcode/simulation/loss_percent", 0.0);
+}
+
+TEST_CASE("[NetWorld] exact positions far from the zero point (needs the large world module)") {
+	if (!ClassDB::class_exists("WorldPosition")) {
+		return; // Not part of this build.
+	}
+	// Without an origin the zero point is the middle of cell (0, 0, 0).
+	const Variant a = NetWorld::to_world(nullptr, Vector3(100000.0, 2.0, -50.0));
+	REQUIRE(NetWorld::is_world_position(a));
+	const Variant b = NetWorld::moved_by(a, Vector3(0.001, 0, 0));
+	Vector3 delta;
+	REQUIRE(NetWorld::relative_to(b, a, delta));
+	// 100 km away a 32-bit float knows only 8 mm; the position knows the millimeter.
+	CHECK(delta.x == doctest::Approx(0.001).epsilon(0.01));
+	Vector3 local;
+	REQUIRE(NetWorld::to_local(nullptr, a, local));
+	CHECK(local.distance_to(Vector3(100000.0, 2.0, -50.0)) < 0.01);
+	// The frame around the cell: small numbers.
+	const Variant center = NetWorld::cell_center(a);
+	Vector3 in_frame;
+	REQUIRE(NetWorld::relative_to(a, center, in_frame));
+	CHECK(in_frame.length() < 1024.0);
+	const Variant again = NetWorld::moved_by(center, in_frame);
+	REQUIRE(NetWorld::relative_to(again, a, delta));
+	CHECK(delta.length() < 0.0001);
+	// A copy does not follow changes of the original.
+	Variant copy = NetWorld::duplicate(a);
+	Object::cast_to<Object>(copy)->set("offset", Vector3());
+	REQUIRE(NetWorld::relative_to(copy, a, delta));
+	CHECK(delta.length() > 1.0);
+	// A world position is shown as a Vector3 where the property is one, and passes unchanged where it is not.
+	CHECK(NetWorld::value_for_property(nullptr, Vector3(), a).get_type() == Variant::VECTOR3);
+	CHECK(NetWorld::value_for_property(nullptr, 5, a).get_type() == Variant::OBJECT);
+	CHECK(NetWorld::value_for_property(nullptr, Vector3(), Vector3(1, 2, 3)) == Variant(Vector3(1, 2, 3)));
+}
+
+TEST_CASE("[SceneTree][NetPredictor] keeps an exact position for a character far from the zero point (needs the large world module)") {
+	if (!ClassDB::class_exists("WorldPosition")) {
+		return;
+	}
+	Node3D *character = memnew(Node3D);
+	NetPredictor *predictor = memnew(NetPredictor);
+	predictor->set_state_properties(PackedStringArray({ "global_position" }));
+	character->add_child(predictor);
+	SceneTree::get_singleton()->get_root()->add_child(character);
+	const Variant far = NetWorld::to_world(nullptr, Vector3(250000.0, 0, 0));
+	const Variant near_far = NetWorld::moved_by(far, Vector3(0.0123, 0, 0));
+	// Chosen before the first tick: the node is put there, and the exact position is what the predictor keeps.
+	predictor->set_world_position(near_far);
+	Vector3 delta;
+	Variant got = predictor->get_world_position();
+	REQUIRE(NetWorld::is_world_position(got));
+	REQUIRE(NetWorld::relative_to(got, near_far, delta));
+	CHECK(delta.length() < 0.00001);
+	CHECK(character->get_global_position().distance_to(Vector3(250000.0123, 0, 0)) < 0.05);
+	// The node may not hold what the exact position says (32-bit rounding at 250 km is 16 mm), the exact one stays.
+	got = predictor->get_world_position();
+	REQUIRE(NetWorld::relative_to(got, near_far, delta));
+	CHECK(delta.length() < 0.00001);
+	// A teleport by the game (the node is moved on its own) is taken over.
+	character->set_global_position(Vector3(10, 0, 0));
+	got = predictor->get_world_position();
+	REQUIRE(NetWorld::relative_to(got, NetWorld::to_world(nullptr, Vector3(10, 0, 0)), delta));
+	CHECK(delta.length() < 0.001);
+	memdelete(character);
 }
 
 } // namespace TestNetcode

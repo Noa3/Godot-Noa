@@ -38,6 +38,7 @@ void NetStateSchema::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_fields"), &NetStateSchema::get_fields);
 	ClassDB::bind_method(D_METHOD("get_field_count"), &NetStateSchema::get_field_count);
 	ClassDB::bind_method(D_METHOD("get_field_name", "index"), &NetStateSchema::get_field_name);
+	ClassDB::bind_method(D_METHOD("get_field_type", "index"), &NetStateSchema::get_field_type);
 	ClassDB::bind_method(D_METHOD("find_field", "name"), &NetStateSchema::find_field);
 	ClassDB::bind_method(D_METHOD("add_bool", "name"), &NetStateSchema::add_bool);
 	ClassDB::bind_method(D_METHOD("add_int", "name", "min", "max"), &NetStateSchema::add_int);
@@ -104,6 +105,11 @@ Array NetStateSchema::get_fields() const {
 String NetStateSchema::get_field_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, fields.size(), String());
 	return fields[p_index].name;
+}
+
+NetStateSchema::FieldType NetStateSchema::get_field_type(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, fields.size(), FIELD_VARIANT);
+	return fields[p_index].type;
 }
 
 int NetStateSchema::find_field(const String &p_name) const {

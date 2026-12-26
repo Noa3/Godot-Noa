@@ -18,11 +18,11 @@ nachprüfen.
 | NavMesh Obstacle mit Carving | `NavigationObstacle3D` (Ausweichen zur Laufzeit; Ausschneiden nur beim Backen) | 🟡 Carving zur Laufzeit fehlt |
 | NavMesh Link / Off-Mesh Link | `NavigationLink3D` | ✅ vorhanden |
 | NavMesh Modifier (Area überschreiben, Kinder) | keine Entsprechung je Objekt | ❌ |
-| Agent Types (mehrere Größen, eigene Meshes) | je Größe eine eigene Map und Region per Skript; keine Editor-Verwaltung | 🟡 Lücke zwei |
+| Agent Types (mehrere Größen, eigene Meshes) | je Größe eine eigene Map und Region per Skript | ✅ jetzt `NavigationAgentTypes` + `NavigationSurface3D` |
 | Navigation-Fenster mit Visualisierung | Debug-Menü „Navigation sichtbar“ | ✅ |
 
-Reihenfolge der Arbeit: 1. `NavigationMover3D`, 2. `NavigationMover2D`, 3. Agent-Typen im Editor und Area-Namen mit
-Kosten, 4. Carving zur Laufzeit.
+Reihenfolge der Arbeit: 1. `NavigationMover3D`, 2. `NavigationMover2D`, 3. Agent-Typen (3D), 4. Area-Namen mit
+Kosten, 5. Carving zur Laufzeit.
 
 ## NavigationMover3D
 
@@ -44,6 +44,19 @@ in Pixeln). Das Drehen ist dort standardmäßig aus; ist es an, schaut die +X-Ac
 Beide Klassen gehören zum Modul `navigation_mover` und fliegt aus Spielen, die sie nicht benutzen (`can_disable_if_unused`).
 Abschalten beim Bauen: `module_navigation_mover_enabled=no`.
 
+## Agent-Typen (3D)
+
+Unity kennt benannte Agent-Typen (Radius, Höhe, Stufenhöhe, Neigung), je Typ ein eigenes NavMesh. Godot-Noa:
+
+- Projekteinstellungen `navigation/agent_types/type_1` bis `type_8` (`name`, `radius`, `height`, `max_climb`, `max_slope`).
+  Der erste Platz bringt „Humanoid“ (0,5 m, 2 m, 0,75 m, 45°) mit; Plätze ohne Namen zählen nicht.
+- `NavigationSurface3D` (erbt `NavigationRegion3D`, Bake-Knopf wie gewohnt) hat `agent_type`. Das Setzen schreibt die Größe in sein
+  `NavigationMesh` (je Typ ein eigenes Mesh-Resource!) und legt die Region auf die Navigationskarte dieses Typs.
+- `NavigationMover3D` hat ebenfalls `agent_type` und sucht seinen Pfad auf der Karte seines Typs.
+- Ohne Typ ändert sich nichts: Region und Agent bleiben auf der Standardkarte. Bestehende Projekte laufen wie bisher.
+- Die Karten je Typ und Welt entstehen beim ersten Gebrauch und werden beim Beenden freigegeben.
+- Nicht dabei: ein eigenes Navigations-Fenster im Editor (die Typen stehen in den Projekteinstellungen), und 2D.
+
 ## Abbildung Unity-Komponente → Godot-Node (für den Projekt-Import)
 
 Unity-Klassen-IDs: NavMeshAgent 195, NavMeshObstacle 208, OffMeshLink 191. Die Feldnamen stammen aus der
@@ -61,10 +74,11 @@ Erinnerung an die serialisierten Felder (`m_…`) und sind **nicht an einem echt
 | `m_AvoidancePriority` (0 = wichtigste, 50 Standard) | `avoidance_priority` (höher = wichtiger) | `1 - Wert / 99` |
 | `m_ObstacleAvoidanceType` 0 | `avoidance_enabled = false` | sonst `true` |
 | `m_WalkableMask` | `navigation_layers` | Area-Index → Layer-Bit |
+| `m_AgentTypeID` | `agent_type` (Name aus den Projekteinstellungen) | Unity-Typen als Einträge in `navigation/agent_types` anlegen |
 | `m_BaseOffset` | `path_height_offset` | Vorzeichen prüfen |
 | NavMeshObstacle (208) | `NavigationObstacle3D` | Radius bzw. Größe; „Carve“ → `affect_navigation_mesh` |
 | OffMeshLink (191) | `NavigationLink3D` | Start/Ende, `bidirectional` |
-| NavMeshSurface (Skript des Pakets) | `NavigationRegion3D` | **gebackene Daten werden nicht übernommen**, im Editor neu backen |
+| NavMeshSurface (Skript des Pakets) | `NavigationSurface3D` | **gebackene Daten werden nicht übernommen**, im Editor neu backen |
 | NavMeshLink, NavMeshModifier (Skripte) | `NavigationLink3D` / keine Entsprechung | |
 
 ## Was das für bestehende Unity-Projekte heißt

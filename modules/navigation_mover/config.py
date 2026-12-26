@@ -13,7 +13,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["NavigationMover2D", "NavigationMover3D"]
+    return ["NavigationAgentTypes", "NavigationMover2D", "NavigationMover3D", "NavigationSurface3D"]
 
 
 def get_doc_path():

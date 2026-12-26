@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NavigationSurface3D" inherits="NavigationRegion3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A navigation region for one agent type.
+	</brief_description>
+	<description>
+		A [NavigationRegion3D] that belongs to an agent type (see [NavigationAgentTypes]), the equivalent of the "NavMesh Surface" component of other engines, search terms: nav mesh surface, agent type, bake. Setting [member agent_type] writes the size of the type into its [NavigationMesh] (agent radius, height, step height, maximum slope) and puts the region on the navigation map of that type. Bake it as any region. Use one surface per agent type, each with its own [NavigationMesh] resource, since the baked data differs. Without an agent type it behaves exactly like a [NavigationRegion3D].
+		[b]Note:[/b] [NavigationMover3D] and [NavigationAgent3D] nodes use the navigation map of their agent type, so a mover only walks on surfaces of the same type.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply_agent_type_to_mesh">
+			<return type="bool" />
+			<description>
+				Writes the size of the [member agent_type] into the [NavigationMesh] again, for example after the type was changed in the project settings. Returns [code]false[/code] if there is no mesh or no such type.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="agent_type" type="String" setter="set_agent_type" getter="get_agent_type" default="&quot;&quot;">
+			The name of the agent type from the project settings. An empty or unknown name means the default navigation map, and the mesh is left as it is.
+		</member>
+	</members>
+</class>

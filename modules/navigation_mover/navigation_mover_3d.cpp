@@ -32,6 +32,7 @@
 
 #include "navigation_mover_3d.h"
 
+#include "navigation_agent_types.h"
 #include "navigation_mover_math.h"
 
 #include "core/config/engine.h"
@@ -263,6 +264,27 @@ bool NavigationMover3D::is_stopped() const {
 	return stopped;
 }
 
+void NavigationMover3D::_apply_agent_type() {
+	Node3D *body = _get_body();
+	if (!body || !body->is_inside_tree() || !body->is_inside_world()) {
+		return;
+	}
+	// An empty or unknown type gives the default map of the world.
+	set_navigation_map(NavigationAgentTypes::get_map(body->get_world_3d().ptr(), agent_type));
+}
+
+void NavigationMover3D::set_agent_type(const String &p_type) {
+	if (agent_type == p_type) {
+		return;
+	}
+	agent_type = p_type;
+	_apply_agent_type();
+}
+
+String NavigationMover3D::get_agent_type() const {
+	return agent_type;
+}
+
 bool NavigationMover3D::set_destination(const Vector3 &p_position) {
 	if (!is_inside_tree() || !_get_body()) {
 		return false;
@@ -343,10 +365,19 @@ void NavigationMover3D::_validate_property(PropertyInfo &p_property) const {
 	if (p_property.name == "target_desired_distance" || p_property.name == "max_speed") {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
+	if (p_property.name == "agent_type") {
+		// Suggest the types of the project settings, but do not forbid other names.
+		p_property.hint = PROPERTY_HINT_ENUM_SUGGESTION;
+		p_property.hint_string = String(",").join(NavigationAgentTypes::get_type_names());
+	}
 }
 
 void NavigationMover3D::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_POST_ENTER_TREE: {
+			_apply_agent_type();
+		} break;
+
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 			_physics_step(get_physics_process_delta_time());
 		} break;
@@ -373,6 +404,9 @@ void NavigationMover3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stopped", "stopped"), &NavigationMover3D::set_stopped);
 	ClassDB::bind_method(D_METHOD("is_stopped"), &NavigationMover3D::is_stopped);
 
+	ClassDB::bind_method(D_METHOD("set_agent_type", "agent_type"), &NavigationMover3D::set_agent_type);
+	ClassDB::bind_method(D_METHOD("get_agent_type"), &NavigationMover3D::get_agent_type);
+
 	ClassDB::bind_method(D_METHOD("set_destination", "position"), &NavigationMover3D::set_destination);
 	ClassDB::bind_method(D_METHOD("get_destination"), &NavigationMover3D::get_destination);
 	ClassDB::bind_method(D_METHOD("reset_path"), &NavigationMover3D::reset_path);
@@ -391,6 +425,7 @@ void NavigationMover3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "update_position"), "set_update_position", "get_update_position");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "update_rotation"), "set_update_rotation", "get_update_rotation");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_gravity"), "set_use_gravity", "get_use_gravity");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "agent_type", PROPERTY_HINT_ENUM_SUGGESTION, ""), "set_agent_type", "get_agent_type");
 }
 
 NavigationMover3D::NavigationMover3D() {

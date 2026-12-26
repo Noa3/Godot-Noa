@@ -34,7 +34,9 @@
 #include "navigation_mover_2d.h"
 #endif // NAVIGATION_2D_DISABLED
 #ifndef NAVIGATION_3D_DISABLED
+#include "navigation_agent_types.h"
 #include "navigation_mover_3d.h"
+#include "navigation_surface_3d.h"
 #endif // NAVIGATION_3D_DISABLED
 
 #include "core/object/class_db.h"
@@ -45,10 +47,18 @@ void initialize_navigation_mover_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(NavigationMover2D);
 #endif // NAVIGATION_2D_DISABLED
 #ifndef NAVIGATION_3D_DISABLED
+		NavigationAgentTypes::register_settings();
+		GDREGISTER_ABSTRACT_CLASS(NavigationAgentTypes);
 		GDREGISTER_CLASS(NavigationMover3D);
+		GDREGISTER_CLASS(NavigationSurface3D);
 #endif // NAVIGATION_3D_DISABLED
 	}
 }
 
 void uninitialize_navigation_mover_module(ModuleInitializationLevel p_level) {
+#ifndef NAVIGATION_3D_DISABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		NavigationAgentTypes::free_all_maps();
+	}
+#endif // NAVIGATION_3D_DISABLED
 }

@@ -34,12 +34,27 @@ func _init() -> void:
 		text += '{"id": %d, "name": "enemy_%d", "hp": %d},\n' % [i, i % 17, 100 + i % 5]
 	_write("res://data/big.json", ("[" + text + "{}]").to_utf8_buffer())
 	_write("res://data/tiny.json", "{}".to_utf8_buffer())
+	# Over 1 MiB, so that it is stored in chunks of 256 KiB; the text repeats, so that it compresses well.
+	var large := ""
+	for i in 60000:
+		large += '{"id": %d, "name": "unit_%d", "pos": [%d, %d, %d]},\n' % [i, i % 211, i % 97, i % 31, i % 7]
+	_write("res://data/large.json", ("[" + large + "{}]").to_utf8_buffer())
 
 	var noise := PackedByteArray()
 	noise.resize(100000)
 	for i in noise.size():
 		noise[i] = rng.randi() % 256
 	_write("res://data/random.bin", noise)
+
+	# 512 KiB of noise three times in a row: in chunks of 256 KiB nothing repeats, as one block it shrinks to a third.
+	var block := PackedByteArray()
+	block.resize(512 * 1024)
+	for i in block.size():
+		block[i] = rng.randi() % 256
+	var repeated := PackedByteArray()
+	for i in 3:
+		repeated.append_array(block)
+	_write("res://data/repeat.bin", repeated)
 
 	var video := PackedByteArray()
 	video.resize(100000) # All zeros: would compress very well, but videos are excluded.

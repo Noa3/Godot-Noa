@@ -30,6 +30,8 @@ func _initialize() -> void:
 	test_commission()
 	test_validate_script()
 	test_accept()
+	test_revisions()
+	await test_frame_and_preview()
 	await test_panel()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
 	quit(0 if failures == 0 else 1)
@@ -297,6 +299,99 @@ func test_accept() -> void:
 	check(PuppeteerCommission.diff_summary(before, before, doc.images, doc.images)[0].begins_with("No difference"), "and says so when nothing differs")
 
 
+func test_revisions() -> void:
+	var root := DIR + "/rev_commissions"
+	var doc := pomi()
+	var r := PuppeteerCommission.create("loop", "rig", "Add a blink", doc, "", root)
+	var dir: String = r["dir"]
+	check(FileAccess.get_file_as_string(dir + "/BRIEF.md").contains("revision-N.md"), "the brief tells the agent about revision files")
+	check(PuppeteerCommission.latest_revision(dir) == 0 and PuppeteerCommission.next_take_number(dir) == 1, "no revision and no take yet")
+	check(PuppeteerCommission.instruction_text(dir).contains("BRIEF.md") and not PuppeteerCommission.instruction_text(dir).contains("revision-"), "the instruction without revisions")
+	check(not PuppeteerCommission.add_revision(dir, doc)["ok"], "no open notes: no revision")
+	check(not PuppeteerCommission.add_revision(DIR, doc)["ok"] and not PuppeteerCommission.add_revision(dir, null)["ok"], "not a commission, no figure")
+	var n1 := doc.add_note("Eye is too big", Vector2(3, 4), "head", {"mouth_open": 0.5})
+	var n2 := doc.add_note("Leaf is jagged", Vector2(0, -80), "leaf", {})
+	doc.set_note_done(n2, true)
+	var pic := Image.create(16, 16, false, Image.FORMAT_RGB8)
+	var rev := PuppeteerCommission.add_revision(dir, doc, "Please keep the style. ``` odd", {n1: pic}, "pomi")
+	check(rev["ok"] and rev["number"] == 1 and FileAccess.file_exists(dir + "/revision-1.md") and FileAccess.file_exists(dir + "/input/figure-r1.puppet"), "revision 1 is written: %s" % str(rev))
+	var text := FileAccess.get_file_as_string(dir + "/revision-1.md")
+	check(text.contains("Eye is too big") and not text.contains("Leaf is jagged"), "open notes only")
+	check(text.contains("Please keep the style. ``` odd") and text.contains("````"), "the person's words verbatim")
+	check(text.contains("input/figure-r1.puppet") and text.contains("takes/take-1/") and text.contains("`input/pictures-r1/note-1.png`"), "start figure, take number and picture named")
+	check(FileAccess.file_exists(dir + "/input/pictures-r1/note-1.png"), "the picture is written")
+	var copy := PuppeteerDocument.load_file(dir + "/input/figure-r1.puppet")
+	check(copy != null and not copy.document.has("notes") and not copy.document.has("source"), "the figure copy of the revision is plain")
+	check(FileAccess.file_exists(dir + "/input/figure.puppet"), "the first copy stays")
+	DirAccess.make_dir_recursive_absolute(dir + "/takes/take-1")
+	DirAccess.make_dir_recursive_absolute(dir + "/takes/take-3")
+	var rev2 := PuppeteerCommission.add_revision(dir, doc)
+	check(rev2["ok"] and rev2["number"] == 2 and FileAccess.get_file_as_string(dir + "/revision-2.md").contains("takes/take-4/"), "revision 2 names the next free take")
+	check(PuppeteerCommission.latest_revision(dir) == 2 and PuppeteerCommission.instruction_text(dir).contains("revision-2.md"), "the instruction names the newest revision")
+	# a first commission with pictures
+	var r3 := PuppeteerCommission.create("pics", "revise", "Fix", doc, PuppeteerCommission.notes_brief(doc, "pomi", {n1: pic}), root, {n1: pic})
+	check(r3["ok"] and FileAccess.file_exists(r3["dir"] + "/input/pictures/note-1.png") and FileAccess.get_file_as_string(r3["dir"] + "/input/notes.md").contains("`input/pictures/note-1.png`"), "pictures for the first request too")
+	# the strict check does not look at the input folder, and a revision file in a take is refused
+	var t := make_take()
+	FileAccess.open(t + "/revision-1.md", FileAccess.WRITE).close()
+	check(problems(t).contains("revision-1.md is not allowed"), "a take cannot hold a revision file")
+
+
+func test_frame_and_preview() -> void:
+	var doc := pomi()
+	var view := PuppeteerFramePicture.new(doc, Vector2i(256, 256))
+	root.add_child(view)
+	await process_frame
+	view.set_pose({"head_angle_z": 10.0, "unknown": 1.0})
+	check(is_equal_approx(view.figure.get_parameter("head_angle_z"), 10.0), "the picture takes a pose and ignores unknown sliders")
+	var r := view.figure.get_figure_rect()
+	var c := view.figure_to_picture(r.get_center())
+	check(c.distance_to(Vector2(128, 128)) < 1.0 and view.figure.scale.x > 0.0, "the figure is framed in the middle: %s" % str(c))
+	check(r.size.x * view.figure.scale.x <= 256.0 and r.size.y * view.figure.scale.y <= 256.0, "and fits")
+	view.pin_point = Vector2(5, 6)
+	check(view.figure_to_picture(Vector2(5, 6)) == view.figure.position + Vector2(5, 6) * view.figure.scale, "the pin place maps into the picture")
+	view.queue_free()
+	var note := {"id": "n1", "point": [0, 0], "pose": {}}
+	var img: Variant = await PuppeteerFramePicture.capture(root, doc, note)
+	check(img == null, "without a renderer a capture is null, not a crash")
+	# the preview
+	var made := pomi()
+	made.add_expression("shy", 0.4)
+	made.set_expression_entry("shy", "cheek_blush", "add", 0.7)
+	made.add_motion("bow", 1.0, true)
+	made.set_motion_key("bow", "head_angle_z", 0.0, 0.0)
+	made.set_motion_key("bow", "head_angle_z", 0.5, 12.0)
+	made.add_parameter("tail", "Tail", "Extra", 0.0, 1.0, 0.0)
+	var cur := pomi()
+	var p := PuppeteerTakePreview.new()
+	root.add_child(p)
+	p.setup(cur, made, "take-1", true)
+	await process_frame
+	await process_frame
+	check(p.left != null and p.right != null and p.left.figure.get_parameter("head_angle_z") == 0.0, "two figures")
+	p.set_parameter("head_angle_z", 15.0)
+	check(is_equal_approx(p.left.figure.get_parameter("head_angle_z"), 15.0) and is_equal_approx(p.right.figure.get_parameter("head_angle_z"), 15.0), "one slider drives both")
+	check(p._sliders["head_angle_z"].value == 15.0, "and the slider shows it")
+	check(p._sliders.has("tail") and p._only_result.has("tail"), "a slider only the result has is listed and marked")
+	p.set_parameter("tail", 0.5)
+	check(p.left.figure.get_parameter("tail") == 0.0 and is_equal_approx(p.right.figure.get_parameter("tail"), 0.5), "and moves only the result")
+	p.set_expression("shy")
+	check(p.right.figure.expression == "shy" and p.left.figure.expression == "", "an expression applies where it exists")
+	p.set_expression("")
+	check(p.right.figure.expression == "", "and can be switched off")
+	p.play("bow")
+	check(p.right.figure.get_motions().has("bow") and not p.left.figure.get_motions().has("bow"), "a motion that only the result has plays there")
+	p.play("")
+	p.reset_sliders()
+	check(p.right.figure.get_parameter("tail") == 0.0 and p.left.figure.get_parameter("head_angle_z") == 0.0, "reset puts both back")
+	var got := [0]
+	p.accept_requested.connect(func() -> void: got[0] += 1)
+	p._accept.pressed.emit()
+	check(got[0] == 1, "the Accept button asks the panel")
+	p.queue_free()
+	await process_frame
+
+
 func test_panel() -> void:
 	var root := DIR + "/panel_commissions"
 	var doc := pomi()
@@ -328,6 +423,12 @@ func test_panel() -> void:
 	doc.add_note("Too big", Vector2.ZERO, "", {})
 	r = hp.write_commission()
 	check(r["ok"], "with an open note it works: %s" % hp._status.text)
+	hp._description.text = "More please"
+	var rr := hp.add_revision()
+	check(rr["ok"] and rr["number"] == 1 and hp._commissions.get_item_text(hp._commissions.get_selected_items()[0]).contains("1 revision") and hp._description.text == "", "the panel adds a revision to the selected commission: %s" % hp._status.text)
+	check(PuppeteerCommission.instruction_text(hp._commission_dir()).contains("revision-1.md"), "and the instruction names it")
+	var none := hp.add_revision()
+	check(none["ok"], "a second revision is fine")
 	# a result arrives
 	var dir: String = hp._commission_dir()
 	hp._commissions.select(hp._commissions.item_count - 1)
@@ -349,7 +450,11 @@ func test_panel() -> void:
 	hp._takes.select(0)
 	hp._show_detail()
 	check(hp._takes.get_item_text(0).contains("ready") and not hp._accept_btn.disabled and hp._detail.text.contains("New expressions (1): shy"), "it shows as ready with what it changes: %s" % hp._detail.text)
-	hp._on_accept()
+	check(not hp._compare_btn.disabled, "a good take can be compared")
+	hp._on_compare()
+	await process_frame
+	check(is_instance_valid(hp._preview) and hp._preview.right != null, "the comparison window opens")
+	hp._preview.accept_requested.emit()
 	check(doc.document["expressions"].size() == 4 and hp._status.text.contains("Accepted"), "Accept replaces the figure")
 	doc.undo()
 	check(doc.document["expressions"].size() == 3, "and Undo takes it back")

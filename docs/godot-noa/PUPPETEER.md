@@ -183,9 +183,9 @@ They are stored in the figure document under `notes` and saved with the `.puppet
 a game** (`PuppeteerFigureData.from_file(path, errors, false)`), and not saved to `.iki`.
 
 **Write brief...** writes the open notes as a Markdown text (`PuppeteerNotes.brief()`, English; the person's note texts are copied
-unchanged): number, text, place, layer, pose, motion and time. It is the text the planned AI helper hands to its agent as the revision
-request ("revision-N.md" in the design), and it works as well for a human artist. Not done: a picture of the frame in the brief
-(the pose in numbers has to do for now), moving a pin by dragging.
+unchanged): number, text, place, layer, pose, motion and time. It is the text the AI helper hands to its agent as the revision
+request (`revision-N.md`), and it works as well for a human artist. The helper adds a picture of each note (see "AI helper, stage 2").
+Not done: moving a pin by dragging.
 
 `tests/run_notes.gd` (40 checks): the data functions (only moved sliders kept, refused points, numbering, done notes out of the brief),
 undo and merging, saving and loading keep the notes, the game's figure data has none, and the Studio tab with a mouse click on the view
@@ -211,8 +211,24 @@ game (editor scripts are left out by the export filter).
   (polled once a second), what a take changes, its report, Accept / Reject.
 
 `tests/run_helper.gd` (93 checks) covers the checks above, a real second Godot process running the commission's `validate.gd`, accept and
-undo, and the tab. Picture: `tests/shot_panels.gd -- x.png helper`. Not done: the revision loop with numbered briefs (`revision-N.md`), a
-take preview window, a picture of the frame in the brief, an optional MCP route. Not verified with a real agent.
+undo, and the tab. Picture: `tests/shot_panels.gd -- x.png helper`. Stage 2 (below) adds the revision loop, the comparison and note pictures. Not verified with a real agent.
+
+## AI helper, stage 2 (revision loop, comparison, note pictures)
+
+- **Revision loop** (`PuppeteerCommission.add_revision`, button "Add revision from notes"): inside an existing commission the person can ask
+  again from the open notes. It writes `revision-N.md` (the newest N is the current task; `BRIEF.md` says so), a fresh plain copy of the
+  figure as it is now (`input/figure-rN.puppet`, which contains earlier results the person accepted), the pictures of the notes and the
+  number of the next free take. The person's extra words are copied word for word. "Copy instruction" names the newest revision.
+- **Picture of the frame** (`editor/frame_picture.gd`, `PuppeteerFramePicture`): for each open note a 512 x 512 picture of the figure in the
+  note's pose with a numbered ring on its place, written as `input/pictures/note-K.png` (first request) or `input/pictures-rN/note-K.png`
+  and named in the notes text. Needs a renderer; in a headless run no pictures are made and the text still works.
+- **Comparison** (`editor/take_preview.gd`, `PuppeteerTakePreview`, button "Compare..."): the open figure and a result side by side in a
+  window, one set of sliders drives both, plus one expression and one motion (applied where a figure has them; sliders that only one has are
+  marked "(new)" or "(removed)"). "Accept this result" there is the same one-undo-step accept. Nothing in the open figure changes.
+
+`tests/run_helper.gd` now has 129 checks (revisions, pictures, the preview's sliders/expression/motion, the panel flow). `tests/shot_frame.gd`
+(needs xvfb and GL Compatibility) checks that the note picture is really drawn with its ring and saves it and a picture of the preview.
+MCP stays out for now. Not verified with a real agent.
 
 ## Live2D Cubism backend (stage 3)
 
@@ -264,4 +280,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, `.inp` import, the AI helper's second stage (revision loop, take preview), a picture of the frame in the notes brief.
+Inverted masks, `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

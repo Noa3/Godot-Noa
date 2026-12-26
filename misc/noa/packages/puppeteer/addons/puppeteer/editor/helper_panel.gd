@@ -22,6 +22,8 @@ var _takes: ItemList
 var _detail: RichTextLabel
 var _accept_btn: Button
 var _reject_btn: Button
+var _compare_btn: Button
+var _preview: PuppeteerTakePreview
 var _setup_dialog: ConfirmationDialog
 var _setup_check: CheckBox
 var _first_dialog: ConfirmationDialog
@@ -76,6 +78,9 @@ func _init() -> void:
 	crow.add_child(_button(tr("Open folder"), tr("Show the selected commission's folder in the file manager"), _on_open_folder))
 	crow.add_child(_button(tr("Copy instruction"), tr("Copy a sentence to give to your agent"), _on_copy))
 	_on_box.add_child(crow)
+	var rrow := HBoxContainer.new()
+	rrow.add_child(_button(tr("Add revision from notes"), tr("Ask again in the selected commission, from your open notes (with a picture of each) and the figure as it is now. The text above is added in your own words."), _on_add_revision))
+	_on_box.add_child(rrow)
 	_on_box.add_child(_label(tr("Results (takes)")))
 	_takes = ItemList.new()
 	_takes.custom_minimum_size = Vector2(0, 70)
@@ -89,6 +94,8 @@ func _init() -> void:
 	var arow := HBoxContainer.new()
 	_accept_btn = _button(tr("Accept"), tr("Replace the figure with this result (one Undo step)"), _on_accept)
 	_reject_btn = _button(tr("Reject"), tr("Mark this result as rejected"), _on_reject)
+	_compare_btn = _button(tr("Compare..."), tr("Show the current figure and this result side by side with the same sliders"), _on_compare)
+	arow.add_child(_compare_btn)
 	arow.add_child(_accept_btn)
 	arow.add_child(_reject_btn)
 	_on_box.add_child(arow)
@@ -123,7 +130,8 @@ func refresh() -> void:
 	var keep := _commission_dir()
 	_commissions.clear()
 	for c: Dictionary in PuppeteerCommission.list_commissions(root):
-		_commissions.add_item(String(c["name"]))
+		var revisions := PuppeteerCommission.latest_revision(String(c["dir"]))
+		_commissions.add_item(String(c["name"]) + ("   (%s)" % (tr("%d revisions") % revisions if revisions > 1 else tr("1 revision")) if revisions > 0 else ""))
 		_commissions.set_item_metadata(_commissions.item_count - 1, String(c["dir"]))
 	_select_by_meta(_commissions, keep)
 	if _commissions.get_selected_items().is_empty() and _commissions.item_count > 0:
@@ -187,19 +195,43 @@ func _on_write() -> void:
 			_first_dialog.dialog_autowrap = true
 			_first_dialog.confirmed.connect(func() -> void:
 				PuppeteerAiSettings.confirm_first_send()
-				write_commission())
+				_write_with_pictures())
 			add_child(_first_dialog)
 		_first_dialog.popup_centered(Vector2i(560, 220))
 		return
-	write_commission()
+	_write_with_pictures()
 
 
-## Writes the commission folder from the form. Returns the result of [method PuppeteerCommission.create].
-func write_commission() -> Dictionary:
+func _write_with_pictures() -> void:
 	var kind := String(_kind.get_item_metadata(_kind.selected))
-	var notes := String(notes_text.call()) if notes_text.is_valid() and kind == "revise" else ""
+	var pictures := await _capture_pictures() if kind == "revise" else {}
+	write_commission(pictures)
+
+
+## A picture of the figure in the pose of each open note (note id -> Image). Empty without a renderer.
+func _capture_pictures() -> Dictionary:
+	var out := {}
+	if document == null:
+		return out
+	_status.text = tr("Taking pictures of the notes...")
+	for n: Dictionary in document.document.get("notes", []):
+		if bool(n.get("done", false)):
+			continue
+		var img: Image = await PuppeteerFramePicture.capture(self, document, n)
+		if img != null:
+			out[String(n["id"])] = img
+	return out
+
+
+## Writes the commission folder from the form. [param pictures] are pictures of the open notes (note id -> Image) for a revision.
+## Returns the result of [method PuppeteerCommission.create].
+func write_commission(pictures := {}) -> Dictionary:
+	var kind := String(_kind.get_item_metadata(_kind.selected))
+	var notes := ""
+	if kind == "revise" and document != null and (document.document.get("notes", []) as Array).any(func(n: Dictionary) -> bool: return not bool(n.get("done", false))):
+		notes = PuppeteerCommission.notes_brief(document, _figure_name(), pictures)
 	var title := _title.text if not _title.text.strip_edges().is_empty() else _description.text.left(30)
-	var result := PuppeteerCommission.create(title, kind, _description.text, document, notes, root)
+	var result := PuppeteerCommission.create(title, kind, _description.text, document, notes, root, pictures)
 	if result["ok"]:
 		_status.text = tr("Written: %s. Give this folder to your AI agent and ask it to read BRIEF.md. Results show up below.") % String(result["dir"]).get_file()
 		_description.text = ""
@@ -207,6 +239,36 @@ func write_commission() -> Dictionary:
 		refresh()
 		_select_by_meta(_commissions, result["dir"])
 		_show_takes()
+	else:
+		_status.text = String(result["error"])
+	return result
+
+
+func _figure_name() -> String:
+	return document.path.get_file().get_basename() if document != null and document.path != "" else "the figure"
+
+
+func _on_add_revision() -> void:
+	_add_revision_with_pictures()
+
+
+func _add_revision_with_pictures() -> void:
+	var pictures := await _capture_pictures()
+	add_revision(pictures)
+
+
+## Writes a new revision request into the selected commission from the open notes (see [method PuppeteerCommission.add_revision]).
+func add_revision(pictures := {}) -> Dictionary:
+	var dir := _commission_dir()
+	if dir == "":
+		_status.text = tr("Select a commission first.")
+		return {"ok": false}
+	var result := PuppeteerCommission.add_revision(dir, document, _description.text, pictures, _figure_name())
+	if result["ok"]:
+		_status.text = tr("Written: revision-%d.md in %s. Give the folder to your AI agent again.") % [result["number"], dir.get_file()]
+		_description.text = ""
+		refresh()
+		_select_by_meta(_commissions, dir)
 	else:
 		_status.text = String(result["error"])
 	return result
@@ -220,7 +282,7 @@ func _on_open_folder() -> void:
 
 func _on_copy() -> void:
 	if _commission_dir() != "":
-		DisplayServer.clipboard_set("Read BRIEF.md in this folder completely and do what it says. Work only inside this folder.")
+		DisplayServer.clipboard_set(PuppeteerCommission.instruction_text(_commission_dir()))
 		_status.text = tr("Copied. Paste it into your agent when it is open in the folder.")
 
 
@@ -273,6 +335,7 @@ func _check_cached(take_dir: String) -> Dictionary:
 func _show_detail() -> void:
 	var dir := _selected_meta(_takes)
 	_accept_btn.disabled = true
+	_compare_btn.disabled = true
 	_reject_btn.disabled = dir == ""
 	if dir == "" or not _take_results.has(dir):
 		_detail.text = ""
@@ -302,7 +365,24 @@ func _show_detail() -> void:
 			lines.append(tr("The helper's report:"))
 			lines.append(String(result["report"]))
 		_accept_btn.disabled = document == null
+		_compare_btn.disabled = document == null
 	_detail.text = "\n".join(lines)
+
+
+## Opens the side-by-side comparison of the selected result with the open figure.
+func _on_compare() -> void:
+	var dir := _selected_meta(_takes)
+	if document == null or dir == "" or not _take_results.has(dir) or not _take_results[dir]["result"].get("ok", false):
+		return
+	var taken := PuppeteerDocument.load_file(_take_results[dir]["result"]["figure"], [])
+	if taken == null:
+		return
+	if is_instance_valid(_preview):
+		_preview.get_parent().queue_free()
+	_preview = PuppeteerTakePreview.open_window(self, document, taken, dir.get_file(), true)
+	_preview.accept_requested.connect(func() -> void:
+		_on_accept()
+		_preview.get_parent().queue_free())
 
 
 func _on_accept() -> void:

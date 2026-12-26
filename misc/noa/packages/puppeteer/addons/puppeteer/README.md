@@ -89,7 +89,8 @@ description and a copy of your figure into `.puppeteer/commissions/<name>/` in y
 editor). You give that folder to an AI agent of your own choice and ask it to read `BRIEF.md`; it writes its result into
 `takes/take-N/`. The tab lists the results, checks each one strictly (plain file names, no scripts, no paths or links, size limits, then
 the normal figure check), shows what it would change, and only **Accept** puts it into your figure, as one Undo step. Reject keeps your
-figure as it is. "Revise from the open notes" hands over your pinned notes. GodotN and Puppeteer never start an agent, never contact a
+figure as it is. "Revise from the open notes" hands over your pinned notes with a picture of each. To ask again in the same commission press "Add revision from
+notes" (your own words go in the text box); the agent then works from the figure as you have it now. "Compare..." shows the open figure and a result side by side with the same sliders before you accept. GodotN and Puppeteer never start an agent, never contact a
 service, never ask for or keep a key, and contain no model or provider; nothing of this is in an exported game.
 
 ## Save a copy as `.iki`

@@ -1939,7 +1939,16 @@ bool EditorFileSystem::_step_background_import() {
 		int progress = 0;
 		_reimport_peek(job, label, progress);
 		background_import_progress->step(label, progress, false);
-		if (_reimport_step(job)) {
+		const bool finished = _reimport_step(job);
+
+		// The previews run the main loop, which can call back into the file system (for example a plugin
+		// opening a scene, which finishes this import). So the job is only used again when it still is the same one.
+		ResourceImporterScene::make_pending_scene_previews();
+		if (background_import_job != job) {
+			return true;
+		}
+
+		if (finished) {
 			break;
 		}
 		if (job->waiting_for_workers || OS::get_singleton()->get_ticks_usec() - start_usec > 6000) {
@@ -3824,7 +3833,10 @@ bool EditorFileSystem::_reimport_step(ImportJob *p_job) {
 			_service_main_thread_requests();
 			// Workers that create renderer resources (scene import) wait for the main thread to run their commands.
 			RenderingServer::get_singleton()->sync();
-			ResourceImporterScene::make_pending_scene_previews();
+			if (job.blocking) {
+				// The previews run the main loop. The background import does that between its steps (see _step_background_import).
+				ResourceImporterScene::make_pending_scene_previews();
+			}
 
 			while (job.group_done < job.group_count && job.group_sem.try_wait()) {
 				job.group_done++;
@@ -3841,7 +3853,9 @@ bool EditorFileSystem::_reimport_step(ImportJob *p_job) {
 			DEV_ASSERT(!job.group_sem.try_wait());
 			serving_main_thread_requests.clear();
 			_service_main_thread_requests();
-			ResourceImporterScene::make_pending_scene_previews();
+			if (job.blocking) {
+				ResourceImporterScene::make_pending_scene_previews();
+			}
 
 			job.group_importer->import_threaded_end();
 			job.group_importer.unref();

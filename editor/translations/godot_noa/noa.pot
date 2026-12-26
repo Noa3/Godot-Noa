@@ -1526,3 +1526,27 @@ msgstr ""
 msgid "Show the post-processing volumes of the scene in the 3D views."
 msgstr ""
 
+#: editor/docks/filesystem_dock.cpp
+msgid "Icons"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "List"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "One Column Layout"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Project window layout."
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Two Column Layout"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Two Column Layout (Stacked)"
+msgstr ""
+

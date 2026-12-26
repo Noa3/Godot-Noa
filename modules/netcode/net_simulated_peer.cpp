@@ -30,11 +30,34 @@
 
 #include "net_simulated_peer.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 
+Ref<MultiplayerPeer> NetSimulatedPeer::wrap_with_project_settings(const Ref<MultiplayerPeer> &p_peer) {
+	ERR_FAIL_COND_V_MSG(p_peer.is_null(), p_peer, "NetSimulatedPeer: wrap_with_project_settings() needs a peer.");
+	// A bad connection on purpose is a test tool: it never reaches players, even if the setting is left on.
+#ifndef DEBUG_ENABLED
+	return p_peer; // Release template builds.
+#else
+	if (!GLOBAL_GET("netcode/simulation/enabled")) {
+		return p_peer;
+	}
+	Ref<NetSimulatedPeer> sim;
+	sim.instantiate();
+	sim->set_peer(p_peer);
+	sim->set_latency(double(GLOBAL_GET("netcode/simulation/latency_ms")) / 1000.0);
+	sim->set_jitter(double(GLOBAL_GET("netcode/simulation/jitter_ms")) / 1000.0);
+	sim->set_loss(double(GLOBAL_GET("netcode/simulation/loss_percent")) / 100.0);
+	sim->set_duplicate(double(GLOBAL_GET("netcode/simulation/duplicate_percent")) / 100.0);
+	WARN_PRINT(vformat("Netcode: a bad connection is simulated on purpose (project settings netcode/simulation): %d ms delay, %d ms jitter, %d %% loss.", int(GLOBAL_GET("netcode/simulation/latency_ms")), int(GLOBAL_GET("netcode/simulation/jitter_ms")), int(GLOBAL_GET("netcode/simulation/loss_percent"))));
+	return sim;
+#endif
+}
+
 void NetSimulatedPeer::_bind_methods() {
+	ClassDB::bind_static_method("NetSimulatedPeer", D_METHOD("wrap_with_project_settings", "peer"), &NetSimulatedPeer::wrap_with_project_settings);
 	ClassDB::bind_method(D_METHOD("set_peer", "peer"), &NetSimulatedPeer::set_peer);
 	ClassDB::bind_method(D_METHOD("get_peer"), &NetSimulatedPeer::get_peer);
 	ClassDB::bind_method(D_METHOD("set_latency", "seconds"), &NetSimulatedPeer::set_latency);
@@ -124,6 +147,18 @@ void NetSimulatedPeer::_on_peer_connected(int p_id) {
 }
 
 void NetSimulatedPeer::_on_peer_disconnected(int p_id) {
+	// What the peer sent before it left but has not been delivered yet is gone with it: a real network does not
+	// hand out packets of a peer that the game has already been told about as gone.
+	for (int i = int(held.size()) - 1; i >= 0; i--) {
+		if (held[i].from == p_id) {
+			held.remove_at(i);
+		}
+	}
+	for (int i = int(ready.size()) - 1; i >= 0; i--) {
+		if (ready[i].from == p_id) {
+			ready.remove_at(i);
+		}
+	}
 	emit_signal(SNAME("peer_disconnected"), p_id);
 }
 
@@ -225,7 +260,9 @@ int NetSimulatedPeer::get_available_packet_count() const {
 }
 
 int NetSimulatedPeer::get_max_packet_size() const {
-	ERR_FAIL_COND_V(peer.is_null(), 0);
+	if (peer.is_null()) {
+		return 0; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->get_max_packet_size();
 }
 
@@ -235,7 +272,9 @@ void NetSimulatedPeer::set_transfer_channel(int p_channel) {
 }
 
 int NetSimulatedPeer::get_transfer_channel() const {
-	ERR_FAIL_COND_V(peer.is_null(), 0);
+	if (peer.is_null()) {
+		return 0; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->get_transfer_channel();
 }
 
@@ -245,7 +284,9 @@ void NetSimulatedPeer::set_transfer_mode(TransferMode p_mode) {
 }
 
 MultiplayerPeer::TransferMode NetSimulatedPeer::get_transfer_mode() const {
-	ERR_FAIL_COND_V(peer.is_null(), TRANSFER_MODE_RELIABLE);
+	if (peer.is_null()) {
+		return TRANSFER_MODE_RELIABLE; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->get_transfer_mode();
 }
 
@@ -255,7 +296,9 @@ void NetSimulatedPeer::set_refuse_new_connections(bool p_enable) {
 }
 
 bool NetSimulatedPeer::is_refusing_new_connections() const {
-	ERR_FAIL_COND_V(peer.is_null(), false);
+	if (peer.is_null()) {
+		return false; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->is_refusing_new_connections();
 }
 
@@ -270,17 +313,23 @@ void NetSimulatedPeer::set_target_peer(int p_peer_id) {
 
 // Like ENet: these describe the packet that the next get_packet() returns.
 int NetSimulatedPeer::get_packet_peer() const {
-	ERR_FAIL_COND_V(ready.is_empty(), 0);
+	if (ready.is_empty()) {
+		return 0; // No packet is waiting.
+	}
 	return ready[0].from;
 }
 
 MultiplayerPeer::TransferMode NetSimulatedPeer::get_packet_mode() const {
-	ERR_FAIL_COND_V(ready.is_empty(), TRANSFER_MODE_RELIABLE);
+	if (ready.is_empty()) {
+		return TRANSFER_MODE_RELIABLE; // No packet is waiting.
+	}
 	return ready[0].mode;
 }
 
 int NetSimulatedPeer::get_packet_channel() const {
-	ERR_FAIL_COND_V(ready.is_empty(), 0);
+	if (ready.is_empty()) {
+		return 0; // No packet is waiting.
+	}
 	return ready[0].channel;
 }
 
@@ -290,7 +339,9 @@ void NetSimulatedPeer::disconnect_peer(int p_peer, bool p_force) {
 }
 
 bool NetSimulatedPeer::is_server() const {
-	ERR_FAIL_COND_V(peer.is_null(), false);
+	if (peer.is_null()) {
+		return false; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->is_server();
 }
 
@@ -311,7 +362,9 @@ void NetSimulatedPeer::close() {
 }
 
 int NetSimulatedPeer::get_unique_id() const {
-	ERR_FAIL_COND_V(peer.is_null(), 0);
+	if (peer.is_null()) {
+		return 0; // Without a peer (documentation, editor) the getters are quietly empty.
+	}
 	return peer->get_unique_id();
 }
 

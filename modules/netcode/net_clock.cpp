@@ -48,6 +48,8 @@ void NetClock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_tick_rate"), &NetClock::get_tick_rate);
 	ClassDB::bind_method(D_METHOD("set_lead_ticks", "ticks"), &NetClock::set_lead_ticks);
 	ClassDB::bind_method(D_METHOD("get_lead_ticks"), &NetClock::get_lead_ticks);
+	ClassDB::bind_method(D_METHOD("set_lead_adjust", "ticks"), &NetClock::set_lead_adjust);
+	ClassDB::bind_method(D_METHOD("get_lead_adjust"), &NetClock::get_lead_adjust);
 	ClassDB::bind_method(D_METHOD("set_sync_interval", "seconds"), &NetClock::set_sync_interval);
 	ClassDB::bind_method(D_METHOD("get_sync_interval"), &NetClock::get_sync_interval);
 	ClassDB::bind_method(D_METHOD("set_auto_sync", "enable"), &NetClock::set_auto_sync);
@@ -75,6 +77,7 @@ void NetClock::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "tick_rate", PROPERTY_HINT_RANGE, "1,240,1,suffix:Hz"), "set_tick_rate", "get_tick_rate");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "lead_ticks", PROPERTY_HINT_RANGE, "-1,60,1"), "set_lead_ticks", "get_lead_ticks");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "lead_adjust", PROPERTY_HINT_RANGE, "-10,30,1"), "set_lead_adjust", "get_lead_adjust");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "auto_sync"), "set_auto_sync", "is_auto_sync");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "sync_interval", PROPERTY_HINT_RANGE, "0.1,30,0.1,suffix:s"), "set_sync_interval", "get_sync_interval");
 
@@ -122,6 +125,10 @@ void NetClock::set_tick_rate(int p_rate) {
 
 void NetClock::set_lead_ticks(int p_ticks) {
 	lead_ticks = CLAMP(p_ticks, -1, 60);
+}
+
+void NetClock::set_lead_adjust(int p_ticks) {
+	lead_adjust = CLAMP(p_ticks, -10, 30);
 }
 
 void NetClock::set_sync_interval(double p_seconds) {
@@ -339,7 +346,7 @@ void NetClock::_notification(int p_what) {
 				}
 			}
 			if (synchronized_once) {
-				const int lead = lead_ticks < 0 ? get_recommended_lead_ticks() : lead_ticks;
+				const int lead = MAX(0, (lead_ticks < 0 ? get_recommended_lead_ticks() : lead_ticks) + lead_adjust);
 				const int64_t wanted = time_to_tick(get_server_time()) + lead;
 				if (!tick_initialized) {
 					tick = wanted - 1;

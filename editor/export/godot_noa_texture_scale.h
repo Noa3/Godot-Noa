@@ -78,6 +78,11 @@ private:
 		int64_t bytes_before = 0;
 		int64_t bytes_after = 0;
 		HashMap<String, int> skipped;
+		HashMap<String, int64_t> skipped_bytes;
+		void skip(const String &p_reason, int64_t p_bytes) {
+			skipped[p_reason]++;
+			skipped_bytes[p_reason] += p_bytes;
+		}
 		struct Item {
 			String path;
 			int64_t saved = 0;

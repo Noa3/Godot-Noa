@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputActionContext" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		What a callback of an action is told.
+	</brief_description>
+	<description>
+		Passed to [signal InputAction.started], [signal InputAction.performed] and [signal InputAction.canceled].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_action">
+			<return type="InputAction" />
+			<description>
+				The action.
+			</description>
+		</method>
+		<method name="get_phase">
+			<return type="int" />
+			<description>
+				The [enum InputAction.Phase].
+			</description>
+		</method>
+		<method name="get_value">
+			<return type="Variant" />
+			<description>
+				The value at that moment.
+			</description>
+		</method>
+		<method name="get_value_as_bool">
+			<return type="bool" />
+			<description>
+				The value as pressed or not.
+			</description>
+		</method>
+		<method name="get_interaction">
+			<return type="String" />
+			<description>
+				Name of the interaction that caused the event, or empty without interactions.
+			</description>
+		</method>
+		<method name="get_time">
+			<return type="float" />
+			<description>
+				Time of the event in seconds since the set was created.
+			</description>
+		</method>
+		<method name="get_start_time">
+			<return type="float" />
+			<description>
+				Time at which the action started.
+			</description>
+		</method>
+		<method name="get_duration">
+			<return type="float" />
+			<description>
+				Time since the action started.
+			</description>
+		</method>
+		<method name="is_started">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] for a start.
+			</description>
+		</method>
+		<method name="is_performed">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] for a performed event.
+			</description>
+		</method>
+		<method name="is_canceled">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] for a cancel.
+			</description>
+		</method>
+	</methods>
+</class>

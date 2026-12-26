@@ -94,24 +94,39 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 		// Handling a group
 		bool do_post = false;
 
-		while (true) {
-			uint32_t work_index = p_task->group->index.postincrement();
+		Group *group = p_task->group;
+		const uint32_t group_max = group->max;
+		const uint32_t group_workers = MAX(1u, group->tasks_used);
 
-			if (work_index >= p_task->group->max) {
+		while (true) {
+			// Claim a batch of elements per atomic operation instead of one. Batches start large and shrink
+			// towards the end of the group (guided scheduling), so cheap elements don't pay one contended
+			// atomic each, while the tail of the group is still handed out one element at a time.
+			uint32_t claimed = group->index.get();
+			if (claimed >= group_max) {
 				break;
 			}
-			if (p_task->native_group_func) {
-				p_task->native_group_func(p_task->native_func_userdata, work_index);
-			} else if (p_task->template_userdata) {
-				p_task->template_userdata->callback_indexed(work_index);
-			} else {
-				p_task->callable.call(work_index);
+			uint32_t batch = CLAMP((group_max - claimed) / (group_workers * GROUP_BATCHES_PER_WORKER), 1u, GROUP_MAX_BATCH);
+			uint32_t first = group->index.postadd(batch);
+			if (first >= group_max) {
+				break;
+			}
+			uint32_t last = MIN(first + batch, group_max);
+
+			for (uint32_t work_index = first; work_index < last; work_index++) {
+				if (p_task->native_group_func) {
+					p_task->native_group_func(p_task->native_func_userdata, work_index);
+				} else if (p_task->template_userdata) {
+					p_task->template_userdata->callback_indexed(work_index);
+				} else {
+					p_task->callable.call(work_index);
+				}
 			}
 
 			// This is the only way to ensure posting is done when all tasks are really complete.
-			uint32_t completed_amount = p_task->group->completed_index.increment();
+			uint32_t completed_amount = group->completed_index.add(last - first);
 
-			if (completed_amount == p_task->group->max) {
+			if (completed_amount == group_max) {
 				do_post = true;
 			}
 		}
@@ -667,6 +682,10 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
 	ERR_FAIL_COND_V(p_elements < 0, INVALID_TASK_ID);
 	if (p_tasks < 0) {
 		p_tasks = MAX(1u, threads.size());
+	}
+	if (p_elements > 0 && p_tasks > p_elements) {
+		// More tasks than elements would only wake threads that find nothing to do.
+		p_tasks = p_elements;
 	}
 
 	MutexLock<BinaryMutex> lock(task_mutex);

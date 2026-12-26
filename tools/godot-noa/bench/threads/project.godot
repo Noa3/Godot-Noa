@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+
+config/name="Thread scaling bench"
+run/main_scene="res://main.tscn"
+
+[physics]
+
+3d/physics_engine="GodotPhysics3D"
+common/physics_ticks_per_second=60
+
+[threading]
+
+worker_pool/max_threads=-1

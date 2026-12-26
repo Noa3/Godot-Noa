@@ -33,6 +33,7 @@
 #include "../visual_shader_group.h"
 #include "../vs_nodes/visual_shader_nodes.h"
 #include "../vs_nodes/visual_shader_particle_nodes.h"
+#include "shader_graph_panels.h"
 
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
@@ -2075,6 +2076,7 @@ void VisualShaderEditor::set_edited_resource(const Ref<Resource> &p_shader) {
 		graph_plugin->register_shader(visual_shader.ptr());
 
 		visual_shader->connect_changed(callable_mp(this, &VisualShaderEditor::_update_preview));
+		visual_shader->connect_changed(callable_mp(this, &VisualShaderEditor::_queue_blackboard_update));
 		_set_mode(visual_shader->get_mode());
 
 		preview_material->set_shader(visual_shader);
@@ -2082,6 +2084,7 @@ void VisualShaderEditor::set_edited_resource(const Ref<Resource> &p_shader) {
 	} else {
 		if (visual_shader.is_valid()) {
 			visual_shader->disconnect_changed(callable_mp(this, &VisualShaderEditor::_update_preview));
+			visual_shader->disconnect_changed(callable_mp(this, &VisualShaderEditor::_queue_blackboard_update));
 		}
 		visual_shader.unref();
 		edited_res.unref();
@@ -3496,6 +3499,9 @@ void VisualShaderEditor::_update_graph() {
 	graph->set_connection_lines_curvature(graph_lines_curvature);
 
 	exit_group_button->set_visible(!group_edit_stack.is_empty());
+
+	_queue_blackboard_update();
+	callable_mp(this, &VisualShaderEditor::_update_graph_inspector).call_deferred();
 }
 
 void VisualShaderEditor::_restore_editor_state() {
@@ -4114,7 +4120,11 @@ void VisualShaderEditor::_frame_autoshrink_enabled_changed(int p_node_id) {
 }
 
 void VisualShaderEditor::_parameter_line_edit_changed(const String &p_text, int p_node_id) {
-	VisualShader::Type type = get_current_shader_type();
+	_rename_parameter(get_current_shader_type(), p_node_id, p_text);
+}
+
+void VisualShaderEditor::_rename_parameter(VisualShader::Type p_type, int p_node_id, const String &p_text) {
+	VisualShader::Type type = p_type;
 
 	Ref<VisualShaderNodeParameter> node = visual_shader->get_node(type, p_node_id);
 	ERR_FAIL_COND(node.is_null());
@@ -4613,7 +4623,12 @@ void VisualShaderEditor::_add_node(int p_idx, const Vector<Variant> &p_ops, cons
 			_setup_node(vsn, p_ops);
 		}
 		VisualShaderNodeParameterRef *parameter_ref = Object::cast_to<VisualShaderNodeParameterRef>(vsn);
-		if (parameter_ref && to_node != -1 && to_slot != -1) {
+		if (parameter_ref && !pending_parameter_ref_name.is_empty()) {
+			// Dropped from the blackboard.
+			parameter_ref->set_shader_rid(visual_shader->get_rid());
+			parameter_ref->set_parameter_name(pending_parameter_ref_name);
+			pending_parameter_ref_name = String();
+		} else if (parameter_ref && to_node != -1 && to_slot != -1) {
 			VisualShaderNode::PortType input_port_type = edited_shader_graph->get_node(to_node)->get_input_port_type(to_slot);
 			bool success = false;
 
@@ -6170,6 +6185,11 @@ void VisualShaderEditor::_notification(int p_what) {
 
 			code_preview_button->set_button_icon(Control::get_editor_theme_icon(SNAME("Shader")));
 			shader_preview_button->set_button_icon(Control::get_editor_theme_icon(SNAME("SubViewport")));
+			blackboard_button->set_button_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphBlackboard")));
+			inspector_button->set_button_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphInspector")));
+			blackboard_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphBlackboard")));
+			inspector_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphInspector")));
+			preview_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("SubViewport")));
 			exit_group_button->set_button_icon(Control::get_editor_theme_icon(SNAME("MoveUp")));
 
 			{
@@ -7577,9 +7597,21 @@ Variant VisualShaderEditor::get_drag_data_fw(const Point2 &p_point, Control *p_f
 	return Variant();
 }
 
+bool VisualShaderEditor::_is_blackboard_drag(const Variant &p_data) const {
+	if (p_data.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	Dictionary d = p_data;
+	return d.get("type", Variant()) == Variant(ShaderGraphBlackboard::get_drag_type()) && String(d.get("section", "")) == "parameter";
+}
+
 bool VisualShaderEditor::can_drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) const {
 	if (p_point == Vector2(Math::INF, Math::INF)) {
 		return false;
+	}
+
+	if (p_from == graph && _is_blackboard_drag(p_data)) {
+		return true;
 	}
 
 	if (p_from == graph) {
@@ -7598,6 +7630,11 @@ bool VisualShaderEditor::can_drop_data_fw(const Point2 &p_point, const Variant &
 
 void VisualShaderEditor::drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) {
 	if (p_point == Vector2(Math::INF, Math::INF)) {
+		return;
+	}
+
+	if (p_from == graph && _is_blackboard_drag(p_data)) {
+		_add_parameter_ref_from_blackboard(Dictionary(p_data)["name"], p_point);
 		return;
 	}
 
@@ -7813,12 +7850,423 @@ void VisualShaderEditor::_visibility_changed() {
 void VisualShaderEditor::_show_shader_preview() {
 	shader_preview_showed = !shader_preview_showed;
 	if (shader_preview_showed) {
-		shader_preview_vbox->show();
+		preview_panel->show();
 	} else {
-		shader_preview_vbox->hide();
+		preview_panel->hide();
 
 		_param_unselected();
 	}
+	_save_panel_layout();
+}
+
+///////////////////////////////////////
+// BLACKBOARD, GRAPH INSPECTOR AND PANELS
+///////////////////////////////////////
+
+static String _get_shader_type_name(VisualShader::Type p_type) {
+	switch (p_type) {
+		case VisualShader::TYPE_VERTEX:
+			return TTR("Vertex");
+		case VisualShader::TYPE_FRAGMENT:
+			return TTR("Fragment");
+		case VisualShader::TYPE_LIGHT:
+			return TTR("Light");
+		case VisualShader::TYPE_START:
+		case VisualShader::TYPE_START_CUSTOM:
+			return TTR("Start");
+		case VisualShader::TYPE_PROCESS:
+		case VisualShader::TYPE_PROCESS_CUSTOM:
+		case VisualShader::TYPE_POST_PROCESS:
+			return TTR("Process");
+		case VisualShader::TYPE_COLLIDE:
+			return TTR("Collide");
+		case VisualShader::TYPE_SKY:
+			return TTR("Sky");
+		case VisualShader::TYPE_FOG:
+			return TTR("Fog");
+		case VisualShader::TYPE_TEXTURE_BLIT:
+			return TTR("Blit");
+		default:
+			return String();
+	}
+}
+
+static StringName _get_varying_type_icon_name(VisualShader::VaryingType p_type) {
+	switch (p_type) {
+		case VisualShader::VARYING_TYPE_FLOAT:
+			return SNAME("float");
+		case VisualShader::VARYING_TYPE_INT:
+		case VisualShader::VARYING_TYPE_UINT:
+			return SNAME("int");
+		case VisualShader::VARYING_TYPE_VECTOR_2D:
+			return SNAME("Vector2");
+		case VisualShader::VARYING_TYPE_VECTOR_3D:
+			return SNAME("Vector3");
+		case VisualShader::VARYING_TYPE_VECTOR_4D:
+			return SNAME("Vector4");
+		case VisualShader::VARYING_TYPE_BOOLEAN:
+			return SNAME("bool");
+		case VisualShader::VARYING_TYPE_TRANSFORM:
+			return SNAME("Transform3D");
+		default:
+			return SNAME("Variant");
+	}
+}
+
+void VisualShaderEditor::_preview_panel_closed() {
+	shader_preview_showed = false;
+	shader_preview_button->set_pressed(false);
+	_param_unselected();
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_toggle_blackboard_panel() {
+	blackboard_panel->set_visible(blackboard_button->is_pressed());
+	if (blackboard_button->is_pressed()) {
+		_update_blackboard();
+	}
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_toggle_inspector_panel() {
+	inspector_panel->set_visible(inspector_button->is_pressed());
+	if (inspector_button->is_pressed()) {
+		_update_graph_inspector();
+	}
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_panel_layout_changed() {
+	_save_panel_layout();
+}
+
+void VisualShaderEditor::_save_panel_layout() {
+	vs_editor_cache->set_value("panels", "preview", preview_panel->get_state());
+	vs_editor_cache->set_value("panels", "blackboard", blackboard_panel->get_state());
+	vs_editor_cache->set_value("panels", "inspector", inspector_panel->get_state());
+	vs_editor_cache->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join("vs_editor_cache.cfg"));
+}
+
+void VisualShaderEditor::_load_panel_layout() {
+	if (vs_editor_cache->has_section_key("panels", "preview")) {
+		preview_panel->set_state(vs_editor_cache->get_value("panels", "preview"));
+	}
+	if (vs_editor_cache->has_section_key("panels", "blackboard")) {
+		blackboard_panel->set_state(vs_editor_cache->get_value("panels", "blackboard"));
+	}
+	if (vs_editor_cache->has_section_key("panels", "inspector")) {
+		inspector_panel->set_state(vs_editor_cache->get_value("panels", "inspector"));
+	}
+	shader_preview_showed = preview_panel->is_visible();
+	shader_preview_button->set_pressed(shader_preview_showed);
+	blackboard_button->set_pressed(blackboard_panel->is_visible());
+	inspector_button->set_pressed(inspector_panel->is_visible());
+}
+
+void VisualShaderEditor::_queue_blackboard_update() {
+	if (blackboard_update_queued || !blackboard_panel->is_visible()) {
+		return;
+	}
+	blackboard_update_queued = true;
+	callable_mp(this, &VisualShaderEditor::_update_blackboard).call_deferred();
+}
+
+void VisualShaderEditor::_update_blackboard() {
+	blackboard_update_queued = false;
+	if (!blackboard_panel->is_visible() || !is_inside_tree()) {
+		return;
+	}
+
+	blackboard->clear();
+	if (visual_shader.is_null()) {
+		blackboard->finish_update();
+		return;
+	}
+
+	blackboard->add_section(SNAME("parameter"), TTR("Parameters"));
+	blackboard->add_section(SNAME("varying"), TTR("Varyings"));
+
+	for (int t = 0; t < VisualShader::TYPE_MAX; t++) {
+		const VisualShader::Type type = VisualShader::Type(t);
+		const Vector<int> ids = visual_shader->get_node_list(type);
+		for (int id : ids) {
+			Ref<VisualShaderNodeParameter> parameter = visual_shader->get_node(type, id);
+			if (parameter.is_null()) {
+				continue;
+			}
+			Ref<Texture2D> icon = EditorNode::get_singleton()->get_class_icon(parameter->get_class(), "VisualShaderNode");
+			blackboard->add_entry(SNAME("parameter"), (t << 20) | id, parameter->get_parameter_name(), icon, vformat("%s (%s)", parameter->get_caption(), _get_shader_type_name(type)));
+		}
+	}
+
+	for (int i = 0; i < visual_shader->get_varyings_count(); i++) {
+		const VisualShader::Varying *varying = visual_shader->get_varying_by_index(i);
+		if (!varying) {
+			continue;
+		}
+		const String mode = varying->mode == VisualShader::VARYING_MODE_FRAG_TO_LIGHT ? TTR("Fragment to Light") : TTR("Vertex to Fragment and Light");
+		blackboard->add_entry(SNAME("varying"), i, varying->name, EditorIconManager::get_icon(_get_varying_type_icon_name(varying->type)), mode, false, true);
+	}
+
+	if (inspected_node != -1 && inspected_type != VisualShader::TYPE_MAX) {
+		blackboard->select_entry(SNAME("parameter"), (int(inspected_type) << 20) | inspected_node);
+	}
+	blackboard->finish_update();
+}
+
+void VisualShaderEditor::_blackboard_entry_selected(const StringName &p_section, int p_id) {
+	if (p_section == SNAME("parameter")) {
+		const VisualShader::Type type = VisualShader::Type(p_id >> 20);
+		const int node_id = p_id & 0xFFFFF;
+		_inspect_node(type, node_id);
+		if (type == get_current_shader_type()) {
+			_focus_node(node_id);
+		}
+	} else {
+		const VisualShader::Varying *varying = visual_shader.is_valid() ? visual_shader->get_varying_by_index(p_id) : nullptr;
+		if (varying) {
+			graph_inspector->clear(vformat(TTR("Varying \"%s\". Use a Varying Setter node to write it and a Varying Getter node to read it."), varying->name));
+			inspected_node = -1;
+			inspected_type = VisualShader::TYPE_MAX;
+		}
+	}
+}
+
+void VisualShaderEditor::_blackboard_entry_renamed(const StringName &p_section, int p_id, const String &p_new_name) {
+	if (p_section == SNAME("parameter")) {
+		_rename_parameter(VisualShader::Type(p_id >> 20), p_id & 0xFFFFF, p_new_name);
+		_queue_blackboard_update();
+	}
+}
+
+void VisualShaderEditor::_blackboard_entry_remove_requested(const StringName &p_section, int p_id) {
+	if (visual_shader.is_null()) {
+		return;
+	}
+	if (p_section == SNAME("parameter")) {
+		const VisualShader::Type type = VisualShader::Type(p_id >> 20);
+		if (type != get_current_shader_type()) {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("This parameter is in the %s function. Switch to it to remove the parameter."), _get_shader_type_name(type)), EditorToaster::SEVERITY_INFO);
+			return;
+		}
+		TypedArray<StringName> nodes;
+		nodes.push_back(StringName(itos(p_id & 0xFFFFF)));
+		_delete_nodes_request(nodes);
+	} else {
+		const VisualShader::Varying *varying = visual_shader->get_varying_by_index(p_id);
+		if (varying) {
+			_remove_varying(varying->name);
+		}
+	}
+	_queue_blackboard_update();
+}
+
+void VisualShaderEditor::_blackboard_add_requested(const StringName &p_section) {
+	if (visual_shader.is_null()) {
+		return;
+	}
+	if (p_section == SNAME("varying")) {
+		_show_add_varying_dialog();
+		return;
+	}
+
+	struct ParameterKind {
+		const char *label;
+		const char *type;
+	};
+	static const ParameterKind kinds[] = {
+		{ TTRC("Float"), "VisualShaderNodeFloatParameter" },
+		{ TTRC("Integer"), "VisualShaderNodeIntParameter" },
+		{ TTRC("Unsigned Integer"), "VisualShaderNodeUIntParameter" },
+		{ TTRC("Boolean"), "VisualShaderNodeBooleanParameter" },
+		{ TTRC("Vector2"), "VisualShaderNodeVec2Parameter" },
+		{ TTRC("Vector3"), "VisualShaderNodeVec3Parameter" },
+		{ TTRC("Vector4"), "VisualShaderNodeVec4Parameter" },
+		{ TTRC("Color"), "VisualShaderNodeColorParameter" },
+		{ TTRC("Transform"), "VisualShaderNodeTransformParameter" },
+		{ TTRC("Texture2D"), "VisualShaderNodeTexture2DParameter" },
+	};
+
+	blackboard_add_menu->clear();
+	for (int i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++) {
+		blackboard_add_menu->add_icon_item(EditorNode::get_singleton()->get_class_icon(kinds[i].type, "VisualShaderNode"), TTR(String(kinds[i].label)), i);
+	}
+	blackboard_add_menu->set_position(get_screen_position() + get_local_mouse_position() + Vector2(4, 4) * EDSCALE);
+	blackboard_add_menu->reset_size();
+	blackboard_add_menu->popup();
+}
+
+void VisualShaderEditor::_blackboard_add_parameter(int p_which) {
+	static const char *types[] = {
+		"VisualShaderNodeFloatParameter",
+		"VisualShaderNodeIntParameter",
+		"VisualShaderNodeUIntParameter",
+		"VisualShaderNodeBooleanParameter",
+		"VisualShaderNodeVec2Parameter",
+		"VisualShaderNodeVec3Parameter",
+		"VisualShaderNodeVec4Parameter",
+		"VisualShaderNodeColorParameter",
+		"VisualShaderNodeTransformParameter",
+		"VisualShaderNodeTexture2DParameter",
+	};
+	ERR_FAIL_INDEX(p_which, (int)(sizeof(types) / sizeof(types[0])));
+
+	for (int i = 0; i < add_options.size(); i++) {
+		if (!add_options[i].is_custom && add_options[i].type == types[p_which]) {
+			saved_node_pos_dirty = false;
+			_add_node(i, add_options[i].ops);
+			return;
+		}
+	}
+	// The parameter is not available in this shader mode.
+	EditorToaster::get_singleton()->popup_str(TTR("This kind of parameter is not available in the current shader function."), EditorToaster::SEVERITY_INFO);
+}
+
+void VisualShaderEditor::_add_parameter_ref_from_blackboard(const String &p_name, const Point2 &p_position) {
+	for (int i = 0; i < add_options.size(); i++) {
+		if (!add_options[i].is_custom && add_options[i].type == "VisualShaderNodeParameterRef") {
+			saved_node_pos = p_position;
+			saved_node_pos_dirty = true;
+			pending_parameter_ref_name = p_name;
+			_add_node(i, add_options[i].ops);
+			pending_parameter_ref_name = String();
+			return;
+		}
+	}
+}
+
+void VisualShaderEditor::_focus_node(int p_id) {
+	for (Node *child : graph->iterate_children()) {
+		GraphElement *element = Object::cast_to<GraphElement>(child);
+		if (!element || String(element->get_name()).to_int() != p_id) {
+			continue;
+		}
+		graph->set_selected(element);
+		const real_t zoom = graph->get_zoom();
+		graph->set_scroll_offset(element->get_position_offset() * zoom + element->get_size() * 0.5 - graph->get_size() * 0.5);
+		return;
+	}
+}
+
+void VisualShaderEditor::_reselect_node(int p_id) {
+	for (Node *child : graph->iterate_children()) {
+		GraphElement *element = Object::cast_to<GraphElement>(child);
+		if (element && String(element->get_name()).to_int() == p_id) {
+			graph->set_selected(element);
+			return;
+		}
+	}
+}
+
+void VisualShaderEditor::_graph_selection_changed() {
+	callable_mp(this, &VisualShaderEditor::_update_graph_inspector).call_deferred();
+}
+
+void VisualShaderEditor::_update_graph_inspector() {
+	if (!inspector_panel->is_visible() || edited_shader_graph.is_null()) {
+		return;
+	}
+
+	int selected_count = 0;
+	int selected_id = -1;
+	for (Node *child : graph->iterate_children()) {
+		GraphElement *element = Object::cast_to<GraphElement>(child);
+		if (element && element->is_selected()) {
+			selected_count++;
+			selected_id = String(element->get_name()).to_int();
+		}
+	}
+
+	if (selected_count == 1) {
+		_inspect_node(get_current_shader_type(), selected_id);
+	} else if (selected_count > 1) {
+		graph_inspector->clear(vformat(TTR("%d nodes selected."), selected_count));
+		inspected_node = -1;
+		inspected_type = VisualShader::TYPE_MAX;
+	} else if (inspected_node != -1) {
+		// Keep showing the last node as long as it still exists.
+		Ref<ShaderGraph> g = visual_shader.is_valid() ? visual_shader->get_graph(inspected_type) : edited_shader_graph;
+		if (g.is_null() || g->get_node(inspected_node).is_null()) {
+			graph_inspector->clear(TTR("Select a node to see its properties."));
+			inspected_node = -1;
+			inspected_type = VisualShader::TYPE_MAX;
+		}
+	}
+}
+
+Dictionary VisualShaderEditor::_snapshot_node(const Ref<VisualShaderNode> &p_node) const {
+	Dictionary d;
+	if (p_node.is_null()) {
+		return d;
+	}
+	List<PropertyInfo> props;
+	p_node->get_property_list(&props);
+	for (const PropertyInfo &pi : props) {
+		if (pi.usage & (PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_EDITOR)) {
+			d[pi.name] = p_node->get(pi.name);
+		}
+	}
+	return d;
+}
+
+void VisualShaderEditor::_inspect_node(VisualShader::Type p_type, int p_id) {
+	Ref<ShaderGraph> g = (visual_shader.is_valid() && group_edit_stack.is_empty()) ? visual_shader->get_graph(p_type) : edited_shader_graph;
+	Ref<VisualShaderNode> node = g.is_valid() ? g->get_node(p_id) : Ref<VisualShaderNode>();
+	if (node.is_null()) {
+		graph_inspector->clear(TTR("Select a node to see its properties."));
+		inspected_node = -1;
+		inspected_type = VisualShader::TYPE_MAX;
+		return;
+	}
+
+	inspected_type = p_type;
+	inspected_node = p_id;
+	inspected_snapshot = _snapshot_node(node);
+
+	Ref<VisualShaderNodeParameter> parameter = node;
+	EditorInspectorVisualShaderModePlugin::set_name_hidden_object(parameter.ptr());
+	Ref<Texture2D> icon = EditorNode::get_singleton()->get_class_icon(node->get_class(), "VisualShaderNode");
+	graph_inspector->edit(node.ptr(), node->get_caption(), icon, parameter.is_valid() ? TTR("Name") : String(), parameter.is_valid() ? parameter->get_parameter_name() : String());
+}
+
+void VisualShaderEditor::_graph_inspector_name_changed(const String &p_name) {
+	if (inspected_node == -1 || visual_shader.is_null()) {
+		return;
+	}
+	Ref<VisualShaderNodeParameter> parameter = visual_shader->get_node(inspected_type, inspected_node);
+	if (parameter.is_null() || parameter->get_parameter_name() == p_name) {
+		return;
+	}
+	_rename_parameter(inspected_type, inspected_node, p_name);
+	_inspect_node(inspected_type, inspected_node);
+}
+
+void VisualShaderEditor::_sync_inspected_node() {
+	// Properties changed in the graph inspector, and the undo and redo of such changes, must reach the node in the graph.
+	// Changes made on the node itself already update it, so they are left alone: the focus tells them apart.
+	if (inspected_node == -1 || !inspector_panel->is_visible() || visual_shader.is_null()) {
+		return;
+	}
+	Control *focus_owner = get_viewport() ? get_viewport()->gui_get_focus_owner() : nullptr;
+	for (Node *n = focus_owner; n && n != graph; n = n->get_parent()) {
+		if (Object::cast_to<GraphElement>(n)) {
+			return; // Editing on a node of the graph.
+		}
+	}
+	Ref<VisualShaderNode> node = visual_shader->get_node(inspected_type, inspected_node);
+	if (node.is_null()) {
+		return;
+	}
+	Dictionary snapshot = _snapshot_node(node);
+	if (snapshot.recursive_equal(inspected_snapshot, 0)) {
+		return;
+	}
+	inspected_snapshot = snapshot;
+	if (inspected_type == get_current_shader_type()) {
+		graph_plugin->update_node_deferred(inspected_type, inspected_node);
+		callable_mp(this, &VisualShaderEditor::_reselect_node).call_deferred(inspected_node);
+	}
+	_queue_blackboard_update();
 }
 
 void VisualShaderEditor::_bind_methods() {
@@ -8089,6 +8537,20 @@ VisualShaderEditor::VisualShaderEditor() {
 	toolbar_hflow->add_child(shader_preview_button);
 	shader_preview_button->connect(SceneStringName(pressed), callable_mp(this, &VisualShaderEditor::_show_shader_preview));
 
+	blackboard_button = memnew(Button);
+	blackboard_button->set_theme_type_variation(SceneStringName(FlatButton));
+	blackboard_button->set_toggle_mode(true);
+	blackboard_button->set_tooltip_text(TTR("Toggle the blackboard with the parameters and varyings."));
+	toolbar_hflow->add_child(blackboard_button);
+	blackboard_button->connect(SceneStringName(pressed), callable_mp(this, &VisualShaderEditor::_toggle_blackboard_panel));
+
+	inspector_button = memnew(Button);
+	inspector_button->set_theme_type_variation(SceneStringName(FlatButton));
+	inspector_button->set_toggle_mode(true);
+	inspector_button->set_tooltip_text(TTR("Toggle the graph inspector for the selected node."));
+	toolbar_hflow->add_child(inspector_button);
+	inspector_button->connect(SceneStringName(pressed), callable_mp(this, &VisualShaderEditor::_toggle_inspector_panel));
+
 	exit_group_button = memnew(Button);
 	exit_group_button->set_theme_type_variation(SceneStringName(FlatButton));
 	exit_group_button->set_tooltip_text(TTRC("Exit the currently edited group."));
@@ -8161,13 +8623,18 @@ VisualShaderEditor::VisualShaderEditor() {
 	// SHADER PREVIEW
 	///////////////////////////////////////
 
-	shader_preview_vbox = memnew(VBoxContainer);
-	shader_preview_vbox->set_custom_minimum_size(Size2(200 * EDSCALE, 0));
-	main_box->add_child(shader_preview_vbox);
+	// The preview, the blackboard and the graph inspector float over the graph.
+	// The user moves, folds, resizes and hides them, and the editor remembers where they are.
+	preview_panel = memnew(ShaderGraphFloatingPanel);
+	preview_panel->set_title(TTR("Main Preview"));
+	preview_panel->set_default_layout(Vector2(10, 50), Size2(280, 360), true, false);
+	preview_panel->connect("close_requested", callable_mp(this, &VisualShaderEditor::_preview_panel_closed));
+	preview_panel->connect("layout_changed", callable_mp(this, &VisualShaderEditor::_panel_layout_changed));
+	graph->get_top_layer()->add_child(preview_panel);
 
 	VSplitContainer *preview_split = memnew(VSplitContainer);
 	preview_split->set_v_size_flags(SIZE_EXPAND_FILL);
-	shader_preview_vbox->add_child(preview_split);
+	preview_panel->set_content(preview_split);
 
 	// Initialize material editor.
 	{
@@ -8232,6 +8699,48 @@ VisualShaderEditor::VisualShaderEditor() {
 	param_vbox2 = memnew(VBoxContainer);
 	param_vbox2->set_h_size_flags(SIZE_EXPAND_FILL);
 	sc2->add_child(param_vbox2);
+
+	///////////////////////////////////////
+	// BLACKBOARD AND GRAPH INSPECTOR
+	///////////////////////////////////////
+
+	blackboard_panel = memnew(ShaderGraphFloatingPanel);
+	blackboard_panel->set_title(TTR("Blackboard"));
+	blackboard_panel->set_default_layout(Vector2(10, 50), Size2(240, 300), false, false);
+	blackboard_panel->hide();
+	blackboard_panel->connect("close_requested", callable_mp((BaseButton *)blackboard_button, &BaseButton::set_pressed).bind(false));
+	blackboard_panel->connect("layout_changed", callable_mp(this, &VisualShaderEditor::_panel_layout_changed));
+	graph->get_top_layer()->add_child(blackboard_panel);
+
+	blackboard = memnew(ShaderGraphBlackboard);
+	blackboard->connect("entry_selected", callable_mp(this, &VisualShaderEditor::_blackboard_entry_selected));
+	blackboard->connect("entry_renamed", callable_mp(this, &VisualShaderEditor::_blackboard_entry_renamed));
+	blackboard->connect("entry_remove_requested", callable_mp(this, &VisualShaderEditor::_blackboard_entry_remove_requested));
+	blackboard->connect("add_requested", callable_mp(this, &VisualShaderEditor::_blackboard_add_requested));
+	blackboard_panel->set_content(blackboard);
+
+	blackboard_add_menu = memnew(PopupMenu);
+	blackboard_add_menu->connect(SceneStringName(id_pressed), callable_mp(this, &VisualShaderEditor::_blackboard_add_parameter));
+	add_child(blackboard_add_menu);
+
+	inspector_panel = memnew(ShaderGraphFloatingPanel);
+	inspector_panel->set_title(TTR("Graph Inspector"));
+	inspector_panel->set_default_layout(Vector2(260, 50), Size2(300, 360), false, false);
+	inspector_panel->hide();
+	inspector_panel->connect("close_requested", callable_mp((BaseButton *)inspector_button, &BaseButton::set_pressed).bind(false));
+	inspector_panel->connect("layout_changed", callable_mp(this, &VisualShaderEditor::_panel_layout_changed));
+	graph->get_top_layer()->add_child(inspector_panel);
+
+	graph_inspector = memnew(ShaderGraphInspector);
+	graph_inspector->connect("name_changed", callable_mp(this, &VisualShaderEditor::_graph_inspector_name_changed));
+	graph_inspector->connect("property_edited", callable_mp(this, &VisualShaderEditor::_sync_inspected_node).unbind(1));
+	inspector_panel->set_content(graph_inspector);
+
+	graph->connect("node_deselected", callable_mp(this, &VisualShaderEditor::_graph_selection_changed).unbind(1));
+	graph->connect("node_selected", callable_mp(this, &VisualShaderEditor::_graph_selection_changed).unbind(1));
+	EditorUndoRedoManager::get_singleton()->connect("version_changed", callable_mp(this, &VisualShaderEditor::_sync_inspected_node));
+
+	_load_panel_layout();
 
 	///////////////////////////////////////
 	// SHADER NODES TREE
@@ -9687,11 +10196,16 @@ EditorPropertyVisualShaderMode::EditorPropertyVisualShaderMode() {
 	options->connect(SceneStringName(item_selected), callable_mp(this, &EditorPropertyVisualShaderMode::_option_selected));
 }
 
+ObjectID EditorInspectorVisualShaderModePlugin::name_hidden_object;
+
 bool EditorInspectorVisualShaderModePlugin::can_handle(Object *p_object) {
 	return true; // Can handle everything.
 }
 
 bool EditorInspectorVisualShaderModePlugin::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
+	if (p_path == "parameter_name" && name_hidden_object.is_valid() && p_object->get_instance_id() == name_hidden_object) {
+		return true; // The graph inspector shows the name in its header.
+	}
 	if (p_path == "mode" && p_object->is_class("VisualShader") && p_type == Variant::INT) {
 		EditorPropertyVisualShaderMode *mode_editor = memnew(EditorPropertyVisualShaderMode);
 		Vector<String> options = p_hint_text.split(",");

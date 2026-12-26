@@ -56,7 +56,7 @@ class TextureUpscaleQueue : public Node {
 		Ref<Texture2D> applied; // The upscaled texture put into the material, if any.
 		String path;
 		TextureUpscaler::Kind kind = TextureUpscaler::KIND_COLOR;
-		Size2 size;
+		Size2 size; // The pixels that are really stored (less than the texture reports if it was exported smaller).
 		int current_scale = 1;
 		int target_scale = 1;
 		float magnification = 0.0f; // How many screen pixels one texel covers, nearest and largest in this scan.
@@ -105,6 +105,7 @@ class TextureUpscaleQueue : public Node {
 
 	static String _result_key(const String &p_path, TextureUpscaler::Kind p_kind, int p_scale);
 	static bool _is_eligible(const Ref<Texture2D> &p_texture);
+	static Size2 _get_stored_size(const Ref<Texture2D> &p_texture);
 	static bool _aabb_in_frustum(const AABB &p_aabb, const Vector<Plane> &p_frustum);
 
 	bool _get_camera_info(CameraInfo &r_info) const;

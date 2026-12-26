@@ -29,6 +29,25 @@ func make_texture(path: String, seed_value: int) -> Texture2D:
 	return tex
 
 
+## Copies the imported small_fixture.png and changes the size in its header to 256, like the exporter does.
+## Returns "" (and the check is skipped) if the fixture was not made, see make_fixture.gd.
+func make_small_export() -> String:
+	var cfg := ConfigFile.new()
+	if cfg.load("res://small_fixture.png.import") != OK or not cfg.has_section_key("remap", "path"):
+		print("SKIP  exported smaller: run make_fixture.gd and --import first")
+		return ""
+	var bytes := FileAccess.get_file_as_bytes(cfg.get_value("remap", "path"))
+	if bytes.size() < 44:
+		print("SKIP  exported smaller: imported file not found")
+		return ""
+	bytes.encode_u32(8, 256)
+	bytes.encode_u32(12, 256)
+	var out := FileAccess.open("user://small_export.ctex", FileAccess.WRITE)
+	out.store_buffer(bytes)
+	out.close()
+	return "user://small_export.ctex"
+
+
 func wait_for(cond: Callable, seconds: float) -> bool:
 	var t := 0.0
 	while t < seconds:
@@ -109,6 +128,23 @@ func _ready() -> void:
 	await get_tree().create_timer(1.5).timeout
 	check(queue.get_scale_for_path("user://queue_big.png") == 1 and mat.albedo_texture == big_tex, "result that cannot fit the budget is not made")
 	check(queue.get_used_bytes() <= queue.get_budget_bytes(), "still inside the budget")
+
+	# A texture that was exported at a lower resolution: the file is 64 pixels, the header says 256. The queue must go by
+	# the 64 stored pixels (a quad of 2 units at distance 3 shows 140 pixels per unit; 32 texels per unit are blown up
+	# 4.4 times, while the reported 128 per unit would give only 1.1 and nothing would happen).
+	queue.release_all()
+	var small_path := make_small_export()
+	if small_path != "":
+		var small_tex: Texture2D = load(small_path)
+		check(small_tex != null and small_tex.get_width() == 256 and small_tex.get_image().get_width() == 64, "fixture: reports 256, stores 64")
+		mat.albedo_texture = small_tex
+		camera.position = Vector3(0, 0, 3)
+		var got_small := await wait_for(func(): return queue.get_scale_for_path(small_path) == 4, 20.0)
+		check(got_small and mat.albedo_texture != small_tex and mat.albedo_texture.get_width() == 256 and mat.albedo_texture.get_image().get_width() == 256, "exported smaller: sharpened by the stored size, back to 256 pixels")
+		camera.position = Vector3(0, 0, 50)
+		var small_back := await wait_for(func(): return mat.albedo_texture == small_tex, 10.0)
+		check(small_back, "exported smaller: the small file comes back when far away")
+	mat.albedo_texture = tex
 
 	# Leaving the tree gives the textures back.
 	queue.memory_budget_mb = 0

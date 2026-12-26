@@ -31,12 +31,14 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "scene/resources/compressed_texture.h"
 
 namespace {
 
@@ -75,6 +77,34 @@ bool TextureUpscaleQueue::_is_eligible(const Ref<Texture2D> &p_texture) {
 	}
 	const Size2 size = p_texture->get_size();
 	return size.x >= 4 && size.y >= 4;
+}
+
+// Textures of a game exported at a lower resolution report their original size but hold fewer pixels (see
+// docs/godot-noa/TEXTURE_SCALE.md). The pixels that are really stored decide how sharp the texture is, and they are in
+// the header of the imported file: after the 36 byte header come the data format (4 bytes) and the width and height
+// (two 16-bit numbers).
+Size2 TextureUpscaleQueue::_get_stored_size(const Ref<Texture2D> &p_texture) {
+	const Size2 reported = p_texture->get_size();
+	const CompressedTexture2D *compressed = Object::cast_to<CompressedTexture2D>(p_texture.ptr());
+	if (!compressed) {
+		return reported;
+	}
+	Ref<FileAccess> file = FileAccess::open(compressed->get_load_path(), FileAccess::READ);
+	if (file.is_null() || file->get_length() < 44) {
+		return reported;
+	}
+	uint8_t magic[4];
+	file->get_buffer(magic, 4);
+	if (magic[0] != 'G' || magic[1] != 'S' || magic[2] != 'T' || magic[3] != '2') {
+		return reported;
+	}
+	file->seek(40);
+	const uint32_t width = file->get_16();
+	const uint32_t height = file->get_16();
+	if (width >= 4 && height >= 4 && width <= reported.x && height <= reported.y) {
+		return Size2(width, height);
+	}
+	return reported;
 }
 
 // The planes of Camera3D::get_frustum() face outwards.
@@ -147,7 +177,7 @@ TextureUpscaleQueue::Slot *TextureUpscaleQueue::_find_or_create_slot(BaseMateria
 	slot.original = texture;
 	slot.path = texture->get_path();
 	slot.kind = p_kind;
-	slot.size = texture->get_size();
+	slot.size = _get_stored_size(texture);
 	slot.last_needed = clock;
 	list.push_back(slot);
 	return &list[list.size() - 1];

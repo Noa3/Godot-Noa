@@ -85,8 +85,12 @@ Add the node to a 3D scene (it looks at the meshes of its parent, or at `scan_ro
   types are left alone. Textures that fail (pixel art, HDR, larger than `max_size`) are not tried again. The node does
   nothing in the editor. Removing the node puts every original back.
 
-Not done yet: textures exported smaller (`TEXTURE_SCALE.md`) are measured by the size they report, which is their
-original size; the real stored size is not used. No special handling of meshes with several UV scales or textures that
+Textures exported smaller (`TEXTURE_SCALE.md`) are measured by the pixels that are really stored, read from the header
+of the imported file (they report their original size), so a half-size texture is made sharp again as soon as the camera
+comes close, which is the point of shipping it small. The 2x or 4x result is made from the stored pixels; it is as large as
+the original or larger, with the filter's sharpness but not the original's detail.
+
+Not done: no special handling of meshes with several UV scales or textures that
 tile far more than `uv1_scale` says. The scan walks the whole tree: for scenes with many thousands of meshes raise
 `scan_interval`.
 
@@ -104,7 +108,8 @@ CPU checks, and with a display and `--rendering-driver vulkan` for 26 more that 
 and check the compressed results (BC1/BC3/BC5 format, mip count and data size, PSNR against the CPU encoder, alpha)
 (63 in all). `test_queue.tscn` (`godot --headless --path modules/texture_upscale/tests/project res://test_queue.tscn`)
 checks the queue: far, behind the camera, 2x, 4x, restore, memory freed, a result that does not fit the budget,
-removing the node. They cover the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run,
+a texture exported smaller (needs `make_fixture.gd` and `godot --headless --import` first, see the script; skipped
+otherwise), removing the node. They cover the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run,
 cache hit and miss, `max_size`, cancel, an empty list, pruning, freeing a running node and textures exported smaller.
 Run on a software Vulkan device (lavapipe) and the dummy display driver; not run on a real graphics card or in an
 exported game.

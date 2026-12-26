@@ -19,6 +19,9 @@ const PSD_RETRIES := 10 # a PSD that cannot be read this many checks in a row is
 var document: PuppeteerDocument
 var view: PuppeteerStudioView
 var keys: PuppeteerKeyPanel
+var physics_panel: PuppeteerPhysicsPanel
+var expression_panel: PuppeteerExpressionPanel
+var motion_panel: PuppeteerMotionPanel
 
 var _tree: Tree
 var _params_box: VBoxContainer
@@ -144,6 +147,19 @@ func _init() -> void:
 	_tabs.add_child(keys)
 	view.handles_dragged.connect(keys.on_handles_dragged)
 	_tabs.tab_changed.connect(func(_i: int) -> void: keys.set_node(view.selected))
+	physics_panel = PuppeteerPhysicsPanel.new()
+	expression_panel = PuppeteerExpressionPanel.new()
+	motion_panel = PuppeteerMotionPanel.new()
+	for panel: PuppeteerTimedPanel in _timed_panels():
+		panel.view = view
+		panel.values_of = _slider_values_of
+		panel.set_slider = _set_slider
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var scroller := ScrollContainer.new()
+		scroller.name = panel.name
+		scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroller.add_child(panel)
+		_tabs.add_child(scroller)
 
 	_timer = Timer.new()
 	_timer.wait_time = POLL_SECONDS
@@ -155,6 +171,10 @@ func _init() -> void:
 
 func _ready() -> void:
 	_timer.start()
+
+
+func _timed_panels() -> Array[PuppeteerTimedPanel]:
+	return [physics_panel, expression_panel, motion_panel]
 
 
 func _button(text: String, tip: String, callback: Callable) -> Button:
@@ -208,6 +228,8 @@ func set_document(doc: PuppeteerDocument) -> void:
 	document.saved.connect(_refresh_buttons)
 	view.document = document
 	keys.document = document
+	for panel in _timed_panels():
+		panel.document = document
 	_values.clear()
 	_param_sig = 0
 	_tree_sig = 0
@@ -318,6 +340,8 @@ func _rebuild_all() -> void:
 		_rebuild_sliders()
 	_building = false
 	keys.refresh()
+	for panel in _timed_panels():
+		panel.refresh()
 	_refresh_buttons()
 
 

@@ -231,6 +231,27 @@ func _remove_parameter(doc: Dictionary, id: String) -> void:
 	for i in range(bindings.size() - 1, -1, -1):
 		if (bindings[i]["params"] as Array).has(id):
 			bindings.remove_at(i)
+	# what refers to the slider in time-based data goes with it: motion curves, expression entries, springs, standard names
+	for m: Dictionary in doc.get("motions", []):
+		for i in range((m["curves"] as Array).size() - 1, -1, -1):
+			if String(m["curves"][i]["param"]) == id:
+				(m["curves"] as Array).remove_at(i)
+	for e: Dictionary in doc.get("expressions", []):
+		for i in range((e["entries"] as Array).size() - 1, -1, -1):
+			if String(e["entries"][i]["param"]) == id:
+				(e["entries"] as Array).remove_at(i)
+	var springs: Array = doc.get("physics", [])
+	for i in range(springs.size() - 1, -1, -1):
+		var sp: Dictionary = springs[i]
+		for j in range((sp["inputs"] as Array).size() - 1, -1, -1):
+			if String(sp["inputs"][j]["param"]) == id:
+				(sp["inputs"] as Array).remove_at(j)
+		if String(sp["output"]["param"]) == id or (sp["inputs"] as Array).is_empty():
+			springs.remove_at(i)
+	var std: Dictionary = doc.get("standard", {})
+	for key: String in std.keys():
+		if String(std[key]) == id:
+			std.erase(key)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -291,6 +312,89 @@ func apply_presets(kinds: Array = []) -> Dictionary:
 		report[0] = PuppeteerPresets.apply(doc, kinds)
 		return not (report[0]["applied"] as Array).is_empty())
 	return report[0]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Spring physics, expressions, motions (see PuppeteerAnimEdits; each call is one undoable step, a failed one changes nothing)
+
+func add_spring(id: String, inputs: Array, output_param: String, scale: float, frequency := 3.0, damping_ratio := 0.35, kick := 0.0) -> bool:
+	return _edit("Add spring", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.add_spring(doc, id, inputs, output_param, scale, frequency, damping_ratio, kick))
+
+
+func set_spring_value(id: String, field: String, value: float, merge_key := "") -> bool:
+	return _edit("Change spring", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_spring_value(doc, id, field, value))
+
+
+func set_spring_input_weight(id: String, param: String, weight: float, merge_key := "") -> bool:
+	return _edit("Change spring input", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_spring_input_weight(doc, id, param, weight))
+
+
+func remove_spring(id: String) -> bool:
+	return _edit("Remove spring", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_spring(doc, id))
+
+
+func add_expression(id: String, fade := 0.3) -> bool:
+	return _edit("Add expression", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.add_expression(doc, id, fade))
+
+
+func set_expression_fade(id: String, fade: float, merge_key := "") -> bool:
+	return _edit("Change expression", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_expression_fade(doc, id, fade))
+
+
+func set_expression_entry(id: String, param: String, blend: String, value: float, merge_key := "") -> bool:
+	return _edit("Change expression", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_expression_entry(doc, id, param, blend, value))
+
+
+func remove_expression_entry(id: String, param: String) -> bool:
+	return _edit("Remove expression entry", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_expression_entry(doc, id, param))
+
+
+func remove_expression(id: String) -> bool:
+	return _edit("Remove expression", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_expression(doc, id))
+
+
+func capture_expression(id: String, values: Dictionary) -> bool:
+	return _edit("Set expression from sliders", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.capture_expression(doc, id, values))
+
+
+func add_motion(id: String, duration := 2.0, loop := false) -> bool:
+	return _edit("Add motion", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.add_motion(doc, id, duration, loop))
+
+
+func set_motion_value(id: String, field: String, value: float, merge_key := "") -> bool:
+	return _edit("Change motion", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_motion_value(doc, id, field, value))
+
+
+func set_motion_key(id: String, param: String, time: float, value: float, merge_key := "") -> bool:
+	return _edit("Key motion", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_motion_key(doc, id, param, time, value))
+
+
+func remove_motion_key(id: String, param: String, index: int) -> bool:
+	return _edit("Remove motion key", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_motion_key(doc, id, param, index))
+
+
+func set_curve_interp(id: String, param: String, interp: String) -> bool:
+	return _edit("Change motion curve", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_curve_interp(doc, id, param, interp))
+
+
+func remove_motion_curve(id: String, param: String) -> bool:
+	return _edit("Remove motion curve", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_motion_curve(doc, id, param))
+
+
+func remove_motion(id: String) -> bool:
+	return _edit("Remove motion", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_motion(doc, id))
+
+
+func capture_motion_keys(id: String, time: float, values: Dictionary) -> bool:
+	return _edit("Key motion from sliders", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.capture_motion_keys(doc, id, time, values))
+
+
+## The motion as a Godot animation for an AnimationPlayer (see [method PuppeteerAnimEdits.to_animation]); null if there is no such motion.
+func motion_animation(id: String, figure_path := NodePath(".")) -> Animation:
+	for m: Dictionary in document.get("motions", []):
+		if String(m["id"]) == id:
+			return PuppeteerAnimEdits.to_animation(m, figure_path)
+	return null
 
 
 func _make(action: String, make: Callable) -> String:

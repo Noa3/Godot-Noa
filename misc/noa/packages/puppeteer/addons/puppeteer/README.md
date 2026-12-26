@@ -68,6 +68,13 @@ The Studio's **Open...** button also takes `.iki` files, the open character form
 carried over: occlusion and chain physics are left out, a few things (a matrix deformer under a warp, several scale key shapes,
 spring physics) are approximated. Only data is read; nothing in the file is run. Get models from where their licence allows it.
 
+## Physics, expressions and motions
+
+Three Studio tabs: **Physics** (springs: a slider follows other sliders with delay and swing, for hair, leaves, tails; press Try to
+watch it), **Expressions** (pose the sliders, press "Set from sliders", Show it on the figure) and **Motions** (a timeline: pose the
+sliders, move the playhead, press "Key sliders here"; Play runs it through Godot's AnimationPlayer; "Save as Animation..." gives a
+`.tres` for your own AnimationPlayer). Every change is one Undo step.
+
 ## Save a copy as `.iki`
 
 **Save as .iki...** in the Studio writes a copy of the open figure in the Iki format, for tools that read it. Your figure and its

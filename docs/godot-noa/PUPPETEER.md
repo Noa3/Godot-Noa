@@ -143,6 +143,36 @@ file and prints the report (local: several of the Iki example files re-save with
 normalisation and a lattice or two). Not checked: that Iki's own web player shows a saved file the same way (no reference render
 here); that the Iki project's own validator accepts it (the validator was read, not run: its rules are rebuilt in `check()`).
 
+## Physics, expressions and motions in the Studio (stage 2e)
+
+Three more Studio tabs edit the time-based data of a figure. `editor/anim_edits.gd` (`PuppeteerAnimEdits`) holds the edits as plain
+functions on the document dictionary; `PuppeteerDocument` wraps each in one undoable step (a refused edit changes nothing and makes
+no step; dragging a number merges into one step). The panels (`editor/physics_panel.gd`, `expression_panel.gd`, `motion_panel.gd`,
+base `timed_panel.gd`, drawing in `timeline_view.gd`) only call the document.
+
+- **Physics**: list of springs, add (output slider, first input, weight), frequency, damping, kick, output scale, inputs with weights,
+  remove, **Try** (swings the first input slider and back so the spring can be watched). Rules kept from the Iki format so a figure
+  can still be saved as `.iki`: one spring per output slider, an output is never an input anywhere, input differs from output.
+- **Expressions**: add, **Set from sliders** (entries are the differences of the sliders to their defaults, "add"), entries with blend
+  `add` / `multiply` / `overwrite`, fade time, **Show** / **Hide** on the figure.
+- **Motions**: add, length, loop, fades, a timeline with each curve scaled to its slider's range and a draggable playhead (the sliders
+  then show the motion at that time), **Key sliders here** (keys every slider that is away from its default or already has a curve),
+  per curve interpolation (`linear` / `smooth`), remove key / curve / motion. **Play** runs the motion through Godot's
+  `AnimationPlayer` on the figure (`PuppeteerDocument.motion_animation()` makes the `Animation`, tracks `<figure>:parameters/<slider>`)
+  and the sliders follow, the same route a game's `AnimationPlayer` takes; **Save as Animation...** writes the `Animation` as a
+  `.tres` (tracks `.:parameters/<slider>`: use the `PuppeteerFigure` as the player's root). Smooth curves are written as 8 short linear
+  steps per segment (within 0.5% of the curve); the motion's fade in and out are not part of an `Animation`.
+
+Removing a slider now also removes its motion curves, expression entries, springs and standard names (it left dangling references
+before); `PuppeteerFigureData.validate()` checks ids, known sliders and key order of springs, expressions and motions.
+
+`tests/run_anim.gd` (79 checks) covers every edit, refusals, undo and merging, capturing from sliders, sampling like the runtime, the
+`Animation` and an `AnimationPlayer` driving a figure (value at 1 s, a smooth curve within 0.5%), and validation.
+`tests/run_panels.gd` (39 checks) drives the Studio tabs: lists follow the document, buttons make undoable edits, a mouse click on the
+timeline moves the playhead and the sliders, Play/Stop with the player in the view, Save as Animation (the `.tres` loads again). Pictures:
+`tests/shot_panels.gd`. Not checked: real mouse use of the tabs (dragging the playhead, file dialog), how a spring looks on real art,
+playing a saved `Animation` in a running game's `AnimationPlayer` on a scene other than the test's, the pinned notes (next PR).
+
 ## Live2D Cubism backend (stage 3)
 
 Live2D models are **played, not converted**: the binary `.moc3` is not publicly specified and Live2D's licence forbids reverse
@@ -193,4 +223,4 @@ which cost an offscreen pass each in a clip group.
 
 ## Not done yet
 
-Inverted masks, the rest of the editor (physics panel, expressions, motion preview, pinned notes), `.inp` import.
+Inverted masks, pinned notes, `.inp` import.

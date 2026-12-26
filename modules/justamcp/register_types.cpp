@@ -30,11 +30,14 @@
 #include "register_types.h"
 
 #include "justamcp_cli_args.h"
+
+#include <cstdlib>
 #include "justamcp_perf_collector.h"
 #include "justamcp_project_registry.h"
 #include "justamcp_project_settings.h"
 #include "justamcp_runtime.h"
 #include "justamcp_server.h"
+#include "justamcp_stdio_proxy.h"
 #include "tools/justamcp_settings_resolver.h"
 
 #include "core/config/engine.h"
@@ -212,6 +215,14 @@ static void _register_all_toolsets() {
 #endif
 
 void initialize_justamcp_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE && JustAMCPStdioProxy::is_requested() && JustAMCPCliArgs::is_headless()) {
+		// A relay for MCP clients that talk over stdin/stdout; no editor is started.
+		const int exit_code = JustAMCPStdioProxy::run();
+		fflush(stdout);
+		std::quick_exit(exit_code); // skip the engine's shutdown: nothing was started that needs it
+	}
+#endif
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(JustAMCPRuntime);
 		GDREGISTER_CLASS(JustAMCPServer);
@@ -229,12 +240,6 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 			Engine::get_singleton()->add_singleton(Engine::Singleton("JustAMCP", runtime));
 			runtime->set_enabled(true);
 		}
-#ifdef TOOLS_ENABLED
-		if (JustAMCPCliArgs::enable_mcp_game_control() && OS::get_singleton()) {
-			// Games started from this editor inherit it and answer over the debugger connection.
-			OS::get_singleton()->set_environment("JUSTAMCP_GAME_CONTROL", "debugger");
-		}
-#endif
 		JustAMCPPerfCollector::register_debugger_capture();
 		JustAMCPPerfCollector::attach_telemetry_observers();
 	}

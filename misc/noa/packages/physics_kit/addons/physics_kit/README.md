@@ -20,7 +20,7 @@ Alle haben die Einstellungen `enabled` und `affected_layers` (0 = kein Filter) u
 | Knoten | Wirkung |
 | --- | --- |
 | `AreaEffector2D` | Kraft in eine Richtung (`force_angle`, `force_magnitude`, `force_variation`), dazu `drag` und `angular_drag` |
-| `PointEffector2D` | Zieht zum Mittelpunkt (positiv) oder stößt ab (negativ); `force_mode` konstant, 1/d oder 1/d², `distance_scale`, `drag` |
+| `PointEffector2D` | Stößt vom Mittelpunkt ab (positiv) oder zieht an (negativ), wie in Unity nach unserem Kenntnisstand (Unitys öffentliche Beschreibung nennt das Vorzeichen nicht, bei Bedarf in einer Unity-Testszene prüfen); `force_mode` konstant, 1/d oder 1/d², `distance_scale`, `drag` |
 | `BuoyancyEffector2D` | Wasser: Auftrieb aus der eingetauchten Fläche der Körperformen (Rechteck, Kreis, Kapsel, konvexes Polygon) mal `density` und Schwerkraft, am Schwerpunkt der eingetauchten Fläche, damit sich Bretter aufrichten; `linear_drag`, `angular_drag`, Strömung (`flow_angle`, `flow_magnitude`, `flow_variation`), `surface_offset` unter der Oberkante |
 | `SurfaceEffector2D` | Förderband (StaticBody2D): `speed` in m/s entlang der lokalen x-Achse, dreht mit dem Knoten |
 | `PlatformEffector2D` | Einseitige Plattform (StaticBody2D): Körper kommen von unten durch und landen oben; `margin`, `one_way`. Der Oberflächenwinkel von Unity fehlt (Godot kennt nur eine Halbebene) |

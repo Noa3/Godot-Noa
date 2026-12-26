@@ -119,11 +119,11 @@ func test_point() -> void:
 	point.force_magnitude = 5.0
 	make_zone(point, Rect2(-100, -100, 200, 200))
 	await ticks(30)
-	check(ball.linear_velocity.x < -100.0, "point effector attracts: vx %s" % ball.linear_velocity.x)
+	check(ball.linear_velocity.x > 100.0, "point effector: positive pushes away: vx %s" % ball.linear_velocity.x)
 	var other := make_ball(Vector2(-80, 0))
 	point.force_magnitude = -5.0
 	await ticks(30)
-	check(other.linear_velocity.x < -50.0, "point effector repels: vx %s" % other.linear_velocity.x)
+	check(other.linear_velocity.x > 50.0, "point effector: negative attracts: vx %s" % other.linear_velocity.x)
 
 
 func test_buoyancy() -> void:

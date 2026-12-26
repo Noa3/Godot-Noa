@@ -1,10 +1,12 @@
 @tool
 class_name PointEffector2D
 extends Effector2D
-## Pulls bodies towards (or pushes them away from) the center of the area, like Unity's
-## PointEffector2D (gravity well, explosion, magnet).
+## Pushes bodies away from (or pulls them towards) the center of the area, like Unity's
+## PointEffector2D (explosion, gravity well, magnet).
 ##
-## A positive magnitude attracts, a negative one repels.
+## A positive magnitude pushes away, a negative one attracts. This is how Unity's effector
+## behaves as far as we know; Unity's public documentation does not state the sign, so check it
+## with one Unity test scene if it matters for your game.
 
 enum ForceMode {
 	CONSTANT, ## The force does not depend on the distance.
@@ -12,7 +14,7 @@ enum ForceMode {
 	INVERSE_SQUARED, ## The force falls off with distance squared (1 / d^2).
 }
 
-## Strength of the force in Unity units (see AreaEffector2D). Positive attracts.
+## Strength of the force in Unity units (see AreaEffector2D). Positive pushes away, negative attracts.
 @export var force_magnitude := 10.0
 ## Random +/- added to the magnitude every frame.
 @export var force_variation := 0.0
@@ -38,7 +40,8 @@ func _affect(body: RigidBody2D, _delta: float) -> void:
 			strength /= maxf(distance_m, 0.01)
 		ForceMode.INVERSE_SQUARED:
 			strength /= maxf(distance_m * distance_m, 0.0001)
-	var force := to_center.normalized() * strength * ppm
+	# to_center points at the effector; a positive strength pushes the other way.
+	var force := -to_center.normalized() * strength * ppm
 	force -= body.linear_velocity * drag
 	body.apply_central_force(force)
 	if angular_drag != 0.0:

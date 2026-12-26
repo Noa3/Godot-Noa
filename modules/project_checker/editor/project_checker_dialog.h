@@ -60,6 +60,7 @@ class ProjectCheckerDialog : public AcceptDialog {
 	CheckBox *show_errors = nullptr;
 	CheckBox *show_warnings = nullptr;
 	CheckBox *show_infos = nullptr;
+	CheckBox *console_checks = nullptr;
 	Button *goto_button = nullptr;
 	Button *fix_button = nullptr;
 	Button *ignore_button = nullptr;
@@ -93,7 +94,7 @@ class ProjectCheckerPlugin : public EditorPlugin {
 	int idle_polls = 0;
 
 	void _open();
-	// Command line: godot --headless --editor --path <project> --check-project
+	// Command line: godot --headless --editor --path <project> --check-project [--check-project-console]
 	void _cli_poll();
 	void _cli_run();
 

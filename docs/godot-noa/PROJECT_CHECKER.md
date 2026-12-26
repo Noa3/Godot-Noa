@@ -35,6 +35,32 @@ export template.
 
 Findings are sorted errors first. A check that finds more than 200 things shows the first ones and then a count.
 
+## Console readiness (optional)
+
+A second group of checks (ids start with `console_`, category "Console") looks for what typically fails on a game console. It is **off by default**, because most projects are not made for consoles. Switch it on with the "Console readiness" box in the window, the project setting `godot_noa/project_checker/console_checks`, or `--check-project-console` on the command line.
+
+These checks come from what is generally known about consoles and from Godot's own documentation: a controller and no mouse, a game that can be suspended at any time, no shell, no free file system, no loading of library files. They are **not** the requirement list of any manufacturer. Those lists are only given to licensed developers and they decide. A finding is a hint to look, never a verdict. The console simulator (`docs/godot-noa/CONSOLES.md`) lets you try each of these cases on the PC.
+
+| Check id | Severity | What it looks for |
+| --- | --- | --- |
+| `console_action_without_pad` | Warning | An input action of the project that has events but none from a controller. |
+| `console_mouse_input` | Info | A script reads the mouse (position, mouse button events, captured mouse). |
+| `console_keyboard_input` | Info | A script reads keys directly (`is_key_pressed`, `InputEventKey`, `KEY_*`). |
+| `console_text_input` | Info | A scene has a `LineEdit`, `TextEdit` or `CodeEdit`: the platform's on-screen keyboard is needed. |
+| `console_quit_item` | Info | A script calls `quit()` without an `OS.has_feature` / `OS.get_name` guard right before: many platforms do not want a Quit menu item. |
+| `console_os_process` | Warning | `OS.execute`, `OS.create_process`, `OS.create_instance`, `OS.shell_open`, `OS.shell_show_in_file_manager`, `OS.kill`. |
+| `console_absolute_path` | Warning | A quoted path such as `/home/...` or `C:\...`. |
+| `console_write_res` | Warning | `FileAccess.open("res://...", WRITE)`: saves belong into `user://`. |
+| `console_gdextension` | Warning | A `.gdextension` file: console platforms usually cannot load library files. |
+| `console_csharp` | Info | `.cs`, `.csproj` or `.sln` files: ask the port provider about .NET. When C# is present the "nothing reacts to ..." notes below are skipped, because only GDScript is read. |
+| `console_no_suspend_handling` | Info | No script mentions `NOTIFICATION_APPLICATION_PAUSED`, a focus-out notification, `PlatformServices` or `SaveSystem`. |
+| `console_no_controller_loss` | Info | No script mentions `joy_connection_changed` or `controller_lost`. |
+| `console_no_safe_area` | Info | No script mentions a safe area. |
+| `console_online_permission` | Info | A script uses HTTP, WebSocket, ENet, WebRTC, TCP or UDP and nothing calls `check_permission`. |
+| `console_window_stretch` | Info | The window stretch mode is off (`disabled`), so the picture does not adapt to a fixed output resolution. |
+
+Not checked on purpose: texture and audio memory budgets (they differ per device; use the existing texture checks and the simulator's memory limit), age ratings, store rules, anything that needs a manufacturer's document.
+
 ## Switching things off
 
 - Whole checks: add the names to the project setting `godot_noa/project_checker/disabled_checks`.

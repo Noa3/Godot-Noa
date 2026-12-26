@@ -70,8 +70,9 @@ int ProjectCheckerDialog::_selected_index() const {
 
 void ProjectCheckerDialog::_run() {
 	{
-		EditorProgress progress("project_checker", TTR("Checking the project"), 9);
+		EditorProgress progress("project_checker", TTR("Checking the project"), 10);
 		ProjectChecker::Options options = ProjectChecker::options_from_project_settings();
+		options.console_checks = console_checks->is_pressed();
 		options.progress = _progress;
 		options.progress_userdata = &progress;
 		findings = ProjectChecker::run(options);
@@ -300,6 +301,11 @@ ProjectCheckerDialog::ProjectCheckerDialog() {
 	show_infos->set_pressed(true);
 	show_infos->connect(SceneStringName(pressed), callable_mp(this, &ProjectCheckerDialog::_refresh_list));
 	top->add_child(show_infos);
+	console_checks = memnew(CheckBox);
+	console_checks->set_text(TTR("Console readiness"));
+	console_checks->set_tooltip_text(TTR("Also look for things that usually fail on game consoles: mouse and keyboard only input, no reaction to suspend, writing to res://, and more. A hint to look, not a certification."));
+	console_checks->set_pressed(GLOBAL_GET(ProjectChecker::SETTING_CONSOLE));
+	top->add_child(console_checks);
 	summary = memnew(Label);
 	summary->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	summary->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
@@ -398,7 +404,11 @@ void ProjectCheckerPlugin::_cli_poll() {
 }
 
 void ProjectCheckerPlugin::_cli_run() {
-	const Vector<ProjectChecker::Finding> findings = ProjectChecker::run(ProjectChecker::options_from_project_settings());
+	ProjectChecker::Options options = ProjectChecker::options_from_project_settings();
+	if (_cli_has("--check-project-console")) {
+		options.console_checks = true;
+	}
+	const Vector<ProjectChecker::Finding> findings = ProjectChecker::run(options);
 	print_line(ProjectChecker::to_text(findings));
 
 	const int errors = ProjectChecker::count_at_least(findings, ProjectChecker::SEVERITY_ERROR);

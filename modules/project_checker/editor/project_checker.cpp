@@ -370,6 +370,21 @@ static const char *const CHECKS[][2] = {
 	{ "missing_reference", "References|A scene, script or setting points to a file that does not exist." },
 	{ "no_main_scene", "Settings|The project has scenes but no main scene." },
 	{ "renderer_2d_project", "Settings|A project without any 3D content uses the Forward+ renderer." },
+	{ "console_mouse_input", "Console|A script reads the mouse (console checks)." },
+	{ "console_keyboard_input", "Console|A script reads the keyboard (console checks)." },
+	{ "console_quit_item", "Console|A script ends the game, which many console platforms do not want in a menu (console checks)." },
+	{ "console_os_process", "Console|A script starts programs or opens the file manager or browser (console checks)." },
+	{ "console_absolute_path", "Console|A script contains a file path of a PC (console checks)." },
+	{ "console_write_res", "Console|A script writes into res:// (console checks)." },
+	{ "console_no_suspend_handling", "Console|Nothing reacts to the game being suspended (console checks)." },
+	{ "console_no_controller_loss", "Console|Nothing reacts to a controller being disconnected (console checks)." },
+	{ "console_no_safe_area", "Console|Nothing uses a safe area (console checks)." },
+	{ "console_online_permission", "Console|Online features are used without a permission check (console checks)." },
+	{ "console_text_input", "Console|A scene has a text field that needs an on-screen keyboard (console checks)." },
+	{ "console_gdextension", "Console|A GDExtension is loaded from a library file (console checks)." },
+	{ "console_csharp", "Console|The project uses C# (console checks)." },
+	{ "console_action_without_pad", "Console|An input action has no controller button (console checks)." },
+	{ "console_window_stretch", "Console|The window stretch mode is off (console checks)." },
 	{ nullptr, nullptr }
 };
 
@@ -393,12 +408,14 @@ String ProjectChecker::get_check_description(const String &p_check) {
 void ProjectChecker::register_settings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_MAX_TEXTURE_SIZE, PROPERTY_HINT_RANGE, "256,16384,1"), 4096);
 	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_DISABLED), PackedStringArray());
+	GLOBAL_DEF(SETTING_CONSOLE, false);
 	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_IGNORED), PackedStringArray());
 }
 
 ProjectChecker::Options ProjectChecker::options_from_project_settings() {
 	Options o;
 	o.max_texture_size = GLOBAL_GET(SETTING_MAX_TEXTURE_SIZE);
+	o.console_checks = GLOBAL_GET(SETTING_CONSOLE);
 	for (const String &id : PackedStringArray(GLOBAL_GET(SETTING_DISABLED))) {
 		o.disabled_checks.insert(id);
 	}
@@ -422,24 +439,28 @@ Vector<ProjectChecker::Finding> ProjectChecker::run(const Options &p_options) {
 	Context ctx;
 	ctx.opts = p_options;
 
-	ctx.step(TTR("Listing files"), 0, 9);
+	ctx.step(TTR("Listing files"), 0, 10);
 	ctx.collect_files();
-	ctx.step(TTR("Reading scenes and scripts"), 1, 9);
+	ctx.step(TTR("Reading scenes and scripts"), 1, 10);
 	ctx.scan_usage();
-	ctx.step(TTR("Checking textures"), 2, 9);
+	ctx.step(TTR("Checking textures"), 2, 10);
 	_check_textures(ctx);
-	ctx.step(TTR("Checking audio"), 3, 9);
+	ctx.step(TTR("Checking audio"), 3, 10);
 	_check_audio(ctx);
-	ctx.step(TTR("Checking scripts"), 4, 9);
+	ctx.step(TTR("Checking scripts"), 4, 10);
 	_check_scripts(ctx);
-	ctx.step(TTR("Checking references"), 5, 9);
+	ctx.step(TTR("Checking references"), 5, 10);
 	_check_references(ctx);
-	ctx.step(TTR("Checking project settings"), 6, 9);
+	ctx.step(TTR("Checking project settings"), 6, 10);
 	_check_settings(ctx);
-	ctx.step(TTR("Looking for duplicate files"), 7, 9);
+	ctx.step(TTR("Looking for duplicate files"), 7, 10);
 	_check_duplicates(ctx);
-	ctx.step(TTR("Looking for unused files"), 8, 9);
+	ctx.step(TTR("Looking for unused files"), 8, 10);
 	_check_unused(ctx);
+	if (ctx.opts.console_checks) {
+		ctx.step(TTR("Checking console readiness"), 9, 10);
+		_check_console(ctx);
+	}
 
 	ctx.finish();
 	return ctx.findings;

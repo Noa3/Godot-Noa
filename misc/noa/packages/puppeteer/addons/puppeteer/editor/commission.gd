@@ -45,7 +45,7 @@ static func folder_name(title: String) -> String:
 ## Writes a commission folder and returns {ok, error, dir}. [param kind] is "rig" (add the rig), "revise" (change the figure
 ## as the notes say) or "free" (whatever the description says). [param document] is the open figure (copied, never changed);
 ## [param notes_text] is the notes brief for "revise".
-static func create(title: String, kind: String, description: String, document: PuppeteerDocument, notes_text := "", root: String = ROOT) -> Dictionary:
+static func create(title: String, kind: String, description: String, document: PuppeteerDocument, notes_text := "", root: String = ROOT, pictures := {}) -> Dictionary:
 	var out := {"ok": false, "error": "", "dir": ""}
 	if not KINDS.has(kind):
 		out["error"] = "Unknown kind of commission."
@@ -82,12 +82,113 @@ static func create(title: String, kind: String, description: String, document: P
 		return out
 	if kind == "revise":
 		_write(dir.path_join("input").path_join("notes.md"), notes_text)
+		write_pictures(dir, 0, document, pictures)
 	_write(dir.path_join("BRIEF.md"), brief_text(kind, description, name))
 	_write(dir.path_join("FORMAT.md"), FileAccess.get_file_as_string("res://addons/puppeteer/FORMAT.md"))
 	_write(dir.path_join("validate.gd"), validate_script())
 	out["ok"] = true
 	out["dir"] = dir
 	return out
+
+
+## The notes of [param document] as the text for the helper, naming the picture of each note that has one in [param pictures]
+## (note id -> Image) as written by [method write_pictures]. [param revision] 0 is the first commission.
+static func notes_brief(document: PuppeteerDocument, figure_name: String, pictures := {}, revision := 0) -> String:
+	var names := {}
+	for id: String in pictures:
+		names[id] = "`%s/note-%d.png`" % [picture_folder(revision), PuppeteerNotes.number_of(document.document, id)]
+	return PuppeteerNotes.brief(document.document, figure_name, true, names)
+
+
+## The folder for note pictures, relative to the commission: "input/pictures" or, for revision N, "input/pictures-rN".
+static func picture_folder(revision: int) -> String:
+	return "input/pictures" if revision <= 0 else "input/pictures-r%d" % revision
+
+
+## Writes the pictures of notes (note id -> Image) as png files named by the note's number.
+static func write_pictures(commission_dir: String, revision: int, document: PuppeteerDocument, pictures: Dictionary) -> void:
+	if pictures.is_empty():
+		return
+	var dir := commission_dir.path_join(picture_folder(revision))
+	DirAccess.make_dir_recursive_absolute(dir)
+	for id: String in pictures:
+		(pictures[id] as Image).save_png(dir.path_join("note-%d.png" % PuppeteerNotes.number_of(document.document, id)))
+
+
+## The highest revision number in a commission folder (0 = none).
+static func latest_revision(commission_dir: String) -> int:
+	var best := 0
+	var d := DirAccess.open(commission_dir)
+	if d == null:
+		return 0
+	for f in d.get_files():
+		if f.begins_with("revision-") and f.ends_with(".md") and f.substr(9, f.length() - 12).is_valid_int():
+			best = maxi(best, f.substr(9, f.length() - 12).to_int())
+	return best
+
+
+## The number the next take of a commission should get.
+static func next_take_number(commission_dir: String) -> int:
+	var best := 0
+	for t: Dictionary in list_takes(commission_dir):
+		best = maxi(best, String(t["name"]).substr(5).to_int())
+	return best + 1
+
+
+## A second (third, ...) request in the same commission, from the open notes: writes `revision-N.md`, a fresh copy of the figure as
+## it is now (`input/figure-rN.puppet`, which includes any earlier take the person accepted) and the pictures of the notes. The
+## helper writes its answer as the next take. [param extra_text] is optional and copied word for word.
+## Returns {ok, error, number, file}.
+static func add_revision(commission_dir: String, document: PuppeteerDocument, extra_text := "", pictures := {}, figure_name := "the figure") -> Dictionary:
+	var out := {"ok": false, "error": "", "number": 0, "file": ""}
+	if document == null:
+		out["error"] = "Open a figure first."
+		return out
+	if not FileAccess.file_exists(commission_dir.path_join("BRIEF.md")):
+		out["error"] = "This is not a commission folder."
+		return out
+	if extra_text.length() > MAX_DESCRIPTION:
+		out["error"] = "The text is longer than %d characters." % MAX_DESCRIPTION
+		return out
+	var n := latest_revision(commission_dir) + 1
+	var notes := notes_brief(document, figure_name, pictures, n)
+	if not (document.document.get("notes", []) as Array).any(func(x: Dictionary) -> bool: return not bool(x.get("done", false))):
+		out["error"] = "There are no open notes to revise from."
+		return out
+	var copy := _plain_copy(document)
+	if copy.save(commission_dir.path_join("input").path_join("figure-r%d.puppet" % n)) != OK:
+		out["error"] = "Cannot write the figure copy."
+		return out
+	write_pictures(commission_dir, n, document, pictures)
+	var lines := PackedStringArray([
+		"# Revision request %d" % n,
+		"",
+		"This is a newer request in the same commission. It replaces the task in `BRIEF.md`; all the rules there still apply.",
+		"",
+		"- Start from `input/figure-r%d.puppet` (the figure as the person has it now, with any result of yours that they accepted)." % n,
+		"- Change what the notes below ask for, and keep everything else as it is.",
+		"- Write your result into `takes/take-%d/` (the next free number when this file was written; if that folder exists, use the next one) and put `READY` last." % next_take_number(commission_dir),
+		"",
+	])
+	if not extra_text.strip_edges().is_empty():
+		var fence := "```"
+		while extra_text.contains(fence):
+			fence += "`"
+		lines.append_array(["## In the person's own words", "", fence, extra_text.strip_edges(), fence, ""])
+	lines.append(notes)
+	_write(commission_dir.path_join("revision-%d.md" % n), "\n".join(lines))
+	out["ok"] = true
+	out["number"] = n
+	out["file"] = commission_dir.path_join("revision-%d.md" % n)
+	return out
+
+
+## The sentence to give to the agent for a commission (it names the newest revision, if there is one).
+static func instruction_text(commission_dir: String) -> String:
+	var n := latest_revision(commission_dir)
+	if n > 0:
+		return "Read BRIEF.md and then revision-%d.md in this folder completely and do what revision-%d.md says. Work only inside this folder." % [n, n]
+	return "Read BRIEF.md in this folder completely and do what it says. Work only inside this folder."
 
 
 ## A copy of the figure for the helper: no source paths (the Studio keeps those itself), no pinned notes (they are in notes.md).
@@ -142,6 +243,7 @@ static func brief_text(kind: String, description: String, name: String) -> Strin
 		"- A take contains: `figure.puppet` (the figure, JSON, see `FORMAT.md`), the picture files it lists under \"textures\" (png, jpg or webp, plain file names), optionally `report.md` (what you did and what you were unsure about), and, as the very last step, an empty file named `READY`.",
 		"- A take holds data only: no scripts, no folders, no links, no paths, no `res://` or `user://` text, no URLs. Anything else is rejected.",
 		"- Limits: pictures up to 8192 pixels a side, files up to 16 MB, at most 64 files, at most 4000 nodes and 512 parameters.",
+		"- If this folder holds files `revision-N.md`, the one with the highest N is your current task: it replaces the task above, and `input/figure-rN.puppet` replaces `input/figure.puppet` as the figure to start from. Everything else here still applies.",
 		"- Keep ids stable: do not rename layers (nodes) or sliders that already exist, so the person can compare the results.",
 		"- Check your take before you say you are done: `godot --headless -s validate.gd -- takes/take-N` (run it from this folder; it prints OK or the problems).",
 		"- Do not put keys, passwords or personal data in any file here.",

@@ -67,6 +67,8 @@ func _initialize() -> void:
 		studio.helper_panel._title.text = "Smaller mouth"
 		studio.helper_panel._description.text = "Make the mouth smaller and add a shy expression."
 		studio.helper_panel.write_commission()
+		studio.helper_panel._description.text = "Same again, but keep the leaf."
+		studio.helper_panel.add_revision()
 		var cdir: String = studio.helper_panel._commission_dir()
 		var made := PuppeteerDocument.load_file("res://addons/puppeteer/demo/pomi.puppet")
 		made.add_expression("shy", 0.4)

@@ -23,6 +23,8 @@ func _initialize() -> void:
 	await test_studio()
 	if DisplayServer.get_name() != "headless":
 		await test_picture()
+		await test_soft_edge()
+		await test_half_amount_soft()
 	else:
 		print("(no window: the picture is not checked)")
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
@@ -37,13 +39,18 @@ func quad(id: String, x0: float, y0: float, x1: float, y1: float, order: float, 
 
 
 ## A 16 x 16 white picture; the shown part is the red body, the occluders are hidden helpers.
-func make_doc(nodes: Array, with_param := true) -> PuppeteerDocument:
-	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	img.fill(Color.WHITE)
-	var doc := {"format": "puppeteer-figure", "version": 1, "name": "occ", "textures": ["occ_atlas.png"], "nodes": nodes,
+func make_doc(nodes: Array, with_param := true, image: Image = null) -> PuppeteerDocument:
+	var white_img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	white_img.fill(Color.WHITE)
+	var img := image if image != null else white_img
+	var doc := {"format": "puppeteer-figure", "version": 1, "name": "occ", "textures": ["occ_atlas.png", "occ_white.png"] if image != null else ["occ_atlas.png"], "nodes": nodes,
 			"parameters": [{"id": "p", "name": "P", "group": "", "min": 0.0, "max": 1.0, "default": 0.0}] if with_param else [],
 			"bindings": [], "expressions": [], "motions": [], "physics": []}
-	return PuppeteerDocument.from_parts(doc, [img] as Array[Image], "")
+	var pictures: Array[Image] = []
+	pictures.append(img)
+	if image != null:
+		pictures.append(white_img)
+	return PuppeteerDocument.from_parts(doc, pictures, "")
 
 
 func test_format() -> void:
@@ -154,6 +161,30 @@ func test_runtime() -> void:
 	check(is_equal_approx(rt2._nodes[0]["occlusion"], 0.75), "and in between it blends: %f" % rt2._nodes[0]["occlusion"])
 	check(is_equal_approx(float((rt2._groups[0]["material"] as ShaderMaterial).get_shader_parameter("amount")), 0.75), "and the shader follows")
 	f2.queue_free()
+	# the group is only used while it can change the picture
+	var act := make_doc([quad("a", -50, -50, 50, 50, 1, {"occluded_by": ["b"]}), quad("b", 0, -50, 50, 50, 2, {"mask_only": true}), quad("far", 300, 300, 310, 310, 3, {"mask_only": true})])
+	act.add_key("a", "occlusion", ["p"], [1.0])
+	act.set_key_value("a", "occlusion", ["p"], [1.0], 0.0)
+	var f4 := make_figure(act)
+	await process_frame
+	var rt4 := f4.get_backend() as PuppeteerRuntime
+	rt4.advance(0.0)
+	check(rt4._groups[0]["active"], "an occluder over the layer: the group is used")
+	f4.set_parameter("p", 1.0)
+	rt4.advance(0.0)
+	check(not rt4._groups[0]["active"], "an amount of 0: the layer is drawn without the group")
+	f4.set_parameter("p", 0.5)
+	rt4.advance(0.0)
+	check(rt4._groups[0]["active"], "and the group is back with an amount above 0")
+	f4.queue_free()
+	var apart := make_doc([quad("a", -50, -50, 50, 50, 1, {"occluded_by": ["b"]}), quad("b", 200, -50, 250, 50, 2, {"mask_only": true})])
+	var f5 := make_figure(apart)
+	await process_frame
+	var rt5 := f5.get_backend() as PuppeteerRuntime
+	rt5.advance(0.0)
+	check(not rt5._groups[0]["active"], "an occluder that does not overlap the layer: no group")
+	check(not (rt5._groups[0]["erasers"] as Array).is_empty(), "(the erasers still exist)")
+	f5.queue_free()
 	# a figure that names an occluder that does not exist is refused like any other invalid figure (it warns, nothing is drawn)
 	var broken := make_doc([quad("a", -50, -50, 50, 50, 1)])
 	broken.document["nodes"][0]["occluded_by"] = ["nope"]
@@ -246,3 +277,83 @@ func test_picture() -> void:
 	var through := region_color(r[1], r[0], Vector2(25, 0))
 	check(through.b > 0.95 and through.r < 0.05, "what is drawn behind shows where the part is hidden: %s" % str(through))
 	(r[0] as Node).queue_free()
+
+
+## A radial picture, opaque in the middle and fading to nothing at the edge (like a blush): colour (1, 0.2, 0.2).
+func soft_image() -> Image:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			var d := Vector2(x + 0.5 - 32.0, y + 0.5 - 32.0).length() / 32.0
+			img.set_pixel(x, y, Color(1.0, 0.2, 0.2, clampf(1.0 - d, 0.0, 1.0)))
+	return img
+
+
+## A soft edge stays soft: the layer hidden behind an occluder that is somewhere else looks like the same layer without occlusion
+## (the renderers differ in how they handle the group's buffer), and where the occluder covers half of it, the covered half is gone
+## and the soft rest is the same as without occlusion.
+func test_soft_edge() -> void:
+	var far := {"mask_only": true, "texture": 1}
+	var plain := [quad("a", -50, -50, 50, 50, 1, {"color": [1, 1, 1, 0.9]}), quad("z", 200, 200, 210, 210, 0), quad("b", 140, -50, 150, 50, 2, far)]
+	var occ := [quad("a", -50, -50, 50, 50, 1, {"color": [1, 1, 1, 0.9], "occluded_by": ["b"]}), quad("z", 200, 200, 210, 210, 0), quad("b", 140, -50, 150, 50, 2, far)]
+	var r1: Array = await render(make_doc(plain, true, soft_image()))
+	var r2: Array = await render(make_doc(occ, true, soft_image()))
+	var dump := OS.get_cmdline_user_args()
+	if dump.size() > 1:
+		(r1[1] as Image).save_png(dump[1].replace(".png", "_plain.png"))
+		(r2[1] as Image).save_png(dump[1].replace(".png", "_occluded.png"))
+	var worst := 0.0
+	var count := 0
+	for y in range(40, 220, 3):
+		for x in range(40, 220, 3):
+			var a: Color = (r1[1] as Image).get_pixel(x, y)
+			var b: Color = (r2[1] as Image).get_pixel(x, y)
+			worst = maxf(worst, maxf(absf(a.r - b.r), maxf(absf(a.g - b.g), absf(a.b - b.b))))
+			count += 1
+	check(worst < 0.03, "a soft-edged layer with an occluder elsewhere looks like the layer without occlusion (largest difference %.3f over %d pixels)" % [worst, count])
+	(r1[0] as Node).queue_free()
+	(r2[0] as Node).queue_free()
+	# half covered: the left half is as without occlusion, the right half is the background
+	var half := [quad("a", -50, -50, 50, 50, 1, {"color": [1, 1, 1, 0.9], "occluded_by": ["b"]}), quad("b", 0, -60, 60, 60, 2, far)]
+	var half_ref := [quad("a", -50, -50, 50, 50, 1, {"color": [1, 1, 1, 0.9]}), quad("b", 0, -60, 60, 60, 2, far)]
+	var r3: Array = await render(make_doc(half, true, soft_image()))
+	var r4: Array = await render(make_doc(half_ref, true, soft_image()))
+	var bg := PuppeteerFramePicture.BACKGROUND
+	var left_worst := 0.0
+	var right_worst := 0.0
+	for y in range(40, 220, 3):
+		for x in range(20, 236, 3):
+			var pic: PuppeteerFramePicture = r3[0]
+			var fx := (float(x) - pic.figure.position.x) / pic.figure.scale.x
+			var c: Color = (r3[1] as Image).get_pixel(x, y)
+			if fx < -3.0:
+				var q4: PuppeteerFramePicture = r4[0]
+				var ref: Color = (r4[1] as Image).get_pixel(x, y)
+				left_worst = maxf(left_worst, absf(c.r - ref.r) + absf(c.g - ref.g) + absf(c.b - ref.b))
+			elif fx > 3.0 and fx < 48.0:
+				right_worst = maxf(right_worst, absf(c.r - bg.r) + absf(c.g - bg.g) + absf(c.b - bg.b))
+	check(left_worst < 0.06, "the uncovered half of a soft layer is unchanged (%.3f)" % left_worst)
+	check(right_worst < 0.06, "the covered half is gone, also at the soft edge (%.3f)" % right_worst)
+	(r3[0] as Node).queue_free()
+	(r4[0] as Node).queue_free()
+
+
+## Half of a soft layer's strength: every pixel is halfway between the layer drawn normally and the background (the colors in the
+## group's buffer are scaled with the alpha, the same in every renderer).
+func test_half_amount_soft() -> void:
+	var far := {"mask_only": true, "texture": 1}
+	var plain := [quad("a", -50, -50, 50, 50, 1, {"color": [1, 1, 1, 0.9]}), quad("b", -60, -60, 60, 60, 2, far)]
+	var half := [quad("a", -50, -50, 50, 50, 1, {"color": [1, 1, 1, 0.9], "occluded_by": ["b"], "occlusion": 0.5}), quad("b", -60, -60, 60, 60, 2, far)]
+	var r1: Array = await render(make_doc(plain, true, soft_image()))
+	var r2: Array = await render(make_doc(half, true, soft_image()))
+	var bg := PuppeteerFramePicture.BACKGROUND
+	var worst := 0.0
+	for y in range(60, 200, 4):
+		for x in range(60, 200, 4):
+			var a: Color = (r1[1] as Image).get_pixel(x, y)
+			var b: Color = (r2[1] as Image).get_pixel(x, y)
+			var want := a.lerp(bg, 0.5)
+			worst = maxf(worst, maxf(absf(b.r - want.r), maxf(absf(b.g - want.g), absf(b.b - want.b))))
+	check(worst < 0.04, "an amount of 0.5 on a soft layer is halfway between the layer and the background everywhere (largest difference %.3f)" % worst)
+	(r1[0] as Node).queue_free()
+	(r2[0] as Node).queue_free()

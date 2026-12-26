@@ -65,7 +65,7 @@ it all back at once.
 
 The Studio's **Open...** button also takes `.iki` files, the open character format of the [Iki project](https://github.com/zeikar/iki)
 (format version 1). The model becomes a new figure (Save writes `<name>.puppet` next to it) and a window lists what could not be
-carried over: occlusion and chain physics are left out, a few things (a matrix deformer under a warp, several scale key shapes,
+carried over: chain physics is left out (occlusion carries over as `occluded_by`), a few things (a matrix deformer under a warp, several scale key shapes,
 spring physics) are approximated. Only data is read; nothing in the file is run. Get models from where their licence allows it.
 
 ## Physics, expressions and motions

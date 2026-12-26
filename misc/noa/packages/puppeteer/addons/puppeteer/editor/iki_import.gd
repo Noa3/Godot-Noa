@@ -36,6 +36,8 @@ var _deformer_kind := {} # iki deformer id -> "matrix" | "warp"
 var _deformer_by_id := {}
 var _texture_ok := []
 var _part_ids := {}
+var _mesh_ids := {} # figure node ids of the parts that became meshes
+var _pending_occlusion: Array = []
 var _approx_seen := {}
 var _lag_inputs := 0
 
@@ -434,6 +436,10 @@ func _read_parts() -> void:
 			continue
 		_add_part(p, order)
 		order += 1
+	for want: Dictionary in _pending_occlusion: # the occluders are known only when every part has been read
+		var keyed := _read_occlusion(want["mesh"], want["occlusion"], want["what"])
+		if not keyed.is_empty():
+			_add_binding(String(want["mesh"]["id"]), "occlusion", [String(want["occlusion"]["parameter"])], keyed[0], keyed[1])
 
 
 func _add_part(p: Dictionary, order: int) -> void:
@@ -543,12 +549,10 @@ func _add_part(p: Dictionary, order: int) -> void:
 				_skip("%s: its clipping mask \"%s\" does not exist." % [what, String(mid)])
 		if not masks.is_empty():
 			mesh["masks"] = masks
-	var occlusion_keys: Array = []
-	if p.has("occlusion") and p["occlusion"] is Dictionary:
-		occlusion_keys = _read_occlusion(mesh, p["occlusion"], what)
 	(_doc["nodes"] as Array).append(mesh)
-	if not occlusion_keys.is_empty():
-		_add_binding(node_id, "occlusion", [String(p["occlusion"]["parameter"])], occlusion_keys[0], occlusion_keys[1])
+	_mesh_ids[node_id] = true
+	if p.has("occlusion") and p["occlusion"] is Dictionary:
+		_pending_occlusion.append({"mesh": mesh, "occlusion": p["occlusion"], "what": what})
 	for b: Dictionary in opacity_bindings:
 		_linear_binding(node_id, "opacity", b, t, what)
 	# Offsets are in the part's own ±0.5 square: scale and turn them like the vertices (without the position).
@@ -570,8 +574,12 @@ func _add_part(p: Dictionary, order: int) -> void:
 ## shape, or an empty array when none is needed.
 func _read_occlusion(mesh: Dictionary, occ: Dictionary, what: String) -> Array:
 	var by := []
-	for oid: Variant in occ.get("by", []):
-		if _part_ids.has(String(oid)) and _part_ids[String(oid)] != mesh["id"]:
+	var listed: Variant = occ.get("by", [])
+	if not (listed is Array) or not (occ.get("stops", []) is Array):
+		_skip("%s: occlusion is not in the expected form (\"by\" and \"stops\" are lists); it is left out." % what)
+		return []
+	for oid: Variant in listed:
+		if _part_ids.has(String(oid)) and _mesh_ids.has(_part_ids[String(oid)]) and _part_ids[String(oid)] != mesh["id"]:
 			by.append(_part_ids[String(oid)])
 		else:
 			_skip("%s: its occluder \"%s\" does not exist." % [what, String(oid)])

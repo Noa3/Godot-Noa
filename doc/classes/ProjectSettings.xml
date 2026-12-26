@@ -3619,6 +3619,12 @@
 		<member name="rendering/textures/lossless_compression/force_png" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the texture importer will import lossless textures using the PNG format. Otherwise, it will default to using WebP.
 		</member>
+		<member name="rendering/textures/streaming/auto_import/exclude" type="PackedStringArray" setter="" getter="" default="PackedStringArray(&quot;res://addons/*&quot;)">
+			Source paths (wildcards, for example [code]res://ui/*[/code]) that [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b] never converts. They are listed there as kept, with this as the reason. Only used by the editor.
+		</member>
+		<member name="rendering/textures/streaming/auto_import/min_size" type="int" setter="" getter="" default="512">
+			Textures whose longer side is smaller than this many pixels are not converted by [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b], because streaming saves little for them. Only used by the editor.
+		</member>
 		<member name="rendering/textures/streaming/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables texture streaming. This system dynamically loads and unloads texture mipmaps based on visibility, reducing VRAM usage. Useful for projects with many large textures.
 		</member>
@@ -3659,6 +3665,15 @@
 			If [code]true[/code], the texture importer will utilize the GPU for compressing textures, improving the import time of large images.
 			[b]Note:[/b] This only functions on a device which supports either Vulkan, Direct3D 12, or Metal as a rendering driver.
 			[b]Note:[/b] Currently this only affects certain compressed formats (BC1, BC3, BC4, BC5, and BC6), all of which are exclusive to desktop platforms and consoles.
+		</member>
+		<member name="rendering/textures/streaming/start_small/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], streamed textures start at the first mip level whose longer side is at most [member rendering/textures/streaming/start_small/max_size] and get sharper levels when the shader feedback asks for them, the ones that cover most of the screen first. See [member TextureStreaming.start_small].
+		</member>
+		<member name="rendering/textures/streaming/start_small/max_mb_per_second" type="int" setter="" getter="" default="0">
+			Limits the texture data that streaming reads and uploads per second while [member rendering/textures/streaming/start_small/enabled] is on, in megabytes. [code]0[/code] means no limit.
+		</member>
+		<member name="rendering/textures/streaming/start_small/max_size" type="int" setter="" getter="" default="128">
+			The size in pixels used by [member rendering/textures/streaming/start_small/enabled]. A texture whose longer side is [code]4096[/code] starts at [code]128[/code]; a texture smaller than this stays as it is.
 		</member>
 		<member name="rendering/textures/vram_compression/import_etc2_astc" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the texture importer will import VRAM-compressed textures using the Ericsson Texture Compression 2 algorithm for lower quality textures and normal maps and Adaptable Scalable Texture Compression algorithm for high quality textures (in 4×4 block size).

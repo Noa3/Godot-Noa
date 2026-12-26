@@ -120,3 +120,42 @@ CPU "GPU") and by the 200 steps per second, not by reading. Whether this holds o
 - Steps: (1) a CPU importance estimate, (2) a main-thread slice loader for single-threaded Web, (3) the same
   `get_sharpness()` for both. Roughly the size of this change again; worth it if Web or phones with Compatibility are
   an important target.
+
+## Converting an existing project (Project > Tools > Convert 3D Textures to Streamed...)
+
+Streaming only works on textures imported as "Texture2D Streamed". Doing that by hand for hundreds of textures is
+not realistic, so the editor can do it for the 3D textures of a project and take it back.
+
+The dialog scans the project (on a background task, the editor stays usable), lists every texture of the plain
+texture importer and says for each one whether it can be converted or **why it is kept**:
+
+| Kept because | Rule |
+| --- | --- |
+| Smaller than the minimum | The longer side is below `rendering/textures/streaming/auto_import/min_size` (512). |
+| Excluded | The path matches `rendering/textures/streaming/auto_import/exclude` (default `res://addons/*`). |
+| Not a 3D texture yet | Not VRAM compressed (lossless, lossy, uncompressed, Basis) or without mipmaps. Godot itself switches a texture to VRAM compressed with mipmaps the first time it is drawn in 3D, so such a texture is a 2D one or one not seen in 3D yet. |
+| Unsupported option | The streamed importer cannot do what the import settings ask for: mipmap limit, alpha test coverage, channel remap, premultiplied alpha, normal map Y inversion, HDR options, size limit, export lower resolution, high quality mode. |
+| Alpha border | "Fix Alpha Border" is on and the picture has transparency (the streamed importer has no such step; the edges would change). |
+| Used outside 3D materials | A text scene or resource uses it in a 2D node, UI, atlas, theme, canvas shader, ... Streaming asks for sharper levels through 3D material shaders, so such a texture could stay blurry. |
+| Used by a script | Its path appears in a script. Not decided, but you can tick it by hand. |
+| No 3D use found | No `StandardMaterial3D`, `ORMMaterial3D`, spatial shader material or 3D node uses it in a text scene or resource. Binary scenes (`.scn`, `.res`, glTF) are not read. You can tick it by hand. |
+
+What "Convert Selected" does, in this order:
+
+1. The original text of every `.import` file goes into `res://.noa/texture_streaming_backup.cfg`, written as a temporary
+   file and renamed, so it is either complete or not there.
+2. One `.import` file after the other is replaced the same way (importer `streamed_texture_2d`, the options that map over
+   are carried over, the UID stays, so references keep working).
+3. The editor's file system scan notices the changed `.import` files and reimports them with the normal background
+   import (progress in the window and the background task list). Source images are never touched.
+
+A stop at any point leaves only valid `.import` files, some converted and some not. The backup lists exactly which.
+Converting again skips the converted ones and finishes the rest. **Revert All Converted** writes the stored bytes back
+(the `.import` files are identical to the originals), removes the backup and lets the editor reimport. If a converted
+texture's options were changed afterwards in the Import dock, the revert says how many and restores the original anyway.
+
+Notes: the streamed texture loads in full when texture streaming is off (the default), so converting changes nothing
+visible until `rendering/textures/streaming/enabled` is on. The old `.ctex` files stay in `.godot/imported` until the
+project cache is cleared. Project Checker hints and converting on first 3D use come later as separate steps. Checked
+with an editor reimport and a rendered frame (Vulkan and OpenGL, software "GPU"): the picture is pixel-identical before
+the conversion, after it and after the revert.

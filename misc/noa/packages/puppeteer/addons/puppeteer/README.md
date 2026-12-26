@@ -53,6 +53,13 @@ one, for a shape that depends on both, like head turn and nod), put the sliders 
 - **Part:** type the move, rotation or scale; for any node also the opacity (and draw order of a mesh).
 - **Add key here / Remove key / Remove all** manage the keys. Every change is undoable, and one drag is one step.
 
+## Open an `.iki` file
+
+The Studio's **Open...** button also takes `.iki` files, the open character format of the [Iki project](https://github.com/zeikar/iki)
+(format version 1). The model becomes a new figure (Save writes `<name>.puppet` next to it) and a window lists what could not be
+carried over: occlusion and chain physics are left out, a few things (a matrix deformer under a warp, several scale key shapes,
+spring physics) are approximated. Only data is read; nothing in the file is run. Get models from where their licence allows it.
+
 ## Make a figure from a PSD
 
 Paint the figure in layers (one layer per part: face, eye, eyelash, hair front, hair back, ...; group layers become

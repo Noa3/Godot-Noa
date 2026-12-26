@@ -35,6 +35,7 @@ var _banner: PanelContainer
 var _banner_label: Label
 var _open_dialog: FileDialog
 var _report_dialog: AcceptDialog
+var _replace_dialog: ConfirmationDialog
 var _sliders := {} # parameter id -> HSlider
 var _values := {} # parameter id -> float (what the sliders show; kept when the figure is rebuilt)
 var _items := {} # node id -> TreeItem
@@ -147,6 +148,8 @@ func _button(text: String, tip: String, callback: Callable) -> Button:
 
 ## Opens a figure in the window. Returns false (and says why in the status line) if it cannot be read.
 func open_figure(path: String) -> bool:
+	if path.get_extension().to_lower() == "iki":
+		return open_iki(path)
 	var errors := []
 	var doc := PuppeteerDocument.load_file(path, errors)
 	if doc == null:
@@ -154,6 +157,23 @@ func open_figure(path: String) -> bool:
 		return false
 	set_document(doc)
 	_set_status("Opened %s" % path)
+	return true
+
+
+## Reads an ".iki" model of the Iki project into a new figure (saved as a ".puppet" next to it when you press Save) and shows
+## what could not be carried over.
+func open_iki(path: String) -> bool:
+	var result := PuppeteerDocument.from_iki(path)
+	var report: Dictionary = result["report"]
+	if result["document"] == null:
+		_set_status("Cannot open %s: %s" % [path, report.get("error", "")])
+		_show_text(PuppeteerIkiImport.describe(report))
+		return false
+	set_document(result["document"])
+	var carried := (report["skipped"] as Array).size() + (report["approximated"] as Array).size()
+	_set_status("Imported %s. Save writes %s.%s" % [path.get_file(), document.path.get_file(), " Some things were not carried over, see the report." if carried > 0 else ""])
+	if carried > 0 or not (report["warnings"] as Array).is_empty():
+		_show_text(PuppeteerIkiImport.describe(report))
 	return true
 
 
@@ -183,7 +203,7 @@ func _show_open() -> void:
 		_open_dialog.access = FileDialog.ACCESS_RESOURCES
 		_open_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		_open_dialog.title = "Open a figure"
-		_open_dialog.add_filter("*.puppet ; Puppeteer figures")
+		_open_dialog.add_filter("*.puppet, *.iki ; Figures (Puppeteer and Iki)")
 		_open_dialog.file_selected.connect(open_figure)
 		add_child(_open_dialog)
 	_open_dialog.popup_centered_ratio(0.6)
@@ -192,6 +212,18 @@ func _show_open() -> void:
 func _on_save() -> void:
 	if document == null:
 		return
+	if document.never_saved and FileAccess.file_exists(document.path):
+		if _replace_dialog == null:
+			_replace_dialog = ConfirmationDialog.new()
+			_replace_dialog.confirmed.connect(_save_now)
+			add_child(_replace_dialog)
+		_replace_dialog.dialog_text = "%s exists. Replace it with the imported figure?" % document.path.get_file()
+		_replace_dialog.popup_centered()
+		return
+	_save_now()
+
+
+func _save_now() -> void:
 	var err := document.save()
 	_set_status("Saved %s" % document.path if err == OK else "Cannot save: error %d" % err)
 	if err == OK:
@@ -412,6 +444,15 @@ func _on_update_psd() -> void:
 	_psd_applied = _psd_time()
 	_psd_candidate = Vector2i.ZERO
 	_show_report(report)
+
+
+func _show_text(text: String) -> void:
+	if _report_dialog == null:
+		_report_dialog = AcceptDialog.new()
+		_report_dialog.title = "Puppeteer"
+		add_child(_report_dialog)
+	_report_dialog.dialog_text = text
+	_report_dialog.popup_centered(Vector2i(640, 420))
 
 
 func _show_report(report: Dictionary) -> void:

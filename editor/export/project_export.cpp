@@ -164,6 +164,7 @@ void ProjectExportDialog::shortcut_input(const Ref<InputEvent> &p_event) {
 }
 
 void ProjectExportDialog::popup_export() {
+	EditorNode::get_singleton()->ensure_dialog_in_tree(this);
 	add_preset->get_popup()->clear();
 	for (int i = 0; i < EditorExport::get_singleton()->get_export_platform_count(); i++) {
 		Ref<EditorExportPlatform> plat = EditorExport::get_singleton()->get_export_platform(i);

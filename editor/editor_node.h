@@ -493,6 +493,10 @@ private:
 	bool requested_first_scan = false;
 	// Frames to wait before the first scan starts, so the editor is drawn once before the modal progress dialog.
 	int first_scan_delay_frames = 0;
+
+	// Big dialogs that are created at start but enter the scene tree on first use (see `ensure_dialog_in_tree`).
+	Vector<Window *> lazy_dialogs;
+	void _add_lazy_dialog(Window *p_dialog);
 	bool waiting_for_first_scan = true;
 	bool load_editor_layout_done = false;
 	bool resource_counter_queued = false;
@@ -809,6 +813,9 @@ public:
 	bool is_editor_ready() const { return is_inside_tree() && !waiting_for_first_scan; }
 
 	static EditorNode *get_singleton() { return singleton; }
+
+	// Puts a dialog that was created without entering the tree (`_add_lazy_dialog`) into the tree. Call it before the dialog is used.
+	void ensure_dialog_in_tree(Window *p_dialog);
 
 	static EditorLog *get_log() { return singleton->log; }
 	static EditorData &get_editor_data() { return singleton->editor_data; }

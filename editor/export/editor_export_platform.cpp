@@ -603,6 +603,7 @@ Error EditorExportPlatform::_write_pack_entry(const Ref<EditorExportPreset> &p_p
 	sd.delta = p_info.delta;
 	sd.compressed = p_stored != nullptr;
 	const Vector<uint8_t> &to_store = p_stored ? *p_stored : p_data;
+	sd.stored_size = to_store.size();
 	RETURN_IF_ERROR(_encrypt_and_store_data(ftmp, p_preset, p_simplified_path, to_store, sd.encrypted));
 	if (!pd->use_sparse_pck) {
 		ERR_FAIL_COND_V(pd->f->get_position() - sd.ofs < (uint64_t)to_store.size(), ERR_FILE_CANT_WRITE);
@@ -640,6 +641,66 @@ Error EditorExportPlatform::_write_pack_entry(const Ref<EditorExportPreset> &p_p
 	}
 
 	return OK;
+}
+
+// Godot-Noa: tells the developer where the size of the pack is (biggest files and size per file type).
+void EditorExportPlatform::_report_pack_sizes(const PackData &p_pack_data) {
+	struct Entry {
+		String path;
+		uint64_t stored = 0;
+		uint64_t size = 0;
+		bool operator<(const Entry &p_other) const {
+			return stored > p_other.stored; // Biggest first.
+		}
+	};
+	Vector<Entry> entries;
+	HashMap<String, uint64_t> by_type;
+	HashMap<String, int> count_by_type;
+	uint64_t total = 0;
+	for (const SavedData &sd : p_pack_data.file_ofs) {
+		if (sd.removal) {
+			continue;
+		}
+		Entry e;
+		e.path = String::utf8(sd.path_utf8.get_data());
+		e.stored = sd.stored_size;
+		e.size = sd.size;
+		entries.push_back(e);
+		String ext = e.path.get_extension().to_lower();
+		if (ext.is_empty()) {
+			ext = "(none)";
+		}
+		by_type[ext] += e.stored;
+		count_by_type[ext]++;
+		total += e.stored;
+	}
+	if (entries.size() < 2 || total == 0) {
+		return;
+	}
+	entries.sort();
+
+	const int max_files = 10;
+	String text = vformat(TTR("%d files, %s in the pack. The biggest files:"), entries.size(), String::humanize_size(total));
+	for (int i = 0; i < MIN(max_files, entries.size()); i++) {
+		const Entry &e = entries[i];
+		String line = vformat("\n  %s (%.1f%%)  %s", String::humanize_size(e.stored), 100.0 * double(e.stored) / double(total), e.path);
+		if (e.stored < e.size) {
+			line += vformat(TTR("  [compressed from %s]"), String::humanize_size(e.size));
+		}
+		text += line;
+	}
+
+	Vector<Pair<uint64_t, String>> types;
+	for (const KeyValue<String, uint64_t> &kv : by_type) {
+		types.push_back(Pair<uint64_t, String>(kv.value, kv.key));
+	}
+	types.sort_custom<PairSort<uint64_t, String>>();
+	types.reverse();
+	text += "\n" + TTR("Size by file type:");
+	for (int i = 0; i < MIN(6, types.size()); i++) {
+		text += vformat("\n  .%s: %s (%.1f%%, %d files)", types[i].second, String::humanize_size(types[i].first), 100.0 * double(types[i].first) / double(total), count_by_type[types[i].second]);
+	}
+	add_message(EXPORT_MESSAGE_INFO, TTR("Export Size"), text);
 }
 
 Error EditorExportPlatform::_flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd) {
@@ -2634,6 +2695,10 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 	if (pd.file_ofs.is_empty()) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Save PCK"), TTR("No files or changes to export."));
 		return FAILED;
+	}
+
+	if (!pd.use_sparse_pck) {
+		_report_pack_sizes(pd);
 	}
 
 	pd.file_ofs.sort(); // Do sort, so we can do binary search later (where ?).

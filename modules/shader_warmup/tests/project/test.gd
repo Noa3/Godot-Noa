@@ -22,7 +22,13 @@ var phase := "idle"
 var t_start := 0
 
 func _ready() -> void:
-	for a in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	if OS.has_feature("web"):
+		# In a browser the arguments come from the address (?mode=lazy&async=1).
+		var query = JavaScriptBridge.eval("location.search.substring(1)")
+		if query is String and query != "":
+			args = query.split("&")
+	for a in args:
 		if a.begins_with("mode="): mode = a.substr(5)
 		if a.begins_with("frames="): frames = int(a.substr(7))
 		if a == "skip=1": skip = true

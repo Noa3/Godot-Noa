@@ -103,6 +103,17 @@ Compatibility renderer, same test project (`mode=lazy`, Mesa llvmpipe with its o
 | Hide | 0.8 s | 0.2 s |
 | Placeholder | 1.3 s | 0.3 s |
 
+Web export (Emscripten 6.0.12 template, Chromium with ANGLE on Mesa llvmpipe, the only cloud setup that exposes the WebGL
+extension; headless Chromium with SwiftShader does not offer it and falls back to waiting, 6 s in 3D):
+
+| Mode | 3D longest frame | 2D longest frame |
+| --- | --- | --- |
+| Wait | 12.7 s | 1.8 s |
+| Hide | 0.35 s | 0.6 s |
+| Placeholder | 0.74 s | 0.17 s |
+
+The test project reads its arguments from the address in a browser (`index.html?mode=lazy&frames=60&async=1`).
+
 Without `GL_KHR_parallel_shader_compile` (forced off) Wait is 11.9 s and Hide/Placeholder fall back to waiting
 (11.3 s). Mesa runs the compile on the calling thread to a good part, so llvmpipe shows the benefit of not waiting
 but not of compiling in parallel; a real NVIDIA/AMD driver has to be measured on the PC. The picture is identical in

@@ -169,9 +169,14 @@ Abweichung der Uhr des Clients von der Serverzeit: 2 bis 7 ms (bei 200 bis 400 m
     tests/netcode/run_repl.sh <godot-binary> [latency] [jitter] [loss] [radius] [limit] [seconds]
     tests/netcode/run_predict.sh <godot-binary> [latency] [jitter] [loss] [seconds] [stall_ms] [oldlabels]
     tests/netcode/run_lag.sh <godot-binary> [latency] [jitter] [loss] [seconds]
+    tests/netcode/run_kick.sh <godot-binary> [1 = Client sofort rauswerfen]
     tests/netcode/run_rollback.sh <godot-binary> [latency] [jitter] [loss] [seconds]
     <godot-binary mit large_world> --headless --path tests/netcode --script lag_world.gd
     tests/netcode/run_large.sh <godot-binary mit large_world> [latency] [jitter] [loss] [seconds] [--noorigin]
+
+`run_predict.sh` wertet falsche Ticks nach den zwei Schüben und beim Start aus; kleine Abweichungen an einzelnen Stellen gelten nur als erklärt, wenn der Server dort verlorene Eingaben meldet (je verlorene Eingabe eine Stelle, höchstens 6 Einheiten), sonst FAIL (so wird das Fehlen von `get_simulating_tick()` weiter erkannt, aber ein Paketverlust lässt den Test nicht mehr zufällig scheitern).
+
+Builds ohne 2D oder ohne 3D (`disable_2d=yes`, `disable_3d=yes`) bauen und linken: `NetLagCompensator` nimmt dort nur die vorhandene Knotenart als Ziel. Mit `disable_3d` getestet (Template, Linkprobe) und mit `disable_2d`.
 
 ## Modul entfernen
 

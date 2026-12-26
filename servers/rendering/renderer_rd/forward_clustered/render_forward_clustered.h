@@ -344,6 +344,7 @@ protected:
 		SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR = (1 << 2),
 		SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR = (1 << 3),
 		SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS = (1 << 4),
+		SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS = (1 << 5),
 	};
 
 	struct SceneState {
@@ -357,12 +358,12 @@ protected:
 			uint32_t ss_effects_flags;
 			float ssao_light_affect;
 			float ssao_ao_affect;
-			uint32_t pad1;
+			float sdf_far_shadow_max_distance;
 
 			float sdf_to_bounds[16];
 
 			int32_t sdf_offset[3];
-			uint32_t pad2;
+			float sdf_far_shadow_penumbra;
 
 			int32_t sdf_size[3];
 			uint32_t gi_upscale_for_msaa;

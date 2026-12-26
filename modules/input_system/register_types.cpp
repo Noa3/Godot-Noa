@@ -37,6 +37,10 @@
 #include "input_player.h"
 #include "input_rebinding.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/input_actions_editor_plugin.h"
+#endif
+
 #include "core/config/engine.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -47,6 +51,12 @@ static Ref<ResourceFormatLoaderInputActions> actions_loader;
 static Ref<ResourceFormatSaverInputActions> actions_saver;
 
 void initialize_input_system_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_VIRTUAL_CLASS(InputActionsEditorPlugin);
+		EditorPlugins::add_by_type<InputActionsEditorPlugin>();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

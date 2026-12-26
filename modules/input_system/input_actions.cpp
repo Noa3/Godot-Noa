@@ -107,6 +107,13 @@ bool InputActionContext::get_value_as_bool() const {
 
 // ---- InputBinding ----------------------------------------------------------------------------------------------
 
+void InputBinding::_validate_property(PropertyInfo &p_property) const {
+	// The structure is edited in the action editor; these stay in the file but are not shown in the inspector.
+	if (p_property.name == "id" || p_property.name == "action" || p_property.name == "composite" || p_property.name == "part_of_composite") {
+		p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+	}
+}
+
 void InputBinding::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_id", "id"), &InputBinding::set_id);
 	ClassDB::bind_method(D_METHOD("get_id"), &InputBinding::get_id);
@@ -172,6 +179,24 @@ InputValue InputBinding::read(const InputDevices &p_devices) const {
 }
 
 // ---- InputAction -----------------------------------------------------------------------------------------------
+
+void InputAction::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "id") {
+		p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+	}
+}
+
+void InputAction::set_action_name(const String &p_name) {
+	const String old_name = name;
+	name = p_name;
+	if (map && !old_name.is_empty() && old_name != p_name) {
+		for (const Ref<InputBinding> &b : map->get_binding_list()) {
+			if (b->get_action() == old_name) {
+				b->set_action(p_name);
+			}
+		}
+	}
+}
 
 void InputAction::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_id", "id"), &InputAction::set_id);
@@ -590,6 +615,12 @@ void InputAction::_update(const Vector<Ref<InputBinding>> &p_bindings, const Inp
 
 // ---- InputActionMap --------------------------------------------------------------------------------------------
 
+void InputActionMap::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "id" || p_property.name == "actions" || p_property.name == "bindings") {
+		p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+	}
+}
+
 void InputActionMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_id", "id"), &InputActionMap::set_id);
 	ClassDB::bind_method(D_METHOD("get_id"), &InputActionMap::get_id);
@@ -764,6 +795,12 @@ void InputControlScheme::_bind_methods() {
 }
 
 // ---- InputActionSet --------------------------------------------------------------------------------------------
+
+void InputActionSet::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "maps" || p_property.name == "control_schemes") {
+		p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+	}
+}
 
 void InputActionSet::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_set_name", "name"), &InputActionSet::set_set_name);

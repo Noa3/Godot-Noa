@@ -48,6 +48,13 @@ and link errors. If you add a module or feature, it must be switchable (SCons op
 `module_<name>_enabled`, with `#ifdef` guards at every use outside the module) so that this check passes.
 Typical failure: core/scene/editor code that references a disabled module's classes without a guard.
 
+Developers can also switch whole areas off (2D only, 3D without physics, without navigation, ...). A guard
+that is missing there only shows up in that combination, so before a release run
+
+    python3 tools/godot-noa/check_slim_build.py --editor bin/godot.linuxbsd.editor.x86_64 --combo all
+
+(or `--combo 3d-no-physics --combo no-navigation`, see `--help`). Every combination is a full build.
+
 ## Modules that switch themselves off
 
 A Godot-Noa module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. The project scan writes all classes it found into the build profile (`used_classes`, including `RefCounted` and `Object` classes, because the GDScript scan finds class names), and SCons leaves out an opt-in module when none of the classes in its `get_doc_classes()` is in that list. The developer does not have to think of it.

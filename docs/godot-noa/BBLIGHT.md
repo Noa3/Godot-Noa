@@ -143,21 +143,21 @@ oder `RenderQuality.gi_budget_ms`, 0 = aus) gilt für die ganze Bildzeit, verän
 | 1 | 16 | halb | 8 Frames | Niedrig |
 | 2 | 16 | voll | 4 Frames | Mittel |
 | 3 | 32 | voll | 2 Frames | Hoch |
-| 4 | 32 | voll | 2 Frames | Ultra |
+| 4 | 64 | voll | 2 Frames | Ultra |
 
 Die Werte sind eine **erste Schätzung** und warten auf Messungen auf echten Karten. Nicht auf der Leiter:
 Konvergenzzeit (Umschalten baut SDFGI neu auf, das gäbe ein Ruckeln und kurzes Dunkel) und Kaskaden
-(hängen am `Environment`). Die Konvergenzzeit legt deshalb die Qualitätsstufe fest.
+(hängen am `Environment`). Die Konvergenzzeit ist deshalb für alle Qualitätsstufen gleich (10 Frames).
 
 **Qualitätsstufen.** Die Leiter gilt nur, wenn das Projekt sie einschaltet:
 `rendering/quality/gi_ladder_from_level` (0 = aus, Standard; 1 bis 4 = Low bis Ultra, ab dieser Stufe aufwärts).
 **Aus** verhält sich alles wie vor BBLight: SDFGI nur ab Ultra, mit den Projekteinstellungen für
 Update-Geschwindigkeit und Auflösung, BBLight bleibt wie im Projekt eingestellt. **An:** Low Stufe 0,
-Medium Stufen 0 bis 1 (15 Frames Konvergenz), High Stufen 0 bis 3 und Ultra Stufen 0 bis 4 (10 Frames), SDFGI
+Medium Stufen 0 bis 1, High Stufen 0 bis 3 und Ultra Stufen 0 bis 4 (Konvergenz bei allen Stufen 10 Frames, damit ein Stufenwechsel SDFGI nicht neu aufbaut), SDFGI
 ist ab der gewählten Stufe erlaubt, und die Stufen schalten den BBLight-Sichtbarkeitstest ein und stellen beim
 Wechsel zu `LEVEL_CUSTOM` die Werte des Projekts wieder her. Wie bisher gilt eine Stufe nur, wenn das
-`Environment` SDFGI selbst anschaltet. Die 3D-Vorlagen können die Leiter für High einschalten, sobald die
-GPU-Zeiten pro Stufe bekannt sind. (Entscheidung des Koordinators 2026-12-26: bestehende Projekte behalten
+`Environment` SDFGI selbst anschaltet. Die Vorlage `3d_high` schaltet die Leiter ab High ein (`gi_ladder_from_level` = 3); die Stufenwerte
+sind noch Schätzungen, bis die GPU-Zeiten pro Stufe gemessen sind. (Entscheidung des Koordinators 2026-12-26: bestehende Projekte behalten
 Aussehen und Kosten.)
 
 **Regler** (`modules/render_quality/gi_budget.h`, ohne Engine-Abhängigkeit, getrennt testbar):

@@ -15,10 +15,10 @@ Modul `modules/render_quality`. Vier Stufen plus `Custom`:
 
 | Stufe | Kantenglättung | 3D-Auflösung | Schatten | Bildeffekte |
 |---|---|---|---|---|
-| Low | FXAA | 77 % (FSR 1.0) | hart, 2048 | keine, kein Glow |
+| Low | FXAA | 67 % (FSR 1.0) | hart, 2048 | keine, kein Glow |
 | Medium | SMAA | 100 % | weich (niedrig), 4096 | SSAO, Glow |
-| High | MSAA 2x + SMAA | 100 % | weich (mittel), 4096 | SSAO, SSIL, SSR, Glow, Volumetric Fog |
-| Ultra | MSAA 4x + SMAA | 100 % | weich (hoch), 8192 | alles, auch SDFGI (wenn die Environment es will), SSAO/SSR in voller Auflösung |
+| High | MSAA 2x + SMAA | 100 % | weich (mittel), 4096 | SSAO, SSIL, SSR, Glow, Volumetric Fog, SDFGI (16 Strahlen, wenn die Environment es will) |
+| Ultra | MSAA 4x + SMAA + TAA (nur Forward+) | 100 % | weich (hoch), 8192 | alles, SDFGI mit 64 Strahlen, SSAO/SSIL/SSR in voller Auflösung |
 
 Dazu kommen anisotropes Filtern (2x bis 16x), Mesh-LOD-Schwelle und die Qualität von SSAO, SSIL, SSR, Subsurface Scattering, SDFGI und Volumetric Fog.
 
@@ -31,7 +31,7 @@ Dazu kommen anisotropes Filtern (2x bis 16x), Mesh-LOD-Schwelle und die Qualitä
 - **`Custom` (Standard) tut nichts.** Bestehende und importierte Projekte behalten ihren Look. Nur Projekte aus den Vorlagen starten mit einer Stufe.
 - Wirkt nur im laufenden Spiel, nicht im Editor. Der Compatibility-Renderer ignoriert, was er nicht kann.
 - Das Modul ist abschaltbar (`module_render_quality_enabled=no`). Dann fehlt die Klasse im Spiel.
-- Die Stufen sind bewusst vorsichtig gewählt (SDFGI nur auf Ultra). Die genauen Werte stehen in `modules/render_quality/render_quality.cpp` und lassen sich dort leicht ändern, wenn Messungen auf der RTX 5090, der RTX 3080 und der AMD-iGPU etwas anderes zeigen.
+- Die Stufen sind bewusst vorsichtig gewählt (gemessen im Beispiel `3d_high` bei 1280x720: Ultra kostet auf der RTX 5090 etwa 1,2 ms und auf der RTX 3080 etwa 3,1 ms, es ist also noch viel Platz). Die genauen Werte stehen in `modules/render_quality/render_quality.cpp` und lassen sich dort leicht ändern, wenn Messungen auf der RTX 5090, der RTX 3080 und der AMD-iGPU etwas anderes zeigen.
 
 Später können Path Tracing und BBLight in den Stufen mitgeschaltet werden. Der Code dieser Threads bleibt davon getrennt.
 
@@ -49,8 +49,8 @@ Die Vorlagen sind **nicht im Editor**. Sie liegen in diesem Repository unter `te
 
 | id | Renderer | Inhalt |
 |---|---|---|
-| `3d_high` | Forward+ | Innenhof mit Holzpergola, Ziegel- und Putzwänden, Fliesenboden, Spiegelplinthe und Metall-, Keramik- und Glas-Objekten (eigene Texturen); Sonne durch Pergola und Fenster zeigt Schatten, Reflexionen, Ambient Occlusion, Dunst und Streulicht; Qualitätsstufe High; Tasten 1 bis 4 schalten im Spiel um, Ultra bringt SDFGI-Beleuchtung dazu |
-| `3d_light` | Mobile | derselbe Innenhof mit 512-px-Texturen, billigeren Einstellungen, Stufe Medium, ohne Bildschirmeffekte; für schwache Hardware und Handy |
+| `3d_high` | Forward+ | Innenhof mit Holzpergola, Ziegel- und Putzwänden, Fliesenboden, Spiegelplinthe und Metall-, Keramik- und Glas-Objekten (eigene Texturen); Sonne durch Pergola und Fenster zeigt Schatten, Reflexionen, Ambient Occlusion, Dunst und Streulicht; Qualitätsstufe High; Tasten 1 bis 4 schalten im Spiel um, ab High kommt SDFGI-Beleuchtung dazu, Ultra bringt mehr Strahlen, TAA und Effekte in voller Auflösung |
+| `3d_light` | Mobile | derselbe Innenhof mit 512-px-Texturen, billigeren Einstellungen, Stufe Medium, ohne Bildschirmeffekte (der Mobile-Renderer hat keine; deshalb gibt es im Spiel nur Low, Medium und High); für schwache Hardware und Handy |
 | `2d` | Mobile | 2D-Szene im Sonnenuntergang mit Parallax-Bergen, lesbaren Plattformen, leuchtenden Edelsteinen, Lichtern, Glühwürmchen und einer Figur mit Squash und Stretch; HDR 2D, Glow; kein 3D im Projekt, der schlanke Export lässt 3D weg |
 
 Jede Vorlage bringt außerdem die passenden Projekteinstellungen mit (Hauptszene, Renderer-Vorschlag, Kantenglättung, Schattenfilter, Fenstergröße usw.). Der Renderer ist nur ein Vorschlag, der im Dialog geändert werden kann. 3D-Vorlagen setzen eine Standard-`Environment` (`default_env.tres`), damit auch jede *neue* 3D-Szene im Projekt gut aussieht.

@@ -50,7 +50,7 @@ static constexpr int SYNC_INTERVAL_FRAMES = 30;
 
 // The BBLight global illumination ladder, from the cheapest rung (0) to the most detailed. A quality level may use
 // the rungs up to its cap, and the time budget picks one of them. Every rung is a bundle of settings that can be
-// changed without rebuilding SDFGI. (The convergence time cannot, so it is fixed by the level.)
+// changed without rebuilding SDFGI. (The convergence time cannot, so it is the same for every level.)
 // The values are a first guess and wait for measurements on real graphics cards.
 struct GITierSettings {
 	int ray_count; // RSE::EnvironmentSDFGIRayCount
@@ -65,18 +65,18 @@ static const GITierSettings GI_TIERS[GI_TIER_COUNT] = {
 	{ RSE::ENV_SDFGI_RAY_COUNT_16, true, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_8_FRAMES, 0 },
 	{ RSE::ENV_SDFGI_RAY_COUNT_16, false, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_4_FRAMES, 1 },
 	{ RSE::ENV_SDFGI_RAY_COUNT_32, false, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_2_FRAMES, 2 },
-	{ RSE::ENV_SDFGI_RAY_COUNT_32, false, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_2_FRAMES, 3 },
+	{ RSE::ENV_SDFGI_RAY_COUNT_64, false, RSE::ENV_SDFGI_UPDATE_LIGHT_IN_2_FRAMES, 3 },
 };
 
 RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 	Preset p;
 	switch (p_level) {
 		case LEVEL_LOW: {
-			// Weak GPUs and integrated graphics: render at 77 % and upscale, cheap shadows, no screen-space effects.
+			// Weak GPUs and integrated graphics: render at 67 % and upscale, cheap shadows, no screen-space effects.
 			p.msaa_3d = Viewport::MSAA_DISABLED;
 			p.screen_space_aa = Viewport::SCREEN_SPACE_AA_FXAA;
 			p.scaling_3d_mode = Viewport::SCALING_3D_MODE_FSR;
-			p.scaling_3d_scale = 0.77;
+			p.scaling_3d_scale = 0.67;
 			p.mesh_lod_threshold = 4.0;
 			p.anisotropic_filtering = Viewport::ANISOTROPY_2X;
 			p.positional_shadow_atlas_size = 2048;
@@ -111,7 +111,6 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.ssil_quality = RSE::ENV_SSIL_QUALITY_LOW;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_LOW;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_16;
-			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_15_FRAMES;
 			p.gi_tier_cap = 1; // SDFGI with half resolution GI and few rays, for modest graphics cards.
 			p.volumetric_fog_size = 48;
 			p.volumetric_fog_depth = 48;
@@ -134,7 +133,6 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.ssil_quality = RSE::ENV_SSIL_QUALITY_LOW;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_MEDIUM;
 			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_16;
-			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_10_FRAMES;
 			p.gi_tier_cap = 3;
 			p.volumetric_fog_size = 64;
 			p.volumetric_fog_depth = 64;
@@ -152,11 +150,12 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.positional_shadow_filter = RSE::SHADOW_QUALITY_SOFT_HIGH;
 			p.ssao_quality = RSE::ENV_SSAO_QUALITY_HIGH;
 			p.ssao_half_size = false;
-			p.ssil_quality = RSE::ENV_SSIL_QUALITY_MEDIUM;
+			p.use_taa = true;
+			p.ssil_quality = RSE::ENV_SSIL_QUALITY_HIGH;
+			p.ssil_half_size = false;
 			p.ssr_half_size = false;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_HIGH;
-			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_32;
-			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_10_FRAMES;
+			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_64;
 			p.gi_tier_cap = 4;
 			p.volumetric_fog_size = 96;
 			p.volumetric_fog_depth = 96;
@@ -230,7 +229,8 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 
 	root->set_msaa_3d(Viewport::MSAA(p_preset.msaa_3d));
 	root->set_screen_space_aa(Viewport::ScreenSpaceAA(p_preset.screen_space_aa));
-	root->set_use_taa(p_preset.use_taa);
+	// TAA exists in the Forward+ renderer only.
+	root->set_use_taa(p_preset.use_taa && method == "forward_plus");
 	root->set_mesh_lod_threshold(p_preset.mesh_lod_threshold);
 	root->set_anisotropic_filtering_level(Viewport::AnisotropicFiltering(p_preset.anisotropic_filtering));
 	root->set_positional_shadow_atlas_size(p_preset.positional_shadow_atlas_size);

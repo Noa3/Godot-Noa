@@ -387,6 +387,7 @@ class EditorFileSystem : public Node {
 		Mutex results_mutex;
 		LocalVector<ReimportResult> results; // Finished by a worker, to be applied on the main thread.
 		// Files that need a lot of memory (scenes) wait until the ones running have finished enough to stay in the budget.
+		HashSet<String> *pending = nullptr; // Of the job, files are removed when applied.
 		Mutex memory_mutex;
 		uint64_t memory_budget = UINT64_MAX;
 		uint64_t memory_used = 0;
@@ -404,6 +405,7 @@ class EditorFileSystem : public Node {
 		Vector<ImportFile> files;
 		HashSet<String> groups;
 		Vector<String> reloads;
+		HashSet<String> pending; // Files not imported yet.
 		int total = 0;
 		bool use_multiple_threads = false;
 		bool blocking = true;
@@ -507,6 +509,10 @@ public:
 	bool is_background_importing() const { return background_import_job != nullptr; }
 	// True from the focus change until the scan of the changed files and their import are done.
 	bool is_scanning_changes() const { return scanning_changes && !first_scan; }
+	// True while a background import has not imported this file yet.
+	bool is_import_pending(const String &p_path) const;
+	// Finishes a running background import at once, with the progress dialog.
+	void finish_background_import();
 	bool doing_first_scan() const { return first_scan; }
 	float get_scanning_progress() const;
 	void scan();

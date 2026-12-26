@@ -1297,7 +1297,11 @@ void GodotPhysicsServer2D::step(real_t p_step) {
 	active_objects = 0;
 	collision_pairs = 0;
 	for (GodotSpace2D *E : active_spaces) {
-		stepper->step(E, p_step);
+		// Substeps run the whole simulation step several times with a shorter delta (opt-in, default 1).
+		const int substeps = E->get_substeps();
+		for (int i = 0; i < substeps; i++) {
+			stepper->step(E, p_step / substeps);
+		}
 		island_count += E->get_island_count();
 		active_objects += E->get_active_objects();
 		collision_pairs += E->get_collision_pairs();

@@ -1081,7 +1081,10 @@ const HashSet<GodotCollisionObject2D *> &GodotSpace2D::get_objects() const {
 }
 
 void GodotSpace2D::body_add_to_state_query_list(SelfList<GodotBody2D> *p_body) {
-	state_query_list.add(p_body);
+	// With substeps the same object is added once per substep.
+	if (!p_body->in_list()) {
+		state_query_list.add(p_body);
+	}
 }
 
 void GodotSpace2D::body_remove_from_state_query_list(SelfList<GodotBody2D> *p_body) {
@@ -1089,7 +1092,10 @@ void GodotSpace2D::body_remove_from_state_query_list(SelfList<GodotBody2D> *p_bo
 }
 
 void GodotSpace2D::area_add_to_monitor_query_list(SelfList<GodotArea2D> *p_area) {
-	monitor_query_list.add(p_area);
+	// With substeps the same object is added once per substep.
+	if (!p_area->in_list()) {
+		monitor_query_list.add(p_area);
+	}
 }
 
 void GodotSpace2D::area_remove_from_monitor_query_list(SelfList<GodotArea2D> *p_area) {
@@ -1097,7 +1103,10 @@ void GodotSpace2D::area_remove_from_monitor_query_list(SelfList<GodotArea2D> *p_
 }
 
 void GodotSpace2D::area_add_to_moved_list(SelfList<GodotArea2D> *p_area) {
-	area_moved_list.add(p_area);
+	// With substeps the same object is added once per substep.
+	if (!p_area->in_list()) {
+		area_moved_list.add(p_area);
+	}
 }
 
 void GodotSpace2D::area_remove_from_moved_list(SelfList<GodotArea2D> *p_area) {
@@ -1212,6 +1221,8 @@ GodotSpace2D::GodotSpace2D() {
 	body_angular_velocity_sleep_threshold = GLOBAL_GET("physics/2d/sleep_threshold_angular");
 	body_time_to_sleep = GLOBAL_GET("physics/2d/time_before_sleep");
 	solver_iterations = GLOBAL_GET("physics/2d/solver/solver_iterations");
+	substeps = MAX(1, (int)GLOBAL_GET("physics/2d/solver/substeps"));
+	joint_split_impulse = GLOBAL_GET("physics/2d/solver/joint_split_impulse");
 	contact_recycle_radius = GLOBAL_GET("physics/2d/solver/contact_recycle_radius");
 	contact_max_separation = GLOBAL_GET("physics/2d/solver/contact_max_separation");
 	contact_max_allowed_penetration = GLOBAL_GET("physics/2d/solver/contact_max_allowed_penetration");

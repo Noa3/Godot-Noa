@@ -30,10 +30,12 @@
 
 #pragma once
 
+#include "../unity_humanoid.h"
 #include "../unity_import_report.h"
 #include "../unity_meta_settings.h"
 #include "../unity_yaml.h"
 
+#include "scene/resources/skeleton_profile.h"
 #include "tests/test_macros.h"
 
 namespace TestUnityMetaSettings {
@@ -110,6 +112,30 @@ TEST_CASE("[UnityImportReport] Counts add up and summary mode hides names") {
 TEST_CASE("[UnityImportReport] Messages lose asset names") {
 	CHECK(UnityImportReport::normalize_message("Texture could not be loaded: res://Assets/a.png") == "Texture could not be loaded");
 	CHECK(UnityImportReport::normalize_message("Component Foo on 'Hero' is not supported") == "Component Foo on '...' is not supported");
+}
+
+TEST_CASE("[UnityHumanoid] Unity avatar slot names become Godot humanoid profile names") {
+	CHECK(UnityHumanoid::godot_bone_name("Hips") == StringName("Hips"));
+	CHECK(UnityHumanoid::godot_bone_name("LeftUpperArm") == StringName("LeftUpperArm"));
+	CHECK(UnityHumanoid::godot_bone_name("Left Index Proximal") == StringName("LeftIndexProximal"));
+	CHECK(UnityHumanoid::godot_bone_name("Right Little Distal") == StringName("RightLittleDistal"));
+	// Unity's thumb has no metacarpal: its three bones are Godot's metacarpal, proximal and distal.
+	CHECK(UnityHumanoid::godot_bone_name("Left Thumb Proximal") == StringName("LeftThumbMetacarpal"));
+	CHECK(UnityHumanoid::godot_bone_name("Left Thumb Intermediate") == StringName("LeftThumbProximal"));
+	CHECK(UnityHumanoid::godot_bone_name("Right Thumb Distal") == StringName("RightThumbDistal"));
+	CHECK(UnityHumanoid::godot_bone_name("") == StringName());
+
+	// Every slot of Unity's avatar that has a Godot counterpart exists in the profile.
+	Ref<SkeletonProfileHumanoid> profile;
+	profile.instantiate();
+	const char *slots[] = { "Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "Left Eye", "Right Eye", "Jaw", "Left Shoulder", "Left Upper Arm",
+		"Left Lower Arm", "Left Hand", "Left Upper Leg", "Left Lower Leg", "Left Foot", "Left Toes", "Left Thumb Proximal", "Left Thumb Intermediate",
+		"Left Thumb Distal", "Left Index Proximal", "Left Index Intermediate", "Left Index Distal", "Left Middle Proximal", "Left Ring Distal",
+		"Left Little Intermediate", "Right Hand", "Right Toes" };
+	for (const char *slot : slots) {
+		INFO(slot);
+		CHECK(profile->find_bone(UnityHumanoid::godot_bone_name(slot)) >= 0);
+	}
 }
 
 } // namespace TestUnityMetaSettings

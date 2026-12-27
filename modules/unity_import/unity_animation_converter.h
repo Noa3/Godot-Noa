@@ -46,6 +46,10 @@ public:
 	// Converts one clip file. p_go is the Animator's node, used to check that the animated nodes exist.
 	static Ref<Animation> convert_clip(const String &p_path, const Node *p_go, UnityPhysicsConverter::Host *p_host);
 
+	// A clip that lives inside a model file (FBX...): the imported animation with its bone tracks, pointed at the
+	// skeleton below p_go. p_file_id selects the clip through the model's .meta (name table).
+	static Ref<Animation> clip_from_model(const String &p_path, int64_t p_file_id, const Node *p_go, UnityPhysicsConverter::Host *p_host);
+
 	// Adds "AnimationPlayer" (all clips of the controller) and "AnimationTree" (the state machine) to p_go.
 	static void build_animator(Node *p_go, const Dictionary &p_animator, UnityPhysicsConverter::Host *p_host);
 

@@ -53,8 +53,10 @@
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/3d/world_environment.h"
+#include "scene/animation/animation_player.h"
 #include "scene/resources/3d/primitive_meshes.h"
 #include "scene/resources/3d/sky_material.h"
+#include "scene/resources/animation_library.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/image_texture.h"
@@ -1384,6 +1386,12 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 		return nullptr;
 	}
 
+	if (_is_model_file(source_path)) {
+		Node3D *model_root = _create_model_instance(p_instance_id, *inst, source_path);
+		instances_in_progress.erase(p_instance_id);
+		return model_root;
+	}
+
 	UnitySceneConverter *conv = memnew(UnitySceneConverter);
 	owned_converters.push_back(conv);
 	Node *converted = conv->convert(source_path, warnings, depth + 1);
@@ -1408,6 +1416,110 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	return root3d;
 }
 
+bool UnitySceneConverter::_is_model_file(const String &p_path) {
+	const String ext = p_path.get_extension().to_lower();
+	return ext == "fbx" || ext == "gltf" || ext == "glb" || ext == "dae" || ext == "obj" || ext == "blend";
+}
+
+// The model's nodes become plain nodes of the converted scene (not a nested scene instance), so that the nodes added
+// next to them (Animator, scripts) and the model's own nodes are saved once. Unique names ("%GeneralSkeleton") are
+// local to the model, so two characters of the same model would clash; they are turned into plain relative paths,
+// also inside the model's own animations.
+void UnitySceneConverter::_flatten_model_instance(Node *p_root) {
+	p_root->set_scene_file_path(String());
+	HashMap<String, Node *> unique;
+	LocalVector<Node *> stack;
+	LocalVector<AnimationPlayer *> players;
+	stack.push_back(p_root);
+	while (!stack.is_empty()) {
+		Node *n = stack[stack.size() - 1];
+		stack.resize(stack.size() - 1);
+		if (n != p_root && n->is_unique_name_in_owner()) {
+			unique[String(n->get_name())] = n;
+			n->set_unique_name_in_owner(false);
+		}
+		if (AnimationPlayer *ap = Object::cast_to<AnimationPlayer>(n)) {
+			players.push_back(ap);
+		}
+		for (int i = 0; i < n->get_child_count(); i++) {
+			stack.push_back(n->get_child(i));
+		}
+	}
+	for (AnimationPlayer *ap : players) {
+		Node *base = ap->get_node_or_null(ap->get_root_node());
+		if (!base) {
+			continue;
+		}
+		LocalVector<StringName> lib_names;
+		ap->get_animation_library_list(&lib_names);
+		for (const StringName &ln : lib_names) {
+			Ref<AnimationLibrary> old_lib = ap->get_animation_library(ln);
+			Ref<AnimationLibrary> new_lib;
+			new_lib.instantiate();
+			LocalVector<StringName> anim_names;
+			old_lib->get_animation_list(&anim_names);
+			for (const StringName &an : anim_names) {
+				Ref<Animation> a = old_lib->get_animation(an)->duplicate(true);
+				for (int t = 0; t < a->get_track_count(); t++) {
+					const NodePath np = a->track_get_path(t);
+					const String first = np.get_name_count() > 0 ? String(np.get_name(0)) : String();
+					if (!first.begins_with("%")) {
+						continue;
+					}
+					Node **target = unique.getptr(first.substr(1));
+					if (!target) {
+						continue;
+					}
+					Vector<StringName> subnames;
+					for (int k = 0; k < np.get_subname_count(); k++) {
+						subnames.push_back(np.get_subname(k));
+					}
+					a->track_set_path(t, NodePath(String(base->get_path_to(*target)) + (subnames.is_empty() ? String() : String(":") + np.get_concatenated_subnames())));
+				}
+				new_lib->add_animation(an, a);
+			}
+			ap->remove_animation_library(ln);
+			ap->add_animation_library(ln, new_lib);
+		}
+	}
+}
+
+// A model file (FBX, glTF...) placed in a scene: Unity stores it as a prefab instance whose source is the model.
+// The imported model scene (meshes, skeleton, skinning, its own clips) is instanced as it is, and the overrides in
+// the instance (name, root transform, Animator controller) are applied on top of it.
+Node3D *UnitySceneConverter::_create_model_instance(int64_t p_instance_id, const UnityYAML::Document &p_instance, const String &p_source_path) {
+	Ref<PackedScene> model = ResourceLoader::load(p_source_path, "PackedScene");
+	if (model.is_null()) {
+		_warn("Model could not be loaded (not imported yet or unsupported format): " + p_source_path);
+		return nullptr;
+	}
+	Node3D *root3d = Object::cast_to<Node3D>(model->instantiate());
+	if (!root3d) {
+		return nullptr;
+	}
+	_flatten_model_instance(root3d);
+	UnitySceneConverter *conv = memnew(UnitySceneConverter);
+	owned_converters.push_back(conv);
+	conv->path = p_source_path;
+	conv->warnings = warnings;
+	conv->depth = depth + 1;
+	// The Unity ids of the model's parts come from its .meta file; unknown ids of a Transform or GameObject are the root.
+	conv->node_trs[root3d] = TRS();
+	conv->model_root = root3d;
+	conv->model_path = p_source_path;
+	instance_roots[p_instance_id] = root3d;
+	instances[p_instance_id] = conv;
+	_apply_modifications(p_instance, conv);
+
+	Dictionary mod = p_instance.data.get("m_Modification", Dictionary());
+	Node3D *parent = _resolve_transform(_ref_id(mod.get("m_TransformParent", Variant())));
+	if (parent) {
+		parent->add_child(root3d, true);
+	}
+	UnityImportReport::count("model instance (kept with its skeleton, skinning and clips)");
+	return root3d;
+}
+
 void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source) {
 	Dictionary mod = p_instance.data.get("m_Modification", Dictionary());
 	Variant list = mod.get("m_Modifications", Array());
@@ -1426,6 +1538,40 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		const String prop = e.get("propertyPath", "");
 		const Variant value = e.get("value", Variant());
 
+		if (p_source->model_root) {
+			// Overrides of a model instance: the Animator's controller, and properties of the root.
+			if (prop == "m_Controller") {
+				UnityYAML::Document animator;
+				animator.class_id = 95;
+				animator.type_name = "Animator";
+				animator.file_id = target;
+				Dictionary data;
+				data["m_Controller"] = e.get("objectReference", Variant());
+				animator.data = data;
+				Unity2DConverter::stash(p_source->model_root, animator, 0);
+				continue;
+			}
+			if (!p_source->transform_nodes.has(target) && !p_source->go_nodes.has(target) && (target / 100000 == 4 || target / 100000 == 1)) {
+				// Parts of the model are found by the name the .meta gives their id; anything else is the root.
+				Node3D *part = p_source->model_root;
+				const String part_name = UnityProject::get_sub_asset_name(p_source->model_path, target);
+				if (!part_name.is_empty() && part_name != String(p_source->model_root->get_name())) {
+					Node3D *found = Object::cast_to<Node3D>(p_source->model_root->find_child(part_name, true, false));
+					if (found) {
+						part = found;
+						if (!p_source->node_trs.has(found)) {
+							const Transform3D xf = found->get_transform();
+							TRS t;
+							t.position = to_godot_position(xf.origin); // The conversion is its own inverse (Z mirror).
+							t.rotation = to_godot_rotation(xf.basis.get_rotation_quaternion());
+							t.scale = xf.basis.get_scale();
+							p_source->node_trs[found] = t;
+						}
+					}
+				}
+				p_source->transform_nodes[target] = part;
+			}
+		}
 		if (Node3D **un = p_source->component_nodes.getptr(target)) {
 			if ((*un)->has_meta(UnityUGUIConverter::STASH_META) && _apply_ui_override(*un, target, prop, value, e.get("objectReference", Variant()))) {
 				continue;

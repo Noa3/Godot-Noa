@@ -116,6 +116,11 @@ private:
 	void _add_components(const UnityYAML::Document &p_go, const String &p_name, Node3D *&r_primary, const Vector<const UnityYAML::Document *> &p_components);
 	Node3D *_resolve_transform(int64_t p_transform_id);
 	Node3D *_create_instance(int64_t p_instance_id);
+	Node3D *_create_model_instance(int64_t p_instance_id, const UnityYAML::Document &p_instance, const String &p_source_path);
+	static bool _is_model_file(const String &p_path);
+	static void _flatten_model_instance(Node *p_root);
+	Node3D *model_root = nullptr; // Set on the helper converter that stands for an instanced model file.
+	String model_path;
 	void _apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source);
 
 	Ref<Mesh> _load_mesh(const Variant &p_ref);

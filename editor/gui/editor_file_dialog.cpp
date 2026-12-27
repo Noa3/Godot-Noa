@@ -102,6 +102,8 @@ void EditorFileDialog::_bind_methods() {
 }
 
 EditorFileDialog::EditorFileDialog() {
+	set_translation_domain(EditorStringName(godot_editor));
+
 	// The editor creates dozens of these at start and most are never shown: build the 160 nodes of the dialog
 	// but only put them in the scene tree when it is shown.
 	_detach_ui();
@@ -180,8 +182,4 @@ void EditorFileDialog::_notification(int p_what) {
 			set_display_mode((DisplayMode)EDITOR_GET("filesystem/file_dialog/display_mode").operator int());
 		} break;
 	}
-}
-
-EditorFileDialog::EditorFileDialog() {
-	set_translation_domain(EditorStringName(godot_editor));
 }

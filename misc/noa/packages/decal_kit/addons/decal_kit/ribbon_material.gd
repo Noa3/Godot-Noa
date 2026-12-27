@@ -82,10 +82,15 @@ void fragment() {
 	float band = max(raised * ridge * 0.45, wall_band * 0.5);
 	float alpha = clamp((body + band * (1.0 - body)) * strength * power * COLOR.a * fade * tint.a, 0.0, 1.0);
 	vec3 color = tex.rgb * tint.rgb;
-	color *= 1.0 - skid * skid_darkening;
-	color *= 1.0 - wet * wet_darkening;
-	color *= 1.0 - depth * 0.25 * soft;
-	ALBEDO = color;
+	float darken = (1.0 - skid * skid_darkening) * (1.0 - wet * wet_darkening) * (1.0 - depth * 0.25 * soft);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility works in sRGB: a factor on the colour acts as factor^2.2, and a dark layer of alpha a keeps (1 - a)^2.2 of the ground
+	// instead of (1 - a). Bring both into linear terms (the darker the layer, the more of the alpha correction).
+	darken = pow(darken, 1.0 / 2.2);
+	float dark_alpha = 1.0 - pow(1.0 - alpha, 1.0 / 2.2);
+	alpha = mix(alpha, dark_alpha, 1.0 - clamp(dot(color * darken, vec3(0.299, 0.587, 0.114)), 0.0, 1.0));
+#endif
+	ALBEDO = color * darken;
 	ALPHA = alpha;
 	vec4 orm = texture(orm_tex, UV);
 	// Wet streaks: shiny patches that follow the track.

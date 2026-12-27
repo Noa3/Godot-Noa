@@ -124,6 +124,7 @@ TEST_CASE("[SceneTree][Unity2D] Sprites, rigidbody, camera and sorting in a 2D s
 	RigidBody2D *body = Object::cast_to<RigidBody2D>(root->find_child("Player", true, false));
 	REQUIRE(body != nullptr);
 	CHECK(body->get_position().is_equal_approx(Vector2(200, -300)));
+	CHECK(bool(body->get_meta("unity_go", false))); // Marks GameObject nodes for the C# layer.
 	CHECK(body->get_rotation() == doctest::Approx(-Math::PI / 2).epsilon(0.001));
 	CHECK(body->get_mass() == doctest::Approx(2.0));
 	CHECK(body->get_collision_layer() == (1u << 3));

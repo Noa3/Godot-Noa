@@ -18,8 +18,8 @@ namespace UnityEngine
         public override void _EnterTree()
         {
             UnityRuntime.EnsureStarted(GetTree());
-            var go = GameObject.FromNode(GetParent() as Godot.Node3D);
-            if (go == null) { Debug.LogError("UnityBehaviourHost must be a child of a Node3D."); return; }
+            var go = GameObject.FromNode(GetParent());
+            if (go == null) { Debug.LogError("UnityBehaviourHost must be a child of a Node3D or an imported Node2D."); return; }
             var type = FindType(ScriptName);
             if (type == null) { Debug.LogWarning($"Unity script '{ScriptName}' was not found in any loaded assembly."); return; }
             instance = (MonoBehaviour)Activator.CreateInstance(type, nonPublic: true);

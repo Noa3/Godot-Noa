@@ -18,8 +18,9 @@ namespace UnityEngine
             Tree = tree;
             early = new Driver { Name = "UnityRuntime", ProcessPriority = -10000, Late = false };
             late = new Driver { Name = "UnityRuntimeLate", ProcessPriority = 10000, Late = true };
-            tree.Root.AddChild(early);
-            tree.Root.AddChild(late);
+            // Deferred: the first script usually starts while the root is still setting up its children (main scene load).
+            tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, early);
+            tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, late);
         }
 
         internal static void RegisterBehaviour(MonoBehaviour mb)

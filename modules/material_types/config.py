@@ -20,6 +20,8 @@ def get_doc_classes():
         "SheenMaterial",
         "ShaderPresetMaterial",
         "SkinMaterial",
+        "SkinSweat",
+        "StrandHairMaterial",
         "TranslucentMaterial",
     ]
 

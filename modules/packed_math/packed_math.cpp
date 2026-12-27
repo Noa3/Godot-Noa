@@ -366,6 +366,31 @@ PackedVector2Array PackedMath::vec2_transform(const PackedVector2Array &p_a, con
 	return _map1<Vector2>(p_a, PM_PARALLEL(p_a.size()), [&p_transform](const Vector2 &a) { return p_transform.xform(a); });
 }
 
+PackedVector2Array PackedMath::vec2_warp(const PackedVector2Array &p_points, const PackedVector2Array &p_lattice, const Rect2 &p_rect, int p_columns, int p_rows) const {
+	ERR_FAIL_COND_V_MSG(p_columns < 1 || p_rows < 1, PackedVector2Array(), "PackedMath.vec2_warp: columns and rows must be at least 1.");
+	ERR_FAIL_COND_V_MSG(p_rect.size.x <= 0.0 || p_rect.size.y <= 0.0, PackedVector2Array(), "PackedMath.vec2_warp: the rectangle must have a positive size.");
+	const int stride = p_columns + 1;
+	ERR_FAIL_COND_V_MSG(p_lattice.size() != stride * (p_rows + 1), PackedVector2Array(),
+			vformat("PackedMath.vec2_warp: a lattice of %d columns and %d rows needs %d points, but it has %d.", p_columns, p_rows, stride * (p_rows + 1), p_lattice.size()));
+	const Vector2 *lattice = p_lattice.ptr();
+	const Vector2 origin = p_rect.position;
+	const real_t scale_x = p_columns / p_rect.size.x;
+	const real_t scale_y = p_rows / p_rect.size.y;
+	return _map1<Vector2>(p_points, PM_PARALLEL(p_points.size()), [&](const Vector2 &p) {
+		const real_t u = (p.x - origin.x) * scale_x;
+		const real_t v = (p.y - origin.y) * scale_y;
+		const int i = CLAMP((int)Math::floor(u), 0, p_columns - 1);
+		const int j = CLAMP((int)Math::floor(v), 0, p_rows - 1);
+		const real_t fu = u - i;
+		const real_t fv = v - j;
+		const Vector2 &a = lattice[j * stride + i];
+		const Vector2 &b = lattice[j * stride + i + 1];
+		const Vector2 &c = lattice[(j + 1) * stride + i];
+		const Vector2 &d = lattice[(j + 1) * stride + i + 1];
+		return a.lerp(b, fu).lerp(c.lerp(d, fu), fv);
+	});
+}
+
 PackedFloat32Array PackedMath::vec2_length(const PackedVector2Array &p_a) const {
 	return _map1<float>(p_a, PM_PARALLEL(p_a.size()), [](const Vector2 &a) { return (float)a.length(); });
 }
@@ -516,6 +541,7 @@ void PackedMath::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("vec2_lerp", "a", "b", "weight"), &PackedMath::vec2_lerp);
 	ClassDB::bind_method(D_METHOD("vec2_normalize", "a"), &PackedMath::vec2_normalize);
 	ClassDB::bind_method(D_METHOD("vec2_transform", "a", "transform"), &PackedMath::vec2_transform);
+	ClassDB::bind_method(D_METHOD("vec2_warp", "points", "lattice", "rect", "columns", "rows"), &PackedMath::vec2_warp);
 	ClassDB::bind_method(D_METHOD("vec2_length", "a"), &PackedMath::vec2_length);
 	ClassDB::bind_method(D_METHOD("vec2_length_squared", "a"), &PackedMath::vec2_length_squared);
 	ClassDB::bind_method(D_METHOD("vec2_dot", "a", "b"), &PackedMath::vec2_dot);

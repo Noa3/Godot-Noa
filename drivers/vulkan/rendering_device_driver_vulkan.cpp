@@ -36,6 +36,7 @@
 #include "core/os/os.h"
 #include "core/templates/fixed_vector.h"
 #include "drivers/vulkan/vulkan_hooks.h"
+#include "servers/rendering/upscaler_plugin.h"
 
 #include <thirdparty/misc/smolv.h>
 
@@ -647,6 +648,17 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
 	}
 
 	_register_requested_device_extension(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME, false);
+
+	// Upscaler packages (DLSS, ...) can ask for extra device extensions. They are optional here:
+	// a package that cannot run without them reports itself as unavailable.
+	if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+		for (const String &extension_name : upscaler_registry->collect_vulkan_device_extensions((uint64_t)context_driver->instance_get(), (uint64_t)physical_device)) {
+			const CharString extension_name_utf8 = extension_name.utf8();
+			if (!requested_device_extensions.has(extension_name_utf8)) {
+				_register_requested_device_extension(extension_name_utf8, false);
+			}
+		}
+	}
 
 	uint32_t device_extension_count = 0;
 	VkResult err = vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, nullptr);
@@ -8011,6 +8023,8 @@ bool RenderingDeviceDriverVulkan::has_feature(Features p_feature) {
 			return framebuffer_depth_resolve;
 		case SUPPORTS_POINT_SIZE:
 			return true;
+		case SUPPORTS_DEPTH_CLAMP:
+			return requested_device_features.depthClamp;
 		case SUPPORTS_RAY_QUERY:
 			return acceleration_structure_capabilities.acceleration_structure_support && ray_query_support;
 		case SUPPORTS_RAYTRACING_INVOCATION_REORDER:

@@ -466,6 +466,8 @@ namespace GodotTools
                 throw new InvalidOperationException();
             Instance = this;
 
+            BundledNuGet.RefreshOnStartup();
+
             var dotNetSdkSearchVersion = Environment.Version;
 
             // First we try to find the .NET Sdk ourselves to make sure we get the

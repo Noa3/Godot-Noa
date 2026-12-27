@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "scene/resources/material.h"
 #include "scene/resources/shader.h"
 
@@ -42,9 +43,16 @@ class ShaderPresetMaterial : public ShaderMaterial {
 
 	static HashMap<StringName, Ref<Shader>> shaders;
 
+	// The shader's uniform names, for set("hair_color", ...) without the "shader_parameter/" prefix.
+	mutable HashSet<StringName> uniform_names;
+	mutable Ref<Shader> uniform_names_shader;
+	bool _is_uniform(const StringName &p_name) const;
+
 protected:
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
+	bool _set(const StringName &p_name, const Variant &p_value);
+	bool _get(const StringName &p_name, Variant &r_ret) const;
 
 	void _use_shader(const StringName &p_id, const char *p_code);
 
@@ -78,10 +86,16 @@ public:
 class SkinMaterial : public ShaderPresetMaterial {
 	GDCLASS(SkinMaterial, ShaderPresetMaterial);
 
+	bool sweat_enabled = false;
+
 protected:
-	static void _bind_methods() {}
+	static void _bind_methods();
 
 public:
+	// Switches to the shader with the sweat layer (needs UV2 without overlaps and a SkinSweat node that fills the map).
+	void set_sweat_enabled(bool p_enabled);
+	bool is_sweat_enabled() const;
+
 	SkinMaterial();
 };
 
@@ -124,6 +138,18 @@ protected:
 
 public:
 	HairMaterial();
+};
+
+// Hair as thin ribbons or cards with strand based lighting (primary highlight, light through the strand, tinted second highlight)
+// and a minimum width in pixels with matching transparency, so that very thin strands keep their brightness without breaking up.
+class StrandHairMaterial : public ShaderPresetMaterial {
+	GDCLASS(StrandHairMaterial, ShaderPresetMaterial);
+
+protected:
+	static void _bind_methods() {}
+
+public:
+	StrandHairMaterial();
 };
 
 // Eyes: iris below a glossy cornea with parallax refraction, pupil, sclera.

@@ -34,6 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/animation/animation_blend_space_1d.h"
@@ -1323,6 +1324,10 @@ void register_scene_types() {
 #endif /* DISABLE_DEPRECATED */
 
 	OS::get_singleton()->yield(); // may take time to init
+
+	// Sorting layers (Unity-style): ordered list, first entry is drawn first (behind the others).
+	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "rendering/2d/sorting/layers"), PackedStringArray({ "Default" }));
+	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp_static(&CanvasItem::_sorting_settings_changed));
 
 	for (int i = 0; i < 20; i++) {
 		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/2d_render"), i + 1), "");

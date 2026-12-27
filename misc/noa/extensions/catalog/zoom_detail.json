@@ -1,0 +1,15 @@
+{
+	"id": "zoom_detail",
+	"name": "Zoom Detail Kit",
+	"version": "1.0.0",
+	"description": "Endless zoom into a material: a cloth swatch from 1 m down to a single fibre, a skin patch down to the pores and cells, with no switch between textures. Detail comes in bands by pixel footprint on the surface, only the one or two visible bands are evaluated, unresolved detail is folded into roughness (no shimmer), and a 64-bit anchor keeps the pattern exact at nanometer pixels. Fabric and skin shaders, a ZoomSurface node and a demo. GDScript and shaders only, runs in every build of Godot-Noa.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/zoom_detail",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager. Nothing changes in a project that does not use ZoomSurface or the two shaders.",
+		"Silhouettes (single threads, hairs) are not part of the shaders: they need real geometry near the camera, see README.md.",
+		"The shaders are procedural, no image files. No third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/zoom_detail-1.0.0.zip",
+	"sha256": "92f6c63e08cfca34a8ae8fba74c76fbccc77570d0eeafa6aebefa9bd8a65b480"
+}

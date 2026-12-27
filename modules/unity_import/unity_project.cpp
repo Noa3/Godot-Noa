@@ -244,7 +244,7 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 	}
 	const String target = p_dir.path_join("addons/unity_compat");
 	DirAccess::make_dir_recursive_absolute(target);
-	for (const String &sub : { "UnityEngine.Core", "UnityEngine.Godot" }) {
+	for (const String &sub : { "UnityEngine.Core", "UnityEngine.Godot", "UnityEngine.UIElements" }) {
 		Ref<DirAccess> da = DirAccess::open(compat.path_join(sub));
 		if (da.is_null()) {
 			continue;

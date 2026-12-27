@@ -150,10 +150,19 @@ namespace UnityEngine
             return CreateBuiltin(typeof(T)) as T;
         }
 
+        // Other assemblies of the compatibility layer (UI Toolkit, ...) add wrappers for their components here:
+        // the factory returns a new component if the object's Godot nodes fit, else null. Register from a [ModuleInitializer].
+        static readonly List<(Type type, Func<GameObject, Component> factory)> builtinFactories = new List<(Type, Func<GameObject, Component>)>();
+        public static void RegisterBuiltin(Type componentType, Func<GameObject, Component> factory) { builtinFactories.Add((componentType, factory)); }
+        public Godot.Node Node => node;
+
         // Wraps the matching Godot node for built-in Unity components on first access.
         Component CreateBuiltin(Type t)
         {
             Component c = null;
+            foreach (var (type, factory) in builtinFactories)
+                if (t.IsAssignableFrom(type) && (c = factory(this)) != null) break;
+            if (c != null) { c.Attach(this); components.Add(c); return c; }
             if (typeof(Rigidbody).IsAssignableFrom(t) && node is Godot.RigidBody3D) c = new Rigidbody();
             else if (typeof(Camera).IsAssignableFrom(t) && (node is Godot.Camera3D || HasChild<Godot.Camera3D>())) c = new Camera();
             else if (typeof(Collider).IsAssignableFrom(t) && HasChild<Godot.CollisionShape3D>()) c = new Collider();

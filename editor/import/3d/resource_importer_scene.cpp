@@ -3455,6 +3455,7 @@ Error ResourceImporterScene::import(ResourceUID::ID p_source_id, const String &p
 	_pre_fix_node(scene, scene, collision_map, &occluder_arrays, node_renames, p_options);
 
 	for (int i = 0; i < post_importer_plugins.size(); i++) {
+		post_importer_plugins.write[i]->source_file = p_source_file;
 		post_importer_plugins.write[i]->pre_process(scene, p_options);
 	}
 

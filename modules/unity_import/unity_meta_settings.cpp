@@ -146,7 +146,8 @@ void UnityMetaSettings::map_model(const Dictionary &p_importer, HashMap<StringNa
 	if (anim_type == 0) {
 		r_params["animation/import"] = false;
 	} else if (anim_type == 3) {
-		r_notes.push_back("Rig type is Humanoid in Unity; the humanoid avatar mapping is not imported (Godot's skeleton retarget profile can be set by hand).");
+		// The avatar's bone assignment is turned into a Bone Map while the model imports (unity_humanoid.cpp).
+		r_notes.push_back("Rig type is Humanoid in Unity; the avatar bone assignment becomes a Bone Map (muscle limits, foot IK and root motion settings are not imported).");
 	}
 	const Dictionary animations = sub(p_importer, "animations");
 	Variant clips = animations.get("clipAnimations", Variant());

@@ -33,10 +33,13 @@
 
 #include "unity_2d_converter.h"
 #include "unity_import_report.h"
+#include "unity_project.h"
 
+#include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/3d/node_3d.h"
+#include "scene/3d/skeleton_3d.h"
 #include "scene/animation/animation_blend_space_1d.h"
 #include "scene/animation/animation_blend_space_2d.h"
 #include "scene/animation/animation_blend_tree.h"
@@ -44,6 +47,7 @@
 #include "scene/animation/animation_player.h"
 #include "scene/animation/animation_tree.h"
 #include "scene/resources/animation_library.h"
+#include "scene/resources/packed_scene.h"
 
 // Unity spells the key of a blend tree's motions without the "re"; it is split here so spell checkers stay quiet.
 static const char *BLEND_CHILDREN_KEY = "m_Chi"
@@ -109,6 +113,104 @@ struct ClipBuilder {
 };
 
 } // namespace
+
+namespace {
+
+Node *find_first_of_class(Node *p_node, const StringName &p_class) {
+	if (p_node->is_class(p_class)) {
+		return p_node;
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Node *r = find_first_of_class(p_node->get_child(i), p_class);
+		if (r) {
+			return r;
+		}
+	}
+	return nullptr;
+}
+
+// Unique-name paths ("%GeneralSkeleton:Hips") and paths of another model's skeleton are pointed at the skeleton of
+// the character that plays the clip. Bones are matched by name, which is how Godot retargets humanoids after import.
+void retarget_paths(Animation *p_anim, Node *p_source_root, const Node *p_go) {
+	Skeleton3D *target = Object::cast_to<Skeleton3D>(find_first_of_class(const_cast<Node *>(p_go), "Skeleton3D"));
+	Skeleton3D *source = Object::cast_to<Skeleton3D>(find_first_of_class(p_source_root, "Skeleton3D"));
+	for (int i = 0; i < p_anim->get_track_count(); i++) {
+		NodePath np = p_anim->track_get_path(i);
+		if (np.get_subname_count() == 0) {
+			continue; // Not a property of a bone; node tracks keep their path.
+		}
+		const String node_part = String(np.get_concatenated_names());
+		const bool names_skeleton = node_part.begins_with("%") || (source && node_part == String(p_source_root->get_path_to(source)));
+		if (!names_skeleton || !target) {
+			continue;
+		}
+		const String bone = String(np.get_concatenated_subnames());
+		p_anim->track_set_path(i, NodePath(String(p_go->get_path_to(target)) + ":" + bone));
+	}
+}
+
+} // namespace
+
+Ref<Animation> UnityAnimationConverter::clip_from_model(const String &p_path, int64_t p_file_id, const Node *p_go, UnityPhysicsConverter::Host *p_host) {
+	Ref<PackedScene> model = ResourceLoader::load(p_path, "PackedScene");
+	if (model.is_null()) {
+		if (p_host) {
+			p_host->warn("Model with animation clips could not be loaded (not imported yet?): " + p_path.get_file());
+		}
+		return Ref<Animation>();
+	}
+	Node *inst = model->instantiate();
+	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(find_first_of_class(inst, "AnimationPlayer"));
+	Ref<Animation> result;
+	if (player) {
+		const String wanted = UnityProject::get_sub_asset_name(p_path, p_file_id);
+		LocalVector<StringName> names;
+		player->get_animation_list(&names);
+		StringName pick;
+		for (const StringName &n : names) {
+			if (String(n) == wanted) {
+				pick = n;
+			}
+		}
+		if (pick == StringName()) {
+			// Unity names a clip like the take; imported names may carry a prefix or suffix. Else the only real clip is used.
+			Vector<StringName> real;
+			for (const StringName &n : names) {
+				if (String(n) != "RESET") {
+					real.push_back(n);
+					if (!wanted.is_empty() && String(n).contains(wanted)) {
+						pick = n;
+					}
+				}
+			}
+			if (pick == StringName() && real.size() == 1) {
+				pick = real[0];
+			}
+		}
+		if (pick != StringName()) {
+			result = player->get_animation(pick)->duplicate(true);
+			retarget_paths(result.ptr(), inst, p_go);
+			// Loop flag of the clip as set in the model's import settings.
+			const Dictionary meta = UnityProject::get_meta(p_path);
+			Dictionary importer = meta.get("ModelImporter", Dictionary());
+			Dictionary animations = importer.get("animations", Dictionary());
+			Array ranges = animations.get("clipAnimations", Array());
+			for (int i = 0; i < ranges.size(); i++) {
+				Dictionary c = ranges[i];
+				if (String(c.get("name", "")) == wanted && UnityYAML::to_int(c.get("loopTime", 0)) != 0) {
+					result->set_loop_mode(Animation::LOOP_LINEAR);
+				}
+			}
+			UnityImportReport::count("animation:clip taken from a model file (bone tracks)");
+		} else if (p_host) {
+			p_host->warn("Clip '" + wanted + "' was not found in " + p_path.get_file() + ".");
+		}
+	} else if (p_host) {
+		p_host->warn("The model has no animation clips: " + p_path.get_file());
+	}
+	memdelete(inst);
+	return result;
+}
 
 Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const Node *p_go, UnityPhysicsConverter::Host *p_host) {
 	Vector<UnityYAML::Document> docs;
@@ -231,7 +333,6 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 			}
 			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, v.y)); });
 		}
-
 	}
 
 	// Single value curves (properties of components).
@@ -452,22 +553,29 @@ struct ControllerBuilder {
 		if (path.is_empty()) {
 			return node;
 		}
-		if (path.get_extension().to_lower() != "anim") {
-			UnityImportReport::count("animation:clip inside a model file");
-			host->warn("Animation clips inside model files are not converted (" + path.get_file() + ").");
+		const String ext = path.get_extension().to_lower();
+		const bool from_model = ext == "fbx" || ext == "gltf" || ext == "glb" || ext == "dae" || ext == "obj" || ext == "blend";
+		if (ext != "anim" && !from_model) {
+			UnityImportReport::count("animation:clip in an unsupported file type");
 			return node;
 		}
-		if (!clips.has(path)) {
-			Ref<Animation> a = UnityAnimationConverter::convert_clip(path, go, host);
+		const int64_t clip_id = UnityYAML::to_int(Dictionary(p_motion_ref).get("fileID", 0));
+		const String clip_key = from_model ? path + ":" + itos(clip_id) : path;
+		if (!clips.has(clip_key)) {
+			Ref<Animation> a = from_model ? UnityAnimationConverter::clip_from_model(path, clip_id, go, host) : UnityAnimationConverter::convert_clip(path, go, host);
 			if (a.is_valid()) {
 				String name = path.get_file().get_basename();
+				if (from_model) {
+					const String clip_name = UnityProject::get_sub_asset_name(path, clip_id);
+					name = clip_name.is_empty() ? name : clip_name;
+				}
 				name = unique_name("clip:" + name).substr(5);
 				library->add_animation(name, a);
 				a->set_meta("_unity_name", name);
 			}
-			clips[path] = a;
+			clips[clip_key] = a;
 		}
-		Ref<Animation> a = clips[path];
+		Ref<Animation> a = clips[clip_key];
 		if (a.is_valid()) {
 			node->set_animation(StringName(String(a->get_meta("_unity_name", ""))));
 		}
@@ -602,160 +710,160 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 
 	// One state machine per layer.
 	auto build_layer = [&](const UnityYAML::Document *root_machine) -> Ref<AnimationNodeStateMachine> {
-	b.all_states.clear();
-	Ref<AnimationNodeStateMachine> sm;
-	sm.instantiate();
+		b.all_states.clear();
+		Ref<AnimationNodeStateMachine> sm;
+		sm.instantiate();
 
-	// Pass 1: states of the machine and its sub machines.
-	struct Frame {
-		const UnityYAML::Document *machine;
-		String prefix;
-	};
-	Vector<Frame> stack;
-	stack.push_back({ root_machine, "" });
-	Vector<const UnityYAML::Document *> machines;
-	while (!stack.is_empty()) {
-		Frame f = stack[stack.size() - 1];
-		stack.resize(stack.size() - 1);
-		machines.push_back(f.machine);
-		b.machine_default[f.machine->file_id] = (int64_t)UnityYAML::to_int(Dictionary(f.machine->data.get("m_DefaultState", Dictionary())).get("fileID", 0));
-		Array states = f.machine->data.get("m_States", Array());
-		for (int i = 0; i < states.size(); i++) {
-			const UnityYAML::Document *st = b.doc_of(Dictionary(states[i]).get("m_State", Variant()));
-			if (!st) {
-				continue;
+		// Pass 1: states of the machine and its sub machines.
+		struct Frame {
+			const UnityYAML::Document *machine;
+			String prefix;
+		};
+		Vector<Frame> stack;
+		stack.push_back({ root_machine, "" });
+		Vector<const UnityYAML::Document *> machines;
+		while (!stack.is_empty()) {
+			Frame f = stack[stack.size() - 1];
+			stack.resize(stack.size() - 1);
+			machines.push_back(f.machine);
+			b.machine_default[f.machine->file_id] = (int64_t)UnityYAML::to_int(Dictionary(f.machine->data.get("m_DefaultState", Dictionary())).get("fileID", 0));
+			Array states = f.machine->data.get("m_States", Array());
+			for (int i = 0; i < states.size(); i++) {
+				const UnityYAML::Document *st = b.doc_of(Dictionary(states[i]).get("m_State", Variant()));
+				if (!st) {
+					continue;
+				}
+				const String name = b.unique_name(f.prefix + String(st->data.get("m_Name", "State")));
+				b.state_names[st->file_id] = StringName(name);
+				b.all_states.push_back(StringName(name));
+				real_t length = 0;
+				Ref<AnimationRootNode> node = b.motion_node(st->data.get("m_Motion", Variant()), name, length);
+				b.state_length[StringName(name)] = length;
+				if (!Math::is_equal_approx(UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0), 1.0)) {
+					UnityImportReport::count("animation:state speed other than 1 (ignored)");
+				}
+				Vector2 pos = UnityYAML::to_vector2(Dictionary(states[i]).get("m_Position", Variant()));
+				sm->add_node(StringName(name), node, pos);
 			}
-			const String name = b.unique_name(f.prefix + String(st->data.get("m_Name", "State")));
-			b.state_names[st->file_id] = StringName(name);
-			b.all_states.push_back(StringName(name));
-			real_t length = 0;
-			Ref<AnimationRootNode> node = b.motion_node(st->data.get("m_Motion", Variant()), name, length);
-			b.state_length[StringName(name)] = length;
-			if (!Math::is_equal_approx(UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0), 1.0)) {
-				UnityImportReport::count("animation:state speed other than 1 (ignored)");
-			}
-			Vector2 pos = UnityYAML::to_vector2(Dictionary(states[i]).get("m_Position", Variant()));
-			sm->add_node(StringName(name), node, pos);
-		}
-		Array subs = f.machine->data.get("m_ChildStateMachines", Array());
-		for (int i = 0; i < subs.size(); i++) {
-			const UnityYAML::Document *sub = b.doc_of(Dictionary(subs[i]).get("m_StateMachine", Variant()));
-			if (sub) {
-				stack.push_back({ sub, f.prefix + String(sub->data.get("m_Name", "Sub")) + "/" });
-				UnityImportReport::count("animation:sub state machine (flattened)");
+			Array subs = f.machine->data.get("m_ChildStateMachines", Array());
+			for (int i = 0; i < subs.size(); i++) {
+				const UnityYAML::Document *sub = b.doc_of(Dictionary(subs[i]).get("m_StateMachine", Variant()));
+				if (sub) {
+					stack.push_back({ sub, f.prefix + String(sub->data.get("m_Name", "Sub")) + "/" });
+					UnityImportReport::count("animation:sub state machine (flattened)");
+				}
 			}
 		}
-	}
-	for (const KeyValue<int64_t, int64_t> &kv : b.machine_default) {
-		if (b.state_names.has(kv.value)) {
-			b.machine_entry[kv.key] = b.state_names[kv.value];
+		for (const KeyValue<int64_t, int64_t> &kv : b.machine_default) {
+			if (b.state_names.has(kv.value)) {
+				b.machine_entry[kv.key] = b.state_names[kv.value];
+			}
 		}
-	}
 
-	auto make_transition = [&](const UnityYAML::Document &p_t, const StringName &p_from) -> Ref<AnimationNodeStateMachineTransition> {
-		Ref<AnimationNodeStateMachineTransition> t;
-		t.instantiate();
-		t->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
-		const bool exit_time = UnityYAML::to_int(p_t.data.get("m_HasExitTime", 0)) != 0;
-		t->set_switch_mode(exit_time ? AnimationNodeStateMachineTransition::SWITCH_MODE_AT_END : AnimationNodeStateMachineTransition::SWITCH_MODE_IMMEDIATE);
-		if (exit_time && UnityYAML::to_float(p_t.data.get("m_ExitTime", 1.0), 1.0) < 0.95) {
-			UnityImportReport::count("animation:exit time below 1 (switches at the end of the clip)");
-		}
-		const real_t duration = UnityYAML::to_float(p_t.data.get("m_TransitionDuration", 0.0));
-		real_t seconds = duration;
-		if (UnityYAML::to_int(p_t.data.get("m_HasFixedDuration", 1), 1) == 0) {
-			const real_t *len = b.state_length.getptr(p_from);
-			seconds = duration * (len ? *len : 1.0);
-		}
-		t->set_xfade_time(seconds);
-		const String expr = UnityAnimationConverter::condition_expression(p_t.data.get("m_Conditions", Array()));
-		if (!expr.is_empty()) {
-			t->set_advance_expression(expr);
-		}
-		return t;
-	};
-	// Triggers are consumed when a transition that uses them is taken: tell the variables node about the transitions.
-	auto register_triggers = [&](const UnityYAML::Document &p_t, const StringName &p_from, const StringName &p_to) {
-		if (!variables_node) {
-			return;
-		}
-		PackedStringArray triggers;
-		Array conds = p_t.data.get("m_Conditions", Array());
-		for (int i = 0; i < conds.size(); i++) {
-			Dictionary c = conds[i];
-			if (UnityYAML::to_int(c.get("m_ConditionMode", 1)) == 1) {
-				triggers.push_back(String(c.get("m_ConditionEvent", "")));
+		auto make_transition = [&](const UnityYAML::Document &p_t, const StringName &p_from) -> Ref<AnimationNodeStateMachineTransition> {
+			Ref<AnimationNodeStateMachineTransition> t;
+			t.instantiate();
+			t->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
+			const bool exit_time = UnityYAML::to_int(p_t.data.get("m_HasExitTime", 0)) != 0;
+			t->set_switch_mode(exit_time ? AnimationNodeStateMachineTransition::SWITCH_MODE_AT_END : AnimationNodeStateMachineTransition::SWITCH_MODE_IMMEDIATE);
+			if (exit_time && UnityYAML::to_float(p_t.data.get("m_ExitTime", 1.0), 1.0) < 0.95) {
+				UnityImportReport::count("animation:exit time below 1 (switches at the end of the clip)");
 			}
-		}
-		variables_node->call("add_transition_info", String(p_from), String(p_to), triggers);
-	};
-	auto target_of = [&](const UnityYAML::Document &p_t) -> StringName {
-		const int64_t dst = UnityYAML::to_int(Dictionary(p_t.data.get("m_DstState", Dictionary())).get("fileID", 0));
-		if (dst && b.state_names.has(dst)) {
-			return b.state_names[dst];
-		}
-		const int64_t dst_machine = UnityYAML::to_int(Dictionary(p_t.data.get("m_DstStateMachine", Dictionary())).get("fileID", 0));
-		if (dst_machine && b.machine_entry.has(dst_machine)) {
-			return b.machine_entry[dst_machine];
-		}
-		return StringName("End");
-	};
+			const real_t duration = UnityYAML::to_float(p_t.data.get("m_TransitionDuration", 0.0));
+			real_t seconds = duration;
+			if (UnityYAML::to_int(p_t.data.get("m_HasFixedDuration", 1), 1) == 0) {
+				const real_t *len = b.state_length.getptr(p_from);
+				seconds = duration * (len ? *len : 1.0);
+			}
+			t->set_xfade_time(seconds);
+			const String expr = UnityAnimationConverter::condition_expression(p_t.data.get("m_Conditions", Array()));
+			if (!expr.is_empty()) {
+				t->set_advance_expression(expr);
+			}
+			return t;
+		};
+		// Triggers are consumed when a transition that uses them is taken: tell the variables node about the transitions.
+		auto register_triggers = [&](const UnityYAML::Document &p_t, const StringName &p_from, const StringName &p_to) {
+			if (!variables_node) {
+				return;
+			}
+			PackedStringArray triggers;
+			Array conds = p_t.data.get("m_Conditions", Array());
+			for (int i = 0; i < conds.size(); i++) {
+				Dictionary c = conds[i];
+				if (UnityYAML::to_int(c.get("m_ConditionMode", 1)) == 1) {
+					triggers.push_back(String(c.get("m_ConditionEvent", "")));
+				}
+			}
+			variables_node->call("add_transition_info", String(p_from), String(p_to), triggers);
+		};
+		auto target_of = [&](const UnityYAML::Document &p_t) -> StringName {
+			const int64_t dst = UnityYAML::to_int(Dictionary(p_t.data.get("m_DstState", Dictionary())).get("fileID", 0));
+			if (dst && b.state_names.has(dst)) {
+				return b.state_names[dst];
+			}
+			const int64_t dst_machine = UnityYAML::to_int(Dictionary(p_t.data.get("m_DstStateMachine", Dictionary())).get("fileID", 0));
+			if (dst_machine && b.machine_entry.has(dst_machine)) {
+				return b.machine_entry[dst_machine];
+			}
+			return StringName("End");
+		};
 
-	// Pass 2: transitions.
-	for (const UnityYAML::Document *machine : machines) {
-		Array states = machine->data.get("m_States", Array());
-		for (int i = 0; i < states.size(); i++) {
-			const UnityYAML::Document *st = b.doc_of(Dictionary(states[i]).get("m_State", Variant()));
-			if (!st || !b.state_names.has(st->file_id)) {
-				continue;
+		// Pass 2: transitions.
+		for (const UnityYAML::Document *machine : machines) {
+			Array states = machine->data.get("m_States", Array());
+			for (int i = 0; i < states.size(); i++) {
+				const UnityYAML::Document *st = b.doc_of(Dictionary(states[i]).get("m_State", Variant()));
+				if (!st || !b.state_names.has(st->file_id)) {
+					continue;
+				}
+				const StringName from = b.state_names[st->file_id];
+				Array trans = st->data.get("m_Transitions", Array());
+				for (int k = 0; k < trans.size(); k++) {
+					const UnityYAML::Document *td = b.doc_of(trans[k]);
+					if (!td) {
+						continue;
+					}
+					const StringName to = target_of(*td);
+					if (from == to || sm->has_transition(from, to)) {
+						UnityImportReport::count("animation:transition not converted (to itself or a second one between two states)");
+						continue;
+					}
+					sm->add_transition(from, to, make_transition(*td, from));
+					register_triggers(*td, from, to);
+				}
 			}
-			const StringName from = b.state_names[st->file_id];
-			Array trans = st->data.get("m_Transitions", Array());
-			for (int k = 0; k < trans.size(); k++) {
-				const UnityYAML::Document *td = b.doc_of(trans[k]);
+			// Any State: copied to every state of the machine.
+			Array any = machine->data.get("m_AnyStateTransitions", Array());
+			if (!any.is_empty()) {
+				UnityImportReport::count("animation:Any State transition (copied to every state)", any.size());
+			}
+			for (int k = 0; k < any.size(); k++) {
+				const UnityYAML::Document *td = b.doc_of(any[k]);
 				if (!td) {
 					continue;
 				}
 				const StringName to = target_of(*td);
-				if (from == to || sm->has_transition(from, to)) {
-					UnityImportReport::count("animation:transition not converted (to itself or a second one between two states)");
-					continue;
+				for (const StringName &from : b.all_states) {
+					if (from == to || sm->has_transition(from, to)) {
+						continue;
+					}
+					sm->add_transition(from, to, make_transition(*td, from));
+					register_triggers(*td, from, to);
 				}
-				sm->add_transition(from, to, make_transition(*td, from));
-				register_triggers(*td, from, to);
 			}
 		}
-		// Any State: copied to every state of the machine.
-		Array any = machine->data.get("m_AnyStateTransitions", Array());
-		if (!any.is_empty()) {
-			UnityImportReport::count("animation:Any State transition (copied to every state)", any.size());
-		}
-		for (int k = 0; k < any.size(); k++) {
-			const UnityYAML::Document *td = b.doc_of(any[k]);
-			if (!td) {
-				continue;
-			}
-			const StringName to = target_of(*td);
-			for (const StringName &from : b.all_states) {
-				if (from == to || sm->has_transition(from, to)) {
-					continue;
-				}
-				sm->add_transition(from, to, make_transition(*td, from));
-				register_triggers(*td, from, to);
+		// Entry.
+		if (b.machine_entry.has(root_machine->file_id)) {
+			Ref<AnimationNodeStateMachineTransition> start;
+			start.instantiate();
+			start->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
+			sm->add_transition(StringName("Start"), b.machine_entry[root_machine->file_id], start);
+			if (variables_node) {
+				variables_node->call("add_transition_info", String("Start"), String(b.machine_entry[root_machine->file_id]), PackedStringArray());
 			}
 		}
-	}
-	// Entry.
-	if (b.machine_entry.has(root_machine->file_id)) {
-		Ref<AnimationNodeStateMachineTransition> start;
-		start.instantiate();
-		start->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
-		sm->add_transition(StringName("Start"), b.machine_entry[root_machine->file_id], start);
-		if (variables_node) {
-			variables_node->call("add_transition_info", String("Start"), String(b.machine_entry[root_machine->file_id]), PackedStringArray());
-		}
-	}
-	return sm;
+		return sm;
 	};
 
 	// Layer 0 is the base; every further layer is blended over the layers below (Unity: weight, override or additive,

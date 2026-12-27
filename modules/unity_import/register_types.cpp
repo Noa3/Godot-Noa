@@ -31,6 +31,7 @@
 #include "register_types.h"
 
 #include "resource_importer_unity.h"
+#include "unity_humanoid.h"
 #include "unity_import_report.h"
 #include "unity_meta_settings.h"
 #include "unity_project.h"
@@ -40,7 +41,10 @@
 #include "core/object/class_db.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/import/3d/resource_importer_scene.h"
 #include "editor/project_manager/project_operations.h"
+
+static Ref<UnityHumanoidPostImport> humanoid_plugin;
 
 static void _editor_init() {
 	Ref<ResourceImporterUnityScene> scene_importer;
@@ -58,6 +62,10 @@ static void _editor_init() {
 	Ref<ResourceImporterUnityAudioMixer> mixer_importer;
 	mixer_importer.instantiate();
 	ResourceFormatImporter::get_singleton()->add_importer(mixer_importer);
+
+	// Models whose .meta says Humanoid get Godot's humanoid Bone Map from the Unity avatar.
+	humanoid_plugin.instantiate();
+	ResourceImporterScene::add_post_importer_plugin(humanoid_plugin, true);
 }
 
 void initialize_unity_import_module(ModuleInitializationLevel p_level) {
@@ -85,6 +93,10 @@ void uninitialize_unity_import_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	UnityImportReport::flush(true);
+	if (humanoid_plugin.is_valid()) {
+		ResourceImporterScene::remove_post_importer_plugin(humanoid_plugin);
+		humanoid_plugin.unref();
+	}
 	ProjectOperations::unity_project_detect = nullptr;
 	ProjectOperations::unity_project_prepare = nullptr;
 	EditorFileSystem::first_import_hook = nullptr;

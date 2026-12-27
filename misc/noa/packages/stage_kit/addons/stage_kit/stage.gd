@@ -36,7 +36,7 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 		"studio":
 			var mat := ShaderMaterial.new()
 			mat.shader = load(DIR + "shaders/stage_sky_studio.gdshader")
-			if _is_compatibility():
+			if _is_compatibility() and not _hdr_look():
 				# Its sky light is stored in a 10-bit texture that clips at 1.0: write the sky 4 times darker
 				# and let the light of the sky be 4 times stronger (see the sky shader).
 				mat.set_shader_parameter("radiance_scale", 4.0)
@@ -95,8 +95,8 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 		env.glow_enabled = true
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 		# Compatibility glow is weaker for faint glowing points than Forward+, so "space" gets more gain there.
-		env.glow_intensity = glow.intensity * bloom * (glow.compat_gain if _is_compatibility() else 1.0)
-		env.glow_hdr_threshold = glow.threshold * (0.6 if _is_compatibility() else 1.0)
+		env.glow_intensity = glow.intensity * bloom * (glow.compat_gain if _needs_glow_help() else 1.0)
+		env.glow_hdr_threshold = glow.threshold * (0.6 if _needs_glow_help() else 1.0)
 		env.glow_bloom = 0.0
 		for i in 7:
 			env.set_glow_level(i, 1.0 if i >= glow.first_level else 0.3)
@@ -118,6 +118,17 @@ static func _apply_quality(parent: Node, options: Dictionary) -> void:
 	if Engine.has_singleton("RenderQuality"):
 		var levels := {"low": 1, "medium": 2, "high": 3, "ultra": 4}
 		Engine.get_singleton("RenderQuality").call("set_level", levels.get(options.get("quality", "high"), 3))
+
+
+## Without the project setting rendering/gl_compatibility/hdr_look, the glow of the Compatibility renderer hugs
+## the object and its sky light clips at 1.0: Stage works around both. With the setting it needs no help.
+static func _needs_glow_help() -> bool:
+	return _is_compatibility() and not _hdr_look()
+
+
+## True if the project turned on rendering/gl_compatibility/hdr_look (seven glow levels, floating point sky light).
+static func _hdr_look() -> bool:
+	return bool(ProjectSettings.get_setting("rendering/gl_compatibility/hdr_look", false))
 
 
 static func _is_compatibility() -> bool:

@@ -3321,7 +3321,7 @@
 		</member>
 		<member name="rendering/lights_and_shadows/area_light/shadow_penumbra_from_size" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the soft shadows of an [AreaLight3D] get the shape and size of its rectangle: the penumbra widens with the distance between occluder and receiver in proportion to [member AreaLight3D.area_size], wider along the longer side. If [code]false[/code], the penumbra only follows [member Light3D.light_size] (zero by default, so the shadow stays sharp however large the area is).
-			[b]Note:[/b] Only has an effect if [member Light3D.shadow_blur] is above zero and the positional shadow filter quality is a soft one ([member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality]). Forward+ and Mobile only.
+			[b]Note:[/b] Only has an effect if [member Light3D.shadow_blur] is above zero and the positional shadow filter quality is a soft one ([member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality]). Forward+ and Mobile only (the Compatibility renderer draws no area light shadows at all).
 		</member>
 		<member name="rendering/lights_and_shadows/contact_shadow/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], screen-space contact shadows are enabled. These catch small-scale shadows that shadow maps miss, such as foliage, crevices, and the contact points where objects meet surfaces. Contact shadows are also cast by objects that have their [member GeometryInstance3D.cast_shadow] property set to [constant GeometryInstance3D.SHADOW_CASTING_SETTING_OFF], which can be useful for performance reasons.

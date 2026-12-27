@@ -129,6 +129,10 @@ func _case(name: String, size: Vector2, edge_along_x_axis_of_light: bool, settin
 	print("AREASHADOW %s setting=%s penumbra10_90=%.3f expected=%.3f ratio=%.2f vis_min=%.2f" % [name, "on" if setting else "off", w, expected, w / expected, _min(vis)])
 
 func _ready() -> void:
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		print("AREASHADOW skipped: the Compatibility renderer draws no area light shadows (upstream limit, see AreaLight3D), nothing to measure")
+		get_tree().quit()
+		return
 	var shot := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):

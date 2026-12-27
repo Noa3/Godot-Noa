@@ -350,6 +350,47 @@ TEST_CASE("[UIToolkit][SceneTree] Flex layout") {
 	memdelete(root);
 }
 
+TEST_CASE("[UIToolkit][SceneTree] An auto-sized container grows to its children with a fixed size") {
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Element::set_inline_style(root, "width: 200px; height: 400px; align-items: flex-start");
+	VisualElement *panel = _box(root, "padding: 5px");
+	VisualElement *a = _box(panel, "height: 30px");
+	VisualElement *b = _box(panel, "height: 40px");
+	VisualElement *row = _box(panel, "flex-direction: row; width: 120px");
+	VisualElement *c = _box(row, "height: 50px; width: 60px");
+	StyleEngine::restyle(root);
+	root->set_size(Size2(200, 400));
+	SceneTree::get_singleton()->process(0);
+
+	CHECK_MESSAGE(a->get_size().y == doctest::Approx(30), "A child with a fixed height is not squeezed by the auto-sized parent.");
+	CHECK(b->get_size().y == doctest::Approx(40));
+	CHECK(c->get_size().y == doctest::Approx(50));
+	CHECK_MESSAGE(panel->get_size().y == doctest::Approx(5 + 30 + 40 + 50 + 5), "The container height is the sum of its children's heights.");
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] A ProgressBar and a Label keep a fixed height in a column") {
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse(".player { width: 320px; padding: 12px 16px; }\n.bar { height: 16px; margin: 3px 0; background-color: rgba(0, 0, 0, 0.55); border-radius: 8px; }");
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse("<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:VisualElement class=\"player\"><ui:Label text=\"Ada\"/><ui:ProgressBar name=\"hp\" class=\"bar\" value=\"50\"/><ui:ProgressBar name=\"mana\" class=\"bar\" value=\"20\"/></ui:VisualElement></ui:UXML>") == OK);
+	VisualElement *root = asset->instantiate();
+	REQUIRE(root != nullptr);
+	Element::add_style_sheet(root, sheet);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	StyleEngine::restyle(root);
+	root->set_size(Size2(400, 300));
+	SceneTree::get_singleton()->process(0);
+	Control *hp = StyleEngine::query(root, "#hp");
+	REQUIRE(hp != nullptr);
+	CHECK(Element::get_style(hp)->height.value == doctest::Approx(16));
+	CHECK(hp->get_size().y == doctest::Approx(16));
+	memdelete(root);
+}
+
 TEST_CASE("[UIToolkit][SceneTree] UIDocument builds the tree and scales") {
 	Ref<VisualTreeAsset> asset;
 	asset.instantiate();

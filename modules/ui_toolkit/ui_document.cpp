@@ -34,6 +34,8 @@
 #include "ui_style_engine.h"
 
 #include "core/object/callable_mp.h"
+#include "core/input/input_event.h"
+#include "core/input/input_map.h"
 #include "core/object/class_db.h"
 #include "scene/gui/base_button.h"
 #include "scene/main/viewport.h"
@@ -269,6 +271,8 @@ void UIDocument::_do_rebuild() {
 	Element::set_style_sheets(root, ordered);
 
 	root->set_anchors_preset(PRESET_TOP_LEFT);
+	// Like Unity's root element: the empty area of a document does not block the documents and the game below it.
+	root->set_mouse_filter(MOUSE_FILTER_IGNORE);
 	if (data_source.get_type() != Variant::NIL) {
 		UITK::Binding::set_data_source(root, data_source);
 	}
@@ -321,6 +325,38 @@ Rect2 UIDocument::_get_safe_margins() const {
 	const Vector2 top_left = Vector2(MAX(0, safe.position.x - screen_rect.position.x), MAX(0, safe.position.y - screen_rect.position.y)) * to_node;
 	const Vector2 bottom_right = Vector2(MAX(0, screen_rect.get_end().x - safe.get_end().x), MAX(0, screen_rect.get_end().y - safe.get_end().y)) * to_node;
 	return Rect2(top_left, bottom_right);
+}
+
+// Unity's default navigation maps Submit to the south button and Cancel to the east button of a gamepad. Godot's built-in
+// ui_accept and ui_cancel have no gamepad button, so documents add them when the project did not bind one itself.
+static void _ensure_gamepad_actions() {
+	InputMap *map = InputMap::get_singleton();
+	if (map == nullptr) {
+		return;
+	}
+	const struct {
+		const char *action;
+		JoyButton button;
+	} wanted[] = { { "ui_accept", JoyButton::A }, { "ui_cancel", JoyButton::B } };
+	for (const auto &w : wanted) {
+		if (!map->has_action(w.action)) {
+			continue;
+		}
+		bool has_gamepad = false;
+		const List<Ref<InputEvent>> *events = map->action_get_events(w.action);
+		for (const Ref<InputEvent> &e : *events) {
+			if (Object::cast_to<InputEventJoypadButton>(e.ptr()) != nullptr) {
+				has_gamepad = true;
+				break;
+			}
+		}
+		if (!has_gamepad) {
+			Ref<InputEventJoypadButton> event;
+			event.instantiate();
+			event->set_button_index(w.button);
+			map->action_add_event(w.action, event);
+		}
+	}
 }
 
 static Control *_first_focusable(Control *p_node) {
@@ -377,6 +413,7 @@ void UIDocument::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			set_process_unhandled_input(true);
+			_ensure_gamepad_actions();
 			// Built right away so root_visual_element exists in the scripts' _ready(), like Unity's OnEnable.
 			_do_rebuild();
 		} break;

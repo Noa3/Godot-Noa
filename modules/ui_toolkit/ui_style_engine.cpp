@@ -699,7 +699,10 @@ void StyleEngine::_apply_to_control(Control *p_element, const UIComputedStyle &p
 		Color fill_color(0.23f, 0.47f, 0.73f, 1.0f);
 		HashMap<String, String>::ConstIterator fill_var = p_style.variables.find("--fill-color");
 		if (fill_var != p_style.variables.end()) {
-			parse_color(fill_var->value, fill_color);
+			String resolved, error;
+			if (substitute_variables(fill_var->value, p_style.variables, resolved, error)) {
+				parse_color(resolved, fill_color);
+			}
 		}
 		fill->set_bg_color(fill_color);
 		for (int corner = 0; corner < 4; corner++) {

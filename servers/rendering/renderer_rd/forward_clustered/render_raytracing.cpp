@@ -2576,6 +2576,22 @@ static float _def_real(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
 	return (int)u.default_value.size() > idx ? u.default_value[idx].real : 0.0f;
 }
 
+// Default of a vec3/vec4 uniform component. Like the rasterizer's UBO fill, the default of a source_color uniform is
+// converted from sRGB to linear (alpha is not), and a source_color uniform without default is opaque black.
+static float _def_color(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
+	if (u.hint != ShaderLanguage::ShaderNode::Uniform::HINT_SOURCE_COLOR) {
+		return _def_real(u, idx);
+	}
+	if (u.default_value.is_empty()) {
+		return idx == 3 ? 1.0f : 0.0f;
+	}
+	if (idx >= 3) {
+		return _def_real(u, idx);
+	}
+	const Color c = Color(_def_real(u, 0), _def_real(u, 1), _def_real(u, 2)).srgb_to_linear();
+	return idx == 0 ? c.r : (idx == 1 ? c.g : c.b);
+}
+
 static int32_t _def_sint(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
 	return (int)u.default_value.size() > idx ? u.default_value[idx].sint : 0;
 }
@@ -2641,9 +2657,9 @@ static void pack_uniform(const ShaderLanguage::ShaderNode::Uniform &u, const Var
 				fv[1] = c.g;
 				fv[2] = c.b;
 			} else {
-				fv[0] = _def_real(u, 0);
-				fv[1] = _def_real(u, 1);
-				fv[2] = _def_real(u, 2);
+				fv[0] = _def_color(u, 0);
+				fv[1] = _def_color(u, 1);
+				fv[2] = _def_color(u, 2);
 			}
 			memcpy(dst, fv, 12);
 		} break;
@@ -2666,7 +2682,7 @@ static void pack_uniform(const ShaderLanguage::ShaderNode::Uniform &u, const Var
 				fv[3] = (float)v.w;
 			} else {
 				for (int i = 0; i < 4; i++) {
-					fv[i] = _def_real(u, i);
+					fv[i] = _def_color(u, i);
 				}
 			}
 			memcpy(dst, fv, 16);

@@ -40,8 +40,10 @@ undoable (Undo/Redo) and written by **Save** together with the pictures.
 
 With no figure open the Studio shows a start screen: open a figure, make one from a layered PSD, or try the Hana demo (a flat picture cannot be
 rigged as it is: it needs its parts on separate layers). The side panel is a path of four steps, **Layers, Rig, Motion, Test**; Rig has the
-sections Start (add the rig from layer names, check the deformation), Key shapes and Physics, Motion has Faces (expressions) and Motions, Test has the
-sliders. **Notes** and **AI helper** are buttons at the side. The groups the presets make (Head turn, Blink, ...) are folded away in the layer list.
+sections Start (add the rig from layer names, check the deformation), Key shapes and Physics, Motion has Faces (expressions) and Motions, Test lets the
+figure live at once (blinking, breathing, the calm idle, eyes that follow the mouse, a spoken sample) above the sliders. **Notes** and **AI helper** are buttons at the side.
+The groups the presets make (Head turn, Blink, ...) and groups around a single layer are folded away in the layer list; the list is shown in the Layers and Rig steps
+only (the **Layer list** button hides it), the motion timeline sits below the figure over its full width, and **Maximise** gives the Studio the whole editor window.
 The **Advanced** switch (remembered in the Editor Settings, `puppeteer/studio/advanced`) shows the expert controls: rig groups, deformers and masks,
 PSD watching, the `.iki` export and the names (ids) of layers.
 

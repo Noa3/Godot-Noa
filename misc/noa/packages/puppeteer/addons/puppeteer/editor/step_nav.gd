@@ -77,6 +77,11 @@ func step_ids() -> Array:
 	return _steps.map(func(s: Dictionary) -> String: return s["id"])
 
 
+## The ids of the step buttons that look pressed (exactly one, or none while a side page is shown).
+func active_steps() -> Array:
+	return _steps.filter(func(st: Dictionary) -> bool: return (st["button"] as Button).button_pressed).map(func(st: Dictionary) -> String: return st["id"])
+
+
 func current_step() -> String:
 	return String(_steps[_current_step]["id"]) if _current_step >= 0 else ""
 
@@ -109,7 +114,9 @@ func _select_step(index: int, section: int) -> void:
 	_building = true
 	_current_step = index
 	var step: Dictionary = _steps[index]
-	(step["button"] as Button).set_pressed_no_signal(true)
+	# set_pressed_no_signal does not unpress the other buttons of a ButtonGroup: exactly one step is shown as active
+	for i in _steps.size():
+		(_steps[i]["button"] as Button).set_pressed_no_signal(i == index)
 	for c in _section_box.get_children():
 		_section_box.remove_child(c)
 		c.queue_free()
@@ -142,5 +149,6 @@ func _show_page(page: Control) -> void:
 	if is_side:
 		for st: Dictionary in _steps:
 			(st["button"] as Button).set_pressed_no_signal(false)
+		_current_step = -1
 	_tabs.current_tab = page.get_index()
 	page_selected.emit(page)

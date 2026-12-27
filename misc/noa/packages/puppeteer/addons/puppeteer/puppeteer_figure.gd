@@ -59,6 +59,9 @@ signal motion_finished(motion: String)
 		random_seed = v
 		_reseed()
 
+## Lets the life behaviors run inside the editor (not saved). The Studio uses it for the "Test" step.
+var preview_life := false
+
 @export var calm_idle := false:
 	set(v):
 		calm_idle = v
@@ -177,9 +180,15 @@ func _process(delta: float) -> void:
 var _current_motion := ""
 
 
+## True while the life behaviors (blink, breath, idle, mouse, voice) run: in a game always, in the editor only when
+## [member preview_life] is set. The Studio sets it on its Test step.
+func _life_runs() -> bool:
+	return preview_life or not Engine.is_editor_hint()
+
+
 func _auto_behaviours(delta: float) -> void:
 	var std := _backend.get_standard_parameters()
-	if auto_blink and std.has("eye_open_left") and std.has("eye_open_right") and not Engine.is_editor_hint():
+	if auto_blink and std.has("eye_open_left") and std.has("eye_open_right") and _life_runs():
 		_blink_timer -= delta
 		if _blink_phase < 0.0 and _blink_timer <= 0.0:
 			_blink_phase = 0.0
@@ -191,10 +200,10 @@ func _auto_behaviours(delta: float) -> void:
 			if _blink_phase >= 1.0:
 				_blink_phase = -1.0
 				_blink_timer = blink_interval * _rng.randf_range(0.6, 1.4)
-	if auto_breath and std.has("breath") and not Engine.is_editor_hint():
+	if auto_breath and std.has("breath") and _life_runs():
 		_breath_time += delta
 		_backend.set_parameter(std["breath"], 0.5 + 0.5 * sin(_breath_time * TAU / 3.6))
-	if look_at_mouse and not Engine.is_editor_hint() and is_inside_tree():
+	if look_at_mouse and _life_runs() and is_inside_tree():
 		var local := get_local_mouse_position()
 		var r := _backend.get_rect()
 		var half := maxf(1.0, maxf(r.size.x, r.size.y) * 0.5)
@@ -205,11 +214,11 @@ func _auto_behaviours(delta: float) -> void:
 				var def := _find_parameter(std[pair[0]])
 				if def != null:
 					_backend.set_parameter(std[pair[0]], lerpf(def.default_value, def.max_value if pair[1] > 0.0 else def.min_value, absf(pair[1])))
-	if calm_idle and not Engine.is_editor_hint():
+	if calm_idle and _life_runs():
 		_apply_idle(delta, std)
-	if _voice_active and not Engine.is_editor_hint():
+	if _voice_active and _life_runs():
 		_apply_voice(std)
-	elif not lip_sync_bus.is_empty() and std.has("mouth_open") and not Engine.is_editor_hint():
+	elif not lip_sync_bus.is_empty() and std.has("mouth_open") and _life_runs():
 		var bus := AudioServer.get_bus_index(lip_sync_bus)
 		if bus >= 0:
 			var db := maxf(AudioServer.get_bus_peak_volume_left_db(bus, 0), AudioServer.get_bus_peak_volume_right_db(bus, 0))

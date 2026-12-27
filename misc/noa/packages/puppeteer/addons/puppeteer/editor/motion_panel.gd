@@ -24,47 +24,71 @@ var _save_dialog: FileDialog
 var _playing := false
 
 
+## The timeline with its playhead and the "Key sliders here" button. The Studio puts it below the figure over the full width; a panel
+## used alone keeps it at its end.
+var timeline_box: VBoxContainer
+## False hides the timeline (the Studio shows it only while the Motions page is open).
+var timeline_active := true:
+	set(v):
+		timeline_active = v
+		_update_timeline_visible()
+var _details: VBoxContainer
+
+
 func _init() -> void:
 	name = "Motions"
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.text = "A motion changes sliders over time."
 	add_child(_status)
-	_list_motions = _list(70)
+	_list_motions = _list(24, null, true)
 	_list_motions.item_selected.connect(func(_i: int) -> void: _show_selected())
-	_name_edit = LineEdit.new()
-	_name_edit.placeholder_text = "name, for example wave"
-	_row("New", _name_edit)
 	var row := HBoxContainer.new()
-	row.add_child(_button("Add", "Make an empty motion with this name", _on_add))
-	row.add_child(_button("Remove", "Remove the selected motion", _on_remove))
 	_play = _button("Play", "Play the selected motion on the figure with an AnimationPlayer; press again to stop", _on_play)
+	_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_play)
-	row.add_child(_button("Save as Animation...", "Write the motion as a Godot Animation (.tres) for your own AnimationPlayer", _on_save_animation))
+	row.add_child(_button("Remove", "Remove the selected motion", _on_remove))
 	add_child(row)
+	_name_edit = LineEdit.new()
+	_name_edit.placeholder_text = "name of a new motion, for example wave"
+	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var new_row := HBoxContainer.new()
+	new_row.add_child(_name_edit)
+	new_row.add_child(_button("Add", "Make an empty motion with this name", _on_add))
+	add_child(new_row)
+	# everything below is only shown when a motion is selected
+	_details = VBoxContainer.new()
+	_details.visible = false
+	add_child(_details)
 	_length = _spin(0.1, 600.0, 0.05, " s")
-	_row("Length", _length, "Seconds. Cannot be shorter than the last key.")
+	_detail_row("Length", _length, "Seconds. Cannot be shorter than the last key.")
 	_loop = CheckBox.new()
 	_loop.text = "Loop"
-	add_child(_loop)
+	_details.add_child(_loop)
 	_fade_in = _spin(0.0, 600.0, 0.05, " s")
-	_row("Fade in", _fade_in, "Seconds to blend in over the slider values")
+	_detail_row("Fade in", _fade_in, "Seconds to blend in over the slider values")
 	_fade_out = _spin(0.0, 600.0, 0.05, " s")
-	_row("Fade out", _fade_out, "Seconds to blend out at the end")
+	_detail_row("Fade out", _fade_out, "Seconds to blend out at the end")
 	for s: SpinBox in [_length, _fade_in, _fade_out]:
 		s.value_changed.connect(_on_value_changed.bind(s))
 	_loop.toggled.connect(func(on: bool) -> void:
 		if not _building and document != null:
 			document.set_motion_value(_selected_meta(_list_motions), "loop", 1.0 if on else 0.0))
+	_details.add_child(_button("Save as Animation...", "Write the motion as a Godot Animation (.tres) for your own AnimationPlayer", _on_save_animation))
+	timeline_box = VBoxContainer.new()
+	timeline_box.visible = false
+	add_child(timeline_box) # alone, the timeline is at the end of the panel; the Studio moves it below the figure
 	_timeline = PuppeteerTimelineView.new()
 	_timeline.time_changed.connect(_on_time_changed)
-	add_child(_timeline)
+	timeline_box.add_child(_timeline)
+	var trow := HBoxContainer.new()
 	_time_label = Label.new()
-	add_child(_time_label)
-	var krow := HBoxContainer.new()
-	krow.add_child(_button("Key sliders here", "Put a key at the playhead for every slider that is not at its default or already has a curve", _on_key_here))
-	add_child(krow)
-	_curves = _list(70)
+	_time_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trow.add_child(_time_label)
+	trow.add_child(_button("Key sliders here", "Put a key at the playhead for every slider that is not at its default or already has a curve", _on_key_here))
+	timeline_box.add_child(trow)
+	_details.add_child(_wrapped_label("The curves of the motion (the timeline is below the figure):"))
+	_curves = _list(24, _details, true)
 	_curves.item_selected.connect(func(_i: int) -> void: _show_curve())
 	_interp = OptionButton.new()
 	for i in PuppeteerAnimEdits.INTERPS:
@@ -72,12 +96,30 @@ func _init() -> void:
 	_interp.item_selected.connect(func(i: int) -> void:
 		if not _building and document != null:
 			document.set_curve_interp(_selected_meta(_list_motions), _selected_meta(_curves), _interp.get_item_text(i)))
-	_row("Curve", _interp, "linear or smooth between keys")
-	_keys = _list(60)
+	_detail_row("Curve", _interp, "linear or smooth between keys")
+	_keys = _list(24, _details, true)
 	var crow := HBoxContainer.new()
 	crow.add_child(_button("Remove key", "Remove the selected key of the selected curve", _on_remove_key))
 	crow.add_child(_button("Remove curve", "Remove the selected curve", _on_remove_curve))
-	add_child(crow)
+	_details.add_child(crow)
+
+
+func _update_timeline_visible() -> void:
+	if timeline_box != null:
+		timeline_box.visible = timeline_active and not _motion().is_empty()
+
+
+func _wrapped_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+func _detail_row(label_text: String, control: Control, tip := "") -> void:
+	var row := _row(label_text, control, tip)
+	remove_child(row)
+	_details.add_child(row)
 
 
 ## The preview player is made when it is needed: the editor takes a panel out of the tree and puts it back (at start-up, when
@@ -127,6 +169,9 @@ func _show_selected() -> void:
 	_building = true
 	var m := _motion()
 	var has := not m.is_empty()
+	_details.visible = has
+	_update_timeline_visible()
+	_play.disabled = not has
 	for s: SpinBox in [_length, _fade_in, _fade_out]:
 		s.editable = has
 	_loop.disabled = not has

@@ -25,10 +25,15 @@ func _initialize() -> void:
 	check(not studio._tabs.tabs_visible, "the tab bar is hidden: the steps are the navigation")
 	check(not studio._iki_btn.visible and not studio._groups_check.visible and not studio._rig_menu.visible, "expert controls are hidden by default")
 	check(studio._psd_btn.disabled, "there is nothing to update without a figure")
+	check(studio._next_btns.size() == 2 and studio._next_btns[0].disabled and studio._next_btns[1].disabled, "the Next buttons are off without a figure")
+	check(not studio._layers_hint.visible and not studio._layers_info.text.contains("left"), "the Layers page does not talk about a list when there is none: %s" % studio._layers_info.text)
+	check(studio._nav.active_steps() == ["layers"], "exactly one step looks active: %s" % str(studio._nav.active_steps()))
+	check(studio._speak_btn.disabled, "the sample cannot be spoken without a figure")
 
 	check(studio.open_figure("res://addons/puppeteer/demo/hana/hana.puppet"), "Hana opens")
 	await process_frame
 	check(not studio._start.visible, "the start screen goes away when a figure is open")
+	check(not studio._next_btns[0].disabled and studio._psd_btn.text.begins_with("Update from "), "with a figure Next is on and the button names the source: %s" % studio._psd_btn.text)
 	check(studio._layers_info.text.begins_with("21 layers") or studio._layers_info.text.contains("layers"), "the Layers page tells what it has: %s" % studio._layers_info.text)
 
 	# rig groups are folded away
@@ -39,7 +44,13 @@ func _initialize() -> void:
 			presets += 1
 	check(presets > 10, "Hana has rig groups made by presets (%d)" % presets)
 	var all_nodes: int = studio.document.document["nodes"].size()
-	check(shown == all_nodes - presets, "the tree shows layers and real groups only: %d of %d, %d folded" % [shown, all_nodes, presets])
+	var single := 0 # a group around one layer is folded too
+	for n: Dictionary in studio.document.document["nodes"]:
+		if String(n["type"]) == "part" and String(n.get("preset", "")) == "" and studio.document.children_of(String(n["id"])).size() == 1:
+			single += 1
+			check(not studio._items.has(n["id"]), "the group around one layer is not in the tree: %s" % n["id"])
+	check(single > 0, "Hana has groups around one layer (%d)" % single)
+	check(shown == all_nodes - presets - single, "the tree shows layers and real groups only: %d of %d, %d preset groups and %d single groups folded" % [shown, all_nodes, presets, single])
 	check(studio._items.has("head.eye_l") and not studio._items.has("preset_blink"), "a layer is in the tree, a preset group is not")
 	studio._groups_check.button_pressed = true
 	await process_frame
@@ -71,6 +82,51 @@ func _initialize() -> void:
 	check(PuppeteerStudio.load_advanced(), "and it is remembered")
 	studio._adv_check.button_pressed = false
 	check(not studio._iki_btn.visible and not PuppeteerStudio.load_advanced(), "switching it off hides them again")
+
+	# one active step, the layer list only in Layers and Rig, the timeline only on the Motions page
+	for step: String in ["layers", "rig", "motion", "test"]:
+		studio._nav.select(step)
+		check(studio._nav.active_steps() == [step], "only %s looks active: %s" % [step, str(studio._nav.active_steps())])
+		var list_step := step == "layers" or step == "rig"
+		check(studio._tree_box.visible == list_step, "the layer list is %s in %s" % ["shown" if list_step else "hidden", step])
+	studio._nav.select("rig")
+	studio._list_btn.button_pressed = false
+	studio._update_layout()
+	check(not studio._tree_box.visible, "the layer list can be folded away")
+	studio._list_btn.button_pressed = true
+	studio._update_layout()
+	studio._nav.select("motion", 1)
+	studio.document.add_motion("wave", 2.0, false)
+	await process_frame
+	studio.motion_panel._select_by_meta(studio.motion_panel._list_motions, "wave")
+	studio.motion_panel._show_selected()
+	check(studio.motion_panel.timeline_box.get_parent() == studio._centre and studio.motion_panel.timeline_box.visible, "the timeline is below the figure on the Motions page")
+	check(studio.motion_panel._details.visible and not studio.motion_panel.timeline_box.get_parent() == studio.motion_panel, "the details show for a selected motion")
+	studio._nav.select("motion", 0)
+	check(not studio.motion_panel.timeline_box.visible, "the timeline is hidden on the other pages")
+	studio._nav.select("motion", 1)
+	studio.motion_panel._list_motions.deselect_all()
+	studio.motion_panel._show_selected()
+	check(not studio.motion_panel._details.visible and not studio.motion_panel.timeline_box.visible, "without a selected motion the details and the timeline are folded away")
+
+	# the Test step: life runs only there
+	var f: PuppeteerFigure = studio.view.figure
+	check(not f.preview_life and not f.calm_idle and not f.auto_blink, "no life outside the Test step")
+	studio._nav.select("test")
+	check(f.preview_life and f.auto_blink and f.auto_breath and f.calm_idle and not f.look_at_mouse, "the Test step starts blink, breath and the calm idle")
+	var std := f.get_backend().get_standard_parameters()
+	f._process(0.9)
+	check(absf(f.get_parameter(String(std["breath"])) - 1.0) < 0.05, "the figure breathes in the editor while testing")
+	studio._life_checks["mouse"].button_pressed = true
+	check(f.look_at_mouse, "Eyes follow the mouse can be switched on")
+	studio._life_checks["mouse"].button_pressed = false
+	studio._on_speak()
+	check(studio._speaker.is_speaking(), "Speak a sample plays the sound")
+	f._process(0.05)
+	studio._nav.select("rig")
+	check(not studio._speaker.is_speaking() and not f.preview_life and not f.calm_idle, "leaving the Test step stops the life and the sample")
+	var sample := PuppeteerStudio.make_sample()
+	check(sample.data.size() > 22050 * 2 and sample.format == AudioStreamWAV.FORMAT_16_BITS, "the sample is a made-up sound of about two seconds")
 
 	# nothing is cut: the nav fits the panel
 	studio.size = Vector2(1280, 720)

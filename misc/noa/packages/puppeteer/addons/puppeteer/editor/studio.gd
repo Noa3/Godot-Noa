@@ -67,6 +67,15 @@ var _psd_pending := false # a changed PSD waits for the person (unsaved changes)
 var _timer: Timer
 var _rig_menu: MenuButton
 var _iki_dialog: FileDialog
+var _tree_box: VBoxContainer
+var _list_btn: Button # shows or hides the layer list (Layers and Rig steps only)
+var _max_btn: Button
+var _centre: VBoxContainer # the figure with the motion timeline below it
+var _next_btns: Array[Button] = []
+var _life_checks := {} # "blink" | "breath" | "idle" | "mouse" -> CheckBox
+var _speak_btn: Button
+var _speaker: PuppeteerSpeaker
+var _layers_hint: Label
 
 enum RigItem { LATTICE_3, LATTICE_5, CURVE_H, CURVE_V, GROUP, REMOVE, PRESETS, OCCLUDE, UNOCCLUDE, MASK_ONLY, CHECK, PRESET_FIRST = 100 }
 
@@ -89,11 +98,18 @@ func _init() -> void:
 	bar.add_child(_redo_btn)
 	bar.add_child(VSeparator.new())
 	bar.add_child(_button("Fit", "Show the whole figure", func() -> void: view.frame_figure(), "CenterView"))
+	_list_btn = _button("Layer list", "Show or hide the list of layers (it is shown in the Layers and Rig steps)", func() -> void: _update_layout(), "AnimationTrackList")
+	_list_btn.toggle_mode = true
+	_list_btn.button_pressed = true
+	bar.add_child(_list_btn)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer)
 	_iki_btn = _button("Save as .iki...", "Save a copy for tools that read the Iki format; the report says what it cannot carry", _show_save_iki, "Save")
 	bar.add_child(_iki_btn)
+	_max_btn = _button("Maximize", "Give the Studio the whole editor window (hides the docks); press again to go back", _on_maximise, "DistractionFree")
+	_max_btn.toggle_mode = true
+	bar.add_child(_max_btn)
 	_adv_check = CheckButton.new()
 	_adv_check.text = "Advanced"
 	_adv_check.tooltip_text = "Show the expert controls: rig groups in the layer list, deformers and masks, PSD watching, .iki export, names (ids) of layers"
@@ -116,9 +132,10 @@ func _init() -> void:
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(split)
 	var tree_box := VBoxContainer.new()
+	_tree_box = tree_box
 	split.add_child(tree_box)
 	_tree = Tree.new()
-	_tree.custom_minimum_size = Vector2(190, 0)
+	_tree.custom_minimum_size = Vector2(150, 0)
 	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tree.columns = 2
 	_tree.set_column_expand(1, false)
@@ -137,13 +154,18 @@ func _init() -> void:
 	var inner := HSplitContainer.new()
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	split.add_child(inner)
+	_centre = VBoxContainer.new()
+	_centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_centre.add_theme_constant_override("separation", 4)
+	inner.add_child(_centre)
 	view = PuppeteerStudioView.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.picked.connect(_on_view_picked)
-	inner.add_child(view)
+	_centre.add_child(view)
 	_build_start_screen()
 	var side := VBoxContainer.new()
-	side.custom_minimum_size = Vector2(340, 0)
+	side.custom_minimum_size = Vector2(300, 0)
 	inner.add_child(side)
 	_nav = PuppeteerStepNav.new()
 	side.add_child(_nav)
@@ -156,9 +178,17 @@ func _init() -> void:
 	scroll.name = "Parameters"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_params_page = scroll
+	var test_box := _page_box()
+	scroll.add_child(test_box)
+	_make_life_box(test_box)
+	var slider_head := Label.new()
+	slider_head.text = "Sliders"
+	slider_head.add_theme_font_size_override("font_size", 15)
+	slider_head.add_theme_color_override("font_color", _accent())
+	test_box.add_child(slider_head)
 	_params_box = VBoxContainer.new()
 	_params_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_params_box)
+	test_box.add_child(_params_box)
 	_tabs.add_child(scroll)
 	keys = PuppeteerKeyPanel.new()
 	keys.view = view
@@ -197,10 +227,18 @@ func _init() -> void:
 	_nav.add_step("layers", "Layers", "1. The parts of the figure: where they come from and which are shown", _icon("Image"), [["Layers", _layers_page]])
 	_nav.add_step("rig", "Rig", "2. Give the layers sliders: head turn, blink, mouth, key shapes, springs", _icon("Skeleton2D"), [["Start", _rig_page], ["Key shapes", keys], ["Physics", physics_panel.get_parent()]])
 	_nav.add_step("motion", "Motion", "3. Faces (expressions) and motions that change sliders over time", _icon("Animation"), [["Faces", expression_panel.get_parent()], ["Motions", motion_panel.get_parent()]])
-	_nav.add_step("test", "Test", "4. Move the sliders and look at the figure", _icon("Play"), [["Sliders", _params_page]])
+	_nav.add_step("test", "Test", "4. See the figure alive: blink, breath, idle, eyes that follow the mouse, a spoken sample, and the sliders", _icon("Play"), [["Play", _params_page]])
 	_nav.add_side("Notes", "Notes pinned on a frame of the figure", _icon("Edit"), notes_panel.get_parent())
 	_nav.add_side("AI helper", "Optional: let an AI agent of your own choice work on the figure", _icon("NodeInfo"), helper_panel.get_parent())
-	_nav.page_selected.connect(func(_p: Control) -> void: pass)
+	motion_panel.remove_child(motion_panel.timeline_box)
+	_centre.add_child(motion_panel.timeline_box)
+	motion_panel.timeline_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	motion_panel.timeline_active = false
+	_nav.page_selected.connect(_on_page_selected)
+	_speaker = PuppeteerSpeaker.new()
+	_speaker.name = "SamplePlayer"
+	_speaker.figure = view.figure
+	add_child(_speaker)
 
 	_status = Label.new()
 	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -379,10 +417,11 @@ func _scroll_page(page_name: String, content: Control) -> ScrollContainer:
 
 func _make_layers_page() -> Control:
 	var box := _page_box()
-	box.add_child(_wrapped("The layers of the figure are in the list on the left. Tick a layer to show or hide it, click it to select it."))
+	_layers_hint = _wrapped("Tick a layer in the layer list to show or hide it, click it to select it.")
+	box.add_child(_layers_hint)
 	_layers_info = _wrapped("")
 	box.add_child(_layers_info)
-	_psd_btn = _button("Update from the source now", "Read the PSD (or layers.json) the figure was made from again and merge it into the figure. You can undo it.", _on_update_psd, "Reload")
+	_psd_btn = _button("Update from the source", "Read the PSD (or layers.json) the figure was made from again and merge it into the figure. You can undo it.", _on_update_psd, "Reload")
 	box.add_child(_psd_btn)
 	_watch = CheckBox.new()
 	_watch.text = "Update by itself when the PSD is saved"
@@ -392,6 +431,7 @@ func _make_layers_page() -> Control:
 	_advanced_nodes.append(_watch)
 	box.add_child(_watch)
 	var next := _button("Next: rig the figure", "Go to step 2", func() -> void: _nav.select("rig"), "Forward")
+	_next_btns.append(next)
 	box.add_child(next)
 	return _scroll_page("Layers", box)
 
@@ -429,8 +469,120 @@ func _make_rig_page() -> Control:
 	_rig_menu.visible = false
 	_advanced_nodes.append(_rig_menu)
 	box.add_child(_rig_menu)
-	box.add_child(_button("Next: motions", "Go to step 3", func() -> void: _nav.select("motion"), "Forward"))
+	var next_motion := _button("Next: motions", "Go to step 3", func() -> void: _nav.select("motion"), "Forward")
+	_next_btns.append(next_motion)
+	box.add_child(next_motion)
 	return _scroll_page("Rig", box)
+
+
+## The "Play" box at the top of the Test step: life that runs at once, and a spoken sample.
+func _make_life_box(box: VBoxContainer) -> void:
+	var head := Label.new()
+	head.text = "Life"
+	head.add_theme_font_size_override("font_size", 15)
+	head.add_theme_color_override("font_color", _accent())
+	box.add_child(head)
+	var texts := {
+		"blink": ["Blinks", "The eyes blink every few seconds", true],
+		"breath": ["Breathes", "Slow breathing", true],
+		"idle": ["Calm idle", "Slow glances and small head gestures", true],
+		"mouse": ["Eyes follow the mouse", "The eyes and the head follow the pointer (the calm idle rests meanwhile)", false],
+	}
+	for key: String in texts:
+		var c := CheckBox.new()
+		c.text = texts[key][0]
+		c.tooltip_text = texts[key][1]
+		c.button_pressed = texts[key][2]
+		c.toggled.connect(func(_on: bool) -> void: _apply_life())
+		_life_checks[key] = c
+		box.add_child(c)
+	_speak_btn = _button("Speak a sample", "Plays a short made-up sound and moves the mouth with it, as a figure does that speaks in a game", _on_speak, "Play")
+	box.add_child(_speak_btn)
+
+
+## Starts or stops the life behaviors of the figure on screen: they run only while the Test step is shown, and the figure goes
+## back to the slider values when it is left.
+func _apply_life() -> void:
+	var on := _nav != null and _nav.current_page() == _params_page
+	var f := view.figure
+	var was := f.preview_life
+	f.preview_life = on
+	f.auto_blink = on and _life_checks["blink"].button_pressed
+	f.auto_breath = on and _life_checks["breath"].button_pressed
+	f.calm_idle = on and _life_checks["idle"].button_pressed
+	f.look_at_mouse = on and _life_checks["mouse"].button_pressed
+	if not on:
+		_speaker.stop()
+		if was:
+			_restore_sliders()
+
+
+## Puts every parameter of the figure on screen back to its slider.
+func _restore_sliders() -> void:
+	if document == null:
+		return
+	for p: Dictionary in document.document.get("parameters", []):
+		view.figure.set_parameter(String(p["id"]), float(_values.get(String(p["id"]), p["default"])))
+
+
+func _on_speak() -> void:
+	if document == null:
+		return
+	_speaker.figure = view.figure
+	view.figure.preview_life = true
+	if _speaker.is_speaking():
+		_speaker.stop()
+		_set_status("Sample stopped.")
+	else:
+		_speaker.speak(make_sample())
+		_set_status("Speaking a sample: the mouth follows the loudness of the sound.")
+
+
+## A made-up sound of about two seconds (a voiced tone in five syllables) for the Test step. Made by code, so nothing is shipped.
+static func make_sample() -> AudioStreamWAV:
+	var rate := 22050
+	var seconds := 2.2
+	var count := int(rate * seconds)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var syllables := [[0.05, 0.38, 130.0], [0.50, 0.30, 150.0], [0.88, 0.45, 120.0], [1.45, 0.25, 160.0], [1.80, 0.38, 125.0]]
+	for i in count:
+		var t := float(i) / rate
+		var v := 0.0
+		for s: Array in syllables:
+			var u := (t - float(s[0])) / float(s[1])
+			if u >= 0.0 and u < 1.0:
+				var env := sin(u * PI)
+				env *= env
+				var f := float(s[2]) * (1.0 + 0.15 * u)
+				v += env * (sin(TAU * f * t) + 0.5 * sin(TAU * 2.0 * f * t) + 0.25 * sin(TAU * 3.0 * f * t)) * 0.45
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 30000.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
+## Which side panels the layout shows: the layer list in the Layers and Rig steps (when it is not switched off), the timeline
+## below the figure on the Motions page.
+func _update_layout() -> void:
+	var step := _nav.current_step() if _nav != null else ""
+	var list_step := step == "layers" or step == "rig"
+	_list_btn.visible = list_step
+	_tree_box.visible = list_step and _list_btn.button_pressed
+	motion_panel.timeline_active = _nav.current_page() == motion_panel.get_parent()
+
+
+func _on_page_selected(_page: Control) -> void:
+	_update_layout()
+	_apply_life()
+
+
+func _on_maximise() -> void:
+	if Engine.is_editor_hint() and EditorInterface != null:
+		EditorInterface.set_distraction_free_mode(_max_btn.button_pressed)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -669,7 +821,13 @@ func _rebuild_tree() -> void:
 func _shown_children(parent_id: String) -> Array:
 	var out := []
 	for n: Dictionary in document.children_of(parent_id):
-		if String(n.get("preset", "")) != "" and not _groups_check.button_pressed:
+		var folded := false
+		if not _groups_check.button_pressed:
+			if String(n.get("preset", "")) != "":
+				folded = true
+			elif String(n["type"]) == "part" and document.children_of(String(n["id"])).size() == 1:
+				folded = true # a group around one layer ("Mouth group > Mouth") only adds a level
+		if folded:
 			out.append_array(_shown_children(String(n["id"])))
 		else:
 			out.append(n)
@@ -902,13 +1060,19 @@ func _refresh_buttons() -> void:
 		_start.visible = not has
 	if _layers_info != null:
 		_layers_info.text = _layers_summary()
+		_layers_hint.visible = has
+		var psd := document.get_psd_path() if has else ""
+		_psd_btn.text = "Update from %s" % psd.get_file() if psd != "" else "Update from the source"
+		for b in _next_btns:
+			b.disabled = not has
+		_speak_btn.disabled = not has
 	_undo_btn.tooltip_text = "Undo: %s" % document.get_undo_name() if has and document.can_undo() else "Nothing to undo"
 	_save_btn.text = "Save*" if has and document.is_dirty() else "Save"
 
 
 func _layers_summary() -> String:
 	if document == null:
-		return "No figure is open."
+		return "No figure is open. Open one, or make one from a PSD, to see its layers here."
 	var layers := 0
 	for n: Dictionary in document.document.get("nodes", []):
 		if String(n["type"]) == "mesh":

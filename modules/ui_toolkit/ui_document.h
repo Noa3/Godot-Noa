@@ -92,6 +92,7 @@ class UIDocument : public Control {
 	Ref<PanelSettings> panel_settings;
 	VisualElement *root = nullptr;
 	bool rebuild_queued = false;
+	int sorting_order = 0;
 
 	void _queue_rebuild();
 	void _do_rebuild();
@@ -114,6 +115,9 @@ public:
 	// The element built from the UXML file. Null until the document is in the tree.
 	VisualElement *get_root_visual_element() const { return root; }
 	void rebuild();
+	// Unity's sorting order: documents with a higher value are drawn above. Uses the node's Z index.
+	void set_sorting_order(int p_order);
+	int get_sorting_order() const { return sorting_order; }
 
 	UIDocument();
 };

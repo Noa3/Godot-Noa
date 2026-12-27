@@ -29,6 +29,9 @@
 		<member name="panel_settings" type="PanelSettings" setter="set_panel_settings" getter="get_panel_settings">
 			Scaling and theme of this document.
 		</member>
+		<member name="sorting_order" type="int" setter="set_sorting_order" getter="get_sorting_order" default="0">
+			Like Unity's sorting order: a document with a higher value is drawn above the others. Stored in the node's [member CanvasItem.z_index], limited to the range of the Z index.
+		</member>
 		<member name="visual_tree_asset" type="VisualTreeAsset" setter="set_visual_tree_asset" getter="get_visual_tree_asset">
 			The UXML file to show.
 		</member>

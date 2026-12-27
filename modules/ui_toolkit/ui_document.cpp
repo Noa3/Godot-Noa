@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/viewport.h"
+#include "servers/rendering/rendering_server_enums.h"
 
 using namespace UITK;
 
@@ -167,6 +168,11 @@ void UIDocument::set_visual_tree_asset(const Ref<VisualTreeAsset> &p_asset) {
 	_queue_rebuild();
 }
 
+void UIDocument::set_sorting_order(int p_order) {
+	sorting_order = p_order;
+	set_z_index(CLAMP(p_order, RSE::CANVAS_ITEM_Z_MIN, RSE::CANVAS_ITEM_Z_MAX));
+}
+
 void UIDocument::set_panel_settings(const Ref<PanelSettings> &p_settings) {
 	if (panel_settings.is_valid()) {
 		panel_settings->disconnect_changed(callable_mp(this, &UIDocument::_queue_rebuild));
@@ -265,7 +271,10 @@ void UIDocument::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_panel_settings"), &UIDocument::get_panel_settings);
 	ClassDB::bind_method(D_METHOD("get_root_visual_element"), &UIDocument::get_root_visual_element);
 	ClassDB::bind_method(D_METHOD("rebuild"), &UIDocument::rebuild);
+	ClassDB::bind_method(D_METHOD("set_sorting_order", "order"), &UIDocument::set_sorting_order);
+	ClassDB::bind_method(D_METHOD("get_sorting_order"), &UIDocument::get_sorting_order);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "visual_tree_asset", PROPERTY_HINT_RESOURCE_TYPE, "VisualTreeAsset"), "set_visual_tree_asset", "get_visual_tree_asset");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "sorting_order", PROPERTY_HINT_RANGE, "-4096,4096,1"), "set_sorting_order", "get_sorting_order");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "panel_settings", PROPERTY_HINT_RESOURCE_TYPE, "PanelSettings"), "set_panel_settings", "get_panel_settings");
 }

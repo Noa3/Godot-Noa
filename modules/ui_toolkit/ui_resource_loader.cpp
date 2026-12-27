@@ -50,7 +50,7 @@ Ref<Resource> ResourceFormatLoaderUIToolkit::load(const String &p_path, const St
 	// give the same object. set_path_cache() here would stop it from doing so.
 	const bool ignore_cache = p_cache_mode == CACHE_MODE_IGNORE || p_cache_mode == CACHE_MODE_IGNORE_DEEP;
 	Ref<Resource> result;
-	if (ext == "uss") {
+	if (ext == "uss" || ext == "tss") {
 		Ref<StyleSheet> sheet;
 		sheet.instantiate();
 		if (ignore_cache) {
@@ -75,6 +75,7 @@ Ref<Resource> ResourceFormatLoaderUIToolkit::load(const String &p_path, const St
 
 void ResourceFormatLoaderUIToolkit::get_recognized_extensions(List<String> *p_extensions) const {
 	p_extensions->push_back("uss");
+	p_extensions->push_back("tss");
 	p_extensions->push_back("uxml");
 }
 
@@ -84,7 +85,7 @@ bool ResourceFormatLoaderUIToolkit::handles_type(const String &p_type) const {
 
 String ResourceFormatLoaderUIToolkit::get_resource_type(const String &p_path) const {
 	const String ext = p_path.get_extension().to_lower();
-	if (ext == "uss") {
+	if (ext == "uss" || ext == "tss") {
 		return "StyleSheet";
 	}
 	if (ext == "uxml") {

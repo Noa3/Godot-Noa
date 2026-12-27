@@ -34,6 +34,7 @@
 #include "unity_particle_converter.h"
 #include "unity_physics_converter.h"
 #include "unity_project.h"
+#include "unity_ui_converter.h"
 
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
@@ -760,6 +761,10 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityLineConverter::is_spline_container(c->data)) {
 			continue; // Converted to a Path3D above.
 		}
+		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityUIConverter::is_ui_document(c->data)) {
+			_add_ui_document(c->data, p_name, r_primary);
+			continue; // Converted to a UIDocument node.
+		}
 		if (c->class_id == CLASS_MONO_BEHAVIOUR) {
 			Dictionary info;
 			const String script_guid = _ref_guid(c->data.get("m_Script", Variant()));
@@ -805,6 +810,59 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 	if (!script_info.is_empty() && r_primary) {
 		r_primary->set_meta("unity_components", script_info);
 	}
+}
+
+// UIDocument: docs/godot-noa/UI_TOOLKIT.md, section "Unity import".
+void UnitySceneConverter::_add_ui_document(const Dictionary &p_data, const String &p_name, Node3D *&r_primary) {
+	if (!UnityUIConverter::is_available()) {
+		_warn("UIDocument on '" + p_name + "' needs the ui_toolkit module, which is not part of this build; skipped.");
+		return;
+	}
+	Vector<String> doc_warnings;
+	const String uxml_guid = _ref_guid(p_data.get("sourceAsset", Variant()));
+	const String uxml_path = UnityProject::get_path(uxml_guid);
+	if (!uxml_guid.is_empty() && uxml_path.is_empty()) {
+		_warn("The UXML file (GUID " + uxml_guid + ") of the UIDocument on '" + p_name + "' was not found in the project.");
+	}
+	Ref<Resource> panel;
+	const String panel_guid = _ref_guid(p_data.get("m_PanelSettings", Variant()));
+	if (!panel_guid.is_empty()) {
+		if (panel_settings_cache.has(panel_guid)) {
+			panel = panel_settings_cache[panel_guid];
+		} else {
+			const String panel_path = UnityProject::get_path(panel_guid);
+			if (panel_path.is_empty()) {
+				_warn("The PanelSettings asset (GUID " + panel_guid + ") of the UIDocument on '" + p_name + "' was not found in the project.");
+			} else {
+				Vector<UnityYAML::Document> panel_docs;
+				UnityYAML::parse_file(panel_path, panel_docs);
+				for (const UnityYAML::Document &pd : panel_docs) {
+					if (UnityUIConverter::is_panel_settings(pd.data)) {
+						const String theme_path = UnityProject::get_path(_ref_guid(pd.data.get("themeUss", Variant())));
+						panel = UnityUIConverter::convert_panel_settings(pd.data, theme_path, doc_warnings);
+						break;
+					}
+				}
+				if (panel.is_null()) {
+					_warn("The file " + panel_path + " is not a PanelSettings asset that could be read.");
+				}
+			}
+			panel_settings_cache[panel_guid] = panel;
+		}
+	}
+	Node *doc = UnityUIConverter::convert_ui_document(p_data, uxml_path, panel, doc_warnings);
+	for (const String &w : doc_warnings) {
+		_warn(w);
+	}
+	if (!doc) {
+		return;
+	}
+	if (!r_primary) {
+		r_primary = memnew(Node3D);
+		r_primary->set_name(p_name);
+	}
+	doc->set_name("UIDocument");
+	r_primary->add_child(doc, true);
 }
 
 // Mapping table: docs/godot-noa/NAVIGATION.md. The Godot nodes are created by class name, so the importer also

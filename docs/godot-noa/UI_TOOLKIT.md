@@ -83,6 +83,27 @@ How it answers the complaints about Unity's UI Builder: the viewport uses the ru
 game draws (Unity's builder is not WYSIWYG); the rule list and the error lines with file and line replace guessing; style
 sheets are plain text, so version control and merging work.
 
+## Unity import (UIDocument, PanelSettings)
+
+When a Unity scene or prefab is imported (module `unity_import`), a `UIDocument` component becomes a `UIDocument` node below the
+object's node, with `visual_tree_asset` set to the `.uxml` file and `panel_settings` set to a converted `PanelSettings`.
+Nothing else needs converting: the `.uxml`, `.uss` and `.tss` files stay where they are and are read as they are, including
+Unity's `project://database/Assets/...?fileID=...&guid=...` references.
+
+| Unity | Here |
+|---|---|
+| `UIDocument.sourceAsset` | `visual_tree_asset` |
+| `UIDocument.panelSettings` | `panel_settings` (a sub-resource of the scene, shared by documents that use the same asset) |
+| `UIDocument.sortingOrder` | `sorting_order` (the node's Z index) |
+| PanelSettings Scale Mode: Constant Pixel Size / Scale With Screen Size | the same, with scale, reference resolution, match mode and match |
+| PanelSettings Constant Physical Size | Constant Pixel Size with the scale value, reported |
+| PanelSettings Theme Style Sheet (`.tss`) | `theme_style_sheet`; `@import url("unity-theme://default")` is the built-in theme and needs no file |
+| Render Mode World Space, Target Texture, UIDocument Parent UI | reported, not converted yet |
+
+The component is recognised by its fields (`sourceAsset` + `m_PanelSettings`, and `m_ScaleMode` + `m_ReferenceResolution` for the
+asset), because the built-in script has no file in the project. If the `ui_toolkit` module is not in the build, the component is reported and skipped.
+The field names follow Unity's documented serialization and still have to be compared with real files on the PC.
+
 ## Better than Unity (from complaints in the Unity forum)
 
 | Complaint | Here |
@@ -119,5 +140,5 @@ UXML building, cascade/pseudo-classes, flex layout, UIDocument, editing and writ
 ## Plan
 
 2. Done: UI Builder window. Still open there: preview with test data, signals per click.
-3. Unity import: UIDocument components from scenes, `PanelSettings` assets, copy `.uxml`/`.uss` along (agree with the thread "Unity-Projekte im Fork öffnen").
+3. Done: Unity import of UIDocument and PanelSettings (see above). Still open: world-space panels, C# `rootVisualElement` code.
 4. Later: grid layout, world-space UI, data binding, transitions, `ListView`.

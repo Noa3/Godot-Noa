@@ -35,7 +35,7 @@ packages/procedural-textures/addons/noa_textures/
   runtime/                TextureGraph (Resource), TextureGraphs (Autoload, Warteschlange), Cache, Ergebnis
   engine/ types/ parser/  Material-Maker-Erzeugung (gekürzt, siehe CHANGES-FROM-MATERIAL-MAKER.md)
   nodes/                  385 Knoten (.mmg); im Export nur die benutzten
-  examples/               10 Beispielgraphen (Ziegel, Stein, Holz, Lava, Marmor, ...)
+  examples/               14 Beispielgraphen (Ziegel, Holz, Lava, Marmor, Fels, Erde, Pflaster, Rinde, Sand, ...)
 ```
 
 ## Drei Wege, vom Entwickler pro Graph gewählt
@@ -261,7 +261,7 @@ Kommandos (im Ordner des Repos):
     godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified contexts normals oom
 
 - `nodes`: rendert jeden Knoten einmal (64²) und meldet, was nicht übersetzt.
-- `examples`: erzeugt die 10 Beispiele (256²).
+- `examples`: erzeugt alle Beispiele (256²).
 - `queue`: Priorität (2, 1, 0) und Abbrechen.
 - `cache`: zweiter Aufruf kommt aus dem Cache.
 - `determinism`: zweimal erzeugen, Bild bitgleich.
@@ -277,3 +277,22 @@ Kommandos (im Ordner des Repos):
 - Messung: `godot --path packages/procedural-textures res://tests/measure.tscn -- <Ordner> <Größe als Zweierpotenz>`
   schreibt alle Beispiele als Dateien und gibt die Zeit aus; `tests/compare_folders.py` vergleicht zwei Ordner
   (zwei Grafikkarten).
+
+## Natürliche Oberflächen und der Bewerter
+
+`rock`, `dirt`, `cobble`, `bark` und `sand` sind für dieses Paket gebaut (`tools/build_surfaces.py`, nur Knoten der
+Bibliothek) und gegen CC0-Scans von Poly Haven (cliff_side, dirt_floor, cobblestone_floor_01, bark_brown_02,
+coast_sand_01) abgestimmt. Aus den Scans stammen nur die Farbstufen der Verläufe (Helligkeits-Perzentile) und die
+Messzahlen; keine Pixel. Alle fünf haben dieselben Schichten wie echte Oberflächen: Struktur in mehreren Größen
+(ein Höhenfeld, dessen Neigungsenergie in jeder Oktave gleich ist), Farbe, die der Höhe folgt, Schutt oder Rindenstücke
+obenauf, und eine Normalenstärke, die zur gemessenen Neigung passt.
+
+`tools/texture_judge.py` vergleicht eine erzeugte Oberfläche mit einem Scan und sagt, in welcher Zeile sie abweicht:
+Farbe, Neigung, Helligkeits- und Neigungsenergie je Oktave, Maserung, Schichtung (folgt die Helligkeit der Höhe?),
+Schutt (Schiefe und Wölbung der Helligkeit). Aufruf:
+
+    python3 packages/procedural-textures/tools/texture_judge.py --scan ORDNER/NAME --ours ORDNER/NAME --ours-orm --ours-depth
+
+Test ohne Scans: `python3 packages/procedural-textures/tests/test_judge.py`. Die Idee, eine erzeugte Oberfläche mit
+Zahlen gegen einen Scan zu messen, haben wir von Mapsynth (xirtus/mapsynth, MPL-2.0); der Bewerter und die Graphen
+sind von Grund auf neu geschrieben, es steht kein Code und keine Zahlentabelle von dort im Repo.

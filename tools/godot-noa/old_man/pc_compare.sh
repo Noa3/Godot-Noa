@@ -31,6 +31,10 @@ run eyelids_v36front v36front raster --lightscale=0.7 --eyelids      # needs PR 
 for V in v36front v36three; do
   run v17_raster_$V $V raster --lightscale=0.7 --hair=strand --eyelids
 done
+# sweat (PR 638): only if the assets dir has the sweat UV2 glb and masks (assets_v17_sweat)
+if [ -f "$ASSETS/sweat_rate.png" ]; then
+  run sweat_v36front v36front raster --lightscale=0.7 --hair=strand --eyelids --sweat=0.7 --sweat_t=10
+fi
 # diagnosis for the shirt (PC darker than Cycles, cloud brighter): shadows off, and a 3x brighter albedo
 run diag_noshadow_v36front  v36front raster --lightscale=0.7 --noshadow
 run diag_shirt3_v36front    v36front raster --lightscale=0.7 --shirtscale=3

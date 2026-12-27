@@ -76,6 +76,19 @@ A motion drives sliders with curves and fades in and out over the sliders' own v
 (normalised) input sliders and writes its position to the output slider: hair, leaves and tails that swing after the head.
 `frequency` in Hz, `damping_ratio` 1 = no overshoot, below 1 swings. The output slider is a normal slider with key shapes.
 
+## chains
+
+`{"id", "segments": 1..8, "length", "stiffness": "soft"|"low"|"mid"|"high" or "frequency": Hz, "drag": 0..1, "wind": 0..1, "intensity": 0..2,
+"reach", "tilt", "inputs": [{"param", "weight", "kind": "x"|"angle"}], "outputs": [{"segment": 0..n-1 | "tip", "param", "scale"}]}`.
+Optional (a figure without `chains` is not touched). A chain is a row of rods that hangs from a root and swings (long hair, a skirt, a
+tail), solved with position-based constraints. The root moves with the input sliders (normalised to -1..1 around the middle of their
+range): `x` inputs shift it sideways (`reach` figure units at full input and weight 1, default 15 % of `length`), `angle` inputs tilt it
+(`tilt` degrees at full input and weight 1, default 20, positive = clockwise on the screen). Every output slider gets the angle of one rod
+(0 = the one at the root) or of the tip, from -1 to 1 where 1 = 45 degrees and positive = the rod swings towards +x, times `scale` (with `"relative": true` on the
+output: its angle against the rod before it, for parts that hang one from the other), added to
+the slider's value like the output of a spring; use it in key shapes (a rotate or lattice shape on that slider). It runs on a fixed step of
+1/120 s with the output interpolated, so it is the same at any frame rate; a frame longer than 0.1 s counts as 0.1 s.
+
 ## hit_areas, standard
 
 `hit_areas`: `{"id", "node"}`, a mesh that counts as a clickable region. `standard` maps the usual names to this figure's

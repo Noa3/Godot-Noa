@@ -145,6 +145,14 @@ added when it is switched off. `calm_idle_amount` scales it.
 
 The method follows layered-avatar-studio (MIT); the copyright notices and the licence text are in `THIRD_PARTY_NOTICES.md`.
 
+## Chain physics: hair, skirts, tails
+
+For parts that swing one after the other add `chains` to the figure file (see `FORMAT.md`): a chain of 1 to 8 rods hangs from a root that follows
+your sliders (head angle, body angle ...) and writes the angle of every rod (and of the tip) to sliders that your key shapes turn into rotations
+or lattice shapes. It is opt-in, runs the same at 30, 60 and 144 frames per second and is not thrown by a long frame. From a script:
+`document.add_chain("hair", [{"param": "head_angle_x", "kind": "x"}, {"param": "head_angle_z", "kind": "angle"}], [{"segment": 0, "param": "hair_1", "relative": true}, ...], {"segments": 3, "length": 160, "stiffness": "low"})`.
+The demo `pomi_swing.puppet` (made by `demo/make_pomi_swing.gd`) has tufts and a frill on chains. Iki chains are imported (approximately).
+
 ## Demo
 
 `demo/puppeteer_demo.tscn` shows the figure Pomi with a panel built from the figure's own slider list, the expressions

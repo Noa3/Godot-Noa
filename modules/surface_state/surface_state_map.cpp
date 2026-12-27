@@ -562,7 +562,6 @@ void SurfaceStateMap::_cpu_execute(const Op &p_op) {
 				}
 				b[i + 1] = mud;
 				b[i + 2] = MIN(b[i + 2] + reg * dt, 1.0f);
-				b[i + 3] = b[i + 3] + dt;
 				a[i] = disp;
 				a[i + 1] = m;
 				a[i + 2] = water;
@@ -626,12 +625,16 @@ void SurfaceStateMap::_cpu_execute(const Op &p_op) {
 					a[i + 1] = MAX(a[i + 1], CLAMP(p_op.p[10], 0.0f, 1.0f) * w);
 					b[i] = MAX(b[i], p_op.p[7] * w);
 					b[i + 1] = MAX(b[i + 1], p_op.p[8] * w * CLAMP(moist_old * 1.5f, 0.0f, 1.0f));
-					b[i + 2] = MIN(b[i + 2], 1.0f - CLAMP(p_op.p[9], 0.0f, 1.0f) * w);
-					if (w > 0.1f) {
-						b[i + 3] = 0.0f;
-					}
 				} else if (lip > 1e-6f && a[i] > -0.25f * depth) {
 					a[i] = MAX(a[i], lip);
+				}
+				float wl = 1.0f - smooth(0.55f, 1.5f, rr);
+				float lie = CLAMP(p_op.p[9], 0.0f, 1.0f) * wl;
+				if (lie > 0.01f) {
+					if (1.0f - lie <= b[i + 2]) {
+						b[i + 3] = yaw;
+					}
+					b[i + 2] = MIN(b[i + 2], 1.0f - lie);
 				}
 			}
 		}
@@ -797,7 +800,7 @@ void SurfaceStateMap::stamp(const Vector3 &p_position, float p_yaw, float p_half
 	float tread_phase = p_options.get("tread_phase", 0.0f);
 	// Ragged edges, uneven rim and depth: on for boots, off for plain shapes unless asked for.
 	float roughness = CLAMP(float(p_options.get("roughness", p_pattern == PATTERN_BOOT ? 0.5f : 0.0f)), 0.0f, 1.0f);
-	float extent = 1.45f * Math::sqrt(p_half_length * p_half_length + p_half_width * p_half_width);
+	float extent = 1.6f * Math::sqrt(p_half_length * p_half_length + p_half_width * p_half_width);
 	for (int i = 0; i < LEVELS; i++) {
 		Vector2i rmin, rsize;
 		if (!_level_rect(i, Vector2(p_position.x, p_position.z), extent, rmin, rsize)) {

@@ -27,7 +27,7 @@ struct SurfaceState {
 	float mud; // 0..1
 	float stand; // 1 = plants upright, 0 = flat
 	float cell; // size of one texel in metres in the level that was read
-	float age; // seconds since the last print
+	float lean; // direction plants lie in, radians in the x-z plane (0 = +x), set by the last print that flattened them
 	float saturation; // 0..1, soil that is soaking full (stays wet, takes in no more water)
 	float variation; // 0..1 noise of the world position, so wetness is not even
 	float halo; // 0..1, close to standing water: the ground there is wetter, fading out over some centimetres
@@ -64,7 +64,7 @@ SurfaceState sample_surface_state(vec3 wp) {
 	s.mud = 0.0;
 	s.stand = 1.0;
 	s.cell = 1.0;
-	s.age = 0.0;
+	s.lean = 0.0;
 	s.saturation = 0.0;
 	s.variation = 0.5;
 	s.halo = 0.0;
@@ -108,7 +108,7 @@ SurfaceState sample_surface_state(vec3 wp) {
 	s.compaction = b.r;
 	s.mud = b.g;
 	s.stand = b.b;
-	s.age = b.a;
+	s.lean = b.a;
 	return s;
 }
 

@@ -45,7 +45,7 @@ class Node3D;
 // Two windows follow the target: a coarse one (default 1024 x 1024 cells of 4 cm) and a fine one (default 512 x 512 cells
 // of 1 cm) for the details of boots and tyres. Each holds two RGBA16F textures:
 //   A: displacement (m), moisture, standing water (m), snow (m)
-//   B: compaction, mud, plant stand, age (s)
+//   B: compaction, mud, plant stand, lean direction (radians)
 // The state is defined by a list of operations (stamp, wet, clear, step), run by compute shaders where the renderer has
 // them (Forward+, Mobile) and by the same operations on the CPU elsewhere (Compatibility).
 class SurfaceStateMap : public Node {

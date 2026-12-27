@@ -175,10 +175,18 @@ void main() {
 			b.r = max(b.r, pc.p1.w * w);
 			// Mud forms where the ground was wet before this print.
 			b.g = max(b.g, pc.p2.x * w * clamp(moist_old * 1.5, 0.0, 1.0));
-			b.b = min(b.b, 1.0 - clamp(pc.p2.y, 0.0, 1.0) * w);
-			b.a = w > 0.1 ? 0.0 : b.a;
 		} else if (lip > 1e-6 && a.r > -0.25 * depth) {
 			a.r = max(a.r, lip);
+		}
+		// Plants lie down over a wider area than the print (the outer part half bent), all in the direction of the
+		// movement (the yaw of the stamp), which is kept in b.a.
+		float wl = 1.0 - smoothstep(0.55, 1.5, rr);
+		float lie = clamp(pc.p2.y, 0.0, 1.0) * wl;
+		if (lie > 0.01) {
+			if (1.0 - lie <= b.b) {
+				b.a = yaw;
+			}
+			b.b = min(b.b, 1.0 - lie);
 		}
 	}
 	imageStore(img_a, t, a);
@@ -261,7 +269,6 @@ void main() {
 	}
 	b.g = mud;
 	b.b = min(b.b + pc.regrow * pc.dt, 1.0);
-	b.a = b.a + pc.dt;
 
 	imageStore(a_out, t, vec4(disp, m, water, a.a));
 	imageStore(img_b, t, b);
@@ -298,7 +305,7 @@ struct SurfaceState {
 	float mud; // 0..1
 	float stand; // 1 = plants upright, 0 = flat
 	float cell; // size of one texel in metres in the level that was read
-	float age; // seconds since the last print
+	float lean; // direction plants lie in, radians in the x-z plane (0 = +x), set by the last print that flattened them
 	float saturation; // 0..1, soil that is soaking full (stays wet, takes in no more water)
 	float variation; // 0..1 noise of the world position, so wetness is not even
 	float halo; // 0..1, close to standing water: the ground there is wetter, fading out over some centimetres
@@ -335,7 +342,7 @@ SurfaceState sample_surface_state(vec3 wp) {
 	s.mud = 0.0;
 	s.stand = 1.0;
 	s.cell = 1.0;
-	s.age = 0.0;
+	s.lean = 0.0;
 	s.saturation = 0.0;
 	s.variation = 0.5;
 	s.halo = 0.0;
@@ -379,7 +386,7 @@ SurfaceState sample_surface_state(vec3 wp) {
 	s.compaction = b.r;
 	s.mud = b.g;
 	s.stand = b.b;
-	s.age = b.a;
+	s.lean = b.a;
 	return s;
 }
 

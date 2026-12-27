@@ -517,7 +517,7 @@ func grass(out_dir: String, wind_dir: String) -> void:
 	add_child(sun)
 	var ground := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(12, 12)
+	pm.size = Vector2(14, 14)
 	ground.mesh = pm
 	var gm := StandardMaterial3D.new()
 	gm.albedo_color = Color(0.25, 0.2, 0.12)
@@ -535,11 +535,11 @@ func grass(out_dir: String, wind_dir: String) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = tuft
-	mm.instance_count = 5000
+	mm.instance_count = 14000
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	for i in mm.instance_count:
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(rng.randf_range(-3, 3), 0, rng.randf_range(-3, 3))))
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(rng.randf_range(-5, 5), 0, rng.randf_range(-5, 5))))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	var mat := ShaderMaterial.new()
@@ -552,26 +552,29 @@ func grass(out_dir: String, wind_dir: String) -> void:
 	add_child(cam)
 	cam.current = true
 	get_window().size = Vector2i(900, 560)
-	cam.position = Vector3(0.0, 5.2, 2.2)
-	cam.look_at(Vector3(0.0, 0.0, 0.0))
 	var m := make_map(true, false, 512)
 	await wait_ready(m)
+	cam.position = Vector3(-5.6, 1.7, -0.9)
+	cam.look_at(Vector3(2.0, 0.0, -0.5))
 	await shot(cam, out_dir.path_join("grass_untouched.png"))
-	m.stamp_line(Vector3(-2.5, 0, -0.6), Vector3(2.5, 0, -0.5), 0.2, 0.02, {"tread_period": 0.04, "tread_depth": 0.5, "flatten": 1.0, "fade": 0.0})
-	for i in 10:
+	m.stamp_line(Vector3(-4.5, 0, -0.5), Vector3(4.5, 0, -0.5), 0.4, 0.02, {"tread_period": 0.04, "tread_depth": 0.5, "flatten": 1.0, "fade": 0.0})
+	for i in 14:
 		var side := 1.0 if i % 2 == 0 else -1.0
-		m.stamp(Vector3(-2.2 + i * 0.45, 0, 0.5 + 0.1 * side), 0.0, 0.14, 0.055, 0.012, SurfaceStateMap.PATTERN_BOOT, {"flatten": 1.0})
+		m.stamp(Vector3(-4.0 + i * 0.6, 0, 0.9 + 0.12 * side), 0.0, 0.14, 0.055, 0.012, SurfaceStateMap.PATTERN_BOOT, {"flatten": 1.0})
 	m.flush()
 	await shot(cam, out_dir.path_join("grass_trampled.png"))
-	cam.position = Vector3(0.0, 7.0, 0.01)
-	cam.look_at(Vector3.ZERO)
+	cam.position = Vector3(-1.4, 2.6, 1.9)
+	cam.look_at(Vector3(-1.4, 0.0, 0.2))
 	await shot(cam, out_dir.path_join("grass_top.png"))
 	check_stand(m)
 	print("grass pictures written to ", out_dir)
 
 func check_stand(m: SurfaceStateMap) -> void:
 	var imgs := read(m, 1)
-	var on_track := at(m, imgs, 1, 1, 0.0, -0.55).b
+	var on_track := at(m, imgs, 1, 1, 0.0, -0.5)
+	var edge := at(m, imgs, 1, 1, 0.0, -0.5 - 0.2).b
 	var off := at(m, imgs, 1, 1, 0.0, 1.5).b
-	check(on_track < 0.3 and off > 0.99, "plant stand: on the track %.2f, beside it %.2f" % [on_track, off])
+	check(on_track.b < 0.3 and off > 0.99, "plant stand: on the track %.2f, beside it %.2f" % [on_track.b, off])
+	check(edge > 0.2 and edge < 0.9, "the edge of the lane is half bent (%.2f)" % edge)
+	check(absf(on_track.a) < 0.1, "plants lie in the direction of the movement (%.2f rad)" % on_track.a)
 	print("SURFACE STATE GRASS TESTS DONE, failures: %d" % failures)

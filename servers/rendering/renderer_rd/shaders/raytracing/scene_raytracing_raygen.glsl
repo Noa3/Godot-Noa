@@ -759,6 +759,10 @@ void main() {
 	m.transmittance_color = transmittance_color;
 	m.transmittance_depth = transmittance_depth;
 	m.transmittance_boost = transmittance_boost;
+	m.clearcoat = clearcoat;
+	m.clearcoat_roughness = clearcoat_roughness;
+	m.rim = rim;
+	m.rim_tint = rim_tint;
 	// view space -> world space
 	mat3 view_to_world = mat3(inv_view_matrix);
 	m.normal = normalize(view_to_world * normal);
@@ -804,12 +808,30 @@ void main() {
 		material_uv_triplanar_tangents(muv, h.tangent, h.bitangent);
 	}
 
+	// Heightmap: parallax shifts the plain UV (UV1 triplanar mapping has none, like the rasterizer).
+	if ((mat.flags & RT_MAT_FLAG_HEIGHTMAP) != 0u && !muv.triplanar) {
+		muv.uv = material_heightmap_uv(mat, muv.uv, -gl_WorldRayDirectionEXT, h.tangent, h.bitangent, h.geometry_normal);
+	}
+
+	// Detail layers.
+	bool has_detail = (mat.flags & RT_MAT_FLAG_DETAIL) != 0u;
+	MaterialDetail detail;
+	if (has_detail) {
+		detail = material_detail_sample(mat, muv, h.uv2, h.hit_pos, h.geometry_normal);
+	}
+
 	// Normal mapping.
 	vec3 tangent_space_normal = vec3(0.0, 0.0, 1.0);
 	vec3 final_normal = h.geometry_normal;
-	if ((mat.flags & RT_MAT_FLAG_HAS_NORMAL_MAP) != 0u) {
-		vec3 normal_sample = material_uv_sample(mat.normal_texture, muv, mat.flags).rgb;
-		tangent_space_normal.xy = normal_sample.xy * 2.0 - 1.0;
+	if ((mat.flags & RT_MAT_FLAG_HAS_NORMAL_MAP) != 0u || has_detail) {
+		vec2 normal_xy = vec2(0.5);
+		if ((mat.flags & RT_MAT_FLAG_HAS_NORMAL_MAP) != 0u) {
+			normal_xy = material_uv_sample(mat.normal_texture, muv, mat.flags).xy;
+		}
+		if (has_detail) {
+			normal_xy = material_detail_normal_xy(mat, detail, normal_xy);
+		}
+		tangent_space_normal.xy = normal_xy * 2.0 - 1.0;
 		tangent_space_normal.z = sqrt(max(0.0, 1.0 - dot(tangent_space_normal.xy, tangent_space_normal.xy)));
 		final_normal = apply_normal_map(h, tangent_space_normal, mat.normal_map_depth);
 	}
@@ -817,6 +839,9 @@ void main() {
 	// Texture sampling.
 	vec4 albedo_tex = material_uv_sample(mat.albedo_texture, muv, mat.flags);
 	vec3 albedo = albedo_tex.rgb * mat.albedo_color.rgb;
+	if (has_detail) {
+		albedo = material_detail_albedo(mat, detail, albedo);
+	}
 	vec2 roughness_metallic = material_roughness_metallic(mat, muv);
 	float roughness = roughness_metallic.x;
 	float metalness = roughness_metallic.y;
@@ -837,6 +862,10 @@ void main() {
 	m.transmittance_color = mat.transmittance_color;
 	m.transmittance_depth = mat.transmittance_depth;
 	m.transmittance_boost = mat.transmittance_boost;
+	m.clearcoat = mat.clearcoat;
+	m.clearcoat_roughness = mat.clearcoat_roughness;
+	m.rim = mat.rim;
+	m.rim_tint = mat.rim_tint;
 
 	// Proximity/distance fade (BaseMaterial3D feature, mirrors raster).
 	if ((mat.flags & (RT_MAT_FLAG_PROXIMITY_FADE | RT_MAT_FLAG_DISTANCE_FADE)) != 0u) {

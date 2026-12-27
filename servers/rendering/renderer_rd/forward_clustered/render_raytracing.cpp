@@ -1683,7 +1683,7 @@ RTPlanContext RenderRaytracing::_make_plan_context(const RenderDataRD *p_render_
 	ctx.versions.material_version = ctx.material_storage->material_get_rt_version();
 	ctx.versions.mesh_version = ctx.mesh_storage->mesh_get_rt_invalidation_version();
 	// A changed hit group slot rebuilds its material with an unchanged counter, so it invalidates plans like readiness does.
-	ctx.versions.ready_version = ctx.rt_shader->get_ready_version() + uint32_t(material_slot_version);
+	ctx.versions.ready_version = ctx.rt_shader->get_ready_version() + uint32_t(material_slot_version) + scene_filter.stamp();
 	ctx.versions.capture_mode_version = capture_mode_version;
 	ctx.view_stamps.frame = RSG::rasterizer->get_frame_number();
 	ctx.view_stamps.mode_version = capture_mode_version;
@@ -1695,6 +1695,10 @@ RTPlanContext RenderRaytracing::_make_plan_context(const RenderDataRD *p_render_
 		};
 		ctx.view_stamps.camera = _rt_hash_bytes(camera, sizeof(camera));
 		ctx.camera_visible_layers = scene_data->camera_visible_layers;
+	}
+	if (scene_filter.active) {
+		ctx.camera_visible_layers = scene_filter.visible_layers;
+		ctx.gi_only = scene_filter.gi_only;
 	}
 	ctx.rt_flags = p_rt_flags;
 	ctx.capture_mode = read_capture_mode();
@@ -3328,6 +3332,50 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.transmittance_depth = get_float("transmittance_depth", 0.1f);
 		mat.transmittance_boost = get_float("transmittance_boost", 0.0f);
 	}
+	if (rt_state.clearcoat) {
+		mat.clearcoat = get_float("clearcoat", 1.0f);
+		mat.clearcoat_roughness = get_float("clearcoat_roughness", 0.5f);
+	}
+	if (rt_state.rim) {
+		mat.rim = get_float("rim", 0.0f);
+		mat.rim_tint = get_float("rim_tint", 0.5f);
+	}
+	if (rt_state.detail) {
+		// Detail albedo is a colour texture, the others are data.
+		RID detail_albedo_rd = get_material_texture("texture_detail_albedo", true);
+		set_texture(mat.detail_albedo_texture, detail_albedo_rd.is_valid() ? bindless_block->add_texture(detail_albedo_rd) : 0u, RT_TEXTURE_CHANNEL_RED);
+		set_texture(mat.detail_normal_texture, get_texture_idx("texture_detail_normal"), RT_TEXTURE_CHANNEL_RED);
+		set_texture(mat.detail_mask_texture, get_texture_idx("texture_detail_mask"), RT_TEXTURE_CHANNEL_RED);
+		mat.detail_blend_mode = rt_state.detail_blend_mode;
+		mat.flags |= RT_MAT_FLAG_DETAIL;
+		if (rt_state.detail_uv2) {
+			mat.flags |= RT_MAT_FLAG_DETAIL_UV2;
+		}
+		if (rt_state.detail_whiteout) {
+			mat.flags |= RT_MAT_FLAG_DETAIL_WHITEOUT;
+		}
+	}
+	if (rt_state.heightmap) {
+		set_texture(mat.heightmap_texture, get_texture_idx("texture_heightmap"), RT_TEXTURE_CHANNEL_RED);
+		mat.heightmap_scale = get_float("heightmap_scale", 5.0f);
+		Variant flip_var = material_storage->material_get_param(p_material_rid, "heightmap_flip");
+		const Vector2 flip = flip_var.get_type() == Variant::VECTOR2 ? Vector2(flip_var) : Vector2(1, 1);
+		mat.heightmap_flip.x = Math::make_half_float(flip.x);
+		mat.heightmap_flip.y = Math::make_half_float(flip.y);
+		auto get_int = [&](const StringName &p_param, int p_default) -> int {
+			const Variant v = material_storage->material_get_param(p_material_rid, p_param);
+			return v.get_type() == Variant::INT ? int(v) : p_default;
+		};
+		mat.heightmap_layers.min_layers = CLAMP(get_int("heightmap_min_layers", 8), 1, 64);
+		mat.heightmap_layers.max_layers = CLAMP(get_int("heightmap_max_layers", 32), 1, 64);
+		mat.flags |= RT_MAT_FLAG_HEIGHTMAP;
+		if (rt_state.heightmap_deep) {
+			mat.flags |= RT_MAT_FLAG_HEIGHTMAP_DEEP;
+		}
+		if (rt_state.heightmap_invert) {
+			mat.flags |= RT_MAT_FLAG_HEIGHTMAP_INVERT;
+		}
+	}
 
 
 	if (rt_state.subsurface) {
@@ -4482,6 +4530,9 @@ void RTTlasBuilder::_register_shadow_groups() {
 
 RTTlasBuilder::InstanceMasks RTTlasBuilder::_instance_masks(const Instance &p_inst) const {
 	InstanceMasks masks;
+	if (ctx.gi_only && !(p_inst.data->use_baked_light || p_inst.data->use_dynamic_gi)) {
+		return masks; // GI mode disabled: not part of a GI scene request.
+	}
 	masks.camera_visible = (p_inst.layer_mask & ctx.camera_visible_layers) != 0 && !p_inst.rt_shadows_only;
 	masks.opaque = masks.camera_visible ? uint8_t(RT_VIS_BIT) : uint8_t(0);
 	if (_casts_self_shadow(p_inst)) {

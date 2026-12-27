@@ -21,6 +21,12 @@ var pin_number := 0:
 		pin_number = value
 		_redraw()
 
+## A part of the figure to show instead of the whole figure, in figure units (the origin is the middle of the canvas). Empty = the whole figure.
+var focus := Rect2():
+	set(value):
+		focus = value
+		frame()
+
 var _overlay: Node2D
 var _background: ColorRect
 
@@ -57,7 +63,7 @@ func _ready() -> void:
 func frame() -> void:
 	if figure == null:
 		return
-	var r := figure.get_figure_rect()
+	var r := figure.get_figure_rect() if not focus.has_area() else focus
 	var s := Vector2(size)
 	if r.size.x <= 0.0 or r.size.y <= 0.0:
 		figure.position = s * 0.5

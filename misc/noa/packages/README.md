@@ -8,7 +8,9 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | `physics_kit` | 2D-Effektoren und -Gelenke wie in Unity: Area, Point, Buoyancy, Surface und Platform Effector; Distance-, Fixed-, Target- und Friction-Gelenk (auf Godots 2D-Physik) |
 | `puppeteer` | Animated 2D figures like Live2D with an open `.puppet` format: layered art on meshes, sliders with key shapes shown in the Inspector, warp deformers, masks, spring physics, expressions, motions, eye blink, look at the mouse, lip sync |
 | `spline_kit` | Kurvenwerkzeuge auf Path3D/Curve3D: Linien und Spuren wie Unitys Line und Trail Renderer (runde Ecken und Enden, Texturmodi, auch Reifenspuren am Boden), Netze entlang einer Kurve (Straße, Zaun, Rohr, Mauer, Flussbett) mit Kollision und Abschnitten |
+| `stage_kit` | A few calls for a good-looking 3D scene made from code (Forward+, Mobile, Compatibility): look presets studio, day with clouds, dusk, space; gold, car-paint and thick-glass materials; torus knot, icosphere, lathe; instancing, glowing point clouds, terrain and water. Three demos of 15 to 37 lines, test script `tools/godot-noa/test_stage_kit.sh` |
 | `vehicle_kit` | Radkollider wie in Unity: `WheelCollider3D` mit Federung und Dämpfer, Reibungskurven vorwärts und seitwärts, Antriebs- und Bremsmoment, Lenkung, Bodenkontakt mit Schlupf für Reifenspuren |
+| `zoom_detail` | Stepless zoom into a material: cloth from 1 m down to a single fibre, skin down to pores and cell plates. Detail bands chosen by pixel footprint, unresolved detail folded into roughness, 64-bit anchor for nanometer pixels; ZoomSurface node and demo |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 
 ## Aufbau eines Pakets

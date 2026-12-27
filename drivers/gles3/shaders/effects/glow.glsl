@@ -6,6 +6,7 @@
 mode_filter = #define MODE_FILTER
 mode_downsample = #define MODE_DOWNSAMPLE
 mode_upsample = #define MODE_UPSAMPLE
+mode_scale = #define MODE_SCALE
 
 #[specializations]
 
@@ -40,6 +41,9 @@ uniform float glow_bloom;
 uniform float glow_hdr_threshold;
 uniform float glow_hdr_scale;
 uniform float glow_luminance_cap;
+// True if the threshold is compared with linear brightness, like Forward+. The scene is sRGB encoded here, so a
+// plain comparison would see a highlight of 4.0 as only about 2.2 and make the glow of bright objects too weak.
+uniform bool linear_threshold;
 #endif // MODE_FILTER
 
 #ifdef MODE_DOWNSAMPLE
@@ -50,7 +54,13 @@ uniform vec2 pixel_size;
 #ifdef MODE_UPSAMPLE
 uniform sampler2D source_color; // texunit:0
 uniform vec2 pixel_size;
+uniform float upsample_scale;
 #endif // MODE_UPSAMPLE
+
+#ifdef MODE_SCALE
+uniform sampler2D source_color; // texunit:0
+uniform float level_weight;
+#endif // MODE_SCALE
 
 in vec2 uv_interp;
 
@@ -79,6 +89,9 @@ void main() {
 	color /= luminance_multiplier * 8.0;
 
 	float max_value = max(color.r, max(color.g, color.b));
+	if (linear_threshold) {
+		max_value = pow((max_value + 0.055) / 1.055, 2.4);
+	}
 	float feedback = max(smoothstep(glow_hdr_threshold, glow_hdr_threshold + glow_hdr_scale, max_value), glow_bloom);
 
 	color = min(color * feedback, vec3(glow_luminance_cap));
@@ -108,6 +121,10 @@ void main() {
 	color += textureLod(source_color, uv_interp + vec2(0.0, -half_pixel.y * 2.0), 0.0);
 	color += textureLod(source_color, uv_interp + vec2(-half_pixel.x, -half_pixel.y), 0.0) * 2.0;
 
-	frag_color = color / 12.0;
+	frag_color = color / 12.0 * upsample_scale;
 #endif // MODE_UPSAMPLE
+
+#ifdef MODE_SCALE
+	frag_color = vec4(textureLod(source_color, uv_interp, 0.0).rgb * level_weight, 1.0);
+#endif // MODE_SCALE
 }

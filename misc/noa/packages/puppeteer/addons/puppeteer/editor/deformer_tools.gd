@@ -194,4 +194,11 @@ static func remove_deformer(doc: Dictionary, id: String) -> bool:
 	for i in range(bindings.size() - 1, -1, -1):
 		if bindings[i]["node"] == id:
 			bindings.remove_at(i)
+	# a chain that bent this curve loses the bend (and goes if it has no outputs either)
+	var chains: Array = doc.get("chains", [])
+	for i in range(chains.size() - 1, -1, -1):
+		if String(chains[i].get("bend", "")) == id:
+			chains[i].erase("bend")
+			if (chains[i].get("outputs", []) as Array).is_empty():
+				chains.remove_at(i)
 	return true

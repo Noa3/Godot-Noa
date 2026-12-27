@@ -1173,6 +1173,7 @@ public:
 
 		// Raytracing: wider AABB cull volume for TLAS and light gathering.
 		bool rt_enabled = false;
+		bool rt_gather = false; // rt_enabled, or another pass requested the scene acceleration structure.
 		AABB rt_aabb;
 	} cull;
 

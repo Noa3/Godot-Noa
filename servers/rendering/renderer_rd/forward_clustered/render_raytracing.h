@@ -873,6 +873,7 @@ struct RTPlanContext {
 	RTVertexCapture::Stamps view_stamps; // Per-view capture inputs: frame, camera, mode and instance uniform versions.
 	uint32_t rt_flags = 0; // SceneShaderRaytracing::RT_FLAG_* of the pipeline the view is traced with.
 	uint32_t camera_visible_layers = 0xFFFFFFFFu; // Camera lane input of the instance masks.
+	bool gi_only = false; // Scene request: only instances that contribute to GI (GI mode not disabled).
 	RTVertexCapture::Mode capture_mode = RTVertexCapture::MODE_DISABLED;
 	const RTViewFrustum *frustum = nullptr; // Camera frustum of the view while its captures are prepared, else null.
 	// Plans may update caches at their isolated points: material misses and first shader dependency analysis.
@@ -1646,6 +1647,15 @@ public:
 	SceneShaderRaytracing *get_shader() const { return shader; }
 
 	RID get_bindless_uniform_set() const { return bindless_uniform_set; }
+	// Set for the duration of a scene request build (see rt_scene_request.h); inactive for path tracing views.
+	struct SceneFilter {
+		bool active = false;
+		uint32_t visible_layers = 0xFFFFFFFFu;
+		bool gi_only = false;
+		uint32_t stamp() const { return active ? (0x9E3779B1u ^ visible_layers ^ (gi_only ? 0x5bd1e995u : 0u)) : 0u; }
+	};
+	SceneFilter scene_filter;
+
 	BindlessBlock *get_bindless_block() const { return bindless_block; }
 	RID get_mat_ubo_pool_buffer() const { return mat_ubo_pool_buffer; }
 	// Storage buffer of RTMaterialTable; null before the first view was finalized.

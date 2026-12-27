@@ -128,7 +128,15 @@ static func remove_spring(doc: Dictionary, id: String) -> bool:
 static func add_chain(doc: Dictionary, id: String, inputs: Array, outputs: Array, config: Dictionary) -> bool:
 	var list := _list(doc, "chains")
 	var segments := int(config.get("segments", 3))
-	if id.is_empty() or not _find(list, id).is_empty() or inputs.is_empty() or outputs.is_empty() or segments < 1 or segments > 8:
+	var bend := String(config.get("bend", ""))
+	if bend != "":
+		var ok := false
+		for nd: Dictionary in doc.get("nodes", []):
+			if String(nd.get("id", "")) == bend and String(nd.get("type", "")) == "curve":
+				ok = true
+		if not ok:
+			return false
+	if id.is_empty() or not _find(list, id).is_empty() or inputs.is_empty() or (outputs.is_empty() and bend == "") or segments < 1 or segments > 8:
 		return false
 	if float(config.get("length", 300.0)) <= 0.0:
 		return false
@@ -169,6 +177,8 @@ static func add_chain(doc: Dictionary, id: String, inputs: Array, outputs: Array
 	for key: String in ["wind", "intensity", "reach", "tilt"]:
 		if config.has(key):
 			entry[key] = float(config[key])
+	if bend != "":
+		entry["bend"] = bend
 	list.append(entry)
 	return true
 

@@ -269,10 +269,11 @@ func _remove_parameter(doc: Dictionary, id: String) -> void:
 		for j in range((ch["inputs"] as Array).size() - 1, -1, -1):
 			if String(ch["inputs"][j]["param"]) == id:
 				(ch["inputs"] as Array).remove_at(j)
-		for j in range((ch["outputs"] as Array).size() - 1, -1, -1):
-			if String(ch["outputs"][j]["param"]) == id:
-				(ch["outputs"] as Array).remove_at(j)
-		if (ch["inputs"] as Array).is_empty() or (ch["outputs"] as Array).is_empty():
+		var chain_outputs: Array = ch.get("outputs", [])
+		for j in range(chain_outputs.size() - 1, -1, -1):
+			if String(chain_outputs[j]["param"]) == id:
+				chain_outputs.remove_at(j)
+		if (ch["inputs"] as Array).is_empty() or (chain_outputs.is_empty() and not ch.has("bend")):
 			chains.remove_at(i)
 	var std: Dictionary = doc.get("standard", {})
 	for key: String in std.keys():
@@ -357,7 +358,7 @@ func set_spring_input_weight(id: String, param: String, weight: float, merge_key
 
 ## A chain of rods (hair, skirt, tail), see FORMAT.md. [param inputs] = Array of {param, weight, kind ("x" or "angle")}; [param outputs] =
 ## Array of {segment (0 = at the root, or "tip"), param, scale}; [param config] = {segments, length, stiffness or frequency, drag, wind,
-## intensity, reach, tilt}. Fails (and changes nothing) if an id or slider is wrong.
+## intensity, reach, tilt, bend (the id of a curve node the chain bends)}. Fails (and changes nothing) if an id or slider is wrong.
 func add_chain(id: String, inputs: Array, outputs: Array, config: Dictionary) -> bool:
 	return _edit("Add chain", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.add_chain(doc, id, inputs, outputs, config))
 

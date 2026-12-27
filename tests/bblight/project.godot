@@ -13,5 +13,8 @@ window/size/viewport_height=360
 
 [rendering]
 
+raytracing/enabled=true
+raytracing/default_mode=0
+
 global_illumination/sdfgi/probe_ray_count=2
 global_illumination/sdfgi/frames_to_converge=0

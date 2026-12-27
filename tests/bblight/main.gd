@@ -45,6 +45,8 @@ extends Node3D
 #   --sky=<f>         scale of the sky's light (default 1; 0 = a black sky): with --nosun the image then only holds what BBLight and the ambient light add
 #   --dumpenv         writes everything that sets the brightness (Environment, camera attributes, viewport and rendering settings, engine version) to
 #                     user://env_dump.txt and prints it, to compare two builds with diff
+#   --pt=<bounces>    render with the path tracer (ground truth for the GI pictures; needs a raytracing build and a GPU with ray tracing pipelines), <bounces> = 1..8,
+#                     16 samples per pixel; --samples=<n> changes that. SDFGI and BBLight are then not used
 #   --react=<lamp|move>  reaction test: lamp = an omni lamp is switched on, move = a red box jumps next to a wall; prints the image value every 4 frames and the
 #                     frames until it has settled (90 % of the final value). Use with --nosun for lamp. Compare --rt=2 --rtshade=0 with --rtshade=1
 #   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
@@ -115,6 +117,8 @@ func _ready() -> void:
 	var dyn := 0
 	var sweep := 0.0
 	var react := ""
+	var pt := 0
+	var pt_samples := 16
 	var sky_scale := 1.0
 	var dumpenv := false
 	var debugdraw := ""
@@ -206,6 +210,10 @@ func _ready() -> void:
 			dumpenv = true
 		elif a.begins_with("--sweep="):
 			sweep = float(a.substr(8))
+		elif a.begins_with("--pt="):
+			pt = int(a.substr(5))
+		elif a.begins_with("--samples="):
+			pt_samples = int(a.substr(10))
 		elif a.begins_with("--react="):
 			react = a.substr(8)
 
@@ -234,6 +242,12 @@ func _ready() -> void:
 	env.sdfgi_cascades = 3
 	env.sdfgi_use_occlusion = false
 	env.sdfgi_bounce_feedback = bouncefb
+	if pt > 0:
+		env.pathtracing_enabled = true
+		env.pathtracing_max_bounces = pt
+		env.pathtracing_samples_per_pixel = pt_samples
+		env.set("pathtracing_denoiser", 2) # the built-in denoiser, any GPU
+		RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_PATHTRACED)
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	var we := WorldEnvironment.new()
 	we.environment = env

@@ -127,6 +127,13 @@ void fragment() {
 void light() {
 	// Diffuse: plain Lambert (cloth has no hard specular highlight).
 	float n_dot_l = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility keeps colour uniforms in sRGB and converts only ALBEDO and EMISSION itself, so the sheen colour needs it done here.
+	vec3 sheen_srgb = sheen_color.rgb;
+	vec3 sheen_rgb = mix(pow((sheen_srgb + 0.055) / 1.055, vec3(2.4)), sheen_srgb / 12.92, step(sheen_srgb, vec3(0.04045)));
+#else
+	vec3 sheen_rgb = sheen_color.rgb;
+#endif
 	DIFFUSE_LIGHT += n_dot_l * ATTENUATION * LIGHT_COLOR / PI;
 
 	// Sheen: Charlie distribution with the Neubelt visibility term (the cloth model of the Filament renderer).
@@ -138,7 +145,7 @@ void light() {
 	float sin2h = max(1.0 - n_dot_h * n_dot_h, 0.0078125);
 	float d = (2.0 + inv_alpha) * pow(sin2h, inv_alpha * 0.5) / (2.0 * PI);
 	float v = 1.0 / (4.0 * (n_dot_l + n_dot_v - n_dot_l * n_dot_v));
-	SPECULAR_LIGHT += sheen_color.rgb * sheen_strength * d * v * n_dot_l * ATTENUATION * LIGHT_COLOR;
+	SPECULAR_LIGHT += sheen_rgb * sheen_strength * d * v * n_dot_l * ATTENUATION * LIGHT_COLOR;
 }
 )GDSHADER";
 

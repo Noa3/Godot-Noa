@@ -231,7 +231,7 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Normal map and strength | Works | `normal_scale`. |
 | Roughness / metallic textures and channel | Works | Channel selection honoured. |
 | ORM texture | Works | |
-| Ambient occlusion map | Works | `ao_light_affect` is unverified. |
+| Ambient occlusion map | Works | `ao_light_affect` is unverified. Expect the path traced result to be brighter than the raster one (map check ratio about 1.6): the rasterizer darkens its ambient with the AO map, while the path tracer already gets real occlusion from the scene, so the map has a weaker effect there. Measured, not yet tuned. |
 | Emission colour, texture, add/mix, on UV2 | Works | |
 | UV1/UV2 scale and offset, triplanar (local/world) | Works | |
 | Heightmap / parallax | Works (PR in review) | Simple and deep parallax; not with UV1 triplanar, like raster. |

@@ -107,7 +107,7 @@ func _run() -> void:
 		lg.light_data = pdata
 		await _preview_check(root, lg)
 		return
-	if mode == "edit" or mode == "close" or mode == "switch":
+	if mode == "edit" or mode == "close" or mode == "switch" or mode == "quit":
 		var edata := LightmapGIData.new()
 		edata.take_over_path("res://" + out + ".lmbake")
 		lg.light_data = edata
@@ -218,7 +218,7 @@ func _preview_check(root: Node, lg: LightmapGI) -> void:
 	print("RESULT: ", "PASS" if lg.light_data and lg.light_data.lightmap_textures.size() > 0 else "FAIL")
 	get_tree().quit(0)
 
-# Changes the scene while a background bake runs: "edit" moves a mesh, "close" frees the scene, "switch" only takes it out of the tree.
+# Changes the scene while a background bake runs: "edit" moves a mesh, "close" frees the scene, "switch" only takes it out of the tree, "quit" quits the editor.
 func _change_check(root: Node, lg: LightmapGI, mode: String) -> void:
 	for i in 5:
 		await get_tree().process_frame
@@ -230,6 +230,12 @@ func _change_check(root: Node, lg: LightmapGI, mode: String) -> void:
 	while dock.call("is_baking") and Time.get_ticks_msec() - t0 < float(_arg("change_after_ms", "3000")):
 		await get_tree().process_frame
 	var still: bool = dock.call("is_baking")
+	if mode == "quit":
+		# Quit the editor while the bake runs: must end cleanly (exit code 0), without waiting for the bake to finish.
+		print("CHANGE mode=quit was_baking=", still)
+		print("RESULT: ", "PASS" if still else "FAIL")
+		get_tree().quit(0 if still else 1)
+		return
 	var lg_id := lg.get_instance_id()
 	if mode == "edit":
 		for n in root.get_children():
@@ -247,8 +253,14 @@ func _change_check(root: Node, lg: LightmapGI, mode: String) -> void:
 		await get_tree().process_frame
 	var alive := is_instance_valid(instance_from_id(lg_id))
 	print("CHANGE mode=", mode, " was_baking=", still, " finished=", not dock.call("is_baking"), " node_alive=", alive, " has_textures=", alive and lg.light_data != null and lg.light_data.get_class() != "" and lg.light_data.get("lightmap_textures") != null)
-	print("RESULT: ", "PASS" if still and not dock.call("is_baking") else "FAIL")
-	get_tree().quit(0)
+	if mode == "switch":
+		# The scene was only taken out of the tree: free it now, so that nothing is reported as leaked at exit.
+		root.queue_free()
+		for i in 5:
+			await get_tree().process_frame
+	var ok: bool = still and not dock.call("is_baking")
+	print("RESULT: ", "PASS" if ok else "FAIL")
+	get_tree().quit(0 if ok else 1)
 
 func _find_class(node: Node, cls: String) -> Node:
 	if node.get_class() == cls:

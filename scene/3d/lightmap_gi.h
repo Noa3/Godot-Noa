@@ -32,6 +32,7 @@
 
 #include "core/io/resource.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/3d/lightmapper.h"
 #include "scene/3d/visual_instance_3d.h"
 
@@ -282,6 +283,7 @@ private:
 		float to_percent = 0.0;
 		BakeTimeline *timeline = nullptr;
 		String prefix;
+		SafeFlag *abort = nullptr;
 	};
 
 	Dictionary last_bake_stats;
@@ -309,6 +311,8 @@ private:
 	Dictionary _collect_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const;
 	uint32_t _hash_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const;
 	String last_bake_note;
+	SafeNumeric<int> background_bakes;
+	SafeFlag abort_bake;
 	void _build_area_light_texture_atlas(const Vector<LightmapGI::LightsFound> &lights_found, HashMap<Ref<Texture2D>, AreaLightAtlasTexture> &r_texture_rects, Size2i &r_atlas_size, int &r_mipmaps) const;
 
 protected:
@@ -394,6 +398,7 @@ public:
 	void set_bake_preview(const Ref<LightmapGIData> &p_data);
 	bool has_bake_preview() const;
 	Dictionary get_bake_changes(Node *p_from_node) const;
+	void acquire_background_bake(); // Main thread, before a thread that calls bake() starts.
 	String get_last_bake_note() const { return last_bake_note; }
 	BakeError bake(Node *p_from_node, String p_image_data_path = "", Lightmapper::BakeStepFunc p_bake_step = nullptr, void *p_bake_userdata = nullptr);
 

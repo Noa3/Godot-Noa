@@ -322,6 +322,12 @@ Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set b
 
 Strand hair shadow rays that would leave the ribbon through its own plane (a light in the plane of the ribbon, the jitter of a soft light) are bent to lie just above it, so a ribbon does not shadow itself at grazing angles; light behind a strand is not touched.
 
+## Area lights
+
+`AreaLight3D` is a rectangular one-sided emitter (it shines towards its local -Z). Path tracing samples a point on the rectangle for every light sample and weights it with `cos(light) * area / d^2`, so the lit wall, the falloff with size and the penumbra follow the size of the light. Before, an area light was traced as a point light at its centre, which made a bigger light no dimmer and its shadows hard.
+
+Energy follows the rasterizer: the colour is multiplied by pi like every light, divided by the area when `area_normalize_energy` is on (lights of every size send the same power), and with physical light units multiplied by 1/(2 pi). The rasterizer's LTC integral of that colour equals the emitter radiance used here (diffuse = albedo * colour * form factor). The range window is measured from the nearest point of the rectangle with the rasterizer's attenuation exponent, minus the inverse square that the solid angle already gives. Not done: `area_texture` (a textured emitter), the light has no visible surface in the picture (as in the rasterizer), and the specular term is the ordinary GGX at the sampled direction instead of the rasterizer's LTC fit. `tools/godot-noa/raytracing_area_light_check.gd` compares the wall in front of the light (raster, PT, analytic form factor) and the penumbra width for sizes 0.5 / 1.5 / 3 m.
+
 ## Baked AO (AO texture, `AO`, `AO_LIGHT_AFFECT`)
 
 Path tracing finds occlusion from geometry, but an AO texture holds cavities and creases the mesh does not have (skin wrinkles, fabric folds), so it is applied like raster does, **once, at the hit the camera sees** (bounce hits do not apply theirs):

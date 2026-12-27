@@ -48,7 +48,11 @@ var _cues: PuppeteerSpeechCues
 var _clock := 0.0
 var _speaking := false
 var _next_motion := 0
-var _last_expression := "\u0000"
+## Marks "no expression cue has run yet". Not a NUL character: the GDScript tokenizer prints an error for "\u0000" every time the script
+## is parsed, which put a red dot on the editor's Console as soon as the Studio loaded this script.
+const NO_EXPRESSION := "\u0001"
+
+var _last_expression := NO_EXPRESSION
 var _expression_before := ""
 
 
@@ -89,7 +93,7 @@ func speak(sound: AudioStream = null, vowels: Variant = "", cues: Variant = "") 
 		push_warning("PuppeteerSpeaker: " + text)
 		warning.emit(text)
 	_next_motion = 0
-	_last_expression = "\u0000"
+	_last_expression = NO_EXPRESSION
 	_expression_before = figure.expression if figure != null else ""
 	_player.stream = sound
 	_player.bus = bus
@@ -154,7 +158,7 @@ func _finish(emit: bool) -> void:
 	_speaking = false
 	if figure != null and is_instance_valid(figure):
 		figure.clear_voice()
-		if _last_expression != "\u0000":
+		if _last_expression != NO_EXPRESSION:
 			figure.expression = _expression_before
 	if emit:
 		finished.emit()

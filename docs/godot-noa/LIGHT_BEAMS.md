@@ -47,15 +47,16 @@ Forward+, Mobile und Compatibility (im Cloud-Test sieht es in allen dreien gleic
 
 ## Grenzen
 
-- Der Strahl kennt die Schattenkarte des Lichts nicht. Ein Gegenstand mitten im Kegel schneidet keinen Schatten in den
-  Strahl, er verdeckt ihn nur für die Kamera. Für Fenstergitter und Bäume im Licht bleibt der Volumetric Fog (Forward+) mit
-  schattenwerfendem Licht der richtige Weg; seine Verbesserung ist Stufe 4.
+- Schatten im Strahl (`receive_shadows`, Standard an) gibt es nur in Forward+ und Mobile: dort liest der Strahl die
+  Schattenkarte des Lichts (Funktionen siehe `SHADOW_LOOKUP.md`), ein Gegenstand im Kegel schneidet einen dunklen Schacht
+  hinein. Das Licht braucht `shadow_enabled`. Compatibility kann die Schattenkarte nicht lesen und zeichnet den Strahl ohne
+  Schatten; harte Schatten ohne Weichzeichnung.
 - Durchsichtige Gegenstände (Glas, Partikel) stehen nicht im Tiefenpuffer: der Strahl wird über sie gezeichnet.
 - Mehrere Strahlen addieren sich (keine Sortierung nötig).
 
 ## Test
 
 `tests/light_beams`: dunkle Halle mit Spot (Kegel), Lampe (Kugel) und Säule. Aufrufe nach `--`: `--nobeam`,
-`--camera=front|side|inside|under`, `--dust=`, `--strength=`, `--steps=`, `--off`, `--scale=`, `--time=<n>`, `--out=`.
+`--camera=front|side|inside|under`, `--dust=`, `--strength=`, `--steps=`, `--shadows=0|1`, `--plate` (Platte im Kegel), `--off`, `--scale=`, `--time=<n>`, `--out=`.
 Im Cloud-Test (Software-Vulkan, 960×540): Forward+, Mobile und Compatibility zeigen den Kegel gleich; Außenansicht,
 Innenansicht und Blick von unten stimmen; ein ausgeblendetes Licht nimmt den Strahl mit. Bildzeiten gibt es erst vom PC.

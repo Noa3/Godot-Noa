@@ -58,6 +58,7 @@ uniform float dust_speed = 0.1;
 uniform float anisotropy = 0.3;
 uniform float near_fade = 1.0;
 uniform int steps = 20;
+uniform bool shadow_maps = true; // Read the shadow map of the light (Forward+ and Mobile).
 
 // The camera ray in the space of the unit shape: origin and the three rows of the linear part of the inverse model-view matrix.
 varying vec3 v_o;
@@ -133,10 +134,43 @@ void clip_half_line(float c0, float c1, inout float lo, inout float hi) {
 		hi = min(hi, -c0 / c1);
 	}
 }
+
+// The real shadow map of the light, where the renderer gives it to the shader (Forward+ and Mobile).
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+const bool MAPS_AVAILABLE = true;
+int map_find_spot(vec3 position) {
+	return shadow_find_spot(position);
+}
+int map_find_omni(vec3 position) {
+	return shadow_find_omni(position);
+}
+float map_shadow_spot(int light, vec3 position) {
+	return shadow_spot(light, position);
+}
+float map_shadow_omni(int light, vec3 position) {
+	return shadow_omni(light, position);
+}
+#else
+const bool MAPS_AVAILABLE = false;
+int map_find_spot(vec3 position) {
+	return -1;
+}
+int map_find_omni(vec3 position) {
+	return -1;
+}
+float map_shadow_spot(int light, vec3 position) {
+	return 1.0;
+}
+float map_shadow_omni(int light, vec3 position) {
+	return 1.0;
+}
+#endif
 )";
 static const char *BEAM_CONE = R"(
+const bool BEAM_IS_SPOT = true;
 // Unit cone: tip at the origin, axis along -Z, radius equal to the length (so the radius is 1 at the far end, z = -1).
 bool shape_interval(vec3 o, vec3 d, out vec2 range_t) {
+	range_t = vec2(0.0); // Set first: an out parameter that is only set after an early return makes invalid SPIR-V in some compilers.
 	float lo = -1e9;
 	float hi = 1e9;
 	float s0 = -o.z;
@@ -206,8 +240,10 @@ float shape_density(vec3 p) {
 }
 )";
 static const char *BEAM_SPHERE = R"(
+const bool BEAM_IS_SPOT = false;
 // Unit sphere around the light.
 bool shape_interval(vec3 o, vec3 d, out vec2 range_t) {
+	range_t = vec2(0.0); // Set first: an out parameter that is only set after an early return makes invalid SPIR-V in some compilers.
 	float a = dot(d, d);
 	float b = dot(o, d);
 	float c = dot(o, o) - 1.0;
@@ -249,6 +285,11 @@ void fragment() {
 	// A different start for every pixel hides the steps.
 	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	float sum = 0.0;
+	bool use_maps = MAPS_AVAILABLE && shadow_maps;
+	int light_index = -1;
+	if (use_maps) {
+		light_index = BEAM_IS_SPOT ? map_find_spot(v_apex) : map_find_omni(v_apex);
+	}
 	for (int i = 0; i < count; i++) {
 		float t = t0 + (float(i) + jitter) * dt;
 		float dens = shape_density(o + d * t);
@@ -258,7 +299,11 @@ void fragment() {
 			vec3 pw = (INV_VIEW_MATRIX * vec4(pv, 1.0)).xyz;
 			float n = mix(1.0, 2.0 * value_noise(pw * dust_scale + vec3(0.0, TIME * dust_speed, 0.0)), dust);
 			float fade = smoothstep(0.0, max(near_fade, 0.001), t);
-			sum += dens * ph * n * fade * dt;
+			float vis = 1.0;
+			if (use_maps) {
+				vis = BEAM_IS_SPOT ? map_shadow_spot(light_index, pv) : map_shadow_omni(light_index, pv);
+			}
+			sum += dens * ph * n * fade * vis * dt;
 		}
 	}
 	ALBEDO = beam_color * (sum / max(length_m, 0.01));
@@ -302,6 +347,8 @@ void LightBeam3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_anisotropy"), &LightBeam3D::get_anisotropy);
 	ClassDB::bind_method(D_METHOD("set_near_fade", "distance"), &LightBeam3D::set_near_fade);
 	ClassDB::bind_method(D_METHOD("get_near_fade"), &LightBeam3D::get_near_fade);
+	ClassDB::bind_method(D_METHOD("set_receive_shadows", "receive"), &LightBeam3D::set_receive_shadows);
+	ClassDB::bind_method(D_METHOD("get_receive_shadows"), &LightBeam3D::get_receive_shadows);
 	ClassDB::bind_method(D_METHOD("set_steps", "steps"), &LightBeam3D::set_steps);
 	ClassDB::bind_method(D_METHOD("get_steps"), &LightBeam3D::get_steps);
 
@@ -319,6 +366,7 @@ void LightBeam3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "dust_speed", PROPERTY_HINT_RANGE, "0,2,0.01"), "set_dust_speed", "get_dust_speed");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "anisotropy", PROPERTY_HINT_RANGE, "-0.95,0.95,0.01"), "set_anisotropy", "get_anisotropy");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "near_fade", PROPERTY_HINT_RANGE, "0,10,0.1,or_greater,suffix:m"), "set_near_fade", "get_near_fade");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "receive_shadows"), "set_receive_shadows", "get_receive_shadows");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "steps", PROPERTY_HINT_RANGE, "4,64,1"), "set_steps", "get_steps");
 
 	BIND_ENUM_CONSTANT(SHAPE_AUTO);
@@ -423,6 +471,7 @@ void LightBeam3D::_push_parameters() {
 	material->set_shader_parameter("anisotropy", anisotropy);
 	material->set_shader_parameter("near_fade", near_fade);
 	material->set_shader_parameter("steps", steps);
+	material->set_shader_parameter("shadow_maps", receive_shadows);
 }
 
 void LightBeam3D::_update(bool p_force) {
@@ -515,6 +564,15 @@ void LightBeam3D::set_shape(Shape p_shape) {
 
 LightBeam3D::Shape LightBeam3D::get_shape() const {
 	return shape;
+}
+
+void LightBeam3D::set_receive_shadows(bool p_receive) {
+	receive_shadows = p_receive;
+	_push_parameters();
+}
+
+bool LightBeam3D::get_receive_shadows() const {
+	return receive_shadows;
 }
 
 void LightBeam3D::set_follow_light(bool p_follow) {

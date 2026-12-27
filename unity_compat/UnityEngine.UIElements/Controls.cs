@@ -40,7 +40,46 @@ namespace UnityEngine.UIElements
     {
         protected T lastValue;
         protected BaseField(Godot.Control c, string type) : base(c, type) { }
-        public string label { get; set; }
+        // The caption in front of the field. In the Godot tree it is a Label next to the control, both inside a "BaseField" row
+        // (UXML `label="..."` builds that row; setting a label in code builds it on first use).
+        public virtual string label
+        {
+            get => Caption()?.Text ?? "";
+            set
+            {
+                var caption = Caption();
+                if (string.IsNullOrEmpty(value)) { if (caption != null) caption.Visible = false; return; }
+                if (caption == null) caption = CreateRow();
+                caption.Text = value;
+                caption.Visible = true;
+            }
+        }
+
+        Godot.Label Caption()
+        {
+            if (!(control.GetParent() is Godot.Control row) || !IsFieldRow(row)) return null;
+            foreach (var c in row.GetChildren()) if (c is Godot.Label l && Godot.UIElements.ClassListContains(l, "unity-base-field__label")) return l;
+            return null;
+        }
+
+        Godot.Label CreateRow()
+        {
+            var row = new Godot.VisualElement();
+            Godot.UIElements.SetElementType(row, "BaseField");
+            Godot.UIElements.AddToClassList(row, "unity-base-field");
+            var caption = new Godot.Label { MouseFilter = Godot.Control.MouseFilterEnum.Ignore };
+            Godot.UIElements.SetElementType(caption, "Label");
+            Godot.UIElements.AddToClassList(caption, "unity-base-field__label");
+            Godot.UIElements.AddToClassList(control, "unity-base-field__input");
+            var parent = control.GetParent();
+            int position = parent != null ? control.GetIndex() : 0;
+            if (parent != null) { parent.RemoveChild(control); parent.AddChild(row); parent.MoveChild(row, position); }
+            row.AddChild(caption);
+            row.AddChild(control);
+            QueueRestyle();
+            return caption;
+        }
+
         protected abstract T ReadControl();
         protected abstract void WriteControl(T v);
         internal void InitLast() { lastValue = ReadControl(); }
@@ -103,22 +142,112 @@ namespace UnityEngine.UIElements
         }
     }
 
-    public class Toggle : BaseField<bool>
+    // Toggle and RadioButton: a Godot CheckBox, whose own text is the label.
+    public abstract class BaseBoolField : BaseField<bool>
     {
         bool changeHooked;
-        Godot.CheckBox box => (Godot.CheckBox)control;
-        public Toggle() : this("") { }
-        public Toggle(string label) : base(new Godot.CheckBox { Text = label ?? "" }, "Toggle") { this.label = label; InitLast(); }
-        internal Toggle(Godot.Control c) : base(c, null) { InitLast(); }
+        protected Godot.CheckBox box => (Godot.CheckBox)control;
+        protected BaseBoolField(Godot.Control c, string type) : base(c, type) { }
         protected override bool ReadControl() => box.ButtonPressed;
         protected override void WriteControl(bool v) => box.SetPressedNoSignal(v);
         public string text { get => box.Text; set => box.Text = value ?? ""; }
+        public override string label { get => box.Text; set => box.Text = value ?? ""; }
         internal override void HookChange()
         {
             if (changeHooked) return;
             changeHooked = true;
             InitLast();
             box.Toggled += _ => UserChanged();
+        }
+    }
+
+    public class Toggle : BaseBoolField
+    {
+        public Toggle() : this("") { }
+        public Toggle(string label) : base(new Godot.CheckBox { Text = label ?? "" }, "Toggle") { InitLast(); }
+        internal Toggle(Godot.Control c) : base(c, null) { InitLast(); }
+    }
+
+    // One option of a RadioButtonGroup. Radio buttons that share a parent group are exclusive.
+    public class RadioButton : BaseBoolField
+    {
+        public RadioButton() : this("") { }
+        public RadioButton(string label) : base(MakeBox(label), "RadioButton") { InitLast(); }
+        internal RadioButton(Godot.Control c) : base(c, null) { InitLast(); }
+        internal static Godot.CheckBox MakeBox(string text)
+        {
+            var box = new Godot.CheckBox { Text = text ?? "" };
+            Godot.UIElements.AddToClassList(box, "unity-radio-button");
+            return box;
+        }
+        internal override void OnAttached(VisualElement newParent) { (newParent as RadioButtonGroup)?.Adopt(box); }
+    }
+
+    // A group of radio buttons; value is the index of the selected one (-1 for none).
+    public class RadioButtonGroup : BaseField<int>
+    {
+        bool changeHooked;
+        public RadioButtonGroup() : base(MakeGroup(), "RadioButtonGroup") { InitLast(); }
+        public RadioButtonGroup(string label, IEnumerable<string> radioButtonChoices = null) : this() { this.label = label; if (radioButtonChoices != null) choices = radioButtonChoices; }
+        internal RadioButtonGroup(Godot.Control c) : base(c, null) { InitLast(); }
+
+        static Godot.VisualElement MakeGroup()
+        {
+            var group = new Godot.VisualElement();
+            Godot.UIElements.AddToClassList(group, "unity-radio-button-group");
+            group.SetMeta("_uitk_radio_group", Godot.Variant.From(new Godot.ButtonGroup()));
+            return group;
+        }
+
+        Godot.ButtonGroup Group()
+        {
+            if (!control.HasMeta("_uitk_radio_group")) control.SetMeta("_uitk_radio_group", Godot.Variant.From(new Godot.ButtonGroup()));
+            return control.GetMeta("_uitk_radio_group").As<Godot.ButtonGroup>();
+        }
+
+        List<Godot.CheckBox> Radios() => control.GetChildren().OfType<Godot.CheckBox>().ToList();
+
+        public IEnumerable<string> choices
+        {
+            get => Radios().Select(r => r.Text).ToList();
+            set
+            {
+                foreach (var r in Radios()) { control.RemoveChild(r); r.QueueFree(); }
+                foreach (var text in value ?? new string[0])
+                {
+                    var box = RadioButton.MakeBox(text);
+                    Godot.UIElements.SetElementType(box, "RadioButton");
+                    control.AddChild(box);
+                    Adopt(box);
+                }
+                lastValue = ReadControl();
+            }
+        }
+
+        internal void Adopt(Godot.CheckBox box)
+        {
+            box.ButtonGroup = Group();
+            if (changeHooked) box.Toggled += pressed => { if (pressed) UserChanged(); };
+        }
+
+        protected override int ReadControl()
+        {
+            var radios = Radios();
+            for (int i = 0; i < radios.Count; i++) if (radios[i].ButtonPressed) return i;
+            return -1;
+        }
+        protected override void WriteControl(int v)
+        {
+            var radios = Radios();
+            foreach (var r in radios) r.SetPressedNoSignal(false);
+            if (v >= 0 && v < radios.Count) radios[v].SetPressedNoSignal(true);
+        }
+        internal override void HookChange()
+        {
+            if (changeHooked) return;
+            changeHooked = true;
+            InitLast();
+            foreach (var r in Radios()) r.Toggled += pressed => { if (pressed) UserChanged(); };
         }
     }
 

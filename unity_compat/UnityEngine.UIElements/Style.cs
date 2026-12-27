@@ -83,7 +83,7 @@ namespace UnityEngine.UIElements
     }
 
     // `element.style`: writes inline USS declarations on the element.
-    public class InlineStyle
+    public partial class InlineStyle
     {
         readonly VisualElement element;
         internal InlineStyle(VisualElement element) { this.element = element; }
@@ -113,6 +113,7 @@ namespace UnityEngine.UIElements
         }
 
         void Set(string property, string uss) { element.SetInlineStyle(property, uss); }
+        internal void SetUss(string property, string uss) { element.SetInlineStyle(property, uss); }
 
         public StyleLength width { set => Set("width", value.uss); }
         public StyleLength height { set => Set("height", value.uss); }

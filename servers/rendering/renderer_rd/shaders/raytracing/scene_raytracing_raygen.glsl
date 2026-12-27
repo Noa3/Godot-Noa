@@ -1069,6 +1069,10 @@ void main() {
 		vec4 albedo_tex = material_uv_sample(mat.albedo_texture, muv, mat.flags);
 		hit_alpha = albedo_tex.a * mat.albedo_color.a;
 		hit_tint = clamp(albedo_tex.rgb * mat.albedo_color.rgb, vec3(0.0), vec3(1.0));
+		if (!transparent) {
+			uint hash_state = pcg_hash(gl_LaunchIDEXT.x ^ pcg_hash(gl_LaunchIDEXT.y ^ pcg_hash(uint(get_rt_param(RT_PARAM_FRAME_INDEX)) ^ uint(gl_PrimitiveID))));
+			scissor_threshold = rt_alpha_cutoff(mat, float(hash_state >> 8u) * (1.0 / 16777216.0));
+		}
 	}
 #endif
 	hit_alpha = rt_entry_alpha(mat, hit_alpha, scissor_threshold >= 0.0 ? scissor_threshold : 0.5);

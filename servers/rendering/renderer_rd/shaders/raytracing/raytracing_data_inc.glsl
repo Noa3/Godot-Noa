@@ -169,6 +169,10 @@ struct MaterialData {
 	float rim_tint;
 	float anisotropy; // BaseMaterial3D anisotropy ratio, 0 = off.
 	uint anisotropy_flowmap_texture;
+	float alpha_scissor_threshold; // -1 = not a scissor material.
+	float alpha_hash_scale; // 0 = not a hash material.
+	float alpha_padding0;
+	float alpha_padding1;
 };
 
 // Bindless index of a MaterialData *_texture.
@@ -193,6 +197,15 @@ float rt_entry_alpha(MaterialData p_mat, float p_alpha, float p_scissor_threshol
 		p_alpha = (p_mat.flags & RT_MAT_FLAG_ALPHA_SCISSOR) != 0u && p_alpha < p_scissor_threshold ? 0.0 : 1.0;
 	}
 	return p_alpha * rt_instance_alpha(p_mat);
+}
+
+// Alpha-test cutoff of the default hit group: the scissor threshold, or for alpha hash a random value in (0, 1) so a
+// pixel stays with probability alpha (like the rasterizer's dithered coverage); 0.5 for anything else.
+float rt_alpha_cutoff(MaterialData p_mat, float p_random) {
+	if (p_mat.alpha_hash_scale > 0.0) {
+		return max(p_random, 1.0 / 255.0);
+	}
+	return p_mat.alpha_scissor_threshold >= 0.0 ? p_mat.alpha_scissor_threshold : 0.5;
 }
 
 // Light that leaks past the terminator of a BaseMaterial3D. The path tracer has no screen-space blur, so

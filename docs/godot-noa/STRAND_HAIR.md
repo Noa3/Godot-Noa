@@ -69,6 +69,22 @@ Alter Mann (Projektkopf b51a879a0a, Forward+, 700x880, Flächenlichter, linear; 
 
 Mit 0,8 bei `hair_color` 1,0 trifft der Bart Mittel und Kontrast von Cycles (0,292 gegen 0,329, Streuung 0,189 gegen 0,194), ohne dass `hair_color` gehoben wird. Der Haaransatz (0,30 gegen 0,53) hängt nicht an der Verdeckung und bleibt: dort fehlen Strähnen (Mesh), nicht Streuung.
 
+## Licht von der Rückseite: `diffuse_facing`
+
+Der weiche Körper des Haars (`diffuse_strength`, `scatter`) kennt wie ein freier Zylinder keine Seite: jede Strähne bekommt von jeder Richtung etwa gleich viel Diffuslicht (Faktor 0,5 bis 1). In einer Haarmasse stimmt das nicht: Strähnen auf der dem Licht abgewandten Seite liegen hinter dem Haar und dem Kopf, und die richtungsfreie gebackene Verdeckung kann das nicht wissen. Folge im Test mit dem alten Mann (Dreiviertelansicht, Rücklicht und Schlüssellicht): Haar auf der Schattenseite 0,31 und 0,56 (Cycles 0,01), mit Diffusterm 0 nur 0,03 und 0,12; die Glanzlappen (auch TT) waren nicht schuld.
+
+`diffuse_facing` (0 bis 1, Standard 0 = altes Aussehen) schneidet das Diffuslicht mit der Bandnormalen ab, wie bei einer Fläche: Faktor `clamp((dot(N, L) + 0,25) / 1,25, 0, 1)`, gemischt mit 1 nach dem Regler. N ist die Normale, die zum Betrachter zeigt (ein Band hat zwei Seiten, die Wicklung des Meshes ist egal). Die Normale muss ungefähr nach außen aus der Haarmasse zeigen; bei Haarkarten ist das die Kartennormale, bei freien Strähnen taugt der Regler nicht (dort 0 lassen).
+
+`tests/hair_strands --scene=facing` (Block aus Bändern, grau 0,62, nur Diffuslicht, Licht von vorn, von der Seite und von hinten), Anteil an der Helligkeit bei Licht von vorn:
+
+| `diffuse_facing` | von vorn | Seite (streifend) | von hinten |
+|---|---|---|---|
+| 0 | 0,520 | 1,00 | 1,00 |
+| 0,5 | 0,465 | 0,67 | 0,55 |
+| 1 | 0,414 | 0,25 | 0,00 |
+
+Forward+, Mobile und Compatibility geben dieselben Werte (±0,5 %). Mit 1 sinkt das Licht von vorn um 20 % (die Normale steht selten genau zum Licht); wer die Helligkeit der Lichtseite halten will, hebt `diffuse_strength` entsprechend.
+
 ## Flächenlichter
 
 Unter `AreaLight3D` läuft `light()` nur mit den `LIGHT_AREA_*`-Built-ins; das Haar nutzt sie (Lappen zum Lichtmittelpunkt, Intensität Strahldichte mal Raumwinkel, Längsbreite nach Lichtgröße verbreitert). Siehe `AREA_LIGHTS_CUSTOM_SHADERS.md`.

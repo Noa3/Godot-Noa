@@ -14,6 +14,9 @@ extends Node3D
 #   scatter: the volume block for hair colors from black to white, occlusion on and off and multiple_scattering 0 / 0.5 / 1; prints the mean
 #           brightness of the block, the share of the unoccluded brightness that is kept ("kept" is 1 for white hair at multiple_scattering 1
 #           and never above 1: the term cannot add energy) and, with --save, the pictures /tmp/hair_scatter_<gray>_<ms>.png.
+#   facing: the block of the volume scene lit from the front, from the side and from behind (the ribbons face the camera), for diffuse_facing
+#           0 / 0.5 / 1; prints the mean brightness and its share of the front-lit value: with 0 the strands get the same diffuse light from every
+#           side, with 1 the light from behind the ribbon is cut off (only the highlights are left).
 #   thin:   a fan of strands far thinner than a pixel; prints mean brightness and the pixel-to-pixel noise for min_width_pixels 0 and 1.2.
 # Options: --module (use the engine's StrandHairMaterial class)  --frames=N  --rough=F  --tilt=F
 
@@ -166,6 +169,8 @@ func _ready() -> void:
 			await _area(args, frames)
 		"scatter":
 			await _scatter(args, frames)
+		"facing":
+			await _facing(args, frames)
 
 # Scene thin: strands far thinner than a pixel. One fan of ribbons (each 0.00028 m wide, 3 m from the camera), seen with and without
 # min_width_pixels. The mean brightness must stay about the same (coverage), the noise between neighboring pixels must drop.
@@ -495,4 +500,68 @@ func _scatter(args: PackedStringArray, frames: int) -> void:
 		print("HAIR scatter gray=%.2f unoccluded=%.4f | kept: ms0=%.3f ms0.5=%.3f ms1=%.3f | mean: ms0=%.4f ms0.5=%.4f ms1=%.4f" % [g, open,
 			results[[g, 1.0, 0.0]] / open, results[[g, 1.0, 0.5]] / open, results[[g, 1.0, 1.0]] / open,
 			results[[g, 1.0, 0.0]], results[[g, 1.0, 0.5]], results[[g, 1.0, 1.0]]])
+	get_tree().quit()
+
+# Scene facing: the block of the volume scene (no occlusion, diffuse light only, gray hair) under a directional light from the front, the side
+# and behind. The ribbons' normals point to the camera. diffuse_facing 0 gives the same brightness for all three (a free cylinder), 1 the
+# behavior of a flat surface: front like before, side about half, behind nothing.
+func _facing(args: PackedStringArray, frames: int) -> void:
+	var n_strands := 4000
+	for a in args:
+		if a.begins_with("--strands="):
+			n_strands = int(a.substr(10))
+	var mesh := _block_mesh(n_strands, 0.00028)
+	var lights := {"front": 25.0, "side": 90.0, "behind": 205.0}   # rotation about Y of a light that starts out shining away from the camera
+	var results := {}
+	for amount in [0.0, 0.5, 1.0]:
+		for name in lights:
+			var root := Node3D.new()
+			add_child(root)
+			var env := Environment.new()
+			env.background_mode = Environment.BG_COLOR
+			env.background_color = Color(0, 0, 0)
+			env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+			var we := WorldEnvironment.new()
+			we.environment = env
+			root.add_child(we)
+			var cam := Camera3D.new()
+			cam.position = Vector3(0, 0, 1.0)
+			cam.fov = 14
+			root.add_child(cam)
+			var light := DirectionalLight3D.new()
+			light.rotation_degrees = Vector3(-35, lights[name], 0)
+			light.light_energy = 2.0
+			root.add_child(light)
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			var m := _material(args)
+			m.set_shader_parameter("use_vertex_color", false)
+			m.set_shader_parameter("min_width_pixels", 0.7)
+			m.set_shader_parameter("strand_width", 0.00028)
+			m.set_shader_parameter("tip_width_scale", 1.0)
+			m.set_shader_parameter("diffuse_strength", 1.0)
+			m.set_shader_parameter("scatter", 0.5)
+			m.set_shader_parameter("primary_strength", 0.0)
+			m.set_shader_parameter("transmission_strength", 0.0)
+			m.set_shader_parameter("secondary_strength", 0.0)
+			m.set_shader_parameter("hair_color", Color(0.62, 0.62, 0.62))
+			m.set_shader_parameter("diffuse_facing", amount)
+			mi.material_override = m
+			root.add_child(mi)
+			await _frames(frames)
+			var img := get_viewport().get_texture().get_image()
+			var cx := img.get_width() / 2
+			var cy := img.get_height() / 2
+			var mean := 0.0
+			var n := 0
+			for y in range(cy - 100, cy + 100):
+				for x in range(cx - 100, cx + 100):
+					mean += img.get_pixel(x, y).srgb_to_linear().r
+					n += 1
+			results[[amount, name]] = mean / n
+			root.queue_free()
+			await get_tree().process_frame
+		var front: float = results[[amount, "front"]]
+		print("HAIR facing diffuse_facing=%.1f mean: front=%.4f side=%.4f behind=%.4f | share of front: side=%.3f behind=%.3f" % [amount, front,
+			results[[amount, "side"]], results[[amount, "behind"]], results[[amount, "side"]] / front, results[[amount, "behind"]] / front])
 	get_tree().quit()

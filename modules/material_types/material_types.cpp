@@ -586,6 +586,10 @@ uniform float transmission_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
 uniform float secondary_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
 uniform float diffuse_strength : hint_range(0.0, 2.0, 0.01) = 1.0;
 uniform float scatter : hint_range(0.0, 1.0, 0.01) = 0.5;
+// How much the soft body follows the ribbon's normal. 0: a strand gets the same diffuse light from every side, like a free cylinder (the old
+// look). 1: like a flat surface, light that comes from behind the ribbon (the side that faces away from the light) does not reach it. In a
+// hair mass the strands on the far side of the light are buried in the hair and in the head, which the direction-free occlusion cannot know.
+uniform float diffuse_facing : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float shadow_leak : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 group_uniforms strand_variation;
@@ -766,7 +770,14 @@ void light() {
 
 	// Soft body of the hair (multiple scattering between strands): Kajiya-Kay term lifted towards 1 by `scatter`, wrapped a little around the strand.
 	float kk = mix(cos_i, 1.0, scatter);
-	DIFFUSE_LIGHT += diffuse_strength * kk * LIGHT_COLOR * atten * strand_transmit * light_scale / PI;
+	float facing = 1.0;
+	if (diffuse_facing > 0.0) {
+		// A ribbon has two sides: the normal that counts is the one that faces the viewer, whichever way the mesh's winding turns NORMAL.
+		vec3 n = normalize(NORMAL);
+		n = dot(n, V) < 0.0 ? -n : n;
+		facing = mix(1.0, clamp((dot(n, L) + 0.25) / 1.25, 0.0, 1.0), diffuse_facing);
+	}
+	DIFFUSE_LIGHT += diffuse_strength * kk * facing * LIGHT_COLOR * atten * strand_transmit * light_scale / PI;
 }
 )GDSHADER";
 

@@ -32,6 +32,8 @@
 
 TEST_FORCE_LINK(test_resource)
 
+#include "core/io/file_access.h"
+#include "core/io/marshalls.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -569,6 +571,56 @@ TEST_CASE("[Resource] Saving and loading") {
 	CHECK_MESSAGE(
 			loaded_child_resource_text->get_name() == "I'm a child resource",
 			"The loaded child resource name should be equal to the expected value.");
+}
+
+TEST_CASE("[Resource] Damaged binary resources fail to load without crashing") {
+	Ref<Resource> resource = memnew(Resource);
+	resource->set_name("Damaged");
+	resource->set_meta("array", PackedInt32Array({ 1, 2, 3 }));
+	resource->set_meta("strings", PackedStringArray({ "a", "bc" }));
+	Dictionary dictionary;
+	dictionary["key"] = Array({ 1, "two" });
+	resource->set_meta("dictionary", dictionary);
+	Ref<Resource> child_resource = memnew(Resource);
+	child_resource->set_name("Child");
+	resource->set_meta("child", child_resource);
+
+	const String save_path = TestUtils::get_temp_path("damaged_resource.res");
+	REQUIRE(ResourceSaver::save(resource, save_path) == OK);
+	const Vector<uint8_t> original = FileAccess::get_file_as_bytes(save_path);
+	REQUIRE(original.size() > 64);
+
+	const String damaged_path = TestUtils::get_temp_path("damaged_resource_copy.res");
+	const auto try_load = [&](const Vector<uint8_t> &p_bytes) {
+		Ref<FileAccess> file = FileAccess::open(damaged_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(p_bytes.ptr(), p_bytes.size());
+		file.unref();
+		ERR_PRINT_OFF;
+		// The result does not matter, it only has to return in reasonable time without crashing.
+		ResourceLoader::load(damaged_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		ERR_PRINT_ON;
+	};
+
+	SUBCASE("Every length or count in the file replaced by huge values") {
+		const uint32_t values[] = { 0xFFFFFFFFu, 0x7FFFFFFFu, 0x80000000u | 0x00FFFFFFu, 0x00FFFFFFu };
+		for (uint32_t value : values) {
+			for (int offset = 0; offset + 4 <= original.size(); offset++) {
+				Vector<uint8_t> bytes = original;
+				uint8_t *w = bytes.ptrw();
+				encode_uint32(value, w + offset);
+				try_load(bytes);
+			}
+		}
+	}
+
+	SUBCASE("Truncated file") {
+		for (int length = 0; length < original.size(); length++) {
+			Vector<uint8_t> bytes = original;
+			bytes.resize(length);
+			try_load(bytes);
+		}
+	}
 }
 
 TEST_CASE("[Resource] Breaking circular references on save") {

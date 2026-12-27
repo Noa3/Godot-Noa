@@ -152,12 +152,13 @@ func _ready() -> void:
 		print("EYE shade flat_1=%.3f (0.6) flat_half=%.3f (0.8) split_left_over_right=%.3f (base %.3f) ok=%s" % [f1, fh, lr, base_lr, str(ok)])
 	if which in ["all", "refract"]:
 		for n in [1.0, 1.336]:
-			var eye := _eye(0.0, 0.0, 0.0, {"iris_radius": 0.2, "iris_depth": 0.06, "cornea_refraction_index": n, "pupil_size": 0.5})
+			var eye := _eye(0.0, 0.0, 0.0, {"iris_radius": 0.2, "iris_depth": 0.06, "cornea_refraction_index": n, "pupil_size": 0.5, "limbal_ring": 0.0, "iris_color_inner": Color(0.55, 0.45, 0.35), "iris_color_outer": Color(0.45, 0.55, 0.45)})
 			eye.basis = Basis(Vector3.UP, deg_to_rad(180.0 + 40.0))
 			var im := await _render(frames)
 			if args.has("out"):
 				im.save_png("%s_refract_%s.png" % [arg("out", "/tmp/eye"), str(n)])
-			# Center of the dark pupil (darkest pixels on the iris) relative to the center of the iris disc.
+			# Center of the dark pupil (the only dark pixels: the iris colors are light and the limbal ring is off, so that darker iris shades in one renderer
+			# are not counted as pupil) relative to the center of the iris disc.
 			var c := cam.unproject_position(Vector3(0, 0, -8))
 			var best := Vector2()
 			var dark := 1e9

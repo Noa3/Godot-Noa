@@ -1,8 +1,16 @@
 diff --git a/thirdparty/amd-fsr3/src/ffx_message.cpp b/thirdparty/amd-fsr3/src/ffx_message.cpp
-index 6f5a03e500..d6ce5ecf99 100644
+index 6f5a03e500..9a95eecb0f 100644
 --- a/thirdparty/amd-fsr3/src/ffx_message.cpp
 +++ b/thirdparty/amd-fsr3/src/ffx_message.cpp
-@@ -46,12 +46,12 @@ void ffxPrintMessage(uint32_t type, const wchar_t* message)
+@@ -28,6 +28,7 @@
+ #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>  // required for OutputDebugString()
++#include <wchar.h>    // swprintf (ISO C99 form, also available in MinGW)
+ #endif                // #ifdef _WIN32
+ 
+ static ffxMessageCallback s_messageCallback;
+@@ -46,12 +47,12 @@ void ffxPrintMessage(uint32_t type, const wchar_t* message)
  #ifdef _WIN32
      if (!s_messageCallback) {
          // Format the message string
@@ -10,11 +18,11 @@ index 6f5a03e500..d6ce5ecf99 100644
 +        wchar_t buffer[512] = {};
          if (type == FFX_MESSAGE_TYPE_ERROR) {
 -            swprintf_s(buffer, 512, L"FSR_API_DEBUG_ERROR: %ls\n", message);
-+            _snwprintf(buffer, 511, L"FSR_API_DEBUG_ERROR: %ls\n", message);
++            swprintf(buffer, 512, L"FSR_API_DEBUG_ERROR: %ls\n", message);
          }
          else if (type == FFX_MESSAGE_TYPE_WARNING) {
 -            swprintf_s(buffer, 512, L"FSR_API_DEBUG_WARNING: %ls\n", message);
-+            _snwprintf(buffer, 511, L"FSR_API_DEBUG_WARNING: %ls\n", message);
++            swprintf(buffer, 512, L"FSR_API_DEBUG_WARNING: %ls\n", message);
          }
          OutputDebugStringW(buffer);
      } else {

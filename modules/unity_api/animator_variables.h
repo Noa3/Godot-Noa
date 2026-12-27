@@ -43,13 +43,12 @@ class AnimatorVariables : public Node {
 	GDCLASS(AnimatorVariables, Node);
 
 	Dictionary values;
-	// Triggers stay set until the state machine leaves the state it was in when the trigger was set (Unity resets a
-	// trigger when a transition consumed it), or until the time-out.
-	struct PendingTrigger {
-		String state;
-		double elapsed = 0.0;
-	};
-	HashMap<String, PendingTrigger> pending;
+	// Like Unity, a trigger stays set until a transition that uses it is taken (the state machine enters one of the
+	// states such a transition leads to) or until reset_trigger(). A trigger no transition is registered for (a
+	// hand-built tree) is consumed by the next state change.
+	HashSet<String> pending;
+	HashMap<String, HashSet<String>> trigger_targets;
+	String last_state;
 	NodePath tree_path = NodePath("../AnimationTree");
 
 	String _current_state() const;
@@ -70,6 +69,8 @@ public:
 	PackedStringArray get_names() const;
 	void set_trigger(const String &p_name);
 	void reset_trigger(const String &p_name);
+	// Registers that a transition leading to p_to uses the trigger p_name (the import calls this).
+	void add_trigger_target(const String &p_name, const String &p_to);
 
 	void set_tree_path(const NodePath &p_path) { tree_path = p_path; }
 	NodePath get_tree_path() const { return tree_path; }

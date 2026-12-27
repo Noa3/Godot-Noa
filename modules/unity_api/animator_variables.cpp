@@ -36,8 +36,6 @@
 #include "scene/animation/animation_node_state_machine.h"
 #include "scene/animation/animation_tree.h"
 
-static const double TRIGGER_TIMEOUT = 2.0;
-
 String AnimatorVariables::sanitize(const String &p_name) {
 	String out;
 	for (int i = 0; i < p_name.length(); i++) {
@@ -105,9 +103,8 @@ String AnimatorVariables::_current_state() const {
 void AnimatorVariables::set_trigger(const String &p_name) {
 	const String name = sanitize(p_name);
 	values[name] = true;
-	PendingTrigger t;
-	t.state = _current_state();
-	pending[name] = t;
+	pending.insert(name);
+	last_state = _current_state();
 	if (is_inside_tree()) {
 		set_process(true);
 	}
@@ -119,17 +116,24 @@ void AnimatorVariables::reset_trigger(const String &p_name) {
 	pending.erase(name);
 }
 
+void AnimatorVariables::add_trigger_target(const String &p_name, const String &p_to) {
+	trigger_targets[sanitize(p_name)].insert(p_to);
+}
+
 void AnimatorVariables::_notification(int p_what) {
 	if (p_what != NOTIFICATION_PROCESS) {
 		return;
 	}
 	const String state = _current_state();
+	if (state == last_state) {
+		return;
+	}
+	last_state = state;
 	Vector<String> done;
-	for (KeyValue<String, PendingTrigger> &kv : pending) {
-		kv.value.elapsed += get_process_delta_time();
-		// A state change after the trigger was set means a transition ran (it consumed the trigger).
-		if (state != kv.value.state || kv.value.elapsed > TRIGGER_TIMEOUT) {
-			done.push_back(kv.key);
+	for (const String &n : pending) {
+		const HashSet<String> *targets = trigger_targets.getptr(n);
+		if (!targets || targets->has(state)) {
+			done.push_back(n);
 		}
 	}
 	for (const String &n : done) {
@@ -148,6 +152,7 @@ void AnimatorVariables::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_names"), &AnimatorVariables::get_names);
 	ClassDB::bind_method(D_METHOD("set_trigger", "name"), &AnimatorVariables::set_trigger);
 	ClassDB::bind_method(D_METHOD("reset_trigger", "name"), &AnimatorVariables::reset_trigger);
+	ClassDB::bind_method(D_METHOD("add_trigger_target", "name", "state"), &AnimatorVariables::add_trigger_target);
 	ClassDB::bind_method(D_METHOD("set_tree_path", "path"), &AnimatorVariables::set_tree_path);
 	ClassDB::bind_method(D_METHOD("get_tree_path"), &AnimatorVariables::get_tree_path);
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "tree_path", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT), "set_tree_path", "get_tree_path");

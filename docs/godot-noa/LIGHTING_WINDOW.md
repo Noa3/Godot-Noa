@@ -75,6 +75,11 @@ mix two sets of settings in the result. When the bake ends, the result is checke
 - Meshes, lights or probes were moved or changed meanwhile: the result is applied, a warning says it may not match
   the scene and a new bake is advised.
 - The editor is quit: the bake is cancelled and the thread joined before anything is freed.
+- The `LightmapGI` node is deleted (scene closed) while the bake runs: the node waits in its pre-delete step for the bake
+  thread to stop (the lightmapper checks for it at every step, so about a second at most, during which the editor
+  pauses) and the main thread jobs of that bake are answered as aborted. The thread uses the node until `bake()`
+  returns, so it must never be freed earlier. The editor counts the bake in on the main thread before it starts the
+  thread (`acquire_background_bake`).
 
-Test: `mode=window` (prints `BACKGROUND frames_during_bake=...`), `mode=cancel`, and `mode=edit|close|switch` (change the
-scene while the bake runs) in `tools/godot-noa/tests/lightmap_bake`.
+Test: `mode=window` (prints `BACKGROUND frames_during_bake=...`), `mode=cancel`, and `mode=edit|close|switch|quit` (change the
+scene while the bake runs; use `quality=3 texel=3 pillars=12 change_after_ms=3000` on a fast GPU so the bake is still running; the exit code counts) in `tools/godot-noa/tests/lightmap_bake`.

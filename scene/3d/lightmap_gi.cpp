@@ -786,6 +786,9 @@ bool LightmapGI::_lightmap_bake_step_function(float p_completion, const String &
 	if (bsud->func) {
 		ret = bsud->func(bsud->from_percent + p_completion * (bsud->to_percent - bsud->from_percent), p_text, bsud->ud, p_refresh);
 	}
+	if (bsud->abort && bsud->abort->is_set()) {
+		ret = true;
+	}
 	return ret;
 }
 
@@ -1185,14 +1188,33 @@ void LightmapGI::run_main_thread_jobs() {
 			main_thread_jobs.remove_at(0);
 		}
 		// The node may have been deleted while the bake ran; then nothing is touched and the bake counts as aborted.
-		if (ObjectDB::get_instance(job->owner)) {
+		LightmapGI *owner = Object::cast_to<LightmapGI>(ObjectDB::get_instance(job->owner));
+		if (owner && !owner->abort_bake.is_set()) {
 			job->result = job->run();
 		}
 		job->done.post();
 	}
 }
 
+void LightmapGI::acquire_background_bake() {
+	background_bakes.increment();
+}
+
 LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_path, Lightmapper::BakeStepFunc p_bake_step, void *p_bake_userdata) {
+	// A bake on a worker thread uses this node until it returns, so the node must not be deleted before that
+	// (see NOTIFICATION_PREDELETE). The editor counts the bake in with acquire_background_bake() on the main thread
+	// before it starts the thread, which closes the gap before this function is entered.
+	const bool in_background = !Thread::is_main_thread();
+	struct BackgroundBakeRelease {
+		LightmapGI *self;
+		bool active;
+		~BackgroundBakeRelease() {
+			if (active && self->background_bakes.get() > 0) {
+				self->background_bakes.decrement();
+			}
+		}
+	} background_release{ this, in_background };
+
 	if (p_image_data_path.is_empty()) {
 		if (get_light_data().is_null()) {
 			return BAKE_ERROR_NO_SAVE_PATH;
@@ -1278,13 +1300,15 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		if (p_refresh) {
 			recorder.timeline.mark(p_text, p_kind);
 		}
-		return p_bake_step ? p_bake_step(p_completion, p_text, p_bake_userdata, p_refresh) : false;
+		const bool cancel = p_bake_step ? p_bake_step(p_completion, p_text, p_bake_userdata, p_refresh) : false;
+		return cancel || abort_bake.is_set();
 	};
 
 	BakeStepUD bsud;
 	bsud.func = p_bake_step;
 	bsud.ud = p_bake_userdata;
 	bsud.timeline = &recorder.timeline;
+	bsud.abort = &abort_bake;
 	bsud.from_percent = 0.2;
 	bsud.to_percent = 0.8;
 
@@ -1315,7 +1339,6 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	uint32_t scanned_inputs_hash = 0;
 	Node *scanned_root = nullptr;
 	ObjectID scanned_root_id;
-	const bool in_background = !Thread::is_main_thread();
 	last_bake_note = String();
 
 	BakeError prepare_err = _run_on_main_thread(get_instance_id(), [&]() -> BakeError {
@@ -2001,6 +2024,18 @@ void LightmapGI::_notification(int p_what) {
 				}
 
 				_assign_lightmaps();
+			}
+		} break;
+
+		case NOTIFICATION_PREDELETE: {
+			// A background bake still works on this node. Ask it to stop and wait for it, serving its main thread
+			// jobs as aborted, so that nothing touches the node after it is gone.
+			if (background_bakes.get() > 0 && Thread::is_main_thread()) {
+				abort_bake.set();
+				while (background_bakes.get() > 0) {
+					run_main_thread_jobs();
+					OS::get_singleton()->delay_usec(1000);
+				}
 			}
 		} break;
 

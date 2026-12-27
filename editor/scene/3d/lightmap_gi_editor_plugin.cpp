@@ -214,6 +214,7 @@ void LightmapGIEditorPlugin::_start_background_bake(LightmapGI *p_lightmap, Node
 	background.lightmap_id = p_lightmap->get_instance_id();
 	background.path = p_file;
 	background.root = p_root;
+	p_lightmap->acquire_background_bake();
 	background.running = true;
 	background.thread.start(_background_thread, this);
 	set_process(true);

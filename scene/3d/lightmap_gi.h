@@ -32,6 +32,7 @@
 
 #include "core/io/resource.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/3d/lightmapper.h"
 #include "scene/3d/visual_instance_3d.h"
 
@@ -274,6 +275,7 @@ private:
 		float from_percent = 0.0;
 		float to_percent = 0.0;
 		BakeTimeline *timeline = nullptr;
+		SafeFlag *abort = nullptr;
 	};
 
 	Dictionary last_bake_stats;
@@ -297,6 +299,8 @@ private:
 	BakeError _save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask, bool p_supersampling, float p_supersampling_factor) const;
 	uint32_t _hash_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const;
 	String last_bake_note;
+	SafeNumeric<int> background_bakes;
+	SafeFlag abort_bake;
 	void _build_area_light_texture_atlas(const Vector<LightmapGI::LightsFound> &lights_found, HashMap<Ref<Texture2D>, AreaLightAtlasTexture> &r_texture_rects, Size2i &r_atlas_size, int &r_mipmaps) const;
 
 protected:
@@ -378,6 +382,7 @@ public:
 
 	// Serves the parts of a bake on another thread that must run on the main thread. Call it every frame while one runs.
 	static void run_main_thread_jobs();
+	void acquire_background_bake(); // Main thread, before a thread that calls bake() starts.
 	String get_last_bake_note() const { return last_bake_note; }
 	BakeError bake(Node *p_from_node, String p_image_data_path = "", Lightmapper::BakeStepFunc p_bake_step = nullptr, void *p_bake_userdata = nullptr);
 

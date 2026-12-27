@@ -10,6 +10,8 @@
 #
 # godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_hair_check.gd -- --shader=res://strand_hair.gdshader
 #
+# --denoiser=none|builtin|dlss (default none) picks the path tracer denoiser; rows are the mean of 48 frames at 4 spp.
+#
 # --shader=<path> is the StrandHairMaterial shader (tests/hair_strands/strand_hair.gdshader in the hair strand branch); it must
 # contain render_mode rt_strand_hair for PT to use the lobe. Each row waits until get_rendering_not_ready_reasons() is 0.
 extends SceneTree
@@ -22,6 +24,9 @@ var _phase_frames := 0
 var _root3d: Node3D
 var _light: DirectionalLight3D
 var _results := {}
+var _frame_sum := 0.0
+var _frame_count := 0
+const AVERAGE_FRAMES := 48
 
 func _initialize() -> void:
 	var path := "res://strand_hair.gdshader"
@@ -46,6 +51,15 @@ func _initialize() -> void:
 	we.environment = Environment.new()
 	we.environment.background_mode = Environment.BG_COLOR
 	we.environment.background_color = Color(0, 0, 0)
+	# Stochastic strand coverage is sparse noise on thin strands: measure it without a denoiser by default (the denoiser can
+	# remove sub-pixel lines), over several frames. --denoiser=builtin|dlss shows what a denoiser does to them.
+	we.environment.pathtracing_samples_per_pixel = 4
+	we.environment.pathtracing_denoiser = 0
+	for a in OS.get_cmdline_user_args():
+		if a == "--denoiser=builtin":
+			we.environment.pathtracing_denoiser = 2
+		elif a == "--denoiser=dlss":
+			we.environment.pathtracing_denoiser = 1
 	we.environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
 	root.add_child(we)
 
@@ -128,6 +142,7 @@ func _process(_d: float) -> bool:
 		return false
 	if _phase_frames < 30:
 		return false
+	# Mean of AVERAGE_FRAMES frames: the path tracer's strand coverage is random per frame.
 	var img := root.get_texture().get_image()
 	var w := img.get_width()
 	var h := img.get_height()
@@ -138,7 +153,13 @@ func _process(_d: float) -> bool:
 			var col := img.get_pixel(x, y).srgb_to_linear()
 			sum += col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722
 			n += 1
-	_results["%s/%d" % [v, mode]] = sum / n
+	_frame_sum += sum / n
+	_frame_count += 1
+	if _frame_count < AVERAGE_FRAMES:
+		return false
+	_results["%s/%d" % [v, mode]] = _frame_sum / _frame_count
+	_frame_sum = 0.0
+	_frame_count = 0
 	_step += 1
 	_phase_frames = 0
 	return false

@@ -1244,6 +1244,9 @@ for name, path in modules_detected.items():
 
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):
+            # Godot-Noa: the module's path and config must not stay loaded, the next module would use its config.py.
+            sys.path.remove(path)
+            sys.modules.pop("config")
             continue
 
         config.configure(env)

@@ -629,6 +629,7 @@ bool SQLiteAccess::open_buffered(const String &name, const PackedByteArray &buff
 	if (!buffers.size() || !size) {
 		return false;
 	}
+	ERR_FAIL_COND_V_MSG(size < 0 || size > buffers.size(), false, "The size must not be negative or larger than the buffer.");
 
 	spmembuffer_t *p_mem = (spmembuffer_t *)calloc(1, sizeof(spmembuffer_t));
 	p_mem->total = p_mem->used = size;

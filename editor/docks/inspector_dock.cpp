@@ -892,12 +892,14 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	lock_button->set_toggle_mode(true);
 	lock_button->set_tooltip_text(TTRC("Lock the Inspector to the current object.\nThe selection can change without changing what is shown here."));
 	lock_button->connect(SceneStringName(toggled), callable_mp(this, &InspectorDock::_lock_toggled));
+	lock_button->set_visible(NoaUIMode::is_unity()); // Godot mode: the original Inspector header.
 	button_hb->add_child(lock_button);
 
 	new_inspector_button = memnew(Button);
 	new_inspector_button->set_theme_type_variation(SceneStringName(FlatButton));
 	new_inspector_button->set_tooltip_text(TTRC("Open the current object in a new Inspector window."));
 	new_inspector_button->connect(SceneStringName(pressed), callable_mp(this, &InspectorDock::_open_new_inspector));
+	new_inspector_button->set_visible(NoaUIMode::is_unity());
 	button_hb->add_child(new_inspector_button);
 
 	forward_button = memnew(Button);

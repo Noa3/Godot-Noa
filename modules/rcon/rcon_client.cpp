@@ -2,10 +2,11 @@
 /*  rcon_client.cpp                                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -80,6 +81,7 @@ Error RCONClient::connect_to_server(const String &p_host, int p_port, const Stri
 	if (state != STATE_DISCONNECTED) {
 		return ERR_ALREADY_IN_USE;
 	}
+	ERR_FAIL_COND_V_MSG(p_protocol != PROTOCOL_SOURCE && p_protocol != PROTOCOL_BATTLEYE, ERR_INVALID_PARAMETER, "Unknown RCON protocol.");
 
 	host = p_host;
 	port = p_port;

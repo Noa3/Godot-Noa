@@ -120,7 +120,7 @@ func _load_character(path: String) -> void:
 	for n in ["LidRim_L", "LidRim_R"]:
 		var lr := _find(n) as MeshInstance3D
 		if lr:
-			lr.set_surface_override_material(0, mats.plain(Color(0.50, 0.30, 0.25), 0.5))
+			lr.set_surface_override_material(0, mats.plain(Color(0.50, 0.30, 0.27), 0.6, 0.3))
 	var shirt := _find("Shirt") as MeshInstance3D
 	if shirt:
 		shirt.set_surface_override_material(0, mats.cloth())

@@ -124,9 +124,11 @@ for o in bpy.data.objects:
     elif n.startswith("Eye"): o.data.materials.append(eye_mat(tex_dir) if tex_dir else mat("eye", (0.8, 0.78, 0.74), 0.2, coat=1.0))
     elif n == "Shirt": o.data.materials.append(mat("cloth", (0.06, 0.055, 0.05), 0.95))
     elif n.startswith("Caruncle"): o.data.materials.append(mat("caruncle", (0.50, 0.25, 0.23), 0.22, sss=0.4, sss_col=(0.8, 0.2, 0.1), coat=0.5))
-    elif n.startswith("LidRim"): o.data.materials.append(mat("lidrim", (0.42, 0.24, 0.20), 0.55, sss=0.4, sss_col=(0.8, 0.3, 0.2)))
+    elif n.startswith("LidRim"): o.data.materials.append(mat("lidrim", (0.40, 0.21, 0.18), 0.9))
     elif n.startswith("TearLine"): o.data.materials.append(mat("wet", (0.36, 0.22, 0.20), 0.15, coat=0.2))
-    elif n in ("Brows", "Lashes", "Hair", "Beard"): o.data.materials.append(hair_mat(n != "Lashes"))
+    elif n == "Lashes":
+        lm = hair_mat(False); lm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.16, 0.14, 0.13, 1); o.data.materials.append(lm)
+    elif n in ("Brows", "Hair", "Beard"): o.data.materials.append(hair_mat(True))
     elif n.startswith("Teeth"): o.data.materials.append(mat("teeth", (0.62, 0.55, 0.40), 0.3))
     else: o.data.materials.append(mat("pink", (0.35, 0.08, 0.07), 0.4))
 sc = bpy.context.scene

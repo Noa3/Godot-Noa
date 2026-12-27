@@ -339,7 +339,7 @@ def main():
     me2 = bpy.data.meshes.new_from_object(shirt.evaluated_get(dg))
     shirt.modifiers.clear(); shirt.data = me2
     hair_objs.append(shirt)
-    rim_parts = {**hair_mod.tear_lines(jp, lashes), **hair_mod.tear_lines(jp, lashes, radius=0.00062, seg=8, prefix="LidRim", back=0.00032, gaps=False)}
+    rim_parts = {**hair_mod.tear_lines(jp, lashes), **hair_mod.lid_rims(jp, lashes)}
     for nm, (tv, tf) in rim_parts.items():
         bv = np.stack([tv[:, 0], -tv[:, 2], tv[:, 1]], 1)
         me = bpy.data.meshes.new(nm)
@@ -351,7 +351,7 @@ def main():
         bpy.context.scene.collection.objects.link(ob)
         hair_objs.append(ob)
     for nm, c_ in hair_mod.caruncles(jp, lashes).items():
-        ob = uv_ellipsoid(nm, M2B(c_), (0.0013, 0.0017, 0.0010))
+        ob = uv_ellipsoid(nm, M2B(c_), (0.0017, 0.0021, 0.0013))
         for p_ in ob.data.polygons:
             p_.use_smooth = True
     for o in (head, el, er, teeth_u, teeth_l, tongue, cavity):

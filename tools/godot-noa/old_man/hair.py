@@ -48,7 +48,7 @@ def make_strand(root, n, d0, length, pts=6, gravity=0.0, curl=0.0, rng=None, lif
     return p
 
 
-def ribbons(strands, width, rng, tip=0.25, refs=None, tones=None):
+def ribbons(strands, width, rng, tip=0.25, refs=None, tones=None, spread=0.2):
     """strands: list of (k,3) arrays. Returns verts, faces, uvs (u constant per strand for the colour lookup)."""
     V, F, UV, COL = [], [], [], []
     for si, s in enumerate(strands):
@@ -56,7 +56,7 @@ def ribbons(strands, width, rng, tip=0.25, refs=None, tones=None):
         t = unit(np.gradient(s, axis=0))
         ref = refs[si] if refs is not None else np.array([0, 0, 1.0])
         w = unit(np.cross(t, ref))
-        wid = width * np.linspace(1, tip, k)[:, None] * (0.8 + 0.4 * rng.random())
+        wid = width * np.linspace(1, tip, k)[:, None] * (1 - spread + 2 * spread * rng.random())
         base = len(V)
         for i in range(k):
             V.append(s[i] - w[i] * wid[i] / 2)
@@ -94,7 +94,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     # ---- eyebrows: thick, long, grey, a few stray hairs
     strands, refs = [], []
     for s in (1, -1):
-        for _ in range(540):
+        for _ in range(700):
             u = rng.random() ** 0.85
             cx = s * (0.0105 + 0.045 * u)
             cy = ey + 0.0185 + 0.0105 * np.sin(np.pi * min(u * 0.92, 1)) - 0.010 * u * u
@@ -103,17 +103,19 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             # find surface: z guess from eyeball front plus brow ridge
             r_, n_ = surf((cx, cy + off), ez + 0.03)
             tuft = rng.random() < 0.06  # wild long old-man brow hairs, mostly in the outer half and sweeping up/out
-            ang = np.radians(62 - 95 * u + rng.normal(0, 7) + (18 if tuft else 0))
+            ang = np.radians(62 - 95 * u + rng.normal(0, 13) + (18 if tuft else 0))
             d0 = np.array([s * np.cos(ang), np.sin(ang), 0.0])
             ln = rng.uniform(0.0065, 0.0115) * (rng.uniform(1.5, 2.0) if tuft else 1.0)
             strands.append(make_strand(r_, n_, d0, ln, 6, gravity=0.05 if tuft else 0.10, curl=0.3 if tuft else 0.15, rng=rng, lift=0.22))
             refs.append(n_)
-    out["Brows"] = ribbons(strands, 0.00022, rng, 0.08, refs, [(t, t, t * 0.98) for t in np.clip(rng.normal(0.74, 0.12, len(strands)), 0.45, 0.95)])
+    dark_ = rng.random(len(strands)) < 0.16
+    btone = np.clip(rng.normal(0.68, 0.14, len(strands)), 0.35, 0.95) * np.where(dark_, 0.50, 1.0)
+    out["Brows"] = ribbons(strands, 0.00017, rng, 0.08, refs, [(t, t, t * 0.98) for t in btone], spread=0.55)
 
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
     strands, refs = [], []
     for side, e, k1, k2 in ((1, eL, "l_eyelashes_1", "l_eyelashes_2"), (-1, eR, "r_eyelashes_1", "r_eyelashes_2")):
-        for key, count, length, up in ((k2, 26, 0.0085, True), (k1, 15, 0.0040, False)):
+        for key, count, length, up in ((k2, 44, 0.0085, True), (k1, 20, 0.0042, False)):
             H = lashes[key]
             dist = np.linalg.norm(H - e, axis=1)
             roots = H[dist < np.percentile(dist, 55)]
@@ -123,14 +125,15 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
                 pidx = t * (len(roots) - 1)
                 i0 = int(pidx)
                 r_ = roots[i0] * (1 - (pidx - i0)) + roots[min(i0 + 1, len(roots) - 1)] * (pidx - i0)
+                r_ = r_ + np.array([0.0, 0.0, 0.0004])  # grow from the front edge of the margin
                 outward = unit(r_ - e)
                 d0 = outward * (1.0 if up else 0.7) + np.array([0, 0.9 if up else -0.7, 0.0]) + np.array([0, 0, 0.5])
                 d0[0] *= 0.6
                 n_ = unit(np.array([0, 0.3 if up else -0.3, 1.0]))
-                strands.append(make_strand(r_, n_, unit(d0), length * rng.uniform(0.7, 1.2), 5, gravity=-0.35 if up else 0.1,
+                strands.append(make_strand(r_, n_, unit(d0), length * rng.uniform(0.55, 1.2), 5, gravity=-0.35 if up else 0.1,
                                            curl=0.15, rng=rng, lift=0.0))
                 refs.append(np.array([side * 1.0, 0, 0]))
-    out["Lashes"] = ribbons(strands, 0.00022, rng, 0.2, refs)
+    out["Lashes"] = ribbons(strands, 0.00042, rng, 0.2, refs, spread=0.35)
 
     smooth = lambda a_, b_, x_: np.clip((x_ - a_) / (b_ - a_), 0, 1) ** 2 * (3 - 2 * np.clip((x_ - a_) / (b_ - a_), 0, 1))
     X, Y, Z = head_v[:, 0], head_v[:, 1], head_v[:, 2]
@@ -285,4 +288,37 @@ def caruncles(joints, lashes):
         H = lashes[k2]
         inner = H[np.argmin(np.abs(H[:, 0]))]  # the corner nearest the nose: smallest |x| of the whole upper-lid row
         out[nm] = inner + (e - inner) * 0.28 + np.array([0.0, -0.0003, -0.0014])
+    return out
+
+
+def lid_rims(joints, lashes, seed=41):
+    """Lid margins as flat, uneven pink bands (1-2 mm wide) that face into the eye opening, with a sharp back edge. Upper lid:
+    from the margin line down and back, lower lid: up and back. Returns dict name -> (verts, faces)."""
+    out = {}
+    rng = np.random.default_rng(seed)
+    for side, e, k1, k2, nm in ((1, np.array(joints["joint-l-eye"]), "l_eyelashes_1", "l_eyelashes_2", "LidRim_L"),
+                                (-1, np.array(joints["joint-r-eye"]), "r_eyelashes_1", "r_eyelashes_2", "LidRim_R")):
+        def margin(H):
+            d = np.linalg.norm(H - e, axis=1)
+            r = H[d < np.percentile(d, 50)]
+            r = r[np.argsort(r[:, 0])]
+            xs = np.linspace(r[0, 0], r[-1, 0], 30)
+            return np.stack([xs, np.polyval(np.polyfit(r[:, 0], r[:, 1], 4), xs), np.polyval(np.polyfit(r[:, 0], r[:, 2], 4), xs)], 1)
+        V, F = [], []
+        for row, ydir in ((margin(lashes[k2]), -1.0), (margin(lashes[k1]), 1.0)):
+            n_ = len(row)
+            ph = rng.random(3) * 6.28
+            tt = np.linspace(0, 1, n_)
+            wid = 0.00115 + 0.0006 * (0.5 + 0.5 * np.sin(tt * 17 + ph[0])) * (0.6 + 0.4 * np.sin(tt * 5 + ph[1]))
+            wid *= np.sin(np.pi * np.clip(tt, 0.02, 0.98)) ** 0.5  # narrows into the corners
+            base = len(V)
+            for i in range(n_):
+                back = unit(np.array([0.0, ydir * 1.0, -0.45]))
+                V.append(row[i] + np.array([0.0, 0.0, 0.00015]))
+                V.append(row[i] + back * wid[i] + np.array([0.0, 0.0, 0.00015]))
+            for i in range(n_ - 1):
+                a = base + 2 * i
+                F.append((a, a + 1, a + 3))
+                F.append((a, a + 3, a + 2))
+        out[nm] = (np.array(V), np.array(F))
     return out

@@ -505,6 +505,7 @@
 
 # Servers
 
+/servers/memory_budget.*                       @godotengine/core
 /servers/nav_heap.*                           @godotengine/navigation
 /servers/register_server_types.*              @godotengine/buildsystem
 /servers/SCsub                                @godotengine/buildsystem

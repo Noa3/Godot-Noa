@@ -53,14 +53,14 @@ namespace TestUnity2D {
 
 static const char *TEX_PATH = "user://unity2d_test/hero.png";
 
-static void write_text(const String &p_path, const String &p_text) {
+inline void write_text(const String &p_path, const String &p_text) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	REQUIRE(f.is_valid());
 	f->store_string(p_text);
 }
 
 // Sprite sheet of 64x32 pixels with one sprite (second half of the bottom row), 32 pixels per unit.
-static void prepare_sprite_sheet() {
+inline void prepare_sprite_sheet() {
 	UnityImportReport::reset_for_tests(); // No report file next to the engine.
 	DirAccess::make_dir_recursive_absolute("user://unity2d_test");
 	Ref<Image> img = Image::create_empty(64, 32, false, Image::FORMAT_RGBA8);
@@ -75,11 +75,11 @@ static void prepare_sprite_sheet() {
 			"      alignment: 9\n      pivot: {x: 0.25, y: 0.75}\n      border: {x: 1, y: 2, z: 3, w: 4}\n      internalID: 100\n");
 }
 
-static String transform_doc(int64_t p_id, int64_t p_go, const String &p_pos, const String &p_rot, const String &p_scale, int64_t p_father, const String &p_children) {
+inline String transform_doc(int64_t p_id, int64_t p_go, const String &p_pos, const String &p_rot, const String &p_scale, int64_t p_father, const String &p_children) {
 	return vformat("--- !u!4 &%d\nTransform:\n  m_GameObject: {fileID: %d}\n  m_LocalRotation: %s\n  m_LocalPosition: %s\n  m_LocalScale: %s\n  m_Father: {fileID: %d}\n  m_Children: %s\n", p_id, p_go, p_rot, p_pos, p_scale, p_father, p_children);
 }
 
-static String go_doc(int64_t p_id, const String &p_name, const String &p_components) {
+inline String go_doc(int64_t p_id, const String &p_name, const String &p_components) {
 	return vformat("--- !u!1 &%d\nGameObject:\n  m_Component:\n%s  m_Layer: 3\n  m_Name: %s\n", p_id, p_components, p_name);
 }
 

@@ -31,6 +31,7 @@
 #pragma once
 #include "unity_2d_converter.h"
 
+#include "unity_animation_converter.h"
 #include "unity_import_report.h"
 #include "unity_project.h"
 
@@ -57,7 +58,7 @@ static const char *STASH_META = "_unity_2d";
 
 bool Unity2DConverter::is_2d_component(const UnityYAML::Document &p_component) {
 	const String &t = p_component.type_name;
-	return t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
+	return t == "Animator" || t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
 }
 
 void Unity2DConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component, int p_layer) {
@@ -74,7 +75,13 @@ void Unity2DConverter::stash(Node3D *p_node, const UnityYAML::Document &p_compon
 
 bool Unity2DConverter::has_2d(const Node *p_root) {
 	if (p_root->has_meta(STASH_META)) {
-		return true;
+		// An Animator alone does not make a scene 2D.
+		Array list = p_root->get_meta(STASH_META);
+		for (int i = 0; i < list.size(); i++) {
+			if (String(Dictionary(list[i]).get("type_name", "")) != "Animator") {
+				return true;
+			}
+		}
 	}
 	for (int i = 0; i < p_root->get_child_count(); i++) {
 		if (has_2d(p_root->get_child(i))) {
@@ -98,6 +105,12 @@ bool Unity2DConverter::has_3d_content(const Node *p_root) {
 
 void Unity2DConverter::clear_stash(Node *p_root) {
 	if (p_root->has_meta(STASH_META)) {
+		Array list = p_root->get_meta(STASH_META);
+		for (int i = 0; i < list.size(); i++) {
+			if (String(Dictionary(list[i]).get("type_name", "")) == "Animator") {
+				UnityImportReport::count("component:Animator");
+			}
+		}
 		p_root->remove_meta(STASH_META);
 	}
 	if (p_root->has_meta("_unity_layer")) {
@@ -108,9 +121,28 @@ void Unity2DConverter::clear_stash(Node *p_root) {
 	}
 }
 
-static String _guid_path(const String &p_guid) {
-	const String *t = Unity2DConverter::test_guid_paths.getptr(p_guid);
+String Unity2DConverter::path_for_guid(const String &p_guid) {
+	const String *t = test_guid_paths.getptr(p_guid);
 	return t ? *t : UnityProject::get_path(p_guid);
+}
+
+static String _guid_path(const String &p_guid) {
+	return Unity2DConverter::path_for_guid(p_guid);
+}
+
+Ref<Texture2D> Unity2DConverter::sprite_texture(const SpriteInfo &p_info) {
+	if (!p_info.found || p_info.texture.is_null()) {
+		return Ref<Texture2D>();
+	}
+	const Rect2i full(Vector2i(), Vector2i(p_info.texture->get_width(), p_info.texture->get_height()));
+	if (p_info.rect == full) {
+		return p_info.texture;
+	}
+	Ref<AtlasTexture> at;
+	at.instantiate();
+	at->set_atlas(p_info.texture);
+	at->set_region(Rect2(p_info.rect));
+	return at;
 }
 
 static Dictionary _importer(const Dictionary &p_meta) {
@@ -229,6 +261,11 @@ struct Ctx {
 		Node2D *body = nullptr; // The Rigidbody2D node it has to be attached to.
 	};
 	Vector<PendingShape> pending_shapes;
+	struct PendingAnimator {
+		Node2D *node = nullptr;
+		Dictionary data;
+	};
+	Vector<PendingAnimator> animators;
 };
 
 Transform2D _global_of(const Node2D *p_node) {
@@ -268,16 +305,7 @@ Node2D *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	sp->set_name("Sprite");
 	Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(p_doc.data.get("m_Sprite", Variant()), p_ctx.host);
 	if (si.found) {
-		const Rect2i full(Vector2i(), Vector2i(si.texture->get_width(), si.texture->get_height()));
-		if (si.rect == full) {
-			sp->set_texture(si.texture);
-		} else {
-			Ref<AtlasTexture> at;
-			at.instantiate();
-			at->set_atlas(si.texture);
-			at->set_region(Rect2(si.rect));
-			sp->set_texture(at);
-		}
+		sp->set_texture(Unity2DConverter::sprite_texture(si));
 		sp->set_offset(Vector2((0.5 - si.pivot.x) * si.rect.size.x, (si.pivot.y - 0.5) * si.rect.size.y));
 		const real_t s = Unity2DConverter::PIXELS_PER_UNIT / si.pixels_per_unit;
 		sp->set_scale(Vector2(s, s));
@@ -532,6 +560,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	const UnityYAML::Document *tilemap = nullptr;
 	const UnityYAML::Document *tm_renderer = nullptr;
 	const UnityYAML::Document *tm_collider = nullptr;
+	const UnityYAML::Document *animator = nullptr;
 	bool composite = false;
 	Vector<const UnityYAML::Document *> sprites;
 	for (int i = 0; i < docs.size(); i++) {
@@ -549,6 +578,8 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			tm_collider = d;
 		} else if (d->type_name == "SpriteRenderer") {
 			sprites.push_back(d);
+		} else if (d->type_name == "Animator") {
+			animator = d;
 		}
 	}
 	if (grid) {
@@ -617,6 +648,12 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	}
 	Node2D *body_for_children = is_body && Object::cast_to<CollisionObject2D>(go) ? go : p_body_ancestor;
 
+	if (animator) {
+		Ctx::PendingAnimator pa;
+		pa.node = go;
+		pa.data = animator->data;
+		p_ctx.animators.push_back(pa);
+	}
 	for (const UnityYAML::Document *d : sprites) {
 		go->add_child(_make_sprite(p_ctx, *d), true);
 	}
@@ -667,6 +704,10 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 	if (!root) {
 		root = memnew(Node2D);
 		root->set_name(p_root->get_name());
+	}
+	// Animators last: their clips address nodes that must exist by now.
+	for (const Ctx::PendingAnimator &pa : ctx.animators) {
+		UnityAnimationConverter::build_animator(pa.node, pa.data, p_host);
 	}
 	// Shapes of child objects belong to the Rigidbody2D above them (Unity compound colliders).
 	for (const Ctx::PendingShape &ps : ctx.pending_shapes) {

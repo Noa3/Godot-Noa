@@ -71,6 +71,10 @@ public:
 	// Texture and rect of the sprite a SpriteRenderer or tile points to.
 	static SpriteInfo resolve_sprite(const Variant &p_sprite_ref, UnityPhysicsConverter::Host *p_host);
 
+	// Texture of a resolved sprite: the texture itself or an AtlasTexture of the sheet entry.
+	static Ref<Texture2D> sprite_texture(const SpriteInfo &p_info);
+	static String path_for_guid(const String &p_guid);
+
 	// Rebuilds the tree. The result is a Node2D with the same name as p_root.
 	static Node2D *flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host);
 

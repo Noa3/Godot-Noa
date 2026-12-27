@@ -436,6 +436,10 @@
 		<member name="application/run/main_scene" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to the main scene file that will be loaded when the project runs.
 		</member>
+		<member name="application/run/main_script" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to a script that runs as the main loop when no [member application/run/main_scene] is set. The script must extend [SceneTree] or [MainLoop], exactly like a script passed with the [code]--script[/code] command line argument. This allows a project to consist of a single script file, without a scene.
+			If a main scene is set, it is used and this setting is ignored.
+		</member>
 		<member name="application/run/max_fps" type="int" setter="" getter="" default="0">
 			Maximum number of frames per second allowed. A value of [code]0[/code] means "no limit". The actual number of frames per second may still be below this value if the CPU or GPU cannot keep up with the project logic and rendering.
 			Limiting the FPS can be useful to reduce system power consumption, which reduces heat and noise emissions (and improves battery life on mobile devices).
@@ -3173,6 +3177,12 @@
 		<member name="rendering/gl_compatibility/linear_shadowed_light_sum" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the Compatibility renderer adds the first light that casts shadows (a [DirectionalLight3D], or an [OmniLight3D] or [SpotLight3D] when no directional light casts shadows) to the other light in linear color space, and encodes the sum once. Without this, both are encoded separately and added, which makes surfaces lit by a shadow-casting light brighter than in Forward+ and Mobile. Further shadow-casting lights on the same object are still added after encoding. Requires a restart.
 		</member>
+		<member name="rendering/gl_compatibility/hdr_look" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Compatibility renderer gets closer to the look of Forward+ and Mobile in two places:
+			- [b]Glow[/b] uses seven blur levels with the glow level weights of the [Environment], so it spreads far from bright objects. Without this it uses four levels with equal weight, which hugs the object.
+			- [b]Sky light[/b] (reflections and ambient light from the sky) is stored in a floating point texture (11, 11 and 10 bits) instead of a 10-bit texture that clips every value above 1.0, so bright parts of a sky, such as a sun or the soft boxes of a studio, light and reflect in their full strength. This part is used only if the device can render to floating point textures (OpenGL ES 3.0 with [code]EXT_color_buffer_float[/code], WebGL 2 with the same extension, desktop OpenGL).
+			Costs a little GPU time and memory (about one extra half-resolution pass and 2.5 megabytes at 1080p for the glow, and the sky light texture grows from 4 to 4 bytes per pixel only if [code]EXT_color_buffer_float[/code] is present: R11F_G11F_B10F has the same size as RGB10_A2). Turn it on for new projects; existing projects keep their look. Requires a restart.
+		</member>
 		<member name="rendering/gl_compatibility/nvidia_disable_threaded_optimization" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.
@@ -3206,9 +3216,15 @@
 			The maximum number of rays that can be thrown per pass when baking dynamic object lighting in [LightmapProbe]s with [LightmapGI]. Depending on the scene, adjusting this value may result in higher GPU utilization when baking lightmaps, leading to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
 		</member>
+		<member name="rendering/lightmapping/bake_performance/max_submit_time_ms" type="int" setter="" getter="" default="150">
+			Longest time, in milliseconds, that one submission of work to the graphics card may take while [LightmapGI] bakes. The baker queues several short passes per submission until it reaches about this time, so the card is not left idle between passes. The result does not change. Lower it if the graphics driver resets the device during a bake (a bake on a slow card or in a very large scene); [code]0[/code] submits and waits after every pass, which is the slowest setting.
+		</member>
 		<member name="rendering/lightmapping/bake_performance/max_transparency_rays" type="int" setter="" getter="" default="8">
 			The maximum number of retry rays that can be thrown per pass when hitting a transparent surface when baking lightmaps with [LightmapGI]. Depending on the scene, reducing this value may lead to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
+		</member>
+		<member name="rendering/lightmapping/bake_performance/use_ray_queries" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and the graphics card supports ray queries, [LightmapGI] traces the bake rays with the card's hardware acceleration structure instead of the built-in grid, which is much faster on cards with ray tracing hardware. The picture is the same within noise (rays that touch the edge of a triangle can resolve differently). If the card has no support, or building the structure fails, the built-in grid is used.
 		</member>
 		<member name="rendering/lightmapping/bake_performance/region_size" type="int" setter="" getter="" default="512">
 			The region size to use when baking lightmaps with [LightmapGI]. The specified value is rounded up to the nearest power of 2.
@@ -3272,6 +3288,10 @@
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/automatic_splits" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [DirectionalLight3D] nodes whose [member DirectionalLight3D.directional_shadow_split_mode] is [constant DirectionalLight3D.SPLIT_MODE_PROJECT_DEFAULT] compute their shadow split distances (see [constant DirectionalLight3D.SPLIT_MODE_AUTOMATIC]). If [code]false[/code], they use the distances set by hand (see [constant DirectionalLight3D.SPLIT_MODE_MANUAL]).
+			Off by default, so that existing projects look the same as before. New projects turn it on.
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/narrow_split_blend" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], soft directional light shadows blend into the next shadow split only over the last 10% of a split, as the hard shadows and the Mobile and Compatibility renderers do. If [code]false[/code], the soft shadows of the Forward+ renderer blend over the whole split when [member DirectionalLight3D.directional_shadow_blend_splits] is enabled, so a split only has its sharp shadows at its very start. The narrow blend is also cheaper, because the next split is only sampled where it is blended in.

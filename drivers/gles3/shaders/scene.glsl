@@ -18,6 +18,7 @@ DISABLE_FOG = false
 USE_DEPTH_FOG = false
 USE_SUN_SCATTER = false
 USE_RADIANCE_MAP = true
+RADIANCE_IS_LINEAR = false
 USE_LIGHTMAP = false
 USE_SH_LIGHTMAP = false
 USE_LIGHTMAP_CAPTURE = false
@@ -263,7 +264,9 @@ struct PositionalShadowData {
 	highp mat4 shadow_matrix;
 	highp vec3 light_position;
 	highp float shadow_normal_bias;
-	vec3 pad;
+	highp float shadow_bias;
+	float pad0;
+	float pad1;
 	highp float shadow_atlas_pixel_size;
 };
 
@@ -805,6 +808,8 @@ void vertex_shader(vec4 vertex_angle_attrib_input,
 #ifdef ADDITIVE_SPOT
 	// Calculate coord here so we can take advantage of prefetch.
 	shadow_coord = positional_shadows[positional_shadow_index].shadow_matrix * vec4(vertex_interp + normal_offset, 1.0);
+	// Move the lookup towards the light, like Forward+ and Mobile do.
+	shadow_coord.z += positional_shadows[positional_shadow_index].shadow_bias * shadow_coord.w;
 #endif
 
 #ifdef ADDITIVE_OMNI
@@ -1138,6 +1143,17 @@ in highp vec4 shadow_coord4;
 
 uniform samplerCube radiance_map; // texunit:-2
 
+#ifndef MODE_RENDER_DEPTH
+// The radiance cubemap holds sRGB in 10 bits, or linear floats with rendering/gl_compatibility/hdr_look.
+vec3 radiance_to_linear(vec3 color) {
+#ifdef RADIANCE_IS_LINEAR
+	return color;
+#else
+	return srgb_to_linear(color);
+#endif
+}
+#endif // !MODE_RENDER_DEPTH
+
 #endif // USE_RADIANCE_MAP
 
 #ifndef DISABLE_REFLECTION_PROBE
@@ -1423,7 +1439,9 @@ struct PositionalShadowData {
 	highp mat4 shadow_matrix;
 	highp vec3 light_position;
 	highp float shadow_normal_bias;
-	vec3 pad;
+	highp float shadow_bias;
+	float pad0;
+	float pad1;
 	highp float shadow_atlas_pixel_size;
 };
 
@@ -2669,7 +2687,7 @@ void main() {
 		float horizon = min(1.0 + dot(ref_vec, indirect_normal), 1.0);
 		ref_vec = mat3(scene_data_block.data.radiance_inverse_xform) * ref_vec;
 		specular_light = textureLod(radiance_map, ref_vec, sqrt(roughness) * RADIANCE_MAX_LOD).rgb;
-		specular_light = srgb_to_linear(specular_light);
+		specular_light = radiance_to_linear(specular_light);
 		specular_light *= horizon * horizon;
 		specular_light *= scene_data_block.data.ambient_light_color_energy.a;
 	} else if (scene_data_block.data.use_reflection_color) {
@@ -2717,7 +2735,7 @@ void main() {
 		if (scene_data_block.data.use_ambient_cubemap) {
 			vec3 ambient_dir = mat3(scene_data_block.data.radiance_inverse_xform) * indirect_normal;
 			vec3 cubemap_ambient = textureLod(radiance_map, ambient_dir, RADIANCE_MAX_LOD).rgb;
-			cubemap_ambient = srgb_to_linear(cubemap_ambient);
+			cubemap_ambient = radiance_to_linear(cubemap_ambient);
 			ambient_light = mix(ambient_light, cubemap_ambient * scene_data_block.data.ambient_light_color_energy.a, scene_data_block.data.ambient_color_sky_mix);
 		}
 #endif // USE_RADIANCE_MAP

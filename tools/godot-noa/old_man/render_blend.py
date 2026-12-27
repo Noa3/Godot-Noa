@@ -86,7 +86,7 @@ def skin_with_textures(d):
     b.inputs["Subsurface Scale"].default_value = 0.004
     b.inputs["Specular IOR Level"].default_value = 0.5
     return m
-skin = skin_with_textures(tex_dir) if tex_dir else mat("skin", (0.52, 0.30, 0.22), 0.45, 0.6)
+skin = mat("clay", (0.62, 0.62, 0.62), 0.7, 0.0) if "--clay" in argv else skin_with_textures(tex_dir) if tex_dir else mat("skin", (0.52, 0.30, 0.22), 0.45, 0.6)
 def eye_mat(d):
     m = bpy.data.materials.new("eye"); m.use_nodes = True; nt = m.node_tree; b = nt.nodes["Principled BSDF"]
     def img(name, cs):
@@ -137,6 +137,8 @@ top = max(v.co.z for v in head.data.vertices)
 ctr = Vector((0, 0, top - 0.115))
 dist, lens, yaw = 1.1, 85, 0
 if cam_mode == "three": yaw = 30
+if cam_mode == "side": yaw = 90
+if cam_mode == "ear": yaw, dist, lens = 90, 0.45, 100
 if cam_mode == "eye": dist, lens, ctr = 0.6, 100, Vector((0.03, 0, top - 0.115 + 0.0))
 CLOSE = {"cheek": ((0.045, -0.10, 0.735), 0), "nose": ((0.0, -0.14, 0.75), 0), "temple": ((-0.065, -0.075, 0.80), -40)}
 if cam_mode in CLOSE:

@@ -25,6 +25,69 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+def sculpt_offsets(co_b, polys):
+    """Large-scale bone and ear structure the MakeHuman base mesh lacks (the clay render of the plain base looks like an egg):
+    a flatter skull, brow ridge, temporal hollows, cheek bones with hollow cheeks below them, jaw angle and jowls, chin, and an
+    ear with rim, groove, antihelix, concha and tragus. Smooth Gaussian fields in head space, a little different left and right,
+    added to the basis and to every shape key alike. Returns offsets in Blender space (metres)."""
+    p = np.stack([co_b[:, 0], co_b[:, 2], -co_b[:, 1]], 1)  # glTF space: x lateral, y up, z forward
+    # vertex normals (glTF space)
+    nrm = np.zeros_like(p)
+    for pv in polys:
+        if len(pv) >= 3:
+            a_, b_, c_ = p[pv[0]], p[pv[1]], p[pv[2]]
+            fn = np.cross(b_ - a_, c_ - a_)
+            for i in pv:
+                nrm[i] += fn
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
+    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    sgn = np.where(x >= 0, 1.0, -1.0)
+    ax = np.abs(x)
+    side = np.where(x >= 0, 1.0, 0.0)  # right (+x) and left differ a little: an invented face is never symmetric
+    def g(c, sg):
+        return np.exp(-0.5 * (((ax - c[0]) / sg[0]) ** 2 + ((y - c[1]) / sg[1]) ** 2 + ((z - c[2]) / sg[2]) ** 2))
+    head = smoothstep(0.64, 0.68, y) * smoothstep(0.30, 0.22, ax * 0 + np.abs(x) * 2)  # restrict to head, not shoulders
+    off = np.zeros_like(p)
+    # flatter, narrower skull above the brow
+    k = 0.05 * smoothstep(0.80, 0.88, y)
+    off[:, 0] -= x * k
+    off[:, 2] -= (z - 0.03) * k
+    off[:, 1] -= 0.007 * smoothstep(0.85, 0.89, y)
+    def bump(c, sg, amp_mm, amp_r=None, direction=None):
+        amp = np.where(side > 0.5, amp_mm if amp_r is None else amp_r, amp_mm) * 0.001
+        d = nrm if direction is None else np.broadcast_to(np.array(direction, float), nrm.shape).copy()
+        if direction is not None:
+            d[:, 0] *= sgn
+        off[:] += (g(c, sg) * amp)[:, None] * d
+    bump((0.072, 0.795, 0.065), (0.012, 0.025, 0.030), -5.0, -4.0)          # temporal hollow
+    bump((0.0, 0.806, 0.122), (0.045, 0.007, 0.020), 3.5, direction=(0, 0, 1))   # brow ridge
+    bump((0.062, 0.742, 0.085), (0.016, 0.014, 0.020), 4.5, 3.5)             # cheek bone
+    bump((0.048, 0.708, 0.095), (0.020, 0.018, 0.020), -4.5, -3.5)           # hollow cheek below it
+    bump((0.066, 0.672, 0.040), (0.012, 0.014, 0.030), 3.5, 2.5)             # jaw angle
+    bump((0.045, 0.675, 0.095), (0.020, 0.012, 0.020), 2.5, 3.5)             # jowl
+    bump((0.0, 0.655, 0.115), (0.020, 0.015, 0.020), 3.0, direction=(0, 0, 1))   # chin
+    # ear: centre (0.083, 0.7675, 0.048); u forward (+z), v up
+    cx, cy, cz = 0.083, 0.7675, 0.048
+    u = (z - cz) / 0.026
+    v = (y - cy) / 0.036
+    rho = np.sqrt(u * u + v * v)
+    em = smoothstep(1.35, 1.05, rho) * smoothstep(0.060, 0.070, ax) * (z < 0.085)
+    ang = np.arctan2(v, u)
+    helix = np.exp(-0.5 * ((rho - 0.88) / 0.09) ** 2) * (2.8 + 0.8 * np.cos(ang))
+    scapha = -np.exp(-0.5 * ((rho - 0.68) / 0.07) ** 2) * 1.4
+    anti = np.exp(-0.5 * ((rho - 0.50) / 0.08) ** 2) * (u < 0.35) * 2.0
+    stem = np.exp(-0.5 * ((np.abs(v - 0.25) - 0.0) / 0.1) ** 2) * (u < 0.1) * (u > -0.3) * 1.5 * np.exp(-0.5 * (u / 0.4) ** 2)
+    concha = -np.exp(-0.5 * (rho / 0.34) ** 2) * 4.0
+    tragus = np.exp(-0.5 * (((u - 0.82) / 0.14) ** 2 + ((v + 0.02) / 0.16) ** 2)) * 3.5
+    lobe = np.exp(-0.5 * (((u + 0.05) / 0.3) ** 2 + ((v + 0.95) / 0.25) ** 2)) * 1.5
+    ear_mm = helix + scapha + anti + stem + concha + tragus + lobe
+    off[:, 0] += sgn * em * ear_mm * 0.001
+    # the back of the ear stands off the skull a few millimetres
+    off[:, 0] += sgn * em * 0.0065 * smoothstep(0.45, 1.0, -u) * smoothstep(1.3, 0.2, rho)
+    off *= head[:, None]
+    return np.stack([off[:, 0], -off[:, 2], off[:, 1]], 1)  # back to Blender space
+
+
 def subdivided_head(ob, levels):
     """Applies Catmull-Clark to the basis and to every shape key (the operator is linear, so we evaluate each shape
     on a copy) and returns a new object with real shape keys on the subdivided mesh."""
@@ -58,6 +121,8 @@ def subdivided_head(ob, levels):
 
     basis_co = np.array([v.co[:] for v in ob.data.vertices])
     co0, polys, uv = eval_with(basis_co)
+    sculpt = sculpt_offsets(co0, polys)
+    co0 = co0 + sculpt
     me = bpy.data.meshes.new("HeadMesh")
     me.from_pydata(co0.tolist(), [], polys)
     me.update()
@@ -73,6 +138,7 @@ def subdivided_head(ob, levels):
     for nm in names[1:]:
         sk_co = np.array([v.co[:] for v in ob.data.shape_keys.key_blocks[nm].data])
         c, _, _ = eval_with(sk_co)
+        c = c + sculpt
         k = head.shape_key_add(name=nm)
         k.data.foreach_set("co", c.flatten())
         k.value = 0.0

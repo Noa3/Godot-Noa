@@ -33,6 +33,47 @@ Test `--scene=volume` (4000 Strähnen in einem Block, Vorderseite offen, Rückse
 
 Alter Mann (Cloud, Bartmaske unten, Cycles in Klammern), Verdeckung per Skript gebacken (Rezept oben), `strand_variation` 0,6, `occlusion_strength` 1, `occlusion_power` 1,5, `min_width_pixels` 0,7: Hochpass-Streuung 0,045 auf 0,059 (0,101), 99-Prozent-Wert 0,65 auf 0,71 (0,91), Mittelwert bei `hair_color` 0,75 zu hoch (0,40 gegen 0,33), also etwa 0,62 nehmen. Aus dem Schleier werden einzelne silberne Strähnen mit Tiefe. Ein Lauf mit noch mehr Glanz (`primary_strength` 2,5, `occlusion_power` 2) wurde nur dunkler (Mittel 0,23) und nicht kontrastreicher. Die verbleibende Lücke zu Cycles liegt am Mesh: bei einer Probe je Pixel mitteln sich viele verbreiterte, teiltransparente Bänder, und an Wange und Kiefer scheint Haut durch; dichtere oder breitere Strähnen dort helfen mehr als weitere Shaderwerte.
 
+## Mehrfachstreuung im Haar: `multiple_scattering`
+
+Helles Haar ist ein durchscheinendes Medium: was die Strähnen davor dem Licht wegnehmen, streuen sie auf die dahinter (Vorwärtsstreuung und Abpraller zwischen Nachbarn, das "multiple scattering" der Dual-Scattering-Haarmodelle). Die gebackene Verdeckung (`occlusion_*`) dunkelt dagegen jede Haarfarbe gleich ab, deshalb wirkte ein helles Haar innen wie dunkler, durchsichtiger Rauch. `multiple_scattering` (0 bis 1, Standard 0 = altes Bild) hebt die Verdeckung mit der Streu-Albedo des Haars an:
+
+`Licht = Verdeckung ^ (1 - multiple_scattering * smoothstep(0,05; 0,6; Albedo))`, je Farbkanal, mit der Albedo nach Haarfarbe, Vertexfarbe, Wurzel und Variation.
+
+- Dunkles Haar (Albedo unter 0,05, linear) bleibt unverändert, mittleres wird teilweise, helles (ab 0,6) bei 1 ganz auf das unverdeckte Licht angehoben. Der Faktor ist nie größer als 1: keine Strähne bekommt mehr Licht als eine unverdeckte, es kommt keine Energie hinzu (weißer Ofen: weißes Haar behält bei 1 genau 100 % des unverdeckten Wertes).
+- Der Faktor gilt für alle Lappen und den weichen Körper, nicht nur für das Diffuse. Compat rechnet ihn aus der Leuchtdichte der Albedo (ein Exponent statt drei).
+- Kosten: eine Verzweigung auf einem Uniform und im Fragment-Shader drei `pow` und drei `smoothstep` (rund 40 ALU-Befehle, einmal je Fragment, nicht je Licht); je Licht eine Multiplikation mehr. Aus (0) kostet es nichts. GPU-Zeit ist in der Cloud nicht messbar.
+
+Test `tests/hair_strands --scene=scatter` (Block der Volume-Szene, Verdeckung an, Anteil des unverdeckten Lichts, der erhalten bleibt; hair_color als sRGB-Grau):
+
+| Haarfarbe | `multiple_scattering` 0 | 0,5 | 1 |
+|---|---|---|---|
+| 0,05 (fast schwarz) | 0,480 | 0,480 | 0,480 |
+| 0,20 | 0,467 | 0,467 | 0,467 |
+| 0,40 | 0,463 | 0,469 | 0,475 |
+| 0,62 | 0,466 | 0,526 | 0,618 |
+| 0,85 | 0,583 | 0,734 | 1,000 |
+| 1,00 (weiß) | 0,678 | 0,824 | 1,000 |
+
+Forward+, Mobile und Compat stimmen auf wenige Prozent überein (Compat 0,45 statt 0,47 bei Wert 0 ist die bekannte Mischung in sRGB).
+
+Alter Mann (Projektkopf b51a879a0a, Forward+, 700x880, Flächenlichter, linear; Kästen Bart x 267-467, y 640-733 und Haaransatz x 253-453, y 213-267; Cycles im selben Kasten Bart 0,329 mit Streuung 0,194, Haaransatz 0,528). Cycles nimmt die Vertexfarbe direkt als Haarfarbe (Mittel 0,565 linear), in der Engine entspricht das `hair_color` 1,0:
+
+| `hair_color` | `multiple_scattering` | Bart (Mittel, Streuung) | Haaransatz |
+|---|---|---|---|
+| 1,0 | 0 | 0,146 / 0,142 | 0,302 |
+| 1,0 | 0,5 | 0,197 / 0,161 | 0,302 |
+| 1,0 | 0,8 | 0,292 / 0,189 | 0,302 |
+| 1,0 | 1,0 | 0,473 / 0,303 | 0,302 |
+| 0,8 | 0 | 0,117 / 0,106 | 0,299 |
+| 0,8 | 1,0 (alte Abstimmung) | 0,170 / 0,113 | 0,299 |
+| 0,8 | Verdeckung aus | 0,401 / 0,249 | 0,300 |
+
+Mit 0,8 bei `hair_color` 1,0 trifft der Bart Mittel und Kontrast von Cycles (0,292 gegen 0,329, Streuung 0,189 gegen 0,194), ohne dass `hair_color` gehoben wird. Der Haaransatz (0,30 gegen 0,53) hängt nicht an der Verdeckung und bleibt: dort fehlen Strähnen (Mesh), nicht Streuung.
+
+## Flächenlichter
+
+Unter `AreaLight3D` läuft `light()` nur mit den `LIGHT_AREA_*`-Built-ins; das Haar nutzt sie (Lappen zum Lichtmittelpunkt, Intensität Strahldichte mal Raumwinkel, Längsbreite nach Lichtgröße verbreitert). Siehe `AREA_LIGHTS_CUSTOM_SHADERS.md`.
+
 ## Messungen (Cloud, Software-Vulkan, `tests/hair_strands`)
 
 `godot --path tests/hair_strands --rendering-method forward_plus -- --scene=lobes|rotate|thin [--frames=3] [--strands=N] [--widths=0,1.2]`

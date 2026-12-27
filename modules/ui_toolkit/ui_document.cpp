@@ -144,6 +144,11 @@ DropdownField { color: #f0f0f0; background-color: #515151; margin: 3px 4px; padd
 	border-width: 1px; border-color: #303030; border-radius: 3px; }
 .unity-box { background-color: #3c3c3c; border-width: 1px; border-color: #232323; padding: 4px; }
 .unity-group-box { margin: 3px 4px; padding: 4px; }
+ListView { background-color: #2a2a2a; border-width: 1px; border-color: #232323; margin: 3px 4px; overflow: hidden; }
+.unity-scroll-view__content-viewport { overflow: hidden; }
+.unity-collection-view__item { color: #d2d2d2; padding: 1px 4px; justify-content: center; }
+.unity-collection-view__item--alternative-background { background-color: rgba(255, 255, 255, 0.04); }
+.unity-collection-view__item--selected { background-color: #2c5d87; color: #ffffff; }
 )";
 
 Ref<StyleSheet> UIDocument::get_default_theme() {

@@ -83,6 +83,30 @@ How it answers the complaints about Unity's UI Builder: the viewport uses the ru
 game draws (Unity's builder is not WYSIWYG); the rule list and the error lines with file and line replace guessing; style
 sheets are plain text, so version control and merging work.
 
+## ListView
+
+`ListView` shows long lists cheaply: only the rows in view exist as controls and they are reused while scrolling (5000 items
+need about a dozen rows). Rows have a fixed height, like Unity's default `FixedHeight` mode.
+
+```xml
+<ui:ListView name="items" fixed-item-height="24" selection-type="Multiple"
+             show-alternating-row-backgrounds="ContentOnly"
+             item-template="project://database/Assets/UI/item.uxml" />
+```
+
+```gdscript
+var list: ListView = root.query("#items")
+list.items_source = inventory                  # an Array, not copied; call refresh_items() after changing it
+list.make_item = func(): return Label.new()    # once per row (optional, a .uxml item-template works too)
+list.bind_item = func(element, index): element.text = inventory[index].name
+list.selection_changed.connect(func(indices): print(indices))
+list.item_chosen.connect(func(index): print("double click or Enter on ", index))
+```
+
+Rows use the Unity class names `unity-collection-view__item`, `--selected` and `--alternative-background`, so USS written for
+Unity lists works. Mouse (click, Ctrl, Shift, wheel) and keyboard (arrows, Page Up/Down, Home/End, Enter) are handled.
+Not supported yet, reported as import warnings: `DynamicHeight`, `reorderable`, `show-add-remove-footer`, `show-foldout-header`.
+
 ## Unity import (UIDocument, PanelSettings)
 
 When a Unity scene or prefab is imported (module `unity_import`), a `UIDocument` component becomes a `UIDocument` node below the

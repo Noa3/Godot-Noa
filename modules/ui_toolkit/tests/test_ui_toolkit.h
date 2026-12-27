@@ -31,12 +31,14 @@
 #pragma once
 
 #include "../ui_document.h"
+#include "../ui_list_view.h"
 #include "../ui_style.h"
 #include "../ui_style_engine.h"
 #include "../uss_sheet.h"
 #include "../visual_element.h"
 #include "../visual_tree_asset.h"
 
+#include "core/object/callable_mp.h"
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/main/scene_tree.h"
@@ -368,6 +370,139 @@ TEST_CASE("[UIToolkit][SceneTree] UIDocument builds the tree and scales") {
 }
 
 #ifdef TOOLS_ENABLED
+static int list_selection_emitted = 0;
+static void _count_selection_signal(const PackedInt32Array &) {
+	list_selection_emitted++;
+}
+
+TEST_CASE("[UIToolkit][SceneTree] ListView virtualizes rows and keeps a selection") {
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Element::set_inline_style(root, "width: 200px; height: 100px");
+	root->set_size(Size2(200, 100));
+
+	ListView *list = memnew(ListView);
+	Element::set_inline_style(list, "height: 100px");
+	list->set_fixed_item_height(20);
+	root->add_child(list);
+	Array items;
+	for (int i = 0; i < 1000; i++) {
+		items.push_back(vformat("item %d", i));
+	}
+	list->set_items_source(items);
+	StyleEngine::restyle(root);
+	root->set_size(Size2(200, 100));
+	SceneTree::get_singleton()->process(0);
+	SceneTree::get_singleton()->process(0);
+
+	// 100 px / 20 px = 5 rows in view; a few more exist for scrolling, nowhere near 1000.
+	int row_count = 0;
+	for (int i = 0; i < 1000; i++) {
+		if (list->get_item_element(i) != nullptr) {
+			row_count++;
+		}
+	}
+	CHECK(row_count >= 5);
+	CHECK(row_count <= 8);
+
+	Label *first = Object::cast_to<Label>(list->get_item_element(0));
+	REQUIRE(first != nullptr);
+	CHECK(first->get_text() == "item 0");
+	CHECK(list->get_item_element(500) == nullptr);
+
+	SUBCASE("Scrolling binds the rows of the new range and reuses the controls") {
+		list->scroll_to_item(500);
+		SceneTree::get_singleton()->process(0);
+		Label *shown = Object::cast_to<Label>(list->get_item_element(500));
+		REQUIRE(shown != nullptr);
+		CHECK(shown->get_text() == "item 500");
+		CHECK(list->get_item_element(0) == nullptr);
+		CHECK(list->get_item_element(499) != nullptr);
+		// The last row of the list can be reached.
+		list->scroll_to_item(999);
+		SceneTree::get_singleton()->process(0);
+		CHECK(Object::cast_to<Label>(list->get_item_element(999))->get_text() == "item 999");
+		CHECK(Object::cast_to<Control>(list->get_item_element(999)->get_parent())->get_position().y + 20 <= 100.5f);
+	}
+
+	SUBCASE("Selection: single, multiple, signal, style class") {
+		list_selection_emitted = 0;
+		list->connect("selection_changed", callable_mp_static(&_count_selection_signal));
+		list->set_selected_index(2);
+		CHECK(list->get_selected_index() == 2);
+		CHECK(list_selection_emitted == 1);
+		Control *wrapper = Object::cast_to<Control>(list->get_item_element(2)->get_parent());
+		CHECK(Element::has_class(wrapper, "unity-collection-view__item--selected"));
+
+		list->set_selected_index(3);
+		CHECK(list->get_selected_indices().size() == 1);
+		CHECK_FALSE(Element::has_class(wrapper, "unity-collection-view__item--selected"));
+
+		list->set_selection_type(ListView::SELECTION_MULTIPLE);
+		PackedInt32Array pick;
+		pick.push_back(1);
+		pick.push_back(4);
+		list->set_selected_indices(pick);
+		CHECK(list->get_selected_indices() == pick);
+
+		list->set_selection_type(ListView::SELECTION_NONE);
+		CHECK(list->get_selected_indices().is_empty());
+	}
+
+	SUBCASE("Items changed: refresh_items rebinds, a shorter list drops the selection") {
+		list->set_selected_index(900);
+		items.resize(10);
+		items[0] = "changed";
+		list->refresh_items();
+		SceneTree::get_singleton()->process(0);
+		CHECK(list->get_selected_indices().is_empty());
+		CHECK(Object::cast_to<Label>(list->get_item_element(0))->get_text() == "changed");
+		CHECK(list->get_item_element(10) == nullptr);
+	}
+
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] ListView from UXML with an item template") {
+	Ref<VisualTreeAsset> item;
+	item.instantiate();
+	item->parse_text("<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Label name=\"entry\" text=\"x\"/></ui:UXML>");
+	REQUIRE(item->get_errors().is_empty());
+
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	asset->parse_text("<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:ListView name=\"list\" fixed-item-height=\"30\" selection-type=\"Multiple\" show-alternating-row-backgrounds=\"ContentOnly\" style=\"height: 90px\"/></ui:UXML>");
+	REQUIRE(asset->get_errors().is_empty());
+
+	VisualElement *root = asset->instantiate();
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	ListView *list = Object::cast_to<ListView>(root->query("#list"));
+	REQUIRE(list != nullptr);
+	CHECK(list->get_fixed_item_height() == doctest::Approx(30));
+	CHECK(list->get_selection_type() == ListView::SELECTION_MULTIPLE);
+	CHECK(list->get_show_alternating_row_backgrounds());
+
+	list->set_item_template(item);
+	Array items;
+	items.push_back("a");
+	items.push_back("b");
+	items.push_back("c");
+	list->set_items_source(items);
+	StyleEngine::restyle(root);
+	root->set_size(Size2(200, 200));
+	SceneTree::get_singleton()->process(0);
+	SceneTree::get_singleton()->process(0);
+
+	Control *row1 = list->get_item_element(1);
+	REQUIRE(row1 != nullptr);
+	CHECK_MESSAGE(row1->get_parent_control()->get_size().y == doctest::Approx(30), "rows have the fixed height");
+	CHECK(Element::has_class(Object::cast_to<Control>(row1->get_parent()), "unity-collection-view__item--alternative-background"));
+	CHECK_FALSE(Element::has_class(Object::cast_to<Control>(list->get_item_element(0)->get_parent()), "unity-collection-view__item--alternative-background"));
+	CHECK(Element::get_name(Object::cast_to<Control>(row1->get_child(0))) == "entry");
+
+	memdelete(root);
+}
+
 TEST_CASE("[UIToolkit] Editing a UXML asset and writing it back") {
 	Ref<VisualTreeAsset> asset;
 	asset.instantiate();

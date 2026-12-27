@@ -9,6 +9,7 @@ extends Node3D
 ##   --out=<png>           still mode: wait --settle frames, save the viewport, print frame times, quit
 ##   --trans=0|1 (skin transmittance)  --sss=F  --rim=F  --oil=F --veins=F --caps=F --micro=F --detail=F (SkinMaterial v2 layers)  --clearcoat=0|1 (std eyes)
 ##   --tonemap=linear|filmic|aces|agx  (Cycles reference = linear/"Standard")  --noshadow  --hair=strand [--hair_color=0.64 --min_width_pixels=1.0]
+##   --eyelids (EyeMaterial lid shading etc., needs PR 634)
 ##   --size=WxH  --settle=N  --exposure=F  --compress  --spp=N  --bounces=N  --no-hair
 ## For video: use the recorder package (see docs/godot-noa/OLD_MAN_BENCHMARK.md).
 
@@ -45,6 +46,7 @@ func _ready() -> void:
 	if assets.begins_with("res://"):
 		assets = ProjectSettings.globalize_path(assets)
 	mats = OldManMaterials.new(assets)
+	mats.eyelids = args.has("eyelids")
 	mats.compress = args.has("compress")
 	if args.has("size"):
 		var s := _arg("size", "1920x1080").split("x")

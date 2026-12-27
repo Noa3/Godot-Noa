@@ -6,6 +6,7 @@ extends RefCounted
 var assets_dir: String
 var skin_info := {}
 var compress := false
+var eyelids := false   # EyeMaterial lid shading / corner tint / wet edge / cornea refraction (PR 634), off unless --eyelids
 var tex_dir: String
 
 func _init(p_dir: String) -> void:
@@ -134,6 +135,11 @@ func eye_noa() -> Material:
 	m.set_shader_parameter("sclera_color", Color(1, 1, 1))
 	m.set_shader_parameter("pupil_size", 0.3)
 	m.set_shader_parameter("redness", 0.35)
+	if eyelids:   # values suggested by the engine thread; eye_forward +Z and eye_center origin fit our eye meshes
+		m.set_shader_parameter("lid_shadow_strength", 1.0)
+		m.set_shader_parameter("corner_tint_amount", 0.5)
+		m.set_shader_parameter("wet_edge", 0.5)
+		m.set_shader_parameter("cornea_refraction_index", 1.336)
 	return m
 
 func hair_std(color: Color, rough := 0.45) -> BaseMaterial3D:

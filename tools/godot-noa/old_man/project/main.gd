@@ -67,6 +67,8 @@ func _ready() -> void:
 			if ch is Light3D:
 				(ch as Light3D).light_energy *= float(_arg("lightscale", "1.0"))
 	rig.setup(_find("Head") as MeshInstance3D, _find("Eye_L"), _find("Eye_R"), head_root)
+	if args.has("sweat"):
+		_add_sweat(assets)
 	t = float(_arg("t", "0"))
 	still = args.has("out")
 	out_path = _arg("out", "")
@@ -76,6 +78,23 @@ func _ready() -> void:
 	var vp := get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	print("OLDMAN ready light=%s mode=%s view=%s t=%.2f skin=%s" % [_arg("light", "studio"), _arg("mode", "raster"), _arg("view", "front"), t, _arg("skin", "std")])
+
+## --sweat=0.6 (amount) --sweat_t=10 (seconds simulated before the still) --sweat_size=2048|4096 --sweat_density=1 --sweat_seed=3
+func _add_sweat(assets: String) -> void:
+	var head := _find("Head") as MeshInstance3D
+	var sw := SkinSweat.new()
+	sw.rate_texture = ImageTexture.create_from_image(Image.load_from_file(assets.path_join("sweat_rate.png")))
+	sw.friction_texture = ImageTexture.create_from_image(Image.load_from_file(assets.path_join("sweat_friction.png")))
+	sw.map_size = SkinSweat.MAP_SIZE_4096 if int(_arg("sweat_size", "4096")) == 4096 else SkinSweat.MAP_SIZE_2048
+	sw.amount = float(_arg("sweat", "0.6"))
+	sw.density = float(_arg("sweat_density", "1.0"))
+	sw.random_seed = int(_arg("sweat_seed", "3"))
+	sw.running = false
+	add_child(sw)
+	sw.target = sw.get_path_to(head)
+	var t0 := Time.get_ticks_msec()
+	sw.simulate(float(_arg("sweat_t", "10")))
+	print("OLDMAN sweat %s in %d ms" % [str(sw.get_statistics()), Time.get_ticks_msec() - t0])
 
 func _skin_opts() -> Dictionary:
 	var o := {"trans": _arg("trans", "1") != "0"}

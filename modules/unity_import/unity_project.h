@@ -46,6 +46,8 @@ class UnityProject {
 	static void _scan_dir(const String &p_dir);
 
 public:
+	// Tests: guid -> path entries that take precedence over the scanned project.
+	static HashMap<String, String> test_paths;
 	static const char *BUILTIN_EXTRA_GUID; // Unity's built-in "Library/unity default resources" GUID.
 
 	// Forces a rescan on the next lookup.

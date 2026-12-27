@@ -568,6 +568,9 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 	node_trs[primary] = trs;
 	_apply_trs(primary);
 	go_nodes[p_go.file_id] = primary;
+	for (const UnityYAML::Document *c : comps) {
+		component_nodes[c->file_id] = primary;
+	}
 	return primary;
 }
 
@@ -808,6 +811,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			const String script_guid = _ref_guid(c->data.get("m_Script", Variant()));
 			const String script_path = UnityProject::get_path(script_guid);
 			info["script"] = script_path.is_empty() ? "guid:" + script_guid : script_path;
+			info["id"] = c->file_id;
+			info["enabled"] = UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0;
 			Dictionary fields;
 			for (const Variant &k : c->data.get_key_list()) {
 				const String key = k;
@@ -817,8 +822,12 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			}
 			info["fields"] = fields;
 			script_info.push_back(info);
-			UnityImportReport::count("script:C# script not converted");
-			_warn("Script " + (script_path.is_empty() ? String("guid:") + script_guid : script_path) + " was not converted (C# is not translated). Its serialized fields are kept in the node metadata \"unity_components\".", false);
+			if (script_path.is_empty()) {
+				UnityImportReport::count("script:script file not found (not attached)");
+				_warn("Script guid:" + script_guid + " on '" + p_name + "' was not found in the project; it is not attached.", false);
+			} else {
+				UnityImportReport::count("script:C# script attached (runs through the UnityEngine compatibility layer)");
+			}
 		} else {
 			switch (c->class_id) {
 				case CLASS_TRANSFORM:
@@ -862,8 +871,114 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			Unity2DConverter::stash(r_primary, *c, layer);
 		}
 	}
-	if (!script_info.is_empty() && r_primary) {
+	if (!script_info.is_empty()) {
+		if (!r_primary) {
+			r_primary = memnew(Node3D);
+			r_primary->set_name(p_name);
+		}
 		r_primary->set_meta("unity_components", script_info);
+	}
+}
+
+bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const {
+	r_component_id = 0;
+	if (p_id == 0) {
+		return false;
+	}
+	if (Node3D *const *g = go_nodes.getptr(p_id)) {
+		r_node = *g;
+		r_type = "GameObject";
+		return true;
+	}
+	if (Node3D *const *c = component_nodes.getptr(p_id)) {
+		r_node = *c;
+		const UnityYAML::Document *d = _doc(p_id);
+		r_component_id = p_id;
+		if (d && d->class_id == CLASS_MONO_BEHAVIOUR) {
+			r_type = "script:" + UnityProject::get_path(_ref_guid(d->data.get("m_Script", Variant())));
+		} else {
+			r_type = d ? (d->type_name.is_empty() ? class_name_for(d->class_id) : d->type_name) : String("Component");
+		}
+		return true;
+	}
+	// A stripped placeholder for an object inside a prefab instance of this file.
+	const UnityYAML::Document *d = _doc(p_id);
+	if (d && d->stripped) {
+		const int64_t inst = _ref_id(d->data.get("m_PrefabInstance", Variant()));
+		const int64_t src = _ref_id(d->data.get("m_CorrespondingSourceObject", Variant()));
+		if (UnitySceneConverter *const *conv = instances.getptr(inst)) {
+			if (*conv && *conv != this) {
+				return (*conv)->_find_object(src, r_node, r_type, r_component_id);
+			}
+		}
+	}
+	return false;
+}
+
+Variant UnitySceneConverter::_resolve_field_value(const Variant &p_value, const Node *p_owner) {
+	if (p_value.get_type() == Variant::ARRAY) {
+		Array out;
+		for (const Variant &v : Array(p_value)) {
+			out.push_back(_resolve_field_value(v, p_owner));
+		}
+		return out;
+	}
+	if (p_value.get_type() != Variant::DICTIONARY) {
+		return p_value;
+	}
+	Dictionary d = p_value;
+	if (d.has("fileID")) {
+		Dictionary ref;
+		ref["__ref"] = "none";
+		const int64_t id = UnityYAML::to_int(d["fileID"]);
+		if (d.has("guid")) {
+			const String asset = UnityProject::get_path(String(d["guid"]));
+			if (!asset.is_empty()) {
+				ref["__ref"] = "asset";
+				ref["path"] = asset;
+				ref["id"] = id;
+			}
+		} else if (id != 0) {
+			Node3D *target = nullptr;
+			String type;
+			int64_t comp_id = 0;
+			if (_find_object(id, target, type, comp_id) && target && p_owner) {
+				ref["__ref"] = "scene";
+				ref["path"] = String(p_owner->get_path_to(target));
+				ref["type"] = type;
+				ref["id"] = comp_id;
+			} else {
+				_warn("A script field refers to an object that was not converted (fileID " + itos(id) + ").");
+				UnityImportReport::count("script:field reference to a missing object");
+			}
+		}
+		return ref;
+	}
+	Dictionary out;
+	for (const Variant &k : d.get_key_list()) {
+		out[k] = _resolve_field_value(d[k], p_owner);
+	}
+	return out;
+}
+
+void UnitySceneConverter::_resolve_script_references(Node *p_node) {
+	if (p_node->has_meta("unity_components") && Object::cast_to<Node3D>(p_node)) {
+		Array infos = p_node->get_meta("unity_components");
+		for (int i = 0; i < infos.size(); i++) {
+			Dictionary info = infos[i];
+			if (info.get("resolved", false)) {
+				continue;
+			}
+			Dictionary fields = info.get("fields", Dictionary());
+			fields = _resolve_field_value(fields, p_node);
+			info["fields"] = fields;
+			info["resolved"] = true;
+			infos[i] = info;
+		}
+		p_node->set_meta("unity_components", infos);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_resolve_script_references(p_node->get_child(i));
 	}
 }
 
@@ -1179,6 +1294,33 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 			node = *g;
 		}
 		if (!node) {
+			// A script component of the prefab: serialized field or enabled flag.
+			Node3D **cn = p_source->component_nodes.getptr(target);
+			if (cn && (*cn)->has_meta("unity_components")) {
+				Array infos = (*cn)->get_meta("unity_components");
+				bool applied = false;
+				for (int i = 0; i < infos.size() && !applied; i++) {
+					Dictionary info = infos[i];
+					if (int64_t(info.get("id", 0)) != target) {
+						continue;
+					}
+					const Variant ref = e.get("objectReference", Variant());
+					if (prop == "m_Enabled") {
+						info["enabled"] = UnityYAML::to_int(value, 1) != 0;
+						applied = true;
+					} else if (!prop.contains(".") && !prop.begins_with("m_") && (ref.get_type() != Variant::DICTIONARY || _ref_id(ref) == 0)) {
+						Dictionary fields = info.get("fields", Dictionary());
+						fields[prop] = value;
+						info["fields"] = fields;
+						applied = true;
+					}
+					infos[i] = info;
+				}
+				if (applied) {
+					(*cn)->set_meta("unity_components", infos);
+					continue;
+				}
+			}
 			unsupported++;
 			continue;
 		}
@@ -1441,6 +1583,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	_attach_compound_shapes();
 	_resolve_pending_links();
 	_resolve_pending_joints();
+	_resolve_script_references(root); // Every file resolves its own ids; nested prefabs are done before their parent.
 
 	if (depth == 0) {
 		if (Unity2DConverter::has_2d(root)) {

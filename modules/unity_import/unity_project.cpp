@@ -45,6 +45,7 @@
 Mutex UnityProject::mutex;
 HashMap<String, String> UnityProject::guid_to_path;
 HashMap<String, Dictionary> UnityProject::meta_cache;
+HashMap<String, String> UnityProject::test_paths;
 bool UnityProject::scanned = false;
 uint64_t UnityProject::last_scan_msec = 0;
 
@@ -108,6 +109,9 @@ String UnityProject::get_path(const String &p_guid) {
 		return String();
 	}
 	MutexLock lock(mutex);
+	if (const String *t = test_paths.getptr(p_guid)) {
+		return *t;
+	}
 	if (!scanned) {
 		guid_to_path.clear();
 		_scan_dir("res://");

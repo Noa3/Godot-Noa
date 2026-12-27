@@ -16,8 +16,9 @@
 #include "../oct_inc.glsl"
 
 #ifdef BBLIGHT_RT
-#include "../raytracing/raytracing_hit_inc.glsl"
 #include "../raytracing/raytracing_inc.glsl"
+
+#include "../raytracing/raytracing_hit_inc.glsl"
 
 layout(set = 2, binding = 0) uniform accelerationStructureEXT tlas;
 

@@ -545,6 +545,7 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 	}
 	if (UnityYAML::to_int(p_go.data.get("m_IsActive", 1), 1) == 0) {
 		primary->set_visible(false);
+		primary->set_process_mode(Node::PROCESS_MODE_DISABLED); // An inactive object has no physics and no scripts either.
 	}
 	if (p_go.data.has("m_TagString")) {
 		const String tag = p_go.data["m_TagString"];
@@ -1327,7 +1328,9 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		if (prop == "m_Name") {
 			node->set_name(String(value));
 		} else if (prop == "m_IsActive") {
-			node->set_visible(UnityYAML::to_int(value, 1) != 0);
+			const bool active = UnityYAML::to_int(value, 1) != 0;
+			node->set_visible(active);
+			node->set_process_mode(active ? Node::PROCESS_MODE_INHERIT : Node::PROCESS_MODE_DISABLED);
 		} else if (prop.begins_with("m_LocalPosition.") || prop.begins_with("m_LocalRotation.") || prop.begins_with("m_LocalScale.")) {
 			TRS &t = p_source->node_trs[node];
 			const String axis = prop.get_extension();

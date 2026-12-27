@@ -23,6 +23,9 @@ namespace UnityEngine
             tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, late);
         }
 
+        // Adds a behaviour without running Awake (the scene loader runs Awake/OnEnable in Unity's order).
+        internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); behaviours.Add(mb); }
+
         internal static void RegisterBehaviour(MonoBehaviour mb)
         {
             mb.Bind();
@@ -62,6 +65,7 @@ namespace UnityEngine
             {
                 if (Late) return;
                 foreach (var b in behaviours.ToArray()) b.RunFixed();
+                UnityPhysicsEvents.Tick();
                 foreach (var b in behaviours.ToArray()) b.TickCoroutines(false, true);
             }
         }

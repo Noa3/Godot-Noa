@@ -836,6 +836,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	go->set_name(p_node->get_name());
 	go->set_transform(t2);
 	go->set_visible(p_node->is_visible());
+	go->set_process_mode(p_node->get_process_mode());
 	if (p_node->has_meta("unity_components")) {
 		go->set_meta("unity_components", p_node->get_meta("unity_components"));
 	}

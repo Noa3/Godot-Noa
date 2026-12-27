@@ -9,8 +9,8 @@ namespace UnityEngine
     public class Rigidbody : Component
     {
         Godot.RigidBody3D body => gameObject.node as Godot.RigidBody3D;
-        public Vector3 velocity { get => Convert.ToUnity(body.LinearVelocity); set => body.LinearVelocity = Convert.ToGodot(value); }
-        public Vector3 angularVelocity { get => Convert.ToUnity(body.AngularVelocity); set => body.AngularVelocity = Convert.ToGodot(value); }
+        public Vector3 velocity { get => Convert.ToUnity(Godot.PhysicsServer3D.BodyGetState(body.GetRid(), Godot.PhysicsServer3D.BodyState.LinearVelocity).AsVector3()); set => body.LinearVelocity = Convert.ToGodot(value); }
+        public Vector3 angularVelocity { get => Convert.ToUnity(Godot.PhysicsServer3D.BodyGetState(body.GetRid(), Godot.PhysicsServer3D.BodyState.AngularVelocity).AsVector3()); set => body.AngularVelocity = Convert.ToGodot(value); }
         public float mass { get => body.Mass; set => body.Mass = value; }
         public float drag { get => body.LinearDamp; set => body.LinearDamp = value; }
         public float angularDrag { get => body.AngularDamp; set => body.AngularDamp = value; }

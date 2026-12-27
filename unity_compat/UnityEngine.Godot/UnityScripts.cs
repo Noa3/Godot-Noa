@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+
+namespace UnityEngine
+{
+    // Attaches the scripts of imported scenes: nodes carry the meta "unity_components" (script path, serialized fields,
+    // enabled flag, component id). Awake -> OnEnable -> Start follows Unity: all objects of a loaded scene or prefab are
+    // created and their fields injected first, then Awake runs on all, then OnEnable on all, Start before the first Update.
+    public static class UnityScripts
+    {
+        static readonly List<Godot.Node> pending = new List<Godot.Node>();
+        static bool scheduled;
+        static bool hooked;
+        /// Scripts that could not be attached (no matching class), for the report: file path -> reason.
+        public static readonly Dictionary<string, string> Problems = new Dictionary<string, string>();
+
+        public static void Hook(Godot.SceneTree tree)
+        {
+            if (hooked) return;
+            hooked = true;
+            tree.NodeAdded += OnNodeAdded;
+            // Nodes that were added before the hook (the main scene).
+            Collect(tree.Root);
+            Schedule();
+        }
+
+        static void Collect(Godot.Node n)
+        {
+            OnNodeAdded(n);
+            foreach (var c in n.GetChildren()) Collect(c);
+        }
+
+        static void OnNodeAdded(Godot.Node n)
+        {
+            if (!n.HasMeta("unity_components") || n.HasMeta("_unity_scripts_done")) return;
+            n.SetMeta("_unity_scripts_done", true);
+            pending.Add(n);
+            Schedule();
+        }
+
+        static void Schedule()
+        {
+            if (scheduled) return;
+            scheduled = true;
+            Godot.Callable.From(() => { scheduled = false; FlushNow(); }).CallDeferred();
+        }
+
+        struct Entry { public MonoBehaviour behaviour; public Godot.Collections.Dictionary fields; public Godot.Node node; public bool enabled; }
+
+        public static void FlushNow()
+        {
+            if (pending.Count == 0) return;
+            var nodes = pending.Where(n => Godot.GodotObject.IsInstanceValid(n) && n.IsInsideTree()).ToList();
+            pending.Clear();
+            var entries = new List<Entry>();
+            // 1. Create the behaviours of every object.
+            foreach (var node in nodes)
+            {
+                var go = GameObject.FromNode(node);
+                if (go == null) continue;
+                var infos = (Godot.Collections.Array)node.GetMeta("unity_components");
+                foreach (var info in infos)
+                {
+                    var d = (Godot.Collections.Dictionary)info;
+                    string script = d.ContainsKey("script") ? (string)d["script"] : "";
+                    var type = FindType(script);
+                    if (type == null)
+                    {
+                        Problems[script] = "no MonoBehaviour class with this name was compiled (missing file, compile error or unsupported API)";
+                        Debug.LogWarning($"Unity script '{script}' on '{node.Name}' was not attached: {Problems[script]}.");
+                        continue;
+                    }
+                    MonoBehaviour mb;
+                    try { mb = (MonoBehaviour)Activator.CreateInstance(type, nonPublic: true); }
+                    catch (Exception e) { Problems[script] = e.Message; Debug.LogError($"Script {type.Name} could not be created: {e.Message}"); continue; }
+                    mb.Attach(go);
+                    mb.scriptId = d.ContainsKey("id") ? (long)d["id"] : 0;
+                    go.RegisterExisting(mb);
+                    entries.Add(new Entry { behaviour = mb, fields = d.ContainsKey("fields") ? (Godot.Collections.Dictionary)d["fields"] : new Godot.Collections.Dictionary(), node = node, enabled = !d.ContainsKey("enabled") || (bool)d["enabled"] });
+                }
+            }
+            // 2. Fields (references can point at any behaviour created above).
+            foreach (var e in entries)
+            {
+                e.behaviour.enabled = e.enabled;
+                Inject(e.behaviour, e.fields, e.node);
+            }
+            // 3. Awake of all, then OnEnable of all.
+            foreach (var e in entries) UnityRuntime.AddBehaviour(e.behaviour);
+            foreach (var e in entries) if (e.behaviour.gameObject.activeInHierarchy) e.behaviour.RunAwake();
+            foreach (var e in entries) e.behaviour.RunEnable();
+            foreach (var node in nodes) UnityPhysicsEvents.Connect(node);
+        }
+
+        internal static Type FindType(string scriptPath)
+        {
+            if (string.IsNullOrEmpty(scriptPath) || scriptPath.StartsWith("guid:")) return null;
+            var name = System.IO.Path.GetFileNameWithoutExtension(scriptPath);
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] types;
+                try { types = asm.GetTypes(); } catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray(); }
+                foreach (var t in types)
+                    if (t.Name == name && typeof(MonoBehaviour).IsAssignableFrom(t) && !t.IsAbstract) return t;
+            }
+            return null;
+        }
+
+        static void Inject(MonoBehaviour target, Godot.Collections.Dictionary fields, Godot.Node owner)
+        {
+            for (var type = target.GetType(); type != null && type != typeof(MonoBehaviour); type = type.BaseType)
+                foreach (var f in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    bool serialized = (f.IsPublic && f.GetCustomAttribute<NonSerializedAttribute>() == null) || f.GetCustomAttribute<SerializeField>() != null;
+                    if (!serialized || f.IsInitOnly || f.IsStatic || !fields.ContainsKey(f.Name)) continue;
+                    try { f.SetValue(target, SerializedValue.Convert(fields[f.Name].Obj, f.FieldType, owner)); }
+                    catch (Exception e) { Debug.LogWarning($"Field {target.GetType().Name}.{f.Name}: {e.Message}"); }
+                }
+        }
+
+        // {__ref: scene|asset|none, path, type, id} -> object of the field's type.
+        internal static object ResolveReference(Godot.Collections.Dictionary d, Type fieldType, Godot.Node owner)
+        {
+            var kind = (string)d["__ref"];
+            if (kind == "none") return null;
+            if (kind == "asset")
+            {
+                var path = (string)d["path"];
+                if (fieldType == typeof(GameObject) || path.EndsWith(".prefab")) return GameObject.Prefab(path);
+                Debug.LogWarning($"Asset reference {path} for a field of type {fieldType.Name} is not supported yet.");
+                return null;
+            }
+            var target = owner.GetNodeOrNull((string)d["path"]);
+            var go = GameObject.FromNode(target);
+            if (go == null) return null;
+            if (fieldType == typeof(GameObject) || fieldType == typeof(Object)) return go;
+            long id = d.ContainsKey("id") ? (long)d["id"] : 0;
+            if (id != 0)
+                foreach (var c in go.AllComponents())
+                    if (c is MonoBehaviour mb && mb.scriptId == id && fieldType.IsInstanceOfType(c)) return c;
+            return go.GetComponentOfType(fieldType);
+        }
+    }
+}

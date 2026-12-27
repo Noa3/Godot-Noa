@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Imports the Unity project in UnityProject/ into a Godot project, builds its scripts and plays the level headless.
+# Needs a mono editor build (module_mono_enabled, module_unity_import_enabled, module_unity_api_enabled,
+# module_godot_physics_2d_enabled, module_tilemap_enabled) and a .NET 10 SDK; see ../unity_animator_cs/README.md for the
+# nuget.config with the local GodotSharp packages (NUGET_CONFIG=path).
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+GODOT="${GODOT:-$HERE/../../../../bin/godot.linuxbsd.editor.x86_64.mono}"
+OUT="${OUT:-/tmp/unity_platformer}"
+COMPAT="$HERE/../../../../unity_compat"
+rm -rf "$OUT"; mkdir -p "$OUT/addons/unity_compat"
+cp -r "$HERE/UnityProject/Assets" "$OUT/Assets"
+cp "$COMPAT"/UnityEngine.Core/*.cs "$COMPAT"/UnityEngine.Godot/*.cs "$OUT/addons/unity_compat/"
+cp "$HERE/Playthrough.cs" "$OUT/"
+[ -n "${NUGET_CONFIG:-}" ] && cp "$NUGET_CONFIG" "$OUT/nuget.config"
+cat > "$OUT/project.godot" <<'P'
+config_version=5
+[application]
+config/name="Platformer"
+run/main_scene="res://Assets/Scenes/Level.unity"
+[autoload]
+UnityBootstrap="*res://addons/unity_compat/UnityBootstrap.cs"
+Playthrough="*res://Playthrough.cs"
+[dotnet]
+project/assembly_name="Platformer"
+[physics]
+2d/physics_engine="GodotPhysics2D"
+common/physics_ticks_per_second=60
+P
+cat > "$OUT/Platformer.csproj" <<'P'
+<Project Sdk="Godot.NET.Sdk/4.9.0-dev">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+</Project>
+P
+cd "$OUT"
+dotnet build 2>&1 | grep -E "error|Build succeeded" | sort -u
+"$GODOT" --headless --path "$OUT" --import >/tmp/platformer_import.log 2>&1 || true
+timeout 300 "$GODOT" --headless --path "$OUT" --fixed-fps 60 2>&1 | grep -vE "^$|WARNING: Falling back|physics_server" 

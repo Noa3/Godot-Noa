@@ -206,6 +206,7 @@ Every number says where it was measured. Cloud means a 4-core container, "author
 | glTF/GLB scenes imported in worker threads | 12 files of 20k triangles: 11.0 s → 4.3 s (cloud). Same data. | [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md) |
 | `@native` instead of a script loop | 1,000,000 floats, 20 arithmetic steps per element: 448 ms → 15.1 ms on one thread, 5.1 ms with `Parallel.collect` (exported release build, cloud). Little work per element gains much less. | [NATIVE_FUNCTIONS.md](NATIVE_FUNCTIONS.md) |
 | Slim 2D export template | 56.1 MB → 37.3 MB, game starts (author's PC, Linux). | [SLIM_EXPORT.md](SLIM_EXPORT.md) |
+| Radix sort for the render lists (Forward+, Mobile, Compatibility) | Same picture in Forward+ and Compatibility; one pixel differs in Mobile in a 3000-mesh scene, caused by a tie of equal sort keys. Render thread CPU time −13 % (Forward+), −9 % (Compatibility), 0 % (Mobile) in the author's test scene (author's PC, PC build 47) | PR #554 |
 
 Also merged without a number on this page: imports scenes in the background and stepped per frame, scene groups updated in the background, thumbnails made only when the editor is idle, limit for scenes imported at once by memory, work for many changed scripts spread over frames and cores (see [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md)).
 

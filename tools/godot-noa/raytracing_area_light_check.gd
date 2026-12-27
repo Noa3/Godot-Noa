@@ -11,7 +11,8 @@
 extends SceneTree
 
 # Row format: kind_size_distance_attenuation (kind size = normalized energy, raw = area_normalize_energy off).
-const ROWS := ["size_0.5_2_1", "size_1.5_2_1", "size_3.0_2_1", "raw_1.5_2_1", "size_1.5_1_1", "size_1.5_4_1", "size_1.5_1_2", "size_1.5_2_2", "size_1.5_4_2"]
+# Attenuation "d" leaves attenuation and range at the AreaLight3D defaults (1 and 5, what every user has); keep that row first.
+const ROWS := ["size_1.5_2_d", "size_0.5_2_1", "size_1.5_2_1", "size_3.0_2_1", "raw_1.5_2_1", "size_1.5_1_1", "size_1.5_4_1", "size_1.5_1_2", "size_1.5_2_2", "size_1.5_4_2"]
 var _wall_z := -2.0
 const ENERGY := 1.0
 
@@ -32,7 +33,6 @@ func _initialize() -> void:
 	root.add_child(cam)
 	_light = AreaLight3D.new()
 	_light.light_energy = ENERGY
-	_light.set_param(Light3D.PARAM_RANGE, 50.0) # the window (1 - (d/range)^4)^2 stays 1 here
 	_light.shadow_enabled = true
 	root.add_child(_light)
 	var we := WorldEnvironment.new()
@@ -58,7 +58,7 @@ func _initialize() -> void:
 	# Half plane: covers x > 0 halfway between light and wall.
 	_occluder = MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(6, 6, 0.02)
+	box.size = Vector3(60, 60, 0.02)
 	_occluder.mesh = box
 	_occluder.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY # casts the shadow, is not drawn
 	root.add_child(_occluder)
@@ -82,8 +82,10 @@ func _apply(v: String) -> void:
 	var d := float(parts[2])
 	_wall_z = -d
 	_wall.position = Vector3(0, 0, _wall_z)
-	_occluder.position = Vector3(3.0, 0, _wall_z * 0.5)
-	_light.set_param(Light3D.PARAM_ATTENUATION, float(parts[3]))
+	_occluder.position = Vector3(30.0, 0, _wall_z * 0.5)
+	if parts[3] != "d":
+		_light.set_param(Light3D.PARAM_RANGE, 50.0) # the window (1 - (d/range)^4)^2 stays 1 here
+		_light.set_param(Light3D.PARAM_ATTENUATION, float(parts[3]))
 	_light.area_size = Vector2(size, size)
 	_light.area_normalize_energy = not v.begins_with("raw")
 	_frame_sum.clear()
@@ -142,7 +144,7 @@ func _penumbra(free: PackedFloat32Array, occ: PackedFloat32Array, d: float) -> f
 	var mpp := _metres_per_pixel(d)
 	var x90 := -1
 	var x10 := -1
-	for x in range(centre - int(3.0 / mpp), centre + int(3.0 / mpp)):
+	for x in range(maxi(centre - int(3.0 / mpp), 0), mini(centre + int(3.0 / mpp), free.size() - 1)):
 		var r := occ[x] / maxf(free[x], 0.00001)
 		if x90 < 0 and r < 0.9:
 			x90 = x
@@ -156,7 +158,7 @@ func _report() -> void:
 		var parts: PackedStringArray = v.split("_")
 		var size := float(parts[1])
 		var d := float(parts[2])
-		var att := float(parts[3])
+		var att := 1.0 if parts[3] == "d" else float(parts[3])
 		var analytic := _analytic(size, not v.begins_with("raw"), d)
 		var rfree: PackedFloat32Array = _results["%s/0/0" % v]
 		var pfree: PackedFloat32Array = _results["%s/2/0" % v]

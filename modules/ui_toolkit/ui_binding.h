@@ -66,6 +66,8 @@ String get_data_source_path(const Control *p_element);
 void add_binding(Control *p_element, const String &p_property, const String &p_path, Mode p_mode = MODE_TWO_WAY, const Callable &p_to_target = Callable(), const Callable &p_to_source = Callable());
 void clear_bindings(Control *p_element);
 int get_binding_count(const Control *p_element);
+// Same, for an element that may already be gone.
+int get_binding_count(ObjectID p_element_id);
 
 // Runs one update pass now. Normally it runs every frame by itself. p_root limits it to an element and its children.
 void update(Control *p_root = nullptr);

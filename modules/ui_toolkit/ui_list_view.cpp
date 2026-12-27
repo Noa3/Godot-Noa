@@ -70,6 +70,11 @@ ListView::ListView() {
 Size2 ListView::get_minimum_size() const {
 	Size2 size = VisualElement::get_minimum_size();
 	size.y = MAX(size.y, fixed_item_height);
+	// The scroll bar adds to the minimum size only while it is shown. Reserve its height always, otherwise a short list
+	// needs the bar, grows because of it, no longer needs it, shrinks, and so on without end.
+	if (scrollbar != nullptr) {
+		size.y = MAX(size.y, scrollbar->get_combined_minimum_size().y);
+	}
 	return size;
 }
 
@@ -408,7 +413,8 @@ void ListView::set_items_source(const Array &p_items) {
 }
 
 void ListView::set_fixed_item_height(float p_height) {
-	fixed_item_height = MAX(1.0f, p_height);
+	// NaN or infinite heights make the row positions and the scroll range non-finite.
+	fixed_item_height = Math::is_finite(p_height) ? CLAMP(p_height, 1.0f, MAX_ITEM_HEIGHT) : fixed_item_height;
 	update_minimum_size();
 	refresh_items();
 }

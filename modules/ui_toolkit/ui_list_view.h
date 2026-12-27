@@ -51,6 +51,8 @@ public:
 		SELECTION_MULTIPLE,
 	};
 
+	static constexpr float MAX_ITEM_HEIGHT = 100000.0f; // Keeps the row math finite for any value a script passes.
+
 private:
 	struct Row {
 		VisualElement *wrapper = nullptr;

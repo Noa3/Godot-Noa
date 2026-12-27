@@ -15,6 +15,9 @@
 #   alpha_sun         white sphere with 50 % alpha blending, sun only -> transparency with direct light
 #   alpha_ambient     the same under a uniform sky 0.5 -> transparency with ambient light (a gap here, with sun_* fine, is the
 #                     transparent layers' indirect light)
+#   glass_clear       a clear, untinted glass sphere (refraction) in a uniform environment of 1.0 -> physically the sphere
+#                     is invisible: the path traced value must be about 1.0 (0.9 to 1.0) and never brighter. The raster
+#                     value is not the reference here (its refraction is a screen-space copy). Needs 3 or more bounces.
 #   sky_procedural    default procedural sky, white matte        -> the same with a gradient and a sun disc
 #
 # godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_brightness_check.gd
@@ -24,7 +27,7 @@
 # (colour space). Each row uses the same sun and sky for both renderers.
 extends SceneTree
 
-const VARIANTS := ["sun_diffuse", "sun_specular", "ambient_diffuse", "ambient_specular", "furnace", "textured_sun", "textured_ambient", "sky_furnace", "sky_procedural", "sky_unused", "sky_and_sun", "alpha_sun", "alpha_ambient"]
+const VARIANTS := ["sun_diffuse", "sun_specular", "ambient_diffuse", "ambient_specular", "furnace", "textured_sun", "textured_ambient", "sky_furnace", "sky_procedural", "sky_unused", "sky_and_sun", "alpha_sun", "alpha_ambient", "glass_clear"]
 const SETTLE_FRAMES := 24
 
 var _step := 0
@@ -68,8 +71,8 @@ func _apply(v: String) -> void:
 	_mat.roughness = 1.0
 	_mat.metallic_specular = 0.0
 	_mesh.material_override = _mat
-	var sky := v.begins_with("ambient") or v == "furnace" or v == "textured_ambient" or v == "alpha_ambient"
-	var level := 1.0 if v == "furnace" else 0.5
+	var sky := v.begins_with("ambient") or v == "furnace" or v == "textured_ambient" or v == "alpha_ambient" or v == "glass_clear"
+	var level := 1.0 if (v == "furnace" or v == "glass_clear") else 0.5
 	_sun.visible = not sky
 	_env.background_color = Color(level, level, level) if sky else Color(0, 0, 0)
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if sky else Environment.AMBIENT_SOURCE_DISABLED
@@ -109,6 +112,11 @@ func _apply(v: String) -> void:
 		_sun.visible = false
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
 	match v:
+		"glass_clear":
+			_mat.refraction_enabled = true
+			_mat.refraction_scale = 0.05
+			_mat.albedo_color = Color(1, 1, 1)
+			_mat.roughness = 0.0
 		"alpha_sun", "alpha_ambient":
 			_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			_mat.albedo_color = Color(1, 1, 1, 0.5)
@@ -151,4 +159,7 @@ func _report() -> void:
 	for v in VARIANTS:
 		var r: float = _results["%s/0" % v]
 		var p: float = _results["%s/2" % v]
-		print("%-17s raster %.4f  pathtraced %.4f  ratio %.2f" % [v, r, p, p / maxf(r, 0.0001)])
+		var verdict := ""
+		if v == "glass_clear":
+			verdict = "  -> " + ("OK" if p >= 0.9 and p <= 1.03 else "WRONG, expected 0.9 to 1.0 (never brighter than the environment)")
+		print("%-17s raster %.4f  pathtraced %.4f  ratio %.2f%s" % [v, r, p, p / maxf(r, 0.0001), verdict])

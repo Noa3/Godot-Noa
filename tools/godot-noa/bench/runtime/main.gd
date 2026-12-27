@@ -340,6 +340,59 @@ func _order_step() -> void:
 	Recorder.log.clear()
 
 
+func _setup_animation_players() -> void:
+	var anim := Animation.new()
+	anim.length = 1.0
+	anim.loop_mode = Animation.LOOP_LINEAR
+	var t := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t, ".:position")
+	anim.track_insert_key(t, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t, 0.5, Vector2(10, 5))
+	anim.track_insert_key(t, 1.0, Vector2.ZERO)
+	var t2 := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t2, ".:rotation")
+	anim.track_insert_key(t2, 0.0, 0.0)
+	anim.track_insert_key(t2, 1.0, 1.0)
+	var lib := AnimationLibrary.new()
+	lib.add_animation("a", anim)
+	for i in n:
+		var node := Node2D.new()
+		var ap := AnimationPlayer.new()
+		node.add_child(ap)
+		ap.add_animation_library("", lib)
+		_root2d.add_child(node)
+		ap.play("a")
+
+
+func _setup_tweens_timers() -> void:
+	for i in n:
+		var node := Node2D.new()
+		_root2d.add_child(node)
+		var tw := node.create_tween().set_loops()
+		tw.tween_property(node, "position", Vector2(10, 10), 1.0)
+		tw.tween_property(node, "position", Vector2.ZERO, 1.0)
+		var tm := Timer.new()
+		tm.wait_time = 0.5
+		tm.autostart = true
+		node.add_child(tm)
+
+
+func _setup_areas_rays() -> void:
+	var shape := CircleShape2D.new()
+	shape.radius = 5.0
+	for i in n:
+		var a := Area2D.new()
+		var c := CollisionShape2D.new()
+		c.shape = shape
+		a.add_child(c)
+		a.position = Vector2((i % 50) * 7, (i / 50) * 7)
+		_root2d.add_child(a)
+		var r := RayCast2D.new()
+		r.target_position = Vector2(0, 30)
+		r.position = a.position
+		_root2d.add_child(r)
+
+
 func _setup_signals_groups() -> void:
 	var recv := Node.new()
 	var s := GDScript.new()

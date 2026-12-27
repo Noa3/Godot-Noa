@@ -586,6 +586,17 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			r_primary->add_child(pj.joint, true);
 			pending_joints.push_back(pj);
 		}
+		for (const UnityYAML::Document *c : p_components) {
+			if (c->class_id != UnityPhysicsConverter::CLASS_WHEEL_COLLIDER) {
+				continue;
+			}
+			if (!r_primary) {
+				r_primary = memnew(Node3D);
+				r_primary->set_name(p_name);
+			}
+			const bool has_body = Object::cast_to<RigidBody3D>(r_primary) || _has_rigidbody_ancestor(p_go);
+			r_primary->add_child(physics.convert_wheel_collider(*c, p_name, has_body), true);
+		}
 	}
 
 	// Rendering, lights, cameras, audio.

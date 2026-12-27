@@ -34,6 +34,7 @@
 #include "run_icon_svg.gen.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
@@ -101,6 +102,37 @@ Error EditorExportPlatformWeb::_extract_template(const String &p_template, const
 
 	} while (unzGoToNextFile(pkg) == UNZ_OK);
 	unzClose(pkg);
+	return OK;
+}
+
+Error EditorExportPlatformWeb::_compress_download_file(const String &p_path, uint64_t &r_size) {
+	Error err;
+	Vector<uint8_t> data = FileAccess::get_file_as_bytes(p_path, &err);
+	if (err != OK) {
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not read file: \"%s\"."), p_path));
+		return err;
+	}
+	r_size = data.size();
+	if (data.size() < 2 || data.size() > INT32_MAX) {
+		return OK; // Nothing to gain, or too large for gzip. The loader accepts uncompressed files, too.
+	}
+
+	Vector<uint8_t> packed;
+	packed.resize(Compression::get_max_compressed_buffer_size(data.size(), Compression::MODE_GZIP));
+	const int previous_level = Compression::gzip_level;
+	Compression::gzip_level = 9;
+	const int64_t packed_size = Compression::compress(packed.ptrw(), data.ptr(), data.size(), Compression::MODE_GZIP);
+	Compression::gzip_level = previous_level;
+	if (packed_size <= 0 || packed_size >= data.size()) {
+		return OK;
+	}
+
+	err = _write_or_error(packed.ptr(), (int)packed_size, p_path);
+	if (err != OK) {
+		return err;
+	}
+	add_message(EXPORT_MESSAGE_INFO, TTR("Export"), vformat(TTR("Compressed \"%s\" for download: %s -> %s."), p_path.get_file(), String::humanize_size(data.size()), String::humanize_size(packed_size)));
+	r_size = packed_size;
 	return OK;
 }
 
@@ -373,6 +405,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/extensions_support"), false)); // GDExtension support.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/thread_support"), false, true)); // Thread support (i.e. run with or without COEP/COOP headers).
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "godot_noa/compress_download"), false)); // Godot-Noa: gzip the wasm and pck files (smaller download, unpacked by the page's loader).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 
@@ -550,7 +583,21 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		return error;
 	}
 
+	// Godot-Noa: optionally store wasm and pck gzip-compressed (the page's loader unpacks them in the browser).
+	if (p_preset->get("godot_noa/compress_download")) {
+		uint64_t unused_size;
+		error = _compress_download_file(base_path + ".wasm", unused_size);
+		if (error != OK) {
+			return error;
+		}
+		error = _compress_download_file(pck_path, unused_size);
+		if (error != OK) {
+			return error;
+		}
+	}
+
 	// Parse generated file sizes (pck and wasm, to help show a meaningful loading bar).
+	// These are the sizes that are downloaded, so the compressed sizes when "Compress Download" is on.
 	Dictionary file_sizes;
 	Ref<FileAccess> f = FileAccess::open(pck_path, FileAccess::READ);
 	if (f.is_valid()) {
@@ -560,6 +607,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	if (f.is_valid()) {
 		file_sizes[base_name + ".wasm"] = (uint64_t)f->get_length();
 	}
+	f.unref();
 
 	// Read the HTML shell file (custom or from template).
 	const String html_path = custom_html.is_empty() ? base_path + ".html" : custom_html;

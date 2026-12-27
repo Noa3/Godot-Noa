@@ -33,6 +33,7 @@
 #include "../justamcp_server.h"
 #include "../justamcp_tool_context.h"
 #include "justamcp_gap_fill.h"
+#include "justamcp_render_snapshot.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
@@ -78,6 +79,9 @@ Dictionary JustAMCPExportTools::_execute_blocking_tool_sync(const String &p_tool
 	}
 	if (p_tool_name == "run_engine_tests") {
 		return _run_engine_tests(p_args);
+	}
+	if (p_tool_name == "render_snapshot") {
+		return justamcp_render_snapshot(p_args);
 	}
 	Dictionary err;
 	err["ok"] = false;
@@ -139,7 +143,7 @@ Dictionary JustAMCPExportTools::execute_tool(const String &p_tool_name, const Di
 		return _list_export_presets(p_args);
 	} else if (p_tool_name == "get_export_info") {
 		return _get_export_info(p_args);
-	} else if (p_tool_name == "list_android_devices" || p_tool_name == "deploy_to_android" || p_tool_name == "export_project" || p_tool_name == "export_release" || p_tool_name == "export_debug" || p_tool_name == "export_custom" || p_tool_name == "export_report" || p_tool_name == "export_smoke" || p_tool_name == "run_engine_tests") {
+	} else if (p_tool_name == "list_android_devices" || p_tool_name == "deploy_to_android" || p_tool_name == "export_project" || p_tool_name == "export_release" || p_tool_name == "export_debug" || p_tool_name == "export_custom" || p_tool_name == "export_report" || p_tool_name == "export_smoke" || p_tool_name == "run_engine_tests" || p_tool_name == "render_snapshot") {
 		Dictionary export_args = p_args.duplicate();
 		String tool_name = p_tool_name;
 		if (p_tool_name == "export_release") {

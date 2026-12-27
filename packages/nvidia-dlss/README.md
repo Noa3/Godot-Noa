@@ -1,0 +1,62 @@
+# NVIDIA DLSS package (Super Resolution)
+
+DLSS upscaling for Godot-Noa, as an optional package. It implements the engine's `UpscalerPlugin` interface
+(see `docs/godot-noa/UPSCALER_PACKAGES.md`) on top of NVIDIA's NGX SDK, using Vulkan.
+
+**Nothing from NVIDIA is in this repository, in the editor or in your game unless you build and install this package.**
+Existing projects keep their look.
+
+## What you need
+
+* A Godot-Noa editor build with the upscaler interface (`UpscalerRegistry` exists).
+* Linux x86_64 with an NVIDIA GPU (RTX), the proprietary NVIDIA driver and Vulkan. Windows is planned and is not built yet.
+* `git`, `python3`, `scons` and a C++ compiler.
+* You accept NVIDIA's licence: [NVIDIA RTX SDKs License](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt).
+
+## Build
+
+```sh
+python3 packages/nvidia-dlss/build.py --godot /path/to/godot-noa-editor --accept-nvidia-license --install /path/to/your/project
+```
+
+Without `--accept-nvidia-license` the script prints what the licence asks and stops. With it, the script
+
+1. clones godot-cpp (a pinned commit),
+2. dumps the API of your editor (`--dump-extension-api`), so the package matches your engine,
+3. downloads NVIDIA's DLSS SDK from NVIDIA's GitHub repository (about 700 MB; only the headers and Linux libraries are kept in `build/`),
+4. compiles the extension with scons,
+5. copies the extension, `nvidia_dlss.gdextension` and NVIDIA's runtime library `libnvidia-ngx-dlss.so.*` to `addons/nvidia_dlss/` of your project.
+
+`build/`, `bin/` and everything NVIDIA are in `.gitignore`. Never commit them.
+
+## Use in a game
+
+1. Install as above and restart the editor (the extension loads at start, before the graphics device exists).
+2. Project Settings → Rendering → Scaling 3D → Mode: *Upscaler Package (Temporal)*, and set
+   `rendering/scaling_3d/plugin` to `dlss`. Set the scale, for example `0.67`.
+3. In your game, offer the setting only if `UpscalerRegistry.get_available_plugin_names()` contains `"dlss"`.
+   On other GPUs (or if the driver is too old) the package reports itself as not available and the engine uses FSR 2.
+4. Optional: `rendering/scaling_3d/dlss/project_id` is the id NGX stores its per-game data under. It must look like a GUID.
+   If it is empty, a stable id is made from the project name.
+
+Only Forward+ is supported. The scale you set is rounded to a size DLSS supports (`UpscalerPlugin._get_render_size`).
+
+## Before you ship (NVIDIA's licence)
+
+`DLSSPlugin._get_license_notice()` returns this text so tools can show it before an export:
+
+* NVIDIA logo on the splash screen, in the about box and in the credits (the licence says how).
+* Tell NVIDIA before a commercial release.
+* NVIDIA's runtime library may only go into your own game, which has to add its own functionality, and only for systems with an NVIDIA GPU.
+* Terms at least as protective as NVIDIA's go to the people you pass the game to.
+* NVIDIA may use screenshots of your game for marketing.
+
+This is a summary, not legal advice. Read the licence.
+
+## What is checked, what is not
+
+* Compiles and links against NGX SDK `310.9.16` and godot-cpp (4.8 bindings) with this engine's API dump.
+* The extension loads at the servers level, registers, and reports itself as not available on a GPU without NVIDIA's driver (checked on lavapipe).
+* **Not checked** (needs an NVIDIA GPU): whether NGX starts, whether the Vulkan extensions it asks for are enough, the picture, the
+  output image layout, motion vector sign and scale, jitter sign. See the PC test list in the pull request.
+* Windows, Ray Reconstruction and Frame Generation are not done.

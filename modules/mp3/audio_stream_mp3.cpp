@@ -35,10 +35,36 @@
 #include "audio_stream_mp3.h"
 
 #include "core/io/file_access.h"
+#include "core/io/marshalls.h"
 #include "core/object/class_db.h"
 #include "servers/audio/audio_server.h"
 
 #include <thirdparty/dr_libs/dr_bridge.h>
+
+static size_t _mp3_file_read(void *p_user, void *p_out, size_t p_bytes) {
+	return static_cast<FileAccess *>(p_user)->get_buffer((uint8_t *)p_out, p_bytes);
+}
+
+static drmp3_bool32 _mp3_file_seek(void *p_user, int p_offset, drmp3_seek_origin p_origin) {
+	FileAccess *f = static_cast<FileAccess *>(p_user);
+	switch (p_origin) {
+		case DRMP3_SEEK_SET: {
+			f->seek(p_offset);
+		} break;
+		case DRMP3_SEEK_CUR: {
+			f->seek(f->get_position() + p_offset);
+		} break;
+		case DRMP3_SEEK_END: {
+			f->seek_end(p_offset);
+		} break;
+	}
+	return DRMP3_TRUE;
+}
+
+static drmp3_bool32 _mp3_file_tell(void *p_user, drmp3_int64 *r_cursor) {
+	*r_cursor = static_cast<FileAccess *>(p_user)->get_position();
+	return DRMP3_TRUE;
+}
 
 int AudioStreamPlaybackMP3::_mix_internal(AudioFrame *p_buffer, int p_frames) {
 	if (!active) {
@@ -202,6 +228,10 @@ AudioStreamPlaybackMP3::~AudioStreamPlaybackMP3() {
 Ref<AudioStreamPlayback> AudioStreamMP3::instantiate_playback() {
 	Ref<AudioStreamPlaybackMP3> mp3s;
 
+	if (data.is_empty() && is_streamed()) {
+		return AudioStreamPlaybackDisk::create(Ref<AudioStream>(this), this);
+	}
+
 	ERR_FAIL_COND_V_MSG(data.is_empty(), mp3s,
 			"This AudioStreamMP3 does not have an audio file assigned "
 			"to it. AudioStreamMP3 should not be created from the "
@@ -225,7 +255,97 @@ Ref<AudioStreamPlayback> AudioStreamMP3::instantiate_playback() {
 	return mp3s;
 }
 
+Ref<AudioStreamPlaybackResampled> AudioStreamMP3::create_disk_decoder() const {
+	ERR_FAIL_COND_V(stream_file.is_null(), Ref<AudioStreamPlaybackResampled>());
+	Ref<FileAccess> f = FileAccess::open(stream_file->get_path(), FileAccess::READ);
+	ERR_FAIL_COND_V_MSG(f.is_null(), Ref<AudioStreamPlaybackResampled>(), vformat("Can't open the audio file '%s' to stream it.", stream_file->get_path()));
+
+	Ref<AudioStreamPlaybackMP3> mp3s;
+	mp3s.instantiate();
+	mp3s->mp3_stream = Ref<AudioStreamMP3>(const_cast<AudioStreamMP3 *>(this));
+	mp3s->file = f;
+
+	const int success = drmp3_init(&mp3s->mp3d, _mp3_file_read, _mp3_file_seek, _mp3_file_tell, nullptr, f.ptr(), (drmp3_allocation_callbacks *)&dr_alloc_calls);
+	ERR_FAIL_COND_V_MSG(!success, Ref<AudioStreamPlaybackResampled>(), vformat("Failed to decode the mp3 file '%s'.", stream_file->get_path()));
+	if (!seek_table.is_empty()) {
+		drmp3_bind_seek_table(&mp3s->mp3d, seek_table.size(), const_cast<drmp3_seek_point *>(seek_table.ptr()));
+	}
+
+	mp3s->frames_mixed = 0;
+	mp3s->active = false;
+	mp3s->loops = 0;
+	return mp3s;
+}
+
+bool AudioStreamMP3::is_streamed() const {
+	return stream_file.is_valid();
+}
+
+void AudioStreamMP3::make_streamed(const Ref<Resource> &p_file) {
+	ERR_FAIL_COND(p_file.is_null());
+	stream_file = p_file;
+	data.reset();
+}
+
+void AudioStreamMP3::set_stream_file(const Ref<Resource> &p_file) {
+	stream_file = p_file;
+}
+
+Ref<Resource> AudioStreamMP3::get_stream_file() const {
+	return stream_file;
+}
+
+// Layout of the stream info: version, sampling rate, channels, length, number of seek points, then per seek point
+// the byte position, PCM frame index, MP3 frames to discard and PCM frames to discard.
+void AudioStreamMP3::set_stream_info(const Vector<uint8_t> &p_info) {
+	if (p_info.is_empty()) {
+		return;
+	}
+	const uint8_t *r = p_info.ptr();
+	ERR_FAIL_COND(p_info.size() < 24);
+	ERR_FAIL_COND_MSG(decode_uint32(r) != 1, "Unknown MP3 stream info version.");
+	sample_rate = decode_uint32(r + 4);
+	channels = decode_uint32(r + 8);
+	length = (float)decode_double(r + 12);
+	const uint32_t count = decode_uint32(r + 20);
+	ERR_FAIL_COND((uint64_t)p_info.size() < 24 + (uint64_t)count * 20);
+	seek_table.resize(count);
+	for (uint32_t i = 0; i < count; i++) {
+		const uint8_t *e = r + 24 + (size_t)i * 20;
+		seek_table[i].seekPosInBytes = decode_uint64(e);
+		seek_table[i].pcmFrameIndex = decode_uint64(e + 8);
+		seek_table[i].mp3FramesToDiscard = decode_uint16(e + 16);
+		seek_table[i].pcmFramesToDiscard = decode_uint16(e + 18);
+	}
+}
+
+Vector<uint8_t> AudioStreamMP3::get_stream_info() const {
+	Vector<uint8_t> info;
+	if (!is_streamed()) {
+		return info;
+	}
+	info.resize(24 + (size_t)seek_table.size() * 20);
+	uint8_t *w = info.ptrw();
+	encode_uint32(1, w);
+	encode_uint32((uint32_t)sample_rate, w + 4);
+	encode_uint32((uint32_t)channels, w + 8);
+	encode_double((double)length, w + 12);
+	encode_uint32(seek_table.size(), w + 20);
+	for (uint32_t i = 0; i < seek_table.size(); i++) {
+		uint8_t *e = w + 24 + (size_t)i * 20;
+		encode_uint64(seek_table[i].seekPosInBytes, e);
+		encode_uint64(seek_table[i].pcmFrameIndex, e + 8);
+		encode_uint16(seek_table[i].mp3FramesToDiscard, e + 16);
+		encode_uint16(seek_table[i].pcmFramesToDiscard, e + 18);
+	}
+	return info;
+}
+
 void AudioStreamMP3::set_data(const Vector<uint8_t> &p_data) {
+	if (p_data.is_empty() && is_streamed()) {
+		// The stored resource of a streamed stream has no data; it is read from the file.
+		return;
+	}
 	drmp3 *mp3d = memnew(drmp3);
 	int success = drmp3_init_memory(mp3d, p_data.ptr(), p_data.size(), (drmp3_allocation_callbacks *)&dr_alloc_calls);
 	if (!success || mp3d->sampleRate == 0) {
@@ -349,6 +469,12 @@ void AudioStreamMP3::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_data", "data"), &AudioStreamMP3::set_data);
 	ClassDB::bind_method(D_METHOD("get_data"), &AudioStreamMP3::get_data);
 
+	ClassDB::bind_method(D_METHOD("set_stream_file", "file"), &AudioStreamMP3::set_stream_file);
+	ClassDB::bind_method(D_METHOD("get_stream_file"), &AudioStreamMP3::get_stream_file);
+	ClassDB::bind_method(D_METHOD("set_stream_info", "info"), &AudioStreamMP3::set_stream_info);
+	ClassDB::bind_method(D_METHOD("get_stream_info"), &AudioStreamMP3::get_stream_info);
+	ClassDB::bind_method(D_METHOD("is_streamed"), &AudioStreamMP3::is_streamed);
+
 	ClassDB::bind_method(D_METHOD("set_loop", "enable"), &AudioStreamMP3::set_loop);
 	ClassDB::bind_method(D_METHOD("has_loop"), &AudioStreamMP3::has_loop);
 
@@ -365,6 +491,8 @@ void AudioStreamMP3::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_bar_beats"), &AudioStreamMP3::get_bar_beats);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_data", "get_data");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "stream_file", PROPERTY_HINT_RESOURCE_TYPE, "Resource", PROPERTY_USAGE_NO_EDITOR), "set_stream_file", "get_stream_file");
+	ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "stream_info", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_stream_info", "get_stream_info");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "bpm", PROPERTY_HINT_RANGE, "0,400,0.01,or_greater"), "set_bpm", "get_bpm");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "beat_count", PROPERTY_HINT_RANGE, "0,512,1,or_greater"), "set_beat_count", "get_beat_count");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "bar_beats", PROPERTY_HINT_RANGE, "2,32,1,or_greater"), "set_bar_beats", "get_bar_beats");

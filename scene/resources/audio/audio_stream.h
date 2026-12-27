@@ -141,6 +141,7 @@ class AudioStreamPlaybackResampled : public AudioStreamPlayback {
 
 	AudioFrame internal_buffer[INTERNAL_BUFFER_LEN + CUBIC_INTERP_HISTORY];
 	unsigned int internal_buffer_end = -1;
+	bool decode_only = false;
 	uint64_t mix_offset = 0;
 
 protected:
@@ -156,6 +157,13 @@ protected:
 
 public:
 	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override;
+
+	// Godot-Noa: decodes frames at the sampling rate of the stream, without resampling. This is what a streamed
+	// playback (AudioStreamPlaybackDisk) calls on its decoding thread. Returns the number of frames mixed.
+	int mix_source_frames(AudioFrame *p_buffer, int p_frames) { return _mix_internal(p_buffer, p_frames); }
+	// For a playback that is only read with mix_source_frames(): start() then does not decode the 128 frames
+	// that the resampler would have kept for itself.
+	void set_decode_only(bool p_decode_only) { decode_only = p_decode_only; }
 
 	AudioStreamPlaybackResampled() { mix_offset = 0; }
 };

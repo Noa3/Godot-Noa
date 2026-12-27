@@ -442,6 +442,25 @@ The curve's control points then follow the chain's joints, so the strand flows s
 optional, and may still be given). Removing the curve node takes the bend away; a chain left with nothing to drive is removed with it.
 The demo "Pomi (swing)" uses this for both locks and the frill.
 
+## Check deformation (0.16.0)
+
+A rig can look right at rest and tear when a slider moves. "Check deformation" poses a figure into stress poses and measures every mesh:
+every slider at both ends, sliders that move the same layer together (all end combinations), the corners of the three head angles, and
+the frames of every motion (every 5th frame, plus the frame to frame jump of each vertex). It reports, per mesh, triangles that turn
+inside out (error), triangles stretched more than 3 times (warning) or 8 times (error), triangles crushed while the rest of the layer is
+not, vertices that travel more than 60 % of the figure's height, and vertices that jump against their own path (a kink in a motion or two
+key shapes that fight). A whole layer squashed to a line (an eye shutting) is not a fault.
+
+- Studio: menu Rig > "Check deformation..." (the figure on screen is not touched).
+- Script: `PuppeteerRigCheck.check_file(path, host_node, options)` or `check_data(figure_data, host_node, options)`; returns a dictionary
+  (`ok`, `errors`, `warnings`, `poses`, `meshes`, `motions`, `findings`). `PuppeteerRigCheck.describe(report)` gives the text.
+  Options: `quick`, `max_poses`, `motions`, `limits` (see `DEFAULT_LIMITS`).
+- Command line (for scripts and AI agents): `godot --headless --path <project> -s res://addons/puppeteer/editor/check_cli.gd -- res://hero.puppet [--json report.json] [--quick] [--no-motions]`
+  prints one line per finding and exits with 0 (no errors), 1 (errors) or 2 (file cannot be read). Open the project once with
+  `godot --headless --editor --quit --path <project>` first.
+
+The kinds of measurement follow mesh-avatar-studio's `docs/quality.md` (MIT, see `THIRD_PARTY_NOTICES.md`).
+
 ## Not done yet
 
 Chain physics from `.iki` (only if a real figure uses them or hair and tails clearly gain over the springs we have; none of the example models does), `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

@@ -46,7 +46,8 @@ AI training) and is **not** part of Puppeteer and was never copied.
 ## mesh-avatar-studio
 
 layered-avatar-studio is derived from mesh-avatar-studio (https://github.com/shinshin86/mesh-avatar-studio), and the cue file
-format is the one of its `my-avatar` performer, so the same sender can feed both. Its licence:
+format is the one of its `my-avatar` performer, so the same sender can feed both. Its licence: The deformation check (`editor/rig_check.gd`) takes the kinds of measurement (flipped triangles, area ratio, stretch, vertex displacement and
+jitter over stress poses and motions) from its `docs/quality.md`; the code is written for Puppeteer's figures.
 
 ```text
 MIT License

@@ -145,6 +145,11 @@ added when it is switched off. `calm_idle_amount` scales it.
 
 The method follows layered-avatar-studio (MIT); the copyright notices and the licence text are in `THIRD_PARTY_NOTICES.md`.
 
+## Check deformation
+
+Studio menu Rig > "Check deformation..." (or `editor/check_cli.gd` on the command line, see `docs/godot-noa/PUPPETEER.md`) poses the figure into stress poses and
+its motions and reports triangles that turn inside out, stretch, crush or jitter, per layer and with the pose that causes it.
+
 ## Chain physics: hair, skirts, tails
 
 For parts that swing one after the other add `chains` to the figure file (see `FORMAT.md`): a chain of 1 to 8 rods hangs from a root that follows

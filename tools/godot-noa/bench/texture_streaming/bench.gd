@@ -1,10 +1,10 @@
 extends SceneTree
 
-# Loads 12 streamed textures at a low mip, then forces them to full resolution with a flush and prints where the
+# Loads 24 streamed textures at a low mip, then forces them to full resolution with a flush and prints where the
 # reload thread spent its time (TextureStreaming.get_load_stats()). Run it 3 times and use the best run;
 # the first one reads from a cold disk cache.
 
-const COUNT := 12
+const COUNT := 24
 
 var _frame := 0
 var _start_usec := 0

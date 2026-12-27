@@ -54,6 +54,9 @@ class TextureStreaming : public Object {
 	// Sentinel value indicating no valid mip level (uninitialized or no feedback)
 	static constexpr uint8_t INVALID_MIP = 255;
 
+	// A texture counts as visible for get_sharpness() this long after the shader feedback last asked for it.
+	static constexpr uint64_t VISIBLE_MSEC = 1000;
+
 public:
 	static constexpr uint8_t MIN_LOD_LEVEL = 0;
 	static constexpr uint8_t MAX_LOD_LEVEL = 13;
@@ -425,6 +428,21 @@ private:
 	uint8_t setting_min_lod_override = UINT8_MAX;
 	uint8_t setting_max_lod_override = UINT8_MAX;
 
+	// Godot-Noa: start with small mips. A texture is loaded at the first mip whose longer side is at most
+	// start_small_max_size pixels (instead of the fixed max_lod), stays there until the shader feedback asks for more,
+	// and sharper levels are loaded in order of importance, in one step, within max_mb_per_second.
+	// See docs/godot-noa/TEXTURE_STREAMING.md.
+	bool setting_start_small = false;
+	uint32_t setting_start_small_max_size = 128;
+	uint32_t setting_start_small_mb_per_second = 0; // 0 = no limit.
+	std::atomic<uint64_t> next_io_byte_ticks{ 0 };
+
+	// Visible textures that have not reached their target mip yet (see get_sharpness()).
+	std::atomic<uint32_t> visible_total{ 0 };
+	std::atomic<uint32_t> visible_pending{ 0 };
+	bool visible_was_sharp = false; // Feedback thread only.
+	void _emit_visible_sharp();
+
 	void clear_overrides() {
 		setting_budget_mb_override = UINT32_MAX;
 		setting_min_lod_override = UINT8_MAX;
@@ -434,6 +452,13 @@ private:
 	_FORCE_INLINE_ uint32_t _get_memory_budget_mb() const { return setting_budget_mb_override != UINT32_MAX ? setting_budget_mb_override : setting_budget_mb; }
 	_FORCE_INLINE_ uint8_t _get_system_min_lod() const { return setting_min_lod_override != UINT8_MAX ? setting_min_lod_override : setting_min_lod; }
 	_FORCE_INLINE_ uint8_t _get_system_max_lod() const { return setting_max_lod_override != UINT8_MAX ? setting_max_lod_override : setting_max_lod; }
+	// With start small the worst quality a texture may sink to is its own small mip, unless a runtime override says otherwise.
+	_FORCE_INLINE_ uint8_t _get_system_max_lod(uint32_t p_width, uint32_t p_height) const {
+		if (setting_start_small && setting_max_lod_override == UINT8_MAX) {
+			return get_start_small_mip(p_width, p_height, setting_start_small_max_size);
+		}
+		return _get_system_max_lod();
+	}
 
 	// Feedback buffer processing
 	Thread feedback_buffer_thread;
@@ -648,6 +673,18 @@ public:
 
 	// Status API
 	uint64_t get_memory_budget_bytes_used();
+
+	// Godot-Noa: start with small mips.
+	// First mip whose longer side is at most p_max_size pixels (never past the end of the mip chain).
+	static uint8_t get_start_small_mip(uint32_t p_width, uint32_t p_height, uint32_t p_max_size);
+	// 0 when start small is off, else the size limit in pixels.
+	uint32_t get_start_small_size() const { return setting_start_small ? setting_start_small_max_size : 0; }
+	void set_start_small(bool p_enabled) { setting_start_small = p_enabled; }
+	bool is_start_small() const { return setting_start_small; }
+	void set_start_small_max_size(int p_size) { setting_start_small_max_size = uint32_t(CLAMP(p_size, 1, 8192)); }
+	int get_start_small_max_size() const { return int(setting_start_small_max_size); }
+	// 0 to 1: the share of recently visible textures that have reached the mip they should have.
+	float get_sharpness() const;
 
 	// Godot-Noa: measurement of the reload path. Times are microseconds summed over all reloads since the last reset.
 	Dictionary get_load_stats() const;

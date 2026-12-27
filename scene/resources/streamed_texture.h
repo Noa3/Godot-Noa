@@ -82,7 +82,7 @@ class StreamedTexture2D : public Texture2D {
 	static Error _load_mips_from_file(Ref<FileAccess> p_file, const StreamedTextureFileHeader &p_header, uint32_t p_start_mip, uint32_t p_mip_count, Vector<uint8_t> &r_mip_data);
 	static Error _load_data(const String &p_path, const uint8_t p_mip_level, struct StreamedTexture2DLoadData &p_load_data);
 	static Error _save_data(const String &p_path, const Ref<Image> &p_image, uint32_t p_flags, uint32_t p_streaming_min, uint32_t p_streaming_max);
-	uint8_t _get_initial_streaming_mip(uint32_t p_streaming_min, uint32_t p_streaming_max) const;
+	uint8_t _get_initial_streaming_mip(uint32_t p_streaming_min, uint32_t p_streaming_max, uint32_t p_width, uint32_t p_height) const;
 
 	Ref<Image> _load_image(const String &p_path, uint8_t p_mip_level) const {
 		StreamedTexture2DLoadData load_data;

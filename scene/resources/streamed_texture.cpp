@@ -333,7 +333,7 @@ Error StreamedTexture2D::_save_data(const String &p_path, const Ref<Image> &p_im
 	return OK;
 }
 
-uint8_t StreamedTexture2D::_get_initial_streaming_mip(uint32_t p_streaming_min, uint32_t p_streaming_max) const {
+uint8_t StreamedTexture2D::_get_initial_streaming_mip(uint32_t p_streaming_min, uint32_t p_streaming_max, uint32_t p_width, uint32_t p_height) const {
 #ifndef MODULE_TEXTURE_STREAMING_ENABLED
 	return 0;
 #else
@@ -344,6 +344,14 @@ uint8_t StreamedTexture2D::_get_initial_streaming_mip(uint32_t p_streaming_min, 
 
 	uint8_t min_lod = p_streaming_min > 0 ? uint8_t(CLAMP(p_streaming_min - 1, 0u, uint32_t(MAX_LOD_LEVEL))) : uint8_t(CLAMP(int(GLOBAL_GET("rendering/textures/streaming/min_lod")), 0, MAX_LOD_LEVEL));
 	uint8_t max_lod = p_streaming_max > 0 ? uint8_t(CLAMP(p_streaming_max - 1, 0u, uint32_t(MAX_LOD_LEVEL))) : uint8_t(CLAMP(int(GLOBAL_GET("rendering/textures/streaming/max_lod")), 0, MAX_LOD_LEVEL));
+
+	// Godot-Noa: start small. The first level is the one that fits the size limit; a per-texture limit in the import
+	// settings (for example "0" for a texture that has to be sharp at once) still wins.
+	const TextureStreaming *streaming = TextureStreaming::get_singleton();
+	if (streaming && streaming->get_start_small_size() > 0) {
+		const uint8_t small_mip = TextureStreaming::get_start_small_mip(p_width, p_height, streaming->get_start_small_size());
+		max_lod = p_streaming_max > 0 ? MIN(max_lod, small_mip) : small_mip;
+	}
 	return MAX(min_lod, max_lod);
 #endif
 }
@@ -357,7 +365,7 @@ Error StreamedTexture2D::_load_internal(const String &p_path, bool p_load_settin
 		Ref<FileAccess> header_file;
 		Error header_err = _parse_header(p_path, header, header_file);
 		ERR_FAIL_COND_V(header_err != OK, header_err);
-		_current_mip.store(_get_initial_streaming_mip(header.streaming_min, header.streaming_max));
+		_current_mip.store(_get_initial_streaming_mip(header.streaming_min, header.streaming_max, header.width, header.height));
 	}
 
 	StreamedTexture2DLoadData load_data;

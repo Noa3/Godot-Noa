@@ -30,6 +30,12 @@
 				Returns the current VRAM usage of streamed textures in bytes. This represents the total memory consumed by all streamed textures at their currently loaded mipmap levels.
 			</description>
 		</method>
+		<method name="get_sharpness" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns how far the textures that were visible during the last second are from the sharpness they should have: [code]1.0[/code] when all of them have reached the mip level the streaming system wants for them, less while sharper levels are still loading. Returns [code]1.0[/code] when nothing is visible. A game can hold its loading screen until this reaches [code]1.0[/code], or connect to [signal visible_sharp].
+			</description>
+		</method>
 		<method name="reset_load_stats">
 			<return type="void" />
 			<description>
@@ -47,11 +53,22 @@
 		<member name="min_lod_override" type="int" setter="set_min_lod_override" getter="get_min_lod_override" default="-1">
 			Overrides the minimum LOD (mipmap level) that textures start at when loaded. Higher values result in lower initial resolution. Valid values are [code]0[/code] (full resolution) to [code]13[/code] (lowest resolution). Values outside that range clear the override and use the default from [member ProjectSettings.rendering/textures/streaming/min_lod]; when no override is active this property returns [code]-1[/code].
 		</member>
+		<member name="start_small" type="bool" setter="set_start_small" getter="is_start_small" default="false">
+			If [code]true[/code], textures that are loaded from now on start at the first mip level whose longer side is at most [member start_small_max_size] pixels, instead of the fixed [member ProjectSettings.rendering/textures/streaming/max_lod]. Sharper levels follow when the shader feedback asks for them: the ones that cover most of the screen first, each in one step, within [member ProjectSettings.rendering/textures/streaming/start_small/max_mb_per_second]. A texture never sinks below this level while start small is on. The default comes from [member ProjectSettings.rendering/textures/streaming/start_small/enabled]. Textures with their own limit in the import settings keep it, so a texture that has to be sharp at once can be imported with both limits at [code]0[/code]. Has no effect while texture streaming is off.
+		</member>
+		<member name="start_small_max_size" type="int" setter="set_start_small_max_size" getter="get_start_small_max_size" default="128">
+			The size in pixels used by [member start_small]. The default comes from [member ProjectSettings.rendering/textures/streaming/start_small/max_size].
+		</member>
 	</members>
 	<signals>
 		<signal name="flush_completed">
 			<description>
 				Emitted when a texture streaming flush operation finishes, after [method flush_texture_streaming] has been called and all managed textures have reached their target resolutions.
+			</description>
+		</signal>
+		<signal name="visible_sharp">
+			<description>
+				Emitted when the textures that are visible have all reached the mip level they should have, after at least one of them had not (see [method get_sharpness]). Can be emitted again when the view changes and the textures become sharp again.
 			</description>
 		</signal>
 	</signals>

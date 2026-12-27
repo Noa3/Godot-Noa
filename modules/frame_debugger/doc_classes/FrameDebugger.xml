@@ -29,12 +29,30 @@
 				Records the next frame that is rendered. When it is done, [signal frame_captured] is emitted.
 			</description>
 		</method>
+		<method name="request_step_image">
+			<return type="void" />
+			<param index="0" name="step" type="int" />
+			<param index="1" name="draw_limit" type="int" default="-1" />
+			<description>
+				Renders the next frame again and, when [signal step_image_ready] is emitted, gives the render target as it is right after the step [param step] of a capture (counted from 0, in the order of [signal frame_captured]). With [param draw_limit] [code]-1[/code] the whole step has been drawn; with a number only the first [param draw_limit] draw calls of that step were drawn. Use it while the game is paused so the frame is the same as the captured one.
+				Color targets are shown as they are (float and 10-bit targets are clamped and converted from linear to sRGB), depth targets are stretched to black-white. Passes that draw to the window itself, and passes with multisampled targets, give no picture.
+			</description>
+		</method>
 	</methods>
 	<signals>
 		<signal name="frame_captured">
 			<param index="0" name="frame" type="Dictionary" />
 			<description>
 				Emitted when a frame was recorded. The dictionary has the keys [code]strings[/code] (a [PackedStringArray] with the names that the other entries point to), [code]renderer[/code], [code]frame_index[/code] and [code]steps[/code]. Every step is a dictionary with [code]kind[/code] ([code]0[/code] for a render pass, [code]1[/code] for a compute pass), [code]label[/code], [code]target[/code], [code]width[/code], [code]height[/code], [code]draws[/code] and [code]dispatches[/code]. [code]draws[/code] is a [PackedInt64Array] with eight values per draw call: shader name, vertex count, index count, instance count, primitive count, break flags, uniform set difference mask and whether the draw is indexed.
+			</description>
+		</signal>
+		<signal name="step_image_ready">
+			<param index="0" name="step" type="int" />
+			<param index="1" name="draw_limit" type="int" />
+			<param index="2" name="image" type="Image" />
+			<param index="3" name="note" type="String" />
+			<description>
+				Emitted after [method request_step_image]. [param image] is [code]null[/code] when the step cannot be shown; [param note] then says why. Otherwise [param note] names the render target.
 			</description>
 		</signal>
 	</signals>

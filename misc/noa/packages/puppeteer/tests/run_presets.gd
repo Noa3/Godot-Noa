@@ -209,6 +209,12 @@ func test_presets() -> void:
 	check(box_of(rt.get_mesh_vertices("l_eyel")).size.y < 8.0 and iris_closed < 0.01, "the left eye closes and its iris fades out (%.1f, opacity %.2f)" % [box_of(rt.get_mesh_vertices("l_eyel")).size.y, iris_closed])
 	check(is_equal_approx(box_of(rt.get_mesh_vertices("l_irisl")).size.y, iris_h), "the iris is not squeezed, it is clipped by the eye (%.1f of %.1f)" % [box_of(rt.get_mesh_vertices("l_irisl")).size.y, iris_h])
 	check((doc.find_node("l_irisl").get("masks", []) as Array).has("l_eyel") and (doc.find_node("l_irisr").get("masks", []) as Array).has("l_eyer"), "each iris is clipped by the eye of its own side")
+	var lattice_offsets := []
+	for bnd: Dictionary in doc.document["bindings"]:
+		if String(bnd["property"]) == "offsets" and lattice_offsets.is_empty():
+			lattice_offsets = bnd["values"][0]
+	var cols_n := 8 # PuppeteerPresets._BLINK_COLS
+	check(lattice_offsets.size() > 0 and float(lattice_offsets[cols_n + 1]) > float(lattice_offsets[1]) + 0.5, "the shut eye is a line that curves down: the middle of the first row moves further down than its corner (%.1f vs %.1f)" % [float(lattice_offsets[cols_n + 1]), float(lattice_offsets[1])])
 	pose(rt, {"ParamEyeLOpen": 0.5})
 	var half := box_of(rt.get_mesh_vertices("l_eyel")).size.y
 	check(half > 8.0 and half < 16.0, "the eye is half open at 0.5 (%.1f of 16)" % half)

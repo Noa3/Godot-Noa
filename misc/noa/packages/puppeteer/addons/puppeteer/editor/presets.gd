@@ -364,16 +364,27 @@ static func _blink(doc: Dictionary, roles: Dictionary) -> String:
 		for d: String in _deformers(doc, eye, "blink", func(group: Array) -> String: return PuppeteerDeformers.add_lattice(doc, group, _BLINK_COLS, _BLINK_ROWS, "preset_blink_lattice")):
 			var rect: Array = _find(doc, d)["rect"]
 			var spacing: float = float(rect[3]) / float(_BLINK_ROWS)
-			var band := spacing * 2.0
-			var closed_top: float = eye_box.position.y + eye_box.size.y * 0.5 - band * 0.3
-			var sag := eye_box.size.y * 0.12
+			var band := spacing * 2.0 # the lash line moves rigidly; everything below it is squeezed away below it
+			# Where the upper lash line is in every column of the lattice (the upper edge of the eye layers), so that the shut eye keeps its
+			# thickness all along the line, also where the open eye's line curves down at its corners.
+			var tops := _upper_edge(doc, eye, float(rect[0]), float(rect[2]), _BLINK_COLS)
+			var smooth := tops.duplicate() # the line of the shut eye must not zigzag with the pixels of the open one
+			for c in tops.size():
+				smooth[c] = (float(tops[maxi(c - 1, 0)]) + 2.0 * float(tops[c]) + float(tops[mini(c + 1, tops.size() - 1)])) * 0.25
+			tops = smooth
+			var closed_mid: float = eye_box.position.y + eye_box.size.y * 0.5
+			var sag := eye_box.size.y * 0.16 # the shut line curves down: its middle is lowest, its corners are higher
 			var offsets := []
 			for r in _BLINK_ROWS + 1:
 				var from_y: float = float(rect[1]) + float(r) * spacing
-				var to_y := closed_top + float(mini(r, 2)) * spacing + float(maxi(r - 2, 0)) * spacing * 0.04
 				for c in _BLINK_COLS + 1:
 					var u := 2.0 * float(c) / float(_BLINK_COLS) - 1.0
-					offsets.append_array([0.0, to_y - from_y + sag * (1.0 - u * u)])
+					var closed_c := closed_mid + sag * (1.0 - u * u) - band * 0.3
+					var depth: float = from_y - float(tops[c])
+					var to_y := closed_c + depth
+					if depth > band:
+						to_y = closed_c + band + (depth - band) * 0.03
+					offsets.append_array([0.0, to_y - from_y])
 			var zero := []
 			zero.resize(offsets.size())
 			zero.fill(0.0)
@@ -390,6 +401,38 @@ static func _clip_to_eye(doc: Dictionary, irises: Array, eye: Array) -> void:
 		if n.is_empty() or not (n.get("masks", []) as Array).is_empty() or not (n.get("occluded_by", []) as Array).is_empty():
 			continue
 		n["masks"] = eye.duplicate()
+
+
+## The y of the upper edge of the layers [param ids] at [param cols] + 1 evenly spaced x positions from [param x0] over [param width]
+## (figure coordinates): the highest point of any triangle edge there. A column the layers do not reach takes the value of the nearest
+## column they reach.
+static func _upper_edge(doc: Dictionary, ids: Array, x0: float, width: float, cols: int) -> Array:
+	var out := []
+	for c in cols + 1:
+		out.append(INF)
+	for id: String in ids:
+		var n := _find(doc, id)
+		if n.is_empty():
+			continue
+		var pts := PuppeteerDeformers.points_of(doc, n, PuppeteerDeformers.world_matrix(doc, String(n.get("parent", ""))), 0)
+		var idx: Array = n.get("indices", [])
+		for t in range(0, idx.size() - 2, 3):
+			var tri := [pts[int(idx[t])], pts[int(idx[t + 1])], pts[int(idx[t + 2])]]
+			for e in 3:
+				var a: Vector2 = tri[e]
+				var b: Vector2 = tri[(e + 1) % 3]
+				for c in cols + 1:
+					var x := x0 + width * float(c) / float(cols)
+					if (a.x - x) * (b.x - x) <= 0.0 and not is_equal_approx(a.x, b.x):
+						out[c] = minf(out[c], lerpf(a.y, b.y, (x - a.x) / (b.x - a.x)))
+	for c in cols + 1:
+		if out[c] == INF:
+			var best := -1
+			for k in cols + 1:
+				if out[k] != INF and (best < 0 or absi(k - c) < absi(best - c)):
+					best = k
+			out[c] = out[best] if best >= 0 else x0
+	return out
 
 
 const _BLINK_COLS := 8

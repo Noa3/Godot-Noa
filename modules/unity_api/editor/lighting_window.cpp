@@ -318,7 +318,53 @@ void LightingWindow::_refresh() {
 	// What takes part in the bake.
 	const Node *scan_root = gi->get_parent() ? gi->get_parent() : root;
 	const LightmapBakeEstimate::Scan scan = LightmapBakeEstimate::scan(scan_root);
-	String info = vformat(TTR("[b]Takes part:[/b] %d meshes (GI mode Static, with UV2), %d baked lights, %d probes."), scan.baked_meshes, scan.baked_lights, scan.probes);
+	String info;
+	{
+		// Is the baked light still what the scene looks like? A bake always recomputes the whole atlas, because
+		// the bounces tie all objects together; this only says whether and what changed since the last one.
+		const Dictionary changes = gi->get_bake_changes(const_cast<Node *>(scan_root));
+		if (!bool(changes["baked"])) {
+			info = TTR("[b]Lighting:[/b] not baked yet.") + "\n";
+		} else if (!bool(changes["known"])) {
+			info = TTR("[b]Lighting:[/b] baked by an older version, bake again to track what changes afterwards.") + "\n";
+		} else if (bool(changes["up_to_date"])) {
+			info = TTR("[b]Lighting:[/b] up to date. Moved objects, lights and settings are tracked; changed materials and sky textures are not.") + "\n";
+		} else {
+			Vector<String> parts;
+			const int meshes_moved = int(changes["meshes_changed"]);
+			const int meshes_added = int(changes["meshes_added"]);
+			const int meshes_removed = int(changes["meshes_removed"]);
+			const int lights_changed = int(changes["lights_changed"]);
+			const int lights_added = int(changes["lights_added"]);
+			const int lights_removed = int(changes["lights_removed"]);
+			if (meshes_moved > 0) {
+				parts.push_back(vformat(TTRN("%d mesh moved or changed", "%d meshes moved or changed", meshes_moved), meshes_moved));
+			}
+			if (meshes_added > 0) {
+				parts.push_back(vformat(TTRN("%d mesh added", "%d meshes added", meshes_added), meshes_added));
+			}
+			if (meshes_removed > 0) {
+				parts.push_back(vformat(TTRN("%d mesh removed", "%d meshes removed", meshes_removed), meshes_removed));
+			}
+			if (lights_changed > 0) {
+				parts.push_back(vformat(TTRN("%d light changed", "%d lights changed", lights_changed), lights_changed));
+			}
+			if (lights_added > 0) {
+				parts.push_back(vformat(TTRN("%d light added", "%d lights added", lights_added), lights_added));
+			}
+			if (lights_removed > 0) {
+				parts.push_back(vformat(TTRN("%d light removed", "%d lights removed", lights_removed), lights_removed));
+			}
+			if (bool(changes["probes"])) {
+				parts.push_back(TTR("probe positions changed"));
+			}
+			if (bool(changes["settings"])) {
+				parts.push_back(TTR("bake settings changed"));
+			}
+			info = "[color=#e6b450][b]" + TTR("Lighting is out of date:") + "[/b] " + String(", ").join(parts) + ".[/color]\n";
+		}
+	}
+	info += vformat(TTR("[b]Takes part:[/b] %d meshes (GI mode Static, with UV2), %d baked lights, %d probes."), scan.baked_meshes, scan.baked_lights, scan.probes);
 	if (scan.meshes_without_uv2 > 0) {
 		info += "\n[color=#e6b450]" + vformat(TTR("%d static meshes are skipped: they have no UV2 or no normals. Use Mesh > Unwrap UV2 for Lightmap/AO, or turn on Add UV2 on the primitive."), scan.meshes_without_uv2) + "[/color]";
 	}

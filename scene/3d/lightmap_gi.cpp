@@ -312,6 +312,14 @@ void LightmapGIData::_set_probe_data(const Dictionary &p_data) {
 	set_capture_data(p_data["bounds"], p_data["interior"], p_data["points"], p_data["sh"], p_data["tetrahedra"], p_data["bsp"], p_data["baked_exposure"], phash);
 }
 
+void LightmapGIData::set_bake_inputs(const Dictionary &p_inputs) {
+	bake_inputs = p_inputs;
+}
+
+Dictionary LightmapGIData::get_bake_inputs() const {
+	return bake_inputs;
+}
+
 Dictionary LightmapGIData::_get_probe_data() const {
 	Dictionary d;
 	d["bounds"] = get_capture_bounds();
@@ -370,12 +378,15 @@ void LightmapGIData::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("_set_probe_data", "data"), &LightmapGIData::_set_probe_data);
 	ClassDB::bind_method(D_METHOD("_get_probe_data"), &LightmapGIData::_get_probe_data);
+	ClassDB::bind_method(D_METHOD("_set_bake_inputs", "inputs"), &LightmapGIData::set_bake_inputs);
+	ClassDB::bind_method(D_METHOD("_get_bake_inputs"), &LightmapGIData::get_bake_inputs);
 
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "lightmap_textures", PROPERTY_HINT_ARRAY_TYPE, "TextureLayered", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_READ_ONLY), "set_lightmap_textures", "get_lightmap_textures");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "shadowmask_textures", PROPERTY_HINT_ARRAY_TYPE, "TextureLayered", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_READ_ONLY), "set_shadowmask_textures", "get_shadowmask_textures");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "uses_spherical_harmonics", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "set_uses_spherical_harmonics", "is_using_spherical_harmonics");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "user_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_user_data", "_get_user_data");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "probe_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_probe_data", "_get_probe_data");
+	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "bake_inputs", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_bake_inputs", "_get_bake_inputs");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "_uses_packed_directional", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_uses_packed_directional", "_is_using_packed_directional");
 
 #ifndef DISABLE_DEPRECATED
@@ -784,7 +795,7 @@ bool LightmapGI::_lightmap_bake_step_function(float p_completion, const String &
 		bsud->timeline->mark(p_text, kind);
 	}
 	if (bsud->func) {
-		ret = bsud->func(bsud->from_percent + p_completion * (bsud->to_percent - bsud->from_percent), p_text, bsud->ud, p_refresh);
+		ret = bsud->func(bsud->from_percent + p_completion * (bsud->to_percent - bsud->from_percent), bsud->prefix.is_empty() ? p_text : bsud->prefix + p_text, bsud->ud, p_refresh);
 	}
 	if (bsud->abort && bsud->abort->is_set()) {
 		ret = true;
@@ -868,42 +879,150 @@ void LightmapGI::_gen_new_positions_from_octree(const GenProbesOctree *p_cell, f
 	}
 }
 
-uint32_t LightmapGI::_hash_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const {
+static uint32_t _hash_xform(const Transform3D &p_xf, uint32_t p_seed) {
+	uint32_t h = p_seed;
+	for (int i = 0; i < 3; i++) {
+		for (int j = 0; j < 3; j++) {
+			h = hash_murmur3_one_real(p_xf.basis[i][j], h);
+		}
+	}
+	h = hash_murmur3_one_real(p_xf.origin.x, h);
+	h = hash_murmur3_one_real(p_xf.origin.y, h);
+	h = hash_murmur3_one_real(p_xf.origin.z, h);
+	return h;
+}
+
+uint32_t LightmapGI::_hash_mesh_found(const MeshesFound &p_mesh) const {
 	uint32_t h = HASH_MURMUR3_SEED;
-	auto add_xform = [&](const Transform3D &p_xf) {
-		for (int i = 0; i < 3; i++) {
-			for (int j = 0; j < 3; j++) {
-				h = hash_murmur3_one_real(p_xf.basis[i][j], h);
+	h = hash_murmur3_one_32(uint32_t(p_mesh.subindex), h);
+	h = hash_murmur3_one_64(p_mesh.mesh.is_valid() ? p_mesh.mesh->get_rid().get_id() : 0, h);
+	h = hash_murmur3_one_float(p_mesh.lightmap_scale, h);
+	for (const Ref<Material> &m : p_mesh.overrides) {
+		h = hash_murmur3_one_64(m.is_valid() ? m->get_rid().get_id() : 0, h);
+	}
+	return _hash_xform(p_mesh.xform, h);
+}
+
+uint32_t LightmapGI::_hash_light_found(const LightsFound &p_light) const {
+	uint32_t h = _hash_xform(p_light.xform, HASH_MURMUR3_SEED);
+	h = hash_murmur3_one_float(p_light.light->get_param(Light3D::PARAM_ENERGY), h);
+	h = hash_murmur3_one_float(p_light.light->get_param(Light3D::PARAM_INDIRECT_ENERGY), h);
+	h = hash_murmur3_one_float(p_light.light->get_param(Light3D::PARAM_RANGE), h);
+	h = hash_murmur3_one_32(uint32_t(p_light.light->get_bake_mode()), h);
+	const Color c = p_light.light->get_color();
+	h = hash_murmur3_one_float(c.r, h);
+	h = hash_murmur3_one_float(c.g, h);
+	h = hash_murmur3_one_float(c.b, h);
+	return h;
+}
+
+uint32_t LightmapGI::_hash_bake_settings() const {
+	uint32_t h = HASH_MURMUR3_SEED;
+	h = hash_murmur3_one_32(uint32_t(bake_quality), h);
+	h = hash_murmur3_one_32(uint32_t(bounces), h);
+	h = hash_murmur3_one_float(bounce_indirect_energy, h);
+	h = hash_murmur3_one_float(bias, h);
+	h = hash_murmur3_one_float(texel_scale, h);
+	h = hash_murmur3_one_32(uint32_t(max_texture_size), h);
+	h = hash_murmur3_one_32(uint32_t(directional), h);
+	h = hash_murmur3_one_32(uint32_t(use_texture_for_bounces), h);
+	h = hash_murmur3_one_32(uint32_t(supersampling_enabled), h);
+	h = hash_murmur3_one_float(supersampling_factor, h);
+	h = hash_murmur3_one_32(uint32_t(use_denoiser), h);
+	h = hash_murmur3_one_float(denoiser_strength, h);
+	h = hash_murmur3_one_32(uint32_t(denoiser_range), h);
+	h = hash_murmur3_one_32(uint32_t(gen_probes), h);
+	h = hash_murmur3_one_32(uint32_t(interior), h);
+	h = hash_murmur3_one_32(uint32_t(shadowmask_mode), h);
+	h = hash_murmur3_one_32(uint32_t(environment_mode), h);
+	h = hash_murmur3_one_float(environment_custom_energy, h);
+	h = hash_murmur3_one_float(environment_custom_color.r, h);
+	h = hash_murmur3_one_float(environment_custom_color.g, h);
+	h = hash_murmur3_one_float(environment_custom_color.b, h);
+	h = hash_murmur3_one_64(environment_custom_sky.is_valid() ? environment_custom_sky->get_rid().get_id() : 0, h);
+	h = hash_murmur3_one_64(camera_attributes.is_valid() ? camera_attributes->get_rid().get_id() : 0, h);
+	return h;
+}
+
+Dictionary LightmapGI::_collect_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const {
+	Dictionary meshes;
+	for (const MeshesFound &mf : p_meshes) {
+		meshes[String(mf.node_path) + "#" + itos(mf.subindex)] = _hash_mesh_found(mf);
+	}
+	Dictionary lights;
+	for (const LightsFound &lf : p_lights) {
+		lights[String(get_path_to(lf.light))] = _hash_light_found(lf);
+	}
+	uint32_t probes_hash = HASH_MURMUR3_SEED;
+	for (const Vector3 &v : p_probes) {
+		probes_hash = hash_murmur3_one_real(v.x, probes_hash);
+		probes_hash = hash_murmur3_one_real(v.y, probes_hash);
+		probes_hash = hash_murmur3_one_real(v.z, probes_hash);
+	}
+	Dictionary d;
+	d["settings"] = _hash_bake_settings();
+	d["meshes"] = meshes;
+	d["lights"] = lights;
+	d["probes"] = probes_hash;
+	return d;
+}
+
+uint32_t LightmapGI::_hash_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const {
+	// The settings are left out: they are copied when the bake starts and cannot disagree with the result.
+	Dictionary d = _collect_bake_inputs(p_meshes, p_lights, p_probes);
+	d.erase("settings");
+	return d.hash();
+}
+
+Dictionary LightmapGI::get_bake_changes(Node *p_from_node) const {
+	Dictionary r;
+	r["baked"] = false;
+	r["known"] = false;
+	if (light_data.is_null() || light_data->get_user_count() == 0) {
+		return r;
+	}
+	r["baked"] = true;
+	const Dictionary old_inputs = light_data->get_bake_inputs();
+	if (old_inputs.is_empty()) {
+		return r; // Baked by an older version: what changed can't be told.
+	}
+	r["known"] = true;
+
+	Vector<MeshesFound> meshes;
+	Vector<LightsFound> lights;
+	Vector<Vector3> probes;
+	const_cast<LightmapGI *>(this)->_find_meshes_and_lights(p_from_node ? p_from_node : get_parent(), meshes, lights, probes);
+	const Dictionary now = _collect_bake_inputs(meshes, lights, probes);
+
+	auto compare = [&](const char *p_key, const char *p_prefix) {
+		const Dictionary a = old_inputs.get(p_key, Dictionary());
+		const Dictionary b = now[p_key];
+		int changed = 0, added = 0, removed = 0;
+		for (const Variant &k : b.keys()) {
+			if (!a.has(k)) {
+				added++;
+			} else if (a[k] != b[k]) {
+				changed++;
 			}
 		}
-		h = hash_murmur3_one_real(p_xf.origin.x, h);
-		h = hash_murmur3_one_real(p_xf.origin.y, h);
-		h = hash_murmur3_one_real(p_xf.origin.z, h);
+		for (const Variant &k : a.keys()) {
+			if (!b.has(k)) {
+				removed++;
+			}
+		}
+		r[String(p_prefix) + "_changed"] = changed;
+		r[String(p_prefix) + "_added"] = added;
+		r[String(p_prefix) + "_removed"] = removed;
+		return changed + added + removed;
 	};
-	for (const MeshesFound &mf : p_meshes) {
-		h = hash_murmur3_one_32(mf.node_path.hash(), h);
-		h = hash_murmur3_one_32(uint32_t(mf.subindex), h);
-		h = hash_murmur3_one_64(mf.mesh.is_valid() ? mf.mesh->get_rid().get_id() : 0, h);
-		h = hash_murmur3_one_float(mf.lightmap_scale, h);
-		add_xform(mf.xform);
-	}
-	for (const LightsFound &lf : p_lights) {
-		add_xform(lf.xform);
-		h = hash_murmur3_one_64(lf.light->get_instance_id(), h);
-		h = hash_murmur3_one_float(lf.light->get_param(Light3D::PARAM_ENERGY), h);
-		h = hash_murmur3_one_float(lf.light->get_param(Light3D::PARAM_INDIRECT_ENERGY), h);
-		h = hash_murmur3_one_float(lf.light->get_param(Light3D::PARAM_RANGE), h);
-		const Color c = lf.light->get_color();
-		h = hash_murmur3_one_float(c.r, h);
-		h = hash_murmur3_one_float(c.g, h);
-		h = hash_murmur3_one_float(c.b, h);
-	}
-	for (const Vector3 &v : p_probes) {
-		h = hash_murmur3_one_real(v.x, h);
-		h = hash_murmur3_one_real(v.y, h);
-		h = hash_murmur3_one_real(v.z, h);
-	}
-	return h;
+	int total = compare("meshes", "meshes");
+	total += compare("lights", "lights");
+	const bool settings_changed = old_inputs.get("settings", 0) != now["settings"];
+	const bool probes_changed = old_inputs.get("probes", 0) != now["probes"];
+	r["settings"] = settings_changed;
+	r["probes"] = probes_changed;
+	r["up_to_date"] = total == 0 && !settings_changed && !probes_changed;
+	return r;
 }
 
 LightmapGI::BakeError LightmapGI::_save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask, bool p_supersampling, float p_supersampling_factor) const {
@@ -1337,6 +1456,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		float supersampling_factor = 1.0;
 	} cfg;
 	uint32_t scanned_inputs_hash = 0;
+	Dictionary scanned_inputs;
 	Node *scanned_root = nullptr;
 	ObjectID scanned_root_id;
 	last_bake_note = String();
@@ -1372,6 +1492,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 				return BAKE_ERROR_NO_MESHES;
 			}
 			scanned_inputs_hash = _hash_bake_inputs(meshes_found, lights_found, probes_found);
+			scanned_inputs = _collect_bake_inputs(meshes_found, lights_found, probes_found);
 			recorder.mesh_count = meshes_found.size();
 			recorder.light_count = lights_found.size();
 			for (int i = 0; i < lights_found.size(); i++) {
@@ -1758,6 +1879,61 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		return prepare_err;
 	}
 
+	// Progressive preview: quick passes first, each one shown in the viewport, then the real bake. The atlas layout
+	// does not depend on the quality, so the final pass only replaces the textures. Preview passes are left out of
+	// the timeline so that the statistics (and the time estimate learned from them) describe the real bake only.
+	struct PreviewGuard {
+		LightmapGI *self;
+		ObjectID id;
+		bool shown = false;
+		~PreviewGuard() {
+			if (shown) {
+				LightmapGI *gi = self;
+				_run_on_main_thread(id, [&]() -> BakeError {
+					if (gi->has_bake_preview()) {
+						gi->set_bake_preview(Ref<LightmapGIData>());
+					}
+					return BAKE_ERROR_OK;
+				});
+			}
+		}
+	} preview_guard{ this, get_instance_id() };
+	if (in_background && progressive_preview && cfg.quality >= Lightmapper::BAKE_QUALITY_HIGH) {
+		Vector<int> ladder;
+		ladder.push_back(Lightmapper::BAKE_QUALITY_LOW);
+		if (cfg.quality >= Lightmapper::BAKE_QUALITY_ULTRA) {
+			ladder.push_back(Lightmapper::BAKE_QUALITY_MEDIUM);
+		}
+		// Each pass repeats the setup of the lightmapper (acceleration structure, atlas), so a preview only pays off
+		// for bakes that take long: High and Ultra. Medium and Low bakes finish in about the time a preview would take.
+		const float preview_end = 0.35f;
+		for (int i = 0; i < ladder.size(); i++) {
+			bsud.timeline = nullptr;
+			bsud.prefix = RTR("Preview") + String(": ");
+			bsud.from_percent = 0.2f + (preview_end - 0.2f) * i / ladder.size();
+			bsud.to_percent = 0.2f + (preview_end - 0.2f) * (i + 1) / ladder.size();
+			recorder.timeline.mark(RTR("Quick preview"), "other");
+			Lightmapper::BakeError preview_err = lightmapper->bake(Lightmapper::BakeQuality(ladder[i]), cfg.denoiser, cfg.denoiser_strength, cfg.denoiser_range, MIN(cfg.bounces, 2),
+					cfg.bounce_indirect_energy, cfg.bias, cfg.max_texture_size, cfg.directional, false, cfg.texture_for_bounces,
+					Lightmapper::GENERATE_PROBES_DISABLED, environment_image, environment_transform, _lightmap_bake_step_function, &bsud, exposure_normalization, (cfg.supersampling ? cfg.supersampling_factor : 1));
+			if (preview_err == Lightmapper::BAKE_ERROR_USER_ABORTED) {
+				return BAKE_ERROR_USER_ABORTED;
+			}
+			if (preview_err != Lightmapper::BAKE_OK) {
+				break; // The real bake reports the problem.
+			}
+			_run_on_main_thread(get_instance_id(), [&]() -> BakeError {
+				_show_bake_preview(lightmapper, cfg.directional, cfg.supersampling, cfg.supersampling_factor);
+				return BAKE_ERROR_OK;
+			});
+			preview_guard.shown = true;
+		}
+		bsud.timeline = &recorder.timeline;
+		bsud.prefix = String();
+		bsud.from_percent = preview_end;
+		bsud.to_percent = 0.8f;
+	}
+
 	Lightmapper::BakeError bake_err = lightmapper->bake(Lightmapper::BakeQuality(cfg.quality), cfg.denoiser, cfg.denoiser_strength, cfg.denoiser_range, cfg.bounces,
 			cfg.bounce_indirect_energy, cfg.bias, cfg.max_texture_size, cfg.directional, cfg.shadowmask_mode != LightmapGIData::SHADOWMASK_MODE_NONE, cfg.texture_for_bounces,
 			Lightmapper::GenerateProbes(cfg.probes), environment_image, environment_transform, _lightmap_bake_step_function, &bsud, exposure_normalization, (cfg.supersampling ? cfg.supersampling_factor : 1));
@@ -1830,6 +2006,7 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 			gi_data->clear_shadowmask_textures();
 		}
 
+		gi_data->set_bake_inputs(scanned_inputs);
 		gi_data->set_uses_spherical_harmonics(cfg.directional);
 		gi_data->_set_uses_packed_directional(cfg.directional); // New SH lightmaps are packed automatically.
 
@@ -2024,6 +2201,8 @@ void LightmapGI::_notification(int p_what) {
 				}
 
 				_assign_lightmaps();
+			} else if (preview_data.is_valid()) {
+				_assign_lightmaps();
 			}
 		} break;
 
@@ -2042,7 +2221,7 @@ void LightmapGI::_notification(int p_what) {
 		case NOTIFICATION_EXIT_TREE: {
 			last_owner = get_owner();
 
-			if (light_data.is_valid()) {
+			if (_shown_data().is_valid()) {
 				_clear_lightmaps();
 			}
 		} break;
@@ -2050,27 +2229,28 @@ void LightmapGI::_notification(int p_what) {
 }
 
 void LightmapGI::_assign_lightmaps() {
-	ERR_FAIL_COND(light_data.is_null());
+	const Ref<LightmapGIData> data = _shown_data();
+	ERR_FAIL_COND(data.is_null());
 
 	Vector<String> missing_node_paths;
 
-	for (int i = 0; i < light_data->get_user_count(); i++) {
-		NodePath user_path = light_data->get_user_path(i);
+	for (int i = 0; i < data->get_user_count(); i++) {
+		NodePath user_path = data->get_user_path(i);
 		Node *node = get_node_or_null(user_path);
 		if (!node) {
 			missing_node_paths.push_back(String(user_path));
 			continue;
 		}
-		int instance_idx = light_data->get_user_sub_instance(i);
+		int instance_idx = data->get_user_sub_instance(i);
 		if (instance_idx >= 0) {
 			RID instance_id = node->call("get_bake_mesh_instance", instance_idx);
 			if (instance_id.is_valid()) {
-				RS::get_singleton()->instance_geometry_set_lightmap(instance_id, get_instance(), light_data->get_user_lightmap_uv_scale(i), light_data->get_user_lightmap_slice_index(i));
+				RS::get_singleton()->instance_geometry_set_lightmap(instance_id, get_instance(), data->get_user_lightmap_uv_scale(i), data->get_user_lightmap_slice_index(i));
 			}
 		} else {
 			VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(node);
 			ERR_CONTINUE(!vi);
-			RS::get_singleton()->instance_geometry_set_lightmap(vi->get_instance(), get_instance(), light_data->get_user_lightmap_uv_scale(i), light_data->get_user_lightmap_slice_index(i));
+			RS::get_singleton()->instance_geometry_set_lightmap(vi->get_instance(), get_instance(), data->get_user_lightmap_uv_scale(i), data->get_user_lightmap_slice_index(i));
 		}
 	}
 
@@ -2086,13 +2266,14 @@ void LightmapGI::_assign_lightmaps() {
 }
 
 void LightmapGI::_clear_lightmaps() {
-	ERR_FAIL_COND(light_data.is_null());
-	for (int i = 0; i < light_data->get_user_count(); i++) {
-		Node *node = get_node_or_null(light_data->get_user_path(i));
+	const Ref<LightmapGIData> data = _shown_data();
+	ERR_FAIL_COND(data.is_null());
+	for (int i = 0; i < data->get_user_count(); i++) {
+		Node *node = get_node_or_null(data->get_user_path(i));
 		if (!node) {
 			continue;
 		}
-		int instance_idx = light_data->get_user_sub_instance(i);
+		int instance_idx = data->get_user_sub_instance(i);
 		if (instance_idx >= 0) {
 			RID instance_id = node->call("get_bake_mesh_instance", instance_idx);
 			if (instance_id.is_valid()) {
@@ -2106,7 +2287,78 @@ void LightmapGI::_clear_lightmaps() {
 	}
 }
 
+Ref<LightmapGIData> LightmapGI::_shown_data() const {
+	return preview_data.is_valid() ? preview_data : light_data;
+}
+
+void LightmapGI::set_bake_preview(const Ref<LightmapGIData> &p_data) {
+	if (_shown_data().is_valid() && is_inside_tree()) {
+		_clear_lightmaps();
+	}
+	preview_data = p_data;
+	const Ref<LightmapGIData> shown = _shown_data();
+	set_base(shown.is_valid() ? shown->get_rid() : RID());
+	if (shown.is_valid()) {
+		if (is_inside_tree()) {
+			_assign_lightmaps();
+		}
+		shown->update_shadowmask_mode(shadowmask_mode);
+		shown->update_specular_intensity(specular_intensity);
+	}
+	update_gizmos();
+}
+
+bool LightmapGI::has_bake_preview() const {
+	return preview_data.is_valid();
+}
+
+void LightmapGI::_show_bake_preview(const Ref<Lightmapper> &p_lightmapper, bool p_directional, bool p_supersampling, float p_supersampling_factor) {
+	// Shows the result of a quick bake pass in the viewport. The data lives only in memory and is not the node's
+	// light_data, so saving the scene during a bake never stores it. The final bake replaces it.
+	Vector<Ref<Image>> images;
+	images.resize(p_lightmapper->get_bake_texture_count());
+	if (images.is_empty()) {
+		return;
+	}
+	for (int i = 0; i < images.size(); i++) {
+		Ref<Image> img;
+		img.instantiate();
+		img->copy_from(p_lightmapper->get_bake_texture(i));
+		if (p_supersampling) {
+			img->resize(img->get_width() / p_supersampling_factor, img->get_height() / p_supersampling_factor, Image::INTERPOLATE_TRILINEAR);
+		}
+		images.set(i, img);
+	}
+
+	const int slice_pixels = images[0]->get_width() * images[0]->get_height();
+	const int slices_per_texture = MAX(1, int(Image::MAX_PIXELS / slice_pixels));
+	TypedArray<TextureLayered> textures;
+	for (int first = 0; first < images.size(); first += slices_per_texture) {
+		Ref<Texture2DArray> t;
+		t.instantiate();
+		t->create_from_images(images.slice(first, MIN(first + slices_per_texture, images.size())));
+		textures.push_back(t);
+	}
+
+	Ref<LightmapGIData> data;
+	data.instantiate();
+	data->set_lightmap_textures(textures);
+	data->set_uses_spherical_harmonics(p_directional);
+	data->_set_uses_packed_directional(p_directional);
+	for (int i = 0; i < p_lightmapper->get_bake_mesh_count(); i++) {
+		Dictionary d = p_lightmapper->get_bake_mesh_userdata(i);
+		NodePath np = d["path"];
+		const int32_t subindex = d.has("subindex") ? int32_t(d["subindex"]) : -1;
+		data->add_user(np, p_lightmapper->get_bake_mesh_uv_scale(i), p_lightmapper->get_bake_mesh_texture_slice(i), subindex);
+	}
+	set_bake_preview(data);
+	print_verbose(vformat("LightmapGI: preview shown (%d layers, %d users) at %d ms", images.size(), data->get_user_count(), int(OS::get_singleton()->get_ticks_msec())));
+}
+
 void LightmapGI::set_light_data(const Ref<LightmapGIData> &p_data) {
+	if (preview_data.is_valid()) {
+		set_bake_preview(Ref<LightmapGIData>());
+	}
 	if (light_data.is_valid()) {
 		if (is_inside_tree()) {
 			_clear_lightmaps();

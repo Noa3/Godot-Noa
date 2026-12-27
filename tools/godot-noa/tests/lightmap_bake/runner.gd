@@ -34,6 +34,8 @@ func _run() -> void:
 	var tscale := float(_arg("texel", "1.0"))
 	var probes := int(_arg("probes", "0"))
 	var out := str(_arg("out", "bake"))
+	if _arg("preview", "") != "":
+		EditorInterface.get_editor_settings().set_setting("filesystem/tools/lightmap_gi/bake_preview", int(_arg("preview", "1")) == 1)
 	if _arg("rq", "") != "":
 		ProjectSettings.set_setting("rendering/lightmapping/bake_performance/use_ray_queries", int(_arg("rq", "0")) == 1)
 	if _arg("submit", "") != "":
@@ -52,9 +54,13 @@ func _run() -> void:
 	var floor_m := _mesh(Vector3(20, 0.5, 20))
 	floor_m.position = Vector3(0, -0.25, 0)
 	root.add_child(floor_m)
+	# overlap=<m>: the walls reach this far into the floor (default: they only touch it), to check light leaking at the edges.
+	var overlap := float(_arg("overlap", "0"))
 	for w in [[Vector3(20, 6, 0.5), Vector3(0, 3, -10)], [Vector3(20, 6, 0.5), Vector3(0, 3, 10)], [Vector3(0.5, 6, 20), Vector3(-10, 3, 0)], [Vector3(0.5, 6, 20), Vector3(10, 3, 0)]]:
-		var wm := _mesh(w[0])
-		wm.position = w[1]
+		var wsize: Vector3 = w[0]
+		wsize.y += overlap
+		var wm := _mesh(wsize)
+		wm.position = w[1] + Vector3(0, -overlap / 2.0, 0)
 		root.add_child(wm)
 	var ceil_m := _mesh(Vector3(20, 0.5, 20))
 	ceil_m.position = Vector3(0, 6.25, 0)
@@ -77,6 +83,8 @@ func _run() -> void:
 	var lg := LightmapGI.new()
 	lg.quality = quality
 	lg.texel_scale = tscale
+	if _arg("bias", "") != "":
+		lg.bias = float(_arg("bias", "0.0005"))
 	lg.bounces = bounces
 	lg.use_denoiser = denoise == 1
 	lg.generate_probes_subdiv = LightmapGI.GENERATE_PROBES_SUBDIV_8 if probes == 1 else LightmapGI.GENERATE_PROBES_DISABLED
@@ -92,6 +100,18 @@ func _run() -> void:
 		cdata.take_over_path("res://" + out + ".lmbake")
 		lg.light_data = cdata
 		await _cancel_check(root, lg)
+		return
+	if mode == "stale":
+		var sdata := LightmapGIData.new()
+		sdata.take_over_path("res://" + out + ".lmbake")
+		lg.light_data = sdata
+		await _stale_check(root, lg, out)
+		return
+	if mode == "preview":
+		var pdata := LightmapGIData.new()
+		pdata.take_over_path("res://" + out + ".lmbake")
+		lg.light_data = pdata
+		await _preview_check(root, lg)
 		return
 	if mode == "edit" or mode == "close" or mode == "switch" or mode == "quit":
 		var edata := LightmapGIData.new()
@@ -142,6 +162,66 @@ func _cancel_check(root: Node, lg: LightmapGI) -> void:
 		await get_tree().process_frame
 	print("CANCEL stopped=", not dock.call("is_baking"), " after_msec=", Time.get_ticks_msec() - t1, " light_data_textures=", lg.light_data.get_class() if lg.light_data else "none")
 	print("RESULT: ", "PASS" if not dock.call("is_baking") and frames > 10 else "FAIL")
+	get_tree().quit(0)
+
+# Bakes, then changes the scene step by step and looks at the "up to date" line of the Lighting window.
+func _stale_check(root: Node, lg: LightmapGI, out: String) -> void:
+	for i in 5:
+		await get_tree().process_frame
+	var dock := _find_class(EditorInterface.get_base_control(), "LightingWindow")
+	dock.call("make_visible")
+	dock.call("refresh")
+	await _shot("stale_0_not_baked")
+	dock.call("bake")
+	while dock.call("is_baking"):
+		await get_tree().process_frame
+	for i in 5:
+		await get_tree().process_frame
+	dock.call("refresh")
+	await _shot("stale_1_fresh")
+	var reloaded = ResourceLoader.load("res://" + out + ".lmbake", "", ResourceLoader.CACHE_MODE_IGNORE)
+	var inputs: Dictionary = reloaded.get("bake_inputs") if reloaded else {}
+	print("STALE saved_inputs meshes=", inputs.get("meshes", {}).size(), " lights=", inputs.get("lights", {}).size(), " has_settings=", inputs.has("settings"))
+	var moved := false
+	for n in root.get_children():
+		if n is MeshInstance3D and not moved:
+			n.position += Vector3(0.3, 0, 0)
+			moved = true
+		elif n is Light3D:
+			n.light_energy *= 2.0
+			break
+	lg.bounces = 1
+	await get_tree().process_frame
+	dock.call("refresh")
+	await get_tree().process_frame
+	await _shot("stale_2_changed")
+	print("RESULT: ", "PASS" if inputs.get("meshes", {}).size() > 0 else "FAIL")
+	get_tree().quit(0)
+
+# Watches a background bake with the progressive preview: screenshots during the bake and after it.
+func _preview_check(root: Node, lg: LightmapGI) -> void:
+	for i in 5:
+		await get_tree().process_frame
+	var dock := _find_class(EditorInterface.get_base_control(), "LightingWindow")
+	dock.call("make_visible")
+	dock.call("refresh")
+	var t0 := Time.get_ticks_msec()
+	dock.call("bake")
+	print("PREVIEW bake_started_at_ms=", t0)
+	var shots := 0
+	var next_shot := float(_arg("shot_every_ms", "4000"))
+	while dock.call("is_baking"):
+		await get_tree().process_frame
+		if Time.get_ticks_msec() - t0 > next_shot:
+			await _shot("preview_%d" % shots)
+			print("PREVIEW shot ", shots, " at_ms=", Time.get_ticks_msec())
+			shots += 1
+			next_shot += float(_arg("shot_every_ms", "4000"))
+	print("PREVIEW finished_at_ms=", Time.get_ticks_msec(), " wall=", Time.get_ticks_msec() - t0)
+	for i in 10:
+		await get_tree().process_frame
+	await _shot("preview_final")
+	print("RESULT: ", "PASS" if lg.light_data and lg.light_data.lightmap_textures.size() > 0 else "FAIL")
 	get_tree().quit(0)
 
 # Changes the scene while a background bake runs: "edit" moves a mesh, "close" frees the scene, "switch" only takes it out of the tree, "quit" quits the editor.
@@ -198,6 +278,8 @@ func _find_class(node: Node, cls: String) -> Node:
 	return null
 
 func _shot(name: String) -> void:
+	# The editor only draws when something asks for it; without this the wait below can last forever.
+	EditorInterface.get_base_control().queue_redraw()
 	await RenderingServer.frame_post_draw
 	var img := EditorInterface.get_base_control().get_viewport().get_texture().get_image()
 	img.save_png("/tmp/" + name + ".png")

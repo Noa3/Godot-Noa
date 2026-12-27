@@ -4,10 +4,10 @@ extends Node3D
 ## for the ground height anywhere. Two grids follow the camera: a fine one near
 ## and a coarse one out to the haze.
 
-const NEAR_CELLS := 150
-const NEAR_CELL := 3.0
-const FAR_CELLS := 120
-const FAR_CELL := 16.0
+var NEAR_CELLS := 150
+var NEAR_CELL := 3.0
+var FAR_CELLS := 120
+var FAR_CELL := 16.0
 
 var near_mi: MeshInstance3D
 var far_mi: MeshInstance3D
@@ -72,26 +72,75 @@ static func _grid(cells: int, cell: float) -> ArrayMesh:
 
 func setup(sun_dir: Vector3) -> void:
 	var shader: Shader = load("res://shaders/sand.gdshader")
+	var grain := _make_grain()
 	_sand_near = ShaderMaterial.new()
 	_sand_near.shader = shader
 	_sand_near.set_shader_parameter("sun_dir", sun_dir)
+	_sand_near.set_shader_parameter("grain_tex", grain)
 	_sand_near.set_shader_parameter("ring", Vector2(0.0, 222.0))
 	_sand_far = ShaderMaterial.new()
 	_sand_far.shader = shader
 	_sand_far.set_shader_parameter("sun_dir", sun_dir)
+	_sand_far.set_shader_parameter("grain_tex", grain)
 	_sand_far.set_shader_parameter("ring", Vector2(218.0, 100000.0))
 	near_mi = MeshInstance3D.new()
-	near_mi.mesh = _grid(NEAR_CELLS, NEAR_CELL)
 	near_mi.material_override = _sand_near
 	near_mi.extra_cull_margin = 200.0
 	near_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(near_mi)
 	far_mi = MeshInstance3D.new()
-	far_mi.mesh = _grid(FAR_CELLS, FAR_CELL)
 	far_mi.material_override = _sand_far
 	far_mi.extra_cull_margin = 400.0
 	far_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(far_mi)
+	set_lod(0)
+
+
+## 0 = high, 1 = medium, 2 = low: fewer vertices on weaker GPUs.
+func set_lod(level: int) -> void:
+	match level:
+		0:
+			NEAR_CELLS = 150
+			NEAR_CELL = 3.0
+			FAR_CELLS = 120
+			FAR_CELL = 16.0
+		1:
+			NEAR_CELLS = 112
+			NEAR_CELL = 4.0
+			FAR_CELLS = 84
+			FAR_CELL = 24.0
+		_:
+			NEAR_CELLS = 80
+			NEAR_CELL = 5.0
+			FAR_CELLS = 64
+			FAR_CELL = 32.0
+	var near_r := NEAR_CELLS * NEAR_CELL * 0.5 - 8.0
+	_sand_near.set_shader_parameter("ring", Vector2(0.0, near_r))
+	_sand_far.set_shader_parameter("ring", Vector2(near_r - 4.0, 100000.0))
+	near_mi.mesh = _grid(NEAR_CELLS, NEAR_CELL)
+	far_mi.mesh = _grid(FAR_CELLS, FAR_CELL)
+
+
+static func _make_grain() -> ImageTexture:
+	# Tiling noise for sand grain: three independent channels.
+	var chans: Array[Image] = []
+	for i in 3:
+		var fn := FastNoiseLite.new()
+		fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		fn.seed = 11 + i * 17
+		fn.frequency = 0.06 if i < 2 else 0.03
+		var im := fn.get_seamless_image(128, 128, false, false, 0.2)
+		chans.append(im)
+	var out := Image.create(128, 128, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for y in 128:
+		for x in 128:
+			var rr: float = (chans[0].get_pixel(x, y).r - 0.5) * 1.6 + 0.5
+			var bb: float = (chans[2].get_pixel(x, y).r - 0.5) * 1.6 + 0.5
+			out.set_pixel(x, y, Color(clampf(rr, 0.0, 1.0), rng.randf(), clampf(bb, 0.0, 1.0)))
+	out.generate_mipmaps()
+	return ImageTexture.create_from_image(out)
 
 
 func follow(p: Vector3) -> void:

@@ -12,7 +12,7 @@ var music: AudioStreamPlayer
 var _rng := RandomNumberGenerator.new()
 var _last := {}
 
-const NAMES := ["pickup", "surge", "dive", "kill", "death", "ui", "rumble", "wind", "music", "storm"]
+const NAMES := ["pickup", "surge", "dive", "kill", "death", "ui", "rumble", "wind", "music", "storm", "thud"]
 
 
 func _ready() -> void:

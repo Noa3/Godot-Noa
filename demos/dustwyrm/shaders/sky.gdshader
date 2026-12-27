@@ -24,7 +24,9 @@ void sky() {
 	}
 	// sun glow, haze halo and a soft disc
 	col += vec3(1.0, 0.7, 0.38) * pow(sd, 6.0) * 0.55;
-	col += vec3(1.0, 0.72, 0.38) * pow(sd, 40.0) * 1.1;
-	col += vec3(1.0, 0.62, 0.26) * smoothstep(0.9965, 0.999, sd) * 3.2;
+	col += vec3(1.0, 0.72, 0.38) * pow(sd, 40.0) * 0.8;
+	float disc = smoothstep(0.9972, 0.9988, sd);
+	float core = smoothstep(0.9972, 1.0, sd);
+	col = mix(col, mix(vec3(1.0, 0.6, 0.26), vec3(1.0, 0.82, 0.55), core) * 1.7, disc);
 	COLOR = col;
 }

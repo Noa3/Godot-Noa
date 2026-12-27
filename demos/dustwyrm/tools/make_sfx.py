@@ -101,6 +101,15 @@ def dive():
     return fade(norm(x, 0.8), 15)
 
 
+def thud():
+    n = 0.7
+    t = t_of(n)
+    body = np.sin(2 * np.pi * (70 * np.exp(-t * 9.0) + 30) * t) * np.exp(-t * 6.0)
+    grit = fft_filter(noise(n), 300, 3500) * np.exp(-t * 9.0) * np.minimum(t / 0.01, 1)
+    x = 1.0 * body + 0.45 * grit
+    return fade(norm(x, 0.85), 10)
+
+
 def kill():
     n = 0.7
     t = t_of(n)
@@ -185,5 +194,5 @@ def storm():
 
 if __name__ == "__main__":
     for name, fn in [("pickup", pickup), ("surge", surge), ("dive", dive), ("kill", kill), ("death", death), ("ui", ui),
-                     ("rumble", rumble), ("wind", wind), ("music", music), ("storm", storm)]:
+                     ("rumble", rumble), ("wind", wind), ("music", music), ("storm", storm), ("thud", thud)]:
         save(name, fn())

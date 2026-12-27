@@ -167,19 +167,63 @@ static func build_rider(cloak: Color) -> ArrayMesh:
 	_limb(acc, Vector3(0.3, 1.46, -0.3), Vector3(0.5, 1.22, -0.62), 0.075, cloth)
 	_limb(acc, Vector3(-0.5, 1.22, -0.62), Vector3(-0.58, 1.12, -0.92), 0.06, wrap)
 	_limb(acc, Vector3(0.5, 1.22, -0.62), Vector3(0.58, 1.12, -0.92), 0.06, wrap)
-	# reins down to the worm's skin
-	_limb(acc, Vector3(-0.58, 1.12, -0.92), Vector3(-1.45, -0.05, -2.0), 0.018, Color(0.85, 0.72, 0.42))
-	_limb(acc, Vector3(0.58, 1.12, -0.92), Vector3(1.45, -0.05, -2.0), 0.018, Color(0.85, 0.72, 0.42))
-	# cloak: a tapering sheet streaming back from the shoulders
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.22
-	cone.bottom_radius = 0.42
-	cone.height = 1.5
-	cone.radial_segments = 10
-	cone.rings = 1
-	_add(acc, cone, _xf(Vector3(0, 1.25, 0.45), Vector3(-72, 0, 0), Vector3(1.0, 1.0, 0.16)), cloak)
-	_add(acc, cone, _xf(Vector3(0, 1.2, 0.5), Vector3(-80, 0, 0), Vector3(0.7, 1.0, 0.12)), cloak.darkened(0.3))
+	# stillsuit pack on the back, chest straps and a goggle band
+	var pack := BoxMesh.new()
+	pack.size = Vector3(0.36, 0.42, 0.2)
+	_add(acc, pack, _xf(Vector3(0, 1.28, -0.05), Vector3(-18, 0, 0)), Color(0.2, 0.17, 0.14))
+	var strap := BoxMesh.new()
+	strap.size = Vector3(0.05, 0.62, 0.05)
+	_add(acc, strap, _xf(Vector3(-0.13, 1.28, -0.42), Vector3(-22, 0, 8)), Color(0.3, 0.2, 0.12))
+	_add(acc, strap, _xf(Vector3(0.13, 1.28, -0.42), Vector3(-22, 0, -8)), Color(0.3, 0.2, 0.12))
+	var band := CylinderMesh.new()
+	band.top_radius = 0.22
+	band.bottom_radius = 0.22
+	band.height = 0.07
+	band.radial_segments = 10
+	band.rings = 1
+	_add(acc, band, _xf(Vector3(0, 1.76, -0.42), Vector3(8, 0, 0)), Color(0.12, 0.1, 0.09))
+	var lens := SphereMesh.new()
+	lens.radius = 0.5
+	lens.height = 1.0
+	lens.radial_segments = 8
+	lens.rings = 4
+	_add(acc, lens, _xf(Vector3(-0.1, 1.76, -0.6), Vector3.ZERO, Vector3(0.12, 0.1, 0.06)), Color(1.0, 0.7, 0.2))
+	_add(acc, lens, _xf(Vector3(0.1, 1.76, -0.6), Vector3.ZERO, Vector3(0.12, 0.1, 0.06)), Color(1.0, 0.7, 0.2))
 	return _finish(acc)
+
+
+## A cloak as a hanging cloth sheet; the shader makes it flutter. COLOR.r is the
+## distance from the shoulders (0..1), COLOR.g the position across (-1..1).
+static func build_cloak() -> ArrayMesh:
+	var cols := 7
+	var rows := 9
+	var verts := PackedVector3Array()
+	var colors := PackedColorArray()
+	var norms := PackedVector3Array()
+	for j in rows + 1:
+		var v := float(j) / float(rows)
+		for i in cols + 1:
+			var u := float(i) / float(cols) * 2.0 - 1.0
+			var half := 0.2 + 0.36 * v
+			var curve := 0.12 * u * u * v
+			verts.append(Vector3(u * half, 1.56 - v * 0.95, -0.3 + v * 1.15 - curve))
+			colors.append(Color(v, u, 0.0, 1.0))
+			norms.append(Vector3(0, 0.6, -0.8).normalized())
+	var idx := PackedInt32Array()
+	for j in rows:
+		for i in cols:
+			var a := j * (cols + 1) + i
+			idx.append_array([a, a + 1, a + cols + 1, a + 1, a + cols + 2, a + cols + 1])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = colors
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.custom_aabb = AABB(Vector3(-1.5, -1, -1.5), Vector3(3, 3.5, 4))
+	return mesh
 
 
 ## Little decorative sky skiff: body, tail, four wings (wings are separate so they can flap).

@@ -33,6 +33,8 @@ var cam_yaw := 0.0
 var cam_pos := Vector3.ZERO
 var fov_now := 70.0
 var shake := 0.0
+var kick := 0.0
+var cam_ys := 0.0
 var dead_pos := Vector3.ZERO
 var dead_t := 0.0
 var input_mode := "mouse"
@@ -70,6 +72,7 @@ func _ready() -> void:
 	skiffs.setup()
 	game.worm_killed.connect(_on_killed)
 	game.food_eaten.connect(_on_eaten)
+	game.worm_landed.connect(_on_landed)
 	ui.play_pressed.connect(_on_play)
 	ui.again_pressed.connect(func() -> void: _on_play(player_name))
 	ui.menu_pressed.connect(_to_menu)
@@ -113,8 +116,8 @@ func _save_cfg() -> void:
 
 func _build_world() -> void:
 	sun = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.77, 0.52)
-	sun.light_energy = 2.2
+	sun.light_color = Color(1.0, 0.68, 0.42)
+	sun.light_energy = 2.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 150.0
@@ -132,13 +135,13 @@ func _build_world() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.7, 0.52, 0.46)
-	env.ambient_light_energy = 0.5
+	env.ambient_light_color = Color(0.62, 0.5, 0.56)
+	env.ambient_light_energy = 0.6
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 5.0
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.92, 0.63, 0.4)
-	env.fog_density = 0.0024
+	env.fog_light_color = Color(0.93, 0.64, 0.42)
+	env.fog_density = 0.0017
 	env.fog_sky_affect = 0.4
 	env.glow_enabled = true
 	env.glow_intensity = 0.8
@@ -177,22 +180,28 @@ func _apply_quality() -> void:
 			sun.shadow_enabled = true
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
 			env.glow_enabled = true
-			game.bot_target = 8
-			game.food_target = 700
+			game.bot_target = 9
+			game.food_target = 950
 			render_scale = 1.0
+			terrain.set_lod(0)
+			view.set_detail(2)
 		2:
 			sun.shadow_enabled = false
 			env.glow_enabled = false
-			game.bot_target = 5
-			game.food_target = 450
+			game.bot_target = 6
+			game.food_target = 600
 			render_scale = 0.7
+			terrain.set_lod(2)
+			view.set_detail(0)
 		3:
 			sun.shadow_enabled = true
 			RenderingServer.directional_shadow_atlas_set_size(1024, true)
 			env.glow_enabled = false
-			game.bot_target = 7
-			game.food_target = 600
+			game.bot_target = 8
+			game.food_target = 800
 			render_scale = 0.85
+			terrain.set_lod(1)
+			view.set_detail(1)
 	get_viewport().scaling_3d_scale = render_scale
 	quality_applied = ui.quality
 
@@ -295,7 +304,7 @@ func _process(dt: float) -> void:
 	game.update(dt, t)
 	var t1 := Time.get_ticks_usec()
 	_update_camera(dt)
-	view.update(game.worms, cam.global_position, t)
+	view.update(game.worms, cam, t, dt)
 	var t2 := Time.get_ticks_usec()
 	terrain.follow(cam.global_position)
 	skiffs.update(dt, t, cam.global_position)
@@ -318,7 +327,7 @@ func _process(dt: float) -> void:
 	else:
 		ui.set_fx(0.0, t)
 	if ui.debug_on:
-		ui.set_debug("%d fps  scale %.2f  worms %d  food %d  %s  game %.1f ms  view %.1f ms  ui %.1f" % [Engine.get_frames_per_second(), render_scale, game.worms.size(), food.count, input_mode, prof_game, prof_view, prof_ui])
+		ui.set_debug(("%d fps  scale %.2f  worms %d  food %d  %s  game %.1f ms  view %.1f ms  ui %.1f" % [Engine.get_frames_per_second(), render_scale, game.worms.size(), food.count, input_mode, prof_game, prof_view, prof_ui]) + ("  AIR %.1f" % player.vy if player.airborne else ""))
 	sfx.drive(player.speed, player.surging, player.is_diving(), state == State.PLAY)
 	_adapt_quality(dt)
 
@@ -374,7 +383,12 @@ func _update_camera(dt: float) -> void:
 		var surge_amt := clampf((w.speed - Worm.BASE_SPEED) / (Worm.SURGE_SPEED - Worm.BASE_SPEED), 0.0, 1.0)
 		var dist := 7.5 + r * 2.4 + surge_amt * 3.0
 		p = w.pos - back * dist
-		p.y = maxf(w.pos.y + 2.6 + r * 2.0, Terrain.height(p.x, p.z) + 3.0)
+		cam_ys = lerpf(cam_ys, w.pos.y, 1.0 - exp(-dt * (5.0 if w.airborne else 9.0)))
+		p.y = maxf(cam_ys + 2.6 + r * 2.0, Terrain.height(p.x, p.z) + 3.0)
+		# never end up under the arc of our own body when we fly
+		var bk := mini(w.seg_n - 1, 14)
+		if bk > 0:
+			p.y = maxf(p.y, w.seg_pos[bk].y + 2.4 + r * 1.2)
 		# keep dune crests from blocking the view of the worm
 		var tgt := w.pos + Vector3(0, r, 0)
 		for tt in [0.2, 0.4, 0.6, 0.8]:
@@ -386,6 +400,10 @@ func _update_camera(dt: float) -> void:
 		if portrait:
 			target_fov = 90.0 + surge_amt * 8.0
 		dead_pos = w.pos
+	if kick > 0.0:
+		kick = maxf(0.0, kick - dt * 2.2)
+		p.y -= kick * 1.1
+		target_fov += kick * 6.0
 	fov_now = lerpf(fov_now, target_fov, 1.0 - exp(-dt * 4.0))
 	cam.fov = fov_now
 	if shake > 0.0:
@@ -398,6 +416,21 @@ func _update_camera(dt: float) -> void:
 	# Lean into the turn a little.
 	if state == State.PLAY:
 		cam.rotate_object_local(Vector3(0, 0, 1), -player.tilt * 0.05)
+
+
+func _on_landed(w: Worm, impact: float) -> void:
+	var s := clampf(impact / 16.0, 0.3, 1.0)
+	if w == player:
+		if state == State.PLAY:
+			kick = maxf(kick, s)
+			sfx.play("thud", -6.0 + s * 5.0, randf_range(0.9, 1.1), 0.1)
+			view.burst(w.pos, s)
+		return
+	var d := Vector2(w.pos.x - player.pos.x, w.pos.z - player.pos.z).length()
+	if d < 160.0:
+		view.burst(w.pos, s * 0.8)
+		if d < 70.0:
+			sfx.play("thud", -16.0 - d * 0.1, randf_range(0.8, 1.0), 0.15)
 
 
 func _on_eaten(w: Worm, amount: float) -> void:

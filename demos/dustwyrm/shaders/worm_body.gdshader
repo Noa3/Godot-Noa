@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode cull_back, specular_schlick_ggx;
 
-varying vec3 v_loc;
-varying vec4 v_tint;
-varying vec4 v_cust;
+varying highp vec3 v_loc;
+varying highp vec4 v_tint;
+varying highp vec4 v_cust;
 
 void vertex() {
 	v_loc = VERTEX;
@@ -11,24 +11,50 @@ void vertex() {
 	v_cust = INSTANCE_CUSTOM;
 }
 
+// Skin height: deep creases between rings, a ridge along each ring and a
+// field of rounded scales on top of that.
+highp float skin_h(highp vec3 l, highp float seg, out highp float crease_out, out highp float scale_out) {
+	highp float crease = smoothstep(0.35, 0.98, abs(l.z));
+	highp float ang = atan(l.x, l.y);
+	highp float ridge = 0.5 + 0.5 * cos(l.z * 3.14159);
+	// fine wrinkles that wrap around the body and run along it
+	highp float wr = sin(ang * 22.0 + seg * 1.3) * sin(l.z * 11.0 + seg * 2.0);
+	highp float fine = 0.5 + 0.5 * sin(l.z * 46.0 + sin(ang * 9.0) * 1.2);
+	crease_out = crease;
+	scale_out = 0.5 + 0.5 * wr;
+	return ridge * 1.3 + wr * 0.05 + fine * 0.06 - crease * 1.8;
+}
+
 void fragment() {
-	// v_loc is the position on a unit sphere that was stretched along the body,
-	// so |z| near 1 is where two neighbouring segments overlap: darken it into a crease.
-	float crease = smoothstep(0.2, 0.98, abs(v_loc.z));
-	float ang = atan(v_loc.x, v_loc.y);
-	float plates = 0.5 + 0.5 * sin(ang * 16.0) * sin(v_loc.z * 9.0 + v_cust.x);
-	float belly = smoothstep(-0.1, -0.85, v_loc.y);
-	float back = smoothstep(0.3, 0.95, v_loc.y);
-	vec3 col = v_tint.rgb;
-	col *= 1.0 - 0.5 * crease;
-	col *= 0.9 + 0.1 * plates * (1.0 - crease);
-	col = mix(col, col * 1.18 + vec3(0.04), back * 0.35);
-	col = mix(col, vec3(0.7, 0.48, 0.3), belly * 0.55);
-	ALBEDO = col * 0.78;
-	ROUGHNESS = 0.62;
+	highp float crease;
+	highp float scale;
+	highp float h = skin_h(v_loc, v_cust.x, crease, scale);
+	// bump from screen-space derivatives of the height
+	highp vec3 dpdx = dFdx(VERTEX);
+	highp vec3 dpdy = dFdy(VERTEX);
+	highp float dhdx = dFdx(h);
+	highp float dhdy = dFdy(h);
+	highp vec3 r1 = cross(dpdy, NORMAL);
+	highp vec3 r2 = cross(NORMAL, dpdx);
+	highp float det = dot(dpdx, r1);
+	highp vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+	NORMAL = normalize(abs(det) * NORMAL - 0.2 * grad);
+
+	highp float belly = smoothstep(-0.05, -0.8, v_loc.y);
+	highp float back = smoothstep(0.25, 0.95, v_loc.y);
+	highp vec3 col = v_tint.rgb;
+	// ridge highlights, dark grooves, scale tips a bit lighter
+	col *= 1.0 - 0.55 * crease;
+	col *= 0.95 + 0.08 * scale;
+	col = mix(col, col * vec3(1.15, 1.05, 0.9) + vec3(0.03), back * 0.4);
+	// dorsal band of darker plates
+	col = mix(col, col * vec3(0.8, 0.68, 0.6), smoothstep(0.6, 1.0, v_loc.y) * 0.3);
+	// pale underside dusted with sand
+	col = mix(col, vec3(0.78, 0.56, 0.36), belly * 0.55);
+	ALBEDO = col * 0.66;
+	ROUGHNESS = mix(0.55, 0.85, crease);
 	SPECULAR = 0.35;
-	RIM = 0.35;
+	RIM = 0.4;
 	RIM_TINT = 0.6;
-	// a faint warm glow in the creases, as if lit from inside
-	EMISSION = vec3(1.0, 0.45, 0.15) * crease * 0.06 * v_tint.a;
+	EMISSION = vec3(1.0, 0.42, 0.14) * crease * 0.07 * v_tint.a;
 }

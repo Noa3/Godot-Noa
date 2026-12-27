@@ -7,8 +7,9 @@ const TRAIL_STEP := 0.6
 const TRAIL_CAP := 1100
 const MIN_LEN := 22.0
 const MAX_LEN := 480.0
-const BASE_SPEED := 13.0
-const SURGE_SPEED := 24.0
+const BASE_SPEED := 19.0
+const SURGE_SPEED := 33.0
+const GRAVITY := 24.0
 const SURGE_COST := 34.0
 const ENERGY_REGEN := 12.0
 const DIVE_TIME := 2.4
@@ -37,6 +38,12 @@ var dive_amt := 0.0
 var kills := 0
 var age := 0.0
 var tilt := 0.0
+var vy := 0.0
+var airborne := false
+var air_t := 0.0
+var landed := 0.0   # >0 for one step after touching down: the impact speed
+var ground_y := 0.0
+var sink := 0.0
 var spawn_protect := 0.0
 
 var trail := PackedVector3Array()
@@ -64,7 +71,7 @@ func radius() -> float:
 
 
 func spacing() -> float:
-	return radius() * 0.72
+	return radius() * 0.62
 
 
 func score() -> int:
@@ -96,6 +103,12 @@ func reset(p: Vector3, h: float, len: float) -> void:
 	age = 0.0
 	spawn_protect = 3.0
 	pos = Vector3(p.x, Terrain.height(p.x, p.z), p.z)
+	vy = 0.0
+	airborne = false
+	air_t = 0.0
+	landed = 0.0
+	sink = 0.0
+	ground_y = pos.y
 	var f := forward()
 	trail_i = 0
 	trail_n = 0
@@ -135,7 +148,7 @@ func step(dt: float) -> void:
 	else:
 		energy = minf(100.0, energy + ENERGY_REGEN * dt)
 	# steering: bigger worms turn a little slower
-	var turn := 2.1 / (1.0 + 0.11 * (radius() - 1.8))
+	var turn := 2.5 / (1.0 + 0.11 * (radius() - 1.8))
 	if drifting:
 		turn *= 1.5
 	heading += clampf(steer, -1.0, 1.0) * turn * dt
@@ -149,8 +162,9 @@ func step(dt: float) -> void:
 	var f := forward()
 	pos.x += f.x * speed * dt
 	pos.z += f.z * speed * dt
-	pos.y = Terrain.height(pos.x, pos.z)
-	# lay down trail points at exact spacing
+	_vertical(dt)
+	# lay down trail points at exact spacing; they carry the head's height, so
+	# the body follows the path the head flew
 	var guard := 0
 	while guard < 8:
 		var last := trail_at(0)
@@ -161,9 +175,46 @@ func step(dt: float) -> void:
 			frac = d
 			break
 		var q := Vector3(last.x + dx / d * TRAIL_STEP, 0.0, last.z + dz / d * TRAIL_STEP)
-		q.y = Terrain.height(q.x, q.z)
+		var gq := Terrain.height(q.x, q.z)
+		q.y = maxf(gq, lerpf(last.y, pos.y, TRAIL_STEP / d))
 		_push(q)
 		guard += 1
+
+
+## Vertical motion: ride the ground, but leave it at crests (ballistic arc) and
+## land with an impact. Gravity is gentle so jumps feel like gliding.
+func _vertical(dt: float) -> void:
+	landed = 0.0
+	var gy := Terrain.height(pos.x, pos.z)
+	var prev_gy := ground_y
+	ground_y = gy
+	sink = move_toward(sink, 0.0, dt * 3.0)
+	if not airborne:
+		# velocity the ground would impose on us
+		var gvy := (gy - prev_gy) / maxf(dt, 0.0001)
+		vy = gvy
+		pos.y = gy
+		# the ground falls away faster than gravity can pull us: take off
+		var next_gy := Terrain.height(pos.x + cos(heading) * speed * 0.05, pos.z + sin(heading) * speed * 0.05)
+		var drop_v := (next_gy - gy) / 0.05
+		if drop_v < gvy - GRAVITY * 0.05 - 1.0 and gvy > 1.5:
+			airborne = true
+			air_t = 0.0
+			vy = gvy * 0.9
+	if airborne:
+		air_t += dt
+		var g := GRAVITY * (0.8 if surging else 1.0)
+		vy -= g * dt
+		pos.y += vy * dt
+		if pos.y <= gy:
+			var impact := -vy
+			pos.y = gy
+			airborne = false
+			vy = 0.0
+			if air_t > 0.18:
+				landed = maxf(impact, 1.0)
+				sink = clampf(impact * 0.03, 0.0, 0.9)
+
 
 
 func start_dive() -> bool:
@@ -213,7 +264,8 @@ func compute_segments(time: float) -> void:
 		var tl := maxf(0.0001, sqrt(tx * tx + tz * tz))
 		var sway := sin(time * 2.6 - d * 0.22 + float(id)) * sway_amp * (0.3 + t) if k > 0 else 0.0
 		var rise := 0.5 + 0.06 * sin(time * 2.0 - d * 0.3)
-		seg_pos[k] = Vector3(p.x - tz / tl * sway, p.y + rad * rise - dive_drop + 0.2, p.z + tx / tl * sway)
+		var sunk := sink * r * (1.0 - smoothstep(0.0, 0.5, t))
+		seg_pos[k] = Vector3(p.x - tz / tl * sway, p.y + rad * rise - dive_drop + 0.2 - sunk, p.z + tx / tl * sway)
 		seg_rad[k] = rad
 		prev_raw = p
 	for k in range(1, n):

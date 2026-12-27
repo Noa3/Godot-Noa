@@ -235,6 +235,9 @@ class AbilityButton:
 		var f := ThemeDB.fallback_font
 		var fs := 22 if big else 17
 		var tw := f.get_string_size(title, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+		while tw.x > r * 1.55 and fs > 9:
+			fs -= 1
+			tw = f.get_string_size(title, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
 		draw_string(f, Vector2(c.x - tw.x * 0.5, c.y + fs * 0.25), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.95, 0.85))
 		if key_hint != "" and show_hint:
 			var kw := f.get_string_size(key_hint, HORIZONTAL_ALIGNMENT_CENTER, -1, 13)
@@ -245,7 +248,7 @@ class Minimap:
 	extends Control
 	var worms: Array = []
 	var player: Worm
-	var arena := 360.0
+	var arena := 440.0
 
 	func _draw() -> void:
 		var c := size * 0.5

@@ -14,6 +14,6 @@ static func _keep() -> Array:
 		ImageTexture, Image, NoiseTexture2D, FastNoiseLite, Tween, Timer, InputEventScreenTouch,
 		InputEventScreenDrag, InputEventMouseMotion, InputEventMouseButton, InputEventKey, Theme, SystemFont,
 		FontVariation, RichTextLabel, OptionButton, CheckButton, HSlider, ProgressBar, TextureProgressBar,
-		CanvasItemMaterial, OggPacketSequence, ConfigFile, GradientTexture1D, FileAccess, Curve, CurveTexture,
+		CanvasItemMaterial, OggPacketSequence, ConfigFile, GradientTexture1D, FileAccess, Curve, CurveTexture, ImmediateMesh,
 		VisibleOnScreenNotifier3D, RandomNumberGenerator, Node3D, SubViewport,
 	]

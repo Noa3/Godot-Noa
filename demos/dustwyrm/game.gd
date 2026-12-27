@@ -6,10 +6,11 @@ const Worm = preload("res://worm.gd")
 
 signal worm_killed(victim: Worm, killer: Worm, reason: String)
 signal food_eaten(worm: Worm, amount: float)
+signal worm_landed(worm: Worm, impact: float)
 signal worm_added(worm: Worm)
 signal worm_removed(worm: Worm)
 
-const ARENA_R := 360.0
+const ARENA_R := 440.0
 const CELL := 14.0
 const GRID_N := 64
 const TICK := 0.05
@@ -33,7 +34,7 @@ var player: Worm
 var food: Node3D
 var rng := RandomNumberGenerator.new()
 var bot_target := 8
-var food_target := 700
+var food_target := 950
 var next_id := 1
 var respawns: Array = []
 var tick_acc := 0.0
@@ -174,6 +175,8 @@ func update(dt: float, t: float) -> void:
 		if w.is_player and not player_active:
 			_autopilot(w)
 		w.step(dt)
+		if w.landed > 0.0:
+			worm_landed.emit(w, w.landed)
 		w.compute_segments(t)
 		var r := w.radius()
 		var mouth := w.pos + w.forward() * (r * 0.7)

@@ -104,6 +104,12 @@ func _add_sweat(assets: String) -> void:
 		return
 	var sw = ClassDB.instantiate("SkinSweat")
 	sw.rate_texture = ImageTexture.create_from_image(Image.load_from_file(assets.path_join("sweat_rate.png")))
+	if not args.has("sweat_field"):
+		# Noa (2026-12-27): only one or two single beads, no field of drops. SkinSweat cannot place beads by count or position, only by a rate map in the
+		# UV2 layout, so the map is zero except small discs at the wanted places (glands only grow where the rate is > 0): --sweat_spots="x,y,rate,radius_mm;..."
+		# (head-space x, y of the skin surface point, front side). Default: a bead that forms on the lit forehead and runs down the wrinkles, plus a slow one
+		# on the cheekbone that stays put. --sweat_field brings back the old field of drops.
+		sw.rate_texture = _spot_rate_texture(int(_arg("sweat_size", "4096")), String(_arg("sweat_spots", "-0.020,0.855,1.0,1.2;-0.041,0.761,0.14,1.0")))
 	sw.friction_texture = ImageTexture.create_from_image(Image.load_from_file(assets.path_join("sweat_friction.png")))
 	sw.map_size = ClassDB.class_get_integer_constant("SkinSweat", "MAP_SIZE_4096" if int(_arg("sweat_size", "4096")) == 4096 else "MAP_SIZE_2048")
 	sw.amount = float(_arg("sweat", "0.6"))
@@ -117,6 +123,53 @@ func _add_sweat(assets: String) -> void:
 	sw.simulate(float(_arg("sweat_t", "10")))
 	print("OLDMAN sweat %s in %d ms" % [str(sw.get_statistics()), Time.get_ticks_msec() - t0])
 	sw.running = args.has("sweat_clip") or args.has("sweat_run")   # clip: the simulation goes on in real time, drops follow gravity as the head tilts
+
+## Rate map for single beads: size x size, black except discs (rate in 0..1, radius in mm; the UV2 scale is taken from the mean size of the Head UV2 islands: 1 texel = mm_per_texel).
+func _spot_rate_texture(size: int, spec: String) -> Texture2D:
+	var head := _find("Head") as MeshInstance3D
+	var arrs := (head.mesh as ArrayMesh).surface_get_arrays(0)
+	var v: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+	var uv2: PackedVector2Array = arrs[Mesh.ARRAY_TEX_UV2]
+	var idx: PackedInt32Array = arrs[Mesh.ARRAY_INDEX]
+	# mm per UV2 texel: median over triangles of sqrt(world area / uv area)
+	var ratios: Array = []
+	for t in range(0, idx.size() / 3, 97):
+		var a := idx[t * 3]
+		var b := idx[t * 3 + 1]
+		var c := idx[t * 3 + 2]
+		var wa := 0.5 * (v[b] - v[a]).cross(v[c] - v[a]).length() * 1.0e6   # mm^2
+		var ua := 0.5 * absf((uv2[b] - uv2[a]).cross(uv2[c] - uv2[a])) * float(size) * float(size)
+		if ua > 1.0e-6 and wa > 1.0e-6:
+			ratios.append(sqrt(wa / ua))
+	ratios.sort()
+	var mm_px: float = ratios[ratios.size() / 2] if ratios.size() > 0 else 0.1
+	var img := Image.create(size, size, false, Image.FORMAT_L8)
+	img.fill(Color(0, 0, 0))
+	for sp in spec.split(";", false):
+		var f := sp.split(",")
+		if f.size() < 4:
+			continue
+		var px := float(f[0])
+		var py := float(f[1])
+		var best := -1
+		var bz := -1.0e9
+		for i in v.size():
+			if absf(v[i].x - px) < 0.0015 and absf(v[i].y - py) < 0.0015 and v[i].z > bz:
+				bz = v[i].z
+				best = i
+		if best < 0:
+			push_error("OLDMAN sweat spot %s: no skin vertex found" % sp)
+			continue
+		var c2 := uv2[best] * float(size)
+		var rp := maxf(float(f[3]) / mm_px, 1.5)
+		var val := clampf(float(f[2]), 0.0, 1.0)
+		for y in range(maxi(int(c2.y - rp) - 1, 0), mini(int(c2.y + rp) + 2, size)):
+			for x in range(maxi(int(c2.x - rp) - 1, 0), mini(int(c2.x + rp) + 2, size)):
+				var d := Vector2(x + 0.5, y + 0.5).distance_to(c2) / rp
+				if d <= 1.0:
+					img.set_pixel(x, y, Color(val, val, val))
+		print("OLDMAN sweat spot at %s uv2 %s radius %.1f px (%.3f mm/px) rate %.2f" % [str(v[best]), str(uv2[best]), rp, mm_px, val])
+	return ImageTexture.create_from_image(img)
 
 ## --sweat_clip --sweat_tilt=35: the head rolls about the view axis (ear towards the shoulder) between 1 s and 3 s, holds, then rolls the other way
 ## between 4.5 s and 6 s, so that running drops change direction. Pivot = middle of the neck/head.

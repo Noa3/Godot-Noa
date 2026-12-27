@@ -29,5 +29,6 @@ The shaders can also be used alone (`shaders/zoom_fabric.gdshader`, `shaders/zoo
 - The silhouette is the mesh. Single threads, hairs and the fibre fuzz at the edge need real geometry. BBMesh (a cluster LOD for static triangle meshes) is not the tool for that; generated strands are. For fabric, add a `ZoomStrands` node as a child of the `ZoomSurface` and set `enabled` (off by default; `max_strands` is the budget, `density` and `length_scale` shape the fibres). It builds loose fibres along the yarn edges around the focus point only, and only below `max_pixel_size` (6 µm per pixel). Skin hairs are not done yet.
 - Engine limits: the camera near plane must stay above about 5e-7 m (use the telephoto path of `plan_zoom`), and mesh vertices are 32-bit (noise of about 6e-8 times the distance from the camera). For geometry far from the origin use the large_world FloatingOrigin or a double-precision build.
 - Anchored mode needs a perspective camera.
+- Skin cost: most of the skin's base price is the renderer's screen-space subsurface scattering, not the bands. `ZoomSurface.screen_space_scattering = false` skips that pass (cheaper, a little drier).
 
 See `docs/godot-noa/ZOOM_DETAIL.md` for the measurements.

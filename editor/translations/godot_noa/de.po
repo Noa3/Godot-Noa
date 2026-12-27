@@ -2570,3 +2570,7 @@ msgstr "die Download-Adresse"
 msgid "waiting"
 msgstr "wartet"
 
+#: editor/gui/editor_status_line.cpp
+msgid "Last message of the Console. Click to open the Console."
+msgstr "Letzte Meldung der Konsole. Klicken öffnet die Konsole."
+

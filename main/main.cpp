@@ -5302,7 +5302,8 @@ bool Main::iteration() {
 	const uint64_t ticks = OS::get_singleton()->get_ticks_usec();
 	Engine::get_singleton()->_frame_ticks = ticks;
 	main_timer_sync.set_cpu_ticks_usec(ticks);
-	main_timer_sync.set_fixed_fps(fixed_fps);
+	// With several samples per movie frame, the loop runs faster than the movie (motion blur and antialiasing).
+	main_timer_sync.set_fixed_fps(movie_writer && fixed_fps > 0 ? fixed_fps * movie_writer->get_iteration_multiplier() : fixed_fps);
 
 	const uint64_t ticks_elapsed = ticks - last_ticks;
 

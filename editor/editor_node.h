@@ -97,6 +97,7 @@ class EditorPluginList;
 class EditorResourcePreview;
 class EditorResourceConversionPlugin;
 class EditorRunBar;
+class EditorSceneRecovery;
 class EditorSceneTabs;
 class EditorSelectionHistory;
 class EditorSettingsDialog;
@@ -267,6 +268,7 @@ public:
 	};
 
 private:
+	friend class EditorSceneRecovery;
 	friend class EditorSceneTabs;
 
 	enum {
@@ -347,6 +349,7 @@ private:
 
 	// Main tabs.
 	EditorSceneTabs *scene_tabs = nullptr;
+	EditorSceneRecovery *scene_recovery = nullptr; // Godot-Noa: restores unsaved scenes after a crash.
 
 	int tab_closing_idx = 0;
 	List<String> tabs_to_close;

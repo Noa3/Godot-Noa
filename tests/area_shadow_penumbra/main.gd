@@ -4,7 +4,7 @@ extends Node3D
 # (receiver distance - occluder distance) / occluder distance. A 1.0 x 1.0 m (or 1.0 x 0.3 m) light hangs 3 m above a plane,
 # a plate with its edge under the middle of the light 1.5 m above the plane (ratio 1.0): the penumbra is as wide as the light.
 # The picture of the plane is rendered once with and once without the plate; the ratio is the visible share of the light.
-# Prints "AREASHADOW <case> setting=<on|off> penumbra10_90=<m> expected=<m>" (width between 10 % and 90 % of the ramp; for a
+# Prints "AREASHADOW <case> setting=<on|off> penumbra10_90=<m> expected=<m> ... vis_min=<darkest visible share>" (width between 10 % and 90 % of the ramp; for a
 # linear ramp over the light width that is 0.8 x width).
 # User arguments (after "--"): --shot=<png prefix>
 
@@ -12,6 +12,7 @@ const RES := 800
 const HALF := 2.0 # meters from the middle to the edge of the picture
 
 var cam: Camera3D
+var vp: SubViewport
 var light: AreaLight3D
 var plate: MeshInstance3D
 var results := {}
@@ -50,7 +51,7 @@ func _setup() -> void:
 	bm.subdivide_depth = 48
 	plate.mesh = bm
 	plate.position = Vector3(-2, 1.5, 0)
-	plate.transparency = 1.0 # invisible to the camera, still in the shadow map
+	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY # invisible to the camera, still in the shadow map (instance transparency is Forward+ only)
 	add_child(plate)
 	cam = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -59,14 +60,19 @@ func _setup() -> void:
 	cam.rotation_degrees = Vector3(-90, 0, 0)
 	cam.far = 20
 	cam.current = true
-	add_child(cam)
-	get_window().size = Vector2i(RES, RES)
+	cam.environment = env # on the camera: a camera in a SubViewport does not pick up the WorldEnvironment node in every renderer
+	# The picture comes from a SubViewport of a fixed size: resizing the window at run time does not change the picture in Mobile.
+	vp = SubViewport.new()
+	vp.size = Vector2i(RES, RES)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	vp.add_child(cam)
 
 func _grab() -> Image:
 	for i in 6:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	return get_viewport().get_texture().get_image()
+	return vp.get_texture().get_image()
 
 # luminance along the picture row through the middle (average of a few rows to calm the kernel noise)
 func _row(img: Image, along_x: bool) -> PackedFloat32Array:
@@ -78,6 +84,12 @@ func _row(img: Image, along_x: bool) -> PackedFloat32Array:
 			s += c.get_luminance()
 		out.append(s / 13.0)
 	return out
+
+func _min(v: PackedFloat32Array) -> float:
+	var m := 99.0
+	for x in v:
+		m = minf(m, x)
+	return m
 
 func _width(vis: PackedFloat32Array) -> float:
 	# x at which the visible share crosses 10 % and 90 %, in meters
@@ -114,9 +126,13 @@ func _case(name: String, size: Vector2, edge_along_x_axis_of_light: bool, settin
 	var expected := (size.y if edge_along_x_axis_of_light else size.x) * 0.8
 	var w := _width(vis)
 	results["%s_%s" % [name, "on" if setting else "off"]] = w
-	print("AREASHADOW %s setting=%s penumbra10_90=%.3f expected=%.3f ratio=%.2f" % [name, "on" if setting else "off", w, expected, w / expected])
+	print("AREASHADOW %s setting=%s penumbra10_90=%.3f expected=%.3f ratio=%.2f vis_min=%.2f" % [name, "on" if setting else "off", w, expected, w / expected, _min(vis)])
 
 func _ready() -> void:
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		print("AREASHADOW skipped: the Compatibility renderer draws no area light shadows (upstream limit, see AreaLight3D), nothing to measure")
+		get_tree().quit()
+		return
 	var shot := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):

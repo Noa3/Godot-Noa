@@ -91,6 +91,7 @@
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
+#include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
@@ -144,6 +145,7 @@
 #include "editor/scene/3d/root_motion_editor_plugin.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/scene/editor_hidden_nodes.h"
+#include "editor/scene/editor_scene_recovery.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/scene/material_editor_plugin.h"
 #include "editor/scene/particle_process_material_editor_plugin.h"
@@ -1694,6 +1696,11 @@ void EditorNode::_sources_changed(bool p_exist) {
 		}
 
 		get_tree()->create_timer(1.0f)->connect("timeout", callable_mp(this, &EditorNode::_remove_lock_file));
+
+		// Godot-Noa: offer to restore scenes that were lost when the editor crashed last time.
+		if (scene_recovery) {
+			scene_recovery->offer_recovery();
+		}
 	}
 }
 
@@ -4401,6 +4408,9 @@ int EditorNode::_next_unsaved_scene(bool p_valid_filename, int p_start) {
 void EditorNode::_exit_editor(int p_exit_code) {
 	exiting = true;
 	waiting_for_first_scan = false;
+	if (scene_recovery) {
+		scene_recovery->clear_all(); // Godot-Noa: a normal exit needs no crash backups.
+	}
 	resource_preview->stop(); // Stop early to avoid crashes.
 	_save_editor_layout();
 
@@ -9312,6 +9322,7 @@ EditorNode::EditorNode() {
 	main_vsplit->set_vertical(true);
 	main_vsplit->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	main_vbox->add_child(main_vsplit);
+	main_vbox->add_child(memnew(EditorStatusLine));
 
 	main_hsplit = memnew(DockSplitContainer);
 	main_hsplit->set_name("DockHSplitMain");
@@ -9735,6 +9746,12 @@ EditorNode::EditorNode() {
 	right_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	right_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	title_bar->add_child(right_spacer);
+
+	if (!cmdline_mode) {
+		// Not for command line runs (e.g. exporting): they must not touch the backups of an editor window that is open.
+		scene_recovery = memnew(EditorSceneRecovery);
+		add_child(scene_recovery);
+	}
 
 	right_menu_hb = memnew(HBoxContainer);
 	right_menu_hb->set_mouse_filter(Control::MOUSE_FILTER_STOP);

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LiveRecorder" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Records a viewport to an image, animation or video file while the game or the editor runs normally, with sound.
+	</brief_description>
+	<description>
+		[LiveRecorder] is the real-time counterpart of the Movie Maker (see [MovieCapture]): the game runs at its normal speed and the picture is taken after each drawn frame that the movie needs. The cost for the main thread is the read-back of the picture; compressing and writing happens on another thread. The movie has a constant frame rate: when the game is slower, the last picture is repeated; when the encoder cannot keep up, pictures are skipped. [method get_stats] tells how often that happened. The sound of the [code]Master[/code] bus is recorded and kept in step with the pictures.
+		The file extension chooses the writer, the same as for the Movie Maker: [code].png[/code] and [code].jpg[/code] (numbered files and a WAV file), [code].avi[/code], [code].ogv[/code] (editor builds), [code].gif[/code], [code].apng[/code], [code].webp[/code] (animated, no sound), and [code].mp4[/code], [code].mkv[/code], [code].webm[/code], [code].mov[/code] when an ffmpeg is installed (see [method MovieCapture.find_ffmpeg]). Settings of the writers are the project settings under [code]editor/movie_writer[/code].
+		Only one recording can run at a time, and not together with the Movie Maker. For the best quality (every frame fully rendered, motion blur, path tracing that has converged) use the Movie Maker.
+		[codeblock]
+		var rec := LiveRecorder.new()
+		rec.start("user://clip.webm", {"fps": 30, "size": Vector2i(1280, 720)})
+		await get_tree().create_timer(5.0).timeout
+		rec.stop()
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a dictionary with [code]recording[/code], [code]frames_captured[/code] (pictures taken), [code]frames_written[/code], [code]frames_repeated[/code] (the game was slower than the movie), [code]frames_skipped[/code] (the encoder was behind), [code]audio_underruns[/code], [code]size[/code], [code]seconds[/code] and [code]failed[/code].
+			</description>
+		</method>
+		<method name="is_recording" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] between [method start] and [method stop].
+			</description>
+		</method>
+		<method name="start">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Starts recording to [param path]. [param options] can have [code]size[/code] ([Vector2i], default: the size of the source; a source of another size is scaled and cropped), [code]fps[/code] (default 30), [code]source[/code] ([RID] of a viewport from [method Viewport.get_viewport_rid], default: the main window; in the editor, the viewports of [method EditorInterface.get_editor_viewport_3d] record the editor), [code]audio[/code] (default [code]true[/code]) and [code]max_queue[/code] (pictures waiting for the encoder, default 8). Returns [constant ERR_BUSY] if a recording runs already, [constant ERR_UNAVAILABLE] if no writer fits the file extension.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Stops recording, writes what is queued and closes the file.
+			</description>
+		</method>
+	</methods>
+</class>

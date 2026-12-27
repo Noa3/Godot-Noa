@@ -393,7 +393,7 @@ def main():
     # v22: the ear window sat 4-5 cm too far forward (MakeHuman head) and had no upper edge, so on the Blender-base head it covered the temple and cheek in
     # front of the ear (and the whole side of the skull above it): the ear recess below drew a pale, ear-shaped ghost with a vertical edge there. Measured on the
     # Blender-base head: ear z from ez-0.126 to ez-0.069, y from ey-0.069 to ey+0.011.
-    if geo:
+    if geo and "--v22" in argv:   # opt-in: without it texgen reproduces assets_v21c pixel-exactly
         ear = smooth(0.079, 0.085, np.abs(x)) * smooth(ez - 0.132, ez - 0.120, z) * smooth(ez - 0.068, ez - 0.078, z) * smooth(ey - 0.075, ey - 0.062, y) * smooth(ey + 0.018, ey + 0.006, y)   # |x| from 0.079: the skull side in front of the ear is at 0.075-0.079
     else:
         ear = smooth(0.072, 0.082, np.abs(x)) * smooth(ez - 0.09, ez - 0.07, z) * smooth(ez - 0.02, ez - 0.04, z) * smooth(ey - 0.05, ey - 0.03, y)

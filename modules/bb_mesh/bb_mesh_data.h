@@ -76,7 +76,8 @@ public:
 	void set_level_count(int p_v) { level_count = p_v; }
 	int get_level_count() const { return level_count; }
 
-	int get_cluster_count() const { return ranges.size() / 2; }
+	// The ranges and the bounds are set separately (also from scripts), only clusters that have both can be used.
+	int get_cluster_count() const { return MIN(ranges.size() / 2, bounds.size() / BOUNDS_STRIDE); }
 
 	// Builds the hierarchy from a mesh surface (triangles only).
 	static Ref<BBMeshData> build_from_mesh(const Ref<Mesh> &p_mesh, int p_surface = 0);

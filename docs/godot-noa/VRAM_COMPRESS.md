@@ -55,5 +55,8 @@ developer can see what a looser limit or a change in the project would gain.
 material_testers (Godot demo projects), BC7 against the lossless textures, dE76 / degrees / levels, 99th percentile:
 rock_albedo 2.8, sand_albedo 6.3, texture_bricks 5.3, texture_bricks_normal 7.7 degrees, wool_normal 8.5 degrees,
 sand_normal 9.1 degrees, sand_metal 5 levels, wool_albedo 11 (kept lossless with the default limits). 7 textures are
-converted with the default limits there: graphics memory 28.7 -> 7.2 MiB, file size 8.9 -> 7.2 MiB. Test:
-`tools/godot-noa/test_vram_compress.py`.
+converted with the default limits there: graphics memory 28.7 -> 7.2 MiB, file size 8.9 -> 7.2 MiB. The same
+13 material screenshots (Forward+, lavapipe) differ from the lossless ones by PSNR 57 to 85 dB (largest single pixel
+difference 33 of 255, in the rock material). Skies were not measured on a full size picture here (BC6H in the debug
+build is too slow); the test uses a small sky (error 0.02 stops against a limit of 0.25), and an earlier measurement
+on a crop gave 53 dB. Test: `tools/godot-noa/test_vram_compress.py`.

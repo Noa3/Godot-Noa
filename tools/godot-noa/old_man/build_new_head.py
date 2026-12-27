@@ -14,7 +14,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 import bpy  # noqa: E402
-import numpy as np  # noqa: E402
+import numpy as np
+from PIL import Image  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 import build_character as bcm  # noqa: E402
@@ -261,6 +262,23 @@ def main():
     shirt.modifiers.clear(); shirt.data = me2
     print("shirt", len(me2.vertices), len(me2.polygons))
     hd = bpy.data.objects["Head"]
+    if "--sweat-uv" in argv:   # non-overlapping UV2 (cylinder) + friction / rate masks for the sweat simulation; replaces the UV1 copy used by the std detail layer
+        import sweat_uv
+        tex_dir_ = argv[argv.index("--sweat-uv") + 1]
+        uv2v = sweat_uv.cylinder_uv(co_b)
+        u2 = hd.data.uv_layers.new(name="UV2")
+        u2.data.foreach_set("uv", uv2v[q.ravel()].astype(np.float32).ravel())
+        hd.data.uv_layers.active = hd.data.uv_layers["UVMap"]
+        uv1v = np.zeros((len(co_b), 2))
+        uv1v[q.ravel()] = uv.reshape(-1, 2)
+        ao_ = np.asarray(Image.open(os.path.join(tex_dir_, "skin_ao.png")).convert("L"), np.float32) / 255.0
+        hp = []
+        for ho in hair_objs:
+            if ho.name in ("Hair", "Beard", "Brows"):
+                vv = np.array([v.co[:] for v in ho.data.vertices])
+                hp.append((vv[0::2] + vv[1::2]) * 0.5)
+        info = sweat_uv.make_masks(co_b, uv2v, uv1v, np.concatenate(hp), ao_, 0.7842, 0.709, out, 4096)
+        print("sweat masks", info)
     if "UV2" not in hd.data.uv_layers:   # copy for the tiled pore detail layer (StandardMaterial3D detail uses UV2)
         u2 = hd.data.uv_layers.new(name="UV2")
         u2.data.foreach_set("uv", np.array([l.uv[:] for l in hd.data.uv_layers["UVMap"].data]).flatten())

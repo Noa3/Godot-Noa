@@ -225,6 +225,21 @@ group_uniforms fuzz;
 uniform float fuzz : hint_range(0.0, 1.0, 0.01) = 0.25;
 
 // The pore tiles repeat over the mesh UV (not scaled by uv_scale, as before); the region weights use the same UV.
+#ifdef SKIN_SWEAT
+group_uniforms sweat;
+// Sweat layer (SkinMaterial.sweat_enabled, filled by the SkinSweat node): one RGBA8 map in UV2, which must not overlap on the head.
+// R, G = normal x, y of the water surface (0.5 = flat); B = time of the last wetting in units of sweat_time_window; A = wetness.
+uniform sampler2D sweat_map : filter_linear, repeat_disable, hint_default_black;
+uniform float sweat_time = 0.0;
+uniform float sweat_time_window = 600.0;
+uniform float sweat_dry_time = 25.0;
+uniform float sweat_relief : hint_range(0.0, 2.0, 0.01) = 1.0;
+uniform float sweat_edge_darkening : hint_range(0.0, 0.5, 0.01) = 0.06;
+uniform float sweat_roughness : hint_range(0.0, 0.3, 0.005) = 0.04;
+uniform float sweat_trail_gloss : hint_range(0.0, 1.0, 0.01) = 0.35;
+uniform float sweat_sheen : hint_range(0.0, 1.0, 0.01) = 0.9;
+#endif
+
 vec3 skin_detail(vec2 uv) {
 	vec2 duv = uv * detail_scale;
 	vec3 d = texture(detail_normal_texture, duv).rgb * 2.0 - 1.0;
@@ -298,6 +313,42 @@ void fragment() {
 		CLEARCOAT_ROUGHNESS = oil_roughness;
 	}
 
+#ifdef SKIN_SWEAT
+	{
+		vec4 sw = texture(sweat_map, UV2);
+		float wet = sw.a * exp(-max(sweat_time - sw.b * sweat_time_window, 0.0) / sweat_dry_time);
+		if (wet > 0.01) {
+			vec2 nxy = (sw.rg * 2.0 - 1.0) * sweat_relief;
+			float nz = sqrt(max(1.0 - dot(nxy, nxy), 0.05));
+			// Tangent frame of UV2 from the derivatives (the map is in UV2, the mesh tangents belong to UV).
+			vec3 dp1 = dFdx(VERTEX);
+			vec3 dp2 = dFdy(VERTEX);
+			vec2 duv1 = dFdx(UV2);
+			vec2 duv2 = dFdy(UV2);
+			vec3 dp2perp = cross(dp2, NORMAL);
+			vec3 dp1perp = cross(NORMAL, dp1);
+			vec3 tu = dp2perp * duv1.x + dp1perp * duv2.x;
+			vec3 tv = dp2perp * duv1.y + dp1perp * duv2.y;
+			float invmax = inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
+			vec3 nv = normalize(tu * invmax * nxy.x - tv * invmax * nxy.y + NORMAL * nz);   // the map's G channel points to -v
+			float body = smoothstep(0.75, 0.98, wet);
+			float gloss = smoothstep(0.03, 0.3, wet);
+			// How many map texels one pixel covers: beads smaller than a pixel must not darken the skin around them.
+			float texels = length(vec2(duv1.x, duv2.x)) * float(textureSize(sweat_map, 0).x);
+			float res_fade = 1.0 / max(texels, 1.0);
+			float edge = smoothstep(0.12, 0.5, length(nxy));
+			NORMAL = normalize(mix(NORMAL, nv, 0.6 * body));
+			ALBEDO *= 1.0 - sweat_edge_darkening * edge * body * res_fade;
+			ROUGHNESS = mix(mix(ROUGHNESS, max(ROUGHNESS * 0.5, sweat_roughness), gloss * sweat_trail_gloss), sweat_roughness, body);
+			float coat = sweat_sheen * smoothstep(0.5, 0.95, wet);
+			if (coat > 0.0) {
+				CLEARCOAT = coat;
+				CLEARCOAT_ROUGHNESS = 0.03;
+			}
+		}
+	}
+#endif
+
 	float region_sss = texture(sss_mask, uv).r;
 	SSS_STRENGTH = sss_strength * region_sss;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
@@ -314,6 +365,35 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.5;
 }
 )GDSHADER";
+
+// The sweat layer is a second shader of the same class, so skin without sweat does not pay for it (no extra texture read, no UV2 needed).
+static CharString skin_sweat_code;
+
+void SkinMaterial::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_sweat_enabled", "enabled"), &SkinMaterial::set_sweat_enabled);
+	ClassDB::bind_method(D_METHOD("is_sweat_enabled"), &SkinMaterial::is_sweat_enabled);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "sweat_enabled"), "set_sweat_enabled", "is_sweat_enabled");
+}
+
+void SkinMaterial::set_sweat_enabled(bool p_enabled) {
+	if (sweat_enabled == p_enabled) {
+		return;
+	}
+	sweat_enabled = p_enabled;
+	if (sweat_enabled) {
+		if (skin_sweat_code.length() == 0) {
+			skin_sweat_code = (String("#define SKIN_SWEAT\n") + String::utf8(skin_shader_code)).utf8();
+		}
+		_use_shader(SNAME("SkinMaterialSweat"), skin_sweat_code.get_data());
+	} else {
+		_use_shader(SNAME("SkinMaterial"), skin_shader_code);
+	}
+	notify_property_list_changed();
+}
+
+bool SkinMaterial::is_sweat_enabled() const {
+	return sweat_enabled;
+}
 
 SkinMaterial::SkinMaterial() {
 	_use_shader(SNAME("SkinMaterial"), skin_shader_code);

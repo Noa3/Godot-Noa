@@ -2549,6 +2549,7 @@ void RenderingServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("light_directional_set_shadow_mode", "light", "mode"), &RenderingServer::light_directional_set_shadow_mode);
 	ClassDB::bind_method(D_METHOD("light_directional_set_blend_splits", "light", "enable"), &RenderingServer::light_directional_set_blend_splits);
+	ClassDB::bind_method(D_METHOD("light_directional_set_split_mode", "light", "mode"), &RenderingServer::light_directional_set_split_mode);
 	ClassDB::bind_method(D_METHOD("light_directional_set_sky_mode", "light", "mode"), &RenderingServer::light_directional_set_sky_mode);
 
 	ClassDB::bind_method(D_METHOD("light_area_set_size", "light", "size"), &RenderingServer::light_area_set_size);
@@ -2607,6 +2608,10 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_2_SPLITS);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS);
+
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_MANUAL);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_AUTOMATIC);
 
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_ONLY);
@@ -3802,6 +3807,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile", 0);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/16_bits", true);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/narrow_split_blend"), false);
+	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/automatic_splits", false);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);
@@ -3817,6 +3823,7 @@ void RenderingServer::init() {
 	// Number of commands that can be drawn per frame.
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/gl_compatibility/item_buffer_size", PROPERTY_HINT_RANGE, "128,1048576,1"), 16384);
 	GLOBAL_DEF_RST("rendering/gl_compatibility/linear_shadowed_light_sum", false);
+	GLOBAL_DEF_RST("rendering/gl_compatibility/hdr_look", false);
 
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/enabled", true);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/compress", true);
@@ -3957,6 +3964,8 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
+	// Read every frame by the path tracing renderer, so it has to exist in every build (the strict validation setting is registered with its checks in dev builds).
+	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/scene_request_test"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/denoiser_quality", PROPERTY_HINT_ENUM, "Low (fast),Medium,High"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_max_ticks", PROPERTY_HINT_RANGE, "1,10000000,1,or_greater"), 100000.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.35);

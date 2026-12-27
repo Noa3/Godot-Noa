@@ -52,6 +52,7 @@ private:
 	float glow_hdr_bleed_threshold = 1.0;
 	float glow_hdr_bleed_scale = 2.0;
 	float glow_hdr_luminance_cap = 12.0;
+	float level_weights[7] = { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 };
 
 	// Use for full-screen effects. Slightly more efficient than screen_quad as this eliminates pixel overdraw along the diagonal.
 	GLuint screen_triangle = 0;
@@ -64,6 +65,9 @@ public:
 		Size2i size;
 		GLuint color = 0;
 		GLuint fbo = 0;
+		// Wide glow only: the weighted sum of this level and all smaller ones.
+		GLuint result_color = 0;
+		GLuint result_fbo = 0;
 	};
 
 	static Glow *get_singleton();
@@ -77,6 +81,11 @@ public:
 	void set_glow_hdr_bleed_threshold(float p_threshold) { glow_hdr_bleed_threshold = p_threshold; }
 	void set_glow_hdr_bleed_scale(float p_scale) { glow_hdr_bleed_scale = p_scale; }
 	void set_glow_hdr_luminance_cap(float p_cap) { glow_hdr_luminance_cap = p_cap; }
+	void set_level_weights(const Vector<float> &p_weights) {
+		for (int i = 0; i < 7; i++) {
+			level_weights[i] = i < p_weights.size() ? p_weights[i] : 0.0f;
+		}
+	}
 
 	void process_glow(GLuint p_source_color, Size2i p_size, const Level *p_glow_buffers, uint32_t p_view = 0, bool p_use_multiview = false);
 };

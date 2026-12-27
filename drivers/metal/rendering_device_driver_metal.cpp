@@ -2805,6 +2805,8 @@ bool RenderingDeviceDriverMetal::has_feature(Features p_feature) {
 			return true;
 		case SUPPORTS_POINT_SIZE:
 			return true;
+		case SUPPORTS_DEPTH_CLAMP:
+			return true;
 		case SUPPORTS_FRAMEBUFFER_DEPTH_RESOLVE:
 			return device_properties->features.supports_msaa_depth_resolve;
 		case SUPPORTS_RASTERIZATION_RATE_MAP: {

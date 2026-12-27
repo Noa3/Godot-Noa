@@ -1,0 +1,245 @@
+extends Node3D
+
+# Strand hair shading checks (shader tests/hair_strands/strand_hair.gdshader, the same code as StrandHairMaterial).
+# Scenes (--scene=<name>, default lobes):
+#   lobes:  one wide ribbon, strand along the screen's vertical axis, a directional light swept in inclination; prints the rendered
+#           brightness next to an independent GDScript evaluation of the same hair model ("HAIR lobes theta=.. rendered=.. model=.. ratio=..",
+#           the ratio is constant when the shader does what it should) and the position of the highlight peak.
+#   rotate: the same ribbon and light turned by 40 degrees about the view axis: the picture must not change (strand direction from derivatives).
+#   thin:   a fan of strands far thinner than a pixel; prints mean brightness and the pixel-to-pixel noise for min_width_pixels 0 and 1.2.
+# Options: --frames=N  --rough=F  --tilt=F
+
+const SHADER := preload("res://strand_hair.gdshader")
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+
+func _lin(img: Image, x: int, y: int, r := 2) -> Color:
+	var c := Vector3()
+	var n := 0
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var p := img.get_pixel(x + dx, y + dy).srgb_to_linear()
+			c += Vector3(p.r, p.g, p.b)
+			n += 1
+	c /= n
+	return Color(c.x, c.y, c.z)
+
+func _material(args: PackedStringArray) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SHADER
+	m.set_shader_parameter("use_vertex_color", false)
+	m.set_shader_parameter("root_darkening", 0.0)
+	m.set_shader_parameter("primary_roughness", 0.3)
+	m.set_shader_parameter("cuticle_tilt_degrees", 3.0)
+	m.set_shader_parameter("hair_color", Color(0.45, 0.30, 0.18))
+	m.set_shader_parameter("diffuse_strength", 0.0)   # the lobes only
+	m.set_shader_parameter("scatter", 0.0)
+	for a in args:
+		if a.begins_with("--rough="):
+			m.set_shader_parameter("primary_roughness", float(a.substr(8)))
+		elif a.begins_with("--tilt="):
+			m.set_shader_parameter("cuticle_tilt_degrees", float(a.substr(7)))
+	return m
+
+# Independent evaluation of the model (same formulas as the shader, written out in plain floats). T, L, V are unit vectors.
+func _model(T: Vector3, L: Vector3, V: Vector3, hair: Color, rough: float, tilt_deg: float) -> Vector3:
+	var sin_i := clampf(L.dot(T), -1.0, 1.0)
+	var sin_o := clampf(V.dot(T), -1.0, 1.0)
+	var ti := asin(sin_i)
+	var to := asin(sin_o)
+	var th := 0.5 * (ti + to)
+	var cos_d := cos(0.5 * (ti - to))
+	var lp := L - T * sin_i
+	var vp := V - T * sin_o
+	var cos_phi := lp.dot(vp) / maxf(lp.length() * vp.length(), 1e-6)
+	var chp := sqrt(maxf(0.5 + 0.5 * cos_phi, 0.0))
+	var cos_i := sqrt(maxf(1.0 - sin_i * sin_i, 0.0))
+	var beta := lerpf(0.035, 0.35, rough)
+	var alpha := deg_to_rad(tilt_deg)
+	var g := func(w: float, x: float) -> float: return exp(-0.5 * x * x / (w * w)) / (w * 2.5066283)
+	var m_r: float = g.call(beta, th + 2.0 * alpha)
+	var m_tt: float = g.call(0.5 * beta, th - alpha)
+	var m_trt: float = g.call(2.0 * beta, th - 4.0 * alpha)
+	var n_r := 0.25 * chp
+	var n_tt := exp(-3.65 * cos_phi - 3.98)
+	var n_trt := exp(17.0 * cos_phi - 16.78)
+	var sch := func(f0: float, c: float) -> float:
+		var m := 1.0 - clampf(c, 0.0, 1.0)
+		return f0 + (1.0 - f0) * pow(m, 5.0)
+	var f_r: float = sch.call(0.0465, cos_d * chp)
+	var f_in: float = sch.call(0.0465, cos_d * 0.5)
+	var e := 0.8 / maxf(cos_d, 0.2)
+	var trans := Vector3(pow(maxf(hair.r, 0.002), e), pow(maxf(hair.g, 0.002), e), pow(maxf(hair.b, 0.002), e))
+	var a_tt := trans * (1.0 - f_r) * (1.0 - f_r)
+	var a_trt := trans * trans * (1.0 - f_r) * (1.0 - f_r) * f_in
+	var inv_cos2 := 1.0 / maxf(cos_d * cos_d, 0.05)
+	var spec := Vector3.ONE * (f_r * m_r * n_r * 4.0)
+	spec += a_tt * m_tt * n_tt
+	spec += a_trt * m_trt * n_trt
+	return spec * inv_cos2 * cos_i
+
+func _setup(args: PackedStringArray, rot_deg := 0.0) -> Dictionary:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0, 0, 0)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 0, 4)
+	cam.fov = 20
+	add_child(cam)
+	var light := DirectionalLight3D.new()
+	light.shadow_enabled = false
+	add_child(light)
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	mi.mesh = q
+	mi.material_override = _material(args)
+	mi.rotation = Vector3(0, 0, deg_to_rad(rot_deg))
+	add_child(mi)
+	return {"cam": cam, "light": light, "mat": mi.material_override}
+
+func _lobes(args: PackedStringArray, frames: int, rot_deg := 0.0) -> void:
+	var s := _setup(args, rot_deg)
+	var light: DirectionalLight3D = s["light"]
+	var mat: ShaderMaterial = s["mat"]
+	var rough := float(mat.get_shader_parameter("primary_roughness"))
+	var tilt := float(mat.get_shader_parameter("cuticle_tilt_degrees"))
+	var hair: Color = (mat.get_shader_parameter("hair_color") as Color)
+	var best := -1.0
+	var best_theta := 0.0
+	var rot := Basis(Vector3(0, 0, 1), deg_to_rad(rot_deg))
+	for theta in [-60, -40, -25, -15, -8, 0, 8, 15, 25, 40, 60]:
+		# light direction towards the light: 40 degrees azimuth from the camera side, inclined by theta along the strand (screen up = -tangent)
+		var L := rot * Vector3(sin(deg_to_rad(40.0)) * cos(deg_to_rad(theta)), sin(deg_to_rad(theta)), cos(deg_to_rad(40.0)) * cos(deg_to_rad(theta))).normalized()
+		light.look_at_from_position(L * 5.0, Vector3.ZERO, Vector3.UP if absf(L.y) < 0.99 else Vector3.RIGHT)
+		light.light_energy = 1.0
+		await _frames(frames)
+		var img := get_viewport().get_texture().get_image()
+		var c := _lin(img, img.get_width() / 2, img.get_height() / 2)
+		var T := rot * Vector3(0, -1, 0)   # QuadMesh V runs downwards: the strand points down on the screen
+		var V := Vector3(0, 0, 1)
+		var spec := _model(T, L, V, hair, rough, tilt)
+		print("HAIR %s theta=%d rendered=(%.4f, %.4f, %.4f) model_spec=(%.4f, %.4f, %.4f) ratio=%.3f" % ["lobes" if rot_deg == 0.0 else "rotate", theta, c.r, c.g, c.b, spec.x, spec.y, spec.z, c.r / maxf(spec.x, 1e-6)])
+		if c.r > best:
+			best = c.r
+			best_theta = theta
+	print("HAIR lobes peak_at_theta=%d" % best_theta)
+	get_tree().quit()
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var frames := 6
+	var scene := "lobes"
+	for a in args:
+		if a.begins_with("--frames="):
+			frames = int(a.substr(9))
+		elif a.begins_with("--scene="):
+			scene = a.substr(8)
+	match scene:
+		"lobes":
+			await _lobes(args, frames)
+		"rotate":
+			await _lobes(args, frames, 40.0)
+		"thin":
+			await _thin(args, frames)
+
+# Scene thin: strands far thinner than a pixel. One fan of ribbons (each 0.00028 m wide, 3 m from the camera), seen with and without
+# min_width_pixels. The mean brightness must stay about the same (coverage), the noise between neighboring pixels must drop.
+func _thin(args: PackedStringArray, frames: int) -> void:
+	var results := []
+	var widths := [0.0, 1.2]
+	for a in args:
+		if a.begins_with("--widths="):
+			widths = Array(a.substr(9).split_floats(","))
+	for min_px in widths:
+		var root := Node3D.new()
+		add_child(root)
+		var env := Environment.new()
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0, 0, 0)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(1, 1, 1)
+		env.ambient_light_energy = 1.0
+		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		var we := WorldEnvironment.new()
+		we.environment = env
+		root.add_child(we)
+		var cam := Camera3D.new()
+		cam.position = Vector3(0, 0, 3)
+		cam.fov = 17
+		root.add_child(cam)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		var n_strands := 600
+		for a in args:
+			if a.begins_with("--strands="):
+				n_strands = int(a.substr(10))
+		var wid := 0.00028
+		for s in n_strands:
+			var x0 := rng.randf_range(-0.12, 0.12)
+			var z0 := rng.randf_range(-0.01, 0.01)
+			var lean := rng.randf_range(-0.15, 0.15)
+			var pts := 12
+			for i in pts - 1:
+				var verts := []
+				for k in 2:
+					var v := float(i + k) / (pts - 1)
+					var c := Vector3(x0 + lean * v * 0.2, 0.12 - 0.24 * v, z0)
+					verts.append([c - Vector3(wid * 0.5, 0, 0), c + Vector3(wid * 0.5, 0, 0), v])
+				var q := [verts[0][0], verts[0][1], verts[1][1], verts[1][0]]
+				var uvs := [Vector2(1, verts[0][2]), Vector2(-1, verts[0][2]), Vector2(-1, verts[1][2]), Vector2(1, verts[1][2])]   # +1 on the side in direction cross(tangent, normal) = -X here
+				for tri in [[0, 1, 2], [0, 2, 3]]:
+					for idx in tri:
+						st.set_normal(Vector3(0, 0, 1))
+						st.set_tangent(Plane(Vector3(0, -1, 0), 1.0))
+						st.set_uv(Vector2(0.5, uvs[idx].y))
+						st.set_uv2(Vector2(uvs[idx].x, 0))
+						st.add_vertex(q[idx])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		var m := _material(args)
+		m.set_shader_parameter("min_width_pixels", min_px)
+		m.set_shader_parameter("strand_width", wid)
+		m.set_shader_parameter("tip_width_scale", 1.0)
+		m.set_shader_parameter("diffuse_strength", 1.0)
+		m.set_shader_parameter("scatter", 1.0)
+		m.set_shader_parameter("hair_color", Color(1, 1, 1))
+		mi.material_override = m
+		root.add_child(mi)
+		for a in args:
+			if a.begins_with("--msaa="):
+				get_viewport().msaa_3d = {"2": Viewport.MSAA_2X, "4": Viewport.MSAA_4X, "8": Viewport.MSAA_8X}[a.substr(7)]
+		await _frames(frames)
+		var img := get_viewport().get_texture().get_image()
+		if "--save" in args:
+			img.save_png("/tmp/hair_thin_%d.png" % int(min_px * 10))
+		var total := 0.0
+		for y in img.get_height():
+			for x in img.get_width():
+				total += img.get_pixel(x, y).srgb_to_linear().r
+		var sum := 0.0
+		var sq := 0.0
+		var n := 0
+		var cx := img.get_width() / 2
+		var cy := img.get_height() / 2
+		for y in range(cy - 60, cy + 60):
+			for x in range(cx - 60, cx + 60):
+				var a := img.get_pixel(x, y).srgb_to_linear().r
+				var b := img.get_pixel(x + 1, y).srgb_to_linear().r
+				sum += a
+				sq += (a - b) * (a - b)
+				n += 1
+		print("HAIR thin min_width_pixels=%.1f mean=%.4f neighbour_rms_diff=%.4f image_sum=%.1f" % [min_px, sum / n, sqrt(sq / n), total])
+		root.queue_free()
+		await get_tree().process_frame
+	get_tree().quit()

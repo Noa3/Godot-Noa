@@ -1,11 +1,11 @@
 shader_type spatial;
-// cull_disabled on purpose: the ground must show no matter how a GPU or a
-// render target flips the triangle winding.
-render_mode cull_disabled, specular_schlick_ggx;
+// Single sided: the grid in terrain.gd is wound clockwise seen from above.
+render_mode cull_back, specular_schlick_ggx;
 
 uniform highp vec3 sun_dir = vec3(-0.6, 0.2, -0.77);
-uniform highp vec3 sand_light : source_color = vec3(0.93, 0.7, 0.42);
-uniform highp vec3 sand_dark : source_color = vec3(0.66, 0.38, 0.2);
+uniform highp vec3 sand_light : source_color = vec3(0.84, 0.66, 0.46);
+uniform highp vec3 sand_dark : source_color = vec3(0.5, 0.36, 0.25);
+uniform highp float debug_tint = 0.0;
 uniform highp float arena_radius = 440.0;
 uniform highp vec2 ring = vec2(0.0, 100000.0);
 uniform highp vec2 cam_xz = vec2(0.0);
@@ -47,13 +47,13 @@ void vertex() {
 void fragment() {
 	highp vec3 n = normalize(v_wnormal);
 	highp float dist = length(VERTEX);
-	highp float fade = 1.0 - smoothstep(8.0, 75.0, dist);
+	highp float fade = 1.0 - smoothstep(10.0, 120.0, dist);
 	highp float fade_near = 1.0 - smoothstep(10.0, 90.0, dist);
 	// Wind ripples: crests that bend slowly, perpendicular to the wind.
 	highp vec2 wind = vec2(0.82, 0.57);
 	highp vec2 perp = vec2(-wind.y, wind.x);
 	highp float bend = 2.6 * sin(dot(v_wpos.xz, perp) * 0.11) + 1.4 * sin(dot(v_wpos.xz, wind) * 0.05 + 2.0);
-	highp float ph = dot(v_wpos.xz, wind) * 5.2 + bend * 2.2;
+	highp float ph = dot(v_wpos.xz, wind) * 4.4 + bend * 2.2;
 	highp float rip = sin(ph) + 0.35 * sin(ph * 2.0 + 1.0);
 	highp float drip = cos(ph) + 0.7 * cos(ph * 2.0 + 1.0);
 	// Grain from a tiled noise texture: two scales, so it works near and far.
@@ -61,7 +61,7 @@ void fragment() {
 	highp vec3 g2 = texture(grain_tex, v_wpos.xz * 0.031 + 0.3).rgb;
 	highp float flat_up = smoothstep(0.35, 0.95, n.y);
 	highp vec3 nw = n;
-	nw.xz += wind * drip * 0.1 * fade * flat_up * (0.4 + 1.2 * g2.b);
+	nw.xz += wind * drip * 0.15 * fade * flat_up * (0.4 + 1.2 * g2.b);
 	nw.xz += (g1.rg - 0.5) * 0.42 * fade_near;
 	nw.xz += (g2.rg - 0.5) * 0.18 * fade;
 	nw = normalize(nw);
@@ -71,7 +71,7 @@ void fragment() {
 	highp float patch_n = 0.5 + 0.5 * sin(v_wpos.x * 0.021 + sin(v_wpos.z * 0.017) * 2.0) * sin(v_wpos.z * 0.013 + 1.0);
 	highp vec3 col = mix(sand_dark, sand_light, clamp(0.18 + hn * 0.6 + patch_n * 0.3 + (g2.b - 0.5) * 0.35, 0.0, 1.0));
 	// Ripple troughs are darker, crests catch the light.
-	col *= 1.0 - 0.07 * (0.5 - 0.5 * rip) * fade * (0.4 + 1.2 * g2.b);
+	col *= 1.0 - 0.13 * (0.5 - 0.5 * rip) * fade * (0.4 + 1.2 * g2.b);
 	col *= 0.9 + 0.2 * g1.b * fade_near + 0.1 * g2.b;
 	// Lee side of the dunes: a touch colder and darker, which gives the sun-and-shade look.
 	highp float lee = clamp(dot(n, normalize(-sun_dir)) * -1.0 + 0.0, 0.0, 1.0);
@@ -82,6 +82,7 @@ void fragment() {
 	highp float r = length(v_wpos.xz);
 	highp float wall = smoothstep(arena_radius - 40.0, arena_radius + 10.0, r);
 	col = mix(col, vec3(0.5, 0.3, 0.18), wall * 0.6);
+	col = mix(col, vec3(1.0, 0.0, 1.0), debug_tint);
 	ALBEDO = col;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.12;

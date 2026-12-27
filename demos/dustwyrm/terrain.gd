@@ -52,13 +52,14 @@ static func _grid(cells: int, cell: float) -> ArrayMesh:
 			var b := a + 1
 			var c := a + n
 			var d := c + 1
-			# Counter-clockwise seen from above so the top face is the front face.
+			# Godot's front faces are clockwise: seen from above (x right, z down the
+			# screen) a -> b -> c runs clockwise, so the top of the ground is the front.
 			idx[k] = a
-			idx[k + 1] = c
-			idx[k + 2] = b
+			idx[k + 1] = b
+			idx[k + 2] = c
 			idx[k + 3] = b
-			idx[k + 4] = c
-			idx[k + 5] = d
+			idx[k + 4] = d
+			idx[k + 5] = c
 			k += 6
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -141,6 +142,11 @@ static func _make_grain() -> ImageTexture:
 			out.set_pixel(x, y, Color(clampf(rr, 0.0, 1.0), rng.randf(), clampf(bb, 0.0, 1.0)))
 	out.generate_mipmaps()
 	return ImageTexture.create_from_image(out)
+
+
+func set_debug(on: bool) -> void:
+	_sand_near.set_shader_parameter("debug_tint", 1.0 if on else 0.0)
+	_sand_far.set_shader_parameter("debug_tint", 1.0 if on else 0.0)
 
 
 func follow(p: Vector3) -> void:

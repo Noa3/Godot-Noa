@@ -116,7 +116,7 @@ func _save_cfg() -> void:
 
 func _build_world() -> void:
 	sun = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.68, 0.42)
+	sun.light_color = Color(1.0, 0.78, 0.58)
 	sun.light_energy = 2.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -140,8 +140,8 @@ func _build_world() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 5.0
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.93, 0.64, 0.42)
-	env.fog_density = 0.0017
+	env.fog_light_color = Color(0.82, 0.64, 0.48)
+	env.fog_density = 0.0024
 	env.fog_sky_affect = 0.4
 	env.glow_enabled = true
 	env.glow_intensity = 0.8
@@ -157,6 +157,11 @@ func _build_world() -> void:
 	terrain = Terrain.new()
 	add_child(terrain)
 	terrain.setup(SUN_DIR)
+	if OS.has_feature("web"):
+		# ?dbg=ground paints the terrain magenta, for the automatic "is there ground?" check
+		var q := str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('dbg') || ''"))
+		if q == "ground":
+			terrain.set_debug(true)
 
 	view = WormView.new()
 	add_child(view)

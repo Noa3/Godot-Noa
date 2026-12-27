@@ -1,10 +1,10 @@
 shader_type sky;
 
 uniform vec3 sun_dir = vec3(-0.6, 0.2, -0.77);
-uniform vec3 horizon_col : source_color = vec3(0.98, 0.66, 0.4);
-uniform vec3 mid_col : source_color = vec3(0.78, 0.52, 0.4);
+uniform vec3 horizon_col : source_color = vec3(0.88, 0.68, 0.5);
+uniform vec3 mid_col : source_color = vec3(0.72, 0.55, 0.44);
 uniform vec3 zenith_col : source_color = vec3(0.3, 0.32, 0.42);
-uniform vec3 ground_col : source_color = vec3(0.72, 0.46, 0.28);
+uniform vec3 ground_col : source_color = vec3(0.6, 0.45, 0.32);
 
 void sky() {
 	vec3 d = normalize(EYEDIR);

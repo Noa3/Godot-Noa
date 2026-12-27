@@ -21,8 +21,8 @@ const NAMES := [
 	"Kaito", "Mara", "Sundar", "Elan", "Rhea", "Tobias", "Noor", "Jasper", "Veyra", "Dorn", "Anouk", "Halim",
 ]
 const SKINS := [
-	Color(0.84, 0.74, 0.56), Color(0.72, 0.58, 0.42), Color(0.66, 0.63, 0.6), Color(0.8, 0.52, 0.36),
-	Color(0.62, 0.64, 0.46), Color(0.52, 0.55, 0.62), Color(0.88, 0.8, 0.68),
+	Color(0.84, 0.74, 0.56), Color(0.7, 0.55, 0.4), Color(0.62, 0.55, 0.48), Color(0.78, 0.5, 0.34),
+	Color(0.6, 0.58, 0.44), Color(0.5, 0.45, 0.42), Color(0.88, 0.8, 0.68),
 ]
 const CLOAKS := [
 	Color(0.15, 0.5, 0.52), Color(0.72, 0.16, 0.18), Color(0.25, 0.28, 0.62), Color(0.52, 0.2, 0.46),

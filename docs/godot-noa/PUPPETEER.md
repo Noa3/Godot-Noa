@@ -379,6 +379,34 @@ mesh vertices 77 us (of which the warp loop 57 us before `vec2_warp`, now native
 Phones are slower than this machine by a factor not measured here; the figures to watch are the draw calls and the masks,
 which cost an offscreen pass each in a clip group.
 
+## Speaking figures and a calm idle (0.13.0)
+
+Noa pointed at [layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio) (MIT) as something that may do part of
+this better. Compared with Puppeteer it does better: lip sync from a vowel analysis of the sound (ours only followed the loudness of
+an audio bus, live and a little late), cue files for speech (expression and motion at times), a calm idle, and chain physics.
+It does not apply to us: its Python toolkit and the AI-assisted rigging (we have the helper), the OBS output, and its sample model
+(Touhou fan art with its own licence, no redistribution, no AI training): **never copied**, only the MIT code is used.
+
+What was taken over (in GDScript, tested):
+
+- `PuppeteerLipTrack` reads vowel files (format version 1, see the addon README) and also measures the loudness of a WAV itself
+  (100 frames per second, scaled by the 95th percentile, 0.877 decay per frame), then builds the mouth with windows centred on each
+  moment, so smoothing adds no delay: open, wide, round per vowel (a/i/u/e/o shapes), contrast 3 on the weights, release compensation
+  0.076, silence below 0.03, close marks that shut the mouth with a flank of the window on either side, and a 20 ms lead.
+- `PuppeteerSpeechCues` parses the cue list; a bad entry (or only the bad part of an entry with two parts) is dropped with a
+  warning, so one typo does not silence the line. Unknown expression and motion names are checked against the figure.
+- `PuppeteerSpeaker` plays the sound on its own player, takes the playback position with the mixer time and the output latency
+  into account, drives the figure through `PuppeteerFigure.set_voice` and plays the cues. The expression from before comes back.
+- `PuppeteerFigure.calm_idle` (own implementation of the idea): glances where the eyes lead and the head follows 0.25 s later,
+  gestures between glances (tilt, nod, shake), rests of 2.5 to 6 s, off while the mouse is followed or a motion plays. Time-based:
+  critically damped springs solved exactly, and actions start at their nominal time, so it is the same at 30, 60 and 144 fps and a
+  3 s frame does not throw the head. Off by default; existing figures are unchanged.
+
+`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of layered-avatar-studio, of
+mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).
+`tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
+need a vowel file with `vol` (only WAV can be measured).
+
 ## Not done yet
 
 Chain physics from `.iki` (only if a real figure uses them or hair and tails clearly gain over the springs we have; none of the example models does), `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

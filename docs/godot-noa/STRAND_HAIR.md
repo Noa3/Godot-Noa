@@ -13,6 +13,26 @@ Neue Klasse im Modul `material_types` (`StrandHairMaterial`, ein `ShaderPresetMa
 - V wächst von der Wurzel zur Spitze (`tip_at_v_one`).
 - Nur für `min_width_pixels` > 0: `ARRAY_TANGENT` mit der Strähnenrichtung in xyz (Modellraum, Wurzel zur Spitze) und `ARRAY_TEX_UV2` mit x = +1 an der Bandseite, die in Richtung `cross(Tangente, Normale)` liegt, -1 an der anderen. `strand_width` und `tip_width_scale` müssen die Breite im Mesh angeben (0,28 mm, Spitze 0,07).
 
+## Kontrast: Variation je Strähne und gebackene Verdeckung
+
+Nur mit Mittelwert-Helligkeit abgestimmt wirkt Haar wie ein gleichmäßiger Schleier (Bart im Cloud-Test: Hochpass-Streuung 0,045 gegen 0,101 bei Cycles, 99-Prozent-Wert 0,65 gegen 0,91, keine dunklen Lücken). Zwei Schalter, beide aus (0), bestehende Materialien bleiben gleich:
+
+- `strand_variation`: jede Strähne bekommt eigene Helligkeit (Faktor 0,35 bis 1,65, Mittel 1) und leicht andere Kutikula-Neigung, aus `UV.x` (im Mesh je Strähne konstant, zufällig).
+- `occlusion_strength` / `occlusion_power`: Verdeckung aus `COLOR.a` (1 = offen, 0 = tief im Haar). Sie dunkelt alle Strähnenlichter und das Umgebungslicht ab. Strähnen von 0,3 mm sind in einer Schattenkarte kleiner als ein Texel, deshalb wird die Verdeckung ins Mesh gebacken statt per Schattenkarte berechnet.
+
+Was das Inhaltsskript schreiben muss: `COLOR.a = exp(-tau)` mit `tau = k * Summe der Strähnensegmente in den Zellen entlang eines Strahls`. Der Strahl startet am Vertex und läuft von der Haut weg (Hautnormale an der Wurzel, ersatzweise vom Kopfmittelpunkt weg), 8 Schritte von 3 mm; gezählt wird in einem Gitter mit 3 mm Zellen die Zahl der Segmente je Zelle; k so wählen, dass die äußersten Strähnen etwa 1 und die tiefsten etwa 0,1 bekommen (alter Mann: k = 0,03). `COLOR.rgb` bleibt die Strähnenfarbe (Ton). Mit `occlusion_strength` 0 wird `COLOR.a` ignoriert.
+
+Test `--scene=volume` (4000 Strähnen in einem Block, Vorderseite offen, Rückseite verdeckt), Forward+:
+
+| variation | occlusion | Mittel | Hochpass-Streuung | 99-Prozent |
+|---|---|---|---|---|
+| 0 | 0 | 0,556 | 0,078 | 0,687 |
+| 0,8 | 0 | 0,565 | 0,158 | 0,956 |
+| 0 | 1 | 0,258 | 0,190 | 0,651 |
+| 0,8 | 1 | 0,262 | 0,210 | 0,831 |
+
+Alter Mann (Cloud, Bartmaske unten, Cycles in Klammern), Verdeckung per Skript gebacken (Rezept oben), `strand_variation` 0,6, `occlusion_strength` 1, `occlusion_power` 1,5, `min_width_pixels` 0,7: Hochpass-Streuung 0,045 auf 0,059 (0,101), 99-Prozent-Wert 0,65 auf 0,71 (0,91), Mittelwert bei `hair_color` 0,75 zu hoch (0,40 gegen 0,33), also etwa 0,62 nehmen. Aus dem Schleier werden einzelne silberne Strähnen mit Tiefe. Ein Lauf mit noch mehr Glanz (`primary_strength` 2,5, `occlusion_power` 2) wurde nur dunkler (Mittel 0,23) und nicht kontrastreicher. Die verbleibende Lücke zu Cycles liegt am Mesh: bei einer Probe je Pixel mitteln sich viele verbreiterte, teiltransparente Bänder, und an Wange und Kiefer scheint Haut durch; dichtere oder breitere Strähnen dort helfen mehr als weitere Shaderwerte.
+
 ## Messungen (Cloud, Software-Vulkan, `tests/hair_strands`)
 
 `godot --path tests/hair_strands --rendering-method forward_plus -- --scene=lobes|rotate|thin [--frames=3] [--strands=N] [--widths=0,1.2]`

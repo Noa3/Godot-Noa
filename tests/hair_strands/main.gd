@@ -6,6 +6,8 @@ extends Node3D
 #           brightness next to an independent GDScript evaluation of the same hair model ("HAIR lobes theta=.. rendered=.. model=.. ratio=..",
 #           the ratio is constant when the shader does what it should) and the position of the highlight peak.
 #   rotate: the same ribbon and light turned by 40 degrees about the view axis: the picture must not change (strand direction from derivatives).
+#   volume: a dense block of strands (depth 4 cm) lit from the front; prints brightness statistics (mean, high-pass std, 5th/99th percentile)
+#           for strand_variation 0 / 0.8 and occlusion_strength 0 / 1 (COLOR.a = 1 at the front of the block, 0 at the back).
 #   thin:   a fan of strands far thinner than a pixel; prints mean brightness and the pixel-to-pixel noise for min_width_pixels 0 and 1.2.
 # Options: --frames=N  --rough=F  --tilt=F
 
@@ -150,6 +152,8 @@ func _ready() -> void:
 			await _lobes(args, frames, 40.0)
 		"thin":
 			await _thin(args, frames)
+		"volume":
+			await _volume(args, frames)
 
 # Scene thin: strands far thinner than a pixel. One fan of ribbons (each 0.00028 m wide, 3 m from the camera), seen with and without
 # min_width_pixels. The mean brightness must stay about the same (coverage), the noise between neighboring pixels must drop.
@@ -240,6 +244,109 @@ func _thin(args: PackedStringArray, frames: int) -> void:
 				sq += (a - b) * (a - b)
 				n += 1
 		print("HAIR thin min_width_pixels=%.1f mean=%.4f neighbour_rms_diff=%.4f image_sum=%.1f" % [min_px, sum / n, sqrt(sq / n), total])
+		root.queue_free()
+		await get_tree().process_frame
+	get_tree().quit()
+
+# Scene volume: 4000 vertical strands in a block 8 cm wide, 8 cm high and 4 cm deep, lit by a key light and a little ambient light.
+# Without occlusion all strands of a pixel have about the same brightness; the baked occlusion (COLOR.a) darkens the buried ones.
+func _volume(args: PackedStringArray, frames: int) -> void:
+	var combos := [[0.0, 0.0], [0.8, 0.0], [0.0, 1.0], [0.8, 1.0]]
+	var n_strands := 4000
+	for a in args:
+		if a.begins_with("--strands="):
+			n_strands = int(a.substr(10))
+	for combo in combos:
+		var root := Node3D.new()
+		add_child(root)
+		var env := Environment.new()
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0, 0, 0)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(1, 1, 1)
+		env.ambient_light_energy = 0.15
+		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		var we := WorldEnvironment.new()
+		we.environment = env
+		root.add_child(we)
+		var cam := Camera3D.new()
+		cam.position = Vector3(0, 0, 1.0)
+		cam.fov = 14
+		root.add_child(cam)
+		var light := DirectionalLight3D.new()
+		light.rotation_degrees = Vector3(-35, 25, 0)
+		light.light_energy = 2.0
+		root.add_child(light)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		var wid := 0.00028
+		for s in n_strands:
+			var x0 := rng.randf_range(-0.04, 0.04)
+			var z0 := rng.randf_range(-0.04, 0.0)
+			var id := rng.randf()
+			var occ := smoothstep(-0.04, 0.0, z0)   # front of the block open, back buried
+			var pts := 8
+			for i in pts - 1:
+				var q := []
+				var uvy := []
+				for k in 2:
+					var v := float(i + k) / (pts - 1)
+					var c := Vector3(x0 + 0.004 * sin(id * 40.0 + v * 3.0), 0.04 - 0.08 * v, z0)
+					q.append([c + Vector3(wid * 0.5, 0, 0), c - Vector3(wid * 0.5, 0, 0)])
+					uvy.append(v)
+				var corners := [q[0][0], q[0][1], q[1][1], q[1][0]]
+				var side := [-1.0, 1.0, 1.0, -1.0]   # UV2.x = +1 on the side in direction cross(tangent, normal): tangent is -Y, normal +Z, so -X
+				var vv := [uvy[0], uvy[0], uvy[1], uvy[1]]
+				for tri in [[0, 1, 2], [0, 2, 3]]:
+					for idx in tri:
+						st.set_normal(Vector3(0, 0, 1))
+						st.set_tangent(Plane(Vector3(0, -1, 0), 1.0))
+						st.set_color(Color(1, 1, 1, occ))
+						st.set_uv(Vector2(id, vv[idx]))
+						st.set_uv2(Vector2(side[idx], 0))
+						st.add_vertex(corners[idx])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		var m := _material(args)
+		m.set_shader_parameter("use_vertex_color", false)
+		m.set_shader_parameter("min_width_pixels", 0.7)
+		m.set_shader_parameter("strand_width", wid)
+		m.set_shader_parameter("tip_width_scale", 1.0)
+		m.set_shader_parameter("diffuse_strength", 0.8)
+		m.set_shader_parameter("scatter", 0.5)
+		m.set_shader_parameter("hair_color", Color(0.64, 0.64, 0.64))
+		m.set_shader_parameter("strand_variation", combo[0])
+		m.set_shader_parameter("occlusion_strength", combo[1])
+		mi.material_override = m
+		root.add_child(mi)
+		await _frames(frames)
+		var img := get_viewport().get_texture().get_image()
+		if "--save" in args:
+			img.save_png("/tmp/hair_volume_%d%d.png" % [int(combo[0] * 10), int(combo[1] * 10)])
+		var cx := img.get_width() / 2
+		var cy := img.get_height() / 2
+		var vals := []
+		var hf := 0.0
+		var n := 0
+		for y in range(cy - 100, cy + 100):
+			for x in range(cx - 100, cx + 100):
+				var l := img.get_pixel(x, y).srgb_to_linear().r
+				vals.append(l)
+				var b := 0.0
+				for dy in range(-4, 5):
+					for dx in range(-4, 5):
+						b += img.get_pixel(x + dx, y + dy).srgb_to_linear().r
+				b /= 81.0
+				hf += (l - b) * (l - b)
+				n += 1
+		vals.sort()
+		var mean := 0.0
+		for v in vals:
+			mean += v
+		mean /= vals.size()
+		print("HAIR volume variation=%.1f occlusion=%.1f mean=%.4f hf_std=%.4f p5=%.4f p50=%.4f p99=%.4f" % [combo[0], combo[1], mean, sqrt(hf / n), vals[int(vals.size() * 0.05)], vals[int(vals.size() * 0.5)], vals[int(vals.size() * 0.99)]])
 		root.queue_free()
 		await get_tree().process_frame
 	get_tree().quit()

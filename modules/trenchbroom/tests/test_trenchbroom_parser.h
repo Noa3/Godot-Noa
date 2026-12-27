@@ -44,6 +44,7 @@
 #include "modules/trenchbroom/trenchbroom/trenchbroom_game_config.h"
 #include "modules/trenchbroom/trenchbroom_defaults.h"
 #include "modules/trenchbroom/trenchbroom_local_config.h"
+#include "modules/trenchbroom/trenchbroom_map.h"
 #include "modules/trenchbroom/trenchbroom_map_settings.h"
 #include "modules/trenchbroom/util/trenchbroom_util.h"
 
@@ -56,6 +57,8 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/vector.h"
 #include "scene/3d/node_3d.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/material.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -842,6 +845,46 @@ TEST_CASE("[Trenchbroom] ResourceImporterQuakeWad generates valid WAD2 bytes") {
 	CHECK(magic[2] == 'D');
 	CHECK(magic[3] == '2');
 	CHECK(header->get_length() > 12);
+}
+
+static void _build_map_text(const String &p_file_name, const String &p_text) {
+	const String map_path = TestUtils::get_temp_path(p_file_name);
+	Ref<FileAccess> file = FileAccess::open(map_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(p_text);
+	file.unref();
+
+	Ref<TrenchbroomMapSettings> settings;
+	settings.instantiate();
+	settings->set_inverse_scale_factor(32.0);
+
+	TrenchbroomMap *map = memnew(TrenchbroomMap);
+	map->set_map_settings(settings);
+	SceneTree::get_singleton()->get_root()->add_child(map);
+	map->set_global_map_file(ProjectSettings::get_singleton()->globalize_path(map_path));
+	ERR_PRINT_OFF;
+	map->build();
+	ERR_PRINT_ON;
+	memdelete(map);
+}
+
+TEST_CASE("[SceneTree][Trenchbroom] Damaged patch sizes do not hang or allocate huge meshes") {
+	const String patch_rows =
+			"(\n( 0 0 0 0 0 )\n( 32 0 0 0.25 0 )\n( 64 0 0 0.5 0 )\n)\n"
+			"(\n( 0 32 32 0 0.25 )\n( 32 32 48 0.25 0.25 )\n( 64 32 32 0.5 0.25 )\n)\n"
+			"(\n( 0 64 0 0 0.5 )\n( 32 64 0 0.25 0.5 )\n( 64 64 0 0.5 0.5 )\n)\n";
+	for (const String size : { "( 3 3 0 0 0 )", "( 2000000000 3 0 0 0 )", "( 3 2000000000 0 0 0 )", "( 1e999 3 0 0 65536 )", "( 100000 100000 0 0 0 )", "( -5 3 0 0 0 )" }) {
+		_build_map_text("trenchbroom_damaged_patch.map",
+				"{\n\"classname\" \"worldspawn\"\n{\npatchDef3\n{\n\"patch/patch\"\n" + size + "\n" + patch_rows + "}\n}\n}\n");
+	}
+}
+
+TEST_CASE("[SceneTree][Trenchbroom] VMF sides with a damaged plane are skipped") {
+	for (const String plane : { "(64 0 0) (0 0 0) (0 64 0)", "(64 0 0)", "", "()", "(1 2) (3 4)" }) {
+		_build_map_text("trenchbroom_damaged_plane.vmf",
+				"world\n{\n\"classname\" \"worldspawn\"\nsolid\n{\nside\n{\n\"plane\" \"" + plane + "\"\n\"material\" \"dev/-0\"\n"
+																									"\"uaxis\" \"[1 0 0 0] 0.03125\"\n\"vaxis\" \"[0 -1 0 0] 0.03125\"\n}\n}\n}\n");
+	}
 }
 
 } //namespace TestTrenchbroomParser

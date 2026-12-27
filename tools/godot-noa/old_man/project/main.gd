@@ -167,11 +167,14 @@ func _load_character(path: String) -> void:
 			# StrandHairMaterial (PR 624): strand lighting + minimum width in pixels. Needs TANGENT (root to tip) and UV2.x = +-1 on the ribbon sides.
 			_add_strand_data(mi)
 			var sm = ClassDB.instantiate("StrandHairMaterial")
-			var hc := float(_arg("hair_color", "0.64"))   # grey value, calibrated by the hair thread against Cycles
+			var hc := float(_arg("hair_color", "0.62"))   # grey value, calibrated by the hair thread against Cycles
 			sm.set("hair_color", Color(hc, hc, hc))
 			sm.set("min_width_pixels", float(_arg("min_width_pixels", "1.0")))
-			sm.set("strand_width", 0.00028)
-			sm.set("tip_width_scale", 0.07)
+			sm.set("strand_width", {"Beard": 0.00040, "Brows": 0.00017}.get(n, 0.00028))   # widths of the ribbons in hair.py
+			sm.set("tip_width_scale", {"Brows": 0.08}.get(n, 0.07))
+			sm.set("strand_variation", float(_arg("strand_variation", "0.6")))        # PR 635 (ignored by builds without it)
+			sm.set("occlusion_strength", float(_arg("occlusion_strength", "1.0")))   # needs COLOR.a from build_new_head.py --hair-occlusion
+			sm.set("occlusion_power", float(_arg("occlusion_power", "1.5")))
 			mi.set_surface_override_material(0, sm)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			continue

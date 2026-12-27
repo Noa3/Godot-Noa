@@ -27,6 +27,10 @@ for V in v36front v36three; do
   run pt_$V          $V pt     --lightscale=0.7
 done
 run eyelids_v36front v36front raster --lightscale=0.7 --eyelids      # needs PR 634 (EyeMaterial lids); without it identical to raster_v36front
+# v17: all new material features together (strand hair with occlusion in COLOR.a, eye lids); assets_v17 glb has COLOR.a, denser beard, loose strands
+for V in v36front v36three; do
+  run v17_raster_$V $V raster --lightscale=0.7 --hair=strand --eyelids
+done
 # diagnosis for the shirt (PC darker than Cycles, cloud brighter): shadows off, and a 3x brighter albedo
 run diag_noshadow_v36front  v36front raster --lightscale=0.7 --noshadow
 run diag_shirt3_v36front    v36front raster --lightscale=0.7 --shirtscale=3

@@ -97,7 +97,7 @@ def strand_occlusion(hv, k=0.03, centre=(0.0, 0.775, 0.02), cell=0.003, steps=8)
     return np.repeat(a, 2)
 
 
-def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
+def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_hair=320, beard_density=1.0, beard_width=0.00040):
     """Returns dict name -> (verts, faces, uv) in glTF space."""
     rng = np.random.default_rng(seed)
     vn = vertex_normals(head_v, head_t)
@@ -213,8 +213,17 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
         flat = topf > 0.15 or vn[i, 2] > 0.35   # top and forehead side: the hair lies on the scalp, no arcs standing off
         strands.append(make_strand(r_, n_, flow, ln, 6, gravity=(0.30 if flat else 0.55 - 0.25 * topf), curl=0.25, rng=rng, lift=(0.015 if flat else 0.10 + 0.15 * (1 - topf))))
         refs.append(n_)
+    n_main = len(strands)
+    # loose silver strands standing off the head (Cycles reference): few, long, bright, a bit wavy, mostly on top and at the sides
+    for i in rng.choice(cand, size=min(loose_hair, len(cand)), replace=False):
+        r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
+        out_d = unit(np.array([r_[0] - centre[0], 0.0, r_[2] - centre[2]]))
+        flow = unit(n_ * 0.6 + out_d * 0.35 + back_ * 0.35 + np.array([0, -0.25, 0]) + rng.standard_normal(3) * 0.35)
+        strands.append(make_strand(r_, n_, flow, rng.uniform(0.028, 0.060), 7, gravity=0.40, curl=0.9, rng=rng, lift=0.30))
+        refs.append(n_)
     strands = push_out(strands, tree, head_v, vn)
-    out["Hair"] = ribbons(strands, 0.00028, rng, 0.07, refs, tone_for(len(strands), 0.10, 0.62))
+    htones = tone_for(n_main, 0.10, 0.62) + [(t, t, t * 0.97) for t in np.clip(rng.normal(0.92, 0.06, len(strands) - n_main), 0.7, 1.0)]
+    out["Hair"] = ribbons(strands, 0.00028, rng, 0.07, refs, htones)
 
     # ---- beard and moustache
     wob = lambda x_, z_: 0.5 * np.sin(x_ * 130 + 1.7) * np.sin(z_ * 95 + 0.3) + 0.5 * np.sin(x_ * 53 + z_ * 71)
@@ -229,11 +238,11 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
     beard &= ~((np.abs(X) < 0.034) & (Y > my + 0.0175) & (Z > ez + 0.02))  # nothing on the nose and its flanks
     cand = np.nonzero(beard)[0]
     # thin out towards the upper edge of the cheeks and the neck
-    prob = 0.85 * (1 - 0.97 * smooth(edge[cand] - 0.042, edge[cand], Y[cand]) ** 0.8 * smooth(0.030, 0.050, np.abs(X[cand]))) * (0.40 + 0.60 * smooth(0.652, 0.69, Y[cand])) * (0.75 + 0.25 * wob(X[cand] * 1.7, Z[cand]))
+    prob = min(0.97, 0.85 * beard_density) * (1 - 0.97 * smooth(edge[cand] - 0.042, edge[cand], Y[cand]) ** 0.8 * smooth(0.030, 0.050, np.abs(X[cand]))) * (0.40 + 0.60 * smooth(0.652, 0.69, Y[cand])) * (0.75 + 0.25 * wob(X[cand] * 1.7, Z[cand]))
     cand = cand[rng.random(len(cand)) < prob]
     print('beard cand', len(cand), 'cheek', int(cheek.sum()), 'lower', int(lower.sum()), 'mous', int(mous.sum()))
     stub = beard_style == "stubble"
-    pick = rng.choice(cand, size=min(170000 if stub else 90000, (9 if stub else 4) * len(cand)), replace=True)
+    pick = rng.choice(cand, size=min(170000 if stub else int(90000 * beard_density), (9 if stub else int(4 * beard_density)) * len(cand)), replace=True)
     strands, refs = [], []
     def clump_vec(r):
         # strands of one ~7 mm cell share a random direction/length factor (wiry, clumped beard)
@@ -242,7 +251,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
         return g.standard_normal(3), g.uniform(0.6, 1.5)
     def clump_dens(r):   # patchy density: some 9 mm cells are nearly bare
         k = tuple(np.floor(r / 0.009).astype(int))
-        return np.random.default_rng((abs(hash(k)) + 5) % (2**32)).uniform(0.15, 1.0) ** 0.7
+        return np.random.default_rng((abs(hash(k)) + 5) % (2**32)).uniform(0.15 + 0.2 * (beard_density - 1.0) / 0.4, 1.0) ** 0.7
     for pi_, i in enumerate(pick):
         if abs(X[i]) > 0.04 and Y[i] > edge[i] - 0.004 and rng.random() < 0.8:
             continue
@@ -289,7 +298,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
         k_ = 0.85 + 0.25 * g_.random()
         yel = 0.10 * float((s_[0][1] > my + 0.004) and abs(s_[0][0]) < 0.032)
         ctone.append((min(t_[0] * k_, 1.0), min(t_[1] * k_ * (1 - 0.3 * yel), 1.0), min(t_[2] * k_ * (1 - yel), 1.0)))
-    out["Beard"] = ribbons(strands, 0.00026, rng, 0.08, refs, ctone)
+    out["Beard"] = ribbons(strands, beard_width, rng, 0.08, refs, ctone)
     return out
 
 

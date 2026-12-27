@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace UnityEngine
 {
@@ -10,9 +12,15 @@ namespace UnityEngine
     public class Rigidbody2D : Component
     {
         Godot.RigidBody2D body => gameObject.node as Godot.RigidBody2D;
-        public Vector2 velocity { get => Convert.ToUnity2(body.LinearVelocity); set => body.LinearVelocity = Convert.ToGodot2(value); }
+        // Read from the physics server: the node's cached velocity lags one step behind, which would cancel gravity
+        // in the common script pattern rb.velocity = new Vector2(x, rb.velocity.y).
+        public Vector2 velocity
+        {
+            get => Convert.ToUnity2(Godot.PhysicsServer2D.BodyGetState(body.GetRid(), Godot.PhysicsServer2D.BodyState.LinearVelocity).AsVector2());
+            set => body.LinearVelocity = Convert.ToGodot2(value);
+        }
         // Degrees per second, counter-clockwise positive.
-        public float angularVelocity { get => Convert.ToUnityDegrees(body.AngularVelocity); set => body.AngularVelocity = Convert.ToGodotRadians(value); }
+        public float angularVelocity { get => Convert.ToUnityDegrees((float)Godot.PhysicsServer2D.BodyGetState(body.GetRid(), Godot.PhysicsServer2D.BodyState.AngularVelocity).AsDouble()); set => body.AngularVelocity = Convert.ToGodotRadians(value); }
         public float mass { get => body.Mass; set => body.Mass = value; }
         public float gravityScale { get => body.GravityScale; set => body.GravityScale = value; }
         public float drag { get => body.LinearDamp; set => body.LinearDamp = value; }
@@ -67,4 +75,80 @@ namespace UnityEngine
     }
     public class BoxCollider2D : Collider2D { }
     public class CircleCollider2D : Collider2D { }
+
+    [Serializable] public struct LayerMask
+    {
+        public int value;
+        public static implicit operator int(LayerMask m) => m.value;
+        public static implicit operator LayerMask(int v) => new LayerMask { value = v };
+    }
+
+    public struct RaycastHit2D
+    {
+        public Collider2D collider;
+        public Vector2 point, normal;
+        public float distance;
+        public Transform transform => collider != null ? collider.transform : null;
+        public Rigidbody2D rigidbody => collider != null ? collider.attachedRigidbody : null;
+        public static implicit operator bool(RaycastHit2D h) => h.collider != null;
+    }
+
+    // Queries use Unity's units and y-up; layer n of Unity is bit n of Godot's collision layers.
+    public static class Physics2D
+    {
+        public const int DefaultRaycastLayers = ~(1 << 2);
+        public const int AllLayers = ~0;
+        public static Vector2 gravity
+        {
+            get
+            {
+                float g = (float)Godot.ProjectSettings.GetSetting("physics/2d/default_gravity", 980.0).AsDouble() / Convert.PixelsPerUnit;
+                return new Vector2(0f, -g);
+            }
+            set => Godot.ProjectSettings.SetSetting("physics/2d/default_gravity", -value.y * Convert.PixelsPerUnit);
+        }
+
+        static Godot.PhysicsDirectSpaceState2D Space => UnityRuntime.Tree.Root.World2D.DirectSpaceState;
+
+        static Collider2D ColliderOf(Godot.GodotObject o)
+        {
+            var go = o is Godot.Node n ? GameObject.OwnerOf(n) : null;
+            if (go == null) return null;
+            return go.GetComponent<Collider2D>() ?? go.AddBuiltin<Collider2D>();
+        }
+
+        public static RaycastHit2D Raycast(Vector2 origin, Vector2 direction, float distance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers)
+        {
+            var dir = direction.normalized;
+            float len = float.IsPositiveInfinity(distance) ? 100000f : distance;
+            var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
+            q.CollideWithAreas = false;
+            var r = Space.IntersectRay(q);
+            if (r.Count == 0) return default;
+            var pos = Convert.ToUnity2((Godot.Vector2)r["position"]);
+            var n = (Godot.Vector2)r["normal"];
+            return new RaycastHit2D { collider = ColliderOf((Godot.GodotObject)r["collider"]), point = pos, normal = new Vector2(n.X, -n.Y), distance = Vector2.Distance(origin, pos) };
+        }
+
+        static List<Collider2D> Overlap(Godot.Shape2D shape, Godot.Transform2D xf, int layerMask)
+        {
+            var q = new Godot.PhysicsShapeQueryParameters2D { Shape = shape, Transform = xf, CollisionMask = (uint)layerMask, CollideWithAreas = true };
+            var list = new List<Collider2D>();
+            foreach (var d in Space.IntersectShape(q, 32))
+            {
+                var c = ColliderOf((Godot.GodotObject)d["collider"]);
+                if (c != null && !list.Contains(c)) list.Add(c);
+            }
+            return list;
+        }
+
+        public static Collider2D[] OverlapCircleAll(Vector2 point, float radius, int layerMask = DefaultRaycastLayers)
+            => Overlap(new Godot.CircleShape2D { Radius = radius * Convert.PixelsPerUnit }, new Godot.Transform2D(0f, Convert.ToGodot2(point)), layerMask).ToArray();
+        public static Collider2D OverlapCircle(Vector2 point, float radius, int layerMask = DefaultRaycastLayers)
+        { var a = OverlapCircleAll(point, radius, layerMask); return a.Length > 0 ? a[0] : null; }
+        public static Collider2D[] OverlapBoxAll(Vector2 point, Vector2 size, float angle, int layerMask = DefaultRaycastLayers)
+            => Overlap(new Godot.RectangleShape2D { Size = new Godot.Vector2(size.x, size.y) * Convert.PixelsPerUnit }, new Godot.Transform2D(Convert.ToGodotRadians(angle), Convert.ToGodot2(point)), layerMask).ToArray();
+        public static Collider2D OverlapBox(Vector2 point, Vector2 size, float angle, int layerMask = DefaultRaycastLayers)
+        { var a = OverlapBoxAll(point, size, angle, layerMask); return a.Length > 0 ? a[0] : null; }
+    }
 }

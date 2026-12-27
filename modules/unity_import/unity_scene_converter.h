@@ -61,6 +61,7 @@ private:
 
 	HashMap<int64_t, Node3D *> go_nodes; // GameObject file id -> node.
 	HashMap<int64_t, Node3D *> transform_nodes; // Transform file id -> node.
+	HashMap<int64_t, Node3D *> component_nodes; // Component file id (any component of a GameObject) -> its node.
 	HashMap<Node3D *, TRS> node_trs;
 	HashMap<int64_t, UnitySceneConverter *> instances; // PrefabInstance file id -> converter that built it.
 	HashMap<int64_t, Node3D *> instance_roots;
@@ -87,6 +88,10 @@ private:
 	UnityPhysicsConverter physics{ this };
 	bool _has_rigidbody_ancestor(const UnityYAML::Document &p_go) const;
 	void _resolve_pending_joints();
+	// Turns {fileID, guid} references in script fields into node paths / asset paths (see unity_components).
+	void _resolve_script_references(Node *p_node);
+	Variant _resolve_field_value(const Variant &p_value, const Node *p_owner);
+	bool _find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const;
 	void _attach_compound_shapes();
 	static Transform3D _global_transform(const Node3D *p_node);
 	void _add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name);

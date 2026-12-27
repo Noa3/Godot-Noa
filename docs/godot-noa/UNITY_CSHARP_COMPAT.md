@@ -76,3 +76,25 @@ build. Not yet in 2D: `Physics2D` queries, 2D collision callbacks, `Camera` for 
 importer (`UnityBehaviourHost` nodes are still created by hand or by the future script step).
 The runtime needs `net10.0` (GodotSharp 4.9 only ships that) and adds its drivers deferred, so scripts can start while the
 main scene is still loading.
+
+## Scripts of imported scenes (status 2026-12-27)
+
+The importer stores every script component as `unity_components` meta on the game object node: script path, serialized
+fields (object references resolved to node paths: `{__ref: scene|asset|none, path, type, id}`), `enabled` and the
+component id. Prefab instances apply field and `m_Enabled` overrides. The runtime (`UnityBootstrap` autoload, written
+into `project.godot` together with the `.csproj` and a copy of the compatibility sources in `addons/unity_compat/`)
+does the rest:
+
+1. nodes with the meta are collected when they enter the tree (scene load, prefab `Instantiate`) and handled in one batch;
+2. all behaviours of the batch are created, then all fields injected (references can point at any of them),
+   then `Awake` of all, `OnEnable` of all, `Start` before the first `Update` (Unity's order);
+3. disabled scripts (`m_Enabled: 0`) and inactive objects (`process_mode` disabled) get no callbacks;
+4. `OnTrigger*`/`OnCollision*` (also `2D`) come from the Area/RigidBody signals, both objects of a pair are told;
+5. `Physics2D.Raycast/OverlapCircle/OverlapBox`, `Instantiate` (prefab asset or scene object), `LayerMask`.
+
+A script that does not compile does not stop the project: `tools/godot-noa/unity_build_scripts.py PROJECT` builds,
+leaves out the files with errors (`unity_excluded_scripts.props`) and lists them in `unity_import_report.md`
+(names hidden with `--summary`). Scripts without a class at runtime are reported by `UnityScripts.Problems`.
+`tools/godot-noa/tests/unity_platformer` imports a small Unity-style 2D platformer, builds it and plays it with a bot.
+Not yet: UI (uGUI/UI Toolkit scripts), assets as field types (Sprite, AudioClip, Material), SceneManager, `Physics`
+(3D) overlap helpers beyond what exists, async/await helpers, ScriptableObjects.

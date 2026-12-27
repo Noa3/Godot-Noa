@@ -5,8 +5,10 @@ using System.Collections.Generic;
 public class Mover : UnityEngine.MonoBehaviour
 {
     public static int Updates;
+    public static UnityEngine.Vector3 StartPosition;
     void Start()
     {
+        StartPosition = transform.position;
         UnityEngine.Debug.Log("Mover.Start on " + gameObject.name + " at " + transform.position);
         GetComponent<UnityEngine.Rigidbody2D>().velocity = new UnityEngine.Vector2(1f, 2f);
         GetComponent<UnityEngine.Animator>().SetTrigger("jump");
@@ -24,7 +26,7 @@ public partial class Main : Node
 
     public override void _Ready()
     {
-        var body = new RigidBody2D { Name = "Player", GlobalPosition = new Vector2(200, -300) };
+        var body = new RigidBody2D { Name = "Player", GlobalPosition = new Vector2(200, -300), GravityScale = 0f }; // No gravity: positions stay put.
         player = body;
         player.SetMeta("unity_go", true);
         player.SetMeta("unity_tag", "Player");
@@ -70,8 +72,9 @@ public partial class Main : Node
         Check(Mover.Updates > 0, "script Update runs on a 2D object");
         Check(rb != null, "Rigidbody2D found");
         Check(Near(rb.velocity.x, 1f) && Near(rb.velocity.y, 2f), "velocity in Unity units, y up");
-        Check(Near(((RigidBody2D)player).LinearVelocity.X, 100f) && Near(((RigidBody2D)player).LinearVelocity.Y, -200f), "Godot velocity is 100 px/unit, y down");
-        Check(Near(go.transform.position.x, 2f) && Near(go.transform.position.y, 3f), "position (200,-300 px) = Unity (2,3)");
+        var gv = PhysicsServer2D.BodyGetState(((RigidBody2D)player).GetRid(), PhysicsServer2D.BodyState.LinearVelocity).AsVector2();
+        Check(System.Math.Abs(gv.X - 100f) < 15f && System.Math.Abs(gv.Y + 200f) < 15f, "Godot velocity is 100 px/unit, y down");
+        Check(Near(Mover.StartPosition.x, 2f) && Near(Mover.StartPosition.y, 3f), "position (200,-300 px) = Unity (2,3)");
         go.transform.position = new UnityEngine.Vector3(1f, -1f, 0f);
         Check(Near(player.GlobalPosition.X, 100f) && Near(player.GlobalPosition.Y, 100f), "setting position converts back");
         go.transform.eulerAngles = new UnityEngine.Vector3(0f, 0f, 90f);

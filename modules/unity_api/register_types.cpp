@@ -35,6 +35,8 @@
 #include "layer_matrix.h"
 #include "mathf.h"
 #include "node_tags.h"
+#include "physics_queries.h"
+#include "physics_queries_2d.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -47,6 +49,7 @@
 #include "editor/error_pause.h"
 #include "editor/extension_catalog.h"
 #include "editor/layer_matrix_editor.h"
+#include "editor/lighting_window.h"
 #include "editor/package_lock.h"
 #include "editor/package_manager.h"
 #include "editor/package_manager_dialog.h"
@@ -63,6 +66,12 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_ABSTRACT_CLASS(Mathf);
 		GDREGISTER_ABSTRACT_CLASS(Components);
 		GDREGISTER_ABSTRACT_CLASS(NodeTags);
+#ifndef PHYSICS_3D_DISABLED
+		GDREGISTER_ABSTRACT_CLASS(PhysicsQueries);
+#endif
+#ifndef PHYSICS_2D_DISABLED
+		GDREGISTER_ABSTRACT_CLASS(PhysicsQueries2D);
+#endif
 #ifdef TOOLS_ENABLED
 		BuildProfiles::register_settings();
 #endif
@@ -84,11 +93,13 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(LayerMatrixDialog);
 		AnimatorParametersPlugin::register_classes();
 		ComponentBlocksPlugin::register_classes();
+		LightingPlugin::register_classes();
 		EditorPlugins::add_by_type<AnimatorParametersPlugin>();
 		EditorPlugins::add_by_type<BuildProfilesPlugin>();
 		EditorPlugins::add_by_type<ComponentBlocksPlugin>();
 		EditorPlugins::add_by_type<ErrorPausePlugin>();
 		EditorPlugins::add_by_type<LayerMatrixPlugin>();
+		EditorPlugins::add_by_type<LightingPlugin>();
 		EditorPlugins::add_by_type<PackageManagerPlugin>();
 		EditorPlugins::add_by_type<PrefabToolsPlugin>();
 	}

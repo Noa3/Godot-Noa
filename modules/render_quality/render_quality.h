@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include "gi_budget.h"
+
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/binder_common.h"
@@ -78,6 +80,12 @@ public:
 		int sss_quality = 1; // RSE::SubSurfaceScatteringQuality
 		int sdfgi_ray_count = 1; // RSE::EnvironmentSDFGIRayCount
 		int sdfgi_frames_to_converge = 0; // RSE::EnvironmentSDFGIFramesToConverge
+		int sdfgi_frames_to_update_light = 2; // RSE::EnvironmentSDFGIFramesToUpdateLight
+		bool gi_half_resolution = false;
+		// BBLight: the highest rung of the global illumination ladder this level may use (see GI_TIERS in
+		// render_quality.cpp), or -1 for none. With a rung set, it decides the SDFGI ray count, half resolution
+		// GI, light update speed and BBLight quality, and the time budget can move down the ladder from here.
+		int gi_tier_cap = -1;
 		int volumetric_fog_size = 64;
 		int volumetric_fog_depth = 64;
 
@@ -118,6 +126,23 @@ private:
 	static Preset _get_preset(Level p_level);
 	static Preset _get_project_preset();
 
+	// BBLight time budget.
+	GIBudgetController gi_budget;
+	float gi_budget_ms = 0.0;
+	int gi_tier = -1; // The rung in use, -1 when the ladder is not active.
+	bool gi_budget_running = false;
+	bool gi_budget_measuring = false;
+	uint64_t gi_budget_last_ticks = 0;
+	int gi_budget_missing_frames = 0;
+	bool bblight_saved = false; // The project's BBLight settings, kept while a level overrides them.
+	bool saved_bblight_enabled = false;
+	int saved_bblight_quality = 1;
+	void _restore_bblight_settings();
+
+	void _apply_gi_tier(int p_tier);
+	void _restart_gi_budget();
+	void _update_gi_budget();
+
 	void _apply_viewport_and_server_settings(const Preset &p_preset);
 	void _sync_environment(Environment *p_environment, const Preset &p_preset);
 	void _sync_environments(const Preset &p_preset);
@@ -137,6 +162,10 @@ public:
 	String get_level_name(Level p_level) const;
 
 	void sync_environments();
+
+	void set_gi_budget_ms(float p_budget_ms);
+	float get_gi_budget_ms() const;
+	int get_gi_tier() const;
 
 	RenderQuality();
 	~RenderQuality();

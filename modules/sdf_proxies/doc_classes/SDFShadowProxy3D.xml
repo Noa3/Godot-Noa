@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SDFShadowProxy3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A simple shape that lets a moving object cast an SDF far shadow.
+	</brief_description>
+	<description>
+		The SDF far shadows (project setting [member ProjectSettings.rendering/lights_and_shadows/sdf_far_shadows/enabled]) draw shadows beyond the range of the shadow map by tracing the SDFGI distance field. That field only knows static geometry, so a character or a vehicle would cast no far shadow. Put a [SDFShadowProxy3D] on it, with a box, sphere or capsule that roughly covers the object, and the far shadows include it.
+		The shape draws nothing and is only used for far shadows. At most 32 proxies are used at once, the nearest ones to the camera. A proxy does not shadow the surface it is part of: a surface that is within about half a meter of the shape is taken to belong to it.
+		[b]Note:[/b] Far shadows need SDFGI and the Forward+ renderer.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="box_size" type="Vector3" setter="set_box_size" getter="get_box_size" default="Vector3(1, 1, 1)">
+			The size of the box, if [member shape] is [constant SHAPE_BOX].
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the shape is not used. A proxy that is not visible in the tree is not used either.
+		</member>
+		<member name="height" type="float" setter="set_height" getter="get_height" default="1.8">
+			The total height of the capsule, if [member shape] is [constant SHAPE_CAPSULE].
+		</member>
+		<member name="radius" type="float" setter="set_radius" getter="get_radius" default="0.4">
+			The radius of the sphere or the capsule.
+		</member>
+		<member name="shape" type="int" setter="set_shape" getter="get_shape" enum="SDFShadowProxy3D.Shape" default="2">
+			The kind of shape. The node's scale is applied to it; round shapes use the mean scale.
+		</member>
+	</members>
+	<constants>
+		<constant name="SHAPE_BOX" value="0" enum="Shape">
+			A box with the size [member box_size].
+		</constant>
+		<constant name="SHAPE_SPHERE" value="1" enum="Shape">
+			A sphere with the radius [member radius].
+		</constant>
+		<constant name="SHAPE_CAPSULE" value="2" enum="Shape">
+			A capsule along the local Y axis with the radius [member radius] and the height [member height].
+		</constant>
+	</constants>
+</class>

@@ -78,6 +78,7 @@ private:
 		RSE::LightOmniShadowMode omni_shadow_mode = RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID;
 		RSE::LightDirectionalShadowMode directional_shadow_mode = RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL;
 		bool directional_blend_splits = false;
+		RSE::LightDirectionalSplitMode directional_split_mode = RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT;
 		RSE::LightDirectionalSkyMode directional_sky_mode = RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY;
 		Vector2 area_size = Vector2(1, 1);
 		bool area_normalize_energy = true;
@@ -158,7 +159,8 @@ private:
 		float specular_amount;
 		float shadow_opacity;
 
-		float pad[2];
+		float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
+		float pad;
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -474,6 +476,9 @@ private:
 public:
 	static LightStorage *get_singleton();
 
+	// How many lightmaps (LightmapGI nodes) can be drawn with baked light at the same time.
+	static uint32_t get_max_visible_lightmaps(uint32_t p_capacity);
+
 	LightStorage();
 	virtual ~LightStorage();
 
@@ -528,6 +533,8 @@ public:
 	virtual void light_directional_set_shadow_mode(RID p_light, RSE::LightDirectionalShadowMode p_mode) override;
 	virtual void light_directional_set_blend_splits(RID p_light, bool p_enable) override;
 	virtual bool light_directional_get_blend_splits(RID p_light) const override;
+	virtual void light_directional_set_split_mode(RID p_light, RSE::LightDirectionalSplitMode p_mode) override;
+	virtual RSE::LightDirectionalSplitMode light_directional_get_split_mode(RID p_light) const override;
 	virtual void light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) override;
 	virtual RSE::LightDirectionalSkyMode light_directional_get_sky_mode(RID p_light) const override;
 

@@ -40,6 +40,7 @@
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_default.h"
+#include "servers/rendering/sdf_proxy_registry.h"
 #include "servers/rendering/storage/ltc_lut.gen.h"
 #include "servers/rendering/upscaler_plugin.h"
 
@@ -575,6 +576,7 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		pipeline_key.framebuffer_format_id = framebuffer_format;
 		pipeline_key.wireframe = p_params->force_wireframe;
 		pipeline_key.ubershader = 0;
+		pipeline_key.depth_clamp = p_params->use_depth_clamp;
 
 		bool emulate_point_size = shader->uses_point_size && scene_shader.emulate_point_size;
 
@@ -856,6 +858,14 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 				if (rd->has_custom_data(RB_SCOPE_FORWARD_CLUSTERED)) {
 					rb_data = rd->get_custom_data(RB_SCOPE_FORWARD_CLUSTERED);
 					ss_flags |= (rb_data.is_valid() && !rb_data->ss_effects_data.ssr.half_size) ? SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR : 0;
+				}
+
+				// Godot-Noa: far shadows need the SDFGI distance field, so they only run while SDFGI is active for this view.
+				if (environment_get_sdfgi_enabled(p_render_data->environment) && rd->has_custom_data(RB_SCOPE_SDFGI) && bool(GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/sdf_far_shadows/enabled"))) {
+					ss_flags |= SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS;
+					scene_state.ubo.sdf_far_shadow_max_distance = GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/sdf_far_shadows/max_distance");
+					scene_state.ubo.sdf_far_shadow_penumbra = Math::tan(Math::deg_to_rad(0.5f * float(GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/sdf_far_shadows/softness"))));
+					_update_sdf_proxy_buffer(p_render_data, bool(GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/sdf_far_shadows/use_proxies")));
 				}
 			}
 		}
@@ -2240,9 +2250,21 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		if (rb->has_custom_data(RB_SCOPE_SDFGI)) {
 			Ref<RendererRD::GI::SDFGI> sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
 			if (sdfgi.is_valid()) {
+#ifndef BBLIGHT_DISABLED
+				sdfgi->bblight_restore_dynamic(); // Take last frame's moving objects out of the static field first.
+#endif
 				sdfgi->update_cascades();
 				sdfgi->pre_process_gi(p_render_data->scene_data->cam_transform, p_render_data);
+#ifndef BBLIGHT_DISABLED
+				sdfgi->bblight_stamp_dynamic(p_render_data->scene_data->cam_transform.origin); // Moving objects block probe rays, the visibility test and the direct light of SDFGI.
+#endif
 				sdfgi->update_light();
+#ifndef BBLIGHT_DISABLED
+				sdfgi->bblight_light_dynamic(); // Moving objects throw light back.
+#ifdef DEBUG_ENABLED
+				sdfgi->bblight_debug_dump();
+#endif
+#endif
 			}
 		}
 
@@ -3262,7 +3284,11 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
 	if (viewport_size == Size2()) {
 		viewport_size = screen_size;
 	}
-	uint32_t uniform_buffer_index = _setup_environment(&render_data, true, screen_size, viewport_size, Color(), false, false, p_use_pancake);
+	// Pancaking clamps the depth of casters between the light and the shadow frustum. Doing it per fragment
+	// with the depth clamp is exact, while clamping the vertices in the vertex shader distorts the depth of
+	// triangles with vertices far outside the frustum (a large roof then leaves the ground lit).
+	const bool use_depth_clamp = p_use_pancake && !p_use_dp && RD::get_singleton()->has_feature(RD::SUPPORTS_DEPTH_CLAMP);
+	uint32_t uniform_buffer_index = _setup_environment(&render_data, true, screen_size, viewport_size, Color(), false, false, p_use_pancake && !use_depth_clamp);
 
 	if (get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLE_LOD) {
 		scene_data.screen_mesh_lod_threshold = 0.0;
@@ -3293,6 +3319,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
 		shadow_pass.element_count = render_list_size;
 		shadow_pass.flip_cull = flip_cull;
 		shadow_pass.pass_mode = pass_mode;
+		shadow_pass.use_depth_clamp = use_depth_clamp;
 
 		shadow_pass.rp_uniform_set = RID(); //will be filled later when instance buffer is complete
 		shadow_pass.screen_mesh_lod_threshold = scene_data.screen_mesh_lod_threshold;
@@ -3329,6 +3356,7 @@ void RenderForwardClustered::_render_shadow_end() {
 
 	for (SceneState::ShadowPass &shadow_pass : scene_state.shadow_passes) {
 		RenderListParameters render_list_parameters(render_list[RENDER_LIST_SECONDARY].elements.ptr() + shadow_pass.element_from, render_list[RENDER_LIST_SECONDARY].element_info.ptr() + shadow_pass.element_from, shadow_pass.element_count, shadow_pass.flip_cull, shadow_pass.pass_mode, 0, true, false, shadow_pass.rp_uniform_set, false, Vector2(), shadow_pass.lod_distance_multiplier, shadow_pass.screen_mesh_lod_threshold, 1, shadow_pass.element_from);
+		render_list_parameters.use_depth_clamp = shadow_pass.use_depth_clamp;
 		_render_list_with_draw_list(&render_list_parameters, shadow_pass.framebuffer, shadow_pass.clear_depth ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0, shadow_pass.rect);
 	}
 
@@ -4167,6 +4195,30 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		u.append_id(texture);
 		uniforms.push_back(u);
 	}
+	{
+		// Godot-Noa: shapes of moving objects for the far shadows.
+		RD::Uniform u;
+		u.binding = 40;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.append_id(sdf_proxy_buffer);
+		uniforms.push_back(u);
+	}
+	{
+		// Godot-Noa: the SDFGI distance field cascades, used for far shadows. Defaults are never read while the flag is off.
+		RD::Uniform u;
+		u.binding = 39;
+		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+		Ref<RendererRD::GI::SDFGI> sdfgi;
+		if (rb.is_valid() && rb->has_custom_data(RB_SCOPE_SDFGI)) {
+			sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
+		}
+		RID default_sdf = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
+		for (uint32_t i = 0; i < RendererRD::GI::SDFGI::MAX_CASCADES; i++) {
+			RID t = (sdfgi.is_valid() && i < sdfgi->cascades.size()) ? sdfgi->cascades[i].sdf_tex : RID();
+			u.append_id(t.is_valid() ? t : default_sdf);
+		}
+		uniforms.push_back(u);
+	}
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	{
 		RD::Uniform u;
@@ -4182,6 +4234,59 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 #endif // MODULE_TEXTURE_STREAMING_ENABLED
 
 	return UniformSetCacheRD::get_singleton()->get_cache_vec(scene_shader.get_default_shader_rd(is_multiview), RENDER_PASS_UNIFORM_SET, uniforms);
+}
+
+void RenderForwardClustered::_update_sdf_proxy_buffer(const RenderDataRD *p_render_data, bool p_enabled) {
+	// Layout of the SDFProxies buffer in scene_forward_clustered_inc.glsl: a uvec4 header, then up to 32 proxies of 4 vec4.
+	const uint32_t max_proxies = SDFProxyRegistry::MAX_PROXIES;
+	float data[4 + max_proxies * 16] = {};
+
+	uint32_t count = 0;
+	if (p_enabled && SDFProxyRegistry::get_singleton()->get_count() > 0) {
+		LocalVector<SDFProxyRegistry::Proxy> proxies;
+		SDFProxyRegistry::get_singleton()->get_proxies(proxies);
+
+		// Keep the nearest ones to the camera when there are more than the shader can test.
+		const Vector3 camera = p_render_data->scene_data->cam_transform.origin;
+		LocalVector<bool> taken;
+		taken.resize(proxies.size());
+		for (uint32_t i = 0; i < taken.size(); i++) {
+			taken[i] = false;
+		}
+		while (count < max_proxies && count < proxies.size()) {
+			// The nearest proxy that has not been taken yet.
+			int best = -1;
+			float best_distance = Math::INF;
+			for (uint32_t i = 0; i < proxies.size(); i++) {
+				const float distance = taken[i] ? Math::INF : camera.distance_squared_to(proxies[i].transform.origin);
+				if (best < 0 || distance < best_distance) {
+					best = int(i);
+					best_distance = distance;
+				}
+			}
+			taken[best] = true;
+			const SDFProxyRegistry::Proxy &proxy = proxies[best];
+			// World to local with the origin moved to the camera: local = R^T * (p - (o - c)).
+			const Basis inverse = proxy.transform.basis.transposed();
+			const Vector3 offset = inverse.xform(camera - proxy.transform.origin);
+			float *entry = data + 4 + count * 16;
+			for (int row = 0; row < 3; row++) {
+				entry[row * 4 + 0] = inverse[row][0];
+				entry[row * 4 + 1] = inverse[row][1];
+				entry[row * 4 + 2] = inverse[row][2];
+				entry[row * 4 + 3] = offset[row];
+			}
+			// The far shadows know boxes, spheres and capsules: a mesh field counts as its box there.
+			entry[12] = float(proxy.shape == SDFProxyRegistry::SHAPE_FIELD ? SDFProxyRegistry::SHAPE_BOX : proxy.shape);
+			entry[13] = proxy.size.x;
+			entry[14] = proxy.size.y;
+			entry[15] = proxy.size.z;
+			count++;
+		}
+	}
+
+	reinterpret_cast<uint32_t *>(data)[0] = count;
+	RD::get_singleton()->buffer_update(sdf_proxy_buffer, 0, sizeof(data), data);
 }
 
 RID RenderForwardClustered::_setup_sdfgi_render_pass_uniform_set(RID p_albedo_texture, RID p_emission_texture, RID p_emission_aniso_texture, RID p_geom_facing_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index) {
@@ -5598,6 +5703,13 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
+
+	{
+		// Godot-Noa: starts with no proxies, see _update_sdf_proxy_buffer().
+		Vector<uint8_t> zeros;
+		zeros.resize_initialized((4 + SDFProxyRegistry::MAX_PROXIES * 16) * sizeof(float));
+		sdf_proxy_buffer = RD::get_singleton()->storage_buffer_create(zeros.size(), zeros);
+	}
 	preserve_front_facing_when_mirrored = GLOBAL_GET("rendering/shading/overrides/preserve_front_facing_when_mirrored");
 
 	/* SCENE SHADER */
@@ -5654,7 +5766,7 @@ RenderForwardClustered::RenderForwardClustered() {
 
 		{
 			//lightmaps
-			scene_state.max_lightmaps = MAX_LIGHTMAPS;
+			scene_state.max_lightmaps = RendererRD::LightStorage::get_max_visible_lightmaps(MAX_LIGHTMAPS);
 			defines += "\n#define MAX_LIGHTMAP_TEXTURES " + itos(scene_state.max_lightmaps) + "\n";
 			defines += "\n#define MAX_LIGHTMAPS " + itos(scene_state.max_lightmaps) + "\n";
 
@@ -5810,6 +5922,10 @@ RenderForwardClustered::RenderForwardClustered() {
 }
 
 RenderForwardClustered::~RenderForwardClustered() {
+	if (sdf_proxy_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(sdf_proxy_buffer);
+	}
+
 	if (ss_effects != nullptr) {
 		memdelete(ss_effects);
 		ss_effects = nullptr;

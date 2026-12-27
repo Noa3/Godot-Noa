@@ -149,8 +149,9 @@ never set that parameter, so those switches were always off in the path tracer; 
 `BaseMaterial3D::_update_shader`.
 
 - Back lighting: the backlight colour leaks light past the terminator, like the rasterizer (the backlight texture is not used).
-- Transmittance: approximated as backlight tinted with the transmittance colour; thin objects (small depth) let more through, boost lifts it. There is no real thickness measurement.
-- Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer adds an albedo-coloured soft glow past the terminator (redder in skin mode). Exact blur radii are not reproduced.
+- Transmittance: same model as the rasterizer's `SSS()`: a Gaussian of the distance the light travels inside the object (`exp(-(8.25 * t / depth)^2)`, or the multi-Gaussian skin profile in skin mode), times `clamp(boost - NdotL, 0, 1) / pi`, tinted with the transmittance colour and albedo. The rasterizer reads the distance from the shadow map; the path tracer traces a ray from the surface along the light direction and takes the distance to where it leaves the object (`lights_translucent_thickness()`), then casts the shadow ray from that exit point. Thick parts (a head seen from the shadow side) get nothing, thin parts (ears, nose edge, leaves) glow. It costs one extra ray per light sample, only on surfaces with transmittance and only where `NdotL < boost`. Earlier versions folded transmittance into the backlight, which added a flat glow everywhere and turned skin orange.
+- Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer replaces part of the diffuse term (up to 80 %, `0.5 * strength`) by an energy-neutral wrapped version of it on the smooth vertex normal (wrap 0.7 / 0.35 / 0.2 for r / g / b in skin mode, 0.4 otherwise). Light reaches past the terminator and pore-scale normal-map shading is softened, as after the blur, but the surface does not get brighter and no coloured pattern follows the normal map (an earlier version added an albedo-tinted glow from the shading normal, which showed pink patches in the detail-normal tiles and made skin about 7 % brighter). Exact blur radii are not reproduced.
+- Rim (`rim`, `rim_tint`): added to the diffuse light of every light like the rasterizer; the rim texture (`texture_rim`) is not used.
 
 Test: lavapipe sphere lit from behind, mean colour of the dark side: none 0.7/0.5/0.4, backlight 10.8/3.3/1.6, SSS 9.0/3.3/1.9, skin 9.0/2.1/0.9, transmittance 13.0/3.0/1.7 (8 bit).
 
@@ -194,3 +195,150 @@ Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracin
 ## Light through thin objects
 
 A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.
+
+## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
+
+Path tracing runs spatial shaders as closest-hit shaders, where screen-space derivatives do not exist
+(there are no pixel quads). The shader compiler therefore redirects them:
+
+- `dFdx`, `dFdy` and their `Coarse`/`Fine` variants, with `VERTEX`, `UV` or `UV2` as the argument, are
+  rebuilt from the pixel footprint of the ray on the hit triangle (a ray differential). `fwidth` of
+  those three is `abs(dFdx) + abs(dFdy)`. Shaders that build a tangent frame from derivatives (for
+  example the EyeMaterial) work this way.
+- Any other argument (a swizzle such as `UV.x`, a varying, a computed value) gets a tiny constant
+  (1e-6), the same as `fwidth` did before. Divisions stay finite, but the result carries no information.
+
+Limits:
+
+- The footprint comes from the camera projection and the hit distance. It is exact for primary rays
+  and an approximation for bounced rays, because the ray cone is not tracked after a bounce.
+- An orthographic camera uses the perspective formula.
+- If `vertex()` changes `VERTEX` or `UV`, the derivatives still follow the unmodified triangle.
+- The values are per hit, not per pixel quad: there is no 2x2 quantization, so `Coarse` and `Fine`
+  are the same.
+
+## Clear coat
+
+`clearcoat` and `clearcoat_roughness` of BaseMaterial3D (and `CLEARCOAT` / `CLEARCOAT_ROUGHNESS` in custom shaders) are rendered like the rasterizer does: a second near-mirror GGX layer on the geometric normal (the coat ignores the normal map) with Kelemen visibility and an IOR 1.5 Fresnel, the base specular scaled by `1 - Fr`, and the base F0 recomputed for the coat interface. Direct light adds the coat lobe next to the base lobe. For bounces, each path picks the coat with probability equal to its Fresnel weight (the weights cancel, so the throughput is unchanged) and follows the mirror direction around the geometric normal; otherwise it continues with the base layer. Not covered: the coat's own tint or thickness (BaseMaterial3D has none), and area-light projections.
+
+## Maps and features under path tracing
+
+Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere per row in raster and path tracing and prints OK or DIFFERENT, so the rows marked "unverified" get decided on the PC. "Works" = same inputs, same model as the rasterizer (global illumination makes small differences normal).
+
+| Map or feature | Path tracing | Notes |
+|---|---|---|
+| Albedo colour and texture | Works | Alpha too. |
+| Normal map and strength | Works | `normal_scale`. |
+| Roughness / metallic textures and channel | Works | Channel selection honoured. |
+| ORM texture | Works | |
+| Ambient occlusion map | Works | `ao_light_affect` is unverified. Expect the path traced result to be brighter than the raster one (map check ratio about 1.6): the rasterizer darkens its ambient with the AO map, while the path tracer already gets real occlusion from the scene, so the map has a weaker effect there. Measured, not yet tuned. |
+| Emission colour, texture, add/mix, on UV2 | Works | |
+| UV1/UV2 scale and offset, triplanar (local/world) | Works | |
+| Heightmap / parallax | Works (PR in review) | Simple and deep parallax; not with UV1 triplanar, like raster. |
+| Detail layers (albedo, normal, mask) | Works (PR in review) | Blend modes, UV1/UV2, whiteout setting. |
+| Rim | Works (PR in review) | Strength and tint; the rim texture is not used. Lights behind the surface are shaded when rim is on. |
+| Clear coat | Works (PR 548) | Coat lobe and mirror bounce. |
+| Anisotropy / flow map | Direct light | Anisotropic GGX (same terms as raster) for light highlights, flow map rotates the lobe; custom shaders' `ANISOTROPY`/`ANISOTROPY_FLOW` too. Bounce and sky reflections stay isotropic. |
+| Backlight | Works | Backlight texture unused. |
+| Subsurface scattering | Differs | Energy-neutral wrap of the diffuse term on the smooth normal instead of the screen-space blur. |
+| Transmittance | Works | Ray-traced thickness. |
+| Refraction | Glass | Real refraction instead of the screen-space trick (see "Glass"); smooth glass only, no absorption by thickness yet. |
+| Alpha scissor | Works | Any-hit test with the material's own threshold. |
+| Alpha hash | Works | BaseMaterial3D and custom shaders (`ALPHA_HASH_SCALE`): random coverage per pixel and frame (a pixel stays with probability alpha), averaged by the denoiser; the rasterizer's world-space dither pattern is not reproduced. |
+| Alpha blend | Works | Layers are peeled. |
+| Vertex colour as albedo | Works | Through a custom hit group (compiles in the background). |
+| Unshaded, toon/Burley diffuse, toon specular | Works | Shading mode flags. |
+| Proximity and distance fade | Works | |
+| Custom ShaderMaterial | Works | Custom hit groups, derivatives supported; screen/depth-texture shaders differ. |
+| SkinMaterial / EyeMaterial / HairMaterial | Works | Look-alike while the hit group compiles (see above). |
+
+## Using the scene BVH from other passes (light baking, probes)
+
+Everything below is what the path tracer itself does; another pass (a compute or ray-generation shader of the light baker, probe updates for BBLight) can do the same without new C++ for the scene side.
+
+- **The acceleration structure.** `RTViewportState` holds the top-level structure (`tlas`) and, for transparent camera-lane instances, `tlas_transparent`. In the path tracer's shaders they are `set = 0, binding = 1` and `binding = 31` (`accelerationStructureEXT`). Instance masks (`RT_MASK_*`) pick what a ray may hit: camera-visible opaque, transparent, shadow casters.
+- **Tracing.** `rayQueryEXT` works from any stage that has the structure bound, so a compute pass can trace without a pipeline of its own. `raytracing_shadow_query_inc.glsl` is the smallest working example (any-hit style alpha handling inside a ray query loop, `ray_query_shadow_transmittance()`).
+- **Which surface was hit.** A TLAS instance's custom index is its first per-geometry entry; the entry for a hit is `RT_RQ_GEOMETRY_IDX(rq, committed)` (ray query) or `RT_HIT_GEOMETRY_IDX` (hit shaders), plus the primitive index and barycentrics from the query. With these:
+  - `geometries[idx]` (`GeometryData`) gives the vertex and index buffers; `get_triangle_indices_ex()`, `fetch_uv()`, `fetch_uv2()`, `fetch_color()`, `fetch_tbn()` (normal, tangent, binormal) and `fetch_vertex_attributes()` in `raytracing_hit_inc.glsl` interpolate them at the hit.
+  - `rt_entry_material(idx)` (`raytracing_entry_material_inc.glsl`) gives the `MaterialData` entry: albedo colour and texture, normal map, roughness, metallic, AO, emission, UV transform, flags, transmittance, clear coat, detail and heightmap. `material_uv_from_world()` plus `material_uv_sample()` sample its textures; `bindless_textures[]` is `set = 1, binding = 0`.
+  - Shading a hit like the path tracer: build a `MaterialResult` (`raytracing_material_eval_inc.glsl`), turn it into `MaterialProperties` (`material_properties_from_result()`), then `lights_evaluate_*` in `raytracing_lights_inc.glsl` for direct light and `evalCombinedBRDFSeparate()` in `brdf_inc.glsl`. The fixed hit path of `scene_raytracing_raygen.glsl` ("HG0: StandardMaterial3D evaluation") is the reference. Materials with custom shaders or vertex colour only shade correctly inside their own hit group; a baker that does not need them can use the table entry (albedo, emission, roughness), which is also what the default hit group shows while custom shaders compile.
+- **Rules of thumb.** Offset secondary rays along the geometric normal (`offset_normal`) and use a cutoff for the minimum distance; the instance mask decides whether the sky or only geometry is hit; alpha-tested geometry needs the any-hit style loop from `ray_query_shadow_transmittance()`, otherwise leaves and fences are solid.
+- **From C++.** Build and update go through `RenderRaytracing::build_tlas`; a pass that runs in the same frame uses the viewport state's `tlas` RID in its uniform set. Whether the structure exists is `RenderingServer` raytracing availability, off when `rendering/raytracing/enabled` is false or the build uses `raytracing=no`, so a baker needs its own fallback.
+
+
+## Glass (BaseMaterial3D refraction)
+
+A BaseMaterial3D with `refraction` on is traced as glass instead of imitating the rasterizer's screen-space trick:
+
+- The surface is an ordinary (opaque lane) surface with a smooth dielectric continuation: at each hit the path reflects with
+  the Fresnel probability, otherwise it refracts into the surface (`refract` with the index of refraction, total internal
+  reflection reflects) and the ray origin moves to the other side. Glass has no diffuse; it keeps the specular highlight of
+  lights. The albedo tints the light that enters the glass (once per entry, so a closed sphere is tinted once, a thin shell once
+  per pass).
+- The index of refraction follows the refraction value: 1.0 (clear) at 0 up to 1.6 at |refraction| of 0.1 or more.
+- Costs path length: a solid sphere needs two bounces to look through it, so use at least 3 bounces (the default). With
+  max bounces 0 glass shows only its reflection.
+- Not done yet: absorption by thickness (Beer's law), rough glass (the roughness value is ignored, glass is smooth), glass in
+  the transparent lane, denoiser guides from behind the glass (the first glass surface owns them), shadows (glass casts a full
+  shadow, like the raster material).
+- Custom shaders are not glass; they keep using alpha blending.
+
+## Strand hair (`render_mode rt_strand_hair`)
+
+Custom hit groups ignore `light()`, so a shader whose look comes from its own light function (StrandHairMaterial) would be plain diffuse under path tracing. A spatial shader that declares `render_mode rt_strand_hair;` (ignored by the rasterizers) opts in to a built-in version of that model for **direct light** (directional, omni, spot): Marschner-style R / TT / TRT lobes with Karis' closed-form azimuth terms plus a Kajiya-Kay body lifted by `scatter`. It takes its parameters from uniforms with fixed names, read at hit time; a missing one keeps the StrandHairMaterial default:
+
+`primary_roughness` (0.3), `cuticle_tilt_degrees` (3), `primary_strength` (1), `transmission_strength` (1), `secondary_strength` (1), `diffuse_strength` (1), `scatter` (0.5), `shadow_leak` (0), `tip_at_v_one` (true).
+
+Optional contrast inputs: `strand_variation` (0; scales the per-strand cuticle tilt jitter, the strand id is `UV.x`) and `occlusion_strength` (0) / `occlusion_power` (1.5), which turn the vertex colour alpha (baked occlusion, 1 = open) into a factor that scales every light term. Per-strand albedo variation and AO are written by the shader's own `fragment()` and need nothing here.
+
+The strand direction is the direction in which `UV.y` grows on the hit triangle (root to tip when `tip_at_v_one`). The albedo is the `ALBEDO` of `fragment()`. A strand is lit from both sides, so light behind a ribbon is not cut off by the plane. `shadow_leak` mixes the shadow ray result with 1. Indirect light (bounces, ambient) is unchanged, like in the rasterizer, where `light()` only sees direct lights. Shaders without the render mode compile exactly as before: the lobe code is only added to hit groups that opt in.
+
+Check: `tools/godot-noa/raytracing_hair_check.gd` renders ribbons (wide band lit from the front, behind and the side, rolled, 1 to 128 coincident see-through strands, shadow leak) in both renderers and prints the PT/raster ratio per row.
+
+## Scene requests: a TLAS for other passes
+
+`servers/rendering/rt_scene_request.h` lets any pass (BBLight probes, the light baker) ask the renderer for the scene acceleration structure while path tracing is off. Nothing is built unless somebody asked in the last 4 frames; a request that is not renewed expires. The whole interface is part of the path tracer units, so `raytracing=no` removes it (the virtuals on `RendererSceneRender` then answer false and requesters keep their own path).
+
+```
+renderer->rt_scene_request(owner_id, RTSceneRequest{ layer_mask, gi_only, needs_materials, max_dynamic_update_interval, viewport });  // every frame you want it
+RTSceneInfo info; if (renderer->rt_scene_get_info(info)) { /* info.tlas, geometry_buffer, material_buffer, bindless_block */ }
+```
+
+- A request made in frame N is served in frame N (cull and build run in `_render_scene()` after the requester's own pass); `rt_scene_get_info()` returns the structure of the most recent build, so a pass running before the build in the same frame sees the previous frame's structure. Several requesters are merged: layer masks or-ed, `gi_only` only if all want it.
+- `layer_mask` selects instances by their layer mask; `gi_only` drops instances whose GI mode is disabled (neither baked nor dynamic), so hair, particles with GI disabled and excluded meshes are not in the structure. Shadow-caster bits are not requested separately: a request-only scene has no shadow groups for the path tracer.
+- `needs_materials` and `max_dynamic_update_interval` are accepted and ignored for now (always true and 1). The first means material tables and custom hit groups are still prepared, the second that every dynamic instance is refit every frame.
+- With path tracing on, the path tracer's own structure is used, with its own culling; requests do not apply.
+- Build cost is the same as the path tracer's build phases (capture draws and BLAS refits for dynamic instances, one TLAS rebuild).
+
+Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set belongs to the shader it is created for. The volumetric fog's ray query shadows are the working example (`render_raytracing_fog_shadows.cpp`, `volumetric_fog_ray_query_inc.glsl`): set 1 = TLAS (binding 0), `GeometryData[]` (1), `MaterialData[]` (2), a linear repeat sampler (3) plus the pass's own uniform buffer (4), set 2 = `bindless_block->create_uniform_set(shader, 2)`. BBLight's integrate shader, which already uses set 1 for the sky, can take the same buffers at any other set index.
+
+### Checking it without a requester
+
+`rendering/pathtracing/debug/scene_request_test` (default off) makes the renderer a requester itself and traces a 32x32 grid of rays downward from 50 m above the camera against the structure. It prints `RT scene request test: N of 1024 rays hit, mean distance ...` every 120 frames. `tools/godot-noa/raytracing_scene_request_timing.gd` turns it on and off for 100 and 1000 skinned instances and prints the GPU and CPU time per frame of both, plus the difference.
+
+## EyeMaterial
+
+`EyeMaterial` is a plain `fragment()` shader, so path tracing runs it through a custom hit group like any other: iris colour and texture, sclera colour, texture, redness and `sclera_shade_texture`, the tangent frame from `dFdx(VERTEX)` / `dFdx(UV)` (rebuilt from the ray footprint), the iris parallax offset and the Snell version (`cornea_refraction_index`) from `VIEW`, the glossy cornea (`ROUGHNESS` 0.04, `SPECULAR` 0.55) and the lid shading through `AO` / `AO_LIGHT_AFFECT` (see "Baked AO") all come from that one function. `tools/godot-noa/raytracing_eye_check.gd` renders both modes and prints the PT/raster ratio of iris, sclera and the whole sphere per row.
+
+Not done: the iris is a painted offset below the cornea surface, as in the rasterizer; the ray is not bent into the eye and no second surface is traced, so a reflection ray sees the same iris and the cornea has no real lens effect. The lid shade is a fake AO in the shader; with real eyelid geometry in the scene the lids also cast real shadows, so the corners are darkened twice (set `lid_shadow_strength` to 0 for path tracing, or lower it).
+
+## Burley diffuse energy
+
+`rendering/shading/burley_diffuse/energy_conserving` (the rasterizer's removal of the surplus of the Burley term, see `BURLEY_DIFFUSE.md`) applies to the path tracer's direct light too, with the same fit (`godotBurleyEnergyFactor()` in `brdf_inc.glsl`, parameter `RT_PARAM_BURLEY_ENERGY`). Without it rough Burley materials were about 5 % brighter in the path tracer than in the rasterizer. Indirect light is unchanged (the rasterizer's ambient light is Lambert).
+
+Strand hair shadow rays that would leave the ribbon through its own plane (a light in the plane of the ribbon, the jitter of a soft light) are bent to lie just above it, so a ribbon does not shadow itself at grazing angles; light behind a strand is not touched.
+
+## Area lights
+
+`AreaLight3D` is a rectangular one-sided emitter (it shines towards its local -Z). Path tracing samples a point on the rectangle for every light sample and weights it with `cos(light) * area / d^2`, so the lit wall, the falloff with size and the penumbra follow the size of the light. Before, an area light was traced as a point light at its centre, which made a bigger light no dimmer and its shadows hard.
+
+Energy follows the rasterizer: the colour is multiplied by pi like every light, divided by the area when `area_normalize_energy` is on (lights of every size send the same power), and with physical light units multiplied by 1/(2 pi). The rasterizer's LTC integral of that colour equals the emitter radiance used here (diffuse = albedo * colour * form factor). The range window is measured from the nearest point of the rectangle with the rasterizer's attenuation exponent, minus the inverse square that the solid angle already gives. Not done: `area_texture` (a textured emitter), the light has no visible surface in the picture (as in the rasterizer), and the specular term is the ordinary GGX at the sampled direction instead of the rasterizer's LTC fit. `tools/godot-noa/raytracing_area_light_check.gd` compares the wall in front of the light (raster, PT, analytic form factor) and the penumbra width for sizes 0.5 / 1.5 / 3 m.
+
+## Baked AO (AO texture, `AO`, `AO_LIGHT_AFFECT`)
+
+Path tracing finds occlusion from geometry, but an AO texture holds cavities and creases the mesh does not have (skin wrinkles, fabric folds), so it is applied like raster does, **once, at the hit the camera sees** (bounce hits do not apply theirs):
+
+- ambient light (0 bounces: the ambient approximation; with bounces: the diffuse bounce weight) is multiplied by the AO value;
+- direct light, diffuse and specular, is multiplied by `mix(1, ao, ao_light_affect)`.
+
+Where the mesh already has the cavity that the texture also bakes, the surface darkens twice (traced occlusion plus texture); the same is true in raster with SSAO, and the texture's AO strength is the control. Specular occlusion and multi-bounce AO are not applied. Before this the AO texture only showed in debug views, so `raytracing_map_check.gd`'s `ao` row read about 1.6 times raster.

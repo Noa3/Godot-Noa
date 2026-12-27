@@ -48,6 +48,9 @@
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
+#include "core/string/translation_server.h"
+#include "scene/gui/menu_bar.h"
+#include "scene/gui/menu_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/main/window.h"
 #include "servers/audio/audio_server.h"
@@ -176,6 +179,8 @@ Dictionary JustAMCPRuntime::_cmd_inject_key(const Dictionary &p_params) {
 	return ret;
 }
 
+static void _collect_popup_menus(Node *p_node, Vector<PopupMenu *> &r_menus);
+
 Dictionary JustAMCPRuntime::_cmd_inject_mouse_click(const Dictionary &p_params) {
 	String window_error;
 	Window *window = _target_window(p_params, window_error);
@@ -188,6 +193,21 @@ Dictionary JustAMCPRuntime::_cmd_inject_mouse_click(const Dictionary &p_params) 
 	float x = p_params.get("x", 0.0f);
 	float y = p_params.get("y", 0.0f);
 	Vector2 pos(x, y);
+
+	// A click outside an open popup menu only closes it. Report that, or close the popups first on request.
+	int open_popups = 0;
+	if (SceneTree *popup_tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop())) {
+		Vector<PopupMenu *> popups;
+		_collect_popup_menus(popup_tree->get_root(), popups);
+		for (PopupMenu *pm : popups) {
+			if (pm->is_visible() && pm != window) {
+				open_popups++;
+				if (bool(p_params.get("close_popups", false))) {
+					pm->hide();
+				}
+			}
+		}
+	}
 
 	const bool has_pressed = p_params.has("pressed") || p_params.has("hold");
 	const bool pressed = p_params.has("pressed") ? bool(p_params.get("pressed", true)) : true;
@@ -224,6 +244,14 @@ Dictionary JustAMCPRuntime::_cmd_inject_mouse_click(const Dictionary &p_params) 
 	ret["type"] = "input_injected";
 	ret["x"] = x;
 	ret["y"] = y;
+	if (open_popups > 0) {
+		if (bool(p_params.get("close_popups", false))) {
+			ret["closed_popups"] = open_popups;
+		} else {
+			ret["popup_open_before_click"] = open_popups;
+			ret["note"] = "A popup menu was open: this click may only have closed it. Click again, or pass close_popups=true.";
+		}
+	}
 	return ret;
 }
 
@@ -512,29 +540,111 @@ Dictionary JustAMCPRuntime::_cmd_list_windows(const Dictionary &p_params) {
 	return ret;
 }
 
-static PopupMenu *_find_menu_item(Node *p_node, const String &p_text, int &r_index) {
+// Menu texts differ per language, ellipsis and spacing: compare without case, trailing dots/ellipsis and
+// (non-breaking) spaces.
+static String _menu_norm(const String &p_text) {
+	String t = p_text.replace(String::chr(0xA0), " ").replace(String::chr(0x2026), "...").replace("&", "").strip_edges().to_lower();
+	while (t.ends_with(".") || t.ends_with(" ")) {
+		t = t.substr(0, t.length() - 1);
+	}
+	return t;
+}
+
+struct _MenuHit {
+	PopupMenu *menu = nullptr;
+	int index = -1;
+};
+
+static void _collect_popup_menus(Node *p_node, Vector<PopupMenu *> &r_menus) {
 	if (PopupMenu *pm = Object::cast_to<PopupMenu>(p_node)) {
-		for (int i = 0; i < pm->get_item_count(); i++) {
-			if (!pm->is_item_separator(i) && !pm->is_item_disabled(i) && pm->get_item_text(i).strip_edges().nocasecmp_to(p_text) == 0) {
-				r_index = i;
-				return pm;
+		r_menus.push_back(pm);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_popup_menus(p_node->get_child(i), r_menus);
+	}
+}
+
+// Candidates: the text as given and its translation by the editor (so English texts work in other languages).
+static Vector<String> _menu_candidates(const String &p_text) {
+	Vector<String> out;
+	out.push_back(_menu_norm(p_text));
+	TranslationServer *ts = TranslationServer::get_singleton();
+	if (ts && ts->get_editor_domain().is_valid()) {
+		for (const String &variant : { p_text, p_text + "...", p_text.strip_edges().trim_suffix("...") + "..." }) {
+			const String tr = String(ts->get_editor_domain()->translate(variant, StringName()));
+			const String n = _menu_norm(tr);
+			if (!n.is_empty() && !out.has(n)) {
+				out.push_back(n);
 			}
 		}
 	}
-	for (int i = 0; i < p_node->get_child_count(); i++) {
-		if (PopupMenu *r = _find_menu_item(p_node->get_child(i), p_text, r_index)) {
-			return r;
+	return out;
+}
+
+// Order of preference: exact, unique prefix, unique part of the text. Ambiguous matches give no hit.
+static bool _find_menu_entry(const Vector<PopupMenu *> &p_menus, const String &p_text, _MenuHit &r_hit, String &r_ambiguous) {
+	const Vector<String> wanted = _menu_candidates(p_text);
+	for (int mode = 0; mode < 3; mode++) {
+		Vector<_MenuHit> hits;
+		for (PopupMenu *pm : p_menus) {
+			for (int i = 0; i < pm->get_item_count(); i++) {
+				if (pm->is_item_separator(i) || pm->is_item_disabled(i)) {
+					continue;
+				}
+				const String item = _menu_norm(pm->get_item_text(i));
+				for (const String &w : wanted) {
+					const bool ok = w.is_empty() ? false : (mode == 0 ? item == w : (mode == 1 ? item.begins_with(w) : item.contains(w)));
+					if (ok) {
+						_MenuHit h;
+						h.menu = pm;
+						h.index = i;
+						hits.push_back(h);
+						break;
+					}
+				}
+			}
+		}
+		if (hits.size() == 1 || (hits.size() > 1 && mode == 0)) {
+			r_hit = hits[0];
+			return true;
+		}
+		if (hits.size() > 1) {
+			for (const _MenuHit &h : hits) {
+				r_ambiguous += (r_ambiguous.is_empty() ? "" : ", ") + h.menu->get_item_text(h.index);
+			}
+			return false;
 		}
 	}
-	return nullptr;
+	return false;
+}
+
+static Array _menu_entry_list(const Vector<PopupMenu *> &p_menus, bool p_visible_only) {
+	Array list;
+	for (PopupMenu *pm : p_menus) {
+		if (p_visible_only && !pm->is_visible()) {
+			continue;
+		}
+		for (int i = 0; i < pm->get_item_count() && list.size() < 80; i++) {
+			if (!pm->is_item_separator(i)) {
+				Dictionary d;
+				d["menu"] = String(pm->get_name());
+				d["index"] = i;
+				d["text"] = pm->get_item_text(i);
+				d["disabled"] = pm->is_item_disabled(i);
+				list.push_back(d);
+			}
+		}
+	}
+	return list;
 }
 
 Dictionary JustAMCPRuntime::_cmd_activate_menu_item(const Dictionary &p_params) {
 	Dictionary ret;
 	const String text = String(p_params.get("text", "")).strip_edges();
-	if (text.is_empty()) {
+	const bool has_index = p_params.has("index");
+	if (text.is_empty() && !has_index) {
 		ret["type"] = "error";
-		ret["message"] = "Missing 'text'";
+		ret["message"] = "Give 'text' (case-insensitive, trailing dots ignored, unique prefix or part of the text, English texts work too) or 'index' (of the open popup menu).";
 		return ret;
 	}
 	String window_error;
@@ -544,40 +654,154 @@ Dictionary JustAMCPRuntime::_cmd_activate_menu_item(const Dictionary &p_params) 
 		ret["message"] = window_error;
 		return ret;
 	}
-	// Open popup menus are searched first (visible ones), then every menu below the window.
-	int index = -1;
+	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
+	Vector<PopupMenu *> all_menus;
+	_collect_popup_menus(tree->get_root(), all_menus);
+	Vector<PopupMenu *> open_menus;
+	for (PopupMenu *pm : all_menus) {
+		if (pm->is_visible()) {
+			open_menus.push_back(pm);
+		}
+	}
 	PopupMenu *menu = nullptr;
-	Vector<Window *> windows;
-	_collect_windows(window, windows);
-	for (Window *w : windows) {
-		if (PopupMenu *pm = Object::cast_to<PopupMenu>(w)) {
-			if (!pm->is_visible()) {
-				continue;
-			}
-			for (int i = 0; i < pm->get_item_count(); i++) {
-				if (!pm->is_item_separator(i) && !pm->is_item_disabled(i) && pm->get_item_text(i).strip_edges().nocasecmp_to(text) == 0) {
-					menu = pm;
-					index = i;
-					break;
-				}
-			}
+	int index = -1;
+	if (has_index) {
+		// An index refers to the open popup menu (the last opened one, or the one given as 'window').
+		if (window != tree->get_root()) {
+			menu = Object::cast_to<PopupMenu>(window);
+		} else if (!open_menus.is_empty()) {
+			menu = open_menus[open_menus.size() - 1];
 		}
-		if (menu) {
-			break;
+		index = int(p_params["index"]);
+		if (!menu || index < 0 || index >= menu->get_item_count() || menu->is_item_disabled(index) || menu->is_item_separator(index)) {
+			ret["type"] = "error";
+			ret["message"] = "No open popup menu with an enabled entry at that index. Use editor_ui_menu_open first.";
+			ret["entries"] = _menu_entry_list(open_menus, true);
+			return ret;
 		}
+	} else {
+		_MenuHit hit;
+		String ambiguous;
+		bool found = _find_menu_entry(open_menus, text, hit, ambiguous);
+		if (!found && ambiguous.is_empty() && !bool(p_params.get("open_only", false))) {
+			found = _find_menu_entry(all_menus, text, hit, ambiguous);
+		}
+		if (!found) {
+			ret["type"] = "error";
+			const Array entries = _menu_entry_list(open_menus.is_empty() ? all_menus : open_menus, !open_menus.is_empty());
+			String names;
+			for (int i = 0; i < entries.size() && i < 40; i++) {
+				names += (i ? " | " : "") + String(Dictionary(entries[i]).get("text", ""));
+			}
+			ret["message"] = (ambiguous.is_empty() ? "No enabled menu entry matches '" + text + "'." : "'" + text + "' is ambiguous: " + ambiguous + ".") + " Available entries: " + names;
+			ret["entries"] = entries;
+			return ret;
+		}
+		menu = hit.menu;
+		index = hit.index;
 	}
-	if (!menu && !bool(p_params.get("open_only", false))) {
-		menu = _find_menu_item(window, text, index);
-	}
-	if (!menu) {
-		ret["type"] = "error";
-		ret["message"] = "No enabled menu entry named '" + text + "' found";
-		return ret;
-	}
+	const String activated = menu->get_item_text(index);
 	menu->activate_item(index);
 	ret["type"] = "input_injected";
 	ret["menu"] = String(menu->get_name());
 	ret["index"] = index;
+	ret["text"] = activated;
+	return ret;
+}
+
+// Opens a top level menu (menu bar entry or menu button) by its name; lists the names when none matches.
+Dictionary JustAMCPRuntime::_cmd_open_menu(const Dictionary &p_params) {
+	Dictionary ret;
+	const String text = String(p_params.get("text", "")).strip_edges();
+	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
+	if (!tree || !tree->get_root()) {
+		ret["type"] = "error";
+		ret["message"] = "No SceneTree available";
+		return ret;
+	}
+	struct Entry {
+		String title;
+		PopupMenu *popup = nullptr;
+		Control *anchor = nullptr;
+	};
+	Vector<Entry> entries;
+	List<Node *> stack;
+	stack.push_back(tree->get_root());
+	while (!stack.is_empty()) {
+		Node *n = stack.front()->get();
+		stack.pop_front();
+		if (MenuBar *bar = Object::cast_to<MenuBar>(n)) {
+			for (int i = 0; i < bar->get_menu_count(); i++) {
+				Entry e;
+				e.title = bar->get_menu_title(i);
+				e.popup = bar->get_menu_popup(i);
+				e.anchor = bar;
+				entries.push_back(e);
+			}
+		} else if (MenuButton *mb = Object::cast_to<MenuButton>(n)) {
+			if (mb->is_visible_in_tree() && !mb->get_text().is_empty()) {
+				Entry e;
+				e.title = mb->get_text();
+				e.popup = mb->get_popup();
+				e.anchor = mb;
+				entries.push_back(e);
+			}
+		}
+		for (int i = 0; i < n->get_child_count(); i++) {
+			stack.push_back(n->get_child(i));
+		}
+	}
+	const Vector<String> wanted = _menu_candidates(text);
+	int chosen = -1;
+	for (int mode = 0; mode < 3 && chosen < 0; mode++) {
+		int hits = 0;
+		int last = -1;
+		for (int i = 0; i < entries.size(); i++) {
+			const String t = _menu_norm(entries[i].title);
+			for (const String &w : wanted) {
+				if (!w.is_empty() && (mode == 0 ? t == w : (mode == 1 ? t.begins_with(w) : t.contains(w)))) {
+					hits++;
+					last = i;
+					break;
+				}
+			}
+		}
+		if (hits == 1 || (hits > 1 && mode == 0)) {
+			chosen = last;
+		}
+	}
+	if (chosen < 0) {
+		Array names;
+		for (const Entry &e : entries) {
+			names.push_back(e.title);
+		}
+		ret["type"] = "error";
+		String joined;
+		for (int i = 0; i < names.size(); i++) {
+			joined += (i ? " | " : "") + String(names[i]);
+		}
+		ret["message"] = (text.is_empty() ? String("Give the menu name in 'text'.") : "No menu matches '" + text + "'.") + " Available menus: " + joined;
+		ret["menus"] = names;
+		return ret;
+	}
+	Entry &e = entries.write[chosen];
+	if (MenuButton *mb = Object::cast_to<MenuButton>(e.anchor)) {
+		mb->show_popup();
+	} else {
+		// The popup of a menu bar entry is placed below the bar.
+		const Rect2 rect = e.anchor->get_global_rect();
+		e.popup->popup_on_parent(Rect2i(Point2i(rect.position.x, rect.position.y + rect.size.y), Size2i()));
+	}
+	ret["type"] = "input_injected";
+	ret["menu"] = e.title;
+	ret["window"] = uint64_t(e.popup->get_instance_id());
+	Array items;
+	for (int i = 0; i < e.popup->get_item_count(); i++) {
+		if (!e.popup->is_item_separator(i)) {
+			items.push_back(e.popup->get_item_text(i));
+		}
+	}
+	ret["entries"] = items;
 	return ret;
 }
 

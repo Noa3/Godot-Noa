@@ -176,6 +176,12 @@ public:
 		SHADOW_PARALLEL_4_SPLITS,
 	};
 
+	enum SplitMode {
+		SPLIT_MODE_PROJECT_DEFAULT,
+		SPLIT_MODE_MANUAL,
+		SPLIT_MODE_AUTOMATIC,
+	};
+
 	enum SkyMode {
 		SKY_MODE_LIGHT_AND_SKY,
 		SKY_MODE_LIGHT_ONLY,
@@ -185,7 +191,10 @@ public:
 private:
 	bool blend_splits;
 	ShadowMode shadow_mode;
+	SplitMode split_mode = SPLIT_MODE_PROJECT_DEFAULT;
 	SkyMode sky_mode = SKY_MODE_LIGHT_AND_SKY;
+
+	bool _uses_automatic_splits() const;
 
 protected:
 	static void _bind_methods();
@@ -198,6 +207,9 @@ public:
 	void set_blend_splits(bool p_enable);
 	bool is_blend_splits_enabled() const;
 
+	void set_split_mode(SplitMode p_mode);
+	SplitMode get_split_mode() const;
+
 	void set_sky_mode(SkyMode p_mode);
 	SkyMode get_sky_mode() const;
 
@@ -205,6 +217,7 @@ public:
 };
 
 VARIANT_ENUM_CAST(DirectionalLight3D::ShadowMode)
+VARIANT_ENUM_CAST(DirectionalLight3D::SplitMode)
 VARIANT_ENUM_CAST(DirectionalLight3D::SkyMode)
 
 class OmniLight3D : public Light3D {

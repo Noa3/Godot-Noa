@@ -32,6 +32,7 @@
 
 #include "core/io/resource.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/3d/lightmapper.h"
 #include "scene/3d/visual_instance_3d.h"
 
@@ -85,6 +86,7 @@ private:
 	Array _get_user_data() const;
 	void _set_probe_data(const Dictionary &p_data);
 	Dictionary _get_probe_data() const;
+	Dictionary bake_inputs; // Hashes of what was baked (see LightmapGI::get_bake_changes).
 
 	void _reset_lightmap_textures();
 	void _reset_shadowmask_textures();
@@ -93,6 +95,8 @@ protected:
 	static void _bind_methods();
 
 public:
+	void set_bake_inputs(const Dictionary &p_inputs);
+	Dictionary get_bake_inputs() const;
 	void add_user(const NodePath &p_path, const Rect2 &p_uv_scale, int p_slice_index, int32_t p_sub_instance = -1);
 	int get_user_count() const;
 	NodePath get_user_path(int p_user) const;
@@ -214,6 +218,8 @@ private:
 	float specular_intensity = 0.0f;
 
 	Ref<LightmapGIData> light_data;
+	Ref<LightmapGIData> preview_data; // In memory only, shown while a background bake runs.
+	bool progressive_preview = false;
 	Node *last_owner = nullptr;
 
 	struct LightsFound {
@@ -237,6 +243,8 @@ private:
 
 	void _find_meshes_and_lights(Node *p_at_node, Vector<MeshesFound> &meshes, Vector<LightsFound> &lights, Vector<Vector3> &probes);
 
+	Ref<LightmapGIData> _shown_data() const;
+	void _show_bake_preview(const Ref<Lightmapper> &p_lightmapper, bool p_directional, bool p_supersampling, float p_supersampling_factor);
 	void _assign_lightmaps();
 	void _clear_lightmaps();
 
@@ -255,12 +263,30 @@ private:
 	int _bsp_get_simplex_side(const LocalVector<Vector3> &p_points, const LocalVector<BSPSimplex> &p_simplices, const Plane &p_plane, uint32_t p_simplex) const;
 	int32_t _compute_bsp_tree(const LocalVector<Vector3> &p_points, const LocalVector<Plane> &p_planes, LocalVector<int32_t> &planes_tested, const LocalVector<BSPSimplex> &p_simplices, const LocalVector<int32_t> &p_simplex_indices, LocalVector<BSPNode> &bsp_nodes);
 
+	// Records when each named phase of a bake starts (see get_last_bake_stats()).
+	struct BakeTimeline {
+		struct Phase {
+			String name;
+			const char *kind = "other"; // direct, indirect, probes, denoise, geometry, save or other
+			uint64_t start_usec = 0;
+		};
+		LocalVector<Phase> phases;
+		uint64_t begin_usec = 0;
+
+		void mark(const String &p_name, const char *p_kind);
+	};
+
 	struct BakeStepUD {
 		Lightmapper::BakeStepFunc func;
 		void *ud = nullptr;
 		float from_percent = 0.0;
 		float to_percent = 0.0;
+		BakeTimeline *timeline = nullptr;
+		String prefix;
+		SafeFlag *abort = nullptr;
 	};
+
+	Dictionary last_bake_stats;
 
 	static bool _lightmap_bake_step_function(float p_completion, const String &p_text, void *ud, bool p_refresh);
 
@@ -278,7 +304,15 @@ private:
 	void _plot_triangle_into_octree(GenProbesOctree *p_cell, float p_cell_size, const Vector3 *p_triangle);
 	void _gen_new_positions_from_octree(const GenProbesOctree *p_cell, float p_cell_size, const Vector<Vector3> &probe_positions, LocalVector<Vector3> &new_probe_positions, HashMap<Vector3i, bool> &positions_used, const AABB &p_bounds);
 
-	BakeError _save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask = false) const;
+	BakeError _save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask, bool p_supersampling, float p_supersampling_factor) const;
+	uint32_t _hash_mesh_found(const MeshesFound &p_mesh) const;
+	uint32_t _hash_light_found(const LightsFound &p_light) const;
+	uint32_t _hash_bake_settings() const;
+	Dictionary _collect_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const;
+	uint32_t _hash_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const;
+	String last_bake_note;
+	SafeNumeric<int> background_bakes;
+	SafeFlag abort_bake;
 	void _build_area_light_texture_atlas(const Vector<LightmapGI::LightsFound> &lights_found, HashMap<Ref<Texture2D>, AreaLightAtlasTexture> &r_texture_rects, Size2i &r_atlas_size, int &r_mipmaps) const;
 
 protected:
@@ -358,7 +392,23 @@ public:
 
 	AABB get_aabb() const override;
 
+	// Serves the parts of a bake on another thread that must run on the main thread. Call it every frame while one runs.
+	static void run_main_thread_jobs();
+	void set_progressive_preview(bool p_enable) { progressive_preview = p_enable; }
+	void set_bake_preview(const Ref<LightmapGIData> &p_data);
+	bool has_bake_preview() const;
+	Dictionary get_bake_changes(Node *p_from_node) const;
+	// Large meshes that only touch each other (no overlap), like a wall standing on a floor: "pairs" (int), "first_a" and "first_b" (names).
+	Dictionary get_touching_meshes(Node *p_from_node) const;
+	void acquire_background_bake(); // Main thread, before a thread that calls bake() starts.
+	String get_last_bake_note() const { return last_bake_note; }
 	BakeError bake(Node *p_from_node, String p_image_data_path = "", Lightmapper::BakeStepFunc p_bake_step = nullptr, void *p_bake_userdata = nullptr);
+
+	// Timing and size numbers of the last bake of this node: "total_msec", "phases" (array of {name, msec}),
+	// "texture_count", "texture_size", "mesh_count", "light_count", "probe_count", "quality", "bounces".
+	Dictionary get_last_bake_stats() const { return last_bake_stats; }
+	// Script-friendly bake without a progress callback (for build servers and tests). Needs a lightmapper (editor builds).
+	Error bake_to_file(Node *p_from_node, const String &p_image_data_path);
 
 	virtual PackedStringArray get_configuration_warnings() const override;
 

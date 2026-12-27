@@ -36,6 +36,7 @@
 #include "servers/rendering/renderer_compositor.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
+#include "servers/rendering/renderer_rd/shaders/environment/bblight_stamp.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/gi.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/sdfgi_debug.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/sdfgi_debug_probes.glsl.gen.h"
@@ -310,6 +311,31 @@ private:
 			float cam_origin[3];
 		};
 
+#ifndef BBLIGHT_DISABLED
+		// BBLight: writes moving objects (SDF proxies) into the distance field.
+		BblightStampShaderRD bblight_stamp;
+		RID bblight_stamp_shader;
+		RID bblight_stamp_shader_version;
+		PipelineDeferredRD bblight_stamp_pipeline;
+		RID bblight_bounce_shader_version; // The same shader with MODE_BOUNCE: the objects also write the light they throw back.
+		PipelineDeferredRD bblight_bounce_pipeline;
+
+		struct BBLightStampPushConstant {
+			uint32_t first_proxy;
+			uint32_t proxy_count;
+			uint32_t grid_size;
+			float meters_to_cells;
+
+			float cascade_offset[3];
+			uint32_t light_count;
+
+			float cell_size;
+			float bounce_feedback;
+			int32_t probe_axis_size;
+			uint32_t cascade;
+		};
+#endif
+
 		SdfgiDebugShaderRD debug;
 		RID debug_shader;
 		RID debug_shader_version;
@@ -397,6 +423,9 @@ private:
 			INTEGRATE_MODE_STORE,
 			INTEGRATE_MODE_SCROLL,
 			INTEGRATE_MODE_SCROLL_STORE,
+#ifdef DEBUG_ENABLED
+			INTEGRATE_MODE_RAYLOG, // Diagnostics: the steps of one probe ray.
+#endif
 			INTEGRATE_MODE_MAX
 		};
 		struct IntegratePushConstant {
@@ -429,16 +458,47 @@ private:
 
 			float sky_irradiance_border_size[2];
 			uint32_t store_ambient_texture;
-			uint32_t pad;
+			uint32_t bblight_flags;
 		};
 
 		SdfgiIntegrateShaderRD integrate;
 		RID integrate_shader;
 		PipelineDeferredRD integrate_pipeline[INTEGRATE_MODE_MAX];
 
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+		// BBLight RT probes: the probe pass with the rays traced against the scene acceleration structure. Compiled on first use, only on devices with ray queries.
+		SdfgiIntegrateShaderRD integrate_rt;
+		RID integrate_rt_shader;
+		PipelineDeferredRD integrate_rt_pipeline;
+		bool integrate_rt_tried = false;
+		String integrate_rt_defines; // The defines of the other integrate variants.
+		RID integrate_rt_set; // Set 2: scene acceleration structure and geometry buffer.
+		RID integrate_rt_set_tlas;
+		RID integrate_rt_set_geometry;
+		RID integrate_rt_set_materials;
+		RID integrate_rt_set_lights;
+		RID integrate_rt_bindless_set; // Set 3: bindless textures.
+		uint64_t integrate_rt_bindless_version = 0;
+#endif
+
 		RID integrate_default_sky_uniform_set;
 
 	} sdfgi_shader;
+
+#ifndef BBLIGHT_DISABLED
+	// BBLight: GPU copies of the baked mesh fields (SDFProxyRegistry fields) live in one 3D atlas, 4 x 4 x 4 fields of 32^3.
+	// A field keeps its slot while it is used, so which objects get a field does not change from frame to frame (no flicker).
+	// When all slots are taken, a slot that was not used for a while is reused; objects without a slot are drawn as boxes.
+	static const uint32_t BBLIGHT_ATLAS_CELLS = 4;
+	static const uint32_t BBLIGHT_ATLAS_SLOTS = BBLIGHT_ATLAS_CELLS * BBLIGHT_ATLAS_CELLS * BBLIGHT_ATLAS_CELLS;
+	RID bblight_field_atlas;
+	uint32_t bblight_slot_field[BBLIGHT_ATLAS_SLOTS] = {}; // Field id per slot, 0 = free.
+	uint64_t bblight_slot_used[BBLIGHT_ATLAS_SLOTS] = {}; // Frame of the last use.
+	HashMap<uint32_t, uint32_t> bblight_field_slots; // Field id -> slot.
+	uint64_t bblight_field_frame = 0;
+	int bblight_field_slot(uint32_t p_field_id); // -1: no slot available, use the box.
+	void bblight_prune_field_slots();
+#endif
 
 public:
 	static GI *get_singleton() { return singleton; }
@@ -616,6 +676,21 @@ public:
 			RID integrate_uniform_set;
 			RID lights_buffer;
 
+#ifndef BBLIGHT_DISABLED
+			// BBLight dynamic objects: copy of the static distance field, and the pass that writes the proxies into it.
+			RID sdf_backup_tex;
+			RID bblight_stamp_uniform_set;
+			uint64_t bblight_stamp_signature = 0; // Which textures the set was made for.
+			bool bblight_stamped = false;
+			// Copies of the light textures without the objects (only made while the objects throw light back).
+			RID bblight_light_backup;
+			RID bblight_aniso0_backup;
+			RID bblight_aniso1_backup;
+			bool bblight_light_stamped = false;
+			RID bblight_bounce_uniform_set;
+			uint64_t bblight_bounce_signature = 0;
+#endif
+
 			float baked_exposure_normalization = 1.0;
 
 			bool all_dynamic_lights_dirty = true;
@@ -693,7 +768,26 @@ public:
 		void update(RID p_env, const Vector3 &p_world_position);
 		void update_light();
 		void update_probes(RID p_env, RendererRD::SkyRD::Sky *p_sky);
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+		bool bblight_rt_reported = false;
+		bool bblight_rt_prepare(RID &r_scene_set, RID &r_bindless_set, bool &r_direct, uint32_t &r_light_count); // BBLight RT probes: asks for the scene acceleration structure, true when the probe rays can use it this frame.
+#endif
 		void store_probes();
+#ifndef BBLIGHT_DISABLED
+		// BBLight: moving objects in the distance field. Call restore before the static field is updated, stamp after the
+		// static lights were updated. Both do nothing when no proxy was written.
+		void bblight_restore_dynamic();
+		void bblight_stamp_dynamic(const Vector3 &p_camera);
+#ifdef DEBUG_ENABLED
+		void bblight_debug_dump(); // Diagnostic, see gi.cpp.
+#endif
+		void bblight_light_dynamic(); // After update_light(): the light the objects throw back.
+		uint32_t bblight_frame_counts[SDFGI::MAX_CASCADES] = {}; // Proxies written to each cascade by the last bblight_stamp_dynamic().
+		bool bblight_frame_bounce[SDFGI::MAX_CASCADES] = {};
+		uint32_t bblight_frame_cascades = 0;
+		RID bblight_proxy_buffer;
+		HashSet<uint32_t> bblight_selected; // Proxies written last time: they are kept unless clearly farther than the replacement.
+#endif
 		int get_pending_region_data(int p_region, Vector3i &r_local_offset, Vector3i &r_local_size, AABB &r_bounds) const;
 		void update_cascades();
 
@@ -793,8 +887,8 @@ public:
 
 		float z_near;
 		float z_far;
-		float pad2;
-		float pad3;
+		uint32_t bblight_steps;
+		float bblight_strength;
 	};
 
 	RID sdfgi_ubo;

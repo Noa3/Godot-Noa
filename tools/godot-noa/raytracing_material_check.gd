@@ -9,13 +9,18 @@
 # does not need them). sss, skin and trans run WITH sun shadows, because the raster transmittance reads the thickness
 # from the shadow map; without shadows the raster shows 0 for them.
 #
+# The *_noshadow variants repeat sss, skin and trans with the sun shadows off. There the raster backlight is not
+# shadowed by the plate, so raster and path tracer can be compared directly (ratio roughly 0.5 to 2; the raster has no
+# thickness without shadows, so "trans_noshadow" raster is 0).
+#
 # Expected: "none" is dark in both (below 0.02). "back": ratio PT / raster between 0.8 and 1.2. "trans": raster above 0
-# (about 0.02) and pathtraced above 0. "sss" and "skin": the raster shows 0 with sun shadows (its backlight is shadowed
+# (about 0.0002: since the transmittance thickness fix the raster adds the light's transmittance bias to the measured
+# thickness, so a 2 cm plate counts as thicker than it is) and pathtraced above 0 (it measures the real thickness). "sss" and "skin": the raster shows 0 with sun shadows (its backlight is shadowed
 # by the plate itself), the path tracer lets light through parts thinner than 5 cm, so pathtraced above 0 is expected
 # and the raster 0.0000 is not an error. A pathtraced 0.0000 for any of the three means the plate shadows itself.
 extends SceneTree
 
-const VARIANTS := ["none", "back", "sss", "skin", "trans"]
+const VARIANTS := ["none", "back", "sss", "skin", "trans", "sss_noshadow", "skin_noshadow", "trans_noshadow"]
 var _step := 0
 var _mat: StandardMaterial3D
 var _sun: DirectionalLight3D
@@ -44,17 +49,18 @@ func _initialize() -> void:
 func _apply(v: String) -> void:
 	_mat.albedo_color = Color(0.8, 0.5, 0.4)
 	_sun.shadow_enabled = v in ["sss", "skin", "trans"]
+	var v_base := v.trim_suffix("_noshadow")
 	_mat.backlight_enabled = v == "back"
 	_mat.backlight = Color(0.6, 0.3, 0.2)
-	_mat.subsurf_scatter_enabled = v in ["sss", "skin", "trans"]
+	_mat.subsurf_scatter_enabled = v_base in ["sss", "skin", "trans"]
 	_mat.subsurf_scatter_strength = 1.0
-	_mat.subsurf_scatter_skin_mode = v == "skin"
-	_mat.subsurf_scatter_transmittance_enabled = v == "trans"
+	_mat.subsurf_scatter_skin_mode = v_base == "skin"
+	_mat.subsurf_scatter_transmittance_enabled = v_base == "trans"
 	_mat.subsurf_scatter_transmittance_color = Color(1, 0.4, 0.3)
 	_mat.subsurf_scatter_transmittance_depth = 0.1
 
 func _process(_d: float) -> bool:
-	# 2 modes x 5 variants, 20 frames each (the denoiser needs a few frames to settle).
+	# 2 modes x all variants, 20 frames each (the denoiser needs a few frames to settle).
 	var idx := _step / 20
 	if idx >= VARIANTS.size() * 2:
 		_report()

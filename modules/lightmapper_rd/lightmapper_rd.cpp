@@ -36,6 +36,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/math/geometry_2d.h"
 #include "core/math/geometry_3d.h"
 #include "core/os/os.h"
@@ -65,6 +66,10 @@ void LightmapperRD::add_mesh(const MeshData &p_mesh) {
 	ERR_FAIL_COND(p_mesh.points.is_empty());
 	MeshInstance mi;
 	mi.data = p_mesh;
+	mi.material_cull_mode.resize(p_mesh.material.size());
+	for (int i = 0; i < p_mesh.material.size(); i++) {
+		mi.material_cull_mode.write[i] = p_mesh.material[i].is_valid() ? RSG::material_storage->material_get_cull_mode(p_mesh.material[i]) : uint32_t(RSE::CULL_MODE_BACK);
+	}
 	mesh_instances.push_back(mi);
 }
 
@@ -435,7 +440,79 @@ Lightmapper::BakeError LightmapperRD::_blit_meshes_into_atlas(int p_max_texture_
 	return BAKE_OK;
 }
 
-void LightmapperRD::_create_acceleration_structures(RenderingDevice *rd, Size2i atlas_size, int atlas_slices, AABB &bounds, int grid_size, uint32_t p_cluster_size, Vector<Probe> &p_probe_positions, GenerateProbes p_generate_probes, Vector<int> &slice_triangle_count, Vector<int> &slice_seam_count, RID &vertex_buffer, RID &triangle_buffer, RID &lights_buffer, RID &r_triangle_indices_buffer, RID &r_cluster_indices_buffer, RID &r_cluster_aabbs_buffer, RID &probe_positions_buffer, RID &grid_texture, RID &seams_buffer, BakeStepFunc p_step_function, void *p_bake_userdata) {
+// Builds the hardware acceleration structure from the same vertices and triangles as the grid. On any failure nothing is
+// kept and the compute traversal is used.
+bool LightmapperRD::_create_ray_query_structure(RenderingDevice *rd, const LocalVector<Vertex> &p_vertices, const LocalVector<Triangle> &p_triangles, RayQueryResources &r_ray_query) {
+	if (!rd->has_feature(RD::SUPPORTS_RAY_QUERY) || p_triangles.is_empty()) {
+		return false;
+	}
+	const BitField<RD::BufferCreationBits> bits = RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT | RD::BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT;
+
+	Vector<float> positions;
+	positions.resize(p_vertices.size() * 3);
+	float *pw = positions.ptrw();
+	for (uint32_t i = 0; i < p_vertices.size(); i++) {
+		pw[i * 3 + 0] = p_vertices[i].position[0];
+		pw[i * 3 + 1] = p_vertices[i].position[1];
+		pw[i * 3 + 2] = p_vertices[i].position[2];
+	}
+	Vector<uint32_t> indices;
+	indices.resize(p_triangles.size() * 3);
+	uint32_t *iw = indices.ptrw();
+	for (uint32_t i = 0; i < p_triangles.size(); i++) {
+		iw[i * 3 + 0] = p_triangles[i].indices[0];
+		iw[i * 3 + 1] = p_triangles[i].indices[1];
+		iw[i * 3 + 2] = p_triangles[i].indices[2];
+	}
+
+	r_ray_query.vertex_buffer = rd->vertex_buffer_create(positions.size() * sizeof(float), positions.span().reinterpret<uint8_t>(), bits);
+	r_ray_query.index_buffer = rd->index_buffer_create(indices.size(), RD::INDEX_BUFFER_FORMAT_UINT32, indices.span().reinterpret<uint8_t>(), false, bits);
+	if (r_ray_query.vertex_buffer.is_null() || r_ray_query.index_buffer.is_null()) {
+		_free_ray_query_structure(rd, r_ray_query);
+		return false;
+	}
+
+	// Not opaque: the shader looks at every candidate to keep the bias rules of the compute path.
+	RD::AccelerationStructureGeometry geometry;
+	geometry.type = RD::AccelerationStructureGeometry::TYPE_TRIANGLES;
+	geometry.geometry.triangles.vertex_buffer = r_ray_query.vertex_buffer;
+	geometry.geometry.triangles.vertex_stride = sizeof(float) * 3;
+	geometry.geometry.triangles.vertex_count = p_vertices.size();
+	geometry.geometry.triangles.vertex_format = RD::DATA_FORMAT_R32G32B32_SFLOAT;
+	geometry.geometry.triangles.index_buffer = r_ray_query.index_buffer;
+	geometry.geometry.triangles.index_count = indices.size();
+
+	r_ray_query.blas = rd->blas_create({ &geometry, 1 }, RD::ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT);
+	if (r_ray_query.blas.is_null() || rd->blas_build(r_ray_query.blas) != OK) {
+		_free_ray_query_structure(rd, r_ray_query);
+		return false;
+	}
+	r_ray_query.tlas = rd->tlas_create(1, RD::ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT);
+	RD::AccelerationStructureInstance instance;
+	instance.blas = r_ray_query.blas;
+	// Ray queries use no hit shaders, but the instance still needs a valid range (offset 0, one group).
+	instance.hit_sbt_range = RD::HitShaderBindingTableRange(1ULL << 32);
+	if (r_ray_query.tlas.is_null() || rd->tlas_build(r_ray_query.tlas, { &instance, 1 }) != OK) {
+		_free_ray_query_structure(rd, r_ray_query);
+		return false;
+	}
+	rd->submit();
+	rd->sync();
+	return true;
+}
+
+void LightmapperRD::_free_ray_query_structure(RenderingDevice *rd, RayQueryResources &r_ray_query) {
+	// Structures first: freeing an input buffer frees the structure that reads it.
+	RID *rids[4] = { &r_ray_query.tlas, &r_ray_query.blas, &r_ray_query.index_buffer, &r_ray_query.vertex_buffer };
+	for (RID *rid : rids) {
+		if (rid->is_valid()) {
+			rd->free_rid(*rid);
+			*rid = RID();
+		}
+	}
+}
+
+void LightmapperRD::_create_acceleration_structures(RenderingDevice *rd, Size2i atlas_size, int atlas_slices, AABB &bounds, int grid_size, uint32_t p_cluster_size, Vector<Probe> &p_probe_positions, GenerateProbes p_generate_probes, Vector<int> &slice_triangle_count, Vector<int> &slice_seam_count, RID &vertex_buffer, RID &triangle_buffer, RID &lights_buffer, RID &r_triangle_indices_buffer, RID &r_cluster_indices_buffer, RID &r_cluster_aabbs_buffer, RID &probe_positions_buffer, RID &grid_texture, RID &seams_buffer, RayQueryResources &r_ray_query, BakeStepFunc p_step_function, void *p_bake_userdata) {
 	HashMap<Vertex, uint32_t, VertexHash> vertex_map;
 
 	//fill triangles array and vertex array
@@ -555,12 +632,7 @@ void LightmapperRD::_create_acceleration_structures(RenderingDevice *rd, Size2i 
 			t.max_bounds[1] = taabb.position.y + MAX(taabb.size.y, 0.0001);
 			t.max_bounds[2] = taabb.position.z + MAX(taabb.size.z, 0.0001);
 
-			t.cull_mode = RSE::CULL_MODE_BACK;
-
-			RID material = mi.data.material[i];
-			if (material.is_valid()) {
-				t.cull_mode = RSG::material_storage->material_get_cull_mode(material);
-			}
+			t.cull_mode = mi.material_cull_mode[i];
 			t.pad1 = 0; //make valgrind not complain
 			triangles.push_back(t);
 			slice_triangle_count.write[t.slice]++;
@@ -728,6 +800,10 @@ void LightmapperRD::_create_acceleration_structures(RenderingDevice *rd, Size2i 
 		probe_positions_buffer = rd->storage_buffer_create(pb.size(), pb);
 	}
 
+	if (r_ray_query.enabled) {
+		r_ray_query.enabled = _create_ray_query_structure(rd, vertex_array, triangles, r_ray_query);
+	}
+
 	{ //grid
 
 		RD::TextureFormat tf;
@@ -819,6 +895,54 @@ void LightmapperRD::_raster_geometry(RenderingDevice *rd, Size2i atlas_size, int
 		triangle_offset += slice_triangle_count[i];
 	}
 }
+
+// Submits the compute passes of the bake in batches. The old behavior was one submit() and sync() per pass,
+// which leaves the GPU idle between short passes. A batch is sized from the measured time of the previous one
+// so that a single submission stays near rendering/lightmapping/bake_performance/max_submit_time_ms (a driver
+// kills a submission that runs for seconds). The passes, their order and their parameters are the same, so the
+// result is identical; 0 for the setting gives the old one-pass-per-submit behavior.
+class DispatchBatcher {
+	RenderingDevice *rd = nullptr;
+	uint64_t target_usec = 0;
+	uint32_t pending = 0;
+	uint32_t limit = 1;
+	uint64_t start_usec = 0;
+
+public:
+	explicit DispatchBatcher(RenderingDevice *p_rd) :
+			rd(p_rd) {
+		target_usec = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lightmapping/bake_performance/max_submit_time_ms")))) * 1000;
+	}
+
+	// Call after recording one pass. Returns true if the recorded passes were submitted and have finished.
+	bool dispatched() {
+		if (pending == 0) {
+			start_usec = OS::get_singleton()->get_ticks_usec();
+		}
+		pending++;
+		if (pending >= limit) {
+			flush();
+			return true;
+		}
+		return false;
+	}
+
+	// Submits and waits for whatever is recorded. Call before reading results and at the end of a pass loop.
+	void flush() {
+		if (pending == 0) {
+			return;
+		}
+		rd->submit();
+		rd->sync();
+		if (target_usec > 0) {
+			const uint64_t elapsed = OS::get_singleton()->get_ticks_usec() - start_usec;
+			const uint64_t per_pass = MAX<uint64_t>(elapsed / pending, 1);
+			// Grow at most twofold per batch so that a slow first estimate cannot overshoot far.
+			limit = (uint32_t)CLAMP<uint64_t>(target_usec / per_pass, 1, MIN<uint64_t>(256, uint64_t(limit) * 2 + 1));
+		}
+		pending = 0;
+	}
+};
 
 static Vector<RD::Uniform> dilate_or_denoise_common_uniforms(RID &p_source_light_tex, RID &p_dest_light_tex) {
 	Vector<RD::Uniform> uniforms;
@@ -951,13 +1075,33 @@ Ref<Image> LightmapperRD::_read_pfm(const String &p_name, bool p_shadowmask) {
 	return img;
 }
 
-LightmapperRD::BakeError LightmapperRD::_denoise_oidn(RenderingDevice *p_rd, RID p_source_light_tex, RID p_source_normal_tex, RID p_dest_light_tex, const Size2i &p_atlas_size, int p_atlas_slices, bool p_bake_sh, bool p_shadowmask, const String &p_exe) {
+// The OIDN program that the package manager installed (<editor data folder>/tools/oidn/<version>/bin/oidnDenoise); the newest version.
+static String _find_installed_oidn() {
+	if (!EditorPaths::get_singleton()) {
+		return String();
+	}
+	const String exe = OS::get_singleton()->get_name() == "Windows" ? "oidnDenoise.exe" : "oidnDenoise";
+	const String base = EditorPaths::get_singleton()->get_data_dir().path_join("tools").path_join("oidn");
+	Ref<DirAccess> da = DirAccess::open(base);
+	if (da.is_null()) {
+		return String();
+	}
+	String best_version;
+	String best_path;
+	for (const String &version : da->get_directories()) {
+		const String path = base.path_join(version).path_join("bin").path_join(exe);
+		if (FileAccess::exists(path) && (best_path.is_empty() || version.naturalnocasecmp_to(best_version) > 0)) {
+			best_version = version;
+			best_path = path;
+		}
+	}
+	return best_path;
+}
+
+LightmapperRD::BakeError LightmapperRD::_denoise_oidn(RenderingDevice *p_rd, RID p_source_light_tex, RID p_dest_light_tex, const Size2i &p_atlas_size, int p_atlas_slices, bool p_bake_sh, bool p_shadowmask, const String &p_exe) {
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 
 	for (int i = 0; i < p_atlas_slices; i++) {
-		String fname_norm_in = EditorPaths::get_singleton()->get_cache_dir().path_join(vformat("temp_norm_%d.pfm", i));
-		_store_pfm(p_rd, p_source_normal_tex, i, p_atlas_size, fname_norm_in, false);
-
 		for (int j = 0; j < (p_bake_sh ? 4 : 1); j++) {
 			int index = i * (p_bake_sh ? 4 : 1) + j;
 			String fname_light_in = EditorPaths::get_singleton()->get_cache_dir().path_join(vformat("temp_light_%d.pfm", index));
@@ -974,9 +1118,6 @@ LightmapperRD::BakeError LightmapperRD::_denoise_oidn(RenderingDevice *p_rd, RID
 
 			args.push_back(p_shadowmask ? "--ldr" : "--hdr");
 			args.push_back(fname_light_in);
-
-			args.push_back("--nrm");
-			args.push_back(fname_norm_in);
 
 			args.push_back("--output");
 			args.push_back(fname_out);
@@ -1012,7 +1153,6 @@ LightmapperRD::BakeError LightmapperRD::_denoise_oidn(RenderingDevice *p_rd, RID
 
 			p_rd->texture_update(p_dest_light_tex, index, new_data);
 		}
-		da->remove(fname_norm_in);
 	}
 	return BAKE_OK;
 }
@@ -1065,6 +1205,7 @@ LightmapperRD::BakeError LightmapperRD::_denoise(RenderingDevice *p_rd, Ref<RDSh
 	const int max_region_size = p_bake_sh ? user_region_size / 2 : user_region_size;
 	int x_regions = Math::division_round_up(p_atlas_size.width, max_region_size);
 	int y_regions = Math::division_round_up(p_atlas_size.height, max_region_size);
+	DispatchBatcher batcher(p_rd);
 	for (int s = 0; s < p_atlas_slices; s++) {
 		p_push_constant.atlas_slice = s;
 
@@ -1085,10 +1226,10 @@ LightmapperRD::BakeError LightmapperRD::_denoise(RenderingDevice *p_rd, Ref<RDSh
 				p_rd->compute_list_dispatch(compute_list, Math::division_round_up(w, 8), Math::division_round_up(h, 8), 1);
 				p_rd->compute_list_end();
 
-				p_rd->submit();
-				p_rd->sync();
+				batcher.dispatched();
 			}
 		}
+		batcher.flush();
 		if (p_step_function) {
 			int percent = (s + 1) * 100 / p_atlas_slices;
 			float p = float(s) / p_atlas_slices * 0.1;
@@ -1119,7 +1260,14 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 				oidn_path = oidn_path.path_join("oidnDenoise");
 			}
 		}
-		ERR_FAIL_COND_V_MSG(oidn_path.is_empty() || !da->file_exists(oidn_path), BAKE_ERROR_LIGHTMAP_CANT_PRE_BAKE_MESHES, "OIDN denoiser is selected in the project settings, but no or invalid OIDN executable path is configured in the editor settings.");
+		if (oidn_path.is_empty() || !da->file_exists(oidn_path)) {
+			// No path in the editor settings: use the one from the package manager if it is installed.
+			const String installed = _find_installed_oidn();
+			if (!installed.is_empty()) {
+				oidn_path = installed;
+			}
+		}
+		ERR_FAIL_COND_V_MSG(oidn_path.is_empty() || !da->file_exists(oidn_path), BAKE_ERROR_LIGHTMAP_CANT_PRE_BAKE_MESHES, "OIDN denoiser is selected in the project settings, but OIDN is not installed. Install it from the package manager (Project > Tools > Package Manager > OIDN) or set the executable path in the editor settings.");
 	}
 
 	if (p_step_function) {
@@ -1357,6 +1505,8 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 	RID grid_texture;
 	RID seams_buffer;
 	RID probe_positions_buffer;
+	RayQueryResources ray_query;
+	ray_query.enabled = bool(GLOBAL_GET("rendering/lightmapping/bake_performance/use_ray_queries")) && rd->has_feature(RD::SUPPORTS_RAY_QUERY);
 
 	Vector<int> slice_seam_count;
 
@@ -1370,10 +1520,11 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 	rd->free_rid(cluster_aabbs_buffer); \
 	rd->free_rid(grid_texture); \
 	rd->free_rid(seams_buffer); \
-	rd->free_rid(probe_positions_buffer);
+	rd->free_rid(probe_positions_buffer); \
+	_free_ray_query_structure(rd, ray_query);
 
 	const uint32_t cluster_size = 16;
-	_create_acceleration_structures(rd, atlas_size, atlas_slices, bounds, grid_size, cluster_size, probe_positions, p_generate_probes, slice_triangle_count, slice_seam_count, vertex_buffer, triangle_buffer, lights_buffer, triangle_indices_buffer, cluster_indices_buffer, cluster_aabbs_buffer, probe_positions_buffer, grid_texture, seams_buffer, p_step_function, p_bake_userdata);
+	_create_acceleration_structures(rd, atlas_size, atlas_slices, bounds, grid_size, cluster_size, probe_positions, p_generate_probes, slice_triangle_count, slice_seam_count, vertex_buffer, triangle_buffer, lights_buffer, triangle_indices_buffer, cluster_indices_buffer, cluster_aabbs_buffer, probe_positions_buffer, grid_texture, seams_buffer, ray_query, p_step_function, p_bake_userdata);
 
 	// The index of the directional light used for shadowmasking.
 	int shadowmask_light_idx = -1;
@@ -1649,8 +1800,18 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		defines += "\n#define USE_SHADOWMASK\n";
 	}
 
+	if (ray_query.enabled) {
+		defines += "\n#define USE_RAY_QUERY\n";
+	}
+	print_verbose(String("Lightmapper: tracing with ") + (ray_query.enabled ? "hardware ray queries." : "the compute grid."));
+
 	compute_shader.instantiate();
-	err = compute_shader->parse_versions_from_text(lm_compute_shader_glsl, defines);
+	// Ray queries need GLSL 4.60; the normal variants stay as they were (GLSL 4.50, no ray tracing extension).
+	String compute_source = lm_compute_shader_glsl;
+	if (ray_query.enabled) {
+		compute_source = compute_source.replace("#version 450", "#version 460");
+	}
+	err = compute_shader->parse_versions_from_text(compute_source, defines);
 	if (err != OK) {
 		FREE_TEXTURES
 		FREE_BUFFERS
@@ -1683,7 +1844,15 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 	ERR_FAIL_COND_V(compute_shader_light_probes.is_null(), BAKE_ERROR_LIGHTMAP_CANT_PRE_BAKE_MESHES); //internal check, should not happen
 	RID compute_shader_light_probes_pipeline = rd->compute_pipeline_create(compute_shader_light_probes);
 
-	RID compute_base_uniform_set = rd->uniform_set_create(base_uniforms, compute_shader_primary, 0);
+	Vector<RD::Uniform> compute_uniforms = base_uniforms;
+	if (ray_query.enabled) {
+		RD::Uniform u;
+		u.uniform_type = RD::UNIFORM_TYPE_ACCELERATION_STRUCTURE;
+		u.binding = 14;
+		u.append_id(ray_query.tlas);
+		compute_uniforms.push_back(u);
+	}
+	RID compute_base_uniform_set = rd->uniform_set_create(compute_uniforms, compute_shader_primary, 0);
 
 #define FREE_COMPUTE_RESOURCES \
 	rd->free_rid(compute_shader_unocclude); \
@@ -1755,7 +1924,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 #endif
 
 	if (p_step_function) {
-		if (p_step_function(0.5, RTR("Plot direct lighting"), p_bake_userdata, true)) {
+		if (p_step_function(Lightmapper::PHASE_DIRECT, RTR("Plot direct lighting"), p_bake_userdata, true)) {
 			FREE_TEXTURES
 			FREE_BUFFERS
 			FREE_RASTER_RESOURCES
@@ -1848,6 +2017,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		RID light_uniform_set = rd->uniform_set_create(uniforms, compute_shader_primary, 1);
 
 		int count = 0;
+		DispatchBatcher batcher(rd);
 		for (int s = 0; s < atlas_slices; s++) {
 			push_constant.atlas_slice = s;
 
@@ -1870,11 +2040,8 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 					rd->compute_list_dispatch(compute_list, group_size.x, group_size.y, group_size.z);
 					rd->compute_list_end();
 
-					rd->submit();
-					rd->sync();
-
 					count++;
-					if (p_step_function) {
+					if (batcher.dispatched() && p_step_function) {
 						int total = (atlas_slices * x_regions * y_regions);
 						int percent = count * 100 / total;
 						float p = float(count) / total * 0.1;
@@ -1891,6 +2058,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 				}
 			}
 		}
+		batcher.flush();
 	}
 
 #ifdef DEBUG_TEXTURES
@@ -1975,7 +2143,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		int ray_iterations = Math::division_round_up((int32_t)push_constant.ray_count, max_rays);
 
 		if (p_step_function) {
-			if (p_step_function(0.6, RTR("Integrate indirect lighting"), p_bake_userdata, true)) {
+			if (p_step_function(Lightmapper::PHASE_INDIRECT, RTR("Integrate indirect lighting"), p_bake_userdata, true)) {
 				FREE_TEXTURES
 				FREE_BUFFERS
 				FREE_RASTER_RESOURCES
@@ -1987,6 +2155,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		}
 
 		int count = 0;
+		DispatchBatcher batcher(rd);
 		for (int s = 0; s < atlas_slices; s++) {
 			push_constant.atlas_slice = s;
 
@@ -2014,11 +2183,9 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 						rd->compute_list_dispatch(compute_list, group_size.x, group_size.y, group_size.z);
 
 						rd->compute_list_end();
-						rd->submit();
-						rd->sync();
 
 						count++;
-						if (p_step_function) {
+						if (batcher.dispatched() && p_step_function) {
 							int total = (atlas_slices * x_regions * y_regions * ray_iterations);
 							int percent = count * 100 / total;
 							float p = float(count) / total * 0.1;
@@ -2036,6 +2203,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 				}
 			}
 		}
+		batcher.flush();
 	}
 
 	/* LIGHTPROBES */
@@ -2046,7 +2214,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		light_probe_buffer = rd->storage_buffer_create(sizeof(float) * 4 * 9 * probe_positions.size());
 
 		if (p_step_function) {
-			if (p_step_function(0.7, RTR("Baking light probes"), p_bake_userdata, true)) {
+			if (p_step_function(Lightmapper::PHASE_PROBES, RTR("Baking light probes"), p_bake_userdata, true)) {
 				FREE_TEXTURES
 				FREE_BUFFERS
 				FREE_RASTER_RESOURCES
@@ -2115,6 +2283,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		int max_rays = GLOBAL_GET("rendering/lightmapping/bake_performance/max_rays_per_probe_pass");
 		int ray_iterations = Math::division_round_up((int32_t)push_constant.ray_count, max_rays);
 
+		DispatchBatcher batcher(rd);
 		for (int i = 0; i < ray_iterations; i++) {
 			RD::ComputeListID compute_list = rd->compute_list_begin();
 			rd->compute_list_bind_compute_pipeline(compute_list, compute_shader_light_probes_pipeline);
@@ -2127,10 +2296,8 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 			rd->compute_list_dispatch(compute_list, Math::division_round_up((int)probe_positions.size(), 64), 1, 1);
 
 			rd->compute_list_end(); //done
-			rd->submit();
-			rd->sync();
 
-			if (p_step_function) {
+			if (batcher.dispatched() && p_step_function) {
 				int percent = i * 100 / ray_iterations;
 				float p = float(i) / ray_iterations * 0.1;
 				if (p_step_function(0.7 + p, vformat(RTR("Integrating light probes %d%%"), percent), p_bake_userdata, false)) {
@@ -2147,6 +2314,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 				}
 			}
 		}
+		batcher.flush();
 	}
 
 #if 0
@@ -2174,7 +2342,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 
 	if (p_use_denoiser) {
 		if (p_step_function) {
-			if (p_step_function(0.8, RTR("Denoising"), p_bake_userdata, true)) {
+			if (p_step_function(Lightmapper::PHASE_DENOISE, RTR("Denoising"), p_bake_userdata, true)) {
 				FREE_TEXTURES
 				FREE_BUFFERS
 				FREE_RASTER_RESOURCES
@@ -2192,7 +2360,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 			BakeError error;
 			if (denoiser == 1) {
 				// OIDN (external).
-				error = _denoise_oidn(rd, light_accum_tex, normal_tex, light_accum_tex, atlas_size, atlas_slices, p_bake_sh, false, oidn_path);
+				error = _denoise_oidn(rd, light_accum_tex, light_accum_tex, atlas_size, atlas_slices, p_bake_sh, false, oidn_path);
 			} else {
 				// JNLM (built-in).
 				SWAP(light_accum_tex, light_accum_tex2);
@@ -2207,7 +2375,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 			BakeError error;
 			if (denoiser == 1) {
 				// OIDN (external).
-				error = _denoise_oidn(rd, shadowmask_tex, normal_tex, shadowmask_tex, atlas_size, atlas_slices, false, true, oidn_path);
+				error = _denoise_oidn(rd, shadowmask_tex, shadowmask_tex, atlas_size, atlas_slices, false, true, oidn_path);
 			} else {
 				// JNLM (built-in).
 				SWAP(shadowmask_tex, shadowmask_tex2);
@@ -2403,7 +2571,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 #endif
 
 	if (p_step_function) {
-		p_step_function(0.9, RTR("Retrieving textures"), p_bake_userdata, true);
+		p_step_function(Lightmapper::PHASE_RETRIEVE, RTR("Retrieving textures"), p_bake_userdata, true);
 	}
 
 	for (int i = 0; i < atlas_slices * (p_bake_sh ? 4 : 1); i++) {

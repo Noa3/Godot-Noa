@@ -78,6 +78,7 @@ struct Declaration {
 };
 
 struct Rule {
+	String selector_text; // as written, for tools
 	Vector<Selector> selectors;
 	Vector<Declaration> declarations;
 	int line = 0;

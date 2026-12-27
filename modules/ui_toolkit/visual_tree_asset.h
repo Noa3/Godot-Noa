@@ -62,6 +62,11 @@ private:
 	static int instantiate_depth;
 
 	void _report(const String &p_message, int p_line);
+	void _collect_templates();
+#ifdef TOOLS_ENABLED
+	void _compact(const Vector<bool> &p_removed);
+	int _clone_subtree(int p_index, int p_new_parent, int p_position);
+#endif
 	Control *_build_element(int p_index, Control *p_parent_content, const HashMap<String, HashMap<String, String>> &p_overrides, VisualElement *p_state_root);
 	void _build_children(int p_index, Control *p_parent_element, Control *p_parent_content, const HashMap<String, HashMap<String, String>> &p_overrides, VisualElement *p_state_root);
 
@@ -73,6 +78,22 @@ public:
 
 	// A TemplateContainer (a VisualElement) holding everything below the UXML root.
 	VisualElement *instantiate();
+
+#ifdef TOOLS_ENABLED
+	// Editing, used by the UI Builder window. Indices refer to get_nodes(); node 0 is the UXML root and cannot be removed.
+	int add_node(int p_parent, const String &p_tag, int p_position = -1);
+	void remove_node(int p_index);
+	int duplicate_node(int p_index);
+	// Moves a node (with its children) below p_new_parent at p_position (-1 = last). Returns the node's new index or -1.
+	int move_node(int p_index, int p_new_parent, int p_position);
+	void set_node_attribute(int p_index, const String &p_name, const String &p_value);
+	bool is_in_subtree(int p_node, int p_ancestor) const;
+	// UXML text of the current content.
+	String serialize() const;
+	// Meta keys that tag every built control with its asset and node index (for picking in the viewport).
+	static const char *META_ASSET;
+	static const char *META_NODE;
+#endif
 
 	Error parse_text(const String &p_text);
 	PackedStringArray get_errors() const;

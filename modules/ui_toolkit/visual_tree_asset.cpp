@@ -151,6 +151,12 @@ Error VisualTreeAsset::parse(const String &p_text, const String &p_path) {
 		_report("The root element must be <ui:UXML>", nodes.is_empty() ? 1 : nodes[0].line);
 		return ERR_PARSE_ERROR;
 	}
+	_collect_templates();
+	return OK;
+}
+
+void VisualTreeAsset::_collect_templates() {
+	templates.clear();
 	for (int i = 1; i < nodes.size(); i++) {
 		const Node &n = nodes[i];
 		if (n.tag == "Template") {
@@ -163,7 +169,6 @@ Error VisualTreeAsset::parse(const String &p_text, const String &p_path) {
 			}
 		}
 	}
-	return OK;
 }
 
 Error VisualTreeAsset::parse_text(const String &p_text) {
@@ -428,6 +433,10 @@ Control *VisualTreeAsset::_build_element(int p_index, Control *p_parent_content,
 		c->set_meta("_uitk_binding_path", attrs["binding-path"]);
 	}
 
+#ifdef TOOLS_ENABLED
+	c->set_meta(META_ASSET, (uint64_t)get_instance_id());
+	c->set_meta(META_NODE, p_index);
+#endif
 	p_parent_content->add_child(c);
 	_hook_states(c, p_state_root);
 	_build_children(p_index, c, content, p_overrides, p_state_root);
@@ -529,6 +538,10 @@ void VisualTreeAsset::_build_children(int p_index, Control *p_parent_element, Co
 			if (n.has_attribute("style")) {
 				Element::set_inline_style(inst, n.get_attribute("style"), get_path());
 			}
+#ifdef TOOLS_ENABLED
+			inst->set_meta(META_ASSET, (uint64_t)get_instance_id());
+			inst->set_meta(META_NODE, child);
+#endif
 			p_parent_content->add_child(inst);
 			_hook_states(inst, p_state_root);
 		} else {
@@ -555,3 +568,182 @@ void VisualTreeAsset::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_errors"), &VisualTreeAsset::get_errors);
 	ClassDB::bind_method(D_METHOD("get_source_text"), &VisualTreeAsset::get_source_text);
 }
+
+#ifdef TOOLS_ENABLED
+
+const char *VisualTreeAsset::META_ASSET = "_uitk_asset";
+const char *VisualTreeAsset::META_NODE = "_uitk_node";
+
+bool VisualTreeAsset::is_in_subtree(int p_node, int p_ancestor) const {
+	for (int n = p_node; n >= 0 && n < nodes.size(); n = nodes[n].parent) {
+		if (n == p_ancestor) {
+			return true;
+		}
+	}
+	return false;
+}
+
+int VisualTreeAsset::add_node(int p_parent, const String &p_tag, int p_position) {
+	ERR_FAIL_INDEX_V(p_parent, nodes.size(), -1);
+	Node node;
+	node.tag = p_tag;
+	node.parent = p_parent;
+	const int index = nodes.size();
+	nodes.push_back(node);
+	Vector<int> &siblings = nodes.write[p_parent].children;
+	if (p_position < 0 || p_position > siblings.size()) {
+		siblings.push_back(index);
+	} else {
+		siblings.insert(p_position, index);
+	}
+	return index;
+}
+
+void VisualTreeAsset::_compact(const Vector<bool> &p_removed) {
+	Vector<int> remap;
+	remap.resize(nodes.size());
+	int next = 0;
+	for (int i = 0; i < nodes.size(); i++) {
+		remap.write[i] = p_removed[i] ? -1 : next++;
+	}
+	Vector<Node> out;
+	for (int i = 0; i < nodes.size(); i++) {
+		if (p_removed[i]) {
+			continue;
+		}
+		Node n = nodes[i];
+		n.parent = n.parent >= 0 ? remap[n.parent] : -1;
+		Vector<int> kids;
+		for (int c : n.children) {
+			if (remap[c] >= 0) {
+				kids.push_back(remap[c]);
+			}
+		}
+		n.children = kids;
+		out.push_back(n);
+	}
+	nodes = out;
+}
+
+void VisualTreeAsset::remove_node(int p_index) {
+	ERR_FAIL_INDEX(p_index, nodes.size());
+	ERR_FAIL_COND_MSG(p_index == 0, "The UXML root cannot be removed.");
+	Vector<bool> removed;
+	removed.resize(nodes.size());
+	for (int i = 0; i < nodes.size(); i++) {
+		removed.write[i] = is_in_subtree(i, p_index);
+	}
+	_compact(removed);
+	_collect_templates();
+}
+
+int VisualTreeAsset::_clone_subtree(int p_index, int p_new_parent, int p_position) {
+	const Node source = nodes[p_index];
+	const int copy = add_node(p_new_parent, source.tag, p_position);
+	nodes.write[copy].attributes = source.attributes;
+	for (int child : source.children) {
+		_clone_subtree(child, copy, -1);
+	}
+	return copy;
+}
+
+int VisualTreeAsset::duplicate_node(int p_index) {
+	ERR_FAIL_INDEX_V(p_index, nodes.size(), -1);
+	ERR_FAIL_COND_V(p_index == 0, -1);
+	const int parent = nodes[p_index].parent;
+	const int position = nodes[parent].children.find(p_index) + 1;
+	const int copy = _clone_subtree(p_index, parent, position);
+	_collect_templates();
+	return copy;
+}
+
+int VisualTreeAsset::move_node(int p_index, int p_new_parent, int p_position) {
+	ERR_FAIL_INDEX_V(p_index, nodes.size(), -1);
+	ERR_FAIL_INDEX_V(p_new_parent, nodes.size(), -1);
+	ERR_FAIL_COND_V(p_index == 0, -1);
+	ERR_FAIL_COND_V_MSG(is_in_subtree(p_new_parent, p_index), -1, "A node cannot be moved into itself.");
+	const int old_parent = nodes[p_index].parent;
+	Vector<int> &old_siblings = nodes.write[old_parent].children;
+	const int old_position = old_siblings.find(p_index);
+	old_siblings.remove_at(old_position);
+	int position = p_position;
+	if (old_parent == p_new_parent && position > old_position) {
+		position--;
+	}
+	Vector<int> &siblings = nodes.write[p_new_parent].children;
+	if (position < 0 || position > siblings.size()) {
+		siblings.push_back(p_index);
+	} else {
+		siblings.insert(position, p_index);
+	}
+	nodes.write[p_index].parent = p_new_parent;
+	return p_index;
+}
+
+void VisualTreeAsset::set_node_attribute(int p_index, const String &p_name, const String &p_value) {
+	ERR_FAIL_INDEX(p_index, nodes.size());
+	Vector<Pair<String, String>> &attrs = nodes.write[p_index].attributes;
+	for (int i = 0; i < attrs.size(); i++) {
+		if (attrs[i].first == p_name) {
+			if (p_value.is_empty()) {
+				attrs.remove_at(i);
+			} else {
+				attrs.write[i].second = p_value;
+			}
+			_collect_templates();
+			return;
+		}
+	}
+	if (!p_value.is_empty()) {
+		attrs.push_back(Pair<String, String>(p_name, p_value));
+	}
+	_collect_templates();
+}
+
+static String _xml_escape(const String &p_text) {
+	return p_text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+}
+
+String VisualTreeAsset::serialize() const {
+	String out = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
+	if (nodes.is_empty()) {
+		return out + "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\" />\n";
+	}
+	// Written iteratively with an explicit stack: (node, depth, closing).
+	struct Entry {
+		int node;
+		int depth;
+		bool closing;
+	};
+	Vector<Entry> stack;
+	stack.push_back({ 0, 0, false });
+	while (!stack.is_empty()) {
+		const Entry e = stack[stack.size() - 1];
+		stack.remove_at(stack.size() - 1);
+		const Node &n = nodes[e.node];
+		const String indent = String("    ").repeat(e.depth);
+		if (e.closing) {
+			out += indent + "</ui:" + n.tag + ">\n";
+			continue;
+		}
+		String line = indent + "<ui:" + n.tag;
+		if (e.node == 0) {
+			line += " xmlns:ui=\"UnityEngine.UIElements\" xmlns:uie=\"UnityEditor.UIElements\"";
+		}
+		for (const Pair<String, String> &a : n.attributes) {
+			line += " " + a.first + "=\"" + _xml_escape(a.second) + "\"";
+		}
+		if (n.children.is_empty()) {
+			out += line + " />\n";
+		} else {
+			out += line + ">\n";
+			stack.push_back({ e.node, e.depth, true });
+			for (int i = n.children.size() - 1; i >= 0; i--) {
+				stack.push_back({ n.children[i], e.depth + 1, false });
+			}
+		}
+	}
+	return out;
+}
+
+#endif // TOOLS_ENABLED

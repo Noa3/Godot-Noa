@@ -76,7 +76,7 @@ static Runtime &_runtime(const Control *p_element) {
 		for (const ObjectID &id : dead) {
 			runtime_table.erase(id);
 		}
-		sweep_threshold = MAX(512, runtime_table.size() * 2);
+		sweep_threshold = MAX(512, (int)runtime_table.size() * 2);
 	}
 	return runtime_table[p_element->get_instance_id()];
 }
@@ -614,6 +614,73 @@ void StyleEngine::_apply_to_control(Control *p_element, const UIComputedStyle &p
 	if (VisualElement *parent = Object::cast_to<VisualElement>(p_element->get_parent())) {
 		parent->request_layout();
 	}
+}
+
+Array StyleEngine::get_matching_rules(Control *p_element) {
+	Array out;
+	ERR_FAIL_NULL_V(p_element, out);
+	Vector<Control *> chain;
+	for (Control *c = p_element; c != nullptr; c = Element::get_parent_element(c)) {
+		chain.push_back(c);
+	}
+	Vector<Ref<StyleSheet>> sheets;
+	for (int i = chain.size() - 1; i >= 0; i--) {
+		const TypedArray<StyleSheet> own = Element::get_style_sheets(chain[i]);
+		for (int j = 0; j < own.size(); j++) {
+			_collect_sheets(own[j], sheets, 0);
+		}
+	}
+	struct Hit {
+		int specificity;
+		int order;
+		Dictionary info;
+	};
+	Vector<Hit> hits;
+	int order = 0;
+	for (const Ref<StyleSheet> &sheet : sheets) {
+		for (const Rule &rule : sheet->get_rules()) {
+			int best = -1;
+			for (const Selector &selector : rule.selectors) {
+				if (matches(selector, p_element)) {
+					best = MAX(best, selector.specificity);
+				}
+			}
+			if (best >= 0) {
+				String declarations;
+				for (const Declaration &d : rule.declarations) {
+					declarations += d.property + ": " + d.value + (d.important ? " !important" : "") + "; ";
+				}
+				Hit h;
+				h.specificity = best;
+				h.order = order;
+				h.info["selector"] = rule.selector_text;
+				h.info["specificity"] = best;
+				h.info["source"] = vformat("%s:%d", sheet->get_path().is_empty() ? String("built-in theme") : sheet->get_path().get_file(), rule.line);
+				h.info["declarations"] = declarations.strip_edges();
+				hits.push_back(h);
+			}
+			order++;
+		}
+	}
+	struct HitLess {
+		bool operator()(const Hit &a, const Hit &b) const {
+			return a.specificity != b.specificity ? a.specificity < b.specificity : a.order < b.order;
+		}
+	};
+	hits.sort_custom<HitLess>();
+	for (const Hit &h : hits) {
+		out.push_back(h.info);
+	}
+	const String inline_text = Element::get_inline_style(p_element);
+	if (!inline_text.strip_edges().is_empty()) {
+		Dictionary d;
+		d["selector"] = "element.style";
+		d["specificity"] = 1 << 30;
+		d["source"] = "inline";
+		d["declarations"] = inline_text.strip_edges();
+		out.push_back(d);
+	}
+	return out;
 }
 
 Control *StyleEngine::query(Control *p_root, const String &p_selector) {

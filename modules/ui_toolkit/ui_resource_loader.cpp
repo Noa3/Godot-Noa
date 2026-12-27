@@ -46,17 +46,24 @@ Ref<Resource> ResourceFormatLoaderUIToolkit::load(const String &p_path, const St
 	}
 	const String ext = p_path.get_extension().to_lower();
 	const String origin = p_original_path.is_empty() ? p_path : p_original_path;
+	// With caching, the resource loader sets the path itself and registers the resource in its cache, so equal paths
+	// give the same object. set_path_cache() here would stop it from doing so.
+	const bool ignore_cache = p_cache_mode == CACHE_MODE_IGNORE || p_cache_mode == CACHE_MODE_IGNORE_DEEP;
 	Ref<Resource> result;
 	if (ext == "uss") {
 		Ref<StyleSheet> sheet;
 		sheet.instantiate();
-		sheet->set_path_cache(origin);
+		if (ignore_cache) {
+			sheet->set_path_cache(origin);
+		}
 		err = sheet->parse(text, origin);
 		result = sheet;
 	} else {
 		Ref<VisualTreeAsset> asset;
 		asset.instantiate();
-		asset->set_path_cache(origin);
+		if (ignore_cache) {
+			asset->set_path_cache(origin);
+		}
 		err = asset->parse(text, origin);
 		result = asset;
 	}

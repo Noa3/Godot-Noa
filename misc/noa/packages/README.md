@@ -15,6 +15,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | `cloth_kit` | Stoff für Fahnen, Umhänge, Vorhänge und Tischdecken auf dem Soft Body von Jolt: Formen, Stoffarten, Wind (auch vom Wind Kit), einfache Körperformen für Figuren, Qualitätsstufen, Schlafen und Budget |
 | `destruction_kit` | Dinge, die kaputtgehen: Modell einmal im Editor in Stücke schneiden, Bindungen, die bei einem Stoß reißen, Stücke, die abfallen, Grenzen für lose Stücke |
 | `git_support` | Git im Editor: Marken auf geänderten Dateien im Projektfenster, Git-Dock mit Commit, Push, Pull, Branches, Unterschieden und Verlauf; GitHub, GitLab, GitGud, Codeberg, Gitea, Bitbucket u. a. über das installierte git |
+| `soft_body_kit` | Weiches Gewebe für Figuren und Gegenstände: Wackelknochen, weiche Regionen auf dem Netz (im Editor angemalt, Gewebearten), freie Soft Bodies (Gelee, Kissen, Reifen), Kollisionskörper, Qualitätsstufen, Schlafen und Budget |
 
 ## Aufbau eines Pakets
 

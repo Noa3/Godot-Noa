@@ -23,6 +23,10 @@ PROJECT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "tests", "
 BLOCK = re.compile(r"GPU PROFILE \(total ([0-9.]+)ms\)")
 LINE = re.compile(r"^\t-(.+): ([0-9.eE+-]+)ms$")
 DONE = re.compile(r"^FRAMECOST (.*)$")
+SPIKE = re.compile(
+    r"GPU SPIKE \(frame (\d+), total ([0-9.]+) ms, average ([0-9.]+) ms, wall ([0-9.]+) ms(?:, sdfgi scrolls (\d+))?\)"
+)
+SPIKE_LINE = re.compile(r"^\t-(.+) x(\d+): gpu ([0-9.eE+-]+) ms \(average ([0-9.eE+-]+)\), cpu ([0-9.eE+-]+) ms$")
 
 
 def run_one(args, scene, motion, upscale, off, label):
@@ -39,8 +43,12 @@ def run_one(args, scene, motion, upscale, off, label):
         "--path",
         PROJECT,
     ]
+    if args.display_driver:
+        cmd += ["--display-driver", args.display_driver]
     if args.gpu_index is not None:
         cmd += ["--gpu-index", str(args.gpu_index)]
+    if args.spikes:
+        cmd += [f"--gpu-profile-spikes={args.spikes}"]
     if args.xvfb:  # no display (cloud, CI): software rendering only, numbers are not meaningful
         cmd = ["xvfb-run", "-a", "-s", f"-screen 0 {args.res}x24"] + cmd
     cmd += [
@@ -64,7 +72,31 @@ def run_one(args, scene, motion, upscale, off, label):
     blocks = []
     cur = None
     summary = None
+    spikes = []
+    spike = None
     for line in proc.stdout.splitlines():
+        m = SPIKE.search(line)
+        if m:
+            spike = {
+                "frame": int(m.group(1)),
+                "total": float(m.group(2)),
+                "average": float(m.group(3)),
+                "wall": float(m.group(4)),
+                "scrolls": int(m.group(5) or 0),
+                "passes": [],
+            }
+            spikes.append(spike)
+            continue
+        m = SPIKE_LINE.match(line)
+        if m and spike is not None:
+            spike["passes"].append((
+                m.group(1),
+                float(m.group(3)),
+                float(m.group(4)),
+                float(m.group(5)),
+                int(m.group(2)),
+            ))
+            continue
         m = BLOCK.search(line)
         if m:
             cur = OrderedDict()
@@ -93,6 +125,7 @@ def run_one(args, scene, motion, upscale, off, label):
         "summary": summary,
         "total": total / n,
         "passes": OrderedDict((k, v / n) for k, v in passes.items()),
+        "spikes": spikes,
     }
 
 
@@ -136,6 +169,65 @@ def write_report(results, path, args):
     print(f"[done] {path}")
 
 
+def write_spikes(results, path, args):
+    """Which passes make the frames that are much slower than the average."""
+    out = [
+        f"# Frame spikes ({args.method}, {args.res})",
+        "",
+        f"A spike is a frame whose GPU time is at least {args.spikes} times the running average (and 0.2 ms more). "
+        "Per run: how many spikes, how much longer than average they are, and which passes grew most "
+        "(mean excess of the pass over its own average in the spike frames, GPU and CPU command recording).",
+        "",
+    ]
+    for r in results:
+        sp = r.get("spikes") or []
+        out.append(f"## {r['label']}")
+        out.append("")
+        if not sp:
+            out.append("No spike frames.")
+            out.append("")
+            continue
+        n = len(sp)
+        out.append(
+            f"{n} spike frames; GPU in spikes {sum(s['total'] for s in sp) / n:.2f} ms "
+            f"(average frame {sum(s['average'] for s in sp) / n:.2f} ms), "
+            f"wall in spikes {sum(s['wall'] for s in sp) / n:.2f} ms, max GPU {max(s['total'] for s in sp):.2f} ms."
+        )
+        out.append("")
+        excess = OrderedDict()
+        for s in sp:
+            for name, gpu, avg, cpu, runs in s["passes"]:
+                e = excess.setdefault(name, [0.0, 0.0, 0, 0])
+                e[0] += gpu - avg
+                e[1] += cpu
+                e[2] += 1
+                e[3] += runs
+        out.append(
+            "| pass | mean GPU excess in spikes (ms) | seen in spikes | runs per frame when seen | mean CPU recording (ms) |"
+        )
+        out.append("|---|---|---|---|---|")
+        for name, (ex, cpu, cnt, runs) in sorted(excess.items(), key=lambda kv: -kv[1][0] / n)[:12]:
+            out.append(f"| {name} | {ex / n:.3f} | {cnt}/{n} | {runs / cnt:.1f} | {cpu / cnt:.3f} |")
+        out.append("")
+        scrolls = [s["scrolls"] for s in sp]
+        out.append(
+            f"SDFGI cascades that scrolled in a spike frame: none in {scrolls.count(0)}, one in {scrolls.count(1)}, "
+            f"two or more in {sum(1 for c in scrolls if c >= 2)} of {n}."
+        )
+        out.append("")
+        out.append("Worst frames:")
+        out.append("")
+        for s in sorted(sp, key=lambda s: -s["total"])[:5]:
+            top = ", ".join(f"{name} x{runs} +{gpu - avg:.2f}" for name, gpu, avg, cpu, runs in s["passes"][:3])
+            out.append(
+                f"- frame {s['frame']}: GPU {s['total']:.2f} ms, wall {s['wall']:.2f} ms, SDFGI scrolls {s['scrolls']} ({top})"
+            )
+        out.append("")
+    with open(path, "w") as f:
+        f.write("\n".join(out) + "\n")
+    print(f"[done] {path}")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--godot", required=True)
@@ -143,7 +235,15 @@ def main():
     p.add_argument("--res", default="1920x1080")
     p.add_argument("--method", default="forward_plus", choices=["forward_plus", "mobile"])
     p.add_argument("--driver", default="vulkan")
-    p.add_argument("--gpu-index", type=int, default=None)
+    p.add_argument("--display-driver", default=None, help="x11 or wayland (the engine picks one if empty)")
+    p.add_argument("--gpu-index", type=int, default=None, help="GPU to use, see the device list the engine prints")
+    p.add_argument(
+        "--spikes",
+        nargs="?",
+        const="1.4",
+        default=None,
+        help="also report the frames whose GPU time is this many times the average (default 1.4) in spikes.md",
+    )
     p.add_argument("--scenes", default="outdoor,indoor,mixed")
     p.add_argument("--motions", default="stand,turn,walk,turnwalk")
     p.add_argument("--upscalers", default="none", help="none,fsr2,fsr3,bilinear")
@@ -172,6 +272,8 @@ def main():
                         res.append(r)
         if res:
             write_report(res, os.path.join(args.out, "matrix.md"), args)
+            if args.spikes:
+                write_spikes(res, os.path.join(args.out, "spikes.md"), args)
     if args.only in ("all", "ablation"):
         res = []
         for motion in ("stand", "turn"):
@@ -184,6 +286,8 @@ def main():
                     res.append(r)
         if res:
             write_report(res, os.path.join(args.out, "ablation.md"), args)
+            if args.spikes:
+                write_spikes(res, os.path.join(args.out, "spikes_ablation.md"), args)
 
 
 if __name__ == "__main__":

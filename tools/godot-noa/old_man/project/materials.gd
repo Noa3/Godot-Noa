@@ -38,7 +38,8 @@ func tex(file: String, mips := true, normal := false, bcs := 1.0) -> Texture2D:
 func skin_std(opts: Dictionary) -> BaseMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex("skin_albedo.png")
-	m.albedo_color = Color(1.0, 0.92, 0.88)  # the SSS blur washes the colour out; Cycles' red radius keeps it
+	var sk: float = opts.get("skinscale", 1.0)
+	m.albedo_color = Color(1.0, 0.92, 0.88) * sk  # the SSS blur washes the colour out; Cycles' red radius keeps it
 	m.roughness = 1.0
 	if not opts.get("norough", false):
 		m.roughness_texture = tex("skin_roughness.png", true, false, opts.get("rscale", 1.0))
@@ -158,7 +159,7 @@ func plain(color: Color, rough: float, spec := 0.5) -> BaseMaterial3D:
 
 func cloth() -> BaseMaterial3D:
 	# Dark linen/wool shirt: rough, with a little rim for the fibre fuzz; a plain-weave texture when the asset folder has one (UV in metres, 2 cm tile).
-	var m := plain(Color(0.17, 0.15, 0.13) if has_tex("cloth_albedo.png") else Color(0.075, 0.068, 0.06), 0.95, 0.2)
+	var m := plain(Color(0.07, 0.062, 0.054).linear_to_srgb() if has_tex("cloth_albedo.png") else Color(0.075, 0.068, 0.06), 0.95, 0.2)   # given in linear, calibrated to the Cycles shirt (0.17 there, the engine adds rim light and a wrap)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.rim_enabled = true
 	m.rim = 0.4

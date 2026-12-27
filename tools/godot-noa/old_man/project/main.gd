@@ -52,6 +52,10 @@ func _ready() -> void:
 	_build_environment()
 	_build_camera()
 	OldManLighting.apply(_arg("light", "studio"), self, env, float(_arg("exposure", "1.0")))
+	if args.has("lightscale"):   # calibration: scales every area light (matches the Cycles reference brightness)
+		for ch in get_children():
+			if ch is Light3D:
+				(ch as Light3D).light_energy *= float(_arg("lightscale", "1.0"))
 	rig.setup(_find("Head") as MeshInstance3D, _find("Eye_L"), _find("Eye_R"), head_root)
 	t = float(_arg("t", "0"))
 	still = args.has("out")
@@ -67,7 +71,7 @@ func _skin_opts() -> Dictionary:
 	var o := {"trans": _arg("trans", "1") != "0"}
 	if args.has("sss"):
 		o["sss"] = float(_arg("sss", "0.6"))
-	for k_ in ["spec", "nscale", "rscale", "oil", "veins", "caps", "micro", "detail"]:
+	for k_ in ["spec", "nscale", "rscale", "oil", "veins", "caps", "micro", "detail", "skinscale"]:
 		if args.has(k_):
 			o[k_] = float(_arg(k_, "0"))
 	o["noao"] = args.has("noao")
@@ -137,7 +141,8 @@ func _load_character(path: String) -> void:
 		if hair_off:
 			mi.visible = false
 			continue
-		var col := Color(0.82, 0.82, 0.82)
+		var hs := float(_arg("hairscale", "0.5"))   # calibrated against the Cycles reference (the std hair material with wrap + backlight + no shadows is about 2.4x too bright)
+		var col := Color(0.82, 0.82, 0.82) * hs
 		if n == "Lashes":
 			col = Color(0.20, 0.18, 0.16)
 		var hm := mats.hair_std(col)

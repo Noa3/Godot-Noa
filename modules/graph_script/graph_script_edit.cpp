@@ -33,6 +33,8 @@
 #include "graph_script_nodes.h"
 #include "graph_script_reader.h"
 
+#include "core/string/translation_server.h"
+
 #include "modules/gdscript/gdscript_analyzer.h"
 #include "modules/gdscript/gdscript_parser.h"
 
@@ -174,11 +176,11 @@ bool source_text_of_output(const String &p_source, const GraphScriptNode &p_from
 	} else if (p_from.kind == GraphScriptNode::KIND_VALUE && p_from.range.is_valid()) {
 		r_text = GraphScriptEdit::wrap_if_needed(GraphScriptReader::get_range_text(split_lines(p_source), p_from.range));
 	} else {
-		r_error = "The result of a statement can only be used through a variable. Store it in a variable in the code first.";
+		r_error = TTR("The result of a statement can only be used through a variable. Store it in a variable in the code first.");
 		return false;
 	}
 	if (r_text.is_empty()) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	return true;
@@ -248,12 +250,12 @@ String GraphScriptEdit::wrap_if_needed(const String &p_expression) {
 
 bool GraphScriptEdit::plan_replace(const String &p_source, const GraphScriptRange &p_range, const String &p_text, GraphScriptChange &r_change, String &r_error) {
 	if (!p_range.is_valid()) {
-		r_error = "This node has no place in the source text.";
+		r_error = TTR("This node has no place in the source text.");
 		return false;
 	}
 	const Vector<String> lines = split_lines(p_source);
 	if (p_range.end_line > lines.size()) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	r_change = GraphScriptChange();
@@ -267,17 +269,17 @@ bool GraphScriptEdit::plan_replace(const String &p_source, const GraphScriptRang
 
 bool GraphScriptEdit::plan_delete(const String &p_source, const GraphScriptNode &p_node, bool p_as_pass, GraphScriptChange &r_change, String &r_error) {
 	if (p_node.kind != GraphScriptNode::KIND_STATEMENT || !p_node.range.is_valid()) {
-		r_error = "Only statements can be deleted.";
+		r_error = TTR("Only statements can be deleted.");
 		return false;
 	}
 	const Vector<String> lines = split_lines(p_source);
 	const GraphScriptRange &r = p_node.range;
 	if (r.end_line > lines.size()) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	if (!leading_is_free(lines[r.start_line - 1], r.start_column - 1) || !trailing_is_free(lines[r.end_line - 1], r.end_column - 1)) {
-		r_error = "This statement shares its line with other code. Edit it in the code.";
+		r_error = TTR("This statement shares its line with other code. Edit it in the code.");
 		return false;
 	}
 
@@ -345,21 +347,21 @@ static String build_block(const String &p_source, const String &p_base_indent, c
 
 bool GraphScriptEdit::plan_insert_after(const String &p_source, const GraphScriptNode &p_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error) {
 	if (p_node.kind != GraphScriptNode::KIND_STATEMENT || !p_node.range.is_valid()) {
-		r_error = "New statements can only be added after another statement.";
+		r_error = TTR("New statements can only be added after another statement.");
 		return false;
 	}
 	if (is_blank(p_snippet)) {
-		r_error = "There is nothing to add.";
+		r_error = TTR("There is nothing to add.");
 		return false;
 	}
 	const Vector<String> lines = split_lines(p_source);
 	const GraphScriptRange &r = p_node.range;
 	if (r.end_line > lines.size()) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	if (!leading_is_free(lines[r.start_line - 1], r.start_column - 1) || !trailing_is_free(lines[r.end_line - 1], r.end_column - 1)) {
-		r_error = "This statement shares its line with other code. Edit it in the code.";
+		r_error = TTR("This statement shares its line with other code. Edit it in the code.");
 		return false;
 	}
 	const String block = build_block(p_source, leading_whitespace(lines[r.start_line - 1]), p_snippet);
@@ -379,17 +381,17 @@ bool GraphScriptEdit::plan_insert_after(const String &p_source, const GraphScrip
 
 bool GraphScriptEdit::plan_insert_before(const String &p_source, const GraphScriptNode &p_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error) {
 	if (p_node.kind != GraphScriptNode::KIND_STATEMENT || !p_node.range.is_valid()) {
-		r_error = "New statements can only be added before another statement.";
+		r_error = TTR("New statements can only be added before another statement.");
 		return false;
 	}
 	if (is_blank(p_snippet)) {
-		r_error = "There is nothing to add.";
+		r_error = TTR("There is nothing to add.");
 		return false;
 	}
 	const Vector<String> lines = split_lines(p_source);
 	const GraphScriptRange &r = p_node.range;
 	if (r.start_line > lines.size() || !leading_is_free(lines[r.start_line - 1], r.start_column - 1)) {
-		r_error = "This statement shares its line with other code. Edit it in the code.";
+		r_error = TTR("This statement shares its line with other code. Edit it in the code.");
 		return false;
 	}
 	r_change = GraphScriptChange();
@@ -420,21 +422,21 @@ bool GraphScriptEdit::plan_connect(const String &p_source, const GraphScriptFunc
 	const int from_index = p_function.find_node(p_from_node);
 	const int to_index = p_function.find_node(p_to_node);
 	if (from_index < 0 || to_index < 0) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	const GraphScriptNode &from = p_function.nodes[from_index];
 	const GraphScriptNode &to = p_function.nodes[to_index];
 	if (p_from_port < 0 || p_from_port >= from.outputs.size() || p_to_port < 0 || p_to_port >= to.inputs.size()) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	if (from.outputs[p_from_port].exec || to.inputs[p_to_port].exec) {
-		r_error = "The order of statements is changed in the code for now. Only values can be connected.";
+		r_error = TTR("The order of statements is changed in the code for now. Only values can be connected.");
 		return false;
 	}
 	if (from_index == to_index) {
-		r_error = "A node cannot use its own value.";
+		r_error = TTR("A node cannot use its own value.");
 		return false;
 	}
 
@@ -444,7 +446,7 @@ bool GraphScriptEdit::plan_connect(const String &p_source, const GraphScriptFunc
 	}
 	const GraphScriptRange &target = to.inputs[p_to_port].range;
 	if (!target.is_valid()) {
-		r_error = "This input has no value in the code yet. Write it in the code first.";
+		r_error = TTR("This input has no value in the code yet. Write it in the code first.");
 		return false;
 	}
 	return plan_replace(p_source, target, text, r_change, r_error);
@@ -453,19 +455,67 @@ bool GraphScriptEdit::plan_connect(const String &p_source, const GraphScriptFunc
 bool GraphScriptEdit::plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error) {
 	const int index = p_function.find_node(p_to_node);
 	if (index < 0 || p_to_port < 0 || p_to_port >= p_function.nodes[index].inputs.size()) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	const GraphScriptPort &port = p_function.nodes[index].inputs[p_to_port];
 	if (port.exec) {
-		r_error = "Flow wires are changed by connecting the statement to its new place.";
+		r_error = TTR("Flow wires are changed by connecting the statement to its new place.");
 		return false;
 	}
 	if (!port.range.is_valid()) {
-		r_error = "This input has no value in the code.";
+		r_error = TTR("This input has no value in the code.");
 		return false;
 	}
-	return plan_replace(p_source, port.range, GraphScriptNodes::get_placeholder(port.type), r_change, r_error);
+
+	// What the input takes: the type written in the code, or the type of the value that was
+	// wired in. The reader knows no parameter types of called functions, so the type analysis
+	// decides: the first of these replacements that does not add an error is used.
+	String type = port.type;
+	if (type.is_empty()) {
+		for (const GraphScriptEdge &e : p_function.edges) {
+			if (!e.exec && e.to_node == p_to_node && e.to_port == p_to_port) {
+				const int from = p_function.find_node(e.from_node);
+				if (from >= 0 && e.from_port >= 0 && e.from_port < p_function.nodes[from].outputs.size()) {
+					type = p_function.nodes[from].outputs[e.from_port].type;
+				}
+				break;
+			}
+		}
+	}
+	Vector<String> candidates;
+	const String typed = GraphScriptNodes::get_placeholder(type);
+	if (!type.is_empty() && typed != "null") {
+		candidates.push_back(typed);
+	}
+	for (const String &fallback : Vector<String>({ "null", "0", "0.0", "\"\"", "false", "Vector2.ZERO", "Vector3.ZERO", "Color.WHITE", "[]", "{}" })) {
+		if (!candidates.has(fallback)) {
+			candidates.push_back(fallback);
+		}
+	}
+	GraphScriptChange first_change;
+	String first_error;
+	for (int i = 0; i < candidates.size(); i++) {
+		GraphScriptChange change;
+		String error;
+		if (!plan_replace(p_source, port.range, candidates[i], change, error)) {
+			r_error = error;
+			return false;
+		}
+		String new_source;
+		if (check_change(p_source, change, new_source, error)) {
+			r_change = change;
+			return true;
+		}
+		if (i == 0) {
+			first_change = change;
+			first_error = error;
+		}
+	}
+	// None fits: give the first one back, the caller's check reports why.
+	r_change = first_change;
+	r_error = first_error;
+	return true;
 }
 
 bool GraphScriptEdit::plan_reconnect(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, int p_from_port, int p_old_to_node, int p_old_to_port, int p_new_to_node, int p_new_to_port, GraphScriptChange &r_change, String &r_error) {
@@ -473,36 +523,36 @@ bool GraphScriptEdit::plan_reconnect(const String &p_source, const GraphScriptFu
 	const int old_index = p_function.find_node(p_old_to_node);
 	const int new_index = p_function.find_node(p_new_to_node);
 	if (from_index < 0 || old_index < 0 || new_index < 0) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	const GraphScriptNode &from = p_function.nodes[from_index];
 	const GraphScriptNode &old_to = p_function.nodes[old_index];
 	const GraphScriptNode &new_to = p_function.nodes[new_index];
 	if (p_from_port < 0 || p_from_port >= from.outputs.size() || p_old_to_port < 0 || p_old_to_port >= old_to.inputs.size() || p_new_to_port < 0 || p_new_to_port >= new_to.inputs.size()) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	if (from.outputs[p_from_port].exec || old_to.inputs[p_old_to_port].exec || new_to.inputs[p_new_to_port].exec) {
-		r_error = "Only values can be moved to another input.";
+		r_error = TTR("Only values can be moved to another input.");
 		return false;
 	}
 	if (old_index == new_index && p_old_to_port == p_new_to_port) {
-		r_error = "That is where the value already goes.";
+		r_error = TTR("That is where the value already goes.");
 		return false;
 	}
 	if (from_index == new_index) {
-		r_error = "A node cannot use its own value.";
+		r_error = TTR("A node cannot use its own value.");
 		return false;
 	}
 	const GraphScriptRange &old_range = old_to.inputs[p_old_to_port].range;
 	const GraphScriptRange &new_range = new_to.inputs[p_new_to_port].range;
 	if (!old_range.is_valid() || !new_range.is_valid()) {
-		r_error = "This input has no value in the code yet. Write it in the code first.";
+		r_error = TTR("This input has no value in the code yet. Write it in the code first.");
 		return false;
 	}
 	if (ranges_overlap(old_range, new_range)) {
-		r_error = "The two inputs are part of the same expression. Edit it in the code.";
+		r_error = TTR("The two inputs are part of the same expression. Edit it in the code.");
 		return false;
 	}
 	String text;
@@ -521,7 +571,7 @@ bool GraphScriptEdit::plan_reconnect(const String &p_source, const GraphScriptFu
 	const GraphScriptChange &earlier = second_is_later ? first : second;
 	const String result = apply_change(apply_change(p_source, later), earlier);
 	if (!diff_change(p_source, result, r_change)) {
-		r_error = "That is where the value already goes.";
+		r_error = TTR("That is where the value already goes.");
 		return false;
 	}
 	return true;
@@ -531,37 +581,37 @@ bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFu
 	const int move_index = p_function.find_node(p_move_node);
 	const int anchor_index = p_function.find_node(p_anchor_node);
 	if (move_index < 0 || anchor_index < 0) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	const GraphScriptNode &moved = p_function.nodes[move_index];
 	const GraphScriptNode &anchor = p_function.nodes[anchor_index];
 	if (moved.kind != GraphScriptNode::KIND_STATEMENT || !moved.range.is_valid()) {
-		r_error = "Only statements can be moved.";
+		r_error = TTR("Only statements can be moved.");
 		return false;
 	}
 	if (anchor.kind == GraphScriptNode::KIND_VALUE || !anchor.range.is_valid() || p_anchor_port < 0 || p_anchor_port >= anchor.outputs.size() || !anchor.outputs[p_anchor_port].exec) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	if (move_index == anchor_index) {
-		r_error = "A statement cannot follow itself.";
+		r_error = TTR("A statement cannot follow itself.");
 		return false;
 	}
 	const GraphScriptRange &mr = moved.range;
 	const GraphScriptRange &ar = anchor.range;
 	if (anchor.kind != GraphScriptNode::KIND_ENTRY && ar.start_line >= mr.start_line && ar.end_line <= mr.end_line) {
-		r_error = "A statement cannot be moved into its own block.";
+		r_error = TTR("A statement cannot be moved into its own block.");
 		return false;
 	}
 
 	const Vector<String> lines = split_lines(p_source);
 	if (mr.end_line > lines.size() || ar.end_line > lines.size()) {
-		r_error = "The graph is out of date.";
+		r_error = TTR("The graph is out of date.");
 		return false;
 	}
 	if (!leading_is_free(lines[mr.start_line - 1], mr.start_column - 1) || !trailing_is_free(lines[mr.end_line - 1], mr.end_column - 1)) {
-		r_error = "This statement shares its line with other code. Edit it in the code.";
+		r_error = TTR("This statement shares its line with other code. Edit it in the code.");
 		return false;
 	}
 
@@ -579,7 +629,7 @@ bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFu
 	String target_indent;
 	if (after_anchor) {
 		if (!leading_is_free(lines[ar.start_line - 1], ar.start_column - 1) || !trailing_is_free(lines[ar.end_line - 1], ar.end_column - 1)) {
-			r_error = "The statement before shares its line with other code. Edit it in the code.";
+			r_error = TTR("The statement before shares its line with other code. Edit it in the code.");
 			return false;
 		}
 		insert_at = ar.end_line;
@@ -594,19 +644,19 @@ bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFu
 		}
 		const int first_index = first_id >= 0 ? p_function.find_node(first_id) : -1;
 		if (first_index < 0 || !p_function.nodes[first_index].range.is_valid()) {
-			r_error = "There is no statement in that branch to put it in front of. Add one in the code first.";
+			r_error = TTR("There is no statement in that branch to put it in front of. Add one in the code first.");
 			return false;
 		}
 		const GraphScriptRange &fr = p_function.nodes[first_index].range;
 		if (!leading_is_free(lines[fr.start_line - 1], fr.start_column - 1)) {
-			r_error = "The statement there shares its line with other code. Edit it in the code.";
+			r_error = TTR("The statement there shares its line with other code. Edit it in the code.");
 			return false;
 		}
 		insert_at = fr.start_line - 1;
 		target_indent = leading_whitespace(lines[fr.start_line - 1]);
 	}
 	if (insert_at >= mr.start_line - 1 && insert_at <= mr.end_line) {
-		r_error = "The statement is already there.";
+		r_error = TTR("The statement is already there.");
 		return false;
 	}
 
@@ -620,7 +670,7 @@ bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFu
 		} else if (line.begins_with(base_indent)) {
 			block.push_back(target_indent + line.substr(base_indent.length()));
 		} else {
-			r_error = "The indentation of this statement is not regular. Edit it in the code.";
+			r_error = TTR("The indentation of this statement is not regular. Edit it in the code.");
 			return false;
 		}
 	}
@@ -649,7 +699,7 @@ bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFu
 		}
 		GraphScriptChange change;
 		if (!diff_change(p_source, result, change)) {
-			r_error = "The statement is already there.";
+			r_error = TTR("The statement is already there.");
 			return false;
 		}
 		String check_error;
@@ -667,31 +717,31 @@ bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFu
 bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error) {
 	String first_error;
 	if (count_parse_errors(p_source, &first_error) > 0) {
-		r_error = "The script has errors (" + first_error + "). Fix them in the code first.";
+		r_error = vformat(TTR("The script has errors (%s). Fix them in the code first."), first_error);
 		return false;
 	}
 
 	const Vector<String> old_lines = split_lines(p_source);
 	if (p_change.start_line < 0 || p_change.end_line >= old_lines.size() + 1 || p_change.end_line < p_change.start_line) {
-		r_error = "The change does not fit the script.";
+		r_error = TTR("The change does not fit the script.");
 		return false;
 	}
 	const int from = offset_of(old_lines, p_change.start_line, p_change.start_column);
 	const int to = offset_of(old_lines, p_change.end_line, p_change.end_column);
 	if (from < 0 || to < from || to > p_source.length()) {
-		r_error = "The change does not fit the script.";
+		r_error = TTR("The change does not fit the script.");
 		return false;
 	}
 	const String new_source = p_source.substr(0, from) + p_change.text + p_source.substr(to);
 
 	// Nothing outside the planned range may differ.
 	if (!new_source.begins_with(p_source.substr(0, from)) || !new_source.ends_with(p_source.substr(to)) || new_source.length() != p_source.length() - (to - from) + p_change.text.length()) {
-		r_error = "Internal check failed: the change reaches outside its range.";
+		r_error = TTR("Internal check failed: the change reaches outside its range.");
 		return false;
 	}
 
 	if (count_parse_errors(new_source, &first_error) > 0) {
-		r_error = "The edit would make the script invalid (" + first_error + "). Nothing was changed.";
+		r_error = vformat(TTR("The edit would make the script invalid (%s). Nothing was changed."), first_error);
 		return false;
 	}
 
@@ -703,7 +753,7 @@ bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChan
 	const Vector<String> new_lines = split_lines(new_source);
 
 	if (before.functions.size() != after.functions.size() || before.members.size() != after.members.size()) {
-		r_error = "The edit would add or remove a function or member. Nothing was changed.";
+		r_error = TTR("The edit would add or remove a function or member. Nothing was changed.");
 		return false;
 	}
 	// A change right at the end or start of a function belongs to that function, so the
@@ -714,12 +764,12 @@ bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChan
 		const GraphScriptFunction &b = before.functions[i];
 		const GraphScriptFunction &a = after.functions[i];
 		if (a.name != b.name) {
-			r_error = "The edit would rename or reorder a function. Nothing was changed.";
+			r_error = TTR("The edit would rename or reorder a function. Nothing was changed.");
 			return false;
 		}
 		const bool touched = b.range.start_line <= change_last_line && b.range.end_line >= change_first_line;
 		if (!touched && GraphScriptReader::get_range_text(old_lines, b.range) != GraphScriptReader::get_range_text(new_lines, a.range)) {
-			r_error = "Internal check failed: function " + b.name + " would change. Nothing was changed.";
+			r_error = vformat(TTR("Internal check failed: function %s would change. Nothing was changed."), b.name);
 			return false;
 		}
 	}
@@ -728,13 +778,13 @@ bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChan
 		const GraphScriptMember &a = after.members[i];
 		const bool touched = b.range.start_line <= change_last_line && b.range.end_line >= change_first_line;
 		if (a.name != b.name || (!touched && b.text != a.text)) {
-			r_error = "Internal check failed: member " + b.name + " would change. Nothing was changed.";
+			r_error = vformat(TTR("Internal check failed: member %s would change. Nothing was changed."), b.name);
 			return false;
 		}
 	}
 
 	if (count_analyzer_errors(new_source) > count_analyzer_errors(p_source)) {
-		r_error = "The edit would add an error, for example a name that is not known at this place. Nothing was changed.";
+		r_error = TTR("The edit would add an error, for example a name that is not known at this place. Nothing was changed.");
 		return false;
 	}
 

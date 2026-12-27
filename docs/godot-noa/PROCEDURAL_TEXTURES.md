@@ -274,6 +274,7 @@ Kommandos (im Ordner des Repos):
   rendert jedes Beispiel als beleuchtete Kugel und Wand (braucht ein Fenster, `xvfb-run` geht);
   `tests/montage.py <Ordner> <Bild.png>` setzt sie zu einem Blatt zusammen. Die Beispiele `rusted_metal` und `marble`
   entstehen aus `tools/build_examples.py`.
+- Zeit der fünf Oberflächen (warmgelaufen, Mittelwert aus 5 Läufen, 1024² und 2048²): `godot --path packages/procedural-textures res://tests/time_surfaces.tscn` (Namen anhängen: `-- rock sand`).
 - Messung: `godot --path packages/procedural-textures res://tests/measure.tscn -- <Ordner> <Größe als Zweierpotenz>`
   schreibt alle Beispiele als Dateien und gibt die Zeit aus; `tests/compare_folders.py` vergleicht zwei Ordner
   (zwei Grafikkarten).

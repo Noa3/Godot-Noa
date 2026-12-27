@@ -109,7 +109,7 @@
 			"to_port": 1
 		},
 		{
-			"from": "grain_n",
+			"from": "rough_n",
 			"from_port": 0,
 			"to": "furrow_a",
 			"to_port": 0
@@ -408,9 +408,9 @@
 			"parameters": {
 				"intensity": 1,
 				"randomness": 1.0,
-				"scale_x": 12,
-				"scale_y": 12,
-				"stretch_x": 0.3,
+				"scale_x": 7,
+				"scale_y": 7,
+				"stretch_x": 0.2,
 				"stretch_y": 1.0
 			},
 			"type": "voronoi"
@@ -519,9 +519,9 @@
 			"parameters": {
 				"intensity": 1,
 				"randomness": 1.0,
-				"scale_x": 28,
-				"scale_y": 28,
-				"stretch_x": 0.22,
+				"scale_x": 17,
+				"scale_y": 17,
+				"stretch_x": 0.14,
 				"stretch_y": 1.0
 			},
 			"type": "voronoi"
@@ -647,18 +647,18 @@
 			"type": "warp"
 		},
 		{
-			"name": "grain_n",
+			"name": "rough_n",
 			"node_position": {
 				"x": 0,
 				"y": 750
 			},
 			"parameters": {
 				"folds": 0.0,
-				"iterations": 4,
+				"iterations": 5,
 				"noise": 1,
 				"persistence": 0.6,
-				"scale_x": 8,
-				"scale_y": 200
+				"scale_x": 60,
+				"scale_y": 60
 			},
 			"type": "fbm"
 		},
@@ -669,7 +669,7 @@
 				"y": 0
 			},
 			"parameters": {
-				"amount": 0.35,
+				"amount": 0.12,
 				"blend_type": 12
 			},
 			"type": "blend"
@@ -712,7 +712,7 @@
 			},
 			"parameters": {
 				"param0": 11,
-				"param1": 2.8,
+				"param1": 2.0,
 				"param2": 0,
 				"param3": false
 			},
@@ -929,8 +929,8 @@
 				"iterations": 3,
 				"noise": 1,
 				"persistence": 0.8,
-				"scale_x": 30,
-				"scale_y": 200
+				"scale_x": 60,
+				"scale_y": 60
 			},
 			"type": "fbm"
 		},
@@ -1046,10 +1046,10 @@
 						},
 						{
 							"a": 1,
-							"b": 1.15,
-							"g": 1.15,
-							"pos": 0.5,
-							"r": 1.15
+							"b": 1.4,
+							"g": 1.4,
+							"pos": 0.4,
+							"r": 1.4
 						}
 					],
 					"type": "Gradient"
@@ -1111,14 +1111,14 @@
 							"a": 1,
 							"b": 0.0,
 							"g": 0.0,
-							"pos": 0.7,
+							"pos": 0.78,
 							"r": 0.0
 						},
 						{
 							"a": 1,
 							"b": 1.0,
 							"g": 1.0,
-							"pos": 0.9,
+							"pos": 0.95,
 							"r": 1.0
 						}
 					],
@@ -1151,7 +1151,7 @@
 				"y": 0
 			},
 			"parameters": {
-				"amount": 0.55,
+				"amount": 0.4,
 				"blend_type": 0
 			},
 			"type": "blend"
@@ -1263,7 +1263,7 @@
 			},
 			"parameters": {
 				"param0": 11,
-				"param1": 0.2,
+				"param1": 0.38,
 				"param2": 0,
 				"param4": 1
 			},

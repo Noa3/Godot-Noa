@@ -98,7 +98,7 @@ func skin_noa(opts: Dictionary) -> Material:
 	m.set_shader_parameter("detail_scale", skin_info.get("detail_scale", 30.0))
 	m.set_shader_parameter("detail_strength", opts.get("detail", 0.55))   # 0.8 read as tree bark on the PC (forehead, shadow side)
 	m.set_shader_parameter("sss_strength", opts.get("sss", 0.4))
-	m.set_shader_parameter("fuzz", 0.1)
+	m.set_shader_parameter("fuzz", opts.get("fuzz", 0.1))
 	# SkinMaterial v2 layers (each is skipped when the asset folder is older and lacks the file)
 	if has_tex("skin_detail_normal_nose.png") and has_tex("skin_region.png"):
 		m.set_shader_parameter("detail_normal_nose", tex("skin_detail_normal_nose.png", true, true))

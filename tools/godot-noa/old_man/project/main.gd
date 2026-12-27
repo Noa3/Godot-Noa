@@ -73,9 +73,9 @@ func _ready() -> void:
 		if ch is Light3D:
 			(ch as Light3D).light_energy *= lscale
 	rig.setup(_find("Head") as MeshInstance3D, _find("Eye_L"), _find("Eye_R"), head_root)
-	for bn_ in ["Head", "Lashes", "LidRim_L", "LidRim_R", "TearLine_L", "TearLine_R", "WetLine_L", "WetLine_R", "Brows"]:
+	for bn_ in ["Head", "Lashes", "LidRim_L", "LidRim_R", "TearLine_L", "TearLine_R", "WetLine_L", "WetLine_R", "LidPatch_L", "LidPatch_R"]:
 		var bm_ := _find(bn_) as MeshInstance3D
-		if bm_ and bm_.mesh and bm_.find_blend_shape_by_name("Blink") >= 0:
+		if bm_ and bm_.mesh and bm_.find_blend_shape_by_name("Blink1") >= 0:
 			rig.blink_meshes.append(bm_)
 	if args.has("blink"):
 		rig.blink_override = float(_arg("blink", "1"))   # --blink=1 holds the lids closed (test of assets_v21_blink); without it the blink times of FaceRig drive the shape
@@ -148,7 +148,7 @@ func _skin_opts() -> Dictionary:
 	var o := {"trans": _arg("trans", "1") != "0", "oil": 1.0, "veins": 1.0, "caps": 1.0, "micro": 1.0, "detail": 1.0}
 	if args.has("sss"):
 		o["sss"] = float(_arg("sss", "0.6"))
-	for k_ in ["spec", "nscale", "rscale", "oil", "veins", "caps", "micro", "detail", "skinscale"]:
+	for k_ in ["spec", "nscale", "rscale", "oil", "veins", "caps", "micro", "detail", "skinscale", "fuzz"]:
 		if args.has(k_):
 			o[k_] = float(_arg(k_, "0"))
 	if args.has("skintint"):
@@ -230,6 +230,10 @@ func _load_character(path: String) -> void:
 	var skin := _arg("skin", "std")
 	var skin_mat: Material = mats.skin_noa(_skin_opts()) if skin == "noa" else mats.skin_std(_skin_opts())
 	(_find("Head") as MeshInstance3D).set_surface_override_material(0, skin_mat)
+	for pn_ in ["LidPatch_L", "LidPatch_R"]:   # the closing upper lid (assets_v21_blink): same skin material
+		var pm_ := _find(pn_) as MeshInstance3D
+		if pm_:
+			pm_.set_surface_override_material(0, skin_mat)
 	mats.eye_cornea_roughness = float(_arg("cornea_rough", "0.04"))
 	var eye_mat: Material = mats.eye_noa() if _arg("eye", "std") == "noa" else mats.eye_std(_arg("clearcoat", "1") != "0")
 	(_find("Eye_L") as MeshInstance3D).set_surface_override_material(0, eye_mat)

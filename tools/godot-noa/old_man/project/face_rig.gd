@@ -123,10 +123,23 @@ func apply(t: float) -> void:
 		if _shape_index.has(k):
 			head.set_blend_shape_value(_shape_index[k], clampf(w[k], 0.0, 1.4))
 	var bw := blink_override if blink_override >= 0.0 else _blink(t)
+	# assets_v21_blink: Blink1..Blink5 are the closed-lid poses at 0.2 .. 1.0 (the lid rolls out along an arc, a straight morph would cut through the eyeball):
+	# the pose at w is the line between two neighbouring keys, so two shape weights are set
+	var kpos := clampf(bw, 0.0, 1.0) * 5.0
+	var k0 := mini(int(floorf(kpos)), 5)
+	var kf := kpos - float(k0)
 	for bm in blink_meshes:
-		var bi: int = (bm as MeshInstance3D).find_blend_shape_by_name("Blink")
-		if bi >= 0:
-			(bm as MeshInstance3D).set_blend_shape_value(bi, bw)
+		var mi_ := bm as MeshInstance3D
+		for k in range(1, 6):
+			var bi: int = mi_.find_blend_shape_by_name("Blink%d" % k)
+			if bi < 0:
+				continue
+			var wk := 0.0
+			if k == k0:
+				wk = 1.0 - kf
+			elif k == k0 + 1:
+				wk = kf
+			mi_.set_blend_shape_value(bi, wk)
 	# --- eyes: gaze targets with small saccades (a few arcminutes, 3 times a second) and smooth pursuit
 	var look := _gaze_at(t)
 	var sac := Vector2(_hash_noise(floorf(t * 3.2), 1.0), _hash_noise(floorf(t * 3.2), 2.0)) * 0.55

@@ -29,6 +29,8 @@
 
 #include "register_types.h"
 
+#include "texture_upscale_gpu.h"
+#include "texture_upscale_queue.h"
 #include "texture_upscaler.h"
 
 #include "core/object/class_db.h"
@@ -39,10 +41,15 @@ void initialize_texture_upscale_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(TextureUpscaler);
+	GDREGISTER_CLASS(TextureUpscaleQueue);
 }
 
 void uninitialize_texture_upscale_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+
+#ifdef TEXTURE_UPSCALE_GPU
+	TextureUpscaleGPU::free_device();
+#endif
 }

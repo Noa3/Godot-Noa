@@ -1366,15 +1366,13 @@ void RenderForwardClustered::_setup_lightmaps(const RenderDataRD *p_render_data,
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 
 	scene_state.lightmaps_used = 0;
-	for (int i = 0; i < (int)p_lightmaps.size(); i++) {
-		if (i >= (int)scene_state.max_lightmaps) {
-			break;
-		}
-
-		RID lightmap = light_storage->lightmap_instance_get_lightmap(p_lightmaps[i]);
+	LocalVector<RID> selected_lightmaps;
+	light_storage->select_nearest_lightmaps(p_lightmaps, p_cam_transform.origin, scene_state.max_lightmaps, selected_lightmaps);
+	for (int i = 0; i < (int)selected_lightmaps.size(); i++) {
+		RID lightmap = light_storage->lightmap_instance_get_lightmap(selected_lightmaps[i]);
 
 		// Transform (for directional lightmaps).
-		Basis to_lm = light_storage->lightmap_instance_get_transform(p_lightmaps[i]).basis.inverse() * p_cam_transform.basis;
+		Basis to_lm = light_storage->lightmap_instance_get_transform(selected_lightmaps[i]).basis.inverse() * p_cam_transform.basis;
 		to_lm = to_lm.inverse().transposed(); //will transform normals
 		RendererRD::MaterialStorage::store_transform_3x3(to_lm, scene_state.lightmaps[i].normal_xform_and_specular_intensity);
 
@@ -1392,7 +1390,7 @@ void RenderForwardClustered::_setup_lightmaps(const RenderDataRD *p_render_data,
 			scene_state.lightmaps[i].exposure_normalization = enf / baked_exposure;
 		}
 
-		scene_state.lightmap_ids[i] = p_lightmaps[i];
+		scene_state.lightmap_ids[i] = selected_lightmaps[i];
 		scene_state.lightmap_has_sh[i] = light_storage->lightmap_uses_spherical_harmonics(lightmap);
 
 		float &specular_intensity = scene_state.lightmaps[i].normal_xform_and_specular_intensity[3];
@@ -1981,6 +1979,15 @@ RenderForwardClustered::Scale3DMode RenderForwardClustered::_resolve_scale_3d_mo
 		default:
 			return SCALE_3D_NONE;
 	}
+}
+
+bool RenderForwardClustered::_plugin_supports_ray_reconstruction() const {
+	UpscalerRegistry *registry = UpscalerRegistry::get_singleton();
+	if (!registry) {
+		return false;
+	}
+	Ref<UpscalerPlugin> plugin = registry->get_active_plugin();
+	return plugin.is_valid() && plugin->get_features().has_flag(UpscalerPlugin::FEATURE_RAY_RECONSTRUCTION);
 }
 
 void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_data, Scale3DMode p_scale_type, bool p_using_taa, double p_time_step, const DLSSRRGuideBuffers &p_dlss_rr) {
@@ -3949,8 +3956,8 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		for (uint32_t i = 0; i < scene_state.max_lightmaps * 2; i++) {
 			uint32_t current_lightmap_index = i < scene_state.max_lightmaps ? i : i - scene_state.max_lightmaps;
 
-			if (p_render_data && current_lightmap_index < p_render_data->lightmaps->size()) {
-				RID base = light_storage->lightmap_instance_get_lightmap((*p_render_data->lightmaps)[current_lightmap_index]);
+			if (p_render_data && current_lightmap_index < scene_state.lightmaps_used) {
+				RID base = light_storage->lightmap_instance_get_lightmap(scene_state.lightmap_ids[current_lightmap_index]);
 				RID texture;
 
 				if (i < scene_state.max_lightmaps) {

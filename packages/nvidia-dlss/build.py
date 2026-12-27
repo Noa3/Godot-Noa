@@ -154,7 +154,7 @@ def main():
     runtime_dir = os.path.join(sdk, "lib", "Linux_x86_64", "rel")
     if os.path.isdir(runtime_dir):
         for name in os.listdir(runtime_dir):
-            if name.startswith("libnvidia-ngx-dlss.so"):
+            if name.startswith(("libnvidia-ngx-dlss.so", "libnvidia-ngx-dlssd.so")):
                 shutil.copy(os.path.join(runtime_dir, name), bin_dir)
 
     if args.install:

@@ -12,7 +12,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["TextureUpscaler"]
+    return ["TextureUpscaler", "TextureUpscaleQueue"]
 
 
 def get_doc_path():

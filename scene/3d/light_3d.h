@@ -31,6 +31,8 @@
 #pragma once
 
 #include "scene/3d/visual_instance_3d.h"
+#include "scene/resources/3d/primitive_meshes.h"
+#include "scene/resources/material.h"
 
 class Light3D : public VisualInstance3D {
 	GDCLASS(Light3D, VisualInstance3D);
@@ -95,6 +97,9 @@ private:
 
 protected:
 	RID light;
+
+	// Called when the colour, the energy or the negative flag changed (Godot-Noa: the area light surface follows them).
+	virtual void _light_appearance_changed() {}
 
 	static void _bind_methods();
 	void _notification(int p_what);
@@ -259,6 +264,8 @@ public:
 	SpotLight3D();
 };
 
+class MeshInstance3D;
+
 class AreaLight3D : public Light3D {
 	GDCLASS(AreaLight3D, Light3D);
 
@@ -266,11 +273,22 @@ private:
 	Vector2 area_size;
 	Ref<Texture2D> area_texture;
 	bool area_normalize_energy = true;
+	bool area_show_surface = false;
+	MeshInstance3D *surface_instance = nullptr;
+	Ref<QuadMesh> surface_mesh;
+	Ref<ShaderMaterial> surface_material;
+
+	void _update_surface();
 
 protected:
+	virtual void _light_appearance_changed() override;
+
 	static void _bind_methods();
 
 public:
+	void set_area_show_surface(bool p_enable);
+	bool is_area_showing_surface() const;
+
 	void set_area_size(const Vector2 &p_size);
 	Vector2 get_area_size() const;
 

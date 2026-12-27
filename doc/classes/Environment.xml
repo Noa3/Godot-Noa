@@ -447,6 +447,9 @@
 		<constant name="TONE_MAPPER_AGX" value="4" enum="ToneMapper">
 			Uses an adjustable film-like tonemapping curve and desaturates bright values for a more realistic appearance. Better than other tonemappers at maintaining the hue of colors as they become brighter. The slowest tonemapping option.
 		</constant>
+		<constant name="TONE_MAPPER_NEUTRAL" value="5" enum="ToneMapper">
+			Keeps the colors. Everything below 80% of the output range is left exactly as rendered; above that, the brightest colour channel is compressed smoothly and the other channels follow in the same ratio, so hue and saturation stay the same as colors get brighter. Only the part that was compressed away is faded a little toward white. Fast, and not tied to a white point ([member tonemap_white] has no effect). Intended for stylised looks (cel shading, anime, flat colors) where [constant TONE_MAPPER_FILMIC], [constant TONE_MAPPER_ACES] and [constant TONE_MAPPER_AGX] would change the colors that were chosen. Photorealistic scenes look better with one of the film-like tonemappers.
+		</constant>
 		<constant name="GLOW_BLEND_MODE_ADDITIVE" value="0" enum="GlowBlendMode">
 			Adds the glow effect to the scene.
 		</constant>

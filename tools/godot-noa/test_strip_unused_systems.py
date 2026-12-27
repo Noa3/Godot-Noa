@@ -21,6 +21,23 @@ import test_strip_unused as base  # noqa: E402  (same folder)
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "tests" / "strip_systems_project"
+UNITY_PROJECT = HERE / "tests" / "strip_unity_project"
+
+# A project copied from Unity: what Unity's build and linker always keep.
+UNITY_KEEP = {
+    "res://main.tscn": "main scene",
+    "res://Assets/Resources/hero.json": "folder Resources (loaded by name)",
+    "res://Assets/Sub/Resources/ui.json": "folder Resources anywhere in the project",
+    "res://Assets/StreamingAssets/data.json": "folder StreamingAssets",
+    "res://Assets/Data/from_link.json": "named by a script whose type link.xml keeps",
+    "res://Assets/Data/from_assembly.json": "named by a script of an assembly that link.xml keeps (My.Plugin)",
+    "res://Assets/Data/from_preserve.json": "named by a script with [Preserve]",
+    "res://Assets/Data/from_initializer.json": "named by a script with [RuntimeInitializeOnLoadMethod]",
+}
+UNITY_STRIP = {
+    "res://Assets/Data/from_plain.json": "named only by a script that nothing keeps",
+    "res://Assets/Other/unused.json": "nothing uses it",
+}
 
 KEEP_BOTH = {
     "res://main.tscn": "main scene",
@@ -35,6 +52,7 @@ KEEP_BOTH = {
     "res://ui/menu.tscn": "content group file with the Bundled delivery (only reached by address)",
     "res://server.cfg": "read by the server runtime without being named (exported through the include filter)",
     "res://server/extra_map.tscn": "named in server.cfg",
+    "res://picker/a.tres": "named in a variable that main.gd gives to load(); this must not stop Leave Out",
 }
 SERVER_ONLY = {
     "res://game/server_only/arena.tscn": "main scene of the dedicated server (named in server.cfg)",
@@ -49,6 +67,7 @@ CONTENT_PACKS = {
     "res://bonus/gift.png": "Local content group folder, used by the gift scene",
 }
 STRIP = {
+    "res://picker/unused.tres": "nothing uses it",
     "res://orphans/unused.tscn": "nothing uses it",
     "res://orphans/unused.json": "nothing uses it",
     "res://orphans/unused.png": "nothing uses it",
@@ -120,6 +139,29 @@ def main():
         for path in {**KEEP_BOTH, **STRIP}:
             if path not in found:
                 failures.append(f"[old preset] missing although the preset has no Strip Unused keys: {path}")
+
+        # A project copied from Unity.
+        unity = work / "unity_project"
+        shutil.copytree(UNITY_PROJECT, unity)
+        base.run([editor, "--headless", "--path", unity, "--import"])
+        pack = work / "unity.pck"
+        r = base.run([editor, "--headless", "--path", unity, "--export-pack", "Linux", pack])
+        if not pack.exists():
+            sys.stdout.write((r.stdout + r.stderr)[-3000:])
+            sys.exit("Export of the Unity test project did not produce a pack.")
+        found = base.pack_files(editor, pack, work)
+        expect("unity", found, UNITY_KEEP, UNITY_STRIP)
+        if "Game.Missing.Nowhere" not in r.stdout + r.stderr:
+            failures.append("[unity] the export log does not warn about the link.xml type that no script declares.")
+
+        # The same files in a project that is not from Unity: the folder name means nothing there.
+        shutil.rmtree(unity / "ProjectSettings")
+        pack = work / "not_unity.pck"
+        r = base.run([editor, "--headless", "--path", unity, "--export-pack", "Linux", pack])
+        found = base.pack_files(editor, pack, work)
+        for path in ("res://Assets/Resources/hero.json", "res://Assets/StreamingAssets/data.json"):
+            if path in found:
+                failures.append(f"[not unity] {path} is kept in a project that is not from Unity.")
 
     if failures:
         print("\nFAILED:")

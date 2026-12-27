@@ -218,7 +218,19 @@ def main():
     me2 = bpy.data.meshes.new_from_object(shirt.evaluated_get(dg))
     shirt.modifiers.clear(); shirt.data = me2
     print("shirt", len(me2.vertices), len(me2.polygons))
+    hd = bpy.data.objects["Head"]
+    if "UV2" not in hd.data.uv_layers:   # copy for the tiled pore detail layer (StandardMaterial3D detail uses UV2)
+        u2 = hd.data.uv_layers.new(name="UV2")
+        u2.data.foreach_set("uv", np.array([l.uv[:] for l in hd.data.uv_layers["UVMap"].data]).flatten())
+        hd.data.uv_layers.active = hd.data.uv_layers["UVMap"]
+    print("HEAD top (old frame, glTF y)", max(v.co.z for v in hd.data.vertices))
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, "oldman_geometry.blend"))
+    if "--glb" in argv:
+        bpy.ops.object.select_all(action="SELECT")
+        bpy.ops.export_scene.gltf(filepath=os.path.join(out, "old_man.glb"), export_format="GLB", use_selection=True,
+                                  export_apply=False, export_morph=False, export_tangents=True,
+                                  export_materials="NONE", export_yup=True, export_image_format="NONE",
+                                  export_cameras=False, export_vertex_color="ACTIVE", export_lights=False, export_extras=True)
     # texture-generator input: right-half faces only (x >= 0), atlas uv, glTF space
     t = np.load(tex_npz)
     tco = t["co"].astype(np.float64) + SHIFT_B

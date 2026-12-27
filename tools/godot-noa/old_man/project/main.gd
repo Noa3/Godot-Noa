@@ -104,10 +104,15 @@ func _load_character(path: String) -> void:
 	var eye_mat: Material = mats.eye_noa() if _arg("eye", "std") == "noa" else mats.eye_std(_arg("clearcoat", "1") != "0")
 	(_find("Eye_L") as MeshInstance3D).set_surface_override_material(0, eye_mat)
 	(_find("Eye_R") as MeshInstance3D).set_surface_override_material(0, eye_mat)
-	(_find("Teeth_Upper") as MeshInstance3D).set_surface_override_material(0, mats.teeth())
-	(_find("Teeth_Lower") as MeshInstance3D).set_surface_override_material(0, mats.teeth())
-	(_find("Tongue") as MeshInstance3D).set_surface_override_material(0, mats.mucosa())
-	(_find("MouthInterior") as MeshInstance3D).set_surface_override_material(0, mats.mucosa())
+	# the mouth parts only exist in the older MakeHuman-based assets
+	for n in ["Teeth_Upper", "Teeth_Lower"]:
+		var tm := _find(n) as MeshInstance3D
+		if tm:
+			tm.set_surface_override_material(0, mats.teeth())
+	for n in ["Tongue", "MouthInterior"]:
+		var mm := _find(n) as MeshInstance3D
+		if mm:
+			mm.set_surface_override_material(0, mats.mucosa())
 	for n in ["Caruncle_L", "Caruncle_R"]:
 		var cm := _find(n) as MeshInstance3D
 		if cm:
@@ -127,6 +132,8 @@ func _load_character(path: String) -> void:
 	var hair_off := args.has("no-hair")
 	for n in ["Brows", "Lashes", "Hair", "Beard"]:
 		var mi := _find(n) as MeshInstance3D
+		if mi == null:
+			continue
 		if hair_off:
 			mi.visible = false
 			continue
@@ -164,6 +171,12 @@ func _build_camera() -> void:
 		"three":
 			pos = look + Vector3(sin(deg_to_rad(28.0)), 0.0, cos(deg_to_rad(28.0))) * 1.0
 			cam.fov = 17.0
+		"v36front", "v36three":
+			# same framing as render_blend.py --cam front|three (85 mm lens on a 36 mm sensor along the long side, 1.1 m away, centre 0.115 m under the top of the head)
+			cam.fov = rad_to_deg(2.0 * atan(18.0 / 85.0))
+			look = Vector3(0, 0.8949 - 0.115, 0)
+			var yaw := 30.0 if view == "v36three" else 0.0
+			pos = look + Vector3(sin(deg_to_rad(yaw)), 0.0, cos(deg_to_rad(yaw))) * 1.1
 		"eyes":
 			look = Vector3(0, 0.79, 0.12)
 			pos = Vector3(0.0, 0.79, 0.62)

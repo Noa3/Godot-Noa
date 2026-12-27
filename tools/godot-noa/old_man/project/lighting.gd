@@ -38,7 +38,7 @@ static func apply(kind: String, root: Node3D, env: Environment, exposure: float)
 			# Energies are calibrated for --exposure=1.0 (first guesses were 8x too bright; round 2 at 2.7 was still about 2x too bright for a low-key look).
 			_area(root, Vector3(-0.75, 1.2, 0.85), c, Vector2(0.45, 0.45), 1.6, Color(1.0, 0.95, 0.88))
 			_area(root, Vector3(0.9, 0.7, 0.8), c, Vector2(0.6, 0.6), 0.0, Color(0.8, 0.88, 1.0), false)
-			_area(root, Vector3(-0.5, 1.15, -0.8), c, Vector2(0.2, 0.5), 1.1, Color(1.0, 1.0, 1.0))
+			_area(root, Vector3(-0.5, 1.15, -0.8), c, Vector2(0.2, 0.5), 1.1, Color(1.0, 1.0, 1.0), false)   # back light: its surface must not show behind the head in the three-quarter view
 		"window":
 			# Overcast daylight through a tall window on the left, a dim room, warm bounce from the right.
 			env.background_mode = Environment.BG_COLOR

@@ -8,9 +8,17 @@ Standard: **aus** (`rendering/limits/opengl/merge_identical_instances`, braucht 
 
 Aufeinanderfolgende Elemente der sortierten Zeichenliste, die in allem gleich sind außer dem Transform: gleiches Mesh (Fläche, LOD), gleiches Material und Shader, gleiche Flags (z. B. ungleichmäßige Skalierung), gleiche Spiegelung, gleiche Layer-Maske, gleiche Lichtindizes (Omni, Spot, Fläche). Die Transforms landen in einem Puffer im Format eines MultiMesh (3 Zeilen je 4 Werte), der Shader nimmt die vorhandene Instanzierungs-Variante, `WORLD_TRANSFORM` ist die Einheitsmatrix. Das gilt für Farb-, Tiefen-, Transparenz- und Schattendurchgang.
 
-Immer einzeln gezeichnet werden: Objekte mit Skelett oder Blendshapes, Lightmaps, Reflexionssonden, Decals, Schatten werfenden Punktlichtern (eigene Durchgänge), MultiMesh und Partikel, der Bewegungsvektor-Durchgang, und Materialien, deren Shader `MODEL_MATRIX`, `MODEL_NORMAL_MATRIX`, `NODE_POSITION_WORLD`, `NODE_POSITION_VIEW` oder `INSTANCE_ID` liest (das Fragment-Programm kennt die Instanzdaten nicht, `INSTANCE_ID` würde sich ändern). Höchstens 4096 Objekte pro Aufruf.
+Immer einzeln gezeichnet werden: Objekte mit Skelett oder Blendshapes, Lightmap-Captures (SH-Proben), Reflexionssonden, Decals, Schatten werfenden Punktlichtern (eigene Durchgänge), MultiMesh und Partikel, der Bewegungsvektor-Durchgang, und Materialien, deren Shader `MODEL_MATRIX`, `MODEL_NORMAL_MATRIX`, `NODE_POSITION_WORLD`, `NODE_POSITION_VIEW` oder `INSTANCE_ID` liest (das Fragment-Programm kennt die Instanzdaten nicht, `INSTANCE_ID` würde sich ändern). Höchstens 4096 Objekte pro Aufruf.
 
-Code: `drivers/gles3/rasterizer_scene_gles3.cpp` (`_render_list_template`, `_can_merge_instance`, `_instances_can_merge`), Shader-Flag `uses_object_data` in `drivers/gles3/storage/material_storage.cpp`. Keine Shader-Datei geändert.
+Code: `drivers/gles3/rasterizer_scene_gles3.cpp` (`_render_list_template`, `_can_merge_instance`, `_instances_can_merge`), Shader-Flag `uses_object_data` in `drivers/gles3/storage/material_storage.cpp`. Shader: `drivers/gles3/shaders/scene.glsl` (nur Varianten mit Lightmap, siehe unten).
+
+## Objekte mit Lightmap
+
+Objekte mit gebackener Lightmap werden im Farbdurchgang zusammengefasst, wenn sie dieselbe Lightmap (dieselbe LightmapGI-Instanz, also Textur und Einstellungen) benutzen. Slice und UV-Rechteck sind je Objekt verschieden und reisen als Instanzdaten mit: der Instanzpuffer hat dann 16 statt 12 Werte je Objekt, die vier Werte des Rechtecks tragen in den drei unteren Mantissenbits je 3 Bit des Slice (12 Bit, bis 4095). Der Vertex-Shader gibt Slice und Rechteck als flache Werte an das Fragment-Programm weiter (sie sind sonst Uniforms; Einzelobjekte setzen weiter die Uniforms). Passt ein Rechteck nicht verlustfrei (untere Bits nicht null, etwa bei Atlas-Größen, die keine Zweierpotenz sind) oder ist der Slice größer als 4095, wird das Objekt einzeln gezeichnet, das Bild bleibt also exakt. Szenen ohne Lightmap sind nicht betroffen (gleiche Puffergröße, Shader-Varyings gibt es nur in Lightmap-Varianten).
+
+Weil der Sortierschlüssel die Lightmap nicht enthält, werden Elemente mit gleichem Schlüssel nach der Sortierung nach Lightmap gruppiert (stabil, nur wenn die Szene Lightmaps hat und das Zusammenfassen an ist), sonst würde die Cull-Reihenfolge die Läufe zerschneiden. Das ändert nur die Reihenfolge bei gleichem Schlüssel (wie beim Radix-Sort, PR 554).
+
+Gemessen (`tests/lightmap_batching`, 1300 Objekte, Software-OpenGL, aus -> an, Bild pixelgleich, Lightmap-Schicht je Objekt in anderer Farbe): eine Lightmap 1300 -> 34, 5 Lightmap-Texturen 1300 -> 170, 20 (je Raum) 1300 -> 587, ohne Lightmap 1300 -> 34. Bei einer Lightmap-Textur je Objekt bleibt es bei 1300 (verschiedene Texturen). Ein Einzelpixel im Fall "eine Textur je Objekt" unterscheidet sich durch die geänderte Reihenfolge gleicher Schlüssel.
 
 ## Gemessen (Software-OpenGL, llvmpipe, 1280 x 720)
 

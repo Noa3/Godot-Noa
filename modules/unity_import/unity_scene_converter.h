@@ -95,6 +95,7 @@ private:
 	HashMap<String, Ref<Resource>> panel_settings_cache; // PanelSettings asset guid -> converted resource
 	void _add_ui_document(const Dictionary &p_data, const String &p_name, Node3D *&r_primary);
 	bool camera_made_current = false;
+	int baked_light_count = 0; // Lights in Mixed or Baked mode; a LightmapGI node is only added when there are some.
 
 	HashSet<String> *warnings = nullptr;
 	Node3D *root = nullptr;

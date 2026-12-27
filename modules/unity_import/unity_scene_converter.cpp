@@ -32,6 +32,7 @@
 
 #include "unity_audio_mixer.h"
 #include "unity_import_report.h"
+#include "unity_lighting_converter.h"
 #include "unity_line_converter.h"
 #include "unity_particle_converter.h"
 #include "unity_physics_converter.h"
@@ -645,6 +646,13 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				if (UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) == 0) {
 					mi->set_visible(false);
 				}
+				{
+					Vector<String> gi_notes;
+					UnityLightingConverter::apply_renderer(mi, p_go.data, c->data, gi_notes);
+					for (const String &n : gi_notes) {
+						_warn(n + " (" + p_name + ")");
+					}
+				}
 				_add_node(r_primary, mi, p_name, "Mesh");
 			} break;
 			case CLASS_LIGHT: {
@@ -669,6 +677,15 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				light->set_param(Light3D::PARAM_ENERGY, UnityYAML::to_float(c->data.get("m_Intensity", 1.0), 1.0));
 				Dictionary shadows = c->data.get("m_Shadows", Dictionary());
 				light->set_shadow(UnityYAML::to_int(shadows.get("m_Type", 0)) != 0);
+				{
+					Vector<String> gi_notes;
+					if (UnityLightingConverter::apply_light(light, c->data, gi_notes)) {
+						baked_light_count++;
+					}
+					for (const String &n : gi_notes) {
+						_warn(n + " (" + p_name + ")");
+					}
+				}
 				_add_node(r_primary, light, p_name, "Light");
 			} break;
 			case CLASS_CAMERA: {
@@ -686,6 +703,12 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					camera_made_current = true;
 				}
 				_add_node(r_primary, cam, p_name, "Camera");
+			} break;
+			case UnityLightingConverter::CLASS_LIGHT_PROBE_GROUP: {
+				Node3D *probes = UnityLightingConverter::make_probe_group(c->data, p_name);
+				if (probes) {
+					_add_node(r_primary, probes, p_name, "Probes");
+				}
 			} break;
 			case CLASS_NAV_MESH_AGENT:
 			case CLASS_NAV_MESH_OBSTACLE:
@@ -826,6 +849,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				case CLASS_LINE_RENDERER:
 				case CLASS_PARTICLE_SYSTEM:
 				case CLASS_PARTICLE_RENDERER:
+				case UnityLightingConverter::CLASS_LIGHT_PROBE_GROUP:
 				case 81: // AudioListener is implicit in Godot.
 					break;
 				default:
@@ -1162,6 +1186,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	UnitySceneConverter *conv = memnew(UnitySceneConverter);
 	owned_converters.push_back(conv);
 	Node *converted = conv->convert(source_path, warnings, depth + 1);
+	baked_light_count += conv->baked_light_count;
 	instances[p_instance_id] = conv;
 	Node3D *root3d = Object::cast_to<Node3D>(converted);
 	if (!root3d) {
@@ -1426,6 +1451,44 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				break;
 			}
 		}
+	}
+
+	bool has_lightmap = false;
+	float lightmap_indirect_scale = 1.0f;
+	if (is_scene && depth == 0) {
+		for (const UnityYAML::Document &d : docs) {
+			if (d.class_id != UnityLightingConverter::CLASS_LIGHTMAP_SETTINGS) {
+				continue;
+			}
+			Dictionary lighting;
+			const String asset = UnityProject::get_path(_ref_guid(d.data.get("m_LightingSettings", Variant())));
+			if (!asset.is_empty()) {
+				Vector<UnityYAML::Document> ldocs;
+				if (UnityYAML::parse_file(asset, ldocs) == OK) {
+					for (const UnityYAML::Document &ld : ldocs) {
+						if (ld.class_id == UnityLightingConverter::CLASS_LIGHTING_SETTINGS) {
+							lighting = ld.data;
+							break;
+						}
+					}
+				}
+			}
+			Vector<String> gi_notes;
+			float indirect_scale = 1.0f;
+			LightmapGI *gi = UnityLightingConverter::make_lightmap_gi(d.data, lighting, baked_light_count > 0, gi_notes, indirect_scale);
+			for (const String &n : gi_notes) {
+				_warn(n);
+			}
+			if (gi) {
+				root->add_child(gi, true);
+				has_lightmap = true;
+				lightmap_indirect_scale = indirect_scale;
+			}
+			break;
+		}
+	}
+	if (depth == 0) {
+		UnityLightingConverter::finish_lights(root, has_lightmap, lightmap_indirect_scale);
 	}
 
 	_attach_compound_shapes();

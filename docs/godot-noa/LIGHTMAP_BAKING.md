@@ -60,6 +60,21 @@ copy of that file so the install never contains a link. Test: `tools/godot-noa/t
 good and bad). Measured here with the real files: Linux, Windows and both macOS archives install; with OIDN the
 denoise phase of the 256² test bake takes 0.3 s against 5.8 s for JNLM on the same CPU-emulated device.
 
+**Hardware ray queries (`rendering/lightmapping/bake_performance/use_ray_queries`, off by default).** The lightmapper
+has its own local rendering device, so the scene acceleration structure of the renderer (PR 559, "scene requests")
+cannot be shared; it only uses the same acceleration-structure calls of `RenderingDevice`. With the setting on and
+`SUPPORTS_RAY_QUERY` true, `LightmapperRD` builds one BLAS from the triangles it already has (positions and an index
+buffer in the order of the triangle buffer, so a primitive index is a triangle index), one TLAS with one instance, and
+compiles `lm_compute.glsl` with `USE_RAY_QUERY` (GLSL 4.60, `GL_EXT_ray_query`). `trace_ray()` then asks the hardware
+for the candidates and keeps the rules of the grid traversal (bias, a front face wins over a back face in the same
+plane, culling only decides front or back); shadow rays end at the first hit. Without support, or if building the
+structure fails, nothing changes: the grid and clusters stay and the bake runs as before (`--verbose` prints which
+one is used). Measured here on the software Vulkan device (ray tracing in the CPU driver, quality 1, 786k texels,
+3 bounces, probes): direct 10.7 s to 2.8 s, indirect 187.8 s to 32.3 s, probes 0.43 s to 0.12 s. The pictures agree
+(mean 0.9057 against 0.9058, mean absolute difference 0.0004, largest 0.026, no texel differs by more than 10 %);
+they are not byte-identical because the two methods break ties differently at triangle edges. The real GPU numbers come
+from the PC. Test: `rq=0|1` in `tools/godot-noa/tests/lightmap_bake`.
+
 ## What the review found
 
 1. **Per-pass round trips.** `submit()` + `sync()` after every 4-ray pass keeps drivers from timing out but
@@ -121,7 +136,7 @@ denoise phase of the 256² test bake takes 0.3 s against 5.8 s for JNLM on the s
    a time and memory estimate that is calibrated by the last real bake on this machine, bake button.
 3. **OIDN as a tool package** (done): one click install, auto-detected path, the unused normal file is gone; tar.gz installs.
 4. **Batched passes** (item 1 above): built, measured on the PC next.
-5. **Ray queries** for the bake, compute fallback with the same result.
+5. **Ray queries** for the bake, compute fallback with the same result (built, off until measured on the PC).
 6. **Preview and partial rebake** on a worker thread, only for what changed.
 7. Merging (separate, off by default): per room or cell for Mobile and Compatibility, HLOD with a baked atlas
    for the distance. Not for Forward+, where the scene is already instanced and merging made shadows and

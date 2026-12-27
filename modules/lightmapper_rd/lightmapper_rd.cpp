@@ -436,7 +436,79 @@ Lightmapper::BakeError LightmapperRD::_blit_meshes_into_atlas(int p_max_texture_
 	return BAKE_OK;
 }
 
-void LightmapperRD::_create_acceleration_structures(RenderingDevice *rd, Size2i atlas_size, int atlas_slices, AABB &bounds, int grid_size, uint32_t p_cluster_size, Vector<Probe> &p_probe_positions, GenerateProbes p_generate_probes, Vector<int> &slice_triangle_count, Vector<int> &slice_seam_count, RID &vertex_buffer, RID &triangle_buffer, RID &lights_buffer, RID &r_triangle_indices_buffer, RID &r_cluster_indices_buffer, RID &r_cluster_aabbs_buffer, RID &probe_positions_buffer, RID &grid_texture, RID &seams_buffer, BakeStepFunc p_step_function, void *p_bake_userdata) {
+// Builds the hardware acceleration structure from the same vertices and triangles as the grid. On any failure nothing is
+// kept and the compute traversal is used.
+bool LightmapperRD::_create_ray_query_structure(RenderingDevice *rd, const LocalVector<Vertex> &p_vertices, const LocalVector<Triangle> &p_triangles, RayQueryResources &r_ray_query) {
+	if (!rd->has_feature(RD::SUPPORTS_RAY_QUERY) || p_triangles.is_empty()) {
+		return false;
+	}
+	const BitField<RD::BufferCreationBits> bits = RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT | RD::BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT;
+
+	Vector<float> positions;
+	positions.resize(p_vertices.size() * 3);
+	float *pw = positions.ptrw();
+	for (uint32_t i = 0; i < p_vertices.size(); i++) {
+		pw[i * 3 + 0] = p_vertices[i].position[0];
+		pw[i * 3 + 1] = p_vertices[i].position[1];
+		pw[i * 3 + 2] = p_vertices[i].position[2];
+	}
+	Vector<uint32_t> indices;
+	indices.resize(p_triangles.size() * 3);
+	uint32_t *iw = indices.ptrw();
+	for (uint32_t i = 0; i < p_triangles.size(); i++) {
+		iw[i * 3 + 0] = p_triangles[i].indices[0];
+		iw[i * 3 + 1] = p_triangles[i].indices[1];
+		iw[i * 3 + 2] = p_triangles[i].indices[2];
+	}
+
+	r_ray_query.vertex_buffer = rd->vertex_buffer_create(positions.size() * sizeof(float), positions.span().reinterpret<uint8_t>(), bits);
+	r_ray_query.index_buffer = rd->index_buffer_create(indices.size(), RD::INDEX_BUFFER_FORMAT_UINT32, indices.span().reinterpret<uint8_t>(), false, bits);
+	if (r_ray_query.vertex_buffer.is_null() || r_ray_query.index_buffer.is_null()) {
+		_free_ray_query_structure(rd, r_ray_query);
+		return false;
+	}
+
+	// Not opaque: the shader looks at every candidate to keep the bias rules of the compute path.
+	RD::AccelerationStructureGeometry geometry;
+	geometry.type = RD::AccelerationStructureGeometry::TYPE_TRIANGLES;
+	geometry.geometry.triangles.vertex_buffer = r_ray_query.vertex_buffer;
+	geometry.geometry.triangles.vertex_stride = sizeof(float) * 3;
+	geometry.geometry.triangles.vertex_count = p_vertices.size();
+	geometry.geometry.triangles.vertex_format = RD::DATA_FORMAT_R32G32B32_SFLOAT;
+	geometry.geometry.triangles.index_buffer = r_ray_query.index_buffer;
+	geometry.geometry.triangles.index_count = indices.size();
+
+	r_ray_query.blas = rd->blas_create({ &geometry, 1 }, RD::ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT);
+	if (r_ray_query.blas.is_null() || rd->blas_build(r_ray_query.blas) != OK) {
+		_free_ray_query_structure(rd, r_ray_query);
+		return false;
+	}
+	r_ray_query.tlas = rd->tlas_create(1, RD::ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT);
+	RD::AccelerationStructureInstance instance;
+	instance.blas = r_ray_query.blas;
+	// Ray queries use no hit shaders, but the instance still needs a valid range (offset 0, one group).
+	instance.hit_sbt_range = RD::HitShaderBindingTableRange(1ULL << 32);
+	if (r_ray_query.tlas.is_null() || rd->tlas_build(r_ray_query.tlas, { &instance, 1 }) != OK) {
+		_free_ray_query_structure(rd, r_ray_query);
+		return false;
+	}
+	rd->submit();
+	rd->sync();
+	return true;
+}
+
+void LightmapperRD::_free_ray_query_structure(RenderingDevice *rd, RayQueryResources &r_ray_query) {
+	// Structures first: freeing an input buffer frees the structure that reads it.
+	RID *rids[4] = { &r_ray_query.tlas, &r_ray_query.blas, &r_ray_query.index_buffer, &r_ray_query.vertex_buffer };
+	for (RID *rid : rids) {
+		if (rid->is_valid()) {
+			rd->free_rid(*rid);
+			*rid = RID();
+		}
+	}
+}
+
+void LightmapperRD::_create_acceleration_structures(RenderingDevice *rd, Size2i atlas_size, int atlas_slices, AABB &bounds, int grid_size, uint32_t p_cluster_size, Vector<Probe> &p_probe_positions, GenerateProbes p_generate_probes, Vector<int> &slice_triangle_count, Vector<int> &slice_seam_count, RID &vertex_buffer, RID &triangle_buffer, RID &lights_buffer, RID &r_triangle_indices_buffer, RID &r_cluster_indices_buffer, RID &r_cluster_aabbs_buffer, RID &probe_positions_buffer, RID &grid_texture, RID &seams_buffer, RayQueryResources &r_ray_query, BakeStepFunc p_step_function, void *p_bake_userdata) {
 	HashMap<Vertex, uint32_t, VertexHash> vertex_map;
 
 	//fill triangles array and vertex array
@@ -727,6 +799,10 @@ void LightmapperRD::_create_acceleration_structures(RenderingDevice *rd, Size2i 
 		static const Probe empty_probes[1];
 		Span<uint8_t> pb = (p_probe_positions.is_empty() ? Span(empty_probes) : p_probe_positions.span()).reinterpret<uint8_t>();
 		probe_positions_buffer = rd->storage_buffer_create(pb.size(), pb);
+	}
+
+	if (r_ray_query.enabled) {
+		r_ray_query.enabled = _create_ray_query_structure(rd, vertex_array, triangles, r_ray_query);
 	}
 
 	{ //grid
@@ -1430,6 +1506,8 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 	RID grid_texture;
 	RID seams_buffer;
 	RID probe_positions_buffer;
+	RayQueryResources ray_query;
+	ray_query.enabled = bool(GLOBAL_GET("rendering/lightmapping/bake_performance/use_ray_queries")) && rd->has_feature(RD::SUPPORTS_RAY_QUERY);
 
 	Vector<int> slice_seam_count;
 
@@ -1443,10 +1521,11 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 	rd->free_rid(cluster_aabbs_buffer); \
 	rd->free_rid(grid_texture); \
 	rd->free_rid(seams_buffer); \
-	rd->free_rid(probe_positions_buffer);
+	rd->free_rid(probe_positions_buffer); \
+	_free_ray_query_structure(rd, ray_query);
 
 	const uint32_t cluster_size = 16;
-	_create_acceleration_structures(rd, atlas_size, atlas_slices, bounds, grid_size, cluster_size, probe_positions, p_generate_probes, slice_triangle_count, slice_seam_count, vertex_buffer, triangle_buffer, lights_buffer, triangle_indices_buffer, cluster_indices_buffer, cluster_aabbs_buffer, probe_positions_buffer, grid_texture, seams_buffer, p_step_function, p_bake_userdata);
+	_create_acceleration_structures(rd, atlas_size, atlas_slices, bounds, grid_size, cluster_size, probe_positions, p_generate_probes, slice_triangle_count, slice_seam_count, vertex_buffer, triangle_buffer, lights_buffer, triangle_indices_buffer, cluster_indices_buffer, cluster_aabbs_buffer, probe_positions_buffer, grid_texture, seams_buffer, ray_query, p_step_function, p_bake_userdata);
 
 	// The index of the directional light used for shadowmasking.
 	int shadowmask_light_idx = -1;
@@ -1722,6 +1801,11 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		defines += "\n#define USE_SHADOWMASK\n";
 	}
 
+	if (ray_query.enabled) {
+		defines += "\n#define USE_RAY_QUERY\n";
+	}
+	print_verbose(String("Lightmapper: tracing with ") + (ray_query.enabled ? "hardware ray queries." : "the compute grid."));
+
 	compute_shader.instantiate();
 	err = compute_shader->parse_versions_from_text(lm_compute_shader_glsl, defines);
 	if (err != OK) {
@@ -1756,7 +1840,15 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 	ERR_FAIL_COND_V(compute_shader_light_probes.is_null(), BAKE_ERROR_LIGHTMAP_CANT_PRE_BAKE_MESHES); //internal check, should not happen
 	RID compute_shader_light_probes_pipeline = rd->compute_pipeline_create(compute_shader_light_probes);
 
-	RID compute_base_uniform_set = rd->uniform_set_create(base_uniforms, compute_shader_primary, 0);
+	Vector<RD::Uniform> compute_uniforms = base_uniforms;
+	if (ray_query.enabled) {
+		RD::Uniform u;
+		u.uniform_type = RD::UNIFORM_TYPE_ACCELERATION_STRUCTURE;
+		u.binding = 14;
+		u.append_id(ray_query.tlas);
+		compute_uniforms.push_back(u);
+	}
+	RID compute_base_uniform_set = rd->uniform_set_create(compute_uniforms, compute_shader_primary, 0);
 
 #define FREE_COMPUTE_RESOURCES \
 	rd->free_rid(compute_shader_unocclude); \

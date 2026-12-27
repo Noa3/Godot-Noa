@@ -205,6 +205,17 @@ class LightmapperRD : public Lightmapper {
 		}
 	};
 
+	// The scene as a hardware acceleration structure (one BLAS with every baked triangle, in the order of the triangle
+	// buffer, so a primitive index is a triangle index). Only used when the device supports ray queries and the
+	// project setting asks for them; the grid and clusters stay as the fallback and for devices without support.
+	struct RayQueryResources {
+		bool enabled = false; // In: try to build. Out: false if the build failed.
+		RID vertex_buffer;
+		RID index_buffer;
+		RID blas;
+		RID tlas;
+	};
+
 	struct ClusterAABB {
 		float min_bounds[3];
 		float pad0 = 0.0f;
@@ -295,7 +306,9 @@ class LightmapperRD : public Lightmapper {
 	};
 
 	BakeError _blit_meshes_into_atlas(int p_max_texture_size, int p_device_max_texture_size, int p_denoiser_range, Vector<Ref<Image>> &albedo_images, Vector<Ref<Image>> &emission_images, AABB &bounds, Size2i &atlas_size, int &atlas_slices, float p_supersampling_factor, BakeStepFunc p_step_function, void *p_bake_userdata);
-	void _create_acceleration_structures(RenderingDevice *rd, Size2i atlas_size, int atlas_slices, AABB &bounds, int grid_size, uint32_t p_cluster_size, Vector<Probe> &probe_positions, GenerateProbes p_generate_probes, Vector<int> &slice_triangle_count, Vector<int> &slice_seam_count, RID &vertex_buffer, RID &triangle_buffer, RID &lights_buffer, RID &r_triangle_indices_buffer, RID &r_cluster_indices_buffer, RID &r_cluster_aabbs_buffer, RID &probe_positions_buffer, RID &grid_texture, RID &seams_buffer, BakeStepFunc p_step_function, void *p_bake_userdata);
+	bool _create_ray_query_structure(RenderingDevice *rd, const LocalVector<Vertex> &p_vertices, const LocalVector<Triangle> &p_triangles, RayQueryResources &r_ray_query);
+	void _free_ray_query_structure(RenderingDevice *rd, RayQueryResources &r_ray_query);
+	void _create_acceleration_structures(RenderingDevice *rd, Size2i atlas_size, int atlas_slices, AABB &bounds, int grid_size, uint32_t p_cluster_size, Vector<Probe> &probe_positions, GenerateProbes p_generate_probes, Vector<int> &slice_triangle_count, Vector<int> &slice_seam_count, RID &vertex_buffer, RID &triangle_buffer, RID &lights_buffer, RID &r_triangle_indices_buffer, RID &r_cluster_indices_buffer, RID &r_cluster_aabbs_buffer, RID &probe_positions_buffer, RID &grid_texture, RID &seams_buffer, RayQueryResources &r_ray_query, BakeStepFunc p_step_function, void *p_bake_userdata);
 	void _raster_geometry(RenderingDevice *rd, Size2i atlas_size, int atlas_slices, int grid_size, AABB bounds, float p_bias, Vector<int> slice_triangle_count, RID position_tex, RID unocclude_tex, RID normal_tex, RID raster_depth_buffer, RID rasterize_shader, RID raster_base_uniform);
 
 	BakeError _dilate(RenderingDevice *rd, Ref<RDShaderFile> &compute_shader, RID &compute_base_uniform_set, PushConstant &push_constant, RID &source_light_tex, RID &dest_light_tex, const Size2i &atlas_size, int atlas_slices);

@@ -10,13 +10,17 @@ pack_coeffs = "#define MODE_PACK_L1_COEFFS";
 
 #[compute]
 
-#version 450
+#version 460
 
 #VERSION_DEFINES
 
 #define M_PI 3.14159265359
 
 #extension GL_EXT_samplerless_texture_functions : enable
+
+#ifdef USE_RAY_QUERY
+#extension GL_EXT_ray_query : require
+#endif
 
 // One 2D local group focusing in one layer at a time, though all
 // in parallel (no barriers) makes more sense than a 3D local group
@@ -145,6 +149,71 @@ bool ray_box_test(vec3 p_from, vec3 p_inv_dir, vec3 p_box_min, vec3 p_box_max) {
 #if CLUSTER_SIZE > 32
 #define CLUSTER_TRIANGLE_ITERATION
 #endif
+
+#ifdef USE_RAY_QUERY
+
+// Same contract and the same rules as the grid traversal below, with the hardware acceleration structure finding the
+// triangles: hits closer than the bias are ignored, a front face wins over a back face in the same plane (its distance
+// is moved closer by the bias), culling only decides front or back, a ray that starts on a surface does not hit it.
+// The primitive index of the structure is the index into the triangle buffer.
+uint trace_ray(vec3 p_from, vec3 p_to, bool p_any_hit, out float r_distance, out vec3 r_normal, out uint r_triangle, out vec3 r_barycentric) {
+	vec3 rel = p_to - p_from;
+	float rel_len = length(rel);
+	vec3 dir = normalize(rel);
+
+	rayQueryEXT ray_query;
+	if (p_any_hit) {
+		// Opaque candidates are committed by the hardware and the first one ends the search.
+		rayQueryInitializeEXT(ray_query, tlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, 0xFF, p_from, bake_params.bias, dir, rel_len);
+		while (rayQueryProceedEXT(ray_query)) {
+		}
+		return rayQueryGetIntersectionTypeEXT(ray_query, true) != gl_RayQueryCommittedIntersectionNoneEXT ? RAY_ANY : RAY_MISS;
+	}
+
+	rayQueryInitializeEXT(ray_query, tlas, gl_RayFlagsNoneEXT, 0xFF, p_from, bake_params.bias, dir, rel_len);
+	uint hit = RAY_MISS;
+	float best_distance = 1e20;
+	while (rayQueryProceedEXT(ray_query)) {
+		if (rayQueryGetIntersectionTypeEXT(ray_query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
+			continue;
+		}
+		uint triangle_index = uint(rayQueryGetIntersectionPrimitiveIndexEXT(ray_query, false));
+		Triangle triangle = triangles.data[triangle_index];
+		vec3 vtx0 = vertices.data[triangle.indices.x].position;
+		vec3 vtx1 = vertices.data[triangle.indices.y].position;
+		vec3 vtx2 = vertices.data[triangle.indices.z].position;
+		vec3 normal = -normalize(cross((vtx0 - vtx1), (vtx0 - vtx2)));
+		bool backface = dot(normal, dir) >= 0.0;
+		float distance = rayQueryGetIntersectionTEXT(ray_query, false);
+		if (!backface) {
+			distance = max(bake_params.bias, distance - bake_params.bias);
+		}
+		if (distance < best_distance) {
+			switch (triangle.cull_mode) {
+				case CULL_DISABLED:
+					backface = false;
+					break;
+				case CULL_FRONT:
+					backface = !backface;
+					break;
+				case CULL_BACK:
+					break;
+			}
+			vec2 bary = rayQueryGetIntersectionBarycentricsEXT(ray_query, false);
+			hit = backface ? RAY_BACK : RAY_FRONT;
+			best_distance = distance;
+			r_distance = distance;
+			r_normal = normal;
+			r_triangle = triangle_index;
+			r_barycentric = vec3(1.0 - bary.x - bary.y, bary.x, bary.y);
+			// Shortens the ray to this hit: farther candidates are not reported.
+			rayQueryConfirmIntersectionEXT(ray_query);
+		}
+	}
+	return hit;
+}
+
+#else
 
 uint trace_ray(vec3 p_from, vec3 p_to, bool p_any_hit, out float r_distance, out vec3 r_normal, out uint r_triangle, out vec3 r_barycentric) {
 	// World coordinates.
@@ -307,6 +376,8 @@ uint trace_ray(vec3 p_from, vec3 p_to, bool p_any_hit, out float r_distance, out
 
 	return RAY_MISS;
 }
+
+#endif // USE_RAY_QUERY
 
 uint trace_ray_closest_hit_triangle(vec3 p_from, vec3 p_to, out uint r_triangle, out vec3 r_barycentric) {
 	float distance;

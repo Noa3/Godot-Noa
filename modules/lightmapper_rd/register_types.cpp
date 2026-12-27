@@ -54,6 +54,9 @@ void initialize_lightmapper_rd_module(ModuleInitializationLevel p_level) {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/bake_performance/max_rays_per_pass", PROPERTY_HINT_RANGE, "1,256,1,or_greater"), 4);
 	// Longest time one GPU submission of the bake may take. Several passes are queued per submission until it is
 	// about this long (less idle time between passes, same result). 0 submits and waits after every pass.
+	// Trace the bake rays with the hardware acceleration structure (VK_KHR_ray_query) when the graphics card has one.
+	// Same picture within noise; off until it is measured on real hardware.
+	GLOBAL_DEF("rendering/lightmapping/bake_performance/use_ray_queries", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/bake_performance/max_submit_time_ms", PROPERTY_HINT_RANGE, "0,2000,1,or_greater,suffix:ms"), 150);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/bake_performance/region_size", PROPERTY_HINT_RANGE, "1,4096,1,or_greater"), 512);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/bake_performance/max_transparency_rays", PROPERTY_HINT_RANGE, "1,256,1,or_greater"), 8);

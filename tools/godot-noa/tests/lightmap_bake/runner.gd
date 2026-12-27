@@ -2,6 +2,7 @@
 extends Node3D
 # Builds a room with pillars, bakes it with LightmapGI.bake_to_file and prints the stats.
 # Arguments after "--": quality=0..3 pillars=N bounces=N denoise=0|1 denoiser=jnlm|oidn oidn_archive=path texel=F(texel scale) probes=0|1 out=name
+# rq=0|1 sets rendering/lightmapping/bake_performance/use_ray_queries
 # submit=N sets rendering/lightmapping/bake_performance/max_submit_time_ms (0 = one pass per GPU submission)
 
 func _arg(name: String, default):
@@ -33,6 +34,8 @@ func _run() -> void:
 	var tscale := float(_arg("texel", "1.0"))
 	var probes := int(_arg("probes", "0"))
 	var out := str(_arg("out", "bake"))
+	if _arg("rq", "") != "":
+		ProjectSettings.set_setting("rendering/lightmapping/bake_performance/use_ray_queries", int(_arg("rq", "0")) == 1)
 	if _arg("submit", "") != "":
 		ProjectSettings.set_setting("rendering/lightmapping/bake_performance/max_submit_time_ms", int(_arg("submit", "150")))
 	if _arg("denoiser", "") == "oidn":

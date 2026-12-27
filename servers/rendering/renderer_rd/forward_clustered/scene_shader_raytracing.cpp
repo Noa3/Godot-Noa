@@ -655,7 +655,7 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	}
 
 	r_entry.is_procedural = p_is_procedural;
-	r_entry.uses_alpha_clip = detected_alpha_clip;
+	r_entry.uses_alpha_clip = detected_alpha_clip || (uses_strand_hair && !p_is_procedural); // bisect E: any-hit active for strand hair (alpha is 1, so it accepts everything)
 	r_entry.needs_full_any_hit = (detected_alpha && !uses_strand_hair) || blend_modei != RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
 	r_entry.uses_scene_depth = uses_scene_depth;
 	r_entry.uses_instance_custom = uses_instance_custom;

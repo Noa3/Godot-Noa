@@ -442,7 +442,7 @@ LightBeam3D::State LightBeam3D::_compute_state() const {
 	if (light) {
 		state.visible = state.visible && light->is_visible_in_tree();
 		energy = light->get_param(Light3D::PARAM_ENERGY);
-		light_color = light->get_color();
+		light_color = light->get_color().srgb_to_linear();
 		light_range = light->get_param(Light3D::PARAM_RANGE);
 		if (spot) {
 			light_angle = spot->get_param(Light3D::PARAM_SPOT_ANGLE);

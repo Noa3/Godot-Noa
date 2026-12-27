@@ -9,6 +9,7 @@ extends Node3D
 #   --steps=<n>           ray-march steps (default 20)
 #   --shadows=0|1         the beam is cut by the shadow map of the light (default 1)
 #   --plate               a plate inside the cone: with shadows it cuts a dark shaft out of the beam
+#   --spotcolor=r,g,b     colour of the spotlight (default 1,0.9,0.75)
 #   --off                 turn the spotlight off (the beam must go with it)
 #   --scale=<0.5..1>      render scale of the 3D view (default 1)
 #   --time=<n>            print the frame time of n frames after the warm-up
@@ -24,6 +25,7 @@ func _ready() -> void:
 	var off := false
 	var shadows := true
 	var plate := false
+	var spot_color := Color(1.0, 0.9, 0.75)
 	var scale := 1.0
 	var out := "user://shot.png"
 	var frames := 20
@@ -41,6 +43,9 @@ func _ready() -> void:
 			steps = int(a.substr(8))
 		elif a.begins_with("--shadows="):
 			shadows = int(a.substr(10)) != 0
+		elif a.begins_with("--spotcolor="):
+			var c := a.substr(12).split_floats(",")
+			spot_color = Color(c[0], c[1], c[2])
 		elif a == "--plate":
 			plate = true
 		elif a == "--off":
@@ -104,7 +109,7 @@ func _ready() -> void:
 	spot.light_energy = 6.0
 	spot.spot_range = 14.0
 	spot.spot_angle = 24.0
-	spot.light_color = Color(1.0, 0.9, 0.75)
+	spot.light_color = spot_color
 	spot.shadow_enabled = true
 	spot.position = Vector3(-2.0, 8.0, -3.0)
 	spot.rotation_degrees = Vector3(-75, 0, 0)

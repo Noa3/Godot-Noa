@@ -285,3 +285,12 @@ Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set b
 ### Checking it without a requester
 
 `rendering/pathtracing/debug/scene_request_test` (default off) makes the renderer a requester itself and traces a 32x32 grid of rays downward from 50 m above the camera against the structure. It prints `RT scene request test: N of 1024 rays hit, mean distance ...` every 120 frames. `tools/godot-noa/raytracing_scene_request_timing.gd` turns it on and off for 100 and 1000 skinned instances and prints the GPU and CPU time per frame of both, plus the difference.
+
+## Baked AO (AO texture, `AO`, `AO_LIGHT_AFFECT`)
+
+Path tracing finds occlusion from geometry, but an AO texture holds cavities and creases the mesh does not have (skin wrinkles, fabric folds), so it is applied like raster does, **once, at the hit the camera sees** (bounce hits do not apply theirs):
+
+- ambient light (0 bounces: the ambient approximation; with bounces: the diffuse bounce weight) is multiplied by the AO value;
+- direct light, diffuse and specular, is multiplied by `mix(1, ao, ao_light_affect)`.
+
+Where the mesh already has the cavity that the texture also bakes, the surface darkens twice (traced occlusion plus texture); the same is true in raster with SSAO, and the texture's AO strength is the control. Specular occlusion and multi-bounce AO are not applied. Before this the AO texture only showed in debug views, so `raytracing_map_check.gd`'s `ao` row read about 1.6 times raster.

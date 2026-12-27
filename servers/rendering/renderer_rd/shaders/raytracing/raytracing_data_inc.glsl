@@ -167,7 +167,7 @@ struct MaterialData {
 	uint detail_blend_mode; // 0 mix, 1 add, 2 sub, 3 mul.
 	float rim; // BaseMaterial3D rim, 0 = off.
 	float rim_tint;
-	float rim_padding0;
+	float ao_light_affect; // BaseMaterial3D ao_light_affect: how much the AO texture also darkens direct light.
 	float rim_padding1;
 };
 

@@ -3308,6 +3308,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 			rt_state.orm ? 1.0f : get_float("metallic", 0.0f), get_float("specular", 0.5f));
 	// Also weights unshaded albedo, so it is read with the emission feature disabled.
 	mat.emission_indirect = get_float("emission_indirect_energy", 1.0f);
+	mat.ao_light_affect = ao_enabled ? get_float("ao_light_affect", 0.0f) : 0.0f;
 
 	// Back lighting and subsurface scattering. The path tracer has no screen-space blur, so both feed one soft
 	// light leak past the terminator (see rt_material_backlight()). Transmittance is handled separately.

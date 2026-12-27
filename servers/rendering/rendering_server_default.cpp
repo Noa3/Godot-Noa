@@ -218,16 +218,18 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 }
 
 void RenderingServerDefault::_print_gpu_profile_spike() {
-	// Per pass GPU and CPU (command recording) time of this frame, summed by name like the one second profile.
-	HashMap<String, Vector2> passes;
+	// Per pass GPU and CPU (command recording) time of this frame, summed by name like the one second profile, and
+	// how often a pass ran (z): SDFGI passes run once per cascade that moves.
+	HashMap<String, Vector3> passes;
 	for (int i = 0; i < frame_profile.size() - 1; i++) {
 		const String &name = frame_profile[i].name;
 		if (name.is_empty() || name[0] == '<' || name[0] == '>') {
 			continue;
 		}
-		Vector2 &time = passes[name];
+		Vector3 &time = passes[name];
 		time.x += frame_profile[i + 1].gpu_msec - frame_profile[i].gpu_msec;
 		time.y += frame_profile[i + 1].cpu_msec - frame_profile[i].cpu_msec;
+		time.z += 1;
 	}
 	const double total = frame_profile[frame_profile.size() - 1].gpu_msec;
 	const uint64_t now = OS::get_singleton()->get_ticks_usec();
@@ -239,10 +241,11 @@ void RenderingServerDefault::_print_gpu_profile_spike() {
 	print_gpu_spike_frames++;
 	if (warm && print_gpu_spike_printed < 200 && total > print_gpu_spike_total_average * print_gpu_spike_factor && total - print_gpu_spike_total_average > 0.2) {
 		print_gpu_spike_printed++;
-		print_line(vformat("GPU SPIKE (frame %d, total %s ms, average %s ms, wall %s ms):", print_gpu_spike_frames, rtos(total), rtos(print_gpu_spike_total_average), rtos(wall)));
+		const Vector3 *scroll = passes.getptr("SDFGI Scroll SDF"); // Runs once per SDFGI cascade that moves.
+		print_line(vformat("GPU SPIKE (frame %d, total %s ms, average %s ms, wall %s ms, sdfgi scrolls %d):", print_gpu_spike_frames, rtos(total), rtos(print_gpu_spike_total_average), rtos(wall), scroll ? int(scroll->z) : 0));
 		// The passes that grew most against their own average first.
 		Vector<Pair<double, String>> order;
-		for (const KeyValue<String, Vector2> &E : passes) {
+		for (const KeyValue<String, Vector3> &E : passes) {
 			const float *avg = print_gpu_spike_pass_average.getptr(E.key);
 			order.push_back(Pair<double, String>(E.value.x - (avg ? *avg : 0.0f), E.key));
 		}
@@ -251,12 +254,12 @@ void RenderingServerDefault::_print_gpu_profile_spike() {
 		};
 		order.sort_custom<ByExcess>();
 		for (int i = order.size() - 1, shown = 0; i >= 0 && shown < 8; i--, shown++) {
-			const Vector2 &time = passes[order[i].second];
+			const Vector3 &time = passes[order[i].second];
 			if (order[i].first < 0.02) {
 				break;
 			}
 			const float *avg = print_gpu_spike_pass_average.getptr(order[i].second);
-			print_line(vformat("\t-%s: gpu %s ms (average %s), cpu %s ms", order[i].second, rtos(time.x), rtos(avg ? *avg : 0.0f), rtos(time.y)));
+			print_line(vformat("\t-%s x%d: gpu %s ms (average %s), cpu %s ms", order[i].second, int(time.z), rtos(time.x), rtos(avg ? *avg : 0.0f), rtos(time.y)));
 		}
 	}
 
@@ -264,7 +267,7 @@ void RenderingServerDefault::_print_gpu_profile_spike() {
 	if (!(warm && total > print_gpu_spike_total_average * print_gpu_spike_factor)) {
 		const double alpha = print_gpu_spike_frames < 120 ? 0.2 : 0.02;
 		print_gpu_spike_total_average += (total - print_gpu_spike_total_average) * alpha;
-		for (const KeyValue<String, Vector2> &E : passes) {
+		for (const KeyValue<String, Vector3> &E : passes) {
 			float &avg = print_gpu_spike_pass_average[E.key];
 			avg += (E.value.x - avg) * alpha;
 		}

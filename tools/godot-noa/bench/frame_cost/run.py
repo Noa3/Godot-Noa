@@ -23,8 +23,10 @@ PROJECT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "tests", "
 BLOCK = re.compile(r"GPU PROFILE \(total ([0-9.]+)ms\)")
 LINE = re.compile(r"^\t-(.+): ([0-9.eE+-]+)ms$")
 DONE = re.compile(r"^FRAMECOST (.*)$")
-SPIKE = re.compile(r"GPU SPIKE \(frame (\d+), total ([0-9.]+) ms, average ([0-9.]+) ms, wall ([0-9.]+) ms\)")
-SPIKE_LINE = re.compile(r"^\t-(.+): gpu ([0-9.eE+-]+) ms \(average ([0-9.eE+-]+)\), cpu ([0-9.eE+-]+) ms$")
+SPIKE = re.compile(
+    r"GPU SPIKE \(frame (\d+), total ([0-9.]+) ms, average ([0-9.]+) ms, wall ([0-9.]+) ms(?:, sdfgi scrolls (\d+))?\)"
+)
+SPIKE_LINE = re.compile(r"^\t-(.+) x(\d+): gpu ([0-9.eE+-]+) ms \(average ([0-9.eE+-]+)\), cpu ([0-9.eE+-]+) ms$")
 
 
 def run_one(args, scene, motion, upscale, off, label):
@@ -80,13 +82,20 @@ def run_one(args, scene, motion, upscale, off, label):
                 "total": float(m.group(2)),
                 "average": float(m.group(3)),
                 "wall": float(m.group(4)),
+                "scrolls": int(m.group(5) or 0),
                 "passes": [],
             }
             spikes.append(spike)
             continue
         m = SPIKE_LINE.match(line)
         if m and spike is not None:
-            spike["passes"].append((m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))))
+            spike["passes"].append((
+                m.group(1),
+                float(m.group(3)),
+                float(m.group(4)),
+                float(m.group(5)),
+                int(m.group(2)),
+            ))
             continue
         m = BLOCK.search(line)
         if m:
@@ -187,21 +196,32 @@ def write_spikes(results, path, args):
         out.append("")
         excess = OrderedDict()
         for s in sp:
-            for name, gpu, avg, cpu in s["passes"]:
-                e = excess.setdefault(name, [0.0, 0.0, 0])
+            for name, gpu, avg, cpu, runs in s["passes"]:
+                e = excess.setdefault(name, [0.0, 0.0, 0, 0])
                 e[0] += gpu - avg
                 e[1] += cpu
                 e[2] += 1
-        out.append("| pass | mean GPU excess in spikes (ms) | seen in spikes | mean CPU recording (ms) |")
-        out.append("|---|---|---|---|")
-        for name, (ex, cpu, cnt) in sorted(excess.items(), key=lambda kv: -kv[1][0] / n)[:12]:
-            out.append(f"| {name} | {ex / n:.3f} | {cnt}/{n} | {cpu / cnt:.3f} |")
+                e[3] += runs
+        out.append(
+            "| pass | mean GPU excess in spikes (ms) | seen in spikes | runs per frame when seen | mean CPU recording (ms) |"
+        )
+        out.append("|---|---|---|---|---|")
+        for name, (ex, cpu, cnt, runs) in sorted(excess.items(), key=lambda kv: -kv[1][0] / n)[:12]:
+            out.append(f"| {name} | {ex / n:.3f} | {cnt}/{n} | {runs / cnt:.1f} | {cpu / cnt:.3f} |")
+        out.append("")
+        scrolls = [s["scrolls"] for s in sp]
+        out.append(
+            f"SDFGI cascades that scrolled in a spike frame: none in {scrolls.count(0)}, one in {scrolls.count(1)}, "
+            f"two or more in {sum(1 for c in scrolls if c >= 2)} of {n}."
+        )
         out.append("")
         out.append("Worst frames:")
         out.append("")
         for s in sorted(sp, key=lambda s: -s["total"])[:5]:
-            top = ", ".join(f"{name} +{gpu - avg:.2f}" for name, gpu, avg, cpu in s["passes"][:3])
-            out.append(f"- frame {s['frame']}: GPU {s['total']:.2f} ms, wall {s['wall']:.2f} ms ({top})")
+            top = ", ".join(f"{name} x{runs} +{gpu - avg:.2f}" for name, gpu, avg, cpu, runs in s["passes"][:3])
+            out.append(
+                f"- frame {s['frame']}: GPU {s['total']:.2f} ms, wall {s['wall']:.2f} ms, SDFGI scrolls {s['scrolls']} ({top})"
+            )
         out.append("")
     with open(path, "w") as f:
         f.write("\n".join(out) + "\n")

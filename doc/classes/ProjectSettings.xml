@@ -3216,9 +3216,15 @@
 			The maximum number of rays that can be thrown per pass when baking dynamic object lighting in [LightmapProbe]s with [LightmapGI]. Depending on the scene, adjusting this value may result in higher GPU utilization when baking lightmaps, leading to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
 		</member>
+		<member name="rendering/lightmapping/bake_performance/max_submit_time_ms" type="int" setter="" getter="" default="150">
+			Longest time, in milliseconds, that one submission of work to the graphics card may take while [LightmapGI] bakes. The baker queues several short passes per submission until it reaches about this time, so the card is not left idle between passes. The result does not change. Lower it if the graphics driver resets the device during a bake (a bake on a slow card or in a very large scene); [code]0[/code] submits and waits after every pass, which is the slowest setting.
+		</member>
 		<member name="rendering/lightmapping/bake_performance/max_transparency_rays" type="int" setter="" getter="" default="8">
 			The maximum number of retry rays that can be thrown per pass when hitting a transparent surface when baking lightmaps with [LightmapGI]. Depending on the scene, reducing this value may lead to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
+		</member>
+		<member name="rendering/lightmapping/bake_performance/use_ray_queries" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and the graphics card supports ray queries, [LightmapGI] traces the bake rays with the card's hardware acceleration structure instead of the built-in grid, which is much faster on cards with ray tracing hardware. The picture is the same within noise (rays that touch the edge of a triangle can resolve differently). If the card has no support, or building the structure fails, the built-in grid is used.
 		</member>
 		<member name="rendering/lightmapping/bake_performance/region_size" type="int" setter="" getter="" default="512">
 			The region size to use when baking lightmaps with [LightmapGI]. The specified value is rounded up to the nearest power of 2.

@@ -157,6 +157,15 @@ protected:
 public:
 	typedef bool (*BakeStepFunc)(float, const String &, void *, bool); //step index, step total, step description, userdata
 
+	// Progress values at which a lightmapper reports that it starts one of the phases the bake statistics
+	// (LightmapGI::get_last_bake_stats()) and the time estimate tell apart. A lightmapper that wants its
+	// phases measured must use these exact values for the first (refreshing) step of the phase.
+	static constexpr float PHASE_DIRECT = 0.5f;
+	static constexpr float PHASE_INDIRECT = 0.6f;
+	static constexpr float PHASE_PROBES = 0.7f;
+	static constexpr float PHASE_DENOISE = 0.8f;
+	static constexpr float PHASE_RETRIEVE = 0.9f;
+
 	struct MeshData {
 		//triangle data
 		Vector<Vector3> points;

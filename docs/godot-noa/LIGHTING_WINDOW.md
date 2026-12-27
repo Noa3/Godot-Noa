@@ -1,0 +1,85 @@
+# Lighting window
+
+Project > Tools > Lighting... opens a dock (default: next to the Inspector, like Unity's Lighting window). It edits the
+`LightmapGI` node of the open scene in one place and tells what the settings cost.
+
+- **Node:** picks one of the `LightmapGI` nodes of the scene; if there is none, one button adds it.
+- **Presets:** Fast preview (low quality, 1 bounce), Balanced (medium, 3 bounces), Final (high, 4 bounces). One undo step.
+- **Settings:** quality (with the rays per texel from the project settings), bounces, Indirect Intensity
+  (`bounce_indirect_energy`), resolution scale (`texel_scale`), directional, supersampling, max lightmap size, denoiser
+  on/off and method (JNLM or OIDN, the project setting; OIDN comes from the Package Manager, the window says when it is missing), denoiser range, light probes, interior. Every change is an undo step
+  of the node, so the Inspector shows the same values.
+- **What takes part:** meshes with GI mode Static that have UV2 and normals, baked lights, probes. A warning names the static
+  meshes that are skipped because they have no UV2 (the usual reason "nothing is baked").
+- **Cost:** atlas texels and graphics memory while baking (exact per texel: 76 bytes, 124 with directional lightmaps, times
+  the square of the supersampling factor), and the time.
+- **Bake Lightmaps** runs the same bake as the button in the 3D toolbar.
+
+Light Overview (a table of all lights) is a different tool (`LIGHT_OVERVIEW.md`), like Unity's Light Explorer.
+
+## The time estimate
+
+Time is a model with one cost unit per phase:
+
+| Phase | Unit |
+|---|---|
+| direct light | texels x baked lights |
+| indirect light | texels x rays per texel x path segments (the expected number of rays of one path, Russian roulette makes it flatten out) |
+| denoising | texels x filter taps (JNLM) or texels (OIDN) |
+| other | texels (read-back, saving), meshes, a fixed part |
+
+The speed of the computer is learned: after every bake the editor folds the measured phase times into
+`lightmap_bake_calibration.json` in the editor config folder (new numbers weigh 60 %, old 40 %, so one odd bake does not
+spoil it). Before the first bake on a computer the window shows no seconds, only the cost ratio, because a guess would be
+wrong by a factor of ten between a laptop and a desktop card. The atlas packer wastes texels (power-of-two sizes, padding);
+that overhead is learned the same way (15 % before the first bake).
+
+Bounces: the baker ends a path early with Russian roulette (`trace_indirect_light` in `lm_compute.glsl`), so the expected number
+of rays per path is a series that flattens out (`LightmapBakeEstimate::path_segments`, survival 0.75): 1 bounce is 1.0 rays,
+2 bounces 1.75, 3 bounces 2.3, 6 bounces 3.7. The window shows what one more bounce costs. Measured on the software Vulkan
+device (small scene, dominated by per-dispatch cost) the indirect time was flat from 1 to 6 bounces (6.2 s, 6.4 s, 6.3 s,
+5.9 s for 1, 2, 4, 6), and it grew linearly with the ray count (16 times the rays, 16 times the time). A real GPU with a
+large scene should show the bounce dependence; the PC numbers decide whether the 0.75 needs changing.
+
+## Code
+
+- `scene/3d/lightmap_bake_estimate.*`: scene scan, memory, estimate and calibration (no editor code, usable from scripts of
+  tools).
+- `modules/unity_api/editor/lighting_window.*`: the dock.
+- `editor/scene/3d/lightmap_gi_editor_plugin.*`: stores the calibration after a bake and lets the dock start a bake.
+- Test: `godot --editor --path tools/godot-noa/tests/lightmap_bake -- mode=window` bakes once, checks that the estimate for
+  the same settings is within 30 % of the measured time and prints `RESULT: PASS`. It writes screenshots to `/tmp`.
+
+## Unity values
+
+The Unity importer does not carry GI values yet (`Light.m_Lightmapping`, `m_BounceIntensity`, static flags, the lighting
+settings asset). The target properties are `LightmapGI.bounces`, `bounce_indirect_energy`, `texel_scale`,
+`Light3D.light_bake_mode`, `light_indirect_energy`, `GeometryInstance3D.gi_mode` and `gi_lightmap_texel_scale`.
+
+## Baking in the background
+
+With the editor setting `filesystem/tools/lightmap_gi/bake_in_background` (on by default) the bake no longer blocks the
+editor. Only the lightmapper runs on its own thread; the two parts that touch the scene (reading meshes, lights and
+probes at the start, writing the textures and the light data at the end) run on the main thread between frames, so
+the scene can be edited, orbited and saved while the bake works. The Bake button of the Lighting window and the
+toolbar button of a selected `LightmapGI` turn into Cancel Bake while it runs, with a progress bar and the name of the
+step. Cancelling stops at the next step boundary of the lightmapper (about a second in the test) and keeps the old
+lightmaps. The old modal dialog is still there when the setting is off.
+
+What the scene looked like when the bake started is what is baked: edits made during the bake show up in the next one.
+The bake settings are copied when the scene is read, so changing quality or directional mode during a bake cannot
+mix two sets of settings in the result. When the bake ends, the result is checked against the scene again:
+
+- The scene was closed, or the node deleted: nothing is written, a warning says so.
+- The scene was switched away from (the node is not in the tree): the result is discarded with a warning.
+- Meshes, lights or probes were moved or changed meanwhile: the result is applied, a warning says it may not match
+  the scene and a new bake is advised.
+- The editor is quit: the bake is cancelled and the thread joined before anything is freed.
+- The `LightmapGI` node is deleted (scene closed) while the bake runs: the node waits in its pre-delete step for the bake
+  thread to stop (the lightmapper checks for it at every step, so about a second at most, during which the editor
+  pauses) and the main thread jobs of that bake are answered as aborted. The thread uses the node until `bake()`
+  returns, so it must never be freed earlier. The editor counts the bake in on the main thread before it starts the
+  thread (`acquire_background_bake`).
+
+Test: `mode=window` (prints `BACKGROUND frames_during_bake=...`), `mode=cancel`, and `mode=edit|close|switch|quit` (change the
+scene while the bake runs; use `quality=3 texel=3 pillars=12 change_after_ms=3000` on a fast GPU so the bake is still running; the exit code counts) in `tools/godot-noa/tests/lightmap_bake`.

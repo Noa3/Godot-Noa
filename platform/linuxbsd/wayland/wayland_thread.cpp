@@ -6407,19 +6407,27 @@ void WaylandThread::destroy() {
 	if (wl_display && events_thread.is_started()) {
 		thread_data.thread_done.set();
 
-		// Wake the polling thread up directly. The eventfd stays readable, so this
-		// also works if the thread has not reached `poll` yet.
 		if (thread_data.wakeup_fd >= 0) {
+			// Wake the polling thread up directly. The eventfd stays readable, so this
+			// also works if the thread has not reached `poll` yet. Join it before doing
+			// anything else with the display, so that only one thread ever reads from the
+			// display fd: a roundtrip racing with the events thread's read/cancel_read
+			// can leave the main thread waiting for a reply that was already consumed.
 			const uint64_t one = 1;
 			ssize_t written = write(thread_data.wakeup_fd, &one, sizeof(one));
 			(void)written;
+
+			events_thread.wait_to_finish();
+
+			// The events thread is gone, so this is the only reader. It also handles
+			// whatever events are left.
+			wl_display_roundtrip(wl_display);
+		} else {
+			// No wakeup fd, fall back to unblocking the polling thread with a roundtrip.
+			wl_display_roundtrip(wl_display);
+
+			events_thread.wait_to_finish();
 		}
-
-		// By sending a roundtrip message we're unblocking the polling thread so that
-		// it can realize that it's done and also handle every event that's left.
-		wl_display_roundtrip(wl_display);
-
-		events_thread.wait_to_finish();
 	}
 
 	if (thread_data.wakeup_fd >= 0) {

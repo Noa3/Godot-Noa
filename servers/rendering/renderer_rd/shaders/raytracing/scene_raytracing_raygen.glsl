@@ -788,6 +788,11 @@ void main() {
 	m.rim_tint = rim_tint;
 	m.anisotropy = anisotropy;
 	m.anisotropy_flow = anisotropy_flow;
+#ifdef RT_STRAND_HAIR
+	m.hair_a = rt_hair_a;
+	m.hair_b = rt_hair_b;
+	m.hair_tangent = rt_hair_strand_tangent(h.tangent);
+#endif
 	// view space -> world space
 	mat3 view_to_world = mat3(inv_view_matrix);
 	m.normal = normalize(view_to_world * normal);

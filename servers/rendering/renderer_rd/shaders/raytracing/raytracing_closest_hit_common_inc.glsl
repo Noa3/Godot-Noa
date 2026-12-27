@@ -312,6 +312,12 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	MaterialProperties material = material_properties(m.albedo, m.metalness, m.roughness, m.specular, m.backlight,
 			rt_entry_material_flags(h.geometry_idx), dot(N, V));
 	material.emissive = m.emissive;
+#ifdef RT_STRAND_HAIR
+	material.hairStrand = true;
+	material.hairA = m.hair_a;
+	material.hairB = m.hair_b;
+	material.hairTangent = m.hair_tangent;
+#endif
 	material.transmittanceColor = m.transmittance_color;
 	material.transmittanceDepth = max(m.transmittance_depth, 1e-4);
 	material.transmittanceBoost = m.transmittance_boost;

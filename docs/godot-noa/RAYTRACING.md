@@ -282,3 +282,13 @@ A BaseMaterial3D with `refraction` on is traced as glass instead of imitating th
   the transparent lane, denoiser guides from behind the glass (the first glass surface owns them), shadows (glass casts a full
   shadow, like the raster material).
 - Custom shaders are not glass; they keep using alpha blending.
+
+## Strand hair (`render_mode rt_strand_hair`)
+
+Custom hit groups ignore `light()`, so a shader whose look comes from its own light function (StrandHairMaterial) would be plain diffuse under path tracing. A spatial shader that declares `render_mode rt_strand_hair;` (ignored by the rasterizers) opts in to a built-in version of that model for **direct light** (directional, omni, spot): Marschner-style R / TT / TRT lobes with Karis' closed-form azimuth terms plus a Kajiya-Kay body lifted by `scatter`. It takes its parameters from uniforms with fixed names, read at hit time; a missing one keeps the StrandHairMaterial default:
+
+`primary_roughness` (0.3), `cuticle_tilt_degrees` (3), `primary_strength` (1), `transmission_strength` (1), `secondary_strength` (1), `diffuse_strength` (1), `scatter` (0.5), `shadow_leak` (0), `tip_at_v_one` (true).
+
+The strand direction is the direction in which `UV.y` grows on the hit triangle (root to tip when `tip_at_v_one`). The albedo is the `ALBEDO` of `fragment()`. A strand is lit from both sides, so light behind a ribbon is not cut off by the plane. `shadow_leak` mixes the shadow ray result with 1. Indirect light (bounces, ambient) is unchanged, like in the rasterizer, where `light()` only sees direct lights. Shaders without the render mode compile exactly as before: the lobe code is only added to hit groups that opt in.
+
+Check: `tools/godot-noa/raytracing_hair_check.gd` renders ribbons (wide band lit from the front, behind and the side, rolled, 1 to 128 coincident see-through strands, shadow leak) in both renderers and prints the PT/raster ratio per row.

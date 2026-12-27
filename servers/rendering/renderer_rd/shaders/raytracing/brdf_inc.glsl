@@ -307,6 +307,12 @@ struct MaterialProperties {
 	float3 anisotropyBitangent;
 	uint diffuseMode; // GODOT_DIFFUSE_*
 	uint specularMode; // GODOT_SPECULAR_*
+#ifdef RT_STRAND_HAIR
+	bool hairStrand; // render_mode rt_strand_hair: direct lights use the strand hair lobe.
+	float4 hairA; // primary roughness, cuticle tilt (degrees), primary strength, transmission strength
+	float4 hairB; // secondary strength, diffuse strength, scatter, shadow leak
+	float3 hairTangent; // Strand direction, root to tip, world space.
+#endif
 };
 
 // Data needed to evaluate BRDF (surface and material properties at given point + configuration of light and normal vectors)

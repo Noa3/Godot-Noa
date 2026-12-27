@@ -268,29 +268,58 @@ static func _head_slide(doc: Dictionary, kind: String, roles: Dictionary, head: 
 		return "%s already exists." % pid
 	if head.size.y <= 0.0 or (not roles.has("face") and _ids(roles, ["eye"]).is_empty()):
 		return "No layers named face or eyes found."
-	var unit := head.size.y
-	# role list, how far it slides at +30 degrees in head heights
+	# Distances are measured in heads of the FACE, not of everything that is drawn at the head (long hair would make the head twice as tall).
+	var face_box := _box(doc, _ids(roles, ["face"]))
+	var unit := face_box.size.y if face_box.size.y > 0.0 else head.size.y
+	# role list, how far it slides at +30 degrees in head heights, and how much its width changes (turning only): features on the far side
+	# of the face get narrower and the ones on the near side wider, the whole face is a little narrower.
 	var table := [
-		[["eye", "iris", "brow", "mouth", "mouth_inner", "lip_upper", "lip_lower"], 0.10 if turn else 0.06],
-		[["nose"], 0.18 if turn else 0.10],
-		[["blush"], 0.09 if turn else 0.05],
-		[["face"], 0.02 if turn else 0.015],
-		[["hair_front"], 0.06 if turn else 0.03],
-		[["hair_side"], 0.04 if turn else 0.02],
-		[["hair_back"], -0.05 if turn else -0.025],
+		[["eye", "iris", "brow"], 0.075 if turn else 0.05, true],
+		[["mouth", "mouth_inner", "lip_upper", "lip_lower"], 0.075 if turn else 0.05, false],
+		[["nose"], 0.15 if turn else 0.08, false],
+		[["blush"], 0.07 if turn else 0.045, true],
+		[["face"], 0.02 if turn else 0.015, false],
+		[["hair_front"], 0.05 if turn else 0.03, false],
+		[["hair_side"], 0.07 if turn else 0.02, true],
+		[["hair_back"], -0.04 if turn else -0.025, false],
 	]
 	_ensure_param(doc, pid, "Head turn" if turn else "Head nod", "Head", -30.0, 30.0, 0.0)
 	var made := 0
+	var middle := head.get_center().x if face_box.size.x <= 0.0 else face_box.get_center().x
 	for row: Array in table:
 		var ids := _ids(roles, row[0])
 		if ids.is_empty():
 			continue
 		var slide: float = row[1] * unit
-		for g: String in _groups(doc, ids, kind, "Head turn" if turn else "Head nod", head.get_center()):
-			var low := [-slide, 0.0] if turn else [0.0, slide]
-			var high := [slide, 0.0] if turn else [0.0, -slide]
-			_bind(doc, g, "translate", [pid], [-30.0, 0.0, 30.0], [low, [0.0, 0.0], high])
-			made += 1
+		var sets: Array = [ids]
+		if turn and bool(row[2]):
+			var left := []
+			var right := []
+			for id: String in ids:
+				(left if _box(doc, [id]).get_center().x < middle else right).append(id)
+			sets = []
+			for part: Array in [left, right]:
+				if not part.is_empty():
+					sets.append(part)
+		for set: Array in sets:
+			var scale_low := 1.0
+			var scale_high := 1.0
+			if turn:
+				# the far side of a turned head shrinks and the near side grows; one straight line over the slider
+				# (Iki saves slider blends as straight lines, so no "narrower at both ends" shapes here)
+				if sets.size() == 2:
+					var on_right := _box(doc, set).get_center().x >= middle
+					scale_low = 1.1 if on_right else 0.9
+					scale_high = 0.9 if on_right else 1.1
+				for g: String in _groups(doc, set, kind, "Head turn", head.get_center()):
+					_bind(doc, g, "translate", [pid], [-30.0, 0.0, 30.0], [[-slide, 0.0], [0.0, 0.0], [slide, 0.0]])
+					if not (is_equal_approx(scale_low, 1.0) and is_equal_approx(scale_high, 1.0)):
+						_bind(doc, g, "scale", [pid], [-30.0, 0.0, 30.0], [[scale_low, 1.0], [1.0, 1.0], [scale_high, 1.0]])
+					made += 1
+			else:
+				for g: String in _groups(doc, set, kind, "Head nod", head.get_center()):
+					_bind(doc, g, "translate", [pid], [-30.0, 0.0, 30.0], [[0.0, slide], [0.0, 0.0], [0.0, -slide]])
+					made += 1
 	if made == 0:
 		return "Nothing to move: the layers were not found."
 	return ""

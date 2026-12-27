@@ -28,9 +28,10 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
                                            call hero.puppet add_chain '["hair", [{"param":"angle_x","kind":"x"}], [], {"segments":4,"length":200,"bend":"hair_curve"}]'
   check <figure.puppet> [--json file] [--quick] [--no-motions]
                                            the deformation check (flipped, stretched, crushed, jittering triangles per layer and pose)
-  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics]
+  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics] [--focus face|x,y,w,h]
                                            draws the figure into a picture; every --pose or --motion adds one tile next to the others;
-                                           --physics plays the motion frame by frame so hair, skirts and springs swing
+                                           --physics plays the motion frame by frame so hair, skirts and springs swing;
+                                           --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose
 """
 
 const _ALLOWED := ["add_", "set_", "remove_", "capture_", "apply_presets", "update_from_psd"]
@@ -378,7 +379,7 @@ func _parse_pose(text: String) -> Dictionary:
 
 
 func _render(args: PackedStringArray) -> int:
-	var pos := _positional(args, ["--pose", "--motion", "--size"])
+	var pos := _positional(args, ["--pose", "--motion", "--size", "--focus"])
 	if pos.size() != 2:
 		return _wrong("render needs a figure file and a picture file")
 	var physics := args.has("--physics")
@@ -388,6 +389,7 @@ func _render(args: PackedStringArray) -> int:
 	if doc == null:
 		return 1
 	var tile := clampi(int(_flag(args, "--size", "512")), 64, 2048)
+	var focus := _focus_rect(doc.document, _flag(args, "--focus"))
 	var poses: Array = []
 	for i in args.size():
 		if args[i] == "--pose" and i + 1 < args.size():
@@ -408,6 +410,7 @@ func _render(args: PackedStringArray) -> int:
 		var view := PuppeteerFramePicture.new(doc, Vector2i(tile, tile))
 		view.render_target_update_mode = SubViewport.UPDATE_ONCE
 		root.add_child(view)
+		view.focus = focus
 		view.figure.physics_enabled = physics
 		for i in 2:
 			await process_frame
@@ -453,6 +456,26 @@ func _render(args: PackedStringArray) -> int:
 		names.append("tile %d: %s" % [t + 1, _describe_pose(poses[t], motions[t] if t < motions.size() else "")])
 	print("OK: wrote %s (%dx%d). %s" % [pos[1], sheet.get_width(), sheet.get_height(), "; ".join(names)])
 	return 0
+
+
+## The rectangle of a close-up: "face" = the layers of the face (face, eyes, brows, nose, mouth), or "x,y,w,h" in figure units.
+func _focus_rect(doc: Dictionary, text: String) -> Rect2:
+	if text == "":
+		return Rect2()
+	if text != "face":
+		var p := text.split(",")
+		return Rect2(float(p[0]), float(p[1]), float(p[2]), float(p[3])) if p.size() == 4 else Rect2()
+	var roles := PuppeteerPresets.find_roles(doc)
+	var ids := []
+	for role in ["face", "eye_l", "eye_r", "eye", "brow", "nose", "mouth"]:
+		ids.append_array(roles.get(role, []))
+	var box := Rect2()
+	for n: Dictionary in doc.get("nodes", []):
+		if ids.has(String(n["id"])) and n.has("vertices"):
+			var v: Array = n["vertices"]
+			for i in range(0, v.size() - 1, 2):
+				box = box.expand(Vector2(float(v[i]), float(v[i + 1]))) if box.has_area() or box.position != Vector2.ZERO else Rect2(Vector2(float(v[i]), float(v[i + 1])), Vector2.ZERO)
+	return box.grow(box.size.x * 0.08)
 
 
 func _describe_pose(pose: Dictionary, motion: String) -> String:

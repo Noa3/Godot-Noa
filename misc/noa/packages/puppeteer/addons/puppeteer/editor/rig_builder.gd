@@ -496,20 +496,41 @@ static func make_mesh(image: Image, density: float) -> Dictionary:
 	if polys.is_empty():
 		return {"vertices": PackedVector2Array(), "indices": PackedInt32Array()}
 	var step := maxf(density, 4.0)
-	var points := PackedVector2Array()
 	var outline := PackedVector2Array()
 	for poly: PackedVector2Array in polys:
 		outline.append_array(poly)
+	var opaque := float(maxi(bm.get_true_bit_count(), 1))
+	var points := PackedVector2Array()
+	var idx := PackedInt32Array()
 	# Raise the spacing until the mesh is small enough.
 	for attempt in 6:
 		points = outline.duplicate()
-		var inner := _inner_points(image, outline, step)
-		points.append_array(inner)
+		points.append_array(_inner_points(image, outline, step))
 		if points.size() <= MAX_MESH_VERTICES:
 			break
 		step *= 1.5
 	if points.size() > MAX_MESH_VERTICES:
 		points = _thin(outline, MAX_MESH_VERTICES)
+	idx = _triangulate(points, polys)
+	# A thin stroke (an eyebrow, a lash line, a lip) has no room for inner points at this spacing, and triangles that cross the stroke are
+	# dropped, which leaves gaps: put points along the stroke until the triangles cover the drawn pixels.
+	var fine := step
+	while _coverage(points, idx) < 0.93 * opaque and fine > 2.0:
+		fine = maxf(2.0, fine * 0.5)
+		var more := outline.duplicate()
+		more.append_array(_inner_points(image, outline, fine))
+		if more.size() > MAX_MESH_VERTICES:
+			break
+		points = more
+		idx = _triangulate(points, polys)
+	if idx.is_empty(): # no usable triangle: fall back to the bounding rectangle
+		var r := Rect2(Vector2.ZERO, Vector2(size))
+		return {"vertices": PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+				"indices": PackedInt32Array([0, 1, 2, 0, 2, 3])}
+	return {"vertices": _compact(points, idx), "indices": _remap(points, idx)}
+
+
+static func _triangulate(points: PackedVector2Array, polys: Array) -> PackedInt32Array:
 	var tri := Geometry2D.triangulate_delaunay(points)
 	var idx := PackedInt32Array()
 	for t in range(0, tri.size(), 3):
@@ -525,11 +546,14 @@ static func make_mesh(image: Image, density: float) -> Dictionary:
 				inside += 1
 		if inside % 2 == 1:
 			idx.append_array([tri[t], tri[t + 1], tri[t + 2]])
-	if idx.is_empty(): # no usable triangle: fall back to the bounding rectangle
-		var r := Rect2(Vector2.ZERO, Vector2(size))
-		return {"vertices": PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
-				"indices": PackedInt32Array([0, 1, 2, 0, 2, 3])}
-	return {"vertices": _compact(points, idx), "indices": _remap(points, idx)}
+	return idx
+
+
+static func _coverage(points: PackedVector2Array, idx: PackedInt32Array) -> float:
+	var total := 0.0
+	for t in range(0, idx.size(), 3):
+		total += absf((points[idx[t + 1]] - points[idx[t]]).cross(points[idx[t + 2]] - points[idx[t]])) * 0.5
+	return total
 
 
 static func _inner_points(image: Image, outline: PackedVector2Array, step: float) -> PackedVector2Array:

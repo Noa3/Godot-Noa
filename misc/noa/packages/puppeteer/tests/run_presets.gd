@@ -191,7 +191,7 @@ func test_presets() -> void:
 	var dback := rt.get_mesh_vertices("l_back")[0].x - (rest["l_back"] as PackedVector2Array)[0].x
 	var dface := rt.get_mesh_vertices("l_face")[0].x - (rest["l_face"] as PackedVector2Array)[0].x
 	check(dnose > deye and deye > dface and dface >= 0.0 and dback < 0.0, "turn: nose %.1f > eyes %.1f > face %.1f, back hair %.1f the other way" % [dnose, deye, dface, dback])
-	check(absf(dnose - 0.18 * head_h) < 3.0, "the nose slides about 0.18 head heights (%.1f)" % dnose)
+	check(absf(dnose - 0.15 * head_h) < 3.0, "the nose slides about 0.15 face heights (%.1f)" % dnose)
 	# nod
 	pose(rt, {"ParamAngleY": 30.0})
 	check(rt.get_mesh_vertices("l_nose")[0].y < (rest["l_nose"] as PackedVector2Array)[0].y - 5.0, "nodding up moves the nose up")

@@ -203,3 +203,21 @@ func test_hana() -> void:
 		moved = maxf(moved, v[v.size() - 1].distance_to(start[v.size() - 1]))
 	check(moved > 10.0, "the hair of hana swings when the head shakes (%f px)" % moved)
 	f.queue_free()
+	# the same seed gives the same blinks
+	var series: Array = []
+	for run in 2:
+		var g := PuppeteerFigure.new()
+		g.data = doc.make_figure_data()
+		g.random_seed = 4242
+		g.blink_interval = 0.4
+		g.auto_breath = false
+		g.look_at_mouse = false
+		g.set_process(false)
+		root.add_child(g)
+		var values := []
+		for i in 600:
+			g._process(1.0 / 60.0)
+			values.append(g.get_parameter("ParamEyeLOpen"))
+		series.append(values)
+		g.queue_free()
+	check(series[0] == series[1] and (series[0] as Array).min() < 0.5, "two figures with the same random_seed blink at the same times")

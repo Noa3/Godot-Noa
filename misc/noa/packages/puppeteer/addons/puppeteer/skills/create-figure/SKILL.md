@@ -129,8 +129,23 @@ problem with the layer and the pose, for example `ERROR: head.hair_front: 14 of 
 - *travels ... of the figure's height*: a layer moves too far for the slider's range; lower the key's value.
 - *jumps in one frame during a motion*: a kink in the motion's keys or two key shapes that fight; smooth the keys (`set_curve_interp '["<motion>","<slider>","smooth"]'`).
 `render` writes the poses side by side (tile 1, 2, ...); `--motion idle@1.5` draws a motion at 1.5 s, and with `--physics` the motion is played frame by frame
-so hair, skirts and springs are swinging in the picture (`--motion` can be given several times for several tiles). Open the picture and **look at it**: eyes inside the face, hair not through the face, mouth where it
-belongs, no layer missing. Compare with the artwork. Only a clean `check` **and** a picture that looks right is done.
+so hair, skirts and springs are swinging in the picture (`--motion` can be given several times for several tiles).
+
+**A clean `check` does not mean the figure looks right. Always look at close-ups of the face at the extremes**, one sheet, and judge each tile:
+
+```sh
+xvfb-run -a GODOT --rendering-driver opengl3 --rendering-method gl_compatibility --path . -s res://addons/puppeteer/editor/puppet_cli.gd -- \
+  render figures/hana.puppet /tmp/face.png --focus face --size 520 --pose "" --pose ParamAngleX=30 --pose ParamAngleX=-30 --pose ParamMouthOpenY=1 --pose ParamEyeLOpen=0,ParamEyeROpen=0
+```
+(neutral, full turn right, full turn left, mouth open, eyes shut; add `ParamAngleY=+-30` and your own expressions). Look for:
+- an eye, iris or brow **covered by hair** or another layer (the check reports eyes covered by hair, but look anyway), also at full head turn: narrow or move the layer;
+- the head turn reads as a **sideways shift only**: nose, eyes and bangs should move by different amounts and the far side of the face should get narrower (the presets do this;
+  if you add your own turn, move the nose most, the face outline least, and shrink the far eye);
+- **thin lines** (mouth, brows, lashes) that are broken, dashed or missing: they were drawn too thin (under about 4 px at full size) or the mesh does not cover them, so draw them thicker;
+- features that **float** off the face, a mouth open picture that shows when the mouth is shut, eyes that do not close fully, teeth or tongue outside the mouth;
+- clothes and hands: collars, hands and edges that look like blobs; draw hands as a simple mitten with a thumb, not a stump;
+- a different **side** on layers (left and right swapped) or asymmetry that was not meant.
+Fix the art or the key shapes, import again (the rig is kept), and look again. Only a clean `check` **and** close-ups and a full-body picture that look right is done.
 
 A worked example: `addons/puppeteer/demo/hana/build.sh` draws a character from code (`make_art.py`) and builds it with exactly the steps of this skill
 (import, presets, own sliders and groups, hair and skirt chains, three expressions, three motions, check). Read it for the ids and arguments.

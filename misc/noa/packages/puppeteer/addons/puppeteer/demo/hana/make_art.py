@@ -216,7 +216,7 @@ def make_eye(cx, mirror):
         (58, 34, 44),
         smooth_it=True,
     )
-    stroke(img, [(cx + 44 * s, 350), (cx + 62 * s, 342)], 3.2, (58, 34, 44))
+    stroke(img, [(cx - 46 * s, 354), (cx - 64 * s, 346)], 3.2, (58, 34, 44))
     stroke(img, [(cx - 30 * s, 387), (cx, 394), (cx + 30 * s, 386)], 1.6, (170, 120, 120))
     return img
 
@@ -240,20 +240,20 @@ def make_iris(cx):
 def make_brow(cx, mirror):
     img = blank()
     s = -1 if mirror else 1
-    stroke(img, [(cx - 44 * s, 322), (cx - 14 * s, 312), (cx + 22 * s, 310), (cx + 50 * s, 316)], 5.5, HAIR_DARK)
+    stroke(img, [(cx - 44 * s, 316), (cx - 14 * s, 305), (cx + 22 * s, 303), (cx + 50 * s, 309)], 5.5, HAIR_DARK)
     return img
 
 
 def make_nose():
     img = blank()
-    stroke(img, [(396, 412), (391, 430), (402, 436)], 2.6, (170, 104, 100))
+    stroke(img, [(396, 412), (391, 430), (402, 436)], 3.4, (170, 104, 100))
     return img
 
 
 def make_mouth():
     img = blank()
-    stroke(img, [(370, 462), (386, 470), (400, 472), (414, 470), (430, 462)], 4.2, (150, 56, 70))
-    stroke(img, [(386, 481), (400, 484), (414, 481)], 2.0, (226, 150, 150))
+    stroke(img, [(370, 462), (386, 470), (400, 472), (414, 470), (430, 462)], 5.5, (150, 56, 70))
+    stroke(img, [(386, 482), (400, 485), (414, 482)], 3.2, (226, 150, 150))
     return img
 
 
@@ -329,22 +329,22 @@ def make_hair_side(cx, mirror):
     img = blank()
     x0 = cx
     pts = [
-        (x0 + 24 * s, 232),
-        (x0 + 38 * s, 300),
-        (x0 + 36 * s, 420),
-        (x0 + 38 * s, 560),
-        (x0 + 30 * s, 690),
-        (x0 + 6 * s, 790),
-        (x0 - 20 * s, 700),
-        (x0 - 34 * s, 560),
-        (x0 - 40 * s, 420),
-        (x0 - 36 * s, 300),
-        (x0 - 16 * s, 236),
+        (x0 + 18 * s, 232),
+        (x0 + 30 * s, 300),
+        (x0 + 30 * s, 420),
+        (x0 + 32 * s, 560),
+        (x0 + 24 * s, 690),
+        (x0 + 4 * s, 790),
+        (x0 - 18 * s, 700),
+        (x0 - 30 * s, 560),
+        (x0 - 34 * s, 420),
+        (x0 - 30 * s, 300),
+        (x0 - 12 * s, 236),
     ]
     m = mask_of(smooth(pts, per=10))
     strands = [
         ([(x0 + k * s, 260), (x0 + (k + 2) * s, 480), (x0 + (k - 4) * s, 680)], 3.4, HAIR_DARK if k % 2 else HAIR_LIGHT)
-        for k in (-22, -8, 6, 20)
+        for k in (-18, -6, 6, 18)
     ]
     hair_fill(img, m, 232, 790, strands)
     return img
@@ -433,20 +433,36 @@ def make_torso():
     )
     paint(img, body, gradient(JACKET_LIGHT, JACKET, 580, 850))
     outline(img, body, 2.4, (24, 32, 62))
-    # blouse V and collar
-    v = mask_of([(352, 586), (448, 586), (400, 724)])
-    paint(img, v, gradient(BLOUSE, (226, 228, 238), 586, 724))
-    outline(img, v, 1.8, (60, 70, 110))
+    # a narrow shirt V inside the jacket, lapels of the jacket, and a flat white collar around the neck
+    v = mask_of([(364, 586), (436, 586), (400, 696)])
+    paint(img, v, gradient(BLOUSE, (226, 228, 238), 586, 696))
+    outline(img, v, 1.6, (60, 70, 110))
     for sx in (-1, 1):
-        col = mask_of(smooth([(400, 604), (400 + sx * 66, 588), (400 + sx * 78, 640), (400 + sx * 8, 716)], per=8))
-        paint(img, col, gradient((255, 255, 255), (222, 226, 238), 588, 716))
-        outline(img, col, 1.8, (60, 70, 110))
+        lapel = mask_of(
+            smooth([(400 + sx * 34, 590), (400 + sx * 96, 598), (400 + sx * 80, 668), (400 + sx * 12, 716)], per=6)
+        )
+        paint(img, lapel, gradient(JACKET_LIGHT, (58, 78, 130), 590, 716))
+        outline(img, lapel, 1.8, (24, 32, 62))
+        collar = mask_of(
+            smooth(
+                [
+                    (400 + sx * 6, 596),
+                    (400 + sx * 52, 584),
+                    (400 + sx * 74, 606),
+                    (400 + sx * 40, 640),
+                    (400 + sx * 14, 626),
+                ],
+                per=6,
+            )
+        )
+        paint(img, collar, gradient((255, 255, 255), (226, 230, 242), 584, 640))
+        outline(img, collar, 1.6, (60, 70, 110))
     # buttons and seam
     for y in (770, 810):
         m = ellipse_mask(400, y, 7, 7)
         paint(img, m, np.full((H * S, W * S, 4), (224, 190, 100, 255), dtype=np.float32))
         outline(img, m, 1.4, (96, 70, 30))
-    stroke(img, [(400, 726), (400, 852)], 1.6, (24, 32, 62))
+    stroke(img, [(400, 716), (400, 852)], 1.6, (24, 32, 62))
     # bow
     for sx in (-1, 1):
         wing = mask_of(
@@ -492,18 +508,23 @@ def make_arm(cx, mirror):
         smooth(
             [
                 (cx - 24 * s, 790),
-                (cx + 34 * s, 790),
-                (cx + 36 * s, 846),
-                (cx + 12 * s, 884),
-                (cx - 14 * s, 878),
-                (cx - 28 * s, 840),
+                (cx + 30 * s, 790),
+                (cx + 34 * s, 836),
+                (cx + 24 * s, 872),
+                (cx - 2 * s, 884),
+                (cx - 22 * s, 868),
+                (cx - 28 * s, 830),
             ],
             per=8,
         )
     )
-    paint(img, hand, gradient(SKIN, SKIN_SHADE, 790, 884))
-    outline(img, hand, 2)
-    stroke(img, [(cx + 2 * s, 856), (cx + 6 * s, 876)], 1.4, (190, 130, 120))
+    thumb = mask_of(smooth([(cx + 26 * s, 812), (cx + 50 * s, 834), (cx + 46 * s, 864), (cx + 28 * s, 856)], per=8))
+    both = ImageChops.lighter(hand, thumb)
+    paint(img, both, gradient(SKIN, SKIN_SHADE, 790, 884))
+    outline(img, both, 2)
+    stroke(img, [(cx + 26 * s, 826), (cx + 36 * s, 850)], 1.6, (190, 130, 120))
+    for k in (-10, 4):
+        stroke(img, [(cx + k * s, 850), (cx + (k + 2) * s, 876)], 1.6, (190, 130, 120))
     return img
 
 
@@ -584,8 +605,8 @@ def main(out):
     add("Nose", "Head", make_nose())
     add("Mouth open", "Head", make_mouth_open())
     add("Mouth", "Head", make_mouth())
-    add("Hair side L", "Head", make_hair_side(256, False))
-    add("Hair side R", "Head", make_hair_side(544, True))
+    add("Hair side L", "Head", make_hair_side(220, False))
+    add("Hair side R", "Head", make_hair_side(580, True))
     add("Hair front", "Head", make_hair_front())
     add("Hair front ribbon", "Head", make_ribbon())
     entries = []

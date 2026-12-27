@@ -52,6 +52,13 @@ signal motion_finished(motion: String)
 ## A calm standing idle: slow glances (the eyes lead, the head follows a little later) and small head gestures between them.
 ## Off by default, so existing figures move exactly as before. Standard parameters look_x, look_y, angle_x, angle_y, angle_z.
 ## It rests while the mouse is followed, a motion plays, or a slider is moved by something else.
+## Seed of the random parts of the figure (when the next blink comes, the calm idle's glances). 0 = different every time; any other number
+## makes two runs the same, for recordings and tests.
+@export var random_seed := 0:
+	set(v):
+		random_seed = v
+		_reseed()
+
 @export var calm_idle := false:
 	set(v):
 		calm_idle = v
@@ -80,6 +87,15 @@ var _idle_applied := {} # standard name -> the offset the idle added to the para
 var _voice := Vector3.ZERO
 var _voice_active := false
 
+
+var _rng := RandomNumberGenerator.new()
+
+
+func _reseed() -> void:
+	if random_seed == 0:
+		_rng.randomize()
+	else:
+		_rng.seed = random_seed
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -174,7 +190,7 @@ func _auto_behaviours(delta: float) -> void:
 			_backend.set_parameter(std["eye_open_right"], v)
 			if _blink_phase >= 1.0:
 				_blink_phase = -1.0
-				_blink_timer = blink_interval * randf_range(0.6, 1.4)
+				_blink_timer = blink_interval * _rng.randf_range(0.6, 1.4)
 	if auto_breath and std.has("breath") and not Engine.is_editor_hint():
 		_breath_time += delta
 		_backend.set_parameter(std["breath"], 0.5 + 0.5 * sin(_breath_time * TAU / 3.6))
@@ -212,7 +228,7 @@ func _signed_target(std: Dictionary, key: String, amount: float) -> float:
 
 func _apply_idle(delta: float, std: Dictionary) -> void:
 	if _idle == null:
-		_idle = PuppeteerCalmIdle.new()
+		_idle = PuppeteerCalmIdle.new(random_seed)
 	_idle.amount = calm_idle_amount
 	var held := look_at_mouse or _backend.is_motion_playing()
 	_idle.step(delta, held)

@@ -401,6 +401,7 @@ What was taken over (in GDScript, tested):
   gestures between glances (tilt, nod, shake), rests of 2.5 to 6 s, off while the mouse is followed or a motion plays. Time-based:
   critically damped springs solved exactly, and actions start at their nominal time, so it is the same at 30, 60 and 144 fps and a
   3 s frame does not throw the head. Off by default; existing figures are unchanged.
+- `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
 
 `THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of layered-avatar-studio, of
 mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).

@@ -1175,7 +1175,12 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 	}
 
 	if (!_ensure_variant_compile_context(p_rt_flags)) {
-		WARN_PRINT(vformat("RT: Failed to build base compile context for variant 0x%x.", p_rt_flags));
+		// Retried every frame; one message per variant is enough.
+		static HashSet<uint32_t> warned_variants;
+		if (!warned_variants.has(p_rt_flags)) {
+			warned_variants.insert(p_rt_flags);
+			WARN_PRINT(vformat("RT: Failed to build base compile context for variant 0x%x (shader compile error above).", p_rt_flags));
+		}
 		return EMPTY_BUNDLE;
 	}
 

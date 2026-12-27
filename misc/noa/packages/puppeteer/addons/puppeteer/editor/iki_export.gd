@@ -18,7 +18,7 @@ extends RefCounted
 ##
 ## Editor code: it is not part of an exported game.
 
-const TOOL_LABEL := "puppeteer@0.12.6"
+const TOOL_LABEL := "puppeteer@0.15.0"
 const MAX_VERTICES := 65536
 const PROCEDURAL := ["ParamEyeLOpen", "ParamEyeROpen", "ParamBreath", "ParamAmbientSway"]
 const CURVE_LATTICE_COLS := 4
@@ -733,6 +733,8 @@ func _physics(iki: Dictionary) -> void:
 		out_list.append({"id": rid, "inputs": ins, "output": {"parameter": out, "scale": float(p["output"].get("scale", 1.0))}, "mass": 1.0, "stiffness": w * w, "damping": 2.0 * zeta * w})
 	if not out_list.is_empty():
 		iki["physics"] = out_list
+	for ch: Dictionary in _doc.get("chains", []):
+		_skip("Chain \"%s\" is not saved (Iki's chain physics is a different solver; the hair or skirt will not swing in Iki)." % String(ch.get("id", "?")))
 
 
 func _expressions(iki: Dictionary) -> void:

@@ -10,8 +10,10 @@ extends RefCounted
 ## that has transform key shapes gets a wrapper part (rotating about the part's center). Matrix deformers become parts, warp
 ## deformers become warps, occlusion (a part hidden where others cover it) becomes "occluded_by" plus a key shape on "occlusion", parameters, expressions, motions and loops carry over.
 ##
+## Chain physics become rods hanging under gravity (approximate, see [method _read_chain]).
+##
 ## What does not carry over is listed in the report ("skipped" and "approximated"), never dropped silently:
-## chain physics, a matrix deformer hanging from a warp (it rides the warp
+## a matrix deformer hanging from a warp (it rides the warp
 ## rigidly in Iki), several scale key shapes on one channel (summed in Iki, multiplied here), spring physics details (the spring constants are converted to frequency and damping, the inputs are normalized a
 ## little differently) and spring inputs in "lag" mode.
 ##
@@ -635,7 +637,61 @@ func _read_physics() -> void:
 	if _lag_inputs > 0:
 		_approx("Spring inputs in \"lag\" mode (%d) are followed like the others." % _lag_inputs)
 	for ch: Dictionary in _iki.get("physicsChains", []):
-		_skip("Chain physics \"%s\" is not supported (hair and tails will not swing on their own)." % String(ch.get("id", "?")))
+		_read_chain(ch)
+
+
+## An Iki angular-pendulum chain becomes a [PuppeteerChain] entry: the segments, the output sliders (degrees, as in Iki) and, as inputs,
+## the sliders that move the anchor matrix deformer (a rotation binding = tilt, a horizontal binding = a shift of the root). The two
+## solvers are different (Iki: masses, spring constants and dampers per segment; here: rods hanging under gravity), so the swing is
+## approximate: the stiffness of the first segment gives the frequency and the damping of the first segment the drag.
+func _read_chain(ch: Dictionary) -> void:
+	var what := "Chain physics \"%s\"" % String(ch.get("id", "?"))
+	var segs: Array = ch.get("segments", [])
+	if segs.is_empty() or segs.size() > 8:
+		_skip("%s: it has %d segments (1 to 8 are supported)." % [what, segs.size()])
+		return
+	var outputs := []
+	for i in segs.size():
+		var o: Dictionary = (segs[i] as Dictionary).get("output", {})
+		if _param_info.has(String(o.get("parameter", ""))):
+			outputs.append({"segment": i, "param": String(o["parameter"]), "scale": 45.0 * float(o.get("scale", 1.0))})
+	if outputs.is_empty():
+		_skip("%s: none of its output parameters exist." % what)
+		return
+	var inputs := []
+	var anchor := String(ch.get("anchorDeformer", ""))
+	var seen := {}
+	while anchor != "" and _deformer_by_id.has(anchor) and not seen.has(anchor):
+		seen[anchor] = true
+		var d: Dictionary = _deformer_by_id[anchor]
+		for b: Dictionary in d.get("bindings", []):
+			if not _param_info.has(String(b.get("parameter", ""))):
+				continue
+			var span := (float(b.get("to", 0.0)) - float(b.get("from", 0.0))) * 0.5
+			match String(b.get("channel", "")):
+				"rotate": # counter-clockwise in Iki, clockwise here
+					inputs.append({"param": String(b["parameter"]), "weight": -span / 20.0, "kind": "angle"})
+				"translateX":
+					inputs.append({"param": String(b["parameter"]), "weight": span / 20.0, "kind": "x"})
+		anchor = String(d.get("parent", ""))
+	if inputs.is_empty():
+		_skip("%s: nothing moves its anchor, so it would hang still." % what)
+		return
+	var first: Dictionary = segs[0]
+	var mass := maxf(0.0001, float(first.get("mass", 1.0)))
+	var k := maxf(0.0001, float(first.get("stiffness", 1.0)))
+	var c := maxf(0.0, float(first.get("damping", 0.0)))
+	var length := 300.0 * float(segs.size())
+	var entry := {"id": String(ch.get("id", "chain")), "segments": segs.size(), "length": length, "drag": clampf(c / (2.0 * sqrt(k * mass)) / 1.5, 0.0, 1.0),
+			"inputs": inputs, "outputs": outputs, "reach": 20.0}
+	if k > 0.001:
+		entry["frequency"] = clampf(sqrt(k / mass) / TAU, 0.2, 6.0)
+	else:
+		entry["stiffness"] = "low"
+	_approx("Chain physics \"%s\" were converted to rods that hang under gravity; the swing differs from Iki's, and the direction of the output is not checked against Iki." % String(ch.get("id", "?")))
+	if not _doc.has("chains"):
+		_doc["chains"] = []
+	(_doc["chains"] as Array).append(entry)
 
 
 func _read_animations() -> void:

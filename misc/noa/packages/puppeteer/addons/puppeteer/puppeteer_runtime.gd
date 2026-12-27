@@ -53,7 +53,9 @@ var _expressions := {}
 var _expr_weight := {} # id -> current weight
 var _expr_target := ""
 var _physics: Array = []
+var _chains: Array = [] # of {"chain": PuppeteerChain, "inputs": [...], "outputs": [...], "reach", "tilt"}
 var _physics_enabled := true
+var _bend_touched := {} # curve nodes (index) that a chain moved this frame
 var _hit_areas: Array = []
 var _eval_usec := 0
 var _draw_usec := 0
@@ -90,6 +92,7 @@ func setup(host: Node2D, data: Resource) -> Error:
 	_load_motions()
 	_load_expressions()
 	_load_physics()
+	_load_chains()
 	_load_hit_areas()
 	_standard = (_doc.get("standard", {}) as Dictionary).duplicate()
 	_create_draw_items()
@@ -116,6 +119,8 @@ func teardown() -> void:
 	_param_index.clear()
 	_materials.clear()
 	_physics.clear()
+	_chains.clear()
+	_bend_touched.clear()
 	_host = null
 
 
@@ -367,6 +372,88 @@ func _load_physics() -> void:
 			"freq": maxf(0.1, float(p.get("frequency", 2.0))), "zeta": clampf(float(p.get("damping_ratio", 0.25)), 0.02, 4.0),
 			"x": 0.0, "v": 0.0, "target": 0.0, "kick": float(p.get("kick", 0.0)), "last_input": 0.0,
 		})
+
+
+func _load_chains() -> void:
+	var index := 0
+	for c: Dictionary in _doc.get("chains", []):
+		var outputs: Array = []
+		for o: Dictionary in c.get("outputs", []):
+			if _param_index.has(String(o.get("param", ""))):
+				var seg: Variant = o.get("segment", "tip")
+				outputs.append({"param": _param_index[String(o["param"])], "segment": -1 if seg is String else int(seg), "scale": float(o.get("scale", 1.0)),
+						"relative": bool(o.get("relative", false))})
+		var bend := -1
+		var bend_id := String(c.get("bend", ""))
+		if not bend_id.is_empty() and _node_index.has(bend_id) and _nodes[_node_index[bend_id]].get("curve", false):
+			bend = _node_index[bend_id]
+		if outputs.is_empty() and bend < 0:
+			continue
+		var inputs: Array = []
+		for i: Dictionary in c.get("inputs", []):
+			if _param_index.has(String(i.get("param", ""))):
+				inputs.append({"param": _param_index[String(i["param"])], "weight": float(i.get("weight", 1.0)), "angle": String(i.get("kind", "x")) == "angle"})
+		var chain := PuppeteerChain.new(c, float(index) * 1.37)
+		_chains.append({"chain": chain, "inputs": inputs, "outputs": outputs, "bend": bend,
+				"reach": float(c.get("reach", chain.length * 0.15)), "tilt": deg_to_rad(float(c.get("tilt", 20.0)))})
+		index += 1
+
+
+## The control points of a curve node follow the joints of a chain: the strand drawn under the curve bends smoothly, as one piece.
+## The chain hangs "down" in its own space; the strand's own direction (the curve's from -> to) is turned onto it, and the length of the
+## strand is scaled to the length of the chain.
+func _bend_curve(ni: int, chain: PuppeteerChain) -> void:
+	var n: Dictionary = _nodes[ni]
+	var rest: PackedVector2Array = n["rest_points"]
+	var count := rest.size()
+	var from: Vector2 = n["curve_from"]
+	var along: Vector2 = (n["curve_to"] as Vector2) - from
+	var turn := along.angle() - Vector2.DOWN.angle()
+	var scale := along.length() / maxf(0.001, chain.length)
+	var root := chain.joint(0)
+	var offsets := PackedVector2Array()
+	offsets.resize(count)
+	for i in count:
+		var f := float(i) / float(count - 1) * float(chain.segments)
+		var k := mini(int(floor(f)), chain.segments - 1)
+		var p := chain.joint(k).lerp(chain.joint(k + 1), f - float(k)) - root
+		offsets[i] = from + p.rotated(turn) * scale - rest[i]
+	n["chain_offsets"] = offsets
+	_bend_touched[ni] = true
+
+
+func _update_chains(delta: float) -> void:
+	if _chains.is_empty():
+		return
+	for c: Dictionary in _chains:
+		var chain: PuppeteerChain = c["chain"]
+		if not _physics_enabled:
+			chain.reset()
+			if c["bend"] >= 0 and _nodes[c["bend"]].has("chain_offsets"):
+				_nodes[c["bend"]].erase("chain_offsets")
+				_bend_touched[c["bend"]] = true
+			continue
+		var root_x := 0.0
+		var root_angle := 0.0
+		for inp: Dictionary in c["inputs"]:
+			var def := _params[inp["param"]] as PuppeteerParameter
+			var half := (def.max_value - def.min_value) * 0.5
+			var norm: float = (_final[inp["param"]] - (def.min_value + half)) / maxf(0.0001, half)
+			if inp["angle"]:
+				root_angle += norm * inp["weight"] * c["tilt"]
+			else:
+				root_x += norm * inp["weight"] * c["reach"]
+		chain.step(delta, root_x, root_angle)
+		if c["bend"] >= 0:
+			_bend_curve(c["bend"], chain)
+		for o: Dictionary in c["outputs"]:
+			var v := chain.tip() if int(o["segment"]) < 0 else chain.angle(int(o["segment"]))
+			if o["relative"]: # the angle against the rod before it, for parts that hang one from the other
+				var before := (chain.segments - 2 if int(o["segment"]) < 0 else int(o["segment"]) - 1)
+				if before >= 0:
+					v = clampf(v - chain.angle(before), -1.0, 1.0)
+			var out_def := _params[o["param"]] as PuppeteerParameter
+			_final[o["param"]] = out_def.clamp_value(_final[o["param"]] + v * o["scale"])
 
 
 func _load_hit_areas() -> void:
@@ -683,6 +770,7 @@ func advance(delta: float) -> void:
 	_update_motion(delta)
 	_update_expressions(delta)
 	_update_physics(delta)
+	_update_chains(delta)
 	var any := false
 	for i in _final.size():
 		if _final[i] != _last[i]:
@@ -784,7 +872,8 @@ func _update_physics(delta: float) -> void:
 			p["x"] = 0.0
 			p["v"] = 0.0
 		return
-	# Fixed small steps keep the spring stable at any frame rate.
+	# Fixed small steps keep the spring stable at any frame rate; a frame longer than 0.1 s (a hitch) counts as 0.1 s.
+	delta = minf(delta, 0.1)
 	var steps := clampi(ceili(delta * 120.0), 1, 8) if delta > 0.0 else 0
 	var h := delta / maxf(1.0, steps)
 	for p: Dictionary in _physics:
@@ -817,6 +906,9 @@ func _evaluate_bindings() -> void:
 		if b["dirty"]:
 			touched[b["node"]] = true
 			b["dirty"] = false
+	for ni: int in _bend_touched:
+		touched[ni] = true
+	_bend_touched.clear()
 	for ni: int in touched:
 		var n: Dictionary = _nodes[ni]
 		match n["type"]:
@@ -842,6 +934,8 @@ func _evaluate_bindings() -> void:
 				for bi: int in n["binding_ids"]:
 					if _bindings[bi]["prop"] == "offsets":
 						pts = _vadd(pts, _evaluate_binding(_bindings[bi]))
+				if n.has("chain_offsets"):
+					pts = _vadd(pts, n["chain_offsets"])
 				n["points"] = pts
 				n["dirty"] = true
 			_NODE_MESH:
@@ -974,7 +1068,7 @@ func _evaluate_meshes() -> void:
 			n["geom_dirty"] = false
 			_rect_dirty = true
 			if n["track_bounds"]:
-				n["bounds"] = _bounds_of(v)
+				n["bounds"] = _bounds_of(n)
 			if n["group"] >= 0:
 				_upload_mesh(n)
 				_groups[n["group"]]["dirty"] = true
@@ -1039,16 +1133,25 @@ func _upload_group(g: Dictionary) -> void:
 				PackedInt32Array(), PackedFloat32Array(), _texture_rid(n))
 
 
-## The bounds of a list of points.
-static func _bounds_of(pts: PackedVector2Array) -> Rect2:
+## The bounds of a mesh's points. Four calls of PackedMath instead of a loop in the script (the points of every mesh in an occlusion move
+## often, and a crowd of figures has hundreds of them).
+func _bounds_of(n: Dictionary) -> Rect2:
+	var pts: PackedVector2Array = n["vertices"]
 	if pts.is_empty():
 		return Rect2()
-	var lo := pts[0]
-	var hi := lo
-	for p in pts:
-		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
-		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
-	return Rect2(lo, hi - lo)
+	if not n.has("axis_x"):
+		var ax := PackedVector2Array()
+		ax.resize(pts.size())
+		ax.fill(Vector2.RIGHT)
+		var ay := PackedVector2Array()
+		ay.resize(pts.size())
+		ay.fill(Vector2.DOWN)
+		n["axis_x"] = ax
+		n["axis_y"] = ay
+	var xs: PackedFloat32Array = PackedMath.vec2_dot(pts, n["axis_x"])
+	var ys: PackedFloat32Array = PackedMath.vec2_dot(pts, n["axis_y"])
+	var lo := Vector2(PackedMath.min_value(xs), PackedMath.min_value(ys))
+	return Rect2(lo, Vector2(PackedMath.max_value(xs), PackedMath.max_value(ys)) - lo)
 
 
 ## Brings an occlusion group up to date. The group (a buffer, a clear and a composite on the GPU) is only used while it can change

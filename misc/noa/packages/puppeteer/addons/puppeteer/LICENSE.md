@@ -2,7 +2,7 @@
 
 Puppeteer is an addition of Godot-Noa ("Noa Additions") and is under the terms in `LICENSE-NOA.md` (a copy is in the package, the original is in the root of the fork). Copyright (c) 2026-present Noa (GitHub: Noa3) and the contributors of Godot-Noa.
 
-The package contains no code and no files from third parties (the Iki format description was used for the importer, see the end). The demo figure is painted and rigged by `demo/make_pomi.gd`.
+The package contains no files from third parties. The speech and idle parts are written after MIT-licensed code of other projects: their copyright notices and the licence text are in `THIRD_PARTY_NOTICES.md` (it is part of the package). The Iki format description was used for the importer, see the end. The demo figure is painted and rigged by `demo/make_pomi.gd`.
 
 ## Live2D
 

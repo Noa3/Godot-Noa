@@ -63,6 +63,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "main/boot_splash.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
@@ -603,6 +604,7 @@ Error EditorExportPlatform::_write_pack_entry(const Ref<EditorExportPreset> &p_p
 	sd.delta = p_info.delta;
 	sd.compressed = p_stored != nullptr;
 	const Vector<uint8_t> &to_store = p_stored ? *p_stored : p_data;
+	sd.stored_size = to_store.size();
 	RETURN_IF_ERROR(_encrypt_and_store_data(ftmp, p_preset, p_simplified_path, to_store, sd.encrypted));
 	if (!pd->use_sparse_pck) {
 		ERR_FAIL_COND_V(pd->f->get_position() - sd.ofs < (uint64_t)to_store.size(), ERR_FILE_CANT_WRITE);
@@ -642,12 +644,72 @@ Error EditorExportPlatform::_write_pack_entry(const Ref<EditorExportPreset> &p_p
 	return OK;
 }
 
+// Godot-Noa: tells the developer where the size of the pack is (biggest files and size per file type).
+void EditorExportPlatform::_report_pack_sizes(const PackData &p_pack_data) {
+	struct Entry {
+		String path;
+		uint64_t stored = 0;
+		uint64_t size = 0;
+		bool operator<(const Entry &p_other) const {
+			return stored > p_other.stored; // Biggest first.
+		}
+	};
+	Vector<Entry> entries;
+	HashMap<String, uint64_t> by_type;
+	HashMap<String, int> count_by_type;
+	uint64_t total = 0;
+	for (const SavedData &sd : p_pack_data.file_ofs) {
+		if (sd.removal) {
+			continue;
+		}
+		Entry e;
+		e.path = String::utf8(sd.path_utf8.get_data());
+		e.stored = sd.stored_size;
+		e.size = sd.size;
+		entries.push_back(e);
+		String ext = e.path.get_extension().to_lower();
+		if (ext.is_empty()) {
+			ext = "(none)";
+		}
+		by_type[ext] += e.stored;
+		count_by_type[ext]++;
+		total += e.stored;
+	}
+	if (entries.size() < 2 || total == 0) {
+		return;
+	}
+	entries.sort();
+
+	const int max_files = 10;
+	String text = vformat(TTR("%d files, %s in the pack. The biggest files:"), entries.size(), String::humanize_size(total));
+	for (int i = 0; i < MIN(max_files, entries.size()); i++) {
+		const Entry &e = entries[i];
+		String line = vformat("\n  %s (%.1f%%)  %s", String::humanize_size(e.stored), 100.0 * double(e.stored) / double(total), e.path);
+		if (e.stored < e.size) {
+			line += vformat(TTR("  [compressed from %s]"), String::humanize_size(e.size));
+		}
+		text += line;
+	}
+
+	Vector<Pair<uint64_t, String>> types;
+	for (const KeyValue<String, uint64_t> &kv : by_type) {
+		types.push_back(Pair<uint64_t, String>(kv.value, kv.key));
+	}
+	types.sort_custom<PairSort<uint64_t, String>>();
+	types.reverse();
+	text += "\n" + TTR("Size by file type:");
+	for (int i = 0; i < MIN(6, types.size()); i++) {
+		text += vformat("\n  .%s: %s (%.1f%%, %d files)", types[i].second, String::humanize_size(types[i].first), 100.0 * double(types[i].first) / double(total), count_by_type[types[i].second]);
+	}
+	add_message(EXPORT_MESSAGE_INFO, TTR("Export Size"), text);
+}
+
 Error EditorExportPlatform::_flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd) {
 	if (pd->pending.is_empty()) {
 		return OK;
 	}
 	pd->ep->step(TTR("Compressing files..."), 2, false);
-	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "Godot-Noa: compress files for the pack");
+	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "GodotN: compress files for the pack");
 	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
 
 	Vector<PackData::PendingFile> pending = pd->pending;
@@ -1483,6 +1545,23 @@ Vector<String> EditorExportPlatform::get_forced_export_files(const Ref<EditorExp
 	}
 	if (!splash.is_empty() && FileAccess::exists(splash) && icon != splash) {
 		files.push_back(splash);
+	}
+	if (splash.get_extension().to_lower() == "svg" && FileAccess::exists(splash)) {
+		// Godot-Noa: an SVG splash is rasterised at the real window size at run time. Export templates built without
+		// the SVG module cannot do that, so a picture of it goes into the export as a fallback.
+		const String baked_path = BootSplash::get_baked_image_path();
+		const Vector<uint8_t> svg_bytes = FileAccess::get_file_as_bytes(splash);
+		const Size2 svg_size = BootSplash::get_svg_size(svg_bytes);
+		const float scale = (svg_size.x > 0 && svg_size.y > 0) ? 1280.0f / MAX(svg_size.x, svg_size.y) : 1.0f;
+		Ref<Image> baked;
+		baked.instantiate();
+		if (ImageLoader::load_image(splash, baked, Ref<FileAccess>(), ImageFormatLoader::FLAG_NONE, scale) == OK && !baked->is_empty()) {
+			const String baked_global = ProjectSettings::get_singleton()->globalize_path(baked_path);
+			DirAccess::make_dir_recursive_absolute(baked_global.get_base_dir());
+			if (baked->save_png(baked_global) == OK) {
+				files.push_back(baked_path);
+			}
+		}
 	}
 
 	String extension_list_config_file = GDExtension::get_extension_list_config_file();
@@ -2636,6 +2715,10 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		return FAILED;
 	}
 
+	if (!pd.use_sparse_pck) {
+		_report_pack_sizes(pd);
+	}
+
 	pd.file_ofs.sort(); // Do sort, so we can do binary search later (where ?).
 
 	if (pd.any_compressed) {
@@ -2652,7 +2735,7 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		}
 		f->store_32(pack_flags);
 		f->seek(end_pos);
-		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by Godot-Noa."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
+		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
 	}
 
 	int dir_padding = _get_pad(PCK_PADDING, f->get_position());

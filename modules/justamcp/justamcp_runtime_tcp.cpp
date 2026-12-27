@@ -254,6 +254,11 @@ void JustAMCPRuntime::_start_server() {
 	if (!JustAMCPSettingsResolver::resolve_runtime_enabled()) {
 		return;
 	}
+	if (JustAMCPSettingsResolver::runtime_debugger_only()) {
+		// Commands arrive over the debugger connection; no HTTP host and no TCP bridge are started.
+		enabled = true;
+		return;
+	}
 
 	port = JustAMCPSettingsResolver::resolve_runtime_port();
 	if (JustAMCPSettingsResolver::runtime_port_conflicts_with_editor()) {

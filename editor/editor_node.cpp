@@ -78,8 +78,10 @@
 #include "editor/export/export_template_manager.h"
 #include "editor/export/gdextension_export_plugin.h"
 #include "editor/export/godot_noa_compress_files.h"
+#include "editor/export/godot_noa_grey_textures.h"
 #include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/godot_noa_texture_scale.h"
+#include "editor/export/godot_noa_vram_compress.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -93,6 +95,7 @@
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
 #include "editor/gui/editor_stall_log.h"
+#include "editor/gui/editor_support_menu.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/gui/progress_dialog.h"
@@ -167,6 +170,7 @@
 #include "editor/translations/editor_translation_parser.h"
 #include "editor/translations/packed_scene_translation_parser_plugin.h"
 #include "editor/version_control/version_control_editor_plugin.h"
+#include "main/boot_splash.h"
 #include "main/main.h"
 #include "scene/2d/node_2d.h"
 #include "scene/3d/bone_attachment_3d.h"
@@ -1436,7 +1440,7 @@ void EditorNode::_fs_changed() {
 			_exit_editor(EXIT_FAILURE);
 			return;
 		}
-		print_line(vformat("Godot-Noa: Wrote build profile to '%s'.", out_path));
+		print_line(vformat("GodotN: Wrote build profile to '%s'.", out_path));
 		_exit_editor(EXIT_SUCCESS);
 		return;
 	}
@@ -4142,7 +4146,13 @@ void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 			about->popup_centered(Size2(780, 500) * EDSCALE);
 		} break;
 		case HELP_SUPPORT_GODOT_DEVELOPMENT: {
-			OS::get_singleton()->shell_open("https://fund.godotengine.org/?ref=help_menu");
+			// Godot-Noa: The user chooses whom to support (Godot Engine or Godot-Noa).
+			if (!support_menu) {
+				support_menu = memnew(EditorSupportMenu);
+				support_menu->set_ref("help_menu");
+				gui_base->add_child(support_menu);
+			}
+			support_menu->popup_at_mouse();
 		} break;
 	}
 }
@@ -8904,6 +8914,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["input_devices/joypads/ignore_joypad_on_unfocused_application"] = true;
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
+	settings["rendering/lights_and_shadows/directional_shadow/automatic_splits"] = true;
 	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;
@@ -8982,6 +8993,7 @@ EditorNode::EditorNode() {
 	domain->set_enabled(false);
 	domain->set_locale_override(TranslationServer::get_singleton()->get_fallback_locale());
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Load settings.
 	if (!EditorSettings::get_singleton()) {
 		EditorSettings::create();
@@ -9047,6 +9059,7 @@ EditorNode::EditorNode() {
 		}
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Define a minimum window size to prevent UI elements from overlapping or being cut off.
 	Window *w = Object::cast_to<Window>(SceneTree::get_singleton()->get_root());
 	if (w) {
@@ -9212,6 +9225,7 @@ EditorNode::EditorNode() {
 
 	EditorContextMenuPluginManager::create();
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Used for previews.
 	FileDialog::set_get_icon_callback(callable_mp_static(_file_dialog_get_icon));
 	FileDialog::set_get_thumbnail_callback(callable_mp_static(_file_dialog_get_thumbnail));
@@ -9255,6 +9269,7 @@ EditorNode::EditorNode() {
 	icon_manager = memnew(EditorIconManager);
 	gui_base->add_child(icon_manager);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Take up all screen.
 	gui_base->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	gui_base->set_anchor(SIDE_RIGHT, Control::ANCHOR_END);
@@ -9551,6 +9566,7 @@ EditorNode::EditorNode() {
 	gui_base->add_child(clear_cache_dialog);
 	clear_cache_dialog->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_clear_cache_confirmed));
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Command palette and editor shortcuts.
 	command_palette = EditorCommandPalette::get_singleton();
 	command_palette->set_title(TTR("Command Palette"));
@@ -9622,7 +9638,7 @@ EditorNode::EditorNode() {
 	ED_SHORTCUT_AND_COMMAND("editor/report_a_bug", TTRC("Report a Bug"));
 	ED_SHORTCUT_AND_COMMAND("editor/suggest_a_feature", TTRC("Suggest a Feature"));
 	ED_SHORTCUT_AND_COMMAND("editor/send_docs_feedback", TTRC("Send Docs Feedback"));
-	ED_SHORTCUT_AND_COMMAND("editor/about", TTRC("About Godot..."));
+	ED_SHORTCUT_AND_COMMAND("editor/about", TTRC("About GodotN..."));
 	ED_SHORTCUT_AND_COMMAND("editor/support_development", TTRC("Support Godot Development"));
 
 	// Use the Ctrl modifier so F2 can be used to rename nodes in the scene tree dock.
@@ -9641,6 +9657,7 @@ EditorNode::EditorNode() {
 	ED_SHORTCUT_AND_COMMAND("editor/editor_next", TTRC("Open the next Editor"));
 	ED_SHORTCUT_AND_COMMAND("editor/editor_prev", TTRC("Open the previous Editor"));
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Editor menu and toolbar.
 	bool can_expand = bool(EDITOR_GET("interface/editor/appearance/expand_to_title")) && DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_EXTEND_TO_TITLE);
 
@@ -9796,6 +9813,7 @@ EditorNode::EditorNode() {
 	p->add_item(TTRC("Hide Update Spinner"), SPINNER_UPDATE_SPINNER_HIDE);
 	_update_update_spinner();
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Instantiate and place editor docks.
 
 	memnew(SceneTreeDock(scene_root, editor_selection, editor_data));
@@ -9830,6 +9848,7 @@ EditorNode::EditorNode() {
 	const int dock_hsize_scaled = dock_hsize * EDSCALE;
 	main_hsplit->set_split_offsets({ dock_hsize_scaled, -dock_hsize_scaled });
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Bottom panels.
 
 	bottom_panel = memnew(EditorBottomPanel);
@@ -10004,6 +10023,7 @@ EditorNode::EditorNode() {
 		print_verbose("Asset Store not available (due to using Web editor, or SSL support disabled).");
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// More visually meaningful to have this later.
 	add_editor_plugin(memnew(AnimationPlayerEditorPlugin));
 	add_editor_plugin(memnew(AnimationTrackKeyEditEditorPlugin));
@@ -10115,6 +10135,18 @@ EditorNode::EditorNode() {
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_scale_plugin);
 
+	// Godot-Noa: option to store grey textures that materials read as linear data as one channel in the export.
+	Ref<GodotNoaGreyTexturesPlugin> godot_noa_grey_textures_plugin;
+	godot_noa_grey_textures_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_grey_textures_plugin);
+
+	// Godot-Noa: option to store lossless textures VRAM compressed in the export, within an error limit.
+	Ref<GodotNoaVramCompressPlugin> godot_noa_vram_compress_plugin;
+	godot_noa_vram_compress_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_vram_compress_plugin);
+
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;
 	shader_baker_export_plugin.instantiate();
@@ -10222,6 +10254,7 @@ EditorNode::EditorNode() {
 	ResourceSaver::set_save_callback(_resource_saved);
 	ResourceLoader::set_load_callback(_resource_loaded);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Apply setting presets in case the editor_settings file is missing values.
 	EditorSettingsDialog::update_3d_navigation_preset();
 
@@ -10251,6 +10284,7 @@ EditorNode::EditorNode() {
 	follow_system_theme = EDITOR_GET("interface/theme/follow_system_theme");
 	use_system_accent_color = EDITOR_GET("interface/theme/use_system_accent_color");
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
 	// Define the default layout after everything is initialized.
 
 	default_layout.instantiate();

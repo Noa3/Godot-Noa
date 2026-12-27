@@ -1044,6 +1044,7 @@ public:
 		SUPPORTS_VERTEX_PIPELINE_STORES,
 		SUPPORTS_RAYTRACING_INVOCATION_REORDER,
 		SUPPORTS_DRAW_INDIRECT_COUNT, // Indirect draws whose draw count is read from a GPU buffer.
+		SUPPORTS_DEPTH_CLAMP, // PipelineRasterizationState::enable_depth_clamp works (geometry outside the near/far planes is clamped instead of clipped).
 	};
 
 	enum SubgroupOperations {

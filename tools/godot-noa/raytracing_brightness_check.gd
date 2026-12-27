@@ -79,6 +79,7 @@ func _apply(v: String) -> void:
 	_env.ambient_light_color = Color(level, level, level)
 	_env.ambient_light_energy = 1.0
 	_env.sky = null
+	_env.background_mode = Environment.BG_COLOR # Every row starts from a colour background (the sky rows before change it).
 	if v == "sky_unused":
 		var su := Sky.new()
 		su.sky_material = ProceduralSkyMaterial.new()

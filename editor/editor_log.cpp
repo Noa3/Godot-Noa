@@ -43,6 +43,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/flow_container.h"
@@ -567,10 +568,10 @@ void EditorLog::_reset_message_counts() {
 }
 
 EditorLog::EditorLog() {
-	set_name(TTRC("Console")); // Unity-style naming (Godot-Noa).
+	set_name(NoaUIMode::is_unity() ? TTRC("Console") : TTRC("Output")); // Unity naming (Godot-Noa), see NoaUIMode.
 	set_icon_name("Output");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_output_bottom_panel", TTRC("Toggle Output Dock"), KeyModifierMask::ALT | Key::O));
-	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM_L); // Unity-style: Console next to Project.
+	set_default_slot(NoaUIMode::is_unity() ? EditorDock::DOCK_SLOT_BOTTOM_L : EditorDock::DOCK_SLOT_BOTTOM); // Unity: Console next to Project.
 	set_available_layouts(EditorDock::DOCK_LAYOUT_ALL);
 	set_process_shortcut_input(true);
 	set_shortcut_context(this);

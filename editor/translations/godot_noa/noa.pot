@@ -2574,3 +2574,11 @@ msgstr ""
 msgid "Last message of the Console. Click to open the Console."
 msgstr ""
 
+
+#: editor/editor_node.cpp
+msgid "Editor Look"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "The editor look is switched. Menus, window names and the dock layout change after the editor restarts."
+msgstr ""

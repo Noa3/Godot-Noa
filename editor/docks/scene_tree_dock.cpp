@@ -64,6 +64,7 @@
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/shader/shader_create_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/2d/node_2d.h"
@@ -1698,6 +1699,10 @@ void SceneTreeDock::_perform_property_drop(Node *p_node, const String &p_propert
 
 void SceneTreeDock::_show_create_menu() {
 	if (!profile_allow_editing) {
+		return;
+	}
+	if (!NoaUIMode::is_unity()) {
+		_tool_selected(TOOL_NEW); // Godot mode: the Create New Node dialog, as in upstream.
 		return;
 	}
 	create_menu->set_position(button_add->get_screen_position() + Vector2(0, button_add->get_size().height));
@@ -5326,7 +5331,7 @@ Dictionary SceneTreeDock::_get_context_data(const List<Node *> &p_selected_nodes
 }
 
 SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selection, EditorData &p_editor_data) {
-	set_name(TTRC("Hierarchy")); // Unity-style naming (Godot-Noa).
+	set_name(NoaUIMode::is_unity() ? TTRC("Hierarchy") : TTRC("Scene")); // Unity naming (Godot-Noa), see NoaUIMode.
 	set_icon_name("PackedScene");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("docks/open_scene", TTRC("Open Scene Dock")));
 	set_default_slot(EditorDock::DOCK_SLOT_LEFT_UR);
@@ -5339,7 +5344,9 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	VBoxContainer *main_vbox = memnew(VBoxContainer);
 	add_child(main_vbox);
 
-	main_vbox->add_child(memnew(PrefabBreadcrumb));
+	if (NoaUIMode::is_unity()) {
+		main_vbox->add_child(memnew(PrefabBreadcrumb));
+	}
 
 	HBoxContainer *filter_hbc = memnew(HBoxContainer);
 	filter_hbc->add_theme_constant_override("separate", 0);
@@ -5419,7 +5426,9 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	filter_hbc->add_child(button_create_script);
 	button_create_script->hide();
 
-	filter_hbc->add_child(memnew(PrefabOverridesButton));
+	if (NoaUIMode::is_unity()) {
+		filter_hbc->add_child(memnew(PrefabOverridesButton));
+	}
 
 	button_detach_script = memnew(Button);
 	button_detach_script->set_theme_type_variation("FlatMenuButton");

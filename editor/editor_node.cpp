@@ -160,6 +160,7 @@
 #include "editor/settings/editor_layouts_dialog.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/editor_settings_dialog.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/settings/project_settings_editor.h"
 #include "editor/settings/unity_layout_presets.h"
 #include "editor/settings/unity_shortcut_preset.h"
@@ -505,6 +506,19 @@ void EditorNode::shortcut_input(const Ref<InputEvent> &p_event) {
 void EditorNode::_update_vsync_mode() {
 	const DisplayServerEnums::VSyncMode window_vsync_mode = DisplayServerEnums::VSyncMode(int(EDITOR_GET("interface/editor/display/vsync_mode")));
 	DisplayServer::get_singleton()->window_set_vsync_mode(window_vsync_mode);
+}
+
+void EditorNode::_apply_ui_mode() {
+	// Godot-Noa: one choice switches theme, spacing, shortcuts and Inspector blocks together. Each of them can be changed
+	// on its own afterwards. The parts that build the window (menus, dock names, title bar) follow after a restart.
+	const bool unity = NoaUIMode::is_unity();
+	EditorSettings *es = EditorSettings::get_singleton();
+	es->set("interface/theme/style", unity ? "Unity" : "Modern");
+	es->set("interface/theme/spacing_preset", unity ? "Compact" : "Default");
+	es->set("interface/keyboard_shortcuts/preset", unity ? 0 : 1);
+	es->set("interface/inspector/unity_style_blocks", unity);
+	es->save();
+	show_warning(TTR("The editor look is switched. Menus, window names and the dock layout change after the editor restarts."), TTR("Editor Look"));
 }
 
 void EditorNode::_update_from_settings() {
@@ -1188,6 +1202,9 @@ void EditorNode::_notification(int p_what) {
 		} break;
 
 		case EditorSettings::NOTIFICATION_EDITOR_SETTINGS_CHANGED: {
+			if (EditorSettings::get_singleton()->check_changed_settings_in_group("interface/ui_mode")) {
+				callable_mp(this, &EditorNode::_apply_ui_mode).call_deferred();
+			}
 			if (EditorSettings::get_singleton()->check_changed_settings_in_group("filesystem/file_dialog")) {
 				FileDialog::set_default_show_hidden_files(EDITOR_GET("filesystem/file_dialog/show_hidden_files"));
 				FileDialog::set_default_display_mode(EDITOR_GET("filesystem/file_dialog/display_mode"));
@@ -6616,7 +6633,7 @@ void EditorNode::_save_editor_layout() {
 	Ref<ConfigFile> config;
 	config.instantiate();
 	// Load and amend existing config if it exists.
-	config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 
 	editor_dock_manager->save_docks_to_config(config, "docks");
 	_save_open_scenes_to_config(config);
@@ -6624,7 +6641,7 @@ void EditorNode::_save_editor_layout() {
 	_save_window_settings_to_config(config, "EditorWindow");
 	editor_data.get_plugin_window_layout(config);
 
-	config->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	config->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 }
 
 void EditorNode::_save_open_scenes_to_config(Ref<ConfigFile> p_layout) {
@@ -6651,7 +6668,7 @@ void EditorNode::_load_editor_layout() {
 	ep.step(TTR("Loading editor layout..."), 0, true);
 	Ref<ConfigFile> config;
 	config.instantiate();
-	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 	if (err != OK) { // No config.
 		// If config is not found, expand the res:// folder and favorites by default.
 		TreeItem *root = FileSystemDock::get_singleton()->get_tree_control()->get_item_with_metadata("res://", 0);
@@ -6801,7 +6818,7 @@ bool EditorNode::has_scenes_in_session() {
 	}
 	Ref<ConfigFile> config;
 	config.instantiate();
-	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 	if (err != OK) {
 		return false;
 	}
@@ -9224,9 +9241,11 @@ EditorNode::EditorNode() {
 		plugin.instantiate();
 		EditorInspector::add_inspector_plugin(plugin);
 
-		Ref<NodeHeaderInspectorPlugin> node_header;
-		node_header.instantiate();
-		EditorInspector::add_inspector_plugin(node_header);
+		if (NoaUIMode::is_unity()) {
+			Ref<NodeHeaderInspectorPlugin> node_header;
+			node_header.instantiate();
+			EditorInspector::add_inspector_plugin(node_header);
+		}
 	}
 
 	editor_selection = memnew(EditorSelection);
@@ -9695,21 +9714,30 @@ EditorNode::EditorNode() {
 	file_menu = memnew(PopupMenu);
 	file_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	file_menu->connect("about_to_popup", callable_mp(this, &EditorNode::_update_file_menu_opened));
-	_add_to_main_menu(TTRC("File"), file_menu);
+	const bool unity_ui = NoaUIMode::is_unity(); // Godot-Noa: read once; the window parts follow a mode change after a restart.
+	_add_to_main_menu(unity_ui ? TTRC("File") : TTRC("Scene"), file_menu);
 
 	settings_menu = memnew(PopupMenu);
 	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
-	_add_to_main_menu(TTRC("Edit"), settings_menu);
+	if (unity_ui) {
+		_add_to_main_menu(TTRC("Edit"), settings_menu);
+	}
 
 	project_menu = memnew(PopupMenu);
 	project_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	_add_to_main_menu(TTRC("Project"), project_menu);
 
-	_build_unity_menus();
+	if (unity_ui) {
+		_build_unity_menus();
+	}
 
 	debug_menu = memnew(PopupMenu);
 	// Options are added and handled by DebuggerEditorPlugin, do not rebuild.
 	_add_to_main_menu(TTRC("Debug"), debug_menu);
+
+	if (!unity_ui) {
+		_add_to_main_menu(TTRC("Editor"), settings_menu);
+	}
 
 	help_menu = memnew(PopupMenu);
 	help_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
@@ -9733,19 +9761,24 @@ EditorNode::EditorNode() {
 	project_title->set_visible(can_expand && menu_type == MENU_TYPE_GLOBAL);
 	left_spacer->add_child(project_title);
 
-	// Unity-style: the Play / Pause / Stop buttons are centered in the title bar.
-	project_run_bar = memnew(EditorRunBar);
-	project_run_bar->set_mouse_filter(Control::MOUSE_FILTER_STOP);
-	title_bar->add_child(project_run_bar);
-	title_bar->set_center_control(project_run_bar);
-	project_run_bar->connect("play_pressed", callable_mp(this, &EditorNode::_project_run_started));
-	project_run_bar->connect("stop_pressed", callable_mp(this, &EditorNode::_project_run_stopped));
-
-	// Spacer to keep the run bar centered.
+	// Spacer to center 2D / 3D / Script buttons (Godot mode) or to keep the run bar centered (Unity mode).
 	right_spacer = memnew(Control);
 	right_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	right_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	title_bar->add_child(right_spacer);
+
+	project_run_bar = memnew(EditorRunBar);
+	project_run_bar->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	if (unity_ui) {
+		// Unity-style: the Play / Pause / Stop buttons are centered in the title bar.
+		title_bar->add_child(project_run_bar);
+		title_bar->set_center_control(project_run_bar);
+		title_bar->add_child(right_spacer);
+	} else {
+		title_bar->add_child(right_spacer);
+		title_bar->add_child(project_run_bar);
+	}
+	project_run_bar->connect("play_pressed", callable_mp(this, &EditorNode::_project_run_started));
+	project_run_bar->connect("stop_pressed", callable_mp(this, &EditorNode::_project_run_stopped));
 
 	if (!cmdline_mode) {
 		// Not for command line runs (e.g. exporting): they must not touch the backups of an editor window that is open.
@@ -9757,9 +9790,16 @@ EditorNode::EditorNode() {
 	right_menu_hb->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	title_bar->add_child(right_menu_hb);
 
-	// The 2D / 3D / Script / Game tabs live on the left, next to the menus.
-	editor_main_screen->get_internal_container()->reparent(left_spacer);
-	left_spacer->move_child(editor_main_screen->get_internal_container(), 0);
+	if (unity_ui) {
+		// The 2D / 3D / Script / Game tabs live on the left, next to the menus.
+		editor_main_screen->get_internal_container()->reparent(left_spacer);
+		left_spacer->move_child(editor_main_screen->get_internal_container(), 0);
+	} else {
+		// Godot: the tabs are centered in the title bar.
+		editor_main_screen->get_internal_container()->reparent(title_bar);
+		title_bar->set_center_control(editor_main_screen->get_internal_container());
+		title_bar->move_child(editor_main_screen->get_internal_container(), left_spacer->get_index());
+	}
 
 	renderer = memnew(OptionButton);
 	renderer->set_flat(true);
@@ -10318,8 +10358,13 @@ EditorNode::EditorNode() {
 		const String filesystem_key = filesystem_dock->get_effective_layout_key();
 		const String history_key = history_dock->get_effective_layout_key();
 		const String console_key = log->get_effective_layout_key();
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L), vformat("%s,%s,%s", filesystem_key, console_key, history_key));
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L) + "_selected_tab_idx", 0);
+		if (NoaUIMode::is_unity()) {
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L), vformat("%s,%s,%s", filesystem_key, console_key, history_key));
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L) + "_selected_tab_idx", 0);
+		} else {
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR), vformat("%s,%s", filesystem_key, history_key));
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR) + "_selected_tab_idx", 0);
+		}
 	}
 	{
 		const String inspector_key = InspectorDock::get_singleton()->get_effective_layout_key();

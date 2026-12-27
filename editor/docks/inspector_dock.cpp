@@ -48,6 +48,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/check_box.h"
@@ -679,8 +680,9 @@ void InspectorDock::update(Object *p_object) {
 				active_check->set_pressed_no_signal(v);
 			}
 		}
-		active_check->set_visible(has_visible);
-		add_component_button->set_visible(shown_is_node);
+		const bool unity_ui = NoaUIMode::is_unity();
+		active_check->set_visible(has_visible && unity_ui);
+		add_component_button->set_visible(shown_is_node && unity_ui);
 	}
 	search->set_editable(is_object && !is_text_file);
 	resource_save_button->set_disabled(!is_resource || is_text_file);

@@ -2570,3 +2570,11 @@ msgstr "die Download-Adresse"
 msgid "waiting"
 msgstr "wartet"
 
+
+#: editor/editor_node.cpp
+msgid "Editor Look"
+msgstr "Editor-Look"
+
+#: editor/editor_node.cpp
+msgid "The editor look is switched. Menus, window names and the dock layout change after the editor restarts."
+msgstr "Der Editor-Look wurde umgeschaltet. Menüs, Fensternamen und das Dock-Layout ändern sich nach einem Neustart des Editors."

@@ -3356,6 +3356,10 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.rim = get_float("rim", 0.0f);
 		mat.rim_tint = get_float("rim_tint", 0.5f);
 	}
+	if (rt_state.anisotropy) {
+		mat.anisotropy = get_float("anisotropy_ratio", 0.0f);
+		set_texture(mat.anisotropy_flowmap_texture, get_texture_idx("texture_flowmap"), RT_TEXTURE_CHANNEL_RED);
+	}
 	if (rt_state.detail) {
 		// Detail albedo is a colour texture, the others are data.
 		RID detail_albedo_rd = get_material_texture("texture_detail_albedo", true);

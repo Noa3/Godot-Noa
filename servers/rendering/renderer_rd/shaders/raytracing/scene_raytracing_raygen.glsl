@@ -786,6 +786,8 @@ void main() {
 	m.clearcoat_roughness = clearcoat_roughness;
 	m.rim = rim;
 	m.rim_tint = rim_tint;
+	m.anisotropy = anisotropy;
+	m.anisotropy_flow = anisotropy_flow;
 	// view space -> world space
 	mat3 view_to_world = mat3(inv_view_matrix);
 	m.normal = normalize(view_to_world * normal);
@@ -889,6 +891,15 @@ void main() {
 	m.clearcoat_roughness = mat.clearcoat_roughness;
 	m.rim = mat.rim;
 	m.rim_tint = mat.rim_tint;
+	if (mat.anisotropy != 0.0) {
+		// Flowmap like the generated fragment code: .rga with b the strength; the flat default is (1, 0.5, 1).
+		vec3 flow_tex = vec3(1.0, 0.5, 1.0);
+		if (rt_texture_index(mat.anisotropy_flowmap_texture) != 0u) {
+			flow_tex = material_uv_sample(mat.anisotropy_flowmap_texture, muv, mat.flags).rga;
+		}
+		m.anisotropy = mat.anisotropy * flow_tex.b;
+		m.anisotropy_flow = flow_tex.rg * 2.0 - 1.0;
+	}
 
 	// Proximity/distance fade (BaseMaterial3D feature, mirrors raster).
 	if ((mat.flags & (RT_MAT_FLAG_PROXIMITY_FADE | RT_MAT_FLAG_DISTANCE_FADE)) != 0u) {

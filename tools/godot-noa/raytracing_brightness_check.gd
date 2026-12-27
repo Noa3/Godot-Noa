@@ -12,6 +12,9 @@
 #   sky_furnace       a real Sky resource of one uniform colour 1.0, white matte -> ratio 1 means the sky path is right
 #   sky_unused        a bright Sky assigned but background colour black and ambient disabled -> both renderers must stay dark
 #   sky_and_sun       default procedural sky plus the sun, white matte -> the realistic case behind the map check
+#   alpha_sun         white sphere with 50 % alpha blending, sun only -> transparency with direct light
+#   alpha_ambient     the same under a uniform sky 0.5 -> transparency with ambient light (a gap here, with sun_* fine, is the
+#                     transparent layers' indirect light)
 #   sky_procedural    default procedural sky, white matte        -> the same with a gradient and a sun disc
 #
 # godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_brightness_check.gd
@@ -21,7 +24,7 @@
 # (colour space). Each row uses the same sun and sky for both renderers.
 extends SceneTree
 
-const VARIANTS := ["sun_diffuse", "sun_specular", "ambient_diffuse", "ambient_specular", "furnace", "textured_sun", "textured_ambient", "sky_furnace", "sky_procedural", "sky_unused", "sky_and_sun"]
+const VARIANTS := ["sun_diffuse", "sun_specular", "ambient_diffuse", "ambient_specular", "furnace", "textured_sun", "textured_ambient", "sky_furnace", "sky_procedural", "sky_unused", "sky_and_sun", "alpha_sun", "alpha_ambient"]
 const SETTLE_FRAMES := 24
 
 var _step := 0
@@ -65,7 +68,7 @@ func _apply(v: String) -> void:
 	_mat.roughness = 1.0
 	_mat.metallic_specular = 0.0
 	_mesh.material_override = _mat
-	var sky := v.begins_with("ambient") or v == "furnace" or v == "textured_ambient"
+	var sky := v.begins_with("ambient") or v == "furnace" or v == "textured_ambient" or v == "alpha_ambient"
 	var level := 1.0 if v == "furnace" else 0.5
 	_sun.visible = not sky
 	_env.background_color = Color(level, level, level) if sky else Color(0, 0, 0)
@@ -106,6 +109,9 @@ func _apply(v: String) -> void:
 		_sun.visible = false
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
 	match v:
+		"alpha_sun", "alpha_ambient":
+			_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_mat.albedo_color = Color(1, 1, 1, 0.5)
 		"sun_specular", "ambient_specular":
 			_mat.albedo_color = Color(0, 0, 0)
 			_mat.roughness = 0.5

@@ -21,6 +21,8 @@ struct MaterialResult {
 	float clearcoat_roughness; // CLEARCOAT_ROUGHNESS
 	float rim; // RIM, 0 = off.
 	float rim_tint; // RIM_TINT
+	float anisotropy; // ANISOTROPY, 0 = off.
+	vec2 anisotropy_flow; // ANISOTROPY_FLOW
 };
 
 // Sensible default for a mid-grey diffuse surface.
@@ -42,6 +44,8 @@ MaterialResult default_material_result(vec3 geometry_normal) {
 	r.clearcoat_roughness = 0.5;
 	r.rim = 0.0;
 	r.rim_tint = 0.0;
+	r.anisotropy = 0.0;
+	r.anisotropy_flow = vec2(1.0, 0.0);
 	return r;
 }
 

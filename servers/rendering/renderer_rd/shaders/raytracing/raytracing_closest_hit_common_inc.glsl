@@ -298,6 +298,9 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	material.geometricNormal = vec3(0.0, 0.0, 1.0);
 	material.rim = 0.0;
 	material.rimTint = 0.0;
+	material.anisotropy = 0.0;
+	material.anisotropyTangent = vec3(1.0, 0.0, 0.0);
+	material.anisotropyBitangent = vec3(0.0, 1.0, 0.0);
 	material.diffuseMode = (p_mat_flags >> RT_MAT_DIFFUSE_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	material.specularMode = (p_mat_flags >> RT_MAT_SPECULAR_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	return material;
@@ -316,6 +319,14 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	material.geometricNormal = h.geometry_normal;
 	material.rim = max(m.rim, 0.0);
 	material.rimTint = clamp(m.rim_tint, 0.0, 1.0);
+	if (m.anisotropy != 0.0) {
+		// Like raster: the flow rotates the vertex tangent frame (re-orthogonalised against the shading normal).
+		vec3 t = normalize(h.tangent - N * dot(N, h.tangent));
+		vec3 b = cross(N, t);
+		material.anisotropy = clamp(m.anisotropy, -1.0, 1.0);
+		material.anisotropyTangent = normalize(t * m.anisotropy_flow.x + b * m.anisotropy_flow.y);
+		material.anisotropyBitangent = normalize(-t * m.anisotropy_flow.y + b * m.anisotropy_flow.x);
+	}
 	if (material.clearcoat > 0.0) {
 		// The base layer sits below an IOR 1.5 coat: raster recomputes its F0 for that interface (f0_Clear_Coat_To_Surface()).
 		float f0 = material.dielectricF0;

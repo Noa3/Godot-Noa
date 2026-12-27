@@ -6,6 +6,8 @@ extends RefCounted
 var assets_dir: String
 var skin_info := {}
 var compress := false
+var cloth_gain := 3.0
+var cloth_normal := true
 var eyelids := false   # EyeMaterial lid shading / corner tint / wet edge / cornea refraction (PR 634), off unless --eyelids
 var tex_dir: String
 
@@ -167,14 +169,15 @@ func plain(color: Color, rough: float, spec := 0.5) -> BaseMaterial3D:
 
 func cloth() -> BaseMaterial3D:
 	# Dark linen/wool shirt: rough, with a little rim for the fibre fuzz; a plain-weave texture when the asset folder has one (UV in metres, 2 cm tile).
-	var m := plain(Color(0.22, 0.195, 0.17).linear_to_srgb() if has_tex("cloth_albedo.png") else Color(0.075, 0.068, 0.06), 0.95, 0.2)   # given in linear, calibrated on the PC against the Cycles shirt (0.17 there): 0.07 came out 6x too dark on the RTX
+	var k := cloth_gain   # --shirtscale: PC measurement v18: the shirt was 7x darker than in Cycles at the same light, about 4x after matching the face
+	var m := plain((Color(0.22, 0.195, 0.17) * k).linear_to_srgb() if has_tex("cloth_albedo.png") else (Color(0.075, 0.068, 0.06) * k).linear_to_srgb(), 0.95, 0.2)   # given in linear, calibrated on the PC against the Cycles shirt (0.17 there): 0.07 came out 6x too dark on the RTX
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.rim_enabled = true
 	m.rim = 0.4
 	m.rim_tint = 0.2
 	if has_tex("cloth_albedo.png"):
 		m.albedo_texture = tex("cloth_albedo.png")
-		m.normal_enabled = true
+		m.normal_enabled = cloth_normal
 		m.normal_texture = tex("cloth_normal.png", true, true)
 		m.normal_scale = 0.8
 		m.uv1_scale = Vector3(50, 50, 1)

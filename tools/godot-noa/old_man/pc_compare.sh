@@ -8,35 +8,40 @@ GODOT=${1:?godot binary}
 ASSETS=${2:?assets dir}
 OUT=${3:?out dir}
 SPP=${4:-32}
+LS=${LS:-1.15}   # light scale: PC v18 showed face 0.26/0.30 against 0.458 (Cycles) at 0.7
 HERE=$(cd "$(dirname "$0")" && pwd)
 P=$HERE/project
 mkdir -p "$OUT"
 "$GODOT" --headless --path "$P" --import > "$OUT/import.log" 2>&1
 : > "$OUT/frametimes.txt"
+: > "$OUT/boxes.txt"   # linear luma of the boxes FACE x380-700 y480-760, SHIRT x100-400 y1180-1300, HAIR TOP x330-700 y330-470, beard box x430-640 y980-1060 (Cycles v38: face 0.458 shirt 0.253 hair top 0.563 beard 0.374 +-0.157)
 BASE="--skin=noa --eye=noa --tonemap=linear --bounces=8 --size=1050x1320"
 run() {  # run <name> <view> <mode> <extra args...>
   local N=$1 VIEW=$2 MODE=$3; shift 3
   local LIGHT=portrait; [ "$VIEW" = v36front ] && LIGHT=portrait_soft
   "$GODOT" --path "$P" --rendering-method forward_plus -- --assets="$ASSETS" --light=$LIGHT --view=$VIEW --mode=$MODE --spp=$SPP $BASE "$@" --out="$OUT/$N.png" > "$OUT/$N.log" 2>&1
   echo "$N $(grep -h 'OLDMAN FRAMETIME' "$OUT/$N.log" | tail -1)" | tee -a "$OUT/frametimes.txt"
+  echo "$N $(grep -h 'OLDMAN BOX' "$OUT/$N.log" | tail -1 | sed 's/OLDMAN BOX //')" >> "$OUT/boxes.txt"
   grep -h 'ERROR\|WARNING\|available=' "$OUT/$N.log" | grep -v 'leaked' | head -5
 }
 for V in v36front v36three; do
-  run raster_$V      $V raster --lightscale=0.7
-  run raster_strand_$V $V raster --lightscale=0.7 --hair=strand      # StrandHairMaterial (PR 624) if the build has it
-  run pt_$V          $V pt     --lightscale=0.7
+  run raster_$V      $V raster --lightscale=$LS
+  run raster_strand_$V $V raster --lightscale=$LS --hair=strand      # StrandHairMaterial (PR 624) if the build has it
+  run pt_$V          $V pt     --lightscale=$LS
 done
-run eyelids_v36front v36front raster --lightscale=0.7 --eyelids      # needs PR 634 (EyeMaterial lids); without it identical to raster_v36front
+run eyelids_v36front v36front raster --lightscale=$LS --eyelids      # needs PR 634 (EyeMaterial lids); without it identical to raster_v36front
 # v17: all new material features together (strand hair with occlusion in COLOR.a, eye lids); assets_v17 glb has COLOR.a, denser beard, loose strands
 for V in v36front v36three; do
-  run v17_raster_$V $V raster --lightscale=0.7 --hair=strand --eyelids
+  run v17_raster_$V $V raster --lightscale=$LS --hair=strand --eyelids
 done
 # sweat (PR 638): only if the assets dir has the sweat UV2 glb and masks (assets_v17_sweat)
 if [ -f "$ASSETS/sweat_rate.png" ]; then
-  run sweat_v36front v36front raster --lightscale=0.7 --hair=strand --eyelids --sweat=0.7 --sweat_t=10
+  run sweat_v36front v36front raster --lightscale=$LS --hair=strand --eyelids --sweat=0.7 --sweat_t=10
 fi
-# diagnosis for the shirt (PC darker than Cycles, cloud brighter): shadows off, and a 3x brighter albedo
-run diag_noshadow_v36front  v36front raster --lightscale=0.7 --noshadow
-run diag_shirt3_v36front    v36front raster --lightscale=0.7 --shirtscale=3
-run diag_filmic_v36front    v36front raster --lightscale=0.7 --tonemap=filmic
+# diagnosis for the shirt: shadows off, albedo gain 1 (the default is 3 since v21), normal map off
+run diag_noshadow_v36front  v36front raster --lightscale=$LS --noshadow
+run diag_shirt1_v36front    v36front raster --lightscale=$LS --shirtscale=1
+run diag_shirtnonormal_v36front v36front raster --lightscale=$LS --shirtnormal=0
+run diag_filmic_v36front    v36front raster --lightscale=$LS --tonemap=filmic
+echo "--- box luma (name: face shirt hairtop beard_mean beard_std)"; cat "$OUT/boxes.txt"
 echo "done: $OUT (png + log per run, frametimes.txt)"

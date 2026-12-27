@@ -43,6 +43,8 @@ func _arg(k: String, d: String) -> String:
 
 func _ready() -> void:
 	_parse_args()
+	if args.has("out"):
+		_exit_guard(float(_arg("watchdog", "900")), 2)   # a run that never finishes (hung worker thread) is killed instead of blocking the PC test
 	var assets := _arg("assets", "res://assets")
 	if assets.begins_with("res://"):
 		assets = ProjectSettings.globalize_path(assets)
@@ -63,10 +65,11 @@ func _ready() -> void:
 		for ch in get_children():
 			if ch is Light3D:
 				(ch as Light3D).shadow_enabled = false
-	if args.has("lightscale"):   # calibration: scales every area light (matches the Cycles reference brightness)
-		for ch in get_children():
-			if ch is Light3D:
-				(ch as Light3D).light_energy *= float(_arg("lightscale", "1.0"))
+	# calibration: scales every area light. PC v18 (Build 53): face 0.26 (raster) / 0.30 (PT) against 0.458 in Cycles at 0.7, so about 1.15 for both
+	var lscale := float(_arg("lightscale", "1.15" if _arg("light", "studio").begins_with("portrait") else "1.0"))
+	for ch in get_children():
+		if ch is Light3D:
+			(ch as Light3D).light_energy *= lscale
 	rig.setup(_find("Head") as MeshInstance3D, _find("Eye_L"), _find("Eye_R"), head_root)
 	if args.has("sweat"):
 		_add_sweat(assets)
@@ -168,7 +171,7 @@ func _load_character(path: String) -> void:
 		var cm := _find(n) as MeshInstance3D
 		if cm:
 			cm.set_surface_override_material(0, mats.caruncle())
-	for n in ["TearLine_L", "TearLine_R"]:
+	for n in ["TearLine_L", "TearLine_R", "WetLine_L", "WetLine_R"]:
 		var tl := _find(n) as MeshInstance3D
 		if tl:
 			tl.set_surface_override_material(0, mats.wet_rim())
@@ -179,9 +182,9 @@ func _load_character(path: String) -> void:
 			lr.set_surface_override_material(0, mats.plain(Color(0.50, 0.30, 0.27), 0.6, 0.3))
 	var shirt := _find("Shirt") as MeshInstance3D
 	if shirt:
+		mats.cloth_gain = float(_arg("shirtscale", "3.0"))   # albedo gain, calibrated on the PC (see materials.gd cloth())
+		mats.cloth_normal = _arg("shirtnormal", "1") != "0"
 		var cm_ = mats.cloth()
-		if args.has("shirtscale") and cm_ is BaseMaterial3D:   # diagnosis: brightness of the shirt albedo
-			(cm_ as BaseMaterial3D).albedo_color *= float(_arg("shirtscale", "1.0"))
 		shirt.set_surface_override_material(0, cm_)
 	var hair_off := args.has("no-hair")
 	for n in ["Brows", "Lashes", "Hair", "Beard"]:
@@ -201,14 +204,14 @@ func _load_character(path: String) -> void:
 			# StrandHairMaterial (PR 624): strand lighting + minimum width in pixels. Needs TANGENT (root to tip) and UV2.x = +-1 on the ribbon sides.
 			_add_strand_data(mi)
 			var sm = ClassDB.instantiate("StrandHairMaterial")
-			var hc := float(_arg("hair_color", "0.62"))   # grey value, calibrated by the hair thread against Cycles
-			sm.set("hair_color", Color(hc, hc, hc))
-			sm.set("min_width_pixels", float(_arg("min_width_pixels", "1.0")))
-			sm.set("strand_width", {"Beard": 0.00040, "Brows": 0.00017}.get(n, 0.00028))   # widths of the ribbons in hair.py
-			sm.set("tip_width_scale", {"Brows": 0.08}.get(n, 0.07))
-			sm.set("strand_variation", float(_arg("strand_variation", "0.6")))        # PR 635 (ignored by builds without it)
-			sm.set("occlusion_strength", float(_arg("occlusion_strength", "1.0")))   # needs COLOR.a from build_new_head.py --hair-occlusion
-			sm.set("occlusion_power", float(_arg("occlusion_power", "1.5")))
+			var hc := float(_arg("hair_color", "0.55"))   # grey value (sRGB); 0.62 was calibrated in the cloud, the PC pictures were 2.6x too dark with the default brown (see above)
+			sm.set_shader_parameter("hair_color", Color(hc, hc, hc))   # set() would be ignored: shader parameters are only reachable through set_shader_parameter (the default hair_color is brown)
+			sm.set_shader_parameter("min_width_pixels", float(_arg("min_width_pixels", "1.0")))
+			sm.set_shader_parameter("strand_width", {"Beard": 0.00027, "Brows": 0.00010}.get(n, 0.00016))   # widths of the ribbons in hair.py (v20)
+			sm.set_shader_parameter("tip_width_scale", {"Brows": 0.06, "Hair": 0.05}.get(n, 0.08))
+			sm.set_shader_parameter("strand_variation", float(_arg("strand_variation", "0.6")))        # PR 635 (ignored by builds without it)
+			sm.set_shader_parameter("occlusion_strength", float(_arg("occlusion_strength", "1.0")))   # needs COLOR.a from build_new_head.py --hair-occlusion
+			sm.set_shader_parameter("occlusion_power", float(_arg("occlusion_power", "1.5")))
 			mi.set_surface_override_material(0, sm)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			continue
@@ -384,9 +387,39 @@ func _process(delta: float) -> void:
 	if frames >= settle:
 		_finish()
 
+## Kills the process after `seconds` from a separate thread, so it works even when the main loop or a worker thread hangs.
+func _exit_guard(seconds: float, code: int) -> void:
+	var th := Thread.new()
+	th.start(func():
+		OS.delay_msec(int(seconds * 1000.0))
+		push_error("OLDMAN exit guard: still running after %.0f s, killing the process" % seconds)
+		OS.kill(OS.get_process_id()))
+
+## Mean linear luma and standard deviation of a pixel box (picture is the sRGB-encoded viewport image).
+func _box_stats(img: Image, r: Rect2i) -> Vector2:
+	var s := 0.0
+	var s2 := 0.0
+	var k := 0
+	for y in range(r.position.y, r.end.y, 2):
+		for x in range(r.position.x, r.end.x, 2):
+			var c := img.get_pixel(x, y).srgb_to_linear()
+			var l := 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+			s += l
+			s2 += l * l
+			k += 1
+	var m := s / maxf(k, 1)
+	return Vector2(m, sqrt(maxf(s2 / maxf(k, 1) - m * m, 0.0)))
+
 func _finish() -> void:
 	var img := get_viewport().get_texture().get_image()
 	var err := img.save_png(out_path)
+	if img.get_size() == Vector2i(1050, 1320):   # the boxes of the PC comparison (FACE, SHIRT, HAIR TOP, BEARD)
+		var f := _box_stats(img, Rect2i(380, 480, 320, 280))
+		var sh := _box_stats(img, Rect2i(100, 1180, 300, 120))
+		var ht := _box_stats(img, Rect2i(330, 330, 370, 140))
+		var bd := _box_stats(img, Rect2i(430, 980, 210, 80))
+		print("OLDMAN BOX face=%.4f shirt=%.4f hairtop=%.4f beard_mean=%.4f beard_std=%.4f" % [f.x, sh.x, ht.x, bd.x, bd.y])
+	_exit_guard(10.0, 3)
 	var g := 0.0
 	var c := 0.0
 	for v in gpu_times:

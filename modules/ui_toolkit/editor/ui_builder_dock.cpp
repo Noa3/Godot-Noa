@@ -161,7 +161,7 @@ const UIBuilderDock::StyleField UIBuilderDock::style_fields[] = {
 };
 
 static const char *const LIBRARY_CONTAINERS[] = { "VisualElement", "Box", "GroupBox", "ScrollView", "Foldout", "TwoPaneSplitView", "TabView", nullptr };
-static const char *const LIBRARY_CONTROLS[] = { "Label", "Button", "TextField", "Toggle", "Slider", "SliderInt", "ProgressBar", "DropdownField", "Image", nullptr };
+static const char *const LIBRARY_CONTROLS[] = { "Label", "Button", "TextField", "Toggle", "Slider", "SliderInt", "ProgressBar", "DropdownField", "ListView", "Image", nullptr };
 
 static const Vector2i PREVIEW_SIZES[] = { Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(800, 600), Vector2i(390, 844), Vector2i(844, 390) };
 static const char *const PREVIEW_SIZE_NAMES[] = { "1920 x 1080", "1280 x 720", "800 x 600", "Phone portrait 390 x 844", "Phone landscape 844 x 390" };
@@ -184,6 +184,10 @@ static String _icon_for_tag(const String &p_tag) {
 		return "OptionButton";
 	} else if (p_tag == "Image") {
 		return "TextureRect";
+	} else if (p_tag == "ListView") {
+		return "ItemList";
+	} else if (p_tag == "Bindings" || p_tag == "DataBinding") {
+		return "LinkButton";
 	} else if (p_tag == "ScrollView") {
 		return "ScrollContainer";
 	} else if (p_tag == "Foldout") {
@@ -707,7 +711,7 @@ void UIBuilderDock::_rebuild_inspector() {
 	// Attributes this element type knows about and that are not set yet.
 	OptionButton *add = memnew(OptionButton);
 	add->add_item(TTR("Add attribute..."));
-	static const char *const COMMON[] = { "text", "value", "label", "tooltip", "focusable", "picking-mode", "enabled", "binding-path", "src", "image", "choices", "low-value", "high-value", "multiline", "password", "readonly", "mode", "orientation", "template", nullptr };
+	static const char *const COMMON[] = { "text", "value", "label", "tooltip", "focusable", "picking-mode", "enabled", "binding-path", "src", "image", "choices", "low-value", "high-value", "multiline", "password", "readonly", "mode", "orientation", "template", "data-source-path", "fixed-item-height", "selection-type", "show-alternating-row-backgrounds", "item-template", nullptr };
 	for (int i = 0; COMMON[i] != nullptr; i++) {
 		if (!n->has_attribute(COMMON[i])) {
 			add->add_item(COMMON[i]);
@@ -1170,6 +1174,9 @@ int UIBuilderDock::_add_element(const String &p_tag, int p_parent, int p_positio
 		asset->set_node_attribute(index, "choices", "A,B,C");
 	} else if (p_tag == "Tab") {
 		asset->set_node_attribute(index, "label", "Tab");
+	} else if (p_tag == "ListView") {
+		asset->set_node_attribute(index, "fixed-item-height", "22");
+		asset->set_node_attribute(index, "style", "height: 120px");
 	}
 	selected = index;
 	_after_edit(true, true);

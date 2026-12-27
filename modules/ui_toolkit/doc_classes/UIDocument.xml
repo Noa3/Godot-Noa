@@ -25,6 +25,9 @@
 	<members>
 		<member name="anchor_bottom" type="float" setter="_set_anchor" getter="get_anchor" overrides="Control" default="1.0" />
 		<member name="anchor_right" type="float" setter="_set_anchor" getter="get_anchor" overrides="Control" default="1.0" />
+		<member name="data_source" type="Variant" setter="set_data_source" getter="get_data_source">
+			The object that bindings in this document read from and write to. See [UIBinding].
+		</member>
 		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="2" />
 		<member name="panel_settings" type="PanelSettings" setter="set_panel_settings" getter="get_panel_settings">
 			Scaling and theme of this document.

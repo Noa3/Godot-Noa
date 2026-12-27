@@ -30,6 +30,7 @@
 
 #include "visual_tree_asset.h"
 
+#include "ui_binding.h"
 #include "ui_list_view.h"
 #include "ui_style_engine.h"
 
@@ -457,6 +458,21 @@ Control *VisualTreeAsset::_build_element(int p_index, Control *p_parent_content,
 		}
 		Element::set_state_bit(c, STATE_DISABLED, true);
 	}
+	if (attrs.has("data-source-path")) {
+		Binding::set_data_source_path(c, attrs["data-source-path"]);
+	}
+	if (attrs.has("data-source")) {
+		const String source_path = resolve_asset_path(attrs["data-source"], base_dir);
+		Ref<Resource> source_resource;
+		if (ResourceLoader::exists(source_path)) {
+			source_resource = ResourceLoader::load(source_path);
+		}
+		if (source_resource.is_valid()) {
+			Binding::set_data_source(c, source_resource);
+		} else {
+			_report(vformat("data-source '%s' not found", source_path), node.line);
+		}
+	}
 	if (attrs.has("binding-path")) {
 		c->set_meta("_uitk_binding_path", attrs["binding-path"]);
 	}
@@ -488,6 +504,24 @@ void VisualTreeAsset::_build_children(int p_index, Control *p_parent_element, Co
 			}
 			Element::add_style_sheet(p_parent_element, sheet);
 		} else if (n.tag == "Template" || n.tag == "AttributeOverrides") {
+			continue;
+		} else if (n.tag == "Bindings") {
+			for (int binding_index : n.children) {
+				const Node &b = nodes[binding_index];
+				if (b.tag != "DataBinding") {
+					_report(vformat("Element <%s> inside <Bindings> is not supported", b.tag), b.line);
+					continue;
+				}
+				const String property = b.get_attribute("property");
+				if (property.is_empty()) {
+					_report("<DataBinding> needs a 'property' attribute", b.line);
+					continue;
+				}
+				if (!b.get_attribute("source-to-ui-converters").is_empty() || !b.get_attribute("ui-to-source-converters").is_empty()) {
+					_report("Binding converters in UXML are not supported; use UIBinding.add_binding with callables", b.line);
+				}
+				Binding::add_binding(p_parent_element, property, b.get_attribute("data-source-path"), Binding::mode_from_string(b.get_attribute("binding-mode")));
+			}
 			continue;
 		} else if (n.tag == "Instance") {
 			const String template_name = n.get_attribute("template");

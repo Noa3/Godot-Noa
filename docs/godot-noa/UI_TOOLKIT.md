@@ -107,6 +107,38 @@ Rows use the Unity class names `unity-collection-view__item`, `--selected` and `
 Unity lists works. Mouse (click, Ctrl, Shift, wheel) and keyboard (arrows, Page Up/Down, Home/End, Enter) are handled.
 Not supported yet, reported as import warnings: `DynamicHeight`, `reorderable`, `show-add-remove-footer`, `show-foldout-header`.
 
+## Data binding
+
+Elements can show and edit data without glue code, like Unity 6's runtime binding. An element gets a data source (a Dictionary, an
+object or an array) and bindings that tie one of its properties to a path in that source.
+
+```xml
+<ui:VisualElement data-source-path="player">
+    <ui:Label>
+        <Bindings><ui:DataBinding property="text" data-source-path="name" binding-mode="ToTarget"/></Bindings>
+    </ui:Label>
+    <ui:Slider low-value="0" high-value="10">
+        <Bindings><ui:DataBinding property="value" data-source-path="volume"/></Bindings>
+    </ui:Slider>
+</ui:VisualElement>
+```
+
+```gdscript
+document.data_source = {"player": {"name": "Ada", "volume": 4.0}}   # UIDocument.data_source
+UIBinding.add_binding(bar, "value", "player.hp", UIBinding.TO_TARGET, func(hp): return hp * 2.0)  # code, with a converter
+```
+
+- The data source is the one on the element or on the closest ancestor. `data-source-path` values of the elements in between are
+  joined, so the label above reads `player.name`. Paths use dots and `[index]`.
+- Modes: `TwoWay` (default, like Unity), `ToTarget`, `ToSource`, `ToTargetOnce`.
+- Properties: `text`, `value` (the matching property of sliders, progress bars, toggles, text fields, drop-downs), `enabledSelf`,
+  `style.xxx` (write only, `style.backgroundColor` or `style.background-color`), and any property of the control in camelCase or
+  snake_case (`itemsSource` of a `ListView` follows an array, also when items are added or removed in place).
+- Changes are noticed once per frame by comparing values, so the data needs no signals or `INotifyBindablePropertyChanged`.
+- In a `ListView` with an `item-template` every row's data source is its item, so a row template with bindings needs no `bind_item`.
+- Not supported yet: converters written in UXML (use the callables of `add_binding`), `data-source-type`, the editor-only
+  `binding-path` (SerializedObject binding; the attribute is kept but ignored).
+
 ## Unity import (UIDocument, PanelSettings)
 
 When a Unity scene or prefab is imported (module `unity_import`), a `UIDocument` component becomes a `UIDocument` node below the

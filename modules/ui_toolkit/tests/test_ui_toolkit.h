@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../ui_binding.h"
 #include "../ui_document.h"
 #include "../ui_list_view.h"
 #include "../ui_style.h"
@@ -40,7 +41,11 @@
 
 #include "core/object/callable_mp.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/progress_bar.h"
+#include "scene/gui/slider.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_macros.h"
@@ -370,6 +375,10 @@ TEST_CASE("[UIToolkit][SceneTree] UIDocument builds the tree and scales") {
 }
 
 #ifdef TOOLS_ENABLED
+static Variant _double_it(const Variant &p_value) {
+	return double(p_value) * 2.0;
+}
+
 static int list_selection_emitted = 0;
 static void _count_selection_signal(const PackedInt32Array &) {
 	list_selection_emitted++;
@@ -499,6 +508,191 @@ TEST_CASE("[UIToolkit][SceneTree] ListView from UXML with an item template") {
 	CHECK(Element::has_class(Object::cast_to<Control>(row1->get_parent()), "unity-collection-view__item--alternative-background"));
 	CHECK_FALSE(Element::has_class(Object::cast_to<Control>(list->get_item_element(0)->get_parent()), "unity-collection-view__item--alternative-background"));
 	CHECK(Element::get_name(Object::cast_to<Control>(row1->get_child(0))) == "entry");
+
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit] Binding paths") {
+	Dictionary player;
+	player["name"] = "Ada";
+	Array inventory;
+	Dictionary sword;
+	sword["id"] = 7;
+	inventory.push_back(sword);
+	player["items"] = inventory;
+	Dictionary root;
+	root["player"] = player;
+
+	Variant value;
+	CHECK(UITK::Binding::get_path_value(root, "player.name", value));
+	CHECK(String(value) == "Ada");
+	CHECK(UITK::Binding::get_path_value(root, "player.items[0].id", value));
+	CHECK(int(value) == 7);
+	CHECK_FALSE(UITK::Binding::get_path_value(root, "player.items[3].id", value));
+	CHECK_FALSE(UITK::Binding::get_path_value(root, "player.nope", value));
+	CHECK(UITK::Binding::get_path_value(root, "", value));
+
+	CHECK(UITK::Binding::set_path_value(root, "player.items[0].id", 9));
+	CHECK(int(sword["id"]) == 9);
+	CHECK(UITK::Binding::set_path_value(root, "player.name", "Bo"));
+	CHECK(String(player["name"]) == "Bo");
+	CHECK_FALSE(UITK::Binding::set_path_value(root, "player.items[5]", 1));
+}
+
+TEST_CASE("[UIToolkit][SceneTree] Data binding from UXML: modes, inherited source and paths") {
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	asset->parse_text(R"(<ui:UXML xmlns:ui="UnityEngine.UIElements">
+		<ui:VisualElement data-source-path="player">
+			<ui:Label name="who"><Bindings><ui:DataBinding property="text" data-source-path="name" binding-mode="ToTarget"/></Bindings></ui:Label>
+			<ui:Slider name="vol" low-value="0" high-value="10"><Bindings><ui:DataBinding property="value" data-source-path="volume"/></Bindings></ui:Slider>
+			<ui:TextField name="field"><Bindings><ui:DataBinding property="value" data-source-path="name" binding-mode="TwoWay"/></Bindings></ui:TextField>
+			<ui:Toggle name="flag"><Bindings><ui:DataBinding property="value" data-source-path="muted" binding-mode="ToSource"/></Bindings></ui:Toggle>
+			<ui:Label name="once"><Bindings><ui:DataBinding property="text" data-source-path="name" binding-mode="ToTargetOnce"/></Bindings></ui:Label>
+			<ui:VisualElement name="bar" style="width: 10px"><Bindings><ui:DataBinding property="style.width" data-source-path="volume" binding-mode="ToTarget"/></Bindings></ui:VisualElement>
+		</ui:VisualElement>
+	</ui:UXML>)");
+	REQUIRE(asset->get_errors().is_empty());
+
+	Dictionary player;
+	player["name"] = "Ada";
+	player["volume"] = 4.0;
+	player["muted"] = false;
+	Dictionary model;
+	model["player"] = player;
+
+	VisualElement *root = asset->instantiate();
+	UITK::Binding::set_data_source(root, model);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	UITK::Binding::update(root);
+
+	Label *who = Object::cast_to<Label>(root->query("#who"));
+	HSlider *vol = Object::cast_to<HSlider>(root->query("#vol"));
+	LineEdit *field = Object::cast_to<LineEdit>(root->query("#field"));
+	CheckBox *flag = Object::cast_to<CheckBox>(root->query("#flag"));
+	Label *once = Object::cast_to<Label>(root->query("#once"));
+	Control *bar = Object::cast_to<Control>(root->query("#bar"));
+	REQUIRE((who && vol && field && flag && once && bar));
+
+	CHECK_MESSAGE(who->get_text() == "Ada", "the source path is the parent's 'player' + 'name'");
+	CHECK(vol->get_value() == doctest::Approx(4.0));
+	CHECK(field->get_text() == "Ada");
+	CHECK(once->get_text() == "Ada");
+
+	SUBCASE("Source to target") {
+		player["name"] = "Bo";
+		player["volume"] = 7.0;
+		UITK::Binding::update(root);
+		CHECK(who->get_text() == "Bo");
+		CHECK(field->get_text() == "Bo");
+		CHECK(vol->get_value() == doctest::Approx(7.0));
+		CHECK_MESSAGE(once->get_text() == "Ada", "ToTargetOnce does not follow later changes");
+		StyleEngine::restyle(root);
+		CHECK(Element::get_style(bar)->width.value == doctest::Approx(7.0));
+	}
+
+	SUBCASE("Target to source (TwoWay and ToSource), ToTarget ignores edits") {
+		field->set_text("Cy");
+		flag->set_pressed(true);
+		who->set_text("edited locally");
+		UITK::Binding::update(root);
+		CHECK(String(player["name"]) == "Cy");
+		CHECK(bool(player["muted"]) == true);
+		CHECK_MESSAGE(who->get_text() == "edited locally", "ToTarget only writes when the source changes");
+		UITK::Binding::update(root);
+		CHECK_MESSAGE(who->get_text() == "Cy", "the label follows the source that the text field changed");
+		who->set_text("edited again");
+		UITK::Binding::update(root);
+		CHECK_MESSAGE(who->get_text() == "edited again", "the edit made to the target does not bounce back");
+		player["name"] = "Di";
+		UITK::Binding::update(root);
+		CHECK(who->get_text() == "Di");
+		CHECK(field->get_text() == "Di");
+	}
+
+	SUBCASE("A new data source replaces the old one") {
+		Dictionary other_player;
+		other_player["name"] = "Zed";
+		other_player["volume"] = 1.0;
+		other_player["muted"] = true;
+		Dictionary other;
+		other["player"] = other_player;
+		UITK::Binding::set_data_source(root, other);
+		UITK::Binding::update(root);
+		// The hashes differ from the last values, so the target follows; the old source is not written.
+		CHECK(who->get_text() == "Zed");
+		CHECK(String(player["name"]) == "Ada");
+	}
+
+	memdelete(root);
+	CHECK(UITK::Binding::get_binding_count(root) == 0);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] Binding from code, converters, and bound ListView rows") {
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Label *label = memnew(Label);
+	root->add_child(label);
+	ProgressBar *bar = memnew(ProgressBar);
+	root->add_child(bar);
+
+	Dictionary model;
+	model["hp"] = 30;
+	model["max"] = 120;
+	UITK::Binding::set_data_source(root, model);
+	UITK::Binding::add_binding(label, "text", "hp", UITK::Binding::MODE_TO_TARGET);
+	UITK::Binding::add_binding(bar, "value", "hp", UITK::Binding::MODE_TO_TARGET, callable_mp_static(&_double_it));
+	UITK::Binding::update(root);
+	CHECK(label->get_text() == "30");
+	CHECK(bar->get_value() == doctest::Approx(60));
+	CHECK(UITK::Binding::get_binding_count(label) == 1);
+
+	model["hp"] = 45;
+	UITK::Binding::update(root);
+	CHECK(label->get_text() == "45");
+	CHECK(bar->get_value() == doctest::Approx(90));
+
+	UITK::Binding::clear_bindings(label);
+	model["hp"] = 50;
+	UITK::Binding::update(root);
+	CHECK_MESSAGE(label->get_text() == "45", "cleared bindings stop");
+
+	Ref<VisualTreeAsset> row;
+	row.instantiate();
+	row->parse_text(R"(<ui:UXML xmlns:ui="UnityEngine.UIElements"><ui:Label name="n"><Bindings><ui:DataBinding property="text" data-source-path="name"/></Bindings></ui:Label></ui:UXML>)");
+	REQUIRE(row->get_errors().is_empty());
+	ListView *list = memnew(ListView);
+	Element::set_inline_style(list, "height: 60px");
+	list->set_fixed_item_height(20);
+	list->set_item_template(row);
+	root->add_child(list);
+	Array items;
+	for (int i = 0; i < 50; i++) {
+		Dictionary item;
+		item["name"] = vformat("entry %d", i);
+		items.push_back(item);
+	}
+	list->set_items_source(items);
+	StyleEngine::restyle(root);
+	root->set_size(Size2(200, 200));
+	SceneTree::get_singleton()->process(0);
+	SceneTree::get_singleton()->process(0);
+	Control *first = list->get_item_element(0);
+	REQUIRE(first != nullptr);
+	Label *n = Object::cast_to<Label>(first->find_child("n", true, false));
+	REQUIRE(n != nullptr);
+	CHECK_MESSAGE(n->get_text() == "entry 0", "each row's bindings read from its own item");
+
+	Dictionary changed = items[0];
+	changed["name"] = "renamed";
+	SceneTree::get_singleton()->process(0);
+	CHECK_MESSAGE(n->get_text() == "renamed", "a change inside an item reaches the row");
+
+	list->scroll_to_item(40);
+	SceneTree::get_singleton()->process(0);
+	Control *shown = list->get_item_element(40);
+	REQUIRE(shown != nullptr);
+	CHECK(Object::cast_to<Label>(shown->find_child("n", true, false))->get_text() == "entry 40");
 
 	memdelete(root);
 }

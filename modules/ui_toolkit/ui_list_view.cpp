@@ -30,6 +30,7 @@
 
 #include "ui_list_view.h"
 
+#include "ui_binding.h"
 #include "ui_style_engine.h"
 #include "visual_tree_asset.h"
 
@@ -184,6 +185,8 @@ void ListView::_bind_row(Row &r_row, int p_index) {
 	r_row.index = p_index;
 	r_row.wrapper->set_visible(true);
 	const Variant item = items_source[p_index];
+	// Bindings inside the row (for example from an item template) read their values from the item.
+	Binding::set_data_source(r_row.element, item);
 	if (bind_item_callable.is_valid()) {
 		Array args;
 		args.push_back(r_row.element);
@@ -193,6 +196,9 @@ void ListView::_bind_row(Row &r_row, int p_index) {
 		label->set_text(String(item));
 	}
 	_style_row(r_row);
+	if (r_row.element->is_inside_tree()) {
+		Binding::update(r_row.element);
+	}
 }
 
 void ListView::_style_row(Row &r_row) {

@@ -49,6 +49,7 @@
 #include "editor/error_pause.h"
 #include "editor/extension_catalog.h"
 #include "editor/layer_matrix_editor.h"
+#include "editor/lighting_window.h"
 #include "editor/package_lock.h"
 #include "editor/package_manager.h"
 #include "editor/package_manager_dialog.h"
@@ -92,11 +93,13 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(LayerMatrixDialog);
 		AnimatorParametersPlugin::register_classes();
 		ComponentBlocksPlugin::register_classes();
+		LightingPlugin::register_classes();
 		EditorPlugins::add_by_type<AnimatorParametersPlugin>();
 		EditorPlugins::add_by_type<BuildProfilesPlugin>();
 		EditorPlugins::add_by_type<ComponentBlocksPlugin>();
 		EditorPlugins::add_by_type<ErrorPausePlugin>();
 		EditorPlugins::add_by_type<LayerMatrixPlugin>();
+		EditorPlugins::add_by_type<LightingPlugin>();
 		EditorPlugins::add_by_type<PackageManagerPlugin>();
 		EditorPlugins::add_by_type<PrefabToolsPlugin>();
 	}

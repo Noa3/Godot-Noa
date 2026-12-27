@@ -289,6 +289,7 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	float dfg_y = rt_prefiltered_dfg(p_roughness, clamp(p_NdotV, 0.0001, 1.0)).y;
 	material.energyCompensation = 1.0 + f0 * (1.0 / dfg_y - 1.0);
 	material.backlight = p_backlight;
+	material.sssStrength = 0.0;
 	material.transmittanceColor = vec4(0.0);
 	material.transmittanceDepth = 0.1;
 	material.transmittanceBoost = 0.0;
@@ -298,6 +299,11 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	material.geometricNormal = vec3(0.0, 0.0, 1.0);
 	material.rim = 0.0;
 	material.rimTint = 0.0;
+	material.glassIor = 0.0;
+	material.glassTint = vec3(1.0);
+	material.anisotropy = 0.0;
+	material.anisotropyTangent = vec3(1.0, 0.0, 0.0);
+	material.anisotropyBitangent = vec3(0.0, 1.0, 0.0);
 	material.diffuseMode = (p_mat_flags >> RT_MAT_DIFFUSE_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	material.specularMode = (p_mat_flags >> RT_MAT_SPECULAR_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	return material;
@@ -307,6 +313,14 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	MaterialProperties material = material_properties(m.albedo, m.metalness, m.roughness, m.specular, m.backlight,
 			rt_entry_material_flags(h.geometry_idx), dot(N, V));
 	material.emissive = m.emissive;
+#ifdef RT_STRAND_HAIR
+	material.hairStrand = true;
+	material.hairA = m.hair_a;
+	material.hairB = m.hair_b;
+	material.hairC = m.hair_c;
+	material.hairTangent = m.hair_tangent;
+#endif
+	material.sssStrength = max(m.sss_strength, 0.0);
 	material.transmittanceColor = m.transmittance_color;
 	material.transmittanceDepth = max(m.transmittance_depth, 1e-4);
 	material.transmittanceBoost = m.transmittance_boost;
@@ -316,6 +330,20 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	material.geometricNormal = h.geometry_normal;
 	material.rim = max(m.rim, 0.0);
 	material.rimTint = clamp(m.rim_tint, 0.0, 1.0);
+	if (m.glass_ior > 0.0) {
+		// Glass has no diffuse; the albedo only tints the light that passes through.
+		material.glassIor = m.glass_ior;
+		material.glassTint = m.albedo;
+		material.baseColor = vec3(0.0);
+	}
+	if (m.anisotropy != 0.0) {
+		// Like raster: the flow rotates the vertex tangent frame (re-orthogonalised against the shading normal).
+		vec3 t = normalize(h.tangent - N * dot(N, h.tangent));
+		vec3 b = cross(N, t);
+		material.anisotropy = clamp(m.anisotropy, -1.0, 1.0);
+		material.anisotropyTangent = normalize(t * m.anisotropy_flow.x + b * m.anisotropy_flow.y);
+		material.anisotropyBitangent = normalize(-t * m.anisotropy_flow.y + b * m.anisotropy_flow.x);
+	}
 	if (material.clearcoat > 0.0) {
 		// The base layer sits below an IOR 1.5 coat: raster recomputes its F0 for that interface (f0_Clear_Coat_To_Surface()).
 		float f0 = material.dielectricF0;
@@ -588,6 +616,13 @@ void debug_visualize(int vis_mode, MaterialDebugInputs dbg, float alpha) {
 // SHADE AND BOUNCE
 // ============================================================================
 
+// The baked AO of a material (AO output or AO texture) is applied once, at the hit the camera sees: a texture can hold cavities
+// the mesh does not have, which tracing cannot find, but where the mesh already has the cavity the occlusion is traced
+// and a second darkening would be too much. Bounce hits do not apply it.
+bool rt_ao_applies(bool p_is_indirect) {
+	return !p_is_indirect && get_total_bounces(payload.packed_bounces_flags) == 0u;
+}
+
 bool surface_is_unshaded(uint geometry_idx) {
 #ifdef MODE_UNSHADED
 	return true;
@@ -635,7 +670,22 @@ vec3 ambient_approx(vec3 N, vec3 V, MaterialResult m, MaterialProperties materia
 		}
 	}
 
-	return baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient + specular;
+	float ao_factor = rt_ao_applies(false) ? m.ao : 1.0;
+	vec3 result_diffuse = baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient * ao_factor;
+	if (material.clearcoat > 0.0 && (flags & (SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP | SCENE_DATA_FLAGS_USE_REFLECTION_COLOR)) != 0u) {
+		// Clear coat like the rasterizer: the coat reflects the sky along the geometric normal with its Fresnel weight,
+		// the layers below get the rest.
+		float coat_rough = mix(0.001, 0.1, material.clearcoatRoughness);
+		vec3 Ng = material.geometricNormal;
+		float coat_fresnel = mix(0.04, 1.0, pow(1.0 - max(dot(Ng, V), 1e-4), 5.0)) * material.clearcoat;
+		vec3 coat_ref = normalize(mix(reflect(-V, Ng), Ng, coat_rough));
+		// A flat colour reflection source (colour background) reflects that colour, like the rasterizer.
+		vec3 coat_specular = (flags & SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP) != 0u
+				? radiance_octmap_sample(rt_sky_oct_uv(coat_ref), sqrt(coat_rough)) * sky_scale
+				: scene_data_block.data.reflection_color;
+		return (result_diffuse + specular) * (1.0 - coat_fresnel) + coat_specular * coat_fresnel;
+	}
+	return result_diffuse + specular;
 }
 
 #ifdef RT_LIGHT_REUSE_ENABLED
@@ -767,21 +817,23 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 	vec3 hit_pos_offset = offset_ray_origin(h.hit_pos, h.geometry_normal);
 	uint layers = geometries[h.geometry_idx].layers;
 	uint shadow_mask = rt_receiver_shadow_mask(h.geometry_idx);
+	// Baked AO also darkens direct light by ao_light_affect (diffuse and specular), like raster. See rt_ao_applies().
+	float ao_direct = rt_ao_applies(p_is_indirect) ? mix(1.0, m.ao, m.ao_light_affect) : 1.0;
 	if (RT_GET_MAX_BOUNCES() == 0u) {
 		// Direct only: one ray per light group, plus the rasterizer's ambient.
-		lit += lights_evaluate_direct_lighting_per_group(hit_pos_offset, N, V, material,
+		lit += ao_direct * lights_evaluate_direct_lighting_per_group(hit_pos_offset, N, V, material,
 				rng_state, p_is_indirect, light_count, layers, shadow_mask);
 		lit += ambient_approx(N, V, m, material);
 	} else {
 #ifdef RT_LIGHT_REUSE_ENABLED
 		if (get_total_bounces(payload.packed_bounces_flags) == 0u && is_sample_zero(payload.packed_bounces_flags) &&
 				(payload.packed_bounces_flags & PEEL_RAY_FLAG) == 0u && !p_is_indirect && light_count > 0u) {
-			lit += lights_evaluate_direct_lighting_reuse(hit_pos_offset, h.hit_pos, gl_HitTEXT, N, V, material,
+			lit += ao_direct * lights_evaluate_direct_lighting_reuse(hit_pos_offset, h.hit_pos, gl_HitTEXT, N, V, material,
 					rng_state, p_is_indirect, light_count, layers, shadow_mask);
 			return lit;
 		}
 #endif
-		lit += lights_evaluate_direct_lighting(hit_pos_offset, N, V, material,
+		lit += ao_direct * lights_evaluate_direct_lighting(hit_pos_offset, N, V, material,
 				rng_state, p_is_indirect, light_count, layers, shadow_mask);
 	}
 	return lit;
@@ -798,19 +850,52 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 	}
 
 	MaterialProperties material = material_properties_from_result(h, m, N, V);
+	if (material.glassIor > 0.0) {
+		// Glass: a smooth dielectric. The path reflects with the Fresnel probability and otherwise refracts through
+		// the surface (total internal reflection reflects). Entering tints the light with the albedo, leaving does not,
+		// so a closed shape is tinted once; thin shells tint once per pass.
+		// Orient the normal against the ray: inside the glass the geometric normal points away from the ray.
+		vec3 incident = -V;
+		vec3 Ng = dot(h.geometry_normal, incident) < 0.0 ? h.geometry_normal : -h.geometry_normal;
+		bool entering = h.is_front_face;
+		float eta = entering ? 1.0 / material.glassIor : material.glassIor;
+		float cos_i = clamp(dot(Ng, V), 0.0, 1.0);
+		float f0g = (material.glassIor - 1.0) / (material.glassIor + 1.0);
+		f0g *= f0g;
+		float fresnel = f0g + (1.0 - f0g) * pow(1.0 - cos_i, 5.0);
+		vec3 refracted = refract(incident, Ng, eta);
+		bool reflect_path = dot(refracted, refracted) < 1e-6 || rand(ps.rng_state) < fresnel;
+		ps.packed_bounces_flags = inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;
+		if (reflect_path) {
+			ps.offset_normal = Ng;
+			ps.next_ray_dir = reflect(incident, Ng);
+		} else {
+			ps.offset_normal = -Ng;
+			ps.next_ray_dir = normalize(refracted);
+			if (entering) {
+				ps.throughput *= material.glassTint;
+			}
+		}
+		return true;
+	}
 	if (material.clearcoat > 0.0) {
-		// The coat reflects with probability F (its Fresnel weight), the layers below with 1 - F. The weights equal the
-		// probabilities, so the throughput does not change. Like raster the coat mirrors around the geometric normal.
+		// The coat reflects with weight F (its Fresnel term), the layers below get 1 - F. At normal incidence F is only
+		// 0.04, so choosing the coat by F alone leaves it a rare, noisy sample that the denoiser wipes out. The coat is
+		// chosen at least a quarter of the time (scaled by the coat strength) and the throughput is corrected by weight / probability. Like raster the
+		// coat mirrors around the geometric normal.
 		float f5 = pow(1.0 - max(dot(h.geometry_normal, V), 1e-4), 5.0);
 		float coat_fresnel = mix(0.04, 1.0, f5) * material.clearcoat;
-		if (rand(ps.rng_state) < coat_fresnel) {
+		float coat_pick = clamp(coat_fresnel, 0.25 * material.clearcoat, 0.75);
+		if (rand(ps.rng_state) < coat_pick) {
 			float a = mix(0.001, 0.1, material.clearcoatRoughness);
 			vec3 coat_dir = normalize(mix(reflect(-V, h.geometry_normal), h.geometry_normal, a));
+			ps.throughput *= coat_fresnel / coat_pick;
 			ps.packed_bounces_flags = inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;
 			ps.offset_normal = h.geometry_normal;
 			ps.next_ray_dir = coat_dir;
 			return true;
 		}
+		ps.throughput *= (1.0 - coat_fresnel) / (1.0 - coat_pick);
 	}
 	vec3 specular_f0 = baseColorToSpecularF0(material.baseColor, material.metalness, material.dielectricF0);
 	vec3 diffuse_reflectance = baseColorToDiffuseReflectance(material.baseColor, material.metalness);
@@ -845,6 +930,10 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 	}
 
 	ps.throughput *= brdf_weight;
+	if (brdf_type == DIFFUSE_TYPE && total_bounces == 0u) {
+		// Baked AO scales the diffuse light a camera-visible surface receives from the rest of the scene (raster: ambient *= ao).
+		ps.throughput *= m.ao;
+	}
 	ps.packed_bounces_flags = (brdf_type == DIFFUSE_TYPE)
 			? inc_diffuse_bounce(ps.packed_bounces_flags) | LAST_BOUNCE_DIFFUSE_FLAG
 			: inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;

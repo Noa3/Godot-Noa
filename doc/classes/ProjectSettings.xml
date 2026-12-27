@@ -316,7 +316,7 @@
 		<member name="application/boot_splash/image" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to an image used as the boot splash. If left empty, the default Godot Engine splash will be displayed instead.
 			[b]Note:[/b] Only effective if [member application/boot_splash/show_image] is [code]true[/code].
-			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterised at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterised copy of the SVG and that is used instead.
+			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterized at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterized copy of the SVG and that is used instead.
 			[b]Note:[/b] The image will also show when opening the project in the editor. If you want to display the default splash image in the editor, add an empty override for [code]editor_hint[/code] feature.
 		</member>
 		<member name="application/boot_splash/minimum_display_time" type="int" setter="" getter="" default="0">
@@ -435,6 +435,10 @@
 		</member>
 		<member name="application/run/main_scene" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to the main scene file that will be loaded when the project runs.
+		</member>
+		<member name="application/run/main_script" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to a script that runs as the main loop when no [member application/run/main_scene] is set. The script must extend [SceneTree] or [MainLoop], exactly like a script passed with the [code]--script[/code] command line argument. This allows a project to consist of a single script file, without a scene.
+			If a main scene is set, it is used and this setting is ignored.
 		</member>
 		<member name="application/run/max_fps" type="int" setter="" getter="" default="0">
 			Maximum number of frames per second allowed. A value of [code]0[/code] means "no limit". The actual number of frames per second may still be below this value if the CPU or GPU cannot keep up with the project logic and rendering.
@@ -3173,9 +3177,57 @@
 		<member name="rendering/gl_compatibility/linear_shadowed_light_sum" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the Compatibility renderer adds the first light that casts shadows (a [DirectionalLight3D], or an [OmniLight3D] or [SpotLight3D] when no directional light casts shadows) to the other light in linear color space, and encodes the sum once. Without this, both are encoded separately and added, which makes surfaces lit by a shadow-casting light brighter than in Forward+ and Mobile. Further shadow-casting lights on the same object are still added after encoding. Requires a restart.
 		</member>
+		<member name="rendering/gl_compatibility/hdr_look" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Compatibility renderer gets closer to the look of Forward+ and Mobile in two places:
+			- [b]Glow[/b] uses seven blur levels with the glow level weights of the [Environment], so it spreads far from bright objects. Without this it uses four levels with equal weight, which hugs the object.
+			- [b]Sky light[/b] (reflections and ambient light from the sky) is stored in a floating point texture (11, 11 and 10 bits) instead of a 10-bit texture that clips every value above 1.0, so bright parts of a sky, such as a sun or the soft boxes of a studio, light and reflect in their full strength. This part is used only if the device can render to floating point textures (OpenGL ES 3.0 with [code]EXT_color_buffer_float[/code], WebGL 2 with the same extension, desktop OpenGL).
+			Costs a little GPU time and memory (about one extra half-resolution pass and 2.5 megabytes at 1080p for the glow, and the sky light texture grows from 4 to 4 bytes per pixel only if [code]EXT_color_buffer_float[/code] is present: R11F_G11F_B10F has the same size as RGB10_A2). Turn it on for new projects; existing projects keep their look. Requires a restart.
+		</member>
 		<member name="rendering/gl_compatibility/nvidia_disable_threaded_optimization" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.
+		</member>
+		<member name="rendering/global_illumination/bblight/auto_proxies" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/dynamic_objects] is on), every visible [MeshInstance3D] whose [member GeometryInstance3D.gi_mode] is [constant GeometryInstance3D.GI_MODE_DYNAMIC] gets a box proxy that follows its mesh bounds, so moving objects need no hand-placed [code]SDFShadowProxy3D[/code]. To exclude one object, use another GI mode, set the meta [code]bblight_no_proxy[/code] to [code]true[/code], or give it an [code]SDFShadowProxy3D[/code] child, which is used instead.
+		</member>
+		<member name="rendering/global_illumination/bblight/bake_fields_at_runtime" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code], mesh distance fields may be baked while the game runs, which can cost some CPU time in background threads. In the editor (and in a game started from the editor) fields are always baked on demand; in an exported game they never are unless this is on.
+		</member>
+		<member name="rendering/global_illumination/bblight/bounce_light" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/dynamic_objects] is on), moving objects throw light back: the sun and the other lights, and the light the SDFGI probes gather, are written onto the surfaces of the objects in the colour of their material, so a red box lights the floor next to it red. If [code]false[/code] they only block light and cast shadows. Needs some extra GPU memory (about 20 MB for every cascade an object stands in) and a pass over the cascade; the cost follows [member rendering/global_illumination/bblight/quality].
+			Only the albedo of the first surface of a [MeshInstance3D] with a simple material is used, other objects count as gray. Area lights are not used.
+		</member>
+		<member name="rendering/global_illumination/bblight/dynamic_objects" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/enabled] is [code]true[/code]), moving objects block indirect light. The shapes of all [code]SDFShadowProxy3D[/code] nodes are written into the SDFGI distance field every frame, so the probe rays and the BBLight visibility test see them. The objects also shadow the direct light of SDFGI and, with [member rendering/global_illumination/bblight/bounce_light], throw light back. The number of shapes and cascades that are used follows [member rendering/global_illumination/bblight/quality]: 4 shapes and 2 cascades on [code]Low[/code], up to 32 shapes and all cascades on [code]Ultra[/code]. Costs nothing when no [code]SDFShadowProxy3D[/code] is in the scene.
+		</member>
+		<member name="rendering/global_illumination/bblight/enabled" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa only.[/b] If [code]true[/code], BBLight extensions to SDFGI are active. At the moment this is the probe visibility test: before a probe adds light to a surface point, a short ray is traced through the signed distance field from the point to the probe. Probes that have a wall, floor or ceiling in between are faded out. This greatly reduces light leaking into closed rooms, at the cost of extra GPU time in the global illumination pass (see [member rendering/global_illumination/bblight/quality]).
+			Only has an effect when SDFGI is enabled in the [Environment] and the Forward+ renderer is used. Existing projects look the same as before while this is [code]false[/code].
+			[b]Note:[/b] The value is read every frame, so a game can switch it at run-time with [method ProjectSettings.set_setting]. Builds made with [code]bblight=no[/code] leave the code out and ignore this setting.
+		</member>
+		<member name="rendering/global_illumination/bblight/field_memory_mb" type="int" setter="" getter="" default="16">
+			[b]Godot-Noa only.[/b] How much memory in megabytes all baked mesh distance fields may use together. Meshes beyond that keep using a box.
+		</member>
+		<member name="rendering/global_illumination/bblight/mesh_fields" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code] (and [member rendering/global_illumination/bblight/auto_proxies] is on), automatic proxies of meshes that are far from a box (an L shape, a ring) use a baked distance field of the mesh instead of a box. The field is baked in a background job, the box is used until it is ready. Exported games do not bake fields at first use, see [member rendering/global_illumination/bblight/bake_fields_at_runtime].
+		</member>
+		<member name="rendering/global_illumination/bblight/quality" type="int" setter="" getter="" default="1">
+			[b]Godot-Noa only.[/b] How many steps the BBLight probe visibility test may take along each ray: [code]0[/code] Low (6), [code]1[/code] Medium (10), [code]2[/code] High (16), [code]3[/code] Ultra (24). More steps catch thin walls reliably and cover longer distances between the surface and the probe, but cost more GPU time. In open space the test needs only one or two steps whatever the setting.
+		</member>
+		<member name="rendering/global_illumination/bblight/rt_probes" type="int" setter="" getter="" default="0">
+			[b]Godot-Noa only.[/b] Traces the SDFGI probe rays with ray queries against the scene's ray tracing structure instead of marching the signed distance field: [code]0[/code] Off (the distance field, the default), [code]1[/code] Auto (ray queries only on a device with hardware ray tracing, otherwise the distance field), [code]2[/code] On (ray queries on every device that supports them, also software renderers). Walls of any thickness stop the probe rays exactly, so thin walls leak less than with the distance field. The light the rays gather at their hit still comes from the SDFGI light cache. Needs [member rendering/global_illumination/bblight/enabled], SDFGI and the Forward+ renderer. The structure is built for the probes only while this is on (see [member rendering/global_illumination/bblight/rt_probes_dynamic_interval]); the first frames after switching on, and every frame without ray query support, use the distance field. Builds made with [code]raytracing=no[/code] or [code]bblight=no[/code] leave the code out and ignore this setting.
+		</member>
+		<member name="rendering/global_illumination/bblight/rt_probes_shading" type="int" setter="" getter="" default="1">
+			[b]Godot-Noa only.[/b] How an RT probe ray shades the surface it hits (see [member rendering/global_illumination/bblight/rt_probes]): [code]0[/code] Cached reads the SDFGI light cache at the hit, [code]1[/code] Direct shades the hit itself: the albedo of the surface (material and texture) times the lights of SDFGI, with a shadow ray per light. Direct shading reacts at once to moving and skinned objects and to lights that are switched on, and does not depend on the one-colour-per-voxel resolution of the cache (walls thinner than a voxel). Needs a ray tracing structure with materials.
+		</member>
+		<member name="rendering/global_illumination/bblight/rt_probes_dynamic_interval" type="int" setter="" getter="" default="4">
+			[b]Godot-Noa only.[/b] How often (every Nth frame) the probes want moving instances refitted in the ray tracing structure, for [member rendering/global_illumination/bblight/rt_probes]. Skinned and deformed meshes are the expensive ones (about 1 ms per 1000 skinned instances), the probes are slow and smooth anyway, so a higher value saves time. [b]Note:[/b] this is passed on as a request hint; it only has an effect once the scene builder honours it.
+		</member>
+		<member name="rendering/global_illumination/bblight/strength" type="float" setter="" getter="" default="1.0">
+			[b]Godot-Noa only.[/b] How strongly the BBLight visibility test changes the weight of each probe, from [code]0.0[/code] (no change, same as off) to [code]1.0[/code] (probes behind geometry contribute almost nothing). Lower values keep some of the old, smooth look at the price of some leaking.
+		</member>
+		<member name="rendering/global_illumination/bblight/time_budget_ms" type="float" setter="" getter="" default="0.0">
+			[b]Godot-Noa only.[/b] BBLight time budget in milliseconds of GPU time per frame, [code]0[/code] for off. When set, the game steps SDFGI quality down when frames take longer and back up when there is room. See [member RenderQuality.gi_budget_ms] for how it works. The budget can also be changed at run-time with [member RenderQuality.gi_budget_ms].
 		</member>
 		<member name="rendering/global_illumination/gi/use_half_resolution" type="bool" setter="" getter="" default="false" keywords="size">
 			If [code]true[/code], renders [VoxelGI] and SDFGI ([member Environment.sdfgi_enabled]) buffers at halved resolution (e.g. 960×540 when the viewport size is 1920×1080). This improves performance significantly when VoxelGI or SDFGI is enabled, at the cost of artifacts that may be visible on polygon edges. The loss in quality becomes less noticeable as the viewport resolution increases. [LightmapGI] rendering is not affected by this setting.
@@ -3206,9 +3258,15 @@
 			The maximum number of rays that can be thrown per pass when baking dynamic object lighting in [LightmapProbe]s with [LightmapGI]. Depending on the scene, adjusting this value may result in higher GPU utilization when baking lightmaps, leading to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
 		</member>
+		<member name="rendering/lightmapping/bake_performance/max_submit_time_ms" type="int" setter="" getter="" default="150">
+			Longest time, in milliseconds, that one submission of work to the graphics card may take while [LightmapGI] bakes. The baker queues several short passes per submission until it reaches about this time, so the card is not left idle between passes. The result does not change. Lower it if the graphics driver resets the device during a bake (a bake on a slow card or in a very large scene); [code]0[/code] submits and waits after every pass, which is the slowest setting.
+		</member>
 		<member name="rendering/lightmapping/bake_performance/max_transparency_rays" type="int" setter="" getter="" default="8">
 			The maximum number of retry rays that can be thrown per pass when hitting a transparent surface when baking lightmaps with [LightmapGI]. Depending on the scene, reducing this value may lead to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
+		</member>
+		<member name="rendering/lightmapping/bake_performance/use_ray_queries" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and the graphics card supports ray queries, [LightmapGI] traces the bake rays with the card's hardware acceleration structure instead of the built-in grid, which is much faster on cards with ray tracing hardware. The picture is the same within noise (rays that touch the edge of a triangle can resolve differently). If the card has no support, or building the structure fails, the built-in grid is used.
 		</member>
 		<member name="rendering/lightmapping/bake_performance/region_size" type="int" setter="" getter="" default="512">
 			The region size to use when baking lightmaps with [LightmapGI]. The specified value is rounded up to the nearest power of 2.
@@ -3273,6 +3331,10 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/automatic_splits" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [DirectionalLight3D] nodes whose [member DirectionalLight3D.directional_shadow_split_mode] is [constant DirectionalLight3D.SPLIT_MODE_PROJECT_DEFAULT] compute their shadow split distances (see [constant DirectionalLight3D.SPLIT_MODE_AUTOMATIC]). If [code]false[/code], they use the distances set by hand (see [constant DirectionalLight3D.SPLIT_MODE_MANUAL]).
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/narrow_split_blend" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], soft directional light shadows blend into the next shadow split only over the last 10% of a split, as the hard shadows and the Mobile and Compatibility renderers do. If [code]false[/code], the soft shadows of the Forward+ renderer blend over the whole split when [member DirectionalLight3D.directional_shadow_blend_splits] is enabled, so a split only has its sharp shadows at its very start. The narrow blend is also cheaper, because the next split is only sampled where it is blended in.
 			Off by default, so that existing projects look the same as before. New projects turn it on.
@@ -3329,6 +3391,19 @@
 		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], directional lights with shadows keep casting soft shadows beyond [member DirectionalLight3D.directional_shadow_max_distance]. The shadows are traced through the signed distance field that SDFGI builds, so they come from the large, static geometry that SDFGI sees (terrain, buildings, rocks) and are much softer and coarser than shadow maps. They fade in where the shadow maps fade out.
+			[b]Note:[/b] Only works in the Forward+ renderer, and only while [member Environment.sdfgi_enabled] is [code]true[/code] for the active [Environment]. Shadows can only come from geometry inside the SDFGI cascades, see [member Environment.sdfgi_max_distance].
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/max_distance" type="float" setter="" getter="" default="1000.0">
+			The longest distance, in meters, that a far shadow ray travels towards the light before it is considered unblocked. Rays also stop when they leave the SDFGI cascades.
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/softness" type="float" setter="" getter="" default="2.0">
+			The smallest apparent size of the light, in degrees, used for far shadows. Larger values give wider, softer shadow edges. The [member Light3D.light_angular_distance] of the light is used if it is larger.
+		</member>
+		<member name="rendering/lights_and_shadows/sdf_far_shadows/use_proxies" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], far shadows also include the shapes of [SDFShadowProxy3D] nodes, so that moving objects cast far shadows. Does nothing without such nodes.
 		</member>
 		<member name="rendering/lights_and_shadows/tighter_shadow_caster_culling" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], items that cannot cast shadows into the view frustum will not be rendered into shadow maps.
@@ -3393,6 +3468,9 @@
 			If [code]true[/code], [OccluderInstance3D] nodes will be usable for occlusion culling in 3D in the root viewport. In custom viewports, [member Viewport.use_occlusion_culling] must be set to [code]true[/code] instead.
 			[b]Note:[/b] Enabling occlusion culling has a cost on the CPU. Only enable occlusion culling if you actually plan to use it. Large open scenes with few or no objects blocking the view will generally not benefit much from occlusion culling. Large open scenes generally benefit more from mesh LOD and visibility ranges ([member GeometryInstance3D.visibility_range_begin] and [member GeometryInstance3D.visibility_range_end]) compared to occlusion culling.
 			[b]Note:[/b] Due to memory constraints, occlusion culling is not supported by default in Web export templates. It can be enabled by compiling custom Web export templates with [code]module_raycast_enabled=yes[/code].
+		</member>
+		<member name="rendering/quality/gi_ladder_from_level" type="int" setter="" getter="" default="0">
+			[b]Godot-Noa only.[/b] From which [RenderQuality] level upwards the levels allow SDFGI, use the global illumination ladder (ray count, half resolution, light update speed) and switch on the BBLight probe visibility test. [code]0[/code] is off: only [constant RenderQuality.LEVEL_ULTRA] allows SDFGI and the project's own settings stay in charge, as before BBLight. [code]1[/code] to [code]4[/code] are [constant RenderQuality.LEVEL_LOW] to [constant RenderQuality.LEVEL_ULTRA]. Has no effect with [constant RenderQuality.LEVEL_CUSTOM].
 		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_count" type="int" setter="" getter="" default="64">
 			Number of cubemaps to store in the reflection atlas. The number of [ReflectionProbe]s in a scene will be limited by this amount. A higher number requires more VRAM.

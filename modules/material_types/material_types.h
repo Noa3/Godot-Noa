@@ -132,6 +132,18 @@ public:
 	HairMaterial();
 };
 
+// Hair as thin ribbons or cards with strand based lighting (primary highlight, light through the strand, tinted second highlight)
+// and a minimum width in pixels with matching transparency, so that very thin strands keep their brightness without breaking up.
+class StrandHairMaterial : public ShaderPresetMaterial {
+	GDCLASS(StrandHairMaterial, ShaderPresetMaterial);
+
+protected:
+	static void _bind_methods() {}
+
+public:
+	StrandHairMaterial();
+};
+
 // Eyes: iris below a glossy cornea with parallax refraction, pupil, sclera.
 class EyeMaterial : public ShaderPresetMaterial {
 	GDCLASS(EyeMaterial, ShaderPresetMaterial);

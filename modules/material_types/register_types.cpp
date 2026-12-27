@@ -62,6 +62,7 @@ void initialize_material_types_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SkinMaterial);
 	GDREGISTER_CLASS(TranslucentMaterial);
 	GDREGISTER_CLASS(HairMaterial);
+	GDREGISTER_CLASS(StrandHairMaterial);
 	GDREGISTER_CLASS(EyeMaterial);
 	GDREGISTER_CLASS(SkinSweat);
 }

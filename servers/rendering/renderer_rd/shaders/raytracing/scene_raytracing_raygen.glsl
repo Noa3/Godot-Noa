@@ -561,6 +561,29 @@ void main() {
 		sky_color = radiance_octmap_sample(sky_uv, 0.0);
 		sky_color *= scene_data_block.data.IBL_exposure_normalization;
 
+		if (get_total_bounces(ps.packed_bounces_flags) == 0u && rt_params[RT_PARAM_BACKGROUND_COLOR >> 2].w > 0.5) {
+			// A plain colour background: the camera sees that colour even if a Sky is assigned for lighting.
+			sky_color = rt_params[RT_PARAM_BACKGROUND_COLOR >> 2].rgb;
+		} else if (get_total_bounces(ps.packed_bounces_flags) > 0u) {
+			// Indirect light follows the rasterizer's environment settings, not just the sky texture: a diffuse bounce
+			// sees the ambient (colour mixed with the sky by the sky contribution), a specular bounce the reflection
+			// source. Without a Sky resource the texture is black, so colour ambient still lights the scene.
+			uint env_flags = scene_data_block.data.flags;
+			vec4 ambient_color_energy = scene_data_block.data.ambient_light_color_energy;
+			if ((ps.packed_bounces_flags & LAST_BOUNCE_DIFFUSE_FLAG) != 0u) {
+				vec3 ambient = vec3(0.0);
+				if ((env_flags & SCENE_DATA_FLAGS_USE_AMBIENT_LIGHT) != 0u) {
+					ambient = ambient_color_energy.rgb;
+					if ((env_flags & SCENE_DATA_FLAGS_USE_AMBIENT_CUBEMAP) != 0u) {
+						ambient = mix(ambient, sky_color * ambient_color_energy.a, scene_data_block.data.ambient_color_sky_mix);
+					}
+				}
+				sky_color = ambient;
+			} else if ((env_flags & SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP) == 0u) {
+				sky_color = (env_flags & SCENE_DATA_FLAGS_USE_REFLECTION_COLOR) != 0u ? scene_data_block.data.reflection_color : vec3(0.0);
+			}
+		}
+
 		if ((RT_FLAGS & RT_FLAG_FOG_ENABLED) != 0u) {
 			vec3 fog_color = scene_data_block.data.fog_light_color;
 
@@ -753,16 +776,24 @@ void main() {
 	m.emissive = emission * scene_data_block.data.emissive_exposure_normalization;
 	m.emission_indirect = emission_indirect;
 	m.backlight = backlight;
-	if (sss_strength > 0.0) {
-		m.backlight += rt_sss_backlight(albedo, sss_strength, (rt_entry_material_flags(h.geometry_idx) & RT_MAT_FLAG_SSS_SKIN) != 0u);
-	}
+	m.sss_strength = sss_strength;
 	m.transmittance_color = transmittance_color;
 	m.transmittance_depth = transmittance_depth;
 	m.transmittance_boost = transmittance_boost;
 	m.clearcoat = clearcoat;
 	m.clearcoat_roughness = clearcoat_roughness;
 	m.rim = rim;
+	m.ao = clamp(ao, 0.0, 1.0);
+	m.ao_light_affect = clamp(ao_light_affect, 0.0, 1.0);
 	m.rim_tint = rim_tint;
+	m.anisotropy = anisotropy;
+	m.anisotropy_flow = anisotropy_flow;
+#ifdef RT_STRAND_HAIR
+	m.hair_a = rt_hair_a;
+	m.hair_b = rt_hair_b;
+	m.hair_c = rt_hair_c;
+	m.hair_tangent = rt_hair_strand_tangent(h.tangent);
+#endif
 	// view space -> world space
 	mat3 view_to_world = mat3(inv_view_matrix);
 	m.normal = normalize(view_to_world * normal);
@@ -858,14 +889,27 @@ void main() {
 	m.emissive = emissive;
 	m.emission_indirect = mat.emission_indirect;
 	m.normal = final_normal;
-	m.backlight = rt_material_backlight(mat, albedo);
+	m.backlight = mat.backlight_color;
+	m.sss_strength = mat.subsurface_strength;
 	m.transmittance_color = mat.transmittance_color;
 	m.transmittance_depth = mat.transmittance_depth;
 	m.transmittance_boost = mat.transmittance_boost;
 	m.clearcoat = mat.clearcoat;
 	m.clearcoat_roughness = mat.clearcoat_roughness;
 	m.rim = mat.rim;
+	m.ao = clamp(material_ao(mat, muv), 0.0, 1.0);
+	m.ao_light_affect = clamp(mat.ao_light_affect, 0.0, 1.0);
 	m.rim_tint = mat.rim_tint;
+	m.glass_ior = mat.glass_ior;
+	if (mat.anisotropy != 0.0) {
+		// Flowmap like the generated fragment code: .rga with b the strength; the flat default is (1, 0.5, 1).
+		vec3 flow_tex = vec3(1.0, 0.5, 1.0);
+		if (rt_texture_index(mat.anisotropy_flowmap_texture) != 0u) {
+			flow_tex = material_uv_sample(mat.anisotropy_flowmap_texture, muv, mat.flags).rga;
+		}
+		m.anisotropy = mat.anisotropy * flow_tex.b;
+		m.anisotropy_flow = flow_tex.rg * 2.0 - 1.0;
+	}
 
 	// Proximity/distance fade (BaseMaterial3D feature, mirrors raster).
 	if ((mat.flags & (RT_MAT_FLAG_PROXIMITY_FADE | RT_MAT_FLAG_DISTANCE_FADE)) != 0u) {
@@ -938,6 +982,14 @@ void main() {
 #include "raytracing_hit_inc.glsl"
 
 layout(location = 0) rayPayloadInEXT PathPayload payload;
+
+// Random number for stochastic alpha coverage (alpha hash). The ray's random state differs per pixel, sample and
+// frame; the primitive keeps layers of one ray apart.
+float rt_any_hit_random() {
+	PathState hash_ps = path_unpack(payload);
+	uint hash_state = pcg_hash(hash_ps.rng_state ^ pcg_hash(uint(gl_PrimitiveID) + 1u));
+	return float(hash_state >> 8u) * (1.0 / 16777216.0);
+}
 
 // clang-format off
 layout(set = 0, binding = 3, std430) readonly buffer GeometryBuffer {
@@ -1020,6 +1072,10 @@ void main() {
 	hit_alpha = alpha;
 	hit_tint = clamp(albedo, vec3(0.0), vec3(1.0));
 	scissor_threshold = alpha_scissor_threshold;
+	if (alpha_hash_scale >= 0.0) {
+		// ALPHA_HASH_SCALE: stochastic coverage, a pixel stays with probability alpha.
+		scissor_threshold = max(rt_any_hit_random(), 1.0 / 255.0);
+	}
 #else
 	// HG0: StandardMaterial3D alpha evaluation.
 	{
@@ -1035,6 +1091,9 @@ void main() {
 		vec4 albedo_tex = material_uv_sample(mat.albedo_texture, muv, mat.flags);
 		hit_alpha = albedo_tex.a * mat.albedo_color.a;
 		hit_tint = clamp(albedo_tex.rgb * mat.albedo_color.rgb, vec3(0.0), vec3(1.0));
+		if (!transparent) {
+			scissor_threshold = rt_alpha_cutoff(mat, rt_any_hit_random());
+		}
 	}
 #endif
 	hit_alpha = rt_entry_alpha(mat, hit_alpha, scissor_threshold >= 0.0 ? scissor_threshold : 0.5);

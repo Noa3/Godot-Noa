@@ -167,8 +167,12 @@ struct MaterialData {
 	uint detail_blend_mode; // 0 mix, 1 add, 2 sub, 3 mul.
 	float rim; // BaseMaterial3D rim, 0 = off.
 	float rim_tint;
-	float rim_padding0;
-	float rim_padding1;
+	float anisotropy; // BaseMaterial3D anisotropy ratio, 0 = off.
+	uint anisotropy_flowmap_texture;
+	float alpha_scissor_threshold; // -1 = not a scissor material.
+	float alpha_hash_scale; // 0 = not a hash material.
+	float glass_ior; // 0 = not glass.
+	float ao_light_affect; // BaseMaterial3D ao_light_affect: how much the AO texture also darkens direct light.
 };
 
 // Bindless index of a MaterialData *_texture.
@@ -195,18 +199,13 @@ float rt_entry_alpha(MaterialData p_mat, float p_alpha, float p_scissor_threshol
 	return p_alpha * rt_instance_alpha(p_mat);
 }
 
-// Light that leaks past the terminator of a BaseMaterial3D. The path tracer has no screen-space blur, so
-// backlight and subsurface scattering become a soft glow past the terminator. Transmittance is not part of
-// it: it needs the thickness along the light (lights_transmittance_term()).
-vec3 rt_sss_backlight(vec3 p_albedo, float p_strength, bool p_skin) {
-	vec3 tint = p_skin ? vec3(1.0, 0.45, 0.3) : vec3(1.0);
-	return p_albedo * tint * (0.35 * p_strength);
-}
-
-// Backlight of the fixed-function StandardMaterial3D path: its backlight and transmittance colours (folded
-// into backlight_color on the CPU) plus subsurface scattering.
-vec3 rt_material_backlight(MaterialData p_mat, vec3 p_albedo) {
-	return p_mat.backlight_color + rt_sss_backlight(p_albedo, p_mat.subsurface_strength, (p_mat.flags & RT_MAT_FLAG_SSS_SKIN) != 0u);
+// Alpha-test cutoff of the default hit group: the scissor threshold, or for alpha hash a random value in (0, 1) so a
+// pixel stays with probability alpha (like the rasterizer's dithered coverage); 0.5 for anything else.
+float rt_alpha_cutoff(MaterialData p_mat, float p_random) {
+	if (p_mat.alpha_hash_scale > 0.0) {
+		return max(p_random, 1.0 / 255.0);
+	}
+	return p_mat.alpha_scissor_threshold >= 0.0 ? p_mat.alpha_scissor_threshold : 0.5;
 }
 
 // BaseMaterial3D roughness, metallic, specular (x, y, z).

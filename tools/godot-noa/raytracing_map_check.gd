@@ -203,14 +203,23 @@ func _process(_d: float) -> bool:
 	return false
 
 func _report() -> void:
+	# Global brightness differences between the renderers (environment, ambient) must not flag every map, so each ratio
+	# pt / raster is compared with the ratio of the "base" sphere without maps.
+	var base_r: Vector2 = _results["base/0"]
+	var base_p: Vector2 = _results["base/2"]
+	var base_ratio := base_p.x / maxf(base_r.x, 0.0001)
+	print("base ratio pt / raster: %.2f (other rows are judged relative to it)" % base_ratio)
 	var different := 0
 	for v in VARIANTS:
 		var r: Vector2 = _results["%s/0" % v]
 		var p: Vector2 = _results["%s/2" % v]
-		var mean_rel := absf(p.x - r.x) / maxf(r.x, 0.01)
-		var con_rel := absf(p.y - r.y) / maxf(r.y, 0.01)
+		var ratio := p.x / maxf(r.x, 0.0001)
+		var mean_rel := absf(ratio / maxf(base_ratio, 0.0001) - 1.0)
+		var con_ratio := p.y / maxf(r.y, 0.0001)
+		var base_con_ratio := base_p.y / maxf(base_r.y, 0.0001)
+		var con_rel := absf(con_ratio / maxf(base_con_ratio, 0.0001) - 1.0)
 		var ok := mean_rel <= MEAN_TOLERANCE and (r.y < 0.01 or con_rel <= CONTRAST_TOLERANCE)
 		if not ok:
 			different += 1
-		print("%-15s raster mean %.4f contrast %.4f | pt mean %.4f contrast %.4f | %s" % [v, r.x, r.y, p.x, p.y, "OK" if ok else "DIFFERENT"])
+		print("%-15s raster mean %.4f contrast %.4f | pt mean %.4f contrast %.4f | ratio %.2f (rel. to base %+.2f) | %s" % [v, r.x, r.y, p.x, p.y, ratio, ratio / maxf(base_ratio, 0.0001) - 1.0, "OK" if ok else "DIFFERENT"])
 	print("%d of %d DIFFERENT" % [different, VARIANTS.size()])

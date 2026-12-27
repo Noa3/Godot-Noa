@@ -253,9 +253,17 @@ struct alignas(16) RT_MaterialData {
 	uint32_t detail_blend_mode; // BaseMaterial3D::BlendMode of the detail albedo: 0 mix, 1 add, 2 sub, 3 mul.
 	float rim; // BaseMaterial3D rim, 0 = off.
 	float rim_tint;
-	float rim_padding[2];
+	float anisotropy; // BaseMaterial3D anisotropy ratio, 0 = off.
+	struct { // texture_flowmap (rg = flow, b = strength; index 0 = the flat default).
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} anisotropy_flowmap_texture;
+	float alpha_scissor_threshold; // BaseMaterial3D alpha scissor threshold, -1 = not a scissor material.
+	float alpha_hash_scale; // BaseMaterial3D alpha hash scale, 0 = not a hash material.
+	float glass_ior; // Index of refraction of a BaseMaterial3D with refraction, 0 = not glass.
+	float ao_light_affect; // BaseMaterial3D ao_light_affect: how much the AO texture also darkens direct light.
 };
-static_assert(sizeof(RT_MaterialData) == 224, "RT_MaterialData must be 224 bytes for std430, with every bitfield struct in one uint");
+static_assert(sizeof(RT_MaterialData) == 240, "RT_MaterialData must be 240 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");
 
 // p_value clamped to [0, 1] as GLSL unpackUnorm4x8() reads one byte.
@@ -1182,7 +1190,8 @@ struct RTViewportState {
 
 	// Set per frame: the screen-space sky texture was drawn and primary-ray
 	// misses should read it instead of the prefiltered radiance octmap.
-	bool sky_screen_enabled = false;
+	float background_color[4] = { 0, 0, 0, 0 }; // rgb in linear, a = 1 when the visible background is a plain colour.
+		bool sky_screen_enabled = false;
 };
 
 class RenderRaytracing {

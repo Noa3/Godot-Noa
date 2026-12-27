@@ -2549,6 +2549,7 @@ void RenderingServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("light_directional_set_shadow_mode", "light", "mode"), &RenderingServer::light_directional_set_shadow_mode);
 	ClassDB::bind_method(D_METHOD("light_directional_set_blend_splits", "light", "enable"), &RenderingServer::light_directional_set_blend_splits);
+	ClassDB::bind_method(D_METHOD("light_directional_set_split_mode", "light", "mode"), &RenderingServer::light_directional_set_split_mode);
 	ClassDB::bind_method(D_METHOD("light_directional_set_sky_mode", "light", "mode"), &RenderingServer::light_directional_set_sky_mode);
 
 	ClassDB::bind_method(D_METHOD("light_area_set_size", "light", "size"), &RenderingServer::light_area_set_size);
@@ -2607,6 +2608,10 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_2_SPLITS);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS);
+
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_MANUAL);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_AUTOMATIC);
 
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_ONLY);
@@ -3796,12 +3801,19 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/contact_shadow/shadow_length", PROPERTY_HINT_ENUM, "Short (Fast),Medium (Average),Long (Slow)"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadow/surface_thickness", PROPERTY_HINT_RANGE, "0.001,0.1,0.001"), 0.01);
 
+	// Godot-Noa: shadows beyond the directional shadow distance, traced through the SDFGI distance field.
+	GLOBAL_DEF("rendering/lights_and_shadows/sdf_far_shadows/enabled", false);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/sdf_far_shadows/max_distance", PROPERTY_HINT_RANGE, "10,10000,1,or_greater,suffix:m"), 1000.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/sdf_far_shadows/softness", PROPERTY_HINT_RANGE, "0.1,20,0.1,suffix:°"), 2.0);
+	GLOBAL_DEF("rendering/lights_and_shadows/sdf_far_shadows/use_proxies", true);
+
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/size", PROPERTY_HINT_RANGE, "256,16384"), 4096);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/size.mobile", 2048);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile", 0);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/16_bits", true);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/narrow_split_blend"), false);
+	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/automatic_splits", false);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);
@@ -3817,6 +3829,7 @@ void RenderingServer::init() {
 	// Number of commands that can be drawn per frame.
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/gl_compatibility/item_buffer_size", PROPERTY_HINT_RANGE, "128,1048576,1"), 16384);
 	GLOBAL_DEF_RST("rendering/gl_compatibility/linear_shadowed_light_sum", false);
+	GLOBAL_DEF_RST("rendering/gl_compatibility/hdr_look", false);
 
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/enabled", true);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/compress", true);
@@ -3933,6 +3946,21 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/probe_ray_count", PROPERTY_HINT_ENUM, "8 (Fastest),16,32,64,96,128 (Slowest)"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_converge", PROPERTY_HINT_ENUM, "5 (Less Latency but Lower Quality),10,15,20,25,30 (More Latency but Higher Quality)"), 5);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_update_lights", PROPERTY_HINT_ENUM, "1 (Slower),2,4,8,16 (Faster)"), 2);
+
+	// BBLight (Godot-Noa): extensions to SDFGI. Off by default, so existing projects look the same.
+	GLOBAL_DEF("rendering/global_illumination/bblight/enabled", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/quality", PROPERTY_HINT_ENUM, "Low,Medium,High,Ultra"), 1);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/strength", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
+	// RT probes: the probe rays are traced against the scene's ray tracing structure (Off, Auto = only on hardware ray tracing, On = also on software renderers). Off by default.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes", PROPERTY_HINT_ENUM, "Off,Auto,On"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes_shading", PROPERTY_HINT_ENUM, "Cached,Direct"), 1);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes_dynamic_interval", PROPERTY_HINT_RANGE, "1,16,1"), 4);
+	GLOBAL_DEF("rendering/global_illumination/bblight/dynamic_objects", false);
+	GLOBAL_DEF("rendering/global_illumination/bblight/bounce_light", true);
+	GLOBAL_DEF("rendering/global_illumination/bblight/auto_proxies", true);
+	GLOBAL_DEF("rendering/global_illumination/bblight/mesh_fields", true);
+	GLOBAL_DEF("rendering/global_illumination/bblight/bake_fields_at_runtime", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/field_memory_mb", PROPERTY_HINT_RANGE, "1,256,1"), 16);
 
 	GLOBAL_DEF_RST("rendering/environment/fog/use_legacy_blending", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_size", PROPERTY_HINT_RANGE, "16,512,1"), 64);

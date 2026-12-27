@@ -106,6 +106,11 @@ func test_window() -> void:
 	var slider_max := slider.max_value
 	slider.value = slider_max
 	check(is_equal_approx(studio.view.figure.get_parameter(pid), slider_max), "a slider drives the figure")
+	# The deformation check leaves the figure on screen as it is.
+	var shown := studio.view.figure.get_parameter(pid)
+	var report := studio.check_deformation({"quick": true})
+	check(report["ok"] and report["poses"] > 5, "the Studio's deformation check runs and passes for Pomi")
+	check(is_equal_approx(studio.view.figure.get_parameter(pid), shown), "and does not move the sliders of the figure on screen")
 	# Hiding.
 	var mesh_id := ""
 	for n: Dictionary in doc.document["nodes"]:

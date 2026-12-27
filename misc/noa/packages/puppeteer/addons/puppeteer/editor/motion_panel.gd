@@ -265,6 +265,11 @@ func _set_playing(on: bool) -> void:
 	set_process(on)
 
 
+## Stops a running preview (the Studio does it when another tab is opened or another figure is loaded).
+func stop_preview() -> void:
+	_stop_preview()
+
+
 func _stop_preview() -> void:
 	if _playing and _player != null and is_instance_valid(_player):
 		_player.stop()

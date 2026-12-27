@@ -30,6 +30,7 @@ namespace GodotTools.Build
             var startInfo = new ProcessStartInfo(dotnetPath);
 
             BuildArguments(buildInfo, startInfo.ArgumentList, editorSettings);
+            BundledNuGet.Apply(startInfo, startInfo.ArgumentList);
 
             string launchMessage = startInfo.GetCommandLineDisplay(new StringBuilder("Running: ")).ToString();
             stdOutHandler?.Invoke(launchMessage);
@@ -101,6 +102,7 @@ namespace GodotTools.Build
             var startInfo = new ProcessStartInfo(dotnetPath);
 
             BuildPublishArguments(buildInfo, startInfo.ArgumentList, editorSettings);
+            BundledNuGet.Apply(startInfo, startInfo.ArgumentList);
 
             string launchMessage = startInfo.GetCommandLineDisplay(new StringBuilder("Running: ")).ToString();
             stdOutHandler?.Invoke(launchMessage);

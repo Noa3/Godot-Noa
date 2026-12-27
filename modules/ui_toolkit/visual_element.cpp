@@ -73,7 +73,7 @@ void VisualElement::cleanup() {
 }
 
 const UIComputedStyle &VisualElement::_self_style() const {
-	const Ref<UIComputedStyle> s = Element::get_style(this);
+	const Ref<UIComputedStyle> s = Element::get_displayed_style(this);
 	if (s.is_valid()) {
 		return *s.ptr();
 	}
@@ -195,7 +195,7 @@ void VisualElement::_measure_children(Vector<Item> &r_items, Vector<Item> &r_abs
 		}
 		Item item;
 		item.control = c;
-		item.style = Element::get_style(c);
+		item.style = Element::get_displayed_style(c);
 		if (item.style.is_null()) {
 			item.style = _default_style();
 		}
@@ -436,6 +436,7 @@ void VisualElement::_layout() {
 			const float cross_pos = cross_cursor + cross_offset + it.margin_cross_start;
 			const Rect2 rect = row ? Rect2(content.position + Point2(main_pos, cross_pos), Size2(it.main, cross_size)) : Rect2(content.position + Point2(cross_pos, main_pos), Size2(cross_size, it.main));
 			fit_child_in_rect(it.control, rect);
+			_apply_transform(it.control, *it.style.ptr(), rect.size);
 			main_cursor += it.outer_main() + main_gap + extra;
 		}
 		cross_cursor += lc + cross_gap;
@@ -468,9 +469,25 @@ void VisualElement::_layout() {
 			y = padding_box.size.y - bottom - h;
 		}
 		fit_child_in_rect(it.control, Rect2(padding_box.position + Point2(x, y), Size2(w, h)));
+		_apply_transform(it.control, s, Size2(w, h));
 	}
 
 	layout_in_progress = false;
+}
+
+// `translate`, `rotate`, `scale` and `transform-origin` move and turn the element after layout, so siblings stay where they
+// are, like in Unity. Godot's fit_child_in_rect has just reset rotation and scale.
+void VisualElement::_apply_transform(Control *p_control, const UIComputedStyle &p_style, const Size2 &p_size) {
+	const bool moved = p_style.translate[0].value != 0.0f || p_style.translate[1].value != 0.0f;
+	if (!moved && p_style.rotate == 0.0f && p_style.scale[0] == 1.0f && p_style.scale[1] == 1.0f) {
+		return;
+	}
+	if (moved) {
+		p_control->set_position(p_control->get_position() + Vector2(p_style.translate[0].resolve(p_size.x), p_style.translate[1].resolve(p_size.y)));
+	}
+	p_control->set_pivot_offset(Vector2(p_style.transform_origin[0].resolve(p_size.x, p_size.x * 0.5f), p_style.transform_origin[1].resolve(p_size.y, p_size.y * 0.5f)));
+	p_control->set_rotation(Math::deg_to_rad(p_style.rotate));
+	p_control->set_scale(Vector2(p_style.scale[0], p_style.scale[1]));
 }
 
 void VisualElement::_queue_restyle() {

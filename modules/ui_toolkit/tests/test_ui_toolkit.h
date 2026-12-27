@@ -35,11 +35,13 @@
 #include "../ui_list_view.h"
 #include "../ui_style.h"
 #include "../ui_style_engine.h"
+#include "../ui_transitions.h"
 #include "../uss_sheet.h"
 #include "../visual_element.h"
 #include "../visual_tree_asset.h"
 
 #include "core/object/callable_mp.h"
+#include "core/os/os.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/label.h"
@@ -694,6 +696,149 @@ TEST_CASE("[UIToolkit][SceneTree] Binding from code, converters, and bound ListV
 	REQUIRE(shown != nullptr);
 	CHECK(Object::cast_to<Label>(shown->find_child("n", true, false))->get_text() == "entry 40");
 
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit] Transform, transition and text declarations") {
+	UIComputedStyle s;
+	DeclarationContext ctx;
+	String error;
+	CHECK(apply_declaration(s, "translate", "10px 20%", ctx, error));
+	CHECK(s.translate[0].unit == Length::PX);
+	CHECK(s.translate[1].unit == Length::PERCENT);
+	CHECK(apply_declaration(s, "rotate", "0.25turn", ctx, error));
+	CHECK(s.rotate == doctest::Approx(90.0));
+	CHECK(apply_declaration(s, "rotate", "3.14159rad", ctx, error));
+	CHECK(s.rotate == doctest::Approx(180.0).epsilon(0.001));
+	CHECK(apply_declaration(s, "scale", "1.5", ctx, error));
+	CHECK(s.scale[1] == 1.5f);
+	CHECK(apply_declaration(s, "scale", "2 3", ctx, error));
+	CHECK(s.scale[0] == 2.0f);
+	CHECK(s.scale[1] == 3.0f);
+	CHECK(apply_declaration(s, "transform-origin", "left top", ctx, error));
+	CHECK(s.transform_origin[0].value == 0.0f);
+	CHECK(apply_declaration(s, "transform-origin", "10px 50%", ctx, error));
+	CHECK(s.transform_origin[0].unit == Length::PX);
+	CHECK_FALSE(apply_declaration(s, "rotate", "sideways", ctx, error));
+
+	CHECK(apply_declaration(s, "transition", "opacity 0.3s ease-out 100ms, scale 200ms linear", ctx, error));
+	const Vector<Transition> t = s.get_transitions();
+	REQUIRE(t.size() == 2);
+	CHECK(t[0].property == "opacity");
+	CHECK(t[0].duration == doctest::Approx(0.3));
+	CHECK(t[0].delay == doctest::Approx(0.1));
+	CHECK(t[0].easing == "ease-out");
+	CHECK(t[1].property == "scale");
+	CHECK(t[1].duration == doctest::Approx(0.2));
+	CHECK(apply_declaration(s, "transition-property", "all", ctx, error));
+	CHECK(apply_declaration(s, "transition-duration", "1s", ctx, error));
+	CHECK(s.get_transitions().size() == 1);
+	CHECK(s.get_transitions()[0].property == "all");
+	CHECK(s.get_transitions()[0].duration == doctest::Approx(1.0));
+	CHECK_FALSE(apply_declaration(s, "transition-timing-function", "wobbly", ctx, error));
+
+	CHECK(apply_declaration(s, "text-shadow", "2px 3px 1px #000000", ctx, error));
+	CHECK(s.text_shadow_offset == Vector2(2, 3));
+	CHECK(s.text_shadow_color.a == 1.0f);
+	CHECK(apply_declaration(s, "-unity-text-outline", "2px red", ctx, error));
+	CHECK(s.text_outline_width == 2.0f);
+	CHECK(apply_declaration(s, "text-overflow", "ellipsis", ctx, error));
+	CHECK(s.text_overflow_ellipsis);
+
+	CHECK(Transitions::ease("linear", 0.25f) == doctest::Approx(0.25));
+	CHECK(Transitions::ease("ease", 0.0f) == doctest::Approx(0.0).epsilon(0.01));
+	CHECK(Transitions::ease("ease", 1.0f) == doctest::Approx(1.0).epsilon(0.01));
+	CHECK(Transitions::ease("ease-in", 0.5f) < 0.5f);
+	CHECK(Transitions::ease("ease-out", 0.5f) > 0.5f);
+	CHECK(Transitions::ease("ease-out-bounce", 1.0f) == doctest::Approx(1.0));
+	CHECK(Transitions::ease("cubic-bezier(0,0,1,1)", 0.3f) == doctest::Approx(0.3).epsilon(0.01));
+}
+
+TEST_CASE("[UIToolkit][SceneTree] Transforms apply after layout and do not move siblings") {
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Element::set_inline_style(root, "flex-direction: row; width: 300px; height: 100px");
+	VisualElement *a = _box(root, "width: 50px; height: 50px; translate: 10px 5px; scale: 2; rotate: 90deg");
+	VisualElement *b = _box(root, "width: 50px; height: 50px");
+	StyleEngine::restyle(root);
+	root->set_size(Size2(300, 100));
+	SceneTree::get_singleton()->process(0);
+
+	CHECK(a->get_position().x == doctest::Approx(10));
+	CHECK(a->get_position().y == doctest::Approx(5));
+	CHECK(a->get_scale().x == doctest::Approx(2));
+	CHECK(a->get_rotation() == doctest::Approx(Math::PI / 2).epsilon(0.001));
+	CHECK_MESSAGE(a->get_pivot_offset().is_equal_approx(Vector2(25, 25)), "The origin defaults to the center.");
+	CHECK_MESSAGE(b->get_position().x == doctest::Approx(50), "The sibling stays where the layout put it.");
+	CHECK(b->get_scale().x == doctest::Approx(1));
+
+	Element::set_inline_style(a, "width: 50px; height: 50px");
+	StyleEngine::restyle(root);
+	SceneTree::get_singleton()->process(0);
+	CHECK(a->get_position().x == doctest::Approx(0));
+	CHECK(a->get_rotation() == doctest::Approx(0));
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] Transitions animate to the target and land on it") {
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse(".box { opacity: 1; transition: opacity 0.2s linear, translate 0.2s linear; }\n.box:hover { opacity: 0.2; translate: 100px 0; }");
+	Element::add_style_sheet(root, sheet);
+	VisualElement *box = _box(root, "width: 50px; height: 50px");
+	Element::add_class(box, "box");
+	StyleEngine::restyle(root);
+	root->set_size(Size2(300, 100));
+	SceneTree::get_singleton()->process(0);
+	CHECK(box->get_modulate().a == doctest::Approx(1));
+	CHECK_FALSE(Transitions::is_animating(box));
+
+	Element::set_state_bit(box, STATE_HOVER, true);
+	StyleEngine::restyle(box);
+	CHECK(Transitions::is_animating(box));
+	CHECK_MESSAGE(box->get_modulate().a > 0.9f, "The animation starts at the old value.");
+	const Ref<UIComputedStyle> target = Element::get_style(box);
+	CHECK_MESSAGE(target->opacity == doctest::Approx(0.2), "The computed style is the target, the displayed one is interpolated.");
+
+	OS::get_singleton()->delay_usec(100000);
+	Transitions::tick();
+	const float mid = box->get_modulate().a;
+	CHECK(mid < 0.9f);
+	CHECK(mid > 0.2f);
+
+	OS::get_singleton()->delay_usec(150000);
+	Transitions::tick();
+	CHECK(box->get_modulate().a == doctest::Approx(0.2));
+	CHECK_FALSE(Transitions::is_animating(box));
+	SceneTree::get_singleton()->process(0);
+	CHECK(box->get_position().x == doctest::Approx(100));
+
+	// Hover ends: it animates back, and a new hover in the middle restarts from the current value.
+	Element::set_state_bit(box, STATE_HOVER, false);
+	StyleEngine::restyle(box);
+	CHECK(Transitions::is_animating(box));
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] State pseudo-classes work for elements created in code") {
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse("Button { opacity: 1; }\nButton:focus { opacity: 0.5; }");
+	Element::add_style_sheet(root, sheet);
+	Button *button = memnew(Button);
+	Element::set_type(button, "Button");
+	button->set_focus_mode(Control::FOCUS_ALL);
+	root->add_child(button);
+	StyleEngine::restyle(root);
+	root->set_size(Size2(100, 100));
+	CHECK(button->get_modulate().a == doctest::Approx(1));
+	button->grab_focus();
+	SceneTree::get_singleton()->process(0);
+	CHECK_MESSAGE(button->get_modulate().a == doctest::Approx(0.5), "focus_entered restyles the element.");
 	memdelete(root);
 }
 

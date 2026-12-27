@@ -36,6 +36,8 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/viewport.h"
+#include "scene/main/window.h"
+#include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server_enums.h"
 
 using namespace UITK;
@@ -67,6 +69,21 @@ void PanelSettings::set_match(float p_match) {
 	emit_changed();
 }
 
+void PanelSettings::set_reference_dpi(float p_dpi) {
+	reference_dpi = MAX(1.0f, p_dpi);
+	emit_changed();
+}
+
+void PanelSettings::set_fallback_dpi(float p_dpi) {
+	fallback_dpi = MAX(1.0f, p_dpi);
+	emit_changed();
+}
+
+void PanelSettings::set_use_safe_area(bool p_enable) {
+	use_safe_area = p_enable;
+	emit_changed();
+}
+
 void PanelSettings::set_theme_style_sheet(const Ref<StyleSheet> &p_sheet) {
 	theme_style_sheet = p_sheet;
 	emit_changed();
@@ -75,6 +92,15 @@ void PanelSettings::set_theme_style_sheet(const Ref<StyleSheet> &p_sheet) {
 float PanelSettings::compute_scale(const Size2 &p_viewport_size) const {
 	if (scale_mode == SCALE_CONSTANT_PIXEL_SIZE) {
 		return scale;
+	}
+	if (scale_mode == SCALE_CONSTANT_PHYSICAL_SIZE) {
+		// Unity: the UI keeps its physical size, so a screen with twice the dots per inch doubles the scale.
+		DisplayServer *ds = DisplayServer::get_singleton();
+		float dpi = ds != nullptr ? (float)ds->screen_get_dpi() : 0.0f;
+		if (dpi <= 0.0f) {
+			dpi = fallback_dpi;
+		}
+		return MAX(0.01f, dpi / reference_dpi);
 	}
 	const float sx = p_viewport_size.x / reference_resolution.x;
 	const float sy = p_viewport_size.y / reference_resolution.y;
@@ -105,17 +131,27 @@ void PanelSettings::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_match"), &PanelSettings::get_match);
 	ClassDB::bind_method(D_METHOD("set_theme_style_sheet", "style_sheet"), &PanelSettings::set_theme_style_sheet);
 	ClassDB::bind_method(D_METHOD("get_theme_style_sheet"), &PanelSettings::get_theme_style_sheet);
+	ClassDB::bind_method(D_METHOD("set_reference_dpi", "dpi"), &PanelSettings::set_reference_dpi);
+	ClassDB::bind_method(D_METHOD("get_reference_dpi"), &PanelSettings::get_reference_dpi);
+	ClassDB::bind_method(D_METHOD("set_fallback_dpi", "dpi"), &PanelSettings::set_fallback_dpi);
+	ClassDB::bind_method(D_METHOD("get_fallback_dpi"), &PanelSettings::get_fallback_dpi);
+	ClassDB::bind_method(D_METHOD("set_use_safe_area", "enable"), &PanelSettings::set_use_safe_area);
+	ClassDB::bind_method(D_METHOD("get_use_safe_area"), &PanelSettings::get_use_safe_area);
 	ClassDB::bind_method(D_METHOD("compute_scale", "viewport_size"), &PanelSettings::compute_scale);
 
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "scale_mode", PROPERTY_HINT_ENUM, "Constant Pixel Size,Scale With Screen Size"), "set_scale_mode", "get_scale_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "scale_mode", PROPERTY_HINT_ENUM, "Constant Pixel Size,Scale With Screen Size,Constant Physical Size"), "set_scale_mode", "get_scale_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "scale", PROPERTY_HINT_RANGE, "0.1,8,0.01,or_greater"), "set_scale", "get_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "reference_resolution"), "set_reference_resolution", "get_reference_resolution");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "screen_match_mode", PROPERTY_HINT_ENUM, "Match Width Or Height,Shrink,Expand"), "set_screen_match_mode", "get_screen_match_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "match", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_match", "get_match");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "reference_dpi", PROPERTY_HINT_RANGE, "1,1000,1,or_greater"), "set_reference_dpi", "get_reference_dpi");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fallback_dpi", PROPERTY_HINT_RANGE, "1,1000,1,or_greater"), "set_fallback_dpi", "get_fallback_dpi");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_safe_area"), "set_use_safe_area", "get_use_safe_area");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "theme_style_sheet", PROPERTY_HINT_RESOURCE_TYPE, "StyleSheet"), "set_theme_style_sheet", "get_theme_style_sheet");
 
 	BIND_ENUM_CONSTANT(SCALE_CONSTANT_PIXEL_SIZE);
 	BIND_ENUM_CONSTANT(SCALE_WITH_SCREEN_SIZE);
+	BIND_ENUM_CONSTANT(SCALE_CONSTANT_PHYSICAL_SIZE);
 	BIND_ENUM_CONSTANT(MATCH_WIDTH_OR_HEIGHT);
 	BIND_ENUM_CONSTANT(MATCH_SHRINK);
 	BIND_ENUM_CONSTANT(MATCH_EXPAND);
@@ -133,15 +169,16 @@ Button { color: #f0f0f0; background-color: #585858; margin: 3px 4px; padding: 3p
 	border-width: 1px; border-color: #303030; border-radius: 3px; -unity-text-align: middle-center; }
 Button:hover { background-color: #676767; }
 Button:active { background-color: #46607c; }
+Button:focus { border-color: #3a79bb; }
 Button:disabled { color: #8a8a8a; background-color: #474747; }
-TextField { color: #f0f0f0; background-color: #2a2a2a; margin: 3px 4px; padding: 2px 4px;
+TextField, IntegerField, LongField, FloatField, DoubleField { color: #f0f0f0; background-color: #2a2a2a; margin: 3px 4px; padding: 2px 4px;
 	border-width: 1px; border-color: #212121; border-radius: 3px; }
-TextField:focus { border-color: #3a79bb; }
-Toggle { color: #d2d2d2; margin: 3px 4px; }
+TextField:focus, IntegerField:focus, LongField:focus, FloatField:focus, DoubleField:focus { border-color: #3a79bb; }
+Toggle, RadioButton { color: #d2d2d2; margin: 3px 4px; }
 Slider { margin: 3px 4px; }
 SliderInt { margin: 3px 4px; }
 ProgressBar { margin: 3px 4px; background-color: #2a2a2a; border-radius: 3px; }
-DropdownField { color: #f0f0f0; background-color: #515151; margin: 3px 4px; padding: 2px 6px;
+DropdownField, EnumField { color: #f0f0f0; background-color: #515151; margin: 3px 4px; padding: 2px 6px;
 	border-width: 1px; border-color: #303030; border-radius: 3px; }
 .unity-box { background-color: #3c3c3c; border-width: 1px; border-color: #232323; padding: 4px; }
 .unity-group-box { margin: 3px 4px; padding: 4px; }
@@ -256,9 +293,33 @@ void UIDocument::_update_scale() {
 	if (panel_settings.is_valid()) {
 		s = panel_settings->compute_scale(get_size());
 	}
+	// Safe area: the margins are given in this node's pixels; the root sits inside them.
+	const Rect2 margins = (panel_settings.is_valid() && panel_settings->get_use_safe_area()) ? _get_safe_margins() : Rect2();
 	root->set_scale(Vector2(s, s));
-	root->set_position(Point2());
-	root->set_size(get_size() / s);
+	root->set_position(margins.position);
+	root->set_size((get_size() - margins.position - margins.size) / s);
+}
+
+// x/y = left/top inset, size.x/y = right/bottom inset.
+Rect2 UIDocument::_get_safe_margins() const {
+	DisplayServer *ds = DisplayServer::get_singleton();
+	if (ds == nullptr || !is_inside_tree()) {
+		return Rect2();
+	}
+	const Window *window = get_window();
+	if (window == nullptr) {
+		return Rect2();
+	}
+	const Rect2i safe = ds->get_display_safe_area();
+	const int screen = window->get_current_screen();
+	const Rect2i screen_rect(ds->screen_get_position(screen), ds->screen_get_size(screen));
+	if (safe.size.x <= 0 || safe.size.y <= 0 || screen_rect.size.x <= 0 || screen_rect.size.y <= 0) {
+		return Rect2();
+	}
+	const Vector2 to_node = get_size() / Vector2(screen_rect.size);
+	const Vector2 top_left = Vector2(MAX(0, safe.position.x - screen_rect.position.x), MAX(0, safe.position.y - screen_rect.position.y)) * to_node;
+	const Vector2 bottom_right = Vector2(MAX(0, screen_rect.get_end().x - safe.get_end().x), MAX(0, screen_rect.get_end().y - safe.get_end().y)) * to_node;
+	return Rect2(top_left, bottom_right);
 }
 
 void UIDocument::_notification(int p_what) {

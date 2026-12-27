@@ -49,6 +49,7 @@
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/gui/slider.h"
+#include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/tab_container.h"
 #include "scene/gui/text_edit.h"
@@ -205,6 +206,7 @@ static bool _attr_bool(const String &p_value, bool p_default) {
 }
 
 static void _hook_states(Control *p_control, VisualElement *p_state_root) {
+	Element::set_states_hooked(p_control);
 	const ObjectID id = p_control->get_instance_id();
 	auto bind = [&](const StringName &p_signal, int p_bit, bool p_on) {
 		p_control->connect(p_signal, callable_mp(p_state_root, &VisualElement::_element_state_changed).bind((uint64_t)id, p_bit, p_on));
@@ -310,6 +312,58 @@ static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const Strin
 		OptionButton *ob = memnew(OptionButton);
 		for (const String &choice : attr("choices").split(",")) {
 			ob->add_item(choice.strip_edges());
+		}
+		if (attr("index").is_valid_int() && ob->get_item_count() > 0) {
+			ob->select(CLAMP(attr("index").to_int(), 0, ob->get_item_count() - 1));
+		}
+		c = ob;
+	} else if (p_tag == "RadioButton") {
+		CheckBox *cb = memnew(CheckBox);
+		cb->set_text(attr("label", attr("text")));
+		cb->set_pressed_no_signal(_attr_bool(attr("value"), false));
+		Element::add_class(cb, "unity-radio-button");
+		c = cb;
+	} else if (p_tag == "RadioButtonGroup") {
+		VisualElement *group_element = memnew(VisualElement);
+		Element::add_class(group_element, "unity-radio-button-group");
+		Ref<ButtonGroup> group;
+		group.instantiate();
+		group_element->set_meta("_uitk_radio_group", group);
+		const int selected = attr("value", "-1").to_int();
+		int index = 0;
+		if (has("choices")) {
+			for (const String &choice : attr("choices").split(",")) {
+				CheckBox *cb = memnew(CheckBox);
+				cb->set_text(choice.strip_edges());
+				cb->set_button_group(group);
+				Element::set_type(cb, "RadioButton");
+				Element::add_class(cb, "unity-radio-button");
+				group_element->add_child(cb);
+				cb->set_pressed_no_signal(index == selected);
+				index++;
+			}
+		}
+		c = group_element;
+	} else if (p_tag == "IntegerField" || p_tag == "LongField" || p_tag == "FloatField" || p_tag == "DoubleField") {
+		SpinBox *sb = memnew(SpinBox);
+		const bool is_int = p_tag == "IntegerField" || p_tag == "LongField";
+		sb->set_min(-1e12);
+		sb->set_max(1e12);
+		sb->set_step(is_int ? 1.0 : 0.0001);
+		sb->set_update_on_text_changed(true);
+		sb->set_value_no_signal(attr("value", "0").to_float());
+		sb->set_editable(!_attr_bool(attr("readonly"), false));
+		c = sb;
+		if (has("label")) {
+			r_warnings.push_back(vformat("The 'label' attribute of %s is not supported yet", p_tag));
+		}
+	} else if (p_tag == "EnumField") {
+		OptionButton *ob = memnew(OptionButton);
+		for (const String &choice : attr("choices").split(",", false)) {
+			ob->add_item(choice.strip_edges());
+		}
+		if (has("type") && attr("choices").is_empty()) {
+			r_warnings.push_back("EnumField 'type' cannot be resolved from UXML; set the entries with the 'choices' attribute or from code");
 		}
 		if (attr("index").is_valid_int() && ob->get_item_count() > 0) {
 			ob->select(CLAMP(attr("index").to_int(), 0, ob->get_item_count() - 1));
@@ -426,6 +480,12 @@ Control *VisualTreeAsset::_build_element(int p_index, Control *p_parent_content,
 		_report(w, node.line);
 	}
 
+	for (const char *unsupported : { "tabindex", "delegates-focus", "language-direction", "usage-hints", "data-source-type" }) {
+		if (attrs.has(unsupported)) {
+			_report(vformat("The '%s' attribute of <%s> is not supported and was ignored", unsupported, node.tag), node.line);
+		}
+	}
+
 	Element::set_type(c, node.tag == "TemplateContainer" ? String("TemplateContainer") : node.tag);
 	if (attrs.has("name")) {
 		Element::set_name(c, attrs["name"]);
@@ -481,6 +541,11 @@ Control *VisualTreeAsset::_build_element(int p_index, Control *p_parent_content,
 	c->set_meta(META_ASSET, (uint64_t)get_instance_id());
 	c->set_meta(META_NODE, p_index);
 #endif
+	if (node.tag == "RadioButton" && p_parent_content->has_meta("_uitk_radio_group")) {
+		if (CheckBox *radio = Object::cast_to<CheckBox>(c)) {
+			radio->set_button_group(Ref<ButtonGroup>(p_parent_content->get_meta("_uitk_radio_group")));
+		}
+	}
 	p_parent_content->add_child(c);
 	_hook_states(c, p_state_root);
 	_build_children(p_index, c, content, p_overrides, p_state_root);

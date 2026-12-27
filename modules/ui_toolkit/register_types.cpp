@@ -37,6 +37,7 @@
 #include "ui_resource_loader.h"
 #include "ui_style.h"
 #include "ui_style_engine.h"
+#include "ui_transitions.h"
 #include "uss_sheet.h"
 #include "visual_element.h"
 #include "visual_tree_asset.h"
@@ -80,6 +81,7 @@ void uninitialize_ui_toolkit_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	UITK::Binding::cleanup();
+	UITK::Transitions::cleanup();
 	UIDocument::cleanup();
 	VisualElement::cleanup();
 	UITK::clear_runtime_data();

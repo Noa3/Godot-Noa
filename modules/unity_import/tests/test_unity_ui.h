@@ -96,13 +96,13 @@ TEST_CASE("[UnityUI] PanelSettings and UIDocument are converted") {
 	CHECK(float(panel->get("match")) == doctest::Approx(0.25));
 	CHECK(warnings.is_empty());
 
-	// Constant physical size has no direct counterpart and says so.
+	// Constant physical size keeps Unity's reference DPI.
 	warnings.clear();
-	Ref<Resource> physical = UnityUIConverter::convert_panel_settings(first_data("--- !u!114 &1\nMonoBehaviour:\n  m_ScaleMode: 1\n  m_Scale: 2\n  m_ReferenceResolution: {x: 800, y: 600}\n  m_RenderMode: 1\n"), String(), warnings);
+	Ref<Resource> physical = UnityUIConverter::convert_panel_settings(first_data("--- !u!114 &1\nMonoBehaviour:\n  m_ScaleMode: 1\n  m_Scale: 2\n  m_ReferenceDpi: 120\n  m_ReferenceResolution: {x: 800, y: 600}\n  m_RenderMode: 1\n"), String(), warnings);
 	REQUIRE(physical.is_valid());
-	CHECK(int(physical->get("scale_mode")) == 0);
-	CHECK(float(physical->get("scale")) == doctest::Approx(2.0));
-	CHECK(warnings.size() == 2); // physical size, world space
+	CHECK(int(physical->get("scale_mode")) == 2);
+	CHECK(float(physical->get("reference_dpi")) == doctest::Approx(120.0));
+	CHECK(warnings.size() == 1); // world space
 
 	const String uxml_path = OS::get_singleton()->get_cache_path().path_join("unity_ui_test.uxml");
 	{

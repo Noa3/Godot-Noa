@@ -61,6 +61,7 @@ class VisualElement : public Container {
 	void _queue_restyle();
 
 	const UITK::UIComputedStyle &_self_style() const;
+	static void _apply_transform(Control *p_control, const UITK::UIComputedStyle &p_style, const Size2 &p_size);
 
 protected:
 	void _notification(int p_what);

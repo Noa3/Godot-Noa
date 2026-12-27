@@ -316,6 +316,7 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	material.hairStrand = true;
 	material.hairA = m.hair_a;
 	material.hairB = m.hair_b;
+	material.hairC = m.hair_c;
 	material.hairTangent = m.hair_tangent;
 #endif
 	material.transmittanceColor = m.transmittance_color;

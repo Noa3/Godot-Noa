@@ -27,6 +27,7 @@ struct MaterialResult {
 #ifdef RT_STRAND_HAIR
 	vec4 hair_a; // Strand hair lobe parameters, see rt_hair_a.
 	vec4 hair_b;
+	vec4 hair_c; // variation, strand id, occlusion
 	vec3 hair_tangent; // Strand direction, root to tip, world space.
 #endif
 };
@@ -56,6 +57,7 @@ MaterialResult default_material_result(vec3 geometry_normal) {
 #ifdef RT_STRAND_HAIR
 	r.hair_a = vec4(0.3, 3.0, 1.0, 1.0);
 	r.hair_b = vec4(1.0, 1.0, 0.5, 0.0);
+	r.hair_c = vec4(0.0, 0.0, 1.0, 0.0);
 	r.hair_tangent = vec3(0.0, 1.0, 0.0);
 #endif
 	return r;

@@ -664,7 +664,7 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	if (r_entry.uses_strand_hair) {
 		// The parameter contract of render_mode rt_strand_hair: uniforms with these names (float, bool for tip_at_v_one) are
 		// read by the strand hair lobe; a missing one keeps the StrandHairMaterial default.
-		for (const char *uniform_name : { "primary_roughness", "cuticle_tilt_degrees", "primary_strength", "transmission_strength", "secondary_strength", "diffuse_strength", "scatter", "shadow_leak", "tip_at_v_one" }) {
+		for (const char *uniform_name : { "primary_roughness", "cuticle_tilt_degrees", "primary_strength", "transmission_strength", "secondary_strength", "diffuse_strength", "scatter", "shadow_leak", "tip_at_v_one", "strand_variation", "occlusion_strength", "occlusion_power" }) {
 			const StringName n = uniform_name;
 			const HashMap<StringName, ShaderLanguage::ShaderNode::Uniform>::ConstIterator u = uniform_sink.find(n);
 			if (u && u->value.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_LOCAL && (u->value.type == ShaderLanguage::TYPE_FLOAT || u->value.type == ShaderLanguage::TYPE_BOOL)) {
@@ -1400,7 +1400,10 @@ SceneShaderRaytracing::PipelineBuildTask *SceneShaderRaytracing::_make_pipeline_
 					uniform_or("primary_strength", "1.0") + ", " + uniform_or("transmission_strength", "1.0") + ");\n" +
 					"rt_hair_b = vec4(" + uniform_or("secondary_strength", "1.0") + ", " + uniform_or("diffuse_strength", "1.0") + ", " +
 					uniform_or("scatter", "0.5") + ", " + uniform_or("shadow_leak", "0.0") + ");\n" +
-					"rt_hair_tip_at_v_one = " + uniform_or("tip_at_v_one", "1.0") + " > 0.5;\n" + fragment_code;
+					"rt_hair_tip_at_v_one = " + uniform_or("tip_at_v_one", "1.0") + " > 0.5;\n" +
+					// c = strand variation, strand id (UV.x, constant along a strand), baked occlusion (vertex colour alpha, 1 = open).
+					"rt_hair_c = vec4(" + uniform_or("strand_variation", "0.0") + ", uv_interp.x, pow(clamp(mix(1.0, color_interp.a, " + uniform_or("occlusion_strength", "0.0") +
+					"), 0.0, 1.0), " + uniform_or("occlusion_power", "1.5") + "), 0.0);\n" + fragment_code;
 		}
 		String fragment_function = "void rt_run_fragment_shader() {\n" + fragment_code + "\n}\n";
 

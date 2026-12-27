@@ -791,6 +791,7 @@ void main() {
 #ifdef RT_STRAND_HAIR
 	m.hair_a = rt_hair_a;
 	m.hair_b = rt_hair_b;
+	m.hair_c = rt_hair_c;
 	m.hair_tangent = rt_hair_strand_tangent(h.tangent);
 #endif
 	// view space -> world space

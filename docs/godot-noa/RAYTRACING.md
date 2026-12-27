@@ -289,6 +289,8 @@ Custom hit groups ignore `light()`, so a shader whose look comes from its own li
 
 `primary_roughness` (0.3), `cuticle_tilt_degrees` (3), `primary_strength` (1), `transmission_strength` (1), `secondary_strength` (1), `diffuse_strength` (1), `scatter` (0.5), `shadow_leak` (0), `tip_at_v_one` (true).
 
+Optional contrast inputs: `strand_variation` (0; scales the per-strand cuticle tilt jitter, the strand id is `UV.x`) and `occlusion_strength` (0) / `occlusion_power` (1.5), which turn the vertex colour alpha (baked occlusion, 1 = open) into a factor that scales every light term. Per-strand albedo variation and AO are written by the shader's own `fragment()` and need nothing here.
+
 The strand direction is the direction in which `UV.y` grows on the hit triangle (root to tip when `tip_at_v_one`). The albedo is the `ALBEDO` of `fragment()`. A strand is lit from both sides, so light behind a ribbon is not cut off by the plane. `shadow_leak` mixes the shadow ray result with 1. Indirect light (bounces, ambient) is unchanged, like in the rasterizer, where `light()` only sees direct lights. Shaders without the render mode compile exactly as before: the lobe code is only added to hit groups that opt in.
 
 Check: `tools/godot-noa/raytracing_hair_check.gd` renders ribbons (wide band lit from the front, behind and the side, rolled, 1 to 128 coincident see-through strands, shadow leak) in both renderers and prints the PT/raster ratio per row.

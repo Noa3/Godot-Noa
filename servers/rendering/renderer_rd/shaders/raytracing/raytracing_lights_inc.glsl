@@ -595,7 +595,8 @@ void lights_strand_hair(MaterialProperties material, vec3 L, vec3 V, out vec3 r_
 	float cos_i = sqrt(max(1.0 - sin_i * sin_i, 0.0));
 
 	float beta = mix(0.035, 0.35, clamp(material.hairA.x, 0.05, 1.0));
-	float alpha = radians(material.hairA.y);
+	// Each strand tilts its cuticle a little differently (strand_variation, strand id in hairC.y).
+	float alpha = radians(material.hairA.y) * (1.0 + 1.2 * material.hairC.x * (fract(material.hairC.y * 53.3 + 0.77) - 0.5));
 	float m_r = lights_hair_gaussian(beta, theta_h + 2.0 * alpha);
 	float m_tt = lights_hair_gaussian(0.5 * beta, theta_h - alpha);
 	float m_trt = lights_hair_gaussian(2.0 * beta, theta_h - 4.0 * alpha);
@@ -615,10 +616,11 @@ void lights_strand_hair(MaterialProperties material, vec3 L, vec3 V, out vec3 r_
 	spec += a_tt * m_tt * n_tt * material.hairA.w;
 	spec += a_trt * m_trt * n_trt * material.hairB.x;
 	spec *= inv_cos2 * cos_i;
-	r_specular = spec * ONE_OVER_PI;
+	// Baked occlusion (vertex colour alpha) scales every light term.
+	r_specular = spec * ONE_OVER_PI * material.hairC.z;
 
 	float kk = mix(cos_i, 1.0, material.hairB.z);
-	r_diffuse = material.baseColor * (material.hairB.y * kk * ONE_OVER_PI);
+	r_diffuse = material.baseColor * (material.hairB.y * kk * ONE_OVER_PI * material.hairC.z);
 }
 #endif // RT_STRAND_HAIR
 

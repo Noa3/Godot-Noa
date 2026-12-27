@@ -87,6 +87,7 @@ float transmittance_boost = 0.0;
 vec4 rt_hair_a = vec4(0.3, 3.0, 1.0, 1.0);
 vec4 rt_hair_b = vec4(1.0, 1.0, 0.5, 0.0);
 bool rt_hair_tip_at_v_one = true;
+vec4 rt_hair_c = vec4(0.0, 0.0, 1.0, 0.0); // x = strand variation, y = strand id, z = baked occlusion factor
 // Raster-only builtin. FOG writes are discarded.
 vec4 fog = vec4(0.0);
 

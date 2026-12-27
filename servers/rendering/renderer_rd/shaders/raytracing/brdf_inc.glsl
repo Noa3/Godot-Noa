@@ -311,6 +311,7 @@ struct MaterialProperties {
 	bool hairStrand; // render_mode rt_strand_hair: direct lights use the strand hair lobe.
 	float4 hairA; // primary roughness, cuticle tilt (degrees), primary strength, transmission strength
 	float4 hairB; // secondary strength, diffuse strength, scatter, shadow leak
+	float4 hairC; // strand variation, strand id, occlusion factor
 	float3 hairTangent; // Strand direction, root to tip, world space.
 #endif
 };

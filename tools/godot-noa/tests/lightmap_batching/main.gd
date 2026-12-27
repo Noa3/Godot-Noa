@@ -101,7 +101,7 @@ func _ready() -> void:
 				mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 				room.add_child(mi)
 
-	# Synthetic lightmaps: grey layers, one slice per mesh instance.
+	# Synthetic lightmaps: gray layers, one slice per mesh instance.
 	var meshes_all: Array[MeshInstance3D] = []
 	for room in room_nodes:
 		for c in room.get_children():

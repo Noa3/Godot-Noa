@@ -2150,6 +2150,18 @@ void LightStorage::lightmap_free(RID p_rid) {
 	lightmap_owner.free(p_rid);
 }
 
+uint32_t LightStorage::get_max_visible_lightmaps(uint32_t p_capacity) {
+	// Every visible lightmap takes two texture bindings in the scene shader (light and shadow mask), so the old
+	// limit of 8 stays on devices that offer few textures per stage. Plenty of room: use the project setting.
+	constexpr uint32_t DEFAULT_MAX = 8;
+	constexpr uint64_t TEXTURES_NEEDED_FOR_MORE = 128;
+	const uint32_t wanted = CLAMP(uint32_t(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/max_visible_lightmaps"))), DEFAULT_MAX, p_capacity);
+	if (RD::get_singleton()->limit_get(RD::LIMIT_MAX_TEXTURES_PER_SHADER_STAGE) < TEXTURES_NEEDED_FOR_MORE) {
+		return DEFAULT_MAX;
+	}
+	return wanted;
+}
+
 void LightStorage::lightmap_set_textures(RID p_lightmap, RID p_light, bool p_uses_spherical_haromics) {
 	TextureStorage *texture_storage = TextureStorage::get_singleton();
 

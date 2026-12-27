@@ -23,9 +23,19 @@ CPU render time per frame (ms, tendency): kit Forward+ 1.3, merged 0.58; unique 
   call (34 = 34, 991 = 991). Bigger atlas pages, array layers with an index, or one lightmap per room cannot reduce calls.
 - Calls = number of distinct (mesh, material) pairs. Fewer materials helps (150 meshes: 20 materials 991, 4 -> 524, 1 -> 152).
 - Mobile (and Compatibility) do not instance at all: calls = objects, with or without lightmaps.
-- **Limit found:** the renderers take at most `MAX_LIGHTMAPS = 8` visible LightmapGI nodes. With 20 visible nodes the
-  rest of the rooms are drawn without baked light (screenshot test `red=1 shot=...`: 12 of 20 rooms dark), and the draw
-  call count rises because those meshes fall into a second sort key. A level must be baked in at most 8 LightmapGI
-  nodes that can be seen at once; the texture array inside one node has no such limit.
+- **Limit found and fixed:** the renderers took at most 8 visible LightmapGI nodes (`MAX_LIGHTMAPS`). With 20 visible
+  nodes the rest of the rooms were drawn without baked light (12 of 20 rooms dark) and the draw call count rose
+  (68 instead of 34), because those meshes fall into a second sort key. A LightmapGI with many meshes counts once.
+  Every visible lightmap needs two texture bindings in the scene shader (light and shadow mask) and one 64-byte entry
+  in a storage buffer; the arrays were already sized for it. New project setting
+  `rendering/lightmapping/lightmap_gi/max_visible_lightmaps` (8..32, default 16, restart): Forward+ and Mobile read it
+  once at start and fall back to 8 when the device offers fewer than 128 textures per shader stage (Forward+ itself needs
+  48). Measured with the 20-room scene (`lightmap=per_room red=1`, lightmap shown red, via an `override.cfg`): max 8 lights
+  8 rooms, 16 lights 16, 32 lights all 20, in Forward+ and Mobile; CPU render time unchanged (1.2 / 1.2 / 1.15 ms
+  Forward+, 1.70 / 1.67 / 1.62 ms Mobile, within noise). Not measured: a real phone. Scenes with 8 or fewer lightmaps
+  render identically.
+- The Lighting window says so when the open scene has more LightmapGI nodes than the setting allows (test:
+  `mode=window pillars=0 extra_gi=20` in `tests/lightmap_bake` prints "This scene has 21 LightmapGI nodes, but only 16 ...";
+  `extra_gi=9` prints nothing).
 - Merging meshes per room and material cuts calls 2.6x and CPU about 40 % in the unique case, but costs culling and
   shadow granularity (see STATIC_SHADOW_CACHE.md: merged static objects measured worse for shadows).

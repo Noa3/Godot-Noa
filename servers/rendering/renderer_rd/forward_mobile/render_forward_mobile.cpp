@@ -3641,7 +3641,7 @@ RenderForwardMobile::RenderForwardMobile() {
 
 	{
 		//lightmaps
-		scene_state.max_lightmaps = MAX_LIGHTMAPS;
+		scene_state.max_lightmaps = RendererRD::LightStorage::get_max_visible_lightmaps(MAX_LIGHTMAPS);
 		defines += "\n#define MAX_LIGHTMAP_TEXTURES " + itos(scene_state.max_lightmaps) + "\n";
 		defines += "\n#define MAX_LIGHTMAPS " + itos(scene_state.max_lightmaps) + "\n";
 

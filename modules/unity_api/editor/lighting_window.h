@@ -82,6 +82,7 @@ class LightingWindow : public EditorDock {
 	void _find_nodes(Node *p_node, Vector<LightmapGI *> &r_nodes) const;
 	void _queue_refresh();
 	void _refresh();
+	bool _is_oidn_available() const;
 	void _set_property(const StringName &p_property, const Variant &p_value);
 	void _value_changed(const Variant &p_value, const StringName &p_property);
 	void _apply_preset(int p_index);

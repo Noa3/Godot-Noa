@@ -36,6 +36,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/math/geometry_2d.h"
 #include "core/math/geometry_3d.h"
 #include "core/os/os.h"
@@ -999,13 +1000,33 @@ Ref<Image> LightmapperRD::_read_pfm(const String &p_name, bool p_shadowmask) {
 	return img;
 }
 
-LightmapperRD::BakeError LightmapperRD::_denoise_oidn(RenderingDevice *p_rd, RID p_source_light_tex, RID p_source_normal_tex, RID p_dest_light_tex, const Size2i &p_atlas_size, int p_atlas_slices, bool p_bake_sh, bool p_shadowmask, const String &p_exe) {
+// The OIDN program that the package manager installed (<editor data folder>/tools/oidn/<version>/bin/oidnDenoise); the newest version.
+static String _find_installed_oidn() {
+	if (!EditorPaths::get_singleton()) {
+		return String();
+	}
+	const String exe = OS::get_singleton()->get_name() == "Windows" ? "oidnDenoise.exe" : "oidnDenoise";
+	const String base = EditorPaths::get_singleton()->get_data_dir().path_join("tools").path_join("oidn");
+	Ref<DirAccess> da = DirAccess::open(base);
+	if (da.is_null()) {
+		return String();
+	}
+	String best_version;
+	String best_path;
+	for (const String &version : da->get_directories()) {
+		const String path = base.path_join(version).path_join("bin").path_join(exe);
+		if (FileAccess::exists(path) && (best_path.is_empty() || version.naturalnocasecmp_to(best_version) > 0)) {
+			best_version = version;
+			best_path = path;
+		}
+	}
+	return best_path;
+}
+
+LightmapperRD::BakeError LightmapperRD::_denoise_oidn(RenderingDevice *p_rd, RID p_source_light_tex, RID p_dest_light_tex, const Size2i &p_atlas_size, int p_atlas_slices, bool p_bake_sh, bool p_shadowmask, const String &p_exe) {
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 
 	for (int i = 0; i < p_atlas_slices; i++) {
-		String fname_norm_in = EditorPaths::get_singleton()->get_cache_dir().path_join(vformat("temp_norm_%d.pfm", i));
-		_store_pfm(p_rd, p_source_normal_tex, i, p_atlas_size, fname_norm_in, false);
-
 		for (int j = 0; j < (p_bake_sh ? 4 : 1); j++) {
 			int index = i * (p_bake_sh ? 4 : 1) + j;
 			String fname_light_in = EditorPaths::get_singleton()->get_cache_dir().path_join(vformat("temp_light_%d.pfm", index));
@@ -1022,9 +1043,6 @@ LightmapperRD::BakeError LightmapperRD::_denoise_oidn(RenderingDevice *p_rd, RID
 
 			args.push_back(p_shadowmask ? "--ldr" : "--hdr");
 			args.push_back(fname_light_in);
-
-			args.push_back("--nrm");
-			args.push_back(fname_norm_in);
 
 			args.push_back("--output");
 			args.push_back(fname_out);
@@ -1060,7 +1078,6 @@ LightmapperRD::BakeError LightmapperRD::_denoise_oidn(RenderingDevice *p_rd, RID
 
 			p_rd->texture_update(p_dest_light_tex, index, new_data);
 		}
-		da->remove(fname_norm_in);
 	}
 	return BAKE_OK;
 }
@@ -1168,7 +1185,14 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 				oidn_path = oidn_path.path_join("oidnDenoise");
 			}
 		}
-		ERR_FAIL_COND_V_MSG(oidn_path.is_empty() || !da->file_exists(oidn_path), BAKE_ERROR_LIGHTMAP_CANT_PRE_BAKE_MESHES, "OIDN denoiser is selected in the project settings, but no or invalid OIDN executable path is configured in the editor settings.");
+		if (oidn_path.is_empty() || !da->file_exists(oidn_path)) {
+			// No path in the editor settings: use the one from the package manager if it is installed.
+			const String installed = _find_installed_oidn();
+			if (!installed.is_empty()) {
+				oidn_path = installed;
+			}
+		}
+		ERR_FAIL_COND_V_MSG(oidn_path.is_empty() || !da->file_exists(oidn_path), BAKE_ERROR_LIGHTMAP_CANT_PRE_BAKE_MESHES, "OIDN denoiser is selected in the project settings, but OIDN is not installed. Install it from the package manager (Project > Tools > Package Manager > OIDN) or set the executable path in the editor settings.");
 	}
 
 	if (p_step_function) {
@@ -2240,7 +2264,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 			BakeError error;
 			if (denoiser == 1) {
 				// OIDN (external).
-				error = _denoise_oidn(rd, light_accum_tex, normal_tex, light_accum_tex, atlas_size, atlas_slices, p_bake_sh, false, oidn_path);
+				error = _denoise_oidn(rd, light_accum_tex, light_accum_tex, atlas_size, atlas_slices, p_bake_sh, false, oidn_path);
 			} else {
 				// JNLM (built-in).
 				SWAP(light_accum_tex, light_accum_tex2);
@@ -2255,7 +2279,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 			BakeError error;
 			if (denoiser == 1) {
 				// OIDN (external).
-				error = _denoise_oidn(rd, shadowmask_tex, normal_tex, shadowmask_tex, atlas_size, atlas_slices, false, true, oidn_path);
+				error = _denoise_oidn(rd, shadowmask_tex, shadowmask_tex, atlas_size, atlas_slices, false, true, oidn_path);
 			} else {
 				// JNLM (built-in).
 				SWAP(shadowmask_tex, shadowmask_tex2);

@@ -32,14 +32,20 @@
 
 #include "lighting_window.h"
 
+#include "extension_catalog.h"
+
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/scene/3d/lightmap_gi_editor_plugin.h"
+#include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/3d/lightmap_gi.h"
 #include "scene/gui/box_container.h"
@@ -199,6 +205,15 @@ void LightingWindow::_bake() {
 	_queue_refresh();
 }
 
+bool LightingWindow::_is_oidn_available() const {
+	const String configured = EDITOR_GET("filesystem/tools/oidn/oidn_denoise_path");
+	if (!configured.is_empty() && (FileAccess::exists(configured) || DirAccess::dir_exists_absolute(configured))) {
+		return true;
+	}
+	const String exe = OS::get_singleton()->get_name() == "Windows" ? "bin/oidnDenoise.exe" : "bin/oidnDenoise";
+	return !ExtensionCatalog::find_tool_file("oidn", exe, ExtensionCatalog::get_tools_dir()).is_empty();
+}
+
 void LightingWindow::_refresh() {
 	refresh_queued = false;
 	updating = true;
@@ -282,6 +297,9 @@ void LightingWindow::_refresh() {
 		info += "\n[color=#e6b450]" + vformat(TTR("%d static meshes are skipped: they have no UV2 or no normals. Use Mesh > Unwrap UV2 for Lightmap/AO, or turn on Add UV2 on the primitive."), scan.meshes_without_uv2) + "[/color]";
 	}
 	info += "\n" + vformat(TTR("Not baked: %d meshes with GI mode Dynamic (lit by probes), %d with GI mode Disabled. %d dynamic lights (only used for the shadow mask)."), scan.dynamic_meshes, scan.disabled_meshes, scan.shadowmask_lights);
+	if (gi->is_using_denoiser() && LightmapBakeEstimate::is_oidn_selected() && !_is_oidn_available()) {
+		info += "\n[color=#e6b450]" + TTR("The OIDN denoiser is selected but not installed. Install it in the Package Manager (Project > Tools > Package Manager > OIDN) or choose JNLM.") + "[/color]";
+	}
 	scene_info->set_text(info);
 
 	// What it costs.
@@ -472,7 +490,6 @@ LightingWindow::LightingWindow() {
 	HBoxContainer *buttons = memnew(HBoxContainer);
 	vb->add_child(buttons);
 	bake_button = memnew(Button(TTR("Bake Lightmaps")));
-	bake_button->set_theme_type_variation("FlatButton");
 	bake_button->connect(SceneStringName(pressed), callable_mp(this, &LightingWindow::_bake));
 	buttons->add_child(bake_button);
 #ifndef MODULE_LIGHTMAPPER_RD_ENABLED

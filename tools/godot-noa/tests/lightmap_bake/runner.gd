@@ -1,7 +1,7 @@
 @tool
 extends Node3D
 # Builds a room with pillars, bakes it with LightmapGI.bake_to_file and prints the stats.
-# Arguments after "--": quality=0..3 pillars=N bounces=N denoise=0|1 texel=F(texel scale) probes=0|1 out=name
+# Arguments after "--": quality=0..3 pillars=N bounces=N denoise=0|1 denoiser=jnlm|oidn oidn_archive=path texel=F(texel scale) probes=0|1 out=name
 # submit=N sets rendering/lightmapping/bake_performance/max_submit_time_ms (0 = one pass per GPU submission)
 
 func _arg(name: String, default):
@@ -35,6 +35,14 @@ func _run() -> void:
 	var out := str(_arg("out", "bake"))
 	if _arg("submit", "") != "":
 		ProjectSettings.set_setting("rendering/lightmapping/bake_performance/max_submit_time_ms", int(_arg("submit", "150")))
+	if _arg("denoiser", "") == "oidn":
+		ProjectSettings.set_setting("rendering/lightmapping/denoising/denoiser", 1)
+	# oidn_archive=<path>: install the OIDN package from the catalog entry (misc/noa/extensions/catalog/oidn.json)
+	# the way the Package Manager does, from an archive that is already downloaded.
+	if _arg("oidn_archive", "") != "":
+		if not _install_oidn(str(_arg("oidn_archive", ""))):
+			get_tree().quit(2)
+			return
 	var root := Node3D.new()
 	root.name = "Level"
 	add_child(root)
@@ -90,6 +98,13 @@ func _run() -> void:
 	for ph in s.get("phases", []):
 		print("  PHASE %8.1f ms  %s" % [ph["msec"], ph["name"]])
 	get_tree().quit(0 if err == OK else 1)
+
+func _install_oidn(archive: String) -> bool:
+	var entry_file := FileAccess.open(ProjectSettings.globalize_path("res://").path_join("../../../../misc/noa/extensions/catalog/oidn.json").simplify_path(), FileAccess.READ)
+	var parsed: Dictionary = ExtensionCatalog.parse_entry(entry_file.get_as_text())
+	var r: Dictionary = ExtensionCatalog.install_tool_archive(parsed["entry"], archive, true, ExtensionCatalog.get_host_key(), ExtensionCatalog.get_tools_dir())
+	print("OIDN_INSTALL ", r["error"], " ", r["message"])
+	return int(r["error"]) == OK
 
 func _find_class(node: Node, cls: String) -> Node:
 	if node.get_class() == cls:

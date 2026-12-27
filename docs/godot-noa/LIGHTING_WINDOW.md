@@ -7,7 +7,7 @@ Project > Tools > Lighting... opens a dock (default: next to the Inspector, like
 - **Presets:** Fast preview (low quality, 1 bounce), Balanced (medium, 3 bounces), Final (high, 4 bounces). One undo step.
 - **Settings:** quality (with the rays per texel from the project settings), bounces, Indirect Intensity
   (`bounce_indirect_energy`), resolution scale (`texel_scale`), directional, supersampling, max lightmap size, denoiser
-  on/off and method (JNLM or OIDN, the project setting), denoiser range, light probes, interior. Every change is an undo step
+  on/off and method (JNLM or OIDN, the project setting; OIDN comes from the Package Manager, the window says when it is missing), denoiser range, light probes, interior. Every change is an undo step
   of the node, so the Inspector shows the same values.
 - **What takes part:** meshes with GI mode Static that have UV2 and normals, baked lights, probes. A warning names the static
   meshes that are skipped because they have no UV2 (the usual reason "nothing is baked").

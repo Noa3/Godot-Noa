@@ -36,15 +36,29 @@ see the merging section of the plan below.
 
 **Does OIDN take albedo and normals as guidance?** Not for lightmaps. The `RTLightmap` filter of Intel Open
 Image Denoise takes only the colour image (plus the `directional` flag), no albedo and no normal. The
-`--nrm` file that `_denoise_oidn()` writes and passes is ignored by that filter; it costs a file write per
-atlas slice and nothing else. Guided denoising (`RT` filter) is for screen-space images, not for UV-space
+`--nrm` file that `_denoise_oidn()` used to write and pass was ignored by that filter and cost a file write per
+atlas slice; it is gone. Guided denoising (`RT` filter) is for screen-space images, not for UV-space
 atlases. Source: OIDN documentation (<https://www.openimagedenoise.org/documentation.html>).
 
-**OIDN licence and size.** The library is Apache 2.0 (<https://www.openimagedenoise.org/>), which allows
-redistribution. The official downloads are `oidn-<ver>.x86_64.linux.tar.gz`, `oidn-<ver>.x64.windows.zip`
-and two macOS `tar.gz` files. The tool catalog of the package manager only installs zip files (see
-`PACKAGES.md`), so Linux and macOS need either tar.gz support in the installer or our own zip of the
-unchanged official files. Version 2.5.1 at the time of writing.
+**OIDN as a package.** The library is Apache 2.0 (<https://www.openimagedenoise.org/>), which allows
+redistribution; nothing of it is stored in the repository. `misc/noa/extensions/catalog/oidn.json` is a `tool`
+entry for version 2.5.1 with the official release files of the project (checked against sha256 values that were
+computed from the downloaded files): `x86_64.linux.tar.gz` (67 MB, 107 MB on disk), `x64.windows.zip` (57 MB, 83 MB),
+`arm64.macos.tar.gz` and `x86_64.macos.tar.gz` (51 MB each). There is no official Linux arm64 archive; there the
+path of an own build goes into the editor setting `filesystem/tools/oidn/oidn_denoise_path`. The package manager asks
+for consent, installs once for the editor (`<editor data folder>/tools/oidn/2.5.1`), and the lightmapper uses
+that install when the editor setting is empty. The Lighting window warns when OIDN is selected and neither exists.
+
+**tar.gz in the installer.** The tool installer used to take zip files only. It now also reads `.tar.gz`
+(detected by content, so the catalog file name does not matter): the SHA-256 is checked first, then the archive
+is streamed through zlib and a ustar reader (GNU long names and pax `path`/`size` records included) into a stage
+folder, which replaces the old install in one step at the end. Refused with nothing installed: a name with `..`,
+a backslash, a drive or an absolute path, a hard link, a device or fifo, a bad header checksum, a truncated
+archive, or more than 4 GB. Symbolic links, which the OIDN Linux and macOS archives use for the library versions
+(`libfoo.so -> libfoo.so.1`), are accepted only if they point at a file in the same folder; they are unpacked as a
+copy of that file so the install never contains a link. Test: `tools/godot-noa/tests/tar_install` (twelve archives,
+good and bad). Measured here with the real files: Linux, Windows and both macOS archives install; with OIDN the
+denoise phase of the 256² test bake takes 0.3 s against 5.8 s for JNLM on the same CPU-emulated device.
 
 ## What the review found
 
@@ -105,7 +119,7 @@ unchanged official files. Version 2.5.1 at the time of writing.
 1. This change: phase times, `bake_to_file`, benchmark kit. No behaviour change.
 2. One **Lighting window** (Unity's Lighting window as the model): bake settings in one place with presets,
    a time and memory estimate that is calibrated by the last real bake on this machine, bake button.
-3. **OIDN as a tool package**: one click install, auto-detected path, drop the unused normal file.
+3. **OIDN as a tool package** (done): one click install, auto-detected path, the unused normal file is gone; tar.gz installs.
 4. **Batched passes** (item 1 above): built, measured on the PC next.
 5. **Ray queries** for the bake, compute fallback with the same result.
 6. **Preview and partial rebake** on a worker thread, only for what changed.

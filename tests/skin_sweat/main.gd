@@ -70,7 +70,7 @@ func _ready() -> void:
 	var stills := []
 	for s in str(arg("stills", "")).split(",", false):
 		stills.append(float(s))
-	var half := 40.0
+	var half := float(arg("half", 24))
 	var mm_per_texel := 2.0 * half / size
 
 	var env := Environment.new()
@@ -85,7 +85,7 @@ func _ready() -> void:
 	add_child(we)
 	var cam := Camera3D.new()
 	cam.position = Vector3(0, 0, 0.16)
-	cam.fov = 13.0
+	cam.fov = float(arg("fov", 15))
 	add_child(cam)
 	cam.current = true
 	var key := DirectionalLight3D.new()
@@ -123,10 +123,17 @@ func _ready() -> void:
 				albedo.set_pixel(x, y, Color(0.45, 0.36, 0.30).lerp(Color(0.25, 0.2, 0.17), rng.randf()))
 	sim.catch_map = catch_img.get_data()
 	var rate_img := Image.create(size, size, false, Image.FORMAT_L8)
+	var noise := FastNoiseLite.new()
+	noise.seed = 9
+	noise.frequency = 0.004 * 1024.0 / size * 2.0
 	for y in size:
-		rate_img.fill_rect(Rect2i(0, y, size, 1), Color(clampf(1.2 - float(y) / size, 0.3, 1.0), 0, 0))
+		for x in size:
+			var base := clampf(1.25 - float(y) / size * 1.0, 0.25, 1.0)   # denser on the upper part (forehead, temples), thinner lower down
+			var n := 0.5 + 0.5 * noise.get_noise_2d(x, y)
+			rate_img.set_pixel(x, y, Color(clampf(base * (0.25 + 1.1 * n * n), 0.0, 1.0), 0, 0))
 	sim.rate_map = rate_img.get_data()
-	sim.add_beads(int(2300.0 * sim.amount))
+	sim.add_glands()
+	sim.add_beads(int(3200.0 * sim.amount))
 
 	print("SWEAT setup done %d ms" % Time.get_ticks_msec())
 	var map_img := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, sim.compose())
@@ -147,9 +154,17 @@ func _ready() -> void:
 		node.rotation = Vector3(0, 0, tilt * k)
 		for sub in 2:
 			sim.step(1.0 / fps / 2.0, Vector3(0, -1, 0), node)
+		if int(arg("fast", 0)) == 1:
+			var near := false
+			for st in stills:
+				if absf(t - st) < 1.5 / fps:
+					near = true
+			if not near:
+				continue
 		map_img.set_data(size, size, false, Image.FORMAT_RGBA8, sim.compose())
 		map_tex.update(map_img)
 		mat.set_shader_parameter("sweat_time", sim.time)
+		mat.set_shader_parameter("key_dir_world", key.global_transform.basis * Vector3(0, 0, -1))
 		await get_tree().process_frame
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw

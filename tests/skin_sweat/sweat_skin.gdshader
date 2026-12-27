@@ -17,6 +17,8 @@ uniform float sweat_relief : hint_range(0.0, 2.0, 0.01) = 1.0;
 uniform float sweat_darkening : hint_range(0.0, 0.6, 0.01) = 0.18;
 uniform float sweat_roughness : hint_range(0.0, 0.3, 0.005) = 0.04;
 uniform float sweat_sheen : hint_range(0.0, 1.0, 0.01) = 0.9;
+uniform vec3 key_dir_world = vec3(0.5, -0.5, -0.7);   // direction the key light travels (world space), for the focused light under a drop
+uniform float sweat_caustic : hint_range(0.0, 2.0, 0.01) = 0.7;
 uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.4;
 
 void fragment() {
@@ -25,10 +27,28 @@ void fragment() {
 	vec2 nxy = (s.rg * 2.0 - 1.0) * sweat_relief;
 	vec3 n = normalize(vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.05))));
 	NORMAL_MAP = n * 0.5 + 0.5;
-	ALBEDO = albedo.rgb * texture(albedo_texture, UV).rgb * (1.0 - sweat_darkening * wet);
-	ROUGHNESS = mix(roughness, sweat_roughness, wet);
-	SPECULAR = mix(0.4, 0.6, wet);
-	CLEARCOAT = sweat_sheen * smoothstep(0.35, 0.9, wet);
+	// Water has hardly any shading of its own: the diffuse light sees only a weak dome; the highlight is added below with the full dome.
+	NORMAL_MAP_DEPTH = 0.3;
+	// A trail shows as gloss, not as a stripe: it takes the roughness down early but darkens the skin only a little. Beads and drops
+	// (wet = 1) are clear water: a darker rim of skin under them, a hard highlight, hardly any shading of their own.
+	float gloss = smoothstep(0.06, 0.4, wet);
+	ALBEDO = albedo.rgb * texture(albedo_texture, UV).rgb * (1.0 - sweat_darkening * wet * wet);
+	ROUGHNESS = mix(roughness, sweat_roughness, gloss);
+	SPECULAR = mix(0.4, 0.6, gloss);
+	CLEARCOAT = sweat_sheen * smoothstep(0.5, 0.95, wet);
 	CLEARCOAT_ROUGHNESS = 0.03;
+	// Water on skin is clear: seen through a drop the skin is slightly darker towards the rim, and the light that enters on the lit
+	// side is focused onto the skin on the other side (a brighter spot), while the highlight itself comes from the glossy cap.
+	float drop = smoothstep(0.7, 0.95, s.a);
+	float edge = smoothstep(0.12, 0.5, length(nxy));
+	vec3 nv = normalize(TANGENT * nxy.x + BINORMAL * nxy.y + NORMAL * n.z);
+	vec3 to_light = normalize((VIEW_MATRIX * vec4(-key_dir_world, 0.0)).xyz);
+	vec3 tilt = nv - NORMAL * dot(nv, NORMAL);
+	float away = clamp(-dot(tilt, to_light) * 2.5, 0.0, 1.0);
+	ALBEDO *= 1.0 - 0.35 * edge * drop;
+	vec3 hv = normalize(to_light + VIEW);
+	float spec = pow(max(dot(nv, hv), 0.0), 220.0) * 3.0 + pow(max(dot(nv, hv), 0.0), 40.0) * 0.12;
+	vec3 skin = albedo.rgb * texture(albedo_texture, UV).rgb;
+	EMISSION = skin * sweat_caustic * drop * pow(away, 2.0) * (1.0 - 0.5 * edge) * 0.2 + vec3(spec) * drop * (0.6 + 0.4 * (1.0 - edge));
 	SSS_STRENGTH = sss_strength;
 }

@@ -470,16 +470,23 @@ with `raytracing=no`, or when the RT variant of `sdfgi_integrate.glsl` does not 
 
 `rt_probes_shading` decides how a hit is lit:
 
-- **Cached** (default): the hit reads the SDFGI light cache of the finest cascade that holds it, a little inside the surface. One cached colour
+- **Cached**: the hit reads the SDFGI light cache of the finest cascade that holds it, a little inside the surface. One cached colour
   exists per voxel and face, so a wall thinner than a voxel still shares light between its two faces, and moving or skinned objects, moving
   lights and emissive surfaces only show up after the cache caught up.
-- **Direct**: the hit is shaded where it lands. Albedo and emission come from the hit material (bindless textures), light from the lights of
+- **Direct** (default; it only matters when `rt_probes` is on, which stays Off by default): the hit is shaded where it lands. Albedo and emission come from the hit material (bindless textures), light from the lights of
   SDFGI (directional, omni, spot; area lights are not covered yet) with a shadow ray for each of the four strongest lights at that point, and
   bounce light from last frame's probes with the same albedo feedback as the light cache. The 8 probes around the hit are blended and a probe
   that the hit cannot see (a ray to it is blocked) is left out, so thin walls do not pass light. Nothing is shared between two faces, so
   walls of any thickness do not leak, and what moves, switches or glows is in the probes after a few frames.
 
-Test options: `tests/bblight --rt=2 --rtshade=0|1 [--react=lamp|move --nosun]`. Cloud numbers (lavapipe with `BBLIGHT_EMU=1`) are guides, real
+PC measurements (RTX 5090, Forward+, mean luma of the test room, path tracer as reference):
+door 0.3 m path tracer 0.0865, stock 0.1349, direct 0.1117, cache 0.0887, SDF path 0.0681; door 0.6 m path tracer 0.0740, stock 0.0391, direct 0.0780,
+cache 0.0551, SDF path 0.0373; thin walls 0.1 / 0.2 / 0.3 m without a door (path tracer 0): stock 0.181 / 0.128 / 0.098, direct 0.0013 / 0.0059 / 0.0073,
+cache 0.204 / 0.064 / 0.014, SDF path 0.081 / 0.030 / 0.0065. Direct costs about 0.1 ms more than cached (0.4 against 0.3 ms per frame), the path tracer 2.6 to 5.3 ms.
+Direct is the default shading because it is the closest to the path tracer in every scene we tried and does not leak; the SDF path stays the fallback without ray tracing hardware.
+The bounce light of direct mode uses the environment's bounce feedback (0.5): it is 1.05x the path tracer at the 0.6 m door and 1.29x at the 0.3 m door, and no single value fits both.
+
+Test options: `tests/bblight --rt=2 --rtshade=0|1 [--react=lamp|move --nosun] [--pt=4]` (path tracer as reference), scene options `--wallcol=r,g,b --room=w,h --lamp=energy --sky=f --sun=f`. Cloud numbers (lavapipe with `BBLIGHT_EMU=1`) are guides, real
 numbers come from the PC.
 
 ### Dropped experiment: depth moments

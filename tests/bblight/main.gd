@@ -7,7 +7,7 @@ extends Node3D
 # User arguments (after "--"):
 #   --bb=<0|1>        BBLight off or on (default 1)
 #   --quality=<0..3>  BBLight quality (default 1)
-#   --rtshade=<0|1>   RT probes: 0 hit reads the light cache, 1 hit is shaded directly (with --rt)
+#   --rtshade=<0|1>   RT probes: 0 hit reads the light cache, 1 hit is shaded directly (with --rt, default 1)
 #   --bouncefb=<f>    SDFGI bounce feedback (default 0.5)
 #   --rt=<0..2>       BBLight RT probes: 0 off (SDF rays), 1 auto, 2 on (needs a build with raytracing)
 #   --strength=<f>    BBLight strength (default 1)
@@ -45,6 +45,9 @@ extends Node3D
 #   --sky=<f>         scale of the sky's light (default 1; 0 = a black sky): with --nosun the image then only holds what BBLight and the ambient light add
 #   --dumpenv         writes everything that sets the brightness (Environment, camera attributes, viewport and rendering settings, engine version) to
 #                     user://env_dump.txt and prints it, to compare two builds with diff
+#   --wallcol=r,g,b   wall colour (default 0.7,0.7,0.7)
+#   --room=<w>,<h>    room width and height in metres (default 6,3); the camera inside scales with it
+#   --lamp=<energy>   an omni lamp with shadows inside the room (use with --nosun for a lamp-lit room)
 #   --pt=<bounces>    render with the path tracer (ground truth for the GI pictures; needs a raytracing build and a GPU with ray tracing pipelines), <bounces> = 1..8,
 #                     16 samples per pixel; --samples=<n> changes that. SDFGI and BBLight are then not used
 #   --react=<lamp|move>  reaction test: lamp = an omni lamp is switched on, move = a red box jumps next to a wall; prints the image value every 4 frames and the
@@ -59,6 +62,10 @@ var dyn_obj: MeshInstance3D = null
 var lflip := false
 var sun_energy := 1.5
 var obj_col := Color(0.2, 0.35, 0.8)
+var wall_col := Color(0.7, 0.7, 0.7)
+var room_w := 6.0
+var room_h := 3.0
+var lamp_energy := 0.0
 
 func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
@@ -133,7 +140,7 @@ func _ready() -> void:
 	var objscale := Vector3.ONE
 	var bounce := 1
 	var rt := 0
-	var rtshade := 0
+	var rtshade := 1
 	var bouncefb := 0.5
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
@@ -210,6 +217,15 @@ func _ready() -> void:
 			dumpenv = true
 		elif a.begins_with("--sweep="):
 			sweep = float(a.substr(8))
+		elif a.begins_with("--wallcol="):
+			var wc := a.substr(10).split(",")
+			wall_col = Color(float(wc[0]), float(wc[1]), float(wc[2]))
+		elif a.begins_with("--room="):
+			var rs := a.substr(7).split(",")
+			room_w = float(rs[0])
+			room_h = float(rs[1])
+		elif a.begins_with("--lamp="):
+			lamp_energy = float(a.substr(7))
 		elif a.begins_with("--pt="):
 			pt = int(a.substr(5))
 		elif a.begins_with("--samples="):
@@ -261,9 +277,9 @@ func _ready() -> void:
 
 	# Ground and room.
 	_box(Vector3(0, -0.2, 0), Vector3(60, 0.4, 60), Color(0.85, 0.75, 0.55))
-	var h := 3.0
-	var w := 6.0
-	var wall := Color(0.7, 0.7, 0.7)
+	var h := room_h
+	var w := room_w
+	var wall := wall_col
 	var t := thick
 	_box(Vector3(0, h + t * 0.5, 0), Vector3(w + 2 * t, t, w + 2 * t), wall) # ceiling
 	_box(Vector3(0, h * 0.5, -(w + t) * 0.5), Vector3(w + 2 * t, h, t), wall) # back
@@ -279,6 +295,13 @@ func _ready() -> void:
 		_box(Vector3(0, dh + (h - dh) * 0.5, zf), Vector3(dw, h - dh, t), wall)
 	else:
 		_box(Vector3(0, h * 0.5, zf), Vector3(w + 2 * t, h, t), wall) # front
+	if lamp_energy > 0.0:
+		var lamp := OmniLight3D.new()
+		lamp.position = Vector3(w * 0.25, h - 0.6, -w * 0.25)
+		lamp.omni_range = w * 1.5
+		lamp.light_energy = lamp_energy
+		lamp.shadow_enabled = true
+		add_child(lamp)
 	# Something to look at inside.
 	_box(Vector3(0, 0.5, -0.5), Vector3(1, 1, 1), Color(0.6, 0.3, 0.3))
 
@@ -351,9 +374,9 @@ func _ready() -> void:
 		# Inside, looking at the sunlit patch at the door from the side, where the object throws its light.
 		c.look_at_from_position(Vector3(2.5, 1.3, -0.6), Vector3(-1.2, 0.5, 2.4))
 	elif cam == "door":
-		c.look_at_from_position(Vector3(0, 1.5, -2.4), Vector3(0, 1.2, 3.5))
+		c.look_at_from_position(Vector3(0, 1.5, -room_w * 0.4), Vector3(0, 1.2, room_w * 0.58))
 	else:
-		c.look_at_from_position(Vector3(0, 1.5, 2.4), Vector3(0, 1.0, -3.0))
+		c.look_at_from_position(Vector3(0, 1.5, room_w * 0.4), Vector3(0, 1.0, -room_w * 0.5))
 	c.fov = 75
 	c.current = true
 	if dumpenv:

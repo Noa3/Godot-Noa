@@ -461,6 +461,24 @@ key shapes that fight). A whole layer squashed to a line (an eye shutting) is no
 
 The kinds of measurement follow mesh-avatar-studio's `docs/quality.md` (MIT, see `THIRD_PARTY_NOTICES.md`).
 
+## Building figures with an AI agent (0.17.0)
+
+Optional, for developers who work with their own AI agent (Claude Code or another). Nothing here is in the engine, the player or an export; the agent
+runs in the developer's own tools and account.
+
+- `addons/puppeteer/skills/create-figure/SKILL.md` is a skill (written for Puppeteer's tools) that walks an agent from layered art to a rigged,
+  checked figure: prepare layers, import, presets, key shapes, hair/skirt chains, expressions and motions, deformation check, pictures to look at.
+  Copy it to where the agent reads skills (for example `.claude/skills/puppeteer-create-figure/SKILL.md`) or point the agent at the file. The export filter leaves
+  `addons/puppeteer/skills/` out of games.
+- `addons/puppeteer/editor/puppet_cli.gd` is the command line the skill uses; every step prints plain text, says in words what went wrong, and exits with
+  0, 1 or 2: `info`, `validate`, `import-layers`, `import-psd`, `presets`, `points`, `methods`, `call` (runs any editing step of the document, for example
+  `add_group`, `set_key_value`, `add_chain`, `add_expression`, `add_motion`; refused steps change nothing), `check` and `render` (poses side by side into a
+  PNG; needs a display, for example `xvfb-run`). Run `... -- help`.
+- `import-layers` reads a folder of PNG pictures described by a `layers.json` (see `FORMAT.md`), so an agent does not need to write a PSD. Running it again
+  updates the figure and keeps the rig, as with a PSD.
+- The editor's MCP server (`--enable-mcp`) needs nothing new: the skill uses it only to look at the editor (`wait_for_idle`, `editor_get_errors`,
+  `reimport_files`, `editor_ui_screenshot`). Building runs on the command line, so no second interface and no code evaluation in the editor is needed.
+
 ## Not done yet
 
 Chain physics from `.iki` (only if a real figure uses them or hair and tails clearly gain over the springs we have; none of the example models does), `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

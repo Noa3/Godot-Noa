@@ -1,0 +1,449 @@
+extends SceneTree
+## Command line toolbox for building and checking Puppeteer figures from scripts and AI agents. Every step prints plain text and
+## says what went wrong in words; the exit code is 0 when the step worked, 1 when it found problems or was refused, 2 for wrong use.
+##
+##   godot --headless --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- <command> [arguments]
+##
+## Commands: help, info, validate, import-layers, import-psd, presets, points, methods, call, check, render. `help` lists them with their arguments.
+## The project must have been opened once (`godot --headless --editor --quit --path <project>`) so the classes of the addon are known.
+## `render` needs a display: run it under a virtual one (`xvfb-run -a godot --rendering-driver opengl3 --rendering-method gl_compatibility ...`).
+##
+## Editor code: it is not part of an exported game.
+
+const HELP := """Puppeteer command line (godot --headless --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- <command> ...)
+
+  info <figure.puppet>                     what the figure has: sliders (range, default), layers as a tree with their roles, key shapes,
+                                           chains, springs, expressions, motions
+  validate <figure.puppet>                 checks the file against the format; one line per problem
+  import-layers <layers.json> <figure.puppet> [--density N]
+                                           makes (or updates, keeping the rig) a figure from a folder of PNG layers, see FORMAT.md "layers.json"
+  import-psd <art.psd> <figure.puppet> [--density N]
+                                           the same from a layered PSD
+  presets <figure.puppet> [kind ...]       adds the starting rig the layer names allow (head turn, blink, mouth, breath, hair, ...); no kind = all
+  points <figure.puppet> <node>            the points of a layer's mesh or of a lattice/curve (index, x, y) and its place in the figure,
+                                           for key shapes that move single points (add_offsets)
+  methods                                  lists the editing steps `call` can run, with their arguments
+  call <figure.puppet> <method> '<json list of arguments>'
+                                           runs one editing step on the figure and saves it, e.g.
+                                           call hero.puppet add_chain '["hair", [{"param":"angle_x","kind":"x"}], [], {"segments":4,"length":200,"bend":"hair_curve"}]'
+  check <figure.puppet> [--json file] [--quick] [--no-motions]
+                                           the deformation check (flipped, stretched, crushed, jittering triangles per layer and pose)
+  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds] [--size 512]
+                                           draws the figure into a picture; every --pose adds one tile next to the others
+"""
+
+const _ALLOWED := ["add_", "set_", "remove_", "capture_", "apply_presets", "update_from_psd"]
+
+
+func _initialize() -> void:
+	await process_frame
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or args[0] == "help":
+		print(HELP)
+		quit(0 if not args.is_empty() else 2)
+		return
+	var command := args[0]
+	var rest := args.slice(1)
+	var code := 2
+	match command:
+		"info": code = _info(rest)
+		"validate": code = _validate(rest)
+		"import-layers": code = _import(rest, false)
+		"import-psd": code = _import(rest, true)
+		"presets": code = _presets(rest)
+		"points": code = _points(rest)
+		"methods": code = _methods()
+		"call": code = _call(rest)
+		"check": code = _check(rest)
+		"render": code = await _render(rest)
+		_:
+			print("ERROR: unknown command \"%s\". Run with the command `help` to see the list." % command)
+	quit(code)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+
+func _fail(message: String) -> int:
+	print("ERROR: " + message)
+	return 1
+
+
+func _wrong(message: String) -> int:
+	print("ERROR: " + message + " (see `help`)")
+	return 2
+
+
+func _flag(args: PackedStringArray, name: String, default := "") -> String:
+	var i := args.find(name)
+	return args[i + 1] if i >= 0 and i + 1 < args.size() else default
+
+
+## The arguments that are not flags or the values of flags.
+func _positional(args: PackedStringArray, flags_with_value: Array) -> PackedStringArray:
+	var out := PackedStringArray()
+	var i := 0
+	while i < args.size():
+		if args[i].begins_with("--"):
+			i += 2 if flags_with_value.has(args[i]) else 1
+			continue
+		out.append(args[i])
+		i += 1
+	return out
+
+
+func _load(path: String) -> PuppeteerDocument:
+	var errors := []
+	var doc := PuppeteerDocument.load_file(path, errors)
+	if doc == null:
+		print("ERROR: cannot open %s: %s" % [path, "; ".join(PackedStringArray(errors.map(func(e: Variant) -> String: return str(e))))])
+	return doc
+
+
+func _info(args: PackedStringArray) -> int:
+	var pos := _positional(args, [])
+	if pos.size() != 1:
+		return _wrong("info needs one figure file")
+	var doc := _load(pos[0])
+	if doc == null:
+		return 1
+	var d: Dictionary = doc.document
+	var lines := PackedStringArray()
+	lines.append("Figure \"%s\" (%s)" % [d.get("name", ""), pos[0]])
+	var roles := PuppeteerPresets.find_roles(d)
+	var role_of := {}
+	for role: String in roles:
+		for id in roles[role]:
+			role_of[String(id)] = role
+	lines.append("Sliders:")
+	for p: Dictionary in d.get("parameters", []):
+		lines.append("  %s  %s .. %s  default %s%s" % [p["id"], p["min"], p["max"], p["default"], "  (" + String(p["group"]) + ")" if String(p.get("group", "")) != "" else ""])
+	lines.append("Layers and deformers (indented under their parent; role in brackets where the name tells one):")
+	var children := {}
+	for n: Dictionary in d.get("nodes", []):
+		var parent := String(n.get("parent", ""))
+		var arr: Array = children.get(parent, [])
+		arr.append(n)
+		children[parent] = arr
+	_tree_lines(children, "", 0, role_of, lines)
+	var bound := {}
+	for b: Dictionary in d.get("bindings", []):
+		bound[String(b["node"])] = int(bound.get(String(b["node"]), 0)) + 1
+	lines.append("Key shapes: %d bindings on %d nodes" % [(d.get("bindings", []) as Array).size(), bound.size()])
+	for key: String in ["springs", "chains", "expressions", "motions"]:
+		var ids := PackedStringArray()
+		for e: Dictionary in d.get(key, []):
+			ids.append(String(e["id"]))
+		lines.append("%s: %s" % [key.capitalize(), ", ".join(ids) if not ids.is_empty() else "none"])
+	lines.append("Standard names: %s" % JSON.stringify(d.get("standard", {})))
+	print("\n".join(lines))
+	return 0
+
+
+func _tree_lines(children: Dictionary, parent: String, depth: int, role_of: Dictionary, lines: PackedStringArray) -> void:
+	for n: Dictionary in children.get(parent, []):
+		var id := String(n["id"])
+		var extra := ""
+		if n["type"] == "mesh":
+			extra = " %d vertices" % ((n.get("vertices", []) as Array).size() / 2)
+		lines.append("%s%s [%s]%s%s" % ["  ".repeat(depth + 1), id, n["type"], extra, " role: " + String(role_of[id]) if role_of.has(id) else ""])
+		_tree_lines(children, id, depth + 1, role_of, lines)
+
+
+func _validate(args: PackedStringArray) -> int:
+	var pos := _positional(args, [])
+	if pos.size() != 1:
+		return _wrong("validate needs one figure file")
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(pos[0]))
+	if not (parsed is Dictionary):
+		return _fail("%s is not a readable JSON file." % pos[0])
+	var errors := PuppeteerFigureData.validate(parsed)
+	if errors.is_empty():
+		print("OK: %s is a valid figure." % pos[0])
+		return 0
+	for e in errors:
+		print("ERROR: " + str(e))
+	return 1
+
+
+func _import(args: PackedStringArray, psd: bool) -> int:
+	var pos := _positional(args, ["--density"])
+	if pos.size() != 2:
+		return _wrong("%s needs the source and the figure file" % ("import-psd" if psd else "import-layers"))
+	var options := {}
+	if _flag(args, "--density") != "":
+		options["mesh_density"] = float(_flag(args, "--density"))
+	var report := PuppeteerRigBuilder.import_psd(pos[0], pos[1], options) if psd else PuppeteerRigBuilder.import_layers(pos[0], pos[1], options)
+	if not report.get("ok", false):
+		return _fail(String(report["error"]))
+	print(preload("psd_tools.gd").describe_report(report))
+	return 0
+
+
+func _presets(args: PackedStringArray) -> int:
+	var pos := _positional(args, [])
+	if pos.is_empty():
+		return _wrong("presets needs a figure file")
+	var doc := _load(pos[0])
+	if doc == null:
+		return 1
+	var kinds: Array = Array(pos.slice(1))
+	for k in kinds:
+		if not PuppeteerPresets.KINDS.has(k):
+			return _fail("unknown preset \"%s\". Known: %s" % [k, ", ".join(PackedStringArray(PuppeteerPresets.KINDS))])
+	var report := doc.apply_presets(kinds)
+	var err := doc.save()
+	if err != OK:
+		return _fail("cannot save %s (error %d)" % [pos[0], err])
+	print(PuppeteerPresets.describe(report))
+	return 0
+
+
+func _points(args: PackedStringArray) -> int:
+	var pos := _positional(args, [])
+	if pos.size() != 2:
+		return _wrong("points needs a figure file and a node id")
+	var doc := _load(pos[0])
+	if doc == null:
+		return 1
+	var node := doc.find_node(pos[1])
+	if node.is_empty():
+		return _fail("no node named \"%s\". Run `info` for the ids." % pos[1])
+	var flat: Array = node.get("vertices", node.get("points", []))
+	var lines := PackedStringArray()
+	match String(node["type"]):
+		"mesh": lines.append("%s: mesh with %d vertices (positions in the space of its parent; the figure's origin is the middle of the canvas)" % [pos[1], flat.size() / 2])
+		"warp": lines.append("%s: lattice %d x %d control points over rect %s" % [pos[1], int(node.get("cols", 0)) + 1, int(node.get("rows", 0)) + 1, str(node.get("rect", []))])
+		"curve": lines.append("%s: curve with %d control points from %s to %s" % [pos[1], int(node.get("count", 0)), str(node.get("from", [])), str(node.get("to", []))])
+		_: lines.append("%s: %s" % [pos[1], node["type"]])
+	if flat.is_empty() and String(node["type"]) == "warp":
+		var r: Array = node["rect"]
+		var cols := int(node["cols"])
+		var rows := int(node["rows"])
+		for j in rows + 1:
+			for i in cols + 1:
+				lines.append("%d  %.1f  %.1f" % [j * (cols + 1) + i, float(r[0]) + float(r[2]) * i / cols, float(r[1]) + float(r[3]) * j / rows])
+	elif flat.is_empty() and String(node["type"]) == "curve":
+		var a: Array = node["from"]
+		var b: Array = node["to"]
+		var n := int(node["count"])
+		for i in n:
+			lines.append("%d  %.1f  %.1f" % [i, lerpf(float(a[0]), float(b[0]), float(i) / (n - 1)), lerpf(float(a[1]), float(b[1]), float(i) / (n - 1))])
+	else:
+		for i in range(0, flat.size() - 1, 2):
+			lines.append("%d  %.1f  %.1f" % [i / 2, float(flat[i]), float(flat[i + 1])])
+	print("\n".join(lines))
+	return 0
+
+
+func _allowed_methods() -> Array:
+	var out := []
+	for m: Dictionary in PuppeteerDocument.new().get_script().get_script_method_list():
+		var name := String(m["name"])
+		if name.begins_with("_") or name == "set_state":
+			continue
+		for prefix: String in _ALLOWED:
+			if name.begins_with(prefix):
+				out.append(m)
+				break
+	return out
+
+
+func _methods() -> int:
+	for m: Dictionary in _allowed_methods():
+		var parts := PackedStringArray()
+		var defaults: Array = m["default_args"]
+		var first_default := (m["args"] as Array).size() - defaults.size()
+		for i in (m["args"] as Array).size():
+			var a: Dictionary = m["args"][i]
+			var type_name := "" if int(a["type"]) == TYPE_NIL else type_string(int(a["type"]))
+			var text := "%s: %s" % [a["name"], type_name]
+			if i >= first_default:
+				text += " = " + var_to_str(defaults[i - first_default])
+			parts.append(text)
+		print("%s(%s)" % [m["name"], ", ".join(parts)])
+	return 0
+
+
+func _convert(value: Variant, type: int) -> Variant:
+	match type:
+		TYPE_VECTOR2:
+			if value is Array and (value as Array).size() == 2:
+				return Vector2(float(value[0]), float(value[1]))
+		TYPE_PACKED_INT32_ARRAY:
+			if value is Array:
+				var out := PackedInt32Array()
+				for v in value:
+					out.append(int(v))
+				return out
+		TYPE_PACKED_VECTOR2_ARRAY:
+			if value is Array:
+				var out := PackedVector2Array()
+				if (value as Array).size() % 2 == 0 and not (value.size() > 0 and value[0] is Array):
+					for i in range(0, (value as Array).size(), 2):
+						out.append(Vector2(float(value[i]), float(value[i + 1])))
+				else:
+					for v in value:
+						out.append(Vector2(float(v[0]), float(v[1])))
+				return out
+		TYPE_FLOAT:
+			if value is int or value is float:
+				return float(value)
+		TYPE_INT:
+			if value is float or value is int:
+				return int(value)
+		TYPE_PACKED_STRING_ARRAY:
+			if value is Array:
+				return PackedStringArray(value)
+	return value
+
+
+func _call(args: PackedStringArray) -> int:
+	if args.size() < 2 or args.size() > 3:
+		return _wrong("call needs a figure file, a method and a JSON list of arguments")
+	var method := args[1]
+	var info := {}
+	for m: Dictionary in _allowed_methods():
+		if m["name"] == method:
+			info = m
+	if info.is_empty():
+		return _fail("\"%s\" is not an editing step. Run `methods` for the list." % method)
+	var raw: Variant = JSON.parse_string(args[2] if args.size() > 2 else "[]")
+	if not (raw is Array):
+		return _fail("the arguments must be a JSON list, for example '[\"id\", 3]'.")
+	var declared: Array = info["args"]
+	var required := declared.size() - (info["default_args"] as Array).size()
+	if (raw as Array).size() < required or (raw as Array).size() > declared.size():
+		var names := PackedStringArray()
+		for a: Dictionary in declared:
+			names.append(String(a["name"]))
+		var count := str(required) if required == declared.size() else "%d to %d" % [required, declared.size()]
+		return _fail("%s takes %s arguments (%s), got %d." % [method, count, ", ".join(names), (raw as Array).size()])
+	var converted := []
+	for i in (raw as Array).size():
+		converted.append(_convert(raw[i], int((declared[i] as Dictionary)["type"])))
+	var doc := _load(args[0])
+	if doc == null:
+		return 1
+	if (method == "set_key_value" or method == "add_key" or method == "add_offsets" or method == "remove_key") and converted.size() >= 2:
+		var node := doc.find_node(String(converted[0]))
+		if node.is_empty():
+			return _fail("no node named \"%s\". Run `info` for the ids (layers inside a group have ids like head.mouth)." % converted[0])
+		if method != "add_offsets":
+			var allowed := PuppeteerKeyShapes.properties_of(String(node["type"]))
+			if not allowed.has(String(converted[1])):
+				var hint := " To move, rotate or scale a layer, put it in a group (add_group) and use these on the group." if String(node["type"]) == "mesh" else ""
+				return _fail("%s is a %s and takes %s, not \"%s\".%s" % [converted[0], node["type"], ", ".join(PackedStringArray(allowed)), converted[1], hint])
+	var before := doc.document.hash()
+	var result: Variant = doc.callv(method, converted)
+	if (result is bool and not result) or (result is String and result == "" and method.begins_with("add_") and info.get("return", {}).get("type", 0) == TYPE_STRING):
+		return _fail("%s was refused: nothing was changed. Check the ids (run `info`) and the values." % method)
+	if result is Dictionary and result.has("ok") and not result["ok"]:
+		return _fail(String(result.get("error", "%s failed" % method)))
+	var err := doc.save()
+	if err != OK:
+		return _fail("cannot save %s (error %d)" % [args[0], err])
+	var changed := doc.document.hash() != before
+	print("OK: %s%s%s" % [method, "" if not (result is String and result != "") else " -> " + str(result), "" if changed else " (the figure did not change)"])
+	return 0
+
+
+func _check(args: PackedStringArray) -> int:
+	var pos := _positional(args, ["--json"])
+	if pos.size() != 1:
+		return _wrong("check needs one figure file")
+	var options := {}
+	if args.has("--quick"):
+		options["quick"] = true
+	if args.has("--no-motions"):
+		options["motions"] = false
+	var report := PuppeteerRigCheck.check_file(pos[0], root, options)
+	print(PuppeteerRigCheck.describe(report))
+	var json_path := _flag(args, "--json")
+	if json_path != "":
+		var f := FileAccess.open(json_path, FileAccess.WRITE)
+		if f == null:
+			return _fail("cannot write " + json_path)
+		f.store_string(JSON.stringify(report, "\t"))
+	return 0 if report["ok"] else 1
+
+
+func _parse_pose(text: String) -> Dictionary:
+	var pose := {}
+	for part in text.split(",", false):
+		var kv := part.split("=")
+		if kv.size() == 2:
+			pose[kv[0].strip_edges()] = float(kv[1])
+	return pose
+
+
+func _render(args: PackedStringArray) -> int:
+	var pos := _positional(args, ["--pose", "--motion", "--size"])
+	if pos.size() != 2:
+		return _wrong("render needs a figure file and a picture file")
+	if DisplayServer.get_name() == "headless":
+		return _fail("rendering needs a display. Run it under a virtual one: xvfb-run -a godot --rendering-driver opengl3 --rendering-method gl_compatibility --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- render ...")
+	var doc := _load(pos[0])
+	if doc == null:
+		return 1
+	var tile := clampi(int(_flag(args, "--size", "512")), 64, 2048)
+	var poses: Array = []
+	for i in args.size():
+		if args[i] == "--pose" and i + 1 < args.size():
+			poses.append(_parse_pose(args[i + 1]))
+	if poses.is_empty():
+		poses.append({})
+	var motion := _flag(args, "--motion")
+	var sheet := Image.create(tile * poses.size(), tile, false, Image.FORMAT_RGB8)
+	for t in poses.size():
+		var view := PuppeteerFramePicture.new(doc, Vector2i(tile, tile))
+		view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		root.add_child(view)
+		view.figure.physics_enabled = false
+		for i in 2:
+			await process_frame
+		var rt := view.figure.get_backend() as PuppeteerRuntime
+		if rt == null:
+			view.queue_free()
+			return _fail("the figure has errors and cannot be drawn: %s" % view.figure.get_error_text())
+		var unknown := []
+		for id: String in poses[t]:
+			if not rt.has_parameter(id):
+				unknown.append(id)
+		if not unknown.is_empty():
+			view.queue_free()
+			return _fail("no slider named %s. Run `info` for the list." % ", ".join(PackedStringArray(unknown)))
+		view.set_pose(poses[t])
+		if motion != "":
+			var parts := motion.split("@")
+			if rt.play_motion(parts[0]) < 0.0:
+				view.queue_free()
+				return _fail("no motion named \"%s\"." % parts[0])
+			rt.advance(float(parts[1]) if parts.size() > 1 else 0.0)
+		else:
+			rt.advance(0.0)
+		view.frame()
+		view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		var img := view.get_texture().get_image()
+		view.queue_free()
+		if img == null or img.is_empty():
+			return _fail("nothing was drawn (is there a renderer?).")
+		img.convert(Image.FORMAT_RGB8)
+		sheet.blit_rect(img, Rect2i(0, 0, tile, tile), Vector2i(t * tile, 0))
+	if sheet.save_png(pos[1]) != OK:
+		return _fail("cannot write " + pos[1])
+	var names := PackedStringArray()
+	for t in poses.size():
+		names.append("tile %d: %s" % [t + 1, _describe_pose(poses[t], motion)])
+	print("OK: wrote %s (%dx%d). %s" % [pos[1], sheet.get_width(), sheet.get_height(), "; ".join(names)])
+	return 0
+
+
+func _describe_pose(pose: Dictionary, motion: String) -> String:
+	var parts := PackedStringArray()
+	for id: String in pose:
+		parts.append("%s=%s" % [id, String.num(float(pose[id]), 2)])
+	if motion != "":
+		parts.append("motion " + motion)
+	return ", ".join(parts) if not parts.is_empty() else "rest pose"

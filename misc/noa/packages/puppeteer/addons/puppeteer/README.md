@@ -145,6 +145,11 @@ added when it is switched off. `calm_idle_amount` scales it.
 
 The method follows layered-avatar-studio (MIT); the copyright notices and the licence text are in `THIRD_PARTY_NOTICES.md`.
 
+## Building figures with an AI agent
+
+Optional: `skills/create-figure/SKILL.md` is a skill for your own AI agent and `editor/puppet_cli.gd` the command line it uses (import layers from PNGs or a PSD,
+presets, key shapes, chains, check, render). See `docs/godot-noa/PUPPETEER.md`. Nothing of it is part of an exported game.
+
 ## Check deformation
 
 Studio menu Rig > "Check deformation..." (or `editor/check_cli.gd` on the command line, see `docs/godot-noa/PUPPETEER.md`) poses the figure into stress poses and

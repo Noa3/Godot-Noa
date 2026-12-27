@@ -161,34 +161,34 @@ ContentBackground::Status ContentBackground::query(int64_t p_id, int64_t &r_byte
 	if (!fake.is_empty()) {
 		const String base = fake.path_join("queue").path_join(itos(p_id));
 		if (FileAccess::exists(base + ".cancel")) {
-			return STATUS_UNKNOWN;
+			return BACKGROUND_UNKNOWN;
 		}
 		if (!FileAccess::exists(base + ".json")) {
-			return STATUS_UNKNOWN;
+			return BACKGROUND_UNKNOWN;
 		}
 		if (!FileAccess::exists(base + ".status")) {
-			return STATUS_PENDING;
+			return BACKGROUND_PENDING;
 		}
 		const String s = FileAccess::get_file_as_string(base + ".status").strip_edges();
 		if (s == "running") {
-			return STATUS_RUNNING;
+			return BACKGROUND_RUNNING;
 		} else if (s == "paused") {
-			return STATUS_PAUSED;
+			return BACKGROUND_PAUSED;
 		} else if (s == "successful") {
-			return STATUS_SUCCESSFUL;
+			return BACKGROUND_SUCCESSFUL;
 		} else if (s == "failed") {
-			return STATUS_FAILED;
+			return BACKGROUND_FAILED;
 		}
-		return STATUS_PENDING;
+		return BACKGROUND_PENDING;
 	}
 	if (!_is_android()) {
-		return STATUS_UNKNOWN;
+		return BACKGROUND_UNKNOWN;
 	}
 	Object *jcw = _java_wrapper();
 	const Variant dm = _download_manager();
 	const Variant query_class = _call(jcw, "wrap", "android.app.DownloadManager$Query");
 	if (dm.get_type() != Variant::OBJECT || query_class.get_type() != Variant::OBJECT) {
-		return STATUS_UNKNOWN;
+		return BACKGROUND_UNKNOWN;
 	}
 	const Variant q = _call(query_class, "new");
 	PackedInt64Array ids;
@@ -196,9 +196,9 @@ ContentBackground::Status ContentBackground::query(int64_t p_id, int64_t &r_byte
 	_call(q, "setFilterById", ids);
 	const Variant cursor = _call(dm, "query", q);
 	if (cursor.get_type() != Variant::OBJECT) {
-		return STATUS_UNKNOWN;
+		return BACKGROUND_UNKNOWN;
 	}
-	Status result = STATUS_UNKNOWN;
+	Status result = BACKGROUND_UNKNOWN;
 	if (bool(_call(cursor, "moveToFirst"))) {
 		const int status = int(_call(cursor, "getInt", _call(cursor, "getColumnIndex", "status")));
 		r_bytes = int64_t(_call(cursor, "getLong", _call(cursor, "getColumnIndex", "bytes_so_far")));
@@ -206,19 +206,19 @@ ContentBackground::Status ContentBackground::query(int64_t p_id, int64_t &r_byte
 		// DownloadManager.STATUS_*: PENDING 1, RUNNING 2, PAUSED 4, SUCCESSFUL 8, FAILED 16.
 		switch (status) {
 			case 1:
-				result = STATUS_PENDING;
+				result = BACKGROUND_PENDING;
 				break;
 			case 2:
-				result = STATUS_RUNNING;
+				result = BACKGROUND_RUNNING;
 				break;
 			case 4:
-				result = STATUS_PAUSED;
+				result = BACKGROUND_PAUSED;
 				break;
 			case 8:
-				result = STATUS_SUCCESSFUL;
+				result = BACKGROUND_SUCCESSFUL;
 				break;
 			case 16:
-				result = STATUS_FAILED;
+				result = BACKGROUND_FAILED;
 				break;
 			default:
 				break;

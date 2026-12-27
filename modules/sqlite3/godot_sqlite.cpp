@@ -287,8 +287,17 @@ void SQLiteBlob::close() {
 SQLiteAccess::SQLiteAccess() {
 }
 
+void SQLiteAccess::_discard_failed_handle() {
+	// A failed sqlite3_open() still returns a handle that must be closed, it is not usable.
+	if (db) {
+		sqlite3_close_v2(db);
+		db = nullptr;
+	}
+}
+
 bool SQLiteAccess::open_in_memory() {
 	if (sqlite3_open_v2(":memory:", &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK) {
+		_discard_failed_handle();
 		return false;
 	}
 	_configure_hooks();
@@ -518,6 +527,7 @@ bool SQLiteAccess::open(const String &path) {
 		_configure_hooks();
 		return true;
 	}
+	_discard_failed_handle();
 	return false;
 }
 

@@ -409,6 +409,29 @@ mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
 
+### Vowel detector (0.21.0)
+
+A voice without a vowel file gets its vowels from the sound itself: `speech/puppeteer_vowel_detector.gd`
+(`PuppeteerVowelDetector`) is a GDScript port of the vowel detector of mesh-avatar-studio (MIT, Yuki Shindo; notice in
+`THIRD_PARTY_NOTICES.md`). It is plain signal processing, no model: the frame (about 64 ms) is reduced to ~8 kHz, a pitch is
+looked for (normalised autocorrelation, 55-425 Hz), a smooth envelope is made by linear prediction (order 10), and the formant
+peaks and the energy in a few bands, scaled to the speaker's pitch, are compared with the thresholds of the original. A frame that is
+not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a frame gives none, the last vowel is kept for 0.12 s.
+
+- `PuppeteerVowelDetector.new().analyze(samples, rate)` -> `{level, vowel ("a","i","u","e","o" or ""), confidence}`, for live use.
+- `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, progress})` -> a vowel file (version 1) for a whole sound;
+  `PuppeteerLipTrack.from_pcm_vowels(...)` makes the track from it.
+- `PuppeteerSpeaker.detect_vowels` (off by default): without a vowel file, the analysis runs on a worker thread while the sound
+  plays; the mouth follows the loudness until it is ready, then takes the vowel shapes.
+- Command line: `puppet_cli.gd -- vowels voice.wav` writes `voice.vowels.json` beside the sound; do this once for sounds played often.
+
+Cost: about 6-11 ms of script time per frame (50 frames per second by default, so about 0.4 s of work per second of sound;
+`fps` can be lowered). Tested (`tests/run_vowels.gd`, 93 checks) with made-up voices (a pulse train through formant filters, pitches
+100-260 Hz, 16/44.1/48 kHz): every vowel is found in at least 90 % of its frames; silence, noise, a tone and a voice under the noise gate give
+none. Also tried by hand with espeak-ng's formant voice (male and female, several pitches): a, i, o and u are found, "e" as a
+close-mid sound is found, an open "e" (as in English "bed") is read as "a". The thresholds are those of the original, tuned for Japanese vowels.
+Not tested on recordings of real people, whose voices are rougher: expect gaps and some mix-ups, and judge by looking at the mouth.
+
 ## Chain physics (0.14.0)
 
 Hair, skirts and tails need more than one spring: they are a row of parts that swing one after the other. `chains` in the figure

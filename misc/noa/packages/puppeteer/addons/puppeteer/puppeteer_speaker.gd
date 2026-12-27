@@ -37,11 +37,20 @@ signal warning(text: String)
 @export_range(0.0, 2.0, 0.01, "or_greater") var open_gain := 1.0
 ## How far the mouth form follows the vowels (0 = the form stays where it is).
 @export_range(0.0, 1.0, 0.01) var form_amount := 0.7
+## Without a vowel file, find the vowels in the sound itself ([PuppeteerVowelDetector], approximate). It runs on a worker thread
+## while the sound is already playing: the mouth follows the loudness until the result is ready (about half the length of the
+## sound in seconds), then takes the shapes of the vowels. For a sound you play often, make the vowel file once instead
+## ([code]puppet_cli.gd vowels[/code]) and keep it beside the sound.
+@export var detect_vowels := false
 ## The mouth runs this many seconds ahead of the sound.
 @export_range(0.0, 0.2, 0.001) var lead := 0.02
 ## Width of the smoothing window in seconds.
 @export_range(0.02, 0.3, 0.001) var smooth := 0.08
 
+var _vowel_task := -1
+var _vowel_cancel := false
+var _vowel_result := {}
+var _vowel_sound: AudioStream
 var _player: AudioStreamPlayer
 var _track: PuppeteerLipTrack
 var _cues: PuppeteerSpeechCues
@@ -79,6 +88,8 @@ func speak(sound: AudioStream = null, vowels: Variant = "", cues: Variant = "") 
 		_player.finished.connect(_on_player_finished)
 	var warnings := PackedStringArray()
 	_track = _make_track(sound, vowels, warnings)
+	if detect_vowels and _track != null and not _track.has_vowels:
+		_start_vowel_task(sound)
 	var known_expressions: Variant = null
 	var known_motions: Variant = null
 	if figure != null:
@@ -104,7 +115,45 @@ func speak(sound: AudioStream = null, vowels: Variant = "", cues: Variant = "") 
 func stop() -> void:
 	if _player != null and _player.playing:
 		_player.stop()
+	_cancel_vowel_task()
 	_finish(false)
+
+
+func _start_vowel_task(sound: AudioStream) -> void:
+	var errors := []
+	var pcm := PuppeteerLipTrack.decode_wav(sound, errors)
+	if pcm.is_empty():
+		return
+	_vowel_sound = sound
+	_vowel_cancel = false
+	_vowel_result = {}
+	var rate := float((sound as AudioStreamWAV).mix_rate)
+	_vowel_task = WorkerThreadPool.add_task(func() -> void:
+		_vowel_result = PuppeteerVowelDetector.analyze_pcm(pcm, rate, {"progress": func(_p: float) -> bool: return _vowel_cancel}))
+
+
+func _cancel_vowel_task() -> void:
+	if _vowel_task < 0:
+		return
+	_vowel_cancel = true
+	WorkerThreadPool.wait_for_task_completion(_vowel_task)
+	_vowel_task = -1
+	_vowel_result = {}
+
+
+## Takes over the vowels the worker found, once it is done.
+func _poll_vowel_task() -> void:
+	if _vowel_task < 0 or not WorkerThreadPool.is_task_completed(_vowel_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_vowel_task)
+	_vowel_task = -1
+	if _vowel_result.is_empty():
+		_vowel_result = {}
+		return
+	var track := PuppeteerLipTrack.from_timeline_and_stream(_vowel_result, _vowel_sound, {"lead": lead, "smooth": smooth})
+	_vowel_result = {}
+	if track != null and _speaking:
+		_track = track
 
 
 func is_speaking() -> bool:
@@ -123,6 +172,7 @@ func _process(delta: float) -> void:
 	# latency is taken off, so the mouth matches what the player hears.
 	var t := _player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
 	_clock = maxf(t, _clock) if _player.playing else _clock + delta
+	_poll_vowel_task()
 	if figure == null:
 		return
 	if _track != null:
@@ -207,5 +257,6 @@ func _beside(sound: AudioStream, suffix: String) -> String:
 
 
 func _exit_tree() -> void:
+	_cancel_vowel_task()
 	if _speaking:
 		stop()

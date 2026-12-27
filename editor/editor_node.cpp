@@ -9526,6 +9526,9 @@ EditorNode::EditorNode() {
 
 	editor_main_screen = memnew(EditorMainScreen);
 	srt->add_child(editor_main_screen);
+	if (!NoaUIMode::is_unity()) { // Godot mode: exactly as upstream. In Unity mode the tabs are moved to the left later.
+		title_bar->set_center_control(editor_main_screen->get_internal_container());
+	}
 
 	editor_dock_manager->register_dock_slot(editor_main_screen);
 
@@ -9795,9 +9798,6 @@ EditorNode::EditorNode() {
 		editor_main_screen->get_internal_container()->reparent(left_spacer);
 		left_spacer->move_child(editor_main_screen->get_internal_container(), 0);
 	} else {
-		// Godot: the tabs are centered in the title bar.
-		editor_main_screen->get_internal_container()->reparent(title_bar);
-		title_bar->set_center_control(editor_main_screen->get_internal_container());
 		title_bar->move_child(editor_main_screen->get_internal_container(), left_spacer->get_index());
 	}
 

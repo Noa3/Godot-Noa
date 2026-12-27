@@ -263,7 +263,7 @@ def cobble():
     g.mix("stone_tone0", "stone_id", "stone_detail", 0.2)
     g.mix("stone_tone", "stone_tone0", "stain", 0.25)
     g.grey("stone_tone_n", "stone_tone", [(0.2, 0.0), (0.8, 1.0)])
-    g.colorize("stone_col", "stone_tone_n", [(0.0, (0.5, 0.49, 0.46)), (0.3, (0.58, 0.56, 0.5)), (0.45, (0.62, 0.59, 0.52)), (0.55, (0.66, 0.56, 0.42)), (0.8, (0.7, 0.6, 0.45)), (1.0, (0.74, 0.65, 0.5))])
+    g.colorize("stone_col", "stone_tone_n", [(0.0, (0.5, 0.49, 0.46)), (0.35, (0.58, 0.56, 0.51)), (0.62, (0.62, 0.59, 0.52)), (0.74, (0.66, 0.58, 0.45)), (0.9, (0.7, 0.62, 0.5)), (1.0, (0.72, 0.64, 0.52))])
     g.grey("edge_dark", "dome", [(0.0, 0.7), (0.3, 1.0)])
     g.mix("stone_shaded", "stone_col", "edge_dark", 0.85, MULTIPLY)
     g.grey("joint_dark", "border_w", [(0.0, 0.55), (0.1, 1.0)])

@@ -53,6 +53,6 @@ godot --rendering-method gl_compatibility --path tests/renderer_budget -- --scen
 
 Der erste PC-Test (RTX 5090, 40 farbige Lichter) war mit Zusammenfassen langsamer (CPU 3,70 gegen 2,56 ms): viele kurze Läufe, und jeder Lauf legte einen eigenen Puffer an (`glBufferData`) und wechselte auf die Instanzierungs-Variante des Shaders und zurück. Jetzt:
 
-- Alle Läufe eines Durchgangs werden an **einen** Puffer angehängt (`glBufferSubData` mit wachsendem Offset), der nur am ersten Lauf des Durchgangs einmal ersetzt wird (Orphaning, kein Warten auf Zeichenaufrufe des letzten Bildes).
+- Vor dem ersten Zeichenaufruf eines Durchgangs werden die Transforms aller zusammenfassbaren Objekte in **einen** Puffer geschrieben (in Elementreihenfolge, ein `glBufferData`), danach wird nur noch gezeichnet: ein Lauf ist ein Bereich dieses Puffers (Attribut-Zeiger mit Byte-Offset). Es wird also nie zwischen Zeichenaufrufen in einen Puffer geschrieben, den frühere Aufrufe noch lesen (Treiber-Wartezeit oder interne Kopie, besonders in WebGL).
 - Läufe kürzer als `rendering/limits/opengl/merge_min_run_length` (Standard 4, 2 bis 64) werden einzeln gezeichnet. Der Wert 4 ist eine Schätzung; auf dem PC mit 2, 4 und 8 vergleichen (`override.cfg`).
 - Test: `tests/renderer_budget --scenario=lights --count=40`. Cloud (nur Zählung): Aufrufe aus 536, an mit Länge 4: 536, mit Länge 2: 409; Bilder pixelgleich in allen Szenen.

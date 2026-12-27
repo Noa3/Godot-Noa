@@ -289,6 +289,8 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	float dfg_y = rt_prefiltered_dfg(p_roughness, clamp(p_NdotV, 0.0001, 1.0)).y;
 	material.energyCompensation = 1.0 + f0 * (1.0 / dfg_y - 1.0);
 	material.backlight = p_backlight;
+	material.sssStrength = 0.0;
+	material.burleyEnergy = 0.0;
 	material.transmittanceColor = vec4(0.0);
 	material.transmittanceDepth = 0.1;
 	material.transmittanceBoost = 0.0;
@@ -312,6 +314,15 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	MaterialProperties material = material_properties(m.albedo, m.metalness, m.roughness, m.specular, m.backlight,
 			rt_entry_material_flags(h.geometry_idx), dot(N, V));
 	material.emissive = m.emissive;
+#ifdef RT_STRAND_HAIR
+	material.hairStrand = true;
+	material.hairA = m.hair_a;
+	material.hairB = m.hair_b;
+	material.hairC = m.hair_c;
+	material.hairTangent = m.hair_tangent;
+#endif
+	material.sssStrength = max(m.sss_strength, 0.0);
+	material.burleyEnergy = get_rt_param(RT_PARAM_BURLEY_ENERGY);
 	material.transmittanceColor = m.transmittance_color;
 	material.transmittanceDepth = max(m.transmittance_depth, 1e-4);
 	material.transmittanceBoost = m.transmittance_boost;
@@ -607,6 +618,13 @@ void debug_visualize(int vis_mode, MaterialDebugInputs dbg, float alpha) {
 // SHADE AND BOUNCE
 // ============================================================================
 
+// The baked AO of a material (AO output or AO texture) is applied once, at the hit the camera sees: a texture can hold cavities
+// the mesh does not have, which tracing cannot find, but where the mesh already has the cavity the occlusion is traced
+// and a second darkening would be too much. Bounce hits do not apply it.
+bool rt_ao_applies(bool p_is_indirect) {
+	return !p_is_indirect && get_total_bounces(payload.packed_bounces_flags) == 0u;
+}
+
 bool surface_is_unshaded(uint geometry_idx) {
 #ifdef MODE_UNSHADED
 	return true;
@@ -654,7 +672,8 @@ vec3 ambient_approx(vec3 N, vec3 V, MaterialResult m, MaterialProperties materia
 		}
 	}
 
-	vec3 result_diffuse = baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient;
+	float ao_factor = rt_ao_applies(false) ? m.ao : 1.0;
+	vec3 result_diffuse = baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient * ao_factor;
 	if (material.clearcoat > 0.0 && (flags & (SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP | SCENE_DATA_FLAGS_USE_REFLECTION_COLOR)) != 0u) {
 		// Clear coat like the rasterizer: the coat reflects the sky along the geometric normal with its Fresnel weight,
 		// the layers below get the rest.
@@ -800,21 +819,23 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 	vec3 hit_pos_offset = offset_ray_origin(h.hit_pos, h.geometry_normal);
 	uint layers = geometries[h.geometry_idx].layers;
 	uint shadow_mask = rt_receiver_shadow_mask(h.geometry_idx);
+	// Baked AO also darkens direct light by ao_light_affect (diffuse and specular), like raster. See rt_ao_applies().
+	float ao_direct = rt_ao_applies(p_is_indirect) ? mix(1.0, m.ao, m.ao_light_affect) : 1.0;
 	if (RT_GET_MAX_BOUNCES() == 0u) {
 		// Direct only: one ray per light group, plus the rasterizer's ambient.
-		lit += lights_evaluate_direct_lighting_per_group(hit_pos_offset, N, V, material,
+		lit += ao_direct * lights_evaluate_direct_lighting_per_group(hit_pos_offset, N, V, material,
 				rng_state, p_is_indirect, light_count, layers, shadow_mask);
 		lit += ambient_approx(N, V, m, material);
 	} else {
 #ifdef RT_LIGHT_REUSE_ENABLED
 		if (get_total_bounces(payload.packed_bounces_flags) == 0u && is_sample_zero(payload.packed_bounces_flags) &&
 				(payload.packed_bounces_flags & PEEL_RAY_FLAG) == 0u && !p_is_indirect && light_count > 0u) {
-			lit += lights_evaluate_direct_lighting_reuse(hit_pos_offset, h.hit_pos, gl_HitTEXT, N, V, material,
+			lit += ao_direct * lights_evaluate_direct_lighting_reuse(hit_pos_offset, h.hit_pos, gl_HitTEXT, N, V, material,
 					rng_state, p_is_indirect, light_count, layers, shadow_mask);
 			return lit;
 		}
 #endif
-		lit += lights_evaluate_direct_lighting(hit_pos_offset, N, V, material,
+		lit += ao_direct * lights_evaluate_direct_lighting(hit_pos_offset, N, V, material,
 				rng_state, p_is_indirect, light_count, layers, shadow_mask);
 	}
 	return lit;
@@ -911,6 +932,10 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 	}
 
 	ps.throughput *= brdf_weight;
+	if (brdf_type == DIFFUSE_TYPE && total_bounces == 0u) {
+		// Baked AO scales the diffuse light a camera-visible surface receives from the rest of the scene (raster: ambient *= ao).
+		ps.throughput *= m.ao;
+	}
 	ps.packed_bounces_flags = (brdf_type == DIFFUSE_TYPE)
 			? inc_diffuse_bounce(ps.packed_bounces_flags) | LAST_BOUNCE_DIFFUSE_FLAG
 			: inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;

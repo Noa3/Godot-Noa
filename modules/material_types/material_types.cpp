@@ -225,6 +225,21 @@ group_uniforms fuzz;
 uniform float fuzz : hint_range(0.0, 1.0, 0.01) = 0.25;
 
 // The pore tiles repeat over the mesh UV (not scaled by uv_scale, as before); the region weights use the same UV.
+#ifdef SKIN_SWEAT
+group_uniforms sweat;
+// Sweat layer (SkinMaterial.sweat_enabled, filled by the SkinSweat node): one RGBA8 map in UV2, which must not overlap on the head.
+// R, G = normal x, y of the water surface (0.5 = flat); B = time of the last wetting in units of sweat_time_window; A = wetness.
+uniform sampler2D sweat_map : filter_linear, repeat_disable, hint_default_black;
+uniform float sweat_time = 0.0;
+uniform float sweat_time_window = 600.0;
+uniform float sweat_dry_time = 25.0;
+uniform float sweat_relief : hint_range(0.0, 2.0, 0.01) = 1.0;
+uniform float sweat_edge_darkening : hint_range(0.0, 0.5, 0.01) = 0.06;
+uniform float sweat_roughness : hint_range(0.0, 0.3, 0.005) = 0.04;
+uniform float sweat_trail_gloss : hint_range(0.0, 1.0, 0.01) = 0.35;
+uniform float sweat_sheen : hint_range(0.0, 1.0, 0.01) = 0.9;
+#endif
+
 vec3 skin_detail(vec2 uv) {
 	vec2 duv = uv * detail_scale;
 	vec3 d = texture(detail_normal_texture, duv).rgb * 2.0 - 1.0;
@@ -248,7 +263,12 @@ void fragment() {
 		vein = texture(vein_texture, uv).rgb;
 		// Absorption below the skin: less red comes back, so the shade is cool and soft instead of a painted line.
 		base *= mix(vec3(1.0), vein_color.rgb, clamp(vein.r * vein_strength, 0.0, 1.0));
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		// Compatibility multiplies colors in sRGB space (textures and ALBEDO are sRGB there), so a linear factor must be encoded first.
+		base *= mix(vec3(1.0), vec3(1.0, 0.805, 0.805), clamp(vein.g * capillary_strength, 0.0, 1.0));
+#else
 		base *= mix(vec3(1.0), vec3(1.0, 0.62, 0.62), clamp(vein.g * capillary_strength, 0.0, 1.0));
+#endif
 	}
 	// Cavities are not just darker, they are redder: blood shows through the thin skin there.
 	ALBEDO = base * mix(ao_tint.rgb, vec3(1.0), ao);
@@ -293,6 +313,42 @@ void fragment() {
 		CLEARCOAT_ROUGHNESS = oil_roughness;
 	}
 
+#ifdef SKIN_SWEAT
+	{
+		vec4 sw = texture(sweat_map, UV2);
+		float wet = sw.a * exp(-max(sweat_time - sw.b * sweat_time_window, 0.0) / sweat_dry_time);
+		if (wet > 0.01) {
+			vec2 nxy = (sw.rg * 2.0 - 1.0) * sweat_relief;
+			float nz = sqrt(max(1.0 - dot(nxy, nxy), 0.05));
+			// Tangent frame of UV2 from the derivatives (the map is in UV2, the mesh tangents belong to UV).
+			vec3 dp1 = dFdx(VERTEX);
+			vec3 dp2 = dFdy(VERTEX);
+			vec2 duv1 = dFdx(UV2);
+			vec2 duv2 = dFdy(UV2);
+			vec3 dp2perp = cross(dp2, NORMAL);
+			vec3 dp1perp = cross(NORMAL, dp1);
+			vec3 tu = dp2perp * duv1.x + dp1perp * duv2.x;
+			vec3 tv = dp2perp * duv1.y + dp1perp * duv2.y;
+			float invmax = inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
+			vec3 nv = normalize(tu * invmax * nxy.x - tv * invmax * nxy.y + NORMAL * nz);   // the map's G channel points to -v
+			float body = smoothstep(0.75, 0.98, wet);
+			float gloss = smoothstep(0.03, 0.3, wet);
+			// How many map texels one pixel covers: beads smaller than a pixel must not darken the skin around them.
+			float texels = length(vec2(duv1.x, duv2.x)) * float(textureSize(sweat_map, 0).x);
+			float res_fade = 1.0 / max(texels, 1.0);
+			float edge = smoothstep(0.12, 0.5, length(nxy));
+			NORMAL = normalize(mix(NORMAL, nv, 0.6 * body));
+			ALBEDO *= 1.0 - sweat_edge_darkening * edge * body * res_fade;
+			ROUGHNESS = mix(mix(ROUGHNESS, max(ROUGHNESS * 0.5, sweat_roughness), gloss * sweat_trail_gloss), sweat_roughness, body);
+			float coat = sweat_sheen * smoothstep(0.5, 0.95, wet);
+			if (coat > 0.0) {
+				CLEARCOAT = coat;
+				CLEARCOAT_ROUGHNESS = 0.03;
+			}
+		}
+	}
+#endif
+
 	float region_sss = texture(sss_mask, uv).r;
 	SSS_STRENGTH = sss_strength * region_sss;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
@@ -309,6 +365,35 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.5;
 }
 )GDSHADER";
+
+// The sweat layer is a second shader of the same class, so skin without sweat does not pay for it (no extra texture read, no UV2 needed).
+static CharString skin_sweat_code;
+
+void SkinMaterial::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_sweat_enabled", "enabled"), &SkinMaterial::set_sweat_enabled);
+	ClassDB::bind_method(D_METHOD("is_sweat_enabled"), &SkinMaterial::is_sweat_enabled);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "sweat_enabled"), "set_sweat_enabled", "is_sweat_enabled");
+}
+
+void SkinMaterial::set_sweat_enabled(bool p_enabled) {
+	if (sweat_enabled == p_enabled) {
+		return;
+	}
+	sweat_enabled = p_enabled;
+	if (sweat_enabled) {
+		if (skin_sweat_code.length() == 0) {
+			skin_sweat_code = (String("#define SKIN_SWEAT\n") + String::utf8(skin_shader_code)).utf8();
+		}
+		_use_shader(SNAME("SkinMaterialSweat"), skin_sweat_code.get_data());
+	} else {
+		_use_shader(SNAME("SkinMaterial"), skin_shader_code);
+	}
+	notify_property_list_changed();
+}
+
+bool SkinMaterial::is_sweat_enabled() const {
+	return sweat_enabled;
+}
 
 SkinMaterial::SkinMaterial() {
 	_use_shader(SNAME("SkinMaterial"), skin_shader_code);
@@ -478,6 +563,187 @@ HairMaterial::HairMaterial() {
 	_use_shader(SNAME("HairMaterial"), hair_shader_code);
 }
 
+static const char *strand_hair_shader_code = R"GDSHADER(
+// Godot-Noa: shader of StrandHairMaterial (hair and fur as thin ribbons or cards, strand based lighting).
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_disabled, blend_mix, depth_draw_never, rt_strand_hair;
+
+group_uniforms colour;
+uniform vec4 hair_color : source_color = vec4(0.45, 0.30, 0.18, 1.0);
+uniform bool use_vertex_color = true;
+uniform vec4 root_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform float root_length : hint_range(0.0, 1.0, 0.01) = 0.35;
+uniform float root_darkening : hint_range(0.0, 1.0, 0.01) = 0.35;
+
+group_uniforms strand_lighting;
+uniform float primary_roughness : hint_range(0.05, 1.0, 0.01) = 0.3;
+uniform float cuticle_tilt_degrees : hint_range(0.0, 10.0, 0.1) = 3.0;
+uniform float primary_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float transmission_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float secondary_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
+uniform float diffuse_strength : hint_range(0.0, 2.0, 0.01) = 1.0;
+uniform float scatter : hint_range(0.0, 1.0, 0.01) = 0.5;
+uniform float shadow_leak : hint_range(0.0, 1.0, 0.01) = 0.0;
+
+group_uniforms strand_variation;
+// Every strand gets its own brightness and highlight position (from UV.x, which the mesh keeps constant per strand), so that
+// neighboring strands do not all shine alike.
+uniform float strand_variation : hint_range(0.0, 1.0, 0.01) = 0.0;
+// Occlusion baked into COLOR.a (1 = open, 0 = buried in the hair), for example from the strand density around each vertex.
+// It darkens all strand lighting and the ambient light; real strand shadows are far too fine for a shadow map.
+uniform float occlusion_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float occlusion_power : hint_range(0.5, 4.0, 0.05) = 1.5;
+
+group_uniforms strand_shape;
+uniform float strand_width = 0.00028;
+uniform float tip_width_scale : hint_range(0.0, 1.0, 0.01) = 0.1;
+uniform float min_width_pixels : hint_range(0.0, 4.0, 0.05) = 0.0;
+uniform bool tip_at_v_one = true;
+
+varying vec3 strand_tangent_view;
+varying float strand_t;
+varying float strand_coverage;
+varying float strand_id;
+varying float strand_occlusion;
+
+void vertex() {
+	float t = tip_at_v_one ? UV.y : 1.0 - UV.y;
+	strand_t = t;
+	strand_coverage = 1.0;
+	strand_id = UV.x;
+	strand_occlusion = 1.0;
+	if (occlusion_strength > 0.0) {
+		strand_occlusion = pow(clamp(mix(1.0, COLOR.a, occlusion_strength), 0.0, 1.0), occlusion_power);
+	}
+	if (min_width_pixels > 0.0) {
+		// Ribbons thinner than min_width_pixels are widened to it and made see-through by the same ratio, so that the strand keeps
+		// its coverage (its mean brightness) but no longer breaks up into single pixels. Needs TANGENT = strand direction (model space) and UV2.x = +1 on the ribbon side that lies in the direction of cross(TANGENT, NORMAL), -1 on the other.
+		float depth = PROJECTION_MATRIX[2][3] != 0.0 ? max(-(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z, 0.0001) : 1.0;
+		float world_per_pixel = 2.0 * depth / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+		if (PROJECTION_MATRIX[2][3] == 0.0) {
+			world_per_pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+		}
+		float model_scale = length(MODEL_MATRIX[0].xyz);
+		float want_half = 0.5 * min_width_pixels * world_per_pixel / model_scale;
+		float have_half = 0.5 * strand_width * mix(1.0, tip_width_scale, t);
+		if (have_half < want_half) {
+			vec3 w = normalize(cross(normalize(TANGENT), NORMAL));
+			VERTEX += w * UV2.x * (want_half - have_half);
+			strand_coverage = have_half / want_half;
+		}
+	}
+}
+
+void fragment() {
+	// Strand direction in view space: the ribbons' V runs along the strand, so the direction is across the iso lines of V inside the ribbon plane.
+	vec3 dpdx = dFdx(VERTEX);
+	vec3 dpdy = dFdy(VERTEX);
+	float dvdx = dFdx(UV.y);
+	float dvdy = dFdy(UV.y);
+	vec3 across = dpdx * dvdy - dpdy * dvdx;
+	vec3 face = cross(dpdx, dpdy);
+	vec3 tangent = cross(face, across);
+	if (dot(tangent, dpdx * dvdx + dpdy * dvdy) < 0.0) {
+		tangent = -tangent;
+	}
+	if (!tip_at_v_one) {
+		tangent = -tangent;
+	}
+	float tl = length(tangent);
+	strand_tangent_view = tl > 1e-20 ? tangent / tl : normalize(cross(NORMAL, vec3(0.0, 1.0, 0.0)) + vec3(1e-4));
+
+	vec3 base = hair_color.rgb;
+	if (use_vertex_color) {
+		base *= COLOR.rgb;
+	}
+	float root = 1.0 - smoothstep(0.0, max(root_length, 0.001), strand_t);
+	base *= mix(vec3(1.0), root_color.rgb, root * root_darkening);
+	if (strand_variation > 0.0) {
+		base *= mix(1.0, 0.35 + 1.3 * fract(strand_id * 91.7 + 0.31), strand_variation);
+	}
+	ALBEDO = base;
+	AO = strand_occlusion;
+	AO_LIGHT_AFFECT = 0.0;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility blends in sRGB (its output is sRGB), where a coverage of 0.2 would give about 0.03 in linear light. A power of 1/1.6 on
+	// the alpha brings it back close to the linear coverage: 1/2.2 would be exact for one layer, but strands overlap, and 1/1.6 keeps the
+	// mean within about 15 % for sparse and dense hair alike.
+	ALPHA = pow(strand_coverage, 1.0 / 1.6);
+#else
+	ALPHA = strand_coverage;
+#endif
+}
+
+float gaussian(float width, float x) {
+	return exp(-0.5 * x * x / (width * width)) / (width * 2.5066283);
+}
+
+float schlick(float f0, float c) {
+	float m = 1.0 - clamp(c, 0.0, 1.0);
+	float m2 = m * m;
+	return f0 + (1.0 - f0) * m2 * m2 * m;
+}
+
+void light() {
+	vec3 T = normalize(strand_tangent_view);
+	vec3 L = normalize(LIGHT);
+	vec3 V = normalize(VIEW);
+	float sin_i = clamp(dot(L, T), -1.0, 1.0);
+	float sin_o = clamp(dot(V, T), -1.0, 1.0);
+	float theta_i = asin(sin_i);
+	float theta_o = asin(sin_o);
+	float theta_h = 0.5 * (theta_i + theta_o);
+	float cos_d = cos(0.5 * (theta_i - theta_o));
+	vec3 lp = L - T * sin_i;
+	vec3 vp = V - T * sin_o;
+	float cos_phi = dot(lp, vp) / max(length(lp) * length(vp), 1e-6);
+	float cos_half_phi = sqrt(max(0.5 + 0.5 * cos_phi, 0.0));
+
+	float atten = shadow_leak > 0.0 ? mix(ATTENUATION, 1.0, shadow_leak) : ATTENUATION;
+	float cos_i = sqrt(max(1.0 - sin_i * sin_i, 0.0)); // light across the strand
+
+	// Longitudinal widths and shifts: R is the shifted primary highlight, TT passes through the strand, TRT is the tinted secondary highlight.
+	float beta = mix(0.035, 0.35, primary_roughness);
+	float alpha = radians(cuticle_tilt_degrees);
+	if (strand_variation > 0.0) {
+		// Each strand tilts its cuticle a little differently, which moves its highlight along the strand.
+		alpha *= 1.0 + 1.2 * strand_variation * (fract(strand_id * 53.3 + 0.77) - 0.5);
+	}
+	float m_r = gaussian(beta, theta_h + 2.0 * alpha);
+	float m_tt = gaussian(0.5 * beta, theta_h - alpha);
+	float m_trt = gaussian(2.0 * beta, theta_h - 4.0 * alpha);
+
+	// Azimuth: closed form fits of the Marschner terms (Karis 2016).
+	float n_r = 0.25 * cos_half_phi;
+	float n_tt = exp(-3.65 * cos_phi - 3.98);
+	float n_trt = exp(17.0 * cos_phi - 16.78);
+
+	float f_r = schlick(0.0465, cos_d * cos_half_phi);
+	vec3 trans = pow(max(ALBEDO, vec3(0.002)), vec3(0.8 / max(cos_d, 0.2)));
+	float f_in = schlick(0.0465, cos_d * 0.5);
+	vec3 a_tt = trans * (1.0 - f_r) * (1.0 - f_r);
+	vec3 a_trt = trans * trans * (1.0 - f_r) * (1.0 - f_r) * f_in;
+
+	float inv_cos2 = 1.0 / max(cos_d * cos_d, 0.05);
+	vec3 spec = vec3(f_r * m_r * n_r * primary_strength * 4.0);
+	spec += a_tt * m_tt * n_tt * transmission_strength;
+	spec += a_trt * m_trt * n_trt * secondary_strength;
+	spec *= inv_cos2 * cos_i;
+	atten *= strand_occlusion;
+	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten / PI;
+
+	// Soft body of the hair (multiple scattering between strands): Kajiya-Kay term lifted towards 1 by `scatter`, wrapped a little around the strand.
+	float kk = mix(cos_i, 1.0, scatter);
+	DIFFUSE_LIGHT += diffuse_strength * kk * LIGHT_COLOR * atten / PI;
+}
+)GDSHADER";
+
+StrandHairMaterial::StrandHairMaterial() {
+	_use_shader(SNAME("StrandHairMaterial"), strand_hair_shader_code);
+}
+
 static const char *eye_shader_code = R"GDSHADER(
 // Godot-Noa: shader of EyeMaterial (iris below a glossy cornea, pupil, sclera).
 shader_type spatial;
@@ -495,6 +761,9 @@ uniform float iris_texture_amount : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float pupil_size : hint_range(0.0, 1.0, 0.01) = 0.35;
 uniform float limbal_ring : hint_range(0.0, 1.0, 0.01) = 0.6;
 uniform float iris_depth : hint_range(0.0, 0.2, 0.001) = 0.045;
+// 1 = the simple parallax shift below. Above 1 the view ray is bent at the cornea with Snell's law (the cornea is about 1.34), which
+// makes the iris move less when the eye is seen from the side, as a real iris does.
+uniform float cornea_refraction_index : hint_range(1.0, 1.5, 0.001) = 1.0;
 
 group_uniforms sclera;
 uniform vec4 sclera_color : source_color = vec4(0.9, 0.88, 0.86, 1.0);
@@ -505,6 +774,29 @@ group_uniforms surface;
 uniform float cornea_roughness : hint_range(0.0, 0.5, 0.005) = 0.04;
 uniform float sclera_roughness : hint_range(0.0, 1.0, 0.01) = 0.3;
 uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+
+group_uniforms eyelids;
+// The lids shade the eyeball next to them: the upper lid keeps light from above off the top of the eye, and the corners are darker
+// and pinker. The lids are described in the frame of the head, in degrees of elevation as seen from the middle of the eyeball, so
+// the shading stays at the lids when the eye turns (set gaze_degrees from the eye's rotation) and a blink is an animated
+// lid_upper_degrees. All three effects are off at 0.
+uniform vec3 eye_center = vec3(0.0, 0.0, 0.0);   // middle of the eyeball in model space
+uniform vec3 eye_forward = vec3(0.0, 0.0, 1.0);   // direction the eye looks in model space when it looks straight ahead
+uniform vec2 gaze_degrees = vec2(0.0, 0.0);   // how far the eye is turned inside the head: yaw towards +X of the eye frame, pitch up
+uniform float lid_upper_degrees : hint_range(0.0, 80.0, 0.5) = 32.0;
+uniform float lid_lower_degrees : hint_range(0.0, 80.0, 0.5) = 24.0;   // below the horizontal
+uniform float lid_softness_degrees : hint_range(1.0, 40.0, 0.5) = 14.0;
+uniform float lid_shadow_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float lid_light_affect : hint_range(0.0, 1.0, 0.01) = 0.8;   // how much of the lid shade also takes away direct light
+uniform float corner_tint_amount : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform vec4 corner_tint : source_color = vec4(0.95, 0.62, 0.55, 1.0);
+uniform float wet_edge : hint_range(0.0, 1.0, 0.01) = 0.0;   // glossy tear film where the sclera meets the lids
+
+varying vec3 eye_dir;
+
+void vertex() {
+	eye_dir = VERTEX - eye_center;
+}
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -541,6 +833,11 @@ void fragment() {
 
 	// The iris lies below the cornea: shift what is seen there against the view direction.
 	vec2 ruv = uvc + view_t.xy / max(view_t.z, 0.25) * iris_depth;
+	if (cornea_refraction_index > 1.001) {
+		float sin_i = min(length(view_t.xy), 0.999);
+		float sin_r = sin_i / cornea_refraction_index;
+		ruv = uvc + view_t.xy / max(sin_i, 1e-4) * (sin_r * inversesqrt(1.0 - sin_r * sin_r)) * iris_depth;
+	}
 	float r = length(ruv) / iris_radius;
 	float ang = atan(ruv.y, ruv.x);
 
@@ -558,8 +855,36 @@ void fragment() {
 	float veins = value_noise(UV * 60.0) * value_noise(UV * 25.0 + 7.0);
 	sclera = mix(sclera, vec3(0.75, 0.25, 0.22), redness * smoothstep(0.15, 0.6, veins));
 
+	float lid_ao = 1.0;
+	float wet_band = 0.0;
+	if (lid_shadow_strength > 0.0 || corner_tint_amount > 0.0 || wet_edge > 0.0) {
+		// Direction from the middle of the eyeball, in the frame of the eye, then turned back by the gaze into the frame of the head.
+		vec3 d = normalize(eye_dir);
+		vec3 f = normalize(eye_forward);
+		vec3 up = normalize(vec3(0.0, 1.0, 0.0) - f * f.y + vec3(1e-5, 0.0, 0.0));
+		vec3 right = cross(up, f);
+		vec3 e = vec3(dot(d, right), dot(d, up), dot(d, f));
+		float yaw = radians(gaze_degrees.x);
+		float pitch = radians(gaze_degrees.y);
+		e = vec3(e.x * cos(yaw) + e.z * sin(yaw), e.y, e.z * cos(yaw) - e.x * sin(yaw));
+		e = vec3(e.x, e.y * cos(pitch) + e.z * sin(pitch), e.z * cos(pitch) - e.y * sin(pitch));
+		float elev = degrees(asin(clamp(e.y, -1.0, 1.0)));
+		float azim = abs(degrees(atan(e.x, max(e.z, 1e-4))));
+		float soft = lid_softness_degrees;
+		float occ_up = smoothstep(lid_upper_degrees - soft, lid_upper_degrees, elev);
+		float occ_low = smoothstep(-lid_lower_degrees + soft, -lid_lower_degrees, elev) * 0.6;
+		float occ_corner = smoothstep(35.0, 60.0, azim) * 0.7;
+		lid_ao = 1.0 - lid_shadow_strength * max(max(occ_up, occ_low), occ_corner);
+		float edge = max(1.0 - abs(elev - lid_upper_degrees) / (0.5 * soft), 1.0 - abs(elev + lid_lower_degrees) / (0.5 * soft));
+		wet_band = clamp(edge, 0.0, 1.0) * wet_edge;
+		sclera *= mix(vec3(1.0), corner_tint.rgb, corner_tint_amount * smoothstep(30.0, 60.0, azim));
+	}
+
 	ALBEDO = mix(sclera, iris, iris_mask);
 	ROUGHNESS = mix(sclera_roughness, cornea_roughness, iris_mask);
+	ROUGHNESS = mix(ROUGHNESS, cornea_roughness, wet_band * (1.0 - iris_mask));
+	AO = lid_ao;
+	AO_LIGHT_AFFECT = lid_light_affect;
 	// The cornea is a wet, clear dome over the iris and the sclera is wet as well.
 	SPECULAR = 0.55;
 	SSS_STRENGTH = sss_strength * (1.0 - iris_mask);

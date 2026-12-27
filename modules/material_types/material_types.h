@@ -78,10 +78,16 @@ public:
 class SkinMaterial : public ShaderPresetMaterial {
 	GDCLASS(SkinMaterial, ShaderPresetMaterial);
 
+	bool sweat_enabled = false;
+
 protected:
-	static void _bind_methods() {}
+	static void _bind_methods();
 
 public:
+	// Switches to the shader with the sweat layer (needs UV2 without overlaps and a SkinSweat node that fills the map).
+	void set_sweat_enabled(bool p_enabled);
+	bool is_sweat_enabled() const;
+
 	SkinMaterial();
 };
 
@@ -124,6 +130,18 @@ protected:
 
 public:
 	HairMaterial();
+};
+
+// Hair as thin ribbons or cards with strand based lighting (primary highlight, light through the strand, tinted second highlight)
+// and a minimum width in pixels with matching transparency, so that very thin strands keep their brightness without breaking up.
+class StrandHairMaterial : public ShaderPresetMaterial {
+	GDCLASS(StrandHairMaterial, ShaderPresetMaterial);
+
+protected:
+	static void _bind_methods() {}
+
+public:
+	StrandHairMaterial();
 };
 
 // Eyes: iris below a glossy cornea with parallax refraction, pupil, sclera.

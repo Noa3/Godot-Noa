@@ -1,0 +1,17 @@
+<Project Sdk="Godot.NET.Sdk/4.9.0-dev">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <!-- An imported Unity project gets all compat folders copied flat into one assembly; do the same here. -->
+  <ItemGroup>
+    <Compile Include="Main.cs" />
+    <Compile Include="../../../../unity_compat/UnityEngine.Core/*.cs" />
+    <Compile Include="../../../../unity_compat/UnityEngine.Godot/*.cs" />
+    <Compile Include="../../../../unity_compat/UnityEngine.UIElements/*.cs" />
+  </ItemGroup>
+</Project>

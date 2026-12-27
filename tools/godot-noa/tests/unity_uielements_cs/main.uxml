@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement name="panel" class="box">
+    <ui:Label name="title" text="Hello" />
+    <ui:Button name="play" text="Play" />
+    <ui:TextField name="field" value="abc" />
+    <ui:Toggle name="mute" />
+    <ui:Slider name="vol" low-value="0" high-value="10" />
+    <ui:ListView name="items" fixed-item-height="20" style="height: 100px" />
+  </ui:VisualElement>
+</ui:UXML>

@@ -16,6 +16,11 @@ namespace UnityEngine
         /// Scripts that could not be attached (no matching class), for the report: file path -> reason.
         public static readonly Dictionary<string, string> Problems = new Dictionary<string, string>();
 
+        /// Resolvers for serialized asset fields that are not prefabs (path of the imported asset, field type) -> object or
+        /// null when the resolver does not know the type. Other compat parts register theirs, e.g. UnityEngine.UIElements for
+        /// VisualTreeAsset, StyleSheet and PanelSettings.
+        public static readonly List<Func<string, Type, object>> AssetResolvers = new List<Func<string, Type, object>>();
+
         public static void Hook(Godot.SceneTree tree)
         {
             if (hooked) return;
@@ -129,6 +134,11 @@ namespace UnityEngine
             {
                 var path = (string)d["path"];
                 if (fieldType == typeof(GameObject) || path.EndsWith(".prefab")) return GameObject.Prefab(path);
+                foreach (var resolver in AssetResolvers)
+                {
+                    var resolved = resolver(path, fieldType);
+                    if (resolved != null) return resolved;
+                }
                 return UnityAssets.Load(path, fieldType);
             }
             if (owner == null) return null;

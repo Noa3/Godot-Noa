@@ -74,6 +74,7 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/editor_settings_dialog.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/shader/shader_create_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
@@ -282,8 +283,8 @@ void FileSystemDock::_create_tree(TreeItem *p_parent, EditorFileSystemDirectory 
 		}
 	}
 
-	subdirectory_item->set_text(0, subdirectory_item == resources_item ? String(TTRC("Assets")) : dname);
-	if (subdirectory_item == resources_item) {
+	subdirectory_item->set_text(0, subdirectory_item == resources_item && NoaUIMode::is_unity() ? String(TTRC("Assets")) : dname);
+	if (subdirectory_item == resources_item && NoaUIMode::is_unity()) {
 		subdirectory_item->set_auto_translate_mode(0, AUTO_TRANSLATE_MODE_ALWAYS);
 	}
 	subdirectory_item->set_structured_text_bidi_override(0, TextServer::STRUCTURED_TEXT_FILE);
@@ -450,7 +451,7 @@ void FileSystemDock::_update_tree(const Vector<String> &p_uncollapsed_paths, boo
 
 	const int icon_size = get_theme_constant(SNAME("class_icon_size"), EditorStringName(Editor));
 	// Unity-like saved searches at the top of the favorites. A click sets the search of the Project dock.
-	{
+	if (NoaUIMode::is_unity()) {
 		struct SavedSearch {
 			const char *label;
 			const char *filter;
@@ -870,7 +871,7 @@ void FileSystemDock::_update_breadcrumb() {
 		parts.push_back(TTR("Favorites"));
 		parts.push_back("Favorites");
 	} else {
-		parts.push_back(TTR("Assets"));
+		parts.push_back(NoaUIMode::is_unity() ? TTR("Assets") : String("res://"));
 		parts.push_back("res://");
 		String walked = "res://";
 		for (const String &folder : current_path.trim_prefix("res://").trim_suffix("/").split("/", false)) {
@@ -4978,10 +4979,10 @@ void FileSystemDock::_bind_methods() {
 
 FileSystemDock::FileSystemDock() {
 	singleton = this;
-	set_name(TTRC("Project")); // Unity-style naming (Godot-Noa).
+	set_name(NoaUIMode::is_unity() ? TTRC("Project") : TTRC("FileSystem")); // Unity naming (Godot-Noa), see NoaUIMode.
 	set_icon_name("Folder");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("docks/open_filesystem", TTRC("Open FileSystem Dock"), KeyModifierMask::ALT | Key::F));
-	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM_L); // Unity-style: Project panel at the bottom.
+	set_default_slot(NoaUIMode::is_unity() ? EditorDock::DOCK_SLOT_BOTTOM_L : EditorDock::DOCK_SLOT_LEFT_BR); // Unity: Project panel at the bottom.
 	set_available_layouts(DOCK_LAYOUT_ALL);
 
 	ProjectSettings::get_singleton()->add_hidden_prefix("file_customization/");

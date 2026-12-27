@@ -64,6 +64,7 @@
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/shader/shader_create_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/2d/node_2d.h"
@@ -5326,7 +5327,7 @@ Dictionary SceneTreeDock::_get_context_data(const List<Node *> &p_selected_nodes
 }
 
 SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selection, EditorData &p_editor_data) {
-	set_name(TTRC("Hierarchy")); // Unity-style naming (Godot-Noa).
+	set_name(NoaUIMode::is_unity() ? TTRC("Hierarchy") : TTRC("Scene")); // Unity naming (Godot-Noa), see NoaUIMode.
 	set_icon_name("PackedScene");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("docks/open_scene", TTRC("Open Scene Dock")));
 	set_default_slot(EditorDock::DOCK_SLOT_LEFT_UR);
@@ -5419,7 +5420,9 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	filter_hbc->add_child(button_create_script);
 	button_create_script->hide();
 
-	filter_hbc->add_child(memnew(PrefabOverridesButton));
+	if (NoaUIMode::is_unity()) {
+		filter_hbc->add_child(memnew(PrefabOverridesButton));
+	}
 
 	button_detach_script = memnew(Button);
 	button_detach_script->set_theme_type_variation("FlatMenuButton");

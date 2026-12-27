@@ -295,6 +295,16 @@ struct MaterialProperties {
 	float transmittanceDepth;
 	float transmittanceBoost;
 	bool transmittanceSkin; // SSS skin profile instead of a single Gaussian.
+	float clearcoat; // Clear coat layer strength (raster CLEARCOAT), 0 = off.
+	float clearcoatRoughness;
+	float3 geometricNormal; // The coat ignores the normal map, like raster.
+	float rim; // Rim light strength (raster RIM), 0 = off.
+	float rimTint;
+	float glassIor; // Index of refraction of a glass surface, 0 = not glass.
+	float3 glassTint; // Albedo of the glass, applied to light that enters it.
+	float anisotropy; // Raster ANISOTROPY, 0 = off.
+	float3 anisotropyTangent; // Tangent and bitangent of the anisotropic lobe (flow applied), world space.
+	float3 anisotropyBitangent;
 	uint diffuseMode; // GODOT_DIFFUSE_*
 	uint specularMode; // GODOT_SPECULAR_*
 };
@@ -977,7 +987,7 @@ float3 godotSpecularNdotL(const BrdfData data, uint specularMode, float3 energyC
 
 // True when a light behind the shading normal can still contribute.
 bool godotShadesBackfacingLight(MaterialProperties material) {
-	return any(greaterThan(material.backlight, float3(0.0f, 0.0f, 0.0f))) || material.transmittanceColor.a > 0.0f ||
+	return any(greaterThan(material.backlight, float3(0.0f, 0.0f, 0.0f))) || material.transmittanceColor.a > 0.0f || material.rim > 0.0f ||
 			material.diffuseMode == GODOT_DIFFUSE_LAMBERT_WRAP || material.diffuseMode == GODOT_DIFFUSE_TOON ||
 			material.specularMode == GODOT_SPECULAR_TOON;
 }

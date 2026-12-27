@@ -66,3 +66,14 @@ zero 30 px from a small bright dot. On: energy 4 is about 3.7 times brighter and
 
 To measure the cost on the PC, run any glow scene (`tools/godot-noa/test_stage_kit.sh`) with the setting on
 and off and compare frame times in the visual profiler (`Render > Glow` entries) or with GPU timestamps.
+
+## Existing projects stay the same
+
+`tests/compat_unchanged/run.sh <binary built from master> <binary under test>` renders seven fixed Compatibility scenes with both
+binaries (sky and reflections, directional shadow, omni shadow, glow, fog, vertex colours, spot shadow) with `hdr_look` off.
+Expected: all identical except `spot`, which must differ (the spot shadow bias fix).
+
+## Frame time
+
+`tests/compat_hdr_look/bench.sh <binary> [runs]` measures the median frame time of a sky, reflection and glow scene at
+1920x1080, vsync off, with `hdr_look` off and on. Run it on a real GPU; the result has never been measured on one.

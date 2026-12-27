@@ -201,7 +201,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
     cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
     lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
     mous = (Y > my + 0.0085) & (Y < my + 0.0175) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
-    lips = (np.abs(X) < 0.034 + 0.003 * wob(X, Z)) & (Y > my - 0.0185) & (Y < my + 0.0085)   # vermilion of both lips plus a margin stays free
+    lips = ((X / (0.038 + 0.003 * wob(X, Z))) ** 2 + ((Y - (my - 0.005)) / 0.0150) ** 2) < 1.0   # vermilion of both lips plus a margin stays free
     nostril = (Y > my + 0.016) & (np.abs(X) < 0.02) & (vn[:, 1] < -0.2)
     beard = ((cheek & (Y < my + 0.04)) | lower | mous) & ~lips & ~nostril & ~ear & (Y < ey - 0.03)
     beard |= mous & ~nostril

@@ -254,6 +254,10 @@ func _load_character(path: String) -> void:
 		var cm_ = mats.cloth()
 		shirt.set_surface_override_material(0, cm_)
 	var hair_off := args.has("no-hair")
+	for hn_ in String(_arg("hide", "")).split(",", false):   # --hide=Hair,Beard,Head,... hides meshes by name (diagnosis)
+		var hm_ := _find(hn_) as Node3D
+		if hm_:
+			hm_.visible = false
 	if args.has("hair_fill") and not hair_off:
 		_hair_fill(_find("Hair") as MeshInstance3D, float(_arg("hair_fill", "0.3")))
 	for n in ["Brows", "Lashes", "Hair", "HairFill", "Beard"]:

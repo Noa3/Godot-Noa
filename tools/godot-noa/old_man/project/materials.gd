@@ -19,7 +19,7 @@ func _init(p_dir: String) -> void:
 	if f:
 		skin_info = JSON.parse_string(f.get_as_text())
 
-func tex(file: String, mips := true, normal := false, bcs := 1.0, as_rgb := false) -> Texture2D:
+func tex(file: String, mips := true, normal := false, bcs := 1.0, as_rgb := false, soften := 0) -> Texture2D:
 	var path := tex_dir.path_join(file)
 	var img := Image.load_from_file(path)
 	if img == null:
@@ -30,6 +30,11 @@ func tex(file: String, mips := true, normal := false, bcs := 1.0, as_rgb := fals
 			img.convert(Image.FORMAT_RGB8)
 	if as_rgb and img.get_format() != Image.FORMAT_RGB8:   # grey colour textures (cloth_albedo.png is 8-bit grey): do not rely on the driver's R8 swizzle and sRGB handling
 		img.convert(Image.FORMAT_RGB8)
+	if soften > 0:   # blur by 2^soften texels (halve soften times, then scale back up bilinearly): used for weight masks with a hard polygon edge
+		var full := img.get_size()
+		for _i in soften:
+			img.resize(maxi(img.get_width() / 2, 2), maxi(img.get_height() / 2, 2), Image.INTERPOLATE_BILINEAR)
+		img.resize(full.x, full.y, Image.INTERPOLATE_BILINEAR)
 	if bcs != 1.0:
 		img.convert(Image.FORMAT_RGB8)
 		img.adjust_bcs(bcs, 1.0, 1.0)

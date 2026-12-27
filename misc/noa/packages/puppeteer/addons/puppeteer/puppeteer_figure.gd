@@ -49,6 +49,16 @@ signal motion_finished(motion: String)
 ## Name of an audio bus. Its loudness moves the mouth (standard parameter "mouth_open"). "" = off.
 @export var lip_sync_bus := ""
 @export_range(0.0, 4.0, 0.01, "or_greater") var lip_sync_gain := 1.0
+## A calm standing idle: slow glances (the eyes lead, the head follows a little later) and small head gestures between them.
+## Off by default, so existing figures move exactly as before. Standard parameters look_x, look_y, angle_x, angle_y, angle_z.
+## It rests while the mouse is followed, a motion plays, or a slider is moved by something else.
+@export var calm_idle := false:
+	set(v):
+		calm_idle = v
+		if not v:
+			_clear_idle()
+## How far the idle moves the eyes and head (0 to 1).
+@export_range(0.0, 1.0, 0.01) var calm_idle_amount := 1.0
 
 ## False pauses the spring physics (the springs rest). Not saved; the Studio uses it while key shapes are edited.
 var physics_enabled := true:
@@ -65,6 +75,10 @@ var _breath_time := 0.0
 var _motion_was_playing := false
 var _pending: Dictionary = {} # values set before the backend existed (scene loading)
 var _group_names: Array = []
+var _idle: PuppeteerCalmIdle
+var _idle_applied := {} # standard name -> the offset the idle added to the parameter last frame
+var _voice := Vector3.ZERO
+var _voice_active := false
 
 
 func _ready() -> void:
@@ -175,13 +189,100 @@ func _auto_behaviours(delta: float) -> void:
 				var def := _find_parameter(std[pair[0]])
 				if def != null:
 					_backend.set_parameter(std[pair[0]], lerpf(def.default_value, def.max_value if pair[1] > 0.0 else def.min_value, absf(pair[1])))
-	if not lip_sync_bus.is_empty() and std.has("mouth_open") and not Engine.is_editor_hint():
+	if calm_idle and not Engine.is_editor_hint():
+		_apply_idle(delta, std)
+	if _voice_active and not Engine.is_editor_hint():
+		_apply_voice(std)
+	elif not lip_sync_bus.is_empty() and std.has("mouth_open") and not Engine.is_editor_hint():
 		var bus := AudioServer.get_bus_index(lip_sync_bus)
 		if bus >= 0:
 			var db := maxf(AudioServer.get_bus_peak_volume_left_db(bus, 0), AudioServer.get_bus_peak_volume_right_db(bus, 0))
 			var level := clampf(inverse_lerp(-40.0, -6.0, db), 0.0, 1.0) * lip_sync_gain
 			var cur := _backend.get_parameter(std["mouth_open"])
 			_backend.set_parameter(std["mouth_open"], lerpf(cur, clampf(level, 0.0, 1.0), clampf(delta * 18.0, 0.0, 1.0)))
+
+
+## Standard parameter [param key] moved towards its minimum or maximum by [param amount] (-1..1) from its default.
+func _signed_target(std: Dictionary, key: String, amount: float) -> float:
+	var def := _find_parameter(std[key])
+	if def == null:
+		return 0.0
+	return lerpf(def.default_value, def.max_value if amount > 0.0 else def.min_value, absf(amount)) - def.default_value
+
+
+func _apply_idle(delta: float, std: Dictionary) -> void:
+	if _idle == null:
+		_idle = PuppeteerCalmIdle.new()
+	_idle.amount = calm_idle_amount
+	var held := look_at_mouse or _backend.is_motion_playing()
+	_idle.step(delta, held)
+	if held:
+		_idle_applied.clear() # a motion or the mouse writes its own values; forget what the idle added
+	if _idle.is_at_rest():
+		_clear_idle_offsets() # back at the centre: take the last hair back, so nothing is left over
+		return
+	var values := {"look_x": _idle.gaze_x, "look_y": _idle.gaze_y, "angle_x": _idle.head_x, "angle_y": _idle.head_y, "angle_z": _idle.head_z}
+	for key: String in values:
+		if not std.has(key):
+			continue
+		var offset := _signed_target(std, key, float(values[key]))
+		var cur := _backend.get_parameter(std[key])
+		_backend.set_parameter(std[key], cur - float(_idle_applied.get(key, 0.0)) + offset)
+		_idle_applied[key] = offset
+
+
+func _clear_idle() -> void:
+	_clear_idle_offsets()
+	_idle = null
+
+
+## Takes back what the idle added to the parameters, so switching it off or resting does not leave the head turned.
+func _clear_idle_offsets() -> void:
+	if _backend != null and not _idle_applied.is_empty():
+		var std := _backend.get_standard_parameters()
+		for key: String in _idle_applied:
+			if std.has(key):
+				_backend.set_parameter(std[key], _backend.get_parameter(std[key]) - float(_idle_applied[key]))
+	_idle_applied.clear()
+
+
+func _apply_voice(std: Dictionary) -> void:
+	if std.has("mouth_open"):
+		_backend.set_parameter(std["mouth_open"], clampf(_voice.x, 0.0, 1.0))
+	if std.has("mouth_smile"):
+		var def := _find_parameter(std["mouth_smile"])
+		if def != null:
+			_backend.set_parameter(std["mouth_smile"], lerpf(def.default_value, def.max_value if _voice.y > 0.0 else def.min_value, clampf(absf(_voice.y), 0.0, 1.0)))
+	if std.has("mouth_round"):
+		_backend.set_parameter(std["mouth_round"], clampf(_voice.z, 0.0, 1.0))
+
+
+## Sets the mouth while a voice speaks (a [PuppeteerSpeaker] does this): [param open] 0..1, [param wide] -1 (pursed) to 1
+## (stretched), [param round] 0..1. Takes the place of [member lip_sync_bus] until [method clear_voice].
+func set_voice(open: float, wide := 0.0, round := 0.0) -> void:
+	_voice = Vector3(open, wide, round)
+	_voice_active = true
+
+
+## The voice is over: the mouth goes back to the figure's own behaviour.
+func clear_voice() -> void:
+	if _voice_active and _backend != null:
+		var std := _backend.get_standard_parameters()
+		if std.has("mouth_open"):
+			_backend.set_parameter(std["mouth_open"], 0.0)
+		if std.has("mouth_smile"):
+			var def := _find_parameter(std["mouth_smile"])
+			if def != null:
+				_backend.set_parameter(std["mouth_smile"], def.default_value)
+		if std.has("mouth_round"):
+			_backend.set_parameter(std["mouth_round"], 0.0)
+	_voice_active = false
+	_voice = Vector3.ZERO
+
+
+## True between [method set_voice] and [method clear_voice].
+func is_speaking() -> bool:
+	return _voice_active
 
 
 func _find_parameter(id: String) -> PuppeteerParameter:

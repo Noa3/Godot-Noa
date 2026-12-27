@@ -5576,6 +5576,8 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 			e *= ls->light_get_param(p_base, RSE::LIGHT_PARAM_INTENSITY);
 			if (p_type == RSE::LIGHT_OMNI) {
 				e *= 1.0f / (Math::PI * 4.0f);
+			} else if (p_type == RSE::LIGHT_AREA) {
+				e *= 1.0f / (Math::PI * 2.0f);
 			} else if (p_type == RSE::LIGHT_SPOT) {
 				e *= 1.0f / Math::PI;
 			}
@@ -5699,9 +5701,17 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 
 		RT_LightData &ld = r_light_data[rt_light_count];
 		const Transform3D xform = ls->light_instance_get_base_transform(light_instance);
-		store_common(ld, base, type == RSE::LIGHT_SPOT ? RT_LIGHT_TYPE_SPOT : RT_LIGHT_TYPE_OMNI, xform.origin,
-				compute_light_energy(base, type) * positional_lights[i].distance_fade,
-				ls->light_get_param(base, RSE::LIGHT_PARAM_SIZE),
+		const RTLightType rt_type = type == RSE::LIGHT_SPOT ? RT_LIGHT_TYPE_SPOT : (type == RSE::LIGHT_AREA ? RT_LIGHT_TYPE_AREA : RT_LIGHT_TYPE_OMNI);
+		// The rasterizer divides an area light's colour by its area when it normalizes its energy (lights of different size send the same
+		// power); without it the radiance stays and the power grows with the size.
+		float area_scale = 1.0f;
+		if (type == RSE::LIGHT_AREA && ls->light_area_get_normalize_energy(base)) {
+			const Vector2 size = ls->light_area_get_size(base);
+			area_scale = size.x * size.y > 0.0f ? 1.0f / (size.x * size.y) : 0.0f;
+		}
+		store_common(ld, base, rt_type, xform.origin,
+				compute_light_energy(base, type) * positional_lights[i].distance_fade * area_scale,
+				type == RSE::LIGHT_AREA ? 0.0f : ls->light_get_param(base, RSE::LIGHT_PARAM_SIZE),
 				ls->light_get_param(base, RSE::LIGHT_PARAM_SPECULAR) * 2.0f, // Matches rasterizer convention (light_storage.cpp), normalizes 0.5 default to 1.0.
 				ls->light_get_param(base, RSE::LIGHT_PARAM_ATTENUATION),
 				ls->light_get_path_traced_shadow_opacity(base, positional_lights[i].camera_distance));
@@ -5712,6 +5722,12 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 		ld.orientation_xy.y = rt_snorm16(rotation.y);
 		ld.orientation_zw.z = rt_snorm16(rotation.z);
 		ld.orientation_zw.w = rt_snorm16(rotation.w);
+		if (type == RSE::LIGHT_AREA) {
+			// Width and height go into the spot fields (the energy was divided by the area above when the light normalizes it).
+			const Vector2 area_size = ls->light_area_get_size(base);
+			ld.spot.one_minus_cos = rt_half(area_size.x);
+			ld.spot.inv_attenuation = rt_half(area_size.y);
+		}
 		if (type == RSE::LIGHT_SPOT) {
 			// 2 sin^2(a/2) keeps 1 - cos(a) precise for narrow cones.
 			const float half_angle = Math::deg_to_rad(ls->light_get_param(base, RSE::LIGHT_PARAM_SPOT_ANGLE)) * 0.5f;
@@ -5913,6 +5929,7 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		for (int i = 0; i < 4; i++) {
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BACKGROUND_COLOR + i] = p_state->background_color[i];
 		}
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BURLEY_ENERGY] = bool(GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving")) ? 1.0f : 0.0f;
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_LIGHT_REUSE_PARITY] = float(p_state->frame_counter & 1u);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_FRAME_INDEX] = float(p_state->frame_counter++);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DECAL_COUNT] = float(p_state->decal_count);

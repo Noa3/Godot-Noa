@@ -159,7 +159,8 @@ private:
 		float specular_amount;
 		float shadow_opacity;
 
-		float pad[2];
+		float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
+		float pad;
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -474,6 +475,9 @@ private:
 
 public:
 	static LightStorage *get_singleton();
+
+	// How many lightmaps (LightmapGI nodes) can be drawn with baked light at the same time.
+	static uint32_t get_max_visible_lightmaps(uint32_t p_capacity);
 
 	LightStorage();
 	virtual ~LightStorage();

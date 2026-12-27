@@ -94,6 +94,12 @@ func _run() -> void:
 	for n in root.get_children():
 		n.owner = self
 	lg.owner = self
+	# extra_gi=<n>: n more (empty) LightmapGI nodes in the scene, to check the "too many lightmaps" note of the Lighting window.
+	for i in int(_arg("extra_gi", "0")):
+		var extra := LightmapGI.new()
+		extra.name = "ExtraGI%d" % i
+		root.add_child(extra)
+		extra.owner = self
 	var mode := str(_arg("mode", "bake"))
 	if mode == "cancel":
 		var cdata := LightmapGIData.new()

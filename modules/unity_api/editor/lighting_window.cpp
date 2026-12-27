@@ -372,6 +372,27 @@ void LightingWindow::_refresh() {
 					TTR("A thin line of wrong light can show at such a seam. Let the parts overlap by a few centimeters, for example push the wall into the floor.") + "[/color]\n";
 		}
 	}
+	{
+		// The renderer draws baked light from a limited number of LightmapGI nodes at once; the meshes of further
+		// nodes in view are drawn without it.
+		int lightmap_nodes = 0;
+		LocalVector<const Node *> todo;
+		todo.push_back(root);
+		while (!todo.is_empty()) {
+			const Node *n = todo[todo.size() - 1];
+			todo.remove_at(todo.size() - 1);
+			if (Object::cast_to<LightmapGI>(n)) {
+				lightmap_nodes++;
+			}
+			for (int i = 0; i < n->get_child_count(); i++) {
+				todo.push_back(n->get_child(i));
+			}
+		}
+		const int max_visible = CLAMP(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/max_visible_lightmaps")), 8, 32);
+		if (lightmap_nodes > max_visible) {
+			info += "[color=#e6b450]" + vformat(TTR("This scene has %d LightmapGI nodes, but only %d can show their baked light at the same time. The meshes of the others lose it when they are in view. Bake the level in fewer nodes (one node with many meshes costs nothing extra) or raise Project Settings > Rendering > Lightmapping > Lightmap GI > Max Visible Lightmaps (up to 32, devices with few textures per shader stage stay at 8)."), lightmap_nodes, max_visible) + "[/color]\n";
+		}
+	}
 	info += vformat(TTR("[b]Takes part:[/b] %d meshes (GI mode Static, with UV2), %d baked lights, %d probes."), scan.baked_meshes, scan.baked_lights, scan.probes);
 	if (scan.meshes_without_uv2 > 0) {
 		info += "\n[color=#e6b450]" + vformat(TTR("%d static meshes are skipped: they have no UV2 or no normals. Use Mesh > Unwrap UV2 for Lightmap/AO, or turn on Add UV2 on the primitive."), scan.meshes_without_uv2) + "[/color]";

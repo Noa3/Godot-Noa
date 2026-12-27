@@ -400,6 +400,7 @@ private:
 enum RTLightType : uint32_t {
 	RT_LIGHT_TYPE_OMNI = 0,
 	RT_LIGHT_TYPE_DIRECTIONAL = 1,
+	RT_LIGHT_TYPE_AREA = 2, // Rectangular, width and height in the spot fields.
 	RT_LIGHT_TYPE_SPOT = 3,
 };
 

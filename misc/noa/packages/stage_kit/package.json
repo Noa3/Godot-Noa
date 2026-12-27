@@ -1,7 +1,7 @@
 {
 	"id": "stage_kit",
 	"name": "Stage Kit",
-	"version": "1.0.0",
+	"version": "1.0.2",
 	"description": "A few calls for a good-looking 3D scene made entirely from code: look presets (studio, day with clouds, dusk, space), materials (gold, clearcoat paint, thick glass, emissive), meshes Godot lacks (torus knot, icosphere, lathe), instancing, glowing point clouds, terrain and water. GDScript and shaders only, three demos.",
 	"install_to": "res://addons/stage_kit",
 	"addon_dir": "addons/stage_kit",

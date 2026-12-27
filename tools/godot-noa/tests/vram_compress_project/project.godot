@@ -1,0 +1,13 @@
+; Godot-Noa test project for the "Compress Lossless Textures" export option. The pictures are made by
+; tools/godot-noa/test_vram_compress.py, the check runs from the exported pack.
+
+config_version=5
+
+[application]
+
+config/name="VramCompressTest"
+run/main_scene="res://main.tscn"
+
+[autoload]
+
+Check="*res://check.gd"

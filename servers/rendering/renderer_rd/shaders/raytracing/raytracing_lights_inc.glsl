@@ -8,6 +8,7 @@
 
 #define RT_LIGHT_TYPE_OMNI 0 // Point light with radius (soft shadows)
 #define RT_LIGHT_TYPE_DIRECTIONAL 1 // Sun/moon with angular size
+#define RT_LIGHT_TYPE_AREA 2 // Rectangular area light, one-sided, emits towards local -Z
 #define RT_LIGHT_TYPE_SPOT 3 // Spot light with cone falloff
 
 // Reservoir sampling batch size for stochastic light selection.
@@ -30,7 +31,7 @@ struct RTLightPacked {
 	uint energy; // fp16 specular, indirect.
 	uint masks; // cull_mask : 20, type : 2, unused : 2, shadow_ray_mask : 8.
 	uint attenuation_shadow; // fp16 attenuation, shadow opacity.
-	uint spot; // fp16 1 - cos(spot angle), 1 / spot attenuation.
+	uint spot; // fp16 1 - cos(spot angle), 1 / spot attenuation; for area lights the width and height in metres.
 	uint orientation_xy; // snorm16 quaternion x, y.
 	uint orientation_zw; // snorm16 quaternion z, w.
 	uint projector_texture; // index : 24, unused : 8.
@@ -52,6 +53,7 @@ struct RTLightData {
 	float shadow_opacity; // 0 skips the shadow ray; otherwise blends traced transmittance towards 1.
 	float one_minus_cos_spot; // 1 - cosine of the spot cone half-angle.
 	float inv_spot_attenuation; // Spot cone softness.
+	vec2 area_size; // Area lights: width (local X) and height (local Y) in metres.
 	uint light_masks; // Bits 0-19: light_cull_mask (lighting test). Bits 24-31: TLAS shadow-ray mask.
 	uint projector_texture; // Bindless sRGB index, RT_LIGHT_NO_PROJECTOR when unset.
 	vec4 orientation; // Unit rotation quaternion (omni/spot); the spot cone points along local -Z.
@@ -91,6 +93,7 @@ RTLightData lights_get(uint idx) {
 	vec2 spot = unpackHalf2x16(p.spot);
 	light.one_minus_cos_spot = spot.x;
 	light.inv_spot_attenuation = spot.y;
+	light.area_size = spot;
 	light.light_masks = p.masks;
 	light.projector_texture = bitfieldExtract(p.projector_texture, 0, 24);
 	vec4 q = vec4(unpackSnorm2x16(p.orientation_xy), unpackSnorm2x16(p.orientation_zw));
@@ -357,6 +360,19 @@ float lights_selection_weight(vec3 p_hit_pos, RTLightData p_light, uint p_instan
 	}
 	vec3 to_l = p_light.position - p_hit_pos;
 	float d2 = dot(to_l, to_l);
+	if (p_light.type == RT_LIGHT_TYPE_AREA) {
+		// One-sided: nothing reaches points behind the emitting face. The power the rectangle sends is area * cos / d^2.
+		vec3 n_l = lights_rotate(p_light.orientation, vec3(0.0, 0.0, -1.0));
+		float facing = dot(-to_l, n_l);
+		if (facing <= 0.0) {
+			return 0.0;
+		}
+		float d_a = sqrt(max(d2, 0.01));
+		if (p_light.max_range_squared != 0.0 && d2 > p_light.max_range_squared + dot(p_light.area_size, p_light.area_size)) {
+			return 0.0;
+		}
+		return luminance * p_light.area_size.x * p_light.area_size.y * (facing / d_a) / max(d2, 0.01);
+	}
 	if (p_light.max_range_squared != 0.0 && d2 > p_light.max_range_squared) {
 		return 0.0;
 	}
@@ -622,11 +638,99 @@ void lights_strand_hair(MaterialProperties material, vec3 L, vec3 V, out vec3 r_
 	float kk = mix(cos_i, 1.0, material.hairB.z);
 	r_diffuse = material.baseColor * (material.hairB.y * kk * ONE_OVER_PI * material.hairC.z);
 }
+
+// Shadow ray direction of a strand. The ribbon stands in for a round strand that no light can hide behind itself, so a
+// ray that leaves a hair ribbon at a grazing angle on the far side of its plane (a light in the plane of the ribbon, the
+// jitter of a soft light) would hit the ribbon it starts on and drop about half of the light. Such rays are bent to
+// lie just above the plane; rays that clearly cross it (light behind the strand) are not touched.
+vec3 lights_hair_shadow_dir(MaterialProperties material, vec3 L) {
+	float d = dot(material.geometricNormal, L);
+	if (d < 0.0 && d > -0.1) {
+		L = normalize(L + material.geometricNormal * (0.002 - d));
+	}
+	return L;
+}
 #endif // RT_STRAND_HAIR
+
+// Unweighted contribution of one rectangular area light, one point sampled uniformly on its surface and one shadow ray.
+// The emitter has the radiance light.emission (the rasterizer's colour, already divided by the area when the light
+// normalizes its energy), emits on the -Z side only, and the estimate is BRDF * L * cos(light) * area / d^2, so the
+// penumbra and the falloff follow the size of the light. The range window uses the distance to the nearest point of
+// the rectangle and the attenuation exponent like the rasterizer (it subtracts the inverse square the solid angle
+// already provides), so a light that is switched to a point does not change the result at a distance.
+vec3 lights_evaluate_area(RTLightData light, vec3 hit_pos, vec3 N, vec3 V, MaterialProperties material,
+		inout uint rng_state, bool is_indirect_bounce, uint p_receiver_shadow_mask) {
+	vec3 axis_x = lights_rotate(light.orientation, vec3(1.0, 0.0, 0.0));
+	vec3 axis_y = lights_rotate(light.orientation, vec3(0.0, 1.0, 0.0));
+	vec3 n_l = lights_rotate(light.orientation, vec3(0.0, 0.0, -1.0));
+	float area = light.area_size.x * light.area_size.y;
+	if (area <= 0.0) {
+		return vec3(0.0);
+	}
+
+	vec3 from_center = hit_pos - light.position;
+	if (dot(from_center, n_l) <= 0.0) {
+		return vec3(0.0); // Behind the emitting face.
+	}
+
+	// Range window from the nearest point of the rectangle.
+	vec2 local = vec2(dot(from_center, axis_x), dot(from_center, axis_y));
+	vec2 half_size = 0.5 * light.area_size;
+	vec2 nearest = clamp(local, -half_size, half_size);
+	float plane_dist = dot(from_center, n_l);
+	float nearest_d2 = dot(local - nearest, local - nearest) + plane_dist * plane_dist;
+	if (light.max_range_squared != 0.0 && nearest_d2 > light.max_range_squared) {
+		return vec3(0.0);
+	}
+	LightSample ls_atten;
+	ls_atten.distance_sq = max(nearest_d2, 1e-8);
+	float window = lights_get_attenuation(ls_atten, light.inv_max_range, light.attenuation) * ls_atten.distance_sq;
+
+	vec2 u = rand2(rng_state);
+	vec3 sample_pos = light.position + axis_x * ((u.x - 0.5) * light.area_size.x) + axis_y * ((u.y - 0.5) * light.area_size.y);
+	vec3 to_light = sample_pos - hit_pos;
+	float dist_sq = max(dot(to_light, to_light), 1e-6);
+	float dist = sqrt(dist_sq);
+	vec3 L = to_light / dist;
+	float cos_light = dot(-L, n_l);
+	if (cos_light <= 0.0) {
+		return vec3(0.0);
+	}
+	float shadow_dist = max(dist - 0.001, 0.0);
+
+	vec3 shadow_origin = hit_pos;
+	lights_translucent_shadow_start(shadow_origin, L, shadow_dist, N, material);
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_dist, p_receiver_shadow_mask, rng_state);
+
+	vec3 transmit_weight, transmit_origin;
+	float transmit_dist;
+	vec3 transmit_light = vec3(0.0);
+	if (lights_transmittance_setup(hit_pos, N, L, shadow_dist, material, transmit_weight, transmit_origin, transmit_dist)) {
+		transmit_light = transmit_weight * lights_shadow_transmittance(light, transmit_origin, L, transmit_dist, p_receiver_shadow_mask, rng_state);
+	}
+
+	vec3 brdf_diffuse, brdf_specular;
+	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);
+	if (material.anisotropy != 0.0) {
+		brdf_specular = lights_anisotropic_specular(material, N, L, V);
+	}
+	float spec_mul = lights_get_specular_multiplier(light.specular_amount, material.roughness);
+	float cc_base_attenuation;
+	float cc_specular = lights_clearcoat_specular(material, L, V, cc_base_attenuation);
+	vec3 brdf_value = brdf_diffuse + lights_rim_diffuse(material, N, V) + (brdf_specular * cc_base_attenuation + cc_specular) * spec_mul;
+
+	float indirect_mul = is_indirect_bounce ? light.indirect_energy : 1.0;
+	// Area pdf is 1 / area, the solid angle conversion is cos(light) / d^2; NdotL is already in brdf_value.
+	float geometry = cos_light * area / dist_sq;
+	return (brdf_value * shadow_transmittance + transmit_light) * light.emission * (window * geometry * indirect_mul);
+}
 
 // Unweighted contribution of one omni or spot light, one shadow ray.
 vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V, MaterialProperties material,
 		inout uint rng_state, bool is_indirect_bounce, uint p_receiver_shadow_mask) {
+	if (light.type == RT_LIGHT_TYPE_AREA) {
+		return lights_evaluate_area(light, hit_pos, N, V, material, rng_state, is_indirect_bounce, p_receiver_shadow_mask);
+	}
 	vec3 to_light = light.position - hit_pos;
 	float dist_sq = dot(to_light, to_light);
 
@@ -674,7 +778,13 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 
 	vec3 shadow_origin = hit_pos;
 	lights_translucent_shadow_start(shadow_origin, L, shadow_dist, N, material);
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_dist, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_dir = L;
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		shadow_dir = lights_hair_shadow_dir(material, L);
+	}
+#endif
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, shadow_dir, shadow_dist, p_receiver_shadow_mask, rng_state);
 #ifdef RT_STRAND_HAIR
 	if (material.hairStrand) {
 		shadow_transmittance = mix(shadow_transmittance, vec3(1.0), material.hairB.w); // shadow_leak
@@ -735,7 +845,13 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 	vec3 shadow_origin = hit_pos;
 	float shadow_max = ls.max_distance;
 	lights_translucent_shadow_start(shadow_origin, L, shadow_max, N, material);
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_max, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_dir = L;
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		shadow_dir = lights_hair_shadow_dir(material, L);
+	}
+#endif
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, shadow_dir, shadow_max, p_receiver_shadow_mask, rng_state);
 #ifdef RT_STRAND_HAIR
 	if (material.hairStrand) {
 		shadow_transmittance = mix(shadow_transmittance, vec3(1.0), material.hairB.w); // shadow_leak

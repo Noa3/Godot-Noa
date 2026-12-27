@@ -54,9 +54,13 @@ func _run() -> void:
 	var floor_m := _mesh(Vector3(20, 0.5, 20))
 	floor_m.position = Vector3(0, -0.25, 0)
 	root.add_child(floor_m)
+	# overlap=<m>: the walls reach this far into the floor (default: they only touch it), to check light leaking at the edges.
+	var overlap := float(_arg("overlap", "0"))
 	for w in [[Vector3(20, 6, 0.5), Vector3(0, 3, -10)], [Vector3(20, 6, 0.5), Vector3(0, 3, 10)], [Vector3(0.5, 6, 20), Vector3(-10, 3, 0)], [Vector3(0.5, 6, 20), Vector3(10, 3, 0)]]:
-		var wm := _mesh(w[0])
-		wm.position = w[1]
+		var wsize: Vector3 = w[0]
+		wsize.y += overlap
+		var wm := _mesh(wsize)
+		wm.position = w[1] + Vector3(0, -overlap / 2.0, 0)
 		root.add_child(wm)
 	var ceil_m := _mesh(Vector3(20, 0.5, 20))
 	ceil_m.position = Vector3(0, 6.25, 0)
@@ -79,6 +83,8 @@ func _run() -> void:
 	var lg := LightmapGI.new()
 	lg.quality = quality
 	lg.texel_scale = tscale
+	if _arg("bias", "") != "":
+		lg.bias = float(_arg("bias", "0.0005"))
 	lg.bounces = bounces
 	lg.use_denoiser = denoise == 1
 	lg.generate_probes_subdiv = LightmapGI.GENERATE_PROBES_SUBDIV_8 if probes == 1 else LightmapGI.GENERATE_PROBES_DISABLED

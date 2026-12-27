@@ -32,8 +32,9 @@ void fragment() {
 	// A trail shows as gloss, not as a stripe: it takes the roughness down early but darkens the skin only a little. Beads and drops
 	// (wet = 1) are clear water: a darker rim of skin under them, a hard highlight, hardly any shading of their own.
 	float gloss = smoothstep(0.06, 0.4, wet);
-	ALBEDO = albedo.rgb * texture(albedo_texture, UV).rgb * (1.0 - sweat_darkening * wet * wet);
-	ROUGHNESS = mix(roughness, sweat_roughness, gloss);
+	float body = smoothstep(0.75, 0.98, wet);   // beads and drops only: a trail is visible in the highlight, never as a stripe of colour
+	ALBEDO = albedo.rgb * texture(albedo_texture, UV).rgb * (1.0 - sweat_darkening * body);
+	ROUGHNESS = mix(mix(roughness, 0.22, gloss), sweat_roughness, body);
 	SPECULAR = mix(0.4, 0.6, gloss);
 	CLEARCOAT = sweat_sheen * smoothstep(0.5, 0.95, wet);
 	CLEARCOAT_ROUGHNESS = 0.03;

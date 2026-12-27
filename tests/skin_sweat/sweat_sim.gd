@@ -32,6 +32,7 @@ var dpos := PackedVector2Array()
 var dmass := PackedFloat32Array()
 var dphase := PackedFloat32Array()   # wobble phase of each drop (along its path), so that paths are not ruler straight
 var ddir := PackedVector2Array()     # heading in texel space
+var dseed := PackedFloat32Array()    # fixed per drop: outline must not change while it runs
 var dvel := PackedFloat32Array()     # speed in mm/s (a running drop is long, with a heavy front and a thin tail)
 
 var trail := PackedByteArray()       # RGBA8 persistent layer: A = wetness at deposit, B = time of deposit, RG neutral
@@ -152,7 +153,7 @@ func add_beads(count: int) -> void:
 		if rng.randf() > _lookup(rate_map, p):
 			continue
 		bpos.append(p)
-		bmass.append(pow(0.06 + 0.42 * pow(rng.randf(), 3.0), 3.0))
+		bmass.append(pow(0.05 + 0.45 * pow(rng.randf(), 4.5), 3.0))
 		bgland.append(0)
 		added += 1
 
@@ -224,7 +225,7 @@ func _merge_beads() -> void:
 					if j <= i or dead.has(j):
 						continue
 					var rj := pow(bmass[j], 1.0 / 3.0) / mm_per_texel
-					if bpos[i].distance_to(bpos[j]) < (ri + rj) * 0.75:
+					if bpos[i].distance_to(bpos[j]) < (ri + rj) * 0.95:
 						var mi := bmass[i]
 						var mj := bmass[j]
 						var keep_j := bgland[j] == 1 and bgland[i] == 0
@@ -266,6 +267,7 @@ func step(dt: float, down_world: Vector3, node: Node3D) -> void:
 			dpos.append(bpos[i])
 			dmass.append(bmass[i])
 			dphase.append(rng.randf() * TAU)
+			dseed.append(rng.randf())
 			ddir.append(Vector2(0, 1))
 			dvel.append(0.0)
 			bmass[i] = pow(rng.randf_range(0.04, 0.1), 3.0)
@@ -345,29 +347,49 @@ func step(dt: float, down_world: Vector3, node: Node3D) -> void:
 			dpos[d] = dpos[last]
 			dmass[d] = dmass[last]
 			dphase[d] = dphase[last]
+			dseed[d] = dseed[last]
 			ddir[d] = ddir[last]
 			dvel[d] = dvel[last]
 			dpos.resize(last)
 			dmass.resize(last)
 			dphase.resize(last)
+			dseed.resize(last)
 			ddir.resize(last)
 			dvel.resize(last)
 		else:
 			d += 1
 
-# A shallow cap (contact angle about 25 to 30 degrees) with an irregular outline; a running drop is longer, heavy at the front.
-func _cap(buf: PackedByteArray, p: Vector2, r_px: float, dir: Vector2, tail: float, seed_: float, k: float, tb: int) -> void:
+# Water surface as a height field: every bead and drop adds a shallow cap (contact angle about 25 to 30 degrees, irregular outline;
+# a running drop is longer, heavy at the front). Caps that touch are joined with a p-norm union, so they share one outline and one
+# surface (a neck between them) instead of overlapping discs. The normal comes from the gradient of the filtered height; very small
+# beads (a few texels) fade to a flat surface that is only glossy, because a dome of 3 texels cannot hold a normal without glints.
+var hsum := PackedFloat32Array()     # sum of height^P per texel
+var hfade := PackedFloat32Array()    # normal strength: 0 for tiny beads, 1 from about 3.5 texels radius
+var hmark := PackedByteArray()
+var touched := PackedInt32Array()
+const HP := 4.0
+
+func _touch(i: int) -> void:
+	if hmark[i] == 0:
+		hmark[i] = 1
+		touched.append(i)
+
+func _cap(p: Vector2, r_px: float, dir: Vector2, tail: float, seed_: float, k: float) -> void:
+	var asp := 0.78 + 0.22 * fposmod(seed_ * 7.3, 1.0)
 	var a_front := r_px * (1.0 + 0.1 * tail)
 	var a_back := r_px * (1.0 + 2.4 * tail)
-	var b := r_px * (1.0 - 0.22 * tail)
+	var b := r_px * (1.0 - 0.22 * tail) * asp
 	var ph1 := seed_ * 6.2831
 	var ph2 := seed_ * 17.0
-	var ext := a_back * 1.2 + 2.0
-	var x0 := maxi(int(p.x - ext), 0)
-	var x1 := mini(int(p.x + ext), size - 1)
-	var y0 := maxi(int(p.y - ext), 0)
-	var y1 := mini(int(p.y + ext), size - 1)
-	var irregular := clampf(0.2 - 0.02 * r_px, 0.04, 0.2)
+	var ph3 := seed_ * 41.0
+	var ext := a_back * 1.4 + 3.0
+	var x0 := maxi(int(p.x - ext), 1)
+	var x1 := mini(int(p.x + ext), size - 2)
+	var y0 := maxi(int(p.y - ext), 1)
+	var y1 := mini(int(p.y + ext), size - 2)
+	var irregular := clampf(0.3 - 0.025 * r_px, 0.07, 0.3)
+	var fade := clampf((r_px - 1.8) / 2.0, 0.0, 1.0)
+	var k0 := sqrt(1.0 - k * k)
 	for y in range(y0, y1 + 1):
 		var dy := (y + 0.5) - p.y
 		for x in range(x0, x1 + 1):
@@ -376,30 +398,62 @@ func _cap(buf: PackedByteArray, p: Vector2, r_px: float, dir: Vector2, tail: flo
 			var ta := -dx * dir.y + dy * dir.x
 			var a := a_front if sa >= 0.0 else a_back
 			var phi := atan2(ta, sa)
-			var wob := 1.0 + irregular * sin(3.0 * phi + ph1) + 0.5 * irregular * sin(5.0 * phi + ph2)
+			var wob := 1.0 + irregular * (sin(2.0 * phi + ph1) + 0.8 * sin(3.0 * phi + ph2) + 0.5 * sin(5.0 * phi + ph3)) * 0.6
 			var u := sa / (a * wob)
 			var v := ta / (b * wob)
 			var rho2 := u * u + v * v
 			if rho2 < 1.0:
-				var q := k / sqrt(1.0 - rho2 * k * k)
-				var ns := u * q
-				var nt := v * q
-				var nx := ns * dir.x - nt * dir.y
-				var ny := ns * dir.y + nt * dir.x
-				var o := (y * size + x) * 4
-				buf[o] = clampi(buf[o] + int(nx * 127.0), 0, 255)
-				buf[o + 1] = clampi(buf[o + 1] - int(ny * 127.0), 0, 255)
-				buf[o + 2] = tb
-				buf[o + 3] = 255
+				var h := b * (sqrt(1.0 - rho2 * k * k) - k0) / k
+				var o := y * size + x
+				hsum[o] += pow(h, HP)
+				hfade[o] = maxf(hfade[o], fade)
+				_touch(o)
+				_touch(o - 1)
+				_touch(o + 1)
+				_touch(o - size)
+				_touch(o + size)
+
+func _h(o: int) -> float:
+	var v := hsum[o]
+	return pow(v, 1.0 / HP) if v > 0.0 else 0.0
 
 func compose() -> PackedByteArray:
+	if hsum.size() != size * size:
+		hsum.resize(size * size)
+		hfade.resize(size * size)
+		hmark.resize(size * size)
+		hsum.fill(0.0)
+		hfade.fill(0.0)
+		hmark.fill(0)
+	touched.clear()
 	var buf := trail.duplicate()
 	var tb := clampi(int(time / time_window * 255.0), 0, 255)
 	for k in bpos.size():
 		var rpx := maxf(pow(bmass[k], 1.0 / 3.0) / mm_per_texel, 1.2)
-		_cap(buf, bpos[k], rpx, Vector2(0, 1), 0.0, fposmod(bpos[k].x * 0.137 + bpos[k].y * 0.071, 1.0), 0.42, tb)
+		var sd := fposmod(bpos[k].x * 0.137 + bpos[k].y * 0.071, 1.0)
+		_cap(bpos[k], rpx, Vector2.from_angle(sd * 6.2831 * 3.0), 0.0, sd, 0.45)
 	for k in dpos.size():
 		var rpx := maxf(pow(dmass[k], 1.0 / 3.0) / mm_per_texel, 2.0)
 		var tail := clampf(dvel[k] / 7.0, 0.0, 1.0)
-		_cap(buf, dpos[k], rpx, ddir[k], tail, fposmod(dpos[k].x * 0.137 + dpos[k].y * 0.071, 1.0), 0.5, tb)
+		_cap(dpos[k], rpx, ddir[k], tail, dseed[k], 0.5)
+	for o in touched:
+		var x := o % size
+		var y := o / size
+		if x < 1 or y < 1 or x > size - 2 or y > size - 2:
+			continue
+		var h0 := _h(o)
+		# Sobel gradient of the height (texels per texel), mild blur included
+		var gx := (_h(o + 1 - size) + 2.0 * _h(o + 1) + _h(o + 1 + size) - _h(o - 1 - size) - 2.0 * _h(o - 1) - _h(o - 1 + size)) * 0.125
+		var gy := (_h(o + size - 1) + 2.0 * _h(o + size) + _h(o + size + 1) - _h(o - size - 1) - 2.0 * _h(o - size) - _h(o - size + 1)) * 0.125
+		var f := hfade[o]
+		var q := o * 4
+		if h0 > 0.0:
+			buf[q] = clampi(128 - int(gx * 127.0 * f * 1.6), 0, 255)
+			buf[q + 1] = clampi(128 + int(gy * 127.0 * f * 1.6), 0, 255)
+			buf[q + 2] = tb
+			buf[q + 3] = 255
+	for o in touched:
+		hsum[o] = 0.0
+		hfade[o] = 0.0
+		hmark[o] = 0
 	return buf

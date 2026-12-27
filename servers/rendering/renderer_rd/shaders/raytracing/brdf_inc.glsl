@@ -305,6 +305,7 @@ struct MaterialProperties {
 	float anisotropy; // Raster ANISOTROPY, 0 = off.
 	float3 anisotropyTangent; // Tangent and bitangent of the anisotropic lobe (flow applied), world space.
 	float3 anisotropyBitangent;
+	float burleyEnergy; // 1 = remove the surplus of the Burley term like the rasterizer (rendering/shading/burley_diffuse/energy_conserving), see godotBurleyEnergyFactor().
 	float sssStrength; // Subsurface scattering strength (SSS_STRENGTH / subsurface_scattering_strength), 0 = off. Smooths the diffuse term, see evalCombinedBRDFSeparate().
 	uint diffuseMode; // GODOT_DIFFUSE_*
 	uint specularMode; // GODOT_SPECULAR_*
@@ -951,12 +952,22 @@ float3 evalMicrofacet(const BrdfData data) {
 
 // Diffuse BRDF times NdotL, without albedo. 'NdotL' is unclamped so lambert wrap
 // and toon can reach past the terminator.
-float godotDiffuseNdotL(const BrdfData data, float NdotL, uint diffuseMode) {
+float godotBurleyEnergyFactor(float NdotV, float roughness) {
+	// Same fit as burley_energy_factor() in scene_forward_lights_inc.glsl (docs/godot-noa/BURLEY_DIFFUSE.md).
+	float m = 1.0f - NdotV;
+	float r2 = roughness * roughness;
+	float r3 = r2 * roughness;
+	float excess = r2 * (0.040407f + m * (-0.432478f + m * (1.483155f + m * -1.079206f))) +
+			r3 * (-0.005736f + m * (0.546971f + m * (-2.208877f + m * 2.239156f)));
+	return 1.0f / (1.0f + max(excess, 0.0f));
+}
+
+float godotDiffuseNdotL(const BrdfData data, float NdotL, uint diffuseMode, float burleyEnergy) {
 	float cNdotL = max(NdotL, 0.0f);
 	float r = data.roughness;
 	switch (diffuseMode) {
 		case GODOT_DIFFUSE_BURLEY:
-			return disneyDiffuse(data) * cNdotL * ONE_OVER_PI;
+			return disneyDiffuse(data) * cNdotL * ONE_OVER_PI * (burleyEnergy > 0.0f ? godotBurleyEnergyFactor(max(data.NdotV, 0.0f), r) : 1.0f);
 		case GODOT_DIFFUSE_LAMBERT_WRAP: {
 			float opRoughness = 1.0f + r;
 			return max(0.0f, (NdotL + r) / (opRoughness * opRoughness)) * ONE_OVER_PI;
@@ -1131,7 +1142,7 @@ BrdfData prepareBRDFData(float3 N, float3 L, float3 V, MaterialProperties materi
 void evalCombinedBRDFSeparate(float3 N, float3 L, float3 V, MaterialProperties material, OUT_PARAMETER(float3) outDiffuse, OUT_PARAMETER(float3) outSpecular) {
 	// Uses shading normal N for all BRDF math.
 	const BrdfData data = prepareBRDFData(N, L, V, material);
-	float diffuseNdotL = godotDiffuseNdotL(data, dot(N, L), material.diffuseMode);
+	float diffuseNdotL = godotDiffuseNdotL(data, dot(N, L), material.diffuseMode, material.burleyEnergy);
 	float3 backlit = material.backlight * (ONE_OVER_PI - diffuseNdotL);
 	float3 diffuseTerm = float3(diffuseNdotL, diffuseNdotL, diffuseNdotL);
 	if (material.sssStrength > 0.0f) {

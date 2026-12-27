@@ -316,6 +316,12 @@ Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set b
 
 `rendering/pathtracing/debug/scene_request_test` (default off) makes the renderer a requester itself and traces a 32x32 grid of rays downward from 50 m above the camera against the structure. It prints `RT scene request test: N of 1024 rays hit, mean distance ...` every 120 frames. `tools/godot-noa/raytracing_scene_request_timing.gd` turns it on and off for 100 and 1000 skinned instances and prints the GPU and CPU time per frame of both, plus the difference.
 
+## Burley diffuse energy
+
+`rendering/shading/burley_diffuse/energy_conserving` (the rasterizer's removal of the surplus of the Burley term, see `BURLEY_DIFFUSE.md`) applies to the path tracer's direct light too, with the same fit (`godotBurleyEnergyFactor()` in `brdf_inc.glsl`, parameter `RT_PARAM_BURLEY_ENERGY`). Without it rough Burley materials were about 5 % brighter in the path tracer than in the rasterizer. Indirect light is unchanged (the rasterizer's ambient light is Lambert).
+
+Strand hair shadow rays that would leave the ribbon through its own plane (a light in the plane of the ribbon, the jitter of a soft light) are bent to lie just above it, so a ribbon does not shadow itself at grazing angles; light behind a strand is not touched.
+
 ## Baked AO (AO texture, `AO`, `AO_LIGHT_AFFECT`)
 
 Path tracing finds occlusion from geometry, but an AO texture holds cavities and creases the mesh does not have (skin wrinkles, fabric folds), so it is applied like raster does, **once, at the hit the camera sees** (bounce hits do not apply theirs):

@@ -30,6 +30,7 @@
 
 #include "ui_style_engine.h"
 
+#include "ui_min_max_slider.h"
 #include "ui_transitions.h"
 #include "visual_element.h"
 
@@ -712,6 +713,21 @@ void StyleEngine::_apply_to_control(Control *p_element, const UIComputedStyle &p
 		bar->add_theme_style_override("fill", fill);
 		const char *const colors[] = { "font_color" };
 		_apply_text(bar, p_style, colors, 1);
+	} else if (MinMaxSlider *range = Object::cast_to<MinMaxSlider>(p_element)) {
+		// Track = background-color, range = --fill-color, thumbs = --thumb-color (extensions of this fork).
+		const auto variable_color = [&](const char *p_name, const Color &p_default) {
+			Color out = p_default;
+			HashMap<String, String>::ConstIterator it = p_style.variables.find(p_name);
+			if (it != p_style.variables.end()) {
+				String resolved, error;
+				if (substitute_variables(it->value, p_style.variables, resolved, error)) {
+					parse_color(resolved, out);
+				}
+			}
+			return out;
+		};
+		const Color track = p_style.background_color.a > 0.0f ? p_style.background_color : Color(0.16f, 0.16f, 0.16f, 1);
+		range->set_colors(track, variable_color("--fill-color", Color(0.23f, 0.47f, 0.73f, 1)), variable_color("--thumb-color", Color(0.82f, 0.82f, 0.82f, 1)));
 	} else if (ScrollContainer *scroll = Object::cast_to<ScrollContainer>(p_element)) {
 		scroll->add_theme_style_override("panel", _make_box(p_style));
 	}

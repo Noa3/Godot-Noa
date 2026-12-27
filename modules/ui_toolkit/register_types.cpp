@@ -34,10 +34,12 @@
 #include "ui_document.h"
 #include "ui_elements.h"
 #include "ui_list_view.h"
+#include "ui_min_max_slider.h"
 #include "ui_resource_loader.h"
 #include "ui_style.h"
 #include "ui_style_engine.h"
 #include "ui_transitions.h"
+#include "ui_tree_view.h"
 #include "uss_sheet.h"
 #include "visual_element.h"
 #include "visual_tree_asset.h"
@@ -68,6 +70,9 @@ void initialize_ui_toolkit_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(PanelSettings);
 	GDREGISTER_CLASS(VisualElement);
 	GDREGISTER_CLASS(ListView);
+	GDREGISTER_CLASS(MinMaxSlider);
+	GDREGISTER_CLASS(TreeView);
+	GDREGISTER_INTERNAL_CLASS(TreeViewToggle);
 	GDREGISTER_CLASS(UIDocument);
 	GDREGISTER_ABSTRACT_CLASS(UIElements);
 	GDREGISTER_ABSTRACT_CLASS(UIBinding);

@@ -125,6 +125,15 @@ enum BackgroundScale {
 	BG_SCALE_TO_FIT,
 };
 
+// `background-size`: auto (image size), contain, cover or one/two lengths.
+enum BackgroundSizeMode {
+	BGSIZE_NONE, // not set: -unity-background-scale-mode decides
+	BGSIZE_AUTO,
+	BGSIZE_CONTAIN,
+	BGSIZE_COVER,
+	BGSIZE_LENGTH,
+};
+
 enum FontStyle {
 	FONT_NORMAL,
 	FONT_ITALIC,
@@ -187,6 +196,12 @@ public:
 	Color background_tint = Color(1, 1, 1, 1);
 	String background_image;
 	BackgroundScale background_scale = BG_STRETCH_TO_FILL;
+	// background-size / -position / -repeat. When none of them is set the older scale mode above is used.
+	BackgroundSizeMode background_size_mode = BGSIZE_NONE;
+	Length background_size[2];
+	bool background_position_set = false;
+	Length background_position[2] = { Length::percent(0), Length::percent(0) };
+	bool background_repeat[2] = { false, false };
 	int slice[4] = { 0, 0, 0, 0 };
 	Color border_color[4];
 	float border_radius[4] = { 0, 0, 0, 0 }; // top-left, top-right, bottom-right, bottom-left
@@ -255,6 +270,8 @@ Vector<String> split_values(const String &p_value);
 bool parse_length(const String &p_text, Length &r_length);
 bool parse_color(const String &p_text, Color &r_color);
 
+// The names of all properties USS applies, ending with nullptr (used for completion in the UI Builder).
+const char *const *get_known_properties();
 // True when USS knows the property name (including the extensions of this fork).
 bool is_known_property(const String &p_name);
 // True when the name is valid USS (Unity supports it) but this module does not apply it yet.

@@ -33,9 +33,9 @@
 #include "ui_binding.h"
 #include "ui_style_engine.h"
 
-#include "core/object/callable_mp.h"
 #include "core/input/input_event.h"
 #include "core/input/input_map.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/gui/base_button.h"
 #include "scene/main/viewport.h"
@@ -180,12 +180,17 @@ TextField:focus, IntegerField:focus, LongField:focus, FloatField:focus, DoubleFi
 Toggle, RadioButton { color: #d2d2d2; margin: 3px 4px; }
 Slider { margin: 3px 4px; }
 SliderInt { margin: 3px 4px; }
+MinMaxSlider { margin: 3px 4px; }
 ProgressBar { margin: 3px 4px; background-color: #2a2a2a; border-radius: 3px; }
 DropdownField, EnumField { color: #f0f0f0; background-color: #515151; margin: 3px 4px; padding: 2px 6px;
 	border-width: 1px; border-color: #303030; border-radius: 3px; }
+.unity-base-field { flex-direction: row; align-items: center; }
+.unity-base-field__label { min-width: 120px; }
+.unity-base-field__input { flex-grow: 1; }
+.unity-tree-view__item { flex-direction: row; align-items: center; }
 .unity-box { background-color: #3c3c3c; border-width: 1px; border-color: #232323; padding: 4px; }
 .unity-group-box { margin: 3px 4px; padding: 4px; }
-ListView { background-color: #2a2a2a; border-width: 1px; border-color: #232323; margin: 3px 4px; overflow: hidden; }
+ListView, TreeView { background-color: #2a2a2a; border-width: 1px; border-color: #232323; margin: 3px 4px; overflow: hidden; }
 .unity-scroll-view__content-viewport { overflow: hidden; }
 .unity-collection-view__item { color: #d2d2d2; padding: 1px 4px; justify-content: center; }
 .unity-collection-view__item--alternative-background { background-color: rgba(255, 255, 255, 0.04); }

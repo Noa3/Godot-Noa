@@ -33,9 +33,11 @@
 #include "../ui_binding.h"
 #include "../ui_document.h"
 #include "../ui_list_view.h"
+#include "../ui_min_max_slider.h"
 #include "../ui_style.h"
 #include "../ui_style_engine.h"
 #include "../ui_transitions.h"
+#include "../ui_tree_view.h"
 #include "../uss_sheet.h"
 #include "../visual_element.h"
 #include "../visual_tree_asset.h"
@@ -50,6 +52,7 @@
 #include "scene/gui/slider.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 
 using namespace UITK;
@@ -795,6 +798,235 @@ TEST_CASE("[UIToolkit] Transform, transition and text declarations") {
 	CHECK(Transitions::ease("cubic-bezier(0,0,1,1)", 0.3f) == doctest::Approx(0.3).epsilon(0.01));
 }
 
+TEST_CASE("[UIToolkit] background-size, -position and -repeat declarations") {
+	UIComputedStyle s;
+	DeclarationContext ctx;
+	String error;
+	CHECK(s.background_size_mode == BGSIZE_NONE);
+	CHECK(apply_declaration(s, "background-size", "cover", ctx, error));
+	CHECK(s.background_size_mode == BGSIZE_COVER);
+	CHECK(apply_declaration(s, "background-size", "contain", ctx, error));
+	CHECK(s.background_size_mode == BGSIZE_CONTAIN);
+	CHECK(apply_declaration(s, "background-size", "32px 16px", ctx, error));
+	CHECK(s.background_size_mode == BGSIZE_LENGTH);
+	CHECK(s.background_size[0].value == 32.0f);
+	CHECK(s.background_size[1].value == 16.0f);
+	CHECK(apply_declaration(s, "background-size", "50%", ctx, error));
+	CHECK(s.background_size[0].unit == Length::PERCENT);
+	CHECK_FALSE(s.background_size[1].is_definite());
+	CHECK_FALSE(apply_declaration(s, "background-size", "huge", ctx, error));
+
+	CHECK(apply_declaration(s, "background-position", "left top", ctx, error));
+	CHECK(s.background_position_set);
+	CHECK(s.background_position[0].value == 0.0f);
+	CHECK(s.background_position[1].value == 0.0f);
+	CHECK(apply_declaration(s, "background-position", "right bottom", ctx, error));
+	CHECK(s.background_position[0].value == 100.0f);
+	CHECK(s.background_position[1].value == 100.0f);
+	CHECK(apply_declaration(s, "background-position", "10px 20px", ctx, error));
+	CHECK(s.background_position[0].unit == Length::PX);
+	CHECK(s.background_position[1].value == 20.0f);
+	CHECK(apply_declaration(s, "background-position", "bottom left", ctx, error)); // keywords may come in either order
+	CHECK(s.background_position[0].value == 0.0f);
+	CHECK(s.background_position[1].value == 100.0f);
+	CHECK(apply_declaration(s, "background-position-x", "25%", ctx, error));
+	CHECK(s.background_position[0].value == 25.0f);
+	CHECK(s.background_position[1].value == 100.0f);
+	CHECK_FALSE(apply_declaration(s, "background-position", "left right", ctx, error));
+
+	CHECK(apply_declaration(s, "background-repeat", "repeat-x", ctx, error));
+	CHECK(s.background_repeat[0]);
+	CHECK_FALSE(s.background_repeat[1]);
+	CHECK(apply_declaration(s, "background-repeat", "repeat", ctx, error));
+	CHECK(s.background_repeat[1]);
+	CHECK(apply_declaration(s, "background-repeat", "no-repeat repeat", ctx, error));
+	CHECK_FALSE(s.background_repeat[0]);
+	CHECK(s.background_repeat[1]);
+	CHECK_FALSE(apply_declaration(s, "background-repeat", "sometimes", ctx, error));
+
+	UIComputedStyle copy;
+	copy.copy_from(s);
+	CHECK(copy.background_repeat[1]);
+	CHECK(copy.background_position[1].value == 100.0f);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] Field labels, MinMaxSlider and TreeView from UXML") {
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse(R"(
+		<ui:UXML xmlns:ui="UnityEngine.UIElements">
+			<ui:TextField name="who" label="Name" value="Ada" />
+			<ui:Slider name="vol" label="Volume" low-value="0" high-value="10" value="3" />
+			<ui:IntegerField name="count" label="Count" value="4" />
+			<ui:TextField name="plain" value="x" />
+			<ui:MinMaxSlider name="range" label="Range" low-limit="0" high-limit="100" min-value="20" max-value="60" />
+			<ui:TreeView name="tree" fixed-item-height="20" style="height: 100px;" />
+		</ui:UXML>
+	)") == OK);
+	Control *root = asset->instantiate();
+	REQUIRE(root != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+
+	LineEdit *who = Object::cast_to<LineEdit>(StyleEngine::query(root, "#who"));
+	REQUIRE(who != nullptr);
+	CHECK(who->get_text() == "Ada");
+	Control *row = Object::cast_to<Control>(who->get_parent());
+	REQUIRE(row != nullptr);
+	CHECK(Element::has_class(row, "unity-base-field"));
+	CHECK(Element::get_type(row) == "BaseField");
+	CHECK(Element::has_class(who, "unity-base-field__input"));
+	Label *caption = Object::cast_to<Label>(StyleEngine::query(row, ".unity-base-field__label"));
+	REQUIRE(caption != nullptr);
+	CHECK(caption->get_text() == "Name");
+	CHECK(Object::cast_to<HSlider>(StyleEngine::query(root, "#vol")) != nullptr);
+	CHECK(Object::cast_to<Label>(StyleEngine::query(root, "#vol")) == nullptr);
+	CHECK(StyleEngine::query_all(root, ".unity-base-field").size() == 4);
+	LineEdit *plain = Object::cast_to<LineEdit>(StyleEngine::query(root, "#plain"));
+	REQUIRE(plain != nullptr);
+	CHECK_FALSE(Element::has_class(plain->get_parent_control(), "unity-base-field"));
+
+	MinMaxSlider *range = Object::cast_to<MinMaxSlider>(StyleEngine::query(root, "#range"));
+	REQUIRE(range != nullptr);
+	CHECK(range->get_value() == Vector2(20, 60));
+	CHECK(range->get_low_limit() == 0.0f);
+	CHECK(range->get_high_limit() == 100.0f);
+	// Values stay inside the limits and the thumbs never cross.
+	range->set_value(Vector2(-5, 500));
+	CHECK(range->get_value() == Vector2(0, 100));
+	range->set_value(Vector2(70, 30));
+	CHECK(range->get_value() == Vector2(30, 70));
+	range->set_min_value(90);
+	CHECK(range->get_min_value() == 70.0f);
+
+	TreeView *tree = Object::cast_to<TreeView>(StyleEngine::query(root, "#tree"));
+	REQUIRE(tree != nullptr);
+	CHECK(Element::get_type(tree) == "TreeView");
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] MinMaxSlider reacts to the mouse") {
+	MinMaxSlider *slider = memnew(MinMaxSlider);
+	SceneTree::get_singleton()->get_root()->add_child(slider);
+	slider->set_size(Size2(212, 20));
+	slider->set_low_limit(0);
+	slider->set_high_limit(100);
+	slider->set_value(Vector2(25, 75));
+	SIGNAL_WATCH(slider, "value_changed");
+	// The track runs from x=6 to x=206 for 0..100, so one unit is 2 px.
+	auto button = [&](float p_x, bool p_pressed) {
+		Ref<InputEventMouseButton> ev;
+		ev.instantiate();
+		ev->set_button_index(MouseButton::LEFT);
+		ev->set_pressed(p_pressed);
+		ev->set_position(Point2(p_x, 10));
+		slider->gui_input(ev);
+	};
+	auto motion = [&](float p_x) {
+		Ref<InputEventMouseMotion> ev;
+		ev.instantiate();
+		ev->set_position(Point2(p_x, 10));
+		slider->gui_input(ev);
+	};
+	button(56, true); // the low thumb is at 6 + 25 * 2 = 56
+	motion(106); // 50
+	button(106, false);
+	CHECK(slider->get_value().x == doctest::Approx(50.0).epsilon(0.02));
+	CHECK(slider->get_value().y == 75.0f);
+	button(206, true); // the high thumb is at 6 + 75 * 2 = 156, a click on the free track moves the nearer thumb
+	button(206, false);
+	CHECK(slider->get_value().y == doctest::Approx(100.0));
+	CHECK_FALSE(SignalWatcher::get_singleton()->check_false("value_changed"));
+	SIGNAL_DISCARD("value_changed");
+	motion(10); // no button held: nothing moves
+	CHECK(slider->get_value().x == doctest::Approx(50.0).epsilon(0.02));
+	SIGNAL_CHECK_FALSE("value_changed");
+	SIGNAL_UNWATCH(slider, "value_changed");
+	memdelete(slider);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] TreeView expands, collapses and keeps the selection") {
+	TreeView *tree = memnew(TreeView);
+	SceneTree::get_singleton()->get_root()->add_child(tree);
+	tree->set_size(Size2(200, 200));
+	Array leaf_a, leaf_b, root_children;
+	{
+		Dictionary a;
+		a["id"] = 11;
+		a["data"] = "Sword";
+		Dictionary b;
+		b["id"] = 12;
+		b["data"] = "Shield";
+		leaf_a.push_back(a);
+		leaf_a.push_back(b);
+		Dictionary c;
+		c["data"] = "Potion";
+		leaf_b.push_back(c);
+		Dictionary gear;
+		gear["id"] = 1;
+		gear["data"] = "Gear";
+		gear["children"] = leaf_a;
+		Dictionary consumables;
+		consumables["id"] = 2;
+		consumables["data"] = "Consumables";
+		consumables["children"] = leaf_b;
+		root_children.push_back(gear);
+		root_children.push_back(consumables);
+	}
+	tree->set_root_items(root_children);
+	SceneTree::get_singleton()->process(0);
+	// Collapsed: only the two top-level rows.
+	CHECK(tree->get_items_source().size() == 2);
+	REQUIRE_MESSAGE(tree->get_item_element(0) != nullptr, "Rows are created for the visible items.");
+	Label *first = Object::cast_to<Label>(tree->get_item_element(0)->get_child(2));
+	REQUIRE(first != nullptr);
+	CHECK(first->get_text() == "Gear");
+	CHECK(tree->get_id_for_index(1) == 2);
+	CHECK(tree->has_children(1));
+	CHECK_FALSE(tree->has_children(11));
+
+	SIGNAL_WATCH(tree, "item_expanded_changed");
+	tree->expand_item(1);
+	CHECK(tree->is_expanded(1));
+	CHECK(tree->get_items_source().size() == 4);
+	CHECK(tree->get_data_for_index(1) == "Sword");
+	CHECK(tree->get_depth_for_index(1) == 1);
+	CHECK(tree->get_index_for_id(2) == 3);
+	CHECK(tree->get_parent_id(12) == 1);
+
+	tree->set_selected_id(2);
+	CHECK(tree->get_selected_id() == 2);
+	tree->collapse_item(1);
+	CHECK(tree->get_items_source().size() == 2);
+	CHECK_MESSAGE(tree->get_selected_id() == 2, "The selection follows the item, not the row index.");
+	CHECK(tree->get_selected_index() == 1);
+	{
+		Array args, opened, closed;
+		opened.push_back(1);
+		opened.push_back(true);
+		closed.push_back(1);
+		closed.push_back(false);
+		args.push_back(opened);
+		args.push_back(closed);
+		SIGNAL_CHECK("item_expanded_changed", args);
+	}
+	SIGNAL_UNWATCH(tree, "item_expanded_changed");
+
+	// An item below a collapsed parent is opened by selecting it.
+	tree->set_selected_id(12);
+	CHECK(tree->is_expanded(1));
+	CHECK(tree->get_selected_id() == 12);
+	// An id that was generated for the item without one does not collide with explicit ids.
+	const int potion = tree->get_id_for_index(tree->get_items_source().size() - 1);
+	tree->expand_all();
+	CHECK(tree->get_items_source().size() == 5);
+	CHECK(tree->get_id_for_index(4) != 1);
+	CHECK(tree->get_id_for_index(4) != 11);
+	(void)potion;
+	tree->collapse_all();
+	CHECK(tree->get_items_source().size() == 2);
+	memdelete(tree);
+}
+
 TEST_CASE("[UIToolkit][SceneTree] Transforms apply after layout and do not move siblings") {
 	VisualElement *root = memnew(VisualElement);
 	SceneTree::get_singleton()->get_root()->add_child(root);
@@ -881,6 +1113,62 @@ TEST_CASE("[UIToolkit][SceneTree] State pseudo-classes work for elements created
 	SceneTree::get_singleton()->process(0);
 	CHECK_MESSAGE(button->get_modulate().a == doctest::Approx(0.5), "focus_entered restyles the element.");
 	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit] Saving keeps the original text of everything that was not edited") {
+	const String source = String("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n") +
+			"<engine:UXML xmlns:engine=\"UnityEngine.UIElements\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"../UIElementsSchema/UIElements.xsd\">\n" +
+			"    <!-- header -->\n" +
+			"    <Style src=\"a.uss\" />\n" +
+			"    <engine:VisualElement name=\"a\"   class=\"x\">\n" +
+			"        <engine:Label text=\"Hi\" /><engine:Label text=\"Two\" />\n" +
+			"        <Bindings><engine:DataBinding property=\"text\" /></Bindings>\n" +
+			"    </engine:VisualElement>\n" +
+			"</engine:UXML>\n";
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse(source) == OK);
+	REQUIRE(asset->get_node_count() == 7);
+	CHECK_MESSAGE(asset->serialize() == source, "Nothing edited: the text comes back byte for byte.");
+
+	asset->set_node_attribute(3, "text", "Hello & <you>");
+	CHECK(asset->serialize() == source.replace("text=\"Hi\"", "text=\"Hello &amp; &lt;you&gt;\""));
+
+	asset->set_node_attribute(3, "text", "Hi");
+	CHECK_MESSAGE(asset->serialize() == source, "Editing back to the old value leaves no trace.");
+
+	asset->set_node_attribute(4, "name", "second");
+	CHECK(asset->serialize() == source.replace("<engine:Label text=\"Two\" />", "<engine:Label text=\"Two\" name=\"second\" />"));
+	asset->set_node_attribute(4, "name", "");
+
+	asset->set_node_attribute(2, "class", "");
+	CHECK(asset->serialize() == source.replace("name=\"a\"   class=\"x\">", "name=\"a\">"));
+	asset->set_node_attribute(2, "class", "x");
+
+	// A new element is written like its neighbours: same prefix, same indentation, on its own line.
+	const int button = asset->add_node(2, "Button", 2);
+	asset->set_node_attribute(button, "text", "Go");
+	CHECK(asset->serialize() == source.replace("        <Bindings>", "        <engine:Button text=\"Go\" />\n        <Bindings>"));
+
+	// Removing an element takes its text with it and leaves the rest alone.
+	asset->remove_node(button);
+	asset->remove_node(5);
+	CHECK(asset->serialize() == source.replace("        <Bindings><engine:DataBinding property=\"text\" /></Bindings>\n", ""));
+
+	// An element without children gets some, and loses them again.
+	Ref<VisualTreeAsset> second;
+	second.instantiate();
+	REQUIRE(second->parse(source) == OK);
+	const int child = second->add_node(3, "Label");
+	second->set_node_attribute(child, "text", "in");
+	const String grown = second->serialize();
+	CHECK(grown.contains("<engine:Label text=\"Hi\">\n            <engine:Label text=\"in\" />\n        </engine:Label>"));
+	Ref<VisualTreeAsset> reread;
+	reread.instantiate();
+	REQUIRE(reread->parse(grown) == OK);
+	CHECK(reread->get_node_count() == 8);
+	second->remove_node(child);
+	CHECK_MESSAGE(second->serialize() == source, "Children that were added and removed again leave the element as it was.");
 }
 
 TEST_CASE("[UIToolkit] Editing a UXML asset and writing it back") {

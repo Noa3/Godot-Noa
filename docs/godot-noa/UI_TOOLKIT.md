@@ -41,7 +41,8 @@ func _ready() -> void:
 Elements: `VisualElement`, `Box`, `GroupBox`, `Label`, `Button`, `RepeatButton`, `TextField` (also `multiline`, `password`,
 `readonly`, `max-length`), `Toggle`, `Slider`, `SliderInt`, `ProgressBar`, `DropdownField`, `Foldout`, `ScrollView`, `Image`,
 `TwoPaneSplitView`, `TabView`/`Tab`, `ListView`, `RadioButton`, `RadioButtonGroup` (`choices`, `value`), `IntegerField`,
-`LongField`, `FloatField`, `DoubleField`, `EnumField` (entries from `choices`). Anything else becomes an empty `VisualElement`
+`LongField`, `FloatField`, `DoubleField`, `EnumField` (entries from `choices`), `MinMaxSlider` and `TreeView` (see below).
+Anything else becomes an empty `VisualElement`
 with a warning that names the UXML file and line. Attributes that Unity has and we ignore (`tabindex`, `delegates-focus`,
 `usage-hints`, `language-direction`) are reported the same way.
 
@@ -51,6 +52,8 @@ Pseudo-classes `:hover :active :inactive :focus :disabled :enabled :checked :sel
 Properties: sizes (`width`, `min-*`, `max-*`), `margin`/`padding`/`border-width` with sides, flex (`flex`, `flex-grow`,
 `flex-shrink`, `flex-basis`, `flex-direction`, `flex-wrap`, `align-*`, `justify-content`), `position`, `left/top/right/bottom`,
 `background-color`, `background-image`, `-unity-background-scale-mode`, `-unity-background-image-tint-color`,
+`background-size` (`auto`, `contain`, `cover`, one or two lengths), `background-position` / `-x` / `-y` (keywords, `px`, `%`),
+`background-repeat` (`repeat`, `no-repeat`, `repeat-x`, `repeat-y`, two values),
 `-unity-slice-*`, `border-color`, `border-radius`, `overflow`, `opacity`, `visibility`, `display`, `color`, `font-size`,
 `-unity-font`, `-unity-font-style`, `-unity-text-align`, `white-space`, `letter-spacing`, `word-spacing`,
 `translate`, `rotate`, `scale`, `transform-origin` (applied after layout, siblings stay put), `transition` and its four
@@ -77,8 +80,11 @@ it can be made floating). It edits the same `.uxml` and `.uss` files the game re
 - **USS** tab: the style sheet as text. It is parsed again 0.4 s after the last key and the preview follows, errors are shown
   as `file:line: message` below the text. *Save USS* writes it.
 - **Inspector**: attributes (`name`, `class`, `text`, ...) and the inline style as fields grouped in Layout, Size, Spacing,
-  Position, Background, Border, Text and Appearance (dropdowns for enums, color pickers, text for lengths). Sections that
-  contain a value stay open.
+  Position, Background, Border, Text, Appearance, Transform and Transition (dropdowns for enums, color pickers, text for
+  lengths). Sections that contain a value stay open. "Add attribute" offers the attributes of the selected element type.
+- The USS tab completes property names, the values of enum properties and pseudo-classes (`Ctrl+Space`, or after `-` and `:`).
+- Saving changes only what was edited: the rest of the file keeps its text byte for byte (indentation, one-line elements,
+  `<Bindings>`, extra namespaces, comments). New elements are written with the prefix and indentation of the file.
 - **Matching Rules**: which USS rules apply to the selected element, strongest first, with `file:line`. This answers
   "why does my button look like this?", which Unity's builder does not show without a separate debugger.
 - Undo/redo (`Ctrl+Z`, `Ctrl+Y`), `Ctrl+S`, dirty mark `*`.
@@ -184,9 +190,10 @@ The field names follow Unity's documented serialization and still have to be com
 
 - UI Builder window: no mock data for bindings, no per-click signal wiring, no editing of `<Template>` content in place
   (open the template file instead), no copy and paste between files, `<AttributeOverrides>` can only be edited as text.
-- No `margin: auto`, no `:hover` on parents while the mouse is over a child, no text-shadow blur, no `background-size/position/repeat`.
-- Elements: `TreeView`, `MinMaxSlider`, `Scroller`, `Hash128Field` and editor fields are missing. The `label` attribute of
-  `TextField`, `Slider` and the number fields is not shown yet (put a `Label` next to the field).
+- No `margin: auto`, no `:hover` on parents while the mouse is over a child, no text-shadow blur, no four-value
+  `background-position` (`right 10px bottom 5px`; use two values, or percentages).
+- Elements: `Scroller`, `Hash128Field` and editor fields are missing. `TreeView` rows are all one height and cannot be
+  reordered by dragging. The C# wrappers for `MinMaxSlider`, `TreeView` and `TextField.label` are not written yet.
 - Transitions animate `opacity`, colors, `translate`, `rotate`, `scale`, sizes, `left/top/right/bottom`, `margin`, `padding`,
   `border-width`, `border-radius`, `flex-grow`, `font-size`, `letter-spacing`, and only between values of the same unit.
   Any other property named in `transition-property` changes at once and warns once.
@@ -196,6 +203,24 @@ The field names follow Unity's documented serialization and still have to be com
 - Checked on the cloud machine with software rendering (Mesa lavapipe under Xvfb): the window opens, opens files, selects by click,
   adds, duplicates, deletes, undoes, applies UXML and USS text, saves and reopens. Not yet seen on a real GPU and display; the
   feel of drag and drop is not checked.
+
+## Field labels, MinMaxSlider and TreeView
+
+`label="Name"` on `TextField`, `Slider`, `SliderInt`, `MinMaxSlider`, `DropdownField`, `EnumField` and the number fields puts a
+caption in front of the field. Unity makes the field itself the row; here a plain row (`BaseField`, class `unity-base-field`)
+holds the caption (`unity-base-field__label`) and the field (`unity-base-field__input`). The field keeps its `name`, `class`
+and `style`, so `Q<TextField>("who")` and `#who` still find the input. Style the row with `.unity-base-field`, for example
+`min-width` of the caption to align a column of fields.
+
+`MinMaxSlider` (`low-limit`, `high-limit`, `min-value`, `max-value`, `label`): two thumbs for a range. `value` is a `Vector2`,
+the signal `value_changed(Vector2)`. Drag a thumb, drag the bar between them, click the track to move the nearer thumb;
+Left/Right move the active thumb, Tab switches. USS: `background-color` is the track, `--fill-color` the range, `--thumb-color`
+the thumbs.
+
+`TreeView` is a `ListView` with expandable rows: `set_root_items([{"id": 1, "data": "Gear", "children": [...]}])`, then
+`make_item` / `bind_item` as for `ListView` (the index is the row, `get_data_for_index` and `get_id_for_index` read the item).
+`expand_item`, `collapse_item`, `expand_all`, `set_selected_id`, signal `item_expanded_changed`. Click the triangle, or press
+Right/Left. Only visible rows exist, so large trees stay cheap.
 
 ## Transitions, transforms and the look of a state change
 
@@ -264,11 +289,13 @@ script work) because it needs the Mono build.
 
 ## Tests
 
-On the PC: `scons ... tests=yes`, then `--test --test-case="*UIToolkit*"` (9 cases: values, USS parser, declarations,
-UXML building, cascade/pseudo-classes, flex layout, UIDocument, editing and writing back UXML, picking data and matching rules). Visual check: open the example project and run it.
+On the PC: `scons ... tests=yes`, then `--test --test-case="*UIToolkit*"` (41 cases with the Unity import tests: values, USS parser, declarations,
+UXML building, cascade/pseudo-classes, flex layout, UIDocument, editing and writing back UXML, picking data and matching rules,
+transitions, background size/position/repeat, labels, MinMaxSlider, TreeView, saving without touching unedited text). Visual check: open the example project and run it.
 
 ## Plan
 
 2. Done: UI Builder window. Still open there: preview with test data, signals per click.
 3. Done: Unity import of UIDocument and PanelSettings (see above), `ListView`, data binding, C# `rootVisualElement` code (own PR).
-4. Done: transitions, transforms, text effects, radio buttons and number fields, gamepad navigation, safe area. Later: grid layout, world-space UI, dynamic row height, drag-reorder in `ListView`, field labels.
+4. Done: transitions, transforms, text effects, radio buttons and number fields, gamepad navigation, safe area. Also done: `background-size/position/repeat`, field labels, `MinMaxSlider`, `TreeView`, the UI Builder knows all of it and
+saves only what was edited. Later: grid layout, world-space UI, dynamic row height, drag-reorder in `ListView` and `TreeView`.

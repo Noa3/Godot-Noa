@@ -15,9 +15,11 @@ def configure(env):
 def get_doc_classes():
     return [
         "ListView",
+        "MinMaxSlider",
         "PanelSettings",
         "StyleSheet",
         "UIBinding",
+        "TreeView",
         "UIDocument",
         "UIElements",
         "VisualElement",

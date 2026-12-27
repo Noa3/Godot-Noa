@@ -37,6 +37,27 @@
 // A parsed .uxml file, same role as Unity's VisualTreeAsset. UXML is read as documented: namespaced element names
 // (`ui:Label`), `name`, `class` and `style` attributes, `<Style src>` for style sheets, `<Template>` / `<Instance>`
 // for nested documents, `<AttributeOverrides>`. instantiate() builds a tree of normal Godot controls.
+// Where an attribute and an element sit in the parsed text (byte offsets).
+struct UXMLSourceAttribute {
+	String name;
+	String value;
+	int name_start = 0;
+	int value_start = 0;
+	int value_end = 0; // position of the closing quote
+};
+
+struct UXMLSourceNode {
+	String qname; // as written, with prefix
+	String tag; // without prefix
+	int tag_start = 0;
+	int tag_end = 0; // after the '>' of the start tag
+	int close_start = -1; // start of the end tag, -1 for <x />
+	int end = 0; // after the whole element
+	int parent = -1;
+	Vector<UXMLSourceAttribute> attributes;
+	Vector<int> children;
+};
+
 class VisualTreeAsset : public Resource {
 	GDCLASS(VisualTreeAsset, Resource);
 
@@ -47,12 +68,21 @@ public:
 		Vector<int> children;
 		int parent = -1;
 		int line = 0;
+		// Index of the node in the text that was parsed, -1 for nodes made after that. Used to write unchanged parts
+		// of a file back exactly as they were.
+		int origin = -1;
 
 		String get_attribute(const String &p_name, const String &p_default = String()) const;
 		bool has_attribute(const String &p_name) const;
 	};
 
 private:
+	// Where each parsed element sits in the text (byte offsets), so that saving only changes what was edited.
+	typedef UXMLSourceAttribute SourceAttribute;
+	typedef UXMLSourceNode SourceNode;
+	Vector<SourceNode> source_nodes;
+	Vector<uint8_t> source_bytes;
+
 	Vector<Node> nodes; // nodes[0] is the UXML root
 	HashMap<String, String> templates; // name -> resolved path
 	Vector<String> errors;
@@ -66,6 +96,12 @@ private:
 #ifdef TOOLS_ENABLED
 	void _compact(const Vector<bool> &p_removed);
 	int _clone_subtree(int p_index, int p_new_parent, int p_position);
+	String _serialize_fresh() const;
+	String _slice(int p_from, int p_to) const;
+	bool _is_unchanged(int p_index, Vector<int8_t> &r_cache) const;
+	void _emit_node(int p_index, String &r_out, const String &p_indent, const String &p_prefix, const String &p_unit, Vector<int8_t> &r_cache) const;
+	void _emit_new_node(int p_index, String &r_out, const String &p_indent, const String &p_prefix, const String &p_unit, Vector<int8_t> &r_cache) const;
+	String _patched_start_tag(int p_index, bool p_has_children) const;
 #endif
 	Control *_build_element(int p_index, Control *p_parent_content, const HashMap<String, HashMap<String, String>> &p_overrides, VisualElement *p_state_root);
 	void _build_children(int p_index, Control *p_parent_element, Control *p_parent_content, const HashMap<String, HashMap<String, String>> &p_overrides, VisualElement *p_state_root);
@@ -88,7 +124,8 @@ public:
 	int move_node(int p_index, int p_new_parent, int p_position);
 	void set_node_attribute(int p_index, const String &p_name, const String &p_value);
 	bool is_in_subtree(int p_node, int p_ancestor) const;
-	// UXML text of the current content.
+	// UXML text of the current content. Parts that were not edited keep their original text (indentation, line breaks,
+	// namespaces, comments); only edited elements are written again.
 	String serialize() const;
 	// Meta keys that tag every built control with its asset and node index (for picking in the viewport).
 	static const char *META_ASSET;

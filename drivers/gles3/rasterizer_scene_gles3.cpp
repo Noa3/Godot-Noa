@@ -3297,9 +3297,6 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 	GLES3::MaterialStorage *material_storage = GLES3::MaterialStorage::get_singleton();
 	GLES3::Config *config = GLES3::Config::get_singleton();
 
-	// The buffer for runs of merged objects is replaced at the first run of every pass.
-	merged_buffer_orphaned = false;
-
 	GLuint prev_vertex_array_gl = 0;
 	GLuint prev_index_array_gl = 0;
 
@@ -3388,6 +3385,49 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		}
 	}
 
+	// Objects that can be drawn in a run get their transform written to one buffer, in element order, before anything is
+	// drawn. A run is then a range of that buffer, and no data is uploaded between draw calls (uploading into a buffer that
+	// earlier draws read can make the driver wait or copy it).
+	bool merged_data_ready = false;
+	if constexpr (p_pass_mode != PASS_MODE_MATERIAL && p_pass_mode != PASS_MODE_MOTION_VECTORS) {
+		if (merge_identical_instances && p_to_element > p_from_element + 1) {
+			const uint32_t element_count = p_to_element - p_from_element;
+			bool any_pair = false;
+			bool prev_mergeable = false;
+			merged_instance_data.resize(element_count * 12);
+			float *dst = merged_instance_data.ptr();
+			for (uint32_t k = 0; k < element_count; k++, dst += 12) {
+				const GeometryInstanceGLES3 *owner = p_params->elements[p_from_element + k]->owner;
+				const bool mergeable = _can_merge_instance(owner);
+				if (mergeable) {
+					const Transform3D &t = owner->transform;
+					dst[0] = t.basis.rows[0][0];
+					dst[1] = t.basis.rows[0][1];
+					dst[2] = t.basis.rows[0][2];
+					dst[3] = t.origin.x;
+					dst[4] = t.basis.rows[1][0];
+					dst[5] = t.basis.rows[1][1];
+					dst[6] = t.basis.rows[1][2];
+					dst[7] = t.origin.y;
+					dst[8] = t.basis.rows[2][0];
+					dst[9] = t.basis.rows[2][1];
+					dst[10] = t.basis.rows[2][2];
+					dst[11] = t.origin.z;
+					any_pair = any_pair || prev_mergeable;
+				}
+				prev_mergeable = mergeable;
+			}
+			if (any_pair) {
+				if (merged_instance_buffer == 0) {
+					glGenBuffers(1, &merged_instance_buffer);
+				}
+				glBindBuffer(GL_ARRAY_BUFFER, merged_instance_buffer);
+				glBufferData(GL_ARRAY_BUFFER, element_count * 12 * sizeof(float), merged_instance_data.ptr(), GL_STREAM_DRAW);
+				merged_data_ready = true;
+			}
+		}
+	}
+
 	for (uint32_t i = p_from_element; i < p_to_element; i++) {
 		GeometryInstanceSurface *surf = p_params->elements[i];
 		GeometryInstanceGLES3 *inst = surf->owner;
@@ -3454,9 +3494,8 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 		// Following elements that look exactly the same are drawn together with one instanced draw call.
 		uint32_t run_count = 1;
-		uint32_t run_buffer_offset = 0;
 		if constexpr (p_pass_mode != PASS_MODE_MATERIAL && p_pass_mode != PASS_MODE_MOTION_VECTORS) {
-			if (merge_identical_instances && !shader->uses_object_data && _can_merge_instance(inst)) {
+			if (merged_data_ready && !shader->uses_object_data && _can_merge_instance(inst)) {
 				while (i + run_count < p_to_element && run_count < MAX_MERGED_INSTANCES) {
 					GeometryInstanceSurface *next = p_params->elements[i + run_count];
 					GeometryInstanceGLES3 *next_inst = next->owner;
@@ -3496,45 +3535,8 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 			// Short runs cost more than they save (upload, switch to the instancing shader and back).
 			run_count = 1;
 		}
-		if (run_count > 1) {
-			// Upload the transforms of all objects of the run as per instance data, laid out like a MultiMesh.
-			merged_instance_data.resize(run_count * 12);
-			float *dst = merged_instance_data.ptr();
-			for (uint32_t r = 0; r < run_count; r++) {
-				const Transform3D &t = p_params->elements[i + r]->owner->transform;
-				dst[0] = t.basis.rows[0][0];
-				dst[1] = t.basis.rows[0][1];
-				dst[2] = t.basis.rows[0][2];
-				dst[3] = t.origin.x;
-				dst[4] = t.basis.rows[1][0];
-				dst[5] = t.basis.rows[1][1];
-				dst[6] = t.basis.rows[1][2];
-				dst[7] = t.origin.y;
-				dst[8] = t.basis.rows[2][0];
-				dst[9] = t.basis.rows[2][1];
-				dst[10] = t.basis.rows[2][2];
-				dst[11] = t.origin.z;
-				dst += 12;
-			}
-			// All runs of one pass are appended to one buffer, which is replaced (orphaned) once at the start of the pass,
-			// so the driver does not have to allocate storage for every run or wait for draws of the last frame.
-			if (merged_instance_buffer == 0) {
-				glGenBuffers(1, &merged_instance_buffer);
-			}
-			glBindBuffer(GL_ARRAY_BUFFER, merged_instance_buffer);
-			const uint32_t run_bytes = run_count * 12 * sizeof(float);
-			if (!merged_buffer_orphaned || merged_buffer_offset + run_bytes > merged_buffer_size) {
-				if (run_bytes * 2 > merged_buffer_size) {
-					merged_buffer_size = MAX(run_bytes * 2, merged_buffer_size);
-				}
-				glBufferData(GL_ARRAY_BUFFER, merged_buffer_size, nullptr, GL_STREAM_DRAW);
-				merged_buffer_offset = 0;
-				merged_buffer_orphaned = true;
-			}
-			glBufferSubData(GL_ARRAY_BUFFER, merged_buffer_offset, run_bytes, merged_instance_data.ptr());
-			run_buffer_offset = merged_buffer_offset;
-			merged_buffer_offset += run_bytes;
-		}
+		// A run is the range of the buffer written before the pass starts.
+		const uint32_t run_buffer_offset = (i - p_from_element) * 12 * sizeof(float);
 
 		// TODOS
 		/*

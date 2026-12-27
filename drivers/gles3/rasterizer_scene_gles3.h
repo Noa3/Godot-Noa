@@ -415,9 +415,6 @@ private:
 	// Draw objects that look the same with one instanced draw call (rendering/limits/opengl/merge_identical_instances).
 	bool merge_identical_instances = false;
 	GLuint merged_instance_buffer = 0;
-	uint32_t merged_buffer_size = 64 * 1024;
-	uint32_t merged_buffer_offset = 0;
-	bool merged_buffer_orphaned = false;
 	uint32_t merge_min_run = 4;
 	LocalVector<float> merged_instance_data;
 	enum {

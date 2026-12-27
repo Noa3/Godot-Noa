@@ -15,6 +15,7 @@ extends Node3D
 
 var args := {}
 var rig: FaceRig
+var sweat_node: Node   # SkinSweat (loaded by name so that the project still parses on engine builds without it); --sweat_clip: keeps running while the head tilts
 var mats: OldManMaterials
 var cam: Camera3D
 var env: Environment
@@ -82,19 +83,33 @@ func _ready() -> void:
 ## --sweat=0.6 (amount) --sweat_t=10 (seconds simulated before the still) --sweat_size=2048|4096 --sweat_density=1 --sweat_seed=3
 func _add_sweat(assets: String) -> void:
 	var head := _find("Head") as MeshInstance3D
-	var sw := SkinSweat.new()
+	if not ClassDB.class_exists("SkinSweat"):
+		push_error("OLDMAN --sweat needs an engine build with SkinSweat (PR 638/646)")
+		return
+	var sw = ClassDB.instantiate("SkinSweat")
 	sw.rate_texture = ImageTexture.create_from_image(Image.load_from_file(assets.path_join("sweat_rate.png")))
 	sw.friction_texture = ImageTexture.create_from_image(Image.load_from_file(assets.path_join("sweat_friction.png")))
-	sw.map_size = SkinSweat.MAP_SIZE_4096 if int(_arg("sweat_size", "4096")) == 4096 else SkinSweat.MAP_SIZE_2048
+	sw.map_size = ClassDB.class_get_integer_constant("SkinSweat", "MAP_SIZE_4096" if int(_arg("sweat_size", "4096")) == 4096 else "MAP_SIZE_2048")
 	sw.amount = float(_arg("sweat", "0.6"))
 	sw.density = float(_arg("sweat_density", "1.0"))
 	sw.random_seed = int(_arg("sweat_seed", "3"))
 	sw.running = false
+	sweat_node = sw
 	add_child(sw)
 	sw.target = sw.get_path_to(head)
 	var t0 := Time.get_ticks_msec()
 	sw.simulate(float(_arg("sweat_t", "10")))
 	print("OLDMAN sweat %s in %d ms" % [str(sw.get_statistics()), Time.get_ticks_msec() - t0])
+	sw.running = args.has("sweat_clip")   # clip: the simulation goes on in real time, drops follow gravity as the head tilts
+
+## --sweat_clip --sweat_tilt=35: the head rolls about the view axis (ear towards the shoulder) between 1 s and 3 s, holds, then rolls the other way
+## between 4.5 s and 6 s, so that running drops change direction. Pivot = middle of the neck/head.
+func _tilt_head(tm: float) -> void:
+	var peak := deg_to_rad(float(_arg("sweat_tilt", "35")))
+	var a := peak * smoothstep(1.0, 3.0, tm) - peak * 1.5 * smoothstep(4.5, 6.0, tm)
+	var pivot := Vector3(0, 0.775, 0.05)
+	var b := Basis(Vector3(0, 0, 1), a)
+	head_root.transform = Transform3D(b, pivot - b * pivot)
 
 func _skin_opts() -> Dictionary:
 	var o := {"trans": _arg("trans", "1") != "0"}
@@ -359,6 +374,8 @@ func _process(delta: float) -> void:
 	if not still:
 		t += delta
 		rig.apply(fposmod(t, FaceRig.SEQ_LENGTH) if args.has("loop") else minf(t, FaceRig.SEQ_LENGTH))
+		if args.has("sweat_clip"):
+			_tilt_head(t)
 		return
 	var vp := get_viewport().get_viewport_rid()
 	if frames > settle - 30:

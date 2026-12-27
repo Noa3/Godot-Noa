@@ -7,7 +7,7 @@ sagging corners and a soft groove under the lower lip. Front is -y, z up (aged h
 import sys
 import numpy as np
 
-SEAM_Z = 1.4905     # z of the lip seam at x = 0 (step in the profile of the aged mesh)
+SEAM_Z = 1.5005     # z of the lip seam at x = 0: glTF y 0.711 + 0.7895 (the step in the profile at 1.491 is the lower edge of the lower lip)
 
 
 def bell(t):
@@ -19,16 +19,22 @@ def fix(co, scale=1.0):
     out = co.copy()
     zs = SEAM_Z - 0.0016 * (x / 0.024) ** 2              # the seam sags towards the corners
     dz = z - zs
-    xw = np.exp(-(np.abs(x) / 0.026) ** 4)                # lips end before the mouth corners fade into the cheek
+    xw = np.exp(-(np.abs(x) / 0.027) ** 4)                # lips end before the mouth corners fade into the cheek
     front = np.clip((-(y) - 0.12) / 0.02, 0, 1)           # only the front of the face
-    # lower lip: fuller, peak 11 mm below the seam
-    low = 0.0021 * bell((dz + 0.011) / 0.0085)
-    # upper lip: slightly fuller, peak 6 mm above the seam
-    up = 0.0011 * bell((dz - 0.006) / 0.0065)
+    asym = 1 + 0.10 * np.tanh(x / 0.02)                   # slight left/right asymmetry
+    centre = np.exp(-(x / 0.011) ** 2)
+    # lower lip (spans 10 mm below the seam): fuller in the middle, peak 5.5 mm below the seam
+    low = 0.0022 * (1 + 0.45 * centre) * bell((dz + 0.0055) / 0.0050)
+    # upper lip (spans ~7 mm above the seam): peak 3.5 mm above it, with the cupid's bow (top edge dips at the centre, peaks at +-6 mm)
+    up = 0.0012 * bell((dz - 0.0035) / 0.0042)
     # seam and the groove under the lower lip go back
-    seam = -0.0009 * bell(dz / 0.0012)
-    groove = -0.0011 * bell((dz + 0.026) / 0.0035)
-    d = (low + up + seam + groove) * xw * front * scale
+    seam = -0.0010 * bell(dz / 0.0010)
+    groove = -0.0012 * bell((dz + 0.0140) / 0.0030)
+    philtrum = -0.0007 * centre * bell((dz - 0.012) / 0.0045)
+    d = (low + up + seam + groove + philtrum) * asym * xw * front * scale
+    bow = (0.0007 * (np.exp(-((np.abs(x) - 0.006) / 0.0035) ** 2)) - 0.0007 * np.exp(-(x / 0.0022) ** 2)) * bell((dz - 0.0072) / 0.0030) * front * xw
+    out[:, 2] += bow                                       # cupid's bow: vertex heights move, not only depth
+    out[:, 2] -= 0.0005 * np.tanh(-x / 0.015) * np.exp(-(np.abs(x) / 0.03) ** 2) * bell(dz / 0.012) * front   # corner on one side slightly lower
     out[:, 1] -= d                                        # positive d = forward (-y)
     return out
 

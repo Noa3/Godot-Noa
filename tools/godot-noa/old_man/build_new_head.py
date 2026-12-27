@@ -265,9 +265,9 @@ def main():
     if "--sweat-uv" in argv:   # non-overlapping UV2 (cylinder) + friction / rate masks for the sweat simulation; replaces the UV1 copy used by the std detail layer
         import sweat_uv
         tex_dir_ = argv[argv.index("--sweat-uv") + 1]
-        uv2v = sweat_uv.cylinder_uv(co_b)
+        uv2l, isl_ = sweat_uv.layout_uv2(co_b, q)
         u2 = hd.data.uv_layers.new(name="UV2")
-        u2.data.foreach_set("uv", uv2v[q.ravel()].astype(np.float32).ravel())
+        u2.data.foreach_set("uv", uv2l.astype(np.float32).ravel())
         hd.data.uv_layers.active = hd.data.uv_layers["UVMap"]
         uv1v = np.zeros((len(co_b), 2))
         uv1v[q.ravel()] = uv.reshape(-1, 2)
@@ -277,7 +277,7 @@ def main():
             if ho.name in ("Hair", "Beard", "Brows"):
                 vv = np.array([v.co[:] for v in ho.data.vertices])
                 hp.append((vv[0::2] + vv[1::2]) * 0.5)
-        info = sweat_uv.make_masks(co_b, uv2v, uv1v, np.concatenate(hp), ao_, 0.7842, 0.709, out, 4096)
+        info = sweat_uv.make_masks(co_b, uv2l, q.ravel(), uv1v, np.concatenate(hp), ao_, 0.7842, 0.709, out, 4096)
         print("sweat masks", info)
     if "UV2" not in hd.data.uv_layers:   # copy for the tiled pore detail layer (StandardMaterial3D detail uses UV2)
         u2 = hd.data.uv_layers.new(name="UV2")

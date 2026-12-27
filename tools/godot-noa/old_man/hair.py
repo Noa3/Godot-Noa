@@ -231,7 +231,12 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
     cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
     lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
     mous = (Y > my + 0.0085) & (Y < my + 0.0175 + 0.0025 * wob(X * 2.3, Z)) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
-    lips = ((X / (0.034 + 0.003 * wob(X, Z))) ** 2 + ((Y - (my - 0.0065)) / 0.0125) ** 2) < 1.0   # vermilion of both lips stays free; hair grows right up to its edge
+    # vermilion of both lips: a lens whose corners sag; lipr = normalised distance from its middle line (< 1 inside). Inside 0.7 nothing grows,
+    # between 0.7 and 1.5 only a few single hairs cross the edge (density falls off gradually), beyond it the beard is full.
+    _ax = np.abs(X) / 0.037
+    _h = 0.0090 * np.clip(1 - _ax ** 2, 0.02, 1) ** 0.6
+    lipr = np.where(_ax < 1.0, np.abs(Y - (my - 0.0005 - 0.0020 * _ax ** 2)) / np.maximum(_h, 1e-4) * (1 + 0.18 * wob(X * 1.9, Z)), 9.0)
+    lips = lipr < 0.7
     nostril = (Y > my + 0.016) & (np.abs(X) < 0.02) & (vn[:, 1] < -0.2)
     beard = ((cheek & (Y < my + 0.04)) | lower | mous) & ~lips & ~nostril & ~ear & (Y < ey - 0.03)
     beard |= mous & ~nostril
@@ -260,6 +265,8 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
         moust_zone = head_v[i][1] > my + 0.006 and abs(head_v[i][0]) < 0.032
         if not stub and not moust_zone and rng.random() > clump_dens(head_v[i]):   # the moustache stays dense (its thin parts showed the dark stubble tint of the skin)
             continue
+        if lipr[i] < 1.5 and rng.random() > smooth(0.7, 1.5, lipr[i]) ** 1.3 * 0.9:   # soft edge at the lips, single hairs cross it
+            continue
         under = pi_ % 3 == 0  # every third strand is a short dense undercoat that hides the skin
         r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
         cv, cl = clump_vec(r_)
@@ -271,7 +278,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
             flow = unit(np.array([np.tanh(r_[0] / 0.007) * 1.0 + rng.normal(0, 0.15), -0.30, 0.10]) + cv * 0.20 + rng.standard_normal(3) * 0.12)
             ln = rng.uniform(0.005, 0.009) * cl
         else:
-            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.25 * (1 - low), -1.0, 0.12 + 0.12 * low]) + cv * 0.40 + rng.standard_normal(3) * 0.14)
+            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.25 * (1 - low), -1.0, 0.12 + 0.12 * low]) + cv * 0.55 + rng.standard_normal(3) * 0.14)
             ln = (rng.uniform(0.005, 0.011) * (1 - low) + rng.uniform(0.014, 0.030) * low) * cl * (1.3 if rng.random() < 0.05 else 1.0)
         if stub:   # three-day stubble: 1.5-3.5 mm, almost upright, no clumps
             flow = unit(np.array([0.0, -0.7, 0.0]) + n_ * 0.6 + rng.standard_normal(3) * 0.25)
@@ -279,7 +286,9 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
             strands.append(make_strand(r_, n_, flow, ln, 4, gravity=0.0, curl=0.3, rng=rng, lift=0.6))
             refs.append(n_)
             continue
-        strands.append(make_strand(r_, n_, flow, ln * rng.uniform(0.55, 1.45) * (0.35 if under else 1.0), 4, gravity=0.3, curl=1.0, rng=rng, lift=0.5))
+        ln_s = ln * rng.uniform(0.55, 1.45) * (0.35 if under else 1.0)
+        cu_ = float(rng.choice([0.7, 1.1, 1.9, 2.8], p=[0.30, 0.35, 0.22, 0.13]))   # straight, wavy, curly, frizzy
+        strands.append(make_strand(r_, n_, flow, ln_s, 5 if ln_s > 0.016 else 4, gravity=0.3, curl=cu_, rng=rng, lift=0.5))
         refs.append(n_)
     # No hair on the nose or its flanks, whatever the emitter did: drop strands whose root or any point lies there.
     def in_nose(p):  # hard box: the nose bridge and the nostril flanks, never any hair
@@ -300,7 +309,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
         k_ = 0.85 + 0.25 * g_.random()
         yel = 0.10 * float((s_[0][1] > my + 0.004) and abs(s_[0][0]) < 0.032)
         ctone.append((min(t_[0] * k_, 1.0), min(t_[1] * k_ * (1 - 0.3 * yel), 1.0), min(t_[2] * k_ * (1 - yel), 1.0)))
-    out["Beard"] = ribbons(strands, beard_width, rng, 0.08, refs, ctone)
+    out["Beard"] = ribbons(strands, beard_width, rng, 0.08, refs, ctone, spread=0.55)   # fine and coarse hairs mixed
     return out
 
 

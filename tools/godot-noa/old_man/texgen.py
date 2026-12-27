@@ -359,12 +359,12 @@ def main():
     import gc; gc.collect()
     # weathered leather network: short crossing fine creases on cheeks, temples and under the eyes
     cheek_z = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
-    zone = np.clip(cheek_z * 1.4 + smooth(0.052, 0.07, np.abs(x)) * smooth(ey - 0.03, ey + 0.0, y) * smooth(ey + 0.05, ey + 0.03, y) * facefront +
+    zone = np.clip(cheek_z * 0.25 + smooth(0.052, 0.07, np.abs(x)) * smooth(ey - 0.03, ey + 0.0, y) * smooth(ey + 0.05, ey + 0.03, y) * facefront +
                    0.7 * np.maximum(smooth(0.03, 0.015, np.hypot(x - ex, y - (ey - 0.02))), smooth(0.03, 0.015, np.hypot(x + ex, y - (ey - 0.02)))), 0, 1) * (1 - lips_f)
     for si, cell in enumerate((2.8, 4.5)):
         rg = 1 - np.abs(2 * noise2d(n, cell / mm_px, 91 + si, 2) - 1)
         net = smooth(0.90, 0.985, rg)
-        H += -0.08 * net * zone * (0.5 + 0.5 * noise2d(n, 9 / mm_px, 95 + si))
+        H += -0.045 * net * zone * (0.5 + 0.5 * noise2d(n, 9 / mm_px, 95 + si))
     log("macro height done")
 
     # ---------------- colour ----------------

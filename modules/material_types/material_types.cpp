@@ -817,6 +817,10 @@ group_uniforms sclera;
 uniform vec4 sclera_color : source_color = vec4(0.9, 0.88, 0.86, 1.0);
 uniform sampler2D sclera_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform float redness : hint_range(0.0, 1.0, 0.01) = 0.0;
+// Optional shading of the sclera that was painted or baked: multipliers (1 = no change, values below 1 darken) for the shadow under
+// the upper lid, the darker corners and the vessels. Plain data, not a colour; sampled with the mesh UV as it is, without tiling.
+uniform sampler2D sclera_shade_texture : filter_linear_mipmap, repeat_disable, hint_default_white;
+uniform float sclera_shade_strength : hint_range(0.0, 1.0, 0.01) = 1.0;
 
 group_uniforms surface;
 uniform float cornea_roughness : hint_range(0.0, 0.5, 0.005) = 0.04;
@@ -902,6 +906,15 @@ void fragment() {
 	vec3 sclera = sclera_color.rgb * texture(sclera_texture, UV * 4.0).rgb;
 	float veins = value_noise(UV * 60.0) * value_noise(UV * 25.0 + 7.0);
 	sclera = mix(sclera, vec3(0.75, 0.25, 0.22), redness * smoothstep(0.15, 0.6, veins));
+	{
+		// The shade is a multiplier of the light the sclera returns. Compatibility multiplies the colour as sRGB, where a factor f
+		// would act as f^2.2, so it is brought into the same space as the colour first.
+		vec3 shade = mix(vec3(1.0), texture(sclera_shade_texture, UV).rgb, sclera_shade_strength);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		shade = pow(shade, vec3(1.0 / 2.2));
+#endif
+		sclera *= shade;
+	}
 
 	float lid_ao = 1.0;
 	float wet_band = 0.0;

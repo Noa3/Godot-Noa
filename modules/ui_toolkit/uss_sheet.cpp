@@ -411,6 +411,7 @@ Error StyleSheet::parse(const String &p_text, const String &p_path) {
 
 		Rule rule;
 		rule.line = rule_line;
+		rule.selector_text = prelude.strip_edges();
 		if (_parse_selector_list(prelude, rule_line, rule.selectors)) {
 			_parse_declarations(body, body_line, rule.declarations);
 			if (!rule.declarations.is_empty()) {

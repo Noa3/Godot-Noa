@@ -42,9 +42,20 @@
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/plugins/editor_plugin.h"
+#include "editor/ui_builder_dock.h"
+#endif
+
 static Ref<ResourceFormatLoaderUIToolkit> ui_toolkit_loader;
 
 void initialize_ui_toolkit_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		UIBuilderPlugin::register_classes();
+		EditorPlugins::add_by_type<UIBuilderPlugin>();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

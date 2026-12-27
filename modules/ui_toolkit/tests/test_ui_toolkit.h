@@ -367,4 +367,89 @@ TEST_CASE("[UIToolkit][SceneTree] UIDocument builds the tree and scales") {
 	memdelete(doc);
 }
 
+#ifdef TOOLS_ENABLED
+TEST_CASE("[UIToolkit] Editing a UXML asset and writing it back") {
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse("<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:VisualElement name=\"a\" class=\"x y\"><ui:Label text=\"Hi &amp; bye\"/></ui:VisualElement></ui:UXML>") == OK);
+	CHECK(asset->get_node_count() == 3);
+
+	const int box = asset->add_node(0, "VisualElement");
+	const int button = asset->add_node(box, "Button");
+	asset->set_node_attribute(button, "text", "Go \"now\" <1>");
+	asset->set_node_attribute(button, "style", "width: 10px; color: red;");
+	CHECK(asset->get_nodes()[button].get_attribute("text") == "Go \"now\" <1>");
+	CHECK(asset->is_in_subtree(button, 0));
+	CHECK(asset->is_in_subtree(button, box));
+	CHECK_FALSE(asset->is_in_subtree(box, button));
+
+	// Writing the text and reading it again gives the same tree.
+	const String text = asset->serialize();
+	Ref<VisualTreeAsset> again;
+	again.instantiate();
+	REQUIRE(again->parse(text) == OK);
+	CHECK(again->get_node_count() == asset->get_node_count());
+	CHECK(again->serialize() == text);
+	CHECK(again->get_nodes()[1].get_attribute("class") == "x y");
+	CHECK(again->get_nodes()[2].get_attribute("text") == "Hi & bye");
+	CHECK(again->get_nodes()[button].get_attribute("text") == "Go \"now\" <1>");
+
+	// An empty value removes the attribute.
+	asset->set_node_attribute(button, "text", "");
+	CHECK_FALSE(asset->get_nodes()[button].has_attribute("text"));
+
+	// Duplicate copies the subtree right behind the original.
+	const int before = asset->get_node_count();
+	const int copy = asset->duplicate_node(box);
+	CHECK(asset->get_node_count() == before + 2);
+	CHECK(asset->get_nodes()[0].children.find(copy) == asset->get_nodes()[0].children.find(box) + 1);
+	CHECK(asset->get_nodes()[copy].children.size() == 1);
+
+	// Move: into another parent, never into itself.
+	CHECK(asset->move_node(button, 1, -1) == button);
+	CHECK(asset->get_nodes()[button].parent == 1);
+	ERR_PRINT_OFF;
+	CHECK(asset->move_node(1, button, -1) == -1);
+	ERR_PRINT_ON;
+
+	// Remove takes the subtree along and renumbers the rest.
+	const int count = asset->get_node_count();
+	asset->remove_node(1);
+	CHECK(asset->get_node_count() == count - 3);
+	Ref<VisualTreeAsset> check;
+	check.instantiate();
+	CHECK(check->parse(asset->serialize()) == OK);
+	CHECK(check->get_node_count() == asset->get_node_count());
+}
+
+TEST_CASE("[UIToolkit][SceneTree] Picking metadata and matching rules") {
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse(".big { font-size: 30px; }\n#t { color: #00ff00; }\nLabel { color: red; }");
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse("<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Label name=\"t\" class=\"big\" text=\"x\" style=\"opacity: 0.5;\"/></ui:UXML>") == OK);
+	VisualElement *root = asset->instantiate();
+	REQUIRE(root != nullptr);
+	Element::add_style_sheet(root, sheet);
+	StyleEngine::restyle(root);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+
+	Control *label = StyleEngine::query(root, "#t");
+	REQUIRE(label != nullptr);
+	CHECK((int)label->get_meta(VisualTreeAsset::META_NODE) == 1);
+	CHECK((uint64_t)label->get_meta(VisualTreeAsset::META_ASSET) == (uint64_t)asset->get_instance_id());
+
+	const Array rules = StyleEngine::get_matching_rules(label);
+	REQUIRE(rules.size() == 4);
+	// Weakest first: type, class, name, then the inline style.
+	CHECK(Dictionary(rules[0])["selector"] == "Label");
+	CHECK(Dictionary(rules[1])["selector"] == ".big");
+	CHECK(Dictionary(rules[2])["selector"] == "#t");
+	CHECK(Dictionary(rules[3])["selector"] == "element.style");
+	CHECK(String(Dictionary(rules[2])["source"]).ends_with(":2"));
+	memdelete(root);
+}
+#endif // TOOLS_ENABLED
+
 } // namespace TestUIToolkit

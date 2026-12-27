@@ -100,6 +100,11 @@ public:
 	// Resolves the cascade for p_element and everything below it and applies the result to the controls.
 	static void restyle(Control *p_element);
 
+	// The rules that apply to an element, lowest precedence first, as dictionaries with the keys `selector`,
+	// `specificity`, `source` ("path:line", or "inline"), `declarations` ("property: value; ...").
+	// Used by the UI Builder to show where a style comes from.
+	static Array get_matching_rules(Control *p_element);
+
 	// Finds elements by a selector (same syntax as in a style sheet, without commas).
 	static Control *query(Control *p_root, const String &p_selector);
 	static TypedArray<Control> query_all(Control *p_root, const String &p_selector);

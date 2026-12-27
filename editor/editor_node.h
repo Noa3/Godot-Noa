@@ -107,6 +107,7 @@ class EditorQuickOpenDialog;
 class FBXImporterManager;
 class FileSystemDock;
 class HistoryDock;
+class GodotNoaStreamingConvertDialog;
 class OrphanResourcesDialog;
 class ProgressDialog;
 class ProjectExportDialog;
@@ -206,6 +207,7 @@ public:
 		TOOLS_BUILD_PROFILE_MANAGER,
 		TOOLS_PROJECT_UPGRADE,
 		TOOLS_CLEAR_PROJECT_CACHE,
+		TOOLS_STREAMING_CONVERT,
 		TOOLS_CUSTOM,
 
 		VCS_METADATA,
@@ -466,6 +468,7 @@ private:
 	DependencyErrorDialog *dependency_error = nullptr;
 	HashMap<String, HashSet<String>> dependency_errors;
 	OrphanResourcesDialog *orphan_resources = nullptr;
+	GodotNoaStreamingConvertDialog *streaming_convert_dialog = nullptr;
 	ConfirmationDialog *open_imported = nullptr;
 	Button *new_inherited_button = nullptr;
 	String open_import_request;

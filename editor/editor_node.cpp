@@ -109,6 +109,7 @@
 #include "editor/import/audio_stream_import_settings.h"
 #include "editor/import/dynamic_font_import_settings.h"
 #include "editor/import/fbx_importer_manager.h"
+#include "editor/import/godot_noa_streaming_convert_dialog.h"
 #include "editor/import/resource_importer_bitmask.h"
 #include "editor/import/resource_importer_bmfont.h"
 #include "editor/import/resource_importer_csv_translation.h"
@@ -4330,6 +4331,9 @@ void EditorNode::_tool_menu_option(int p_idx) {
 		} break;
 		case TOOLS_CLEAR_PROJECT_CACHE: {
 			clear_cache_dialog->popup_centered();
+		} break;
+		case TOOLS_STREAMING_CONVERT: {
+			streaming_convert_dialog->popup_dialog();
 		} break;
 		case TOOLS_CUSTOM: {
 			if (tool_menu->get_item_submenu(p_idx) == "") {
@@ -8565,6 +8569,7 @@ void EditorNode::_build_project_menu(bool p_dark_mode) {
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/engine_compilation_configuration_editor"), TOOLS_BUILD_PROFILE_MANAGER);
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/upgrade_project"), TOOLS_PROJECT_UPGRADE);
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/clear_project_cache"), TOOLS_CLEAR_PROJECT_CACHE);
+		tool_menu->add_item(TTRC("Convert 3D Textures to Streamed..."), TOOLS_STREAMING_CONVERT);
 		// Modules add their windows and actions here (Project > Tools > Modules).
 		blazium_module_menu = memnew(BlaziumModuleMenu);
 		tool_menu->add_submenu_node_item(TTRC("Modules"), blazium_module_menu->get_menu(), TOOLS_CUSTOM);
@@ -9885,6 +9890,9 @@ EditorNode::EditorNode() {
 
 	orphan_resources = memnew(OrphanResourcesDialog);
 	gui_base->add_child(orphan_resources);
+
+	streaming_convert_dialog = memnew(GodotNoaStreamingConvertDialog);
+	gui_base->add_child(streaming_convert_dialog);
 
 	confirmation = memnew(ConfirmationDialog);
 	confirmation_button = confirmation->add_button(TTRC("Don't Save"), DisplayServer::get_singleton()->get_swap_cancel_ok(), "discard");

@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputAction" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		One thing the player can do, read as a button or a value.
+	</brief_description>
+	<description>
+		An action has a type, optional processors and interactions, and the bindings that feed it. Read it by polling ([method is_pressed], [method was_pressed_this_frame], [method read_value]) or by connecting to [signal started], [signal performed] and [signal canceled]. Actions only run while enabled, see [method InputActionSet.enable].
+		[b]Interactions[/b] change when the signals fire. They are written as text, several separated by [code];[/code]: [code]press(behavior=0)[/code] (0 on press, 1 on release, 2 both), [code]hold(duration=0.4)[/code], [code]tap(duration=0.2)[/code], [code]slowTap(duration=0.5)[/code], [code]multiTap(tapTime=0.2,tapDelay=0.2,tapCount=2)[/code]. Without interactions, a button action is started and performed when pressed and canceled when released; a value action is started when it leaves zero, performed whenever the value changes and canceled when it returns to zero; a pass-through action is performed on every change.
+		[b]Processors[/b] change the value: [code]invert[/code], [code]invertVector2(invertX=true,invertY=true)[/code], [code]scale(factor=1)[/code], [code]scaleVector2(x=1,y=1)[/code], [code]clamp(min=0,max=0)[/code], [code]normalize(min=0,max=1,zero=0)[/code], [code]normalizeVector2[/code], [code]axisDeadzone(min=0.125,max=0.925)[/code], [code]stickDeadzone(min=0.125,max=0.925)[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="enable">
+			<return type="void" />
+			<description>
+				Enables the action.
+			</description>
+		</method>
+		<method name="disable">
+			<return type="void" />
+			<description>
+				Disables the action. If it was in progress, it is canceled.
+			</description>
+		</method>
+		<method name="is_enabled">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the action is enabled.
+			</description>
+		</method>
+		<method name="get_phase">
+			<return type="int" />
+			<description>
+				Returns the current [enum Phase].
+			</description>
+		</method>
+		<method name="is_in_progress">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] between [signal started] and the end of the interaction.
+			</description>
+		</method>
+		<method name="read_value">
+			<return type="Variant" />
+			<description>
+				Returns the current value: a [float] for buttons and axes, a [Vector2] for 2D controls (y points up).
+			</description>
+		</method>
+		<method name="read_value_as_bool">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the value is at least half pressed.
+			</description>
+		</method>
+		<method name="is_pressed">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the value is above the press point (half; released again below three eighths).
+			</description>
+		</method>
+		<method name="was_pressed_this_frame">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] in the frame in which the action went down.
+			</description>
+		</method>
+		<method name="was_released_this_frame">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] in the frame in which the action was released.
+			</description>
+		</method>
+		<method name="was_performed_this_frame">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] in the frame in which the action was performed.
+			</description>
+		</method>
+		<method name="was_started_this_frame">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] in the frame in which the action started.
+			</description>
+		</method>
+		<method name="was_canceled_this_frame">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] in the frame in which the action was canceled.
+			</description>
+		</method>
+		<method name="get_action_map">
+			<return type="InputActionMap" />
+			<description>
+				Returns the map the action belongs to.
+			</description>
+		</method>
+		<method name="get_bindings">
+			<return type="Array" />
+			<description>
+				Returns the bindings of the action.
+			</description>
+		</method>
+		<method name="get_display_string" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="group" type="String" default="&quot;&quot;" />
+			<param index="1" name="style" type="String" default="&quot;xbox&quot;" />
+			<description>
+				Returns the name of the control that drives the action for the binding group and style, for prompts: [code]"Space"[/code], [code]"Cross"[/code], [code]"W/S/A/D"[/code] for a composite. Uses the control the player chose, if the binding was rebound.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="name" type="String" setter="set_action_name" getter="get_action_name">
+			The name of the action.
+		</member>
+		<member name="id" type="String" setter="set_id" getter="get_id">
+			A stable id, kept in the file.
+		</member>
+		<member name="type" type="int" setter="set_type" getter="get_type" default="0">
+			How the action is read. See [enum ActionType].
+		</member>
+		<member name="expected_control_type" type="String" setter="set_expected_control_type" getter="get_expected_control_type">
+			The kind of value the action gives, such as [code]Vector2[/code], [code]Axis[/code] or [code]Button[/code]. A [code]Vector2[/code] action reads as a vector even when nothing is pressed.
+		</member>
+		<member name="interactions" type="String" setter="set_interactions" getter="get_interactions">
+			Interactions of the action, see the class description.
+		</member>
+		<member name="processors" type="String" setter="set_processors" getter="get_processors">
+			Processors of the action, see the class description.
+		</member>
+	</members>
+	<signals>
+		<signal name="started">
+			<param index="0" name="context" type="InputActionContext" />
+			<description>
+				Emitted when the action starts: a press, the first touch of a stick, the beginning of a hold.
+			</description>
+		</signal>
+		<signal name="performed">
+			<param index="0" name="context" type="InputActionContext" />
+			<description>
+				Emitted when the action is carried out.
+			</description>
+		</signal>
+		<signal name="canceled">
+			<param index="0" name="context" type="InputActionContext" />
+			<description>
+				Emitted when the action ends without being performed, or when a continuing action ends.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="TYPE_VALUE" value="0" enum="ActionType">
+			Reads a continuous value.
+		</constant>
+		<constant name="TYPE_BUTTON" value="1" enum="ActionType">
+			Reads a button: pressed or not.
+		</constant>
+		<constant name="TYPE_PASS_THROUGH" value="2" enum="ActionType">
+			Passes every change on as it comes, without starting or canceling.
+		</constant>
+		<constant name="PHASE_DISABLED" value="0" enum="Phase">
+			The action is disabled.
+		</constant>
+		<constant name="PHASE_WAITING" value="1" enum="Phase">
+			Enabled and nothing happens.
+		</constant>
+		<constant name="PHASE_STARTED" value="2" enum="Phase">
+			The action has started and is not finished.
+		</constant>
+		<constant name="PHASE_PERFORMED" value="3" enum="Phase">
+			The action was performed in this update.
+		</constant>
+		<constant name="PHASE_CANCELED" value="4" enum="Phase">
+			The action was canceled in this update.
+		</constant>
+	</constants>
+</class>

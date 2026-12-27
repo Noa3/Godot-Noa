@@ -1251,7 +1251,14 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 						}
 
 						if (is_internal_func) {
-							const String *renamed_function = p_actions.function_renames.getptr(vnode->name);
+							const String *renamed_function = nullptr;
+							if (!p_actions.function_argument_renames.is_empty() && onode->arguments.size() > 1 && onode->arguments[1]->type == SL::Node::NODE_TYPE_VARIABLE) {
+								const SL::VariableNode *arg_node = static_cast<const SL::VariableNode *>(onode->arguments[1]);
+								renamed_function = p_actions.function_argument_renames.getptr(String(vnode->name) + ":" + String(arg_node->name));
+							}
+							if (!renamed_function) {
+								renamed_function = p_actions.function_renames.getptr(vnode->name);
+							}
 							code += renamed_function ? *renamed_function : String(vnode->name);
 							is_texture_func = texture_functions.has(vnode->name);
 							texture_func_no_uv = (vnode->name == "textureSize" || vnode->name == "textureQueryLevels");

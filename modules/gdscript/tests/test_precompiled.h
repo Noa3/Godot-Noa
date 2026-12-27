@@ -37,11 +37,13 @@
 #include "../gdscript_cache.h"
 #include "../gdscript_precompiled.h"
 
+#include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "scene/main/node.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -73,12 +75,12 @@ func _init():
 	set_meta("result", sum())
 )";
 
-static Ref<GDScript> make_precompiled_test_script(const String &p_name) {
+static Ref<GDScript> make_precompiled_test_script(const String &p_name, const char *p_source = precompiled_test_source) {
 	GDScriptLanguage::get_singleton()->init();
 	const String path = TestUtils::get_temp_path(p_name);
 	{
 		Ref<FileAccess> fa = FileAccess::open(path, FileAccess::ModeFlags::WRITE);
-		fa->store_string(precompiled_test_source);
+		fa->store_string(p_source);
 	}
 	return ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 }
@@ -324,6 +326,69 @@ TEST_SUITE("[Modules][GDScript][Precompiled]") {
 		CHECK(!FileAccess::exists(cache_dir.path_join(GDScriptPrecompiledExport::cache_file_name(path, "digest-a", hash))));
 
 		release_precompiled_test_script(script);
+	}
+
+	TEST_CASE("Engine singletons and autoloads are stored by name") {
+		GDScriptLanguage::get_singleton()->init();
+		// The editor knows an autoload as a "named global" (registered without a value while it parses the project); the game
+		// as an entry of the global array.
+		const String autoload_path = TestUtils::get_temp_path("gdscript_precompiled_autoload.gd");
+		{
+			Ref<FileAccess> fa = FileAccess::open(autoload_path, FileAccess::ModeFlags::WRITE);
+			fa->store_string("extends Node\n\nfunc marker() -> int:\n\treturn 77\n");
+		}
+		ProjectSettings::AutoloadInfo autoload_info;
+		autoload_info.name = "PrecompiledTestAutoload";
+		autoload_info.path = autoload_path;
+		autoload_info.is_singleton = true;
+		ProjectSettings::get_singleton()->add_autoload(autoload_info);
+		GDScriptLanguage::get_singleton()->add_named_global_constant("PrecompiledTestAutoload", Variant());
+
+		Ref<GDScript> script = make_precompiled_test_script("gdscript_precompiled_singletons.gd", R"(
+extends RefCounted
+
+func ticks() -> bool:
+	return Time.get_ticks_usec() >= 0
+
+func system_name() -> String:
+	return OS.get_name()
+
+func physics_rate() -> int:
+	return Engine.get_physics_ticks_per_second()
+
+func has_name_setting() -> bool:
+	return ProjectSettings.has_setting("application/config/name") or true
+
+func marker() -> int:
+	return PrecompiledTestAutoload.marker()
+)");
+		REQUIRE(script.is_valid());
+		REQUIRE(script->is_script_valid());
+		const uint32_t hash = GDScriptPrecompiled::hash_source(script->get_source_code(), Vector<uint8_t>());
+
+		Vector<uint8_t> data;
+		const Error save_err = GDScriptPrecompiled::save(script.ptr(), hash, data);
+		REQUIRE_MESSAGE(save_err == OK, vformat("Singletons and autoloads must be saveable (serializer line %d).", GDScriptFunctionSerializer::get_failure_line()));
+
+		// The game has the autoload as a global when it loads the script.
+		GDScriptLanguage::get_singleton()->remove_named_global_constant("PrecompiledTestAutoload");
+		ProjectSettings::get_singleton()->remove_autoload("PrecompiledTestAutoload");
+		Node *autoload = memnew(Node);
+		autoload->set_script(ResourceLoader::load(autoload_path));
+		GDScriptLanguage::get_singleton()->add_global_constant("PrecompiledTestAutoload", autoload);
+		REQUIRE(GDScriptPrecompiled::load(script.ptr(), data, hash) == OK);
+
+		Ref<RefCounted> instance = memnew(RefCounted);
+		instance->set_script(script);
+		CHECK(bool(instance->call("ticks")));
+		CHECK(String(instance->call("system_name")) == OS::get_singleton()->get_name());
+		CHECK(int(instance->call("physics_rate")) == Engine::get_singleton()->get_physics_ticks_per_second());
+		CHECK(bool(instance->call("has_name_setting")));
+		CHECK(int(instance->call("marker")) == 77);
+
+		instance->set_script(Variant());
+		release_precompiled_test_script(script);
+		memdelete(autoload);
 	}
 }
 

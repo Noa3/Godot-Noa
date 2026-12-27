@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParallelJob" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A calculation that runs on the worker threads. Made by [Parallel].
+	</brief_description>
+	<description>
+		A job made by [Parallel]. It keeps running when you drop the reference to it. Wait for it with [method wait], poll it with [method is_done], or [code]await job.finished[/code].
+		The [signal finished] signal is always sent later on the main thread, never in the call that made the job, also for a job that did not start. Use [code]await[/code] right after making the job. A job that has ended already will not send it again, so check [method is_done] first if you wait later.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_description" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of the job (the [code]description[/code] option).
+			</description>
+		</method>
+		<method name="get_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the text of the first error, empty if the job did not fail.
+			</description>
+		</method>
+		<method name="get_progress" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns how much of the job is done, from 0.0 to 1.0, counted in batches.
+			</description>
+		</method>
+		<method name="get_result">
+			<return type="Variant" />
+			<description>
+				Returns the result: the return value of [method Parallel.run], or the joined array of [method Parallel.collect]. It is [code]null[/code] for the other jobs and for a failed job. Prints an error and returns [code]null[/code] if the job is not done yet.
+			</description>
+		</method>
+		<method name="is_done" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when all batches have run, or when the job failed.
+			</description>
+		</method>
+		<method name="is_failed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the job did not start or a batch had an error. The remaining batches are skipped after the first error. See [method get_error].
+			</description>
+		</method>
+		<method name="wait">
+			<return type="Variant" />
+			<description>
+				Waits for the job to end and returns its result, like [method get_result]. The waiting thread helps with the work.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="finished">
+			<description>
+				Sent once on the main thread after the job has ended, in the next message-queue pass.
+			</description>
+		</signal>
+	</signals>
+</class>

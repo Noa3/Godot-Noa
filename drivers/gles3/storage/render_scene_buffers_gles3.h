@@ -85,7 +85,8 @@ public:
 
 	// Buffers for our glow implementation
 	struct GLOW {
-		GLES3::Glow::Level levels[4];
+		GLES3::Glow::Level levels[7];
+		int level_count = 0;
 	} glow;
 
 private:
@@ -114,7 +115,7 @@ public:
 	void free_render_buffer_data();
 
 	void check_backbuffer(bool p_need_color, bool p_need_depth); // Check if we need to initialize our backbuffer.
-	void check_glow_buffers(); // Check if we need to initialize our glow buffers.
+	void check_glow_buffers(bool p_wide = false); // Check if we need to initialize our glow buffers (7 weighted levels if wide, else 4).
 
 	GLuint get_render_fbo(int p_view = -1);
 	void attach_backbuffer_layer(uint32_t p_view);

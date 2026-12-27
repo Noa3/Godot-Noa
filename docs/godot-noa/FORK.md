@@ -1,13 +1,13 @@
-# Godot-Noa: Fork-Workflow
+# GodotN: Fork-Workflow
 
-Godot-Noa basiert auf [godotengine/godot](https://github.com/godotengine/godot) und übernimmt dessen Fixes laufend.
+GodotN basiert auf [godotengine/godot](https://github.com/godotengine/godot) und übernimmt dessen Fixes laufend.
 Eigene Änderungen und Community-Fixes liegen als separate Branches/Commits oben drauf.
 
 ## Branches
 
 | Branch | Zweck |
 |---|---|
-| `master` | Godot-Noa-Hauptlinie: Upstream-`master` plus integrierte Noa-Änderungen |
+| `master` | GodotN-Hauptlinie: Upstream-`master` plus integrierte Noa-Änderungen |
 | `claude/...`, `feature/...` | Einzelne Änderungen (Community-Fix, Feature), werden per Pull Request in `master` gemerged |
 
 Upstream wird nie direkt verändert; `master` bekommt Upstream-Änderungen nur per Merge (keine Rebases, damit die Historie stabil bleibt).
@@ -35,12 +35,12 @@ Jeder übernommene Fix kommt mit Hinweis auf den Original-PR in die Commit-Nachr
 
 ## Releases
 
-Namensschema: `Godot-Noa_<Godot-Version>-<Zähler>`, z. B. `Godot-Noa_4.9-1`, danach `Godot-Noa_4.9-2` usw.
-Bei einer neuen Godot-Version beginnt der Zähler wieder bei 1 (z. B. `Godot-Noa_4.10-1`).
+Namensschema: `GodotN_<Godot-Version>-<Zähler>`, z. B. `GodotN_4.9-1`, danach `GodotN_4.9-2` usw.
+Bei einer neuen Godot-Version beginnt der Zähler wieder bei 1 (z. B. `GodotN_4.10-1`).
 
 ```bash
-git tag -a Godot-Noa_4.9-1 -m "Godot-Noa 4.9-1"
-git push origin Godot-Noa_4.9-1
+git tag -a GodotN_4.9-1 -m "GodotN 4.9-1"
+git push origin GodotN_4.9-1
 ```
 
 ## Tests / CI
@@ -53,3 +53,7 @@ Gebaut und getestet wird lokal auf dem PC, z. B.:
 scons platform=linuxbsd tests=yes target=editor dev_build=yes
 bin/godot.linuxbsd.editor.dev.x86_64 --test
 ```
+
+## New fork modules need no CODEOWNERS entry
+
+`.github/CODEOWNERS` has a fallback block near the top (`/modules/`, `/drivers/`, `/packages/`, owned by `@Noa3` and the build system, documentation, tests and editor teams). Every upstream entry below it overrides it, so a new fork module, driver or package is owned without a new line. Do not append lines for new directories there: every such line was a merge conflict with every other open PR. `tests/**/*.sh` and `*.bat` have the build system team like `*.py`; `validate_codeowners.py` must still exit 0.

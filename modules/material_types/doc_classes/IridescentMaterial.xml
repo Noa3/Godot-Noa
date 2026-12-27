@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="IridescentMaterial" inherits="ShaderPresetMaterial" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Thin-film interference: car paint, soap bubbles, beetle shells.
+	</brief_description>
+	<description>
+		The colour of reflections depends on the viewing angle, as on a soap bubble, a beetle shell, oil on water or a pearl-coat car paint. The material computes the interference of light in a thin film ([code]film_thickness[/code] in nanometres, [code]film_ior[/code]) for red, green and blue and uses the result as the colour of the reflection. A texture can vary the thickness over the surface.
+		This is an approximation (three wavelengths, one film layer, the film acts like a colored metal), good for the look, not for measuring. Works in Forward+, Mobile and Compatibility.
+		This material is part of an optional module. It does not change existing projects unless you use it, and a project that does not use it can leave the module out of its export template.
+		The settings are shader parameters, so [method ShaderMaterial.set_shader_parameter] and [method ShaderMaterial.get_shader_parameter] work, and they can be animated like those of any [ShaderMaterial]. The shader belongs to the class and is not saved with the material.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

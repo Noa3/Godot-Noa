@@ -15,6 +15,22 @@
 	<tutorials>
 		<link title="Using Lightmap global illumination">$DOCS_URL/tutorials/3d/global_illumination/using_lightmap_gi.html</link>
 	</tutorials>
+	<methods>
+		<method name="bake_to_file">
+			<return type="int" enum="Error" />
+			<param index="0" name="from_node" type="Node" />
+			<param index="1" name="image_data_path" type="String" />
+			<description>
+				Bakes the lightmaps of the children of [param from_node] without any progress dialog and stores the result next to [param image_data_path] (a [code].lmbake[/code] file inside the project). Returns [constant OK] on success. Meant for scripts that run in the editor, for example build servers and tests. Needs the lightmapper, so it only works in editor builds with the [code]lightmapper_rd[/code] module.
+			</description>
+		</method>
+		<method name="get_last_bake_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the numbers of the last bake of this node as a dictionary: [code]total_msec[/code], [code]phases[/code] (an array of dictionaries with [code]name[/code] and [code]msec[/code], in the order they ran), [code]mesh_count[/code], [code]light_count[/code], [code]probe_count[/code], [code skip-lint]quality[/code], [code skip-lint]bounces[/code] and, when the lightmapper got that far, [code]texture_count[/code] and [code]texture_size[/code]. Empty if the node was not baked in this session.
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="bias" type="float" setter="set_bias" getter="get_bias" default="0.0005">
 			The bias to use when computing shadows. Increasing [member bias] can fix shadow acne on the resulting baked lightmap, but can introduce peter-panning (shadows not connecting to their casters). Real-time [Light3D] shadows are not affected by this [member bias] property.

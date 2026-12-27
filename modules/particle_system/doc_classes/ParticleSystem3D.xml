@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParticleSystem3D" inherits="GPUParticles3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A [GPUParticles3D] with the timeline of Unity's Particle System: duration, looping, start delay, loop count, delays of a loop, rate curve, bursts and play, stop, pause.
+	</brief_description>
+	<description>
+		[ParticleSystem3D] runs a timeline over a normal [GPUParticles3D]. The look of the particles still comes from the [member GPUParticles3D.process_material] and the draw passes; this node decides [i]when[/i] particles are emitted.
+		Without bursts, without a [member rate_curve] and without [member rate_over_distance], the engine emits the particles itself, evenly ([member rate_over_time] per second). This is the cheapest way. With bursts, with a rate curve, with [member rate_over_distance], or after a call of [method emit], the node emits every particle itself with [method GPUParticles3D.emit_particle]. The engine's own emission is off then.
+		[b]Note:[/b] The properties [member GPUParticles3D.emitting], [member GPUParticles3D.amount], [member GPUParticles3D.one_shot], [member GPUParticles3D.explosiveness] and [member GPUParticles3D.preprocess] are set by this node and hidden. [member GPUParticles3D.lifetime] must be the longest lifetime of a particle. Use [member ParticleProcessMaterial.lifetime_randomness] to make some particles shorter.
+		[b]Note:[/b] The Compatibility renderer cannot emit particles by hand. There, a single non-looping burst runs as a one-shot emission, other bursts are spread evenly over the loop as extra rate, and [member rate_over_distance] and [method emit] do nothing.
+		[b]Note:[/b] [member max_particles] limits how many particles can be alive at once. If more are emitted, the surplus is dropped.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all particles at once. Emission goes on if the system is playing.
+			</description>
+		</method>
+		<method name="emit">
+			<return type="void" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Emits [param count] particles now, at the position of the emitter. The first call makes the node emit all particles itself (see the class description); particles that were alive are removed once.
+			</description>
+		</method>
+		<method name="get_system_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the time, in seconds, since the start of the system or of the current loop.
+			</description>
+		</method>
+		<method name="is_paused" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the system is paused.
+			</description>
+		</method>
+		<method name="is_playing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the system is playing (not paused, not stopped). A system that does not loop stops playing at the end of its [member duration], even if particles are alive for a while.
+			</description>
+		</method>
+		<method name="is_stopped" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the system is not emitting. Particles that were already emitted can still be alive.
+			</description>
+		</method>
+		<method name="pause">
+			<return type="void" />
+			<description>
+				Freezes the system and all its particles. [method play] goes on. This sets [member GPUParticles3D.speed_scale] to [code]0[/code] until then.
+			</description>
+		</method>
+		<method name="play">
+			<return type="void" />
+			<description>
+				Starts the system from the beginning, after [member start_delay]. If it is paused, it goes on instead.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<param index="0" name="behavior" type="int" enum="ParticleSystem3D.StopBehavior" default="0" />
+			<description>
+				Stops the emission. With [constant STOP_EMITTING] particles that are alive stay until their lifetime is over. With [constant STOP_EMITTING_AND_CLEAR] they are removed.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bursts" type="ParticleBurst[]" setter="set_bursts" getter="get_bursts" default="[]">
+			Bursts that go off at given times of the timeline. Any burst makes the node emit all particles itself.
+		</member>
+		<member name="delay_after_loop" type="float" setter="set_delay_after_loop" getter="get_delay_after_loop" default="0.0">
+			Pause after each loop, in seconds. Nothing is emitted during it. Together with [member delay_before_loop] this is the delay of a loop in Unity's VFX Graph spawn context. Particles that are alive keep running.
+		</member>
+		<member name="delay_before_loop" type="float" setter="set_delay_before_loop" getter="get_delay_before_loop" default="0.0">
+			Pause before each loop, in seconds. [member start_delay] is only waited for once after [method play], this one before every loop.
+		</member>
+		<member name="duration" type="float" setter="set_duration" getter="get_duration" default="5.0">
+			The length of the timeline, in seconds. Bursts and [member rate_over_time] follow it. After this time the system stops, or starts again if [member looping] is on.
+		</member>
+		<member name="edit_preview" type="bool" setter="set_edit_preview" getter="get_edit_preview" default="true">
+			If [code]true[/code], the system plays in the editor, so that you can see the effect while you change it.
+		</member>
+		<member name="loop_count" type="int" setter="set_loop_count" getter="get_loop_count" default="0">
+			How many loops run before the system stops, if [member looping] is on. [code]0[/code] means without end.
+		</member>
+		<member name="looping" type="bool" setter="set_looping" getter="is_looping" default="true">
+			If [code]true[/code], the timeline starts again when [member duration] is over.
+		</member>
+		<member name="max_particles" type="int" setter="set_max_particles" getter="get_max_particles" default="1000">
+			The most particles that can be alive at once. The node reserves memory only for what it needs, up to this number.
+		</member>
+		<member name="play_on_awake" type="bool" setter="set_play_on_awake" getter="get_play_on_awake" default="true">
+			If [code]true[/code], the system starts when the node enters the scene (in the running game).
+		</member>
+		<member name="prewarm" type="bool" setter="set_prewarm" getter="is_prewarm" default="false">
+			If [code]true[/code] and [member looping] is on, the system starts as if it had been running for one lifetime already. Does nothing when the node emits all particles itself (bursts).
+		</member>
+		<member name="rate_curve" type="Curve" setter="set_rate_curve" getter="get_rate_curve">
+			Multiplies [member rate_over_time] over the loop. The curve's x axis is the time of the loop from 0 to 1, the y axis is the factor. This is the variable spawn rate of Unity's VFX Graph. With a curve, the node emits all particles itself. In the Compatibility renderer the average of the curve is used instead.
+		</member>
+		<member name="rate_over_distance" type="float" setter="set_rate_over_distance" getter="get_rate_over_distance" default="0.0">
+			How many particles are emitted for each meter that the node moves. Makes the node emit all particles itself.
+		</member>
+		<member name="rate_over_time" type="float" setter="set_rate_over_time" getter="get_rate_over_time" default="10.0">
+			How many particles are emitted each second.
+		</member>
+		<member name="start_delay" type="float" setter="set_start_delay" getter="get_start_delay" default="0.0">
+			How long the system waits after [method play] before it starts to emit, in seconds.
+		</member>
+	</members>
+	<constants>
+		<constant name="STOP_EMITTING" value="0" enum="StopBehavior">
+			Particles that are alive stay.
+		</constant>
+		<constant name="STOP_EMITTING_AND_CLEAR" value="1" enum="StopBehavior">
+			All particles are removed.
+		</constant>
+	</constants>
+</class>

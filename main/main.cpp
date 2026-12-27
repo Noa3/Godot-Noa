@@ -61,6 +61,7 @@
 #include "core/version.h"
 #include "drivers/register_driver_types.h"
 #include "main/app_icon.gen.h"
+#include "main/boot_splash.h"
 #include "main/main_timer_sync.h"
 #include "main/performance.h"
 #include "main/splash.gen.h"
@@ -285,8 +286,25 @@ static int max_fps = -1;
 static int frame_delay = 0;
 static int audio_output_latency = 0;
 static bool disable_render_loop = false;
+static bool no_splash_animation = false; // Godot-Noa: --no-splash-animation (editor and project manager).
 static int fixed_fps = -1;
 static MovieWriter *movie_writer = nullptr;
+
+// --still: render a few frames, keep the last one as a single PNG and report errors through the exit code.
+static String still_path;
+static uint64_t still_error_count = 0;
+static uint32_t still_ready_frames = 0; // consecutive frames in which the renderer reported nothing pending
+static uint64_t still_extra_frames = 0; // frames rendered after --quit-after while waiting for shaders
+
+class StillErrorLogger : public Logger {
+public:
+	virtual void logv(const char *p_format, va_list p_list, bool p_err) override {}
+	virtual void log_error(const char *p_function, const char *p_file, int p_line, const char *p_code, const char *p_rationale, bool p_editor_notify = false, ErrorType p_type = ERR_ERROR, const Vector<Ref<ScriptBacktrace>> &p_script_backtraces = {}) override {
+		if (p_type != ERR_WARNING) {
+			still_error_count++;
+		}
+	}
+};
 static bool disable_vsync = false;
 static bool print_fps = false;
 #ifdef TOOLS_ENABLED
@@ -589,6 +607,8 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("", "--fixed-fps is forced when enabled, but it can be used to change movie FPS.\n");
 	print_help_option("", "--disable-vsync can speed up movie writing but makes interaction more difficult.\n");
 	print_help_option("", "--quit-after can be used to specify the number of frames to write.\n");
+	print_help_option("--still <file.png>", "Render a few frames, keep only the last one as <file.png> and exit with a non-zero code if any error was printed.\n");
+	print_help_option("", "Without --quit-after, 4 frames are rendered. Combine with --script, --resolution or a project's main script.\n");
 
 	print_help_title("Display options");
 	print_help_option("-f, --fullscreen", "Request fullscreen mode.\n");
@@ -640,6 +660,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--frame-delay <ms>", "Simulate high CPU load (delay each frame by <ms> milliseconds). Do not use as a FPS limiter; use --max-fps instead.\n");
 	print_help_option("--time-scale <scale>", "Force time scale (higher values are faster, 1.0 is normal speed).\n");
 	print_help_option("--disable-vsync", "Forces disabling of vertical synchronization, even if enabled in the project settings. Does not override driver-level V-Sync enforcement.\n");
+	print_help_option("--no-splash-animation", "Do not animate the editor's and the project manager's splash screen (it is one still picture then).\n");
 	print_help_option("--disable-render-loop", "Disable render loop so rendering only occurs when called explicitly from script.\n");
 	print_help_option("--disable-crash-handler", "Disable crash handler when supported by the platform code.\n");
 	print_help_option("--fixed-fps <fps>", "Force a fixed number of frames per second. This setting disables real-time synchronization.\n");
@@ -2001,6 +2022,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 #endif // TOOLS_ENABLED
+		} else if (arg == "--no-splash-animation") {
+			no_splash_animation = true;
 		} else if (arg == "--disable-render-loop") {
 			disable_render_loop = true;
 		} else if (arg == "--fixed-fps") {
@@ -2009,6 +2032,24 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				N = N->next();
 			} else {
 				OS::get_singleton()->print("Missing fixed-fps argument, aborting.\n");
+				goto error;
+			}
+		} else if (arg == "--still") {
+			if (N) {
+				still_path = N->get();
+				N = N->next();
+				// The Movie Maker writes <base>00000000.png, ...; the last frame is renamed to the requested path on exit.
+				Engine::get_singleton()->set_write_movie_path(still_path.get_basename() + "_still_frame.png");
+				if (fixed_fps == -1) {
+					fixed_fps = 30;
+				}
+				if (quit_after == 0) {
+					quit_after = 4;
+				}
+				OS::get_singleton()->_writing_movie = true;
+				OS::get_singleton()->add_logger(memnew(StillErrorLogger));
+			} else {
+				OS::get_singleton()->print("Missing still argument, aborting.\n");
 				goto error;
 			}
 		} else if (arg == "--write-movie") {
@@ -2421,7 +2462,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
 	}
 
-	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
+	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "" && String(GLOBAL_GET("application/run/main_script")) == "") {
 #ifdef TOOLS_ENABLED
 		if (!editor && !project_manager) {
 #endif
@@ -4083,7 +4124,35 @@ void Main::setup_boot_logo() {
 
 		const RSE::SplashStretchMode boot_stretch_mode = GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/boot_splash/stretch_mode", PROPERTY_HINT_ENUM, "Disabled,Keep,Keep Width,Keep Height,Cover,Ignore"), 1);
 		const bool boot_logo_filter = GLOBAL_DEF_BASIC("application/boot_splash/use_filter", true);
-		String boot_logo_path = GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/boot_splash/image", PROPERTY_HINT_FILE, "*.png"), String());
+		String boot_logo_path = GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/boot_splash/image", PROPERTY_HINT_FILE, "*.png,*.svg"), String());
+
+		// Godot-Noa: animated splash that stays up while the game loads. All off by default, so existing projects look exactly as before.
+		BootSplash::Settings splash_settings;
+		splash_settings.animation = (BootSplash::Animation)(int)GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/boot_splash/animation", PROPERTY_HINT_ENUM, "None,Fade In,Pulse,Reveal,Shimmer"), 0);
+		splash_settings.progress_bar = GLOBAL_DEF_BASIC("application/boot_splash/progress_bar", false);
+		splash_settings.progress_bar_color = GLOBAL_DEF_BASIC("application/boot_splash/progress_bar_color", Color(1, 1, 1, 0.9));
+		splash_settings.fade_out_msec = GLOBAL_DEF(PropertyInfo(Variant::INT, "application/boot_splash/fade_out_time", PROPERTY_HINT_RANGE, "0,2000,10,or_greater,suffix:ms"), 0);
+		splash_settings.custom_script = GLOBAL_DEF(PropertyInfo(Variant::STRING, "application/boot_splash/custom_animation_script", PROPERTY_HINT_FILE, "*.gd,*.cs"), String());
+#ifdef TOOLS_ENABLED
+		if ((editor || project_manager) && !no_splash_animation) {
+			// The editor and the project manager show their splash with a light shimmer (the project's own
+			// animation settings are for the game). No progress bar, no fade-out: nothing delays the start.
+			splash_settings.animation = BootSplash::ANIMATION_SHIMMER;
+			splash_settings.progress_bar = false;
+			splash_settings.fade_out_msec = 0;
+			splash_settings.custom_script = String();
+		} else if (editor || project_manager) {
+			splash_settings.animation = BootSplash::ANIMATION_NONE;
+			splash_settings.progress_bar = false;
+			splash_settings.fade_out_msec = 0;
+			splash_settings.custom_script = String();
+		}
+#endif
+		splash_settings.use_filter = boot_logo_filter;
+		splash_settings.stretch_mode = boot_stretch_mode;
+		String boot_logo_svg_path;
+		bool boot_logo_is_final = false;
+		RSE::SplashStretchMode boot_stretch_override = boot_stretch_mode;
 
 		// If the UID cache is missing or invalid, it could be 'normal' for the UID to not exist in memory.
 		// It's too soon to scan the project files since the ResourceFormatImporter is not loaded yet,
@@ -4101,11 +4170,24 @@ void Main::setup_boot_logo() {
 
 		if (boot_logo_image) {
 			if (!boot_logo_path.is_empty()) {
-				boot_logo.instantiate();
-				Error load_err = ImageLoader::load_image(boot_logo_path, boot_logo);
-				if (load_err) {
-					String msg = (boot_logo_path.ends_with(".png") ? "" : "The only supported format is PNG.");
-					ERR_PRINT("Non-existing or invalid boot splash at '" + boot_logo_path + +"'. " + msg + " Loading default splash.");
+				if (boot_logo_path.get_extension().to_lower() == "svg") {
+					// Godot-Noa: an SVG is rasterised for the real window size, so it is sharp on every display.
+					boot_logo_svg_path = boot_logo_path;
+					RSE::SplashStretchMode svg_mode = boot_stretch_mode;
+					boot_logo = BootSplash::load_image(boot_logo_path, DisplayServer::get_singleton()->window_get_size(), svg_mode, boot_logo_filter);
+					boot_logo_is_final = svg_mode == RSE::SPLASH_STRETCH_MODE_DISABLED && boot_stretch_mode != RSE::SPLASH_STRETCH_MODE_DISABLED;
+					if (boot_logo.is_valid()) {
+						boot_stretch_override = svg_mode;
+					} else {
+						ERR_PRINT("Non-existing or invalid boot splash at '" + boot_logo_path + "'. Loading default splash.");
+					}
+				} else {
+					boot_logo.instantiate();
+					Error load_err = ImageLoader::load_image(boot_logo_path, boot_logo);
+					if (load_err) {
+						String msg = (boot_logo_path.ends_with(".png") ? "" : "The supported formats are PNG and SVG.");
+						ERR_PRINT("Non-existing or invalid boot splash at '" + boot_logo_path + +"'. " + msg + " Loading default splash.");
+					}
 				}
 			}
 		} else {
@@ -4120,8 +4202,16 @@ void Main::setup_boot_logo() {
 #if defined(TOOLS_ENABLED) && !defined(NO_EDITOR_SPLASH)
 		boot_bg_color = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", (editor || project_manager) ? boot_splash_editor_bg_color : boot_splash_bg_color);
 #endif
+		splash_settings.bg_color = boot_bg_color;
+		splash_settings.window_is_opaque = boot_bg_color.a >= 1.0 || !OS::get_singleton()->is_layered_allowed();
+		bool boot_splash_live = false;
 		if (boot_logo.is_valid()) {
-			RenderingServer::get_singleton()->set_boot_image_with_stretch(boot_logo, boot_bg_color, boot_stretch_mode, boot_logo_filter);
+			// Godot-Noa: with an animation, progress bar or fade-out set, BootSplash draws the first picture itself
+			// (the animation's first state) and keeps the splash alive while the game loads.
+			boot_splash_live = boot_logo_image && BootSplash::begin(splash_settings, boot_logo, boot_logo_svg_path, boot_logo_is_final);
+			if (!boot_splash_live) {
+				RenderingServer::get_singleton()->set_boot_image_with_stretch(boot_logo, boot_bg_color, boot_stretch_override, boot_logo_filter);
+			}
 
 		} else {
 #ifndef NO_DEFAULT_BOOT_LOGO
@@ -4135,7 +4225,10 @@ void Main::setup_boot_logo() {
 			MAIN_PRINT("Main: ClearColor");
 			RenderingServer::get_singleton()->set_default_clear_color(boot_bg_color);
 			MAIN_PRINT("Main: Image");
-			RenderingServer::get_singleton()->set_boot_image_with_stretch(splash, boot_bg_color, RSE::SPLASH_STRETCH_MODE_DISABLED);
+			splash_settings.stretch_mode = RSE::SPLASH_STRETCH_MODE_DISABLED;
+			if (!BootSplash::begin(splash_settings, splash, String(), false)) {
+				RenderingServer::get_singleton()->set_boot_image_with_stretch(splash, boot_bg_color, RSE::SPLASH_STRETCH_MODE_DISABLED);
+			}
 #endif
 		}
 
@@ -4521,6 +4614,10 @@ int Main::start() {
 		} else {
 			game_path = main_scene;
 		}
+		if (game_path.is_empty() && !editor && !project_manager) {
+			// No main scene: run the main script as the main loop, like --script does.
+			script = GLOBAL_GET("application/run/main_script");
+		}
 	}
 
 #ifdef TOOLS_ENABLED
@@ -4678,6 +4775,19 @@ int Main::start() {
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
 				HashMap<StringName, ProjectSettings::AutoloadInfo> autoloads(ProjectSettings::get_singleton()->get_autoload_list());
 
+				// Godot-Noa: with a live boot splash, load the autoloads and the main scene (and everything they
+				// reference) on worker threads while the splash keeps moving. The code below then finds them in the cache.
+				if (BootSplash::is_live()) {
+					Vector<String> preload_paths;
+					for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &E : autoloads) {
+						preload_paths.push_back(E.value.path);
+					}
+					if (script.is_empty() && game_path.begins_with("res://")) {
+						preload_paths.push_back(game_path);
+					}
+					BootSplash::load_in_background(preload_paths);
+				}
+
 				//first pass, add the constants so they exist before any script is loaded
 				for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &E : autoloads) {
 					const ProjectSettings::AutoloadInfo &info = E.value;
@@ -4741,6 +4851,14 @@ int Main::start() {
 					sml->get_root()->add_child(E);
 				}
 				OS::get_singleton()->benchmark_end_measure("Startup", "Load Autoloads");
+
+				// Godot-Noa: a dedicated server export starts its runtime (stop signals, console commands). Modules that are left out do nothing here.
+				// The check comes first: get_singleton_object() prints an error when the module is not in the build.
+				if (Engine::get_singleton()->has_singleton("ServerRuntime")) {
+					if (Object *server_runtime = Engine::get_singleton()->get_singleton_object("ServerRuntime")) {
+						server_runtime->call(SNAME("_on_main_started"));
+					}
+				}
 			}
 		}
 
@@ -5098,6 +5216,9 @@ int Main::start() {
 	}
 #endif
 
+	// Godot-Noa: the game is ready; end the live boot splash (optional fade-out).
+	BootSplash::finish();
+
 	OS::get_singleton()->benchmark_end_measure("Startup", "Main::Start");
 	OS::get_singleton()->benchmark_dump();
 
@@ -5386,7 +5507,21 @@ bool Main::iteration() {
 #ifdef TOOLS_ENABLED
 	bool quit_after_timeout = false;
 #endif
-	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after)) {
+	if (!still_path.is_empty()) {
+		// Pipelines and shaders can still be compiling after the first frames, which shows as missing materials.
+		// The last frame is kept only after the renderer has had nothing pending for 5 frames in a row.
+		const uint32_t not_ready = RenderingServer::get_singleton()->get_rendering_not_ready_reasons();
+		still_ready_frames = not_ready == 0 ? still_ready_frames + 1 : 0;
+	}
+	bool still_waiting = false;
+	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after) && !still_path.is_empty() && still_ready_frames < 5) {
+		still_extra_frames++;
+		if (still_extra_frames == 1800) {
+			WARN_PRINT("--still: the renderer still reported pending shaders after 1800 extra frames, keeping the last frame anyway.");
+		}
+		still_waiting = still_extra_frames < 1800;
+	}
+	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after) && !still_waiting) {
 #ifdef TOOLS_ENABLED
 		quit_after_timeout = true;
 #endif
@@ -5470,6 +5605,38 @@ void Main::cleanup(bool p_force) {
 	if (movie_writer) {
 		movie_writer->end();
 		movie_writer = nullptr;
+	}
+
+	if (!still_path.is_empty()) {
+		// Keep only the last written frame, under the requested name.
+		const String frame_base = still_path.get_basename() + "_still_frame";
+		String last_frame;
+		Ref<DirAccess> da = DirAccess::create_for_path(still_path);
+		for (int i = 0; i < 100000000; i++) {
+			const String frame = vformat("%s%08d.png", frame_base, i);
+			if (!FileAccess::exists(frame)) {
+				break;
+			}
+			if (!last_frame.is_empty()) {
+				da->remove(last_frame);
+			}
+			last_frame = frame;
+		}
+		if (last_frame.is_empty()) {
+			ERR_PRINT("--still: no frame was written to " + still_path);
+			still_error_count++;
+		} else {
+			da->remove(still_path);
+			if (da->rename(last_frame, still_path) != OK) {
+				ERR_PRINT("--still: could not write " + still_path);
+				still_error_count++;
+			}
+		}
+		da->remove(frame_base + ".wav");
+		if (still_error_count > 0) {
+			OS::get_singleton()->print("--still: %d error(s) were printed while rendering, exit code 1.\n", (int)still_error_count);
+			OS::get_singleton()->set_exit_code(EXIT_FAILURE);
+		}
 	}
 
 	GDExtensionManager::get_singleton()->shutdown();

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TileRuleSet" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Rules that pick the right tile of a group from the neighbors, like Unity's Rule Tile.
+	</brief_description>
+	<description>
+		A [TileRuleSet] holds ordered [TileRule]s and a default tile. For a cell the first rule whose neighbor pattern matches decides the tile; if none matches the default tile is used. "This tile" in a rule means a neighbor cell holding any tile that the set uses (its rule outputs and its default tile), whatever its flip flags.
+		Put a [TileRuleResolver] under a [TileMapLayer] to apply a set automatically while painting, or call [method apply] from code.
+		Tiles are written as [Vector4i]: source id, atlas x, atlas y, alternative tile (with the flip and transpose flags when the rule is rotated or mirrored).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="layer" type="TileMapLayer" />
+			<param index="1" name="cells" type="Array" default="[]" />
+			<description>
+				Resolves the given cells of [param layer] (all its cells if the array is empty) and sets the tiles that differ. Cells that do not hold a tile of this set are left alone. Returns the number of cells that changed.
+			</description>
+		</method>
+		<method name="is_member" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="source_id" type="int" />
+			<param index="1" name="atlas_coords" type="Vector2i" />
+			<description>
+				Returns [code]true[/code] if the tile belongs to this set.
+			</description>
+		</method>
+		<method name="resolve" qualifiers="const">
+			<return type="Vector4i" />
+			<param index="0" name="layer" type="TileMapLayer" />
+			<param index="1" name="coords" type="Vector2i" />
+			<description>
+				Returns the tile this set puts at [param coords] given the neighbors in [param layer], or [code]Vector4i(-1, -1, -1, 0)[/code] if the set has no tile for it. Does not change the layer.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="default_tile" type="Vector4i" setter="set_default_tile" getter="get_default_tile" default="Vector4i(-1, -1, -1, 0)">
+			The tile used when no rule matches, and the tile to paint with. [code]Vector4i(-1, -1, -1, 0)[/code] means none.
+		</member>
+		<member name="rules" type="Array" setter="set_rules" getter="get_rules" default="[]">
+			The rules, checked from the first to the last.
+		</member>
+		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
+			Changes which output random rules pick at each cell.
+		</member>
+	</members>
+</class>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXSetAlphaOverLife" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Set Alpha over Life: a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Blends the alpha from start_alpha to end_alpha over the life of the particle. Connect the result to the Alpha port of the particle output (Process); the draw material needs transparency.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

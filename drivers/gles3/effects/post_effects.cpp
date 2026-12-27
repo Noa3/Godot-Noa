@@ -153,7 +153,7 @@ void PostEffects::post_copy(
 
 	if (p_glow_buffers != nullptr) {
 		glActiveTexture(GL_TEXTURE1);
-		glBindTexture(GL_TEXTURE_2D, p_glow_buffers[0].color);
+		glBindTexture(GL_TEXTURE_2D, p_glow_buffers[0].result_color != 0 ? p_glow_buffers[0].result_color : p_glow_buffers[0].color);
 
 		post.shader.version_set_uniform(PostShaderGLES3::PIXEL_SIZE, 1.0 / p_source_size.x, 1.0 / p_source_size.y, post.shader_version, mode, flags);
 		post.shader.version_set_uniform(PostShaderGLES3::GLOW_INTENSITY, p_glow_intensity, post.shader_version, mode, flags);

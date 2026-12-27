@@ -391,6 +391,7 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	RD::PipelineRasterizationState raster_state;
 	raster_state.cull_mode = p_pipeline_key.cull_mode;
 	raster_state.wireframe = wireframe || p_pipeline_key.wireframe;
+	raster_state.enable_depth_clamp = p_pipeline_key.depth_clamp;
 
 	RD::PipelineMultisampleState multisample_state;
 	multisample_state.sample_count = RD::get_singleton()->framebuffer_format_get_texture_samples(p_pipeline_key.framebuffer_format_id, 0);
@@ -611,6 +612,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 				int shader_group = fp16 ? SHADER_GROUP_FP16 : SHADER_GROUP_FP32;
 				int shader_group_multiview = fp16 ? SHADER_GROUP_FP16_MULTIVIEW : SHADER_GROUP_FP32_MULTIVIEW;
 				base_define += ubershader ? "\n#define UBERSHADER\n" : "";
+				base_define += bool(GLOBAL_GET("rendering/environment/subsurface_scattering/wrap_light")) ? "\n#define SSS_WRAP_LIGHT\n" : "";
 
 				bool default_enabled = (uint32_t(use_fp16) == fp16);
 				shader_versions.push_back(ShaderRD::VariantDefine(shader_group, base_define + "", default_enabled)); // SHADER_VERSION_COLOR_PASS

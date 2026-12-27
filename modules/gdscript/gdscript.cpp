@@ -36,6 +36,7 @@
 #include "gdscript_function_serializer.h"
 #include "gdscript_helper.h"
 #include "gdscript_linter.h"
+#include "gdscript_native_runtime.h"
 #include "gdscript_parser.h"
 #include "gdscript_precompiled.h"
 #include "gdscript_tokenizer_buffer.h"
@@ -60,7 +61,6 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
-#include "core/os/os.h" // GODOT_GDSCRIPT_ROUNDTRIP needs OS also in builds without tests.
 #include "core/core_constants.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h" // GODOT_GDSCRIPT_ROUNDTRIP needs OS also in builds without tests.
@@ -825,6 +825,7 @@ Error GDScript::reload(bool p_keep_state) {
 			print_verbose(vformat("GDScript: precompiled data for \"%s\" %s.", path, precompiled_err == OK ? "loaded" : vformat("not usable (error %d), compiling the script", (int)precompiled_err)));
 		}
 		if (precompiled_err == OK) {
+			GDScriptNativeRuntime::attach(this, GDScriptPrecompiled::hash_source(source, binary_tokens));
 			if (ScriptServer::is_scripting_enabled() || tool) {
 				Error static_err = _static_init();
 				if (static_err) {
@@ -931,6 +932,8 @@ Error GDScript::reload(bool p_keep_state) {
 		}
 	}
 #endif
+
+	GDScriptNativeRuntime::attach(this, GDScriptPrecompiled::hash_source(source, binary_tokens));
 
 	if (can_run) {
 		err = _static_init();

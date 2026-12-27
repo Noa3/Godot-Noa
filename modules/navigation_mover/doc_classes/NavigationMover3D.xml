@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NavigationMover3D" inherits="NavigationAgent3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A navigation agent that also walks its parent node to the destination.
+	</brief_description>
+	<description>
+		A [NavigationAgent3D] that moves its parent for you. Give it a destination with [method set_destination] and the parent walks there along the navigation mesh, with a maximum [member speed], [member acceleration], braking and turning, so no script is needed for the common case. It is the equivalent of the "NavMesh Agent" component of other engines, search terms: nav mesh agent, set destination, remaining distance, stopping distance, auto braking.
+		The parent can be a [CharacterBody3D] (it is moved with [method CharacterBody3D.move_and_slide], follows the floor and gets gravity while it walks) or any other [Node3D] (it is moved along the path, including height, directly). A [RigidBody3D] is not moved: use [method get_current_velocity] and apply it yourself.
+		All features of [NavigationAgent3D] keep working, for example avoidance ([member NavigationAgent3D.avoidance_enabled]), [member NavigationAgent3D.navigation_layers] (the "area mask"), and the signals [signal NavigationAgent3D.navigation_finished] and [signal NavigationAgent3D.target_reached]. [member NavigationAgent3D.target_desired_distance] is replaced by [member stopping_distance], and [member NavigationAgent3D.max_speed] by [member speed]. The mover walks on all navigation layers by default (like an area mask of "everything"). While no destination is active, the node does not touch the parent, so your own movement code can still be used.
+		[codeblock]
+		# The parent walks to the click position.
+		$NavigationMover3D.set_destination(click_position)
+		if $NavigationMover3D.get_remaining_distance() &lt; 1.0:
+		    print("almost there")
+		[/codeblock]
+		Part of the optional [code]navigation_mover[/code] module. It needs the 3D navigation.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_area_cost" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="area" type="int" />
+			<description>
+				Returns the travel cost this agent uses for the area [param area] (1 to 32): the cost set with [method set_area_cost], or the cost of the area from the project settings.
+			</description>
+		</method>
+		<method name="get_current_velocity" qualifiers="const">
+			<return type="Vector3" />
+			<description>
+				Returns the velocity the agent wants to move with right now (after acceleration and braking, before avoidance). Useful when [member update_position] is [code]false[/code] or the parent is a [RigidBody3D].
+			</description>
+		</method>
+		<method name="get_destination" qualifiers="const">
+			<return type="Vector3" />
+			<description>
+				Returns the last destination, the same as [member NavigationAgent3D.target_position]. After [method set_destination] this is the position moved onto the navigation mesh.
+			</description>
+		</method>
+		<method name="get_remaining_distance">
+			<return type="float" />
+			<description>
+				Returns the length of the remaining path from the parent's position to the end of the path. Returns [code]0.0[/code] when there is no active destination.
+			</description>
+		</method>
+		<method name="has_path">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a destination is active and a path to it exists.
+			</description>
+		</method>
+		<method name="reset_area_cost">
+			<return type="void" />
+			<param index="0" name="area" type="int" />
+			<description>
+				Removes the cost set with [method set_area_cost], so the agent uses the cost of the area again.
+			</description>
+		</method>
+		<method name="reset_path">
+			<return type="void" />
+			<description>
+				Ends the current navigation. The parent decelerates and stands still. It works by making the current position the target, so [signal NavigationAgent3D.target_reached] is emitted.
+			</description>
+		</method>
+		<method name="set_area_cost">
+			<return type="void" />
+			<param index="0" name="area" type="int" />
+			<param index="1" name="cost" type="float" />
+			<description>
+				Uses [param cost] as the cost of walking on the area [param area] (1 to 32) for this agent only, instead of the cost of the area. A high cost makes the agent avoid the area, a low cost makes it prefer it. A cost of [code]0[/code] or more is needed; to stop an agent from entering an area, remove the area from [member NavigationAgent3D.navigation_layers]. The path is planned again.
+			</description>
+		</method>
+		<method name="set_destination">
+			<return type="bool" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Sets the destination in global coordinates and starts walking. Calling it again changes the destination. If the navigation map is ready, the position is moved to the closest point of the navigation mesh first (see [method get_destination]). Returns [code]false[/code] if the node is not in the scene tree or its parent is not a [Node3D].
+			</description>
+		</method>
+		<method name="warp">
+			<return type="void" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Puts the parent at [param position] at once and stops its movement. A running navigation plans its path again from there. The position is not moved onto the navigation mesh.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="acceleration" type="float" setter="set_acceleration" getter="get_acceleration" default="8.0">
+			How fast the speed changes, in meters per second squared. [code]0[/code] changes the speed at once.
+		</member>
+		<member name="agent_type" type="String" setter="set_agent_type" getter="get_agent_type" default="&quot;&quot;">
+			The name of the agent type from the project settings (see [NavigationAgentTypes]). The agent searches its path on the navigation map of that type, so it needs a [NavigationSurface3D] of the same type. An empty or unknown name means the default map.
+		</member>
+		<member name="angular_speed" type="float" setter="set_angular_speed" getter="get_angular_speed" default="120.0">
+			How fast the parent turns towards its direction of movement, in degrees per second. The parent looks along its [code]-Z[/code] axis, the way [method Node3D.look_at] expects. [code]0[/code] stops turning.
+		</member>
+		<member name="auto_braking" type="bool" setter="set_auto_braking" getter="get_auto_braking" default="true">
+			If [code]true[/code], the agent slows down in time to stand still at the destination. If [code]false[/code], it keeps its speed until it arrives and stops at once.
+		</member>
+		<member name="navigation_layers" type="int" setter="set_navigation_layers" getter="get_navigation_layers" overrides="NavigationAgent3D" default="4294967295" />
+		<member name="path_desired_distance" type="float" setter="set_path_desired_distance" getter="get_path_desired_distance" overrides="NavigationAgent3D" default="0.3" />
+		<member name="speed" type="float" setter="set_speed" getter="get_speed" default="3.5">
+			The maximum speed in meters per second. It also sets [member NavigationAgent3D.max_speed], which limits the avoidance.
+		</member>
+		<member name="stopped" type="bool" setter="set_stopped" getter="is_stopped" default="false">
+			If [code]true[/code], the agent decelerates and stands still but keeps its destination. Set it to [code]false[/code] to continue.
+		</member>
+		<member name="stopping_distance" type="float" setter="set_stopping_distance" getter="get_stopping_distance" default="0.0">
+			The agent counts as arrived when it is this close to the destination. A very small value is raised to [code]0.05[/code] so that arriving always completes. This replaces [member NavigationAgent3D.target_desired_distance].
+		</member>
+		<member name="update_position" type="bool" setter="set_update_position" getter="get_update_position" default="true">
+			If [code]false[/code], the agent does not move the parent. Read [method get_current_velocity] and move it yourself.
+		</member>
+		<member name="update_rotation" type="bool" setter="set_update_rotation" getter="get_update_rotation" default="true">
+			If [code]false[/code], the agent does not turn the parent.
+		</member>
+		<member name="use_gravity" type="bool" setter="set_use_gravity" getter="get_use_gravity" default="true">
+			If [code]true[/code] and the parent is a [CharacterBody3D], gravity from the project settings applies while the agent moves it, and the movement stays on the floor. If [code]false[/code], the vertical part of the path moves the body.
+		</member>
+	</members>
+</class>

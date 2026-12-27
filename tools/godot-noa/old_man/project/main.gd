@@ -182,7 +182,7 @@ func _load_character(path: String) -> void:
 			lr.set_surface_override_material(0, mats.plain(Color(0.50, 0.30, 0.27), 0.6, 0.3))
 	var shirt := _find("Shirt") as MeshInstance3D
 	if shirt:
-		mats.cloth_gain = float(_arg("shirtscale", "3.0"))   # albedo gain, calibrated on the PC (see materials.gd cloth())
+		mats.cloth_gain = float(_arg("shirtscale", "1.0"))   # albedo gain (diagnosis only; 1 = the Cycles value)
 		mats.cloth_normal = _arg("shirtnormal", "1") != "0"
 		var cm_ = mats.cloth()
 		shirt.set_surface_override_material(0, cm_)

@@ -6,7 +6,7 @@ extends RefCounted
 var assets_dir: String
 var skin_info := {}
 var compress := false
-var cloth_gain := 3.0
+var cloth_gain := 1.0
 var cloth_normal := true
 var eyelids := false   # EyeMaterial lid shading / corner tint / wet edge / cornea refraction (PR 634), off unless --eyelids
 var tex_dir: String
@@ -20,7 +20,7 @@ func _init(p_dir: String) -> void:
 	if f:
 		skin_info = JSON.parse_string(f.get_as_text())
 
-func tex(file: String, mips := true, normal := false, bcs := 1.0) -> Texture2D:
+func tex(file: String, mips := true, normal := false, bcs := 1.0, as_rgb := false) -> Texture2D:
 	var path := tex_dir.path_join(file)
 	var img := Image.load_from_file(path)
 	if img == null:
@@ -29,6 +29,8 @@ func tex(file: String, mips := true, normal := false, bcs := 1.0) -> Texture2D:
 	if img.get_format() == Image.FORMAT_L8 or img.get_format() == Image.FORMAT_LA8 or img.get_format() == Image.FORMAT_RGB8:
 		if img.get_format() != Image.FORMAT_L8:
 			img.convert(Image.FORMAT_RGB8)
+	if as_rgb and img.get_format() != Image.FORMAT_RGB8:   # grey colour textures (cloth_albedo.png is 8-bit grey): do not rely on the driver's R8 swizzle and sRGB handling
+		img.convert(Image.FORMAT_RGB8)
 	if bcs != 1.0:
 		img.convert(Image.FORMAT_RGB8)
 		img.adjust_bcs(bcs, 1.0, 1.0)
@@ -176,7 +178,7 @@ func cloth() -> BaseMaterial3D:
 	m.rim = 0.4
 	m.rim_tint = 0.2
 	if has_tex("cloth_albedo.png"):
-		m.albedo_texture = tex("cloth_albedo.png")
+		m.albedo_texture = tex("cloth_albedo.png", true, false, 1.0, true)
 		m.normal_enabled = cloth_normal
 		m.normal_texture = tex("cloth_normal.png", true, true)
 		m.normal_scale = 0.8

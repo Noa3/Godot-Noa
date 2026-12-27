@@ -63,11 +63,15 @@ def main(out, n=1024, seed=17):
     f = np.random.default_rng(9).standard_normal((m, m)).astype(np.float32)
     lowf = ndi.gaussian_filter(f, 40, mode="wrap")
     lowf = (lowf - lowf.mean()) / lowf.std()
-    ridge = 1 - np.abs(ndi.gaussian_filter(np.random.default_rng(10).standard_normal((m, m)).astype(np.float32), 6, mode="wrap") * 90)
-    veins = smooth(0.90, 0.99, np.clip(ridge, 0, 1)) * smooth(-0.5, 0.8, lowf)
+    rg = np.random.default_rng(10).standard_normal((m, m)).astype(np.float32)
+    ridge = 1 - np.abs(ndi.gaussian_filter(rg, 6, mode="wrap") * 90)
+    ridge2 = 1 - np.abs(ndi.gaussian_filter(np.random.default_rng(12).standard_normal((m, m)).astype(np.float32), 3.2, mode="wrap") * 150)   # finer, branching vessels
+    veins = smooth(0.86, 0.985, np.clip(ridge, 0, 1)) * smooth(-0.9, 0.6, lowf) + 0.6 * smooth(0.93, 0.99, np.clip(ridge2, 0, 1)) * smooth(-0.3, 0.9, lowf)
+    veins = np.clip(veins, 0, 1)
     sc = base[None, None, :] * (1 + 0.015 * lowf[..., None])
-    sc = sc * (1 - 0.55 * veins[..., None] * np.array([0.1, 1.0, 1.0])) + 0.0
-    sc[..., 0] += 0.06 * veins
+    sc = sc * (1 - 0.62 * veins[..., None] * np.array([0.1, 1.0, 1.0])) + 0.0
+    sc[..., 0] += 0.07 * veins
+    sc = sc * (1 + 0.05 * (ndi.gaussian_filter(np.random.default_rng(14).standard_normal((m, m)).astype(np.float32), 18, mode='wrap') * 14))[..., None]   # uneven, patchy yellowing
     Image.fromarray((np.clip(sc, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "eye_sclera.png"))
     # Baked single texture for StandardMaterial3D eyes (planar UV from the front, iris radius 0.2034 in UV).
     ir = 0.2034
@@ -87,6 +91,18 @@ def main(out, n=1024, seed=17):
     scl = scl * (1 - 0.30 * corner[..., None]) * (1 - 0.12 * smooth(0.12, 0.30, np.abs(v - 0.5))[..., None])
     scl = scl * (1 - 0.40 * smooth(0.60, 0.32, v)[..., None])  # shadow of the upper lid on the sclera (image v runs downwards)
     scl = scl + corner[..., None] * np.array([0.02, -0.02, 0.0])  # desaturated pink-red, not orange
+    # multiply map for the offline reference render (planar UV, 1:1): corners and the shade of the upper lid; redder at the corners
+    shade = (1 - 0.34 * corner) * (1 - 0.14 * smooth(0.12, 0.30, np.abs(v - 0.5))) * (1 - 0.48 * smooth(0.60, 0.30, v))
+    # blood vessels: thin, mostly horizontal ridges that come in from the corners towards the iris, a few everywhere
+    fv = ndi.gaussian_filter(np.random.default_rng(21).standard_normal((n, n)).astype(np.float32), (n / 512.0 * 1.2, n / 512.0 * 9.0))
+    fv = fv / (fv.std() + 1e-6)
+    rv = 1 - np.abs(fv * 0.55)
+    vmask = np.clip(0.30 + 1.1 * smooth(0.10, 0.30, cdist), 0, 1) * smooth(0.55, 0.36, cdist)
+    vess = smooth(0.80, 0.93, rv) * vmask
+    vess = ndi.gaussian_filter(vess, n / 1024.0 * 0.8)
+    shade = shade * (1 - 0.10 * smooth(0.22, 0.36, cdist))
+    sh_rgb = np.stack([shade * (1 + 0.04 * corner) * (1 - 0.10 * vess), shade * (1 - 0.06 * corner) * (1 - 0.42 * vess), shade * (1 - 0.10 * corner) * (1 - 0.46 * vess)], -1)
+    Image.fromarray((np.clip(sh_rgb, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "eye_sclera_shade.png"))
     comp = scl * (1 - mask) + irr * mask
     Image.fromarray((np.clip(comp, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "eye_albedo.png"))
 

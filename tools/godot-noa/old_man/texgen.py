@@ -124,7 +124,7 @@ def regions_from_json(data_dir, names, quad_orig, tri_base_of_pix):
 # Pore/furrow recipes per skin region (cheeks: sparse round pores; nose: larger open pores without ridges;
 # forehead: fine crossing lines with few pores).
 TILE_KINDS = {
-    "cheek": dict(furrow=0.008, density=0.7, radius=(0.09, 0.20), depth=0.085, cell=1.1),
+    "cheek": dict(furrow=0.008, density=1.5, radius=(0.07, 0.19), depth=0.080, cell=1.1),
     "nose": dict(furrow=0.0, density=1.6, radius=(0.14, 0.32), depth=0.13, cell=1.1),
     "fore": dict(furrow=0.020, density=0.5, radius=(0.07, 0.16), depth=0.055, cell=1.5),
 }
@@ -326,6 +326,10 @@ def main():
     # the seam between the lips (a real lip line instead of a flat bar) with slightly sagging corners
     seam_y = my + 0.0006 - 0.0016 * (np.abs(x) / 0.024) ** 2 + 0.0004 * (nz1(10, 990) - 0.5) * 2
     H += facefront * smooth(0.028, 0.020, np.abs(x)) * groove(np.abs(y - seam_y), 0.00055, 1.4)
+    # primary nasolabial fold as a groove too (the geometry carries the shape, this adds the darker crease at its bottom)
+    for s_ in (-1, 1):
+        pts = [(s_ * 0.019, my + 0.030), (s_ * 0.027, my + 0.016), (s_ * 0.033, my + 0.002), (s_ * 0.034, my - 0.014)]
+        H += facefront * 2.2 * groove(poly_dist(x, y, pts), 0.0018, 0.9) * (0.7 + 0.3 * nz1(14, 970 + s_))
     H *= float(argv[argv.index("--macro") + 1]) if "--macro" in argv else 1.0   # the geometry of the Blender-base head already carries the folds
     # neck folds (horizontal creases of loose skin under the chin); added after the macro scaling because the neck geometry carries no folds
     neck_win = smooth(0.0, 0.2, N[..., 2]) * smooth(0.656, 0.648, y) * smooth(0.585, 0.600, y) * smooth(0.07, 0.05, np.abs(x))
@@ -336,7 +340,7 @@ def main():
     # general crepey fine wrinkles (aged skin): anisotropic noise that is weak on the scalp and lips
     _cr = rng.standard_normal((n, n)).astype(np.float32)   # isotropic: the old (0.5, 0.25) mm filter gave a vertical brushed grain on cheeks and forehead
     crepe = ndi.gaussian_filter(_cr, 0.28 / mm_px) + 0.7 * ndi.gaussian_filter(_cr, 0.6 / mm_px) * 2.0
-    H += 0.025 * crepe / (crepe.std() + 1e-6) * (1 - 0.35 * scalp_f) * (1 - 0.7 * lips_f)
+    H += 0.034 * crepe / (crepe.std() + 1e-6) * (1 - 0.35 * scalp_f) * (1 - 0.7 * lips_f)
     # orange-peel relief (about 0.8 to 1.6 mm cells): breaks up smooth cheeks and the nose
     def nz_xy(cell_x_mm, cell_y_mm, seed):
         # value noise in the 3D face frame (x lateral, y up), so the grain can be stretched along the face, not along UV axes
@@ -351,14 +355,14 @@ def main():
     peel_fine = nz_xy(0.55, 0.55, 97)      # lids and temples: very fine
     peel_nose = nz_xy(1.7, 1.5, 98)        # nose and cheeks near it: coarse, pitted
     peel_fore = nz_xy(4.5, 1.0, 99)        # forehead: stretched sideways between the creases
-    peel_cheek = nz_xy(1.0, 1.4, 96)       # cheeks: medium, slightly vertical
+    peel_cheek = nz_xy(1.1, 1.1, 96)       # cheeks: medium, round
     w_fore = smooth(ey + 0.03, ey + 0.05, y) * facefront
     w_nose = np.clip(smooth(0.03, 0.012, np.abs(x)) * smooth(ey + 0.01, ey - 0.02, y) * smooth(my, my + 0.02, y), 0, 1)
     w_fine = np.clip(lids_f * 1.5 + smooth(0.03, 0.012, np.minimum(np.hypot(x - eL[0], y - eL[1]), np.hypot(x - eR[0], y - eR[1]))), 0, 1)
     w_cheek = np.clip(1 - w_fore - w_nose - w_fine, 0, 1)
     wsum = w_fore + w_nose + w_fine + w_cheek + 1e-6
     peel = (w_fore * peel_fore + w_nose * peel_nose + w_fine * peel_fine + w_cheek * peel_cheek) / np.sqrt(wsum)
-    H += 0.03 * peel * (1 - 0.3 * scalp_f) * (1 - 0.85 * lips_f)
+    H += 0.042 * peel * (1 - 0.3 * scalp_f) * (1 - 0.85 * lips_f)
     del peel, peel_fine, peel_nose, peel_fore, peel_cheek, w_fore, w_nose, w_fine, w_cheek, wsum
     import gc; gc.collect()
     # weathered leather network: short crossing fine creases on cheeks, temples and under the eyes
@@ -383,7 +387,7 @@ def main():
     nose = smooth(0.026, 0.012, np.hypot(x, (y - (ey - 0.025)) * 0.5)) * smooth(ez + 0.005, ez + 0.03, z)
     ear = smooth(0.072, 0.082, np.abs(x)) * smooth(ez - 0.09, ez - 0.07, z) * smooth(ez - 0.02, ez - 0.04, z) * smooth(ey - 0.05, ey - 0.03, y)
     top_f = smooth(ey + 0.035, ey + 0.075, y) * facefront   # high forehead, temples and the scalp above
-    red = 0.20 * cheek + 0.24 * nose + 0.38 * ear + 0.05 * scalp_f + 0.06 + 0.30 * blotch.clip(0, 1) * (0.4 + cheek + nose)
+    red = 0.32 * cheek + 0.26 * nose + 0.38 * ear + 0.05 * scalp_f + 0.06 + 0.30 * blotch.clip(0, 1) * (0.4 + cheek + nose)
     red = red * (1 - 0.65 * np.maximum(top_f, scalp_f))
     alb[..., 0] *= 1 + 0.06 * red
     alb[..., 1] *= 1 - 0.19 * red
@@ -428,7 +432,7 @@ def main():
     border = np.clip(ndi.gaussian_filter(lips_f, 1.2 / mm_px) - lips_f, 0, 1)  # paler vermilion border just outside the lips
     alb = alb * (1 - 0.7 * border[..., None] * np.array([0.0, 0.05, 0.12], np.float32)) + 0.02 * border[..., None]
     # age spots (two size classes) weighted by region
-    w_spot = (0.35 + 1.1 * smooth(ey + 0.03, ey + 0.07, y) + 1.8 * scalp_f + 1.2 * top_f + 0.5 * smooth(0.06, 0.075, np.abs(x)) + 1.2 * neck_f) * (1 - lips_f) * (1 - lids_f)
+    w_spot = (0.35 + 1.0 * cheek + 1.1 * smooth(ey + 0.03, ey + 0.07, y) + 1.8 * scalp_f + 1.2 * top_f + 0.5 * smooth(0.06, 0.075, np.abs(x)) + 1.2 * neck_f) * (1 - lips_f) * (1 - lids_f)
     spots = np.zeros((n, n), np.float32)
     for size_mm, count, depth in ((3.0, 560, 0.30), (7.5, 170, 0.24)):
         imp = np.zeros((n, n), np.float32)
@@ -445,7 +449,7 @@ def main():
     alb *= (1 - spots[..., None] * np.array([0.30, 0.55, 0.75], np.float32))
     # broken capillaries on nose and cheeks: thin ridged-noise lines
     rid = 1 - np.abs(2 * noise2d(n, 5 / mm_px, 51, 3) - 1)
-    cap = smooth(0.93, 0.985, rid) * (0.9 * nose + 0.6 * cheek)
+    cap = smooth(0.925, 0.982, rid) * (0.9 * nose + 0.8 * cheek * smooth(ey + 0.004, ey - 0.014, y))   # not on the forehead
     # (applied only to the Cycles reference copy at the end: the engine adds capillaries and veins with SkinMaterial's vein layer)
     # mid-scale mottling (1-3 cm): sun damage, uneven redness; sallow yellow-grey overall
     lf3 = noise2d(n, 9 / mm_px, 24, 3)
@@ -484,11 +488,12 @@ def main():
     # ---------------- normal / roughness / ao ----------------
     cav = ndi.gaussian_filter(H, 2.5 / mm_px) - H  # positive in grooves
     ao = 1 - np.clip(cav * 1.8, 0, 0.8)
-    rough = np.full((n, n), 0.58, np.float32)
+    rough = np.full((n, n), 0.60, np.float32)
     oily = smooth(0.04, 0.0, np.abs(x)) * smooth(ey - 0.03, ey + 0.0, y) * smooth(my + 0.0, ey - 0.03, y) * 0 + \
         smooth(0.028, 0.012, np.abs(x)) * smooth(ey + 0.09, ey + 0.05, y) * smooth(ey + 0.01, ey + 0.04, y)  # forehead centre
     oily += nose * 0.9 + cheek * 0.25
     rough -= 0.06 * np.clip(oily, 0, 1)   # was 0.12: forehead and nose read as wet plastic
+    rough += 0.09 * smooth(ey + 0.025, ey + 0.06, y) * facefront * (1 - lips_f)   # forehead and temples: no blown-out highlights
     rough += 0.10 * beard + 0.06 * smooth(0.05, 0.1, ey + 0.03 - y) * (1 - lips_f)
     rough = rough - 0.09 * np.maximum(top_f, scalp_f) * (1 - beard)   # fine shine on the bald top
     rough = rough * (1 - lips_f) + 0.58 * lips_f

@@ -49,13 +49,13 @@ def fix(co, scale=1.0):
     # nasolabial fold: from the nose wing down past the mouth corner, deepest in its upper half, fading out towards the jaw
     pts = [(0.019, SEAM_Z + 0.030), (0.027, SEAM_Z + 0.016), (0.033, SEAM_Z + 0.002), (0.034, SEAM_Z - 0.014), (0.032, SEAM_Z - 0.028)]
     dd, t = poly_dist(ax, z, pts)
-    fold = -0.0016 * bell(dd / 0.0024) * (1.0 - 0.55 * t) * np.clip(t * 6, 0, 1)
+    fold = -0.0027 * bell(dd / 0.0024) * (1.0 - 0.55 * t) * np.clip(t * 6, 0, 1)
     # puffy cheek just above/outside the fold (the skin rolls over it)
     side = (ax - np.interp(z, [p[1] for p in pts[::-1]], [p[0] for p in pts[::-1]])) / 0.0085
-    roll = 0.0014 * bell((side - 1.0)) * smooth_w(zr, 0.004, 0.034)
+    roll = 0.0022 * bell((side - 1.0)) * smooth_w(zr, 0.004, 0.034)
     d += (fold + roll) * asym
     # hollow below the cheekbone, cheekbone itself slightly proud
-    d += -0.0020 * bell((ax - 0.040) / 0.014) * bell((z - (EYE_Z - 0.050)) / 0.011) * asym
+    d += -0.0034 * bell((ax - 0.040) / 0.014) * bell((z - (EYE_Z - 0.050)) / 0.011) * asym
     d += 0.0008 * bell((ax - 0.046) / 0.012) * bell((z - (EYE_Z - 0.021)) / 0.008)
     # crow's feet: three faint depressions radiating from the outer eye corner (corner at about x 0.043)
     cx, cz = 0.0455, EYE_Z - 0.002

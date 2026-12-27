@@ -38,9 +38,9 @@ done
 if [ -f "$ASSETS/sweat_rate.png" ]; then
   run sweat_v36front v36front raster --lightscale=$LS --hair=strand --eyelids --sweat=0.7 --sweat_t=10
 fi
-# diagnosis for the shirt: shadows off, albedo gain 1 (the default is 3 since v21), normal map off
+# diagnosis for the shirt: shadows off, albedo gain 3, normal map off
 run diag_noshadow_v36front  v36front raster --lightscale=$LS --noshadow
-run diag_shirt1_v36front    v36front raster --lightscale=$LS --shirtscale=1
+run diag_shirt3_v36front    v36front raster --lightscale=$LS --shirtscale=3
 run diag_shirtnonormal_v36front v36front raster --lightscale=$LS --shirtnormal=0
 run diag_filmic_v36front    v36front raster --lightscale=$LS --tonemap=filmic
 echo "--- box luma (name: face shirt hairtop beard_mean beard_std)"; cat "$OUT/boxes.txt"

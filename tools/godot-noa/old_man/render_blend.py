@@ -107,7 +107,14 @@ def eye_mat(d):
     ramp = nt.nodes.new("ShaderNodeMapRange"); ramp.inputs["From Min"].default_value = ir * 1.02; ramp.inputs["From Max"].default_value = ir * 0.96
     nt.links.new(vm.outputs["Value"], ramp.inputs["Value"])
     mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
-    nt.links.new(ramp.outputs["Result"], mix.inputs["Factor"]); nt.links.new(sc.outputs["Color"], mix.inputs["A"]); nt.links.new(it.outputs["Color"], mix.inputs["B"])
+    sh = img("eye_sclera_shade.png", "Non-Color") if os.path.exists(os.path.join(d, "eye_sclera_shade.png")) else None
+    if sh is not None:   # darker towards the corners and under the upper lid, redder in the corners (planar UV, no tiling)
+        nt.links.new(uv.outputs["UV"], sh.inputs["Vector"])
+        scm = nt.nodes.new("ShaderNodeMix"); scm.data_type = "RGBA"; scm.blend_type = "MULTIPLY"; scm.inputs["Factor"].default_value = 1.0
+        nt.links.new(sc.outputs["Color"], scm.inputs["A"]); nt.links.new(sh.outputs["Color"], scm.inputs["B"]); sc_out = scm.outputs["Result"]
+    else:
+        sc_out = sc.outputs["Color"]
+    nt.links.new(ramp.outputs["Result"], mix.inputs["Factor"]); nt.links.new(sc_out, mix.inputs["A"]); nt.links.new(it.outputs["Color"], mix.inputs["B"])
     nt.links.new(mix.outputs["Result"], b.inputs["Base Color"])
     b.inputs["Roughness"].default_value = 0.25
     b.inputs["Coat Weight"].default_value = 1.0; b.inputs["Coat Roughness"].default_value = 0.02; b.inputs["Coat IOR"].default_value = 1.38
@@ -145,6 +152,7 @@ for o in bpy.data.objects:
         o.data.materials.append(cm)
     elif n.startswith("Caruncle"): o.data.materials.append(mat("caruncle", (0.50, 0.25, 0.23), 0.22, sss=0.4, sss_col=(0.8, 0.2, 0.1), coat=0.5))
     elif n.startswith("LidRim"): o.data.materials.append(mat("lidrim", (0.40, 0.21, 0.18), 0.9))
+    elif n.startswith("WetLine"): o.data.materials.append(mat("wetline", (0.50, 0.30, 0.28), 0.05, coat=1.0))
     elif n.startswith("TearLine"): o.data.materials.append(mat("wet", (0.36, 0.22, 0.20), 0.15, coat=0.2))
     elif n == "Lashes":
         lm = hair_mat(False); lm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.16, 0.14, 0.13, 1); o.data.materials.append(lm)

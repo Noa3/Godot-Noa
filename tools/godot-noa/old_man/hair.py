@@ -178,7 +178,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
     scalp = ((Y > hl - 0.010) | ((Z < ez - 0.025) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
     cand = np.nonzero(scalp)[0]
     only_side = ~(Y[cand] > hl[cand] - 0.010)
-    cand = cand[~only_side | (rng.random(len(cand)) < smooth(ez - 0.025, ez - 0.055, Z[cand]))]   # soft front edge of the sideburn / temple hair
+    cand = cand[~only_side | (rng.random(len(cand)) < 0.85 * smooth(ez - 0.008, ez - 0.075, Z[cand]) ** 1.2)]   # soft front edge of the sideburn / temple hair
     # gradual hairline: dense from 3.5 cm above it, thin in the last centimetres, a few single hairs below it
     d_hl = Y[cand] - hl[cand]
     p_hl = np.where(d_hl < 0, 0.04, 0.10 + 0.90 * smooth(0.0, 0.050, d_hl) ** 1.3)
@@ -203,6 +203,11 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
     for i in pick:
         r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
         cv, cl, ctn, gap = hclump(r_)
+        # e: 0 at the border of the hair area (hairline, temple, ear), 1 deep inside; near the border hairs are shorter and their roots point every which way
+        e_top = smooth(0.0, 0.040, r_[1] - hl[i]) if r_[1] > hl[i] - 0.010 else 1.0
+        e_sid = smooth(ez - 0.060, ez - 0.020, r_[2]) if not (r_[1] > hl[i] - 0.010) else 1.0
+        e_ear = smooth(0.044, 0.080, ear_d[i]) if abs(r_[0]) > 0.05 else 1.0
+        e_i = float(min(e_top, e_sid, e_ear))
         if gap and rng.random() < 0.7:
             continue
         fly = rng.random() < 0.006
@@ -211,9 +216,9 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
         down = np.array([0, -1.0, 0])
         side_flow = unit(out_d * 0.55 + down * 0.45 + back_ * 0.25)
         comb = unit(back_ * 1.0 + np.array([-0.16 + 0.12 * np.clip(r_[0] / 0.05, -1, 1) + rng.normal(0, 0.05), 0.0, 0.0]) + down * 0.12)   # combed back and a little to one side: no parting line
-        flow = unit(comb * topf + side_flow * (1 - topf) + cv * 0.40 + rng.standard_normal(3) * (0.45 if fly else 0.10))
+        flow = unit(comb * topf + side_flow * (1 - topf) + cv * 0.40 + rng.standard_normal(3) * (0.45 if fly else 0.10 + 0.55 * (1 - e_i) ** 1.5))
         side = smooth(0.04, 0.085, abs(r_[0])) + smooth(ez - 0.02, ez - 0.07, r_[2])
-        ln = rng.uniform(0.030, 0.052) * cl * (1.0 + 0.5 * min(side, 1.0)) * (1.2 if fly else 1.0)
+        ln = rng.uniform(0.030, 0.052) * cl * (1.0 + 0.5 * min(side, 1.0)) * (1.2 if fly else 1.0) * (0.30 + 0.70 * e_i)
         if rng.random() < 0.25 and topf < 0.5:
             ln *= 0.5  # short undercoat at the sides and back only
         flat = topf > 0.15 or vn[i, 2] > 0.35   # top and forehead side: the hair lies on the scalp, no arcs standing off
@@ -228,6 +233,20 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
         flow = unit(n_ * 0.6 + out_d * 0.35 + back_ * 0.35 + np.array([0, -0.25, 0]) + rng.standard_normal(3) * 0.35)
         strands.append(make_strand(r_, n_, flow, rng.uniform(0.028, 0.060), 7, gravity=0.40, curl=0.9, rng=rng, lift=0.30))
         refs.append(n_)
+    # hair goes around and behind the ear instead of lying over it: points inside the ear disc (seen from the side) are pushed out radially
+    ec = np.array([ez - 0.075, ey - 0.017])       # (z, y) centre of the ear in the face frame used above
+    for si, st in enumerate(strands):
+        for _it in range(2):
+            dz_, dy_ = st[:, 2] - ec[0], st[:, 1] - ec[1]
+            dd_ = np.hypot(dz_, dy_)
+            m_ = (np.abs(st[:, 0]) > 0.052) & (dd_ < 0.052)
+            if not m_.any():
+                break
+            k_ = (0.052 - dd_[m_]) / np.maximum(dd_[m_], 1e-4)
+            st[m_, 2] += dz_[m_] * k_ * 1.0
+            st[m_, 1] += dy_[m_] * k_ * 1.0
+            st[m_, 0] += np.sign(st[m_, 0]) * 0.0025 * np.clip(k_, 0, 1)
+        st[1:-1] = 0.25 * st[:-2] + 0.5 * st[1:-1] + 0.25 * st[2:]
     strands = push_out(strands, tree, head_v, vn)
     htones = [(t[0] * c_, t[1] * c_, t[2] * c_) for t, c_ in zip(tone_for(n_main, 0.10, 0.62), ctones_)] + [(t, t, t * 0.97) for t in np.clip(rng.normal(0.92, 0.06, len(strands) - n_main), 0.7, 1.0)]
     out["Hair"] = ribbons(strands, 0.00016, rng, 0.05, refs, htones)
@@ -417,4 +436,18 @@ def lid_rims(joints, lashes, seed=41):
                 F.append((a, a + 1, a + 3))
                 F.append((a, a + 3, a + 2))
         out[nm] = (np.array(V), np.array(F))
+        # wet line (tear meniscus) along the lower lid margin: a very thin glossy ribbon just inside the rim
+        row = _lo
+        n_ = len(row)
+        tt = np.linspace(0, 1, n_)
+        wid = 0.00055 * np.sin(np.pi * tt) ** 0.6
+        V2, F2 = [], []
+        back = unit(np.array([0.0, 1.0, -0.45]))
+        for i in range(n_):
+            V2.append(row[i] + np.array([0.0, 0.00020, 0.00030]))
+            V2.append(row[i] + np.array([0.0, 0.00020, 0.00030]) + back * wid[i])
+        for i in range(n_ - 1):
+            F2.append((2 * i, 2 * i + 1, 2 * i + 3))
+            F2.append((2 * i, 2 * i + 3, 2 * i + 2))
+        out["WetLine_" + nm[-1]] = (np.array(V2), np.array(F2))
     return out

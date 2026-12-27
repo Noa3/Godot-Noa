@@ -46,12 +46,12 @@ void ffxPrintMessage(uint32_t type, const wchar_t* message)
 #ifdef _WIN32
     if (!s_messageCallback) {
         // Format the message string
-        wchar_t buffer[512];
+        wchar_t buffer[512] = {};
         if (type == FFX_MESSAGE_TYPE_ERROR) {
-            swprintf_s(buffer, 512, L"FSR_API_DEBUG_ERROR: %ls\n", message);
+            _snwprintf(buffer, 511, L"FSR_API_DEBUG_ERROR: %ls\n", message);
         }
         else if (type == FFX_MESSAGE_TYPE_WARNING) {
-            swprintf_s(buffer, 512, L"FSR_API_DEBUG_WARNING: %ls\n", message);
+            _snwprintf(buffer, 511, L"FSR_API_DEBUG_WARNING: %ls\n", message);
         }
         OutputDebugStringW(buffer);
     } else {

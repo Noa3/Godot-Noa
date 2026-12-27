@@ -77,6 +77,8 @@ Patches:
 - `0002-godot-motion-vectors-and-includes.patch` (applies on top of 0001: matrix in the constants and a shader path that derives
   the motion vector from depth where Godot wrote none, as already done for FSR 2; extra `ffx_util.h` include in `ffx_message.cpp`;
   no second include of `fsr1/ffx_fsr1.h` in the paired RCAS branch, because Godot's shader preprocessor ignores `#if` when inlining includes)
+- `0003-mingw-swprintf.patch` (applies on top of 0002: `_snwprintf` instead of the MSVC-only `swprintf_s` in `ffx_message.cpp`,
+  so that the Windows build compiles with MinGW as well)
 
 
 ## angle

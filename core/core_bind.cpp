@@ -46,6 +46,7 @@
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
+#include "core/os/startup_timeline.h"
 #include "core/os/thread_safe.h"
 #include "core/variant/typed_array.h"
 
@@ -1978,6 +1979,10 @@ double Engine::get_time_scale() {
 	return ::Engine::get_singleton()->get_time_scale();
 }
 
+void Engine::mark_startup_event(const String &p_name) {
+	StartupTimeline::mark(p_name);
+}
+
 int Engine::get_frames_drawn() {
 	return ::Engine::get_singleton()->get_frames_drawn();
 }
@@ -2144,6 +2149,7 @@ void Engine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_time_scale"), &Engine::get_time_scale);
 
 	ClassDB::bind_method(D_METHOD("get_frames_drawn"), &Engine::get_frames_drawn);
+	ClassDB::bind_method(D_METHOD("mark_startup_event", "name"), &Engine::mark_startup_event);
 	ClassDB::bind_method(D_METHOD("get_frames_per_second"), &Engine::get_frames_per_second);
 	ClassDB::bind_method(D_METHOD("get_physics_frames"), &Engine::get_physics_frames);
 	ClassDB::bind_method(D_METHOD("get_process_frames"), &Engine::get_process_frames);

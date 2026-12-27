@@ -274,6 +274,13 @@
 				[/codeblock]
 			</description>
 		</method>
+		<method name="mark_startup_event">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Records a named moment in the start-up timeline, for example [code]"playable"[/code] once the first level can be played. Does nothing unless the timeline was switched on with [code]--startup-timeline &lt;path&gt;[/code] or the [code]GODOT_NOA_STARTUP_TIMELINE[/code] environment variable, so it is safe to leave in released games. The result is written to the file when the program has become idle and when it quits.
+			</description>
+		</method>
 		<method name="register_script_language">
 			<return type="int" enum="Error" />
 			<param index="0" name="language" type="ScriptLanguage" />

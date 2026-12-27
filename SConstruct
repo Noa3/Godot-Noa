@@ -222,6 +222,13 @@ opts.Add(
         True,
     )
 )
+opts.Add(
+    BoolVariable(
+        "fsr3",
+        "Build the AMD FSR 3.1 temporal upscaler (Forward+). Disable to leave it out",
+        True,
+    )
+)
 opts.Add(BoolVariable("use_streamline", "Enable Streamline support", True))
 opts.Add(BoolVariable("use_aftermath", "Enable NVIDIA Nsight Aftermath GPU crash dump support", False))
 opts.Add(BoolVariable("accesskit", "Enable the AccessKit driver for screen reader support", True))
@@ -745,6 +752,9 @@ if not env["raytracing"]:
 if not env["bblight"]:
     env.Append(CPPDEFINES=["BBLIGHT_DISABLED"])
 
+if not env["fsr3"]:
+    env.Append(CPPDEFINES=["FSR3_DISABLED"])
+
 # 'dev_mode' and 'production' are aliases to set default options if they haven't been
 # set manually by the user.
 if env["dev_mode"]:
@@ -1235,6 +1245,9 @@ for name, path in modules_detected.items():
 
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):
+            # Godot-Noa: the module's path and config must not stay loaded, the next module would use its config.py.
+            sys.path.remove(path)
+            sys.modules.pop("config")
             continue
 
         config.configure(env)

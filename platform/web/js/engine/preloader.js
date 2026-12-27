@@ -1,5 +1,24 @@
 const Preloader = /** @constructor */ function () { // eslint-disable-line no-unused-vars
 	const filesWithInvalidTotal = {};
+	// Godot-Noa: called once, as soon as every file that is being downloaded has arrived (before it
+	// is unpacked, if it is gzip-compressed). Used to tell the page that the download stage is over.
+	let downloadsDoneFunc = null;
+	let downloadsDoneSent = false;
+	const loadingFiles = {};
+
+	function notifyIfDownloadsDone() {
+		if (downloadsDoneSent || typeof downloadsDoneFunc !== 'function') {
+			return;
+		}
+		const names = Object.keys(loadingFiles);
+		if (names.length === 0 || !names.every(function (file) {
+			return loadingFiles[file].done;
+		})) {
+			return;
+		}
+		downloadsDoneSent = true;
+		downloadsDoneFunc();
+	}
 	function getTrackedResponse(response, load_status) {
 		function onloadprogress(reader, controller) {
 			return reader.read().then(function (result) {
@@ -14,6 +33,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 					return onloadprogress(reader, controller);
 				}
 				load_status.done = true;
+				notifyIfDownloadsDone();
 				return Promise.resolve();
 			});
 		}
@@ -125,7 +145,6 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	}
 
 	const DOWNLOAD_ATTEMPTS_MAX = 4;
-	const loadingFiles = {};
 	const lastProgress = { loaded: 0, total: 0 };
 	let progressFunc = null;
 
@@ -168,6 +187,12 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 
 	this.setProgressFunc = function (callback) {
 		progressFunc = callback;
+	};
+
+	this.setDownloadsDoneFunc = function (callback) {
+		downloadsDoneFunc = callback;
+		// The files may already be here (the engine can be loaded before the instance is initialized).
+		notifyIfDownloadsDone();
 	};
 
 	this.loadPromise = function (file, fileSize, raw = false) {

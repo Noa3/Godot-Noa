@@ -53,6 +53,7 @@
 #include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
+#include "core/os/startup_timeline.h"
 #include "core/os/time.h"
 #include "core/profiling/profiling.h"
 #include "core/register_core_types.h"
@@ -718,6 +719,8 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--check-project-compat <path>", "Check an existing project folder for problems when opening it with this version (GDExtensions, missing classes, version). Does not modify the project. If errors are found, the exit code will be non-zero.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark", "Benchmark the run time and print it to console.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark-file <path>", "Benchmark the run time and save it to a given file in JSON format. The path should be absolute.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--startup-timeline <path>", "Record when the start-up steps happen and where the time goes, and save it as JSON when the program is idle. Also set by the GODOT_NOA_STARTUP_TIMELINE environment variable.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
+	print_help_option("--startup-timeline-quit", "Quit once the start-up timeline has reported idle.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
 #endif // TOOLS_ENABLED
 #ifdef TESTS_ENABLED
 	print_help_option("--test [--help]", "Run unit tests. Use --test --help for more information.\n");
@@ -1032,6 +1035,16 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	set_current_thread_safe_for_nodes(true);
 
 	OS::get_singleton()->initialize();
+
+	const uint64_t setup_begin_usec = OS::get_singleton()->get_ticks_usec();
+	{
+		const String timeline_env = OS::get_singleton()->get_environment("GODOT_NOA_STARTUP_TIMELINE");
+		if (!timeline_env.is_empty()) {
+			StartupTimeline::enable(timeline_env);
+			StartupTimeline::mark_at("process_main_begin", setup_begin_usec);
+			StartupTimeline::set_quit_when_idle(!OS::get_singleton()->get_environment("GODOT_NOA_STARTUP_TIMELINE_QUIT").is_empty());
+		}
+	}
 
 	CoreGlobals::print_ready = true;
 
@@ -2111,6 +2124,17 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 #endif // XR_DISABLED
+		} else if (arg == "--startup-timeline") {
+			if (N) {
+				StartupTimeline::enable(N->get());
+				StartupTimeline::mark_at("process_main_begin", setup_begin_usec);
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing <path> argument for --startup-timeline <path>.\n");
+				goto error;
+			}
+		} else if (arg == "--startup-timeline-quit") {
+			StartupTimeline::set_quit_when_idle(true);
 		} else if (arg == "--benchmark") {
 			OS::get_singleton()->set_use_benchmark(true);
 		} else if (arg == "--benchmark-file") {
@@ -2469,6 +2493,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			max_files = GLOBAL_GET("debug/file_logging/max_log_files");
 		}
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
+	}
+
+	// Write files through a temporary file that replaces the target when closed, so that a crash or power loss
+	// while saving cannot leave a half-written save game. The log file above is opened before this on purpose,
+	// so it keeps being written in place and survives a crash. The editor has its own setting for this.
+	GLOBAL_DEF("application/config/safe_file_writes", false);
+	if (!editor && !project_manager && GLOBAL_GET("application/config/safe_file_writes")) {
+		FileAccess::set_backup_save(true);
 	}
 
 	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "" && String(GLOBAL_GET("application/run/main_script")) == "") {
@@ -3869,7 +3901,10 @@ Error Main::setup2(bool p_show_boot_logo) {
 		RenderingServer::get_singleton()->set_default_clear_color(clear);
 
 		if (p_show_boot_logo) {
+			StartupTimeline::mark("boot_splash_begin");
 			setup_boot_logo();
+			// The boot image is drawn and presented inside the call above: this is the first picture the player sees.
+			StartupTimeline::mark("boot_splash_shown");
 		}
 
 		MAIN_PRINT("Main: Clear Color");
@@ -5256,6 +5291,7 @@ int Main::start() {
 
 	OS::get_singleton()->benchmark_end_measure("Startup", "Main::Start");
 	OS::get_singleton()->benchmark_dump();
+	StartupTimeline::mark("start_done");
 
 	return EXIT_SUCCESS;
 }
@@ -5454,6 +5490,7 @@ bool Main::iteration() {
 		Streamline::get_singleton()->emit_marker(STREAMLINE_MARKER_END_SIMULATION);
 	}
 
+	const uint64_t timeline_before_draw = StartupTimeline::is_enabled() ? OS::get_singleton()->get_ticks_usec() : 0;
 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::sync");
 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
 
@@ -5478,6 +5515,9 @@ bool Main::iteration() {
 			RenderingServer::get_singleton()->draw(wants_present, scaled_step); // flush visual commands
 			Engine::get_singleton()->increment_frames_drawn();
 			force_redraw_requested = false;
+			if (StartupTimeline::is_enabled() && Engine::get_singleton()->get_frames_drawn() == 1) {
+				StartupTimeline::mark("first_frame_drawn");
+			}
 		}
 	}
 
@@ -5503,6 +5543,15 @@ bool Main::iteration() {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
 	}
 #endif
+
+	if (StartupTimeline::is_enabled()) {
+		// The work of this frame, before the wait for the next one.
+		// Frame time, and how much of it was before the rendering server's sync and draw.
+		StartupTimeline::note_frame(ticks, OS::get_singleton()->get_ticks_usec() - ticks, timeline_before_draw - ticks);
+		if (StartupTimeline::should_quit()) {
+			exit = true;
+		}
+	}
 
 	frames++;
 	Engine::get_singleton()->_process_frames++;
@@ -5636,6 +5685,7 @@ void Main::force_redraw() {
  * The order matters as some of those steps are linked with each other.
  */
 void Main::cleanup(bool p_force) {
+	StartupTimeline::write();
 	Thread::make_main_thread();
 
 	GodotProfileZone("cleanup");

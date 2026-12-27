@@ -35,6 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/midi_driver.h"
+#include "core/os/startup_timeline.h"
 #include "core/version_generated.gen.h"
 
 #include <cstdarg>
@@ -778,6 +779,11 @@ void OS::benchmark_begin_measure(const String &p_context, const String &p_what) 
 	ERR_FAIL_COND_MSG(benchmark_marks_from.has(mark_key), vformat("Benchmark key '%s:%s' already exists.", p_context, p_what));
 
 	benchmark_marks_from[mark_key] = OS::get_singleton()->get_ticks_usec();
+#else
+	// Exported games only keep the marks for the startup timeline (`--startup-timeline`).
+	if (StartupTimeline::is_enabled()) {
+		benchmark_marks_from[Pair<String, String>(p_context, p_what)] = OS::get_singleton()->get_ticks_usec();
+	}
 #endif
 }
 void OS::benchmark_end_measure(const String &p_context, const String &p_what) {
@@ -788,6 +794,15 @@ void OS::benchmark_end_measure(const String &p_context, const String &p_what) {
 	uint64_t total = OS::get_singleton()->get_ticks_usec() - benchmark_marks_from[mark_key];
 	double total_f = double(total) / double(1000000);
 	benchmark_marks_final[mark_key] = total_f;
+	StartupTimeline::span(vformat("%s: %s", p_context, p_what), benchmark_marks_from[mark_key], total);
+#else
+	if (StartupTimeline::is_enabled()) {
+		const Pair<String, String> mark_key(p_context, p_what);
+		const uint64_t *from = benchmark_marks_from.getptr(mark_key);
+		if (from) {
+			StartupTimeline::span(vformat("%s: %s", p_context, p_what), *from, OS::get_singleton()->get_ticks_usec() - *from);
+		}
+	}
 #endif
 }
 

@@ -600,6 +600,7 @@ public:
 	uint64_t get_process_frames() const;
 
 	int get_frames_drawn();
+	void mark_startup_event(const String &p_name);
 
 	void set_time_scale(double p_scale);
 	double get_time_scale();

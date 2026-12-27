@@ -372,6 +372,12 @@
 		<member name="application/config/quit_on_go_back" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the application quits automatically when navigating back (e.g. using the system "Back" button on Android).
 		</member>
+		<member name="application/config/safe_file_writes" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], files opened with [constant FileAccess.WRITE] are first written to a temporary file in the same folder. The temporary file replaces the target when the [FileAccess] is closed. If the game crashes, is killed or loses power while saving, the previous version of the file stays intact instead of being cut off halfway. This protects save games, settings and any other file the game writes, including [ConfigFile], [JSON] and [method ResourceSaver.save].
+			New projects created in the editor have this enabled. It is disabled by default for projects that do not set it, so their behavior does not change.
+			[b]Note:[/b] While a file is being written, its changes are not visible to other readers until the file is closed. Writing is slightly slower because every file is moved into place on close. Some antivirus programs can briefly lock files on Windows, which may make closing a file fail; in that case, disable this setting.
+			[b]Note:[/b] The game's log file is not affected, so it still contains everything up to a crash. This setting does not apply to the editor, which has its own [code]filesystem/on_save/safe_save_on_backup_then_rename[/code] editor setting. It is also equivalent to calling [method OS.set_use_file_access_save_and_swap] at startup.
+		</member>
 		<member name="application/config/use_custom_user_dir" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the project will save user data to its own user directory. If [member application/config/custom_user_dir_name] is empty, [code]&lt;OS user data directory&gt;/&lt;project name&gt;[/code] directory will be used. If [code]false[/code], the project will save user data to [code]&lt;OS user data directory&gt;/Godot/app_userdata/&lt;project name&gt;[/code].
 			See also [url=$DOCS_URL/tutorials/io/data_paths.html#accessing-persistent-user-data-user]File paths in Godot projects[/url]. This setting is only effective on desktop platforms.
@@ -3453,6 +3459,12 @@
 			Max number of omnilights and spotlights renderable per object. At the default value of 8, this means that each surface can be affected by up to 8 omnilights and 8 spotlights. This is further limited by hardware support and [member rendering/limits/opengl/max_renderable_lights]. Setting this low will slightly reduce memory usage, may decrease shader compile times, and may result in faster rendering on low-end, mobile, or web devices.
 			[b]Note:[/b] This setting is only effective when using the Compatibility rendering method, not Forward+ and Mobile.
 		</member>
+		<member name="rendering/limits/opengl/merge_identical_instances" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], objects that use the same mesh, material and lights and follow each other in the draw order are drawn with one instanced draw call instead of one draw call each. This reduces CPU time in scenes with many repeated objects. Objects with a skeleton, blend shapes, lightmaps, reflection probes, decals or shadowed positional lights, MultiMesh, particles, and materials whose shader reads [code]MODEL_MATRIX[/code], [code]MODEL_NORMAL_MATRIX[/code], [code]NODE_POSITION_WORLD[/code], [code]NODE_POSITION_VIEW[/code] or [code]INSTANCE_ID[/code] are always drawn one by one. Only used with the Compatibility renderer.
+		</member>
+		<member name="rendering/limits/opengl/merge_min_run_length" type="int" setter="" getter="" default="4">
+			The smallest number of objects that are drawn with one instanced draw call when [member rendering/limits/opengl/merge_identical_instances] is [code]true[/code]. Shorter runs of identical objects are drawn one by one, because switching to the instancing shader and uploading the data costs more than the saved draw calls. Only used with the Compatibility renderer.
+		</member>
 		<member name="rendering/limits/opengl/max_renderable_elements" type="int" setter="" getter="" default="65536">
 			Max number of elements renderable in a frame. If more elements than this are visible per frame, they will not be drawn. Keep in mind elements refer to mesh surfaces and not meshes themselves. Setting this low will slightly reduce memory usage and may decrease shader compile times, particularly on web. For most uses, the default value is suitable, but consider lowering as much as possible on web export.
 			[b]Note:[/b] This setting is only effective when using the Compatibility rendering method, not Forward+ and Mobile.
@@ -3752,6 +3764,15 @@
 		<member name="rendering/textures/lossless_compression/force_png" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the texture importer will import lossless textures using the PNG format. Otherwise, it will default to using WebP.
 		</member>
+		<member name="rendering/textures/streaming/auto_import/exclude" type="PackedStringArray" setter="" getter="" default="PackedStringArray(&quot;res://addons/*&quot;)">
+			Source paths (wildcards, for example [code]res://ui/*[/code]) that [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b] never converts. They are listed there as kept, with this as the reason. Only used by the editor.
+		</member>
+		<member name="rendering/textures/streaming/auto_import/min_size" type="int" setter="" getter="" default="512">
+			Textures whose longer side is smaller than this many pixels are not converted by [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b], because streaming saves little for them. Only used by the editor.
+		</member>
+		<member name="rendering/textures/streaming/auto_import/mode" type="int" setter="" getter="" default="0">
+			What the editor does about 3D textures that could use texture streaming, once the project is imported when it opens (once per editor session, on a background task). [code]0[/code] (Off) does nothing; the command [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b] is always there. [code]1[/code] (Suggest) shows how many textures qualify. [code]2[/code] (Convert) converts the ones that qualify to the streamed importer; the original import files are kept and can be restored with the same command. Textures that were reverted there are not converted again. Only used by the editor.
+		</member>
 		<member name="rendering/textures/streaming/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables texture streaming. This system dynamically loads and unloads texture mipmaps based on visibility, reducing VRAM usage. Useful for projects with many large textures.
 		</member>
@@ -3792,6 +3813,15 @@
 			If [code]true[/code], the texture importer will utilize the GPU for compressing textures, improving the import time of large images.
 			[b]Note:[/b] This only functions on a device which supports either Vulkan, Direct3D 12, or Metal as a rendering driver.
 			[b]Note:[/b] Currently this only affects certain compressed formats (BC1, BC3, BC4, BC5, and BC6), all of which are exclusive to desktop platforms and consoles.
+		</member>
+		<member name="rendering/textures/streaming/start_small/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], streamed textures start at the first mip level whose longer side is at most [member rendering/textures/streaming/start_small/max_size] and get sharper levels when the shader feedback asks for them, the ones that cover most of the screen first. See [member TextureStreaming.start_small].
+		</member>
+		<member name="rendering/textures/streaming/start_small/max_mb_per_second" type="int" setter="" getter="" default="0">
+			Limits the texture data that streaming reads and uploads per second while [member rendering/textures/streaming/start_small/enabled] is on, in megabytes. [code]0[/code] means no limit.
+		</member>
+		<member name="rendering/textures/streaming/start_small/max_size" type="int" setter="" getter="" default="128">
+			The size in pixels used by [member rendering/textures/streaming/start_small/enabled]. A texture whose longer side is [code]4096[/code] starts at [code]128[/code]; a texture smaller than this stays as it is.
 		</member>
 		<member name="rendering/textures/vram_compression/import_etc2_astc" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the texture importer will import VRAM-compressed textures using the Ericsson Texture Compression 2 algorithm for lower quality textures and normal maps and Adaptable Scalable Texture Compression algorithm for high quality textures (in 4×4 block size).

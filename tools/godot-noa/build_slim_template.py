@@ -30,6 +30,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
+# Engine parts that cannot work without another part: the Basis Universal transcoder needs the EXR decoder and the KTX
+# loader needs the transcoder (module dependencies), FBX is built on glTF.
+PART_DEPENDENTS = {"tinyexr": ("basis_universal", "ktx"), "gltf": ("fbx",)}
+
 # Build options a dedicated server does not need (value False = off). Keep in step with
 # editor/export/godot_noa_slim_template.cpp.
 SERVER_DISABLED_OPTIONS = [
@@ -104,10 +108,35 @@ def main():
     )
     ap.add_argument("--keep-profile", action="store_true", help="Use an existing profile, skip the project scan.")
     ap.add_argument(
+        "--fallback-text-server",
+        action="store_true",
+        help="Leave the advanced text server (ICU, HarfBuzz, Graphite) out of the template; it is several MB smaller. "
+        "Right-to-left and complex scripts (Arabic, Hebrew, Indic, Thai, Khmer, ...) are drawn wrongly without it. The "
+        "project files are scanned for them (see text_server_scan.py) and the build stops if any are found, unless "
+        "--force-fallback-text-server is given. Text that the game gets at run time cannot be checked.",
+    )
+    ap.add_argument(
+        "--force-fallback-text-server",
+        action="store_true",
+        help="Build with the fallback text server although the scan found scripts that need the advanced one.",
+    )
+    ap.add_argument(
         "--server",
         action="store_true",
         help="Template for a dedicated server: no window system, graphics API, renderer or sound driver, and the "
         "server_runtime module stays in. The template only runs headless (as the 'dedicated_server' export does).",
+    )
+    ap.add_argument(
+        "--keep-all-parts",
+        action="store_true",
+        help="Web: do not leave out the JPEG decoder, TLS/Crypto (mbedtls), glTF/FBX, EXR/Basis Universal or the "
+        "advanced GUI classes even if the project provably does not use them (see slim_parts_scan.py).",
+    )
+    ap.add_argument(
+        "--lto",
+        choices=["none", "thin", "full"],
+        help="Link-time optimization. Web default (without --web-extensions): full, which makes the wasm about 5 % smaller than none (thin gives "
+        "nothing at optimize=size) and costs about 3 more minutes of linking. Other platforms: the SCons default.",
     )
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--export-preset", help="Also export the project with this preset using the slim template.")
@@ -125,10 +154,51 @@ def main():
     if not profile.exists():
         sys.exit(f"Build profile {profile} not found.")
 
+    fallback_text = args.fallback_text_server or args.force_fallback_text_server
+    if fallback_text:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import text_server_scan
+
+        found = text_server_scan.find_complex_scripts(project)
+        if found:
+            print("These scripts need the advanced text server and would be drawn wrongly without it:")
+            print(text_server_scan.describe(found))
+            if not args.force_fallback_text_server:
+                sys.exit(
+                    "Not building with the fallback text server. Use --force-fallback-text-server to build anyway."
+                )
+        else:
+            print(
+                "No right-to-left or complex script found in the project files. Text that the game gets at run time "
+                "(user input, downloads) is not known: it needs the advanced text server if it is in such a script."
+            )
+
+    drop_parts = []
+    if args.platform == "web" and not args.keep_all_parts and not args.server:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import json
+
+        import slim_parts_scan
+
+        wanted_keep = {m.strip() for m in args.keep_modules.split(",") if m.strip()}
+        drop_parts, notes = slim_parts_scan.parts_to_drop(
+            project, json.loads(profile.read_text(encoding="utf-8")), "web"
+        )
+        # "--keep-modules advanced_gui" keeps the advanced GUI classes ("option:disable_advanced_gui").
+        drop_parts = [
+            (m, why)
+            for m, why in drop_parts
+            if m.split(":")[-1].replace("disable_", "") not in wanted_keep and m not in wanted_keep
+        ]
+        for module, why in drop_parts:
+            print(f"Leaving out engine part {module}: {why}")
+        for note in notes:
+            print(note)
+
     keep_modules = args.keep_modules
     if args.server:
         keep_modules = (keep_modules + "," if keep_modules else "") + "server_runtime"
-    if keep_modules or args.server:
+    if keep_modules or args.server or fallback_text or drop_parts:
         import json
 
         data = json.loads(profile.read_text(encoding="utf-8"))
@@ -141,6 +211,19 @@ def main():
             data["disabled_classes"] = [c for c in data.get("disabled_classes", []) if c not in SERVER_KEEP_CLASSES]
             if "used_classes" in data:
                 data["used_classes"] = sorted(set(data["used_classes"]) | set(SERVER_KEEP_CLASSES))
+        for module, _why in drop_parts:
+            options = data.setdefault("disabled_build_options", {})
+            if module.startswith("option:"):
+                options[module.split(":", 1)[1]] = True
+                continue
+            options[f"module_{module}_enabled"] = False
+            # Modules that cannot work without it: the transcoder needs the EXR decoder, FBX is built on glTF.
+            for dependent in PART_DEPENDENTS.get(module, ()):
+                options[f"module_{dependent}_enabled"] = False
+        if fallback_text:
+            options = data.setdefault("disabled_build_options", {})
+            options["module_text_server_adv_enabled"] = False
+            options["module_text_server_fb_enabled"] = True
         profile.write_text(json.dumps(data, indent="\t"), encoding="utf-8")
 
     digest = hashlib.sha256(profile.read_bytes()).hexdigest()[:12]
@@ -176,6 +259,10 @@ def main():
             f"threads={'yes' if args.web_threads else 'no'}",
             f"dlink_enabled={'yes' if args.web_extensions else 'no'}",
         ]
+        # Full LTO is only measured without GDExtension support; with it the SCons default stays unless --lto is given.
+        wanted_lto = args.lto or (None if args.web_extensions else "full")
+        if wanted_lto and not any(a.startswith("lto=") for a in args.scons_args):
+            extra.append(f"lto={wanted_lto}")
         run([*base, "arch=wasm32", *extra, *args.scons_args], cwd=REPO)
         zips = sorted((REPO / "bin").glob(f"godot.web.{args.target}.*.zip"), key=os.path.getmtime)
         if not zips:

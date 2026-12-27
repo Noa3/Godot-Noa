@@ -1,0 +1,14 @@
+; Godot-Noa test project for StrandHairMaterial (strand based hair shading), see docs/godot-noa/STRAND_HAIR.md
+config_version=5
+
+[application]
+
+config/name="hair_strands"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]

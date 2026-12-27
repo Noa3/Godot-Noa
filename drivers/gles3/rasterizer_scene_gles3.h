@@ -230,7 +230,8 @@ private:
 		float light_position[3];
 		float shadow_normal_bias;
 
-		float pad[3];
+		float shadow_bias; // Spot lights: added to the depth of the lookup, like the other renderers.
+		float pad[2];
 		float shadow_atlas_pixel_size;
 	};
 	static_assert(sizeof(ShadowData) % 16 == 0, "ShadowData size must be a multiple of 16 bytes");
@@ -413,6 +414,10 @@ private:
 
 	// Add the first shadowed light to the base light in linear space (rendering/gl_compatibility/linear_shadowed_light_sum).
 	bool linear_additive_sum = false;
+	// Seven weighted glow levels instead of four equal ones (rendering/gl_compatibility/wide_glow).
+	bool wide_glow = false;
+	// Sky light stored as linear floats instead of sRGB in 10 bits (same setting, if the device can render to floats).
+	bool hdr_sky_light = false;
 
 	struct SceneState {
 		struct UBO {

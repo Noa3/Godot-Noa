@@ -483,7 +483,6 @@ void RenderRaytracing::initialize(RenderForwardClustered *p_owner) {
 	bindless_block->initialize(RD::get_singleton());
 #ifdef RT_VALIDATION_ENABLED
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/strict_validation"), false);
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/scene_request_test"), false);
 #endif
 
 	// Initialize merged MultiMesh BLAS compute shader.
@@ -2577,6 +2576,22 @@ static float _def_real(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
 	return (int)u.default_value.size() > idx ? u.default_value[idx].real : 0.0f;
 }
 
+// Default of a vec3/vec4 uniform component. Like the rasterizer's UBO fill, the default of a source_color uniform is
+// converted from sRGB to linear (alpha is not), and a source_color uniform without default is opaque black.
+static float _def_color(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
+	if (u.hint != ShaderLanguage::ShaderNode::Uniform::HINT_SOURCE_COLOR) {
+		return _def_real(u, idx);
+	}
+	if (u.default_value.is_empty()) {
+		return idx == 3 ? 1.0f : 0.0f;
+	}
+	if (idx >= 3) {
+		return _def_real(u, idx);
+	}
+	const Color c = Color(_def_real(u, 0), _def_real(u, 1), _def_real(u, 2)).srgb_to_linear();
+	return idx == 0 ? c.r : (idx == 1 ? c.g : c.b);
+}
+
 static int32_t _def_sint(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
 	return (int)u.default_value.size() > idx ? u.default_value[idx].sint : 0;
 }
@@ -2642,9 +2657,9 @@ static void pack_uniform(const ShaderLanguage::ShaderNode::Uniform &u, const Var
 				fv[1] = c.g;
 				fv[2] = c.b;
 			} else {
-				fv[0] = _def_real(u, 0);
-				fv[1] = _def_real(u, 1);
-				fv[2] = _def_real(u, 2);
+				fv[0] = _def_color(u, 0);
+				fv[1] = _def_color(u, 1);
+				fv[2] = _def_color(u, 2);
 			}
 			memcpy(dst, fv, 12);
 		} break;
@@ -2667,7 +2682,7 @@ static void pack_uniform(const ShaderLanguage::ShaderNode::Uniform &u, const Var
 				fv[3] = (float)v.w;
 			} else {
 				for (int i = 0; i < 4; i++) {
-					fv[i] = _def_real(u, i);
+					fv[i] = _def_color(u, i);
 				}
 			}
 			memcpy(dst, fv, 16);
@@ -3309,9 +3324,10 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 			rt_state.orm ? 1.0f : get_float("metallic", 0.0f), get_float("specular", 0.5f));
 	// Also weights unshaded albedo, so it is read with the emission feature disabled.
 	mat.emission_indirect = get_float("emission_indirect_energy", 1.0f);
+	mat.ao_light_affect = ao_enabled ? get_float("ao_light_affect", 0.0f) : 0.0f;
 
-	// Back lighting and subsurface scattering. The path tracer has no screen-space blur, so both feed one soft
-	// light leak past the terminator (see rt_material_backlight()). Transmittance is handled separately.
+	// Back lighting. Subsurface scattering is not folded in here: the path tracer has no screen-space blur and smooths
+	// the diffuse term instead (see evalCombinedBRDFSeparate()). Transmittance is handled separately.
 	auto get_color = [&](const StringName &p_param, const Color &p_default) -> Color {
 		const Variant v = material_storage->material_get_param(p_material_rid, p_param);
 		return v.get_type() == Variant::COLOR ? ((Color)v).srgb_to_linear() : p_default;
@@ -3332,6 +3348,73 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.transmittance_color[3] = c.a;
 		mat.transmittance_depth = get_float("transmittance_depth", 0.1f);
 		mat.transmittance_boost = get_float("transmittance_boost", 0.0f);
+	}
+	if (rt_state.clearcoat) {
+		mat.clearcoat = get_float("clearcoat", 1.0f);
+		mat.clearcoat_roughness = get_float("clearcoat_roughness", 0.5f);
+	}
+	if (rt_state.rim) {
+		mat.rim = get_float("rim", 0.0f);
+		mat.rim_tint = get_float("rim_tint", 0.5f);
+	}
+	mat.alpha_scissor_threshold = -1.0f;
+	mat.alpha_hash_scale = 0.0f;
+	if (is_base_material) {
+		// The default hit group alpha-tests these materials itself: scissor uses its own threshold, hash keeps a
+		// pixel with probability alpha.
+		Variant scissor_var = material_storage->material_get_param(p_material_rid, "alpha_scissor_threshold");
+		if (scissor_var.get_type() == Variant::FLOAT) {
+			mat.alpha_scissor_threshold = scissor_var;
+		}
+		Variant hash_var = material_storage->material_get_param(p_material_rid, "alpha_hash_scale");
+		if (hash_var.get_type() == Variant::FLOAT) {
+			mat.alpha_hash_scale = MAX((float)hash_var, 0.01f);
+		}
+	}
+	mat.glass_ior = 0.0f;
+	if (rt_state.refraction) {
+		// The refraction value (-1..1) strength maps to an index of refraction between 1.0 (clear) and 1.6.
+		mat.glass_ior = 1.0f + 0.6f * CLAMP(Math::abs(get_float("refraction", 0.05f)) * 10.0f, 0.0f, 1.0f);
+	}
+	if (rt_state.anisotropy) {
+		mat.anisotropy = get_float("anisotropy_ratio", 0.0f);
+		set_texture(mat.anisotropy_flowmap_texture, get_texture_idx("texture_flowmap"), RT_TEXTURE_CHANNEL_RED);
+	}
+	if (rt_state.detail) {
+		// Detail albedo is a colour texture, the others are data.
+		RID detail_albedo_rd = get_material_texture("texture_detail_albedo", true);
+		set_texture(mat.detail_albedo_texture, detail_albedo_rd.is_valid() ? bindless_block->add_texture(detail_albedo_rd) : 0u, RT_TEXTURE_CHANNEL_RED);
+		set_texture(mat.detail_normal_texture, get_texture_idx("texture_detail_normal"), RT_TEXTURE_CHANNEL_RED);
+		set_texture(mat.detail_mask_texture, get_texture_idx("texture_detail_mask"), RT_TEXTURE_CHANNEL_RED);
+		mat.detail_blend_mode = rt_state.detail_blend_mode;
+		mat.flags |= RT_MAT_FLAG_DETAIL;
+		if (rt_state.detail_uv2) {
+			mat.flags |= RT_MAT_FLAG_DETAIL_UV2;
+		}
+		if (rt_state.detail_whiteout) {
+			mat.flags |= RT_MAT_FLAG_DETAIL_WHITEOUT;
+		}
+	}
+	if (rt_state.heightmap) {
+		set_texture(mat.heightmap_texture, get_texture_idx("texture_heightmap"), RT_TEXTURE_CHANNEL_RED);
+		mat.heightmap_scale = get_float("heightmap_scale", 5.0f);
+		Variant flip_var = material_storage->material_get_param(p_material_rid, "heightmap_flip");
+		const Vector2 flip = flip_var.get_type() == Variant::VECTOR2 ? Vector2(flip_var) : Vector2(1, 1);
+		mat.heightmap_flip.x = Math::make_half_float(flip.x);
+		mat.heightmap_flip.y = Math::make_half_float(flip.y);
+		auto get_int = [&](const StringName &p_param, int p_default) -> int {
+			const Variant v = material_storage->material_get_param(p_material_rid, p_param);
+			return v.get_type() == Variant::INT ? int(v) : p_default;
+		};
+		mat.heightmap_layers.min_layers = CLAMP(get_int("heightmap_min_layers", 8), 1, 64);
+		mat.heightmap_layers.max_layers = CLAMP(get_int("heightmap_max_layers", 32), 1, 64);
+		mat.flags |= RT_MAT_FLAG_HEIGHTMAP;
+		if (rt_state.heightmap_deep) {
+			mat.flags |= RT_MAT_FLAG_HEIGHTMAP_DEEP;
+		}
+		if (rt_state.heightmap_invert) {
+			mat.flags |= RT_MAT_FLAG_HEIGHTMAP_INVERT;
+		}
 	}
 
 
@@ -4131,6 +4214,9 @@ static RTSurfaceGroupKey _rt_member_key(const RTPlanGroup &p_group, const RTPlan
 }
 
 static RSE::CullMode _rt_cull_mode(const SceneShaderForwardClustered::ShaderData *p_shader) {
+	if (p_shader && p_shader->rt_is_glass()) {
+		return RSE::CULL_MODE_DISABLED; // Light inside solid glass must hit its inner side to leave it.
+	}
 	return p_shader ? p_shader->rt_cull_mode() : RSE::CULL_MODE_BACK;
 }
 
@@ -5667,6 +5753,23 @@ void RenderRaytracing::update_scene_ubo(RTViewportState *p_state, const RenderDa
 	RID reflection_probe_instance = p_render_data->reflection_probe.is_valid() ? RendererRD::LightStorage::get_singleton()->reflection_probe_instance_get_probe(p_render_data->reflection_probe) : RID();
 	float luminance_multiplier = p_render_data->render_buffers.is_valid() ? p_render_data->render_buffers->get_luminance_multiplier() : 1.0;
 
+	// A plain colour background must not show an assigned Sky to primary rays (the sky may still light the scene).
+	p_state->background_color[3] = 0.0f;
+	if (env.is_valid()) {
+		RSE::EnvironmentBG bg = owner->environment_get_background(env);
+		if (bg == RSE::ENV_BG_COLOR || bg == RSE::ENV_BG_CLEAR_COLOR) {
+			Color c = (bg == RSE::ENV_BG_CLEAR_COLOR ? p_default_bg_color : owner->environment_get_bg_color(env)).srgb_to_linear();
+			float energy = owner->environment_get_bg_energy_multiplier(env) * owner->environment_get_bg_intensity(env);
+			if (p_render_data->camera_attributes.is_valid()) {
+				energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
+			}
+			p_state->background_color[0] = c.r * energy;
+			p_state->background_color[1] = c.g * energy;
+			p_state->background_color[2] = c.b * energy;
+			p_state->background_color[3] = 1.0f;
+		}
+	}
+
 	// Keep the arguments in sync with the _setup_environment() call in the PT camera pass.
 	p_render_data->scene_data->update_ubo(p_state->scene_ubo, owner->get_debug_draw_mode(), env, reflection_probe_instance, p_render_data->camera_attributes, false, p_screen_size, p_screen_size, p_default_bg_color, luminance_multiplier, false, false);
 }
@@ -5807,6 +5910,10 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_TRANSPARENCY_INDIRECT_RANGE] = (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_indirect_range");
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_TRANSPARENCY_INDIRECT_FADE] = (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_indirect_fade");
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_SKY_SCREEN_ENABLED] = p_state->sky_screen_enabled ? 1.0f : 0.0f;
+		for (int i = 0; i < 4; i++) {
+			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BACKGROUND_COLOR + i] = p_state->background_color[i];
+		}
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BURLEY_ENERGY] = bool(GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving")) ? 1.0f : 0.0f;
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_LIGHT_REUSE_PARITY] = float(p_state->frame_counter & 1u);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_FRAME_INDEX] = float(p_state->frame_counter++);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DECAL_COUNT] = float(p_state->decal_count);

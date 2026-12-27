@@ -570,7 +570,7 @@ func update_from_psd(options := {}) -> Dictionary:
 	if psd_path == "" or not FileAccess.file_exists(psd_path):
 		report["error"] = "The PSD of this figure was not found (%s)." % psd_path
 		return report
-	var psd := PuppeteerPsd.read(FileAccess.get_file_as_bytes(psd_path))
+	var psd := PuppeteerRigBuilder.read_source(psd_path)
 	if psd["error"] != "":
 		report["error"] = psd["error"]
 		return report

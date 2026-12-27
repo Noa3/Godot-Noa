@@ -43,6 +43,9 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/pair.h"
 #include "editor/file_system/editor_paths.h"
 
 static Variant _parse(const String &p_json) {
@@ -450,6 +453,513 @@ static bool _is_safe_zip_path(const String &p_path) {
 	return true;
 }
 
+static bool _is_gzip_file(const String &p_path) {
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	return f.is_valid() && f->get_8() == 0x1f && f->get_8() == 0x8b;
+}
+
+namespace {
+
+// Reads a .tar.gz as a stream: gunzip, then a ustar reader (with the GNU long name and the pax path/size records) that
+// writes regular files and directories below a stage folder. It accepts nothing it cannot place safely: a name with
+// "..", a drive or an absolute path is an error, as is a hard link, a device or an archive that grows past the limit.
+// A symbolic link is only accepted if it points to a file in the same folder (like libfoo.so -> libfoo.so.1); it is
+// then unpacked as a copy of that file, so the install never contains a link.
+class TarGzUnpacker {
+	enum State {
+		STATE_HEADER,
+		STATE_FILE,
+		STATE_SKIP,
+		STATE_META,
+		STATE_PADDING,
+	};
+	enum MetaKind {
+		META_LONG_NAME,
+		META_LONG_LINK,
+		META_PAX,
+		META_IGNORE,
+	};
+
+	String stage;
+	String strip;
+	uint64_t max_total = 0;
+	uint64_t total = 0;
+	int written = 0;
+	String error;
+
+	State state = STATE_HEADER;
+	uint8_t header[512];
+	int header_fill = 0;
+	uint64_t remaining = 0;
+	uint64_t padding = 0;
+	Ref<FileAccess> out;
+	String out_path;
+	bool out_executable = false;
+	MetaKind meta_kind = META_IGNORE;
+	Vector<uint8_t> meta;
+	String next_name;
+	String next_link;
+	bool has_next_size = false;
+	uint64_t next_size = 0;
+	bool ended = false;
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+
+	HashSet<String> files;
+	HashSet<String> executable_files;
+	Vector<Pair<String, String>> links; // name -> target, both below the stage folder
+
+	bool _fail(const String &p_message) {
+		if (error.is_empty()) {
+			error = p_message;
+		}
+		out.unref();
+		return false;
+	}
+
+	static bool _parse_octal(const uint8_t *p_data, int p_len, uint64_t &r_value) {
+		uint64_t v = 0;
+		int i = 0;
+		while (i < p_len && (p_data[i] == ' ' || p_data[i] == 0)) {
+			i++;
+		}
+		bool any = false;
+		for (; i < p_len && p_data[i] >= '0' && p_data[i] <= '7'; i++) {
+			if (v > (UINT64_MAX >> 3)) {
+				return false;
+			}
+			v = (v << 3) | (p_data[i] - '0');
+			any = true;
+		}
+		for (; i < p_len; i++) {
+			if (p_data[i] != ' ' && p_data[i] != 0) {
+				return false;
+			}
+		}
+		r_value = v;
+		return any || v == 0;
+	}
+
+	static String _c_string(const uint8_t *p_data, int p_len) {
+		int n = 0;
+		while (n < p_len && p_data[n] != 0) {
+			n++;
+		}
+		return String::utf8((const char *)p_data, n);
+	}
+
+	// "./a/b/" -> "a/b"; returns false for anything that is not a safe relative name.
+	static bool _clean_name(String p_name, String &r_name) {
+		while (p_name.begins_with("./")) {
+			p_name = p_name.substr(2);
+		}
+		while (p_name.ends_with("/")) {
+			p_name = p_name.left(-1);
+		}
+		if (!_is_safe_zip_path(p_name)) {
+			return false;
+		}
+		r_name = p_name;
+		return true;
+	}
+
+	bool _parse_pax() {
+		// Records are "<length> <key>=<value>\n", the length counts the whole record.
+		const uint8_t *d = meta.ptr();
+		const int size = meta.size();
+		int pos = 0;
+		while (pos < size) {
+			int len = 0;
+			int i = pos;
+			while (i < size && d[i] >= '0' && d[i] <= '9' && len < 100000000) {
+				len = len * 10 + (d[i] - '0');
+				i++;
+			}
+			if (i >= size || d[i] != ' ' || len <= (i - pos) + 1 || pos + len > size || d[pos + len - 1] != '\n') {
+				return _fail("The archive has a damaged extended header.");
+			}
+			const String record = String::utf8((const char *)d + i + 1, pos + len - 1 - (i + 1));
+			const int eq = record.find_char('=');
+			if (eq > 0) {
+				const String key = record.left(eq);
+				const String value = record.substr(eq + 1);
+				if (key == "path") {
+					next_name = value;
+				} else if (key == "linkpath") {
+					next_link = value;
+				} else if (key == "size") {
+					if (!value.is_valid_int() || value.to_int() < 0) {
+						return _fail("The archive has an invalid size.");
+					}
+					has_next_size = true;
+					next_size = value.to_int();
+				}
+			}
+			pos += len;
+		}
+		return true;
+	}
+
+	bool _start_meta(MetaKind p_kind, uint64_t p_size) {
+		if (p_size > 1024 * 1024) {
+			return _fail("The archive has an oversized header record.");
+		}
+		meta_kind = p_kind;
+		meta.clear();
+		remaining = p_size;
+		padding = (512 - (p_size % 512)) % 512;
+		if (remaining == 0) {
+			state = STATE_HEADER;
+			return _finish_meta();
+		}
+		state = STATE_META;
+		return true;
+	}
+
+	bool _finish_meta() {
+		switch (meta_kind) {
+			case META_LONG_NAME:
+				next_name = _c_string(meta.ptr(), meta.size());
+				break;
+			case META_LONG_LINK:
+				next_link = _c_string(meta.ptr(), meta.size());
+				break;
+			case META_PAX:
+				if (!_parse_pax()) {
+					return false;
+				}
+				break;
+			default:
+				break;
+		}
+		meta.clear();
+		return true;
+	}
+
+	bool _process_header() {
+		bool all_zero = true;
+		for (int i = 0; i < 512; i++) {
+			if (header[i] != 0) {
+				all_zero = false;
+				break;
+			}
+		}
+		if (all_zero) {
+			ended = true;
+			return true;
+		}
+		uint64_t stored_sum = 0;
+		if (!_parse_octal(header + 148, 8, stored_sum)) {
+			return _fail("The archive has a damaged header.");
+		}
+		uint64_t sum = 0;
+		for (int i = 0; i < 512; i++) {
+			sum += (i >= 148 && i < 156) ? ' ' : header[i];
+		}
+		if (sum != stored_sum) {
+			return _fail("The archive has a header with a wrong checksum.");
+		}
+
+		uint64_t size = 0;
+		if (header[124] & 0x80) {
+			// GNU base-256 number.
+			if (header[124] != 0x80) {
+				return _fail("The archive has an invalid size.");
+			}
+			for (int i = 125; i < 136; i++) {
+				if (size > (UINT64_MAX >> 8)) {
+					return _fail("The archive has an invalid size.");
+				}
+				size = (size << 8) | header[i];
+			}
+		} else if (!_parse_octal(header + 124, 12, size)) {
+			return _fail("The archive has an invalid size.");
+		}
+		if (has_next_size) {
+			size = next_size;
+			has_next_size = false;
+		}
+		uint64_t mode = 0;
+		_parse_octal(header + 100, 8, mode);
+		const char type = header[156] == 0 ? '0' : (char)header[156];
+
+		switch (type) {
+			case 'L':
+				return _start_meta(META_LONG_NAME, size);
+			case 'K':
+				return _start_meta(META_LONG_LINK, size);
+			case 'x':
+				return _start_meta(META_PAX, size);
+			case 'g':
+				return _start_meta(META_IGNORE, size);
+			default:
+				break;
+		}
+
+		String name = next_name;
+		const String link = next_link.is_empty() ? _c_string(header + 157, 100) : next_link;
+		next_name = String();
+		next_link = String();
+		if (name.is_empty()) {
+			name = _c_string(header, 100);
+			if (header[257] == 'u' && header[258] == 's' && header[259] == 't' && header[260] == 'a' && header[261] == 'r' && header[262] == 0) {
+				const String prefix = _c_string(header + 345, 155);
+				if (!prefix.is_empty()) {
+					name = prefix + "/" + name;
+				}
+			}
+		}
+		String clean;
+		if (!_clean_name(name, clean)) {
+			return _fail("The archive contains an unsafe path: " + name);
+		}
+
+		const bool is_dir = type == '5';
+		const bool is_link = type == '2';
+		const bool is_file = type == '0' || type == '7';
+		if (!is_dir && !is_link && !is_file) {
+			return _fail(vformat("The archive contains an entry that is not a file or folder (%s): %s", String::chr(type), clean));
+		}
+		if (is_dir || is_link) {
+			size = 0;
+		}
+
+		String relative = clean;
+		bool take = true;
+		if (!strip.is_empty()) {
+			// The strip prefix ends with "/"; the folder entry itself ("name") is left out as well.
+			if (relative.begins_with(strip)) {
+				relative = relative.substr(strip.length());
+			} else {
+				take = false;
+			}
+		}
+		if (relative.is_empty()) {
+			take = false;
+		}
+
+		total += size;
+		if (total > max_total) {
+			return _fail("The archive is too large.");
+		}
+
+		if (is_dir) {
+			if (take) {
+				da->make_dir_recursive(stage.path_join(relative));
+			}
+			state = STATE_HEADER;
+			return true;
+		}
+		if (is_link) {
+			String target;
+			if (!_clean_name(link, target) || target.contains("/")) {
+				return _fail(vformat("The archive contains a link that points outside its own folder: %s -> %s", clean, link));
+			}
+			if (take) {
+				links.push_back(Pair<String, String>(relative, relative.get_base_dir().is_empty() ? target : relative.get_base_dir().path_join(target)));
+			}
+			state = STATE_HEADER;
+			return true;
+		}
+
+		padding = (512 - (size % 512)) % 512;
+		remaining = size;
+		if (!take) {
+			state = size > 0 ? STATE_SKIP : STATE_HEADER;
+			return true;
+		}
+		const String target_path = stage.path_join(relative);
+		da->make_dir_recursive(target_path.get_base_dir());
+		out = FileAccess::open(target_path, FileAccess::WRITE);
+		if (out.is_null()) {
+			return _fail("Could not write " + relative);
+		}
+		out_path = target_path;
+		out_executable = (mode & 0100) != 0;
+		files.insert(relative);
+		if (out_executable) {
+			executable_files.insert(relative);
+		}
+		written++;
+		if (size == 0) {
+			_close_file();
+			state = STATE_HEADER;
+		} else {
+			state = STATE_FILE;
+		}
+		return true;
+	}
+
+	static void _set_executable(const String &p_path) {
+		FileAccess::set_unix_permissions(p_path, FileAccess::UNIX_READ_OWNER | FileAccess::UNIX_WRITE_OWNER | FileAccess::UNIX_EXECUTE_OWNER | FileAccess::UNIX_READ_GROUP | FileAccess::UNIX_EXECUTE_GROUP | FileAccess::UNIX_READ_OTHER | FileAccess::UNIX_EXECUTE_OTHER);
+	}
+
+	void _close_file() {
+		out.unref();
+		if (out_executable) {
+			_set_executable(out_path);
+		}
+	}
+
+	bool _feed(const uint8_t *p_data, size_t p_len) {
+		while (p_len > 0 && !ended) {
+			switch (state) {
+				case STATE_HEADER: {
+					const size_t take = MIN((size_t)(512 - header_fill), p_len);
+					memcpy(header + header_fill, p_data, take);
+					header_fill += take;
+					p_data += take;
+					p_len -= take;
+					if (header_fill == 512) {
+						header_fill = 0;
+						if (!_process_header()) {
+							return false;
+						}
+					}
+				} break;
+				case STATE_FILE:
+				case STATE_SKIP:
+				case STATE_META: {
+					const size_t take = (size_t)MIN((uint64_t)p_len, remaining);
+					if (state == STATE_FILE) {
+						out->store_buffer(p_data, take);
+					} else if (state == STATE_META) {
+						const int old = meta.size();
+						meta.resize(old + take);
+						memcpy(meta.ptrw() + old, p_data, take);
+					}
+					p_data += take;
+					p_len -= take;
+					remaining -= take;
+					if (remaining == 0) {
+						if (state == STATE_FILE) {
+							_close_file();
+						} else if (state == STATE_META && !_finish_meta()) {
+							return false;
+						}
+						state = padding > 0 ? STATE_PADDING : STATE_HEADER;
+					}
+				} break;
+				case STATE_PADDING: {
+					const size_t take = (size_t)MIN((uint64_t)p_len, padding);
+					p_data += take;
+					p_len -= take;
+					padding -= take;
+					if (padding == 0) {
+						state = STATE_HEADER;
+					}
+				} break;
+			}
+		}
+		return true;
+	}
+
+	// Replaces every link by a copy of the file it points to (links may point to links; a few hops are followed).
+	bool _resolve_links() {
+		HashMap<String, String> link_map;
+		for (const Pair<String, String> &l : links) {
+			link_map[l.first] = l.second;
+		}
+		for (const Pair<String, String> &l : links) {
+			String target = l.second;
+			int hops = 0;
+			while (!files.has(target) && link_map.has(target) && hops < 8) {
+				target = link_map[target];
+				hops++;
+			}
+			if (!files.has(target)) {
+				continue; // Points at something that was not unpacked (for example outside the strip folder).
+			}
+			const String to = stage.path_join(l.first);
+			da->make_dir_recursive(to.get_base_dir());
+			if (da->copy(stage.path_join(target), to) != OK) {
+				return _fail("Could not unpack " + l.first);
+			}
+			files.insert(l.first);
+			if (executable_files.has(target)) {
+				executable_files.insert(l.first);
+				_set_executable(to);
+			}
+			written++;
+		}
+		return true;
+	}
+
+public:
+	TarGzUnpacker(const String &p_stage, const String &p_strip, uint64_t p_max_total) {
+		stage = p_stage;
+		strip = p_strip;
+		max_total = p_max_total;
+	}
+
+	bool unpack(const String &p_path, int &r_written, String &r_error) {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+		if (f.is_null()) {
+			r_error = "The downloaded file is missing.";
+			return false;
+		}
+		z_stream strm = {};
+		if (inflateInit2(&strm, 16 + MAX_WBITS) != Z_OK) {
+			r_error = "Could not start unpacking.";
+			return false;
+		}
+		Vector<uint8_t> in;
+		in.resize(256 * 1024);
+		Vector<uint8_t> outbuf;
+		outbuf.resize(256 * 1024);
+		uint64_t produced = 0;
+		bool ok = true;
+		bool output_full = false;
+		int ret = Z_OK;
+		while (ok && ret != Z_STREAM_END && !ended) {
+			if (strm.avail_in == 0 && !output_full) {
+				const uint64_t n = f->get_buffer(in.ptrw(), in.size());
+				if (n == 0) {
+					ok = _fail("The archive ends too early.");
+					break;
+				}
+				strm.next_in = in.ptrw();
+				strm.avail_in = (uInt)n;
+			}
+			strm.next_out = outbuf.ptrw();
+			strm.avail_out = outbuf.size();
+			ret = inflate(&strm, Z_NO_FLUSH);
+			if (ret != Z_OK && ret != Z_STREAM_END && ret != Z_BUF_ERROR) {
+				ok = _fail("The archive is damaged (gzip).");
+				break;
+			}
+			const size_t have = outbuf.size() - strm.avail_out;
+			output_full = strm.avail_out == 0;
+			produced += have;
+			// The unpacked data may be a little larger than the sum of the files (headers, padding).
+			if (produced > max_total + max_total / 8 + 1024 * 1024) {
+				ok = _fail("The archive is too large.");
+				break;
+			}
+			if (have > 0 && !_feed(outbuf.ptr(), have)) {
+				ok = false;
+			}
+		}
+		inflateEnd(&strm);
+		out.unref();
+		if (ok && !ended && (state != STATE_HEADER || header_fill != 0)) {
+			ok = _fail("The archive ends too early.");
+		}
+		if (ok) {
+			ok = _resolve_links();
+		}
+		r_written = written;
+		r_error = error;
+		return ok;
+	}
+};
+
+} // namespace
+
+static bool _unpack_tar_gz(const String &p_path, const String &p_stage, const String &p_strip, uint64_t p_max_total, int &r_written, String &r_error) {
+	TarGzUnpacker unpacker(p_stage, p_strip, p_max_total);
+	return unpacker.unpack(p_path, r_written, r_error);
+}
+
 Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const String &p_zip_path, bool p_consent) {
 	const String id = p_entry.get("id", String());
 	const String install_to = p_entry.get("install_to", String());
@@ -820,91 +1330,104 @@ Dictionary ExtensionCatalog::install_tool_archive(const Dictionary &p_entry, con
 		return _result(ERR_FILE_CORRUPT, "The SHA-256 of the download does not match the catalog. Nothing was installed.", id);
 	}
 
-	Ref<FileAccess> io_fa;
-	zlib_filefunc64_def io = zipio_create_io(&io_fa);
-	unzFile pkg = unzOpen2_64(p_zip_path.utf8().get_data(), &io);
-	if (!pkg) {
-		return _result(ERR_FILE_UNRECOGNIZED, "The download is not a ZIP file.", id);
-	}
 	const String strip = download.get("strip", String());
-
-	// First pass: check all names before anything is written.
-	uint64_t total = 0;
 	const uint64_t max_total = 4ULL * 1024 * 1024 * 1024;
-	int ret = unzGoToFirstFile(pkg);
-	while (ret == UNZ_OK) {
-		unz_file_info64 info;
-		char fname[16384];
-		unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
-		const String name = String::utf8(fname);
-		if (!_is_safe_zip_path(name)) {
-			unzClose(pkg);
-			return _result(ERR_INVALID_DATA, "The archive contains an unsafe path: " + name, id);
-		}
-		if ((info.version >> 8) == 3 && ((info.external_fa >> 16) & 0170000) == 0120000) {
-			unzClose(pkg);
-			return _result(ERR_INVALID_DATA, "The archive contains a symbolic link: " + name, id);
-		}
-		total += info.uncompressed_size;
-		if (total > max_total) {
-			unzClose(pkg);
-			return _result(ERR_INVALID_DATA, "The archive is too large.", id);
-		}
-		ret = unzGoToNextFile(pkg);
-	}
-
 	const String tools_dir = p_tools_dir;
 	const String stage = tools_dir.path_join(".stage_" + itos(Time::get_singleton()->get_ticks_usec()));
-	DirAccess::make_dir_recursive_absolute(stage);
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	int written = 0;
-	ret = unzGoToFirstFile(pkg);
-	while (ret == UNZ_OK) {
-		unz_file_info64 info;
-		char fname[16384];
-		unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
-		String name = String::utf8(fname);
-		if (!strip.is_empty()) {
-			name = name.begins_with(strip) ? name.substr(strip.length()) : String();
+
+	if (_is_gzip_file(p_zip_path)) {
+		// A .tar.gz, the format the OIDN project publishes for Linux and macOS.
+		DirAccess::make_dir_recursive_absolute(stage);
+		String error;
+		if (!_unpack_tar_gz(p_zip_path, stage, strip, max_total, written, error)) {
+			da->change_dir(stage);
+			da->erase_contents_recursive();
+			DirAccess::remove_absolute(stage);
+			return _result(ERR_FILE_CORRUPT, error, id);
 		}
-		if (!name.is_empty()) {
-			const String target = stage.path_join(name);
-			if (name.ends_with("/")) {
-				da->make_dir_recursive(target);
-			} else {
-				da->make_dir_recursive(target.get_base_dir());
-				Ref<FileAccess> f = FileAccess::open(target, FileAccess::WRITE);
-				bool ok = f.is_valid() && unzOpenCurrentFile(pkg) == UNZ_OK;
-				if (ok) {
-					// Large files are copied in pieces.
-					Vector<uint8_t> buffer;
-					buffer.resize(1024 * 1024);
-					while (true) {
-						const int n = unzReadCurrentFile(pkg, buffer.ptrw(), buffer.size());
-						if (n < 0) {
-							ok = false;
-							break;
-						}
-						if (n == 0) {
-							break;
-						}
-						f->store_buffer(buffer.ptr(), n);
-					}
-					unzCloseCurrentFile(pkg);
-				}
-				if (!ok) {
-					unzClose(pkg);
-					da->change_dir(stage);
-					da->erase_contents_recursive();
-					DirAccess::remove_absolute(stage);
-					return _result(ERR_FILE_CORRUPT, "Could not unpack " + name, id);
-				}
-				written++;
+	} else {
+		Ref<FileAccess> io_fa;
+		zlib_filefunc64_def io = zipio_create_io(&io_fa);
+		unzFile pkg = unzOpen2_64(p_zip_path.utf8().get_data(), &io);
+		if (!pkg) {
+			return _result(ERR_FILE_UNRECOGNIZED, "The download is not a ZIP file.", id);
+		}
+
+		// First pass: check all names before anything is written.
+		uint64_t total = 0;
+		int ret = unzGoToFirstFile(pkg);
+		while (ret == UNZ_OK) {
+			unz_file_info64 info;
+			char fname[16384];
+			unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
+			const String name = String::utf8(fname);
+			if (!_is_safe_zip_path(name)) {
+				unzClose(pkg);
+				return _result(ERR_INVALID_DATA, "The archive contains an unsafe path: " + name, id);
 			}
+			if ((info.version >> 8) == 3 && ((info.external_fa >> 16) & 0170000) == 0120000) {
+				unzClose(pkg);
+				return _result(ERR_INVALID_DATA, "The archive contains a symbolic link: " + name, id);
+			}
+			total += info.uncompressed_size;
+			if (total > max_total) {
+				unzClose(pkg);
+				return _result(ERR_INVALID_DATA, "The archive is too large.", id);
+			}
+			ret = unzGoToNextFile(pkg);
 		}
-		ret = unzGoToNextFile(pkg);
+
+		DirAccess::make_dir_recursive_absolute(stage);
+		ret = unzGoToFirstFile(pkg);
+		while (ret == UNZ_OK) {
+			unz_file_info64 info;
+			char fname[16384];
+			unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
+			String name = String::utf8(fname);
+			if (!strip.is_empty()) {
+				name = name.begins_with(strip) ? name.substr(strip.length()) : String();
+			}
+			if (!name.is_empty()) {
+				const String target = stage.path_join(name);
+				if (name.ends_with("/")) {
+					da->make_dir_recursive(target);
+				} else {
+					da->make_dir_recursive(target.get_base_dir());
+					Ref<FileAccess> f = FileAccess::open(target, FileAccess::WRITE);
+					bool ok = f.is_valid() && unzOpenCurrentFile(pkg) == UNZ_OK;
+					if (ok) {
+						// Large files are copied in pieces.
+						Vector<uint8_t> buffer;
+						buffer.resize(1024 * 1024);
+						while (true) {
+							const int n = unzReadCurrentFile(pkg, buffer.ptrw(), buffer.size());
+							if (n < 0) {
+								ok = false;
+								break;
+							}
+							if (n == 0) {
+								break;
+							}
+							f->store_buffer(buffer.ptr(), n);
+						}
+						unzCloseCurrentFile(pkg);
+					}
+					if (!ok) {
+						unzClose(pkg);
+						da->change_dir(stage);
+						da->erase_contents_recursive();
+						DirAccess::remove_absolute(stage);
+						return _result(ERR_FILE_CORRUPT, "Could not unpack " + name, id);
+					}
+					written++;
+				}
+			}
+			ret = unzGoToNextFile(pkg);
+		}
+		unzClose(pkg);
 	}
-	unzClose(pkg);
 
 	bool missing_executable = false;
 	for (const Variant &exe : Array(download.get("executables", Array()))) {
@@ -964,6 +1487,27 @@ Dictionary ExtensionCatalog::remove_tool(const String &p_id, const String &p_too
 	da->erase_contents_recursive();
 	DirAccess::remove_absolute(dir);
 	return _result(OK, "Removed " + p_id + ".", p_id);
+}
+
+String ExtensionCatalog::find_tool_file(const String &p_id, const String &p_relative_path, const String &p_tools_dir) {
+	if (!PackageManager::is_valid_name(p_id) || !_is_safe_zip_path(p_relative_path)) {
+		return String();
+	}
+	const String base = p_tools_dir.path_join(p_id);
+	Ref<DirAccess> da = DirAccess::open(base);
+	if (da.is_null()) {
+		return String();
+	}
+	String best_version;
+	String best_path;
+	for (const String &version : da->get_directories()) {
+		const String path = base.path_join(version).path_join(p_relative_path);
+		if (FileAccess::exists(path) && (best_path.is_empty() || version.naturalnocasecmp_to(best_version) > 0)) {
+			best_version = version;
+			best_path = path;
+		}
+	}
+	return best_path;
 }
 
 Array ExtensionCatalog::list_tools(const String &p_tools_dir) {
@@ -1032,6 +1576,7 @@ void ExtensionCatalog::_bind_methods() {
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("install_tool_archive", "entry", "zip_path", "consent", "host_key", "tools_dir"), &ExtensionCatalog::install_tool_archive);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("remove_tool", "id", "tools_dir"), &ExtensionCatalog::remove_tool);
 	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("list_tools", "tools_dir"), &ExtensionCatalog::list_tools);
+	ClassDB::bind_static_method("ExtensionCatalog", D_METHOD("find_tool_file", "id", "relative_path", "tools_dir"), &ExtensionCatalog::find_tool_file);
 }
 
 #endif // TOOLS_ENABLED

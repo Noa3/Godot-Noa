@@ -30,6 +30,7 @@
 
 #include "debug_effects.h"
 
+#include "servers/rendering/directional_shadow_splits.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
@@ -194,7 +195,8 @@ void DebugEffects::draw_shadow_frustum(RID p_light, const Projection &p_cam_proj
 
 	// Get info about our splits.
 	RSE::LightDirectionalShadowMode shadow_mode = light_storage->light_directional_get_shadow_mode(base);
-	bool overlap = light_storage->light_directional_get_blend_splits(base);
+	const RSE::LightDirectionalSplitMode split_mode = light_storage->light_directional_get_split_mode(base);
+	bool overlap = DirectionalShadowSplits::uses_blending(split_mode, light_storage->light_directional_get_blend_splits(base));
 	bool overlap_whole = RSG::light_storage->light_get_param(base, RSE::LIGHT_PARAM_SIZE) > 0.0;
 	int splits = 1;
 	if (shadow_mode == RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS) {
@@ -223,14 +225,13 @@ void DebugEffects::draw_shadow_frustum(RID p_light, const Projection &p_cam_proj
 	// Make sure we've not got bad info coming in.
 	max_distance = MAX(max_distance, min_distance + 0.001);
 	min_distance = MIN(min_distance, max_distance);
-	real_t range = max_distance - min_distance;
 
 	real_t distances[5];
-	distances[0] = min_distance;
-	for (int i = 0; i < splits; i++) {
-		distances[i + 1] = min_distance + RSG::light_storage->light_get_param(base, RSE::LightParam(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET + i)) * range;
-	};
-	distances[splits] = max_distance;
+	real_t manual_offsets[3];
+	for (int i = 0; i < 3; i++) {
+		manual_offsets[i] = RSG::light_storage->light_get_param(base, RSE::LightParam(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET + i));
+	}
+	DirectionalShadowSplits::compute_distances(DirectionalShadowSplits::is_automatic(split_mode), is_orthogonal, splits, min_distance, max_distance, manual_offsets, distances);
 
 	Color colors[4] = {
 		Color(1.0, 0.0, 0.0, 0.1),

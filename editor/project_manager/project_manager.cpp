@@ -2347,7 +2347,7 @@ ProjectManager::ProjectManager() {
 
 		Ref<DirAccess> dir_access = DirAccess::create(DirAccess::AccessType::ACCESS_FILESYSTEM);
 
-		String default_project_path = EDITOR_GET("_default_project_path");
+		String default_project_path = EditorSettings::get_singleton()->has_setting("_default_project_path") ? String(EditorSettings::get_singleton()->get_setting("_default_project_path")) : String();
 		if (!default_project_path.is_empty() && !dir_access->dir_exists(default_project_path)) {
 			Error error = dir_access->make_dir_recursive(default_project_path);
 			if (error != OK) {

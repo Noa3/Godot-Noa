@@ -502,6 +502,140 @@ bool lights_transmittance_setup(vec3 p_hit_pos, vec3 N, vec3 L, float p_light_di
 	return max(r_weight.r, max(r_weight.g, r_weight.b)) > 1e-4;
 }
 
+// Clear coat (BaseMaterial3D clearcoat): the same lobe as the rasterizer. A second, nearly mirror-like GGX layer on the
+// geometric normal (the coat ignores the normal map) with a Kelemen visibility and Schlick Fresnel for an IOR 1.5 coat.
+// Returns the coat's specular times NdotL for one light and the factor the base layer's specular is multiplied with.
+float lights_clearcoat_specular(MaterialProperties material, vec3 L, vec3 V, out float r_base_attenuation) {
+	r_base_attenuation = 1.0;
+	if (material.clearcoat <= 0.0) {
+		return 0.0;
+	}
+	vec3 Ng = material.geometricNormal;
+	vec3 H = normalize(V + L);
+	float LdotH = clamp(dot(L, H), 0.0, 1.0);
+	float ccNdotL = clamp(dot(Ng, L), 0.0, 1.0);
+	float ccNdotH = clamp(dot(Ng, H), 0.0, 1.0);
+	float a = mix(0.001, 0.1, material.clearcoatRoughness);
+	float a2 = a * a;
+	float d = ccNdotH * ccNdotH * (a2 - 1.0) + 1.0;
+	float Dr = a2 / (3.14159265 * d * d);
+	float Gr = clamp(0.25 / (LdotH * LdotH + 1e-4), 0.0, 1.0);
+	float f5 = pow(1.0 - LdotH, 5.0);
+	float Fr = mix(0.04, 1.0, f5) * material.clearcoat;
+	r_base_attenuation = 1.0 - Fr;
+	return Dr * Gr * Fr * ccNdotL;
+}
+
+// Anisotropic GGX specular (BaseMaterial3D anisotropy), the same terms as the rasterizer: an elongated highlight along the
+// tangent. Replaces the isotropic specular of the base layer. Includes NdotL and the multiscatter compensation.
+vec3 lights_anisotropic_specular(MaterialProperties material, vec3 N, vec3 L, vec3 V) {
+	vec3 H = normalize(V + L);
+	float cNdotL = clamp(dot(N, L), 0.0, 1.0);
+	float cNdotV = max(dot(N, V), 1e-4);
+	float cNdotH = clamp(dot(N, H), 0.0, 1.0);
+	float cLdotH = clamp(dot(L, H), 0.0, 1.0);
+	float alpha = material.roughness * material.roughness;
+	float aspect = sqrt(1.0 - material.anisotropy * 0.9);
+	float ax = alpha / aspect;
+	float ay = alpha * aspect;
+	vec3 T = material.anisotropyTangent;
+	vec3 B = material.anisotropyBitangent;
+	float alpha2 = ax * ay;
+	vec3 v = vec3(ay * dot(T, H), ax * dot(B, H), alpha2 * cNdotH);
+	float w2 = alpha2 / max(dot(v, v), 1e-8);
+	float D = alpha2 * w2 * w2 * 0.31830988618;
+	float Lambda_V = cNdotL * length(vec3(ax * dot(T, V), ay * dot(B, V), cNdotV));
+	float Lambda_L = cNdotV * length(vec3(ax * dot(T, L), ay * dot(B, L), cNdotL));
+	float G = clamp(0.5 / max(Lambda_V + Lambda_L, 1e-6), 0.0, 1.0);
+	vec3 f0 = baseColorToSpecularF0(material.baseColor, material.metalness, material.dielectricF0);
+	float f90 = clamp(dot(f0, vec3(50.0 * 0.33)), material.metalness, 1.0);
+	vec3 F = f0 + (vec3(f90) - f0) * pow(1.0 - cLdotH, 5.0);
+	return material.energyCompensation * cNdotL * D * F * G;
+}
+
+// Rim light (BaseMaterial3D rim): the rasterizer adds it to the diffuse light of every light, independent of NdotL,
+// strongest where the surface turns away from the viewer; rough surfaces get a wide soft rim, smooth ones a thin edge.
+vec3 lights_rim_diffuse(MaterialProperties material, vec3 N, vec3 V) {
+	if (material.rim <= 0.0) {
+		return vec3(0.0);
+	}
+	float NdotV = max(dot(N, V), 1e-4);
+	float rim_light = pow(max(1e-4, 1.0 - NdotV), max(0.0, (1.0 - material.roughness) * 16.0));
+	vec3 diffuse_albedo = baseColorToDiffuseReflectance(material.baseColor, material.metalness);
+	return rim_light * material.rim * mix(vec3(1.0), material.baseColor, material.rimTint) * diffuse_albedo;
+}
+
+#ifdef RT_STRAND_HAIR
+// Strand hair lobe of render_mode rt_strand_hair, the same model as StrandHairMaterial's light() in the rasterizer:
+// a Marschner-style R / TT / TRT highlight (Karis' closed form fits of the azimuth terms) and a soft Kajiya-Kay body
+// lifted by `scatter`. The results are in the units of brdf_diffuse / brdf_specular (they replace them; there is no
+// NdotL, the strand direction decides). Indirect light is not affected, like in the rasterizer.
+float lights_hair_gaussian(float p_width, float p_x) {
+	return exp(-0.5 * p_x * p_x / (p_width * p_width)) / (p_width * 2.5066283);
+}
+
+float lights_hair_schlick(float p_f0, float p_c) {
+	float m = 1.0 - clamp(p_c, 0.0, 1.0);
+	float m2 = m * m;
+	return p_f0 + (1.0 - p_f0) * m2 * m2 * m;
+}
+
+void lights_strand_hair(MaterialProperties material, vec3 L, vec3 V, out vec3 r_diffuse, out vec3 r_specular) {
+	vec3 T = normalize(material.hairTangent);
+	float sin_i = clamp(dot(L, T), -1.0, 1.0);
+	float sin_o = clamp(dot(V, T), -1.0, 1.0);
+	float theta_i = asin(sin_i);
+	float theta_o = asin(sin_o);
+	float theta_h = 0.5 * (theta_i + theta_o);
+	float cos_d = cos(0.5 * (theta_i - theta_o));
+	vec3 lp = L - T * sin_i;
+	vec3 vp = V - T * sin_o;
+	float cos_phi = dot(lp, vp) / max(length(lp) * length(vp), 1e-6);
+	float cos_half_phi = sqrt(max(0.5 + 0.5 * cos_phi, 0.0));
+	float cos_i = sqrt(max(1.0 - sin_i * sin_i, 0.0));
+
+	float beta = mix(0.035, 0.35, clamp(material.hairA.x, 0.05, 1.0));
+	// Each strand tilts its cuticle a little differently (strand_variation, strand id in hairC.y).
+	float alpha = radians(material.hairA.y) * (1.0 + 1.2 * material.hairC.x * (fract(material.hairC.y * 53.3 + 0.77) - 0.5));
+	float m_r = lights_hair_gaussian(beta, theta_h + 2.0 * alpha);
+	float m_tt = lights_hair_gaussian(0.5 * beta, theta_h - alpha);
+	float m_trt = lights_hair_gaussian(2.0 * beta, theta_h - 4.0 * alpha);
+
+	float n_r = 0.25 * cos_half_phi;
+	float n_tt = exp(-3.65 * cos_phi - 3.98);
+	float n_trt = exp(17.0 * cos_phi - 16.78);
+
+	float f_r = lights_hair_schlick(0.0465, cos_d * cos_half_phi);
+	vec3 trans = pow(max(material.baseColor, vec3(0.002)), vec3(0.8 / max(cos_d, 0.2)));
+	float f_in = lights_hair_schlick(0.0465, cos_d * 0.5);
+	vec3 a_tt = trans * (1.0 - f_r) * (1.0 - f_r);
+	vec3 a_trt = trans * trans * (1.0 - f_r) * (1.0 - f_r) * f_in;
+
+	float inv_cos2 = 1.0 / max(cos_d * cos_d, 0.05);
+	vec3 spec = vec3(f_r * m_r * n_r * material.hairA.z * 4.0);
+	spec += a_tt * m_tt * n_tt * material.hairA.w;
+	spec += a_trt * m_trt * n_trt * material.hairB.x;
+	spec *= inv_cos2 * cos_i;
+	// Baked occlusion (vertex colour alpha) scales every light term.
+	r_specular = spec * ONE_OVER_PI * material.hairC.z;
+
+	float kk = mix(cos_i, 1.0, material.hairB.z);
+	r_diffuse = material.baseColor * (material.hairB.y * kk * ONE_OVER_PI * material.hairC.z);
+}
+
+// Shadow ray direction of a strand. The ribbon stands in for a round strand that no light can hide behind itself, so a
+// ray that leaves a hair ribbon at a grazing angle on the far side of its plane (a light in the plane of the ribbon, the
+// jitter of a soft light) would hit the ribbon it starts on and drop about half of the light. Such rays are bent to
+// lie just above the plane; rays that clearly cross it (light behind the strand) are not touched.
+vec3 lights_hair_shadow_dir(MaterialProperties material, vec3 L) {
+	float d = dot(material.geometricNormal, L);
+	if (d < 0.0 && d > -0.1) {
+		L = normalize(L + material.geometricNormal * (0.002 - d));
+	}
+	return L;
+}
+#endif // RT_STRAND_HAIR
+
 // Unweighted contribution of one omni or spot light, one shadow ray.
 vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V, MaterialProperties material,
 		inout uint rng_state, bool is_indirect_bounce, uint p_receiver_shadow_mask) {
@@ -552,7 +686,18 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 
 	vec3 shadow_origin = hit_pos;
 	lights_translucent_shadow_start(shadow_origin, L, shadow_dist, N, material);
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_dist, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_dir = L;
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		shadow_dir = lights_hair_shadow_dir(material, L);
+	}
+#endif
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, shadow_dir, shadow_dist, p_receiver_shadow_mask, rng_state);
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		shadow_transmittance = mix(shadow_transmittance, vec3(1.0), material.hairB.w); // shadow_leak
+	}
+#endif
 
 	vec3 transmit_weight, transmit_origin;
 	float transmit_dist;
@@ -564,6 +709,9 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 	// Evaluate BRDF (diffuse incl. backlight, specular separately for specular_amount control).
 	vec3 brdf_diffuse, brdf_specular;
 	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);
+	if (material.anisotropy != 0.0) {
+		brdf_specular = lights_anisotropic_specular(material, N, L, V);
+	}
 
 	// Distance attenuation.
 	LightSample ls_atten;
@@ -571,7 +719,15 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 	float atten = lights_get_attenuation(ls_atten, light.inv_max_range, light.attenuation) * spot_atten;
 
 	float spec_mul = lights_get_specular_multiplier(light.specular_amount, material.roughness);
-	vec3 brdf_value = brdf_diffuse + brdf_specular * spec_mul;
+	float cc_base_attenuation;
+	float cc_specular = lights_clearcoat_specular(material, L, V, cc_base_attenuation);
+	vec3 brdf_value = brdf_diffuse + lights_rim_diffuse(material, N, V) + (brdf_specular * cc_base_attenuation + cc_specular) * spec_mul;
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		lights_strand_hair(material, L, V, brdf_diffuse, brdf_specular);
+		brdf_value = brdf_diffuse + brdf_specular;
+	}
+#endif
 
 	float indirect_mul = is_indirect_bounce ? light.indirect_energy : 1.0;
 
@@ -586,14 +742,29 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 	float light_pdf;
 	vec3 L = lights_sample_cone(ls, rand2(rng_state), light_pdf);
 
-	if (dot(N, L) <= 0.0 && !godotShadesBackfacingLight(material)) {
+	bool shades_backfacing = godotShadesBackfacingLight(material);
+#ifdef RT_STRAND_HAIR
+	shades_backfacing = shades_backfacing || material.hairStrand; // A strand is lit from every side.
+#endif
+	if (dot(N, L) <= 0.0 && !shades_backfacing) {
 		return vec3(0.0);
 	}
 
 	vec3 shadow_origin = hit_pos;
 	float shadow_max = ls.max_distance;
 	lights_translucent_shadow_start(shadow_origin, L, shadow_max, N, material);
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_max, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_dir = L;
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		shadow_dir = lights_hair_shadow_dir(material, L);
+	}
+#endif
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, shadow_dir, shadow_max, p_receiver_shadow_mask, rng_state);
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		shadow_transmittance = mix(shadow_transmittance, vec3(1.0), material.hairB.w); // shadow_leak
+	}
+#endif
 
 	vec3 transmit_weight, transmit_origin;
 	float transmit_dist;
@@ -604,9 +775,20 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 
 	vec3 brdf_diffuse, brdf_specular;
 	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);
+	if (material.anisotropy != 0.0) {
+		brdf_specular = lights_anisotropic_specular(material, N, L, V);
+	}
 
 	float spec_mul = lights_get_specular_multiplier(light.specular_amount, material.roughness);
-	vec3 brdf_value = brdf_diffuse + brdf_specular * spec_mul;
+	float cc_base_attenuation;
+	float cc_specular = lights_clearcoat_specular(material, L, V, cc_base_attenuation);
+	vec3 brdf_value = brdf_diffuse + lights_rim_diffuse(material, N, V) + (brdf_specular * cc_base_attenuation + cc_specular) * spec_mul;
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		lights_strand_hair(material, L, V, brdf_diffuse, brdf_specular);
+		brdf_value = brdf_diffuse + brdf_specular;
+	}
+#endif
 
 	float indirect_mul = is_indirect_bounce ? light.indirect_energy : 1.0;
 

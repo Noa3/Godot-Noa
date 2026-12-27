@@ -295,8 +295,27 @@ struct MaterialProperties {
 	float transmittanceDepth;
 	float transmittanceBoost;
 	bool transmittanceSkin; // SSS skin profile instead of a single Gaussian.
+	float clearcoat; // Clear coat layer strength (raster CLEARCOAT), 0 = off.
+	float clearcoatRoughness;
+	float3 geometricNormal; // The coat ignores the normal map, like raster.
+	float rim; // Rim light strength (raster RIM), 0 = off.
+	float rimTint;
+	float glassIor; // Index of refraction of a glass surface, 0 = not glass.
+	float3 glassTint; // Albedo of the glass, applied to light that enters it.
+	float anisotropy; // Raster ANISOTROPY, 0 = off.
+	float3 anisotropyTangent; // Tangent and bitangent of the anisotropic lobe (flow applied), world space.
+	float3 anisotropyBitangent;
+	float burleyEnergy; // 1 = remove the surplus of the Burley term like the rasterizer (rendering/shading/burley_diffuse/energy_conserving), see godotBurleyEnergyFactor().
+	float sssStrength; // Subsurface scattering strength (SSS_STRENGTH / subsurface_scattering_strength), 0 = off. Smooths the diffuse term, see evalCombinedBRDFSeparate().
 	uint diffuseMode; // GODOT_DIFFUSE_*
 	uint specularMode; // GODOT_SPECULAR_*
+#ifdef RT_STRAND_HAIR
+	bool hairStrand; // render_mode rt_strand_hair: direct lights use the strand hair lobe.
+	float4 hairA; // primary roughness, cuticle tilt (degrees), primary strength, transmission strength
+	float4 hairB; // secondary strength, diffuse strength, scatter, shadow leak
+	float4 hairC; // strand variation, strand id, occlusion factor
+	float3 hairTangent; // Strand direction, root to tip, world space.
+#endif
 };
 
 // Data needed to evaluate BRDF (surface and material properties at given point + configuration of light and normal vectors)
@@ -933,12 +952,22 @@ float3 evalMicrofacet(const BrdfData data) {
 
 // Diffuse BRDF times NdotL, without albedo. 'NdotL' is unclamped so lambert wrap
 // and toon can reach past the terminator.
-float godotDiffuseNdotL(const BrdfData data, float NdotL, uint diffuseMode) {
+float godotBurleyEnergyFactor(float NdotV, float roughness) {
+	// Same fit as burley_energy_factor() in scene_forward_lights_inc.glsl (docs/godot-noa/BURLEY_DIFFUSE.md).
+	float m = 1.0f - NdotV;
+	float r2 = roughness * roughness;
+	float r3 = r2 * roughness;
+	float excess = r2 * (0.040407f + m * (-0.432478f + m * (1.483155f + m * -1.079206f))) +
+			r3 * (-0.005736f + m * (0.546971f + m * (-2.208877f + m * 2.239156f)));
+	return 1.0f / (1.0f + max(excess, 0.0f));
+}
+
+float godotDiffuseNdotL(const BrdfData data, float NdotL, uint diffuseMode, float burleyEnergy) {
 	float cNdotL = max(NdotL, 0.0f);
 	float r = data.roughness;
 	switch (diffuseMode) {
 		case GODOT_DIFFUSE_BURLEY:
-			return disneyDiffuse(data) * cNdotL * ONE_OVER_PI;
+			return disneyDiffuse(data) * cNdotL * ONE_OVER_PI * (burleyEnergy > 0.0f ? godotBurleyEnergyFactor(max(data.NdotV, 0.0f), r) : 1.0f);
 		case GODOT_DIFFUSE_LAMBERT_WRAP: {
 			float opRoughness = 1.0f + r;
 			return max(0.0f, (NdotL + r) / (opRoughness * opRoughness)) * ONE_OVER_PI;
@@ -977,7 +1006,7 @@ float3 godotSpecularNdotL(const BrdfData data, uint specularMode, float3 energyC
 
 // True when a light behind the shading normal can still contribute.
 bool godotShadesBackfacingLight(MaterialProperties material) {
-	return any(greaterThan(material.backlight, float3(0.0f, 0.0f, 0.0f))) || material.transmittanceColor.a > 0.0f ||
+	return any(greaterThan(material.backlight, float3(0.0f, 0.0f, 0.0f))) || material.sssStrength > 0.0f || material.transmittanceColor.a > 0.0f || material.rim > 0.0f ||
 			material.diffuseMode == GODOT_DIFFUSE_LAMBERT_WRAP || material.diffuseMode == GODOT_DIFFUSE_TOON ||
 			material.specularMode == GODOT_SPECULAR_TOON;
 }
@@ -1113,9 +1142,20 @@ BrdfData prepareBRDFData(float3 N, float3 L, float3 V, MaterialProperties materi
 void evalCombinedBRDFSeparate(float3 N, float3 L, float3 V, MaterialProperties material, OUT_PARAMETER(float3) outDiffuse, OUT_PARAMETER(float3) outSpecular) {
 	// Uses shading normal N for all BRDF math.
 	const BrdfData data = prepareBRDFData(N, L, V, material);
-	float diffuseNdotL = godotDiffuseNdotL(data, dot(N, L), material.diffuseMode);
+	float diffuseNdotL = godotDiffuseNdotL(data, dot(N, L), material.diffuseMode, material.burleyEnergy);
 	float3 backlit = material.backlight * (ONE_OVER_PI - diffuseNdotL);
-	outDiffuse = data.diffuseReflectance * (float3(diffuseNdotL, diffuseNdotL, diffuseNdotL) + backlit);
+	float3 diffuseTerm = float3(diffuseNdotL, diffuseNdotL, diffuseNdotL);
+	if (material.sssStrength > 0.0f) {
+		// Stand-in for the rasterizer's screen-space blur of the diffuse light: part of the diffuse term is replaced by a
+		// wrapped version of it on the smooth (interpolated vertex) normal, so light reaches past the terminator and
+		// pore-scale normal-map shading is softened. Red wraps further than blue in skin. The wrap is normalised (it has
+		// the same mean over all light directions as Lambert), so the surface does not get brighter, light only moves.
+		const float3 wrap = material.transmittanceSkin ? float3(0.7f, 0.35f, 0.2f) : float3(0.4f, 0.4f, 0.4f);
+		const float c = dot(material.geometricNormal, L);
+		const float3 wrapped = max(float3(0.0f, 0.0f, 0.0f), (float3(c, c, c) + wrap) / (1.0f + wrap)) / (1.0f + wrap) * ONE_OVER_PI;
+		diffuseTerm = mix(diffuseTerm, wrapped, clamp(0.5f * material.sssStrength, 0.0f, 0.8f));
+	}
+	outDiffuse = data.diffuseReflectance * (diffuseTerm + backlit);
 	outSpecular = godotSpecularNdotL(data, material.specularMode, material.energyCompensation);
 }
 

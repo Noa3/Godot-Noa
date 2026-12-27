@@ -2876,6 +2876,9 @@
 		<constant name="SUPPORTS_DRAW_INDIRECT_COUNT" value="19" enum="Features">
 			Support for indirect draws whose draw count is read from a GPU buffer, see [method draw_list_draw_indirect_count].
 		</constant>
+		<constant name="SUPPORTS_DEPTH_CLAMP" value="20" enum="Features">
+			Support for [member RDPipelineRasterizationState.enable_depth_clamp]. When enabled, geometry in front of the near plane or behind the far plane is clamped to the depth range instead of being clipped.
+		</constant>
 		<constant name="LIMIT_MAX_BOUND_UNIFORM_SETS" value="0" enum="Limit">
 			Maximum number of uniform sets that can be bound at a given time.
 		</constant>

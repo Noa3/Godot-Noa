@@ -613,6 +613,7 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 	raster_state.cull_mode = p_pipeline_key.cull_mode;
 	raster_state.front_face = p_pipeline_key.front_face;
 	raster_state.wireframe = wireframe || p_pipeline_key.wireframe;
+	raster_state.enable_depth_clamp = p_pipeline_key.depth_clamp;
 
 	if (p_pipeline_key.version == PIPELINE_VERSION_RT_CAPTURE) {
 		// One point per vertex; the vertex stage stores its output and nothing is rasterized.

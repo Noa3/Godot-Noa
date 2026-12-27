@@ -143,7 +143,20 @@ the head follows a little later, and small head gestures (tilt, nod, shake) betw
 `look_x`, `look_y`, `angle_x`, `angle_y`, `angle_z`, rests while the mouse is followed or a motion plays, and takes back what it
 added when it is switched off. `calm_idle_amount` scales it.
 
+`PuppeteerFigure.random_seed` (0 by default = random, as before) makes the random blink times and the calm idle repeatable: two figures with the
+same non-zero seed blink and glance at the same moments, which is what you want for tests and recorded clips.
+
 The method follows layered-avatar-studio (MIT); the copyright notices and the licence text are in `THIRD_PARTY_NOTICES.md`.
+
+## Building figures with an AI agent
+
+Optional: `skills/create-figure/SKILL.md` is a skill for your own AI agent and `editor/puppet_cli.gd` the command line it uses (import layers from PNGs or a PSD,
+presets, key shapes, chains, check, render). See `docs/godot-noa/PUPPETEER.md`. Nothing of it is part of an exported game.
+
+## Check deformation
+
+Studio menu Rig > "Check deformation..." (or `editor/check_cli.gd` on the command line, see `docs/godot-noa/PUPPETEER.md`) poses the figure into stress poses and
+its motions and reports triangles that turn inside out, stretch, crush or jitter, per layer and with the pose that causes it.
 
 ## Chain physics: hair, skirts, tails
 

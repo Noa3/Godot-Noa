@@ -2165,6 +2165,14 @@
 				If [code]true[/code], this directional light will blend between shadow map splits resulting in a smoother transition between them. Equivalent to [member DirectionalLight3D.directional_shadow_blend_splits].
 			</description>
 		</method>
+		<method name="light_directional_set_split_mode">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="mode" type="int" enum="RenderingServer.LightDirectionalSplitMode" />
+			<description>
+				Sets how the shadow split distances of this directional light are chosen. Equivalent to [member DirectionalLight3D.directional_shadow_split_mode].
+			</description>
+		</method>
 		<method name="light_directional_set_shadow_mode">
 			<return type="void" />
 			<param index="0" name="light" type="RID" />
@@ -5231,6 +5239,15 @@
 		</constant>
 		<constant name="LIGHT_DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS" value="2" enum="LightDirectionalShadowMode">
 			Use 4 splits for shadow projection when using directional light.
+		</constant>
+		<constant name="LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT" value="0" enum="LightDirectionalSplitMode">
+			Follow [member ProjectSettings.rendering/lights_and_shadows/directional_shadow/automatic_splits].
+		</constant>
+		<constant name="LIGHT_DIRECTIONAL_SPLIT_MANUAL" value="1" enum="LightDirectionalSplitMode">
+			Split distances are the fractions set with [method light_set_param].
+		</constant>
+		<constant name="LIGHT_DIRECTIONAL_SPLIT_AUTOMATIC" value="2" enum="LightDirectionalSplitMode">
+			Split distances are computed from the camera and the shadow distance, and the splits always blend.
 		</constant>
 		<constant name="LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY" value="0" enum="LightDirectionalSkyMode">
 			Use DirectionalLight3D in both sky rendering and scene lighting.

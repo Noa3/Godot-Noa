@@ -1,0 +1,16 @@
+; Godot-Noa test: GPU time per pass for representative 3D scenes (see docs/godot-noa/FRAME_REUSE.md)
+config_version=5
+
+[application]
+
+config/name="Frame cost"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+
+[rendering]
+
+rendering_device/vsync/frame_queue_size=2

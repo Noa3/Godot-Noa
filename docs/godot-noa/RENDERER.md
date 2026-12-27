@@ -243,12 +243,15 @@ Was geändert wurde:
 - `scene_forward_mobile.glsl`: Der Vertex-Shader addiert `gl_InstanceIndex` zum Basisindex (nicht bei MultiMesh), gibt den Index als
   flachen Wert (`instance_index_interp`, Location 10) an den Fragment-Shader weiter, und der liest alle Objektdaten damit.
   Instanz-Uniforms in Nutzer-Shadern verwenden denselben Wert (`scene_shader_forward_mobile.cpp`).
+- Lightmaps: Slice, UV-Rechteck und Index stehen je Instanz im Instanzpuffer, Objekte mit verschiedenen Slices derselben Lightmap-Textur
+  werden also zusammengefasst. Die Lightmap-Textur selbst wird über einen Index in ein Texturfeld gewählt; weil mobile GPUs diesen Index
+  innerhalb eines Aufrufs einheitlich brauchen können, werden Elemente mit verschiedenen Lightmap-Texturen nie zusammen gezeichnet.
 - Projekteinstellung `rendering/limits/forward_mobile/merge_identical_instances` (Standard an). Aus = altes Verhalten.
 
 Geprüft (Software-Vulkan): Szene `mixed` (400 Objekte, 6 Materialien, gespiegelte Kopien, Transparenz, 16 Omni- und 8 Spot-Lichter,
 4 mit Schatten): Mobile mit und ohne Zusammenfassen ergibt ein **pixelgleiches** Bild; Aufrufe 396 → 328, Schattenaufrufe 379 → 305.
 Ebenso Forward+ unverändert. Nicht geprüft: echte GPU, Android (Mali, Adreno), Multiview/XR, Partikel-Trails, Punktgröße-Emulation,
-Lightmaps und Decals im `mixed`-Test (nicht enthalten).
+Decals im `mixed`-Test (nicht enthalten). Lightmaps: Szene `tests/lightmap_batching` (Zweig `claude/lightmap-batching`, Cloud, Software-Vulkan) mit 1300 Objekten, jede Lightmap-Schicht andere Farbe: Mobile mit und ohne Zusammenfassen **pixelgleich**; eine Lightmap-Textur 1300 → 34 Aufrufe, 5 Texturen 1300 → 278, keine Lightmap 1300 → 34 (Forward+ 34).
 
 Auf Noas PC prüfen: `renderer_budget.sh` für Mobile vor und nach (Einstellung aus/an, siehe unten), `mixed` mit `--out` in beiden
 Fällen vergleichen, eine Szene mit LightmapGI, Decals und Skelett-Meshes (zum Beispiel die Vorlage `3d_light`) ansehen.

@@ -29,10 +29,11 @@ func _initialize() -> void:
 	check(not studio._layers_hint.visible and not studio._layers_info.text.contains("left"), "the Layers page does not talk about a list when there is none: %s" % studio._layers_info.text)
 	check(studio._nav.active_steps() == ["layers"], "exactly one step looks active: %s" % str(studio._nav.active_steps()))
 	check(studio._speak_btn.disabled, "the sample cannot be spoken without a figure")
+	check(not studio._side.visible and not studio._tree_box.visible, "no side panel and no layer list while no figure is open")
 
 	check(studio.open_figure("res://addons/puppeteer/demo/hana/hana.puppet"), "Hana opens")
 	await process_frame
-	check(not studio._start.visible, "the start screen goes away when a figure is open")
+	check(not studio._start.visible and studio._side.visible, "the start screen goes away when a figure is open")
 	check(not studio._next_btns[0].disabled and studio._psd_btn.text.begins_with("Update from "), "with a figure Next is on and the button names the source: %s" % studio._psd_btn.text)
 	check(studio._layers_info.text.begins_with("21 layers") or studio._layers_info.text.contains("layers"), "the Layers page tells what it has: %s" % studio._layers_info.text)
 
@@ -109,6 +110,8 @@ func _initialize() -> void:
 	studio.motion_panel._show_selected()
 	check(not studio.motion_panel._details.visible and not studio.motion_panel.timeline_box.visible, "without a selected motion the details and the timeline are folded away")
 
+	var mp = studio.motion_panel
+	check(mp._name_edit.placeholder_text.length() <= 14, "the placeholder of the name field is short: %s" % mp._name_edit.placeholder_text)
 	# the Test step: life runs only there
 	var f: PuppeteerFigure = studio.view.figure
 	check(not f.preview_life and not f.calm_idle and not f.auto_blink, "no life outside the Test step")
@@ -134,6 +137,20 @@ func _initialize() -> void:
 	await process_frame
 	var panel_w: float = studio._nav.size.x
 	check(studio._nav.get_combined_minimum_size().x <= panel_w + 1.0, "the step buttons fit the side panel (%.0f of %.0f)" % [studio._nav.get_combined_minimum_size().x, panel_w])
+	# the figure is fitted again when the view changes size, until the person zooms
+	studio._nav.select("layers")
+	studio.view.frame_figure()
+	var zoom0: float = studio.view.zoom
+	studio.size = Vector2(1280, 560)
+	await process_frame
+	await process_frame
+	check(not is_equal_approx(studio.view.zoom, zoom0) and not studio.view.user_view, "a smaller view fits the figure again: %.3f -> %.3f" % [zoom0, studio.view.zoom])
+	studio.view.user_view = true
+	var zoom1: float = studio.view.zoom
+	studio.size = Vector2(1280, 720)
+	await process_frame
+	await process_frame
+	check(is_equal_approx(studio.view.zoom, zoom1), "after the person zoomed, the view keeps its zoom")
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 

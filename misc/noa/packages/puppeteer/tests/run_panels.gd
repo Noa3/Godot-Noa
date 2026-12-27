@@ -124,6 +124,15 @@ func test_panels() -> void:
 	mp._timeline.time = 2.0
 	mp._on_key_here()
 	check((doc.document["motions"][3]["curves"][0]["keys"] as Array).size() == 2 and mp._curves.item_count == 1, "second key; the list shows the curve")
+	var curve_param := String(doc.document["motions"][3]["curves"][0]["param"])
+	var shown_name := String(doc.find_parameter(curve_param).get("name", curve_param))
+	check(mp._curves.get_item_text(0).begins_with(shown_name) and mp._curves.get_item_icon(0) != null, "the curve list shows the slider name and a colour dot: %s" % mp._curves.get_item_text(0))
+	check(PuppeteerTimelineView.color_of(curve_param) != PuppeteerTimelineView.color_of(curve_param + "x"), "other sliders get other colors")
+	mp.show_ids = true
+	mp.refresh()
+	check(shown_name == curve_param or mp._curves.get_item_text(0).contains("(%s)" % curve_param), "Advanced adds the raw id")
+	mp.show_ids = false
+	mp.refresh()
 	mp._timeline.size = Vector2(300, 110)
 	mp._timeline.set_motion(doc.document["motions"][3], mp._ranges())
 	# mouse on the timeline moves the playhead and the figure

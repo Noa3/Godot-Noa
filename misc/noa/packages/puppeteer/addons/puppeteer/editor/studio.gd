@@ -68,6 +68,7 @@ var _timer: Timer
 var _rig_menu: MenuButton
 var _iki_dialog: FileDialog
 var _tree_box: VBoxContainer
+var _side: VBoxContainer # the side panel: steps and pages (not shown without a figure)
 var _list_btn: Button # shows or hides the layer list (Layers and Rig steps only)
 var _max_btn: Button
 var _centre: VBoxContainer # the figure with the motion timeline below it
@@ -165,6 +166,7 @@ func _init() -> void:
 	_centre.add_child(view)
 	_build_start_screen()
 	var side := VBoxContainer.new()
+	_side = side
 	side.custom_minimum_size = Vector2(300, 0)
 	inner.add_child(side)
 	_nav = PuppeteerStepNav.new()
@@ -341,17 +343,25 @@ func _apply_advanced() -> void:
 		_groups_check.set_pressed_no_signal(false)
 	for c in _advanced_nodes:
 		c.visible = _advanced
+	if motion_panel != null:
+		motion_panel.show_ids = _advanced
+		motion_panel.refresh()
 
 
 # ---------------------------------------------------------------------------------------------------------------
 # The start screen and the pages of the side panel
 
 func _build_start_screen() -> void:
+	var scroll := ScrollContainer.new() # scrolls where the window is too small for the whole start screen
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	view.add_child(scroll)
+	_start = scroll
 	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.mouse_filter = Control.MOUSE_FILTER_PASS
-	view.add_child(center)
-	_start = center
+	scroll.add_child(center)
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.12, 0.13, 0.15, 1.0)
@@ -362,7 +372,7 @@ func _build_start_screen() -> void:
 	panel.add_theme_stylebox_override("panel", style)
 	center.add_child(panel)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(420, 0)
+	box.custom_minimum_size = Vector2(400, 0)
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
 	var title := Label.new()
@@ -569,9 +579,11 @@ static func make_sample() -> AudioStreamWAV:
 ## below the figure on the Motions page.
 func _update_layout() -> void:
 	var step := _nav.current_step() if _nav != null else ""
-	var list_step := step == "layers" or step == "rig"
+	var has := document != null
+	var list_step := has and (step == "layers" or step == "rig")
 	_list_btn.visible = list_step
 	_tree_box.visible = list_step and _list_btn.button_pressed
+	_side.visible = has # the start screen gets the whole width
 	motion_panel.timeline_active = _nav.current_page() == motion_panel.get_parent()
 
 
@@ -1058,6 +1070,7 @@ func _refresh_buttons() -> void:
 	_psd_btn.disabled = not has or document.get_psd_path() == ""
 	if _start != null:
 		_start.visible = not has
+		_update_layout()
 	if _layers_info != null:
 		_layers_info.text = _layers_summary()
 		_layers_hint.visible = has

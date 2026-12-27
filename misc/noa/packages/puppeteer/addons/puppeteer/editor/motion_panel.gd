@@ -32,6 +32,8 @@ var timeline_active := true:
 	set(v):
 		timeline_active = v
 		_update_timeline_visible()
+## True shows the raw slider ids beside their names (the Studio's Advanced switch).
+var show_ids := false
 var _details: VBoxContainer
 
 
@@ -50,7 +52,8 @@ func _init() -> void:
 	row.add_child(_button("Remove", "Remove the selected motion", _on_remove))
 	add_child(row)
 	_name_edit = LineEdit.new()
-	_name_edit.placeholder_text = "name of a new motion, for example wave"
+	_name_edit.placeholder_text = "New motion"
+	_name_edit.tooltip_text = "Type a name for a new motion (for example wave), then press Add"
 	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var new_row := HBoxContainer.new()
 	new_row.add_child(_name_edit)
@@ -102,6 +105,16 @@ func _init() -> void:
 	crow.add_child(_button("Remove key", "Remove the selected key of the selected curve", _on_remove_key))
 	crow.add_child(_button("Remove curve", "Remove the selected curve", _on_remove_curve))
 	_details.add_child(crow)
+
+
+## A small round picture in [param colour]: the dot in front of a curve in the list, the colour of its line in the timeline.
+func _dot(colour: Color) -> Texture2D:
+	var img := Image.create(14, 14, false, Image.FORMAT_RGBA8)
+	for y in 14:
+		for x in 14:
+			if Vector2(x + 0.5, y + 0.5).distance_to(Vector2(7, 7)) <= 6.0:
+				img.set_pixel(x, y, colour)
+	return ImageTexture.create_from_image(img)
 
 
 func _update_timeline_visible() -> void:
@@ -186,8 +199,13 @@ func _show_selected() -> void:
 	var keep := _selected_meta(_curves)
 	_curves.clear()
 	for c: Dictionary in m.get("curves", []):
-		_curves.add_item("%s   (%d keys)" % [c["param"], (c["keys"] as Array).size()])
-		_curves.set_item_metadata(_curves.item_count - 1, String(c["param"]))
+		var pid := String(c["param"])
+		var def := document.find_parameter(pid)
+		var label := String(def.get("name", pid))
+		if show_ids and label != pid:
+			label += "  (%s)" % pid
+		_curves.add_item("%s   (%d keys)" % [label, (c["keys"] as Array).size()], _dot(PuppeteerTimelineView.color_of(pid)))
+		_curves.set_item_metadata(_curves.item_count - 1, pid)
 	_select_by_meta(_curves, keep)
 	_building = false
 	_show_curve()

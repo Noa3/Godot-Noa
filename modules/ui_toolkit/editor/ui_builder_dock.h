@@ -224,6 +224,7 @@ class UIBuilderDock : public EditorDock {
 	void _update_rules();
 
 	// Drag and drop.
+	bool _resolve_drop(const Point2 &p_position, int &r_parent, int &r_position) const;
 	Variant _hierarchy_drag(const Point2 &p_position, Control *p_from);
 	bool _hierarchy_can_drop(const Point2 &p_position, const Variant &p_data, Control *p_from) const;
 	void _hierarchy_drop(const Point2 &p_position, const Variant &p_data, Control *p_from);

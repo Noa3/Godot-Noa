@@ -396,6 +396,7 @@ void UIBuilderDock::_rebuild_hierarchy() {
 			TreeItem *item = hierarchy->create_item(e.parent);
 			item->set_text(0, _node_label(e.node));
 			item->set_metadata(0, e.node);
+			item->set_accept_children(true); // Needed for the tree to offer drop positions.
 			item->set_icon(0, get_editor_theme_icon(_icon_for_tag(_node(e.node)->tag)));
 			const String tag = _node(e.node)->tag;
 			if (tag == "Style" || tag == "Template") {
@@ -1421,6 +1422,8 @@ void UIBuilderDock::show_tab(int p_tab) {
 /* Drag and drop */
 
 Variant UIBuilderDock::_hierarchy_drag(const Point2 &p_position, Control *p_from) {
+	// The tree clears its drop mode when a drag ends, so it is set again at the start of every drag.
+	hierarchy->set_drop_mode_flags(Tree::DROP_MODE_INBETWEEN | Tree::DROP_MODE_ON_ITEM);
 	TreeItem *item = hierarchy->get_item_at_position(p_position);
 	if (item == nullptr || int(item->get_metadata(0)) == 0) {
 		return Variant();
@@ -1434,6 +1437,35 @@ Variant UIBuilderDock::_hierarchy_drag(const Point2 &p_position, Control *p_from
 	return d;
 }
 
+bool UIBuilderDock::_resolve_drop(const Point2 &p_position, int &r_parent, int &r_position) const {
+	TreeItem *item = hierarchy->get_item_at_position(p_position);
+	if (item == nullptr || _node(item->get_metadata(0)) == nullptr) {
+		return false;
+	}
+	const int section = hierarchy->get_drop_section_at_position(p_position);
+	if (section < -1 || section > 2) {
+		return false;
+	}
+	const int target = item->get_metadata(0);
+	const bool container = _is_container(_node(target)->tag);
+	r_position = -1;
+	if (target == 0) {
+		r_parent = 0;
+		r_position = section == 2 ? 0 : -1;
+	} else if (container && section == 0) {
+		r_parent = target;
+	} else if (container && section == 2) {
+		r_parent = target;
+		r_position = 0;
+	} else {
+		// Next to the item, in its parent.
+		r_parent = _node(target)->parent;
+		const int at = _node(r_parent)->children.find(target);
+		r_position = section < 0 ? at : at + 1;
+	}
+	return true;
+}
+
 bool UIBuilderDock::_hierarchy_can_drop(const Point2 &p_position, const Variant &p_data, Control *p_from) const {
 	if (asset.is_null() || p_data.get_type() != Variant::DICTIONARY) {
 		return false;
@@ -1443,41 +1475,22 @@ bool UIBuilderDock::_hierarchy_can_drop(const Point2 &p_position, const Variant 
 	if (type != "uitk_node" && type != "uitk_library") {
 		return false;
 	}
-	TreeItem *item = hierarchy->get_item_at_position(p_position);
-	if (item == nullptr) {
+	int parent = 0, position = -1;
+	if (!_resolve_drop(p_position, parent, position)) {
 		return false;
-	}
-	const int target = item->get_metadata(0);
-	const int section = hierarchy->get_drop_section_at_position(p_position);
-	int parent = target;
-	if (target == 0 || (section == 0 && _is_container(_node(target)->tag))) {
-		parent = target;
-	} else {
-		parent = _node(target)->parent;
 	}
 	if (type == "uitk_node") {
 		const int moved = d["node"];
-		return moved > 0 && moved < asset->get_node_count() && !asset->is_in_subtree(parent, moved) && moved != target;
+		return moved > 0 && moved < asset->get_node_count() && !asset->is_in_subtree(parent, moved);
 	}
 	return true;
 }
 
 void UIBuilderDock::_hierarchy_drop(const Point2 &p_position, const Variant &p_data, Control *p_from) {
-	TreeItem *item = hierarchy->get_item_at_position(p_position);
-	if (item == nullptr) {
-		return;
-	}
 	const Dictionary d = p_data;
-	const int target = item->get_metadata(0);
-	const int section = hierarchy->get_drop_section_at_position(p_position);
-	int parent = target;
-	int position = -1;
-	if (target == 0 || (section == 0 && _is_container(_node(target)->tag))) {
-		parent = target;
-	} else {
-		parent = _node(target)->parent;
-		const int at = _node(parent)->children.find(target);
-		position = section < 0 ? at : at + 1;
+	int parent = 0, position = -1;
+	if (!_resolve_drop(p_position, parent, position)) {
+		return;
 	}
 	if (String(d["type"]) == "uitk_node") {
 		const int moved = d["node"];
@@ -1491,6 +1504,7 @@ void UIBuilderDock::_hierarchy_drop(const Point2 &p_position, const Variant &p_d
 }
 
 Variant UIBuilderDock::_library_drag(const Point2 &p_position, Control *p_from) {
+	hierarchy->set_drop_mode_flags(Tree::DROP_MODE_INBETWEEN | Tree::DROP_MODE_ON_ITEM);
 	TreeItem *item = library->get_item_at_position(p_position);
 	if (item == nullptr || String(item->get_metadata(0)).is_empty()) {
 		return Variant();

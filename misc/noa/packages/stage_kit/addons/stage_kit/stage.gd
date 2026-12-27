@@ -43,6 +43,7 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 				env.background_energy_multiplier = 4.0
 			else:
 				mat.set_shader_parameter("radiance_scale", 1.0)
+				mat.set_shader_parameter("encode_srgb", _is_compatibility())
 			env.sky = Sky.new()
 			env.sky.sky_material = mat
 			# The lights of the "room" are hidden behind a plain colour: a BG_SKY background could not be
@@ -67,16 +68,17 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 			mat.shader = load(DIR + "shaders/stage_sky_day.gdshader")
 			mat.set_shader_parameter("clouds", clouds)
 			mat.set_shader_parameter("encode_srgb", _is_compatibility())
+			mat.set_shader_parameter("view_gain", 1.0 / COMPAT_DAY_EXPOSURE if _is_compatibility() else 1.0)
 			if dusk:
 				mat.set_shader_parameter("horizon", Color(1.0, 0.55, 0.3))
 				mat.set_shader_parameter("zenith", Color(0.15, 0.2, 0.5))
 			env.sky = Sky.new()
 			env.sky.sky_material = mat
 			env.background_mode = Environment.BG_SKY
-			env.tonemap_exposure = options.get("exposure", 0.9) * (0.7 if _is_compatibility() else 1.0) # Compatibility does not tonemap the sky and lights the sun-lit ground brighter
-			env.ambient_light_energy = options.get("ambient", 0.25)
+			env.tonemap_exposure = options.get("exposure", 0.9) * (COMPAT_DAY_EXPOSURE if _is_compatibility() else 1.0) # Compatibility lights the sun-lit ground brighter
+			env.ambient_light_energy = options.get("ambient", 0.18)
 			env.fog_enabled = true
-			env.fog_density = options.get("fog", 0.0012)
+			env.fog_density = options.get("fog", 0.0008)
 			env.fog_aerial_perspective = 0.55
 			env.fog_sky_affect = 0.0 # the default (1.0) paints the whole sky in the fog colour
 			env.ssr_enabled = _has_screen_space_effects()
@@ -88,7 +90,7 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 			env.ambient_light_color = Color(0.45, 0.55, 0.85)
 			env.ambient_light_energy = options.get("ambient", 1.1)
 			env.tonemap_exposure = options.get("exposure", 1.0)
-			glow = {"intensity": 1.0, "threshold": 0.5, "first_level": 2, "compat_gain": 2.5}
+			glow = {"intensity": 0.45, "threshold": 0.7, "first_level": 2, "compat_gain": 2.5}
 		_:
 			push_error("Stage.look: unknown preset '%s' (studio, day, dusk, space)" % preset)
 	if bloom > 0.0:
@@ -129,6 +131,28 @@ static func _needs_glow_help() -> bool:
 ## True if the project turned on rendering/gl_compatibility/hdr_look (seven glow levels, floating point sky light).
 static func _hdr_look() -> bool:
 	return bool(ProjectSettings.get_setting("rendering/gl_compatibility/hdr_look", false))
+
+
+## The value x that the Compatibility renderer turns into the linear light `linear` (it converts sRGB with the
+## polynomial x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878), which is also defined above 1).
+static func _compat_srgb_value(linear: float) -> float:
+	var low := 0.0
+	var high := 1.0
+	while high * (high * (high * 0.305306011 + 0.682171111) + 0.012522878) < linear:
+		high *= 2.0
+	for i in 30:
+		var mid := (low + high) * 0.5
+		if mid * (mid * (mid * 0.305306011 + 0.682171111) + 0.012522878) < linear:
+			low = mid
+		else:
+			high = mid
+	return (low + high) * 0.5
+
+
+const COMPAT_DAY_EXPOSURE := 0.94 # Compatibility lights the sun-lit ground brighter than Forward+; the sky shader makes up for it
+const POINT_CELL := 0.35 # metres: size of the cells in which the points are counted
+const POINT_OVERLAP := 0.1 # points on one pixel per point in a cell
+const POINT_SPARSE := 4.0 # sparse regions (outer stars) hardly overlap: this many of them are ignored
 
 
 static func _is_compatibility() -> bool:
@@ -193,16 +217,19 @@ static func orbit(cam: Camera3D, target: Vector3, radius: float, height: float, 
 
 
 ## Round floor (a flat disc) that receives shadows and reflects the sky a little.
-static func ground(parent: Node, radius: float = 30.0, color: Color = Color(0.07, 0.075, 0.09), roughness: float = 0.3, metallic: float = 0.5) -> MeshInstance3D:
+static func ground(parent: Node, radius: float = 40.0, color: Color = Color(0.06, 0.065, 0.075), roughness: float = 0.6, metallic: float = 0.0, fade: Vector2 = Vector2(7.0, 26.0)) -> MeshInstance3D:
 	var disc := CylinderMesh.new()
 	disc.top_radius = radius
 	disc.bottom_radius = radius
 	disc.height = 0.02
 	disc.radial_segments = 96
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = roughness
-	mat.metallic = metallic
+	var mat := ShaderMaterial.new()
+	mat.shader = load(DIR + "shaders/stage_ground.gdshader")
+	mat.set_shader_parameter("albedo", color)
+	mat.set_shader_parameter("roughness", roughness)
+	mat.set_shader_parameter("metallic", metallic)
+	mat.set_shader_parameter("fade_start", fade.x)
+	mat.set_shader_parameter("fade_end", fade.y)
 	var node := add(parent, disc, mat, Vector3(0, -0.01, 0))
 	node.name = "Ground"
 	return node
@@ -234,16 +261,24 @@ static func material(kind: String, options: Dictionary = {}) -> Material:
 			mat.roughness = 0.9
 		"clearcoat":
 			mat.albedo_color = color
-			mat.metallic = 0.7
-			mat.roughness = 0.4
+			mat.metallic = 0.25
+			mat.roughness = 0.6
 			mat.clearcoat_enabled = true
 			mat.clearcoat = 1.0
 			mat.clearcoat_roughness = 0.03
 		"emissive":
 			mat.albedo_color = color
 			mat.emission_enabled = true
-			mat.emission = color
-			mat.emission_energy_multiplier = options.get("energy", 2.0)
+			var energy: float = options.get("energy", 2.0)
+			if _is_compatibility() and _hdr_look():
+				# Compatibility reads the emission colour as sRGB after the energy is applied, so an energy above 1 would grow
+				# much faster than in Forward+ and shift the hue. Hand it the sRGB value of the linear light instead.
+				var lin := color.srgb_to_linear()
+				mat.emission = Color(_compat_srgb_value(lin.r * energy), _compat_srgb_value(lin.g * energy), _compat_srgb_value(lin.b * energy))
+				mat.emission_energy_multiplier = 1.0
+			else:
+				mat.emission = color
+				mat.emission_energy_multiplier = energy
 		_:
 			push_error("Stage.material: unknown kind '%s'" % kind)
 	return mat
@@ -296,12 +331,17 @@ static func scatter(parent: Node, shape: Mesh, surface: Material, count: int, pl
 	multi.use_colors = true
 	multi.mesh = shape
 	multi.instance_count = count
+	# Compatibility reads the colour of an instance as sRGB where Forward+ reads it as linear light.
+	var encode_colors := _is_compatibility() and _hdr_look()
 	for i in count:
 		var spec: Dictionary = placer.call(i, rng)
 		var size: Variant = spec.get("scale", 1.0)
 		var basis := Basis.from_euler(spec.get("rotation", Vector3.ZERO)).scaled(size if size is Vector3 else Vector3.ONE * float(size))
 		multi.set_instance_transform(i, Transform3D(basis, spec.get("position", Vector3.ZERO)))
-		multi.set_instance_color(i, spec.get("color", Color.WHITE))
+		var instance_color: Color = spec.get("color", Color.WHITE)
+		if encode_colors:
+			instance_color = instance_color.linear_to_srgb()
+		multi.set_instance_color(i, instance_color)
 	if surface is StandardMaterial3D:
 		(surface as StandardMaterial3D).vertex_color_use_as_albedo = true
 	var node := MultiMeshInstance3D.new()
@@ -319,10 +359,19 @@ static func points(parent: Node, positions: PackedVector3Array, colors: PackedCo
 	var uvs := PackedVector2Array()
 	uvs.resize(positions.size())
 	var bounds := AABB(positions[0], Vector3.ZERO)
+	var exact_srgb := _is_compatibility() and _hdr_look()
+	var cells := {}
 	for i in positions.size():
 		linear[i] = colors[i].srgb_to_linear()
 		uvs[i] = Vector2(sizes[i], 0.0)
 		bounds = bounds.expand(positions[i])
+		if exact_srgb:
+			var cell := Vector3i((positions[i] / POINT_CELL).floor())
+			cells[cell] = cells.get(cell, 0) + 1
+	if exact_srgb:
+		# Compatibility adds the sRGB values of overlapping points: tell the shader how many points share a spot.
+		for i in positions.size():
+			uvs[i].y = maxf(1.0, float(cells[Vector3i((positions[i] / POINT_CELL).floor())]) * POINT_OVERLAP - POINT_SPARSE)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = positions
@@ -334,8 +383,9 @@ static func points(parent: Node, positions: PackedVector3Array, colors: PackedCo
 	var mat := ShaderMaterial.new()
 	mat.shader = load(DIR + "shaders/stage_points.gdshader")
 	mat.set_shader_parameter("spin", options.get("spin", 0.0))
-	mat.set_shader_parameter("brightness", options.get("brightness", 0.75) * (1.8 if _is_compatibility() else 1.0))
+	mat.set_shader_parameter("brightness", options.get("brightness", 0.75) * (1.8 if _needs_glow_help() else 1.0))
 	mat.set_shader_parameter("alpha", options.get("alpha", 0.5))
+	mat.set_shader_parameter("exact_srgb", exact_srgb)
 	return add(parent, points_mesh, mat)
 
 
@@ -356,14 +406,12 @@ static func terrain(parent: Node, size: float, segments: int, height_fn: Callabl
 			var dx: float = (height_fn.call(wx + step, wz) as float) - (height_fn.call(wx - step, wz) as float)
 			var dz: float = (height_fn.call(wx, wz + step) as float) - (height_fn.call(wx, wz - step) as float)
 			var slope := clampf(sqrt(dx * dx + dz * dz) / (2.0 * step) * 0.5, 0.0, 1.0)
-			var color: Color
 			if not color_fn.is_valid():
-				color = _land_color(h, slope, noise.get_noise_2d(wx, wz))
-			elif color_fn.get_argument_count() >= 2:
-				color = color_fn.call(h, slope)
+				# The default colours are computed per pixel by the material, from height, slope and noise.
+				st.set_uv(Vector2(h, slope))
+				st.set_uv2(Vector2(noise.get_noise_2d(wx, wz), 0.0))
 			else:
-				color = color_fn.call(h)
-			st.set_color(color)
+				st.set_color(color_fn.call(h, slope) if color_fn.get_argument_count() >= 2 else color_fn.call(h))
 			st.add_vertex(Vector3(wx, h, wz))
 	for z in segments:
 		for x in segments:
@@ -375,28 +423,15 @@ static func terrain(parent: Node, size: float, segments: int, height_fn: Callabl
 			st.add_index(i + segments + 2)
 			st.add_index(i + segments + 1)
 	st.generate_normals()
+	if not color_fn.is_valid():
+		var terrain_mat := ShaderMaterial.new()
+		terrain_mat.shader = load(DIR + "shaders/stage_terrain.gdshader")
+		return add(parent, st.commit(), terrain_mat)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	mat.roughness = 0.9
 	return add(parent, st.commit(), mat)
-
-
-## Natural ground colour from height, slope and a noise value in -1..1 that breaks up every border.
-static func _land_color(h: float, slope: float, n: float) -> Color:
-	var sand := Color("d8c590")
-	var wet := Color("8a7a58")
-	var grass := Color("45701e").lerp(Color("2a5214"), smoothstep(2.0, 40.0, h))
-	var forest := Color("1f4413")
-	var rock := Color("6b655c")
-	var snow := Color("f4f6f8")
-	var hn := h + n * 2.5 # the noise moves every border, so none of them is a straight line
-	var c := wet.lerp(sand, smoothstep(-1.0, 0.8, hn))
-	c = c.lerp(grass, smoothstep(1.6, 4.5, hn))
-	c = c.lerp(forest, smoothstep(12.0, 28.0, hn) * (1.0 - smoothstep(55.0, 68.0, hn)))
-	c = c.lerp(rock, maxf(smoothstep(0.55, 0.85, slope + n * 0.08), smoothstep(62.0, 78.0, hn)))
-	c = c.lerp(snow, smoothstep(88.0, 100.0, hn + n * 5.0) * (1.0 - smoothstep(0.6, 0.85, slope)))
-	return c * (0.9 + n * 0.12)
 
 
 ## Large water plane at `level` (y). options: color, size (metres), wave_size (metres per normal-map repeat), strength.

@@ -34,6 +34,14 @@ CPU render time per frame (ms, tendency): kit Forward+ 1.3, merged 0.58; unique 
   8 rooms, 16 lights 16, 32 lights all 20, in Forward+ and Mobile; CPU render time unchanged (1.2 / 1.2 / 1.15 ms
   Forward+, 1.70 / 1.67 / 1.62 ms Mobile, within noise). Not measured: a real phone. Scenes with 8 or fewer lightmaps
   render identically.
+- Which nodes win above the limit: the culling thread hands the lightmaps over in an arbitrary order (it merges the
+  results of several threads unordered) and the renderer took the first N, so in the 20-room scene on the PC four
+  rooms in the middle of the view lost their light. Now `LightStorage::select_nearest_lightmaps` keeps all of them in
+  order when they fit and otherwise the N nearest to the camera (distance to the baked bounds, 0 inside, ties by id),
+  in Forward+ and Mobile. Only far parts of a level drop out. In the test (`lightmap=per_room red=1`, limit 16, camera
+  over the front rooms) the 4 unlit rooms are the farthest row. The bounds come from the probe data of the bake: a
+  LightmapGI baked with probes off has empty bounds and is ranked by the position of its node. Test option `bounds=1`
+  (default) gives the synthetic lightmaps real bounds, `cam=room0` puts the camera inside the first room.
 - The Lighting window says so when the open scene has more LightmapGI nodes than the setting allows (test:
   `mode=window pillars=0 extra_gi=20` in `tests/lightmap_bake` prints "This scene has 21 LightmapGI nodes, but only 16 ...";
   `extra_gi=9` prints nothing).

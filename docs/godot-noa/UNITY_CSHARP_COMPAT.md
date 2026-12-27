@@ -157,7 +157,7 @@ texture's UV).
 - Dropdown / TMP_Dropdown become an `OptionButton` whose own drawing is switched off (Unity's caption, arrow and
   background children draw the closed state). The popup is Godot's, not the cloned template. `value`, `options`,
   `AddOptions`, `ClearOptions`, `RefreshShownValue`, `captionText`, `onValueChanged` (Inspector calls too) work.
-- Not done: the pointer-handler hand-over of Unity (a drag that starts on a Button inside still clicks it on release),
+- Not done:
   the template's per-item styling, `ScrollRect` on world-space canvases.
 - Checked against the uGUI scripts' guids found in an MIT licensed sample project (only guids compared, nothing copied):
   Horizontal/Vertical layout group guids are right; the Grid group is told by `m_CellSize` as a fallback. The importer

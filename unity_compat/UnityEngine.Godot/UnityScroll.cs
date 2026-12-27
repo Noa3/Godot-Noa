@@ -91,6 +91,13 @@ namespace UnityEngine.UI
 			if (rects.Count + bars.Count > 0) EnsureCatcher();
 		}
 
+		// True while the pointer is held after a drag past Unity's threshold: the release must not click (Unity cancels it).
+		internal static bool DragPastThreshold()
+		{
+			foreach (var r in rects) if (r.DragPending) return true;
+			return false;
+		}
+
 		// Once per frame, after layout: scrollbars first (they may start a drag), then the scroll rects.
 		internal static void Tick()
 		{
@@ -262,6 +269,8 @@ namespace UnityEngine.UI
 			Limits(axis, out var lo, out var hi);
 			return pos > hi ? hi - pos : pos < lo ? lo - pos : 0f;
 		}
+
+		internal bool DragPending => pressed && (dragging || (UnityRuntime.Tree.Root.GetMousePosition() - pressMouse).Length() > 5f);
 
 		bool OverBar(Godot.Vector2 mouse) => UnityScroll.Inside(hBarC, mouse) || UnityScroll.Inside(vBarC, mouse);
 

@@ -656,6 +656,7 @@ GameObject:
   - component: {fileID: 481}
   - component: {fileID: 482}
   - component: {fileID: 483}
+  - component: {fileID: 484}
   m_Layer: 5
   m_Name: Row2
   m_TagString: Untagged
@@ -1223,3 +1224,20 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 2}
   m_SizeDelta: {x: 0, y: 150}
   m_Pivot: {x: 0.5, y: 1}
+--- !u!114 &484
+MonoBehaviour:
+  m_GameObject: {fileID: 480}
+  m_Enabled: 1
+  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
+  m_Interactable: 1
+  m_Transition: 1
+  m_OnClick:
+    m_PersistentCalls:
+      m_Calls:
+      - m_Target: {fileID: 12}
+        m_TargetAssemblyTypeName: MenuController, Assembly-CSharp
+        m_MethodName: RowClicked
+        m_Mode: 1
+        m_Arguments:
+          m_IntArgument: 0
+        m_CallState: 2

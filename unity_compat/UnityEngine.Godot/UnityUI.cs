@@ -430,7 +430,7 @@ namespace UnityEngine
             {
                 var comp = go.GetComponent<Button>();
                 var calls = Calls(ui["Button"].AsGodotDictionary());
-                button.Pressed += () => { Invoke(calls, node, null); comp.Click(); };
+                button.Pressed += () => { if (UnityScroll.DragPastThreshold()) return; Invoke(calls, node, null); comp.Click(); };
             }
             else if (node is Godot.Button toggleButton && ui != null && ui.ContainsKey("Toggle"))
             {
@@ -438,7 +438,7 @@ namespace UnityEngine
                 var info = ui["Toggle"].AsGodotDictionary();
                 var calls = Calls(info);
                 UpdateToggleGraphic(toggleButton);
-                toggleButton.Toggled += on => { UpdateToggleGraphic(toggleButton); Invoke(calls, node, on); comp.onValueChanged.Invoke(on); };
+                toggleButton.Toggled += on => { if (UnityScroll.DragPastThreshold()) { toggleButton.SetPressedNoSignal(!on); return; } UpdateToggleGraphic(toggleButton); Invoke(calls, node, on); comp.onValueChanged.Invoke(on); };
             }
             else if (node is Godot.Range range && ui != null && ui.ContainsKey("Slider"))
             {

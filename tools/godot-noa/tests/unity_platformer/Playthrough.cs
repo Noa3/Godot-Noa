@@ -158,6 +158,7 @@ public partial class Playthrough : Node
                 scrollPhase = 5;
                 break;
             case 5:
+                Check(MenuController.RowClicks == 0, $"a drag that started on a row Button did not click it (clicks {MenuController.RowClicks})");
                 Check(sr.verticalNormalizedPosition < 0.8f && sr.verticalNormalizedPosition > 0.2f, $"dragging up with the mouse scrolls down (normalized {sr.verticalNormalizedPosition})");
                 scrollStartNorm = sr.verticalNormalizedPosition;
                 Mouse(scrollCenter + new Vector2(0, -110), false);
@@ -177,6 +178,22 @@ public partial class Playthrough : Node
                 break;
             case 8:
                 Check(Mathf.Abs(content.Position.Y) < 1f, $"elastic: content that was pulled over the edge springs back to 0 (got {content.Position.Y})");
+                Mouse(scrollCenter);
+                scrollWait = 3;
+                scrollPhase = 9;
+                break;
+            case 9:
+                Mouse(scrollCenter, true);
+                scrollWait = 3;
+                scrollPhase = 10;
+                break;
+            case 10:
+                Mouse(scrollCenter, false);
+                scrollWait = 3;
+                scrollPhase = 11;
+                break;
+            case 11:
+                Check(MenuController.RowClicks == 1, $"a plain click on the row Button still fires its onClick (clicks {MenuController.RowClicks})");
                 scrollPhase = 99;
                 break;
         }

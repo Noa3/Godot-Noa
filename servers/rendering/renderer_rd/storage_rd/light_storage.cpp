@@ -775,6 +775,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	uint32_t directional_contact_shadows_count = 0;
 
 	r_directional_light_soft_shadows = false;
+	const bool area_shadow_from_size = GLOBAL_GET("rendering/lights_and_shadows/area_light/shadow_penumbra_from_size");
 
 	for (int i = 0; i < (int)p_lights.size(); i++) {
 		LightInstance *light_instance = light_instance_owner.get_or_null(p_lights[i]);
@@ -1147,6 +1148,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			}
 		}
 		light_data.mask = light->cull_mask;
+		light_data.area_shadow_shape = 0.0;
 
 		light_data.atlas_rect[0] = 0;
 		light_data.atlas_rect[1] = 0;
@@ -1274,7 +1276,11 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				light_data.direction[0] = omni_offset.x * float(rect.size.width);
 				light_data.direction[1] = omni_offset.y * float(rect.size.height);
 			} else if (type == RSE::LIGHT_AREA) {
-				if (light_data.size > 0.0 && light_data.soft_shadow_scale > 0.0) {
+				if (area_shadow_from_size && light_data.soft_shadow_scale > 0.0) {
+					// The penumbra follows the rectangle (the shader takes the axes from area_width / area_height).
+					light_data.soft_shadow_size = 1.0;
+					light_data.area_shadow_shape = 1.0;
+				} else if (light_data.size > 0.0 && light_data.soft_shadow_scale > 0.0) {
 					// Only enable PCSS-like soft shadows if blurring is enabled.
 					// Otherwise, performance would decrease with no visual difference.
 					light_data.soft_shadow_size = light_data.size;

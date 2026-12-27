@@ -1,7 +1,7 @@
 {
 	"id": "stage_kit",
 	"name": "Stage Kit",
-	"version": "1.0.0",
+	"version": "1.0.2",
 	"description": "A few calls for a good-looking 3D scene made entirely from code: look presets (studio, day with clouds, dusk, space), materials (gold, clearcoat paint, thick glass, emissive), meshes Godot lacks (torus knot, icosphere, lathe), instancing, glowing point clouds, terrain and water. GDScript and shaders only, three demos.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/stage_kit",
@@ -10,6 +10,6 @@
 		"No plugin to enable. Scripts use the global class Stage once the project has been opened in the editor; in a project that was never opened, use preload(\"res://addons/stage_kit/stage.gd\").",
 		"Written for GodotN; the demos reproduce what is typical for three.js showcase demos, without any of its code or assets."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/stage_kit-1.0.0.zip",
-	"sha256": "d46df79cbd8453b2521e2582ebd160a0fddfeb07e4d050a3d43b30f7a9d751df"
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/stage_kit-1.0.2.zip",
+	"sha256": "64486de37ad012ff36924bbc0e2765b04cef661a98a0377e261de76ee722350b"
 }

@@ -601,18 +601,27 @@ void RenderSceneBuffersGLES3::check_glow_buffers(bool p_wide) {
 	glow.level_count = level_count;
 
 	GLES3::TextureStorage *texture_storage = GLES3::TextureStorage::get_singleton();
+
+	// Wide glow holds linear light: with floating point render targets it gets its own 32 bit float format, so far reaching tails of the blur do not vanish in the 10 bit scene format.
+	const bool float_glow = p_wide && GLES3::Config::get_singleton()->float_texture_supported;
+	const GLuint glow_internal_format = float_glow ? GL_R11F_G11F_B10F : color_internal_format;
+	const GLuint glow_format = float_glow ? GL_RGB : color_format;
+	const GLuint glow_type = float_glow ? GL_UNSIGNED_INT_10F_11F_11F_REV : color_type;
+	const uint32_t glow_format_size = float_glow ? 4 : color_format_size;
+
 	Size2i level_size = internal_size;
 	for (int i = 0; i < level_count; i++) {
 		level_size = Size2i(level_size.x >> 1, level_size.y >> 1).maxi(4);
 
 		glow.levels[i].size = level_size;
+		glow.levels[i].float_format = float_glow;
 
 		// Create our texture
 		glGenTextures(1, &glow.levels[i].color);
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, glow.levels[i].color);
 
-		glTexImage2D(GL_TEXTURE_2D, 0, color_internal_format, level_size.x, level_size.y, 0, color_format, color_type, nullptr);
+		glTexImage2D(GL_TEXTURE_2D, 0, glow_internal_format, level_size.x, level_size.y, 0, glow_format, glow_type, nullptr);
 
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -622,7 +631,7 @@ void RenderSceneBuffersGLES3::check_glow_buffers(bool p_wide) {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 
-		GLES3::Utilities::get_singleton()->texture_allocated_data(glow.levels[i].color, level_size.x * level_size.y * color_format_size, String("Glow buffer ") + String::num_int64(i));
+		GLES3::Utilities::get_singleton()->texture_allocated_data(glow.levels[i].color, level_size.x * level_size.y * glow_format_size, String("Glow buffer ") + String::num_int64(i));
 
 		// Create our FBO
 		glGenFramebuffers(1, &glow.levels[i].fbo);
@@ -637,18 +646,18 @@ void RenderSceneBuffersGLES3::check_glow_buffers(bool p_wide) {
 			break;
 		}
 
-		if (p_wide && i < level_count - 1) {
-			// Wide glow keeps the weighted sums of the levels in a second set of textures.
+		if (p_wide) {
+			// Wide glow keeps the weighted sums, and the temporary texture of the blur, of the levels in a second set of textures.
 			glGenTextures(1, &glow.levels[i].result_color);
 			glBindTexture(GL_TEXTURE_2D, glow.levels[i].result_color);
-			glTexImage2D(GL_TEXTURE_2D, 0, color_internal_format, level_size.x, level_size.y, 0, color_format, color_type, nullptr);
+			glTexImage2D(GL_TEXTURE_2D, 0, glow_internal_format, level_size.x, level_size.y, 0, glow_format, glow_type, nullptr);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-			GLES3::Utilities::get_singleton()->texture_allocated_data(glow.levels[i].result_color, level_size.x * level_size.y * color_format_size, String("Glow result buffer ") + String::num_int64(i));
+			GLES3::Utilities::get_singleton()->texture_allocated_data(glow.levels[i].result_color, level_size.x * level_size.y * glow_format_size, String("Glow result buffer ") + String::num_int64(i));
 
 			glGenFramebuffers(1, &glow.levels[i].result_fbo);
 			glBindFramebuffer(GL_FRAMEBUFFER, glow.levels[i].result_fbo);

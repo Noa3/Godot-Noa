@@ -45,6 +45,41 @@ void ShaderPresetMaterial::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+bool ShaderPresetMaterial::_is_uniform(const StringName &p_name) const {
+	Ref<Shader> sh = get_shader();
+	if (sh.is_null()) {
+		return false;
+	}
+	if (uniform_names_shader != sh) {
+		uniform_names.clear();
+		List<PropertyInfo> list;
+		sh->get_shader_uniform_list(&list);
+		for (const PropertyInfo &pi : list) {
+			uniform_names.insert(pi.name);
+		}
+		uniform_names_shader = sh;
+	}
+	return uniform_names.has(p_name);
+}
+
+// The settings of these materials are shader parameters, and set("hair_color", color) is the natural way to write one in a script.
+// Without this it was silently ignored (Object::set only knows "shader_parameter/hair_color"), and the material kept its default.
+bool ShaderPresetMaterial::_set(const StringName &p_name, const Variant &p_value) {
+	if (_is_uniform(p_name)) {
+		set_shader_parameter(p_name, p_value);
+		return true;
+	}
+	return false;
+}
+
+bool ShaderPresetMaterial::_get(const StringName &p_name, Variant &r_ret) const {
+	if (_is_uniform(p_name)) {
+		r_ret = get_shader_parameter(p_name);
+		return true;
+	}
+	return false;
+}
+
 void ShaderPresetMaterial::_use_shader(const StringName &p_id, const char *p_code) {
 	Ref<Shader> shader;
 	HashMap<StringName, Ref<Shader>>::Iterator it = shaders.find(p_id);
@@ -95,6 +130,13 @@ void light() {
 	vec3 l = normalize(LIGHT);
 	float n_dot_l = clamp(dot(NORMAL, l), 0.0, 1.0);
 	// Diffuse: plain Lambert (cloth has no hard specular highlight).
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility keeps colour uniforms in sRGB and converts only ALBEDO and EMISSION itself, so the sheen colour needs it done here.
+	vec3 sheen_srgb = sheen_color.rgb;
+	vec3 sheen_rgb = mix(pow((sheen_srgb + 0.055) / 1.055, vec3(2.4)), sheen_srgb / 12.92, step(sheen_srgb, vec3(0.04045)));
+#else
+	vec3 sheen_rgb = sheen_color.rgb;
+#endif
 	DIFFUSE_LIGHT += (LIGHT_IS_AREA ? LIGHT_AREA_DIFFUSE_MULTIPLIER : vec3(n_dot_l / PI)) * ATTENUATION * LIGHT_COLOR;
 
 	// Sheen: Charlie distribution with the Neubelt visibility term (the cloth model of the Filament renderer).
@@ -106,7 +148,7 @@ void light() {
 	float sin2h = max(1.0 - n_dot_h * n_dot_h, 0.0078125);
 	float d = (2.0 + inv_alpha) * pow(sin2h, inv_alpha * 0.5) / (2.0 * PI);
 	float v = 1.0 / (4.0 * (n_dot_l + n_dot_v - n_dot_l * n_dot_v));
-	SPECULAR_LIGHT += sheen_color.rgb * sheen_strength * d * v * n_dot_l * ATTENUATION * LIGHT_COLOR * (LIGHT_IS_AREA ? LIGHT_AREA_SOLID_ANGLE : 1.0);
+	SPECULAR_LIGHT += sheen_rgb * sheen_strength * d * v * n_dot_l * ATTENUATION * LIGHT_COLOR * (LIGHT_IS_AREA ? LIGHT_AREA_SOLID_ANGLE : 1.0);
 }
 )GDSHADER";
 
@@ -662,7 +704,13 @@ void fragment() {
 	float root = 1.0 - smoothstep(0.0, max(root_length, 0.001), strand_t);
 	base *= mix(vec3(1.0), root_color.rgb, root * root_darkening);
 	if (strand_variation > 0.0) {
-		base *= mix(1.0, 0.35 + 1.3 * fract(strand_id * 91.7 + 0.31), strand_variation);
+		float strand_brightness = mix(1.0, 0.35 + 1.3 * fract(strand_id * 91.7 + 0.31), strand_variation);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		// Compatibility reads ALBEDO as sRGB: a factor on it acts as factor^2.2 in linear light. Take the factor to 1/2.2 so that the
+		// strand brightness varies by the same amount as in Forward+ and Mobile.
+		strand_brightness = pow(strand_brightness, 1.0 / 2.2);
+#endif
+		base *= strand_brightness;
 	}
 	ALBEDO = base;
 	AO = strand_occlusion;
@@ -778,6 +826,10 @@ group_uniforms sclera;
 uniform vec4 sclera_color : source_color = vec4(0.9, 0.88, 0.86, 1.0);
 uniform sampler2D sclera_texture : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform float redness : hint_range(0.0, 1.0, 0.01) = 0.0;
+// Optional shading of the sclera that was painted or baked: multipliers (1 = no change, values below 1 darken) for the shadow under
+// the upper lid, the darker corners and the vessels. Plain data, not a colour; sampled with the mesh UV as it is, without tiling.
+uniform sampler2D sclera_shade_texture : filter_linear_mipmap, repeat_disable, hint_default_white;
+uniform float sclera_shade_strength : hint_range(0.0, 1.0, 0.01) = 1.0;
 
 group_uniforms surface;
 uniform float cornea_roughness : hint_range(0.0, 0.5, 0.005) = 0.04;
@@ -863,6 +915,15 @@ void fragment() {
 	vec3 sclera = sclera_color.rgb * texture(sclera_texture, UV * 4.0).rgb;
 	float veins = value_noise(UV * 60.0) * value_noise(UV * 25.0 + 7.0);
 	sclera = mix(sclera, vec3(0.75, 0.25, 0.22), redness * smoothstep(0.15, 0.6, veins));
+	{
+		// The shade is a multiplier of the light the sclera returns. Compatibility multiplies the colour as sRGB, where a factor f
+		// would act as f^2.2, so it is brought into the same space as the colour first.
+		vec3 shade = mix(vec3(1.0), texture(sclera_shade_texture, UV).rgb, sclera_shade_strength);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		shade = pow(shade, vec3(1.0 / 2.2));
+#endif
+		sclera *= shade;
+	}
 
 	float lid_ao = 1.0;
 	float wet_band = 0.0;

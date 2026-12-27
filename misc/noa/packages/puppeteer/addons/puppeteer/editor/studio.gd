@@ -56,7 +56,7 @@ var _timer: Timer
 var _rig_menu: MenuButton
 var _iki_dialog: FileDialog
 
-enum RigItem { LATTICE_3, LATTICE_5, CURVE_H, CURVE_V, GROUP, REMOVE, PRESETS, OCCLUDE, UNOCCLUDE, MASK_ONLY, PRESET_FIRST = 100 }
+enum RigItem { LATTICE_3, LATTICE_5, CURVE_H, CURVE_V, GROUP, REMOVE, PRESETS, OCCLUDE, UNOCCLUDE, MASK_ONLY, CHECK, PRESET_FIRST = 100 }
 
 
 func _init() -> void:
@@ -96,6 +96,8 @@ func _init() -> void:
 	rig_popup.add_item("Hide selected layer behind other layers...", RigItem.OCCLUDE)
 	rig_popup.add_item("Remove occlusion of selected layer", RigItem.UNOCCLUDE)
 	rig_popup.add_check_item("Selected layer only masks and occludes (not drawn)", RigItem.MASK_ONLY)
+	rig_popup.add_separator()
+	rig_popup.add_item("Check deformation...", RigItem.CHECK)
 	rig_popup.add_separator()
 	rig_popup.add_item("Add all presets from layer names", RigItem.PRESETS)
 	for i in PuppeteerPresets.KINDS.size():
@@ -534,11 +536,22 @@ func _on_tree_edited() -> void:
 		document.set_node_hidden(String(item.get_metadata(0)), not item.is_checked(1))
 
 
+## Poses the figure into its stress poses and motions and measures every mesh (flipped, stretched and jittering triangles).
+## Returns the report of [method PuppeteerRigCheck.check_data]. The figure on screen is not touched.
+func check_deformation(options := {}) -> Dictionary:
+	return PuppeteerRigCheck.check_data(document.make_figure_data(), self, options)
+
+
 ## The menu "Rig": works on the node selected in the tree (a layer, group, lattice or curve).
 func _on_rig_item(item_id: int) -> void:
 	if document == null:
 		return
 	var sel := view.selected
+	if item_id == RigItem.CHECK:
+		var report := check_deformation()
+		_set_status("Deformation check: %d errors, %d warnings." % [report["errors"], report["warnings"]])
+		_show_text(PuppeteerRigCheck.describe(report))
+		return
 	if item_id == RigItem.PRESETS or item_id >= RigItem.PRESET_FIRST:
 		var kinds: Array = [] if item_id == RigItem.PRESETS else [PuppeteerPresets.KINDS[item_id - RigItem.PRESET_FIRST]]
 		var report := document.apply_presets(kinds)

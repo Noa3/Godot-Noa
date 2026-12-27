@@ -1,0 +1,20 @@
+; Engine configuration file for the physics/render thread benchmark.
+; run.py writes the settings of each configuration into a copy of this file.
+
+config_version=5
+
+[application]
+
+config/name="Physics Render Threads Bench"
+run/main_scene="res://bench.tscn"
+run/max_fps=0
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/vsync/vsync_mode=0
+
+[physics]
+
+common/physics_ticks_per_second=60

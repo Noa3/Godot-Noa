@@ -40,6 +40,7 @@
 			"renderer": "forward_plus",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
+				"physics/common/physics_interpolation": "true",
 				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 				"rendering/quality/level": "3",
 				"rendering/anti_aliasing/quality/msaa_3d": "1",
@@ -56,8 +57,8 @@
 				},
 				{
 					"path": "main.tscn",
-					"size": 30741,
-					"sha256": "e25e811573839f985f019c0f429cfcfe0d46ddf73b4a51197791d9c2e3743e03"
+					"size": 30772,
+					"sha256": "c06982a005f1884f21a588e71e43cfca92ba5c49789131595f3c88c87e0068ac"
 				},
 				{
 					"path": "scripts/demo.gd",
@@ -203,6 +204,7 @@
 			"renderer": "mobile",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
+				"physics/common/physics_interpolation": "true",
 				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 				"rendering/quality/level": "2",
 				"rendering/anti_aliasing/quality/screen_space_aa": "2",
@@ -218,8 +220,8 @@
 				},
 				{
 					"path": "main.tscn",
-					"size": 30719,
-					"sha256": "3eed50b8cb28dfab68ca7b051b21326aceb47eab3c96cb4c2448a82c41d461a5"
+					"size": 30750,
+					"sha256": "00e6c6475f4a9820ee09b3437b66e2a655526964535bc5d67ee9ad775fee84c3"
 				},
 				{
 					"path": "scripts/demo.gd",

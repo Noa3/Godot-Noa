@@ -242,7 +242,7 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Backlight | Works | Backlight texture unused. |
 | Subsurface scattering | Differs | Soft glow past the terminator instead of the screen-space blur. |
 | Transmittance | Works | Ray-traced thickness. |
-| Refraction | Missing | No screen-space refraction in the path tracer; use alpha or real glass. |
+| Refraction | Missing | The rasterizer's screen-space refraction has no counterpart; the material is traced as an alpha-blended surface without bending. Planned: real transmission (see "Planned: glass"). |
 | Alpha scissor | Works | Any-hit test. |
 | Alpha hash | Unverified | Test decides. |
 | Alpha blend | Works | Layers are peeled. |
@@ -264,3 +264,24 @@ Everything below is what the path tracer itself does; another pass (a compute or
   - Shading a hit like the path tracer: build a `MaterialResult` (`raytracing_material_eval_inc.glsl`), turn it into `MaterialProperties` (`material_properties_from_result()`), then `lights_evaluate_*` in `raytracing_lights_inc.glsl` for direct light and `evalCombinedBRDFSeparate()` in `brdf_inc.glsl`. The fixed hit path of `scene_raytracing_raygen.glsl` ("HG0: StandardMaterial3D evaluation") is the reference. Materials with custom shaders or vertex colour only shade correctly inside their own hit group; a baker that does not need them can use the table entry (albedo, emission, roughness), which is also what the default hit group shows while custom shaders compile.
 - **Rules of thumb.** Offset secondary rays along the geometric normal (`offset_normal`) and use a cutoff for the minimum distance; the instance mask decides whether the sky or only geometry is hit; alpha-tested geometry needs the any-hit style loop from `ray_query_shadow_transmittance()`, otherwise leaves and fences are solid.
 - **From C++.** Build and update go through `RenderRaytracing::build_tlas`; a pass that runs in the same frame uses the viewport state's `tlas` RID in its uniform set. Whether the structure exists is `RenderingServer` raytracing availability, off when `rendering/raytracing/enabled` is false or the build uses `raytracing=no`, so a baker needs its own fallback.
+
+
+## Planned: glass (real refraction)
+
+Design for materials with `refraction` on (BaseMaterial3D) and later for eyes with a cornea. Not implemented yet.
+
+- **Not the screen-space trick.** The rasterizer offsets a lookup into the opaque screen texture. The path tracer instead
+  bends the ray: at a glass surface the continuation direction is `refract(dir, N, 1/ior)` with the refraction value mapped to
+  an index of refraction (0 = 1.0, 1 = about 1.5), Fresnel decides between reflection and transmission.
+- **Transparency lane.** Glass stays in the transparent camera lane. A peel ray that hits glass reports alpha (coverage), the
+  tint and the bent direction; raygen continues the segment from the exit side instead of walking straight on. Thick glass
+  traces the inside (second hit on the back face, absorption by `exp(-sigma * distance)` with sigma from albedo and the
+  material's depth); thin glass (single surface, no back face in the mesh) only bends once and takes a thickness setting.
+- **Layer budget.** A bent ray counts as one layer of `max_transparency_layers`; the reflection and indirect budgets stay as
+  they are. A path leaving the glass restarts with the normal bounce rules, so the bounce limit applies to the whole path.
+- **Denoiser guides.** The first glass layer on the primary segment owns the guides only when it is mostly opaque; otherwise
+  the guides (albedo, normal, roughness, depth, motion) come from what is seen through it, as for alpha blending, with the
+  specular guide taken from the glass reflection. Depth and velocity are those of the first surface behind the glass for
+  rays that bend strongly.
+- **Open points** to decide with the first GPU runs: how to bound the number of internal bounces, whether thin glass needs a
+  mesh flag, and how shadow rays treat glass (today stochastic coverage, tinted).

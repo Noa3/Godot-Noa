@@ -9,6 +9,8 @@ extends Node3D
 #   --appear=0|1          1 = the flash light is created on the very last frame (it must show at once)
 #   --sun=<x>             energy of the sun (default 0.15, the room is dark)
 #   --lamp=0|1            a lamp hanging in the room at the far side (default 0)
+#   --sun_dir=x,y,z       direction towards the sun in the day scene (default 0.55,0.6,0.35)
+#   --scene=room|day      the room, or an open place in daylight with a sun that casts shadows (default room)
 #   --camera=front|top|inside|door   where the camera is (default front)
 #   --walls=0|1           the divider wall and its doorway exist (default 1)
 #   --self=<n>            self shadow steps (default 3)
@@ -52,6 +54,8 @@ func _ready() -> void:
 	var shadows := true
 	var hole := false
 	var probe := false
+	var scene_name := "room"
+	var sun_dir := Vector3(0.55, 0.6, 0.35)
 	var density := -1.0
 	var erosion := -1.0
 	var steps := 32
@@ -81,6 +85,11 @@ func _ready() -> void:
 			self_steps = int(a.substr(7))
 		elif a.begins_with("--shadows="):
 			shadows = int(a.substr(10)) != 0
+		elif a.begins_with("--sun_dir="):
+			var p := a.substr(10).split(",")
+			sun_dir = Vector3(float(p[0]), float(p[1]), float(p[2]))
+		elif a.begins_with("--scene="):
+			scene_name = a.substr(8)
 		elif a.begins_with("--density="):
 			density = float(a.substr(10))
 		elif a.begins_with("--erosion="):
@@ -99,11 +108,22 @@ func _ready() -> void:
 			out = a.substr(6)
 
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.02, 0.02, 0.03)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.55, 0.65)
-	env.ambient_light_energy = 0.12
+	if scene_name == "day":
+		var sky_material := ProceduralSkyMaterial.new()
+		sky_material.sky_top_color = Color(0.25, 0.45, 0.85)
+		sky_material.sky_horizon_color = Color(0.7, 0.78, 0.88)
+		var sky := Sky.new()
+		sky.sky_material = sky_material
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		sun_energy = max(sun_energy, 1.3) if sun_energy < 0.5 else sun_energy
+	else:
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0.02, 0.02, 0.03)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.5, 0.55, 0.65)
+		env.ambient_light_energy = 0.12
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -115,22 +135,32 @@ func _ready() -> void:
 	sun.light_color = Color(1.0, 0.92, 0.8)
 	add_child(sun)
 	sun.global_transform = Transform3D(Basis.looking_at(-Vector3(0.3, 0.9, 0.4).normalized()), Vector3.ZERO)
+	if scene_name == "day":
+		sun.global_transform = Transform3D(Basis.looking_at(-sun_dir.normalized()), Vector3.ZERO)
 
 	var wall := StandardMaterial3D.new()
 	wall.albedo_color = Color(0.55, 0.5, 0.45)
 	var floor_mat := StandardMaterial3D.new()
 	floor_mat.albedo_color = Color(0.32, 0.3, 0.28)
-	_box(Vector3(0, -0.2, 0), Vector3(24, 0.4, 16), floor_mat)
-	_box(Vector3(0, 6.2, 0), Vector3(24, 0.4, 16), wall, true) if camera_name != "top" else null
-	_box(Vector3(-12.2, 3, 0), Vector3(0.4, 6, 16), wall)
-	_box(Vector3(12.2, 3, 0), Vector3(0.4, 6, 16), wall)
-	_box(Vector3(0, 3, -8.2), Vector3(24, 6, 0.4), wall)
-	_box(Vector3(0, 3, 8.2), Vector3(24, 6, 0.4), wall) if camera_name != "front" and camera_name != "door" and camera_name != "inside" else null
-	if walls:
-		# The divider at x = 4 with a doorway 2 m wide and 3 m high.
-		_box(Vector3(4, 3, -4.5), Vector3(0.3, 6, 7), wall)
-		_box(Vector3(4, 3, 4.5), Vector3(0.3, 6, 7), wall)
-		_box(Vector3(4, 4.5, 0), Vector3(0.3, 3, 2), wall)
+	if scene_name == "day":
+		floor_mat.albedo_color = Color(0.36, 0.42, 0.28)
+		_box(Vector3(0, -0.2, 0), Vector3(160, 0.4, 160), floor_mat)
+		# A few ruined walls behind the smoke, to see it against something and to give the sun shadows.
+		_box(Vector3(-6, 1.6, -9), Vector3(7, 3.2, 0.6), wall)
+		_box(Vector3(6, 1.0, -10), Vector3(5, 2.0, 0.6), wall)
+		_box(Vector3(11, 2.2, -4), Vector3(0.6, 4.4, 7), wall)
+	else:
+		_box(Vector3(0, -0.2, 0), Vector3(24, 0.4, 16), floor_mat)
+		_box(Vector3(0, 6.2, 0), Vector3(24, 0.4, 16), wall, true) if camera_name != "top" else null
+		_box(Vector3(-12.2, 3, 0), Vector3(0.4, 6, 16), wall)
+		_box(Vector3(12.2, 3, 0), Vector3(0.4, 6, 16), wall)
+		_box(Vector3(0, 3, -8.2), Vector3(24, 6, 0.4), wall)
+		_box(Vector3(0, 3, 8.2), Vector3(24, 6, 0.4), wall) if camera_name != "front" and camera_name != "door" and camera_name != "inside" else null
+		if walls:
+			# The divider at x = 4 with a doorway 2 m wide and 3 m high.
+			_box(Vector3(4, 3, -4.5), Vector3(0.3, 6, 7), wall)
+			_box(Vector3(4, 3, 4.5), Vector3(0.3, 6, 7), wall)
+			_box(Vector3(4, 4.5, 0), Vector3(0.3, 3, 2), wall)
 	# A table and a crate to stand in the smoke.
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color(0.45, 0.3, 0.18)
@@ -139,7 +169,7 @@ func _ready() -> void:
 
 	var smoke := SmokeCloud3D.new()
 	smoke.position = Vector3(0, 1.2, 0)
-	smoke.size = Vector3(20, 6, 14)
+	smoke.size = Vector3(20, 8, 14) if scene_name == "day" else Vector3(20, 6, 14)
 	smoke.volume = volume
 	smoke.auto_start = false
 	smoke.lifetime = 0.0
@@ -152,7 +182,7 @@ func _ready() -> void:
 		smoke.erosion = erosion
 	match color_name:
 		"red":
-			smoke.color = Color(0.85, 0.2, 0.18)
+			smoke.color = Color(0.85, 0.42, 0.36)
 		"green":
 			smoke.color = Color(0.3, 0.75, 0.35)
 	add_child(smoke)
@@ -169,6 +199,9 @@ func _ready() -> void:
 	var cam := Camera3D.new()
 	cam.fov = 70.0
 	match camera_name:
+		_ when scene_name == "day" and camera_name == "front":
+			cam.position = Vector3(-9.0, 1.8, 11.0)
+			cam.look_at_from_position(cam.position, Vector3(0.5, 2.0, -2.0))
 		"top":
 			cam.position = Vector3(0, 19, 0.0)
 			cam.look_at_from_position(cam.position, Vector3(2, 0, 0), Vector3(0, 0, -1))

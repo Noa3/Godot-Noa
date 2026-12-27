@@ -42,18 +42,31 @@ smoke.add_hole(impact_point, 1.2)
   Reihenfolge neu berechnet (etwa 4 ms für eine Wolke von 5000 Zellen im Cloud-Test, die Abfragen dominieren). Zellen in einer
   Wand zeigen die Dichte ihrer Nachbarn, damit der Rauch bis an die Fläche reicht.
 - **Zeichnen.** Rückseiten eines Kastens, Strahlmarsch bis zum Szenen-Tiefenpuffer (Boden, Wände und Gegenstände stehen
-  richtig davor oder darin, Kamera im Rauch geht), Rauschen frisst die dünnen Ränder an.
+  richtig davor oder darin, Kamera im Rauch geht). Gezeichnet und marschiert wird nur der Kasten um den belegten Teil des
+  Gitters (bei jedem Hochladen neu berechnet), nicht das ganze Gitter: die Schritte gehen in den Rauch, nicht in leere Luft.
+- **Struktur.** Drei Maßstäbe Billows (groß, mittel, fein) rollen langsam gegeneinander (`wind`, `noise_speed`) und werden
+  von einem langsamen Warp verbogen. Sie fressen die dünnen Ränder an (`erosion`) und lassen das Innere unregelmäßig dick
+  (`billows`). Der Rand der Wolke ist weich gefüllt, dazu kommt das Rauschen: keine glatte Kugel.
 - **Licht.** Lampen (Omni/Spot, die stärksten und nächsten, höchstens 4), die stärkste Sonne, Umgebungslicht aus dem
-  Environment (Farbe und Stärke), Farbe des Rauchs als Tönung. Die Lampenliste kennt auch ausgeschaltete Lichter im Bereich
+  Environment (Farbe und Stärke; bei Himmel als Quelle das gemischte Himmelsblau, zur Hälfte entsättigt), Farbe des Rauchs als
+  Tönung. Alle Farben werden von sRGB nach linear umgerechnet (das hatte den Blitzfarbton zu Creme gebleicht). Das direkte Licht
+  wird weich bei 1 abgeschnitten, ohne den Farbton zu ändern: ein sehr starker oranger Blitz bleibt orange.
+- **Streuung.** Vorwärtsstreuung (`anisotropy`, Standard 0,6) mit einem kleinen Rückstreuanteil: ein Licht hinter dem Rauch
+  lässt dünne Stellen und Ränder leuchten, die Seiten sind dunkler. Die Seite einer Billow zum Licht ist heller als die
+  abgewandte (Verlauf der Billows Richtung Licht), die abgewandten, dichten Teile werden bläulich (`shade_color`) und bekommen
+  nur wenig Licht (der Rauch lässt auch dort etwas durch, Mehrfachstreuung). Das Umgebungslicht wird von dem Rauch darüber und
+  außen abgeschwächt: die Tiefe der Wolke und die Höhlung eines Lochs sind dunkler. Die Lampenliste kennt auch ausgeschaltete Lichter im Bereich
   und wird bei jedem neuen Licht im Baum sofort neu aufgebaut: ein Mündungsfeuer, das erst ein Bild lang existiert oder
   eingeschaltet wird, beleuchtet den Rauch in diesem Bild (Test `--appear=1`).
-- **Schatten.** Der Rauch beschattet sich selbst (`self_shadow_steps` Proben Richtung Licht durch das Gitter, 0 = aus): die
-  Seite weg vom Licht ist dunkler. In Forward+ und Mobile schneiden die Schattenkarten der Lichter dazu Schatten in den Rauch
+- **Schatten.** Der Rauch beschattet sich selbst (`self_shadow_steps` Proben Richtung Licht durch das Gitter, 0 = aus; die
+  Proben liegen nahe am Punkt dichter und werden nur leicht versetzt, sonst entsteht ein Schraffurmuster): die Seite weg vom
+  Licht ist dunkler. In Forward+ und Mobile schneiden die Schattenkarten der Lichter dazu Schatten in den Rauch
   (`receive_shadows`, Funktionen siehe `SHADOW_LOOKUP.md`).
 
 ## Renderer
 
-Forward+ und Mobile gleich. Compatibility: läuft, aber ohne Schattenkarten der Lichter (Wände schatten das Licht im Rauch
+Forward+ und Mobile gleich. Compatibility: der Shader gleicht die sRGB-Auslegung des Unshaded-Ausgangs aus und sieht dann wie
+Forward+ aus (die Szene selbst hat dort einen anderen Tonemapper). Läuft, aber ohne Schattenkarten der Lichter (Wände schatten das Licht im Rauch
 nicht ab); Selbstschatten gibt es auch dort. Gebaut auf PR 186 (die Schattenfunktionen); ohne sie fehlt der Engine-Teil.
 
 ## Kosten
@@ -80,6 +93,6 @@ mehr: jede zeichnet ihren Kasten. `max_lamps`, `self_shadow_steps`, `steps` und 
 `tests/smoke_clouds`: Raum (24 × 6 × 16 m) mit Trennwand und Türöffnung, Tisch und Kiste, Wolke links der Wand. Aufrufe nach
 `--`: `--seconds=`, `--volume=`, `--color=gray|red|green`, `--flash=none|in|out|both` (kurzes Mündungsfeuer innerhalb oder
 außerhalb des Rauchs), `--appear=1` (das Licht entsteht erst im letzten Bild), `--sun=`, `--lamp=1`, `--camera=front|top|inside|door`,
-`--walls=0|1`, `--self=`, `--shadows=0|1`, `--hole`, `--steps=`, `--density=`, `--erosion=`, `--probe`, `--scale=`, `--time=`,
+`--walls=0|1`, `--self=`, `--shadows=0|1`, `--hole`, `--scene=room|day`, `--sun_dir=x,y,z` (Tageslicht, Sonnenrichtung), `--steps=`, `--density=`, `--erosion=`, `--probe`, `--scale=`, `--time=`,
 `--out=`. Im Cloud-Test (Software-Vulkan, 960 × 540): Forward+ und Mobile gleich, Compatibility läuft, Vulkan-Validierung
 (`--gpu-validation`) ohne Shaderfehler. Bildzeiten gibt es erst vom PC.

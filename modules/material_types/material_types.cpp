@@ -478,7 +478,14 @@ void fragment() {
 	ALBEDO = base;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility blends in sRGB (its output is sRGB), where a coverage of 0.2 would give about 0.03 in linear light. A power of 1/1.6 on
+	// the alpha brings it back close to the linear coverage: 1/2.2 would be exact for one layer, but strands overlap, and 1/1.6 keeps the
+	// mean within about 15 % for sparse and dense hair alike.
+	ALPHA = pow(strand_coverage, 1.0 / 1.6);
+#else
 	ALPHA = strand_coverage;
+#endif
 }
 
 float gaussian(float width, float x) {

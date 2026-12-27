@@ -39,7 +39,8 @@ func skin_std(opts: Dictionary) -> BaseMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex("skin_albedo.png")
 	var sk: float = opts.get("skinscale", 1.0)
-	m.albedo_color = Color(1.0, 0.92, 0.88) * sk  # the SSS blur washes the colour out; Cycles' red radius keeps it
+	var ti: Color = opts.get("skintint", Color(0.98, 0.96, 0.96))
+	m.albedo_color = ti * sk  # the SSS blur washes the colour out; Cycles' red radius keeps it
 	m.roughness = 1.0
 	if not opts.get("norough", false):
 		m.roughness_texture = tex("skin_roughness.png", true, false, opts.get("rscale", 1.0))
@@ -159,7 +160,7 @@ func plain(color: Color, rough: float, spec := 0.5) -> BaseMaterial3D:
 
 func cloth() -> BaseMaterial3D:
 	# Dark linen/wool shirt: rough, with a little rim for the fibre fuzz; a plain-weave texture when the asset folder has one (UV in metres, 2 cm tile).
-	var m := plain(Color(0.07, 0.062, 0.054).linear_to_srgb() if has_tex("cloth_albedo.png") else Color(0.075, 0.068, 0.06), 0.95, 0.2)   # given in linear, calibrated to the Cycles shirt (0.17 there, the engine adds rim light and a wrap)
+	var m := plain(Color(0.22, 0.195, 0.17).linear_to_srgb() if has_tex("cloth_albedo.png") else Color(0.075, 0.068, 0.06), 0.95, 0.2)   # given in linear, calibrated on the PC against the Cycles shirt (0.17 there): 0.07 came out 6x too dark on the RTX
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.rim_enabled = true
 	m.rim = 0.4

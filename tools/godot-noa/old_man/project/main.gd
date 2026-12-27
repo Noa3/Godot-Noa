@@ -74,6 +74,9 @@ func _skin_opts() -> Dictionary:
 	for k_ in ["spec", "nscale", "rscale", "oil", "veins", "caps", "micro", "detail", "skinscale"]:
 		if args.has(k_):
 			o[k_] = float(_arg(k_, "0"))
+	if args.has("skintint"):
+		var tp := _arg("skintint", "1,1,1").split(",")
+		o["skintint"] = Color(float(tp[0]), float(tp[1]), float(tp[2]))
 	o["noao"] = args.has("noao")
 	o["norough"] = args.has("norough")
 	if args.has("rim"):
@@ -141,7 +144,7 @@ func _load_character(path: String) -> void:
 		if hair_off:
 			mi.visible = false
 			continue
-		var hs := float(_arg("hairscale", "0.5"))   # calibrated against the Cycles reference (the std hair material with wrap + backlight + no shadows is about 2.4x too bright)
+		var hs := float(_arg("hairscale", "0.65"))   # calibrated against the Cycles reference on the PC (0.5 was too dark there, 1.0 about 2.4x too bright in the cloud)
 		var col := Color(0.82, 0.82, 0.82) * hs
 		if n == "Lashes":
 			col = Color(0.20, 0.18, 0.16)
@@ -153,7 +156,7 @@ func _load_character(path: String) -> void:
 
 func _build_environment() -> void:
 	env = Environment.new()
-	env.ssao_enabled = true
+	env.ssao_enabled = not args.has("nossao")
 	env.ssao_radius = 0.05
 	env.ssao_intensity = 1.5
 	env.glow_enabled = true
@@ -202,6 +205,14 @@ func _build_camera() -> void:
 			else:
 				look = Vector3(-0.065, 0.80, 0.075)
 				pos = look + Vector3(sin(deg_to_rad(-40.0)), 0.0, cos(deg_to_rad(-40.0))) * 0.5
+		"mouth":
+			cam.fov = 11.6
+			look = Vector3(0.0, 0.705, 0.14)
+			pos = look + Vector3(0, 0, 0.5)
+		"neck":
+			cam.fov = 14.0
+			look = Vector3(0.0, 0.60, 0.05)
+			pos = look + Vector3(0, 0, 0.8)
 		"macro":
 			look = Vector3(0.03, 0.74, 0.14)
 			pos = Vector3(0.03, 0.74, 0.5)

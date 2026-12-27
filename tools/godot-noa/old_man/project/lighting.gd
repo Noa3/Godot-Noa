@@ -46,7 +46,7 @@ static func apply(kind: String, root: Node3D, env: Environment, exposure: float)
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 			env.ambient_light_color = Color(0.5, 0.5, 0.55)
 			env.ambient_light_energy = 0.0004
-			_area(root, Vector3(-0.70, 1.40, 0.85), c, Vector2(0.95, 0.95), 4.0, Color(1.0, 0.95, 0.88))
+			_area(root, Vector3(-0.70, 1.40, 0.85), c, Vector2(0.95, 0.95), 2.6, Color(1.0, 0.95, 0.88))
 			_area(root, Vector3(0.55, 0.88, 1.0), c, Vector2(1.1, 1.1), 0.22, Color(0.8, 0.88, 1.0), false)
 			_area(root, Vector3(-0.5, 1.15, -0.8), c, Vector2(0.2, 0.5), 1.1, Color(1.0, 1.0, 1.0), false)
 		"window":

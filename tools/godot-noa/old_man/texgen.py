@@ -452,7 +452,7 @@ def main():
     beard = smooth(ey - 0.045, ey - 0.06, y) * smooth(0.082, 0.07, np.abs(x)) * facefront * (1 - lips_f) * (1 - lids_f) * smooth(my + 0.032, my + 0.018, y) \
         + facefront * smooth(my + 0.012, my + 0.002, y) * smooth(0.032, 0.024, np.abs(x)) * smooth(my + 0.016, my + 0.010, y) * (1 - lips_f)
     beard = beard * (1 - smooth(0.036, 0.022, np.abs(x)) * smooth(my + 0.008, my + 0.018, y))  # no stubble tint beside the nostrils
-    beard = np.clip(beard, 0, 1) * (0.55 + 0.45 * noise2d(n, 12 / mm_px, 61, 2)) * smooth(0.0, 0.015, ez - 0.0 + z - 0.0 + 0.0)
+    beard = np.clip(beard, 0, 1) * (0.55 + 0.45 * noise2d(n, 12 / mm_px, 61, 2)) * smooth(0.0, 0.015, ez - 0.0 + z - 0.0 + 0.0) * smooth(0.628, 0.652, y)   # the y factor ends the tint at the chin: the z-based facefront mask drew an arc across the neck
     spk = np.zeros((n, n), np.float32)
     dens = beard.mean() + 1e-6
     cnt = int(60 * (n * mm_px / 1000 * 6.0) ** 2 * 0.0 + 0.0)

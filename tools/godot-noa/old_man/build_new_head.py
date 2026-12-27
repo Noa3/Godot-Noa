@@ -160,7 +160,7 @@ def main():
     g_ = gvs[used].copy()
     ang_ = np.arctan2(g_[:, 0], g_[:, 2] - zc)
     below = np.clip((0.60 - g_[:, 1]) / 0.05, 0, 1)
-    fold = np.sin(ang_ * 9 + 3.0 * np.sin(ang_ * 3 + g_[:, 1] * 40)) * 0.0040 * below + np.sin(g_[:, 1] * 150 + ang_ * 4) * 0.0014 * below
+    fold = np.sin(ang_ * 9 + 3.0 * np.sin(ang_ * 3 + g_[:, 1] * 40)) * 0.0025 * below + np.sin(g_[:, 1] * 150 + ang_ * 4) * 0.0008 * below
     stand = 0.0
     # smooth the push directions first (vertex normals of the 1.5 mm body mesh jitter, which would serrate the cut edge)
     import scipy.sparse as sp
@@ -216,6 +216,18 @@ def main():
             faces.append((poly[0], poly[k_], poly[k_ + 1]))
     allv = np.concatenate([sh_g, np.array(newv).reshape(-1, 3)])
     faces = np.array(faces)
+    # keep only the largest connected piece (the cut leaves small tabs at the sides of the neck)
+    import scipy.sparse as sp2
+    from scipy.sparse.csgraph import connected_components
+    ii = np.repeat(np.arange(len(faces)), 3)
+    vv = faces.reshape(-1)
+    uvn_, vinv = np.unique(vv, return_inverse=True)
+    inc = sp2.coo_matrix((np.ones(len(vv)), (ii, vinv)), shape=(len(faces), len(uvn_))).tocsr()
+    adj = (inc @ inc.T) > 0
+    ncomp, lab = connected_components(adj, directed=False)
+    big = np.argmax(np.bincount(lab))
+    print("shirt pieces", ncomp, "kept faces", int((lab == big).sum()), "of", len(faces))
+    faces = faces[lab == big]
     uu = np.unique(faces)
     rm2 = -np.ones(len(allv), int)
     rm2[uu] = np.arange(len(uu))

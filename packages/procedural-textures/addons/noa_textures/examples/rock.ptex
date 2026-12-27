@@ -415,6 +415,12 @@
 			"to_port": 2
 		},
 		{
+			"from": "stones_w",
+			"from_port": 0,
+			"to": "stones_mask",
+			"to_port": 0
+		},
+		{
 			"from": "stone_col",
 			"from_port": 0,
 			"to": "albedo_s",
@@ -427,7 +433,7 @@
 			"to_port": 1
 		},
 		{
-			"from": "stones_w",
+			"from": "stones_mask",
 			"from_port": 0,
 			"to": "albedo_s",
 			"to_port": 2
@@ -1918,7 +1924,7 @@
 		{
 			"name": "albedo_c",
 			"node_position": {
-				"x": 139100,
+				"x": 140400,
 				"y": 0
 			},
 			"parameters": {
@@ -1960,7 +1966,7 @@
 		{
 			"name": "albedo_d",
 			"node_position": {
-				"x": 138060,
+				"x": 139360,
 				"y": 0
 			},
 			"parameters": {
@@ -1987,13 +1993,43 @@
 			"type": "uniform"
 		},
 		{
+			"name": "stones_mask",
+			"node_position": {
+				"x": 1560,
+				"y": 750
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.0,
+							"g": 0.0,
+							"pos": 0.0,
+							"r": 0.0
+						},
+						{
+							"a": 1,
+							"b": 1.0,
+							"g": 1.0,
+							"pos": 0.25,
+							"r": 1.0
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
 			"name": "albedo_s",
 			"node_position": {
-				"x": 138320,
+				"x": 139620,
 				"y": 0
 			},
 			"parameters": {
-				"amount": 0.5,
+				"amount": 0.8,
 				"blend_type": 0
 			},
 			"type": "blend"
@@ -2062,7 +2098,7 @@
 			"name": "albedo_col",
 			"node_position": {
 				"x": 1560,
-				"y": 750
+				"y": 900
 			},
 			"parameters": {
 				"gradient": {
@@ -2091,7 +2127,7 @@
 		{
 			"name": "albedo",
 			"node_position": {
-				"x": 138580,
+				"x": 139880,
 				"y": 0
 			},
 			"parameters": {
@@ -2169,10 +2205,10 @@
 			"parameters": {
 				"intensity": 1,
 				"randomness": 1.0,
-				"scale_x": 5,
-				"scale_y": 11,
+				"scale_x": 4,
+				"scale_y": 7,
 				"stretch_x": 1.0,
-				"stretch_y": 0.17
+				"stretch_y": 0.3
 			},
 			"type": "voronoi"
 		},
@@ -2634,7 +2670,7 @@
 			"name": "rock_col",
 			"node_position": {
 				"x": 1560,
-				"y": 900
+				"y": 1050
 			},
 			"parameters": {
 				"gradient": {
@@ -2840,7 +2876,7 @@
 		{
 			"name": "joint_col",
 			"node_position": {
-				"x": 138840,
+				"x": 140140,
 				"y": 0
 			},
 			"parameters": {
@@ -2852,7 +2888,7 @@
 		{
 			"name": "albedo_c",
 			"node_position": {
-				"x": 139100,
+				"x": 140400,
 				"y": 150
 			},
 			"parameters": {
@@ -2948,7 +2984,7 @@
 			"export_paths": {},
 			"name": "Material",
 			"node_position": {
-				"x": 139360,
+				"x": 140660,
 				"y": 0
 			},
 			"parameters": {

@@ -415,6 +415,12 @@
 			"to_port": 2
 		},
 		{
+			"from": "stones_w",
+			"from_port": 0,
+			"to": "stones_mask",
+			"to_port": 0
+		},
+		{
 			"from": "stone_col",
 			"from_port": 0,
 			"to": "albedo_s",
@@ -427,7 +433,7 @@
 			"to_port": 1
 		},
 		{
-			"from": "stones_w",
+			"from": "stones_mask",
 			"from_port": 0,
 			"to": "albedo_s",
 			"to_port": 2
@@ -966,8 +972,8 @@
 			"parameters": {
 				"intensity": 1,
 				"randomness": 1.0,
-				"scale_x": 30,
-				"scale_y": 30,
+				"scale_x": 70,
+				"scale_y": 70,
 				"stretch_x": 1.0,
 				"stretch_y": 1.0
 			},
@@ -994,7 +1000,7 @@
 							"a": 1,
 							"b": 1.0,
 							"g": 1.0,
-							"pos": 0.4,
+							"pos": 0.5,
 							"r": 1.0
 						}
 					],
@@ -1109,8 +1115,8 @@
 				"iterations": 3,
 				"noise": 1,
 				"persistence": 0.55,
-				"scale_x": 75.0,
-				"scale_y": 75.0
+				"scale_x": 175.0,
+				"scale_y": 175.0
 			},
 			"type": "fbm"
 		},
@@ -1121,7 +1127,7 @@
 				"y": 0
 			},
 			"parameters": {
-				"amount": 0.008333333333333333,
+				"amount": 0.0035714285714285713,
 				"eps": 0.045,
 				"mode": 0
 			},
@@ -1134,7 +1140,7 @@
 				"y": 0
 			},
 			"parameters": {
-				"amount": 0.25,
+				"amount": 0.4,
 				"blend_type": 12
 			},
 			"type": "blend"
@@ -1148,8 +1154,8 @@
 			"parameters": {
 				"intensity": 1,
 				"randomness": 1.0,
-				"scale_x": 40,
-				"scale_y": 40,
+				"scale_x": 90,
+				"scale_y": 90,
 				"stretch_x": 1.0,
 				"stretch_y": 1.0
 			},
@@ -1289,8 +1295,8 @@
 			"parameters": {
 				"intensity": 1,
 				"randomness": 1.0,
-				"scale_x": 100.0,
-				"scale_y": 100.0,
+				"scale_x": 225.0,
+				"scale_y": 225.0,
 				"stretch_x": 1.0,
 				"stretch_y": 1.0
 			},
@@ -1595,7 +1601,7 @@
 				"y": 0
 			},
 			"parameters": {
-				"amount": 0.024,
+				"amount": 0.08000000000000002,
 				"blend_type": 12
 			},
 			"type": "blend"
@@ -1607,7 +1613,7 @@
 				"y": 0
 			},
 			"parameters": {
-				"amount": 0.0135,
+				"amount": 0.045000000000000005,
 				"blend_type": 12
 			},
 			"type": "blend"
@@ -1888,7 +1894,7 @@
 		{
 			"name": "albedo_c",
 			"node_position": {
-				"x": 134680,
+				"x": 135980,
 				"y": 0
 			},
 			"parameters": {
@@ -1930,7 +1936,7 @@
 		{
 			"name": "albedo_d",
 			"node_position": {
-				"x": 133640,
+				"x": 134940,
 				"y": 0
 			},
 			"parameters": {
@@ -1948,22 +1954,52 @@
 			"parameters": {
 				"color": {
 					"a": 1.0,
-					"b": 0.38,
-					"g": 0.43,
-					"r": 0.46,
+					"b": 0.34,
+					"g": 0.39,
+					"r": 0.42,
 					"type": "Color"
 				}
 			},
 			"type": "uniform"
 		},
 		{
+			"name": "stones_mask",
+			"node_position": {
+				"x": 1560,
+				"y": 900
+			},
+			"parameters": {
+				"gradient": {
+					"interpolation": 1,
+					"points": [
+						{
+							"a": 1,
+							"b": 0.0,
+							"g": 0.0,
+							"pos": 0.0,
+							"r": 0.0
+						},
+						{
+							"a": 1,
+							"b": 1.0,
+							"g": 1.0,
+							"pos": 0.25,
+							"r": 1.0
+						}
+					],
+					"type": "Gradient"
+				}
+			},
+			"type": "colorize"
+		},
+		{
 			"name": "albedo_s",
 			"node_position": {
-				"x": 133900,
+				"x": 135200,
 				"y": 0
 			},
 			"parameters": {
-				"amount": 0.5,
+				"amount": 0.8,
 				"blend_type": 0
 			},
 			"type": "blend"
@@ -2032,7 +2068,7 @@
 			"name": "albedo_col",
 			"node_position": {
 				"x": 1560,
-				"y": 900
+				"y": 1050
 			},
 			"parameters": {
 				"gradient": {
@@ -2061,7 +2097,7 @@
 		{
 			"name": "albedo",
 			"node_position": {
-				"x": 134160,
+				"x": 135460,
 				"y": 0
 			},
 			"parameters": {
@@ -2288,7 +2324,7 @@
 							"a": 1,
 							"b": 1.0,
 							"g": 1.0,
-							"pos": 0.25,
+							"pos": 0.09,
 							"r": 1.0
 						}
 					],
@@ -2318,7 +2354,7 @@
 							"a": 1,
 							"b": 1.0,
 							"g": 1.0,
-							"pos": 0.5,
+							"pos": 0.14,
 							"r": 1.0
 						}
 					],
@@ -2414,7 +2450,7 @@
 			"name": "stone_top0",
 			"node_position": {
 				"x": 1560,
-				"y": 1050
+				"y": 1200
 			},
 			"parameters": {
 				"amount": 0.35,
@@ -2483,10 +2519,10 @@
 						},
 						{
 							"a": 1,
-							"b": 0.2,
-							"g": 0.2,
+							"b": 0.3,
+							"g": 0.3,
 							"pos": 1.0,
-							"r": 0.2
+							"r": 0.3
 						}
 					],
 					"type": "Gradient"
@@ -2529,7 +2565,7 @@
 				"y": 900
 			},
 			"parameters": {
-				"amount": 0.35,
+				"amount": 0.2,
 				"blend_type": 0
 			},
 			"type": "blend"
@@ -2541,7 +2577,7 @@
 				"y": 1050
 			},
 			"parameters": {
-				"amount": 0.45,
+				"amount": 0.25,
 				"blend_type": 0
 			},
 			"type": "blend"
@@ -2580,7 +2616,7 @@
 			"name": "stone_col",
 			"node_position": {
 				"x": 1560,
-				"y": 1200
+				"y": 1350
 			},
 			"parameters": {
 				"gradient": {
@@ -2588,38 +2624,45 @@
 					"points": [
 						{
 							"a": 1,
-							"b": 0.38,
-							"g": 0.44,
+							"b": 0.46,
+							"g": 0.49,
 							"pos": 0.0,
-							"r": 0.47
+							"r": 0.5
 						},
 						{
 							"a": 1,
-							"b": 0.46,
-							"g": 0.54,
-							"pos": 0.35,
+							"b": 0.5,
+							"g": 0.56,
+							"pos": 0.3,
 							"r": 0.58
 						},
 						{
 							"a": 1,
-							"b": 0.45,
-							"g": 0.51,
-							"pos": 0.7,
-							"r": 0.53
-						},
-						{
-							"a": 1,
-							"b": 0.45,
-							"g": 0.55,
-							"pos": 0.88,
+							"b": 0.52,
+							"g": 0.59,
+							"pos": 0.45,
 							"r": 0.62
 						},
 						{
 							"a": 1,
-							"b": 0.46,
-							"g": 0.58,
+							"b": 0.42,
+							"g": 0.56,
+							"pos": 0.55,
+							"r": 0.66
+						},
+						{
+							"a": 1,
+							"b": 0.45,
+							"g": 0.6,
+							"pos": 0.8,
+							"r": 0.7
+						},
+						{
+							"a": 1,
+							"b": 0.5,
+							"g": 0.65,
 							"pos": 1.0,
-							"r": 0.68
+							"r": 0.74
 						}
 					],
 					"type": "Gradient"
@@ -2639,16 +2682,16 @@
 					"points": [
 						{
 							"a": 1,
-							"b": 0.8,
-							"g": 0.8,
+							"b": 0.7,
+							"g": 0.7,
 							"pos": 0.0,
-							"r": 0.8
+							"r": 0.7
 						},
 						{
 							"a": 1,
 							"b": 1.0,
 							"g": 1.0,
-							"pos": 0.4,
+							"pos": 0.3,
 							"r": 1.0
 						}
 					],
@@ -2681,10 +2724,10 @@
 					"points": [
 						{
 							"a": 1,
-							"b": 0.7,
-							"g": 0.7,
+							"b": 0.55,
+							"g": 0.55,
 							"pos": 0.0,
-							"r": 0.7
+							"r": 0.55
 						},
 						{
 							"a": 1,
@@ -2702,7 +2745,7 @@
 		{
 			"name": "joint_col",
 			"node_position": {
-				"x": 134420,
+				"x": 135720,
 				"y": 0
 			},
 			"parameters": {
@@ -2714,7 +2757,7 @@
 		{
 			"name": "albedo_c",
 			"node_position": {
-				"x": 134680,
+				"x": 135980,
 				"y": 150
 			},
 			"parameters": {
@@ -2773,7 +2816,7 @@
 			},
 			"parameters": {
 				"param0": 11,
-				"param1": 10.0,
+				"param1": 5.0,
 				"param2": 0,
 				"param3": false
 			},
@@ -2866,7 +2909,7 @@
 			"export_paths": {},
 			"name": "Material",
 			"node_position": {
-				"x": 134940,
+				"x": 136240,
 				"y": 0
 			},
 			"parameters": {

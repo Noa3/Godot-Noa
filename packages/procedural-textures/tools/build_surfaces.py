@@ -155,7 +155,8 @@ def ground(palette, rough, strength, depth, crumb_dark, crumb_light, litter_dark
     albedo = "albedo_d"
     if stone_colour:
         g.add("stone_col", "uniform", color=color(*stone_colour))
-        g.mix("albedo_s", albedo, "stone_col", 0.5, NORMAL, "stones_w")
+        g.grey("stones_mask", "stones_w", [(0.0, 0.0), (0.25, 1.0)])
+        g.mix("albedo_s", albedo, "stone_col", 0.8, NORMAL, "stones_mask")
         albedo = "albedo_s"
     g.grey("litter_mask", "litter_p", [(0.03, 0.0), (0.12, 1.0)])
     g.grey("litter_shade", "litter_p", [(0.0, 0.0), (0.8, 1.0)])
@@ -173,7 +174,7 @@ def dirt():
 
 def sand():
     return ground(SAND, (0.94, 0.98), 0.24, 0.02, (0.40, 0.34, 0.26), (0.62, 0.56, 0.47), (0.30, 0.27, 0.15), (0.45, 0.42, 0.25),
-                  stone_cover=0.3, stone_colour=(0.5, 0.46, 0.4), stone_scale=70, stone_dome=0.5, stone_height=0.2, crumb_scale=110, litter_cover=0.03, hump_weight=0.2,
+                  stone_cover=0.3, stone_colour=(0.6, 0.56, 0.49), stone_scale=60, stone_dome=0.55, stone_height=0.17, crumb_scale=110, litter_cover=0.03, hump_weight=0.2,
                   blotch_scale=4, blotch_weight=0.7, tone_span=(0.25, 0.75), crumb_height=0.015, warp_amount=0.015)
 
 
@@ -184,7 +185,7 @@ def rock():
                stone_cover=0.15, stone_colour=(0.38, 0.27, 0.18), stone_scale=22, crumb_scale=30, litter_cover=0.0, hump_weight=1.0,
                blotch_scale=4, blotch_weight=0.5, relief_persistence=0.7, crumb_height=0.05, finish=False)
     # Layers: long flat slabs with straight edges, each at its own level, so the breaks are sharp and stepped.
-    g.add("slabs", "voronoi", scale_x=5, scale_y=11, stretch_x=1.0, stretch_y=0.17, intensity=1, randomness=1.0)
+    g.add("slabs", "voronoi", scale_x=4, scale_y=7, stretch_x=1.0, stretch_y=0.3, intensity=1, randomness=1.0)
     g.grey("slabs_b", "slabs", [(0.0, 0.0), (0.3, 1.0)], 1, 1)
     g.warp("slabs_w", "slabs_b", "shape", 0.012)
     g.grey("on_slab", "slabs_w", [(0.0, 0.0), (0.02, 1.0)])
@@ -232,8 +233,8 @@ def cobble():
     # Sandy joints between the stones are the same dry ground as the sand and dirt surfaces.
     g = ground([(p, tuple(min(c * 1.0, 1.0) for c in col)) for p, col in SAND], (0.9, 0.97), 1.0, 0.05,
                (0.40, 0.34, 0.26), (0.62, 0.56, 0.47), (0.30, 0.27, 0.15), (0.45, 0.42, 0.25), stone_cover=0.2,
-               stone_colour=(0.46, 0.43, 0.38), stone_scale=30, crumb_scale=40, litter_cover=0.0, hump_weight=0.3,
-               blotch_scale=5, blotch_weight=0.5, crumb_height=0.015, finish=False)
+               stone_colour=(0.42, 0.39, 0.34), stone_scale=70, stone_dome=0.5, stone_height=0.4, crumb_scale=90, litter_cover=0.0, hump_weight=0.3,
+               blotch_scale=5, blotch_weight=0.5, crumb_height=0.05, finish=False)
     # Stones are irregular Voronoi cells (sizes and outlines differ); the joints are the cell borders.
     g.add("pavers", "bricks", pattern=0, repeat=1, rows=6, columns=5, row_offset=0.5, mortar=0.07, bevel=0.3, round=0.15, corner=0.15)
     g.noise("wobble", 4, iterations=4, persistence=0.55)
@@ -242,8 +243,8 @@ def cobble():
     g.warp("border_w0", "border", "wobble", 0.075)
     g.warp("border_w", "border_w0", "chip", 0.006)
     g.grey("on_stone", "border_w", [(0.0, 0.0), (0.03, 1.0)])
-    g.grey("on_stone_soft", "border_w", [(0.0, 0.0), (0.25, 1.0)], 2)
-    g.grey("dome", "border_w", [(0.0, 0.0), (0.5, 1.0)], 2)
+    g.grey("on_stone_soft", "border_w", [(0.0, 0.0), (0.09, 1.0)], 2)
+    g.grey("dome", "border_w", [(0.0, 0.0), (0.14, 1.0)], 2)
     g.add("stone_rgb", "greyscale")
     g.connect("pavers", "stone_rgb", 0, 1)
     g.grey("stone_id", "stone_rgb", [(0.0, 0.0), (1.0, 1.0)])
@@ -255,22 +256,22 @@ def cobble():
     g.mix("stone_top0", "dome_id", "stone_wave", 0.35, ADD)
     g.mix("stone_top", "stone_top0", "stone_detail", 0.45, ADD)
     g.grey("stone_top_n", "stone_top", [(0.1, 0.25), (1.2, 0.65)])
-    g.grey("joint_h", "height", [(0.0, 0.0), (1.0, 0.2)])
+    g.grey("joint_h", "height", [(0.0, 0.0), (1.0, 0.3)])
     g.mix("height_c", "joint_h", "stone_top_n", 1.0, NORMAL, "on_stone_soft")
     # Colour: one tone per stone, pale and rusty patches, fine speckle; edges a bit darker; joints dark, sandy grit.
     g.noise("stain", 5, iterations=5, persistence=0.6)
-    g.mix("stone_tone0", "stone_id", "stone_detail", 0.35)
-    g.mix("stone_tone", "stone_tone0", "stain", 0.45)
+    g.mix("stone_tone0", "stone_id", "stone_detail", 0.2)
+    g.mix("stone_tone", "stone_tone0", "stain", 0.25)
     g.grey("stone_tone_n", "stone_tone", [(0.2, 0.0), (0.8, 1.0)])
-    g.colorize("stone_col", "stone_tone_n", [(0.0, (0.47, 0.44, 0.38)), (0.35, (0.58, 0.54, 0.46)), (0.7, (0.53, 0.51, 0.45)), (0.88, (0.62, 0.55, 0.45)), (1.0, (0.68, 0.58, 0.46))])
-    g.grey("edge_dark", "dome", [(0.0, 0.8), (0.4, 1.0)])
+    g.colorize("stone_col", "stone_tone_n", [(0.0, (0.5, 0.49, 0.46)), (0.3, (0.58, 0.56, 0.5)), (0.45, (0.62, 0.59, 0.52)), (0.55, (0.66, 0.56, 0.42)), (0.8, (0.7, 0.6, 0.45)), (1.0, (0.74, 0.65, 0.5))])
+    g.grey("edge_dark", "dome", [(0.0, 0.7), (0.3, 1.0)])
     g.mix("stone_shaded", "stone_col", "edge_dark", 0.85, MULTIPLY)
-    g.grey("joint_dark", "border_w", [(0.0, 0.7), (0.1, 1.0)])
+    g.grey("joint_dark", "border_w", [(0.0, 0.55), (0.1, 1.0)])
     g.mix("joint_col", "albedo", "joint_dark", 1.0, MULTIPLY)
     g.mix("albedo_c", "joint_col", "stone_shaded", 1.0, NORMAL, "on_stone")
     g.grey("rough_c", "stone_detail", [(0.0, 0.65), (1.0, 0.82)])
     g.mix("roughness_c", "roughness", "rough_c", 1.0, NORMAL, "on_stone")
-    g.add("height_b", "gaussian_blur", param0=11, param1=10.0, param2=0, param3=False)
+    g.add("height_b", "gaussian_blur", param0=11, param1=5.0, param2=0, param3=False)
     g.connect("height_c", "height_b")
     g.grey("ao_c", "height_b", [(0.1, 0.5), (0.5, 1.0)])
     g.finish("albedo_c", "roughness_c", "height_b", 0.3, "ao_c", 0.05)

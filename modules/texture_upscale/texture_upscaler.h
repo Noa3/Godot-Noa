@@ -93,6 +93,7 @@ private:
 		String note; // Non-fatal remarks (for example "stored uncompressed").
 		bool from_cache = false;
 		bool on_gpu = false;
+		int64_t result_bytes = 0; // Video memory of the delivered texture (all mipmaps).
 		int scale = 2; // This texture's factor: the run's scale, or the factor back to the size the texture reports.
 		bool prepared = false;
 		SafeFlag done;
@@ -140,6 +141,7 @@ private:
 	void _clear_items();
 	void _finish_run();
 	static Image::CompressMode _pick_compress_mode();
+	static Ref<Image> _upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable, bool p_block_compress);
 	void _set_status(const String &p_status);
 
 protected:
@@ -150,7 +152,7 @@ public:
 	// The filter itself, usable without the node.
 	static Ref<Image> upscale_image(const Ref<Image> &p_image, int p_scale = 2, Method p_method = METHOD_FILTER_SHARPEN_GRAIN, Kind p_kind = KIND_COLOR, float p_sharpen = 0.6f, float p_grain = 0.4f, bool p_tileable = true);
 	// The same filter on the graphics card. Returns null (without an error) when there is no usable device.
-	static Ref<Image> upscale_image_gpu(const Ref<Image> &p_image, int p_scale = 2, Method p_method = METHOD_FILTER_SHARPEN_GRAIN, Kind p_kind = KIND_COLOR, float p_sharpen = 0.6f, float p_grain = 0.4f, bool p_tileable = true);
+	static Ref<Image> upscale_image_gpu(const Ref<Image> &p_image, int p_scale = 2, Method p_method = METHOD_FILTER_SHARPEN_GRAIN, Kind p_kind = KIND_COLOR, float p_sharpen = 0.6f, float p_grain = 0.4f, bool p_tileable = true, bool p_compress = false);
 	static bool is_gpu_available();
 	static bool looks_like_pixel_art(const Ref<Image> &p_image);
 
@@ -196,6 +198,7 @@ public:
 	String get_note(const String &p_path) const;
 	PackedStringArray get_failed_paths() const;
 	bool was_cached(const String &p_path) const;
+	int64_t get_result_bytes(const String &p_path) const;
 	bool was_calculated_on_gpu(const String &p_path) const;
 
 	static int64_t get_cache_size_bytes();

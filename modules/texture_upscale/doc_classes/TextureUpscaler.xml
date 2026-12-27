@@ -74,6 +74,13 @@
 				Returns the upscaled texture for [param path], or [code]null[/code] if it is not ready or failed.
 			</description>
 		</method>
+		<method name="get_result_bytes" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns how much memory the finished texture for [param path] takes up on the graphics card, with all its mipmaps, or [code]0[/code] if there is none. Use it to stay inside a memory budget.
+			</description>
+		</method>
 		<method name="get_status" qualifiers="const">
 			<return type="String" />
 			<description>
@@ -134,8 +141,10 @@
 			<param index="4" name="sharpen" type="float" default="0.6" />
 			<param index="5" name="grain" type="float" default="0.4" />
 			<param index="6" name="tileable" type="bool" default="true" />
+			<param index="7" name="compress" type="bool" default="false" />
 			<description>
 				The same as [method upscale_image], calculated on the graphics card. Returns [code]null[/code], without an error message, if no card can do it or the image has fewer than three channels. The result matches the CPU result within a few levels.
+				If [param compress] is [code]true[/code] and the graphics card reads S3TC/BC textures, the last step runs on the card too: the mipmaps are made and the image is packed into BC1 ([constant Image.FORMAT_DXT1]), BC3 ([constant Image.FORMAT_DXT5], when the image has transparency) or BC5 ([constant Image.FORMAT_RGTC_RG], for [constant KIND_NORMAL]). The result is then compressed and has its mipmaps. This works in an exported game too, which the engine's own compressors do not (they are editor only unless you switch them on).
 			</description>
 		</method>
 		<method name="was_cached" qualifiers="const">
@@ -161,7 +170,7 @@
 			The cache folder is cut below this size after each run. [code]0[/code] means no limit.
 		</member>
 		<member name="compress" type="bool" setter="set_compress" getter="get_compress" default="true">
-			Compresses the result for the graphics card's format when this build can. Otherwise the texture is stored uncompressed.
+			Compresses the result for the graphics card's format. On desktop cards that read S3TC/BC, and when [member use_gpu] is on, the graphics card itself does it as the last compute step (works in exported games). Otherwise the engine's own compressors are used when this build has one (for ETC2 and ASTC on phones); without one the texture is stored uncompressed.
 		</member>
 		<member name="grain" type="float" setter="set_grain" getter="get_grain" default="0.4">
 			Strength of the fine grain, relative to the finest detail the texture has. Only used with [constant METHOD_FILTER_SHARPEN_GRAIN] and [constant KIND_COLOR].

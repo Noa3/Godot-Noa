@@ -31,6 +31,7 @@
 
 #ifdef TEXTURE_UPSCALE_GPU
 
+#include "compress_gpu.glsl.gen.h"
 #include "upscale_gpu.glsl.gen.h"
 
 #include "core/os/mutex.h"
@@ -57,6 +58,8 @@ enum Pass {
 	PASS_LANCZOS_V,
 	PASS_BLUR_H,
 	PASS_FINAL,
+	PASS_MIP, // From here on: compress_gpu.glsl.
+	PASS_ENCODE,
 	PASS_MAX,
 };
 
@@ -73,6 +76,16 @@ struct PushConstant {
 	float pad;
 };
 static_assert(sizeof(PushConstant) == 48, "The push constant must match the shader.");
+
+struct CompressPushConstant {
+	int32_t src_size[2];
+	int32_t dst_size[2];
+	int32_t mode;
+	int32_t normals;
+	int32_t offset;
+	int32_t pad;
+};
+static_assert(sizeof(CompressPushConstant) == 32, "The push constant must match the shader.");
 
 // The rendering device may only be used by the thread that created it. So one thread of our own creates it and does
 // all the work; callers hand it a job and wait for the answer.
@@ -99,8 +112,9 @@ RenderingContextDriver *rcd = nullptr;
 RID sampler;
 RID shaders[PASS_MAX];
 RID pipelines[PASS_MAX];
+bool compress_ready = false; // The compression shaders could be built.
 
-const char *PASS_NAMES[PASS_MAX] = { "lanczos_h", "lanczos_v", "blur_h", "final_pass" };
+const char *PASS_NAMES[PASS_MAX] = { "lanczos_h", "lanczos_v", "blur_h", "final_pass", "mip_down", "encode" };
 
 // Inverse standard deviation of the grain noise (see texture_upscaler.cpp): the noise is four bytes added up, and the
 // part a Gaussian blur with sigma 1 and radius 3 keeps is taken out of it.
@@ -206,7 +220,7 @@ static bool init_on_gpu_thread() {
 		file->print_errors("Texture upscale shader");
 		return false;
 	}
-	for (int i = 0; i < PASS_MAX; i++) {
+	for (int i = 0; i < PASS_MIP; i++) {
 		shaders[i] = rd->shader_create_from_spirv(file->get_spirv_stages(PASS_NAMES[i]));
 		if (shaders[i].is_null()) {
 			WARN_PRINT(String("TextureUpscaler: the graphics card could not build the shader ") + PASS_NAMES[i] + "; the CPU is used.");
@@ -216,6 +230,21 @@ static bool init_on_gpu_thread() {
 		if (pipelines[i].is_null()) {
 			return false;
 		}
+	}
+
+	// The compression is optional: without it the result is simply left uncompressed.
+	Ref<RDShaderFile> compress_file;
+	compress_file.instantiate();
+	compress_ready = compress_file->parse_versions_from_text(compress_gpu_shader_glsl) == OK;
+	for (int i = PASS_MIP; i < PASS_MAX && compress_ready; i++) {
+		shaders[i] = rd->shader_create_from_spirv(compress_file->get_spirv_stages(PASS_NAMES[i]));
+		if (shaders[i].is_valid()) {
+			pipelines[i] = rd->compute_pipeline_create(shaders[i]);
+		}
+		compress_ready = shaders[i].is_valid() && pipelines[i].is_valid();
+	}
+	if (!compress_ready) {
+		print_verbose("TextureUpscaler: the compression shaders could not be built; results are not compressed on the graphics card.");
 	}
 	return true;
 }
@@ -337,6 +366,8 @@ static Ref<Image> run_job(const Ref<Image> &p_image, const TextureUpscaleGPU::Se
 	RID out = make_texture(RD::DATA_FORMAT_R8G8B8A8_UNORM, w2, h2, sampled_and_stored | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT);
 
 	Ref<Image> result;
+	LocalVector<RID> sets; // Freed first: they refer to the textures.
+	LocalVector<RID> to_free; // Mip levels and the block buffer.
 	if (src.is_valid() && tmp.is_valid() && up.is_valid() && out.is_valid() && (!sharpen || blur.is_valid())) {
 		const float sigma = 0.75f * s;
 		const int wrap = p_settings.tileable ? 1 : 0;
@@ -346,6 +377,7 @@ static Ref<Image> run_job(const Ref<Image> &p_image, const TextureUpscaleGPU::Se
 			Pass pass;
 			RID set;
 			PushConstant pc;
+			CompressPushConstant cpc;
 			int groups_x;
 			int groups_y;
 		};
@@ -376,32 +408,122 @@ static Ref<Image> run_job(const Ref<Image> &p_image, const TextureUpscaleGPU::Se
 			add(PASS_BLUR_H, { sampled(0, up), stored(2, blur) }, w2, h2, w2, h2, false);
 		}
 		add(PASS_FINAL, { sampled(0, up), sampled(1, sharpen ? blur : up), stored(2, out) }, w2, h2, w2, h2, sharpen);
+		const int upscale_dispatches = dispatches.size();
+
+		// The last step on the same card: the mip chain and the block compression.
+		const bool compress = p_settings.compress != TextureUpscaleGPU::COMPRESS_NONE && compress_ready;
+		RID block_buffer;
+		int total_uints = 0;
+		bool compress_ok = compress;
+		if (compress) {
+			const int uints_per_block = p_settings.compress == TextureUpscaleGPU::COMPRESS_BC1 ? 2 : 4;
+			auto add_compress = [&](Pass p_pass, Vector<RD::Uniform> p_uniforms, int p_sw, int p_sh, int p_dw, int p_dh, int p_offset) {
+				Dispatch d;
+				d.pass = p_pass;
+				d.set = rd->uniform_set_create(p_uniforms, shaders[p_pass], 0);
+				d.cpc.src_size[0] = p_sw;
+				d.cpc.src_size[1] = p_sh;
+				d.cpc.dst_size[0] = p_dw;
+				d.cpc.dst_size[1] = p_dh;
+				d.cpc.mode = p_settings.compress == TextureUpscaleGPU::COMPRESS_BC1 ? 0 : (p_settings.compress == TextureUpscaleGPU::COMPRESS_BC3 ? 1 : 2);
+				d.cpc.normals = p_settings.normals ? 1 : 0;
+				d.cpc.offset = p_offset;
+				d.cpc.pad = 0;
+				d.groups_x = (p_dw + 7) / 8;
+				d.groups_y = (p_dh + 7) / 8;
+				dispatches.push_back(d);
+			};
+
+			LocalVector<RID> levels;
+			LocalVector<Size2i> sizes;
+			levels.push_back(out);
+			sizes.push_back(Size2i(w2, h2));
+			while (sizes[sizes.size() - 1].x > 1 || sizes[sizes.size() - 1].y > 1) {
+				const Size2i prev = sizes[sizes.size() - 1];
+				const Size2i next(MAX(1, prev.x / 2), MAX(1, prev.y / 2));
+				RID level = make_texture(RD::DATA_FORMAT_R8G8B8A8_UNORM, next.x, next.y, sampled_and_stored);
+				if (level.is_null()) {
+					compress_ok = false;
+					break;
+				}
+				to_free.push_back(level);
+				add_compress(PASS_MIP, { sampled(0, levels[levels.size() - 1]), stored(1, level) }, prev.x, prev.y, next.x, next.y, 0);
+				levels.push_back(level);
+				sizes.push_back(next);
+			}
+			if (compress_ok) {
+				LocalVector<int> offsets;
+				for (const Size2i &size : sizes) {
+					offsets.push_back(total_uints);
+					total_uints += MAX(1, (size.x + 3) / 4) * MAX(1, (size.y + 3) / 4) * uints_per_block;
+				}
+				block_buffer = rd->storage_buffer_create((uint32_t)total_uints * 4);
+				compress_ok = block_buffer.is_valid();
+				if (compress_ok) {
+					to_free.push_back(block_buffer);
+					RD::Uniform buffer_uniform;
+					buffer_uniform.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+					buffer_uniform.binding = 1;
+					buffer_uniform.append_id(block_buffer);
+					for (uint32_t i = 0; i < levels.size(); i++) {
+						add_compress(PASS_ENCODE, { sampled(0, levels[i]), buffer_uniform }, sizes[i].x, sizes[i].y, MAX(1, (sizes[i].x + 3) / 4), MAX(1, (sizes[i].y + 3) / 4), offsets[i]);
+					}
+				}
+			}
+		}
 
 		bool sets_ok = true;
 		for (const Dispatch &d : dispatches) {
 			sets_ok = sets_ok && d.set.is_valid();
+			sets.push_back(d.set);
 		}
 		if (sets_ok) {
+			// Compression is only attempted when every set was built; without it the plain image is read back.
+			const int run_count = compress_ok ? (int)dispatches.size() : upscale_dispatches;
 			RD::ComputeListID list = rd->compute_list_begin();
-			for (const Dispatch &d : dispatches) {
+			for (int i = 0; i < run_count; i++) {
+				const Dispatch &d = dispatches[i];
 				rd->compute_list_bind_compute_pipeline(list, pipelines[d.pass]);
 				rd->compute_list_bind_uniform_set(list, d.set, 0);
-				rd->compute_list_set_push_constant(list, &d.pc, sizeof(PushConstant));
+				if (d.pass >= PASS_MIP) {
+					rd->compute_list_set_push_constant(list, &d.cpc, sizeof(CompressPushConstant));
+				} else {
+					rd->compute_list_set_push_constant(list, &d.pc, sizeof(PushConstant));
+				}
 				rd->compute_list_dispatch(list, d.groups_x, d.groups_y, 1);
 				rd->compute_list_add_barrier(list);
 			}
 			rd->compute_list_end();
 			rd->submit();
 			rd->sync();
-			Vector<uint8_t> data = rd->texture_get_data(out, 0);
-			if (data.size() == (int64_t)w2 * h2 * 4) {
-				result = Image::create_from_data(w2, h2, false, Image::FORMAT_RGBA8, data);
+			if (compress_ok) {
+				Vector<uint8_t> data = rd->buffer_get_data(block_buffer);
+				if (data.size() == (int64_t)total_uints * 4) {
+					Image::Format format = Image::FORMAT_DXT1;
+					if (p_settings.compress == TextureUpscaleGPU::COMPRESS_BC3) {
+						format = Image::FORMAT_DXT5;
+					} else if (p_settings.compress == TextureUpscaleGPU::COMPRESS_BC5) {
+						format = Image::FORMAT_RGTC_RG;
+					}
+					result = Image::create_from_data(w2, h2, true, format, data);
+				}
+			}
+			if (result.is_null()) {
+				Vector<uint8_t> data = rd->texture_get_data(out, 0);
+				if (data.size() == (int64_t)w2 * h2 * 4) {
+					result = Image::create_from_data(w2, h2, false, Image::FORMAT_RGBA8, data);
+				}
 			}
 		}
-		for (const Dispatch &d : dispatches) {
-			if (d.set.is_valid()) {
-				rd->free_rid(d.set);
-			}
+	}
+	for (RID r : sets) {
+		if (r.is_valid()) {
+			rd->free_rid(r);
+		}
+	}
+	for (RID r : to_free) {
+		if (r.is_valid()) {
+			rd->free_rid(r);
 		}
 	}
 	for (RID r : { src, tmp, up, blur, out }) {

@@ -38,18 +38,30 @@
 // CPU. Thread-safe: calls from several threads run one after the other.
 class TextureUpscaleGPU {
 public:
+	enum Compress {
+		COMPRESS_NONE,
+		COMPRESS_BC1,
+		COMPRESS_BC3,
+		COMPRESS_BC5,
+	};
+
 	struct Settings {
 		int scale = 2;
 		bool tileable = true;
 		float sharpen = 0.0f; // 0: no sharpening, the blur passes are skipped.
 		float grain_amplitude = 0.0f; // In 8-bit levels, before the noise is normalised.
 		bool normals = false;
+		// The last step on the card: mipmaps and block compression, so the result needs 4 to 2 times less video memory.
+		// The result then is a DXT1 (BC1), DXT5 (BC3) or RGTC_RG (BC5, for normal maps) image with its mipmaps. Needs a
+		// graphics card that reads S3TC/BC textures, which every desktop card does; the caller checks.
+		Compress compress = COMPRESS_NONE;
 	};
 
 	// Creates the device on first use. Call it on the main thread. Returns whether a usable device exists.
 	static bool initialize();
 	static bool is_available();
-	// p_image must be RGBA8. Returns an RGBA8 image of the new size, or null if the card could not do it.
+	// p_image must be RGBA8. Returns an RGBA8 image of the new size (compressed with mipmaps if asked and possible), or
+	// null if the card could not do it.
 	static Ref<Image> upscale(const Ref<Image> &p_image, const Settings &p_settings);
 	static void free_device();
 };

@@ -328,7 +328,12 @@ Ref<Image> TextureUpscaler::upscale_image(const Ref<Image> &p_image, int p_scale
 	return work;
 }
 
-Ref<Image> TextureUpscaler::upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable) {
+Ref<Image> TextureUpscaler::upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable, bool p_compress) {
+	// Asked on the calling thread: the workers get the answer from the run's settings instead.
+	return _upscale_image_gpu(p_image, p_scale, p_method, p_kind, p_sharpen, p_grain, p_tileable, p_compress && _pick_compress_mode() == Image::COMPRESS_S3TC);
+}
+
+Ref<Image> TextureUpscaler::_upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable, bool p_block_compress) {
 #ifdef TEXTURE_UPSCALE_GPU
 	if (p_image.is_null() || p_image->is_empty() || p_scale < 2 || p_scale > 8 || !TextureUpscaleGPU::is_available()) {
 		return Ref<Image>();
@@ -355,8 +360,12 @@ Ref<Image> TextureUpscaler::upscale_image_gpu(const Ref<Image> &p_image, int p_s
 	if (was_rgb) {
 		src->convert(Image::FORMAT_RGBA8);
 	}
+	if (p_block_compress) {
+		// Normal maps keep two channels (BC5), images with transparency four (BC3), the rest three (BC1).
+		settings.compress = p_kind == KIND_NORMAL ? TextureUpscaleGPU::COMPRESS_BC5 : (src->detect_alpha() != Image::ALPHA_NONE ? TextureUpscaleGPU::COMPRESS_BC3 : TextureUpscaleGPU::COMPRESS_BC1);
+	}
 	Ref<Image> result = TextureUpscaleGPU::upscale(src, settings);
-	if (result.is_valid() && was_rgb) {
+	if (result.is_valid() && was_rgb && !result->is_compressed()) {
 		result->convert(Image::FORMAT_RGB8);
 	}
 	return result;
@@ -622,7 +631,7 @@ void TextureUpscaler::_work_item(Item *p_item) {
 	} else {
 		Ref<Image> result;
 		if (run.use_gpu) {
-			result = upscale_image_gpu(source, p_item->scale, run.method, run.kind, run.sharpen, run.grain, run.tileable);
+			result = _upscale_image_gpu(source, p_item->scale, run.method, run.kind, run.sharpen, run.grain, run.tileable, run.compress_mode == Image::COMPRESS_S3TC);
 			p_item->on_gpu = result.is_valid();
 		}
 		if (result.is_null()) {
@@ -631,8 +640,11 @@ void TextureUpscaler::_work_item(Item *p_item) {
 		if (result.is_null()) {
 			p_item->error = "The image could not be upscaled (see the log).";
 		} else {
-			result->generate_mipmaps(run.kind == KIND_NORMAL);
-			if (run.compress_mode != Image::COMPRESS_MAX) {
+			// A result the card has already compressed comes with its mipmaps.
+			if (!result->is_compressed()) {
+				result->generate_mipmaps(run.kind == KIND_NORMAL);
+			}
+			if (!result->is_compressed() && run.compress_mode != Image::COMPRESS_MAX) {
 				Image::CompressSource cs = run.kind == KIND_NORMAL ? Image::COMPRESS_SOURCE_NORMAL : (run.srgb && run.kind == KIND_COLOR ? Image::COMPRESS_SOURCE_SRGB : Image::COMPRESS_SOURCE_GENERIC);
 				Ref<Image> compressed = _copy_image(result);
 				if (compressed->compress(run.compress_mode, cs) == OK) {
@@ -773,6 +785,7 @@ void TextureUpscaler::_deliver_items() {
 		any = true;
 		if (item->result.is_valid()) {
 			item->texture = ImageTexture::create_from_image(item->result);
+			item->result_bytes = item->result->get_data().size();
 			item->result.unref();
 			emit_signal("texture_ready", item->path, item->texture);
 		} else {
@@ -853,6 +866,11 @@ PackedStringArray TextureUpscaler::get_failed_paths() const {
 	return failed;
 }
 
+int64_t TextureUpscaler::get_result_bytes(const String &p_path) const {
+	Item *const *item = items_by_path.getptr(p_path);
+	return item ? (*item)->result_bytes : 0;
+}
+
 bool TextureUpscaler::was_calculated_on_gpu(const String &p_path) const {
 	Item *const *item = items_by_path.getptr(p_path);
 	return item && (*item)->on_gpu;
@@ -889,7 +907,7 @@ void TextureUpscaler::_notification(int p_what) {
 
 void TextureUpscaler::_bind_methods() {
 	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("upscale_image", "image", "scale", "method", "kind", "sharpen", "grain", "tileable"), &TextureUpscaler::upscale_image, DEFVAL(2), DEFVAL(METHOD_FILTER_SHARPEN_GRAIN), DEFVAL(KIND_COLOR), DEFVAL(0.6f), DEFVAL(0.4f), DEFVAL(true));
-	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("upscale_image_gpu", "image", "scale", "method", "kind", "sharpen", "grain", "tileable"), &TextureUpscaler::upscale_image_gpu, DEFVAL(2), DEFVAL(METHOD_FILTER_SHARPEN_GRAIN), DEFVAL(KIND_COLOR), DEFVAL(0.6f), DEFVAL(0.4f), DEFVAL(true));
+	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("upscale_image_gpu", "image", "scale", "method", "kind", "sharpen", "grain", "tileable", "compress"), &TextureUpscaler::upscale_image_gpu, DEFVAL(2), DEFVAL(METHOD_FILTER_SHARPEN_GRAIN), DEFVAL(KIND_COLOR), DEFVAL(0.6f), DEFVAL(0.4f), DEFVAL(true), DEFVAL(false));
 	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("is_gpu_available"), &TextureUpscaler::is_gpu_available);
 	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("looks_like_pixel_art", "image"), &TextureUpscaler::looks_like_pixel_art);
 	ClassDB::bind_static_method("TextureUpscaler", D_METHOD("get_cache_size_bytes"), &TextureUpscaler::get_cache_size_bytes);
@@ -937,6 +955,7 @@ void TextureUpscaler::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_note", "path"), &TextureUpscaler::get_note);
 	ClassDB::bind_method(D_METHOD("get_failed_paths"), &TextureUpscaler::get_failed_paths);
 	ClassDB::bind_method(D_METHOD("was_cached", "path"), &TextureUpscaler::was_cached);
+	ClassDB::bind_method(D_METHOD("get_result_bytes", "path"), &TextureUpscaler::get_result_bytes);
 	ClassDB::bind_method(D_METHOD("was_calculated_on_gpu", "path"), &TextureUpscaler::was_calculated_on_gpu);
 	ClassDB::bind_method(D_METHOD("_finish_run"), &TextureUpscaler::_finish_run);
 

@@ -139,6 +139,17 @@ func eye_noa() -> Material:
 	m.set_shader_parameter("sclera_color", Color(1, 1, 1))
 	m.set_shader_parameter("pupil_size", 0.3)
 	m.set_shader_parameter("redness", 0.35)
+	if has_tex("eye_sclera_shade.png"):   # PR 659: multiplier map for the sclera (corners, upper-lid shade, vessels); older builds only log a note
+		var has_param := false
+		if m.shader != null:
+			for u in m.shader.get_shader_uniform_list():
+				if String(u["name"]) == "sclera_shade_texture":
+					has_param = true
+		if has_param:
+			m.set_shader_parameter("sclera_shade_texture", tex("eye_sclera_shade.png", true, false, 1.0, true))
+			m.set_shader_parameter("sclera_shade_strength", 1.0)
+		else:
+			print("OLDMAN note: this build's EyeMaterial has no sclera_shade_texture (PR 659), eye_sclera_shade.png is not used")
 	if eyelids:   # values suggested by the engine thread; eye_forward +Z and eye_center origin fit our eye meshes
 		m.set_shader_parameter("lid_shadow_strength", 1.0)
 		m.set_shader_parameter("corner_tint_amount", 0.5)

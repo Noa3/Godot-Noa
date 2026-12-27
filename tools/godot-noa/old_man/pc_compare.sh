@@ -15,6 +15,7 @@ mkdir -p "$OUT"
 "$GODOT" --headless --path "$P" --import > "$OUT/import.log" 2>&1
 : > "$OUT/frametimes.txt"
 : > "$OUT/boxes.txt"   # linear luma of the boxes FACE x380-700 y480-760, SHIRT x100-400 y1180-1300, HAIR TOP x330-700 y330-470, beard box x430-640 y980-1060 (Cycles v38: face 0.458 shirt 0.253 hair top 0.563 beard 0.374 +-0.157)
+SKINOPTS="--oil --veins --caps --micro --detail"   # the clip used these (each = 1.0); they are also the defaults now
 BASE="--skin=noa --eye=noa --tonemap=linear --bounces=8 --size=1050x1320"
 run() {  # run <name> <view> <mode> <extra args...>
   local N=$1 VIEW=$2 MODE=$3; shift 3
@@ -27,7 +28,8 @@ run() {  # run <name> <view> <mode> <extra args...>
 for V in v36front v36three; do
   run raster_$V      $V raster --lightscale=$LS
   run raster_strand_$V $V raster --lightscale=$LS --hair=strand      # StrandHairMaterial (PR 624) if the build has it
-  run pt_$V          $V pt     --lightscale=$LS
+  run pt_$V          $V pt     --lightscale=$LS --hair=strand $SKINOPTS      # same skin options and strand hair as the clip
+  run pt_nodenoise_$V $V pt    --lightscale=$LS --hair=strand $SKINOPTS --denoiser=0
 done
 run eyelids_v36front v36front raster --lightscale=$LS --eyelids      # needs PR 634 (EyeMaterial lids); without it identical to raster_v36front
 # v17: all new material features together (strand hair with occlusion in COLOR.a, eye lids); assets_v17 glb has COLOR.a, denser beard, loose strands

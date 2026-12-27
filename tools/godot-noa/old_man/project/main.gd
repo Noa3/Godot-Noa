@@ -44,7 +44,7 @@ func _arg(k: String, d: String) -> String:
 func _ready() -> void:
 	_parse_args()
 	if args.has("out"):
-		_exit_guard(float(_arg("watchdog", "900")), 2)   # a run that never finishes (hung worker thread) is killed instead of blocking the PC test
+		_exit_guard(float(_arg("watchdog", "900")), 2, true)   # a run that never finishes (hung worker thread) is killed instead of blocking the PC test
 	var assets := _arg("assets", "res://assets")
 	if assets.begins_with("res://"):
 		assets = ProjectSettings.globalize_path(assets)
@@ -137,7 +137,8 @@ func _tilt_head(tm: float) -> void:
 	head_root.transform = Transform3D(b, pivot - b * pivot)
 
 func _skin_opts() -> Dictionary:
-	var o := {"trans": _arg("trans", "1") != "0"}
+	# Defaults = what the good 3.5 s frame of the PC clip used (the bare flags --oil --veins --caps --micro --detail meant 1.0 each):
+	var o := {"trans": _arg("trans", "1") != "0", "oil": 1.0, "veins": 1.0, "caps": 1.0, "micro": 1.0, "detail": 1.0}
 	if args.has("sss"):
 		o["sss"] = float(_arg("sss", "0.6"))
 	for k_ in ["spec", "nscale", "rscale", "oil", "veins", "caps", "micro", "detail", "skinscale"]:
@@ -272,7 +273,7 @@ func _load_character(path: String) -> void:
 			# StrandHairMaterial (PR 624): strand lighting + minimum width in pixels. Needs TANGENT (root to tip) and UV2.x = +-1 on the ribbon sides.
 			_add_strand_data(mi)
 			var sm = ClassDB.instantiate("StrandHairMaterial")
-			var hc := float(_arg("hair_color", "0.55"))   # grey value (sRGB); 0.62 was calibrated in the cloud, the PC pictures were 2.6x too dark with the default brown (see above)
+			var hc := float(_arg("hair_color", "0.8"))   # grey value (sRGB). Cloud sweep on v21 (beard box mean, Cycles 0.374): 0.55 -> 0.168, 0.8 -> 0.383, 1.0 -> 0.630; root_darkening, scatter, primary_strength and min_width_pixels changed nothing visible. The shader default (brown) was 2.6x too dark
 			sm.set_shader_parameter("hair_color", Color(hc, hc, hc))   # set() would be ignored: shader parameters are only reachable through set_shader_parameter (the default hair_color is brown)
 			sm.set_shader_parameter("min_width_pixels", float(_arg("min_width_pixels", "1.0")))
 			sm.set_shader_parameter("strand_width", {"Beard": 0.00027, "Brows": 0.00010}.get(n, 0.00016))   # widths of the ribbons in hair.py (v20)
@@ -280,6 +281,9 @@ func _load_character(path: String) -> void:
 			sm.set_shader_parameter("strand_variation", float(_arg("strand_variation", "0.6")))        # PR 635 (ignored by builds without it)
 			sm.set_shader_parameter("occlusion_strength", float(_arg("occlusion_strength", "1.0")))   # needs COLOR.a from build_new_head.py --hair-occlusion
 			sm.set_shader_parameter("occlusion_power", float(_arg("occlusion_power", "1.5")))
+			for k_ in args:   # --hp_<parameter>=<float> sets any shader parameter of the strand materials (single-parameter experiments)
+				if String(k_).begins_with("hp_"):
+					sm.set_shader_parameter(String(k_).substr(3), float(args[k_]))
 			mi.set_surface_override_material(0, sm)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			continue
@@ -465,7 +469,7 @@ func _set_mode(mode: String) -> void:
 		env.pathtracing_enabled = true
 		env.pathtracing_samples_per_pixel = int(_arg("spp", "4"))
 		env.pathtracing_max_bounces = int(_arg("bounces", "6"))
-		env.pathtracing_denoiser = 2
+		env.pathtracing_denoiser = int(_arg("denoiser", "2"))   # 0 = off, 2 = the denoiser that was hard-coded so far
 		RenderingServer.set_raytracing_mode(RenderingServer.RAYTRACING_MODE_PATHTRACED)
 		print("OLDMAN path tracing requested, available=", RenderingServer.is_raytracing_available())
 	else:
@@ -509,13 +513,22 @@ func _process(delta: float) -> void:
 	if frames >= settle:
 		_finish()
 
-## Kills the process after `seconds` from a separate thread, so it works even when the main loop or a worker thread hangs.
-func _exit_guard(seconds: float, code: int) -> void:
-	var th := Thread.new()
-	th.start(func():
-		OS.delay_msec(int(seconds * 1000.0))
-		push_error("OLDMAN exit guard: still running after %.0f s, killing the process" % seconds)
-		OS.kill(OS.get_process_id()))
+## Kills the process after `seconds` if it is still alive: a small detached shell process does it (no Thread object in this script, so nothing can be
+## destroyed unjoined at exit; v21 aborted at exit with "Thread object is being destroyed without its completion"). Linux and macOS only.
+var _guard_pids: Array[int] = []
+
+func _exit_guard(seconds: float, _code: int, cancel_on_exit := false) -> void:
+	if OS.get_name() != "Linux" and OS.get_name() != "macOS":
+		return
+	var pid := OS.get_process_id()
+	var cmd := "exec </dev/null >/dev/null 2>&1; sleep %d; kill -0 %d 2>/dev/null && kill -9 %d" % [int(seconds), pid, pid]   # no inherited pipes: a script that waits for the output of this run must not wait for the guard
+	var gp := OS.create_process("/bin/sh", ["-c", cmd])
+	if cancel_on_exit and gp > 0:
+		_guard_pids.append(gp)
+
+func _exit_tree() -> void:
+	for gp in _guard_pids:   # the long watchdog is not needed any more; the short guard after saving stays (it protects the shutdown itself)
+		OS.kill(gp)
 
 ## Mean linear luma and standard deviation of a pixel box (picture is the sRGB-encoded viewport image).
 func _box_stats(img: Image, r: Rect2i) -> Vector2:
@@ -550,5 +563,6 @@ func _finish() -> void:
 		c += v
 	var n := maxf(gpu_times.size(), 1)
 	print("OLDMAN saved %s err=%d size=%s" % [out_path, err, img.get_size()])
-	print("OLDMAN FRAMETIME gpu_ms=%.2f cpu_ms=%.2f (mean of last %d frames)" % [g / n, c / n, gpu_times.size()])
+	var vram := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0
+	print("OLDMAN FRAMETIME gpu_ms=%.2f cpu_ms=%.2f (mean of last %d frames) vram_mb=%.0f" % [g / n, c / n, gpu_times.size(), vram])
 	get_tree().quit()

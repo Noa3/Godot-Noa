@@ -1148,11 +1148,19 @@ void evalCombinedBRDFSeparate(float3 N, float3 L, float3 V, MaterialProperties m
 	if (material.sssStrength > 0.0f) {
 		// Stand-in for the rasterizer's screen-space blur of the diffuse light: part of the diffuse term is replaced by a
 		// wrapped version of it on the smooth (interpolated vertex) normal, so light reaches past the terminator and
-		// pore-scale normal-map shading is softened. Red wraps further than blue in skin. The wrap is normalised (it has
-		// the same mean over all light directions as Lambert), so the surface does not get brighter, light only moves.
+		// pore-scale normal-map shading is softened. Red wraps further than blue in skin. The wrap is energy neutral: its
+		// mean over all light directions equals Lambert's (white furnace stays at 1), so light only moves. A plain neutral wrap
+		// dims every face that looks at the light by 1 / (1 + wrap), which the rasterizer's blur does not do to smooth lit
+		// areas. So towards c = 1 the wrap fades back to Lambert (smoothstep 0.4..1) and the whole curve is rescaled by a
+		// constant that restores the mean (0.850 / 0.904 / 0.937 for wrap 0.7 / 0.35 / 0.2, 0.894 for 0.4; computed
+		// numerically), which keeps the lit side at 0.85..0.94 instead of 0.59..0.83.
 		const float3 wrap = material.transmittanceSkin ? float3(0.7f, 0.35f, 0.2f) : float3(0.4f, 0.4f, 0.4f);
+		const float3 wrapScale = material.transmittanceSkin ? float3(0.850f, 0.9035f, 0.937f) : float3(0.894f, 0.894f, 0.894f);
 		const float c = dot(material.geometricNormal, L);
-		const float3 wrapped = max(float3(0.0f, 0.0f, 0.0f), (float3(c, c, c) + wrap) / (1.0f + wrap)) / (1.0f + wrap) * ONE_OVER_PI;
+		const float t = clamp((c - 0.4f) / 0.6f, 0.0f, 1.0f);
+		const float lambertWeight = t * t * (3.0f - 2.0f * t);
+		const float3 neutral = max(float3(0.0f, 0.0f, 0.0f), (float3(c, c, c) + wrap) / (1.0f + wrap)) / (1.0f + wrap);
+		const float3 wrapped = wrapScale * mix(neutral, float3(max(c, 0.0f), max(c, 0.0f), max(c, 0.0f)), lambertWeight) * ONE_OVER_PI;
 		diffuseTerm = mix(diffuseTerm, wrapped, clamp(0.5f * material.sssStrength, 0.0f, 0.8f));
 	}
 	outDiffuse = data.diffuseReflectance * (diffuseTerm + backlit);

@@ -79,6 +79,8 @@ void BBMeshData::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("select_indices", "camera_local", "pixel_factor", "threshold_px"), &BBMeshData::select_indices);
 	ClassDB::bind_method(D_METHOD("find_threshold_for_budget", "camera_local", "pixel_factor", "triangle_budget"), &BBMeshData::find_threshold_for_budget);
 	ClassDB::bind_method(D_METHOD("count_selected_triangles", "camera_local", "pixel_factor", "threshold_px"), &BBMeshData::count_selected_triangles);
+	ClassDB::bind_method(D_METHOD("select_stable_indices", "max_error"), &BBMeshData::select_stable_indices);
+	ClassDB::bind_method(D_METHOD("get_bounding_radius"), &BBMeshData::get_bounding_radius);
 	ClassDB::bind_method(D_METHOD("get_cluster_count"), &BBMeshData::get_cluster_count);
 	ClassDB::bind_method(D_METHOD("get_full_index_count"), &BBMeshData::get_full_index_count);
 
@@ -342,10 +344,44 @@ int BBMeshData::select_into(const Vector3 &p_camera_local, float p_pixel_factor,
 	return out;
 }
 
+int BBMeshData::select_stable_into(float p_max_error, uint8_t *r_out, bool p_index16) const {
+	const int n = get_cluster_count();
+	const float *b = bounds.ptr();
+	const int32_t *rg = ranges.ptr();
+	const int32_t *ix = indices.ptr();
+	int out = 0;
+	for (int i = 0; i < n; i++) {
+		const float *s = b + i * BOUNDS_STRIDE;
+		if (s[4] > p_max_error || s[9] <= p_max_error) {
+			continue;
+		}
+		const int32_t *src = ix + rg[i * 2];
+		const int cnt = rg[i * 2 + 1];
+		if (p_index16) {
+			uint16_t *w = reinterpret_cast<uint16_t *>(r_out) + out;
+			for (int t = 0; t < cnt; t++) {
+				w[t] = (uint16_t)src[t];
+			}
+		} else {
+			memcpy(reinterpret_cast<uint32_t *>(r_out) + out, src, sizeof(int32_t) * cnt);
+		}
+		out += cnt;
+	}
+	return out;
+}
+
 PackedInt32Array BBMeshData::select_indices(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px) const {
 	PackedInt32Array out;
 	out.resize(indices.size());
 	int n = select_into(p_camera_local, p_pixel_factor, p_threshold_px, reinterpret_cast<uint8_t *>(out.ptrw()), false);
+	out.resize(n);
+	return out;
+}
+
+PackedInt32Array BBMeshData::select_stable_indices(float p_max_error) const {
+	PackedInt32Array out;
+	out.resize(indices.size());
+	int n = select_stable_into(p_max_error, reinterpret_cast<uint8_t *>(out.ptrw()), false);
 	out.resize(n);
 	return out;
 }

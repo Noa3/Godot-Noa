@@ -84,6 +84,11 @@ public:
 	// Fast path used by BBMeshInstance: writes the selected indices (16 or 32 bit) straight into
 	// `r_out` (room for at least get_total_index_count() indices). Returns the index count.
 	int select_into(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, uint8_t *r_out, bool p_index16) const;
+	// Camera independent cut through the hierarchy: clusters whose own error is <= p_max_error
+	// (object space units) while their parent's is larger. Used for ray tracing, where the geometry
+	// must stay stable so that acceleration structures are not rebuilt.
+	int select_stable_into(float p_max_error, uint8_t *r_out, bool p_index16) const;
+	PackedInt32Array select_stable_indices(float p_max_error) const;
 	int get_total_index_count() const { return indices.size(); }
 
 	// Budget mode: picks the finest level whose triangle count stays <= p_triangle_budget.

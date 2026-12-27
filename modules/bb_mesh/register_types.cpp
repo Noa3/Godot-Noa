@@ -49,6 +49,9 @@ void initialize_bb_mesh_module(ModuleInitializationLevel p_level) {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/view_triangle_budget", PROPERTY_HINT_RANGE, "0,1000000000,10000,or_greater"), 0);
 	// Upper limit of clusters tested per frame across all instances (spreads the CPU work).
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/max_cluster_tests_per_frame", PROPERTY_HINT_RANGE, "1000,100000000,1000,or_greater"), 100000);
+	// While ray tracing is active, meshes use a stable simplified version (camera independent) so the
+	// acceleration structures are not rebuilt. Maximum geometric error as a fraction of the mesh radius.
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/bb_mesh/rt_error_fraction", PROPERTY_HINT_RANGE, "0.0,0.1,0.0001,or_greater"), 0.001);
 	// Automatic use for large static meshes: prepared, off until the GPU test passes.
 	GLOBAL_DEF("rendering/bb_mesh/auto_apply", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/min_triangles", PROPERTY_HINT_RANGE, "1000,10000000,1000,or_greater"), 20000);

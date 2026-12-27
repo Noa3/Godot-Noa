@@ -89,7 +89,8 @@ Measured in the cloud (emsdk 6.0.12, `optimize=size`, no threads, slim profile, 
 | full LTO, `deprecated=no` | 16.95 MB | 5.31 MB | 3.87 MB |
 | full LTO, advanced GUI off | 16.37 MB | 5.11 MB | 3.75 MB |
 | full LTO, 13 more modules off (see below) | 16.54 MB | 5.15 MB | 3.78 MB |
-| **all three together** | 15.39 MB | 4.84 MB | 3.56 MB |
+| **what `build_slim_template.py` now produces** (full LTO, parts left out, advanced GUI off) | 15.61 MB | 4.88 MB | 3.60 MB |
+| the same plus `deprecated=no` and `wasm-opt` not used | 15.39 MB | 4.84 MB | 3.56 MB |
 
 - Thin LTO gives nothing at `optimize=size`. Full LTO costs about 3 more minutes of build time (8 instead of 5 with a warm
   cache).

@@ -289,6 +289,7 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	float dfg_y = rt_prefiltered_dfg(p_roughness, clamp(p_NdotV, 0.0001, 1.0)).y;
 	material.energyCompensation = 1.0 + f0 * (1.0 / dfg_y - 1.0);
 	material.backlight = p_backlight;
+	material.sssStrength = 0.0;
 	material.transmittanceColor = vec4(0.0);
 	material.transmittanceDepth = 0.1;
 	material.transmittanceBoost = 0.0;
@@ -319,6 +320,7 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	material.hairC = m.hair_c;
 	material.hairTangent = m.hair_tangent;
 #endif
+	material.sssStrength = max(m.sss_strength, 0.0);
 	material.transmittanceColor = m.transmittance_color;
 	material.transmittanceDepth = max(m.transmittance_depth, 1e-4);
 	material.transmittanceBoost = m.transmittance_boost;

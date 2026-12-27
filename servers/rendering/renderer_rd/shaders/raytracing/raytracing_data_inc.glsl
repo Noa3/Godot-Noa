@@ -208,20 +208,6 @@ float rt_alpha_cutoff(MaterialData p_mat, float p_random) {
 	return p_mat.alpha_scissor_threshold >= 0.0 ? p_mat.alpha_scissor_threshold : 0.5;
 }
 
-// Light that leaks past the terminator of a BaseMaterial3D. The path tracer has no screen-space blur, so
-// backlight and subsurface scattering become a soft glow past the terminator. Transmittance is not part of
-// it: it needs the thickness along the light (lights_transmittance_term()).
-vec3 rt_sss_backlight(vec3 p_albedo, float p_strength, bool p_skin) {
-	vec3 tint = p_skin ? vec3(1.0, 0.45, 0.3) : vec3(1.0);
-	return p_albedo * tint * (0.35 * p_strength);
-}
-
-// Backlight of the fixed-function StandardMaterial3D path: its backlight and transmittance colours (folded
-// into backlight_color on the CPU) plus subsurface scattering.
-vec3 rt_material_backlight(MaterialData p_mat, vec3 p_albedo) {
-	return p_mat.backlight_color + rt_sss_backlight(p_albedo, p_mat.subsurface_strength, (p_mat.flags & RT_MAT_FLAG_SSS_SKIN) != 0u);
-}
-
 // BaseMaterial3D roughness, metallic, specular (x, y, z).
 vec3 rt_material_surface_params(MaterialData p_mat) {
 	return unpackUnorm4x8(p_mat.surface_params).xyz;

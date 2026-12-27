@@ -1,7 +1,7 @@
 {
 	"id": "git_support",
 	"name": "Git Support",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Version control in the editor: marks on changed files and folders in the project window, a Git dock to commit, push, pull and switch branches, differences for text and pictures, history, warnings before secrets are committed, a hint when somebody else changed the same file, and Git LFS locks. Works with GitHub, GitLab, GitGud, Codeberg, Gitea, Bitbucket, SourceHut and your own server through the installed git. GDScript only.",
 	"install_to": "res://addons/git_support",
 	"addon_dir": "addons/git_support",

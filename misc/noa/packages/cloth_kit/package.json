@@ -1,7 +1,7 @@
 {
 	"id": "cloth_kit",
 	"name": "Cloth Kit",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Cloth for flags, capes, curtains and tablecloths on top of the physics engine's soft body: ready shapes, fabrics, wind (works with the Wind Kit), simple collision shapes for characters, quality levels, and sleeping for cloth that is far away, out of view or over the budget. GDScript only.",
 	"install_to": "res://addons/cloth_kit",
 	"addon_dir": "addons/cloth_kit",

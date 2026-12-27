@@ -180,7 +180,7 @@ static const char *STATE_SNOW_CODE = R"(
 )";
 
 static const char *STATE_WET_CODE = R"(
-	wet = max(wet, sw * smoothstep(0.0, 0.8, st.moisture));
+	wet = max(wet, surface_state_wetness(st));
 )";
 
 static const char *STATE_PUDDLE_CODE = R"(

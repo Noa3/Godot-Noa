@@ -82,7 +82,7 @@
 			<param index="0" name="level" type="int" />
 			<param index="1" name="layer" type="int" />
 			<description>
-				Reads a level back as an [Image] of float RGBA (slow, meant for tests and tools). Layer 0 is displacement, moisture, water, snow; layer 1 is compaction, mud, plant stand, age. The image is indexed by cell number modulo the window size.
+				Reads a level back as an [Image] of float RGBA (slow, meant for tests and tools). Layer 0 is displacement, moisture (0 to 1 wet surface, 1 to 2 soil soaking full), water, snow; layer 1 is compaction, mud, plant stand, age. The image is indexed by cell number modulo the window size.
 			</description>
 		</method>
 		<method name="is_ready" qualifiers="const">
@@ -148,8 +148,11 @@
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			When off, nothing is kept and the global shader parameters are cleared.
 		</member>
-		<member name="evaporation" type="float" setter="set_evaporation" getter="get_evaporation" default="0.0002">
+		<member name="evaporation" type="float" setter="set_evaporation" getter="get_evaporation" default="0.00004">
 			Standing water lost per second, in metres.
+		</member>
+		<member name="infiltration" type="float" setter="set_infiltration" getter="get_infiltration" default="0.0004">
+			Metres of water per second that dry soil takes in. Standing water soaks the soil full (about 2 cm of water) and a full soil takes in nothing, so puddles on soaked ground stay; trodden ground (compaction) lets less through, so prints keep their water longest. One value for the whole map (sand takes in much more than clay); a terrain hook can change it per ground layer later.
 		</member>
 		<member name="fine_cell" type="float" setter="set_fine_cell" getter="get_fine_cell" default="0.01">
 			Size of a cell of the fine window in metres.

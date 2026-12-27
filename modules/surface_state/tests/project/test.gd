@@ -155,14 +155,20 @@ func unit() -> void:
 	var far := at(rain_map, rr, 0, 0, 1.0, -1.0)
 	print("rain: pit moisture %.2f water %.4f, far moisture %.2f water %.4f" % [pit.g, pit.b, far.g, far.b])
 	check(far.g > 0.9, "rain soaks the ground")
+	check(far.g > 1.5, "the soil soaks full (moisture %.2f, above 1 = soaked)" % far.g)
 	check(pit.b > 0.01 and pit.b > far.b + 0.02, "water collects in the pit (pit %.4f, flat %.4f)" % [pit.b, far.b])
 	rain_map.rain = 0.0
 	rain_map.dry_rate = 0.05
-	for i in 450:
-		rain_map.advance(1.0)
+	for i in 90:
+		rain_map.advance(5.0)
 	var rr2 := read(rain_map, 0)
-	check(at(rain_map, rr2, 0, 0, 1.0, -1.0).g < 0.2, "the flat ground dries again")
-	check(at(rain_map, rr2, 0, 0, 3.0, 3.0).b > 0.005, "standing water stays longer in the pit than on flat ground")
+	var soaked := at(rain_map, rr2, 0, 0, 1.0, -1.0)
+	check(soaked.g > 1.0, "soaked soil stays wet minutes after the rain (moisture %.2f)" % soaked.g)
+	check(at(rain_map, rr2, 0, 0, 3.0, 3.0).b > soaked.b, "standing water stays longer in the pit than on flat ground")
+	for i in 600:
+		rain_map.advance(5.0)
+	var rr3 := read(rain_map, 0)
+	check(at(rain_map, rr3, 0, 0, 1.0, -1.0).g < 0.2, "the flat ground dries again after an hour")
 
 	# Scrolling: the window follows the target and the cells that enter are empty.
 	var scroll := make_map(true)
@@ -372,6 +378,7 @@ shader_type spatial;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D orm_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D height_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tile = 2.0;
 void fragment() {
 	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -384,7 +391,8 @@ void fragment() {
 	vec3 base = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	SurfaceState s = sample_surface_state(wp);
 	float rough = orm.g;
-	apply_surface_state(s, alb, rough);
+	// The exported height is white = low: hollows are wetter.
+	apply_surface_state(s, alb, rough, 1.0 - texture(height_tex, uv).r);
 	ALBEDO = alb;
 	ROUGHNESS = rough;
 	AO = orm.r;
@@ -442,7 +450,7 @@ func ground(out_dir: String, tex_dir: String, names: String) -> void:
 		var sh := Shader.new()
 		sh.code = GROUND_SHADER
 		mat.shader = sh
-		for k in ["albedo", "normal", "orm"]:
+		for k in ["albedo", "normal", "orm", "height"]:
 			var im := Image.load_from_file(tex_dir.path_join("%s_%s.png" % [name, k]))
 			im.generate_mipmaps(k == "normal")
 			mat.set_shader_parameter(k + "_tex", ImageTexture.create_from_image(im))
@@ -455,11 +463,12 @@ func ground(out_dir: String, tex_dir: String, names: String) -> void:
 				m.wet(Vector3(0, 0, 0), 4.0, 1.0)
 			walk(m)
 			if weather == "wet":
-				m.rain = 1.0
-				for i in 24:
+				m.rain = 0.5
+				for i in 45:
 					m.advance(1.0)
 				m.rain = 0.0
-				m.advance(1.0)
+				for i in 30:
+					m.advance(1.0)
 			m.flush()
 			for i in 4:
 				await get_tree().process_frame

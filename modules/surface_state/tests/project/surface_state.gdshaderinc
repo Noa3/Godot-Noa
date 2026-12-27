@@ -28,7 +28,22 @@ struct SurfaceState {
 	float stand; // 1 = plants upright, 0 = flat
 	float cell; // size of one texel in metres in the level that was read
 	float age; // seconds since the last print
+	float saturation; // 0..1, soil that is soaking full (stays wet, takes in no more water)
+	float variation; // 0..1 noise of the world position, so wetness is not even
 };
+
+float surface_state_hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
+float surface_state_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(surface_state_hash(i), surface_state_hash(i + vec2(1.0, 0.0)), f.x), mix(surface_state_hash(i + vec2(0.0, 1.0)), surface_state_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 
 float surface_state_level_weight(vec4 level, vec2 xz) {
 	float half_size = level.z * 0.5;
@@ -49,6 +64,8 @@ SurfaceState sample_surface_state(vec3 wp) {
 	s.stand = 1.0;
 	s.cell = 1.0;
 	s.age = 0.0;
+	s.saturation = 0.0;
+	s.variation = 0.5;
 	float wf = surface_state_level_weight(surface_state_fine, wp.xz);
 	float wc = surface_state_level_weight(surface_state_coarse, wp.xz);
 	if (wf <= 0.0 && wc <= 0.0) {
@@ -72,7 +89,9 @@ SurfaceState sample_surface_state(vec3 wp) {
 	}
 	s.weight = wf + (1.0 - wf) * wc;
 	s.displacement = a.r;
-	s.moisture = a.g;
+	s.moisture = min(a.g, 1.0);
+	s.saturation = max(a.g - 1.0, 0.0);
+	s.variation = surface_state_noise(wp.xz * 2.5) * 0.6 + surface_state_noise(wp.xz * 0.35) * 0.4;
 	s.water = a.b;
 	s.snow = a.a;
 	s.compaction = b.r;
@@ -82,9 +101,22 @@ SurfaceState sample_surface_state(vec3 wp) {
 	return s;
 }
 
-// Darkens wet ground, turns muddy ground brown, makes standing water mirror-like.
-void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughness) {
-	float wet = s.weight * smoothstep(0.0, 0.8, s.moisture);
+// How wet the surface looks, 0..1. Wet ground is patchy (noise of the position, low spots wetter when `height01` is
+// given: 0 = low, 1 = high); soaked ground is wet everywhere.
+float surface_state_wetness(SurfaceState s, float height01) {
+	float uneven = mix(0.55, 1.0, s.variation) * mix(1.12, 0.75, height01);
+	float mv = s.moisture * mix(uneven, 1.0, s.saturation);
+	return s.weight * smoothstep(0.15, 0.85, mv);
+}
+
+float surface_state_wetness(SurfaceState s) {
+	return surface_state_wetness(s, 0.5);
+}
+
+// Darkens wet ground, turns muddy ground brown, makes standing water mirror-like. The variant with `height01`
+// (height of the material at this point, 0 low, 1 high) makes the hollows wetter than the tops.
+void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughness, float height01) {
+	float wet = surface_state_wetness(s, height01);
 	albedo *= mix(1.0, 0.62, wet);
 	roughness = mix(roughness, roughness * 0.55, wet);
 	float mud = s.weight * s.mud;
@@ -95,6 +127,10 @@ void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughnes
 	float water = s.weight * smoothstep(0.0005, 0.004, s.water);
 	albedo = mix(albedo, albedo * 0.45, water);
 	roughness = mix(roughness, 0.04, water);
+}
+
+void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughness) {
+	apply_surface_state(s, albedo, roughness, 0.5);
 }
 
 // Normal of the pressed-in ground, in view space. `base` is the surface's own normal in view space (with its normal map);
@@ -125,5 +161,8 @@ vec3 surface_state_normal(vec3 base, vec3 wp, SurfaceState s, mat4 view_matrix) 
 	// Pressed ground is smoother than loose ground: the small bumps of the material are flattened inside a print.
 	vec3 up_view = normalize((view_matrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	vec3 flat_base = normalize(mix(base, up_view, 0.75 * s.compaction * s.weight));
-	return normalize(flat_base + (view_matrix * vec4(slope_world, 0.0)).xyz * s.weight);
+	vec3 n = normalize(flat_base + (view_matrix * vec4(slope_world, 0.0)).xyz * s.weight);
+	// Standing water is flat and mirror-like, whatever lies under it.
+	float water = s.weight * smoothstep(0.0005, 0.003, s.water);
+	return normalize(mix(n, up_view, water));
 }

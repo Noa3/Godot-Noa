@@ -202,7 +202,7 @@ layout(push_constant, std430) uniform Params {
 	float flow; // 0..0.5, share of the height difference that moves per step
 	float recover; // per second, loose ground fills its prints
 	float regrow; // per second, plants stand up
-	float pad0;
+	float infiltration; // metres of water per second the dry ground takes in
 	float pad1;
 	float pad2;
 }
@@ -229,18 +229,28 @@ void main() {
 	}
 	float water = max(a.b - out_w + in_w, 0.0);
 
-	// Rain wets the surface and, once it is soaked, adds standing water.
-	float m = a.g;
-	m += pc.rain * pc.dt * 0.5 * (1.0 - m);
-	if (m > 0.85) {
+	// Moisture runs from 0 to 2: 0..1 is the wet surface, 1..2 is soil that is soaking full. Soaked soil takes in
+	// less water, so puddles on it stay; it also dries slowly.
+	float surf = min(a.g, 1.0);
+	float sat = max(a.g - 1.0, 0.0);
+	surf += pc.rain * pc.dt * 0.5 * (1.0 - surf);
+	if (surf > 0.85) {
 		water += pc.rain * pc.dt * pc.rain_depth_rate;
 	}
+	// Water soaks into the ground; trodden (compacted) ground lets less through.
+	float take = min(water, pc.infiltration * pc.dt * (1.0 - sat) * (1.0 - 0.7 * b.r));
+	water -= take;
+	sat = min(sat + take / 0.02, 1.0);
 	water = max(water - pc.evaporation * pc.dt, 0.0);
 	if (water > 1e-4) {
-		m = 1.0;
+		surf = 1.0;
+	} else if (sat > 0.0) {
+		sat = max(sat - pc.dry_rate * pc.dt * 0.2, 0.0);
+		surf = 1.0;
 	} else {
-		m = max(m - pc.dry_rate * pc.dt * (1.0 - 0.5 * b.r), 0.0);
+		surf = max(surf - pc.dry_rate * pc.dt * (1.0 - 0.5 * b.r), 0.0);
 	}
+	float m = surf + sat;
 
 	// Loose ground (low compaction) slowly fills its prints; mud dries with the ground.
 	float disp = a.r;
@@ -289,7 +299,22 @@ struct SurfaceState {
 	float stand; // 1 = plants upright, 0 = flat
 	float cell; // size of one texel in metres in the level that was read
 	float age; // seconds since the last print
+	float saturation; // 0..1, soil that is soaking full (stays wet, takes in no more water)
+	float variation; // 0..1 noise of the world position, so wetness is not even
 };
+
+float surface_state_hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
+float surface_state_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(surface_state_hash(i), surface_state_hash(i + vec2(1.0, 0.0)), f.x), mix(surface_state_hash(i + vec2(0.0, 1.0)), surface_state_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 
 float surface_state_level_weight(vec4 level, vec2 xz) {
 	float half_size = level.z * 0.5;
@@ -310,6 +335,8 @@ SurfaceState sample_surface_state(vec3 wp) {
 	s.stand = 1.0;
 	s.cell = 1.0;
 	s.age = 0.0;
+	s.saturation = 0.0;
+	s.variation = 0.5;
 	float wf = surface_state_level_weight(surface_state_fine, wp.xz);
 	float wc = surface_state_level_weight(surface_state_coarse, wp.xz);
 	if (wf <= 0.0 && wc <= 0.0) {
@@ -333,7 +360,9 @@ SurfaceState sample_surface_state(vec3 wp) {
 	}
 	s.weight = wf + (1.0 - wf) * wc;
 	s.displacement = a.r;
-	s.moisture = a.g;
+	s.moisture = min(a.g, 1.0);
+	s.saturation = max(a.g - 1.0, 0.0);
+	s.variation = surface_state_noise(wp.xz * 2.5) * 0.6 + surface_state_noise(wp.xz * 0.35) * 0.4;
 	s.water = a.b;
 	s.snow = a.a;
 	s.compaction = b.r;
@@ -343,9 +372,22 @@ SurfaceState sample_surface_state(vec3 wp) {
 	return s;
 }
 
-// Darkens wet ground, turns muddy ground brown, makes standing water mirror-like.
-void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughness) {
-	float wet = s.weight * smoothstep(0.0, 0.8, s.moisture);
+// How wet the surface looks, 0..1. Wet ground is patchy (noise of the position, low spots wetter when `height01` is
+// given: 0 = low, 1 = high); soaked ground is wet everywhere.
+float surface_state_wetness(SurfaceState s, float height01) {
+	float uneven = mix(0.55, 1.0, s.variation) * mix(1.12, 0.75, height01);
+	float mv = s.moisture * mix(uneven, 1.0, s.saturation);
+	return s.weight * smoothstep(0.15, 0.85, mv);
+}
+
+float surface_state_wetness(SurfaceState s) {
+	return surface_state_wetness(s, 0.5);
+}
+
+// Darkens wet ground, turns muddy ground brown, makes standing water mirror-like. The variant with `height01`
+// (height of the material at this point, 0 low, 1 high) makes the hollows wetter than the tops.
+void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughness, float height01) {
+	float wet = surface_state_wetness(s, height01);
 	albedo *= mix(1.0, 0.62, wet);
 	roughness = mix(roughness, roughness * 0.55, wet);
 	float mud = s.weight * s.mud;
@@ -356,6 +398,10 @@ void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughnes
 	float water = s.weight * smoothstep(0.0005, 0.004, s.water);
 	albedo = mix(albedo, albedo * 0.45, water);
 	roughness = mix(roughness, 0.04, water);
+}
+
+void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughness) {
+	apply_surface_state(s, albedo, roughness, 0.5);
 }
 
 // Normal of the pressed-in ground, in view space. `base` is the surface's own normal in view space (with its normal map);
@@ -386,6 +432,9 @@ vec3 surface_state_normal(vec3 base, vec3 wp, SurfaceState s, mat4 view_matrix) 
 	// Pressed ground is smoother than loose ground: the small bumps of the material are flattened inside a print.
 	vec3 up_view = normalize((view_matrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	vec3 flat_base = normalize(mix(base, up_view, 0.75 * s.compaction * s.weight));
-	return normalize(flat_base + (view_matrix * vec4(slope_world, 0.0)).xyz * s.weight);
+	vec3 n = normalize(flat_base + (view_matrix * vec4(slope_world, 0.0)).xyz * s.weight);
+	// Standing water is flat and mirror-like, whatever lies under it.
+	float water = s.weight * smoothstep(0.0005, 0.003, s.water);
+	return normalize(mix(n, up_view, water));
 }
 )";

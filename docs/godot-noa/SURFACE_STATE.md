@@ -103,6 +103,14 @@ export that does not use the class (`can_disable_if_unused`).
 - The include blends the fine and coarse level at the edge of the fine window; the normal function now adds the print's slope to the material's own normal and flattens small bumps inside trodden ground.
 - Picture: `prints_dirt_dry_wet.jpg`, `prints_sand_dry_wet.jpg` (PR 571 dirt and sand, dry and wet, wide and near). The wet scene shows darker, glossier ground and mud in the prints; standing water in the prints needs longer rain than the test gives.
 
+## Standing water and soaking (water branch)
+
+- Moisture runs from 0 to 2: 0..1 is the wet surface, 1..2 is soil soaking full. New property `infiltration` (m/s, default 0.0004): standing water soaks in, trodden ground (compaction) lets 70 % less through, and soil that is full takes in nothing. So puddles in prints and tracks last, and soaked ground dries slowly (minutes after the rain, about an hour in the test).
+- `evaporation` default is 0.00004 m/s (it was 0.0002), so a few millimetres of water last minutes.
+- Standing water is drawn flat and mirror-like whatever lies under it (the include flattens the normal).
+- Wetness is not even: noise of the position, and `apply_surface_state(s, albedo, roughness, height01)` makes hollows wetter than tops when the material gives its height (0 low, 1 high). Soaked ground is wet everywhere.
+- Pictures: `prints_dirt_dry_wet_v2.jpg`, `prints_sand_dry_wet_v2.jpg`: after 45 s of rain at 0.5, the prints and tyre tracks hold water, the flat ground does not.
+
 ## Tests
 
 Build a template with the module (`scons target=template_debug disable_path_overrides=no module_surface_state_enabled=yes ...`), then in `modules/surface_state/tests/project`:

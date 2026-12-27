@@ -122,7 +122,8 @@ private:
 	float rain = 0.0f;
 	float rain_depth_rate = 0.0008f;
 	float dry_rate = 0.01f;
-	float evaporation = 0.0002f;
+	float evaporation = 0.00004f;
+	float infiltration = 0.0004f;
 	float flow = 0.2f;
 	float recover = 0.02f;
 	float regrow = 0.02f;
@@ -205,6 +206,8 @@ public:
 	float get_dry_rate() const;
 	void set_evaporation(float p_rate);
 	float get_evaporation() const;
+	void set_infiltration(float p_rate);
+	float get_infiltration() const;
 	void set_flow(float p_flow);
 	float get_flow() const;
 	void set_recover(float p_rate);

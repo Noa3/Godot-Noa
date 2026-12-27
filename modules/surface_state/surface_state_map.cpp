@@ -478,7 +478,7 @@ void SurfaceStateMap::_gpu_execute() {
 		if (op.mode == OP_STEP) {
 			StepPush pc = {};
 			pc.size = l.size;
-			for (int i = 0; i < 8; i++) {
+			for (int i = 0; i < 9; i++) {
 				pc.v[i] = op.p[i];
 			}
 			rd->compute_list_bind_compute_pipeline(list, pipeline_step);
@@ -520,7 +520,7 @@ void SurfaceStateMap::_cpu_execute(const Op &p_op) {
 	if (p_op.mode == OP_STEP) {
 		Vector<float> old = l.cpu_a;
 		const float *ai = old.ptr();
-		float dt = p_op.p[0], rain_i = p_op.p[1], rdr = p_op.p[2], dry = p_op.p[3], evap = p_op.p[4], flow_k = p_op.p[5], rec = p_op.p[6], reg = p_op.p[7];
+		float dt = p_op.p[0], rain_i = p_op.p[1], rdr = p_op.p[2], dry = p_op.p[3], evap = p_op.p[4], flow_k = p_op.p[5], rec = p_op.p[6], reg = p_op.p[7], infil = p_op.p[8];
 		static const int offs[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 		for (int y = 0; y < size; y++) {
 			for (int x = 0; x < size; x++) {
@@ -535,17 +535,25 @@ void SurfaceStateMap::_cpu_execute(const Op &p_op) {
 					in_w += CLAMP(flow_k * (total_n - total), 0.0f, ai[j + 2] * 0.25f);
 				}
 				float water = MAX(ab - out_w + in_w, 0.0f);
-				float m = ag;
-				m += rain_i * dt * 0.5f * (1.0f - m);
-				if (m > 0.85f) {
+				float surf = MIN(ag, 1.0f);
+				float sat = MAX(ag - 1.0f, 0.0f);
+				surf += rain_i * dt * 0.5f * (1.0f - surf);
+				if (surf > 0.85f) {
 					water += rain_i * dt * rdr;
 				}
+				float take = MIN(water, infil * dt * (1.0f - sat) * (1.0f - 0.7f * b[i]));
+				water -= take;
+				sat = MIN(sat + take / 0.02f, 1.0f);
 				water = MAX(water - evap * dt, 0.0f);
 				if (water > 1e-4f) {
-					m = 1.0f;
+					surf = 1.0f;
+				} else if (sat > 0.0f) {
+					sat = MAX(sat - dry * dt * 0.2f, 0.0f);
+					surf = 1.0f;
 				} else {
-					m = MAX(m - dry * dt * (1.0f - 0.5f * b[i]), 0.0f);
+					surf = MAX(surf - dry * dt * (1.0f - 0.5f * b[i]), 0.0f);
 				}
+				float m = surf + sat;
 				float disp = ar;
 				disp += (0.0f - disp) * MIN(rec * dt * (1.0f - b[i]), 1.0f);
 				float mud = b[i + 1];
@@ -906,6 +914,7 @@ void SurfaceStateMap::_step(float p_dt) {
 		op.p[5] = flow;
 		op.p[6] = recover;
 		op.p[7] = regrow;
+		op.p[8] = infiltration;
 		_queue(op);
 	}
 }
@@ -1169,6 +1178,7 @@ float SurfaceStateMap::get_rain() const {
 SURFACE_STATE_PLAIN_SETTER(rain_depth_rate, MAX(p_value, 0.0f))
 SURFACE_STATE_PLAIN_SETTER(dry_rate, MAX(p_value, 0.0f))
 SURFACE_STATE_PLAIN_SETTER(evaporation, MAX(p_value, 0.0f))
+SURFACE_STATE_PLAIN_SETTER(infiltration, MAX(p_value, 0.0f))
 SURFACE_STATE_PLAIN_SETTER(flow, CLAMP(p_value, 0.0f, 0.5f))
 SURFACE_STATE_PLAIN_SETTER(recover, MAX(p_value, 0.0f))
 SURFACE_STATE_PLAIN_SETTER(regrow, MAX(p_value, 0.0f))
@@ -1205,6 +1215,8 @@ void SurfaceStateMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_dry_rate"), &SurfaceStateMap::get_dry_rate);
 	ClassDB::bind_method(D_METHOD("set_evaporation", "rate"), &SurfaceStateMap::set_evaporation);
 	ClassDB::bind_method(D_METHOD("get_evaporation"), &SurfaceStateMap::get_evaporation);
+	ClassDB::bind_method(D_METHOD("set_infiltration", "rate"), &SurfaceStateMap::set_infiltration);
+	ClassDB::bind_method(D_METHOD("get_infiltration"), &SurfaceStateMap::get_infiltration);
 	ClassDB::bind_method(D_METHOD("set_flow", "flow"), &SurfaceStateMap::set_flow);
 	ClassDB::bind_method(D_METHOD("get_flow"), &SurfaceStateMap::get_flow);
 	ClassDB::bind_method(D_METHOD("set_recover", "rate"), &SurfaceStateMap::set_recover);
@@ -1242,6 +1254,7 @@ void SurfaceStateMap::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "rain_depth_rate", PROPERTY_HINT_RANGE, "0,0.01,0.0001,suffix:m/s"), "set_rain_depth_rate", "get_rain_depth_rate");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "dry_rate", PROPERTY_HINT_RANGE, "0,1,0.001,suffix:/s"), "set_dry_rate", "get_dry_rate");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "evaporation", PROPERTY_HINT_RANGE, "0,0.01,0.0001,suffix:m/s"), "set_evaporation", "get_evaporation");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "infiltration", PROPERTY_HINT_RANGE, "0,0.01,0.0001,suffix:m/s"), "set_infiltration", "get_infiltration");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "flow", PROPERTY_HINT_RANGE, "0,0.5,0.01"), "set_flow", "get_flow");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "recover", PROPERTY_HINT_RANGE, "0,1,0.001,suffix:/s"), "set_recover", "get_recover");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "regrow", PROPERTY_HINT_RANGE, "0,1,0.001,suffix:/s"), "set_regrow", "get_regrow");

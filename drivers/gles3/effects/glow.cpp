@@ -119,6 +119,7 @@ void Glow::process_glow(GLuint p_source_color, Size2i p_size, const Glow::Level 
 		glow.shader.version_set_uniform(GlowShaderGLES3::GLOW_HDR_THRESHOLD, glow_hdr_bleed_threshold, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		glow.shader.version_set_uniform(GlowShaderGLES3::GLOW_HDR_SCALE, glow_hdr_bleed_scale, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		glow.shader.version_set_uniform(GlowShaderGLES3::GLOW_LUMINANCE_CAP, glow_hdr_luminance_cap, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
+		glow.shader.version_set_uniform(GlowShaderGLES3::LINEAR_THRESHOLD, p_glow_buffers[4].color != 0, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 
 		_draw_screen_triangle();
 	}

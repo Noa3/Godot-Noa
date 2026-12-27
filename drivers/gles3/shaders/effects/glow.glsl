@@ -41,6 +41,9 @@ uniform float glow_bloom;
 uniform float glow_hdr_threshold;
 uniform float glow_hdr_scale;
 uniform float glow_luminance_cap;
+// True if the threshold is compared with linear brightness, like Forward+. The scene is sRGB encoded here, so a
+// plain comparison would see a highlight of 4.0 as only about 2.2 and make the glow of bright objects too weak.
+uniform bool linear_threshold;
 #endif // MODE_FILTER
 
 #ifdef MODE_DOWNSAMPLE
@@ -86,6 +89,9 @@ void main() {
 	color /= luminance_multiplier * 8.0;
 
 	float max_value = max(color.r, max(color.g, color.b));
+	if (linear_threshold) {
+		max_value = pow((max_value + 0.055) / 1.055, 2.4);
+	}
 	float feedback = max(smoothstep(glow_hdr_threshold, glow_hdr_threshold + glow_hdr_scale, max_value), glow_bloom);
 
 	color = min(color * feedback, vec3(glow_luminance_cap));

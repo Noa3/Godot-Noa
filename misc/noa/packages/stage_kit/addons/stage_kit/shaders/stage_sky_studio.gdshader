@@ -1,5 +1,5 @@
 shader_type sky;
-// A grey "photo studio": darker floor, lighter walls and a few soft boxes. Used to light a scene
+// A grey "photo studio": a warm grey floor, grey walls on all sides and a few soft boxes. Used to light a scene
 // (reflections, ambient light) while the background itself stays a plain colour.
 
 uniform float energy = 0.45;
@@ -25,10 +25,16 @@ uniform float radiance_scale = 4.0;
 
 void sky() {
 	vec3 d = EYEDIR;
-	vec3 col = mix(vec3(0.25, 0.24, 0.23), vec3(0.95, 0.9, 0.82), smoothstep(-0.2, 0.5, d.y));
+	// Warm grey floor and walls all around: the undersides of metal and glossy objects reflect them instead of black.
+	vec3 col = mix(vec3(0.42, 0.38, 0.34), vec3(0.8, 0.76, 0.7), smoothstep(-0.3, 0.45, d.y));
 	col += key_color * 6.0 * soft_box(d, normalize(vec3(-0.6, 0.7, 0.5)), vec3(0.0, 1.0, 0.0), vec2(0.9, 0.7), 0.5);
 	col += fill_color * 4.0 * soft_box(d, normalize(vec3(0.8, 0.35, 0.3)), vec3(0.0, 1.0, 0.0), vec2(0.5, 1.0), 0.4);
 	col += vec3(2.5) * soft_box(d, vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec2(1.2, 1.2), 0.6);
 	col += vec3(1.5, 1.35, 1.2) * soft_box(d, normalize(vec3(0.0, 0.2, -1.0)), vec3(0.0, 1.0, 0.0), vec2(1.5, 0.6), 0.6);
+	// Dim boxes on the other sides and below (10 to 20 % of the main ones): side walls, front wall and a floor bounce.
+	col += vec3(0.9, 0.9, 0.95) * soft_box(d, vec3(-1.0, 0.1, 0.0), vec3(0.0, 1.0, 0.0), vec2(1.4, 0.8), 0.8);
+	col += vec3(0.9, 0.85, 0.8) * soft_box(d, vec3(1.0, 0.1, 0.0), vec3(0.0, 1.0, 0.0), vec2(1.4, 0.8), 0.8);
+	col += vec3(0.8, 0.8, 0.85) * soft_box(d, normalize(vec3(0.0, 0.1, 1.0)), vec3(0.0, 1.0, 0.0), vec2(1.6, 0.8), 0.8);
+	col += vec3(1.0, 0.9, 0.8) * soft_box(d, vec3(0.0, -1.0, 0.0), vec3(0.0, 0.0, 1.0), vec2(1.3, 1.3), 0.8);
 	COLOR = col * energy / radiance_scale;
 }

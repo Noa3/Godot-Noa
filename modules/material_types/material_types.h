@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "scene/resources/material.h"
 #include "scene/resources/shader.h"
 
@@ -42,9 +43,16 @@ class ShaderPresetMaterial : public ShaderMaterial {
 
 	static HashMap<StringName, Ref<Shader>> shaders;
 
+	// The shader's uniform names, for set("hair_color", ...) without the "shader_parameter/" prefix.
+	mutable HashSet<StringName> uniform_names;
+	mutable Ref<Shader> uniform_names_shader;
+	bool _is_uniform(const StringName &p_name) const;
+
 protected:
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
+	bool _set(const StringName &p_name, const Variant &p_value);
+	bool _get(const StringName &p_name, Variant &r_ret) const;
 
 	void _use_shader(const StringName &p_id, const char *p_code);
 

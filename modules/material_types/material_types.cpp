@@ -45,6 +45,41 @@ void ShaderPresetMaterial::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+bool ShaderPresetMaterial::_is_uniform(const StringName &p_name) const {
+	Ref<Shader> sh = get_shader();
+	if (sh.is_null()) {
+		return false;
+	}
+	if (uniform_names_shader != sh) {
+		uniform_names.clear();
+		List<PropertyInfo> list;
+		sh->get_shader_uniform_list(&list);
+		for (const PropertyInfo &pi : list) {
+			uniform_names.insert(pi.name);
+		}
+		uniform_names_shader = sh;
+	}
+	return uniform_names.has(p_name);
+}
+
+// The settings of these materials are shader parameters, and set("hair_color", color) is the natural way to write one in a script.
+// Without this it was silently ignored (Object::set only knows "shader_parameter/hair_color"), and the material kept its default.
+bool ShaderPresetMaterial::_set(const StringName &p_name, const Variant &p_value) {
+	if (_is_uniform(p_name)) {
+		set_shader_parameter(p_name, p_value);
+		return true;
+	}
+	return false;
+}
+
+bool ShaderPresetMaterial::_get(const StringName &p_name, Variant &r_ret) const {
+	if (_is_uniform(p_name)) {
+		r_ret = get_shader_parameter(p_name);
+		return true;
+	}
+	return false;
+}
+
 void ShaderPresetMaterial::_use_shader(const StringName &p_id, const char *p_code) {
 	Ref<Shader> shader;
 	HashMap<StringName, Ref<Shader>>::Iterator it = shaders.find(p_id);

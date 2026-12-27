@@ -8,6 +8,9 @@ extends Node3D
 #   rotate: the same ribbon and light turned by 40 degrees about the view axis: the picture must not change (strand direction from derivatives).
 #   volume: a dense block of strands (depth 4 cm) lit from the front; prints brightness statistics (mean, high-pass std, 5th/99th percentile)
 #           for strand_variation 0 / 0.8 and occlusion_strength 0 / 1 (COLOR.a = 1 at the front of the block, 0 at the back).
+#   color:  StrandHairMaterial (the class, not the test shader) set from a script the way the old-man scene does it,
+#           set("hair_color", gray): a gray hair must render gray. Prints "HAIR color ..." with the mean R, G, B and the largest
+#           spread between channels (a hair colour that was never applied renders orange-brown, the class default).
 #   thin:   a fan of strands far thinner than a pixel; prints mean brightness and the pixel-to-pixel noise for min_width_pixels 0 and 1.2.
 # Options: --frames=N  --rough=F  --tilt=F
 
@@ -154,6 +157,8 @@ func _ready() -> void:
 			await _thin(args, frames)
 		"volume":
 			await _volume(args, frames)
+		"color":
+			await _color(frames)
 
 # Scene thin: strands far thinner than a pixel. One fan of ribbons (each 0.00028 m wide, 3 m from the camera), seen with and without
 # min_width_pixels. The mean brightness must stay about the same (coverage), the noise between neighboring pixels must drop.
@@ -349,4 +354,29 @@ func _volume(args: PackedStringArray, frames: int) -> void:
 		print("HAIR volume variation=%.1f occlusion=%.1f mean=%.4f hf_std=%.4f p5=%.4f p50=%.4f p99=%.4f" % [combo[0], combo[1], mean, sqrt(hf / n), vals[int(vals.size() * 0.05)], vals[int(vals.size() * 0.5)], vals[int(vals.size() * 0.99)]])
 		root.queue_free()
 		await get_tree().process_frame
+	get_tree().quit()
+
+# Scene color: gray in, gray out. The material is the class, its settings are written with set(name, value) (no "shader_parameter/").
+func _color(frames: int) -> void:
+	var s := _setup([])
+	var mi: MeshInstance3D = null
+	for c in get_children():
+		if c is MeshInstance3D:
+			mi = c
+	var mat = ClassDB.instantiate("StrandHairMaterial")
+	mat.set("hair_color", Color(0.62, 0.62, 0.62))
+	mat.set("use_vertex_color", false)
+	mat.set("root_darkening", 0.0)
+	mat.set("min_width_pixels", 0.0)
+	mat.set("diffuse_strength", 1.0)
+	mat.set("scatter", 1.0)
+	mi.material_override = mat
+	var applied: Color = mat.get("hair_color")
+	var light: DirectionalLight3D = s["light"]
+	light.look_at_from_position(Vector3(2, 2, 5), Vector3.ZERO)
+	await _frames(frames)
+	var img := get_viewport().get_texture().get_image()
+	var c := _lin(img, img.get_width() / 2, img.get_height() / 2, 6)
+	var spread := maxf(c.r, maxf(c.g, c.b)) - minf(c.r, minf(c.g, c.b))
+	print("HAIR color hair_color_read_back=(%.3f, %.3f, %.3f) rendered=(%.4f, %.4f, %.4f) spread=%.4f gray=%s" % [applied.r, applied.g, applied.b, c.r, c.g, c.b, spread, str(spread < 0.02 * maxf(c.r, 1e-4))])
 	get_tree().quit()

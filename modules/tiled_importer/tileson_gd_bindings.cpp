@@ -2,10 +2,9 @@
 /*  tileson_gd_bindings.cpp                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
 /* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
 /* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
@@ -85,6 +84,8 @@ static Ref<TiledMap> _map_from_parsed(std::unique_ptr<tson::Map> p_parsed) {
 
 Ref<TiledMap> TiledTileson::parse_file(const String &p_path) {
 	String global = ProjectSettings::get_singleton()->globalize_path(p_path);
+	// The parser asks std::filesystem about the path, which throws (and ends the program) for paths it cannot handle.
+	ERR_FAIL_COND_V_MSG(!FileAccess::exists(global), Ref<TiledMap>(), "TiledTileson: Map file not found: " + p_path);
 	tson::Tileson parser;
 	Ref<TiledMap> godot_map = _map_from_parsed(parser.parse(::fs::path(to_std_string(global).c_str())));
 	if (godot_map.is_null()) {
@@ -959,6 +960,8 @@ void TiledProject::_bind_methods() {
 
 bool TiledProject::parse(const String &p_path) {
 	project = std::make_unique<tson::Project>();
+	// The parser asks std::filesystem about the path, which throws (and ends the program) for paths it cannot handle.
+	ERR_FAIL_COND_V_MSG(!FileAccess::exists(p_path), false, "TiledProject: Project file not found: " + p_path);
 	return project->parse(std::string(p_path.utf8().get_data()));
 }
 
@@ -1030,6 +1033,8 @@ void TiledWorld::_bind_methods() {
 
 void TiledWorld::parse(const String &p_path) {
 	world = std::make_unique<tson::World>();
+	// The parser asks std::filesystem about the path, which throws (and ends the program) for paths it cannot handle.
+	ERR_FAIL_COND_MSG(!FileAccess::exists(p_path), "TiledWorld: World file not found: " + p_path);
 	world->parse(std::string(p_path.utf8().get_data()));
 }
 

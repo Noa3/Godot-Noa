@@ -2120,6 +2120,7 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 	uint32_t repeats = 0;
 	GeometryInstanceSurfaceDataCache *prev_surface = nullptr;
 	decltype(GeometryInstanceSurfaceDataCache::sort) prev_sort_key = {};
+	uint32_t prev_lightmap_texture = 0xFFFFFFFF;
 
 	for (uint32_t i = 0; i < element_total; i++) {
 		GeometryInstanceSurfaceDataCache *surface = rl->elements[i + p_offset];
@@ -2198,6 +2199,10 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 		// The light, probe and decal counts and the projector and soft shadow flags are not part of the sort key, but they
 		// select the pipeline (specialization constants), so they have to match as well.
 		bool same_specialization = false;
+		// The lightmap slice and UV rect are read per instance, but the lightmap texture itself is picked by an index into
+		// an array of textures. Mobile GPUs may need that index to be the same for the whole draw call, so objects that use
+		// different lightmaps are never drawn together.
+		const uint32_t lightmap_texture = (instance_data.flags & INSTANCE_DATA_FLAG_USE_LIGHTMAP) ? (instance_data.gi_offset & 0xFFFF) : 0xFFFFFFFF;
 		if (prev_surface != nullptr) {
 			const GeometryInstanceForwardMobile *prev_inst = prev_surface->owner;
 			same_specialization = SceneShaderForwardMobile::shader_count_for(inst->omni_light_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->omni_light_count) &&
@@ -2207,7 +2212,8 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 					(inst->decals_count > 0) == (prev_inst->decals_count > 0) &&
 					inst->use_projector == prev_inst->use_projector &&
 					inst->use_soft_shadow == prev_inst->use_soft_shadow &&
-					inst->mirror == prev_inst->mirror;
+					inst->mirror == prev_inst->mirror &&
+					lightmap_texture == prev_lightmap_texture;
 		}
 
 		if (prev_surface != nullptr && !cant_repeat && same_specialization && prev_sort_key.sort_key1 == sort_key.sort_key1 && prev_sort_key.sort_key2 == sort_key.sort_key2 && repeats < RenderElementInfo::MAX_REPEATS) {
@@ -2236,6 +2242,7 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 			prev_surface = surface;
 		}
 		prev_sort_key = sort_key;
+		prev_lightmap_texture = lightmap_texture;
 	}
 
 	if (repeats > 0) {

@@ -198,9 +198,10 @@ static func fray_presence(along: float, yarn: int, side: int, warp: bool) -> flo
 	return smoothstep(0.38, 0.62, 0.65 * n1 + 0.35 * n2)
 
 
-## Height of the fabric surface at (s, t) meters, and whether a warp yarn (along t) is on top there. The same weave as
+## Height of the fabric surface at (s, t) meters, whether a warp yarn (along t) is on top there (1 or 0), and by how much
+## the top yarn is above the other (meters; small near a crossing, where the yarn dives). The same weave as
 ## the shader (without its edge wander).
-static func weave_height(s: float, t: float, settings: Dictionary) -> Vector2:
+static func weave_height(s: float, t: float, settings: Dictionary) -> Vector3:
 	var a: float = settings["yarn_height"]
 	var r: float = settings["yarn_radius"]
 	var hwid: float = 0.5 * float(settings["yarn_width"])
@@ -223,11 +224,11 @@ static func weave_height(s: float, t: float, settings: Dictionary) -> Vector2:
 	var base := sqrt(0.02)
 	var px := sqrt(maxf(1.0 - ttx * ttx, 0.0) + 0.02) - base
 	var py := sqrt(maxf(1.0 - tty * tty, 0.0) + 0.02) - base
-	var dive_w := 0.55 + 0.45 * smoothstep(-0.8, 0.8, sw)
-	var dive_f := 0.55 + 0.45 * smoothstep(-0.8, 0.8, -sf)
+	var dive_w := 0.35 + 0.65 * smoothstep(-0.8, 0.8, sw)
+	var dive_f := 0.35 + 0.65 * smoothstep(-0.8, 0.8, -sf)
 	var hw := r * px * dive_w + a * sw
 	var hf := r * py * dive_f - a * sf
-	return Vector2(maxf(hw, hf), 1.0 if hw > hf else 0.0)
+	return Vector3(maxf(hw, hf), 1.0 if hw > hf else 0.0, absf(hw - hf))
 
 
 ## The fibres around (s, t) meters (surface position, 64-bit), as dictionaries: s, t (root), height (above the surface
@@ -268,6 +269,8 @@ static func plan_fabric(cs: float, ct: float, radius: float, max_count: int, set
 					var wh := weave_height(s_pos, t_pos, settings)
 					if (wh.y > 0.5) != warp:
 						continue # the other yarn is on top here: this edge is under it
+					if wh.z < 1.0e-4:
+						continue # right at a crossing, where the yarn dives: no fibres stand out there
 					var r3 := rand_cell(key, j, SALT_SITE + 3)
 					var r4 := rand_cell(key, j, SALT_SITE + 4)
 					var r5 := rand_cell(key, j, SALT_SITE + 5)

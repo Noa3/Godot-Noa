@@ -89,6 +89,11 @@ output: its angle against the rod before it, for parts that hang one from the ot
 the slider's value like the output of a spring; use it in key shapes (a rotate or lattice shape on that slider). It runs on a fixed step of
 1/120 s with the output interpolated, so it is the same at any frame rate; a frame longer than 0.1 s counts as 0.1 s.
 
+`"bend": "<curve node id>"` makes the chain bend one drawn strand as a whole: the control points of that `curve` node follow the joints of the chain
+(the strand's direction, `from` -> `to` of the curve, is the direction in which the chain hangs at rest, and its length is scaled to the chain's), so a
+single mesh with several rows under the curve bends smoothly, like a lock of hair or a skirt, instead of turning in separate pieces. A chain with
+`bend` may have no outputs.
+
 ## hit_areas, standard
 
 `hit_areas`: `{"id", "node"}`, a mesh that counts as a clickable region. `standard` maps the usual names to this figure's

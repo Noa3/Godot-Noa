@@ -429,10 +429,18 @@ nothing differs below that).
   outputs in degrees as in Iki, frequency and drag from the first segment). The two solvers differ, so it is reported as approximated, and
   the direction of the output is not checked against Iki's own player. Saving a figure with chains as `.iki` reports them as not saved.
 - Live2D: a Cubism model plays through the SDK with its own physics, so nothing is converted there.
-- Demo: `demo/make_pomi_swing.gd` makes "Pomi (swing)" from Pomi: two side tufts of three rods and a two-tier frill hang on chains
-  (code only, original art). `tests/shot_chains.gd` renders the frames; with the chains on the tufts and the frill lag behind the head and
+- Demo: `demo/make_pomi_swing.gd` makes "Pomi (swing)" from Pomi: two side locks and a frill hang on chains, each ONE drawn piece (a mesh under a `curve` node that the chain bends, see below)
+  (code only, original art). `tests/shot_chains.gd` renders the frames; with the chains on the locks and the frill lag behind the head and
   body and swing back, with them off they only turn with their parent (pictures `chains-swing.png` and `chains-off.png` in the project files).
   `tests/run_chains.gd`: 70 checks.
+
+### Bending one drawn strand (0.15.0)
+
+A chain can bend a single drawn piece instead of turning separate parts. Draw the lock or the skirt as one layer, give it a mesh with several
+rows along the strand, put the mesh under a `curve` node that runs along the strand, and name that node in the chain: `"bend": "<curve node id>"`.
+The curve's control points then follow the chain's joints, so the strand flows smoothly. A chain with `bend` needs no output slider (outputs are
+optional, and may still be given). Removing the curve node takes the bend away; a chain left with nothing to drive is removed with it.
+The demo "Pomi (swing)" uses this for both locks and the frill.
 
 ## Not done yet
 

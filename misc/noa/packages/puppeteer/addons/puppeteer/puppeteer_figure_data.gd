@@ -184,8 +184,15 @@ static func _validate_timed(doc: Dictionary, params: Dictionary) -> PackedString
 							out.append("Chain \"%s\" has an unknown input slider." % id)
 						elif not String((inp as Dictionary).get("kind", "x")) in ["x", "angle"]:
 							out.append("Chain \"%s\": an input's kind is \"x\" or \"angle\"." % id)
-					if (d.get("outputs", []) as Array).is_empty():
-						out.append("Chain \"%s\" has no output slider." % id)
+					if d.has("bend"):
+						var bend_ok := false
+						for nd: Variant in doc.get("nodes", []):
+							if nd is Dictionary and String((nd as Dictionary).get("id", "")) == String(d["bend"]) and String((nd as Dictionary).get("type", "")) == "curve":
+								bend_ok = true
+						if not bend_ok:
+							out.append("Chain \"%s\": \"bend\" must name a curve node." % id)
+					if (d.get("outputs", []) as Array).is_empty() and not d.has("bend"):
+						out.append("Chain \"%s\" has no output slider (and does not bend a curve)." % id)
 					for o: Variant in d.get("outputs", []):
 						if not (o is Dictionary) or not params.has(String((o as Dictionary).get("param", ""))):
 							out.append("Chain \"%s\" has an unknown output slider." % id)

@@ -25,6 +25,7 @@ func _initialize() -> void:
 	test_document()
 	await test_figure()
 	test_demo()
+	test_bend()
 	test_iki()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
 	quit(0 if failures == 0 else 1)
@@ -268,12 +269,106 @@ func test_demo() -> void:
 	f.auto_breath = false
 	root.add_child(f)
 	f.play_motion("sway", true)
+	var rt := f.get_backend() as PuppeteerRuntime
+	var rest := rt.get_mesh_vertices("lock_l").duplicate()
 	var moved := 0.0
+	var tip_moved := 0.0
+	var root_moved := 0.0
 	for i in 240:
 		f._process(1.0 / 60.0)
-		moved = maxf(moved, absf(f.get_backend().get_effective_parameter("tuft_l_3")))
-	check(moved > 0.05, "the tufts swing while the head sways (%f)" % moved)
+		var v := rt.get_mesh_vertices("lock_l")
+		# the last row (the tip) of the strand swings more than the first (the root)
+		var n := v.size()
+		tip_moved = maxf(tip_moved, (v[n - 1] - rest[n - 1]).length())
+		root_moved = maxf(root_moved, (v[0] - rest[0]).length())
+		moved = maxf(moved, absf(v[n - 1].x - rest[n - 1].x))
+	check(moved > 5.0, "the lock bends sideways while the head sways (%f px)" % moved)
+	check(tip_moved > root_moved, "more at the tip than at the root (%f > %f)" % [tip_moved, root_moved])
 	f.queue_free()
+
+
+func test_bend() -> void:
+	# one mesh under a curve node, bent by a chain with no output slider
+	var errors := []
+	var data := PuppeteerFigureData.from_file("res://addons/puppeteer/demo/pomi_swing.puppet", errors)
+	var doc: Dictionary = data.document.duplicate(true)
+	var chain: Dictionary = doc["chains"][0]
+	var d2 := doc.duplicate(true)
+	(d2["chains"][0] as Dictionary)["bend"] = "head_warp" # not a curve node
+	check(not PuppeteerFigureData.validate(d2).is_empty(), "bend must name a curve node")
+	d2 = doc.duplicate(true)
+	(d2["chains"][0] as Dictionary)["bend"] = "nope"
+	check(not PuppeteerFigureData.validate(d2).is_empty(), "bend must name an existing node")
+	d2 = doc.duplicate(true)
+	(d2["chains"][0] as Dictionary)["outputs"] = []
+	check(PuppeteerFigureData.validate(d2).is_empty(), "a chain with bend needs no output slider")
+	# frame rates: the tip of the strand at whole seconds
+	var tips := {}
+	for fps in [30, 60, 144]:
+		var f := PuppeteerFigure.new()
+		f.data = PuppeteerFigureData.from_file("res://addons/puppeteer/demo/pomi_swing.puppet", [])
+		f.auto_blink = false
+		f.auto_breath = false
+		f.set_process(false)
+		root.add_child(f)
+		f.play_motion("sway", true)
+		var rt := f.get_backend() as PuppeteerRuntime
+		var series := []
+		for i in fps * 6:
+			f._process(1.0 / float(fps))
+			if (i + 1) % fps == 0:
+				var v := rt.get_mesh_vertices("lock_r")
+				series.append(v[v.size() - 1].x)
+		tips[fps] = series
+		f.queue_free()
+	var worst := 0.0
+	for k in (tips[60] as Array).size():
+		worst = maxf(worst, absf(float(tips[30][k]) - float(tips[60][k])))
+		worst = maxf(worst, absf(float(tips[144][k]) - float(tips[60][k])))
+	check(worst < 12.0, "the bent strand is the same at 30, 60 and 144 fps (worst %f px of a 200 px lock)" % worst)
+	# a long frame leaves the strand whole
+	var g := PuppeteerFigure.new()
+	g.data = PuppeteerFigureData.from_file("res://addons/puppeteer/demo/pomi_swing.puppet", [])
+	g.set_process(false)
+	root.add_child(g)
+	g.play_motion("sway", true)
+	var rt2 := g.get_backend() as PuppeteerRuntime
+	for i in 30:
+		g._process(1.0 / 60.0)
+	g._process(7.0)
+	var ok := true
+	for v: Vector2 in rt2.get_mesh_vertices("lock_l"):
+		ok = ok and is_finite(v.x) and is_finite(v.y) and absf(v.x) < 1000.0 and absf(v.y) < 1000.0
+	check(ok, "after a 7 s frame every vertex is finite and near the figure")
+	# physics paused: the strand is straight again
+	g.physics_enabled = false
+	g._process(1.0 / 60.0)
+	g._process(1.0 / 60.0)
+	var straight := true
+	var v0 := rt2.get_mesh_vertices("lock_l")
+	var base := PuppeteerFigure.new()
+	base.data = PuppeteerFigureData.from_file("res://addons/puppeteer/demo/pomi_swing.puppet", [])
+	base.set_process(false)
+	root.add_child(base)
+	base.physics_enabled = false
+	g.stop_motion()
+	for i in 90:
+		g._process(1.0 / 60.0)
+	base._process(1.0 / 60.0)
+	var vb := (base.get_backend() as PuppeteerRuntime).get_mesh_vertices("lock_l")
+	var vg := rt2.get_mesh_vertices("lock_l")
+	for i in vb.size():
+		straight = straight and vb[i].distance_to(vg[i]) < 1.0
+	check(straight, "with physics paused the strand is back in its drawn shape")
+	g.queue_free()
+	base.queue_free()
+	# removing the curve takes the bend away
+	var pdoc := PuppeteerDocument.load_file("res://addons/puppeteer/demo/pomi_swing.puppet")
+	check(pdoc.remove_deformer("lock_l_bend"), "a curve that a chain bends can be removed")
+	var left := false
+	for c: Dictionary in pdoc.document["chains"]:
+		left = left or String(c["id"]) == "lock_l"
+	check(not left, "and the chain without outputs goes with it")
 
 
 func test_iki() -> void:

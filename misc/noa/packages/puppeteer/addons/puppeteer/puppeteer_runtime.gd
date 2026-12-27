@@ -55,6 +55,7 @@ var _expr_target := ""
 var _physics: Array = []
 var _chains: Array = [] # of {"chain": PuppeteerChain, "inputs": [...], "outputs": [...], "reach", "tilt"}
 var _physics_enabled := true
+var _bend_touched := {} # curve nodes (index) that a chain moved this frame
 var _hit_areas: Array = []
 var _eval_usec := 0
 var _draw_usec := 0
@@ -119,6 +120,7 @@ func teardown() -> void:
 	_materials.clear()
 	_physics.clear()
 	_chains.clear()
+	_bend_touched.clear()
 	_host = null
 
 
@@ -381,16 +383,43 @@ func _load_chains() -> void:
 				var seg: Variant = o.get("segment", "tip")
 				outputs.append({"param": _param_index[String(o["param"])], "segment": -1 if seg is String else int(seg), "scale": float(o.get("scale", 1.0)),
 						"relative": bool(o.get("relative", false))})
-		if outputs.is_empty():
+		var bend := -1
+		var bend_id := String(c.get("bend", ""))
+		if not bend_id.is_empty() and _node_index.has(bend_id) and _nodes[_node_index[bend_id]].get("curve", false):
+			bend = _node_index[bend_id]
+		if outputs.is_empty() and bend < 0:
 			continue
 		var inputs: Array = []
 		for i: Dictionary in c.get("inputs", []):
 			if _param_index.has(String(i.get("param", ""))):
 				inputs.append({"param": _param_index[String(i["param"])], "weight": float(i.get("weight", 1.0)), "angle": String(i.get("kind", "x")) == "angle"})
 		var chain := PuppeteerChain.new(c, float(index) * 1.37)
-		_chains.append({"chain": chain, "inputs": inputs, "outputs": outputs,
+		_chains.append({"chain": chain, "inputs": inputs, "outputs": outputs, "bend": bend,
 				"reach": float(c.get("reach", chain.length * 0.15)), "tilt": deg_to_rad(float(c.get("tilt", 20.0)))})
 		index += 1
+
+
+## The control points of a curve node follow the joints of a chain: the strand drawn under the curve bends smoothly, as one piece.
+## The chain hangs "down" in its own space; the strand's own direction (the curve's from -> to) is turned onto it, and the length of the
+## strand is scaled to the length of the chain.
+func _bend_curve(ni: int, chain: PuppeteerChain) -> void:
+	var n: Dictionary = _nodes[ni]
+	var rest: PackedVector2Array = n["rest_points"]
+	var count := rest.size()
+	var from: Vector2 = n["curve_from"]
+	var along: Vector2 = (n["curve_to"] as Vector2) - from
+	var turn := along.angle() - Vector2.DOWN.angle()
+	var scale := along.length() / maxf(0.001, chain.length)
+	var root := chain.joint(0)
+	var offsets := PackedVector2Array()
+	offsets.resize(count)
+	for i in count:
+		var f := float(i) / float(count - 1) * float(chain.segments)
+		var k := mini(int(floor(f)), chain.segments - 1)
+		var p := chain.joint(k).lerp(chain.joint(k + 1), f - float(k)) - root
+		offsets[i] = from + p.rotated(turn) * scale - rest[i]
+	n["chain_offsets"] = offsets
+	_bend_touched[ni] = true
 
 
 func _update_chains(delta: float) -> void:
@@ -400,6 +429,9 @@ func _update_chains(delta: float) -> void:
 		var chain: PuppeteerChain = c["chain"]
 		if not _physics_enabled:
 			chain.reset()
+			if c["bend"] >= 0 and _nodes[c["bend"]].has("chain_offsets"):
+				_nodes[c["bend"]].erase("chain_offsets")
+				_bend_touched[c["bend"]] = true
 			continue
 		var root_x := 0.0
 		var root_angle := 0.0
@@ -412,6 +444,8 @@ func _update_chains(delta: float) -> void:
 			else:
 				root_x += norm * inp["weight"] * c["reach"]
 		chain.step(delta, root_x, root_angle)
+		if c["bend"] >= 0:
+			_bend_curve(c["bend"], chain)
 		for o: Dictionary in c["outputs"]:
 			var v := chain.tip() if int(o["segment"]) < 0 else chain.angle(int(o["segment"]))
 			if o["relative"]: # the angle against the rod before it, for parts that hang one from the other
@@ -872,6 +906,9 @@ func _evaluate_bindings() -> void:
 		if b["dirty"]:
 			touched[b["node"]] = true
 			b["dirty"] = false
+	for ni: int in _bend_touched:
+		touched[ni] = true
+	_bend_touched.clear()
 	for ni: int in touched:
 		var n: Dictionary = _nodes[ni]
 		match n["type"]:
@@ -897,6 +934,8 @@ func _evaluate_bindings() -> void:
 				for bi: int in n["binding_ids"]:
 					if _bindings[bi]["prop"] == "offsets":
 						pts = _vadd(pts, _evaluate_binding(_bindings[bi]))
+				if n.has("chain_offsets"):
+					pts = _vadd(pts, n["chain_offsets"])
 				n["points"] = pts
 				n["dirty"] = true
 			_NODE_MESH:

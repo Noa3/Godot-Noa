@@ -108,6 +108,34 @@ uint64_t TextureStreaming::get_memory_budget_bytes_used() {
 	return texture_streaming_total_memory.load(std::memory_order_relaxed);
 }
 
+Dictionary TextureStreaming::get_load_stats() const {
+	Dictionary d;
+	d["reloads"] = load_stats.reloads.load(std::memory_order_relaxed);
+	d["bytes_read"] = load_stats.bytes_read.load(std::memory_order_relaxed);
+	d["read_usec"] = load_stats.read_usec.load(std::memory_order_relaxed);
+	d["image_usec"] = load_stats.image_usec.load(std::memory_order_relaxed);
+	d["submit_usec"] = load_stats.submit_usec.load(std::memory_order_relaxed);
+	d["throttle_usec"] = load_stats.throttle_usec.load(std::memory_order_relaxed);
+	return d;
+}
+
+void TextureStreaming::reset_load_stats() {
+	load_stats.reloads.store(0, std::memory_order_relaxed);
+	load_stats.bytes_read.store(0, std::memory_order_relaxed);
+	load_stats.read_usec.store(0, std::memory_order_relaxed);
+	load_stats.image_usec.store(0, std::memory_order_relaxed);
+	load_stats.submit_usec.store(0, std::memory_order_relaxed);
+	load_stats.throttle_usec.store(0, std::memory_order_relaxed);
+}
+
+void TextureStreaming::record_reload(uint64_t p_bytes, uint64_t p_read_usec, uint64_t p_image_usec, uint64_t p_submit_usec) {
+	load_stats.reloads.fetch_add(1, std::memory_order_relaxed);
+	load_stats.bytes_read.fetch_add(p_bytes, std::memory_order_relaxed);
+	load_stats.read_usec.fetch_add(p_read_usec, std::memory_order_relaxed);
+	load_stats.image_usec.fetch_add(p_image_usec, std::memory_order_relaxed);
+	load_stats.submit_usec.fetch_add(p_submit_usec, std::memory_order_relaxed);
+}
+
 void TextureStreaming::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_min_lod_override"), &TextureStreaming::get_min_lod_override);
 	ClassDB::bind_method(D_METHOD("set_min_lod_override", "min_lod"), &TextureStreaming::set_min_lod_override);
@@ -122,6 +150,8 @@ void TextureStreaming::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "memory_budget_mb_override", PROPERTY_HINT_RANGE, "0,65535,1"), "set_memory_budget_mb_override", "get_memory_budget_mb_override");
 
 	ClassDB::bind_method(D_METHOD("get_memory_budget_bytes_used"), &TextureStreaming::get_memory_budget_bytes_used);
+	ClassDB::bind_method(D_METHOD("get_load_stats"), &TextureStreaming::get_load_stats);
+	ClassDB::bind_method(D_METHOD("reset_load_stats"), &TextureStreaming::reset_load_stats);
 
 	ClassDB::bind_method(D_METHOD("flush_texture_streaming"), &TextureStreaming::flush_texture_streaming);
 
@@ -824,6 +854,7 @@ void TextureStreaming::_do_texture_reload(RID p_state_rid) {
 				const uint64_t ahead = next_io_op_ticks - current_ticks;
 				if (ahead >= sleep_threshold_usec) {
 					OS::get_singleton()->delay_usec(ahead);
+					load_stats.throttle_usec.fetch_add(ahead, std::memory_order_relaxed);
 				}
 			} else {
 				// reset so credit can't accumulate across I/O stalls.

@@ -18,10 +18,22 @@
 				Forces all currently queued texture streaming operations to complete immediately, bypassing the normal gradual transition and I/O throttling. This immediately loads or unloads mipmap levels to reach the target resolution for all managed textures, then emits the [signal flush_completed] signal. Useful during loading screens or when teleporting the player to ensure all textures are at their optimal resolution without a visible transition.
 			</description>
 		</method>
+		<method name="get_load_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns where the texture reload thread spent its time since the last [method reset_load_stats]. Keys: [code]reloads[/code] (number of mip changes), [code]bytes_read[/code], [code]read_usec[/code] (reading from the file), [code]image_usec[/code] (copying into an [Image]), [code]submit_usec[/code] (handing the image to the [RenderingServer]; with threaded rendering this is the cost on the loading thread, not the GPU upload) and [code]throttle_usec[/code] (sleeping because of [member ProjectSettings.rendering/textures/streaming/max_ops_per_second]). Times are microseconds summed over all reloads. Meant for measuring loading speed.
+			</description>
+		</method>
 		<method name="get_memory_budget_bytes_used">
 			<return type="int" />
 			<description>
 				Returns the current VRAM usage of streamed textures in bytes. This represents the total memory consumed by all streamed textures at their currently loaded mipmap levels.
+			</description>
+		</method>
+		<method name="reset_load_stats">
+			<return type="void" />
+			<description>
+				Sets all counters of [method get_load_stats] back to zero.
 			</description>
 		</method>
 	</methods>

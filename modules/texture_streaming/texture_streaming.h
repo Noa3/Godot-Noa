@@ -516,6 +516,16 @@ private:
 	void _texture_remove_finalize(CompletionVoid *p_completion, RID p_state_rid);
 
 	uint64_t next_io_op_ticks = 0;
+
+	// Godot-Noa: where the time of the reload thread goes. See get_load_stats().
+	struct LoadStats {
+		std::atomic<uint64_t> reloads = 0;
+		std::atomic<uint64_t> bytes_read = 0;
+		std::atomic<uint64_t> read_usec = 0; // Reading the mip data from the file.
+		std::atomic<uint64_t> image_usec = 0; // Copying it into an Image.
+		std::atomic<uint64_t> submit_usec = 0; // Handing the image to the RenderingServer (creating and replacing the texture).
+		std::atomic<uint64_t> throttle_usec = 0; // Sleeping because of max_ops_per_second.
+	} load_stats;
 	std::atomic<uint64_t> texture_streaming_total_memory = 0;
 
 	void _feedback_handle_data(const PackedByteArray &p_array, RID p_buffer);
@@ -638,6 +648,11 @@ public:
 
 	// Status API
 	uint64_t get_memory_budget_bytes_used();
+
+	// Godot-Noa: measurement of the reload path. Times are microseconds summed over all reloads since the last reset.
+	Dictionary get_load_stats() const;
+	void reset_load_stats();
+	void record_reload(uint64_t p_bytes, uint64_t p_read_usec, uint64_t p_image_usec, uint64_t p_submit_usec);
 
 	// Properties
 	void set_min_lod_override(int32_t p_mip) {

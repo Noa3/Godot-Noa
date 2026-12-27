@@ -55,6 +55,10 @@ class StreamedTexture2D : public Texture2D {
 		bool request_roughness = false;
 		uint32_t streaming_min = 0;
 		uint32_t streaming_max = 0;
+		// Godot-Noa: where the time went (microseconds) and how much was read, for TextureStreaming.get_load_stats().
+		uint64_t read_usec = 0;
+		uint64_t image_usec = 0;
+		uint64_t bytes_read = 0;
 	};
 
 	struct StreamedTextureFileHeader {

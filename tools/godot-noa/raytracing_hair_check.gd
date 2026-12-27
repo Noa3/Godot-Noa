@@ -4,6 +4,7 @@
 # PT/raster ratio per row. Rows:
 #   band_front / band_back / band_side   one wide ribbon, light from the camera side, from behind (transmission lobe), from the side
 #   band_tilted                          the same ribbon turned around its axis (azimuth terms)
+#   cov_100 .. cov_10                    one strand of coverage 1, 0.5, 0.25, 0.1 (pt/raster should stay 1 for all)
 #   thin_1 .. thin_128                   N coincident, much thinner than a pixel strands (min_width_pixels widens them and makes
 #                                        them see-through by the same ratio): shows how many overlapping see-through layers PT keeps
 #   leak                                 a ribbon behind a blocker with shadow_leak 0.5 (the leak must let half the light through)
@@ -16,7 +17,7 @@
 # contain render_mode rt_strand_hair for PT to use the lobe. Each row waits until get_rendering_not_ready_reasons() is 0.
 extends SceneTree
 
-const ROWS := ["band_front", "band_back", "band_side", "band_tilted", "thin_1", "thin_8", "thin_32", "thin_128", "leak"]
+const ROWS := ["band_front", "band_back", "band_side", "band_tilted", "thin_1", "thin_8", "thin_32", "thin_128", "cov_100", "cov_50", "cov_25", "cov_10", "leak"]
 
 var _shader: Shader
 var _step := 0
@@ -117,6 +118,13 @@ func _apply(v: String) -> void:
 		var mat := _material(1.2, 0.0006, 0.0)
 		for i in n:
 			_root3d.add_child(_ribbon(0.0006, -0.0001 * i, mat))
+	elif v.begins_with("cov_"):
+		# One strand whose ribbon is widened to min_width_pixels with coverage alpha = real width / widened width. If the
+		# path tracer counts the coverage twice (widened BLAS and alpha, or alpha twice), pt/raster follows alpha, not 1.
+		var alpha := float(v.substr(4)) / 100.0
+		var cam: Camera3D = root.get_camera_3d()
+		var world_per_pixel := 2.0 * 3.0 * tan(deg_to_rad(cam.fov * 0.5)) / float(root.get_visible_rect().size.y)
+		_root3d.add_child(_ribbon(0.0006, 0.0, _material(0.0006 / (alpha * world_per_pixel), 0.0006, 0.0)))
 	elif v == "leak":
 		_root3d.add_child(_ribbon(0.9, 0.0, _material(0.0, 0.9, 0.5)))
 		var blocker := MeshInstance3D.new()

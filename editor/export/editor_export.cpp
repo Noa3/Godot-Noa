@@ -527,6 +527,12 @@ void EditorExport::load_config() {
 			preset->set(GodotNoaStripUnusedPlugin::OPTION_FILES, GodotNoaStripUnusedPlugin::FILES_OFF);
 		}
 
+		// Godot-Noa: a Web preset saved before the loading bar pages existed keeps its Classic page. Only presets made
+		// from now on start with the Loading Bar page (the option's default).
+		if (preset->get_platform()->get_name() == "Web" && !config->has_section_key(option_section, "html/template")) {
+			preset->set("html/template", 0);
+		}
+
 		if (credentials->has_section(option_section)) {
 			options = credentials->get_section_keys(option_section);
 

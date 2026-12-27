@@ -15,7 +15,9 @@ void fragment() {
 	vec3 seen = textureLod(screen_tex, SCREEN_UV - offset, glass_roughness * 8.0).rgb;
 	float path = thickness * (1.0 - n.z * 0.5);
 	ALBEDO = vec3(0.0);
-	EMISSION = seen * exp(-(1.0 - tint) * path * 0.8);
+	// A faint tinted body so that the glass is still visible against a black background.
+	EMISSION = seen * exp(-(1.0 - tint) * path * 0.8) + tint * tint * path * 0.07;
 	ROUGHNESS = glass_roughness;
+	SPECULAR = 0.55;
 	ALPHA = 1.0; // only to draw after the opaque objects, so that the screen texture contains them
 }

@@ -27,8 +27,8 @@ void sky() {
 	vec3 d = EYEDIR;
 	// Warm grey floor and walls all around: the undersides of metal and glossy objects reflect them instead of black.
 	vec3 col = mix(vec3(0.42, 0.38, 0.34), vec3(0.8, 0.76, 0.7), smoothstep(-0.3, 0.45, d.y));
-	col += key_color * 6.0 * soft_box(d, normalize(vec3(-0.6, 0.7, 0.5)), vec3(0.0, 1.0, 0.0), vec2(0.9, 0.7), 0.5);
-	col += fill_color * 4.0 * soft_box(d, normalize(vec3(0.8, 0.35, 0.3)), vec3(0.0, 1.0, 0.0), vec2(0.5, 1.0), 0.4);
+	col += key_color * 7.0 * soft_box(d, normalize(vec3(-0.6, 0.7, 0.5)), vec3(0.0, 1.0, 0.0), vec2(0.5, 0.4), 0.3);
+	col += fill_color * 4.0 * soft_box(d, normalize(vec3(0.8, 0.35, 0.3)), vec3(0.0, 1.0, 0.0), vec2(0.3, 0.6), 0.25);
 	col += vec3(2.5) * soft_box(d, vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec2(1.2, 1.2), 0.6);
 	col += vec3(1.5, 1.35, 1.2) * soft_box(d, normalize(vec3(0.0, 0.2, -1.0)), vec3(0.0, 1.0, 0.0), vec2(1.5, 0.6), 0.6);
 	// Dim boxes on the other sides and below (10 to 20 % of the main ones): side walls, front wall and a floor bounce.

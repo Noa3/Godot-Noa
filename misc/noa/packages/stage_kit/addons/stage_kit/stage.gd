@@ -74,9 +74,9 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 			env.sky.sky_material = mat
 			env.background_mode = Environment.BG_SKY
 			env.tonemap_exposure = options.get("exposure", 0.9) * (0.7 if _is_compatibility() else 1.0) # Compatibility does not tonemap the sky and lights the sun-lit ground brighter
-			env.ambient_light_energy = options.get("ambient", 0.25)
+			env.ambient_light_energy = options.get("ambient", 0.18)
 			env.fog_enabled = true
-			env.fog_density = options.get("fog", 0.0012)
+			env.fog_density = options.get("fog", 0.0008)
 			env.fog_aerial_perspective = 0.55
 			env.fog_sky_affect = 0.0 # the default (1.0) paints the whole sky in the fog colour
 			env.ssr_enabled = _has_screen_space_effects()
@@ -88,7 +88,7 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 			env.ambient_light_color = Color(0.45, 0.55, 0.85)
 			env.ambient_light_energy = options.get("ambient", 1.1)
 			env.tonemap_exposure = options.get("exposure", 1.0)
-			glow = {"intensity": 1.0, "threshold": 0.5, "first_level": 2, "compat_gain": 2.5}
+			glow = {"intensity": 0.45, "threshold": 0.7, "first_level": 2, "compat_gain": 2.5}
 		_:
 			push_error("Stage.look: unknown preset '%s' (studio, day, dusk, space)" % preset)
 	if bloom > 0.0:
@@ -193,16 +193,19 @@ static func orbit(cam: Camera3D, target: Vector3, radius: float, height: float, 
 
 
 ## Round floor (a flat disc) that receives shadows and reflects the sky a little.
-static func ground(parent: Node, radius: float = 30.0, color: Color = Color(0.07, 0.075, 0.09), roughness: float = 0.3, metallic: float = 0.5) -> MeshInstance3D:
+static func ground(parent: Node, radius: float = 40.0, color: Color = Color(0.06, 0.065, 0.075), roughness: float = 0.6, metallic: float = 0.0, fade: Vector2 = Vector2(7.0, 26.0)) -> MeshInstance3D:
 	var disc := CylinderMesh.new()
 	disc.top_radius = radius
 	disc.bottom_radius = radius
 	disc.height = 0.02
 	disc.radial_segments = 96
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = roughness
-	mat.metallic = metallic
+	var mat := ShaderMaterial.new()
+	mat.shader = load(DIR + "shaders/stage_ground.gdshader")
+	mat.set_shader_parameter("albedo", color)
+	mat.set_shader_parameter("roughness", roughness)
+	mat.set_shader_parameter("metallic", metallic)
+	mat.set_shader_parameter("fade_start", fade.x)
+	mat.set_shader_parameter("fade_end", fade.y)
 	var node := add(parent, disc, mat, Vector3(0, -0.01, 0))
 	node.name = "Ground"
 	return node
@@ -234,8 +237,8 @@ static func material(kind: String, options: Dictionary = {}) -> Material:
 			mat.roughness = 0.9
 		"clearcoat":
 			mat.albedo_color = color
-			mat.metallic = 0.7
-			mat.roughness = 0.4
+			mat.metallic = 0.25
+			mat.roughness = 0.6
 			mat.clearcoat_enabled = true
 			mat.clearcoat = 1.0
 			mat.clearcoat_roughness = 0.03
@@ -386,9 +389,9 @@ static func terrain(parent: Node, size: float, segments: int, height_fn: Callabl
 static func _land_color(h: float, slope: float, n: float) -> Color:
 	var sand := Color("d8c590")
 	var wet := Color("8a7a58")
-	var grass := Color("45701e").lerp(Color("2a5214"), smoothstep(2.0, 40.0, h))
-	var forest := Color("1f4413")
-	var rock := Color("6b655c")
+	var grass := Color("386418").lerp(Color("224410"), smoothstep(2.0, 40.0, h))
+	var forest := Color("173a0e")
+	var rock := Color("57524b")
 	var snow := Color("f4f6f8")
 	var hn := h + n * 2.5 # the noise moves every border, so none of them is a straight line
 	var c := wet.lerp(sand, smoothstep(-1.0, 0.8, hn))

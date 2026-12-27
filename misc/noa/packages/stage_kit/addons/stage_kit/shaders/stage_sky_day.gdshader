@@ -2,9 +2,9 @@ shader_type sky;
 // Blue sky with a sun disc and cloud layer. The sun is the first DirectionalLight3D of the scene.
 
 uniform sampler2D clouds : repeat_enable, filter_linear_mipmap;
-uniform vec3 zenith : source_color = vec3(0.10, 0.30, 0.78);
-uniform vec3 horizon : source_color = vec3(0.70, 0.82, 0.95);
-uniform float cloud_cover = 0.5;
+uniform vec3 zenith : source_color = vec3(0.06, 0.24, 0.8);
+uniform vec3 horizon : source_color = vec3(0.6, 0.77, 0.95);
+uniform float cloud_cover = 0.56;
 uniform float cloud_scale = 0.35;
 
 // Compatibility treats the colour of a sky shader as sRGB, the other renderers as linear: Stage sets this to true there.

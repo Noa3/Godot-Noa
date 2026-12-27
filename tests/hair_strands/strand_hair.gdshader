@@ -28,7 +28,7 @@ uniform float strand_variation : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float occlusion_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float occlusion_power : hint_range(0.5, 4.0, 0.05) = 1.5;
 // Light hair is a see-through medium: the light that the strands in front take away from the direct light is scattered on to the strands
-// behind them (forward scattering and bounces between neighbours, the "multiple scattering" of dual scattering hair models). 0 darkens
+// behind them (forward scattering and bounces between neighbors, the "multiple scattering" of dual scattering hair models). 0 darkens
 // the buried strands by the same factor for every hair colour (the old look); 1 lets the occlusion fade with the hair's scattering
 // albedo: white hair hardly darkens, dark hair darkens as before, and no strand ever gets more light than an unoccluded one.
 uniform float multiple_scattering : hint_range(0.0, 1.0, 0.01) = 0.0;
@@ -102,17 +102,18 @@ void fragment() {
 		base *= mix(1.0, 0.35 + 1.3 * fract(strand_id * 91.7 + 0.31), strand_variation);
 	}
 	ALBEDO = base;
-	// Light that reaches a buried strand: the occlusion, lifted by the hair's scattering albedo. occlusion^(1 - ms * sqrt(albedo)) equals the
-	// occlusion for black hair, one for white hair at multiple_scattering = 1, and never exceeds one, so it cannot add energy.
+	// Light that reaches a buried strand: the occlusion lifted by the hair's scattering albedo. occlusion^(1 - ms * w(albedo)) is the occlusion
+	// itself for dark hair (w = 0 below an albedo of 0.05), and one for light hair at multiple_scattering = 1 (w = 1 from an albedo of 0.6).
+	// It never exceeds one, so a strand never gets more light than an unoccluded one: the term cannot add energy.
 	strand_transmit = vec3(strand_occlusion);
 	if (multiple_scattering > 0.0 && strand_occlusion < 1.0) {
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 		// Compatibility works with the sRGB value of the albedo; one exponent from its luminance is enough there.
 		float albedo_lin = dot(pow(clamp(base, vec3(0.0), vec3(1.0)), vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
-		strand_transmit = vec3(pow(max(strand_occlusion, 1e-4), 1.0 - multiple_scattering * sqrt(albedo_lin)));
+		strand_transmit = vec3(pow(max(strand_occlusion, 1e-4), 1.0 - multiple_scattering * smoothstep(0.05, 0.6, albedo_lin)));
 #else
 		vec3 albedo_lin = clamp(base, vec3(0.0), vec3(1.0));
-		strand_transmit = pow(vec3(max(strand_occlusion, 1e-4)), vec3(1.0) - multiple_scattering * sqrt(albedo_lin));
+		strand_transmit = pow(vec3(max(strand_occlusion, 1e-4)), vec3(1.0) - multiple_scattering * smoothstep(vec3(0.05), vec3(0.6), albedo_lin));
 #endif
 	}
 	AO = dot(strand_transmit, vec3(1.0 / 3.0));

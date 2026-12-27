@@ -11,9 +11,9 @@ extends Node3D
 #   area:   the lobes under an AreaLight3D of 0.04 to 2 m (the small one calibrates the units): the rendered highlight against the same model
 #           averaged over many points of the light (brute force), evaluated towards the light's center only, and with the lobes widened by
 #           the light's angular size (what the shader does). "ratio_*" are rendered / prediction, 1 is perfect.
-#   scatter: the volume block for hair colours from black to white, occlusion on and off and multiple_scattering 0 / 0.5 / 1; prints the mean
+#   scatter: the volume block for hair colors from black to white, occlusion on and off and multiple_scattering 0 / 0.5 / 1; prints the mean
 #           brightness of the block, the share of the unoccluded brightness that is kept ("kept" is 1 for white hair at multiple_scattering 1
-#           and never above 1: the term cannot add energy) and, with --save, the pictures /tmp/hair_scatter_<grey>_<ms>.png.
+#           and never above 1: the term cannot add energy) and, with --save, the pictures /tmp/hair_scatter_<gray>_<ms>.png.
 #   thin:   a fan of strands far thinner than a pixel; prints mean brightness and the pixel-to-pixel noise for min_width_pixels 0 and 1.2.
 # Options: --module (use the engine's StrandHairMaterial class)  --frames=N  --rough=F  --tilt=F
 
@@ -422,21 +422,21 @@ func _area(args: PackedStringArray, frames: int) -> void:
 				k = rendered / sum_brute   # the small light calibrates units and the energy convention
 			print("HAIR area theta=%d size=%.2f solid_angle=%.3f rendered=%.4f brute=%.4f center=%.4f widened=%.4f ratio_brute=%.3f ratio_centre=%.3f ratio_widened=%.3f" % [theta, size, omega, rendered, k * sum_brute, k * centre_pred, k * wide_pred, rendered / (k * sum_brute), rendered / (k * centre_pred), rendered / (k * wide_pred)])
 			light.queue_free()
-# Scene scatter: the block of the volume scene (front open, back buried) in hair colours from black to white. The unoccluded render is the
+# Scene scatter: the block of the volume scene (front open, back buried) in hair colors from black to white. The unoccluded render is the
 # reference; "kept" = occluded mean / unoccluded mean. With multiple_scattering 0 it is the same for every colour, with 1 it grows with the
 # colour towards 1 and never exceeds it. Diffuse light only (the highlights are not what the term changes).
 func _scatter(args: PackedStringArray, frames: int) -> void:
-	var greys := [0.05, 0.2, 0.4, 0.62, 0.85, 1.0]
+	var grays := [0.05, 0.2, 0.4, 0.62, 0.85, 1.0]
 	var amounts := [0.0, 0.5, 1.0]
 	var n_strands := 4000
 	for a in args:
 		if a.begins_with("--strands="):
 			n_strands = int(a.substr(10))
 		elif a.begins_with("--greys="):
-			greys = Array(a.substr(8).split_floats(","))
+			grays = Array(a.substr(8).split_floats(","))
 	var mesh := _block_mesh(n_strands, 0.00028)
 	var results := {}
-	for g in greys:
+	for g in grays:
 		for variant in [[0.0, 0.0], [1.0, 0.0], [1.0, 0.5], [1.0, 1.0]]:   # [occlusion_strength, multiple_scattering]
 			var root := Node3D.new()
 			add_child(root)
@@ -492,7 +492,7 @@ func _scatter(args: PackedStringArray, frames: int) -> void:
 			root.queue_free()
 			await get_tree().process_frame
 		var open: float = results[[g, 0.0, 0.0]]
-		print("HAIR scatter grey=%.2f unoccluded=%.4f | kept: ms0=%.3f ms0.5=%.3f ms1=%.3f | mean: ms0=%.4f ms0.5=%.4f ms1=%.4f" % [g, open,
+		print("HAIR scatter gray=%.2f unoccluded=%.4f | kept: ms0=%.3f ms0.5=%.3f ms1=%.3f | mean: ms0=%.4f ms0.5=%.4f ms1=%.4f" % [g, open,
 			results[[g, 1.0, 0.0]] / open, results[[g, 1.0, 0.5]] / open, results[[g, 1.0, 1.0]] / open,
 			results[[g, 1.0, 0.0]], results[[g, 1.0, 0.5]], results[[g, 1.0, 1.0]]])
 	get_tree().quit()

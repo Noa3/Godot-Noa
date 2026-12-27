@@ -3309,6 +3309,9 @@
 			If [code]true[/code], applies a bicubic filter during lightmap sampling. This makes lightmaps look much smoother, at a moderate performance cost.
 			[b]Note:[/b] The bicubic filter exaggerates the 'bleeding' effect that occurs when a lightmap's resolution is low enough.
 		</member>
+		<member name="rendering/lightmapping/lightmap_gi/max_visible_lightmaps" type="int" setter="" getter="" default="16">
+			How many [LightmapGI] nodes can show their baked light at the same time in the Forward+ and Mobile renderers. Meshes of further [LightmapGI] nodes that are in view are drawn without baked light. A [LightmapGI] with many meshes counts once, so prefer one node per level and use more only where parts of a level are baked separately. Every lightmap takes two texture bindings in the scene shader; on devices that offer fewer than 128 textures per shader stage the limit stays at 8.
+		</member>
 		<member name="rendering/lightmapping/primitive_meshes/texel_size" type="float" setter="" getter="" default="0.2">
 			The texel_size that is used to calculate the [member Mesh.lightmap_size_hint] on [PrimitiveMesh] resources if [member PrimitiveMesh.add_uv2] is enabled.
 		</member>

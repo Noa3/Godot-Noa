@@ -475,6 +475,9 @@ private:
 public:
 	static LightStorage *get_singleton();
 
+	// How many lightmaps (LightmapGI nodes) can be drawn with baked light at the same time.
+	static uint32_t get_max_visible_lightmaps(uint32_t p_capacity);
+
 	LightStorage();
 	virtual ~LightStorage();
 

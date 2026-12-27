@@ -59,7 +59,7 @@ private:
 	};
 
 	enum {
-		MAX_LIGHTMAPS = 8,
+		MAX_LIGHTMAPS = 32, // Capacity of the arrays; how many are used is decided at start (LightStorage::get_max_visible_lightmaps).
 		MAX_RDL_CULL = 8, // maximum number of reflection probes, decals or lights we can cull per geometry instance
 		INSTANCE_DATA_BUFFER_MIN_SIZE = 4096
 	};

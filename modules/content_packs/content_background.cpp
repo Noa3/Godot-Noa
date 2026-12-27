@@ -167,7 +167,7 @@ ContentBackground::Status ContentBackground::query(int64_t p_id, int64_t &r_byte
 			return STATUS_UNKNOWN;
 		}
 		if (!FileAccess::exists(base + ".status")) {
-			return STATUS_PENDING;
+			return STATUS_WAITING;
 		}
 		const String s = FileAccess::get_file_as_string(base + ".status").strip_edges();
 		if (s == "running") {
@@ -179,7 +179,7 @@ ContentBackground::Status ContentBackground::query(int64_t p_id, int64_t &r_byte
 		} else if (s == "failed") {
 			return STATUS_FAILED;
 		}
-		return STATUS_PENDING;
+		return STATUS_WAITING;
 	}
 	if (!_is_android()) {
 		return STATUS_UNKNOWN;
@@ -206,7 +206,7 @@ ContentBackground::Status ContentBackground::query(int64_t p_id, int64_t &r_byte
 		// DownloadManager.STATUS_*: PENDING 1, RUNNING 2, PAUSED 4, SUCCESSFUL 8, FAILED 16.
 		switch (status) {
 			case 1:
-				result = STATUS_PENDING;
+				result = STATUS_WAITING;
 				break;
 			case 2:
 				result = STATUS_RUNNING;

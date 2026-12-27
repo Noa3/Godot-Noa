@@ -35,6 +35,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/gui/base_button.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
@@ -322,9 +323,60 @@ Rect2 UIDocument::_get_safe_margins() const {
 	return Rect2(top_left, bottom_right);
 }
 
+static Control *_first_focusable(Control *p_node) {
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Control *child = Object::cast_to<Control>(p_node->get_child(i));
+		if (child == nullptr || !child->is_visible()) {
+			continue;
+		}
+		if (child->get_focus_mode_with_override() != Control::FOCUS_NONE) {
+			if (BaseButton *b = Object::cast_to<BaseButton>(child)) {
+				if (b->is_disabled()) {
+					continue;
+				}
+			}
+			return child;
+		}
+		if (Control *found = _first_focusable(child)) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+Control *UIDocument::focus_first() {
+	if (root == nullptr) {
+		return nullptr;
+	}
+	Control *target = _first_focusable(root);
+	if (target != nullptr) {
+		target->grab_focus();
+	}
+	return target;
+}
+
+void UIDocument::unhandled_input(const Ref<InputEvent> &p_event) {
+	if (!navigation_focus || root == nullptr || !is_visible_in_tree() || p_event.is_null() || !p_event->is_pressed() || p_event->is_echo()) {
+		return;
+	}
+	Viewport *viewport = get_viewport();
+	if (viewport == nullptr || viewport->gui_get_focus_owner() != nullptr) {
+		return;
+	}
+	for (const char *action : { "ui_up", "ui_down", "ui_left", "ui_right", "ui_focus_next", "ui_focus_prev", "ui_accept" }) {
+		if (p_event->is_action(action)) {
+			if (focus_first() != nullptr) {
+				viewport->set_input_as_handled();
+			}
+			return;
+		}
+	}
+}
+
 void UIDocument::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
+			set_process_unhandled_input(true);
 			// Built right away so root_visual_element exists in the scripts' _ready(), like Unity's OnEnable.
 			_do_rebuild();
 		} break;
@@ -354,9 +406,13 @@ void UIDocument::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_data_source"), &UIDocument::get_data_source);
 	ClassDB::bind_method(D_METHOD("set_sorting_order", "order"), &UIDocument::set_sorting_order);
 	ClassDB::bind_method(D_METHOD("get_sorting_order"), &UIDocument::get_sorting_order);
+	ClassDB::bind_method(D_METHOD("set_navigation_focus", "enable"), &UIDocument::set_navigation_focus);
+	ClassDB::bind_method(D_METHOD("get_navigation_focus"), &UIDocument::get_navigation_focus);
+	ClassDB::bind_method(D_METHOD("focus_first"), &UIDocument::focus_first);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "visual_tree_asset", PROPERTY_HINT_RESOURCE_TYPE, "VisualTreeAsset"), "set_visual_tree_asset", "get_visual_tree_asset");
 	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data_source", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE | PROPERTY_USAGE_NIL_IS_VARIANT), "set_data_source", "get_data_source");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sorting_order", PROPERTY_HINT_RANGE, "-4096,4096,1"), "set_sorting_order", "get_sorting_order");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "navigation_focus"), "set_navigation_focus", "get_navigation_focus");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "panel_settings", PROPERTY_HINT_RESOURCE_TYPE, "PanelSettings"), "set_panel_settings", "get_panel_settings");
 }

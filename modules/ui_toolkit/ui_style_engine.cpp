@@ -693,6 +693,20 @@ void StyleEngine::_apply_to_control(Control *p_element, const UIComputedStyle &p
 		edit->set_horizontal_alignment(_h_align(p_style.text_align));
 	} else if (ProgressBar *bar = Object::cast_to<ProgressBar>(p_element)) {
 		bar->add_theme_style_override("background", _make_box(p_style));
+		// The filled part: `--fill-color` (extension of this fork; Unity styles an inner element we do not have).
+		Ref<StyleBoxFlat> fill;
+		fill.instantiate();
+		Color fill_color(0.23f, 0.47f, 0.73f, 1.0f);
+		HashMap<String, String>::ConstIterator fill_var = p_style.variables.find("--fill-color");
+		if (fill_var != p_style.variables.end()) {
+			parse_color(fill_var->value, fill_color);
+		}
+		fill->set_bg_color(fill_color);
+		for (int corner = 0; corner < 4; corner++) {
+			fill->set_corner_radius((Corner)corner, (int)Math::round(p_style.border_radius[corner]));
+		}
+		fill->set_anti_aliased(true);
+		bar->add_theme_style_override("fill", fill);
 		const char *const colors[] = { "font_color" };
 		_apply_text(bar, p_style, colors, 1);
 	} else if (ScrollContainer *scroll = Object::cast_to<ScrollContainer>(p_element)) {

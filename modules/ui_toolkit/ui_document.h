@@ -110,6 +110,7 @@ class UIDocument : public Control {
 	void _do_rebuild();
 	void _update_scale();
 	Rect2 _get_safe_margins() const;
+	bool navigation_focus = true;
 
 protected:
 	void _notification(int p_what);
@@ -134,6 +135,14 @@ public:
 	// The object the bindings of this document read from and write to (see UIBinding).
 	void set_data_source(const Variant &p_source);
 	Variant get_data_source() const { return data_source; }
+
+	// Keyboard and gamepad: when nothing is focused, the first press of a navigation key (arrows, Tab, d-pad, accept)
+	// focuses the first focusable element of this document, like Unity's navigation does. Focus then moves by position.
+	void set_navigation_focus(bool p_enable) { navigation_focus = p_enable; }
+	bool get_navigation_focus() const { return navigation_focus; }
+	// Focuses the first focusable element (null when there is none).
+	Control *focus_first();
+	virtual void unhandled_input(const Ref<InputEvent> &p_event) override;
 
 	UIDocument();
 };

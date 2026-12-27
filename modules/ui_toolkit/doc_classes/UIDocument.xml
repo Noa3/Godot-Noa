@@ -9,6 +9,12 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="focus_first">
+			<return type="Control" />
+			<description>
+				Focuses the first focusable, enabled element of the document and returns it, or returns [code]null[/code] when there is none. Use it when a menu opens so that keyboard and gamepad navigation start somewhere.
+			</description>
+		</method>
 		<method name="get_root_visual_element" qualifiers="const">
 			<return type="VisualElement" />
 			<description>
@@ -29,6 +35,9 @@
 			The object that bindings in this document read from and write to. See [UIBinding].
 		</member>
 		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="2" />
+		<member name="navigation_focus" type="bool" setter="set_navigation_focus" getter="get_navigation_focus" default="true">
+			When [code]true[/code] and nothing is focused, the first press of an arrow key, Tab, a d-pad direction or the accept button focuses the first focusable element of this document (see [method focus_first]). From there focus moves by position.
+		</member>
 		<member name="panel_settings" type="PanelSettings" setter="set_panel_settings" getter="get_panel_settings">
 			Scaling and theme of this document.
 		</member>

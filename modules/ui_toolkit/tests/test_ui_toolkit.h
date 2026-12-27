@@ -670,8 +670,9 @@ TEST_CASE("[UIToolkit][SceneTree] Data binding from UXML: modes, inherited sourc
 		CHECK(String(player["name"]) == "Ada");
 	}
 
+	const ObjectID root_id = root->get_instance_id();
 	memdelete(root);
-	CHECK(UITK::Binding::get_binding_count(root) == 0);
+	CHECK(UITK::Binding::get_binding_count(root_id) == 0);
 }
 
 TEST_CASE("[UIToolkit][SceneTree] Binding from code, converters, and bound ListView rows") {

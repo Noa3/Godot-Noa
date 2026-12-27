@@ -574,9 +574,13 @@ void clear_bindings(Control *p_element) {
 
 int get_binding_count(const Control *p_element) {
 	ERR_FAIL_NULL_V(p_element, 0);
+	return get_binding_count(p_element->get_instance_id());
+}
+
+int get_binding_count(ObjectID p_element_id) {
 	int count = 0;
 	for (const Entry &e : entries) {
-		if (e.target == p_element->get_instance_id()) {
+		if (e.target == p_element_id) {
 			count++;
 		}
 	}

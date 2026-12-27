@@ -475,6 +475,10 @@ private:
 		RID integrate_rt_set; // Set 2: scene acceleration structure and geometry buffer.
 		RID integrate_rt_set_tlas;
 		RID integrate_rt_set_geometry;
+		RID integrate_rt_set_materials;
+		RID integrate_rt_set_lights;
+		RID integrate_rt_bindless_set; // Set 3: bindless textures.
+		uint64_t integrate_rt_bindless_version = 0;
 #endif
 
 		RID integrate_default_sky_uniform_set;
@@ -766,7 +770,7 @@ public:
 		void update_probes(RID p_env, RendererRD::SkyRD::Sky *p_sky);
 #if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
 		bool bblight_rt_reported = false;
-		bool bblight_rt_prepare(RID &r_scene_set); // BBLight RT probes: asks for the scene acceleration structure, true when the probe rays can use it this frame.
+		bool bblight_rt_prepare(RID &r_scene_set, RID &r_bindless_set, bool &r_direct, uint32_t &r_light_count); // BBLight RT probes: asks for the scene acceleration structure, true when the probe rays can use it this frame.
 #endif
 		void store_probes();
 #ifndef BBLIGHT_DISABLED

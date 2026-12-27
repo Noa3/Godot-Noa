@@ -17,7 +17,10 @@
 
 #ifdef BBLIGHT_RT
 #include "../raytracing/raytracing_inc.glsl"
+#endif
 
+// Separate #ifdef block: the include sorter of pre-commit would swap the two lines otherwise, and the hit helpers need the first.
+#ifdef BBLIGHT_RT
 #include "../raytracing/raytracing_hit_inc.glsl"
 
 layout(set = 2, binding = 0) uniform accelerationStructureEXT tlas;
@@ -25,6 +28,109 @@ layout(set = 2, binding = 0) uniform accelerationStructureEXT tlas;
 layout(set = 2, binding = 1, std430) readonly buffer GeometryBuffer {
 	GeometryData geometries[];
 };
+
+layout(set = 2, binding = 2, std430) readonly buffer MaterialBuffer {
+	MaterialData materials[];
+};
+
+#include "../raytracing/raytracing_entry_material_inc.glsl"
+
+layout(set = 2, binding = 3) uniform sampler SAMPLER_LINEAR_WITH_MIPMAPS_REPEAT;
+
+// The lights of SDFGI, as the direct light pass of the cascades reads them (the list of the outermost cascade, which holds all of them).
+#define LIGHT_TYPE_DIRECTIONAL 0
+#define LIGHT_TYPE_OMNI 1
+#define LIGHT_TYPE_SPOT 2
+#define LIGHT_TYPE_AREA 3
+
+struct Light {
+	vec3 color;
+	float energy;
+
+	vec3 direction;
+	bool has_shadow;
+
+	vec3 position;
+	float attenuation;
+
+	uint type;
+	float cos_spot_angle;
+	float inv_spot_attenuation;
+	float radius;
+
+	vec4 area_width;
+	vec4 area_height;
+	vec4 area_projector_rect;
+};
+
+layout(set = 2, binding = 4, std140) buffer restrict readonly Lights {
+	Light data[];
+}
+lights;
+
+layout(set = 3, binding = 0) uniform texture2D bindless_textures[];
+
+#include "../raytracing/raytracing_shadow_query_inc.glsl"
+
+float bblight_omni_attenuation(float distance, float inv_range, float decay) {
+	float nd = distance * inv_range;
+	nd *= nd;
+	nd *= nd; // nd^4
+	nd = max(1.0 - nd, 0.0);
+	nd *= nd; // nd^2
+	return nd * pow(max(distance, 0.0001), -decay);
+}
+
+// Direct light of the lights of SDFGI that a surface point sends back (before the albedo): the same light model as the direct light pass of
+// the light cache (colour x energy x attenuation x cosine), with a shadow ray per light. p_world is in world space, p_ym is the y stretch of the cascades.
+vec3 bblight_rt_direct_light(vec3 p_world, vec3 p_normal, uint p_count, float p_ym, float p_bias) {
+	vec3 total = vec3(0.0);
+	for (uint i = 0u; i < p_count; i++) {
+		vec3 to_light;
+		float light_distance = 1e4;
+		float attenuation = 1.0;
+		uint type = lights.data[i].type;
+		if (type == LIGHT_TYPE_DIRECTIONAL) {
+			to_light = normalize(-vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
+		} else if (type == LIGHT_TYPE_OMNI || type == LIGHT_TYPE_SPOT) {
+			vec3 light_pos = vec3(lights.data[i].position.x, lights.data[i].position.y / p_ym, lights.data[i].position.z);
+			vec3 rel = light_pos - p_world;
+			light_distance = length(rel);
+			to_light = rel / max(light_distance, 1e-4);
+			attenuation = bblight_omni_attenuation(light_distance, 1.0 / lights.data[i].radius, lights.data[i].attenuation);
+			if (type == LIGHT_TYPE_SPOT) {
+				vec3 spot_dir = normalize(vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
+				float cos_angle = dot(-to_light, spot_dir);
+				if (cos_angle < lights.data[i].cos_spot_angle) {
+					continue;
+				}
+				float scos = max(cos_angle, lights.data[i].cos_spot_angle);
+				float spot_rim = max(0.0001, (1.0 - scos) / (1.0 - lights.data[i].cos_spot_angle));
+				attenuation *= 1.0 - pow(spot_rim, lights.data[i].inv_spot_attenuation);
+			}
+		} else {
+			continue; // Area lights: not yet.
+		}
+
+		float n_dot_l = max(dot(p_normal, to_light), 0.0);
+		if (attenuation * n_dot_l < 0.001) {
+			continue;
+		}
+
+		float visibility = 1.0;
+		if (lights.data[i].has_shadow) {
+			rayQueryEXT sq;
+			rayQueryInitializeEXT(sq, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, p_world + p_normal * p_bias, 0.0, to_light, max(light_distance - 2.0 * p_bias, 0.001));
+			while (rayQueryProceedEXT(sq)) {
+			}
+			if (rayQueryGetIntersectionTypeEXT(sq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+				visibility = 0.0;
+			}
+		}
+		total += lights.data[i].color * lights.data[i].energy * (attenuation * n_dot_l * visibility);
+	}
+	return total;
+}
 #endif
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -118,6 +224,8 @@ layout(push_constant, std430) uniform Params {
 	// 4 the probes show the share of escaping, front and back facing rays instead of light (debug), 5 hits ignore the face weights (debug),
 	// 6 hits count at a distance of one cell (default on). Debug builds can flip each of them with the environment variable BBLIGHT_VARIANT.
 	// Bit 7: debug builds only, filter the 3D textures by hand (BBLIGHT_EMU).
+	// Bit 8: RT probes only, the hit is shaded directly (albedo times the lights of SDFGI with a shadow ray) instead of read from the light cache. The scroll field
+	// then holds in x the read offset of the light cache (1/16 cells) and in z the number of lights.
 	uint bblight_flags;
 }
 params;
@@ -374,6 +482,11 @@ void main() {
 #ifdef BBLIGHT_RT
 		vec3 rt_hit_normal = vec3(0.0, 1.0, 0.0);
 		bool rt_any_hit = false;
+		vec3 rt_hit_world = vec3(0.0);
+		vec3 rt_hit_normal_world = vec3(0.0, 1.0, 0.0);
+		uint rt_geometry = 0u;
+		uint rt_primitive = 0u;
+		vec2 rt_bary = vec2(0.0);
 		{
 			// Furthest the ray can see: the bounds of the outermost cascade (the SDF path also stops there and reads the sky).
 			uint last = params.max_cascades - 1u;
@@ -404,7 +517,11 @@ void main() {
 				vec3 hit_pos = vec3(hit_w.x, hit_w.y * ym, hit_w.z);
 
 				// Geometric normal of the triangle, turned to the ray.
-				GeometryData geom = geometries[RT_RQ_GEOMETRY_IDX(rq, true)];
+				rt_geometry = RT_RQ_GEOMETRY_IDX(rq, true);
+				rt_primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true));
+				rt_bary = rayQueryGetIntersectionBarycentricsEXT(rq, true);
+				rt_hit_world = hit_w;
+				GeometryData geom = geometries[rt_geometry];
 				uint i0, i1, i2;
 				get_triangle_indices_ex(geom, uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true)), i0, i1, i2);
 				FloatBuffer vb = FloatBuffer(geom.vertex_address);
@@ -415,6 +532,7 @@ void main() {
 				vec3 ng = cross(p1 - p0, p2 - p0);
 				ng = dot(ng, ng) > 1e-30 ? normalize(ng * mat3(rayQueryGetIntersectionWorldToObjectEXT(rq, true))) : -ray_dir;
 				ng = dot(ng, w_dir) > 0.0 ? -ng : ng;
+				rt_hit_normal_world = ng;
 				rt_hit_normal = normalize(vec3(ng.x, ng.y / ym, ng.z)); // Normals change with the inverse transpose of the stretch.
 
 				// The light cache of the finest cascade (not finer than the probe's own) that holds the hit, read a little inside the surface.
@@ -507,6 +625,14 @@ void main() {
 					if ((bb & 32u) != 0u) {
 						light.rgb = hit_light;
 					}
+#ifdef BBLIGHT_RT
+					if ((bb & 256u) != 0u) {
+						// Direct shading of the hit: albedo of the surface times the light of the lights of SDFGI (see bblight_rt_direct_light).
+						vec3 albedo = ray_query_surface(rt_geometry, rt_primitive, rt_bary, 3.0).rgb;
+						float cell_world = 1.0 / cascades.data[hit_cascade].to_cell;
+						light.rgb = albedo * bblight_rt_direct_light(rt_hit_world, rt_hit_normal_world, uint(params.scroll.z), params.y_mult, 0.05 * cell_world);
+					}
+#endif
 					light.a = 1.0;
 				}
 			}

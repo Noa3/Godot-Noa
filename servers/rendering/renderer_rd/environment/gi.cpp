@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/math/geometry_3d.h"
 #include "core/os/os.h"
+#include "servers/rendering/renderer_rd/bindless_block.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
@@ -1334,7 +1335,7 @@ void GI::SDFGI::update_light() {
 }
 
 #if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
-bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set) {
+bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set, RID &r_bindless_set, bool &r_direct, uint32_t &r_light_count) {
 	// 0 Off, 1 Auto (hardware ray tracing only), 2 On (also on software renderers, for tests).
 	const int mode = GLOBAL_GET("rendering/global_illumination/bblight/rt_probes");
 	if (mode <= 0) {
@@ -1351,13 +1352,14 @@ bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set) {
 	// The structure is built from the request of the last frames, so the first frames after switching on use the SDF path.
 	RTSceneRequest request;
 	request.gi_only = true;
-	request.needs_materials = false;
+	const bool direct = int(GLOBAL_GET("rendering/global_illumination/bblight/rt_probes_shading")) == 1;
+	request.needs_materials = direct;
 	request.max_dynamic_update_interval = CLAMP(int(GLOBAL_GET("rendering/global_illumination/bblight/rt_probes_dynamic_interval")), 1, 16);
 	RendererSceneRenderRD *scene = RendererSceneRenderRD::get_singleton();
 	scene->rt_scene_request(uint64_t(reinterpret_cast<uintptr_t>(this)), request);
 
 	RTSceneInfo info;
-	if (!scene->rt_scene_get_info(info) || !info.valid || info.tlas.is_null() || info.geometry_buffer.is_null()) {
+	if (!scene->rt_scene_get_info(info) || !info.valid || info.tlas.is_null() || info.geometry_buffer.is_null() || info.material_buffer.is_null() || info.bindless_block == nullptr || !info.bindless_block->is_initialized()) {
 		return false;
 	}
 	if (info.frame + 1 < RSG::rasterizer->get_frame_number()) {
@@ -1384,24 +1386,44 @@ bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set) {
 		return false;
 	}
 
+	// The lights of the outermost cascade hold all of them (the others only keep those that reach their bounds).
+	const uint32_t last = cascades.size() - 1;
+	const RID lights_buffer = cascades[last].lights_buffer;
+	RID shader_rid = s.integrate_rt.version_get_shader(s.integrate_rt_shader, 0);
 	const bool set_valid = s.integrate_rt_set.is_valid() && rd->uniform_set_is_valid(s.integrate_rt_set);
-	if (!set_valid || s.integrate_rt_set_tlas != info.tlas || s.integrate_rt_set_geometry != info.geometry_buffer) {
+	if (!set_valid || s.integrate_rt_set_tlas != info.tlas || s.integrate_rt_set_geometry != info.geometry_buffer || s.integrate_rt_set_materials != info.material_buffer || s.integrate_rt_set_lights != lights_buffer) {
 		if (set_valid) {
 			rd->free_rid(s.integrate_rt_set);
 		}
 		Vector<RD::Uniform> uniforms;
 		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_ACCELERATION_STRUCTURE, 0, info.tlas));
 		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 1, info.geometry_buffer));
-		s.integrate_rt_set = rd->uniform_set_create(uniforms, s.integrate_rt.version_get_shader(s.integrate_rt_shader, 0), 2);
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 2, info.material_buffer));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 3, RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED)));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 4, lights_buffer));
+		s.integrate_rt_set = rd->uniform_set_create(uniforms, shader_rid, 2);
 		s.integrate_rt_set_tlas = info.tlas;
 		s.integrate_rt_set_geometry = info.geometry_buffer;
+		s.integrate_rt_set_materials = info.material_buffer;
+		s.integrate_rt_set_lights = lights_buffer;
+	}
+	const bool bindless_valid = s.integrate_rt_bindless_set.is_valid() && rd->uniform_set_is_valid(s.integrate_rt_bindless_set);
+	if (!bindless_valid || s.integrate_rt_bindless_version != info.bindless_block->get_version()) {
+		if (bindless_valid) {
+			rd->free_rid(s.integrate_rt_bindless_set);
+		}
+		s.integrate_rt_bindless_set = info.bindless_block->create_uniform_set(shader_rid, 3);
+		s.integrate_rt_bindless_version = info.bindless_block->get_version();
 	}
 	r_scene_set = s.integrate_rt_set;
+	r_bindless_set = s.integrate_rt_bindless_set;
+	r_direct = direct;
+	r_light_count = uint32_t(cascade_dynamic_light_count[last]);
 	if (r_scene_set.is_valid() && !bblight_rt_reported) {
 		bblight_rt_reported = true;
 		print_verbose("BBLight: the SDFGI probe rays are traced against the scene acceleration structure.");
 	}
-	return r_scene_set.is_valid();
+	return r_scene_set.is_valid() && r_bindless_set.is_valid();
 }
 #endif
 
@@ -1507,8 +1529,11 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 
 	RID probe_pipeline = gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_PROCESS].get_rid();
 	RID rt_scene_set;
+	RID rt_bindless_set;
 #if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
-	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled") && bblight_rt_prepare(rt_scene_set)) {
+	bool rt_direct = false;
+	uint32_t rt_light_count = 0;
+	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled") && bblight_rt_prepare(rt_scene_set, rt_bindless_set, rt_direct, rt_light_count)) {
 		probe_pipeline = gi->sdfgi_shader.integrate_rt_pipeline.get_rid();
 		// How far inside the surface the RT hit reads the light cache, in 1/16 cells (the scroll field is unused by this pass).
 		int32_t offset_16 = 8;
@@ -1519,6 +1544,10 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 		}
 #endif
 		push_constant.scroll[0] = offset_16;
+		push_constant.scroll[2] = int32_t(rt_light_count);
+		if (rt_direct) {
+			push_constant.bblight_flags |= 256u;
+		}
 	}
 #endif
 
@@ -1536,6 +1565,7 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, sky_uniform_set, 1);
 		if (rt_scene_set.is_valid()) {
 			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rt_scene_set, 2);
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rt_bindless_set, 3);
 		}
 
 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::IntegratePushConstant));

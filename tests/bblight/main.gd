@@ -7,6 +7,8 @@ extends Node3D
 # User arguments (after "--"):
 #   --bb=<0|1>        BBLight off or on (default 1)
 #   --quality=<0..3>  BBLight quality (default 1)
+#   --rtshade=<0|1>   RT probes: 0 hit reads the light cache, 1 hit is shaded directly (with --rt)
+#   --bouncefb=<f>    SDFGI bounce feedback (default 0.5)
 #   --rt=<0..2>       BBLight RT probes: 0 off (SDF rays), 1 auto, 2 on (needs a build with raytracing)
 #   --strength=<f>    BBLight strength (default 1)
 #   --cam=<in|out|door|obj>  camera inside the room (default), outside looking at the room, inside looking at the door, inside looking at the sunlit patch at the door
@@ -124,11 +126,17 @@ func _ready() -> void:
 	var objscale := Vector3.ONE
 	var bounce := 1
 	var rt := 0
+	var rtshade := 0
+	var bouncefb := 0.5
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
 		elif a.begins_with("--rt="):
 			rt = int(a.substr(5))
+		elif a.begins_with("--rtshade="):
+			rtshade = int(a.substr(10))
+		elif a.begins_with("--bouncefb="):
+			bouncefb = float(a.substr(11))
 		elif a.begins_with("--quality="):
 			quality = int(a.substr(10))
 		elif a.begins_with("--strength="):
@@ -199,6 +207,7 @@ func _ready() -> void:
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/enabled", bb == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/quality", quality)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/rt_probes", rt)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/rt_probes_shading", rtshade)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/strength", strength)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/dynamic_objects", dyn == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/mesh_fields", fields == 1)
@@ -219,6 +228,7 @@ func _ready() -> void:
 	env.sdfgi_enabled = true
 	env.sdfgi_cascades = 3
 	env.sdfgi_use_occlusion = false
+	env.sdfgi_bounce_feedback = bouncefb
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	var we := WorldEnvironment.new()
 	we.environment = env

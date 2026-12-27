@@ -122,7 +122,11 @@ def main():
             uvl.data.foreach_set("uv", loop_uv.flatten())
             me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
             ca = me.color_attributes.new(name="Col", type="BYTE_COLOR", domain="POINT")
-            ca.data.foreach_set("color", np.concatenate([hcol, np.ones((len(hcol), 1))], 1).flatten().tolist())
+            alpha = np.ones((len(hcol), 1))
+            if "--hair-occlusion" in argv and nm in ("Hair", "Beard", "Brows"):   # COLOR.a = strand occlusion for StrandHairMaterial (off: alpha 1)
+                alpha = hair_mod.strand_occlusion(hv)[:, None]
+                print("occlusion", nm, "alpha mean %.3f p5 %.3f p95 %.3f" % (alpha.mean(), np.percentile(alpha, 5), np.percentile(alpha, 95)))
+            ca.data.foreach_set("color", np.concatenate([hcol, alpha], 1).flatten().tolist())
             ob = bpy.data.objects.new(nm, me)
             bpy.context.scene.collection.objects.link(ob)
             hair_objs.append(ob)

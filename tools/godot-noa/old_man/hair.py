@@ -76,6 +76,27 @@ def ribbons(strands, width, rng, tip=0.25, refs=None, tones=None, spread=0.2):
     return np.array(V), np.array(F), np.array(UV), np.array(COL)
 
 
+def strand_occlusion(hv, k=0.03, centre=(0.0, 0.775, 0.02), cell=0.003, steps=8):
+    """Occlusion for StrandHairMaterial (COLOR.a = exp(-tau), 1 open, 0 buried). Vertices come in ribbon pairs (2p, 2p+1); both get the same value.
+    tau = k * sum over `steps` samples of 3 mm, starting at the cross-section midpoint and going away from the head centre, of the number of
+    cross-section midpoints in the 3 mm grid cell at the sample. Same recipe as the hair thread's _strand_occlusion()."""
+    m = (hv[0::2] + hv[1::2]) * 0.5
+    d = m - np.asarray(centre)
+    d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-12
+    def key(q):
+        c = np.floor(q / cell).astype(np.int64) + 4096
+        return (c[:, 0] * 8192 + c[:, 1]) * 8192 + c[:, 2]
+    uk, cnt = np.unique(key(m), return_counts=True)
+    tau = np.zeros(len(m))
+    for i in range(1, steps + 1):
+        kk = key(m + d * cell * i)
+        pos = np.searchsorted(uk, kk)
+        pos[pos >= len(uk)] = len(uk) - 1
+        tau += np.where(uk[pos] == kk, cnt[pos], 0)
+    a = np.exp(-k * tau)
+    return np.repeat(a, 2)
+
+
 def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
     """Returns dict name -> (verts, faces, uv) in glTF space."""
     rng = np.random.default_rng(seed)

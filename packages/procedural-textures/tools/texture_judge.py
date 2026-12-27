@@ -8,7 +8,7 @@ DIR/NAME stands for the maps of one material. Each map is looked up as <NAME>_<s
     albedo:    albedo, diff, diffuse, color        (sRGB)
     normal:    normal, nor_gl, nor                 (OpenGL, green up)
     roughness: rough, roughness                    (grey; for a packed "orm" map pass --orm: roughness = green)
-    height:    height, disp, displacement          (grey, optional)
+    height:    height, disp, displacement          (grey, optional; --ours-depth when white means low)
 
 The numbers (all computed on a square crop resized to --size, so both maps cover the same real width):
     colour        mean sRGB colour and the distance between the two means (in 0..255 units)
@@ -70,13 +70,21 @@ def find_map(base, names):
 
 def load_square(path, size, mode):
     img = Image.open(path)
-    img = img.convert(mode)
+    scale = 255.0
+    if img.mode.startswith("I"):  # 16 bit greyscale (our height maps)
+        scale = 65535.0 if img.mode == "I;16" or np.asarray(img).max() > 255 else 255.0
+        img = Image.fromarray((np.asarray(img, dtype=np.float32) / scale * 65535.0).astype(np.float32), mode="F")
+        scale = 65535.0
+        if mode != "L":
+            raise SystemExit("%s: 16 bit map where a colour map was expected" % path)
+    else:
+        img = img.convert(mode)
     w, h = img.size
     n = min(w, h)
     img = img.crop((0, 0, n, n))  # non-square scans (bark 1 x 2 m): the top square
     if n != size:
-        img = img.resize((size, size), Image.LANCZOS if n > size else Image.BICUBIC)
-    return np.asarray(img, dtype=np.float32) / 255.0
+        img = img.resize((size, size), Image.LANCZOS if n > size and img.mode != "F" else Image.BICUBIC)
+    return np.asarray(img, dtype=np.float32) / scale
 
 
 def srgb_to_linear(c):
@@ -84,7 +92,7 @@ def srgb_to_linear(c):
 
 
 class Material:
-    def __init__(self, base, size, orm=False):
+    def __init__(self, base, size, orm=False, depth=False):
         self.base = base
         a = find_map(base, ALBEDO)
         n = find_map(base, NORMAL)
@@ -102,6 +110,8 @@ class Material:
             self.rough = None
         h = find_map(base, HEIGHT)
         self.height = load_square(h, size, "L") if h else None
+        if self.height is not None and depth:
+            self.height = 1.0 - self.height  # a depth map: white is low (what our height output is)
         self.size = size
 
     # brightness as the eye sees it: sRGB-encoded luma
@@ -272,11 +282,12 @@ def main(argv=None):
     p.add_argument("--scan", required=True, help="DIR/NAME of the reference maps")
     p.add_argument("--ours", required=True, help="DIR/NAME of the generated maps")
     p.add_argument("--ours-orm", action="store_true", help="ours has a packed *_orm map (roughness in green)")
+    p.add_argument("--ours-depth", action="store_true", help="ours has a height map in the engine's depth convention (white = low), which is what the package writes")
     p.add_argument("--size", type=int, default=512, help="compare at this size (power of two)")
     p.add_argument("--json", help="write all numbers to this file")
     args = p.parse_args(argv)
     ms = Material(args.scan, args.size)
-    mo = Material(args.ours, args.size, orm=args.ours_orm)
+    mo = Material(args.ours, args.size, orm=args.ours_orm, depth=args.ours_depth)
     a, b = measure(ms), measure(mo)
     d = compare(a, b)
     text, bad = report(os.path.basename(args.scan), os.path.basename(args.ours), a, b, d)

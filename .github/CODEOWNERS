@@ -616,3 +616,4 @@
 /modules/trenchbroom/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/room_culling/                        @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /tests/room_culling/                          @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/sdf_proxies/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests

@@ -175,6 +175,7 @@ class UIBuilderDock : public EditorDock {
 	void _refresh_uxml_text();
 	void _update_title();
 	void _update_overlay();
+	void _add_sample_data();
 	void _select(int p_node, bool p_from_hierarchy = false);
 	Control *_find_control(int p_node) const;
 	int _pick(const Point2 &p_position) const;

@@ -32,6 +32,7 @@
 
 #include "ui_builder_dock.h"
 
+#include "../ui_list_view.h"
 #include "../ui_style_engine.h"
 
 #include "core/input/input_event.h"
@@ -523,8 +524,29 @@ void UIBuilderDock::_rebuild_preview() {
 	}
 	document->set_visual_tree_asset(asset);
 	document->rebuild();
+	_add_sample_data();
 	_apply_zoom_and_size();
 	callable_mp(this, &UIBuilderDock::_update_overlay).call_deferred();
+}
+
+// An empty list in the preview says nothing about the layout, so lists without an item source get sample rows.
+// Only in the preview; the file is not touched.
+void UIBuilderDock::_add_sample_data() {
+	if (document == nullptr || document->get_root_visual_element() == nullptr) {
+		return;
+	}
+	Vector<Control *> all;
+	_collect_controls(document->get_root_visual_element(), all);
+	for (Control *c : all) {
+		ListView *list = Object::cast_to<ListView>(c);
+		if (list != nullptr && list->get_items_source().is_empty() && list->get_item_template().is_null()) {
+			Array items;
+			for (int i = 1; i <= 12; i++) {
+				items.push_back(vformat("Item %d", i));
+			}
+			list->set_items_source(items);
+		}
+	}
 }
 
 void UIBuilderDock::_collect_controls(Control *p_control, Vector<Control *> &r_out) const {

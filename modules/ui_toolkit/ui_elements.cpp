@@ -37,6 +37,21 @@
 
 using namespace UITK;
 
+void UIElements::set_element_type(Control *p_element, const String &p_type) {
+	ERR_FAIL_NULL(p_element);
+	Element::set_type(p_element, p_type);
+}
+
+String UIElements::get_element_type(Control *p_element) {
+	ERR_FAIL_NULL_V(p_element, String());
+	return Element::get_type(p_element);
+}
+
+PackedStringArray UIElements::get_class_list(Control *p_element) {
+	ERR_FAIL_NULL_V(p_element, PackedStringArray());
+	return Element::get_classes(p_element);
+}
+
 void UIElements::set_element_name(Control *p_element, const String &p_name) {
 	ERR_FAIL_NULL(p_element);
 	Element::set_name(p_element, p_name);
@@ -111,6 +126,9 @@ void UIElements::restyle(Control *p_element) {
 }
 
 void UIElements::_bind_methods() {
+	ClassDB::bind_static_method("UIElements", D_METHOD("set_element_type", "element", "type"), &UIElements::set_element_type);
+	ClassDB::bind_static_method("UIElements", D_METHOD("get_element_type", "element"), &UIElements::get_element_type);
+	ClassDB::bind_static_method("UIElements", D_METHOD("get_class_list", "element"), &UIElements::get_class_list);
 	ClassDB::bind_static_method("UIElements", D_METHOD("set_element_name", "element", "name"), &UIElements::set_element_name);
 	ClassDB::bind_static_method("UIElements", D_METHOD("get_element_name", "element"), &UIElements::get_element_name);
 	ClassDB::bind_static_method("UIElements", D_METHOD("add_to_class_list", "element", "class_name"), &UIElements::add_to_class_list);

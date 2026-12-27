@@ -105,6 +105,7 @@ list.item_chosen.connect(func(index): print("double click or Enter on ", index))
 
 Rows use the Unity class names `unity-collection-view__item`, `--selected` and `--alternative-background`, so USS written for
 Unity lists works. Mouse (click, Ctrl, Shift, wheel) and keyboard (arrows, Page Up/Down, Home/End, Enter) are handled.
+In the UI Builder preview a list without items shows twelve sample rows (the file is not changed).
 Not supported yet, reported as import warnings: `DynamicHeight`, `reorderable`, `show-add-remove-footer`, `show-foldout-header`.
 
 ## Data binding
@@ -182,11 +183,38 @@ The field names follow Unity's documented serialization and still have to be com
   attribute of `TextField`/`Slider` is not shown yet.
 - Text only wraps when the label has a fixed `width`. Without a fixed width Godot needs a second measuring pass.
 - The built-in default theme is our own neutral dark look, not Unity's theme. Replace it with `PanelSettings.theme_style_sheet`.
-- The C# side (`rootVisualElement.Q<Button>("x").clicked += ...`) belongs to the C# compatibility layer
-  (`UNITY_CSHARP_COMPAT.md`), not to this module.
+- The C# side (`rootVisualElement.Q<Button>("x").clicked += ...`) lives in the C# compatibility layer, see "C# (Unity API)".
 - Checked on the cloud machine with software rendering (Mesa lavapipe under Xvfb): the window opens, opens files, selects by click,
   adds, duplicates, deletes, undoes, applies UXML and USS text, saves and reopens. Not yet seen on a real GPU and display; the
   feel of drag and drop is not checked.
+
+## C# (Unity API)
+
+`unity_compat/UnityEngine.UIElements` wraps these nodes with Unity's runtime names, so imported scripts compile unchanged:
+
+```csharp
+using UnityEngine;
+using UnityEngine.UIElements;
+
+public class Menu : MonoBehaviour
+{
+    void OnEnable()
+    {
+        var root = GetComponent<UIDocument>().rootVisualElement;
+        root.Q<Button>("play").clicked += () => Debug.Log("play");
+        root.Q<TextField>("name").RegisterValueChangedCallback(e => Debug.Log(e.newValue));
+        var list = root.Q<ListView>("items");
+        list.makeItem = () => new Label();
+        list.bindItem = (e, i) => ((Label)e).text = names[i];
+        list.itemsSource = names;
+        root.dataSource = player;   // plain C# object; DataBinding / SetBinding as in Unity 6
+    }
+}
+```
+
+It is a thin layer over the same nodes (no second UI system). Limits: `:hover`/`:focus` only on elements built from UXML,
+no `layout`/`worldBound` yet. Test: `tools/godot-noa/tests/unity_uielements_cs`. Lives in its own PR (based on the Unity
+script work) because it needs the Mono build.
 
 ## Tests
 
@@ -196,5 +224,5 @@ UXML building, cascade/pseudo-classes, flex layout, UIDocument, editing and writ
 ## Plan
 
 2. Done: UI Builder window. Still open there: preview with test data, signals per click.
-3. Done: Unity import of UIDocument and PanelSettings (see above). Still open: world-space panels, C# `rootVisualElement` code.
-4. Later: grid layout, world-space UI, data binding, transitions, `ListView`.
+3. Done: Unity import of UIDocument and PanelSettings (see above), `ListView`, data binding, C# `rootVisualElement` code (own PR).
+4. Later: grid layout, world-space UI, transitions, dynamic row height, drag-reorder in `ListView`.

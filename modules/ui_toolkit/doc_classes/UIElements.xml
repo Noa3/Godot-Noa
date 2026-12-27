@@ -33,6 +33,20 @@
 				Returns [code]true[/code] if the element has the USS class.
 			</description>
 		</method>
+		<method name="get_class_list" qualifiers="static">
+			<return type="PackedStringArray" />
+			<param index="0" name="element" type="Control" />
+			<description>
+				Returns the USS classes of the element.
+			</description>
+		</method>
+		<method name="get_element_type" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="element" type="Control" />
+			<description>
+				Returns the UXML type of the element ([code]Button[/code], [code]Label[/code], ...), which type selectors match.
+			</description>
+		</method>
 		<method name="get_element_name" qualifiers="static">
 			<return type="String" />
 			<param index="0" name="element" type="Control" />
@@ -77,6 +91,14 @@
 			<param index="1" name="name" type="String" />
 			<description>
 				Sets the element name that [code]#name[/code] selectors match.
+			</description>
+		</method>
+		<method name="set_element_type" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="type" type="String" />
+			<description>
+				Sets the type that type selectors such as [code]Button[/code] match. Elements built from UXML have it already; set it for controls created in code.
 			</description>
 		</method>
 		<method name="set_enabled" qualifiers="static">

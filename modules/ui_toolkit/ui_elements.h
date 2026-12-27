@@ -42,6 +42,9 @@ protected:
 	static void _bind_methods();
 
 public:
+	static void set_element_type(Control *p_element, const String &p_type);
+	static String get_element_type(Control *p_element);
+	static PackedStringArray get_class_list(Control *p_element);
 	static void set_element_name(Control *p_element, const String &p_name);
 	static String get_element_name(Control *p_element);
 	static void add_to_class_list(Control *p_element, const String &p_class);

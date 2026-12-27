@@ -86,6 +86,9 @@ layout(set = 2, binding = 5) uniform texture2D area_light_atlas;
 
 #include "../area_lights_inc.glsl"
 
+// Random numbers of the current probe ray, set by main(): a point on an area light for the shadow ray.
+vec2 bblight_rt_light_rand = vec2(0.0);
+
 // Light i of SDFGI at a surface point, before the shadow test: colour x energy x attenuation x cosine, the same light model as the direct light
 // pass of the light cache. p_world is in world space, p_ym is the y stretch of the cascades. Returns false when the light does not reach the point.
 bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out vec3 r_term, out vec3 r_to_light, out float r_distance) {
@@ -101,7 +104,7 @@ bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out 
 		r_to_light = rel / max(r_distance, 1e-4);
 		attenuation = bblight_omni_attenuation(r_distance, 1.0 / lights.data[i].radius, lights.data[i].attenuation);
 		if (type == LIGHT_TYPE_SPOT) {
-			vec3 spot_dir = normalize(vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
+			vec3 spot_dir = normalize(lights.data[i].direction); // Positional lights keep their world direction (only their position is stretched).
 			float cos_angle = dot(-r_to_light, spot_dir);
 			if (cos_angle < lights.data[i].cos_spot_angle) {
 				return false;
@@ -111,25 +114,25 @@ bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out 
 			attenuation *= 1.0 - pow(spot_rim, lights.data[i].inv_spot_attenuation);
 		}
 	} else if (type == LIGHT_TYPE_AREA) {
-		// World space: the area vectors are world vectors, position and direction are stretched like the cascades.
+		// World space: the area vectors and the direction are world vectors, only the position is stretched like the cascades.
 		vec3 area_width = lights.data[i].area_width.xyz;
 		vec3 area_height = lights.data[i].area_height.xyz;
 		if (dot(area_width, area_width) < 1e-7 || dot(area_height, area_height) < 1e-7) {
 			return false;
 		}
-		vec3 area_dir = normalize(vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
+		vec3 area_dir = normalize(lights.data[i].direction);
 		vec3 center = vec3(lights.data[i].position.x, lights.data[i].position.y / p_ym, lights.data[i].position.z);
 		if (dot(area_dir, p_world - center) <= 0.0) {
 			return false; // behind the light
 		}
 		vec3 w_norm = normalize(area_width);
 		vec3 h_norm = normalize(area_height);
-		vec3 rel_pos = p_world - center;
-		vec2 local_xy = vec2(dot(rel_pos, w_norm), dot(rel_pos, h_norm));
-		vec2 closest = clamp(local_xy, -0.5 * vec2(length(area_width), length(area_height)), 0.5 * vec2(length(area_width), length(area_height)));
-		vec3 rel_closest = center + closest.x * w_norm + closest.y * h_norm - p_world;
-		r_distance = length(rel_closest);
-		r_to_light = r_distance < 1e-4 ? area_dir : rel_closest / r_distance;
+		// The shadow ray goes to a random point of the light (a new one per probe ray and frame, the probes average over time), not to the closest one:
+		// the closest point alone made large lights 22 % too dark in the closed test room (one random point: 9 %).
+		vec2 closest = (bblight_rt_light_rand - 0.5) * vec2(length(area_width), length(area_height));
+		vec3 rel_target = center + closest.x * w_norm + closest.y * h_norm - p_world;
+		r_distance = length(rel_target);
+		r_to_light = r_distance < 1e-4 ? area_dir : rel_target / r_distance;
 		if (r_distance * lights.data[i].inv_spot_attenuation >= 1.0) {
 			return false; // out of range
 		}
@@ -613,6 +616,9 @@ void main() {
 
 	for (uint i = 0; i < params.ray_count && !buried; i++) {
 		vec3 ray_dir = vogel_hemisphere(ray_offset + i * ray_mult, ray_total, offset);
+#ifdef BBLIGHT_RT
+		bblight_rt_light_rand = vec2(hashf3(vec3(probe_cell) + vec3(float(i), float(params.history_index), 1.0)), hashf3(vec3(probe_cell.zxy) + vec3(float(i) * 1.7, float(params.history_index) * 3.1, 7.0)));
+#endif
 		ray_dir.y *= params.y_mult;
 		ray_dir = normalize(ray_dir);
 

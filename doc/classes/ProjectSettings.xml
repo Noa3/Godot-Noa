@@ -3177,6 +3177,12 @@
 		<member name="rendering/gl_compatibility/linear_shadowed_light_sum" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the Compatibility renderer adds the first light that casts shadows (a [DirectionalLight3D], or an [OmniLight3D] or [SpotLight3D] when no directional light casts shadows) to the other light in linear color space, and encodes the sum once. Without this, both are encoded separately and added, which makes surfaces lit by a shadow-casting light brighter than in Forward+ and Mobile. Further shadow-casting lights on the same object are still added after encoding. Requires a restart.
 		</member>
+		<member name="rendering/gl_compatibility/hdr_look" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Compatibility renderer gets closer to the look of Forward+ and Mobile in two places:
+			- [b]Glow[/b] uses seven blur levels with the glow level weights of the [Environment], so it spreads far from bright objects. Without this it uses four levels with equal weight, which hugs the object.
+			- [b]Sky light[/b] (reflections and ambient light from the sky) is stored in a floating point texture (11, 11 and 10 bits) instead of a 10-bit texture that clips every value above 1.0, so bright parts of a sky, such as a sun or the soft boxes of a studio, light and reflect in their full strength. This part is used only if the device can render to floating point textures (OpenGL ES 3.0 with [code]EXT_color_buffer_float[/code], WebGL 2 with the same extension, desktop OpenGL).
+			Costs a little GPU time and memory (about one extra half-resolution pass and 2.5 megabytes at 1080p for the glow, and the sky light texture grows from 4 to 4 bytes per pixel only if [code]EXT_color_buffer_float[/code] is present: R11F_G11F_B10F has the same size as RGB10_A2). Turn it on for new projects; existing projects keep their look. Requires a restart.
+		</member>
 		<member name="rendering/gl_compatibility/nvidia_disable_threaded_optimization" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.

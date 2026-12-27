@@ -6,6 +6,7 @@
 mode_filter = #define MODE_FILTER
 mode_downsample = #define MODE_DOWNSAMPLE
 mode_upsample = #define MODE_UPSAMPLE
+mode_scale = #define MODE_SCALE
 
 #[specializations]
 
@@ -50,7 +51,13 @@ uniform vec2 pixel_size;
 #ifdef MODE_UPSAMPLE
 uniform sampler2D source_color; // texunit:0
 uniform vec2 pixel_size;
+uniform float upsample_scale;
 #endif // MODE_UPSAMPLE
+
+#ifdef MODE_SCALE
+uniform sampler2D source_color; // texunit:0
+uniform float level_weight;
+#endif // MODE_SCALE
 
 in vec2 uv_interp;
 
@@ -108,6 +115,10 @@ void main() {
 	color += textureLod(source_color, uv_interp + vec2(0.0, -half_pixel.y * 2.0), 0.0);
 	color += textureLod(source_color, uv_interp + vec2(-half_pixel.x, -half_pixel.y), 0.0) * 2.0;
 
-	frag_color = color / 12.0;
+	frag_color = color / 12.0 * upsample_scale;
 #endif // MODE_UPSAMPLE
+
+#ifdef MODE_SCALE
+	frag_color = vec4(textureLod(source_color, uv_interp, 0.0).rgb * level_weight, 1.0);
+#endif // MODE_SCALE
 }

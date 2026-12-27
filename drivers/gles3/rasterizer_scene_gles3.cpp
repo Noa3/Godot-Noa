@@ -603,7 +603,7 @@ void RasterizerSceneGLES3::_invalidate_sky(Sky *p_sky) {
 	}
 }
 
-GLuint _init_radiance_texture(int p_size, int p_mipmaps, String p_name) {
+GLuint _init_radiance_texture(int p_size, int p_mipmaps, String p_name, bool p_hdr) {
 	GLuint radiance_id = 0;
 
 	glGenTextures(1, &radiance_id);
@@ -613,7 +613,11 @@ GLuint _init_radiance_texture(int p_size, int p_mipmaps, String p_name) {
 		//TODO, on low-end compare this to allocating each face of each mip individually
 		// see: https://www.khronos.org/registry/OpenGL-Refpages/es3.0/html/glTexStorage2D.xhtml
 		for (int i = 0; i < 6; i++) {
-			glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB10_A2, p_size, p_size, 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
+			if (p_hdr) {
+				glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_R11F_G11F_B10F, p_size, p_size, 0, GL_RGB, GL_FLOAT, nullptr);
+			} else {
+				glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGB10_A2, p_size, p_size, 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
+			}
 		}
 
 		glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
@@ -621,7 +625,7 @@ GLuint _init_radiance_texture(int p_size, int p_mipmaps, String p_name) {
 #endif // GL_API_ENABLED
 #ifdef GLES_API_ENABLED
 	if (!RasterizerUtilGLES3::is_gles_over_gl()) {
-		glTexStorage2D(GL_TEXTURE_CUBE_MAP, p_mipmaps, GL_RGB10_A2, p_size, p_size);
+		glTexStorage2D(GL_TEXTURE_CUBE_MAP, p_mipmaps, p_hdr ? GL_R11F_G11F_B10F : GL_RGB10_A2, p_size, p_size);
 	}
 #endif // GLES_API_ENABLED
 	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -643,8 +647,8 @@ void RasterizerSceneGLES3::_update_dirty_skys() {
 			sky->mipmap_count = Image::get_image_required_mipmaps(sky->radiance_size, sky->radiance_size, Image::FORMAT_RGBA8) - 1;
 			// Left uninitialized, will attach a texture at render time
 			glGenFramebuffers(1, &sky->radiance_framebuffer);
-			sky->radiance = _init_radiance_texture(sky->radiance_size, sky->mipmap_count, "Sky radiance texture");
-			sky->raw_radiance = _init_radiance_texture(sky->radiance_size, sky->mipmap_count, "Sky raw radiance texture");
+			sky->radiance = _init_radiance_texture(sky->radiance_size, sky->mipmap_count, "Sky radiance texture", hdr_sky_light);
+			sky->raw_radiance = _init_radiance_texture(sky->radiance_size, sky->mipmap_count, "Sky raw radiance texture", hdr_sky_light);
 		}
 
 		sky->reflection_dirty = true;
@@ -1044,6 +1048,7 @@ void RasterizerSceneGLES3::_update_sky_radiance(RID p_env, const Projection &p_p
 		material_storage->shaders.sky_shader.version_set_uniform(SkyShaderGLES3::PROJECTION, cm.columns[2][0], cm.columns[0][0], cm.columns[2][1], cm.columns[1][1], shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
 		material_storage->shaders.sky_shader.version_set_uniform(SkyShaderGLES3::SKY_ENERGY_MULTIPLIER, p_sky_energy_multiplier, shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
 		material_storage->shaders.sky_shader.version_set_uniform(SkyShaderGLES3::LUMINANCE_MULTIPLIER, 1.0, shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
+		material_storage->shaders.sky_shader.version_set_uniform(SkyShaderGLES3::LINEAR_OUTPUT, hdr_sky_light, shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
 
 		Color fog_color = environment_get_fog_light_color(p_env).srgb_to_linear() * environment_get_fog_light_energy(p_env);
 		material_storage->shaders.sky_shader.version_set_uniform(SkyShaderGLES3::FOG_ENABLED, environment_get_fog_enabled(p_env), shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
@@ -1075,10 +1080,10 @@ void RasterizerSceneGLES3::_update_sky_radiance(RID p_env, const Projection &p_p
 
 		if (update_single_frame) {
 			for (int i = 0; i < max_processing_layer; i++) {
-				cubemap_filter->filter_radiance(sky->raw_radiance, sky->radiance, sky->radiance_framebuffer, sky->radiance_size, sky->mipmap_count, i);
+				cubemap_filter->filter_radiance(sky->raw_radiance, sky->radiance, sky->radiance_framebuffer, sky->radiance_size, sky->mipmap_count, i, hdr_sky_light);
 			}
 		} else {
-			cubemap_filter->filter_radiance(sky->raw_radiance, sky->radiance, sky->radiance_framebuffer, sky->radiance_size, sky->mipmap_count, 0); // Just copy over the first mipmap.
+			cubemap_filter->filter_radiance(sky->raw_radiance, sky->radiance, sky->radiance_framebuffer, sky->radiance_size, sky->mipmap_count, 0, hdr_sky_light); // Just copy over the first mipmap.
 		}
 		sky->processing_layer = 1;
 		sky->baked_exposure = p_sky_energy_multiplier;
@@ -1089,7 +1094,7 @@ void RasterizerSceneGLES3::_update_sky_radiance(RID p_env, const Projection &p_p
 			scene_state.set_gl_cull_mode(RSE::CULL_MODE_DISABLED);
 			scene_state.enable_gl_blend(false);
 
-			cubemap_filter->filter_radiance(sky->raw_radiance, sky->radiance, sky->radiance_framebuffer, sky->radiance_size, sky->mipmap_count, sky->processing_layer);
+			cubemap_filter->filter_radiance(sky->raw_radiance, sky->radiance, sky->radiance_framebuffer, sky->radiance_size, sky->mipmap_count, sky->processing_layer, hdr_sky_light);
 			sky->processing_layer++;
 		}
 	}
@@ -3077,7 +3082,7 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 		// Only glow requires srgb_white to be calculated.
 		srgb_white = 1.055 * Math::pow(srgb_white, 1.0f / 2.4f) - 0.055;
 
-		rb->check_glow_buffers();
+		rb->check_glow_buffers(wide_glow);
 	}
 
 	// Check if we want and can have SSAO.
@@ -3154,6 +3159,7 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 				glow->set_glow_hdr_bleed_threshold(glow_hdr_bleed_threshold);
 				glow->set_glow_hdr_bleed_scale(glow_hdr_bleed_scale);
 				glow->set_glow_hdr_luminance_cap(glow_hdr_luminance_cap);
+				glow->set_level_weights(environment_get_glow_levels(p_render_data->environment));
 
 				glow->process_glow(color, internal_size, glow_buffers);
 			}
@@ -3222,6 +3228,7 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 				glow->set_glow_hdr_bleed_threshold(glow_hdr_bleed_threshold);
 				glow->set_glow_hdr_bleed_scale(glow_hdr_bleed_scale);
 				glow->set_glow_hdr_luminance_cap(glow_hdr_luminance_cap);
+				glow->set_level_weights(environment_get_glow_levels(p_render_data->environment));
 			}
 
 			GLuint write_color = texture_storage->render_target_get_color(render_target);
@@ -3290,6 +3297,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 			if (sky && sky->radiance != 0) {
 				texture_to_bind = sky->radiance;
 				base_spec_constants |= SceneShaderGLES3::USE_RADIANCE_MAP;
+				if (hdr_sky_light) {
+					base_spec_constants |= SceneShaderGLES3::RADIANCE_IS_LINEAR;
+				}
 			}
 			glBindTexture(GL_TEXTURE_CUBE_MAP, texture_to_bind);
 		}
@@ -4693,6 +4703,8 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 	cull_argument.set_page_pool(&cull_argument_pool);
 
 	linear_additive_sum = GLOBAL_GET("rendering/gl_compatibility/linear_shadowed_light_sum");
+	wide_glow = GLOBAL_GET("rendering/gl_compatibility/hdr_look");
+	hdr_sky_light = wide_glow && config->float_texture_supported;
 
 	// Quality settings.
 	use_physical_light_units = GLOBAL_GET("rendering/lights_and_shadows/use_physical_light_units");

@@ -413,6 +413,10 @@ private:
 
 	// Add the first shadowed light to the base light in linear space (rendering/gl_compatibility/linear_shadowed_light_sum).
 	bool linear_additive_sum = false;
+	// Seven weighted glow levels instead of four equal ones (rendering/gl_compatibility/wide_glow).
+	bool wide_glow = false;
+	// Sky light stored as linear floats instead of sRGB in 10 bits (same setting, if the device can render to floats).
+	bool hdr_sky_light = false;
 
 	struct SceneState {
 		struct UBO {

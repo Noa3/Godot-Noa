@@ -114,3 +114,20 @@ identity of the material and the sky resource is. Light data baked by an older v
 so and tracks changes after the next bake.
 
 Test: `mode=stale` in `tools/godot-noa/tests/lightmap_bake` (screenshots `stale_0..2`, prints the saved hashes).
+
+## Parts that only touch: thin lines at seams
+
+A wall that stands exactly on a floor can show a thin line of wrong (sky-tinted) light along the seam in the baked
+picture. Test scene (`mode=stale`, wall height 6 m, texel 0.2 m): without overlap the line is clearly visible, a wall
+that reaches 0.1 m into the floor shows it faintly, 0.5 m removes it, a gap of a few centimetres instead shows a dark
+band. The cause is not fully pinned down: the texels at the wall base lie half inside the floor body, rays that start
+inside a solid leave through its back faces and see the sky. Tried and **not** helping: a larger ray bias (0.02),
+skipping the dilation of valid texels, and marking texels whose rays mostly start inside a solid as invalid and filling
+them from their neighbours (Unity-style texel validity, tested on this branch and dropped: the line stays and the
+filled footprints under pillars turn into visible squares).
+
+So the window warns instead. It lists how many pairs of meshes only touch (bounds meet within 1 cm, shared area at
+least 0.5 m long and 5 cm wide, so small props on a floor are not counted) and names one example. The fix for the
+developer is to let the parts overlap by a few centimetres. The check uses the bounds of the meshes, so it is exact
+for walls, floors and slabs and approximate for rotated meshes; scenes with more than 3000 static meshes are skipped.
+Test: `mode=window pillars=0 overlap=0` reports 8 pairs, `overlap=0.3` 4 (the wall tops against the ceiling).

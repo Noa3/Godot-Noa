@@ -364,6 +364,14 @@ void LightingWindow::_refresh() {
 			info = "[color=#e6b450][b]" + TTR("Lighting is out of date:") + "[/b] " + String(", ").join(parts) + ".[/color]\n";
 		}
 	}
+	{
+		const Dictionary touching = gi->get_touching_meshes(const_cast<Node *>(scan_root));
+		const int pairs = int(touching["pairs"]);
+		if (pairs > 0) {
+			info += "[color=#e6b450]" + vformat(TTRN("%d pair of large meshes only touches (for example %s and %s).", "%d pairs of large meshes only touch (for example %s and %s).", pairs), pairs, String(touching["first_a"]), String(touching["first_b"])) + " " +
+					TTR("A thin line of wrong light can show at such a seam. Let the parts overlap by a few centimeters, for example push the wall into the floor.") + "[/color]\n";
+		}
+	}
 	info += vformat(TTR("[b]Takes part:[/b] %d meshes (GI mode Static, with UV2), %d baked lights, %d probes."), scan.baked_meshes, scan.baked_lights, scan.probes);
 	if (scan.meshes_without_uv2 > 0) {
 		info += "\n[color=#e6b450]" + vformat(TTR("%d static meshes are skipped: they have no UV2 or no normals. Use Mesh > Unwrap UV2 for Lightmap/AO, or turn on Add UV2 on the primitive."), scan.meshes_without_uv2) + "[/color]";

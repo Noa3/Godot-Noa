@@ -398,6 +398,8 @@ public:
 	void set_bake_preview(const Ref<LightmapGIData> &p_data);
 	bool has_bake_preview() const;
 	Dictionary get_bake_changes(Node *p_from_node) const;
+	// Large meshes that only touch each other (no overlap), like a wall standing on a floor: "pairs" (int), "first_a" and "first_b" (names).
+	Dictionary get_touching_meshes(Node *p_from_node) const;
 	void acquire_background_bake(); // Main thread, before a thread that calls bake() starts.
 	String get_last_bake_note() const { return last_bake_note; }
 	BakeError bake(Node *p_from_node, String p_image_data_path = "", Lightmapper::BakeStepFunc p_bake_step = nullptr, void *p_bake_userdata = nullptr);

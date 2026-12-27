@@ -1025,6 +1025,59 @@ Dictionary LightmapGI::get_bake_changes(Node *p_from_node) const {
 	return r;
 }
 
+Dictionary LightmapGI::get_touching_meshes(Node *p_from_node) const {
+	// Light can show a thin line where two surfaces meet exactly (wall on floor): the texels next to the seam
+	// are half inside the other body. Pushing the bodies into each other by a few centimeters avoids it. Only long
+	// contact areas are counted, so small props standing on a floor do not add noise. Boxes are compared by their
+	// bounds, which is exact for walls, floors and slabs and approximate for rotated meshes.
+	constexpr real_t TOUCH_TOLERANCE = 0.01;
+	constexpr real_t MIN_CONTACT_LENGTH = 0.5; // The long side of the shared area (a wall is long and thin).
+	constexpr real_t MIN_CONTACT_WIDTH = 0.05;
+	constexpr int MAX_MESHES = 3000;
+
+	Dictionary r;
+	r["pairs"] = 0;
+	Vector<MeshesFound> meshes;
+	Vector<LightsFound> lights;
+	Vector<Vector3> probes;
+	const_cast<LightmapGI *>(this)->_find_meshes_and_lights(p_from_node ? p_from_node : get_parent(), meshes, lights, probes);
+	if (meshes.size() < 2 || meshes.size() > MAX_MESHES) {
+		return r;
+	}
+	LocalVector<AABB> bounds;
+	for (const MeshesFound &mf : meshes) {
+		bounds.push_back(mf.xform.xform(mf.mesh->get_aabb()));
+	}
+	int pairs = 0;
+	for (uint32_t i = 0; i < bounds.size(); i++) {
+		for (uint32_t j = i + 1; j < bounds.size(); j++) {
+			const AABB &a = bounds[i];
+			const AABB &b = bounds[j];
+			for (int axis = 0; axis < 3; axis++) {
+				const real_t a_min = a.position[axis], a_max = a.position[axis] + a.size[axis];
+				const real_t b_min = b.position[axis], b_max = b.position[axis] + b.size[axis];
+				if (Math::abs(a_max - b_min) > TOUCH_TOLERANCE && Math::abs(b_max - a_min) > TOUCH_TOLERANCE) {
+					continue;
+				}
+				// Touching along this axis: how big is the shared area on the other two?
+				const int u = (axis + 1) % 3, v = (axis + 2) % 3;
+				const real_t du = MIN(a.position[u] + a.size[u], b.position[u] + b.size[u]) - MAX(a.position[u], b.position[u]);
+				const real_t dv = MIN(a.position[v] + a.size[v], b.position[v] + b.size[v]) - MAX(a.position[v], b.position[v]);
+				if (MAX(du, dv) >= MIN_CONTACT_LENGTH && MIN(du, dv) >= MIN_CONTACT_WIDTH) {
+					if (pairs == 0) {
+						r["first_a"] = String(meshes[i].node_path.get_name(meshes[i].node_path.get_name_count() - 1));
+						r["first_b"] = String(meshes[j].node_path.get_name(meshes[j].node_path.get_name_count() - 1));
+					}
+					pairs++;
+					break;
+				}
+			}
+		}
+	}
+	r["pairs"] = pairs;
+	return r;
+}
+
 LightmapGI::BakeError LightmapGI::_save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask, bool p_supersampling, float p_supersampling_factor) const {
 	Vector<Ref<Image>> images;
 	images.resize(p_is_shadowmask ? p_lightmapper->get_shadowmask_texture_count() : p_lightmapper->get_bake_texture_count());

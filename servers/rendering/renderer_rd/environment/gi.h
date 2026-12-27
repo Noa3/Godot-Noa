@@ -465,6 +465,18 @@ private:
 		RID integrate_shader;
 		PipelineDeferredRD integrate_pipeline[INTEGRATE_MODE_MAX];
 
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+		// BBLight RT probes: the probe pass with the rays traced against the scene acceleration structure. Compiled on first use, only on devices with ray queries.
+		SdfgiIntegrateShaderRD integrate_rt;
+		RID integrate_rt_shader;
+		PipelineDeferredRD integrate_rt_pipeline;
+		bool integrate_rt_tried = false;
+		String integrate_rt_defines; // The defines of the other integrate variants.
+		RID integrate_rt_set; // Set 2: scene acceleration structure and geometry buffer.
+		RID integrate_rt_set_tlas;
+		RID integrate_rt_set_geometry;
+#endif
+
 		RID integrate_default_sky_uniform_set;
 
 	} sdfgi_shader;
@@ -752,6 +764,10 @@ public:
 		void update(RID p_env, const Vector3 &p_world_position);
 		void update_light();
 		void update_probes(RID p_env, RendererRD::SkyRD::Sky *p_sky);
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+		bool bblight_rt_reported = false;
+		bool bblight_rt_prepare(RID &r_scene_set); // BBLight RT probes: asks for the scene acceleration structure, true when the probe rays can use it this frame.
+#endif
 		void store_probes();
 #ifndef BBLIGHT_DISABLED
 		// BBLight: moving objects in the distance field. Call restore before the static field is updated, stamp after the

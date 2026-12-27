@@ -1333,6 +1333,78 @@ void GI::SDFGI::update_light() {
 	RD::get_singleton()->draw_command_end_label();
 }
 
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set) {
+	// 0 Off, 1 Auto (hardware ray tracing only), 2 On (also on software renderers, for tests).
+	const int mode = GLOBAL_GET("rendering/global_illumination/bblight/rt_probes");
+	if (mode <= 0) {
+		return false;
+	}
+	RenderingDevice *rd = RD::get_singleton();
+	if (!rd->has_feature(RD::SUPPORTS_RAY_QUERY)) {
+		return false;
+	}
+	if (mode == 1 && rd->get_device_type() == RenderingDeviceEnums::DEVICE_TYPE_CPU) {
+		return false;
+	}
+
+	// The structure is built from the request of the last frames, so the first frames after switching on use the SDF path.
+	RTSceneRequest request;
+	request.gi_only = true;
+	request.needs_materials = false;
+	request.max_dynamic_update_interval = CLAMP(int(GLOBAL_GET("rendering/global_illumination/bblight/rt_probes_dynamic_interval")), 1, 16);
+	RendererSceneRenderRD *scene = RendererSceneRenderRD::get_singleton();
+	scene->rt_scene_request(uint64_t(reinterpret_cast<uintptr_t>(this)), request);
+
+	RTSceneInfo info;
+	if (!scene->rt_scene_get_info(info) || !info.valid || info.tlas.is_null() || info.geometry_buffer.is_null()) {
+		return false;
+	}
+	if (info.frame + 1 < RSG::rasterizer->get_frame_number()) {
+		return false; // Stale: nobody built it this frame.
+	}
+
+	SDFGIShader &s = gi->sdfgi_shader;
+	if (!s.integrate_rt_tried) {
+		s.integrate_rt_tried = true;
+		Vector<String> modes;
+		modes.push_back("\n#define MODE_PROCESS\n#define BBLIGHT_RT\n");
+		s.integrate_rt.initialize(modes, s.integrate_rt_defines);
+		s.integrate_rt_shader = s.integrate_rt.version_create();
+		RID shader = s.integrate_rt.version_get_shader(s.integrate_rt_shader, 0);
+		if (shader.is_null()) {
+			ERR_PRINT("BBLight: the RT probe shader did not compile, the SDF probe rays stay in use.");
+			s.integrate_rt.version_free(s.integrate_rt_shader);
+			s.integrate_rt_shader = RID();
+			return false;
+		}
+		s.integrate_rt_pipeline.create_compute_pipeline(shader);
+	}
+	if (s.integrate_rt_shader.is_null()) {
+		return false;
+	}
+
+	const bool set_valid = s.integrate_rt_set.is_valid() && rd->uniform_set_is_valid(s.integrate_rt_set);
+	if (!set_valid || s.integrate_rt_set_tlas != info.tlas || s.integrate_rt_set_geometry != info.geometry_buffer) {
+		if (set_valid) {
+			rd->free_rid(s.integrate_rt_set);
+		}
+		Vector<RD::Uniform> uniforms;
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_ACCELERATION_STRUCTURE, 0, info.tlas));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 1, info.geometry_buffer));
+		s.integrate_rt_set = rd->uniform_set_create(uniforms, s.integrate_rt.version_get_shader(s.integrate_rt_shader, 0), 2);
+		s.integrate_rt_set_tlas = info.tlas;
+		s.integrate_rt_set_geometry = info.geometry_buffer;
+	}
+	r_scene_set = s.integrate_rt_set;
+	if (r_scene_set.is_valid() && !bblight_rt_reported) {
+		bblight_rt_reported = true;
+		print_verbose("BBLight: the SDFGI probe rays are traced against the scene acceleration structure.");
+	}
+	return r_scene_set.is_valid();
+}
+#endif
+
 void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 	RD::get_singleton()->draw_command_begin_label("SDFGI Update Probes");
 
@@ -1433,8 +1505,25 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 
 	render_pass++;
 
+	RID probe_pipeline = gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_PROCESS].get_rid();
+	RID rt_scene_set;
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled") && bblight_rt_prepare(rt_scene_set)) {
+		probe_pipeline = gi->sdfgi_shader.integrate_rt_pipeline.get_rid();
+		// How far inside the surface the RT hit reads the light cache, in 1/16 cells (the scroll field is unused by this pass).
+		int32_t offset_16 = 8;
+#ifdef DEBUG_ENABLED
+		const String offset_env = OS::get_singleton()->get_environment("BBLIGHT_RT_OFFSET");
+		if (!offset_env.is_empty()) {
+			offset_16 = int32_t(offset_env.to_float() * 16.0);
+		}
+#endif
+		push_constant.scroll[0] = offset_16;
+	}
+#endif
+
 	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
-	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_PROCESS].get_rid());
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, probe_pipeline);
 
 	int32_t probe_divisor = cascade_size / SDFGI::PROBE_DIVISOR;
 	for (uint32_t i = 0; i < cascades.size(); i++) {
@@ -1445,6 +1534,9 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, cascades[i].integrate_uniform_set, 0);
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, sky_uniform_set, 1);
+		if (rt_scene_set.is_valid()) {
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rt_scene_set, 2);
+		}
 
 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::IntegratePushConstant));
 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, probe_axis_count * probe_axis_count, probe_axis_count, 1);
@@ -4476,6 +4568,15 @@ GI::~GI() {
 	for (int i = 0; i < SDFGIShader::INTEGRATE_MODE_MAX; i++) {
 		sdfgi_shader.integrate_pipeline[i].free();
 	}
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+	sdfgi_shader.integrate_rt_pipeline.free();
+	if (sdfgi_shader.integrate_rt_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(sdfgi_shader.integrate_rt_set)) {
+		RD::get_singleton()->free_rid(sdfgi_shader.integrate_rt_set);
+	}
+	if (sdfgi_shader.integrate_rt_shader.is_valid()) {
+		sdfgi_shader.integrate_rt.version_free(sdfgi_shader.integrate_rt_shader);
+	}
+#endif
 
 	for (int i = 0; i < SDFGIShader::PRE_PROCESS_MAX; i++) {
 		sdfgi_shader.preprocess_pipeline[i].free();
@@ -4623,6 +4724,9 @@ void GI::init(SkyRD *p_sky) {
 #endif
 #ifdef DEBUG_ENABLED
 		defines += "\n#define BBLIGHT_EMU_FILTER\n";
+#endif
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+		sdfgi_shader.integrate_rt_defines = defines;
 #endif
 		sdfgi_shader.integrate.initialize(integrate_modes, defines);
 		sdfgi_shader.integrate_shader = sdfgi_shader.integrate.version_create();

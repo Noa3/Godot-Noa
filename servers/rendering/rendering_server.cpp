@@ -3944,6 +3944,9 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/global_illumination/bblight/enabled", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/quality", PROPERTY_HINT_ENUM, "Low,Medium,High,Ultra"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/strength", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
+	// RT probes: the probe rays are traced against the scene's ray tracing structure (Off, Auto = only on hardware ray tracing, On = also on software renderers). Off by default.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes", PROPERTY_HINT_ENUM, "Off,Auto,On"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes_dynamic_interval", PROPERTY_HINT_RANGE, "1,16,1"), 4);
 	GLOBAL_DEF("rendering/global_illumination/bblight/dynamic_objects", false);
 	GLOBAL_DEF("rendering/global_illumination/bblight/bounce_light", true);
 	GLOBAL_DEF("rendering/global_illumination/bblight/auto_proxies", true);

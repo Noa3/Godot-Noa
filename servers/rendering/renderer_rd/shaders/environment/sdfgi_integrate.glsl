@@ -1,10 +1,30 @@
 #[compute]
 
-#version 450
+#version 460
 
 #VERSION_DEFINES
 
+#ifdef BBLIGHT_RT
+// BBLight RT probes: the probe rays are ray queries against the scene acceleration structure (rt_scene_request.h) instead of marching the SDF.
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_ARB_gpu_shader_int64 : require
+#extension GL_EXT_nonuniform_qualifier : require
+#endif
+
 #include "../oct_inc.glsl"
+
+#ifdef BBLIGHT_RT
+#include "../raytracing/raytracing_hit_inc.glsl"
+#include "../raytracing/raytracing_inc.glsl"
+
+layout(set = 2, binding = 0) uniform accelerationStructureEXT tlas;
+
+layout(set = 2, binding = 1, std430) readonly buffer GeometryBuffer {
+	GeometryData geometries[];
+};
+#endif
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -101,7 +121,13 @@ layout(push_constant, std430) uniform Params {
 }
 params;
 
+#ifdef BBLIGHT_RT
+#define RT_HIT_OFFSET (float(params.scroll.x) / 16.0) // Cells inside the surface where the light cache is read (the otherwise unused scroll field).
+#endif
+
+#ifndef PI // The ray tracing includes define it.
 const float PI = 3.14159265f;
+#endif
 
 // Debug builds only: filter the 3D textures by hand (eight texelFetch), as a real GPU does, for machines whose sampler returns the nearest texel
 // (lavapipe). Switched by bit 7 of bblight_flags (environment variable BBLIGHT_EMU).
@@ -344,7 +370,56 @@ void main() {
 		vec3 abs_ray_dir = abs(ray_dir);
 		ray_pos += ray_dir * 1.0 / max(abs_ray_dir.x, max(abs_ray_dir.y, abs_ray_dir.z)) * bias / cascades.data[params.cascade].to_cell;
 		vec3 uvw;
+#ifdef BBLIGHT_RT
+		vec3 rt_hit_normal = vec3(0.0, 1.0, 0.0);
+		bool rt_any_hit = false;
+		{
+			// Furthest the ray can see: the bounds of the outermost cascade (the SDF path also stops there and reads the sky).
+			uint last = params.max_cascades - 1u;
+			vec3 lpos = (ray_pos - cascades.data[last].offset) * cascades.data[last].to_cell;
+			float t_end = 0.0;
+			if (all(greaterThanEqual(lpos, vec3(0.0))) && all(lessThan(lpos, params.grid_size))) {
+				vec3 lt0 = -lpos * inv_dir;
+				vec3 lt1 = (params.grid_size - lpos) * inv_dir;
+				vec3 ltmax = max(lt0, lt1);
+				t_end = min(ltmax.x, min(ltmax.y, ltmax.z)) / cascades.data[last].to_cell;
+			}
 
+			rayQueryEXT rq;
+			rayQueryInitializeEXT(rq, tlas, gl_RayFlagsOpaqueEXT, 0xFF, ray_pos, 0.0, ray_dir, max(t_end, 0.001));
+			while (rayQueryProceedEXT(rq)) {
+			}
+			if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+				rt_any_hit = true;
+				float t_hit = rayQueryGetIntersectionTEXT(rq, true);
+				vec3 hit_pos = ray_pos + ray_dir * t_hit;
+
+				// Geometric normal of the triangle, turned to the ray.
+				GeometryData geom = geometries[RT_RQ_GEOMETRY_IDX(rq, true)];
+				uint i0, i1, i2;
+				get_triangle_indices_ex(geom, uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true)), i0, i1, i2);
+				FloatBuffer vb = FloatBuffer(geom.vertex_address);
+				uint stride_floats = geom.position_stride >> 2;
+				vec3 p0 = vec3(vb.v[i0 * stride_floats], vb.v[i0 * stride_floats + 1u], vb.v[i0 * stride_floats + 2u]);
+				vec3 p1 = vec3(vb.v[i1 * stride_floats], vb.v[i1 * stride_floats + 1u], vb.v[i1 * stride_floats + 2u]);
+				vec3 p2 = vec3(vb.v[i2 * stride_floats], vb.v[i2 * stride_floats + 1u], vb.v[i2 * stride_floats + 2u]);
+				vec3 ng = cross(p1 - p0, p2 - p0);
+				ng = dot(ng, ng) > 1e-30 ? normalize(ng * mat3(rayQueryGetIntersectionWorldToObjectEXT(rq, true))) : -ray_dir;
+				rt_hit_normal = dot(ng, ray_dir) > 0.0 ? -ng : ng;
+
+				// The light cache of the finest cascade (not finer than the probe's own) that holds the hit, read a little inside the surface.
+				for (uint j = params.cascade; j < params.max_cascades; j++) {
+					vec3 sample_pos = (hit_pos - rt_hit_normal * (RT_HIT_OFFSET / cascades.data[j].to_cell) - cascades.data[j].offset) * cascades.data[j].to_cell;
+					if (all(greaterThanEqual(sample_pos, vec3(1.0))) && all(lessThan(sample_pos, params.grid_size - 1.0))) {
+						hit = true;
+						hit_cascade = j;
+						uvw = sample_pos * pos_to_uvw;
+						break;
+					}
+				}
+			}
+		}
+#else
 		for (uint j = params.cascade; j < params.max_cascades; j++) {
 			//convert to local bounds
 			vec3 pos = ray_pos - cascades.data[j].offset;
@@ -387,6 +462,7 @@ void main() {
 			pos += cascades.data[j].offset;
 			ray_pos = pos;
 		}
+#endif // BBLIGHT_RT
 
 		vec4 light;
 		if (hit) {
@@ -394,6 +470,9 @@ void main() {
 			for (uint j = params.cascade; j < params.max_cascades; j++) {
 				if (j == hit_cascade) {
 					const float EPSILON = 0.001;
+#ifdef BBLIGHT_RT
+					vec3 hit_normal = rt_hit_normal;
+#else
 					vec3 hit_gradient = (vec3(
 							SDF_TEX(hit_cascade, uvw + vec3(EPSILON, 0.0, 0.0)).r - SDF_TEX(hit_cascade, uvw - vec3(EPSILON, 0.0, 0.0)).r,
 							SDF_TEX(hit_cascade, uvw + vec3(0.0, EPSILON, 0.0)).r - SDF_TEX(hit_cascade, uvw - vec3(0.0, EPSILON, 0.0)).r,
@@ -405,6 +484,7 @@ void main() {
 						hit_normal = dot(hit_gradient, hit_gradient) > 1e-12 ? hit_normal : -ray_dir;
 						hit_normal = dot(hit_normal, ray_dir) > 0.0 ? -hit_normal : hit_normal;
 					}
+#endif
 					hit_facing = dot(hit_normal, ray_dir);
 
 					vec3 hit_light = LIGHT_TEX(hit_cascade, uvw).rgb;
@@ -445,6 +525,11 @@ void main() {
 
 		if ((bb & 16u) != 0u) {
 			light.rgb = hit ? vec3(0.0, hit_facing < 0.0 ? 1.0 : 0.0, hit_facing < 0.0 ? 0.0 : 1.0) : vec3(1.0, 0.0, 0.0);
+#ifdef BBLIGHT_RT
+			if (!hit) {
+				light.rgb = rt_any_hit ? vec3(1.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+			}
+#endif
 		}
 
 		vec3 ray_dir2 = ray_dir * ray_dir;

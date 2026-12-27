@@ -163,6 +163,7 @@ public:
 
 	_FORCE_INLINE_ Ref<FileAccess> try_open_path(const String &p_path, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>());
 	_FORCE_INLINE_ bool has_path(const String &p_path);
+	_FORCE_INLINE_ bool is_file_encrypted(const String &p_path); // Godot-Noa: a read decrypts the whole file into memory.
 
 	_FORCE_INLINE_ int64_t get_size(const String &p_path);
 
@@ -281,6 +282,11 @@ Ref<FileAccess> PackedData::try_open_path(const String &p_path, const Vector<uin
 
 bool PackedData::has_path(const String &p_path) {
 	return files.has(_get_simplified_path(p_path));
+}
+
+bool PackedData::is_file_encrypted(const String &p_path) {
+	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E = files.find(_get_simplified_path(p_path));
+	return E && E->value.encrypted;
 }
 
 bool PackedData::has_directory(const String &p_path) {

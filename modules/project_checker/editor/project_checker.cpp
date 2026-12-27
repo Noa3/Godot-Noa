@@ -363,6 +363,7 @@ static const char *const CHECKS[][2] = {
 	{ "texture_no_mipmaps", "Textures|A texture used in 3D has no mipmaps." },
 	{ "texture_uncompressed", "Textures|A large texture used in 3D is not compressed for the graphics card." },
 	{ "audio_wav_large", "Audio|A large WAV file is imported without compression." },
+	{ "audio_long_in_memory", "Audio|A long MP3 or Ogg track is imported In Memory instead of Streamed From Disk." },
 	{ "duplicate_file", "Files|Several files have exactly the same content." },
 	{ "unused_file", "Files|A file is not reachable from anything in the project." },
 	{ "script_expensive_call", "Scripts|_process or _physics_process looks nodes up or loads files every frame." },

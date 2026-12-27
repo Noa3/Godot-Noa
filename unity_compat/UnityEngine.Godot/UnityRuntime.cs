@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace UnityEngine
 {
     // Single driver that gives Unity's frame order: Awake -> Start -> Update -> coroutines -> LateUpdate -> end of frame.
-    public static class UnityRuntime
+    public static partial class UnityRuntime
     {
         internal static Godot.SceneTree Tree;
         static Driver early, late;

@@ -3356,6 +3356,20 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.rim = get_float("rim", 0.0f);
 		mat.rim_tint = get_float("rim_tint", 0.5f);
 	}
+	mat.alpha_scissor_threshold = -1.0f;
+	mat.alpha_hash_scale = 0.0f;
+	if (is_base_material) {
+		// The default hit group alpha-tests these materials itself: scissor uses its own threshold, hash keeps a
+		// pixel with probability alpha.
+		Variant scissor_var = material_storage->material_get_param(p_material_rid, "alpha_scissor_threshold");
+		if (scissor_var.get_type() == Variant::FLOAT) {
+			mat.alpha_scissor_threshold = scissor_var;
+		}
+		Variant hash_var = material_storage->material_get_param(p_material_rid, "alpha_hash_scale");
+		if (hash_var.get_type() == Variant::FLOAT) {
+			mat.alpha_hash_scale = MAX((float)hash_var, 0.01f);
+		}
+	}
 	if (rt_state.anisotropy) {
 		mat.anisotropy = get_float("anisotropy_ratio", 0.0f);
 		set_texture(mat.anisotropy_flowmap_texture, get_texture_idx("texture_flowmap"), RT_TEXTURE_CHANNEL_RED);

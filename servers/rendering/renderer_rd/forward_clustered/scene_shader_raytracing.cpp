@@ -1496,6 +1496,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		}
 
 		const PipelineBuildTask::SlotInput &si = p_task->slots[i];
+		const uint64_t slot_start_ms = OS::get_singleton()->get_ticks_msec();
 
 		if (si.existing_per_hg_shader.is_valid()) {
 			p_task->new_per_hg_shaders[i] = si.existing_per_hg_shader;
@@ -1517,6 +1518,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 					RD::SHADER_STAGE_CLOSEST_HIT, si.ch_src, RD::SHADER_LANGUAGE_GLSL, &error);
 		}
 		if (ch_spirv.is_empty()) {
+			if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+				print_line(vformat("RT hit group %d (variant 0x%x) FAILED to compile: %s", (int)i, (int)p_task->rt_flags, error.get_slicec('\n', 0)));
+			}
 			_dump_failed_shader(si.ch_src, vformat("hg%d_v%x_closest_hit", i, p_task->rt_flags), error);
 			p_task->new_per_hg_shaders[i] = RID();
 			p_task->new_ready_mask[i] = false;
@@ -1591,6 +1595,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		p_task->new_per_hg_shaders[i] = rid;
 		p_task->new_ready_mask[i] = true;
 		created_here.push_back(rid);
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+			print_line(vformat("RT hit group %d (variant 0x%x) compiled in %d ms", (int)i, (int)p_task->rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - slot_start_ms)));
+		}
 	}
 
 	if (check_abort()) {
@@ -1630,6 +1637,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 	}
 	hit_groups[n] = empty_hg;
 
+	const uint64_t pipeline_start_ms = OS::get_singleton()->get_ticks_msec();
 	RID new_pipeline = RD::get_singleton()->raytracing_pipeline_create(
 			{ &base_ps, 1 }, { &base_ps, 1 },
 			{ hit_groups.ptr(), (uint64_t)hit_groups.size() },
@@ -1642,6 +1650,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		return;
 	}
 	p_task->new_pipeline = new_pipeline;
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+		print_line(vformat("RT pipeline (variant 0x%x, %d hit groups) created in %d ms", (int)p_task->rt_flags, (int)n, (int)(OS::get_singleton()->get_ticks_msec() - pipeline_start_ms)));
+	}
 	finish();
 }
 

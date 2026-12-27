@@ -192,4 +192,34 @@ TEST_CASE("[SceneTree][UnityUGUI] ScrollRect, Scrollbar and Dropdown keep their 
 	memdelete(root);
 }
 
+TEST_CASE("[SceneTree][UnityUGUI] A scene with uGUI and a UI Toolkit UIDocument imports both") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	TestUnity2D::write_text("user://unity_ui_test/Both.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n" +
+					TestUnity2D::go_doc(20, "Play", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0.5, y: 0.5}", "{x: 0.5, y: 0.5}", "{x: 0, y: 0}", "{x: 100, y: 30}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Interactable: 1\n  m_OnClick:\n    m_PersistentCalls:\n      m_Calls: []\n" +
+					TestUnity2D::go_doc(30, "Document", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					TestUnity2D::transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &32\nMonoBehaviour:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_PanelSettings: {fileID: 11400000, guid: bbbb, type: 2}\n  m_ParentUI: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n  m_SortingOrder: 7\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Both.unity", warnings);
+	REQUIRE(root != nullptr);
+	CHECK(Object::cast_to<Button>(root->find_child("Play", true, false)) != nullptr);
+	if (ClassDB::can_instantiate("UIDocument")) {
+		Node *holder = root->find_child("Document", true, false);
+		REQUIRE(holder != nullptr);
+		bool found = holder->get_class() == "UIDocument";
+		for (int i = 0; i < holder->get_child_count(); i++) {
+			found = found || holder->get_child(i)->get_class() == "UIDocument";
+		}
+		CHECK(found);
+	}
+	memdelete(root);
+}
+
 } // namespace TestUnityUGUI

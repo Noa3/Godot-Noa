@@ -3080,8 +3080,10 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 	}
 
 	if (glow_enabled) {
-		// Only glow requires srgb_white to be calculated.
-		srgb_white = 1.055 * Math::pow(srgb_white, 1.0f / 2.4f) - 0.055;
+		// Only glow requires srgb_white to be calculated. The wide glow is added in linear light, so it needs the linear white.
+		if (!wide_glow) {
+			srgb_white = 1.055 * Math::pow(srgb_white, 1.0f / 2.4f) - 0.055;
+		}
 
 		rb->check_glow_buffers(wide_glow);
 	}

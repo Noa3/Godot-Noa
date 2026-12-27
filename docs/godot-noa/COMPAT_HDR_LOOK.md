@@ -38,7 +38,9 @@ Before the change Compatibility gave 86, 38, 14, 0 for both brightness values.
 
 Not done: Forward+ multiplies the glow input by the tonemap exposure before the threshold; Compatibility does not (about 10 % at exposure 1.1).
 Forward+ also squeezes very bright samples before it averages them (the first pass of its glow); Compatibility averages first and caps afterwards, so a spot that is only a few pixels wide and hotter than about 10 glows up to 15 % weaker in the far tails.
-Compatibility still adds blended particles in sRGB space (an additive point cloud gets brighter than in Forward+), and the sky of a sky shader is read as sRGB (a shader colour needs the `OUTPUT_IS_SRGB` branch, see `shaders/stage_terrain.gdshader`).
+Compatibility does not convert some colours the way Forward+ does, and nothing in the engine changes that (existing projects depend on it):
+the `COLOR` of a sky shader, the `ALBEDO` and `EMISSION` of a spatial shader and the colour of a MultiMesh instance are read as sRGB values; the energy of an emissive material is multiplied in sRGB, so an energy of 4 gives about 25 times the light instead of 4 and shifts the hue; blended particles are added in sRGB space.
+Stage Kit works around each of them (`OUTPUT_IS_SRGB` branch in a shader, the sRGB value of the wanted linear light for emission and instance colours, per point overlap count for the point cloud, see `stage.gd` and `shaders/`).
 
 ## Cost
 

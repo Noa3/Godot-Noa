@@ -282,7 +282,15 @@ void EditorLog::_rebuild_log_queued() {
 	_rebuild_log();
 }
 
+void EditorLog::_bind_methods() {
+	// Emitted for every line that is added (used by the status line at the bottom of the editor).
+	ADD_SIGNAL(MethodInfo("message_added", PropertyInfo(Variant::STRING, "text"), PropertyInfo(Variant::INT, "type")));
+}
+
 void EditorLog::_process_message(const String &p_msg, MessageType p_type, bool p_clear) {
+	if (!p_msg.strip_edges().is_empty()) {
+		emit_signal(SNAME("message_added"), p_msg, (int)p_type);
+	}
 	const String key = _message_key(p_msg, p_type);
 	if (messages.size() > 0 && messages[messages.size() - 1].text == p_msg && messages[messages.size() - 1].type == p_type) {
 		// If previous message is the same as the new one, increase previous count rather than adding another
@@ -533,8 +541,12 @@ void EditorLog::_add_log_line(LogMessage &p_message, bool p_replace_previous) {
 		}
 	}
 
-	while (log->get_paragraph_count() > line_limit + 1) {
-		log->remove_paragraph(0, true);
+	const int excess_lines = log->get_paragraph_count() - (line_limit + 1);
+	if (excess_lines > 0) {
+		// Removing a line makes the log update the offsets of every line after it. To not pay for that on every new
+		// line once the log is full, remove some more lines than needed, in a single pass. Never go above the limit.
+		const int removed_lines = MIN(excess_lines + line_limit / 10, log->get_paragraph_count() - 1);
+		log->remove_paragraphs(0, removed_lines, true);
 	}
 }
 

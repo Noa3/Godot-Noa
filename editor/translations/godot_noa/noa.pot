@@ -2570,3 +2570,7 @@ msgstr ""
 msgid "waiting"
 msgstr ""
 
+#: editor/gui/editor_status_line.cpp
+msgid "Last message of the Console. Click to open the Console."
+msgstr ""
+

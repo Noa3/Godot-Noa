@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  shader_graph_panels.h                                                 */
+/*  graph_panels.h                                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -45,8 +45,8 @@ class MenuButton;
 class PanelContainer;
 class TextureRect;
 
-class ShaderGraphFloatingPanel : public Control {
-	GDCLASS(ShaderGraphFloatingPanel, Control);
+class GraphFloatingPanel : public Control {
+	GDCLASS(GraphFloatingPanel, Control);
 
 	enum DragMode {
 		DRAG_NONE,
@@ -115,14 +115,14 @@ public:
 	// Brings the panel back inside the parent after the parent changed its size.
 	void fit_in_parent();
 
-	ShaderGraphFloatingPanel();
+	GraphFloatingPanel();
 };
 
 // A list of the named values of a graph, in sections (for example "Parameters"). It holds no
 // graph data: the owner fills it and reacts to its signals, which keeps it usable for every
 // kind of graph.
-class ShaderGraphBlackboard : public VBoxContainer {
-	GDCLASS(ShaderGraphBlackboard, VBoxContainer);
+class GraphBlackboard : public VBoxContainer {
+	GDCLASS(GraphBlackboard, VBoxContainer);
 
 	Tree *tree = nullptr;
 	HashMap<StringName, TreeItem *> sections;
@@ -153,7 +153,7 @@ protected:
 public:
 	// The type name of the dictionary a drag from the list carries. It holds the keys
 	// "section", "id" and "name".
-	static String get_drag_type() { return "shader_graph_blackboard_entry"; }
+	static String get_drag_type() { return "graph_blackboard_entry"; }
 
 	void clear();
 	void add_section(const StringName &p_section, const String &p_title, bool p_can_add = true);
@@ -163,13 +163,13 @@ public:
 	// Call after a series of add_section and add_entry calls.
 	void finish_update();
 
-	ShaderGraphBlackboard();
+	GraphBlackboard();
 };
 
 // Shows the properties of one object, for example the selected graph node, with a header that
 // names it.
-class ShaderGraphInspector : public VBoxContainer {
-	GDCLASS(ShaderGraphInspector, VBoxContainer);
+class GraphInspector : public VBoxContainer {
+	GDCLASS(GraphInspector, VBoxContainer);
 
 	HBoxContainer *header = nullptr;
 	TextureRect *header_icon = nullptr;
@@ -196,5 +196,5 @@ public:
 	EditorInspector *get_inspector() const { return inspector; }
 	void refresh();
 
-	ShaderGraphInspector();
+	GraphInspector();
 };

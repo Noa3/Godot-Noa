@@ -193,7 +193,7 @@ public:
 	String get_resource_path() const;
 	String get_imported_files_path() const;
 
-	static ProjectSettings *get_singleton();
+	static ProjectSettings *get_singleton() { return singleton; }
 	static bool is_project_settings_file(const String &p_path) { return p_path.get_file() == "project.godot"; }
 
 	void clear(const String &p_name);

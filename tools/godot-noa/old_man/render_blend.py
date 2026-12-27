@@ -30,7 +30,7 @@ def mat(name, col, rough=0.5, sss=0.0, sss_col=None, coat=0.0):
     b.inputs["Base Color"].default_value = (*col, 1); b.inputs["Roughness"].default_value = rough
     if sss:
         b.inputs["Subsurface Weight"].default_value = sss
-        b.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.2)
+        b.inputs["Subsurface Radius"].default_value = (1.0, 0.5, 0.32)
         b.inputs["Subsurface Scale"].default_value = 0.004
     if coat: b.inputs["Coat Weight"].default_value = coat
     return m
@@ -81,8 +81,12 @@ def skin_with_textures(d):
     bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Distance"].default_value = 0.00024; bump.inputs["Strength"].default_value = 1.0
     nt.links.new(dh.outputs["Color" if dh.bl_idname == "ShaderNodeTexImage" else "Value"], bump.inputs["Height"]); nt.links.new(nmn.outputs["Normal"], bump.inputs["Normal"])
     nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
-    b.inputs["Subsurface Weight"].default_value = 0.7
-    b.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.2)
+    b.inputs["Subsurface Weight"].default_value = 0.0 if "--nosss" in argv else 0.7
+    if os.path.exists(os.path.join(d, "skin_sss.png")) and "--nosss" not in argv:
+        # the same per-region scattering mask the engine uses (thin lids and the eye corners scatter little)
+        sm = img("skin_sss.png", "Non-Color"); mu_ = nt.nodes.new("ShaderNodeMath"); mu_.operation = "MULTIPLY"; mu_.inputs[1].default_value = 0.42
+        nt.links.new(sm.outputs["Color"], mu_.inputs[0]); nt.links.new(mu_.outputs[0], b.inputs["Subsurface Weight"])
+    b.inputs["Subsurface Radius"].default_value = (1.0, 0.62, 0.42)
     b.inputs["Subsurface Scale"].default_value = 0.004
     b.inputs["Specular IOR Level"].default_value = 0.5
     return m
@@ -122,7 +126,14 @@ for o in bpy.data.objects:
     n = o.name
     if n.startswith("Head"): o.data.materials.append(skin)
     elif n.startswith("Eye"): o.data.materials.append(eye_mat(tex_dir) if tex_dir else mat("eye", (0.8, 0.78, 0.74), 0.2, coat=1.0))
-    elif n == "Shirt": o.data.materials.append(mat("cloth", (0.06, 0.055, 0.05), 0.95))
+    elif n == "Shirt":
+        cm = mat("cloth", (0.085, 0.075, 0.065), 0.92)
+        cn = cm.node_tree; cb = cn.nodes["Principled BSDF"]
+        cb.inputs["Sheen Weight"].default_value = 0.1; cb.inputs["Sheen Roughness"].default_value = 0.5
+        tc = cn.nodes.new("ShaderNodeTexCoord"); no = cn.nodes.new("ShaderNodeTexNoise"); no.inputs["Scale"].default_value = 900; no.inputs["Detail"].default_value = 6
+        bp = cn.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.25; bp.inputs["Distance"].default_value = 0.0006
+        cn.links.new(tc.outputs["Object"], no.inputs["Vector"]); cn.links.new(no.outputs["Fac"], bp.inputs["Height"]); cn.links.new(bp.outputs["Normal"], cb.inputs["Normal"])
+        o.data.materials.append(cm)
     elif n.startswith("Caruncle"): o.data.materials.append(mat("caruncle", (0.50, 0.25, 0.23), 0.22, sss=0.4, sss_col=(0.8, 0.2, 0.1), coat=0.5))
     elif n.startswith("LidRim"): o.data.materials.append(mat("lidrim", (0.40, 0.21, 0.18), 0.9))
     elif n.startswith("TearLine"): o.data.materials.append(mat("wet", (0.36, 0.22, 0.20), 0.15, coat=0.2))
@@ -143,7 +154,7 @@ if cam_mode == "three": yaw = 30
 if cam_mode == "side": yaw = 90
 if cam_mode == "ear": yaw, dist, lens = 90, 0.45, 100
 if cam_mode == "eye": dist, lens, ctr = 0.6, 100, Vector((0.03, 0, top - 0.115 + 0.0))
-CLOSE = {"cheek": ((0.045, -0.10, 0.735), 0), "nose": ((0.0, -0.14, 0.75), 0), "temple": ((-0.065, -0.075, 0.80), -40)}
+CLOSE = {"collar": ((0.0, -0.10, 0.575), 0), "mouth": ((0.0, -0.14, 0.700), 0), "cheek": ((0.045, -0.10, 0.735), 0), "nose": ((0.0, -0.14, 0.75), 0), "temple": ((-0.065, -0.075, 0.80), -40)}
 if cam_mode in CLOSE:
     ctr, yaw = Vector(CLOSE[cam_mode][0]), CLOSE[cam_mode][1]; dist, lens = 0.5, 100
 c.data.lens = lens
@@ -153,6 +164,9 @@ if cam_mode in ("video", "videothree"):
     ctr = Vector((0, -0.05, 0.785)); dist = 1.0; yaw = 28 if cam_mode == "videothree" else 0
 a = math.radians(yaw)
 c.location = ctr + Vector((math.sin(a) * dist, -math.cos(a) * dist, 0)); bc.look_at(c, ctr)
+if "--hideeye" in argv:
+    for o in bpy.data.objects:
+        if o.name.startswith("Eye_"): o.hide_render = True
 if "--nohair" in argv:
     for o in bpy.data.objects:
         if o.name in ("Brows", "Lashes", "Hair", "Beard"): o.hide_render = True

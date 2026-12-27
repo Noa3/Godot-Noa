@@ -76,7 +76,7 @@ def ribbons(strands, width, rng, tip=0.25, refs=None, tones=None, spread=0.2):
     return np.array(V), np.array(F), np.array(UV), np.array(COL)
 
 
-def build_all(head_v, head_t, joints, lashes, seed=5):
+def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
     """Returns dict name -> (verts, faces, uv) in glTF space."""
     rng = np.random.default_rng(seed)
     vn = vertex_normals(head_v, head_t)
@@ -94,22 +94,22 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     # ---- eyebrows: thick, long, grey, a few stray hairs
     strands, refs = [], []
     for s in (1, -1):
-        for _ in range(700):
+        for _ in range(380):
             u = rng.random() ** 0.85
             cx = s * (0.0105 + 0.045 * u)
             cy = ey + 0.0185 + 0.0105 * np.sin(np.pi * min(u * 0.92, 1)) - 0.010 * u * u
-            th = 0.0072 * (1 - 0.5 * u) + 0.0015
+            th = 0.0085 * (1 - 0.5 * u) + 0.0020
             off = (rng.random() - 0.5) * 2 * th
             # find surface: z guess from eyeball front plus brow ridge
             r_, n_ = surf((cx, cy + off), ez + 0.03)
-            tuft = rng.random() < 0.06  # wild long old-man brow hairs, mostly in the outer half and sweeping up/out
-            ang = np.radians(62 - 95 * u + rng.normal(0, 13) + (18 if tuft else 0))
+            tuft = rng.random() < 0.09  # wild long old-man brow hairs, mostly in the outer half and sweeping up/out
+            ang = np.radians(62 - 95 * u + rng.normal(0, 19) + (22 if tuft else 0))
             d0 = np.array([s * np.cos(ang), np.sin(ang), 0.0])
             ln = rng.uniform(0.0065, 0.0115) * (rng.uniform(1.5, 2.0) if tuft else 1.0)
             strands.append(make_strand(r_, n_, d0, ln, 6, gravity=0.05 if tuft else 0.10, curl=0.3 if tuft else 0.15, rng=rng, lift=0.22))
             refs.append(n_)
-    dark_ = rng.random(len(strands)) < 0.16
-    btone = np.clip(rng.normal(0.68, 0.14, len(strands)), 0.35, 0.95) * np.where(dark_, 0.50, 1.0)
+    dark_ = rng.random(len(strands)) < 0.30
+    btone = np.clip(rng.normal(0.58, 0.18, len(strands)), 0.28, 0.92) * np.where(dark_, 0.55, 1.0)
     out["Brows"] = ribbons(strands, 0.00017, rng, 0.08, refs, [(t, t, t * 0.98) for t in btone], spread=0.55)
 
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
@@ -147,64 +147,85 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
         warm = rng.random(n_) < 0.12
         return [(t, t * 0.99, t * (0.86 if w else 0.95)) for t, w in zip(t_, warm)]
 
-    # ---- scalp hair: tousled white hair from the hairline back, longer at the sides
-    hl = ey + 0.064 - 0.030 * smooth(0.05, 0.078, np.abs(X))
-    scalp = ((Y > hl - 0.014) | ((Z < ez - 0.05) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
+    # ---- scalp hair: receding hairline with deep temples, thin on top (scalp shows), combed back; fuller at the sides and back
+    ax_ = np.abs(X)
+    wob0 = lambda x_, z_: 0.5 * np.sin(x_ * 130 + 1.7) * np.sin(z_ * 95 + 0.3) + 0.5 * np.sin(x_ * 53 + z_ * 71)
+    hl = 0.005 * wob0(X, Z) + ey + 0.082 + 0.016 * smooth(0.012, 0.05, ax_) * (1 - smooth(0.052, 0.078, ax_)) - 0.046 * smooth(0.064, 0.088, ax_)
+    scalp = ((Y > hl - 0.010) | ((Z < ez - 0.025) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
     cand = np.nonzero(scalp)[0]
+    only_side = ~(Y[cand] > hl[cand] - 0.010)
+    cand = cand[~only_side | (rng.random(len(cand)) < smooth(ez - 0.025, ez - 0.055, Z[cand]))]   # soft front edge of the sideburn / temple hair
     # gradual hairline: dense from 3.5 cm above it, thin in the last centimetres, a few single hairs below it
     d_hl = Y[cand] - hl[cand]
-    front_zone = (Z[cand] > ez - 0.05) & (Y[cand] < hl[cand] + 0.035)
-    p_hl = np.where(d_hl < 0, 0.05, 0.12 + 0.88 * smooth(0.0, 0.035, d_hl))
+    front_zone = (Z[cand] > ez - 0.05) & (Y[cand] < hl[cand] + 0.050)
+    p_hl = np.where(d_hl < 0, 0.04, 0.10 + 0.90 * smooth(0.0, 0.050, d_hl) ** 1.3)
     cand = cand[~front_zone | (rng.random(len(cand)) < p_hl)]
     ear_d = np.hypot(Z - (ez - 0.075), Y - (ey - 0.017))
     cand = cand[rng.random(len(cand)) > smooth(0.062, 0.046, ear_d[cand]) * (np.abs(X[cand]) > 0.05)]  # ragged, not hard-edged, hair line above the ear
+    # thin on top: the crown and the top of the head keep only part of their hairs, in patches (the scalp shows between)
+    topw = smooth(0.30, 0.70, vn[cand, 1]) * smooth(0.075, 0.04, ax_[cand])
+    patch = 0.5 + 0.5 * np.sin(X[cand] * 190 + 1.3) * np.sin(Z[cand] * 150 + 0.4) * np.sin(Y[cand] * 120 + 2.0)
+    keep_p = 1 - topw * (0.62 + 0.25 * patch)
+    cand = cand[rng.random(len(cand)) < keep_p]
     pick = rng.choice(cand, size=min(80000, 6 * len(cand)), replace=True)
     centre = np.array([0.0, ey + 0.015, ez - 0.045])
     strands, refs = [], []
     def hclump(r):
-        k = tuple(np.floor(r / 0.010).astype(int))
+        k = tuple(np.floor(r / 0.012).astype(int))
         g = np.random.default_rng((abs(hash(k)) + 17) % (2**32))
-        return g.standard_normal(3), g.uniform(0.65, 1.35)
+        return g.standard_normal(3), g.uniform(0.7, 1.3)
+    back_ = np.array([0.0, 0.0, -1.0])
     for i in pick:
         r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
         cv, cl = hclump(r_)
-        fly = rng.random() < 0.008
+        fly = rng.random() < 0.0007
         out_d = unit(np.array([r_[0] - centre[0], 0.0, r_[2] - centre[2]]))
-        flow = unit(out_d * 0.55 + np.array([0, -1.0, 0]) * 0.45 + cv * 0.55 + rng.standard_normal(3) * (0.45 if fly else 0.10))
+        topf = smooth(0.30, 0.70, vn[i, 1])
+        down = np.array([0, -1.0, 0])
+        side_flow = unit(out_d * 0.55 + down * 0.45 + back_ * 0.25)
+        comb = unit(back_ * 1.0 + np.array([np.sign(r_[0] + 1e-6) * 0.22, 0.0, 0.0]) + down * 0.12)   # combed back, slightly sideways
+        flow = unit(comb * topf + side_flow * (1 - topf) + cv * 0.22 + rng.standard_normal(3) * (0.35 if fly else 0.07))
         side = smooth(0.04, 0.085, abs(r_[0])) + smooth(ez - 0.02, ez - 0.07, r_[2])
-        ln = rng.uniform(0.026, 0.058) * cl * (1.0 + 0.6 * min(side, 1.0)) * (1.25 if fly else 1.0)
-        if rng.random() < 0.33:
-            ln *= 0.5  # dense short undercoat so the scalp does not show through
-        front = smooth(ez - 0.02, ez + 0.03, r_[2]) * smooth(ey + 0.05, ey + 0.09, r_[1]) * (1 - smooth(0.0, 0.05, abs(r_[0])))
-        strands.append(make_strand(r_, n_, flow, ln * (1 - 0.35 * front), 6, gravity=1.0 - 0.45 * front, curl=0.55, rng=rng, lift=0.35))
+        ln = rng.uniform(0.030, 0.052) * cl * (1.0 + 0.5 * min(side, 1.0)) * (1.2 if fly else 1.0)
+        if rng.random() < 0.25 and topf < 0.5:
+            ln *= 0.5  # short undercoat at the sides and back only
+        flat = topf > 0.15 or vn[i, 2] > 0.35   # top and forehead side: the hair lies on the scalp, no arcs standing off
+        strands.append(make_strand(r_, n_, flow, ln, 6, gravity=(0.30 if flat else 0.55 - 0.25 * topf), curl=0.25, rng=rng, lift=(0.015 if flat else 0.10 + 0.15 * (1 - topf))))
         refs.append(n_)
     strands = push_out(strands, tree, head_v, vn)
-    out["Hair"] = ribbons(strands, 0.00028, rng, 0.07, refs, tone_for(len(strands), 0.12, 0.60))
+    out["Hair"] = ribbons(strands, 0.00028, rng, 0.07, refs, tone_for(len(strands), 0.10, 0.62))
 
     # ---- beard and moustache
-    edge = my + 0.010 + 0.026 * smooth(0.03, 0.09, np.abs(X))
+    wob = lambda x_, z_: 0.5 * np.sin(x_ * 130 + 1.7) * np.sin(z_ * 95 + 0.3) + 0.5 * np.sin(x_ * 53 + z_ * 71)
+    edge = my + 0.004 + 0.026 * smooth(0.03, 0.09, np.abs(X)) + 0.007 * wob(X, Z)   # soft, irregular cheek line
     cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
     lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
-    mous = (Y > my + 0.002) & (Y < my + 0.0165) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
-    lips = (np.abs(X) < 0.029) & (Y > my - 0.0135) & (Y < my + 0.006)
+    mous = (Y > my + 0.0085) & (Y < my + 0.0175) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
+    lips = (np.abs(X) < 0.034 + 0.003 * wob(X, Z)) & (Y > my - 0.0185) & (Y < my + 0.0085)   # vermilion of both lips plus a margin stays free
     nostril = (Y > my + 0.016) & (np.abs(X) < 0.02) & (vn[:, 1] < -0.2)
     beard = ((cheek & (Y < my + 0.04)) | lower | mous) & ~lips & ~nostril & ~ear & (Y < ey - 0.03)
     beard |= mous & ~nostril
-    beard &= ~((np.abs(X) < 0.06) & (Y > my + 0.0175))  # nothing on the nose and its flanks
+    beard &= ~((np.abs(X) < 0.034) & (Y > my + 0.0175) & (Z > ez + 0.02))  # nothing on the nose and its flanks
     cand = np.nonzero(beard)[0]
     # thin out towards the upper edge of the cheeks and the neck
-    prob = (1 - 0.92 * smooth(edge[cand] - 0.03, edge[cand], Y[cand]) * smooth(0.035, 0.055, np.abs(X[cand]))) * (0.45 + 0.55 * smooth(0.652, 0.69, Y[cand]))
+    prob = 0.85 * (1 - 0.97 * smooth(edge[cand] - 0.042, edge[cand], Y[cand]) ** 0.8 * smooth(0.030, 0.050, np.abs(X[cand]))) * (0.40 + 0.60 * smooth(0.652, 0.69, Y[cand])) * (0.75 + 0.25 * wob(X[cand] * 1.7, Z[cand]))
     cand = cand[rng.random(len(cand)) < prob]
     print('beard cand', len(cand), 'cheek', int(cheek.sum()), 'lower', int(lower.sum()), 'mous', int(mous.sum()))
-    pick = rng.choice(cand, size=min(90000, 4 * len(cand)), replace=True)
+    stub = beard_style == "stubble"
+    pick = rng.choice(cand, size=min(170000 if stub else 90000, (9 if stub else 4) * len(cand)), replace=True)
     strands, refs = [], []
     def clump_vec(r):
         # strands of one ~7 mm cell share a random direction/length factor (wiry, clumped beard)
         k = tuple(np.floor(r / 0.007).astype(int))
         g = np.random.default_rng(abs(hash(k)) % (2**32))
         return g.standard_normal(3), g.uniform(0.6, 1.5)
+    def clump_dens(r):   # patchy density: some 9 mm cells are nearly bare
+        k = tuple(np.floor(r / 0.009).astype(int))
+        return np.random.default_rng((abs(hash(k)) + 5) % (2**32)).uniform(0.15, 1.0) ** 0.7
     for pi_, i in enumerate(pick):
         if abs(X[i]) > 0.04 and Y[i] > edge[i] - 0.004 and rng.random() < 0.8:
+            continue
+        if not stub and rng.random() > clump_dens(head_v[i]):
             continue
         under = pi_ % 3 == 0  # every third strand is a short dense undercoat that hides the skin
         r_, n_ = head_v[i] + rng.standard_normal(3) * 0.0012, vn[i]
@@ -213,17 +234,23 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
             continue  # soft edge of the moustache
         is_m = (r_[1] > my + 0.006) and abs(r_[0]) < 0.032
         low = smooth(my - 0.005, 0.67, r_[1])  # 0 near the mouth, 1 at the chin and below
-        if is_m:
-            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.7, -0.6, 0.35]) + cv * 0.25 + rng.standard_normal(3) * 0.12)
-            ln = rng.uniform(0.008, 0.017) * cl
+        if is_m:   # short moustache brushed sideways so the lips stay visible
+            flow = unit(np.array([(np.sign(r_[0]) if abs(r_[0]) > 0.004 else rng.normal(0, 0.6)) * 1.0, -0.30, 0.10]) + cv * 0.20 + rng.standard_normal(3) * 0.12)
+            ln = rng.uniform(0.005, 0.009) * cl
         else:
-            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.25 * (1 - low), -1.0, 0.18 + 0.2 * low]) + cv * 0.45 + rng.standard_normal(3) * 0.16)
-            ln = (rng.uniform(0.006, 0.014) * (1 - low) + rng.uniform(0.016, 0.038) * low) * cl * (1.5 if rng.random() < 0.07 else 1.0)
+            flow = unit(np.array([np.sign(r_[0] + 1e-6) * 0.25 * (1 - low), -1.0, 0.12 + 0.12 * low]) + cv * 0.40 + rng.standard_normal(3) * 0.14)
+            ln = (rng.uniform(0.005, 0.011) * (1 - low) + rng.uniform(0.014, 0.030) * low) * cl * (1.3 if rng.random() < 0.05 else 1.0)
+        if stub:   # three-day stubble: 1.5-3.5 mm, almost upright, no clumps
+            flow = unit(np.array([0.0, -0.7, 0.0]) + n_ * 0.6 + rng.standard_normal(3) * 0.25)
+            ln = rng.uniform(0.0015, 0.0035)
+            strands.append(make_strand(r_, n_, flow, ln, 4, gravity=0.0, curl=0.3, rng=rng, lift=0.6))
+            refs.append(n_)
+            continue
         strands.append(make_strand(r_, n_, flow, ln * rng.uniform(0.55, 1.45) * (0.35 if under else 1.0), 4, gravity=0.3, curl=1.0, rng=rng, lift=0.5))
         refs.append(n_)
     # No hair on the nose or its flanks, whatever the emitter did: drop strands whose root or any point lies there.
     def in_nose(p):  # hard box: the nose bridge and the nostril flanks, never any hair
-        return (np.abs(p[..., 0]) < 0.06) & (p[..., 1] > my + 0.0175) & (p[..., 2] > ez - 0.01)
+        return (np.abs(p[..., 0]) < 0.034) & (p[..., 1] > my + 0.0175) & (p[..., 2] > ez + 0.02)
     def fade_w(p):  # soft ragged fade at the upper edge of the moustache and on the cheeks beside the nose
         w_ = smooth(my + 0.012, my + 0.030, p[..., 1]) * smooth(0.09, 0.05, np.abs(p[..., 0])) * (p[..., 2] > ez - 0.03)
         return float(w_.max())
@@ -232,7 +259,15 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     strands = [strands[i] for i in keep]
     refs = [refs[i] for i in keep]
     print("beard strands %d, with a root or point in the nose box: %d" % (len(strands), sum(int(in_nose(s_).any()) for s_ in strands)))
-    out["Beard"] = ribbons(strands, 0.00026, rng, 0.08, refs, tone_for(len(strands), 0.12))
+    # tone: clumps differ (white, grey, a few dark ones), the moustache is a little yellowed
+    tones = tone_for(len(strands), 0.14, 0.64)
+    ctone = []
+    for s_, t_ in zip(strands, tones):
+        g_ = np.random.default_rng(abs(hash(tuple(np.floor(s_[0] / 0.009).astype(int)))) % (2**32))
+        k_ = 0.80 + 0.35 * g_.random()
+        yel = 0.10 * float((s_[0][1] > my + 0.004) and abs(s_[0][0]) < 0.032)
+        ctone.append((min(t_[0] * k_, 1.0), min(t_[1] * k_ * (1 - 0.3 * yel), 1.0), min(t_[2] * k_ * (1 - yel), 1.0)))
+    out["Beard"] = ribbons(strands, 0.00026, rng, 0.08, refs, ctone)
     return out
 
 

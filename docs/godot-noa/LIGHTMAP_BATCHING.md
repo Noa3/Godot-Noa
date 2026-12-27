@@ -14,7 +14,7 @@ are exact and the CPU times are a tendency). Arguments after `--`: `rooms props 
 | kit, merged | | 80 | | 80 |
 | unique, 150 meshes x 1 / 4 materials | 152 / 524 | | | |
 
-CPU render time per frame (ms, tendency): kit Forward+ 1.3, merged 0.58; unique Forward+ 2.8, merged 1.65; Mobile 1.75 -> 0.43 (kit), 2.2 -> n/a.
+CPU render time per frame (ms, tendency): kit Forward+ 1.3, merged 0.58; unique Forward+ 2.8, merged 1.65; Mobile 1.75 -> 0.43 (kit; unique-scene Mobile merge not measured).
 
 ## What follows
 

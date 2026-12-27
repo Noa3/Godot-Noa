@@ -51,6 +51,8 @@ TEST_CASE("[Unity2D][Animation] Condition expressions") {
 	conditions.push_back(UnityYAML::parse_map("m_ConditionMode: 2\nm_ConditionEvent: grounded\nm_EventTreshold: 0\n"));
 	CHECK(UnityAnimationConverter::condition_expression(conditions) == "speed > 0.5 and not grounded");
 	CHECK(UnityAnimationConverter::condition_expression(Array()) == "");
+	CHECK(UnityAnimationConverter::variable_name("Is Grounded") == "Is_Grounded");
+	CHECK(UnityAnimationConverter::variable_name("2fast") == "_fast");
 }
 
 TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and a state machine") {
@@ -126,7 +128,14 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	AnimationTree *tree = Object::cast_to<AnimationTree>(hero->find_child("AnimationTree", false, false));
 	REQUIRE(tree != nullptr);
 	CHECK(tree->get_animation_player() == NodePath("../AnimationPlayer"));
-	CHECK(tree->get_advance_expression_base_node() == NodePath(".."));
+	if (ClassDB::can_instantiate("AnimatorVariables")) {
+		CHECK(tree->get_advance_expression_base_node() == NodePath("../AnimatorVariables"));
+		Node *vars = hero->get_node_or_null(NodePath("AnimatorVariables"));
+		REQUIRE(vars != nullptr);
+		CHECK(vars->get("speed").operator double() == doctest::Approx(0.0)); // Default of the parameter.
+	} else {
+		CHECK(tree->get_advance_expression_base_node() == NodePath(".."));
+	}
 	Ref<AnimationNodeStateMachine> sm = tree->get_root_animation_node();
 	REQUIRE(sm.is_valid());
 	CHECK(sm->has_node("Idle"));

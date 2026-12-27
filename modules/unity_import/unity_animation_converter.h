@@ -51,5 +51,7 @@ public:
 
 	// Unity condition modes: 1 If, 2 IfNot, 3 Greater, 4 Less, 6 Equals, 7 NotEqual. Returns an expression such as
 	// "speed > 0.5 and grounded", evaluated on the Animator's node.
+	// Parameter names as the AnimatorVariables node stores them (letters, digits and underscores).
+	static String variable_name(const String &p_name);
 	static String condition_expression(const Array &p_conditions);
 };

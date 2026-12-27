@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "animator_variables.h"
 #include "animators.h"
 #include "components.h"
 #include "layer_matrix.h"
@@ -61,6 +62,7 @@
 
 void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDREGISTER_CLASS(AnimatorVariables);
 		GDREGISTER_ABSTRACT_CLASS(Animators);
 		Animators::register_helper_classes();
 		GDREGISTER_ABSTRACT_CLASS(Mathf);

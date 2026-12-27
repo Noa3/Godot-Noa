@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AnimatorVariables" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The parameters of an imported Unity Animator, read by the transition conditions of an [AnimationTree].
+	</brief_description>
+	<description>
+		Holds named values such as [code]speed[/code] or [code]isGrounded[/code]. Set it as the [member AnimationTree.advance_expression_base_node] of a tree and the advance expressions of its transitions can use the names as variables. Scripts set the values with [method Animators.set_float], [method Animators.set_bool], [method Animators.set_integer] and [method Animators.set_trigger], or with [method set_value]. Names are made safe for expressions: characters that are not letters, digits or underscores become underscores. A trigger stays set until the state machine leaves the state it was in when the trigger was set, or for two seconds. The Unity import creates this node next to the converted Animator's [AnimationTree]. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all variables.
+			</description>
+		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the value of the variable [param name], or [code]null[/code] if it does not exist.
+			</description>
+		</method>
+		<method name="has_value" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if a variable with this name exists.
+			</description>
+		</method>
+		<method name="reset_trigger">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Sets the trigger [param name] back to [code]false[/code].
+			</description>
+		</method>
+		<method name="set_trigger">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Sets the trigger [param name] to [code]true[/code]. It resets itself when the state machine changes state or after two seconds.
+			</description>
+		</method>
+		<method name="set_value">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets the variable [param name]; creates it if it does not exist.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="tree_path" type="NodePath" setter="set_tree_path" getter="get_tree_path" default="NodePath(&quot;../AnimationTree&quot;)">
+			The [AnimationTree] whose state machine is watched to reset triggers.
+		</member>
+	</members>
+</class>

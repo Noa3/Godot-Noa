@@ -287,12 +287,23 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 	return b.anim;
 }
 
+String UnityAnimationConverter::variable_name(const String &p_name) {
+	// Same rule as AnimatorVariables::sanitize() in the unity_api module.
+	String out;
+	for (int i = 0; i < p_name.length(); i++) {
+		const char32_t c = p_name[i];
+		const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (i > 0 && c >= '0' && c <= '9');
+		out += ok ? String::chr(c) : String("_");
+	}
+	return out.is_empty() ? String("_") : out;
+}
+
 String UnityAnimationConverter::condition_expression(const Array &p_conditions) {
 	Vector<String> parts;
 	for (int i = 0; i < p_conditions.size(); i++) {
 		Dictionary c = p_conditions[i];
-		const String param = String(c.get("m_ConditionEvent", ""));
-		if (param.is_empty()) {
+		const String param = variable_name(String(c.get("m_ConditionEvent", "")));
+		if (String(c.get("m_ConditionEvent", "")).is_empty()) {
 			continue;
 		}
 		const double threshold = UnityYAML::to_float(c.get("m_EventTreshold", 0.0));
@@ -657,12 +668,22 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 	p_go->add_child(tree, true);
 	tree->set_animation_player(NodePath("../AnimationPlayer"));
 	tree->set_root_animation_node(sm);
-	tree->set_advance_expression_base_node(NodePath(".."));
 	tree->set_active(true);
 
-	// Parameters: scripts set them as variables on the Animator's node (the expressions read them from there).
+	// Parameters: the expressions read them from an AnimatorVariables node when the unity_api module is there
+	// (Animators.set_float() and friends write to it), else from the Animator's own node.
 	Array params = controller->data.get("m_AnimatorParameters", Array());
 	Array param_info;
+	Node *variables = nullptr;
+	if (ClassDB::can_instantiate("AnimatorVariables")) {
+		variables = Object::cast_to<Node>(ClassDB::instantiate("AnimatorVariables"));
+		variables->set_name("AnimatorVariables");
+		p_go->add_child(variables, true);
+		tree->set_advance_expression_base_node(NodePath("../AnimatorVariables"));
+	} else {
+		tree->set_advance_expression_base_node(NodePath(".."));
+		p_host->warn("Animator parameters need the unity_api module; the transition conditions read variables of the Animator's node instead.");
+	}
 	for (int i = 0; i < params.size(); i++) {
 		Dictionary p = params[i];
 		Dictionary info;
@@ -672,6 +693,11 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 		info["default_int"] = (int)UnityYAML::to_int(p.get("m_DefaultInt", 0));
 		info["default_bool"] = UnityYAML::to_int(p.get("m_DefaultBool", 0)) != 0;
 		param_info.push_back(info);
+		if (variables) {
+			const int type = (int)UnityYAML::to_int(p.get("m_Type", 1));
+			Variant def = type == 1 ? Variant(UnityYAML::to_float(p.get("m_DefaultFloat", 0.0))) : (type == 3 ? Variant(UnityYAML::to_int(p.get("m_DefaultInt", 0))) : Variant(UnityYAML::to_int(p.get("m_DefaultBool", 0)) != 0));
+			variables->call("set_value", String(p.get("m_Name", "")), def);
+		}
 	}
 	tree->set_meta("unity_animator_parameters", param_info);
 	if (!b.blend_parameters.is_empty()) {

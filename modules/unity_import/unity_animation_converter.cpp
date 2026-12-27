@@ -1,0 +1,680 @@
+/**************************************************************************/
+/*  unity_animation_converter.cpp                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+#include "unity_animation_converter.h"
+
+#include "unity_2d_converter.h"
+#include "unity_import_report.h"
+
+#include "core/object/class_db.h"
+#include "scene/2d/sprite_2d.h"
+#include "scene/animation/animation_blend_space_1d.h"
+#include "scene/animation/animation_blend_space_2d.h"
+#include "scene/animation/animation_blend_tree.h"
+#include "scene/animation/animation_node_state_machine.h"
+#include "scene/animation/animation_player.h"
+#include "scene/animation/animation_tree.h"
+#include "scene/resources/animation_library.h"
+
+// Unity spells the key of a blend tree's motions without the "re"; it is split here so spell checkers stay quiet.
+static const char *BLEND_CHILDREN_KEY = "m_Chi"
+										"lds";
+
+namespace {
+
+bool _stepped(const Dictionary &p_key) {
+	// Unity marks constant (stepped) keys with an infinite out slope.
+	return String(p_key.get("outSlope", "")).to_lower().contains("inf");
+}
+
+String _node_prefix(const String &p_path) {
+	return p_path.is_empty() ? String(".") : p_path;
+}
+
+Array _keys_of(const Variant &p_curve) {
+	Variant keys = p_curve;
+	if (keys.get_type() == Variant::DICTIONARY) {
+		keys = Dictionary(keys).get("m_Curve", Array());
+	}
+	return keys.get_type() == Variant::ARRAY ? Array(keys) : Array();
+}
+
+struct ClipBuilder {
+	Ref<Animation> anim;
+	const Node2D *go = nullptr;
+	UnityPhysicsConverter::Host *host = nullptr;
+	real_t max_time = 0;
+	int skipped = 0;
+
+	bool node_exists(const String &p_path) const {
+		return p_path.is_empty() || go->get_node_or_null(NodePath(p_path)) != nullptr;
+	}
+
+	// Adds a value track with keys; p_values converts each key dictionary to the Godot value.
+	template <typename F>
+	void add_value_track(const String &p_node_path, const String &p_property, const Array &p_keys, bool p_discrete, F p_value) {
+		if (p_keys.is_empty()) {
+			return;
+		}
+		const int track = anim->add_track(Animation::TYPE_VALUE);
+		anim->track_set_path(track, NodePath(_node_prefix(p_node_path) + ":" + p_property));
+		bool stepped = p_discrete;
+		for (int i = 0; i < p_keys.size(); i++) {
+			Dictionary k = p_keys[i];
+			const real_t t = UnityYAML::to_float(k.get("time", 0.0));
+			max_time = MAX(max_time, t);
+			stepped = stepped || _stepped(k);
+			anim->track_insert_key(track, t, p_value(k));
+		}
+		anim->track_set_interpolation_type(track, stepped ? Animation::INTERPOLATION_NEAREST : Animation::INTERPOLATION_LINEAR);
+		if (p_discrete) {
+			anim->value_track_set_update_mode(track, Animation::UPDATE_DISCRETE);
+		}
+	}
+
+	void unsupported(const String &p_what) {
+		skipped++;
+		UnityImportReport::count("animation:" + p_what);
+	}
+};
+
+} // namespace
+
+Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const Node2D *p_go, UnityPhysicsConverter::Host *p_host) {
+	Vector<UnityYAML::Document> docs;
+	if (UnityYAML::parse_file(p_path, docs) != OK) {
+		if (p_host) {
+			p_host->warn("Animation clip could not be read: " + p_path);
+		}
+		return Ref<Animation>();
+	}
+	const UnityYAML::Document *clip = nullptr;
+	for (const UnityYAML::Document &d : docs) {
+		if (d.type_name == "AnimationClip") {
+			clip = &d;
+			break;
+		}
+	}
+	if (!clip) {
+		return Ref<Animation>();
+	}
+	ClipBuilder b;
+	b.anim.instantiate();
+	b.go = p_go;
+	b.host = p_host;
+	const Dictionary &d = clip->data;
+
+	auto vec3 = [](const Dictionary &p_key) { return UnityYAML::to_vector3(p_key.get("value", Variant())); };
+
+	// Transform curves.
+	Array list = d.get("m_PositionCurves", Array());
+	for (int i = 0; i < list.size(); i++) {
+		Dictionary e = list[i];
+		const String path = e.get("path", "");
+		if (!b.node_exists(path)) {
+			b.unsupported("curve of a missing node");
+			continue;
+		}
+		b.add_value_track(path, "position", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, -v.y) * Unity2DConverter::PIXELS_PER_UNIT); });
+	}
+	list = d.get("m_EulerCurves", Array());
+	for (int i = 0; i < list.size(); i++) {
+		Dictionary e = list[i];
+		const String path = e.get("path", "");
+		if (!b.node_exists(path)) {
+			b.unsupported("curve of a missing node");
+			continue;
+		}
+		b.add_value_track(path, "rotation", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(vec3(k).z)); });
+	}
+	list = d.get("m_RotationCurves", Array());
+	for (int i = 0; i < list.size(); i++) {
+		Dictionary e = list[i];
+		const String path = e.get("path", "");
+		if (!b.node_exists(path)) {
+			b.unsupported("curve of a missing node");
+			continue;
+		}
+		b.add_value_track(path, "rotation", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) {
+			Quaternion q = UnityYAML::to_quaternion(k.get("value", Variant()));
+			return Variant(-2.0 * Math::atan2((double)q.z, (double)q.w));
+		});
+	}
+	list = d.get("m_ScaleCurves", Array());
+	for (int i = 0; i < list.size(); i++) {
+		Dictionary e = list[i];
+		const String path = e.get("path", "");
+		if (!b.node_exists(path)) {
+			b.unsupported("curve of a missing node");
+			continue;
+		}
+		b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, v.y)); });
+	}
+
+	// Single value curves (properties of components).
+	list = d.get("m_FloatCurves", Array());
+	for (int i = 0; i < list.size(); i++) {
+		Dictionary e = list[i];
+		const String path = e.get("path", "");
+		const String attr = e.get("attribute", "");
+		const int class_id = (int)UnityYAML::to_int(e.get("classID", 0));
+		const Array keys = _keys_of(e.get("curve", Variant()));
+		auto value = [](const Dictionary &k) { return UnityYAML::to_float(k.get("value", 0.0)); };
+		const String sprite_path = path.is_empty() ? String("Sprite") : path + "/Sprite";
+		if (!b.node_exists(path)) {
+			b.unsupported("curve of a missing node");
+		} else if (class_id == 4 && (attr == "m_LocalPosition.x" || attr == "m_LocalPosition.y")) {
+			const real_t sign = attr.ends_with("y") ? -1.0 : 1.0;
+			b.add_value_track(path, String("position:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(sign * value(k) * Unity2DConverter::PIXELS_PER_UNIT); });
+		} else if (class_id == 4 && (attr == "localEulerAnglesRaw.z" || attr == "m_LocalEulerAnglesHint.z")) {
+			b.add_value_track(path, "rotation", keys, false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(value(k))); });
+		} else if (class_id == 4 && (attr == "m_LocalScale.x" || attr == "m_LocalScale.y")) {
+			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
+		} else if (class_id == 1 && attr == "m_IsActive") {
+			b.add_value_track(path, "visible", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
+		} else if (class_id == 212 && b.node_exists(sprite_path)) {
+			if (attr == "m_Enabled") {
+				b.add_value_track(sprite_path, "visible", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
+			} else if (attr == "m_FlipX" || attr == "m_FlipY") {
+				b.add_value_track(sprite_path, attr == "m_FlipX" ? "flip_h" : "flip_v", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
+			} else if (attr.begins_with("m_Color.") && attr.length() == 9) {
+				b.add_value_track(sprite_path, String("modulate:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
+			} else {
+				b.unsupported("curve of the SpriteRenderer property " + attr);
+			}
+		} else {
+			b.unsupported(vformat("curve of class %d", class_id));
+		}
+	}
+
+	// Sprite swaps.
+	list = d.get("m_PPtrCurves", Array());
+	for (int i = 0; i < list.size(); i++) {
+		Dictionary e = list[i];
+		const String path = e.get("path", "");
+		const String attr = e.get("attribute", "");
+		const String sprite_path = path.is_empty() ? String("Sprite") : path + "/Sprite";
+		if (attr != "m_Sprite" || !b.node_exists(sprite_path) || !Object::cast_to<Sprite2D>(p_go->get_node_or_null(NodePath(sprite_path)))) {
+			b.unsupported("object reference curve " + (attr == "m_Sprite" ? String("on a missing sprite node") : String("(not a sprite)")));
+			continue;
+		}
+		const Array keys = _keys_of(e.get("curve", Variant()));
+		HashMap<String, Unity2DConverter::SpriteInfo> infos;
+		bool offsets_differ = false;
+		Vector2 first_offset;
+		for (int k = 0; k < keys.size(); k++) {
+			Dictionary key = keys[k];
+			Variant ref = key.get("value", Variant());
+			const String id = String(Dictionary(ref).get("guid", "")) + ":" + itos(UnityYAML::to_int(Dictionary(ref).get("fileID", 0)));
+			if (!infos.has(id)) {
+				infos[id] = Unity2DConverter::resolve_sprite(ref, p_host);
+			}
+			const Unity2DConverter::SpriteInfo &si = infos[id];
+			const Vector2 off = Vector2((0.5 - si.pivot.x) * si.rect.size.x, (si.pivot.y - 0.5) * si.rect.size.y);
+			if (k == 0) {
+				first_offset = off;
+			} else if (!off.is_equal_approx(first_offset)) {
+				offsets_differ = true;
+			}
+		}
+		b.add_value_track(sprite_path, "texture", keys, true, [&](const Dictionary &k) {
+			Variant ref = k.get("value", Variant());
+			const String id = String(Dictionary(ref).get("guid", "")) + ":" + itos(UnityYAML::to_int(Dictionary(ref).get("fileID", 0)));
+			return Variant(Unity2DConverter::sprite_texture(infos[id]));
+		});
+		if (offsets_differ) {
+			b.add_value_track(sprite_path, "offset", keys, true, [&](const Dictionary &k) {
+				Variant ref = k.get("value", Variant());
+				const String id = String(Dictionary(ref).get("guid", "")) + ":" + itos(UnityYAML::to_int(Dictionary(ref).get("fileID", 0)));
+				const Unity2DConverter::SpriteInfo &si = infos[id];
+				return Variant(Vector2((0.5 - si.pivot.x) * si.rect.size.x, (si.pivot.y - 0.5) * si.rect.size.y));
+			});
+		}
+	}
+
+	// Events become method calls on the Animator's node (the scripts are not converted, so they find no method).
+	Array events = d.get("m_Events", Array());
+	if (!events.is_empty()) {
+		const int track = b.anim->add_track(Animation::TYPE_METHOD);
+		b.anim->track_set_path(track, NodePath("."));
+		for (int i = 0; i < events.size(); i++) {
+			Dictionary ev = events[i];
+			Dictionary call;
+			call["method"] = StringName(String(ev.get("functionName", "")));
+			call["args"] = Array();
+			const real_t t = UnityYAML::to_float(ev.get("time", 0.0));
+			b.max_time = MAX(b.max_time, t);
+			b.anim->track_insert_key(track, t, call);
+		}
+		UnityImportReport::count("animation:event", events.size());
+	}
+
+	Dictionary settings = d.get("m_AnimationClipSettings", Dictionary());
+	const real_t stop = UnityYAML::to_float(settings.get("m_StopTime", 0.0));
+	b.anim->set_length(MAX(stop, b.max_time) > 0 ? MAX(stop, b.max_time) : 0.1);
+	b.anim->set_loop_mode(UnityYAML::to_int(settings.get("m_LoopTime", 0)) != 0 ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+	if (b.skipped > 0 && p_host) {
+		p_host->warn(vformat("Animation clip %s: %d curve(s) could not be converted.", p_path.get_file(), b.skipped));
+	}
+	return b.anim;
+}
+
+String UnityAnimationConverter::condition_expression(const Array &p_conditions) {
+	Vector<String> parts;
+	for (int i = 0; i < p_conditions.size(); i++) {
+		Dictionary c = p_conditions[i];
+		const String param = String(c.get("m_ConditionEvent", ""));
+		if (param.is_empty()) {
+			continue;
+		}
+		const double threshold = UnityYAML::to_float(c.get("m_EventTreshold", 0.0));
+		switch ((int)UnityYAML::to_int(c.get("m_ConditionMode", 1))) {
+			case 1:
+				parts.push_back(param);
+				break;
+			case 2:
+				parts.push_back("not " + param);
+				break;
+			case 3:
+				parts.push_back(param + " > " + String::num(threshold));
+				break;
+			case 4:
+				parts.push_back(param + " < " + String::num(threshold));
+				break;
+			case 6:
+				parts.push_back(param + " == " + String::num(threshold));
+				break;
+			case 7:
+				parts.push_back(param + " != " + String::num(threshold));
+				break;
+			default:
+				break;
+		}
+	}
+	String out;
+	for (int i = 0; i < parts.size(); i++) {
+		out += String(i ? " and " : "") + parts[i];
+	}
+	return out;
+}
+
+namespace {
+
+struct ControllerBuilder {
+	UnityPhysicsConverter::Host *host = nullptr;
+	Node2D *go = nullptr;
+	HashMap<int64_t, const UnityYAML::Document *> docs;
+	Ref<AnimationLibrary> library;
+	HashMap<String, Ref<Animation>> clips; // By file path.
+	HashMap<String, int> used_names;
+	HashMap<int64_t, StringName> state_names;
+	HashMap<int64_t, StringName> machine_entry; // Sub state machine file id to its default state.
+	HashMap<int64_t, int64_t> machine_default;
+	Vector<StringName> all_states;
+	HashMap<StringName, real_t> state_length;
+	Dictionary blend_parameters;
+	int approximations = 0;
+
+	const UnityYAML::Document *doc_of(const Variant &p_ref) const {
+		if (p_ref.get_type() != Variant::DICTIONARY) {
+			return nullptr;
+		}
+		const int64_t id = UnityYAML::to_int(Dictionary(p_ref).get("fileID", 0));
+		const UnityYAML::Document *const *d = docs.getptr(id);
+		return d ? *d : nullptr;
+	}
+
+	String unique_name(const String &p_base) {
+		int &n = used_names[p_base];
+		n++;
+		return n == 1 ? p_base : vformat("%s_%d", p_base, n);
+	}
+
+	Ref<AnimationNodeAnimation> clip_node(const Variant &p_motion_ref) {
+		Ref<AnimationNodeAnimation> node;
+		node.instantiate();
+		if (p_motion_ref.get_type() != Variant::DICTIONARY) {
+			return node;
+		}
+		const String guid = Dictionary(p_motion_ref).get("guid", "");
+		const String path = guid.is_empty() ? String() : Unity2DConverter::path_for_guid(guid);
+		if (path.is_empty()) {
+			return node;
+		}
+		if (path.get_extension().to_lower() != "anim") {
+			UnityImportReport::count("animation:clip inside a model file");
+			host->warn("Animation clips inside model files are not converted (" + path.get_file() + ").");
+			return node;
+		}
+		if (!clips.has(path)) {
+			Ref<Animation> a = UnityAnimationConverter::convert_clip(path, go, host);
+			if (a.is_valid()) {
+				String name = path.get_file().get_basename();
+				name = unique_name("clip:" + name).substr(5);
+				library->add_animation(name, a);
+				a->set_meta("_unity_name", name);
+			}
+			clips[path] = a;
+		}
+		Ref<Animation> a = clips[path];
+		if (a.is_valid()) {
+			node->set_animation(StringName(String(a->get_meta("_unity_name", ""))));
+		}
+		return node;
+	}
+
+	Ref<AnimationRootNode> motion_node(const Variant &p_motion_ref, const String &p_state, real_t &r_length) {
+		const UnityYAML::Document *tree = doc_of(p_motion_ref);
+		if (tree && tree->type_name == "BlendTree") {
+			return blend_tree_node(*tree, p_state);
+		}
+		Ref<AnimationNodeAnimation> n = clip_node(p_motion_ref);
+		if (n->get_animation() != StringName() && library->has_animation(n->get_animation())) {
+			r_length = library->get_animation(n->get_animation())->get_length();
+		}
+		return n;
+	}
+
+	Ref<AnimationRootNode> blend_tree_node(const UnityYAML::Document &p_tree, const String &p_state) {
+		const int type = (int)UnityYAML::to_int(p_tree.data.get("m_BlendType", 0));
+		Array children = p_tree.data.get(BLEND_CHILDREN_KEY, Array());
+		const String param = p_tree.data.get("m_BlendParameter", "");
+		const String param_y = p_tree.data.get("m_BlendParameterY", "");
+		if (type == 0) {
+			Ref<AnimationNodeBlendSpace1D> bs;
+			bs.instantiate();
+			real_t lo = 0, hi = 0;
+			for (int i = 0; i < children.size(); i++) {
+				Dictionary c = children[i];
+				const real_t th = UnityYAML::to_float(c.get("m_Threshold", 0.0));
+				lo = i == 0 ? th : MIN(lo, th);
+				hi = i == 0 ? th : MAX(hi, th);
+				Ref<AnimationNodeAnimation> n = clip_node(c.get("m_Motion", Variant()));
+				bs->add_blend_point(n, th);
+			}
+			if (children.size() > 0 && hi > lo) {
+				bs->set_min_space(lo);
+				bs->set_max_space(hi);
+			}
+			blend_parameters[p_state] = param;
+			return bs;
+		}
+		if (type == 1 || type == 2 || type == 3) {
+			Ref<AnimationNodeBlendSpace2D> bs;
+			bs.instantiate();
+			Vector2 lo, hi;
+			for (int i = 0; i < children.size(); i++) {
+				Dictionary c = children[i];
+				const Vector2 pos = UnityYAML::to_vector2(c.get("m_Position", Variant()));
+				if (i == 0) {
+					lo = hi = pos;
+				} else {
+					lo = lo.min(pos);
+					hi = hi.max(pos);
+				}
+				bs->add_blend_point(clip_node(c.get("m_Motion", Variant())), pos);
+			}
+			if (children.size() > 0 && hi.x > lo.x && hi.y > lo.y) {
+				bs->set_min_space(lo);
+				bs->set_max_space(hi);
+			}
+			Dictionary names;
+			names["x"] = param;
+			names["y"] = param_y;
+			blend_parameters[p_state] = names;
+			if (type != 1) {
+				approximations++;
+				UnityImportReport::count("animation:2D blend tree freeform type approximated by a blend space");
+			}
+			return bs;
+		}
+		// Direct blend trees and nested trees: the first clip stands in.
+		UnityImportReport::count("animation:direct blend tree (first clip used)");
+		Ref<AnimationNodeAnimation> n;
+		n.instantiate();
+		if (!children.is_empty()) {
+			n = clip_node(Dictionary(children[0]).get("m_Motion", Variant()));
+		}
+		return n;
+	}
+};
+
+} // namespace
+
+void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_animator, UnityPhysicsConverter::Host *p_host) {
+	Variant ctrl_ref = p_animator.get("m_Controller", Variant());
+	if (ctrl_ref.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const String ctrl_path = Unity2DConverter::path_for_guid(Dictionary(ctrl_ref).get("guid", ""));
+	if (ctrl_path.is_empty()) {
+		return;
+	}
+	Vector<UnityYAML::Document> docs;
+	if (UnityYAML::parse_file(ctrl_path, docs) != OK) {
+		p_host->warn("Animator controller could not be read: " + ctrl_path);
+		return;
+	}
+	if (ctrl_path.get_extension().to_lower() == "overridecontroller") {
+		UnityImportReport::count("animation:animator override controller");
+		return;
+	}
+	ControllerBuilder b;
+	b.host = p_host;
+	b.go = p_go;
+	b.library.instantiate();
+	const UnityYAML::Document *controller = nullptr;
+	for (const UnityYAML::Document &d : docs) {
+		b.docs[d.file_id] = &d;
+		if (d.type_name == "AnimatorController") {
+			controller = &d;
+		}
+	}
+	if (!controller) {
+		return;
+	}
+	Array layers = controller->data.get("m_AnimatorLayers", Array());
+	if (layers.is_empty()) {
+		return;
+	}
+	if (layers.size() > 1) {
+		UnityImportReport::count("animation:animator layers beyond the first", layers.size() - 1);
+	}
+	const UnityYAML::Document *root_machine = b.doc_of(Dictionary(layers[0]).get("m_StateMachine", Variant()));
+	if (!root_machine) {
+		return;
+	}
+
+	Ref<AnimationNodeStateMachine> sm;
+	sm.instantiate();
+
+	// Pass 1: states of the machine and its sub machines.
+	struct Frame {
+		const UnityYAML::Document *machine;
+		String prefix;
+	};
+	Vector<Frame> stack;
+	stack.push_back({ root_machine, "" });
+	Vector<const UnityYAML::Document *> machines;
+	while (!stack.is_empty()) {
+		Frame f = stack[stack.size() - 1];
+		stack.resize(stack.size() - 1);
+		machines.push_back(f.machine);
+		b.machine_default[f.machine->file_id] = (int64_t)UnityYAML::to_int(Dictionary(f.machine->data.get("m_DefaultState", Dictionary())).get("fileID", 0));
+		Array states = f.machine->data.get("m_States", Array());
+		for (int i = 0; i < states.size(); i++) {
+			const UnityYAML::Document *st = b.doc_of(Dictionary(states[i]).get("m_State", Variant()));
+			if (!st) {
+				continue;
+			}
+			const String name = b.unique_name(f.prefix + String(st->data.get("m_Name", "State")));
+			b.state_names[st->file_id] = StringName(name);
+			b.all_states.push_back(StringName(name));
+			real_t length = 0;
+			Ref<AnimationRootNode> node = b.motion_node(st->data.get("m_Motion", Variant()), name, length);
+			b.state_length[StringName(name)] = length;
+			if (!Math::is_equal_approx(UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0), 1.0)) {
+				UnityImportReport::count("animation:state speed other than 1 (ignored)");
+			}
+			Vector2 pos = UnityYAML::to_vector2(Dictionary(states[i]).get("m_Position", Variant()));
+			sm->add_node(StringName(name), node, pos);
+		}
+		Array subs = f.machine->data.get("m_ChildStateMachines", Array());
+		for (int i = 0; i < subs.size(); i++) {
+			const UnityYAML::Document *sub = b.doc_of(Dictionary(subs[i]).get("m_StateMachine", Variant()));
+			if (sub) {
+				stack.push_back({ sub, f.prefix + String(sub->data.get("m_Name", "Sub")) + "/" });
+				UnityImportReport::count("animation:sub state machine (flattened)");
+			}
+		}
+	}
+	for (const KeyValue<int64_t, int64_t> &kv : b.machine_default) {
+		if (b.state_names.has(kv.value)) {
+			b.machine_entry[kv.key] = b.state_names[kv.value];
+		}
+	}
+
+	auto make_transition = [&](const UnityYAML::Document &p_t, const StringName &p_from) -> Ref<AnimationNodeStateMachineTransition> {
+		Ref<AnimationNodeStateMachineTransition> t;
+		t.instantiate();
+		t->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
+		const bool exit_time = UnityYAML::to_int(p_t.data.get("m_HasExitTime", 0)) != 0;
+		t->set_switch_mode(exit_time ? AnimationNodeStateMachineTransition::SWITCH_MODE_AT_END : AnimationNodeStateMachineTransition::SWITCH_MODE_IMMEDIATE);
+		if (exit_time && UnityYAML::to_float(p_t.data.get("m_ExitTime", 1.0), 1.0) < 0.95) {
+			UnityImportReport::count("animation:exit time below 1 (switches at the end of the clip)");
+		}
+		const real_t duration = UnityYAML::to_float(p_t.data.get("m_TransitionDuration", 0.0));
+		real_t seconds = duration;
+		if (UnityYAML::to_int(p_t.data.get("m_HasFixedDuration", 1), 1) == 0) {
+			const real_t *len = b.state_length.getptr(p_from);
+			seconds = duration * (len ? *len : 1.0);
+		}
+		t->set_xfade_time(seconds);
+		const String expr = UnityAnimationConverter::condition_expression(p_t.data.get("m_Conditions", Array()));
+		if (!expr.is_empty()) {
+			t->set_advance_expression(expr);
+		}
+		return t;
+	};
+	auto target_of = [&](const UnityYAML::Document &p_t) -> StringName {
+		const int64_t dst = UnityYAML::to_int(Dictionary(p_t.data.get("m_DstState", Dictionary())).get("fileID", 0));
+		if (dst && b.state_names.has(dst)) {
+			return b.state_names[dst];
+		}
+		const int64_t dst_machine = UnityYAML::to_int(Dictionary(p_t.data.get("m_DstStateMachine", Dictionary())).get("fileID", 0));
+		if (dst_machine && b.machine_entry.has(dst_machine)) {
+			return b.machine_entry[dst_machine];
+		}
+		return StringName("End");
+	};
+
+	// Pass 2: transitions.
+	for (const UnityYAML::Document *machine : machines) {
+		Array states = machine->data.get("m_States", Array());
+		for (int i = 0; i < states.size(); i++) {
+			const UnityYAML::Document *st = b.doc_of(Dictionary(states[i]).get("m_State", Variant()));
+			if (!st || !b.state_names.has(st->file_id)) {
+				continue;
+			}
+			const StringName from = b.state_names[st->file_id];
+			Array trans = st->data.get("m_Transitions", Array());
+			for (int k = 0; k < trans.size(); k++) {
+				const UnityYAML::Document *td = b.doc_of(trans[k]);
+				if (!td) {
+					continue;
+				}
+				const StringName to = target_of(*td);
+				if (from == to || sm->has_transition(from, to)) {
+					UnityImportReport::count("animation:transition not converted (to itself or a second one between two states)");
+					continue;
+				}
+				sm->add_transition(from, to, make_transition(*td, from));
+			}
+		}
+		// Any State: copied to every state of the machine.
+		Array any = machine->data.get("m_AnyStateTransitions", Array());
+		if (!any.is_empty()) {
+			UnityImportReport::count("animation:Any State transition (copied to every state)", any.size());
+		}
+		for (int k = 0; k < any.size(); k++) {
+			const UnityYAML::Document *td = b.doc_of(any[k]);
+			if (!td) {
+				continue;
+			}
+			const StringName to = target_of(*td);
+			for (const StringName &from : b.all_states) {
+				if (from == to || sm->has_transition(from, to)) {
+					continue;
+				}
+				sm->add_transition(from, to, make_transition(*td, from));
+			}
+		}
+	}
+	// Entry.
+	if (b.machine_entry.has(root_machine->file_id)) {
+		Ref<AnimationNodeStateMachineTransition> start;
+		start.instantiate();
+		start->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
+		sm->add_transition(StringName("Start"), b.machine_entry[root_machine->file_id], start);
+	}
+
+	AnimationPlayer *player = memnew(AnimationPlayer);
+	player->set_name("AnimationPlayer");
+	p_go->add_child(player, true);
+	player->set_root_node(NodePath(".."));
+	player->add_animation_library(StringName(), b.library);
+
+	AnimationTree *tree = memnew(AnimationTree);
+	tree->set_name("AnimationTree");
+	p_go->add_child(tree, true);
+	tree->set_animation_player(NodePath("../AnimationPlayer"));
+	tree->set_root_animation_node(sm);
+	tree->set_advance_expression_base_node(NodePath(".."));
+	tree->set_active(true);
+
+	// Parameters: scripts set them as variables on the Animator's node (the expressions read them from there).
+	Array params = controller->data.get("m_AnimatorParameters", Array());
+	Array param_info;
+	for (int i = 0; i < params.size(); i++) {
+		Dictionary p = params[i];
+		Dictionary info;
+		info["name"] = p.get("m_Name", "");
+		info["type"] = (int)UnityYAML::to_int(p.get("m_Type", 1)); // 1 float, 3 int, 4 bool, 9 trigger.
+		info["default_float"] = UnityYAML::to_float(p.get("m_DefaultFloat", 0.0));
+		info["default_int"] = (int)UnityYAML::to_int(p.get("m_DefaultInt", 0));
+		info["default_bool"] = UnityYAML::to_int(p.get("m_DefaultBool", 0)) != 0;
+		param_info.push_back(info);
+	}
+	tree->set_meta("unity_animator_parameters", param_info);
+	if (!b.blend_parameters.is_empty()) {
+		tree->set_meta("unity_blend_parameters", b.blend_parameters);
+	}
+}

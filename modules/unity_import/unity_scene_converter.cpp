@@ -30,6 +30,7 @@
 
 #include "unity_scene_converter.h"
 
+#include "unity_2d_converter.h"
 #include "unity_audio_mixer.h"
 #include "unity_import_report.h"
 #include "unity_lighting_converter.h"
@@ -608,6 +609,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 	}
 
 	// Rendering, lights, cameras, audio.
+	Vector<const UnityYAML::Document *> components_2d; // Stashed for the 2D rebuild, see Unity2DConverter.
 	for (const UnityYAML::Document *c : p_components) {
 		switch (c->class_id) {
 			case CLASS_MESH_FILTER: {
@@ -856,10 +858,24 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					if (UnityPhysicsConverter::is_handled_3d_class(c->class_id)) {
 						break;
 					}
+					if (Unity2DConverter::is_2d_component(*c)) {
+						components_2d.push_back(c);
+						break;
+					}
 					UnityImportReport::count("component:" + class_name_for(c->class_id));
 					_warn("Component " + class_name_for(c->class_id) + " on '" + p_name + "' is not supported and was skipped.", false);
 					break;
 			}
+		}
+	}
+	if (!components_2d.is_empty()) {
+		if (!r_primary) {
+			r_primary = memnew(Node3D);
+			r_primary->set_name(p_name);
+		}
+		const int layer = (int)UnityYAML::to_int(p_go.data.get("m_Layer", 0));
+		for (const UnityYAML::Document *c : components_2d) {
+			Unity2DConverter::stash(r_primary, *c, layer);
 		}
 	}
 	if (!script_info.is_empty() && r_primary) {
@@ -1496,6 +1512,18 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	_resolve_pending_joints();
 
 	if (depth == 0) {
+		if (Unity2DConverter::has_2d(root)) {
+			if (Unity2DConverter::has_3d_content(root)) {
+				_warn("The file mixes 3D meshes and 2D components (sprites, tilemaps, 2D physics); the 2D parts were not converted.");
+				Unity2DConverter::clear_stash(root);
+			} else {
+				Node2D *root2d = Unity2DConverter::flatten(root, this);
+				memdelete(root);
+				root = nullptr;
+				_set_owner(root2d, root2d);
+				return root2d;
+			}
+		}
 		UnityParticleConverter::apply_world_gravity(root);
 		_set_owner(root, root);
 	}

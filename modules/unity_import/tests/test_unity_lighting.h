@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../unity_import_report.h"
 #include "../unity_lighting_converter.h"
 #include "../unity_scene_converter.h"
 
@@ -105,6 +106,7 @@ TEST_CASE("[UnityLighting] LightmapGI only for baked scenes") {
 }
 
 TEST_CASE("[SceneTree][UnityLighting] Scene with a baked light, probes and a lighting settings asset") {
+	UnityImportReport::reset_for_tests(); // No report file next to the engine.
 	const String dir = OS::get_singleton()->get_cache_path().path_join("unity_lighting_test");
 	DirAccess::make_dir_recursive_absolute(dir);
 	const String scene = dir.path_join("Test.unity");

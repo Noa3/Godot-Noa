@@ -3271,6 +3271,27 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+bool RasterizerSceneGLES3::_can_merge_instance(const GeometryInstanceGLES3 *p_inst) const {
+	// Only plain meshes whose per object state is the transform and a few values that can be compared.
+	return p_inst->instance_count < 0 && p_inst->store_transform_cache && !p_inst->mesh_instance.is_valid() && !p_inst->uses_lightmap && p_inst->lightmap_sh == nullptr && p_inst->light_passes.is_empty() && p_inst->reflection_probe_rid_cache.is_empty() && p_inst->decals_count == 0;
+}
+
+static bool _light_cache_equal(const LocalVector<uint32_t> &p_a, const LocalVector<uint32_t> &p_b) {
+	if (p_a.size() != p_b.size()) {
+		return false;
+	}
+	for (uint32_t i = 0; i < p_a.size(); i++) {
+		if (p_a[i] != p_b[i]) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool RasterizerSceneGLES3::_instances_can_merge(const GeometryInstanceGLES3 *p_a, const GeometryInstanceGLES3 *p_b) const {
+	return _can_merge_instance(p_b) && p_a->flags_cache == p_b->flags_cache && p_a->mirror == p_b->mirror && p_a->layer_mask == p_b->layer_mask && p_a->shader_uniforms_offset == p_b->shader_uniforms_offset && _light_cache_equal(p_a->omni_light_gl_cache, p_b->omni_light_gl_cache) && _light_cache_equal(p_a->spot_light_gl_cache, p_b->spot_light_gl_cache) && _light_cache_equal(p_a->area_light_gl_cache, p_b->area_light_gl_cache);
+}
+
 template <PassMode p_pass_mode>
 void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params, const RenderDataGLES3 *p_render_data, uint32_t p_from_element, uint32_t p_to_element, bool p_alpha_pass) {
 	GLES3::MeshStorage *mesh_storage = GLES3::MeshStorage::get_singleton();
@@ -3370,6 +3391,49 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		}
 	}
 
+	// Objects that can be drawn in a run get their transform written to one buffer, in element order, before anything is
+	// drawn. A run is then a range of that buffer, and no data is uploaded between draw calls (uploading into a buffer that
+	// earlier draws read can make the driver wait or copy it).
+	bool merged_data_ready = false;
+	if constexpr (p_pass_mode != PASS_MODE_MATERIAL && p_pass_mode != PASS_MODE_MOTION_VECTORS) {
+		if (merge_identical_instances && p_to_element > p_from_element + 1) {
+			const uint32_t element_count = p_to_element - p_from_element;
+			bool any_pair = false;
+			bool prev_mergeable = false;
+			merged_instance_data.resize(element_count * 12);
+			float *dst = merged_instance_data.ptr();
+			for (uint32_t k = 0; k < element_count; k++, dst += 12) {
+				const GeometryInstanceGLES3 *owner = p_params->elements[p_from_element + k]->owner;
+				const bool mergeable = _can_merge_instance(owner);
+				if (mergeable) {
+					const Transform3D &t = owner->transform;
+					dst[0] = t.basis.rows[0][0];
+					dst[1] = t.basis.rows[0][1];
+					dst[2] = t.basis.rows[0][2];
+					dst[3] = t.origin.x;
+					dst[4] = t.basis.rows[1][0];
+					dst[5] = t.basis.rows[1][1];
+					dst[6] = t.basis.rows[1][2];
+					dst[7] = t.origin.y;
+					dst[8] = t.basis.rows[2][0];
+					dst[9] = t.basis.rows[2][1];
+					dst[10] = t.basis.rows[2][2];
+					dst[11] = t.origin.z;
+					any_pair = any_pair || prev_mergeable;
+				}
+				prev_mergeable = mergeable;
+			}
+			if (any_pair) {
+				if (merged_instance_buffer == 0) {
+					glGenBuffers(1, &merged_instance_buffer);
+				}
+				glBindBuffer(GL_ARRAY_BUFFER, merged_instance_buffer);
+				glBufferData(GL_ARRAY_BUFFER, element_count * 12 * sizeof(float), merged_instance_data.ptr(), GL_STREAM_DRAW);
+				merged_data_ready = true;
+			}
+		}
+	}
+
 	for (uint32_t i = p_from_element; i < p_to_element; i++) {
 		GeometryInstanceSurface *surf = p_params->elements[i];
 		GeometryInstanceGLES3 *inst = surf->owner;
@@ -3433,6 +3497,52 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 		bool uses_additive_lighting = (inst->light_passes.size() + p_render_data->directional_shadow_count) > 0;
 		uses_additive_lighting = uses_additive_lighting && !shader->unshaded;
+
+		// Following elements that look exactly the same are drawn together with one instanced draw call.
+		uint32_t run_count = 1;
+		if constexpr (p_pass_mode != PASS_MODE_MATERIAL && p_pass_mode != PASS_MODE_MOTION_VECTORS) {
+			if (merged_data_ready && !shader->uses_object_data && _can_merge_instance(inst)) {
+				while (i + run_count < p_to_element && run_count < MAX_MERGED_INSTANCES) {
+					GeometryInstanceSurface *next = p_params->elements[i + run_count];
+					GeometryInstanceGLES3 *next_inst = next->owner;
+					if (p_pass_mode == PASS_MODE_COLOR && !(next->flags & GeometryInstanceSurface::FLAG_PASS_OPAQUE)) {
+						break;
+					}
+
+					GLES3::SceneShaderData *next_shader;
+					GLES3::SceneMaterialData *next_material_data;
+					void *next_mesh_surface;
+					if constexpr (p_pass_mode == PASS_MODE_SHADOW) {
+						next_shader = next->shader_shadow;
+						next_material_data = next->material_shadow;
+						next_mesh_surface = next->surface_shadow;
+					} else {
+						if (unlikely(get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_OVERDRAW)) {
+							next_material_data = overdraw_material_data_ptr;
+							next_shader = next_material_data->shader_data;
+						} else if (unlikely(get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_LIGHTING)) {
+							next_material_data = default_material_data_ptr;
+							next_shader = next_material_data->shader_data;
+						} else {
+							next_shader = next->shader;
+							next_material_data = next->material;
+						}
+						next_mesh_surface = next->surface;
+					}
+
+					if (next_shader != shader || next_material_data != material_data || next_mesh_surface != mesh_surface || next->lod_index != surf->lod_index || next->index_count != surf->index_count || next->primitive != surf->primitive || next->flags != surf->flags || !_instances_can_merge(inst, next_inst)) {
+						break;
+					}
+					run_count++;
+				}
+			}
+		}
+		if (run_count < merge_min_run) {
+			// Short runs cost more than they save (upload, switch to the instancing shader and back).
+			run_count = 1;
+		}
+		// A run is the range of the buffer written before the pass starts.
+		const uint32_t run_buffer_offset = (i - p_from_element) * 12 * sizeof(float);
 
 		// TODOS
 		/*
@@ -3642,7 +3752,8 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 			}
 
 			Transform3D world_transform;
-			if (inst->store_transform_cache) {
+			if (inst->store_transform_cache && run_count == 1) {
+				// A run of identical objects takes the transform from the instance data, as a MultiMesh does.
 				world_transform = inst->transform;
 			}
 
@@ -3653,8 +3764,8 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 			SceneShaderGLES3::ShaderVariant instance_variant = shader_variant;
 
-			if (inst->instance_count > 0) {
-				// Will need to use instancing to draw (either MultiMesh or Particles).
+			if (inst->instance_count > 0 || run_count > 1) {
+				// Will need to use instancing to draw (either MultiMesh or Particles, or a run of identical objects).
 				instance_variant = SceneShaderGLES3::ShaderVariant(1 + int(instance_variant));
 			}
 
@@ -4110,7 +4221,20 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				}
 			}
 
-			if (inst->instance_count > 0) {
+			if (run_count > 1) {
+				// Run of identical objects, one instanced draw call.
+				mesh_storage->multimesh_vertex_attrib_setup(merged_instance_buffer, 12, false, false, 12, run_buffer_offset);
+
+				if (use_wireframe) {
+					glDrawElementsInstanced(GL_LINES, count, GL_UNSIGNED_INT, nullptr, run_count);
+				} else {
+					if (use_index_buffer) {
+						glDrawElementsInstanced(primitive_gl, count, mesh_storage->mesh_surface_get_index_type(mesh_surface), nullptr, run_count);
+					} else {
+						glDrawArraysInstanced(primitive_gl, 0, count, run_count);
+					}
+				}
+			} else if (inst->instance_count > 0) {
 				// Using MultiMesh or Particles.
 				// Bind instance buffers.
 
@@ -4187,7 +4311,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				}
 			}
 
-			if (inst->instance_count > 0) {
+			if (inst->instance_count > 0 || run_count > 1) {
 				glDisableVertexAttribArray(12);
 				glDisableVertexAttribArray(13);
 				glDisableVertexAttribArray(14);
@@ -4200,6 +4324,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				scene_state.enable_gl_blend(false);
 			}
 		}
+
+		// The other elements of the run were drawn together with this one.
+		i += run_count - 1;
 	}
 
 	// Make the actual redraw request
@@ -4709,6 +4836,8 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 
 	cull_argument.set_page_pool(&cull_argument_pool);
 
+	merge_identical_instances = GLOBAL_GET("rendering/limits/opengl/merge_identical_instances");
+	merge_min_run = MAX(2, (int)GLOBAL_GET("rendering/limits/opengl/merge_min_run_length"));
 	wide_glow = GLOBAL_GET("rendering/gl_compatibility/hdr_look");
 	// The HDR look also adds the first shadowed light to the base light while both are linear: with a spot or omni light in the scene
 	// a lit surface is otherwise about 1.7 times too bright and the glow then picks that up.
@@ -4961,6 +5090,11 @@ RasterizerSceneGLES3::~RasterizerSceneGLES3() {
 	}
 	if (ltc.lut2_texture.is_valid()) {
 		RS::get_singleton()->free_rid(ltc.lut2_texture);
+	}
+
+	if (merged_instance_buffer != 0) {
+		glDeleteBuffers(1, &merged_instance_buffer);
+		merged_instance_buffer = 0;
 	}
 
 	GLES3::Utilities::get_singleton()->buffer_free_data(scene_state.directional_light_buffer);

@@ -40,8 +40,8 @@ Strähne, Licht 1,5 m entfernt, 40° seitlich und um theta geneigt; Quadrat von 
 | Auswertung | Forward+ | Compat | Mobile |
 |---|---|---|---|
 | nur zum Mittelpunkt | 0,65 bis 1,05 | 0,65 bis 1,05 | 0,74 bis 1,06 |
-| verbreitert (im Shader) | 1,00 bis 1,01 | 1,00 bis 1,02 | 0,97 bis 1,14 |
+| verbreitert (im Shader) | 0,99 bis 1,01 | 0,99 bis 1,02 | 0,97 bis 1,15 |
 
-Das größte Licht (2 m, 1,25 sr) zeigt den Unterschied am deutlichsten: Mittelpunkt allein 0,65 bis 0,77 der Referenz bei Neigung 0 und 15 Grad, verbreitert 1,00. Die Verbreiterung ist die einfache Lösung; ein repräsentativer Punkt wurde nicht gebaut, weil sie schon innerhalb von 2 % an der Referenz liegt (Forward+ und Compat). Mobile liegt bei großen Lichtern bis 14 % darüber: sein Flächenlicht-Standardpfad (Dämpfung, Raumwinkel) weicht dort selbst von Forward+ ab, das ist nicht die Verbreiterung.
+Das größte Licht (2 m, 1,25 sr) zeigt den Unterschied am deutlichsten: Mittelpunkt allein 0,65 bis 0,77 der Referenz bei Neigung 0 und 15 Grad, verbreitert 1,00. Die Verbreiterung ist die einfache Lösung; ein repräsentativer Punkt wurde nicht gebaut, weil sie schon innerhalb von 2 % an der Referenz liegt (Forward+ und Compat). Mobile liegt bei großen Lichtern bis 15 % darüber: sein Flächenlicht-Standardpfad (Dämpfung, Raumwinkel) weicht dort selbst von Forward+ ab, das ist nicht die Verbreiterung.
 
 Grenzen: Compat hat keine Flächenlicht-Schatten; Flächenlicht-Texturen (`area_texture`) werden vom Haar wie ein gleichmäßiges Licht behandelt; der Pfadverfolger kennt `light()` ohnehin nicht (siehe `RAYTRACING.md`).

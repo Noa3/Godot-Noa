@@ -16,6 +16,9 @@ var _rng := RandomNumberGenerator.new()
 var eye_rest_l := Basis()
 var eye_rest_r := Basis()
 var head_rest := Transform3D()
+## Meshes with a "Blink" morph target (assets_v21_blink: Head, Lashes, lid rims and lines move with one function); -1 = follow the blink pattern, else a fixed value for tests.
+var blink_meshes: Array = []
+var blink_override := -1.0
 ## Called after the blend shapes are set, so a wrinkle driver can read the weights.
 signal weights_changed(weights: Dictionary)
 
@@ -119,6 +122,11 @@ func apply(t: float) -> void:
 	for k in w:
 		if _shape_index.has(k):
 			head.set_blend_shape_value(_shape_index[k], clampf(w[k], 0.0, 1.4))
+	var bw := blink_override if blink_override >= 0.0 else _blink(t)
+	for bm in blink_meshes:
+		var bi: int = (bm as MeshInstance3D).find_blend_shape_by_name("Blink")
+		if bi >= 0:
+			(bm as MeshInstance3D).set_blend_shape_value(bi, bw)
 	# --- eyes: gaze targets with small saccades (a few arcminutes, 3 times a second) and smooth pursuit
 	var look := _gaze_at(t)
 	var sac := Vector2(_hash_noise(floorf(t * 3.2), 1.0), _hash_noise(floorf(t * 3.2), 2.0)) * 0.55

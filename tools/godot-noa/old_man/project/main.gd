@@ -73,6 +73,13 @@ func _ready() -> void:
 		if ch is Light3D:
 			(ch as Light3D).light_energy *= lscale
 	rig.setup(_find("Head") as MeshInstance3D, _find("Eye_L"), _find("Eye_R"), head_root)
+	for bn_ in ["Head", "Lashes", "LidRim_L", "LidRim_R", "TearLine_L", "TearLine_R", "WetLine_L", "WetLine_R", "Brows"]:
+		var bm_ := _find(bn_) as MeshInstance3D
+		if bm_ and bm_.mesh and bm_.find_blend_shape_by_name("Blink") >= 0:
+			rig.blink_meshes.append(bm_)
+	if args.has("blink"):
+		rig.blink_override = float(_arg("blink", "1"))   # --blink=1 holds the lids closed (test of assets_v21_blink); without it the blink times of FaceRig drive the shape
+	print("OLDMAN blink morph on %d meshes" % rig.blink_meshes.size())
 	if args.has("sweat"):
 		_add_sweat(assets)
 	t = float(_arg("t", "0"))

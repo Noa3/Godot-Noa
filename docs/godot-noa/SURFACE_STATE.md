@@ -86,15 +86,25 @@ export that does not use the class (`can_disable_if_unused`).
 - Backends: compute shaders on Forward+ and Mobile; the same operations run on the CPU (window up to 256 cells, same extent in metres for the coarse level) when the renderer has no compute (Compatibility). The CPU path is checked against the GPU path in the test.
 - Precision: RGBA16F stores displacement to 0.02 mm at 2 mm depth and 0.3 mm at 30 cm (test `unit`).
 
+## Stage 2a: SurfaceWeather reads the map
+
+`SurfaceWeather` (module `weather`) finds a `SurfaceStateMap` in the same scene by the group `surface_state_map` (set while the map is in the tree, not saved into scenes). Only then its overlay uses a second shader, built from the first one by inserting the map code at marked places; without a map (or with `use_surface_state = false`) the original shader runs and nothing changes. Taking the map out of the scene switches back.
+
+- The weather's `wetness` stays the floor; the map adds local wetness (rain, `wet()` events), standing water (puddles where rain collected, besides the noise puddles of the weather), mud (brown, glossy), trampled ground (slightly darker) and the pressed-in normal of prints. Snow: the map's snow depth and compaction (a trodden path in snow shows the ground). The map's snow channel is filled by stage 4.
+- `SurfaceWeather.rain` (0 to 1) is handed to the map. 0 never overrides a rain set on the map directly.
+- With a map in the scene the overlay stays on the meshes in dry weather (prints show in dry weather too). The overlay is a blended layer: dry prints show as darker, slightly shaped dents. Full relief needs the material to read the map itself (shader include).
+- Needs the module `surface_state` in the build (`#ifdef MODULE_SURFACE_STATE_ENABLED`); without it `SurfaceWeather` is the same as before. This PR is based on the stage 1 branch because the shader reads the globals registered there.
+
 ## Tests
 
 Build a template with the module (`scons target=template_debug disable_path_overrides=no module_surface_state_enabled=yes ...`), then in `modules/surface_state/tests/project`:
 
     godot --rendering-driver vulkan --path . -- unit            # checks, prints ok/FAIL lines
     godot --rendering-driver vulkan --path . -- picture /tmp/o  # boot prints and tyre tracks, fine and coarse
+    godot --rendering-driver vulkan --path . -- weather /tmp/o  # SurfaceWeather with and without a map (also needs module weather)
 
 On lavapipe (no GPU): `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot ...`.
 
 ## Not in stage 1 (next stages)
 
-Hooks in `SurfaceWeather`, terrain and foliage (stage 2), decal_kit trails and wind kit (stage 3), snow accumulation, melt and saving the map (stage 4); dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).
+Hooks in terrain and foliage (stage 2b; they live on branches that are not merged yet), decal_kit trails and wind kit (stage 3), snow accumulation, melt and saving the map (stage 4); dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).

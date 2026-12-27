@@ -977,6 +977,8 @@ void SurfaceStateMap::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			if (!Engine::get_singleton()->is_editor_hint() && enabled) {
+				// Other systems (SurfaceWeather) look for the map by this group; it is not saved into scenes.
+				add_to_group("surface_state_map", false);
 				_build_levels();
 				set_process_internal(true);
 			}

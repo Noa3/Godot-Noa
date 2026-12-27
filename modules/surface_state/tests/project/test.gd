@@ -2,6 +2,7 @@ extends Node3D
 ## Tests of SurfaceStateMap. Run (Linux, no GPU needed, lavapipe):
 ##   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot --rendering-driver vulkan --path . -- unit
 ##   ... -- picture /tmp/out        (writes boot_fine.png, boot_coarse.png: a boot print and a tyre track, lit)
+##   ... -- weather /tmp/out        (needs the weather module too: SurfaceWeather reading the map; writes weather_*.png)
 ## `unit` prints ok/FAIL lines and "SURFACE STATE TESTS DONE, failures: N".
 
 var failures := 0
@@ -49,6 +50,8 @@ func _ready() -> void:
 	var mode := args[0] if args.size() > 0 else "unit"
 	if mode == "picture":
 		await picture(args[1] if args.size() > 1 else "/tmp/ss_out")
+	elif mode == "weather":
+		await weather(args[1] if args.size() > 1 else "/tmp/ss_out")
 	else:
 		await unit()
 	get_tree().quit(1 if failures > 0 else 0)
@@ -246,3 +249,116 @@ func picture(out_dir: String) -> void:
 		m.get_parent().queue_free()
 		await get_tree().process_frame
 	print("pictures written to ", out_dir)
+
+func shot(cam: Camera3D, path: String) -> Image:
+	for i in 4:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(path)
+	return img
+
+func image_diff(a: Image, b: Image) -> float:
+	var worst := 0.0
+	for y in range(0, a.get_height(), 3):
+		for x in range(0, a.get_width(), 3):
+			var ca := a.get_pixel(x, y)
+			var cb := b.get_pixel(x, y)
+			worst = maxf(worst, absf(ca.r - cb.r) + absf(ca.g - cb.g) + absf(ca.b - cb.b))
+	return worst
+
+## SurfaceWeather together with a SurfaceStateMap: nothing changes without a map, with one the overlay shows the state.
+func weather(out_dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	if not ClassDB.class_exists("SurfaceWeather"):
+		check(false, "the weather module is part of this build")
+		return
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.55, 0.65, 0.8)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.6, 0.7)
+	env.ambient_light_energy = 0.6
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-24, 55, 0)
+	sun.light_energy = 2.4
+	add_child(sun)
+	var level := Node3D.new()
+	add_child(level)
+	var plane := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(8, 8)
+	plane.mesh = pm
+	var base := StandardMaterial3D.new()
+	base.albedo_color = Color(0.46, 0.4, 0.3)
+	base.roughness = 0.9
+	plane.material_override = base
+	level.add_child(plane)
+	var weather_node: Node = ClassDB.instantiate("SurfaceWeather")
+	weather_node.set("target", NodePath(".."))
+	level.add_child(weather_node)
+	var cam := Camera3D.new()
+	cam.fov = 50
+	add_child(cam)
+	cam.current = true
+	cam.position = Vector3(-0.1, 0.5, 0.8)
+	get_window().size = Vector2i(900, 560)
+	await get_tree().process_frame
+	cam.look_at(Vector3(0.0, 0, 0.15))
+	# 1. No map: dry weather puts nothing on the mesh, wet weather uses the old shader.
+	check(plane.material_overlay == null, "no map, dry: no overlay")
+	weather_node.set("wetness", 0.6)
+	# Still pictures: no animated ripples.
+	weather_node.set("ripples", 0.0)
+	await get_tree().process_frame
+	var ov: ShaderMaterial = plane.material_overlay
+	check(ov != null and not ov.shader.code.contains("surface_state"), "no map, wet: the original shader without map code")
+	var no_map := await shot(cam, out_dir.path_join("weather_no_map.png"))
+	# 2. A map in the scene, but switched off for the weather: the same picture.
+	var holder := Node3D.new()
+	level.add_child(holder)
+	var m := SurfaceStateMap.new()
+	m.auto_advance = false
+	holder.add_child(m)
+	check(await wait_ready(m), "map ready")
+	weather_node.set("use_surface_state", false)
+	var off := await shot(cam, out_dir.path_join("weather_map_off.png"))
+	check(image_diff(no_map, off) < 0.001, "use_surface_state off: identical picture (diff %f)" % image_diff(no_map, off))
+	# 3. Reading the map: prints, mud, water.
+	weather_node.set("use_surface_state", true)
+	await get_tree().process_frame
+	ov = plane.material_overlay
+	check(ov != null and ov.shader.code.contains("sample_surface_state"), "map in scene: overlay uses the state shader")
+	for i in 6:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		m.stamp(Vector3(-0.5 + i * 0.3, 0, 0.12 * side), 0.1 * side, 0.14, 0.05, 0.012, SurfaceStateMap.PATTERN_BOOT, {"tread_period": 0.02, "tread_depth": 0.6, "compaction": 0.7})
+	m.wet(Vector3(0.6, 0, 0.5), 0.3, 1.0)
+	m.stamp(Vector3(0.6, 0, 0.5), 0.5, 0.12, 0.05, 0.012, SurfaceStateMap.PATTERN_BOOT, {"tread_period": 0.02, "tread_depth": 0.6, "mud": 1.0})
+	m.flush()
+	var with_map := await shot(cam, out_dir.path_join("weather_prints_wet.png"))
+	check(image_diff(no_map, with_map) > 0.15, "prints and mud change the picture (diff %f)" % image_diff(no_map, with_map))
+	# 4. Dry weather: the overlay stays because of the map, prints still show.
+	weather_node.set("wetness", 0.0)
+	await get_tree().process_frame
+	check(plane.material_overlay != null, "dry weather with a map: overlay stays")
+	await shot(cam, out_dir.path_join("weather_prints_dry.png"))
+	# 5. Rain goes into the map.
+	weather_node.set("rain", 1.0)
+	check(is_equal_approx(m.rain, 1.0), "rain of the weather reaches the map")
+	weather_node.set("rain", 0.0)
+	check(is_equal_approx(m.rain, 0.0), "rain stops again")
+	# 6. The map leaves: back to the original behaviour.
+	holder.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(plane.material_overlay == null, "map removed, dry: overlay gone again")
+	weather_node.set("wetness", 0.6)
+	await get_tree().process_frame
+	ov = plane.material_overlay
+	check(ov != null and not ov.shader.code.contains("surface_state"), "map removed, wet: original shader again")
+	var back := await shot(cam, out_dir.path_join("weather_back.png"))
+	check(image_diff(no_map, back) < 0.001, "map removed: identical to the first picture (diff %f)" % image_diff(no_map, back))
+	print("SURFACE STATE WEATHER TESTS DONE, failures: %d" % failures)

@@ -289,7 +289,7 @@ layout(push_constant, std430) uniform Params {
 	// 6 hits count at a distance of one cell (default on). Debug builds can flip each of them with the environment variable BBLIGHT_VARIANT.
 	// Bit 7: debug builds only, filter the 3D textures by hand (BBLIGHT_EMU).
 	// Bit 8: RT probes only, the hit is shaded directly (albedo times the lights of SDFGI with a shadow ray) instead of read from the light cache. The scroll field
-	// then holds in x the read offset of the light cache (1/16 cells) and in z the number of lights.
+	// then holds in x the read offset of the light cache (1/16 cells), in y the bounce feedback x 1000 and in z the number of lights.
 	uint bblight_flags;
 }
 params;
@@ -480,6 +480,52 @@ void main() {
 	return;
 }
 #else
+#ifdef BBLIGHT_RT
+vec3 bblight_rgbe_decode(uint p_rgbe) {
+	vec3 m = vec3(uvec3(p_rgbe & 0x1ffu, (p_rgbe >> 9) & 0x1ffu, (p_rgbe >> 18) & 0x1ffu));
+	return m * exp2(float(p_rgbe >> 27) - 24.0);
+}
+
+// Bounce light for a directly shaded hit: the irradiance that the probes of a cascade stored last frame, for the surface normal, blended over the 8 probes around the
+// hit (the same source the light cache uses for its bounce feedback). A probe that the hit cannot see (a ray to it is blocked) gets no weight, so a thin wall does not
+// pass the light of the other side. p_grid is the hit in cell units of the cascade, p_normal in cascade space, p_origin and p_normal_world in world space.
+vec3 bblight_rt_bounce(uint p_cascade, vec3 p_grid, vec3 p_normal, vec3 p_origin, float p_ym) {
+	vec3 pos = p_grid * float(params.probe_axis_size - 1u) / params.grid_size;
+	pos = clamp(pos, vec3(0.0), vec3(float(params.probe_axis_size) - 1.001));
+	ivec3 base = ivec3(pos);
+	vec3 frac = pos - vec3(base);
+	vec2 oct = vec3_to_oct(p_normal);
+	ivec2 oct_texel = clamp(ivec2(oct * float(OCT_SIZE)), ivec2(0), ivec2(OCT_SIZE - 1));
+	float probe_cell_size = (params.grid_size.x / float(params.probe_axis_size - 1u)) / cascades.data[p_cascade].to_cell;
+	vec3 accum = vec3(0.0);
+	float weight_sum = 0.0;
+	for (int j = 0; j < 8; j++) {
+		ivec3 o = (ivec3(j) >> ivec3(0, 1, 2)) & ivec3(1);
+		ivec3 pp = base + o;
+		vec3 w3 = mix(vec3(1.0) - frac, frac, vec3(o));
+		float w = w3.x * w3.y * w3.z;
+		if (w < 0.02) {
+			continue;
+		}
+		vec3 probe_c = cascades.data[p_cascade].offset + vec3(pp) * probe_cell_size;
+		vec3 probe_w = vec3(probe_c.x, probe_c.y / p_ym, probe_c.z);
+		vec3 to_probe = probe_w - p_origin;
+		float dist = length(to_probe);
+		rayQueryEXT vq;
+		rayQueryInitializeEXT(vq, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, p_origin, 0.0, to_probe / max(dist, 1e-4), max(dist - 0.01, 0.001));
+		while (rayQueryProceedEXT(vq)) {
+		}
+		if (rayQueryGetIntersectionTypeEXT(vq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+			continue;
+		}
+		ivec2 tex = ivec2(pp.x + pp.z * int(params.probe_axis_size), pp.y) * (OCT_SIZE + 2) + ivec2(1) + oct_texel;
+		accum += bblight_rgbe_decode(imageLoad(lightprobe_texture_data, ivec3(tex, int(p_cascade))).r) * w;
+		weight_sum += w;
+	}
+	return weight_sum > 0.0 ? accum / weight_sum : vec3(0.0);
+}
+#endif
+
 void main() {
 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(pos, params.image_size))) { //too large, do nothing
@@ -697,6 +743,13 @@ void main() {
 						bblight_rt_surface(rt_geometry, rt_primitive, rt_bary, albedo, emission);
 						float cell_world = 1.0 / cascades.data[hit_cascade].to_cell;
 						light.rgb = albedo * bblight_rt_direct_light(rt_hit_world, rt_hit_normal_world, uint(params.scroll.z), params.y_mult, 0.05 * cell_world) + emission;
+						if (params.scroll.y > 0) {
+							// Bounce light from last frame's probes, with the same albedo feedback as the light cache (params.scroll.y = bounce feedback x 1000).
+							float fb = float(params.scroll.y) * 0.001;
+							vec3 feedback = fb < 1.0 ? albedo * fb : mix(albedo, vec3(1.0), fb - 1.0);
+							vec3 hit_grid = (vec3(rt_hit_world.x, rt_hit_world.y * params.y_mult, rt_hit_world.z) + rt_hit_normal * (0.5 / cascades.data[hit_cascade].to_cell) - cascades.data[hit_cascade].offset) * cascades.data[hit_cascade].to_cell;
+							light.rgb += feedback * bblight_rt_bounce(hit_cascade, hit_grid, rt_hit_normal, rt_hit_world + rt_hit_normal_world * (0.05 * cell_world), params.y_mult);
+						}
 					}
 #endif
 					light.a = 1.0;

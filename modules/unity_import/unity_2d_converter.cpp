@@ -36,6 +36,7 @@
 #include "unity_project.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "scene/2d/audio_stream_player_2d.h"
@@ -48,7 +49,10 @@
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/collision_object_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/gui/nine_patch_rect.h"
 #include "scene/resources/atlas_texture.h"
+#include "scene/resources/bit_map.h"
+#include "scene/resources/image_texture.h"
 
 HashMap<String, String> Unity2DConverter::test_guid_paths;
 HashMap<String, Ref<Texture2D>> Unity2DConverter::test_textures;
@@ -300,10 +304,44 @@ void _apply_sorting(Ctx &p_ctx, CanvasItem *p_item, const Dictionary &p_renderer
 	}
 }
 
-Node2D *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
+// Draw mode Sliced (1) and Tiled (2): a NinePatchRect of the size set on the SpriteRenderer.
+CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Unity2DConverter::SpriteInfo &p_info, int p_draw_mode) {
+	NinePatchRect *np = memnew(NinePatchRect);
+	np->set_name("Sprite");
+	np->set_texture(p_info.texture);
+	np->set_region_rect(Rect2(p_info.rect));
+	const Vector2 size_units = UnityYAML::to_vector2(p_doc.data.get("m_Size", Variant()), Vector2(p_info.rect.size) / p_info.pixels_per_unit);
+	np->set_size(size_units * p_info.pixels_per_unit);
+	const real_t s = Unity2DConverter::PIXELS_PER_UNIT / p_info.pixels_per_unit;
+	np->set_scale(Vector2(s, s));
+	// The pivot of the sprite stays at the object's origin.
+	np->set_position(-size_units * Unity2DConverter::PIXELS_PER_UNIT * Vector2(p_info.pivot.x, 1.0 - p_info.pivot.y));
+	const bool tiled_center = UnityYAML::to_int(p_doc.data.get("m_SpriteTileMode", 0)) != 0;
+	if (p_draw_mode == 1) {
+		np->set_patch_margin(SIDE_LEFT, p_info.border.x);
+		np->set_patch_margin(SIDE_BOTTOM, p_info.border.y);
+		np->set_patch_margin(SIDE_RIGHT, p_info.border.z);
+		np->set_patch_margin(SIDE_TOP, p_info.border.w);
+	}
+	const NinePatchRect::AxisStretchMode mode = (p_draw_mode == 2 || tiled_center) ? NinePatchRect::AXIS_STRETCH_MODE_TILE : NinePatchRect::AXIS_STRETCH_MODE_STRETCH;
+	np->set_h_axis_stretch_mode(mode);
+	np->set_v_axis_stretch_mode(mode);
+	np->set_modulate(UnityYAML::to_color(p_doc.data.get("m_Color", Variant())));
+	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
+		np->set_visible(false);
+	}
+	_apply_sorting(p_ctx, np, p_doc.data);
+	return np;
+}
+
+CanvasItem *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
+	Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(p_doc.data.get("m_Sprite", Variant()), p_ctx.host);
+	const int draw_mode = (int)UnityYAML::to_int(p_doc.data.get("m_DrawMode", 0));
+	if (draw_mode != 0 && si.found) {
+		return _make_nine_patch(p_ctx, p_doc, si, draw_mode);
+	}
 	Sprite2D *sp = memnew(Sprite2D);
 	sp->set_name("Sprite");
-	Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(p_doc.data.get("m_Sprite", Variant()), p_ctx.host);
 	if (si.found) {
 		sp->set_texture(Unity2DConverter::sprite_texture(si));
 		sp->set_offset(Vector2((0.5 - si.pivot.x) * si.rect.size.x, (si.pivot.y - 0.5) * si.rect.size.y));
@@ -315,9 +353,6 @@ Node2D *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	sp->set_modulate(UnityYAML::to_color(p_doc.data.get("m_Color", Variant())));
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		sp->set_visible(false);
-	}
-	if (UnityYAML::to_int(p_doc.data.get("m_DrawMode", 0)) != 0) {
-		p_ctx.host->warn("SpriteRenderer draw mode Sliced/Tiled is not converted (the sprite is drawn simple).");
 	}
 	_apply_sorting(p_ctx, sp, p_doc.data);
 	return sp;
@@ -346,8 +381,6 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	Vector2i tile_px(16, 16);
 	HashMap<int, Unity2DConverter::SpriteInfo> sprites; // Sprite array index to info.
 	HashMap<int, int> source_of; // Sprite array index to TileSet source id.
-	HashMap<int, int> collider_type; // Tile asset index to Unity collider type (0 none, 1 sprite, 2 grid).
-	bool collider_sprite_approx = false;
 	bool rule_tiles = false;
 
 	auto sprite_ref_at = [&](int p_index) -> Variant {
@@ -399,23 +432,100 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 		cell_polygon.push_back(Vector2(-h.x, h.y));
 	}
 
-	auto setup_tile_data = [&](Object *p_td, const Unity2DConverter::SpriteInfo &p_info, bool p_flip_h, bool p_flip_v, const Color &p_color, bool p_collide) {
+	// Collision shapes of Sprite-type tiles: the sprite's physics shape from its .meta, else the outline of its alpha.
+	HashMap<int, Vector<PackedVector2Array>> outlines;
+	auto sprite_outline = [&](int p_sprite_index, const Unity2DConverter::SpriteInfo &p_info) -> const Vector<PackedVector2Array> & {
+		if (outlines.has(p_sprite_index)) {
+			return outlines[p_sprite_index];
+		}
+		Vector<PackedVector2Array> polys;
+		// Explicit shape from the importer (points in units relative to the pivot, y up).
+		Dictionary importer = _importer(UnityProject::get_meta(p_info.texture_path));
+		Dictionary sheet = importer.get("spriteSheet", Dictionary());
+		Variant shape_v = Variant();
+		Array entries = sheet.get("sprites", Array());
+		for (int e = 0; e < entries.size(); e++) {
+			Dictionary entry = entries[e];
+			if (String(entry.get("name", "")) == p_info.name && !p_info.name.is_empty()) {
+				shape_v = entry.get("physicsShape", Variant());
+			}
+		}
+		if (shape_v.get_type() != Variant::ARRAY || Array(shape_v).is_empty()) {
+			shape_v = sheet.get("physicsShape", Variant());
+		}
+		if (shape_v.get_type() == Variant::ARRAY) {
+			Array paths = shape_v;
+			for (int pi = 0; pi < paths.size(); pi++) {
+				if (paths[pi].get_type() != Variant::ARRAY) {
+					continue;
+				}
+				PackedVector2Array poly;
+				for (const Variant &pt : Array(paths[pi])) {
+					const Vector2 v = UnityYAML::to_vector2(pt);
+					poly.push_back(Vector2(v.x, -v.y) * p_info.pixels_per_unit);
+				}
+				if (poly.size() >= 3) {
+					polys.push_back(poly);
+				}
+			}
+		}
+		if (polys.is_empty() && p_info.texture.is_valid()) {
+			// Unity generates the outline at runtime; trace the opaque pixels instead.
+			Ref<Image> img = p_info.texture->get_image();
+			if (img.is_valid() && !img->is_empty()) {
+				if (img->is_compressed()) {
+					img->decompress();
+				}
+				Ref<Image> region = img->get_region(Rect2i(p_info.rect));
+				Ref<BitMap> bm;
+				bm.instantiate();
+				bm->create_from_image_alpha(region, 0.1);
+				Vector<Vector<Vector2>> traced = bm->clip_opaque_to_polygons(Rect2i(Vector2i(), p_info.rect.size), 1.5);
+				const Vector2 pivot_px = Vector2(p_info.pivot.x * p_info.rect.size.x, (1.0 - p_info.pivot.y) * p_info.rect.size.y);
+				for (const Vector<Vector2> &tp : traced) {
+					PackedVector2Array poly;
+					for (const Vector2 &v : tp) {
+						poly.push_back(v - pivot_px);
+					}
+					if (poly.size() >= 3) {
+						polys.push_back(poly);
+					}
+				}
+			}
+		}
+		outlines[p_sprite_index] = polys;
+		return outlines[p_sprite_index];
+	};
+
+	auto setup_tile_data = [&](Object *p_td, const Unity2DConverter::SpriteInfo &p_info, bool p_transpose, bool p_flip_h, bool p_flip_v, const Color &p_color, const Vector<PackedVector2Array> *p_collision, bool p_cell_box) {
 		const Vector2 origin = Vector2((p_info.pivot.x - 0.5) * p_info.rect.size.x, (0.5 - p_info.pivot.y) * p_info.rect.size.y);
 		p_td->set("texture_origin", Vector2i(Math::round(origin.x), Math::round(origin.y)));
+		p_td->set("transpose", p_transpose);
 		p_td->set("flip_h", p_flip_h);
 		p_td->set("flip_v", p_flip_v);
 		p_td->set("modulate", p_color);
-		if (p_collide) {
+		int n = 0;
+		if (p_cell_box) {
 			p_td->call("add_collision_polygon", 0);
-			p_td->call("set_collision_polygon_points", 0, 0, cell_polygon);
+			p_td->call("set_collision_polygon_points", 0, n++, cell_polygon);
+		}
+		if (p_collision) {
+			for (const PackedVector2Array &poly : *p_collision) {
+				p_td->call("add_collision_polygon", 0);
+				p_td->call("set_collision_polygon_points", 0, n++, poly);
+			}
 		}
 	};
 
-	auto asset_collider = [&](int p_asset_index) -> int {
-		if (collider_type.has(p_asset_index)) {
-			return collider_type[p_asset_index];
+	struct AssetInfo {
+		int collider = 1; // Unity's Tile default: Sprite.
+	};
+	HashMap<int, AssetInfo> asset_infos;
+	auto asset_info = [&](int p_asset_index) -> AssetInfo {
+		if (asset_infos.has(p_asset_index)) {
+			return asset_infos[p_asset_index];
 		}
-		int type = 1; // Unity's Tile default: Sprite.
+		AssetInfo info;
 		if (p_asset_index >= 0 && p_asset_index < asset_array.size() && asset_array[p_asset_index].get_type() == Variant::DICTIONARY) {
 			Variant ref = Dictionary(asset_array[p_asset_index]).get("m_Data", Variant());
 			if (ref.get_type() == Variant::DICTIONARY) {
@@ -425,7 +535,7 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 					if (UnityYAML::parse_file(path, docs) == OK && !docs.is_empty()) {
 						Dictionary d = docs[0].data;
 						if (d.has("m_ColliderType")) {
-							type = (int)UnityYAML::to_int(d["m_ColliderType"], 1);
+							info.collider = (int)UnityYAML::to_int(d["m_ColliderType"], 1);
 						}
 						if (d.has("m_TilingRules") || d.has("m_DefaultSprite")) {
 							rule_tiles = true;
@@ -434,12 +544,76 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 				}
 			}
 		}
-		collider_type[p_asset_index] = type;
-		return type;
+		asset_infos[p_asset_index] = info;
+		return info;
+	};
+
+	// Animated cells: frames laid out as a strip in a generated texture, one source per distinct animation.
+	HashMap<Vector2i, Dictionary> animated_cells;
+	{
+		Array anim = p_tm.data.get("m_AnimatedTiles", Array());
+		for (int i = 0; i < anim.size(); i++) {
+			Dictionary a = anim[i];
+			Dictionary f = a.get("first", Dictionary());
+			animated_cells[Vector2i((int)UnityYAML::to_int(f.get("x", 0)), (int)UnityYAML::to_int(f.get("y", 0)))] = a.get("second", Dictionary());
+		}
+	}
+	HashMap<String, int> animated_sources;
+	HashMap<String, Unity2DConverter::SpriteInfo> animated_first;
+	auto animated_source = [&](const Dictionary &p_anim, Unity2DConverter::SpriteInfo &r_first) -> int {
+		Array frames = p_anim.get("m_AnimatedSprites", Array());
+		String key;
+		for (int i = 0; i < frames.size(); i++) {
+			key += String(Dictionary(frames[i]).get("guid", "")) + ":" + itos(UnityYAML::to_int(Dictionary(frames[i]).get("fileID", 0))) + ",";
+		}
+		key += String::num(UnityYAML::to_float(p_anim.get("m_AnimationSpeed", 1.0)));
+		if (animated_sources.has(key)) {
+			r_first = animated_first[key];
+			return animated_sources[key];
+		}
+		Vector<Ref<Image>> images;
+		Unity2DConverter::SpriteInfo first;
+		for (int i = 0; i < frames.size(); i++) {
+			Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(frames[i], p_ctx.host);
+			if (!si.found) {
+				return -1;
+			}
+			if (i == 0) {
+				first = si;
+			}
+			Ref<Image> img = si.texture->get_image();
+			if (img.is_null() || img->is_empty() || si.rect.size != first.rect.size) {
+				return -1;
+			}
+			if (img->is_compressed()) {
+				img->decompress();
+			}
+			img->convert(Image::FORMAT_RGBA8);
+			images.push_back(img->get_region(Rect2i(si.rect)));
+		}
+		if (images.size() < 2) {
+			return -1;
+		}
+		Ref<Image> strip = Image::create_empty(first.rect.size.x * images.size(), first.rect.size.y, false, Image::FORMAT_RGBA8);
+		for (int i = 0; i < images.size(); i++) {
+			strip->blit_rect(images[i], Rect2i(Vector2i(), first.rect.size), Vector2i(first.rect.size.x * i, 0));
+		}
+		Object *src = ClassDB::instantiate("TileSetAtlasSource");
+		src->set("texture", ImageTexture::create_from_image(strip));
+		src->set("texture_region_size", first.rect.size);
+		src->call("create_tile", Vector2i(0, 0));
+		src->call("set_tile_animation_frames_count", Vector2i(0, 0), images.size());
+		src->call("set_tile_animation_speed", Vector2i(0, 0), MAX(0.01, UnityYAML::to_float(p_anim.get("m_AnimationSpeed", 1.0), 1.0)));
+		const int id = tile_set->call("add_source", src);
+		animated_sources[key] = id;
+		animated_first[key] = first;
+		r_first = first;
+		return id;
 	};
 
 	// Pass 2: sources and cells.
 	int placed = 0;
+	int animated_placed = 0;
 	for (int i = 0; i < tiles.size(); i++) {
 		if (tiles[i].get_type() != Variant::DICTIONARY) {
 			continue;
@@ -447,40 +621,30 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 		Dictionary tile = tiles[i];
 		Dictionary first = tile.get("first", Dictionary());
 		Dictionary second = tile.get("second", Dictionary());
+		const Vector2i unity_cell((int)UnityYAML::to_int(first.get("x", 0)), (int)UnityYAML::to_int(first.get("y", 0)));
 		const int sprite_index = (int)UnityYAML::to_int(second.get("m_TileSpriteIndex", -1), -1);
-		if (sprite_index < 0 || !sprites.has(sprite_index) || !sprites[sprite_index].found) {
-			continue;
-		}
-		const Unity2DConverter::SpriteInfo &info = sprites[sprite_index];
-		if (!source_of.has(sprite_index)) {
-			Object *src = ClassDB::instantiate("TileSetAtlasSource");
-			Ref<AtlasTexture> at;
-			at.instantiate();
-			at->set_atlas(info.texture);
-			at->set_region(Rect2(info.rect));
-			src->set("texture", at);
-			src->set("texture_region_size", info.rect.size);
-			src->call("create_tile", Vector2i(0, 0));
-			const int id = tile_set->call("add_source", src);
-			source_of[sprite_index] = id;
-		}
-		const int source_id = source_of[sprite_index];
-		Object *src = source_objects.has(source_id) ? source_objects[source_id] : nullptr;
-		if (!src) {
-			src = tile_set->call("get_source", source_id);
-			source_objects[source_id] = src;
-		}
 
-		// Flip flags from the tile's matrix, tint from its color.
+		// Matrix: Unity's y-up 2D part to Godot's transpose / flip flags (transpose first, then the flips).
+		bool transpose = false;
 		bool flip_h = false;
 		bool flip_v = false;
 		const int matrix_index = (int)UnityYAML::to_int(second.get("m_TileMatrixIndex", -1), -1);
 		if (matrix_index >= 0 && matrix_index < matrix_array.size() && matrix_array[matrix_index].get_type() == Variant::DICTIONARY) {
 			Dictionary m = Dictionary(matrix_array[matrix_index]).get("m_Data", Dictionary());
-			flip_h = UnityYAML::to_float(m.get("e00", 1.0), 1.0) < 0;
-			flip_v = UnityYAML::to_float(m.get("e11", 1.0), 1.0) < 0;
-			if (Math::abs(UnityYAML::to_float(m.get("e01", 0.0))) > 0.5 || Math::abs(UnityYAML::to_float(m.get("e10", 0.0))) > 0.5) {
-				p_ctx.host->warn("Tilemap tile rotation by 90 degrees is not converted.");
+			// y-down matrix: [[e00, -e01], [-e10, e11]].
+			const int m00 = (int)Math::round(UnityYAML::to_float(m.get("e00", 1.0), 1.0));
+			const int m01 = (int)Math::round(-UnityYAML::to_float(m.get("e01", 0.0)));
+			const int m10 = (int)Math::round(-UnityYAML::to_float(m.get("e10", 0.0)));
+			const int m11 = (int)Math::round(UnityYAML::to_float(m.get("e11", 1.0), 1.0));
+			if (m00 != 0 && m11 != 0 && m01 == 0 && m10 == 0) {
+				flip_h = m00 < 0;
+				flip_v = m11 < 0;
+			} else if (m00 == 0 && m11 == 0 && m01 != 0 && m10 != 0) {
+				transpose = true;
+				flip_h = m01 < 0;
+				flip_v = m10 < 0;
+			} else {
+				p_ctx.host->warn("Tilemap tile with a matrix that is not a flip or a 90 degree rotation was drawn without it.");
 			}
 		}
 		Color color = Color(1, 1, 1, 1);
@@ -489,15 +653,47 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 			color = UnityYAML::to_color(color_array[color_index]);
 		}
 		const int asset_index = (int)UnityYAML::to_int(second.get("m_TileIndex", -1), -1);
-		bool collide = false;
+		int collider = 0;
 		if (p_collider) {
-			const int type = asset_collider(asset_index);
-			collide = type != 0;
-			if (type == 1) {
-				collider_sprite_approx = true;
+			collider = asset_info(asset_index).collider;
+		}
+
+		int source_id = -1;
+		Unity2DConverter::SpriteInfo info;
+		String variant_base;
+		const Vector<PackedVector2Array> *shape_polys = nullptr;
+		if (animated_cells.has(unity_cell)) {
+			source_id = animated_source(animated_cells[unity_cell], info);
+			if (source_id >= 0) {
+				variant_base = "anim";
+				animated_placed++;
 			}
 		}
-		const String key = vformat("%d/%d/%d/%s/%d", source_id, (int)flip_h, (int)flip_v, color.to_html(true), (int)collide);
+		if (source_id < 0) {
+			if (sprite_index < 0 || !sprites.has(sprite_index) || !sprites[sprite_index].found) {
+				continue;
+			}
+			info = sprites[sprite_index];
+			if (!source_of.has(sprite_index)) {
+				Object *new_src = ClassDB::instantiate("TileSetAtlasSource");
+				new_src->set("texture", Unity2DConverter::sprite_texture(info));
+				new_src->set("texture_region_size", info.rect.size);
+				new_src->call("create_tile", Vector2i(0, 0));
+				source_of[sprite_index] = tile_set->call("add_source", new_src);
+			}
+			source_id = source_of[sprite_index];
+			if (collider == 1) {
+				const Vector<PackedVector2Array> &polys = sprite_outline(sprite_index, info);
+				shape_polys = polys.is_empty() ? nullptr : &polys;
+			}
+		}
+		Object *src = source_objects.has(source_id) ? source_objects[source_id] : nullptr;
+		if (!src) {
+			src = tile_set->call("get_source", source_id);
+			source_objects[source_id] = src;
+		}
+		const bool cell_box = collider == 2 || (collider == 1 && !shape_polys);
+		const String key = vformat("%d/%s/%d/%d/%d/%s/%d", source_id, variant_base, (int)transpose, (int)flip_h, (int)flip_v, color.to_html(true), collider);
 		int alt = 0;
 		if (!alternatives.has(key)) {
 			// The first variant of a source reuses alternative 0, later ones get their own id.
@@ -508,12 +704,15 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 			}
 			alternatives[key] = alt;
 			Object *td = src->call("get_tile_data", Vector2i(0, 0), alt);
-			setup_tile_data(td, info, flip_h, flip_v, color, collide);
+			setup_tile_data(td, info, transpose, flip_h, flip_v, color, shape_polys, cell_box);
 		} else {
 			alt = alternatives[key];
 		}
-		layer->call("set_cell", Vector2i((int)UnityYAML::to_int(first.get("x", 0)), -(int)UnityYAML::to_int(first.get("y", 0)) - 1), source_id, Vector2i(0, 0), alt);
+		layer->call("set_cell", Vector2i(unity_cell.x, -unity_cell.y - 1), source_id, Vector2i(0, 0), alt);
 		placed++;
+	}
+	if (animated_placed > 0) {
+		UnityImportReport::count("tilemap:animated tiles", animated_placed);
 	}
 
 	layer->set("tile_set", tile_set);
@@ -526,14 +725,8 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 		_apply_sorting(p_ctx, layer_node, p_renderer->data);
 	}
 	layer_node->set_modulate(UnityYAML::to_color(p_tm.data.get("m_Color", Variant())));
-	if (collider_sprite_approx) {
-		p_ctx.host->warn("TilemapCollider2D: tiles with the collider type Sprite use the full cell as their shape (sprite outlines are not converted).");
-	}
 	if (rule_tiles) {
 		p_ctx.host->warn("Rule tiles on a Tilemap: the sprites chosen at save time were converted, the rules are not attached.");
-	}
-	if (!Array(p_tm.data.get("m_AnimatedTiles", Array())).is_empty()) {
-		p_ctx.host->warn("Animated tiles on a Tilemap are shown with their first frame.");
 	}
 	UnityImportReport::count("tilemap:tiles", placed);
 	return layer_node;

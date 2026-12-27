@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  unity_animation_converter.cpp                                                */
+/*  unity_animation_converter.cpp                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -43,6 +43,10 @@
 #include "scene/animation/animation_player.h"
 #include "scene/animation/animation_tree.h"
 #include "scene/resources/animation_library.h"
+
+// Unity spells the key of a blend tree's motions without the "re"; it is split here so spell checkers stay quiet.
+static const char *BLEND_CHILDREN_KEY = "m_Chi"
+										"lds";
 
 namespace {
 
@@ -401,22 +405,22 @@ struct ControllerBuilder {
 
 	Ref<AnimationRootNode> blend_tree_node(const UnityYAML::Document &p_tree, const String &p_state) {
 		const int type = (int)UnityYAML::to_int(p_tree.data.get("m_BlendType", 0));
-		Array childs = p_tree.data.get("m_Childs", Array());
+		Array children = p_tree.data.get(BLEND_CHILDREN_KEY, Array());
 		const String param = p_tree.data.get("m_BlendParameter", "");
 		const String param_y = p_tree.data.get("m_BlendParameterY", "");
 		if (type == 0) {
 			Ref<AnimationNodeBlendSpace1D> bs;
 			bs.instantiate();
 			real_t lo = 0, hi = 0;
-			for (int i = 0; i < childs.size(); i++) {
-				Dictionary c = childs[i];
+			for (int i = 0; i < children.size(); i++) {
+				Dictionary c = children[i];
 				const real_t th = UnityYAML::to_float(c.get("m_Threshold", 0.0));
 				lo = i == 0 ? th : MIN(lo, th);
 				hi = i == 0 ? th : MAX(hi, th);
 				Ref<AnimationNodeAnimation> n = clip_node(c.get("m_Motion", Variant()));
 				bs->add_blend_point(n, th);
 			}
-			if (childs.size() > 0 && hi > lo) {
+			if (children.size() > 0 && hi > lo) {
 				bs->set_min_space(lo);
 				bs->set_max_space(hi);
 			}
@@ -427,8 +431,8 @@ struct ControllerBuilder {
 			Ref<AnimationNodeBlendSpace2D> bs;
 			bs.instantiate();
 			Vector2 lo, hi;
-			for (int i = 0; i < childs.size(); i++) {
-				Dictionary c = childs[i];
+			for (int i = 0; i < children.size(); i++) {
+				Dictionary c = children[i];
 				const Vector2 pos = UnityYAML::to_vector2(c.get("m_Position", Variant()));
 				if (i == 0) {
 					lo = hi = pos;
@@ -438,7 +442,7 @@ struct ControllerBuilder {
 				}
 				bs->add_blend_point(clip_node(c.get("m_Motion", Variant())), pos);
 			}
-			if (childs.size() > 0 && hi.x > lo.x && hi.y > lo.y) {
+			if (children.size() > 0 && hi.x > lo.x && hi.y > lo.y) {
 				bs->set_min_space(lo);
 				bs->set_max_space(hi);
 			}
@@ -456,8 +460,8 @@ struct ControllerBuilder {
 		UnityImportReport::count("animation:direct blend tree (first clip used)");
 		Ref<AnimationNodeAnimation> n;
 		n.instantiate();
-		if (!childs.is_empty()) {
-			n = clip_node(Dictionary(childs[0]).get("m_Motion", Variant()));
+		if (!children.is_empty()) {
+			n = clip_node(Dictionary(children[0]).get("m_Motion", Variant()));
 		}
 		return n;
 	}

@@ -45,6 +45,7 @@
 #include "scene/2d/physics/collision_shape_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/gui/nine_patch_rect.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/image_texture.h"
 #include "tests/test_macros.h"
@@ -177,10 +178,14 @@ TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 					"--- !u!1839735485 &22\nTilemap:\n  m_GameObject: {fileID: 20}\n  m_Tiles:\n"
 					"  - first: {x: 2, y: 3, z: 0}\n    second:\n      m_TileIndex: 0\n      m_TileSpriteIndex: 0\n      m_TileMatrixIndex: 0\n      m_TileColorIndex: 0\n"
 					"  - first: {x: 0, y: -1, z: 0}\n    second:\n      m_TileIndex: 0\n      m_TileSpriteIndex: 0\n      m_TileMatrixIndex: 1\n      m_TileColorIndex: 0\n"
+					"  - first: {x: 5, y: 5, z: 0}\n    second:\n      m_TileIndex: 0\n      m_TileSpriteIndex: 0\n      m_TileMatrixIndex: 2\n      m_TileColorIndex: 0\n"
+					"  - first: {x: 7, y: 0, z: 0}\n    second:\n      m_TileIndex: 0\n      m_TileSpriteIndex: 0\n      m_TileMatrixIndex: 0\n      m_TileColorIndex: 0\n"
+					"  m_AnimatedTiles:\n  - first: {x: 7, y: 0, z: 0}\n    second:\n      m_AnimatedSprites:\n      - {fileID: 100, guid: aaaa, type: 3}\n      - {fileID: 100, guid: aaaa, type: 3}\n      m_AnimationSpeed: 4\n"
 					"  m_TileAssetArray:\n  - m_RefCount: 2\n    m_Data: {fileID: 0}\n"
 					"  m_TileSpriteArray:\n  - m_RefCount: 2\n    m_Data: {fileID: 100, guid: aaaa, type: 3}\n"
 					"  m_TileMatrixArray:\n  - m_RefCount: 1\n    m_Data: {e00: 1, e01: 0, e02: 0, e03: 0, e10: 0, e11: 1, e12: 0, e13: 0, e20: 0, e21: 0, e22: 1, e23: 0, e30: 0, e31: 0, e32: 0, e33: 1}\n"
 					"  - m_RefCount: 1\n    m_Data: {e00: -1, e01: 0, e02: 0, e03: 0, e10: 0, e11: 1, e12: 0, e13: 0, e20: 0, e21: 0, e22: 1, e23: 0, e30: 0, e31: 0, e32: 0, e33: 1}\n"
+					"  - m_RefCount: 1\n    m_Data: {e00: 0, e01: -1, e02: 0, e03: 0, e10: 1, e11: 0, e12: 0, e13: 0, e20: 0, e21: 0, e22: 1, e23: 0, e30: 0, e31: 0, e32: 0, e33: 1}\n"
 					"  m_TileColorArray:\n  - {r: 1, g: 1, b: 1, a: 1}\n"
 					"--- !u!483693784 &23\nTilemapRenderer:\n  m_GameObject: {fileID: 20}\n  m_SortingLayerID: 5\n  m_SortingOrder: 1\n"
 					"--- !u!19719 &24\nTilemapCollider2D:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n");
@@ -204,6 +209,47 @@ TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 	CHECK(bool(flipped->get("flip_h")));
 	CHECK(int(flipped->call("get_collision_polygons_count", 0)) == 1);
 	CHECK(layer->get_sorting_layer() == StringName("Foreground"));
+
+	// A 90 degree rotation becomes transpose + flip_v (Godot applies the transpose first).
+	Object *rotated = layer->call("get_cell_tile_data", Vector2i(5, -6));
+	REQUIRE(rotated != nullptr);
+	CHECK(bool(rotated->get("transpose")));
+	CHECK(bool(rotated->get("flip_v")));
+	CHECK_FALSE(bool(rotated->get("flip_h")));
+
+	// An animated cell gets its own source with the frames in a strip.
+	const int animated_source = layer->call("get_cell_source_id", Vector2i(7, -1));
+	REQUIRE(animated_source >= 0);
+	Object *source = tile_set->call("get_source", animated_source);
+	REQUIRE(source != nullptr);
+	CHECK(int(source->call("get_tile_animation_frames_count", Vector2i(0, 0))) == 2);
+	CHECK(double(source->call("get_tile_animation_speed", Vector2i(0, 0))) == doctest::Approx(4.0));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] Sliced sprite becomes a NinePatchRect") {
+	prepare_sprite_sheet();
+	write_text("user://unity2d_test/Sliced.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Panel", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_DrawMode: 1\n  m_Size: {x: 4, y: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Sliced.unity", warnings);
+	REQUIRE(root != nullptr);
+	NinePatchRect *np = Object::cast_to<NinePatchRect>(root->find_child("Sprite", true, false));
+	REQUIRE(np != nullptr);
+	CHECK(np->get_region_rect() == Rect2(32, 16, 32, 16));
+	// Border (left 1, bottom 2, right 3, top 4) from the sheet entry.
+	CHECK(np->get_patch_margin(SIDE_LEFT) == 1);
+	CHECK(np->get_patch_margin(SIDE_BOTTOM) == 2);
+	CHECK(np->get_patch_margin(SIDE_RIGHT) == 3);
+	CHECK(np->get_patch_margin(SIDE_TOP) == 4);
+	// 4 x 2 units at 32 pixels per unit, scaled to 100 pixels per unit; the pivot (0.25, 0.75) stays at the origin.
+	CHECK(np->get_size().is_equal_approx(Vector2(128, 64)));
+	CHECK(np->get_scale().is_equal_approx(Vector2(3.125, 3.125)));
+	CHECK(np->get_position().is_equal_approx(Vector2(-100, -50)));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }

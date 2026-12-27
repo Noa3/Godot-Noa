@@ -30,10 +30,9 @@
 
 #pragma once
 
-#include "test_unity_2d.h"
-
 #include "../unity_animation_converter.h"
 #include "../unity_import_report.h"
+#include "test_unity_2d.h"
 
 #include "scene/animation/animation_node_state_machine.h"
 #include "scene/animation/animation_player.h"
@@ -63,11 +62,12 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	write_text("user://unity2d_test/Idle.anim",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Idle\n"
 			"  m_PositionCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}, outSlope: {x: 0, y: 0, z: 0}}\n      - {time: 1, value: {x: 1, y: 2, z: 0}, outSlope: {x: 0, y: 0, z: 0}}\n    path: Arm\n"
-			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: " + sprite_ref + "}\n    - {time: 0.5, value: " + sprite_ref + "}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
-			"  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 1, outSlope: Infinity}\n      - {time: 1, value: 0, outSlope: Infinity}\n    attribute: m_IsActive\n    path: Arm\n    classID: 1\n"
-			"  - curve:\n      m_Curve:\n      - {time: 0, value: 1, outSlope: 0}\n    attribute: m_SomeScriptField\n    path: \n    classID: 114\n"
-			"  m_Events:\n  - {time: 0.5, functionName: Step}\n"
-			"  m_AnimationClipSettings:\n    m_StartTime: 0\n    m_StopTime: 1\n    m_LoopTime: 1\n");
+			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: " +
+					sprite_ref + "}\n    - {time: 0.5, value: " + sprite_ref + "}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
+																			   "  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 1, outSlope: Infinity}\n      - {time: 1, value: 0, outSlope: Infinity}\n    attribute: m_IsActive\n    path: Arm\n    classID: 1\n"
+																			   "  - curve:\n      m_Curve:\n      - {time: 0, value: 1, outSlope: 0}\n    attribute: m_SomeScriptField\n    path: \n    classID: 114\n"
+																			   "  m_Events:\n  - {time: 0.5, functionName: Step}\n"
+																			   "  m_AnimationClipSettings:\n    m_StartTime: 0\n    m_StopTime: 1\n    m_LoopTime: 1\n");
 	write_text("user://unity2d_test/Run.anim",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Run\n"
 			"  m_EulerCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}}\n      - {time: 0.4, value: {x: 0, y: 0, z: 90}}\n    path: Arm\n"
@@ -86,7 +86,7 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
 					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
 					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: " + sprite_ref + "\n"
-					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: cccc, type: 2}\n" +
+																																 "--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: cccc, type: 2}\n" +
 					go_doc(20, "Arm", "  - component: {fileID: 21}\n") +
 					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]"));
 	Vector<String> warnings;

@@ -16,7 +16,8 @@ for MAT in std noa; do
   for MODE in raster pt; do
     for VIEW in v36front v36three; do
       N=${MODE}_${MAT}_${VIEW}
-      "$GODOT" --path "$P" --rendering-method forward_plus -- --assets="$ASSETS" --light=portrait --view=$VIEW --mode=$MODE \
+      LIGHT=portrait; [ "$VIEW" = v36front ] && LIGHT=portrait_soft   # front: larger softer key, weak fill (Cycles: --softlight)
+      "$GODOT" --path "$P" --rendering-method forward_plus -- --assets="$ASSETS" --light=$LIGHT --view=$VIEW --mode=$MODE \
         --skin=$MAT --eye=$MAT --spp=$SPP --bounces=8 --size=1050x1320 --out="$OUT/$N.png" > "$OUT/$N.log" 2>&1
       echo "$N $(grep -h 'OLDMAN FRAMETIME' "$OUT/$N.log" | tail -1)" | tee -a "$OUT/frametimes.txt"
       grep -h 'ERROR\|WARNING\|available=' "$OUT/$N.log" | grep -v 'leaked' | head -5

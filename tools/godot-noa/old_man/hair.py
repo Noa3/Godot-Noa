@@ -115,7 +115,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
     # ---- eyelashes from the lash helper rows of the base mesh (CC0 data used only as positions)
     strands, refs = [], []
     for side, e, k1, k2 in ((1, eL, "l_eyelashes_1", "l_eyelashes_2"), (-1, eR, "r_eyelashes_1", "r_eyelashes_2")):
-        for key, count, length, up in ((k2, 44, 0.0085, True), (k1, 20, 0.0042, False)):
+        for key, count, length, up in ((k2, 30, 0.0082, True), (k1, 34, 0.0052, False)):
             H = lashes[key]
             dist = np.linalg.norm(H - e, axis=1)
             roots = H[dist < np.percentile(dist, 55)]
@@ -133,7 +133,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
                 strands.append(make_strand(r_, n_, unit(d0), length * rng.uniform(0.55, 1.2), 5, gravity=-0.35 if up else 0.1,
                                            curl=0.15, rng=rng, lift=0.0))
                 refs.append(np.array([side * 1.0, 0, 0]))
-    out["Lashes"] = ribbons(strands, 0.00042, rng, 0.2, refs, spread=0.35)
+    out["Lashes"] = ribbons(strands, 0.00030, rng, 0.2, refs, spread=0.35)
 
     smooth = lambda a_, b_, x_: np.clip((x_ - a_) / (b_ - a_), 0, 1) ** 2 * (3 - 2 * np.clip((x_ - a_) / (b_ - a_), 0, 1))
     X, Y, Z = head_v[:, 0], head_v[:, 1], head_v[:, 2]
@@ -183,7 +183,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
         topf = smooth(0.30, 0.70, vn[i, 1])
         down = np.array([0, -1.0, 0])
         side_flow = unit(out_d * 0.55 + down * 0.45 + back_ * 0.25)
-        comb = unit(back_ * 1.0 + np.array([np.sign(r_[0] + 1e-6) * 0.22, 0.0, 0.0]) + down * 0.12)   # combed back, slightly sideways
+        comb = unit(back_ * 1.0 + np.array([-0.16 + 0.12 * np.clip(r_[0] / 0.05, -1, 1) + rng.normal(0, 0.05), 0.0, 0.0]) + down * 0.12)   # combed back and a little to one side: no parting line
         flow = unit(comb * topf + side_flow * (1 - topf) + cv * 0.22 + rng.standard_normal(3) * (0.35 if fly else 0.07))
         side = smooth(0.04, 0.085, abs(r_[0])) + smooth(ez - 0.02, ez - 0.07, r_[2])
         ln = rng.uniform(0.030, 0.052) * cl * (1.0 + 0.5 * min(side, 1.0)) * (1.2 if fly else 1.0)

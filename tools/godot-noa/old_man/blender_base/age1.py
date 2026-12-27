@@ -123,9 +123,9 @@ bump(D, 0.0, 1.452, 0.020, 0.012, 0.0, vec=(0, -3.5 * mm, 0), lips=False)   # ch
 # slight left/right asymmetry of the whole face (rotation of the lower face around z, shift of the nose)
 asymw = sm(1.50, 1.40, z) * FACE * 0
 # eyelids: the upper lid hood lowers 2.3 mm (covers the top of the iris), the lower lid sags 1 mm (a rim of sclera shows below)
-lidx = sm(0.027, 0.019, np.abs(ax - 0.0329)) * sm(0.095, 0.100, -y)
-upl = sm(1.5770, 1.5778, z) * (1 - sm(1.585, 1.597, z))
-lol = sm(1.5680, 1.5672, z) * (1 - sm(1.556, 1.548, z))
+lidx = sm(0.032, 0.012, np.abs(ax - 0.0329)) * sm(0.092, 0.102, -y)
+upl = sm(1.570, 1.581, z) * (1 - sm(1.588, 1.608, z))   # gentle ramps: no step edge above the eye
+lol = sm(1.585, 1.568, z) * (1 - sm(1.556, 1.543, z))
 D[:, 2] += -lidx * (0.0023 * upl + 0.0011 * lol)
 D3 = D
 sxv = np.sign(x)

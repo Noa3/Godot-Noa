@@ -256,8 +256,8 @@ def main():
         facez = z > ez - 0.045
         lips = (((x / 0.031) ** 2 + ((y - my) / 0.0100) ** 2) < 1.0) & facez
         lids = ((((np.abs(x) - ex) / 0.027) ** 2 + ((y - ey) / 0.0125) ** 2) < 1.0) & facez
-        hl = ey + 0.064 - 0.030 * smooth(0.05, 0.078, np.abs(x))
-        scalp = ((y > hl - 0.014) | ((z < ez - 0.05) & (y > ey - 0.07))) & (z < ez + 0.10)
+        hl = ey + 0.082 + 0.016 * smooth(0.012, 0.05, np.abs(x)) * (1 - smooth(0.052, 0.078, np.abs(x))) - 0.046 * smooth(0.064, 0.088, np.abs(x))   # as hair.py
+        scalp = ((y > hl - 0.010) | ((z < ez - 0.025) & (y > ey - 0.07))) & (z < ez + 0.10)
     else:
         base_pix = np.where(valid, tbase[np.maximum(tid, 0)], 0)
         reg = regions_from_json(data_dir, ["lips_solid", "eyelids_solid", "scalp_solid"], qorig, base_pix)
@@ -326,7 +326,7 @@ def main():
     for k in range(5):
         yk = 0.643 - 0.0105 * k + 0.0035 * (x / 0.05) ** 2 + 0.002 * (nz1(30, 900 + k) - 0.5) * 2
         H += neck_win * groove(np.abs(y - yk), 0.0016, 1.3) * np.clip(nz1(25, 910 + k) * 2.0 - 0.1, 0, 1)
-    neck_f = smooth(0.672, 0.60, y) * smooth(0.12, 0.04, np.abs(x)) * smooth(ez - 0.01, ez - 0.05, z)  # neck region for the colour
+    neck_f = smooth(0.662, 0.50, y) * smooth(0.14, 0.05, np.abs(x))   # all around the neck (the earlier z factor had the wrong sign and left a light band at the front)  # neck region for the colour
     # general crepey fine wrinkles (aged skin): anisotropic noise that is weak on the scalp and lips
     crepe = (ndi.gaussian_filter(rng.standard_normal((n, n)).astype(np.float32), (0.5 / mm_px, 0.25 / mm_px)))
     H += 0.025 * crepe / (crepe.std() + 1e-6) * (1 - 0.35 * scalp_f) * (1 - 0.7 * lips_f)
@@ -375,7 +375,9 @@ def main():
     cheek = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
     nose = smooth(0.026, 0.012, np.hypot(x, (y - (ey - 0.025)) * 0.5)) * smooth(ez + 0.005, ez + 0.03, z)
     ear = smooth(0.072, 0.082, np.abs(x)) * smooth(ez - 0.09, ez - 0.07, z) * smooth(ez - 0.02, ez - 0.04, z) * smooth(ey - 0.05, ey - 0.03, y)
-    red = 0.20 * cheek + 0.24 * nose + 0.38 * ear + 0.25 * scalp_f + 0.06 + 0.30 * blotch.clip(0, 1) * (0.4 + cheek + nose)
+    top_f = smooth(ey + 0.035, ey + 0.075, y) * facefront   # high forehead, temples and the scalp above
+    red = 0.20 * cheek + 0.24 * nose + 0.38 * ear + 0.05 * scalp_f + 0.06 + 0.30 * blotch.clip(0, 1) * (0.4 + cheek + nose)
+    red = red * (1 - 0.65 * np.maximum(top_f, scalp_f))
     alb[..., 0] *= 1 + 0.06 * red
     alb[..., 1] *= 1 - 0.19 * red
     alb[..., 2] *= 1 - 0.14 * red
@@ -387,7 +389,7 @@ def main():
     recess = np.clip((xb - np.abs(np.nan_to_num(x))) * 70.0, -0.4, 1.0) * ew
     alb *= 1 - recess[..., None] * np.array([0.30, 0.42, 0.48], np.float32) * (recess[..., None] > 0)
     alb *= 1 + 0.10 * (-recess[..., None]) * (recess[..., None] < 0)
-    alb *= 1 - scalp_f[..., None] * np.array([0.22, 0.32, 0.30], np.float32)  # the scalp under white hair is greyer and darker, so it does not glow pink through the hair
+    alb *= 1 - scalp_f[..., None] * np.array([0.08, 0.13, 0.12], np.float32)  # the scalp under white hair is greyer and darker, so it does not glow pink through the hair
     alb *= 1 - neck_f[..., None] * np.array([0.0, 0.07, 0.16], np.float32) * (0.6 + 0.8 * lf2[..., None])  # sallow, sun-weathered neck
     # dark circles / bluish veins under the eyes and at the temples
     for e in (eL, eR):
@@ -414,9 +416,9 @@ def main():
     border = np.clip(ndi.gaussian_filter(lips_f, 1.2 / mm_px) - lips_f, 0, 1)  # paler vermilion border just outside the lips
     alb = alb * (1 - 0.7 * border[..., None] * np.array([0.0, 0.05, 0.12], np.float32)) + 0.02 * border[..., None]
     # age spots (two size classes) weighted by region
-    w_spot = (0.35 + 1.1 * smooth(ey + 0.03, ey + 0.07, y) + 0.8 * scalp_f + 0.5 * smooth(0.06, 0.075, np.abs(x)) + 1.2 * neck_f) * (1 - lips_f) * (1 - lids_f)
+    w_spot = (0.35 + 1.1 * smooth(ey + 0.03, ey + 0.07, y) + 1.8 * scalp_f + 1.2 * top_f + 0.5 * smooth(0.06, 0.075, np.abs(x)) + 1.2 * neck_f) * (1 - lips_f) * (1 - lids_f)
     spots = np.zeros((n, n), np.float32)
-    for size_mm, count, depth in ((3.0, 420, 0.30), (7.5, 120, 0.22)):
+    for size_mm, count, depth in ((3.0, 560, 0.30), (7.5, 170, 0.24)):
         imp = np.zeros((n, n), np.float32)
         cand = np.argwhere(valid)
         probs = w_spot[valid]
@@ -476,7 +478,7 @@ def main():
     oily += nose * 0.9 + cheek * 0.25
     rough -= 0.12 * np.clip(oily, 0, 1)
     rough += 0.10 * beard + 0.06 * smooth(0.05, 0.1, ey + 0.03 - y) * (1 - lips_f)
-    rough = np.where(scalp_f > 0.5, rough + 0.04 * scalp_f, rough)
+    rough = rough - 0.09 * np.maximum(top_f, scalp_f) * (1 - beard)   # fine shine on the bald top
     rough = rough * (1 - lips_f) + 0.42 * lips_f
     rough += 0.10 * smooth(0.1, 0.5, -H) + 0.16 * (noise2d(n, 6 / mm_px, 71, 3) - 0.5) + 0.06 * (noise2d(n, 1.2 / mm_px, 72, 2) - 0.5)
     rough = np.clip(rough, 0.2, 0.8)

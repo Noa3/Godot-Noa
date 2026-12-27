@@ -161,8 +161,18 @@ def main():
     ang_ = np.arctan2(g_[:, 0], g_[:, 2] - zc)
     below = np.clip((0.60 - g_[:, 1]) / 0.05, 0, 1)
     fold = np.sin(ang_ * 9 + 3.0 * np.sin(ang_ * 3 + g_[:, 1] * 40)) * 0.0040 * below + np.sin(g_[:, 1] * 150 + ang_ * 4) * 0.0014 * below
-    stand = 0.010 * np.clip((g_[:, 1] - 0.572) / 0.034, 0, 1) ** 1.4
-    sh_g = g_ + vn_s[used] * (0.0050 + stand + fold)[:, None]
+    stand = 0.0
+    # smooth the push directions first (vertex normals of the 1.5 mm body mesh jitter, which would serrate the cut edge)
+    import scipy.sparse as sp
+    e_ = np.sort(np.concatenate([remap[kq][:, [0, 1]], remap[kq][:, [1, 2]], remap[kq][:, [2, 3]], remap[kq][:, [3, 0]]]), axis=1)
+    e_ = np.unique(e_, axis=0)
+    A_ = sp.coo_matrix((np.ones(len(e_) * 2), (np.concatenate([e_[:, 0], e_[:, 1]]), np.concatenate([e_[:, 1], e_[:, 0]]))), shape=(len(g_), len(g_))).tocsr()
+    An_ = sp.diags(1.0 / np.maximum(np.asarray(A_.sum(1)).ravel(), 1)) @ A_
+    nn_ = vn_s[used].copy()
+    for _ in range(25):
+        nn_ = 0.5 * nn_ + 0.5 * (An_ @ nn_)
+    nn_ /= np.linalg.norm(nn_, axis=1, keepdims=True) + 1e-12
+    sh_g = g_ + nn_ * (0.0050 + stand + fold)[:, None]
     # cut the shirt: flat collar top and a V opening at the front, clipped exactly through the triangles (marching triangles on a
     # piecewise-linear signed function; kept where F <= 0), so the edges are smooth instead of a saw-tooth of removed quads
     tri = np.concatenate([remap[kq][:, [0, 1, 2]], remap[kq][:, [0, 2, 3]]])
@@ -172,7 +182,10 @@ def main():
     nrm = np.array([dd[1], -dd[0]]) / np.hypot(*dd)          # points to +x, -y (outside of the V on the right side)
     h2 = (sh_g[:, 0] - ap[0]) * nrm[0] + (sh_g[:, 1] - ap[1]) * nrm[1]
     h1 = (sh_g[:, 0] - ap[0]) * (-nrm[0]) + (sh_g[:, 1] - ap[1]) * nrm[1]
-    F = np.maximum(sh_g[:, 1] - top_y, np.minimum(sh_g[:, 2] - (zc + 0.004), np.minimum(-h1, -h2)))
+    # neckline: an ellipse around the neck in plan view (narrower at the front, where the V runs on), so the edge lies on the shoulders
+    bz = np.where(sh_g[:, 2] > zc, 0.048, 0.072)
+    rr = (sh_g[:, 0] / 0.066) ** 2 + ((sh_g[:, 2] - zc) / bz) ** 2
+    F = np.maximum(0.04 * (1.0 - rr), np.minimum(sh_g[:, 2] - (zc + 0.004), np.minimum(-h1, -h2)))
     Ft = F[tri]
     inside = Ft <= 0
     cnt = inside.sum(1)
@@ -211,6 +224,19 @@ def main():
     me.update()
     for p_ in me.polygons:
         p_.use_smooth = True
+    # UV in metres by box projection (dominant axis of the face normal); the weave tile is 2 cm
+    gu = allv[uu]
+    fv = gu[rm2[faces]]
+    fn_ = np.cross(fv[:, 1] - fv[:, 0], fv[:, 2] - fv[:, 0])
+    ax = np.argmax(np.abs(fn_), axis=1)
+    uvl = me.uv_layers.new(name="UVMap")
+    luv = np.zeros((len(faces), 3, 2))
+    for a_ in range(3):
+        m_ = ax == a_
+        cols = {0: (2, 1), 1: (0, 2), 2: (0, 1)}[a_]
+        luv[m_, :, 0] = fv[m_][:, :, cols[0]]
+        luv[m_, :, 1] = fv[m_][:, :, cols[1]]
+    uvl.data.foreach_set("uv", luv.reshape(-1).tolist())
     shirt = bpy.data.objects.new("Shirt", me)
     bpy.context.scene.collection.objects.link(shirt)
     md = shirt.modifiers.new("solid", "SOLIDIFY"); md.thickness = 0.0045; md.offset = 1.0

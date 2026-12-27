@@ -127,12 +127,21 @@ for o in bpy.data.objects:
     if n.startswith("Head"): o.data.materials.append(skin)
     elif n.startswith("Eye"): o.data.materials.append(eye_mat(tex_dir) if tex_dir else mat("eye", (0.8, 0.78, 0.74), 0.2, coat=1.0))
     elif n == "Shirt":
-        cm = mat("cloth", (0.085, 0.075, 0.065), 0.92)
+        cm = mat("cloth", (0.17, 0.15, 0.13), 0.9)
         cn = cm.node_tree; cb = cn.nodes["Principled BSDF"]
-        cb.inputs["Sheen Weight"].default_value = 0.1; cb.inputs["Sheen Roughness"].default_value = 0.5
-        tc = cn.nodes.new("ShaderNodeTexCoord"); no = cn.nodes.new("ShaderNodeTexNoise"); no.inputs["Scale"].default_value = 900; no.inputs["Detail"].default_value = 6
-        bp = cn.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 0.25; bp.inputs["Distance"].default_value = 0.0006
-        cn.links.new(tc.outputs["Object"], no.inputs["Vector"]); cn.links.new(no.outputs["Fac"], bp.inputs["Height"]); cn.links.new(bp.outputs["Normal"], cb.inputs["Normal"])
+        cb.inputs["Sheen Weight"].default_value = 0.15; cb.inputs["Sheen Roughness"].default_value = 0.5
+        if tex_dir and os.path.exists(os.path.join(tex_dir, "cloth_albedo.png")):
+            uvn = cn.nodes.new("ShaderNodeUVMap"); mpn = cn.nodes.new("ShaderNodeMapping"); mpn.inputs["Scale"].default_value = (50, 50, 1)
+            cn.links.new(uvn.outputs["UV"], mpn.inputs["Vector"])
+            def cimg(name, cs):
+                t = cn.nodes.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(os.path.join(tex_dir, name)); t.image.colorspace_settings.name = cs
+                cn.links.new(mpn.outputs["Vector"], t.inputs["Vector"]); return t
+            ta = cimg("cloth_albedo.png", "sRGB"); tn = cimg("cloth_normal.png", "Non-Color")
+            mx = cn.nodes.new("ShaderNodeMix"); mx.data_type = "RGBA"; mx.blend_type = "MULTIPLY"; mx.inputs[0].default_value = 1.0
+            mx.inputs[6].default_value = (0.17, 0.15, 0.13, 1.0)
+            cn.links.new(ta.outputs["Color"], mx.inputs[7]); cn.links.new(mx.outputs[2], cb.inputs["Base Color"])
+            nmn2 = cn.nodes.new("ShaderNodeNormalMap"); nmn2.inputs["Strength"].default_value = 0.8
+            cn.links.new(tn.outputs["Color"], nmn2.inputs["Color"]); cn.links.new(nmn2.outputs["Normal"], cb.inputs["Normal"])
         o.data.materials.append(cm)
     elif n.startswith("Caruncle"): o.data.materials.append(mat("caruncle", (0.50, 0.25, 0.23), 0.22, sss=0.4, sss_col=(0.8, 0.2, 0.1), coat=0.5))
     elif n.startswith("LidRim"): o.data.materials.append(mat("lidrim", (0.40, 0.21, 0.18), 0.9))
@@ -174,6 +183,10 @@ LIGHTS = (((-0.6, -0.8, 0.5), 45, 0.8), ((0.9, -0.5, 0.1), 12, 0.8), ((0.0, 0.9,
 if "--portrait" in argv:
     # low-key: one softbox high left, a thin hair light behind
     LIGHTS = (((-0.75, -0.85, 0.42), 16, 0.45), ((0.9, -0.7, -0.1), 0.3, 0.6), ((-0.5, 0.8, 0.4), 14, 0.4))
+    w.node_tree.nodes["Background"].inputs[1].default_value = 0.01
+if "--softlight" in argv:
+    # larger, softer key a little higher, weak frontal fill, thin back light
+    LIGHTS = (((-0.70, -0.85, 0.62), 40, 0.95), ((0.55, -1.0, 0.10), 2.2, 1.1), ((-0.5, 0.8, 0.4), 14, 0.4))
     w.node_tree.nodes["Background"].inputs[1].default_value = 0.01
 if cam_mode == "portrait":
     c.data.sensor_fit = "VERTICAL"; c.data.sensor_height = 24.0; c.data.lens = 12.0 / math.tan(math.radians(7.0))

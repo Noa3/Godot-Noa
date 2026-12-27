@@ -157,12 +157,18 @@ func plain(color: Color, rough: float, spec := 0.5) -> BaseMaterial3D:
 	return m
 
 func cloth() -> BaseMaterial3D:
-	# Dark wool shirt: rough, with a little rim for the fibre fuzz.
-	var m := plain(Color(0.075, 0.068, 0.06), 0.95, 0.2)
+	# Dark linen/wool shirt: rough, with a little rim for the fibre fuzz; a plain-weave texture when the asset folder has one (UV in metres, 2 cm tile).
+	var m := plain(Color(0.17, 0.15, 0.13) if has_tex("cloth_albedo.png") else Color(0.075, 0.068, 0.06), 0.95, 0.2)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.rim_enabled = true
 	m.rim = 0.4
 	m.rim_tint = 0.2
+	if has_tex("cloth_albedo.png"):
+		m.albedo_texture = tex("cloth_albedo.png")
+		m.normal_enabled = true
+		m.normal_texture = tex("cloth_normal.png", true, true)
+		m.normal_scale = 0.8
+		m.uv1_scale = Vector3(50, 50, 1)
 	return m
 
 func teeth() -> BaseMaterial3D:

@@ -39,6 +39,16 @@ static func apply(kind: String, root: Node3D, env: Environment, exposure: float)
 			_area(root, Vector3(-0.75, 1.2, 0.85), c, Vector2(0.45, 0.45), 1.6, Color(1.0, 0.95, 0.88))
 			_area(root, Vector3(0.9, 0.7, 0.8), c, Vector2(0.6, 0.6), 0.0, Color(0.8, 0.88, 1.0), false)
 			_area(root, Vector3(-0.5, 1.15, -0.8), c, Vector2(0.2, 0.5), 1.1, Color(1.0, 1.0, 1.0), false)   # back light: its surface must not show behind the head in the three-quarter view
+		"portrait_soft":
+			# Same low-key room as "portrait", but a larger softbox a little higher and a weak frontal fill (for the frontal view).
+			env.background_mode = Environment.BG_COLOR
+			env.background_color = Color(0.016, 0.018, 0.024)
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env.ambient_light_color = Color(0.5, 0.5, 0.55)
+			env.ambient_light_energy = 0.0004
+			_area(root, Vector3(-0.70, 1.40, 0.85), c, Vector2(0.95, 0.95), 4.0, Color(1.0, 0.95, 0.88))
+			_area(root, Vector3(0.55, 0.88, 1.0), c, Vector2(1.1, 1.1), 0.22, Color(0.8, 0.88, 1.0), false)
+			_area(root, Vector3(-0.5, 1.15, -0.8), c, Vector2(0.2, 0.5), 1.1, Color(1.0, 1.0, 1.0), false)
 		"window":
 			# Overcast daylight through a tall window on the left, a dim room, warm bounce from the right.
 			env.background_mode = Environment.BG_COLOR
@@ -59,4 +69,4 @@ static func apply(kind: String, root: Node3D, env: Environment, exposure: float)
 			_area(root, Vector3(0.9, 1.0, -0.6), c, Vector2(0.4, 1.0), 4.0, Color(0.55, 0.7, 1.0), false)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	# studio/window/lamp light energies were written for exposure ~0.09 (round 4: blown out at 1.0); portrait is already calibrated
-	env.tonemap_exposure = exposure * (1.0 if kind == "portrait" else 0.09)
+	env.tonemap_exposure = exposure * (1.0 if kind.begins_with("portrait") else 0.09)

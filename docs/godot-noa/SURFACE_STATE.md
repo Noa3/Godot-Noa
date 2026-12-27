@@ -112,6 +112,12 @@ export that does not use the class (`can_disable_if_unused`).
 - Look of the water (follow-up): the include's water is the wet ground below it, darker with depth, roughness 0.03; materials set `SPECULAR = mix(0.5, 1.0, surface_state_water(s))` to get a real reflection (the test scene has a sky). Water thinner than about 6 mm reads as a wet film, so the walls and rim of a print stay above the water line; the flat normal fades in over a few millimetres. Ground within about 8 cm of standing water is wetter (`SurfaceState.halo`).
 - Pictures (v3 is the current one): `prints_dirt_dry_wet_v3.jpg`, `prints_sand_dry_wet_v3.jpg`, earlier `prints_dirt_dry_wet_v2.jpg`, `prints_sand_dry_wet_v2.jpg`: after 45 s of rain at 0.5, the prints and tyre tracks hold water, the flat ground does not.
 
+## Stage 3: decal_kit and wind_kit
+
+- `DecalTrail3D` (decal_kit): with a map in the scene and flat ground inside its window, footprints (boot stamp, `flatten`, tread) and track pieces (`stamp_line`) go into the map instead of decals: real depth, mud, water, no decal budget. Outside the window, on walls and slopes, with `use_surface_state = false`, in builds without the module, and for ribbon trails, nothing changes. Test: `misc/noa/packages/decal_kit/tests/state.gd` (needs the module build; the existing `tests/run.gd` still passes with the stock engine).
+- `wind_grass_trampled.gdshader` (wind_kit): like `wind_grass.gdshader`, plus blades lie down where the map's plant stand is low (each towards its own direction) and look paler. Prints and tracks set `flatten` (the trail hook does by default); plants stand up again with the map's `regrow`. Needs the include saved with `save_shader_include`. Test: `-- grass <out> <wind_kit dir>`.
+- Not done: `DecalPuddles3D` still follows the weather scalar (the map's water would replace it, but its puddles are decals on fixed spots); foliage of the terrain module (stage 2b).
+
 ## Tests
 
 Build a template with the module (`scons target=template_debug disable_path_overrides=no module_surface_state_enabled=yes ...`), then in `modules/surface_state/tests/project`:
@@ -124,4 +130,4 @@ On lavapipe (no GPU): `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvf
 
 ## Not in stage 1 (next stages)
 
-Hooks in terrain and foliage (stage 2b; they live on branches that are not merged yet), decal_kit trails and wind kit (stage 3), snow accumulation, melt and saving the map (stage 4); dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).
+Hooks in terrain and foliage (stage 2b; they live on branches that are not merged yet), decal_kit trails and wind kit snow accumulation, melt and saving the map (stage 4); dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).

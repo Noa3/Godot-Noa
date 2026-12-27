@@ -33,6 +33,7 @@ Fertig zum Benutzen:
 
 - `wind_grass.gdshader`: Gras, Blumen, kleine Pflanzen. Jedes Blatt **dreht** sich um die Wurzel, ein Sturm legt das Gras flach und dehnt es nie. Funktioniert mit MultiMesh (die Wurzel kommt aus der Instanz). Das Mesh steht auf y = 0, die Spitze auf `blade_height`.
 - `wind_tree.gdshader`: Bäume und Büsche. Der ganze Baum biegt sich als eines (die Strömung wird am Ursprung des Baums gelesen, so läuft eine Böe Baum für Baum durch den Wald), die Blätter flattern obendrauf. `flutter = 0` für Stamm und Äste.
+- `wind_grass_trampled.gdshader`: wie `wind_grass.gdshader`, aber Gras, über das jemand gelaufen oder gefahren ist, legt sich flach (liest den Pflanzenstand der `SurfaceStateMap` aus dem Engine-Modul `surface_state`; die Karte lässt die Pflanzen langsam wieder aufstehen). Einmal `SurfaceStateMap.save_shader_include("res://surface_state.gdshaderinc")` aufrufen. Ohne Karte bleibt das Gras aufrecht; in Builds ohne das Modul `wind_grass.gdshader` nehmen.
 
 Für eigene Shader:
 

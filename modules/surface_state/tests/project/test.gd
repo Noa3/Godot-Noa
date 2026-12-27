@@ -3,6 +3,7 @@ extends Node3D
 ##   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot --rendering-driver vulkan --path . -- unit
 ##   ... -- picture /tmp/out        (writes boot_fine.png, boot_coarse.png: a boot print and a tyre track, lit)
 ##   ... -- ground /tmp/out /tmp/textures dirt,sand   (prints on a material: <name>_albedo/_normal/_orm.png in the folder; writes dry and wet pictures)
+##   ... -- grass /tmp/out misc/noa/packages/wind_kit/addons/wind_kit   (trampled grass of the wind kit; writes grass_*.png)
 ##   ... -- weather /tmp/out        (needs the weather module too: SurfaceWeather reading the map; writes weather_*.png)
 ## `unit` prints ok/FAIL lines and "SURFACE STATE TESTS DONE, failures: N".
 
@@ -53,6 +54,8 @@ func _ready() -> void:
 		await picture(args[1] if args.size() > 1 else "/tmp/ss_out")
 	elif mode == "ground":
 		await ground(args[1], args[2], args[3] if args.size() > 3 else "dirt,sand")
+	elif mode == "grass":
+		await grass(args[1], args[2])
 	elif mode == "weather":
 		await weather(args[1] if args.size() > 1 else "/tmp/ss_out")
 	else:
@@ -485,3 +488,90 @@ func ground(out_dir: String, tex_dir: String, names: String) -> void:
 			m.get_parent().queue_free()
 			await get_tree().process_frame
 	print("ground pictures written to ", out_dir)
+
+## The wind kit's trampled grass shader: grass lies down along a path of prints and a tyre track.
+func grass(out_dir: String, wind_dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	SurfaceStateMap.save_shader_include("res://surface_state.gdshaderinc")
+	DirAccess.make_dir_recursive_absolute("user://wk")
+	for f in ["wind_global.gdshaderinc", "wind_grass_trampled.gdshader"]:
+		var src := FileAccess.get_file_as_string(wind_dir.path_join(f))
+		var dst := FileAccess.open("user://wk/" + f, FileAccess.WRITE)
+		dst.store_string(src)
+		dst.close()
+	var gp := {"wind_direction": ["vec3", Vector3(1, 0, 0.2).normalized()], "wind_strength": ["float", 0.4], "wind_time": ["float", 3.0], "wind_turbulence": ["float", 0.3], "wind_gust_wavelength": ["float", 30.0], "wind_gust_speed": ["float", 6.0], "wind_gustiness": ["float", 0.4]}
+	for k in gp:
+		RenderingServer.global_shader_parameter_add(k, RenderingServer.GLOBAL_VAR_TYPE_VEC3 if gp[k][0] == "vec3" else RenderingServer.GLOBAL_VAR_TYPE_FLOAT, gp[k][1])
+	await get_tree().process_frame
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky.sky_material = ProceduralSkyMaterial.new()
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-35, 55, 0)
+	add_child(sun)
+	var ground := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(12, 12)
+	ground.mesh = pm
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(0.25, 0.2, 0.12)
+	ground.material_override = gm
+	add_child(ground)
+	# A tuft: three crossed blades, root at y = 0, tip at y = 0.6.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for b in 3:
+		var a := b * PI / 3.0
+		var d := Vector3(cos(a), 0, sin(a)) * 0.05
+		for v in [-d, d, Vector3(0, 0.6, 0)]:
+			st.add_vertex(v)
+	var tuft := st.commit()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = tuft
+	mm.instance_count = 5000
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in mm.instance_count:
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(rng.randf_range(-3, 3), 0, rng.randf_range(-3, 3))))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	var mat := ShaderMaterial.new()
+	mat.shader = load("user://wk/wind_grass_trampled.gdshader")
+	mmi.material_override = mat
+	check(mat.shader.code.length() > 0, "the grass shader loaded")
+	add_child(mmi)
+	var cam := Camera3D.new()
+	cam.fov = 50
+	add_child(cam)
+	cam.current = true
+	get_window().size = Vector2i(900, 560)
+	cam.position = Vector3(0.0, 5.2, 2.2)
+	cam.look_at(Vector3(0.0, 0.0, 0.0))
+	var m := make_map(true, false, 512)
+	await wait_ready(m)
+	await shot(cam, out_dir.path_join("grass_untouched.png"))
+	m.stamp_line(Vector3(-2.5, 0, -0.6), Vector3(2.5, 0, -0.5), 0.2, 0.02, {"tread_period": 0.04, "tread_depth": 0.5, "flatten": 1.0, "fade": 0.0})
+	for i in 10:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		m.stamp(Vector3(-2.2 + i * 0.45, 0, 0.5 + 0.1 * side), 0.0, 0.14, 0.055, 0.012, SurfaceStateMap.PATTERN_BOOT, {"flatten": 1.0})
+	m.flush()
+	await shot(cam, out_dir.path_join("grass_trampled.png"))
+	cam.position = Vector3(0.0, 7.0, 0.01)
+	cam.look_at(Vector3.ZERO)
+	await shot(cam, out_dir.path_join("grass_top.png"))
+	check_stand(m)
+	print("grass pictures written to ", out_dir)
+
+func check_stand(m: SurfaceStateMap) -> void:
+	var imgs := read(m, 1)
+	var on_track := at(m, imgs, 1, 1, 0.0, -0.55).b
+	var off := at(m, imgs, 1, 1, 0.0, 1.5).b
+	check(on_track < 0.3 and off > 0.99, "plant stand: on the track %.2f, beside it %.2f" % [on_track, off])
+	print("SURFACE STATE GRASS TESTS DONE, failures: %d" % failures)

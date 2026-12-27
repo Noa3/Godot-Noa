@@ -483,7 +483,6 @@ void RenderRaytracing::initialize(RenderForwardClustered *p_owner) {
 	bindless_block->initialize(RD::get_singleton());
 #ifdef RT_VALIDATION_ENABLED
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/strict_validation"), false);
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/scene_request_test"), false);
 #endif
 
 	// Initialize merged MultiMesh BLAS compute shader.

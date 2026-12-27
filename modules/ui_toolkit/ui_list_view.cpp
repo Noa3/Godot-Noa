@@ -120,6 +120,10 @@ void ListView::_scrolled(double p_value) {
 }
 
 Control *ListView::_make_element() {
+	return _make_element_impl();
+}
+
+Control *ListView::_make_element_impl() {
 	Control *element = nullptr;
 	if (make_item_callable.is_valid()) {
 		Variant result = make_item_callable.callv(Array());
@@ -168,7 +172,7 @@ void ListView::_resize_pool(int p_size) {
 void ListView::_unbind_row(Row &r_row) {
 	if (r_row.index >= 0 && unbind_item_callable.is_valid() && r_row.element != nullptr) {
 		Array args;
-		args.push_back(r_row.element);
+		args.push_back(_content_of(r_row.element));
 		args.push_back(r_row.index);
 		unbind_item_callable.callv(args);
 	}
@@ -189,12 +193,13 @@ void ListView::_bind_row(Row &r_row, int p_index) {
 	Binding::set_data_source(r_row.element, item);
 	if (bind_item_callable.is_valid()) {
 		Array args;
-		args.push_back(r_row.element);
+		args.push_back(_content_of(r_row.element));
 		args.push_back(p_index);
 		bind_item_callable.callv(args);
-	} else if (Label *label = Object::cast_to<Label>(r_row.element)) {
+	} else if (Label *label = Object::cast_to<Label>(_content_of(r_row.element))) {
 		label->set_text(String(item));
 	}
+	_row_bound(r_row.element, p_index);
 	_style_row(r_row);
 	if (r_row.element->is_inside_tree()) {
 		Binding::update(r_row.element);

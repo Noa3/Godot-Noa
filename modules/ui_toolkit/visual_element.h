@@ -51,6 +51,11 @@ class VisualElement : public Container {
 	Color background_tint = Color(1, 1, 1, 1);
 	UITK::BackgroundScale background_scale = UITK::BG_STRETCH_TO_FILL;
 	Vector4 background_border; // border widths, used to inset the image
+	UITK::BackgroundSizeMode background_size_mode = UITK::BGSIZE_NONE;
+	UITK::Length background_size[2];
+	UITK::Length background_position[2];
+	bool background_repeat[2] = { false, false };
+	void _draw_background_image(const Rect2 &p_inner);
 	bool restyle_queued = false;
 	bool layout_in_progress = false;
 

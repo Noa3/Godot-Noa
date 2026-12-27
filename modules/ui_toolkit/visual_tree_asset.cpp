@@ -32,6 +32,8 @@
 
 #include "ui_binding.h"
 #include "ui_list_view.h"
+#include "ui_min_max_slider.h"
+#include "ui_tree_view.h"
 #include "ui_style_engine.h"
 
 #include "core/io/resource_loader.h"
@@ -230,6 +232,15 @@ static void _hook_states(Control *p_control, VisualElement *p_state_root) {
 	}
 }
 
+static bool _is_labeled_field(const String &p_tag) {
+	for (const char *tag : { "TextField", "Slider", "SliderInt", "MinMaxSlider", "DropdownField", "EnumField", "IntegerField", "LongField", "FloatField", "DoubleField" }) {
+		if (p_tag == tag) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // Creates the Godot control for one UXML tag. p_content receives the control that takes the children (usually the
 // element itself; for ScrollView and Foldout an inner VisualElement).
 static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const String &p_tag, const HashMap<String, String> &p_attrs, Control *&r_content, Vector<String> &r_warnings, const String &p_base_dir) {
@@ -276,9 +287,6 @@ static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const Strin
 			}
 			c = e;
 		}
-		if (has("label")) {
-			r_warnings.push_back("The 'label' attribute of TextField is not supported yet");
-		}
 	} else if (p_tag == "Toggle") {
 		CheckBox *cb = memnew(CheckBox);
 		cb->set_text(attr("label", attr("text")));
@@ -298,9 +306,14 @@ static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const Strin
 		s->set_step(is_int ? 1.0 : 0.0);
 		s->set_value_no_signal(attr("value", "0").to_float());
 		c = s;
-		if (has("label")) {
-			r_warnings.push_back("The 'label' attribute of Slider is not supported yet");
-		}
+	} else if (p_tag == "MinMaxSlider") {
+		MinMaxSlider *mm = memnew(MinMaxSlider);
+		const float low = attr("low-limit", "0").to_float();
+		const float high = attr("high-limit", "10").to_float();
+		mm->set_low_limit(low);
+		mm->set_high_limit(high);
+		mm->set_value_no_signal(Vector2(attr("min-value", String::num(low)).to_float(), attr("max-value", String::num(high)).to_float()));
+		c = mm;
 	} else if (p_tag == "ProgressBar") {
 		ProgressBar *pb = memnew(ProgressBar);
 		pb->set_min(attr("low-value", "0").to_float());
@@ -354,9 +367,6 @@ static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const Strin
 		sb->set_value_no_signal(attr("value", "0").to_float());
 		sb->set_editable(!_attr_bool(attr("readonly"), false));
 		c = sb;
-		if (has("label")) {
-			r_warnings.push_back(vformat("The 'label' attribute of %s is not supported yet", p_tag));
-		}
 	} else if (p_tag == "EnumField") {
 		OptionButton *ob = memnew(OptionButton);
 		for (const String &choice : attr("choices").split(",", false)) {
@@ -419,6 +429,13 @@ static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const Strin
 			}
 		}
 		c = lv;
+	} else if (p_tag == "TreeView") {
+		TreeView *tv = memnew(TreeView);
+		tv->set_fixed_item_height(attr("fixed-item-height", "22").to_float());
+		const String selection = attr("selection-type", "Single").to_lower();
+		tv->set_selection_type(selection == "none" ? ListView::SELECTION_NONE : (selection == "multiple" ? ListView::SELECTION_MULTIPLE : ListView::SELECTION_SINGLE));
+		tv->set_show_alternating_row_backgrounds(attr("show-alternating-row-backgrounds", "None").to_lower() != "none");
+		c = tv;
 	} else if (p_tag == "Image") {
 		TextureRect *tr = memnew(TextureRect);
 		const String source = attr("image", attr("sprite", attr("src")));
@@ -541,12 +558,29 @@ Control *VisualTreeAsset::_build_element(int p_index, Control *p_parent_content,
 	c->set_meta(META_ASSET, (uint64_t)get_instance_id());
 	c->set_meta(META_NODE, p_index);
 #endif
-	if (node.tag == "RadioButton" && p_parent_content->has_meta("_uitk_radio_group")) {
+	// A `label` puts a Label in front of the field, like Unity's BaseField. The field control keeps its name, classes and
+	// style, so Q<TextField>("x") still returns the input; a plain row VisualElement (type BaseField) holds both.
+	Control *host = p_parent_content;
+	if (attrs.has("label") && !attrs["label"].is_empty() && _is_labeled_field(node.tag)) {
+		VisualElement *row = memnew(VisualElement);
+		Element::set_type(row, "BaseField");
+		Element::add_class(row, "unity-base-field");
+		Label *caption = memnew(Label);
+		caption->set_text(attrs["label"]);
+		caption->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		Element::set_type(caption, "Label");
+		Element::add_class(caption, "unity-base-field__label");
+		row->add_child(caption);
+		Element::add_class(c, "unity-base-field__input");
+		p_parent_content->add_child(row);
+		_hook_states(row, p_state_root);
+		host = row;
+	} else if (node.tag == "RadioButton" && p_parent_content->has_meta("_uitk_radio_group")) {
 		if (CheckBox *radio = Object::cast_to<CheckBox>(c)) {
 			radio->set_button_group(Ref<ButtonGroup>(p_parent_content->get_meta("_uitk_radio_group")));
 		}
 	}
-	p_parent_content->add_child(c);
+	host->add_child(c);
 	_hook_states(c, p_state_root);
 	_build_children(p_index, c, content, p_overrides, p_state_root);
 	return c;

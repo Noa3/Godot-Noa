@@ -79,6 +79,13 @@ void UIComputedStyle::copy_from(const UIComputedStyle &p_other) {
 	background_tint = p_other.background_tint;
 	background_image = p_other.background_image;
 	background_scale = p_other.background_scale;
+	background_size_mode = p_other.background_size_mode;
+	background_position_set = p_other.background_position_set;
+	for (int i = 0; i < 2; i++) {
+		background_size[i] = p_other.background_size[i];
+		background_position[i] = p_other.background_position[i];
+		background_repeat[i] = p_other.background_repeat[i];
+	}
 	opacity = p_other.opacity;
 	for (int i = 0; i < 2; i++) {
 		translate[i] = p_other.translate[i];
@@ -332,6 +339,7 @@ static const char *const KNOWN_PROPERTIES[] = {
 	"overflow", "-unity-overflow-clip-box", "opacity", "visibility", "display",
 	"color", "-unity-font", "-unity-font-definition", "font-size", "-unity-font-style", "-unity-text-align",
 	"white-space", "letter-spacing", "word-spacing", "cursor",
+	"background-size", "background-position", "background-position-x", "background-position-y", "background-repeat",
 	"translate", "rotate", "scale", "transform-origin",
 	"transition", "transition-property", "transition-duration", "transition-delay", "transition-timing-function",
 	"text-shadow", "-unity-text-outline", "-unity-text-outline-color", "-unity-text-outline-width", "text-overflow",
@@ -883,6 +891,100 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 			r_style.background_scale = BG_SCALE_TO_FIT;
 		} else {
 			return fail(String());
+		}
+		return true;
+	}
+	if (p == "background-size") {
+		if (lower == "auto") {
+			r_style.background_size_mode = BGSIZE_AUTO;
+		} else if (lower == "contain") {
+			r_style.background_size_mode = BGSIZE_CONTAIN;
+		} else if (lower == "cover") {
+			r_style.background_size_mode = BGSIZE_COVER;
+		} else {
+			Length a, b;
+			if (parts.is_empty() || parts.size() > 2 || !parse_length(parts[0], a) || (parts.size() == 2 && !parse_length(parts[1], b))) {
+				return fail(String());
+			}
+			if (parts.size() == 1) {
+				b = Length(); // auto: keeps the aspect ratio
+			}
+			r_style.background_size_mode = BGSIZE_LENGTH;
+			r_style.background_size[0] = a;
+			r_style.background_size[1] = b;
+		}
+		return true;
+	}
+	if (p == "background-position" || p == "background-position-x" || p == "background-position-y") {
+		const bool only_x = p == "background-position-x";
+		const bool only_y = p == "background-position-y";
+		if (parts.is_empty() || parts.size() > 2 || (parts.size() > 1 && (only_x || only_y))) {
+			return fail(String());
+		}
+		Length out[2] = { Length::percent(50), Length::percent(50) };
+		bool set[2] = { false, false };
+		for (int i = 0; i < parts.size(); i++) {
+			const String k = parts[i].to_lower();
+			Length l;
+			int axis = -1;
+			if (k == "left" || k == "right") {
+				axis = 0;
+				l = Length::percent(k == "left" ? 0 : 100);
+			} else if (k == "top" || k == "bottom") {
+				axis = 1;
+				l = Length::percent(k == "top" ? 0 : 100);
+			} else if (k == "center") {
+				l = Length::percent(50);
+			} else if (!parse_length(k, l) || !l.is_definite()) {
+				return fail(String());
+			}
+			if (only_x) {
+				axis = 0;
+			} else if (only_y) {
+				axis = 1;
+			} else if (axis < 0) {
+				axis = set[0] ? 1 : 0;
+			}
+			if (set[axis]) {
+				return fail(String());
+			}
+			out[axis] = l;
+			set[axis] = true;
+		}
+		if (!only_x && !only_y) {
+			// A single keyword or length sets one axis and centers the other (a single length sets x).
+			r_style.background_position[0] = out[0];
+			r_style.background_position[1] = out[1];
+		} else if (only_x) {
+			r_style.background_position[0] = out[0];
+		} else {
+			r_style.background_position[1] = out[1];
+		}
+		r_style.background_position_set = true;
+		if (r_style.background_size_mode == BGSIZE_NONE) {
+			r_style.background_size_mode = BGSIZE_AUTO;
+		}
+		return true;
+	}
+	if (p == "background-repeat") {
+		if (lower == "repeat") {
+			r_style.background_repeat[0] = r_style.background_repeat[1] = true;
+		} else if (lower == "no-repeat") {
+			r_style.background_repeat[0] = r_style.background_repeat[1] = false;
+		} else if (lower == "repeat-x") {
+			r_style.background_repeat[0] = true;
+			r_style.background_repeat[1] = false;
+		} else if (lower == "repeat-y") {
+			r_style.background_repeat[0] = false;
+			r_style.background_repeat[1] = true;
+		} else if (parts.size() == 2 && (parts[0].to_lower() == "repeat" || parts[0].to_lower() == "no-repeat") && (parts[1].to_lower() == "repeat" || parts[1].to_lower() == "no-repeat")) {
+			r_style.background_repeat[0] = parts[0].to_lower() == "repeat";
+			r_style.background_repeat[1] = parts[1].to_lower() == "repeat";
+		} else {
+			return fail(String());
+		}
+		if (r_style.background_size_mode == BGSIZE_NONE) {
+			r_style.background_size_mode = BGSIZE_AUTO;
 		}
 		return true;
 	}

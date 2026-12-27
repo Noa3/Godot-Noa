@@ -106,7 +106,9 @@ void VisualElement::_notification(int p_what) {
 				}
 				const Rect2 inner(Point2(background_border.x, background_border.y), rect.size - Size2(background_border.x + background_border.z, background_border.y + background_border.w));
 				const Size2 tex = background_texture->get_size();
-				if (inner.size.x > 0 && inner.size.y > 0 && tex.x > 0 && tex.y > 0) {
+				if (inner.size.x > 0 && inner.size.y > 0 && tex.x > 0 && tex.y > 0 && background_size_mode != BGSIZE_NONE) {
+					_draw_background_image(inner);
+				} else if (inner.size.x > 0 && inner.size.y > 0 && tex.x > 0 && tex.y > 0) {
 					switch (background_scale) {
 						case BG_STRETCH_TO_FILL: {
 							draw_texture_rect(background_texture, inner, false, background_tint);
@@ -141,6 +143,16 @@ void VisualElement::_style_changed(const UIComputedStyle &p_style) {
 		}
 	}
 	background_tint = p_style.background_tint;
+	background_size_mode = p_style.background_size_mode;
+	for (int i = 0; i < 2; i++) {
+		background_size[i] = p_style.background_size[i];
+		background_position[i] = p_style.background_position[i];
+		background_repeat[i] = p_style.background_repeat[i];
+	}
+	if (!p_style.background_position_set) {
+		// CSS default would be 0% 0%; Unity centers an image that is not stretched, so center by default.
+		background_position[0] = background_position[1] = Length::percent(50);
+	}
 	background_scale = p_style.background_scale;
 	background_border = Vector4(p_style.border_width[0], p_style.border_width[1], p_style.border_width[2], p_style.border_width[3]);
 
@@ -180,6 +192,69 @@ void VisualElement::_style_changed(const UIComputedStyle &p_style) {
 	update_minimum_size();
 	queue_sort();
 	queue_redraw();
+}
+
+// background-size, -position and -repeat. The image is placed inside the border box minus the border, repeated on the
+// requested axes and cut off at the edge of the box, as in CSS.
+void VisualElement::_draw_background_image(const Rect2 &p_inner) {
+	const Size2 tex = background_texture->get_size();
+	Size2 size = tex;
+	switch (background_size_mode) {
+		case BGSIZE_CONTAIN: {
+			const float k = MIN(p_inner.size.x / tex.x, p_inner.size.y / tex.y);
+			size = tex * k;
+		} break;
+		case BGSIZE_COVER: {
+			const float k = MAX(p_inner.size.x / tex.x, p_inner.size.y / tex.y);
+			size = tex * k;
+		} break;
+		case BGSIZE_LENGTH: {
+			const bool w = background_size[0].is_definite();
+			const bool h = background_size[1].is_definite();
+			const float width = w ? background_size[0].resolve(p_inner.size.x) : 0.0f;
+			const float height = h ? background_size[1].resolve(p_inner.size.y) : 0.0f;
+			if (w && h) {
+				size = Size2(width, height);
+			} else if (w) {
+				size = Size2(width, width * tex.y / tex.x);
+			} else if (h) {
+				size = Size2(height * tex.x / tex.y, height);
+			}
+		} break;
+		default:
+			break;
+	}
+	if (size.x < 1.0f || size.y < 1.0f) {
+		return;
+	}
+	// Position: a percentage aligns that point of the image with the same point of the box.
+	const Vector2 free = p_inner.size - size;
+	Vector2 origin = p_inner.position + Vector2(background_position[0].unit == Length::PERCENT ? free.x * background_position[0].value / 100.0f : background_position[0].resolve(0),
+												 background_position[1].unit == Length::PERCENT ? free.y * background_position[1].value / 100.0f : background_position[1].resolve(0));
+	int nx_before = 0, nx_after = 0, ny_before = 0, ny_after = 0;
+	if (background_repeat[0]) {
+		nx_before = (int)Math::ceil((origin.x - p_inner.position.x) / size.x);
+		nx_after = (int)Math::ceil((p_inner.get_end().x - (origin.x + size.x)) / size.x);
+	}
+	if (background_repeat[1]) {
+		ny_before = (int)Math::ceil((origin.y - p_inner.position.y) / size.y);
+		ny_after = (int)Math::ceil((p_inner.get_end().y - (origin.y + size.y)) / size.y);
+	}
+	if ((nx_before + nx_after + 1) * (ny_before + ny_after + 1) > 4096) {
+		return; // A tile size that small would stall the draw.
+	}
+	for (int ty = -ny_before; ty <= ny_after; ty++) {
+		for (int tx = -nx_before; tx <= nx_after; tx++) {
+			const Rect2 tile(origin + Vector2(tx * size.x, ty * size.y), size);
+			const Rect2 visible = tile.intersection(p_inner);
+			if (visible.size.x <= 0 || visible.size.y <= 0) {
+				continue;
+			}
+			const Vector2 k = tex / size;
+			const Rect2 source(Point2((visible.position.x - tile.position.x) * k.x, (visible.position.y - tile.position.y) * k.y), visible.size * k);
+			draw_texture_rect_region(background_texture, visible, source, background_tint);
+		}
+	}
 }
 
 void VisualElement::request_layout() {

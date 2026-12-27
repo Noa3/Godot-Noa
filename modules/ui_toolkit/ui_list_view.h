@@ -85,8 +85,7 @@ private:
 	void _bind_row(Row &r_row, int p_index);
 	void _unbind_row(Row &r_row);
 	void _style_row(Row &r_row);
-	Control *_make_element();
-	int _index_at(const Point2 &p_position) const;
+	Control *_make_element_impl();
 	void _select_with_modifiers(int p_index, bool p_ctrl, bool p_shift);
 	void _set_selection(const HashSet<int> &p_selection, bool p_emit);
 	void _move_cursor(int p_delta, bool p_shift);
@@ -96,6 +95,15 @@ private:
 protected:
 	void _notification(int p_what);
 	static void _bind_methods();
+
+	// Hooks for subclasses such as TreeView that wrap every row in their own element. `_make_element` creates the
+	// element of a row (the user's make_item content by default), `_content_of` returns the part that the user's
+	// bind_item/unbind_item callables receive and `_row_bound` runs after the row was bound to an index.
+	virtual Control *_make_element();
+	virtual Control *_content_of(Control *p_element) const { return p_element; }
+	virtual void _row_bound(Control *p_element, int p_index) {}
+	Control *_make_content_element() { return _make_element_impl(); }
+	int _index_at(const Point2 &p_position) const;
 
 public:
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;

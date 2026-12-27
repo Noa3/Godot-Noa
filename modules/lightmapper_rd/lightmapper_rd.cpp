@@ -1807,7 +1807,12 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 	print_verbose(String("Lightmapper: tracing with ") + (ray_query.enabled ? "hardware ray queries." : "the compute grid."));
 
 	compute_shader.instantiate();
-	err = compute_shader->parse_versions_from_text(lm_compute_shader_glsl, defines);
+	// Ray queries need GLSL 4.60; the normal variants stay as they were (GLSL 4.50, no ray tracing extension).
+	String compute_source = lm_compute_shader_glsl;
+	if (ray_query.enabled) {
+		compute_source = compute_source.replace("#version 450", "#version 460");
+	}
+	err = compute_shader->parse_versions_from_text(compute_source, defines);
 	if (err != OK) {
 		FREE_TEXTURES
 		FREE_BUFFERS

@@ -65,7 +65,7 @@ has its own local rendering device, so the scene acceleration structure of the r
 cannot be shared; it only uses the same acceleration-structure calls of `RenderingDevice`. With the setting on and
 `SUPPORTS_RAY_QUERY` true, `LightmapperRD` builds one BLAS from the triangles it already has (positions and an index
 buffer in the order of the triangle buffer, so a primitive index is a triangle index), one TLAS with one instance, and
-compiles `lm_compute.glsl` with `USE_RAY_QUERY` (GLSL 4.60, `GL_EXT_ray_query`). `trace_ray()` then asks the hardware
+compiles `lm_compute.glsl` with `USE_RAY_QUERY` (GLSL 4.60 and `GL_EXT_ray_query`, only in that variant; the normal variants stay GLSL 4.50 without the extension). `trace_ray()` then asks the hardware
 for the candidates and keeps the rules of the grid traversal (bias, a front face wins over a back face in the same
 plane, culling only decides front or back); shadow rays end at the first hit. Without support, or if building the
 structure fails, nothing changes: the grid and clusters stay and the bake runs as before (`--verbose` prints which

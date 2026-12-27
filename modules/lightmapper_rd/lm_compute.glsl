@@ -10,7 +10,7 @@ pack_coeffs = "#define MODE_PACK_L1_COEFFS";
 
 #[compute]
 
-#version 460
+#version 450
 
 #VERSION_DEFINES
 

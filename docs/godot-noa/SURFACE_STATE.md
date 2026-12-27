@@ -109,7 +109,8 @@ export that does not use the class (`can_disable_if_unused`).
 - `evaporation` default is 0.00004 m/s (it was 0.0002), so a few millimetres of water last minutes.
 - Standing water is drawn flat and mirror-like whatever lies under it (the include flattens the normal).
 - Wetness is not even: noise of the position, and `apply_surface_state(s, albedo, roughness, height01)` makes hollows wetter than tops when the material gives its height (0 low, 1 high). Soaked ground is wet everywhere.
-- Pictures: `prints_dirt_dry_wet_v2.jpg`, `prints_sand_dry_wet_v2.jpg`: after 45 s of rain at 0.5, the prints and tyre tracks hold water, the flat ground does not.
+- Look of the water (follow-up): the include's water is the wet ground below it, darker with depth, roughness 0.03; materials set `SPECULAR = mix(0.5, 1.0, surface_state_water(s))` to get a real reflection (the test scene has a sky). Water thinner than about 6 mm reads as a wet film, so the walls and rim of a print stay above the water line; the flat normal fades in over a few millimetres. Ground within about 8 cm of standing water is wetter (`SurfaceState.halo`).
+- Pictures (v3 is the current one): `prints_dirt_dry_wet_v3.jpg`, `prints_sand_dry_wet_v3.jpg`, earlier `prints_dirt_dry_wet_v2.jpg`, `prints_sand_dry_wet_v2.jpg`: after 45 s of rain at 0.5, the prints and tyre tracks hold water, the flat ground does not.
 
 ## Tests
 

@@ -395,6 +395,7 @@ void fragment() {
 	apply_surface_state(s, alb, rough, 1.0 - texture(height_tex, uv).r);
 	ALBEDO = alb;
 	ROUGHNESS = rough;
+	SPECULAR = mix(0.5, 1.0, surface_state_water(s));
 	AO = orm.r;
 	NORMAL = surface_state_normal(base, wp, s, VIEW_MATRIX);
 }
@@ -423,7 +424,12 @@ func ground(out_dir: String, tex_dir: String, names: String) -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.32, 0.5, 0.8)
+	sky_mat.sky_horizon_color = Color(0.78, 0.84, 0.92)
+	sky_mat.ground_horizon_color = Color(0.7, 0.68, 0.62)
+	sky_mat.ground_bottom_color = Color(0.45, 0.4, 0.34)
+	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
@@ -463,7 +469,7 @@ func ground(out_dir: String, tex_dir: String, names: String) -> void:
 				m.wet(Vector3(0, 0, 0), 4.0, 1.0)
 			walk(m)
 			if weather == "wet":
-				m.rain = 0.5
+				m.rain = 0.6
 				for i in 45:
 					m.advance(1.0)
 				m.rain = 0.0
@@ -472,7 +478,7 @@ func ground(out_dir: String, tex_dir: String, names: String) -> void:
 			m.flush()
 			for i in 4:
 				await get_tree().process_frame
-			for view in [["wide", Vector3(0.8, 1.5, 2.4), Vector3(0.0, 0, 0.0)], ["near", Vector3(-0.85, 0.7, 1.2), Vector3(-0.85, 0, 0.55)]]:
+			for view in [["wide", Vector3(0.8, 1.5, 2.4), Vector3(0.0, 0, 0.0)], ["near", Vector3(-0.85, 0.42, 1.4), Vector3(-0.85, 0, 0.55)]]:
 				cam.position = view[1]
 				cam.look_at(view[2])
 				await shot(cam, out_dir.path_join("%s_%s_%s.png" % [name, weather, view[0]]))

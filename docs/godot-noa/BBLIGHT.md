@@ -392,12 +392,19 @@ lassen sich dann mit `diff` vergleichen.
 Everything below is off by default (`bblight/enabled`, `dynamic_objects`) or only active with BBLight on, so none of it
 changes an existing project. Measured on the PC unless noted.
 
-- **Thin walls still leak, more than in the cloud.** Closed test room, sun on, mean luminance inside, stock SDFGI
-  to BBLight probe visibility: 0.3 m wall 0.098 to 0.020, 0.2 m 0.128 to 0.063, 0.1 m 0.181 to 0.108 (PR 394
-  @5d617d5fca). Targets were 0.015, 0.05 and 0.08. The cloud reaches 0.0014, 0.0106, 0.0253, but lavapipe filters the
-  3D SDF texture with nearest sampling, so it is no absolute reference. The cause on the PC is not found yet; a GPU
-  ray log (`BBRAYLOG`) and ray-march variants (`BBLIGHT_VARIANT`) exist for debug builds and wait for a PC run.
-  Until fixed, plan with a minimum wall thickness of about 0.3 m at the default 0.2 m cell size.
+- **Thin walls still leak a little.** Closed test room, sun on, mean luminance inside, stock SDFGI to BBLight, measured
+  on the PC with PR 394 @5d617d5fca: 0.3 m wall 0.098 to 0.020, 0.2 m 0.128 to 0.063, 0.1 m 0.181 to 0.108. Cause of
+  the difference between cloud and PC: lavapipe samples 3D textures nearest. With `BBLIGHT_EMU=1` (debug builds,
+  filters by hand) the cloud reproduces the PC within 10 %, so the following was developed there. Two changes on
+  the probe rays, both only with BBLight on: a ray hit counts one cell before the surface (no slipping into a wall one
+  or two cells thick), and the face of a hit that counts is the one that looks at the ray (the light cache stores
+  the share of each face, but in a thin wall the gradient of the field is flat or points to the outer face). Cloud
+  with `BBLIGHT_EMU=1`, stock to old BBLight to new: 0.3 m 0.095 / 0.018 / 0.006, 0.2 m 0.126 / 0.057 / 0.028, 0.1 m
+  0.176 / 0.096 / 0.068. Where walls are thick enough to have no leak, light is not lost: door scene with 0.6 m walls
+  stock 0.0374, new 0.0365; with 1.0 m walls stock 0.0258, new 0.0301. What stays: what the light cache holds for
+  a wall thinner than a voxel cannot be split between its two faces, and the voxelization of an exactly cell-aligned
+  thin wall can have a hole in its middle. For walls of 0.1 m the real answer is the ray-traced probe update (plan:
+  `bblight/rt_probes`). Recommended wall thickness for the default 0.2 m cell: 0.2 m and more.
 - **A moving object blocks light only about 42 % as much as the same static shape** in the PC door test (L-shaped
   object, 385 to 394). Cloud: equal. Cause open.
 - **Bounce from a moving object is 20 to 25 % too weak** (PC sweep over 8 positions: image 0.72, probes 0.80 of a

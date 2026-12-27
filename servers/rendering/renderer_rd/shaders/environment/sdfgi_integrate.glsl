@@ -92,9 +92,11 @@ layout(push_constant, std430) uniform Params {
 
 	vec2 sky_irradiance_border_size;
 	bool store_ambient_texture;
-	// Bit 0: BBLight is on, probes inside geometry see nothing. Bits 1 to 5 are experiments of the debug builds (set by the environment variable
-	// BBLIGHT_VARIANT): 1 hits count at a distance of half a cell, 2 half steps, 3 the hit face is the one that looks at the ray,
-	// 4 the probes show the share of escaping, front and back facing rays instead of light, 5 hits ignore the face weights.
+	// Bit 0: BBLight is on, probes inside geometry see nothing. Bits 1 to 6 (with BBLight on):
+	// 1 hits count at a distance of half a cell, 2 half steps, 3 the hit face is the one that looks at the ray (default on),
+	// 4 the probes show the share of escaping, front and back facing rays instead of light (debug), 5 hits ignore the face weights (debug),
+	// 6 hits count at a distance of one cell (default on). Debug builds can flip each of them with the environment variable BBLIGHT_VARIANT.
+	// Bit 7: debug builds only, filter the 3D textures by hand (BBLIGHT_EMU).
 	uint bblight_flags;
 }
 params;
@@ -229,7 +231,7 @@ void main() {
 	uint hit_cascade = 0;
 	vec3 abs_ray_dir = abs(ray_dir);
 	ray_pos += ray_dir * 1.0 / max(abs_ray_dir.x, max(abs_ray_dir.y, abs_ray_dir.z)) * params.ray_bias / cascades.data[params.cascade].to_cell;
-	float hit_distance = (params.bblight_flags & 2u) != 0u ? 0.5 : 0.05;
+	float hit_distance = (params.bblight_flags & 64u) != 0u ? 1.0 : ((params.bblight_flags & 2u) != 0u ? 0.5 : 0.05);
 	float step_scale = (params.bblight_flags & 4u) != 0u ? 0.5 : 1.0;
 	uint steps = 0;
 	for (uint j = params.cascade; j < params.max_cascades; j++) {
@@ -334,7 +336,7 @@ void main() {
 		uint hit_cascade;
 
 		uint bb = (params.bblight_flags & 1u) != 0u ? params.bblight_flags : 0u;
-		float hit_distance = (bb & 2u) != 0u ? 0.5 : 0.05;
+		float hit_distance = (bb & 64u) != 0u ? 1.0 : ((bb & 2u) != 0u ? 0.5 : 0.05);
 		float step_scale = (bb & 4u) != 0u ? 0.5 : 1.0;
 		float hit_facing = 0.0;
 

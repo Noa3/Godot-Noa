@@ -42,6 +42,12 @@
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/sdf_proxy_registry.h"
 
+#ifndef BBLIGHT_DISABLED
+// Probe rays with BBLight on (bits of sdfgi_integrate.glsl's bblight_flags, shifted down by one): a hit counts one cell before the surface, so a
+// ray cannot slip into a wall that is only a cell or two thick, and the face of the hit that counts is the one that looks at the ray.
+static const uint32_t BBLIGHT_PROBE_RAY_DEFAULTS = 4u | 32u;
+#endif
+
 using namespace RendererRD;
 
 const Vector3i GI::SDFGI::Cascade::DIRTY_ALL = Vector3i(0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF);
@@ -1348,10 +1354,12 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 #ifndef BBLIGHT_DISABLED
 	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled")) {
 		push_constant.bblight_flags |= 1; // Probes inside geometry see nothing.
+		push_constant.bblight_flags |= BBLIGHT_PROBE_RAY_DEFAULTS << 1;
 #ifdef DEBUG_ENABLED
-		// Experiments with the probe rays, chosen per run (see the comment at bblight_flags in sdfgi_integrate.glsl).
+		// Experiments with the probe rays, chosen per run: each bit of BBLIGHT_VARIANT switches that setting from its default to the opposite (see the
+		// comment at bblight_flags in sdfgi_integrate.glsl).
 		static const uint32_t variant = uint32_t(OS::get_singleton()->get_environment("BBLIGHT_VARIANT").to_int());
-		push_constant.bblight_flags |= (variant & 0x3Fu) << 1;
+		push_constant.bblight_flags ^= (variant & 0x3Fu) << 1;
 #endif
 	}
 #endif
@@ -2037,8 +2045,8 @@ void GI::SDFGI::bblight_debug_dump() {
 			const int py = CLAMP(int(Math::round((1.5f * y_mult / cs - org.y) / float(probe_cells))), 0, probe_axis_count - 1);
 			const int pxi = CLAMP(int(Math::round((0.0f / cs - org.x) / float(probe_cells))), 0, probe_axis_count - 1);
 			const int pzi = CLAMP(int(Math::round((0.0f / cs - org.z) / float(probe_cells))), 0, probe_axis_count - 1);
-			const uint32_t variant = uint32_t(OS::get_singleton()->get_environment("BBLIGHT_VARIANT").to_int());
-			const float hit_distance = (variant & 1u) ? 0.5f : 0.05f;
+			const uint32_t variant = BBLIGHT_PROBE_RAY_DEFAULTS ^ uint32_t(OS::get_singleton()->get_environment("BBLIGHT_VARIANT").to_int());
+			const float hit_distance = (variant & 32u) ? 1.0f : ((variant & 1u) ? 0.5f : 0.05f);
 			const float step_scale = (variant & 2u) ? 0.5f : 1.0f;
 			const Vector3 probe_cell = Vector3(pxi, py, pzi);
 			const Vector3 probe = probe_cell * probe_cells;

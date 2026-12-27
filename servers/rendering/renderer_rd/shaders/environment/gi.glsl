@@ -231,10 +231,32 @@ float bblight_sdf(uint cascade, vec3 uvw) {
 // The start of the probe rays: from the surface point out along its normal. At a corner that point can still be in the dilated solid
 // of the wall next to it (the solid cells reach half a cell beyond the real surface). From there the gradient of the field points out
 // of that wall, so a few steps along it (at most 3) bring the start into open air; where the field is flat the start stays.
-vec3 bblight_ray_origin(uint cascade, vec3 pos) {
+vec3 bblight_ray_origin(uint cascade, vec3 pos, vec3 normal) {
 	const float CLEARANCE = 1.0; // cells
 	float to_probe = sdfgi.cascade_probe_size.x / sdfgi.grid_size.x;
 	float texel = 1.0 / sdfgi.grid_size.x;
+	// First out along the normal, in half cells, to the first place in clear air (or the clearest one): the field next to a thin wall is flat,
+	// so the gradient below cannot be trusted to find the way out of it.
+	{
+		vec3 best = pos;
+		float best_d = -1e9;
+		for (int i = 0; i < 6; i++) {
+			vec3 p = pos + normal * (0.5 * float(i) * to_probe);
+			vec3 uvw = p * sdfgi.probe_to_uvw;
+			if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) {
+				break;
+			}
+			float d = bblight_sdf(cascade, uvw);
+			if (d > best_d) {
+				best_d = d;
+				best = p;
+			}
+			if (d >= CLEARANCE) {
+				break;
+			}
+		}
+		pos = best;
+	}
 	for (int i = 0; i < 3; i++) {
 		vec3 uvw = pos * sdfgi.probe_to_uvw;
 		if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) {
@@ -338,7 +360,7 @@ void sdfvoxel_gi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_
 	if ((params.bblight_steps & 255u) > 0) {
 		// The rays start a cell further out along the normal of the surface: that point is in the open air, also at a corner, where a start
 		// pushed out along the gradient of the field (which has no clear direction there) ended up inside the walls.
-		vec3 visibility_origin = bblight_ray_origin(cascade, cascade_pos + cam_normal * (sdfgi.cascade_probe_size.x / sdfgi.grid_size.x));
+		vec3 visibility_origin = bblight_ray_origin(cascade, cascade_pos + cam_normal * (sdfgi.cascade_probe_size.x / sdfgi.grid_size.x), cam_normal * (sdfgi.cascade_probe_size.x / sdfgi.grid_size.x));
 		debug_origin_d = bblight_sdf(cascade, visibility_origin * sdfgi.probe_to_uvw);
 		for (uint j = 0; j < 8; j++) {
 			vec3 probe_pos = vec3(probe_base_pos + ((ivec3(j) >> ivec3(0, 1, 2)) & ivec3(1, 1, 1)));

@@ -23,6 +23,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | `Mathf` (SmoothDamp, Repeat, DeltaAngle, MoveTowardsAngle …) | `@GlobalScope`-Mathe, kein SmoothDamp | 🟡 | B | **erledigt**: Modul `unity_api`, Klasse `Mathf` |
 | Tags & Layers (Tag-Liste, Layer-Manager) | Gruppen, Layer-Namen je Typ | 🟡 | B | Einheitlicher Tag/Layer-Editor in Project Settings |
 | Animator (State Machine, Parameter, Transitions) | AnimationTree + StateMachine | 🟡 vorhanden, Bedienung anders | B | Editor-Ansicht angleichen |
+| Animation Rigging (IK-Ziele ziehen, Constraints, Rig Builder) | `Skeleton3D` + IK-Modifier (4.6), Ziele per Hand als Nodes anlegen | 🟡 | B | **Stufe 1 erledigt**: Modul `ik_posing` (Add IK Handle, ziehbare Griffe, Key IK Handles), siehe `IK_POSING.md`. Offen: Humanoid-Einrichtung, 2D-Rigging/IK |
 | Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
 | Cinemachine | Camera2D/3D, keine Virtual Cameras | ❌ | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt) |
 | UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |

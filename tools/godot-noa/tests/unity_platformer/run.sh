@@ -36,9 +36,11 @@ cat > "$OUT/Platformer.csproj" <<'P'
     <Nullable>disable</Nullable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
   </PropertyGroup>
+  <Import Project="unity_excluded_scripts.props" Condition="Exists('unity_excluded_scripts.props')" />
 </Project>
 P
 cd "$OUT"
-dotnet build 2>&1 | grep -E "error|Build succeeded" | sort -u
+python3 "$HERE/../../unity_build_scripts.py" "$OUT"
+grep -A3 "did not compile" unity_import_report.md || true
 "$GODOT" --headless --path "$OUT" --import >/tmp/platformer_import.log 2>&1 || true
 timeout 300 "$GODOT" --headless --path "$OUT" --fixed-fps 60 2>&1 | grep -vE "^$|WARNING: Falling back|physics_server" 

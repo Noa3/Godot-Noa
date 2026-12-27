@@ -256,6 +256,7 @@ GameObject:
   - component: {fileID: 71}
   - component: {fileID: 72}
   - component: {fileID: 73}
+  - component: {fileID: 74}
   m_Layer: 0
   m_Name: Goal
   m_TagString: Finish
@@ -298,6 +299,11 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_Father: {fileID: 0}
   m_Children: []
+--- !u!114 &74
+MonoBehaviour:
+  m_GameObject: {fileID: 70}
+  m_Enabled: 1
+  m_Script: {fileID: 11500000, guid: a0000000000000000000000000000007, type: 3}
 --- !u!20 &82
 Camera:
   m_GameObject: {fileID: 80}

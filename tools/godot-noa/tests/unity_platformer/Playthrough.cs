@@ -78,6 +78,7 @@ public partial class Playthrough : Node
         Check(Coin.Collected == 4, $"four coins collected (got {Coin.Collected}); the inactive one stayed out");
         Check(!GameManager.CheatsRan, "the disabled script never ran Update");
         Check(UnityEngine.GameObject.Find("Enemy") == null, "enemy was destroyed by the stomp");
+        Check(UnityEngine.UnityScripts.Problems.ContainsKey("res://Assets/Scripts/Fancy.cs"), "the script that did not compile was reported as not attached");
         GD.Print(failures == 0 ? "ALL OK" : "FAILURES: " + failures);
         GetTree().Quit(failures == 0 ? 0 : 1);
     }

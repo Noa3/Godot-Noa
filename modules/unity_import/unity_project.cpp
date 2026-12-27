@@ -185,6 +185,104 @@ bool UnityProject::is_unity_project(const String &p_dir) {
 	return da->dir_exists(p_dir.path_join("Assets")) && da->file_exists(p_dir.path_join("ProjectSettings").path_join("ProjectVersion.txt"));
 }
 
+static String _assembly_name(const String &p_name) {
+	String assembly = p_name;
+	for (int i = 0; i < assembly.length(); i++) {
+		const char32_t ch = assembly[i];
+		if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_')) {
+			assembly[i] = '_';
+		}
+	}
+	if (assembly.is_empty() || (assembly[0] >= '0' && assembly[0] <= '9')) {
+		assembly = "Unity_" + assembly;
+	}
+	return assembly;
+}
+
+bool UnityProject::has_scripts(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return false;
+	}
+	for (const String &file : da->get_files()) {
+		if (file.get_extension().to_lower() == "cs") {
+			return true;
+		}
+	}
+	for (const String &dir : da->get_directories()) {
+		if (!dir.begins_with(".") && has_scripts(p_dir.path_join(dir))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+String UnityProject::find_compat_dir() {
+	Vector<String> candidates;
+	const String env = OS::get_singleton()->get_environment("GODOTN_UNITY_COMPAT");
+	if (!env.is_empty()) {
+		candidates.push_back(env);
+	}
+	const String exe_dir = OS::get_singleton()->get_executable_path().get_base_dir();
+	candidates.push_back(exe_dir.path_join("unity_compat"));
+	candidates.push_back(exe_dir.path_join("../unity_compat"));
+	candidates.push_back(exe_dir.path_join("../../unity_compat"));
+	for (const String &c : candidates) {
+		if (DirAccess::dir_exists_absolute(c.path_join("UnityEngine.Godot")) && DirAccess::dir_exists_absolute(c.path_join("UnityEngine.Core"))) {
+			return c.simplify_path();
+		}
+	}
+	return String();
+}
+
+bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_name) {
+	const String compat = find_compat_dir();
+	if (compat.is_empty()) {
+		UnityImportReport::count("script:C# compatibility sources not found (scripts are not attached)");
+		WARN_PRINT("Unity scripts found, but the UnityEngine compatibility sources (folder unity_compat) were not found. Set GODOTN_UNITY_COMPAT.");
+		return false;
+	}
+	const String target = p_dir.path_join("addons/unity_compat");
+	DirAccess::make_dir_recursive_absolute(target);
+	for (const String &sub : { "UnityEngine.Core", "UnityEngine.Godot" }) {
+		Ref<DirAccess> da = DirAccess::open(compat.path_join(sub));
+		if (da.is_null()) {
+			continue;
+		}
+		for (const String &file : da->get_files()) {
+			if (file.get_extension() == "cs") {
+				DirAccess::copy_absolute(compat.path_join(sub).path_join(file), target.path_join(file));
+			}
+		}
+	}
+	String sdk_version = itos(GODOT_VERSION_MAJOR) + "." + itos(GODOT_VERSION_MINOR) + "." + itos(GODOT_VERSION_PATCH);
+	if (String(GODOT_VERSION_STATUS) != "stable") {
+		sdk_version += "-" + String(GODOT_VERSION_STATUS);
+	}
+	const String assembly = _assembly_name(p_project_name);
+	const String csproj = p_dir.path_join(assembly + ".csproj");
+	if (!FileAccess::exists(csproj)) {
+		Ref<FileAccess> f = FileAccess::open(csproj, FileAccess::WRITE);
+		if (f.is_valid()) {
+			f->store_string(
+					"<Project Sdk=\"Godot.NET.Sdk/" + sdk_version + "\">\n"
+																	"  <PropertyGroup>\n"
+																	"    <TargetFramework>net10.0</TargetFramework>\n"
+																	"    <EnableDynamicLoading>true</EnableDynamicLoading>\n"
+																	"    <ImplicitUsings>disable</ImplicitUsings>\n"
+																	"    <Nullable>disable</Nullable>\n"
+																	"    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>\n"
+																	"    <AssemblyName>" +
+					assembly + "</AssemblyName>\n"
+							   "  </PropertyGroup>\n"
+							   "  <!-- Scripts that did not compile are listed here by tools/godot-noa/unity_build_scripts.py and left out. -->\n"
+							   "  <Import Project=\"unity_excluded_scripts.props\" Condition=\"Exists('unity_excluded_scripts.props')\" />\n"
+							   "</Project>\n");
+		}
+	}
+	return true;
+}
+
 Error UnityProject::prepare_godot_project(const String &p_dir) {
 	ERR_FAIL_COND_V(!is_unity_project(p_dir), ERR_FILE_NOT_FOUND);
 
@@ -252,6 +350,20 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 	}
 	f->store_line("config/features=PackedStringArray(\"" GODOT_VERSION_BRANCH "\", \"Forward Plus\")");
 	f->store_line("");
+	const bool with_scripts = has_scripts(p_dir.path_join("Assets")) && !find_compat_dir().is_empty();
+	if (!with_scripts && has_scripts(p_dir.path_join("Assets"))) {
+		setup_csharp(p_dir, product_name); // Only reports that the sources are missing.
+	}
+	if (with_scripts) {
+		f->store_line("[autoload]");
+		f->store_line("");
+		f->store_line("UnityBootstrap=\"*res://addons/unity_compat/UnityBootstrap.cs\"");
+		f->store_line("");
+		f->store_line("[dotnet]");
+		f->store_line("");
+		f->store_line("project/assembly_name=\"" + _assembly_name(product_name) + "\"");
+		f->store_line("");
+	}
 	f->store_line("[unity_import]");
 	f->store_line("");
 	f->store_line("source_unity_version=\"" + unity_version.c_escape() + "\"");
@@ -294,6 +406,11 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 		}
 	}
 	f.unref();
+
+	// C# scripts: compatibility sources and the project file (the autoload and assembly name were written above).
+	if (with_scripts) {
+		setup_csharp(p_dir, product_name);
+	}
 
 	// Package section of unity_import_report.md (the counted report adds the rest as scenes are imported).
 	Vector<String> wanted;

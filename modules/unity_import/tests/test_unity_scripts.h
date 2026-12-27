@@ -94,4 +94,29 @@ TEST_CASE("[SceneTree][UnityScripts] Scripts keep fields, references, enabled fl
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[UnityScripts] A project with scripts gets the compatibility sources, a .csproj and the autoload") {
+	UnityImportReport::reset_for_tests();
+	const String dir = ProjectSettings::get_singleton()->globalize_path("user://unity_scripts_project");
+	DirAccess::make_dir_recursive_absolute(dir.path_join("Assets/Scripts"));
+	DirAccess::make_dir_recursive_absolute(dir.path_join("ProjectSettings"));
+	TestUnity2D::write_text(dir.path_join("ProjectSettings/ProjectVersion.txt"), "m_EditorVersion: 6000.5.8f1\n");
+	TestUnity2D::write_text(dir.path_join("Assets/Scripts/Player.cs"), "using UnityEngine;\npublic class Player : MonoBehaviour { }\n");
+	DirAccess::remove_absolute(dir.path_join("project.godot"));
+	DirAccess::remove_absolute(dir.path_join("unity_scripts_project.csproj"));
+	REQUIRE(UnityProject::has_scripts(dir.path_join("Assets")));
+	REQUIRE(UnityProject::prepare_godot_project(dir) == OK);
+	if (UnityProject::find_compat_dir().is_empty()) {
+		return; // The sources are next to the editor in a normal checkout; skip when the test binary runs elsewhere.
+	}
+	Ref<FileAccess> f = FileAccess::open(dir.path_join("project.godot"), FileAccess::READ);
+	REQUIRE(f.is_valid());
+	const String text = f->get_as_text();
+	CHECK(text.contains("UnityBootstrap=\"*res://addons/unity_compat/UnityBootstrap.cs\""));
+	CHECK(text.contains("project/assembly_name=\"unity_scripts_project\""));
+	CHECK(FileAccess::exists(dir.path_join("addons/unity_compat/UnityBootstrap.cs")));
+	CHECK(FileAccess::exists(dir.path_join("addons/unity_compat/GameObject.cs")));
+	CHECK(FileAccess::exists(dir.path_join("addons/unity_compat/Vector3.cs")));
+	CHECK(FileAccess::exists(dir.path_join("unity_scripts_project.csproj")));
+}
+
 } // namespace TestUnityScripts

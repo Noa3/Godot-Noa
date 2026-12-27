@@ -20,7 +20,19 @@ async function run(name, ctxOpts, tapAt, regions) {
 	page.on('pageerror', e => bad.push('PAGEERROR ' + e.message));
 	page.on('console', m => { const t = m.text(); if (/shader|glsl|compile|SCRIPT ERROR|Parse Error|USER ERROR|ERROR:/i.test(t) && !/404/.test(t)) bad.push(m.type() + ' ' + t.slice(0, 200)); });
 	await page.goto(url + (url.includes('?') ? '&' : '?') + 'dbg=ground');
-	await page.waitForTimeout(22000);
+	// wait until the game really draws (up to 90 s); a page that stays dark fails below
+	for (let i = 0; i < 45; i++) {
+		await page.waitForTimeout(2000);
+		const frac = await page.evaluate(async b64 => {
+			const im = new Image(); im.src = 'data:image/png;base64,' + b64; await im.decode();
+			const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+			const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+			let n = 0, t = 0;
+			for (let y = 0; y < im.height; y += 24) for (let x = 0; x < im.width; x += 24) { const d = g.getImageData(x, y, 1, 1).data; t++; if (d[0] > 90 && d[0] > d[2] + 25) n++; }
+			return n / t;
+		}, (await page.screenshot()).toString('base64'));
+		if (frac > 0.2) break;
+	}
 	if (ctxOpts.hasTouch) await page.touchscreen.tap(tapAt[0], tapAt[1]); else await page.mouse.click(tapAt[0], tapAt[1]);
 	await page.waitForTimeout(4000);
 	const shot = await page.screenshot({ path: `ground_${name}.png` });

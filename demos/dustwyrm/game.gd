@@ -64,7 +64,7 @@ func setup(food_node: Node3D) -> void:
 	player.id = 0
 	player.wname = "You"
 	player.is_player = true
-	player.color = Color(0.94, 0.86, 0.68)
+	player.color = Color(0.78, 0.64, 0.46)
 	player.accent = Color(1.0, 0.77, 0.27)
 	_place(player, 55.0)
 	player.reset(player.pos, player.heading, 30.0)

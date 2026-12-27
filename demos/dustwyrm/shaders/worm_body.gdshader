@@ -6,6 +6,11 @@ varying highp vec4 v_tint;
 varying highp vec4 v_cust;
 
 void vertex() {
+	// plated silhouette: each ring bulges in the middle and pinches at the joints
+	highp float zr = clamp(abs(VERTEX.z), 0.0, 1.0);
+	highp float ridge_v = 0.5 + 0.5 * cos(VERTEX.z * 3.14159);
+	highp float crease_v = smoothstep(0.35, 0.98, zr);
+	VERTEX.xy *= 0.86 + 0.22 * ridge_v - 0.2 * crease_v;
 	v_loc = VERTEX;
 	v_tint = COLOR;
 	v_cust = INSTANCE_CUSTOM;

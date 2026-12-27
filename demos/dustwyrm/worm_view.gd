@@ -30,13 +30,22 @@ const ROPE_RANGE := 110.0
 const NAME_RANGE := 190.0
 
 
+var seg_meshes: Array = []
+
+
+static func _sphere(radial: int, rings: int) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = 1.0
+	s.height = 2.0
+	s.radial_segments = radial
+	s.rings = rings
+	return s
+
+
 func setup() -> void:
 	buf.resize(MAX_INST * FLOATS)
-	var seg := SphereMesh.new()
-	seg.radius = 1.0
-	seg.height = 2.0
-	seg.radial_segments = 12
-	seg.rings = 6
+	seg_meshes = [_sphere(12, 6), _sphere(14, 7), _sphere(20, 10)]
+	var seg: Mesh = seg_meshes[1]
 	mm = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -80,6 +89,7 @@ func burst(at: Vector3, strength: float) -> void:
 func set_detail(d: int) -> void:
 	detail = d
 	wind.amount_ratio = [0.35, 0.65, 1.0][d]
+	mm.mesh = seg_meshes[clampi(d, 0, 2)]
 
 
 func _make_view(w: Worm) -> Dictionary:

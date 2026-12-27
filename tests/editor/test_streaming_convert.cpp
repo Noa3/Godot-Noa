@@ -431,6 +431,43 @@ texture = ExtResource("2_b")
 	CHECK(by_path[small].decision.reason == Convert::REASON_TOO_SMALL);
 }
 
+TEST_CASE("[Editor][StreamingConvert] reverted textures go on a skip list that converting clears") {
+	const String dir = TestUtils::get_temp_path("streaming_convert_skip");
+	DirAccess::make_dir_recursive_absolute(dir);
+	const String backup = dir.path_join(".noa/backup.cfg");
+	const String skip_path = dir.path_join(".noa/skip.cfg");
+	Ref<DirAccess>(DirAccess::create_for_path(skip_path))->remove(skip_path);
+
+	CHECK(Convert::get_auto_mode() == Convert::AUTO_OFF); // Existing projects are not touched.
+	CHECK(Convert::load_skip_list(skip_path).is_empty());
+
+	Vector<String> sources;
+	for (int i = 0; i < 2; i++) {
+		const String source = dir.path_join(vformat("s_%d.png", i));
+		_write_text(source + ".import", _import_text(source));
+		sources.push_back(source);
+	}
+	REQUIRE(Convert::convert(sources, backup, nullptr, Callable(), skip_path) == OK);
+	CHECK(Convert::load_skip_list(skip_path).is_empty());
+
+	REQUIRE(Convert::revert(backup, nullptr, nullptr, Callable(), skip_path) == OK);
+	HashSet<String> skip = Convert::load_skip_list(skip_path);
+	CHECK(skip.size() == 2);
+	CHECK(skip.has(sources[0]));
+
+	// Converting one of them by hand takes it off the list again.
+	REQUIRE(Convert::convert({ sources[0] }, backup, nullptr, Callable(), skip_path) == OK);
+	skip = Convert::load_skip_list(skip_path);
+	CHECK(skip.size() == 1);
+	CHECK(skip.has(sources[1]));
+
+	REQUIRE(Convert::revert(backup, nullptr, nullptr, Callable(), skip_path) == OK);
+	REQUIRE(Convert::convert(sources, backup, nullptr, Callable(), skip_path) == OK);
+	CHECK(Convert::load_skip_list(skip_path).is_empty());
+	CHECK_FALSE(FileAccess::exists(skip_path)); // An empty list is no file.
+	REQUIRE(Convert::revert(backup) == OK);
+}
+
 } // namespace TestStreamingConvert
 
 #endif // TOOLS_ENABLED

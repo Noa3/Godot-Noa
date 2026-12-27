@@ -3752,6 +3752,9 @@
 		<member name="rendering/textures/streaming/auto_import/min_size" type="int" setter="" getter="" default="512">
 			Textures whose longer side is smaller than this many pixels are not converted by [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b], because streaming saves little for them. Only used by the editor.
 		</member>
+		<member name="rendering/textures/streaming/auto_import/mode" type="int" setter="" getter="" default="0">
+			What the editor does about 3D textures that could use texture streaming, once the project is imported when it opens (once per editor session, on a background task). [code]0[/code] (Off) does nothing; the command [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b] is always there. [code]1[/code] (Suggest) shows how many textures qualify. [code]2[/code] (Convert) converts the ones that qualify to the streamed importer; the original import files are kept and can be restored with the same command. Textures that were reverted there are not converted again. Only used by the editor.
+		</member>
 		<member name="rendering/textures/streaming/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables texture streaming. This system dynamically loads and unloads texture mipmaps based on visibility, reducing VRAM usage. Useful for projects with many large textures.
 		</member>

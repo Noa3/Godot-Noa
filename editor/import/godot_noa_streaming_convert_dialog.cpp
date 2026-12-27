@@ -83,6 +83,64 @@ void GodotNoaStreamingConvertDialog::_start_scan() {
 	task = tasks->add_task(TTR("Scanning textures for streaming"), callable_mp(this, &GodotNoaStreamingConvertDialog::_scan_work), callable_mp(this, &GodotNoaStreamingConvertDialog::_scan_done), "texture_streaming_convert");
 }
 
+void GodotNoaStreamingConvertDialog::run_auto_pass() {
+	if (auto_pass_done || busy) {
+		return;
+	}
+	auto_mode = GodotNoaStreamingConvert::get_auto_mode();
+	if (auto_mode == GodotNoaStreamingConvert::AUTO_OFF) {
+		return;
+	}
+	auto_pass_done = true; // Once per editor session.
+	EditorBackgroundTasks *tasks = EditorBackgroundTasks::get_singleton();
+	ERR_FAIL_NULL(tasks);
+	busy = true;
+	task = tasks->add_task(TTR("Looking for textures that can stream"), callable_mp(this, &GodotNoaStreamingConvertDialog::_scan_work), callable_mp(this, &GodotNoaStreamingConvertDialog::_auto_scan_done), "texture_streaming_convert");
+}
+
+void GodotNoaStreamingConvertDialog::_auto_scan_done(Ref<EditorBackgroundTask> p_task) {
+	entries = scan_result;
+	scan_result.clear();
+	busy = false;
+	if (p_task->is_cancel_requested()) {
+		return;
+	}
+
+	// What the person reverted before is left alone.
+	const HashSet<String> skip = GodotNoaStreamingConvert::load_skip_list(GodotNoaStreamingConvert::SKIP_PATH);
+	Vector<String> sources;
+	int64_t bytes = 0;
+	for (const GodotNoaStreamingConvert::Entry &e : entries) {
+		if (e.decision.is_ok() && !skip.has(e.source_path)) {
+			sources.push_back(e.source_path);
+			bytes += e.imported_bytes;
+		}
+	}
+	if (sources.is_empty()) {
+		return;
+	}
+
+	if (auto_mode == GodotNoaStreamingConvert::AUTO_SUGGEST) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("%d textures of this project can use texture streaming. Open Project > Tools > Convert 3D Textures to Streamed... to see them and convert them (it can be undone)."), sources.size()));
+		return;
+	}
+
+	EditorBackgroundTasks *tasks = EditorBackgroundTasks::get_singleton();
+	ERR_FAIL_NULL(tasks);
+	busy = true;
+	task = tasks->add_task(TTR("Converting textures to streamed"), callable_mp(this, &GodotNoaStreamingConvertDialog::_convert_work).bind(sources), callable_mp(this, &GodotNoaStreamingConvertDialog::_auto_convert_done), "texture_streaming_convert", 0, false);
+}
+
+void GodotNoaStreamingConvertDialog::_auto_convert_done(Ref<EditorBackgroundTask> p_task) {
+	busy = false;
+	if (task_error != OK) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Converting textures to streamed failed (%s). Nothing was left half-converted; Project > Tools > Convert 3D Textures to Streamed... can revert."), error_names[task_error]), EditorToaster::SEVERITY_ERROR);
+	} else if (task_count > 0) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Converted %d textures to streamed (rendering/textures/streaming/auto_import/mode). Project > Tools > Convert 3D Textures to Streamed... can revert them."), task_count));
+	}
+	EditorFileSystem::get_singleton()->scan_changes();
+}
+
 void GodotNoaStreamingConvertDialog::_progress(int p_step, int p_steps, const String &p_text, Ref<EditorBackgroundTask> p_task) {
 	p_task->set_steps(p_steps);
 	p_task->set_progress(p_step, p_text);
@@ -196,7 +254,7 @@ void GodotNoaStreamingConvertDialog::_confirmed() {
 
 void GodotNoaStreamingConvertDialog::_convert_work(Ref<EditorBackgroundTask> p_task, Vector<String> p_sources) {
 	Vector<String> converted;
-	task_error = GodotNoaStreamingConvert::convert(p_sources, GodotNoaStreamingConvert::BACKUP_PATH, &converted, callable_mp(this, &GodotNoaStreamingConvertDialog::_progress).bind(p_task));
+	task_error = GodotNoaStreamingConvert::convert(p_sources, GodotNoaStreamingConvert::BACKUP_PATH, &converted, callable_mp(this, &GodotNoaStreamingConvertDialog::_progress).bind(p_task), GodotNoaStreamingConvert::SKIP_PATH);
 	task_count = converted.size();
 }
 
@@ -230,7 +288,7 @@ void GodotNoaStreamingConvertDialog::_revert_confirmed() {
 void GodotNoaStreamingConvertDialog::_revert_work(Ref<EditorBackgroundTask> p_task) {
 	Vector<String> restored;
 	task_edited = 0;
-	task_error = GodotNoaStreamingConvert::revert(GodotNoaStreamingConvert::BACKUP_PATH, &restored, &task_edited, callable_mp(this, &GodotNoaStreamingConvertDialog::_progress).bind(p_task));
+	task_error = GodotNoaStreamingConvert::revert(GodotNoaStreamingConvert::BACKUP_PATH, &restored, &task_edited, callable_mp(this, &GodotNoaStreamingConvertDialog::_progress).bind(p_task), GodotNoaStreamingConvert::SKIP_PATH);
 	task_count = restored.size();
 }
 

@@ -57,6 +57,8 @@ class GodotNoaStreamingConvertDialog : public ConfirmationDialog {
 	Vector<GodotNoaStreamingConvert::Entry> scan_result;
 	Vector<String> backed_up;
 	bool busy = false;
+	bool auto_pass_done = false;
+	GodotNoaStreamingConvert::AutoMode auto_mode = GodotNoaStreamingConvert::AUTO_OFF;
 
 	void _start_scan();
 	void _scan_work(Ref<EditorBackgroundTask> p_task);
@@ -65,6 +67,8 @@ class GodotNoaStreamingConvertDialog : public ConfirmationDialog {
 	void _convert_done(Ref<EditorBackgroundTask> p_task);
 	void _revert_work(Ref<EditorBackgroundTask> p_task);
 	void _revert_done(Ref<EditorBackgroundTask> p_task);
+	void _auto_scan_done(Ref<EditorBackgroundTask> p_task);
+	void _auto_convert_done(Ref<EditorBackgroundTask> p_task);
 	void _progress(int p_step, int p_steps, const String &p_text, Ref<EditorBackgroundTask> p_task);
 
 	void _fill_tree();
@@ -84,6 +88,9 @@ protected:
 
 public:
 	void popup_dialog();
+	// The mode in the project settings (Off, Suggest, Convert): called once the project has been imported. Does nothing
+	// while the mode is Off, so projects that never turned it on are not scanned.
+	void run_auto_pass();
 
 	GodotNoaStreamingConvertDialog();
 };

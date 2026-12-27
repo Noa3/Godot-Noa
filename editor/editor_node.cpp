@@ -4318,6 +4318,14 @@ void EditorNode::_check_system_theme_changed() {
 	}
 }
 
+void EditorNode::_streaming_convert_auto_pass() {
+	// Waits for the import of the project to finish, so the imported textures (and their sizes) exist.
+	if (EditorFileSystem::get_singleton()->is_scanning() || EditorFileSystem::get_singleton()->is_importing()) {
+		return;
+	}
+	streaming_convert_dialog->run_auto_pass();
+}
+
 void EditorNode::_tool_menu_option(int p_idx) {
 	switch (tool_menu->get_item_id(p_idx)) {
 		case TOOLS_ORPHAN_RESOURCES: {
@@ -9893,6 +9901,7 @@ EditorNode::EditorNode() {
 
 	streaming_convert_dialog = memnew(GodotNoaStreamingConvertDialog);
 	gui_base->add_child(streaming_convert_dialog);
+	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &EditorNode::_streaming_convert_auto_pass));
 
 	confirmation = memnew(ConfirmationDialog);
 	confirmation_button = confirmation->add_button(TTRC("Don't Save"), DisplayServer::get_singleton()->get_swap_cancel_ok(), "discard");

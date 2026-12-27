@@ -154,6 +154,18 @@ Converting again skips the converted ones and finishes the rest. **Revert All Co
 (the `.import` files are identical to the originals), removes the backup and lets the editor reimport. If a converted
 texture's options were changed afterwards in the Import dock, the revert says how many and restores the original anyway.
 
+### Doing it when the project opens (`rendering/textures/streaming/auto_import/mode`)
+
+| Mode | What happens |
+| --- | --- |
+| Off (default) | Nothing. Existing projects are never scanned or changed on their own. |
+| Suggest | Once per editor session, after the project is imported, a background task counts the textures that qualify and shows a message with the count and where the command is. |
+| Convert | The same scan, then the textures that qualify are converted (backup first, as above). A message says how many; the command can revert them. |
+
+Textures you reverted by hand are written to `res://.noa/texture_streaming_skip.cfg` and the two modes leave them
+alone; converting one by hand removes it from that list. Converting when a texture is first drawn in 3D (Godot's own
+"detect 3D" step) is not part of this yet.
+
 Notes: the streamed texture loads in full when texture streaming is off (the default), so converting changes nothing
 visible until `rendering/textures/streaming/enabled` is on. The old `.ctex` files stay in `.godot/imported` until the
 project cache is cleared. Project Checker hints and converting on first 3D use come later as separate steps. Checked

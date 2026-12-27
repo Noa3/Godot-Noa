@@ -34,6 +34,7 @@
 #include "core/object/ref_counted.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/vector.h"
 
 // Godot-Noa: moves 3D textures of an existing project to the "Texture2D Streamed" importer, so texture streaming
@@ -50,7 +51,17 @@ class GodotNoaStreamingConvert {
 public:
 	static constexpr const char *SETTING_MIN_SIZE = "rendering/textures/streaming/auto_import/min_size";
 	static constexpr const char *SETTING_EXCLUDE = "rendering/textures/streaming/auto_import/exclude";
+	static constexpr const char *SETTING_MODE = "rendering/textures/streaming/auto_import/mode";
 	static constexpr const char *BACKUP_PATH = "res://.noa/texture_streaming_backup.cfg";
+	// Textures the person took back (revert). The automatic modes leave them alone.
+	static constexpr const char *SKIP_PATH = "res://.noa/texture_streaming_skip.cfg";
+
+	enum AutoMode {
+		AUTO_OFF, // Default: only the Project > Tools command.
+		AUTO_SUGGEST, // When the project opens, say how many textures could stream.
+		AUTO_CONVERT, // When the project opens, convert the ones that qualify (can be reverted).
+	};
+	static AutoMode get_auto_mode();
 
 	enum Reason {
 		REASON_OK,
@@ -130,10 +141,13 @@ public:
 	static Vector<Entry> scan_project(const String &p_root, const Settings &p_settings, const Callable &p_progress = Callable(), const Callable &p_is_canceled = Callable());
 
 	// Convert: writes the backup, then the new `.import` files. `r_converted` gets the paths of the sources.
-	static Error convert(const Vector<String> &p_sources, const String &p_backup_path, Vector<String> *r_converted = nullptr, const Callable &p_progress = Callable());
+	// `p_skip_path` (optional) is the list of reverted textures; converting a texture takes it off that list.
+	static Error convert(const Vector<String> &p_sources, const String &p_backup_path, Vector<String> *r_converted = nullptr, const Callable &p_progress = Callable(), const String &p_skip_path = String());
 	// Revert: writes the original bytes back and removes the backup. `r_restored` gets the sources;
 	// `r_edited` counts files that were changed after the conversion (their changes are lost).
-	static Error revert(const String &p_backup_path, Vector<String> *r_restored = nullptr, int *r_edited = nullptr, const Callable &p_progress = Callable());
+	// `p_skip_path` (optional) gets the restored sources added, so the automatic modes do not convert them again.
+	static Error revert(const String &p_backup_path, Vector<String> *r_restored = nullptr, int *r_edited = nullptr, const Callable &p_progress = Callable(), const String &p_skip_path = String());
+	static HashSet<String> load_skip_list(const String &p_skip_path);
 	// Sources that are in the backup (converted and not reverted).
 	static Vector<String> get_backed_up_sources(const String &p_backup_path);
 

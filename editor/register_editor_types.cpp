@@ -322,6 +322,7 @@ void register_editor_types() {
 	GLOBAL_DEF("editor/import/background_import", true);
 
 	// Project > Tools > Convert 3D Textures to Streamed (Godot-Noa).
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/auto_import/mode", PROPERTY_HINT_ENUM, "Off,Suggest,Convert"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/auto_import/min_size", PROPERTY_HINT_RANGE, "64,16384,1,or_greater,suffix:px"), 512);
 	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "rendering/textures/streaming/auto_import/exclude"), PackedStringArray({ "res://addons/*" }));
 

@@ -8,6 +8,7 @@ extends Node3D
 ##   --skin=std|noa  --eye=std|noa  --hair=std|noa   materials (std = StandardMaterial3D everywhere)
 ##   --out=<png>           still mode: wait --settle frames, save the viewport, print frame times, quit
 ##   --trans=0|1 (skin transmittance)  --sss=F  --rim=F  --oil=F --veins=F --caps=F --micro=F --detail=F (SkinMaterial v2 layers)  --clearcoat=0|1 (std eyes)
+##   --tonemap=linear|filmic|aces|agx  (Cycles reference = linear/"Standard")  --noshadow  --hair=strand [--hair_color=0.64 --min_width_pixels=1.0]
 ##   --size=WxH  --settle=N  --exposure=F  --compress  --spp=N  --bounces=N  --no-hair
 ## For video: use the recorder package (see docs/godot-noa/OLD_MAN_BENCHMARK.md).
 
@@ -52,6 +53,13 @@ func _ready() -> void:
 	_build_environment()
 	_build_camera()
 	OldManLighting.apply(_arg("light", "studio"), self, env, float(_arg("exposure", "1.0")))
+	if args.has("tonemap"):   # view transform: linear = Blender "Standard" (what the Cycles reference uses), filmic, aces, agx
+		var tm := {"linear": Environment.TONE_MAPPER_LINEAR, "filmic": Environment.TONE_MAPPER_FILMIC, "aces": Environment.TONE_MAPPER_ACES, "agx": Environment.TONE_MAPPER_AGX}
+		env.tonemap_mode = tm.get(_arg("tonemap", "filmic"), Environment.TONE_MAPPER_FILMIC)
+	if args.has("noshadow"):   # diagnosis: does the shirt come out darker on the PC because of shadows?
+		for ch in get_children():
+			if ch is Light3D:
+				(ch as Light3D).shadow_enabled = false
 	if args.has("lightscale"):   # calibration: scales every area light (matches the Cycles reference brightness)
 		for ch in get_children():
 			if ch is Light3D:
@@ -135,7 +143,10 @@ func _load_character(path: String) -> void:
 			lr.set_surface_override_material(0, mats.plain(Color(0.50, 0.30, 0.27), 0.6, 0.3))
 	var shirt := _find("Shirt") as MeshInstance3D
 	if shirt:
-		shirt.set_surface_override_material(0, mats.cloth())
+		var cm_ = mats.cloth()
+		if args.has("shirtscale") and cm_ is BaseMaterial3D:   # diagnosis: brightness of the shirt albedo
+			(cm_ as BaseMaterial3D).albedo_color *= float(_arg("shirtscale", "1.0"))
+		shirt.set_surface_override_material(0, cm_)
 	var hair_off := args.has("no-hair")
 	for n in ["Brows", "Lashes", "Hair", "Beard"]:
 		var mi := _find(n) as MeshInstance3D
@@ -148,11 +159,73 @@ func _load_character(path: String) -> void:
 		var col := Color(0.82, 0.82, 0.82) * hs
 		if n == "Lashes":
 			col = Color(0.20, 0.18, 0.16)
+		if args.has("strand_data_test") and n != "Lashes":   # cloud check of the tangent / UV2 data without the material class
+			_add_strand_data(mi)
+		if _arg("hair", "std") == "strand" and n != "Lashes" and ClassDB.class_exists("StrandHairMaterial"):
+			# StrandHairMaterial (PR 624): strand lighting + minimum width in pixels. Needs TANGENT (root to tip) and UV2.x = +-1 on the ribbon sides.
+			_add_strand_data(mi)
+			var sm = ClassDB.instantiate("StrandHairMaterial")
+			var hc := float(_arg("hair_color", "0.64"))   # grey value, calibrated by the hair thread against Cycles
+			sm.set("hair_color", Color(hc, hc, hc))
+			sm.set("min_width_pixels", float(_arg("min_width_pixels", "1.0")))
+			sm.set("strand_width", 0.00028)
+			sm.set("tip_width_scale", 0.07)
+			mi.set_surface_override_material(0, sm)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			continue
 		var hm := mats.hair_std(col)
 		if n == "Hair" or n == "Beard" or n == "Brows":
 			hm.vertex_color_use_as_albedo = true
 		mi.set_surface_override_material(0, hm)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+## Adds ARRAY_TANGENT (strand direction, root to tip) and ARRAY_TEX_UV2 (x = +1 on the ribbon side in direction cross(tangent, normal), -1 on the other)
+## to a hair mesh made of ribbons: vertex 2p and 2p+1 are the two sides of cross-section p, V (UV.y) grows from root to tip within a strand.
+func _add_strand_data(mi: MeshInstance3D) -> void:
+	var am := mi.mesh as ArrayMesh
+	if am == null:
+		return
+	var arr := am.surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var nrm: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var n := v.size() / 2
+	for i in range(0, min(n, 2000)):   # check the pair layout
+		if absf(uv[2 * i].y - uv[2 * i + 1].y) > 1e-6:
+			push_error("OLDMAN strand data: vertex pairs are not ribbon cross-sections (%s)" % mi.name)
+			return
+	var tan := PackedFloat32Array()
+	tan.resize(v.size() * 4)
+	var uv2 := PackedVector2Array()
+	uv2.resize(v.size())
+	var mism := 0
+	for p in n:
+		var mid := (v[2 * p] + v[2 * p + 1]) * 0.5
+		var t: Vector3
+		if p + 1 < n and uv[2 * (p + 1)].y > uv[2 * p].y:
+			t = ((v[2 * (p + 1)] + v[2 * (p + 1) + 1]) * 0.5 - mid)
+		elif p > 0:
+			t = mid - (v[2 * (p - 1)] + v[2 * (p - 1) + 1]) * 0.5
+		else:
+			t = Vector3.UP
+		t = t.normalized()
+		var side := (v[2 * p + 1] - v[2 * p])
+		var dirn := t.cross(nrm[2 * p])
+		var sgn := 1.0 if side.dot(dirn) >= 0.0 else -1.0   # +1 goes to the second vertex when it lies in direction cross(t, n)
+		if sgn < 0.0:
+			mism += 1
+		for k in 2:
+			var i := 2 * p + k
+			tan[4 * i] = t.x; tan[4 * i + 1] = t.y; tan[4 * i + 2] = t.z; tan[4 * i + 3] = 1.0
+			uv2[i] = Vector2((sgn if k == 1 else -sgn), 0.0)
+	arr[Mesh.ARRAY_TANGENT] = tan
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	var mat := am.surface_get_material(0)
+	am.clear_surfaces()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	print("OLDMAN strand data ", mi.name, ": ", n, " cross-sections, ", mism, " with the second vertex on the -cross(t,n) side")
+	if mat:
+		am.surface_set_material(0, mat)
 
 func _build_environment() -> void:
 	env = Environment.new()

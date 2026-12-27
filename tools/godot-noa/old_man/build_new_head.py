@@ -21,7 +21,7 @@ import build_character as bcm  # noqa: E402
 import hair as hair_mod  # noqa: E402
 
 SHIFT_B = np.array([0.0, 0.015, -0.7895])           # object space -> old-pipeline Blender space
-EYE_C = np.array([0.0329, -0.1218 - 0.016, 1.5737])   # eye centre (|x|, y, z) in object space of the aged head (head carried 16 mm forward)
+EYE_C = np.array([0.0329, -0.1218 - 0.016 + 0.002, 1.5737])   # eye centre (|x|, y, z) in object space of the aged head (head carried 16 mm forward; eyes 2 mm back so the lids rest on the cornea)
 UV_ORIGIN = (0.030, 0.050)
 UV_RANGE = 1.945
 

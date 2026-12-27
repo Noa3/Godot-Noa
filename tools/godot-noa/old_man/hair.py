@@ -272,24 +272,40 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full"):
     return out
 
 
+def _robust_poly(x, y, deg=4, thr=0.0012, its=4):
+    """Polynomial fit that drops outliers (corner points of the lid margin that belong to the other row)."""
+    c = np.polyfit(x, y, deg)
+    for _ in range(its):
+        res = np.abs(np.polyval(c, x) - y)
+        k = res < max(thr, np.percentile(res, 60))
+        if k.sum() < deg + 3:
+            break
+        c = np.polyfit(x[k], y[k], deg)
+    return c
+
+
+def _margin_rows(lashes, k1, k2, e, n=30, x_limit=0.0068):
+    """Upper and lower lid-margin curves (glTF space), both over the same x range (+-x_limit around the eye): the helper rows are jagged
+    and their corner points belong to neither row, so a polynomial through them swung across the sclera (thin pink lines)."""
+    rows = []
+    for H in (lashes[k2], lashes[k1]):
+        d = np.linalg.norm((H - e)[:, :2], axis=1)       # distance in the image plane only (the eye depth must not matter)
+        r = H[d < np.percentile(d, 50)]
+        rows.append(r[np.argsort(r[:, 0])])
+    lo_x = max(rows[0][0, 0], rows[1][0, 0], e[0] - x_limit)
+    hi_x = min(rows[0][-1, 0], rows[1][-1, 0], e[0] + x_limit)
+    xs = np.linspace(lo_x, hi_x, n)
+    return [np.stack([xs, np.polyval(_robust_poly(r[:, 0], r[:, 1]), xs), np.polyval(_robust_poly(r[:, 0], r[:, 2]), xs)], 1) for r in rows]
+
+
 def tear_lines(joints, lashes, radius=0.00017, seg=5, prefix="TearLine", back=0.0, gaps=True):
     """Thin tubes along the lid margins (upper row inner->outer, lower row outer->inner): the wet rim / tear meniscus.
     Positions come from the lash helper rows of the base mesh. Returns dict name -> (verts, faces)."""
     out = {}
     for side, e, k1, k2, nm in ((1, np.array(joints["joint-l-eye"]), "l_eyelashes_1", "l_eyelashes_2", prefix + "_L"),
                                 (-1, np.array(joints["joint-r-eye"]), "r_eyelashes_1", "r_eyelashes_2", prefix + "_R")):
-        def margin(H):
-            d = np.linalg.norm(H - e, axis=1)
-            r = H[d < np.percentile(d, 50)]
-            r = r[np.argsort(r[:, 0])]
-            # low-order fit along x: the helper rows are jagged, the lid margin is not
-            if len(r) > 6:
-                xs = np.linspace(r[0, 0], r[-1, 0], 28)
-                r = np.stack([xs, np.polyval(np.polyfit(r[:, 0], r[:, 1], 4), xs), np.polyval(np.polyfit(r[:, 0], r[:, 2], 4), xs)], 1)
-            return r
-        up = margin(lashes[k2])
-        lo = margin(lashes[k1])[::-1]
-        loop = np.concatenate([up, lo])
+        up, lo = _margin_rows(lashes, k1, k2, e)
+        loop = np.concatenate([up, lo[::-1]])
         loop = loop - np.array([0.0, 0.0, back])  # a thick rim sits partly behind the margin line
         V, F = [], []
         n_pts = len(loop)
@@ -302,6 +318,7 @@ def tear_lines(joints, lashes, radius=0.00017, seg=5, prefix="TearLine", back=0.
                 V.append(loop[i] + (a * np.cos(ang) + b * np.sin(ang)) * radius)
         grng = np.random.default_rng(31 + side)
         gap = np.zeros(n_pts, bool)
+        gap[len(up) - 1] = True                           # no chord across the opening between the upper and the lower row
         for _ in range(4 if gaps else 0):  # the wet line is partly broken, not a closed wire
             g0 = int(grng.integers(0, n_pts - 5))
             gap[g0:g0 + int(grng.integers(3, 7))] = True
@@ -334,19 +351,14 @@ def lid_rims(joints, lashes, seed=41):
     rng = np.random.default_rng(seed)
     for side, e, k1, k2, nm in ((1, np.array(joints["joint-l-eye"]), "l_eyelashes_1", "l_eyelashes_2", "LidRim_L"),
                                 (-1, np.array(joints["joint-r-eye"]), "r_eyelashes_1", "r_eyelashes_2", "LidRim_R")):
-        def margin(H):
-            d = np.linalg.norm(H - e, axis=1)
-            r = H[d < np.percentile(d, 50)]
-            r = r[np.argsort(r[:, 0])]
-            xs = np.linspace(r[0, 0], r[-1, 0], 30)
-            return np.stack([xs, np.polyval(np.polyfit(r[:, 0], r[:, 1], 4), xs), np.polyval(np.polyfit(r[:, 0], r[:, 2], 4), xs)], 1)
+        _up, _lo = _margin_rows(lashes, k1, k2, e)
         V, F = [], []
-        for row, ydir in ((margin(lashes[k2]), -1.0), (margin(lashes[k1]), 1.0)):
+        for row, ydir in ((_up, -1.0), (_lo, 1.0)):
             n_ = len(row)
             ph = rng.random(3) * 6.28
             tt = np.linspace(0, 1, n_)
             wid = 0.00115 + 0.0006 * (0.5 + 0.5 * np.sin(tt * 17 + ph[0])) * (0.6 + 0.4 * np.sin(tt * 5 + ph[1]))
-            wid *= np.sin(np.pi * np.clip(tt, 0.02, 0.98)) ** 0.5  # narrows into the corners
+            wid *= np.sin(np.pi * tt) ** 0.5  # narrows to nothing at both ends
             base = len(V)
             for i in range(n_):
                 back = unit(np.array([0.0, ydir * 1.0, -0.45]))

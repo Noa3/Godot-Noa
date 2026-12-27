@@ -163,9 +163,9 @@ if cam_mode == "three": yaw = 30
 if cam_mode == "side": yaw = 90
 if cam_mode == "ear": yaw, dist, lens = 90, 0.45, 100
 if cam_mode == "eye": dist, lens, ctr = 0.6, 100, Vector((0.03, 0, top - 0.115 + 0.0))
-CLOSE = {"collar": ((0.0, -0.10, 0.575), 0), "mouth": ((0.0, -0.14, 0.700), 0), "cheek": ((0.045, -0.10, 0.735), 0), "nose": ((0.0, -0.14, 0.75), 0), "temple": ((-0.065, -0.075, 0.80), -40)}
+CLOSE = {"eyeclose": ((0.033, -0.123, 0.7845), 75, 0.16), "eyeclose2": ((-0.033, -0.123, 0.7845), -75, 0.16), "eyefront": ((0.033, -0.123, 0.7845), 10, 0.16), "eyeside": ((0.033, -0.130, 0.785), 70), "eyeside2": ((-0.033, -0.130, 0.785), -70), "collar": ((0.0, -0.10, 0.575), 0), "mouth": ((0.0, -0.14, 0.700), 0), "cheek": ((0.045, -0.10, 0.735), 0), "nose": ((0.0, -0.14, 0.75), 0), "temple": ((-0.065, -0.075, 0.80), -40)}
 if cam_mode in CLOSE:
-    ctr, yaw = Vector(CLOSE[cam_mode][0]), CLOSE[cam_mode][1]; dist, lens = 0.5, 100
+    ctr, yaw = Vector(CLOSE[cam_mode][0]), CLOSE[cam_mode][1]; dist, lens = (CLOSE[cam_mode][2] if len(CLOSE[cam_mode]) > 2 else 0.5), 100
 c.data.lens = lens
 if cam_mode in ("video", "videothree"):
     # same framing as the Godot project: vertical fov 16 degrees, 1.0 m away, looking at (0, 0.80, 0.05) in glTF space

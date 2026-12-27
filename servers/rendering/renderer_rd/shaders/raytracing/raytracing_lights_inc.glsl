@@ -689,7 +689,7 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 	vec3 shadow_dir = L;
 #ifdef RT_STRAND_HAIR
 	if (material.hairStrand) {
-		shadow_dir = lights_hair_shadow_dir(material, L);
+		shadow_dir = L; // bisect B: no bend
 	}
 #endif
 	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, shadow_dir, shadow_dist, p_receiver_shadow_mask, rng_state);
@@ -756,7 +756,7 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 	vec3 shadow_dir = L;
 #ifdef RT_STRAND_HAIR
 	if (material.hairStrand) {
-		shadow_dir = lights_hair_shadow_dir(material, L);
+		shadow_dir = L; // bisect B: no bend
 	}
 #endif
 	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, shadow_dir, shadow_max, p_receiver_shadow_mask, rng_state);

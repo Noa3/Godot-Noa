@@ -126,7 +126,7 @@ Prefab instance overrides of RectTransform and component values are applied. The
 `TMPro.{TMP_Text, TextMeshProUGUI, TMP_InputField}`, `UnityEvent` and the pointer handler interfaces
 (`IPointerClickHandler`, ...). Inspector `onClick` / `onValueChanged` calls run through reflection. Slider fill and
 handle follow the value; the check mark of a Toggle follows `isOn`.
-Not converted (counted in the report, layout stays as saved): layout groups, ScrollRect, Dropdown, world-space canvases
+Not converted (counted in the report, layout stays as saved): world-space canvases
 (shown as overlay), TextMeshPro font assets (default font), radial fill on atlas sprites (the fill shader uses the
 texture's UV).
 
@@ -143,3 +143,22 @@ texture's UV).
   Text and picture sizes come from the Label and texture. A layout root is laid out again when sizes, children or texts
   change (checked once per frame); `LayoutRebuilder.ForceRebuildLayoutImmediate` works. Layout groups are recognized by the
   fixed guids of the uGUI package scripts, an unknown group type is treated as vertical and counted in the report.
+
+### ScrollRect, Scrollbar and Dropdown (2026-12-27)
+
+- ScrollRect (`unity_ui.Scroll`): `UnityScroll` moves the content `Control` itself. Dragging starts after Unity's 5 px
+  threshold, the mouse wheel scrolls by `scrollSensitivity` per notch, inertia decays with `decelerationRate`, `Elastic`
+  uses Unity's rubber band while dragging and `SmoothDamp(elasticity)` to pull back, `Clamped` stops at the edges,
+  `Unrestricted` does not. `normalizedPosition`, `velocity`, `StopMovement()` and `onValueChanged` (also the Inspector
+  calls) work. Scrollbars follow the content (size, value, hidden when everything fits for the auto-hide modes) and can be
+  dragged; like Unity, a ScrollRect sets its scrollbars to left-to-right / bottom-to-top.
+- Scrollbar: handle anchors are set like Unity (offsets stay), `value`, `size`, `numberOfSteps`, `direction`,
+  `onValueChanged`. A click on the track moves the handle to the pointer instead of paging.
+- Dropdown / TMP_Dropdown become an `OptionButton` whose own drawing is switched off (Unity's caption, arrow and
+  background children draw the closed state). The popup is Godot's, not the cloned template. `value`, `options`,
+  `AddOptions`, `ClearOptions`, `RefreshShownValue`, `captionText`, `onValueChanged` (Inspector calls too) work.
+- Not done: the pointer-handler hand-over of Unity (a drag that starts on a Button inside still clicks it on release),
+  the template's per-item styling, `ScrollRect` on world-space canvases.
+- Checked against the uGUI scripts' guids found in an MIT licensed sample project (only guids compared, nothing copied):
+  Horizontal/Vertical layout group guids are right; the Grid group is told by `m_CellSize` as a fallback. The importer
+  recognizes components by their serialized fields and uses guids only for the layout group type.

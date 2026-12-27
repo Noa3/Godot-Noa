@@ -41,6 +41,7 @@
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/nine_patch_rect.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/slider.h"
 #include "scene/gui/texture_rect.h"
@@ -454,6 +455,9 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 	const UnityYAML::Document *slider = _find(docs, UnityUIConverter::SLIDER);
 	const UnityYAML::Document *input = _find(docs, UnityUIConverter::INPUT_FIELD);
 	const UnityYAML::Document *group = _find(docs, UnityUIConverter::CANVAS_GROUP);
+	const UnityYAML::Document *dropdown = _find(docs, UnityUIConverter::DROPDOWN);
+	const UnityYAML::Document *scroll = _find(docs, UnityUIConverter::SCROLL_RECT);
+	const UnityYAML::Document *scrollbar = _find(docs, UnityUIConverter::SCROLLBAR);
 	const UnityYAML::Document *mask = _find(docs, UnityUIConverter::MASK);
 	Dictionary ui; // For the C# runtime: events and references of interactive components.
 
@@ -532,6 +536,40 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		info["placeholder"] = _node_path(p_src, input->data.get("m_Placeholder", Variant()));
 		ui["InputField"] = info;
 		c = le;
+	} else if (dropdown) {
+		OptionButton *ob = memnew(OptionButton);
+		Array options = Dictionary(dropdown->data.get("m_Options", Dictionary())).get("m_Options", Array());
+		for (const Variant &v : options) {
+			ob->add_item(Dictionary(v).get("m_Text", ""));
+		}
+		const int value = (int)UnityYAML::to_int(dropdown->data.get("m_Value", 0));
+		if (value >= 0 && value < ob->get_item_count()) {
+			ob->select(value);
+		}
+		ob->set_disabled(UnityYAML::to_int(dropdown->data.get("m_Interactable", 1), 1) == 0);
+		ob->set_focus_mode(Control::FOCUS_NONE);
+		// Unity's own children draw the closed dropdown (caption, arrow); Godot's drawing is switched off.
+		Ref<StyleBoxEmpty> none;
+		none.instantiate();
+		for (const char *style : { "normal", "hover", "pressed", "hover_pressed", "disabled", "focus" }) {
+			ob->add_theme_style_override(style, none);
+		}
+		for (const char *color : { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color" }) {
+			ob->add_theme_color_override(color, Color(1, 1, 1, 0));
+		}
+		ob->add_theme_icon_override("arrow", ImageTexture::create_from_image(Image::create_empty(1, 1, false, Image::FORMAT_RGBA8)));
+		Dictionary info = _persistent_calls(dropdown->data.get("m_OnValueChanged", Variant()));
+		info["caption_text"] = _node_path(p_src, dropdown->data.get("m_CaptionText", Variant()));
+		info["caption_image"] = _node_path(p_src, dropdown->data.get("m_CaptionImage", Variant()));
+		info["template"] = _node_path(p_src, dropdown->data.get("m_Template", Variant()));
+		Array texts;
+		for (const Variant &v : options) {
+			texts.push_back(Dictionary(v).get("m_Text", ""));
+		}
+		info["options"] = texts;
+		ui["Dropdown"] = info;
+		// The caption already shows the selected option in the imported scene.
+		c = ob;
 	} else if (text || tmp) {
 		c = _make_text(p_ctx, text ? *text : *tmp, tmp != nullptr);
 	} else if (raw) {
@@ -554,6 +592,39 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		if (UnityYAML::to_int(group->data.get("m_BlocksRaycasts", 1), 1) == 0) {
 			c->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		}
+	}
+	if (scroll) {
+		const Dictionary &d = scroll->data;
+		Dictionary s;
+		s["content"] = _node_path(p_src, d.get("m_Content", Variant()));
+		s["viewport"] = _node_path(p_src, d.get("m_Viewport", Variant()));
+		s["horizontal_scrollbar"] = _node_path(p_src, d.get("m_HorizontalScrollbar", Variant()));
+		s["vertical_scrollbar"] = _node_path(p_src, d.get("m_VerticalScrollbar", Variant()));
+		s["horizontal"] = UnityYAML::to_int(d.get("m_Horizontal", 1), 1) != 0;
+		s["vertical"] = UnityYAML::to_int(d.get("m_Vertical", 1), 1) != 0;
+		s["movement_type"] = UnityYAML::to_int(d.get("m_MovementType", 1), 1);
+		s["inertia"] = UnityYAML::to_int(d.get("m_Inertia", 1), 1) != 0;
+		s["deceleration_rate"] = UnityYAML::to_float(d.get("m_DecelerationRate", 0.135), 0.135);
+		s["sensitivity"] = UnityYAML::to_float(d.get("m_ScrollSensitivity", 1), 1);
+		s["elasticity"] = UnityYAML::to_float(d.get("m_Elasticity", 0.1), 0.1);
+		s["horizontal_visibility"] = UnityYAML::to_int(d.get("m_HorizontalScrollbarVisibility", 0));
+		s["vertical_visibility"] = UnityYAML::to_int(d.get("m_VerticalScrollbarVisibility", 0));
+		s["enabled"] = _enabled(scroll);
+		Dictionary changed = _persistent_calls(d.get("m_OnValueChanged", Variant()));
+		s["calls"] = changed["calls"];
+		ui["Scroll"] = s;
+	}
+	if (scrollbar) {
+		const Dictionary &d = scrollbar->data;
+		Dictionary s;
+		s["handle"] = _node_path(p_src, d.get("m_HandleRect", Variant()));
+		s["direction"] = UnityYAML::to_int(d.get("m_Direction", 0));
+		s["value"] = UnityYAML::to_float(d.get("m_Value", 0));
+		s["size"] = UnityYAML::to_float(d.get("m_Size", 0.2), 0.2);
+		s["steps"] = UnityYAML::to_int(d.get("m_NumberOfSteps", 0));
+		Dictionary changed = _persistent_calls(d.get("m_OnValueChanged", Variant()));
+		s["calls"] = changed["calls"];
+		ui["Scrollbar"] = s;
 	}
 	if (const UnityYAML::Document *lg = _find(docs, UnityUIConverter::LAYOUT_GROUP)) {
 		const Dictionary &d = lg->data;
@@ -694,6 +765,15 @@ UnityUIConverter::Kind UnityUIConverter::kind_of(const UnityYAML::Document &p_do
 	if (d.has("m_ShowMaskGraphic") || (d.has("m_Padding") && d.has("m_Softness"))) {
 		return MASK;
 	}
+	if (d.has("m_Template") && d.has("m_Options")) {
+		return DROPDOWN;
+	}
+	if (d.has("m_Content") && d.has("m_ScrollSensitivity")) {
+		return SCROLL_RECT;
+	}
+	if (d.has("m_HandleRect") && d.has("m_NumberOfSteps")) {
+		return SCROLLBAR;
+	}
 	if (d.has("m_ChildAlignment") && d.has("m_Padding") && (d.has("m_Spacing") || d.has("m_CellSize"))) {
 		return LAYOUT_GROUP;
 	}
@@ -758,7 +838,7 @@ bool UnityUIConverter::has_ui(const Node *p_root) {
 const Vector<String> &UnityUIConverter::reference_keys() {
 	static Vector<String> keys;
 	if (keys.is_empty()) {
-		for (const char *k : { "m_OnClick", "onValueChanged", "m_OnValueChanged", "m_OnEndEdit", "graphic", "m_FillRect", "m_HandleRect", "m_TextComponent", "m_Placeholder", "m_TargetGraphic", "m_Content" }) {
+		for (const char *k : { "m_OnClick", "onValueChanged", "m_OnValueChanged", "m_OnEndEdit", "graphic", "m_FillRect", "m_HandleRect", "m_TextComponent", "m_Placeholder", "m_TargetGraphic", "m_Content", "m_Viewport", "m_HorizontalScrollbar", "m_VerticalScrollbar", "m_CaptionText", "m_CaptionImage", "m_ItemText", "m_Template" }) {
 			keys.push_back(k);
 		}
 	}

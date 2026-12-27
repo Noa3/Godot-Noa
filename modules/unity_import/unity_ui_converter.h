@@ -61,6 +61,9 @@ public:
 		LAYOUT_GROUP,
 		CONTENT_SIZE_FITTER,
 		LAYOUT_ELEMENT,
+		SCROLL_RECT,
+		SCROLLBAR,
+		DROPDOWN,
 		MASK,
 		IGNORED, // GraphicRaycaster, EventSystem, input modules, layout helpers: no counterpart needed.
 		UNSUPPORTED, // ScrollRect, Dropdown, layout groups: counted in the report.

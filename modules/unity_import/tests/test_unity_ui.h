@@ -38,6 +38,7 @@
 #include "scene/gui/button.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/label.h"
+#include "scene/gui/option_button.h"
 #include "scene/main/canvas_layer.h"
 #include "tests/test_macros.h"
 
@@ -148,6 +149,46 @@ TEST_CASE("[SceneTree][UnityUI] Layout groups, fitters, layout elements and the 
 	CHECK(double(e["MinWidth"]) == 30.0);
 	CHECK(double(e["PreferredHeight"]) == 70.0);
 	CHECK(double(e["PreferredWidth"]) == -1.0);
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][UnityUI] ScrollRect, Scrollbar and Dropdown keep their settings and references") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	TestUnity2D::write_text("user://unity_ui_test/Scroll.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}\n  - {fileID: 41}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n" +
+					TestUnity2D::go_doc(20, "View", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "\n  - {fileID: 31}") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Content: {fileID: 31}\n  m_Horizontal: 0\n  m_Vertical: 1\n  m_MovementType: 2\n  m_Elasticity: 0.3\n  m_Inertia: 0\n  m_DecelerationRate: 0.5\n  m_ScrollSensitivity: 25\n  m_Viewport: {fileID: 0}\n  m_HorizontalScrollbar: {fileID: 0}\n  m_VerticalScrollbar: {fileID: 0}\n  m_VerticalScrollbarVisibility: 2\n" + TestUnity2D::go_doc(30, "Content", "  - component: {fileID: 31}\n") +
+					rect_doc(31, 30, "{x: 0, y: 1}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 400}", "{x: 0, y: 1}", 21, "[]") +
+					TestUnity2D::go_doc(40, "Quality", "  - component: {fileID: 41}\n  - component: {fileID: 42}\n") +
+					rect_doc(41, 40, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 160, y: 30}", "{x: 0, y: 0}", 11, "[]") +
+					"--- !u!114 &42\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Template: {fileID: 0}\n  m_CaptionText: {fileID: 0}\n  m_Value: 2\n  m_Options:\n    m_Options:\n    - m_Text: Low\n    - m_Text: Medium\n    - m_Text: High\n  m_OnValueChanged:\n    m_PersistentCalls:\n      m_Calls: []\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Scroll.unity", warnings);
+	REQUIRE(root != nullptr);
+	Control *view = Object::cast_to<Control>(root->find_child("View", true, false));
+	REQUIRE(view != nullptr);
+	Dictionary ui = view->get_meta("unity_ui");
+	REQUIRE(ui.has("Scroll"));
+	Dictionary s = ui["Scroll"];
+	CHECK(!bool(s["horizontal"]));
+	CHECK(bool(s["vertical"]));
+	CHECK(int(s["movement_type"]) == 2);
+	CHECK(!bool(s["inertia"]));
+	CHECK(double(s["sensitivity"]) == 25.0);
+	CHECK(double(s["elasticity"]) == doctest::Approx(0.3));
+	CHECK(int(s["vertical_visibility"]) == 2);
+	CHECK(String(s["content"]) == "Content");
+	OptionButton *quality = Object::cast_to<OptionButton>(root->find_child("Quality", true, false));
+	REQUIRE(quality != nullptr);
+	CHECK(quality->get_item_count() == 3);
+	CHECK(quality->get_item_text(1) == "Medium");
+	CHECK(quality->get_selected() == 2);
+	CHECK(Dictionary(Dictionary(quality->get_meta("unity_ui"))["Dropdown"]).has("options"));
 	memdelete(root);
 }
 

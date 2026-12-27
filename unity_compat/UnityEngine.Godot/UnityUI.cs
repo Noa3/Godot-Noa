@@ -165,7 +165,7 @@ namespace UnityEngine.UI
     using UnityEngine.EventSystems;
 
     // Base of Image, Text, ...: a Control that draws.
-    public abstract class Graphic : Behaviour
+    public abstract class Graphic : Behavior
     {
         protected Godot.Control C => gameObject.node as Godot.Control;
         public virtual Color color { get; set; } = Color.white;
@@ -274,7 +274,7 @@ namespace UnityEngine.UI
         public bool supportRichText { get; set; } = true;
     }
 
-    public class Selectable : Behaviour
+    public class Selectable : Behavior
     {
         protected Godot.Control C => gameObject.node as Godot.Control;
         public bool interactable
@@ -340,9 +340,9 @@ namespace UnityEngine.UI
         public void DeactivateInputField() { L.ReleaseFocus(); }
     }
 
-    public class Mask : Behaviour { }
-    public class CanvasScaler : Behaviour { }
-    public class GraphicRaycaster : Behaviour { }
+    public class Mask : Behavior { }
+    public class CanvasScaler : Behavior { }
+    public class GraphicRaycaster : Behavior { }
 }
 
 namespace TMPro
@@ -405,8 +405,8 @@ namespace UnityEngine
             GameObject.RegisterBuiltin(typeof(RawImage), go => go.node is Godot.TextureRect ? new RawImage() : null);
             GameObject.RegisterBuiltin(typeof(Text), go => go.node is Godot.Label || go.node is Godot.RichTextLabel ? new Text() : null);
             GameObject.RegisterBuiltin(typeof(TMPro.TMP_Text), go => go.node is Godot.Label || go.node is Godot.RichTextLabel ? new TMPro.TextMeshProUGUI() : null);
-            GameObject.RegisterBuiltin(typeof(Selectable), go => go.node is Godot.BaseButton || go.node is Godot.Range || go.node is Godot.LineEdit ? Wrapper(go) : null);
-            GameObject.RegisterBuiltin(typeof(Button), go => go.node is Godot.Button b && !b.ToggleMode ? new Button() : null);
+            GameObject.RegisterBuiltin(typeof(Selectable), go => go.node is Godot.BaseButton || go.node is Godot.Range || go.node is Godot.LineEdit || UnityScroll.Has(go.node, "Scrollbar") ? Wrapper(go) : null);
+            GameObject.RegisterBuiltin(typeof(Button), go => go.node is Godot.Button b && !b.ToggleMode && !(b is Godot.OptionButton) ? new Button() : null);
             GameObject.RegisterBuiltin(typeof(Toggle), go => go.node is Godot.Button b && b.ToggleMode ? new Toggle() : null);
             GameObject.RegisterBuiltin(typeof(Slider), go => go.node is Godot.Range ? new Slider() : null);
             GameObject.RegisterBuiltin(typeof(InputField), go => go.node is Godot.LineEdit ? new InputField() : null);
@@ -414,8 +414,9 @@ namespace UnityEngine
         }
 
         static Component Wrapper(GameObject go) =>
-            go.node is Godot.Button b ? (b.ToggleMode ? (Component)go.GetComponent<Toggle>() : go.GetComponent<Button>())
-            : go.node is Godot.Range ? go.GetComponent<Slider>() : go.GetComponent<InputField>();
+            go.node is Godot.OptionButton ? go.GetComponent<Dropdown>()
+            : go.node is Godot.Button b ? (b.ToggleMode ? (Component)go.GetComponent<Toggle>() : go.GetComponent<Button>())
+            : go.node is Godot.Range ? go.GetComponent<Slider>() : go.node is Godot.LineEdit ? go.GetComponent<InputField>() : go.GetComponent<Scrollbar>();
 
         // Called for every node that enters the tree with the meta "unity_ui" or scripts on a Control.
         internal static void Wire(Godot.Node node)
@@ -454,6 +455,7 @@ namespace UnityEngine
                 edit.TextChanged += t => { Invoke(calls, node, t); a.onValueChanged.Invoke(t); b.onValueChanged.Invoke(t); };
                 edit.TextSubmitted += t => { a.onEndEdit.Invoke(t); b.onEndEdit.Invoke(t); };
             }
+            if (node is Godot.Control scrollNode && ui != null && (ui.ContainsKey("Scroll") || ui.ContainsKey("Scrollbar") || ui.ContainsKey("Dropdown"))) UnityScroll.Wire(scrollNode, go);
             if (node is Godot.Control control && node.HasMeta("unity_components")) WirePointer(control, go);
             if (node is Godot.Control layoutNode && ui != null && (ui.ContainsKey("Layout") || ui.ContainsKey("Fitter"))) UnityLayoutEngine.Register(layoutNode);
             if (node is Godot.CanvasLayer layer && node.HasMeta("unity_canvas_scaler")) WireScaler(layer);
@@ -462,7 +464,7 @@ namespace UnityEngine
         static Godot.Collections.Array Calls(Godot.Collections.Dictionary info) => info.ContainsKey("calls") ? info["calls"].AsGodotArray() : new Godot.Collections.Array();
 
         // Persistent calls set in the Inspector: {target, method, mode, arguments}.
-        static void Invoke(Godot.Collections.Array calls, Godot.Node node, object value)
+        internal static void Invoke(Godot.Collections.Array calls, Godot.Node node, object value)
         {
             foreach (var entry in calls)
             {
@@ -592,7 +594,7 @@ namespace UnityEngine
                 button = e is Godot.InputEventMouseButton mb ? (mb.ButtonIndex == Godot.MouseButton.Right ? EventSystems.PointerEventData.InputButton.Right : mb.ButtonIndex == Godot.MouseButton.Middle ? EventSystems.PointerEventData.InputButton.Middle : EventSystems.PointerEventData.InputButton.Left) : EventSystems.PointerEventData.InputButton.Left,
                 clickCount = clicks, pointerEnter = go,
             };
-            void Each<T>(Action<T> a) { foreach (var c in go.AllComponents()) if (c is T t && (c as Behaviour)?.enabled != false) a(t); }
+            void Each<T>(Action<T> a) { foreach (var c in go.AllComponents()) if (c is T t && (c as Behavior)?.enabled != false) a(t); }
             control.GuiInput += ev =>
             {
                 if (ev is Godot.InputEventMouseButton mb && (mb.ButtonIndex == Godot.MouseButton.Left || mb.ButtonIndex == Godot.MouseButton.Right || mb.ButtonIndex == Godot.MouseButton.Middle))

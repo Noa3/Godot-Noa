@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 // Plays the imported level by script: collects the coins on the left, runs right, jumps onto the patrolling enemy and
 // walks into the goal. Used as an autoload next to the Unity project's own scripts.
@@ -12,6 +13,10 @@ public partial class Playthrough : Node
     bool menuStarted;
     bool menuButtonFound;
     bool finished;
+    int scrollPhase;
+    int scrollWait;
+    Vector2 scrollCenter;
+    float scrollStartNorm;
     const float JumpDistance = 3.2f; // Horizontal distance to an approaching enemy at which the jump starts.
 
     void Check(bool ok, string what) { GD.Print(ok ? "ok   " : "FAIL ", what); if (!ok) failures++; }
@@ -27,7 +32,8 @@ public partial class Playthrough : Node
         if (gm == null)
         {
             if (MenuController.Instance != null && frame == 10) CheckMenuLayout();
-            if (MenuController.Instance != null && !menuStarted && frame > 10)
+            if (MenuController.Instance != null && frame > 10 && scrollPhase < 99) ScrollSteps();
+            if (MenuController.Instance != null && !menuStarted && scrollPhase >= 99)
             {
                 // Press the imported Play button like a player would.
                 var play = GetTree().CurrentScene.FindChild("Play", true, false) as Godot.Button;
@@ -75,6 +81,105 @@ public partial class Playthrough : Node
         if (gm.won) Finish("won");
         else if (gm.lives <= 0) Finish("out of lives");
         else if (frame > 2400) Finish("timeout at x=" + pos.x);
+    }
+
+    static void Mouse(Vector2 at, bool? pressed = null)
+    {
+        if (pressed == null) { Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at }); return; }
+        Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = pressed.Value, ButtonMask = pressed.Value ? MouseButtonMask.Left : 0 });
+    }
+
+    // ScrollRect, Scrollbar and Dropdown: programmatic values, then a mouse drag with inertia, then the elastic spring back.
+    void ScrollSteps()
+    {
+        if (scrollWait > 0) { scrollWait--; return; }
+        var scene = GetTree().CurrentScene;
+        var view = scene.FindChild("ScrollView", true, false) as Godot.Control;
+        var go = UnityEngine.GameObject.Find("ScrollView");
+        var sr = go?.GetComponent<UnityEngine.UI.ScrollRect>();
+        var content = scene.FindChild("Content", true, false) as Godot.Control;
+        var bar = scene.FindChild("Scrollbar Vertical", true, false) as Godot.Control;
+        var handle = scene.FindChild("Handle", true, false) as Godot.Control;
+        var barComp = UnityEngine.GameObject.Find("Scrollbar Vertical")?.GetComponent<UnityEngine.UI.Scrollbar>();
+        switch (scrollPhase)
+        {
+            case 0:
+            {
+                Check(sr != null && content != null && barComp != null, "ScrollRect and Scrollbar components exist on the imported nodes");
+                if (sr == null || content == null || barComp == null) { scrollPhase = 99; return; }
+                Check(Mathf.IsEqualApprox(content.Size.Y, 400f) && Mathf.IsEqualApprox((content.GetParent() as Godot.Control).Size.Y, 200f), $"scroll content is 10 rows of 40 (400) in a 200 high viewport (got {content.Size.Y} in {(content.GetParent() as Godot.Control).Size.Y})");
+                Check(Mathf.Abs(sr.verticalNormalizedPosition - 1f) < 0.001f && Mathf.Abs(barComp.size - 0.5f) < 0.001f && Mathf.Abs(barComp.value - 1f) < 0.001f, $"at the top: normalized 1, scrollbar value 1, size 0.5 (got {sr.verticalNormalizedPosition}, {barComp.value}, {barComp.size})");
+                sr.verticalNormalizedPosition = 0f;
+                Check(Mathf.IsEqualApprox(content.Position.Y, -200f) && barComp.value < 0.001f, $"verticalNormalizedPosition 0 moves the content to -200 and the scrollbar to 0 (got {content.Position.Y}, {barComp.value})");
+                Check(handle != null && Mathf.IsEqualApprox(handle.AnchorBottom, 1f) && Mathf.IsEqualApprox(handle.AnchorTop, 0.5f), $"the handle covers the lower half of the sliding area (anchors {handle?.AnchorTop}..{handle?.AnchorBottom})");
+                barComp.value = 0.5f;
+                Check(Mathf.IsEqualApprox(content.Position.Y, -100f) && Mathf.Abs(sr.verticalNormalizedPosition - 0.5f) < 0.001f, $"scrollbar value 0.5 scrolls the content to -100 (got {content.Position.Y})");
+                sr.verticalNormalizedPosition = 1f;
+                var dd = UnityEngine.GameObject.Find("Quality")?.GetComponent<UnityEngine.UI.Dropdown>();
+                var optionButton = scene.FindChild("Quality", true, false) as Godot.OptionButton;
+                var caption = scene.FindChild("Label", true, false) as Godot.Label;
+                var captions = new List<string>();
+                foreach (var n in scene.FindChildren("Label", "", true, false)) if (n.GetParent()?.Name == "Quality" && n is Godot.Label l) captions.Add(l.Text);
+                Check(dd != null && optionButton != null && dd.value == 1 && dd.options.Count == 3 && optionButton.ItemCount == 3, $"dropdown imported with 3 options and value 1 (got {dd?.value}, {dd?.options.Count})");
+                Check(captions.Count == 1 && captions[0] == "Medium", $"dropdown caption shows 'Medium' (got {string.Join(",", captions)})");
+                if (dd != null)
+                {
+                    dd.value = 2;
+                    var after = new List<string>();
+                    foreach (var n in scene.FindChildren("Label", "", true, false)) if (n.GetParent()?.Name == "Quality" && n is Godot.Label l) after.Add(l.Text);
+                    Check(after.Count == 1 && after[0] == "High" && MenuController.Quality == 2, $"setting value 2 updates the caption ('High') and calls MenuController.SetQuality(2) (got {string.Join(",", after)}, {MenuController.Quality})");
+                    dd.AddOptions(new List<string> { "Ultra" });
+                    Check(dd.options.Count == 4 && optionButton.ItemCount == 4 && optionButton.GetItemText(3) == "Ultra", "AddOptions grows the list and the popup");
+                }
+                scrollCenter = view.GetGlobalTransformWithCanvas() * (view.Size * 0.5f - new Vector2(10, 0));
+                Mouse(scrollCenter);
+                scrollWait = 3;
+                scrollPhase = 1;
+                break;
+            }
+            case 1:
+                Mouse(scrollCenter, true);
+                scrollWait = 3;
+                scrollPhase = 2;
+                break;
+            case 2:
+                Mouse(scrollCenter + new Vector2(0, -20));
+                scrollWait = 2;
+                scrollPhase = 3;
+                break;
+            case 3:
+                Mouse(scrollCenter + new Vector2(0, -60));
+                scrollWait = 3;
+                scrollPhase = 4;
+                break;
+            case 4:
+                Mouse(scrollCenter + new Vector2(0, -110));
+                scrollWait = 3;
+                scrollPhase = 5;
+                break;
+            case 5:
+                Check(sr.verticalNormalizedPosition < 0.8f && sr.verticalNormalizedPosition > 0.2f, $"dragging up with the mouse scrolls down (normalized {sr.verticalNormalizedPosition})");
+                scrollStartNorm = sr.verticalNormalizedPosition;
+                Mouse(scrollCenter + new Vector2(0, -110), false);
+                scrollWait = 1;
+                scrollPhase = 6;
+                break;
+            case 6:
+                Check(sr.velocity.y > 1f || sr.verticalNormalizedPosition < scrollStartNorm - 0.0001f, $"after the release inertia keeps the content moving (velocity {sr.velocity}, normalized {scrollStartNorm} -> {sr.verticalNormalizedPosition})");
+                scrollWait = 90;
+                scrollPhase = 7;
+                break;
+            case 7:
+                Check(Mathf.Abs(sr.velocity.y) < 1f && sr.verticalNormalizedPosition >= 0f && sr.verticalNormalizedPosition <= 1f, $"inertia has died down within the bounds (velocity {sr.velocity}, normalized {sr.verticalNormalizedPosition})");
+                content.Position = new Vector2(0, 60f); // Pulled over the top edge.
+                scrollWait = 60;
+                scrollPhase = 8;
+                break;
+            case 8:
+                Check(Mathf.Abs(content.Position.Y) < 1f, $"elastic: content that was pulled over the edge springs back to 0 (got {content.Position.Y})");
+                scrollPhase = 99;
+                break;
+        }
     }
 
     void CheckMenuLayout()

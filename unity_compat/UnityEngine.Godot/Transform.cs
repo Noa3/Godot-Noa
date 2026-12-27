@@ -24,16 +24,19 @@ namespace UnityEngine
         Godot.Node2D n2 => gameObject.node2;
         bool is2D => gameObject.is2D;
         Godot.Node node => gameObject.node;
+        // uGUI objects (Control): positions are screen pixels, y up, like a Unity overlay Canvas.
+        Godot.Control ctl => gameObject.node as Godot.Control;
+        Vector3 UIPosition { get { var c = ctl; var p = c.GetGlobalRect().Position + c.PivotOffset; return new Vector3(p.X, c.GetViewportRect().Size.Y - p.Y, 0f); } }
 
         public Vector3 position
         {
-            get => is2D ? Convert.ToUnity2D3(n2.GlobalPosition) : Convert.ToUnity(n.GlobalPosition);
-            set { if (is2D) n2.GlobalPosition = Convert.ToGodot2(new Vector2(value.x, value.y)); else n.GlobalPosition = Convert.ToGodot(value); }
+            get => ctl != null ? UIPosition : is2D ? Convert.ToUnity2D3(n2.GlobalPosition) : Convert.ToUnity(n.GlobalPosition);
+            set { if (ctl != null) { var d = value - UIPosition; ctl.Position += new Godot.Vector2(d.x, -d.y); } else if (is2D) n2.GlobalPosition = Convert.ToGodot2(new Vector2(value.x, value.y)); else n.GlobalPosition = Convert.ToGodot(value); }
         }
         public Vector3 localPosition
         {
-            get => is2D ? Convert.ToUnity2D3(n2.Position) : Convert.ToUnity(n.Position);
-            set { if (is2D) n2.Position = Convert.ToGodot2(new Vector2(value.x, value.y)); else n.Position = Convert.ToGodot(value); }
+            get => ctl != null ? new Vector3(ctl.Position.X, -ctl.Position.Y, 0f) : is2D ? Convert.ToUnity2D3(n2.Position) : Convert.ToUnity(n.Position);
+            set { if (ctl != null) ctl.Position = new Godot.Vector2(value.x, -value.y); else if (is2D) n2.Position = Convert.ToGodot2(new Vector2(value.x, value.y)); else n.Position = Convert.ToGodot(value); }
         }
         public Quaternion rotation
         {
@@ -47,15 +50,15 @@ namespace UnityEngine
         }
         public Quaternion localRotation
         {
-            get => is2D ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(n2.Rotation)) : Convert.ToUnity(n.Quaternion);
-            set { if (is2D) n2.Rotation = Convert.ToGodotRadians(value.eulerAngles.z); else n.Quaternion = Convert.ToGodot(value); }
+            get => ctl != null ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(ctl.Rotation)) : is2D ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(n2.Rotation)) : Convert.ToUnity(n.Quaternion);
+            set { if (ctl != null) ctl.Rotation = Convert.ToGodotRadians(value.eulerAngles.z); else if (is2D) n2.Rotation = Convert.ToGodotRadians(value.eulerAngles.z); else n.Quaternion = Convert.ToGodot(value); }
         }
         public Vector3 eulerAngles { get => rotation.eulerAngles; set => rotation = Quaternion.Euler(value); }
         public Vector3 localEulerAngles { get => localRotation.eulerAngles; set => localRotation = Quaternion.Euler(value); }
         public Vector3 localScale
         {
-            get => is2D ? new Vector3(n2.Scale.X, n2.Scale.Y, 1f) : new Vector3(n.Scale.X, n.Scale.Y, n.Scale.Z);
-            set { if (is2D) n2.Scale = new Godot.Vector2(value.x, value.y); else n.Scale = new Godot.Vector3(value.x, value.y, value.z); }
+            get => ctl != null ? new Vector3(ctl.Scale.X, ctl.Scale.Y, 1f) : is2D ? new Vector3(n2.Scale.X, n2.Scale.Y, 1f) : new Vector3(n.Scale.X, n.Scale.Y, n.Scale.Z);
+            set { if (ctl != null) ctl.Scale = new Godot.Vector2(value.x, value.y); else if (is2D) n2.Scale = new Godot.Vector2(value.x, value.y); else n.Scale = new Godot.Vector3(value.x, value.y, value.z); }
         }
         public Vector3 lossyScale => is2D ? new Vector3(n2.GlobalScale.X, n2.GlobalScale.Y, 1f) : new Vector3(n.GlobalTransform.Basis.Scale.X, n.GlobalTransform.Basis.Scale.Y, n.GlobalTransform.Basis.Scale.Z);
 
@@ -74,6 +77,7 @@ namespace UnityEngine
         }
         public void SetParent(Transform p, bool worldPositionStays = true)
         {
+            if (ctl != null) { node.GetParent()?.RemoveChild(node); if (p != null) p.node.AddChild(node); else UnityRuntime.Tree.CurrentScene.AddChild(node); return; }
             if (is2D)
             {
                 var world2 = n2.GlobalTransform;

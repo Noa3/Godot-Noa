@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 // Score keeping; spawns one more coin from a prefab to show Instantiate.
 public class GameManager : MonoBehaviour
@@ -6,6 +7,7 @@ public class GameManager : MonoBehaviour
     public static GameManager Instance;
     public GameObject coinPrefab;
     public GameObject player;
+    public Text scoreText;
     public int score;
     public int lives = 3;
     public bool won;
@@ -27,7 +29,7 @@ public class GameManager : MonoBehaviour
         Debug.Log("GameManager started, extra coin spawned at " + coin.transform.position);
     }
 
-    public void AddScore(int n) { score += n; Debug.Log("score " + score); }
+    public void AddScore(int n) { score += n; if (scoreText != null) scoreText.text = "Score: " + score; Debug.Log("score " + score); }
     public void PlayerHit()
     {
         lives--;

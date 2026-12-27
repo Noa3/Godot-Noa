@@ -36,6 +36,7 @@
 
 #include "core/object/class_db.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/3d/node_3d.h"
 #include "scene/animation/animation_blend_space_1d.h"
 #include "scene/animation/animation_blend_space_2d.h"
 #include "scene/animation/animation_blend_tree.h"
@@ -69,7 +70,8 @@ Array _keys_of(const Variant &p_curve) {
 
 struct ClipBuilder {
 	Ref<Animation> anim;
-	const Node2D *go = nullptr;
+	const Node *go = nullptr;
+	bool is_3d = false;
 	UnityPhysicsConverter::Host *host = nullptr;
 	real_t max_time = 0;
 	int skipped = 0;
@@ -108,7 +110,7 @@ struct ClipBuilder {
 
 } // namespace
 
-Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const Node2D *p_go, UnityPhysicsConverter::Host *p_host) {
+Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const Node *p_go, UnityPhysicsConverter::Host *p_host) {
 	Vector<UnityYAML::Document> docs;
 	if (UnityYAML::parse_file(p_path, docs) != OK) {
 		if (p_host) {
@@ -129,54 +131,107 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 	ClipBuilder b;
 	b.anim.instantiate();
 	b.go = p_go;
+	b.is_3d = Object::cast_to<Node3D>(p_go) != nullptr;
 	b.host = p_host;
 	const Dictionary &d = clip->data;
 
 	auto vec3 = [](const Dictionary &p_key) { return UnityYAML::to_vector3(p_key.get("value", Variant())); };
 
 	// Transform curves.
-	Array list = d.get("m_PositionCurves", Array());
-	for (int i = 0; i < list.size(); i++) {
-		Dictionary e = list[i];
-		const String path = e.get("path", "");
-		if (!b.node_exists(path)) {
-			b.unsupported("curve of a missing node");
-			continue;
+	Array list;
+	if (b.is_3d) {
+		// Unity's left-handed Z axis is mirrored: positions (x, y, -z), rotations (-x, -y, z, w).
+		auto mirror_q = [](const Quaternion &p_q) { return Quaternion(-p_q.x, -p_q.y, p_q.z, p_q.w); };
+		list = d.get("m_PositionCurves", Array());
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary e = list[i];
+			const String path = e.get("path", "");
+			if (!b.node_exists(path)) {
+				b.unsupported("curve of a missing node or bone");
+				continue;
+			}
+			b.add_value_track(path, "position", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector3(v.x, v.y, -v.z)); });
 		}
-		b.add_value_track(path, "position", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, -v.y) * Unity2DConverter::PIXELS_PER_UNIT); });
-	}
-	list = d.get("m_EulerCurves", Array());
-	for (int i = 0; i < list.size(); i++) {
-		Dictionary e = list[i];
-		const String path = e.get("path", "");
-		if (!b.node_exists(path)) {
-			b.unsupported("curve of a missing node");
-			continue;
+		list = d.get("m_EulerCurves", Array());
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary e = list[i];
+			const String path = e.get("path", "");
+			if (!b.node_exists(path)) {
+				b.unsupported("curve of a missing node or bone");
+				continue;
+			}
+			b.add_value_track(path, "quaternion", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) {
+				const Vector3 v = vec3(k);
+				// Unity applies z, then x, then y.
+				const Quaternion q = Quaternion(Vector3(0, 1, 0), Math::deg_to_rad(v.y)) * Quaternion(Vector3(1, 0, 0), Math::deg_to_rad(v.x)) * Quaternion(Vector3(0, 0, 1), Math::deg_to_rad(v.z));
+				return Variant(mirror_q(q));
+			});
 		}
-		b.add_value_track(path, "rotation", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(vec3(k).z)); });
-	}
-	list = d.get("m_RotationCurves", Array());
-	for (int i = 0; i < list.size(); i++) {
-		Dictionary e = list[i];
-		const String path = e.get("path", "");
-		if (!b.node_exists(path)) {
-			b.unsupported("curve of a missing node");
-			continue;
+		list = d.get("m_RotationCurves", Array());
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary e = list[i];
+			const String path = e.get("path", "");
+			if (!b.node_exists(path)) {
+				b.unsupported("curve of a missing node or bone");
+				continue;
+			}
+			b.add_value_track(path, "quaternion", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { return Variant(mirror_q(UnityYAML::to_quaternion(k.get("value", Variant()))).normalized()); });
 		}
-		b.add_value_track(path, "rotation", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) {
-			Quaternion q = UnityYAML::to_quaternion(k.get("value", Variant()));
-			return Variant(-2.0 * Math::atan2((double)q.z, (double)q.w));
-		});
-	}
-	list = d.get("m_ScaleCurves", Array());
-	for (int i = 0; i < list.size(); i++) {
-		Dictionary e = list[i];
-		const String path = e.get("path", "");
-		if (!b.node_exists(path)) {
-			b.unsupported("curve of a missing node");
-			continue;
+		list = d.get("m_ScaleCurves", Array());
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary e = list[i];
+			const String path = e.get("path", "");
+			if (!b.node_exists(path)) {
+				b.unsupported("curve of a missing node or bone");
+				continue;
+			}
+			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { return Variant(vec3(k)); });
 		}
-		b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, v.y)); });
+	} else {
+		list = d.get("m_PositionCurves", Array());
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary e = list[i];
+			const String path = e.get("path", "");
+			if (!b.node_exists(path)) {
+				b.unsupported("curve of a missing node");
+				continue;
+			}
+			b.add_value_track(path, "position", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, -v.y) * Unity2DConverter::PIXELS_PER_UNIT); });
+		}
+		list = d.get("m_EulerCurves", Array());
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary e = list[i];
+			const String path = e.get("path", "");
+			if (!b.node_exists(path)) {
+				b.unsupported("curve of a missing node");
+				continue;
+			}
+			b.add_value_track(path, "rotation", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(vec3(k).z)); });
+		}
+		list = d.get("m_RotationCurves", Array());
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary e = list[i];
+			const String path = e.get("path", "");
+			if (!b.node_exists(path)) {
+				b.unsupported("curve of a missing node");
+				continue;
+			}
+			b.add_value_track(path, "rotation", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) {
+				Quaternion q = UnityYAML::to_quaternion(k.get("value", Variant()));
+				return Variant(-2.0 * Math::atan2((double)q.z, (double)q.w));
+			});
+		}
+		list = d.get("m_ScaleCurves", Array());
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary e = list[i];
+			const String path = e.get("path", "");
+			if (!b.node_exists(path)) {
+				b.unsupported("curve of a missing node");
+				continue;
+			}
+			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, v.y)); });
+		}
+
 	}
 
 	// Single value curves (properties of components).
@@ -191,6 +246,22 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 		const String sprite_path = path.is_empty() ? String("Sprite") : path + "/Sprite";
 		if (!b.node_exists(path)) {
 			b.unsupported("curve of a missing node");
+		} else if (b.is_3d && class_id == 4 && (attr.begins_with("m_LocalPosition.") || attr.begins_with("m_LocalScale.") || attr.begins_with("localEulerAnglesRaw.") || attr.begins_with("m_LocalEulerAnglesHint."))) {
+			// One axis of a transform; the Z axis is mirrored (position z negated, rotation x and y negated).
+			const String axis = attr.right(1);
+			if (attr.begins_with("m_LocalPosition.")) {
+				const real_t sign = axis == "z" ? -1.0 : 1.0;
+				b.add_value_track(path, "position:" + axis, keys, false, [&](const Dictionary &k) { return Variant(sign * value(k)); });
+			} else if (attr.begins_with("m_LocalScale.")) {
+				b.add_value_track(path, "scale:" + axis, keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
+			} else {
+				const real_t sign = axis == "z" ? 1.0 : -1.0;
+				b.add_value_track(path, "rotation:" + axis, keys, false, [&](const Dictionary &k) { return Variant(sign * Math::deg_to_rad(value(k))); });
+			}
+		} else if (b.is_3d && class_id == 1 && attr == "m_IsActive") {
+			b.add_value_track(path, "visible", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
+		} else if (b.is_3d) {
+			b.unsupported(vformat("curve of class %d (3D)", class_id));
 		} else if (class_id == 4 && (attr == "m_LocalPosition.x" || attr == "m_LocalPosition.y")) {
 			const real_t sign = attr.ends_with("y") ? -1.0 : 1.0;
 			b.add_value_track(path, String("position:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(sign * value(k) * Unity2DConverter::PIXELS_PER_UNIT); });
@@ -341,7 +412,7 @@ namespace {
 
 struct ControllerBuilder {
 	UnityPhysicsConverter::Host *host = nullptr;
-	Node2D *go = nullptr;
+	Node *go = nullptr;
 	HashMap<int64_t, const UnityYAML::Document *> docs;
 	Ref<AnimationLibrary> library;
 	HashMap<String, Ref<Animation>> clips; // By file path.
@@ -352,6 +423,7 @@ struct ControllerBuilder {
 	Vector<StringName> all_states;
 	HashMap<StringName, real_t> state_length;
 	Dictionary blend_parameters;
+	LocalVector<UnityYAML::Document> mask_docs;
 	int approximations = 0;
 
 	const UnityYAML::Document *doc_of(const Variant &p_ref) const {
@@ -480,7 +552,7 @@ struct ControllerBuilder {
 
 } // namespace
 
-void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_animator, UnityPhysicsConverter::Host *p_host) {
+void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_animator, UnityPhysicsConverter::Host *p_host) {
 	Variant ctrl_ref = p_animator.get("m_Controller", Variant());
 	if (ctrl_ref.get_type() != Variant::DICTIONARY) {
 		return;
@@ -516,14 +588,21 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 	if (layers.is_empty()) {
 		return;
 	}
-	if (layers.size() > 1) {
-		UnityImportReport::count("animation:animator layers beyond the first", layers.size() - 1);
-	}
-	const UnityYAML::Document *root_machine = b.doc_of(Dictionary(layers[0]).get("m_StateMachine", Variant()));
-	if (!root_machine) {
+	const UnityYAML::Document *first_machine = b.doc_of(Dictionary(layers[0]).get("m_StateMachine", Variant()));
+	if (!first_machine) {
 		return;
 	}
 
+	Node *variables_node = nullptr;
+	if (ClassDB::can_instantiate("AnimatorVariables")) {
+		variables_node = Object::cast_to<Node>(ClassDB::instantiate("AnimatorVariables"));
+		variables_node->set_name("AnimatorVariables");
+		p_go->add_child(variables_node, true);
+	}
+
+	// One state machine per layer.
+	auto build_layer = [&](const UnityYAML::Document *root_machine) -> Ref<AnimationNodeStateMachine> {
+	b.all_states.clear();
 	Ref<AnimationNodeStateMachine> sm;
 	sm.instantiate();
 
@@ -595,12 +674,6 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 		}
 		return t;
 	};
-	Node *variables_node = nullptr;
-	if (ClassDB::can_instantiate("AnimatorVariables")) {
-		variables_node = Object::cast_to<Node>(ClassDB::instantiate("AnimatorVariables"));
-		variables_node->set_name("AnimatorVariables");
-		p_go->add_child(variables_node, true);
-	}
 	// Triggers are consumed when a transition that uses them is taken: tell the variables node about the transitions.
 	auto register_triggers = [&](const UnityYAML::Document &p_t, const StringName &p_from, const StringName &p_to) {
 		if (!variables_node) {
@@ -682,6 +755,118 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 			variables_node->call("add_transition_info", String("Start"), String(b.machine_entry[root_machine->file_id]), PackedStringArray());
 		}
 	}
+	return sm;
+	};
+
+	// Layer 0 is the base; every further layer is blended over the layers below (Unity: weight, override or additive,
+	// optional transform mask).
+	Ref<AnimationNodeStateMachine> sm = build_layer(first_machine);
+	Ref<AnimationRootNode> root_node = sm;
+	Array layer_info;
+	Dictionary mix_weights; // Parameter path of the blend node to the layer's default weight.
+	if (layers.size() > 1) {
+		Ref<AnimationNodeBlendTree> bt;
+		bt.instantiate();
+		bt->add_node("Layer0", sm, Vector2(0, 0));
+		String previous = "Layer0";
+		for (int li = 1; li < layers.size(); li++) {
+			Dictionary layer = layers[li];
+			const UnityYAML::Document *machine = b.doc_of(layer.get("m_StateMachine", Variant()));
+			if (!machine) {
+				continue;
+			}
+			if (UnityYAML::to_int(Dictionary(layer).get("m_SyncedLayerIndex", -1), -1) >= 0) {
+				UnityImportReport::count("animation:synced animator layer (own states used)");
+			}
+			Ref<AnimationNodeStateMachine> layer_sm = build_layer(machine);
+			const String layer_name = vformat("Layer%d", li);
+			const String mix_name = vformat("Mix%d", li);
+			const bool additive = UnityYAML::to_int(layer.get("m_BlendingMode", 0)) == 1;
+			Ref<AnimationNode> mix;
+			AnimationNode *blend2 = nullptr;
+			if (additive) {
+				Ref<AnimationNodeAdd2> add;
+				add.instantiate();
+				blend2 = *add;
+				mix = add;
+			} else {
+				Ref<AnimationNodeBlend2> bl;
+				bl.instantiate();
+				blend2 = *bl;
+				mix = bl;
+			}
+			// Avatar mask: transform elements become the filter of the blend node.
+			const UnityYAML::Document *mask = b.doc_of(layer.get("m_AvatarMask", Variant()));
+			if (!mask) {
+				Variant ref = layer.get("m_AvatarMask", Variant());
+				if (ref.get_type() == Variant::DICTIONARY && !String(Dictionary(ref).get("guid", "")).is_empty()) {
+					const String mask_path = Unity2DConverter::path_for_guid(Dictionary(ref).get("guid", ""));
+					Vector<UnityYAML::Document> mask_docs;
+					if (!mask_path.is_empty() && UnityYAML::parse_file(mask_path, mask_docs) == OK) {
+						for (const UnityYAML::Document &md : mask_docs) {
+							if (md.type_name == "AvatarMask") {
+								b.mask_docs.push_back(md);
+								mask = &b.mask_docs[b.mask_docs.size() - 1];
+								break;
+							}
+						}
+					}
+				}
+			}
+			if (mask) {
+				Array elements = mask->data.get("m_Elements", Array());
+				Array parts = mask->data.get("m_Mask", Array());
+				bool body_parts_cut = false;
+				for (int pi = 0; pi < parts.size(); pi++) {
+					body_parts_cut = body_parts_cut || UnityYAML::to_int(parts[pi]) == 0;
+				}
+				if (body_parts_cut && elements.is_empty()) {
+					UnityImportReport::count("animation:avatar mask with humanoid body parts (the layer applies to all bones)");
+				}
+				if (!elements.is_empty()) {
+					blend2->set_filter_enabled(true);
+					for (int ei = 0; ei < elements.size(); ei++) {
+						Dictionary el = elements[ei];
+						if (UnityYAML::to_float(el.get("m_Weight", 1.0), 1.0) <= 0.0) {
+							continue;
+						}
+						const String mpath = el.get("m_Path", "");
+						LocalVector<StringName> names;
+						b.library->get_animation_list(&names);
+						for (const StringName &an : names) {
+							Ref<Animation> anim = b.library->get_animation(an);
+							for (int ti = 0; ti < anim->get_track_count(); ti++) {
+								const NodePath tp = anim->track_get_path(ti);
+								const String node_part = String(tp.get_concatenated_names());
+								if (mpath.is_empty() || node_part == mpath || node_part.begins_with(mpath + "/")) {
+									blend2->set_filter_path(tp, true);
+								}
+							}
+						}
+					}
+				}
+			}
+			bt->add_node(layer_name, layer_sm, Vector2(0, 150.0 * li));
+			bt->add_node(mix_name, mix, Vector2(300, 75.0 * li));
+			bt->connect_node(mix_name, 0, previous);
+			bt->connect_node(mix_name, 1, layer_name);
+			previous = mix_name;
+			Dictionary info;
+			info["index"] = li;
+			info["name"] = layer.get("m_Name", "");
+			info["additive"] = additive;
+			info["node"] = mix_name;
+			info["weight"] = UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0));
+			layer_info.push_back(info);
+			info["parameter"] = String("parameters/") + mix_name + (additive ? "/add_amount" : "/blend_amount");
+			mix_weights[String("parameters/") + mix_name + (additive ? "/add_amount" : "/blend_amount")] = UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0));
+			if (UnityYAML::to_int(layer.get("m_IKPass", 0)) != 0) {
+				UnityImportReport::count("animation:animator layer with IK pass");
+			}
+		}
+		bt->connect_node("output", 0, previous);
+		root_node = bt;
+	}
 
 	AnimationPlayer *player = memnew(AnimationPlayer);
 	player->set_name("AnimationPlayer");
@@ -693,7 +878,7 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 	tree->set_name("AnimationTree");
 	p_go->add_child(tree, true);
 	tree->set_animation_player(NodePath("../AnimationPlayer"));
-	tree->set_root_animation_node(sm);
+	tree->set_root_animation_node(root_node);
 	tree->set_active(true);
 
 	// Parameters: the expressions read them from an AnimatorVariables node when the unity_api module is there
@@ -723,7 +908,49 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 		}
 	}
 	tree->set_meta("unity_animator_parameters", param_info);
+	if (!layer_info.is_empty()) {
+		tree->set_meta("unity_layers", layer_info);
+		for (const Variant &key : mix_weights.keys()) {
+			tree->set(String(key), mix_weights[key]);
+		}
+	}
 	if (!b.blend_parameters.is_empty()) {
 		tree->set_meta("unity_blend_parameters", b.blend_parameters);
+	}
+}
+
+namespace {
+
+void _collect_animators_3d(Node *p_node, Vector<Node3D *> &r_nodes) {
+	if (Node3D *n3 = Object::cast_to<Node3D>(p_node)) {
+		if (n3->has_meta("_unity_2d")) {
+			Array list = n3->get_meta("_unity_2d");
+			for (int i = 0; i < list.size(); i++) {
+				if (String(Dictionary(list[i]).get("type_name", "")) == "Animator") {
+					r_nodes.push_back(n3);
+					break;
+				}
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_animators_3d(p_node->get_child(i), r_nodes);
+	}
+}
+
+} // namespace
+
+void UnityAnimationConverter::build_animators_3d(Node *p_root, UnityPhysicsConverter::Host *p_host) {
+	Vector<Node3D *> nodes;
+	_collect_animators_3d(p_root, nodes);
+	for (Node3D *n : nodes) {
+		Array list = n->get_meta("_unity_2d");
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary entry = list[i];
+			if (String(entry.get("type_name", "")) == "Animator") {
+				build_animator(n, entry.get("data", Dictionary()), p_host);
+				break;
+			}
+		}
 	}
 }

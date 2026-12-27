@@ -34,6 +34,7 @@
 #include "../unity_import_report.h"
 #include "test_unity_2d.h"
 
+#include "scene/animation/animation_blend_tree.h"
 #include "scene/animation/animation_node_state_machine.h"
 #include "scene/animation/animation_player.h"
 #include "scene/animation/animation_tree.h"
@@ -158,6 +159,90 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	CHECK(String(Dictionary(params[0])["name"]) == "speed");
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
+}
+
+
+TEST_CASE("[SceneTree][Unity3D][Animation] 3D Animator with two layers, an additive blend and a transform mask") {
+	DirAccess::make_dir_recursive_absolute("user://unity3d_anim_test");
+	Unity2DConverter::test_guid_paths["c3d1"] = "user://unity3d_anim_test/Door.controller";
+	Unity2DConverter::test_guid_paths["c3d2"] = "user://unity3d_anim_test/Spin.anim";
+	Unity2DConverter::test_guid_paths["c3d3"] = "user://unity3d_anim_test/Lift.anim";
+	Unity2DConverter::test_guid_paths["c3d4"] = "user://unity3d_anim_test/ArmOnly.mask";
+	write_text("user://unity3d_anim_test/Spin.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Spin\n"
+			"  m_EulerCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}}\n      - {time: 1, value: {x: 0, y: 90, z: 0}}\n    path: \n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 1\n    m_LoopTime: 1\n");
+	write_text("user://unity3d_anim_test/Lift.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Lift\n"
+			"  m_PositionCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}}\n      - {time: 1, value: {x: 1, y: 2, z: 3}}\n    path: Arm\n"
+			"  m_ScaleCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 1, y: 1, z: 1}}\n      - {time: 1, value: {x: 2, y: 2, z: 2}}\n    path: \n"
+			"  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n      - {time: 1, value: 1}\n    attribute: m_LocalPosition.z\n    path: Arm\n    classID: 4\n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 1\n    m_LoopTime: 1\n");
+	write_text("user://unity3d_anim_test/ArmOnly.mask",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!319 &31900000\nAvatarMask:\n  m_Name: ArmOnly\n  m_Mask: 01000000010000000100000001000000\n"
+			"  m_Elements:\n  - m_Path: \n    m_Weight: 0\n  - m_Path: Arm\n    m_Weight: 1\n");
+	write_text("user://unity3d_anim_test/Door.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Door\n"
+			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n"
+			"  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n    m_DefaultWeight: 0\n    m_BlendingMode: 0\n"
+			"  - serializedVersion: 5\n    m_Name: Lifting\n    m_StateMachine: {fileID: 1200}\n    m_DefaultWeight: 0.5\n    m_BlendingMode: 1\n    m_AvatarMask: {fileID: 31900000, guid: c3d4, type: 2}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Spinning\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: c3d2, type: 2}\n"
+			"--- !u!1107 &1200\nAnimatorStateMachine:\n  m_Name: Lifting\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1201}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1201}\n"
+			"--- !u!1102 &1201\nAnimatorState:\n  m_Name: Raised\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: c3d3, type: 2}\n");
+	write_text("user://unity3d_anim_test/Door.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Door", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: c3d1, type: 2}\n" +
+					go_doc(20, "Arm", "  - component: {fileID: 21}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]"));
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity3d_anim_test/Door.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *door = root->find_child("Door", true, false);
+	if (!door) {
+		door = root;
+	}
+	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(door->find_child("AnimationPlayer", false, false));
+	REQUIRE(player != nullptr);
+
+	// Rotation about Y: Unity's left-handed Z is mirrored, so +90 degrees about y becomes -90 degrees about Godot's y.
+	Ref<Animation> spin = player->get_animation("Spin");
+	REQUIRE(spin.is_valid());
+	const int rot = spin->find_track(NodePath(".:quaternion"), Animation::TYPE_VALUE);
+	REQUIRE(rot >= 0);
+	Quaternion q = spin->track_get_key_value(rot, 1);
+	CHECK(q.is_equal_approx(Quaternion(Vector3(0, 1, 0), -Math::PI / 2)));
+
+	Ref<Animation> lift = player->get_animation("Lift");
+	REQUIRE(lift.is_valid());
+	const int pos = lift->find_track(NodePath("Arm:position"), Animation::TYPE_VALUE);
+	REQUIRE(pos >= 0);
+	CHECK(Vector3(lift->track_get_key_value(pos, 1)).is_equal_approx(Vector3(1, 2, -3)));
+	const int posz = lift->find_track(NodePath("Arm:position:z"), Animation::TYPE_VALUE);
+	REQUIRE(posz >= 0);
+	CHECK(double(lift->track_get_key_value(posz, 1)) == doctest::Approx(-1.0));
+	CHECK(lift->find_track(NodePath(".:scale"), Animation::TYPE_VALUE) >= 0);
+
+	AnimationTree *tree = Object::cast_to<AnimationTree>(door->find_child("AnimationTree", false, false));
+	REQUIRE(tree != nullptr);
+	Ref<AnimationNodeBlendTree> bt = tree->get_root_animation_node();
+	REQUIRE(bt.is_valid());
+	CHECK(bt->has_node("Layer0"));
+	CHECK(bt->has_node("Layer1"));
+	Ref<AnimationNodeAdd2> add = bt->get_node("Mix1");
+	REQUIRE(add.is_valid()); // Additive blending mode.
+	CHECK(add->is_filter_enabled());
+	CHECK(add->is_path_filtered(NodePath("Arm:position")));
+	CHECK_FALSE(add->is_path_filtered(NodePath(".:scale"))); // Root element has weight 0 in the mask.
+	CHECK(double(tree->get("parameters/Mix1/add_amount")) == doctest::Approx(0.5));
+	Array layers = tree->get_meta("unity_layers");
+	REQUIRE(layers.size() == 1);
+	CHECK(String(Dictionary(layers[0])["node"]) == "Mix1");
+	CHECK(bool(Dictionary(layers[0])["additive"]));
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
 }
 
 } // namespace TestUnityAnimation

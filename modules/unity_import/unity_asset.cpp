@@ -37,6 +37,59 @@
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 
+Dictionary UnityAsset::sprite_data(const String &p_texture_path, int64_t p_file_id) {
+	Dictionary out;
+	const Dictionary meta = UnityProject::get_meta(p_texture_path);
+	Dictionary importer;
+	for (const Variant &key : meta.get_key_list()) {
+		if (String(key).ends_with("Importer") && meta[key].get_type() == Variant::DICTIONARY) {
+			importer = meta[key];
+			break;
+		}
+	}
+	if (UnityYAML::to_int(importer.get("spriteMode", 1), 1) != 2) {
+		return out;
+	}
+	Dictionary sheet = importer.get("spriteSheet", Dictionary());
+	if (sheet.get("sprites", Variant()).get_type() != Variant::ARRAY) {
+		return out;
+	}
+	Array sprites = sheet["sprites"];
+	const String wanted_name = UnityProject::get_sub_asset_name(p_texture_path, p_file_id);
+	for (const Variant &sv : sprites) {
+		if (sv.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary s = sv;
+		if (UnityYAML::to_int(s.get("internalID", 0)) != p_file_id && (wanted_name.is_empty() || String(s.get("name", "")) != wanted_name)) {
+			continue;
+		}
+		Dictionary r = s.get("rect", Dictionary());
+		Array rect;
+		rect.push_back(UnityYAML::to_float(r.get("x", 0)));
+		rect.push_back(UnityYAML::to_float(r.get("y", 0)));
+		rect.push_back(UnityYAML::to_float(r.get("width", 0)));
+		rect.push_back(UnityYAML::to_float(r.get("height", 0)));
+		Vector2 pivot(0.5, 0.5);
+		const int alignment = (int)UnityYAML::to_int(s.get("alignment", 0));
+		if (alignment == 9) {
+			pivot = UnityYAML::to_vector2(s.get("pivot", Variant()), pivot);
+		} else {
+			static const Vector2 ALIGN[9] = { Vector2(0.5, 0.5), Vector2(0, 1), Vector2(0.5, 1), Vector2(1, 1), Vector2(0, 0.5), Vector2(1, 0.5), Vector2(0, 0), Vector2(0.5, 0), Vector2(1, 0) };
+			pivot = ALIGN[CLAMP(alignment, 0, 8)];
+		}
+		Array pv;
+		pv.push_back(pivot.x);
+		pv.push_back(pivot.y);
+		out["name"] = s.get("name", "");
+		out["rect"] = rect;
+		out["pivot"] = pv;
+		out["ppu"] = UnityYAML::to_float(importer.get("spritePixelsToUnits", 100.0), 100.0);
+		return out;
+	}
+	return out;
+}
+
 Variant UnityAsset::resolve_references(const Variant &p_value) {
 	if (p_value.get_type() == Variant::ARRAY) {
 		Array out;
@@ -58,6 +111,10 @@ Variant UnityAsset::resolve_references(const Variant &p_value) {
 				ref["__ref"] = "asset";
 				ref["path"] = asset;
 				ref["id"] = UnityYAML::to_int(d["fileID"]);
+				const Dictionary sprite = sprite_data(asset, UnityYAML::to_int(d["fileID"]));
+				if (!sprite.is_empty()) {
+					ref["sprite"] = sprite;
+				}
 			}
 		}
 		return ref;

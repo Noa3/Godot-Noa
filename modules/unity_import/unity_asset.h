@@ -50,6 +50,10 @@ public:
 	// The same for an asset given by its guid (UnityProject::get_path); the generic reader for other converters.
 	static Error read_guid(const String &p_guid, Dictionary &r_asset);
 
+	// For a reference to a sprite of a multiple-sprite texture: {name, rect: [x, y, w, h] (Unity's origin, bottom-left),
+	// pivot: [x, y], ppu}. Empty when the texture is a single sprite or the entry is not found.
+	static Dictionary sprite_data(const String &p_texture_path, int64_t p_file_id);
+
 	// Turns {fileID, guid} references inside a value into {__ref: asset|none} dictionaries.
 	static Variant resolve_references(const Variant &p_value);
 

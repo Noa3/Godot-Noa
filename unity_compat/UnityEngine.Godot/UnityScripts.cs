@@ -39,6 +39,7 @@ namespace UnityEngine
 
         static void OnNodeAdded(Godot.Node n)
         {
+            if (n.HasMeta("unity_ui") || n.HasMeta("unity_canvas_scaler") || (n is Godot.Control && n.HasMeta("unity_components"))) UnityUI.Wire(n);
             if (!n.HasMeta("unity_components") || n.HasMeta("_unity_scripts_done")) return;
             n.SetMeta("_unity_scripts_done", true);
             pending.Add(n);
@@ -139,7 +140,7 @@ namespace UnityEngine
                     var resolved = resolver(path, fieldType);
                     if (resolved != null) return resolved;
                 }
-                return UnityAssets.Load(path, fieldType);
+                return UnityAssets.Load(path, fieldType, d);
             }
             if (owner == null) return null;
             var target = owner.GetNodeOrNull((string)d["path"]);

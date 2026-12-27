@@ -2,11 +2,10 @@
 /*  map_parser_vmf.cpp                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             GODOT ENGINE                               */
-/*                        https://godotengine.org                         */
+/*                             BLAZIUM ENGINE                             */
+/*                          https://blazium.app                           */
 /**************************************************************************/
-/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/* Copyright (c) 2024-present Blazium Engine contributors.                */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -29,14 +28,14 @@
 /**************************************************************************/
 
 #include "map_parser.h"
+
 #include "map_parser_vmf_dispinfo.h"
-
-#include "core/string/print_string.h"
-#include "core/templates/local_vector.h"
-
 #include "modules/trenchbroom/fgd/blazium_fgd_entity_class.h"
 #include "modules/trenchbroom/trenchbroom_map_settings.h"
 #include "modules/trenchbroom/util/trenchbroom_util.h"
+
+#include "core/string/print_string.h"
+#include "core/templates/local_vector.h"
 
 bool TrenchbroomMapParser::_parse_vmf(const PackedStringArray &p_map_data, const TrenchbroomMapSettings *p_map_settings, ParseData &r_parse_data) {
 	LocalVector<EntityData> &entities_data = r_parse_data.entities;

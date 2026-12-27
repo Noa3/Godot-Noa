@@ -71,7 +71,7 @@ private:
 		int mode = OP_STAMP;
 		Vector2i rect_min;
 		Vector2i rect_size;
-		float p[16] = {};
+		float p[17] = {};
 	};
 
 	struct Level {

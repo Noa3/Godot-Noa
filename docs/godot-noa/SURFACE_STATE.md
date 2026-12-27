@@ -95,6 +95,14 @@ export that does not use the class (`can_disable_if_unused`).
 - With a map in the scene the overlay stays on the meshes in dry weather (prints show in dry weather too). The overlay is a blended layer: dry prints show as darker, slightly shaped dents. Full relief needs the material to read the map itself (shader include).
 - Needs the module `surface_state` in the build (`#ifdef MODULE_SURFACE_STATE_ENABLED`); without it `SurfaceWeather` is the same as before. This PR is based on the stage 1 branch because the shader reads the globals registered there.
 
+## Natural prints (stage 2a follow-up)
+
+- Boot: one sole outline (narrow waist, wider heel and ball, rounded ends) instead of two ellipses; the arch is pressed in less than the heel (stepped), the heel a little deeper. Tread bars sit inside a solid border.
+- `roughness` option (0.5 for boots and lines, 0 for plain shapes): the edge crumbles (noise of the world position), the rim varies in height, the depth wanders by about +-25 % along a track. Only world-position noise is used, so the GPU and CPU backends and a replay agree.
+- `stamp_line` fades in and out (`fade`, default 0.4 of the length, at most 0.3 m, so many short lines make no beads).
+- The include blends the fine and coarse level at the edge of the fine window; the normal function now adds the print's slope to the material's own normal and flattens small bumps inside trodden ground.
+- Picture: `prints_dirt_dry_wet.jpg`, `prints_sand_dry_wet.jpg` (PR 571 dirt and sand, dry and wet, wide and near). The wet scene shows darker, glossier ground and mud in the prints; standing water in the prints needs longer rain than the test gives.
+
 ## Tests
 
 Build a template with the module (`scons target=template_debug disable_path_overrides=no module_surface_state_enabled=yes ...`), then in `modules/surface_state/tests/project`:

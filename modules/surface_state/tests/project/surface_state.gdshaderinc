@@ -51,23 +51,26 @@ SurfaceState sample_surface_state(vec3 wp) {
 	s.age = 0.0;
 	float wf = surface_state_level_weight(surface_state_fine, wp.xz);
 	float wc = surface_state_level_weight(surface_state_coarse, wp.xz);
-	vec4 a;
-	vec4 b;
-	if (wf > 0.0) {
-		vec2 uv = wp.xz / surface_state_fine.z;
-		a = textureLod(surface_state_a1, uv, 0.0);
-		b = textureLod(surface_state_b1, uv, 0.0);
-		s.weight = wf;
-		s.cell = surface_state_fine.z / float(textureSize(surface_state_a1, 0).x);
-	} else if (wc > 0.0) {
+	if (wf <= 0.0 && wc <= 0.0) {
+		return s;
+	}
+	vec4 a = vec4(0.0);
+	vec4 b = vec4(0.0, 0.0, 1.0, 0.0);
+	s.cell = surface_state_coarse.z / float(textureSize(surface_state_a0, 0).x);
+	if (wc > 0.0) {
 		vec2 uv = wp.xz / surface_state_coarse.z;
 		a = textureLod(surface_state_a0, uv, 0.0);
 		b = textureLod(surface_state_b0, uv, 0.0);
-		s.weight = wc;
-		s.cell = surface_state_coarse.z / float(textureSize(surface_state_a0, 0).x);
-	} else {
-		return s;
 	}
+	if (wf > 0.0) {
+		// Inside the fine window the fine cells win; at its edge they blend into the coarse ones.
+		vec2 uv = wp.xz / surface_state_fine.z;
+		float k = wc > 0.0 ? wf : 1.0;
+		a = mix(a, textureLod(surface_state_a1, uv, 0.0), k);
+		b = mix(b, textureLod(surface_state_b1, uv, 0.0), k);
+		s.cell = surface_state_fine.z / float(textureSize(surface_state_a1, 0).x);
+	}
+	s.weight = wf + (1.0 - wf) * wc;
 	s.displacement = a.r;
 	s.moisture = a.g;
 	s.water = a.b;
@@ -88,14 +91,15 @@ void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughnes
 	albedo = mix(albedo, albedo * vec3(0.55, 0.45, 0.35), mud);
 	roughness = mix(roughness, 0.35, mud * 0.6);
 	float compacted = s.weight * s.compaction;
-	albedo *= mix(1.0, 0.9, compacted);
+	albedo *= mix(1.0, 0.85, compacted);
 	float water = s.weight * smoothstep(0.0005, 0.004, s.water);
 	albedo = mix(albedo, albedo * 0.45, water);
 	roughness = mix(roughness, 0.04, water);
 }
 
-// Normal of the pressed-in ground, in view space. `base` is the surface's own normal in view space; this is exact for
-// ground that faces up (the usual case for prints) and a good approximation for gentle slopes.
+// Normal of the pressed-in ground, in view space. `base` is the surface's own normal in view space (with its normal map);
+// the slope of the prints is added to it, so the detail of the material stays. Exact for ground that faces up (the
+// usual case for prints) and a good approximation for gentle slopes.
 vec3 surface_state_normal(vec3 base, vec3 wp, SurfaceState s, mat4 view_matrix) {
 	if (s.weight <= 0.0) {
 		return base;
@@ -117,7 +121,9 @@ vec3 surface_state_normal(vec3 base, vec3 wp, SurfaceState s, mat4 view_matrix) 
 		hz0 = textureLod(surface_state_a0, (wp.xz - vec2(0.0, e)) / surface_state_coarse.z, 0.0).r;
 		hz1 = textureLod(surface_state_a0, (wp.xz + vec2(0.0, e)) / surface_state_coarse.z, 0.0).r;
 	}
-	vec3 world_n = normalize(vec3(-(hx1 - hx0) / (2.0 * e), 1.0, -(hz1 - hz0) / (2.0 * e)));
-	vec3 view_n = normalize((view_matrix * vec4(world_n, 0.0)).xyz);
-	return normalize(mix(base, view_n, s.weight));
+	vec3 slope_world = vec3(-(hx1 - hx0) / (2.0 * e), 0.0, -(hz1 - hz0) / (2.0 * e));
+	// Pressed ground is smoother than loose ground: the small bumps of the material are flattened inside a print.
+	vec3 up_view = normalize((view_matrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	vec3 flat_base = normalize(mix(base, up_view, 0.75 * s.compaction * s.weight));
+	return normalize(flat_base + (view_matrix * vec4(slope_world, 0.0)).xyz * s.weight);
 }

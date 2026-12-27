@@ -58,19 +58,57 @@ _FORCE_INLINE_ float fract_f(float p_x) {
 }
 
 // The same arithmetic as the stamp shader, for the CPU backend.
-float shape_weight(float p_ex, float p_ey, int p_pattern, float p_soft, float &r_rr) {
-	if (p_pattern == 1) {
-		r_rr = MAX(Math::abs(p_ex), Math::abs(p_ey));
-	} else if (p_pattern == 2) {
-		float fx = (p_ex - 0.30f) / 0.70f;
-		float fy = p_ey / 0.96f;
-		float hx = (p_ex + 0.74f) / 0.24f;
-		float hy = p_ey / 0.70f;
-		r_rr = MIN(Math::sqrt(fx * fx + fy * fy), Math::sqrt(hx * hx + hy * hy));
-	} else {
-		r_rr = Math::sqrt(p_ex * p_ex + p_ey * p_ey);
+_FORCE_INLINE_ uint32_t hash_cell(int32_t p_x, int32_t p_y) {
+	uint32_t h = uint32_t(p_x) * 374761393u + uint32_t(p_y) * 668265263u;
+	h = (h ^ (h >> 13)) * 1274126177u;
+	return h ^ (h >> 16);
+}
+
+float value_noise(float p_x, float p_y) {
+	float ix = Math::floor(p_x);
+	float iy = Math::floor(p_y);
+	float fx = p_x - ix;
+	float fy = p_y - iy;
+	fx = fx * fx * (3.0f - 2.0f * fx);
+	fy = fy * fy * (3.0f - 2.0f * fy);
+	int32_t cx = int32_t(ix);
+	int32_t cy = int32_t(iy);
+	float a = float(hash_cell(cx, cy) & 0xffffu) / 65535.0f;
+	float b = float(hash_cell(cx + 1, cy) & 0xffffu) / 65535.0f;
+	float d = float(hash_cell(cx, cy + 1) & 0xffffu) / 65535.0f;
+	float e = float(hash_cell(cx + 1, cy + 1) & 0xffffu) / 65535.0f;
+	return Math::lerp(Math::lerp(a, b, fx), Math::lerp(d, e, fx), fy);
+}
+
+const float BOOT_X[8] = { -1.0f, -0.78f, -0.52f, -0.34f, -0.12f, 0.25f, 0.65f, 1.0f };
+const float BOOT_W[8] = { 0.52f, 0.72f, 0.68f, 0.52f, 0.66f, 0.97f, 0.90f, 0.35f };
+
+float boot_half_width(float p_x) {
+	float xc = CLAMP(p_x, -1.0f, 1.0f);
+	float w = BOOT_W[7];
+	for (int i = 0; i < 7; i++) {
+		if (xc <= BOOT_X[i + 1]) {
+			float t = (xc - BOOT_X[i]) / (BOOT_X[i + 1] - BOOT_X[i]);
+			t = t * t * (3.0f - 2.0f * t);
+			w = Math::lerp(BOOT_W[i], BOOT_W[i + 1], t);
+			break;
+		}
 	}
-	return 1.0f - smooth(1.0f - p_soft, 1.0f, r_rr);
+	float cap = CLAMP((Math::abs(xc) - 0.86f) / 0.14f, 0.0f, 1.0f);
+	return w * Math::sqrt(MAX(1.0f - cap * cap, 0.0f));
+}
+
+float shape_rr(float p_ex, float p_ey, int p_pattern, float &r_depth_f) {
+	r_depth_f = 1.0f;
+	if (p_pattern == 1) {
+		return MAX(Math::abs(p_ex), Math::abs(p_ey));
+	} else if (p_pattern == 2) {
+		float hw = MAX(boot_half_width(p_ex), 1e-3f);
+		float arch = smooth(-0.50f, -0.44f, p_ex) * (1.0f - smooth(-0.08f, -0.02f, p_ex));
+		r_depth_f = Math::lerp(1.0f, 0.3f, arch) * (1.0f + 0.25f * (1.0f - smooth(-0.58f, -0.50f, p_ex)));
+		return MAX(Math::abs(p_ey) / hw, Math::abs(p_ex));
+	}
+	return Math::sqrt(p_ex * p_ex + p_ey * p_ey);
 }
 
 } // namespace
@@ -458,6 +496,7 @@ void SurfaceStateMap::_gpu_execute() {
 			pc.size = l.size;
 			pc.mode = op.mode;
 			pc.cell = l.cell;
+			pc.pad = op.p[16];
 			for (int i = 0; i < 16; i++) {
 				pc.p[i] = op.p[i];
 			}
@@ -551,9 +590,13 @@ void SurfaceStateMap::_cpu_execute(const Op &p_op) {
 				float ey = lz / MAX(p_op.p[5], 1e-4f);
 				int pattern = int(p_op.p[3] + 0.5f);
 				float soft = CLAMP(p_op.p[15], 0.02f, 1.0f);
-				float rr;
-				float w = shape_weight(ex, ey, pattern, soft, rr);
-				float depth = p_op.p[6];
+				float rough = p_op.p[16];
+				float depth_f;
+				float rr = shape_rr(ex, ey, pattern, depth_f);
+				float crumble_len = MAX(0.35f * MIN(p_op.p[4], p_op.p[5]), 1.5f * l.cell);
+				rr += (value_noise(wpx / crumble_len, wpz / crumble_len) - 0.5f) * 0.16f * rough;
+				float w = 1.0f - smooth(1.0f - soft, 1.0f, rr);
+				float depth = p_op.p[6] * depth_f * (1.0f + (value_noise(wpx / 0.35f + 17.0f, wpz / 0.35f + 3.0f) - 0.5f) * 0.5f * rough);
 				float period = MAX(p_op.p[12], 1e-4f);
 				float bar = 0.0f;
 				if (p_op.p[13] > 0.0f) {
@@ -564,9 +607,11 @@ void SurfaceStateMap::_cpu_execute(const Op &p_op) {
 					bar = fract_f(along / period) >= 0.5f ? 1.0f : 0.0f;
 				}
 				float resolvable = smooth(1.0f, 2.0f, period / l.cell);
-				float tread = p_op.p[13] * bar * resolvable * smooth(0.0f, 0.5f, w);
+				float inner = pattern == 1 ? Math::abs(ey) : rr;
+				float tread = p_op.p[13] * bar * resolvable * smooth(0.0f, 0.5f, w) * (1.0f - smooth(0.7f, 0.84f, inner));
 				float target_h = -depth * w * (1.0f - tread);
-				float lip = smooth(1.0f, 1.12f, rr) * (1.0f - smooth(1.12f, 1.4f, rr)) * p_op.p[11] * depth;
+				float lip_var = 0.35f + 1.3f * value_noise(wpx / (3.0f * crumble_len) + 5.0f, wpz / (3.0f * crumble_len) + 41.0f);
+				float lip = smooth(1.0f, 1.12f, rr) * (1.0f - smooth(1.12f, 1.4f, rr)) * p_op.p[11] * depth * Math::lerp(1.0f, lip_var, rough);
 				if (w > 0.001f) {
 					a[i] = MIN(a[i], target_h);
 					float moist_old = a[i + 1];
@@ -742,6 +787,8 @@ void SurfaceStateMap::stamp(const Vector3 &p_position, float p_yaw, float p_half
 	float tread_period = p_options.get("tread_period", 0.02f);
 	float tread_depth = p_options.get("tread_depth", 0.0f);
 	float tread_phase = p_options.get("tread_phase", 0.0f);
+	// Ragged edges, uneven rim and depth: on for boots, off for plain shapes unless asked for.
+	float roughness = CLAMP(float(p_options.get("roughness", p_pattern == PATTERN_BOOT ? 0.5f : 0.0f)), 0.0f, 1.0f);
 	float extent = 1.45f * Math::sqrt(p_half_length * p_half_length + p_half_width * p_half_width);
 	for (int i = 0; i < LEVELS; i++) {
 		Vector2i rmin, rsize;
@@ -753,8 +800,8 @@ void SurfaceStateMap::stamp(const Vector3 &p_position, float p_yaw, float p_half
 		op.mode = OP_STAMP;
 		op.rect_min = rmin;
 		op.rect_size = rsize;
-		float v[16] = { p_position.x, p_position.z, p_yaw, float(p_pattern), p_half_length, p_half_width, p_depth, compaction, mud, flatten, moisture, lip, tread_period, tread_depth, tread_phase, softness };
-		for (int k = 0; k < 16; k++) {
+		float v[17] = { p_position.x, p_position.z, p_yaw, float(p_pattern), p_half_length, p_half_width, p_depth, compaction, mud, flatten, moisture, lip, tread_period, tread_depth, tread_phase, softness, roughness };
+		for (int k = 0; k < 17; k++) {
 			op.p[k] = v[k];
 		}
 		_queue(op);
@@ -784,13 +831,23 @@ void SurfaceStateMap::stamp_line(const Vector3 &p_from, const Vector3 &p_to, flo
 	int count = MAX(1, int(Math::ceil(len / piece)));
 	float phase0 = p_options.get("tread_phase", 0.0f);
 	Dictionary options = p_options.duplicate();
+	if (!options.has("roughness")) {
+		options["roughness"] = 0.5f;
+	}
+	// The track fades in and out instead of starting with a cut edge. Short pieces (one frame of a moving wheel) get a
+	// short fade, so a track made of many small lines is not beaded; "fade": 0 turns it off.
+	float fade = p_options.get("fade", MIN(0.3f, 0.4f * len));
 	for (int i = 0; i < count; i++) {
 		float s = (i + 0.5f) * len / count;
+		float depth = p_depth;
+		if (fade > 1e-5f) {
+			depth *= MIN(smooth(0.0f, fade, s), smooth(0.0f, fade, len - s));
+		}
 		Vector3 pos = p_from + (p_to - p_from) * (s / len);
 		options["tread_phase"] = phase0 + s;
 		bool was = replaying;
 		replaying = true; // The line is one event, not one per piece.
-		stamp(pos, yaw, len / count * 0.75f, p_width * 0.5f, p_depth, PATTERN_RECT, options);
+		stamp(pos, yaw, len / count * 0.75f, p_width * 0.5f, depth, PATTERN_RECT, options);
 		replaying = was;
 	}
 	Dictionary e;

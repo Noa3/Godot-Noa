@@ -2,6 +2,7 @@ extends Node3D
 ## Tests of SurfaceStateMap. Run (Linux, no GPU needed, lavapipe):
 ##   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot --rendering-driver vulkan --path . -- unit
 ##   ... -- picture /tmp/out        (writes boot_fine.png, boot_coarse.png: a boot print and a tyre track, lit)
+##   ... -- ground /tmp/out /tmp/textures dirt,sand   (prints on a material: <name>_albedo/_normal/_orm.png in the folder; writes dry and wet pictures)
 ##   ... -- weather /tmp/out        (needs the weather module too: SurfaceWeather reading the map; writes weather_*.png)
 ## `unit` prints ok/FAIL lines and "SURFACE STATE TESTS DONE, failures: N".
 
@@ -50,6 +51,8 @@ func _ready() -> void:
 	var mode := args[0] if args.size() > 0 else "unit"
 	if mode == "picture":
 		await picture(args[1] if args.size() > 1 else "/tmp/ss_out")
+	elif mode == "ground":
+		await ground(args[1], args[2], args[3] if args.size() > 3 else "dirt,sand")
 	elif mode == "weather":
 		await weather(args[1] if args.size() > 1 else "/tmp/ss_out")
 	else:
@@ -85,7 +88,7 @@ func unit() -> void:
 	var deep := at(gpu_map, g, 1, 0, 1.005, -0.595).r
 	check(absf(deep + 0.3) < 3e-4, "30 cm print is stored to 0.3 mm (got %.5f)" % deep)
 	check(at(cpu_map, c, 1, 0, 0.505, 0.505).r < -0.0019, "cpu backend 2 mm print")
-	# Boot: heel and sole are separate, the gap between is untouched, the tread varies on the fine level only.
+	# Boot: one outline, the arch between heel and sole is shallow, the tread varies on the fine level only.
 	var row := ""
 	for i in 30:
 		row += "%.3f " % at(gpu_map, g, 1, 0, -0.5 - 0.98 * 0.14 + i * 0.0065, 0.505).r
@@ -93,7 +96,7 @@ func unit() -> void:
 	var sole := at(gpu_map, g, 1, 0, -0.5 + 0.3 * 0.14, 0.505).r
 	var gap := at(gpu_map, g, 1, 0, -0.5 - 0.47 * 0.14, 0.505).r
 	var heel := at(gpu_map, g, 1, 0, -0.5 - 0.74 * 0.14, 0.505).r
-	check(gap > -0.0005, "boot: gap between heel and sole is untouched (got %.4f)" % gap)
+	check(absf(gap) < 0.5 * absf(heel), "boot: the arch is pressed in much less than the heel (arch %.4f, heel %.4f)" % [gap, heel])
 	check(heel < -0.002, "boot: heel is pressed in (got %.4f)" % heel)
 	var vals := []
 	for i in 20:
@@ -362,3 +365,108 @@ func weather(out_dir: String) -> void:
 	var back := await shot(cam, out_dir.path_join("weather_back.png"))
 	check(image_diff(no_map, back) < 0.001, "map removed: identical to the first picture (diff %f)" % image_diff(no_map, back))
 	print("SURFACE STATE WEATHER TESTS DONE, failures: %d" % failures)
+
+const GROUND_SHADER := """
+shader_type spatial;
+#include "res://surface_state.gdshaderinc"
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tile = 2.0;
+void fragment() {
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec2 uv = wp.xz / tile;
+	vec3 alb = texture(albedo_tex, uv).rgb;
+	vec4 orm = texture(orm_tex, uv);
+	vec3 nt = texture(normal_tex, uv).xyz * 2.0 - 1.0;
+	// Tangent space (OpenGL) to world for ground that faces up: u along +x, image up along -z.
+	vec3 nw = normalize(vec3(nt.x, nt.z, -nt.y));
+	vec3 base = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	SurfaceState s = sample_surface_state(wp);
+	float rough = orm.g;
+	apply_surface_state(s, alb, rough);
+	ALBEDO = alb;
+	ROUGHNESS = rough;
+	AO = orm.r;
+	NORMAL = surface_state_normal(base, wp, s, VIEW_MATRIX);
+}
+"""
+
+func walk(m: SurfaceStateMap) -> void:
+	# A walker (boots, a turn), two tyre tracks that cross, one deep step.
+	var pos := Vector3(-1.6, 0, 0.5)
+	var heading := 0.1
+	for i in 11:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		var dir := Vector2(cos(heading), sin(heading))
+		var perp := Vector2(-dir.y, dir.x)
+		var at := Vector2(pos.x, pos.z) + perp * 0.1 * side
+		m.stamp(Vector3(at.x, 0, at.y), heading, 0.14, 0.055, 0.018, SurfaceStateMap.PATTERN_BOOT, {"tread_period": 0.02, "tread_depth": 0.8, "compaction": 0.8})
+		pos += Vector3(dir.x, 0, dir.y) * 0.34
+		heading += 0.04
+	m.stamp_line(Vector3(-2.0, 0, -0.7), Vector3(1.8, 0, -0.45), 0.17, 0.02, {"tread_period": 0.04, "tread_depth": 0.55})
+	m.stamp_line(Vector3(-2.0, 0, -1.2), Vector3(1.8, 0, -0.95), 0.17, 0.02, {"tread_period": 0.04, "tread_depth": 0.55})
+	m.stamp(Vector3(0.9, 0, 0.9), 0.4, 0.14, 0.05, 0.03, SurfaceStateMap.PATTERN_BOOT, {"tread_period": 0.02, "tread_depth": 0.7, "compaction": 0.9})
+
+func ground(out_dir: String, tex_dir: String, names: String) -> void:
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	SurfaceStateMap.save_shader_include("res://surface_state.gdshaderinc")
+	await get_tree().process_frame
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky.sky_material = ProceduralSkyMaterial.new()
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-24, 55, 0)
+	sun.light_energy = 2.2
+	add_child(sun)
+	var plane := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(10, 10)
+	plane.mesh = pm
+	add_child(plane)
+	var cam := Camera3D.new()
+	cam.fov = 50
+	add_child(cam)
+	cam.current = true
+	get_window().size = Vector2i(900, 560)
+	for name in names.split(","):
+		var mat := ShaderMaterial.new()
+		var sh := Shader.new()
+		sh.code = GROUND_SHADER
+		mat.shader = sh
+		for k in ["albedo", "normal", "orm"]:
+			var im := Image.load_from_file(tex_dir.path_join("%s_%s.png" % [name, k]))
+			im.generate_mipmaps(k == "normal")
+			mat.set_shader_parameter(k + "_tex", ImageTexture.create_from_image(im))
+		mat.set_shader_parameter("tile", 2.0)
+		plane.material_override = mat
+		for weather in ["dry", "wet"]:
+			var m := make_map(true, false, 512)
+			await wait_ready(m)
+			if weather == "wet":
+				m.wet(Vector3(0, 0, 0), 4.0, 1.0)
+			walk(m)
+			if weather == "wet":
+				m.rain = 1.0
+				for i in 24:
+					m.advance(1.0)
+				m.rain = 0.0
+				m.advance(1.0)
+			m.flush()
+			for i in 4:
+				await get_tree().process_frame
+			for view in [["wide", Vector3(0.8, 1.5, 2.4), Vector3(0.0, 0, 0.0)], ["near", Vector3(-0.85, 0.7, 1.2), Vector3(-0.85, 0, 0.55)]]:
+				cam.position = view[1]
+				cam.look_at(view[2])
+				await shot(cam, out_dir.path_join("%s_%s_%s.png" % [name, weather, view[0]]))
+			m.get_parent().queue_free()
+			await get_tree().process_frame
+	print("ground pictures written to ", out_dir)

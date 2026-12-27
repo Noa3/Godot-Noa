@@ -150,6 +150,10 @@ void fragment() {
 	vec3 film = 0.5 - 0.5 * cos(phase);
 	// The thin-film reflection tints the specular colour, so the film acts like a colored metal.
 	vec3 tint = clamp(film * 1.7, 0.0, 1.0);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// The film colour is worked out in linear light; Compatibility reads ALBEDO as sRGB, like the base colour next to it.
+	tint = pow(tint, vec3(1.0 / 2.2));
+#endif
 
 	ALBEDO = mix(base, tint, iridescence);
 	METALLIC = mix(metallic, film_metallic, iridescence);
@@ -547,13 +551,22 @@ void fragment() {
 	float t = tip_at_v_one ? UV.y : 1.0 - UV.y;
 	t = smoothstep(gradient_start, gradient_end, t);
 	// A little brightness variation per strand (the strand texture's colour).
-	vec3 base = mix(root_color.rgb, tip_color.rgb, t) * mix(vec3(1.0), strand.rgb * 1.6, color_variation);
+	vec3 variation = mix(vec3(1.0), strand.rgb * 1.6, color_variation);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// The strand texture is sRGB here and the factor acts like factor^2.2: do the brightness variation in linear light and encode it.
+	variation = pow(mix(vec3(1.0), pow(strand.rgb, vec3(2.2)) * 1.6, color_variation), vec3(1.0 / 2.2));
+#endif
+	vec3 base = mix(root_color.rgb, tip_color.rgb, t) * variation;
 	ALBEDO = base;
 	ROUGHNESS = roughness;
 	SPECULAR = specular;
 	ANISOTROPY = anisotropy;
 	ANISOTROPY_FLOW = texture(flow_texture, uv).rg;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	BACKLIGHT = pow(base, vec3(2.2)) * translucency;   // BACKLIGHT is linear in all renderers, base is sRGB here
+#else
 	BACKLIGHT = base * translucency;
+#endif
 	RIM = sheen;
 	RIM_TINT = 0.5;
 }
@@ -848,16 +861,34 @@ void fragment() {
 	// Iris: colour from the pupil edge to the outer edge, radial streaks, a lighter ring around the pupil.
 	float streaks = value_noise(vec2(ang * 9.0, r * 3.0)) * 0.6 + value_noise(vec2(ang * 23.0, r * 6.0)) * 0.4;
 	vec3 iris = mix(iris_color_inner.rgb, iris_color_outer.rgb, smoothstep(0.25, 0.95, r));
-	iris *= 0.65 + 0.7 * streaks;
+	// Factors on the colour: in Compatibility (sRGB) a factor f acts like f^2.2, so they are brought into linear terms there.
+	float streak_factor = 0.65 + 0.7 * streaks;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	streak_factor = pow(streak_factor, 1.0 / 2.2);
+#endif
+	iris *= streak_factor;
 	iris = mix(iris, texture(iris_texture, ruv / iris_radius * 0.5 + 0.5).rgb, iris_texture_amount);
-	iris *= 1.0 - limbal_ring * smoothstep(0.7, 1.0, r);
+	float limbal_factor = 1.0 - limbal_ring * smoothstep(0.7, 1.0, r);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	limbal_factor = pow(limbal_factor, 1.0 / 2.2);
+#endif
+	iris *= limbal_factor;
 	float pupil_r = mix(0.15, 0.6, pupil_size);
 	float pupil = smoothstep(pupil_r + 0.04, pupil_r - 0.04, r);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	iris *= pow(1.0 - pupil, 1.0 / 2.2);
+#else
 	iris *= 1.0 - pupil;
+#endif
 
 	vec3 sclera = sclera_color.rgb * texture(sclera_texture, UV * 4.0).rgb;
 	float veins = value_noise(UV * 60.0) * value_noise(UV * 25.0 + 7.0);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// The vessel colour is a linear literal; in Compatibility it has to be encoded like the colors it is mixed with.
+	sclera = mix(sclera, pow(vec3(0.75, 0.25, 0.22), vec3(1.0 / 2.2)), redness * smoothstep(0.15, 0.6, veins));
+#else
 	sclera = mix(sclera, vec3(0.75, 0.25, 0.22), redness * smoothstep(0.15, 0.6, veins));
+#endif
 	{
 		// The shade is a multiplier of the light the sclera returns. Compatibility multiplies the colour as sRGB, where a factor f
 		// would act as f^2.2, so it is brought into the same space as the colour first.

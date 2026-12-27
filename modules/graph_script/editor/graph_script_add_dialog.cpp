@@ -38,14 +38,17 @@
 #include "scene/gui/tree.h"
 
 namespace {
-int category_rank(const String &p_category) {
-	if (p_category == "Basics") {
+int category_rank(const GraphScriptNodeEntry &p_entry) {
+	if (p_entry.engine && p_entry.category == "Common") {
 		return 0;
 	}
-	if (p_category == "This Script") {
+	if (p_entry.category == "Basics") {
 		return 1;
 	}
-	return 2;
+	if (p_entry.category == "This Script") {
+		return 2;
+	}
+	return p_entry.engine ? 3 : 4;
 }
 
 struct EntryOrder {
@@ -55,10 +58,13 @@ struct EntryOrder {
 	bool operator()(int p_a, int p_b) const {
 		const GraphScriptNodeEntry &a = (*entries)[p_a];
 		const GraphScriptNodeEntry &b = (*entries)[p_b];
-		const int ra = category_rank(a.category);
-		const int rb = category_rank(b.category);
+		const int ra = category_rank(a);
+		const int rb = category_rank(b);
 		if (ra != rb) {
 			return ra < rb;
+		}
+		if (ra <= 0 || ra == 3) {
+			return p_a < p_b; // Class members and the common ones keep the order they were made in.
 		}
 		if (a.category != b.category) {
 			return a.category.naturalnocasecmp_to(b.category) < 0;
@@ -126,7 +132,7 @@ void GraphScriptAddDialog::_update_tree() {
 	}
 	// With a search everything is open, otherwise only the basics and this script.
 	for (const KeyValue<String, TreeItem *> &kv : folders) {
-		const bool open = !words.is_empty() || kv.key == "Basics" || kv.key == "This Script";
+		const bool open = !words.is_empty() || kv.key == "Basics" || kv.key == "This Script" || kv.key == "Common";
 		kv.value->set_collapsed(!open);
 	}
 	if (first) {

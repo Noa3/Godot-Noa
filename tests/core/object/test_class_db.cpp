@@ -892,4 +892,73 @@ TEST_SUITE("[ClassDB]") {
 	}
 }
 
+// The C# bindings generator turns every method name into PascalCase. Two different method names of one class that
+// become the same C# name stop `--generate-mono-glue` with "Method name ... already exists with a different value".
+// The generator skips a second name only when its signature is identical (an alias such as `fade_in` and `fadeIn`),
+// so this test reports the clashes that are not such aliases. It runs in any build, no .NET needed.
+static String _method_signature(const MethodInfo &p_method) {
+	String signature = Variant::get_type_name(p_method.return_val.type) + "/" + p_method.return_val.class_name + (p_method.flags & METHOD_FLAG_STATIC ? "/static" : "") + (p_method.flags & METHOD_FLAG_VARARG ? "/vararg" : "") + "(";
+	for (const PropertyInfo &arg : p_method.arguments) {
+		signature += Variant::get_type_name(arg.type) + ":" + arg.class_name + ",";
+	}
+	return signature + ")";
+}
+
+static String _csharp_method_name(const String &p_name) {
+	String result;
+	for (const String &part : p_name.split("_", false)) {
+		result += part.substr(0, 1).to_upper() + part.substr(1);
+	}
+	return result;
+}
+
+TEST_CASE("[ClassDB] No two methods of a class share a C# name") {
+	LocalVector<StringName> classes;
+	ClassDB::get_class_list(classes);
+	classes.sort_custom<StringName::AlphCompare>();
+	String report;
+	for (const StringName &class_name : classes) {
+		List<MethodInfo> methods;
+		ClassDB::get_method_list(class_name, &methods, true);
+		HashMap<String, String> seen;
+		HashMap<String, String> seen_signature;
+		for (const MethodInfo &method : methods) {
+			const String name = method.name;
+			if (name.is_empty() || name.begins_with("_") || (method.flags & METHOD_FLAG_VIRTUAL)) {
+				continue;
+			}
+			const String csharp = _csharp_method_name(name);
+			if (seen.has(csharp) && seen[csharp] != name && seen_signature[csharp] == _method_signature(method)) {
+				continue; // An alias with an identical signature: the generator keeps the first one.
+			}
+			if (seen.has(csharp) && seen[csharp] != name) {
+				report += String(class_name) + ": '" + seen[csharp] + "' and '" + name + "' both become '" + csharp + "'\n";
+			} else {
+				seen[csharp] = name;
+				seen_signature[csharp] = _method_signature(method);
+			}
+		}
+	}
+	// The same for properties: aliases need the same setter and getter.
+	for (const StringName &class_name : classes) {
+		List<PropertyInfo> properties;
+		ClassDB::get_property_list(class_name, &properties, true);
+		HashMap<String, String> seen;
+		for (const PropertyInfo &property : properties) {
+			const String name = property.name;
+			if (name.is_empty() || name.contains_char('/') || (property.usage & (PROPERTY_USAGE_GROUP | PROPERTY_USAGE_SUBGROUP | PROPERTY_USAGE_CATEGORY))) {
+				continue;
+			}
+			const String csharp = _csharp_method_name(name);
+			const String accessors = String(ClassDB::get_property_setter(class_name, name)) + "/" + String(ClassDB::get_property_getter(class_name, name));
+			if (seen.has(csharp) && !seen[csharp].begins_with(accessors + "|")) {
+				report += String(class_name) + ": properties '" + seen[csharp].get_slicec('|', 1) + "' and '" + name + "' both become '" + csharp + "' with different accessors\n";
+			} else if (!seen.has(csharp)) {
+				seen[csharp] = accessors + "|" + name;
+			}
+		}
+	}
+	CHECK_MESSAGE(report.is_empty(), "Names that clash in the C# bindings:\n", report);
+}
+
 } // namespace TestClassDB

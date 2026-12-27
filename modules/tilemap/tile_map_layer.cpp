@@ -1822,7 +1822,8 @@ void TileMapLayer::_clear_runtime_update_tile_data_for_cell(CellData &r_cell_dat
 }
 
 void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
-	if (!GDVIRTUAL_IS_OVERRIDDEN(_update_cells)) {
+	const bool has_signal_listeners = has_connections(SNAME("cells_updated"));
+	if (!GDVIRTUAL_IS_OVERRIDDEN(_update_cells) && !has_signal_listeners) {
 		return;
 	}
 
@@ -1835,7 +1836,12 @@ void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
 		dirty_cell_positions.push_back(cell_data.coords);
 	}
 
-	GDVIRTUAL_CALL(_update_cells, dirty_cell_positions, forced_cleanup);
+	if (GDVIRTUAL_IS_OVERRIDDEN(_update_cells)) {
+		GDVIRTUAL_CALL(_update_cells, dirty_cell_positions, forced_cleanup);
+	}
+	if (has_signal_listeners) {
+		emit_signal(SNAME("cells_updated"), dirty_cell_positions, forced_cleanup);
+	}
 }
 
 TileSet::TerrainsPattern TileMapLayer::_get_best_terrain_pattern_for_constraints(int p_terrain_set, const Vector2i &p_position, const RBSet<TerrainConstraint> &p_constraints, TileSet::TerrainsPattern p_current_pattern) const {
@@ -2279,6 +2285,7 @@ void TileMapLayer::_bind_methods() {
 #endif // NAVIGATION_2D_DISABLED
 
 	ADD_SIGNAL(MethodInfo(CoreStringName(changed)));
+	ADD_SIGNAL(MethodInfo("cells_updated", PropertyInfo(Variant::ARRAY, "coords", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), PropertyInfo(Variant::BOOL, "forced_cleanup")));
 
 	ADD_PROPERTY_DEFAULT("tile_map_data_format", TileMapDataFormat::TILE_MAP_DATA_FORMAT_1);
 

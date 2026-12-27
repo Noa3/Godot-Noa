@@ -55,6 +55,9 @@ public:
 		HashMap<StringName, bool *> render_mode_flags;
 		HashMap<StringName, bool *> usage_flag_pointers;
 		HashMap<StringName, String> function_renames;
+		// Optional per-argument renames, keyed "function:ARGUMENT" (for example "dFdx:VERTEX").
+		// Checked before function_renames when the first argument is a plain variable.
+		HashMap<String, String> function_argument_renames;
 		HashMap<StringName, bool *> write_flag_pointers;
 		HashMap<StringName, Pair<int *, int>> stencil_mode_values;
 		int *stencil_reference = nullptr;

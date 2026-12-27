@@ -1,7 +1,7 @@
 {
 	"id": "wind_kit",
 	"name": "Wind Kit",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "One wind for grass, trees, particles and water: a wind model with travelling gust bands, shared shader parameters (global uniforms), ready-made grass and tree shaders and a demo scene. GDScript and shaders only, runs in every build of Godot-Noa.",
 	"install_to": "res://addons/wind_kit",
 	"addon_dir": "addons/wind_kit",

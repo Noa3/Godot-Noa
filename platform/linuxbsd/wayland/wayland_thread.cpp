@@ -49,6 +49,7 @@
 
 // For shared memory buffer creation.
 #include <fcntl.h>
+#include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -3844,9 +3845,16 @@ void WaylandThread::_poll_events_thread(void *p_data) {
 	ERR_FAIL_NULL(data);
 	ERR_FAIL_NULL(data->wl_display);
 
-	struct pollfd poll_fd = {};
-	poll_fd.fd = wl_display_get_fd(data->wl_display);
-	poll_fd.events = POLLIN;
+	// The second entry is the wakeup fd, which `destroy` writes to after setting
+	// `thread_done`. Without it the thread can stay in `poll` forever when the main
+	// thread's roundtrip reads the reply itself, as nothing else would ever make the
+	// display fd readable again.
+	struct pollfd poll_fds[2] = {};
+	poll_fds[0].fd = wl_display_get_fd(data->wl_display);
+	poll_fds[0].events = POLLIN;
+	poll_fds[1].fd = data->wakeup_fd;
+	poll_fds[1].events = POLLIN;
+	const nfds_t poll_fd_count = data->wakeup_fd >= 0 ? 2 : 1;
 
 	while (true) {
 		// Empty the event queue while it's full.
@@ -3876,15 +3884,15 @@ void WaylandThread::_poll_events_thread(void *p_data) {
 
 		wl_display_flush(data->wl_display);
 
-		// Wait for the event file descriptor to have new data.
-		poll(&poll_fd, 1, -1);
+		// Wait for the event file descriptor to have new data (or for `destroy`).
+		poll(poll_fds, poll_fd_count, -1);
 
 		if (data->thread_done.is_set()) {
 			wl_display_cancel_read(data->wl_display);
 			break;
 		}
 
-		if (poll_fd.revents | POLLIN) {
+		if (poll_fds[0].revents | POLLIN) {
 			// Load the queues with fresh new data.
 			wl_display_read_events(data->wl_display);
 		} else {
@@ -5781,6 +5789,11 @@ Error WaylandThread::init() {
 	// Update the cursor.
 	cursor_set_shape(DisplayServerEnums::CURSOR_ARROW);
 
+	thread_data.wakeup_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+	if (thread_data.wakeup_fd < 0) {
+		WARN_PRINT("Could not create the Wayland thread wakeup fd, exiting might hang.");
+	}
+
 	events_thread.start(_poll_events_thread, &thread_data);
 
 	initialized = true;
@@ -6394,11 +6407,24 @@ void WaylandThread::destroy() {
 	if (wl_display && events_thread.is_started()) {
 		thread_data.thread_done.set();
 
+		// Wake the polling thread up directly. The eventfd stays readable, so this
+		// also works if the thread has not reached `poll` yet.
+		if (thread_data.wakeup_fd >= 0) {
+			const uint64_t one = 1;
+			ssize_t written = write(thread_data.wakeup_fd, &one, sizeof(one));
+			(void)written;
+		}
+
 		// By sending a roundtrip message we're unblocking the polling thread so that
 		// it can realize that it's done and also handle every event that's left.
 		wl_display_roundtrip(wl_display);
 
 		events_thread.wait_to_finish();
+	}
+
+	if (thread_data.wakeup_fd >= 0) {
+		close(thread_data.wakeup_fd);
+		thread_data.wakeup_fd = -1;
 	}
 
 	if (!windows.is_empty()) {

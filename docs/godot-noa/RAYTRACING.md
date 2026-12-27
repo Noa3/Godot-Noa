@@ -234,8 +234,8 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Ambient occlusion map | Works | `ao_light_affect` is unverified. |
 | Emission colour, texture, add/mix, on UV2 | Works | |
 | UV1/UV2 scale and offset, triplanar (local/world) | Works | |
-| Heightmap / parallax | Missing | Ignored in the fixed hit path. |
-| Detail layers (albedo, normal, mask) | Missing | Ignored in the fixed hit path. |
+| Heightmap / parallax | Works (PR in review) | Simple and deep parallax; not with UV1 triplanar, like raster. |
+| Detail layers (albedo, normal, mask) | Works (PR in review) | Blend modes, UV1/UV2, whiteout setting. |
 | Rim | Missing | Known gap. |
 | Clear coat | Works (PR 548) | Coat lobe and mirror bounce. |
 | Anisotropy / flow map | Missing | Declared for custom shaders, not used by the BRDF. |
@@ -251,6 +251,19 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Proximity and distance fade | Works | |
 | Custom ShaderMaterial | Works | Custom hit groups, derivatives supported; screen/depth-texture shaders differ. |
 | SkinMaterial / EyeMaterial / HairMaterial | Works | Look-alike while the hit group compiles (see above). |
+
+## Using the scene BVH from other passes (light baking, probes)
+
+Everything below is what the path tracer itself does; another pass (a compute or ray-generation shader of the light baker, probe updates for BBLight) can do the same without new C++ for the scene side.
+
+- **The acceleration structure.** `RTViewportState` holds the top-level structure (`tlas`) and, for transparent camera-lane instances, `tlas_transparent`. In the path tracer's shaders they are `set = 0, binding = 1` and `binding = 31` (`accelerationStructureEXT`). Instance masks (`RT_MASK_*`) pick what a ray may hit: camera-visible opaque, transparent, shadow casters.
+- **Tracing.** `rayQueryEXT` works from any stage that has the structure bound, so a compute pass can trace without a pipeline of its own. `raytracing_shadow_query_inc.glsl` is the smallest working example (any-hit style alpha handling inside a ray query loop, `ray_query_shadow_transmittance()`).
+- **Which surface was hit.** A TLAS instance's custom index is its first per-geometry entry; the entry for a hit is `RT_RQ_GEOMETRY_IDX(rq, committed)` (ray query) or `RT_HIT_GEOMETRY_IDX` (hit shaders), plus the primitive index and barycentrics from the query. With these:
+  - `geometries[idx]` (`GeometryData`) gives the vertex and index buffers; `get_triangle_indices_ex()`, `fetch_uv()`, `fetch_uv2()`, `fetch_color()`, `fetch_tbn()` (normal, tangent, binormal) and `fetch_vertex_attributes()` in `raytracing_hit_inc.glsl` interpolate them at the hit.
+  - `rt_entry_material(idx)` (`raytracing_entry_material_inc.glsl`) gives the `MaterialData` entry: albedo colour and texture, normal map, roughness, metallic, AO, emission, UV transform, flags, transmittance, clear coat, detail and heightmap. `material_uv_from_world()` plus `material_uv_sample()` sample its textures; `bindless_textures[]` is `set = 1, binding = 0`.
+  - Shading a hit like the path tracer: build a `MaterialResult` (`raytracing_material_eval_inc.glsl`), turn it into `MaterialProperties` (`material_properties_from_result()`), then `lights_evaluate_*` in `raytracing_lights_inc.glsl` for direct light and `evalCombinedBRDFSeparate()` in `brdf_inc.glsl`. The fixed hit path of `scene_raytracing_raygen.glsl` ("HG0: StandardMaterial3D evaluation") is the reference. Materials with custom shaders or vertex colour only shade correctly inside their own hit group; a baker that does not need them can use the table entry (albedo, emission, roughness), which is also what the default hit group shows while custom shaders compile.
+- **Rules of thumb.** Offset secondary rays along the geometric normal (`offset_normal`) and use a cutoff for the minimum distance; the instance mask decides whether the sky or only geometry is hit; alpha-tested geometry needs the any-hit style loop from `ray_query_shadow_transmittance()`, otherwise leaves and fences are solid.
+- **From C++.** Build and update go through `RenderRaytracing::build_tlas`; a pass that runs in the same frame uses the viewport state's `tlas` RID in its uniform set. Whether the structure exists is `RenderingServer` raytracing availability, off when `rendering/raytracing/enabled` is false or the build uses `raytracing=no`, so a baker needs its own fallback.
 
 ## Scene requests: a TLAS for other passes
 

@@ -170,6 +170,89 @@ vec4 material_uv_sample(uint tex_idx, MaterialUV muv, uint mat_flags) {
 	return samp;
 }
 
+// BaseMaterial3D heightmap (parallax mapping) like the generated fragment code: shifts the plain UV along the view
+// direction in tangent space. Not combined with triplanar mapping.
+float material_heightmap_depth(MaterialData mat, vec2 uv) {
+	float h = sample_material_texture(mat.heightmap_texture, uv, mat.flags).r;
+	return (mat.flags & RT_MAT_FLAG_HEIGHTMAP_INVERT) != 0u ? h : 1.0 - h;
+}
+
+vec2 material_heightmap_uv(MaterialData mat, vec2 base_uv, vec3 view_world, vec3 tangent, vec3 bitangent, vec3 normal) {
+	vec2 flip = unpackHalf2x16(mat.heightmap_flip);
+	vec3 view_dir = normalize(vec3(dot(view_world, tangent * flip.x), dot(view_world, -bitangent * flip.y), dot(view_world, normal)));
+	if ((mat.flags & RT_MAT_FLAG_HEIGHTMAP_DEEP) == 0u) {
+		float depth = material_heightmap_depth(mat, base_uv);
+		return base_uv - view_dir.xy * depth * mat.heightmap_scale * 0.01;
+	}
+	float min_layers = float(mat.heightmap_layers & 0xFFFFu);
+	float max_layers = float(mat.heightmap_layers >> 16u);
+	float num_layers = mix(max_layers, min_layers, abs(view_dir.z));
+	float layer_depth = 1.0 / num_layers;
+	vec2 delta = view_dir.xy * mat.heightmap_scale * 0.01 / num_layers;
+	vec2 ofs = base_uv;
+	float depth = material_heightmap_depth(mat, ofs);
+	float current_depth = 0.0;
+	for (int i = 0; i < 64 && current_depth < depth; i++) {
+		ofs -= delta;
+		depth = material_heightmap_depth(mat, ofs);
+		current_depth += layer_depth;
+	}
+	vec2 prev_ofs = ofs + delta;
+	float after_depth = depth - current_depth;
+	float before_depth = material_heightmap_depth(mat, prev_ofs) - current_depth + layer_depth;
+	float weight = after_depth / (after_depth - before_depth);
+	return mix(ofs, prev_ofs, weight);
+}
+
+// BaseMaterial3D detail layers: the albedo and normal textures blend in by the detail albedo's alpha, the result by the mask.
+struct MaterialDetail {
+	vec4 albedo_tex;
+	vec4 normal_tex;
+	float mask;
+};
+
+MaterialDetail material_detail_sample(MaterialData mat, MaterialUV muv, vec2 mesh_uv2, vec3 world_pos, vec3 world_normal) {
+	MaterialDetail d;
+	MaterialUV detail_uv = muv;
+	if ((mat.flags & RT_MAT_FLAG_DETAIL_UV2) != 0u) {
+		detail_uv = material_uv_channel_from_world(material_uv2_channel(mat), mesh_uv2, world_pos, world_normal);
+	}
+	d.albedo_tex = material_uv_sample(mat.detail_albedo_texture, detail_uv, mat.flags);
+	d.normal_tex = material_uv_sample(mat.detail_normal_texture, detail_uv, mat.flags);
+	d.mask = material_uv_sample(mat.detail_mask_texture, muv, mat.flags).r;
+	return d;
+}
+
+vec3 material_detail_albedo(MaterialData mat, MaterialDetail d, vec3 albedo) {
+	vec3 detail;
+	if (mat.detail_blend_mode == 1u) {
+		detail = mix(albedo, albedo + d.albedo_tex.rgb, d.albedo_tex.a);
+	} else if (mat.detail_blend_mode == 2u) {
+		detail = mix(albedo, albedo - d.albedo_tex.rgb, d.albedo_tex.a);
+	} else if (mat.detail_blend_mode == 3u) {
+		detail = mix(albedo, albedo * d.albedo_tex.rgb, d.albedo_tex.a);
+	} else {
+		detail = mix(albedo, d.albedo_tex.rgb, d.albedo_tex.a);
+	}
+	return mix(albedo, detail, d.mask);
+}
+
+// p_normal_xy is the base normal map's xy in [0, 1] (0.5 = flat). Returns the combined xy in [0, 1].
+vec2 material_detail_normal_xy(MaterialData mat, MaterialDetail d, vec2 p_normal_xy) {
+	vec2 combined;
+	if ((mat.flags & RT_MAT_FLAG_DETAIL_WHITEOUT) != 0u) {
+		vec3 base_n = vec3(p_normal_xy * 2.0 - 1.0, 0.0);
+		base_n.z = sqrt(max(0.0, 1.0 - dot(base_n.xy, base_n.xy)));
+		vec3 detail_n = vec3(d.normal_tex.xy * 2.0 - 1.0, 0.0);
+		detail_n.z = sqrt(max(0.0, 1.0 - dot(detail_n.xy, detail_n.xy)));
+		detail_n = normalize(vec3(base_n.xy + detail_n.xy, base_n.z * detail_n.z));
+		combined = mix(p_normal_xy, detail_n.xy * 0.5 + 0.5, d.albedo_tex.a);
+	} else {
+		combined = mix(p_normal_xy, d.normal_tex.xy, d.albedo_tex.a);
+	}
+	return mix(p_normal_xy, combined, d.mask);
+}
+
 // World-space tangent frame implied by triplanar mapping. Normal maps on a
 // triplanar material are authored against these axes rather than the mesh
 // tangents, so they replace the fetched frame.

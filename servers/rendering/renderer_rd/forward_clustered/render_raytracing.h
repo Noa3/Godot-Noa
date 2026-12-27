@@ -224,8 +224,35 @@ struct alignas(16) RT_MaterialData {
 	float transmittance_boost; // BaseMaterial3D transmittance_boost.
 	float clearcoat; // BaseMaterial3D clearcoat strength, 0 = off.
 	float clearcoat_roughness;
+	// BaseMaterial3D detail layers and heightmap (flags RT_MAT_FLAG_DETAIL, RT_MAT_FLAG_HEIGHTMAP).
+	struct { // texture_detail_albedo.
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} detail_albedo_texture;
+	struct { // texture_detail_normal.
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} detail_normal_texture;
+	struct { // texture_detail_mask.
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} detail_mask_texture;
+	struct { // texture_heightmap.
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} heightmap_texture;
+	float heightmap_scale; // BaseMaterial3D heightmap_scale.
+	struct { // fp16 heightmap_flip.
+		uint32_t x : 16;
+		uint32_t y : 16;
+	} heightmap_flip;
+	struct { // Deep parallax layer counts.
+		uint32_t min_layers : 16;
+		uint32_t max_layers : 16;
+	} heightmap_layers;
+	uint32_t detail_blend_mode; // BaseMaterial3D::BlendMode of the detail albedo: 0 mix, 1 add, 2 sub, 3 mul.
 };
-static_assert(sizeof(RT_MaterialData) == 176, "RT_MaterialData must be 176 bytes for std430, with every bitfield struct in one uint");
+static_assert(sizeof(RT_MaterialData) == 208, "RT_MaterialData must be 208 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");
 
 // p_value clamped to [0, 1] as GLSL unpackUnorm4x8() reads one byte.
@@ -469,6 +496,13 @@ enum {
 	RT_MAT_FLAG_INSTANCE_FADE = 131072u,
 	// BaseMaterial3D subsurface scattering in skin mode (redder scattering).
 	RT_MAT_FLAG_SSS_SKIN = 262144u,
+	// BaseMaterial3D detail layers and heightmap.
+	RT_MAT_FLAG_DETAIL = 524288u,
+	RT_MAT_FLAG_DETAIL_UV2 = 1048576u,
+	RT_MAT_FLAG_HEIGHTMAP = 2097152u,
+	RT_MAT_FLAG_HEIGHTMAP_DEEP = 4194304u,
+	RT_MAT_FLAG_HEIGHTMAP_INVERT = 8388608u,
+	RT_MAT_FLAG_DETAIL_WHITEOUT = 16777216u,
 	// Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 	// Blend class of transparent surfaces (bits 25-27); opaque surfaces leave 0.
 	RT_MAT_BLEND_CLASS_SHIFT = 25u,

@@ -23,9 +23,12 @@ three.js with the same scene:
 | Sky radiance cube | RGB10_A2, sRGB encoded, clipped at 1.0 | R11F_G11F_B10F, linear, no upper limit (needs `EXT_color_buffer_float`, otherwise as "off") |
 | Glow levels | 4 (`/2 /4 /8 /16`), only widest survives | 7 (`/2` to `/128`), each scaled by its Environment glow level weight and added up like Forward+ |
 | Composite | `glow_buffers[0]` | the summed result of all levels |
+| Glow threshold | compared with the sRGB encoded value (a linear highlight of 4.0 counts as about 2.2) | compared with linear brightness, like Forward+ |
 
 The scene shader gets a specialisation constant `RADIANCE_IS_LINEAR`; reflections, ambient light and
 the sky cubemap filter skip the sRGB conversion when it is set. Nothing else in the lit path changes.
+
+Not done: Forward+ multiplies the glow input by the tonemap exposure before the threshold; Compatibility does not (about 10 % at exposure 1.1).
 
 ## Cost
 

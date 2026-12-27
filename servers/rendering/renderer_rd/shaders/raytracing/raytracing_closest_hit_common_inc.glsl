@@ -298,6 +298,8 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	material.geometricNormal = vec3(0.0, 0.0, 1.0);
 	material.rim = 0.0;
 	material.rimTint = 0.0;
+	material.glassIor = 0.0;
+	material.glassTint = vec3(1.0);
 	material.anisotropy = 0.0;
 	material.anisotropyTangent = vec3(1.0, 0.0, 0.0);
 	material.anisotropyBitangent = vec3(0.0, 1.0, 0.0);
@@ -319,6 +321,12 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	material.geometricNormal = h.geometry_normal;
 	material.rim = max(m.rim, 0.0);
 	material.rimTint = clamp(m.rim_tint, 0.0, 1.0);
+	if (m.glass_ior > 0.0) {
+		// Glass has no diffuse; the albedo only tints the light that passes through.
+		material.glassIor = m.glass_ior;
+		material.glassTint = m.albedo;
+		material.baseColor = vec3(0.0);
+	}
 	if (m.anisotropy != 0.0) {
 		// Like raster: the flow rotates the vertex tangent frame (re-orthogonalised against the shading normal).
 		vec3 t = normalize(h.tangent - N * dot(N, h.tangent));
@@ -820,6 +828,34 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 	}
 
 	MaterialProperties material = material_properties_from_result(h, m, N, V);
+	if (material.glassIor > 0.0) {
+		// Glass: a smooth dielectric. The path reflects with the Fresnel probability and otherwise refracts through
+		// the surface (total internal reflection reflects). Entering tints the light with the albedo, leaving does not,
+		// so a closed shape is tinted once; thin shells tint once per pass.
+		// Orient the normal against the ray: inside the glass the geometric normal points away from the ray.
+		vec3 incident = -V;
+		vec3 Ng = dot(h.geometry_normal, incident) < 0.0 ? h.geometry_normal : -h.geometry_normal;
+		bool entering = h.is_front_face;
+		float eta = entering ? 1.0 / material.glassIor : material.glassIor;
+		float cos_i = clamp(dot(Ng, V), 0.0, 1.0);
+		float f0g = (material.glassIor - 1.0) / (material.glassIor + 1.0);
+		f0g *= f0g;
+		float fresnel = f0g + (1.0 - f0g) * pow(1.0 - cos_i, 5.0);
+		vec3 refracted = refract(incident, Ng, eta);
+		bool reflect_path = dot(refracted, refracted) < 1e-6 || rand(ps.rng_state) < fresnel;
+		ps.packed_bounces_flags = inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;
+		if (reflect_path) {
+			ps.offset_normal = Ng;
+			ps.next_ray_dir = reflect(incident, Ng);
+		} else {
+			ps.offset_normal = -Ng;
+			ps.next_ray_dir = normalize(refracted);
+			if (entering) {
+				ps.throughput *= material.glassTint;
+			}
+		}
+		return true;
+	}
 	if (material.clearcoat > 0.0) {
 		// The coat reflects with weight F (its Fresnel term), the layers below get 1 - F. At normal incidence F is only
 		// 0.04, so choosing the coat by F alone leaves it a rare, noisy sample that the denoiser wipes out. The coat is

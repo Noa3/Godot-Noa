@@ -260,7 +260,8 @@ struct alignas(16) RT_MaterialData {
 	} anisotropy_flowmap_texture;
 	float alpha_scissor_threshold; // BaseMaterial3D alpha scissor threshold, -1 = not a scissor material.
 	float alpha_hash_scale; // BaseMaterial3D alpha hash scale, 0 = not a hash material.
-	float alpha_padding[2];
+	float glass_ior; // Index of refraction of a BaseMaterial3D with refraction, 0 = not glass.
+	float alpha_padding;
 };
 static_assert(sizeof(RT_MaterialData) == 240, "RT_MaterialData must be 240 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");

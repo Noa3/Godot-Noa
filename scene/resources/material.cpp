@@ -707,6 +707,7 @@ void BaseMaterial3D::_update_shader() {
 		rt.clearcoat = features[FEATURE_CLEARCOAT];
 		rt.rim = features[FEATURE_RIM];
 		rt.anisotropy = features[FEATURE_ANISOTROPY];
+		rt.refraction = features[FEATURE_REFRACTION];
 		rt.detail = features[FEATURE_DETAIL];
 		rt.detail_uv2 = detail_uv == DETAIL_UV_2;
 		rt.detail_blend_mode = detail_blend_mode;

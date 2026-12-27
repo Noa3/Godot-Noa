@@ -65,7 +65,7 @@ struct RTBaseMaterialState {
 	uint32_t heightmap_invert : 1;
 	uint32_t rim : 1;
 	uint32_t anisotropy : 1;
-	uint32_t unused : 1;
+	uint32_t refraction : 1;
 
 	RTBaseMaterialState() { std::memset(this, 0, sizeof(*this)); }
 

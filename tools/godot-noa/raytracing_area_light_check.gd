@@ -138,18 +138,36 @@ func _metres_per_pixel(d: float) -> float:
 	var cam: Camera3D = root.get_camera_3d()
 	return 2.0 * (1.0 + d) * tan(deg_to_rad(cam.fov * 0.5)) / float(root.get_texture().get_height())
 
-# Width in metres of the 10 % to 90 % transition of occluded / free, left to right across the picture.
+# Width in metres of the 10 % to 90 % transition of occluded / free. The edge of the half plane lies on the picture's centre
+# column, so the 90 % point is searched outwards to the left and the 10 % point to the right of it, on a ratio that is
+# averaged over 7 neighbouring pixels (noise on the plateau must not move the 90 % point).
 func _penumbra(free: PackedFloat32Array, occ: PackedFloat32Array, d: float) -> float:
-	var centre := free.size() / 2
+	var n := free.size()
+	var centre := n / 2
 	var mpp := _metres_per_pixel(d)
+	var ratio := PackedFloat32Array()
+	ratio.resize(n)
+	for x in n:
+		var a := 0.0
+		var b := 0.0
+		for k in range(maxi(x - 3, 0), mini(x + 4, n)):
+			a += occ[k]
+			b += free[k]
+		ratio[x] = a / maxf(b, 0.00001)
 	var x90 := -1
 	var x10 := -1
-	for x in range(maxi(centre - int(3.0 / mpp), 0), mini(centre + int(3.0 / mpp), free.size() - 1)):
-		var r := occ[x] / maxf(free[x], 0.00001)
-		if x90 < 0 and r < 0.9:
+	var x := centre
+	while x > 0:
+		if ratio[x] >= 0.9:
 			x90 = x
-		if x10 < 0 and r < 0.1:
+			break
+		x -= 1
+	x = centre
+	while x < n - 1:
+		if ratio[x] <= 0.1:
 			x10 = x
+			break
+		x += 1
 	return float(x10 - x90) * mpp if x90 >= 0 and x10 >= 0 else -1.0
 
 func _report() -> void:

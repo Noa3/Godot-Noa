@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_unity_ui.h                                                       */
+/*  test_unity_ugui.h                                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -42,13 +42,13 @@
 #include "scene/main/canvas_layer.h"
 #include "tests/test_macros.h"
 
-namespace TestUnityUI {
+namespace TestUnityUGUI {
 
 inline String rect_doc(int64_t p_id, int64_t p_go, const String &p_amin, const String &p_amax, const String &p_pos, const String &p_size, const String &p_pivot, int64_t p_father, const String &p_children) {
 	return vformat("--- !u!224 &%d\nRectTransform:\n  m_GameObject: {fileID: %d}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: %d}\n  m_Children: %s\n  m_AnchorMin: %s\n  m_AnchorMax: %s\n  m_AnchoredPosition: %s\n  m_SizeDelta: %s\n  m_Pivot: %s\n", p_id, p_go, p_father, p_children, p_amin, p_amax, p_pos, p_size, p_pivot);
 }
 
-TEST_CASE("[SceneTree][UnityUI] A Canvas becomes a CanvasLayer with anchored Controls") {
+TEST_CASE("[SceneTree][UnityUGUI] A Canvas becomes a CanvasLayer with anchored Controls") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
 	UnityProject::test_paths["ssss"] = "res://Assets/Menu.cs";
@@ -109,7 +109,7 @@ TEST_CASE("[SceneTree][UnityUI] A Canvas becomes a CanvasLayer with anchored Con
 	UnityProject::test_paths.clear();
 }
 
-TEST_CASE("[SceneTree][UnityUI] Layout groups, fitters, layout elements and the canvas scaler keep their settings") {
+TEST_CASE("[SceneTree][UnityUGUI] Layout groups, fitters, layout elements and the canvas scaler keep their settings") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
 	TestUnity2D::write_text("user://unity_ui_test/Layout.unity",
@@ -152,7 +152,7 @@ TEST_CASE("[SceneTree][UnityUI] Layout groups, fitters, layout elements and the 
 	memdelete(root);
 }
 
-TEST_CASE("[SceneTree][UnityUI] ScrollRect, Scrollbar and Dropdown keep their settings and references") {
+TEST_CASE("[SceneTree][UnityUGUI] ScrollRect, Scrollbar and Dropdown keep their settings and references") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
 	TestUnity2D::write_text("user://unity_ui_test/Scroll.unity",
@@ -192,4 +192,4 @@ TEST_CASE("[SceneTree][UnityUI] ScrollRect, Scrollbar and Dropdown keep their se
 	memdelete(root);
 }
 
-} // namespace TestUnityUI
+} // namespace TestUnityUGUI

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  unity_ui_converter.cpp                                                */
+/*  unity_ugui_converter.cpp                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "unity_ui_converter.h"
+#include "unity_ugui_converter.h"
 
 #include "unity_2d_converter.h"
 #include "unity_import_report.h"
@@ -65,8 +65,8 @@ UnityYAML::Document _doc_from(const Variant &p_entry) {
 
 Vector<UnityYAML::Document> _docs_of(const Node *p_node) {
 	Vector<UnityYAML::Document> out;
-	if (p_node->has_meta(UnityUIConverter::STASH_META)) {
-		Array list = p_node->get_meta(UnityUIConverter::STASH_META);
+	if (p_node->has_meta(UnityUGUIConverter::STASH_META)) {
+		Array list = p_node->get_meta(UnityUGUIConverter::STASH_META);
 		for (int i = 0; i < list.size(); i++) {
 			out.push_back(_doc_from(list[i]));
 		}
@@ -74,9 +74,9 @@ Vector<UnityYAML::Document> _docs_of(const Node *p_node) {
 	return out;
 }
 
-const UnityYAML::Document *_find(const Vector<UnityYAML::Document> &p_docs, UnityUIConverter::Kind p_kind) {
+const UnityYAML::Document *_find(const Vector<UnityYAML::Document> &p_docs, UnityUGUIConverter::Kind p_kind) {
 	for (const UnityYAML::Document &d : p_docs) {
-		if (UnityUIConverter::kind_of(d) == p_kind) {
+		if (UnityUGUIConverter::kind_of(d) == p_kind) {
 			return &d;
 		}
 	}
@@ -272,10 +272,10 @@ String _text_of(const Node3D *p_node) {
 		return String();
 	}
 	Vector<UnityYAML::Document> docs = _docs_of(p_node);
-	if (const UnityYAML::Document *t = _find(docs, UnityUIConverter::TEXT)) {
+	if (const UnityYAML::Document *t = _find(docs, UnityUGUIConverter::TEXT)) {
 		return t->data.get("m_Text", "");
 	}
-	if (const UnityYAML::Document *t = _find(docs, UnityUIConverter::TMP_TEXT)) {
+	if (const UnityYAML::Document *t = _find(docs, UnityUGUIConverter::TMP_TEXT)) {
 		return t->data.get("m_text", "");
 	}
 	return String();
@@ -445,20 +445,20 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		return nullptr;
 	}
 	Vector<UnityYAML::Document> docs = _docs_of(p_src);
-	const UnityYAML::Document *rect = _find(docs, UnityUIConverter::RECT_TRANSFORM);
-	const UnityYAML::Document *image = _find(docs, UnityUIConverter::IMAGE);
-	const UnityYAML::Document *raw = _find(docs, UnityUIConverter::RAW_IMAGE);
-	const UnityYAML::Document *text = _find(docs, UnityUIConverter::TEXT);
-	const UnityYAML::Document *tmp = _find(docs, UnityUIConverter::TMP_TEXT);
-	const UnityYAML::Document *button = _find(docs, UnityUIConverter::BUTTON);
-	const UnityYAML::Document *toggle = _find(docs, UnityUIConverter::TOGGLE);
-	const UnityYAML::Document *slider = _find(docs, UnityUIConverter::SLIDER);
-	const UnityYAML::Document *input = _find(docs, UnityUIConverter::INPUT_FIELD);
-	const UnityYAML::Document *group = _find(docs, UnityUIConverter::CANVAS_GROUP);
-	const UnityYAML::Document *dropdown = _find(docs, UnityUIConverter::DROPDOWN);
-	const UnityYAML::Document *scroll = _find(docs, UnityUIConverter::SCROLL_RECT);
-	const UnityYAML::Document *scrollbar = _find(docs, UnityUIConverter::SCROLLBAR);
-	const UnityYAML::Document *mask = _find(docs, UnityUIConverter::MASK);
+	const UnityYAML::Document *rect = _find(docs, UnityUGUIConverter::RECT_TRANSFORM);
+	const UnityYAML::Document *image = _find(docs, UnityUGUIConverter::IMAGE);
+	const UnityYAML::Document *raw = _find(docs, UnityUGUIConverter::RAW_IMAGE);
+	const UnityYAML::Document *text = _find(docs, UnityUGUIConverter::TEXT);
+	const UnityYAML::Document *tmp = _find(docs, UnityUGUIConverter::TMP_TEXT);
+	const UnityYAML::Document *button = _find(docs, UnityUGUIConverter::BUTTON);
+	const UnityYAML::Document *toggle = _find(docs, UnityUGUIConverter::TOGGLE);
+	const UnityYAML::Document *slider = _find(docs, UnityUGUIConverter::SLIDER);
+	const UnityYAML::Document *input = _find(docs, UnityUGUIConverter::INPUT_FIELD);
+	const UnityYAML::Document *group = _find(docs, UnityUGUIConverter::CANVAS_GROUP);
+	const UnityYAML::Document *dropdown = _find(docs, UnityUGUIConverter::DROPDOWN);
+	const UnityYAML::Document *scroll = _find(docs, UnityUGUIConverter::SCROLL_RECT);
+	const UnityYAML::Document *scrollbar = _find(docs, UnityUGUIConverter::SCROLLBAR);
+	const UnityYAML::Document *mask = _find(docs, UnityUGUIConverter::MASK);
 	Dictionary ui; // For the C# runtime: events and references of interactive components.
 
 	Control *c = nullptr;
@@ -626,10 +626,10 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		s["calls"] = changed["calls"];
 		ui["Scrollbar"] = s;
 	}
-	if (const UnityYAML::Document *lg = _find(docs, UnityUIConverter::LAYOUT_GROUP)) {
+	if (const UnityYAML::Document *lg = _find(docs, UnityUGUIConverter::LAYOUT_GROUP)) {
 		const Dictionary &d = lg->data;
 		Dictionary l;
-		l["type"] = UnityUIConverter::layout_group_type(*lg);
+		l["type"] = UnityUGUIConverter::layout_group_type(*lg);
 		l["padding"] = d.get("m_Padding", Dictionary());
 		l["spacing"] = d.get("m_Spacing", 0);
 		l["alignment"] = UnityYAML::to_int(d.get("m_ChildAlignment", 0));
@@ -652,14 +652,14 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		}
 		ui["Layout"] = l;
 	}
-	if (const UnityYAML::Document *fit = _find(docs, UnityUIConverter::CONTENT_SIZE_FITTER)) {
+	if (const UnityYAML::Document *fit = _find(docs, UnityUGUIConverter::CONTENT_SIZE_FITTER)) {
 		Dictionary f;
 		f["horizontal"] = UnityYAML::to_int(fit->data.get("m_HorizontalFit", 0));
 		f["vertical"] = UnityYAML::to_int(fit->data.get("m_VerticalFit", 0));
 		f["enabled"] = _enabled(fit);
 		ui["Fitter"] = f;
 	}
-	if (const UnityYAML::Document *le = _find(docs, UnityUIConverter::LAYOUT_ELEMENT)) {
+	if (const UnityYAML::Document *le = _find(docs, UnityUGUIConverter::LAYOUT_ELEMENT)) {
 		Dictionary e;
 		for (const char *key : { "m_MinWidth", "m_MinHeight", "m_PreferredWidth", "m_PreferredHeight", "m_FlexibleWidth", "m_FlexibleHeight" }) {
 			e[String(key).substr(2)] = UnityYAML::to_float(le->data.get(key, -1), -1);
@@ -669,7 +669,7 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		ui["LayoutElement"] = e;
 	}
 	for (const UnityYAML::Document &d : docs) {
-		if (UnityUIConverter::kind_of(d) == UnityUIConverter::UNSUPPORTED) {
+		if (UnityUGUIConverter::kind_of(d) == UnityUGUIConverter::UNSUPPORTED) {
 			UnityImportReport::count("ui:" + d.type_name + " (layout is kept as saved, behavior not converted)");
 		}
 	}
@@ -690,7 +690,7 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		if (!child) {
 			continue;
 		}
-		if (!_find(_docs_of(child), UnityUIConverter::RECT_TRANSFORM)) {
+		if (!_find(_docs_of(child), UnityUGUIConverter::RECT_TRANSFORM)) {
 			UnityImportReport::count("ui:non-UI object below a Canvas (left out)");
 			continue;
 		}
@@ -703,7 +703,7 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 }
 
 bool _has_rect(const Node *p_node) {
-	return p_node && _find(_docs_of(p_node), UnityUIConverter::RECT_TRANSFORM) != nullptr;
+	return p_node && _find(_docs_of(p_node), UnityUGUIConverter::RECT_TRANSFORM) != nullptr;
 }
 
 void _collect_roots(Node *p_node, Vector<Node3D *> &r_roots) {
@@ -719,7 +719,7 @@ void _collect_roots(Node *p_node, Vector<Node3D *> &r_roots) {
 
 } // namespace
 
-UnityUIConverter::Kind UnityUIConverter::kind_of(const UnityYAML::Document &p_doc) {
+UnityUGUIConverter::Kind UnityUGUIConverter::kind_of(const UnityYAML::Document &p_doc) {
 	switch (p_doc.class_id) {
 		case 223:
 			return CANVAS;
@@ -792,7 +792,7 @@ UnityUIConverter::Kind UnityUIConverter::kind_of(const UnityYAML::Document &p_do
 	return NONE;
 }
 
-String UnityUIConverter::layout_group_type(const UnityYAML::Document &p_doc) {
+String UnityUGUIConverter::layout_group_type(const UnityYAML::Document &p_doc) {
 	const Dictionary &d = p_doc.data;
 	String guid;
 	if (d.get("m_Script", Variant()).get_type() == Variant::DICTIONARY) {
@@ -812,7 +812,7 @@ String UnityUIConverter::layout_group_type(const UnityYAML::Document &p_doc) {
 	return "Vertical";
 }
 
-void UnityUIConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component) {
+void UnityUGUIConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component) {
 	Array list = p_node->get_meta(STASH_META, Array());
 	Dictionary d;
 	d["class_id"] = p_component.class_id;
@@ -823,7 +823,7 @@ void UnityUIConverter::stash(Node3D *p_node, const UnityYAML::Document &p_compon
 	p_node->set_meta(STASH_META, list);
 }
 
-bool UnityUIConverter::has_ui(const Node *p_root) {
+bool UnityUGUIConverter::has_ui(const Node *p_root) {
 	if (p_root->has_meta(STASH_META)) {
 		return true;
 	}
@@ -835,7 +835,7 @@ bool UnityUIConverter::has_ui(const Node *p_root) {
 	return false;
 }
 
-const Vector<String> &UnityUIConverter::reference_keys() {
+const Vector<String> &UnityUGUIConverter::reference_keys() {
 	static Vector<String> keys;
 	if (keys.is_empty()) {
 		for (const char *k : { "m_OnClick", "onValueChanged", "m_OnValueChanged", "m_OnEndEdit", "graphic", "m_FillRect", "m_HandleRect", "m_TextComponent", "m_Placeholder", "m_TargetGraphic", "m_Content", "m_Viewport", "m_HorizontalScrollbar", "m_VerticalScrollbar", "m_CaptionText", "m_CaptionImage", "m_ItemText", "m_Template" }) {
@@ -845,7 +845,7 @@ const Vector<String> &UnityUIConverter::reference_keys() {
 	return keys;
 }
 
-Node *UnityUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_host) {
+Node *UnityUGUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_host) {
 	if (!has_ui(p_root)) {
 		return p_root;
 	}

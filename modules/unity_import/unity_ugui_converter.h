@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_unity_ui.cpp                                                     */
+/*  unity_ugui_converter.h                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,4 +28,58 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "test_unity_ui.h"
+#pragma once
+
+#include "unity_physics_converter.h"
+#include "unity_yaml.h"
+
+#include "scene/gui/control.h"
+
+// Converts uGUI (Canvas, RectTransform, Image, Text, TextMeshPro, Button, Toggle, Slider, InputField, ...) to Control nodes.
+//
+// UnitySceneConverter builds the normal Node3D tree and stashes the UI components in the metadata of each node;
+// convert() then replaces every UI root (an object with a RectTransform whose parent has none) by a tree of Controls
+// with the same names and hierarchy, so node paths stored for scripts stay valid. A Canvas becomes a CanvasLayer,
+// whose Controls anchor to the viewport. Anchors, pivots and offsets are converted exactly (Unity's y axis points up).
+class UnityUGUIConverter {
+public:
+	enum Kind {
+		NONE,
+		CANVAS,
+		RECT_TRANSFORM,
+		CANVAS_RENDERER,
+		CANVAS_GROUP,
+		IMAGE,
+		RAW_IMAGE,
+		TEXT,
+		TMP_TEXT,
+		BUTTON,
+		TOGGLE,
+		SLIDER,
+		INPUT_FIELD,
+		CANVAS_SCALER,
+		LAYOUT_GROUP,
+		CONTENT_SIZE_FITTER,
+		LAYOUT_ELEMENT,
+		SCROLL_RECT,
+		SCROLLBAR,
+		DROPDOWN,
+		MASK,
+		IGNORED, // GraphicRaycaster, EventSystem, input modules, layout helpers: no counterpart needed.
+		UNSUPPORTED, // ScrollRect, Dropdown, layout groups: counted in the report.
+	};
+
+	static constexpr const char *STASH_META = "_unity_ui";
+
+	static Kind kind_of(const UnityYAML::Document &p_doc);
+	// "Horizontal", "Vertical" or "Grid" for a LAYOUT_GROUP component.
+	static String layout_group_type(const UnityYAML::Document &p_doc);
+	static void stash(Node3D *p_node, const UnityYAML::Document &p_component);
+	static bool has_ui(const Node *p_root);
+
+	// Names of component fields that hold references to other objects (resolved to node paths by the scene converter).
+	static const Vector<String> &reference_keys();
+
+	// Replaces the UI roots below (or equal to) p_root. Returns the new root.
+	static Node *convert(Node *p_root, UnityPhysicsConverter::Host *p_host);
+};

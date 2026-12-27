@@ -118,7 +118,7 @@ Not yet: UI (uGUI/UI Toolkit scripts), assets as field types (Sprite, AudioClip,
 
 Canvas, RectTransform, Image (simple, sliced, tiled, filled), RawImage, Text, TextMeshPro text, Button, Toggle, Slider,
 InputField, CanvasGroup, Mask and CanvasScaler (kept as meta `unity_canvas_scaler`) become Godot Controls with the same
-names and hierarchy (`UnityUIConverter`). A Canvas object becomes a `CanvasLayer` (sorting order = layer) and its children
+names and hierarchy (`UnityUGUIConverter`). A Canvas object becomes a `CanvasLayer` (sorting order = layer) and its children
 anchor to the viewport. Anchors, pivot and offsets follow Unity's formulas exactly (offsetMin = anchoredPosition -
 sizeDelta * pivot, y flipped). Object references from scripts (`public Text scoreText;`) resolve like any other component.
 Prefab instance overrides of RectTransform and component values are applied. The C# side offers `RectTransform`,

@@ -867,7 +867,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		}
 	}
 
-	// User interface (CanvasLayer / Control, see UnityUIConverter) is screen space: it moves over unchanged.
+	// User interface (CanvasLayer / Control, see UnityUGUIConverter) is screen space: it moves over unchanged.
 	for (int i = p_node->get_child_count() - 1; i >= 0; i--) {
 		Node *ui = p_node->get_child(i);
 		if (Object::cast_to<CanvasLayer>(ui) || Object::cast_to<Control>(ui)) {

@@ -40,7 +40,7 @@
 #include "unity_particle_converter.h"
 #include "unity_physics_converter.h"
 #include "unity_project.h"
-#include "unity_ui_converter.h"
+#include "unity_ugui_converter.h"
 
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
@@ -811,12 +811,12 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityLineConverter::is_spline_container(c->data)) {
 			continue; // Converted to a Path3D above.
 		}
-		if (UnityUIConverter::kind_of(*c) != UnityUIConverter::NONE) {
+		if (UnityUGUIConverter::kind_of(*c) != UnityUGUIConverter::NONE) {
 			if (!r_primary) {
 				r_primary = memnew(Node3D);
 				r_primary->set_name(p_name);
 			}
-			UnityUIConverter::stash(r_primary, *c);
+			UnityUGUIConverter::stash(r_primary, *c);
 			continue;
 		}
 		if (c->class_id == CLASS_MONO_BEHAVIOUR) {
@@ -930,7 +930,7 @@ bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_
 
 // A property override of a prefab instance that targets a uGUI component or RectTransform (anchors, text, colors, sprites).
 static bool _apply_ui_override(Node3D *p_node, int64_t p_target, const String &p_prop, const Variant &p_value, const Variant &p_object) {
-	Array list = p_node->get_meta(UnityUIConverter::STASH_META);
+	Array list = p_node->get_meta(UnityUGUIConverter::STASH_META);
 	for (int i = 0; i < list.size(); i++) {
 		Dictionary entry = list[i];
 		if (int64_t(entry.get("file_id", 0)) != p_target) {
@@ -956,7 +956,7 @@ static bool _apply_ui_override(Node3D *p_node, int64_t p_target, const String &p
 		cur[parts[parts.size() - 1]] = val;
 		entry["data"] = data;
 		list[i] = entry;
-		p_node->set_meta(UnityUIConverter::STASH_META, list);
+		p_node->set_meta(UnityUGUIConverter::STASH_META, list);
 		return true;
 	}
 	return false;
@@ -1028,15 +1028,15 @@ void UnitySceneConverter::_resolve_script_references(Node *p_node) {
 		}
 		p_node->set_meta("unity_components", infos);
 	}
-	if (p_node->has_meta(UnityUIConverter::STASH_META) && Object::cast_to<Node3D>(p_node)) {
-		Array list = p_node->get_meta(UnityUIConverter::STASH_META);
+	if (p_node->has_meta(UnityUGUIConverter::STASH_META) && Object::cast_to<Node3D>(p_node)) {
+		Array list = p_node->get_meta(UnityUGUIConverter::STASH_META);
 		for (int i = 0; i < list.size(); i++) {
 			Dictionary entry = list[i];
 			if (entry.get("resolved", false)) {
 				continue;
 			}
 			Dictionary data = entry.get("data", Dictionary());
-			for (const String &key : UnityUIConverter::reference_keys()) {
+			for (const String &key : UnityUGUIConverter::reference_keys()) {
 				if (data.has(key)) {
 					data[key] = _resolve_field_value(data[key], p_node);
 				}
@@ -1045,7 +1045,7 @@ void UnitySceneConverter::_resolve_script_references(Node *p_node) {
 			entry["resolved"] = true;
 			list[i] = entry;
 		}
-		p_node->set_meta(UnityUIConverter::STASH_META, list);
+		p_node->set_meta(UnityUGUIConverter::STASH_META, list);
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		_resolve_script_references(p_node->get_child(i));
@@ -1358,7 +1358,7 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		const Variant value = e.get("value", Variant());
 
 		if (Node3D **un = p_source->component_nodes.getptr(target)) {
-			if ((*un)->has_meta(UnityUIConverter::STASH_META) && _apply_ui_override(*un, target, prop, value, e.get("objectReference", Variant()))) {
+			if ((*un)->has_meta(UnityUGUIConverter::STASH_META) && _apply_ui_override(*un, target, prop, value, e.get("objectReference", Variant()))) {
 				continue;
 			}
 		}
@@ -1663,7 +1663,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	_resolve_script_references(root); // Every file resolves its own ids; nested prefabs are done before their parent.
 
 	if (depth == 0) {
-		Node *converted = UnityUIConverter::convert(root, this);
+		Node *converted = UnityUGUIConverter::convert(root, this);
 		if (converted != root) {
 			// The root itself was a UI object: it is no Node3D any more, nothing else is left to convert.
 			UnityImportReport::count("ui:file whose root is a UI object");

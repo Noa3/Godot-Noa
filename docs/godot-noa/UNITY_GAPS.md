@@ -24,6 +24,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Tags & Layers (Tag-Liste, Layer-Manager) | Gruppen, Layer-Namen je Typ | 🟡 | B | Einheitlicher Tag/Layer-Editor in Project Settings |
 | Animator (State Machine, Parameter, Transitions) | AnimationTree + StateMachine | 🟡 vorhanden, Bedienung anders | B | Editor-Ansicht angleichen |
 | 2D-Rigging und IK (Bones, IK-Ziele ziehen) | `Skeleton2D`/`Bone2D` + IK-Stapel, nur per Inspector einzurichten | 🟡 | B | **Stufe 1 erledigt**: Modul `ik_posing_2d` (Add IK Handle, Key IK Targets), siehe `IK_POSING_2D.md`. Offen: Sprite-Editor und Gewichte (Thread 2D) |
+| Humanoid-Rig (Avatar, Auto-Konfiguration) | `BoneMap` + `SkeletonProfileHumanoid`, Auto-Mapping per Hand im Import | 🟡 | B | **Stufe 1 erledigt**: Modul `humanoid_setup` (Knopf „Set Up Humanoid“ im Import-Dialog), siehe `HUMANOID_SETUP.md` |
 | Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
 | Cinemachine | Camera2D/3D, keine Virtual Cameras | ❌ | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt) |
 | UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |

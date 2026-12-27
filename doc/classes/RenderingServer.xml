@@ -5890,6 +5890,9 @@
 		<constant name="ENV_TONE_MAPPER_AGX" value="4" enum="EnvironmentToneMapper">
 			Uses an adjustable film-like tonemapping curve and desaturates bright values for a more realistic appearance. Better than other tonemappers at maintaining the hue of colors as they become brighter. The slowest tonemapping option.
 		</constant>
+		<constant name="ENV_TONE_MAPPER_NEUTRAL" value="5" enum="EnvironmentToneMapper">
+			Keeps the colors. Everything below 80% of the output range is left exactly as rendered; above that, the brightest colour channel is compressed smoothly and the other channels follow in the same ratio, so hue and saturation stay the same as colors get brighter. Only the part that was compressed away is faded a little toward white. Fast, and not tied to a white point ([member Environment.tonemap_white] has no effect). Intended for stylised looks (cel shading, anime, flat colors) where [constant ENV_TONE_MAPPER_FILMIC], [constant ENV_TONE_MAPPER_ACES] and [constant ENV_TONE_MAPPER_AGX] would change the colors that were chosen. Photorealistic scenes look better with one of the film-like tonemappers.
+		</constant>
 		<constant name="ENV_SSR_ROUGHNESS_QUALITY_DISABLED" value="0" enum="EnvironmentSSRRoughnessQuality">
 			Lowest quality of roughness filter for screen-space reflections. Rough materials will not have blurrier screen-space reflections compared to smooth (non-rough) materials. This is the fastest option.
 		</constant>

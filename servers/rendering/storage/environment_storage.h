@@ -49,6 +49,13 @@ public:
 			float white_tonemapped;
 		};
 
+		// Neutral:
+		struct {
+			float neutral_start;
+			float neutral_shoulder;
+			float neutral_desaturation;
+		};
+
 		// AgX:
 		struct {
 			float awp_contrast;

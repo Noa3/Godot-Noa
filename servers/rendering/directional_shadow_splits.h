@@ -47,6 +47,8 @@
 // the blend between them is as unnoticeable as it can be. Geometry closer than the "focus distance" is not worth a
 // cascade of its own, so the series starts there and the first cascade also covers everything in front of it.
 // An orthogonal camera has the same pixel size at every distance, so there equal-length cascades are the even ones.
+// Automatic also rounds the radius of every cascade's bounding sphere up to a few steps (quantize_radius), so that
+// zooming or resizing the window does not re-fit the shadow maps every frame.
 namespace DirectionalShadowSplits {
 
 // The series starts at this multiple of the camera's near plane: 3 m for the default near plane of 0.05 m, and a camera
@@ -74,6 +76,19 @@ inline bool is_automatic(RSE::LightDirectionalSplitMode p_mode) {
 // inconsistency this mode is meant to remove.
 inline bool uses_blending(RSE::LightDirectionalSplitMode p_mode, bool p_blend_splits) {
 	return p_blend_splits || is_automatic(p_mode);
+}
+
+// The radius of the sphere that a cascade's shadow map is fitted to follows the camera's field of view and aspect ratio,
+// so while zooming or resizing the window it changes every frame; the shadow map is then re-fitted every frame, which
+// makes the shadows shimmer. Rounding it up to one of a few sizes keeps the shadow map still until the next size is
+// reached (it then steps by at most 9 %, which a cascade covers with the margin it already has).
+static constexpr real_t RADIUS_STEPS_PER_OCTAVE = 8.0;
+
+inline real_t quantize_radius(real_t p_radius) {
+	if (p_radius <= 0.0) {
+		return p_radius;
+	}
+	return Math::pow(real_t(2.0), Math::ceil(Math::log(p_radius) / Math::log(real_t(2.0)) * RADIUS_STEPS_PER_OCTAVE - real_t(1e-6)) / RADIUS_STEPS_PER_OCTAVE);
 }
 
 // Fills r_distances[0..p_splits] (needs room for 5 values): the nearest distance, the end of every cascade, the farthest distance.

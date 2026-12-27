@@ -30,6 +30,7 @@ How Automatic chooses the distances (`servers/rendering/directional_shadow_split
 - The series starts at 60 times the near plane (3 m for the default 0.05 m); the first cascade also covers everything in front of that. A step is at most 4x, so with a very long shadow distance the series starts later instead (100 m, 2 splits: first split ends at 25 m).
 - Automatic always blends into the next cascade (as `directional_shadow_blend_splits` does), because a visible edge between cascades is what makes shadows look inconsistent. The split and blend properties are hidden in the inspector while the mode is automatic.
 - Orthogonal cameras get equal-length cascades (pixel size is the same at all distances).
+- The radius of each cascade's bounding sphere is rounded up to one of 8 sizes per octave (at most 9 % larger). The sphere follows the field of view and the aspect ratio, so without this the shadow maps are re-fitted every frame while zooming or resizing the window, and the shadows shimmer (the cascade distances themselves do not depend on the field of view or aspect ratio and never move). Moving and turning the camera was already stable (texel snapping).
 
 Split ends for 4 splits, near 0.05, shadow distance 100 m (measured in `tests/directional_shadow_splits`, view depth in m): manual 10.1 / 20.0 / 48.9, automatic 7.2 / 17.3 / 41.9. Computed shadow texels per screen pixel (720p, 70 degrees, 2048 px per cascade, lower is sharper):
 
@@ -40,5 +41,17 @@ Split ends for 4 splits, near 0.05, shadow distance 100 m (measured in `tests/di
 
 Automatic is sharper up close and a little softer in the middle of the larger cascades; the worst value from 1 m on is 5.5 instead of 7.6, and from 5 m on it never exceeds 1.6. Where it matters more is when the setup changes: a shadow distance of 400 m with the old fractions puts the first split at 40 m, Automatic keeps one near the camera.
 
-- Test: `godot --path tests/directional_shadow_splits --rendering-method forward_plus -- --mode=splits --split=manual|auto|default [--project-auto] [--count=2] [--near=0.5] [--max=40] [--fov=25]`, line `SPLITS ... ends: ...` (view depth in m where the cascade color changes). `--mode=view --out=a.png` renders a grid of posts for comparing shadows by eye. Unit test of the numbers: `tests/servers/rendering/test_directional_shadow_splits.cpp` (needs a `tests=yes` build).
+Motion test (`--mode=motion`, hard shadow filter so that filter noise does not hide the grid, 60 frames per phase, a wall's shadow edge measured at 12 fixed depths from 4 to 90 m, summed movement of the edge over all depths and frames):
+
+| Phase | Manual | Automatic |
+|---|---|---|
+| Move 3 m and turn 3 degrees | edge wanders at most 2.3 cm, cascade ends do not move | at most 2.1 cm, ends do not move (except 15 cm inside a blend zone: the edge slides from one cascade's grid to the next, which is the point of blending) |
+| Zoom (field of view 70 to 110 to 40 and back) | 3403 cm | 1713 cm |
+| Window size (width 800 to 1600, height 600 to 720) | 2962 cm | 887 cm |
+
+The largest distance between the edge's positions in a zoom is about the same in both (85 to 90 cm at 60 m, because the shadow map is coarser at the widest field of view); automatic just gets there in a few steps instead of a jitter every frame. Cascade ends read from the debug colors do not change with the field of view or the window size (the 1 to 5 m spread seen at the far ends in zoom and resize runs is pixel quantisation, the same in manual).
+
+Seams (`--mode=seam`, jump of the wall-shadow edge between neighboring depths in pixels): manual without blending 4.7 px at the 20 m cascade end (12 px with 2 splits at 10 m), manual with blending 1.95 px, automatic 2.2 px; elsewhere the same measure gives 1.5 to 1.8 px, the noise of the measurement.
+
+- Test: `godot --path tests/directional_shadow_splits --rendering-method forward_plus -- --mode=splits --split=manual|auto|default [--project-auto] [--count=2] [--near=0.5] [--max=40] [--fov=25]`, line `SPLITS ... ends: ...` (view depth in m where the cascade color changes). `--mode=view --out=a.png` renders a grid of posts for comparing shadows by eye, `--mode=seam [--blend]` measures the seam jump, `--mode=motion [--measure=edges|ends] [--phases=move_turn,zoom,resize] [--hard]` moves, zooms and resizes (all three modes need a few minutes with software Vulkan). Unit test of the numbers: `tests/servers/rendering/test_directional_shadow_splits.cpp` (needs a `tests=yes` build).
 - Seen while testing, not caused by this change: a single 200 m wide roof does not shade the floor under it in the first two cascades (a 30 m or 80 m roof does), in Manual as well, with `tighter_shadow_caster_culling` on or off. Not investigated yet.

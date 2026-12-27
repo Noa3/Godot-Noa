@@ -2314,7 +2314,8 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 	for (int i = 0; i < 3; i++) {
 		manual_offsets[i] = RSG::light_storage->light_get_param(p_instance->base, RSE::LightParam(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET + i));
 	}
-	DirectionalShadowSplits::compute_distances(DirectionalShadowSplits::is_automatic(split_mode), p_cam_orthogonal, splits, min_distance, max_distance, manual_offsets, distances);
+	const bool automatic_splits = DirectionalShadowSplits::is_automatic(split_mode);
+	DirectionalShadowSplits::compute_distances(automatic_splits, p_cam_orthogonal, splits, min_distance, max_distance, manual_offsets, distances);
 
 	real_t texture_size = RSG::light_storage->get_directional_light_shadow_size(light->instance);
 
@@ -2429,6 +2430,10 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 				if (d > radius) {
 					radius = d;
 				}
+			}
+
+			if (automatic_splits) {
+				radius = DirectionalShadowSplits::quantize_radius(radius);
 			}
 
 			radius *= texture_size / (texture_size - 2.0); //add a texel by each side

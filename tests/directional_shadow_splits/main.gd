@@ -10,6 +10,9 @@ extends Node3D
 #   --max=<m>                     directional_shadow_max_distance (default 100)
 #   --count=1|2|4                 number of shadow splits (default 4)
 #   --fov=<deg>                   camera field of view (default 70)
+#   --phases=move_turn,zoom,resize  phases of mode motion to run (default all)
+#   --hard                        hard shadow filter (no filter noise in the measurements)
+#   --blend                       turn split blending on for the manual mode
 #   --out=<file.png>              save a screenshot
 #   --frames=<n>                  frames to wait (default 20)
 #
@@ -18,6 +21,14 @@ extends Node3D
 #   (the last cascade ends at the shadow distance and is not printed).
 # mode view:   a grid of posts on the floor seen from a raised camera; for comparing how sharp the shadows are near and far
 #   with --split=manual and --split=auto (look at the --out screenshots side by side).
+# mode seam:   a long wall casts a shadow stripe along the view direction. The position of the stripe's far edge is
+#   measured at many depths; a jump between neighboring depths is a visible seam between cascades. Prints
+#   "SEAM <mode> ... biggest jumps (pixels): ..." (a jump above 1 pixel is visible; --blend turns split blending on for the manual mode, automatic always blends).
+# mode motion: moves and turns the camera slowly, sweeps the field of view and changes the window size, 60 frames each.
+#   --measure=edges (default): the same wall shadow edge is measured at 12 fixed world depths in every frame; prints how
+#     far its position wanders per phase, "MOTION edges <phase> wander cm: ...  (pixels: ...)".
+#   --measure=ends: the cascade colors are read in every frame (as in mode splits); prints how far every cascade end
+#     moves during the phase, "MOTION ends <phase> end1 min..max ...".
 
 var _mode := "splits"
 var _split := "manual"
@@ -29,6 +40,11 @@ var _max := 100.0
 var _count := 4
 var _fov := 70.0
 var _project_auto := false
+var _measure := "edges"
+var _blend := false
+var _hard := false
+var _phases := "move_turn,zoom,resize"
+var _vp: SubViewport
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -50,11 +66,29 @@ func _ready() -> void:
 			_count = int(a.substr(8))
 		elif a.begins_with("--fov="):
 			_fov = float(a.substr(6))
+		elif a.begins_with("--measure="):
+			_measure = a.substr(10)
+		elif a.begins_with("--phases="):
+			_phases = a.substr(9)
+		elif a == "--hard":
+			_hard = true
+		elif a == "--blend":
+			_blend = true
 		elif a == "--project-auto":
 			_project_auto = true
 
+	if _hard:
+		# Hard shadows have no filter noise, so the measurements show the shadow map grid only.
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
 	if _project_auto:
 		ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/automatic_splits", true)
+
+	# Everything is rendered in a SubViewport so that its size can be changed freely.
+	_vp = SubViewport.new()
+	_vp.size = Vector2i(1280, 720)
+	_vp.own_world_3d = true
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_vp)
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -65,7 +99,7 @@ func _ready() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	var we := WorldEnvironment.new()
 	we.environment = env
-	add_child(we)
+	_vp.add_child(we)
 
 	var sun := DirectionalLight3D.new()
 	sun.light_energy = 1.0
@@ -80,8 +114,9 @@ func _ready() -> void:
 		"auto": sun.directional_shadow_split_mode = DirectionalLight3D.SPLIT_MODE_AUTOMATIC
 		"default": sun.directional_shadow_split_mode = DirectionalLight3D.SPLIT_MODE_PROJECT_DEFAULT
 		_: sun.directional_shadow_split_mode = DirectionalLight3D.SPLIT_MODE_MANUAL
+	sun.directional_shadow_blend_splits = _blend
 	sun.rotation_degrees = Vector3(-35.0, -90.0, 0.0) # shines along +x, a bit down
-	add_child(sun)
+	_vp.add_child(sun)
 
 	var floor_mesh := PlaneMesh.new()
 	floor_mesh.size = Vector2(400, 400)
@@ -91,7 +126,7 @@ func _ready() -> void:
 	var floor_instance := MeshInstance3D.new()
 	floor_instance.mesh = floor_mesh
 	floor_instance.material_override = floor_mat
-	add_child(floor_instance)
+	_vp.add_child(floor_instance)
 
 	var cam := Camera3D.new()
 	cam.position = Vector3(0.0, 1.7, 0.0)
@@ -99,7 +134,7 @@ func _ready() -> void:
 	cam.fov = _fov
 	cam.near = _near
 	cam.far = _far
-	add_child(cam)
+	_vp.add_child(cam)
 
 	if _mode == "view":
 		cam.position = Vector3(0.0, 6.0, 8.0)
@@ -111,32 +146,54 @@ func _ready() -> void:
 				var post := MeshInstance3D.new()
 				post.mesh = box
 				post.position = Vector3(x * (1.0 + d / 12.0), 1.0, -d)
-				add_child(post)
-	if _mode == "splits":
+				_vp.add_child(post)
+	var needs_roof := _mode == "splits" or (_mode == "motion" and _measure == "ends")
+	if needs_roof:
 		# The debug colors only show where the floor is in shadow, so cover the floor to the left of the view
 		# center with a roof made of 60 m tiles (a single huge tile does not shade the near cascades).
 		var tile := BoxMesh.new()
 		tile.size = Vector3(60.0, 0.2, 60.0)
 		for k in 7:
-			var roof := MeshInstance3D.new()
-			roof.mesh = tile
-			roof.position = Vector3(-20.0, 6.0, 30.0 - 60.0 * k)
-			add_child(roof)
-		get_viewport().debug_draw = Viewport.DEBUG_DRAW_PSSM_SPLITS
+			for j in 3:
+				var roof := MeshInstance3D.new()
+				roof.mesh = tile
+				roof.position = Vector3(-20.0 - 60.0 * j, 6.0, 30.0 - 60.0 * k)
+				_vp.add_child(roof)
+		_vp.debug_draw = Viewport.DEBUG_DRAW_PSSM_SPLITS
+
+	var needs_wall := _mode == "seam" or (_mode == "motion" and _measure == "edges")
+	if needs_wall:
+		# A long wall: its shadow is a stripe along the view direction from x = 0 to about x = 4.3.
+		var wall := MeshInstance3D.new()
+		var wall_mesh := BoxMesh.new()
+		wall_mesh.size = Vector3(0.2, 3.0, 400.0)
+		wall.mesh = wall_mesh
+		wall.position = Vector3(0.0, 1.5, -190.0)
+		_vp.add_child(wall)
+		cam.position = Vector3(8.0, 1.7, 0.0)
 
 	for i in _frames:
 		await get_tree().process_frame
-	await RenderingServer.frame_post_draw
-	var img := get_viewport().get_texture().get_image()
-	if _out != "":
-		img.save_png(_out)
 
 	var label := _split
 	if _split == "default":
 		label += "(project " + ("auto" if _project_auto else "manual") + ")"
+	if _mode == "motion":
+		await _run_motion(cam, label)
+		get_tree().quit()
+		return
+
+	var img := await _grab()
+	if _out != "":
+		img.save_png(_out)
 	match _mode:
-		"splits": _report_splits(img, cam, label)
+		"splits": print(_report_ends(img, cam, label))
+		"seam": _report_seam(img, cam, label)
 	get_tree().quit()
+
+func _grab() -> Image:
+	await RenderingServer.frame_post_draw
+	return _vp.get_texture().get_image()
 
 # Screen position of the floor point straight ahead at the given depth.
 func _floor_pixel(cam: Camera3D, depth: float, x := 0.0) -> Vector2i:
@@ -161,19 +218,178 @@ func _classify(c: Color) -> int:
 		return 2
 	return -1
 
-func _report_splits(img: Image, cam: Camera3D, label: String) -> void:
-	var last := -2
-	var ends := PackedStringArray()
+# Cascade ends (view depth in m) found on the floor along a screen column, from the debug colors.
+func _find_ends(img: Image, cam: Camera3D) -> Array:
+	var ends := []
 	var to_cam := cam.global_transform.affine_inverse()
-	var d := 0.5
-	while d < _max * 1.15:
-		var point := Vector3(-3.0, 0.0, -d)
-		var sp := cam.unproject_position(point)
-		if sp.y >= 0 and sp.y < img.get_height() and sp.x >= 0 and sp.x < img.get_width():
-			var cls := _classify(img.get_pixel(int(sp.x), int(sp.y)))
-			if cls >= 0:
-				if last >= 0 and cls != last:
-					ends.append("%.1f" % -(to_cam * point).z)
-				last = cls
+	var col := int(img.get_width() * 0.45)
+	var last := -2
+	for y in range(img.get_height() - 1, 0, -1):
+		var cls := _classify(img.get_pixel(col, y))
+		if cls < 0:
+			continue
+		if last >= 0 and cls != last:
+			var o := cam.project_ray_origin(Vector2(col + 0.5, y + 0.5))
+			var n := cam.project_ray_normal(Vector2(col + 0.5, y + 0.5))
+			if n.y < -0.0001:
+				var hit := o + n * (-o.y / n.y)
+				ends.append(-(to_cam * hit).z)
+		last = cls
+	return ends
+
+func _report_ends(img: Image, cam: Camera3D, label: String) -> String:
+	var ends := _find_ends(img, cam)
+	var parts := PackedStringArray()
+	for e in ends:
+		parts.append("%.1f" % e)
+	return "SPLITS %s near=%s max=%s count=%d ends: %s" % [label, str(_near), str(_max), _count, " ".join(parts)]
+
+# World x of the floor under a screen position.
+func _floor_x(cam: Camera3D, px: float, py: float) -> float:
+	var o := cam.project_ray_origin(Vector2(px, py))
+	var n := cam.project_ray_normal(Vector2(px, py))
+	if n.y > -0.0001:
+		return NAN
+	return o.x + n.x * (-o.y / n.y)
+
+func _lum(img: Image, x: int, y: int) -> float:
+	var c := img.get_pixel(x, y)
+	return (c.r + c.g + c.b) / 3.0
+
+# Position of the shadow stripe's far edge at the floor row of world depth z (z < 0): [x position, pixel width in meters],
+# or an empty array when it cannot be measured there.
+func _wall_edge(img: Image, cam: Camera3D, z: float) -> Array:
+	var sp := cam.unproject_position(Vector3(5.0, 0.0, z))
+	var row := int(sp.y)
+	if row < 1 or row >= img.get_height() - 1:
+		return []
+	# Pixels whose floor x is between 2.5 and 6.5 m.
+	var xs := []
+	var vals := []
+	for px in img.get_width():
+		var fx := _floor_x(cam, px + 0.5, row + 0.5)
+		if is_nan(fx) or fx < 2.0 or fx > 7.0:
+			continue
+		xs.append(fx)
+		vals.append(_lum(img, px, row))
+	if xs.size() < 6:
+		return []
+	var lo := 1.0
+	var hi := 0.0
+	for v in vals:
+		lo = minf(lo, v)
+		hi = maxf(hi, v)
+	if hi - lo < 0.08:
+		return []
+	var mid := (lo + hi) * 0.5
+	# The shadow is on the small-x side: walk from the lit side (large x) to the first pixel below mid.
+	var k := vals.size() - 1
+	if xs[0] > xs[k]:
+		vals.reverse()
+		xs.reverse()
+		k = vals.size() - 1
+	while k > 0 and vals[k] > mid:
+		k -= 1
+	if k >= vals.size() - 1 or k < 1:
+		return []
+	var t: float = (mid - vals[k]) / maxf(vals[k + 1] - vals[k], 0.0001)
+	var pos: float = xs[k] + (xs[k + 1] - xs[k]) * t
+	return [pos, absf(xs[k + 1] - xs[k])]
+
+func _report_seam(img: Image, cam: Camera3D, label: String) -> void:
+	var prev_pos := NAN
+	var prev_z := 0.0
+	var jumps := []
+	var d := 3.0
+	while d < _max * 0.97:
+		var e := _wall_edge(img, cam, -d)
+		if e.size() == 2:
+			if not is_nan(prev_pos):
+				jumps.append([absf(e[0] - prev_pos) / e[1], d, prev_z])
+			prev_pos = e[0]
+			prev_z = d
 		d *= 1.004
-	print("SPLITS ", label, " near=", _near, " max=", _max, " count=", _count, " ends: ", " ".join(ends))
+	jumps.sort_custom(func(a, b): return a[0] > b[0])
+	var out := PackedStringArray()
+	for i in mini(4, jumps.size()):
+		out.append("%.2f at %.1f m" % [jumps[i][0], jumps[i][1]])
+	print("SEAM ", label, " blend=", _blend, " near=", _near, " max=", _max, " count=", _count, " biggest jumps (pixels): ", ", ".join(out))
+
+func _run_motion(cam: Camera3D, label: String) -> void:
+	var base_pos := cam.position
+	var phases := _phases.split(",")
+	var depths := [4.0, 6.0, 9.0, 13.0, 18.0, 25.0, 34.0, 45.0, 58.0, 70.0, 80.0, 90.0]
+	for phase in phases:
+		var series := {} # depth index (or end index) -> Array of values
+		var jumps_frame := 0.0
+		var prev := {}
+		for f in 60:
+			var t := float(f) / 59.0
+			match phase:
+				"move_turn":
+					cam.position = base_pos + Vector3(0.0, 0.0, -3.0 * t)
+					cam.rotation_degrees.y = 3.0 * t
+				"zoom":
+					cam.position = base_pos
+					cam.rotation_degrees.y = 0.0
+					cam.fov = 70.0 + 40.0 * sin(t * TAU) if t < 0.5 else 70.0 - 30.0 * sin((t - 0.5) * TAU)
+				"resize":
+					cam.fov = _fov
+					var w := int(1280.0 - 480.0 * sin(t * PI) + 320.0 * sin(t * TAU))
+					var h := int(720.0 - 120.0 * sin(t * PI * 2.0))
+					_vp.size = Vector2i(w, h)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var img := await _grab()
+			if _measure == "ends":
+				var ends := _find_ends(img, cam)
+				for i in ends.size():
+					if not series.has(i):
+						series[i] = []
+					series[i].append(ends[i])
+			else:
+				for i in depths.size():
+					var e := _wall_edge(img, cam, -depths[i])
+					if e.size() == 2:
+						if not series.has(i):
+							series[i] = []
+						series[i].append([e[0], e[1]])
+		cam.fov = _fov
+		cam.position = base_pos
+		cam.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+		_vp.size = Vector2i(1280, 720)
+		var parts := PackedStringArray()
+		if _measure == "ends":
+			for i in series.keys():
+				var arr: Array = series[i]
+				parts.append("end%d %.1f..%.1f (%d frames)" % [i + 1, arr.min(), arr.max(), arr.size()])
+			print("MOTION ends ", label, " ", phase, " ", " ".join(parts))
+		else:
+			var worst_cm := 0.0
+			var worst_px := 0.0
+			var path_cm := 0.0
+			for i in series.keys():
+				var arr: Array = series[i]
+				var lo := 1e9
+				var hi := -1e9
+				var px_sum := 0.0
+				var path := 0.0
+				for k in arr.size():
+					lo = minf(lo, arr[k][0])
+					hi = maxf(hi, arr[k][0])
+					px_sum += arr[k][1]
+					if k > 0:
+						path += absf(arr[k][0] - arr[k - 1][0])
+				var wander := (hi - lo) * 100.0
+				var px := (hi - lo) / (px_sum / arr.size())
+				worst_cm = maxf(worst_cm, wander)
+				worst_px = maxf(worst_px, px)
+				path_cm += path * 100.0
+				parts.append("%d m: %.1f cm (%.1f px)" % [int(depths[i]), wander, px])
+			if "--verbose" in OS.get_cmdline_user_args():
+				for i in series.keys():
+					var line := PackedStringArray()
+					for v in series[i]:
+						line.append("%.2f" % v[0])
+					print("SERIES ", int(depths[i]), " m: ", " ".join(line))
+			print("MOTION edges ", label, " ", phase, " worst %.1f cm (%.1f px), summed frame-to-frame movement %.0f cm; " % [worst_cm, worst_px, path_cm], " ".join(parts))

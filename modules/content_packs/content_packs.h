@@ -38,6 +38,23 @@
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
 
+// Windows headers define STATUS_PENDING, STATUS_FAILED and others as macros (winnt.h), which break the enum below.
+#ifdef STATUS_PENDING
+#undef STATUS_PENDING
+#endif
+#ifdef STATUS_FAILED
+#undef STATUS_FAILED
+#endif
+#ifdef STATUS_CANCELED
+#undef STATUS_CANCELED
+#endif
+#ifdef STATUS_RUNNING
+#undef STATUS_RUNNING
+#endif
+#ifdef STATUS_SUCCEEDED
+#undef STATUS_SUCCEEDED
+#endif
+
 class Node;
 class Resource;
 

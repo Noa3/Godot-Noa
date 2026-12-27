@@ -44,6 +44,23 @@
 #include "scene/main/scene_tree.h"
 #include "scene/resources/packed_scene.h"
 
+// Windows headers define STATUS_PENDING, STATUS_FAILED and others as macros (winnt.h), which break the ContentOperation::Status uses below.
+#ifdef STATUS_PENDING
+#undef STATUS_PENDING
+#endif
+#ifdef STATUS_FAILED
+#undef STATUS_FAILED
+#endif
+#ifdef STATUS_CANCELED
+#undef STATUS_CANCELED
+#endif
+#ifdef STATUS_RUNNING
+#undef STATUS_RUNNING
+#endif
+#ifdef STATUS_SUCCEEDED
+#undef STATUS_SUCCEEDED
+#endif
+
 static const char *CONFIG_PATH = "res://.godot/content_packs/config.json";
 static const char *EMBEDDED_CATALOG_PATH = "res://.godot/content_packs/catalog.json";
 static const char *CACHE_DIR = "user://content_packs";
@@ -1429,17 +1446,17 @@ Dictionary ContentPacks::get_background_status(const String &p_key) {
 					any_waiting = true;
 					any_queued = true;
 					break;
-				case ContentBackground::STATUS_RUNNING:
+				case ContentBackground::BACKGROUND_RUNNING:
 					state = "running";
 					any_running = true;
 					any_queued = true;
 					break;
-				case ContentBackground::STATUS_SUCCESSFUL:
+				case ContentBackground::BACKGROUND_SUCCESSFUL:
 					// Finished, but the file is not (yet) what the catalog says.
 					state = "failed";
 					any_failed = true;
 					break;
-				case ContentBackground::STATUS_FAILED:
+				case ContentBackground::BACKGROUND_FAILED:
 					state = "failed";
 					any_failed = true;
 					break;

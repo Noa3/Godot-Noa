@@ -31,6 +31,7 @@
 #include "unity_scene_converter.h"
 
 #include "unity_2d_converter.h"
+#include "unity_animation_converter.h"
 #include "unity_asset.h"
 #include "unity_audio_mixer.h"
 #include "unity_import_report.h"
@@ -1668,6 +1669,10 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 			UnityImportReport::count("ui:file whose root is a UI object");
 			_set_owner(converted, converted);
 			return converted;
+		}
+		if (!Unity2DConverter::has_2d(root) || Unity2DConverter::has_3d_content(root)) {
+			// Animators of 3D objects: clips and controllers become an AnimationPlayer and an AnimationTree.
+			UnityAnimationConverter::build_animators_3d(root, this);
 		}
 		if (Unity2DConverter::has_2d(root)) {
 			if (Unity2DConverter::has_3d_content(root)) {

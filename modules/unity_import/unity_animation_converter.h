@@ -44,10 +44,14 @@
 class UnityAnimationConverter {
 public:
 	// Converts one clip file. p_go is the Animator's node, used to check that the animated nodes exist.
-	static Ref<Animation> convert_clip(const String &p_path, const Node2D *p_go, UnityPhysicsConverter::Host *p_host);
+	static Ref<Animation> convert_clip(const String &p_path, const Node *p_go, UnityPhysicsConverter::Host *p_host);
 
 	// Adds "AnimationPlayer" (all clips of the controller) and "AnimationTree" (the state machine) to p_go.
-	static void build_animator(Node2D *p_go, const Dictionary &p_animator, UnityPhysicsConverter::Host *p_host);
+	static void build_animator(Node *p_go, const Dictionary &p_animator, UnityPhysicsConverter::Host *p_host);
+
+	// 3D scenes: every Node3D with a stashed Animator gets its AnimationPlayer and AnimationTree (transform and
+	// visibility curves, state machines, layers with weights, blending modes and transform masks).
+	static void build_animators_3d(Node *p_root, UnityPhysicsConverter::Host *p_host);
 
 	// Unity condition modes: 1 If, 2 IfNot, 3 Greater, 4 Less, 6 Equals, 7 NotEqual. Returns an expression such as
 	// "speed > 0.5 and grounded", evaluated on the Animator's node.

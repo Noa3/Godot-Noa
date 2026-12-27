@@ -34,6 +34,8 @@ public partial class Playthrough3D : Node
             Key(Godot.Key.Space, true);
         }
         if (frame == 32) Key(Godot.Key.Space, false);
+        if (frame == 45) CheckAnimator(true);
+        if (frame == 55) CheckAnimator(false);
         if (frame > 32 && frame < 60) maxY = Mathf.Max(maxY, y);
         if (frame == 60)
         {
@@ -43,6 +45,29 @@ public partial class Playthrough3D : Node
             pressedRight = true;
         }
         if (frame > 60 && (gm.hits >= 1 && gm.score == 6 || frame > 900)) Finish(gm.hits >= 1 ? "hit the hazard" : "timeout");
+    }
+
+    float firstYaw;
+    void CheckAnimator(bool first)
+    {
+        var beacon = UnityEngine.GameObject.Find("Beacon");
+        var animator = beacon?.GetComponent<UnityEngine.Animator>();
+        if (beacon == null || animator == null) { Check(false, "the Beacon has an Animator component"); return; }
+        if (first)
+        {
+            firstYaw = beacon.transform.eulerAngles.y;
+            Check(animator.layerCount == 2 && animator.GetLayerIndex("Lift") == 1, $"the controller has two layers (count {animator.layerCount}, 'Lift' is {animator.GetLayerIndex("Lift")})");
+            Check(Mathf.Abs(animator.GetLayerWeight(1) - 0.75f) < 0.001f, $"layer weight comes from the controller (got {animator.GetLayerWeight(1)})");
+            Check(beacon.transform.position.y > 1.4f, $"the override layer moved the beacon up (y {beacon.transform.position.y:0.00})");
+            Check(animator.IsInState("Spinning"), "the base layer state machine is in its default state");
+            animator.SetLayerWeight(1, 0.25f);
+            Check(Mathf.Abs(animator.GetLayerWeight(1) - 0.25f) < 0.001f, "SetLayerWeight changes the weight");
+        }
+        else
+        {
+            float yaw = beacon.transform.eulerAngles.y;
+            Check(Mathf.Abs(UnityEngine.Mathf.DeltaAngle(yaw, firstYaw)) > 5f, $"the base layer keeps spinning the beacon (yaw {firstYaw:0} -> {yaw:0})");
+        }
     }
 
     void Finish(string why)

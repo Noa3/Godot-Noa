@@ -171,3 +171,23 @@ scripts) and plays it headless like the 2D platformer: a rigid-body ball with `A
 against a tagged hazard, `Transform.Rotate`/`Translate` (world space) in `Update`, a coroutine with `WaitForSeconds`, and a
 `LateUpdate` follow camera with `LookAt` and `Camera.main`. The run found one gap, now closed: the
 `Physics.Raycast(origin, direction, maxDistance, layerMask)` overload (plus `Linecast` and `Raycast(Ray, ...)` without `out`).
+
+### 3D Animator, layers and masks (2026-12-27)
+
+Audit result: the Animator import was 2D only (Node2D, pixel units), used the first layer only and read clips from `.anim`
+files only. Now:
+
+- A 3D GameObject with an Animator gets an `AnimationPlayer` and `AnimationTree` like in 2D. Clips convert position,
+  Euler, quaternion and scale curves (Z mirrored: position z negated, quaternion x/y negated), single-axis
+  `m_LocalPosition/Scale/localEulerAngles` curves and `m_IsActive`. Curves of a node that does not exist (a bone of a
+  skinned FBX, for example) are counted in the report.
+- Layers: layer 0 stays the root state machine when there is only one layer. With more layers the root is a blend tree
+  (`Layer0`, `Layer1`, ...) where each extra layer is blended over the ones below with a Blend2 (override) or Add2
+  (additive) node. The default weight becomes the node's parameter (`unity_layers` meta on the tree), the transform
+  elements of an Avatar Mask (`.mask` file) become the node's filter (weight 0 excluded).
+- C#: `Animator.layerCount`, `GetLayerIndex/Name`, `GetLayerWeight`, `SetLayerWeight` (layer 0 is always 1);
+  `IsInState` and `Play` use the base layer.
+- Not done: clips inside FBX files and humanoid (muscle) clips: they need the retarget profile that PR 125
+  (`humanoid_setup`) produces, and bone tracks (`Skeleton3D:bone`) instead of node paths; humanoid body-part masks (the
+  layer then applies to all bones); synced layers use their own states; Godot's blend of a track that only a weighted
+  layer animates is `weight * value` (Unity blends against the current pose).

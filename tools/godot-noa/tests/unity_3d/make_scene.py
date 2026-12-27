@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Writes UnityProject/Assets/Scenes/Arena.unity in Unity's text serialization (a small 3D scene: ball, pickups, hazard, lift)."""
+import os
 import sys
 
 out = []
@@ -78,4 +79,96 @@ obj("Sun", (0, 5, 0), rot=(0.4226, 0, 0, 0.9063), extra=[(108, "Light", "  m_Typ
 obj("Main Camera", (0, 6.5, -8), tag="MainCamera",
     extra=[(20, "Camera", "  field of view: 60\n  near clip plane: 0.3\n  far clip plane: 100\n")],
     scripts=[(G["camera"], "  target: {fileID: %d}\n  offset: {x: 0, y: 6, z: -8}\n" % ball_t)])
+# An animated beacon: Animator with a controller of two layers (spin, and an override layer that lifts it).
+beacon, _, _ = obj("Beacon", (-8, 0.5, -4), mesh=10202, extra=[(95, "Animator", "  m_Controller: {fileID: 9100000, guid: c0000000000000000000000000000001, type: 2}\n")])
 open(sys.argv[1], "w").write("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n" + "".join(out))
+
+# Animation assets next to the scene.
+anim = os.path.join(os.path.dirname(sys.argv[1]), "..", "Anim")
+os.makedirs(anim, exist_ok=True)
+HEAD = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n"
+
+
+def meta(path, guid, importer):
+    open(path + ".meta", "w").write("fileFormatVersion: 2\nguid: %s\n%s:\n  externalObjects: {}\n" % (guid, importer))
+
+
+open(os.path.join(anim, "Spin.anim"), "w").write(HEAD + """--- !u!74 &7400000
+AnimationClip:
+  m_Name: Spin
+  m_EulerCurves:
+  - curve:
+      m_Curve:
+      - {time: 0, value: {x: 0, y: 0, z: 0}}
+      - {time: 1, value: {x: 0, y: 180, z: 0}}
+    path:
+  m_AnimationClipSettings:
+    m_StartTime: 0
+    m_StopTime: 1
+    m_LoopTime: 1
+""")
+meta(os.path.join(anim, "Spin.anim"), "c0000000000000000000000000000002", "NativeFormatImporter")
+open(os.path.join(anim, "Raise.anim"), "w").write(HEAD + """--- !u!74 &7400000
+AnimationClip:
+  m_Name: Raise
+  m_PositionCurves:
+  - curve:
+      m_Curve:
+      - {time: 0, value: {x: -8, y: 2, z: -4}}
+      - {time: 1, value: {x: -8, y: 3, z: -4}}
+    path:
+  m_AnimationClipSettings:
+    m_StartTime: 0
+    m_StopTime: 1
+    m_LoopTime: 1
+""")
+meta(os.path.join(anim, "Raise.anim"), "c0000000000000000000000000000003", "NativeFormatImporter")
+open(os.path.join(anim, "Beacon.controller"), "w").write(HEAD + """--- !u!91 &9100000
+AnimatorController:
+  m_Name: Beacon
+  m_AnimatorParameters: []
+  m_AnimatorLayers:
+  - serializedVersion: 5
+    m_Name: Base Layer
+    m_StateMachine: {fileID: 1100}
+    m_DefaultWeight: 0
+    m_BlendingMode: 0
+  - serializedVersion: 5
+    m_Name: Lift
+    m_StateMachine: {fileID: 1200}
+    m_DefaultWeight: 0.75
+    m_BlendingMode: 0
+--- !u!1107 &1100
+AnimatorStateMachine:
+  m_Name: Base Layer
+  m_States:
+  - serializedVersion: 1
+    m_State: {fileID: 1101}
+    m_Position: {x: 0, y: 0, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_DefaultState: {fileID: 1101}
+--- !u!1102 &1101
+AnimatorState:
+  m_Name: Spinning
+  m_Speed: 1
+  m_Transitions: []
+  m_Motion: {fileID: 7400000, guid: c0000000000000000000000000000002, type: 2}
+--- !u!1107 &1200
+AnimatorStateMachine:
+  m_Name: Lift
+  m_States:
+  - serializedVersion: 1
+    m_State: {fileID: 1201}
+    m_Position: {x: 0, y: 0, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions: []
+  m_DefaultState: {fileID: 1201}
+--- !u!1102 &1201
+AnimatorState:
+  m_Name: Raised
+  m_Speed: 1
+  m_Transitions: []
+  m_Motion: {fileID: 7400000, guid: c0000000000000000000000000000003, type: 2}
+""")
+meta(os.path.join(anim, "Beacon.controller"), "c0000000000000000000000000000001", "NativeFormatImporter")

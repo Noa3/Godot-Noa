@@ -974,6 +974,14 @@ void main() {
 
 layout(location = 0) rayPayloadInEXT PathPayload payload;
 
+// Random number for stochastic alpha coverage (alpha hash). The ray's random state differs per pixel, sample and
+// frame; the primitive keeps layers of one ray apart.
+float rt_any_hit_random() {
+	PathState hash_ps = path_unpack(payload);
+	uint hash_state = pcg_hash(hash_ps.rng_state ^ pcg_hash(uint(gl_PrimitiveID) + 1u));
+	return float(hash_state >> 8u) * (1.0 / 16777216.0);
+}
+
 // clang-format off
 layout(set = 0, binding = 3, std430) readonly buffer GeometryBuffer {
 	GeometryData geometries[];
@@ -1055,6 +1063,10 @@ void main() {
 	hit_alpha = alpha;
 	hit_tint = clamp(albedo, vec3(0.0), vec3(1.0));
 	scissor_threshold = alpha_scissor_threshold;
+	if (alpha_hash_scale >= 0.0) {
+		// ALPHA_HASH_SCALE: stochastic coverage, a pixel stays with probability alpha.
+		scissor_threshold = max(rt_any_hit_random(), 1.0 / 255.0);
+	}
 #else
 	// HG0: StandardMaterial3D alpha evaluation.
 	{
@@ -1071,10 +1083,7 @@ void main() {
 		hit_alpha = albedo_tex.a * mat.albedo_color.a;
 		hit_tint = clamp(albedo_tex.rgb * mat.albedo_color.rgb, vec3(0.0), vec3(1.0));
 		if (!transparent) {
-			// The ray's random state differs per pixel, sample and frame; the primitive keeps layers of one ray apart.
-			PathState hash_ps = path_unpack(payload);
-			uint hash_state = pcg_hash(hash_ps.rng_state ^ pcg_hash(uint(gl_PrimitiveID) + 1u));
-			scissor_threshold = rt_alpha_cutoff(mat, float(hash_state >> 8u) * (1.0 / 16777216.0));
+			scissor_threshold = rt_alpha_cutoff(mat, rt_any_hit_random());
 		}
 	}
 #endif

@@ -1,0 +1,370 @@
+/**************************************************************************/
+/*  test_ui_toolkit.h                                                     */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../ui_document.h"
+#include "../ui_style.h"
+#include "../ui_style_engine.h"
+#include "../uss_sheet.h"
+#include "../visual_element.h"
+#include "../visual_tree_asset.h"
+
+#include "scene/gui/button.h"
+#include "scene/gui/label.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "tests/test_macros.h"
+
+using namespace UITK;
+
+namespace TestUIToolkit {
+
+static VisualElement *_box(VisualElement *p_parent, const String &p_style) {
+	VisualElement *ve = memnew(VisualElement);
+	Element::set_inline_style(ve, p_style);
+	p_parent->add_child(ve);
+	return ve;
+}
+
+static Ref<UIComputedStyle> _computed(Control *p_control) {
+	return Element::get_style(p_control);
+}
+
+TEST_CASE("[UIToolkit] Values: lengths, colors and asset paths") {
+	Length len;
+	CHECK(parse_length("12px", len));
+	CHECK(len.unit == Length::PX);
+	CHECK(len.value == 12.0f);
+	CHECK(parse_length("50%", len));
+	CHECK(len.unit == Length::PERCENT);
+	CHECK(len.resolve(200.0f) == 100.0f);
+	CHECK(parse_length("auto", len));
+	CHECK(len.unit == Length::AUTO);
+	CHECK_FALSE(parse_length("12em", len));
+
+	Color c;
+	CHECK(parse_color("#ff0000", c));
+	CHECK(c.is_equal_approx(Color(1, 0, 0)));
+	CHECK(parse_color("rgba(0, 255, 0, 0.5)", c));
+	CHECK(c.is_equal_approx(Color(0, 1, 0, 0.5)));
+	CHECK(parse_color("white", c));
+	CHECK(c.is_equal_approx(Color(1, 1, 1)));
+	CHECK_FALSE(parse_color("notacolor", c));
+
+	CHECK(resolve_asset_path("project://database/Assets/UI/main.uss?fileID=7433441132597879392&guid=abcdef&type=3#main", "res://x") == "res://Assets/UI/main.uss");
+	CHECK(resolve_asset_path("/Assets/UI/main.uss", "res://x") == "res://Assets/UI/main.uss");
+	CHECK(resolve_asset_path("../img/a.png", "res://Assets/UI") == "res://Assets/img/a.png");
+	CHECK(resolve_asset_path("res://a.png", "") == "res://a.png");
+}
+
+TEST_CASE("[UIToolkit] USS parsing") {
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse(R"(
+		/* a comment { with brace } */
+		Button, .primary > Label:hover { color: red; margin: 1px 2px 3px 4px; }
+		#title.big { font-size: 20px !important; }
+		:root { --accent: #00ff00; }
+		.bad { width: banana; unknown-prop: 3px; }
+	)");
+
+	CHECK(sheet->get_rules().size() == 3); // .bad has no valid declaration left
+	const Rule &first = sheet->get_rules()[0];
+	REQUIRE(first.selectors.size() == 2);
+	CHECK(first.selectors[0].parts.size() == 1);
+	CHECK(first.selectors[0].parts[0].type == "Button");
+	CHECK(first.selectors[1].parts.size() == 2);
+	CHECK(first.selectors[1].combinators[0] == '>');
+	CHECK(first.selectors[1].parts[1].states == STATE_HOVER);
+	CHECK(first.declarations.size() == 2);
+
+	const Rule &second = sheet->get_rules()[1];
+	CHECK(second.selectors[0].parts[0].name == "title");
+	CHECK(second.selectors[0].parts[0].classes[0] == "big");
+	CHECK(second.declarations[0].important);
+	CHECK(second.selectors[0].specificity > first.selectors[0].specificity);
+
+	const PackedStringArray errors = sheet->get_errors();
+	CHECK(errors.size() == 2);
+	bool mentions_line = false;
+	for (const String &e : errors) {
+		mentions_line = mentions_line || e.contains(":6:");
+	}
+	CHECK_MESSAGE(mentions_line, "Errors carry the line of the declaration.");
+}
+
+TEST_CASE("[UIToolkit] Declarations") {
+	UIComputedStyle s;
+	DeclarationContext ctx;
+	String error;
+	CHECK(apply_declaration(s, "margin", "1px 2px 3px 4px", ctx, error));
+	CHECK(s.margin[1].value == 1.0f); // top
+	CHECK(s.margin[2].value == 2.0f); // right
+	CHECK(s.margin[3].value == 3.0f); // bottom
+	CHECK(s.margin[0].value == 4.0f); // left
+	CHECK(apply_declaration(s, "flex", "1", ctx, error));
+	CHECK(s.flex_grow == 1.0f);
+	CHECK(s.flex_basis.unit == Length::PX);
+	CHECK(apply_declaration(s, "border-radius", "4px", ctx, error));
+	CHECK(s.border_radius[2] == 4.0f);
+	CHECK(apply_declaration(s, "gap", "6px 8px", ctx, error));
+	CHECK(s.row_gap == 6.0f);
+	CHECK(s.column_gap == 8.0f);
+	CHECK_FALSE(apply_declaration(s, "flex-direction", "diagonal", ctx, error));
+	CHECK(error.contains("flex-direction"));
+
+	HashMap<String, String> vars;
+	vars["--x"] = "10px";
+	String out;
+	CHECK(substitute_variables("var(--x)", vars, out, error));
+	CHECK(out == "10px");
+	CHECK(substitute_variables("var(--y, 3px)", vars, out, error));
+	CHECK(out == "3px");
+	CHECK_FALSE(substitute_variables("var(--y)", vars, out, error));
+}
+
+TEST_CASE("[UIToolkit][SceneTree] UXML builds elements, classes and styles") {
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	const Error err = asset->parse(R"(
+		<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements">
+			<ui:VisualElement name="panel" class="box wide" style="width: 200px; height: 100px;">
+				<ui:Label name="title" text="Hello" class="big" />
+				<ui:Button name="ok" text="OK" />
+				<ui:ScrollView name="list">
+					<ui:Label text="inside" />
+				</ui:ScrollView>
+			</ui:VisualElement>
+		</ui:UXML>
+	)");
+	REQUIRE(err == OK);
+
+	Control *root = asset->instantiate();
+	REQUIRE(root != nullptr);
+	Window *window = SceneTree::get_singleton()->get_root();
+	window->add_child(root);
+
+	Control *panel = StyleEngine::query(root, "#panel");
+	REQUIRE(panel != nullptr);
+	CHECK(Element::has_class(panel, "wide"));
+	CHECK(Object::cast_to<VisualElement>(panel) != nullptr);
+
+	Label *title = Object::cast_to<Label>(StyleEngine::query(root, "#title"));
+	REQUIRE(title != nullptr);
+	CHECK(title->get_text() == "Hello");
+	CHECK(Object::cast_to<Button>(StyleEngine::query(root, "Button")) != nullptr);
+	CHECK(StyleEngine::query_all(root, ".box Label").size() == 2);
+	CHECK(StyleEngine::query_all(root, ".box > Label").size() == 1); // the second label sits inside the ScrollView
+
+	Control *inside = StyleEngine::query(root, "#list Label");
+	REQUIRE(inside != nullptr);
+	CHECK(inside->get_parent() != nullptr);
+
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] Cascade: specificity, inline, inheritance, variables, pseudo-classes") {
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse(R"(
+		:root { --gap: 7px; --tint: #112233; }
+		Label { color: #111111; }
+		.a { color: #222222; margin-left: var(--gap); }
+		#x { color: #333333; }
+		.p { color: #444444; font-size: 30px; }
+		Button { background-color: #000000; }
+		Button:hover { background-color: #ffffff; }
+	)");
+
+	VisualElement *root = memnew(VisualElement);
+	Element::set_root(root, true);
+	Element::add_style_sheet(root, sheet);
+	Element::add_class(root, "p");
+	VisualElement *group = _box(root, "");
+	Label *l1 = memnew(Label);
+	group->add_child(l1);
+	Label *l2 = memnew(Label);
+	l2->add_child(memnew(Control));
+	Element::add_class(l2, "a");
+	Element::set_name(l2, "x");
+	group->add_child(l2);
+	Label *l3 = memnew(Label);
+	Element::add_class(l3, "a");
+	Element::set_inline_style(l3, "color: #555555");
+	group->add_child(l3);
+	Button *button = memnew(Button);
+	group->add_child(button);
+
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	StyleEngine::restyle(root);
+
+	CHECK(_computed(l1)->color.is_equal_approx(Color::html("#111111")));
+	CHECK_MESSAGE(_computed(l1)->font_size == 30.0f, "font-size is inherited from the root.");
+	CHECK_MESSAGE(_computed(l2)->color.is_equal_approx(Color::html("#333333")), "An id beats a class.");
+	CHECK(_computed(l2)->margin[0].value == 7.0f);
+	CHECK_MESSAGE(_computed(l3)->color.is_equal_approx(Color::html("#555555")), "Inline style beats selectors.");
+
+	CHECK(_computed(button)->background_color.is_equal_approx(Color::html("#000000")));
+	Element::set_state_bit(button, STATE_HOVER, true);
+	StyleEngine::restyle(button);
+	CHECK(_computed(button)->background_color.is_equal_approx(Color::html("#ffffff")));
+	Element::set_state_bit(button, STATE_HOVER, false);
+	StyleEngine::restyle(button);
+	CHECK(_computed(button)->background_color.is_equal_approx(Color::html("#000000")));
+
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] Flex layout") {
+	VisualElement *root = memnew(VisualElement);
+	Window *window = SceneTree::get_singleton()->get_root();
+	window->add_child(root);
+	Element::set_inline_style(root, "flex-direction: row; width: 300px; height: 100px; padding: 10px");
+	root->set_size(Size2(300, 100));
+
+	VisualElement *a = _box(root, "width: 50px");
+	VisualElement *b = _box(root, "flex-grow: 1");
+	VisualElement *c = _box(root, "width: 50px; margin-left: 5px; height: 20px");
+	StyleEngine::restyle(root);
+	root->set_size(Size2(300, 100));
+	SceneTree::get_singleton()->process(0);
+
+	SUBCASE("Row, grow and padding") {
+		CHECK(a->get_position().is_equal_approx(Point2(10, 10)));
+		CHECK_MESSAGE(a->get_size().y == doctest::Approx(80), "align-items: stretch fills the cross axis inside the padding.");
+		CHECK(b->get_position().x == doctest::Approx(60));
+		// 280 content - 50 - 50 - 5 margin = 175
+		CHECK(b->get_size().x == doctest::Approx(175));
+		CHECK(c->get_position().x == doctest::Approx(10 + 50 + 175 + 5));
+		CHECK_MESSAGE(c->get_size().y == doctest::Approx(20), "A fixed height is not stretched.");
+	}
+
+	SUBCASE("justify-content and align-items") {
+		Element::set_inline_style(root, "flex-direction: row; width: 300px; height: 100px; justify-content: center; align-items: center");
+		Element::set_inline_style(b, "width: 40px; height: 10px");
+		StyleEngine::restyle(root);
+		root->set_size(Size2(300, 100));
+		SceneTree::get_singleton()->process(0);
+		// a 50 + b 40 + c (5 + 50) = 145 wide, centered in 300.
+		CHECK(a->get_position().x == doctest::Approx((300 - 145) / 2.0));
+		CHECK(b->get_position().y == doctest::Approx(45));
+	}
+
+	SUBCASE("Column is the default, gap, reverse") {
+		Element::set_inline_style(root, "width: 100px; height: 300px; gap: 10px");
+		Element::set_inline_style(a, "height: 20px");
+		Element::set_inline_style(b, "height: 30px");
+		Element::set_inline_style(c, "height: 40px");
+		StyleEngine::restyle(root);
+		root->set_size(Size2(100, 300));
+		SceneTree::get_singleton()->process(0);
+		CHECK(a->get_position().y == doctest::Approx(0));
+		CHECK(b->get_position().y == doctest::Approx(30));
+		CHECK(c->get_position().y == doctest::Approx(70));
+		CHECK_MESSAGE(b->get_size().x == doctest::Approx(100), "stretch in a column fills the width.");
+
+		Element::set_inline_style(root, "width: 100px; height: 300px; flex-direction: column-reverse");
+		StyleEngine::restyle(root);
+		root->set_size(Size2(100, 300));
+		SceneTree::get_singleton()->process(0);
+		CHECK(a->get_position().y == doctest::Approx(280));
+		CHECK(c->get_position().y == doctest::Approx(210));
+	}
+
+	SUBCASE("Shrink") {
+		Element::set_inline_style(root, "flex-direction: row; width: 100px; height: 100px");
+		Element::set_inline_style(a, "width: 80px");
+		Element::set_inline_style(b, "width: 80px");
+		Element::set_inline_style(c, "width: 40px");
+		StyleEngine::restyle(root);
+		root->set_size(Size2(100, 100));
+		SceneTree::get_singleton()->process(0);
+		// 200 wanted, 100 available: shrink 100 by base size weights 80:80:40.
+		CHECK(a->get_size().x == doctest::Approx(80 - 40));
+		CHECK(c->get_size().x == doctest::Approx(40 - 20));
+	}
+
+	SUBCASE("Wrap") {
+		Element::set_inline_style(root, "flex-direction: row; flex-wrap: wrap; width: 100px; height: 200px");
+		Element::set_inline_style(a, "width: 60px; height: 20px");
+		Element::set_inline_style(b, "width: 60px; height: 20px");
+		Element::set_inline_style(c, "width: 30px; height: 20px");
+		StyleEngine::restyle(root);
+		root->set_size(Size2(100, 200));
+		SceneTree::get_singleton()->process(0);
+		CHECK(b->get_position().is_equal_approx(Point2(0, 20)));
+		CHECK(c->get_position().is_equal_approx(Point2(60, 20)));
+	}
+
+	SUBCASE("Absolute position and display none") {
+		Element::set_inline_style(root, "width: 300px; height: 100px");
+		Element::set_inline_style(a, "position: absolute; right: 10px; bottom: 5px; width: 40px; height: 20px");
+		Element::set_inline_style(b, "display: none");
+		Element::set_inline_style(c, "height: 30px");
+		StyleEngine::restyle(root);
+		root->set_size(Size2(300, 100));
+		SceneTree::get_singleton()->process(0);
+		CHECK(a->get_position().is_equal_approx(Point2(250, 75)));
+		CHECK(a->get_size().is_equal_approx(Size2(40, 20)));
+		CHECK_FALSE(b->is_visible());
+		CHECK_MESSAGE(c->get_position().y == doctest::Approx(0), "Absolute and hidden children take no space.");
+	}
+
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] UIDocument builds the tree and scales") {
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse(R"(<ui:UXML xmlns:ui="UnityEngine.UIElements"><ui:Label name="hello" text="Hi" /></ui:UXML>)") == OK);
+
+	Ref<PanelSettings> settings;
+	settings.instantiate();
+	settings->set_scale_mode(PanelSettings::SCALE_WITH_SCREEN_SIZE);
+	settings->set_reference_resolution(Vector2i(1000, 500));
+	settings->set_screen_match_mode(PanelSettings::MATCH_WIDTH_OR_HEIGHT);
+	settings->set_match(0.0f);
+	CHECK(settings->compute_scale(Size2(2000, 500)) == doctest::Approx(2.0));
+	settings->set_match(1.0f);
+	CHECK(settings->compute_scale(Size2(2000, 500)) == doctest::Approx(1.0));
+
+	UIDocument *doc = memnew(UIDocument);
+	doc->set_visual_tree_asset(asset);
+	doc->set_panel_settings(settings);
+	SceneTree::get_singleton()->get_root()->add_child(doc);
+	doc->set_size(Size2(800, 600));
+	doc->rebuild();
+	REQUIRE(doc->get_root_visual_element() != nullptr);
+	CHECK(StyleEngine::query(doc->get_root_visual_element(), "#hello") != nullptr);
+	memdelete(doc);
+}
+
+} // namespace TestUIToolkit

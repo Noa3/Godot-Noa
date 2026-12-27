@@ -1,0 +1,271 @@
+/**************************************************************************/
+/*  ui_document.cpp                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "ui_document.h"
+
+#include "ui_style_engine.h"
+
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "scene/main/viewport.h"
+
+using namespace UITK;
+
+/* PanelSettings */
+
+void PanelSettings::set_scale_mode(ScaleMode p_mode) {
+	scale_mode = p_mode;
+	emit_changed();
+}
+
+void PanelSettings::set_scale(float p_scale) {
+	scale = MAX(0.01f, p_scale);
+	emit_changed();
+}
+
+void PanelSettings::set_reference_resolution(const Vector2i &p_resolution) {
+	reference_resolution = p_resolution.max(Vector2i(1, 1));
+	emit_changed();
+}
+
+void PanelSettings::set_screen_match_mode(ScreenMatchMode p_mode) {
+	screen_match_mode = p_mode;
+	emit_changed();
+}
+
+void PanelSettings::set_match(float p_match) {
+	match = CLAMP(p_match, 0.0f, 1.0f);
+	emit_changed();
+}
+
+void PanelSettings::set_theme_style_sheet(const Ref<StyleSheet> &p_sheet) {
+	theme_style_sheet = p_sheet;
+	emit_changed();
+}
+
+float PanelSettings::compute_scale(const Size2 &p_viewport_size) const {
+	if (scale_mode == SCALE_CONSTANT_PIXEL_SIZE) {
+		return scale;
+	}
+	const float sx = p_viewport_size.x / reference_resolution.x;
+	const float sy = p_viewport_size.y / reference_resolution.y;
+	switch (screen_match_mode) {
+		case MATCH_SHRINK:
+			return MAX(0.01f, MIN(sx, sy));
+		case MATCH_EXPAND:
+			return MAX(0.01f, MAX(sx, sy));
+		default: {
+			// Unity blends on a logarithmic scale between the two axes.
+			const float lw = Math::log((double)MAX(sx, 0.0001f));
+			const float lh = Math::log((double)MAX(sy, 0.0001f));
+			return MAX(0.01f, (float)Math::exp(Math::lerp(lw, lh, (double)match)));
+		}
+	}
+}
+
+void PanelSettings::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_scale_mode", "mode"), &PanelSettings::set_scale_mode);
+	ClassDB::bind_method(D_METHOD("get_scale_mode"), &PanelSettings::get_scale_mode);
+	ClassDB::bind_method(D_METHOD("set_scale", "scale"), &PanelSettings::set_scale);
+	ClassDB::bind_method(D_METHOD("get_scale"), &PanelSettings::get_scale);
+	ClassDB::bind_method(D_METHOD("set_reference_resolution", "resolution"), &PanelSettings::set_reference_resolution);
+	ClassDB::bind_method(D_METHOD("get_reference_resolution"), &PanelSettings::get_reference_resolution);
+	ClassDB::bind_method(D_METHOD("set_screen_match_mode", "mode"), &PanelSettings::set_screen_match_mode);
+	ClassDB::bind_method(D_METHOD("get_screen_match_mode"), &PanelSettings::get_screen_match_mode);
+	ClassDB::bind_method(D_METHOD("set_match", "match"), &PanelSettings::set_match);
+	ClassDB::bind_method(D_METHOD("get_match"), &PanelSettings::get_match);
+	ClassDB::bind_method(D_METHOD("set_theme_style_sheet", "style_sheet"), &PanelSettings::set_theme_style_sheet);
+	ClassDB::bind_method(D_METHOD("get_theme_style_sheet"), &PanelSettings::get_theme_style_sheet);
+	ClassDB::bind_method(D_METHOD("compute_scale", "viewport_size"), &PanelSettings::compute_scale);
+
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "scale_mode", PROPERTY_HINT_ENUM, "Constant Pixel Size,Scale With Screen Size"), "set_scale_mode", "get_scale_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "scale", PROPERTY_HINT_RANGE, "0.1,8,0.01,or_greater"), "set_scale", "get_scale");
+	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "reference_resolution"), "set_reference_resolution", "get_reference_resolution");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "screen_match_mode", PROPERTY_HINT_ENUM, "Match Width Or Height,Shrink,Expand"), "set_screen_match_mode", "get_screen_match_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "match", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_match", "get_match");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "theme_style_sheet", PROPERTY_HINT_RESOURCE_TYPE, "StyleSheet"), "set_theme_style_sheet", "get_theme_style_sheet");
+
+	BIND_ENUM_CONSTANT(SCALE_CONSTANT_PIXEL_SIZE);
+	BIND_ENUM_CONSTANT(SCALE_WITH_SCREEN_SIZE);
+	BIND_ENUM_CONSTANT(MATCH_WIDTH_OR_HEIGHT);
+	BIND_ENUM_CONSTANT(MATCH_SHRINK);
+	BIND_ENUM_CONSTANT(MATCH_EXPAND);
+}
+
+/* UIDocument */
+
+// A neutral dark default look, written for this module. It is not Unity's theme; it only gives elements without any
+// style sheet a readable appearance. Replace it with PanelSettings.theme_style_sheet.
+static Ref<StyleSheet> default_theme_sheet;
+
+static const char *DEFAULT_THEME_USS = R"(
+Label { color: #d2d2d2; margin: 1px 2px; padding: 1px 2px; }
+Button { color: #f0f0f0; background-color: #585858; margin: 3px 4px; padding: 3px 8px;
+	border-width: 1px; border-color: #303030; border-radius: 3px; -unity-text-align: middle-center; }
+Button:hover { background-color: #676767; }
+Button:active { background-color: #46607c; }
+Button:disabled { color: #8a8a8a; background-color: #474747; }
+TextField { color: #f0f0f0; background-color: #2a2a2a; margin: 3px 4px; padding: 2px 4px;
+	border-width: 1px; border-color: #212121; border-radius: 3px; }
+TextField:focus { border-color: #3a79bb; }
+Toggle { color: #d2d2d2; margin: 3px 4px; }
+Slider { margin: 3px 4px; }
+SliderInt { margin: 3px 4px; }
+ProgressBar { margin: 3px 4px; background-color: #2a2a2a; border-radius: 3px; }
+DropdownField { color: #f0f0f0; background-color: #515151; margin: 3px 4px; padding: 2px 6px;
+	border-width: 1px; border-color: #303030; border-radius: 3px; }
+.unity-box { background-color: #3c3c3c; border-width: 1px; border-color: #232323; padding: 4px; }
+.unity-group-box { margin: 3px 4px; padding: 4px; }
+)";
+
+Ref<StyleSheet> UIDocument::get_default_theme() {
+	if (default_theme_sheet.is_null()) {
+		default_theme_sheet.instantiate();
+		default_theme_sheet->parse(DEFAULT_THEME_USS, String());
+	}
+	return default_theme_sheet;
+}
+
+void UIDocument::cleanup() {
+	default_theme_sheet.unref();
+}
+
+UIDocument::UIDocument() {
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT);
+	set_mouse_filter(MOUSE_FILTER_IGNORE);
+}
+
+void UIDocument::set_visual_tree_asset(const Ref<VisualTreeAsset> &p_asset) {
+	visual_tree_asset = p_asset;
+	_queue_rebuild();
+}
+
+void UIDocument::set_panel_settings(const Ref<PanelSettings> &p_settings) {
+	if (panel_settings.is_valid()) {
+		panel_settings->disconnect_changed(callable_mp(this, &UIDocument::_queue_rebuild));
+	}
+	panel_settings = p_settings;
+	if (panel_settings.is_valid()) {
+		panel_settings->connect_changed(callable_mp(this, &UIDocument::_queue_rebuild));
+	}
+	_queue_rebuild();
+}
+
+void UIDocument::_queue_rebuild() {
+	if (rebuild_queued || !is_inside_tree()) {
+		return;
+	}
+	rebuild_queued = true;
+	callable_mp(this, &UIDocument::_do_rebuild).call_deferred();
+}
+
+void UIDocument::rebuild() {
+	_do_rebuild();
+}
+
+void UIDocument::_do_rebuild() {
+	rebuild_queued = false;
+	if (root != nullptr) {
+		remove_child(root);
+		memdelete(root);
+		root = nullptr;
+	}
+	if (visual_tree_asset.is_null() || !is_inside_tree()) {
+		return;
+	}
+	VisualElement *built = visual_tree_asset->instantiate();
+	if (built == nullptr) {
+		return;
+	}
+	root = built;
+	Element::set_root(root, true);
+	// Theme first, so style sheets listed in the UXML file win.
+	TypedArray<StyleSheet> sheets = Element::get_style_sheets(root);
+	TypedArray<StyleSheet> ordered;
+	ordered.push_back(get_default_theme());
+	if (panel_settings.is_valid() && panel_settings->get_theme_style_sheet().is_valid()) {
+		ordered.push_back(panel_settings->get_theme_style_sheet());
+	}
+	for (int i = 0; i < sheets.size(); i++) {
+		ordered.push_back(sheets[i]);
+	}
+	Element::set_style_sheets(root, ordered);
+
+	root->set_anchors_preset(PRESET_TOP_LEFT);
+	add_child(root);
+	StyleEngine::restyle(root);
+	_update_scale();
+}
+
+void UIDocument::_update_scale() {
+	if (root == nullptr) {
+		return;
+	}
+	float s = 1.0f;
+	if (panel_settings.is_valid()) {
+		s = panel_settings->compute_scale(get_size());
+	}
+	root->set_scale(Vector2(s, s));
+	root->set_position(Point2());
+	root->set_size(get_size() / s);
+}
+
+void UIDocument::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			// Built right away so root_visual_element exists in the scripts' _ready(), like Unity's OnEnable.
+			_do_rebuild();
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			if (root != nullptr) {
+				remove_child(root);
+				memdelete(root);
+				root = nullptr;
+			}
+		} break;
+
+		case NOTIFICATION_RESIZED: {
+			_update_scale();
+		} break;
+	}
+}
+
+void UIDocument::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_visual_tree_asset", "asset"), &UIDocument::set_visual_tree_asset);
+	ClassDB::bind_method(D_METHOD("get_visual_tree_asset"), &UIDocument::get_visual_tree_asset);
+	ClassDB::bind_method(D_METHOD("set_panel_settings", "settings"), &UIDocument::set_panel_settings);
+	ClassDB::bind_method(D_METHOD("get_panel_settings"), &UIDocument::get_panel_settings);
+	ClassDB::bind_method(D_METHOD("get_root_visual_element"), &UIDocument::get_root_visual_element);
+	ClassDB::bind_method(D_METHOD("rebuild"), &UIDocument::rebuild);
+
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "visual_tree_asset", PROPERTY_HINT_RESOURCE_TYPE, "VisualTreeAsset"), "set_visual_tree_asset", "get_visual_tree_asset");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "panel_settings", PROPERTY_HINT_RESOURCE_TYPE, "PanelSettings"), "set_panel_settings", "get_panel_settings");
+}

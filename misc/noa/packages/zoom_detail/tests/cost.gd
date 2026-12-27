@@ -3,7 +3,7 @@ extends SceneTree
 ##   xvfb-run -a godot --path misc/noa/packages/zoom_detail --resolution 640x360 -s tests/cost.gd -- --kind=skin
 ## On a machine without a GPU (lavapipe) the numbers are CPU time of the software rasteriser, so only the *differences*
 ## between lines say something (the pixel count is the same in every line). On a real GPU use --frames=200 and a larger
-## --resolution, and compare the same lines. Options: --kind=fabric|skin, --f=<pixel sizes>, --frames=<n>, --strands[=<budget>] (fabric: also the cost of ZoomStrands).
+## --resolution, and compare the same lines. Options: --kind=fabric|skin, --f=<pixel sizes>, --frames=<n>, --strands[=<budget>] (fabric: also the cost of ZoomStrands), --variants (skin: what the base shader costs without SSS, clearcoat, backlight).
 ##
 ## Columns: standard = StandardMaterial3D, flat = zoom shader with zoom_amount 0, context = shader with all bands masked off
 ## (only the cheap coordinate and frame code runs), full = all bands, then each band alone minus context.
@@ -30,6 +30,28 @@ func _frame_ms(frames: int) -> float:
 		times.append(Time.get_ticks_usec() - t)
 	times.sort()
 	return float(times[times.size() / 2]) / 1000.0
+
+
+# Skin only: the same frame with parts of the base shader removed, to find out what the material costs before any band
+# runs. Each variant is the zoom shader with zoom_amount 0 (no bands) and some statements cut out of its text.
+func _variant_ms(frames: int, drop: Array) -> float:
+	var code := (surf.get_zoom_material().shader as Shader).code
+	code = code.replace("#include \"zoom_common.gdshaderinc\"", "#include \"res://addons/zoom_detail/shaders/zoom_common.gdshaderinc\"")
+	var kept := PackedStringArray()
+	for line in code.split("\n"):
+		var cut := false
+		for word in drop:
+			if String(line).contains(word) and not String(line).strip_edges().begins_with("//"):
+				cut = true
+		if not cut:
+			kept.append(line)
+	var shader := Shader.new()
+	shader.code = "\n".join(kept)
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("zoom_amount", 0.0)
+	surf.material_override = mat
+	return _frame_ms(frames)
 
 
 func _run() -> void:
@@ -87,6 +109,14 @@ func _run() -> void:
 			zoom_mat.set_shader_parameter("zoom_band_mask", 1 << b)
 			line += " %+6.1f" % (_frame_ms(frames) - t_ctx)
 		zoom_mat.set_shader_parameter("zoom_band_mask", 255)
+		if args.has("variants") and kind_name == "skin":
+			var base := _variant_ms(frames, [])
+			var no_sss := _variant_ms(frames, ["SSS_STRENGTH"])
+			var no_coat := _variant_ms(frames, ["CLEARCOAT"])
+			var no_back := _variant_ms(frames, ["BACKLIGHT"])
+			var none := _variant_ms(frames, ["SSS_STRENGTH", "CLEARCOAT", "BACKLIGHT"])
+			line += "\n          base shader without bands: %.2f ms (standard %.2f) | without SSS %+.2f | without clearcoat %+.2f | without backlight %+.2f | without all three %+.2f" % [base, t_std, no_sss - base, no_coat - base, no_back - base, none - base]
+			surf.material_override = zoom_mat
 		if args.has("strands") and kind_name == "fabric":
 			# the strand geometry (ZoomStrands, off by default): full frame with it minus the same without it
 			var node := ZoomStrands.new()

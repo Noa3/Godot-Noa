@@ -34,6 +34,13 @@ const MIN_PIXEL_SIZE := {Kind.FABRIC: 1.0e-6, Kind.SKIN: 1.0e-7}
 		uv_scale_m = value
 		if _material:
 			_material.set_shader_parameter("zoom_uv_scale_m", value)
+## Skin only: use the renderer's screen-space subsurface scattering. It is the largest part of the skin's base cost (a
+## blur pass over the whole screen as soon as a material writes SSS_STRENGTH, whatever the value). Off gives a cheaper
+## skin that keeps the backlight at the furrow edges but no blur; on by default.
+@export var screen_space_scattering := true:
+	set(value):
+		screen_space_scattering = value
+		_make_material()
 ## Keep the anchored coordinates up to date every frame from the current camera.
 @export var auto_update := true
 ## Pixel size (meters) under which the shader uses the anchored coordinate. 0.00000005 = 50 nanometers.
@@ -81,6 +88,12 @@ func get_zoom_material() -> ShaderMaterial:
 
 func _make_material() -> void:
 	var shader := load(SHADERS[kind]) as Shader
+	if kind == Kind.SKIN and not screen_space_scattering:
+		# The shader leaves out the SSS_STRENGTH statements when ZOOM_NO_SSS is defined: a compile-time switch, because
+		# the renderer only skips its blur pass when no material writes that output at all.
+		var code := shader.code.replace("#include \"zoom_common.gdshaderinc\"", "#include \"res://addons/zoom_detail/shaders/zoom_common.gdshaderinc\"")
+		shader = Shader.new()
+		shader.code = "#define ZOOM_NO_SSS\n" + code
 	_material = ShaderMaterial.new()
 	_material.shader = shader
 	_material.set_shader_parameter("zoom_uv_scale_m", uv_scale_m)

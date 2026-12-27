@@ -3,7 +3,7 @@ extends SceneTree
 ##   xvfb-run -a godot --path misc/noa/packages/zoom_detail --resolution 640x360 -s tests/shots.gd -- \
 ##       --kind=fabric --f=1e-3,1e-4,1e-5,1e-6,1e-7,1e-8,3e-9 --out=/tmp/zoom
 ## Options: --kind=fabric|skin, --f=<pixel sizes in meters per pixel, comma separated>, --out=<folder>, --mode=0|1|2
-## (naive, anchored, auto), --tilt=<degrees>, --u= --v= (focus UV), --min-distance=, --mask=<band bits>, --amount=, --param=name=value,name=value (shader parameters), --strands=<budget> (loose fibre geometry, fabric)
+## (naive, anchored, auto), --tilt=<degrees>, --u= --v= (focus UV), --min-distance=, --mask=<band bits>, --amount=, --param=name=value,name=value (shader parameters), --strands=<budget> (loose fibre geometry, fabric), --no-sss (skin without screen-space scattering)
 
 var args := {}
 
@@ -45,6 +45,8 @@ func _run() -> void:
 	else:
 		surf.mesh = ZoomDemoMeshes.skin()
 		surf.uv_scale_m = 0.3
+	if args.has("no-sss"):
+		surf.screen_space_scattering = false
 	root.add_child(surf)
 	surf.get_zoom_material().set_shader_parameter("zoom_mode", int(args.get("mode", "2")))
 	surf.get_zoom_material().set_shader_parameter("zoom_band_mask", int(args.get("mask", "255")))

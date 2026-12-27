@@ -6,6 +6,8 @@
 #
 # Needs a display and a GPU driver, or xvfb-run and Mesa's software Vulkan (lavapipe):
 #   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json tools/godot-noa/test_stage_kit.sh <binary>
+# Each demo gets STAGE_KIT_TIMEOUT seconds (default 120); a demo that does not finish, for example a process that hangs at exit,
+# is reported as its own failure ("HANG") and killed.
 # Extra arguments, for example the Compatibility renderer:
 #   tools/godot-noa/test_stage_kit.sh <binary> /tmp/stage --rendering-method gl_compatibility --rendering-driver opengl3
 set -u
@@ -30,13 +32,17 @@ list=Array[Dictionary]([{
 CACHE
 RUN=()
 if [ -z "${DISPLAY:-}" ]; then RUN=(xvfb-run -a -s "-screen 0 1280x720x24"); fi
+TIMEOUT=${STAGE_KIT_TIMEOUT:-120}
 fail=0
 for demo in product_shot galaxy island; do
 	rm -f "$OUT/$demo"*.png
 	log="$OUT/$demo.log"
-	"${RUN[@]}" "$BIN" --path "$PROJECT" --script "res://addons/stage_kit/demo/$demo.gd" \
+	"${RUN[@]}" timeout -k 10 "$TIMEOUT" "$BIN" --path "$PROJECT" --script "res://addons/stage_kit/demo/$demo.gd" \
 		--write-movie "$OUT/$demo.png" --fixed-fps 30 --quit-after 6 "$@" > "$log" 2>&1
 	code=$?
+	if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+		echo "HANG $demo: did not finish within ${TIMEOUT} s (killed); last lines of the log:"; tail -n 3 "$log"; fail=1; continue
+	fi
 	last=$(ls "$OUT/$demo"*.png 2>/dev/null | tail -n 1)
 	if [ "$code" -ne 0 ] || [ -z "$last" ]; then
 		echo "FAIL $demo: exit code $code, picture: ${last:-none}"; fail=1; continue

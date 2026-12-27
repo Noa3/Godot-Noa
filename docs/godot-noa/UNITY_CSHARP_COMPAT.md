@@ -113,3 +113,19 @@ Not yet: UI (uGUI/UI Toolkit scripts), assets as field types (Sprite, AudioClip,
 - Shipping: the editor looks for the folder `unity_compat` next to the executable, one or two folders above it (so
   `bin/godot...` inside the repository works) or in `GODOTN_UNITY_COMPAT`. A packaged editor must contain `unity_compat/`
   (the two folders `UnityEngine.Core`, `UnityEngine.Godot`, `UnityEngine.UIElements` if present, `*.cs` files only).
+
+### uGUI (2026-12-27)
+
+Canvas, RectTransform, Image (simple, sliced, tiled, filled), RawImage, Text, TextMeshPro text, Button, Toggle, Slider,
+InputField, CanvasGroup, Mask and CanvasScaler (kept as meta `unity_canvas_scaler`) become Godot Controls with the same
+names and hierarchy (`UnityUIConverter`). A Canvas object becomes a `CanvasLayer` (sorting order = layer) and its children
+anchor to the viewport. Anchors, pivot and offsets follow Unity's formulas exactly (offsetMin = anchoredPosition -
+sizeDelta * pivot, y flipped). Object references from scripts (`public Text scoreText;`) resolve like any other component.
+Prefab instance overrides of RectTransform and component values are applied. The C# side offers `RectTransform`,
+`Canvas`, `CanvasGroup`, `UnityEngine.UI.{Image, RawImage, Text, Button, Toggle, Slider, InputField}`,
+`TMPro.{TMP_Text, TextMeshProUGUI, TMP_InputField}`, `UnityEvent` and the pointer handler interfaces
+(`IPointerClickHandler`, ...). Inspector `onClick` / `onValueChanged` calls run through reflection. Slider fill and
+handle follow the value; the check mark of a Toggle follows `isOn`.
+Not converted (counted in the report, layout stays as saved): layout groups, ScrollRect, Dropdown, world-space canvases
+(shown as overlay), TextMeshPro font assets (default font), radial fill on atlas sprites (the fill shader uses the
+texture's UV).

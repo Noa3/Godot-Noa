@@ -10,6 +10,7 @@ public partial class Playthrough : Node
     bool leftDone;
     int failures;
     bool menuStarted;
+    bool menuButtonFound;
     bool finished;
     const float JumpDistance = 3.2f; // Horizontal distance to an approaching enemy at which the jump starts.
 
@@ -23,7 +24,12 @@ public partial class Playthrough : Node
         var gm = GameManager.Instance;
         if (gm == null)
         {
-            if (MenuController.Instance != null && !menuStarted) { menuStarted = true; MenuController.Instance.StartGame(); }
+            if (MenuController.Instance != null && !menuStarted)
+            {
+                // Press the imported Play button like a player would.
+                var play = GetTree().CurrentScene.FindChild("Play", true, false) as Godot.Button;
+                if (play != null) { menuStarted = true; menuButtonFound = true; play.EmitSignal(Godot.BaseButton.SignalName.Pressed); }
+            }
             if (frame > 300) Finish("GameManager never awoke");
             return;
         }
@@ -87,6 +93,10 @@ public partial class Playthrough : Node
         Check(Coin.IconWidth == 4 && Coin.IconSheetWidth == 8 && Mathf.Abs(Coin.PivotX - 1f) < 0.01f, $"Sprite field of a coin is the second 4x4 region of the 8x4 sheet with its pivot (got {Coin.IconWidth}, sheet {Coin.IconSheetWidth}, pivot {Coin.PivotX})");
         Check(Coin.ClipLength > 0.4f && Coin.ClipLength < 0.6f, $"AudioClip field has the length of the wav, 0.5 s (got {Coin.ClipLength})");
         Check(MenuController.LoadedEvents == 1 && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Level", "the menu loaded the Level scene by name and sceneLoaded fired once");
+        var scoreLabel = GetTree().CurrentScene.FindChild("ScoreText", true, false) as Godot.Label;
+        Check(menuButtonFound, "the imported Play button started the game (onClick -> MenuController.StartGame)");
+        Check(scoreLabel != null && scoreLabel.Text == "Score: " + (gm?.score ?? -1), $"the score text shows the score (got '{scoreLabel?.Text}')");
+        Check(scoreLabel != null && scoreLabel.OffsetLeft == 20 && scoreLabel.OffsetTop == 20 && scoreLabel.AnchorTop == 0f && scoreLabel.GetThemeFontSize("font_size") == 24, "the score text is anchored at the top left with margin 20 and font size 24");
         Check(UnityEngine.UnityScripts.Problems.ContainsKey("res://Assets/Scripts/Fancy.cs"), "the script that did not compile was reported as not attached");
         GD.Print(failures == 0 ? "ALL OK" : "FAILURES: " + failures);
         GetTree().Quit(failures == 0 ? 0 : 1);

@@ -49,7 +49,9 @@
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/collision_object_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/gui/control.h"
 #include "scene/gui/nine_patch_rect.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/bit_map.h"
 #include "scene/resources/image_texture.h"
@@ -865,6 +867,15 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		}
 	}
 
+	// User interface (CanvasLayer / Control, see UnityUIConverter) is screen space: it moves over unchanged.
+	for (int i = p_node->get_child_count() - 1; i >= 0; i--) {
+		Node *ui = p_node->get_child(i);
+		if (Object::cast_to<CanvasLayer>(ui) || Object::cast_to<Control>(ui)) {
+			const_cast<Node3D *>(p_node)->remove_child(ui);
+			go->add_child(ui, true);
+			go->move_child(ui, 0);
+		}
+	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		const Node3D *c3 = Object::cast_to<Node3D>(p_node->get_child(i));
 		if (!c3) {

@@ -39,6 +39,7 @@
 #include "unity_particle_converter.h"
 #include "unity_physics_converter.h"
 #include "unity_project.h"
+#include "unity_ui_converter.h"
 
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
@@ -64,6 +65,7 @@ namespace {
 enum {
 	CLASS_GAMEOBJECT = 1,
 	CLASS_TRANSFORM = 4,
+	CLASS_RECT_TRANSFORM = 224,
 	CLASS_CAMERA = 20,
 	CLASS_MATERIAL = 21,
 	CLASS_MESH_RENDERER = 23,
@@ -560,7 +562,7 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 
 	TRS trs;
 	for (const UnityYAML::Document *c : comps) {
-		if (c->class_id == CLASS_TRANSFORM) {
+		if (c->class_id == CLASS_TRANSFORM || c->class_id == CLASS_RECT_TRANSFORM) {
 			trs.position = UnityYAML::to_vector3(c->data.get("m_LocalPosition", Variant()));
 			trs.rotation = UnityYAML::to_quaternion(c->data.get("m_LocalRotation", Variant()));
 			trs.scale = UnityYAML::to_vector3(c->data.get("m_LocalScale", Variant()), Vector3(1, 1, 1));
@@ -808,6 +810,14 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityLineConverter::is_spline_container(c->data)) {
 			continue; // Converted to a Path3D above.
 		}
+		if (UnityUIConverter::kind_of(*c) != UnityUIConverter::NONE) {
+			if (!r_primary) {
+				r_primary = memnew(Node3D);
+				r_primary->set_name(p_name);
+			}
+			UnityUIConverter::stash(r_primary, *c);
+			continue;
+		}
 		if (c->class_id == CLASS_MONO_BEHAVIOUR) {
 			Dictionary info;
 			const String script_guid = _ref_guid(c->data.get("m_Script", Variant()));
@@ -917,6 +927,40 @@ bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_
 	return false;
 }
 
+// A property override of a prefab instance that targets a uGUI component or RectTransform (anchors, text, colors, sprites).
+static bool _apply_ui_override(Node3D *p_node, int64_t p_target, const String &p_prop, const Variant &p_value, const Variant &p_object) {
+	Array list = p_node->get_meta(UnityUIConverter::STASH_META);
+	for (int i = 0; i < list.size(); i++) {
+		Dictionary entry = list[i];
+		if (int64_t(entry.get("file_id", 0)) != p_target) {
+			continue;
+		}
+		Dictionary data = entry.get("data", Dictionary());
+		Vector<String> parts = p_prop.split(".");
+		if (parts.is_empty() || p_prop.contains("Array.")) {
+			return false;
+		}
+		Variant val = p_value;
+		if (p_object.get_type() == Variant::DICTIONARY && UnityYAML::to_int(Dictionary(p_object).get("fileID", 0)) != 0) {
+			val = p_object;
+		}
+		Dictionary cur = data;
+		Vector<Dictionary> chain;
+		for (int k = 0; k < parts.size() - 1; k++) {
+			Dictionary next = cur.get(parts[k], Dictionary());
+			chain.push_back(cur);
+			cur[parts[k]] = next;
+			cur = next;
+		}
+		cur[parts[parts.size() - 1]] = val;
+		entry["data"] = data;
+		list[i] = entry;
+		p_node->set_meta(UnityUIConverter::STASH_META, list);
+		return true;
+	}
+	return false;
+}
+
 Variant UnitySceneConverter::_resolve_field_value(const Variant &p_value, const Node *p_owner) {
 	if (p_value.get_type() == Variant::ARRAY) {
 		Array out;
@@ -982,6 +1026,25 @@ void UnitySceneConverter::_resolve_script_references(Node *p_node) {
 			infos[i] = info;
 		}
 		p_node->set_meta("unity_components", infos);
+	}
+	if (p_node->has_meta(UnityUIConverter::STASH_META) && Object::cast_to<Node3D>(p_node)) {
+		Array list = p_node->get_meta(UnityUIConverter::STASH_META);
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary entry = list[i];
+			if (entry.get("resolved", false)) {
+				continue;
+			}
+			Dictionary data = entry.get("data", Dictionary());
+			for (const String &key : UnityUIConverter::reference_keys()) {
+				if (data.has(key)) {
+					data[key] = _resolve_field_value(data[key], p_node);
+				}
+			}
+			entry["data"] = data;
+			entry["resolved"] = true;
+			list[i] = entry;
+		}
+		p_node->set_meta(UnityUIConverter::STASH_META, list);
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		_resolve_script_references(p_node->get_child(i));
@@ -1093,7 +1156,7 @@ bool UnitySceneConverter::_has_rigidbody_ancestor(const UnityYAML::Document &p_g
 				}
 				Dictionary e = entry;
 				const UnityYAML::Document *c = _doc(_ref_id(e.get("component", Variant())));
-				if (c && c->class_id == CLASS_TRANSFORM) {
+				if (c && (c->class_id == CLASS_TRANSFORM || c->class_id == CLASS_RECT_TRANSFORM)) {
 					transform = c;
 				}
 			}
@@ -1293,6 +1356,11 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		const String prop = e.get("propertyPath", "");
 		const Variant value = e.get("value", Variant());
 
+		if (Node3D **un = p_source->component_nodes.getptr(target)) {
+			if ((*un)->has_meta(UnityUIConverter::STASH_META) && _apply_ui_override(*un, target, prop, value, e.get("objectReference", Variant()))) {
+				continue;
+			}
+		}
 		Node3D *node = nullptr;
 		if (Node3D **n = p_source->transform_nodes.getptr(target)) {
 			node = *n;
@@ -1431,7 +1499,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	Vector<Node3D *> roots;
 	HashMap<int64_t, int> child_order;
 	for (const UnityYAML::Document &d : docs) {
-		if (d.class_id == CLASS_TRANSFORM && !d.stripped && d.data.has("m_Children") && d.data["m_Children"].get_type() == Variant::ARRAY) {
+		if ((d.class_id == CLASS_TRANSFORM || d.class_id == CLASS_RECT_TRANSFORM) && !d.stripped && d.data.has("m_Children") && d.data["m_Children"].get_type() == Variant::ARRAY) {
 			Array kids = d.data["m_Children"];
 			for (int i = 0; i < kids.size(); i++) {
 				child_order[_ref_id(kids[i])] = i;
@@ -1440,7 +1508,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	}
 	Vector<const UnityYAML::Document *> transforms;
 	for (const UnityYAML::Document &d : docs) {
-		if (d.class_id == CLASS_TRANSFORM && !d.stripped) {
+		if ((d.class_id == CLASS_TRANSFORM || d.class_id == CLASS_RECT_TRANSFORM) && !d.stripped) {
 			transforms.push_back(&d);
 		}
 	}
@@ -1594,6 +1662,13 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	_resolve_script_references(root); // Every file resolves its own ids; nested prefabs are done before their parent.
 
 	if (depth == 0) {
+		Node *converted = UnityUIConverter::convert(root, this);
+		if (converted != root) {
+			// The root itself was a UI object: it is no Node3D any more, nothing else is left to convert.
+			UnityImportReport::count("ui:file whose root is a UI object");
+			_set_owner(converted, converted);
+			return converted;
+		}
 		if (Unity2DConverter::has_2d(root)) {
 			if (Unity2DConverter::has_3d_content(root)) {
 				_warn("The file mixes 3D meshes and 2D components (sprites, tilemaps, 2D physics); the 2D parts were not converted.");

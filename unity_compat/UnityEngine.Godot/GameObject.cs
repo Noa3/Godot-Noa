@@ -74,7 +74,7 @@ namespace UnityEngine
         {
             if (n is UnityBehaviourHost) return false;
             if (n is Godot.Node3D) return true;
-            return n is Godot.Node2D && n.HasMeta("unity_go");
+            return (n is Godot.Node2D || n is Godot.Control || n is Godot.CanvasLayer) && n.HasMeta("unity_go");
         }
 
         // The game object a node belongs to (the node itself or the closest ancestor that is one).
@@ -86,7 +86,7 @@ namespace UnityEngine
 
         public static GameObject FromNode(Godot.Node node)
         {
-            if (node == null || !(node is Godot.Node3D || node is Godot.Node2D)) return null;
+            if (node == null || !(node is Godot.Node3D || node is Godot.Node2D || node is Godot.Control || node is Godot.CanvasLayer)) return null;
             if (!registry.TryGetValue(node, out var go))
             {
                 go = new GameObject(node);
@@ -108,10 +108,14 @@ namespace UnityEngine
 
         internal override bool IsAlive() => prefabPath != null || (!destroyed && Godot.GodotObject.IsInstanceValid(node));
 
-        public Transform transform => GetOrAddBuiltin<Transform>();
-        bool Visible { get => node is Godot.Node3D n3 ? n3.Visible : ((Godot.CanvasItem)node).Visible; set { if (node is Godot.Node3D n3) n3.Visible = value; else ((Godot.CanvasItem)node).Visible = value; } }
+        public Transform transform => node is Godot.Control ? GetOrAddBuiltin<RectTransform>() : GetOrAddBuiltin<Transform>();
+        bool Visible
+        {
+            get => node is Godot.Node3D n3 ? n3.Visible : node is Godot.CanvasLayer cl ? cl.Visible : ((Godot.CanvasItem)node).Visible;
+            set { if (node is Godot.Node3D n3) n3.Visible = value; else if (node is Godot.CanvasLayer cl) cl.Visible = value; else ((Godot.CanvasItem)node).Visible = value; }
+        }
         public bool activeSelf => Visible;
-        public bool activeInHierarchy => node is Godot.Node3D n3 ? n3.IsVisibleInTree() : ((Godot.CanvasItem)node).IsVisibleInTree();
+        public bool activeInHierarchy => node is Godot.Node3D n3 ? n3.IsVisibleInTree() : node is Godot.CanvasLayer cl ? cl.Visible : ((Godot.CanvasItem)node).IsVisibleInTree();
         public void SetActive(bool value) { Visible = value; node.ProcessMode = value ? Godot.Node.ProcessModeEnum.Inherit : Godot.Node.ProcessModeEnum.Disabled; }
         public string tag
         {

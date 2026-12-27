@@ -18,18 +18,30 @@ namespace UnityEngine
 
     public class GameObject : Object
     {
-        // One GameObject wraps one Godot Node3D. Several scripts on one Unity object live in
-        // UnityBehaviourHost child nodes and resolve back to this GameObject.
-        internal readonly Godot.Node3D node;
+        // One GameObject wraps one Godot Node3D (3D scenes) or Node2D (imported 2D scenes, marked with the meta
+        // "unity_go"). Several scripts on one Unity object live in UnityBehaviourHost child nodes and resolve back to
+        // this GameObject.
+        internal readonly Godot.Node node;
+        internal Godot.Node3D node3 => node as Godot.Node3D;
+        internal Godot.Node2D node2 => node as Godot.Node2D;
+        internal bool is2D => node is Godot.Node2D;
         readonly List<Component> components = new List<Component>();
-        static readonly Dictionary<Godot.Node3D, GameObject> registry = new Dictionary<Godot.Node3D, GameObject>();
+        static readonly Dictionary<Godot.Node, GameObject> registry = new Dictionary<Godot.Node, GameObject>();
         bool destroyed;
 
-        GameObject(Godot.Node3D node) { this.node = node; name = node.Name; }
+        GameObject(Godot.Node node) { this.node = node; name = node.Name; }
 
-        public static GameObject FromNode(Godot.Node3D node)
+        // True for nodes that stand for a Unity GameObject (not for a sprite, collision shape or script host child).
+        internal static bool IsGameObjectNode(Godot.Node n)
         {
-            if (node == null) return null;
+            if (n is UnityBehaviourHost) return false;
+            if (n is Godot.Node3D) return true;
+            return n is Godot.Node2D && n.HasMeta("unity_go");
+        }
+
+        public static GameObject FromNode(Godot.Node node)
+        {
+            if (node == null || !(node is Godot.Node3D || node is Godot.Node2D)) return null;
             if (!registry.TryGetValue(node, out var go))
             {
                 go = new GameObject(node);
@@ -39,6 +51,7 @@ namespace UnityEngine
             return go;
         }
 
+        // A new GameObject is a Node3D; scripts of a 2D scene create sprites and bodies by instantiating prefabs.
         public GameObject(string name)
         {
             node = new Godot.Node3D { Name = name };
@@ -51,9 +64,10 @@ namespace UnityEngine
         internal override bool IsAlive() => !destroyed && Godot.GodotObject.IsInstanceValid(node);
 
         public Transform transform => GetOrAddBuiltin<Transform>();
-        public bool activeSelf => node.Visible;
-        public bool activeInHierarchy => node.IsVisibleInTree();
-        public void SetActive(bool value) => node.Visible = value;
+        bool Visible { get => node is Godot.Node3D n3 ? n3.Visible : ((Godot.CanvasItem)node).Visible; set { if (node is Godot.Node3D n3) n3.Visible = value; else ((Godot.CanvasItem)node).Visible = value; } }
+        public bool activeSelf => Visible;
+        public bool activeInHierarchy => node is Godot.Node3D n3 ? n3.IsVisibleInTree() : ((Godot.CanvasItem)node).IsVisibleInTree();
+        public void SetActive(bool value) => Visible = value;
         public string tag
         {
             get => node.HasMeta("unity_tag") ? (string)node.GetMeta("unity_tag") : "Untagged";
@@ -98,6 +112,8 @@ namespace UnityEngine
             if (typeof(Rigidbody).IsAssignableFrom(t) && node is Godot.RigidBody3D) c = new Rigidbody();
             else if (typeof(Camera).IsAssignableFrom(t) && (node is Godot.Camera3D || HasChild<Godot.Camera3D>())) c = new Camera();
             else if (typeof(Collider).IsAssignableFrom(t) && HasChild<Godot.CollisionShape3D>()) c = new Collider();
+            else if (typeof(Rigidbody2D).IsAssignableFrom(t) && node is Godot.RigidBody2D) c = new Rigidbody2D();
+            else if (typeof(Collider2D).IsAssignableFrom(t) && is2D && HasChild<Godot.CollisionShape2D>()) c = new Collider2D();
             else if (typeof(Animator).IsAssignableFrom(t) && HasChild<Godot.AnimationTree>()) c = new Animator();
             if (c == null) return null;
             c.Attach(this);
@@ -142,13 +158,12 @@ namespace UnityEngine
         public static GameObject Find(string name)
         {
             var root = UnityRuntime.Tree?.CurrentScene;
-            var n = root?.FindChild(name, true, false) as Godot.Node3D;
-            return FromNode(n);
+            return FromNode(root?.FindChild(name, true, false));
         }
         public static GameObject FindWithTag(string tag)
         {
-            foreach (var n in UnityRuntime.Tree.CurrentScene.FindChildren("*", "Node3D", true, false))
-                if (n is Godot.Node3D n3 && n3.HasMeta("unity_tag") && (string)n3.GetMeta("unity_tag") == tag) return FromNode(n3);
+            foreach (var n in UnityRuntime.Tree.CurrentScene.FindChildren("*", "", true, false))
+                if (IsGameObjectNode(n) && n.HasMeta("unity_tag") && (string)n.GetMeta("unity_tag") == tag) return FromNode(n);
             return null;
         }
     }

@@ -132,7 +132,7 @@ bool AnimatorVariables::_consumed(const String &p_trigger, const String &p_from,
 	// Search over (state, trigger already used on the way).
 	HashSet<String> seen;
 	Vector<Pair<String, bool>> stack;
-	stack.push_back(Pair<String, bool>(p_from, false));
+	stack.push_back(Pair<String, bool>(p_from.is_empty() ? String("Start") : p_from, false));
 	while (!stack.is_empty()) {
 		Pair<String, bool> cur = stack[stack.size() - 1];
 		stack.resize(stack.size() - 1);
@@ -161,7 +161,7 @@ void AnimatorVariables::_notification(int p_what) {
 	if (state == last_state) {
 		return;
 	}
-	const String from = last_state;
+	const String from = last_state.is_empty() ? String("Start") : last_state;
 	last_state = state;
 	Vector<String> done;
 	for (const String &n : pending) {

@@ -839,6 +839,13 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	if (p_node->has_meta("unity_components")) {
 		go->set_meta("unity_components", p_node->get_meta("unity_components"));
 	}
+	// The C# layer (UnityEngine.GameObject) wraps nodes marked as GameObjects; tag and layer come along.
+	go->set_meta("unity_go", true);
+	for (const char *key : { "unity_tag", "unity_layer" }) {
+		if (p_node->has_meta(key)) {
+			go->set_meta(key, p_node->get_meta(key));
+		}
+	}
 	Node2D *body_for_children = is_body && Object::cast_to<CollisionObject2D>(go) ? go : p_body_ancestor;
 
 	if (animator) {

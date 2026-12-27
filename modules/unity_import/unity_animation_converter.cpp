@@ -678,6 +678,9 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 		start.instantiate();
 		start->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
 		sm->add_transition(StringName("Start"), b.machine_entry[root_machine->file_id], start);
+		if (variables_node) {
+			variables_node->call("add_transition_info", String("Start"), String(b.machine_entry[root_machine->file_id]), PackedStringArray());
+		}
 	}
 
 	AnimationPlayer *player = memnew(AnimationPlayer);

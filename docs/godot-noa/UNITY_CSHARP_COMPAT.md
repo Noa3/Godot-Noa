@@ -64,3 +64,15 @@ importer step that creates the host nodes from `unity_components`.
 2. `UnityEngine.Godot` assembly: MonoBehaviour, GameObject, Transform, Component lookup, lifecycle, coroutines (needs a C# build to compile/test).
 3. Importer: attach scripts (`.cs` is copied by the project import) and wire `unity_components` injection.
 4. Physics/Input mapping; run a real small Unity project on Noa's PC and list what fails.
+
+## 2D scenes
+
+`GameObject`, `Transform`, `Rigidbody2D`, `Collider2D` (Box/Circle) and `Animator` also work on imported 2D scenes.
+The import marks every game object node with the meta `unity_go` (plus `unity_tag`, `unity_layer`); helper children
+such as `Sprite` or collision shapes are not game objects and do not show up in `transform.childCount`.
+Scripts keep Unity's units and y-up; the C# layer converts at the border: 100 pixels per unit, y down, rotation about
+z mirrored (counter-clockwise positive in Unity). `tools/godot-noa/tests/unity_2d_cs` checks this headless on a mono
+build. Not yet in 2D: `Physics2D` queries, 2D collision callbacks, `Camera` for `Camera2D`, scripts attached by the
+importer (`UnityBehaviourHost` nodes are still created by hand or by the future script step).
+The runtime needs `net10.0` (GodotSharp 4.9 only ships that) and adds its drivers deferred, so scripts can start while the
+main scene is still loading.

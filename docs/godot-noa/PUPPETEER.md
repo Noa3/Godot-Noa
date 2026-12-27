@@ -41,6 +41,10 @@ Tested with a PSD the test writes itself (`tests/run_psd.gd`); the file dialogs 
 
 ## Studio (stage 2b, part 1)
 
+Navigation (0.18.0): `editor/step_nav.gd` (`PuppeteerStepNav`) is the side panel's navigation: four steps (Layers, Rig, Motion, Test) with sections, and Notes and AI helper
+as side buttons; the pages stay in a `TabContainer` with its tab bar hidden. The start screen, the folded rig groups (nodes with a `preset` key) and the Advanced switch
+are in `studio.gd`; `tests/run_studio_ux.gd` checks them and `tests/shot_studio_ux.gd` takes pictures of every page.
+
 `editor/figure_document.gd` (`PuppeteerDocument`) holds the open figure, its pictures and the undo history; every edit is one
 `apply()` call (one undoable step, drags merge by key) and nothing in it knows about windows, so scripts or the editor's MCP
 server can call the same functions. `editor/studio.gd` is the main-screen tab (tree, sliders, toolbar, PSD watcher),

@@ -38,6 +38,13 @@ The plugin adds a main-screen tab **Puppeteer** (next to 2D, 3D, Script). **Open
 the mesh under the pointer), the sliders of all parameters by group on the right (double-click a name to reset). Changes are
 undoable (Undo/Redo) and written by **Save** together with the pictures.
 
+With no figure open the Studio shows a start screen: open a figure, make one from a layered PSD, or try the Hana demo (a flat picture cannot be
+rigged as it is: it needs its parts on separate layers). The side panel is a path of four steps, **Layers, Rig, Motion, Test**; Rig has the
+sections Start (add the rig from layer names, check the deformation), Key shapes and Physics, Motion has Faces (expressions) and Motions, Test has the
+sliders. **Notes** and **AI helper** are buttons at the side. The groups the presets make (Head turn, Blink, ...) are folded away in the layer list.
+The **Advanced** switch (remembered in the Editor Settings, `puppeteer/studio/advanced`) shows the expert controls: rig groups, deformers and masks,
+PSD watching, the `.iki` export and the names (ids) of layers.
+
 **Update from PSD** merges the painting program's PSD into the open figure, and **Watch PSD** does that by itself when the PSD
 is saved (it waits until the file is completely written). If the figure has unsaved changes the Studio asks first; the merge
 keeps them and can be undone.

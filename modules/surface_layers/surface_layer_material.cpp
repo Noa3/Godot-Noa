@@ -37,16 +37,13 @@
 Mutex SurfaceLayerMaterial::shader_mutex;
 RID SurfaceLayerMaterial::shader_cache;
 
-void SurfaceLayerMaterial::_update_shader() {
-	MutexLock shader_lock(shader_mutex);
-	if (shader_cache.is_valid()) {
-		return;
-	}
-	shader_cache = RS::get_singleton()->shader_create();
-	// The code is plain spatial shader code, so it can also be copied into a ShaderMaterial and changed there.
-	RS::get_singleton()->shader_set_code(shader_cache, R"(
+// The code is plain spatial shader code, so it can also be copied into a ShaderMaterial and changed there.
+// The line "//NOA_ORIGIN//" is replaced by the declaration of noa_origin(): the position of the zero point of a
+// FloatingOrigin (a global shader parameter) or zero.
+static const char *surface_layer_shader_code = R"(
 // Godot-Noa: shader of SurfaceLayerMaterial (a layer blended over a surface by direction, height and noise).
 shader_type spatial;
+//NOA_ORIGIN//
 render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform vec4 albedo : source_color = vec4(1.0);
@@ -114,10 +111,10 @@ float fbm(vec3 p) {
 }
 
 void vertex() {
-	v_pos = world_space ? (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz : VERTEX;
+	v_pos = world_space ? (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + noa_origin() : VERTEX;
 	v_normal = NORMAL;
 	v_world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + noa_origin();
 	v_vertex_mask = use_vertex_color ? COLOR.r : 1.0;
 	v_to_view0 = MODELVIEW_NORMAL_MATRIX[0];
 	v_to_view1 = MODELVIEW_NORMAL_MATRIX[1];
@@ -171,10 +168,50 @@ void fragment() {
 	AO = mix(1.0, orm.r, ao_strength);
 	AO_LIGHT_AFFECT = 1.0;
 }
-)");
+)";
+
+static String _surface_layer_code(const StringName &p_origin_parameter) {
+	String declaration;
+	if (p_origin_parameter == StringName()) {
+		declaration = "vec3 noa_origin() { return vec3(0.0); }";
+	} else {
+		declaration = vformat("global uniform vec3 %s;\nvec3 noa_origin() { return %s; }", p_origin_parameter, p_origin_parameter);
+	}
+	return String(surface_layer_shader_code).replace("//NOA_ORIGIN//", declaration);
+}
+
+HashMap<StringName, RID> SurfaceLayerMaterial::origin_shaders;
+
+void SurfaceLayerMaterial::_update_shader() {
+	MutexLock shader_lock(shader_mutex);
+	if (shader_cache.is_valid()) {
+		return;
+	}
+	shader_cache = RS::get_singleton()->shader_create();
+	RS::get_singleton()->shader_set_code(shader_cache, _surface_layer_code(StringName()));
+}
+
+RID SurfaceLayerMaterial::_shader_for(const StringName &p_origin_parameter) {
+	if (p_origin_parameter == StringName()) {
+		_update_shader();
+		return shader_cache;
+	}
+	MutexLock shader_lock(shader_mutex);
+	const RID *found = origin_shaders.getptr(p_origin_parameter);
+	if (found) {
+		return *found;
+	}
+	RID shader = RS::get_singleton()->shader_create();
+	RS::get_singleton()->shader_set_code(shader, _surface_layer_code(p_origin_parameter));
+	origin_shaders[p_origin_parameter] = shader;
+	return shader;
 }
 
 void SurfaceLayerMaterial::cleanup_shader() {
+	for (const KeyValue<StringName, RID> &E : origin_shaders) {
+		RS::get_singleton()->free_rid(E.value);
+	}
+	origin_shaders.clear();
 	if (shader_cache.is_valid()) {
 		RS::get_singleton()->free_rid(shader_cache);
 		shader_cache = RID();
@@ -288,14 +325,20 @@ Shader::Mode SurfaceLayerMaterial::get_shader_mode() const {
 }
 
 RID SurfaceLayerMaterial::get_shader_rid() const {
-	_update_shader();
-	return shader_cache;
+	return _shader_for(world_origin_parameter);
+}
+
+void SurfaceLayerMaterial::set_world_origin_parameter(const StringName &p_name) {
+	world_origin_parameter = p_name;
+	if (shader_set) {
+		RS::get_singleton()->material_set_shader(_get_material(), _shader_for(world_origin_parameter));
+	}
+	emit_changed();
 }
 
 RID SurfaceLayerMaterial::get_rid() const {
-	_update_shader();
 	if (!shader_set) {
-		RS::get_singleton()->material_set_shader(_get_material(), shader_cache);
+		RS::get_singleton()->material_set_shader(_get_material(), _shader_for(world_origin_parameter));
 		shader_set = true;
 	}
 	return _get_material();
@@ -316,6 +359,8 @@ void SurfaceLayerMaterial::_bind_methods() {
 	BIND_LAYER(ao_strength)
 	BIND_LAYER(uv_scale)
 	BIND_LAYER(world_space)
+	ClassDB::bind_method(D_METHOD("set_world_origin_parameter", "name"), &SurfaceLayerMaterial::set_world_origin_parameter);
+	ClassDB::bind_method(D_METHOD("get_world_origin_parameter"), &SurfaceLayerMaterial::get_world_origin_parameter);
 	BIND_LAYER(triplanar_sharpness)
 	BIND_LAYER(direction)
 	BIND_LAYER(coverage)
@@ -343,6 +388,7 @@ void SurfaceLayerMaterial::_bind_methods() {
 	ADD_GROUP("Mapping", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "uv_scale", PROPERTY_HINT_RANGE, "0.001,16,0.001,or_greater"), "set_uv_scale", "get_uv_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "world_space"), "set_world_space", "get_world_space");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "world_origin_parameter"), "set_world_origin_parameter", "get_world_origin_parameter");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "triplanar_sharpness", PROPERTY_HINT_RANGE, "0,16,0.1,or_greater"), "set_triplanar_sharpness", "get_triplanar_sharpness");
 
 	ADD_GROUP("Where It Lies", "");

@@ -22,6 +22,41 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
+# Build options a dedicated server does not need (value False = off). Keep in step with
+# editor/export/godot_noa_slim_template.cpp.
+SERVER_DISABLED_OPTIONS = [
+    "x11",
+    "wayland",
+    "pulseaudio",
+    "alsa",
+    "accesskit",
+    "sdl",
+    "vulkan",
+    "d3d12",
+    "metal",
+    "opengl3",
+    "rendering_device",
+    "forward_plus_renderer",
+    "forward_mobile_renderer",
+    "raytracing",
+]
+
+
+# Classes that the dedicated server export puts into the pack in place of textures, materials, meshes, sounds and fonts.
+# The project scan cannot see them (the project itself has the originals), so the server template must keep them.
+# Keep in step with editor/export/godot_noa_slim_template.cpp.
+SERVER_KEEP_CLASSES = [
+    "AudioStreamWAV",
+    "FontFile",
+    "PlaceholderCubemap",
+    "PlaceholderCubemapArray",
+    "PlaceholderMaterial",
+    "PlaceholderMesh",
+    "PlaceholderTexture2D",
+    "PlaceholderTexture2DArray",
+    "PlaceholderTexture3D",
+]
+
 
 def run(cmd, **kw):
     print("+", " ".join(str(c) for c in cmd), flush=True)
@@ -45,6 +80,12 @@ def main():
         "for classes the scan cannot see: created from strings, in .pck files, in C# code.",
     )
     ap.add_argument("--keep-profile", action="store_true", help="Use an existing profile, skip the project scan.")
+    ap.add_argument(
+        "--server",
+        action="store_true",
+        help="Template for a dedicated server: no window system, graphics API, renderer or sound driver, and the "
+        "server_runtime module stays in. The template only runs headless (as the 'dedicated_server' export does).",
+    )
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--export-preset", help="Also export the project with this preset using the slim template.")
     ap.add_argument("--export-path", help="Output path for --export-preset.")
@@ -61,12 +102,22 @@ def main():
     if not profile.exists():
         sys.exit(f"Build profile {profile} not found.")
 
-    if args.keep_modules:
+    keep_modules = args.keep_modules
+    if args.server:
+        keep_modules = (keep_modules + "," if keep_modules else "") + "server_runtime"
+    if keep_modules or args.server:
         import json
 
         data = json.loads(profile.read_text(encoding="utf-8"))
-        merged = [m for m in data.get("keep_modules", "").split(",") if m.strip()] + args.keep_modules.split(",")
-        data["keep_modules"] = ",".join(m.strip() for m in merged if m.strip())
+        merged = [m for m in data.get("keep_modules", "").split(",") if m.strip()] + keep_modules.split(",")
+        data["keep_modules"] = ",".join(dict.fromkeys(m.strip() for m in merged if m.strip()))
+        if args.server:
+            options = data.setdefault("disabled_build_options", {})
+            for name in SERVER_DISABLED_OPTIONS:
+                options[name] = False
+            data["disabled_classes"] = [c for c in data.get("disabled_classes", []) if c not in SERVER_KEEP_CLASSES]
+            if "used_classes" in data:
+                data["used_classes"] = sorted(set(data["used_classes"]) | set(SERVER_KEEP_CLASSES))
         profile.write_text(json.dumps(data, indent="\t"), encoding="utf-8")
 
     digest = hashlib.sha256(profile.read_bytes()).hexdigest()[:12]

@@ -512,6 +512,7 @@ public:
 
 	FUNC2(light_directional_set_shadow_mode, RID, RSE::LightDirectionalShadowMode)
 	FUNC2(light_directional_set_blend_splits, RID, bool)
+	FUNC2(light_directional_set_split_mode, RID, RSE::LightDirectionalSplitMode)
 	FUNC2(light_directional_set_sky_mode, RID, RSE::LightDirectionalSkyMode)
 
 	FUNC2(light_area_set_size, RID, const Vector2 &)
@@ -670,6 +671,7 @@ public:
 	FUNC1R(AABB, particles_get_current_aabb, RID)
 	FUNC2(particles_set_emission_transform, RID, const Transform3D &)
 	FUNC2(particles_set_emitter_velocity, RID, const Vector3 &)
+	FUNC2(particles_shift_world, RID, const Vector3 &)
 	FUNC2(particles_set_interp_to_end, RID, float)
 
 	/* PARTICLES COLLISION */
@@ -879,6 +881,7 @@ public:
 	FUNC1(environment_set_ssr_roughness_quality, RSE::EnvironmentSSRRoughnessQuality)
 
 	FUNC10(environment_set_ssao, RID, bool, float, float, float, float, float, float, float, float)
+	FUNC2(environment_set_ssao_method, RID, RSE::EnvironmentSSAOMethod)
 	FUNC6(environment_set_ssao_quality, RSE::EnvironmentSSAOQuality, bool, float, int, float, float)
 
 	FUNC6(environment_set_ssil, RID, bool, float, float, float, float)
@@ -978,6 +981,7 @@ public:
 	FUNC2(instance_set_visibility_parent, RID, RID)
 
 	FUNC2(instance_set_ignore_culling, RID, bool)
+	FUNC3(instance_set_cull_hidden, RID, bool, bool)
 
 	// don't use these in a game!
 	FUNC2RC(Vector<ObjectID>, instances_cull_aabb, const AABB &, RID)

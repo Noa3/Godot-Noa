@@ -84,6 +84,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "limit", "number", "cursor", "string", "since_index", "number", "format", "string" }, Vector<String>{}, "forbidden", "worker");
 	add_schema("editor_state", "Returns a live editor snapshot: open scene, playing state, game_status, open dialogs, and new_errors_since_last_request.",
 			Vector<String>{}, Vector<String>{});
+	add_schema("wait_for_idle", "Waits until the editor is idle (no import and no file scan) or timeout_ms passes (default 60000, at most 600000). Returns idle, state (idle/importing/scanning) and waited_ms; editor_state shows the same state and a busy flag.",
+			Vector<String>{ "timeout_ms", "number" }, Vector<String>{});
 	add_schema("editor_dialog_close", "Closes a visible editor dialog by title or the topmost open dialog. Optional action: ok, cancel, reload, keep.",
 			Vector<String>{ "title", "string", "action", "string" }, Vector<String>{});
 	add_schema("editor_get_errors", "Returns recent error and warning lines captured by the JustAMCP engine log hook.",
@@ -206,12 +208,14 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "image_a", "string", "image_b", "string", "threshold", "number" }, Vector<String>{ "image_a", "image_b" });
 	add_schema("runtime_record_video", "Records PNG frame sequences to res://.video_recordings/. action is start or stop.",
 			Vector<String>{ "action", "string" }, Vector<String>{ "action" });
-	add_schema("take_game_screenshot", "Captures the running game's viewport as a PNG base64 blob natively from the active viewport.",
-			Vector<String>{}, Vector<String>{});
+	add_schema("take_game_screenshot", "Captures the running game's viewport as a PNG base64 blob natively from the active viewport. Optional crop ({x,y,w,h} or crop_x/crop_y/crop_w/crop_h) and scale (0 to 1) shrink it; as_file=true writes the PNG to a temp folder and returns its path instead of base64.",
+			Vector<String>{ "crop_x", "number", "crop_y", "number", "crop_w", "number", "crop_h", "number", "scale", "number", "as_file", "boolean" }, Vector<String>{});
 	add_schema("runtime_info", "Snapshots active engine state including FPS, current scene, and frame counters.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("runtime_get_errors", "Polls the engine's internal error and warning logs incrementally.",
 			Vector<String>{ "since_index", "number" }, Vector<String>{});
+	add_schema("memory_report", "Memory numbers of the running game (needs a running game): static memory, objects, nodes, orphan nodes, texture/buffer/video memory, and the resource classes with the most cached instances (top, default 15).",
+			Vector<String>{ "top", "number" }, Vector<String>{});
 	add_schema("runtime_capabilities", "Lists all blazium_ commands currently exposed by this MCP session.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("eval_expression", "Evaluates a sandboxed GDScript expression for rapid diagnostic querying.",
@@ -515,7 +519,11 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("list_export_presets", "Reads and returns all export presets from export_presets.cfg.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("export_project", "Runs a headless export and returns the process exit status and export path.",
-			Vector<String>{ "preset_index", "number", "preset_name", "string", "debug", "boolean" }, Vector<String>{}, "required");
+			Vector<String>{ "preset_index", "number", "preset_name", "string", "output_path", "string", "pack_only", "boolean", "debug", "boolean" }, Vector<String>{}, "required");
+	add_schema("export_report", "Exports and returns a size report: files produced (size_bytes), the biggest files in the pack and the size per file type. pack_only=true exports just the .pck/.zip (works without export templates).",
+			Vector<String>{ "preset_index", "number", "preset_name", "string", "output_path", "string", "pack_only", "boolean", "debug", "boolean" }, Vector<String>{}, "required");
+	add_schema("run_engine_tests", "Runs the engine's unit tests (doctest) with this editor binary in a child process and returns counts and the names of failed test cases. Needs a binary built with tests=yes; test_case is a filter like *Tiled*.",
+			Vector<String>{ "test_case", "string", "test_suite", "string" }, Vector<String>{}, "required");
 	add_schema("export_smoke", "Launches an exported binary for a bounded interval and returns exit status, timeout, and the output tail.",
 			Vector<String>{ "path", "string", "timeout_ms", "number" }, Vector<String>{ "path" }, "required");
 	add_schema("export_release", "Exports the project using the release preset.",
@@ -651,6 +659,23 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "state", "boolean" }, Vector<String>{ "state" });
 	add_schema("input_replay", "Streams input buffer traces driving Godot inputs mapped deterministically accurately replaying test routines safely.",
 			Vector<String>{ "sequence_buffer_id", "string" }, Vector<String>{ "sequence_buffer_id" });
+
+	add_schema("editor_ui_screenshot", "Captures an editor window as a PNG (not the game); the main window by default, or a popup menu or dialog via 'window' (id from editor_ui_windows). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{ "window", "string", "crop_x", "number", "crop_y", "number", "crop_w", "number", "crop_h", "number", "scale", "number", "as_file", "boolean" }, Vector<String>{});
+	add_schema("editor_ui_click", "Clicks at a position of the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{ "x", "number", "y", "number", "button", "number", "window", "string", "close_popups", "boolean" }, Vector<String>{ "x", "y" });
+	add_schema("editor_ui_text", "Types a whole text into the focused control of an editor window (not the game). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{ "text", "string", "window", "string" }, Vector<String>{ "text" });
+	add_schema("editor_ui_windows", "Lists the editor's visible windows including popup menus (id, class, title, position, size). Use the id as 'window' in the other editor_ui_* tools.",
+			Vector<String>{ "visible_only", "boolean" }, Vector<String>{});
+	add_schema("editor_ui_menu_item", "Activates a menu entry by its text (case-insensitive, trailing dots and spaces ignored, unique prefix or part of the text; English texts work in other languages) or by index in the open popup menu. Open popup menus are searched first, then every menu. On a miss the available entries are listed. Popup menus are separate windows, so this is more reliable than clicking coordinates.",
+			Vector<String>{ "text", "string", "index", "number", "open_only", "boolean", "window", "string" }, Vector<String>{});
+	add_schema("editor_ui_menu_open", "Opens a top level menu (Scene, Project, ...) by its name in the editor's language (English names work too). Returns the entries of the opened menu; on a miss, lists the menu names.",
+			Vector<String>{ "text", "string" }, Vector<String>{ "text" });
+	add_schema("simulate_text", "Types a whole string into the running game's focused control.",
+			Vector<String>{ "text", "string" }, Vector<String>{ "text" });
+	add_schema("editor_ui_key", "Presses a key in the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
+			Vector<String>{ "keycode", "string", "pressed", "boolean", "window", "string", "unicode", "string", "shift", "boolean", "ctrl", "boolean", "alt", "boolean" }, Vector<String>{ "keycode" });
 
 	current_category = "particle_tools";
 	is_core = false;
@@ -1188,8 +1213,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "options", "object" }, Vector<String>{});
 	add_schema("get_image_info", "Reads an image width, height, and format.",
 			Vector<String>{ "path", "string" }, Vector<String>{});
-	add_schema("diff_images", "Samples two images and reports how many sampled pixels differ.",
-			Vector<String>{ "left", "string", "right", "string" }, Vector<String>{});
+	add_schema("diff_images", "Compares two image files pixel by pixel (res://, user:// or absolute paths). Reports different, different_ratio, max_channel_delta, changed_area and match; threshold (0-255) is a per-channel tolerance; output writes a difference PNG.",
+			Vector<String>{ "image_a", "string", "image_b", "string", "threshold", "number", "output", "string" }, Vector<String>{ "image_a", "image_b" });
 
 	current_category = "analysis_tools";
 	is_core = false;
@@ -1203,7 +1228,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	current_category = "export_tools";
 	is_core = false;
 	add_schema("create_export_preset", "Appends an export preset to export_presets.cfg.",
-			Vector<String>{ "path", "string", "name", "string", "platform", "string" }, Vector<String>{});
+			Vector<String>{ "path", "string", "name", "string", "platform", "string", "export_path", "string" }, Vector<String>{});
 
 	current_category = "debugger_tools";
 	is_core = false;

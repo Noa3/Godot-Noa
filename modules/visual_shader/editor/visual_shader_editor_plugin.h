@@ -58,6 +58,10 @@ class MenuButton;
 class OptionButton;
 class PopupPanel;
 class RichTextLabel;
+class ShaderGraphBlackboard;
+class ShaderGraphFloatingPanel;
+class ShaderGraphInspector;
+class ShaderGraphSearchPopup;
 class ShaderMaterial;
 class Tree;
 
@@ -279,7 +283,15 @@ class VisualShaderEditor : public ScriptEditorBase {
 	MaterialEditor *material_editor = nullptr;
 	String param_filter_name;
 	EditorProperty *current_prop = nullptr;
-	VBoxContainer *shader_preview_vbox = nullptr;
+	ShaderGraphFloatingPanel *preview_panel = nullptr;
+	ShaderGraphFloatingPanel *blackboard_panel = nullptr;
+	ShaderGraphFloatingPanel *inspector_panel = nullptr;
+	ShaderGraphBlackboard *blackboard = nullptr;
+	ShaderGraphInspector *graph_inspector = nullptr;
+	Button *blackboard_button = nullptr;
+	Button *inspector_button = nullptr;
+	VisualShader::Type inspected_type = VisualShader::TYPE_MAX;
+	int inspected_node = -1;
 	Button *site_search = nullptr;
 	GraphEdit *graph = nullptr;
 	Button *add_node = nullptr;
@@ -552,6 +564,52 @@ class VisualShaderEditor : public ScriptEditorBase {
 	String _get_description(int p_idx);
 
 	void _show_shader_preview();
+	void _preview_panel_closed();
+	void _toggle_blackboard_panel();
+	void _toggle_inspector_panel();
+	void _panel_layout_changed();
+	void _save_panel_layout();
+	void _load_panel_layout();
+	void _update_blackboard();
+	void _blackboard_entry_selected(const StringName &p_section, int p_id);
+	void _blackboard_entry_renamed(const StringName &p_section, int p_id, const String &p_new_name);
+	void _blackboard_entry_remove_requested(const StringName &p_section, int p_id);
+	void _blackboard_add_requested(const StringName &p_section);
+	void _blackboard_add_parameter(int p_which);
+	void _graph_selection_changed();
+	void _update_graph_inspector();
+	void _inspect_node(VisualShader::Type p_type, int p_id);
+	void _graph_inspector_name_changed(const String &p_name);
+	void _rename_parameter(VisualShader::Type p_type, int p_node_id, const String &p_text);
+	void _focus_node(int p_id);
+	void _add_parameter_ref_from_blackboard(const String &p_name, const Point2 &p_position);
+	bool _is_blackboard_drag(const Variant &p_data) const;
+	PopupMenu *blackboard_add_menu = nullptr;
+	ShaderGraphSearchPopup *search_popup = nullptr;
+	bool search_entries_dirty = true;
+	Point2 search_popup_graph_position;
+	bool space_down = false;
+	bool space_used = false;
+	void _populate_search_popup();
+	void _show_search_popup(VisualShaderNode::PortType p_input_port_type, VisualShaderNode::PortType p_output_port_type);
+	void _search_entry_chosen(int p_id);
+	void _search_canceled();
+
+	VisualShader::Type error_node_type = VisualShader::TYPE_MAX;
+	int error_node_id = -1;
+	String error_node_message;
+	bool error_check_queued = false;
+	void _queue_error_check();
+	void _update_error_marks();
+	void _apply_error_mark(GraphNode *p_node, bool p_enabled);
+	void _apply_error_mark_if_needed(VisualShader::Type p_type, int p_id, GraphElement *p_element);
+	String pending_parameter_ref_name;
+	bool blackboard_update_queued = false;
+	Dictionary inspected_snapshot;
+	Dictionary _snapshot_node(const Ref<VisualShaderNode> &p_node) const;
+	void _queue_blackboard_update();
+	void _sync_inspected_node();
+	void _reselect_node(int p_id);
 
 	Vector<int> nodes_link_to_frame_buffer; // Contains the nodes that are requested to be linked to a frame. This is used to perform one Undo/Redo operation for dragging nodes.
 	int frame_node_id_to_link_to = -1;
@@ -843,7 +901,12 @@ public:
 class EditorInspectorVisualShaderModePlugin : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorVisualShaderModePlugin, EditorInspectorPlugin);
 
+	// The graph inspector edits the name of a parameter in its own header, so the property
+	// is hidden from the list there.
+	static ObjectID name_hidden_object;
+
 public:
+	static void set_name_hidden_object(const Object *p_object) { name_hidden_object = p_object ? p_object->get_instance_id() : ObjectID(); }
 	virtual bool can_handle(Object *p_object) override;
 	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 };

@@ -73,6 +73,10 @@ public:
 		bool simplify_path = false;
 		real_t simplify_epsilon = 0.0;
 
+		// Costs that replace the travel cost of regions on a layer (below zero: none).
+		real_t layer_travel_costs[32];
+		bool has_layer_travel_costs = false;
+
 		bool exclude_regions = false;
 		bool include_regions = false;
 		LocalVector<RID> excluded_regions;

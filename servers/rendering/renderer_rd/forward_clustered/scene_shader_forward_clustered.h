@@ -230,6 +230,8 @@ public:
 			ShaderSpecialization shader_specialization = {};
 			uint32_t wireframe = false;
 			uint32_t ubershader = false;
+			// Clamp depth to the viewport range instead of clipping (directional shadow pancaking).
+			uint32_t depth_clamp = false;
 
 			uint32_t hash() const {
 				uint32_t h = hash_murmur3_one_64(vertex_format_id);
@@ -244,6 +246,7 @@ public:
 				h = hash_murmur3_one_32(shader_specialization.packed_2, h);
 				h = hash_murmur3_one_32(wireframe, h);
 				h = hash_murmur3_one_32(ubershader, h);
+				h = hash_murmur3_one_32(depth_clamp, h);
 				return hash_fmix32(h);
 			}
 		};
@@ -385,8 +388,13 @@ public:
 			return has_alpha || no_depth_draw || no_depth_test;
 		}
 
+		// BaseMaterial3D with refraction: traced as glass (a dielectric that bends rays), not as a blended surface.
+		_FORCE_INLINE_ bool rt_is_glass() const {
+			return uniforms.has(SNAME("texture_refraction")) && uniforms.has(SNAME("refraction"));
+		}
+
 		_FORCE_INLINE_ RTBlendClass rt_blend_class() const {
-			if (!rt_uses_alpha_pass()) {
+			if (!rt_uses_alpha_pass() || rt_is_glass()) {
 				return RT_BLEND_OPAQUE;
 			}
 			const int bm = rt ? rt->blend_mode : blend_mode;

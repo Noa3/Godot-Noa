@@ -101,6 +101,7 @@ public:
 
 	virtual void particles_set_emission_transform(RID p_particles, const Transform3D &p_transform) = 0;
 	virtual void particles_set_emitter_velocity(RID p_particles, const Vector3 &p_velocity) = 0;
+	virtual void particles_shift_world(RID p_particles, const Vector3 &p_offset) = 0;
 	virtual void particles_set_interp_to_end(RID p_particles, float p_interp_to_end) = 0;
 
 	virtual int particles_get_draw_passes(RID p_particles) const = 0;

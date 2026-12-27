@@ -68,6 +68,7 @@ public:
 	Dictionary editor_get_output_log(const Dictionary &p_args);
 	Dictionary editor_get_errors(const Dictionary &p_args);
 	Dictionary editor_state(const Dictionary &p_args);
+	Dictionary editor_wait_for_idle(const Dictionary &p_args);
 	Dictionary editor_dialog_close(const Dictionary &p_args);
 	Dictionary editor_reload_project(const Dictionary &p_args);
 	Dictionary editor_save_all_scenes(const Dictionary &p_args);

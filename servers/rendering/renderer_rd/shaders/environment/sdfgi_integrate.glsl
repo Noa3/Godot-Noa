@@ -81,55 +81,119 @@ float bblight_omni_attenuation(float distance, float inv_range, float decay) {
 	return nd * pow(max(distance, 0.0001), -decay);
 }
 
-// Direct light of the lights of SDFGI that a surface point sends back (before the albedo): the same light model as the direct light pass of
-// the light cache (colour x energy x attenuation x cosine), with a shadow ray per light. p_world is in world space, p_ym is the y stretch of the cascades.
+// Light i of SDFGI at a surface point, before the shadow test: colour x energy x attenuation x cosine, the same light model as the direct light
+// pass of the light cache. p_world is in world space, p_ym is the y stretch of the cascades. Returns false when the light does not reach the point.
+bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out vec3 r_term, out vec3 r_to_light, out float r_distance) {
+	r_distance = 1e4;
+	float attenuation = 1.0;
+	uint type = lights.data[i].type;
+	if (type == LIGHT_TYPE_DIRECTIONAL) {
+		r_to_light = normalize(-vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
+	} else if (type == LIGHT_TYPE_OMNI || type == LIGHT_TYPE_SPOT) {
+		vec3 light_pos = vec3(lights.data[i].position.x, lights.data[i].position.y / p_ym, lights.data[i].position.z);
+		vec3 rel = light_pos - p_world;
+		r_distance = length(rel);
+		r_to_light = rel / max(r_distance, 1e-4);
+		attenuation = bblight_omni_attenuation(r_distance, 1.0 / lights.data[i].radius, lights.data[i].attenuation);
+		if (type == LIGHT_TYPE_SPOT) {
+			vec3 spot_dir = normalize(vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
+			float cos_angle = dot(-r_to_light, spot_dir);
+			if (cos_angle < lights.data[i].cos_spot_angle) {
+				return false;
+			}
+			float scos = max(cos_angle, lights.data[i].cos_spot_angle);
+			float spot_rim = max(0.0001, (1.0 - scos) / (1.0 - lights.data[i].cos_spot_angle));
+			attenuation *= 1.0 - pow(spot_rim, lights.data[i].inv_spot_attenuation);
+		}
+	} else {
+		return false; // Area lights: not yet.
+	}
+	float n_dot_l = max(dot(p_normal, r_to_light), 0.0);
+	if (attenuation * n_dot_l < 0.001) {
+		return false;
+	}
+	r_term = lights.data[i].color * lights.data[i].energy * (attenuation * n_dot_l);
+	return true;
+}
+
+// Number of lights per hit that get a shadow ray: the strongest ones at that point. Weaker lights are left out (a budget, not a leak).
+#define BBLIGHT_RT_SHADOW_LIGHTS 4
+
+// Direct light that a surface point sends back (before the albedo), with a shadow ray for each of the strongest lights.
 vec3 bblight_rt_direct_light(vec3 p_world, vec3 p_normal, uint p_count, float p_ym, float p_bias) {
+	// Pass 1: the BBLIGHT_RT_SHADOW_LIGHTS-th strongest term (a lights buffer is not sorted by strength).
+	float best[BBLIGHT_RT_SHADOW_LIGHTS];
+	for (int k = 0; k < BBLIGHT_RT_SHADOW_LIGHTS; k++) {
+		best[k] = 0.0;
+	}
+	if (p_count > uint(BBLIGHT_RT_SHADOW_LIGHTS)) {
+		for (uint i = 0u; i < p_count; i++) {
+			vec3 term;
+			vec3 to_light;
+			float dist;
+			if (bblight_rt_light_term(i, p_world, p_normal, p_ym, term, to_light, dist)) {
+				float lum = dot(term, vec3(0.2126, 0.7152, 0.0722));
+				for (int k = 0; k < BBLIGHT_RT_SHADOW_LIGHTS; k++) {
+					if (lum > best[k]) {
+						float t = best[k];
+						best[k] = lum;
+						lum = t;
+					}
+				}
+			}
+		}
+	}
+	float threshold = p_count > uint(BBLIGHT_RT_SHADOW_LIGHTS) ? best[BBLIGHT_RT_SHADOW_LIGHTS - 1] : 0.0;
+
 	vec3 total = vec3(0.0);
 	for (uint i = 0u; i < p_count; i++) {
+		vec3 term;
 		vec3 to_light;
-		float light_distance = 1e4;
-		float attenuation = 1.0;
-		uint type = lights.data[i].type;
-		if (type == LIGHT_TYPE_DIRECTIONAL) {
-			to_light = normalize(-vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
-		} else if (type == LIGHT_TYPE_OMNI || type == LIGHT_TYPE_SPOT) {
-			vec3 light_pos = vec3(lights.data[i].position.x, lights.data[i].position.y / p_ym, lights.data[i].position.z);
-			vec3 rel = light_pos - p_world;
-			light_distance = length(rel);
-			to_light = rel / max(light_distance, 1e-4);
-			attenuation = bblight_omni_attenuation(light_distance, 1.0 / lights.data[i].radius, lights.data[i].attenuation);
-			if (type == LIGHT_TYPE_SPOT) {
-				vec3 spot_dir = normalize(vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
-				float cos_angle = dot(-to_light, spot_dir);
-				if (cos_angle < lights.data[i].cos_spot_angle) {
-					continue;
-				}
-				float scos = max(cos_angle, lights.data[i].cos_spot_angle);
-				float spot_rim = max(0.0001, (1.0 - scos) / (1.0 - lights.data[i].cos_spot_angle));
-				attenuation *= 1.0 - pow(spot_rim, lights.data[i].inv_spot_attenuation);
-			}
-		} else {
-			continue; // Area lights: not yet.
-		}
-
-		float n_dot_l = max(dot(p_normal, to_light), 0.0);
-		if (attenuation * n_dot_l < 0.001) {
+		float light_distance;
+		if (!bblight_rt_light_term(i, p_world, p_normal, p_ym, term, to_light, light_distance)) {
 			continue;
 		}
-
-		float visibility = 1.0;
+		if (dot(term, vec3(0.2126, 0.7152, 0.0722)) < threshold) {
+			continue;
+		}
 		if (lights.data[i].has_shadow) {
 			rayQueryEXT sq;
 			rayQueryInitializeEXT(sq, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, p_world + p_normal * p_bias, 0.0, to_light, max(light_distance - 2.0 * p_bias, 0.001));
 			while (rayQueryProceedEXT(sq)) {
 			}
 			if (rayQueryGetIntersectionTypeEXT(sq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
-				visibility = 0.0;
+				continue;
 			}
 		}
-		total += lights.data[i].color * lights.data[i].energy * (attenuation * n_dot_l * visibility);
+		total += term;
 	}
 	return total;
+}
+
+// Albedo and emission of a hit (same fetch as ray_query_surface, plus the emission of the material; emission texture on UV1 only).
+void bblight_rt_surface(uint p_geometry, uint p_primitive, vec2 p_bary, out vec3 r_albedo, out vec3 r_emission) {
+	vec3 bary = vec3(1.0 - p_bary.x - p_bary.y, p_bary.x, p_bary.y);
+	GeometryData geom = geometries[p_geometry];
+	uint i0, i1, i2;
+	get_triangle_indices_ex(geom, p_primitive, i0, i1, i2);
+	vec2 uv = fetch_uv(geom, i0, i1, i2, bary);
+	MaterialData mat = rt_entry_material(p_geometry);
+	uv = uv * mat.uv1_scale.xy + mat.uv1_offset.xy;
+	vec4 albedo = textureLod(sampler2D(bindless_textures[nonuniformEXT(rt_texture_index(mat.albedo_texture))], SAMPLER_LINEAR_WITH_MIPMAPS_REPEAT), uv, 3.0);
+	albedo *= mat.albedo_color;
+	if ((mat.flags & RT_MAT_BLEND_CLASS_MASK) == RT_BLEND_CLASS_PREMULT && albedo.a > 1e-6) {
+		albedo.rgb /= albedo.a;
+	}
+	r_albedo = clamp(albedo.rgb, vec3(0.0), vec3(1.0));
+	r_emission = vec3(0.0);
+	if (mat.emission_strength > 0.0) {
+		vec3 tex = vec3(0.0);
+		if ((mat.flags & RT_MAT_FLAG_HAS_EMISSION_TEX) != 0u) {
+			tex = textureLod(sampler2D(bindless_textures[nonuniformEXT(rt_texture_index(mat.emission_texture))], SAMPLER_LINEAR_WITH_MIPMAPS_REPEAT), uv, 3.0).rgb;
+		}
+		vec3 e = (mat.flags & RT_MAT_FLAG_EMISSION_ADD) != 0u ? mat.emission_color + tex : mat.emission_color * tex;
+		r_emission = e * mat.emission_strength;
+	}
 }
 #endif
 
@@ -628,9 +692,11 @@ void main() {
 #ifdef BBLIGHT_RT
 					if ((bb & 256u) != 0u) {
 						// Direct shading of the hit: albedo of the surface times the light of the lights of SDFGI (see bblight_rt_direct_light).
-						vec3 albedo = ray_query_surface(rt_geometry, rt_primitive, rt_bary, 3.0).rgb;
+						vec3 albedo;
+						vec3 emission;
+						bblight_rt_surface(rt_geometry, rt_primitive, rt_bary, albedo, emission);
 						float cell_world = 1.0 / cascades.data[hit_cascade].to_cell;
-						light.rgb = albedo * bblight_rt_direct_light(rt_hit_world, rt_hit_normal_world, uint(params.scroll.z), params.y_mult, 0.05 * cell_world);
+						light.rgb = albedo * bblight_rt_direct_light(rt_hit_world, rt_hit_normal_world, uint(params.scroll.z), params.y_mult, 0.05 * cell_world) + emission;
 					}
 #endif
 					light.a = 1.0;

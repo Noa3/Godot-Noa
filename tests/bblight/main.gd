@@ -45,6 +45,8 @@ extends Node3D
 #   --sky=<f>         scale of the sky's light (default 1; 0 = a black sky): with --nosun the image then only holds what BBLight and the ambient light add
 #   --dumpenv         writes everything that sets the brightness (Environment, camera attributes, viewport and rendering settings, engine version) to
 #                     user://env_dump.txt and prints it, to compare two builds with diff
+#   --react=<lamp|move>  reaction test: lamp = an omni lamp is switched on, move = a red box jumps next to a wall; prints the image value every 4 frames and the
+#                     frames until it has settled (90 % of the final value). Use with --nosun for lamp. Compare --rt=2 --rtshade=0 with --rtshade=1
 #   --sweep=<s>       move the box from x=-6 to x=+6 over <s> seconds, one picture per second (--out is then a prefix)
 
 var thick := 0.3
@@ -112,6 +114,7 @@ func _ready() -> void:
 	var seconds := 20.0
 	var dyn := 0
 	var sweep := 0.0
+	var react := ""
 	var sky_scale := 1.0
 	var dumpenv := false
 	var debugdraw := ""
@@ -203,6 +206,8 @@ func _ready() -> void:
 			dumpenv = true
 		elif a.begins_with("--sweep="):
 			sweep = float(a.substr(8))
+		elif a.begins_with("--react="):
+			react = a.substr(8)
 
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/enabled", bb == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/quality", quality)
@@ -355,6 +360,29 @@ func _ready() -> void:
 		var t0 := Time.get_ticks_msec()
 		while (Time.get_ticks_msec() - t0) / 1000.0 < seconds:
 			await get_tree().process_frame
+	var react_lamp: OmniLight3D = null
+	var react_box: MeshInstance3D = null
+	if react != "":
+		react_lamp = OmniLight3D.new()
+		react_lamp.position = Vector3(1.5, 2.4, -1.5)
+		react_lamp.omni_range = 9.0
+		# Almost no direct light, so the image only shows what the lamp adds through the global illumination.
+		react_lamp.light_energy = 0.002 if react == "lamp" else 3.0
+		react_lamp.light_indirect_energy = 40.0 if react == "lamp" else 1.0
+		react_lamp.shadow_enabled = true
+		react_lamp.visible = react != "lamp"
+		add_child(react_lamp)
+		if react == "move":
+			react_box = MeshInstance3D.new()
+			var rbm := BoxMesh.new()
+			rbm.size = Vector3(1.6, 1.6, 1.6)
+			react_box.mesh = rbm
+			var rmat := StandardMaterial3D.new()
+			rmat.albedo_color = Color(0.9, 0.03, 0.03)
+			react_box.material_override = rmat
+			react_box.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+			react_box.position = Vector3(1.0, 0.8, 2.4) # starts in the middle of the room, far from the back wall
+			add_child(react_box)
 	for i in frames:
 		await get_tree().process_frame
 	if sweep > 0.0 and dyn_obj != null:
@@ -366,6 +394,32 @@ func _ready() -> void:
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(out.replace(".png", "") + "_" + str(k) + ".png")
+	if react != "":
+		# The event: the lamp goes on, or the red box jumps next to the back wall. The image value is read before it and then every 4 frames.
+		await RenderingServer.frame_post_draw
+		var base := _react_value(react)
+		if react == "lamp":
+			react_lamp.visible = true
+		else:
+			react_box.position = Vector3(-2.0, 0.8, -1.5)
+		var series: Array[float] = []
+		for k in 40:
+			for i in 4:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			series.append(_react_value(react))
+		var final_v: float = series[series.size() - 1]
+		var settled := -1
+		for k in series.size():
+			if absf(series[k] - base) >= 0.9 * absf(final_v - base):
+				settled = (k + 1) * 4
+				break
+		var line := ""
+		for k in series.size():
+			if k % 4 == 3:
+				line += " " + str(snappedf(series[k], 0.0001))
+		print("REACT ", react, " before=", snappedf(base, 0.0001), " series(every 16 frames):", line)
+		print("REACT_SETTLED frames=", settled, " before=", snappedf(base, 0.0001), " final=", snappedf(final_v, 0.0001), " first=", snappedf(series[0], 0.0001))
 	await RenderingServer.frame_post_draw
 	# Average GPU time of the last frames (only a rough guide on software Vulkan).
 	var vp := get_viewport().get_viewport_rid()
@@ -395,6 +449,22 @@ func _ready() -> void:
 	if level >= 0:
 		print("LEVEL ", level, " tier ", RenderQuality.get_gi_tier(), " bblight=", ProjectSettings.get_setting("rendering/global_illumination/bblight/enabled"), "/", ProjectSettings.get_setting("rendering/global_illumination/bblight/quality"), " gpu ms ", RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()))
 	get_tree().quit()
+
+
+# Image value of the reaction test: mean luma (lamp) or mean redness of the walls and ceiling (upper 60 % of the image, without the red box itself) (move).
+func _react_value(p_kind: String) -> float:
+	var ri := get_viewport().get_texture().get_image()
+	ri.resize(32, 18, Image.INTERPOLATE_BILINEAR)
+	var v := 0.0
+	for y in 18:
+		for x in 32:
+			var rc := ri.get_pixel(x, y)
+			if p_kind == "lamp":
+				v += rc.r * 0.2126 + rc.g * 0.7152 + rc.b * 0.0722
+			else:
+				var red := rc.r - 0.5 * (rc.g + rc.b)
+				v += red if (red < 0.1 and y < 11) else 0.0
+	return v / (32.0 * 18.0)
 
 
 # Everything that decides how bright the picture is, one "name = value" line each, sorted, so that two builds can be compared with diff.

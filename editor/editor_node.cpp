@@ -4337,6 +4337,7 @@ void EditorNode::_streaming_convert_auto_pass() {
 void EditorNode::_tool_menu_option(int p_idx) {
 	switch (tool_menu->get_item_id(p_idx)) {
 		case TOOLS_ORPHAN_RESOURCES: {
+			ensure_dialog_in_tree(orphan_resources);
 			orphan_resources->show();
 		} break;
 		case TOOLS_BUILD_PROFILE_MANAGER: {
@@ -9563,7 +9564,7 @@ EditorNode::EditorNode() {
 	save_accept->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_menu_option).bind((int)MenuOptions::SCENE_SAVE_AS_SCENE));
 
 	project_export = memnew(ProjectExportDialog);
-	gui_base->add_child(project_export);
+	_add_lazy_dialog(project_export);
 	StartupTimeline::mark("editor_ctor dialog: project_export");
 
 	dependency_error = memnew(DependencyErrorDialog);
@@ -9580,7 +9581,7 @@ EditorNode::EditorNode() {
 	StartupTimeline::mark("editor_ctor dialog: project_settings_editor");
 
 	scene_import_settings = memnew(SceneImportSettingsDialog);
-	gui_base->add_child(scene_import_settings);
+	_add_lazy_dialog(scene_import_settings);
 	StartupTimeline::mark("editor_ctor dialog: scene_import_settings");
 
 	audio_stream_import_settings = memnew(AudioStreamImportSettingsDialog);
@@ -9943,7 +9944,7 @@ EditorNode::EditorNode() {
 	gui_base->add_child(native_shader_source_visualizer);
 
 	orphan_resources = memnew(OrphanResourcesDialog);
-	gui_base->add_child(orphan_resources);
+	_add_lazy_dialog(orphan_resources);
 
 	streaming_convert_dialog = memnew(GodotNoaStreamingConvertDialog);
 	gui_base->add_child(streaming_convert_dialog);
@@ -10499,7 +10500,27 @@ EditorNode::EditorNode() {
 	}
 }
 
+void EditorNode::_add_lazy_dialog(Window *p_dialog) {
+	// Not added to the tree: a dialog's widgets cost about 0.1 ms per node to enter it, which the user waits for at start.
+	lazy_dialogs.push_back(p_dialog);
+}
+
+void EditorNode::ensure_dialog_in_tree(Window *p_dialog) {
+	if (!p_dialog || p_dialog->is_inside_tree() || p_dialog->get_parent()) {
+		return;
+	}
+	STARTUP_SCOPE(lazy_scope, "editor.lazy_dialog.enter_tree");
+	gui_base->add_child(p_dialog);
+}
+
 EditorNode::~EditorNode() {
+	for (Window *dialog : lazy_dialogs) {
+		if (!dialog->get_parent()) {
+			memdelete(dialog);
+		}
+	}
+	lazy_dialogs.clear();
+
 	if (blazium_module_menu) {
 		memdelete(blazium_module_menu);
 		blazium_module_menu = nullptr;

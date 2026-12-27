@@ -29,8 +29,10 @@
 
 #pragma once
 
+#include "core/io/image.h"
 #include "core/templates/hash_set.h"
 #include "editor/export/editor_export_plugin.h"
+#include "editor/export/godot_noa_texture_scale.h"
 
 // Godot-Noa: export option "Convert Grey Textures". A lossless texture whose three colour channels are always equal
 // (an ambient occlusion, roughness or depth map saved as RGB) is stored as a one channel texture in the export copy.
@@ -49,16 +51,34 @@ public:
 	// What the scan of the project found out about how textures are used.
 	struct Usage {
 		HashSet<String> linear; // Assigned to a linear slot of a BaseMaterial3D.
-		HashSet<String> other; // Used any other way (colour slot, node, array, binary resource, ...).
+		HashSet<String> normal; // Assigned to the normal map slot.
+		HashSet<String> colour; // Assigned to a colour slot (albedo, emission, detail albedo).
+		HashSet<String> other; // Used any other way (node, array, binary resource, ...).
 		String loose_text; // Scripts, shaders and settings: any mention of a texture there keeps it as it is.
 	};
 
-	// True when the slot of a StandardMaterial3D / ORMMaterial3D is read as linear data (no sRGB decoding).
+	enum UseKind {
+		USE_UNKNOWN,
+		USE_LINEAR,
+		USE_NORMAL,
+		USE_COLOUR,
+	};
+
+	// How a slot of a StandardMaterial3D / ORMMaterial3D reads its texture (USE_UNKNOWN for slots that are not listed).
+	static UseKind slot_kind(const String &p_material_type, const String &p_property);
+	// True when the slot is read as linear data (no sRGB decoding).
 	static bool is_linear_slot(const String &p_material_type, const String &p_property);
 	// Reads the references out of a text resource or scene and adds them to r_usage.
 	static void scan_text_resource(const String &p_text, Usage &r_usage);
+	// Reads every text resource, scene, script and imported scene of the project (res://) into r_usage.
+	static void scan_project(const String &p_dir, int p_depth, Usage &r_usage);
 	// Whether the project may read p_path as anything but linear data.
 	static bool is_only_linear(const Usage &p_usage, const String &p_path);
+	// How the project reads p_path, if it reads it in exactly one known way, else USE_UNKNOWN. r_reason says why not.
+	static UseKind use_kind(const Usage &p_usage, const String &p_path, String &r_reason);
+	// A texture file in the format the texture loader hands to the graphics card, with every mip level. Empty with a
+	// reason when it can't be decoded (VRAM compressed, Basis Universal, damaged).
+	static Ref<Image> decode_ctex(const Vector<uint8_t> &p_data, const GodotNoaTextureScalePlugin::CtexInfo &p_info, String &r_reason);
 
 	// Returns the converted .ctex, or an empty vector (and a reason) when the texture is not grey or can't be converted.
 	// r_vram_before / r_vram_after are the bytes the graphics card needs for the picture.
@@ -77,6 +97,9 @@ private:
 	struct Stats {
 		Vector<Item> items;
 		HashMap<String, int> skipped;
+		// Grey textures that were left alone because of how the project uses them, by reason. Converting them would
+		// save graphics memory, so the developer can see what could be gained.
+		HashMap<String, Vector<Item>> held_back;
 	};
 
 	bool enabled = false;
@@ -84,7 +107,6 @@ private:
 	Usage usage;
 	Stats stats;
 
-	void _scan_project(const String &p_dir, int p_depth);
 	bool _is_excluded(const String &p_source_path) const;
 
 protected:

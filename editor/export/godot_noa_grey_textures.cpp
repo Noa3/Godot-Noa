@@ -46,11 +46,11 @@ static constexpr int CTEX_FORMAT_AT = 48;
 static constexpr int64_t MAX_SCANNED_FILE = 16 * 1024 * 1024;
 static constexpr int MAX_REPORTED = 25;
 
-bool GodotNoaGreyTexturesPlugin::is_linear_slot(const String &p_material_type, const String &p_property) {
+GodotNoaGreyTexturesPlugin::UseKind GodotNoaGreyTexturesPlugin::slot_kind(const String &p_material_type, const String &p_property) {
 	if (p_material_type != "StandardMaterial3D" && p_material_type != "ORMMaterial3D") {
-		return false;
+		return USE_UNKNOWN;
 	}
-	// The colour slots (albedo, emission, detail albedo) and the packed or vector maps (ORM, normal) are not in the list.
+	// Not listed: the packed ORM texture, the bent normal map, the detail normal map, the transmittance and backlight maps.
 	static const char *linear_slots[] = {
 		"metallic_texture",
 		"roughness_texture",
@@ -66,10 +66,20 @@ bool GodotNoaGreyTexturesPlugin::is_linear_slot(const String &p_material_type, c
 	};
 	for (int i = 0; linear_slots[i]; i++) {
 		if (p_property == linear_slots[i]) {
-			return true;
+			return USE_LINEAR;
 		}
 	}
-	return false;
+	if (p_property == "normal_texture") {
+		return USE_NORMAL;
+	}
+	if (p_property == "albedo_texture" || p_property == "emission_texture" || p_property == "detail_albedo") {
+		return USE_COLOUR;
+	}
+	return USE_UNKNOWN;
+}
+
+bool GodotNoaGreyTexturesPlugin::is_linear_slot(const String &p_material_type, const String &p_property) {
+	return slot_kind(p_material_type, p_property) == USE_LINEAR;
 }
 
 // The value of key="..." in a section header like [ext_resource type="Texture2D" path="res://a.png" id="1"].
@@ -137,17 +147,26 @@ void GodotNoaGreyTexturesPlugin::scan_text_resource(const String &p_text, Usage 
 				continue;
 			}
 			// "property = ExtResource("id")" and nothing else on the line is an assignment to a slot.
-			bool linear = false;
+			UseKind kind = USE_UNKNOWN;
 			if (count == 1 && line.ends_with(marker + id + "\")")) {
 				const int eq = line.find(" = ");
 				if (eq > 0 && eq + 3 == at) {
-					linear = is_linear_slot(section_type, line.substr(0, eq));
+					kind = slot_kind(section_type, line.substr(0, eq));
 				}
 			}
-			if (linear) {
-				r_usage.linear.insert(ids[id]);
-			} else {
-				r_usage.other.insert(ids[id]);
+			switch (kind) {
+				case USE_LINEAR:
+					r_usage.linear.insert(ids[id]);
+					break;
+				case USE_NORMAL:
+					r_usage.normal.insert(ids[id]);
+					break;
+				case USE_COLOUR:
+					r_usage.colour.insert(ids[id]);
+					break;
+				default:
+					r_usage.other.insert(ids[id]);
+					break;
 			}
 		}
 	}
@@ -159,21 +178,40 @@ static bool _mentions_folder(const String &p_text, const String &p_folder) {
 	return p_text.contains(p_folder + "\"") || p_text.contains(p_folder + "'") || p_text.contains(bare + "\"") || p_text.contains(bare + "'");
 }
 
-bool GodotNoaGreyTexturesPlugin::is_only_linear(const Usage &p_usage, const String &p_path) {
-	if (!p_usage.linear.has(p_path) || p_usage.other.has(p_path)) {
-		return false;
+GodotNoaGreyTexturesPlugin::UseKind GodotNoaGreyTexturesPlugin::use_kind(const Usage &p_usage, const String &p_path, String &r_reason) {
+	const bool linear = p_usage.linear.has(p_path);
+	const bool normal = p_usage.normal.has(p_path);
+	const bool colour = p_usage.colour.has(p_path);
+	if (!linear && !normal && !colour) {
+		r_reason = p_usage.other.has(p_path) ? "used by a node, shader or imported model, not by a material slot" : "not assigned to a material slot in a text resource";
+		return USE_UNKNOWN;
+	}
+	if (p_usage.other.has(p_path)) {
+		r_reason = "also used by a node, shader or imported model";
+		return USE_UNKNOWN;
+	}
+	if (int(linear) + int(normal) + int(colour) > 1) {
+		r_reason = "used both as colour and as data";
+		return USE_UNKNOWN;
 	}
 	if (p_usage.loose_text.contains(p_path) || p_usage.loose_text.contains(p_path.get_file())) {
-		return false;
+		r_reason = "named in a script or other text file";
+		return USE_UNKNOWN;
 	}
 	String folder = p_path.get_base_dir();
 	while (folder.length() > String("res://").length()) {
 		if (_mentions_folder(p_usage.loose_text, folder.path_join(""))) {
-			return false;
+			r_reason = "its folder is built in a script";
+			return USE_UNKNOWN;
 		}
 		folder = folder.get_base_dir();
 	}
-	return true;
+	return linear ? USE_LINEAR : (normal ? USE_NORMAL : USE_COLOUR);
+}
+
+bool GodotNoaGreyTexturesPlugin::is_only_linear(const Usage &p_usage, const String &p_path) {
+	String reason;
+	return use_kind(p_usage, p_path, reason) == USE_LINEAR;
 }
 
 static int64_t _chain_bytes(int p_width, int p_height, int p_levels, int p_bytes_per_pixel) {
@@ -202,6 +240,74 @@ static bool _is_grey(const uint8_t *p_pixels, int64_t p_count, int p_channels, b
 	return true;
 }
 
+Ref<Image> GodotNoaGreyTexturesPlugin::decode_ctex(const Vector<uint8_t> &p_data, const GodotNoaTextureScalePlugin::CtexInfo &p_info, String &r_reason) {
+	const Image::Format format = Image::Format(p_info.format);
+	const int levels = p_info.mipmaps + 1;
+	if (Image::is_format_compressed(format)) {
+		r_reason = "already VRAM compressed";
+		return Ref<Image>();
+	}
+	if (p_info.data_format == CompressedTexture2D::DATA_FORMAT_IMAGE) {
+		const int64_t size = Image::get_image_data_size(p_info.width, p_info.height, format, p_info.mipmaps > 0);
+		if (CTEX_DATA_START + size > p_data.size()) {
+			r_reason = "damaged file";
+			return Ref<Image>();
+		}
+		Vector<uint8_t> raw;
+		raw.resize(size);
+		memcpy(raw.ptrw(), p_data.ptr() + CTEX_DATA_START, size);
+		Ref<Image> img = Image::create_from_data(p_info.width, p_info.height, p_info.mipmaps > 0, format, raw);
+		if (img.is_null() || img->is_empty()) {
+			r_reason = "can't read the picture";
+			return Ref<Image>();
+		}
+		return img;
+	}
+	if (p_info.data_format != CompressedTexture2D::DATA_FORMAT_PNG && p_info.data_format != CompressedTexture2D::DATA_FORMAT_WEBP) {
+		r_reason = "not a lossless texture";
+		return Ref<Image>();
+	}
+	// One picture per level, stored one after the other; the loader joins them like this.
+	Vector<uint8_t> joined;
+	int64_t at = CTEX_DATA_START;
+	for (int i = 0; i < levels; i++) {
+		if (at + 4 > p_data.size()) {
+			r_reason = "damaged file";
+			return Ref<Image>();
+		}
+		const int64_t size = decode_uint32(p_data.ptr() + at);
+		if (at + 4 + size > p_data.size()) {
+			r_reason = "damaged file";
+			return Ref<Image>();
+		}
+		Vector<uint8_t> blob;
+		blob.resize(size);
+		memcpy(blob.ptrw(), p_data.ptr() + at + 4, size);
+		at += 4 + size;
+		Ref<Image> img;
+		if (p_info.data_format == CompressedTexture2D::DATA_FORMAT_PNG && Image::png_unpacker) {
+			img = Image::png_unpacker(blob);
+		} else if (p_info.data_format == CompressedTexture2D::DATA_FORMAT_WEBP && Image::webp_unpacker) {
+			img = Image::webp_unpacker(blob);
+		}
+		if (img.is_null() || img->is_empty() || img->is_compressed()) {
+			r_reason = "can't read the picture";
+			return Ref<Image>();
+		}
+		// What the texture loader does with it.
+		if (img->get_format() != format) {
+			img->convert(format);
+		}
+		joined.append_array(img->get_data());
+	}
+	Ref<Image> result = Image::create_from_data(p_info.width, p_info.height, p_info.mipmaps > 0, format, joined);
+	if (result.is_null() || result->is_empty()) {
+		r_reason = "can't read the picture";
+		return Ref<Image>();
+	}
+	return result;
+}
+
 Vector<uint8_t> GodotNoaGreyTexturesPlugin::convert_ctex(const Vector<uint8_t> &p_data, String &r_reason, int64_t &r_vram_before, int64_t &r_vram_after) {
 	GodotNoaTextureScalePlugin::CtexInfo info;
 	if (!GodotNoaTextureScalePlugin::read_ctex_info(p_data, info)) {
@@ -217,86 +323,31 @@ Vector<uint8_t> GodotNoaGreyTexturesPlugin::convert_ctex(const Vector<uint8_t> &
 	const int levels = info.mipmaps + 1;
 
 	// Every level, in the format the texture is loaded in.
-	Vector<Ref<Image>> images;
-	if (info.data_format == CompressedTexture2D::DATA_FORMAT_IMAGE) {
-		const int64_t size = Image::get_image_data_size(info.width, info.height, format, info.mipmaps > 0);
-		if (CTEX_DATA_START + size > p_data.size()) {
-			r_reason = "damaged file";
-			return Vector<uint8_t>();
-		}
-		Vector<uint8_t> raw;
-		raw.resize(size);
-		memcpy(raw.ptrw(), p_data.ptr() + CTEX_DATA_START, size);
-		Ref<Image> img = Image::create_from_data(info.width, info.height, info.mipmaps > 0, format, raw);
-		if (img.is_null() || img->is_empty()) {
-			r_reason = "can't read the picture";
-			return Vector<uint8_t>();
-		}
-		images.push_back(img);
-	} else if (info.data_format == CompressedTexture2D::DATA_FORMAT_PNG || info.data_format == CompressedTexture2D::DATA_FORMAT_WEBP) {
-		int64_t at = CTEX_DATA_START;
-		for (int i = 0; i < levels; i++) {
-			if (at + 4 > p_data.size()) {
-				r_reason = "damaged file";
-				return Vector<uint8_t>();
-			}
-			const int64_t size = decode_uint32(p_data.ptr() + at);
-			if (at + 4 + size > p_data.size()) {
-				r_reason = "damaged file";
-				return Vector<uint8_t>();
-			}
-			Vector<uint8_t> blob;
-			blob.resize(size);
-			memcpy(blob.ptrw(), p_data.ptr() + at + 4, size);
-			at += 4 + size;
-			Ref<Image> img;
-			if (info.data_format == CompressedTexture2D::DATA_FORMAT_PNG && Image::png_unpacker) {
-				img = Image::png_unpacker(blob);
-			} else if (info.data_format == CompressedTexture2D::DATA_FORMAT_WEBP && Image::webp_unpacker) {
-				img = Image::webp_unpacker(blob);
-			}
-			if (img.is_null() || img->is_empty() || img->is_compressed()) {
-				r_reason = "can't read the picture";
-				return Vector<uint8_t>();
-			}
-			// What the texture loader does with it.
-			if (img->get_format() != format) {
-				img->convert(format);
-			}
-			images.push_back(img);
-		}
-	} else {
-		r_reason = "not a lossless texture";
+	Ref<Image> img = decode_ctex(p_data, info, r_reason);
+	if (img.is_null()) {
 		return Vector<uint8_t>();
 	}
-
+	const Vector<uint8_t> original = img->get_data();
 	bool alpha_used = false;
-	for (const Ref<Image> &img : images) {
-		const Vector<uint8_t> data = img->get_data();
-		if (!_is_grey(data.ptr(), data.size() / channels, channels, alpha_used)) {
-			r_reason = "colour channels differ";
-			return Vector<uint8_t>();
-		}
+	if (!_is_grey(original.ptr(), original.size() / channels, channels, alpha_used)) {
+		r_reason = "colour channels differ";
+		return Vector<uint8_t>();
 	}
 	const Image::Format target = alpha_used ? Image::FORMAT_LA8 : Image::FORMAT_L8;
 
 	// Prove it: converting back to the original format must give back every byte.
-	Vector<Ref<Image>> converted;
-	for (const Ref<Image> &img : images) {
-		Ref<Image> small = img->duplicate();
-		small->convert(target);
-		Ref<Image> back = small->duplicate();
-		back->convert(format);
-		if (back->get_data() != img->get_data()) {
-			r_reason = "would not be bit-identical";
-			return Vector<uint8_t>();
-		}
-		converted.push_back(small);
+	Ref<Image> small = img->duplicate();
+	small->convert(target);
+	Ref<Image> back = small->duplicate();
+	back->convert(format);
+	if (back->get_data() != original) {
+		r_reason = "would not be bit-identical";
+		return Vector<uint8_t>();
 	}
 
 	Vector<uint8_t> out;
 	if (info.data_format == CompressedTexture2D::DATA_FORMAT_IMAGE) {
-		const Vector<uint8_t> raw = converted[0]->get_data();
+		const Vector<uint8_t> raw = small->get_data();
 		out.resize(CTEX_DATA_START + raw.size());
 		memcpy(out.ptrw(), p_data.ptr(), CTEX_DATA_START);
 		memcpy(out.ptrw() + CTEX_DATA_START, raw.ptr(), raw.size());
@@ -324,7 +375,7 @@ String GodotNoaGreyTexturesPlugin::_get_export_option_warning(const Ref<EditorEx
 	return String();
 }
 
-void GodotNoaGreyTexturesPlugin::_scan_project(const String &p_dir, int p_depth) {
+void GodotNoaGreyTexturesPlugin::scan_project(const String &p_dir, int p_depth, Usage &r_usage) {
 	if (p_depth > 32) {
 		return;
 	}
@@ -368,7 +419,7 @@ void GodotNoaGreyTexturesPlugin::_scan_project(const String &p_dir, int p_depth)
 				path = ResourceUID::get_singleton()->has_id(id) ? ResourceUID::get_singleton()->get_id_path(id) : String();
 			}
 			if (!path.is_empty()) {
-				usage.other.insert(path);
+				r_usage.other.insert(path);
 			}
 		}
 	};
@@ -386,7 +437,7 @@ void GodotNoaGreyTexturesPlugin::_scan_project(const String &p_dir, int p_depth)
 		if (in_list(text_resource_extensions, ext)) {
 			const String text = FileAccess::get_file_as_string(file);
 			if (text.begins_with("[gd_")) {
-				scan_text_resource(text, usage);
+				scan_text_resource(text, r_usage);
 			} else {
 				add_dependencies(file);
 			}
@@ -399,12 +450,12 @@ void GodotNoaGreyTexturesPlugin::_scan_project(const String &p_dir, int p_depth)
 		if (in_list(loose_extensions, ext)) {
 			Ref<FileAccess> f = FileAccess::open(file, FileAccess::READ);
 			if (f.is_valid() && int64_t(f->get_length()) <= MAX_SCANNED_FILE) {
-				usage.loose_text += f->get_as_text() + "\n";
+				r_usage.loose_text += f->get_as_text() + "\n";
 			}
 		}
 	}
 	for (const String &dir : dirs) {
-		_scan_project(dir, p_depth + 1);
+		scan_project(dir, p_depth + 1, r_usage);
 	}
 }
 
@@ -444,7 +495,7 @@ void GodotNoaGreyTexturesPlugin::_export_begin(const HashSet<String> &p_features
 	}
 	enabled = true;
 	exclude = _split_patterns(String(preset->get(OPTION_EXCLUDE)));
-	_scan_project("res://", 0);
+	scan_project("res://", 0, usage);
 }
 
 Vector<uint8_t> GodotNoaGreyTexturesPlugin::_convert_imported_file(const String &p_source_path, const String &p_imported_path, const Ref<ConfigFile> &p_import_config, const Vector<uint8_t> &p_data, const HashSet<String> &p_features) {
@@ -465,9 +516,12 @@ Vector<uint8_t> GodotNoaGreyTexturesPlugin::_convert_imported_file(const String 
 		stats.skipped["in the exclude list"]++;
 		return p_data;
 	}
-	if (!is_only_linear(usage, p_source_path)) {
-		stats.skipped["not known to be read as linear data"]++;
-		return p_data;
+	String held_back_reason;
+	const UseKind kind = use_kind(usage, p_source_path, held_back_reason);
+	if (kind == USE_COLOUR) {
+		held_back_reason = "read as a colour (sRGB) by a material";
+	} else if (kind == USE_NORMAL) {
+		held_back_reason = "used as a normal map";
 	}
 
 	String reason;
@@ -475,7 +529,20 @@ Vector<uint8_t> GodotNoaGreyTexturesPlugin::_convert_imported_file(const String 
 	int64_t vram_after = 0;
 	Vector<uint8_t> out = convert_ctex(p_data, reason, vram_before, vram_after);
 	if (out.is_empty()) {
+		// Not grey (or not readable): nothing to gain, nothing to report.
 		stats.skipped[reason]++;
+		return p_data;
+	}
+	if (kind != USE_LINEAR) {
+		// It is grey, but not known to be read as linear data: leave it, and tell what it would have saved.
+		Item held;
+		held.path = p_source_path;
+		held.width = info.width;
+		held.height = info.height;
+		held.file_before = held.file_after = p_data.size();
+		held.vram_before = vram_before;
+		held.vram_after = vram_after;
+		stats.held_back[held_back_reason].push_back(held);
 		return p_data;
 	}
 	Item item;
@@ -529,6 +596,22 @@ void GodotNoaGreyTexturesPlugin::_export_end() {
 		}
 		if (items.size() > MAX_REPORTED) {
 			report += "\n  " + vformat(TTR("... and %d more."), items.size() - MAX_REPORTED);
+		}
+	}
+	if (!stats.held_back.is_empty()) {
+		report += "\n" + TTR("Grey textures left as they were (they could be stored as one channel if the project read them as linear data):");
+		for (const KeyValue<String, Vector<Item>> &kv : stats.held_back) {
+			int64_t saved = 0;
+			for (const Item &item : kv.value) {
+				saved += item.vram_before - item.vram_after;
+			}
+			report += vformat("\n  %d x %s (%s of graphics memory)", kv.value.size(), kv.key, _format_size(saved));
+			for (int i = 0; i < MIN(5, kv.value.size()); i++) {
+				report += "\n    " + kv.value[i].path;
+			}
+			if (kv.value.size() > 5) {
+				report += "\n    " + vformat(TTR("... and %d more."), kv.value.size() - 5);
+			}
 		}
 	}
 	if (!stats.skipped.is_empty()) {

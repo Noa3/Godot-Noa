@@ -2,10 +2,11 @@
 /*  geometry_patch.cpp                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -29,17 +30,17 @@
 
 #include "geometry_generator.h"
 
-#include "modules/trenchbroom/fgd/blazium_fgd_solid_class.h"
-#include "modules/trenchbroom/trenchbroom_map_settings.h"
-#include "modules/trenchbroom/util/trenchbroom_util.h"
-
 #include "core/math/convex_hull.h"
 #include "core/math/geometry_3d.h"
+#include "core/templates/local_vector.h"
 #include "scene/resources/3d/concave_polygon_shape_3d.h"
 #include "scene/resources/3d/convex_polygon_shape_3d.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh.h"
-#include "core/templates/local_vector.h"
+
+#include "modules/trenchbroom/fgd/blazium_fgd_solid_class.h"
+#include "modules/trenchbroom/trenchbroom_map_settings.h"
+#include "modules/trenchbroom/util/trenchbroom_util.h"
 
 void TrenchbroomGeometryGenerator::create_patch_mesh(const LocalVector<PatchData> &p_patches, Ref<ArrayMesh> p_mesh, EntityData &p_entity, const BlaziumFGDSolidClass *p_def, PackedVector3Array &r_concave_vertices, Vector<Vector3> &r_convex_points) {
 	ERR_FAIL_NULL(map_settings);
@@ -64,6 +65,11 @@ void TrenchbroomGeometryGenerator::create_patch_mesh(const LocalVector<PatchData
 		const int control_width = patch.size[0];
 		const int control_height = patch.size[1];
 		if (control_width < 2 || control_height < 2) {
+			continue;
+		}
+		// The size comes from the file: it has to match the control points that were read, and stay in a sane range.
+		if (control_width > 256 || control_height > 256 || (int64_t)control_width * control_height > patch.points.size()) {
+			ERR_PRINT(vformat("Invalid patch size %d x %d for %d control points, skipping the patch.", control_width, control_height, patch.points.size()));
 			continue;
 		}
 

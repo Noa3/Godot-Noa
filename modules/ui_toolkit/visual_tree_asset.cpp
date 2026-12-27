@@ -30,6 +30,8 @@
 
 #include "visual_tree_asset.h"
 
+#include "ui_binding.h"
+#include "ui_list_view.h"
 #include "ui_style_engine.h"
 
 #include "core/io/resource_loader.h"
@@ -228,7 +230,7 @@ static void _hook_states(Control *p_control, VisualElement *p_state_root) {
 
 // Creates the Godot control for one UXML tag. p_content receives the control that takes the children (usually the
 // element itself; for ScrollView and Foldout an inner VisualElement).
-static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const String &p_tag, const HashMap<String, String> &p_attrs, Control *&r_content, Vector<String> &r_warnings) {
+static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const String &p_tag, const HashMap<String, String> &p_attrs, Control *&r_content, Vector<String> &r_warnings, const String &p_base_dir) {
 	auto attr = [&](const String &p_name, const String &p_default = String()) {
 		HashMap<String, String>::ConstIterator it = p_attrs.find(p_name);
 		return it == p_attrs.end() ? p_default : it->value;
@@ -336,6 +338,33 @@ static Control *_create_for_tag(const VisualTreeAsset::Node &p_node, const Strin
 		sc->add_child(content);
 		r_content = content;
 		c = sc;
+	} else if (p_tag == "ListView") {
+		ListView *lv = memnew(ListView);
+		lv->set_fixed_item_height(attr("fixed-item-height", "22").to_float());
+		const String selection = attr("selection-type", "Single").to_lower();
+		lv->set_selection_type(selection == "none" ? ListView::SELECTION_NONE : (selection == "multiple" ? ListView::SELECTION_MULTIPLE : ListView::SELECTION_SINGLE));
+		lv->set_show_alternating_row_backgrounds(attr("show-alternating-row-backgrounds", "None").to_lower() != "none");
+		if (has("item-template")) {
+			const String path = resolve_asset_path(attr("item-template"), p_base_dir);
+			Ref<VisualTreeAsset> item_asset;
+			if (ResourceLoader::exists(path)) {
+				item_asset = ResourceLoader::load(path, "VisualTreeAsset");
+			}
+			if (item_asset.is_valid()) {
+				lv->set_item_template(item_asset);
+			} else {
+				r_warnings.push_back(vformat("ListView item-template '%s' not found", path));
+			}
+		}
+		if (attr("virtualization-method", "FixedHeight").to_lower() == "dynamicheight") {
+			r_warnings.push_back("ListView virtualization-method DynamicHeight is not supported; rows use fixed-item-height");
+		}
+		for (const char *unsupported : { "reorderable", "show-add-remove-footer", "show-foldout-header" }) {
+			if (has(unsupported) && _attr_bool(attr(unsupported), false)) {
+				r_warnings.push_back(vformat("The '%s' attribute of ListView is not supported yet", unsupported));
+			}
+		}
+		c = lv;
 	} else if (p_tag == "Image") {
 		TextureRect *tr = memnew(TextureRect);
 		const String source = attr("image", attr("sprite", attr("src")));
@@ -392,7 +421,7 @@ Control *VisualTreeAsset::_build_element(int p_index, Control *p_parent_content,
 
 	Control *content = nullptr;
 	Vector<String> warnings;
-	Control *c = _create_for_tag(node, node.tag, attrs, content, warnings);
+	Control *c = _create_for_tag(node, node.tag, attrs, content, warnings, base_dir);
 	for (const String &w : warnings) {
 		_report(w, node.line);
 	}
@@ -429,6 +458,21 @@ Control *VisualTreeAsset::_build_element(int p_index, Control *p_parent_content,
 		}
 		Element::set_state_bit(c, STATE_DISABLED, true);
 	}
+	if (attrs.has("data-source-path")) {
+		Binding::set_data_source_path(c, attrs["data-source-path"]);
+	}
+	if (attrs.has("data-source")) {
+		const String source_path = resolve_asset_path(attrs["data-source"], base_dir);
+		Ref<Resource> source_resource;
+		if (ResourceLoader::exists(source_path)) {
+			source_resource = ResourceLoader::load(source_path);
+		}
+		if (source_resource.is_valid()) {
+			Binding::set_data_source(c, source_resource);
+		} else {
+			_report(vformat("data-source '%s' not found", source_path), node.line);
+		}
+	}
 	if (attrs.has("binding-path")) {
 		c->set_meta("_uitk_binding_path", attrs["binding-path"]);
 	}
@@ -460,6 +504,24 @@ void VisualTreeAsset::_build_children(int p_index, Control *p_parent_element, Co
 			}
 			Element::add_style_sheet(p_parent_element, sheet);
 		} else if (n.tag == "Template" || n.tag == "AttributeOverrides") {
+			continue;
+		} else if (n.tag == "Bindings") {
+			for (int binding_index : n.children) {
+				const Node &b = nodes[binding_index];
+				if (b.tag != "DataBinding") {
+					_report(vformat("Element <%s> inside <Bindings> is not supported", b.tag), b.line);
+					continue;
+				}
+				const String property = b.get_attribute("property");
+				if (property.is_empty()) {
+					_report("<DataBinding> needs a 'property' attribute", b.line);
+					continue;
+				}
+				if (!b.get_attribute("source-to-ui-converters").is_empty() || !b.get_attribute("ui-to-source-converters").is_empty()) {
+					_report("Binding converters in UXML are not supported; use UIBinding.add_binding with callables", b.line);
+				}
+				Binding::add_binding(p_parent_element, property, b.get_attribute("data-source-path"), Binding::mode_from_string(b.get_attribute("binding-mode")));
+			}
 			continue;
 		} else if (n.tag == "Instance") {
 			const String template_name = n.get_attribute("template");

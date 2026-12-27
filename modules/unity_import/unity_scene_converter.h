@@ -92,6 +92,8 @@ private:
 	void _add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name);
 	void _resolve_pending_links();
 	HashMap<String, Ref<Material>> material_cache;
+	HashMap<String, Ref<Resource>> panel_settings_cache; // PanelSettings asset guid -> converted resource
+	void _add_ui_document(const Dictionary &p_data, const String &p_name, Node3D *&r_primary);
 	bool camera_made_current = false;
 
 	HashSet<String> *warnings = nullptr;

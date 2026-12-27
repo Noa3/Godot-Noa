@@ -30,8 +30,10 @@
 
 #include "register_types.h"
 
+#include "ui_binding.h"
 #include "ui_document.h"
 #include "ui_elements.h"
+#include "ui_list_view.h"
 #include "ui_resource_loader.h"
 #include "ui_style.h"
 #include "ui_style_engine.h"
@@ -64,8 +66,10 @@ void initialize_ui_toolkit_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(VisualTreeAsset);
 	GDREGISTER_CLASS(PanelSettings);
 	GDREGISTER_CLASS(VisualElement);
+	GDREGISTER_CLASS(ListView);
 	GDREGISTER_CLASS(UIDocument);
 	GDREGISTER_ABSTRACT_CLASS(UIElements);
+	GDREGISTER_ABSTRACT_CLASS(UIBinding);
 
 	ui_toolkit_loader.instantiate();
 	ResourceLoader::add_resource_format_loader(ui_toolkit_loader);
@@ -75,6 +79,7 @@ void uninitialize_ui_toolkit_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	UITK::Binding::cleanup();
 	UIDocument::cleanup();
 	VisualElement::cleanup();
 	UITK::clear_runtime_data();

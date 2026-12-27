@@ -83,6 +83,83 @@ How it answers the complaints about Unity's UI Builder: the viewport uses the ru
 game draws (Unity's builder is not WYSIWYG); the rule list and the error lines with file and line replace guessing; style
 sheets are plain text, so version control and merging work.
 
+## ListView
+
+`ListView` shows long lists cheaply: only the rows in view exist as controls and they are reused while scrolling (5000 items
+need about a dozen rows). Rows have a fixed height, like Unity's default `FixedHeight` mode.
+
+```xml
+<ui:ListView name="items" fixed-item-height="24" selection-type="Multiple"
+             show-alternating-row-backgrounds="ContentOnly"
+             item-template="project://database/Assets/UI/item.uxml" />
+```
+
+```gdscript
+var list: ListView = root.query("#items")
+list.items_source = inventory                  # an Array, not copied; call refresh_items() after changing it
+list.make_item = func(): return Label.new()    # once per row (optional, a .uxml item-template works too)
+list.bind_item = func(element, index): element.text = inventory[index].name
+list.selection_changed.connect(func(indices): print(indices))
+list.item_chosen.connect(func(index): print("double click or Enter on ", index))
+```
+
+Rows use the Unity class names `unity-collection-view__item`, `--selected` and `--alternative-background`, so USS written for
+Unity lists works. Mouse (click, Ctrl, Shift, wheel) and keyboard (arrows, Page Up/Down, Home/End, Enter) are handled.
+Not supported yet, reported as import warnings: `DynamicHeight`, `reorderable`, `show-add-remove-footer`, `show-foldout-header`.
+
+## Data binding
+
+Elements can show and edit data without glue code, like Unity 6's runtime binding. An element gets a data source (a Dictionary, an
+object or an array) and bindings that tie one of its properties to a path in that source.
+
+```xml
+<ui:VisualElement data-source-path="player">
+    <ui:Label>
+        <Bindings><ui:DataBinding property="text" data-source-path="name" binding-mode="ToTarget"/></Bindings>
+    </ui:Label>
+    <ui:Slider low-value="0" high-value="10">
+        <Bindings><ui:DataBinding property="value" data-source-path="volume"/></Bindings>
+    </ui:Slider>
+</ui:VisualElement>
+```
+
+```gdscript
+document.data_source = {"player": {"name": "Ada", "volume": 4.0}}   # UIDocument.data_source
+UIBinding.add_binding(bar, "value", "player.hp", UIBinding.TO_TARGET, func(hp): return hp * 2.0)  # code, with a converter
+```
+
+- The data source is the one on the element or on the closest ancestor. `data-source-path` values of the elements in between are
+  joined, so the label above reads `player.name`. Paths use dots and `[index]`.
+- Modes: `TwoWay` (default, like Unity), `ToTarget`, `ToSource`, `ToTargetOnce`.
+- Properties: `text`, `value` (the matching property of sliders, progress bars, toggles, text fields, drop-downs), `enabledSelf`,
+  `style.xxx` (write only, `style.backgroundColor` or `style.background-color`), and any property of the control in camelCase or
+  snake_case (`itemsSource` of a `ListView` follows an array, also when items are added or removed in place).
+- Changes are noticed once per frame by comparing values, so the data needs no signals or `INotifyBindablePropertyChanged`.
+- In a `ListView` with an `item-template` every row's data source is its item, so a row template with bindings needs no `bind_item`.
+- Not supported yet: converters written in UXML (use the callables of `add_binding`), `data-source-type`, the editor-only
+  `binding-path` (SerializedObject binding; the attribute is kept but ignored).
+
+## Unity import (UIDocument, PanelSettings)
+
+When a Unity scene or prefab is imported (module `unity_import`), a `UIDocument` component becomes a `UIDocument` node below the
+object's node, with `visual_tree_asset` set to the `.uxml` file and `panel_settings` set to a converted `PanelSettings`.
+Nothing else needs converting: the `.uxml`, `.uss` and `.tss` files stay where they are and are read as they are, including
+Unity's `project://database/Assets/...?fileID=...&guid=...` references.
+
+| Unity | Here |
+|---|---|
+| `UIDocument.sourceAsset` | `visual_tree_asset` |
+| `UIDocument.panelSettings` | `panel_settings` (a sub-resource of the scene, shared by documents that use the same asset) |
+| `UIDocument.sortingOrder` | `sorting_order` (the node's Z index) |
+| PanelSettings Scale Mode: Constant Pixel Size / Scale With Screen Size | the same, with scale, reference resolution, match mode and match |
+| PanelSettings Constant Physical Size | Constant Pixel Size with the scale value, reported |
+| PanelSettings Theme Style Sheet (`.tss`) | `theme_style_sheet`; `@import url("unity-theme://default")` is the built-in theme and needs no file |
+| Render Mode World Space, Target Texture, UIDocument Parent UI | reported, not converted yet |
+
+The component is recognised by its fields (`sourceAsset` + `m_PanelSettings`, and `m_ScaleMode` + `m_ReferenceResolution` for the
+asset), because the built-in script has no file in the project. If the `ui_toolkit` module is not in the build, the component is reported and skipped.
+The field names follow Unity's documented serialization and still have to be compared with real files on the PC.
+
 ## Better than Unity (from complaints in the Unity forum)
 
 | Complaint | Here |
@@ -119,5 +196,5 @@ UXML building, cascade/pseudo-classes, flex layout, UIDocument, editing and writ
 ## Plan
 
 2. Done: UI Builder window. Still open there: preview with test data, signals per click.
-3. Unity import: UIDocument components from scenes, `PanelSettings` assets, copy `.uxml`/`.uss` along (agree with the thread "Unity-Projekte im Fork öffnen").
+3. Done: Unity import of UIDocument and PanelSettings (see above). Still open: world-space panels, C# `rootVisualElement` code.
 4. Later: grid layout, world-space UI, data binding, transitions, `ListView`.

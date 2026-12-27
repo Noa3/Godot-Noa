@@ -351,18 +351,22 @@ Error StyleSheet::parse(const String &p_text, const String &p_path) {
 				if (ref.length() >= 2 && (ref.begins_with("\"") || ref.begins_with("'"))) {
 					ref = ref.substr(1, ref.length() - 2);
 				}
-				const String path = resolve_asset_path(ref, base_dir);
-				if (import_depth < 8 && !path.is_empty() && ResourceLoader::exists(path)) {
-					import_depth++;
-					Ref<StyleSheet> imported = ResourceLoader::load(path, "StyleSheet");
-					import_depth--;
-					if (imported.is_valid()) {
-						imports.push_back(imported);
-					} else {
-						_report(vformat("Cannot load imported style sheet '%s'", path), rule_line);
-					}
+				if (ref.begins_with("unity-theme://")) {
+					// Unity's built-in themes. A UIDocument always starts from the built-in default theme.
 				} else {
-					_report(vformat("Imported style sheet '%s' not found", path), rule_line);
+					const String path = resolve_asset_path(ref, base_dir);
+					if (import_depth < 8 && !path.is_empty() && ResourceLoader::exists(path)) {
+						import_depth++;
+						Ref<StyleSheet> imported = ResourceLoader::load(path, "StyleSheet");
+						import_depth--;
+						if (imported.is_valid()) {
+							imports.push_back(imported);
+						} else {
+							_report(vformat("Cannot load imported style sheet '%s'", path), rule_line);
+						}
+					} else {
+						_report(vformat("Imported style sheet '%s' not found", path), rule_line);
+					}
 				}
 			} else {
 				_report(vformat("Unsupported at-rule '%s'", at.get_slicec(' ', 0)), rule_line);

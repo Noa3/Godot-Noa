@@ -30,11 +30,13 @@
 
 #include "ui_document.h"
 
+#include "ui_binding.h"
 #include "ui_style_engine.h"
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/viewport.h"
+#include "servers/rendering/rendering_server_enums.h"
 
 using namespace UITK;
 
@@ -143,6 +145,11 @@ DropdownField { color: #f0f0f0; background-color: #515151; margin: 3px 4px; padd
 	border-width: 1px; border-color: #303030; border-radius: 3px; }
 .unity-box { background-color: #3c3c3c; border-width: 1px; border-color: #232323; padding: 4px; }
 .unity-group-box { margin: 3px 4px; padding: 4px; }
+ListView { background-color: #2a2a2a; border-width: 1px; border-color: #232323; margin: 3px 4px; overflow: hidden; }
+.unity-scroll-view__content-viewport { overflow: hidden; }
+.unity-collection-view__item { color: #d2d2d2; padding: 1px 4px; justify-content: center; }
+.unity-collection-view__item--alternative-background { background-color: rgba(255, 255, 255, 0.04); }
+.unity-collection-view__item--selected { background-color: #2c5d87; color: #ffffff; }
 )";
 
 Ref<StyleSheet> UIDocument::get_default_theme() {
@@ -165,6 +172,11 @@ UIDocument::UIDocument() {
 void UIDocument::set_visual_tree_asset(const Ref<VisualTreeAsset> &p_asset) {
 	visual_tree_asset = p_asset;
 	_queue_rebuild();
+}
+
+void UIDocument::set_sorting_order(int p_order) {
+	sorting_order = p_order;
+	set_z_index(CLAMP(p_order, RSE::CANVAS_ITEM_Z_MIN, RSE::CANVAS_ITEM_Z_MAX));
 }
 
 void UIDocument::set_panel_settings(const Ref<PanelSettings> &p_settings) {
@@ -219,9 +231,21 @@ void UIDocument::_do_rebuild() {
 	Element::set_style_sheets(root, ordered);
 
 	root->set_anchors_preset(PRESET_TOP_LEFT);
+	if (data_source.get_type() != Variant::NIL) {
+		UITK::Binding::set_data_source(root, data_source);
+	}
 	add_child(root);
 	StyleEngine::restyle(root);
 	_update_scale();
+	UITK::Binding::update(root);
+}
+
+void UIDocument::set_data_source(const Variant &p_source) {
+	data_source = p_source;
+	if (root != nullptr) {
+		UITK::Binding::set_data_source(root, p_source);
+		UITK::Binding::update(root);
+	}
 }
 
 void UIDocument::_update_scale() {
@@ -265,7 +289,13 @@ void UIDocument::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_panel_settings"), &UIDocument::get_panel_settings);
 	ClassDB::bind_method(D_METHOD("get_root_visual_element"), &UIDocument::get_root_visual_element);
 	ClassDB::bind_method(D_METHOD("rebuild"), &UIDocument::rebuild);
+	ClassDB::bind_method(D_METHOD("set_data_source", "source"), &UIDocument::set_data_source);
+	ClassDB::bind_method(D_METHOD("get_data_source"), &UIDocument::get_data_source);
+	ClassDB::bind_method(D_METHOD("set_sorting_order", "order"), &UIDocument::set_sorting_order);
+	ClassDB::bind_method(D_METHOD("get_sorting_order"), &UIDocument::get_sorting_order);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "visual_tree_asset", PROPERTY_HINT_RESOURCE_TYPE, "VisualTreeAsset"), "set_visual_tree_asset", "get_visual_tree_asset");
+	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data_source", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE | PROPERTY_USAGE_NIL_IS_VARIANT), "set_data_source", "get_data_source");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "sorting_order", PROPERTY_HINT_RANGE, "-4096,4096,1"), "set_sorting_order", "get_sorting_order");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "panel_settings", PROPERTY_HINT_RESOURCE_TYPE, "PanelSettings"), "set_panel_settings", "get_panel_settings");
 }

@@ -11,6 +11,9 @@ extends Node3D
 #   --count=1|2|4                 number of shadow splits (default 4)
 #   --fov=<deg>                   camera field of view (default 70)
 #   --phases=move_turn,zoom,resize  phases of mode motion to run (default all)
+#   --normal-bias=<n> --bias=<n>  sun shadow bias values (default: engine defaults)
+#   --depths=a,b,c                world depths of the edge probes in mode motion (default 12 depths, 4 to 90 m)
+#   --strip=<m>                   mode motion, phase move_turn: save a picture (--out) of the floor around the shadow edge at that depth, one row per second frame
 #   --hard                        hard shadow filter (no filter noise in the measurements)
 #   --blend                       turn split blending on for the manual mode
 #   --out=<file.png>              save a screenshot
@@ -43,6 +46,10 @@ var _project_auto := false
 var _measure := "edges"
 var _blend := false
 var _hard := false
+var _depths := [4.0, 6.0, 9.0, 13.0, 18.0, 25.0, 34.0, 45.0, 58.0, 70.0, 80.0, 90.0]
+var _strip_depth := 0.0
+var _normal_bias := -1.0
+var _bias := -1.0
 var _phases := "move_turn,zoom,resize"
 var _vp: SubViewport
 
@@ -70,6 +77,16 @@ func _ready() -> void:
 			_measure = a.substr(10)
 		elif a.begins_with("--phases="):
 			_phases = a.substr(9)
+		elif a.begins_with("--normal-bias="):
+			_normal_bias = float(a.substr(14))
+		elif a.begins_with("--bias="):
+			_bias = float(a.substr(7))
+		elif a.begins_with("--depths="):
+			_depths = []
+			for d in a.substr(9).split(","):
+				_depths.append(float(d))
+		elif a.begins_with("--strip="):
+			_strip_depth = float(a.substr(8))
 		elif a == "--hard":
 			_hard = true
 		elif a == "--blend":
@@ -115,6 +132,10 @@ func _ready() -> void:
 		"default": sun.directional_shadow_split_mode = DirectionalLight3D.SPLIT_MODE_PROJECT_DEFAULT
 		_: sun.directional_shadow_split_mode = DirectionalLight3D.SPLIT_MODE_MANUAL
 	sun.directional_shadow_blend_splits = _blend
+	if _normal_bias >= 0.0:
+		sun.shadow_normal_bias = _normal_bias
+	if _bias >= 0.0:
+		sun.shadow_bias = _bias
 	sun.rotation_degrees = Vector3(-35.0, -90.0, 0.0) # shines along +x, a bit down
 	_vp.add_child(sun)
 
@@ -318,7 +339,8 @@ func _report_seam(img: Image, cam: Camera3D, label: String) -> void:
 func _run_motion(cam: Camera3D, label: String) -> void:
 	var base_pos := cam.position
 	var phases := _phases.split(",")
-	var depths := [4.0, 6.0, 9.0, 13.0, 18.0, 25.0, 34.0, 45.0, 58.0, 70.0, 80.0, 90.0]
+	var depths := _depths
+	var strip := []
 	for phase in phases:
 		var series := {} # depth index (or end index) -> Array of values
 		var jumps_frame := 0.0
@@ -341,6 +363,14 @@ func _run_motion(cam: Camera3D, label: String) -> void:
 			await get_tree().process_frame
 			await get_tree().process_frame
 			var img := await _grab()
+			if _strip_depth > 0.0 and phase == "move_turn" and f >= 20 and f < 48 and f % 2 == 0:
+				# A crop of the floor around the shadow edge at world depth _strip_depth, enlarged, one row per frame.
+				var sp := cam.unproject_position(Vector3(4.3, 0.0, -_strip_depth))
+				var cx := clampi(int(sp.x) - 60, 0, img.get_width() - 120)
+				var cy := clampi(int(sp.y) - 5, 0, img.get_height() - 10)
+				var crop := img.get_region(Rect2i(cx, cy, 120, 10))
+				crop.resize(480, 40, Image.INTERPOLATE_NEAREST)
+				strip.append(crop)
 			if _measure == "ends":
 				var ends := _find_ends(img, cam)
 				for i in ends.size():
@@ -358,6 +388,11 @@ func _run_motion(cam: Camera3D, label: String) -> void:
 		cam.position = base_pos
 		cam.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
 		_vp.size = Vector2i(1280, 720)
+		if strip.size() > 0 and _out != "":
+			var sheet := Image.create(480, 44 * strip.size(), false, Image.FORMAT_RGB8)
+			for k in strip.size():
+				sheet.blit_rect(strip[k], Rect2i(0, 0, 480, 40), Vector2i(0, 44 * k))
+			sheet.save_png(_out)
 		var parts := PackedStringArray()
 		if _measure == "ends":
 			for i in series.keys():

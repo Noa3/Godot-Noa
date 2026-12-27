@@ -162,6 +162,10 @@ namespace UnityEngine
             return true;
         }
         public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance = float.PositiveInfinity) => Raycast(origin, direction, out _, maxDistance);
+        public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, int layerMask) => Raycast(origin, direction, out _, maxDistance, layerMask);
+        public static bool Raycast(Ray ray, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => Raycast(ray.origin, ray.direction, out _, maxDistance, layerMask);
+        public static bool Linecast(Vector3 start, Vector3 end, int layerMask = DefaultRaycastLayers) => Raycast(start, end - start, out _, Vector3.Distance(start, end), layerMask);
+        public static bool Linecast(Vector3 start, Vector3 end, out RaycastHit hit, int layerMask = DefaultRaycastLayers) => Raycast(start, end - start, out hit, Vector3.Distance(start, end), layerMask);
         public static bool Raycast(Ray ray, out RaycastHit hit, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => Raycast(ray.origin, ray.direction, out hit, maxDistance, layerMask);
 
         public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask = DefaultRaycastLayers)

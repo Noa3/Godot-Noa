@@ -59,6 +59,8 @@ namespace UnityEngine
                 {
                     foreach (var b in behaviours.ToArray()) b.RunFrame(true);
                     foreach (var b in behaviours.ToArray()) b.TickCoroutines(true, false);
+                    UnityLayoutEngine.Tick();
+                    UnityEngine.UI.UnityScroll.Tick();
                 }
             }
             public override void _PhysicsProcess(double delta)

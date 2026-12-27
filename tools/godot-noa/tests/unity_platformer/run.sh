@@ -16,8 +16,8 @@ python3 - "$OUT" <<'PY'
 import sys, struct, zlib, wave
 out = sys.argv[1]
 def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-raw = b"".join(b"\x00" + b"\xff\xd0\x00\xff" * 4 for _ in range(4))
-open(out + "/Assets/Art/coin.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+raw = b"".join(b"\x00" + b"\xff\xd0\x00\xff" * 4 + b"\x20\xa0\xff\xff" * 4 for _ in range(4))
+open(out + "/Assets/Art/coin.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 4, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 w = wave.open(out + "/Assets/Audio/pickup.wav", "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\x00\x10" * 4000); w.close()
 PY
 [ -n "${NUGET_CONFIG:-}" ] && cp "$NUGET_CONFIG" "$OUT/nuget.config"
@@ -33,6 +33,9 @@ Playthrough="*res://Playthrough.cs"
 project/assembly_name="Platformer"
 [unity_import]
 build_scenes=PackedStringArray("res://Assets/Scenes/Menu.unity", "res://Assets/Scenes/Level.unity")
+[display]
+window/size/viewport_width=1152
+window/size/viewport_height=648
 [physics]
 2d/physics_engine="GodotPhysics2D"
 common/physics_ticks_per_second=60

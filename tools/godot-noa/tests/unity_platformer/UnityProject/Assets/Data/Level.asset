@@ -9,5 +9,5 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a0000000000000000000000000000008, type: 3}
   title: Level 1
   goalBonus: 50
-  coinIcon: {fileID: 21300000, guid: d0000000000000000000000000000001, type: 3}
+  coinIcon: {fileID: 5001, guid: d0000000000000000000000000000001, type: 3}
   pickupSound: {fileID: 8300000, guid: d0000000000000000000000000000002, type: 3}

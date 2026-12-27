@@ -67,7 +67,7 @@ namespace UnityEngine
         public bool IsInState(string stateName)
         {
             if (Tree == null) return false;
-            var pb = (Godot.AnimationNodeStateMachinePlayback)Tree.Get("parameters/playback");
+            var pb = Playback();
             return pb != null && pb.GetCurrentNode() == stateName;
         }
 
@@ -75,8 +75,51 @@ namespace UnityEngine
         public void Play(string stateName)
         {
             if (Tree == null) return;
-            var pb = (Godot.AnimationNodeStateMachinePlayback)Tree.Get("parameters/playback");
-            pb?.Start(stateName);
+            Playback()?.Start(stateName);
+        }
+
+        // The state machine of the base layer: the tree root, or "Layer0" of the blend tree used when there are more layers.
+        Godot.AnimationNodeStateMachinePlayback Playback()
+        {
+            if (Tree == null) return null;
+            return (Tree.Get("parameters/playback").Obj ?? Tree.Get("parameters/Layer0/playback").Obj) as Godot.AnimationNodeStateMachinePlayback;
+        }
+
+        Godot.Collections.Array Layers => Tree != null && Tree.HasMeta("unity_layers") ? (Godot.Collections.Array)Tree.GetMeta("unity_layers") : new Godot.Collections.Array();
+
+        public int layerCount => 1 + Layers.Count;
+
+        public int GetLayerIndex(string layerName)
+        {
+            foreach (var l in Layers) { var d = l.AsGodotDictionary(); if ((string)d["name"] == layerName) return (int)(long)d["index"]; }
+            return layerName == "Base Layer" ? 0 : -1;
+        }
+
+        public string GetLayerName(int layerIndex)
+        {
+            foreach (var l in Layers) { var d = l.AsGodotDictionary(); if ((int)(long)d["index"] == layerIndex) return (string)d["name"]; }
+            return layerIndex == 0 ? "Base Layer" : "";
+        }
+
+        public float GetLayerWeight(int layerIndex)
+        {
+            if (layerIndex == 0) return 1f;
+            foreach (var l in Layers)
+            {
+                var d = l.AsGodotDictionary();
+                if ((int)(long)d["index"] == layerIndex) return (float)Tree.Get((string)d["parameter"]).AsDouble();
+            }
+            return 0f;
+        }
+
+        public void SetLayerWeight(int layerIndex, float weight)
+        {
+            if (layerIndex == 0) return; // The base layer always has the weight 1.
+            foreach (var l in Layers)
+            {
+                var d = l.AsGodotDictionary();
+                if ((int)(long)d["index"] == layerIndex) Tree.Set((string)d["parameter"], Mathf.Clamp01(weight));
+            }
         }
     }
 }

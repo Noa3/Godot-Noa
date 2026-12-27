@@ -1077,7 +1077,7 @@ void main() {
 	scissor_threshold = alpha_scissor_threshold;
 	if (alpha_hash_scale >= 0.0) {
 		// ALPHA_HASH_SCALE: stochastic coverage, a pixel stays with probability alpha.
-		scissor_threshold = max(rt_any_hit_random(), 1.0 / 255.0);
+		scissor_threshold = 1.0 / 255.0; // bisect C: always accept (hash off); PT/raster 1.0 = BLAS not widened, 1/alpha = widened
 	}
 #else
 	// HG0: StandardMaterial3D alpha evaluation.

@@ -523,13 +523,37 @@
 			"to_port": 0
 		},
 		{
+			"from": "wear",
+			"from_port": 0,
+			"to": "border_v0",
+			"to_port": 0
+		},
+		{
 			"from": "border_w",
+			"from_port": 0,
+			"to": "border_v0",
+			"to_port": 1
+		},
+		{
+			"from": "wear2",
+			"from_port": 0,
+			"to": "border_v",
+			"to_port": 0
+		},
+		{
+			"from": "border_v0",
+			"from_port": 0,
+			"to": "border_v",
+			"to_port": 1
+		},
+		{
+			"from": "border_v",
 			"from_port": 0,
 			"to": "on_stone_soft",
 			"to_port": 0
 		},
 		{
-			"from": "border_w",
+			"from": "border_v",
 			"from_port": 0,
 			"to": "dome",
 			"to_port": 0
@@ -1894,7 +1918,7 @@
 		{
 			"name": "albedo_c",
 			"node_position": {
-				"x": 135980,
+				"x": 141180,
 				"y": 0
 			},
 			"parameters": {
@@ -1936,7 +1960,7 @@
 		{
 			"name": "albedo_d",
 			"node_position": {
-				"x": 134940,
+				"x": 140140,
 				"y": 0
 			},
 			"parameters": {
@@ -1995,7 +2019,7 @@
 		{
 			"name": "albedo_s",
 			"node_position": {
-				"x": 135200,
+				"x": 140400,
 				"y": 0
 			},
 			"parameters": {
@@ -2097,7 +2121,7 @@
 		{
 			"name": "albedo",
 			"node_position": {
-				"x": 135460,
+				"x": 140660,
 				"y": 0
 			},
 			"parameters": {
@@ -2304,10 +2328,66 @@
 			"type": "colorize"
 		},
 		{
-			"name": "on_stone_soft",
+			"name": "wear",
+			"node_position": {
+				"x": 0,
+				"y": 2100
+			},
+			"parameters": {
+				"folds": 0.0,
+				"iterations": 4,
+				"noise": 1,
+				"persistence": 0.6,
+				"scale_x": 28,
+				"scale_y": 28
+			},
+			"type": "fbm"
+		},
+		{
+			"name": "wear2",
+			"node_position": {
+				"x": 0,
+				"y": 2250
+			},
+			"parameters": {
+				"folds": 0.0,
+				"iterations": 3,
+				"noise": 1,
+				"persistence": 0.6,
+				"scale_x": 70,
+				"scale_y": 70
+			},
+			"type": "fbm"
+		},
+		{
+			"name": "border_v0",
 			"node_position": {
 				"x": 1040,
 				"y": 750
+			},
+			"parameters": {
+				"amount": 0.05,
+				"blend_type": 12
+			},
+			"type": "blend"
+		},
+		{
+			"name": "border_v",
+			"node_position": {
+				"x": 1300,
+				"y": 750
+			},
+			"parameters": {
+				"amount": 0.025,
+				"blend_type": 12
+			},
+			"type": "blend"
+		},
+		{
+			"name": "on_stone_soft",
+			"node_position": {
+				"x": 1560,
+				"y": 1200
 			},
 			"parameters": {
 				"gradient": {
@@ -2317,14 +2397,14 @@
 							"a": 1,
 							"b": 0.0,
 							"g": 0.0,
-							"pos": 0.0,
+							"pos": 0.02,
 							"r": 0.0
 						},
 						{
 							"a": 1,
 							"b": 1.0,
 							"g": 1.0,
-							"pos": 0.09,
+							"pos": 0.11,
 							"r": 1.0
 						}
 					],
@@ -2336,8 +2416,8 @@
 		{
 			"name": "dome",
 			"node_position": {
-				"x": 1040,
-				"y": 900
+				"x": 1560,
+				"y": 1350
 			},
 			"parameters": {
 				"gradient": {
@@ -2347,14 +2427,14 @@
 							"a": 1,
 							"b": 0.0,
 							"g": 0.0,
-							"pos": 0.0,
+							"pos": 0.02,
 							"r": 0.0
 						},
 						{
 							"a": 1,
 							"b": 1.0,
 							"g": 1.0,
-							"pos": 0.14,
+							"pos": 0.17,
 							"r": 1.0
 						}
 					],
@@ -2406,7 +2486,7 @@
 			"name": "stone_detail",
 			"node_position": {
 				"x": 0,
-				"y": 2100
+				"y": 2400
 			},
 			"parameters": {
 				"folds": 0.0,
@@ -2422,7 +2502,7 @@
 			"name": "stone_wave",
 			"node_position": {
 				"x": 0,
-				"y": 2250
+				"y": 2550
 			},
 			"parameters": {
 				"folds": 0.0,
@@ -2437,8 +2517,8 @@
 		{
 			"name": "dome_id",
 			"node_position": {
-				"x": 1300,
-				"y": 750
+				"x": 1820,
+				"y": 450
 			},
 			"parameters": {
 				"amount": 0.55,
@@ -2449,8 +2529,8 @@
 		{
 			"name": "stone_top0",
 			"node_position": {
-				"x": 1560,
-				"y": 1200
+				"x": 2080,
+				"y": 150
 			},
 			"parameters": {
 				"amount": 0.35,
@@ -2461,8 +2541,8 @@
 		{
 			"name": "stone_top",
 			"node_position": {
-				"x": 1820,
-				"y": 450
+				"x": 2340,
+				"y": 150
 			},
 			"parameters": {
 				"amount": 0.45,
@@ -2473,7 +2553,7 @@
 		{
 			"name": "stone_top_n",
 			"node_position": {
-				"x": 2080,
+				"x": 2600,
 				"y": 150
 			},
 			"parameters": {
@@ -2504,7 +2584,7 @@
 			"name": "joint_h",
 			"node_position": {
 				"x": 2600,
-				"y": 150
+				"y": 300
 			},
 			"parameters": {
 				"gradient": {
@@ -2546,7 +2626,7 @@
 			"name": "stain",
 			"node_position": {
 				"x": 0,
-				"y": 2400
+				"y": 2700
 			},
 			"parameters": {
 				"folds": 0.0,
@@ -2574,7 +2654,7 @@
 			"name": "stone_tone",
 			"node_position": {
 				"x": 1040,
-				"y": 1050
+				"y": 900
 			},
 			"parameters": {
 				"amount": 0.25,
@@ -2616,7 +2696,7 @@
 			"name": "stone_col",
 			"node_position": {
 				"x": 1560,
-				"y": 1350
+				"y": 1500
 			},
 			"parameters": {
 				"gradient": {
@@ -2673,8 +2753,8 @@
 		{
 			"name": "edge_dark",
 			"node_position": {
-				"x": 1300,
-				"y": 1050
+				"x": 1820,
+				"y": 600
 			},
 			"parameters": {
 				"gradient": {
@@ -2703,8 +2783,8 @@
 		{
 			"name": "stone_shaded",
 			"node_position": {
-				"x": 1820,
-				"y": 600
+				"x": 2080,
+				"y": 300
 			},
 			"parameters": {
 				"amount": 0.85,
@@ -2716,7 +2796,7 @@
 			"name": "joint_dark",
 			"node_position": {
 				"x": 1040,
-				"y": 1200
+				"y": 1050
 			},
 			"parameters": {
 				"gradient": {
@@ -2745,7 +2825,7 @@
 		{
 			"name": "joint_col",
 			"node_position": {
-				"x": 135720,
+				"x": 140920,
 				"y": 0
 			},
 			"parameters": {
@@ -2757,7 +2837,7 @@
 		{
 			"name": "albedo_c",
 			"node_position": {
-				"x": 135980,
+				"x": 141180,
 				"y": 150
 			},
 			"parameters": {
@@ -2800,7 +2880,7 @@
 			"name": "roughness_c",
 			"node_position": {
 				"x": 1300,
-				"y": 1200
+				"y": 1050
 			},
 			"parameters": {
 				"amount": 1.0,
@@ -2856,7 +2936,7 @@
 			"name": "dither_n",
 			"node_position": {
 				"x": 0,
-				"y": 2550
+				"y": 2850
 			},
 			"parameters": {
 				"folds": 0.0,
@@ -2884,7 +2964,7 @@
 			"name": "not_metal",
 			"node_position": {
 				"x": 0,
-				"y": 2700
+				"y": 3000
 			},
 			"parameters": {
 				"color": 0.0
@@ -2909,7 +2989,7 @@
 			"export_paths": {},
 			"name": "Material",
 			"node_position": {
-				"x": 136240,
+				"x": 141440,
 				"y": 0
 			},
 			"parameters": {

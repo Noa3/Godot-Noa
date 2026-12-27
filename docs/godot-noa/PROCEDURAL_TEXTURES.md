@@ -284,7 +284,7 @@ Kommandos (im Ordner des Repos):
 `rock`, `dirt`, `cobble`, `bark` und `sand` sind für dieses Paket gebaut (`tools/build_surfaces.py`, nur Knoten der
 Bibliothek) und gegen CC0-Scans von Poly Haven (cliff_side, dirt_floor, cobblestone_floor_01, bark_brown_02,
 coast_sand_01) abgestimmt. Aus den Scans stammen nur die Farbstufen der Verläufe (Helligkeits-Perzentile) und die
-Messzahlen; keine Pixel. Alle fünf haben dieselben Schichten wie echte Oberflächen: Struktur in mehreren Größen
+Messzahlen; keine Pixel. Ehrlich gesagt: `dirt`, `cobble` und `bark` kommen den Scans nah; `rock` (geschichtete Platten mit Rissen) und `sand` (helle Kiesel) sind stilisiert, nicht scan-ähnlich. Alle fünf haben dieselben Schichten wie echte Oberflächen: Struktur in mehreren Größen
 (ein Höhenfeld, dessen Neigungsenergie in jeder Oktave gleich ist), Farbe, die der Höhe folgt, Schutt oder Rindenstücke
 obenauf, und eine Normalenstärke, die zur gemessenen Neigung passt.
 

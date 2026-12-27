@@ -12,6 +12,9 @@ nothing from any other generator, are in the files.
 Every surface is made of the same layers real surfaces have: structure at several sizes (large shapes, mid-size
 shapes, fine grain), colour that follows the height and the cavities, debris on top (pebbles, flakes), and a
 normal strength that matches the measured slope energy.
+
+How close they get: dirt, cobble and bark are near their scans; rock (layered slabs with cracks) and sand (pale pebbles)
+are stylised rather than scan-like.
 """
 
 import importlib.util
@@ -243,8 +246,13 @@ def cobble():
     g.warp("border_w0", "border", "wobble", 0.075)
     g.warp("border_w", "border_w0", "chip", 0.006)
     g.grey("on_stone", "border_w", [(0.0, 0.0), (0.03, 1.0)])
-    g.grey("on_stone_soft", "border_w", [(0.0, 0.0), (0.09, 1.0)], 2)
-    g.grey("dome", "border_w", [(0.0, 0.0), (0.14, 1.0)], 2)
+    # The edge wears unevenly: the ramp of each stone starts at a slightly different place along its outline.
+    g.noise("wear", 28, iterations=4, persistence=0.6)
+    g.noise("wear2", 70, iterations=3, persistence=0.6)
+    g.mix("border_v0", "border_w", "wear", 0.05, ADD)
+    g.mix("border_v", "border_v0", "wear2", 0.025, ADD)
+    g.grey("on_stone_soft", "border_v", [(0.02, 0.0), (0.11, 1.0)], 2)
+    g.grey("dome", "border_v", [(0.02, 0.0), (0.17, 1.0)], 2)
     g.add("stone_rgb", "greyscale")
     g.connect("pavers", "stone_rgb", 0, 1)
     g.grey("stone_id", "stone_rgb", [(0.0, 0.0), (1.0, 1.0)])

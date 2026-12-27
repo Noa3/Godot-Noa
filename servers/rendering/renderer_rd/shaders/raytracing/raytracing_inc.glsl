@@ -45,6 +45,7 @@
 #define RT_PARAM_VOLUMETRIC_FOG_SAMPLING 22 // rt_params[5].z - VOLUMETRIC_FOG_SAMPLING_* froxel lookup filter
 #define RT_PARAM_LIGHT_REUSE_PARITY 23 // rt_params[5].w - frame parity: reservoir image 0/1 is written, the other read (RT_LIGHT_REUSE_ENABLED)
 #define RT_PARAM_BACKGROUND_COLOR 24 // rt_params[6] - rgb + a = 1 when the visible background is a plain colour, shown instead of the sky
+#define RT_PARAM_BURLEY_ENERGY 28 // rt_params[7].x - 1 = rendering/shading/burley_diffuse/energy_conserving (Burley term without its surplus)
 // RT_PARAM_VIS_MODE values. Must match Environment::PathtracingDebugMode.
 #define RT_VIS_TRANSPARENCY_LAYERS 23
 #define RT_VIS_DYNAMIC_GEOMETRY 29

@@ -622,6 +622,18 @@ void lights_strand_hair(MaterialProperties material, vec3 L, vec3 V, out vec3 r_
 	float kk = mix(cos_i, 1.0, material.hairB.z);
 	r_diffuse = material.baseColor * (material.hairB.y * kk * ONE_OVER_PI * material.hairC.z);
 }
+
+// Shadow ray direction of a strand. The ribbon stands in for a round strand that no light can hide behind itself, so a
+// ray that leaves a hair ribbon at a grazing angle on the far side of its plane (a light in the plane of the ribbon, the
+// jitter of a soft light) would hit the ribbon it starts on and drop about half of the light. Such rays are bent to
+// lie just above the plane; rays that clearly cross it (light behind the strand) are not touched.
+vec3 lights_hair_shadow_dir(MaterialProperties material, vec3 L) {
+	float d = dot(material.geometricNormal, L);
+	if (d < 0.0 && d > -0.1) {
+		L = normalize(L + material.geometricNormal * (0.002 - d));
+	}
+	return L;
+}
 #endif // RT_STRAND_HAIR
 
 // Unweighted contribution of one omni or spot light, one shadow ray.
@@ -674,7 +686,13 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 
 	vec3 shadow_origin = hit_pos;
 	lights_translucent_shadow_start(shadow_origin, L, shadow_dist, N, material);
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_dist, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_dir = L;
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		shadow_dir = lights_hair_shadow_dir(material, L);
+	}
+#endif
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, shadow_dir, shadow_dist, p_receiver_shadow_mask, rng_state);
 #ifdef RT_STRAND_HAIR
 	if (material.hairStrand) {
 		shadow_transmittance = mix(shadow_transmittance, vec3(1.0), material.hairB.w); // shadow_leak
@@ -735,7 +753,13 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 	vec3 shadow_origin = hit_pos;
 	float shadow_max = ls.max_distance;
 	lights_translucent_shadow_start(shadow_origin, L, shadow_max, N, material);
-	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, L, shadow_max, p_receiver_shadow_mask, rng_state);
+	vec3 shadow_dir = L;
+#ifdef RT_STRAND_HAIR
+	if (material.hairStrand) {
+		shadow_dir = lights_hair_shadow_dir(material, L);
+	}
+#endif
+	vec3 shadow_transmittance = lights_shadow_transmittance(light, shadow_origin, shadow_dir, shadow_max, p_receiver_shadow_mask, rng_state);
 #ifdef RT_STRAND_HAIR
 	if (material.hairStrand) {
 		shadow_transmittance = mix(shadow_transmittance, vec3(1.0), material.hairB.w); // shadow_leak

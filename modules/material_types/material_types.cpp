@@ -676,6 +676,9 @@ uniform float iris_texture_amount : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float pupil_size : hint_range(0.0, 1.0, 0.01) = 0.35;
 uniform float limbal_ring : hint_range(0.0, 1.0, 0.01) = 0.6;
 uniform float iris_depth : hint_range(0.0, 0.2, 0.001) = 0.045;
+// 1 = the simple parallax shift below. Above 1 the view ray is bent at the cornea with Snell's law (the cornea is about 1.34), which
+// makes the iris move less when the eye is seen from the side, as a real iris does.
+uniform float cornea_refraction_index : hint_range(1.0, 1.5, 0.001) = 1.0;
 
 group_uniforms sclera;
 uniform vec4 sclera_color : source_color = vec4(0.9, 0.88, 0.86, 1.0);
@@ -686,6 +689,29 @@ group_uniforms surface;
 uniform float cornea_roughness : hint_range(0.0, 0.5, 0.005) = 0.04;
 uniform float sclera_roughness : hint_range(0.0, 1.0, 0.01) = 0.3;
 uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+
+group_uniforms eyelids;
+// The lids shade the eyeball next to them: the upper lid keeps light from above off the top of the eye, and the corners are darker
+// and pinker. The lids are described in the frame of the head, in degrees of elevation as seen from the middle of the eyeball, so
+// the shading stays at the lids when the eye turns (set gaze_degrees from the eye's rotation) and a blink is an animated
+// lid_upper_degrees. All three effects are off at 0.
+uniform vec3 eye_center = vec3(0.0, 0.0, 0.0);   // middle of the eyeball in model space
+uniform vec3 eye_forward = vec3(0.0, 0.0, 1.0);   // direction the eye looks in model space when it looks straight ahead
+uniform vec2 gaze_degrees = vec2(0.0, 0.0);   // how far the eye is turned inside the head: yaw towards +X of the eye frame, pitch up
+uniform float lid_upper_degrees : hint_range(0.0, 80.0, 0.5) = 32.0;
+uniform float lid_lower_degrees : hint_range(0.0, 80.0, 0.5) = 24.0;   // below the horizontal
+uniform float lid_softness_degrees : hint_range(1.0, 40.0, 0.5) = 14.0;
+uniform float lid_shadow_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float lid_light_affect : hint_range(0.0, 1.0, 0.01) = 0.8;   // how much of the lid shade also takes away direct light
+uniform float corner_tint_amount : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform vec4 corner_tint : source_color = vec4(0.95, 0.62, 0.55, 1.0);
+uniform float wet_edge : hint_range(0.0, 1.0, 0.01) = 0.0;   // glossy tear film where the sclera meets the lids
+
+varying vec3 eye_dir;
+
+void vertex() {
+	eye_dir = VERTEX - eye_center;
+}
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -722,6 +748,11 @@ void fragment() {
 
 	// The iris lies below the cornea: shift what is seen there against the view direction.
 	vec2 ruv = uvc + view_t.xy / max(view_t.z, 0.25) * iris_depth;
+	if (cornea_refraction_index > 1.001) {
+		float sin_i = min(length(view_t.xy), 0.999);
+		float sin_r = sin_i / cornea_refraction_index;
+		ruv = uvc + view_t.xy / max(sin_i, 1e-4) * (sin_r * inversesqrt(1.0 - sin_r * sin_r)) * iris_depth;
+	}
 	float r = length(ruv) / iris_radius;
 	float ang = atan(ruv.y, ruv.x);
 
@@ -739,8 +770,36 @@ void fragment() {
 	float veins = value_noise(UV * 60.0) * value_noise(UV * 25.0 + 7.0);
 	sclera = mix(sclera, vec3(0.75, 0.25, 0.22), redness * smoothstep(0.15, 0.6, veins));
 
+	float lid_ao = 1.0;
+	float wet_band = 0.0;
+	if (lid_shadow_strength > 0.0 || corner_tint_amount > 0.0 || wet_edge > 0.0) {
+		// Direction from the middle of the eyeball, in the frame of the eye, then turned back by the gaze into the frame of the head.
+		vec3 d = normalize(eye_dir);
+		vec3 f = normalize(eye_forward);
+		vec3 up = normalize(vec3(0.0, 1.0, 0.0) - f * f.y + vec3(1e-5, 0.0, 0.0));
+		vec3 right = cross(up, f);
+		vec3 e = vec3(dot(d, right), dot(d, up), dot(d, f));
+		float yaw = radians(gaze_degrees.x);
+		float pitch = radians(gaze_degrees.y);
+		e = vec3(e.x * cos(yaw) + e.z * sin(yaw), e.y, e.z * cos(yaw) - e.x * sin(yaw));
+		e = vec3(e.x, e.y * cos(pitch) + e.z * sin(pitch), e.z * cos(pitch) - e.y * sin(pitch));
+		float elev = degrees(asin(clamp(e.y, -1.0, 1.0)));
+		float azim = abs(degrees(atan(e.x, max(e.z, 1e-4))));
+		float soft = lid_softness_degrees;
+		float occ_up = smoothstep(lid_upper_degrees - soft, lid_upper_degrees, elev);
+		float occ_low = smoothstep(-lid_lower_degrees + soft, -lid_lower_degrees, elev) * 0.6;
+		float occ_corner = smoothstep(35.0, 60.0, azim) * 0.7;
+		lid_ao = 1.0 - lid_shadow_strength * max(max(occ_up, occ_low), occ_corner);
+		float edge = max(1.0 - abs(elev - lid_upper_degrees) / (0.5 * soft), 1.0 - abs(elev + lid_lower_degrees) / (0.5 * soft));
+		wet_band = clamp(edge, 0.0, 1.0) * wet_edge;
+		sclera *= mix(vec3(1.0), corner_tint.rgb, corner_tint_amount * smoothstep(30.0, 60.0, azim));
+	}
+
 	ALBEDO = mix(sclera, iris, iris_mask);
 	ROUGHNESS = mix(sclera_roughness, cornea_roughness, iris_mask);
+	ROUGHNESS = mix(ROUGHNESS, cornea_roughness, wet_band * (1.0 - iris_mask));
+	AO = lid_ao;
+	AO_LIGHT_AFFECT = lid_light_affect;
 	// The cornea is a wet, clear dome over the iris and the sclera is wet as well.
 	SPECULAR = 0.55;
 	SSS_STRENGTH = sss_strength * (1.0 - iris_mask);

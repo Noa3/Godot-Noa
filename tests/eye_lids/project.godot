@@ -1,0 +1,14 @@
+; Godot-Noa test project for EyeMaterial lids and cornea refraction, see docs/godot-noa/EYE_LIDS.md
+config_version=5
+
+[application]
+
+config/name="eye_lids"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=480
+
+[rendering]

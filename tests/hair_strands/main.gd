@@ -9,7 +9,7 @@ extends Node3D
 #   volume: a dense block of strands (depth 4 cm) lit from the front; prints brightness statistics (mean, high-pass std, 5th/99th percentile)
 #           for strand_variation 0 / 0.8 and occlusion_strength 0 / 1 (COLOR.a = 1 at the front of the block, 0 at the back).
 #   area:   the lobes under an AreaLight3D of 0.04 to 2 m (the small one calibrates the units): the rendered highlight against the same model
-#           averaged over many points of the light (brute force), evaluated towards the light's centre only, and with the lobes widened by
+#           averaged over many points of the light (brute force), evaluated towards the light's center only, and with the lobes widened by
 #           the light's angular size (what the shader does). "ratio_*" are rendered / prediction, 1 is perfect.
 #   thin:   a fan of strands far thinner than a pixel; prints mean brightness and the pixel-to-pixel noise for min_width_pixels 0 and 1.2.
 # Options: --frames=N  --rough=F  --tilt=F
@@ -409,6 +409,6 @@ func _area(args: PackedStringArray, frames: int) -> void:
 			var wide_pred := _model(T, -centre_dir, V, hair, rough, tilt, sigma).x * omega
 			if k == 0.0:
 				k = rendered / sum_brute   # the small light calibrates units and the energy convention
-			print("HAIR area theta=%d size=%.2f solid_angle=%.3f rendered=%.4f brute=%.4f centre=%.4f widened=%.4f ratio_brute=%.3f ratio_centre=%.3f ratio_widened=%.3f" % [theta, size, omega, rendered, k * sum_brute, k * centre_pred, k * wide_pred, rendered / (k * sum_brute), rendered / (k * centre_pred), rendered / (k * wide_pred)])
+			print("HAIR area theta=%d size=%.2f solid_angle=%.3f rendered=%.4f brute=%.4f center=%.4f widened=%.4f ratio_brute=%.3f ratio_centre=%.3f ratio_widened=%.3f" % [theta, size, omega, rendered, k * sum_brute, k * centre_pred, k * wide_pred, rendered / (k * sum_brute), rendered / (k * centre_pred), rendered / (k * wide_pred)])
 			light.queue_free()
 	get_tree().quit()

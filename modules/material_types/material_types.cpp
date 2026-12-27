@@ -705,7 +705,7 @@ void light() {
 	float cos_half_phi = sqrt(max(0.5 + 0.5 * cos_phi, 0.0));
 
 	float atten = shadow_leak > 0.0 ? mix(ATTENUATION, 1.0, shadow_leak) : ATTENUATION;
-	// Area lights call light() only because of the LIGHT_AREA_* built-ins used here. The lobes are evaluated towards the light's centre, like
+	// Area lights call light() only because of the LIGHT_AREA_* built-ins used here. The lobes are evaluated towards the light's center, like
 	// for a point light, with the light's radiance times its solid angle as the intensity. The longitudinal lobes are widened by the light's
 	// angular size (a light spanning delta radians moves theta_h by about delta / 8), which is what averaging the lobes over the light gives.
 	float light_scale = LIGHT_IS_AREA ? LIGHT_AREA_SOLID_ANGLE : 1.0;

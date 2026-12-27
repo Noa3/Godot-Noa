@@ -107,6 +107,18 @@ TEST_CASE("[DirectionalShadowSplits] Orthogonal cameras get equal cascades") {
 	CHECK(d[3] == doctest::Approx(60.0));
 }
 
+TEST_CASE("[DirectionalShadowSplits] Cascade radius is rounded up to a few sizes") {
+	// Never smaller, at most 2^(1/8) = 9 % larger.
+	for (real_t r = 0.1; r < 5000.0; r *= 1.013) {
+		const real_t q = DirectionalShadowSplits::quantize_radius(r);
+		CHECK(q >= r * 0.99999);
+		CHECK(q <= r * 1.0906);
+	}
+	// A small change of the radius (a zoom) usually keeps the same size.
+	CHECK(DirectionalShadowSplits::quantize_radius(100.0) == doctest::Approx(DirectionalShadowSplits::quantize_radius(100.4)));
+	CHECK(DirectionalShadowSplits::quantize_radius(0.0) == doctest::Approx(0.0));
+}
+
 TEST_CASE("[DirectionalShadowSplits] Automatic mode and blending") {
 	CHECK(DirectionalShadowSplits::is_automatic(RSE::LIGHT_DIRECTIONAL_SPLIT_AUTOMATIC));
 	CHECK_FALSE(DirectionalShadowSplits::is_automatic(RSE::LIGHT_DIRECTIONAL_SPLIT_MANUAL));

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "../unity_2d_converter.h"
+#include "../unity_import_report.h"
 #include "../unity_project.h"
 #include "../unity_scene_converter.h"
 
@@ -60,6 +61,7 @@ static void write_text(const String &p_path, const String &p_text) {
 
 // Sprite sheet of 64x32 pixels with one sprite (second half of the bottom row), 32 pixels per unit.
 static void prepare_sprite_sheet() {
+	UnityImportReport::reset_for_tests(); // No report file next to the engine.
 	DirAccess::make_dir_recursive_absolute("user://unity2d_test");
 	Ref<Image> img = Image::create_empty(64, 32, false, Image::FORMAT_RGBA8);
 	Ref<ImageTexture> tex = ImageTexture::create_from_image(img);
@@ -207,6 +209,7 @@ TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 }
 
 TEST_CASE("[SceneTree][Unity2D] A scene with meshes stays 3D") {
+	UnityImportReport::reset_for_tests();
 	write_text("user://unity2d_test/Mixed.unity",
 			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
 					go_doc(10, "Both", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
@@ -235,6 +238,7 @@ TEST_CASE("[Unity2D] Sorting layers of the Unity project become a project settin
 	write_text(dir.path_join("ProjectSettings/TagManager.asset"),
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!78 &1\nTagManager:\n  m_SortingLayers:\n"
 			"  - name: Default\n    uniqueID: 0\n    locked: 0\n  - name: Background\n    uniqueID: 7\n    locked: 0\n  - name: Foreground\n    uniqueID: 5\n    locked: 0\n");
+	DirAccess::remove_file_or_error(dir.path_join("project.godot")); // Left over from an earlier run.
 	REQUIRE(UnityProject::prepare_godot_project(dir) == OK);
 	Ref<FileAccess> f = FileAccess::open(dir.path_join("project.godot"), FileAccess::READ);
 	REQUIRE(f.is_valid());

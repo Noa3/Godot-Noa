@@ -179,6 +179,7 @@ namespace UnityEngine
             return c;
         }
         bool HasChild<N>() where N : Godot.Node { foreach (var ch in node.GetChildren()) if (ch is N) return true; return false; }
+        internal void AttachBuiltin(Component c) { c.Attach(this); components.Add(c); }
         internal T AddBuiltin<T>() where T : Component, new() { var c = new T(); c.Attach(this); components.Add(c); return c; }
         public bool TryGetComponent<T>(out T component) where T : class { component = GetComponent<T>(); return component != null; }
         public T GetComponentInChildren<T>() where T : class

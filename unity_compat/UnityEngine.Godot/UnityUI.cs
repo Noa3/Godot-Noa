@@ -343,7 +343,6 @@ namespace UnityEngine.UI
     public class Mask : Behaviour { }
     public class CanvasScaler : Behaviour { }
     public class GraphicRaycaster : Behaviour { }
-    public class LayoutElement : Behaviour { }
 }
 
 namespace TMPro
@@ -456,6 +455,8 @@ namespace UnityEngine
                 edit.TextSubmitted += t => { a.onEndEdit.Invoke(t); b.onEndEdit.Invoke(t); };
             }
             if (node is Godot.Control control && node.HasMeta("unity_components")) WirePointer(control, go);
+            if (node is Godot.Control layoutNode && ui != null && (ui.ContainsKey("Layout") || ui.ContainsKey("Fitter"))) UnityLayoutEngine.Register(layoutNode);
+            if (node is Godot.CanvasLayer layer && node.HasMeta("unity_canvas_scaler")) WireScaler(layer);
         }
 
         static Godot.Collections.Array Calls(Godot.Collections.Dictionary info) => info.ContainsKey("calls") ? info["calls"].AsGodotArray() : new Godot.Collections.Array();
@@ -533,6 +534,51 @@ namespace UnityEngine
                 if (vertical) { handle.AnchorTop = handle.AnchorBottom = 1f - p; }
                 else { handle.AnchorLeft = handle.AnchorRight = p; }
             }
+        }
+
+        // Unity's Canvas Scaler: the layer is scaled and its direct children get the rect of the scaled (virtual) screen.
+        static void WireScaler(Godot.CanvasLayer layer)
+        {
+            if (!layer.IsInsideTree()) { layer.TreeEntered += () => WireScaler(layer); return; }
+            if (layer.HasMeta("_unity_scaler_wired")) return;
+            layer.SetMeta("_unity_scaler_wired", true);
+            var s = (Godot.Collections.Dictionary)layer.GetMeta("unity_canvas_scaler");
+            int mode = (int)(long)s["mode"];
+            if (mode == 2) return; // Constant physical size: not converted.
+            var reference = s["reference_resolution"].AsVector2();
+            float match = System.Convert.ToSingle(s["match"].Obj), constant = System.Convert.ToSingle(s["scale_factor"].Obj);
+            int matchMode = (int)(long)s["screen_match_mode"];
+            void Apply()
+            {
+                var vp = layer.GetViewport();
+                if (vp == null) return;
+                var size = vp.GetVisibleRect().Size;
+                // The visible rect already reflects a previous scale only through the layer, so use the window size.
+                var window = layer.GetWindow();
+                if (window != null) size = new Godot.Vector2(window.Size.X / window.ContentScaleFactor, window.Size.Y / window.ContentScaleFactor);
+                float f = 1f;
+                if (mode == 0) f = constant;
+                else if (matchMode == 1) f = Math.Min(size.X / reference.X, size.Y / reference.Y);
+                else if (matchMode == 2) f = Math.Max(size.X / reference.X, size.Y / reference.Y);
+                else f = (float)Math.Pow(2.0, Mathf.Lerp((float)Math.Log(size.X / reference.X, 2.0), (float)Math.Log(size.Y / reference.Y, 2.0), match));
+                if (f <= 0.0001f || float.IsNaN(f)) f = 1f;
+                layer.Scale = new Godot.Vector2(f, f);
+                var virtualSize = size / f;
+                foreach (var child in layer.GetChildren())
+                {
+                    if (!(child is Godot.Control c)) continue;
+                    if (!c.HasMeta("_unity_orig_rect"))
+                        c.SetMeta("_unity_orig_rect", new Godot.Collections.Array { c.AnchorLeft, c.AnchorTop, c.AnchorRight, c.AnchorBottom, c.OffsetLeft, c.OffsetTop, c.OffsetRight, c.OffsetBottom });
+                    var o = (Godot.Collections.Array)c.GetMeta("_unity_orig_rect");
+                    float F(int i) => System.Convert.ToSingle(o[i].Obj);
+                    float left = virtualSize.X * F(0) + F(4), top = virtualSize.Y * F(1) + F(5), right = virtualSize.X * F(2) + F(6), bottom = virtualSize.Y * F(3) + F(7);
+                    c.AnchorLeft = c.AnchorTop = c.AnchorRight = c.AnchorBottom = 0;
+                    c.OffsetLeft = left; c.OffsetTop = top; c.OffsetRight = right; c.OffsetBottom = bottom;
+                }
+            }
+            Apply();
+            layer.GetViewport().SizeChanged += Apply;
+            layer.ChildEnteredTree += _ => Godot.Callable.From(Apply).CallDeferred();
         }
 
         static void WirePointer(Godot.Control control, GameObject go)

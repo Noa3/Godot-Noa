@@ -555,6 +555,48 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 			c->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 		}
 	}
+	if (const UnityYAML::Document *lg = _find(docs, UnityUIConverter::LAYOUT_GROUP)) {
+		const Dictionary &d = lg->data;
+		Dictionary l;
+		l["type"] = UnityUIConverter::layout_group_type(*lg);
+		l["padding"] = d.get("m_Padding", Dictionary());
+		l["spacing"] = d.get("m_Spacing", 0);
+		l["alignment"] = UnityYAML::to_int(d.get("m_ChildAlignment", 0));
+		l["control_w"] = UnityYAML::to_int(d.get("m_ChildControlWidth", 1), 1) != 0;
+		l["control_h"] = UnityYAML::to_int(d.get("m_ChildControlHeight", 1), 1) != 0;
+		l["expand_w"] = UnityYAML::to_int(d.get("m_ChildForceExpandWidth", 1), 1) != 0;
+		l["expand_h"] = UnityYAML::to_int(d.get("m_ChildForceExpandHeight", 1), 1) != 0;
+		l["scale_w"] = UnityYAML::to_int(d.get("m_ChildScaleWidth", 0)) != 0;
+		l["scale_h"] = UnityYAML::to_int(d.get("m_ChildScaleHeight", 0)) != 0;
+		l["reverse"] = UnityYAML::to_int(d.get("m_ReverseArrangement", 0)) != 0;
+		l["enabled"] = _enabled(lg);
+		if (String(l["type"]) == "Grid") {
+			l["cell_size"] = UnityYAML::to_vector2(d.get("m_CellSize", Variant()), Vector2(100, 100));
+			l["grid_spacing"] = UnityYAML::to_vector2(d.get("m_Spacing", Variant()), Vector2());
+			l["spacing"] = 0;
+			l["start_corner"] = UnityYAML::to_int(d.get("m_StartCorner", 0));
+			l["start_axis"] = UnityYAML::to_int(d.get("m_StartAxis", 0));
+			l["constraint"] = UnityYAML::to_int(d.get("m_Constraint", 0));
+			l["constraint_count"] = UnityYAML::to_int(d.get("m_ConstraintCount", 2), 2);
+		}
+		ui["Layout"] = l;
+	}
+	if (const UnityYAML::Document *fit = _find(docs, UnityUIConverter::CONTENT_SIZE_FITTER)) {
+		Dictionary f;
+		f["horizontal"] = UnityYAML::to_int(fit->data.get("m_HorizontalFit", 0));
+		f["vertical"] = UnityYAML::to_int(fit->data.get("m_VerticalFit", 0));
+		f["enabled"] = _enabled(fit);
+		ui["Fitter"] = f;
+	}
+	if (const UnityYAML::Document *le = _find(docs, UnityUIConverter::LAYOUT_ELEMENT)) {
+		Dictionary e;
+		for (const char *key : { "m_MinWidth", "m_MinHeight", "m_PreferredWidth", "m_PreferredHeight", "m_FlexibleWidth", "m_FlexibleHeight" }) {
+			e[String(key).substr(2)] = UnityYAML::to_float(le->data.get(key, -1), -1);
+		}
+		e["ignore"] = UnityYAML::to_int(le->data.get("m_IgnoreLayout", 0)) != 0;
+		e["enabled"] = _enabled(le);
+		ui["LayoutElement"] = e;
+	}
 	for (const UnityYAML::Document &d : docs) {
 		if (UnityUIConverter::kind_of(d) == UnityUIConverter::UNSUPPORTED) {
 			UnityImportReport::count("ui:" + d.type_name + " (layout is kept as saved, behavior not converted)");
@@ -652,13 +694,42 @@ UnityUIConverter::Kind UnityUIConverter::kind_of(const UnityYAML::Document &p_do
 	if (d.has("m_ShowMaskGraphic") || (d.has("m_Padding") && d.has("m_Softness"))) {
 		return MASK;
 	}
-	if (d.has("m_BlockingObjects") || d.has("m_FirstSelected") || d.has("m_HorizontalAxis") || d.has("m_HorizontalFit") || d.has("m_MinWidth") || d.has("m_IgnoreLayout") || d.has("m_Navigation")) {
+	if (d.has("m_ChildAlignment") && d.has("m_Padding") && (d.has("m_Spacing") || d.has("m_CellSize"))) {
+		return LAYOUT_GROUP;
+	}
+	if (d.has("m_HorizontalFit") && d.has("m_VerticalFit")) {
+		return CONTENT_SIZE_FITTER;
+	}
+	if (d.has("m_MinWidth") && d.has("m_FlexibleWidth")) {
+		return LAYOUT_ELEMENT;
+	}
+	if (d.has("m_BlockingObjects") || d.has("m_FirstSelected") || d.has("m_HorizontalAxis") || d.has("m_IgnoreLayout") || d.has("m_Navigation")) {
 		return IGNORED;
 	}
 	if (d.has("m_Content") || d.has("m_ChildAlignment") || d.has("m_Spacing") || d.has("m_CellSize") || d.has("m_Options")) {
 		return UNSUPPORTED;
 	}
 	return NONE;
+}
+
+String UnityUIConverter::layout_group_type(const UnityYAML::Document &p_doc) {
+	const Dictionary &d = p_doc.data;
+	String guid;
+	if (d.get("m_Script", Variant()).get_type() == Variant::DICTIONARY) {
+		guid = Dictionary(d["m_Script"]).get("guid", "");
+	}
+	// The scripts of the uGUI package have fixed guids; the three groups share most serialized fields.
+	if (guid == "8a8695521f0d02e499659fee002a26c2" || d.has("m_CellSize")) {
+		return "Grid";
+	}
+	if (guid == "30649d3a9faa99c48a7b1166b86bf2a0") {
+		return "Horizontal";
+	}
+	if (guid == "59f8146938fff824cb5fd77236b75775") {
+		return "Vertical";
+	}
+	UnityImportReport::count("ui:layout group of unknown type treated as vertical");
+	return "Vertical";
 }
 
 void UnityUIConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component) {
@@ -737,6 +808,8 @@ Node *UnityUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_hos
 				s["mode"] = UnityYAML::to_int(scaler->data.get("m_UiScaleMode", 0));
 				s["reference_resolution"] = UnityYAML::to_vector2(scaler->data.get("m_ReferenceResolution", Variant()), Vector2(800, 600));
 				s["match"] = UnityYAML::to_float(scaler->data.get("m_MatchWidthOrHeight", 0));
+				s["scale_factor"] = UnityYAML::to_float(scaler->data.get("m_ScaleFactor", 1), 1);
+				s["screen_match_mode"] = UnityYAML::to_int(scaler->data.get("m_ScreenMatchMode", 0));
 				layer->set_meta("unity_canvas_scaler", s);
 			}
 			memdelete(ui);

@@ -129,3 +129,17 @@ handle follow the value; the check mark of a Toggle follows `isOn`.
 Not converted (counted in the report, layout stays as saved): layout groups, ScrollRect, Dropdown, world-space canvases
 (shown as overlay), TextMeshPro font assets (default font), radial fill on atlas sprites (the fill shader uses the
 texture's UV).
+
+### Canvas Scaler and layout groups (2026-12-27)
+
+- Canvas Scaler (Constant Pixel Size, Scale With Screen Size with Match Width Or Height / Expand / Shrink): the settings stay
+  on the CanvasLayer (`unity_canvas_scaler`). At run time the layer is scaled by Unity's factor (log interpolation between
+  width and height) and its direct children get the rect of the scaled virtual screen, recomputed when the window size
+  changes. Only the UI is scaled, the game world is not (a window-wide content scale would scale both). Constant Physical
+  Size is treated as 1.
+- Horizontal/Vertical/Grid Layout Group, Content Size Fitter and Layout Element (`UnityLayoutEngine`): Unity's Auto Layout
+  rules - minimum, preferred and flexible sizes bottom-up, then the rects top-down, along x first, then y; padding,
+  spacing, child alignment, control child size, force expand, reverse arrangement, grid constraints and start corner/axis.
+  Text and picture sizes come from the Label and texture. A layout root is laid out again when sizes, children or texts
+  change (checked once per frame); `LayoutRebuilder.ForceRebuildLayoutImmediate` works. Layout groups are recognized by the
+  fixed guids of the uGUI package scripts, an unknown group type is treated as vertical and counted in the report.

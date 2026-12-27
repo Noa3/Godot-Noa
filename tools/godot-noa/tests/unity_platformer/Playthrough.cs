@@ -17,6 +17,8 @@ public partial class Playthrough : Node
     void Check(bool ok, string what) { GD.Print(ok ? "ok   " : "FAIL ", what); if (!ok) failures++; }
     static void Key(Key k, bool pressed) => Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = pressed });
 
+    public override void _Ready() { GetTree().Root.Size = new Vector2I(1152, 648); }
+
     public override void _PhysicsProcess(double delta)
     {
         if (finished) return;
@@ -24,7 +26,8 @@ public partial class Playthrough : Node
         var gm = GameManager.Instance;
         if (gm == null)
         {
-            if (MenuController.Instance != null && !menuStarted)
+            if (MenuController.Instance != null && frame == 10) CheckMenuLayout();
+            if (MenuController.Instance != null && !menuStarted && frame > 10)
             {
                 // Press the imported Play button like a player would.
                 var play = GetTree().CurrentScene.FindChild("Play", true, false) as Godot.Button;
@@ -72,6 +75,24 @@ public partial class Playthrough : Node
         if (gm.won) Finish("won");
         else if (gm.lives <= 0) Finish("out of lives");
         else if (frame > 2400) Finish("timeout at x=" + pos.x);
+    }
+
+    void CheckMenuLayout()
+    {
+        var scene = GetTree().CurrentScene;
+        var list = scene.FindChild("List", true, false) as Godot.Control;
+        Check(list != null && Mathf.IsEqualApprox(list.Size.Y, 190f) && Mathf.IsEqualApprox(list.Size.X, 300f), $"vertical layout group + content size fitter: list is 300x190 (got {list?.Size})");
+        for (int i = 0; i < 3; i++)
+        {
+            var item = list?.GetNodeOrNull<Godot.Control>($"Item{i}");
+            Check(item != null && Mathf.IsEqualApprox(item.Position.X, 20f) && Mathf.IsEqualApprox(item.Position.Y, 10f + 60f * i) && Mathf.IsEqualApprox(item.Size.X, 260f) && Mathf.IsEqualApprox(item.Size.Y, 50f),
+                  $"item {i} sits at (20, {10 + 60 * i}) with size 260x50 (got {item?.Position} {item?.Size})");
+        }
+        var title = scene.FindChild("Title", true, false) as Godot.Control;
+        var panel = scene.FindChild("Panel", true, false) as Godot.Control;
+        float f = GetTree().Root.Size.X / 1280f; // Canvas Scaler: reference 1280x720, match 0.5, window 1152x648 -> 0.9
+        Check(title != null && Mathf.Abs(title.GetGlobalTransformWithCanvas().BasisXform(title.Size).X - 600f * 0.9f) < 0.6f, $"canvas scaler: the 600 px wide title is 540 px on screen (got {title?.GetGlobalTransformWithCanvas().BasisXform(title.Size).X})");
+        Check(panel != null && Mathf.Abs(panel.GetGlobalTransformWithCanvas().BasisXform(panel.Size).X - GetTree().Root.Size.X) < 0.6f && Mathf.Abs(panel.GetGlobalTransformWithCanvas().BasisXform(panel.Size).Y - GetTree().Root.Size.Y) < 0.6f, "canvas scaler: the stretched panel still fills the window");
     }
 
     void Finish(string why)

@@ -33,6 +33,9 @@ Playthrough="*res://Playthrough.cs"
 project/assembly_name="Platformer"
 [unity_import]
 build_scenes=PackedStringArray("res://Assets/Scenes/Menu.unity", "res://Assets/Scenes/Level.unity")
+[display]
+window/size/viewport_width=1152
+window/size/viewport_height=648
 [physics]
 2d/physics_engine="GodotPhysics2D"
 common/physics_ticks_per_second=60

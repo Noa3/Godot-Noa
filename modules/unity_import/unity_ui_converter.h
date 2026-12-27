@@ -58,6 +58,9 @@ public:
 		SLIDER,
 		INPUT_FIELD,
 		CANVAS_SCALER,
+		LAYOUT_GROUP,
+		CONTENT_SIZE_FITTER,
+		LAYOUT_ELEMENT,
 		MASK,
 		IGNORED, // GraphicRaycaster, EventSystem, input modules, layout helpers: no counterpart needed.
 		UNSUPPORTED, // ScrollRect, Dropdown, layout groups: counted in the report.
@@ -66,6 +69,8 @@ public:
 	static constexpr const char *STASH_META = "_unity_ui";
 
 	static Kind kind_of(const UnityYAML::Document &p_doc);
+	// "Horizontal", "Vertical" or "Grid" for a LAYOUT_GROUP component.
+	static String layout_group_type(const UnityYAML::Document &p_doc);
 	static void stash(Node3D *p_node, const UnityYAML::Document &p_component);
 	static bool has_ui(const Node *p_root);
 

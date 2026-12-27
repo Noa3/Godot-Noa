@@ -108,4 +108,47 @@ TEST_CASE("[SceneTree][UnityUI] A Canvas becomes a CanvasLayer with anchored Con
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityUI] Layout groups, fitters, layout elements and the canvas scaler keep their settings") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	TestUnity2D::write_text("user://unity_ui_test/Layout.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n"
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 0cd44c1031e13a943bb63640046fad76, type: 3}\n  m_UiScaleMode: 1\n  m_ReferenceResolution: {x: 1920, y: 1080}\n  m_ScreenMatchMode: 0\n  m_MatchWidthOrHeight: 1\n" +
+					TestUnity2D::go_doc(20, "List", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n  - component: {fileID: 23}\n  - component: {fileID: 24}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 30649d3a9faa99c48a7b1166b86bf2a0, type: 3}\n  m_Padding: {m_Left: 5, m_Right: 6, m_Top: 7, m_Bottom: 8}\n  m_ChildAlignment: 4\n  m_Spacing: 12\n  m_ChildForceExpandWidth: 0\n  m_ChildControlHeight: 0\n"
+					"--- !u!114 &23\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 3245ec927659c4140ac4f8d17403cc18, type: 3}\n  m_HorizontalFit: 2\n  m_VerticalFit: 1\n"
+					"--- !u!114 &24\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 306cc8c2b49d7114eaa3623786fc2126, type: 3}\n  m_MinWidth: 30\n  m_MinHeight: -1\n  m_PreferredWidth: -1\n  m_PreferredHeight: 70\n  m_FlexibleWidth: 1\n  m_FlexibleHeight: -1\n  m_IgnoreLayout: 0\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Layout.unity", warnings);
+	REQUIRE(root != nullptr);
+	CanvasLayer *layer = Object::cast_to<CanvasLayer>(root->get_node_or_null(NodePath("Canvas")));
+	REQUIRE(layer != nullptr);
+	REQUIRE(layer->has_meta("unity_canvas_scaler"));
+	Dictionary scaler = layer->get_meta("unity_canvas_scaler");
+	CHECK(int(scaler["mode"]) == 1);
+	CHECK(Vector2(scaler["reference_resolution"]) == Vector2(1920, 1080));
+	CHECK(double(scaler["match"]) == 1.0);
+	Control *list = Object::cast_to<Control>(layer->get_node_or_null(NodePath("List")));
+	REQUIRE(list != nullptr);
+	Dictionary ui = list->get_meta("unity_ui");
+	Dictionary l = ui["Layout"];
+	CHECK(String(l["type"]) == "Horizontal");
+	CHECK(int(l["spacing"]) == 12);
+	CHECK(int(l["alignment"]) == 4);
+	CHECK(!bool(l["expand_w"]));
+	CHECK(bool(l["expand_h"]));
+	CHECK(!bool(l["control_h"]));
+	CHECK(int(Dictionary(l["padding"])["m_Top"]) == 7);
+	CHECK(int(Dictionary(ui["Fitter"])["horizontal"]) == 2);
+	Dictionary e = ui["LayoutElement"];
+	CHECK(double(e["MinWidth"]) == 30.0);
+	CHECK(double(e["PreferredHeight"]) == 70.0);
+	CHECK(double(e["PreferredWidth"]) == -1.0);
+	memdelete(root);
+}
+
 } // namespace TestUnityUI

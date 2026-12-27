@@ -374,6 +374,8 @@ public:
 
 	AABB get_aabb() const override;
 
+	// Serves the parts of a bake on another thread that must run on the main thread. Call it every frame while one runs.
+	static void run_main_thread_jobs();
 	BakeError bake(Node *p_from_node, String p_image_data_path = "", Lightmapper::BakeStepFunc p_bake_step = nullptr, void *p_bake_userdata = nullptr);
 
 	// Timing and size numbers of the last bake of this node: "total_msec", "phases" (array of {name, msec}),

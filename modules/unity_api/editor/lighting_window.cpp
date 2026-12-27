@@ -54,6 +54,7 @@
 #include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/progress_bar.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/gui/spin_box.h"
@@ -202,7 +203,32 @@ void LightingWindow::_bake() {
 		return;
 	}
 	LightmapGIEditorPlugin::bake_lightmap(gi);
+	_update_bake_progress();
 	_queue_refresh();
+}
+
+// While a background bake runs the button cancels it and a bar shows the step; the editor stays usable.
+void LightingWindow::_update_bake_progress() {
+	const bool baking = LightmapGIEditorPlugin::is_baking();
+	bake_progress->set_visible(baking);
+	bake_step->set_visible(baking);
+	bake_button->set_text(baking ? TTR("Cancel Bake") : TTR("Bake Lightmaps"));
+	if (baking) {
+		float progress;
+		String step;
+		LightmapGIEditorPlugin::get_bake_progress(progress, step);
+		bake_progress->set_value(progress * 100.0);
+		bake_step->set_text(step);
+	}
+	set_process(baking);
+}
+
+bool LightingWindow::is_baking() const {
+	return LightmapGIEditorPlugin::is_baking();
+}
+
+void LightingWindow::cancel_bake() {
+	LightmapGIEditorPlugin::cancel_bake();
 }
 
 bool LightingWindow::_is_oidn_available() const {
@@ -343,6 +369,14 @@ void LightingWindow::_notification(int p_what) {
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			if (is_visible_in_tree()) {
 				_queue_refresh();
+				_update_bake_progress();
+			}
+		} break;
+		case NOTIFICATION_PROCESS: {
+			const bool was_baking = bake_progress->is_visible();
+			_update_bake_progress();
+			if (was_baking && !LightmapGIEditorPlugin::is_baking()) {
+				_queue_refresh();
 			}
 		} break;
 	}
@@ -361,6 +395,8 @@ void LightingWindow::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("bake"), &LightingWindow::_bake);
 	ClassDB::bind_method(D_METHOD("get_info_text"), &LightingWindow::get_info_text);
 	ClassDB::bind_method(D_METHOD("get_estimated_msec"), &LightingWindow::get_estimated_msec);
+	ClassDB::bind_method(D_METHOD("is_baking"), &LightingWindow::is_baking);
+	ClassDB::bind_method(D_METHOD("cancel_bake"), &LightingWindow::cancel_bake);
 }
 
 LightingWindow::LightingWindow() {
@@ -492,6 +528,14 @@ LightingWindow::LightingWindow() {
 	bake_button = memnew(Button(TTR("Bake Lightmaps")));
 	bake_button->connect(SceneStringName(pressed), callable_mp(this, &LightingWindow::_bake));
 	buttons->add_child(bake_button);
+	bake_progress = memnew(ProgressBar);
+	bake_progress->set_visible(false);
+	bake_progress->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	buttons->add_child(bake_progress);
+	bake_step = memnew(Label);
+	bake_step->set_visible(false);
+	bake_step->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	vb->add_child(bake_step);
 #ifndef MODULE_LIGHTMAPPER_RD_ENABLED
 	bake_button->set_disabled(true);
 	bake_button->set_tooltip_text(TTR("Lightmaps cannot be baked, as the `lightmapper_rd` module was disabled at compile-time."));

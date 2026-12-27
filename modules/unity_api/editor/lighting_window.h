@@ -42,6 +42,7 @@ class GridContainer;
 class Label;
 class LightmapGI;
 class OptionButton;
+class ProgressBar;
 class RichTextLabel;
 class SpinBox;
 
@@ -71,6 +72,9 @@ class LightingWindow : public EditorDock {
 	RichTextLabel *scene_info = nullptr;
 	RichTextLabel *cost_info = nullptr;
 	Button *bake_button = nullptr;
+	ProgressBar *bake_progress = nullptr;
+	Label *bake_step = nullptr;
+	void _update_bake_progress();
 	Button *select_button = nullptr;
 
 	double estimated_msec = 0.0;
@@ -103,6 +107,8 @@ public:
 	String get_info_text() const;
 	// Estimated bake time with the current settings in milliseconds, 0 while unknown.
 	double get_estimated_msec() const;
+	bool is_baking() const;
+	void cancel_bake();
 
 	LightingWindow();
 };

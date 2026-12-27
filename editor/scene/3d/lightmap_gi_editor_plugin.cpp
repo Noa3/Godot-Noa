@@ -39,6 +39,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/settings/editor_settings.h"
 #include "scene/3d/lightmap_gi.h"
 #include "scene/main/scene_tree.h"
 #include "servers/display/display_server.h"
@@ -50,6 +51,10 @@ void LightmapGIEditorPlugin::_bake_select_file(const String &p_file) {
 	if (lightmap) {
 		LightmapGI::BakeError err = LightmapGI::BAKE_ERROR_OK;
 		const uint64_t time_started = OS::get_singleton()->get_ticks_msec();
+		if (background.running) {
+			EditorNode::get_singleton()->show_warning(TTR("A lightmap bake is already running."));
+			return;
+		}
 		if (get_tree()->get_edited_scene_root()) {
 			Ref<LightmapGIData> lightmapGIData = lightmap->get_light_data();
 
@@ -77,79 +82,194 @@ void LightmapGIEditorPlugin::_bake_select_file(const String &p_file) {
 			}
 
 			if (err == LightmapGI::BAKE_ERROR_OK) {
-				if (get_tree()->get_edited_scene_root() == lightmap) {
-					err = lightmap->bake(lightmap, p_file, bake_func_step);
-				} else {
-					err = lightmap->bake(lightmap->get_parent(), p_file, bake_func_step);
+				Node *root = get_tree()->get_edited_scene_root() == lightmap ? Object::cast_to<Node>(lightmap) : lightmap->get_parent();
+				if (bool(EDITOR_GET("filesystem/tools/lightmap_gi/bake_in_background"))) {
+					_start_background_bake(lightmap, root, p_file);
+					return;
 				}
+				err = lightmap->bake(root, p_file, bake_func_step);
 			}
 		} else {
 			err = LightmapGI::BAKE_ERROR_NO_SCENE_ROOT;
 		}
 
 		bake_func_end(time_started);
+		_handle_bake_result(lightmap, err);
+	}
+}
 
-		if (err == LightmapGI::BAKE_ERROR_OK) {
-			// Learn how fast this machine is, for the time estimate of the Lighting window.
-			const LightmapBakeEstimate::Scan scan = LightmapBakeEstimate::scan(lightmap->get_parent() ? lightmap->get_parent() : get_tree()->get_edited_scene_root());
-			const double predicted = LightmapBakeEstimate::atlas_texels(scan, LightmapBakeEstimate::settings_from(lightmap));
-			const LightmapBakeEstimate::Calibration calibration = LightmapBakeEstimate::calibrate(lightmap->get_last_bake_stats(), get_calibration(), predicted);
-			Ref<FileAccess> f = FileAccess::open(_get_calibration_path(), FileAccess::WRITE);
-			if (f.is_valid()) {
-				f->store_string(JSON::stringify(calibration.to_dictionary(), "\t"));
+void LightmapGIEditorPlugin::_handle_bake_result(LightmapGI *p_lightmap, LightmapGI::BakeError p_error) {
+	if (p_error == LightmapGI::BAKE_ERROR_OK) {
+		// Learn how fast this machine is, for the time estimate of the Lighting window.
+		const LightmapBakeEstimate::Scan scan = LightmapBakeEstimate::scan(p_lightmap->get_parent() ? p_lightmap->get_parent() : get_tree()->get_edited_scene_root());
+		const double predicted = LightmapBakeEstimate::atlas_texels(scan, LightmapBakeEstimate::settings_from(p_lightmap));
+		const LightmapBakeEstimate::Calibration calibration = LightmapBakeEstimate::calibrate(p_lightmap->get_last_bake_stats(), get_calibration(), predicted);
+		Ref<FileAccess> f = FileAccess::open(_get_calibration_path(), FileAccess::WRITE);
+		if (f.is_valid()) {
+			f->store_string(JSON::stringify(calibration.to_dictionary(), "\t"));
+		}
+	}
+
+	switch (p_error) {
+		case LightmapGI::BAKE_ERROR_NO_SAVE_PATH: {
+			String scene_path = p_lightmap->get_scene_file_path();
+			if (scene_path.is_empty() && p_lightmap->get_owner()) {
+				scene_path = p_lightmap->get_owner()->get_scene_file_path();
 			}
-		}
+			if (scene_path.is_empty()) {
+				EditorNode::get_singleton()->show_warning(TTR("Can't determine a save path for lightmap images.\nSave your scene and try again."));
+				break;
+			}
+			scene_path = scene_path.get_basename() + ".lmbake";
 
-		switch (err) {
-			case LightmapGI::BAKE_ERROR_NO_SAVE_PATH: {
-				String scene_path = lightmap->get_scene_file_path();
-				if (scene_path.is_empty() && lightmap->get_owner()) {
-					scene_path = lightmap->get_owner()->get_scene_file_path();
-				}
-				if (scene_path.is_empty()) {
-					EditorNode::get_singleton()->show_warning(TTR("Can't determine a save path for lightmap images.\nSave your scene and try again."));
-					break;
-				}
-				scene_path = scene_path.get_basename() + ".lmbake";
+			file_dialog->set_current_path(scene_path);
+			file_dialog->popup_file_dialog();
+		} break;
+		case LightmapGI::BAKE_ERROR_NO_MESHES: {
+			EditorNode::get_singleton()->show_warning(
+					TTR("No meshes with lightmapping support to bake. Make sure they contain UV2 data and their Global Illumination property is set to Static.") +
+					String::utf8("\n\n•  ") + TTR("To import a scene with lightmapping support, set Meshes > Light Baking to Static Lightmaps in the Import dock.") +
+					String::utf8("\n•  ") + TTR("To enable lightmapping support on a primitive mesh, edit the PrimitiveMesh resource in the inspector and check Add UV2.") +
+					String::utf8("\n•  ") + TTR("To enable lightmapping support on a CSG mesh, select the root CSG node and choose CSG > Bake Mesh Instance at the top of the 3D editor viewport.\nSelect the generated MeshInstance3D node and choose Mesh > Unwrap UV2 for Lightmap/AO at the top of the 3D editor viewport."));
+		} break;
+		case LightmapGI::BAKE_ERROR_CANT_CREATE_IMAGE: {
+			EditorNode::get_singleton()->show_warning(TTR("Failed creating lightmap images. Make sure the lightmap destination path is writable."));
+		} break;
+		case LightmapGI::BAKE_ERROR_NO_SCENE_ROOT: {
+			EditorNode::get_singleton()->show_warning(TTR("No editor scene root found."));
+		} break;
+		case LightmapGI::BAKE_ERROR_FOREIGN_DATA: {
+			EditorNode::get_singleton()->show_warning(TTR("Lightmap data is not local to the scene."));
+		} break;
+		case LightmapGI::BAKE_ERROR_TEXTURE_SIZE_TOO_SMALL: {
+			EditorNode::get_singleton()->show_warning(TTR("Maximum texture size is too small for the lightmap images.\nWhile this can be fixed by increasing the maximum texture size, it is recommended you split the scene into more objects instead."));
+		} break;
+		case LightmapGI::BAKE_ERROR_LIGHTMAP_TOO_SMALL: {
+			EditorNode::get_singleton()->show_warning(TTR("Failed creating lightmap images. Make sure all meshes to bake have the Lightmap Size Hint property set high enough, and the LightmapGI's Texel Scale value is not too low."));
+		} break;
+		case LightmapGI::BAKE_ERROR_ATLAS_TOO_SMALL: {
+			EditorNode::get_singleton()->show_warning(TTR("Failed fitting a lightmap image into an atlas. This should never happen and should be reported."));
+		} break;
+		case LightmapGI::BAKE_ERROR_TEXTURE_EXCEEDS_DEVICE_LIMIT: {
+			EditorNode::get_singleton()->show_warning(TTR("The lightmap images exceed the maximum texture size supported by the rendering device used for baking.\nDecrease the supersampling factor or the texel scale, or split the scene into more objects."));
+		} break;
+		default: {
+		} break;
+	}
+}
 
-				file_dialog->set_current_path(scene_path);
-				file_dialog->popup_file_dialog();
-			} break;
-			case LightmapGI::BAKE_ERROR_NO_MESHES: {
-				EditorNode::get_singleton()->show_warning(
-						TTR("No meshes with lightmapping support to bake. Make sure they contain UV2 data and their Global Illumination property is set to Static.") +
-						String::utf8("\n\n•  ") + TTR("To import a scene with lightmapping support, set Meshes > Light Baking to Static Lightmaps in the Import dock.") +
-						String::utf8("\n•  ") + TTR("To enable lightmapping support on a primitive mesh, edit the PrimitiveMesh resource in the inspector and check Add UV2.") +
-						String::utf8("\n•  ") + TTR("To enable lightmapping support on a CSG mesh, select the root CSG node and choose CSG > Bake Mesh Instance at the top of the 3D editor viewport.\nSelect the generated MeshInstance3D node and choose Mesh > Unwrap UV2 for Lightmap/AO at the top of the 3D editor viewport."));
-			} break;
-			case LightmapGI::BAKE_ERROR_CANT_CREATE_IMAGE: {
-				EditorNode::get_singleton()->show_warning(TTR("Failed creating lightmap images. Make sure the lightmap destination path is writable."));
-			} break;
-			case LightmapGI::BAKE_ERROR_NO_SCENE_ROOT: {
-				EditorNode::get_singleton()->show_warning(TTR("No editor scene root found."));
-			} break;
-			case LightmapGI::BAKE_ERROR_FOREIGN_DATA: {
-				EditorNode::get_singleton()->show_warning(TTR("Lightmap data is not local to the scene."));
-			} break;
-			case LightmapGI::BAKE_ERROR_TEXTURE_SIZE_TOO_SMALL: {
-				EditorNode::get_singleton()->show_warning(TTR("Maximum texture size is too small for the lightmap images.\nWhile this can be fixed by increasing the maximum texture size, it is recommended you split the scene into more objects instead."));
-			} break;
-			case LightmapGI::BAKE_ERROR_LIGHTMAP_TOO_SMALL: {
-				EditorNode::get_singleton()->show_warning(TTR("Failed creating lightmap images. Make sure all meshes to bake have the Lightmap Size Hint property set high enough, and the LightmapGI's Texel Scale value is not too low."));
-			} break;
-			case LightmapGI::BAKE_ERROR_ATLAS_TOO_SMALL: {
-				EditorNode::get_singleton()->show_warning(TTR("Failed fitting a lightmap image into an atlas. This should never happen and should be reported."));
-			} break;
-			case LightmapGI::BAKE_ERROR_TEXTURE_EXCEEDS_DEVICE_LIMIT: {
-				EditorNode::get_singleton()->show_warning(TTR("The lightmap images exceed the maximum texture size supported by the rendering device used for baking.\nDecrease the supersampling factor or the texel scale, or split the scene into more objects."));
-			} break;
-			default: {
-			} break;
+bool LightmapGIEditorPlugin::is_baking() {
+	return singleton && singleton->background.running;
+}
+
+void LightmapGIEditorPlugin::get_bake_progress(float &r_progress, String &r_step) {
+	r_progress = 0.0;
+	r_step = String();
+	if (singleton) {
+		MutexLock lock(singleton->background.mutex);
+		r_progress = singleton->background.progress;
+		r_step = singleton->background.step_text;
+	}
+}
+
+void LightmapGIEditorPlugin::cancel_bake() {
+	if (singleton && singleton->background.running) {
+		singleton->background.cancel.set();
+		singleton->_update_bake_button();
+	}
+}
+
+bool LightmapGIEditorPlugin::_background_step(float p_progress, const String &p_description, void *p_self, bool p_refresh) {
+	// Runs on the bake thread and on the main thread (the parts of the bake that read and write the scene).
+	LightmapGIEditorPlugin *self = static_cast<LightmapGIEditorPlugin *>(p_self);
+	{
+		MutexLock lock(self->background.mutex);
+		self->background.progress = p_progress;
+		if (p_refresh) {
+			self->background.step_text = p_description;
 		}
+	}
+	return self->background.cancel.is_set();
+}
+
+void LightmapGIEditorPlugin::_background_thread(void *p_self) {
+	LightmapGIEditorPlugin *self = static_cast<LightmapGIEditorPlugin *>(p_self);
+	BackgroundBake &b = self->background;
+	LightmapGI *gi = Object::cast_to<LightmapGI>(ObjectDB::get_instance(b.lightmap_id));
+	if (gi) {
+		b.result = gi->bake(b.root, b.path, _background_step, self);
+	} else {
+		b.result = LightmapGI::BAKE_ERROR_USER_ABORTED;
+	}
+	b.finished.set();
+}
+
+void LightmapGIEditorPlugin::_start_background_bake(LightmapGI *p_lightmap, Node *p_root, const String &p_file) {
+	background.cancel.clear();
+	background.finished.clear();
+	background.progress = 0.0;
+	background.step_text = TTR("Starting");
+	background.time_started = OS::get_singleton()->get_ticks_msec();
+	background.lightmap_id = p_lightmap->get_instance_id();
+	background.path = p_file;
+	background.root = p_root;
+	background.running = true;
+	background.thread.start(_background_thread, this);
+	set_process(true);
+	_update_bake_button();
+}
+
+void LightmapGIEditorPlugin::_finish_background_bake() {
+	background.thread.wait_to_finish();
+	background.running = false;
+	set_process(false);
+	_update_bake_button();
+	bake_func_end(background.time_started);
+	LightmapGI *gi = Object::cast_to<LightmapGI>(ObjectDB::get_instance(background.lightmap_id));
+	if (gi) {
+		_handle_bake_result(gi, background.result);
+	}
+}
+
+void LightmapGIEditorPlugin::_update_bake_button() {
+	if (!background.running) {
+		bake->set_text(TTR("Bake Lightmaps"));
+		bake->set_tooltip_text(String());
+		return;
+	}
+	float progress;
+	String step;
+	get_bake_progress(progress, step);
+	if (background.cancel.is_set()) {
+		bake->set_text(TTR("Canceling..."));
+	} else {
+		bake->set_text(vformat(TTR("Baking %d %% (click to cancel)"), int(progress * 100.0)));
+	}
+	bake->set_tooltip_text(step);
+}
+
+void LightmapGIEditorPlugin::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_PROCESS: {
+			if (!background.running) {
+				break;
+			}
+			LightmapGI::run_main_thread_jobs();
+			if (background.finished.is_set()) {
+				_finish_background_bake();
+			} else {
+				_update_bake_button();
+			}
+		} break;
 	}
 }
 
 void LightmapGIEditorPlugin::_bake() {
+	if (background.running) {
+		// The same button cancels a bake that is running.
+		cancel_bake();
+		return;
+	}
 	_bake_select_file("");
 }
 
@@ -225,6 +345,16 @@ void LightmapGIEditorPlugin::_bind_methods() {
 }
 
 LightmapGIEditorPlugin::~LightmapGIEditorPlugin() {
+	if (background.running) {
+		// The bake thread may be waiting for the main thread: serve it while it winds down.
+		background.cancel.set();
+		while (!background.finished.is_set()) {
+			LightmapGI::run_main_thread_jobs();
+			OS::get_singleton()->delay_usec(2000);
+		}
+		background.thread.wait_to_finish();
+		background.running = false;
+	}
 	if (singleton == this) {
 		singleton = nullptr;
 	}
@@ -232,6 +362,7 @@ LightmapGIEditorPlugin::~LightmapGIEditorPlugin() {
 
 LightmapGIEditorPlugin::LightmapGIEditorPlugin() {
 	singleton = this;
+	EDITOR_DEF("filesystem/tools/lightmap_gi/bake_in_background", true);
 	bake = memnew(Button);
 	bake->set_theme_type_variation(SceneStringName(FlatButton));
 	// TODO: Rework this as a dedicated toolbar control so we can hook into theme changes and update it

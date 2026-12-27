@@ -66,6 +66,10 @@ void LightmapperRD::add_mesh(const MeshData &p_mesh) {
 	ERR_FAIL_COND(p_mesh.points.is_empty());
 	MeshInstance mi;
 	mi.data = p_mesh;
+	mi.material_cull_mode.resize(p_mesh.material.size());
+	for (int i = 0; i < p_mesh.material.size(); i++) {
+		mi.material_cull_mode.write[i] = p_mesh.material[i].is_valid() ? RSG::material_storage->material_get_cull_mode(p_mesh.material[i]) : uint32_t(RSE::CULL_MODE_BACK);
+	}
 	mesh_instances.push_back(mi);
 }
 
@@ -628,12 +632,7 @@ void LightmapperRD::_create_acceleration_structures(RenderingDevice *rd, Size2i 
 			t.max_bounds[1] = taabb.position.y + MAX(taabb.size.y, 0.0001);
 			t.max_bounds[2] = taabb.position.z + MAX(taabb.size.z, 0.0001);
 
-			t.cull_mode = RSE::CULL_MODE_BACK;
-
-			RID material = mi.data.material[i];
-			if (material.is_valid()) {
-				t.cull_mode = RSG::material_storage->material_get_cull_mode(material);
-			}
+			t.cull_mode = mi.material_cull_mode[i];
 			t.pad1 = 0; //make valgrind not complain
 			triangles.push_back(t);
 			slice_triangle_count.write[t.slice]++;

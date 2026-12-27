@@ -63,6 +63,7 @@ class LightmapperRD : public Lightmapper {
 
 	struct MeshInstance {
 		MeshData data;
+		Vector<uint32_t> material_cull_mode; // Per material of data, read in add_mesh() (main thread) so the bake can run on a thread.
 		int slice = 0;
 		Vector2i offset;
 	};

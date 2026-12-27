@@ -55,3 +55,16 @@ large scene should show the bounce dependence; the PC numbers decide whether the
 The Unity importer does not carry GI values yet (`Light.m_Lightmapping`, `m_BounceIntensity`, static flags, the lighting
 settings asset). The target properties are `LightmapGI.bounces`, `bounce_indirect_energy`, `texel_scale`,
 `Light3D.light_bake_mode`, `light_indirect_energy`, `GeometryInstance3D.gi_mode` and `gi_lightmap_texel_scale`.
+
+## Baking in the background
+
+With the editor setting `filesystem/tools/lightmap_gi/bake_in_background` (on by default) the bake no longer blocks the
+editor. Only the lightmapper runs on its own thread; the two parts that touch the scene (reading meshes, lights and
+probes at the start, writing the textures and the light data at the end) run on the main thread between frames, so
+the scene can be edited, orbited and saved while the bake works. The Bake button of the Lighting window and the
+toolbar button of a selected `LightmapGI` turn into Cancel Bake while it runs, with a progress bar and the name of the
+step. Cancelling stops at the next step boundary of the lightmapper (about a second in the test) and keeps the old
+lightmaps. The old modal dialog is still there when the setting is off.
+
+What the scene looked like when the bake started is what is baked: edits made during the bake show up in the next one.
+Test: `mode=window` (prints `BACKGROUND frames_during_bake=...`) and `mode=cancel` in `tools/godot-noa/tests/lightmap_bake`.

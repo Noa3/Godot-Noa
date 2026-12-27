@@ -87,6 +87,12 @@ func _run() -> void:
 		n.owner = self
 	lg.owner = self
 	var mode := str(_arg("mode", "bake"))
+	if mode == "cancel":
+		var cdata := LightmapGIData.new()
+		cdata.take_over_path("res://" + out + ".lmbake")
+		lg.light_data = cdata
+		await _cancel_check(root, lg)
+		return
 	if mode == "window":
 		var data := LightmapGIData.new()
 		data.take_over_path("res://" + out + ".lmbake")
@@ -108,6 +114,29 @@ func _install_oidn(archive: String) -> bool:
 	var r: Dictionary = ExtensionCatalog.install_tool_archive(parsed["entry"], archive, true, ExtensionCatalog.get_host_key(), ExtensionCatalog.get_tools_dir())
 	print("OIDN_INSTALL ", r["error"], " ", r["message"])
 	return int(r["error"]) == OK
+
+# Starts a background bake, cancels it after a few seconds and checks that the editor stayed responsive and idle again.
+func _cancel_check(root: Node, lg: LightmapGI) -> void:
+	for i in 5:
+		await get_tree().process_frame
+	var dock := _find_class(EditorInterface.get_base_control(), "LightingWindow")
+	dock.call("make_visible")
+	dock.call("refresh")
+	dock.call("bake")
+	var frames := 0
+	var t0 := Time.get_ticks_msec()
+	while dock.call("is_baking") and Time.get_ticks_msec() - t0 < float(_arg("cancel_after_ms", "4000")):
+		await get_tree().process_frame
+		frames += 1
+	print("CANCEL baking_before_cancel=", dock.call("is_baking"), " frames=", frames)
+	await _shot("lighting_baking")
+	dock.call("cancel_bake")
+	var t1 := Time.get_ticks_msec()
+	while dock.call("is_baking") and Time.get_ticks_msec() - t1 < 60000:
+		await get_tree().process_frame
+	print("CANCEL stopped=", not dock.call("is_baking"), " after_msec=", Time.get_ticks_msec() - t1, " light_data_textures=", lg.light_data.get_class() if lg.light_data else "none")
+	print("RESULT: ", "PASS" if not dock.call("is_baking") and frames > 10 else "FAIL")
+	get_tree().quit(0)
 
 func _find_class(node: Node, cls: String) -> Node:
 	if node.get_class() == cls:
@@ -137,6 +166,13 @@ func _window_check(root: Node, lg: LightmapGI) -> void:
 	await _shot("lighting_before")
 	var est_before: float = dock.call("get_estimated_msec")
 	dock.call("bake")
+	# With "Bake In Background" the call returns at once; the editor keeps running frames while the bake works.
+	var frames := 0
+	var t_start := Time.get_ticks_msec()
+	while dock.call("is_baking"):
+		await get_tree().process_frame
+		frames += 1
+	print("BACKGROUND frames_during_bake=", frames, " wall_msec=", Time.get_ticks_msec() - t_start)
 	dock.call("refresh")
 	var measured: float = lg.get_last_bake_stats().get("total_msec", 0.0)
 	print("INFO_AFTER_BAKE\n", dock.call("get_info_text"))

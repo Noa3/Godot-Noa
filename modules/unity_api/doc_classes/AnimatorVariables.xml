@@ -4,17 +4,18 @@
 		The parameters of an imported Unity Animator, read by the transition conditions of an [AnimationTree].
 	</brief_description>
 	<description>
-		Holds named values such as [code]speed[/code] or [code]isGrounded[/code]. Set it as the [member AnimationTree.advance_expression_base_node] of a tree and the advance expressions of its transitions can use the names as variables. Scripts set the values with [method Animators.set_float], [method Animators.set_bool], [method Animators.set_integer] and [method Animators.set_trigger], or with [method set_value]. Names are made safe for expressions: characters that are not letters, digits or underscores become underscores. Like in Unity, a trigger stays set until a transition that uses it is taken or until [method reset_trigger]; the import registers those transitions with [method add_trigger_target]. For a tree without registered transitions the next state change consumes the trigger. The Unity import creates this node next to the converted Animator's [AnimationTree]. Part of the optional [code]unity_api[/code] module.
+		Holds named values such as [code]speed[/code] or [code]isGrounded[/code]. Set it as the [member AnimationTree.advance_expression_base_node] of a tree and the advance expressions of its transitions can use the names as variables. Scripts set the values with [method Animators.set_float], [method Animators.set_bool], [method Animators.set_integer] and [method Animators.set_trigger], or with [method set_value]. Names are made safe for expressions: characters that are not letters, digits or underscores become underscores. Like in Unity, a trigger stays set until a transition that uses it is taken or until [method reset_trigger]; the import registers the transitions with [method add_transition_info]. For a tree without registered transitions the next state change consumes the trigger. The Unity import creates this node next to the converted Animator's [AnimationTree]. Part of the optional [code]unity_api[/code] module.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
-		<method name="add_trigger_target">
+		<method name="add_transition_info">
 			<return type="void" />
-			<param index="0" name="name" type="String" />
-			<param index="1" name="state" type="String" />
+			<param index="0" name="from" type="String" />
+			<param index="1" name="to" type="String" />
+			<param index="2" name="triggers" type="PackedStringArray" />
 			<description>
-				Registers that a transition leading to [param state] uses the trigger [param name]. Entering that state consumes the trigger.
+				Registers a transition of the state machine from state [param from] to state [param to] and the trigger names it uses. A trigger is consumed when the state machine goes from one state to another along a path that takes a transition using it.
 			</description>
 		</method>
 		<method name="get_names" qualifiers="const">

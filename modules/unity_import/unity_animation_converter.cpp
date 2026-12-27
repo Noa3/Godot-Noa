@@ -601,18 +601,20 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 		variables_node->set_name("AnimatorVariables");
 		p_go->add_child(variables_node, true);
 	}
-	// Triggers are consumed when a transition that uses them is taken: tell the variables node where those lead.
-	auto register_triggers = [&](const UnityYAML::Document &p_t, const StringName &p_to) {
+	// Triggers are consumed when a transition that uses them is taken: tell the variables node about the transitions.
+	auto register_triggers = [&](const UnityYAML::Document &p_t, const StringName &p_from, const StringName &p_to) {
 		if (!variables_node) {
 			return;
 		}
+		PackedStringArray triggers;
 		Array conds = p_t.data.get("m_Conditions", Array());
 		for (int i = 0; i < conds.size(); i++) {
 			Dictionary c = conds[i];
 			if (UnityYAML::to_int(c.get("m_ConditionMode", 1)) == 1) {
-				variables_node->call("add_trigger_target", String(c.get("m_ConditionEvent", "")), String(p_to));
+				triggers.push_back(String(c.get("m_ConditionEvent", "")));
 			}
 		}
+		variables_node->call("add_transition_info", String(p_from), String(p_to), triggers);
 	};
 	auto target_of = [&](const UnityYAML::Document &p_t) -> StringName {
 		const int64_t dst = UnityYAML::to_int(Dictionary(p_t.data.get("m_DstState", Dictionary())).get("fileID", 0));
@@ -647,7 +649,7 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 					continue;
 				}
 				sm->add_transition(from, to, make_transition(*td, from));
-				register_triggers(*td, to);
+				register_triggers(*td, from, to);
 			}
 		}
 		// Any State: copied to every state of the machine.
@@ -666,7 +668,7 @@ void UnityAnimationConverter::build_animator(Node2D *p_go, const Dictionary &p_a
 					continue;
 				}
 				sm->add_transition(from, to, make_transition(*td, from));
-				register_triggers(*td, to);
+				register_triggers(*td, from, to);
 			}
 		}
 	}

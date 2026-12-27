@@ -98,6 +98,7 @@ namespace UnityEngine
             if (typeof(Rigidbody).IsAssignableFrom(t) && node is Godot.RigidBody3D) c = new Rigidbody();
             else if (typeof(Camera).IsAssignableFrom(t) && (node is Godot.Camera3D || HasChild<Godot.Camera3D>())) c = new Camera();
             else if (typeof(Collider).IsAssignableFrom(t) && HasChild<Godot.CollisionShape3D>()) c = new Collider();
+            else if (typeof(Animator).IsAssignableFrom(t) && HasChild<Godot.AnimationTree>()) c = new Animator();
             if (c == null) return null;
             c.Attach(this);
             components.Add(c);

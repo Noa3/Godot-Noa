@@ -116,8 +116,41 @@ void AnimatorVariables::reset_trigger(const String &p_name) {
 	pending.erase(name);
 }
 
-void AnimatorVariables::add_trigger_target(const String &p_name, const String &p_to) {
-	trigger_targets[sanitize(p_name)].insert(p_to);
+void AnimatorVariables::add_transition_info(const String &p_from, const String &p_to, const PackedStringArray &p_triggers) {
+	Edge e;
+	e.from = p_from;
+	e.to = p_to;
+	for (const String &t : p_triggers) {
+		e.triggers.insert(sanitize(t));
+	}
+	edges.push_back(e);
+}
+
+// True if the state machine can get from p_from to p_to by a path that takes a transition using the trigger.
+// (One tree update can take several transitions in a row, so the intermediate states are never seen.)
+bool AnimatorVariables::_consumed(const String &p_trigger, const String &p_from, const String &p_to) const {
+	// Search over (state, trigger already used on the way).
+	HashSet<String> seen;
+	Vector<Pair<String, bool>> stack;
+	stack.push_back(Pair<String, bool>(p_from, false));
+	while (!stack.is_empty()) {
+		Pair<String, bool> cur = stack[stack.size() - 1];
+		stack.resize(stack.size() - 1);
+		if (cur.first == p_to && cur.second) {
+			return true;
+		}
+		const String key = cur.first + (cur.second ? "|1" : "|0");
+		if (seen.has(key)) {
+			continue;
+		}
+		seen.insert(key);
+		for (const Edge &e : edges) {
+			if (e.from == cur.first) {
+				stack.push_back(Pair<String, bool>(e.to, cur.second || e.triggers.has(p_trigger)));
+			}
+		}
+	}
+	return false;
 }
 
 void AnimatorVariables::_notification(int p_what) {
@@ -128,11 +161,11 @@ void AnimatorVariables::_notification(int p_what) {
 	if (state == last_state) {
 		return;
 	}
+	const String from = last_state;
 	last_state = state;
 	Vector<String> done;
 	for (const String &n : pending) {
-		const HashSet<String> *targets = trigger_targets.getptr(n);
-		if (!targets || targets->has(state)) {
+		if (edges.is_empty() || _consumed(n, from, state)) {
 			done.push_back(n);
 		}
 	}
@@ -152,7 +185,7 @@ void AnimatorVariables::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_names"), &AnimatorVariables::get_names);
 	ClassDB::bind_method(D_METHOD("set_trigger", "name"), &AnimatorVariables::set_trigger);
 	ClassDB::bind_method(D_METHOD("reset_trigger", "name"), &AnimatorVariables::reset_trigger);
-	ClassDB::bind_method(D_METHOD("add_trigger_target", "name", "state"), &AnimatorVariables::add_trigger_target);
+	ClassDB::bind_method(D_METHOD("add_transition_info", "from", "to", "triggers"), &AnimatorVariables::add_transition_info);
 	ClassDB::bind_method(D_METHOD("set_tree_path", "path"), &AnimatorVariables::set_tree_path);
 	ClassDB::bind_method(D_METHOD("get_tree_path"), &AnimatorVariables::get_tree_path);
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "tree_path", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT), "set_tree_path", "get_tree_path");

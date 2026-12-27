@@ -47,11 +47,17 @@ class AnimatorVariables : public Node {
 	// states such a transition leads to) or until reset_trigger(). A trigger no transition is registered for (a
 	// hand-built tree) is consumed by the next state change.
 	HashSet<String> pending;
-	HashMap<String, HashSet<String>> trigger_targets;
+	struct Edge {
+		String from;
+		String to;
+		HashSet<String> triggers;
+	};
+	Vector<Edge> edges;
 	String last_state;
 	NodePath tree_path = NodePath("../AnimationTree");
 
 	String _current_state() const;
+	bool _consumed(const String &p_trigger, const String &p_from, const String &p_to) const;
 
 protected:
 	bool _set(const StringName &p_name, const Variant &p_value);
@@ -69,8 +75,8 @@ public:
 	PackedStringArray get_names() const;
 	void set_trigger(const String &p_name);
 	void reset_trigger(const String &p_name);
-	// Registers that a transition leading to p_to uses the trigger p_name (the import calls this).
-	void add_trigger_target(const String &p_name, const String &p_to);
+	// Registers a transition of the state machine and the triggers it uses (the import calls this).
+	void add_transition_info(const String &p_from, const String &p_to, const PackedStringArray &p_triggers);
 
 	void set_tree_path(const NodePath &p_path) { tree_path = p_path; }
 	NodePath get_tree_path() const { return tree_path; }

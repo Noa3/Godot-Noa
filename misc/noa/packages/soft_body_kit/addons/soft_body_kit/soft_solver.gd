@@ -160,8 +160,279 @@ func set_target(new_target: PackedVector3Array) -> void:
 	target = new_target
 
 
-## One frame of [param dt] seconds in [param substeps] small steps.
+## One frame of [param dt] seconds in [param substeps] small steps. Runs as native code in an export for Linux or
+## Windows ([method _solve]), as plain script elsewhere ([method _step_script]); the result is the same up to rounding.
 func step(dt: float, substeps: int) -> void:
+	if count == 0 or dt <= 0.0:
+		return
+	if not (is_native() if version < 0 else version == 1):
+		_step_script(dt, substeps)
+		return
+	var h := dt / float(substeps)
+	var inv_h2 := 1.0 / (h * h)
+	var edge_alpha := edge_compliance * inv_h2
+	var volume_alpha := volume_compliance * inv_h2
+	if h != _prepared_h:
+		# The constraint denominators depend on the step length: work them out once for every length.
+		_prepared_h = h
+		for e in edge_rest.size():
+			var inv_rest := edge_inv_rest[e]
+			edge_denominator[e] = (edge_w0[e] + edge_w1[e]) * inv_rest * inv_rest + edge_alpha
+	_solve(dt, substeps, volume_alpha, exp(-damping * h), external_acceleration)
+
+
+## Which version of the step runs: -1 picks by [method is_native], 0 always the script version, 1 always [method _solve].
+## For tests and measurements.
+static var version := -1
+static var _native := -1
+
+
+## True when [method _solve] runs as native code. Found out once, by timing a small calculation: native code does it
+## about 25 times faster than the script VM (40 microseconds against a millisecond). Where it is false the script version of the step is used, which is faster than
+## the flat code of [method _solve] in the VM.
+static func is_native() -> bool:
+	if _native < 0:
+		var start := Time.get_ticks_usec()
+		_probe(40000)
+		_native = 1 if Time.get_ticks_usec() - start < 200 else 0
+	return _native == 1
+
+
+@native
+static func _probe(n: int) -> float:
+	var total := 0.0
+	for i in n:
+		# maxf: an engine whose native translator cannot do it (before the fix) fails here, so the script path is used.
+		total += maxf(float(i) * 0.5, 1.0)
+	return total
+
+
+## The whole frame of the solver in one function, written with plain numbers so that an export can
+## translate it to native code (@native: about 30 times faster there, the same result everywhere).
+## Particles are pulled to the pose, then every edge and every tetrahedron is corrected, then the
+## colliders and the distance limit are applied and the new velocity follows from the move.
+## [param keep] is the share of the velocity relative to the pose that is kept per small step.
+@native
+func _solve(dt: float, substeps: int, volume_alpha: float, keep: float, external: Vector3) -> void:
+	# Every variable is declared here, before the first block: the translator to native code needs each stack slot to
+	# keep one type, and the compiler reuses the slots of variables that were declared inside a finished block.
+	var n := inv_mass.size()
+	var h := dt / float(substeps)
+	var inv_h2 := 1.0 / (h * h)
+	var inv_h := 1.0 / h
+	var edge_count := edge_rest.size()
+	var tet_count := tet_rest.size()
+	var collider_count := col_kind.size()
+	var radius := particle_radius
+	var limit2 := max_offset * max_offset
+	var max_off := max_offset
+	var half_friction := friction * 0.5
+	var p := PackedVector3Array()
+	var tb := PackedVector3Array()
+	var use_alternate := alternate_tets and substeps > 1
+	var tet_stride := 2 if use_alternate else 1
+	var tet_alpha := volume_alpha * (0.5 if use_alternate else 1.0)
+	var offset_peak := 0.0
+	var speed_sum := 0.0
+	var zero := Vector3(0.0, 0.0, 0.0)
+	var up := Vector3(0.0, 1.0, 0.0)
+	var f0 := 0.0
+	var f1 := 0.0
+	var a := zero
+	var b := zero
+	var t_new := zero
+	var t_old := zero
+	var vt := zero
+	var vel := zero
+	var q := zero
+	var w := 0.0
+	var i0 := 0
+	var i1 := 0
+	var i2 := 0
+	var i3 := 0
+	var q0 := zero
+	var q1 := zero
+	var d := zero
+	var length := 0.0
+	var inv_rest := 0.0
+	var corr := zero
+	var t := 0
+	var p0 := zero
+	var p1 := zero
+	var p2 := zero
+	var p3 := zero
+	var e1 := zero
+	var e2 := zero
+	var e3 := zero
+	var g0 := zero
+	var g1 := zero
+	var g2 := zero
+	var g3 := zero
+	var inv_v := 0.0
+	var w0 := 0.0
+	var w1 := 0.0
+	var w2 := 0.0
+	var w3 := 0.0
+	var cval := 0.0
+	var denom := 0.0
+	var kk := 0.0
+	var pos := zero
+	var previous := zero
+	var kind := 0
+	var reach := 0.0
+	var hit := false
+	var normal := zero
+	var surface := zero
+	var dv := zero
+	var d2 := 0.0
+	var ab := zero
+	var l2 := 0.0
+	var along := 0.0
+	var closest := zero
+	var plane_normal := zero
+	var dist := 0.0
+	var slide := zero
+	var off := zero
+	var off2 := 0.0
+	var od := zero
+	var vd := zero
+	p.resize(n)
+	tb.resize(n)
+	for s in substeps:
+		f0 = float(s) / substeps
+		f1 = float(s + 1) / substeps
+		# Predict, and pull towards the pose.
+		for i in n:
+			a = target_prev[i]
+			b = target[i]
+			t_new = a + (b - a) * f1
+			tb[i] = t_new
+			w = inv_mass[i]
+			if w == 0.0:
+				p[i] = t_new
+			else:
+				t_old = a + (b - a) * f0
+				vt = (t_new - t_old) * inv_h
+				vel = v[i] + (particle_acceleration[i] + external) * h
+				vel = vt + (vel - vt) * keep
+				q = x[i] + vel * h
+				p[i] = q - (q - t_new) * (w / (w + attach_compliance[i] * inv_h2))
+		# Edges (relative stretch).
+		for e in edge_count:
+			i0 = edges[e * 2]
+			i1 = edges[e * 2 + 1]
+			q0 = p[i0]
+			q1 = p[i1]
+			d = q0 - q1
+			length = sqrt(d.length_squared())
+			if length < 1e-9:
+				continue
+			inv_rest = edge_inv_rest[e]
+			corr = d * ((edge_rest[e] - length) * inv_rest * inv_rest / (length * edge_denominator[e]))
+			p[i0] = q0 + corr * edge_w0[e]
+			p[i1] = q1 - corr * edge_w1[e]
+		# Volume of every tetrahedron (relative). With alternate_tets every second one, the others in the next small step.
+		t = s % 2 if use_alternate else 0
+		while t < tet_count:
+			i0 = tets[t * 4]
+			i1 = tets[t * 4 + 1]
+			i2 = tets[t * 4 + 2]
+			i3 = tets[t * 4 + 3]
+			p0 = p[i0]
+			p1 = p[i1]
+			p2 = p[i2]
+			p3 = p[i3]
+			e1 = p1 - p0
+			e2 = p2 - p0
+			e3 = p3 - p0
+			g1 = Vector3(e2.y * e3.z - e2.z * e3.y, e2.z * e3.x - e2.x * e3.z, e2.x * e3.y - e2.y * e3.x) * (1.0 / 6.0)
+			g2 = Vector3(e3.y * e1.z - e3.z * e1.y, e3.z * e1.x - e3.x * e1.z, e3.x * e1.y - e3.y * e1.x) * (1.0 / 6.0)
+			g3 = Vector3(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x) * (1.0 / 6.0)
+			g0 = zero - (g1 + g2 + g3)
+			inv_v = tet_inv_rest[t]
+			w0 = tet_w[t * 4]
+			w1 = tet_w[t * 4 + 1]
+			w2 = tet_w[t * 4 + 2]
+			w3 = tet_w[t * 4 + 3]
+			cval = (e1.dot(g1) - tet_rest[t]) * inv_v
+			denom = (w0 * g0.length_squared() + w1 * g1.length_squared() + w2 * g2.length_squared() + w3 * g3.length_squared()) * inv_v * inv_v
+			kk = -cval / (denom + tet_alpha) * inv_v
+			p[i0] = p0 + g0 * (w0 * kk)
+			p[i1] = p1 + g1 * (w1 * kk)
+			p[i2] = p2 + g2 * (w2 * kk)
+			p[i3] = p3 + g3 * (w3 * kk)
+			t += tet_stride
+		# Colliders and the distance limit, then the new velocity.
+		for i in n:
+			if inv_mass[i] == 0.0:
+				v[i] = zero
+				x[i] = p[i]
+				continue
+			pos = p[i]
+			previous = x[i]
+			for c in collider_count:
+				kind = col_kind[c]
+				reach = col_r[c] + radius
+				hit = false
+				if kind == COLLIDER_SPHERE:
+					dv = pos - col_a[c]
+					d2 = dv.length_squared()
+					if d2 < reach * reach:
+						length = sqrt(d2)
+						normal = dv / length if length > 1e-9 else up
+						surface = col_a[c] + normal * reach
+						hit = true
+				elif kind == COLLIDER_CAPSULE:
+					a = col_a[c]
+					ab = col_b[c] - a
+					l2 = ab.length_squared()
+					along = 0.0
+					if l2 > 1e-12:
+						along = (pos - a).dot(ab) / l2
+						if along < 0.0:
+							along = 0.0
+						elif along > 1.0:
+							along = 1.0
+					closest = a + ab * along
+					dv = pos - closest
+					d2 = dv.length_squared()
+					if d2 < reach * reach:
+						length = sqrt(d2)
+						normal = dv / length if length > 1e-9 else up
+						surface = closest + normal * reach
+						hit = true
+				else:
+					plane_normal = col_b[c]
+					dist = (pos - col_a[c]).dot(plane_normal) - radius
+					if dist < 0.0:
+						normal = plane_normal
+						surface = pos - plane_normal * dist
+						hit = true
+				if hit:
+					# Move the particle to the surface and remove part of its sliding along it.
+					slide = surface - previous
+					slide -= normal * slide.dot(normal)
+					pos = surface - slide * half_friction
+			off = pos - tb[i]
+			off2 = off.length_squared()
+			if off2 > limit2:
+				pos = tb[i] + off * (max_off / sqrt(off2))
+			v[i] = (pos - previous) * inv_h
+			x[i] = pos
+	for i in n:
+		if inv_mass[i] > 0.0:
+			od = x[i] - target[i]
+			offset_peak = maxf(offset_peak, od.length_squared())
+			vt = (target[i] - target_prev[i]) / dt
+			vd = v[i] - vt
+			speed_sum += vd.length_squared()
+	last_offset = sqrt(offset_peak)
+	last_speed = speed_sum
+
+
+## The script version of [method step] (no native code): the same steps, with the arrays held in local variables, which
+## the script VM reads faster than members.
+func _step_script(dt: float, substeps: int) -> void:
 	if count == 0 or dt <= 0.0:
 		return
 	var n := count

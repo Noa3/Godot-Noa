@@ -526,6 +526,33 @@ float lights_clearcoat_specular(MaterialProperties material, vec3 L, vec3 V, out
 	return Dr * Gr * Fr * ccNdotL;
 }
 
+// Anisotropic GGX specular (BaseMaterial3D anisotropy), the same terms as the rasterizer: an elongated highlight along the
+// tangent. Replaces the isotropic specular of the base layer. Includes NdotL and the multiscatter compensation.
+vec3 lights_anisotropic_specular(MaterialProperties material, vec3 N, vec3 L, vec3 V) {
+	vec3 H = normalize(V + L);
+	float cNdotL = clamp(dot(N, L), 0.0, 1.0);
+	float cNdotV = max(dot(N, V), 1e-4);
+	float cNdotH = clamp(dot(N, H), 0.0, 1.0);
+	float cLdotH = clamp(dot(L, H), 0.0, 1.0);
+	float alpha = material.roughness * material.roughness;
+	float aspect = sqrt(1.0 - material.anisotropy * 0.9);
+	float ax = alpha / aspect;
+	float ay = alpha * aspect;
+	vec3 T = material.anisotropyTangent;
+	vec3 B = material.anisotropyBitangent;
+	float alpha2 = ax * ay;
+	vec3 v = vec3(ay * dot(T, H), ax * dot(B, H), alpha2 * cNdotH);
+	float w2 = alpha2 / max(dot(v, v), 1e-8);
+	float D = alpha2 * w2 * w2 * 0.31830988618;
+	float Lambda_V = cNdotL * length(vec3(ax * dot(T, V), ay * dot(B, V), cNdotV));
+	float Lambda_L = cNdotV * length(vec3(ax * dot(T, L), ay * dot(B, L), cNdotL));
+	float G = clamp(0.5 / max(Lambda_V + Lambda_L, 1e-6), 0.0, 1.0);
+	vec3 f0 = baseColorToSpecularF0(material.baseColor, material.metalness, material.dielectricF0);
+	float f90 = clamp(dot(f0, vec3(50.0 * 0.33)), material.metalness, 1.0);
+	vec3 F = f0 + (vec3(f90) - f0) * pow(1.0 - cLdotH, 5.0);
+	return material.energyCompensation * cNdotL * D * F * G;
+}
+
 // Rim light (BaseMaterial3D rim): the rasterizer adds it to the diffuse light of every light, independent of NdotL,
 // strongest where the surface turns away from the viewer; rough surfaces get a wide soft rim, smooth ones a thin edge.
 vec3 lights_rim_diffuse(MaterialProperties material, vec3 N, vec3 V) {
@@ -600,6 +627,9 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 	// Evaluate BRDF (diffuse incl. backlight, specular separately for specular_amount control).
 	vec3 brdf_diffuse, brdf_specular;
 	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);
+	if (material.anisotropy != 0.0) {
+		brdf_specular = lights_anisotropic_specular(material, N, L, V);
+	}
 
 	// Distance attenuation.
 	LightSample ls_atten;
@@ -642,6 +672,9 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 
 	vec3 brdf_diffuse, brdf_specular;
 	evalCombinedBRDFSeparate(N, L, V, material, brdf_diffuse, brdf_specular);
+	if (material.anisotropy != 0.0) {
+		brdf_specular = lights_anisotropic_specular(material, N, L, V);
+	}
 
 	float spec_mul = lights_get_specular_multiplier(light.specular_amount, material.roughness);
 	float cc_base_attenuation;

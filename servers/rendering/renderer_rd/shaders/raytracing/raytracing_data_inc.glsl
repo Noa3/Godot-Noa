@@ -167,8 +167,8 @@ struct MaterialData {
 	uint detail_blend_mode; // 0 mix, 1 add, 2 sub, 3 mul.
 	float rim; // BaseMaterial3D rim, 0 = off.
 	float rim_tint;
-	float rim_padding0;
-	float rim_padding1;
+	float anisotropy; // BaseMaterial3D anisotropy ratio, 0 = off.
+	uint anisotropy_flowmap_texture;
 };
 
 // Bindless index of a MaterialData *_texture.

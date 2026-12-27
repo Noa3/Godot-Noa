@@ -300,6 +300,9 @@ struct MaterialProperties {
 	float3 geometricNormal; // The coat ignores the normal map, like raster.
 	float rim; // Rim light strength (raster RIM), 0 = off.
 	float rimTint;
+	float anisotropy; // Raster ANISOTROPY, 0 = off.
+	float3 anisotropyTangent; // Tangent and bitangent of the anisotropic lobe (flow applied), world space.
+	float3 anisotropyBitangent;
 	uint diffuseMode; // GODOT_DIFFUSE_*
 	uint specularMode; // GODOT_SPECULAR_*
 };

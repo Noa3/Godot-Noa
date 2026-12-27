@@ -253,7 +253,11 @@ struct alignas(16) RT_MaterialData {
 	uint32_t detail_blend_mode; // BaseMaterial3D::BlendMode of the detail albedo: 0 mix, 1 add, 2 sub, 3 mul.
 	float rim; // BaseMaterial3D rim, 0 = off.
 	float rim_tint;
-	float rim_padding[2];
+	float anisotropy; // BaseMaterial3D anisotropy ratio, 0 = off.
+	struct { // texture_flowmap (rg = flow, b = strength; index 0 = the flat default).
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} anisotropy_flowmap_texture;
 };
 static_assert(sizeof(RT_MaterialData) == 224, "RT_MaterialData must be 224 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");

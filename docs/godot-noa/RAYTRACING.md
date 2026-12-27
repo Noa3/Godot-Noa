@@ -238,7 +238,7 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Detail layers (albedo, normal, mask) | Works (PR in review) | Blend modes, UV1/UV2, whiteout setting. |
 | Rim | Works (PR in review) | Strength and tint; the rim texture is not used. Lights behind the surface are shaded when rim is on. |
 | Clear coat | Works (PR 548) | Coat lobe and mirror bounce. |
-| Anisotropy / flow map | Missing | Declared for custom shaders, not used by the BRDF. |
+| Anisotropy / flow map | Direct light | Anisotropic GGX (same terms as raster) for light highlights, flow map rotates the lobe; custom shaders' `ANISOTROPY`/`ANISOTROPY_FLOW` too. Bounce and sky reflections stay isotropic. |
 | Backlight | Works | Backlight texture unused. |
 | Subsurface scattering | Differs | Soft glow past the terminator instead of the screen-space blur. |
 | Transmittance | Works | Ray-traced thickness. |

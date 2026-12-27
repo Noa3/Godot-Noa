@@ -82,6 +82,7 @@ private:
 	List<String> _user_args;
 	bool _keep_screen_on = true; // set default value to true, because this had been true before godot 2.0.
 	bool low_processor_usage_mode = false;
+	bool application_unfocused = false;
 	int low_processor_usage_mode_sleep_usec = 10000;
 	bool _delta_smoothing_enabled = false;
 	bool _verbose_stdout = false;
@@ -208,6 +209,13 @@ public:
 	virtual bool is_in_low_processor_usage_mode() const;
 	virtual void set_low_processor_usage_mode_sleep_usec(int p_usec);
 	virtual int get_low_processor_usage_mode_sleep_usec() const;
+
+	// Set by the main loop each frame: true when no window of the game has the focus.
+	void set_application_unfocused(bool p_unfocused) { application_unfocused = p_unfocused; }
+	bool is_application_unfocused() const { return application_unfocused; }
+
+	// Microseconds one frame should take at least because of low processor mode and the FPS limits (0: no limit).
+	static uint64_t get_min_frame_time_usec(bool p_low_processor_or_cannot_draw, uint64_t p_low_processor_sleep_usec, int p_max_fps, int p_max_fps_unfocused, bool p_unfocused, bool p_editor_hint);
 
 	void set_delta_smoothing(bool p_enabled);
 	bool is_delta_smoothing_enabled() const;

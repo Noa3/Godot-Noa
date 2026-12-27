@@ -37,6 +37,9 @@ class RenderingServer;
 
 class RendererCanvasRender {
 public:
+	// Canvas groups inside canvas groups get a back buffer each. Deeper groups are drawn as part of the group around them.
+	static const int MAX_CANVAS_GROUP_DEPTH = RSE::CANVAS_GROUP_MAX_DEPTH;
+
 	static RendererCanvasRender *singleton;
 
 	enum CanvasRectFlags {
@@ -361,7 +364,10 @@ public:
 		Rect2 final_clip_rect;
 		Item *final_clip_owner = nullptr;
 		Item *material_owner = nullptr;
+		// The canvas group that begins with this item (the outermost one first). Groups of an enclosing group that begin with the same item are
+		// chained through canvas_group_next_owner of the owner (outer to inner). The renderer clears both when it reads them.
 		Item *canvas_group_owner = nullptr;
+		Item *canvas_group_next_owner = nullptr;
 		ViewportRender *vp_render = nullptr;
 		bool distance_field;
 		bool light_masked;
@@ -473,6 +479,7 @@ public:
 			next = nullptr;
 			final_clip_owner = nullptr;
 			canvas_group_owner = nullptr;
+			canvas_group_next_owner = nullptr;
 			clip = false;
 			final_modulate = Color(1, 1, 1, 1);
 			visible = true;

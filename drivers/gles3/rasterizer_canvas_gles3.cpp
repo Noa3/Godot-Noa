@@ -395,7 +395,6 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 
 	r_sdf_used = false;
 	int item_count = 0;
-	bool backbuffer_cleared = false;
 	bool time_used = false;
 	bool material_screen_texture_cached = false;
 	bool material_screen_texture_mipmaps_cached = false;
@@ -405,13 +404,16 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 	bool update_skeletons = false;
 
 	Item *ci = p_item_list;
-	Item *canvas_group_owner = nullptr;
+	// The canvas groups that are open, the outermost first. A group at depth d draws its children into the back buffer of level d, and when it
+	// is closed it is drawn to the level below it (the render target for depth 0), seeing the back buffer of level d as its screen texture.
+	Item *group_stack[MAX_CANVAS_GROUP_DEPTH];
+	int group_depth = 0;
 	bool skip_item = false;
 
 	state.last_item_index = 0;
 
 	while (ci) {
-		if (ci->copy_back_buffer && canvas_group_owner == nullptr) {
+		if (ci->copy_back_buffer && group_depth == 0) {
 			backbuffer_copy = true;
 
 			if (ci->copy_back_buffer->full) {
@@ -426,7 +428,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 		if (material.is_valid()) {
 			GLES3::CanvasMaterialData *md = static_cast<GLES3::CanvasMaterialData *>(material_storage->material_get_data(material, RSE::SHADER_CANVAS_ITEM));
 			if (md && md->shader_data->valid) {
-				if (md->shader_data->uses_screen_texture && canvas_group_owner == nullptr) {
+				if (md->shader_data->uses_screen_texture && group_depth == 0) {
 					if (!material_screen_texture_cached) {
 						backbuffer_copy = true;
 						back_buffer_rect = Rect2();
@@ -461,63 +463,78 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 			}
 		}
 
-		if (ci->canvas_group_owner != nullptr) {
-			if (canvas_group_owner == nullptr) {
-				if (update_skeletons) {
-					mesh_storage->update_mesh_instances();
-					update_skeletons = false;
-				}
-				// Canvas group begins here, render until before this item
-				_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, false, r_render_info, material_screen_texture_mipmaps_cached);
-				item_count = 0;
+		// Groups that begin with this item (the outermost first).
+		Item *begin_group = ci->canvas_group_owner;
+		ci->canvas_group_owner = nullptr; //must be cleared
+		while (begin_group != nullptr) {
+			Item *group = begin_group;
+			begin_group = group->canvas_group_next_owner;
+			group->canvas_group_next_owner = nullptr; //must be cleared
 
-				if (ci->canvas_group_owner->canvas_group->mode != RSE::CANVAS_GROUP_MODE_TRANSPARENT) {
-					Rect2i group_rect = ci->canvas_group_owner->global_rect_cache;
-					texture_storage->render_target_copy_to_back_buffer(p_to_render_target, group_rect, false);
-					if (ci->canvas_group_owner->canvas_group->mode == RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
-						ci->canvas_group_owner->use_canvas_group = false;
-						items[item_count++] = ci->canvas_group_owner;
-					}
-				} else if (!backbuffer_cleared) {
-					// Only the group's own area is read back when the group is drawn, so only that area is cleared (not the whole screen).
-					// A margin covers the rounding of the rectangle to pixels.
-					Rect2i group_rect = Rect2(ci->canvas_group_owner->global_rect_cache).grow(2.0);
-					texture_storage->render_target_clear_back_buffer(p_to_render_target, group_rect, Color(0, 0, 0, 0));
-					backbuffer_cleared = true;
-				}
-
-				backbuffer_copy = false;
-				canvas_group_owner = ci->canvas_group_owner; //continue until owner found
+			if (group_depth >= MAX_CANVAS_GROUP_DEPTH) {
+				WARN_PRINT_ONCE(vformat("CanvasGroups inside CanvasGroups are supported to a depth of %d. Deeper groups are drawn as part of the group around them.", MAX_CANVAS_GROUP_DEPTH));
+				continue; // Not on the stack: its item is skipped below.
 			}
 
-			ci->canvas_group_owner = nullptr; //must be cleared
-		}
-
-		// A canvas group item is only a shape for its group's composite. Without an active group it has nothing to composite, and inside another
-		// group (a nested one) there is no second back buffer to composite it from: its children are drawn as part of the outer group and the
-		// shape is left out (drawn as an ordinary item it would be an opaque patch the size of the group's rectangle).
-		if (ci != canvas_group_owner && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
-			skip_item = true;
-		}
-
-		if (ci == canvas_group_owner) {
 			if (update_skeletons) {
 				mesh_storage->update_mesh_instances();
 				update_skeletons = false;
 			}
-			_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, true, r_render_info, material_screen_texture_mipmaps_cached);
+			// Canvas group begins here, render until before this item (into the group around it, if there is one).
+			_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, group_depth - 1, group_depth == 0 ? 0 : -1, r_render_info, material_screen_texture_mipmaps_cached);
+			item_count = 0;
+
+			if (group->canvas_group->mode != RSE::CANVAS_GROUP_MODE_TRANSPARENT) {
+				Rect2i group_rect = group->global_rect_cache;
+				texture_storage->render_target_copy_to_back_buffer(p_to_render_target, group_rect, false, group_depth);
+				if (group->canvas_group->mode == RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+					group->use_canvas_group = false;
+					items[item_count++] = group;
+				}
+			} else {
+				// Only the group's own area is read back when the group is drawn, so only that area is cleared (not the whole screen).
+				// A margin covers the rounding of the rectangle to pixels.
+				Rect2i group_rect = Rect2(group->global_rect_cache).grow(2.0);
+				texture_storage->render_target_clear_back_buffer(p_to_render_target, group_rect, Color(0, 0, 0, 0), group_depth);
+			}
+
+			backbuffer_copy = false;
+			group_stack[group_depth++] = group; //continue until owner found
+		}
+
+		// A canvas group item is only a shape for its group's composite. Without an open group it has nothing to composite, and a group that is
+		// not on the stack (deeper than the limit) is drawn as part of the group around it: the shape is left out (drawn as an ordinary item it
+		// would be an opaque patch the size of the group's rectangle).
+		const bool closes_group = group_depth > 0 && ci == group_stack[group_depth - 1];
+		if (!closes_group && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+			skip_item = true;
+		}
+
+		if (closes_group) {
+			if (update_skeletons) {
+				mesh_storage->update_mesh_instances();
+				update_skeletons = false;
+			}
+			const int level = group_depth - 1;
+			_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, level, -1, r_render_info, material_screen_texture_mipmaps_cached);
 			item_count = 0;
 
 			if (ci->canvas_group->blur_mipmaps) {
-				texture_storage->render_target_gen_back_buffer_mipmaps(p_to_render_target, ci->global_rect_cache);
+				texture_storage->render_target_gen_back_buffer_mipmaps(p_to_render_target, ci->global_rect_cache, level);
 			}
 
-			canvas_group_owner = nullptr;
-			// Backbuffer is dirty now and needs to be re-cleared if another CanvasGroup needs it.
-			backbuffer_cleared = false;
+			group_depth--;
 
 			// Tell the renderer to paint this as a canvas group
 			ci->use_canvas_group = true;
+
+			if (group_depth > 0) {
+				// Inside another group: draw it into the back buffer of the group around it now, while the buffer it reads is not yet reused.
+				items[item_count++] = ci;
+				_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, group_depth - 1, level, r_render_info, material_screen_texture_mipmaps_cached);
+				item_count = 0;
+				skip_item = true; // Already drawn.
+			}
 		} else {
 			ci->use_canvas_group = false;
 		}
@@ -529,7 +546,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 			}
 			//render anything pending, including clearing if no items
 
-			_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, false, r_render_info, material_screen_texture_mipmaps_cached);
+			_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, -1, 0, r_render_info, material_screen_texture_mipmaps_cached);
 			item_count = 0;
 
 			texture_storage->render_target_copy_to_back_buffer(p_to_render_target, back_buffer_rect, backbuffer_gen_mipmaps);
@@ -559,7 +576,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 				mesh_storage->update_mesh_instances();
 				update_skeletons = false;
 			}
-			_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, canvas_group_owner != nullptr, r_render_info, material_screen_texture_mipmaps_cached);
+			_render_items(p_to_render_target, item_count, canvas_transform_inverse, p_light_list, r_sdf_used, group_depth - 1, group_depth == 0 ? 0 : -1, r_render_info, material_screen_texture_mipmaps_cached);
 			//then reset
 			item_count = 0;
 		}
@@ -579,10 +596,10 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 	state.current_instance_buffer_index = 0;
 }
 
-void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_count, const Transform2D &p_canvas_transform_inverse, Light *p_lights, bool &r_sdf_used, bool p_to_backbuffer, RenderingServerTypes::RenderInfo *r_render_info, bool p_backbuffer_has_mipmaps) {
+void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_count, const Transform2D &p_canvas_transform_inverse, Light *p_lights, bool &r_sdf_used, int p_to_level, int p_screen_level, RenderingServerTypes::RenderInfo *r_render_info, bool p_backbuffer_has_mipmaps) {
 	GLES3::MaterialStorage *material_storage = GLES3::MaterialStorage::get_singleton();
 
-	canvas_begin(p_to_render_target, p_to_backbuffer, p_backbuffer_has_mipmaps);
+	canvas_begin(p_to_render_target, p_to_level, p_screen_level, p_backbuffer_has_mipmaps);
 
 	if (p_item_count <= 0) {
 		// Nothing to draw, just call canvas_begin() to clear the render target and return.
@@ -2205,27 +2222,36 @@ bool RasterizerCanvasGLES3::free(RID p_rid) {
 void RasterizerCanvasGLES3::update() {
 }
 
-void RasterizerCanvasGLES3::canvas_begin(RID p_to_render_target, bool p_to_backbuffer, bool p_backbuffer_has_mipmaps) {
+void RasterizerCanvasGLES3::canvas_begin(RID p_to_render_target, int p_to_level, int p_screen_level, bool p_backbuffer_has_mipmaps) {
 	GLES3::TextureStorage *texture_storage = GLES3::TextureStorage::get_singleton();
 	GLES3::Config *config = GLES3::Config::get_singleton();
 
 	GLES3::RenderTarget *render_target = texture_storage->get_render_target(p_to_render_target);
 
-	if (p_to_backbuffer) {
-		glBindFramebuffer(GL_FRAMEBUFFER, render_target->backbuffer_fbo);
-		glActiveTexture(GL_TEXTURE0 + config->max_texture_image_units - 4);
-		GLES3::Texture *tex = texture_storage->get_texture(texture_storage->texture_gl_get_default(GLES3::DEFAULT_GL_TEXTURE_WHITE));
-		glBindTexture(GL_TEXTURE_2D, tex->tex_id);
+	if (p_to_level >= 0) {
+		GLuint fbo = 0;
+		GLuint texture = 0;
+		texture_storage->render_target_get_back_buffer_level(p_to_render_target, p_to_level, true, fbo, texture);
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 	} else {
 		glBindFramebuffer(GL_FRAMEBUFFER, render_target->fbo);
-		glActiveTexture(GL_TEXTURE0 + config->max_texture_image_units - 4);
-		glBindTexture(GL_TEXTURE_2D, render_target->backbuffer);
-		if (render_target->backbuffer != 0) {
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, p_backbuffer_has_mipmaps ? render_target->mipmap_count - 1 : 0);
-		}
 	}
 
-	if (render_target->is_transparent || p_to_backbuffer) {
+	glActiveTexture(GL_TEXTURE0 + config->max_texture_image_units - 4);
+	if (p_screen_level >= 0) {
+		GLuint fbo = 0;
+		GLuint texture = 0;
+		texture_storage->render_target_get_back_buffer_level(p_to_render_target, p_screen_level, false, fbo, texture);
+		glBindTexture(GL_TEXTURE_2D, texture);
+		if (texture != 0) {
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, p_backbuffer_has_mipmaps ? render_target->mipmap_count - 1 : 0);
+		}
+	} else {
+		GLES3::Texture *tex = texture_storage->get_texture(texture_storage->texture_gl_get_default(GLES3::DEFAULT_GL_TEXTURE_WHITE));
+		glBindTexture(GL_TEXTURE_2D, tex->tex_id);
+	}
+
+	if (render_target->is_transparent || p_to_level >= 0) {
 		state.transparent_render_target = true;
 		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	} else {

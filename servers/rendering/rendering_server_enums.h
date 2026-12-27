@@ -918,6 +918,10 @@ enum CanvasGroupMode {
 	CANVAS_GROUP_MODE_TRANSPARENT,
 };
 
+// How many canvas groups (CanvasGroup nodes and items that clip their children) the renderers support inside each other. A group deeper than this is
+// drawn as part of the group around it.
+constexpr int CANVAS_GROUP_MAX_DEPTH = 4;
+
 /* CANVAS LIGHT API */
 
 enum CanvasLightMode {

@@ -25,6 +25,7 @@ func _initialize() -> void:
 		await test_picture()
 		await test_soft_edge()
 		await test_half_amount_soft()
+		await test_in_canvas_groups()
 	else:
 		print("(no window: the picture is not checked)")
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
@@ -357,3 +358,43 @@ func test_half_amount_soft() -> void:
 	check(worst < 0.04, "an amount of 0.5 on a soft layer is halfway between the layer and the background everywhere (largest difference %.3f)" % worst)
 	(r1[0] as Node).queue_free()
 	(r2[0] as Node).queue_free()
+
+
+## The figure inside CanvasGroups (a fade-out of a whole figure): its own groups are nested in them and must still hide what they hide.
+## A group that changes nothing must leave the picture as it is.
+func test_in_canvas_groups() -> void:
+	var nodes := [quad("a", -50, -50, 50, 50, 1, {"occluded_by": ["b"], "color": [1, 0, 0, 1]}),
+			quad("b", 0, -50, 70, 50, 2, {"mask_only": true})]
+	var pictures: Array[Image] = []
+	for depth in 3:
+		var view := PuppeteerFramePicture.new(make_doc(nodes), Vector2i(256, 256))
+		root.add_child(view)
+		await process_frame
+		var host := view.figure.get_parent()
+		var fig: Node = view.figure
+		var parent: Node = host
+		for i in depth:
+			var g := CanvasGroup.new()
+			parent.add_child(g)
+			parent = g
+		if depth > 0:
+			fig.reparent(parent, false)
+		for i in 4:
+			await process_frame
+		view.frame()
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		pictures.append(view.get_texture().get_image())
+		if depth == 0:
+			var left := region_color(pictures[0], view, Vector2(-25, 0))
+			var right := region_color(pictures[0], view, Vector2(25, 0))
+			check(left.r > 0.95 and absf(right.r - PuppeteerFramePicture.BACKGROUND.r) < 0.03, "the reference picture shows the layer left and hides it right: %s %s" % [str(left), str(right)])
+		view.queue_free()
+	for depth in range(1, 3):
+		var worst := 0.0
+		for y in range(0, 256, 3):
+			for x in range(0, 256, 3):
+				var a := pictures[0].get_pixel(x, y)
+				var b := pictures[depth].get_pixel(x, y)
+				worst = maxf(worst, absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b))
+		check(worst < 0.06, "the figure inside %d CanvasGroup(s) looks the same (largest difference %.3f)" % [depth, worst])

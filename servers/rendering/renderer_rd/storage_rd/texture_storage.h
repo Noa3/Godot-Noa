@@ -460,6 +460,16 @@ private:
 		RID framebuffer_uniform_set;
 		RID backbuffer_uniform_set;
 
+		// The back buffers of canvas groups inside canvas groups (nesting level 1 and deeper; level 0 is the one above). Created when needed.
+		struct BackBufferLevel {
+			RID texture;
+			RID framebuffer;
+			RID mipmap0;
+			Vector<RID> mipmaps;
+			RID screen_uniform_set; // Base uniform set for drawing this level's group into the level below it (its screen texture is this level).
+		};
+		LocalVector<BackBufferLevel> backbuffer_levels;
+
 		RID sdf_buffer_write;
 		RID sdf_buffer_write_fb;
 		RID sdf_buffer_process[2];
@@ -533,6 +543,9 @@ private:
 	void _clear_render_target(RenderTarget *rt);
 	void _update_render_target(RenderTarget *rt);
 	void _create_render_target_backbuffer(RenderTarget *rt);
+	void _create_backbuffer_textures(RenderTarget *rt, RID &r_texture, RID &r_framebuffer, RID &r_mipmap0, Vector<RID> &r_mipmaps);
+	// Makes sure the back buffer of this nesting level exists.
+	void _ensure_backbuffer_level(RenderTarget *rt, int p_level);
 	void _render_target_allocate_sdf(RenderTarget *rt);
 	void _render_target_clear_sdf(RenderTarget *rt);
 	Rect2i _render_target_get_sdf_rect(const RenderTarget *rt) const;
@@ -910,9 +923,11 @@ public:
 	virtual void render_target_set_use_debanding(RID p_render_target, bool p_use_debanding) override;
 	virtual bool render_target_is_using_debanding(RID p_render_target) const override;
 
-	void render_target_copy_to_back_buffer(RID p_render_target, const Rect2i &p_region, bool p_gen_mipmaps);
-	void render_target_clear_back_buffer(RID p_render_target, const Rect2i &p_region, const Color &p_color);
-	void render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i &p_region);
+	// The level is the nesting level of the canvas group (0 for a group that is not inside another one). The back buffer of level L > 0 is
+	// copied from the back buffer of level L - 1, the one of level 0 from the render target.
+	void render_target_copy_to_back_buffer(RID p_render_target, const Rect2i &p_region, bool p_gen_mipmaps, int p_level = 0);
+	void render_target_clear_back_buffer(RID p_render_target, const Rect2i &p_region, const Color &p_color, int p_level = 0);
+	void render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i &p_region, int p_level = 0);
 	RID render_target_get_back_buffer_uniform_set(RID p_render_target, RID p_base_shader);
 
 	virtual void render_target_request_clear(RID p_render_target, const Color &p_clear_color) override;
@@ -962,14 +977,16 @@ public:
 	RID render_target_get_rd_texture(RID p_render_target);
 	RID render_target_get_rd_texture_slice(RID p_render_target, uint32_t p_layer);
 	RID render_target_get_rd_texture_msaa(RID p_render_target);
-	RID render_target_get_rd_backbuffer(RID p_render_target);
-	RID render_target_get_rd_backbuffer_framebuffer(RID p_render_target);
+	RID render_target_get_rd_backbuffer(RID p_render_target, int p_level = 0);
+	RID render_target_get_rd_backbuffer_framebuffer(RID p_render_target, int p_level = 0);
 
 	RID render_target_get_framebuffer_uniform_set(RID p_render_target);
 	RID render_target_get_backbuffer_uniform_set(RID p_render_target);
 
 	void render_target_set_framebuffer_uniform_set(RID p_render_target, RID p_uniform_set);
 	void render_target_set_backbuffer_uniform_set(RID p_render_target, RID p_uniform_set);
+	RID render_target_get_backbuffer_level_uniform_set(RID p_render_target, int p_level);
+	void render_target_set_backbuffer_level_uniform_set(RID p_render_target, int p_level, RID p_uniform_set);
 
 	static RD::DataFormat render_target_get_color_format(bool p_use_hdr, bool p_srgb);
 	static uint32_t render_target_get_color_usage_bits(bool p_msaa);

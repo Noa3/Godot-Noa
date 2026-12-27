@@ -1,6 +1,9 @@
 extends SceneTree
 ## Tests of the Soft Body Kit without a window:
 ##   godot --headless --path misc/noa/packages/soft_body_kit -s tests/run.gd
+## The checks count frames and assume 60 per second. A headless run without a frame limit has far shorter frames and
+## the tissue has no time to settle, so the test limits the frame rate itself (add --fixed-fps 60 to make it exact
+## and faster).
 ## Prints RESULT: PASS or RESULT: FAIL.
 
 var failures := 0
@@ -17,6 +20,7 @@ func check(name: String, condition: bool, detail := "") -> void:
 
 
 func _initialize() -> void:
+	Engine.max_fps = 60
 	_run.call_deferred()
 
 

@@ -461,3 +461,30 @@ nicht voxelisiert, dort ändert BBLight nichts (offener Punkt aus dem Gelände-T
 - `servers/rendering/rendering_server.cpp`, `doc/classes/ProjectSettings.xml`: Einstellungen.
 - `SConstruct`, `editor/settings/editor_build_profile.*`: Build-Schalter `bblight`.
 - `tests/bblight`: Testprojekt.
+
+## RT probes and direct shading (English)
+
+Setting `rendering/global_illumination/bblight/rt_probes` (Off, Auto, On; default Off) traces the SDFGI probe rays against the scene
+acceleration structure of the ray tracing builds instead of marching the SDF. The SDF path stays the fallback: without ray query support,
+with `raytracing=no`, or when the RT variant of `sdfgi_integrate.glsl` does not compile. Auto is On except on CPU devices.
+
+`rt_probes_shading` decides how a hit is lit:
+
+- **Cached** (default): the hit reads the SDFGI light cache of the finest cascade that holds it, a little inside the surface. One cached colour
+  exists per voxel and face, so a wall thinner than a voxel still shares light between its two faces, and moving or skinned objects, moving
+  lights and emissive surfaces only show up after the cache caught up.
+- **Direct**: the hit is shaded where it lands. Albedo and emission come from the hit material (bindless textures), light from the lights of
+  SDFGI (directional, omni, spot; area lights are not covered yet) with a shadow ray for each of the four strongest lights at that point, and
+  bounce light from last frame's probes with the same albedo feedback as the light cache. The 8 probes around the hit are blended and a probe
+  that the hit cannot see (a ray to it is blocked) is left out, so thin walls do not pass light. Nothing is shared between two faces, so
+  walls of any thickness do not leak, and what moves, switches or glows is in the probes after a few frames.
+
+Test options: `tests/bblight --rt=2 --rtshade=0|1 [--react=lamp|move --nosun]`. Cloud numbers (lavapipe with `BBLIGHT_EMU=1`) are guides, real
+numbers come from the PC.
+
+### Dropped experiment: depth moments
+
+Branch `claude/bblight-rt-depth` keeps a variant that stores, per probe, a mean and a mean square of the ray distance (Chebyshev test as in
+DDGI) to cut light leaks at double walls and corners. It costs 1.5 MB per cascade and one extra ray, and it did not replace the "count the hit one
+cell earlier" trick of the SDF path (thin wall 0.1 / 0.2 / 0.3 m: 0.070 / 0.029 / 0.006 with maps against 0.068 / 0.028 / 0.006 without) nor
+did it help at a 0.6 m door or a double wall. It was dropped in favour of direct shading and is kept only as a reference, there is no pull request.

@@ -218,7 +218,7 @@ float CloudLayer::get_optical_depth(const Vector3 &p_from, const Vector3 &p_dire
 		return 0.0f;
 	}
 	to = MIN(to, from + max_distance);
-	const int steps = MAX(p_steps, 1);
+	const int steps = CLAMP(p_steps, 1, MAX_MARCH_STEPS); // Scripts can pass any value, keep the march bounded.
 	const float ds = (to - from) / float(steps);
 	float depth = 0.0f;
 	for (int i = 0; i < steps; i++) {
@@ -240,7 +240,7 @@ float CloudLayer::get_cover_in_direction(const Vector3 &p_direction, int p_steps
 		return 0.0f;
 	}
 	to = MIN(to, from + max_distance);
-	const int steps = MAX(p_steps, 1);
+	const int steps = CLAMP(p_steps, 1, MAX_MARCH_STEPS); // Scripts can pass any value, keep the march bounded.
 	const float ds = (to - from) / float(steps);
 	float depth = 0.0f;
 	for (int i = 0; i < steps; i++) {

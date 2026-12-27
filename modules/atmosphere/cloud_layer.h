@@ -96,6 +96,7 @@ protected:
 public:
 	static constexpr float CAMERA_STEP = 20.0f; // m the camera has to move before the clouds follow.
 	static constexpr float EXTINCTION = 20.0f; // 1/km for density 1.
+	static constexpr int MAX_MARCH_STEPS = 4096;
 
 	void set_coverage(float p_coverage);
 	float get_coverage() const { return coverage; }

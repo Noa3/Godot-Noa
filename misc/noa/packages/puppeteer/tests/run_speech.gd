@@ -175,7 +175,7 @@ func test_no_lag() -> void:
 	var file := vowel_file([[0.4, -1], [0.2, 0], [0.4, -1]])
 	var t := PuppeteerLipTrack.from_timeline(file, [], {"lead": 0.0})
 	var best_t := _centroid(t)
-	check(absf(best_t - 0.5) < 0.02, "smoothing is centred: the opening is centred on the sound (%f)" % best_t)
+	check(absf(best_t - 0.5) < 0.02, "smoothing is centered: the opening is centered on the sound (%f)" % best_t)
 	var lead := PuppeteerLipTrack.from_timeline(file, [], {"lead": 0.05})
 	best_t = _centroid(lead)
 	check(absf(best_t - 0.45) < 0.02, "a lead of 50 ms moves it 50 ms earlier (%f)" % best_t)
@@ -306,14 +306,14 @@ func test_idle() -> void:
 	idle.step(5.0)
 	idle.step(1000.0)
 	check(absf(idle.gaze_x) <= 1.0 and absf(idle.head_x) <= 1.0 and not is_nan(idle.head_z), "a very long frame stays in range")
-	# held: back to the centre and no new action
+	# held: back to the center and no new action
 	idle = PuppeteerCalmIdle.new(5)
 	for i in 1200:
 		idle.step(0.02)
 	for i in 400:
 		idle.step(0.02, true)
 	var moved := absf(idle.gaze_x) + absf(idle.gaze_y) + absf(idle.head_x) + absf(idle.head_y) + absf(idle.head_z)
-	check(moved < 0.01 and idle.is_at_rest(), "held: everything returns to the centre (%f)" % moved)
+	check(moved < 0.01 and idle.is_at_rest(), "held: everything returns to the center (%f)" % moved)
 	for i in 50: # RESUME is 1.5 s: nothing starts in the first second after letting go
 		idle.step(0.02)
 	check(idle.is_at_rest(), "after letting go the idle waits first")

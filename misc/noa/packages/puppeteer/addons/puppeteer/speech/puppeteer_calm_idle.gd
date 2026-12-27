@@ -56,7 +56,7 @@ func _init(seed_value := 0) -> void:
 
 
 ## Moves time forward by [param delta] seconds. [param held] = something else moves the head or the eyes (the pointer, a
-## motion, a slider): everything goes back to the centre and waits.
+## motion, a slider): everything goes back to the center and waits.
 func step(delta: float, held := false) -> void:
 	delta = clampf(delta, 0.0, 10.0)
 	_time += delta
@@ -79,7 +79,7 @@ func step(delta: float, held := false) -> void:
 	head_z = _spring_pos[4] * amount
 
 
-## True while nothing has left the centre by more than a hair (the figure then writes nothing).
+## True while nothing has left the center by more than a hair (the figure then writes nothing).
 func is_at_rest() -> bool:
 	for k in 5:
 		if absf(_spring_pos[k]) > 0.002 or absf(_target[k]) > 0.0:

@@ -219,7 +219,7 @@ func _apply_idle(delta: float, std: Dictionary) -> void:
 	if held:
 		_idle_applied.clear() # a motion or the mouse writes its own values; forget what the idle added
 	if _idle.is_at_rest():
-		_clear_idle_offsets() # back at the centre: take the last hair back, so nothing is left over
+		_clear_idle_offsets() # back at the center: take the last hair back, so nothing is left over
 		return
 	var values := {"look_x": _idle.gaze_x, "look_y": _idle.gaze_y, "angle_x": _idle.head_x, "angle_y": _idle.head_y, "angle_z": _idle.head_z}
 	for key: String in values:
@@ -264,7 +264,7 @@ func set_voice(open: float, wide := 0.0, round := 0.0) -> void:
 	_voice_active = true
 
 
-## The voice is over: the mouth goes back to the figure's own behaviour.
+## The voice is over: the mouth goes back to the figure's own behavior.
 func clear_voice() -> void:
 	if _voice_active and _backend != null:
 		var std := _backend.get_standard_parameters()

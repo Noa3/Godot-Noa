@@ -33,7 +33,7 @@ signal warning(text: String)
 @export var bus := &"Master"
 @export_range(-60.0, 24.0, 0.1) var volume_db := 0.0
 @export_group("Mouth")
-## Scales the opening (1 = as analysed).
+## Scales the opening (1 = as analyzed).
 @export_range(0.0, 2.0, 0.01, "or_greater") var open_gain := 1.0
 ## How far the mouth form follows the vowels (0 = the form stays where it is).
 @export_range(0.0, 1.0, 0.01) var form_amount := 0.7

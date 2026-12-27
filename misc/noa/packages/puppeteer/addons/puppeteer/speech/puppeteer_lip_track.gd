@@ -1,7 +1,7 @@
 class_name PuppeteerLipTrack
 extends RefCounted
 ## The mouth of a figure over time, made from a sound, for a figure that speaks. The whole track is known in advance, so
-## every value is computed once with windows centred on each moment: smoothing adds no delay, and the mouth can run a
+## every value is computed once with windows centered on each moment: smoothing adds no delay, and the mouth can run a
 ## little ahead of the sound (an early mouth goes unnoticed, a late one does not).
 ##
 ## Two sources:

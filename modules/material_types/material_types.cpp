@@ -694,7 +694,13 @@ void fragment() {
 	float root = 1.0 - smoothstep(0.0, max(root_length, 0.001), strand_t);
 	base *= mix(vec3(1.0), root_color.rgb, root * root_darkening);
 	if (strand_variation > 0.0) {
-		base *= mix(1.0, 0.35 + 1.3 * fract(strand_id * 91.7 + 0.31), strand_variation);
+		float strand_brightness = mix(1.0, 0.35 + 1.3 * fract(strand_id * 91.7 + 0.31), strand_variation);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		// Compatibility reads ALBEDO as sRGB: a factor on it acts as factor^2.2 in linear light. Take the factor to 1/2.2 so that the
+		// strand brightness varies by the same amount as in Forward+ and Mobile.
+		strand_brightness = pow(strand_brightness, 1.0 / 2.2);
+#endif
+		base *= strand_brightness;
 	}
 	ALBEDO = base;
 	AO = strand_occlusion;

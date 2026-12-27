@@ -18,3 +18,27 @@ Projekteinstellung `rendering/lights_and_shadows/directional_shadow/narrow_split
 
   Mit der Einstellung an stimmen die Werte mit "Überblendung aus" überein, außer ganz am Rand einer Stufe, wo die Überblendung gewollt ist. Die Breite ist hier hauptsächlich die echte Halbschatten-Breite der Sonnengröße 0,3°; der Unterschied von 10 bis 25 % ist der Auflösungsverlust der gröberen Stufe.
 - Test starten: `godot --path tests/directional_shadow_blend --rendering-method forward_plus -- [--noblend] [--out=bild.png]`, Zeile `BLEND ...`.
+
+## Automatic split distances for the sun
+
+`DirectionalLight3D.directional_shadow_split_mode` is **Project Default**, **Manual** or **Automatic**. Lights on Project Default follow the project setting `rendering/lights_and_shadows/directional_shadow/automatic_splits`: off for existing projects (so nothing changes there), on in new projects and in the project templates. **Manual** is the old behaviour (`directional_shadow_split_1` to `_3` as fractions of the shadow distance).
+
+How Automatic chooses the distances (`servers/rendering/directional_shadow_splits.h`, shared by the renderer's culling and the cascade debug view):
+
+- It uses only the camera's near plane, `directional_shadow_max_distance` (or the camera's far plane) and the number of splits. No scene content, no frame-to-frame state, so the distances never change while the camera moves, turns or zooms and the shadows cannot jump or shimmer. The existing texel snapping of each cascade is unchanged.
+- The cascade ends form a geometric series. The bounding sphere of a cascade `[a, b]` has radius `sqrt(((b - a) / 2)^2 + b^2 * (tan_x^2 + tan_y^2))`, and the shadow texels per screen pixel at its start are proportional to `r / a`. That ratio is equal in all cascades exactly when `b / a` is the same for all of them, so every cascade is equally sharp where it starts and the step in sharpness at each seam is the same. It does not depend on the field of view.
+- The series starts at 60 times the near plane (3 m for the default 0.05 m); the first cascade also covers everything in front of that. A step is at most 4x, so with a very long shadow distance the series starts later instead (100 m, 2 splits: first split ends at 25 m).
+- Automatic always blends into the next cascade (as `directional_shadow_blend_splits` does), because a visible edge between cascades is what makes shadows look inconsistent. The split and blend properties are hidden in the inspector while the mode is automatic.
+- Orthogonal cameras get equal-length cascades (pixel size is the same at all distances).
+
+Split ends for 4 splits, near 0.05, shadow distance 100 m (measured in `tests/directional_shadow_splits`, view depth in m): manual 10.1 / 20.0 / 48.9, automatic 7.2 / 17.3 / 41.9. Computed shadow texels per screen pixel (720p, 70 degrees, 2048 px per cascade, lower is sharper):
+
+| Distance | 1 m | 2 m | 3 m | 5 m | 8 m | 12 m | 20 m | 30 m | 50 m | 80 m |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Manual (0.1 / 0.2 / 0.5) | 7.6 | 3.8 | 2.5 | 1.5 | 1.0 | 1.2 | 0.7 | 1.2 | 0.7 | 0.9 |
+| Automatic | 5.5 | 2.7 | 1.8 | 1.1 | 1.6 | 1.1 | 1.5 | 1.0 | 1.5 | 0.9 |
+
+Automatic is sharper up close and a little softer in the middle of the larger cascades; the worst value from 1 m on is 5.5 instead of 7.6, and from 5 m on it never exceeds 1.6. Where it matters more is when the setup changes: a shadow distance of 400 m with the old fractions puts the first split at 40 m, Automatic keeps one near the camera.
+
+- Test: `godot --path tests/directional_shadow_splits --rendering-method forward_plus -- --mode=splits --split=manual|auto|default [--project-auto] [--count=2] [--near=0.5] [--max=40] [--fov=25]`, line `SPLITS ... ends: ...` (view depth in m where the cascade color changes). `--mode=view --out=a.png` renders a grid of posts for comparing shadows by eye. Unit test of the numbers: `tests/servers/rendering/test_directional_shadow_splits.cpp` (needs a `tests=yes` build).
+- Seen while testing, not caused by this change: a single 200 m wide roof does not shade the floor under it in the first two cascades (a 30 m or 80 m roof does), in Manual as well, with `tighter_shadow_caster_culling` on or off. Not investigated yet.

@@ -124,7 +124,10 @@ func _apply(v: String) -> void:
 		var alpha := float(v.substr(4)) / 100.0
 		var cam: Camera3D = root.get_camera_3d()
 		var world_per_pixel := 2.0 * 3.0 * tan(deg_to_rad(cam.fov * 0.5)) / float(root.get_visible_rect().size.y)
-		_root3d.add_child(_ribbon(0.0006, 0.0, _material(0.0006 / (alpha * world_per_pixel), 0.0006, 0.0)))
+		# The widened ribbon must cover a pixel centre (raster has no coverage antialiasing), so it is always 1.2 pixels wide
+		# and the real width is alpha times that.
+		var real_width := alpha * 1.2 * world_per_pixel
+		_root3d.add_child(_ribbon(real_width, 0.0, _material(1.2, real_width, 0.0)))
 	elif v == "leak":
 		_root3d.add_child(_ribbon(0.9, 0.0, _material(0.0, 0.9, 0.5)))
 		var blocker := MeshInstance3D.new()

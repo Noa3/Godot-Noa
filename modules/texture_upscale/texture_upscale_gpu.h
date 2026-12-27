@@ -55,6 +55,10 @@ public:
 		// The result then is a DXT1 (BC1), DXT5 (BC3) or RGTC_RG (BC5, for normal maps) image with its mipmaps. Needs a
 		// graphics card that reads S3TC/BC textures, which every desktop card does; the caller checks.
 		Compress compress = COMPRESS_NONE;
+		// Results with more pixels than this are calculated in bands of about this many pixels, each a short job of
+		// its own with a pause after it, so that a game's frames are not held up (for work in the background).
+		// 0 does it all at once, which is the fastest.
+		int64_t tile_pixels = 0;
 	};
 
 	// Creates the device on first use. Call it on the main thread. Returns whether a usable device exists.

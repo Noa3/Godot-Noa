@@ -32,7 +32,7 @@ layout(push_constant, std430) uniform Params {
 	int mode; // Encode pass: 0 BC1, 1 BC3, 2 BC5.
 	int normals; // Mip pass: renormalise normal map vectors.
 	int offset; // Encode pass: where this level starts in the buffer, in uints.
-	int pad;
+	int row_offset; // First row of this dispatch (the work can be cut into bands).
 }
 params;
 
@@ -170,7 +170,7 @@ uvec2 encode_bc4(float v[16]) {
 }
 
 void main() {
-	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, params.row_offset);
 
 #ifdef PASS_MIP
 	if (p.x >= params.dst_size.x || p.y >= params.dst_size.y) {

@@ -330,10 +330,10 @@ Ref<Image> TextureUpscaler::upscale_image(const Ref<Image> &p_image, int p_scale
 
 Ref<Image> TextureUpscaler::upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable, bool p_compress) {
 	// Asked on the calling thread: the workers get the answer from the run's settings instead.
-	return _upscale_image_gpu(p_image, p_scale, p_method, p_kind, p_sharpen, p_grain, p_tileable, p_compress && _pick_compress_mode() == Image::COMPRESS_S3TC);
+	return _upscale_image_gpu(p_image, p_scale, p_method, p_kind, p_sharpen, p_grain, p_tileable, p_compress && _pick_compress_mode() == Image::COMPRESS_S3TC, false);
 }
 
-Ref<Image> TextureUpscaler::_upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable, bool p_block_compress) {
+Ref<Image> TextureUpscaler::_upscale_image_gpu(const Ref<Image> &p_image, int p_scale, Method p_method, Kind p_kind, float p_sharpen, float p_grain, bool p_tileable, bool p_block_compress, bool p_background) {
 #ifdef TEXTURE_UPSCALE_GPU
 	if (p_image.is_null() || p_image->is_empty() || p_scale < 2 || p_scale > 8 || !TextureUpscaleGPU::is_available()) {
 		return Ref<Image>();
@@ -359,6 +359,9 @@ Ref<Image> TextureUpscaler::_upscale_image_gpu(const Ref<Image> &p_image, int p_
 	const bool was_rgb = src->get_format() == Image::FORMAT_RGB8;
 	if (was_rgb) {
 		src->convert(Image::FORMAT_RGBA8);
+	}
+	if (p_background) {
+		settings.tile_pixels = 1 << 19;
 	}
 	if (p_block_compress) {
 		// Normal maps keep two channels (BC5), images with transparency four (BC3), the rest three (BC1).
@@ -631,7 +634,7 @@ void TextureUpscaler::_work_item(Item *p_item) {
 	} else {
 		Ref<Image> result;
 		if (run.use_gpu) {
-			result = _upscale_image_gpu(source, p_item->scale, run.method, run.kind, run.sharpen, run.grain, run.tileable, run.compress_mode == Image::COMPRESS_S3TC);
+			result = _upscale_image_gpu(source, p_item->scale, run.method, run.kind, run.sharpen, run.grain, run.tileable, run.compress_mode == Image::COMPRESS_S3TC, run.gpu_background);
 			p_item->on_gpu = result.is_valid();
 		}
 		if (result.is_null()) {
@@ -685,6 +688,7 @@ void TextureUpscaler::start(const PackedStringArray &p_paths) {
 	run.scale = scale;
 	run.restore_original_size = restore_original_size;
 	run.use_gpu = use_gpu;
+	run.gpu_background = gpu_background;
 	if (use_gpu) {
 		is_gpu_available(); // Creates the device on the main thread; the workers only use it.
 	}
@@ -933,6 +937,8 @@ void TextureUpscaler::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_restore_original_size"), &TextureUpscaler::get_restore_original_size);
 	ClassDB::bind_method(D_METHOD("set_use_gpu", "enable"), &TextureUpscaler::set_use_gpu);
 	ClassDB::bind_method(D_METHOD("get_use_gpu"), &TextureUpscaler::get_use_gpu);
+	ClassDB::bind_method(D_METHOD("set_gpu_background", "enable"), &TextureUpscaler::set_gpu_background);
+	ClassDB::bind_method(D_METHOD("get_gpu_background"), &TextureUpscaler::get_gpu_background);
 	ClassDB::bind_method(D_METHOD("set_compress", "enable"), &TextureUpscaler::set_compress);
 	ClassDB::bind_method(D_METHOD("get_compress"), &TextureUpscaler::get_compress);
 	ClassDB::bind_method(D_METHOD("set_srgb", "enable"), &TextureUpscaler::set_srgb);
@@ -969,6 +975,7 @@ void TextureUpscaler::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "tileable"), "set_tileable", "is_tileable");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "restore_original_size"), "set_restore_original_size", "get_restore_original_size");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_gpu"), "set_use_gpu", "get_use_gpu");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "gpu_background"), "set_gpu_background", "get_gpu_background");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "compress"), "set_compress", "get_compress");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "srgb"), "set_srgb", "is_srgb");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_cache"), "set_use_cache", "get_use_cache");

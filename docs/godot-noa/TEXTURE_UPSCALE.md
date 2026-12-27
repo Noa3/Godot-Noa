@@ -56,16 +56,78 @@ Put it next to `ShaderWarmupScreen` in the loading screen: both report progress 
   textures (512 to 1024, Noa's PC, results in the project files under `upscaling/foto-test/`). Means PSNR / SSIM:
   Lanczos 31.04 / 0.809, Lanczos + sharpen 30.68 / 0.824, x4plus 27.65 / 0.704, animevideov3-x2 29.65 / 0.767. The big
   model invents structure (denim turned into a building front), so no model is shipped. The interface stays open for one.
-- The editor tool, and upscaling in the background by camera distance.
+- The editor tool.
 - Compression on the GPU for ETC2 and ASTC (phones). Only the three desktop formats are encoded on the card; on a
   phone the CPU compressors of the build are used, and exported games without one keep the result uncompressed.
 
+## Upscaling in the background by camera distance (`TextureUpscaleQueue`)
+
+Add the node to a 3D scene (it looks at the meshes of its parent, or at `scan_root`) and it keeps close-up textures sharp:
+
+- Four times a second it walks the scene and, for every `BaseMaterial3D` texture (albedo, emission, normal, metallic,
+  roughness, ambient occlusion) of a visible mesh in the camera's view, works out how many screen pixels one texel
+  covers: pixels per world unit at the nearest point of the mesh's box, divided by texels per world unit (texture size
+  times `uv1_scale`, over the mesh's longest side; triplanar textures repeat every unit). Orthogonal cameras work too.
+- From 1.25 (`upscale_threshold`) the 2x version is made, from 2.5 the 4x version (`max_scale`). It is made by the
+  `TextureUpscaler` the node owns (`get_upscaler()`), one texture at a time, the one blown up the most first, and put into
+  the material when it is ready. Colour maps get the sharpening, normal maps are renormalised, data maps get the plain filter.
+- When the camera moves away (below three quarters of what it took to get the version) and `release_delay` seconds have
+  passed, the original goes back into the material and the enlarged copy is freed.
+- **Memory.** The enlarged copies are a consumer of the shared memory budget (`MEMORY_BUDGET.md`, VRAM pool, name
+  "texture upscale queue"). Which limit applies, in this order:
+  1. `memory_budget_mb` of the node, if set (its own cap, nothing else is asked).
+  2. The shared budget `godot_noa/memory/budget/vram_mb`, if set: the queue may use what the other consumers leave of
+     half the budget (every consumer is guaranteed that half; texture streaming gets the rest).
+  3. Otherwise `rendering/textures/streaming/memory_budget_mb` (512 if there is none).
+  If a new copy does not fit, copies of textures that are blown up less than three quarters as much make room; otherwise it
+  is not made and tried again a little later. When the registry finds the VRAM pool over budget it asks the queue at level
+  `QUALITY` only, so only with `godot_noa/memory/budget/allow_quality_loss`: the copies that are blown up least go first,
+  the originals come back into the materials, and the queue does not make them again for ten seconds. The queue reports
+  when an enlarged texture was last still needed, so a consumer that was used longer ago is asked first.
+- Large results are calculated on the graphics card in bands of about half a megapixel, each a short job with a pause
+  (`TextureUpscaler.gpu_background`, which the queue switches on), so a 2048 x 2048 result does not hold up a frame. It
+  costs some total time (a 600 -> 1200 texture: 0.4 s on a software Vulkan device).
+- Only textures from files (`res://`, `user://`) are handled; generated textures, atlas textures and other material
+  types are left alone. Textures that fail (pixel art, HDR, larger than `max_size`) are not tried again. The node does
+  nothing in the editor. Removing the node puts every original back.
+
+Textures exported smaller (`TEXTURE_SCALE.md`) are measured by the pixels that are really stored, read from the header
+of the imported file (they report their original size), so a half-size texture is made sharp again as soon as the camera
+comes close, which is the point of shipping it small. The 2x or 4x result is made from the stored pixels; it is as large as
+the original or larger, with the filter's sharpness but not the original's detail.
+
+Not done: no special handling of meshes with several UV scales or textures that
+tile far more than `uv1_scale` says. The scan walks the whole tree: for scenes with many thousands of meshes raise
+`scan_interval`.
+
+## Compatibility renderer
+
+The filter runs on a local `RenderingDevice` made with the Vulkan (or Metal) driver, next to OpenGL. This is on purpose:
+the Compatibility renderer has no compute shaders of its own, but the card usually has Vulkan too. Where the local device
+cannot be created (no Vulkan, the card is out of memory, `--headless`), `is_gpu_available()` is `false` and the CPU
+filter is used without anything else changing; the same happens with `use_gpu = false`. Both are tested.
+
+## Quitting in the middle of the work
+
+The module's rendering device lives on its own thread and is freed there, with all its shaders and the sampler, when the
+module shuts down (`free_device()`), the same way Betsy does it; a device that is still alive when the program ends has
+crashed NVIDIA's driver in another package. Jobs that are already queued finish first. Jobs that come after the shutdown
+began (a worker thread of a `TextureUpscaler` that is still running) are refused at once, so they use the CPU or give up
+instead of waiting for a thread that is gone. `test_quit.tscn` quits in the middle of an upscale, once with a
+`TextureUpscaler` and once with a `TextureUpscaleQueue` (`-- upscaler` or `-- queue`, with a display and
+`--rendering-driver vulkan`); the exit code must be 0 within a few seconds. Passed on a software Vulkan device; the NVIDIA
+crash itself could not be reproduced here.
+
 ## Tests
 
-`modules/texture_upscale/tests/project`. Run `godot --headless --path modules/texture_upscale/tests/project` for the 34
+`modules/texture_upscale/tests/project`. Run `godot --headless --path modules/texture_upscale/tests/project` for the 37
 CPU checks, and with a display and `--rendering-driver vulkan` for 26 more that compare the graphics card with the CPU
 and check the compressed results (BC1/BC3/BC5 format, mip count and data size, PSNR against the CPU encoder, alpha)
-(60 in all). They cover the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run,
+(63 in all). `test_queue.tscn` (`godot --headless --path modules/texture_upscale/tests/project res://test_queue.tscn`)
+checks the queue: far, behind the camera, 2x, 4x, restore, memory freed, a result that does not fit the budget, the
+shared memory budget (no quality loss allowed: nothing taken; allowed: the enlarged texture is taken back),
+a texture exported smaller (needs `make_fixture.gd` and `godot --headless --import` first, see the script; skipped
+otherwise), removing the node. They cover the filter, seamless wrap, normal maps, alpha and greyscale, pixel-art refusal, the awaitable run,
 cache hit and miss, `max_size`, cancel, an empty list, pruning, freeing a running node and textures exported smaller.
 Run on a software Vulkan device (lavapipe) and the dummy display driver; not run on a real graphics card or in an
 exported game.

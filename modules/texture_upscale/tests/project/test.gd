@@ -322,6 +322,38 @@ func _ready() -> void:
 	TextureUpscaler.clear_cache()
 	check(TextureUpscaler.get_cache_size_bytes() == 0, "clear_cache empties the folder")
 
+	# Big results can be calculated in bands (for work in the background); the picture must be the same.
+	var big := make_pattern(600, true)
+	big.save_png("user://tex/big.png")
+	var plain_node := TextureUpscaler.new()
+	plain_node.use_cache = false
+	add_child(plain_node)
+	plain_node.start(PackedStringArray(["user://tex/big.png"]))
+	await plain_node.finished
+	var banded_node := TextureUpscaler.new()
+	banded_node.use_cache = false
+	banded_node.gpu_background = true
+	add_child(banded_node)
+	t0 = Time.get_ticks_msec()
+	banded_node.start(PackedStringArray(["user://tex/big.png"]))
+	await banded_node.finished
+	print("banded 600 -> 1200 took ", Time.get_ticks_msec() - t0, " ms, on the card: ", banded_node.was_calculated_on_gpu("user://tex/big.png"))
+	var ia := plain_node.get_result("user://tex/big.png").get_image()
+	var ib := banded_node.get_result("user://tex/big.png").get_image()
+	check(ia != null and ib != null and ia.get_data() == ib.get_data(), "banded and one-piece results are identical")
+	check(banded_node.get_result("user://tex/big.png").get_width() == 1200, "banded result has the full size")
+	# The CPU fallback: the card switched off by the user gives a picture too.
+	var cpu_node := TextureUpscaler.new()
+	cpu_node.use_cache = false
+	cpu_node.use_gpu = false
+	add_child(cpu_node)
+	cpu_node.start(PackedStringArray(["user://tex/big.png"]))
+	await cpu_node.finished
+	check(cpu_node.get_result("user://tex/big.png") != null and not cpu_node.was_calculated_on_gpu("user://tex/big.png"), "use_gpu off: the CPU makes the picture")
+	plain_node.queue_free()
+	banded_node.queue_free()
+	cpu_node.queue_free()
+
 	# Leaving the tree while running must not crash.
 	node.use_cache = false
 	node.start(many)

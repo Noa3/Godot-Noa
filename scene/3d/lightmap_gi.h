@@ -214,6 +214,8 @@ private:
 	float specular_intensity = 0.0f;
 
 	Ref<LightmapGIData> light_data;
+	Ref<LightmapGIData> preview_data; // In memory only, shown while a background bake runs.
+	bool progressive_preview = false;
 	Node *last_owner = nullptr;
 
 	struct LightsFound {
@@ -237,6 +239,8 @@ private:
 
 	void _find_meshes_and_lights(Node *p_at_node, Vector<MeshesFound> &meshes, Vector<LightsFound> &lights, Vector<Vector3> &probes);
 
+	Ref<LightmapGIData> _shown_data() const;
+	void _show_bake_preview(const Ref<Lightmapper> &p_lightmapper, bool p_directional, bool p_supersampling, float p_supersampling_factor);
 	void _assign_lightmaps();
 	void _clear_lightmaps();
 
@@ -274,6 +278,7 @@ private:
 		float from_percent = 0.0;
 		float to_percent = 0.0;
 		BakeTimeline *timeline = nullptr;
+		String prefix;
 	};
 
 	Dictionary last_bake_stats;
@@ -378,6 +383,9 @@ public:
 
 	// Serves the parts of a bake on another thread that must run on the main thread. Call it every frame while one runs.
 	static void run_main_thread_jobs();
+	void set_progressive_preview(bool p_enable) { progressive_preview = p_enable; }
+	void set_bake_preview(const Ref<LightmapGIData> &p_data);
+	bool has_bake_preview() const;
 	String get_last_bake_note() const { return last_bake_note; }
 	BakeError bake(Node *p_from_node, String p_image_data_path = "", Lightmapper::BakeStepFunc p_bake_step = nullptr, void *p_bake_userdata = nullptr);
 

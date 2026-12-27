@@ -206,6 +206,7 @@ void LightmapGIEditorPlugin::_background_thread(void *p_self) {
 }
 
 void LightmapGIEditorPlugin::_start_background_bake(LightmapGI *p_lightmap, Node *p_root, const String &p_file) {
+	p_lightmap->set_progressive_preview(bool(EDITOR_GET("filesystem/tools/lightmap_gi/bake_preview")));
 	background.cancel.clear();
 	background.finished.clear();
 	background.progress = 0.0;
@@ -379,6 +380,7 @@ LightmapGIEditorPlugin::~LightmapGIEditorPlugin() {
 LightmapGIEditorPlugin::LightmapGIEditorPlugin() {
 	singleton = this;
 	EDITOR_DEF("filesystem/tools/lightmap_gi/bake_in_background", true);
+	EDITOR_DEF("filesystem/tools/lightmap_gi/bake_preview", true);
 	bake = memnew(Button);
 	bake->set_theme_type_variation(SceneStringName(FlatButton));
 	// TODO: Rework this as a dedicated toolbar control so we can hook into theme changes and update it

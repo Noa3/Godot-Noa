@@ -34,6 +34,8 @@ func _run() -> void:
 	var tscale := float(_arg("texel", "1.0"))
 	var probes := int(_arg("probes", "0"))
 	var out := str(_arg("out", "bake"))
+	if _arg("preview", "") != "":
+		EditorInterface.get_editor_settings().set_setting("filesystem/tools/lightmap_gi/bake_preview", int(_arg("preview", "1")) == 1)
 	if _arg("rq", "") != "":
 		ProjectSettings.set_setting("rendering/lightmapping/bake_performance/use_ray_queries", int(_arg("rq", "0")) == 1)
 	if _arg("submit", "") != "":
@@ -93,6 +95,12 @@ func _run() -> void:
 		lg.light_data = cdata
 		await _cancel_check(root, lg)
 		return
+	if mode == "preview":
+		var pdata := LightmapGIData.new()
+		pdata.take_over_path("res://" + out + ".lmbake")
+		lg.light_data = pdata
+		await _preview_check(root, lg)
+		return
 	if mode == "edit" or mode == "close" or mode == "switch":
 		var edata := LightmapGIData.new()
 		edata.take_over_path("res://" + out + ".lmbake")
@@ -142,6 +150,32 @@ func _cancel_check(root: Node, lg: LightmapGI) -> void:
 		await get_tree().process_frame
 	print("CANCEL stopped=", not dock.call("is_baking"), " after_msec=", Time.get_ticks_msec() - t1, " light_data_textures=", lg.light_data.get_class() if lg.light_data else "none")
 	print("RESULT: ", "PASS" if not dock.call("is_baking") and frames > 10 else "FAIL")
+	get_tree().quit(0)
+
+# Watches a background bake with the progressive preview: screenshots during the bake and after it.
+func _preview_check(root: Node, lg: LightmapGI) -> void:
+	for i in 5:
+		await get_tree().process_frame
+	var dock := _find_class(EditorInterface.get_base_control(), "LightingWindow")
+	dock.call("make_visible")
+	dock.call("refresh")
+	var t0 := Time.get_ticks_msec()
+	dock.call("bake")
+	print("PREVIEW bake_started_at_ms=", t0)
+	var shots := 0
+	var next_shot := float(_arg("shot_every_ms", "4000"))
+	while dock.call("is_baking"):
+		await get_tree().process_frame
+		if Time.get_ticks_msec() - t0 > next_shot:
+			await _shot("preview_%d" % shots)
+			print("PREVIEW shot ", shots, " at_ms=", Time.get_ticks_msec())
+			shots += 1
+			next_shot += float(_arg("shot_every_ms", "4000"))
+	print("PREVIEW finished_at_ms=", Time.get_ticks_msec(), " wall=", Time.get_ticks_msec() - t0)
+	for i in 10:
+		await get_tree().process_frame
+	await _shot("preview_final")
+	print("RESULT: ", "PASS" if lg.light_data and lg.light_data.lightmap_textures.size() > 0 else "FAIL")
 	get_tree().quit(0)
 
 # Changes the scene while a background bake runs: "edit" moves a mesh, "close" frees the scene, "switch" only takes it out of the tree.

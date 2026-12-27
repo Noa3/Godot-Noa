@@ -784,7 +784,7 @@ bool LightmapGI::_lightmap_bake_step_function(float p_completion, const String &
 		bsud->timeline->mark(p_text, kind);
 	}
 	if (bsud->func) {
-		ret = bsud->func(bsud->from_percent + p_completion * (bsud->to_percent - bsud->from_percent), p_text, bsud->ud, p_refresh);
+		ret = bsud->func(bsud->from_percent + p_completion * (bsud->to_percent - bsud->from_percent), bsud->prefix.is_empty() ? p_text : bsud->prefix + p_text, bsud->ud, p_refresh);
 	}
 	return ret;
 }
@@ -1735,6 +1735,61 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		return prepare_err;
 	}
 
+	// Progressive preview: quick passes first, each one shown in the viewport, then the real bake. The atlas layout
+	// does not depend on the quality, so the final pass only replaces the textures. Preview passes are left out of
+	// the timeline so that the statistics (and the time estimate learned from them) describe the real bake only.
+	struct PreviewGuard {
+		LightmapGI *self;
+		ObjectID id;
+		bool shown = false;
+		~PreviewGuard() {
+			if (shown) {
+				LightmapGI *gi = self;
+				_run_on_main_thread(id, [&]() -> BakeError {
+					if (gi->has_bake_preview()) {
+						gi->set_bake_preview(Ref<LightmapGIData>());
+					}
+					return BAKE_ERROR_OK;
+				});
+			}
+		}
+	} preview_guard{ this, get_instance_id() };
+	if (in_background && progressive_preview && cfg.quality >= Lightmapper::BAKE_QUALITY_HIGH) {
+		Vector<int> ladder;
+		ladder.push_back(Lightmapper::BAKE_QUALITY_LOW);
+		if (cfg.quality >= Lightmapper::BAKE_QUALITY_ULTRA) {
+			ladder.push_back(Lightmapper::BAKE_QUALITY_MEDIUM);
+		}
+		// Each pass repeats the setup of the lightmapper (acceleration structure, atlas), so a preview only pays off
+		// for bakes that take long: High and Ultra. Medium and Low bakes finish in about the time a preview would take.
+		const float preview_end = 0.35f;
+		for (int i = 0; i < ladder.size(); i++) {
+			bsud.timeline = nullptr;
+			bsud.prefix = RTR("Preview") + String(": ");
+			bsud.from_percent = 0.2f + (preview_end - 0.2f) * i / ladder.size();
+			bsud.to_percent = 0.2f + (preview_end - 0.2f) * (i + 1) / ladder.size();
+			recorder.timeline.mark(RTR("Quick preview"), "other");
+			Lightmapper::BakeError preview_err = lightmapper->bake(Lightmapper::BakeQuality(ladder[i]), cfg.denoiser, cfg.denoiser_strength, cfg.denoiser_range, MIN(cfg.bounces, 2),
+					cfg.bounce_indirect_energy, cfg.bias, cfg.max_texture_size, cfg.directional, false, cfg.texture_for_bounces,
+					Lightmapper::GENERATE_PROBES_DISABLED, environment_image, environment_transform, _lightmap_bake_step_function, &bsud, exposure_normalization, (cfg.supersampling ? cfg.supersampling_factor : 1));
+			if (preview_err == Lightmapper::BAKE_ERROR_USER_ABORTED) {
+				return BAKE_ERROR_USER_ABORTED;
+			}
+			if (preview_err != Lightmapper::BAKE_OK) {
+				break; // The real bake reports the problem.
+			}
+			_run_on_main_thread(get_instance_id(), [&]() -> BakeError {
+				_show_bake_preview(lightmapper, cfg.directional, cfg.supersampling, cfg.supersampling_factor);
+				return BAKE_ERROR_OK;
+			});
+			preview_guard.shown = true;
+		}
+		bsud.timeline = &recorder.timeline;
+		bsud.prefix = String();
+		bsud.from_percent = preview_end;
+		bsud.to_percent = 0.8f;
+	}
+
 	Lightmapper::BakeError bake_err = lightmapper->bake(Lightmapper::BakeQuality(cfg.quality), cfg.denoiser, cfg.denoiser_strength, cfg.denoiser_range, cfg.bounces,
 			cfg.bounce_indirect_energy, cfg.bias, cfg.max_texture_size, cfg.directional, cfg.shadowmask_mode != LightmapGIData::SHADOWMASK_MODE_NONE, cfg.texture_for_bounces,
 			Lightmapper::GenerateProbes(cfg.probes), environment_image, environment_transform, _lightmap_bake_step_function, &bsud, exposure_normalization, (cfg.supersampling ? cfg.supersampling_factor : 1));
@@ -2001,13 +2056,15 @@ void LightmapGI::_notification(int p_what) {
 				}
 
 				_assign_lightmaps();
+			} else if (preview_data.is_valid()) {
+				_assign_lightmaps();
 			}
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
 			last_owner = get_owner();
 
-			if (light_data.is_valid()) {
+			if (_shown_data().is_valid()) {
 				_clear_lightmaps();
 			}
 		} break;
@@ -2015,27 +2072,28 @@ void LightmapGI::_notification(int p_what) {
 }
 
 void LightmapGI::_assign_lightmaps() {
-	ERR_FAIL_COND(light_data.is_null());
+	const Ref<LightmapGIData> data = _shown_data();
+	ERR_FAIL_COND(data.is_null());
 
 	Vector<String> missing_node_paths;
 
-	for (int i = 0; i < light_data->get_user_count(); i++) {
-		NodePath user_path = light_data->get_user_path(i);
+	for (int i = 0; i < data->get_user_count(); i++) {
+		NodePath user_path = data->get_user_path(i);
 		Node *node = get_node_or_null(user_path);
 		if (!node) {
 			missing_node_paths.push_back(String(user_path));
 			continue;
 		}
-		int instance_idx = light_data->get_user_sub_instance(i);
+		int instance_idx = data->get_user_sub_instance(i);
 		if (instance_idx >= 0) {
 			RID instance_id = node->call("get_bake_mesh_instance", instance_idx);
 			if (instance_id.is_valid()) {
-				RS::get_singleton()->instance_geometry_set_lightmap(instance_id, get_instance(), light_data->get_user_lightmap_uv_scale(i), light_data->get_user_lightmap_slice_index(i));
+				RS::get_singleton()->instance_geometry_set_lightmap(instance_id, get_instance(), data->get_user_lightmap_uv_scale(i), data->get_user_lightmap_slice_index(i));
 			}
 		} else {
 			VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(node);
 			ERR_CONTINUE(!vi);
-			RS::get_singleton()->instance_geometry_set_lightmap(vi->get_instance(), get_instance(), light_data->get_user_lightmap_uv_scale(i), light_data->get_user_lightmap_slice_index(i));
+			RS::get_singleton()->instance_geometry_set_lightmap(vi->get_instance(), get_instance(), data->get_user_lightmap_uv_scale(i), data->get_user_lightmap_slice_index(i));
 		}
 	}
 
@@ -2051,13 +2109,14 @@ void LightmapGI::_assign_lightmaps() {
 }
 
 void LightmapGI::_clear_lightmaps() {
-	ERR_FAIL_COND(light_data.is_null());
-	for (int i = 0; i < light_data->get_user_count(); i++) {
-		Node *node = get_node_or_null(light_data->get_user_path(i));
+	const Ref<LightmapGIData> data = _shown_data();
+	ERR_FAIL_COND(data.is_null());
+	for (int i = 0; i < data->get_user_count(); i++) {
+		Node *node = get_node_or_null(data->get_user_path(i));
 		if (!node) {
 			continue;
 		}
-		int instance_idx = light_data->get_user_sub_instance(i);
+		int instance_idx = data->get_user_sub_instance(i);
 		if (instance_idx >= 0) {
 			RID instance_id = node->call("get_bake_mesh_instance", instance_idx);
 			if (instance_id.is_valid()) {
@@ -2071,7 +2130,78 @@ void LightmapGI::_clear_lightmaps() {
 	}
 }
 
+Ref<LightmapGIData> LightmapGI::_shown_data() const {
+	return preview_data.is_valid() ? preview_data : light_data;
+}
+
+void LightmapGI::set_bake_preview(const Ref<LightmapGIData> &p_data) {
+	if (_shown_data().is_valid() && is_inside_tree()) {
+		_clear_lightmaps();
+	}
+	preview_data = p_data;
+	const Ref<LightmapGIData> shown = _shown_data();
+	set_base(shown.is_valid() ? shown->get_rid() : RID());
+	if (shown.is_valid()) {
+		if (is_inside_tree()) {
+			_assign_lightmaps();
+		}
+		shown->update_shadowmask_mode(shadowmask_mode);
+		shown->update_specular_intensity(specular_intensity);
+	}
+	update_gizmos();
+}
+
+bool LightmapGI::has_bake_preview() const {
+	return preview_data.is_valid();
+}
+
+void LightmapGI::_show_bake_preview(const Ref<Lightmapper> &p_lightmapper, bool p_directional, bool p_supersampling, float p_supersampling_factor) {
+	// Shows the result of a quick bake pass in the viewport. The data lives only in memory and is not the node's
+	// light_data, so saving the scene during a bake never stores it. The final bake replaces it.
+	Vector<Ref<Image>> images;
+	images.resize(p_lightmapper->get_bake_texture_count());
+	if (images.is_empty()) {
+		return;
+	}
+	for (int i = 0; i < images.size(); i++) {
+		Ref<Image> img;
+		img.instantiate();
+		img->copy_from(p_lightmapper->get_bake_texture(i));
+		if (p_supersampling) {
+			img->resize(img->get_width() / p_supersampling_factor, img->get_height() / p_supersampling_factor, Image::INTERPOLATE_TRILINEAR);
+		}
+		images.set(i, img);
+	}
+
+	const int slice_pixels = images[0]->get_width() * images[0]->get_height();
+	const int slices_per_texture = MAX(1, int(Image::MAX_PIXELS / slice_pixels));
+	TypedArray<TextureLayered> textures;
+	for (int first = 0; first < images.size(); first += slices_per_texture) {
+		Ref<Texture2DArray> t;
+		t.instantiate();
+		t->create_from_images(images.slice(first, MIN(first + slices_per_texture, images.size())));
+		textures.push_back(t);
+	}
+
+	Ref<LightmapGIData> data;
+	data.instantiate();
+	data->set_lightmap_textures(textures);
+	data->set_uses_spherical_harmonics(p_directional);
+	data->_set_uses_packed_directional(p_directional);
+	for (int i = 0; i < p_lightmapper->get_bake_mesh_count(); i++) {
+		Dictionary d = p_lightmapper->get_bake_mesh_userdata(i);
+		NodePath np = d["path"];
+		const int32_t subindex = d.has("subindex") ? int32_t(d["subindex"]) : -1;
+		data->add_user(np, p_lightmapper->get_bake_mesh_uv_scale(i), p_lightmapper->get_bake_mesh_texture_slice(i), subindex);
+	}
+	set_bake_preview(data);
+	print_verbose(vformat("LightmapGI: preview shown (%d layers, %d users) at %d ms", images.size(), data->get_user_count(), int(OS::get_singleton()->get_ticks_msec())));
+}
+
 void LightmapGI::set_light_data(const Ref<LightmapGIData> &p_data) {
+	if (preview_data.is_valid()) {
+		set_bake_preview(Ref<LightmapGIData>());
+	}
 	if (light_data.is_valid()) {
 		if (is_inside_tree()) {
 			_clear_lightmaps();

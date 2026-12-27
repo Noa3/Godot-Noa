@@ -76,5 +76,19 @@ mix two sets of settings in the result. When the bake ends, the result is checke
   the scene and a new bake is advised.
 - The editor is quit: the bake is cancelled and the thread joined before anything is freed.
 
-Test: `mode=window` (prints `BACKGROUND frames_during_bake=...`), `mode=cancel`, and `mode=edit|close|switch` (change the
+### Picture improves step by step
+
+For Quality High and Ultra a background bake first runs quick passes (Low, for Ultra also Medium; at most 2 bounces, no
+probes, no shadowmask) and shows each result in the viewport as soon as it is ready, while the Lighting window still
+reads "Preview: ...". The final pass then replaces it. The preview exists only in memory (`LightmapGI.preview_data`,
+not the node's `light_data`), so saving the scene during a bake never stores it and cancelling brings back the old
+lightmaps. The atlas layout does not depend on the quality, so the final textures drop into the same places. Each pass
+repeats the lightmapper's setup, so Medium and Low bakes (which finish in about the time a preview needs) skip it.
+Editor setting `filesystem/tools/lightmap_gi/bake_preview` (on) turns it off. The preview time is not part of the
+phase statistics that the time estimate learns from, except as one "Quick preview" step.
+
+Measured in the cloud (software Vulkan, quality High, 0.5 resolution scale): first picture after 8 s, whole bake 68 s
+instead of 62 s (+10 %). On Medium the same preview cost 19 s of 68 s, which is why it is limited to High and up.
+
+Test: `mode=preview` (screenshots while baking; `preview=0|1` switches the setting), `mode=window` (prints `BACKGROUND frames_during_bake=...`), `mode=cancel`, and `mode=edit|close|switch` (change the
 scene while the bake runs) in `tools/godot-noa/tests/lightmap_bake`.

@@ -13,6 +13,7 @@ Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der E
 | `zoom_detail` | Stepless zoom into a material: cloth from 1 m down to a single fibre, skin down to pores and cell plates. Detail bands chosen by pixel footprint, unresolved detail folded into roughness, 64-bit anchor for nanometer pixels; ZoomSurface node and demo |
 | `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
 | `cloth_kit` | Stoff für Fahnen, Umhänge, Vorhänge und Tischdecken auf dem Soft Body von Jolt: Formen, Stoffarten, Wind (auch vom Wind Kit), einfache Körperformen für Figuren, Qualitätsstufen, Schlafen und Budget |
+| `destruction_kit` | Dinge, die kaputtgehen: Modell einmal im Editor in Stücke schneiden, Bindungen, die bei einem Stoß reißen, Stücke, die abfallen, Grenzen für lose Stücke |
 
 ## Aufbau eines Pakets
 

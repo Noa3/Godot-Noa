@@ -9,7 +9,7 @@ extends Node3D
 ##   --out=<png>           still mode: wait --settle frames, save the viewport, print frame times, quit
 ##   --trans=0|1 (skin transmittance)  --sss=F  --rim=F  --oil=F --veins=F --caps=F --micro=F --detail=F (SkinMaterial v2 layers)  --clearcoat=0|1 (std eyes)
 ##   --tonemap=linear|filmic|aces|agx  (Cycles reference = linear/"Standard")  --noshadow  --hair=strand [--hair_color=0.64 --min_width_pixels=1.0]
-##   --eyelids (EyeMaterial lid shading etc., needs PR 634)
+##   --eyelids (EyeMaterial lid shading etc., needs PR 634)  --hair_fill=0.3 (more side hair)  --video (15 s clip camera, see make_video.sh)  --sweat_run (sweat keeps running in real time)
 ##   --size=WxH  --settle=N  --exposure=F  --compress  --spp=N  --bounces=N  --no-hair
 ## For video: use the recorder package (see docs/godot-noa/OLD_MAN_BENCHMARK.md).
 
@@ -48,6 +48,8 @@ func _ready() -> void:
 	var assets := _arg("assets", "res://assets")
 	if assets.begins_with("res://"):
 		assets = ProjectSettings.globalize_path(assets)
+	if not _check_assets(assets):
+		return   # quit(4) is on its way; do not load anything
 	mats = OldManMaterials.new(assets)
 	mats.eyelids = args.has("eyelids")
 	mats.compress = args.has("compress")
@@ -78,6 +80,8 @@ func _ready() -> void:
 	out_path = _arg("out", "")
 	settle = int(_arg("settle", "120" if _arg("mode", "raster") == "pt" else "60"))
 	rig.apply(t)
+	if args.has("video"):
+		_video_apply(t)
 	_set_mode(_arg("mode", "raster"))
 	var vp := get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
@@ -103,10 +107,28 @@ func _add_sweat(assets: String) -> void:
 	var t0 := Time.get_ticks_msec()
 	sw.simulate(float(_arg("sweat_t", "10")))
 	print("OLDMAN sweat %s in %d ms" % [str(sw.get_statistics()), Time.get_ticks_msec() - t0])
-	sw.running = args.has("sweat_clip")   # clip: the simulation goes on in real time, drops follow gravity as the head tilts
+	sw.running = args.has("sweat_clip") or args.has("sweat_run")   # clip: the simulation goes on in real time, drops follow gravity as the head tilts
 
 ## --sweat_clip --sweat_tilt=35: the head rolls about the view axis (ear towards the shoulder) between 1 s and 3 s, holds, then rolls the other way
 ## between 4.5 s and 6 s, so that running drops change direction. Pivot = middle of the neck/head.
+## --video: the 15 s clip. Slow push-in and a small orbit from the lit side of the face to the middle (85 mm-like lens, 16:9), the shirt breathes,
+## head and eyes come from FaceRig. Everything is a pure function of the time (works with --fixed-fps and --write-movie, and for stills with --t=).
+func _video_apply(tm: float) -> void:
+	var k := clampf(tm / FaceRig.SEQ_LENGTH, 0.0, 1.0)
+	var e := k * k * (3.0 - 2.0 * k)
+	var dist := lerpf(1.55, 0.92, e)
+	var yaw := deg_to_rad(lerpf(-15.0, 6.0, e) + 0.35 * sin(tm * 0.9) + 0.2 * sin(tm * 2.3 + 1.0))   # slow orbit plus a little hand-held drift
+	var look := Vector3(0.0, lerpf(0.700, 0.772, e), 0.05)
+	cam.fov = lerpf(21.0, 15.5, e)
+	var pos := look + Vector3(sin(yaw), 0.015 * sin(tm * 0.5), cos(yaw)) * dist
+	cam.look_at_from_position(pos, look + Vector3(0.002 * sin(tm * 1.3), 0.002 * sin(tm * 1.9), 0.0), Vector3.UP)
+	var shirt := _find("Shirt") as Node3D
+	if shirt != null:   # breathing: the chest and shoulders lift and widen a little (about 4 breaths per 15 s)
+		var b := 0.5 + 0.5 * sin(tm * TAU * 0.24)
+		var pv := Vector3(0.0, 0.55, 0.0)
+		var bs := Basis().scaled(Vector3(1.0 + 0.0035 * b, 1.0 + 0.006 * b, 1.0 + 0.0035 * b))
+		shirt.transform = Transform3D(bs, pv - bs * pv + Vector3(0.0, 0.0012 * b, 0.0))
+
 func _tilt_head(tm: float) -> void:
 	var peak := deg_to_rad(float(_arg("sweat_tilt", "35")))
 	var a := peak * smoothstep(1.0, 3.0, tm) - peak * 1.5 * smoothstep(4.5, 6.0, tm)
@@ -129,6 +151,51 @@ func _skin_opts() -> Dictionary:
 	if args.has("rim"):
 		o["rim"] = float(_arg("rim", "0.25"))
 	return o
+
+## Fails loudly when the assets folder is incomplete (v18 on the PC silently fell back to a dark shirt colour because cloth_albedo.png was missing).
+## Checks the files of manifest.json (name -> size in bytes, made by make_manifest.py) or, without a manifest, a built-in list of required files.
+## --allow_fallbacks continues anyway (the materials then use their plain fallback colours).
+const REQUIRED := ["old_man.glb", "tex/skin_albedo.png", "tex/skin_normal.png", "tex/skin_roughness.png", "tex/skin_ao.png", "tex/skin_sss.png", "tex/skin_veins.png",
+	"tex/skin_detail_normal.png", "tex/skin_detail_normal_nose.png", "tex/skin_detail_normal_fore.png", "tex/skin_region.png", "tex/skin_info.json", "tex/eye_albedo.png",
+	"tex/eye_iris.png", "tex/eye_iris_pupil.png", "tex/eye_sclera.png", "tex/cloth_albedo.png", "tex/cloth_normal.png"]
+
+func _check_assets(assets: String) -> bool:
+	var missing: Array[String] = []
+	var wrong: Array[String] = []
+	var mpath := assets.path_join("manifest.json")
+	var files: Dictionary = {}
+	if FileAccess.file_exists(mpath):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(mpath))
+		if parsed is Dictionary:
+			files = parsed
+	if files.is_empty():
+		print("OLDMAN no manifest.json in %s, checking the built-in list of required files" % assets)
+		for f in REQUIRED:
+			files[f] = -1
+	for f in files:
+		var p := assets.path_join(f)
+		if not FileAccess.file_exists(p):
+			missing.append(f)
+			continue
+		var want := int(files[f])
+		if want >= 0:
+			var fh := FileAccess.open(p, FileAccess.READ)
+			var got := fh.get_length() if fh else -1
+			if got != want:
+				wrong.append("%s (%d bytes, manifest says %d)" % [f, got, want])
+	if missing.is_empty() and wrong.is_empty():
+		print("OLDMAN assets ok: %d files checked" % files.size())
+		return true
+	for f in missing:
+		push_error("OLDMAN assets: missing file %s in %s" % [f, assets])
+	for f in wrong:
+		push_error("OLDMAN assets: wrong size %s" % f)
+	if args.has("allow_fallbacks"):
+		push_warning("OLDMAN assets incomplete, continuing because of --allow_fallbacks (plain fallback materials will be used)")
+		return true
+	push_error("OLDMAN assets incomplete (%d missing, %d wrong size): stopping. Copy the whole assets folder, or use --allow_fallbacks." % [missing.size(), wrong.size()])
+	get_tree().quit(4)
+	return false
 
 func _find(n: String) -> Node:
 	return head_root.find_child(n, true, false)
@@ -182,12 +249,13 @@ func _load_character(path: String) -> void:
 			lr.set_surface_override_material(0, mats.plain(Color(0.50, 0.30, 0.27), 0.6, 0.3))
 	var shirt := _find("Shirt") as MeshInstance3D
 	if shirt:
-		mats.cloth_gain = float(_arg("shirtscale", "1.0"))   # albedo gain (diagnosis only; 1 = the Cycles value)
 		mats.cloth_normal = _arg("shirtnormal", "1") != "0"
 		var cm_ = mats.cloth()
 		shirt.set_surface_override_material(0, cm_)
 	var hair_off := args.has("no-hair")
-	for n in ["Brows", "Lashes", "Hair", "Beard"]:
+	if args.has("hair_fill") and not hair_off:
+		_hair_fill(_find("Hair") as MeshInstance3D, float(_arg("hair_fill", "0.3")))
+	for n in ["Brows", "Lashes", "Hair", "HairFill", "Beard"]:
 		var mi := _find(n) as MeshInstance3D
 		if mi == null:
 			continue
@@ -220,6 +288,58 @@ func _load_character(path: String) -> void:
 			hm.vertex_color_use_as_albedo = true
 		mi.set_surface_override_material(0, hm)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+## --hair_fill=0.3: more hair at the sides without a new asset. A copy of a fraction (0..1 of the side strands, |root x| > 4.5 cm) of the Hair strands,
+## every copy shifted by up to 1.4 mm in a fixed random direction, as its own mesh "HairFill" (same material handling as Hair).
+func _hair_fill(hair: MeshInstance3D, frac: float) -> void:
+	if hair == null or frac <= 0.0:
+		return
+	var am := hair.mesh as ArrayMesh
+	var arr := am.surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var sections := v.size() / 2
+	var strand_of := PackedInt32Array()
+	strand_of.resize(sections)
+	var sel := PackedByteArray()
+	var cur := -1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var off := PackedVector3Array()
+	for p in sections:
+		if uv[2 * p].y < 1e-6:   # V = 0: first cross-section of a strand
+			cur += 1
+			var root := (v[2 * p] + v[2 * p + 1]) * 0.5
+			var ok := absf(root.x) > 0.045 and rng.randf() < frac
+			sel.append(1 if ok else 0)
+			off.append(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * rng.randf_range(0.0004, 0.0014))
+		strand_of[p] = cur
+	var nv := v.duplicate()
+	for p in sections:
+		var si := strand_of[p]
+		if sel[si] == 1:
+			nv[2 * p] += off[si]
+			nv[2 * p + 1] += off[si]
+	var ni := PackedInt32Array()
+	for i in range(0, idx.size(), 3):
+		if sel[strand_of[idx[i] >> 1]] == 1:
+			ni.append(idx[i])
+			ni.append(idx[i + 1])
+			ni.append(idx[i + 2])
+	arr[Mesh.ARRAY_VERTEX] = nv
+	arr[Mesh.ARRAY_INDEX] = ni
+	var fm := ArrayMesh.new()
+	fm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.name = "HairFill"
+	mi.mesh = fm
+	hair.get_parent().add_child(mi)
+	mi.transform = hair.transform
+	var nsel := 0
+	for b in sel:
+		nsel += b
+	print("OLDMAN hair_fill: %d of %d strands copied" % [nsel, sel.size()])
 
 ## Adds ARRAY_TANGENT (strand direction, root to tip) and ARRAY_TEX_UV2 (x = +1 on the ribbon side in direction cross(tangent, normal), -1 on the other)
 ## to a hair mesh made of ribbons: vertex 2p and 2p+1 are the two sides of cross-section p, V (UV.y) grows from root to tip within a strand.
@@ -377,6 +497,8 @@ func _process(delta: float) -> void:
 	if not still:
 		t += delta
 		rig.apply(fposmod(t, FaceRig.SEQ_LENGTH) if args.has("loop") else minf(t, FaceRig.SEQ_LENGTH))
+		if args.has("video"):
+			_video_apply(minf(t, FaceRig.SEQ_LENGTH))
 		if args.has("sweat_clip"):
 			_tilt_head(t)
 		return

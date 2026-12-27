@@ -316,11 +316,23 @@ Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set b
 
 `rendering/pathtracing/debug/scene_request_test` (default off) makes the renderer a requester itself and traces a 32x32 grid of rays downward from 50 m above the camera against the structure. It prints `RT scene request test: N of 1024 rays hit, mean distance ...` every 120 frames. `tools/godot-noa/raytracing_scene_request_timing.gd` turns it on and off for 100 and 1000 skinned instances and prints the GPU and CPU time per frame of both, plus the difference.
 
+## EyeMaterial
+
+`EyeMaterial` is a plain `fragment()` shader, so path tracing runs it through a custom hit group like any other: iris colour and texture, sclera colour, texture, redness and `sclera_shade_texture`, the tangent frame from `dFdx(VERTEX)` / `dFdx(UV)` (rebuilt from the ray footprint), the iris parallax offset and the Snell version (`cornea_refraction_index`) from `VIEW`, the glossy cornea (`ROUGHNESS` 0.04, `SPECULAR` 0.55) and the lid shading through `AO` / `AO_LIGHT_AFFECT` (see "Baked AO") all come from that one function. `tools/godot-noa/raytracing_eye_check.gd` renders both modes and prints the PT/raster ratio of iris, sclera and the whole sphere per row.
+
+Not done: the iris is a painted offset below the cornea surface, as in the rasterizer; the ray is not bent into the eye and no second surface is traced, so a reflection ray sees the same iris and the cornea has no real lens effect. The lid shade is a fake AO in the shader; with real eyelid geometry in the scene the lids also cast real shadows, so the corners are darkened twice (set `lid_shadow_strength` to 0 for path tracing, or lower it).
+
 ## Burley diffuse energy
 
 `rendering/shading/burley_diffuse/energy_conserving` (the rasterizer's removal of the surplus of the Burley term, see `BURLEY_DIFFUSE.md`) applies to the path tracer's direct light too, with the same fit (`godotBurleyEnergyFactor()` in `brdf_inc.glsl`, parameter `RT_PARAM_BURLEY_ENERGY`). Without it rough Burley materials were about 5 % brighter in the path tracer than in the rasterizer. Indirect light is unchanged (the rasterizer's ambient light is Lambert).
 
 Strand hair shadow rays that would leave the ribbon through its own plane (a light in the plane of the ribbon, the jitter of a soft light) are bent to lie just above it, so a ribbon does not shadow itself at grazing angles; light behind a strand is not touched.
+
+## Area lights
+
+`AreaLight3D` is a rectangular one-sided emitter (it shines towards its local -Z). Path tracing samples a point on the rectangle for every light sample and weights it with `cos(light) * area / d^2`, so the lit wall, the falloff with size and the penumbra follow the size of the light. Before, an area light was traced as a point light at its centre, which made a bigger light no dimmer and its shadows hard.
+
+Energy follows the rasterizer: the colour is multiplied by pi like every light, divided by the area when `area_normalize_energy` is on (lights of every size send the same power), and with physical light units multiplied by 1/(2 pi). The rasterizer's LTC integral of that colour equals the emitter radiance used here (diffuse = albedo * colour * form factor). The range window is measured from the nearest point of the rectangle with the rasterizer's attenuation exponent, minus the inverse square that the solid angle already gives. Not done: `area_texture` (a textured emitter), the light has no visible surface in the picture (as in the rasterizer), and the specular term is the ordinary GGX at the sampled direction instead of the rasterizer's LTC fit. `tools/godot-noa/raytracing_area_light_check.gd` compares the wall in front of the light (raster, PT, analytic form factor) and the penumbra width for sizes 0.5 / 1.5 / 3 m.
 
 ## Baked AO (AO texture, `AO`, `AO_LIGHT_AFFECT`)
 

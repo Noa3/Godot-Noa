@@ -25,14 +25,14 @@ func _initialize() -> void:
 		colors.append(Color("ffb36b").lerp(Color("4a7bff"), r / RADIUS))
 		sizes.append(0.35 + rng.randf() * 1.4)
 	Stage.points(root, positions, colors, sizes, {"spin": 0.12})
-	Stage.add(root, Stage.mesh("sphere", {"radius": 0.35}), Stage.material("emissive", {"color": Color(1.0, 0.75, 0.45), "energy": 2.2}))
-	Stage.point_light(root, Vector3.ZERO, Color(1.0, 0.75, 0.5), 8.0)
+	Stage.add(root, Stage.mesh("sphere", {"radius": 0.35}), Stage.material("emissive", {"color": Color(1.0, 0.75, 0.45), "energy": 1.3}))
+	Stage.point_light(root, Vector3.ZERO, Color(1.0, 0.75, 0.5), 14.0)
 	rocks = Stage.scatter(root, Stage.mesh("icosphere", {"radius": 0.06, "detail": 0}), Stage.material("matte"), 4000, func(_i: int, r: RandomNumberGenerator) -> Dictionary:
 		var angle := r.randf() * TAU
 		var dist := 3.2 + _gauss(r) * 0.35
 		return {"position": Vector3(cos(angle) * dist, _gauss(r) * 0.05, sin(angle) * dist),
 				"rotation": Vector3(r.randf(), r.randf(), r.randf()) * 6.0, "scale": 0.5 + r.randf() * 1.6,
-				"color": Color.from_hsv(0.07, 0.3, 0.3 + r.randf() * 0.3).srgb_to_linear()}, 7)
+				"color": Color.from_hsv(0.08, 0.2, 0.45 + r.randf() * 0.3).srgb_to_linear()}, 7)
 
 
 func _process(delta: float) -> bool:

@@ -319,6 +319,7 @@ static bool check_project_compat = false;
 static String check_project_compat_path;
 #endif
 bool profile_gpu = false;
+float profile_gpu_spikes = 0.0;
 
 // Constants.
 
@@ -635,6 +636,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--profiling", "Enable profiling in the script debugger.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 #endif
 	print_help_option("--gpu-profile", "Show a GPU profile of the tasks that took the most time during frame rendering.\n");
+	print_help_option("--gpu-profile-spikes[=<factor>]", "Print the passes of every frame whose GPU time is <factor> times the running average (default 1.5), with GPU and CPU time per pass.\n");
 	print_help_option("--gpu-validation", "Enable graphics API validation layers for debugging.\n");
 	print_help_option("--raytracing-validation", "Enable NVIDIA ray tracing validation layer (Vulkan only, requires VK_NV_ray_tracing_validation).\n");
 #ifdef DEBUG_ENABLED
@@ -2075,6 +2077,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif // TOOLS_ENABLED
 		} else if (arg == "--gpu-profile") {
 			profile_gpu = true;
+		} else if (arg == "--gpu-profile-spikes" || arg.begins_with("--gpu-profile-spikes=")) {
+			profile_gpu_spikes = arg.contains_char('=') ? arg.get_slicec('=', 1).to_float() : 1.5f;
+			if (profile_gpu_spikes <= 1.0f) {
+				profile_gpu_spikes = 1.5f;
+			}
 		} else if (arg == "--disable-crash-handler") {
 			OS::get_singleton()->disable_crash_handler();
 #ifdef DEBUG_ENABLED
@@ -3763,6 +3770,9 @@ Error Main::setup2(bool p_show_boot_logo) {
 
 		if (profile_gpu || (!editor && bool(GLOBAL_GET("debug/settings/stdout/print_gpu_profile")))) {
 			rendering_server->set_print_gpu_profile(true);
+		}
+		if (profile_gpu_spikes > 0.0f) {
+			rendering_server->set_print_gpu_profile_spikes(profile_gpu_spikes);
 		}
 
 		OS::get_singleton()->benchmark_end_measure("Servers", "Rendering");

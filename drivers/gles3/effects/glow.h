@@ -68,6 +68,8 @@ public:
 		// Wide glow only: the weighted sum of this level and all smaller ones.
 		GLuint result_color = 0;
 		GLuint result_fbo = 0;
+		// Wide glow on a GPU with floating point render targets: the textures hold linear light in R11F_G11F_B10F, not scaled by the luminance multiplier.
+		bool float_format = false;
 	};
 
 	static Glow *get_singleton();

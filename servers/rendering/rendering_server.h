@@ -1078,6 +1078,8 @@ public:
 	virtual bool is_low_end() const = 0;
 
 	virtual void set_print_gpu_profile(bool p_enable) = 0;
+	// Prints the passes of every frame whose GPU time is p_factor times the running average (0 = off).
+	virtual void set_print_gpu_profile_spikes(float p_factor) = 0;
 
 	virtual Size2i get_maximum_viewport_size() const = 0;
 

@@ -39,7 +39,7 @@ var _wants_masks := {}
 var _wants_occluders := {} # mesh id -> {by, rest, binding (or {})}
 var _approx_seen := {}
 var _texture_count := 0
-var _plain_texture := false ## a layer without a picture (a generated shape) needs one white pixel block to be coloured through
+var _plain_texture := false ## a layer without a picture (a generated shape) needs one white pixel block to be colored through
 
 
 ## Converts a document. Returns {ok, error, iki, report}; [param images] are the pictures the document's meshes use.

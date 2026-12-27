@@ -496,7 +496,7 @@ static func _sample_lash(doc: Dictionary, images: Array, eye: Array) -> Dictiona
 
 
 ## Makes the closed eye of one side: a tapered stroke along the lower contour of the eye layers (a little flattened), as thick and as
-## coloured as the upper lash, with a lash tip at the outer corner. It is a mesh without a picture (texture -1) and gets the name of a drawn
+## colored as the upper lash, with a lash tip at the outer corner. It is a mesh without a picture (texture -1) and gets the name of a drawn
 ## closed eye, so the blink treats it like one. Returns its id, "" if the eye has no mesh to follow.
 static func _make_closed_eye(doc: Dictionary, images: Array, eye: Array, irises: Array, side: String, outer: float) -> String:
 	var box := _box(doc, eye)
@@ -513,12 +513,12 @@ static func _make_closed_eye(doc: Dictionary, images: Array, eye: Array, irises:
 	for y: float in lower:
 		mean += y
 	mean /= lower.size()
-	var centre := []
+	var center := []
 	for i in count: # slightly flattened, and the stroke sits on the lower contour
-		centre.append(lerpf(float(lower[i]), mean, 0.3) - thickness * 0.5)
-	var smooth := centre.duplicate()
+		center.append(lerpf(float(lower[i]), mean, 0.3) - thickness * 0.5)
+	var smooth := center.duplicate()
 	for i in count:
-		smooth[i] = (float(centre[maxi(i - 1, 0)]) + 2.0 * float(centre[i]) + float(centre[mini(i + 1, count - 1)])) * 0.25
+		smooth[i] = (float(center[maxi(i - 1, 0)]) + 2.0 * float(center[i]) + float(center[mini(i + 1, count - 1)])) * 0.25
 	var pts := PackedVector2Array()
 	var idx := PackedInt32Array()
 	for i in count:

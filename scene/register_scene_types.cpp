@@ -116,6 +116,7 @@
 #include "scene/resources/animation_library.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_disk.h"
 #include "scene/resources/audio/audio_stream_microphone.h"
 #include "scene/resources/audio/audio_stream_polyphonic.h"
 #include "scene/resources/audio/audio_stream_randomizer.h"
@@ -393,6 +394,8 @@ static Ref<ResourceFormatLoaderStreamedTexture2D> resource_loader_streamed_textu
 static Ref<ResourceFormatLoaderCompressedTextureLayered> resource_loader_texture_layered;
 static Ref<ResourceFormatLoaderCompressedTexture3D> resource_loader_texture_3d;
 
+static Ref<ResourceFormatLoaderAudioStreamDiskFile> resource_loader_audio_disk_file;
+
 static Ref<ResourceFormatSaverShader> resource_saver_shader;
 static Ref<ResourceFormatLoaderShader> resource_loader_shader;
 
@@ -407,6 +410,9 @@ void register_scene_types() {
 	OS::get_singleton()->yield(); // may take time to init
 
 	Node::init_node_hrcr();
+
+	resource_loader_audio_disk_file.instantiate();
+	ResourceLoader::add_resource_format_loader(resource_loader_audio_disk_file);
 
 	if constexpr (GD_IS_CLASS_ENABLED(CompressedTexture2D)) {
 		resource_loader_compressed_texture.instantiate();
@@ -1049,6 +1055,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioStream);
 	GDREGISTER_CLASS(AudioStreamPlayback);
 	GDREGISTER_VIRTUAL_CLASS(AudioStreamPlaybackResampled);
+	GDREGISTER_INTERNAL_CLASS(AudioStreamPlaybackDisk);
+	GDREGISTER_INTERNAL_CLASS(AudioStreamDiskFile);
 	GDREGISTER_CLASS(AudioStreamPlayer);
 	GDREGISTER_CLASS(AudioStreamWAV);
 	GDREGISTER_CLASS(AudioStreamMicrophone);
@@ -1383,6 +1391,9 @@ void unregister_scene_types() {
 		ResourceLoader::remove_resource_format_loader(resource_loader_texture_3d);
 		resource_loader_texture_3d.unref();
 	}
+
+	ResourceLoader::remove_resource_format_loader(resource_loader_audio_disk_file);
+	resource_loader_audio_disk_file.unref();
 
 	if constexpr (GD_IS_CLASS_ENABLED(CompressedTexture2D)) {
 		ResourceLoader::remove_resource_format_loader(resource_loader_compressed_texture);

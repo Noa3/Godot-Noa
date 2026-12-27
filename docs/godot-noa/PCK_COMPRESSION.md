@@ -10,7 +10,7 @@ Measure beforehand what it would save with the tool described at the end.
 | `Compress Files` (off) | Compress files inside the pack. Only files that get at least 10% smaller are stored compressed, the others stay as they are (and load as fast as before). |
 | `Compress Files Level` | `Fast` (Zstd 3), `Balanced` (9), `Strong` (19, default), `Maximum` (22). Strong costs time only when exporting; unpacking is about as fast at every level. |
 | `Compress Files Cache` (on) | Keeps compressed files in the editor's cache folder (`godot_noa_pack_compression`, never in the project, at most 4 GiB). A second export takes unchanged files from there instead of compressing again. |
-| `Compress Files Exclude` | Patterns of files that stay uncompressed. Default: video (`*.ogv, *.webm, *.mp4, *.mkv, *.mov`). |
+| `Compress Files Exclude` | Patterns of files that stay uncompressed. Default: video (`*.ogv, *.webm, *.mp4, *.mkv, *.mov`) and the files of audio that is streamed from disk (`*.audiodata`, see [AUDIO_STREAMING.md](AUDIO_STREAMING.md)); MP3 and Ogg gain next to nothing, and a streamed file is read in small pieces. |
 
 What to know:
 

@@ -135,6 +135,11 @@ void light() {
 	float cos_half_phi = sqrt(max(0.5 + 0.5 * cos_phi, 0.0));
 
 	float atten = shadow_leak > 0.0 ? mix(ATTENUATION, 1.0, shadow_leak) : ATTENUATION;
+	// Area lights call light() only because of the LIGHT_AREA_* built-ins used here. The lobes are evaluated towards the light's centre, like
+	// for a point light, with the light's radiance times its solid angle as the intensity. The longitudinal lobes are widened by the light's
+	// angular size (a light spanning delta radians moves theta_h by about delta / 8), which is what averaging the lobes over the light gives.
+	float light_scale = LIGHT_IS_AREA ? LIGHT_AREA_SOLID_ANGLE : 1.0;
+	float area_sigma = LIGHT_IS_AREA ? 0.25 * sqrt(LIGHT_AREA_SOLID_ANGLE / PI) : 0.0;
 	float cos_i = sqrt(max(1.0 - sin_i * sin_i, 0.0)); // light across the strand
 
 	// Longitudinal widths and shifts: R is the shifted primary highlight, TT passes through the strand, TRT is the tinted secondary highlight.
@@ -144,9 +149,10 @@ void light() {
 		// Each strand tilts its cuticle a little differently, which moves its highlight along the strand.
 		alpha *= 1.0 + 1.2 * strand_variation * (fract(strand_id * 53.3 + 0.77) - 0.5);
 	}
-	float m_r = gaussian(beta, theta_h + 2.0 * alpha);
-	float m_tt = gaussian(0.5 * beta, theta_h - alpha);
-	float m_trt = gaussian(2.0 * beta, theta_h - 4.0 * alpha);
+	float sigma2 = area_sigma * area_sigma;
+	float m_r = gaussian(sqrt(beta * beta + sigma2), theta_h + 2.0 * alpha);
+	float m_tt = gaussian(sqrt(0.25 * beta * beta + sigma2), theta_h - alpha);
+	float m_trt = gaussian(sqrt(4.0 * beta * beta + sigma2), theta_h - 4.0 * alpha);
 
 	// Azimuth: closed form fits of the Marschner terms (Karis 2016).
 	float n_r = 0.25 * cos_half_phi;
@@ -165,9 +171,9 @@ void light() {
 	spec += a_trt * m_trt * n_trt * secondary_strength;
 	spec *= inv_cos2 * cos_i;
 	atten *= strand_occlusion;
-	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten / PI;
+	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten * light_scale / PI;
 
 	// Soft body of the hair (multiple scattering between strands): Kajiya-Kay term lifted towards 1 by `scatter`, wrapped a little around the strand.
 	float kk = mix(cos_i, 1.0, scatter);
-	DIFFUSE_LIGHT += diffuse_strength * kk * LIGHT_COLOR * atten / PI;
+	DIFFUSE_LIGHT += diffuse_strength * kk * LIGHT_COLOR * atten * light_scale / PI;
 }

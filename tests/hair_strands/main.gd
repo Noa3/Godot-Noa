@@ -8,6 +8,9 @@ extends Node3D
 #   rotate: the same ribbon and light turned by 40 degrees about the view axis: the picture must not change (strand direction from derivatives).
 #   volume: a dense block of strands (depth 4 cm) lit from the front; prints brightness statistics (mean, high-pass std, 5th/99th percentile)
 #           for strand_variation 0 / 0.8 and occlusion_strength 0 / 1 (COLOR.a = 1 at the front of the block, 0 at the back).
+#   area:   the lobes under an AreaLight3D of 0.04 to 2 m (the small one calibrates the units): the rendered highlight against the same model
+#           averaged over many points of the light (brute force), evaluated towards the light's centre only, and with the lobes widened by
+#           the light's angular size (what the shader does). "ratio_*" are rendered / prediction, 1 is perfect.
 #   thin:   a fan of strands far thinner than a pixel; prints mean brightness and the pixel-to-pixel noise for min_width_pixels 0 and 1.2.
 # Options: --frames=N  --rough=F  --tilt=F
 
@@ -47,7 +50,7 @@ func _material(args: PackedStringArray) -> ShaderMaterial:
 	return m
 
 # Independent evaluation of the model (same formulas as the shader, written out in plain floats). T, L, V are unit vectors.
-func _model(T: Vector3, L: Vector3, V: Vector3, hair: Color, rough: float, tilt_deg: float) -> Vector3:
+func _model(T: Vector3, L: Vector3, V: Vector3, hair: Color, rough: float, tilt_deg: float, sigma := 0.0) -> Vector3:
 	var sin_i := clampf(L.dot(T), -1.0, 1.0)
 	var sin_o := clampf(V.dot(T), -1.0, 1.0)
 	var ti := asin(sin_i)
@@ -62,9 +65,9 @@ func _model(T: Vector3, L: Vector3, V: Vector3, hair: Color, rough: float, tilt_
 	var beta := lerpf(0.035, 0.35, rough)
 	var alpha := deg_to_rad(tilt_deg)
 	var g := func(w: float, x: float) -> float: return exp(-0.5 * x * x / (w * w)) / (w * 2.5066283)
-	var m_r: float = g.call(beta, th + 2.0 * alpha)
-	var m_tt: float = g.call(0.5 * beta, th - alpha)
-	var m_trt: float = g.call(2.0 * beta, th - 4.0 * alpha)
+	var m_r: float = g.call(sqrt(beta * beta + sigma * sigma), th + 2.0 * alpha)
+	var m_tt: float = g.call(sqrt(0.25 * beta * beta + sigma * sigma), th - alpha)
+	var m_trt: float = g.call(sqrt(4.0 * beta * beta + sigma * sigma), th - 4.0 * alpha)
 	var n_r := 0.25 * chp
 	var n_tt := exp(-3.65 * cos_phi - 3.98)
 	var n_trt := exp(17.0 * cos_phi - 16.78)
@@ -154,6 +157,8 @@ func _ready() -> void:
 			await _thin(args, frames)
 		"volume":
 			await _volume(args, frames)
+		"area":
+			await _area(args, frames)
 
 # Scene thin: strands far thinner than a pixel. One fan of ribbons (each 0.00028 m wide, 3 m from the camera), seen with and without
 # min_width_pixels. The mean brightness must stay about the same (coverage), the noise between neighboring pixels must drop.
@@ -349,4 +354,61 @@ func _volume(args: PackedStringArray, frames: int) -> void:
 		print("HAIR volume variation=%.1f occlusion=%.1f mean=%.4f hf_std=%.4f p5=%.4f p50=%.4f p99=%.4f" % [combo[0], combo[1], mean, sqrt(hf / n), vals[int(vals.size() * 0.05)], vals[int(vals.size() * 0.5)], vals[int(vals.size() * 0.99)]])
 		root.queue_free()
 		await get_tree().process_frame
+	get_tree().quit()
+
+# Scene area: see the header. The ribbon is the one of the lobes scene, the light stands 1.5 m from it, 40 degrees to the side of the camera
+# and inclined by theta along the strand, looking at the ribbon.
+func _area(args: PackedStringArray, frames: int) -> void:
+	var s := _setup(args)
+	(s["light"] as DirectionalLight3D).visible = false
+	var mat: ShaderMaterial = s["mat"]
+	mat.set_shader_parameter("primary_roughness", 0.3)
+	var rough := float(mat.get_shader_parameter("primary_roughness"))
+	var tilt := float(mat.get_shader_parameter("cuticle_tilt_degrees"))
+	var hair: Color = (mat.get_shader_parameter("hair_color") as Color)
+	var T := Vector3(0, -1, 0)
+	var V := Vector3(0, 0, 1)
+	var dist := 1.5
+	var sizes := [0.04, 0.5, 1.0, 2.0]
+	for theta in [0, 15, 30]:
+		var L0 := Vector3(sin(deg_to_rad(40.0)) * cos(deg_to_rad(theta)), sin(deg_to_rad(theta)), cos(deg_to_rad(40.0)) * cos(deg_to_rad(theta))).normalized()
+		var k := 0.0
+		for size in sizes:
+			var light := AreaLight3D.new()
+			light.area_size = Vector2(size, size)
+			light.area_normalize_energy = false
+			light.area_attenuation = 2.0
+			light.area_range = 50.0
+			var energy := 100.0 if size < 0.05 else 1.0   # the small light is a calibration source and needs more energy to rise above 8 bit noise
+			light.light_energy = energy
+			light.shadow_enabled = false
+			add_child(light)
+			light.look_at_from_position(L0 * dist, Vector3.ZERO, Vector3.UP if absf(L0.y) < 0.99 else Vector3.RIGHT)
+			await _frames(frames)
+			var img := get_viewport().get_texture().get_image()
+			var rendered: float = _lin(img, img.get_width() / 2, img.get_height() / 2).r / energy
+			# brute force: the model summed over 40 x 40 points of the light, weighted by their solid angle
+			var b := light.global_transform.basis
+			var fwd := -b.z
+			var n := 40
+			var sum_brute := 0.0
+			var sum_wide := 0.0
+			var omega := 0.0
+			for i in n:
+				for j in n:
+					var p: Vector3 = light.global_position + b.x * ((i + 0.5) / n - 0.5) * size + b.y * ((j + 0.5) / n - 0.5) * size
+					var w: Vector3 = -p
+					var r2: float = w.length_squared()
+					var wn: Vector3 = w.normalized()
+					var d_omega: float = (size * size / (n * n)) * maxf(wn.dot(fwd), 0.0) / r2
+					omega += d_omega
+					sum_brute += _model(T, -wn, V, hair, rough, tilt).x * d_omega
+			var centre_dir := (-light.global_position).normalized()
+			var sigma := 0.25 * sqrt(omega / PI)
+			var centre_pred := _model(T, -centre_dir, V, hair, rough, tilt).x * omega
+			var wide_pred := _model(T, -centre_dir, V, hair, rough, tilt, sigma).x * omega
+			if k == 0.0:
+				k = rendered / sum_brute   # the small light calibrates units and the energy convention
+			print("HAIR area theta=%d size=%.2f solid_angle=%.3f rendered=%.4f brute=%.4f centre=%.4f widened=%.4f ratio_brute=%.3f ratio_centre=%.3f ratio_widened=%.3f" % [theta, size, omega, rendered, k * sum_brute, k * centre_pred, k * wide_pred, rendered / (k * sum_brute), rendered / (k * centre_pred), rendered / (k * wide_pred)])
+			light.queue_free()
 	get_tree().quit()

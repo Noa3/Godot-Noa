@@ -25,7 +25,7 @@ A tree (each node names its `parent`, "" = top). Four kinds:
 | `part` | `origin`, `translate`, `rotate`, `scale`, `opacity`, `name` | A group that moves, rotates (about `origin`), scales and fades everything below it. Parts are what `parts/<id>/opacity` in the Inspector switches. |
 | `warp` | `rect` [x, y, w, h], `cols`, `rows`, optional `points` | A deformer: a lattice of (cols+1) x (rows+1) control points over `rect`. Everything below it is bent with the lattice (bilinear). Key shapes move the control points. |
 | `curve` | `from` [x, y], `to` [x, y], `count` (3 or more) | A deformer that bends everything below it along a curve. `count` control points lie evenly on the straight line `from` to `to` at rest; key shapes (`offsets`, one pair per control point) move them. A Catmull-Rom curve runs through the points; a point below keeps its place along the line and its distance to it, measured along the curve's normal, and beyond the ends the curve goes on straight. Good for hair locks, tails and tentacles. |
-| `mesh` | `vertices`, `uvs` (flat x, y lists), `indices` (triangles), `texture`, `draw_order`, `opacity`, `color`, `blend`, `masks`, `mask_only` | A picture on a triangle mesh. `blend` is `normal`, `add` or `multiply`. `masks` lists mesh ids; the mesh is only drawn where these meshes are opaque. Smaller `draw_order` is drawn first. |
+| `mesh` | `vertices`, `uvs` (flat x, y lists), `indices` (triangles), `texture`, `draw_order`, `opacity`, `color`, `blend`, `masks`, `mask_only`, `occluded_by`, `occlusion` | A picture on a triangle mesh. `blend` is `normal`, `add` or `multiply`. `masks` lists mesh ids; the mesh is only drawn where these meshes are opaque. Smaller `draw_order` is drawn first. `occluded_by` lists other mesh ids: the mesh is hidden where they cover it (an inverted mask; coverage is where the occluder's picture is opaque), scaled by `occlusion` (0 to 1, default 1) which a key shape on the property `occlusion` can change with a slider (the values multiply). A mesh uses `masks` or `occluded_by`, not both. |
 
 Any node may also carry `hidden` (true: not drawn, key shapes kept) and `source` (`path`, `name`, `layer_id`, `rect`, `missing`),
 written by the PSD import to find the layer again on an update. The document has a matching `source` (`psd`, `canvas`,
@@ -75,6 +75,41 @@ A motion drives sliders with curves and fades in and out over the sliders' own v
 `{"id", "frequency", "damping_ratio", "kick", "inputs": [{"param", "weight"}], "output": {"param", "scale"}}`. A spring follows the
 (normalised) input sliders and writes its position to the output slider: hair, leaves and tails that swing after the head.
 `frequency` in Hz, `damping_ratio` 1 = no overshoot, below 1 swings. The output slider is a normal slider with key shapes.
+
+## chains
+
+`{"id", "segments": 1..8, "length", "stiffness": "soft"|"low"|"mid"|"high" or "frequency": Hz, "drag": 0..1, "wind": 0..1, "intensity": 0..2,
+"reach", "tilt", "inputs": [{"param", "weight", "kind": "x"|"angle"}], "outputs": [{"segment": 0..n-1 | "tip", "param", "scale"}]}`.
+Optional (a figure without `chains` is not touched). A chain is a row of rods that hangs from a root and swings (long hair, a skirt, a
+tail), solved with position-based constraints. The root moves with the input sliders (normalised to -1..1 around the middle of their
+range): `x` inputs shift it sideways (`reach` figure units at full input and weight 1, default 15 % of `length`), `angle` inputs tilt it
+(`tilt` degrees at full input and weight 1, default 20, positive = clockwise on the screen). Every output slider gets the angle of one rod
+(0 = the one at the root) or of the tip, from -1 to 1 where 1 = 45 degrees and positive = the rod swings towards +x, times `scale` (with `"relative": true` on the
+output: its angle against the rod before it, for parts that hang one from the other), added to
+the slider's value like the output of a spring; use it in key shapes (a rotate or lattice shape on that slider). It runs on a fixed step of
+1/120 s with the output interpolated, so it is the same at any frame rate; a frame longer than 0.1 s counts as 0.1 s.
+
+`"bend": "<curve node id>"` makes the chain bend one drawn strand as a whole: the control points of that `curve` node follow the joints of the chain
+(the strand's direction, `from` -> `to` of the curve, is the direction in which the chain hangs at rest, and its length is scaled to the chain's), so a
+single mesh with several rows under the curve bends smoothly, like a lock of hair or a skirt, instead of turning in separate pieces. A chain with
+`bend` may have no outputs.
+
+## layers.json (pictures instead of a PSD)
+
+`editor/puppet_cli.gd import-layers` (and `PuppeteerRigBuilder.import_layers`) makes a figure from a folder of PNG pictures described by one file:
+
+```json
+{"width": 1024, "height": 1536, "layers": [
+  {"name": "Hair back", "file": "hair_back.png", "x": 180, "y": 40},
+  {"name": "Face", "file": "face.png", "x": 300, "y": 220, "group": "Head"},
+  {"name": "Eye L", "file": "eye_l.png", "x": 380, "y": 420, "group": "Head", "visible": true, "opacity": 1.0}
+]}
+```
+
+Layers are listed from the back-most to the front-most. `x`, `y` place the picture's top left corner on the canvas (default 0, 0); `group` is a
+path (`"Head"` or `"Head/Hair"`) and becomes a part; names (with the group) must be unique, because the names are how the figure is kept in step
+with the pictures when the import is run again (the rig is kept, as with a PSD). Files must lie inside the folder of `layers.json`.
+The figure's origin is the middle of the canvas, y points down.
 
 ## hit_areas, standard
 

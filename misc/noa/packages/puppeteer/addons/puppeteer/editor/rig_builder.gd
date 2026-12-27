@@ -31,6 +31,98 @@ static func import_psd(psd_path: String, puppet_path: String, options := {}) -> 
 	if psd["error"] != "":
 		report["error"] = psd["error"]
 		return report
+	return _import(psd, psd_path, puppet_path, options, report)
+
+
+## Imports a folder of layer pictures instead of a PSD: [param json_path] is a "layers.json" next to the PNG files,
+## {"width": 1024, "height": 1536, "layers": [{"name": "Front hair", "file": "front_hair.png", "x": 120, "y": 80, "group": "Hair"}, ...]},
+## listed from the back-most layer to the front-most one. "x" and "y" place the picture's top left corner on the canvas (default 0, 0),
+## "group" is an optional path ("Hair" or "Hair/Front") that becomes a part, "visible" and "opacity" are optional. Everything else
+## works as for a PSD (the same report, the same update that keeps the rig when the pictures change).
+static func import_layers(json_path: String, puppet_path: String, options := {}) -> Dictionary:
+	var report := _new_report()
+	var psd := read_layers(json_path)
+	if psd["error"] != "":
+		report["error"] = psd["error"]
+		return report
+	return _import(psd, json_path, puppet_path, options, report)
+
+
+## Reads the pictures of a PSD or of a layers.json (by its extension) in the form [method build_document] takes.
+static func read_source(path: String) -> Dictionary:
+	if path.get_extension().to_lower() == "json":
+		return read_layers(path)
+	return PuppeteerPsd.read(FileAccess.get_file_as_bytes(path))
+
+
+## The layers of a layers.json as [method build_document] takes them; {"error": text} if the file or a picture is wrong.
+static func read_layers(json_path: String) -> Dictionary:
+	var fail := func(message: String) -> Dictionary:
+		return {"error": message, "layers": [], "warnings": PackedStringArray(), "width": 0, "height": 0}
+	if not FileAccess.file_exists(json_path):
+		return fail.call("Cannot read %s" % json_path)
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(json_path))
+	if not (parsed is Dictionary) or not (parsed as Dictionary).has("layers") or not ((parsed as Dictionary)["layers"] is Array):
+		return fail.call("%s is not a layer list: expected {\"width\": .., \"height\": .., \"layers\": [{\"name\", \"file\", \"x\", \"y\"}, ...]}." % json_path)
+	var spec: Dictionary = parsed
+	var width := int(spec.get("width", 0))
+	var height := int(spec.get("height", 0))
+	if width <= 0 or height <= 0 or width > 8192 or height > 8192:
+		return fail.call("\"width\" and \"height\" of %s must be the canvas size in pixels (1 to 8192)." % json_path)
+	var dir := json_path.get_base_dir()
+	var layers: Array = []
+	var warnings := PackedStringArray()
+	var problems := PackedStringArray()
+	var groups := {}
+	var seen := {}
+	var order := 0
+	for i in (spec["layers"] as Array).size():
+		var entry: Variant = spec["layers"][i]
+		if not (entry is Dictionary) or String(entry.get("name", "")) == "" or String(entry.get("file", "")) == "":
+			problems.append("layer %d needs a \"name\" and a \"file\"." % i)
+			continue
+		var name := String(entry["name"])
+		var file := String(entry["file"])
+		if file.is_absolute_path() or file.contains(".."):
+			problems.append("layer \"%s\": \"file\" must be a path inside the folder of the layer list (%s)." % [name, file])
+			continue
+		var group := String(entry.get("group", "")).strip_edges().trim_prefix("/").trim_suffix("/")
+		var path := name if group == "" else group + "/" + name
+		if seen.has(path):
+			problems.append("layer name \"%s\" is used twice%s; names are how the figure is kept in step with the pictures." % [name, "" if group == "" else " in group " + group])
+			continue
+		seen[path] = true
+		var image_path := dir.path_join(file)
+		if not FileAccess.file_exists(image_path):
+			problems.append("layer \"%s\": the picture %s does not exist." % [name, file])
+			continue
+		var image := Image.new()
+		if image.load_png_from_buffer(FileAccess.get_file_as_bytes(image_path)) != OK:
+			problems.append("layer \"%s\": %s is not a readable PNG." % [name, file])
+			continue
+		image.convert(Image.FORMAT_RGBA8)
+		var rect := Rect2i(int(entry.get("x", 0)), int(entry.get("y", 0)), image.get_width(), image.get_height())
+		if rect.position.x < 0 or rect.position.y < 0 or rect.end.x > width or rect.end.y > height:
+			warnings.append("Layer \"%s\" reaches outside the canvas (%s of %dx%d)." % [name, str(rect), width, height])
+		# groups first, so they come before their layers in the list
+		var acc := ""
+		for part in group.split("/", false):
+			var parent_path := acc
+			acc = part if acc == "" else acc + "/" + part
+			if not groups.has(acc):
+				groups[acc] = true
+				layers.append({"name": part, "path": acc, "group_path": parent_path, "id": -1, "rect": Rect2i(), "visible": true,
+						"opacity": 1.0, "is_group": true, "image": null, "order": order})
+				order += 1
+		layers.append({"name": name, "path": path, "group_path": group, "id": -1, "rect": rect, "visible": bool(entry.get("visible", true)),
+				"opacity": float(entry.get("opacity", 1.0)), "is_group": false, "image": image, "order": order})
+		order += 1
+	if not problems.is_empty():
+		return fail.call("%s: %s" % [json_path, " ".join(problems)])
+	return {"error": "", "width": width, "height": height, "layers": layers, "warnings": warnings}
+
+
+static func _import(psd: Dictionary, source_path: String, puppet_path: String, options: Dictionary, report: Dictionary) -> Dictionary:
 	report["warnings"].append_array(psd["warnings"])
 	var existing := {}
 	if FileAccess.file_exists(puppet_path):
@@ -40,7 +132,7 @@ static func import_psd(psd_path: String, puppet_path: String, options := {}) -> 
 		else:
 			report["error"] = "%s exists but is not a Puppeteer figure; it was not changed." % puppet_path
 			return report
-	var built := build_document(psd, existing, options, puppet_path, psd_path)
+	var built := build_document(psd, existing, options, puppet_path, source_path)
 	if built["error"] != "":
 		report["error"] = built["error"]
 		return report
@@ -243,7 +335,7 @@ static func build_document(psd: Dictionary, existing: Dictionary, options: Dicti
 	doc["format"] = PuppeteerFigureData.FORMAT_NAME
 	doc["version"] = PuppeteerFigureData.FORMAT_VERSION
 	if not doc.has("name"):
-		doc["name"] = psd_path.get_file().get_basename() if psd_path != "" else "Figure"
+		doc["name"] = (puppet_path if psd_path.get_extension().to_lower() == "json" and puppet_path != "" else psd_path).get_file().get_basename() if psd_path != "" else "Figure"
 	doc["nodes"] = new_nodes + kept_extra
 	for key in ["parameters", "bindings"]:
 		if not doc.has(key):
@@ -404,20 +496,41 @@ static func make_mesh(image: Image, density: float) -> Dictionary:
 	if polys.is_empty():
 		return {"vertices": PackedVector2Array(), "indices": PackedInt32Array()}
 	var step := maxf(density, 4.0)
-	var points := PackedVector2Array()
 	var outline := PackedVector2Array()
 	for poly: PackedVector2Array in polys:
 		outline.append_array(poly)
+	var opaque := float(maxi(bm.get_true_bit_count(), 1))
+	var points := PackedVector2Array()
+	var idx := PackedInt32Array()
 	# Raise the spacing until the mesh is small enough.
 	for attempt in 6:
 		points = outline.duplicate()
-		var inner := _inner_points(image, outline, step)
-		points.append_array(inner)
+		points.append_array(_inner_points(image, outline, step))
 		if points.size() <= MAX_MESH_VERTICES:
 			break
 		step *= 1.5
 	if points.size() > MAX_MESH_VERTICES:
 		points = _thin(outline, MAX_MESH_VERTICES)
+	idx = _triangulate(points, polys)
+	# A thin stroke (an eyebrow, a lash line, a lip) has no room for inner points at this spacing, and triangles that cross the stroke are
+	# dropped, which leaves gaps: put points along the stroke until the triangles cover the drawn pixels.
+	var fine := step
+	while _coverage(points, idx) < 0.93 * opaque and fine > 2.0:
+		fine = maxf(2.0, fine * 0.5)
+		var more := outline.duplicate()
+		more.append_array(_inner_points(image, outline, fine))
+		if more.size() > MAX_MESH_VERTICES:
+			break
+		points = more
+		idx = _triangulate(points, polys)
+	if idx.is_empty(): # no usable triangle: fall back to the bounding rectangle
+		var r := Rect2(Vector2.ZERO, Vector2(size))
+		return {"vertices": PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+				"indices": PackedInt32Array([0, 1, 2, 0, 2, 3])}
+	return {"vertices": _compact(points, idx), "indices": _remap(points, idx)}
+
+
+static func _triangulate(points: PackedVector2Array, polys: Array) -> PackedInt32Array:
 	var tri := Geometry2D.triangulate_delaunay(points)
 	var idx := PackedInt32Array()
 	for t in range(0, tri.size(), 3):
@@ -433,11 +546,14 @@ static func make_mesh(image: Image, density: float) -> Dictionary:
 				inside += 1
 		if inside % 2 == 1:
 			idx.append_array([tri[t], tri[t + 1], tri[t + 2]])
-	if idx.is_empty(): # no usable triangle: fall back to the bounding rectangle
-		var r := Rect2(Vector2.ZERO, Vector2(size))
-		return {"vertices": PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
-				"indices": PackedInt32Array([0, 1, 2, 0, 2, 3])}
-	return {"vertices": _compact(points, idx), "indices": _remap(points, idx)}
+	return idx
+
+
+static func _coverage(points: PackedVector2Array, idx: PackedInt32Array) -> float:
+	var total := 0.0
+	for t in range(0, idx.size(), 3):
+		total += absf((points[idx[t + 1]] - points[idx[t]]).cross(points[idx[t + 2]] - points[idx[t]])) * 0.5
+	return total
 
 
 static func _inner_points(image: Image, outline: PackedVector2Array, step: float) -> PackedVector2Array:

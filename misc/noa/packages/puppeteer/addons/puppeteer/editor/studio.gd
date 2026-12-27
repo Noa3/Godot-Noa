@@ -41,6 +41,8 @@ var _banner_label: Label
 var _open_dialog: FileDialog
 var _report_dialog: AcceptDialog
 var _replace_dialog: ConfirmationDialog
+var _occlusion_dialog: PuppeteerOcclusionDialog
+var _occlusion_layer := ""
 var _sliders := {} # parameter id -> HSlider
 var _values := {} # parameter id -> float (what the sliders show; kept when the figure is rebuilt)
 var _items := {} # node id -> TreeItem
@@ -54,7 +56,7 @@ var _timer: Timer
 var _rig_menu: MenuButton
 var _iki_dialog: FileDialog
 
-enum RigItem { LATTICE_3, LATTICE_5, CURVE_H, CURVE_V, GROUP, REMOVE, PRESETS, PRESET_FIRST = 100 }
+enum RigItem { LATTICE_3, LATTICE_5, CURVE_H, CURVE_V, GROUP, REMOVE, PRESETS, OCCLUDE, UNOCCLUDE, MASK_ONLY, CHECK, PRESET_FIRST = 100 }
 
 
 func _init() -> void:
@@ -91,10 +93,19 @@ func _init() -> void:
 	rig_popup.add_item("Group selection", RigItem.GROUP)
 	rig_popup.add_item("Remove selected lattice, curve or group", RigItem.REMOVE)
 	rig_popup.add_separator()
+	rig_popup.add_item("Hide selected layer behind other layers...", RigItem.OCCLUDE)
+	rig_popup.add_item("Remove occlusion of selected layer", RigItem.UNOCCLUDE)
+	rig_popup.add_check_item("Selected layer only masks and occludes (not drawn)", RigItem.MASK_ONLY)
+	rig_popup.add_separator()
+	rig_popup.add_item("Check deformation...", RigItem.CHECK)
+	rig_popup.add_separator()
 	rig_popup.add_item("Add all presets from layer names", RigItem.PRESETS)
 	for i in PuppeteerPresets.KINDS.size():
 		rig_popup.add_item("Preset: " + String(PuppeteerPresets.TITLES[PuppeteerPresets.KINDS[i]]), RigItem.PRESET_FIRST + i)
 	rig_popup.id_pressed.connect(_on_rig_item)
+	rig_popup.about_to_popup.connect(func() -> void:
+		var n := document.find_node(view.selected) if document != null else {}
+		rig_popup.set_item_checked(rig_popup.get_item_index(RigItem.MASK_ONLY), bool(n.get("mask_only", false))))
 	bar.add_child(_rig_menu)
 	bar.add_child(VSeparator.new())
 	bar.add_child(_button("Fit", "Show the whole figure", func() -> void: view.frame_figure()))
@@ -150,7 +161,9 @@ func _init() -> void:
 	view.handles_dragged.connect(keys.on_handles_dragged)
 	_tabs.tab_changed.connect(func(_i: int) -> void:
 		keys.set_node(view.selected)
-		_update_physics_pause())
+		_update_physics_pause()
+		if _tabs.get_current_tab_control() != motion_panel.get_parent():
+			motion_panel.stop_preview())
 	physics_panel = PuppeteerPhysicsPanel.new()
 	expression_panel = PuppeteerExpressionPanel.new()
 	motion_panel = PuppeteerMotionPanel.new()
@@ -251,6 +264,7 @@ func set_document(doc: PuppeteerDocument) -> void:
 	if document != null:
 		document.changed.disconnect(_on_document_changed)
 		document.saved.disconnect(_refresh_buttons)
+	motion_panel.stop_preview()
 	document = doc
 	document.changed.connect(_on_document_changed)
 	document.saved.connect(_refresh_buttons)
@@ -522,11 +536,22 @@ func _on_tree_edited() -> void:
 		document.set_node_hidden(String(item.get_metadata(0)), not item.is_checked(1))
 
 
+## Poses the figure into its stress poses and motions and measures every mesh (flipped, stretched and jittering triangles).
+## Returns the report of [method PuppeteerRigCheck.check_data]. The figure on screen is not touched.
+func check_deformation(options := {}) -> Dictionary:
+	return PuppeteerRigCheck.check_data(document.make_figure_data(), self, options)
+
+
 ## The menu "Rig": works on the node selected in the tree (a layer, group, lattice or curve).
 func _on_rig_item(item_id: int) -> void:
 	if document == null:
 		return
 	var sel := view.selected
+	if item_id == RigItem.CHECK:
+		var report := check_deformation()
+		_set_status("Deformation check: %d errors, %d warnings." % [report["errors"], report["warnings"]])
+		_show_text(PuppeteerRigCheck.describe(report))
+		return
 	if item_id == RigItem.PRESETS or item_id >= RigItem.PRESET_FIRST:
 		var kinds: Array = [] if item_id == RigItem.PRESETS else [PuppeteerPresets.KINDS[item_id - RigItem.PRESET_FIRST]]
 		var report := document.apply_presets(kinds)
@@ -535,6 +560,9 @@ func _on_rig_item(item_id: int) -> void:
 		return
 	if sel == "":
 		_set_status("Select a layer in the list first.")
+		return
+	if item_id == RigItem.OCCLUDE or item_id == RigItem.UNOCCLUDE or item_id == RigItem.MASK_ONLY:
+		_on_occlusion_item(item_id, sel)
 		return
 	var made := ""
 	match item_id:
@@ -558,6 +586,54 @@ func _on_rig_item(item_id: int) -> void:
 	_on_view_picked(made)
 	_tabs.current_tab = 1
 	_set_status("Added %s. Pick a slider in Key shapes and move its points to shape it." % made)
+
+
+## Occlusion and mask-only layers (menu "Rig"): a layer hidden where others cover it, e.g. a pout under the face when the mouth opens.
+func _on_occlusion_item(item_id: int, sel: String) -> void:
+	var node := document.find_node(sel)
+	if node.is_empty() or node["type"] != "mesh":
+		_set_status("Select a picture layer (not a lattice, curve or group) in the list first.")
+		return
+	match item_id:
+		RigItem.OCCLUDE:
+			if not (node.get("masks", []) as Array).is_empty():
+				_set_status("%s is masked; a layer cannot be masked and occluded." % sel)
+				return
+			var layers := []
+			for oid: String in PuppeteerOcclusionTools.candidates(document.document, sel):
+				layers.append([oid, String(document.find_node(oid).get("name", ""))])
+			if layers.is_empty():
+				_set_status("There is no other layer that could hide %s." % sel)
+				return
+			if _occlusion_dialog == null:
+				_occlusion_dialog = PuppeteerOcclusionDialog.new()
+				_occlusion_dialog.chosen.connect(_on_occlusion_chosen)
+				add_child(_occlusion_dialog)
+			var now := PuppeteerOcclusionTools.state_of(document.document, sel)
+			_occlusion_dialog.setup(sel, layers, now["by"], now["amount"])
+			_occlusion_layer = sel
+			if DisplayServer.get_name() == "headless":
+				_occlusion_dialog.show()
+			else:
+				_occlusion_dialog.popup_centered(Vector2i(440, 470))
+		RigItem.UNOCCLUDE:
+			if document.set_occlusion(sel, []):
+				_set_status("Removed the occlusion of %s." % sel)
+			else:
+				_set_status("%s is not hidden behind other layers." % sel)
+		RigItem.MASK_ONLY:
+			var make := not bool(node.get("mask_only", false))
+			if document.set_mask_only(sel, make):
+				_set_status("%s %s." % [sel, "is not drawn any more but still masks and occludes" if make else "is drawn again"])
+
+
+func _on_occlusion_chosen(ids: Array, amount: float) -> void:
+	if document == null or _occlusion_layer == "":
+		return
+	if document.set_occlusion(_occlusion_layer, ids, amount):
+		_set_status("%s is hidden where %s cover it. Undo is available." % [_occlusion_layer, ", ".join(PackedStringArray(ids))] if not ids.is_empty() else "Removed the occlusion of %s." % _occlusion_layer)
+	else:
+		_set_status("Nothing changed.")
 
 
 func _on_view_picked(id: String) -> void:

@@ -77,6 +77,10 @@ static func validate(doc: Dictionary) -> PackedStringArray:
 			continue
 		params[String(p["id"])] = true
 	var tex_count := (doc.get("textures", []) as Array).size()
+	var mesh_ids := {}
+	for n: Variant in doc.get("nodes", []):
+		if n is Dictionary and (n as Dictionary).get("type", "") == "mesh":
+			mesh_ids[String((n as Dictionary).get("id", ""))] = true
 	for n: Variant in doc.get("nodes", []):
 		if not (n is Dictionary) or not (n as Dictionary).has("id") or not (n as Dictionary).has("type"):
 			out.append("A node needs \"id\" and \"type\".")
@@ -108,6 +112,15 @@ static func validate(doc: Dictionary) -> PackedStringArray:
 							break
 				if int(d.get("texture", 0)) >= tex_count:
 					out.append("Mesh \"%s\" uses texture %d but the figure lists %d." % [id, int(d.get("texture", 0)), tex_count])
+				if d.has("occluded_by"):
+					if not (d["occluded_by"] is Array):
+						out.append("Mesh \"%s\": \"occluded_by\" must be a list of mesh ids." % id)
+					else:
+						for oid: Variant in d["occluded_by"]:
+							if not mesh_ids.has(String(oid)) or String(oid) == id:
+								out.append("Mesh \"%s\": \"occluded_by\" names \"%s\", which is not another mesh." % [id, String(oid)])
+						if not (d.get("masks", []) as Array).is_empty() and not (d["occluded_by"] as Array).is_empty():
+							out.append("Mesh \"%s\" has \"masks\" and \"occluded_by\"; use one of them." % id)
 			_:
 				out.append("Node \"%s\": unknown type \"%s\" (part, warp, curve or mesh)." % [id, String(d["type"])])
 	for b: Variant in doc.get("bindings", []):
@@ -140,7 +153,7 @@ static func validate(doc: Dictionary) -> PackedStringArray:
 ## Spring physics, expressions and motions: ids once, only known sliders, keys in time order.
 static func _validate_timed(doc: Dictionary, params: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
-	for kind: String in ["physics", "expressions", "motions"]:
+	for kind: String in ["physics", "chains", "expressions", "motions"]:
 		var seen := {}
 		for e: Variant in doc.get(kind, []):
 			if not (e is Dictionary) or not (e as Dictionary).has("id"):
@@ -159,6 +172,34 @@ static func _validate_timed(doc: Dictionary, params: Dictionary) -> PackedString
 					for inp: Variant in d.get("inputs", []):
 						if not (inp is Dictionary) or not params.has(String((inp as Dictionary).get("param", ""))):
 							out.append("Spring \"%s\" has an unknown input slider." % id)
+				"chains":
+					var segs: Variant = d.get("segments")
+					if not (segs is float or segs is int) or int(segs) < 1 or int(segs) > 8 or float(segs) != float(int(segs)):
+						out.append("Chain \"%s\" needs \"segments\" from 1 to 8." % id)
+						segs = 1
+					if not (d.get("length") is float or d.get("length") is int) or float(d["length"]) <= 0.0:
+						out.append("Chain \"%s\" needs a \"length\" above 0." % id)
+					for inp: Variant in d.get("inputs", []):
+						if not (inp is Dictionary) or not params.has(String((inp as Dictionary).get("param", ""))):
+							out.append("Chain \"%s\" has an unknown input slider." % id)
+						elif not String((inp as Dictionary).get("kind", "x")) in ["x", "angle"]:
+							out.append("Chain \"%s\": an input's kind is \"x\" or \"angle\"." % id)
+					if d.has("bend"):
+						var bend_ok := false
+						for nd: Variant in doc.get("nodes", []):
+							if nd is Dictionary and String((nd as Dictionary).get("id", "")) == String(d["bend"]) and String((nd as Dictionary).get("type", "")) == "curve":
+								bend_ok = true
+						if not bend_ok:
+							out.append("Chain \"%s\": \"bend\" must name a curve node." % id)
+					if (d.get("outputs", []) as Array).is_empty() and not d.has("bend"):
+						out.append("Chain \"%s\" has no output slider (and does not bend a curve)." % id)
+					for o: Variant in d.get("outputs", []):
+						if not (o is Dictionary) or not params.has(String((o as Dictionary).get("param", ""))):
+							out.append("Chain \"%s\" has an unknown output slider." % id)
+							continue
+						var seg: Variant = (o as Dictionary).get("segment", "tip")
+						if not (seg is String and seg == "tip") and not ((seg is float or seg is int) and int(seg) >= 0 and int(seg) < int(segs)):
+							out.append("Chain \"%s\": an output's segment is \"tip\" or 0 to %d." % [id, int(segs) - 1])
 				"expressions":
 					for en: Variant in d.get("entries", []):
 						if not (en is Dictionary) or not params.has(String((en as Dictionary).get("param", ""))) or not (en as Dictionary).has("value"):

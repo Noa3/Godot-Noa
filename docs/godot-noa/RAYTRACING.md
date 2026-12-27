@@ -264,3 +264,24 @@ Everything below is what the path tracer itself does; another pass (a compute or
   - Shading a hit like the path tracer: build a `MaterialResult` (`raytracing_material_eval_inc.glsl`), turn it into `MaterialProperties` (`material_properties_from_result()`), then `lights_evaluate_*` in `raytracing_lights_inc.glsl` for direct light and `evalCombinedBRDFSeparate()` in `brdf_inc.glsl`. The fixed hit path of `scene_raytracing_raygen.glsl` ("HG0: StandardMaterial3D evaluation") is the reference. Materials with custom shaders or vertex colour only shade correctly inside their own hit group; a baker that does not need them can use the table entry (albedo, emission, roughness), which is also what the default hit group shows while custom shaders compile.
 - **Rules of thumb.** Offset secondary rays along the geometric normal (`offset_normal`) and use a cutoff for the minimum distance; the instance mask decides whether the sky or only geometry is hit; alpha-tested geometry needs the any-hit style loop from `ray_query_shadow_transmittance()`, otherwise leaves and fences are solid.
 - **From C++.** Build and update go through `RenderRaytracing::build_tlas`; a pass that runs in the same frame uses the viewport state's `tlas` RID in its uniform set. Whether the structure exists is `RenderingServer` raytracing availability, off when `rendering/raytracing/enabled` is false or the build uses `raytracing=no`, so a baker needs its own fallback.
+
+## Scene requests: a TLAS for other passes
+
+`servers/rendering/rt_scene_request.h` lets any pass (BBLight probes, the light baker) ask the renderer for the scene acceleration structure while path tracing is off. Nothing is built unless somebody asked in the last 4 frames; a request that is not renewed expires. The whole interface is part of the path tracer units, so `raytracing=no` removes it (the virtuals on `RendererSceneRender` then answer false and requesters keep their own path).
+
+```
+renderer->rt_scene_request(owner_id, RTSceneRequest{ layer_mask, gi_only, needs_materials, max_dynamic_update_interval, viewport });  // every frame you want it
+RTSceneInfo info; if (renderer->rt_scene_get_info(info)) { /* info.tlas, geometry_buffer, material_buffer, bindless_block */ }
+```
+
+- A request made in frame N is served in frame N (cull and build run in `_render_scene()` after the requester's own pass); `rt_scene_get_info()` returns the structure of the most recent build, so a pass running before the build in the same frame sees the previous frame's structure. Several requesters are merged: layer masks or-ed, `gi_only` only if all want it.
+- `layer_mask` selects instances by their layer mask; `gi_only` drops instances whose GI mode is disabled (neither baked nor dynamic), so hair, particles with GI disabled and excluded meshes are not in the structure. Shadow-caster bits are not requested separately: a request-only scene has no shadow groups for the path tracer.
+- `needs_materials` and `max_dynamic_update_interval` are accepted and ignored for now (always true and 1). The first means material tables and custom hit groups are still prepared, the second that every dynamic instance is refit every frame.
+- With path tracing on, the path tracer's own structure is used, with its own culling; requests do not apply.
+- Build cost is the same as the path tracer's build phases (capture draws and BLAS refits for dynamic instances, one TLAS rebuild).
+
+Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set belongs to the shader it is created for. The volumetric fog's ray query shadows are the working example (`render_raytracing_fog_shadows.cpp`, `volumetric_fog_ray_query_inc.glsl`): set 1 = TLAS (binding 0), `GeometryData[]` (1), `MaterialData[]` (2), a linear repeat sampler (3) plus the pass's own uniform buffer (4), set 2 = `bindless_block->create_uniform_set(shader, 2)`. BBLight's integrate shader, which already uses set 1 for the sky, can take the same buffers at any other set index.
+
+### Checking it without a requester
+
+`rendering/pathtracing/debug/scene_request_test` (default off) makes the renderer a requester itself and traces a 32x32 grid of rays downward from 50 m above the camera against the structure. It prints `RT scene request test: N of 1024 rays hit, mean distance ...` every 120 frames. `tools/godot-noa/raytracing_scene_request_timing.gd` turns it on and off for 100 and 1000 skinned instances and prints the GPU and CPU time per frame of both, plus the difference.

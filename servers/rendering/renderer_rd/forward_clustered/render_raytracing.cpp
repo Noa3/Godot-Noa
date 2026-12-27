@@ -1683,7 +1683,7 @@ RTPlanContext RenderRaytracing::_make_plan_context(const RenderDataRD *p_render_
 	ctx.versions.material_version = ctx.material_storage->material_get_rt_version();
 	ctx.versions.mesh_version = ctx.mesh_storage->mesh_get_rt_invalidation_version();
 	// A changed hit group slot rebuilds its material with an unchanged counter, so it invalidates plans like readiness does.
-	ctx.versions.ready_version = ctx.rt_shader->get_ready_version() + uint32_t(material_slot_version);
+	ctx.versions.ready_version = ctx.rt_shader->get_ready_version() + uint32_t(material_slot_version) + scene_filter.stamp();
 	ctx.versions.capture_mode_version = capture_mode_version;
 	ctx.view_stamps.frame = RSG::rasterizer->get_frame_number();
 	ctx.view_stamps.mode_version = capture_mode_version;
@@ -1695,6 +1695,10 @@ RTPlanContext RenderRaytracing::_make_plan_context(const RenderDataRD *p_render_
 		};
 		ctx.view_stamps.camera = _rt_hash_bytes(camera, sizeof(camera));
 		ctx.camera_visible_layers = scene_data->camera_visible_layers;
+	}
+	if (scene_filter.active) {
+		ctx.camera_visible_layers = scene_filter.visible_layers;
+		ctx.gi_only = scene_filter.gi_only;
 	}
 	ctx.rt_flags = p_rt_flags;
 	ctx.capture_mode = read_capture_mode();
@@ -4522,6 +4526,9 @@ void RTTlasBuilder::_register_shadow_groups() {
 
 RTTlasBuilder::InstanceMasks RTTlasBuilder::_instance_masks(const Instance &p_inst) const {
 	InstanceMasks masks;
+	if (ctx.gi_only && !(p_inst.data->use_baked_light || p_inst.data->use_dynamic_gi)) {
+		return masks; // GI mode disabled: not part of a GI scene request.
+	}
 	masks.camera_visible = (p_inst.layer_mask & ctx.camera_visible_layers) != 0 && !p_inst.rt_shadows_only;
 	masks.opaque = masks.camera_visible ? uint8_t(RT_VIS_BIT) : uint8_t(0);
 	if (_casts_self_shadow(p_inst)) {

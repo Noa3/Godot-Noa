@@ -8,10 +8,12 @@ extends RefCounted
 ## Coordinates: Iki has +y up and the canvas center as origin, Puppeteer has +y down and the same origin, so y and rotation
 ## change sign. Every Iki part becomes a mesh whose vertices already include the part's own position, rotation and size; a part
 ## that has transform key shapes gets a wrapper part (rotating about the part's center). Matrix deformers become parts, warp
-## deformers become warps, parameters, expressions, motions and loops carry over.
+## deformers become warps, occlusion (a part hidden where others cover it) becomes "occluded_by" plus a key shape on "occlusion", parameters, expressions, motions and loops carry over.
+##
+## Chain physics become rods hanging under gravity (approximate, see [method _read_chain]).
 ##
 ## What does not carry over is listed in the report ("skipped" and "approximated"), never dropped silently:
-## occlusion (a part hidden where others cover it), chain physics, a matrix deformer hanging from a warp (it rides the warp
+## a matrix deformer hanging from a warp (it rides the warp
 ## rigidly in Iki), several scale key shapes on one channel (summed in Iki, multiplied here), spring physics details (the spring constants are converted to frequency and damping, the inputs are normalized a
 ## little differently) and spring inputs in "lag" mode.
 ##
@@ -36,6 +38,8 @@ var _deformer_kind := {} # iki deformer id -> "matrix" | "warp"
 var _deformer_by_id := {}
 var _texture_ok := []
 var _part_ids := {}
+var _mesh_ids := {} # figure node ids of the parts that became meshes
+var _pending_occlusion: Array = []
 var _approx_seen := {}
 var _lag_inputs := 0
 
@@ -434,6 +438,10 @@ func _read_parts() -> void:
 			continue
 		_add_part(p, order)
 		order += 1
+	for want: Dictionary in _pending_occlusion: # the occluders are known only when every part has been read
+		var keyed := _read_occlusion(want["mesh"], want["occlusion"], want["what"])
+		if not keyed.is_empty():
+			_add_binding(String(want["mesh"]["id"]), "occlusion", [String(want["occlusion"]["parameter"])], keyed[0], keyed[1])
 
 
 func _add_part(p: Dictionary, order: int) -> void:
@@ -543,9 +551,10 @@ func _add_part(p: Dictionary, order: int) -> void:
 				_skip("%s: its clipping mask \"%s\" does not exist." % [what, String(mid)])
 		if not masks.is_empty():
 			mesh["masks"] = masks
-	if p.has("occlusion"):
-		_skip("%s: occlusion (hidden where other parts cover it) is not supported; the part is always drawn." % what)
 	(_doc["nodes"] as Array).append(mesh)
+	_mesh_ids[node_id] = true
+	if p.has("occlusion") and p["occlusion"] is Dictionary:
+		_pending_occlusion.append({"mesh": mesh, "occlusion": p["occlusion"], "what": what})
 	for b: Dictionary in opacity_bindings:
 		_linear_binding(node_id, "opacity", b, t, what)
 	# Offsets are in the part's own ±0.5 square: scale and turn them like the vertices (without the position).
@@ -560,6 +569,44 @@ func _add_part(p: Dictionary, order: int) -> void:
 	elif p.has("warps") or p.has("warp2d") or p.has("warps2d"):
 		_skip("%s: vertex shapes need a mesh; they are left out." % what)
 	_report["parts"] += 1
+
+
+## Occlusion: the part is hidden where the "by" parts cover it ("occluded_by"). One stop is a constant amount (the mesh's own
+## "occlusion"); several stops become a key shape on the "occlusion" property of the mesh. Returns [keys, values] for the key
+## shape, or an empty array when none is needed.
+func _read_occlusion(mesh: Dictionary, occ: Dictionary, what: String) -> Array:
+	var by := []
+	var listed: Variant = occ.get("by", [])
+	if not (listed is Array) or not (occ.get("stops", []) is Array):
+		_skip("%s: occlusion is not in the expected form (\"by\" and \"stops\" are lists); it is left out." % what)
+		return []
+	for oid: Variant in listed:
+		if _part_ids.has(String(oid)) and _mesh_ids.has(_part_ids[String(oid)]) and _part_ids[String(oid)] != mesh["id"]:
+			by.append(_part_ids[String(oid)])
+		else:
+			_skip("%s: its occluder \"%s\" does not exist." % [what, String(oid)])
+	if by.is_empty():
+		return []
+	if mesh.has("masks"):
+		_skip("%s: it is clipped and occluded (Iki does not allow both); the occlusion is left out." % what)
+		return []
+	var stops: Array = occ.get("stops", [])
+	if stops.is_empty():
+		_skip("%s: occlusion without stops." % what)
+		return []
+	mesh["occluded_by"] = by
+	var pid := String(occ.get("parameter", ""))
+	if stops.size() == 1 or not _param_info.has(pid):
+		if stops.size() > 1:
+			_skip("%s: occlusion keyed on the unknown parameter \"%s\"; the first stop's amount is used." % [what, pid])
+		mesh["occlusion"] = clampf(float(stops[0].get("amount", 1.0)), 0.0, 1.0)
+		return []
+	var keys := []
+	var values := []
+	for st: Dictionary in stops:
+		keys.append(float(st.get("value", 0.0)))
+		values.append(clampf(float(st.get("amount", 1.0)), 0.0, 1.0))
+	return [keys, values]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -590,7 +637,61 @@ func _read_physics() -> void:
 	if _lag_inputs > 0:
 		_approx("Spring inputs in \"lag\" mode (%d) are followed like the others." % _lag_inputs)
 	for ch: Dictionary in _iki.get("physicsChains", []):
-		_skip("Chain physics \"%s\" is not supported (hair and tails will not swing on their own)." % String(ch.get("id", "?")))
+		_read_chain(ch)
+
+
+## An Iki angular-pendulum chain becomes a [PuppeteerChain] entry: the segments, the output sliders (degrees, as in Iki) and, as inputs,
+## the sliders that move the anchor matrix deformer (a rotation binding = tilt, a horizontal binding = a shift of the root). The two
+## solvers are different (Iki: masses, spring constants and dampers per segment; here: rods hanging under gravity), so the swing is
+## approximate: the stiffness of the first segment gives the frequency and the damping of the first segment the drag.
+func _read_chain(ch: Dictionary) -> void:
+	var what := "Chain physics \"%s\"" % String(ch.get("id", "?"))
+	var segs: Array = ch.get("segments", [])
+	if segs.is_empty() or segs.size() > 8:
+		_skip("%s: it has %d segments (1 to 8 are supported)." % [what, segs.size()])
+		return
+	var outputs := []
+	for i in segs.size():
+		var o: Dictionary = (segs[i] as Dictionary).get("output", {})
+		if _param_info.has(String(o.get("parameter", ""))):
+			outputs.append({"segment": i, "param": String(o["parameter"]), "scale": 45.0 * float(o.get("scale", 1.0))})
+	if outputs.is_empty():
+		_skip("%s: none of its output parameters exist." % what)
+		return
+	var inputs := []
+	var anchor := String(ch.get("anchorDeformer", ""))
+	var seen := {}
+	while anchor != "" and _deformer_by_id.has(anchor) and not seen.has(anchor):
+		seen[anchor] = true
+		var d: Dictionary = _deformer_by_id[anchor]
+		for b: Dictionary in d.get("bindings", []):
+			if not _param_info.has(String(b.get("parameter", ""))):
+				continue
+			var span := (float(b.get("to", 0.0)) - float(b.get("from", 0.0))) * 0.5
+			match String(b.get("channel", "")):
+				"rotate": # counter-clockwise in Iki, clockwise here
+					inputs.append({"param": String(b["parameter"]), "weight": -span / 20.0, "kind": "angle"})
+				"translateX":
+					inputs.append({"param": String(b["parameter"]), "weight": span / 20.0, "kind": "x"})
+		anchor = String(d.get("parent", ""))
+	if inputs.is_empty():
+		_skip("%s: nothing moves its anchor, so it would hang still." % what)
+		return
+	var first: Dictionary = segs[0]
+	var mass := maxf(0.0001, float(first.get("mass", 1.0)))
+	var k := maxf(0.0001, float(first.get("stiffness", 1.0)))
+	var c := maxf(0.0, float(first.get("damping", 0.0)))
+	var length := 300.0 * float(segs.size())
+	var entry := {"id": String(ch.get("id", "chain")), "segments": segs.size(), "length": length, "drag": clampf(c / (2.0 * sqrt(k * mass)) / 1.5, 0.0, 1.0),
+			"inputs": inputs, "outputs": outputs, "reach": 20.0}
+	if k > 0.001:
+		entry["frequency"] = clampf(sqrt(k / mass) / TAU, 0.2, 6.0)
+	else:
+		entry["stiffness"] = "low"
+	_approx("Chain physics \"%s\" were converted to rods that hang under gravity; the swing differs from Iki's, and the direction of the output is not checked against Iki." % String(ch.get("id", "?")))
+	if not _doc.has("chains"):
+		_doc["chains"] = []
+	(_doc["chains"] as Array).append(entry)
 
 
 func _read_animations() -> void:

@@ -783,6 +783,8 @@ void main() {
 	m.clearcoat = clearcoat;
 	m.clearcoat_roughness = clearcoat_roughness;
 	m.rim = rim;
+	m.ao = clamp(ao, 0.0, 1.0);
+	m.ao_light_affect = clamp(ao_light_affect, 0.0, 1.0);
 	m.rim_tint = rim_tint;
 	m.anisotropy = anisotropy;
 	m.anisotropy_flow = anisotropy_flow;
@@ -895,6 +897,8 @@ void main() {
 	m.clearcoat = mat.clearcoat;
 	m.clearcoat_roughness = mat.clearcoat_roughness;
 	m.rim = mat.rim;
+	m.ao = clamp(material_ao(mat, muv), 0.0, 1.0);
+	m.ao_light_affect = clamp(mat.ao_light_affect, 0.0, 1.0);
 	m.rim_tint = mat.rim_tint;
 	m.glass_ior = mat.glass_ior;
 	if (mat.anisotropy != 0.0) {

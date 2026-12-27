@@ -15,6 +15,8 @@ struct MaterialResult {
 	vec3 normal; // Final shading normal (world space, after normal mapping).
 	vec3 backlight; // Light "leaking through" thin/translucent surfaces (BACKLIGHT).
 	float sss_strength; // SSS_STRENGTH, 0 = off.
+	float ao; // AO: baked occlusion of detail the mesh does not have. Applied to ambient and diffuse bounces of camera-visible hits.
+	float ao_light_affect; // AO_LIGHT_AFFECT: how much AO also darkens direct light.
 	vec4 transmittance_color; // SSS_TRANSMITTANCE_COLOR (linear rgb, strength in alpha), alpha 0 = off.
 	float transmittance_depth; // SSS_TRANSMITTANCE_DEPTH
 	float transmittance_boost; // SSS_TRANSMITTANCE_BOOST
@@ -46,6 +48,8 @@ MaterialResult default_material_result(vec3 geometry_normal) {
 	r.normal = geometry_normal;
 	r.backlight = vec3(0.0);
 	r.sss_strength = 0.0;
+	r.ao = 1.0;
+	r.ao_light_affect = 0.0;
 	r.transmittance_color = vec4(0.0);
 	r.transmittance_depth = 0.1;
 	r.transmittance_boost = 0.0;
@@ -334,8 +338,8 @@ vec2 material_roughness_metallic(MaterialData mat, MaterialUV muv) {
 	return material_roughness_metallic_from_texels(mat, roughness_tex, metallic_tex);
 }
 
-// AO of BaseMaterial3D (1.0 when disabled). UV1 only: AO on UV2 is not mirrored, and the
-// path tracer only shows AO in debug views since it traces occlusion itself.
+// AO of BaseMaterial3D (1.0 when disabled). UV1 only: AO on UV2 is not mirrored. The baked value is applied once, at
+// the hit seen by the camera (see rt_ao_ambient_factor()), on top of the occlusion the path tracer traces itself.
 float material_ao(MaterialData mat, MaterialUV muv) {
 	return material_texture_channel(material_uv_sample(mat.ao_texture, muv, mat.flags), mat.ao_texture);
 }

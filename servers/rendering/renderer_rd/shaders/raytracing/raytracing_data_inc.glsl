@@ -172,7 +172,7 @@ struct MaterialData {
 	float alpha_scissor_threshold; // -1 = not a scissor material.
 	float alpha_hash_scale; // 0 = not a hash material.
 	float glass_ior; // 0 = not glass.
-	float alpha_padding1;
+	float ao_light_affect; // BaseMaterial3D ao_light_affect: how much the AO texture also darkens direct light.
 };
 
 // Bindless index of a MaterialData *_texture.

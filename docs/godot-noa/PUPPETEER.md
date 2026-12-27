@@ -100,7 +100,8 @@ layer and then selects the new node so its points can be dragged (Key shapes tab
 `hair back`, `Hair Side L`, `lip lower`, `Mouth open`, `Nose`, `Face`, `Body`, ... camelCase, spaces and underscores all work) and adds:
 head tilt, turn and nod (`ParamAngleZ/X/Y`: features slide over the face, the nose most, hair in front a little and hair at the back
 the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`, an eye with its
-iris and lashes), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
+iris and lashes; a layer named like "Eye closed L" is the drawn shut eye and fades in at the end of the blink, without one a 8x14 lattice bends the upper
+lash line down onto the lower lid as one curve and squeezes the white and iris away), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
 (`ParamHairSway`: lattices for back and front hair, curves for side locks, plus a spring that follows `ParamAngleX`). All of it is
 one undoable step; a preset whose slider already exists is skipped, so running it twice changes nothing. The numbers (how far
 things slide, in head heights) are own choices written for anime style figures, with the proportions of the Iki project's auto-rig

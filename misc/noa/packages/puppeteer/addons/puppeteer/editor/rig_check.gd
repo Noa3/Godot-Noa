@@ -18,6 +18,7 @@ const DEFAULT_LIMITS := {
 	"stretch_warn": 3.0, # a triangle drawn 3 times longer in its longest direction than it was drawn
 	"stretch_error": 8.0,
 	"area_warn": 0.1, # a triangle crushed to a tenth of its area while most of its layer is not (a whole layer squashed is intended)
+	"flat_ratio": 0.05, # a triangle squashed to this fraction of its area, either way round, is folded flat (a shut eye), not turned inside out
 	"collapse_ratio": 0.02, # below this a triangle counts as folded flat on purpose (an eyelid shutting), not as a fault
 	"displacement_warn": 0.6, # a vertex that travels more than this fraction of the figure's height
 	"jitter_warn": 0.015, # a vertex whose second difference over one frame exceeds this fraction of the figure's height
@@ -272,7 +273,7 @@ func _measure_pose(pose: Dictionary, tag: String) -> void:
 			var mc := (d1.y * e2.y - d2.y * e1.y) * inv
 			var md := (d2.y * e1.x - d1.y * e2.x) * inv
 			var det := ma * md - mb * mc
-			if det < 0.0:
+			if det < -float(_limits["flat_ratio"]):
 				flipped += 1
 				continue
 			if det < float(_limits["collapse_ratio"]):

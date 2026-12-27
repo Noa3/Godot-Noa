@@ -11,7 +11,7 @@ extends RefCounted
 ## They assume layers lie in the same space (at the top, or in groups without their own transform): positions are measured at rest.
 
 const KINDS := ["head_tilt", "head_turn", "head_nod", "blink", "eye_look", "mouth_open", "breath", "hair_sway"]
-const _ROLES_OF_HEAD := ["face", "eye_l", "eye_r", "eye", "iris", "brow", "nose", "mouth", "mouth_inner", "lip_upper", "lip_lower", "blush", "hair_front", "hair_side", "hair_back"]
+const _ROLES_OF_HEAD := ["face", "eye_l", "eye_r", "eye", "lid_l", "lid_r", "lid", "iris", "brow", "nose", "mouth", "mouth_inner", "lip_upper", "lip_lower", "blush", "hair_front", "hair_side", "hair_back"]
 
 const TITLES := {
 	"head_tilt": "Head tilt (ParamAngleZ)", "head_turn": "Head turn (ParamAngleX)", "head_nod": "Head nod (ParamAngleY)",
@@ -57,6 +57,8 @@ static func role_of(node: Dictionary) -> String:
 		return ""
 	if has.call(["iris", "pupil", "eyeball"]):
 		return "iris"
+	if has.call(["closed", "shut"]) and has.call(["eye", "eyes", "lid", "lids", "eyelid", "lash", "lashes", "eyelash"]):
+		return "lid_" + side if side != "" else "lid"
 	if has.call(["lash", "lashes", "eyelash", "eyelid", "lid"]) or (has.call(["eye", "eyes"]) and not has.call(["brow", "eyebrow"])):
 		return "eye_" + side if side != "" else "eye"
 	if has.call(["brow", "eyebrow", "brows"]):
@@ -96,7 +98,7 @@ static func _ids(roles: Dictionary, wanted: Array) -> Array:
 	var seen := {}
 	for r: String in wanted:
 		var keys := [r]
-		if r == "hair_side" or r == "eye":
+		if r == "hair_side" or r == "eye" or r == "lid":
 			for k: String in roles:
 				if k.begins_with(r + "_"):
 					keys.append(k)
@@ -274,7 +276,7 @@ static func _head_slide(doc: Dictionary, kind: String, roles: Dictionary, head: 
 	# role list, how far it slides at +30 degrees in head heights, and how much its width changes (turning only): features on the far side
 	# of the face get narrower and the ones on the near side wider, the whole face is a little narrower.
 	var table := [
-		[["eye", "iris", "brow"], 0.075 if turn else 0.05, true],
+		[["eye", "lid", "iris", "brow"], 0.075 if turn else 0.05, true],
 		[["mouth", "mouth_inner", "lip_upper", "lip_lower"], 0.075 if turn else 0.05, false],
 		[["nose"], 0.15 if turn else 0.08, false],
 		[["blush"], 0.07 if turn else 0.045, true],
@@ -337,11 +339,54 @@ static func _blink(doc: Dictionary, roles: Dictionary) -> String:
 		var all := eye.duplicate()
 		all.append_array(_iris_of_side(doc, roles, side, _box(doc, eye)))
 		var box := _box(doc, all)
+		var eye_box := _box(doc, eye)
+		var lids := _lids_of_side(doc, roles, side, eye_box)
 		_ensure_param(doc, pid, "Eye %s open" % side.to_upper(), "Eyes", 0.0, 1.0, 1.0)
-		for g: String in _groups(doc, all, "blink", "Blink " + side.to_upper(), Vector2(box.get_center().x, box.position.y + box.size.y * 0.15)):
-			_bind(doc, g, "scale", [pid], [0.0, 1.0], [[1.0, 0.06], [1.0, 1.0]])
+		if not lids.is_empty():
+			# A drawn closed eye (a curved lash line): the open eye flattens while the closed one fades in at the end of the blink.
+			for g: String in _groups(doc, all, "blink", "Blink " + side.to_upper(), Vector2(box.get_center().x, box.position.y + box.size.y * 0.15)):
+				_bind(doc, g, "scale", [pid], [0.0, 0.3, 1.0], [[1.0, 0.3], [1.0, 0.3], [1.0, 1.0]])
+				_bind(doc, g, "opacity", [pid], [0.0, 0.3], [0.0, 1.0])
+				done += 1
+			for lid: String in lids:
+				_bind(doc, lid, "opacity", [pid], [0.0, 0.3], [1.0, 0.0])
+			continue
+		# No drawn closed eye: a lattice bends the upper lash line down onto the lower lid as one curve that keeps its thickness; the white
+		# and the iris below it are squeezed away to nothing.
+		for d: String in _deformers(doc, all, "blink", func(group: Array) -> String: return PuppeteerDeformers.add_lattice(doc, group, _BLINK_COLS, _BLINK_ROWS, "preset_blink_lattice")):
+			var rect: Array = _find(doc, d)["rect"]
+			var spacing: float = float(rect[3]) / float(_BLINK_ROWS)
+			var band := spacing * 2.0
+			var closed_top: float = eye_box.position.y + eye_box.size.y * 0.5 - band * 0.3
+			var sag := eye_box.size.y * 0.12
+			var offsets := []
+			for r in _BLINK_ROWS + 1:
+				var from_y: float = float(rect[1]) + float(r) * spacing
+				var to_y := closed_top + float(mini(r, 2)) * spacing + float(maxi(r - 2, 0)) * spacing * 0.04
+				for c in _BLINK_COLS + 1:
+					var u := 2.0 * float(c) / float(_BLINK_COLS) - 1.0
+					offsets.append_array([0.0, to_y - from_y + sag * (1.0 - u * u)])
+			var zero := []
+			zero.resize(offsets.size())
+			zero.fill(0.0)
+			_bind(doc, d, "offsets", [pid], [0.0, 1.0], [offsets, zero])
 			done += 1
 	return "" if done > 0 else "No layers named \"Eye L\" and \"Eye R\" (or eye_l, eye_r) found, or the sliders exist."
+
+
+const _BLINK_COLS := 8
+const _BLINK_ROWS := 14
+
+
+## The closed-eye layers of one side: named for the side, or without one when their center lies within the eye's box.
+static func _lids_of_side(doc: Dictionary, roles: Dictionary, side: String, eye_box: Rect2) -> Array:
+	var out := []
+	for id: String in roles.get("lid_" + side, []):
+		out.append(id)
+	for id: String in roles.get("lid", []):
+		if eye_box.grow(eye_box.size.x * 0.2).has_point(_box(doc, [id]).get_center()):
+			out.append(id)
+	return out
 
 
 ## The irises on one side: the ones whose center lies within the eye's box (the name of an iris may have no side).
@@ -363,15 +408,16 @@ static func _eye_look(doc: Dictionary, roles: Dictionary) -> String:
 		return "No layers named iris or pupil found."
 	if _has_param(doc, "ParamEyeBallX"):
 		return "ParamEyeBallX already exists."
-	var box := _box(doc, irises)
 	var one := _box(doc, [irises[0]])
 	var dx := one.size.x * 0.30
 	var dy := one.size.y * 0.20
 	_ensure_param(doc, "ParamEyeBallX", "Look left/right", "Eyes", -1.0, 1.0, 0.0)
 	_ensure_param(doc, "ParamEyeBallY", "Look up/down", "Eyes", -1.0, 1.0, 0.0)
-	for g: String in _groups(doc, irises, "eye_look", "Eyes look", box.get_center()):
-		_bind(doc, g, "translate", ["ParamEyeBallX"], [-1.0, 1.0], [[-dx, 0.0], [dx, 0.0]])
-		_bind(doc, g, "translate", ["ParamEyeBallY"], [-1.0, 1.0], [[0.0, dy], [0.0, -dy]])
+	# One group per iris, about its own center: a group sitting inside an eye's blink lattice must have its origin inside that lattice.
+	for iris: String in irises:
+		for g: String in _groups(doc, [iris], "eye_look", "Eyes look", _box(doc, [iris]).get_center()):
+			_bind(doc, g, "translate", ["ParamEyeBallX"], [-1.0, 1.0], [[-dx, 0.0], [dx, 0.0]])
+			_bind(doc, g, "translate", ["ParamEyeBallY"], [-1.0, 1.0], [[0.0, dy], [0.0, -dy]])
 	return ""
 
 
@@ -394,6 +440,7 @@ static func _mouth_open(doc: Dictionary, roles: Dictionary, head: Rect2) -> Stri
 		var box := _box(doc, inner)
 		for g: String in _groups(doc, inner, "mouth_open", "Mouth inside", Vector2(box.get_center().x, box.position.y)):
 			_bind(doc, g, "scale", ["ParamMouthOpenY"], [0.0, 1.0], [[1.0, 0.05], [1.0, 1.0]])
+			_bind(doc, g, "opacity", ["ParamMouthOpenY"], [0.0, 0.12], [0.0, 1.0]) # nothing of the inside shows through a shut mouth
 	if lower.is_empty() and inner.is_empty():
 		var box := _box(doc, plain)
 		for g: String in _groups(doc, plain, "mouth_open", "Mouth", Vector2(box.get_center().x, box.position.y)):

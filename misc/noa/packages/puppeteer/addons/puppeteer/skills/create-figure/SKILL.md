@@ -37,7 +37,7 @@ describe them in `layers.json` (format in `FORMAT.md`, "layers.json"). Rules:
    head turns): give it a name with a role, for example `Hair front ribbon` moves with the bangs. A skirt or legs may stay without a role.
 2. **Draw each thing complete.** The back hair is a whole shape behind the head; the eye white is a whole ellipse under the iris; the
    mouth-open picture is a whole mouth. Parts that move must not leave holes when they move.
-3. **Eyes:** the iris must be fully inside the eye white at rest (the eye white masks it in the presets' blink). Lids are part of the eye layer.
+3. **Eyes:** the iris must be fully inside the eye white at rest (the eye white masks it in the presets' blink). Lashes and upper lid are part of the eye layer. **Closed eyes:** if you also draw a layer for the shut eye (a lash line curving down, named `Eye closed L` / `Eye closed R`), the blink flattens the open eye and fades the drawn closed eye in at the end of the blink, which looks best. Without it the presets bend the upper lash line down onto the lower lid with a lattice (a thin line, thicker in the middle). Look at the eyes at 0.5 and 0 open in the close-ups.
 4. **Hair and clothes that should swing** (a lock, a ponytail, a skirt, a ribbon) are **one layer per strand/piece, long and drawn straight down
    (vertical)**, not several short pieces. One strand = one mesh that a chain bends (section 5).
 5. Layers in a `group` become a part that moves as a whole: put everything that turns with the head in the group `Head`, and the body in `Body`.
@@ -144,6 +144,7 @@ xvfb-run -a GODOT --rendering-driver opengl3 --rendering-method gl_compatibility
 - **thin lines** (mouth, brows, lashes) that are broken, dashed or missing: they were drawn too thin (under about 4 px at full size) or the mesh does not cover them, so draw them thicker;
 - features that **float** off the face, a mouth open picture that shows when the mouth is shut, eyes that do not close fully, teeth or tongue outside the mouth;
 - clothes and hands: collars, hands and edges that look like blobs; draw hands as a simple mitten with a thumb, not a stump;
+- eyes that **vanish or turn to a pale dashed line** when shut or half shut (add the `Eye closed L/R` layers), a thin line above the mouth at rest (the open mouth must fade out: it does with the presets), brows whose inner ends point up (the figure looks worried): draw them level;
 - a different **side** on layers (left and right swapped) or asymmetry that was not meant.
 Fix the art or the key shapes, import again (the rig is kept), and look again. Only a clean `check` **and** close-ups and a full-body picture that look right is done.
 

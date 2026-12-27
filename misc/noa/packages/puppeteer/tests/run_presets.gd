@@ -16,6 +16,7 @@ func _initialize() -> void:
 	await process_frame
 	test_curve_math()
 	test_roles()
+	test_lids()
 	test_tools()
 	test_presets()
 	await test_studio()
@@ -104,12 +105,34 @@ func test_curve_math() -> void:
 	check(absf(o2[0].y - 30.0) < 0.5 and o2[1].distance_to(Vector2.ZERO) < 0.01 and o2[2].distance_to(Vector2(100, 0)) < 0.01 and o2[3].y > 5.0 and o2[3].y < 30.0, "moving the middle control point lifts the middle only: %s" % str(o2))
 
 
+func test_lids() -> void:
+	var doc := figure()
+	for side in [["l", "L", -40.0], ["r", "R", 16.0]]:
+		doc.document["nodes"].append(rect_mesh("l_lid" + side[0], "Eye closed " + side[1], Rect2(side[2], -24, 24, 6)))
+	var report := doc.apply_presets(["blink"])
+	check((report["applied"] as Array) == ["blink"], "blink applies with closed-eye layers: %s" % str(report["skipped"]))
+	var kinds := []
+	for n: Dictionary in doc.document["nodes"]:
+		kinds.append(n["type"])
+	check(not kinds.has("warp"), "no lattice is needed when the closed eye is drawn")
+	var rt := runtime_of(doc)
+	pose(rt)
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) < 0.01, "the closed eye is invisible while the eye is open")
+	pose(rt, {"ParamEyeLOpen": 0.0})
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) > 0.99, "the closed eye shows when the eye is shut")
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidr"]]) < 0.01, "the other side does not follow")
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) < 0.01, "the open eye is gone when the eye is shut")
+	pose(rt, {"ParamEyeLOpen": 0.15})
+	var o := rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]])
+	check(o > 0.3 and o < 0.7, "the closed eye is half faded in at the end of the blink (%.2f)" % o)
+
+
 func test_roles() -> void:
 	var cases := {
 		"Eye L": "eye_l", "eyeR": "eye_r", "Eyelid right": "eye_r", "iris_L": "iris", "Pupil": "iris", "Brow R": "brow", "Eyebrow L": "brow",
 		"HairFront": "hair_front", "hair back": "hair_back", "Hair Side L": "hair_side_l", "hair_side": "hair_side", "Hair": "", "lip lower": "lip_lower",
 		"Lip Upper": "lip_upper", "Mouth open": "mouth_inner", "Mouth": "mouth", "Teeth": "mouth_inner", "Nose": "nose", "Blush L": "blush",
-		"Face": "face", "Head": "face", "Body": "body", "Left arm": "body", "Layer 1": "", "Hidden guide": "",
+		"Face": "face", "Head": "face", "Eye closed L": "lid_l", "eyes_shut": "lid", "Closed eyelid R": "lid_r", "Body": "body", "Left arm": "body", "Layer 1": "", "Hidden guide": "",
 	}
 	for nm: String in cases:
 		var got := PuppeteerPresets.role_of({"id": "x", "type": "mesh", "name": nm})
@@ -181,7 +204,11 @@ func test_presets() -> void:
 	check(worst < 0.001, "the rig changes nothing at rest (%.5f)" % worst)
 	# blink: one eye closes, the other does not
 	pose(rt, {"ParamEyeLOpen": 0.0})
-	check(box_of(rt.get_mesh_vertices("l_eyel")).size.y < 2.0 and box_of(rt.get_mesh_vertices("l_irisl")).size.y < 2.0, "the left eye and its iris close")
+	check(box_of(rt.get_mesh_vertices("l_eyel")).size.y < 8.0 and box_of(rt.get_mesh_vertices("l_irisl")).size.y < 3.0, "the left eye and its iris close (%.1f, %.1f)" % [box_of(rt.get_mesh_vertices("l_eyel")).size.y, box_of(rt.get_mesh_vertices("l_irisl")).size.y])
+	pose(rt, {"ParamEyeLOpen": 0.5})
+	var half := box_of(rt.get_mesh_vertices("l_eyel")).size.y
+	check(half > 8.0 and half < 16.0, "the eye is half open at 0.5 (%.1f of 16)" % half)
+	pose(rt, {"ParamEyeLOpen": 0.0})
 	check(absf(box_of(rt.get_mesh_vertices("l_eyer")).size.y - 16.0) < 0.01, "the right eye stays open")
 	# turn: nose slides most, back hair the other way, the face outline hardly
 	var head_h := 200.0

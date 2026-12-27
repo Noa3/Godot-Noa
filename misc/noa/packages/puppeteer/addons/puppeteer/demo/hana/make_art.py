@@ -217,7 +217,21 @@ def make_eye(cx, mirror):
         smooth_it=True,
     )
     stroke(img, [(cx - 46 * s, 354), (cx - 64 * s, 346)], 3.2, (58, 34, 44))
-    stroke(img, [(cx - 30 * s, 387), (cx, 394), (cx + 30 * s, 386)], 1.6, (170, 120, 120))
+    stroke(img, [(cx - 30 * s, 387), (cx, 394), (cx + 30 * s, 386)], 2.6, (150, 98, 104))
+    return img
+
+
+def make_eye_closed(cx, mirror):
+    """The eye when it is shut: a lash line that curves down, with the same flick at the outer corner."""
+    img = blank()
+    s = -1 if mirror else 1
+    stroke(
+        img,
+        [(cx - 50 * s, 362), (cx - 26 * s, 376), (cx + 6 * s, 381), (cx + 36 * s, 376), (cx + 54 * s, 364)],
+        6.0,
+        (58, 34, 44),
+    )
+    stroke(img, [(cx - 46 * s, 362), (cx - 64 * s, 354)], 3.2, (58, 34, 44))
     return img
 
 
@@ -240,7 +254,7 @@ def make_iris(cx):
 def make_brow(cx, mirror):
     img = blank()
     s = -1 if mirror else 1
-    stroke(img, [(cx - 44 * s, 316), (cx - 14 * s, 305), (cx + 22 * s, 303), (cx + 50 * s, 309)], 5.5, HAIR_DARK)
+    stroke(img, [(cx - 44 * s, 312), (cx - 14 * s, 304), (cx + 22 * s, 302), (cx + 50 * s, 312)], 5.5, HAIR_DARK)
     return img
 
 
@@ -598,6 +612,8 @@ def main(out):
     add("Blush", "Head", make_blush())
     add("Eye L", "Head", make_eye(335, False))
     add("Eye R", "Head", make_eye(465, True))
+    add("Eye closed L", "Head", make_eye_closed(335, False))
+    add("Eye closed R", "Head", make_eye_closed(465, True))
     add("Iris L", "Head", make_iris(337))
     add("Iris R", "Head", make_iris(463))
     add("Brow L", "Head", make_brow(335, False))

@@ -23,11 +23,36 @@ namespace UnityEngine
         static Vector3 lastMouse, mouseDelta;
         static float axisH, axisV;
 
+        // The project's own axes and buttons come from the InputManager singleton (module input_system).
+        // It is looked up by name and called dynamically, so this file also builds and runs without that module.
+        static Godot.GodotObject manager;
+        static bool managerLooked;
+        static Godot.GodotObject Manager
+        {
+            get
+            {
+                if (!managerLooked)
+                {
+                    managerLooked = true;
+                    if (Godot.Engine.HasSingleton("InputManager")) manager = Godot.Engine.GetSingleton("InputManager");
+                }
+                return manager;
+            }
+        }
+        static bool Ask(string method, Godot.Variant arg, out bool result)
+        {
+            var m = Manager;
+            result = false;
+            if (m == null) return false;
+            result = m.Call(method, arg).AsBool();
+            return true;
+        }
+
         public static Vector3 mousePosition
         {
             get { var p = UnityRuntime.Tree.Root.GetMousePosition(); var h = UnityRuntime.Tree.Root.Size.Y; return new Vector3(p.X, h - p.Y, 0); }
         }
-        public static bool anyKey { get { foreach (var k in down) return true; return mouse[0] || mouse[1] || mouse[2]; } }
+        public static bool anyKey { get { if (Manager != null) return Manager.Call("is_any_key_pressed").AsBool(); foreach (var k in down) return true; return mouse[0] || mouse[1] || mouse[2]; } }
 
         // Called once per frame by the runtime driver before Update.
         internal static void InternalTick(float unscaledDelta)
@@ -46,16 +71,35 @@ namespace UnityEngine
         }
         static float Smooth(float cur, float target, float dt) => Mathf.MoveTowards(cur, target, 3f * dt * (target == 0f ? 3f : 1f) * (Mathf.Sign(cur) != Mathf.Sign(target) && target != 0f ? 2f : 1f));
 
-        public static bool GetKey(KeyCode k) => k >= KeyCode.Mouse0 ? GetMouseButton((int)k - 323) : down.Contains(k);
-        public static bool GetKeyDown(KeyCode k) => k >= KeyCode.Mouse0 ? GetMouseButtonDown((int)k - 323) : down.Contains(k) && !prev.Contains(k);
-        public static bool GetKeyUp(KeyCode k) => k >= KeyCode.Mouse0 ? GetMouseButtonUp((int)k - 323) : !down.Contains(k) && prev.Contains(k);
-        public static bool GetMouseButton(int b) => b >= 0 && b < 3 && mouse[b];
-        public static bool GetMouseButtonDown(int b) => b >= 0 && b < 3 && mouse[b] && !mousePrev[b];
-        public static bool GetMouseButtonUp(int b) => b >= 0 && b < 3 && !mouse[b] && mousePrev[b];
+        static bool KeyQuery(string method, KeyCode k, out bool result)
+        {
+            result = false;
+            return ToGodot(k, out var gk) && Ask(method, (long)gk, out result);
+        }
+        public static bool GetKey(KeyCode k)
+        {
+            if (k >= KeyCode.Mouse0) return GetMouseButton((int)k - 323);
+            return KeyQuery("get_key", k, out var r) ? r : down.Contains(k);
+        }
+        public static bool GetKeyDown(KeyCode k)
+        {
+            if (k >= KeyCode.Mouse0) return GetMouseButtonDown((int)k - 323);
+            return KeyQuery("get_key_down", k, out var r) ? r : down.Contains(k) && !prev.Contains(k);
+        }
+        public static bool GetKeyUp(KeyCode k)
+        {
+            if (k >= KeyCode.Mouse0) return GetMouseButtonUp((int)k - 323);
+            return KeyQuery("get_key_up", k, out var r) ? r : !down.Contains(k) && prev.Contains(k);
+        }
+        public static bool GetMouseButton(int b) => Ask("get_mouse_button", b, out var r) ? r : b >= 0 && b < 3 && mouse[b];
+        public static bool GetMouseButtonDown(int b) => Ask("get_mouse_button_down", b, out var r) ? r : b >= 0 && b < 3 && mouse[b] && !mousePrev[b];
+        public static bool GetMouseButtonUp(int b) => Ask("get_mouse_button_up", b, out var r) ? r : b >= 0 && b < 3 && !mouse[b] && mousePrev[b];
 
         // Default Unity input axes (Project Settings > Input Manager defaults).
         public static float GetAxisRaw(string axis)
         {
+            var m = Manager;
+            if (m != null && m.Call("has_axis", axis).AsBool()) return m.Call("get_axis_raw", axis).AsSingle();
             switch (axis)
             {
                 case "Horizontal": return (GetKey(KeyCode.D) || GetKey(KeyCode.RightArrow) ? 1f : 0f) - (GetKey(KeyCode.A) || GetKey(KeyCode.LeftArrow) ? 1f : 0f);
@@ -65,11 +109,16 @@ namespace UnityEngine
                 default: return GetButton(axis) ? 1f : 0f;
             }
         }
-        public static float GetAxis(string axis) => axis == "Horizontal" ? axisH : axis == "Vertical" ? axisV : GetAxisRaw(axis);
+        public static float GetAxis(string axis)
+        {
+            var m = Manager;
+            if (m != null && m.Call("has_axis", axis).AsBool()) return m.Call("get_axis", axis).AsSingle();
+            return axis == "Horizontal" ? axisH : axis == "Vertical" ? axisV : GetAxisRaw(axis);
+        }
 
-        public static bool GetButton(string name) => Pressed(name, false, false);
-        public static bool GetButtonDown(string name) => Pressed(name, true, false);
-        public static bool GetButtonUp(string name) => Pressed(name, false, true);
+        public static bool GetButton(string name) => Ask("get_button", name, out var r) ? r : Pressed(name, false, false);
+        public static bool GetButtonDown(string name) => Ask("get_button_down", name, out var r) ? r : Pressed(name, true, false);
+        public static bool GetButtonUp(string name) => Ask("get_button_up", name, out var r) ? r : Pressed(name, false, true);
         static bool Pressed(string name, bool onlyDown, bool onlyUp)
         {
             KeyCode a, b;

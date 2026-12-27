@@ -30,12 +30,15 @@
 
 #include "unity_project.h"
 
+#include "unity_import_report.h"
+#include "unity_input.h"
 #include "unity_yaml.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/os/os.h"
 #include "core/version.h"
 
@@ -44,6 +47,8 @@ HashMap<String, String> UnityProject::guid_to_path;
 HashMap<String, Dictionary> UnityProject::meta_cache;
 bool UnityProject::scanned = false;
 uint64_t UnityProject::last_scan_msec = 0;
+
+#include "unity_package_map.gen.inc"
 
 const char *UnityProject::BUILTIN_EXTRA_GUID = "0000000000000000f000000000000000";
 
@@ -246,5 +251,113 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 	f->store_line("[unity_import]");
 	f->store_line("");
 	f->store_line("source_unity_version=\"" + unity_version.c_escape() + "\"");
+	f->store_line("");
+	// Input: the old Input Manager axes and the Input System action asset (a no-op for the engine without the
+	// input_system module, where these settings are only stored).
+	Vector<String> input_warnings;
+	for (const String &line : UnityInput::make_project_settings(p_dir, input_warnings)) {
+		f->store_line(line);
+	}
+	for (const String &warning : input_warnings) {
+		WARN_PRINT(warning);
+	}
+	f.unref();
+
+	// Package section of unity_import_report.md (the counted report adds the rest as scenes are imported).
+	Vector<String> wanted;
+	const String packages = build_package_report(p_dir, &wanted);
+	// Third-party package names can reveal private work, so summary mode only reports that the list exists.
+	UnityImportReport::add_section(p_dir, "packages", UnityImportReport::is_summary_only() ? String("## Packages\n\nThe package list is hidden in summary mode.\n") : packages);
+	if (!wanted.is_empty()) {
+		// The package manager reads this on opening, resolves the ids in the extension catalog and asks once.
+		Array ids;
+		for (const String &w : wanted) {
+			ids.push_back(w);
+		}
+		Dictionary d;
+		d["wanted"] = ids;
+		Ref<FileAccess> wf = FileAccess::open(p_dir.path_join("packages.wanted.json"), FileAccess::WRITE);
+		if (wf.is_valid()) {
+			wf->store_string(JSON::stringify(d, "\t"));
+		}
+	}
 	return OK;
+}
+
+String UnityProject::build_package_report(const String &p_dir, Vector<String> *r_wanted) {
+	String out = "## Packages\n\n";
+	Ref<FileAccess> f = FileAccess::open(p_dir.path_join("Packages/manifest.json"), FileAccess::READ);
+	if (f.is_null()) {
+		return out + "No `Packages/manifest.json` found.\n";
+	}
+	Variant manifest = JSON::parse_string(f->get_as_text());
+	if (manifest.get_type() != Variant::DICTIONARY || !Dictionary(manifest).has("dependencies")) {
+		return out + "`Packages/manifest.json` could not be read.\n";
+	}
+	Dictionary deps = Dictionary(manifest)["dependencies"];
+	Variant map_variant = JSON::parse_string(String::utf8((const char *)UNITY_PACKAGE_MAP_JSON));
+	Dictionary map;
+	if (map_variant.get_type() == Variant::DICTIONARY && Dictionary(map_variant).has("packages")) {
+		map = Dictionary(map_variant)["packages"];
+	}
+
+	Vector<String> builtin, mapped, dropped, missing, unknown;
+	LocalVector<Variant> keys = deps.get_key_list();
+	for (const Variant &k : keys) {
+		const String id = k;
+		const String version = String(deps[k]);
+		if (id.begins_with("com.unity.modules.")) {
+			builtin.push_back(id);
+			continue;
+		}
+		if (!map.has(id)) {
+			unknown.push_back(vformat("`%s` %s", id, version));
+			continue;
+		}
+		Dictionary entry = map[id];
+		const String status = entry.get("status", "");
+		const String counterpart = entry.get("counterpart", "");
+		const String note = entry.get("note", "");
+		const String catalog_id = entry.get("catalog_id", "");
+		String line = vformat("`%s` %s", id, version);
+		if (!counterpart.is_empty()) {
+			line += " -> " + counterpart;
+		}
+		if (!note.is_empty()) {
+			line += " (" + note + ")";
+		}
+		if (!catalog_id.is_empty() && (status == "ok" || status == "partial")) {
+			line += vformat(" [catalog: %s]", catalog_id);
+			if (r_wanted && !r_wanted->has(catalog_id)) {
+				r_wanted->push_back(catalog_id);
+			}
+		}
+		if (status == "ok") {
+			mapped.push_back(line);
+		} else if (status == "partial") {
+			mapped.push_back(line + " [partly]");
+		} else if (status == "no") {
+			dropped.push_back(line);
+		} else {
+			missing.push_back(line);
+		}
+	}
+	auto section = [&](const String &p_title, const Vector<String> &p_lines) {
+		if (p_lines.is_empty()) {
+			return;
+		}
+		out += "### " + p_title + "\n\n";
+		for (const String &l : p_lines) {
+			out += "- " + l + "\n";
+		}
+		out += "\n";
+	};
+	section("Covered by Godot-Noa", mapped);
+	section("Not taken over (no Godot-Noa counterpart planned)", dropped);
+	section("Missing so far", missing);
+	section("Not in the package map (third party or unknown)", unknown);
+	if (!builtin.is_empty()) {
+		out += vformat("%d built-in Unity modules (`com.unity.modules.*`) are not listed.\n", builtin.size());
+	}
+	return out;
 }

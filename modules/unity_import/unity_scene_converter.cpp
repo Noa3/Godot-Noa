@@ -30,6 +30,8 @@
 
 #include "unity_scene_converter.h"
 
+#include "unity_audio_mixer.h"
+#include "unity_import_report.h"
 #include "unity_line_converter.h"
 #include "unity_particle_converter.h"
 #include "unity_physics_converter.h"
@@ -173,7 +175,10 @@ String UnitySceneConverter::_ref_guid(const Variant &p_ref) {
 	return String(d.get("guid", ""));
 }
 
-void UnitySceneConverter::_warn(const String &p_message) {
+void UnitySceneConverter::_warn(const String &p_message, bool p_counted) {
+	if (p_counted) {
+		UnityImportReport::count("warning:" + UnityImportReport::normalize_message(p_message));
+	}
 	if (warnings) {
 		warnings->insert(p_message);
 	}
@@ -275,7 +280,8 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 
 	const String shader_path = UnityProject::get_path(_ref_guid(mat->data.get("m_Shader", Variant())));
 	if (!shader_path.is_empty()) {
-		_warn("Custom shader " + shader_path + " (used by " + p_mat_path.get_file() + ") was replaced by a StandardMaterial3D.");
+		UnityImportReport::count("shader:" + String(shader_path.get_extension() == "shadergraph" ? "Shader Graph" : "custom shader") + " replaced by StandardMaterial3D");
+		_warn("Custom shader " + shader_path + " (used by " + p_mat_path.get_file() + ") was replaced by a StandardMaterial3D.", false);
 	}
 
 	Color albedo(1, 1, 1, 1);
@@ -700,6 +706,18 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				}
 				a->set_autoplay(UnityYAML::to_int(c->data.get("m_PlayOnAwake", 1), 1) != 0);
 				a->set_volume_db(Math::linear_to_db(UnityYAML::to_float(c->data.get("m_Volume", 1.0), 1.0)));
+				// The mixer group the source plays through becomes the bus (see UnityAudioMixer).
+				const Variant output_group = c->data.get("m_OutputAudioMixerGroup", Variant());
+				if (output_group.get_type() == Variant::DICTIONARY) {
+					const String mixer_path = UnityProject::get_path(_ref_guid(output_group));
+					const int64_t group_id = UnityYAML::to_int(Dictionary(output_group).get("fileID", 0));
+					const String bus = mixer_path.is_empty() ? String() : UnityAudioMixer::get_bus_name(mixer_path, group_id);
+					if (!bus.is_empty()) {
+						a->set_bus(bus);
+					} else if (group_id != 0) {
+						_warn("The mixer group of the audio source was not found, it plays on the Master bus.");
+					}
+				}
 				_add_node(r_primary, a, p_name, "Audio");
 			} break;
 			case CLASS_TRAIL_RENDERER:
@@ -790,7 +808,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			}
 			info["fields"] = fields;
 			script_info.push_back(info);
-			_warn("Script " + (script_path.is_empty() ? String("guid:") + script_guid : script_path) + " was not converted (C# is not translated). Its serialized fields are kept in the node metadata \"unity_components\".");
+			UnityImportReport::count("script:C# script not converted");
+			_warn("Script " + (script_path.is_empty() ? String("guid:") + script_guid : script_path) + " was not converted (C# is not translated). Its serialized fields are kept in the node metadata \"unity_components\".", false);
 		} else {
 			switch (c->class_id) {
 				case CLASS_TRANSFORM:
@@ -813,7 +832,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					if (UnityPhysicsConverter::is_handled_3d_class(c->class_id)) {
 						break;
 					}
-					_warn("Component " + class_name_for(c->class_id) + " on '" + p_name + "' is not supported and was skipped.");
+					UnityImportReport::count("component:" + class_name_for(c->class_id));
+					_warn("Component " + class_name_for(c->class_id) + " on '" + p_name + "' is not supported and was skipped.", false);
 					break;
 			}
 		}

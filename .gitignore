@@ -397,3 +397,5 @@ $RECYCLE.BIN/
 *.lnk
 *.generated.props
 .upscale-test/
+
+modules/unity_import/unity_package_map.gen.inc

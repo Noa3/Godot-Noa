@@ -31,11 +31,15 @@
 #include "register_types.h"
 
 #include "resource_importer_unity.h"
+#include "unity_import_report.h"
+#include "unity_meta_settings.h"
 #include "unity_project.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "editor/editor_node.h"
+#include "editor/file_system/editor_file_system.h"
 #include "editor/project_manager/project_operations.h"
 
 static void _editor_init() {
@@ -46,15 +50,25 @@ static void _editor_init() {
 	Ref<ResourceImporterUnityMaterial> material_importer;
 	material_importer.instantiate();
 	ResourceFormatImporter::get_singleton()->add_importer(material_importer);
+
+	Ref<ResourceImporterUnityAudioMixer> mixer_importer;
+	mixer_importer.instantiate();
+	ResourceFormatImporter::get_singleton()->add_importer(mixer_importer);
 }
 
 void initialize_unity_import_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		return;
 	}
+	GLOBAL_DEF("unity_import/report/summary_only", false);
 	GDREGISTER_CLASS(ResourceImporterUnityScene);
 	GDREGISTER_CLASS(ResourceImporterUnityMaterial);
+	GDREGISTER_CLASS(ResourceImporterUnityAudioMixer);
 	EditorNode::add_init_callback(_editor_init);
+
+	// "<asset>.meta" files follow their asset (move, rename, delete) and give the first import its settings.
+	EditorFileSystem::add_companion_extension(".meta");
+	EditorFileSystem::first_import_hook = &UnityMetaSettings::apply_first_import;
 
 	// Lets the project manager import a plain Unity project folder.
 	ProjectOperations::unity_project_detect = &UnityProject::is_unity_project;
@@ -65,6 +79,8 @@ void uninitialize_unity_import_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		return;
 	}
+	UnityImportReport::flush(true);
 	ProjectOperations::unity_project_detect = nullptr;
 	ProjectOperations::unity_project_prepare = nullptr;
+	EditorFileSystem::first_import_hook = nullptr;
 }

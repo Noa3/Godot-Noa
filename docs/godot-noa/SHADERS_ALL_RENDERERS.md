@@ -32,7 +32,9 @@ Merksatz: **In Compatibility ist alles, was ein Shader als Farbe schreibt oder l
 6. **Bildschirmtextur**: wer mit ihr rechnet (Wasser, Brechung), dekodiert nach dem Lesen und kodiert vor dem Schreiben, oder multipliziert nur mit `source_color`-Farben.
 7. **Masken und Schwellen aus Texturwerten** (Helligkeit einer `source_color`-Textur - 0,5 und so weiter): Compat liefert sRGB-Werte, Forward+ lineare. Masken aus Datentexturen (ohne `source_color`) ziehen, oder in Compat vor dem Vergleich dekodieren.
 8. **Vertexfarbe**: einmal festlegen, welcher Raum gemeint ist, und es dokumentieren. Unsere Ribbons lesen sie als sRGB (so, wie der Entwickler die Color eingibt) und dekodieren in Forward+/Mobile (`ribbon_vertex_color` in Spline Kit). Upstream (`StandardMaterial3D`, Trail3D) lässt sie roh, das bleibt so.
-9. **Immer ein Test**: ein Konstrukt, das Sie neu einbauen, mit `tests/compat_srgb_probe` oder mit einer eigenen Szene in den drei Renderern messen (unten).
+9. **Shader ohne Vorverarbeitung**: Code, den ein Modul direkt mit `RenderingServer::shader_set_code` setzt (SurfaceLayerMaterial, Himmel von AtmosphereSkyMaterial), läuft nicht durch den Shader-Präprozessor, `#if` geht dort nicht ("Unknown character #"). Dort die Compat-Zeile aus C++ einsetzen (Platzhalter im Shadercode, `OS::get_singleton()->get_current_rendering_method() == "gl_compatibility"`). Shader aus einer `Shader`-Ressource (ShaderMaterial, `ShaderPresetMaterial`) haben `#if`.
+10. **Teilweise Deckkraft farbiger Schichten** (Alpha 0 bis 1 über beliebigem Untergrund) lässt sich in Compatibility nicht pauschal angleichen, weil das Ergebnis vom Untergrund abhängt (helle Schicht mit Alpha 0,085 über dunklem Boden: Forward+ 0,0423, Compat 0,0214). Das ist eine Renderergrenze; nur schwarze Schichten (Regel 5) und volle Deckkraft stimmen.
+11. **Immer ein Test**: ein Konstrukt, das Sie neu einbauen, mit `tests/compat_srgb_probe` oder mit einer eigenen Szene in den drei Renderern messen (unten).
 
 ## Bausteine zum Einkopieren (Spatial-Shader)
 

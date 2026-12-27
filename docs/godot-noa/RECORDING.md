@@ -31,6 +31,10 @@ By file extension of `--write-movie`; the last registered writer for an extensio
 
 `FileAccessUnixPipe::store_buffer` now writes the whole buffer (it used to give up after a partial write on its non-blocking pipe, which made it unusable for large buffers such as video frames); it waits up to 30 seconds for the reader.
 
+## Live mode (`LiveRecorder`)
+
+Real-time recording while the game or the editor runs normally. After each drawn frame that the movie needs (`frame_post_draw`), the viewport picture is read back (the only cost on the main thread) and queued to a worker thread that calls the same `MovieWriter` classes. The timeline is constant-frame-rate from the wall clock: slower game = last picture repeated, slower encoder = pictures skipped (`get_stats()` counts both; queue limit 8). Audio: an `AudioEffectCapture` on the Master bus is resampled (linear) to the rate of the writer and cut into one block per movie frame; surplus above half a second is dropped, missing audio is silence (`audio_underruns`). Source is any viewport RID, so the editor 3D and 2D views can be recorded. Not allowed together with the Movie Maker. For the best quality use the offline Movie Maker.
+
 ## Codec and patent check (2026-12-26, not legal advice)
 
 | Format | Status | In Godot-Noa |
@@ -51,5 +55,5 @@ Defaults for beginners: without ffmpeg a file that plays everywhere they need is
 
 1. Stage 1 (done): offline video and PNG sequence, sources, size, samples, settle frames, start/stop, CLI.
 2. Writers (done): GIF (palette, dithering), APNG, animated WebP, JPG sequence, ffmpeg pipe (mp4, mkv, webm, mov).
-3. Live mode (thread-encoded, little cost), audio capture with the real audio driver.
+3. Live mode (done): `LiveRecorder`, thread-encoded, audio from the Master bus.
 4. Editor window (source, size, frame rate, range, output folder and naming, size estimate), single images and EXR.

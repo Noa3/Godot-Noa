@@ -213,11 +213,10 @@ static String _format_movie_time(uint64_t p_frames, uint64_t p_fps) {
 			String::num_int64(remainder).pad_zeros(2));
 }
 
-Ref<Image> MovieWriter::_capture_source_image() {
+Ref<Image> MovieWriter::grab_viewport(RID p_viewport, const Size2i &p_target_size) {
 	RenderingServer *rs = RenderingServer::get_singleton();
-	RID vp_rid = source_viewport;
-	const bool is_main = !vp_rid.is_valid();
-	if (is_main) {
+	RID vp_rid = p_viewport;
+	if (!vp_rid.is_valid()) {
 		vp_rid = rs->viewport_find_from_screen_attachment(DisplayServerEnums::MAIN_WINDOW_ID);
 	}
 	RID vp_texture = rs->viewport_get_texture(vp_rid);
@@ -226,9 +225,7 @@ Ref<Image> MovieWriter::_capture_source_image() {
 		return Ref<Image>();
 	}
 
-	// The first captured frame decides the size of the movie.
-	const Size2i target_size = begun ? movie_size : (output_size.x > 0 && output_size.y > 0 ? output_size : (is_main ? default_size : vp_tex->get_size()));
-
+	const Size2i target_size = (p_target_size.x > 0 && p_target_size.y > 0) ? p_target_size : vp_tex->get_size();
 	if (vp_tex->get_size() != target_size) {
 		// Resize the texture to the output resolution if it differs from the current viewport size.
 		// This ensures all frames have the same resolution, as not all video formats and players
@@ -263,6 +260,25 @@ Ref<Image> MovieWriter::_capture_source_image() {
 			vp_tex->linear_to_srgb();
 		}
 		vp_tex->convert(Image::FORMAT_RGBA8);
+	}
+	return vp_tex;
+}
+
+Ref<Image> MovieWriter::_capture_source_image() {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	RID vp_rid = source_viewport;
+	const bool is_main = !vp_rid.is_valid();
+	if (is_main) {
+		vp_rid = rs->viewport_find_from_screen_attachment(DisplayServerEnums::MAIN_WINDOW_ID);
+	}
+	// The first captured frame decides the size of the movie.
+	Size2i target_size = movie_size;
+	if (!begun) {
+		target_size = (output_size.x > 0 && output_size.y > 0) ? output_size : (is_main ? default_size : Size2i());
+	}
+	Ref<Image> vp_tex = grab_viewport(vp_rid, target_size);
+	if (vp_tex.is_null()) {
+		return vp_tex;
 	}
 
 	rs->viewport_set_measure_render_time(vp_rid, true);

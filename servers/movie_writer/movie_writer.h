@@ -38,6 +38,7 @@
 
 class MovieWriter : public Object {
 	GDCLASS(MovieWriter, Object);
+	friend class LiveRecorder; // Drives a writer from its own thread (live recording).
 
 	uint64_t fps = 0;
 	uint64_t mix_rate = 0;
@@ -128,6 +129,10 @@ public:
 	void add_frame();
 
 	static void set_extensions_hint();
+
+	// Reads the picture of a viewport (the main window if the RID is invalid), cropped and resized to `p_target_size` when it differs
+	// (0, 0 keeps the size), HDR viewports converted to 8 bit sRGB.
+	static Ref<Image> grab_viewport(RID p_viewport, const Size2i &p_target_size);
 
 	// Recorder control (used by the MovieCapture singleton of the recorder module).
 	static MovieWriter *get_active() { return active_writer; }

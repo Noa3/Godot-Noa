@@ -50,6 +50,9 @@ class MovieWriterWebP : public MovieWriter {
 	void release();
 
 protected:
+	// These formats have no audio. The movie maker still needs an answer.
+	virtual uint32_t get_audio_mix_rate() const override { return 48000; }
+	virtual AuSE::SpeakerMode get_audio_speaker_mode() const override { return AuSE::SPEAKER_MODE_STEREO; }
 	virtual void get_supported_extensions(List<String> *r_extensions) const override;
 
 	virtual Error write_begin(const Size2i &p_movie_size, uint32_t p_fps, const String &p_base_path) override;

@@ -215,5 +215,59 @@ if shutil.which("ffprobe"):
         check(f"{ext}: about 1 s long", bool(dur) and all(0.9 < d < 1.2 for d in dur), str(dur))
         check(f"{ext}: temp files removed", not glob.glob(f"{out}/{ext}/*tmp*"))
 
+# ---- live recording ----
+for ext in ("webp", "gif"):
+    p = f"{out}/live_{ext}/rec.{ext}"
+    if os.path.exists(p):
+        im = Image.open(p)
+        n = getattr(im, "n_frames", 1)
+        total = 0
+        if ext == "webp":
+            data = open(p, "rb").read()
+            pos = 12
+            while pos + 8 <= len(data):
+                tag, size = data[pos : pos + 4], int.from_bytes(data[pos + 4 : pos + 8], "little")
+                if tag == b"ANMF":
+                    total += int.from_bytes(data[pos + 8 + 12 : pos + 8 + 15], "little")
+                pos += 8 + size + (size & 1)
+        else:
+            for i in range(n):
+                im.seek(i)
+                total += im.info.get("duration", 0)
+        # Identical frames are merged by the encoders, so the length is checked, not the count.
+        check(f"live {ext}: 2 s long", 1800 <= total <= 2300, f"{total} ms in {n} frames")
+        im.seek(n // 2)
+        check(f"live {ext}: size 320x180", im.size == (320, 180), str(im.size))
+        text = open(f"{out}/live_{ext}/log.txt", errors="replace").read()
+        check(
+            f"live {ext}: nothing skipped or failed",
+            "'failed': false" in text.replace('"', "'").lower() or '"failed": false' in text,
+        )
+    else:
+        check(f"live {ext}: file exists", False)
+
+p = f"{out}/live_mp4/rec.mp4"
+if os.path.exists(p) and shutil.which("ffprobe"):
+    info = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "default=nw=1", p],
+        capture_output=True,
+        text=True,
+    ).stdout
+    dur = [float(x.split("=")[1]) for x in info.split() if x.startswith("duration=") and x.split("=")[1] != "N/A"]
+    check(
+        "live mp4: video and audio, 2 s",
+        "codec_type=video" in info and "codec_type=audio" in info and bool(dur) and 1.8 < dur[0] < 2.3,
+        info.replace("\n", " "),
+    )
+    vol = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", p, "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True
+    ).stderr
+    m = re.search(r"max_volume: (-?[\d.]+) dB", vol)
+    check(
+        "live mp4: the audio has the tone",
+        m is not None and float(m.group(1)) > -30,
+        m.group(0) if m else "no volume info",
+    )
+
 print("FAILED" if failed else "ALL PASSED")
 sys.exit(1 if failed else 0)

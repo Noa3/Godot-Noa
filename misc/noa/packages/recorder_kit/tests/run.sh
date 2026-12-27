@@ -38,4 +38,17 @@ if command -v ffmpeg > /dev/null; then
 	run_case mp4 20 mp4 --record-size=321x181 --record-source=camera:MainCamera --record-duration=1 --record-quit
 	run_case mkv 20 mkv --record-size=320x180 --record-source=camera:MainCamera --record-duration=1 --record-quit
 fi
+# Live recording (real time, real audio path): 2 s each.
+live_case() { # name extension args...
+	local name=$1 ext=$2; shift 2
+	mkdir -p "$OUT/$name"
+	timeout 600 "${RUNNER[@]}" "$GODOT" --path "$HERE" --rendering-driver vulkan --rendering-method "$METHOD" res://tests/live_scene.tscn \
+		-- --live-out="$OUT/$name/rec.$ext" --live-seconds=2 --live-size=320x180 "$@" > "$OUT/$name/log.txt" 2>&1
+	echo "case $name: exit $?"
+}
+live_case live_webp webp --live-fps=15
+live_case live_gif gif --live-fps=15
+if command -v ffmpeg > /dev/null; then
+	live_case live_mp4 mp4 --live-fps=30 --live-audio
+fi
 python3 -I "$HERE/tests/check.py" "$OUT"

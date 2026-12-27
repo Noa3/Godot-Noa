@@ -164,6 +164,7 @@ IridescentMaterial::IridescentMaterial() {
 
 static const char *skin_shader_code = R"GDSHADER(
 // Godot-Noa: shader of SkinMaterial (human skin).
+// Everything added after the first version is off by default (strength 0 or no texture), so existing materials look the same.
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx, sss_mode_skin;
 
@@ -179,12 +180,41 @@ uniform vec4 ao_tint : source_color = vec4(0.6, 0.2, 0.15, 1.0);
 uniform vec2 uv_scale = vec2(1.0, 1.0);
 
 group_uniforms pores;
+// Relief at three scales: the normal map above (wrinkles), these pore tiles, and a rotated finer copy (micro detail).
 uniform sampler2D detail_normal_texture : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float detail_scale : hint_range(1.0, 64.0, 0.1) = 16.0;
 uniform float detail_strength : hint_range(0.0, 2.0, 0.01) = 0.0;
+// Optional region tiles: round sparse pores on cheeks (the tile above), open pores on the nose, fine crossing lines on the
+// forehead. The region texture holds the weights (R nose, G forehead, B rest) in the UV layout of the head.
+uniform sampler2D detail_normal_nose : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_normal_forehead : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_region : filter_linear_mipmap, repeat_enable;
+uniform bool use_detail_regions = false;
+uniform float micro_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+
+group_uniforms specular_lobes;
+// Second specular lobe: the oily film on the skin. A narrow lobe on top of the broad one, strongest where the roughness texture
+// says the skin is smooth (nose, forehead) and broken up by the pores.
+uniform sampler2D roughness_texture : filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform float roughness_texture_weight : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float oil_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float oil_roughness : hint_range(0.02, 0.6, 0.01) = 0.22;
+uniform float oil_pore_breakup : hint_range(0.0, 1.0, 0.01) = 0.7;
+
+group_uniforms veins;
+// Veins and capillaries under the skin. R of the texture = veins, G = fine red capillaries. Veins absorb light, so they show
+// as a soft bluish-green shade (the subsurface blur softens it further), lift the surface a little and make it smoother.
+uniform sampler2D vein_texture : filter_linear_mipmap, repeat_enable, hint_default_black;
+uniform float vein_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform vec4 vein_color : source_color = vec4(0.62, 0.74, 0.80, 1.0);
+uniform float vein_relief : hint_range(0.0, 2.0, 0.01) = 0.5;
+uniform float vein_smoothing : hint_range(0.0, 1.0, 0.01) = 0.3;
+uniform float capillary_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 group_uniforms subsurface;
 uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.6;
+// Per region scattering: ears, nostrils and lips white (wide, red), cheeks and forehead grey. Also scales the thickness light
+// travels through for transmittance.
 uniform sampler2D sss_mask : filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform vec4 transmittance_color : source_color = vec4(0.85, 0.2, 0.12, 1.0);
 // Distance in cm at which light shining through falls to 37 percent (ears are about 0.5 cm thick). Needs a light with shadows.
@@ -194,29 +224,80 @@ uniform float transmittance_boost : hint_range(0.0, 1.0, 0.01) = 0.2;
 group_uniforms fuzz;
 uniform float fuzz : hint_range(0.0, 1.0, 0.01) = 0.25;
 
+vec3 skin_detail(vec2 uv) {
+	vec2 duv = uv * detail_scale;
+	vec3 d = texture(detail_normal_texture, duv).rgb * 2.0 - 1.0;
+	if (use_detail_regions) {
+		vec3 w = texture(detail_region, uv).rgb;
+		vec3 dn = texture(detail_normal_nose, duv).rgb * 2.0 - 1.0;
+		vec3 df = texture(detail_normal_forehead, duv).rgb * 2.0 - 1.0;
+		d = d * w.b + dn * w.r + df * w.g;
+	}
+	return d;
+}
+
 void fragment() {
 	vec2 uv = UV * uv_scale;
-	vec3 base = albedo.rgb * texture(albedo_texture, uv).rgb;
+	vec4 albedo_sample = texture(albedo_texture, uv);
+	vec3 base = albedo.rgb * albedo_sample.rgb;
 	float ao = texture(ao_texture, uv).r;
+
+	vec3 vein = vec3(0.0);
+	if (vein_strength > 0.0 || capillary_strength > 0.0) {
+		vein = texture(vein_texture, uv).rgb;
+		// Absorption below the skin: less red comes back, so the shade is cool and soft instead of a painted line.
+		base *= mix(vec3(1.0), vein_color.rgb, clamp(vein.r * vein_strength, 0.0, 1.0));
+		base *= mix(vec3(1.0), vec3(1.0, 0.62, 0.62), clamp(vein.g * capillary_strength, 0.0, 1.0));
+	}
 	// Cavities are not just darker, they are redder: blood shows through the thin skin there.
 	ALBEDO = base * mix(ao_tint.rgb, vec3(1.0), ao);
-	ROUGHNESS = roughness;
+
+	float rough = roughness;
+	float rough_sample = 0.5;
+	if (roughness_texture_weight > 0.0 || oil_strength > 0.0) {
+		rough_sample = texture(roughness_texture, uv).r;
+		rough = mix(roughness, rough_sample, roughness_texture_weight);
+	}
 	SPECULAR = specular;
 
 	vec3 n = texture(normal_texture, uv).rgb * 2.0 - 1.0;
+	float pore_depth = 0.0;
 	if (detail_strength > 0.0) {
 		// Pores and fine wrinkles: a second normal map at a small scale, added to the first.
-		vec3 d = texture(detail_normal_texture, UV * detail_scale).rgb * 2.0 - 1.0;
+		vec3 d = skin_detail(uv);
 		n = normalize(vec3(n.xy + d.xy * detail_strength, n.z));
+		pore_depth = clamp(length(d.xy) * 3.0, 0.0, 1.0);
+		if (micro_strength > 0.0) {
+			// Third scale: the same tile rotated and 3.7 times finer, so the pattern never repeats visibly.
+			vec2 m_uv = mat2(vec2(0.857, 0.515), vec2(-0.515, 0.857)) * (uv * detail_scale * 3.7);
+			vec3 m = texture(detail_normal_texture, m_uv).rgb * 2.0 - 1.0;
+			n = normalize(vec3(n.xy + m.xy * micro_strength * detail_strength, n.z));
+		}
 	}
+	if (vein_strength > 0.0 && vein_relief > 0.0) {
+		// Raised veins: normal from the slope of the mask, and a smoother surface on top of them.
+		vec2 e = 3.0 / vec2(textureSize(vein_texture, 0));
+		float gx = texture(vein_texture, uv + vec2(e.x, 0.0)).r - texture(vein_texture, uv - vec2(e.x, 0.0)).r;
+		float gy = texture(vein_texture, uv + vec2(0.0, e.y)).r - texture(vein_texture, uv - vec2(0.0, e.y)).r;
+		n = normalize(vec3(n.xy - vec2(gx, gy) * vein_relief * vein_strength * 0.8, n.z));
+		rough *= 1.0 - vein_smoothing * clamp(vein.r * vein_strength, 0.0, 1.0);
+	}
+	ROUGHNESS = rough;
 	NORMAL_MAP = n * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = normal_strength;
 
-	SSS_STRENGTH = sss_strength * texture(sss_mask, uv).r;
+	if (oil_strength > 0.0) {
+		float oily = clamp((0.55 - rough_sample) / 0.3, 0.0, 1.0);
+		CLEARCOAT = oil_strength * oily * (1.0 - oil_pore_breakup * pore_depth);
+		CLEARCOAT_ROUGHNESS = oil_roughness;
+	}
+
+	float region_sss = texture(sss_mask, uv).r;
+	SSS_STRENGTH = sss_strength * region_sss;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// Light that shines through thin parts. Only Forward+ has it (the Mobile shader does not compile with it).
 	SSS_TRANSMITTANCE_COLOR = transmittance_color;
-	SSS_TRANSMITTANCE_DEPTH = light_distance_cm * 0.0825; // The engine's depth is 8.25 times the distance in meters.
+	SSS_TRANSMITTANCE_DEPTH = light_distance_cm * 0.0825 * (0.5 + 0.5 * region_sss); // The engine's depth is 8.25 times the distance in meters.
 	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
 #endif
 

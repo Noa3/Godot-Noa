@@ -10,8 +10,9 @@
 # godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_area_light_check.gd
 extends SceneTree
 
-const ROWS := ["size_0.5", "size_1.5", "size_3.0", "raw_1.5"]
-const WALL_Z := -2.0
+# Row format: kind_size_distance_attenuation (kind size = normalized energy, raw = area_normalize_energy off).
+const ROWS := ["size_0.5_2_1", "size_1.5_2_1", "size_3.0_2_1", "raw_1.5_2_1", "size_1.5_1_1", "size_1.5_4_1", "size_1.5_1_2", "size_1.5_2_2", "size_1.5_4_2"]
+var _wall_z := -2.0
 const ENERGY := 1.0
 
 var _step := 0
@@ -22,6 +23,7 @@ var _results := {}
 var _frame_sum := {}
 var _frame_count := 0
 const AVERAGE_FRAMES := 32
+var _wall: MeshInstance3D
 
 func _initialize() -> void:
 	var cam := Camera3D.new()
@@ -30,7 +32,7 @@ func _initialize() -> void:
 	root.add_child(cam)
 	_light = AreaLight3D.new()
 	_light.light_energy = ENERGY
-	_light.omni_range = 50.0
+	_light.set_param(Light3D.PARAM_RANGE, 50.0) # the window (1 - (d/range)^4)^2 stays 1 here
 	_light.shadow_enabled = true
 	root.add_child(_light)
 	var we := WorldEnvironment.new()
@@ -51,7 +53,7 @@ func _initialize() -> void:
 	wm.roughness = 1.0
 	wm.metallic_specular = 0.0
 	wall.material_override = wm
-	wall.position = Vector3(0, 0, WALL_Z)
+	_wall = wall
 	root.add_child(wall)
 	# Half plane: covers x > 0 halfway between light and wall.
 	_occluder = MeshInstance3D.new()
@@ -59,7 +61,6 @@ func _initialize() -> void:
 	box.size = Vector3(6, 6, 0.02)
 	_occluder.mesh = box
 	_occluder.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY # casts the shadow, is not drawn
-	_occluder.position = Vector3(3.0, 0, WALL_Z * 0.5)
 	root.add_child(_occluder)
 
 # Form factor of a rectangle (half sizes a, b) seen from the point at height h above its corner.
@@ -68,15 +69,21 @@ func _corner_ff(a: float, b: float, h: float) -> float:
 	var sb := sqrt(b * b + h * h)
 	return (a / sa * atan(b / sa) + b / sb * atan(a / sb)) / (2.0 * PI)
 
-func _analytic(size: float, normalized: bool) -> float:
-	var ff := 4.0 * _corner_ff(size * 0.5, size * 0.5, -WALL_Z)
+func _analytic(size: float, normalized: bool, d: float) -> float:
+	var ff := 4.0 * _corner_ff(size * 0.5, size * 0.5, d)
 	var color := PI * ENERGY
 	if normalized:
 		color /= size * size
 	return color * ff
 
 func _apply(v: String) -> void:
-	var size := float(v.split("_")[1])
+	var parts := v.split("_")
+	var size := float(parts[1])
+	var d := float(parts[2])
+	_wall_z = -d
+	_wall.position = Vector3(0, 0, _wall_z)
+	_occluder.position = Vector3(3.0, 0, _wall_z * 0.5)
+	_light.set_param(Light3D.PARAM_ATTENUATION, float(parts[3]))
 	_light.area_size = Vector2(size, size)
 	_light.area_normalize_energy = not v.begins_with("raw")
 	_frame_sum.clear()
@@ -86,68 +93,81 @@ func _luma(c: Color) -> float:
 	var l := c.srgb_to_linear()
 	return l.r * 0.2126 + l.g * 0.7152 + l.b * 0.0722
 
+# Each row is rendered four times: raster and PT, each without and with the half plane (the penumbra is measured as the
+# occluded row divided by the free row, so the cosine falloff of the wall cancels).
 func _process(_d: float) -> bool:
-	if _step >= ROWS.size() * 2:
+	if _step >= ROWS.size() * 4:
 		_report()
 		quit()
 		return false
-	var v: String = ROWS[_step / 2]
-	var mode := 0 if _step % 2 == 0 else 2
+	var v: String = ROWS[_step / 4]
+	var mode := 0 if (_step / 2) % 2 == 0 else 2
+	var occluded := _step % 2 == 1
 	if _phase_frames == 0:
-		_apply(v)
+		if not occluded:
+			_apply(v)
+		_occluder.visible = occluded
+		_frame_sum.clear()
+		_frame_count = 0
 		RenderingServer.set_raytracing_mode(mode)
 	_phase_frames += 1
-	if _phase_frames < 6 or RenderingServer.get_rendering_not_ready_reasons() != 0 and _phase_frames < 3000:
-		return false
 	if _phase_frames < 30:
 		return false
 	var img := root.get_texture().get_image()
 	var w := img.get_width()
 	var h := img.get_height()
-	# Image row through the middle: the occluder edge (x = 0 in the plane of the light) shows on the wall at x = 0.
-	var cam: Camera3D = root.get_camera_3d()
-	var row: Array = []
+	var row: PackedFloat32Array = _frame_sum.get("row", PackedFloat32Array())
+	if row.is_empty():
+		row.resize(w)
 	for x in w:
-		row.append(_luma(img.get_pixel(x, h / 2)))
-	# Metres per pixel on the wall (vertical fov, square pixels).
-	var metres_per_pixel := 2.0 * (1.0 - WALL_Z) * tan(deg_to_rad(cam.fov * 0.5)) / float(h)
-	var centre := w / 2
-	var lit := 0.0
-	for x in range(centre - 6, centre - 1):
-		lit += row[x]
-	lit /= 5.0
-	# Penumbra: pixels (to the left of the occluder edge) between 90 % and 10 % of the lit value; x grows to the right.
-	var far_lit := 0.0
-	for x in range(centre - int(2.5 / metres_per_pixel), centre - int(2.0 / metres_per_pixel)):
-		far_lit += row[x]
-	far_lit /= float(int(2.5 / metres_per_pixel) - int(2.0 / metres_per_pixel))
-	var x90 := -1
-	var x10 := -1
-	for x in range(centre - int(2.5 / metres_per_pixel), centre + int(2.5 / metres_per_pixel)):
-		if x90 < 0 and row[x] < 0.9 * far_lit:
-			x90 = x
-		if x10 < 0 and row[x] < 0.1 * far_lit:
-			x10 = x
-	var width := (x10 - x90) * metres_per_pixel if x90 >= 0 and x10 >= 0 else -1.0
-	_frame_sum["lit"] = _frame_sum.get("lit", 0.0) + lit
-	_frame_sum["penumbra"] = _frame_sum.get("penumbra", 0.0) + width
+		row[x] += _luma(img.get_pixel(x, h / 2))
+	_frame_sum["row"] = row
 	_frame_count += 1
 	if _frame_count < AVERAGE_FRAMES:
 		return false
-	_results["%s/%d/lit" % [v, mode]] = _frame_sum["lit"] / _frame_count
-	_results["%s/%d/penumbra" % [v, mode]] = _frame_sum["penumbra"] / _frame_count
+	for x in w:
+		row[x] /= float(_frame_count)
+	_results["%s/%d/%d" % [v, mode, 1 if occluded else 0]] = row
 	_step += 1
 	_phase_frames = 0
 	return false
 
+func _metres_per_pixel(d: float) -> float:
+	var cam: Camera3D = root.get_camera_3d()
+	return 2.0 * (1.0 + d) * tan(deg_to_rad(cam.fov * 0.5)) / float(root.get_texture().get_height())
+
+# Width in metres of the 10 % to 90 % transition of occluded / free, left to right across the picture.
+func _penumbra(free: PackedFloat32Array, occ: PackedFloat32Array, d: float) -> float:
+	var centre := free.size() / 2
+	var mpp := _metres_per_pixel(d)
+	var x90 := -1
+	var x10 := -1
+	for x in range(centre - int(3.0 / mpp), centre + int(3.0 / mpp)):
+		var r := occ[x] / maxf(free[x], 0.00001)
+		if x90 < 0 and r < 0.9:
+			x90 = x
+		if x10 < 0 and r < 0.1:
+			x10 = x
+	return float(x10 - x90) * mpp if x90 >= 0 and x10 >= 0 else -1.0
+
 func _report() -> void:
-	print("%-9s %-9s %-9s %-9s %-9s %s" % ["row", "raster", "pt", "analytic", "pt/raster", "pt/analytic"])
+	print("row                lit raster  lit PT    analytic  analytic*d^(2-att)  PT/raster")
 	for v in ROWS:
-		var size := float(v.split("_")[1])
-		var analytic := _analytic(size, not v.begins_with("raw"))
-		var r: float = _results["%s/0/lit" % v]
-		var p: float = _results["%s/2/lit" % v]
-		print("%-9s lit      %.4f    %.4f    %.4f    %.2f %s   %.2f" % [v, r, p, analytic, p / maxf(r, 0.00001), "OK" if absf(p / maxf(r, 0.00001) - 1.0) <= 0.1 else "DIFFERS", p / maxf(analytic, 0.00001)])
-		var rw: float = _results["%s/0/penumbra" % v]
-		var pw: float = _results["%s/2/penumbra" % v]
-		print("%-9s penumbra %.3f m  %.3f m  expected about %.3f m  pt/raster %.2f %s" % [v, rw, pw, 0.8 * size, pw / maxf(rw, 0.0001), "OK" if rw > 0.0 and absf(pw / rw - 1.0) <= 0.25 else "DIFFERS"])
+		var parts: PackedStringArray = v.split("_")
+		var size := float(parts[1])
+		var d := float(parts[2])
+		var att := float(parts[3])
+		var analytic := _analytic(size, not v.begins_with("raw"), d)
+		var rfree: PackedFloat32Array = _results["%s/0/0" % v]
+		var pfree: PackedFloat32Array = _results["%s/2/0" % v]
+		var c := rfree.size() / 2
+		var r := 0.0
+		var p := 0.0
+		for x in range(c - 6, c - 1):
+			r += rfree[x] / 5.0
+			p += pfree[x] / 5.0
+		var ratio := p / maxf(r, 0.00001)
+		print("%-18s %.4f      %.4f    %.4f    %.4f              %.2f %s" % [v, r, p, analytic, analytic * pow(d, 2.0 - att), ratio, "OK" if absf(ratio - 1.0) <= 0.1 else "DIFFERS"])
+		var rw := _penumbra(rfree, _results["%s/0/1" % v], d)
+		var pw := _penumbra(pfree, _results["%s/2/1" % v], d)
+		print("%-18s penumbra raster %.3f m  PT %.3f m  (about 0.8 * size = %.2f m)  PT/raster %.2f" % [v, rw, pw, 0.8 * size, pw / rw if rw > 0.0 else -1.0])

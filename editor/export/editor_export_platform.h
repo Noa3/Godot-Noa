@@ -135,6 +135,7 @@ public:
 	static bool _store_header(Ref<FileAccess> p_fd, bool p_enc, bool p_sparse, uint64_t &r_file_base_ofs, uint64_t &r_dir_base_ofs, const String &p_salt);
 	static bool _wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size);
 	static void _compress_pending_file(void *p_userdata, uint32_t p_index);
+	static Vector<int64_t> _plan_chunks(const String &p_path, const Vector<uint8_t> &p_data);
 	static Error _write_pack_entry(const Ref<EditorExportPreset> &p_preset, PackData *pd, const SaveFileInfo &p_info, const String &p_simplified_path, const Vector<uint8_t> &p_data, const Vector<uint8_t> *p_stored);
 	static Error _flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd);
 	void _report_pack_sizes(const PackData &p_pack_data);

@@ -57,6 +57,9 @@
 // Files of 1 MiB and more: split (256 KiB each) into independent Zstandard frames, unpacked on demand and in parallel. After the
 // header: chunk size (uint32), chunk count (uint32), the packed size of every chunk (uint32 each), the chunks.
 #define PACK_COMPRESSED_METHOD_ZSTD_CHUNKED 2
+// Like method 2, but the chunks have different sizes (textures: one chunk run per mip level). After the header:
+// chunk count (uint32), then for every chunk its unpacked size and packed size (uint32 each), then the chunks.
+#define PACK_COMPRESSED_METHOD_ZSTD_CHUNKS 3
 #define PACK_COMPRESSED_HEADER_SIZE 16
 
 enum PackFlags {
@@ -209,7 +212,9 @@ class FileAccessPack : public FileAccess {
 	bool in_memory = false;
 	// A big compressed file is read in chunks: only the chunks a read touches are unpacked.
 	bool chunked = false;
-	uint32_t chunk_size = 0;
+	uint32_t chunk_size = 0; // Method 2 only; method 3 fills chunk_start/chunk_length instead.
+	Vector<uint64_t> chunk_start; // Where every chunk starts in the unpacked file.
+	Vector<uint32_t> chunk_length; // Unpacked size of every chunk.
 	Vector<uint32_t> chunk_packed; // Packed size of every chunk.
 	Vector<uint64_t> chunk_offset; // Where every chunk starts, counted from chunk_data_base in the (decrypted) pack file.
 	uint64_t chunk_data_base = 0;

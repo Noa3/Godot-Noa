@@ -8918,6 +8918,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;
+	settings["rendering/lights_and_shadows/area_light/shadow_penumbra_from_size"] = true;
 	settings["rendering/reflections/specular_occlusion/relative_to_environment"] = true;
 	settings["rendering/reflections/specular_dfg/height_correlated"] = true;
 	settings["rendering/shading/burley_diffuse/energy_conserving"] = true;

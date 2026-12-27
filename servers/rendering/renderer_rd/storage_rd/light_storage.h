@@ -478,6 +478,10 @@ public:
 	// How many lightmaps (LightmapGI nodes) can be drawn with baked light at the same time.
 	static uint32_t get_max_visible_lightmaps(uint32_t p_capacity);
 
+	// The lightmap instances to draw: all of them in their order when they fit, otherwise the ones nearest to the
+	// camera (distance to the baked bounds, 0 inside), so that only far parts of a level lose their baked light.
+	void select_nearest_lightmaps(const PagedArray<RID> &p_lightmaps, const Vector3 &p_camera_position, uint32_t p_max, LocalVector<RID> &r_selected);
+
 	LightStorage();
 	virtual ~LightStorage();
 

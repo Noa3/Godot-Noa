@@ -2162,6 +2162,38 @@ uint32_t LightStorage::get_max_visible_lightmaps(uint32_t p_capacity) {
 	return wanted;
 }
 
+void LightStorage::select_nearest_lightmaps(const PagedArray<RID> &p_lightmaps, const Vector3 &p_camera_position, uint32_t p_max, LocalVector<RID> &r_selected) {
+	r_selected.clear();
+	if (p_lightmaps.size() <= p_max) {
+		for (uint32_t i = 0; i < p_lightmaps.size(); i++) {
+			r_selected.push_back(p_lightmaps[i]);
+		}
+		return;
+	}
+
+	struct Candidate {
+		real_t distance_squared;
+		RID instance;
+		bool operator<(const Candidate &p_other) const {
+			if (distance_squared != p_other.distance_squared) {
+				return distance_squared < p_other.distance_squared;
+			}
+			return instance.get_id() < p_other.instance.get_id(); // Culling order is not stable; keep the pick steady.
+		}
+	};
+	LocalVector<Candidate> candidates;
+	for (uint32_t i = 0; i < p_lightmaps.size(); i++) {
+		const RID instance = p_lightmaps[i];
+		const AABB bounds = lightmap_instance_get_transform(instance).xform(lightmap_get_aabb(lightmap_instance_get_lightmap(instance)));
+		const Vector3 nearest = p_camera_position.clamp(bounds.position, bounds.position + bounds.size);
+		candidates.push_back({ nearest.distance_squared_to(p_camera_position), instance });
+	}
+	candidates.sort();
+	for (uint32_t i = 0; i < p_max; i++) {
+		r_selected.push_back(candidates[i].instance);
+	}
+}
+
 void LightStorage::lightmap_set_textures(RID p_lightmap, RID p_light, bool p_uses_spherical_haromics) {
 	TextureStorage *texture_storage = TextureStorage::get_singleton();
 

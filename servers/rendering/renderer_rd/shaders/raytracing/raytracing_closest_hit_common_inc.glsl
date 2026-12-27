@@ -832,14 +832,15 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 		// Glass: a smooth dielectric. The path reflects with the Fresnel probability and otherwise refracts through
 		// the surface (total internal reflection reflects). Entering tints the light with the albedo, leaving does not,
 		// so a closed shape is tinted once; thin shells tint once per pass.
-		vec3 Ng = h.geometry_normal;
+		// Orient the normal against the ray: inside the glass the geometric normal points away from the ray.
+		vec3 incident = -V;
+		vec3 Ng = dot(h.geometry_normal, incident) < 0.0 ? h.geometry_normal : -h.geometry_normal;
 		bool entering = h.is_front_face;
 		float eta = entering ? 1.0 / material.glassIor : material.glassIor;
 		float cos_i = clamp(dot(Ng, V), 0.0, 1.0);
 		float f0g = (material.glassIor - 1.0) / (material.glassIor + 1.0);
 		f0g *= f0g;
 		float fresnel = f0g + (1.0 - f0g) * pow(1.0 - cos_i, 5.0);
-		vec3 incident = -V;
 		vec3 refracted = refract(incident, Ng, eta);
 		bool reflect_path = dot(refracted, refracted) < 1e-6 || rand(ps.rng_state) < fresnel;
 		ps.packed_bounces_flags = inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;

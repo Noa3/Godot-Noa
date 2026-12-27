@@ -4193,6 +4193,9 @@ static RTSurfaceGroupKey _rt_member_key(const RTPlanGroup &p_group, const RTPlan
 }
 
 static RSE::CullMode _rt_cull_mode(const SceneShaderForwardClustered::ShaderData *p_shader) {
+	if (p_shader && p_shader->rt_is_glass()) {
+		return RSE::CULL_MODE_DISABLED; // Light inside solid glass must hit its inner side to leave it.
+	}
 	return p_shader ? p_shader->rt_cull_mode() : RSE::CULL_MODE_BACK;
 }
 

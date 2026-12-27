@@ -49,6 +49,28 @@ nasse Haut ist dunkler), ein Clear-Coat-Anteil für den scharfen Glanz und aus R
 - **Mobile und Compatibility**: dieselbe Karte, ein Zugriff, keine Ableitungen: das ist schon die billige Fassung. Zusätzlich lassen sich
   Perlen unter einer Größe weglassen und die Karte mit weniger Auflösung (1024) fahren.
 
+### Geschwindigkeit (Cloud, Software-Vulkan, Gesichtsausschnitt, 9 s Simulation)
+
+Die Simulation läuft im physikalischen Prozess (0,4 bis 0,7 ms je Schritt). Das Zeichnen der Wasserkappen läuft auf einem
+Arbeits-Thread (WorkerThreadPool) mit einer Kopie von Perlen und Tropfen; der Hauptthread lädt nur noch die fertige Karte hoch.
+Perlen werden über ein Zellengitter verschmolzen und von Tropfen eingesammelt (vorher Paare). Die Ausgabekarte bleibt stehen,
+nur die zuvor nassen Texel und die neuen Spurtexel werden zurückgesetzt. Nach dem Hochladen gibt das Bild den Puffer wieder frei,
+sonst würde der nächste Aufbau 16 bis 64 MB kopieren.
+
+| Karte | Aufbau (Worker) | Upload (Hauptthread) | Simulation je Schritt |
+|---|---|---|---|
+| 1024 | 12 ms | 1,2 ms | 0,4 ms |
+| 2048 | 27 ms | 6 ms | 0,7 ms |
+| 4096 | 57 ms | 29 ms | 0,7 ms |
+
+Vorher (alles auf dem Hauptthread): 1024: 34 ms, 2048: 65 + 6 ms, 4096: 139 + 30 ms. Ganzer Kopf, 4096, 10 s im Voraus berechnet:
+34 s, jetzt 7,5 s. Hauptthread-Kosten im laufenden Betrieb: 2048 etwa 7 ms je Aktualisierung (20 Hz), 4096 etwa 30 ms
+(dort lohnt eine geringere Aktualisierungsrate).
+`get_statistics()` liefert zusätzlich `avg_step_ms`, `avg_compose_ms`, `avg_upload_ms`.
+
+Streifen: Perlen und Drüsen werden nicht mehr dort gesetzt, wo das UV2-Layout gestreckt ist (Verhältnis der Texelachsen über 1,8),
+weil sie dort als kurze Striche erscheinen.
+
 ## Pfadverfolgung
 
 Der Trefferschatten liest dieselbe Karte: Rauheit = mix(Rauheit, 0,04, nass), Albedo * (1 - 0,18 * nass), Normale aus R, G, dazu den

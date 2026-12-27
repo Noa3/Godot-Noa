@@ -34,6 +34,8 @@
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
+#include "core/object/worker_thread_pool.h"
+#include "core/os/os.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/resources/mesh.h"
 
@@ -100,6 +102,16 @@ Vector2 SkinSweat::_local_scale(const Vector2 &p) const {
 	return Vector2(tu[t].length(), tv[t].length()) / (float(size) * mm_per_texel);
 }
 
+// Where the layout is stretched (the skin turns away from the projection), beads would show as dashes: keep them off.
+bool SkinSweat::_spot_ok(const Vector2 &p) const {
+	int t = _find_tri(p / float(size));
+	if (t < 0) {
+		return false;
+	}
+	float lu = tu[t].length(), lv = tv[t].length();
+	return MAX(lu, lv) < 1.8f * MIN(lu, lv);
+}
+
 float SkinSweat::_hash(int x, int y) const {
 	uint32_t h = (uint32_t(x) * 374761393u + uint32_t(y) * 668265263u) & 0x7fffffffu;
 	h = ((h ^ (h >> 13)) * 1274126177u) & 0x7fffffffu;
@@ -124,7 +136,7 @@ void SkinSweat::_add_beads(int p_count) {
 	while (added < p_count && tries < p_count * 6) {
 		tries++;
 		Vector2 p(Math::lerp(8.0f, size - 8.0f, _rand()), Math::lerp(8.0f, size - 8.0f, _rand()));
-		if (_rand() > _lookup(rate_map, p) || _find_tri(p / float(size)) < 0) {
+		if (_rand() > _lookup(rate_map, p) || !_spot_ok(p)) {
 			continue;
 		}
 		Bead b;
@@ -151,7 +163,7 @@ void SkinSweat::_add_glands() {
 		tries++;
 		Vector2 p(Math::lerp(8.0f, size - 8.0f, _rand()), Math::lerp(8.0f, size - 8.0f, _rand()));
 		float rate = _lookup(rate_map, p);
-		if (_rand() > rate * rate || _find_tri(p / float(size)) < 0) {
+		if (_rand() > rate * rate || !_spot_ok(p)) {
 			continue;
 		}
 		Bead b;
@@ -182,43 +194,57 @@ void SkinSweat::_stamp_trail(const Vector2 &p, float r_px) {
 				if (trail[o + 3] < a) {
 					trail[o + 3] = a;
 					trail[o + 2] = tb;
+					trail_dirty.push_back(y * size + x);
 				}
 			}
 		}
 	}
 }
 
+// Grid of the beads (cells of CELL texels, linked lists): used for merging and for drops that swallow beads.
+void SkinSweat::_build_bead_grid() {
+	cell_cols = size / CELL + 2;
+	cell_head.resize(size_t(cell_cols) * cell_cols);
+	for (uint32_t i = 0; i < cell_head.size(); i++) {
+		cell_head[i] = -1;
+	}
+	bead_next.resize(beads.size());
+	bead_dead.resize(beads.size());
+	for (uint32_t i = 0; i < beads.size(); i++) {
+		int c = int(beads[i].pos.y / CELL) * cell_cols + int(beads[i].pos.x / CELL);
+		bead_next[i] = cell_head[c];
+		cell_head[c] = i;
+		bead_dead[i] = 0;
+	}
+}
+
+void SkinSweat::_remove_dead_beads() {
+	uint32_t w = 0;
+	for (uint32_t i = 0; i < beads.size(); i++) {
+		if (i >= bead_dead.size() || !bead_dead[i]) {
+			beads[w++] = beads[i];
+		}
+	}
+	beads.resize(w);
+}
+
+// Beads that touch run into one.
 void SkinSweat::_merge_beads() {
-	// Beads that touch run into one (grid of 10 texel cells).
 	if (beads.size() < 2) {
 		return;
 	}
-	HashMap<int64_t, LocalVector<int>> cells;
-	auto key = [](int x, int y) { return (int64_t(x) << 32) ^ int64_t(uint32_t(y)); };
-	for (uint32_t i = 0; i < beads.size(); i++) {
-		cells[key(int(beads[i].pos.x / 10.0f), int(beads[i].pos.y / 10.0f))].push_back(i);
-	}
-	LocalVector<uint8_t> dead;
-	dead.resize(beads.size());
-	for (uint32_t i = 0; i < dead.size(); i++) {
-		dead[i] = 0;
-	}
+	_build_bead_grid();
 	bool any = false;
 	for (uint32_t i = 0; i < beads.size(); i++) {
-		if (dead[i]) {
+		if (bead_dead[i]) {
 			continue;
 		}
 		float ri = Math::pow(beads[i].mass, 1.0f / 3.0f) / mm_per_texel;
-		int cx = int(beads[i].pos.x / 10.0f), cy = int(beads[i].pos.y / 10.0f);
-		for (int gy = cy - 1; gy <= cy + 1; gy++) {
-			for (int gx = cx - 1; gx <= cx + 1; gx++) {
-				HashMap<int64_t, LocalVector<int>>::Iterator it = cells.find(key(gx, gy));
-				if (!it) {
-					continue;
-				}
-				for (uint32_t k = 0; k < it->value.size(); k++) {
-					uint32_t j = it->value[k];
-					if (j <= i || dead[j]) {
+		int cx = int(beads[i].pos.x / CELL), cy = int(beads[i].pos.y / CELL);
+		for (int gy = MAX(cy - 1, 0); gy <= cy + 1; gy++) {
+			for (int gx = MAX(cx - 1, 0); gx <= cx + 1; gx++) {
+				for (int j = cell_head[gy * cell_cols + gx]; j >= 0; j = bead_next[j]) {
+					if (uint32_t(j) <= i || bead_dead[j]) {
 						continue;
 					}
 					float rj = Math::pow(beads[j].mass, 1.0f / 3.0f) / mm_per_texel;
@@ -233,7 +259,7 @@ void SkinSweat::_merge_beads() {
 						beads[i].pos = pos;
 						beads[i].mass = mi + mj;
 						beads[i].gland = beads[i].gland || beads[j].gland;
-						dead[j] = 1;
+						bead_dead[j] = 1;
 						any = true;
 						ri = Math::pow(beads[i].mass, 1.0f / 3.0f) / mm_per_texel;
 					}
@@ -242,17 +268,12 @@ void SkinSweat::_merge_beads() {
 		}
 	}
 	if (any) {
-		uint32_t w = 0;
-		for (uint32_t i = 0; i < beads.size(); i++) {
-			if (!dead[i]) {
-				beads[w++] = beads[i];
-			}
-		}
-		beads.resize(w);
+		_remove_dead_beads();
 	}
 }
 
 void SkinSweat::_step(double dt, const Vector3 &p_down) {
+	uint64_t step_t0 = OS::get_singleton()->get_ticks_usec();
 	sim_time += dt;
 	// Glands feed their beads; a bead that is big enough lets go as a drop, but not all at once and not too many at a time.
 	float feed = float(dt) * (0.02f + 0.5f * amount * amount);
@@ -280,6 +301,7 @@ void SkinSweat::_step(double dt, const Vector3 &p_down) {
 		}
 	}
 	_merge_beads();
+	_build_bead_grid();
 
 	for (uint32_t d = 0; d < drops.size(); d++) {
 		Drop &dr = drops[d];
@@ -318,7 +340,7 @@ void SkinSweat::_step(double dt, const Vector3 &p_down) {
 				for (int q = 0; q < steps; q++) {
 					Vector2 sp = p.lerp(np, (q + 1.0f) / steps);
 					_stamp_trail(sp, trail_r);
-					if (_rand() < 0.05f * trail_r * mm_per_texel * 3.0f) {
+					if (_rand() < 0.05f * trail_r * mm_per_texel * 3.0f && _spot_ok(sp)) {
 						Vector2 side = Vector2(-dr.dir.y, dr.dir.x) * Math::lerp(-1.6f, 1.6f, _rand()) * trail_r;
 						Bead b;
 						b.pos = sp + side;
@@ -336,14 +358,16 @@ void SkinSweat::_step(double dt, const Vector3 &p_down) {
 		Vector2 q = dr.pos;
 		if (r < 1.9f * 0.95f) {
 			float reach = (r * 1.05f + 0.1f) / mm_per_texel;
-			uint32_t j = 0;
-			while (j < beads.size()) {
-				if (!beads[j].gland && beads[j].pos.distance_squared_to(q) < reach * reach) {
-					m += beads[j].mass;
-					beads[j] = beads[beads.size() - 1];
-					beads.resize(beads.size() - 1);
-				} else {
-					j++;
+			int cx0 = MAX(int((q.x - reach) / CELL), 0), cx1 = MIN(int((q.x + reach) / CELL), cell_cols - 1);
+			int cy0 = MAX(int((q.y - reach) / CELL), 0), cy1 = MIN(int((q.y + reach) / CELL), cell_cols - 1);
+			for (int gy = cy0; gy <= cy1; gy++) {
+				for (int gx = cx0; gx <= cx1; gx++) {
+					for (int j = cell_head[gy * cell_cols + gx]; j >= 0; j = bead_next[j]) {
+						if (!bead_dead[j] && !beads[j].gland && beads[j].pos.distance_squared_to(q) < reach * reach) {
+							m += beads[j].mass;
+							bead_dead[j] = 1;
+						}
+					}
 				}
 			}
 		}
@@ -359,6 +383,7 @@ void SkinSweat::_step(double dt, const Vector3 &p_down) {
 		m -= 0.002f * float(dt);
 		dr.mass = m;
 	}
+	_remove_dead_beads();
 	uint32_t w = 0;
 	for (uint32_t d = 0; d < drops.size(); d++) {
 		if (drops[d].mass >= 0.03f) {
@@ -369,6 +394,8 @@ void SkinSweat::_step(double dt, const Vector3 &p_down) {
 	if (sim_time - time_origin > time_window * 0.9) {
 		_rebase();
 	}
+	t_step_us += OS::get_singleton()->get_ticks_usec() - step_t0;
+	n_step++;
 }
 
 // The wetting time is a byte in units of time_window; move the origin before it runs out, and dry what is older than the window.
@@ -387,6 +414,7 @@ void SkinSweat::_rebase() {
 		}
 	}
 	time_origin += sb / 255.0 * time_window;
+	out_ready = false;
 }
 
 // ---- water surface -----------------------------------------------------------------------------------------------------------
@@ -395,7 +423,6 @@ void SkinSweat::_rebase() {
 // running drop is longer and heavy at the front). Caps that touch are joined with a p-norm union, so they share one outline. The
 // normal comes from the gradient of the filtered height; beads of only a few texels fade to a flat surface that only shines.
 void SkinSweat::_cap(const Vector2 &p, float r_px, const Vector2 &dir0, float tail, float seed, float k) {
-	const float HP = 4.0f;
 	Vector2 sc = _local_scale(p);
 	Vector2 dir = Vector2(dir0.x * sc.x, dir0.y * sc.y).normalized();
 	float asp = 0.78f + 0.22f * Math::fposmod(seed * 7.3f, 1.0f);
@@ -409,6 +436,22 @@ void SkinSweat::_cap(const Vector2 &p, float r_px, const Vector2 &dir0, float ta
 	float irregular = CLAMP(0.3f - 0.025f * r_px, 0.07f, 0.3f);
 	float fade = CLAMP((r_px - 1.8f) / 2.0f, 0.0f, 1.0f);
 	float k0 = Math::sqrt(1.0f - k * k);
+	// The outline wobble only depends on the angle: tabulate it once per cap instead of three sines per texel.
+	const int WN = 64;
+	float wtab[WN + 1];
+	for (int i = 0; i <= WN; i++) {
+		float phi = (i / float(WN)) * Math::TAU - Math::PI;
+		wtab[i] = 1.0f + irregular * (Math::sin(2.0f * phi + ph1) + 0.8f * Math::sin(3.0f * phi + ph2) + 0.5f * Math::sin(5.0f * phi + ph3)) * 0.6f;
+	}
+	float wmin = 1e9f;
+	for (int i = 0; i <= WN; i++) {
+		wmin = MIN(wmin, wtab[i]);
+	}
+	float inner = a_front < a_back ? a_front : a_back;
+	float outer_u = (a_back > a_front ? a_back : a_front);
+	float reject2 = (outer_u * 1.4f) * (outer_u * 1.4f);
+	(void)inner;
+	(void)wmin;
 	for (int y = y0; y <= y1; y++) {
 		float dy = ((y + 0.5f) - p.y) * sc.y;
 		for (int x = x0; x <= x1; x++) {
@@ -416,14 +459,20 @@ void SkinSweat::_cap(const Vector2 &p, float r_px, const Vector2 &dir0, float ta
 			float sa = dx * dir.x + dy * dir.y;
 			float ta = -dx * dir.y + dy * dir.x;
 			float a = sa >= 0.0f ? a_front : a_back;
+			if (sa * sa + ta * ta > reject2) {
+				continue;
+			}
 			float phi = Math::atan2(ta, sa);
-			float wob = 1.0f + irregular * (Math::sin(2.0f * phi + ph1) + 0.8f * Math::sin(3.0f * phi + ph2) + 0.5f * Math::sin(5.0f * phi + ph3)) * 0.6f;
+			float ft = (phi + Math::PI) * (WN / Math::TAU);
+			int fi = MIN(int(ft), WN - 1);
+			float wob = wtab[fi] + (wtab[fi + 1] - wtab[fi]) * (ft - fi);
 			float u = sa / (a * wob), v = ta / (b * wob);
 			float rho2 = u * u + v * v;
 			if (rho2 < 1.0f) {
 				float h = b * (Math::sqrt(1.0f - rho2 * k * k) - k0) / k;
 				int o = y * size + x;
-				hsum[o] += Math::pow(h, HP);
+				float h2 = h * h;
+				hsum[o] += h2 * h2;
 				hfade[o] = MAX(hfade[o], fade);
 				hsx[o] = sc.x;
 				hsy[o] = sc.y;
@@ -439,22 +488,55 @@ void SkinSweat::_cap(const Vector2 &p, float r_px, const Vector2 &dir0, float ta
 	}
 }
 
-void SkinSweat::_compose(Vector<uint8_t> &r_out) {
+void SkinSweat::_compose_prepare() {
+	uint64_t t0 = OS::get_singleton()->get_ticks_usec();
+	if (!out_ready || out_buf.size() != int(trail.size())) {
+		out_buf.resize(trail.size());
+		memcpy(out_buf.ptrw(), trail.ptr(), trail.size());
+		water_prev.clear();
+		trail_dirty.clear();
+		out_ready = true;
+	}
+	uint8_t *buf = out_buf.ptrw();
+	// Only what changed: texels that held water last time and texels the trail layer wrote since go back to the trail.
+	for (uint32_t i = 0; i < water_prev.size(); i++) {
+		memcpy(buf + water_prev[i] * 4, trail.ptr() + water_prev[i] * 4, 4);
+	}
+	for (uint32_t i = 0; i < trail_dirty.size(); i++) {
+		memcpy(buf + trail_dirty[i] * 4, trail.ptr() + trail_dirty[i] * 4, 4);
+	}
+	trail_dirty.clear();
+	water_prev.clear();
 	touched.clear();
-	memcpy(r_out.ptrw(), trail.ptr(), trail.size());
-	uint8_t *buf = r_out.ptrw();
-	int tb = CLAMP(int((sim_time - time_origin) / time_window * 255.0), 0, 255);
-	for (uint32_t k = 0; k < beads.size(); k++) {
-		float rpx = MAX(Math::pow(beads[k].mass, 1.0f / 3.0f) / mm_per_texel, 1.2f);
-		float sd = Math::fposmod(beads[k].pos.x * 0.137f + beads[k].pos.y * 0.071f, 1.0f);
-		_cap(beads[k].pos, rpx, Vector2::from_angle(sd * 6.2831f * 3.0f), 0.0f, sd, 0.45f);
+	snap_tb = CLAMP(int((sim_time - time_origin) / time_window * 255.0), 0, 255);
+	snap_time = sim_time - time_origin;
+	snap_beads = beads;
+	snap_drops = drops;
+	t_compose_us += OS::get_singleton()->get_ticks_usec() - t0;
+}
+
+// Draws the water of the snapshot into the output buffer; touches nothing the simulation writes, so it can run on a worker thread.
+void SkinSweat::_compose_work() {
+	uint64_t t0 = OS::get_singleton()->get_ticks_usec();
+	uint8_t *buf = out_buf.ptrw();
+	int tb = snap_tb;
+	for (uint32_t k = 0; k < snap_beads.size(); k++) {
+		float rpx = MAX(Math::pow(snap_beads[k].mass, 1.0f / 3.0f) / mm_per_texel, 1.2f);
+		float sd = Math::fposmod(snap_beads[k].pos.x * 0.137f + snap_beads[k].pos.y * 0.071f, 1.0f);
+		_cap(snap_beads[k].pos, rpx, Vector2::from_angle(sd * 6.2831f * 3.0f), 0.0f, sd, 0.45f);
 	}
-	for (uint32_t k = 0; k < drops.size(); k++) {
-		float rpx = MAX(Math::pow(drops[k].mass, 1.0f / 3.0f) / mm_per_texel, 2.0f);
-		float tail = CLAMP(drops[k].vel / 7.0f, 0.0f, 1.0f);
-		_cap(drops[k].pos, rpx, drops[k].dir, tail, drops[k].seed, 0.5f);
+	for (uint32_t k = 0; k < snap_drops.size(); k++) {
+		float rpx = MAX(Math::pow(snap_drops[k].mass, 1.0f / 3.0f) / mm_per_texel, 2.0f);
+		float tail = CLAMP(snap_drops[k].vel / 7.0f, 0.0f, 1.0f);
+		_cap(snap_drops[k].pos, rpx, snap_drops[k].dir, tail, snap_drops[k].seed, 0.5f);
 	}
-	auto height = [&](int o) { return hsum[o] > 0.0f ? Math::pow(hsum[o], 0.25f) : 0.0f; };
+	// p-norm union (p = 4): height = (sum of heights^4)^(1/4); computed once per texel, then the gradient reads it
+	for (uint32_t i = 0; i < touched.size(); i++) {
+		int o = touched[i];
+		float v = hsum[o];
+		hh[o] = v > 0.0f ? Math::sqrt(Math::sqrt(v)) : 0.0f;
+	}
+	auto height = [&](int o) { return hh[o]; };
 	for (uint32_t i = 0; i < touched.size(); i++) {
 		int o = touched[i];
 		int x = o % size, y = o / size;
@@ -471,14 +553,34 @@ void SkinSweat::_compose(Vector<uint8_t> &r_out) {
 			buf[q + 1] = CLAMP(128 + int(gy / hsy[o] * 127.0f * f * 1.6f), 0, 255);
 			buf[q + 2] = tb;
 			buf[q + 3] = 255;
+			water_prev.push_back(o);
 		}
 	}
 	for (uint32_t i = 0; i < touched.size(); i++) {
 		int o = touched[i];
 		hsum[o] = 0.0f;
+		hh[o] = 0.0f;
 		hfade[o] = 0.0f;
 		hmark[o] = 0;
 	}
+	t_compose_us += OS::get_singleton()->get_ticks_usec() - t0;
+	n_compose++;
+}
+
+void SkinSweat::_compose() {
+	_compose_prepare();
+	_compose_work();
+}
+
+void SkinSweat::_wait_compose() {
+	if (compose_pending) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(compose_task);
+		compose_pending = false;
+	}
+}
+
+void SkinSweat::_compose_task_static(void *p_self) {
+	static_cast<SkinSweat *>(p_self)->_compose_work();
 }
 
 // ---- node --------------------------------------------------------------------------------------------------------------------
@@ -516,6 +618,7 @@ void SkinSweat::_load_mask(const Ref<Texture2D> &p_tex, LocalVector<uint8_t> &r_
 }
 
 bool SkinSweat::_setup() {
+	_wait_compose();
 	MeshInstance3D *mi = _get_target();
 	if (!mi || mi->get_mesh().is_null() || surface < 0 || surface >= mi->get_mesh()->get_surface_count()) {
 		return false;
@@ -577,7 +680,7 @@ bool SkinSweat::_setup() {
 		tn[t] = e1.cross(e2).normalized();
 		float lu = tu[t].length() / size, lv = tv[t].length() / size;
 		// Stretched or coarse parts of the layout are treated as no skin: a bead would be smeared there.
-		if (MAX(lu, lv) > 4.0f * MIN(lu, lv) || MAX(lu, lv) > 0.4f) {
+		if (MAX(lu, lv) > 4.0f * MIN(lu, lv) || MAX(lu, lv) > 0.4f * 4096.0f / size) {
 			bad[t] = 1;
 			continue;
 		}
@@ -607,11 +710,13 @@ bool SkinSweat::_setup() {
 	}
 	hsum.resize(size_t(size) * size);
 	hfade.resize(hsum.size());
+	hh.resize(hsum.size());
 	hsx.resize(hsum.size());
 	hsy.resize(hsum.size());
 	hmark.resize(hsum.size());
 	for (uint32_t i = 0; i < hsum.size(); i++) {
 		hsum[i] = 0.0f;
+		hh[i] = 0.0f;
 		hfade[i] = 0.0f;
 		hsx[i] = hsy[i] = 1.0f;
 		hmark[i] = 0;
@@ -621,37 +726,73 @@ bool SkinSweat::_setup() {
 	drops.clear();
 	sim_time = 0.0;
 	time_origin = 0.0;
+	t_step_us = t_compose_us = t_upload_us = 0;
+	n_step = n_compose = n_upload = 0;
+	trail_dirty.clear();
+	water_prev.clear();
 	rng.seed(seed_value);
 	_add_glands();
-	Vector<uint8_t> blank;
-	blank.resize(size_t(size) * size * 4);
-	_compose(blank);
-	image = Image::create_from_data(size, size, false, Image::FORMAT_RGBA8, blank);
+	out_ready = false;
+	_compose();
+	image = Image::create_from_data(size, size, false, Image::FORMAT_RGBA8, out_buf);
 	texture = ImageTexture::create_from_image(image);
+	image->set_data(1, 1, false, Image::FORMAT_RGBA8, Vector<uint8_t>({ 0, 0, 0, 0 }));
 	started = true;
 	target_id = mi->get_instance_id();
 	_update_texture();
 	return true;
 }
 
-void SkinSweat::_update_texture() {
+// Hands a finished buffer to the GPU and points the material at it.
+void SkinSweat::_upload() {
 	MeshInstance3D *mi = _get_target();
 	if (!mi || texture.is_null()) {
 		return;
 	}
-	Vector<uint8_t> out;
-	out.resize(size_t(size) * size * 4);
-	_compose(out);
-	image->set_data(size, size, false, Image::FORMAT_RGBA8, out);
+	uint64_t t0 = OS::get_singleton()->get_ticks_usec();
+	image->set_data(size, size, false, Image::FORMAT_RGBA8, out_buf);
 	texture->update(image);
+	// Let go of the image's reference to the buffer, so that the next compose writes in place instead of copying all of it.
+	image->set_data(1, 1, false, Image::FORMAT_RGBA8, Vector<uint8_t>({ 0, 0, 0, 0 }));
+	t_upload_us += OS::get_singleton()->get_ticks_usec() - t0;
+	n_upload++;
 	Ref<SkinMaterial> mat = mi->get_active_material(surface);
 	if (mat.is_valid()) {
 		mat->set_sweat_enabled(true);
 		mat->set_shader_parameter("sweat_map", texture);
-		mat->set_shader_parameter("sweat_time", sim_time - time_origin);
+		mat->set_shader_parameter("sweat_time", snap_time);
 		mat->set_shader_parameter("sweat_time_window", time_window);
 		mat->set_shader_parameter("sweat_dry_time", dry_time);
 	}
+}
+
+// Synchronous: compose and upload now (setup, simulate()).
+void SkinSweat::_update_texture() {
+	_wait_compose();
+	if (!_get_target() || texture.is_null()) {
+		return;
+	}
+	_compose();
+	_upload();
+}
+
+// Running in the scene: the water is drawn on a worker thread while the simulation goes on; the main thread only uploads.
+void SkinSweat::_update_texture_async() {
+	if (compose_pending) {
+		if (!WorkerThreadPool::get_singleton()->is_task_completed(compose_task)) {
+			return;
+		}
+		_wait_compose();
+		if (out_ready) {
+			_upload();
+		}
+	}
+	if (!_get_target() || texture.is_null()) {
+		return;
+	}
+	_compose_prepare();
+	compose_task = WorkerThreadPool::get_singleton()->add_native_task(&SkinSweat::_compose_task_static, this, true, "SkinSweat compose");
+	compose_pending = true;
 }
 
 void SkinSweat::simulate(float p_seconds) {
@@ -673,6 +814,7 @@ void SkinSweat::simulate(float p_seconds) {
 }
 
 void SkinSweat::reset() {
+	_wait_compose();
 	started = false;
 	if (is_inside_tree() && !Engine::get_singleton()->is_editor_hint()) {
 		_setup();
@@ -694,6 +836,9 @@ Dictionary SkinSweat::get_statistics() const {
 	d["largest_drop_radius_mm"] = biggest;
 	d["time"] = sim_time;
 	d["mm_per_texel"] = mm_per_texel;
+	d["avg_step_ms"] = n_step ? t_step_us / 1000.0 / n_step : 0.0;
+	d["avg_compose_ms"] = n_compose ? t_compose_us / 1000.0 / n_compose : 0.0;
+	d["avg_upload_ms"] = n_upload ? t_upload_us / 1000.0 / n_upload : 0.0;
 	return d;
 }
 
@@ -717,9 +862,11 @@ void SkinSweat::_notification(int p_what) {
 			Vector3 down = mi->get_global_transform().basis.inverse().xform(Vector3(0, -1, 0)).normalized();
 			_step(dt, down);
 			since_update += dt;
-			if (since_update >= update_interval) {
-				since_update = 0.0;
-				_update_texture();
+			if (since_update >= update_interval || compose_pending) {
+				if (!compose_pending) {
+					since_update = 0.0;
+				}
+				_update_texture_async();
 			}
 		} break;
 	}
@@ -844,6 +991,10 @@ void SkinSweat::_bind_methods() {
 	BIND_ENUM_CONSTANT(MAP_SIZE_1024);
 	BIND_ENUM_CONSTANT(MAP_SIZE_2048);
 	BIND_ENUM_CONSTANT(MAP_SIZE_4096);
+}
+
+SkinSweat::~SkinSweat() {
+	_wait_compose();
 }
 
 SkinSweat::SkinSweat() {

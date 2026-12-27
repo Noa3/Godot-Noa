@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/math/random_pcg.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/templates/local_vector.h"
 #include "scene/3d/node_3d.h"
 #include "scene/resources/image_texture.h"
@@ -97,9 +98,25 @@ private:
 	LocalVector<uint8_t> rate_map, friction_map, trail;
 	LocalVector<Bead> beads;
 	LocalVector<Drop> drops;
-	LocalVector<float> hsum, hfade, hsx, hsy;
+	LocalVector<float> hsum, hfade, hsx, hsy, hh;
 	LocalVector<uint8_t> hmark;
 	LocalVector<int> touched;
+	// grid of the beads (merging, swallowing) and incremental output
+	static const int CELL = 12;
+	int cell_cols = 0;
+	LocalVector<int> cell_head, bead_next;
+	LocalVector<uint8_t> bead_dead;
+	Vector<uint8_t> out_buf;
+	bool out_ready = false;
+	LocalVector<int> trail_dirty, water_prev;
+	LocalVector<Bead> snap_beads;
+	LocalVector<Drop> snap_drops;
+	int snap_tb = 0;
+	double snap_time = 0.0;
+	bool compose_pending = false;
+	WorkerThreadPool::TaskID compose_task = WorkerThreadPool::INVALID_TASK_ID;
+	uint64_t t_step_us = 0, t_compose_us = 0, t_upload_us = 0;
+	int n_step = 0, n_compose = 0, n_upload = 0;
 	double sim_time = 0.0;
 	double time_origin = 0.0;
 	double since_update = 0.0;
@@ -120,10 +137,19 @@ private:
 	float _vnoise(float x, float y) const;
 	void _stamp_trail(const Vector2 &p, float r_px);
 	void _merge_beads();
+	void _build_bead_grid();
+	void _remove_dead_beads();
+	bool _spot_ok(const Vector2 &p) const;
 	void _add_glands();
 	void _add_beads(int p_count);
 	void _cap(const Vector2 &p, float r_px, const Vector2 &dir0, float tail, float seed, float k);
-	void _compose(Vector<uint8_t> &r_out);
+	void _compose();
+	void _compose_prepare();
+	void _compose_work();
+	void _wait_compose();
+	static void _compose_task_static(void *p_self);
+	void _upload();
+	void _update_texture_async();
 	void _step(double dt, const Vector3 &p_down_obj);
 	void _rebase();
 	void _load_mask(const Ref<Texture2D> &p_tex, LocalVector<uint8_t> &r_map, uint8_t p_default);
@@ -167,6 +193,7 @@ public:
 	Dictionary get_statistics() const;
 
 	SkinSweat();
+	~SkinSweat();
 };
 
 VARIANT_ENUM_CAST(SkinSweat::MapSize);

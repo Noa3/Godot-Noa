@@ -292,3 +292,24 @@ Custom hit groups ignore `light()`, so a shader whose look comes from its own li
 The strand direction is the direction in which `UV.y` grows on the hit triangle (root to tip when `tip_at_v_one`). The albedo is the `ALBEDO` of `fragment()`. A strand is lit from both sides, so light behind a ribbon is not cut off by the plane. `shadow_leak` mixes the shadow ray result with 1. Indirect light (bounces, ambient) is unchanged, like in the rasterizer, where `light()` only sees direct lights. Shaders without the render mode compile exactly as before: the lobe code is only added to hit groups that opt in.
 
 Check: `tools/godot-noa/raytracing_hair_check.gd` renders ribbons (wide band lit from the front, behind and the side, rolled, 1 to 128 coincident see-through strands, shadow leak) in both renderers and prints the PT/raster ratio per row.
+
+## Scene requests: a TLAS for other passes
+
+`servers/rendering/rt_scene_request.h` lets any pass (BBLight probes, the light baker) ask the renderer for the scene acceleration structure while path tracing is off. Nothing is built unless somebody asked in the last 4 frames; a request that is not renewed expires. The whole interface is part of the path tracer units, so `raytracing=no` removes it (the virtuals on `RendererSceneRender` then answer false and requesters keep their own path).
+
+```
+renderer->rt_scene_request(owner_id, RTSceneRequest{ layer_mask, gi_only, needs_materials, max_dynamic_update_interval, viewport });  // every frame you want it
+RTSceneInfo info; if (renderer->rt_scene_get_info(info)) { /* info.tlas, geometry_buffer, material_buffer, bindless_block */ }
+```
+
+- A request made in frame N is served in frame N (cull and build run in `_render_scene()` after the requester's own pass); `rt_scene_get_info()` returns the structure of the most recent build, so a pass running before the build in the same frame sees the previous frame's structure. Several requesters are merged: layer masks or-ed, `gi_only` only if all want it.
+- `layer_mask` selects instances by their layer mask; `gi_only` drops instances whose GI mode is disabled (neither baked nor dynamic), so hair, particles with GI disabled and excluded meshes are not in the structure. Shadow-caster bits are not requested separately: a request-only scene has no shadow groups for the path tracer.
+- `needs_materials` and `max_dynamic_update_interval` are accepted and ignored for now (always true and 1). The first means material tables and custom hit groups are still prepared, the second that every dynamic instance is refit every frame.
+- With path tracing on, the path tracer's own structure is used, with its own culling; requests do not apply.
+- Build cost is the same as the path tracer's build phases (capture draws and BLAS refits for dynamic instances, one TLAS rebuild).
+
+Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set belongs to the shader it is created for. The volumetric fog's ray query shadows are the working example (`render_raytracing_fog_shadows.cpp`, `volumetric_fog_ray_query_inc.glsl`): set 1 = TLAS (binding 0), `GeometryData[]` (1), `MaterialData[]` (2), a linear repeat sampler (3) plus the pass's own uniform buffer (4), set 2 = `bindless_block->create_uniform_set(shader, 2)`. BBLight's integrate shader, which already uses set 1 for the sky, can take the same buffers at any other set index.
+
+### Checking it without a requester
+
+`rendering/pathtracing/debug/scene_request_test` (default off) makes the renderer a requester itself and traces a 32x32 grid of rays downward from 50 m above the camera against the structure. It prints `RT scene request test: N of 1024 rays hit, mean distance ...` every 120 frames. `tools/godot-noa/raytracing_scene_request_timing.gd` turns it on and off for 100 and 1000 skinned instances and prints the GPU and CPU time per frame of both, plus the difference.

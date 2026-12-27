@@ -95,7 +95,7 @@ static func model() -> Dictionary:
 					{"value": 0, "offsets": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
 					{"value": 1, "offsets": [0.02, 0, 0, 0, -0.02, 0, 0, 0.05, 0, 0.05, 0, 0, 0, 0, 0, 0, 0, 0]}]}]},
 			{"id": "glow", "color": [1, 1, 0, 0.5], "width": 30, "height": 30, "order": 9,
-				"transform": {"x": 0, "y": -60}, "occlusion": {"by": "face", "parameter": "Size", "stops": []}},
+				"transform": {"x": 0, "y": -60}, "occlusion": {"by": ["face"], "parameter": "Size", "stops": [{"value": 0, "amount": 0}, {"value": 1, "amount": 1}]}},
 		],
 		"physics": [{"id": "hairspring", "input": {"parameter": "ParamAngleX", "weight": 1}, "output": {"parameter": "ParamHairSway", "scale": 1},
 				"mass": 1, "stiffness": 100, "damping": 8}],
@@ -292,7 +292,21 @@ func test_conversion() -> void:
 	if not r["ok"]:
 		return
 	var rep: Dictionary = r["report"]
-	check((rep["skipped"] as Array).any(func(s: String) -> bool: return "occlusion" in s), "occlusion is reported as not carried over")
+	check(not (rep["skipped"] as Array).any(func(s: String) -> bool: return "occlusion" in s), "occlusion is carried over: %s" % str(rep["skipped"]))
+	var glow := {}
+	for n: Dictionary in r["document"]["nodes"]:
+		if n["id"] == "glow":
+			glow = n
+	check(glow.get("occluded_by", []) == ["face"], "the glow is occluded by the face")
+	var bi := PuppeteerKeyShapes.find_binding(r["document"], "glow", "occlusion", ["Size"])
+	check(not bi.is_empty() and bi["values"] == [0.0, 1.0], "with a key shape on the Size slider")
+	# malformed occlusion data is reported, not crashed on
+	var broken := model()
+	for p: Dictionary in broken["parts"]:
+		if p["id"] == "glow":
+			p["occlusion"] = {"by": "face", "parameter": "Size", "stops": []}
+	var rb := PuppeteerIkiImport.import_model(broken)
+	check(rb["ok"] and (rb["report"]["skipped"] as Array).any(func(s: String) -> bool: return "occlusion" in s or "occluder" in s), "a malformed occlusion is reported")
 	check((rep["skipped"] as Array).any(func(s: String) -> bool: return "Chain physics" in s), "chain physics is reported as not carried over")
 	check((rep["approximated"] as Array).any(func(s: String) -> bool: return "Spring" in s), "spring physics is reported as approximated")
 	check(PuppeteerIkiImport.describe(rep).contains("Not carried over"), "the report text names what is missing")

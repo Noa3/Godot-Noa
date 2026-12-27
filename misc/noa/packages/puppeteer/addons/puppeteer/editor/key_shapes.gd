@@ -43,7 +43,7 @@ static func properties_of(node_type: String) -> PackedStringArray:
 	match node_type:
 		"part": return PackedStringArray(["translate", "rotate", "scale", "opacity"])
 		"warp", "curve": return PackedStringArray(["offsets"])
-		"mesh": return PackedStringArray(["offsets", "opacity", "draw_order"])
+		"mesh": return PackedStringArray(["offsets", "opacity", "draw_order", "occlusion"])
 	return PackedStringArray()
 
 
@@ -53,7 +53,7 @@ static func rest_value(property: String, node: Dictionary) -> Variant:
 		"translate": return [0.0, 0.0]
 		"scale": return [1.0, 1.0]
 		"rotate", "draw_order": return 0.0
-		"opacity": return 1.0
+		"opacity", "occlusion": return 1.0
 		"offsets":
 			var count := 0
 			if node["type"] == "mesh":

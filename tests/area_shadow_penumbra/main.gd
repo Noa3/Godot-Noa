@@ -51,7 +51,7 @@ func _setup() -> void:
 	bm.subdivide_depth = 48
 	plate.mesh = bm
 	plate.position = Vector3(-2, 1.5, 0)
-	plate.transparency = 1.0 # invisible to the camera, still in the shadow map
+	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY # invisible to the camera, still in the shadow map (instance transparency is Forward+ only)
 	add_child(plate)
 	cam = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL

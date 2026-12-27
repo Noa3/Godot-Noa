@@ -165,6 +165,10 @@ struct MaterialData {
 	uint heightmap_flip; // fp16x2.
 	uint heightmap_layers; // Deep parallax: min layers in the low 16 bits, max layers in the high 16 bits.
 	uint detail_blend_mode; // 0 mix, 1 add, 2 sub, 3 mul.
+	float rim; // BaseMaterial3D rim, 0 = off.
+	float rim_tint;
+	float rim_padding0;
+	float rim_padding1;
 };
 
 // Bindless index of a MaterialData *_texture.

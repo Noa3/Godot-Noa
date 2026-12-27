@@ -526,6 +526,18 @@ float lights_clearcoat_specular(MaterialProperties material, vec3 L, vec3 V, out
 	return Dr * Gr * Fr * ccNdotL;
 }
 
+// Rim light (BaseMaterial3D rim): the rasterizer adds it to the diffuse light of every light, independent of NdotL,
+// strongest where the surface turns away from the viewer; rough surfaces get a wide soft rim, smooth ones a thin edge.
+vec3 lights_rim_diffuse(MaterialProperties material, vec3 N, vec3 V) {
+	if (material.rim <= 0.0) {
+		return vec3(0.0);
+	}
+	float NdotV = max(dot(N, V), 1e-4);
+	float rim_light = pow(max(1e-4, 1.0 - NdotV), max(0.0, (1.0 - material.roughness) * 16.0));
+	vec3 diffuse_albedo = baseColorToDiffuseReflectance(material.baseColor, material.metalness);
+	return rim_light * material.rim * mix(vec3(1.0), material.baseColor, material.rimTint) * diffuse_albedo;
+}
+
 // Unweighted contribution of one omni or spot light, one shadow ray.
 vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V, MaterialProperties material,
 		inout uint rng_state, bool is_indirect_bounce, uint p_receiver_shadow_mask) {
@@ -597,7 +609,7 @@ vec3 lights_evaluate_positional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V,
 	float spec_mul = lights_get_specular_multiplier(light.specular_amount, material.roughness);
 	float cc_base_attenuation;
 	float cc_specular = lights_clearcoat_specular(material, L, V, cc_base_attenuation);
-	vec3 brdf_value = brdf_diffuse + (brdf_specular * cc_base_attenuation + cc_specular) * spec_mul;
+	vec3 brdf_value = brdf_diffuse + lights_rim_diffuse(material, N, V) + (brdf_specular * cc_base_attenuation + cc_specular) * spec_mul;
 
 	float indirect_mul = is_indirect_bounce ? light.indirect_energy : 1.0;
 
@@ -634,7 +646,7 @@ vec3 lights_evaluate_directional(RTLightData light, vec3 hit_pos, vec3 N, vec3 V
 	float spec_mul = lights_get_specular_multiplier(light.specular_amount, material.roughness);
 	float cc_base_attenuation;
 	float cc_specular = lights_clearcoat_specular(material, L, V, cc_base_attenuation);
-	vec3 brdf_value = brdf_diffuse + (brdf_specular * cc_base_attenuation + cc_specular) * spec_mul;
+	vec3 brdf_value = brdf_diffuse + lights_rim_diffuse(material, N, V) + (brdf_specular * cc_base_attenuation + cc_specular) * spec_mul;
 
 	float indirect_mul = is_indirect_bounce ? light.indirect_energy : 1.0;
 

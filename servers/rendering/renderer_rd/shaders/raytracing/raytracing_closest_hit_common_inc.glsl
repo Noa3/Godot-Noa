@@ -296,6 +296,8 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	material.clearcoat = 0.0;
 	material.clearcoatRoughness = 0.5;
 	material.geometricNormal = vec3(0.0, 0.0, 1.0);
+	material.rim = 0.0;
+	material.rimTint = 0.0;
 	material.diffuseMode = (p_mat_flags >> RT_MAT_DIFFUSE_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	material.specularMode = (p_mat_flags >> RT_MAT_SPECULAR_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	return material;
@@ -312,6 +314,8 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	material.clearcoat = clamp(m.clearcoat, 0.0, 1.0);
 	material.clearcoatRoughness = clamp(m.clearcoat_roughness, 0.0, 1.0);
 	material.geometricNormal = h.geometry_normal;
+	material.rim = max(m.rim, 0.0);
+	material.rimTint = clamp(m.rim_tint, 0.0, 1.0);
 	if (material.clearcoat > 0.0) {
 		// The base layer sits below an IOR 1.5 coat: raster recomputes its F0 for that interface (f0_Clear_Coat_To_Surface()).
 		float f0 = material.dielectricF0;

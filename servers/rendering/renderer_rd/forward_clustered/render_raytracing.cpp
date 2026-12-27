@@ -3336,6 +3336,10 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.clearcoat = get_float("clearcoat", 1.0f);
 		mat.clearcoat_roughness = get_float("clearcoat_roughness", 0.5f);
 	}
+	if (rt_state.rim) {
+		mat.rim = get_float("rim", 0.0f);
+		mat.rim_tint = get_float("rim_tint", 0.5f);
+	}
 	if (rt_state.detail) {
 		// Detail albedo is a colour texture, the others are data.
 		RID detail_albedo_rd = get_material_texture("texture_detail_albedo", true);

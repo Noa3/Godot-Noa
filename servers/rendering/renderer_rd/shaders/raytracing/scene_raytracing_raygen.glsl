@@ -761,6 +761,8 @@ void main() {
 	m.transmittance_boost = transmittance_boost;
 	m.clearcoat = clearcoat;
 	m.clearcoat_roughness = clearcoat_roughness;
+	m.rim = rim;
+	m.rim_tint = rim_tint;
 	// view space -> world space
 	mat3 view_to_world = mat3(inv_view_matrix);
 	m.normal = normalize(view_to_world * normal);
@@ -862,6 +864,8 @@ void main() {
 	m.transmittance_boost = mat.transmittance_boost;
 	m.clearcoat = mat.clearcoat;
 	m.clearcoat_roughness = mat.clearcoat_roughness;
+	m.rim = mat.rim;
+	m.rim_tint = mat.rim_tint;
 
 	// Proximity/distance fade (BaseMaterial3D feature, mirrors raster).
 	if ((mat.flags & (RT_MAT_FLAG_PROXIMITY_FADE | RT_MAT_FLAG_DISTANCE_FADE)) != 0u) {

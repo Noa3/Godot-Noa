@@ -1,0 +1,684 @@
+/**************************************************************************/
+/*  unity_2d_converter.cpp                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+#include "unity_2d_converter.h"
+
+#include "unity_import_report.h"
+#include "unity_project.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/resource_loader.h"
+#include "core/object/class_db.h"
+#include "scene/2d/audio_stream_player_2d.h"
+#include "scene/2d/camera_2d.h"
+#include "scene/2d/physics/collision_object_2d.h"
+#include "scene/2d/sprite_2d.h"
+#include "scene/3d/audio_stream_player_3d.h"
+#include "scene/3d/camera_3d.h"
+#include "scene/3d/light_3d.h"
+#include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/physics/collision_object_3d.h"
+#include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/resources/atlas_texture.h"
+
+HashMap<String, String> Unity2DConverter::test_guid_paths;
+HashMap<String, Ref<Texture2D>> Unity2DConverter::test_textures;
+HashMap<int64_t, String> Unity2DConverter::test_sorting_layers;
+
+static const char *STASH_META = "_unity_2d";
+
+bool Unity2DConverter::is_2d_component(const UnityYAML::Document &p_component) {
+	const String &t = p_component.type_name;
+	return t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
+}
+
+void Unity2DConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component, int p_layer) {
+	Array list = p_node->get_meta(STASH_META, Array());
+	Dictionary d;
+	d["class_id"] = p_component.class_id;
+	d["file_id"] = p_component.file_id;
+	d["type_name"] = p_component.type_name;
+	d["data"] = p_component.data;
+	list.push_back(d);
+	p_node->set_meta(STASH_META, list);
+	p_node->set_meta("_unity_layer", p_layer);
+}
+
+bool Unity2DConverter::has_2d(const Node *p_root) {
+	if (p_root->has_meta(STASH_META)) {
+		return true;
+	}
+	for (int i = 0; i < p_root->get_child_count(); i++) {
+		if (has_2d(p_root->get_child(i))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Unity2DConverter::has_3d_content(const Node *p_root) {
+	if (Object::cast_to<MeshInstance3D>(p_root)) {
+		return true;
+	}
+	for (int i = 0; i < p_root->get_child_count(); i++) {
+		if (has_3d_content(p_root->get_child(i))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void Unity2DConverter::clear_stash(Node *p_root) {
+	if (p_root->has_meta(STASH_META)) {
+		p_root->remove_meta(STASH_META);
+	}
+	if (p_root->has_meta("_unity_layer")) {
+		p_root->remove_meta("_unity_layer");
+	}
+	for (int i = 0; i < p_root->get_child_count(); i++) {
+		clear_stash(p_root->get_child(i));
+	}
+}
+
+static String _guid_path(const String &p_guid) {
+	const String *t = Unity2DConverter::test_guid_paths.getptr(p_guid);
+	return t ? *t : UnityProject::get_path(p_guid);
+}
+
+static Dictionary _importer(const Dictionary &p_meta) {
+	for (const Variant &key : p_meta.get_key_list()) {
+		if (String(key).ends_with("Importer") && p_meta[key].get_type() == Variant::DICTIONARY) {
+			return p_meta[key];
+		}
+	}
+	return Dictionary();
+}
+
+Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_sprite_ref, UnityPhysicsConverter::Host *p_host) {
+	SpriteInfo info;
+	if (p_sprite_ref.get_type() != Variant::DICTIONARY) {
+		return info;
+	}
+	Dictionary ref = p_sprite_ref;
+	const String guid = ref.get("guid", "");
+	const int64_t file_id = UnityYAML::to_int(ref.get("fileID", 0));
+	if (guid.is_empty() || file_id == 0) {
+		return info;
+	}
+	info.texture_path = _guid_path(guid);
+	if (info.texture_path.is_empty()) {
+		if (p_host) {
+			p_host->warn("Sprite with GUID " + guid + " was not found in the project.");
+		}
+		return info;
+	}
+	const Ref<Texture2D> *override_tex = test_textures.getptr(info.texture_path);
+	if (override_tex) {
+		info.texture = *override_tex;
+	} else {
+		info.texture = ResourceLoader::load(info.texture_path, "Texture2D");
+	}
+	if (info.texture.is_null()) {
+		if (p_host) {
+			p_host->warn("Sprite texture could not be loaded (not imported yet?): " + info.texture_path);
+		}
+		return info;
+	}
+	const Vector2i tex_size = Vector2i(info.texture->get_width(), info.texture->get_height());
+
+	Dictionary importer = _importer(UnityProject::get_meta(info.texture_path));
+	info.pixels_per_unit = UnityYAML::to_float(importer.get("spritePixelsToUnits", 100.0), 100.0);
+	if (info.pixels_per_unit <= 0) {
+		info.pixels_per_unit = 100.0;
+	}
+	info.rect = Rect2i(Vector2i(), tex_size);
+	info.found = true;
+
+	// Single sprite: the whole texture, pivot from the importer. Multiple: one entry of spriteSheet.sprites.
+	Dictionary sheet = importer.get("spriteSheet", Dictionary());
+	Variant sprites_v = sheet.get("sprites", Array());
+	const int mode = (int)UnityYAML::to_int(importer.get("spriteMode", 1), 1);
+	if (mode == 2 && sprites_v.get_type() == Variant::ARRAY) {
+		Array sprites = sprites_v;
+		const String wanted_name = UnityProject::get_sub_asset_name(info.texture_path, file_id);
+		bool matched = false;
+		for (int i = 0; i < sprites.size() && !matched; i++) {
+			if (sprites[i].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary s = sprites[i];
+			const bool by_id = UnityYAML::to_int(s.get("internalID", 0)) == file_id;
+			const bool by_name = !wanted_name.is_empty() && String(s.get("name", "")) == wanted_name;
+			if (!by_id && !by_name) {
+				continue;
+			}
+			matched = true;
+			info.name = s.get("name", "");
+			Dictionary r = s.get("rect", Dictionary());
+			const int x = (int)UnityYAML::to_int(r.get("x", 0));
+			const int y = (int)UnityYAML::to_int(r.get("y", 0));
+			const int w = (int)UnityYAML::to_int(r.get("width", tex_size.x));
+			const int h = (int)UnityYAML::to_int(r.get("height", tex_size.y));
+			// Unity's rect origin is bottom-left.
+			info.rect = Rect2i(x, tex_size.y - (y + h), w, h);
+			const int alignment = (int)UnityYAML::to_int(s.get("alignment", 0));
+			info.pivot = alignment == 9 ? UnityYAML::to_vector2(s.get("pivot", Variant()), Vector2(0.5, 0.5)) : Vector2(0.5, 0.5);
+			if (alignment != 9) {
+				static const Vector2 ALIGN[9] = { Vector2(0.5, 0.5), Vector2(0, 1), Vector2(0.5, 1), Vector2(1, 1), Vector2(0, 0.5), Vector2(1, 0.5), Vector2(0, 0), Vector2(0.5, 0), Vector2(1, 0) };
+				info.pivot = ALIGN[CLAMP(alignment, 0, 8)];
+			}
+			Dictionary b = s.get("border", Dictionary());
+			info.border = Vector4i((int)UnityYAML::to_int(b.get("x", 0)), (int)UnityYAML::to_int(b.get("y", 0)), (int)UnityYAML::to_int(b.get("z", 0)), (int)UnityYAML::to_int(b.get("w", 0)));
+		}
+		if (!matched && p_host) {
+			p_host->warn("Sprite " + itos(file_id) + " was not found in the sprite sheet of " + info.texture_path.get_file() + "; the whole texture is used.");
+		}
+	} else {
+		const int alignment = (int)UnityYAML::to_int(importer.get("spriteAlignment", 0));
+		if (alignment == 9) {
+			info.pivot = UnityYAML::to_vector2(importer.get("spritePivot", Variant()), Vector2(0.5, 0.5));
+		} else {
+			static const Vector2 ALIGN[9] = { Vector2(0.5, 0.5), Vector2(0, 1), Vector2(0.5, 1), Vector2(1, 1), Vector2(0, 0.5), Vector2(1, 0.5), Vector2(0, 0), Vector2(0.5, 0), Vector2(1, 0) };
+			info.pivot = ALIGN[CLAMP(alignment, 0, 8)];
+		}
+		Dictionary b = importer.get("spriteBorder", Dictionary());
+		if (!b.is_empty()) {
+			info.border = Vector4i((int)UnityYAML::to_int(b.get("x", 0)), (int)UnityYAML::to_int(b.get("y", 0)), (int)UnityYAML::to_int(b.get("z", 0)), (int)UnityYAML::to_int(b.get("w", 0)));
+		}
+	}
+	return info;
+}
+
+namespace {
+
+struct Ctx {
+	UnityPhysicsConverter::Host *host = nullptr;
+	UnityPhysicsConverter *physics = nullptr;
+	HashMap<int64_t, String> layers; // Sorting layer unique id to name.
+	struct PendingShape {
+		Node2D *shape = nullptr;
+		Node2D *owner_node = nullptr; // The object the shape belongs to.
+		Node2D *body = nullptr; // The Rigidbody2D node it has to be attached to.
+	};
+	Vector<PendingShape> pending_shapes;
+};
+
+Transform2D _global_of(const Node2D *p_node) {
+	Transform2D t = p_node->get_transform();
+	const Node2D *p = Object::cast_to<Node2D>(p_node->get_parent());
+	while (p) {
+		t = p->get_transform() * t;
+		p = Object::cast_to<Node2D>(p->get_parent());
+	}
+	return t;
+}
+
+UnityYAML::Document _doc_from(const Dictionary &p_stash) {
+	UnityYAML::Document d;
+	d.class_id = (int)UnityYAML::to_int(p_stash.get("class_id", 0));
+	d.file_id = UnityYAML::to_int(p_stash.get("file_id", 0));
+	d.type_name = p_stash.get("type_name", "");
+	d.data = p_stash.get("data", Dictionary());
+	return d;
+}
+
+void _apply_sorting(Ctx &p_ctx, CanvasItem *p_item, const Dictionary &p_renderer) {
+	const int64_t id = UnityYAML::to_int(p_renderer.get("m_SortingLayerID", 0));
+	const int order = (int)UnityYAML::to_int(p_renderer.get("m_SortingOrder", 0));
+	const String *name = p_ctx.layers.getptr(id);
+	if (name) {
+		p_item->set_sorting_layer(StringName(*name));
+		p_item->set_order_in_layer(CLAMP(order, -511, 511));
+	} else if (order != 0) {
+		// No TagManager: the order alone is the best approximation.
+		p_item->set_z_index(CLAMP(order, -4096, 4096));
+	}
+}
+
+Node2D *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
+	Sprite2D *sp = memnew(Sprite2D);
+	sp->set_name("Sprite");
+	Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(p_doc.data.get("m_Sprite", Variant()), p_ctx.host);
+	if (si.found) {
+		const Rect2i full(Vector2i(), Vector2i(si.texture->get_width(), si.texture->get_height()));
+		if (si.rect == full) {
+			sp->set_texture(si.texture);
+		} else {
+			Ref<AtlasTexture> at;
+			at.instantiate();
+			at->set_atlas(si.texture);
+			at->set_region(Rect2(si.rect));
+			sp->set_texture(at);
+		}
+		sp->set_offset(Vector2((0.5 - si.pivot.x) * si.rect.size.x, (si.pivot.y - 0.5) * si.rect.size.y));
+		const real_t s = Unity2DConverter::PIXELS_PER_UNIT / si.pixels_per_unit;
+		sp->set_scale(Vector2(s, s));
+	}
+	sp->set_flip_h(UnityYAML::to_int(p_doc.data.get("m_FlipX", 0)) != 0);
+	sp->set_flip_v(UnityYAML::to_int(p_doc.data.get("m_FlipY", 0)) != 0);
+	sp->set_modulate(UnityYAML::to_color(p_doc.data.get("m_Color", Variant())));
+	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
+		sp->set_visible(false);
+	}
+	if (UnityYAML::to_int(p_doc.data.get("m_DrawMode", 0)) != 0) {
+		p_ctx.host->warn("SpriteRenderer draw mode Sliced/Tiled is not converted (the sprite is drawn simple).");
+	}
+	_apply_sorting(p_ctx, sp, p_doc.data);
+	return sp;
+}
+
+// Tiles as TileMapLayer. Everything about TileSet is called by name so the importer also builds without the tilemap module.
+Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYAML::Document *p_renderer, const UnityYAML::Document *p_collider, bool p_composite, const Vector2 &p_cell, int p_layer) {
+	if (!ClassDB::can_instantiate("TileMapLayer") || !ClassDB::can_instantiate("TileSet") || !ClassDB::can_instantiate("TileSetAtlasSource")) {
+		p_ctx.host->warn("Tilemap needs the tilemap module, which is not in this build; skipped.");
+		UnityImportReport::count("component:Tilemap");
+		return nullptr;
+	}
+	Array tiles = p_tm.data.get("m_Tiles", Array());
+	Array sprite_array = p_tm.data.get("m_TileSpriteArray", Array());
+	Array asset_array = p_tm.data.get("m_TileAssetArray", Array());
+	Array color_array = p_tm.data.get("m_TileColorArray", Array());
+	Array matrix_array = p_tm.data.get("m_TileMatrixArray", Array());
+
+	Object *layer = ClassDB::instantiate("TileMapLayer");
+	Object *tile_set = ClassDB::instantiate("TileSet");
+	Node2D *layer_node = Object::cast_to<Node2D>(layer);
+	layer_node->set_name("Tilemap");
+
+	// Tile size in pixels of the first sprite's texture; the layer is scaled to Unity's world size.
+	real_t ppu = 0;
+	Vector2i tile_px(16, 16);
+	HashMap<int, Unity2DConverter::SpriteInfo> sprites; // Sprite array index to info.
+	HashMap<int, int> source_of; // Sprite array index to TileSet source id.
+	HashMap<int, int> collider_type; // Tile asset index to Unity collider type (0 none, 1 sprite, 2 grid).
+	bool collider_sprite_approx = false;
+	bool rule_tiles = false;
+
+	auto sprite_ref_at = [&](int p_index) -> Variant {
+		if (p_index < 0 || p_index >= sprite_array.size() || sprite_array[p_index].get_type() != Variant::DICTIONARY) {
+			return Variant();
+		}
+		return Dictionary(sprite_array[p_index]).get("m_Data", Variant());
+	};
+
+	// Pass 1: sprites and their sources.
+	for (int i = 0; i < tiles.size(); i++) {
+		if (tiles[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary second = Dictionary(tiles[i]).get("second", Dictionary());
+		const int si_index = (int)UnityYAML::to_int(second.get("m_TileSpriteIndex", -1), -1);
+		if (si_index < 0 || sprites.has(si_index)) {
+			continue;
+		}
+		Unity2DConverter::SpriteInfo info = Unity2DConverter::resolve_sprite(sprite_ref_at(si_index), p_ctx.host);
+		sprites[si_index] = info;
+		if (!info.found) {
+			continue;
+		}
+		if (ppu <= 0) {
+			ppu = info.pixels_per_unit;
+			tile_px = Vector2i(MAX(1, Math::round(p_cell.x * ppu)), MAX(1, Math::round(p_cell.y * ppu)));
+		}
+	}
+	if (ppu <= 0) {
+		ppu = 100.0;
+		tile_px = Vector2i(MAX(1, Math::round(p_cell.x * ppu)), MAX(1, Math::round(p_cell.y * ppu)));
+	}
+	tile_set->set("tile_size", tile_px);
+	if (p_collider) {
+		tile_set->call("add_physics_layer");
+		tile_set->call("set_physics_layer_collision_layer", 0, UnityPhysicsConverter::layer_bit(p_layer));
+	}
+
+	HashMap<String, int> alternatives; // Variant key to alternative id.
+	HashMap<int, Object *> source_objects;
+	HashSet<int> sources_with_base;
+	PackedVector2Array cell_polygon;
+	{
+		const Vector2 h = Vector2(tile_px) * 0.5;
+		cell_polygon.push_back(Vector2(-h.x, -h.y));
+		cell_polygon.push_back(Vector2(h.x, -h.y));
+		cell_polygon.push_back(Vector2(h.x, h.y));
+		cell_polygon.push_back(Vector2(-h.x, h.y));
+	}
+
+	auto setup_tile_data = [&](Object *p_td, const Unity2DConverter::SpriteInfo &p_info, bool p_flip_h, bool p_flip_v, const Color &p_color, bool p_collide) {
+		const Vector2 origin = Vector2((p_info.pivot.x - 0.5) * p_info.rect.size.x, (0.5 - p_info.pivot.y) * p_info.rect.size.y);
+		p_td->set("texture_origin", Vector2i(Math::round(origin.x), Math::round(origin.y)));
+		p_td->set("flip_h", p_flip_h);
+		p_td->set("flip_v", p_flip_v);
+		p_td->set("modulate", p_color);
+		if (p_collide) {
+			p_td->call("add_collision_polygon", 0);
+			p_td->call("set_collision_polygon_points", 0, 0, cell_polygon);
+		}
+	};
+
+	auto asset_collider = [&](int p_asset_index) -> int {
+		if (collider_type.has(p_asset_index)) {
+			return collider_type[p_asset_index];
+		}
+		int type = 1; // Unity's Tile default: Sprite.
+		if (p_asset_index >= 0 && p_asset_index < asset_array.size() && asset_array[p_asset_index].get_type() == Variant::DICTIONARY) {
+			Variant ref = Dictionary(asset_array[p_asset_index]).get("m_Data", Variant());
+			if (ref.get_type() == Variant::DICTIONARY) {
+				const String path = _guid_path(String(Dictionary(ref).get("guid", "")));
+				if (!path.is_empty()) {
+					Vector<UnityYAML::Document> docs;
+					if (UnityYAML::parse_file(path, docs) == OK && !docs.is_empty()) {
+						Dictionary d = docs[0].data;
+						if (d.has("m_ColliderType")) {
+							type = (int)UnityYAML::to_int(d["m_ColliderType"], 1);
+						}
+						if (d.has("m_TilingRules") || d.has("m_DefaultSprite")) {
+							rule_tiles = true;
+						}
+					}
+				}
+			}
+		}
+		collider_type[p_asset_index] = type;
+		return type;
+	};
+
+	// Pass 2: sources and cells.
+	int placed = 0;
+	for (int i = 0; i < tiles.size(); i++) {
+		if (tiles[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary tile = tiles[i];
+		Dictionary first = tile.get("first", Dictionary());
+		Dictionary second = tile.get("second", Dictionary());
+		const int sprite_index = (int)UnityYAML::to_int(second.get("m_TileSpriteIndex", -1), -1);
+		if (sprite_index < 0 || !sprites.has(sprite_index) || !sprites[sprite_index].found) {
+			continue;
+		}
+		const Unity2DConverter::SpriteInfo &info = sprites[sprite_index];
+		if (!source_of.has(sprite_index)) {
+			Object *src = ClassDB::instantiate("TileSetAtlasSource");
+			Ref<AtlasTexture> at;
+			at.instantiate();
+			at->set_atlas(info.texture);
+			at->set_region(Rect2(info.rect));
+			src->set("texture", at);
+			src->set("texture_region_size", info.rect.size);
+			src->call("create_tile", Vector2i(0, 0));
+			const int id = tile_set->call("add_source", src);
+			source_of[sprite_index] = id;
+		}
+		const int source_id = source_of[sprite_index];
+		Object *src = source_objects.has(source_id) ? source_objects[source_id] : nullptr;
+		if (!src) {
+			src = tile_set->call("get_source", source_id);
+			source_objects[source_id] = src;
+		}
+
+		// Flip flags from the tile's matrix, tint from its color.
+		bool flip_h = false;
+		bool flip_v = false;
+		const int matrix_index = (int)UnityYAML::to_int(second.get("m_TileMatrixIndex", -1), -1);
+		if (matrix_index >= 0 && matrix_index < matrix_array.size() && matrix_array[matrix_index].get_type() == Variant::DICTIONARY) {
+			Dictionary m = Dictionary(matrix_array[matrix_index]).get("m_Data", Dictionary());
+			flip_h = UnityYAML::to_float(m.get("e00", 1.0), 1.0) < 0;
+			flip_v = UnityYAML::to_float(m.get("e11", 1.0), 1.0) < 0;
+			if (Math::abs(UnityYAML::to_float(m.get("e01", 0.0))) > 0.5 || Math::abs(UnityYAML::to_float(m.get("e10", 0.0))) > 0.5) {
+				p_ctx.host->warn("Tilemap tile rotation by 90 degrees is not converted.");
+			}
+		}
+		Color color = Color(1, 1, 1, 1);
+		const int color_index = (int)UnityYAML::to_int(second.get("m_TileColorIndex", -1), -1);
+		if (color_index >= 0 && color_index < color_array.size()) {
+			color = UnityYAML::to_color(color_array[color_index]);
+		}
+		const int asset_index = (int)UnityYAML::to_int(second.get("m_TileIndex", -1), -1);
+		bool collide = false;
+		if (p_collider) {
+			const int type = asset_collider(asset_index);
+			collide = type != 0;
+			if (type == 1) {
+				collider_sprite_approx = true;
+			}
+		}
+		const String key = vformat("%d/%d/%d/%s/%d", source_id, (int)flip_h, (int)flip_v, color.to_html(true), (int)collide);
+		int alt = 0;
+		if (!alternatives.has(key)) {
+			// The first variant of a source reuses alternative 0, later ones get their own id.
+			if (!sources_with_base.has(source_id)) {
+				sources_with_base.insert(source_id);
+			} else {
+				alt = src->call("create_alternative_tile", Vector2i(0, 0));
+			}
+			alternatives[key] = alt;
+			Object *td = src->call("get_tile_data", Vector2i(0, 0), alt);
+			setup_tile_data(td, info, flip_h, flip_v, color, collide);
+		} else {
+			alt = alternatives[key];
+		}
+		layer->call("set_cell", Vector2i((int)UnityYAML::to_int(first.get("x", 0)), -(int)UnityYAML::to_int(first.get("y", 0)) - 1), source_id, Vector2i(0, 0), alt);
+		placed++;
+	}
+
+	layer->set("tile_set", tile_set);
+	const real_t s = Unity2DConverter::PIXELS_PER_UNIT / ppu;
+	layer_node->set_scale(Vector2(s, s));
+	if (p_composite) {
+		layer->set("physics_quadrant_size", 32);
+	}
+	if (p_renderer) {
+		_apply_sorting(p_ctx, layer_node, p_renderer->data);
+	}
+	layer_node->set_modulate(UnityYAML::to_color(p_tm.data.get("m_Color", Variant())));
+	if (collider_sprite_approx) {
+		p_ctx.host->warn("TilemapCollider2D: tiles with the collider type Sprite use the full cell as their shape (sprite outlines are not converted).");
+	}
+	if (rule_tiles) {
+		p_ctx.host->warn("Rule tiles on a Tilemap: the sprites chosen at save time were converted, the rules are not attached.");
+	}
+	if (!Array(p_tm.data.get("m_AnimatedTiles", Array())).is_empty()) {
+		p_ctx.host->warn("Animated tiles on a Tilemap are shown with their first frame.");
+	}
+	UnityImportReport::count("tilemap:tiles", placed);
+	return layer_node;
+}
+
+Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, const Transform2D &p_parent_bake, int p_depth, Node2D *p_body_ancestor) {
+	if (Object::cast_to<CollisionShape3D>(p_node) || Object::cast_to<Light3D>(p_node) || p_node->is_class("LightmapGI") || p_node->is_class("LightmapProbe")) {
+		UnityImportReport::count(vformat("component:%s in a 2D scene", p_node->get_class()));
+		return nullptr;
+	}
+	if (p_depth > 200) {
+		return nullptr;
+	}
+
+	Vector<UnityYAML::Document> docs;
+	if (p_node->has_meta(STASH_META)) {
+		Array list = p_node->get_meta(STASH_META);
+		for (int i = 0; i < list.size(); i++) {
+			docs.push_back(_doc_from(list[i]));
+		}
+	}
+	Vector<const UnityYAML::Document *> phys;
+	const UnityYAML::Document *grid = nullptr;
+	const UnityYAML::Document *tilemap = nullptr;
+	const UnityYAML::Document *tm_renderer = nullptr;
+	const UnityYAML::Document *tm_collider = nullptr;
+	bool composite = false;
+	Vector<const UnityYAML::Document *> sprites;
+	for (int i = 0; i < docs.size(); i++) {
+		const UnityYAML::Document *d = &docs[i];
+		if (UnityPhysicsConverter::is_handled_2d_class(d->class_id)) {
+			phys.push_back(d);
+			composite = composite || d->class_id == UnityPhysicsConverter::CLASS_COMPOSITE_COLLIDER_2D;
+		} else if (d->type_name == "Grid") {
+			grid = d;
+		} else if (d->type_name == "Tilemap") {
+			tilemap = d;
+		} else if (d->type_name == "TilemapRenderer") {
+			tm_renderer = d;
+		} else if (d->type_name == "TilemapCollider2D") {
+			tm_collider = d;
+		} else if (d->type_name == "SpriteRenderer") {
+			sprites.push_back(d);
+		}
+	}
+	if (grid) {
+		Vector3 cs = UnityYAML::to_vector3(grid->data.get("m_CellSize", Variant()), Vector3(1, 1, 1));
+		p_grid_cell = Vector2(cs.x, cs.y);
+	}
+
+	// Local transform: Unity (x, y, z) to Godot 2D (x, -y) in pixels; the rotation about z changes sign.
+	const Transform3D t3 = p_node->get_transform();
+	const Vector3 cx = t3.basis.get_column(0);
+	const Vector3 cy = t3.basis.get_column(1);
+	Transform2D t2(Vector2(cx.x, -cx.y), Vector2(-cy.x, cy.y), Vector2(t3.origin.x, -t3.origin.y) * Unity2DConverter::PIXELS_PER_UNIT);
+	t2 = p_parent_bake * t2;
+
+	const int first_pending = p_ctx.pending_shapes.size();
+	Node2D *go = nullptr;
+	Transform2D child_bake;
+	bool is_body = false;
+	if (!phys.is_empty()) {
+		const int layer = (int)UnityYAML::to_int(p_node->get_meta("_unity_layer", 0));
+		UnityPhysicsConverter::Result2D r = p_ctx.physics->convert_2d(phys, String(p_node->get_name()), layer, Vector2(cx.length(), cy.length()), UnityPhysicsConverter::Space2D(), p_body_ancestor != nullptr);
+		if (r.body) {
+			go = r.body;
+			is_body = true;
+			if (r.scale_baked) {
+				child_bake.scale_basis(t2.get_scale());
+				t2 = Transform2D(t2.get_rotation(), t2.get_origin());
+			}
+		}
+		for (Node2D *shape : r.loose_shapes) {
+			Ctx::PendingShape ps;
+			ps.shape = shape;
+			ps.body = p_body_ancestor;
+			p_ctx.pending_shapes.push_back(ps);
+		}
+	}
+	if (!go) {
+		if (const Camera3D *cam3 = Object::cast_to<Camera3D>(p_node)) {
+			Camera2D *cam = memnew(Camera2D);
+			if (cam3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL) {
+				const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
+				const real_t z = view_h / MAX(0.001, cam3->get_size() * Unity2DConverter::PIXELS_PER_UNIT);
+				cam->set_zoom(Vector2(z, z));
+			} else {
+				p_ctx.host->warn("Perspective camera in a 2D scene: Camera2D keeps zoom 1.");
+			}
+			go = cam;
+		} else if (const AudioStreamPlayer3D *a3 = Object::cast_to<AudioStreamPlayer3D>(p_node)) {
+			AudioStreamPlayer2D *a = memnew(AudioStreamPlayer2D);
+			a->set_stream(a3->get_stream());
+			a->set_volume_db(a3->get_volume_db());
+			a->set_autoplay(a3->is_autoplay_enabled());
+			go = a;
+		} else {
+			go = memnew(Node2D);
+		}
+	}
+	for (int i = first_pending; i < p_ctx.pending_shapes.size(); i++) {
+		p_ctx.pending_shapes.write[i].owner_node = go;
+	}
+	go->set_name(p_node->get_name());
+	go->set_transform(t2);
+	go->set_visible(p_node->is_visible());
+	if (p_node->has_meta("unity_components")) {
+		go->set_meta("unity_components", p_node->get_meta("unity_components"));
+	}
+	Node2D *body_for_children = is_body && Object::cast_to<CollisionObject2D>(go) ? go : p_body_ancestor;
+
+	for (const UnityYAML::Document *d : sprites) {
+		go->add_child(_make_sprite(p_ctx, *d), true);
+	}
+	if (tilemap) {
+		Node2D *tm = _make_tilemap(p_ctx, *tilemap, tm_renderer, tm_collider, composite, p_grid_cell, (int)UnityYAML::to_int(p_node->get_meta("_unity_layer", 0)));
+		if (tm) {
+			go->add_child(tm, true);
+		}
+	}
+
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		const Node3D *c3 = Object::cast_to<Node3D>(p_node->get_child(i));
+		if (!c3) {
+			continue;
+		}
+		Node2D *c2 = _convert_node(p_ctx, c3, p_grid_cell, child_bake, p_depth + 1, body_for_children);
+		if (c2) {
+			go->add_child(c2, true);
+		}
+	}
+	return go;
+}
+
+} // namespace
+
+Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host) {
+	UnityPhysicsConverter physics(p_host);
+	Ctx ctx;
+	ctx.host = p_host;
+	ctx.physics = &physics;
+	if (!test_sorting_layers.is_empty()) {
+		ctx.layers = test_sorting_layers;
+	} else {
+		Vector<UnityYAML::Document> docs;
+		if (UnityYAML::parse_file("res://ProjectSettings/TagManager.asset", docs) == OK) {
+			for (const UnityYAML::Document &d : docs) {
+				Array list = d.data.get("m_SortingLayers", Array());
+				for (int i = 0; i < list.size(); i++) {
+					if (list[i].get_type() == Variant::DICTIONARY) {
+						Dictionary l = list[i];
+						ctx.layers[UnityYAML::to_int(l.get("uniqueID", 0))] = l.get("name", "");
+					}
+				}
+			}
+		}
+	}
+	Node2D *root = _convert_node(ctx, p_root, Vector2(1, 1), Transform2D(), 0, nullptr);
+	if (!root) {
+		root = memnew(Node2D);
+		root->set_name(p_root->get_name());
+	}
+	// Shapes of child objects belong to the Rigidbody2D above them (Unity compound colliders).
+	for (const Ctx::PendingShape &ps : ctx.pending_shapes) {
+		if (!ps.shape) {
+			continue;
+		}
+		if (ps.body && ps.owner_node) {
+			ps.shape->set_transform(_global_of(ps.body).affine_inverse() * _global_of(ps.owner_node) * ps.shape->get_transform());
+			ps.body->add_child(ps.shape, true);
+		} else {
+			memdelete(ps.shape);
+		}
+	}
+	return root;
+}

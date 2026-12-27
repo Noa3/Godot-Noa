@@ -261,6 +261,34 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 	for (const String &warning : input_warnings) {
 		WARN_PRINT(warning);
 	}
+	// 2D sorting layers (ProjectSettings/TagManager.asset), back to front, for CanvasItem.sorting_layer.
+	{
+		Vector<UnityYAML::Document> tag_docs;
+		if (UnityYAML::parse_file(p_dir.path_join("ProjectSettings/TagManager.asset"), tag_docs) == OK) {
+			Vector<String> layer_names;
+			for (const UnityYAML::Document &d : tag_docs) {
+				Array list = d.data.get("m_SortingLayers", Array());
+				for (int i = 0; i < list.size(); i++) {
+					if (list[i].get_type() == Variant::DICTIONARY) {
+						const String name = Dictionary(list[i]).get("name", "");
+						if (!name.is_empty()) {
+							layer_names.push_back(name);
+						}
+					}
+				}
+			}
+			if (!layer_names.is_empty()) {
+				String line;
+				for (int i = 0; i < layer_names.size(); i++) {
+					line += String(i ? ", " : "") + "\"" + layer_names[i].c_escape() + "\"";
+				}
+				f->store_line("");
+				f->store_line("[rendering]");
+				f->store_line("");
+				f->store_line("2d/sorting/layers=PackedStringArray(" + line + ")");
+			}
+		}
+	}
 	f.unref();
 
 	// Package section of unity_import_report.md (the counted report adds the rest as scenes are imported).

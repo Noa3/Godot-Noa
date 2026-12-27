@@ -3042,6 +3042,7 @@ error.what()
 #define TILESON_LAYER_HPP
 
 #include <set>
+#include <unordered_set>
 //#include "../external/json.hpp"
 
 
@@ -6837,13 +6838,19 @@ tson::Property *tson::Tileset::getProp(const std::string &name)
  */
 void tson::Tileset::generateMissingTiles()
 {
-	std::vector<uint32_t> tileIds;
+	// Godot-Noa: the tile count comes from the file. Look the ids up in a set instead of counting them in a vector
+	// (quadratic), and ignore absurd counts so a damaged file cannot ask for gigabytes of tiles.
+	constexpr uint32_t maxGeneratedTiles = 1u << 18;
+	if (m_tileCount < 0 || (uint32_t)m_tileCount > maxGeneratedTiles)
+		return;
+
+	std::unordered_set<uint32_t> tileIds;
 	for(auto &tile : m_tiles)
-		tileIds.push_back(tile.getId());
+		tileIds.insert(tile.getId());
 
 	for (uint32_t i = 1; i < (uint32_t)m_tileCount + 1; ++i)
 	{
-		if (std::count(tileIds.begin(), tileIds.end(), i) == 0)
+		if (tileIds.count(i) == 0)
 		{
 			m_tiles.emplace_back(Tile::CreateMissingTile(i, this, m_map));
 		}

@@ -130,7 +130,7 @@ def main():
             check(pack.exists(), f"{name}: no pack was written\n{(r.stdout + r.stderr)[-1500:]}")
             report = ""
             for line in (r.stdout + r.stderr).splitlines():
-                if "Convert Grey Textures" in line or line.startswith("  res://") or "Left as they were" in line:
+                if "Convert Grey Textures" in line or line.startswith("  ") or line.startswith("Grey textures") or line.startswith("Left as"):
                     report += line + "\n"
             r2 = run([editor, "--headless", "--main-pack", pack], env=env)
             return results(r2.stdout), report, r2
@@ -161,6 +161,10 @@ def main():
         check(fmt("grey_srgb") == RGB8, "texture that is also a colour (albedo) must stay RGB8")
         check(fmt("grey_node") == RGB8, "texture used by a node must stay RGB8")
         check("2 grey textures stored as one channel" in report, "report does not name the 2 converted textures:\n" + report)
+        # What was held back is listed with the reason, so a developer sees what could be gained.
+        for name, why in (("grey_srgb", "also used"), ("grey_script", "named in a script"), ("grey_node", "node")):
+            check(f"{name}.png" in report, f"report does not list {name} as held back:\n{report}")
+        check("could be stored as one channel" in report, "report has no held back section")
         check(tree_hash(project) == before, "project files changed during the export")
 
     if failures:

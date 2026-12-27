@@ -82,6 +82,11 @@ it can be made floating). It edits the same `.uxml` and `.uss` files the game re
 - **Inspector**: attributes (`name`, `class`, `text`, ...) and the inline style as fields grouped in Layout, Size, Spacing,
   Position, Background, Border, Text, Appearance, Transform and Transition (dropdowns for enums, color pickers, text for
   lengths). Sections that contain a value stay open. "Add attribute" offers the attributes of the selected element type.
+- **Preview classes** (Inspector, under Attributes): every class of the selected element is a check box. Unchecking
+  `overlay--gone` or `hidden` shows the pause menu or the options panel in the viewport; the text field adds a class that
+  is only there in the preview (`is-open`, say). This changes the preview only, never the file or the undo history, and
+  *Reset preview classes* above the viewport puts everything back. The switches stay while you edit styles, add elements or
+  undo; they are dropped when you open another file or the node numbering changes through the UXML tab.
 - The USS tab completes property names, the values of enum properties and pseudo-classes (`Ctrl+Space`, or after `-` and `:`).
 - Saving changes only what was edited: the rest of the file keeps its text byte for byte (indentation, one-line elements,
   `<Bindings>`, extra namespaces, comments). New elements are written with the prefix and indentation of the file.
@@ -90,7 +95,8 @@ it can be made floating). It edits the same `.uxml` and `.uss` files the game re
 - Undo/redo (`Ctrl+Z`, `Ctrl+Y`), `Ctrl+S`, dirty mark `*`.
 
 For scripts and tests the dock has methods: `open_asset`, `add_element`, `select_node`, `set_style_property`,
-`set_attribute`, `get_uxml_text`, `save`, `undo`, `redo`, `get_preview_image`.
+`set_attribute`, `set_preview_class`, `is_preview_class_active`, `reset_preview_classes`, `get_uxml_text`, `save`, `undo`,
+`redo`, `get_preview_image`.
 
 How it answers the complaints about Unity's UI Builder: the viewport uses the runtime classes, so what you see is what the
 game draws (Unity's builder is not WYSIWYG); the rule list and the error lines with file and line replace guessing; style

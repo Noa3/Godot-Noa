@@ -109,6 +109,14 @@ class UIBuilderDock : public EditorDock {
 	bool updating = false;
 	Vector<String> undo_stack;
 	Vector<String> redo_stack;
+	// Classes switched on or off in the preview only (the pause overlay hidden by "overlay--gone", say). Never written to
+	// the file. Keyed by node index; kept while the node count stays the same, so undo and style edits do not hide it again.
+	struct PreviewClasses {
+		Vector<String> removed; // classes of the element that are left off in the preview
+		Vector<String> added; // classes that are only there in the preview
+	};
+	HashMap<int, PreviewClasses> preview_classes;
+	Button *reset_classes_button = nullptr;
 	HashMap<String, Ref<StyleSheet>> extra_sheets; // style sheets opened without a UXML file around them
 	mutable HashMap<String, Ref<StyleSheet>> held_sheets; // keeps sheets alive so the loader cache returns the same object
 	String current_sheet_path;
@@ -176,6 +184,11 @@ class UIBuilderDock : public EditorDock {
 	void _update_title();
 	void _update_overlay();
 	void _add_sample_data();
+	void _apply_preview_classes();
+	void _preview_class_toggled(bool p_on, int p_node, const String &p_class);
+	void _preview_class_submitted(const String &p_text, LineEdit *p_edit);
+	void _preview_class_picked(int p_index, OptionButton *p_button);
+	void _reset_preview_classes();
 	void _select(int p_node, bool p_from_hierarchy = false);
 	Control *_find_control(int p_node) const;
 	int _pick(const Point2 &p_position) const;
@@ -245,6 +258,10 @@ public:
 	void open_stylesheet(const String &p_path);
 	int add_element(const String &p_tag, int p_parent = -1);
 	void select_node(int p_node) { _select(p_node); }
+	void set_preview_class(int p_node, const String &p_class, bool p_active);
+	bool is_preview_class_active(int p_node, const String &p_class) const;
+	void reset_preview_classes() { _reset_preview_classes(); }
+	bool has_preview_classes() const { return !preview_classes.is_empty(); }
 	int get_selected_node() const { return selected; }
 	void set_style_property(int p_node, const String &p_property, const String &p_value);
 	void set_attribute(int p_node, const String &p_name, const String &p_value);

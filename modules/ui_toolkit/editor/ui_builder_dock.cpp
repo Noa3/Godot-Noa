@@ -32,6 +32,7 @@
 
 #include "ui_builder_dock.h"
 
+#include "../ui_elements.h"
 #include "../ui_list_view.h"
 #include "../ui_style_engine.h"
 #include "../ui_tree_view.h"
@@ -51,6 +52,7 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/gui/center_container.h"
 #include "scene/gui/code_edit.h"
 #include "scene/gui/color_picker.h"
@@ -368,7 +370,11 @@ void UIBuilderDock::_after_edit(bool p_rebuild_hierarchy, bool p_rebuild_inspect
 }
 
 void UIBuilderDock::_restore(const String &p_text) {
+	const int old_count = asset->get_node_count();
 	const Error err = asset->parse(p_text, asset_path);
+	if (asset->get_node_count() != old_count) {
+		preview_classes.clear(); // node numbers moved
+	}
 	if (err != OK) {
 		EditorNode::get_singleton()->show_warning(TTR("The previous state could not be restored."));
 	}
@@ -603,8 +609,10 @@ void UIBuilderDock::_rebuild_preview() {
 	document->set_visual_tree_asset(asset);
 	document->rebuild();
 	_add_sample_data();
+	_apply_preview_classes();
 	// The document may rebuild once more in a deferred call; the samples are added to the new elements then.
 	callable_mp(this, &UIBuilderDock::_add_sample_data).call_deferred();
+	callable_mp(this, &UIBuilderDock::_apply_preview_classes).call_deferred();
 	_apply_zoom_and_size();
 	callable_mp(this, &UIBuilderDock::_update_overlay).call_deferred();
 }
@@ -647,6 +655,108 @@ void UIBuilderDock::_add_sample_data() {
 			list->set_items_source(items);
 		}
 	}
+}
+
+// Applies the preview-only class changes to the live elements and restyles. Safe to call more than once.
+void UIBuilderDock::_apply_preview_classes() {
+	if (document == nullptr || document->get_root_visual_element() == nullptr || asset.is_null()) {
+		return;
+	}
+	if (preview_classes.is_empty()) {
+		if (reset_classes_button != nullptr) {
+			reset_classes_button->set_disabled(true);
+		}
+		_update_rules();
+		return;
+	}
+	for (const KeyValue<int, PreviewClasses> &kv : preview_classes) {
+		Control *c = _find_control(kv.key);
+		if (c == nullptr) {
+			continue;
+		}
+		for (const String &name : kv.value.removed) {
+			UIElements::remove_from_class_list(c, name);
+		}
+		for (const String &name : kv.value.added) {
+			UIElements::add_to_class_list(c, name);
+		}
+	}
+	UIElements::restyle(document->get_root_visual_element());
+	_apply_zoom_and_size();
+	if (reset_classes_button != nullptr) {
+		reset_classes_button->set_disabled(false);
+	}
+	_update_rules();
+}
+
+static Vector<String> _split_class_attribute(const String &p_value) {
+	Vector<String> out;
+	for (const String &part : p_value.split(" ", false)) {
+		if (!part.is_empty() && !out.has(part)) {
+			out.push_back(part);
+		}
+	}
+	return out;
+}
+
+void UIBuilderDock::set_preview_class(int p_node, const String &p_class, bool p_active) {
+	const VisualTreeAsset::Node *n = _node(p_node);
+	if (n == nullptr || p_class.is_empty()) {
+		return;
+	}
+	PreviewClasses &pc = preview_classes[p_node];
+	const bool own = _split_class_attribute(n->get_attribute("class")).has(p_class);
+	Vector<String> &list = own ? pc.removed : pc.added;
+	// A class of the element is an override when it is off; a class that is not in the file is one when it is on.
+	const bool is_override = own ? !p_active : p_active;
+	if (is_override && !list.has(p_class)) {
+		list.push_back(p_class);
+	} else if (!is_override) {
+		list.erase(p_class);
+	}
+	if (pc.removed.is_empty() && pc.added.is_empty()) {
+		preview_classes.erase(p_node);
+	}
+	_rebuild_preview();
+	_rebuild_inspector();
+}
+
+bool UIBuilderDock::is_preview_class_active(int p_node, const String &p_class) const {
+	const VisualTreeAsset::Node *n = _node(p_node);
+	if (n == nullptr) {
+		return false;
+	}
+	const bool own = _split_class_attribute(n->get_attribute("class")).has(p_class);
+	const HashMap<int, PreviewClasses>::ConstIterator it = preview_classes.find(p_node);
+	if (own) {
+		return it == preview_classes.end() || !it->value.removed.has(p_class);
+	}
+	return it != preview_classes.end() && it->value.added.has(p_class);
+}
+
+void UIBuilderDock::_preview_class_toggled(bool p_on, int p_node, const String &p_class) {
+	set_preview_class(p_node, p_class, p_on);
+}
+
+void UIBuilderDock::_preview_class_submitted(const String &p_text, LineEdit *p_edit) {
+	for (const String &name : _split_class_attribute(p_text.replace(".", " "))) {
+		set_preview_class(selected, name, true);
+	}
+}
+
+void UIBuilderDock::_preview_class_picked(int p_index, OptionButton *p_button) {
+	if (p_index > 0) {
+		set_preview_class(selected, p_button->get_item_text(p_index), true);
+	}
+}
+
+void UIBuilderDock::_reset_preview_classes() {
+	if (preview_classes.is_empty()) {
+		return;
+	}
+	preview_classes.clear();
+	_rebuild_preview();
+	_rebuild_inspector();
 }
 
 void UIBuilderDock::_collect_controls(Control *p_control, Vector<Control *> &r_out) const {
@@ -840,6 +950,74 @@ void UIBuilderDock::_rebuild_inspector() {
 	}
 	add->connect("item_selected", callable_mp(this, &UIBuilderDock::_add_attribute_selected).bind(add));
 	attr_box->add_child(add);
+
+	// Preview classes: show hidden states without touching the file.
+	{
+		const Vector<String> own = _split_class_attribute(n->get_attribute("class"));
+		const HashMap<int, PreviewClasses>::ConstIterator pc = preview_classes.find(selected);
+		FoldableContainer *cls_section = memnew(FoldableContainer);
+		cls_section->set_title(TTR("Preview classes"));
+		cls_section->set_folded(own.is_empty() && pc == preview_classes.end());
+		inspector_box->add_child(cls_section);
+		VBoxContainer *cls_box = memnew(VBoxContainer);
+		cls_section->add_child(cls_box);
+		Label *note = memnew(Label);
+		note->set_text(TTR("Switches classes on or off in the preview only. The file is not changed."));
+		note->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+		note->set_modulate(Color(1, 1, 1, 0.6));
+		cls_box->add_child(note);
+		Vector<String> all = own;
+		if (pc != preview_classes.end()) {
+			for (const String &name : pc->value.added) {
+				all.push_back(name);
+			}
+		}
+		for (const String &name : all) {
+			CheckBox *box = memnew(CheckBox);
+			box->set_text(name + (own.has(name) ? String() : String(" (") + TTR("preview only") + ")"));
+			box->set_pressed_no_signal(is_preview_class_active(selected, name));
+			box->set_name("class_" + name);
+			box->connect(SceneStringName(toggled), callable_mp(this, &UIBuilderDock::_preview_class_toggled).bind(selected, name));
+			cls_box->add_child(box);
+		}
+		// Classes the style sheets define, so a state like "overlay--shown" can be found without remembering it.
+		Vector<String> known;
+		for (const String &sheet_path : _attached_sheet_paths()) {
+			const Ref<StyleSheet> sheet = _sheet_for_path(sheet_path);
+			if (sheet.is_null()) {
+				continue;
+			}
+			for (const UITK::Rule &rule : sheet->get_rules()) {
+				for (const UITK::Selector &sel : rule.selectors) {
+					for (const UITK::SelectorPart &part : sel.parts) {
+						for (const String &name : part.classes) {
+							if (!known.has(name) && !all.has(name)) {
+								known.push_back(name);
+							}
+						}
+					}
+				}
+			}
+		}
+		known.sort();
+		if (!known.is_empty()) {
+			OptionButton *pick = memnew(OptionButton);
+			pick->set_clip_text(true);
+			pick->set_name("preview_class_pick");
+			pick->add_item(TTR("Classes from the style sheets..."));
+			for (const String &name : known) {
+				pick->add_item(name);
+			}
+			pick->connect("item_selected", callable_mp(this, &UIBuilderDock::_preview_class_picked).bind(pick));
+			cls_box->add_child(pick);
+		}
+		LineEdit *add_class = memnew(LineEdit);
+		add_class->set_placeholder(TTR("Add class for the preview..."));
+		add_class->set_name("preview_class_add");
+		add_class->set_clear_button_enabled(true);
+		add_class->connect("text_submitted", callable_mp(this, &UIBuilderDock::_preview_class_submitted).bind(add_class));
+		cls_box->add_child(add_class);
+	}
 
 	if (selected != 0 && n->tag != "Style" && n->tag != "Template") {
 		String current_section;
@@ -1288,7 +1466,11 @@ void UIBuilderDock::_uxml_apply() {
 		return;
 	}
 	_begin_edit();
+	const int old_count = asset->get_node_count();
 	asset->parse(uxml_edit->get_text(), asset_path);
+	if (asset->get_node_count() != old_count) {
+		preview_classes.clear();
+	}
 	if (selected >= asset->get_node_count()) {
 		selected = 0;
 	}
@@ -1376,6 +1558,23 @@ void UIBuilderDock::_delete_selected() {
 		}
 	}
 	_begin_edit();
+	{
+		// Keep the preview classes of the elements that stay; their numbers move down.
+		HashMap<int, PreviewClasses> kept;
+		for (const KeyValue<int, PreviewClasses> &kv : preview_classes) {
+			if (asset->is_in_subtree(kv.key, selected)) {
+				continue;
+			}
+			int shift = 0;
+			for (int i = 0; i < kv.key; i++) {
+				if (asset->is_in_subtree(i, selected)) {
+					shift++;
+				}
+			}
+			kept[kv.key - shift] = kv.value;
+		}
+		preview_classes = kept;
+	}
 	asset->remove_node(selected);
 	selected = new_parent;
 	_after_edit(true, true);
@@ -1416,8 +1615,10 @@ void UIBuilderDock::_new_file() {
 	asset.instantiate();
 	asset->parse("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ui:UXML xmlns:ui=\"UnityEngine.UIElements\" xmlns:uie=\"UnityEditor.UIElements\">\n</ui:UXML>\n", String());
 	asset_path = String();
+	preview_classes.clear();
 	undo_stack.clear();
 	redo_stack.clear();
+	preview_classes.clear();
 	extra_sheets.clear();
 	held_sheets.clear();
 	current_sheet_path = String();
@@ -1822,6 +2023,10 @@ void UIBuilderDock::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("open_stylesheet", "path"), &UIBuilderDock::open_stylesheet);
 	ClassDB::bind_method(D_METHOD("add_element", "tag", "parent"), &UIBuilderDock::add_element, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("select_node", "node"), &UIBuilderDock::select_node);
+	ClassDB::bind_method(D_METHOD("set_preview_class", "node", "class_name", "active"), &UIBuilderDock::set_preview_class);
+	ClassDB::bind_method(D_METHOD("is_preview_class_active", "node", "class_name"), &UIBuilderDock::is_preview_class_active);
+	ClassDB::bind_method(D_METHOD("reset_preview_classes"), &UIBuilderDock::reset_preview_classes);
+	ClassDB::bind_method(D_METHOD("has_preview_classes"), &UIBuilderDock::has_preview_classes);
 	ClassDB::bind_method(D_METHOD("get_selected_node"), &UIBuilderDock::get_selected_node);
 	ClassDB::bind_method(D_METHOD("set_style_property", "node", "property", "value"), &UIBuilderDock::set_style_property);
 	ClassDB::bind_method(D_METHOD("set_attribute", "node", "name", "value"), &UIBuilderDock::set_attribute);
@@ -2030,11 +2235,18 @@ UIBuilderDock::UIBuilderDock() {
 	zoom_option->select(0);
 	zoom_option->connect("item_selected", callable_mp(this, &UIBuilderDock::_apply_zoom_and_size).unbind(1));
 	view_bar->add_child(zoom_option);
+	reset_classes_button = memnew(Button);
+	reset_classes_button->set_text(TTR("Reset preview classes"));
+	reset_classes_button->set_tooltip_text(TTR("Undo every class switched on or off in the preview. The file is not affected."));
+	reset_classes_button->set_disabled(true);
+	reset_classes_button->connect(SceneStringName(pressed), callable_mp(this, &UIBuilderDock::_reset_preview_classes));
+	view_bar->add_child(reset_classes_button);
 	Label *view_hint = memnew(Label);
 	view_hint->set_text(TTR("Click to select. The preview is not interactive while you edit."));
 	view_hint->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	view_hint->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	view_hint->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	view_hint->set_clip_text(true);
 	view_hint->set_modulate(Color(1, 1, 1, 0.6));
 	view_bar->add_child(view_hint);
 

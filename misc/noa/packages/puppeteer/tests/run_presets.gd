@@ -122,11 +122,28 @@ func test_lids() -> void:
 	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) > 0.99, "the closed eye shows when the eye is shut")
 	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidr"]]) < 0.01, "the other side does not follow")
 	check(rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) < 0.01, "the open eye is gone when the eye is shut")
-	pose(rt, {"ParamEyeLOpen": 0.15})
-	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) < 0.01 and rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) > 0.99, "no cross-fade: above the last few percent the open eye shows alone")
-	pose(rt, {"ParamEyeLOpen": 0.055})
-	var o := rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]])
-	check(o > 0.1 and o < 0.9, "the closed eye takes over within the last few percent (%.2f)" % o)
+	pose(rt, {"ParamEyeLOpen": 0.2})
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) < 0.01 and rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) > 0.99, "no cross-fade: while the lids are apart the open eye shows alone")
+	pose(rt, {"ParamEyeLOpen": 0.1})
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) > 0.99 and rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) < 0.01, "no cross-fade: once the lids have almost met the closed eye shows alone")
+	var flat := rt.get_mesh_vertices("l_lidl")
+	pose(rt, {"ParamEyeLOpen": 0.0})
+	var full := rt.get_mesh_vertices("l_lidl")
+	var h_flat := 0.0
+	var h_full := 0.0
+	var lo_f := INF
+	var hi_f := -INF
+	var lo_u := INF
+	var hi_u := -INF
+	for v in flat:
+		lo_f = minf(lo_f, v.y)
+		hi_f = maxf(hi_f, v.y)
+	for v in full:
+		lo_u = minf(lo_u, v.y)
+		hi_u = maxf(hi_u, v.y)
+	h_flat = hi_f - lo_f
+	h_full = hi_u - lo_u
+	check(h_flat < h_full * 0.8 and h_flat > 0.0, "the closed eye is flatter when it takes over than when fully shut, so it grows into place (%.1f < %.1f)" % [h_flat, h_full])
 
 
 func test_roles() -> void:

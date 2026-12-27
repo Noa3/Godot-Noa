@@ -102,7 +102,8 @@ head tilt, turn and nod (`ParamAngleZ/X/Y`: features slide over the face, the no
 the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`: the upper lid comes down while the lower lid stays; a layer named like "Eye closed L" is the drawn shut eye, without one
 the preset generates a closed eye of its own: a tapered stroke along the lower contour of the eye, with the thickness and colour sampled from the
 upper lash, plus a lash tip on the outer side. A copy of the lash is drawn in front of the iris so it stays visible while the eye is half shut. There is no
-cross-fade: the closed eye takes over in the last few percent of the blink, so no ghost of both is seen). The iris is not squeezed: it keeps its round shape, is clipped by the eye layer of its side (a mask), and is hidden when the closed eye takes over, gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
+cross-fade, so no ghost of both is seen: at about 12 % open the closed eye takes over, first flatter and thinner, and grows into its full
+thickness and curve as the eye shuts, so the lash does not jump). The iris is not squeezed: it keeps its round shape, is clipped by the eye layer of its side (a mask), and is hidden when the closed eye takes over, gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
 (`ParamHairSway`: lattices for back and front hair, curves for side locks, plus a spring that follows `ParamAngleX`). All of it is
 one undoable step; a preset whose slider already exists is skipped, so running it twice changes nothing. The numbers (how far
 things slide, in head heights) are own choices written for anime style figures, with the proportions of the Iki project's auto-rig

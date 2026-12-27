@@ -359,24 +359,30 @@ static func _blink(doc: Dictionary, roles: Dictionary, images: Array) -> String:
 		# The upper lid comes down onto the lower one: the open eye is squeezed towards its lower edge, which stays where it is.
 		var origin := Vector2(eye_box.get_center().x, eye_box.end.y - eye_box.size.y * 0.05)
 		for g: String in _groups(doc, moving, "blink", "Blink " + side.to_upper(), origin):
-			_bind(doc, g, "scale", [pid], [0.0, _SHUT_AT, 1.0], [[1.0, 0.12], [1.0, 0.12], [1.0, 1.0]])
-			_bind(doc, g, "opacity", [pid], [0.0, _SWITCH_FROM, _SHUT_AT], [0.0, 0.0, 1.0])
+			_bind(doc, g, "scale", [pid], [0.0, _FADE_FROM, 1.0], [[1.0, 0.12], [1.0, 0.12], [1.0, 1.0]])
+			_bind(doc, g, "opacity", [pid], [0.0, _FADE_FROM, _FADE_TO], [0.0, 0.0, 1.0])
 			done += 1
 		# A multiply layer ignores its opacity, so while the eye is shut the front copies are collapsed to a point instead.
 		for g: String in _groups(doc, fronts, "blink_front", "Blink front " + side.to_upper(), eye_box.get_center()):
-			_bind(doc, g, "scale", [pid], [0.0, _SWITCH_FROM, _SHUT_AT, 1.0], [[0.0, 0.0], [0.0, 0.0], [1.0, 1.0], [1.0, 1.0]])
-		# No cross-fade: when the lids have met, the closed eye takes over within the last few percent.
+			_bind(doc, g, "scale", [pid], [0.0, _FADE_FROM, _FADE_TO, 1.0], [[0.0, 0.0], [0.0, 0.0], [1.0, 1.0], [1.0, 1.0]])
+		# No cross-fade (two images at once look like ghosts): when the lids have almost met the closed eye takes over. Its stroke is
+		# flatter and thinner at that moment and grows into the full closed eye (about the lower lid), so the thickness of the lash and its
+		# curve towards the lower contour change gradually instead of jumping.
+		for g: String in _groups(doc, lids, "blink_closed", "Blink closed " + side.to_upper(), origin):
+			_bind(doc, g, "scale", [pid], [0.0, _FADE_TO, 1.0], [[1.0, 1.0], [1.0, _CLOSED_FLAT], [1.0, 1.0]])
 		for lid: String in lids:
-			_bind(doc, lid, "opacity", [pid], [0.0, _SWITCH_FROM, _SHUT_AT], [1.0, 1.0, 0.0])
+			_bind(doc, lid, "opacity", [pid], [0.0, _FADE_FROM, _FADE_TO], [1.0, 1.0, 0.0])
 		for iris: String in irises:
-			_bind(doc, iris, "opacity", [pid], [0.0, _SWITCH_FROM, _SHUT_AT], [0.0, 0.0, 1.0])
+			_bind(doc, iris, "opacity", [pid], [0.0, _FADE_FROM, _FADE_TO], [0.0, 0.0, 1.0])
 	return "" if done > 0 else "No layers named \"Eye L\" and \"Eye R\" (or eye_l, eye_r) found, or the sliders exist."
 
 
-## The slider value below which the lids have met (the eye is a thin sliver); the closed eye replaces the open one between
-## [constant _SWITCH_FROM] and this.
-const _SHUT_AT := 0.06
-const _SWITCH_FROM := 0.05
+## The blink slider value where the closed eye takes over from the open one (a quick switch between the two values, no cross-fade).
+## The open eye is squeezed to a sliver by then and lies on the lower contour, where the closed eye is.
+const _FADE_FROM := 0.11
+const _FADE_TO := 0.12
+## Height of the closed eye's stroke at the moment it takes over (1 at fully shut); it grows to full thickness and curve.
+const _CLOSED_FLAT := 0.4
 
 
 ## The x of the middle between the eyes (the side an eye's outer corner is on).

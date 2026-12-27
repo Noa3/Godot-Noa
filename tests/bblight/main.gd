@@ -50,6 +50,10 @@ extends Node3D
 #   --lamp=<energy>   an omni lamp with shadows inside the room (use with --nosun for a lamp-lit room)
 #   --area=<energy>   a 1.5 x 1.5 m area light on the ceiling of the room (use with --nosun)
 #   --areasize=<m>    side of the --area light (default 1.5)
+#   --areadrop=<m>    distance of the --area light below the ceiling (default 0.05; the SDF shadow test of the light cache needs more than a cell)
+#   --spot=<energy>   a tilted spot light (-60 degrees down, 30 degrees around, 45 degree cone) in the room
+#   --noambient       no ambient and reflected light from the sky (the sun disc in the sky still lights a dark room from all sides)
+#   --sunlightonly    the sun does not draw its disc into the sky (the disc counts as a second light for SDFGI, a path tracer does not see it twice)
 #   --nogi            SDFGI off: only the direct light of the raster renderer and the ambient light (the part of a picture that GI does not touch)
 #   --pt=<bounces>    render with the path tracer (ground truth for the GI pictures; needs a raytracing build and a GPU with ray tracing pipelines), <bounces> = 1..8,
 #                     16 samples per pixel; --samples=<n> changes that. SDFGI and BBLight are then not used
@@ -71,7 +75,11 @@ var room_h := 3.0
 var lamp_energy := 0.0
 var area_energy := 0.0
 var area_size := 1.5
+var area_drop := 0.05
 var nogi := false
+var noambient := false
+var spot_energy := 0.0
+var sunlightonly := false
 
 func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
@@ -130,7 +138,7 @@ func _ready() -> void:
 	var dyn := 0
 	var sweep := 0.0
 	var react := ""
-	var pt := 0
+	var pt := -1
 	var pt_samples := 16
 	var sky_scale := 1.0
 	var dumpenv := false
@@ -232,8 +240,16 @@ func _ready() -> void:
 			room_h = float(rs[1])
 		elif a.begins_with("--areasize="):
 			area_size = float(a.substr(11))
+		elif a.begins_with("--areadrop="):
+			area_drop = float(a.substr(11))
 		elif a == "--nogi":
 			nogi = true
+		elif a.begins_with("--spot="):
+			spot_energy = float(a.substr(7))
+		elif a == "--noambient":
+			noambient = true
+		elif a == "--sunlightonly":
+			sunlightonly = true
 		elif a.begins_with("--area="):
 			area_energy = float(a.substr(7))
 		elif a.begins_with("--lamp="):
@@ -267,10 +283,13 @@ func _ready() -> void:
 	sky.sky_material = sky_material
 	env.sky = sky
 	env.sdfgi_enabled = not nogi
+	if noambient:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.sdfgi_cascades = 3
 	env.sdfgi_use_occlusion = false
 	env.sdfgi_bounce_feedback = bouncefb
-	if pt > 0:
+	if pt >= 0:
 		env.pathtracing_enabled = true
 		env.pathtracing_max_bounces = pt
 		env.pathtracing_samples_per_pixel = pt_samples
@@ -285,6 +304,8 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-55, 35, 0)
 	sun.light_energy = 0.0 if nosun else sun_energy
 	sun.shadow_enabled = true
+	if sunlightonly:
+		sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	add_child(sun)
 
 	# Ground and room.
@@ -314,9 +335,19 @@ func _ready() -> void:
 		lamp.light_energy = lamp_energy
 		lamp.shadow_enabled = true
 		add_child(lamp)
+	if spot_energy > 0.0:
+		# A tilted spot light (the cone must follow the world direction, not the stretched one of the cascades).
+		var spot := SpotLight3D.new()
+		spot.position = Vector3(w * 0.25, h - 0.6, -w * 0.25)
+		spot.rotation_degrees = Vector3(-60, 30, 0)
+		spot.spot_angle = 45.0
+		spot.spot_range = w * 1.5
+		spot.light_energy = spot_energy
+		spot.shadow_enabled = true
+		add_child(spot)
 	if area_energy > 0.0:
 		var area := AreaLight3D.new()
-		area.position = Vector3(w * 0.25, h - 0.05, -w * 0.25)
+		area.position = Vector3(w * 0.25, h - area_drop, -w * 0.25)
 		area.rotation_degrees = Vector3(-90, 0, 0) # looks down
 		area.area_size = Vector2(area_size, area_size)
 		area.area_range = w * 1.5
@@ -492,14 +523,19 @@ func _ready() -> void:
 	var small := img.duplicate()
 	small.resize(32, 18, Image.INTERPOLATE_BILINEAR)
 	var sum := 0.0
+	var sum_lin := 0.0
 	var rgb := Vector3.ZERO
 	for y in 18:
 		for x in 32:
 			var col: Color = small.get_pixel(x, y)
 			sum += col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722
+			var lin := col.srgb_to_linear()
+			sum_lin += lin.r * 0.2126 + lin.g * 0.7152 + lin.b * 0.0722
 			rgb += Vector3(col.r, col.g, col.b)
 	rgb /= 32.0 * 18.0
 	print("MEAN_RGB ", snappedf(rgb.x, 0.0001), " ", snappedf(rgb.y, 0.0001), " ", snappedf(rgb.z, 0.0001))
+	# MEAN_LUMA averages the encoded (sRGB) picture values, MEAN_LUMA_LIN the linear light: use the linear one to compare how much light two renderers give.
+	print("MEAN_LUMA_LIN ", snappedf(sum_lin / (32.0 * 18.0), 0.00001))
 	print("MEAN_LUMA ", snappedf(sum / (32.0 * 18.0), 0.0001), " bb=", bb, " quality=", quality, " cam=", cam, " door=", door)
 	if "--back" in OS.get_cmdline_user_args():
 		RenderQuality.set_level(0)

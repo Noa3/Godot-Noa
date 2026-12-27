@@ -88,6 +88,8 @@ layout(set = 2, binding = 5) uniform texture2D area_light_atlas;
 
 // Random numbers of the current probe ray, set by main(): a point on an area light for the shadow ray.
 vec2 bblight_rt_light_rand = vec2(0.0);
+// Factor of area lights, set by main() (params is declared further down).
+float bblight_rt_area_scale = 0.5;
 
 // Light i of SDFGI at a surface point, before the shadow test: colour x energy x attenuation x cosine, the same light model as the direct light
 // pass of the light cache. p_world is in world space, p_ym is the y stretch of the cascades. Returns false when the light does not reach the point.
@@ -148,8 +150,10 @@ bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out 
 		if (area_attenuation < 0.001) {
 			return false;
 		}
-		// The LTC integral already holds the cosine. The factor pi / 2 is measured, not derived: against the path tracer (one bounce, closed room with a ceiling light) the raw integral is 1.59 times too dark.
-		r_term = lights.data[i].color * lights.data[i].energy * tex_color * (area_attenuation * 1.5708);
+		// The scene lighting divides the LTC integral by 2 pi and multiplies the light colour by pi (non-physical units; physical units: no pi, but the light
+		// buffer holds energy / 2 pi). The integral of ltc_evaluate_diff is not divided, so the same result needs 1 / 2 pi times pi, or 1 / 2 pi alone. (Bit 9 of
+		// bblight_flags: physical light units.) Checked against the raster renderer in a minimal scene: one white wall, one area light, no bounce.
+		r_term = lights.data[i].color * lights.data[i].energy * tex_color * (area_attenuation * bblight_rt_area_scale);
 		return true;
 	} else {
 		return false;
@@ -614,6 +618,9 @@ void main() {
 		buried = SDF_TEX(params.cascade, probe_uvw).r * 255.0 - 1.0 < 0.0;
 	}
 
+#ifdef BBLIGHT_RT
+	bblight_rt_area_scale = (params.bblight_flags & 512u) != 0u ? 1.0 / 6.2831853 : 0.5;
+#endif
 	for (uint i = 0; i < params.ray_count && !buried; i++) {
 		vec3 ray_dir = vogel_hemisphere(ray_offset + i * ray_mult, ray_total, offset);
 #ifdef BBLIGHT_RT

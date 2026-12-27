@@ -1548,6 +1548,9 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 		push_constant.scroll[2] = int32_t(rt_light_count);
 		if (rt_direct) {
 			push_constant.bblight_flags |= 256u;
+			if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
+				push_constant.bblight_flags |= 512u; // Area lights: the light buffer holds energy / 2 pi already.
+			}
 			// Bounce feedback for the directly shaded hits, times 1000 (0 = none); the light cache has its own, applied to cached hits.
 			push_constant.scroll[1] = int32_t(CLAMP(bounce_feedback, 0.0f, 2.0f) * 1000.0f);
 		}

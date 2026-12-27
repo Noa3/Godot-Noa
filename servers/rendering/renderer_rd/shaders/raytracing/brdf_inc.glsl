@@ -1137,11 +1137,13 @@ void evalCombinedBRDFSeparate(float3 N, float3 L, float3 V, MaterialProperties m
 	if (material.sssStrength > 0.0f) {
 		// Stand-in for the rasterizer's screen-space blur of the diffuse light: part of the diffuse term is replaced by a
 		// wrapped version of it on the smooth (interpolated vertex) normal, so light reaches past the terminator and
-		// pore-scale normal-map shading is softened. Red wraps further than blue in skin. The wrap is normalised (it has
-		// the same mean over all light directions as Lambert), so the surface does not get brighter, light only moves.
+		// pore-scale normal-map shading is softened. Red wraps further than blue in skin. A full energy-neutral wrap would
+		// dim every face that looks at the light by 1 / (1 + wrap) (Build 53: about 4 % darker than the rasterizer, whose
+		// blur leaves smooth lit areas alone), so only 40 % of that dimming is taken: the lit side stays close to Lambert
+		// and the light that reaches past the terminator is paid for by the terminator region itself.
 		const float3 wrap = material.transmittanceSkin ? float3(0.7f, 0.35f, 0.2f) : float3(0.4f, 0.4f, 0.4f);
 		const float c = dot(material.geometricNormal, L);
-		const float3 wrapped = max(float3(0.0f, 0.0f, 0.0f), (float3(c, c, c) + wrap) / (1.0f + wrap)) / (1.0f + wrap) * ONE_OVER_PI;
+		const float3 wrapped = max(float3(0.0f, 0.0f, 0.0f), (float3(c, c, c) + wrap) / (1.0f + wrap)) / (1.0f + 0.4f * wrap) * ONE_OVER_PI;
 		diffuseTerm = mix(diffuseTerm, wrapped, clamp(0.5f * material.sssStrength, 0.0f, 0.8f));
 	}
 	outDiffuse = data.diffuseReflectance * (diffuseTerm + backlit);

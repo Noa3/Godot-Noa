@@ -74,6 +74,11 @@ layout(rgba32i, set = 0, binding = 13) uniform restrict iimage2D lightprobe_aver
 
 layout(rgba16f, set = 0, binding = 14) uniform restrict writeonly image2DArray lightprobe_ambient_texture;
 
+#ifdef BBLIGHT_PROBE_DEPTH
+// BBLight probe depth: mean distance and mean squared distance to the nearest surface in the octahedral directions of each probe (MODE_DEPTH).
+layout(rg16f, set = 0, binding = 16) uniform restrict image2DArray lightprobe_depth_image;
+#endif
+
 #ifdef USE_RADIANCE_OCTMAP_ARRAY
 layout(set = 1, binding = 0) uniform texture2DArray sky_irradiance;
 #else
@@ -598,6 +603,86 @@ void main() {
 		}
 	}
 #endif // MODE PROCESS
+
+#if defined(MODE_DEPTH) && defined(BBLIGHT_PROBE_DEPTH)
+
+	// One texel of the depth maps (the inner OCT_SIZE x OCT_SIZE part of a probe's block, the border is left alone). Every fourth frame each texel
+	// traces one ray in the direction of the texel (jittered inside it) and blends mean distance and mean squared distance, in probe spacings,
+	// into the map. The maps are addressed by the world index of the probe modulo the grid, so they do not need to scroll with the cascade.
+	const int DEPTH_BLOCK = OCT_SIZE;
+	ivec2 d_block = pos / DEPTH_BLOCK;
+	ivec2 d_local = pos % DEPTH_BLOCK;
+	int d_axis = int(params.probe_axis_size);
+	int d_frame = params.scroll.y;
+	if (((d_local.x + 2 * d_local.y + d_frame) & 3) != 0) {
+		return;
+	}
+	ivec3 d_slot = ivec3(d_block.x % d_axis, d_block.y, d_block.x / d_axis);
+	ivec3 d_cell = ((d_slot - params.world_offset) % d_axis + ivec3(d_axis)) % d_axis;
+
+	float d_probe_cell_size = float(params.grid_size.x / float(params.probe_axis_size - 1)) / cascades.data[params.cascade].to_cell;
+	vec3 d_probe_pos = cascades.data[params.cascade].offset + vec3(d_cell) * d_probe_cell_size;
+	vec3 d_pos_to_uvw = 1.0 / params.grid_size;
+	float d_max = 2.0 * d_probe_cell_size;
+
+	vec2 d_jitter = vec2(hashf3(vec3(vec2(pos), float(d_frame))), hashf3(vec3(vec2(pos.yx), float(d_frame) + 17.0))) - 0.5;
+	vec3 d_dir = octahedron_encode((vec2(d_local) + 0.5 + d_jitter * 0.9) / float(DEPTH_BLOCK));
+
+	float d_t = d_max;
+	{
+		vec3 d_uvw = (d_probe_pos - cascades.data[params.cascade].offset) * cascades.data[params.cascade].to_cell * d_pos_to_uvw;
+		if (SDF_TEX(params.cascade, d_uvw).r * 255.0 - 1.0 < 0.0) {
+			d_t = 0.0; // Inside geometry.
+		} else {
+#ifdef BBLIGHT_RT
+			float ym = params.y_mult;
+			vec3 w_origin = vec3(d_probe_pos.x, d_probe_pos.y / ym, d_probe_pos.z);
+			vec3 w_dir = normalize(vec3(d_dir.x, d_dir.y / ym, d_dir.z));
+			vec3 g_end = d_probe_pos + d_dir * d_max;
+			rayQueryEXT d_rq;
+			rayQueryInitializeEXT(d_rq, tlas, gl_RayFlagsOpaqueEXT, 0xFF, w_origin, 0.0, w_dir, length(vec3(g_end.x, g_end.y / ym, g_end.z) - w_origin));
+			while (rayQueryProceedEXT(d_rq)) {
+			}
+			if (rayQueryGetIntersectionTypeEXT(d_rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+				vec3 hit_w = w_origin + w_dir * rayQueryGetIntersectionTEXT(d_rq, true);
+				d_t = length(vec3(hit_w.x, hit_w.y * ym, hit_w.z) - d_probe_pos);
+				// A back face: the probe is behind that surface (inside a wall or next to its far face). Shrink the distance, as DDGI does, so the
+				// probe does not light what is on the other side (a probe on the far face of a thin wall sees the near face from behind at exactly the wall's thickness).
+				GeometryData d_geom = geometries[RT_RQ_GEOMETRY_IDX(d_rq, true)];
+				bool d_front = rayQueryGetIntersectionFrontFaceEXT(d_rq, true) != ((d_geom.flags & FLAG_FACING_INVERTED) != 0u);
+				if (!d_front) {
+					d_t *= 0.2;
+				}
+			}
+#else
+			float to_cell = cascades.data[params.cascade].to_cell;
+			vec3 p0 = (d_probe_pos - cascades.data[params.cascade].offset) * to_cell;
+			float adv = 0.0;
+			float adv_max = d_max * to_cell;
+			for (int i = 0; i < 48 && adv < adv_max; i++) {
+				vec3 p = p0 + d_dir * adv;
+				if (any(lessThan(p, vec3(0.0))) || any(greaterThanEqual(p, params.grid_size))) {
+					break;
+				}
+				float d = SDF_TEX(params.cascade, p * d_pos_to_uvw).r * 255.0 - 1.0;
+				if (d < 0.1) {
+					d_t = adv / to_cell;
+					break;
+				}
+				adv += max(d * 0.9, 0.2);
+			}
+#endif
+		}
+	}
+
+	// At least a little above zero: a map entry of exactly zero means "not written yet" to the lookup.
+	float d_val = clamp(d_t / d_probe_cell_size, 0.004, 2.0);
+	ivec3 d_image_pos = ivec3(d_block * (DEPTH_BLOCK + 2) + ivec2(1) + d_local, int(params.cascade));
+	vec2 d_old = imageLoad(lightprobe_depth_image, d_image_pos).rg;
+	float d_alpha = (d_old.x <= 0.0 && d_old.y <= 0.0) ? 1.0 : 0.3;
+	imageStore(lightprobe_depth_image, d_image_pos, vec4(mix(d_old, vec2(d_val, d_val * d_val), d_alpha), 0.0, 0.0));
+
+#endif // MODE_DEPTH
 
 #ifdef MODE_STORE
 

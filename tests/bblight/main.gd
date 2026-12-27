@@ -7,6 +7,8 @@ extends Node3D
 # User arguments (after "--"):
 #   --bb=<0|1>        BBLight off or on (default 1)
 #   --quality=<0..3>  BBLight quality (default 1)
+#   --depth=<0|1>     BBLight probe depth maps (Chebyshev test of the probes)
+#   --dwall=<gap>     a second wall of the same thickness outside the right wall, <gap> metres behind it (double wall)
 #   --rt=<0..2>       BBLight RT probes: 0 off (SDF rays), 1 auto, 2 on (needs a build with raytracing)
 #   --strength=<f>    BBLight strength (default 1)
 #   --cam=<in|out|door|obj>  camera inside the room (default), outside looking at the room, inside looking at the door, inside looking at the sunlit patch at the door
@@ -124,11 +126,17 @@ func _ready() -> void:
 	var objscale := Vector3.ONE
 	var bounce := 1
 	var rt := 0
+	var depth := 0
+	var dwall := 0.0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bb="):
 			bb = int(a.substr(5))
 		elif a.begins_with("--rt="):
 			rt = int(a.substr(5))
+		elif a.begins_with("--depth="):
+			depth = int(a.substr(8))
+		elif a.begins_with("--dwall="):
+			dwall = float(a.substr(8))
 		elif a.begins_with("--quality="):
 			quality = int(a.substr(10))
 		elif a.begins_with("--strength="):
@@ -199,6 +207,7 @@ func _ready() -> void:
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/enabled", bb == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/quality", quality)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/rt_probes", rt)
+	ProjectSettings.set_setting("rendering/global_illumination/bblight/probe_depth", depth == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/strength", strength)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/dynamic_objects", dyn == 1)
 	ProjectSettings.set_setting("rendering/global_illumination/bblight/mesh_fields", fields == 1)
@@ -240,6 +249,8 @@ func _ready() -> void:
 	_box(Vector3(0, h * 0.5, -(w + t) * 0.5), Vector3(w + 2 * t, h, t), wall) # back
 	_box(Vector3(-(w + t) * 0.5, h * 0.5, 0), Vector3(t, h, w), wall) # left
 	_box(Vector3((w + t) * 0.5, h * 0.5, 0), Vector3(t, h, w), wall) # right
+	if dwall > 0.0:
+		_box(Vector3(w * 0.5 + t + dwall + t * 0.5, h * 0.5, 0), Vector3(t, h, w), wall) # second wall behind the right one
 	var zf := (w + t) * 0.5
 	if door:
 		var dw := 1.4

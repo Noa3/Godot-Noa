@@ -533,6 +533,16 @@ void GI::SDFGI::create(RID p_env, const Vector3 &p_world_position, uint32_t p_re
 		RD::TextureView tv;
 		tv.format_override = RD::DATA_FORMAT_E5B9G9R9_UFLOAT_PACK32;
 		lightprobe_texture = RD::get_singleton()->texture_create_shared(tv, lightprobe_data);
+#ifndef BBLIGHT_DISABLED
+		{
+			// Probe depth maps: the same block layout as the lightprobe texture, mean distance and mean squared distance.
+			RD::TextureFormat tf_depth = tf_octprobes;
+			tf_depth.array_layers = cascades.size();
+			tf_depth.format = RD::DATA_FORMAT_R16G16_SFLOAT;
+			tf_depth.shareable_formats.clear();
+			lightprobe_depth = create_clear_texture(tf_depth, "SDFGI LightProbe Depth");
+		}
+#endif
 
 		//texture handling ambient data, to integrate with volumetric foc
 		RD::TextureFormat tf_ambient = tf_probes;
@@ -1129,6 +1139,16 @@ void GI::SDFGI::create(RID p_env, const Vector3 &p_world_position, uint32_t p_re
 			uniforms.push_back(u);
 		}
 
+#ifndef BBLIGHT_DISABLED
+		{
+			RD::Uniform u;
+			u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+			u.binding = 16;
+			u.append_id(lightprobe_depth);
+			uniforms.push_back(u);
+		}
+#endif
+
 		cascades[i].integrate_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, gi->sdfgi_shader.integrate.version_get_shader(gi->sdfgi_shader.integrate_shader, 0), 0);
 	}
 
@@ -1189,6 +1209,9 @@ GI::SDFGI::~SDFGI() {
 	RD::get_singleton()->free_rid(render_geom_facing);
 
 	RD::get_singleton()->free_rid(lightprobe_data);
+#ifndef BBLIGHT_DISABLED
+	RD::get_singleton()->free_rid(lightprobe_depth);
+#endif
 	RD::get_singleton()->free_rid(lightprobe_history_scroll);
 	RD::get_singleton()->free_rid(lightprobe_average_scroll);
 	RD::get_singleton()->free_rid(occlusion_data);
@@ -1369,6 +1392,7 @@ bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set) {
 		s.integrate_rt_tried = true;
 		Vector<String> modes;
 		modes.push_back("\n#define MODE_PROCESS\n#define BBLIGHT_RT\n");
+		modes.push_back("\n#define MODE_DEPTH\n#define BBLIGHT_RT\n");
 		s.integrate_rt.initialize(modes, s.integrate_rt_defines);
 		s.integrate_rt_shader = s.integrate_rt.version_create();
 		RID shader = s.integrate_rt.version_get_shader(s.integrate_rt_shader, 0);
@@ -1378,7 +1402,8 @@ bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set) {
 			s.integrate_rt_shader = RID();
 			return false;
 		}
-		s.integrate_rt_pipeline.create_compute_pipeline(shader);
+		s.integrate_rt_pipeline[0].create_compute_pipeline(shader);
+		s.integrate_rt_pipeline[1].create_compute_pipeline(s.integrate_rt.version_get_shader(s.integrate_rt_shader, 1));
 	}
 	if (s.integrate_rt_shader.is_null()) {
 		return false;
@@ -1509,7 +1534,7 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 	RID rt_scene_set;
 #if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
 	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled") && bblight_rt_prepare(rt_scene_set)) {
-		probe_pipeline = gi->sdfgi_shader.integrate_rt_pipeline.get_rid();
+		probe_pipeline = gi->sdfgi_shader.integrate_rt_pipeline[0].get_rid();
 		// How far inside the surface the RT hit reads the light cache, in 1/16 cells (the scroll field is unused by this pass).
 		int32_t offset_16 = 8;
 #ifdef DEBUG_ENABLED
@@ -1541,6 +1566,42 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::IntegratePushConstant));
 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, probe_axis_count * probe_axis_count, probe_axis_count, 1);
 	}
+
+#ifndef BBLIGHT_DISABLED
+	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled") && GLOBAL_GET("rendering/global_illumination/bblight/probe_depth")) {
+		// The depth maps of the probes: one texel (the inner part of the block of each probe) per thread, every fourth texel each frame.
+		RD::get_singleton()->compute_list_add_barrier(compute_list);
+#if !defined(RAYTRACING_DISABLED)
+		const bool depth_rt = rt_scene_set.is_valid();
+#else
+		const bool depth_rt = false;
+#endif
+		RID depth_pipeline = gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_DEPTH].get_rid();
+#if !defined(RAYTRACING_DISABLED)
+		if (depth_rt) {
+			depth_pipeline = gi->sdfgi_shader.integrate_rt_pipeline[1].get_rid();
+		}
+#endif
+		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, depth_pipeline);
+		push_constant.scroll[1] = int32_t(render_pass);
+		push_constant.image_size[0] = probe_axis_count * probe_axis_count * LIGHTPROBE_OCT_SIZE;
+		push_constant.image_size[1] = probe_axis_count * LIGHTPROBE_OCT_SIZE;
+		for (uint32_t i = 0; i < cascades.size(); i++) {
+			push_constant.cascade = i;
+			push_constant.world_offset[0] = cascades[i].position.x / probe_divisor;
+			push_constant.world_offset[1] = cascades[i].position.y / probe_divisor;
+			push_constant.world_offset[2] = cascades[i].position.z / probe_divisor;
+
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, cascades[i].integrate_uniform_set, 0);
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, sky_uniform_set, 1);
+			if (depth_rt) {
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rt_scene_set, 2);
+			}
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::IntegratePushConstant));
+			RD::get_singleton()->compute_list_dispatch_threads(compute_list, push_constant.image_size[0], push_constant.image_size[1], 1);
+		}
+	}
+#endif
 
 	RD::get_singleton()->compute_list_end();
 	RD::get_singleton()->draw_command_end_label();
@@ -2026,6 +2087,42 @@ void GI::SDFGI::bblight_debug_dump() {
 	if (++frame != 80 || OS::get_singleton()->get_environment("BBLIGHT_PROBE_DUMP").is_empty()) {
 		return;
 	}
+#ifndef BBLIGHT_DISABLED
+	if (!OS::get_singleton()->get_environment("BBLIGHT_DEPTH_DUMP").is_empty()) {
+		// Probe depth maps of the finest cascade near (3.2, y, 0) of tests/bblight: the mean distance in probe spacings, x100, 6x6 octahedral texels.
+		Vector<uint8_t> dd = RD::get_singleton()->texture_get_data(lightprobe_depth, 0);
+		const int block = LIGHTPROBE_OCT_SIZE + 2;
+		const int width = probe_axis_count * probe_axis_count * block;
+		const int32_t probe_divisor_d = cascade_size / SDFGI::PROBE_DIVISOR;
+		const float pcs = float(cascade_size) / float(probe_axis_count - 1) * cascades[0].cell_size;
+		const Vector3 org_d = Vector3(Vector3i(1, 1, 1) * -int32_t(cascade_size >> 1) + cascades[0].position) * cascades[0].cell_size;
+		for (int cz = 0; cz < probe_axis_count; cz++) {
+			for (int cy = 0; cy < probe_axis_count; cy++) {
+				for (int cx = 0; cx < probe_axis_count; cx++) {
+					const Vector3 pp = org_d + Vector3(cx, cy, cz) * pcs;
+					if (Math::abs(pp.x - 3.2f) > 0.3f || Math::abs(pp.z) > 0.3f || Math::abs(pp.y / y_mult - 1.0f) > 1.0f) {
+						continue;
+					}
+					const Vector3i wi = Vector3i(cx, cy, cz) + cascades[0].position / probe_divisor_d;
+					const int sx = ((wi.x % probe_axis_count) + probe_axis_count) % probe_axis_count;
+					const int sy = ((wi.y % probe_axis_count) + probe_axis_count) % probe_axis_count;
+					const int sz = ((wi.z % probe_axis_count) + probe_axis_count) % probe_axis_count;
+					print_line(vformat("BBDEPTH probe (%.2f %.2f %.2f) pcs %.2f:", pp.x, pp.y, pp.z, pcs));
+					for (int ty = 0; ty < LIGHTPROBE_OCT_SIZE; ty++) {
+						String r;
+						for (int tx = 0; tx < LIGHTPROBE_OCT_SIZE; tx++) {
+							const int px = (sx + sz * probe_axis_count) * block + 1 + tx;
+							const int py = sy * block + 1 + ty;
+							const uint16_t h = *reinterpret_cast<const uint16_t *>(&dd[(size_t(py) * width + px) * 4]);
+							r += vformat(" %d", int(Math::round(Math::half_to_float(h) * 100.0f)));
+						}
+						print_line("BBDEPTHROW" + r);
+					}
+				}
+			}
+		}
+	}
+#endif
 	{
 		// The static signed distance field of the finest cascade as the GPU voxelized it: the raw bytes (0 = solid, else distance in cells + 1)
 		// along a line across the room of tests/bblight (x from -4 to 4 m at the height 1.5 m, z = 0) and along a vertical line (y from 0 to 4.4 m at x = 0, z = 0),
@@ -4569,7 +4666,8 @@ GI::~GI() {
 		sdfgi_shader.integrate_pipeline[i].free();
 	}
 #if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
-	sdfgi_shader.integrate_rt_pipeline.free();
+	sdfgi_shader.integrate_rt_pipeline[0].free();
+	sdfgi_shader.integrate_rt_pipeline[1].free();
 	if (sdfgi_shader.integrate_rt_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(sdfgi_shader.integrate_rt_set)) {
 		RD::get_singleton()->free_rid(sdfgi_shader.integrate_rt_set);
 	}
@@ -4719,11 +4817,15 @@ void GI::init(SkyRD *p_sky) {
 		integrate_modes.push_back("\n#define MODE_STORE\n");
 		integrate_modes.push_back("\n#define MODE_SCROLL\n");
 		integrate_modes.push_back("\n#define MODE_SCROLL_STORE\n");
+		integrate_modes.push_back("\n#define MODE_DEPTH\n");
 #ifdef DEBUG_ENABLED
 		integrate_modes.push_back("\n#define MODE_RAYLOG\n");
 #endif
 #ifdef DEBUG_ENABLED
 		defines += "\n#define BBLIGHT_EMU_FILTER\n";
+#endif
+#ifndef BBLIGHT_DISABLED
+		defines += "\n#define BBLIGHT_PROBE_DEPTH\n";
 #endif
 #if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
 		sdfgi_shader.integrate_rt_defines = defines;
@@ -5148,6 +5250,9 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		push_constant.bblight_steps |= uint32_t(debug_view) << 8;
 #endif
 		push_constant.bblight_strength = CLAMP(float(GLOBAL_GET("rendering/global_illumination/bblight/strength")), 0.0f, 1.0f);
+		if (GLOBAL_GET("rendering/global_illumination/bblight/probe_depth")) {
+			push_constant.bblight_steps |= 0x40000000u; // Chebyshev test of the probe depth maps, see gi.glsl.
+		}
 	}
 #endif
 #ifdef DEBUG_ENABLED
@@ -5292,6 +5397,19 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 				}
 				uniforms.push_back(u);
 			}
+#ifndef BBLIGHT_DISABLED
+			{
+				RD::Uniform u;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				u.binding = 20;
+				if (use_sdfgi) {
+					u.append_id(sdfgi->lightprobe_depth);
+				} else {
+					u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE));
+				}
+				uniforms.push_back(u);
+			}
+#endif
 			{
 				RD::Uniform u;
 				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;

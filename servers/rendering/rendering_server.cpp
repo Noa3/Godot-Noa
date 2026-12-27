@@ -3947,6 +3947,8 @@ void RenderingServer::init() {
 	// RT probes: the probe rays are traced against the scene's ray tracing structure (Off, Auto = only on hardware ray tracing, On = also on software renderers). Off by default.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes", PROPERTY_HINT_ENUM, "Off,Auto,On"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes_dynamic_interval", PROPERTY_HINT_RANGE, "1,16,1"), 4);
+	// Probe depth maps: the lookup tests each probe against the distance it sees in the direction of the surface (Chebyshev, as in DDGI), so thin walls and double walls stop leaking. Off by default.
+	GLOBAL_DEF("rendering/global_illumination/bblight/probe_depth", false);
 	GLOBAL_DEF("rendering/global_illumination/bblight/dynamic_objects", false);
 	GLOBAL_DEF("rendering/global_illumination/bblight/bounce_light", true);
 	GLOBAL_DEF("rendering/global_illumination/bblight/auto_proxies", true);

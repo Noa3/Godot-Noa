@@ -423,6 +423,7 @@ private:
 			INTEGRATE_MODE_STORE,
 			INTEGRATE_MODE_SCROLL,
 			INTEGRATE_MODE_SCROLL_STORE,
+			INTEGRATE_MODE_DEPTH, // BBLight: probe depth maps.
 #ifdef DEBUG_ENABLED
 			INTEGRATE_MODE_RAYLOG, // Diagnostics: the steps of one probe ray.
 #endif
@@ -469,7 +470,7 @@ private:
 		// BBLight RT probes: the probe pass with the rays traced against the scene acceleration structure. Compiled on first use, only on devices with ray queries.
 		SdfgiIntegrateShaderRD integrate_rt;
 		RID integrate_rt_shader;
-		PipelineDeferredRD integrate_rt_pipeline;
+		PipelineDeferredRD integrate_rt_pipeline[2]; // Index 0: probe rays, 1: probe depth maps.
 		bool integrate_rt_tried = false;
 		String integrate_rt_defines; // The defines of the other integrate variants.
 		RID integrate_rt_set; // Set 2: scene acceleration structure and geometry buffer.
@@ -720,6 +721,7 @@ public:
 
 		RID lightprobe_texture;
 		RID lightprobe_data;
+		RID lightprobe_depth; // BBLight probe depth maps (RG16F).
 		RID occlusion_texture;
 		RID occlusion_data;
 		RID ambient_texture; //integrates with volumetric fog

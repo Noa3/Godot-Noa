@@ -43,6 +43,15 @@ layout(rgba16f, set = 0, binding = 10) uniform restrict writeonly image2D reflec
 
 layout(set = 0, binding = 11) uniform texture2DArray lightprobe_texture;
 
+#ifdef BBLIGHT_VISIBILITY
+// BBLight probe depth (bit 30 of bblight_steps): mean and mean squared distance to the nearest surface in the octahedral directions of each
+// probe, same block layout as lightprobe_texture, addressed by the world index of the probe modulo the grid (see sdfgi_integrate.glsl, MODE_DEPTH).
+layout(set = 0, binding = 20) uniform texture2DArray lightprobe_depth_texture;
+#ifndef DEPTH_BIAS
+#define DEPTH_BIAS 0.03 // In probe spacings: how much closer than the probe sees the point may be.
+#endif
+#endif
+
 layout(set = 0, binding = 12) uniform texture2D depth_buffer;
 layout(set = 0, binding = 13) uniform texture2D normal_roughness_buffer;
 layout(set = 0, binding = 14) uniform utexture2D voxel_gi_buffer;
@@ -385,6 +394,22 @@ void sdfvoxel_gi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_
 		float weight = trilinear.x * trilinear.y * trilinear.z * max(0.005, dot(cam_normal, probe_dir));
 
 #ifdef BBLIGHT_VISIBILITY
+		if ((params.bblight_steps & 0x40000000u) != 0u) {
+			// Chebyshev test of the probe's depth map (as in DDGI): the probe sees a surface closer than the point it should light.
+			ivec3 world_index = sdfgi.cascades[cascade].probe_world_offset + probe_posi;
+			ivec3 slot = ((world_index % sdfgi.probe_axis_size) + ivec3(sdfgi.probe_axis_size)) % sdfgi.probe_axis_size;
+			vec2 block = vec2(float((slot.x + slot.z * sdfgi.probe_axis_size) * (SDFGI_OCT_SIZE + 2) + 1), float(slot.y * (SDFGI_OCT_SIZE + 2) + 1));
+			vec2 oct = octahedron_encode(normalize(probe_to_pos)) * float(SDFGI_OCT_SIZE);
+			vec2 texel = block + clamp(oct, vec2(0.5), vec2(float(SDFGI_OCT_SIZE) - 0.5));
+			vec2 moments = textureLod(sampler2DArray(lightprobe_depth_texture, linear_sampler), vec3(texel * sdfgi.lightprobe_tex_pixel_size.xy, float(cascade)), 0.0).rg;
+			float dist = length(probe_to_pos) - DEPTH_BIAS;
+			if ((moments.x > 0.0 || moments.y > 0.0) && dist > moments.x) {
+				float variance = max(abs(moments.y - moments.x * moments.x), 0.0005);
+				float delta = dist - moments.x;
+				float cheb = variance / (variance + delta * delta);
+				weight *= cheb * cheb * cheb;
+			}
+		}
 		weight *= mix(1.0, max(probe_visibility[j], 0.0001), visibility_blend);
 		debug_max_visibility = max(debug_max_visibility, probe_visibility[j]);
 		debug_all_weight += weight;

@@ -103,7 +103,7 @@ namespace UnityEngine.UI
 		}
 	}
 
-	public class ScrollRect : Behavior
+	public class ScrollRect : Behaviour
 	{
 		public enum MovementType { Unrestricted, Elastic, Clamped }
 		public enum ScrollbarVisibility { Permanent, AutoHide, AutoHideAndExpandViewport }

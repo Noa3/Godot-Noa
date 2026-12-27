@@ -165,7 +165,7 @@ namespace UnityEngine.UI
     using UnityEngine.EventSystems;
 
     // Base of Image, Text, ...: a Control that draws.
-    public abstract class Graphic : Behavior
+    public abstract class Graphic : Behaviour
     {
         protected Godot.Control C => gameObject.node as Godot.Control;
         public virtual Color color { get; set; } = Color.white;
@@ -274,7 +274,7 @@ namespace UnityEngine.UI
         public bool supportRichText { get; set; } = true;
     }
 
-    public class Selectable : Behavior
+    public class Selectable : Behaviour
     {
         protected Godot.Control C => gameObject.node as Godot.Control;
         public bool interactable
@@ -340,9 +340,9 @@ namespace UnityEngine.UI
         public void DeactivateInputField() { L.ReleaseFocus(); }
     }
 
-    public class Mask : Behavior { }
-    public class CanvasScaler : Behavior { }
-    public class GraphicRaycaster : Behavior { }
+    public class Mask : Behaviour { }
+    public class CanvasScaler : Behaviour { }
+    public class GraphicRaycaster : Behaviour { }
 }
 
 namespace TMPro
@@ -594,7 +594,7 @@ namespace UnityEngine
                 button = e is Godot.InputEventMouseButton mb ? (mb.ButtonIndex == Godot.MouseButton.Right ? EventSystems.PointerEventData.InputButton.Right : mb.ButtonIndex == Godot.MouseButton.Middle ? EventSystems.PointerEventData.InputButton.Middle : EventSystems.PointerEventData.InputButton.Left) : EventSystems.PointerEventData.InputButton.Left,
                 clickCount = clicks, pointerEnter = go,
             };
-            void Each<T>(Action<T> a) { foreach (var c in go.AllComponents()) if (c is T t && (c as Behavior)?.enabled != false) a(t); }
+            void Each<T>(Action<T> a) { foreach (var c in go.AllComponents()) if (c is T t && (c as Behaviour)?.enabled != false) a(t); }
             control.GuiInput += ev =>
             {
                 if (ev is Godot.InputEventMouseButton mb && (mb.ButtonIndex == Godot.MouseButton.Left || mb.ButtonIndex == Godot.MouseButton.Right || mb.ButtonIndex == Godot.MouseButton.Middle))

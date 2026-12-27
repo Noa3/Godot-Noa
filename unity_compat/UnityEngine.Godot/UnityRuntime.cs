@@ -8,7 +8,7 @@ namespace UnityEngine
     {
         internal static Godot.SceneTree Tree;
         static Driver early, late;
-        static readonly List<MonoBehaviour> behaviors = new List<MonoBehaviour>();
+        static readonly List<MonoBehaviour> behaviours = new List<MonoBehaviour>();
         static readonly List<(float time, Action action)> delayed = new List<(float, Action)>();
         static readonly List<Godot.Node> pendingAdds = new List<Godot.Node>();
 
@@ -23,16 +23,16 @@ namespace UnityEngine
             tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, late);
         }
 
-        // Adds a behavior without running Awake (the scene loader runs Awake/OnEnable in Unity's order).
-        internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); behaviors.Add(mb); }
+        // Adds a behaviour without running Awake (the scene loader runs Awake/OnEnable in Unity's order).
+        internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); behaviours.Add(mb); }
 
         internal static void RegisterBehaviour(MonoBehaviour mb)
         {
             mb.Bind();
-            behaviors.Add(mb);
+            behaviours.Add(mb);
             mb.RunAwake();
         }
-        internal static void UnregisterBehaviour(MonoBehaviour mb) { behaviors.Remove(mb); mb.RunDestroy(); }
+        internal static void UnregisterBehaviour(MonoBehaviour mb) { behaviours.Remove(mb); mb.RunDestroy(); }
         internal static void AddToScene(Godot.Node n) { if (Tree?.CurrentScene != null) Tree.CurrentScene.AddChild(n); else pendingAdds.Add(n); }
         internal static void After(float seconds, Action a)
         {
@@ -52,13 +52,13 @@ namespace UnityEngine
                     pendingAdds.RemoveAll(p => p.GetParent() != null);
                     for (int i = delayed.Count - 1; i >= 0; i--)
                         if (delayed[i].time <= Time.time) { var a = delayed[i].action; delayed.RemoveAt(i); a(); }
-                    foreach (var b in behaviors.ToArray()) b.RunFrame(false);
-                    foreach (var b in behaviors.ToArray()) b.TickCoroutines(false, false);
+                    foreach (var b in behaviours.ToArray()) b.RunFrame(false);
+                    foreach (var b in behaviours.ToArray()) b.TickCoroutines(false, false);
                 }
                 else
                 {
-                    foreach (var b in behaviors.ToArray()) b.RunFrame(true);
-                    foreach (var b in behaviors.ToArray()) b.TickCoroutines(true, false);
+                    foreach (var b in behaviours.ToArray()) b.RunFrame(true);
+                    foreach (var b in behaviours.ToArray()) b.TickCoroutines(true, false);
                     UnityLayoutEngine.Tick();
                     UnityEngine.UI.UnityScroll.Tick();
                 }
@@ -66,9 +66,9 @@ namespace UnityEngine
             public override void _PhysicsProcess(double delta)
             {
                 if (Late) return;
-                foreach (var b in behaviors.ToArray()) b.RunFixed();
+                foreach (var b in behaviours.ToArray()) b.RunFixed();
                 UnityPhysicsEvents.Tick();
-                foreach (var b in behaviors.ToArray()) b.TickCoroutines(false, true);
+                foreach (var b in behaviours.ToArray()) b.TickCoroutines(false, true);
             }
         }
     }

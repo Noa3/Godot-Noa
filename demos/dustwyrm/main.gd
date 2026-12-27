@@ -414,6 +414,11 @@ func _update_camera(dt: float) -> void:
 	if shake > 0.0:
 		shake = maxf(0.0, shake - dt * 2.5)
 		p += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shake * 0.6
+	if state == State.PLAY and not player.airborne:
+		# a faint rumble that grows with speed
+		var rum := clampf((player.speed - Worm.BASE_SPEED) / (Worm.SURGE_SPEED - Worm.BASE_SPEED), 0.0, 1.0) * 0.05 + 0.008
+		var tt := float(Time.get_ticks_msec()) * 0.001
+		p += Vector3(sin(tt * 47.0), sin(tt * 61.0 + 1.0), sin(tt * 53.0 + 2.0)) * rum
 	var k := 1.0 if state == State.MENU or state == State.DEAD else 1.0 - exp(-dt * 12.0)
 	cam_pos = cam_pos.lerp(p, 1.0 if state == State.PLAY else (1.0 - exp(-dt * 3.0)))
 	cam.global_position = cam_pos

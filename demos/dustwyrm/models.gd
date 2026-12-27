@@ -160,13 +160,31 @@ static func build_rider(cloak: Color) -> ArrayMesh:
 	ball.rings = 6
 	_add(acc, ball, _xf(Vector3(0, 1.52, -0.3), Vector3.ZERO, Vector3(0.62, 0.22, 0.3)), cloth)
 	_add(acc, ball, _xf(Vector3(0, 1.74, -0.42), Vector3.ZERO, Vector3(0.36, 0.4, 0.4)), wrap)
-	_add(acc, ball, _xf(Vector3(0, 1.8, -0.36), Vector3(-25, 0, 0), Vector3(0.4, 0.4, 0.5)), cloak)
+	_add(acc, ball, _xf(Vector3(0, 1.8, -0.36), Vector3(-25, 0, 0), Vector3(0.4, 0.4, 0.5)), cloak.darkened(0.2))
 	_add(acc, ball, _xf(Vector3(0, 1.72, -0.57), Vector3.ZERO, Vector3(0.28, 0.12, 0.1)), Color(0.06, 0.05, 0.05))
 	# arms to the reins
 	_limb(acc, Vector3(-0.3, 1.46, -0.3), Vector3(-0.5, 1.22, -0.62), 0.075, cloth)
 	_limb(acc, Vector3(0.3, 1.46, -0.3), Vector3(0.5, 1.22, -0.62), 0.075, cloth)
 	_limb(acc, Vector3(-0.5, 1.22, -0.62), Vector3(-0.58, 1.12, -0.92), 0.06, wrap)
 	_limb(acc, Vector3(0.5, 1.22, -0.62), Vector3(0.58, 1.12, -0.92), 0.06, wrap)
+	# tunic skirt, hood tail, shoulder guards and forearm bracers
+	var skirt := CylinderMesh.new()
+	skirt.top_radius = 0.2
+	skirt.bottom_radius = 0.33
+	skirt.height = 0.5
+	skirt.radial_segments = 10
+	skirt.rings = 1
+	_add(acc, skirt, _xf(Vector3(0, 0.88, -0.02), Vector3(-10, 0, 0)), Color(0.5, 0.4, 0.3))
+	var tail := CylinderMesh.new()
+	tail.top_radius = 0.0
+	tail.bottom_radius = 0.17
+	tail.height = 0.62
+	tail.radial_segments = 7
+	tail.rings = 1
+	_add(acc, tail, _xf(Vector3(0, 1.66, -0.02), Vector3(-115, 0, 0)), cloak.darkened(0.25))
+	for sx in [-1.0, 1.0]:
+		_add(acc, ball, _xf(Vector3(sx * 0.34, 1.52, -0.28), Vector3(0, 0, sx * 20.0), Vector3(0.3, 0.16, 0.26)), Color(0.28, 0.22, 0.17))
+		_limb(acc, Vector3(sx * 0.52, 1.2, -0.66), Vector3(sx * 0.57, 1.14, -0.86), 0.085, Color(0.26, 0.2, 0.15))
 	# stillsuit pack on the back, chest straps and a goggle band
 	var pack := BoxMesh.new()
 	pack.size = Vector3(0.36, 0.42, 0.2)

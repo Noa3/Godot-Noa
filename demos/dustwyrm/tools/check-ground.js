@@ -16,6 +16,9 @@ async function run(name, ctxOpts, tapAt, regions) {
 	const browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=gl'] });
 	const ctx = await browser.newContext(ctxOpts);
 	const page = await ctx.newPage();
+	const bad = [];
+	page.on('pageerror', e => bad.push('PAGEERROR ' + e.message));
+	page.on('console', m => { const t = m.text(); if (/shader|glsl|compile|SCRIPT ERROR|Parse Error|USER ERROR|ERROR:/i.test(t) && !/404/.test(t)) bad.push(m.type() + ' ' + t.slice(0, 200)); });
 	await page.goto(url + (url.includes('?') ? '&' : '?') + 'dbg=ground');
 	await page.waitForTimeout(22000);
 	if (ctxOpts.hasTouch) await page.touchscreen.tap(tapAt[0], tapAt[1]); else await page.mouse.click(tapAt[0], tapAt[1]);
@@ -44,15 +47,18 @@ async function run(name, ctxOpts, tapAt, regions) {
 		return out;
 	}, { b64: shot.toString('base64'), regions });
 	await browser.close();
-	const ok = res.every(f => f > 0.3);   // whole lower part of the screen: ground, worm body and dust share it
+	if (bad.length) console.log(`${name}: ${bad.length} engine/shader messages:\n  ` + bad.slice(0, 5).join('\n  '));
+	const ok = res.every(f => f > 0.3) && bad.length === 0;   // whole lower part of the screen: ground, worm body and dust share it
 	console.log(`${name}: magenta share per region ${res.map(f => f.toFixed(2)).join(', ')} -> ${ok ? 'OK' : 'GROUND MISSING'}`);
 	return ok;
 }
 
+async function twice(f) { return (await f()) || (console.log('retrying once'), await f()); }
+
 (async () => {
-	const a = await run('desktop', { viewport: { width: 1280, height: 720 }, locale: 'en-US' }, [640, 333],
-		[[0, 400, 1280, 720]]);
-	const b = await run('phone', { viewport: { width: 412, height: 760 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' }, [206, 380],
-		[[0, 330, 412, 760]]);
+	const a = await twice(() => run('desktop', { viewport: { width: 1280, height: 720 }, locale: 'en-US' }, [640, 333],
+		[[0, 400, 1280, 720]]));
+	const b = await twice(() => run('phone', { viewport: { width: 412, height: 760 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' }, [206, 380],
+		[[0, 330, 412, 760]]));
 	process.exit(a && b ? 0 : 1);
 })();

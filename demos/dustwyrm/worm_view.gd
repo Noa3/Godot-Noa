@@ -252,6 +252,11 @@ func update(worms: Array, cam: Camera3D, time: float, dt: float) -> void:
 		var lean := -w.tilt * 0.28
 		var rb := Basis(rr, ru, -rf)
 		rb = rb * Basis(Vector3(0, 0, 1), lean)
+		# lean into the speed, back when rising, forward when falling
+		var pitch := -clampf((w.speed - 14.0) / 20.0, 0.0, 1.0) * 0.3
+		if w.airborne:
+			pitch += clampf(w.vy * 0.022, -0.35, 0.35)
+		rb = rb * Basis(Vector3(1, 0, 0), pitch)
 		rb = rb.scaled_local(Vector3(rs, rs, rs))
 		var rider: MeshInstance3D = v.rider
 		var rxf := Transform3D(rb, rp + ru * (w.seg_rad[rk] * 0.92 + sin(time * 5.0 + float(w.id)) * 0.03 * rs))
